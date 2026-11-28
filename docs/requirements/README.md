@@ -105,3 +105,4 @@ skill defines the format.
 - [099 - Match Card Headline Capped at 120 Characters](099-match-headline-cap.md)
 - [100 - MEDUSA Regex False Positives Waived and Reported Upstream](100-medusa-regex-waiver.md)
 - [101 - Home Tile Flatten Skips the Match Card Pile](101-home-flatten-skips-pile.md)
+- [102 - Accounts without a Weekly Renewal](102-accounts-without-weekly-renewal.md)
