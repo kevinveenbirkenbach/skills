@@ -118,3 +118,5 @@ skill defines the format.
 - [112 - Live Job Output in the Task Popup](112-live-job-output.md)
 - [113 - Prune Stale Tasks Where They Show](113-prune-stale-where-shown.md)
 - [114 - Queue Tab: Now, Settings, Learned](114-queue-tab-now-settings-learned.md)
+- [115 - Queue Head List with Agent, Task and Skip](115-queue-head-agent-task-skip.md)
+- [116 - Diff and File Mode](116-diff-and-file-mode.md)
