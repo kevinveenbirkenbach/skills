@@ -116,3 +116,5 @@ skill defines the format.
 - [110 - Account Usage by Pace](110-account-usage-by-pace.md)
 - [111 - Accounts Inline, Sorted and Active](111-accounts-inline-sorted-active.md)
 - [112 - Live Job Output in the Task Popup](112-live-job-output.md)
+- [113 - Prune Stale Tasks Where They Show](113-prune-stale-where-shown.md)
+- [114 - Queue Tab: Now, Settings, Learned](114-queue-tab-now-settings-learned.md)
