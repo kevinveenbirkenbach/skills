@@ -115,3 +115,4 @@ skill defines the format.
 - [109 - Live Highlighting in Text Fields](109-field-highlighting.md)
 - [110 - Account Usage by Pace](110-account-usage-by-pace.md)
 - [111 - Accounts Inline, Sorted and Active](111-accounts-inline-sorted-active.md)
+- [112 - Live Job Output in the Task Popup](112-live-job-output.md)
