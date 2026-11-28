@@ -23,6 +23,11 @@ need.
    usual fade (086); a queued one leaves the queue. Rejected: hide the bubble
    while the voice reads on; stop all speech.
 4. **Own requirement**: 052 (bubbles beside modes) stays as it is.
+5. **Borderless ×** (operator 2026-11-28, after the first build): the close
+   button shows only the × glyph, without border or box; a soft round halo
+   on hover and press, a round hit area of at least 32 px and a visible
+   focus ring on keyboard focus; the tooltip stays. Rejected: only dropping
+   the border.
 
 ## Approach
 
@@ -61,6 +66,9 @@ flowchart TD
 - [ ] A click on × of a silent bubble removes it through `vanish()`, and it
       does not come back on the next poll.
 - [ ] A click on × of a queued message removes it from the queue.
+- [ ] `.bubble-skip` has a computed border width of 0 at rest, a round
+      hit area of at least 32 px, a halo on `:hover` and an outline on
+      `:focus-visible`.
 
 ### Tests
 
@@ -70,4 +78,5 @@ flowchart TD
   - n/a: no server change.
 - E2E:
   - [ ] `tests/e2e/test_bubble_dock_e2e.py`: a docked bubble shows avatar
-        and ×, an anchored one neither, × removes the silent bubble.
+        and ×, an anchored one neither, × removes the silent bubble, the ×
+        has no border and a hit area of at least 32 px.

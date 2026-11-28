@@ -107,3 +107,5 @@ skill defines the format.
 - [101 - Home Tile Flatten Skips the Match Card Pile](101-home-flatten-skips-pile.md)
 - [102 - Accounts without a Weekly Renewal](102-accounts-without-weekly-renewal.md)
 - [103 - Limits Relative or Absolute per Value](103-limits-relative-or-absolute.md)
+- [104 - Limits Menu in the Resources Toolbar](104-limits-menu-in-toolbar.md)
+- [105 - Resources Overview and Panel Switcher](105-resources-overview-switcher.md)
