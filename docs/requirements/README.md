@@ -109,3 +109,8 @@ skill defines the format.
 - [103 - Limits Relative or Absolute per Value](103-limits-relative-or-absolute.md)
 - [104 - Limits Menu in the Resources Toolbar](104-limits-menu-in-toolbar.md)
 - [105 - Resources Overview and Panel Switcher](105-resources-overview-switcher.md)
+- [106 - Match Keys: WASD Macro, Arrows Micro](106-match-keys-macro-micro.md)
+- [107 - Keyboard Shortcuts Everywhere](107-keyboard-shortcuts-everywhere.md)
+- [108 - @ Agents and # Tasks in Text Fields](108-agent-and-task-mentions.md)
+- [109 - Live Highlighting in Text Fields](109-field-highlighting.md)
+- [110 - Account Usage by Pace](110-account-usage-by-pace.md)
