@@ -123,3 +123,4 @@ skill defines the format.
 - [117 - Accept Sends the Picked Choices](117-accept-sends-picked-choices.md)
 - [118 - Accounts Calendar](118-accounts-calendar.md)
 - [119 - Range Key for Statistics](119-range-key-for-statistics.md)
+- [120 - Resources without Overlaps and Usage Charts](120-resources-no-overlap-usage-charts.md)
