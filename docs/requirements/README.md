@@ -114,3 +114,4 @@ skill defines the format.
 - [108 - @ Agents and # Tasks in Text Fields](108-agent-and-task-mentions.md)
 - [109 - Live Highlighting in Text Fields](109-field-highlighting.md)
 - [110 - Account Usage by Pace](110-account-usage-by-pace.md)
+- [111 - Accounts Inline, Sorted and Active](111-accounts-inline-sorted-active.md)
