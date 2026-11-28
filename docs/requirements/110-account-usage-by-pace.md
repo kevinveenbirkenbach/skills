@@ -26,6 +26,14 @@ account I can still spend.
    stops. A tick on the bar marks the elapsed week share; the tooltip reads
    `used 42 %, week 35 %: 7 points ahead`. Rejected: the ratio of used to
    week share, which jumps in the first hours after a reset.
+4. **Active account in blue**: the Accounts row of the account Claude Code
+   is logged in with carries a blue highlight, beyond the marker of 028.
+5. **Header chip**: a chip in the top bar shows the active account (short
+   email) and its used share in the pace colour of decision 3; a click
+   opens Resources at the Accounts panel. It joins the header chips that
+   can be shown or hidden, like the rates of 014, and is off by default.
+   Rejected: a chip that picks the account, since the hub cannot switch
+   the login.
 
 ## Approach
 
@@ -71,6 +79,14 @@ flowchart TD
 - [ ] The week tick sits at the elapsed share; the tooltip names used,
       week and the difference.
 
+### Active account
+
+- [ ] The active account's row carries the blue highlight class; no
+      other row does.
+- [ ] The header chip is hidden by default; switched on, it shows the
+      active account and its used share in the pace colour, and a click
+      opens the Accounts panel.
+
 ### Tests
 
 - Unit:
@@ -81,4 +97,5 @@ flowchart TD
         calibration without one.
 - E2E:
   - [ ] An accounts spec drags the slider, flips the switch and checks
-        the colour class and the tick.
+        the colour class and the tick, the blue active row and the header
+        chip switched on.
