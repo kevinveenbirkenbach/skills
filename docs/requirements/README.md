@@ -121,3 +121,5 @@ skill defines the format.
 - [115 - Queue Head List with Agent, Task and Skip](115-queue-head-agent-task-skip.md)
 - [116 - Diff and File Mode](116-diff-and-file-mode.md)
 - [117 - Accept Sends the Picked Choices](117-accept-sends-picked-choices.md)
+- [118 - Accounts Calendar](118-accounts-calendar.md)
+- [119 - Range Key for Statistics](119-range-key-for-statistics.md)
