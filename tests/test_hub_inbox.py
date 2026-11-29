@@ -14,7 +14,7 @@ from kvb_orchestrator import batches
 class TestHubInbox(HubCase):
     def test_inbox_bulk_approval_waits_for_the_undo_window(self):
         green = self.request("feat: green", "")
-        red = self.tool("review_request", {**self.arguments("feat: red", "", self.page("red.html", PAGE)), "gate": "fail"})["structuredContent"]["id"]
+        red = self.tool("review_request", {**self.arguments("feat: red", "", self.page("red.html", PAGE)), **self.branched("feature/red"), "gate": "fail"})["structuredContent"]["id"]
         ask_id = self.create_ask(ASK)
         risky = self.create_ask({**ASK, "command": "rm -rf build"})
         decision_id = self.decision("Merge now")
@@ -29,7 +29,7 @@ class TestHubInbox(HubCase):
         self.assertEqual(self.approve([self.entry("review", "0123456789abcdef", "", "")], None)[0], 404)
         self.assertEqual(self.post_json("/api/inbox/approve", {"items": batch, "proof": None}, self.client())[0], 403)
         prepared = self.prepare(batch)
-        answer = signing.message_item("Skills", "post", f"Choice for decision {decision_id} (Merge the hub?): Merge now", "", "", "")
+        answer = signing.message_item("Skills", "call", f"Choice for decision {decision_id} (Merge the hub?): Merge now", "", "", "")
         listed = [signing.item_hash(signing.review_item(green, "/repo/.git", "/repo/.worktrees/feature/x", "feature/x", TREE)), signing.item_hash(signing.ask_item(ask_id, "Bash", "make deploy", "/repo", "s1")), signing.item_hash(answer)]
         self.assertEqual((prepared["payload"]["items"], prepared["challenge"]), (sorted(listed), signing.challenge(prepared["payload"])))
         unsigned = [{**self.entry("review", red, "", ""), "verb": "reject"}]

@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import time
 
-from .asking import ask_state
+from .asking import dialog_state
+from .choosing import answered
 from .council import MAYDAY_ACTIVE, NEWS, message_rows, read_claims, sessions
 from .crons import cron_event
 from .errors import Missing, ToolError
 from .events import event, event_filters, wanted
 from .fields import instant, single, whole
+from .jobs import row_blocked
 from .names import Directory
 from .receipts import read_of
 from .records import iso_epoch, read_jsonl
@@ -67,24 +69,26 @@ class Timeline:
                 ref = {key: review.get(key, "") for key in ("id", "status", "gate", "score", "branch", "worktree", "tree", "files")}
                 rows.append(event({"id": f"review:{review['id']}", "ts": created, "kind": "review", "title": review["title"], "text": review["notes"][:STREAM_CUT], "waiting": review["status"] == "pending", "ref": ref}))
         for ask in self.asks.listed():
-            state = ask_state(ask, now)
-            if ask["created_ts"] <= end and (state["status"] == "pending" or ask["created_ts"] >= begin):
-                ref = {"id": ask["id"], "status": state["status"], "cwd": ask["cwd"], "tool": ask["tool"], "warnings": signing.warnings(ask["command"])}
+            status = dialog_state(ask, now)
+            if ask["created_ts"] <= end and (status == "pending" or ask["created_ts"] >= begin):
+                ref = {"id": ask["id"], "status": status, "cwd": ask["cwd"], "tool": ask["tool"], "warnings": signing.warnings(ask["command"])}
                 who = {"agent": directory.at(ask["session"], ask["created_ts"]), "now": directory.now(ask["session"]), "session": ask["session"]}
-                rows.append(event({"id": f"ask:{ask['id']}", "ts": ask["created_ts"], "kind": "ask", **who, "title": ask["tool"], "text": ask["command"], "waiting": state["status"] == "pending", "ref": ref}))
+                rows.append(event({"id": f"ask:{ask['id']}", "ts": ask["created_ts"], "kind": "ask", **who, "title": ask["tool"], "text": ask["command"], "waiting": status == "pending", "ref": ref}))
         for decision in self.decisions.listed():
-            if decision["created_ts"] <= end and (decision["status"] == "pending" or decision["created_ts"] >= begin):
-                ref = {key: decision.get(key, "") for key in ("id", "status", "choice", "recommended", "options")}
+            status = dialog_state(decision, now)
+            if decision["created_ts"] <= end and (status == "pending" or decision["created_ts"] >= begin):
+                ref = {**{key: decision.get(key, "") for key in ("id", "choice", "recommended", "options")}, "status": status}
                 text = " · ".join(option["label"] for option in decision["options"])
                 source = directory.key(decision["agent"], decision["created_ts"])
                 who = {"agent": directory.at(source, decision["created_ts"]) or decision["agent"], "now": directory.now(source), "session": source}
-                rows.append(event({"id": f"decision:{decision['id']}", "ts": decision["created_ts"], "kind": "decision", **who, "title": decision["question"][:300], "text": text, "waiting": decision["status"] == "pending", "ref": ref}))
-        held = self.open_jobs()
+                rows.append(event({"id": f"decision:{decision['id']}", "ts": decision["created_ts"], "kind": "decision", **who, "title": decision["question"][:300], "text": text, "waiting": status == "pending", "ref": ref}))
+        reasons = self.blocked_rows(now)
         for row in operator_rows(tasks):
             first = self.watch.first(row["task"], now)
             if first <= end:
-                ref = {key: row[key] for key in ("task", "directory", "check", "status")}
-                rows.append(event({"id": f"operator:{row['task']}", "ts": first, "kind": "operator", "title": row["command"], "text": row["why"], "waiting": row["task"] not in held, "ref": ref}))
+                answer = self.answers.get(row["task"])
+                ref = {**{key: row[key] for key in ("task", "directory", "check", "status")}, "blocked": row_blocked(row, reasons), "answered": answer["label"] if answered(answer, row) else ""}
+                rows.append(event({"id": f"operator:{row['task']}", "ts": first, "kind": "operator", "title": row["command"], "text": row["why"], "waiting": True, "ref": ref}))
         rows += [change for change in self.watch.listed() if begin <= change["ts"] <= end]
         rows += [cron_event(cron, directory) for cron in self.schedules(claims, now) if cron["created"] <= end and (cron["active"] or cron["created"] >= begin)]
         rows += [row for row in self.log.listed() if begin <= row["ts"] <= end]

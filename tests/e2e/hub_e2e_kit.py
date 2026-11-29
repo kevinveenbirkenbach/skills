@@ -44,6 +44,13 @@ HELPERS = """
   const all = (selector, root) => [...(root || document).querySelectorAll(selector)];
   const text = (node) => (node ? node.textContent.trim() : null);
   const name = (node) => (node ? node.getAttribute("aria-label") || text(node) : null);
+  const streamShowsAll = async () => {
+    const chip = await until(() => all("#main .chip").find((node) => text(node) === "only waiting"), 8000);
+    if (chip && chip.getAttribute("aria-pressed") === "true") {
+      chip.click();
+      await sleep(1500);
+    }
+  };
   const toolbarRows = () => {
     const bar = document.querySelector('#main [role="toolbar"][aria-label="Tasks"]');
     const boxes = bar ? [...bar.children].filter((node) => node.getClientRects().length).map((node) => node.getBoundingClientRect()).sort((a, b) => a.top - b.top) : [];
@@ -58,7 +65,46 @@ HELPERS = """
     }
     return rows;
   };
+  const pressKey = async (key) => {
+    document.body.dispatchEvent(new KeyboardEvent("keydown", {key, bubbles: true, cancelable: true}));
+    await sleep(60);
+  };
+  const cursorTo = async (ref) => {
+    const row = () => document.querySelector(`#main .inbox-list > li[data-ref="${ref}"]`);
+    const cursor = () => document.querySelector("#main .inbox-list > li.cursor");
+    for (let steps = 0; steps < 50 && row() && cursor() !== row(); steps += 1) {
+      await pressKey(Number(row().dataset.index) > Number(cursor() ? cursor().dataset.index : -1) ? "j" : "k");
+    }
+    return Boolean(row() && cursor() === row());
+  };
+  const selectRow = async (ref) => {
+    await cursorTo(ref);
+    await pressKey("x");
+    await sleep(200);
+  };
   const taskLayout = () => all("#main .graph.tasks > *").map((node) => (node.matches('[role="toolbar"]') ? "toolbar" : node.matches('[aria-label="Task filters"]') ? "chips" : "body"));
+  const openTaskMenu = async (id) => {
+    const menu = await until(() => document.getElementById(id), 8000);
+    if (menu && !menu.open) {
+      menu.querySelector(":scope > summary").click();
+      await sleep(150);
+    }
+    return menu;
+  };
+  const withMenusOpen = (node, read) => {
+    const opened = [];
+    for (let menu = node ? node.closest("details") : null; menu; menu = menu.parentElement ? menu.parentElement.closest("details") : null) {
+      if (!menu.open) {
+        menu.open = true;
+        opened.push(menu);
+      }
+    }
+    const found = read();
+    opened.forEach((menu) => {
+      menu.open = false;
+    });
+    return found;
+  };
   const screenShown = async (ms) => {
     const shown = await until(() => {
       if (typeof Nav !== "object") {
@@ -72,6 +118,10 @@ HELPERS = """
     await sleep(0);
     return Boolean(shown);
   };
+  const beatsAtRest = () => document.getAnimations().filter((motion) => motion.animationName === "lub-dub").forEach((motion) => {
+    motion.pause();
+    motion.currentTime = 0;
+  });
 """
 OVERLAP = """
   const shown = (node) => node.getClientRects().length > 0 && node.getBoundingClientRect().width > 0;

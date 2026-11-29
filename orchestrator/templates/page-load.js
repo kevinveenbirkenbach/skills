@@ -32,7 +32,8 @@
       render(false);
       drawTime();
       drawAgent();
-      drawStream();
+      drawQueueJobs();
+      drawStream(true);
       if (motion.current.size === 0 || ui.asOf !== motion.asOf) {
         const first = motion.current.size === 0;
         motion.asOf = ui.asOf;
@@ -68,5 +69,39 @@
   function follow() {
     if (ui.screen === "stream" && live() && !document.hidden) {
       fetchEvents();
+    }
+  }
+
+  const CLOSED_POLL = 2000;
+  const closedWatch = {seen: null, busy: false, primed: false};
+
+  /**
+   * @returns {Promise<void>} settled once the hub's count of closed cards (/api/match/closed) is read; the first read,
+   * taken at start beside the page's own first loads, only sets the baseline; when the count moved since the last
+   * read, an open Match deck fetches its cards and the state reloads at once instead of at their next interval, so a
+   * card answered in Claude or another browser leaves within one CLOSED_POLL.
+   */
+  async function watchClosed() {
+    if (closedWatch.busy) {
+      return;
+    }
+    closedWatch.busy = true;
+    try {
+      const response = await fetch("/api/match/closed", {cache: "no-store"});
+      const data = response.ok ? await response.json() : null;
+      const moved = Boolean(data) && data.closed !== closedWatch.seen && closedWatch.primed;
+      if (data) {
+        Object.assign(closedWatch, {seen: data.closed, primed: true});
+      }
+      if (moved && matchShown()) {
+        fetchMatch();
+      }
+      if (moved) {
+        refresh();
+      }
+    } catch {
+      closedWatch.seen = null;
+    } finally {
+      closedWatch.busy = false;
     }
   }

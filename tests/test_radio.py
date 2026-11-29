@@ -17,6 +17,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 RADIO = REPO_ROOT / "skills" / "kvb-org-radio" / "scripts" / "radio.py"
 LINE = re.compile(r"^(?:RADIO|MAIL) (CALL|BROADCAST|SECURITY|PAN-PAN|MAYDAY|POST|NEWSLETTER) \d\d:\d\d (.*)$", re.DOTALL)
 STORED = "ts: "
+RECEIPT = r"^MAIL CALL read by Two \d\d:\d\d \(your call of \d\d:\d\d\)$"
 LISTENER = (
     "import importlib.util, sys\n"
     "spec = importlib.util.spec_from_file_location('radio', sys.argv[1])\n"
@@ -109,14 +110,20 @@ class TestRadio(unittest.TestCase):
     def _pidfile(self, sid: str) -> Path:
         return self.root / "radio-listen" / f"{sid}.pid"
 
-    def _listen(self, sid: str) -> subprocess.Popen:
+    def _spawn(self, sid: str) -> subprocess.Popen:
+        reader, writer = os.pipe()
+        os.write(writer, json.dumps({"session_id": sid}).encode())
+        os.close(writer)
         proc = subprocess.Popen(
             [sys.executable, "-c", LISTENER, str(RADIO)],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=self._env(None),
+            stdin=reader, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=self._env(None),
         )
+        os.close(reader)
         self.addCleanup(self._stop, proc)
-        proc.stdin.write(json.dumps({"session_id": sid}))
-        proc.stdin.close()
+        return proc
+
+    def _listen(self, sid: str) -> subprocess.Popen:
+        proc = self._spawn(sid)
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline and proc.poll() is None:
             pidfile = self._pidfile(sid)
@@ -202,7 +209,7 @@ class TestRadio(unittest.TestCase):
         ]
         (self.root / "news.jsonl").write_text("".join(json.dumps(r) + "\n" for r in old), encoding="utf-8")
         self.assertEqual(
-            [strip(line) for line in self._send("s2", "show", "--all")],
+            [strip(line) for line in self._send("s2", "show", "--all", "--full")],
             [
                 "NEWSLETTER Three: old board",
                 "POST Three to Two: old direct",
@@ -292,17 +299,26 @@ class TestRadio(unittest.TestCase):
         )
         self.assertEqual(len(self._prompt("s2")), 1)
         self.assertNotIn("CALL One to Two: ring", self._prompt("s3"))
-        self.assertEqual(len(self._prompt("s1")), 1)
+        caller = self._prompt("s1")
+        self.assertEqual(len(caller), 2)
+        self.assertRegex(caller[1], RECEIPT)
 
-    def test_prompt_hook_shows_ten_and_counts_the_rest(self):
+    def test_prompt_hook_keeps_alarms_and_shows_five_broadcasts_and_counts_the_rest(self):
         self._send("s1", "send", "security", "early warning")
         for n in range(12):
             self._send("s1", "send", "broadcast", f"item {n}")
         lines = self._prompt("s2")
         self.assertEqual(lines[0], "SECURITY One: early warning")
-        self.assertEqual(lines[1:-1], [f"BROADCAST One: item {n}" for n in range(3, 12)])
-        self.assertEqual(lines[-1], "RADIO 3 more items: radio.py show --all")
+        self.assertEqual(lines[1:-1], [f"BROADCAST One: item {n}" for n in range(7, 12)])
+        self.assertEqual(lines[-1], "RADIO 7 more items: radio.py show --all --since 1d")
         self.assertEqual(self._prompt("s2"), [])
+
+    def test_calls_to_this_session_are_never_held_back_or_cut(self):
+        long = "z" * 900
+        for n in range(7):
+            self._send("s1", "send", "call", f"{long} {n}", "--to", "Two")
+        lines = self._tool("s2")
+        self.assertEqual(lines, [f"CALL One to Two: {long} {n}" for n in range(7)])
 
     def test_the_mailbox_delivers_post_and_newsletters_once_when_the_turn_ends(self):
         self._send("s1", "post", "board")
@@ -314,13 +330,16 @@ class TestRadio(unittest.TestCase):
         self.assertEqual(self._mailbox("s1"), (0, []))
         self.assertEqual(self._prompt("s2"), ["SECURITY One: sec"])
 
-    def test_the_mailbox_shows_ten_and_counts_the_rest(self):
-        for n in range(12):
+    def test_the_mailbox_shows_five_newsletters_cut_short_and_counts_the_rest(self):
+        for n in range(11):
             self._send("s1", "post", f"item {n}")
+        self._send("s1", "post", "w" * 400)
         code, lines = self._mailbox("s2")
         self.assertEqual(code, 2)
-        self.assertEqual(lines[:-1], [f"NEWSLETTER One: item {n}" for n in range(2, 12)])
-        self.assertEqual(lines[-1], "MAIL 2 more items: radio.py show --all")
+        self.assertEqual(lines[:-2], [f"NEWSLETTER One: item {n}" for n in range(7, 11)])
+        self.assertTrue(lines[-2].endswith("…"))
+        self.assertLess(len(lines[-2]), 200)
+        self.assertEqual(lines[-1], "MAIL 7 more items: radio.py show --all --since 1d")
         self.assertEqual(self._mailbox("s2"), (0, []))
 
     def test_a_read_call_puts_one_receipt_in_the_callers_mailbox_without_waking_it(self):
@@ -334,12 +353,43 @@ class TestRadio(unittest.TestCase):
         self.assertEqual([(r["from"], r["to"], r["text"], r["v"], r["call"]) for r in receipts], [("Two", ["One"], "ring", 2, rows[0]["ts"])])
         time.sleep(0.5)
         self.assertIsNone(caller.poll())
-        code, lines = self._mailbox("s1")
-        self.assertEqual(code, 2)
+        self.assertEqual(self._mailbox("s1"), (0, []))
+        lines = self._prompt("s1")
         self.assertEqual(len(lines), 1)
-        self.assertRegex(lines[0], r"^MAIL CALL Two read \d\d:\d\d: ring$")
+        self.assertRegex(lines[0], RECEIPT)
+        self.assertEqual(self._prompt("s1"), [])
         self.assertEqual(self._mailbox("s1"), (0, []))
         self.assertEqual(self._mailbox("s2"), (0, []))
+
+    def test_receipts_ride_with_other_mail_at_the_stop(self):
+        self._send("s1", "send", "call", "ring", "--to", "Two")
+        self.assertEqual(self._tool("s2"), ["CALL One to Two: ring"])
+        self._send("s3", "post", "for one", "--to", "One")
+        code, lines = self._mailbox("s1")
+        self.assertEqual(code, 2)
+        self.assertRegex(lines[0], RECEIPT)
+        self.assertEqual(lines[1:], ["POST Three to One: for one"])
+        self.assertEqual(self._prompt("s1"), [])
+
+    def test_show_summary_prints_one_line_per_class_and_sender_since_a_span(self):
+        self._send("s1", "send", "broadcast", "first")
+        self._send("s1", "send", "broadcast", "second")
+        self._send("s2", "post", "board")
+        old = {"ts": time.time() - 7200, "class": "security", "from": "Old", "to": [], "text": "stale", "v": 2}
+        with (self.root / "news.jsonl").open("a", encoding="utf-8") as news:
+            news.write(json.dumps(old) + "\n")
+        receipt = {"ts": time.time(), "class": "receipt", "from": "Two", "to": ["One"], "text": "ring", "v": 2, "call": time.time()}
+        with (self.root / "news.jsonl").open("a", encoding="utf-8") as news:
+            news.write(json.dumps(receipt) + "\n")
+        expected = ["BROADCAST One: 2, last HH:MM: second", "NEWSLETTER Two: 1, last HH:MM: board"]
+        for extra in ((), ("--summary",)):
+            shown = self._cli("s3", "show", "--all", "--since", "1h", *extra)
+            self.assertEqual(shown.returncode, 0, shown.stderr)
+            self.assertEqual([re.sub(r"\d\d:\d\d", "HH:MM", line) for line in shown.stdout.splitlines()], expected)
+        full = self._cli("s3", "show", "--all", "--since", "1h", "--full").stdout.splitlines()
+        self.assertEqual(len(full), 4)
+        self.assertTrue(any("read by Two" in line for line in full))
+        self.assertEqual(self._cli("s3", "show", "--since", "soon").returncode, 2)
 
     def test_tool_hook_delivers_radio_rows_once_and_leaves_the_mail_for_the_stop(self):
         self._send("s1", "post", "board")
@@ -390,6 +440,24 @@ class TestRadio(unittest.TestCase):
         script = "import sys; open(sys.argv[1], 'a').write(sys.argv[2] + '\\n')"
         self.config.write_text(json.dumps({"notify": [sys.executable, "-c", script, str(log)]}), encoding="utf-8")
         self._send("s1", "send", "mayday", "smoke")
+        self._prompt("s2")
+        self._prompt("s3")
+        self.assertEqual(log.read_text(encoding="utf-8"), "Agents radio MAYDAY by One: smoke\n")
+
+    def test_a_mayday_popup_muted_or_snoozed_in_notify_json_stays_away_and_comes_once_it_is_on_again(self):
+        log = self.root.parent / "notified.log"
+        script = "import sys; open(sys.argv[1], 'a').write(sys.argv[2] + '\\n')"
+        self.config.write_text(json.dumps({"notify": [sys.executable, "-c", script, str(log)]}), encoding="utf-8")
+        self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        popups = self.root / "notify.json"
+        popups.write_text(json.dumps({"mayday": {"on": False, "until": 0}}), encoding="utf-8")
+        self._send("s1", "send", "mayday", "smoke")
+        self._prompt("s2")
+        self.assertFalse(log.exists())
+        popups.write_text(json.dumps({"mayday": {"on": True, "until": int(time.time()) + 3600}}), encoding="utf-8")
+        self._prompt("s3")
+        self.assertFalse(log.exists())
+        popups.write_text(json.dumps({"mayday": {"on": True, "until": int(time.time()) - 1}}), encoding="utf-8")
         self._prompt("s2")
         self._prompt("s3")
         self.assertEqual(log.read_text(encoding="utf-8"), "Agents radio MAYDAY by One: smoke\n")
@@ -534,11 +602,11 @@ class TestRadio(unittest.TestCase):
     def test_the_tool_hook_caps_radio_items_like_the_prompt_hook(self):
         self.root.mkdir()
         now = time.time()
-        rows = [{"ts": now - 60 + i, "class": "security", "from": "Three", "to": [], "text": f"s{i}"} for i in range(12)]
+        rows = [{"ts": now - 60 + i, "class": "broadcast", "from": "Three", "to": [], "text": f"s{i}", "v": 2} for i in range(12)]
         (self.root / "news.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
         shown = self._tool("s2")
-        self.assertEqual(len(shown), 11)
-        self.assertEqual(shown[-1], "RADIO 2 more items: radio.py show --all")
+        self.assertEqual(len(shown), 6)
+        self.assertEqual(shown[-1], "RADIO 7 more items: radio.py show --all --since 1d")
 
     def test_long_fields_are_clipped_and_a_planted_silence_stays_on_one_line(self):
         self.root.mkdir()
@@ -607,13 +675,7 @@ class TestRadio(unittest.TestCase):
         _, victims = self._victims()
         self.root.mkdir()
         (self.root / "radio-listen").symlink_to(victims)
-        proc = subprocess.Popen(
-            [sys.executable, "-c", LISTENER, str(RADIO)],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=self._env(None),
-        )
-        self.addCleanup(self._stop, proc)
-        proc.stdin.write(json.dumps({"session_id": "s2"}))
-        proc.stdin.close()
+        proc = self._spawn("s2")
         try:
             code = proc.wait(timeout=10)
         except subprocess.TimeoutExpired:
@@ -722,7 +784,7 @@ class TestRadio(unittest.TestCase):
         sessions = self.home / ".claude" / "sessions"
         for sid, name in (("s2", "Deux"), ("s3", "Two"), ("s4", "Deux")):
             (sessions / f"{sid}.json").write_text(json.dumps({"sessionId": sid, "name": name}), encoding="utf-8")
-        self.assertEqual(self._send(None, "show", "--all")[0].split(" ", 3)[3], "Operator to Two: ran x")
+        self.assertEqual(self._send(None, "show", "--all", "--full")[0].split(" ", 3)[3], "Operator to Two: ran x")
         self.assertEqual(self._prompt("s2"), ["CALL Operator to Two: ran x"])
         self.assertEqual(self._prompt("s3"), ["CALL Operator to Two: ran x"])
         self.assertEqual(self._mailbox("s3"), (2, ["POST Operator to Three: ran x"]))
@@ -742,7 +804,10 @@ class TestRadio(unittest.TestCase):
         self._pidfile("s3").write_text(str(os.getpid()), encoding="utf-8")
         self.assertEqual(self._send("s1", "feedback", "send", "ran y", "--to", "Two", "--sid", "s2"), ["sent call to Two"])
         self.assertEqual(self._prompt("s3"), ["CALL One to Two: ran x", "CALL One to Two: ran y"])
-        self.assertEqual(self._prompt("s1"), [])
+        receipts = self._prompt("s1")
+        self.assertEqual(len(receipts), 2)
+        for line in receipts:
+            self.assertRegex(line, RECEIPT)
 
     def test_a_row_pinned_to_a_codex_session_reaches_it_by_its_id(self):
         self._send(None, "feedback", "set", "call", "--session", "codex-1")

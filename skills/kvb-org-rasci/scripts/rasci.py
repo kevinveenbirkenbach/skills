@@ -8,6 +8,15 @@ Environment:
         work/ and cluster/ claim of the council there. The operator's agent
         order (`agents order`) lies beside it in <root>/agent-order.json, apart
         from every task row: it breaks ties of equal task priority only.
+        `prune` reads the active entries of <root>/queue.json.
+
+Args:
+    keep <task>: set an open task's register change time to now and
+        nothing else, so a pending stale task prune keeps it.
+    prune --since <epoch> <task>...: under the register lock set every
+        listed task stopped that is open, has no active queue job and no
+        register change after <epoch>; print `stopped <task>` or
+        `kept <task>: <why>` per task. A second run stops nothing more.
 
 Exit codes:
     0 done, 2 usage error.
@@ -35,6 +44,7 @@ LETTERS = re.compile(r"^(?!.*(.).*\1)[RASCI]+$")
 ORDER = "RASCI"
 WIDE = ("Prio", "WSJF", "Task", "OKR", "Status", "Worker", "Artifacts", "Start", "End", *ORDER)
 COMPACT = ("Prio", "WSJF", "Task", "Status", "Worker", "A")
+SHOWN = 30
 STATUSES = ("queued", "running", "blocked", "done", "stopped")
 ENDED = ("done", "stopped")
 FIELDS = (
@@ -85,26 +95,47 @@ def script(name: str, path: Path) -> ModuleType:
 nofollow = script("kvb_rasci_nofollow", ORGANIZE / "nofollow.py")
 ROOT = script("kvb_rasci_councilroot", ORGANIZE / "councilroot.py").root()
 DB = ROOT / "rasci.json"
+ARCHIVE = ROOT / "rasci-archive.json"
+ARCHIVE_AFTER = datetime.timedelta(days=7)
 LOCK = ROOT / "rasci.lock"
 AGENT_ORDER = ROOT / "agent-order.json"
+QUEUE = ROOT / "queue.json"
 
 
-def load() -> dict[str, dict]:
+def load(path: Path = DB) -> dict[str, dict]:
     try:
-        tasks = json.loads(nofollow.read_text(ROOT, DB))
+        tasks = json.loads(nofollow.read_text(ROOT, path))
     except FileNotFoundError:
         return {}
     except (ValueError, RecursionError):
-        fail(f"{DB} is not valid JSON")
+        fail(f"{path} is not valid JSON")
     except OSError as error:
-        fail(f"{DB} is no regular file below {ROOT}: {error.strerror}")
+        fail(f"{path} is no regular file below {ROOT}: {error.strerror}")
     if not isinstance(tasks, dict) or not all(isinstance(entry, dict) for entry in tasks.values()):
-        fail(f"{DB} is not an object of task objects")
+        fail(f"{path} is not an object of task objects")
     return tasks
 
 
+def aged(row: dict, now: datetime.datetime) -> bool:
+    try:
+        ended = datetime.datetime.fromisoformat(row["end"])
+    except (KeyError, TypeError, ValueError):
+        return False
+    return row.get("status") in ENDED and ended.tzinfo is not None and now - ended > ARCHIVE_AFTER
+
+
 @contextlib.contextmanager
-def database() -> Iterator[dict[str, dict]]:
+def database(revive: str | None = None) -> Iterator[dict[str, dict]]:
+    """Args:
+        revive: the task a command names; an archived one moves back into the
+            register first, and leaves the archive too when the command
+            removes it.
+
+    Yields:
+        The register; on exit, tasks done or stopped for more than
+        ARCHIVE_AFTER move to ARCHIVE, which is written before the register,
+        so a crash in between leaves a copy in both and loses none.
+    """
     with contextlib.ExitStack() as held:
         try:
             ROOT.mkdir(parents=True, exist_ok=True)
@@ -112,13 +143,32 @@ def database() -> Iterator[dict[str, dict]]:
         except OSError as error:
             fail(f"cannot lock {LOCK}: {error.strerror}")
         tasks = load()
+        archive = load(ARCHIVE)
+        if revive in archive and revive not in tasks:
+            tasks[revive] = archive[revive]
         before = {task: json.dumps(row, sort_keys=True) for task, row in tasks.items()}
         yield tasks
         now = stamp()
         for task, row in tasks.items():
             if before.get(task) != json.dumps(row, sort_keys=True):
                 row["updated"] = now
-        nofollow.replace(ROOT, DB, json.dumps(tasks, indent=1, sort_keys=True), FILE_MODE)
+        store(tasks, archive, revive if revive in archive and revive not in tasks else None, now)
+
+
+def store(tasks: dict[str, dict], archive: dict[str, dict], removed: str | None, now: str) -> None:
+    """Args:
+        tasks: the register after the command.
+        archive: the archive as loaded.
+        removed: an archived task the command removed, None when none.
+        now: the stamp of the write.
+    """
+    moment = datetime.datetime.fromisoformat(now)
+    old = {task: row for task, row in tasks.items() if aged(row, moment)}
+    if old or removed:
+        kept = {task: row for task, row in archive.items() if task != removed}
+        nofollow.replace(ROOT, ARCHIVE, json.dumps({**kept, **old}, indent=1, sort_keys=True), FILE_MODE)
+    live = {task: row for task, row in tasks.items() if task not in old}
+    nofollow.replace(ROOT, DB, json.dumps(live, indent=1, sort_keys=True), FILE_MODE)
 
 
 def open_results(entry: dict) -> int:
@@ -150,7 +200,7 @@ def track(task: str, holder: str, status: str, *, description: str | None = None
       workdir: the claiming process's directory, kept unless one is recorded.
       branch: the checked-out branch there, kept unless one is recorded.
     """
-    with database() as tasks:
+    with database(task) as tasks:
         entry = tasks.setdefault(task, {"roles": {}})
         roles = entry.setdefault("roles", {})
         if previous and previous != holder:
@@ -205,8 +255,13 @@ def claimed() -> dict[str, dict]:
 
 
 def merged(include_done: bool) -> dict[str, dict]:
+    """Args:
+        include_done: True also lists done and stopped tasks, the archived
+            ones included.
+    """
     rows = claimed()
-    for task, entry in load().items():
+    stored = {**load(ARCHIVE), **load()} if include_done else load()
+    for task, entry in stored.items():
         base = rows.get(task, {"status": "queued", "roles": {}})
         fields = {k: v for k, v in entry.items() if k != "roles"}
         rows[task] = {**base, **fields, "roles": {**base["roles"], **entry.get("roles", {})}}
@@ -384,7 +439,7 @@ def cmd_set(args: argparse.Namespace) -> int:
     for ref in (*args.artifact, *args.drop_artifact):
         if not ARTIFACT.match(ref):
             fail(f"invalid artifact {ref!r}; use <kind>:<ref>, e.g. image:<name>:<tag>")
-    with database() as tasks:
+    with database(args.task) as tasks:
         check_after(tasks, args.task, args.after)
         entry = tasks.setdefault(args.task, {"roles": {}})
         if args.status == "done" and open_results(entry):
@@ -428,7 +483,7 @@ def cmd_role(args: argparse.Namespace) -> int:
     letters = args.letters.upper()
     if letters != "-" and not LETTERS.match(letters):
         fail("letters must be distinct ones of R, A, S, C, I, or - to clear")
-    with database() as tasks:
+    with database(args.task) as tasks:
         roles = tasks.setdefault(args.task, {"roles": {}}).setdefault("roles", {})
         if letters == "-":
             roles.pop(args.party, None)
@@ -440,7 +495,7 @@ def cmd_role(args: argparse.Namespace) -> int:
 
 def cmd_kr(args: argparse.Namespace) -> int:
     check_task(args.task)
-    with database() as tasks:
+    with database(args.task) as tasks:
         entry = tasks.setdefault(args.task, {"roles": {}})
         results = entry.setdefault("key_results", [])
         if args.action == "add":
@@ -497,7 +552,7 @@ def cmd_estimate(args: argparse.Namespace) -> int:
         for name in ("value",) if alone else ("value", "complexity"):
             if getattr(args, name) not in FIBONACCI:
                 fail(f"--{name} must be one of {', '.join(map(str, FIBONACCI))}")
-    with database() as tasks:
+    with database(args.task) as tasks:
         entry = tasks.setdefault(args.task, {"roles": {}})
         estimates = entry.setdefault("estimates", {})
         if args.drop:
@@ -562,9 +617,79 @@ def cmd_tools(_: argparse.Namespace) -> int:
 
 def cmd_rm(args: argparse.Namespace) -> int:
     check_task(args.task)
-    with database() as tasks:
+    with database(args.task) as tasks:
         removed = tasks.pop(args.task, None)
     print(f"removed {args.task}" if removed is not None else f"{args.task}: not in the register")
+    return 0
+
+
+def change_time(row: dict) -> float | None:
+    try:
+        moment = datetime.datetime.fromisoformat(row["updated"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    return moment.timestamp() if moment.tzinfo is not None else None
+
+
+def queue_running() -> set[str]:
+    """Returns:
+        The tasks of the active entries of <root>/queue.json; none without
+        the file. An unreadable or malformed file fails, so a prune never
+        stops a task whose queue job it cannot see.
+    """
+    try:
+        data = json.loads(nofollow.read_text(ROOT, QUEUE))
+    except FileNotFoundError:
+        return set()
+    except (OSError, ValueError, RecursionError):
+        fail(f"{QUEUE} cannot be read; prune changes nothing while the running queue jobs are unknown")
+    entries = data.get("entries") if isinstance(data, dict) else None
+    if not isinstance(entries, list):
+        fail(f"{QUEUE} holds no entries list; prune changes nothing while the running queue jobs are unknown")
+    return {entry.get("task") for entry in entries if isinstance(entry, dict) and entry.get("status") == "active"}
+
+
+def kept_why(task: str, entry: dict | None, running: set[str], since: int) -> str | None:
+    """Returns:
+        Why prune keeps the task: not in the register, already ended, an
+        active queue job, no change time, or a change after since; None
+        when it sets the task stopped.
+    """
+    if entry is None:
+        return "not in the register"
+    if entry.get("status") in ENDED:
+        return f"already {entry['status']}"
+    if task in running:
+        return "a queue job runs for it"
+    changed = change_time(entry)
+    if changed is None:
+        return "no register change time"
+    return f"changed at {entry['updated']}, after the prune list" if changed > since else None
+
+
+def cmd_keep(args: argparse.Namespace) -> int:
+    check_task(args.task)
+    with database() as tasks:
+        entry = tasks.get(args.task)
+        if entry is None or entry.get("status") in ENDED:
+            fail(f"{args.task}: no open task in the register; only an open one can be kept")
+        entry["updated"] = stamp()
+    print(f"kept {args.task}: its register change time is now, so a pending prune keeps it")
+    return 0
+
+
+def cmd_prune(args: argparse.Namespace) -> int:
+    for task in args.tasks:
+        check_task(task)
+    lines = []
+    with database() as tasks:
+        running = queue_running()
+        for task in dict.fromkeys(args.tasks):
+            why = kept_why(task, tasks.get(task), running, args.since)
+            if why is None:
+                apply_status(tasks[task], "stopped")
+            lines.append(f"stopped {task}" if why is None else f"kept {task}: {why}")
+    print("\n".join(lines))
     return 0
 
 
@@ -601,14 +726,20 @@ def cmd_show(args: argparse.Namespace) -> int:
     print("| " + " | ".join(header) + " |")
     print("|" + "---|" * len(header))
     problems = []
-    for rank, task in enumerate(ranked(rows), 1):
+    order = ranked(rows)
+    shown = order if args.all else order[:SHOWN]
+    for rank, task in enumerate(shown, 1):
         row = rows[task]
         score = wsjf(row)
         values = [rank, f"{score[2]:g}" if score else "-", *columns(task, row)]
         print("| " + " | ".join(str(v) for v in values) + " |")
         problems += gaps(task, row)
-    if problems:
-        print("gaps: " + "; ".join(problems))
+    if len(order) > len(shown):
+        print(f"{len(order) - len(shown)} more (show --all)")
+    if problems and args.gaps:
+        print("\n".join(f"gap: {problem}" for problem in problems))
+    elif problems:
+        print(f"gaps: {len(problems)} (show --gaps)")
     return 0
 
 
@@ -646,13 +777,18 @@ def main() -> int:
     p.add_argument("party")
     p.add_argument("letters")
     p.set_defaults(func=cmd_role)
-    for name, func in (("get", cmd_get), ("rm", cmd_rm)):
+    for name, func in (("get", cmd_get), ("rm", cmd_rm), ("keep", cmd_keep)):
         p = sub.add_parser(name)
         p.add_argument("task")
         p.set_defaults(func=func)
+    p = sub.add_parser("prune")
+    p.add_argument("--since", type=int, required=True)
+    p.add_argument("tasks", nargs="+")
+    p.set_defaults(func=cmd_prune)
     p = sub.add_parser("show")
     p.add_argument("--all", action="store_true")
     p.add_argument("--wide", action="store_true")
+    p.add_argument("--gaps", action="store_true")
     p.set_defaults(func=cmd_show)
     p = sub.add_parser("artifacts")
     p.add_argument("--ended", action="store_true")

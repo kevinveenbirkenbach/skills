@@ -49,7 +49,7 @@ class TestHubInbox(base.OrchestratorE2ECase):
 
     def layout(self, probe: dict) -> None:
         self.assertNotIn("error", probe)
-        self.assertEqual(sorted(probe["kinds"]), ["Ask", "Operator", "Operator", "Review", "Rule request"])
+        self.assertEqual((sorted(probe["kinds"]), probe["done"]), (["Ask", "Operator", "Operator", "Review", "Rule request"], 1))
         self.assertEqual(probe["splits"], [["Deny", "Deny via …"]] * 5)
         self.assertEqual(probe["fields"], ["Kind", "Tool (glob)", "Pattern (glob)", "Directory (glob)", "Expires on"])
         self.assertEqual(probe["dry"], "Dry run: the rule would have granted 1 of 1 asks from the last 7 days.")
@@ -60,11 +60,11 @@ class TestHubInbox(base.OrchestratorE2ECase):
     def test_chromium_runs_a_command_into_its_console_denies_by_call_and_accepts_a_rule(self):
         self.inbox_work()
         signer = self.pin()
-        trust = ["--approvers", str(self.approvers), "--replay", str(self.replay / "runner.json")]
+        trust = ["--approvers", str(self.approvers), "--replay", str(self.replay / "runner.json"), "--state", str(self.state)]
 
         def run_jobs() -> None:
             if any(job["status"] == "queued" for job in self.httpd.hub.jobs.listed()):
-                subprocess.run([sys.executable, str(RUNNER), "--port", str(self.port), "--interval", "0.1", *trust, "--once"], capture_output=True, timeout=120, check=False)
+                subprocess.run([sys.executable, str(RUNNER), "--port", str(self.port), "--interval", "0.1", *trust, "--once"], capture_output=True, timeout=120, check=False, env={**os.environ, "SHELL": str(self.shell)})
 
         self.beside(run_jobs)
         private = "".join(line for line in signer.pem.read_text(encoding="utf-8").splitlines() if not line.startswith("-----"))
@@ -102,8 +102,9 @@ class TestHubInbox(base.OrchestratorE2ECase):
                 self.layout(probe)
                 self.assertTrue(probe["console"].startswith("doneExit code 0"), probe)
                 self.assertEqual(sheet["title"], "Deny")
-                self.assertEqual(sheet["channels"], [["post", True], ["call", False], ["newsletter", False], ["broadcast", False], ["pan-pan", False], ["security", False]])
+                self.assertEqual(sheet["channels"], [["post", False], ["call", True], ["newsletter", False], ["broadcast", False], ["pan-pan", False], ["security", False]])
                 self.assertEqual(sheet["hints"][:3], ["to Skills, when its turn ends", "to Skills, at once, wakes it", "to all, when their turn ends"])
+                self.assertEqual((sheet["recipient"], sheet["gate"]), ("Skills", [True, True, True, True]))
                 self.assertEqual((sheet["reason"], sheet["unlabelled"], sheet["wide"]), (True, [], False))
         denied, gone, accepted = rest[6:]
         self.assertNotIn("error", denied, denied)
@@ -150,10 +151,10 @@ class TestHubInbox(base.OrchestratorE2ECase):
         stops = []
         with mock.patch.object(batches, "UNDO", 0.3):
             data = self.drive(steps, self.authenticator() if signs else None, driver, binary)
+            (OUT / f"{browser}-inbox-deny-selection.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
             if signs:
                 self.settle(lambda: len([call for call in self.scripts.calls if call[0] == skill_scripts.RASCI]) >= 2 * len(WIDTHS))
             stops = [args for script, args in self.scripts.calls if script == skill_scripts.RASCI]
-        (OUT / f"{browser}-inbox-deny-selection.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "(style-src-elem)" not in error and "/favicon.ico" not in error], [])
         denied = []
         for found, (width, _) in zip(data["results"], WIDTHS, strict=True):
@@ -212,7 +213,7 @@ class TestHubInbox(base.OrchestratorE2ECase):
 
     def answered(self, result: dict, signs: bool) -> None:
         self.assertNotIn("error", result)
-        self.assertEqual((result["title"], result["asked"], result["closed"], result["tall"], result["wide"]), ("Wait: your passkey signs this answer, a post to Stage", 1, [False, 0], False, False))
+        self.assertEqual((result["title"], result["asked"], result["closed"], result["tall"], result["wide"]), ("Wait: Stage gets this answer as a call once your passkey signs it", 1, [False, 0], False, False))
         signed = [["/api/sign", ["items"], None, None]]
         self.assertEqual(result["posted"], [*signed, ["/api/inbox/approve", ["items", "proof"], None, None]] if signs else signed)
         self.assertTrue((result["toast"] or "").startswith("Choice: Wait" + ("" if signs else ": not signed")), result)
@@ -241,15 +242,16 @@ class TestHubInbox(base.OrchestratorE2ECase):
                 self.assertEqual(view["filter"], ["Waits on Operator", "true"])
                 self.assertEqual(view["channels"], [[channel, label, channel in ("post", "call")] for channel, label in zip(CHOICE_CHANNELS, ["Post", "Call", "Newsletter", "Broadcast", "Pan-Pan", "Sécurité", "Mayday"], strict=True)])
                 self.assertEqual((view["fields"], view["choices"], view["multi"], view["unlabelled"], view["tall"], view["wide"]), (0, 0, ["Request choices", False, 0, "0", 0], [], False, False))
-                self.assertEqual(view["bar"], ["Tasks", view["bar"][1], ["toolbar", "chips", "body"]])
-                self.assertEqual(view["bar"][1] == 1, width != 390, view["bar"])
+                self.assertEqual(view["bar"], ["Tasks", view["bar"][1], ["toolbar", "body"]])
+                self.assertIn(view["bar"][1], (1, 2) if width == 390 else (1,), view["bar"])
                 self.assertGreaterEqual(len(view["agents"]), 2, view)
                 self.assertIn(["Choice", ["Merge now", "Wait"]], view["cards"])
                 self.requested(sent, signs)
                 self.answered(answer, signs)
                 for fit, name in zip(fitted, TASK_VIEWS, strict=True):
                     self.assertEqual((fit["hash"], fit["bar"], fit["choices"], fit["tall"], fit["wide"]), (f"#tasks/{name}", CHOICE_CHANNELS, 0, False, False), fit)
-                    self.assertEqual((fit["rows"] == 1, fit["layout"]), (width != 390, ["toolbar", "chips", "body"]), fit)
+                    self.assertIn(fit["rows"], (1, 2) if width == 390 else (1,), fit)
+                    self.assertEqual(fit["layout"], ["toolbar", "body"], fit)
                     if name == "board":
                         self.assertEqual(fit["columns"], ["queued", "running", "done"])
         hub = self.httpd.hub
@@ -268,8 +270,8 @@ class TestHubInbox(base.OrchestratorE2ECase):
                 state = self.tool("decision_wait", {"id": decision, "timeout_seconds": 0})["structuredContent"]
                 self.assertEqual((state["status"], state["choice"], state["answer"]), ("decided", "Wait", f"Choice for decision {decision} ({questions[width]}): Wait"))
                 found = self.tool("operator_message", {"id": state["message"], "text": state["answer"], "to": "Stage"})["structuredContent"]
-                self.assertEqual((found["match"], found["class"], found["to"]), (True, "post", "Stage"))
-                self.assertIn(["post", "--to", "Stage", "--session", "Operator", f"[kvb-orchestrator msg {state['message']}] {state['answer']}"], radio)
+                self.assertEqual((found["match"], found["class"], found["to"]), (True, "call", "Stage"))
+                self.assertIn(["send", "call", "--to", "Stage", "--session", "Operator", f"[kvb-orchestrator msg {state['message']}] {state['answer']}"], radio)
 
     def test_chromium_requests_choices_on_every_channel_and_signs_a_choice_at_three_widths(self):
         self.check_choices("chromium", "cdp.mjs", os.environ.get("CHROMIUM", "chromium"), signs=True)

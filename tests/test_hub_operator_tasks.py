@@ -24,12 +24,13 @@ hub_limits = importlib.import_module("hub_limits")
 approval = importlib.import_module("approval")
 TEMPLATES = HUB / "templates"
 DIFFS = TEMPLATES / "diffs.js"
-PAGE_MODULES = ["page-constants.js", "page-reveal.js", "page-dom.js", "page-diff.js", "page-inbox.js", "page-grant.js", "page-stream.js", "page-screens.js", "page-keyboard.js"]
+PAGE_MODULES = ["page-constants.js", "answers.js", "page-reveal.js", "page-dom.js", "page-dialog.js", "page-diff.js", "page-codebox.js", "page-inbox.js", "page-grant.js", "page-stream.js", "page-screens.js", "page-keyboard.js"]
 SECRET = 'api_key = "plain-example-words"'
 ARMOURED = "before\n-----BEGIN EXAMPLE-----\nplain words only\n-----END EXAMPLE-----\nafter\n"
 WITHHELD = "content withheld"
 MASKED = "masked"
 MASK = "••••"
+LINE_NOTES_GO = "Your line comments go to the requesting agent with Deny as a call, or after Grant as a post."
 APP_CLEAR = f"@@ -1,2 +1,4 @@\n keep = 1\n-old = 2\n+new = 3\n+{SECRET}\n+print(1)"
 APP_SHOWN = f"@@ -1,2 +1,4 @@\n keep = 1\n-old = 2\n+new = 3\n+{MASK}\n+print(1)"
 ALLOW = {"behavior": "allow"}
@@ -56,8 +57,6 @@ console.log(JSON.stringify({
   collapsed: [[400, 0], [200, 201], [0, 401]].map(([additions, deletions]) => D.collapsed({additions, deletions})),
   span: [D.span([7, 3, 5]), D.span([]), D.span([0, 2])],
   lineSpan: [D.lineSpan("make\\n  deploy\\n  now", "deploy\\n  now"), D.lineSpan("one line", "nope"), D.lineSpan("a\\nb", "")],
-  feedback: D.feedback("review:0123456789abcdef", "src/app.py", 4, 5, "  -old\\n+new  ", "  use the helper  "),
-  quoted: [D.quoted("x".repeat(D.QUOTE_LIMIT + 5)).length, D.QUOTE_LIMIT],
   picked: D.feedbackOf([{text: "Feedback on review:abc a:1-1: \\"q\\" t"}, {text: "Feedback on review:abcd a:1-1"}, {text: "hello"}], "review:abc").length,
 }));
 """
@@ -67,7 +66,7 @@ const vm = require("vm");
 const [dir, names] = [process.argv[1], JSON.parse(process.argv[2])];
 class Node {}
 class El extends Node {
-  constructor(tag) { super(); Object.assign(this, {tag, attrs: {}, children: [], listeners: {}, hidden: false, className: "", style: {}, dataset: {}, disabled: false, value: ""}); }
+  constructor(tag) { super(); Object.assign(this, {tag, attrs: {}, children: [], listeners: {}, hidden: false, className: "", style: {}, dataset: {}, disabled: false, value: ""}); this.classList = {add: () => {}, remove: () => {}, toggle: () => {}, contains: () => false}; }
   setAttribute(key, value) {
     this.attrs[key] = String(value);
     if (key === "class") { this.className = String(value); }
@@ -101,12 +100,12 @@ const document = {
 };
 document.activeElement = document.body;
 document.getElementById("emoji-bases").textContent = "[]";
-const all =(node) => (typeof node === "string" ? [] : [node, ...node.children.flatMap(all)]);
+const all =(node) => (node === null || typeof node === "string" ? [] : [node, ...node.children.flatMap(all)]);
 const classes = (node) => String(node.className || node.attrs.class || "").split(" ").filter(Boolean);
 const labels = (node) => all(node).filter((el) => el.tag === "button").map((el) => el.getAttribute("aria-label") || el.textContent);
 const calls = {proofs: [], posts: [], sheets: [], radio: [], signs: []};
 const now = 1_800_000_000;
-const base = {agent: "Skills", to: "Skills", detail: "", green: true, gate: "", score: "", warnings: [], options: [], recommended: "", command: "", directory: "", sha256: "", runnable: false, deniable: false, job: null, rule: null, dry_run: null, diff: null, pinned: false, until: 0, held: false, ts: now - 60};
+const base = {agent: "Skills", to: "Skills", detail: "", green: true, gate: "", score: "", warnings: [], options: [], recommended: "", command: "", directory: "", sha256: "", runnable: false, deniable: false, job: null, rule: null, dry_run: null, diff: null, pinned: false, until: 0, held: false, ts: now - 60, reviews: []};
 const operator = {...base, kind: "operator", id: "operator/ship", title: "make ship", command: "make ship", directory: "/repo", detail: "release the build", runnable: true, deniable: true, green: false, sha256: "abc"};
 const review = {...base, kind: "review", id: "0123456789abcdef", title: "feat: x", detail: "feature/x", gate: "pass", score: "🎯 95", directory: "/repo", diff: 4};
 const ask = {...base, kind: "ask", id: "1123456789abcdef", title: "Bash: git commit -m x", command: "git commit -m x", directory: "/repo", deniable: true};
@@ -129,6 +128,7 @@ const context = {
   load: async () => {}, toast: () => {}, fail: () => [], undoToast: () => {},
   jobOpen: () => false, dismissJob: () => {}, consoleOf: () => null, settleConsoles: () => {}, repaintConsoles: () => {},
   withoutOutput: (item) => item, ruleRequestBody: () => null, acceptRule: () => null, reviewSheet: () => {}, openAgent: () => {}, confirmAct: () => {}, measure: () => {},
+  presetChips: () => null, savedComments: () => [], rememberComment: () => {}, repaintReview: () => {},
   openSheet: (title, body) => calls.sheets.push({title, body}), closeSheet: () => {}, emptyState: () => new El("div"), onLocalhost: () => true, localLink: () => null,
   focusSub: () => {}, openPalette: () => {}, closePalette: () => {}, skyLook: () => {}, popupDialog: () => ({open: false}), closePopup: () => {}, closeMenus: () => {}, helpSheet: () => {},
   space: {look: false}, stream: {events: [], entries: [], dom: null}, filter: {}, inboxDom: null, inboxSig: "", reviewDom: null, graphDom: null, tree: {}, taskView: {}, g3: {},
@@ -144,6 +144,17 @@ openSheet = (title, body) => calls.sheets.push({title, body});
 const operatorCard = inboxItem(operator, 0);
 const streamCard = eventRow({id: "e1", kind: "operator", waiting: true, ts: now, agent: "Skills", title: "make ship", text: "release the build", ref: {task: "operator/ship", directory: "/repo", status: "queued"}});
 const plainCard = eventRow({id: "e2", kind: "operator", waiting: false, ts: now, agent: "Skills", title: "make other", text: "-", ref: {task: "operator/other", directory: "/repo", status: "done"}});
+const pressedOf = (card) => {
+  const check = all(card).find((el) => el.tag === "button" && el.attrs["aria-pressed"] !== undefined);
+  return check ? check.attrs["aria-pressed"] : null;
+};
+ViewStore = {get: () => GRANT_SELECT};
+ui.selected.add(keyOf(operator));
+const pickedCard = inboxItem(operator, 0);
+ui.selected.delete(keyOf(operator));
+const freeCard = inboxItem(operator, 0);
+ViewStore = null;
+const selection = {picked: [pickedCard.attrs["aria-selected"], pressedOf(pickedCard)], free: [freeCard.attrs["aria-selected"], pressedOf(freeCard)], direct: [operatorCard.attrs["aria-selected"] || null, pressedOf(operatorCard)]};
 diffView.cache.set("review:0123456789abcdef", [
   {path: "src/app.py", status: "M", mode: "100644", additions: 2, deletions: 1, patch: "@@ -1,2 +1,3 @@\\n keep\\n-old\\n+new\\n+more", note: ""},
   {path: "logo.png", status: "B", mode: "100644", additions: 0, deletions: 0, patch: "", note: ""},
@@ -178,9 +189,10 @@ const results = {
   operator: {classes: classes(operatorCard), checkbox: all(operatorCard).filter((el) => el.tag === "input" && el.attrs.type === "checkbox").length, ref: operatorCard.dataset.ref, to: operatorCard.dataset.to,
     command: all(operatorCard).filter((el) => classes(el).includes("command")).map((el) => [el.dataset.path, all(el).find((inner) => inner.tag === "code").textContent]),
     text: operatorCard.textContent, buttons: labels(operatorCard)},
-  stream: {buttons: labels(streamCard), actions: all(streamCard).filter((el) => classes(el).includes("line-actions")).length, ref: streamCard.dataset.ref || null, plain: [labels(plainCard), plainCard.dataset.ref || null]},
+  stream: {buttons: labels(streamCard), actions: all(streamCard).filter((el) => classes(el).includes("line-actions")).length, foot: all(streamCard).filter((el) => classes(el).includes("code-foot")).map(labels), ref: streamCard.dataset.ref || null, plain: [labels(plainCard), plainCard.dataset.ref || null]},
   review: {ref: reviewCard.dataset.ref, files: sections.map(read), feedback: all(reviewCard).filter((el) => classes(el).includes("feedback-list")).map((el) => el.textContent)},
   status: badgeState,
+  selection,
   ask: {ref: askCard.dataset.ref, to: askCard.dataset.to, files: all(askCard).filter((el) => classes(el).includes("diff-file")).map((el) => [el.dataset.path, all(el).filter((inner) => inner.tag === "tr").length]),
     regions: all(askCard).filter((el) => el.dataset.path !== undefined).map((el) => el.dataset.path)},
 };
@@ -189,13 +201,27 @@ const sheet = calls.sheets.pop();
 const confirm = all({children: sheet.body}).filter((el) => el.tag === "button").pop();
 results.bulk = {label: confirm.textContent, shown: all({children: sheet.body}).filter((el) => el.tag === "li").length};
 confirm.click();
-feedbackSheet({ref: "review:0123456789abcdef", to: "Skills", path: "src/app.py", from: 2, until: 4, quote: "-old\\n+new"});
-const form = calls.sheets.pop();
-const area = all({children: form.body}).find((el) => el.tag === "textarea");
-area.value = "  call the helper instead  ";
-const send = all({children: form.body}).filter((el) => el.tag === "button").pop();
-results.feedback = {title: form.title, send: [send.getAttribute("aria-label"), send.getAttribute("title")]};
-send.click();
+const comment = (from, until, words) => {
+  markLines({ref: "review:0123456789abcdef", to: "Skills", path: "src/app.py", from, until, anchor: null, inline: false});
+  const form = calls.sheets.pop();
+  all({children: form.body}).find((el) => el.tag === "textarea").value = words;
+  const save = all({children: form.body}).filter((el) => el.tag === "button").pop();
+  save.click();
+  return {title: form.title, save: [save.getAttribute("aria-label"), save.getAttribute("title")]};
+};
+setTimeout(() => {
+  results.feedback = comment(2, 3, "  call the helper instead  ");
+  comment(1, 1, "   ");
+  comment(3, 3, "rename it");
+  results.notes = lineNotes("review:0123456789abcdef");
+  const marked = inboxItem(review, 1);
+  results.marked = {
+    rows: all(marked).filter((el) => el.tag === "tr" && /mark/.test(classes(el).join(" "))).map((row) => [classes(row).join(" "), row.dataset.line]),
+    notes: all(marked).filter((el) => classes(el).includes("match-mark")).map((el) => el.textContent),
+    list: all(marked).filter((el) => classes(el).includes("line-mark")).map((el) => el.textContent),
+  };
+  approveOne(review);
+}, 0);
 let prevented = false;
 feedbackKey = () => true;
 keyboard({key: "f", target: document.body, altKey: false, ctrlKey: false, metaKey: false, isComposing: false, preventDefault: () => { prevented = true; }});
@@ -204,6 +230,7 @@ setTimeout(() => {
   results.proofs = calls.proofs.map((call) => call.entries.map((entry) => [entry.kind, entry.verb, entry.label]));
   results.posts = calls.posts.map((call) => [call.path, call.body.items.length, call.body.proof !== null]);
   results.radio = calls.radio;
+  results.cleared = lineNotes("review:0123456789abcdef");
   drawInbox = () => {};
   drawStream = () => {};
   const secret = {...review, id: "3123456789abcdef", diff: 2};
@@ -304,9 +331,7 @@ class TestDiffsModule(unittest.TestCase):
         self.assertEqual(self.data["span"], [[3, 7], None, [2, 2]])
         self.assertEqual(self.data["lineSpan"], [[2, 3], [1, 1], [1, 2]])
 
-    def test_the_feedback_text_follows_the_contract(self):
-        self.assertEqual(self.data["feedback"], 'Feedback on review:0123456789abcdef src/app.py:4-5: "-old\n+new" use the helper')
-        self.assertEqual(self.data["quoted"], [2001, 2000])
+    def test_earlier_feedback_posts_are_found_by_their_card(self):
         self.assertEqual(self.data["picked"], 1)
 
 
@@ -325,10 +350,10 @@ class TestOperatorPage(unittest.TestCase):
         self.assertEqual(status["zero"], [True, "Agent Orchestrator"])
         self.assertEqual(status["untitled"], ["2", False, "Agent Orchestrator"])
 
-    def test_an_operator_task_is_a_stream_card_with_a_checkbox_and_every_action(self):
+    def test_an_operator_task_is_a_stream_card_without_a_checkbox_and_with_every_action(self):
         card = self.data["operator"]
         self.assertTrue({"item", "entry", "k-operator", "waiting"} <= set(card["classes"]), card["classes"])
-        self.assertEqual((card["checkbox"], card["ref"], card["to"]), (1, "operator:operator/ship", "Skills"))
+        self.assertEqual((card["checkbox"], card["ref"], card["to"]), (0, "operator:operator/ship", "Skills"))
         self.assertEqual(card["command"], [["/repo", "make ship"]])
         for text in ("in /repo", "release the build"):
             with self.subTest(text=text):
@@ -337,12 +362,17 @@ class TestOperatorPage(unittest.TestCase):
             with self.subTest(label=label):
                 self.assertIn(label, card["buttons"])
 
-    def test_the_stream_keeps_its_operator_card_with_its_actions(self):
+    def test_select_mode_shows_the_pick_as_the_selected_row_and_the_pressed_green_check(self):
+        self.assertEqual(self.data["selection"], {"picked": ["true", "true"], "free": ["false", "false"], "direct": [None, None]})
+
+    def test_the_stream_keeps_its_operator_card_with_its_actions_in_the_code_foot(self):
         stream = self.data["stream"]
-        self.assertEqual((stream["actions"], stream["ref"]), (1, "operator:operator/ship"))
-        self.assertIn("Run", stream["buttons"])
-        self.assertIn("Deny", stream["buttons"])
-        self.assertEqual(stream["plain"], [["Skills", "Copy"], None])
+        self.assertEqual((stream["actions"], stream["ref"]), (0, "operator:operator/ship"))
+        self.assertEqual(len(stream["foot"]), 1, stream)
+        self.assertEqual(stream["foot"][0][:2], ["Copy", "Show all"], stream)
+        self.assertIn("Run", stream["foot"][0])
+        self.assertIn("Deny", stream["foot"][0])
+        self.assertEqual(stream["plain"], [["Skills", "Copy", "Show all"], None])
 
     def test_a_review_card_shows_one_unified_block_per_file_expanded_collapsed_past_400_lines_and_binary_named_only(self):
         files = self.data["review"]["files"]
@@ -372,13 +402,19 @@ class TestOperatorPage(unittest.TestCase):
 
     def test_the_bulk_bar_counts_and_grants_asks_reviews_operator_commands_and_choices_with_one_signature(self):
         self.assertEqual(self.data["bulk"], {"label": "Grant 4", "shown": 4})
-        self.assertEqual(self.data["proofs"], [[["operator", "approve", ""], ["review", "approve", ""], ["ask", "approve", ""], ["decision", "approve", "Now"]]])
-        self.assertEqual(self.data["posts"], [["/api/inbox/approve", 4, True]])
+        self.assertEqual(self.data["proofs"], [[["operator", "approve", ""], ["review", "approve", ""], ["ask", "approve", ""], ["decision", "approve", "Now"]], [["review", "approve", ""]]])
+        self.assertEqual(self.data["posts"], [["/api/inbox/approve", 4, True], ["/api/inbox/approve", 1, True]])
 
-    def test_feedback_is_one_signed_post_to_the_requesting_agent_in_the_contract_format_and_the_key_f_opens_it(self):
-        self.assertEqual(self.data["feedback"]["title"], "Feedback")
-        self.assertEqual(self.data["feedback"]["send"], ["Send feedback", "Send feedback: a post to Skills"])
-        self.assertEqual(self.data["radio"], [{"to": "Skills", "text": 'Feedback on review:0123456789abcdef src/app.py:2-4: "-old\n+new" call the helper instead', "upload": "", "cls": "post", "voice": ""}])
+    def test_line_comments_collect_on_their_card_and_go_as_one_post_after_its_grant(self):
+        self.assertEqual(self.data["feedback"], {"title": "Comment", "save": ["Save comment", LINE_NOTES_GO]})
+        self.assertEqual(self.data["notes"], "src/app.py:2-3: call the helper instead;\nsrc/app.py:3: rename it")
+        self.assertEqual(self.data["marked"], {
+            "rows": [["del marked", "2"], ["add marked", "2"], ["add marked", "3"], ["match-mark", "3"], ["match-mark", "3"]],
+            "notes": ["call the helper instead", "rename it"],
+            "list": ["src/app.py:2-3call the helper instead", "src/app.py:3rename it"],
+        })
+        self.assertEqual(self.data["radio"], [{"to": "Skills", "text": f"Granted: feat: x. Notes:\n{self.data['notes']}", "upload": "", "cls": "post", "voice": ""}])
+        self.assertEqual(self.data["cleared"], "")
         self.assertTrue(self.data["key"])
 
 
@@ -869,7 +905,7 @@ class TestHubOperatorTasks(HubCase):
             self.assertEqual(permission_hook.commit_diff({**commit, "tool": "Write"}, rules), (None, {}))
             self.assertEqual(permission_hook.commit_diff({**commit, "cwd": str(self.outside / "nowhere")}, rules), (None, {}))
             ask = {key: commit[key] for key in ("tool", "command", "cwd", "session", "agent")}
-            ask_id = permission_hook.create(f"http://{self.host}", ask, 60, permission_hook.commit_diff(ask, rules)[1])
+            ask_id = permission_hook.create(f"http://{self.host}", ask, 60, permission_hook.commit_diff(ask, rules)[1], "", False, "")
         item = next(item for item in self.snapshot()["inbox"] if item["id"] == ask_id)
         self.assertEqual((item["kind"], item["diff"]), ("ask", 4))
         status, _, body = self.get(f"/api/diffs/ask/{ask_id}")
@@ -888,9 +924,9 @@ class TestHubOperatorTasks(HubCase):
         self.assertEqual(diffs.valid_diff(diff), diff)
         ask = {key: ASK[key] for key in ("tool", "command", "cwd", "session", "agent")}
         self.assertGreater(len(permission_hook.encoded({**ask, "timeout": 60, "diff": diff})), hub_limits.DIFF_BODY_LIMIT)
-        ask_id = permission_hook.create(f"http://{self.host}", ask, 60, {"diff": diff})
+        ask_id = permission_hook.create(f"http://{self.host}", ask, 60, {"diff": diff}, "", False, "")
         self.assertIsNone(next(item for item in self.snapshot()["inbox"] if item["id"] == ask_id)["diff"])
-        small = permission_hook.create(f"http://{self.host}", ask, 60, {"diff": [{**diff[0], "patch": "@@ -0,0 +1 @@\n+\U0001f600"}]})
+        small = permission_hook.create(f"http://{self.host}", ask, 60, {"diff": [{**diff[0], "patch": "@@ -0,0 +1 @@\n+\U0001f600"}]}, "", False, "")
         self.assertEqual(next(item for item in self.snapshot()["inbox"] if item["id"] == small)["diff"], 1)
 
     def test_approval_request_with_a_broken_rule_file_withholds_every_text_file_and_exits_0(self):

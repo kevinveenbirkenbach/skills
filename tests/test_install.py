@@ -27,7 +27,9 @@ HOME_TOOLS = ("bash", "cp", "dirname", "find", "install", "ln", "mkdir", "python
 COUNCIL_PARTS = (
     "scripts/orchestrator.sh", "scripts/tokeneconomizer.sh", "plugins-lock.json",
     "skills/kvb-org-organize/scripts/councilroot.py", "skills/kvb-org-organize/scripts/nofollow.py",
+    "skills/kvb-org-organize/scripts/schedules.py",
 )
+RUNNING_JOB = "0123456789abcdef"
 AGENT_ROOTS = {"sandbox": {"filesystem": {"allowWrite": ["~/.local/state/agents-shared", "~/.local/state/agents-release/**"]}}}
 CGROUP_KILL = """
 case "$*" in *try-restart*kvb-code-graph*)
@@ -40,6 +42,9 @@ HOME_UNITS = (
     "kvb-org-queue-cleanup/systemd/kvb-org-queue-cleanup.service",
     "kvb-org-queue-cleanup/systemd/kvb-org-queue-cleanup.timer",
     "kvb-org-queue-cleanup/systemd/kvb-org-queue-cleanup.path",
+    "kvb-org-organize/systemd/kvb-schedules.service",
+    "kvb-org-organize/systemd/kvb-schedules.timer",
+    "kvb-org-organize/systemd/kvb-schedules.path",
 )
 
 
@@ -118,7 +123,8 @@ class TestInstall(unittest.TestCase):
             self.assertEqual(json.loads(config.read_text(encoding="utf-8")), {"mine": True})
             self.assertIn(str(config), done.stderr)
 
-    def home_install(self, root: Path, binary: bool, config: bool = True, fail_now: bool = False) -> tuple[subprocess.CompletedProcess, list[str], list[str]]:
+    def home_install(self, root: Path, binary: bool, config: bool = True, fail_now: bool = False, schedules: dict | None = None,
+                     runner_job: dict | None = None) -> tuple[subprocess.CompletedProcess, list[str], list[str]]:
         repo, stubs, home = root / "repo", root / "bin", root / "home"
         (repo / "scripts").mkdir(parents=True)
         shutil.copy(INSTALL, repo / "scripts" / "install.sh")
@@ -154,6 +160,14 @@ class TestInstall(unittest.TestCase):
             (home / ".config" / "kvb-code-graph" / "config.json").write_text(
                 '{"queue_file_threshold": 2000, "queue_task": "work/code-graph-index"}\n', encoding="utf-8"
             )
+        if schedules is not None:
+            council = home / ".local" / "state" / "agents-shared"
+            council.mkdir(parents=True, mode=0o700)
+            (council / "schedules.json").write_text(json.dumps(schedules), encoding="utf-8")
+        if runner_job is not None:
+            hub_state = home / ".local" / "state" / "kvb-orchestrator"
+            hub_state.mkdir(parents=True)
+            (hub_state / "runner-job.json").write_text(json.dumps(runner_job), encoding="utf-8")
         env = {"PATH": str(stubs), "TARGET": str(home), "HOME": str(home), "AGENTS_COUNCIL_LEGACY": str(root / "legacy")}
         done = subprocess.run(["/bin/bash", str(repo / "scripts" / "install.sh")], env=env, capture_output=True, text=True, check=False)
         return done, read_lines(log), read_lines(cbm)
@@ -167,6 +181,25 @@ class TestInstall(unittest.TestCase):
             installed = root / "home" / ".config" / "systemd" / "user" / "kvb-code-graph.service"
             self.assertEqual(installed.read_text(encoding="utf-8"), UNIT.read_text(encoding="utf-8"))
             self.assertNotIn("kvb-code-graph: no config", done.stderr)
+
+    def test_the_home_install_starts_the_schedules_reconciler_and_leaves_the_dream_timer_to_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            done, calls, _ = self.home_install(root, binary=True)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertIn("--user enable --now kvb-org-queue-cleanup.timer kvb-org-queue-cleanup.path kvb-schedules.path kvb-schedules.timer", calls)
+            self.assertIn("--user start kvb-schedules.service", calls)
+            self.assertFalse([call for call in calls if "enable" in call and "kvb-dream-notify" in call])
+            units = root / "home" / ".config" / "systemd" / "user"
+            for name in ("kvb-schedules.service", "kvb-schedules.timer", "kvb-schedules.path", "kvb-dream-notify.timer"):
+                self.assertTrue((units / name).is_file(), name)
+
+    def test_a_code_graph_row_switched_off_keeps_the_service_off_on_a_reinstall(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            done, calls, _ = self.home_install(Path(tmp), binary=True, schedules={"code-graph": {"on": False}})
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertFalse([call for call in calls if "kvb-code-graph" in call])
+            self.assertIn("kvb-code-graph.service stays off", done.stdout + done.stderr)
 
     def test_the_home_install_turns_the_daemon_auto_index_off(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -219,6 +252,25 @@ class TestInstall(unittest.TestCase):
             self.assertIn("skills: git or python3 not found; skipped TokenEconomizer.", done.stderr)
             self.assertFalse((Path(tmp) / "home" / "Repositories").exists())
 
+    def test_a_hub_row_the_runner_runs_stops_the_home_install_before_it_changes_anything(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            done, calls, _ = self.home_install(root, binary=True, runner_job={"pid": os.getpid(), "job": RUNNING_JOB, "task": "operator/push", "started": 0})
+            self.assertEqual(done.returncode, 1, done.stderr)
+            self.assertIn(f"a hub row runs (operator/push, job {RUNNING_JOB}): the install would stop the runner and kill it; run the install in a terminal once no row runs", done.stderr)
+            self.assertEqual(calls, [])
+            self.assertFalse((root / "repo" / ".agents").exists() or (root / "home" / ".agents").exists() or (root / "home" / ".claude" / "skills").exists())
+
+    def test_a_marker_whose_runner_is_gone_lets_the_home_install_pass(self):
+        gone = subprocess.Popen(["true"])
+        gone.wait()
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            done, _, _ = self.home_install(root, binary=True, runner_job={"pid": gone.pid, "job": RUNNING_JOB, "task": "operator/push", "started": 0})
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertNotIn("a hub row runs", done.stderr)
+            self.assertTrue((root / "home" / ".claude" / "skills" / "locked" / "SKILL.md").is_file())
+
     def test_reinstall_empties_the_skill_directories_in_place(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -265,6 +317,22 @@ class TestInstall(unittest.TestCase):
                         self.assertEqual(bytecode, [])
                         self.assertTrue((installed / "own" / "scripts" / "radio.py").is_file())
                         self.assertTrue((installed / "locked" / "SKILL.md").is_file())
+
+
+class TestCoachLock(unittest.TestCase):
+    COACH = ("kvb-coach", "kvb-coach-meditation", "kvb-coach-off", "kvb-coach-on")
+
+    def test_the_lock_pins_the_four_coach_skills_at_one_commit_of_the_coach_repository(self):
+        lock = json.loads((REPO_ROOT / "skills-lock.json").read_text(encoding="utf-8"))["skills"]
+        coach = {name: entry for name, entry in lock.items() if entry["source"] == "kevinveenbirkenbach/coach"}
+        self.assertEqual(sorted(coach), list(self.COACH))
+        self.assertEqual(len({entry["commit"] for entry in coach.values()}), 1)
+        self.assertEqual({name: (entry["sourceType"], entry["skillPath"]) for name, entry in coach.items()}, {name: ("github", f"skills/{name}/SKILL.md") for name in self.COACH})
+        self.assertFalse([name for name in self.COACH if (REPO_ROOT / "skills" / name).exists()])
+
+    def test_the_installer_registers_the_coach_reminder_it_does_not_ship(self):
+        text = (REPO_ROOT / "scripts" / "enable-plugins.js").read_text(encoding="utf-8")
+        self.assertIn('const REMINDERS = ["kvb-dream", "kvb-coach"];', text)
 
 
 if __name__ == "__main__":

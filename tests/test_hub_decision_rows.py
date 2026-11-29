@@ -8,7 +8,7 @@ from hub_case import HubCase
 from hub_support import HUB
 
 TEMPLATES = HUB / "templates"
-MODULES = ["page-constants.js", "page-reveal.js", "page-dom.js", "page-inbox.js", "page-grant.js"]
+MODULES = ["page-constants.js", "answers.js", "page-reveal.js", "page-dom.js", "page-dialog.js", "page-codebox.js", "page-inbox.js", "page-grant.js"]
 PROBE = r"""
 const fs = require("fs");
 const vm = require("vm");
@@ -21,6 +21,8 @@ class El {
   replaceChildren(...nodes) { this.children = nodes; }
   addEventListener(name, handler) { this.handlers[name] = handler; }
   fire(name) { return this.handlers[name]({stopPropagation() {}, preventDefault() {}}); }
+  click() { return this.fire("click"); }
+  focus() { document.activeElement = this; }
   remove() {}
 }
 const all = (node) => [node, ...(node.children || []).filter((child) => child instanceof El).flatMap(all)];
@@ -32,7 +34,7 @@ const document = {
   createElement: (tag) => new El(tag), createElementNS: (ns, tag) => new El(tag),
 };
 const now = 1_800_000_000;
-const base = {agent: "Stage 2.0", to: "Stage 2.0", detail: "", green: false, gate: "", score: "", warnings: [], options: [], recommended: "", check: "", command: "", directory: "/repo", sha256: "s", runnable: false, deniable: true, job: null, rule: null, dry_run: null, diff: null, pinned: false, until: 0, held: false, ts: now};
+const base = {agent: "Stage 2.0", to: "Stage 2.0", detail: "", green: false, gate: "", score: "", warnings: [], options: [], recommended: "", check: "", command: "", directory: "/repo", sha256: "s", runnable: false, deniable: true, job: null, rule: null, dry_run: null, diff: null, pinned: false, until: 0, held: false, ts: now, reviews: []};
 const question = "decide: keep or remove the donation section";
 const options = [{label: "Keep", description: "the section ships with the IAM PR"}, {label: "Remove", description: "drop it before the PR"}];
 const items = {
@@ -41,6 +43,7 @@ const items = {
   bare: {...base, kind: "operator", id: "operator/bare", title: "decide: rename it", command: "decide: rename it", check: "decision"},
   orphan: {...base, kind: "operator", id: "operator/orphan", title: question, command: question, check: "decision", options, agent: ""},
   run: {...base, kind: "operator", id: "operator/run", title: "make install", command: "make install", check: "manual", runnable: true},
+  ask: {...base, kind: "ask", id: "a-1", title: "Bash: rm -rf build", command: "rm -rf build"},
   pick: {...base, kind: "decision", id: "d-1", title: "Layout?", deniable: false, recommended: "B", options: [{label: "A", description: "tabs", preview: "[A]\nline"}, {label: "B", description: "card", preview: "[B]"}, {label: "C", description: "none"}]},
 };
 const context = {
@@ -61,9 +64,10 @@ const probe = `
 const sent = [];
 const toasts = [];
 const submits = [];
+const entries = [];
 radioSend = async (message) => { sent.push(message); return true; };
 toast = (title) => { toasts.push(title); return {remove() {}}; };
-submit = async (entries, label) => { submits.push(label); };
+submit = async (batch, label) => { submits.push(label); entries.push(...batch); return true; };
 drawInbox = () => {};
 const shape = (node) => ({
   commands: classed(node, "command").length,
@@ -80,14 +84,21 @@ const results = {};
 (async () => {
   results.row = shape(inboxItem(items.row, 0));
   await optionNamed(inboxItem(items.row, 0), "Keep").fire("click");
-  results.picked = {sent: sent.splice(0), after: shape(inboxItem(items.row, 0))};
+  results.picked = {sent: sent.splice(0), submits: submits.splice(0), entries: entries.splice(0)};
   const form = classed(inboxItem(items.other, 1), "other")[0];
-  all(form).find((el) => el.tag === "input").value = "Ask Main first";
+  const field = all(form).find((el) => el.tag === "input");
+  field.value = "Ask Main";
+  field.fire("input");
+  results.draft = all(classed(inboxItem(items.other, 1), "other")[0]).find((el) => el.tag === "input").attrs.value || "";
+  field.value = "Ask Main first";
   await form.fire("submit");
-  results.typed = {sent: sent.splice(0), after: shape(inboxItem(items.other, 1)).pills};
+  results.typed = {sent: sent.splice(0), submits: submits.splice(0), entries: entries.splice(0), kept: all(classed(inboxItem(items.other, 1), "other")[0]).find((el) => el.tag === "input").attrs.value || ""};
+  state.inbox = [{...items.row, answered: "Keep"}, items.other, {...items.bare, until: state.now + 3600}];
+  results.listed = {visible: visibleInbox().map((item) => item.id), waiting: waitingCount(), snoozed: openInbox().length - waitingCount()};
+  state.inbox = [];
   results.bare = shape(inboxItem(items.bare, 2));
   await optionNamed(inboxItem(items.orphan, 3), "Keep").fire("click");
-  results.orphan = {sent: sent.splice(0), toasts: toasts.splice(0)};
+  results.orphan = {sent: sent.splice(0), submits: submits.splice(0), toasts: toasts.splice(0)};
   results.run = shape(inboxItem(items.run, 4));
   const pick = inboxItem(items.pick, 5);
   results.pick = {shape: shape(pick), first: preview(pick)};
@@ -98,13 +109,39 @@ const results = {};
   await optionNamed(pick, "A").fire("click");
   results.pick.submits = submits.splice(0);
   results.pick.sent = sent.splice(0);
+  const list = classed(inboxItem(items.pick, 5), "dialog")[0];
+  let stopped = 0;
+  const press = (key, target) => list.handlers.keydown({key, target: target || list, altKey: false, ctrlKey: false, metaKey: false, preventDefault() {}, stopPropagation() { stopped += 1; }});
+  ["2", "0", "5", "x"].forEach((key) => press(key));
+  press("1", all(list).find((el) => el.tag === "input"));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  results.keys = {submits: submits.splice(0), stopped, focused: document.activeElement === null ? "" : document.activeElement.tag};
+  press("4");
+  results.keys.other = document.activeElement.tag;
+  const asking = inboxItem(items.ask, 6);
+  const buttons = all(asking).filter((el) => el.tag === "button").map((el) => el.getAttribute("aria-label"));
+  results.ask = {options: shape(asking).options, other: shape(asking).other, choice: shape(asking).choice, grant: buttons.includes("Grant"), deny: all(asking).some((el) => el.tag === "deny")};
+  const look = (item) => {
+    const node = inboxItem(item, 0);
+    return [waitOf(item), (node.attrs.class || "").split(" ").includes("pending"), classed(node, "wait-spin").length, node.attrs.title || ""];
+  };
+  results.waits = {idle: look(items.row)};
+  sending.add(keyOf(items.row));
+  results.waits.sending = look(items.row);
+  sending.clear();
+  results.waits.held = look({...items.row, held: true});
+  ViewStore.get = () => GRANT_SELECT;
+  ui.selected.add(keyOf(items.row));
+  choices.set(keyOf(items.row), "Keep");
+  results.waits.picked = look(items.row);
+  ui.selected.clear();
+  choices.clear();
+  ViewStore.get = () => "direct";
   console.log(JSON.stringify(results));
 })().catch((error) => { console.error(error && error.stack || error); process.exit(1); });
 `;
 vm.runInNewContext(`${source}\n${probe}`, {...context, process});
 """
-
-ANSWER = "Decision operator/donation\nAnswer: Keep"
 
 
 class TestDecisionRows(unittest.TestCase):
@@ -123,29 +160,33 @@ class TestDecisionRows(unittest.TestCase):
         self.assertNotIn("Operator", row["pills"])
         self.assertEqual(row["options"], [["Keep", False], ["Remove", False]])
         self.assertEqual(row["other"], 1)
-        self.assertEqual(row["to"], ["Your answer goes to Stage 2.0 as a passkey-signed post, with the row id and your answer only."])
+        self.assertEqual(row["to"], ["Your answer goes to Stage 2.0 as a passkey-signed call that wakes it at once, with the row id and your answer only."])
 
-    def test_the_signed_answer_carries_no_text_an_agent_wrote_but_the_answer_and_names_its_recipient(self):
-        picked = self.data["picked"]["sent"][0]
-        self.assertNotIn("donation section", picked["text"])
-        self.assertEqual(picked["to"], "Stage 2.0")
-
-    def test_a_picked_option_is_a_post_to_the_asking_agent_and_the_row_shows_it_answered(self):
+    def test_a_picked_option_is_one_signed_grant_of_the_row_with_its_label_and_no_plain_post(self):
         picked = self.data["picked"]
-        self.assertEqual(picked["sent"], [{"to": "Stage 2.0", "text": ANSWER, "cls": "post", "upload": "", "voice": ""}])
-        self.assertIn("answered: Keep", picked["after"]["pills"])
-        self.assertEqual(picked["after"]["options"], [["Keep", True], ["Remove", True]])
+        self.assertEqual((picked["sent"], picked["submits"]), ([], ["Answer: Keep"]))
+        self.assertEqual(picked["entries"], [{"kind": "operator", "id": "operator/donation", "verb": "approve", "label": "Keep", "sha256": "s"}])
 
-    def test_a_typed_answer_goes_the_same_way(self):
+    def test_a_typed_answer_goes_the_same_way_and_survives_a_redraw_until_it_is_sent(self):
         typed = self.data["typed"]
-        self.assertEqual([message["text"].split("\n")[1] for message in typed["sent"]], ["Answer: Ask Main first"])
-        self.assertIn("answered: Ask Main first", typed["after"])
+        self.assertEqual(self.data["draft"], "Ask Main")
+        self.assertEqual((typed["sent"], typed["submits"], [entry["label"] for entry in typed["entries"]], typed["kept"]), ([], ["Answer: Ask Main first"], ["Ask Main first"], ""))
+
+    def test_a_clicked_row_greys_out_spins_and_names_what_it_waits_for(self):
+        waits = self.data["waits"]
+        self.assertEqual(waits["idle"], ["", False, 0, ""])
+        for state, words in (("sending", "Clicked: the hub stores the answer and sends it to Stage 2.0 once your passkey signs it"), ("held", "Signed: waits out the undo window of a few seconds, then the hub delivers it to Stage 2.0 and the card closes"), ("picked", 'Picked "Keep": Select mode collects it until you press Grant selection at the top; pick it again to take it back')):
+            with self.subTest(state=state):
+                self.assertEqual(waits[state], [words, True, 1, words])
+
+    def test_an_answered_row_leaves_the_list_and_the_counts(self):
+        self.assertEqual(self.data["listed"], {"visible": ["operator/other"], "waiting": 1, "snoozed": 1})
 
     def test_a_row_without_options_still_offers_the_free_answer(self):
         self.assertEqual((self.data["bare"]["commands"], self.data["bare"]["options"], self.data["bare"]["other"]), (0, [], 1))
 
     def test_a_row_without_an_adding_agent_sends_nothing_and_says_why(self):
-        self.assertEqual(self.data["orphan"]["sent"], [])
+        self.assertEqual((self.data["orphan"]["sent"], self.data["orphan"]["submits"]), ([], []))
         self.assertEqual(self.data["orphan"]["toasts"], ["Answer: no agent to send it to"])
 
     def test_a_runnable_operator_row_keeps_its_command_box(self):
@@ -153,9 +194,17 @@ class TestDecisionRows(unittest.TestCase):
 
     def test_a_choice_card_shows_the_preview_of_the_focused_option_beside_the_options(self):
         pick = self.data["pick"]
-        self.assertEqual((pick["shape"]["choice"], pick["shape"]["other"]), (1, 0))
+        self.assertEqual((pick["shape"]["choice"], pick["shape"]["other"]), (1, 1))
         self.assertEqual((pick["first"], pick["hovered"], pick["empty"]), (["[B]"], ["[A]\nline"], [""]))
         self.assertEqual((pick["submits"], pick["sent"]), (["Choice: A"], []))
+
+    def test_the_digit_keys_pick_an_option_or_focus_other_and_never_reach_the_tab_keys(self):
+        keys = self.data["keys"]
+        self.assertEqual((keys["submits"], keys["stopped"], keys["focused"]), (["Choice: B"], 1, ""))
+        self.assertEqual(keys["other"], "input")
+
+    def test_a_permission_ask_shows_no_numbered_form_and_its_grant_and_deny_buttons_answer_it(self):
+        self.assertEqual(self.data["ask"], {"options": [], "other": 0, "choice": 0, "grant": True, "deny": True})
 
 
 class TestDecisionFeed(HubCase):

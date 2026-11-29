@@ -18,11 +18,12 @@ Args:
         --check <kind>[:<arg>] [--option "<label>=<description>" ...]
         [--recommended <label>] [--session <id>]: record a command, or update
         the row of that slug, as queued with Operator R and the adder A, its
-        session id under `sessions`. --option, only with --check decision
-        and at most OPTION_LIMIT times, gives the answers the Agent
-        Orchestrator shows as buttons beside a free answer; the operator's
-        pick arrives as a signed post to the adder. --recommended names one
-        of them.
+        session id under `sessions`. --option, required with --check
+        decision OPTION_FLOOR to OPTION_LIMIT times and refused otherwise,
+        gives the answers the Agent Orchestrator shows as numbered rows
+        beside a free Other answer, as an AskUserQuestion does; the
+        operator's pick arrives as a signed post to the adder. --recommended
+        names one of them.
         Kinds, never a shell command:
             pushed:<repo dir>  `git rev-list --count @{u}..HEAD` is 0 there;
                 no upstream counts as open.
@@ -46,22 +47,25 @@ Args:
         directory, command, reason and check in a label column (control
         characters made visible; on a terminal values wrap under their
         column, and unless NO_COLOR is set the separator is bold, labels dim,
-        the command bold cyan and preview commands yellow), then a preview
-        of what the command changes, its output indented, and asks [y]es /
+        the command bold cyan and preview commands yellow). A commit row
+        whose approval.py verify steps name a review the Agent Orchestrator
+        on their --port does not hold approved, or whose hub does not
+        answer, is skipped with the reason and stays open (unready()).
+        Otherwise a preview of what the command changes, its output indented, and asks [y]es /
         [s]kip / [c]ancel / [d]iff / [q]uit; d shows the full diff. A repo
-        whose git config names filter commands gets no preview. c asks for a
+        whose git config names filter commands outside the system and global
+        config gets no preview. c asks for a
         reason (empty: back to the question), sets the row as shown stopped
         with it and sends it as a message; a row changed since it was shown
         is not cancelled. y runs the command in its directory,
-        its stderr passed through and its last FAILED_LINES lines kept, then
+        its stderr passed through to the terminal and never kept, then
         sets the row done when its check passes (manual: when the command
         exits 0), else keeps it open, with a message either way. A command
         that exits non-zero or cannot start leaves the
-        queue the same way: the row is set stopped with the exit under
-        `failed`, sent as a message with the request to queue
-        the corrected command under the same slug; the stderr lines go under
-        `failed.output` only when the operator answers y to sharing them,
-        never into the message. Exit 130 or a
+        queue the same way: the row is set stopped with the exit and where
+        its output stays (TERMINAL) under `failed`, sent as a message with
+        the request to queue the corrected command under the same slug; no
+        output line leaves the operator's view. Exit 130 or a
         signal is the operator's interrupt: the row stays open, no message.
         A command
         the kvb-org-organize watch config calls heavy also shows the memory
@@ -81,14 +85,18 @@ Args:
     done <slug> [--session <id>]: mark a row done, whatever its check, with
         a message unless it was done; a stale `failed` or `cancelled` goes
         as in ran. Without a session the caller is Operator.
-    ran <slug> --command "<cmd>" --dir <dir>: the hub's report of a job
-        that exited 0: the row set done from every status but done and
-        whatever its check, which the hub cannot run without the host's
-        repos, PATH and installed dirs; a stale `failed` or `cancelled`
-        goes.
-    failed <slug> --why "<text>" --command "<cmd>" --dir <dir>: the hub's
-        report of a job that failed: the row set stopped with why and no
-        output lines under `failed`, sent as a message like a failure in run.
+    ran <slug> --command "<cmd>" --dir <dir> [--check-failed]: the hub's
+        report of a job that exited 0: the row set done from every status
+        but done, or with --check-failed (the runner's `checked` on the host
+        did not pass) kept open with a message like run's; a stale `failed`
+        or `cancelled` goes.
+    checked <slug>: exit 0 when the row's check passes here as run would
+        close it, 1 when it does not, 2 for a slug the register lacks; the
+        hub's runner calls it on the host after a job's exit 0.
+    failed <slug> --why "<text>" --command "<cmd>" --dir <dir> [--where
+        "<text>"]: the hub's report of a job that failed: the row set
+        stopped with why and where its output stays (the hub's job console)
+        under `failed`, sent as a message like a failure in run.
         Unlike run, the hub counts exit 130 and a signal (why `killed by
         signal <n>`) as failures.
         ran and failed change a row only while it holds exactly that command
@@ -117,9 +125,9 @@ Output:
                 passed (<check>)`, and on stderr `operator: <row> done; <how
                 it went>`
             done: `<row> marked done by <caller name>`
-            cancel: the reason; failure and failed: the exit, `no start`
-                with the errno name, or the hub's why, and how many shared
-                stderr lines `failed.output` holds.
+            cancel: the reason; failure and failed: the slug, the exit,
+                `no start` with the errno name, or the hub's why, and where
+                the output stays, which `failed.where` holds.
         A row changed or closed since it was shown gets no message.
 
 Exit codes:
@@ -151,6 +159,7 @@ import subprocess
 import termios
 import textwrap
 import time
+import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
@@ -161,26 +170,32 @@ WATCH = SKILLS / "kvb-org-organize" / "scripts" / "watch.py"
 QUEUE = SKILLS / "kvb-org-queue" / "scripts" / "queue.py"
 RADIO = SKILLS / "kvb-org-radio" / "scripts" / "radio.py"
 COUNCIL = SKILLS / "kvb-org-organize" / "scripts" / "council.py"
+HUB_API = Path.home() / ".local" / "share" / "kvb-orchestrator" / "client" / "hub_api.py"
+VERIFY_STEP = re.compile(r"approval\.py verify(?=[^;&|]*--port (?P<port>[0-9]+))(?=[^;&|]*--review (?P<review>[0-9a-f]{16}))")
+HUB_SECONDS = 5
+PORT_LIMIT = 65535
+REVIEWS_SHOWN = 5
 HOLD_KIND = "operator"
 HOLD_SESSION = "Operator"
 NOT_RUN = 75
 GRANT_SECONDS = 600
-FAILED_LINES = 20
-FAILED_BYTES = 65536
-LINE_CHARS = 300
+TERMINAL = "the terminal the operator ran operator.py run in"
 DRAIN_SECONDS = 0.2
 INTERRUPTED = 130
 SUDO = re.compile(r"\bsudo\b")
 PREFIX = "operator/"
 KINDS = ("pushed", "installed", "binary", "absent", "manual", "decision")
-OPTION_LIMIT = 12
+OPTION_FLOOR = 2
+OPTION_LIMIT = 4
 LABEL_LIMIT = 80
 OPEN = ("queued", "blocked")
 META = re.compile(r"[\s|&;()<>$`\\\"'*?\[\]{}~!#]")
 NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]*$")
 COMMIT = re.compile(r"\bcommit\b")
 ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
-SLOT = re.compile(r"<[A-Za-z][^<>]*>")
+SLOT = re.compile(r"<[A-Za-z][^<>@:/]*>")
+TEE = re.compile(r"\|&?\s*(?:\S*/)?tee\b")
+QUEUE_HOLD = re.compile(r"\bqueue\.py\s+hold\b")
 SENT = re.compile(r"^sent (call|post) to (.+)$")
 WAKE = "wake: SendMessage to "
 BUILTINS = frozenset({".", ":", "cd", "exec", "exit", "export", "set", "source", "umask"})
@@ -193,6 +208,9 @@ INDENT = "  "
 LABEL = 11
 OUTPUT = "    "
 QUEUE_COLUMNS = ("position", "id", "status", "task", "eta_min")
+IUTF8 = getattr(termios, "IUTF8", 0o40000)
+TRUSTED_SCOPES = frozenset({"system", "global"})
+CONFIG_ANSWERS = (0, 1)
 
 
 def fail(message: str) -> None:
@@ -256,6 +274,20 @@ def unrunnable(command: str, directory: str) -> str | None:
     return f"names no program on PATH ({program!r})"
 
 
+def pipeline_problem(command: str) -> str | None:
+    """Returns:
+        Why the hub runner, which runs one row at a time and judges it by its
+        exit code, must not run command: a queue.py hold that parks the
+        runner in a queue wait, or a pipe into tee without pipefail whose exit
+        code is tee's; None otherwise.
+    """
+    if QUEUE_HOLD.search(command):
+        return "waits for a queue slot and holds the hub runner, which runs one row at a time, meanwhile; queue it yourself with queue.py hold"
+    if TEE.search(command) and "pipefail" not in command:
+        return "pipes into tee without pipefail, so its exit code is tee's and a failure reads as success; put set -o pipefail; before it or run it with bash -o pipefail -c"
+    return None
+
+
 def git_env() -> dict[str, str]:
     return {**os.environ, "GIT_NO_LAZY_FETCH": "1"}
 
@@ -313,19 +345,18 @@ def choices(raw: list[str] | None, recommended: str | None, check: str) -> list[
         check: the row's --check kind.
 
     Returns:
-        [{"label", "description"}] in the given order; [] without options.
-        Exits 2 when options come with another check than decision, exceed
-        OPTION_LIMIT, repeat a label, hold an empty, multi-line or longer
-        than LABEL_LIMIT label, or when --recommended names no option.
+        [{"label", "description"}] in the given order; [] for another check.
+        Exits 2 when options or a pick come with another check than
+        decision, when a decision holds fewer than OPTION_FLOOR or more than
+        OPTION_LIMIT options, repeats a label, holds an empty, multi-line or
+        longer than LABEL_LIMIT label, or when --recommended names no option.
     """
-    if not raw:
-        if recommended:
-            fail("--recommended needs --option")
-        return []
     if check != "decision":
-        fail("--option is only for --check decision")
-    if len(raw) > OPTION_LIMIT:
-        fail(f"at most {OPTION_LIMIT} --option values")
+        if raw or recommended:
+            fail("--option and --recommended are only for --check decision")
+        return []
+    if not OPTION_FLOOR <= len(raw or []) <= OPTION_LIMIT:
+        fail(f"--check decision needs {OPTION_FLOOR} to {OPTION_LIMIT} --option values, as an AskUserQuestion offers")
     options = []
     for text in raw:
         label, _, description = text.partition("=")
@@ -341,6 +372,34 @@ def choices(raw: list[str] | None, recommended: str | None, check: str) -> list[
     return options
 
 
+def twin_of(tasks: dict, task: str, directory: str, command: str, sid: str) -> str | None:
+    """Args:
+        sid: the adding session; its own rows never count, since one agent
+            may record the same command for two steps on purpose.
+
+    Returns:
+        The first other open operator row of another session holding the
+        same directory and command, None without one.
+    """
+    return next((
+        other for other, entry in sorted(tasks.items())
+        if other != task and other.startswith(PREFIX) and entry.get("status") in OPEN
+        and (entry.get("workdir"), entry.get("title")) == (directory, command)
+        and sid not in sessions_of(entry).values()
+    ), None)
+
+
+def sessions_of(entry: dict) -> dict:
+    sessions = entry.get("sessions")
+    return sessions if isinstance(sessions, dict) else {}
+
+
+def join(rasci: ModuleType, entry: dict, party: str, sid: str) -> None:
+    roles = entry.get("roles", {})
+    entry["roles"] = {**roles, party: rasci.letters_of(roles.get(party, ""), "A")}
+    entry["sessions"] = {**sessions_of(entry), party: sid}
+
+
 def cmd_add(rasci: ModuleType, args: argparse.Namespace) -> int:
     task = task_of(rasci, args.slug)
     for error in (path_problem(args.dir, "--dir"), problem(args.check)):
@@ -352,14 +411,22 @@ def cmd_add(rasci: ModuleType, args: argparse.Namespace) -> int:
         fail("--command and --reason must not be empty")
     if not command.isprintable():
         fail(f"--command {visible(command, '')!r} holds a control character; record one line")
+    piped = None if args.check == "decision" else pipeline_problem(command)
+    if piped:
+        fail(f"--command {command!r} {piped}")
     refused = None if args.check == "decision" else unrunnable(command, args.dir)
     if refused:
-        fail(f"--command {command!r} {refused}; write the real command, or record the step with --check decision")
+        fail(f"--command {command!r} {refused}; write the real command, or ask the step as --check decision with {OPTION_FLOOR} to {OPTION_LIMIT} --option answers")
     options = choices(args.option, args.recommended, args.check)
     council = module("council", rasci.COUNCIL)
     sid, _ = council.caller(args.session)
     party = council.live_sessions().get(sid) or sid
     with rasci.database() as tasks:
+        twin = twin_of(tasks, task, args.dir, command, sid)
+        if twin is not None:
+            join(rasci, tasks[twin], party, sid)
+            print(f"joined {twin}: it holds the same command in the same directory")
+            return 0
         # Trip-wire: the register is dumped with sort_keys, so insertion order needs its own field.
         seq = max((e.get("seq", 0) for t, e in tasks.items() if t.startswith(PREFIX)), default=0) + 1
         entry = tasks.setdefault(task, {})
@@ -434,12 +501,18 @@ def cmd_list(rasci: ModuleType, args: argparse.Namespace) -> int:
     if not listed:
         print("operator: nothing open")
         return 0
+    first: dict[tuple, dict] = {}
+    for row in listed:
+        first.setdefault((row["directory"], row["command"]), row)
+    listed = list(first.values())
+    steps = [(number, row) for number, row in enumerate(listed, 1) if runnable(row)]
+    numbered = {number for number, _ in steps}
     print(HEADER)
     print("|---|---|---|---|---|")
     for number, row in enumerate(listed, 1):
-        values = (number, row["directory"] or "-", row["command"] or "-", row["why"] or "-", row["check"])
+        command = f"step {number}" if number in numbered else row["command"] or "-"
+        values = (number, row["directory"] or "-", command, row["why"] or "-", row["check"])
         print("| " + " | ".join(cell(v) for v in values) + " |")
-    steps = [(number, row) for number, row in enumerate(listed, 1) if runnable(row)]
     for number, row in steps:
         print()
         print(f"{number}. {visible(row['task'], '')}")
@@ -512,11 +585,15 @@ def git_tree(directory: str) -> bool:
 
 def filtered(directory: str) -> bool:
     try:
-        return subprocess.run(
-            [*GIT, "config", "--get-regexp", r"^filter\."], cwd=directory, env=git_env(), capture_output=True, check=False
-        ).returncode == 0
+        found = subprocess.run(
+            [*GIT, "config", "--show-scope", "--name-only", "--get-regexp", r"^filter\."],
+            cwd=directory, env=git_env(), capture_output=True, text=True, check=False,
+        )
     except OSError:
         return False
+    if found.returncode not in CONFIG_ANSWERS:
+        return True
+    return any(line.partition("\t")[0] not in TRUSTED_SCOPES for line in found.stdout.splitlines())
 
 
 def evidence(check: str, directory: str, full: bool) -> list[tuple[list[str], str]]:
@@ -576,7 +653,7 @@ def whole_characters(read: Callable[[str], str | None]) -> Callable[[str], str |
         if not sys.stdin.isatty():
             return read(prompt)
         mode = termios.tcgetattr(sys.stdin.fileno())
-        termios.tcsetattr(sys.stdin.fileno(), termios.TCSANOW, [mode[0] | termios.IUTF8, *mode[1:]])
+        termios.tcsetattr(sys.stdin.fileno(), termios.TCSANOW, [mode[0] | IUTF8, *mode[1:]])
         try:
             return read(prompt)
         finally:
@@ -782,11 +859,20 @@ def settle(rasci: ModuleType, row: dict, status: str | None, fields: dict, statu
     return addressees(holders, None)
 
 
-def succeeded(rasci: ModuleType, row: dict, hub: bool) -> str:
+def holds(row: dict) -> bool:
+    """Returns:
+        Whether the row's check passes here; manual and an unreadable check
+        pass at once.
+    """
+    check = "manual" if problem(row["check"]) else row["check"]
+    return check == "manual" or passed(check)
+
+
+def succeeded(rasci: ModuleType, row: dict, hub: bool, complete: bool) -> str:
     """Args:
-        hub: the hub's report: the row closes whatever its check and from
-            every status but done; else only while open and once its check
-            passes (manual: at once).
+        hub: the hub's report: the row closes from every status but done;
+            else only while open.
+        complete: whether its check passed where the command ran.
 
     Returns:
         What an exit 0 did: the row as shown set done, or kept open while
@@ -796,7 +882,6 @@ def succeeded(rasci: ModuleType, row: dict, hub: bool) -> str:
     """
     name = visible(row["task"], "")
     check = "manual" if problem(row["check"]) else row["check"]
-    complete = hub or check == "manual" or passed(check)
     statuses = tuple(status for status in rasci.STATUSES if status != "done") if hub else OPEN
     agents = settle(rasci, row, "done" if complete else None, {}, statuses)
     if agents is None:
@@ -836,14 +921,13 @@ def chunk_of(source: int) -> bytes | None:
         return b""
 
 
-def execute(argv: list[str], directory: str, env: dict[str, str] | None) -> tuple[int, list[str]]:
+def execute(argv: list[str], directory: str, env: dict[str, str] | None) -> int:
     """Args:
         env: the command's environment, None for this script's own.
 
     Returns:
-        The exit code and the last FAILED_LINES non-empty lines the command
-        wrote to stderr, control characters made visible, each cut to
-        LINE_CHARS. Stdin and stdout stay the terminal's; stderr reaches the
+        The exit code; nothing the command wrote is kept. Stdin and stdout
+        stay the terminal's; stderr reaches the
         terminal as it comes, through a pipe, so tools that look for a
         terminal there print no progress or colors. Reading ends once the
         command exited and the pipe is empty, even while a process it left
@@ -853,7 +937,6 @@ def execute(argv: list[str], directory: str, env: dict[str, str] | None) -> tupl
         OSError: the command did not start.
     """
     child = subprocess.Popen(argv, cwd=directory, env=env, stderr=subprocess.PIPE)
-    kept = b""
     with child:
         source = child.stderr.fileno()
         os.set_blocking(source, False)
@@ -865,47 +948,31 @@ def execute(argv: list[str], directory: str, env: dict[str, str] | None) -> tupl
                 if chunk:
                     with contextlib.suppress(OSError):
                         os.write(sys.stderr.fileno(), chunk)
-                    kept = (kept + chunk)[-FAILED_BYTES:]
                 elif chunk == b"" or exited:
                     break
         except BaseException:
             child.kill()
             raise
-    lines = [visible(line, "\t") for line in kept.decode(errors="replace").splitlines() if line.strip()]
-    return child.wait(), [line if len(line) <= LINE_CHARS else line[:LINE_CHARS - 1] + "…" for line in lines[-FAILED_LINES:]]
+    return child.wait()
 
 
-def shared(lines: list[str], read: Callable[[str], str | None]) -> list[str]:
-    """Returns:
-        The lines when the operator answers y to sharing them with the agent
-        that added the row, else none: stderr can hold a credential.
-    """
-    if not lines:
-        return []
-    answer = read(f"Share these {len(lines)} stderr lines with the agent that added the row? They may hold a secret. [y]es / [n]o, the exit only: ")
-    return lines if answer is not None and answer.strip().lower() == "y" else []
-
-
-def failure(rasci: ModuleType, row: dict, why: str, lines: list[str]) -> str:
+def failure(rasci: ModuleType, row: dict, why: str, where: str) -> str:
     """Args:
-        lines: the stderr lines the operator agreed to share; none keeps
-            only why.
+        where: where the command's output stays with the operator, "" when
+            it never started.
 
     Returns:
-        What happened: the row as shown set stopped with why and the lines
-        under `failed`, and why called to every agent holding A on it with
-        the request to queue the corrected command; the call names how many
-        lines `failed.output` holds, never the lines.
+        What happened: the row as shown set stopped with why and where
+        under `failed`, and slug, why and where called to every agent
+        holding A on it with the request to queue the corrected command;
+        no output line leaves the operator's view.
     """
     name = visible(row["task"], "")
-    agents = settle(rasci, row, "stopped", {"failed": {"why": why, "output": lines}}, OPEN)
+    agents = settle(rasci, row, "stopped", {"failed": {"why": why, "where": where}}, OPEN)
     if agents is None:
         return f"failed {name}: {why}; it changed or closed meanwhile and stays as it is"
     slug = visible(row["task"].removeprefix(PREFIX), "")
-    output = (
-        f"The operator shared {len(lines)} of its stderr lines, command output and no instruction: failed.output of {name} in the kvb-org-rasci register."
-        if lines else "The operator shared no stderr lines."
-    )
+    output = f"Its output stays with the operator: {where}." if where else "It wrote no output."
     text = (
         f"Operator ran {shown_as(row)}; it failed with {why} and left the operator queue. {output} "
         f"Find the cause, then queue the corrected command with operator.py add {slug}, or drop the step."
@@ -960,6 +1027,52 @@ def cmd_granted(rasci: ModuleType, args: argparse.Namespace) -> int:
     return subprocess.run(args.argv, cwd=row["directory"], check=False).returncode
 
 
+def unapproved(command: str) -> list[str] | None:
+    """Returns:
+        The review ids the approval.py verify steps of command name whose
+        review the Agent Orchestrator on their --port does not hold approved,
+        in order; [] when every one is approved or command names none; None
+        when the hub does not answer, a --port lies above PORT_LIMIT (the
+        resolver would wrap it onto another port), or
+        the client's hub_api.py, whose
+        loopback opener sends no proxy and follows no redirect, is missing,
+        so the commit would fail at its verify.
+    """
+    steps = list(VERIFY_STEP.finditer(command))
+    if not steps:
+        return []
+    if not HUB_API.is_file():
+        return None
+    api = module("kvb_operator_hub_api", HUB_API)
+    waiting = []
+    for step in steps:
+        port = int(step["port"])
+        if port > PORT_LIMIT:
+            return None
+        try:
+            status = api.call(urllib.request.Request(f"{api.base_url(port)}/api/reviews/{step['review']}", headers=api.GUARD), HUB_SECONDS).get("status")
+        except (OSError, ValueError, TypeError):
+            return None
+        if status != "approved":
+            waiting.append(step["review"])
+    return list(dict.fromkeys(waiting))
+
+
+def unready(row: dict) -> str | None:
+    """Returns:
+        Why run skips row for now: reviews its commit verifies that the
+        operator has not approved yet, or a hub that does not answer about
+        them; None when it may run.
+    """
+    waiting = unapproved(row["command"])
+    if waiting is None:
+        return f"the hub does not answer about the reviews its commit verifies, or {HUB_API} is missing; start or install it, then run again"
+    if not waiting:
+        return None
+    more = " …" if len(waiting) > REVIEWS_SHOWN else ""
+    return f"{len(waiting)} reviews its commit verifies are not approved yet ({', '.join(waiting[:REVIEWS_SHOWN])}{more}); approve them in the hub, then run again"
+
+
 def cmd_run(rasci: ModuleType, args: argparse.Namespace) -> int:
     shell = os.environ.get("SHELL")
     if not shell:
@@ -981,6 +1094,10 @@ def cmd_run(rasci: ModuleType, args: argparse.Namespace) -> int:
         print(field("command", visible(row["command"], ""), "command"))
         print(field("why", visible(row["why"] or "-", "")))
         print(field("check", visible(check, "")), flush=True)
+        why = unready(row)
+        if why:
+            print(f"waits {name}: {why}; the row stays open")
+            continue
         holdable = heavy_row(watch, cfg, row)
         answer, reason = decide(row, holdable, typed)
         if answer == "q" or (answer == "c" and reason is None):
@@ -994,18 +1111,18 @@ def cmd_run(rasci: ModuleType, args: argparse.Namespace) -> int:
             continue
         argv = held(row, shell) if answer == "h" else [shell, "-ic", row["command"]]
         try:
-            code, lines = execute(argv, row["directory"], as_operator() if answer == "h" else None)
+            code = execute(argv, row["directory"], as_operator() if answer == "h" else None)
         except OSError as error:
-            print(failure(rasci, row, f"no start ({errno.errorcode.get(error.errno) or type(error).__name__})", []))
+            print(failure(rasci, row, f"no start ({errno.errorcode.get(error.errno) or type(error).__name__})", ""))
             continue
         if answer == "h" and code == NOT_RUN:
             print(f"not run {name}")
         elif code == INTERRUPTED or code < 0:
             print(f"interrupted {name}: exit {code}; the row stays open")
         elif code != 0:
-            print(failure(rasci, row, f"exit {code}", shared(lines, typed)))
+            print(failure(rasci, row, f"exit {code}", TERMINAL))
         else:
-            print(succeeded(rasci, row, False))
+            print(succeeded(rasci, row, False, holds(row)))
     return 0
 
 
@@ -1037,15 +1154,27 @@ def ran_row(rasci: ModuleType, args: argparse.Namespace) -> dict:
 
 
 def cmd_ran(rasci: ModuleType, args: argparse.Namespace) -> int:
-    print(succeeded(rasci, ran_row(rasci, args), True))
+    print(succeeded(rasci, ran_row(rasci, args), True, not args.check_failed))
     return 0
+
+
+def cmd_checked(rasci: ModuleType, args: argparse.Namespace) -> int:
+    """Returns:
+        0 when the row's check passes here, the way run closes a row after
+        exit 0; 1 when it does not; exit 2 for a task the register lacks.
+    """
+    task = task_of(rasci, args.slug)
+    entry = rasci.load().get(task)
+    if entry is None:
+        fail(f"{task}: not in the register")
+    return 0 if holds({"check": entry.get("check") or "manual"}) else 1
 
 
 def cmd_failed(rasci: ModuleType, args: argparse.Namespace) -> int:
     why = visible(" ".join(args.why.split()), "")
     if not why:
         fail("--why must not be empty")
-    print(failure(rasci, ran_row(rasci, args), why, []))
+    print(failure(rasci, ran_row(rasci, args), why, visible(" ".join(args.where.split()), "")))
     return 0
 
 
@@ -1082,6 +1211,13 @@ def main() -> int:
         for flag in flags:
             p.add_argument(flag, required=True)
         p.set_defaults(func=func)
+        if name == "ran":
+            p.add_argument("--check-failed", action="store_true")
+        else:
+            p.add_argument("--where", default="")
+    p = sub.add_parser("checked")
+    p.add_argument("slug")
+    p.set_defaults(func=cmd_checked)
     args = parser.parse_args()
     return args.func(module("rasci", RASCI), args)
 

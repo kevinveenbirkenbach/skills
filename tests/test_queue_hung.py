@@ -23,8 +23,8 @@ QUEUE = SCRIPTS / "queue.py"
 HISTORY = SCRIPTS / "history.py"
 STANDSTILL = SCRIPTS / "standstill.py"
 NOW = 1_800_000_000.0
-POLL = 0.1
-HUNG = 2.0
+POLL = 0.05
+HUNG = 0.2
 GRACE = 0.5
 OUTLAST = HUNG + 0.5
 SAMPLE = {"free_gb": 50.0, "mem": 20.0, "cpu": 10.0}
@@ -425,11 +425,9 @@ class TestSupervise(unittest.TestCase):
         group.assert_not_called()
 
     def test_a_tree_running_a_container_client_never_fires_and_says_so_once(self):
-        sleep = shutil.which("sleep")
-        if sleep is None:
-            self.skipTest("no sleep binary on PATH")
         docker = self.scratch() / "docker"
-        docker.symlink_to(sleep)
+        docker.write_text(f"#!{sys.executable}\nimport sys, time\ntime.sleep(float(sys.argv[1]))\n", encoding="utf-8")
+        docker.chmod(0o755)
         result, _, err = self.supervised(self.start(CLIENT, str(docker)))
         self.assertEqual(result, (0, None))
         self.assertEqual(err.count("the command runs docker,"), 1)

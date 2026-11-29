@@ -135,11 +135,13 @@ class TestOrchestratorMigration(unittest.TestCase):
         settings = self.home / ".claude" / "settings.json"
         data = json.loads(settings.read_text(encoding="utf-8"))
         hooks = data["hooks"]["PermissionRequest"]
-        self.assertEqual((data["model"], data["hooks"]["Stop"], hooks[0], len(hooks)), ("x", [self.other], self.other, 2))
+        stops = data["hooks"]["Stop"]
+        self.assertEqual((data["model"], stops[0], len(stops), hooks[0], len(hooks)), ("x", self.other, 2, self.other, 2))
         self.assertIn(f"{share / NEW}/client/permission_hook.py", hooks[1]["hooks"][0]["command"])
+        self.assertIn(f"{share / NEW}/client/permission_hook.py", stops[1]["hooks"][0]["command"])
         self.assertEqual(settings.stat().st_mode & 0o777, 0o640)
         self.assertIn(f"{OLD}/client", (self.home / ".claude" / f"settings.json.before-{NEW}-migration").read_text(encoding="utf-8"))
-        self.assertEqual((first["images"], first["mcp"], first["enabled"]), ([f"{NEW}:local"], {NEW: "http://127.0.0.1:8737/mcp"}, [f"{NEW}-firewall.path", f"{NEW}-firewall.timer", f"{NEW}-offices.path", f"{NEW}-resources.timer", f"{NEW}-runner.service", f"{NEW}-sessions.timer"]))
+        self.assertEqual((first["images"], first["mcp"], first["enabled"]), ([f"{NEW}:local"], {NEW: "http://127.0.0.1:8737/mcp"}, [f"{NEW}-firewall.path", f"{NEW}-firewall.timer", f"{NEW}-offices.path", f"{NEW}-resources.timer", f"{NEW}-runner.service", f"{NEW}-sessions.timer", f"{NEW}-tokens.timer"]))
         self.assertIn(["docker", "compose", "--file", str(share / OLD / "compose.yml"), "down", "--remove-orphans"], first["calls"])
 
         before = snapshot(self.home)
@@ -229,6 +231,27 @@ class TestOrchestratorMigration(unittest.TestCase):
                 calls = self.install()["calls"]
                 self.assertEqual((units / f"{NEW}-runner.service").read_text(encoding="utf-8") == shipped, enabled)
                 self.assertEqual(restart in calls, enabled)
+
+    def test_a_hub_row_the_runner_runs_makes_idle_stop_install_and_runner_refuse_before_any_call(self):
+        marker = self.home / ".local" / "state" / NEW / "runner-job.json"
+        job = {"job": "0123456789abcdef", "task": "operator/push", "started": 0}
+        self.write(marker, json.dumps({**job, "pid": os.getpid()}), 0o600)
+        before = snapshot(self.home)
+        for command in ("idle", "stop", "install", "runner"):
+            with self.subTest(command=command):
+                done = subprocess.run(["bash", str(SCRIPT), command], env=self.env, capture_output=True, text=True, timeout=120, check=False)
+                self.assertEqual(done.returncode, 1, done.stderr)
+                self.assertIn("a hub row runs (operator/push, job 0123456789abcdef): the install would stop the runner and kill it; run the install in a terminal once no row runs", done.stderr)
+        self.assertEqual(json.loads(self.state.read_text(encoding="utf-8"))["calls"], [])
+        self.assertEqual(snapshot(self.home), before)
+        gone = subprocess.Popen(["true"])
+        gone.wait()
+        self.write(marker, json.dumps({**job, "pid": gone.pid}), 0o600)
+        passed = subprocess.run(["bash", str(SCRIPT), "idle"], env=self.env, capture_output=True, text=True, timeout=120, check=False)
+        self.assertEqual((passed.returncode, passed.stderr), (0, ""))
+        marker.unlink()
+        passed = subprocess.run(["bash", str(SCRIPT), "idle"], env=self.env, capture_output=True, text=True, timeout=120, check=False)
+        self.assertEqual((passed.returncode, passed.stderr), (0, ""))
 
     def test_every_shipped_service_pins_the_path(self):
         units = sorted((REPO_ROOT / "orchestrator" / "systemd").glob("*.service"))

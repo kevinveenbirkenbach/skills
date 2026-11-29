@@ -7,7 +7,7 @@ import unittest
 from hub_support import HUB
 
 TEMPLATES = HUB / "templates"
-MODULES = ["page-constants.js", "page-reveal.js", "page-dom.js", "page-api.js", "page-passkey.js", "page-inbox.js", "page-grant.js", "page-console.js", "page-rule-request.js", "page-load.js"]
+MODULES = ["page-constants.js", "page-reveal.js", "page-dom.js", "page-dialog.js", "page-api.js", "page-passkey.js", "page-diff.js", "page-codebox.js", "page-deny.js", "page-inbox.js", "page-grant.js", "page-console.js", "page-rule-request.js", "page-load.js"]
 GONE = "operator/gui-agentbox-merge-push"
 NOTICE = "already done or removed elsewhere"
 PROBE = r"""
@@ -27,7 +27,7 @@ const document = {
   createElement: () => new El(), createElementNS: () => new El(),
 };
 const now = 1_800_000_000;
-const base = {agent: "Store", to: "Store", detail: "", green: false, gate: "", score: "", warnings: [], options: [], recommended: "", command: "", directory: "/repo", sha256: "s", runnable: true, deniable: true, job: null, rule: null, dry_run: null, diff: null, pinned: false, until: 0, held: false, ts: now};
+const base = {agent: "Store", to: "Store", detail: "", green: false, gate: "", score: "", warnings: [], options: [], recommended: "", command: "", directory: "/repo", sha256: "s", runnable: true, deniable: true, job: null, rule: null, dry_run: null, diff: null, pinned: false, until: 0, held: false, ts: now, reviews: []};
 const row = (id, command, extra) => ({...base, kind: "operator", id, title: command, command, ...extra});
 const items = {
   gone: row(GONE, "git merge --no-ff --no-verify -F msg"),
@@ -40,10 +40,10 @@ const context = {
   console, document, JSON, Math, Date, Intl, Promise, Set, Map, Number, String, Array, Object, RegExp, Boolean, Error, AbortController, setTimeout, setImmediate,
   window: {location: {hash: "", hostname: "localhost", port: "8737", pathname: "/"}, setTimeout: () => 0, clearTimeout: () => {}, setInterval: () => 0, clearInterval: () => {}, getSelection: () => "", matchMedia: () => ({matches: false})},
   ResizeObserver: class { observe() {} unobserve() {} },
-  state: {inbox: [], radio: [], settings: {}, now},
+  state: {inbox: [], radio: [], settings: {}, now}, inboxDom: null,
   ui: {screen: "inbox", busy: false, selected: new Set(), cursor: 0, snoozed: false, asOf: null, playing: false, offline: false},
   known: {batches: new Set()}, motion: {current: new Map([["x", {}]]), asOf: null}, settingsSig: "{}",
-  windowQuery: () => "", adoptSettings: () => {}, tuneMusic: () => {}, drawSky: () => {}, announce: () => {}, drawTime: () => {}, drawAgent: () => {}, relayout: () => {}, pulses: () => {}, tick: () => {}, forgetRevealed: () => {},
+  windowQuery: () => "", adoptSettings: () => {}, tuneMusic: () => {}, drawSky: () => {}, announce: () => {}, drawTime: () => {}, drawAgent: () => {}, drawQueueJobs: () => {}, relayout: () => {}, pulses: () => {}, tick: () => {}, forgetRevealed: () => {},
   GONE, items, now,
 };
 const source = names.map((name) => fs.readFileSync(`${dir}/${name}`, "utf8")).join("\n");
@@ -154,7 +154,7 @@ class TestInboxGoneRows(unittest.TestCase):
         self.assert_closed("rule_404", ["operator/kept"], "Rule: Rule ask Bash make deploy")
 
     def test_a_present_row_whose_run_fails_otherwise_stays_with_its_error(self):
-        for name, line in (("run_409", '409 {"id": "operator/kept", "status": "changed"}'), ("run_offline", "0 TypeError: Failed to fetch")):
+        for name, line in (("run_409", "echo kept: changed"),("run_offline", "0 TypeError: Failed to fetch")):
             with self.subTest(name=name):
                 found = self.data[name]
                 self.assertEqual(found["inbox"], [GONE, "operator/kept"], found)

@@ -1,20 +1,19 @@
   const FIREWALL_LISTS = {"permissions.allow": "Allow", "permissions.ask": "Ask", "permissions.deny": "Deny", "sandbox.filesystem.allowWrite": "Sandbox: write", "sandbox.filesystem.denyRead": "Sandbox: no read", "sandbox.network.allowedDomains": "Sandbox: domain"};
   const LIST_TONES = {allow: "ok", ask: "warn", deny: "bad"};
-  const ROW_FILTERS = [["allow", "Allow"], ["ask", "Ask"], ["deny", "Deny"], ["sandbox", "Sandbox"], ["signed", "Signed"]];
-  const ACTION_ORDER = ["deny", "ask", "allow", "sandbox", "signed"];
+  const ROW_FILTERS = [["allow", "Allow"], ["ask", "Ask"], ["deny", "Deny"], ["sandbox", "Sandbox"]];
+  const ACTION_ORDER = ["deny", "ask", "allow", "sandbox"];
   const ENTRY_HINTS = {
     allow: "Claude Code runs a matching call without asking, so it never reaches the ask ledger.",
     ask: "Claude Code asks before a matching call; the ask reaches the Agent Orchestrator.",
     deny: "Claude Code refuses a matching call, so it never reaches the ask ledger.",
     sandbox: "Bounds what a sandboxed command may write, read or reach.",
   };
-  const HUB_SOURCE = "hub";
   const SETTINGS_RESULTS = {done: ["written", "ok"], refused: ["refused", "bad"], failed: ["failed", "bad"]};
   const EVERY_AGENT = "*";
   const TARGET_GONE = "gone";
   const TARGET_PICK = "";
   const SESSION_KEY = /^(?!-)[A-Za-z0-9_-]{1,128}$/;
-  const CONTROL_TABS = [["tools", "Tools", "bi-plug"], ["rules", "Rules", "bi-shield-lock"], ["groups", "Groups", "bi-people"]];
+  const CONTROL_TABS = [["tools", "Tools", "bi-plug"], ["rules", "Rules", "bi-shield-lock"], ["schedules", "Schedules", "bi-clock"], ["queue", "Queue", "bi-hourglass-split"]];
   const CAPABILITY_WORDS = {deniedMcpServers: ["Unblock server", "Block server"], enabledPlugins: ["Enable plugin", "Disable plugin"], switches: ["Turn on", "Turn off"]};
   const TOOL_HINTS = {
     deniedMcpServers: "Off blocks the server before it loads, in every session and project.",
@@ -23,7 +22,7 @@
   };
   const SWITCH_TITLES = {enableArtifact: "Artifacts"};
   const OTHER_OP = {add: "remove", remove: "add"};
-  const firewall = {data: null, busy: false, staged: {}, dom: null, targets: new Set(), picks: {}, shown: new Set(ROW_FILTERS.map(([id]) => id)), open: new Set(), tab: CONTROL_TABS[0][0]};
+  const firewall = {data: null, busy: false, staged: {}, dom: null, targets: new Set(), picks: {}, shown: new Set(ROW_FILTERS.map(([id]) => id)), open: new Set(), tab: CONTROL_TABS[0][0], missing: false};
 
   const knownAgents = () => Object.keys(people()).filter((key) => key !== HUMAN && SESSION_KEY.test(key)).sort();
   const firewallGroups = () => (firewall.data ? firewall.data.groups : []);
@@ -201,10 +200,15 @@
    * @returns {HTMLElement} the Controls screen: title, tab list, one panel per tab, only the chosen one shown, and the bar.
    */
   function controlsPage(panels, bar) {
+    if (ui.views.rules === "schedules") {
+      firewall.tab = "schedules";
+      ui.views.rules = null;
+    }
     const views = {};
     const tabs = {};
     const pick = (id) => {
       firewall.tab = id;
+      window.history.replaceState(null, "", Nav.hashOf("rules", id === "schedules" ? id : null));
       for (const [key, tab] of Object.entries(tabs)) {
         tab.setAttribute("aria-selected", String(key === id));
         views[key].hidden = key !== id;
@@ -214,7 +218,7 @@
       tabs[id] = h("button", {type: "button", role: "tab", id: `controls-tab-${id}`, "data-tab": id, "aria-controls": `controls-${id}`, "aria-selected": String(firewall.tab === id), on: {click: () => pick(id)}}, icon(glyph), label);
       views[id] = h("div", {class: "stack", role: "tabpanel", id: `controls-${id}`, "aria-labelledby": `controls-tab-${id}`, hidden: firewall.tab !== id}, panels[id]);
     }
-    return h("div", {class: "stack controls"}, h("h2", {class: "title"}, "Controls"), h("div", {class: "segmented", role: "tablist", "aria-label": "Controls"}, Object.values(tabs)), Object.values(views), bar);
+    return h("div", {class: "stack fw-controls"}, boxHead("Controls", "", h("h2", {class: "box-title"}, "Controls"), h("div", {class: "segmented", role: "tablist", "aria-label": "Controls"}, Object.values(tabs))), Object.values(views), bar);
   }
 
   async function firewallPost(path, payload, label) {
@@ -224,15 +228,28 @@
     return result.ok;
   }
 
+  /**
+   * @param {string} label the field's name, shown above the chips.
+   * @param {Array} items [value, text, leading node or null] per chip.
+   * @param {HTMLElement|null} empty what the field shows when items is empty.
+   * @returns {Object} {node, chosen}: the field and a reader of the checked values.
+   */
+  function checkChips(label, items, empty) {
+    const boxes = items.map(([value, text, lead]) => ({value, box: h("input", {type: "checkbox", value}), text, lead}));
+    const node = h("div", {class: "fw-chips-field"}, h("span", {class: "fw-chips-label"}, label), items.length
+      ? h("div", {class: "chips check-chips", role: "group", "aria-label": label}, boxes.map(({box, text, lead}) => h("label", {class: "chip check-chip"}, box, lead, h("span", {}, text))))
+      : empty);
+    return {node, chosen: () => boxes.filter(({box}) => box.checked).map(({value}) => value)};
+  }
+
   function groupsCard() {
     const name = h("input", {class: "field", type: "text", placeholder: "builders", "aria-label": "Group name"});
-    const members = h("select", {class: "field", multiple: true, size: Math.min(Math.max(knownAgents().length, 2), 6), "aria-label": "Members"}, knownAgents().map((key) => h("option", {value: key}, labelOf(key))));
-    const form = h("form", {class: "fw-form", "aria-label": "New agent group"}, h("label", {}, "Name", name), h("label", {}, "Members", members),
+    const members = checkChips("Members", knownAgents().map((key) => [key, labelOf(key), face(key, false)]), h("p", {class: "muted"}, "No agent known yet: agents appear once they post or claim work."));
+    const form = h("form", {class: "fw-form", "aria-label": "New agent group"}, h("label", {}, "Name", name), members.node,
       h("button", {type: "submit", class: "btn soft", ...named("Add group", "Add group: name the chosen agents as one rule target")}, icon("bi-people"), "Add group"));
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
-      const chosen = [...members.selectedOptions].map((option) => option.value).sort();
-      await firewallPost("/api/firewall/groups", {name: name.value.trim(), members: chosen}, "Group added");
+      await firewallPost("/api/firewall/groups", {name: name.value.trim(), members: members.chosen().sort()}, "Group added");
     });
     const rows = firewallGroups().map((group) => h("div", {class: "rule-row", "data-group": group.name}, h("strong", {}, revealed(group.name)), h("span", {class: "muted"}, revealed(group.members.map(labelOf).join(", "))), h("span", {class: "spacer"}),
       iconBtn("bi-trash3", "Delete group", "btn small danger", () => firewallPost(`/api/firewall/groups/${encodeURIComponent(group.id)}/delete`, {}, "Group deleted"), revealed(`Delete group ${group.name}: rules signed for it keep their agents`))));
@@ -244,12 +261,13 @@
   function setsCard() {
     const name = h("input", {class: "field", type: "text", placeholder: "ci", "aria-label": "Set name"});
     const days = h("input", {class: "field", type: "number", min: 1, max: 366, value: 7, "aria-label": "Days"});
-    const chosen = h("select", {class: "field", multiple: true, size: Math.min(Math.max(state.rules.length, 2), 6), "aria-label": "Rules"}, state.rules.map((rule) => h("option", {value: rule.id}, revealed(`${rule.kind} ${rule.tool} ${rule.pattern}`.replace("  ", " ")))));
-    const form = h("form", {class: "fw-form", "aria-label": "New rule set"}, h("label", {}, "Name", name), h("label", {}, "Days", days), h("label", {}, "Rules", chosen),
+    const chosen = checkChips("Rules", state.rules.map((rule) => [rule.id, revealed(`${rule.kind} ${rule.tool} ${rule.pattern}`.replace("  ", " ")), null]),
+      h("p", {class: "muted"}, "No rule yet: create one under Rules with New rule, then pick it here."));
+    const form = h("form", {class: "fw-form", "aria-label": "New rule set"}, h("label", {}, "Name", name), h("label", {}, "Days", days), chosen.node,
       h("button", {type: "submit", class: "btn soft", ...named("Save set", "Save set: keep the chosen rules as one named rule set")}, icon("bi-collection"), "Save set"));
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
-      await firewallPost("/api/firewall/sets", {name: name.value.trim(), days: Number(days.value), rules: [...chosen.selectedOptions].map((option) => option.value)}, "Rule set saved");
+      await firewallPost("/api/firewall/sets", {name: name.value.trim(), days: Number(days.value), rules: chosen.chosen()}, "Rule set saved");
     });
     const sets = firewall.data ? firewall.data.sets : [];
     const rows = sets.map((set) => setRow(set));
@@ -327,25 +345,14 @@
     return [...permissions, ...sandbox];
   }
 
-  /**
-   * @returns {Object[]} one row per stored hub rule, with the hits /api/firewall counted for it; pending until the next fetch counts a new rule.
-   */
-  function signedRows() {
-    const counted = firewall.data.rules;
-    return state.rules.map((rule) => ({filter: "signed", action: `Grant ${rule.kind}`, tone: "ok", tool: rule.tool, pattern: rule.pattern, rule, ...(Object.hasOwn(counted, rule.id) ? counted[rule.id] : {hits: null, never: "", pending: true})}));
-  }
-
   const fileStatus = (file) => (file.error ? pill(file.error, "bad") : file.exists ? pill(`sha256 ${file.sha256.slice(0, 12)}`, "neutral") : pill("missing: a change creates it", "warn"));
   const byAction = (one, two) => ACTION_ORDER.indexOf(one.filter) - ACTION_ORDER.indexOf(two.filter);
 
   function sourceGroups() {
-    return [{id: HUB_SOURCE, label: "Hub rules", file: false, status: null, rows: signedRows()}, ...firewall.data.files.map((file) => ({id: file.path, label: file.path, file: true, status: fileStatus(file), rows: fileRows(file)}))];
+    return SettingsFiles.listed(firewall.data.files, firewall.missing).shown.map((file) => ({id: file.path, label: file.path, status: fileStatus(file), rows: fileRows(file)}));
   }
 
   function hitsCell(row) {
-    if (row.pending) {
-      return h("span", {class: "muted", title: "Counted with the next refresh"}, "…");
-    }
     if (row.never) {
       return h("span", {class: "muted", title: `The matcher never grants a command that ${row.never}`}, `never granted: ${row.never}`);
     }
@@ -355,41 +362,22 @@
     return row.hits ? h("strong", {}, String(row.hits)) : ["0 ", h("span", {class: "pill", "data-tone": "warn", title: "No ask of the counted days matched this entry"}, "unused")];
   }
 
-  function actionCell(row) {
-    const rule = row.rule;
-    const action = h("span", {class: "pill", "data-tone": row.tone, title: rule ? RULE_HINTS[rule.kind] : ENTRY_HINTS[row.filter]}, row.action);
-    if (!rule) {
-      return action;
-    }
-    const until = `until ${absolute.format(stampOf(rule.expires))}`;
-    return [action, rule.expires <= nowSeconds() ? pill("expired", "bad") : null, h("span", {class: "pill", "data-tone": rule.enabled ? "ok" : "neutral", title: until}, rule.enabled ? "active" : "off")];
-  }
+  const actionCell = (row) => h("span", {class: "pill", "data-tone": row.tone, title: ENTRY_HINTS[row.filter]}, row.action);
 
   function changeCell(group, row) {
-    const rule = row.rule;
-    if (rule) {
-      return [btn(rule.enabled ? "Turn off" : "Turn on", "btn small", () => changeRule(rule, rule.enabled ? "disable" : "enable")), btn("Delete", "btn small danger", () => {
-        if (window.confirm("Delete rule?")) {
-          changeRule(rule, "delete");
-        }
-      })];
-    }
     const editable = row.entry !== null && Object.hasOwn(FIREWALL_LISTS, row.list);
     return editable ? iconBtn("bi-dash-circle", "Remove", "btn small ghost", () => stageChange(group.id, {list: row.list, op: "remove", entry: row.entry}), `Remove: stage the removal of ${revealed(row.entry)} from ${row.list}`) : null;
   }
 
   /**
-   * @param {Object} group the source the row belongs to: id, label and file, false for the hub rules.
-   * @param {Object} row a row of fileRows() or signedRows().
-   * @returns {HTMLTableRowElement} the row: action, tool, pattern, scope, source, hits and its change buttons.
+   * @param {Object} group the settings file the row belongs to: id and label, its path.
+   * @param {Object} row a row of fileRows().
+   * @returns {HTMLTableRowElement} the row: action, tool, pattern, scope, source, hits and its change button.
    */
   function ruleRow(group, row) {
-    const rule = row.rule;
-    const pattern = [h("code", {}, revealed(row.pattern)), rule && rule.kind !== "decision" ? h("span", {class: "muted"}, " in ", h("code", {}, rule.scope ? revealed(rule.scope) : "–")) : null];
-    const source = rule ? h("span", {class: "muted"}, rule.signed ? "Hub, passkey-signed" : "Hub, unsigned: has no effect") : h("code", {class: "fw-path"}, revealed(group.label));
-    return h("tr", {"data-filter": row.filter, "data-list": row.list, "data-entry": row.entry, "data-rule": rule ? rule.id : null, "data-unused": row.hits === 0},
-      h("td", {}, actionCell(row)), h("td", {}, row.tool ? h("code", {}, revealed(row.tool)) : "–"), h("td", {}, pattern),
-      h("td", {}, rule ? targetPill(rule.agents) : h("span", {class: "muted"}, "file")), h("td", {}, source),
+    return h("tr", {"data-filter": row.filter, "data-list": row.list, "data-entry": row.entry, "data-unused": row.hits === 0},
+      h("td", {}, actionCell(row)), h("td", {}, row.tool ? h("code", {}, revealed(row.tool)) : "–"), h("td", {}, h("code", {}, revealed(row.pattern))),
+      h("td", {}, h("span", {class: "muted"}, "file")), h("td", {}, h("code", {class: "fw-path"}, revealed(group.label))),
       h("td", {class: "fw-hits"}, hitsCell(row)), h("td", {class: "fw-change"}, changeCell(group, row)));
   }
 
@@ -407,7 +395,7 @@
         firewall.open.add(group.id);
       }
       drawFirewall();
-    }}}, icon(open ? "bi-chevron-down" : "bi-chevron-right"), group.file ? h("code", {class: "fw-path"}, revealed(group.label)) : h("strong", {}, group.label), counter(rows.length), unused ? pill(`${unused} unused`, "warn") : null);
+    }}}, icon(open ? "bi-chevron-down" : "bi-chevron-right"), h("code", {class: "fw-path"}, revealed(group.label)), counter(rows.length), unused ? pill(`${unused} unused`, "warn") : null);
     return h("tbody", {"data-source": group.id}, h("tr", {class: "fw-source"}, h("th", {colspan: 7, scope: "rowgroup"}, h("div", {class: "row"}, fold, group.status))), open ? rows.map((row) => ruleRow(group, row)) : []);
   }
 
@@ -538,9 +526,21 @@
     }
     const files = data.files;
     return h("section", {class: "card stack-tight fw-rules", "aria-label": "Firewall rules"}, h("h3", {}, "Firewall rules"),
-      h("p", {class: "muted"}, `Every rule in one table: the hub rules and the permissions and sandbox entries of the listed settings files as the host read them, one folded group per source. Hits count the asks of the last ${data.days} days a rule matches, with the matcher of the rule request dry run; allow, deny and sandbox entries never reach the ask ledger and show not seen. A settings change shows as a diff, is signed with your passkey and is written by the host, never by an agent.`),
+      h("p", {class: "muted"}, `The permissions and sandbox entries of the listed settings files as the host read them, one folded group per file. Hits count the asks of the last ${data.days} days a rule matches, with the matcher of the rule request dry run; allow, deny and sandbox entries never reach the ask ledger and show not seen. A settings change shows as a diff, is signed with your passkey and is written by the host, never by an agent.`),
       data.error ? h("p", {class: "muted"}, data.error) : null,
-      filterChips(), ruleTable(), files.length ? addForm(files) : null);
+      h("div", {class: "row fw-filters"}, filterChips(), missingToggle(SettingsFiles.listed(files, false).missing)), ruleTable(), files.length ? addForm(files) : null);
+  }
+
+  function missingToggle(count) {
+    if (!count) {
+      return null;
+    }
+    const label = `${firewall.missing ? "hide" : "show"} ${count} missing`;
+    return h("button", {type: "button", class: "btn small ghost fw-missing", "aria-pressed": String(firewall.missing),
+      ...named(label, `${label}: settings files whose folder does not exist on this host; a change cannot create them`), on: {click: () => {
+        firewall.missing = !firewall.missing;
+        drawFirewall();
+      }}}, icon(firewall.missing ? "bi-eye-slash" : "bi-eye"), label);
   }
 
   function diffLines(text) {

@@ -1,5 +1,7 @@
-  const ctxMenu = {node: null, back: null};
+  const ctxMenu = {node: null, back: null, checks: []};
   const CTX_FIELDS = ["INPUT", "TEXTAREA", "SELECT"];
+  const CTX_ITEMS = '[role="menuitem"], [role="menuitemcheckbox"]';
+  const CTX_MATCH = ".graph.match, .match-hidden";
   const CTX_GAP = 8;
   const CTX_MODIFIERS = ["Shift", "Control", "Alt", "Meta"];
   const CTX_OPENS = {task: "Open task", message: "Open message", artifact: "Open artifact"};
@@ -37,7 +39,7 @@
   }
 
   function ctxPathItems(node, path) {
-    return [...feedbackItems(), ...(path === "-" ? [] : [ctxCopyItem("Copy path", path)])];
+    return [...feedbackItems(node), ...(path === "-" ? [] : [ctxCopyItem("Copy path", path)])];
   }
 
   function ctxEntryItems(node, ref) {
@@ -60,6 +62,9 @@
   }
 
   function ctxPinItems(node, target) {
+    if (target.refused) {
+      return [{label: "Pin to Home", hint: `not possible, ${target.refused}`, run: () => toast("Not pinned", [`Pin to Home is not possible: ${target.refused}.`], false)}];
+    }
     const entry = ctxPinEntry(target);
     if (!entry) {
       return [];
@@ -67,6 +72,15 @@
     const opens = Object.hasOwn(CTX_OPENS, target.kind) ? [{label: CTX_OPENS[target.kind], hint: entry.title, run: () => HOME_OPENERS[target.kind](Panels.raw(target.id), target.id)}] : [];
     const pinned = Panels.has(homePins(), target.kind, target.id);
     return [...opens, {label: pinned ? "Unpin from Home" : "Pin to Home", hint: entry.title, run: () => homePress(target.kind, target.id, entry.title, target.view)}];
+  }
+
+  function ctxTileItems(node, key) {
+    const hint = `${node.querySelector(".home-title").textContent}: zoom its content`;
+    return [
+      {label: "Zoom in", hint: `${hint} (+)`, run: () => homeZoomBy(key, 1)},
+      {label: "Zoom out", hint: `${hint} (-)`, run: () => homeZoomBy(key, -1)},
+      {label: `Reset zoom (${homeZoom(key)} %)`, hint: `${hint} (0)`, run: () => homeZoomBy(key, 0)},
+    ];
   }
 
   const CTX_KINDS = [
@@ -77,7 +91,8 @@
     {kind: "entry", id: ctxAttr("data-ref"), title: (ref) => ctxEntryOf(ref).title, items: ctxEntryItems},
     {kind: "rule", id: ctxAttr("data-rule", "data-entry"), title: (id) => `Rule ${id}`, items: (node, id) => [ctxCopyItem("Copy rule", id)]},
     {kind: "pick", id: ctxAttr("data-pick"), title: ctxPickTitle, items: ctxPickItems},
-    {kind: "pin", id: ctxPinOf, title: (target) => ctxPinEntry(target).title, items: ctxPinItems},
+    {kind: "pin", id: ctxPinOf, title: (target) => (ctxPinEntry(target) || {title: "Home pin"}).title, items: ctxPinItems},
+    {kind: "tile", id: (node) => (node.matches(".home-tile[data-pin]") ? node.dataset.pin : null), title: (key) => `Tile ${key}`, items: ctxTileItems},
   ];
 
   /**
@@ -105,8 +120,8 @@
 
   /**
    * @param target - the element the menu is for.
-   * @returns [{scope, title, items}]: the element's own items, then the current tab's, then the general ones; empty
-   * sections left out.
+   * @returns [{scope, title, items}]: the element's own items, inside Match its Show filter, then the current tab's,
+   * then the general ones; empty sections left out.
    */
   function ctxSections(target) {
     const found = ctxFound(target);
@@ -116,6 +131,7 @@
     const tab = Nav.TABS.find(([id]) => id === Nav.tabOf(ui.screen));
     return [
       {scope: "element", title: own.title, items: own.items},
+      {scope: "match-show", title: "Show", items: target.closest(CTX_MATCH) ? matchShowItems() : []},
       ...(tab ? [{scope: tab[0], title: tab[1], items: items.filter((item) => item.scope === tab[0])}] : []),
       {scope: "general", title: "General", items: items.filter((item) => item.scope === "general")},
     ].filter((section) => section.items.length);
@@ -138,9 +154,19 @@
     return ctxMenu.node;
   }
 
+  /**
+   * @param item - {label, hint, run, face}; with checked, a function telling whether it is ticked now, it is a
+   * checkbox whose click keeps the menu open.
+   * @returns the menu entry.
+   */
   function ctxItem(item) {
-    return h("button", {type: "button", role: "menuitem", tabindex: -1, class: "ctx-item", title: revealed(item.hint), on: {click: () => ctxRun(item)}},
+    const check = typeof item.checked === "function";
+    const node = h("button", {type: "button", role: check ? "menuitemcheckbox" : "menuitem", tabindex: -1, class: "ctx-item", title: revealed(item.hint), ...(check ? {"aria-checked": String(item.checked())} : {}), on: {click: () => ctxRun(item)}}, check ? h("span", {class: "ctx-check", "aria-hidden": "true"}, icon("bi-check-lg")) : null,
       item.face ? face(item.face, false) : null, h("span", {class: "ctx-label"}, revealed(item.label)), h("span", {class: "muted"}, revealed(item.hint)));
+    if (check) {
+      ctxMenu.checks.push([node, item]);
+    }
+    return node;
   }
 
   function ctxGroup(section, index) {
@@ -163,10 +189,11 @@
    */
   function ctxShow(sections, at) {
     const node = ctxNode();
+    ctxMenu.checks = [];
     node.replaceChildren(...sections.flatMap(ctxGroup).filter(Boolean));
     node.hidden = false;
     ctxPlace(node, at);
-    const first = node.querySelector('[role="menuitem"]');
+    const first = node.querySelector(CTX_ITEMS);
     if (first) {
       first.focus({preventScroll: true});
     }
@@ -175,6 +202,7 @@
   function ctxOpen(target, at) {
     closeMenus(null);
     ctxMenu.back = document.activeElement;
+    diffView.hit = target;
     ctxShow(ctxSections(target), at);
   }
 
@@ -183,15 +211,25 @@
       return;
     }
     const back = ctxMenu.back;
-    ctxMenu.back = null;
-    ctxMenu.node.hidden = true;
-    ctxMenu.node.replaceChildren();
+    const node = ctxMenu.node;
+    Object.assign(ctxMenu, {back: null, node: null, checks: []});
+    node.classList.add("closing");
+    node.hidden = true;
+    vanish(node);
     if (restore && back && back.isConnected && typeof back.focus === "function") {
       back.focus({preventScroll: true});
+    }
+    if (node.contains(document.activeElement)) {
+      document.activeElement.blur();
     }
   }
 
   function ctxRun(item) {
+    if (typeof item.checked === "function") {
+      item.run();
+      ctxMenu.checks.forEach(([node, check]) => node.setAttribute("aria-checked", String(check.checked())));
+      return;
+    }
     ctxClose(true);
     item.run();
   }
@@ -206,7 +244,10 @@
   }
 
   function ctxKeys(event) {
-    const items = [...ctxMenu.node.querySelectorAll('[role="menuitem"]')];
+    if (event.currentTarget !== ctxMenu.node) {
+      return;
+    }
+    const items = [...ctxMenu.node.querySelectorAll(CTX_ITEMS)];
     const at = items.indexOf(document.activeElement);
     const moves = {ArrowDown: at + 1, ArrowUp: Math.max(at, 0) - 1, Home: 0, End: items.length - 1};
     if (Object.hasOwn(moves, event.key)) {

@@ -75,13 +75,15 @@ SWEEP = """(async () => {@HELPERS@
       if (css(up).textOverflow === "ellipsis" || css(up).webkitLineClamp !== "none") {
         return null;
       }
-      if (top < own.top - 1 || bottom > own.bottom + 1 || left < own.left - 1 || right > own.right + 1) {
+      const cutY = css(up).overflowY !== "visible" && (top < own.top - 1 || bottom > own.bottom + 1);
+      const cutX = css(up).overflowX !== "visible" && (left < own.left - 1 || right > own.right + 1);
+      if (cutY || cutX) {
         return `cut by ${path(up)}`;
       }
     }
     return top < -1 || bottom > innerHeight + 1 || left < -1 || right > innerWidth + 1 ? "outside the window" : null;
   };
-  const nodes = all("#main *").filter((node) => !node.ownerSVGElement && !node.closest("canvas") && shown(node));
+  const nodes = all("#main *").filter((node) => !node.ownerSVGElement && !node.closest("canvas, [inert]") && shown(node));
   const cut = nodes.map((node) => [path(node), clipped(node)]).filter(([, why]) => why);
   const owner = (node) => {
     for (let up = node.parentElement; up && up !== main; up = up.parentElement) {

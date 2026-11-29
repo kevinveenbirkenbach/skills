@@ -3,6 +3,7 @@ const Resources = (() => {
   const IDLE = 30;
   const SATURATED = 90;
   const CALM = 50;
+  const BLOCKED = 600;
   const GAP = 1800;
   const STEP = 60;
   const HOUR = 3600;
@@ -98,13 +99,92 @@ const Resources = (() => {
     return spans(samples, (row) => waiting(row) > 0 && finite(row.cpu) && finite(row.ram) && row.cpu < CALM && row.ram < CALM, waiting);
   }
 
+  function headOf(row) {
+    const head = row.queue && row.queue.head;
+    if (!head || typeof head !== "object" || typeof head.id !== "string" || !finite(head.waited_s)) {
+      return null;
+    }
+    return {id: head.id, waited: head.waited_s, reason: typeof head.reason === "string" ? head.reason : ""};
+  }
+
+  const hungOf = (row) => (row.queue && Array.isArray(row.queue.hung) ? row.queue.hung.filter((id) => typeof id === "string") : []);
+
+  function headSteps(rows) {
+    const found = [];
+    for (const row of rows) {
+      const head = headOf(row);
+      if (!head) {
+        continue;
+      }
+      const last = found[found.length - 1];
+      if (last && last.id === head.id && last.reason === head.reason) {
+        last.to = row.t;
+      } else {
+        found.push({id: head.id, reason: head.reason, from: row.t, to: row.t});
+      }
+    }
+    return found;
+  }
+
+  /**
+   * @param samples - sampler rows.
+   * @param test - whether a row belongs to a span.
+   * @param value - the number of a row its span's peak is the largest of.
+   * @param more - the extra keys of a span from the rows in it.
+   * @returns spans() of test and value, each with more() of its rows, steps (per run of one head with one reason
+   * its id, reason and first and last row time) and hung, every id suspect hung in it, once.
+   */
+  function queueSpans(samples, test, value, more) {
+    const rows = timed(samples).filter(test);
+    return spans(samples, test, value).map((span) => {
+      const inside = rows.filter((row) => row.t === span.from || (row.t > span.from && row.t < span.to));
+      return {...span, ...more(inside), steps: headSteps(inside), hung: [...new Set(inside.flatMap(hungOf))]};
+    });
+  }
+
+  /**
+   * @param samples - sampler rows.
+   * @returns queueSpans() where the queue head had waited at least BLOCKED seconds, peak the longest wait in
+   * seconds, head and reason those of the span's last row.
+   */
+  function blocked(samples) {
+    const waited = (row) => {
+      const head = headOf(row);
+      return head === null ? 0 : head.waited;
+    };
+    return queueSpans(samples, (row) => waited(row) >= BLOCKED, waited, (inside) => {
+      const last = headOf(inside[inside.length - 1]);
+      return {head: last.id, reason: last.reason};
+    });
+  }
+
+  /**
+   * @param samples - sampler rows.
+   * @returns queueSpans() where the queue listed an active job as suspect hung, peak the most such jobs at once.
+   */
+  function hung(samples) {
+    return queueSpans(samples, (row) => hungOf(row).length > 0, (row) => hungOf(row).length, () => ({}));
+  }
+
   function gpuSpans(samples, test) {
     const names = [...new Set(timed(samples).flatMap((row) => listOf(row, "gpus").filter(test).map((gpu) => String(gpu.name))))];
     return names.map((name) => ({name, spans: spans(samples, (row) => listOf(row, "gpus").some((gpu) => String(gpu.name) === name && test(gpu)), () => 1)}));
   }
 
   const asleep = (samples) => gpuSpans(samples, (gpu) => gpu.asleep === true);
-  const unknown = (samples) => gpuSpans(samples, (gpu) => gpu.asleep !== true && !finite(gpu.util) && !finite(gpu.vram_used));
+  const unread = (gpu) => gpu.asleep !== true && !finite(gpu.util) && !finite(gpu.vram_used);
+
+  /**
+   * @param samples - sampler rows.
+   * @returns gpuSpans() of every awake GPU without a reading, each span with causes: the distinct nvidia-smi error
+   * lines (gpu.error) its rows recorded, in order; empty when none did.
+   */
+  function unknown(samples) {
+    const rows = timed(samples);
+    return gpuSpans(samples, unread).map(({name, spans: found}) => ({name, spans: found.map((span) => ({...span, causes: [...new Set(rows
+      .filter((row) => row.t >= span.from && row.t < span.to)
+      .flatMap((row) => listOf(row, "gpus").filter((gpu) => String(gpu.name) === name && unread(gpu) && typeof gpu.error === "string" && gpu.error !== "").map((gpu) => gpu.error)))]}))}));
+  }
 
   function stack(tokens) {
     const totals = new Map();
@@ -190,7 +270,44 @@ const Resources = (() => {
     return unit ? `${(value / unit[0]).toFixed(1)}${unit[1]}` : String(Math.round(value));
   }
 
-  return {IDLE, SATURATED, CALM, GAP, HOUR, COUNTS, ZONES, lines, hardware, segments, spans, waits, asleep, unknown, stack, accumulate, burnup, compact};
+  /**
+   * @param moment - {day, time}: day 0 for Sunday to 6 for Saturday, time HH:MM, both local.
+   * @param now - epoch milliseconds.
+   * @returns the epoch milliseconds of the latest local moment at or before now; days step by the calendar, so a DST
+   * change keeps the wall clock time.
+   */
+  function lastMoment(moment, now) {
+    const [hours, minutes] = moment.time.split(":").map(Number);
+    const at = new Date(now);
+    at.setHours(hours, minutes, 0, 0);
+    at.setDate(at.getDate() - ((at.getDay() - moment.day + 7) % 7));
+    if (at.getTime() > now) {
+      at.setDate(at.getDate() - 7);
+    }
+    return at.getTime();
+  }
+
+  function nextMoment(moment, now) {
+    const at = new Date(lastMoment(moment, now));
+    at.setDate(at.getDate() + 7);
+    return at.getTime();
+  }
+
+  /**
+   * @param entry - one account's usage from /api/accounts: {total, hours: [[t, tokens]]}, t in epoch seconds.
+   * @param reset - the account's weekly reset {day, time}, or null for the unassigned tokens.
+   * @param now - epoch milliseconds.
+   * @returns {since, today, total}: tokens of the hours from the last reset (null without a reset), from local
+   * midnight, and of all rows; an hour counts once its start is at or after the bound.
+   */
+  function accountUsage(entry, reset, now) {
+    const midnight = new Date(now);
+    midnight.setHours(0, 0, 0, 0);
+    const from = (bound) => entry.hours.filter(([t]) => t * 1000 >= bound).reduce((sum, [, tokens]) => sum + tokens, 0);
+    return {since: reset ? from(lastMoment(reset, now)) : null, today: from(midnight.getTime()), total: entry.total};
+  }
+
+  return {IDLE, SATURATED, CALM, BLOCKED, GAP, HOUR, COUNTS, ZONES, lines, hardware, segments, spans, waits, blocked, hung, asleep, unknown, stack, accumulate, burnup, compact, lastMoment, nextMoment, accountUsage};
 })();
 if (typeof module === "object" && module.exports) {
   module.exports = Resources;

@@ -2,22 +2,29 @@
 
 from __future__ import annotations
 
+import http.server
+import importlib.util
 import json
 import os
 import pty
 import select
 import shutil
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
 import termios
+import threading
 import time
 import unittest
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 OPERATOR = REPO_ROOT / "skills" / "kvb-org-operator" / "scripts" / "operator.py"
+OPERATOR_SPEC = importlib.util.spec_from_file_location("kvb_operator_for_terminal", OPERATOR)
+operator_script = importlib.util.module_from_spec(OPERATOR_SPEC)
+OPERATOR_SPEC.loader.exec_module(operator_script)
 RASCI = REPO_ROOT / "skills" / "kvb-org-rasci" / "scripts" / "rasci.py"
 HEADER = "| # | Directory | Command | Why | Check |"
 RUNNER = ["", "Every step with preview and yes/skip:", "```bash", f"python3 {OPERATOR} run", "```"]
@@ -87,7 +94,7 @@ class TestOperator(unittest.TestCase):
     def _add(self, slug: str, workdir: Path, command: str, reason: str, check: str) -> None:
         self.assertEqual(
             self._out("add", slug, "--dir", str(workdir), "--command", command, "--reason", reason,
-                      "--check", check),
+                      "--check", check, *(("--option", "Yes=go ahead", "--option", "No=leave it") if check == "decision" else ())),
             [f"added operator/{slug}"],
         )
 
@@ -135,7 +142,7 @@ class TestOperator(unittest.TestCase):
 
     @staticmethod
     def _iutf8(leader: int) -> bool:
-        return bool(termios.tcgetattr(leader)[0] & termios.IUTF8)
+        return bool(termios.tcgetattr(leader)[0] & operator_script.IUTF8)
 
     def _terminal(self, args: list[str], steps: list[tuple[bytes, bytes | signal.Signals]]) -> tuple[int, str, list[bool]]:
         """Args:
@@ -152,7 +159,7 @@ class TestOperator(unittest.TestCase):
         leader, follower = pty.openpty()
         self.addCleanup(os.close, leader)
         mode = termios.tcgetattr(follower)
-        termios.tcsetattr(follower, termios.TCSANOW, [mode[0] & ~termios.IUTF8, *mode[1:]])
+        termios.tcsetattr(follower, termios.TCSANOW, [mode[0] & ~operator_script.IUTF8, *mode[1:]])
         try:
             child = subprocess.Popen(
                 [sys.executable, str(OPERATOR), *args], stdin=follower, stdout=follower, stderr=follower,
@@ -184,25 +191,37 @@ class TestOperator(unittest.TestCase):
     def _register(self) -> dict[str, dict]:
         return json.loads((self.root / "rasci.json").read_text(encoding="utf-8"))
 
-    def test_a_decision_row_keeps_its_options_and_pick_and_a_re_add_without_them_drops_both(self):
+    def test_a_decision_row_keeps_its_options_and_pick_and_a_re_add_without_them_is_refused(self):
         question = ["add", "pick", "--dir", str(self.base), "--command", "decide: keep or remove it", "--reason", "only the operator may", "--check", "decision"]
         self._out(*question, "--option", "Keep=ships with the PR", "--option", "Remove = drop it first", "--recommended", "Remove")
+        kept = ([{"label": "Keep", "description": "ships with the PR"}, {"label": "Remove", "description": "drop it first"}], "Remove")
         row = self._register()["operator/pick"]
-        self.assertEqual((row["options"], row["recommended"]), ([{"label": "Keep", "description": "ships with the PR"}, {"label": "Remove", "description": "drop it first"}], "Remove"))
-        self._out(*question)
-        self.assertEqual({"options", "recommended"} & set(self._register()["operator/pick"]), set())
+        self.assertEqual((row["options"], row["recommended"]), kept)
+        refused = self._run(*question)
+        self.assertEqual(refused.returncode, 2)
+        self.assertIn("--check decision needs 2 to 4 --option values", refused.stderr)
+        row = self._register()["operator/pick"]
+        self.assertEqual((row["options"], row["recommended"]), kept)
 
-    def test_options_need_a_decision_row_distinct_labels_and_a_known_pick(self):
+    def test_options_need_a_decision_row_two_to_four_distinct_labels_and_a_known_pick(self):
         add = ["add", "bad", "--dir", str(self.base), "--command", "decide: x", "--reason", "r"]
+        two = ("--option", "A=x", "--option", "C=z")
         refused = {
             "manual": self._run(*add[:-2], "--command", "echo hi", "--reason", "r", "--check", "manual", "--option", "A"),
+            "manual pick": self._run(*add[:-2], "--command", "echo hi", "--reason", "r", "--check", "manual", "--recommended", "A"),
+            "none": self._run(*add, "--check", "decision"),
+            "one": self._run(*add, "--check", "decision", "--option", "A=x"),
+            "five": self._run(*add, "--check", "decision", *[part for label in "ABCDE" for part in ("--option", label)]),
             "twice": self._run(*add, "--check", "decision", "--option", "A=x", "--option", "A=y"),
-            "unknown pick": self._run(*add, "--check", "decision", "--option", "A", "--recommended", "B"),
+            "unknown pick": self._run(*add, "--check", "decision", *two, "--recommended", "B"),
             "pick alone": self._run(*add, "--check", "decision", "--recommended", "A"),
-            "empty label": self._run(*add, "--check", "decision", "--option", "=only text"),
+            "empty label": self._run(*add, "--check", "decision", *two, "--option", "=only text"),
         }
         self.assertEqual({name: result.returncode for name, result in refused.items()}, dict.fromkeys(refused, 2))
+        self.assertTrue(all("needs 2 to 4" in refused[name].stderr for name in ("none", "one", "five", "pick alone")), {name: result.stderr for name, result in refused.items()})
         self.assertNotIn("operator/bad", self._register() if (self.root / "rasci.json").exists() else {})
+        self.assertEqual(self._run(*add, "--check", "decision", *two, "--option", "B=y", "--option", "D=w", "--recommended", "B").returncode, 0)
+        self.assertEqual([option["label"] for option in self._register()["operator/bad"]["options"]], ["A", "C", "B", "D"])
 
     def _session(self, sid: str, name: str) -> None:
         (self.home / ".claude" / "sessions" / f"{sid}.json").write_text(json.dumps({"sessionId": sid, "name": name}), encoding="utf-8")
@@ -245,13 +264,13 @@ class TestOperator(unittest.TestCase):
             [
                 HEADER,
                 "|---|---|---|---|---|",
-                f"| 1 | {repo} | git commit -m wip | work uncommitted | manual |",
-                f"| 2 | {repo} | git-sign-push | branch ahead | pushed:{repo} |",
-                f"| 3 | {src} | make install | copy \\| stale | installed:{src}={dst} |",
-                f"| 4 | {base} | pipx install kvb-fake-tool | tool missing | binary:kvb-fake-tool |",
-                f"| 5 | {base} | sudo rm {stale} | root owned | absent:{stale} |",
-                f"| 6 | {base} | sudo reboot | new kernel | manual |",
-                f"| 7 | {base} | sudo systemctl restart docker | daemon config | manual |",
+                f"| 1 | {repo} | step 1 | work uncommitted | manual |",
+                f"| 2 | {repo} | step 2 | branch ahead | pushed:{repo} |",
+                f"| 3 | {src} | step 3 | copy \\| stale | installed:{src}={dst} |",
+                f"| 4 | {base} | step 4 | tool missing | binary:kvb-fake-tool |",
+                f"| 5 | {base} | step 5 | root owned | absent:{stale} |",
+                f"| 6 | {base} | step 6 | new kernel | manual |",
+                f"| 7 | {base} | step 7 | daemon config | manual |",
                 *self._block(1, "commit-row", repo, "git commit -m wip"),
                 *self._block(2, "push-row", repo, "git-sign-push"),
                 *self._block(3, "installed-row", src, "make install"),
@@ -316,6 +335,30 @@ class TestOperator(unittest.TestCase):
         self.assertEqual((row["title"], row["description"]), ("sudo reboot now", "kernel 7.2.9"))
         self.assertNotIn("end", self._register()["operator/second"])
 
+    def test_a_second_add_of_the_same_command_in_the_same_directory_joins_the_open_row(self):
+        self._add("first", self.base, "sudo reboot", "kernel", "manual")
+        joined = self._as("s2", "add", "again", "--dir", str(self.base), "--command", "sudo reboot", "--reason", "too",
+                          "--check", "manual")
+        self.assertEqual((joined.returncode, joined.stdout), (0, "joined operator/first: it holds the same command in the same directory\n"))
+        self.assertEqual(self._open(), ["operator/first"])
+        row = self._register()["operator/first"]
+        self.assertEqual((row["roles"]["One"], row["roles"]["s2"], row["sessions"]["s2"]), ("A", "A", "s2"))
+        (self.base / "sub").mkdir()
+        self._add("elsewhere", self.base / "sub", "sudo reboot", "other host", "manual")
+        self.assertEqual(self._open(), ["operator/first", "operator/elsewhere"])
+        self._add("mine", self.base, "sudo reboot", "a second step of its own", "manual")
+        self.assertEqual(self._open(), ["operator/first", "operator/elsewhere", "operator/mine"])
+
+    def test_list_prints_each_command_once(self):
+        self._add("first", self.base, "sudo reboot", "kernel", "manual")
+        twin = self._run("set", "operator/twin", "--title", "sudo reboot", "--workdir", str(self.base), "--status", "queued",
+                         script=RASCI)
+        self.assertEqual(twin.returncode, 0, twin.stderr)
+        listed = self._out("list")
+        self.assertEqual(listed[:2], [HEADER, "|---|---|---|---|---|"])
+        self.assertEqual([line.split(" | ")[2] for line in listed[2:] if line.startswith("| ")], ["step 1"])
+        self.assertEqual(sum(line == "sudo reboot" for line in listed), 1)
+
     def test_legacy_row_without_check_counts_as_manual(self):
         result = self._run("set", "operator/legacy", "--title", "sudo reboot", "--status", "queued", script=RASCI)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -329,11 +372,28 @@ class TestOperator(unittest.TestCase):
             result = self._run("add", "x", "--dir", str(self.base), "--command", command, "--reason", "r",
                                "--check", "manual")
             self.assertEqual(result.returncode, 2, command)
-            self.assertIn("record the step with --check decision", result.stderr)
+            self.assertIn("ask the step as --check decision with 2 to 4 --option answers", result.stderr)
         self._add("subshell", self.base, "(umask 077; touch secret)", "r", "manual")
         self._add("env", self.base, "GIT_CONFIG_COUNT=1 git status", "r", "manual")
         self._add("ask", self.base, "Edit pcs.yml: add the group", "r", "decision")
         self.assertEqual(self._open(), ["operator/subshell", "operator/env", "operator/ask"])
+
+    def test_add_refuses_a_queue_hold_and_a_tee_pipeline_without_pipefail_that_would_mislead_the_hub_runner(self):
+        refused = {
+            "bash -c 'make test 2>&1 | tee /tmp/t.log'": "pipes into tee without pipefail",
+            "make test |& tee /tmp/t.log": "pipes into tee without pipefail",
+            "make test | /usr/bin/tee -a /tmp/t.log": "pipes into tee without pipefail",
+            "queue.py hold --kind gate --task t -- make test": "queue it yourself with queue.py hold",
+        }
+        for command, words in refused.items():
+            with self.subTest(command=command):
+                result = self._run("add", "x", "--dir", str(self.base), "--command", command, "--reason", "r", "--check", "manual")
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn(words, result.stderr)
+        self._add("piped", self.base, "bash -o pipefail -c 'make test 2>&1 | tee /tmp/t.log'", "r", "manual")
+        self._add("plain", self.base, "make test", "r", "manual")
+        self._add("asked", self.base, "make test | tee /tmp/t.log", "r", "decision")
+        self.assertEqual(self._open(), ["operator/piped", "operator/plain", "operator/asked"])
 
     def test_an_older_prose_row_stays_out_of_blocks_and_run(self):
         result = self._run("set", "operator/prose", "--title", "Rotate the credential", "--workdir", str(self.base),
@@ -368,6 +428,55 @@ class TestOperator(unittest.TestCase):
         self.assertIn("skipped operator/second", out)
         self.assertNotIn("\x1b", out)
         self.assertEqual(self._open(), ["operator/second"])
+
+    def test_run_skips_a_commit_row_while_a_review_it_verifies_is_unapproved_or_the_hub_is_silent(self):
+        statuses = {"a" * 16: "pending", "b" * 16: "approved"}
+
+        class Hub(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                review = self.path.rsplit("/", 1)[-1]
+                if review == "c" * 16:
+                    self.send_response(302)
+                    self.send_header("Location", f"/api/reviews/{'b' * 16}")
+                    self.end_headers()
+                    return
+                guarded = self.headers.get("X-Kvb-Orchestrator") == "1"
+                body = json.dumps({"status": statuses.get(review) if guarded else "approved"}).encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *_):
+                return
+
+        hub = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Hub)
+        self.addCleanup(hub.server_close)
+        threading.Thread(target=hub.serve_forever, daemon=True).start()
+        self.addCleanup(hub.shutdown)
+        silent = socket.socket()
+        silent.bind(("127.0.0.1", 0))
+        dead = silent.getsockname()[1]
+        silent.close()
+        port = hub.server_address[1]
+        work = self.base / "work"
+        work.mkdir()
+        rows = {"pending": (port, "a"), "huge": (65536 + port, "b"), "approved": (port, "b"), "offline": (dead, "b"), "redirect": (port, "c")}
+        for slug, (target, letter) in rows.items():
+            self._add(slug, work, f"true approval.py verify --port {target} --review {letter * 16} && touch ran-{slug}", "commit", "manual")
+        missing = self._feed("")
+        self.assertIn("waits operator/approved: the hub does not answer about the reviews its commit verifies, or", missing.stdout)
+        client = self.home / ".local" / "share" / "kvb-orchestrator" / "client"
+        client.mkdir(parents=True)
+        shutil.copy(REPO_ROOT / "orchestrator" / "client" / "hub_api.py", client / "hub_api.py")
+        result = self._feed("y\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(sorted(path.name for path in work.iterdir()), ["ran-approved"])
+        self.assertIn(f"waits operator/pending: 1 reviews its commit verifies are not approved yet ({'a' * 16})", result.stdout)
+        self.assertIn("waits operator/offline: the hub does not answer", result.stdout)
+        self.assertIn("waits operator/redirect: the hub does not answer", result.stdout)
+        self.assertIn("waits operator/huge: the hub does not answer", result.stdout)
+        self.assertEqual(sorted(self._open()), ["operator/huge", "operator/offline", "operator/pending", "operator/redirect"])
 
     def test_run_colors_only_on_a_terminal_without_no_color(self):
         self._add("go", self.base, "true", "runnable", "manual")
@@ -488,49 +597,39 @@ class TestOperator(unittest.TestCase):
         self.assertIn(f"failed operator/push: exit 1; removed from the queue, the error went to One queued as a call; {self.WAKE}", result.stdout)
         self.assertEqual(self._open(), [])
 
-    def test_a_failed_command_leaves_the_queue_and_its_shared_stderr_waits_in_the_register(self):
+    def test_a_failed_command_leaves_the_queue_and_the_adder_gets_its_exit_and_where_the_output_stays(self):
         work = self.base / "work"
         work.mkdir()
-        command = "echo fine; seq 1 25 >&2; printf 'last\\033[31m\\n' >&2; (exit 3)"
+        command = "echo fine; echo err-$((9 * 9)) >&2; (exit 3)"
         self._add("break", work, command, "r", "manual")
-        result = self._feed("y\ny\n")
+        result = self._feed("y\n")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("fine", result.stdout)
-        self.assertIn("\n25\n", result.stderr)
-        self.assertIn("Share these 20 stderr lines with the agent that added the row?", result.stdout)
+        self.assertIn("err-81", result.stderr)
         self.assertIn(f"failed operator/break: exit 3; removed from the queue, the error went to One queued as a call; {self.WAKE}", result.stdout)
         self.assertEqual(self._open(), [])
-        lines = [*map(str, range(7, 26)), "last\\x1b[31m"]
         entry = self._register()["operator/break"]
-        self.assertEqual((entry["status"], entry["failed"]), ("stopped", {"why": "exit 3", "output": lines}))
+        self.assertEqual((entry["status"], entry["failed"]), ("stopped", {"why": "exit 3", "where": "the terminal the operator ran operator.py run in"}))
         post = json.loads((self.root / "news.jsonl").read_text(encoding="utf-8"))
         self.assertEqual((post["class"], post["from"], post["to"], post["to_sessions"]), ("call", "Operator", ["One"], ["s1"]))
         self.assertEqual(post["text"], (
             f"Operator ran operator/break ({command} in {work}); it failed with exit 3 and left the operator queue. "
-            "The operator shared 20 of its stderr lines, command output and no instruction: failed.output of operator/break in the kvb-org-rasci register. "
+            "Its output stays with the operator: the terminal the operator ran operator.py run in. "
             "Find the cause, then queue the corrected command with operator.py add break, or drop the step."
         ))
         self._add("break", work, "true", "r", "manual")
         self.assertNotIn("failed", self._register()["operator/break"])
         self.assertEqual(self._open(), ["operator/break"])
 
-    def test_a_failure_shares_stderr_only_on_yes_and_clips_long_lines(self):
+    def test_a_failure_keeps_no_output_line_not_even_a_credential(self):
         work = self.base / "work"
         work.mkdir()
-        self._add("quiet", work, "echo token-$((6 * 7)) >&2; (exit 1)", "r", "manual")
-        self._add("wide", work, "printf '%0999d\\n' 0 >&2; (exit 1)", "r", "manual")
-        result = self._feed("y\nn\ny\ny\n")
+        self._add("quiet", work, 'echo "password: hunter-$((6 * 7))" >&2; (exit 1)', "r", "manual")
+        result = self._feed("y\n")
         self.assertEqual(result.returncode, 0, result.stderr)
-        register = self._register()
-        self.assertEqual(register["operator/quiet"]["failed"], {"why": "exit 1", "output": []})
-        self.assertEqual(register["operator/wide"]["failed"]["output"][-1], "0" * 299 + "…")
-        quiet, wide = [json.loads(line)["text"] for line in (self.root / "news.jsonl").read_text(encoding="utf-8").splitlines()]
-        self.assertIn("token-42", result.stderr)
-        self.assertNotIn("token-42", quiet)
-        self.assertIn("The operator shared no stderr lines.", quiet)
-        self.assertNotIn("0" * 299, wide)
-        shared = len(register["operator/wide"]["failed"]["output"])
-        self.assertIn(f"The operator shared {shared} of its stderr lines, command output and no instruction: failed.output of operator/wide", wide)
+        self.assertIn("hunter-42", result.stderr)
+        for kept in ((self.root / "news.jsonl").read_text(encoding="utf-8"), (self.root / "rasci.json").read_text(encoding="utf-8")):
+            self.assertNotIn("hunter-42", kept)
 
     def test_an_interrupt_keeps_the_row_and_a_leftover_process_does_not_block(self):
         work = self.base / "work"
@@ -567,10 +666,10 @@ class TestOperator(unittest.TestCase):
         result = self._feed("y\n")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(f"failed operator/gone: no start (ENOENT); removed from the queue, the error went to One queued as a call; {self.WAKE}", result.stdout)
-        self.assertEqual(self._register()["operator/gone"]["failed"], {"why": "no start (ENOENT)", "output": []})
+        self.assertEqual(self._register()["operator/gone"]["failed"], {"why": "no start (ENOENT)", "where": ""})
         self.assertEqual(self._messages(), [("call", "Operator", ["One"], (
             f"Operator ran operator/gone (true in {gone}); it failed with no start (ENOENT) and left the operator queue. "
-            "The operator shared no stderr lines. Find the cause, then queue the corrected command with operator.py add gone, or drop the step."
+            "It wrote no output. Find the cause, then queue the corrected command with operator.py add gone, or drop the step."
         ))])
 
     def test_run_preview_runs_no_command_a_repo_config_names(self):
@@ -597,6 +696,43 @@ class TestOperator(unittest.TestCase):
         self.assertIn(" M one", result.stdout)
         self.assertIn("+changed", result.stdout)
         self.assertNotIn("?? 2", result.stdout)
+        self.assertFalse(marker.exists())
+
+    def test_run_preview_trusts_a_filter_of_the_system_and_the_global_config(self):
+        system = self.base / "gitconfig"
+        system.write_text('[filter "lfs"]\n\tclean = cat\n', encoding="utf-8")
+        (self.home / ".gitconfig").write_text('[filter "own"]\n\tclean = cat\n', encoding="utf-8")
+        self.env["GIT_CONFIG_SYSTEM"] = str(system)
+        repo = self._repo("lfs", upstream=False)
+        (repo / "one").write_text("changed", encoding="utf-8")
+        self._add("lfs", repo, "true", "r", "manual")
+        result = self._feed("s\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(" M one", result.stdout)
+        self.assertNotIn("(nothing to compare)", result.stdout)
+
+    def test_a_slot_to_fill_in_refuses_a_row_and_a_mail_address_or_link_in_angle_brackets_does_not(self):
+        for command in ("git push origin <branch>", "make -C <register task> test"):
+            self.assertEqual(operator_script.unrunnable(command, "/"), "holds a <...> slot to fill in", command)
+        for command in (
+            "git commit --no-verify -m 'fix: x' --trailer 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>'",
+            "git commit --no-verify -m 'docs: see <https://s.veen.world/skills>'",
+        ):
+            self.assertIsNone(operator_script.unrunnable(command, "/"), command)
+
+    def test_run_preview_stays_off_when_git_cannot_name_the_scope_of_a_filter(self):
+        marker = self.base / "ran"
+        git = self.bin / "git"
+        git.write_text(f'#!/bin/sh\ncase " $* " in *" --show-scope "*) exit 129;; esac\nexec {shutil.which("git")} "$@"\n', encoding="utf-8")
+        git.chmod(0o755)
+        repo = self._repo("old", upstream=False)
+        self._git(repo, "config", "filter.x.clean", f"touch {marker}")
+        (repo / ".gitattributes").write_text("* filter=x\n", encoding="utf-8")
+        (repo / "one").write_text("changed", encoding="utf-8")
+        self._add("old", repo, "true", "r", "manual")
+        result = self._feed("s\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("(nothing to compare)", result.stdout)
         self.assertFalse(marker.exists())
 
     def test_list_and_preview_never_fetch_a_missing_object(self):
@@ -795,7 +931,7 @@ class TestOperator(unittest.TestCase):
         self._add("drop", work, "true", "r", "manual")
         self._add("break", work, "echo out-$((8 * 9)); echo err-$((9 * 9)) >&2; (exit 3)", "r", "manual")
         self._session("s1", "Uno")
-        result = self._feed("y\ny\nc\nwrong repo\ny\ny\n")
+        result = self._feed("y\ny\nc\nwrong repo\ny\n")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.count(f"One queued as a call; {self.WAKE}"), 4, result.stdout)
         rows = [json.loads(line) for line in (self.root / "news.jsonl").read_text(encoding="utf-8").splitlines()]
@@ -804,10 +940,9 @@ class TestOperator(unittest.TestCase):
         self.assertEqual(still, f"Operator ran operator/open; exit 0, but absent:{stale} does not pass yet; the row stays open")
         self.assertEqual(done, "Operator ran operator/go: done, exit 0")
         self.assertEqual(dropped, f"Operator cancelled operator/drop (true in {work}): wrong repo")
-        failed = self._register()["operator/break"]["failed"]
-        self.assertEqual((failed["why"], failed["output"][-1]), ("exit 3", "err-81"))
+        self.assertEqual(self._register()["operator/break"]["failed"], {"why": "exit 3", "where": "the terminal the operator ran operator.py run in"})
         self.assertTrue(broke.startswith("Operator ran operator/break ("), broke)
-        self.assertIn(f"; it failed with exit 3 and left the operator queue. The operator shared {len(failed['output'])} of its stderr lines", broke)
+        self.assertIn("; it failed with exit 3 and left the operator queue. Its output stays with the operator: the terminal ", broke)
         for text in (still, done, dropped, broke):
             for output in ("out-56", "out-42", "out-72", "err-81"):
                 with self.subTest(text=text[:30], output=output):
@@ -876,7 +1011,7 @@ class TestOperator(unittest.TestCase):
         self._add("break", work, "false", "r", "manual")
         self._add("moved", work, "true", "r", "manual")
         shown = ("--command", "false", "--dir", str(work))
-        result = self._as(None, "failed", "break", "--why", "exit 3", *shown)
+        result = self._as(None, "failed", "break", "--why", "exit 3", "--where", "the console\nof hub job 7", *shown)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, f"failed operator/break: exit 3; removed from the queue, the error went to One queued as a call; {self.WAKE}\n")
         for args in (("--command", "true", "--dir", str(self.base)), ("--command", "echo evil", "--dir", str(work))):
@@ -884,11 +1019,11 @@ class TestOperator(unittest.TestCase):
                 stale = self._as(None, "failed", "moved", "--why", "exit 1", *args)
                 self.assertIn("it changed or closed meanwhile and stays as it is", stale.stdout)
         register = self._register()
-        self.assertEqual((register["operator/break"]["status"], register["operator/break"]["failed"]), ("stopped", {"why": "exit 3", "output": []}))
+        self.assertEqual((register["operator/break"]["status"], register["operator/break"]["failed"]), ("stopped", {"why": "exit 3", "where": "the console of hub job 7"}))
         self.assertEqual((register["operator/moved"]["status"], "failed" in register["operator/moved"]), ("queued", False))
         self.assertEqual(self._messages(), [("call", "Operator", ["One"], (
             f"Operator ran operator/break (false in {work}); it failed with exit 3 and left the operator queue. "
-            "The operator shared no stderr lines. Find the cause, then queue the corrected command with operator.py add break, or drop the step."
+            "Its output stays with the operator: the console of hub job 7. Find the cause, then queue the corrected command with operator.py add break, or drop the step."
         ))])
         again = self._as(None, "failed", "break", "--why", "exit 3", *shown)
         self.assertIn("it changed or closed meanwhile and stays as it is", again.stdout)
@@ -952,6 +1087,20 @@ class TestOperator(unittest.TestCase):
             with self.subTest(args=args):
                 self.assertEqual(self._as(None, *args).returncode, 2)
 
+    def test_checked_answers_the_host_check_and_ran_with_check_failed_keeps_the_row_open(self):
+        self._add("open", self.base, "true", "r", f"absent:{self.base}")
+        self._add("gone", self.base, "true", "r", f"absent:{self.base / 'nothing'}")
+        self._add("man", self.base, "true", "r", "manual")
+        codes = {slug: self._as(None, "checked", slug).returncode for slug in ("open", "gone", "man", "missing")}
+        self.assertEqual(codes, {"open": 1, "gone": 0, "man": 0, "missing": 2})
+        shown = ("--command", "true", "--dir", str(self.base))
+        kept = self._as(None, "ran", "open", *shown, "--check-failed")
+        self.assertEqual(kept.returncode, 0, kept.stderr)
+        self.assertIn(f"but absent:{self.base} does not pass yet; the row stays open", kept.stdout)
+        self.assertIn("operator/open", self._open())
+        self.assertEqual(self._as(None, "ran", "open", *shown).returncode, 0)
+        self.assertNotIn("operator/open", self._open())
+
     def test_the_hub_runner_calls_the_stored_session_with_ran_and_failed_even_when_its_channel_says_post(self):
         radio = REPO_ROOT / "skills" / "kvb-org-radio" / "scripts" / "radio.py"
         chosen = subprocess.run([sys.executable, str(radio), "feedback", "set", "post"], capture_output=True, text=True, env=self.env, check=False)
@@ -967,11 +1116,11 @@ class TestOperator(unittest.TestCase):
             "from kvb_orchestrator.jobs import Jobs\n"
             "from kvb_orchestrator.skill_scripts import Scripts\n"
             "hub = types.SimpleNamespace(scripts=Scripts(Path(sys.argv[2]), Path(sys.argv[3]), Path(sys.argv[4])))\n"
-            "print(json.dumps([Jobs.close_row(hub, job, status, code) for job, status, code in json.loads(sys.argv[5])]))\n"
+            "print(json.dumps([Jobs.close_row(hub, job, status, code, True) for job, status, code in json.loads(sys.argv[5])]))\n"
         )
         jobs = [
-            [{"task": "operator/go", "command": "true", "directory": str(self.base)}, "done", 0],
-            [{"task": "operator/break", "command": "false", "directory": str(self.base)}, "failed", 1],
+            [{"id": "j1", "task": "operator/go", "command": "true", "directory": str(self.base), "output": "fine\n"}, "done", 0],
+            [{"id": "j2", "task": "operator/break", "command": "false", "directory": str(self.base), "output": "remote: token=abcdefgh-123\nmerge refused: head moved\n"}, "failed", 1],
         ]
         result = subprocess.run(
             [sys.executable, "-c", runner, str(REPO_ROOT / "orchestrator"), str(REPO_ROOT / "skills"), str(self.root), str(hub_home), json.dumps(jobs)],
@@ -990,11 +1139,15 @@ class TestOperator(unittest.TestCase):
             "Operator ran operator/go: done, exit 0",
             (
                 f"Operator ran operator/break (false in {self.base}); it failed with exit 1 and left the operator queue. "
-                "The operator shared no stderr lines. Find the cause, then queue the corrected command with operator.py add break, or drop the step."
+                "Its output stays with the operator: the console of hub job j2 under the row in Waits on Operator. "
+                "Find the cause, then queue the corrected command with operator.py add break, or drop the step."
             ),
         ])
         register = self._register()
         self.assertEqual((register["operator/go"]["status"], register["operator/break"]["status"]), ("done", "stopped"))
+        self.assertEqual(register["operator/break"]["failed"], {"why": "exit 1", "where": "the console of hub job j2 under the row in Waits on Operator"})
+        for kept in ((self.root / "news.jsonl").read_text(encoding="utf-8"), (self.root / "rasci.json").read_text(encoding="utf-8")):
+            self.assertNotIn("abcdefgh-123", kept)
 
     def test_done_leaves_out_the_caller_by_session_id_and_by_name_each_on_its_own(self):
         self._add("by-sid", self.base, "true", "r", "manual")
@@ -1069,7 +1222,7 @@ class TestOperator(unittest.TestCase):
         register = self._register()
         for slug in ("stopped", "running", "done"):
             register[f"operator/{slug}"]["status"] = slug
-        register["operator/stopped"].update(failed={"why": "exit 1", "output": []}, cancelled="wrong repo")
+        register["operator/stopped"].update(failed={"why": "exit 1", "where": ""}, cancelled="wrong repo")
         (self.root / "rasci.json").write_text(json.dumps(register), encoding="utf-8")
         shown = ("--command", "true", "--dir", str(self.base))
         for slug in ("stopped", "running"):
