@@ -74,8 +74,7 @@ class TestRadioLayout(kit.RadioLayoutCase):
         self.assertGreaterEqual(layout["sliver"], 10, layout)
         self.assertTrue(layout["order"]["stacked" if width == 390 else "beside"], layout)
         self.assertEqual(layout["labels"], 1, layout)
-        self.assertEqual(layout["stars"], [[part, True] for part in PARTS], layout)
-        self.assertEqual(layout["covered"], [], layout)
+        self.assertEqual((layout["pinnable"], layout["stars"]), ([[part, True] for part in PARTS], 0), layout)
         self.assertEqual(layout["stations"], [True, False], layout)
 
     def check_popup(self, popup: dict) -> None:
@@ -114,8 +113,8 @@ class TestRadioLayout(kit.RadioLayoutCase):
                         self.assertGreaterEqual(found["rows"], 2, home[moment])
                         self.assertTrue(found["inside"], home[moment])
                         self.assertTrue(found["filled"], home[moment])
-        self.assertEqual(home["tools"]["gear"], ["true", True, True], home)
-        self.assertEqual(home["tools"]["clear"], [True, "Cancel mayday: lift the radio silence so the agents write again; your passkey signs it"], home)
+        self.assertEqual(home["tools"]["menu"], ["true", True, True], home)
+        self.assertEqual(home["tools"]["cancel"], ["false", "MAYDAY: send the message as mayday to all; all agents pause writing steps until you cancel it"], home)
         content = home["content"]
         self.assertEqual(content["tiles"], [f"panel:{part}" for part in PARTS], home)
         self.assertEqual(content["radio"], [True, True, True], home)
@@ -195,6 +194,7 @@ class TestRadioLayout(kit.RadioLayoutCase):
             self.assertEqual((found["banner"]["title"], found["banner"]["cut"], found["banner"]["cancel"]), (found["banner"]["full"], state == "mayday-long", True), found)
             self.assertTrue(found["banner"]["full"].endswith(ALARMS[state]), found)
         self.assertEqual(found["blocked"], [], found)
+        self.assertGreaterEqual(found["channel"][0], found["channel"][1] - 1, found)
         if state == "stations":
             self.assertEqual(found["closed"], [False, True], found)
         if state == "voice":
@@ -231,14 +231,14 @@ class TestRadioLayout(kit.RadioLayoutCase):
             with self.subTest(browser=browser, width=width, part="fit view"):
                 self.check_fit(fit, (width, height))
 
-    def test_chromium_lays_the_radio_out_without_overflow_one_line_rows_popup_and_four_home_stars_at_four_widths(self):
+    def test_chromium_lays_the_radio_out_without_overflow_one_line_rows_popup_and_four_home_pins_at_four_widths(self):
         data = self.drive(self.steps("chromium"), None)
         (OUT / "chromium-radio-layout.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual(data["errors"], [])
         self.check(data, "chromium")
 
     @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
-    def test_firefox_lays_the_radio_out_without_overflow_one_line_rows_popup_and_four_home_stars_at_four_widths(self):
+    def test_firefox_lays_the_radio_out_without_overflow_one_line_rows_popup_and_four_home_pins_at_four_widths(self):
         data = self.drive(self.steps("firefox"), None, "bidi.mjs", os.environ.get("FIREFOX", "firefox"))
         (OUT / "firefox-radio-layout.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])

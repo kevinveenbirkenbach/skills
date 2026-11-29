@@ -4,6 +4,7 @@ import copy
 import json
 import re
 import threading
+from collections.abc import Callable
 from pathlib import Path
 
 from .errors import Conflict, ToolError
@@ -14,11 +15,19 @@ from .settings import flag, section
 VIEW_LIMIT = 64 << 10
 CHANGE_LIMIT = 2 * VIEW_LIMIT + (1 << 10)
 VIEW = {
-    "resources": {"hidden": [], "tokens": "interval", "combined": False, "combinedHidden": []},
+    "resources": {"hidden": [], "tokens": "interval", "panels": ["hardware", "tokens", "accounts"], "combinedHidden": []},
     "burn": {"overlays": []},
-    "home": {"pins": []},
+    "home": {"pins": [], "zoom": {}},
     "kanban": {"hidden": []},
+    "legend": {"views": {}, "tiles": {}},
+    "approval": {"mode": "direct"},
 }
+APPROVAL_MODES = ("direct", "select")
+LEGEND_PANELS = (
+    "agents/orbit", "agents/chord", "agents/swimlane", "artifacts/orbit", "artifacts/chord", "artifacts/swimlane",
+    "tasks/board", "tasks/rasci", "tasks/gantt", "tasks/burn", "resources-hardware", "resources-tokens", "resources-combined",
+)
+PIN_KEY = re.compile(r"[A-Za-z0-9:_./-]{1,32}:[A-Za-z0-9:_./-]{1,200}")
 VIEW_PATH = re.compile(r"[A-Za-z]{1,32}(?:\.[A-Za-z]{1,32})?")
 SERIES_ID = re.compile(r"[A-Za-z0-9:_./-]{1,200}")
 PIN_KIND = re.compile(r"[A-Za-z0-9:_./-]{1,32}")
@@ -28,8 +37,10 @@ OVERLAYS = ("fix", "break", "tokens", "velocity", "security", "score")
 KANBAN_LAYERS = ("line", "jobs")
 PINS_LIMIT = 64
 SPAN = (1, 12)
+ZOOM = (50, 200, 10)
 METRIC = "metric"
 CHARTS = ("hardware", "tokens", "combined")
+PANELS = (*CHARTS, "accounts", "usage")
 SHOWN_LIMIT = 100
 FNV_PRIME = 0x01000193
 FNV_SEEDS = (0x811C9DC5, 0x01000193)
@@ -136,40 +147,103 @@ def pins(value: object) -> list[dict]:
     return found
 
 
+def zooms(value: object) -> dict[str, int]:
+    """Returns:
+        home.zoom: pin keys kind:id to a whole percent from 50 to 200 in
+        steps of 10; anything else raises ToolError.
+    """
+    low, high, step = ZOOM
+    if not isinstance(value, dict) or not all(isinstance(key, str) and PIN_KEY.fullmatch(key) for key in value):
+        raise ToolError("home.zoom must map pin keys kind:id to a percent")
+    if not all(not isinstance(zoom, bool) and isinstance(zoom, int) and low <= zoom <= high and zoom % step == 0 for zoom in value.values()):
+        raise ToolError(f"home.zoom must hold whole percents from {low} to {high} in steps of {step}")
+    return dict(value)
+
+
+def shown_panels(value: object) -> list[str]:
+    """Returns:
+        resources.panels: the distinct Resources panels shown, at least
+        one; anything else raises ToolError.
+    """
+    panels = members(value, "resources.panels", "panels", PANELS)
+    if not panels:
+        raise ToolError("resources.panels must show at least one panel")
+    return panels
+
+
+def legend_flags(value: object, name: str, known: Callable[[str], object], what: str) -> dict[str, bool]:
+    """Args:
+        value: a map of legend owners to whether their legend shows.
+        name: where the map sits, for the error message.
+        known: true for a key that may own a legend.
+        what: the keys known accepts, for the error message.
+
+    Returns:
+        The map; a key known refuses or a value other than true or false
+        raises ToolError.
+    """
+    if not isinstance(value, dict) or not all(isinstance(key, str) and known(key) for key in value):
+        raise ToolError(f"{name} must map {what} to true or false")
+    return {key: flag(shown, f"{name}.{key}") for key, shown in value.items()}
+
+
 def valid_view(raw: object) -> dict:
     """Args:
         raw: the whole view document as the page sent it.
 
     Returns:
         The document with every key of VIEW and nothing else; any other
-        key, a missing one or a malformed value raises ToolError.
+        key, a missing one or a malformed value raises ToolError. The
+        legend state and zoom of a tile whose pin left Home are dropped.
     """
     data = section(raw, "view", tuple(VIEW))
     resources = section(data["resources"], "resources", tuple(VIEW["resources"]))
     burn = section(data["burn"], "burn", tuple(VIEW["burn"]))
     home = section(data["home"], "home", tuple(VIEW["home"]))
     kanban = section(data["kanban"], "kanban", tuple(VIEW["kanban"]))
+    legend = section(data["legend"], "legend", tuple(VIEW["legend"]))
+    approval = section(data["approval"], "approval", tuple(VIEW["approval"]))
     if not isinstance(resources["tokens"], str) or resources["tokens"] not in TOKEN_MODES:
         raise ToolError(f"resources.tokens must be one of {', '.join(TOKEN_MODES)}")
+    if not isinstance(approval["mode"], str) or approval["mode"] not in APPROVAL_MODES:
+        raise ToolError(f"approval.mode must be one of {', '.join(APPROVAL_MODES)}")
+    pinned = pins(home["pins"])
+    keys = {f"{pin['kind']}:{pin['id']}" for pin in pinned}
+    tiles = legend_flags(legend["tiles"], "legend.tiles", PIN_KEY.fullmatch, "pin keys kind:id")
     return {
         "resources": {
             "hidden": series_ids(resources["hidden"], "resources.hidden"),
             "tokens": resources["tokens"],
-            "combined": flag(resources["combined"], "resources.combined"),
+            "panels": shown_panels(resources["panels"]),
             "combinedHidden": series_ids(resources["combinedHidden"], "resources.combinedHidden"),
         },
         "burn": {"overlays": members(burn["overlays"], "burn.overlays", "metrics", OVERLAYS)},
-        "home": {"pins": pins(home["pins"])},
+        "home": {"pins": pinned, "zoom": {key: zoom for key, zoom in zooms(home["zoom"]).items() if key in keys}},
         "kanban": {"hidden": members(kanban["hidden"], "kanban.hidden", "layers", KANBAN_LAYERS)},
+        "legend": {
+            "views": legend_flags(legend["views"], "legend.views", LEGEND_PANELS.__contains__, f"panels of {', '.join(LEGEND_PANELS)}"),
+            "tiles": {key: shown for key, shown in tiles.items() if key in keys},
+        },
+        "approval": {"mode": approval["mode"]},
     }
 
 
 def upgraded(raw: object) -> object:
     """Returns:
-        A stored document of an older hub with each VIEW section it lacks
-        at its default; anything else as it is.
+        A stored document of an older hub with each VIEW section, and each
+        key of a section, it lacks at its default, and resources.combined,
+        which resources.panels replaced, turned into the panels it showed;
+        anything else as it is.
     """
-    return {**copy.deepcopy(VIEW), **raw} if isinstance(raw, dict) else raw
+    if not isinstance(raw, dict):
+        return raw
+    resources = raw.get("resources")
+    if isinstance(resources, dict) and "combined" in resources and "panels" not in resources:
+        combined = resources["combined"] is True
+        kept = {key: value for key, value in resources.items() if key != "combined"}
+        raw = {**raw, "resources": {**kept, "panels": ["combined", "accounts"] if combined else list(VIEW["resources"]["panels"])}}
+    merged = {**copy.deepcopy(VIEW), **raw}
+    return {name: {**copy.deepcopy(VIEW[name]), **value} if name in VIEW and isinstance(value, dict) else value for name, value in merged.items()}
 
 
 def slot(view: dict, path: object) -> tuple[dict, str]:

@@ -1,23 +1,24 @@
 import {spawn} from "node:child_process";
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {connect, readPlan} from "./driver.mjs";
 
-// Args: <chromium binary> <plan.json>; the plan lists steps {width, height, url, wait, keys, probe, shot, media, gesture},
-// keys being real key presses (Enter, Tab) on the focused element before the probe and gesture running the probe with a
+// Args: <chromium binary> <plan.json>; the plan lists steps {width, height, url, wait, keys, drag, probe, shot, media, gesture},
+// keys being real key presses (Enter, Tab, ArrowLeft, ArrowRight) on the focused element before the probe, drag
+// [[x, y], [x, y]] a real left mouse drag between two viewport points after the keys, and gesture running the probe with a
 // user activation like a click, an optional init, the text of a function every new document runs before its own scripts,
 // and an optional authenticator {credentialId, privateKey, rpId}: base64 id and PKCS#8 key of a passkey the page may sign with.
 // Prints {results, errors}: one probe value per step and every uncaught page exception.
-const [binary, planFile] = process.argv.slice(2);
-const plan = JSON.parse(readFileSync(planFile, "utf8"));
+const {binary, plan} = readPlan();
 const profile = mkdtempSync(join(tmpdir(), "cdp-"));
 // --no-sandbox: the agent sandbox already forbids the user namespaces Chromium's own sandbox needs.
 // --enable-unsafe-swiftshader: without a GPU, headless Chromium gives WebGL only through SwiftShader, which it no longer enables by itself.
 // --ignore-certificate-errors: the https station fixtures use a throwaway self-signed certificate.
-const flags = ["--headless", "--no-sandbox", "--disable-gpu", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-certificate-errors", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "about:blank"];
+const flags = ["--headless", "--no-sandbox", "--disable-gpu", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-certificate-errors", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--mute-audio", "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "about:blank"];
 const browser = spawn(binary, flags, {stdio: ["ignore", "ignore", "pipe"]});
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const KEYS = {Enter: [13, "\r"], Tab: [9, ""]};
+const KEYS = {Enter: [13, "\r"], Tab: [9, ""], ArrowLeft: [37, ""], ArrowRight: [39, ""]};
 
 const address = await new Promise((resolve, reject) => {
   let text = "";
@@ -38,32 +39,14 @@ await new Promise((resolve, reject) => {
   socket.onopen = resolve;
   socket.onerror = reject;
 });
-const waiting = new Map();
 const errors = [];
-let next = 0;
-socket.onmessage = (event) => {
-  const data = JSON.parse(event.data);
+const call = connect(socket, browser, "CDP",(data) => (data.error ? new Error(JSON.stringify(data.error)) : null), (data) => {
   if (data.method === "Runtime.exceptionThrown") {
     const details = data.params.exceptionDetails;
     errors.push(details.exception ? details.exception.description : details.text);
   }
-  if (data.id && waiting.has(data.id)) {
-    const {resolve, reject} = waiting.get(data.id);
-    waiting.delete(data.id);
-    if (data.error) {
-      reject(new Error(JSON.stringify(data.error)));
-    } else {
-      resolve(data.result);
-    }
-  }
-};
-
-function send(method, params, sessionId) {
-  next += 1;
-  const id = next;
-  socket.send(JSON.stringify({id, method, params, ...(sessionId ? {sessionId} : {})}));
-  return new Promise((resolve, reject) => waiting.set(id, {resolve, reject}));
-}
+});
+const send = (method, params, sessionId) => call({method, params, ...(sessionId ? {sessionId} : {})});
 
 const results = [];
 try {
@@ -78,7 +61,7 @@ try {
   if (plan.authenticator) {
     await page("WebAuthn.enable", {enableUI: false});
     const {authenticatorId} = await page("WebAuthn.addVirtualAuthenticator", {options: {protocol: "ctap2", transport: "internal", hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true}});
-    await page("WebAuthn.addCredential", {authenticatorId, credential: {...plan.authenticator, isResidentCredential: false, signCount: 0}});
+    await page("WebAuthn.addCredential", {authenticatorId, credential: {signCount: 0, ...plan.authenticator, isResidentCredential: false}});
   }
   for (const step of plan.steps) {
     await page("Emulation.setDeviceMetricsOverride", {width: step.width, height: step.height, deviceScaleFactor: 1, mobile: false});
@@ -91,6 +74,14 @@ try {
       const [code, text] = KEYS[key];
       await page("Input.dispatchKeyEvent", {type: "keyDown", key, code: key, windowsVirtualKeyCode: code, text});
       await page("Input.dispatchKeyEvent", {type: "keyUp", key, code: key, windowsVirtualKeyCode: code});
+      await sleep(250);
+    }
+    if (step.drag) {
+      const [[x0, y0], [x1, y1]] = step.drag;
+      await page("Input.dispatchMouseEvent", {type: "mouseMoved", x: x0, y: y0});
+      await page("Input.dispatchMouseEvent", {type: "mousePressed", x: x0, y: y0, button: "left", buttons: 1, clickCount: 1});
+      await page("Input.dispatchMouseEvent", {type: "mouseMoved", x: x1, y: y1, button: "left", buttons: 1});
+      await page("Input.dispatchMouseEvent", {type: "mouseReleased", x: x1, y: y1, button: "left", buttons: 0, clickCount: 1});
       await sleep(250);
     }
     let value = null;

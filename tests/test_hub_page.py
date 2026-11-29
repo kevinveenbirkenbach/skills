@@ -20,7 +20,7 @@ class TestHubPage(HubCase):
         review_id = self.request("feat: csp", "")
         status, headers, _ = self.get(f"/reviews/{review_id}/page")
         self.assertEqual(status, 200)
-        self.assertEqual(headers["content-security-policy"], "sandbox allow-scripts")
+        self.assertEqual(headers["content-security-policy"], "sandbox allow-scripts; frame-ancestors 'none'")
         self.assertEqual(headers["x-content-type-options"], "nosniff")
         status, headers, body = self.get("/")
         csp = headers["content-security-policy"]
@@ -61,7 +61,7 @@ class TestHubPage(HubCase):
         embedded = re.search(r'<script nonce="[^"]+" id="state" type="application/json">(.*?)</script>', html, re.DOTALL).group(1)
         state = json.loads(embedded)
         self.assertEqual((state["reviews"][0]["title"], state["reviews"][0]["notes"]), ("<script>alert(1)</script>", "</pre><script>alert(2)</script>"))
-        self.assertEqual((state["register"][0]["title"], state["radio"][0]["from"]), ("<script>alert(3)</script>", "<img src=x>"))
+        self.assertEqual((state["tasks"][0]["title"], state["radio"][0]["from"]), ("<script>alert(3)</script>", "<img src=x>"))
 
     def test_the_index_scripts_parse_and_embed_the_ambience_voice_nav_popup_faces_plan_and_space_modules(self):
         html = self.index()

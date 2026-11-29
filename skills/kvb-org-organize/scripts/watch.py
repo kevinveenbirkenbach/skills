@@ -2,7 +2,8 @@
 """Watch disk, Docker and caches for the kvb-org-organize resource chair.
 
 Usage:
-    watch.py watch     hook (UserPromptSubmit, PostToolUse): measure at most once
+    watch.py watch     hook (UserPromptSubmit; PostToolUse on Bash through
+                       hooks.py post-bash): measure at most once
                        per interval machine-wide, act on the stage, show alerts,
                        and append the rows of <root>/queue-history.jsonl
                        (kvb-org-queue), <root>/security-accepted.jsonl
@@ -10,7 +11,8 @@ Usage:
                        <root>/gate-parents.jsonl (kvb-check-gate) whose id it
                        lacks to the same name in the host-only root
                        (councilroot.py durable), never through a link
-    watch.py block     hook (PreToolUse on Bash): exit 2 for a heavy job while the
+    watch.py block     hook (PreToolUse on Bash through hooks.py pre-bash): exit 2
+                       for a heavy job while the
                        disk stage is stop or critical, the memory stage is stop
                        or cannot be judged without memory_limits, or a
                        kvb-org-radio mayday holds radio silence
@@ -90,13 +92,18 @@ bound, or where one container (a docker-*.scope cgroup under system.slice,
 nested groups counted) holds at least container_swap_gb GB of swap, else ok;
 a host without swap, PSI or such a reading skips that bound. heavy_commands
 extend the built-in rules of heavy().
+
+Limits file: <root>/limits.json (limits.py documents its format and checks)
+overrides load_limits cpu_percent and mem_percent, memory_limits warn and
+stop (available, swap_free, psi_some; stop then also bounds psi_some) and
+thresholds_gb from its levels for every command; a refused file keeps the
+last valid copy in force and the watch hook names it to each session.
 """
 
 from __future__ import annotations
 
 import argparse
 import ast
-import configparser
 import contextlib
 import fcntl
 import fnmatch
@@ -112,12 +119,11 @@ import shutil
 import stat
 import subprocess
 import sys
-import tempfile
 import time
-import tomllib
 from collections.abc import Iterable
 from pathlib import Path
 from types import ModuleType
+from typing import TextIO
 
 
 def loaded(name: str, path: Path) -> ModuleType:
@@ -134,6 +140,8 @@ def sibling(name: str) -> ModuleType:
 nofollow = sibling("nofollow")
 hookpath = sibling("hookpath")
 councilroot = sibling("councilroot")
+popups = sibling("popups")
+limit_file = sibling("limits")
 QUEUE = Path(__file__).resolve().parents[2] / "kvb-org-queue" / "scripts" / "queue.py"
 ROOT = councilroot.root()
 CONFIG = Path(
@@ -160,6 +168,8 @@ MIRRORED = (
     (HISTORY, KEPT_HISTORY), (ACCEPTED, KEPT_ACCEPTED), (RECEIPTS, KEPT_RECEIPTS), (PARENTS, KEPT_PARENTS),
 )
 ALERT_TTL = 3600
+CHAIR = ROOT / "chair" / "claim.json"
+MEMORY_SETTLE = 2
 CLIP = 1000
 CLEANUP_LOCK = "cleanup.lock"
 LOCK_TTL = 1800
@@ -316,6 +326,7 @@ JS_TAIL = 64
 SOURCE_BYTES = 1 << 20
 JS_RUNNERS = frozenset({"node", "deno", "bun"})
 JS_VALUE_OPTIONS = frozenset({"-r", "--require", "--import", "--loader", "-e", "--eval", "-p", "--print", "-c", "--config"})
+NODE_CHECK = frozenset({"--check", "-c"})
 PACKAGE_RUNNERS = frozenset({"npm", "pnpm", "yarn", "bun"})
 FOLDER_OPTIONS = frozenset({"--cwd", "-C", "--dir", "--prefix"})
 PACKAGE_OPTIONS = {
@@ -365,6 +376,7 @@ KNOWN = INERT | DIRECTORY_CHANGES | frozenset({
     "git", "gh", "pip", "pip3", "pipx", "apt", "apt-get", "pacman", "brew", "dnf", "bash", "sh", "zsh", "dash",
 })
 HEAVY_MAKE = ("test", "quality", "verify-")
+TEARDOWN_MAKE = "-down"
 LIGHT_KIND = "test-nostack"
 HEAVY_KIND = "test"
 PYTEST_VALUE_OPTIONS = frozenset({
@@ -386,26 +398,7 @@ MAKE_VALUE_OPTIONS = frozenset({
 
 
 def guard_root(hook: bool) -> int | None:
-    try:
-        ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
-    except FileExistsError:
-        pass
-    except OSError as error:
-        print(
-            f"agents council: cannot create {ROOT} ({error.strerror or error}); a sandbox needs it in allowWrite; "
-            "the council hooks stay off until it exists",
-            file=sys.stdout if hook else sys.stderr,
-        )
-        return 0 if hook else 2
-    st = ROOT.lstat()
-    if stat.S_ISDIR(st.st_mode) and st.st_uid == os.getuid() and not st.st_mode & 0o022:
-        return None
-    print(
-        f"agents council: {ROOT} must be a directory of uid {os.getuid()} that group and others cannot write; "
-        "the council hooks stay off until it is",
-        file=sys.stdout if hook else sys.stderr,
-    )
-    return 0 if hook else 2
+    return councilroot.guard(ROOT, hook)
 
 
 def load_config() -> dict | None:
@@ -465,19 +458,34 @@ def settled_config() -> tuple[dict | None, str | None]:
         command stays off); the SHIPPED config and one warning naming the
         file when it cannot be read or checked (checked_config());
         REFUSE_ALL, which counts every command heavy, when SHIPPED cannot be
-        read or checked either.
+        read or checked either. The config and SHIPPED come under the
+        limits file in force (with_limits()).
     """
     try:
         cfg = load_config()
-        return (None if cfg is None else checked_config(cfg)), None
+        return (None if cfg is None else with_limits(checked_config(cfg))[0]), None
     except UNUSABLE as error:
         problem = f"agents council: {CONFIG} is unusable ({error})"
     try:
-        return checked_config(read_regular(SHIPPED)), (
+        return with_limits(checked_config(read_regular(SHIPPED)))[0], (
             f"{problem}; the built-in defaults of {SHIPPED} apply until it is fixed: light commands pass, heavy ones are refused"
         )
     except UNUSABLE as error:
         return dict(REFUSE_ALL), f"{problem} and so is {SHIPPED} ({error}); every command is refused until one is fixed"
+
+
+def with_limits(cfg: dict) -> tuple[dict, str | None]:
+    """Returns:
+        (cfg under the limits file in force (limit_file.read() below ROOT,
+        limit_file.applied(), the disk stages over the size of cfg's disk),
+        why the file was refused or None).
+    """
+    held, why = limit_file.read(ROOT)
+    total = None
+    if held is not None:
+        with contextlib.suppress(OSError, KeyError, TypeError, ValueError):
+            total = disk(cfg)[1]
+    return limit_file.applied(cfg, held, total), why
 
 
 def absent_part(cfg: dict, key: str) -> str | None:
@@ -546,33 +554,91 @@ def stage_for(free: float, samples: list[list[float]], cfg: dict, now: float) ->
     return STAGES[level]
 
 
-def alert(stage: str, text: str) -> None:
+def alert(stage: str, text: str, chair_only: bool) -> None:
+    """Args:
+        stage: the stage the alert reports.
+        text: what each session sees.
+        chair_only: whether only the session holding the office chair sees it.
+    """
+    now = time.time_ns()
+    cutoff = now - ALERT_TTL * 10**9
+    row = json.dumps({"id": now, "stage": stage, "text": text, "chair": chair_only}) + "\n"
     try:
         ROOT.mkdir(parents=True, exist_ok=True)
-        nofollow.append(ROOT, ALERTS, json.dumps({"id": time.time_ns(), "stage": stage, "text": text}) + "\n", 0o600)
+        with open(nofollow.open_below(ROOT, ALERTS, os.O_RDWR | os.O_CREAT, 0o600), "r+", encoding="utf-8") as handle:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            kept = [line + "\n" for row_id, line in history_rows(handle.read()) if isinstance(row_id, int) and row_id > cutoff]
+            handle.seek(0)
+            handle.truncate()
+            handle.write("".join(kept) + row)
     except OSError:
         pass
 
 
+def seen_mark(path: Path) -> tuple[int, list[int] | None]:
+    """Args:
+        path: a session's seen marker: the id of the newest alert it saw and
+            the [inode, size, mtime_ns] of alerts.jsonl at that read, or a
+            bare id as older hooks wrote it.
+
+    Returns:
+        (id, file); 0 and None for a missing or unreadable marker.
+    """
+    try:
+        mark = json.loads(nofollow.read_text(ROOT, path))
+    except (OSError, ValueError, RecursionError):
+        return 0, None
+    if isinstance(mark, int):
+        return mark, None
+    if isinstance(mark, dict) and isinstance(mark.get("id"), int):
+        return mark["id"], mark.get("file")
+    return 0, None
+
+
+def chairs(session: str) -> bool:
+    try:
+        claim = json.loads(nofollow.read_text(ROOT, CHAIR))
+    except (OSError, ValueError, RecursionError):
+        return False
+    return isinstance(claim, dict) and claim.get("session") == session
+
+
+def changed_alerts(marked: list[int] | None) -> tuple[list[int], str] | None:
+    """Args:
+        marked: the [inode, size, mtime_ns] of alerts.jsonl at the session's
+            last read, or None.
+
+    Returns:
+        (its [inode, size, mtime_ns] now, its text), None while it is
+        unreadable or still as marked.
+    """
+    try:
+        with open(nofollow.open_below(ROOT, ALERTS, os.O_RDONLY, 0), "rb") as handle:
+            info = os.fstat(handle.fileno())
+            file = [info.st_ino, info.st_size, info.st_mtime_ns]
+            if file == marked:
+                return None
+            return file, handle.read(nofollow.READ_LIMIT).decode("utf-8", errors="replace")
+    except OSError:
+        return None
+
+
 def unseen_alerts(session: str) -> list[str]:
     seen_path = ROOT / "seen" / session
-    try:
-        seen = int(nofollow.read_text(ROOT, seen_path))
-    except (OSError, ValueError):
-        seen = 0
-    try:
-        text = nofollow.read_text(ROOT, ALERTS)
-    except OSError:
+    seen, marked = seen_mark(seen_path)
+    changed = changed_alerts(marked)
+    if changed is None:
         return []
-    cutoff = time.time_ns() - ALERT_TTL * 10**9
-    fresh = [json.loads(line) for _, line in history_rows(text)]
-    fresh = [
-        a for a in fresh
-        if isinstance(a["id"], int) and isinstance(a.get("text"), str) and a["id"] > max(seen, cutoff)
-    ]
-    if fresh:
-        write_text(seen_path, str(fresh[-1]["id"]))
-    return [clip(a["text"]) for a in fresh]
+    file, text = changed
+    fresh = fresh_alerts(text, max(seen, time.time_ns() - ALERT_TTL * 10**9))
+    write_text(seen_path, json.dumps({"id": fresh[-1]["id"] if fresh else seen, "file": file}))
+    shown = [a for a in fresh if a.get("chair") is not True or chairs(session)]
+    return [clip(a["text"]) for a in shown]
+
+
+def fresh_alerts(text: str, after: int) -> list[dict]:
+    rows = [json.loads(line) for _, line in history_rows(text)]
+    return [a for a in rows if isinstance(a["id"], int) and isinstance(a.get("text"), str) and a["id"] > after]
 
 
 def write_text(path: Path, text: str) -> None:
@@ -594,10 +660,12 @@ def consumers() -> str:
 
 
 def notify(cfg: dict, text: str) -> None:
+    if not popups.allowed(ROOT, "resources", time.time()):
+        return
     try:
         subprocess.run([*cfg["notify"], text], capture_output=True, timeout=10, check=False)
     except (OSError, subprocess.TimeoutExpired):
-        alert("critical", f"RESOURCE: desktop notification failed: {cfg['notify'][0]}")
+        alert("critical", f"RESOURCE: desktop notification failed: {cfg['notify'][0]}", False)
 
 
 def spawn_cleanup(mode: str) -> None:
@@ -612,12 +680,12 @@ def act(cfg: dict, stage: str, previous: str, free: float) -> None:
     limits = cfg["thresholds_gb"]
     head = f"/ has {free:.1f} GB free (warn < {limits['warn']}, stop < {limits['stop']}, critical < {limits['critical']} GB)"
     if STAGES.index(stage) < STAGES.index(previous):
-        alert(stage, f"RESOURCE {stage.upper()}: recovered, {head}.")
+        alert(stage, f"RESOURCE {stage.upper()}: recovered, {head}.", True)
         return
     if stage == "warn":
-        alert(stage, f"RESOURCE WARN: {head}. Biggest consumers: {consumers()}. Chair: plan a cleanup; peers: request no large slot.")
+        alert(stage, f"RESOURCE WARN: {head}. Biggest consumers: {consumers()}. Chair: plan a cleanup; peers: request no large slot.", False)
     elif stage in ("stop", "critical"):
-        alert(stage, f"RESOURCE {stage.upper()}: {head}. New heavy jobs are blocked; low-risk cleanup is running. {consumers()}")
+        alert(stage, f"RESOURCE {stage.upper()}: {head}. New heavy jobs are blocked; low-risk cleanup is running. {consumers()}", False)
         spawn_cleanup("--full")
         if stage == "critical":
             notify(cfg, f"Agents council: {head}. Heavy jobs blocked; a running stack needs the operator's OK to go.")
@@ -626,13 +694,13 @@ def act(cfg: dict, stage: str, previous: str, free: float) -> None:
 def act_memory(cfg: dict, stage: str, previous: str, sample: dict[str, float | None]) -> None:
     head = memory_text(sample)
     if MEMORY_STAGES.index(stage) < MEMORY_STAGES.index(previous):
-        alert(stage, f"RESOURCE MEMORY {stage.upper()}: recovered, {head}.")
+        alert(stage, f"RESOURCE MEMORY {stage.upper()}: recovered, {head}.", True)
         return
     holders = "; ".join(swap_holders(CGROUPS, container_names())) or "no container holds swap"
     if stage == "warn":
-        alert(stage, f"RESOURCE MEMORY WARN: {head}. Top swap holders: {holders}. Chair: find the holder; peers: start nothing heavy.")
+        alert(stage, f"RESOURCE MEMORY WARN: {head}. Top swap holders: {holders}. Chair: find the holder; peers: start nothing heavy.", False)
     else:
-        alert(stage, f"RESOURCE MEMORY STOP: {head}. New heavy jobs are blocked. Top swap holders: {holders}.")
+        alert(stage, f"RESOURCE MEMORY STOP: {head}. New heavy jobs are blocked. Top swap holders: {holders}.", False)
         notify(cfg, f"Agents council: memory nearly exhausted ({head}). Heavy jobs blocked; top swap holders: {holders}.")
 
 
@@ -648,25 +716,78 @@ def history_rows(text: str) -> list[tuple[str, str]]:
     return rows
 
 
+def mirror_mark(target: Path) -> Path:
+    return target.with_name(f".{target.name}.mirrored")
+
+
+def whole_lines(data: bytes) -> tuple[str, int]:
+    """Returns:
+        The complete lines of data as text and their byte length; a line still
+        being written stays for the next mirror.
+    """
+    end = data.rfind(b"\n") + 1
+    return data[:end].decode("utf-8", errors="replace"), end
+
+
 def keep_rows(origin: Path, target: Path) -> None:
-    # The kept file takes the source's mtime: an unchanged source is skipped without parsing.
+    """Mirror the rows of origin into target.
+
+    Args:
+        origin: the agents' file below ROOT.
+        target: its kept copy below KEPT. Its marker holds the source's
+            [inode, offset] of the last mirror: the same inode at its marked
+            size is skipped without reading the source, past that offset only
+            the rows after it are appended, any other source merges every row
+            whose id the copy lacks. An mtime match is no skip: a copy created
+            or a row appended in the source's timestamp tick shares its mtime.
+    """
     try:
-        source = origin.stat().st_mtime_ns
-        if target.exists() and target.stat().st_mtime_ns == source:
-            return
-        KEPT.mkdir(mode=0o700, parents=True, exist_ok=True)
-        with open(nofollow.open_below(KEPT, target, os.O_RDWR | os.O_CREAT | os.O_APPEND, 0o600), "a+", encoding="utf-8") as kept:
-            fcntl.flock(kept, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            kept.seek(0)
-            known = {row_id for row_id, _ in history_rows(kept.read())}
-            for row_id, line in history_rows(nofollow.read_text(ROOT, origin)):
-                if row_id not in known:
-                    known.add(row_id)
-                    kept.write(line + "\n")
-            kept.flush()
-            os.utime(kept.fileno(), ns=(source, source))
+        with open(nofollow.open_below(ROOT, origin, os.O_RDONLY, 0), "rb") as source:
+            info = os.fstat(source.fileno())
+            KEPT.mkdir(mode=0o700, parents=True, exist_ok=True)
+            with open(nofollow.open_below(KEPT, target, os.O_RDWR | os.O_CREAT | os.O_APPEND, 0o600), "a+", encoding="utf-8") as kept:
+                own = os.fstat(kept.fileno())
+                if (own.st_dev, own.st_ino) == (info.st_dev, info.st_ino):
+                    return
+                fcntl.flock(kept, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                offset = mirror_offset(target, info)
+                if offset == info.st_size:
+                    return
+                source.seek(offset or 0)
+                text, length = whole_lines(source.read(nofollow.READ_LIMIT))
+                if offset is None:
+                    merge_rows(kept, text)
+                else:
+                    kept.write("".join(line + "\n" for _, line in history_rows(text)))
+                kept.flush()
+                nofollow.replace(KEPT, mirror_mark(target), json.dumps([info.st_ino, (offset or 0) + length]), 0o600)
     except (OSError, ValueError, TypeError):
         pass
+
+
+def mirror_offset(target: Path, info: os.stat_result) -> int | None:
+    """Args:
+        target: the kept copy.
+        info: the source's stat.
+
+    Returns:
+        The source offset its tail starts at, None when the source has
+        another inode or is shorter than marked and takes the full merge.
+    """
+    try:
+        inode, offset = json.loads(nofollow.read_text(KEPT, mirror_mark(target)))
+    except (OSError, ValueError, TypeError, RecursionError):
+        return None
+    return offset if inode == info.st_ino and isinstance(offset, int) and 0 <= offset <= info.st_size else None
+
+
+def merge_rows(kept: TextIO, text: str) -> None:
+    kept.seek(0)
+    known = {row_id for row_id, _ in history_rows(kept.read())}
+    for row_id, line in history_rows(text):
+        if row_id not in known:
+            known.add(row_id)
+            kept.write(line + "\n")
 
 
 def keep_history() -> None:
@@ -676,6 +797,23 @@ def keep_history() -> None:
 
 def stale(state: dict, cfg: dict, now: float) -> bool:
     return now - state.get("checked", 0) >= cfg["interval_seconds"]
+
+
+def settled_memory(held: str, measured: str, below: int) -> tuple[str, int]:
+    """Args:
+        held: the memory stage the alerts last reported.
+        measured: the stage of this sample.
+        below: samples in a row so far that measured below held.
+
+    Returns:
+        (the stage to report, the new below count): a higher stage at once, a
+        lower one only on the MEMORY_SETTLE-th sample in a row below held.
+    """
+    rank = MEMORY_STAGES.index
+    if rank(measured) >= rank(held):
+        return (measured, 0)
+    below += 1
+    return (measured, 0) if below >= MEMORY_SETTLE else (held, below)
 
 
 def measure_and_act(cfg: dict, state: dict, now: float, problem: str | None) -> None:
@@ -688,8 +826,10 @@ def measure_and_act(cfg: dict, state: dict, now: float, problem: str | None) -> 
     sample = None if problem else memory()
     was_short = state.get("memory_stage", "ok")
     if sample is not None:
-        state["memory_stage"] = memory_stage(sample, cfg)
-    due = now - state.get("caches_checked", 0) >= cfg["cache_interval_seconds"]
+        state["memory_stage"], state["memory_below"] = settled_memory(
+            was_short, memory_stage(sample, cfg), state.get("memory_below", 0)
+        )
+    due =now - state.get("caches_checked", 0) >= cfg["cache_interval_seconds"]
     if due:
         state["caches_checked"] = now
     write_json(STATE, state)
@@ -716,7 +856,8 @@ def cmd_watch(cfg: dict, problem: str | None, unsettled: bool) -> int:
     if not unsettled and stale(state, cfg, now):
         measure_and_act(cfg, state, now, problem)
     keep_history()
-    texts = unseen_alerts(payload["session_id"]) + ([] if problem is None else [problem])
+    refused = limit_file.read(ROOT)[1]
+    texts = unseen_alerts(payload["session_id"]) + [text for text in (problem, refused) if text is not None]
     if texts:
         print(json.dumps({"hookSpecificOutput": {
             "hookEventName": payload["hook_event_name"],
@@ -914,11 +1055,22 @@ def tool(run: list[str]) -> tuple[str, list[str]]:
     return os.path.basename(target), rest
 
 
+def node_check(run: list[str]) -> bool:
+    """Returns:
+        Whether run is `node --check FILE` or `node -c FILE`: node only
+        parses the file and runs none of it.
+    """
+    return os.path.basename(run[0]) == "node" and len(run) == 3 and run[1] in NODE_CHECK and not run[2].startswith("-")
+
+
 def launched(run: list[str]) -> str:
     """Returns:
         The script or `-m` module a python call starts, or the script of a
-        node, deno or bun call (after a `run`); "" for none.
+        node, deno or bun call (after a `run`); "" for none and for
+        node_check().
     """
+    if node_check(run):
+        return ""
     name = os.path.basename(run[0])
     if PYTHON.fullmatch(name):
         return python_target(run[1:])[0]
@@ -1247,6 +1399,9 @@ def pythonpath_entries(config: Path) -> list[str]:
     text = source(str(config))
     if text is None:
         return []
+    import configparser
+    import tomllib
+
     try:
         if config.name == "pyproject.toml":
             value = tomllib.loads(text).get("tool", {}).get("pytest", {}).get("ini_options", {}).get("pythonpath", [])
@@ -1507,7 +1662,9 @@ def dry_run(args: list[str]) -> bool:
 
 def heavy_make(args: list[str]) -> bool:
     targets = make_targets(args)
-    return not dry_run(args) and (not targets or any(target == "install" or target.startswith(HEAVY_MAKE) for target in targets))
+    return not dry_run(args) and (not targets or any(
+        target == "install" or (target.startswith(HEAVY_MAKE) and not target.endswith(TEARDOWN_MAKE)) for target in targets
+    ))
 
 
 def heavy_compose(args: list[str]) -> bool:
@@ -1890,7 +2047,7 @@ def light_program(run: list[str], words: list[str], base: str | None) -> bool:
         return cargo_allowed(run, assignments(words))
     if name == "find":
         return not FIND_EXEC.intersection(args)
-    return name in LIGHT_TOOLS or light_test(name, args, base)
+    return name in LIGHT_TOOLS or node_check(run) or light_test(name, args, base)
 
 
 def light_python(run: list[str], base: str | None) -> bool:
@@ -1922,7 +2079,7 @@ def light(command: str, cwd: str | None) -> bool:
         Whether every simple command of it is a recognised small form: cd,
         pushd or popd, or behind nothing but SAFE_PREFIXES and INERT_ENV or
         LC_* assignments a LIGHT_TOOLS program (find without -exec), a
-        cargo_allowed() call, `python -m` of LIGHT_MODULES, `sh -c` of a
+        cargo_allowed() call, node_check(), `python -m` of LIGHT_MODULES, `sh -c` of a
         light command, or light_test(); test files resolve relative to cwd
         moved by every cd and env -C. A substitution, heredoc, background
         job, unbalanced quote or second test run (test_runs()) makes it not
@@ -2236,12 +2393,18 @@ def memory() -> dict[str, float | None]:
 
 
 def memory_stage(sample: dict[str, float | None], cfg: dict) -> str:
+    """Returns:
+        The first of stop and warn whose memory_limits bound the sample
+        reaches, else ok; under the limits file (limit_file.KEY) stop also
+        bounds psi_some by the file's psi stop.
+    """
     for name in ("stop", "warn"):
         bound = cfg["memory_limits"][name]
+        pressures = (*PRESSURES[name], *(("psi_some",) if name == "stop" and limit_file.KEY in cfg else ()))
         if (
             sample["available"] < bound["available"]
             or (sample["swap_free"] is not None and sample["swap_free"] < bound["swap_free"])
-            or any(sample[key] is not None and sample[key] >= bound[key] for key in PRESSURES[name])
+            or any(sample[key] is not None and sample[key] >= bound[key] for key in pressures)
             or sample["container_swap_gb"] >= bound["container_swap_gb"]
         ):
             return name
@@ -2612,8 +2775,20 @@ def run_step(command: str | list[str], shell: bool, env: dict[str, str] | None =
     return done.returncode, done.stdout, done.stderr
 
 
-def result_line(code: int | str, shown: str) -> str:
-    return f"{OK if code == 0 else f'failed ({code}): '}{shown}"
+CAUSE_LIMIT = 160
+
+
+def result_line(code: int | str, shown: str, err: bytes = b"") -> str:
+    """Args:
+        code: run_step()'s exit code or reason.
+        shown: the command as the line names it.
+        err: its standard error; a failed line ends with its last non-empty
+            line, cut to CAUSE_LIMIT characters, so the alert names the cause.
+    """
+    if code == 0:
+        return f"{OK}{shown}"
+    cause = next((line.strip() for line in reversed(err.decode(errors="replace").splitlines()) if line.strip()), "")
+    return f"failed ({code}): {shown}{f' ({cause[:CAUSE_LIMIT]})' if cause else ''}"
 
 
 def shown(prefix: list[str], args: list[str]) -> str:
@@ -2631,13 +2806,13 @@ def remove_leftovers(prefix: list[str]) -> list[str]:
         pull by digest keeps both and stays, an image a container uses is
         `kept (in use)`.
     """
-    code, out, _ = run_step([*prefix, *LEFTOVERS], False)
-    lines = [result_line(code, shown(prefix, LEFTOVERS))]
+    code, out, err = run_step([*prefix, *LEFTOVERS], False)
+    lines = [result_line(code, shown(prefix, LEFTOVERS), err)]
     rows = (row.split() for row in out.decode(errors="replace").splitlines()) if code == 0 else ()
     for image in dict.fromkeys(fields[0] for fields in rows if fields[1:] == [NONE, NONE] and IMAGE_ID.fullmatch(fields[0])):
         code, _, err = run_step([*prefix, "rmi", image], False)
         in_use = code != 0 and IN_USE.search(err.decode(errors="replace")) is not None
-        lines.append(KEPT_LINE + shown(prefix, ["rmi", image]) if in_use else result_line(code, shown(prefix, ["rmi", image])))
+        lines.append(KEPT_LINE + shown(prefix, ["rmi", image]) if in_use else result_line(code, shown(prefix, ["rmi", image]), err))
     return lines
 
 
@@ -2695,7 +2870,8 @@ def worktree_step(argv: list[str]) -> list[str]:
     text = " ".join(argv)
     if WORKTREE_REMOVAL.search(text) or WORKTREE_REMOVAL.search(QUOTING.sub("", text)):
         return [f"refused ({REFUSALS['nested']}): {shlex.join(argv)}"]
-    return [result_line(run_step(argv, False)[0], shlex.join(argv))]
+    code, _, err = run_step(argv, False)
+    return [result_line(code, shlex.join(argv), err)]
 
 
 def run_cleanup(cfg: dict) -> list[str]:
@@ -2717,6 +2893,8 @@ def run_cleanup(cfg: dict) -> list[str]:
     real = binaries["docker"]
     results: list[str] = []
     pruned = False
+    import tempfile
+
     with tempfile.TemporaryDirectory(prefix="kvb-docker-guard-") as directory:
         report = Path(directory) / "report"
         env = guard_env(Path(directory), report, binaries)
@@ -2754,6 +2932,7 @@ def cmd_cleanup(cfg: dict, args: argparse.Namespace) -> int:
                     f"RESOURCE CLEANUP: freed {after - before:.1f} GB ({cache_gb:.1f} GB caches), "
                     f"/ now {after:.1f} GB free; {len(results) - len(failed)} commands ok"
                     + (f", failed: {' | '.join(failed)}" if failed else "."),
+                    False,
                 )
         finally:
             os.rmdir(CLEANUP_LOCK, dir_fd=root)
@@ -2823,6 +3002,32 @@ def block_hook() -> int:
 
 
 def run() -> int:
+    hooked = sys.argv[1:] in (["block"], ["watch"])
+    args = argparse.Namespace(cmd=sys.argv[1]) if hooked else cli().parse_args()
+    os.environ["PATH"] = hookpath.trusted(os.environ.get("PATH", ""))
+    if args.cmd == "preflight":
+        return cmd_preflight()
+    refused = guard_root(hook=hooked)
+    if refused is not None:
+        return refused
+    if hooked:
+        return {"block": block_hook, "watch": watch_hook}[args.cmd]()
+    cfg, warning = announced_config()
+    if cfg is None:
+        return 0
+    if warning is not None and args.cmd == "cleanup":
+        return 2
+    problem = missing(cfg, MEMORY_KEYS)
+    if problem is not None:
+        print(problem, file=sys.stderr)
+        return 2
+    handlers = {"admit": cmd_admit, "cleanup": cmd_cleanup}
+    if args.cmd in handlers:
+        return handlers[args.cmd](cfg, args)
+    return cmd_status(cfg)
+
+
+def cli() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="watch")
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("watch")
@@ -2838,30 +3043,7 @@ def run() -> int:
     mode.add_argument("--full", action="store_true")
     sub.add_parser("status")
     sub.add_parser("preflight")
-    args = parser.parse_args()
-    os.environ["PATH"] = hookpath.trusted(os.environ.get("PATH", ""))
-    if args.cmd == "preflight":
-        return cmd_preflight()
-    refused = guard_root(hook=args.cmd in ("watch", "block"))
-    if refused is not None:
-        return refused
-    if args.cmd == "block":
-        return block_hook()
-    if args.cmd == "watch":
-        return watch_hook()
-    cfg, warning = announced_config()
-    if cfg is None:
-        return 0
-    if warning is not None and args.cmd == "cleanup":
-        return 2
-    problem = missing(cfg, MEMORY_KEYS)
-    if problem is not None:
-        print(problem, file=sys.stderr)
-        return 2
-    handlers = {"admit": cmd_admit, "cleanup": cmd_cleanup}
-    if args.cmd in handlers:
-        return handlers[args.cmd](cfg, args)
-    return cmd_status(cfg)
+    return parser
 
 
 if __name__ == "__main__":

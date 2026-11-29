@@ -1,7 +1,7 @@
 const Nav = (() => {
   "use strict";
   const TABS = [["home", "Home"], ["stream", "Stream"], ["agents", "Agents"], ["artifacts", "Artifacts"], ["tasks", "Tasks"], ["resources", "Resources"]];
-  const SUBS = {stream: [["rules", "Firewall"]]};
+  const SUBS = {stream: [["rules", "Controls"]]};
   const PANES = {inbox: ["tasks", "operator"], match: ["tasks", "match"]};
   const VIEWS = [["orbit", "Orbit"], ["chord", "Chord"], ["swimlane", "Swimlane"], ["tree", "Tree"], ["3d", "3D"]];
   const TASK_VIEWS = [["list", "List"], ["board", "Board"], ["rasci", "RASCI"], ["gantt", "Gantt"], ["burn", "Burndown and burnup"], ["3d", "3D"]];
@@ -10,9 +10,10 @@ const Nav = (() => {
     home: "bi-house-door", stream: "bi-activity", inbox: "bi-inbox", rules: "bi-card-checklist", agents: "bi-people", artifacts: "bi-git", tasks: "bi-list-check",
     orbit: "bi-globe2", chord: "bi-bezier2", swimlane: "bi-bar-chart-steps", tree: "bi-diagram-3", "3d": "bi-badge-3d", hierarchy: "bi-diagram-2",
     list: "bi-list-task", board: "bi-kanban", rasci: "bi-grid-3x3", gantt: "bi-calendar-range", burn: "bi-graph-down-arrow",
-    resources: "bi-speedometer2",
+    resources: "bi-speedometer2", match: "bi-stack",
   };
   const OLD = {graph: ["agents", "orbit"], tree: ["artifacts", "tree"]};
+  const SCHEDULES = "schedules";
   const viewsOf = (screen) => (screen === "tasks" ? TASK_VIEWS : [...VIEWS, ...(OWN[screen] || [])]);
   const known = (screen, view) => viewsOf(screen).some(([id]) => id === view);
 
@@ -21,6 +22,9 @@ const Nav = (() => {
   }
 
   function hashOf(screen, view) {
+    if (screen === "rules" && view === SCHEDULES) {
+      return `#stream/${SCHEDULES}`;
+    }
     if (Object.hasOwn(PANES, screen)) {
       return `#${PANES[screen].join("/")}`;
     }
@@ -44,6 +48,9 @@ const Nav = (() => {
     const [head, sub] = decodeURIComponent(path).split("/");
     if (!head && pinned > 0) {
       return {screen: "home", view: null, redirect: "#home"};
+    }
+    if (head === "stream" && sub === SCHEDULES) {
+      return {screen: "rules", view: SCHEDULES, redirect: null};
     }
     if (head === "stream" && sub === "radio") {
       return {screen: "stream", view: null, redirect: "#stream", spot: true};

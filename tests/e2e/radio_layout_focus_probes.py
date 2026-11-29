@@ -39,7 +39,17 @@ POP = """(async () => {@HELPERS@@PROBES@
     summary.click();
     await sleep(300);
     const whole = all(".station", layer).filter((row) => box(row).top >= box(layer).top - 1 && box(row).bottom <= box(layer).bottom + 1).length;
-    const opened = {open: fold.open, side: fold.dataset.side, height: Math.round(box(layer).height), outside: outside(layer), whole};
+    const cap = Math.min(12 * parseFloat(getComputedStyle(document.documentElement).fontSize), 0.28 * innerHeight);
+    let [top, bottom] = [0, innerHeight];
+    for (let node = fold.parentElement; node && node !== document.documentElement; node = node.parentElement) {
+      const look = getComputedStyle(node);
+      if (look.overflowX !== "visible" || look.overflowY !== "visible") {
+        [top, bottom] = [Math.max(top, box(node).top), Math.min(bottom, box(node).bottom)];
+      }
+    }
+    const frame = box(layer.offsetParent || fold);
+    const room = {above: Math.floor(frame.top - top), below: Math.floor(bottom - frame.bottom), need: Math.floor(Math.min(layer.scrollHeight + layer.offsetHeight - layer.clientHeight, cap))};
+    const opened = {open: fold.open, side: fold.dataset.side, height: Math.round(box(layer).height), cap: Math.ceil(cap), ...room, outside: outside(layer), whole};
     layer.querySelector(".station button").focus();
     document.activeElement.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true}));
     await sleep(200);
@@ -292,15 +302,16 @@ REPLY_HOME = """(async () => {@HELPERS@@PROBES@
   };
   const sent = await sendFrom(tile("radio"), "reply from the Home radio");
   const questions = [];
-  window.confirm = (question) => {
-    questions.push(question);
-    return true;
-  };
-  const clear = all(".spot-head button", tile("radio")).find((button) => button.getAttribute("aria-label") === "Cancel mayday");
+  const clear = all("form.composer button.mayday-toggle", tile("radio")).find((button) => text(button) === "Cancel mayday" && button.getAttribute("aria-pressed") === "true");
   const enabled = clear ? !clear.disabled : null;
   const shownBefore = new Set(all("#toasts .toast"));
   if (clear) {
     clear.click();
+    const ask = await until(() => tile("radio").querySelector("form.composer .mayday-confirm"), 4000);
+    if (ask) {
+      questions.push(text(ask.querySelector("p")));
+      all("button", ask).find((button) => text(button) === "Cancel mayday").click();
+    }
   }
   const lifted = await until(() => all("#toasts .toast").filter((node) => !shownBefore.has(node)).map(text).find((entry) => entry.startsWith("Cancel mayday")), 15000);
   document.getElementById("toasts").replaceChildren();

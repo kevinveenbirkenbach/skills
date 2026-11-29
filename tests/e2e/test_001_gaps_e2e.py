@@ -75,13 +75,15 @@ SWEEP = """(async () => {@HELPERS@
       if (css(up).textOverflow === "ellipsis" || css(up).webkitLineClamp !== "none") {
         return null;
       }
-      if (top < own.top - 1 || bottom > own.bottom + 1 || left < own.left - 1 || right > own.right + 1) {
+      const cutY = css(up).overflowY !== "visible" && (top < own.top - 1 || bottom > own.bottom + 1);
+      const cutX = css(up).overflowX !== "visible" && (left < own.left - 1 || right > own.right + 1);
+      if (cutY || cutX) {
         return `cut by ${path(up)}`;
       }
     }
     return top < -1 || bottom > innerHeight + 1 || left < -1 || right > innerWidth + 1 ? "outside the window" : null;
   };
-  const nodes = all("#main *").filter((node) => !node.ownerSVGElement && !node.closest("canvas") && shown(node));
+  const nodes = all("#main *").filter((node) => !node.ownerSVGElement && !node.closest("canvas, [inert]") && shown(node));
   const cut = nodes.map((node) => [path(node), clipped(node)]).filter(([, why]) => why);
   const owner = (node) => {
     for (let up = node.parentElement; up && up !== main; up = up.parentElement) {
@@ -273,7 +275,7 @@ class TestOrchestratorGaps(HubCase):
             self.assertNotIn("error", sweep[0], sweep[0])
             self.assertEqual(sorted(sweep[0]["expected"]), sorted(f"#{screen}" for screen in base.SCREENS))
             self.assertEqual([target for target in sweep[0]["nav"] if not any(f"#{screen}" == target or f"#{screen}".startswith(f"{target}/") for screen in base.SCREENS)], [])
-            self.assertEqual(sorted({view for found in sweep for view in found["views"]}), sorted(sweep[0]["viewNames"]))
+            self.assertEqual(sorted({view for found in sweep for view in found["views"]}), sorted([*sweep[0]["viewNames"], "Match"]))
         for found, screen, width in zip(sweep, screens, widths, strict=True):
             with self.subTest(screen=screen, width=width):
                 self.assertNotIn("error", found, found)

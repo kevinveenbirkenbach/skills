@@ -10,8 +10,8 @@ import unittest
 from unittest import mock
 
 from hub_case import HubCase
-from hub_support import ASK, CLIENT, Key, key, signing, verifier
-from kvb_orchestrator import batches, skill_scripts
+from hub_support import ASK, CLIENT, PAGE, TREE, Key, key, signing, verifier
+from kvb_orchestrator import batches, denying, skill_scripts
 
 PUSH = "git push"
 PLANTED = {"work/a0/claim.json": {"office": "work/a0", "session": "s1", "runtime": "claude", "name": "Villain session", "since": "2026-11-05T08:00:00+00:00", "beat": 0, "work": "x"}}
@@ -90,22 +90,25 @@ class TestHubDeny(HubCase):
         row = {"title": PUSH, "workdir": "/repo", "description": "ship", "check": "manual", "status": "queued", "roles": {"Operator": "R", "Skills session": "A"}}
         self.write_council({"rasci.json": {"operator/push": row}})
         ask_id = self.create_ask(ASK)
-        review_id = self.request("feat: deny me", "")
+        review_id = self.tool("review_request", {**self.arguments("feat: deny me", "", self.page("bundle.html", PAGE)), "agent": "Skills"})["structuredContent"]["id"]
         digest = hashlib.sha256(PUSH.encode()).hexdigest()
         entries = [
             self.denial("ask", ask_id, "", "post", ""),
             self.denial("operator", "operator/push", digest, "post", ""),
-            {**self.entry("review", review_id, "", ""), "verb": "reject"},
+            self.denial("review", review_id, "", "post", "rebase first"),
         ]
         with mock.patch.object(batches, "UNDO", 0.05):
             self.assertEqual(self.approve(entries, self.signed(entries, self.pin()))[0], 202)
             self.settle(lambda: self.ask_status(ask_id, "0") == "denied")
         self.settle(lambda: (skill_scripts.RASCI, ["set", "operator/push", "--status", "stopped"]) in self.scripts.calls)
         self.settle(lambda: self.tool("review_wait", {"id": review_id, "timeout_seconds": 0})["structuredContent"]["status"] == "rejected")
-        self.settle(lambda: len(self.radio()) >= 2)
-        self.assertEqual(sorted(sent[:3] for sent in self.radio()), [["post", "--to", "Skills session"]] * 2)
+        self.settle(lambda: len(self.radio()) >= 3)
+        self.assertEqual(sorted(sent[:3] for sent in self.radio()), [["post", "--to", "Skills session"]] * 3)
         self.assertTrue(all("Denied by the operator: " in sent[-1] for sent in self.radio()), self.radio())
-        self.assertFalse({ask_id, review_id} & {item["id"] for item in self.snapshot()["inbox"]})
+        self.assertIn("Denied by the operator: commit feat: deny me", next(sent[-1] for sent in self.radio() if "Reason: rebase first" in sent[-1]))
+        state = self.snapshot()
+        self.assertFalse({ask_id, review_id} & {item["id"] for item in state["inbox"]})
+        self.assertEqual(state["reasons"], ["rebase first"])
 
     def test_every_class_but_mayday_reaches_the_agent_or_all(self):
         session = "s9"
@@ -193,6 +196,30 @@ class TestHubDeny(HubCase):
                 self.assertIn("recipient changed", answer.decode())
         self.assertEqual((self.ask_status(ask_id, "0"), self.radio()), ("pending", []))
 
+    def test_the_operator_picks_the_recipient_of_a_review_that_names_no_agent(self):
+        self.claim("s1", "Skills session")
+        self.claim("s2", "Docs session")
+        review_id = self.tool("review_request", self.arguments("feat: nameless", "", self.page("bundle.html", PAGE)))["structuredContent"]["id"]
+        entry = self.denial("review", review_id, "", "call", "rebase first")
+        self.assertEqual(entry["to"], "")
+        for to, channel in (("Ghost", "call"), ("Docs", "broadcast"), ("", "post")):
+            with self.subTest(to=to, channel=channel):
+                status, _, answer = self.post_json("/api/sign", {"items": [{**entry, "to": to, "channel": channel}]}, self.guard(self.host))
+                if to:
+                    self.assertEqual(status, 409, answer)
+                    self.assertIn("recipient changed", answer.decode())
+                else:
+                    self.assertEqual(status, 200, answer)
+        picked = {**entry, "to": "Docs"}
+        subject = signing.review_item(review_id, "/repo/.git", "/repo/.worktrees/feature/x", "feature/x", TREE)
+        self.assertEqual(self.prepare([picked])["payload"]["items"], [signing.item_hash(signing.denial_item(subject, "call", "rebase first", "Docs"))])
+        with mock.patch.object(batches, "UNDO", 0.05):
+            self.assertEqual(self.approve([picked], self.signed([picked], self.pin()))[0], 202)
+            self.settle(lambda: self.radio() != [])
+        sent = self.radio()[-1]
+        self.assertEqual(sent[:4], ["send", "call", "--to", "Docs session"])
+        self.assertTrue(sent[-1].endswith("Denied by the operator: commit feat: nameless on feature/x (from an agent). Reason: rebase first"), sent[-1])
+
     def test_a_claim_planted_before_signing_leaves_a_direct_denial_without_recipient(self):
         self.claim("s1", "Skills session")
         self.write_council(PLANTED)
@@ -206,6 +233,26 @@ class TestHubDeny(HubCase):
             self.assertEqual(self.approve([entry], self.signed([entry], self.pin()))[0], 202)
             self.settle(lambda: any("no recipient" in row["text"] for row in self.events("kinds=approval")["events"]))
         self.assertEqual((self.ask_status(ask_id, "0"), self.radio()), ("denied", []))
+
+    def test_a_review_denied_without_recipient_still_returns_its_reason(self):
+        review_id = self.tool("review_request", self.arguments("feat: nameless", "", self.page("bundle.html", PAGE)))["structuredContent"]["id"]
+        entry = self.denial("review", review_id, "", "call", "  drop the\n comments ")
+        self.assertEqual(entry["to"], "")
+        with mock.patch.object(batches, "UNDO", 0.05):
+            self.assertEqual(self.approve([entry], self.signed([entry], self.pin()))[0], 202)
+            self.settle(lambda: any("no recipient" in row["text"] for row in self.events("kinds=approval")["events"]))
+        self.assertEqual(self.radio(), [])
+        for name, arguments in (("review_status", {"id": review_id}), ("review_wait", {"id": review_id, "timeout_seconds": 0})):
+            with self.subTest(tool=name):
+                state = self.tool(name, arguments)["structuredContent"]
+                self.assertEqual((state["status"], state["channel"], state["reason"], state["to"]), ("rejected", "call", "drop the comments", ""))
+
+    def test_a_review_rejected_without_a_note_carries_no_reason(self):
+        review_id = self.tool("review_request", self.arguments("feat: plain", "", self.page("bundle.html", PAGE)))["structuredContent"]["id"]
+        with mock.patch.object(batches, "UNDO", 0.05):
+            self.assertEqual(self.approve([{**self.entry("review", review_id, "", ""), "verb": "reject"}], None)[0], 202)
+            self.settle(lambda: self.tool("review_status", {"id": review_id})["structuredContent"]["status"] == "rejected")
+        self.assertFalse({"channel", "reason", "to"} & set(self.tool("review_status", {"id": review_id})["structuredContent"]))
 
     def answer(self, signer: Key, item: dict, channel: str, reason: str) -> dict:
         payload = signing.approval_payload([signing.item_hash(signing.denial_item(item, channel, reason, "Skills"))], secrets.token_hex(16), int(time.time()) + 60)
@@ -239,6 +286,15 @@ class TestHubDeny(HubCase):
 
     def trust(self) -> verifier.Trust:
         return verifier.Trust(approvers=self.approvers, replay=self.replay / "hook.json", origin=self.origin)
+
+
+class TestRecentReasons(unittest.TestCase):
+    def test_the_last_five_distinct_reasons_come_newest_first(self):
+        said = ["a", "", "b", "a", "c", "d", "e", "f", "c"]
+        denials = [{"denial": {"reason": reason}, "created_ts": float(at)} for at, reason in enumerate(said)]
+        messages = [{"text": "hi", "created_ts": 99.0}, {"denial": None, "created_ts": 98.0}, *reversed(denials)]
+        self.assertEqual(denying.recent_reasons(messages), ["c", "f", "e", "d", "a"])
+        self.assertEqual(denying.recent_reasons([{"text": "hi", "created_ts": 1.0}]), [])
 
 
 if __name__ == "__main__":

@@ -6,9 +6,17 @@ import stat
 import time
 from pathlib import Path
 
-from .diffs import DIFF_SUFFIX, diff_bytes, stored_diff, valid_diff
+from .diffs import (
+    DIFF_SUFFIX,
+    SEALED_SUFFIX,
+    diff_bytes,
+    sealed_bytes,
+    stored_diff,
+    valid_diff,
+    valid_sealed,
+)
 from .errors import Conflict, Missing, ToolError
-from .fields import WAIT_CAP, bounded, decode, expect, field, seconds
+from .fields import MCP_WAIT_CAP, bounded, decode, expect, field, seconds
 from .review_page import review_files
 from .signed import limits, review_signed
 
@@ -17,9 +25,10 @@ NOTES_LIMIT = limits.NOTES_LIMIT
 SCORE_LIMIT = 500
 GATES = ("pass", "fail")
 REQUEST = ("repo", "worktree", "branch", "tree", "title", "page", "notes", "gate", "score")
-OPTIONAL = ("agent", "diff")
+OPTIONAL = ("agent", "diff", "sealed")
 LISTED = ("id", "created", "worktree", "branch", "tree", "title")
 STATE = ("id", "status", "tree", "decided")
+DENIAL = ("channel", "reason", "to")
 
 
 def found(review: dict | None, review_id: str) -> dict:
@@ -29,7 +38,17 @@ def found(review: dict | None, review_id: str) -> dict:
 
 
 def state_of(review: dict) -> dict:
-    return {key: review[key] for key in STATE}
+    """Returns:
+        The review's id, status, tree and decision time, superseded_by
+        once a newer review of its worktree and branch replaced it, and
+        channel, reason and to of a denial with a note.
+    """
+    replaced = {"superseded_by": review["superseded_by"]} if "superseded_by" in review else {}
+    return {**{key: review[key] for key in STATE}, **replaced, **{key: review[key] for key in DENIAL if key in review}}
+
+
+def proven(review: dict) -> dict:
+    return {**state_of(review), "proof": review.get("proof")}
 
 
 def review_row(review: dict) -> dict:
@@ -67,9 +86,12 @@ class Reviewing:
         score = " ".join(bounded(arguments, "score", SCORE_LIMIT).split())
         agent = field(arguments, "agent").strip() if "agent" in arguments else ""
         diff = valid_diff(arguments["diff"]) if "diff" in arguments else None
+        sealed = valid_sealed(arguments["sealed"], diff) if "sealed" in arguments else {}
         page = self.read_page(field(arguments, "page"))
         extra = {"notes": notes, "gate": arguments["gate"], "score": score, "agent": agent, "diff_files": None if diff is None else len(diff)}
         attached = {} if diff is None else {DIFF_SUFFIX["review"]: diff_bytes(diff)}
+        if sealed:
+            attached[SEALED_SUFFIX["review"]] = sealed_bytes(sealed)
         review = self.reviews.submit({**fields, "title": fields["title"].strip(), **extra}, page, review_files(page), attached)
         self.automate("review", review)
         return {"id": review["id"], "status": review["status"], "url": self.url()}
@@ -81,7 +103,7 @@ class Reviewing:
         review = self.reviews.get(review_id)
         if review is None:
             raise Missing(review_id)
-        return {**state_of(review), "proof": review.get("proof")}
+        return proven(review)
 
     def verdict(self, review_id: str, status: str, body: bytes) -> dict:
         review = self.reviews.get(review_id)
@@ -100,13 +122,13 @@ class Reviewing:
     def status(self, arguments: dict) -> dict:
         expect(arguments, ("id",))
         review_id = field(arguments, "id")
-        return state_of(found(self.reviews.get(review_id), review_id))
+        return proven(found(self.reviews.get(review_id), review_id))
 
     def wait(self, arguments: dict) -> dict:
         expect(arguments, ("id", "timeout_seconds"))
         review_id = field(arguments, "id")
-        timeout = seconds(arguments, "timeout_seconds", WAIT_CAP)
-        return state_of(found(self.reviews.wait(review_id, timeout), review_id))
+        timeout = seconds(arguments, "timeout_seconds", MCP_WAIT_CAP)
+        return proven(found(self.reviews.wait(review_id, timeout), review_id))
 
     def pending(self, arguments: dict) -> dict:
         expect(arguments, ())

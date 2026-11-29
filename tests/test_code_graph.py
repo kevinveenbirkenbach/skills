@@ -19,7 +19,7 @@ SCRIPT = REPO_ROOT / "skills" / "kvb-agent-optimize" / "scripts" / "graph.py"
 GIT = shutil.which("git")
 TASK = "work/code-graph-index"
 NOTICE = "codebase-memory-mcp: no permanent daemon; run: systemctl --user enable --now kvb-code-graph.service"
-PENDING = "codebase-memory-mcp: kvb-code-graph.service starts the permanent daemon within 30 s after the last session ends; nothing to do"
+PENDING = "codebase-memory-mcp: kvb-code-graph.service starts the permanent daemon within 120 s after the last session ends; nothing to do"
 STUCK = "codebase-memory-mcp: no daemon although kvb-code-graph.service is active; check: journalctl --user -u kvb-code-graph.service"
 FAKE_BINARY = """import json, os, sys, time
 refused = {"refuse": "async", "vanish": "status"}
@@ -136,7 +136,7 @@ class CodeGraphCase(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name).resolve()
         self.release = self.tmp / "release"
-        self.addCleanup(self.release.touch)
+        self.addCleanup(self._release)
         self.cache = self.tmp / "cache"
         self.cache.mkdir()
         self.state = self.tmp / "state"
@@ -231,6 +231,13 @@ class CodeGraphCase(unittest.TestCase):
     def _inflight(self) -> dict:
         path = self.state / "inflight.json"
         return json.loads(path.read_text(encoding="utf-8") or "{}") if path.is_file() else {}
+
+    def _release(self) -> None:
+        graph = load_graph()
+        with graph.locked_json(self.state / "inflight.json") as inflight:
+            helpers = [entry.get("pid") for entry in inflight.values() if isinstance(entry, dict)]
+        self.release.touch()
+        wait_for(lambda: not any(graph.alive(pid) for pid in helpers), 15)
 
     def _age_deferred(self, session: str) -> None:
         path = self.state / "sessions" / f"{session}.json"
@@ -455,6 +462,7 @@ class TestCodeGraphHook(CodeGraphCase):
         rows = [json.loads(line) for line in lines(self.logs["operator"])]
         self.assertEqual([row[:2] for row in rows], [["add", "kvb-code-graph-config"]])
         self.assertEqual(rows[0][rows[0].index("--check") + 1], "decision")
+        self.assertEqual((rows[0].count("--option"), rows[0][rows[0].index("--recommended") + 1]), (2, "Configure"))
 
     def test_failed_index_backs_off_across_sessions(self):
         repo = self._repo("main")
@@ -501,6 +509,7 @@ class TestCodeGraphHook(CodeGraphCase):
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0][:2], ["add", "kvb-code-graph-daemon"])
         self.assertEqual(rows[0][rows[0].index("--check") + 1], "decision")
+        self.assertEqual((rows[0].count("--option"), rows[0][rows[0].index("--recommended") + 1]), (2, "Enable"))
         self.assertEqual(rows[0][rows[0].index("--session") + 1], "s1")
         self.assertIn("systemctl --user enable --now kvb-code-graph.service", rows[0])
 

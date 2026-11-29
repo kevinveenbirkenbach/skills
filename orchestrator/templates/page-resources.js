@@ -1,14 +1,27 @@
-  const RESOURCE = {left: 46, right: 10, wide: 50, top: 6, bottom: 6, axis: 18, poll: 5000, stale: 60, tones: 6, glyph: 6.5, shown: 100};
+  const RESOURCE = {left: 46, right: 10, wide: 50, top: 6, bottom: 6, axis: 18, poll: 5000, stale: 60, tones: 6, glyph: 6.5, shown: 100, lane: 13};
   const RESOURCE_PANELS = [["hardware", "bi-cpu", "Hardware: disks, CPU, RAM, swap, GPU and VRAM"], ["tokens", "bi-coin", "Tokens per agent"], ["combined", "bi-layers", "Hardware, tokens and burnup"]];
+  const HARDWARE_TONES = {shades: 3, host: {CPU: "res-cpu", RAM: "res-ram", Swap: "res-swap"}};
   const RESOURCE_ZONES = {idle: "Idle: below 30 %", saturated: "Saturated: above 90 %"};
   const RESOURCE_MARKS = {
-    wait: ["#bi-hourglass-split", (mark) => `${mark.peak} jobs waited while CPU and RAM stayed under 50 %`],
-    asleep: ["#bi-moon", (mark) => `${mark.name} asleep`],
-    unknown: ["#bi-question-circle", (mark) => `${mark.name} unknown: no reading`],
+    wait: ["#bi-hourglass-split", (mark) => `Idle waiting: ${mark.peak} jobs waited while CPU and RAM stayed under 50 %`, 0],
+    blocked: ["#bi-sign-stop", (mark) => revealed(`${mark.head} waited ${Math.round(mark.peak / 60)} min: ${mark.reason}`), 1],
+    hung: ["#bi-pause-circle", (mark) => revealed(`suspect hung: ${mark.hung.join(", ")}`), 2],
+    asleep: ["#bi-moon", (mark) => `${mark.name} asleep`, 0],
+    unknown: ["#bi-question-circle", (mark) => revealed(`${mark.name} unknown: ${mark.causes.length ? mark.causes.join("; ") : "no reading"}`), 0],
   };
   const RESOURCE_BURN = {done: "Done", scope: "Scope"};
-  const resourceView = {data: null, dom: null, busy: false, key: "", at: 0, timer: 0, series: {}};
-  const resourceKey = () => JSON.stringify([ui.preset, ui.from, ui.to, ui.asOf]);
+  const RESOURCE_PICKS = [["hardware", "Hardware"], ["tokens", "Tokens"], ["combined", "Combined"], ["accounts", "Accounts"], ["usage", "Usage"]];
+  const RESOURCE_SHOW = [
+    ["legend", "Legend", "the series chips above each chart; a chip still switches its series on and off"],
+    ["queue", "Queue markers", "the spans of a queue head blocked for 10 minutes and of suspect hung jobs"],
+    ["waits", "Wait bands", "the spans where jobs waited while CPU and RAM stayed under 50 %"],
+    ["limits", "Limit lines", "lower, upper, STOP, MAYDAY and the live target of the picked metric"],
+  ];
+  const RESOURCE_SHOW_KEY = "kvb-orchestrator.resources-view";
+  const RESOURCE_SHOW_MARKS = {wait: "waits", blocked: "queue", hung: "queue"};
+  const resourceView = {data: null, dom: null, busy: false, key: "", at: 0, timer: 0, series: {}, show: {legend: true, queue: true, waits: true, limits: true}};
+  const resourceShowOf = (value) => Object.fromEntries(RESOURCE_SHOW.map(([key]) => [key, !(value && value[key] === false)]));
+  const resourceKey = () => JSON.stringify([ui.preset, ui.asOf]);
   const resourcesStale = () => resourceKey() !== resourceView.key || nowSeconds() - resourceView.at >= RESOURCE.stale;
   const compactCount = Resources.compact;
   const resourceLabel = (line) => (line.kind === "vram" ? `${line.name} VRAM` : line.name);
@@ -19,20 +32,52 @@
     return h("button", {type: "button", class: "btn small soft res-switch", "data-switch": key, "aria-pressed": "false", ...named(label, hint), on: {click: () => ViewStore.set(path, next(ViewStore.get(path)))}}, icon(name), h("span", {}, label));
   }
 
+  function resourcePicks() {
+    const boxes = RESOURCE_PICKS.map(([kind, label]) => {
+      const box = h("input", {type: "checkbox", "data-pick": kind, "aria-label": label, on: {change: () => ViewStore.update("resources.panels", (list) => [...list.filter((name) => name !== kind), ...(box.checked ? [kind] : [])])}});
+      return {kind, box, row: h("label", {class: "menu-item res-pick"}, box, h("span", {}, label))};
+    });
+    const menu = h("details", {class: "menu res-panels-menu"}, h("summary", {...named("Panels", "Panels: choose which panels Resources shows; the last one stays on")}, icon("bi-grid"), h("span", {}, "Panels"), caret()),
+      h("div", {class: "menu-box end", role: "group", "aria-label": "Panels"}, boxes.map((entry) => entry.row)));
+    return {menu, boxes};
+  }
+
+  /**
+   * @returns {Object} {menu, boxes}: the View menu, a checkbox each for the legend, the queue markers, the wait bands
+   * and the limit lines, every choice kept in this browser.
+   */
+  function resourceShowMenu() {
+    const boxes = RESOURCE_SHOW.map(([key, label, hint]) => {
+      const box = h("input", {type: "checkbox", "data-show": key, "aria-label": label, on: {change: () => {
+        resourceView.show = {...resourceView.show, [key]: box.checked};
+        keep(RESOURCE_SHOW_KEY, resourceView.show);
+        drawResources();
+      }}});
+      return {key, box, row: h("label", {class: "menu-item res-pick", title: `${label}: ${hint}`}, box, h("span", {}, label))};
+    });
+    const menu = h("details", {class: "menu res-view-menu"}, h("summary", {...named("View", "View: show or hide the legend, the queue markers, the wait bands and the limit lines; this browser keeps the choice")}, icon("bi-eye"), h("span", {}, "View"), caret()),
+      h("div", {class: "menu-box end", role: "group", "aria-label": "View"}, boxes.map((entry) => entry.row)));
+    return {menu, boxes};
+  }
+
   function resourcesScreen() {
     const count = h("span", {class: "count", title: "Samples", "aria-label": "Samples"}, "0");
     const switches = {
       tokens: resourceSwitch("tokens", (mode) => (mode === "accumulated" ? "interval" : "accumulated"), "bi-graph-up-arrow", "Accumulated", "Accumulated: per-agent running sums of the tokens instead of the tokens per hour"),
-      combined: resourceSwitch("combined", (on) => !on, "bi-layers", "Combined", "Combined: hardware in %, tokens and the burnup in one chart"),
     };
+    const picks = resourcePicks();
+    resourceView.show = resourceShowOf(stored(RESOURCE_SHOW_KEY, null));
+    const shows = resourceShowMenu();
     const panels = RESOURCE_PANELS.map(([kind, name, label]) => {
       const legend = h("div", {class: "res-legend"});
-      const plot = h("div", {class: "res-plot"});
+      const plot = h("div", {class: "res-plot", ...(kind === "hardware" ? {on: {contextmenu: limitContext}} : {})});
       const panel = h("section", {class: `card res-panel res-${kind}`, "data-panel": `resources-${kind}`, "aria-label": label, hidden: kind === "combined"},
-        h("div", {class: "res-head", "data-star-slot": ""}, h("span", {class: "res-title", title: label, "aria-label": label}, icon(name)), legend), plot);
+        h("div", {class: "res-head", "data-legend-slot": ""}, h("span", {class: "res-title", title: label, "aria-label": label}, icon(name)), legend), kind === "hardware" ? limitBar() : null, plot);
       return {kind, label, legend, plot, panel};
     });
-    resourceView.dom = {count, switches, panels};
+    const accounts = accountsPanel();
+    const usage = usagePanel();
+    resourceView.dom = {count, switches, picks, shows, panels, accounts, usage};
     if (!resourceView.timer) {
       resourceView.timer = window.setInterval(pollResources, RESOURCE.poll);
       window.addEventListener("resize", drawResources);
@@ -41,11 +86,18 @@
     window.setTimeout(() => {
       drawResources();
       fetchResources();
+      fetchAccounts();
     }, 0);
-    const reload = iconBtn("bi-arrow-clockwise", "Reload", "btn small soft", fetchResources, "Reload: read the sampler files again");
+    const reload = iconBtn("bi-arrow-clockwise", "Reload", "btn small soft", () => {
+      fetchResources();
+      fetchAccounts();
+      if (!usage.panel.hidden) {
+        fetchUsage();
+      }
+    }, "Reload: read the sampler files, the accounts and the usage again");
     return h("div", {class: "graph resources"},
-      h("div", {class: "card controls"}, h("div", {class: "toolbar", role: "toolbar", "aria-label": "Resources"}, reload, switches.tokens, switches.combined, count)),
-      h("div", {class: "res-panels"}, panels.map((entry) => entry.panel)));
+      boxHead("Resources", "", h("div", {class: "toolbar"}, reload, switches.tokens, picks.menu, shows.menu, count)),
+      h("div", {class: "res-panels"}, panels.map((entry) => entry.panel), accounts.panel, usage.panel));
   }
 
   function pollResources() {
@@ -64,6 +116,7 @@
     }
     resourceView.busy = true;
     resourceView.key = resourceKey();
+    fetchLimits();
     try {
       const response = await fetch(`/api/resources?${windowQuery()}`, {cache: "no-store"});
       if (response.ok) {
@@ -130,10 +183,36 @@
       if (right <= left) {
         continue;
       }
-      const [href, words] = RESOURCE_MARKS[mark.kind];
-      frame.svg.append(s("rect", {class: `res-mark ${mark.kind}`, "data-from": mark.from, "data-to": mark.to, "data-peak": mark.peak, x: fixed(left), width: fixed(Math.max(right - left, 2)), y: frame.top, height: fixed(frame.bottom - frame.top)}, s("title", {}, words(mark))));
-      frame.svg.append(s("use", {class: `res-icon ${mark.kind}`, href, x: fixed(left + 2), y: frame.top + 2, width: 11, height: 11}));
+      const [href, words, lane] = RESOURCE_MARKS[mark.kind];
+      const press = (event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          resourceQueueSheet(mark);
+        }
+      };
+      const open = mark.steps ? {role: "button", tabindex: 0, "aria-label": words(mark), on: {click: () => resourceQueueSheet(mark), keydown: press}} : {};
+      frame.svg.append(s("rect", {class: `res-mark ${mark.kind}`, "data-from": mark.from, "data-to": mark.to, "data-peak": mark.peak, x: fixed(left), width: fixed(Math.max(right - left, 2)), y: frame.top, height: fixed(frame.bottom - frame.top), ...open}, s("title", {}, words(mark))));
+      frame.svg.append(s("use", {class: `res-icon ${mark.kind}`, href, x: fixed(left + 2), y: frame.top + 2 + lane * RESOURCE.lane, width: 11, height: 11}));
     }
+  }
+
+  /**
+   * @param mark - a blocked or hung mark: {kind, from, to, peak, steps, hung} and for blocked head.
+   */
+  function resourceQueueSheet(mark) {
+    const time = (t) => absolute.format(stampOf(t));
+    const title = mark.kind === "blocked" ? `${mark.head} waited ${Math.round(mark.peak / 60)} min` : `Suspect hung: ${mark.hung.join(", ")}`;
+    const steps = mark.steps.map((step) => h("li", {"data-head": step.id, "data-from": step.from, "data-to": step.to},
+      h("div", {class: "row"}, h("code", {}, revealed(step.id)), h("span", {class: "muted"}, `${time(step.from)} to ${time(step.to)}`)),
+      h("p", {class: "text"}, revealed(step.reason === "" ? "no reason given" : step.reason))));
+    const hung = mark.hung.map((id) => h("li", {"data-hung": id}, h("code", {}, revealed(id))));
+    openSheet(title, [
+      h("p", {class: "muted"}, `${time(mark.from)} to ${time(mark.to)}`),
+      h("h3", {}, "Queue head", counter(steps.length)),
+      steps.length ? h("ul", {class: "mini"}, steps) : h("p", {class: "muted"}, "No job waited at the head of the queue."),
+      h("h3", {}, "Suspect hung", counter(hung.length)),
+      hung.length ? h("ul", {class: "mini"}, hung) : h("p", {class: "muted"}, "No active job was suspect hung."),
+    ], false);
   }
 
   function resourceLines(frame, y, list) {
@@ -180,14 +259,21 @@
     }
   }
 
+  /**
+   * @param samples - sampler rows.
+   * @returns the hardware lines, each with its tone: the disks in shades of one hue, CPU, RAM and swap each in its own
+   * hue, every GPU in shades of a further hue and its VRAM in yet another, so that no two kinds share a colour.
+   */
   function hardwareSeries(samples) {
-    const tones = new Map();
+    const shades = {disk: new Map(), util: new Map(), vram: new Map()};
     return Resources.hardware(samples).map((line) => {
-      if (!tones.has(line.name)) {
-        tones.set(line.name, tones.size % RESOURCE.tones);
+      const shade = shades[line.kind];
+      if (shade && !shade.has(line.name)) {
+        shade.set(line.name, shade.size % HARDWARE_TONES.shades);
       }
+      const tone = shade ? `res-${line.kind}${shade.get(line.name)}` : HARDWARE_TONES.host[line.name];
       const last = [...line.points].reverse().find(([, value]) => value !== null);
-      return {...line, id: ViewStore.id(line.kind, line.name), label: `${resourceLabel(line)} ${dash(last === undefined ? null : last[1])} %`, tone: `res-c${tones.get(line.name)} k-${line.kind}`};
+      return {...line, id: ViewStore.id(line.kind, line.name), label: `${resourceLabel(line)} ${dash(last === undefined ? null : last[1])} %`, tone: `${tone} k-${line.kind}`};
     });
   }
 
@@ -218,6 +304,7 @@
     const y = resourceScale(frame, [0, 50, 100], percentOf, "left");
     resourceBackdrop(frame, y, parts.marks, span);
     resourceLines(frame, y, parts.hardware.filter((line) => !parts.hidden.has(line.id)));
+    limitLines(frame, y);
     return {svg: frame.svg, series: RESOURCE_SERIES.hardware(parts), path: "resources.hidden"};
   }
 
@@ -277,7 +364,7 @@
 
   function metricParts(data, view) {
     const span = {from: data.since, to: Math.max(data.until, data.since + 60)};
-    const parts = resourceParts(data, {tokens: view.tokens, hidden: [], combinedHidden: [], combined: view.chart === "combined"}, span);
+    const parts = resourceParts(data, {tokens: view.tokens, hidden: [], combinedHidden: [], panels: [view.chart]}, span);
     const series = RESOURCE_SERIES[view.chart](parts);
     return {span, parts, series, hidden: new Set(view.shown === null ? [] : series.map((line) => line.id).filter((id) => !view.shown.includes(id)))};
   }
@@ -293,7 +380,7 @@
     const {series, hidden} = metricParts(resourceView.data, view);
     const ids = new Set(series.map((line) => line.id));
     ViewStore.update(view.chart === "combined" ? "resources.combinedHidden" : "resources.hidden", (list) => [...list.filter((id) => !ids.has(id)), ...hidden]);
-    ViewStore.set("resources.combined", view.chart === "combined");
+    ViewStore.update("resources.panels", (list) => (list.includes(view.chart) ? list : [...list, view.chart]));
     if (view.chart !== "hardware") {
       ViewStore.set("resources.tokens", view.tokens);
     }
@@ -308,9 +395,11 @@
       mode: view.tokens,
       hidden: new Set(view.hidden),
       combinedHidden: new Set(view.combinedHidden),
-      burn: view.combined ? burnSeries(span) : [],
+      burn: view.panels.includes("combined") ? burnSeries(span) : [],
       marks: [
         ...Resources.waits(data.samples).map((mark) => ({...mark, kind: "wait"})),
+        ...Resources.blocked(data.samples).map((mark) => ({...mark, kind: "blocked"})),
+        ...Resources.hung(data.samples).map((mark) => ({...mark, kind: "hung"})),
         ...["asleep", "unknown"].flatMap((kind) => Resources[kind](data.samples).flatMap((gpu) => gpu.spans.map((mark) => ({...mark, kind, name: gpu.name})))),
       ],
     };
@@ -319,22 +408,39 @@
   function drawResources() {
     const dom = resourceView.dom;
     const data = resourceView.data;
-    if (!dom || !dom.count.isConnected) {
+    if (!dom || !dom.count.isConnected || limitView.drag) {
       return;
     }
     const view = ViewStore.get("resources");
     dom.switches.tokens.setAttribute("aria-pressed", String(view.tokens === "accumulated"));
-    dom.switches.combined.setAttribute("aria-pressed", String(view.combined));
-    for (const entry of dom.panels) {
-      entry.panel.hidden = (entry.kind === "combined") !== view.combined;
+    for (const {key, box} of dom.shows.boxes) {
+      box.checked = resourceView.show[key];
     }
+    for (const {kind, box} of dom.picks.boxes) {
+      box.checked = view.panels.includes(kind);
+      box.disabled = box.checked && view.panels.length === 1;
+      box.title = box.disabled ? "The last panel stays on" : "";
+    }
+    for (const entry of dom.panels) {
+      entry.panel.hidden = !view.panels.includes(entry.kind);
+    }
+    dom.accounts.panel.hidden = !view.panels.includes("accounts");
+    drawAccounts();
+    dom.usage.panel.hidden = !view.panels.includes("usage");
+    if (!dom.usage.panel.hidden && usageView.ask === 0) {
+      fetchUsage();
+    }
+    drawUsage();
+    drawLimitBar();
     if (data === null) {
       return;
     }
     const active = document.activeElement;
     const focused = active && typeof active.getAttribute === "function" ? active.getAttribute("data-chip") : null;
+    const line = active && typeof active.getAttribute === "function" ? active.getAttribute("data-line") : null;
     const span = {from: data.since, to: Math.max(data.until, data.since + 60)};
     const parts = resourceParts(data, view, span);
+    parts.marks = parts.marks.filter((mark) => !Object.hasOwn(RESOURCE_SHOW_MARKS, mark.kind) || resourceView.show[RESOURCE_SHOW_MARKS[mark.kind]]);
     dom.count.textContent = String(data.samples.length);
     for (const entry of dom.panels) {
       if (entry.panel.hidden) {
@@ -349,9 +455,14 @@
       resourceView.series[entry.kind] = {ids: drawn.series.map((line) => line.id), shown: drawn.series.map((line) => line.id).filter((id) => !hidden.has(id)), tokens: view.tokens};
       entry.plot.replaceChildren(...(resourceSmall(size) ? [] : [drawn.svg]));
       entry.legend.replaceChildren(LegendChips.render(drawn.series, drawn.path, "hidden"));
+      entry.legend.hidden = !resourceView.show.legend;
       const chip = focused === null ? null : [...entry.legend.querySelectorAll("[data-chip]")].find((node) => node.getAttribute("data-chip") === focused);
       if (chip) {
         chip.focus();
+      }
+      const limit = line === null || entry.kind !== "hardware" ? null : entry.plot.querySelector(`g.res-limit[data-line="${line}"]`);
+      if (limit) {
+        limit.focus();
       }
     }
   }

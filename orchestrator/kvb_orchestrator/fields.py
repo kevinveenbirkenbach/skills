@@ -8,10 +8,14 @@ from .errors import ToolError
 from .signed import limits, signing
 
 WAIT_CAP = 300
+# Claude Code's MCP client abandons a tool call before 240 s ("The operation timed out."); 50 s proved safe 2026-11-27.
+MCP_WAIT_CAP = 50
 TEXT_LIMIT = 20_000
 COMMAND_LIMIT = 4000
 PATH_LIMIT = limits.PATH_LIMIT
 NAME_LIMIT = 120
+DESCRIPTION_LIMIT = 1000
+OPTION_LIMIT = 12
 COUNT = re.compile(r"[0-9]{1,12}")
 PATH = re.compile(rf"/[^\x00-\x1f\x7f]{{0,{PATH_LIMIT - 1}}}")
 LINE = r"(?=[^\x00-\x1f\x7f]*\S)[^\x00-\x1f\x7f]{{1,{0}}}"
@@ -28,6 +32,8 @@ FIELDS = {
     "label": (re.compile(LINE.format(NAME_LIMIT)), f"one line of 1 to {NAME_LIMIT} characters"),
     "tool": (re.compile(LINE.format(200)), "one line of 1 to 200 characters"),
     "id": (re.compile(r"[0-9a-f]{16}"), "an id the Agent Orchestrator returned"),
+    "call_key": (re.compile(r"[0-9a-f]{64}"), "the sha256 hex digest signing.call_key() gives the tool call"),
+    "closer": (re.compile(r"[A-Za-z0-9_-]{32,128}"), "the hook's closer token of the session, 32 to 128 URL-safe characters"),
 }
 
 

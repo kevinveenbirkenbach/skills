@@ -158,7 +158,7 @@
   }
 
   function legend() {
-    return h("div", {class: "legend", "data-star-slot": ""}, LEGEND.map(([name, label]) => h("span", {}, h("i", {class: `swatch t-${name}`}), label)),
+    return h("div", {class: "legend", "data-legend-slot": ""}, LEGEND.map(([name, label]) => h("span", {}, h("i", {class: `swatch t-${name}`}), label)),
       h("span", {class: "muted"}, "Line width = count · closeness = recent collaboration"));
   }
 
@@ -186,5 +186,5 @@
     const toolbar = agentsToolbar();
     graphDom = {stage: stageBox, pulses: null, toolbar};
     const body = view === "tree" ? spawnScreen() : view === "hierarchy" ? hierarchyScreen() : h("div", {class: "card stage-card", "data-panel": `agents/${view}`}, stageBox, view === "3d" ? null : legend());
-    return h("div", {class: "graph"}, toolbar.bar, h("div", {class: "card controls"}, viewSwitch("agents"), view === "3d" ? layoutTools("agents") : null), body);
+    return h("div", {class: "graph"}, boxHead("Agents", "", viewSwitch("agents"), view === "3d" ? layoutTools("agents") : null, toolbar.bar), body);
   }

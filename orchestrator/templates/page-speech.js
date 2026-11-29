@@ -27,11 +27,11 @@
 
   /**
    * @param {object|undefined} step the step the radio set plans now at the index that plays.
-   * @param {string} kind word, speech or burst: what plays or is about to play there.
-   * @returns {boolean} whether that sound may play: the planned kind, or the burst standing in for a planned speech line.
+   * @param {string} kind word, speech, or a fallback kind (gibberlink, morse, burst): what plays or is about to play there.
+   * @returns {boolean} whether that sound may play: the planned kind, or a fallback standing in for a planned speech line.
    */
   function allows(step, kind) {
-    return Boolean(step) && (step.kind === kind || (kind === "burst" && step.kind === "speech"));
+    return Boolean(step) && (step.kind === kind || (RadioSet.FALLBACKS.includes(kind) && step.kind === "speech"));
   }
 
   function speechFailed(lines) {
@@ -54,7 +54,7 @@
   function preempt() {
     const {item, source} = speech;
     const [first] = speech.pending;
-    if (item && source && item.playing === "morse" && first && Voice.rank(first) < Voice.rank(item)) {
+    if (item && source && RadioSet.KEYED.includes(item.playing) && first && Voice.rank(first) < Voice.rank(item)) {
       speech.item = null;
       speech.pending = Voice.enqueue(speech.pending, item, SPEECH_QUEUE);
       source.stop();
@@ -224,8 +224,8 @@
         await burst(audio, item);
         continue;
       }
-      if (step.kind === "morse") {
-        voiced = (await keyMorse(audio, item, step)) || voiced;
+      if (RadioSet.KEYED.includes(step.kind)) {
+        voiced = (await keyed(audio, item, step)) || voiced;
         done -= Number(item.cut);
         continue;
       }
@@ -244,9 +244,14 @@
       speechFailed([failed]);
     }
     if (failed && step.kind === "speech" && speech.item === item && allows(stepOf(item, done), "burst")) {
-      item.playing = "burst";
-      await burst(audio, item);
+      const stand = item.row ? RadioSet.standIn(item.row, radioSet) : {kind: "burst"};
+      item.playing = stand.kind;
+      await (stand.kind === "burst" ? burst(audio, item) : keyed(audio, item, stand));
     }
+  }
+
+  function keyed(audio, item, step) {
+    return step.kind === "morse" ? keyMorse(audio, item, step) : keyGibberlink(audio, item, step);
   }
 
   async function pump() {
@@ -311,11 +316,12 @@
     const [spoken, quiet] = [[], []];
     for (const row of rows) {
       const fresh = row.ts >= state.now - SPEECH_FRESH;
-      const steps = fresh && settings.channels.aloud ? RadioSet.plan(row, radioSet, liveSpeech()) : [];
+      const steps = fresh && settings.channels.aloud ? RadioSet.voiced(RadioSet.plan(row, radioSet, liveSpeech()), row, settings.agents) : [];
       const line = short(row.text.split("\n").map((part) => part.trim()).find(Boolean) || "");
-      if (fresh && (steps.length || (settings.bubbles && Bubbles.picked(row, radioSet)))) {
-        spoken.push({row, voice: row.voice, tone: Voice.toneOf(row, HUMAN), cls: row.class, who: row.source, sent: Boolean(RadioSet.ledgerOf(row, state.messages)), line, words: Bubbles.words(row.text), silent: !steps.length});
-      } else if (settings.bubbles && arrived && row.ts >= state.now - LIVE_GAP) {
+      const bubble = settings.bubbles && RadioSet.heard(row, settings.agents, "bubbles");
+      if (fresh && (steps.length || (bubble && Bubbles.picked(row, radioSet)))) {
+        spoken.push({row, voice: row.voice, tone: Voice.toneOf(row, HUMAN), cls: row.class, who: row.source, sent: Boolean(RadioSet.ledgerOf(row, state.messages)), line, words: Bubbles.words(row.text), silent: !steps.length, bubble});
+      } else if (bubble && arrived && row.ts >= state.now - LIVE_GAP) {
         quiet.push({who: row.source, cls: row.class, line, words: Bubbles.words(line), quiet: true});
       }
     }

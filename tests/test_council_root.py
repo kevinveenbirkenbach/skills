@@ -352,7 +352,7 @@ class TestMigrate(Home):
         units = (REPO_ROOT / "scripts" / "orchestrator.sh").read_text(encoding="utf-8")
         body = units[units.index("stop_all() {"):]
         body = body[:body.index("\n}\n")]
-        for unit in ("${RUNNER}", "${OFFICES_UNIT}.path", "${RESOURCES_UNIT}.timer", "${RESOURCES_UNIT}.service", "compose"):
+        for unit in ("${RUNNER}", "${OFFICES_UNIT}.path", "${RESOURCES_UNIT}.timer", "${RESOURCES_UNIT}.service", "${TOKENS_UNIT}.timer", "${TOKENS_UNIT}.service", "compose"):
             with self.subTest(unit=unit):
                 self.assertIn(unit, body)
         self.assertIn("stop) stop_all ;;", units)
@@ -527,6 +527,7 @@ class TestInstall(Settings):
         for part in ("scripts/install.sh", "scripts/orchestrator.sh", "skills/kvb-org-organize/scripts/councilroot.py", "skills/kvb-org-organize/scripts/nofollow.py"):
             (self.repo / part).parent.mkdir(parents=True, exist_ok=True)
             (self.repo / part).write_bytes((REPO_ROOT / part).read_bytes())
+        (self.repo / "scripts" / "tokeneconomizer.sh").write_text("exit 0\n", encoding="utf-8")
         stubs = self.base / "bin"
         stubs.mkdir()
         (stubs / "npx").write_text(NPX_STUB, encoding="utf-8")
@@ -857,7 +858,7 @@ class TestGuard(unittest.TestCase):
         self.assertEqual(hits, [])
 
     def test_the_agent_root_is_named_where_it_is_inventoried_or_mounted(self):
-        self.assertIn("~/.local/state/agents-shared", (REPO_ROOT / "skills" / "kvb-cleanup" / "SKILL.md").read_text(encoding="utf-8"))
+        self.assertIn("~/.local/state/agents-shared", (REPO_ROOT / "skills" / "kvb-cleanup" / "plan.md").read_text(encoding="utf-8"))
         self.assertIn("~/.local/state/agents-shared.", (CLIENT / "offices.py").read_text(encoding="utf-8"))
         mounts = (REPO_ROOT / "docs" / "requirements" / "003-operator-workbench.md").read_text(encoding="utf-8").split("- **Mounts**:", 1)[1].split("\n\n", 1)[0]
         self.assertIn("`~/.local/state/agents-shared`", mounts)

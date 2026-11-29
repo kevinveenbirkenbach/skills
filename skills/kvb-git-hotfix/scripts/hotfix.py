@@ -73,7 +73,11 @@ Args:
     `git ls-remote --get-url origin`, so insteadOf rules apply, and compare
     without scheme, user, port, `.git` and trailing slash; a local path
     resolves against the worktree's top level, and the path on a
-    case-insensitive host of CASELESS compares in lowercase. A merged hotfix
+    case-insensitive host of CASELESS compares in lowercase. A local path
+    that is the top level of a checkout with an origin of its own stands for
+    that origin, followed up to HOPS times and never in a circle, so a
+    funnel clone of a local checkout and a recorded local path both match
+    the checkout's upstream. A merged hotfix
     missing from HEAD counts only when its sha is on origin/<default>; when
     it is not, one fetch decides. Every fetch (sync, pending, void, and add
     or update with --status merged) runs with GIT_TERMINAL_PROMPT=0 and is
@@ -146,6 +150,8 @@ ORIGIN_HEAD = "refs/remotes/origin/HEAD"
 GIT = ("git", "-c", "maintenance.auto=false")
 FETCH = ("fetch", "--quiet", "--no-auto-maintenance", "origin")
 FETCH_SECONDS = 120
+HOPS = 4
+CREATED_WITH = "Created-with: https://s.veen.world/skills"
 PKGMGR_FLOW = ("pkgmgr", "worktree", "flow")
 FLOW_FILE = ("pkgmgr", "flow.yml")
 FLOW_SECONDS = 60
@@ -227,7 +233,7 @@ def resolves(where: str, ref: str) -> bool:
 
 
 def task_of(rasci: ModuleType, slug: str) -> str:
-    if not rasci.TASK.match(slug):
+    if not rasci.TASK.fullmatch(slug):
         fail(f"invalid slug {slug!r}; use lowercase letters, digits, '.', '_', '-' and '/'")
     return PREFIX + slug
 
@@ -265,12 +271,27 @@ def normalized(url: str, top: str) -> str:
     return os.path.realpath(os.path.join(top, path)).removesuffix(".git").rstrip("/")
 
 
-def origin_url(where: str) -> str:
+def origin_url(where: str, seen: frozenset[str] = frozenset()) -> str:
     if not git(where, "config", "--get", "remote.origin.url").stdout.strip():
         return ""
     url = git(where, "ls-remote", "--get-url", "origin").stdout
     top = git(where, "rev-parse", "--show-toplevel")
-    return normalized(url, top.stdout.strip() if top.returncode == 0 else where)
+    return upstream(normalized(url, top.stdout.strip() if top.returncode == 0 else where),
+                    seen | {os.path.realpath(where)})
+
+
+def upstream(origin: str, seen: frozenset[str] = frozenset()) -> str:
+    """Returns:
+        origin, or when origin is the top level of a local checkout with an
+        origin of its own, that checkout's origin, followed up to HOPS times
+        and never back into a path in seen.
+    """
+    if not origin.startswith("/") or len(seen) > HOPS or origin in seen or not os.path.isdir(origin):
+        return origin
+    top = git(origin, "rev-parse", "--show-toplevel")
+    if top.returncode or os.path.realpath(top.stdout.strip()) != origin:
+        return origin
+    return origin_url(origin, seen) or origin
 
 
 def identity(where: str) -> tuple[str, str] | None:
@@ -289,7 +310,7 @@ def same(one: tuple[str, str], other: tuple[str, str]) -> bool:
 
 
 def recorded(row: dict) -> tuple[str, str] | None:
-    common, origin = row.get("common_dir") or "", row.get("origin") or ""
+    common, origin = row.get("common_dir") or "", upstream(row.get("origin") or "")
     if not origin and not os.path.isdir(common):
         return None
     return common, origin
@@ -603,11 +624,20 @@ def set_status(rasci: ModuleType, row: dict, status: str) -> None:
     rasci.apply_status(row, final)
 
 
+def known(rasci: ModuleType) -> dict[str, dict]:
+    """Returns:
+        The register over its archive: rasci.py archives a task done or
+        stopped for more than a week, and a hotfix there is still this
+        skill's to adopt or move on.
+    """
+    return {**rasci.load(rasci.ARCHIVE), **rasci.load()}
+
+
 def cmd_add(rasci: ModuleType, args: argparse.Namespace) -> int:
     task = task_of(rasci, args.slug)
     repo = clone(args.repo)
     common, origin = identity(repo)
-    adoptable(task, rasci.load().get(task), args.branch, (common, origin))
+    adoptable(task, known(rasci).get(task), args.branch, (common, origin))
     entry = {
         "common_dir": common,
         "origin": origin,
@@ -623,7 +653,7 @@ def cmd_add(rasci: ModuleType, args: argparse.Namespace) -> int:
     council = module("council", rasci.COUNCIL)
     sid, _ = council.caller(args.session)
     author = council.live_sessions().get(sid) or sid
-    with rasci.database() as tasks:
+    with rasci.database(task) as tasks:
         row = adoptable(task, tasks.get(task), entry["branch"], (common, origin))
         entry = {**row, **entry, "roles": authored(row.get("roles") or {}, author)}
         set_status(rasci, entry, REGISTER_STATUS[args.status])
@@ -679,7 +709,7 @@ def cmd_update(rasci: ModuleType, args: argparse.Namespace) -> int:
     pr = number(args.pr)
     if args.status == "merged" and args.sha is None:
         fail("--status merged needs --sha, the commit as it sits on the default branch")
-    entry = rasci.load().get(task)
+    entry = known(rasci).get(task)
     if entry is None or "stage" not in entry:
         fail(f"{task}: no hotfix in the register; record it with add")
     fields: dict = {}
@@ -689,7 +719,7 @@ def cmd_update(rasci: ModuleType, args: argparse.Namespace) -> int:
             fields["sha"] = landed(where, args.sha, args.default) if args.status == "merged" else commit(where, args.sha)
     if pr is not None:
         fields["pr"] = pr
-    with rasci.database() as tasks:
+    with rasci.database(task) as tasks:
         entry = tasks.get(task)
         if entry is None or "stage" not in entry:
             fail(f"{task}: no hotfix in the register; record it with add")
@@ -943,7 +973,9 @@ def cmd_sync(rasci: ModuleType, args: argparse.Namespace) -> int:
             if ancestor(repo, ref, "HEAD"):
                 print(f"contained\t{shown}")
                 continue
-            result = git(repo, "merge", "--no-verify", "--no-edit", ref)
+            result = git(repo, "merge", "--no-verify", "--no-commit", ref)
+            if result.returncode == 0 and git(repo, "rev-parse", "--verify", "--quiet", "MERGE_HEAD").returncode == 0:
+                result = git(repo, "commit", "--no-verify", "--no-edit", "--trailer", CREATED_WITH)
             if result.returncode == 0:
                 print(f"merged\t{shown}\t{git_out(repo, 'rev-parse', 'HEAD').strip()}")
                 continue

@@ -2,10 +2,14 @@
 """Args:
     sample: append one row to <state>/samples.jsonl: {t, disks: [{mount,
         used, total}], cpu, ram, swap, load, gpus: [{name, util, vram_used,
-        vram_total} | {name, asleep: true}], queue: {waiting, active},
-        psi_some, psi_full, swap_out_mb_min}; t in epoch seconds, used, total
-        and vram in bytes, cpu, ram, swap and util in percent, load the
-        1-minute load average, a GPU named by its PCI address. cpu is the
+        vram_total} | {name, asleep: true}], queue: {waiting, active, head,
+        hung}, psi_some, psi_full, swap_out_mb_min}; t in epoch seconds, used,
+        total and vram in bytes, cpu, ram, swap and util in percent, load the
+        1-minute load average, a GPU named by its PCI address. head is {id,
+        kind, waited_s, reason} of the first waiting row of one `queue.py
+        list --json` run per sample, hung the ids of its active rows whose
+        reason says suspect hung; each is left out without one, and both
+        while that run fails or prints no JSON list. cpu is the
         busy share of the /proc/stat ticks since those the run before kept in
         <state>/cpu.json as [t, idle, total], None on the first run and after
         a gap of more than 15 minutes. psi_some and psi_full are the avg10 of
@@ -16,32 +20,58 @@
         whose PCI runtime_status is not active is recorded asleep, and
         nvidia-smi is not run for it; an awake one nvidia-smi gives no
         reading for (no driver, a driver mismatch) keeps its name with util
-        and vram None. In the first minute of a 15-minute bucket, rows older
+        and vram None and, when nvidia-smi failed, error: its first error
+        line, which a mean without a reading keeps too. In the first minute of a 15-minute bucket, rows older
         than 7 days fold into 15-minute means and means older than 90 days
         into one mean per day, kept forever, each row weighted by the seconds
-        it sampled; a folded row carries span, the seconds its rows sampled
-        (60 per raw row), and width, the seconds of its bucket.
+        it sampled, the queue keeping the last head and every hung id; a
+        folded row carries span, the seconds its rows sampled (60 per raw
+        row), and width, the seconds of its bucket.
     tokens: add the input, output, cache-read and cache-write tokens of the
         usage fields in the Claude Code transcripts under --transcripts since
         each file's byte offset to <state>/tokens.jsonl as {t, agent, model,
-        input, output, cache_read, cache_write}, t the hour; agent is the
-        name the council claim of the session carries, else the session id's
-        first 8 characters. A message counts once by its message id and
-        request id, also when written over several lines or copied into a
-        fork's transcript. <state>/offsets.json holds {files: {path: offset},
-        seen: {hour: [key digest]}}, seen keeping the hours this run read and
-        the last two, and is replaced only when it changes. In the first
-        minute of an hour, rows of the same hour, agent and model merge and
-        the rows of a day that ended more than 90 days ago fold into one row
-        per day, agent and model with width: 86400, kept forever.
+        input, output, cache_read, cache_write, account?}, t the hour; agent
+        is the name the council claim of the session carries, else the
+        session id's first 8 characters; account is the email the
+        SessionStart hook mapped the session to in the council's
+        session-accounts.jsonl, left out for an unmapped session. The same
+        tokens go to <state>/usage.jsonl as those rows plus skill?, tool?,
+        subagent? and repo?: skill the last Skill call of the session (main
+        thread and sidechains) before the message; tool the sorted,
+        comma-joined tool names of the message; subagent the agentType of a
+        sidechain transcript's agent-<id>.meta.json; repo the base name of
+        the git top-level of the message's cwd; a tag is left out while ""
+        (none, the main thread, text only). Per usage row t and width each of
+        agent, model, account and the tags keeps its 50 values of the most
+        tokens and folds the rest into "(other)". A message counts once by
+        its message id and request id, also when written over several lines
+        (its tools joined over the lines one run reads) or copied into a
+        fork's transcript. Only names and counts are stored, never prompt
+        text, tool inputs or outputs. <state>/context.jsonl gets per day and
+        agent {t, agent, turns: {kilo: count}, compactions}: the main thread's
+        context per turn (input plus cache read) in thousands of tokens,
+        rounded down, and its compact boundaries. <state>/offsets.json holds
+        {files: {path: offset}, seen: {hour: [key digest]}, skills?: {session:
+        [[t, skill]]}}, seen keeping the hours this run read and the last two,
+        skills the calls from the last two hours and the one before, and is
+        replaced only when it changes. In the first minute of an hour, token
+        rows of the same hour, agent and model merge and the rows of a day
+        that ended more than 90 days ago fold into one row per day, agent and
+        model with width: 86400, kept forever; usage.jsonl is rewritten line
+        by line the same way by usage_tags.trimmed(); context rows merge per
+        day and agent.
     --state: the directory of these files, the unit passes
         ~/.local/state/agents-council/resources.
     --council: the council directory with queue.json and the claims.
+    --queue (sample): the installed kvb-org-queue queue.py, run with
+        AGENTS_COUNCIL_ROOT set to --council while an entry waits or runs.
     --transcripts (tokens): Claude Code's projects directory.
     --proc, --sys (sample): where /proc and /sys are mounted.
 
 Returns:
-    Runs on the host every minute through kvb-orchestrator-resources.timer,
+    Runs on the host, sample every minute through
+    kvb-orchestrator-resources.timer and tokens every 10 minutes through
+    kvb-orchestrator-tokens.timer,
     because the hub's container sees neither the host's disks, memory and
     GPUs nor its transcripts' offsets; nothing here calls a language model.
     The exit code is 0.
@@ -61,16 +91,17 @@ import os
 import shutil
 import stat
 import subprocess
+import sys
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import queue_live
+import usage_tags as tags
+from usage_tags import COUNTS, DAY, HOUR, NAMES, add, token_rows
 
 INTERVAL = 60
 BUCKET = 900
-HOUR = 3600
-DAY = 86400
 FINE = 7 * DAY
 COARSE = 90 * DAY
 COMMAND_SECONDS = 10
@@ -83,17 +114,25 @@ NVIDIA = "0x10de"
 DISPLAY = "0x03"
 NVIDIA_QUERY = "pci.bus_id,utilization.gpu,memory.used,memory.total"
 UNREAD = {"util": None, "vram_used": None, "vram_total": None}
-COUNTS = (("input", "input_tokens"), ("output", "output_tokens"), ("cache_read", "cache_read_input_tokens"), ("cache_write", "cache_creation_input_tokens"))
-NAMES = tuple(name for name, _ in COUNTS)
 HOST_DIGITS = (("cpu", 1), ("ram", 1), ("swap", 1), ("load", 2), ("psi_some", 2), ("psi_full", 2), ("swap_out_mb_min", 1))
 CLAIMS = ("*/claim.json", "*/*/claim.json")
 SAMPLES = "samples.jsonl"
 TOKENS = "tokens.jsonl"
+CONTEXT = "context.jsonl"
+USAGE = "usage.jsonl"
+COMPACTION = "compact"
+SESSION_ACCOUNTS = "session-accounts.jsonl"
+EMAIL_CHARS = 254
 OFFSETS = "offsets.json"
 TICKS = "cpu.json"
 SWAPPED = "swap.json"
 PAGE_BYTES = os.sysconf("SC_PAGE_SIZE")
-MB = 1_000_000
+MEGABYTE = 1_000_000
+QUEUE_ARGS = ("list", "--json")
+ID_TEXT = 64
+REASON_TEXT = 240
+ERROR_TEXT = 240
+HUNG = "suspect hung ("
 
 
 def read_text(path: Path) -> str:
@@ -103,18 +142,28 @@ def read_text(path: Path) -> str:
         return ""
 
 
-def read_json(path: Path) -> object:
+def read_capped(path: Path) -> str:
     """Returns:
-        The parsed JSON of path, read without following a symlink and only
-        from a regular file of at most JSON_BYTES; None when that fails.
+        The text of path, read without following a symlink and only from a
+        regular file of at most JSON_BYTES; "" when that fails.
     """
     try:
         with os.fdopen(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as handle:
             if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
-                return None
+                return ""
             data = handle.read(JSON_BYTES + 1)
-        return None if len(data) > JSON_BYTES else json.loads(data.decode("utf-8"))
-    except (OSError, ValueError, RecursionError):
+        return "" if len(data) > JSON_BYTES else data.decode("utf-8")
+    except (OSError, ValueError):
+        return ""
+
+
+def read_json(path: Path) -> object:
+    """Returns:
+        The parsed JSON of read_capped(path); None when that fails.
+    """
+    try:
+        return json.loads(read_capped(path))
+    except (ValueError, RecursionError):
         return None
 
 
@@ -129,32 +178,55 @@ def percent(part: float, whole: float | None) -> float | None:
     return round(100 * part / whole, 1) if whole else None
 
 
-def command(argv: list[str]) -> str | None:
+def first_line(text: str) -> str:
+    """Returns:
+        The first line of text holding more than blanks, stripped and cut to
+        ERROR_TEXT characters; "" for none.
+    """
+    return next((line.strip()[:ERROR_TEXT] for line in text.splitlines() if line.strip()), "")
+
+
+def attempt(argv: list[str]) -> tuple[str | None, str]:
+    """Returns:
+        (stdout, "") once argv, run without a shell, exits 0; else (None,
+        error): the first_line() of its stderr, else of its stdout, else its
+        exit code, for a missing program "<name> not found" and for one that
+        fails to start or times out the first_line() of that error.
+    """
     if shutil.which(argv[0]) is None:
-        return None
+        return None, f"{argv[0]} not found"
     try:
         done = subprocess.run(argv, capture_output=True, text=True, timeout=COMMAND_SECONDS, check=False)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return done.stdout if done.returncode == 0 else None
+    except (OSError, subprocess.SubprocessError) as error:
+        return None, first_line(str(error)) or type(error).__name__
+    if done.returncode == 0:
+        return done.stdout, ""
+    return None, first_line(done.stderr) or first_line(done.stdout) or f"{argv[0]} exited {done.returncode}"
+
+
+def command(argv: list[str]) -> str | None:
+    return attempt(argv)[0]
 
 
 def parse_df(text: str) -> list[dict]:
     """Returns:
         One {mount, used, total} in bytes per block device in the output of
         df -P -k, at the first mount df lists for it; loop devices and
-        filesystems without a device are left out.
+        filesystems without a device are left out. total is used plus
+        available, the size normal writes can fill, so used / total is df's
+        Capacity; the 1K-blocks column also counts the blocks reserved for
+        root and would understate the fill level.
     """
     found, seen = [], set()
     for line in text.splitlines()[1:]:
         parts = line.split(None, 5)
         if len(parts) < 6 or not parts[0].startswith("/dev/") or parts[0].startswith("/dev/loop") or parts[0] in seen:
             continue
-        total, used = number(parts[1]), number(parts[2])
-        if total is None or used is None:
+        used, available = number(parts[2]), number(parts[3])
+        if used is None or available is None:
             continue
         seen.add(parts[0])
-        found.append({"mount": parts[5], "used": int(used) * KIB, "total": int(total) * KIB})
+        found.append({"mount": parts[5], "used": int(used) * KIB, "total": int(used + available) * KIB})
     return found
 
 
@@ -234,11 +306,24 @@ def nvidia_gpus(sys_root: Path) -> list[tuple[str, bool]]:
     return found
 
 
-def gpus(sys_root: Path, run: Callable[[list[str]], str | None]) -> list[dict]:
+def gpus(sys_root: Path, run: Callable[[list[str]], tuple[str | None, str]]) -> list[dict]:
+    """Args:
+        run: attempt() or a stand-in: (stdout, "") of a command that
+            succeeded, (None, error line) of one that failed.
+
+    Returns:
+        A row per NVIDIA GPU of nvidia_gpus(): {name, asleep: true} while it
+        sleeps, else its reading; an awake GPU without one keeps util and
+        vram None and, when nvidia-smi failed, error, its first error line
+        (such as "Failed to initialize NVML: Driver/library version
+        mismatch").
+    """
     devices = nvidia_gpus(sys_root)
     awake = [address for address, active in devices if active]
-    readings = parse_nvidia(run(["nvidia-smi", f"--id={','.join(awake)}", f"--query-gpu={NVIDIA_QUERY}", "--format=csv,noheader,nounits"]) or "") if awake else {}
-    return [{"name": address, **readings.get(address, UNREAD)} if active else {"name": address, "asleep": True} for address, active in devices]
+    output, error = run(["nvidia-smi", f"--id={','.join(awake)}", f"--query-gpu={NVIDIA_QUERY}", "--format=csv,noheader,nounits"]) if awake else (None, "")
+    readings = parse_nvidia(output or "")
+    unread = {**UNREAD, "error": error} if error else UNREAD
+    return [{"name": address, **readings.get(address, unread)} if active else {"name": address, "asleep": True} for address, active in devices]
 
 
 def queue(council: Path) -> dict:
@@ -256,6 +341,61 @@ def queue(council: Path) -> dict:
     history = functools.partial(queue_live.read_history, council / queue_live.HISTORY)
     statuses = [entry.get("status") for entry, _, result in queue_live.settled(council, found, history) if result is None]
     return {"waiting": statuses.count("waiting"), "active": statuses.count("active")}
+
+
+def string_of(value: object) -> str:
+    return value if isinstance(value, str) else ""
+
+
+def queue_rows(text: str | None) -> list[dict] | None:
+    """Returns:
+        The objects of the JSON list `queue.py list --json` printed as text;
+        None when text holds no JSON list.
+    """
+    try:
+        data = json.loads(text) if text else None
+    except (ValueError, RecursionError):
+        return None
+    return [row for row in data if isinstance(row, dict)] if isinstance(data, list) else None
+
+
+def head_of(rows: list[dict]) -> dict | None:
+    """Returns:
+        {id, kind, waited_s, reason} of the first waiting row, id and kind cut
+        to ID_TEXT characters, reason to REASON_TEXT; None without a waiting
+        row or when it lacks a string id or a number waited_s.
+    """
+    first = next((row for row in rows if row.get("status") == "waiting"), None)
+    if first is None or not isinstance(first.get("id"), str) or not is_number(first.get("waited_s")):
+        return None
+    return {"id": first["id"][:ID_TEXT], "kind": string_of(first.get("kind"))[:ID_TEXT], "waited_s": first["waited_s"], "reason": string_of(first.get("reason"))[:REASON_TEXT]}
+
+
+def hung_ids(rows: list[dict]) -> list[str]:
+    return [row["id"][:ID_TEXT] for row in rows if row.get("status") == "active" and isinstance(row.get("id"), str) and HUNG in string_of(row.get("reason"))]
+
+
+def queue_view(council: Path, script: Path, run: Callable[[list[str]], str | None]) -> dict:
+    """Returns:
+        {head, hung} of one `queue.py list --json` run of script through run
+        with AGENTS_COUNCIL_ROOT set to council, head as head_of() gives it,
+        hung as hung_ids(), each left out without one; {} when the run fails
+        or prints no JSON list.
+    """
+    rows = queue_rows(run(["env", f"AGENTS_COUNCIL_ROOT={council}", sys.executable, "-I", "-B", str(script), *QUEUE_ARGS]))
+    if rows is None:
+        return {}
+    head, hung = head_of(rows), hung_ids(rows)
+    return {**({"head": head} if head else {}), **({"hung": hung} if hung else {})}
+
+
+def queue_state(council: Path, script: Path, run: Callable[[list[str]], str | None]) -> dict:
+    """Returns:
+        queue() with queue_view() added, which starts queue.py only while
+        an entry waits or runs.
+    """
+    counts = queue(council)
+    return {**counts, **(queue_view(council, script, run) if counts["waiting"] or counts["active"] else {})}
 
 
 def integers(value: object, size: int) -> bool:
@@ -306,10 +446,15 @@ def swap_out_since(proc: Path, state: Path, t: int) -> float | None:
     replace(state / SWAPPED, json.dumps([t, pages]))
     if not integers(stored, 2) or not t - BUCKET <= stored[0] < t or stored[1] > pages:
         return None
-    return round((pages - stored[1]) * PAGE_BYTES / MB * 60 / (t - stored[0]), 1)
+    return round((pages - stored[1]) * PAGE_BYTES / MEGABYTE * 60 / (t - stored[0]), 1)
 
 
-def sample(proc: Path, sys_root: Path, council: Path, run: Callable[[list[str]], str | None], state: Path) -> dict:
+def sample(proc: Path, sys_root: Path, queued: Callable[[], dict], run: Callable[[list[str]], str | None], probe: Callable[[list[str]], tuple[str | None, str]], state: Path) -> dict:
+    """Args:
+        run: command() or a stand-in, for df.
+        probe: attempt() or a stand-in, for nvidia-smi, whose error line a
+            GPU without a reading keeps.
+    """
     t = int(time.time())
     ram, swap = memory(parse_meminfo(read_text(proc / "meminfo")))
     pressure = read_text(proc / "pressure" / "memory")
@@ -320,8 +465,8 @@ def sample(proc: Path, sys_root: Path, council: Path, run: Callable[[list[str]],
         "ram": ram,
         "swap": swap,
         "load": parse_loadavg(read_text(proc / "loadavg")),
-        "gpus": gpus(sys_root, run),
-        "queue": queue(council),
+        "gpus": gpus(sys_root, probe),
+        "queue": queued(),
         "psi_some": psi_avg10(pressure, "some"),
         "psi_full": psi_avg10(pressure, "full"),
         "swap_out_mb_min": swap_out_since(proc, state, t),
@@ -374,16 +519,35 @@ def gpu_mean(name: object, readings: list[tuple[int | float, dict]]) -> dict:
     awake = [(part, reading) for part, reading in readings if reading.get("asleep") is not True]
     if not awake:
         return {"name": name, "asleep": True}
-    return {"name": name, "util": average(means(awake, "util"), 1), "vram_used": whole(means(awake, "vram_used")), "vram_total": whole(means(awake, "vram_total"))}
+    found = {"name": name, "util": average(means(awake, "util"), 1), "vram_used": whole(means(awake, "vram_used")), "vram_total": whole(means(awake, "vram_total"))}
+    errors = [reading["error"] for _, reading in awake if isinstance(reading.get("error"), str) and reading["error"]]
+    return {**found, "error": errors[-1]} if errors and found["util"] is None and found["vram_used"] is None else found
 
 
 def disk_means(rows: list[dict]) -> list[dict]:
     return [{"mount": mount, "used": whole(means(disks, "used")), "total": whole(means(disks, "total"))} for mount, disks in grouped(listed(rows, "disks"), "mount").items()]
 
 
+def queue_marks(queues: list[dict]) -> dict:
+    """Returns:
+        {head, hung} of a bucket's queue entries: the head of the last entry
+        that carries one and the hung ids of every entry, each once in the
+        order first seen; each left out without one.
+    """
+    heads = [entry["head"] for entry in queues if isinstance(entry.get("head"), dict)]
+    lists = [entry["hung"] for entry in queues if isinstance(entry.get("hung"), list)]
+    hung = list(dict.fromkeys(item for found in lists for item in found if isinstance(item, str)))
+    return {**({"head": heads[-1]} if heads else {}), **({"hung": hung} if hung else {})}
+
+
 def queue_mean(rows: list[dict]) -> dict:
+    """Returns:
+        The weighted means of waiting and active with queue_marks() of the
+        bucket.
+    """
     queues = [(weight(row), row["queue"]) for row in rows if isinstance(row.get("queue"), dict)]
-    return {key: average(means(queues, key), 2) for key in ("waiting", "active")}
+    found = {key: average(means(queues, key), 2) for key in ("waiting", "active")}
+    return {**found, **queue_marks([entry for _, entry in queues])}
 
 
 def mean_row(start: int, width: int, rows: list[dict]) -> dict:
@@ -447,8 +611,12 @@ def retain(rows: list[dict], now: float) -> list[dict]:
 
 
 def read_rows(path: Path) -> list[dict]:
+    return json_lines(read_text(path))
+
+
+def json_lines(text: str) -> list[dict]:
     rows = []
-    for line in read_text(path).splitlines():
+    for line in text.splitlines():
         try:
             row = json.loads(line)
         except (ValueError, RecursionError):
@@ -505,6 +673,34 @@ def replace(path: Path, text: str) -> None:
         os.close(parent)
 
 
+def stream_rewrite(path: Path, produce: Callable[[Iterator[bytes]], Iterator[str]]) -> None:
+    """Args:
+        path: the file, read line by line without following a link and
+            replaced through a fresh temp file beside it, so its size meets
+            no read limit; a missing file stays missing, a link at its
+            directory or a file that is not regular raises OSError.
+        produce: the new file's lines from the old file's lines.
+    """
+    parent = folder(path)
+    temp = f".{path.name}.{os.urandom(8).hex()}"
+    try:
+        try:
+            source = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=parent)
+        except FileNotFoundError:
+            return
+        with open(source, "rb") as old, open(os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=parent), "w", encoding="utf-8") as new:
+            if not stat.S_ISREG(os.fstat(old.fileno()).st_mode):
+                raise OSError(errno.EINVAL, "not a regular file", str(path))
+            new.writelines(produce(old))
+        os.replace(temp, path.name, src_dir_fd=parent, dst_dir_fd=parent)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(temp, dir_fd=parent)
+        raise
+    finally:
+        os.close(parent)
+
+
 def rewrite(path: Path, keep: Callable[[list[dict], float], list[dict]], now: float) -> None:
     rows = read_rows(path)
     kept = keep(rows, now)
@@ -529,6 +725,20 @@ def claim_names(council: Path) -> dict[str, str]:
     return names
 
 
+def session_accounts(council: Path) -> dict[str, str]:
+    """Returns:
+        Each session's account email from the lines the SessionStart hook
+        appends to <council>/session-accounts.jsonl, the last one winning.
+        Agents may write the file, so it is read through read_capped() and
+        an email longer than EMAIL_CHARS is dropped.
+    """
+    found = {}
+    for row in json_lines(read_capped(council / SESSION_ACCOUNTS)):
+        if isinstance(row.get("session"), str) and isinstance(row.get("email"), str) and len(row["email"]) <= EMAIL_CHARS:
+            found[row["session"]] = row["email"]
+    return found
+
+
 def epoch(value: object) -> float | None:
     if not isinstance(value, str):
         return None
@@ -543,18 +753,27 @@ def count(value: object) -> int:
     return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else 0
 
 
-def assistant(raw: bytes) -> tuple[dict, dict, dict] | None:
-    """Returns:
-        (row, message, usage) of an assistant transcript line whose message
-        carries a usage map and whose row a session id, else None.
-    """
+def parsed(raw: bytes) -> dict | None:
     try:
         row = json.loads(raw)
     except (ValueError, RecursionError):
         return None
-    message = row.get("message") if isinstance(row, dict) and row.get("type") == "assistant" else None
+    return row if isinstance(row, dict) and isinstance(row.get("sessionId"), str) else None
+
+
+def turn_of(row: dict) -> tags.Turn | None:
+    """Returns:
+        The turn of an assistant transcript line whose message carries a
+        usage map and a model and whose row a time, else None; of the
+        message only its id, model, usage and tool names are kept.
+    """
+    message = row.get("message") if row.get("type") == "assistant" else None
     fields = message.get("usage") if isinstance(message, dict) else None
-    return (row, message, fields) if isinstance(fields, dict) and isinstance(row.get("sessionId"), str) else None
+    ts = epoch(row.get("timestamp"))
+    if not isinstance(fields, dict) or ts is None or not isinstance(message.get("model"), str):
+        return None
+    counts = tuple(count(fields.get(field)) for _, field in COUNTS)
+    return tags.Turn(message_key(message.get("id"), row.get("requestId")), ts, row["sessionId"], message["model"], counts, tags.tool_names(message), row.get("isSidechain") is True, string_of(row.get("cwd")))
 
 
 def message_key(ident: object, request: object) -> str:
@@ -565,22 +784,6 @@ def message_key(ident: object, request: object) -> str:
         return ""
     text = f"{ident}\0{request if isinstance(request, str) else ''}"
     return base64.urlsafe_b64encode(hashlib.blake2b(text.encode("utf-8"), digest_size=KEY_BYTES).digest()).decode("ascii")
-
-
-def usage(raw: bytes) -> tuple[str, float, str, str, tuple[int, ...]] | None:
-    """Returns:
-        (message key, time, session, model, counts in COUNTS order) of an
-        assistant transcript line with a usage field, a time and a model,
-        else None.
-    """
-    found = assistant(raw)
-    if found is None:
-        return None
-    row, message, fields = found
-    ts, model = epoch(row.get("timestamp")), message.get("model")
-    if ts is None or not isinstance(model, str):
-        return None
-    return message_key(message.get("id"), row.get("requestId")), ts, row["sessionId"], model, tuple(count(fields.get(field)) for _, field in COUNTS)
 
 
 def first_sight(key: str, ts: float, seen: dict[int, set[str]], keys: dict[int, set[str]]) -> bool:
@@ -598,13 +801,39 @@ def first_sight(key: str, ts: float, seen: dict[int, set[str]], keys: dict[int, 
     return not known
 
 
-def scan(path: Path, start: int, budget: int, seen: dict[int, set[str]]) -> tuple[int, list[tuple[float, str, str, tuple[int, ...]]], dict[int, set[str]]]:
+def take(row: dict, found: tags.Read, turns: dict[str, tags.Turn], seen: dict[int, set[str]], keys: dict[int, set[str]]) -> None:
+    """Args:
+        row: one parsed transcript line.
+        found: gets its first-seen turn, its skill calls and its compaction.
+        turns: this scan's turns by message key; a later line of the same
+            message adds its tool names to the turn.
+        seen: the keys of earlier runs and files per hour.
+        keys: the keys this scan read per hour.
+    """
+    if tags.is_compaction(row):
+        ts = epoch(row.get("timestamp"))
+        if ts is not None and first_sight(message_key(row.get("uuid"), COMPACTION), ts, seen, keys):
+            found.compactions.append((row["sessionId"], ts))
+        return
+    turn = turn_of(row)
+    if turn is None:
+        return
+    found.skills += [(turn.session, turn.ts, name) for name in tags.skill_calls(row["message"])]
+    if turn.key and turn.key in turns:
+        turns[turn.key].tools |= turn.tools
+    elif first_sight(turn.key, turn.ts, seen, keys) and any(turn.counts):
+        found.turns.append(turn)
+        turns[turn.key] = turn
+
+
+def scan(path: Path, start: int, budget: int, seen: dict[int, set[str]]) -> tuple[int, tags.Read, dict[int, set[str]]]:
     """Returns:
         The offset after the last complete line read from start, at most
-        about budget bytes on, the usage of every message seen holds no key
-        of, and per hour the keys of every message read.
+        about budget bytes on, what take() found in the lines, and per hour
+        the keys of every message read.
     """
-    found = []
+    found = tags.Read()
+    turns: dict[str, tags.Turn] = {}
     keys: dict[int, set[str]] = {}
     position = start
     with path.open("rb") as handle:
@@ -613,38 +842,23 @@ def scan(path: Path, start: int, budget: int, seen: dict[int, set[str]]) -> tupl
             if not raw.endswith(b"\n") or position - start >= budget:
                 break
             position += len(raw)
-            read = usage(raw) if b'"usage"' in raw else None
-            if read is not None and first_sight(read[0], read[1], seen, keys) and any(read[4]):
-                found.append(read[1:])
+            row = parsed(raw) if b'"usage"' in raw or tags.COMPACT in raw else None
+            if row is not None:
+                take(row, found, turns, seen, keys)
     return position, found, keys
-
-
-def token_rows(sums: dict[tuple, list[int]]) -> list[dict]:
-    """Args:
-        sums: per (t, agent, model, width) the counts in COUNTS order.
-
-    Returns:
-        One token row per key in key order; a row other than hourly names
-        its width.
-    """
-    return [{"t": t, "agent": agent, "model": model, **dict(zip(NAMES, counts, strict=True)), **({} if width == HOUR else {"width": width})} for (t, agent, model, width), counts in sorted(sums.items())]
 
 
 def token_key(row: dict, line: float) -> tuple:
     """Returns:
-        (t, agent, model, width) of the row a token row merges into: its day
-        (UTC) when the row is daily or the day ended by line, else its hour.
+        (t, agent, model, width, account) of the row a token row merges
+        into: its day (UTC) when the row is daily or the day ended by line,
+        else its hour.
     """
     day = int(row["t"] // DAY * DAY)
+    account = row["account"] if isinstance(row.get("account"), str) else ""
     if row.get("width") == DAY or day + DAY <= line:
-        return day, row["agent"], row["model"], DAY
-    return row["t"], row["agent"], row["model"], HOUR
-
-
-def add(sums: dict[tuple, list[int]], key: tuple, counts: tuple[int, ...]) -> None:
-    total = sums.setdefault(key, [0] * len(COUNTS))
-    for index, value in enumerate(counts):
-        total[index] += value
+        return day, row["agent"], row["model"], DAY, account
+    return row["t"], row["agent"], row["model"], HOUR, account
 
 
 def compact(rows: list[dict], now: float) -> list[dict]:
@@ -665,15 +879,15 @@ def start_of(entry: object, info: os.stat_result, now: float) -> int:
     return info.st_size if info.st_mtime < now - COARSE else 0
 
 
-def read_transcript(path: Path, entry: object, budget: int, now: float, seen: dict[int, set[str]]) -> tuple[int, int, list, dict[int, set[str]]]:
+def read_transcript(path: Path, entry: object, budget: int, now: float, seen: dict[int, set[str]]) -> tuple[int, int, tags.Read, dict[int, set[str]]]:
     """Returns:
-        (start, end, usages, keys per hour) of path read from the offset
+        (start, end, read, keys per hour) of path read from the offset
         entry records, without reading once budget is spent.
     """
     info = path.stat()
     start = start_of(entry, info, now)
     if budget <= 0 or start >= info.st_size:
-        return start, start, [], {}
+        return start, start, tags.Read(), {}
     return start, *scan(path, start, budget, seen)
 
 
@@ -683,9 +897,38 @@ def seen_of(value: object) -> dict[int, set[str]]:
     return {int(hour): {key for key in keys if isinstance(key, str)} for hour, keys in value.items() if hour.isdigit() and isinstance(keys, list)}
 
 
+def seen_floor(now: float) -> float:
+    return now // HOUR * HOUR - HOUR
+
+
 def kept_seen(seen: dict[int, set[str]], touched: set[int], now: float) -> dict[str, list[str]]:
-    floor = now // HOUR * HOUR - HOUR
+    floor = seen_floor(now)
     return {str(hour): sorted(keys) for hour, keys in sorted(seen.items()) if hour in touched or hour >= floor}
+
+
+def read_all(transcripts: Path, offsets: dict, seen: dict[int, set[str]], budget: int, now: float) -> tuple[dict, set[int], tags.Read]:
+    """Returns:
+        (files, touched, read): the offset per transcript after this run,
+        the hours whose keys it read, and what the transcripts held, each
+        sidechain turn tagged with its transcript's agent type.
+    """
+    found = tags.Read()
+    files, touched = {}, set()
+    for path in sorted(transcripts.rglob("*.jsonl")):
+        key = path.relative_to(transcripts).as_posix()
+        try:
+            start, end, read, keys = read_transcript(path, offsets.get(key), budget, now, seen)
+        except OSError:
+            if key in offsets:
+                files[key] = offsets[key]
+            continue
+        files[key] = end
+        budget -= end - start
+        for hour, ids in keys.items():
+            seen.setdefault(hour, set()).update(ids)
+            touched.add(hour)
+        found.extend(read, tags.agent_type(path, read_json) if any(turn.sidechain for turn in read.turns) else "")
+    return files, touched, found
 
 
 def count_tokens(transcripts: Path, council: Path, state: Path, now: float, budget: int) -> list[dict]:
@@ -693,33 +936,26 @@ def count_tokens(transcripts: Path, council: Path, state: Path, now: float, budg
         The rows appended to <state>/tokens.jsonl by this run.
     """
     stored = read_json(state / OFFSETS)
-    offsets = stored.get("files") if isinstance(stored, dict) and isinstance(stored.get("files"), dict) else {}
-    seen = seen_of(stored.get("seen") if isinstance(stored, dict) else None)
-    names = claim_names(council)
-    sums: dict[tuple, list[int]] = {}
-    files, touched = {}, set()
-    for path in sorted(transcripts.rglob("*.jsonl")):
-        key = path.relative_to(transcripts).as_posix()
-        try:
-            start, end, found, keys = read_transcript(path, offsets.get(key), budget, now, seen)
-        except OSError:
-            if key in offsets:
-                files[key] = offsets[key]
-            continue
-        files[key] = end
-        budget -= end - start
-        for hour, read in keys.items():
-            seen.setdefault(hour, set()).update(read)
-            touched.add(hour)
-        for ts, session, model, counts in found:
-            add(sums, (int(ts // HOUR * HOUR), names.get(session) or session[:8], model, HOUR), counts)
-    rows = token_rows(sums)
+    kept_before = stored if isinstance(stored, dict) else {}
+    offsets = kept_before.get("files") if isinstance(kept_before.get("files"), dict) else {}
+    seen = seen_of(kept_before.get("seen"))
+    files, touched, found = read_all(transcripts, offsets, seen, budget, now)
+    history = tags.history_of(kept_before.get("skills"))
+    tags.add_calls(history, found.skills)
+    names, accounts = claim_names(council), session_accounts(council)
+    sums, context = tags.tally(found, history, lambda session: names.get(session) or session[:8], lambda session: accounts.get(session, ""))
+    rows = token_rows(tags.untagged(sums))
     append_rows(state / TOKENS, rows)
-    kept = {"files": files, "seen": kept_seen(seen, touched, now)}
+    append_rows(state / USAGE, token_rows(tags.fold(sums)))
+    append_rows(state / CONTEXT, tags.context_rows(context))
+    skills = tags.kept_history(history, seen_floor(now), now - COARSE)
+    kept = {"files": files, "seen": kept_seen(seen, touched, now), **({"skills": skills} if skills else {})}
     if kept != stored:
         replace(state / OFFSETS, json.dumps(kept, sort_keys=True, separators=(",", ":")))
     if now % HOUR < INTERVAL:
         rewrite(state / TOKENS, compact, now)
+        stream_rewrite(state / USAGE, functools.partial(tags.trimmed, now=now, line=now - COARSE))
+        rewrite(state / CONTEXT, tags.compact_context, now)
     return rows
 
 
@@ -732,11 +968,12 @@ def main() -> int:
         sub.add_argument("--council", type=Path, required=True)
     sampling.add_argument("--proc", type=Path, required=True)
     sampling.add_argument("--sys", type=Path, required=True)
+    sampling.add_argument("--queue", type=Path, required=True)
     counting.add_argument("--transcripts", type=Path, required=True)
     args = parser.parse_args()
     args.state.mkdir(parents=True, exist_ok=True)
     if args.command == "sample":
-        row = sample(args.proc, args.sys, args.council, command, args.state)
+        row = sample(args.proc, args.sys, functools.partial(queue_state, args.council, args.queue, command), command, attempt, args.state)
         record(args.state, row, row["t"])
     else:
         count_tokens(args.transcripts, args.council, args.state, time.time(), BUDGET)

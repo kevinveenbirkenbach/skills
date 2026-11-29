@@ -1,30 +1,41 @@
 #!/usr/bin/env bash
-# Usage: orchestrator.sh install | migrate | stop | start | check | pin <blob> | runner | hook
-#   install  migrate, then copy orchestrator/ to ~/.local/share/kvb-orchestrator,
-#            write its .env, build and start the container, register the MCP
-#            server for Claude Code, build pkgmgr from the newest signed tag of
-#            PKGMGR_REPO and enable the tree timer and the cleanup path unit,
-#            enable the sessions timer and the offices path unit, enable the
-#            resources timer, the firewall path unit and timer; re-enable the
-#            runner and re-register the hook when the migration took them over;
-#            an enabled runner gets the fresh unit and a restart
+# Usage: orchestrator.sh install | migrate | stop | start | check | pin <blob> | runner | hook | idle
+#   install  refuse like idle, else migrate, then copy orchestrator/ to
+#            ~/.local/share/kvb-orchestrator, write its .env, build and start
+#            the container, register the MCP server for Claude Code, build
+#            pkgmgr from the newest signed tag of PKGMGR_REPO and enable the
+#            tree timer and the cleanup path unit, enable the sessions timer
+#            and the offices path unit, enable the resources timer, the
+#            firewall path unit and timer; re-enable the runner and
+#            re-register the hook when the migration took them over; an
+#            enabled runner gets the fresh unit and a restart
 #   migrate  move every trace of the earlier name to the kvb-orchestrator names
 #            once: container, image, code, state, approvals, pinned keys, MCP
 #            server, PermissionRequest hook, runner unit; a second run changes
 #            nothing
-#   stop     stop the container, the runner, the offices path unit and the
-#            resources timer, which write the council roots, keeping them
-#            enabled; exit 1 when the container does not stop
+#   stop     refuse like idle, else stop the container, the runner, the
+#            offices path unit and the resources timer, which write the
+#            council roots, keeping them enabled; exit 1 when the container
+#            does not stop
 #   start    start them again, the units only while enabled
 #   check    image imports, container, logs, HTTP, pinned keys, hook, runner,
 #            disk; exit 1 when a check fails
 #   pin      pin the credential blob the "Passkey registrieren" settings show
-#   runner   install, enable and restart the runner user service; disable it
-#            and exit 1 while the installed council.py, nofollow.py,
-#            councilroot.py or rasci.py differ from this tree
+#   runner   refuse like idle, else install, enable and restart the runner
+#            user service; disable it and exit 1 while the installed
+#            council.py, nofollow.py, councilroot.py or rasci.py differ from
+#            this tree
 #   hook     register the PermissionRequest hook in ~/.claude/settings.json,
-#            replacing an earlier entry, keeping everything else and the file
-#            mode, after a copy to settings.json.before-kvb-orchestrator-hook
+#            waiting the hub Settings' hook wait (else HOOK_TIMEOUT), and the
+#            same client as async PostToolUse, Stop and UserPromptSubmit hook
+#            and as SessionEnd hook, which close the session's cards in the
+#            hub, replacing an earlier entry, keeping everything else and the
+#            file mode, after a copy to settings.json.before-kvb-orchestrator-hook;
+#            refuse while the installed client lacks --bound
+#   idle     exit 1 with the hub row's task and job id while runner-job.json
+#            in ~/.local/state/kvb-orchestrator names a live pid, the runner
+#            running that row, which a stop of the runner would kill; exit 0
+#            without the file or for a dead pid
 set -euo pipefail
 
 REPO_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -40,15 +51,19 @@ COUNCIL="$(python3 "${COUNCIL_ROOT}" root)"
 KEPT="$(python3 "${COUNCIL_ROOT}" durable)"
 SETTINGS="${HOME}/.claude/settings.json"
 LOCAL_SETTINGS="${HOME}/.claude/settings.local.json"
-HOOK_TIMEOUT=110
+HOOK_TIMEOUT=3600
+HOOK_WAIT_CAP=3600
+CLOSER_TIMEOUT=10
 RUNNER="${NAME}-runner.service"
 TREE_UNIT="${NAME}-tree"
 CLEANUP_UNIT="${NAME}-cleanup"
 OFFICES_UNIT="${NAME}-offices"
 SESSIONS_UNIT="${NAME}-sessions"
 RESOURCES_UNIT="${NAME}-resources"
+TOKENS_UNIT="${NAME}-tokens"
 FIREWALL_UNIT="${NAME}-firewall"
 INSTALLED_SKILLS="${HOME}/.claude/skills"
+QUEUE_CONFIG="${AGENTS_COUNCIL_CONFIG:-${HOME}/.claude/agents-council/config.json}"
 HOST_SCRIPTS=(kvb-org-organize/scripts/council.py kvb-org-organize/scripts/nofollow.py kvb-org-organize/scripts/councilroot.py kvb-org-rasci/scripts/rasci.py kvb-org-operator/scripts/operator.py kvb-org-radio/scripts/radio.py)
 TREE_DIR="${HOME}/.local/state/pkgmgr/tree"
 PKGMGR_REPO="${PKGMGR_REPO:-https://github.com/kevinveenbirkenbach/package-manager.git}"
@@ -76,7 +91,10 @@ has_systemd() {
 }
 
 # Args: settings file, marker every dropped hook command contains, then
-# optionally the command and timeout of the entry to append.
+# optionally the command, the PermissionRequest timeout and the timeout of
+# the closing hooks (PostToolUse, Stop, UserPromptSubmit, SessionEnd) to
+# append; SessionEnd runs in the foreground, since Claude Code may exit
+# before an async hook ran.
 rewrite_hooks() {
 	python3 - "$@" <<'PY'
 import json, os, sys
@@ -85,14 +103,36 @@ from pathlib import Path
 path, (marker, *added) = Path(sys.argv[1]), sys.argv[2:]
 settings = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
 mode = path.stat().st_mode & 0o777 if path.exists() else 0o600
-entries = settings.setdefault("hooks", {}).setdefault("PermissionRequest", [])
-entries[:] = [entry for entry in entries if not any(marker in hook.get("command", "") for hook in entry.get("hooks", []))]
-if added:
-    entries.append({"matcher": "Bash", "hooks": [{"type": "command", "command": added[0], "timeout": int(added[1])}]})
+events = {"PermissionRequest": ("*", False), "PostToolUse": ("*", True), "Stop": (None, True), "UserPromptSubmit": (None, True), "SessionEnd": (None, False)}
+hooks = settings.setdefault("hooks", {})
+for event, (matcher, background) in events.items():
+    entries = [entry for entry in hooks.get(event, []) if not any(marker in hook.get("command", "") for hook in entry.get("hooks", []))]
+    if added:
+        timeout = int(added[1] if event == "PermissionRequest" else added[2])
+        hook = {"type": "command", "command": added[0], "timeout": timeout, **({"async": True} if background else {})}
+        entries.append({**({"matcher": matcher} if matcher else {}), "hooks": [hook]})
+    if entries or event in hooks:
+        hooks[event] = entries
 temporary = path.with_name(f"{path.name}.{os.getpid()}")
 temporary.write_text(json.dumps(settings, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 temporary.chmod(mode)
 temporary.replace(path)
+PY
+}
+
+# Args: settings files. Prints the matcher of every PermissionRequest entry
+# whose hook runs this hub's client, one per line.
+hook_matchers() {
+	python3 - "${NAME}/client/permission_hook.py" "$@" <<'PY'
+import json, sys
+from pathlib import Path
+
+marker, *paths = sys.argv[1:]
+for path in (Path(name) for name in paths):
+    if path.is_file():
+        for entry in json.loads(path.read_text(encoding="utf-8")).get("hooks", {}).get("PermissionRequest", []):
+            if any(marker in hook.get("command", "") for hook in entry.get("hooks", [])):
+                print(entry.get("matcher", ""))
 PY
 }
 
@@ -163,11 +203,12 @@ install_hub() {
 	cp -a "${REPO_ROOT}/orchestrator/." "${HUB}/"
 	# Python loads a cached .pyc whose header matches the source mtime and size, and cp -a keeps the mtime: one planted in the sandbox-writable tree would run on the host
 	find -H "${HUB}" \( -name __pycache__ -o -name '*.py[co]' \) -prune -exec rm -rf {} +
-	chmod +x "${HUB}/client/permission_hook.py" "${HUB}/client/runner.py" "${HUB}/client/approval.py" "${HUB}/client/cleanup.py" "${HUB}/client/offices.py" "${HUB}/client/sessions.py" "${HUB}/client/resources.py" "${HUB}/client/settings_writer.py"
+	chmod +x "${HUB}/client/permission_hook.py" "${HUB}/client/runner.py" "${HUB}/client/approval.py" "${HUB}/client/cleanup.py" "${HUB}/client/offices.py" "${HUB}/client/sessions.py" "${HUB}/client/resources.py" "${HUB}/client/settings_writer.py" "${HUB}/client/skills_index.py"
 	log "skills: the PermissionRequest hook client is ${HUB}/client/permission_hook.py"
 	log "skills: approvals need a pinned passkey: settings, 'Passkey registrieren', then 'make orchestrator-pin CREDENTIAL=<blob>'; until then every executor refuses"
-	printf 'KVB_ORCHESTRATOR_USER=%s:%s\nKVB_ORCHESTRATOR_STATE=%s\nKVB_ORCHESTRATOR_COUNCIL=%s\nKVB_ORCHESTRATOR_SKILLS=%s\nKVB_ORCHESTRATOR_PROJECTS=%s\nKVB_ORCHESTRATOR_TREE=%s\nKVB_ORCHESTRATOR_TIMERS=%s\nKVB_ORCHESTRATOR_APPROVERS=%s\nKVB_ORCHESTRATOR_KEPT=%s\n' \
-		"$(id -u)" "$(id -g)" "${STATE}" "${COUNCIL}" "${HOME}/.claude/skills" "${HOME}/.claude/projects" "${TREE_DIR}" "${UNITS}" "${APPROVERS}" "${KEPT}" >>"${HUB}/.env"
+	mkdir -p "$(dirname -- "${QUEUE_CONFIG}")"
+	printf 'KVB_ORCHESTRATOR_USER=%s:%s\nKVB_ORCHESTRATOR_STATE=%s\nKVB_ORCHESTRATOR_COUNCIL=%s\nKVB_ORCHESTRATOR_SKILLS=%s\nKVB_ORCHESTRATOR_PROJECTS=%s\nKVB_ORCHESTRATOR_TREE=%s\nKVB_ORCHESTRATOR_TIMERS=%s\nKVB_ORCHESTRATOR_APPROVERS=%s\nKVB_ORCHESTRATOR_KEPT=%s\nKVB_ORCHESTRATOR_QUEUE_CONFIG=%s\nKVB_ORCHESTRATOR_QUEUE_CONFIG_NAME=%s\n' \
+		"$(id -u)" "$(id -g)" "${STATE}" "${COUNCIL}" "${HOME}/.claude/skills" "${HOME}/.claude/projects" "${TREE_DIR}" "${UNITS}" "${APPROVERS}" "${KEPT}" "$(dirname -- "${QUEUE_CONFIG}")" "$(basename -- "${QUEUE_CONFIG}")" >>"${HUB}/.env"
 	if ! docker compose --file "${HUB}/compose.yml" build; then
 		docker compose --file "${HUB}/compose.yml" stop || true
 		warn "skills: building the Agent Orchestrator failed; it stays down until 'bash scripts/orchestrator.sh install' succeeds."
@@ -252,7 +293,7 @@ sessions_timer() {
 	systemctl --user daemon-reload
 	systemctl --user enable --now "${SESSIONS_UNIT}.timer"
 	systemctl --user restart "${SESSIONS_UNIT}.timer"
-	log "skills: ${SESSIONS_UNIT}.timer writes ${STATE}/agent-sessions.json every 15 seconds while the Agent Orchestrator page polls"
+	log "skills: ${SESSIONS_UNIT}.timer writes ${STATE}/agent-sessions.json every 30 seconds while the Agent Orchestrator page polls and the sessions changed"
 }
 
 resources_timer() {
@@ -260,11 +301,13 @@ resources_timer() {
 		warn "skills: no systemd user session; the Resources view stays empty."
 		return 0
 	fi
-	cp -f "${HUB}/systemd/${RESOURCES_UNIT}.service" "${HUB}/systemd/${RESOURCES_UNIT}.timer" "${UNITS}/"
+	cp -f "${HUB}/systemd/${RESOURCES_UNIT}.service" "${HUB}/systemd/${RESOURCES_UNIT}.timer" "${HUB}/systemd/${TOKENS_UNIT}.service" "${HUB}/systemd/${TOKENS_UNIT}.timer" "${UNITS}/"
 	systemctl --user daemon-reload
 	systemctl --user enable --now "${RESOURCES_UNIT}.timer"
+	systemctl --user enable --now "${TOKENS_UNIT}.timer"
 	systemctl --user restart "${RESOURCES_UNIT}.timer"
-	log "skills: ${RESOURCES_UNIT}.timer samples the host and counts the transcripts' tokens into ${KEPT}/resources every minute"
+	systemctl --user restart "${TOKENS_UNIT}.timer"
+	log "skills: ${RESOURCES_UNIT}.timer samples the host into ${KEPT}/resources every minute, ${TOKENS_UNIT}.timer counts the transcripts' tokens every 10 minutes"
 }
 
 firewall_unit() {
@@ -304,6 +347,7 @@ offices_unit() {
 }
 
 install_all() {
+	idle || return 1
 	migrate || return 0
 	local hub=0
 	install_hub || hub=1
@@ -320,11 +364,12 @@ install_all() {
 }
 
 stop_all() {
+	idle || return 1
 	if [[ -f "${HUB}/compose.yml" ]] && command -v docker &>/dev/null; then
 		docker compose --file "${HUB}/compose.yml" stop || return 1
 	fi
 	if has_systemd; then
-		systemctl --user stop "${RUNNER}" "${OFFICES_UNIT}.path" "${OFFICES_UNIT}.service" "${RESOURCES_UNIT}.timer" "${RESOURCES_UNIT}.service" &>/dev/null || true
+		systemctl --user stop "${RUNNER}" "${OFFICES_UNIT}.path" "${OFFICES_UNIT}.service" "${RESOURCES_UNIT}.timer" "${RESOURCES_UNIT}.service" "${TOKENS_UNIT}.timer" "${TOKENS_UNIT}.service" &>/dev/null || true
 	fi
 }
 
@@ -333,7 +378,7 @@ start_all() {
 		docker compose --file "${HUB}/compose.yml" start || warn "skills: starting the Agent Orchestrator failed"
 	fi
 	if has_systemd; then
-		for unit in "${OFFICES_UNIT}.path" "${RESOURCES_UNIT}.timer" "${RUNNER}"; do
+		for unit in "${OFFICES_UNIT}.path" "${RESOURCES_UNIT}.timer" "${TOKENS_UNIT}.timer" "${RUNNER}"; do
 			if [[ "$(systemctl --user is-enabled "${unit}" 2>/dev/null || true)" == "enabled" ]]; then systemctl --user start "${unit}" || true; fi
 		done
 	fi
@@ -343,7 +388,32 @@ runner_enabled() {
 	has_systemd && [[ "$(systemctl --user is-enabled "${RUNNER}" 2>/dev/null || true)" == "enabled" ]]
 }
 
+idle() {
+	python3 - "${STATE}/runner-job.json" <<'PY'
+import json, os, sys
+from pathlib import Path
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+    except (OSError, OverflowError):
+        return False
+    return True
+
+
+try:
+    marker = json.loads(Path(sys.argv[1]).read_text(encoding="utf-8"))
+    pid, job, task = int(marker["pid"]), marker["job"], marker["task"]
+except (OSError, ValueError, KeyError, TypeError):
+    sys.exit(0)
+if pid > 0 and alive(pid):
+    sys.exit(f"skills: a hub row runs ({task}, job {job}): the install would stop the runner and kill it; run the install in a terminal once no row runs")
+PY
+}
+
 runner() {
+	idle || return 1
 	if ! has_systemd; then
 		warn "skills: no systemd user session; the runner is off and approved operator commands wait."
 		return 1
@@ -389,10 +459,13 @@ check() {
 	code="$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:${port}/" || true)"
 	if [[ "${code}" == "200" ]]; then ok "http://localhost:${port}/ answers 200"; else fail "http://localhost:${port}/ answers ${code}"; fi
 	check_keys
-	if grep -qs "${NAME}/client/permission_hook.py" "${SETTINGS}" "${LOCAL_SETTINGS}"; then
-		ok "PermissionRequest hook registered"
-	else
+	matchers="$(hook_matchers "${SETTINGS}" "${LOCAL_SETTINGS}")"
+	if [[ -z "${matchers}" ]]; then
 		todo "PermissionRequest hook missing: make orchestrator-hook"
+	elif grep -qvx '\*' <<<"${matchers}"; then
+		todo "PermissionRequest hook matches only ${matchers//$'\n'/, }, not every tool: make orchestrator-hook"
+	else
+		ok "PermissionRequest hook registered for every tool"
 	fi
 	if [[ "$(systemctl --user is-active "${RUNNER}" 2>/dev/null || true)" == "active" ]]; then
 		ok "runner active; last lines:"
@@ -445,12 +518,35 @@ pin() {
 	return "${FAILED}"
 }
 
+# Args: the hub's settings.json and the fallback in seconds. Prints the
+# seconds the PermissionRequest hook waits: the whole minutes of its
+# hook.wait times 60 when they lie from 1 to 60, at most HOOK_WAIT_CAP,
+# else the fallback.
+hook_wait() {
+	python3 - "$1" "$2" "${HOOK_WAIT_CAP}" <<'PY'
+import json, sys
+from pathlib import Path
+
+path, fallback, cap = Path(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3])
+try:
+    minutes = json.loads(path.read_text(encoding="utf-8"))["hook"]["wait"]
+except (OSError, ValueError, KeyError, TypeError):
+    minutes = None
+print(min(minutes * 60, cap) if type(minutes) is int and 1 <= minutes <= 60 else fallback)
+PY
+}
+
 hook() {
-	local command
-	command="/usr/bin/python3 -E -s \"${HUB}/client/permission_hook.py\" --port $(port_of "${HUB}/.env") --timeout ${HOOK_TIMEOUT} --approvers \"${APPROVERS}/approvers.json\" --replay \"${APPROVALS}/hook.json\""
+	local command seconds client="${HUB}/client/permission_hook.py"
+	if ! grep -qF -- '"--bound"' "${client}"; then
+		warn "skills: ${client} predates the closing hooks; run make install first, then make orchestrator-hook"
+		exit 1
+	fi
+	seconds="$(hook_wait "${STATE}/settings.json" "${HOOK_TIMEOUT}")"
+	command="/usr/bin/python3 -E -s \"${client}\" --port $(port_of "${HUB}/.env") --timeout ${seconds} --approvers \"${APPROVERS}/approvers.json\" --replay \"${APPROVALS}/hook.json\" --bound"
 	[[ -f "${SETTINGS}" ]] && cp -p "${SETTINGS}" "${SETTINGS}.before-${NAME}-hook"
-	rewrite_hooks "${SETTINGS}" "${NAME}/client/permission_hook.py" "${command}" "$((HOOK_TIMEOUT + 10))"
-	log "skills: registered the PermissionRequest hook in ${SETTINGS} (copy before: ${SETTINGS}.before-${NAME}-hook); restart Claude Code to load it"
+	rewrite_hooks "${SETTINGS}" "${NAME}/client/permission_hook.py" "${command}" "$((seconds + 10))" "${CLOSER_TIMEOUT}"
+	log "skills: registered the PermissionRequest hook (wait ${seconds} s) and its closing hooks in ${SETTINGS} (copy before: ${SETTINGS}.before-${NAME}-hook); restart every Claude Code session to load them"
 }
 
 case "${1:-}" in
@@ -462,8 +558,9 @@ check) check ;;
 pin) pin "${2:-}" ;;
 runner) runner ;;
 hook) hook ;;
+idle) idle ;;
 *)
-	warn "usage: orchestrator.sh install | migrate | stop | start | check | pin <blob> | runner | hook"
+	warn "usage: orchestrator.sh install | migrate | stop | start | check | pin <blob> | runner | hook | idle"
 	exit 2
 	;;
 esac

@@ -7,7 +7,6 @@ import time
 from .council import read_claims
 from .errors import Conflict, Missing, ToolError
 from .fields import COMMAND_LIMIT, PATH_LIMIT, bounded, decode, expect, visible
-from .names import Directory
 from .signed import ask_signed, passkey, review_signed, signing, verifier
 
 RULE_KINDS = ("ask", "review", "decision")
@@ -155,7 +154,7 @@ class Rules:
         """
         if kind_name != "decision":
             return set()
-        directory = Directory(self.names.listed())
+        directory = self.names.directory()
         holders = {session for session in directory.aliases(record["agent"]) if directory.now(session) == record["agent"]}
         return holders if len(holders) == 1 else set()
 
@@ -186,13 +185,24 @@ class Rules:
     def store_rule(self, rule: dict, fields: dict, proof: dict, enabled: bool, now: float) -> dict:
         return self.rules.insert(rule["id"], {**fields, "expires": float(fields["expires"]), "enabled": enabled, "created_ts": now, "proof": proof})
 
-    def sign_rule(self, body: bytes) -> dict:
+    def draft_fields(self, body: bytes) -> dict:
+        """Args:
+            body: the rules form's draft: RULE_INPUT, with agents when it
+                applies to one agent or group only.
+
+        Returns:
+            The checked fields of rule_fields() for agents the Agent
+            Orchestrator knows.
+        """
         payload = decode(body)
         targeted = "agents" in payload
         expect(payload, (*RULE_INPUT, "agents") if targeted else RULE_INPUT)
         fields = rule_fields(payload, payload["agents"] if targeted else EVERY_AGENT, time.time())
         self.known_agents(fields["agents"])
-        return {**self.rule_offer(fields), "sign": True}
+        return fields
+
+    def sign_rule(self, body: bytes) -> dict:
+        return {**self.rule_offer(self.draft_fields(body)), "sign": True}
 
     def add_rule(self, body: bytes) -> dict:
         payload = decode(body)

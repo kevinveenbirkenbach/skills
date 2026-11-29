@@ -137,7 +137,7 @@ const ons = (run) => run.gains[0].filter(([kind, value]) => kind === "ramp" && v
   const switched = radio(false);
   switched.say(row("s1", 640, "security", "E"));
   await settle();
-  switched.sandbox.keepRadio({mode: "quiet"});
+  switched.sandbox.keepRadio({mode: "quiet", fallback: "burst"});
   await settle();
   const urgent = radio(false);
   urgent.say(row("s1", 600, "post", "E ".repeat(200)));
@@ -173,20 +173,21 @@ def radio_row(cls: str, text: str) -> dict:
     return {"class": cls, "source": "s1", "from": "Docs", "to": ["Skills session"], "called": ["Skills session"], "speaker": "Docs", "pitch": 612, "voice": "", "word": "", "rest": "", "text": text}
 
 
-def radio_set(mode: str, muted: list[str]) -> dict:
-    return {"mode": mode, "classes": list(council.CLASSES), "muted": muted, "sounds": {}, "squelch": 1, "log": {}}
+def radio_set(mode: str, classes: list[str]) -> dict:
+    return {"mode": mode, "classes": classes, "sounds": {}, "squelch": 1, "log": {}}
 
 
 class TestMorseCode(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         offline, online = {"tts": False, "open": False}, {"tts": True, "open": True}
-        plans = [[radio_row(name, TEXT), radio_set("morse", []), offline] for name in council.CLASSES]
+        every = list(council.CLASSES)
+        plans = [[radio_row(name, TEXT), radio_set("morse", every), offline] for name in council.CLASSES]
         plans += [
-            [radio_row("security", TEXT), radio_set("morse", []), online],
-            [radio_row("security", TEXT), radio_set("morse", ["s1"]), offline],
-            [radio_row("mayday", TEXT), radio_set("morse", ["s1"]), offline],
-            [radio_row("broadcast", "word " * 600), radio_set("morse", []), offline],
+            [radio_row("security", TEXT), radio_set("morse", every), online],
+            [radio_row("security", TEXT), radio_set("morse", ["post"]), offline],
+            [radio_row("mayday", TEXT), radio_set("morse", ["post"]), offline],
+            [radio_row("broadcast", "word " * 600), radio_set("morse", every), offline],
         ]
         words = ["PARIS", "paris", "Gr\u00fc\u00dfe, Ëva! 😀 ~ À ÿ"]
         cls.data = node(CODES_PROBE, str(MORSE), str(RADIOSET), json.dumps({"words": words, "plans": plans}))
@@ -231,7 +232,7 @@ class TestMorseCode(unittest.TestCase):
 
     def test_morse_is_a_fourth_mode_and_the_threshold_labels_read_never_and_always_at_the_ends(self):
         constants = self.data["constants"]
-        self.assertEqual((constants["modes"], constants["kept"]), (["auto", "quiet", "silence", "morse"], "morse"))
+        self.assertEqual((constants["modes"][:4], constants["kept"]), (["auto", "quiet", "silence", "morse"], "morse"))
         self.assertEqual(constants["gate"], {"min": settings.THRESHOLDS[0], "max": settings.THRESHOLDS[-1], "step": settings.THRESHOLDS[1] - settings.THRESHOLDS[0]})
         self.assertEqual(self.data["gates"], ["never", "speak while CPU < 10 %", "speak while CPU < 50 %", "speak while CPU < 90 %", "always"])
 

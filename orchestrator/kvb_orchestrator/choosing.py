@@ -1,32 +1,84 @@
 from __future__ import annotations
 
+import time
+
 from .council import agent
 from .errors import ToolError
 from .fields import decode, expect, field
 from .messaging import DIRECT, EVERYONE, TO_ALL
+from .records import digest
+from .register import REGISTER, adder, operator_rows, read_register
 from .signed import signing
 
 CHOICE_REQUEST = "send me your open decisions as choices"
 CHANNELS = {**DIRECT, **TO_ALL}
 CHOICE_KEYS = ("class", "to")
 RECIPIENT_LIMIT = 40
-ANSWER_CLASS = "post"
-QUESTION_SHOWN = 200
+ANSWER_CLASS = signing.CHOICE_CLASS
+PICKED = signing.PICKED
+OTHER_LIMIT = 1000
+
+
+def picks(decision: dict, label: str) -> bool:
+    """Args:
+        decision: a decision or a decision row, with its options.
+        label: the answer to it: one option label, or for a multi decision
+            one or more labels in option order, joined by PICKED, which no
+            label holds; or one line of free text up to OTHER_LIMIT
+            characters, trimmed and no option label.
+
+    Returns:
+        Whether label is a valid answer to the decision.
+    """
+    labels = [option["label"] for option in decision["options"]]
+    if PICKED not in label and label not in labels:
+        return 0 < len(label) <= OTHER_LIMIT and label == label.strip()
+    if not decision.get("multi"):
+        return label in labels
+    parts = label.split(PICKED)
+    return [found for found in labels if found in parts] == parts
+
+
+def decision_status(decision: dict, now: float) -> str:
+    """Returns:
+        The decision's status, expired for a pending one the permission hook
+        asked whose wait ran out.
+    """
+    return "expired" if decision["status"] == "pending" and decision.get("expires", now + 1) <= now else decision["status"]
 
 
 def answer_text(decision: dict, label: str) -> str:
-    question = " ".join(decision["question"].split())[:QUESTION_SHOWN]
-    return f"Choice for decision {decision['id']} ({question}): {label}"
+    return signing.choice_text(decision["id"], decision["question"], label)
 
 
 def answer_signed(decision: dict, label: str) -> dict:
     """Returns:
         The post to the asking agent that a click on the option label
-        signs: the operator's answer operator_message proves.
+        signs: the operator's answer operator_message proves, or for a
+        decision the permission hook asked, the one it verifies itself.
     """
     if EVERYONE in decision["agent"]:
         raise ToolError(f"a choice answer goes to the asking agent, never to a name with {EVERYONE}")
-    return signing.message_item(agent(decision["agent"]), ANSWER_CLASS, answer_text(decision, label), "", "", "")
+    return signing.choice_item(agent(decision["agent"]), decision["id"], decision["question"], label)
+
+
+def row_answer_signed(row: dict, to: str, label: str) -> dict:
+    """Args:
+        row: an open decision row of the register.
+        to: the row's adding agent.
+        label: the answer picks() accepts for the row.
+
+    Returns:
+        The post to that agent that a Match pick signs, in the words the
+        inbox's own answer sends.
+    """
+    if not to or EVERYONE in to:
+        raise ToolError(f"a decision row is answered only when an agent other than {EVERYONE} holds role A on it")
+    return signing.message_item(agent(to), ANSWER_CLASS, f"Decision {row['task']}\nAnswer: {label}", "", "", "")
+
+
+def answered(record: dict | None, row: dict) -> bool:
+    return record is not None and record["sha256"] == digest(row["command"])
 
 
 def recipients(payload: dict) -> list[str]:
@@ -87,9 +139,13 @@ class Choosing:
         record = self.decisions.get(item["id"])
         if record is None:
             return "unknown"
-        if record["status"] != "pending":
-            return f"already {record['status']}"
+        status = decision_status(record, time.time())
+        if status != "pending":
+            return f"already {status}"
         self.operator_proven(proof, item["signed"])
+        if record.get("hooked"):
+            decided, changed = self.decisions.decide(item["id"], {"status": "decided", "choice": item["label"], "proof": proof})
+            return "decided · answered through the permission hook" if changed else f"already {decided['status']}"
         message = self.stored_message(item["signed"], proof, None)
         decided, changed = self.decisions.decide(item["id"], {"status": "decided", "choice": item["label"], "message": message["id"]})
         if not changed:
@@ -98,3 +154,28 @@ class Choosing:
         run = self.radioed(message, CHANNELS[ANSWER_CLASS])
         where = f"{ANSWER_CLASS} to {message['address']}"
         return f"decided · {where}" if run["code"] == 0 else f"decided · {where} failed ({run['code']})"
+
+    def answer_row(self, item: dict, proof: dict) -> str:
+        """Args:
+            item: a checked operator item of a decision row whose label is
+                the picked option and whose signed is row_answer_signed().
+            proof: the relayed signature, verified here once, as the hub
+                sends the answer itself.
+
+        Returns:
+            The outcome words for the stream; the row stays open until its
+            agent closes it, while answers keeps it off the Match stack.
+        """
+        tasks = read_register(self.council / REGISTER)
+        row = next((row for row in operator_rows(tasks) if row["task"] == item["id"]), None)
+        if row is None or not picks(row, item["label"]) or row_answer_signed(row, adder(tasks[item["id"]]), item["label"]) != item["signed"]:
+            return "refused: the row changed since the release"
+        self.operator_proven(proof, item["signed"])
+        with self.answers.changed:
+            if answered(self.answers.get(item["id"]), row):
+                return "already answered"
+            message = self.stored_message(item["signed"], proof, None)
+            self.answers.insert(item["id"], {"sha256": digest(row["command"]), "label": item["label"], "message": message["id"]})
+        run = self.radioed(message, CHANNELS[ANSWER_CLASS])
+        where = f"{ANSWER_CLASS} to {message['address']}"
+        return f"answered · {where}" if run["code"] == 0 else f"answered · {where} failed ({run['code']})"

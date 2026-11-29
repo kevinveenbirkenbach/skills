@@ -4,10 +4,9 @@ import json
 from http import HTTPStatus
 
 from . import NAME
-from .asking import OPTION_LIMIT
 from .choosing import CHOICE_REQUEST
 from .errors import RpcError, ToolError
-from .fields import WAIT_CAP
+from .fields import MCP_WAIT_CAP, OPTION_LIMIT
 from .requesting import AGENT_CAP
 from .reviewing import GATES
 from .rules import RULE_KINDS
@@ -31,10 +30,14 @@ def rpc_error(request_id: object, code: int, message: str) -> dict:
 class Mcp:
     def tools(self) -> list[dict]:
         review_id = text_property("Review id that review_request returned.")
-        wait = {"type": "number", "minimum": 0, "description": f"Seconds to wait, capped at {WAIT_CAP}."}
+        wait = {"type": "number", "minimum": 0, "description": f"Seconds to wait, capped at {MCP_WAIT_CAP}; on status pending call again."}
         option = {
             "type": "object",
-            "properties": {"label": text_property("Button text, one line."), "description": text_property("What choosing it means; may be empty.")},
+            "properties": {
+                "label": text_property("Button text, one line."),
+                "description": text_property("What choosing it means; may be empty."),
+                "preview": text_property("Optional multi-line mockup, snippet, diff or table shown in monospace beside the options while this option is focused; only for options that need a visual comparison."),
+            },
             "required": ["label", "description"],
             "additionalProperties": False,
         }
@@ -53,20 +56,21 @@ class Mcp:
                     "notes": text_property("Text shown with the review, such as the commit table; may be empty."),
                     "gate": {"type": "string", "enum": list(GATES), "description": "pass when every gate the commit skill ran is green, else fail."},
                     "score": text_property("The kvb-check-score line of the commit, one line."),
+                    "agent": text_property("Your agent name as the radio knows it; the operator's denial and its reason go to it."),
                 },
             ),
-            tool("review_status", "Status of a review (pending, approved, rejected), its tree and decision time.", {"id": review_id}),
+            tool("review_status", "Status of a review (pending, approved, rejected, superseded: a newer review of the same worktree and branch replaced it, named by superseded_by), its tree, decision time, for a denial with a note its channel, reason and to, and the passkey proof that approval.py verify --record checks.", {"id": review_id}),
             tool(
                 "review_wait",
                 f"Wait until the operator decides a review or the timeout passes, then return its status. "
-                f"Waits at most {WAIT_CAP} seconds.",
+                f"Waits at most {MCP_WAIT_CAP} seconds.",
                 {"id": review_id, "timeout_seconds": wait},
             ),
             tool("review_list", "List the pending reviews.", {}),
             tool(
                 "decision_request",
                 "Ask the operator to pick one of several options in the Agent Orchestrator; the question shows as a choice card "
-                "under Waits on Operator in the Tasks tab and each option becomes a button. When an operator message asks "
+                "under Waits on Operator in the Tasks tab, each option becomes a numbered row beside a free-text Other answer. When an operator message asks "
                 f'"{CHOICE_REQUEST}", send each open decision of kvb-think-choice through this tool. Returns the decision id and the hub URL.',
                 {
                     "question": text_property("The question, plain text."),
@@ -78,9 +82,9 @@ class Mcp:
             tool(
                 "decision_wait",
                 "Wait until the operator picks an option or the timeout passes, then return the status "
-                "(pending, decided), the chosen label and, for a click, message and answer: the id and text of the operator's "
-                "passkey-signed answer, a post to the asking agent; check it with operator_message(message, answer, your name) "
-                f"before acting on the choice. Waits at most {WAIT_CAP} seconds.",
+                "(pending, decided), the chosen label or the operator's own one-line Other answer and, for a click, message and answer: the id and text of the operator's "
+                "passkey-signed answer, a radio call to the asking agent; check it with operator_message(message, answer, your name) "
+                f"before acting on the choice. Waits at most {MCP_WAIT_CAP} seconds.",
                 {"id": text_property("Decision id that decision_request returned."), "timeout_seconds": wait},
             ),
             tool(
@@ -102,7 +106,7 @@ class Mcp:
             tool(
                 "rule_request_wait",
                 f"Wait until the operator accepts or denies a rule request or the timeout passes, then return its status "
-                f"(pending, accepted, denied), the stored rule id and the operator's reason. Waits at most {WAIT_CAP} seconds.",
+                f"(pending, accepted, denied), the stored rule id and the operator's reason. Waits at most {MCP_WAIT_CAP} seconds.",
                 {"id": text_property("Request id that rule_request returned."), "timeout_seconds": wait},
             ),
             tool(

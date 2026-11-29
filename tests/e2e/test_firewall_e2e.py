@@ -23,11 +23,19 @@ SECRET = ORIGINAL["env"]["EXAMPLE_FLAG"]
 ASKED = ["Bash(make deploy:*)", "Bash(make clean:*)", "Bash(git push:*)"]
 SHOW = """(async () => {@HELPERS@
   await screenShown(8000);
-  const ready = await until(() => all("#main table.fw-table tbody[data-source]").length > 1, 10000);
+  const tabs = () => all('#main [role="tab"]').map((node) => [node.dataset.tab, node.getAttribute("aria-selected"), document.getElementById(node.getAttribute("aria-controls")).hidden]);
+  const first = tabs();
+  document.querySelector('#main [role="tab"][data-tab="rules"]').click();
+  const sections = ["settings", "patterns", "groups", "sets"].map((id) => document.querySelector(`#main details[data-fold="${id}"]`));
+  const collapsed = sections.map((node) => Boolean(node) && !node.open);
+  sections.forEach((node) => {
+    node.open = true;
+  });
+  const ready = await until(() => all("#main table.fw-table tbody[data-source]").length > 0, 10000);
   if (!ready) {
     return {error: text(document.getElementById("main"))};
   }
-  const owned = (svg) => svg.closest("button, a, [title]");
+  const owned = (svg) => svg.closest("button, a, label, [title]");
   const rows = () => all("#main table.fw-table tr[data-filter]");
   const chip = (id) => document.querySelector(`#main [aria-label="Show rules"] button[data-filter="${id}"]`);
   const sources = all("#main tbody[data-source]").map((node) => node.dataset.source);
@@ -40,11 +48,17 @@ SHOW = """(async () => {@HELPERS@
   chip("deny").click();
   const withoutDeny = {pressed: chip("deny").getAttribute("aria-pressed"), deny: rows().filter((node) => node.dataset.filter === "deny").length, rows: rows().length};
   chip("deny").click();
+  document.querySelector("#main [data-new-rule]").click();
+  const sheet = await until(() => document.querySelector("#sheet .rule-form"), 4000);
+  const targets = sheet ? all('select[aria-label="Applies to"] option', sheet).map(text) : null;
+  document.querySelector("#sheet .sheet-head button").click();
   const wrap = document.querySelector("#main .fw-table-wrap");
   wrap.scrollIntoView({block: "start"});
   await sleep(100);
   return {
-    title: text(document.querySelector("#main h2.title")),
+    collapsed,
+    title: text(document.querySelector("#main .box-head h2.box-title")),
+    tabs: {first, picked: tabs()},
     subs: all("#tabs .subtabs button").map(name),
     sources,
     folded,
@@ -52,10 +66,10 @@ SHOW = """(async () => {@HELPERS@
     rows: shown,
     withoutDeny,
     restored: rows().length,
-    heads: all("#main table.fw-table thead th").map(text),
+    heads: all('#main table.fw-table[aria-label="Firewall rules"] thead th').map(text),
     chips: all('#main [aria-label="Show rules"] button').map((node) => [node.dataset.filter, node.getAttribute("aria-pressed")]),
     patterns: all('#main [aria-label="Never granted"] li').length,
-    targets: all('#main .rule-form select[aria-label="Applies to"] option').map(text),
+    targets,
     unlabelled: all("#main svg.bi").map(owned).filter((owner) => !owner || (!text(owner) && !(owner.getAttribute("title") && owner.getAttribute("aria-label")))).length,
     secret: document.documentElement.innerHTML.includes("@SECRET@"),
     wide: document.documentElement.scrollWidth > innerWidth + 1,
@@ -75,7 +89,7 @@ SIGN = """(async () => {@HELPERS@
   form.requestSubmit();
   await sleep(100);
   const staged = all('#main [aria-label="Staged changes"] li').map((node) => node.dataset.staged);
-  document.querySelector('#main button[aria-label="Review and sign"]').click();
+  document.querySelector("#main .apply-bar button[data-apply]").click();
   const diff = await until(() => document.querySelector('.sheet-box [aria-label="Diff"] pre.fw-diff'), 8000);
   if (!diff) {
     return {error: "no diff", toasts: all("#toasts .toast").map(text)};
@@ -89,6 +103,47 @@ SIGN = """(async () => {@HELPERS@
   shown.toasts = all("#toasts .toast").map(text);
   shown.wide = document.documentElement.scrollWidth > innerWidth + 1;
   return shown;
+})()"""
+TOOLS = """(async () => {@HELPERS@
+  await screenShown(8000);
+  const rowOf = (name) => document.querySelector(`#main .tool-row[data-tool="${name}"]`);
+  const flip = async (name, staged) => {
+    rowOf(name).querySelector("input.switch").click();
+    return until(() => rowOf(name).hasAttribute("data-staged") === staged, 4000);
+  };
+  if (!await until(() => rowOf("blender"), 10000)) {
+    return {error: text(document.getElementById("main"))};
+  }
+  const rows = () => all("#main .tool-row").map((node) => [node.closest("[data-list]").dataset.list, node.dataset.tool, node.dataset.on, node.hasAttribute("data-staged")]);
+  const bar = () => document.querySelector('#main .apply-bar[aria-label="Apply changes"]');
+  const found = {before: rows(), hidden: bar().hidden};
+  await flip("blender", true);
+  await flip("caveman@caveman", true);
+  await flip("caveman@caveman", false);
+  await flip("enableArtifact", true);
+  found.staged = {rows: rows(), apply: text(bar().querySelector("button[data-apply]")), hidden: bar().hidden, list: all("li code", bar()).map(text)};
+  found.wide = document.documentElement.scrollWidth > innerWidth + 1;
+  found.unlabelled = all("#main input.switch").filter((node) => !node.getAttribute("aria-label")).length;
+  if (!@SIGN@) {
+    bar().querySelector('button[aria-label="Discard"]').click();
+    found.discarded = {hidden: bar().hidden, rows: rows()};
+    return found;
+  }
+  bar().querySelector("button[data-apply]").click();
+  const diff = await until(() => document.querySelector('.sheet-box [aria-label="Diff"] pre.fw-diff'), 8000);
+  if (!diff) {
+    return {...found, error: "no diff", toasts: all("#toasts .toast").map(text)};
+  }
+  const lines = (cls) => all(`span.${cls}`, diff).map((node) => node.textContent.trim());
+  found.added = lines("add");
+  found.removed = lines("del");
+  document.querySelector('.sheet-box button[aria-label="Sign and apply"]').click();
+  const done = await until(() => document.querySelector(".sheet-box [data-result]"), 30000);
+  found.result = done ? done.dataset.result : null;
+  found.after = await until(() => rowOf("blender") && rowOf("blender").dataset.on === "false" && !rowOf("blender").hasAttribute("data-staged") && rows(), 15000);
+  found.barAfter = bar().hidden;
+  found.secret = document.documentElement.innerHTML.includes("fixture-secret");
+  return found;
 })()"""
 GROUP_RULE = """(async () => {@HELPERS@
   const prompts = [];
@@ -112,17 +167,24 @@ GROUP_RULE = """(async () => {@HELPERS@
     form.requestSubmit();
     return until(() => all('#main [aria-label="Staged changes"] li').find((node) => node.dataset.staged === `add ${entry}`), 8000);
   };
+  const unfold = () => all("#main details[data-fold]").forEach((fold) => {
+    fold.open = true;
+  });
+  const openForm = async () => {
+    document.querySelector("#main [data-new-rule]").click();
+    return until(() => document.querySelector("#sheet .rule-form"), 8000);
+  };
   await screenShown(8000);
   await until(() => document.querySelector('#main form[aria-label="New agent group"]'), 10000);
-  (await until(() => document.querySelector('#main tbody[data-source="hub"] .fw-fold'), 10000)).click();
+  unfold();
   const group = document.querySelector('#main form[aria-label="New agent group"]');
   group.querySelector('input[aria-label="Group name"]').value = "builders";
-  for (const option of group.querySelector('select[aria-label="Members"]').options) {
-    option.selected = true;
+  for (const box of group.querySelectorAll('[aria-label="Members"] input[type="checkbox"]')) {
+    box.checked = true;
   }
   group.requestSubmit();
   const row = await until(() => document.querySelector('#main [data-group="builders"]'), 8000);
-  const rules = document.querySelector("#main .rule-form");
+  const rules = await openForm();
   const target = rules.querySelector('select[aria-label="Applies to"]');
   const choice = await until(() => [...target.options].find((option) => option.value.startsWith("group:")), 8000);
   if (!row || !choice) {
@@ -131,14 +193,16 @@ GROUP_RULE = """(async () => {@HELPERS@
   target.value = choice.value;
   rules.querySelector('input[placeholder="make test*"]').value = "make e2e";
   rules.requestSubmit();
-  const ruleRow = () => all("#main tr[data-rule]").find((node) => all("code", node).some((code) => text(code) === "make e2e"));
-  const pill = await until(() => all("#main tr[data-rule] [data-agents]").find((node) => text(node) === "group builders"), 15000);
-  const hits = await until(() => ruleRow() && text(ruleRow().querySelector(".fw-hits")) !== "…" && text(ruleRow().querySelector(".fw-hits")), 8000);
-  const found = {group: text(row.querySelector("strong")), members: text(row.querySelector(".muted")), pills: all("#main tr[data-rule] [data-agents]").map(text), found: Boolean(pill), hits, toasts: all("#toasts .toast").map(text)};
+  const ruleRow = () => all("#main li.hub-rule").find((node) => all("code", node).some((code) => text(code) === "make e2e"));
+  const pill = await until(() => all("#main li.hub-rule [data-agents]").find((node) => text(node) === "group builders"), 15000);
+  unfold();
+  const hits = await until(() => ruleRow() && text(ruleRow().querySelector(".hub-rule-count")), 8000);
+  const closed = await until(() => !document.querySelector("#sheet .rule-form"), 2000);
+  const found = {group: text(document.querySelector('#main [data-group="builders"] strong')), members: text(document.querySelector('#main [data-group="builders"] .muted')), pills: all("#main li.hub-rule [data-agents]").map(text), found: Boolean(pill), hits, sheet: !closed, toasts: all("#toasts .toast").map(text)};
   const sets = document.querySelector('#main form[aria-label="New rule set"]');
   sets.querySelector('input[aria-label="Set name"]').value = "ci";
-  for (const option of sets.querySelector('select[aria-label="Rules"]').options) {
-    option.selected = option.textContent.includes("make e2e");
+  for (const box of sets.querySelectorAll('[aria-label="Rules"] input[type="checkbox"]')) {
+    box.checked = box.closest("label").textContent.includes("make e2e");
   }
   sets.requestSubmit();
   if (!await until(setRow, 8000)) {
@@ -150,8 +214,8 @@ GROUP_RULE = """(async () => {@HELPERS@
   found.kept = setState();
   setTake().click();
   found.taken = await until(() => all("#toasts .toast").map(text).find((line) => line.startsWith("ci:")), 15000);
-  found.reloaded = await until(() => setRow() && setTarget().value.startsWith("group:") && document.querySelector("#main .rule-form") && setState(), 8000);
-  const form = document.querySelector("#main .rule-form");
+  found.reloaded = await until(() => setRow() && setTarget().value.startsWith("group:") && document.querySelector("#main .hub-rule-list") && setState(), 8000);
+  const form = await openForm();
   const picker = form.querySelector('select[aria-label="Applies to"]');
   const sign = form.querySelector("[data-sign]");
   choose(picker, groupValue(picker));
@@ -169,14 +233,14 @@ GROUP_RULE = """(async () => {@HELPERS@
   found.setGone = setState();
   setTake().click();
   await sleep(500);
-  found.sent = sent.filter((url) => url.startsWith("/api/rules"));
+  found.sent = sent.filter((url) => url.startsWith("/api/rules") && url !== "/api/rules/match");
   choose(picker, "all");
   found.again = {value: picker.value, valid: picker.checkValidity(), blocked: sign.disabled, options: [...picker.options].map((option) => option.value).includes("gone")};
-  const toggle = (label) => ruleRow() && [...ruleRow().querySelectorAll("button")].find((button) => text(button) === label);
-  toggle("Turn off").click();
-  found.off = Boolean(await until(() => toggle("Turn on"), 8000));
-  toggle("Turn on").click();
-  found.on = Boolean(await until(() => toggle("Turn off"), 15000));
+  const toggle = () => ruleRow().querySelector("input.switch");
+  toggle().click();
+  found.off = Boolean(await until(() => ruleRow() && ruleRow().dataset.on === "false" && !toggle().checked, 8000));
+  toggle().click();
+  found.on = Boolean(await until(() => ruleRow() && ruleRow().dataset.on === "true" && toggle().checked, 15000));
   found.prompts = prompts;
   return found;
 })()"""
@@ -244,12 +308,14 @@ class TestFirewallE2E(HubCase):
             shown, signed = data["results"][2 * index : 2 * index + 2]
             with self.subTest(width=width):
                 self.assertNotIn("error", shown, shown)
-                self.assertEqual((shown["title"], shown["subs"]), ("Firewall", base.SUBS))
-                self.assertEqual(shown["sources"], ["hub", str(self.settings), str(self.outside / "demo" / ".claude" / "settings.json")])
-                self.assertEqual(shown["folded"], {"expanded": ["false"] * 3, "rows": 0})
-                self.assertEqual(shown["opened"], ["true"] * 3)
+                self.assertEqual((shown["title"], shown["subs"]), ("Controls", base.SUBS))
+                self.assertEqual(shown["tabs"], {"first": [["tools", "true", False], ["rules", "false", True], ["schedules", "false", True], ["queue", "false", True]], "picked": [["tools", "false", True], ["rules", "true", False], ["schedules", "false", True], ["queue", "false", True]]})
+                self.assertEqual(shown["collapsed"], [True] * 4)
+                self.assertEqual(shown["sources"], [str(self.settings)])
+                self.assertEqual(shown["folded"], {"expanded": ["false"], "rows": 0})
+                self.assertEqual(shown["opened"], ["true"])
                 self.assertEqual(shown["heads"], ["Action", "Tool", "Pattern", "Scope", "Source", "Hits (7 days)", ""])
-                self.assertEqual(shown["chips"], [[chip, "true"] for chip in ("allow", "ask", "deny", "sandbox", "signed")])
+                self.assertEqual(shown["chips"], [[chip, "true"] for chip in ("allow", "ask", "deny", "sandbox")])
                 rows = shown["rows"]
                 self.assertEqual([row[0] for row in rows], sorted((row[0] for row in rows), key=["deny", "ask", "allow", "sandbox"].index))
                 for row in (
@@ -280,6 +346,36 @@ class TestFirewallE2E(HubCase):
         backups = sorted(self.settings.parent.glob("settings.json.before-firewall-*"))
         self.assertEqual((len(backups), self.settings.stat().st_mode & 0o777), (3, 0o640))
 
+    def test_chromium_switches_tools_stages_them_in_the_apply_bar_and_signs_them_at_three_widths(self):
+        home = self.settings.parent.parent
+        (home / ".claude.json").write_text(json.dumps({"mcpServers": {"blender": {"command": "fixture-secret-command"}}, "claudeAiMcpEverConnected": ["claude.ai Google Drive"]}), encoding="utf-8")
+        (home / ".claude" / "plugins").mkdir()
+        (home / ".claude" / "plugins" / "installed_plugins.json").write_text(json.dumps({"plugins": {"caveman@caveman": []}}), encoding="utf-8")
+        self.settings.write_text(json.dumps({**ORIGINAL, "enabledPlugins": {"caveman@caveman": True}}, indent=2) + "\n", encoding="utf-8")
+        verifier.write_private(self.spool / "view.json", self.writer.view())
+        authenticator = self.authenticator()
+        self.beside(self.host_unit)
+        steps = [{"width": width, "height": height, "url": f"{self.page_url}?{width}#stream/rules", "wait": 1500, "probe": probe(TOOLS, {"SIGN": "true" if width == 390 else "false"}), "shot": str(OUT / f"chromium-{width}-controls-tools.png")} for width, height in base.WIDTHS]
+        data = self.drive(steps, authenticator)
+        (OUT / "chromium-controls-tools.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
+        self.assertEqual(data["errors"], [])
+        before = [["deniedMcpServers", "blender", "true", False], ["deniedMcpServers", "claude.ai Google Drive", "true", False], ["enabledPlugins", "caveman@caveman", "true", False], ["switches", "enableArtifact", "true", False]]
+        staged = [["deniedMcpServers", "blender", "false", True], before[1], before[2], ["switches", "enableArtifact", "false", True]]
+        for (width, _), found in zip(base.WIDTHS, data["results"], strict=True):
+            with self.subTest(width=width):
+                self.assertNotIn("error", found, found)
+                self.assertEqual((found["before"], found["hidden"]), (before, True))
+                self.assertEqual(found["staged"], {"rows": staged, "apply": "Apply (2)", "hidden": False, "list": ["Block server blender", "Turn off Artifacts"]})
+                self.assertEqual((found["wide"], found["unlabelled"]), (False, 0))
+                if width != 390:
+                    self.assertEqual(found["discarded"], {"hidden": True, "rows": before})
+        signed = data["results"][-1]
+        self.assertTrue(any('"serverName": "blender"' in line for line in signed["added"]), signed["added"])
+        self.assertTrue(any('"enableArtifact": false' in line for line in signed["added"]), signed["added"])
+        self.assertEqual((signed["result"], signed["after"], signed["barAfter"], signed["secret"]), ("done", [[*row[:3], False] for row in staged], True, False), signed)
+        written = json.loads(self.settings.read_text(encoding="utf-8"))
+        self.assertEqual(written, {**ORIGINAL, "enabledPlugins": {"caveman@caveman": True}, "deniedMcpServers": [{"serverName": "blender"}], "enableArtifact": False})
+
     def test_chromium_names_a_group_and_signs_a_rule_for_it(self):
         authenticator = self.authenticator()
         steps = [{"width": 1366, "height": 768, "url": f"{self.page_url}#stream/rules", "wait": 1500, "probe": probe(GROUP_RULE, {}), "shot": str(OUT / "chromium-1366-firewall-group-rule.png")}]
@@ -288,7 +384,7 @@ class TestFirewallE2E(HubCase):
         self.assertEqual(data["errors"], [])
         found = data["results"][0]
         self.assertNotIn("error", found, found)
-        self.assertEqual((found["group"], found["members"], found["found"], found["hits"]), ("builders", "Skills, Stage", True, "0 unused"), found)
+        self.assertEqual((found["group"], found["members"], found["found"], found["hits"], found["sheet"]), ("builders", "Skills, Stage", True, "0 of the last 0 asks", False), found)
         stored = [rule for rule in self.httpd.hub.rules.listed() if rule["pattern"] == "make e2e"]
         self.assertEqual([(rule["agents"], rule["proof"]["payload"]["agents"]) for rule in stored], [(["s1", "s2"], ["s1", "s2"])] * 2)
         for rule in stored:

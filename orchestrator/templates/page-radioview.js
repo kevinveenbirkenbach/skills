@@ -1,12 +1,20 @@
   const STATION_TONES = {playing: "ok", loading: "info", reload: "info", blocked: "warn", error: "bad", due: "teal", stopped: "neutral", idle: "neutral", off: "neutral"};
   const NOTE_ID = /^[0-9a-f]{16}$/;
   const MODE_LABELS = {
-    auto: ["bi-volume-up", "Auto", "Auto: speech while the host CPU lies below the threshold, otherwise the noise burst"],
-    quiet: ["bi-soundwave", "Quiet", "Quiet: the noise burst only, never speech; MAYDAY, PAN-PAN and Sécurité still sound their procedure word"],
+    auto: ["bi-volume-up", "Auto", "Auto: speech while the host CPU lies below the threshold, otherwise the fallback; press Auto again to pick the fallback"],
+    quiet: ["bi-soundwave", "Quiet", "Quiet: the fallback, never speech; press Quiet again to pick it; MAYDAY, PAN-PAN and Sécurité still sound their procedure word"],
     silence: ["bi-volume-mute", "Silence", "Silence: no sound, bubbles and log only; MAYDAY, PAN-PAN and Sécurité still sound their procedure word"],
-    morse: ["bi-three-dots", "Morse", "Morse: every message keyed whole in Morse, in its sender's own pitch, at the hub's Morse speed; MAYDAY keys SOS"],
+    morse: ["bi-three-dots", "Morse", "Morse: every message keyed whole in Morse, in its sender's own pitch; press Morse again to set the speed; MAYDAY keys SOS"],
+    gibberlink: ["bi-robot", "Gibberlink", "Gibberlink: every message sent whole as ggwave data sound a machine can decode, in its sender's own protocol and stereo position; MAYDAY, PAN-PAN and Sécurité still sound their procedure word"],
   };
-  const radioParts = {bars: [], devices: [], logs: [], speaks: []};
+  const MODE_MENUS = {auto: () => fallbackPick(), quiet: () => fallbackPick(), morse: () => morseSpeed()};
+  const FALLBACK_LABELS = {
+    gibberlink: ["Gibberlink", "Where speech cannot play, send the rest as ggwave data sound"],
+    morse: ["Morse", "Where speech cannot play, key the whole message in Morse"],
+    burst: ["Hiss", "Where speech cannot play, play the short noise burst"],
+  };
+  const BELLS = {off: ["bi-bell-slash", "off"], tone: ["bi-bell", "tone only"], speak: ["bi-megaphone", "tone and read aloud"]};
+  const radioParts = {devices: [], logs: [], speaks: []};
   const liveParts = (kind) => radioParts[kind].filter((part) => part.root.isConnected);
 
   function voiceReplay(note) {
@@ -89,12 +97,12 @@
       mode.textContent = MODE_LABELS[radioSet.mode][1];
       cpu.textContent = gate.cpu === null ? "CPU ?" : `CPU ${Math.round(gate.cpu)} %`;
       cpu.dataset.open = String(gate.open);
-      cpu.title = `${gate.cpu === null ? "No host CPU sample of the last two minutes" : `Host CPU ${fixed(gate.cpu)} %`}, threshold: ${RadioSet.gateLabel(gate.threshold)}${gate.open ? "" : ", so the hub renders no new speech line and the radio plays the burst"}`;
+      cpu.title = `${gate.cpu === null ? "No host CPU sample of the last two minutes" : `Host CPU ${fixed(gate.cpu)} %`}, threshold: ${RadioSet.gateLabel(gate.threshold)}${gate.open ? "" : ", so the hub renders no new speech line and the radio plays the fallback"}`;
     }
   }
 
   function drawSpeaker() {
-    const now = speech.current && speech.current.who ? speech.current : null;
+    const now = speaker();
     for (const art of document.querySelectorAll(".avatar[data-face]")) {
       art.classList.toggle("speaking", Boolean(now && art.dataset.face === now.who));
     }
@@ -102,7 +110,7 @@
       const {caption} = part.face;
       caption.hidden = !now;
       caption.replaceChildren(...(now ? [
-        h("span", {class: "speaker-face"}, face(now.who, false)),
+        h("span", {class: "speaker-face"}, agentFace(now.who, false)),
         h("strong", {}, nameOf(now.who), h("span", {class: "caption-verb"}, " speaking")),
         h("span", {class: "caption-line", title: now.line}, now.line),
         iconBtn("bi-stop-fill", "Stop speaking", "btn small ghost", cancelSpeech),
@@ -125,14 +133,23 @@
     return {input, value, name, row: h("div", {class: "knob-row", title: hint}, name, input, value)};
   }
 
+  function radioCheck(tone, line) {
+    say({steps: [{kind: "speech", text: state.speech.sample}], voice: state.speech.operator, tone, cls: "newsletter", who: HUMAN, sent: true, line});
+  }
+
+  function testTone(id, label) {
+    play(id, loudness(id));
+    if (state.speech.tts && RadioSet.bell(radioSet, id) === "speak") {
+      radioCheck(id, `${label} test`);
+    }
+  }
+
   function toneKnob(id, label) {
-    const toggle = h("button", {type: "button", class: "btn small ghost icon-only knob-toggle", "aria-pressed": "false", ...named(`${label} tone`), on: {click: () => {
-      keepRadio({sounds: {...radioSet.sounds, [id]: {...radioSet.sounds[id], on: !radioSet.sounds[id].on}}});
-    }}});
+    const toggle = h("button", {type: "button", class: "btn small ghost icon-only knob-toggle", "aria-pressed": "false", ...named(`${label} tone`), on: {click: () => keepRadio(RadioSet.ring(radioSet, id))}});
     const level = knob(label, `${label}: tone volume; speech and the burst of these rows play at it`, {min: 0, max: 1, step: 0.05}, (volume) => {
       keepRadio({sounds: {...radioSet.sounds, [id]: {...radioSet.sounds[id], volume}}});
     });
-    const test = iconBtn("bi-play-fill", `Test ${label}`, "btn small ghost knob-test", () => play(id, loudness(id)), `Test: play the ${label} tone`);
+    const test = iconBtn("bi-play-fill", `Test ${label}`, "btn small ghost knob-test", () => testTone(id, label), `Test: play the ${label} tone, while it reads aloud also a spoken line`);
     level.row.prepend(toggle);
     level.row.append(test);
     return {id, toggle, level};
@@ -155,11 +172,54 @@
   function knobs() {
     const tones = SOUND_KINDS.map(([id, label]) => toneKnob(id, label));
     const squelch = knob("Squelch", "Squelch: scales every tone, the speech and the burst; 0 plays none", {min: 0, max: 1, step: 0.05}, (value) => keepRadio({squelch: value}));
+    squelch.row.append(iconBtn("bi-play-fill", "Test Squelch", "btn small ghost knob-test", () => say({steps: [{kind: "burst"}], voice: "", tone: "radio", cls: "post", who: HUMAN, sent: true, line: "squelch test"}), "Test: play the burst of a radio row, at the All radio volume times the squelch"));
     const threshold = knob("Threshold", "Speech threshold: the hub renders new speech only while the host CPU lies below it, always at 100 %, never at 0 %; your passkey signs each change", RadioSet.GATE, (value) => drawGate(threshold, value));
     threshold.input.addEventListener("change", (event) => setThreshold(Number(event.target.value)));
-    const check = iconBtn("bi-broadcast", "Radio check", "btn small ghost radio-check", () => say({steps: [{kind: "speech", text: state.speech.sample}], voice: state.speech.operator, tone: "direct", cls: "newsletter", who: HUMAN, sent: true, line: "radio check"}), "Radio check: hear the operator's voice once");
+    const check = iconBtn("bi-play-fill", "Radio check", "btn small ghost knob-test radio-check", () => radioCheck("direct", "radio check"), "Radio check: hear the operator's voice once at these settings");
     check.disabled = !state.speech.tts;
-    return {tones, squelch, threshold, check, rows: [...tones.map((tone) => tone.level.row), squelch.row, threshold.row]};
+    threshold.row.append(check);
+    return {tones, squelch, threshold, rows: [...tones.map((tone) => tone.level.row), squelch.row, threshold.row]};
+  }
+
+  function fallbackPick() {
+    return h("div", {class: "chips radio-fallback", role: "group", "aria-label": "Fallback", title: "Fallback: what plays in Auto above the threshold and in Quiet, kept in this browser"}, h("span", {class: "chips-label"}, "Fallback"),
+      RadioSet.FALLBACKS.map((id) => h("button", {type: "button", class: "chip", "aria-pressed": String(radioSet.fallback === id), ...named(FALLBACK_LABELS[id][0], FALLBACK_LABELS[id][1]), on: {click: () => keepRadio({fallback: id})}}, FALLBACK_LABELS[id][0])));
+  }
+
+  function pressMode(part, id) {
+    if (radioSet.mode === id && MODE_MENUS[id]) {
+      part.menuFor = part.menuFor === id ? "" : id;
+      drawModeMenu(part);
+      return;
+    }
+    part.menuFor = "";
+    keepRadio({mode: id});
+    context();
+  }
+
+  function drawModeMenu(part) {
+    const {menu, modes} = part.face;
+    if (part.menuFor !== radioSet.mode) {
+      part.menuFor = "";
+    }
+    for (const button of modes.querySelectorAll("button[data-mode]")) {
+      if (MODE_MENUS[button.dataset.mode]) {
+        button.setAttribute("aria-expanded", String(part.menuFor === button.dataset.mode));
+      }
+    }
+    const sig = JSON.stringify([part.menuFor, radioSet.fallback, settings.morse.wpm]);
+    if (sig !== part.menuSig) {
+      part.menuSig = sig;
+      menu.replaceChildren(...(part.menuFor ? [MODE_MENUS[part.menuFor]()] : []));
+      menu.hidden = !part.menuFor;
+    }
+  }
+
+  function redrawModeMenus() {
+    for (const part of liveParts("devices")) {
+      part.menuSig = "";
+      drawModeMenu(part);
+    }
   }
 
   function faceplate(part) {
@@ -169,53 +229,29 @@
     const caption = h("div", {class: "radio-caption", role: "status", "aria-live": "polite", hidden: true});
     const modes = h("div", {class: "segmented radio-modes", role: "group", "aria-label": "Mode"}, RadioSet.MODES.map((id) => {
       const [name, label, hint] = MODE_LABELS[id];
-      return h("button", {type: "button", "data-mode": id, "aria-pressed": "false", ...named(label, hint), on: {click: () => {
-        keepRadio({mode: id});
-        context();
-      }}}, icon(name), label);
+      return h("button", {type: "button", "data-mode": id, "aria-pressed": "false", ...named(label, hint), on: {click: () => pressMode(part, id)}},
+        icon(name), label, MODE_MENUS[id] ? h("span", {class: "mode-caret", "aria-hidden": "true"}, "▾") : null);
     }));
-    part.face = {lamp, cls, mode, cpu, caption, modes};
-    part.knobs = knobs();
+    const menu = h("div", {class: "radio-mode-menu", hidden: true});
+    Object.assign(part, {face: {lamp, cls, mode, cpu, caption, modes, menu}, menuFor: "", menuSig: "", knobs: knobs()});
     const display = h("div", {class: "radio-display", role: "group", "aria-label": "Display"}, lamp, cls, mode, cpu);
-    return h("div", {class: "radio-face", role: "group", "aria-label": "Radio set"}, display, caption, modes, part.knobs.check,
+    const bubbles = h("button", {type: "button", class: "btn small ghost icon-only radio-bubbles", "aria-pressed": String(settings.bubbles), "aria-controls": "bubbles",
+      ...named("Speech bubbles", "Speech bubbles: show each message as a bubble beside its speaker, on or off"), on: {click: toggleBubbles}}, icon("bi-chat-quote"));
+    const row = h("div", {class: "radio-mode-row"}, modes, h("span", {class: "mode-divider", "aria-hidden": "true"}), bubbles);
+    return h("div", {class: "radio-face", role: "group", "aria-label": "Radio set"}, display, caption, row, menu,
       h("div", {class: "radio-knobs", role: "group", "aria-label": "Knobs"}, part.knobs.rows));
-  }
-
-  function toggleGear(part) {
-    const open = part.box.hidden;
-    part.box.replaceChildren(...(open ? [radioFilters()] : []));
-    part.box.hidden = !open;
-    part.gear.setAttribute("aria-expanded", String(open));
-    window.requestAnimationFrame(refresh3d);
   }
 
   /**
    * @param {boolean} spot whether the bar heads the radio spot.
-   * @returns {object} the bar part: root, gear, its box and the Cancel mayday button.
+   * @returns {object} the bar part with its root.
    */
   function radioBar(spot) {
-    const part = {box: h("div", {class: "radio-gear", id: spot ? "radio-gear" : null, hidden: true})};
-    part.gear = iconBtn("bi-funnel", "Read aloud", "btn small ghost spot-toggle", () => toggleGear(part), "Read aloud: the classes and agents the radio sounds for");
-    part.gear.setAttribute("aria-expanded", "false");
-    if (spot) {
-      part.gear.setAttribute("aria-controls", "radio-gear");
-    }
-    const [, label, , hint] = actionOf("clear-mayday");
-    part.clear = iconBtn("bi-life-preserver", label, "btn small danger", () => confirmAct("clear-mayday", []), hint);
-    part.clear.disabled = !state.silence;
-    part.root = h("div", {class: "spot-bar", "data-star-slot": ""}, h("div", {class: "spot-head"}, spot ? h("h3", {class: "group-title"}, "Radio") : null, h("span", {class: "spacer"}), part.gear, part.clear), part.box);
-    radioParts.bars.push(part);
-    return part;
-  }
-
-  function drawBars() {
-    for (const part of liveParts("bars")) {
-      part.clear.disabled = !state.silence;
-    }
+    return {root: h("div", {class: "spot-bar"}, h("div", {class: "spot-head"}, spot ? h("h3", {class: "group-title"}, "Radio") : null, h("span", {class: "spacer"})))};
   }
 
   function cardHead(title, ...tools) {
-    return h("div", {class: "radio-card-head", "data-star-slot": ""}, h("h3", {class: "group-title"}, title), tools);
+    return h("div", {class: "radio-card-head"}, h("h3", {class: "group-title"}, title), tools);
   }
 
   function stationFold(part) {
@@ -230,7 +266,10 @@
     if (!fold.open) {
       return;
     }
-    const edge = fold.getBoundingClientRect();
+    const layer = fold.querySelector(".station-body");
+    const frame = layer.offsetParent || fold;
+    const outer = frame.getBoundingClientRect();
+    const edge = {top: outer.top + frame.clientTop, bottom: outer.top + frame.clientTop + frame.clientHeight};
     let [top, bottom] = [0, window.innerHeight];
     for (let node = fold.parentElement; node && node !== document.documentElement; node = node.parentElement) {
       const look = getComputedStyle(node);
@@ -241,13 +280,13 @@
     }
     const [above, below] = [Math.floor(edge.top - top), Math.floor(bottom - edge.bottom)];
     fold.style.removeProperty("--room");
-    const up = above >= fold.querySelector(".station-body").offsetHeight || above >= below;
+    const up = above >= layer.offsetHeight || above >= below;
     fold.dataset.side = up ? "up" : "down";
     fold.style.setProperty("--room", `${Math.max(0, up ? above : below)}px`);
   }
 
   function placeStations(event) {
-    for (const fold of document.querySelectorAll("details.radio-station[open]")) {
+    for (const fold of document.querySelectorAll("details:is(.radio-station, .radio-notify)[open]")) {
       if (!(event && event.target instanceof Node && fold.contains(event.target))) {
         placeStation(fold);
       }
@@ -257,14 +296,15 @@
   function deviceCard() {
     const part = {stationsSig: ""};
     const face = faceplate(part);
-    part.root = h("section", {class: "radio-card radio-device", "data-panel": "radio-device", "aria-label": "Device"}, cardHead("Device"), face, stationFold(part));
+    part.root = h("section", {class: "radio-card radio-device", "data-panel": "radio-device", "aria-label": "Device"}, cardHead("Device"), face,
+      h("div", {class: "radio-settings"}, notifyFold(part), stationFold(part)));
     radioParts.devices.push(part);
     return part;
   }
 
   function speakCard() {
-    const {form, recipient, text, channel} = composerForm();
-    const part = {recipient, text, channel, names: ""};
+    const {form, recipient, text, channel, mayday} = composerForm();
+    const part = {recipient, text, channel, mayday, names: ""};
     part.root = h("section", {class: "radio-card radio-speak", "data-panel": "radio-speak", "aria-label": "Speak"}, cardHead("Speak"), form);
     radioParts.speaks.push(part);
     return part;
@@ -274,35 +314,11 @@
     const names = agentNames();
     const sig = JSON.stringify(names);
     for (const part of liveParts("speaks")) {
+      drawMayday(part.mayday);
       if (sig !== part.names) {
         part.names = sig;
         const chosen = part.recipient.value;
         part.recipient.replaceChildren(...names.map((name) => h("option", {value: name, selected: name === chosen}, name)), ...(chosen && !names.includes(chosen) ? [h("option", {value: chosen, selected: true}, chosen)] : []));
-      }
-    }
-  }
-
-  function radioFilters() {
-    const chip = (label, pressed, hint, run, locked) => h("button", {type: "button", class: "chip", "aria-pressed": String(pressed), disabled: locked, ...named(label, hint), on: {click: run}}, label);
-    const classes = SPEECH_CLASSES.map(([id, label]) => chip(label, radioSet.classes.includes(id), id === "mayday" ? "MAYDAY always sounds" : `Read ${label} aloud`, () => {
-      keepRadio({classes: radioSet.classes.includes(id) ? radioSet.classes.filter((name) => name !== id) : [...radioSet.classes, id]});
-      redrawFilters();
-    }, id === "mayday"));
-    const agents = Object.entries(people()).sort(([, a], [, b]) => a.now.localeCompare(b.now)).map(([key, entry]) => chip(entry.now, !radioSet.muted.includes(key), `Read ${entry.now} aloud`, () => {
-      keepRadio({muted: radioSet.muted.includes(key) ? radioSet.muted.filter((name) => name !== key) : [...radioSet.muted, key]});
-      redrawFilters();
-    }, false));
-    return h("div", {class: "radio-read", "aria-label": "Read aloud"},
-      h("p", {class: "muted"}, state.speech.tts ? "The radio sounds for these classes and agents, each speaker with its own voice; MAYDAY always sounds." : `The hub speaks no line: ${state.speech.tts_off}. The burst and the procedure words stand in.`),
-      h("div", {class: "chips", role: "group", "aria-label": "Classes"}, classes),
-      agents.length ? h("div", {class: "chips", role: "group", "aria-label": "Agents"}, agents) : null,
-      morseSpeed());
-  }
-
-  function redrawFilters() {
-    for (const part of liveParts("bars")) {
-      if (!part.box.hidden) {
-        part.box.replaceChildren(radioFilters());
       }
     }
   }
@@ -312,12 +328,15 @@
       for (const button of part.face.modes.querySelectorAll("button[data-mode]")) {
         button.setAttribute("aria-pressed", String(button.dataset.mode === radioSet.mode));
       }
+      drawModeMenu(part);
       const {tones, squelch, threshold} = part.knobs;
       for (const {id, toggle, level} of tones) {
         const sound = radioSet.sounds[id];
-        toggle.setAttribute("aria-pressed", String(sound.on));
-        toggle.replaceChildren(icon(sound.on ? "bi-bell" : "bi-bell-slash"));
-        toggle.title = `${toggle.getAttribute("aria-label")}: ${sound.on ? "on, a press mutes it" : "off, a press turns it on"}`;
+        const bell = RadioSet.bell(radioSet, id);
+        toggle.setAttribute("aria-pressed", String(bell !== "off"));
+        toggle.dataset.bell = bell;
+        toggle.replaceChildren(icon(BELLS[bell][0]));
+        toggle.title = `${toggle.getAttribute("aria-label")}: ${BELLS[bell][1]}; each press moves on: ${RadioSet.SPOKEN[id].length ? "off, tone, read aloud" : "off, tone"}`;
         level.input.value = String(sound.volume);
         level.value.textContent = sound.volume.toFixed(2);
       }
@@ -333,8 +352,8 @@
   function drawRadio() {
     drawRadioSet();
     drawStations();
+    drawNotify();
     drawSpeak();
-    drawBars();
   }
 
   /**
@@ -359,7 +378,6 @@
     const made = body ? [body.bar.root, body.grid] : {"radio-device": deviceCard, "radio-speak": speakCard, "radio-log": historyCard}[id]().root;
     const root = h("div", {class: `radio-home radio-home-${id}`}, made);
     root.querySelectorAll("[data-panel]").forEach((node) => node.removeAttribute("data-panel"));
-    root.querySelectorAll("[data-star-slot]").forEach((node) => node.removeAttribute("data-star-slot"));
     window.setTimeout(drawRadio, 0);
     return root;
   }

@@ -1,8 +1,10 @@
   const HOME_PATH = "home.pins";
+  const ZOOM_PATH = "home.zoom";
+  const ZOOM_KEYS = {"+": 1, "=": 1, "-": -1, "0": 0};
   const HOME_FETCH = 3000;
   const HOME_MESSAGE = 30000;
   const HOME_MARKS = [['section[aria-label="Recently sent"]', "radio-log"]];
-  const homeView = {dom: null, pins: [], tiles: new Map(), hosts: new Map(), messages: new Map(), drag: null, mark: () => null, touched: false, fetched: {}};
+  const homeView = {dom: null, pins: [], tiles: new Map(), hosts: new Map(), heads: new Map(), messages: new Map(), drag: null, mark: () => null, touched: false, fetched: {}};
   const homeStore = Panels.store(typeof ViewStore === "object" && ViewStore ? ViewStore : Panels.memory(), HOME_PATH);
   const homePins = () => homeView.pins;
   const homeIndex = (key) => homePins().findIndex((pin) => Panels.keyOf(pin) === key);
@@ -135,7 +137,7 @@
     const tasks = node ? node.tasks : [];
     const claims = node ? node.claims : [];
     return h("div", {class: "home-agent"},
-      h("div", {class: "who"}, face(key, true), person(nameOf(key)), presenceMark(key, true)),
+      h("div", {class: "who"}, agentLink(key, true), presenceMark(key, true)),
       h("p", {class: "muted"}, claims.length ? `Offices: ${claims.map((claim) => claim.office).join(", ")}` : "No office"),
       tasks.length ? h("ul", {class: "mini"}, tasks.map((task) => h("li", {}, h("div", {class: "row"}, h("code", {}, task.task), status(task.status)), h("span", {}, dash(task.title)))))
         : h("p", {class: "muted"}, "No open tasks."));
@@ -144,6 +146,12 @@
   function homeTask(id) {
     const row = state.tasks.find((entry) => entry.task === id);
     return row ? h("ol", {class: "task-list"}, taskItem(row, etaOf().get(row.task))) : null;
+  }
+
+  function homeBoard() {
+    const board = kanbanBoard(shownTasks());
+    homeView.heads.set("tasks/board", kanban.bar);
+    return board;
   }
 
   function homeTaskList() {
@@ -167,7 +175,7 @@
   Panels.panel("artifacts/swimlane", "Artifacts: Swimlane", () => homeArt("swimlane"));
   Panels.panel("artifacts/3d", "Artifacts: 3D", () => homeTree(() => home3d("artifacts")), "3d");
   Panels.panel("tasks/list", "Tasks: list", homeTaskList);
-  Panels.panel("tasks/board", "Tasks: kanban", () => kanbanBoard(shownTasks()));
+  Panels.panel("tasks/board", "Tasks: kanban", homeBoard);
   Panels.panel("tasks/rasci", "Tasks: RASCI", () => taskMatrix(shownTasks()));
   Panels.panel("tasks/gantt", "Tasks: Gantt", () => ganttChart(shownTasks()));
   Panels.panel("tasks/burn", "Tasks: burndown and burnup", () => burnChart(state.tasks, shownTasks()));
@@ -180,6 +188,11 @@
   Panels.panel("artifacts/tree", "Artifacts: tree", () => homeTree(() => h("div", {class: "repos"}, treeCards("", true).nodes)));
   Panels.panel("agents/order", "Agents: priority", homeOrder);
   Panels.panel("tasks/operator", "Tasks: Waits on Operator", homeInbox);
+  Panels.panel("tasks/match", "Tasks: Match", () => homeMatch(), "", [6, 8]);
+  Panels.panel("resources-accounts", "Resources: accounts", () => homeAccounts(), "", [12, 5]);
+  Panels.panel("stream/schedules", "Controls: schedules", () => schedulesContent(), "", [12, 6]);
+  Panels.panel("stream/queue", "Controls: queue", () => homeQueue(), "", [12, 6]);
+  Panels.panel("resources-usage", "Resources: usage", () => homeUsage(), "", [12, 6]);
   Panels.item("metric", (id, view) => metricTitle(view), (size, id, view) => homeMetric(id, view));
   Panels.capture("resources-hardware", () => resourcePin("hardware"));
   Panels.capture("resources-tokens", () => resourcePin("tokens"));
@@ -192,14 +205,14 @@
 
   function homeOrder() {
     const order = state.agent_order;
-    return order.length ? h("ol", {class: "order-list home-order"}, order.map((name, index) => h("li", {"data-name": name}, h("span", {class: "rank"}, `${index + 1}.`), face(name, false), person(name))))
+    return order.length ? h("ol", {class: "order-list home-order"}, order.map((name, index) => h("li", {"data-name": name}, h("span", {class: "rank"}, `${index + 1}.`), agentLink(name))))
       : h("p", {class: "muted"}, "No agent with an office or an open task.");
   }
 
   function homeInbox() {
     const items = visibleInbox();
     return items.length ? h("ol", {class: "home-inbox"}, items.map((item) => h("li", {class: `k-${item.kind}`, "data-wait": keyOf(item)},
-      h("div", {class: "msg-meta"}, when(item.ts), pill(ITEM_LABELS[item.kind], KIND_TONES[item.kind]), item.agent ? [face(item.agent, false), person(item.agent)] : null),
+      h("div", {class: "msg-meta"}, when(item.ts), pill(ITEM_LABELS[item.kind], KIND_TONES[item.kind]), item.agent ? agentLink(item.agent) : null),
       inboxHeadline(item),
       h("div", {class: "item-actions line-actions"}, actionsFor(item))))) : emptyState("All done", "Nothing is waiting for you right now.");
   }
@@ -465,11 +478,40 @@
 
   function homeKeys(event, key) {
     const steps = {ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1};
-    if (event.target !== event.currentTarget || !Object.hasOwn(steps, event.key) || event.altKey || event.ctrlKey || event.metaKey) {
+    if (event.target !== event.currentTarget || event.altKey || event.ctrlKey || event.metaKey) {
+      return;
+    }
+    if (Object.hasOwn(ZOOM_KEYS, event.key)) {
+      event.preventDefault();
+      event.stopPropagation();
+      homeZoomBy(key, ZOOM_KEYS[event.key]);
+    } else if (Object.hasOwn(steps, event.key)) {
+      event.preventDefault();
+      homeSave((pins) => Panels.moveKey(pins, key, steps[event.key]));
+    }
+  }
+
+  const homeZoom = (key) => ViewStore.get(ZOOM_PATH)[key] || Panels.ZOOM.base;
+
+  function homeZoomBy(key, step) {
+    ViewStore.update(ZOOM_PATH, (zooms) => Panels.zoomBy(zooms, key, step));
+  }
+
+  function homeWheel(event, key) {
+    if (!event.ctrlKey || !event.deltaY) {
       return;
     }
     event.preventDefault();
-    homeSave((pins) => Panels.moveKey(pins, key, steps[event.key]));
+    homeZoomBy(key, event.deltaY < 0 ? 1 : -1);
+  }
+
+  function paintZoom(tile) {
+    const zoom = homeZoom(tile.dataset.pin);
+    const body = tile.querySelector(".home-body");
+    if (body.dataset.zoom !== String(zoom)) {
+      body.dataset.zoom = String(zoom);
+      body.style.setProperty("--zoom", String(zoom / 100));
+    }
   }
 
   function homeSizeKeys(event, key) {
@@ -500,6 +542,7 @@
     grip.addEventListener("pointerdown", (event) => homeGrab(event, key, "move"));
     handle.addEventListener("pointerdown", (event) => homeGrab(event, key, "size"));
     handle.addEventListener("keydown", (event) => homeSizeKeys(event, key));
+    body.addEventListener("wheel", (event) => homeWheel(event, key), {passive: false});
     homeView.tiles.set(key, tile);
     return tile;
   }
@@ -511,6 +554,55 @@
       open.setAttribute("title", `Open: show ${name} in full view`);
     } else {
       open.removeAttribute("href");
+    }
+  }
+
+  /**
+   * @param {Element} tile the Home tile.
+   * @param {Element|null} slot the controls its panel hands the tile head (homeView.heads), shown between the title and
+   * the open link; null takes the previous ones out.
+   */
+  function homeHeadSlot(tile, slot) {
+    const old = tile.querySelector(".home-head > .home-slot");
+    if (old === slot) {
+      return;
+    }
+    if (old) {
+      old.remove();
+    }
+    if (slot) {
+      slot.classList.add("home-slot");
+      tile.querySelector(".home-open").before(slot);
+    }
+  }
+
+  const HOME_DOMINANT = 0.75;
+  const boxed = (look) => parseFloat(look.borderTopWidth) > 0 || look.backgroundColor !== "rgba(0, 0, 0, 0)" || look.backgroundImage !== "none";
+  const areaOf = (node) => node.offsetWidth * node.offsetHeight;
+
+  /**
+   * @param {Element} body a tile's .home-body.
+   * Walks down from the body's content through the child that covers at least HOME_DOMINANT of its parent's area, or
+   * into the one box of a wrapper that holds only it and .legend rows (Gantt, RASCI); the first box on that path
+   * (border, background) becomes .home-flat and fills the body, the wrappers above it .home-chain.
+   */
+  function homeFlatten(body) {
+    if (!body.isConnected) {
+      return;
+    }
+    body.querySelectorAll(".home-flat, .home-chain").forEach((node) => node.classList.remove("home-flat", "home-chain"));
+    const chain = [];
+    for (let node = body.firstElementChild; node;) {
+      if (boxed(getComputedStyle(node))) {
+        chain.forEach((wrapper) => wrapper.classList.add("home-chain"));
+        node.classList.add("home-flat");
+        return;
+      }
+      chain.push(node);
+      const biggest = [...node.children].reduce((best, child) => (!best || areaOf(child) > areaOf(best) ? child : best), null);
+      const boxes = [...node.children].filter((child) => boxed(getComputedStyle(child)));
+      const legended = boxes.length === 1 && [...node.children].every((child) => child === boxes[0] || child.matches(".legend"));
+      node = legended ? boxes[0] : biggest && areaOf(biggest) >= HOME_DOMINANT * areaOf(node) ? biggest : null;
     }
   }
 
@@ -534,11 +626,14 @@
     homeSpan(tile, pin);
     tile.querySelector(".home-title").textContent = name;
     homeOpenLink(tile.querySelector(".home-open"), content ? homeLink(pin) : null, name);
+    homeHeadSlot(tile, content ? homeView.heads.get(pin.id) : null);
     const body = tile.querySelector(".home-body");
     const shown = content || homeGone(pin, key);
     if (body.childNodes.length !== 1 || body.firstChild !== shown) {
       body.replaceChildren(shown);
+      window.requestAnimationFrame(() => homeFlatten(body));
     }
+    paintZoom(tile);
   }
 
   function drawHome() {
@@ -554,7 +649,7 @@
     const keys = new Set(pins.map(Panels.keyOf));
     for (const [key, tile] of homeView.tiles) {
       if (!keys.has(key)) {
-        tile.remove();
+        vanish(tile);
         homeView.tiles.delete(key);
       }
     }
@@ -593,7 +688,8 @@
       drawHome();
       homeView.mark();
     });
-    homeView.mark = Panels.decorate(document.body, {pinned: (kind, id) => Panels.has(homePins(), kind, id), press: homePress, marks: HOME_MARKS});
+    ViewStore.on(ZOOM_PATH, () => drawHome());
+    homeView.mark = Panels.decorate(document.body, HOME_MARKS);
     window.addEventListener("pointermove", homeDragMove);
     window.addEventListener("pointerup", homeDragEnd);
     window.addEventListener("pointercancel", homeDragEnd);

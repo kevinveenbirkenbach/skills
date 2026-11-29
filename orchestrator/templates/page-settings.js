@@ -13,6 +13,9 @@
     drawSky();
     syncMusic();
     syncRadio();
+    drawNotify();
+    drawAgentSettings();
+    drawLog();
     musicButton();
     syncBubbles();
     syncChannels(before);
@@ -66,7 +69,7 @@
       h("div", {class: "days"}, days.map((box, index) => h("label", {class: "check"}, box, WEEKDAYS[index])), h("label", {class: "check"}, on, "active"), h("span", {class: "spacer"}),
         btn("Remove", "btn small danger", () => {
           rows.splice(rows.indexOf(entry), 1);
-          entry.row.remove();
+          vanish(entry.row);
         })));
     rows.push(entry);
     list.append(entry.row);
@@ -128,7 +131,8 @@
     judge();
     const musicOn = h("input", {type: "checkbox", checked: settings.music.on});
     const volume = h("input", {type: "range", min: 0, max: 1, step: 0.05, value: settings.music.volume, "aria-label": "Overall volume"});
-    const channels = Object.fromEntries(CHANNEL_CHOICES.map(([id]) => [id, h("input", {type: "checkbox", name: `channel-${id}`, checked: settings.channels[id]})]));
+    const undo = undoDial(settings.undo, "Undo window in seconds");
+    const hookWait = h("input", {class: "field hook-wait", type: "number", min: 1, max: 60, step: 1, value: settings.hook.wait, required: true, "aria-label": "Hook wait in minutes"});
     const form = h("form", {class: "settings"},
       ambience(),
       h("section", {}, h("h3", {}, "Location"), h("p", {class: "muted"}, "Sun, moon and stars stand where you see them from here, looking south; under 🔭 Sky (key h) you turn the view. Decimal degrees, north and east positive."),
@@ -136,8 +140,9 @@
       h("section", {}, h("h3", {}, "Appearance"), h("label", {}, "Colors", theme), custom, verdict),
       h("section", {}, h("h3", {}, "Music"), h("p", {class: "muted"}, "Generative ambient music, made offline: calm with an empty inbox, a little tenser when something waits, quieter under messages."),
         h("div", {class: "grid"}, h("label", {class: "check"}, musicOn, "Music on"), h("label", {}, "Overall volume (music and radio)", volume))),
-      h("section", {}, h("h3", {}, "Notifications"), h("p", {class: "muted"}, "Each channel switches one way the hub tells you about something new. Which kinds sound and which classes are read aloud, the mode, squelch, speech threshold and stations sit in the radio panel behind the radio button in the header."),
-        h("fieldset", {class: "grid channels"}, h("legend", {}, "Notification channels"), CHANNEL_CHOICES.map(([id, label]) => h("label", {class: "check"}, channels[id], label)))),
+      h("section", {class: "undo-window"}, h("h3", {}, "Undo window"), h("p", {class: "muted"}, "Seconds between a passkey signature and the moment it takes effect, to undo it; 0 takes effect at once. Drag the hand, click a tick, or use the arrows (1 s) and Page Up / Down (5 s)."), undo.root),
+      h("section", {class: "hook-wait-section"}, h("h3", {}, "Claude dialogs"), h("p", {class: "muted"}, "Minutes the permission hook waits for your answer here while Claude shows the same dialog, 1 to 60; whichever side answers first wins, and an answer in Claude closes the card at once. After the wait the card reads \"open in Claude\" until Claude answers it. Takes effect after make orchestrator-hook and a restart of the Claude sessions."),
+        h("label", {}, "Hook wait in minutes", hookWait)),
       passkeySection(),
       h("div", {class: "sheet-foot"}, h("span", {class: "spacer"}), btn("Cancel", "btn ghost", closeSheet), h("button", {type: "submit", class: "btn primary"}, "Save")));
     form.addEventListener("submit", async (event) => {
@@ -149,7 +154,9 @@
         theme: theme.value,
         colors: Object.fromEntries(COLOR_FIELDS.map(([id]) => [id, colors[id].value])),
         music: {on: musicOn.checked, volume: Number(volume.value)},
-        channels: Object.fromEntries(CHANNEL_CHOICES.map(([id]) => [id, channels[id].checked])),
+        channels: settings.channels,
+        popups: settings.popups,
+        agents: settings.agents,
         streams: settings.streams,
         speech: settings.speech,
         morse: settings.morse,
@@ -158,6 +165,9 @@
         trend: settings.trend,
         bubbles: settings.bubbles,
         rates: settings.rates,
+        undo: undo.value(),
+        match: settings.match,
+        hook: {wait: Number(hookWait.value)},
       };
       if (await saveSettings(next)) {
         closeSheet();

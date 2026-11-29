@@ -7,6 +7,7 @@ import subprocess
 import sys
 import time
 import unittest
+from pathlib import Path
 from unittest import mock
 
 import hub_support
@@ -106,22 +107,54 @@ class TestHubExecutors(HubCase):
         self.approvers.unlink()
         job = {"task": "operator/greet", "command": command, "directory": str(self.outside), "proof": proof}
         self.assertIn("no key is pinned", runner.refusal(job, self.trust("other"), time.time()))
-        reports = []
-        self.assertEqual(runner.execute({"command": "exit 3", "directory": str(self.outside)}, reports.append), 3)
+        reports, host = [], runner.Host(shell=str(self.shell), operator=None, council=None, marker=self.state / runner.MARKER)
+        self.assertEqual(runner.execute({"command": "exit 3", "directory": str(self.outside)}, host, reports.append), 3)
         self.assertEqual(reports[-1], {"output": "", "code": 3, "refused": False})
+        self.assertEqual(runner.execute({"command": "true", "directory": str(self.outside)}, host, reports.append), 0)
+        self.assertEqual(reports[-1], {"output": "", "code": 0, "refused": False, "checked": None})
+        self.assertEqual(runner.execute({"command": "true", "directory": str(self.outside)}, host._replace(shell=str(self.outside)), reports.append), 127)
+
+    def test_the_runner_keeps_a_row_open_whose_check_fails_on_the_host_after_exit_0(self):
+        command = "echo pushed"
+        register = {"operator/push": {"title": command, "workdir": str(self.outside), "description": "push", "check": f"absent:{self.outside}", "status": "queued", "roles": {}}}
+        self.write_council({"rasci.json": register})
+        digest = hashlib.sha256(command.encode()).hexdigest()
+        signer = self.pin()
+        push = [self.entry("operator", "operator/push", "", digest)]
+        with mock.patch.object(batches, "UNDO", 0.05):
+            self.assertEqual(self.approve(push, self.signed(push, signer))[0], 202)
+            self.settle(lambda: self.runner_jobs() != [])
+        self.run_runner()
+        job = self.snapshot()["jobs"][-1]
+        self.assertEqual((job["status"], job["code"], job["output"]), ("done", 0, "pushed\n"))
+        self.assertEqual(self.scripts.calls[-1], (skill_scripts.OPERATOR_SCRIPT, ["ran", "push", f"--command={command}", f"--dir={self.outside}", "--check-failed"]))
+        host = runner.Host(shell=str(self.shell), operator=hub_support.OPERATOR, council=self.council, marker=self.state / runner.MARKER)
+        self.assertIs(runner.checked({"task": "operator/push"}, host), False)
+        self.assertIsNone(runner.checked({"task": "operator/missing"}, host))
+        self.assertIsNone(runner.checked({"task": "operator/push"}, host._replace(shell=str(self.outside / "no-shell"))))
+        marking = self.outside / "marking-shell"
+        marking.write_text('#!/bin/sh\ntouch "$0.ran"\n', encoding="utf-8")
+        marking.chmod(0o700)
+        for task in ("operator/x\\'\"; id #", "operator/Push", "review/push", "push", None):
+            with self.subTest(task=task):
+                self.assertIsNone(runner.checked({"task": task}, host._replace(shell=str(marking))))
+        self.assertFalse(marking.with_name("marking-shell.ran").exists())
+        self.write_council({"rasci.json": {"operator/push": {**register["operator/push"], "check": "manual"}}})
+        self.assertIs(runner.checked({"task": "operator/push"}, host), True)
 
     def test_the_runner_closes_the_output_pipe_on_every_path(self):
         popen, spawned = subprocess.Popen, []
         job = {"command": "echo hi; sleep 0.3", "directory": str(self.outside)}
+        host = runner.Host(shell=str(self.shell), operator=None, council=None, marker=self.state / runner.MARKER)
 
         def spawn(*args: object, **kwargs: object) -> subprocess.Popen:
             spawned.append(popen(*args, **kwargs))
             return spawned[-1]
 
         with mock.patch.object(subprocess, "Popen", spawn), mock.patch.object(runner, "BEAT", 0.05):
-            self.assertEqual(runner.execute(job, [].append), 0)
+            self.assertEqual(runner.execute(job, host, [].append), 0)
             self.assertTrue(spawned[0].stdout.closed)
-            self.assertRaises(RuntimeError, runner.execute, job, mock.Mock(side_effect=RuntimeError("the hub is gone")))
+            self.assertRaises(RuntimeError, runner.execute, job, host, mock.Mock(side_effect=RuntimeError("the hub is gone")))
         self.settle(lambda: spawned[1].stdout.closed)
         self.assertEqual(spawned[1].wait(10), 0)
 
@@ -183,7 +216,7 @@ class TestHubExecutors(HubCase):
             outside = self.create_ask({**ASK, "cwd": "/elsewhere"})
             cargo = self.create_ask({**ASK, "command": "cargo build"})
             green = self.request("feat: auto", "")
-            red = self.tool("review_request", {**self.arguments("feat: red", "", self.page("red.html", PAGE)), "gate": "fail"})["structuredContent"]["id"]
+            red = self.tool("review_request", {**self.arguments("feat: red", "", self.page("red.html", PAGE)), **self.branched("feature/red"), "gate": "fail"})["structuredContent"]["id"]
             chosen = self.decision("Wait")
             plain = self.decision("")
             self.settle(lambda: self.ask_status(matched, "0") == "allowed")
@@ -214,7 +247,7 @@ class TestHubExecutors(HubCase):
         self.assertFalse(rules.rule_matches({**stored, "proof": None}, "ask", subject, now))
         self.assertFalse(rules.rule_matches(stored, "ask", subject, stored["proof"]["payload"]["expires"] + 1))
 
-    def test_the_commit_check_verifies_the_staged_tree_before_a_commit(self):
+    def staged_review(self) -> tuple[Path, str, str]:
         repo = self.outside / "repo"
         repo.mkdir()
         self.git(repo, "init", "--quiet", "--initial-branch", "feature/x")
@@ -224,20 +257,29 @@ class TestHubExecutors(HubCase):
         common = self.git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir").strip()
         top = self.git(repo, "rev-parse", "--show-toplevel").strip()
         arguments = {**self.arguments("feat: signed", "", self.page("signed.html", PAGE)), "repo": common, "worktree": top, "tree": tree}
-        review_id = self.tool("review_request", arguments)["structuredContent"]["id"]
+        return repo, self.tool("review_request", arguments)["structuredContent"]["id"], tree
 
-        def verify(gate: str) -> subprocess.CompletedProcess:
-            argv = ["verify", "--port", str(self.port), "--approvers", str(self.approvers), "--replay", str(self.replay / "commit.json"), "--review", review_id, "--gate", gate]
-            return subprocess.run([sys.executable, str(APPROVAL), *argv], cwd=repo, env={**os.environ, **GIT_ENV}, capture_output=True, text=True, timeout=60, check=False)
-
-        done = verify("pass")
-        self.assertEqual(done.returncode, 1, done.stdout)
-        self.assertIn("the review is pending", done.stderr)
+    def approve_review(self, review_id: str) -> None:
         signer = self.pin()
         entries = [self.entry("review", review_id, "", "")]
         with mock.patch.object(batches, "UNDO", 0.05):
             self.assertEqual(self.approve(entries, self.signed(entries, signer))[0], 202)
             self.settle(lambda: self.status(review_id) == "approved")
+
+    def verify(self, repo: Path, review_id: str, *extra: str) -> subprocess.CompletedProcess:
+        argv = ["verify", "--port", str(self.port), "--approvers", str(self.approvers), "--review", review_id, *extra]
+        return subprocess.run([sys.executable, str(APPROVAL), *argv], cwd=repo, env={**os.environ, **GIT_ENV}, capture_output=True, text=True, timeout=60, check=False)
+
+    def test_the_commit_check_verifies_the_staged_tree_before_a_commit(self):
+        repo, review_id, tree = self.staged_review()
+
+        def verify(gate: str) -> subprocess.CompletedProcess:
+            return self.verify(repo, review_id, "--replay", str(self.replay / "commit.json"), "--gate", gate)
+
+        done = verify("pass")
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn("the review is pending", done.stderr)
+        self.approve_review(review_id)
         (repo / "a.txt").write_text("two\n", encoding="utf-8")
         self.git(repo, "add", "a.txt")
         done = verify("pass")
@@ -251,6 +293,29 @@ class TestHubExecutors(HubCase):
         done = verify("pass")
         self.assertEqual(done.returncode, 1, done.stdout)
         self.assertIn("already used", done.stderr)
+
+    def test_a_sandboxed_agent_verifies_the_record_the_mcp_tool_answered(self):
+        repo, review_id, tree = self.staged_review()
+        record = self.outside / "record.json"
+        replay = ("--replay", str(self.replay / "record.json"), "--gate", "pass", "--record", str(record))
+        self.assertIsNone(self.tool("review_status", {"id": review_id})["structuredContent"]["proof"])
+        self.approve_review(review_id)
+        answered = self.tool("review_wait", {"id": review_id, "timeout_seconds": 1})["structuredContent"]
+        self.assertEqual((answered["status"], answered["tree"]), ("approved", tree))
+        for content, reason in (
+            ("{not json", "cannot be read as JSON"),
+            (json.dumps({**answered, "id": "0" * 16}), f"is not review {review_id}"),
+            (json.dumps({**answered, "proof": None}), "no signature"),
+        ):
+            with self.subTest(reason=reason):
+                record.write_text(content, encoding="utf-8")
+                done = self.verify(repo, review_id, *replay)
+                self.assertEqual(done.returncode, 1, done.stdout)
+                self.assertIn(reason, done.stderr)
+        record.write_text(json.dumps(answered), encoding="utf-8")
+        done = self.verify(repo, review_id, *replay)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn(f"tree {tree} on feature/x", done.stdout)
 
 
 if __name__ == "__main__":

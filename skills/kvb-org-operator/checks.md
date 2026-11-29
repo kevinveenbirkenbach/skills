@@ -20,3 +20,10 @@ is a defect. A decision, a browser or hardware step, or anything else
 without a shell command takes `decision`, its question or instruction as
 `--command`. Other kinds, relative paths and shell
 metacharacters exit 2.
+
+A `decision` row carries two to four answers, as an `AskUserQuestion`
+offers, each as `--option "<label>=<what it means>"`, and your pick as
+`--recommended`; an instruction step offers `Done=` and `Blocked=`. The hub
+shows them as a numbered dialog with a one-line Other answer, and the answer
+reaches the row's A as a passkey-signed call `Decision <task>` /
+`Answer: <answer>` to check with `operator_message` before acting.

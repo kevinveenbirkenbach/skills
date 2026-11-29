@@ -44,7 +44,7 @@
     }
     radioStatus(kind, label, note);
     if (told) {
-      told.box.remove();
+      vanish(told.box);
     }
     const stream = settings.streams[radio.index];
     const box = toast(`Radio ${kind === "blocked" ? "blocked" : "silent"}: ${stream ? stream.name : radio.url}`, [note], false);
@@ -53,7 +53,7 @@
 
   function redirectNote(stream) {
     if (stream && stream.via === null) {
-      return "The server has not resolved this station's redirect yet; saving after ten minutes tries again.";
+      return "The hub has not resolved this station's redirect yet; it tries again every ten minutes by itself, the hub log names why it failed.";
     }
     const released = stream ? stream.via : [];
     const unloaded = released.filter((origin) => !pageMedia.has(origin));
@@ -94,7 +94,9 @@
     const stream = index < 0 ? null : settings.streams[index];
     const url = stream ? stream.url : "";
     if (url === radio.url && !radio.waiting) {
-      drawStations();
+      if (!document.hidden) {
+        drawStations();
+      }
       return;
     }
     const missing = stream ? Ambience.stationOrigins(stream).filter((origin) => !pageMedia.has(origin)) : [];

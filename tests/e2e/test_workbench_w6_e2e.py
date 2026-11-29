@@ -30,7 +30,7 @@ EARLY = 0.1
 LATE = 2.0
 VIEWS = {1920: "agents/orbit", 1366: "stream/radio", 390: "agents/hierarchy"}
 SECOND_FROM = {1920: "Skills", 1366: "Skills", 390: "Docs"}
-SECOND_ANCHORED = {1920: True, 1366: False, 390: False}
+SECOND_ANCHORED = {1920: True, 1366: True, 390: False}
 CALM = [{"name": "prefers-reduced-motion", "value": "reduce"}]
 FADE_MS = 400
 FADE_SLACK = 50
@@ -51,7 +51,7 @@ READ = """
   const speaking = () => live().find((node) => node.dataset.state === "speaking") || null;
   const waiting = () => live().find((node) => node.dataset.state === "waiting") || null;
   const visible = (box) => box.width > 0 && box.height > 0 && box.right > 0 && box.bottom > 0 && box.left < innerWidth && box.top < innerHeight;
-  const face = (who) => [...document.querySelectorAll(`[data-face="${CSS.escape(who)}"]`)].map((node) => node.getBoundingClientRect()).find(visible) || null;
+  const face = (who) => [...document.querySelectorAll(`[data-face="${CSS.escape(who)}"]:not(#bubbles *)`)].map((node) => node.getBoundingClientRect()).find(visible) || null;
   const read = (node) => {
     if (!node) {
       return null;
@@ -108,6 +108,10 @@ BUBBLES_ON = """(async () => {@HELPERS@@READ@
       });
     }
   }).observe(layer, {subtree: true, childList: true, attributes: true, attributeFilter: ["class", "data-state", "data-words", "data-read"]});
+  const speaker = [...document.querySelectorAll('[data-face="@FACE@"]')].find((node) => node.getClientRects().length > 0);
+  if (speaker && !visible(speaker.getBoundingClientRect())) {
+    speaker.scrollIntoView({block: "center", inline: "center"});
+  }
   toggle.click();
   const on = Boolean(await until(() => toggle.getAttribute("aria-pressed") === "true" && !layer.hidden, 8000));
   await cue("@CUE@");
@@ -125,7 +129,7 @@ BUBBLES_GROW = """(async () => {@HELPERS@@READ@
   let grown = null;
   if (left) {
     await Promise.all((speaking() ? speaking().getAnimations() : []).map((animation) => animation.finished.catch(() => null)));
-    grown = read(speaking());
+    grown = read(await until(speaking, 4000));
     await until(() => mine().some((entry) => entry.removed), 4000);
     await until(() => (window.e2eFades || []).some((entry) => entry.who === who && entry.removed !== null && entry.reference !== null), 2000);
   }
@@ -217,6 +221,10 @@ def probe(template: str, cue: str = CUE) -> str:
     return template.replace("@HELPERS@", base.HELPERS).replace("@READ@", READ).replace("@UNLABELLED@", base.UNLABELLED).replace("@CUE@", cue).replace("@FADE@", str(FADE_MS))
 
 
+def spoken(cue: str, face: str) -> str:
+    return probe(BUBBLES_ON, cue).replace("@FACE@", face)
+
+
 def quiet(found: dict) -> dict:
     violations = found["violations"]
     return {**found, "violations": None if violations is None else [seen for seen in violations if not seen.endswith("/favicon.ico")]}
@@ -271,7 +279,7 @@ class TestWorkbenchBubbles(HubCase):
             cue = f"{CUE}-docs" if SECOND_FROM[width] == "Docs" else CUE
             shot = str(OUT / f"{browser}-{width}-bubbles")
             steps += [
-                {"width": width, "height": height, "url": f"{self.base}?{width}#{view}", "wait": 1200, "probe": probe(BUBBLES_ON, cue), "shot": f"{shot}-pair.png", "media": media},
+                {"width": width, "height": height, "url": f"{self.base}?{width}#{view}", "wait": 1200, "probe": spoken(cue, self.keys["Stage"]), "shot": f"{shot}-pair.png", "media": media},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(BUBBLES_GROW), "shot": f"{shot}-grown.png", "media": media},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(BUBBLES_DONE), "shot": None, "media": media},
             ]
@@ -282,7 +290,7 @@ class TestWorkbenchBubbles(HubCase):
             steps.append({"width": width, "height": height, "url": f"{self.base}?{width}-reloaded#{view}", "wait": 1200, "probe": probe(BUBBLES_KEPT), "shot": f"{shot}-off.png", "media": media})
             if width == 1366:
                 steps += [
-                    {"width": width, "height": height, "url": f"{self.base}?{width}-stream#stream", "wait": 1200, "probe": probe(BUBBLES_ON), "shot": f"{shot}-stream.png", "media": media},
+                    {"width": width, "height": height, "url": f"{self.base}?{width}-stream#stream", "wait": 1200, "probe": spoken(CUE, ""), "shot": f"{shot}-stream.png", "media": media},
                     {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(BUBBLES_DONE), "shot": None, "media": media},
                     {"width": width, "height": height, "url": f"{self.base}?{width}-stream-reloaded#stream", "wait": 1200, "probe": probe(BUBBLES_KEPT), "shot": None, "media": media},
                 ]

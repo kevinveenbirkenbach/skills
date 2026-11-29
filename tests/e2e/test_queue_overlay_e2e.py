@@ -38,6 +38,7 @@ READ = """
     return [box.left + box.width / 2 - at.left, box.top + box.height / 2 - at.top];
   };
   const read = () => {
+    beatsAtRest();
     const at = document.querySelector("#main .kanban").getBoundingClientRect();
     const line = document.querySelector("#main svg.kanban-lines .kanban-queue");
     const points = line ? line.getAttribute("points").trim().split(/\\s+/).map((pair) => pair.split(",").map(Number)) : [];
@@ -95,6 +96,7 @@ LAYERS = """(async () => {@HELPERS@@READ@
   await sleep(300);
   const back = document.activeElement;
   const closed = [document.getElementById("popup").open, back && back.closest(".kanban-card") ? [back.closest(".kanban-card").dataset.task, back.dataset.job] : null];
+  await openTaskMenu("task-filter");
   chip("jobs").click();
   await until(() => !document.querySelector("#main .queue-job"), 4000);
   chip("line").click();
@@ -108,6 +110,7 @@ KEPT = """(async () => {@HELPERS@@READ@
   }
   await sleep(400);
   const kept = read();
+  await openTaskMenu("task-filter");
   chip("jobs").click();
   await until(() => document.querySelector("#main .queue-job"), 4000);
   chip("line").click();

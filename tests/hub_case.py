@@ -19,8 +19,11 @@ from hub_support import (
     GIT_ENV,
     HOST_STATE,
     HUB,
+    LOGIN_SHELL,
+    OPERATOR,
     OPTIONS,
     PAGE,
+    PRESENT,
     RASCI,
     RUNNER,
     SCORE,
@@ -33,11 +36,18 @@ from hub_support import (
     server,
     signing,
 )
-from kvb_orchestrator import engines
+from kvb_orchestrator import batches, engines
+from kvb_orchestrator.settings import Settings
 
 
 class HubCase(unittest.TestCase):
+    real_undo = False
+
     def setUp(self):
+        if not self.real_undo:
+            undo = mock.patch.object(Settings, "undo", lambda _settings: batches.UNDO)
+            undo.start()
+            self.addCleanup(undo.stop)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         base = Path(tmp.name)
@@ -53,8 +63,11 @@ class HubCase(unittest.TestCase):
         self.offices = base / "state" / "offices"
         self.approvers = base / "config" / "approvers.json"
         self.replay = base / "replay"
+        self.shell = base / "login-shell"
         for path in (self.pages, self.state, self.outside, self.projects, self.tree_file.parent, self.timers, self.kept):
             path.mkdir()
+        self.shell.write_text(LOGIN_SHELL, encoding="utf-8")
+        self.shell.chmod(0o755)
         silence = mock.patch.object(server.Handler, "log_message")
         silence.start()
         self.addCleanup(silence.stop)
@@ -77,6 +90,7 @@ class HubCase(unittest.TestCase):
             engines=self.engines,
             approvers=self.approvers,
             redirects=self.redirects(),
+            live_ttl=self.live_ttl(),
         )
         self.httpd = httpd
         self.origin = signing.origin_of(self.port)
@@ -89,6 +103,13 @@ class HubCase(unittest.TestCase):
 
     def redirects(self) -> Redirects:
         return offline_redirects()
+
+    def live_ttl(self) -> float:
+        """Returns:
+            0, so a test that writes council files directly reads them in the
+            next state; a case testing the live cache overrides it.
+        """
+        return 0.0
 
     def call(self, method: str, path: str, body: bytes | None, headers: dict[str, str]) -> tuple[int, dict, bytes]:
         connection = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
@@ -122,6 +143,21 @@ class HubCase(unittest.TestCase):
         signer.pin(self.approvers, self.origin)
         return signer
 
+    def signed_rule(self, signer: Key, fields: dict) -> dict:
+        """Args:
+            signer: the pinned passkey that signs the rule.
+            fields: the draft as POST /api/rules/sign takes it.
+
+        Returns:
+            The stored rule, on.
+        """
+        status, _, body = self.post_json("/api/rules/sign", fields, self.guard(self.host))
+        self.assertEqual(status, 200, body)
+        payload = json.loads(body)["payload"]
+        status, _, body = self.post_json("/api/rules", {"rule": payload, "assertion": signer.assertion(payload, self.origin, "localhost", PRESENT, 0), "enabled": True}, self.guard(self.host))
+        self.assertEqual(status, 201, body)
+        return json.loads(body)
+
     def prepare(self, items: list[dict]) -> dict:
         status, _, body = self.post_json("/api/sign", {"items": items}, self.guard(self.host))
         self.assertEqual(status, 200, body)
@@ -143,6 +179,14 @@ class HubCase(unittest.TestCase):
         self.assertEqual(status, 200, body)
         return signer.proof(json.loads(body)["payload"], self.origin)
 
+    def reveal_proof(self, kind: str, item_id: str, paths: list[str], signer: Key) -> dict:
+        status, _, body = self.post_json(f"/api/diffs/{kind}/{item_id}/reveal/sign", {"paths": paths}, self.guard(self.host))
+        self.assertEqual(status, 200, body)
+        return signer.proof(json.loads(body)["payload"], self.origin)
+
+    def reveal(self, kind: str, item_id: str, paths: list[str], proof: object) -> tuple[int, dict, bytes]:
+        return self.post_json(f"/api/diffs/{kind}/{item_id}/reveal", {"paths": paths, "proof": proof}, self.guard(self.host))
+
     def say(self, payload: dict, signer: Key) -> tuple[int, dict, bytes]:
         proof = self.message_proof({"upload": "", "voice": "", **payload}, signer)
         return self.post_json("/api/messages", {"upload": "", "voice": "", **payload, "proof": proof}, self.guard(self.host))
@@ -159,6 +203,13 @@ class HubCase(unittest.TestCase):
     def arguments(self, title: str, notes: str, page: str) -> dict:
         return {"repo": "/repo/.git", "worktree": "/repo/.worktrees/feature/x", "branch": "feature/x", "tree": TREE, "title": title, "page": page, "notes": notes, "gate": "pass", "score": SCORE}
 
+    def branched(self, branch: str) -> dict:
+        """Args:
+            branch: the review's branch, checked out in /repo/.worktrees/<branch>;
+                a newer review of the same branch supersedes an older pending one.
+        """
+        return {"worktree": f"/repo/.worktrees/{branch}", "branch": branch}
+
     def events(self, query: str) -> dict:
         status, _, body = self.get(f"/api/events?{query}")
         self.assertEqual(status, 200, body)
@@ -173,10 +224,10 @@ class HubCase(unittest.TestCase):
         return json.loads(body)["jobs"]
 
     def run_runner(self, register: bool = True, council: Path | None = None) -> None:
-        trust = ["--approvers", str(self.approvers), "--replay", str(self.replay / "runner.json")]
+        trust = ["--approvers", str(self.approvers), "--replay", str(self.replay / "runner.json"), "--state", str(self.state)]
         flags = ["--rasci", str(RASCI), "--council", str(council or self.council)] if register else []
-        command = [sys.executable, str(RUNNER), "--port", str(self.port), "--interval", "0.1", *trust, *flags, "--once"]
-        done = subprocess.run(command, capture_output=True, text=True, timeout=60, check=False)
+        command = [sys.executable, str(RUNNER), "--port", str(self.port), "--interval", "0.1", *trust, *flags, "--operator", str(OPERATOR), "--once"]
+        done = subprocess.run(command, capture_output=True, text=True, timeout=60, check=False, env={**os.environ, "SHELL": str(self.shell), "AGENTS_COUNCIL_ROOT": str(council or self.council)})
         self.assertEqual(done.returncode, 0, done.stderr)
 
     def settle(self, check: Callable[[], bool]) -> None:

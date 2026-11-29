@@ -6,7 +6,15 @@ import threading
 from collections.abc import Callable
 from pathlib import Path
 
+from .diffs import SEALED_SUFFIX
 from .records import read_json, stamp, write_atomic
+
+
+def unused(items: dict[str, dict]) -> str:
+    item_id = secrets.token_hex(8)
+    while item_id in items:
+        item_id = secrets.token_hex(8)
+    return item_id
 
 
 class Ledger:
@@ -14,15 +22,30 @@ class Ledger:
         self.file = file
         self.changed = threading.Condition()
         self.items: dict[str, dict] = {}
+        self.moves = 0
         if file.is_file():
             self.items = json.loads(file.read_text(encoding="utf-8"))
 
     def fresh(self) -> str:
         with self.changed:
-            item_id = secrets.token_hex(8)
-            while item_id in self.items:
-                item_id = secrets.token_hex(8)
-            return item_id
+            return unused(self.items)
+
+    def batch(self, check: Callable[[list[dict]], None], changes: dict[str, dict], added: list[dict]) -> None:
+        """Args:
+            check: raises to refuse the whole batch; it sees every record
+                under the lock the write holds.
+            changes: fields merged into the record of each id, which keeps
+                its id and created stamp.
+            added: new records, each under a fresh id.
+        """
+        with self.changed:
+            check(self.listed())
+            items = {**self.items, **{item_id: {**self.items[item_id], **fields} for item_id, fields in changes.items()}}
+            created = stamp()
+            for fields in added:
+                item_id = unused(items)
+                items[item_id] = {**fields, "id": item_id, "created": created}
+            self.write(items)
 
     def write(self, items: dict[str, dict]) -> None:
         write_atomic(self.file, json.dumps(items, indent=1, sort_keys=True).encode("utf-8"))
@@ -71,6 +94,7 @@ class Ledger:
                 return dict(record), False
             updated = {**record, **changes}
             self.write({**self.items, item_id: updated})
+            self.moves += 1
             self.changed.notify_all()
             return dict(updated), True
 
@@ -85,6 +109,24 @@ class Ledger:
             updated = {**record, **changes}
             self.write({**self.items, item_id: updated})
             return dict(updated)
+
+    def note(self, item_id: str, changes: dict) -> dict | None:
+        """Returns:
+            The record with changes applied in memory only; the next write of
+            any record stores them, a restart before it loses them.
+        """
+        with self.changed:
+            record = self.items.get(item_id)
+            if record is None:
+                return None
+            self.items = {**self.items, item_id: {**record, **changes}}
+            return dict(self.items[item_id])
+
+    def keep(self, wanted: Callable[[dict], bool]) -> None:
+        with self.changed:
+            kept = {key: record for key, record in self.items.items() if wanted(record)}
+            if len(kept) != len(self.items):
+                self.write(kept)
 
     def remove(self, item_id: str) -> bool:
         with self.changed:
@@ -101,14 +143,43 @@ class Ledger:
             return dict(self.items[item_id])
 
 
-class Reviews(Ledger):
+class Sealed(Ledger):
+    def __init__(self, file: Path, pages: Path, suffix: str) -> None:
+        """Args:
+            pages: the folder holding each item's sealed clear patches.
+            suffix: the name suffix of an item's sealed file there; it is
+                deleted once the item leaves pending.
+        """
+        super().__init__(file)
+        self.pages = pages
+        self.sealed_suffix = suffix
+
+    def transition(self, item_id: str, before: str, changes: dict) -> tuple[dict | None, bool]:
+        record, changed = super().transition(item_id, before, changes)
+        if changed and record is not None and record.get("status") != "pending":
+            (self.pages / f"{item_id}{self.sealed_suffix}").unlink(missing_ok=True)
+        return record, changed
+
+
+class Reviews(Sealed):
     def __init__(self, state: Path) -> None:
-        super().__init__(state / "reviews.json")
-        self.pages = state / "pages"
-        self.pages.mkdir(exist_ok=True)
+        (state / "pages").mkdir(exist_ok=True)
+        super().__init__(state / "reviews.json", state / "pages", SEALED_SUFFIX["review"])
+        for newest in {(review["worktree"], review["branch"]): review for review in self.pending()}.values():
+            self.supersede(newest)
 
     def stored(self, review_id: str, suffix: str) -> Path:
         return self.pages / f"{review_id}{suffix}"
+
+    def supersede(self, newest: dict) -> None:
+        """Args:
+            newest: the review that replaces every other pending review of
+                its worktree and branch; each is set superseded, with
+                superseded_by naming it.
+        """
+        for review in self.pending():
+            if review["id"] != newest["id"] and (review["worktree"], review["branch"]) == (newest["worktree"], newest["branch"]):
+                self.decide(review["id"], {"status": "superseded", "superseded_by": newest["id"]})
 
     def submit(self, fields: dict[str, str], page: bytes, files: list[dict], attached: dict[str, bytes]) -> dict:
         """Args:
@@ -121,7 +192,9 @@ class Reviews(Ledger):
             write_atomic(self.stored(review_id, ".json"), json.dumps({"files": files}).encode("utf-8"))
             for suffix, data in attached.items():
                 write_atomic(self.stored(review_id, suffix), data)
-            return self.insert(review_id, {**fields, "files": len(files), "status": "pending", "decided": None})
+            review = self.insert(review_id, {**fields, "files": len(files), "status": "pending", "decided": None})
+            self.supersede(review)
+            return review
 
 
 class Marks:

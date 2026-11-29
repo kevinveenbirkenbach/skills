@@ -4,41 +4,61 @@
         HEAD instead of the live index.
     rules: the MEDUSA rules directory, None when MEDUSA is not installed.
     pinned: for bound_diff, what binding returned for the same cwd.
+    parents: for commit_tree_diff, the parent commits git commit-tree
+        records; the tree is diffed against the first one's tree, against
+        nothing without one.
 
 Returns:
-    review_diff, tree_diff, bound_diff: the review diff of requirement 003
-        of the staged tree against HEAD (git diff --cached), one {path,
-        status, mode, additions, deletions, patch, note} per changed path,
-        sorted by path, status A, M, D or B (binary); path is the file name
-        with bytes that are no UTF-8 written as backslash escapes; mode the
-        git file mode, "old => new" when it changed. patch holds the unified
-        hunks; it is empty for a binary file, a gitlink, a side over
-        BLOB_LIMIT bytes (counted 0/0), a path sandbox_paths denies (its
-        FLOOR and the settings' deny lists) and every file past DIFF_LIMIT
-        bytes of JSON-encoded patch text. A file whose old or new content
-        holds an ARMOUR line or matches a MEDUSA secret rule for its name,
-        and every file when no secret rule pattern loads, ships no patch,
-        only its counts and the note WITHHELD. The diff fails when more
+    review_diff, tree_diff, bound_diff, commit_tree_diff: (diff, sealed).
+        diff is the review
+        diff of requirement 003 of the staged tree against HEAD (git diff
+        --cached), one {path, status, mode, additions, deletions, patch,
+        note} per changed path, sorted by path, status A, M, D or B
+        (binary); path is the file name with bytes that are no UTF-8
+        written as backslash escapes; mode the git file mode, "old => new"
+        when it changed. patch holds the unified hunks; it is empty for a
+        binary file, a gitlink, a side over BLOB_LIMIT bytes (counted 0/0),
+        a path sandbox_paths denies (its FLOOR and the settings' deny lists)
+        and every file past DIFF_LIMIT bytes of JSON-encoded patch text. In
+        a shown line every match of a MEDUSA secret rule for the file's name
+        and every line from an ARMOUR line through its ARMOUR_END line reads
+        MASK, and the file carries the note MASKED; when no secret rule
+        pattern loads, every text file ships no patch, only its counts and
+        the note WITHHELD. sealed maps the path of each MASKED or WITHHELD
+        file to its clear patch, while their JSON-encoded text stays within
+        SEALED_LIMIT bytes; diff never holds a masked span in clear. The
+        diff fails when more
         than FILE_CAP paths changed or one is longer than PATH_LIMIT, a
         settings file sandbox_paths reads is unreadable, the working tree
         lies under a denied path, HEAD exists but its tree cannot be listed,
-        HEAD is neither a commit nor unborn, or for bound_diff, the index no
-        longer matches pinned.
+        HEAD is neither a commit nor unborn, for bound_diff, the index no
+        longer matches pinned, or for commit_tree_diff, the tree is no tree
+        or a parent no commit of the repository.
     binding: what a commit records, for the permission hook to bind an
         allow to: the sha256 of staged() (the mode, object id and name of
         every index entry git write-tree records, so no intent-to-add one;
         an index with unmerged paths fails).
     commit_of: the directory of a single git commit that records exactly
         the staged index, None for any other command.
+    tree_of: (directory, tree, parents) of a single git commit-tree whose
+        tree and parents are full object ids, which no later write can
+        change; None for any other command.
+    commit_tree_of: (directory, tree, parent) of a tree_of command with at
+        least one parent, the first one; None without -p.
+    commit_tree_preview: what git diff <parent> <tree> shows for it.
+    merge_of: (directory, target) of a single git merge of one full object
+        id; merge_preview: what that merge brings in; head_of: the commit
+        HEAD names.
     names_commit: whether a command may run git commit anywhere in it.
 
 Every git call runs GIT with core.fsmonitor, core.hooksPath, lazy fetching,
 the system and the global config off, and an environment of only PASSED_ENV
-and FIXED_ENV (PATH set to TRUSTED_PATH). The permission hook path
-(binding, bound_diff, commit_of) runs only plumbing that writes nothing
-(rev-parse, symbolic-ref, ls-tree, ls-files, cat-file); only approval.py, run
+and FIXED_ENV (PATH set to TRUSTED_PATH). The permission hook and runner path
+(binding, bound_diff, commit_tree_diff, merge_preview, commit_tree_preview,
+head_of, commit_of, tree_of, commit_tree_of, merge_of) runs only plumbing that writes nothing (rev-parse,
+merge-base, symbolic-ref, ls-tree, ls-files, cat-file); only approval.py, run
 inside the sandbox, adds git write-tree. The diff itself is computed here:
-the permission hook calls this outside the sandbox in a directory the agent
+the permission hook and the runner call this outside the sandbox in a directory the agent
 chose, where a planted repository config, hook, filter, diff driver, promisor
 remote or program on PATH must start nothing, and nothing in the working tree
 is read.
@@ -46,9 +66,11 @@ is read.
 
 from __future__ import annotations
 
+import bisect
 import difflib
 import fnmatch
 import hashlib
+import itertools
 import json
 import os
 import re
@@ -63,6 +85,9 @@ DIFF_LIMIT = hub_limits.DIFF_LIMIT
 FILE_CAP = hub_limits.FILE_CAP
 PATH_LIMIT = hub_limits.PATH_LIMIT
 WITHHELD = hub_limits.WITHHELD
+MASKED = hub_limits.MASKED
+MASK = hub_limits.MASK
+SEALED_LIMIT = hub_limits.SEALED_LIMIT
 BLOB_LIMIT = 2 << 20
 BINARY_PROBE = 8000
 CONTEXT = 3
@@ -78,8 +103,20 @@ SAFE = (GIT, "--no-pager", "--no-lazy-fetch", "-c", "core.fsmonitor=false", "-c"
 PASSED_ENV = ("HOME", "LANG", "LC_ALL", "LC_CTYPE")
 FIXED_ENV = {"GIT_OPTIONAL_LOCKS": "0", "GIT_NO_LAZY_FETCH": "1", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull, "PATH": TRUSTED_PATH}
 INTENT_TO_ADD = 0x20000000
+TOPLEVELS: dict[str, tuple[Path, tuple]] = {}
+TOPLEVELS_KEPT = 64
 DEBUG_LINES = 5
 NAMES_COMMIT = re.compile(r"(?<![\w.-])git(?![\w.-]).*(?<![\w-])commit(?![\w-])", re.DOTALL)
+VERBS = ("commit", "commit-tree", "merge")
+OBJECT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+TREE_ARGS = ("-m", "-F", "-p")
+SIGNING = ("--gpg-sign", "--no-gpg-sign")
+MERGE_ARGS = ("-m", "-F")
+MERGE_VALUED = ("-S", "--gpg-sign=", "--message=", "--file=")
+MERGE_FLAGS = frozenset({
+    "--ff-only", "--ff", "--no-ff", "--edit", "--no-edit", "--verify", "--no-verify", "--commit", "--no-commit", "--squash", "--no-squash", "-q", "--quiet",
+    "-v", "--verbose", "--stat", "--no-stat", "-n", "--log", "--no-log", "--signoff", "--no-signoff", "--progress", "--no-progress", *SIGNING,
+})
 LAYOUT = "unexpected ls-files --debug layout"
 RECORD = re.compile(rb"[0-7]{6} (?:[0-9a-f]{40}|[0-9a-f]{64}) [0-3]\t.+", re.DOTALL)
 FLAGS_LINE = re.compile(rb"  size: [0-9]+\tflags: ([0-9a-f]+)")
@@ -100,8 +137,11 @@ SHORT_ARGS = set("mFcCtuSU")
 KEPT_VARS = {"GIT_EDITOR", "GIT_SEQUENCE_EDITOR", "GIT_PAGER", "GIT_TERMINAL_PROMPT", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_AUTHOR_DATE", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "GIT_COMMITTER_DATE"}
 ASSIGNMENT = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)=.*")
 ARMOUR = re.compile(r"-----BEGIN [A-Z0-9 ]+-----")
+ARMOUR_END = re.compile(r"-----END [A-Z0-9 ]+-----")
+HUNK = re.compile(r"@@ -([0-9]+)(?:,[0-9]+)? \+([0-9]+)(?:,[0-9]+)? @@")
 Patterns = list[re.Pattern]
 Rules = list[tuple[tuple[str, ...], Patterns]]
+Spans = list[list[tuple[int, int]]]
 
 
 class DiffError(Exception):
@@ -153,8 +193,44 @@ def blobs(cwd: Path, oids: set[str]) -> dict[str, bytes]:
     return found
 
 
+def stat_mark(path: Path) -> tuple[int, int] | None:
+    try:
+        found = os.stat(path)
+    except OSError:
+        return None
+    return found.st_ino, found.st_mtime_ns
+
+
+def git_marks(top: Path) -> tuple:
+    """Returns:
+        The (inode, mtime) of top's .git, its HEAD, packed-refs and
+        refs/heads, which change when the worktree, HEAD, a branch or
+        packed-refs moves; () when the .git file cannot be read.
+    """
+    marker, gitdir = top / ".git", top / ".git"
+    try:
+        if marker.is_file():
+            gitdir = Path(os.path.realpath(top / marker.read_text(encoding="utf-8").strip().removeprefix("gitdir:").strip()))
+        common = Path(os.path.realpath(gitdir / (gitdir / "commondir").read_text(encoding="utf-8").strip())) if (gitdir / "commondir").is_file() else gitdir
+    except OSError:
+        return ()
+    return tuple(stat_mark(path) for path in (marker, gitdir / "HEAD", common / "packed-refs", common / "refs" / "heads"))
+
+
 def toplevel(cwd: Path) -> Path:
-    return Path(os.path.realpath(git(cwd, ["rev-parse", "--show-toplevel"], None).decode("utf-8", "surrogateescape").strip()))
+    """Returns:
+        The real path of cwd's worktree root, from git once per directory
+        until git_marks() of that root changes.
+    """
+    key = os.path.realpath(cwd)
+    held = TOPLEVELS.get(key)
+    if held is not None and held[1] and held[1] == git_marks(held[0]):
+        return held[0]
+    top = Path(os.path.realpath(git(cwd, ["rev-parse", "--show-toplevel"], None).decode("utf-8", "surrogateescape").strip()))
+    if len(TOPLEVELS) >= TOPLEVELS_KEPT:
+        TOPLEVELS.clear()
+    TOPLEVELS[key] = (top, git_marks(top))
+    return top
 
 
 def flagged(raw: bytes) -> list[tuple[bytes, int]]:
@@ -200,17 +276,17 @@ def binding(cwd: Path) -> str:
     return hashlib.sha256(staged(toplevel(cwd))).hexdigest()
 
 
-def bound_diff(cwd: Path, pinned: str, rules: Path | None) -> list[dict]:
+def bound_diff(cwd: Path, pinned: str, rules: Path | None) -> tuple[list[dict], dict[str, str]]:
     index = staged(toplevel(cwd))
     if hashlib.sha256(index).hexdigest() != pinned:
         raise DiffError("the staged tree changed while its preview was read")
     return built(cwd, sides(cwd, None, index), rules)
 
 
-def sides(cwd: Path, tree: str | None, index: bytes | None) -> tuple[dict, dict, dict[str, bytes | None]]:
+def sides(cwd: Path, tree: str | None, index: bytes | None, parents: list[str] | None = None) -> tuple[dict, dict, dict[str, bytes | None]]:
     top = toplevel(cwd)
     roots = denied_roots(top)
-    old = head_tree(top)
+    old = head_tree(top) if parents is None else parent_tree(top, parents)
     if tree is not None:
         new = listed(git(top, ["ls-tree", "-r", "-z", "--full-tree", tree], None), 2)
     else:
@@ -244,6 +320,10 @@ def head_tree(top: Path) -> dict[str, tuple[str, str]]:
         git(top, ["symbolic-ref", "-q", "HEAD"], None)
         return {}
     return listed(git(top, ["ls-tree", "-r", "-z", "--full-tree", "HEAD"], None), 2)
+
+
+def parent_tree(top: Path, parents: list[str]) -> dict[str, tuple[str, str]]:
+    return listed(git(top, ["ls-tree", "-r", "-z", "--full-tree", parents[0]], None), 2) if parents else {}
 
 
 def text_lines(text: str) -> list[str]:
@@ -325,32 +405,114 @@ def rule_patterns(path: str, rules: Rules) -> Patterns:
     return [pattern for globs, found in rules if any(fnmatch.fnmatchcase(name, glob.lower()) for glob in globs) for pattern in found]
 
 
-def withheld(path: str, texts: tuple[str, str], rules: Rules | None) -> bool:
-    if not rules or not any(patterns for _, patterns in rules):
-        return True
-    patterns = [ARMOUR, *rule_patterns(path, rules)]
-    return any(pattern.search(text) for text in texts for pattern in patterns)
+def any_pattern(rules: Rules | None) -> bool:
+    return bool(rules) and any(patterns for _, patterns in rules)
 
 
-def entry(head: dict, before: bytes | None, after: bytes | None, rules: Rules | None) -> tuple[dict, list[str]]:
+def armour_lines(lines: list[str]) -> set[int]:
+    """Returns:
+        The numbers (from 0) of every line from an ARMOUR line through its
+        ARMOUR_END line, through the last line when no end follows.
+    """
+    found, inside = set(), False
+    for number, line in enumerate(lines):
+        inside = inside or ARMOUR.search(line) is not None
+        if inside:
+            found.add(number)
+            inside = ARMOUR_END.search(line) is None
+    return found
+
+
+def hit_spans(text: str, patterns: Patterns) -> Spans:
+    """Returns:
+        Per line of text (text_lines), the [start, end) columns that a match
+        of a pattern covers, the whole line inside an armour block.
+    """
+    lines = text_lines(text)
+    spans: Spans = [[] for _ in lines]
+    starts = list(itertools.accumulate((len(line) + 1 for line in lines), initial=0))
+    for number in armour_lines(lines):
+        spans[number].append((0, len(lines[number])))
+    for pattern in patterns:
+        for match in pattern.finditer(text):
+            for number in range(bisect.bisect_right(starts, match.start()) - 1, len(lines)):
+                if starts[number] >= match.end():
+                    break
+                begin, end = max(match.start(), starts[number]) - starts[number], min(match.end(), starts[number] + len(lines[number])) - starts[number]
+                if end > begin:
+                    spans[number].append((begin, end))
+    return spans
+
+
+def merged(spans: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    found: list[tuple[int, int]] = []
+    for begin, end in sorted(spans):
+        if found and begin <= found[-1][1]:
+            found[-1] = (found[-1][0], max(found[-1][1], end))
+        else:
+            found.append((begin, end))
+    return found
+
+
+def masked(line: str, spans: list[tuple[int, int]]) -> str:
+    parts, at = [], 0
+    for begin, end in merged(spans):
+        parts += [line[at:begin], MASK]
+        at = end
+    return "".join([*parts, line[at:]])
+
+
+def masked_patch(lines: list[str], old: Spans, new: Spans) -> list[str]:
+    """Args:
+        lines: unified diff lines from the first hunk header on.
+        old, new: hit_spans() of the old and the new text.
+
+    Returns:
+        The lines with every span of their old or new line masked; a
+        context line takes the spans of both sides.
+    """
+    found, before, after = [], 0, 0
+    for line in lines:
+        hunk = HUNK.match(line)
+        if hunk:
+            before, after = int(hunk.group(1)) - 1, int(hunk.group(2)) - 1
+            found.append(line)
+            continue
+        sign, spans = line[:1], []
+        if sign in " -":
+            spans += old[before]
+            before += 1
+        if sign in " +":
+            spans += new[after]
+            after += 1
+        found.append(sign + masked(line[1:], spans) if spans else line)
+    return found
+
+
+def entry(head: dict, before: bytes | None, after: bytes | None, rules: Rules | None) -> tuple[dict, list[str], list[str] | None]:
     """Args:
         head: the entry's path, status and mode.
 
     Returns:
-        The diff entry without its patch, and the patch lines; no lines for
-        a binary side, one over BLOB_LIMIT or content withheld.
+        The diff entry without its patch, the patch lines to show, and the
+        clear lines when they differ from those shown (masked or withheld),
+        else None; no lines for a binary side or one over BLOB_LIMIT.
     """
     found = {**head, "additions": 0, "deletions": 0, "note": ""}
     if before is None or after is None:
-        return found, []
+        return found, [], None
     if b"\0" in before[:BINARY_PROBE] or b"\0" in after[:BINARY_PROBE]:
-        return {**found, "status": "B"}, []
+        return {**found, "status": "B"}, [], None
     texts = (before.decode("utf-8", "replace"), after.decode("utf-8", "replace"))
     lines = list(difflib.unified_diff(*map(text_lines, texts), lineterm="", n=CONTEXT))[2:]
     found.update(additions=sum(1 for line in lines if line.startswith("+")), deletions=sum(1 for line in lines if line.startswith("-")))
-    if withheld(head["path"], texts, rules):
-        return {**found, "note": WITHHELD}, []
-    return found, lines
+    if not any_pattern(rules):
+        return {**found, "note": WITHHELD}, [], lines or None
+    patterns = rule_patterns(head["path"], rules)
+    shown = masked_patch(lines, *(hit_spans(text, patterns) for text in texts))
+    if shown == lines:
+        return found, lines, None
+    return {**found, "note": MASKED}, shown, lines
 
 
 def content_of(side: tuple[str, str] | None, gitlink: bool, contents: dict[str, bytes | None]) -> bytes | None:
@@ -359,12 +521,51 @@ def content_of(side: tuple[str, str] | None, gitlink: bool, contents: dict[str, 
     return None if gitlink else contents.get(side[1])
 
 
-def review_diff(cwd: Path, rules: Path | None) -> list[dict]:
+def review_diff(cwd: Path, rules: Path | None) -> tuple[list[dict], dict[str, str]]:
     return built(cwd, sides(cwd, None, None), rules)
 
 
-def tree_diff(cwd: Path, tree: str, rules: Path | None) -> list[dict]:
+def tree_diff(cwd: Path, tree: str, rules: Path | None) -> tuple[list[dict], dict[str, str]]:
     return built(cwd, sides(cwd, tree, None), rules)
+
+
+def commit_tree_diff(cwd: Path, tree: str, parents: list[str], rules: Path | None) -> tuple[list[dict], dict[str, str]]:
+    ids = [tree, *parents]
+    kinds = git(toplevel(cwd), ["cat-file", "--batch-check=%(objecttype)"], "".join(f"{oid}\n" for oid in ids).encode()).decode("ascii").split("\n")[:-1]
+    if kinds != ["tree", *["commit"] * len(parents)]:
+        raise DiffError("git commit-tree names a tree that is no tree or a parent that is no commit here")
+    return built(cwd, sides(cwd, tree, None, parents), rules)
+
+
+def head_of(cwd: Path) -> str:
+    return git(toplevel(cwd), ["rev-parse", "--verify", "HEAD^{commit}"], None).decode("ascii").strip()
+
+
+def merge_preview(cwd: Path, target: str, rules: Path | None) -> dict:
+    """Returns:
+        {head, base, target, diff}: what git merge of the commit target
+        brings into HEAD, the tree of target against its merge base with
+        HEAD, secrets masked; the sealed clear patches stay behind.
+    """
+    top = toplevel(cwd)
+    head = head_of(top)
+    base = git(top, ["merge-base", head, target], None).decode("ascii").strip()
+    tree = git(top, ["rev-parse", "--verify", f"{target}^{{tree}}"], None).decode("ascii").strip()
+    return {"head": head, "base": base, "target": target, "diff": commit_tree_diff(top, tree, [base], rules)[0]}
+
+
+def commit_tree_preview(cwd: Path, tree: str, parent: str, rules: Path | None) -> dict:
+    """Returns:
+        {head, base, target, diff}: what git diff <parent> <tree> shows, the
+        tree against the parent's tree, secrets masked; head and base are
+        the parent, target the tree. A parent or tree the repository lacks
+        fails with git's own error line; neither git diff nor commit-tree
+        runs, so no repository config can start a diff driver.
+    """
+    top = toplevel(cwd)
+    for oid in (parent, tree):
+        git(top, ["cat-file", "-t", oid], None)
+    return {"head": parent, "base": parent, "target": tree, "diff": commit_tree_diff(top, tree, [parent], rules)[0]}
 
 
 def fetched(cwd: Path, old: dict, new: dict, changed: list[str], contents: dict[str, bytes | None]) -> None:
@@ -380,7 +581,7 @@ def shown_path(path: str) -> str:
     return shown
 
 
-def path_entry(path: str, before: tuple[str, str] | None, after: tuple[str, str] | None, contents: dict[str, bytes | None], rules: Rules | None) -> tuple[dict, list[str]]:
+def path_entry(path: str, before: tuple[str, str] | None, after: tuple[str, str] | None, contents: dict[str, bytes | None], rules: Rules | None) -> tuple[dict, list[str], list[str] | None]:
     status = "A" if before is None else "D" if after is None else "M"
     gitlink = any(side is not None and side[0] == GITLINK for side in (before, after))
     modes = list(dict.fromkeys(side[0] for side in (before, after) if side is not None))
@@ -388,7 +589,11 @@ def path_entry(path: str, before: tuple[str, str] | None, after: tuple[str, str]
     return entry(head, content_of(before, gitlink, contents), content_of(after, gitlink, contents), rules)
 
 
-def built(cwd: Path, found_sides: tuple[dict, dict, dict[str, bytes | None]], rules: Path | None) -> list[dict]:
+def encoded_size(text: str) -> int:
+    return len(json.dumps(text, ensure_ascii=False).encode("utf-8"))
+
+
+def built(cwd: Path, found_sides: tuple[dict, dict, dict[str, bytes | None]], rules: Path | None) -> tuple[list[dict], dict[str, str]]:
     old, new, contents = found_sides
     changed = sorted(path for path in {*old, *new} if old.get(path) != new.get(path))
     if len(changed) > FILE_CAP:
@@ -397,18 +602,21 @@ def built(cwd: Path, found_sides: tuple[dict, dict, dict[str, bytes | None]], ru
         shown_path(path)
     fetched(cwd, old, new, changed, contents)
     secrets = secret_rules(rules)
-    diff, spent, full = [], 0, False
+    diff, sealed, spent, kept, full = [], {}, 0, 0, False
     for path in changed:
-        found, lines = path_entry(path, old.get(path), new.get(path), contents, secrets)
+        found, lines, clear = path_entry(path, old.get(path), new.get(path), contents, secrets)
         patch = "\n".join(lines)
-        size = len(json.dumps(patch, ensure_ascii=False).encode("utf-8"))
+        size = encoded_size(patch)
         full = full or spent + size > DIFF_LIMIT
         if full:
             patch = ""
         else:
             spent += size
         diff.append({**found, "patch": patch})
-    return diff
+        if clear is not None and kept + encoded_size("\n".join(clear)) <= SEALED_LIMIT:
+            sealed[found["path"]] = "\n".join(clear)
+            kept += encoded_size(sealed[found["path"]])
+    return diff, sealed
 
 
 def names_commit(command: str) -> bool:
@@ -424,6 +632,51 @@ def commit_of(command: str, cwd: str) -> Path | None:
         match (-a, --all, --amend, a pathspec, -o, -i, -p, --no-all, an unknown or
         ambiguous long option, git -c, or a GIT_ variable outside KEPT_VARS).
     """
+    found = git_words(command, cwd)
+    return found[0] if found and found[1][0] == "commit" and index_only(found[1][1:]) else None
+
+
+def tree_of(command: str, cwd: str) -> tuple[Path, str, list[str]] | None:
+    found = git_words(command, cwd)
+    if not found or found[1][0] != "commit-tree":
+        return None
+    named = tree_words(found[1][1:])
+    return None if named is None else (found[0], *named)
+
+
+def commit_tree_of(command: str, cwd: str) -> tuple[Path, str, str] | None:
+    found = tree_of(command, cwd)
+    return None if found is None or not found[2] else (found[0], found[1], found[2][0])
+
+
+def merge_of(command: str, cwd: str) -> tuple[Path, str] | None:
+    """Returns:
+        The directory and target of one git merge, behind what commit_of
+        passes, of exactly one commit named by its full OBJECT_ID with no
+        option outside MERGE_FLAGS, MERGE_ARGS and MERGE_VALUED; None for any
+        other command.
+    """
+    found = git_words(command, cwd)
+    if not found or found[1][0] != "merge":
+        return None
+    targets, rest = [], iter(found[1][1:])
+    for word in rest:
+        if word[:2] in MERGE_ARGS:
+            if not word[2:] and next(rest, None) is None:
+                return None
+        elif word.startswith("-") and word not in MERGE_FLAGS and not word.startswith(MERGE_VALUED):
+            return None
+        elif not word.startswith("-"):
+            targets.append(word)
+    return (found[0], targets[0]) if len(targets) == 1 and OBJECT_ID.fullmatch(targets[0]) else None
+
+
+def git_words(command: str, cwd: str) -> tuple[Path, list[str]] | None:
+    """Returns:
+        For a command that is one git VERBS call, optionally behind what
+        commit_of passes, the directory it runs in and its words from the
+        verb on; None for any other command.
+    """
     try:
         words = shlex.split(command)
     except ValueError:
@@ -434,7 +687,31 @@ def commit_of(command: str, cwd: str) -> Path | None:
     if not words or Path(words[0]).name != "git":
         return None
     place, rest = past_git_options(place, words[1:])
-    return place if rest and index_only(rest[1:]) else None
+    return (place, rest) if rest else None
+
+
+def tree_words(words: list[str]) -> tuple[str, list[str]] | None:
+    """Returns:
+        The tree and the parents of git commit-tree with these words; None
+        for an option outside TREE_ARGS, -S and SIGNING, a missing option
+        argument, not exactly one tree, or a tree or parent that is no
+        full OBJECT_ID.
+    """
+    trees, parents, rest = [], [], iter(words)
+    for word in rest:
+        if word[:2] in TREE_ARGS:
+            value = word[2:] or next(rest, None)
+            if value is None:
+                return None
+            if word[:2] == "-p":
+                parents.append(value)
+        elif word.startswith("-") and not (word.startswith(("-S", "--gpg-sign=")) or word in SIGNING):
+            return None
+        elif not word.startswith("-"):
+            trees.append(word)
+    if len(trees) != 1 or not all(OBJECT_ID.fullmatch(oid) for oid in [*trees, *parents]):
+        return None
+    return trees[0], parents
 
 
 def launched(place: Path, words: list[str]) -> tuple[Path, list[str]]:
@@ -471,7 +748,7 @@ def past_env_options(place: Path, words: list[str]) -> tuple[Path, list[str]]:
 
 
 def past_git_options(place: Path, rest: list[str]) -> tuple[Path, list[str]]:
-    while rest and rest[0] != "commit":
+    while rest and rest[0] not in VERBS:
         if rest[0] == "-C" and len(rest) > 1:
             place, rest = place / rest[1], rest[2:]
         elif rest[0] in ("--no-pager", "-P", "--no-optional-locks"):

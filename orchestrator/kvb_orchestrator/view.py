@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import json
 import time
 
 from .asking import ask_row, decision_row
+from .choosing import decision_status
 from .council import (
     MAYDAY_ACTIVE,
     NEWS,
@@ -15,7 +17,8 @@ from .council import (
     silence_of,
 )
 from .crons import queue_entries
-from .engines import pitch_of
+from .denying import recent_reasons
+from .engines import pitch_of, sound_of
 from .errors import ToolError
 from .events import KINDS, VIEWS
 from .fields import decode, instant, single
@@ -23,22 +26,22 @@ from .graph import graph
 from .jobs import JOB_OPEN
 from .messaging import message_row
 from .orbits import TRACK_STEPS, track
-from .phrasing import joined, phrase_parts
-from .presence import presence, read_snapshot
+from .phrasing import phrase_parts
+from .presence import beats, presence, read_snapshot
 from .queue_order import grant_order, live_ids
 from .receipts import inline, read_of
-from .records import epoch, iso_epoch, read_jsonl
+from .records import epoch, iso_epoch, read_jsonl, write_atomic
 from .register import (
     AGENT_ORDER,
     REGISTER,
     agent_order,
     operator_rows,
     read_register,
-    register_rows,
     stored_order,
 )
 from .reviewing import review_row
-from .settings import completed, media_origins, station_origins, valid_settings
+from .running import running_job
+from .settings import NOTIFY, completed, media_origins, station_origins, valid_settings
 from .signed import signing
 from .skill_scripts import OUTPUT_LIMIT
 from .tasks import queue_chain, queue_line, task_edges, task_rows
@@ -47,14 +50,18 @@ RADIO_WINDOW = 86400
 JOBS_SHOWN = 20
 ACTIVE = 900
 INDEX_CSP = (
-    "default-src 'none'; script-src 'nonce-{0}'; style-src 'nonce-{0}'; connect-src 'self'; media-src {1}; "
+    "default-src 'none'; script-src 'nonce-{0}'; style-src 'nonce-{0}'; connect-src 'self'; media-src {1}; img-src blob:; frame-src 'self'; "
     "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+)
+ENCODER_CSP = (
+    "sandbox allow-scripts; default-src 'none'; script-src 'nonce-{0}' 'unsafe-eval' 'wasm-unsafe-eval'; connect-src 'none'; "
+    "base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
 )
 
 
-def badges(inbox: list[dict], claims: list[dict], jobs: list[dict], now: float) -> dict[str, int]:
+def badges(cards: int, claims: list[dict], jobs: list[dict], now: float) -> dict[str, int]:
     return {
-        "tasks": sum(1 for item in inbox if not item["until"]),
+        "tasks": cards,
         "agents": len({claim["agent"] for claim in claims if claim["beat"] is not None and claim["beat"] >= now - ACTIVE}),
         "artifacts": sum(1 for job in jobs if job["status"] in JOB_OPEN),
     }
@@ -70,13 +77,26 @@ class View:
             raise ToolError("from must not lie after to")
         return begin, end
 
-    def window(self, query: dict[str, list[str]]) -> dict:
-        now = time.time()
-        begin, end = self.span(query, now)
+    def window(self, query: dict[str, list[str]]) -> bytes:
+        """Returns:
+            The encoded state of the window; a live window, one without
+            `to`, is shared with every poll whose `from` falls into the same
+            live_state slot.
+        """
         sampled = single(query, "track")
         if sampled not in (None, "1"):
             raise ToolError("track must be 1 or left out")
         self.tree.beat()
+        if "to" in query:
+            return json.dumps(self.built(query, sampled)).encode()
+        begin, _ = self.span(query, time.time())
+        key = (sampled, None if "from" not in query else self.live_state.slot(begin))
+        return self.live_state.encoded(key, lambda: self.built(query, sampled))
+
+    def built(self, query: dict[str, list[str]], sampled: str | None) -> dict:
+        now = time.time()
+        begin, end = self.span(query, now)
+        self.sweep_sealed()
         return self.state(begin, end, now, TRACK_STEPS if sampled else 0)
 
     def inlined(self, news: list[dict], window: tuple[float, float], now: float) -> dict[float, dict]:
@@ -110,13 +130,13 @@ class View:
             called = [directory.at(key, row["ts"]) or name for key, name in zip(targets, row["to"], strict=True)]
             speaker = directory.at(source, row["ts"]) or row["from"]
             word, rest = phrase_parts(row["class"], speaker, called, row["text"])
-            spoken = {"speech": joined((word, rest)), "word": word, "rest": rest, "voice": self.speech.voice_of(source), "pitch": pitch_of(source), "speaker": speaker, "called": called}
+            spoken = {"word": word, "rest": rest, "voice": self.speech.voice_of(source), "pitch": pitch_of(source), **sound_of(source), "speaker": speaker, "called": called}
             read = read_of(inlined, row["ts"])
             radio.append({**row, "source": source, "targets": targets, "now": directory.now(source), **spoken, **read})
         grant_rows = [{**grant, "target": directory.key(grant["to"], grant["ts"])} for grant in grants(history, (begin, end), claims, tasks)]
         self.watch.see(tasks, now)
         jobs = [{**{key: value for key, value in job.items() if key != "proof"}, "output": job["output"][-OUTPUT_LIMIT:]} for job in self.jobs.listed()[-JOBS_SHOWN:]]
-        drawn = graph(radio, grant_rows, tasks, claims, end, directory)
+        drawn = graph(radio, grant_rows, tasks, claims, (begin, end), directory)
         first = self.first(news, history, claims, now)
         drawn["track"] = track(drawn["nodes"], radio, tasks, claims, (min(max(begin, first), end), end), directory, steps)
         people = {node["id"]: {"name": node["label"], "now": directory.now(node["id"]) or node["label"], "names": node["names"]} for node in drawn["nodes"] if node["kind"] != "subagent"}
@@ -127,15 +147,19 @@ class View:
         order = stored_order(self.council / AGENT_ORDER)
         rows = task_rows(tasks, queue, self.tree.get())
         chain = grant_order(queue_chain(queue, tasks, order, now), queue_jobs)
+        stored = self.messages.listed()
+        snapshot = read_snapshot(self.agent_sessions, now)
         return {
             "settings": settings,
+            "schedules": self.schedule_settings.view(),
             "media": media_origins(settings),
             "speech": {**self.speech.describe(), "gate": self.speech_gate.state()},
             "people": people,
             "inbox": inbox,
-            "badges": badges(inbox, claims, self.jobs.listed(), now),
+            "lapsed": self.lapsed_items(now, directory),
+            "badges": badges(self.match_open(inbox), claims, self.jobs.listed(), now),
             "pending": self.batches.listed(),
-            "rules": [{**{key: value for key, value in rule.items() if key != "proof"}, "signed": rule.get("proof") is not None} for rule in self.rules.listed()],
+            "rules": self.rule_rows(now),
             "approvers": self.keys(),
             "jobs": jobs,
             "views": VIEWS,
@@ -148,10 +172,10 @@ class View:
             "alarm_since": end - MAYDAY_ACTIVE,
             "reviews": [row for row in map(review_row, self.reviews.pending()) if row["created_ts"] <= end],
             "asks": [ask_row(ask, names) for ask in self.asks.pending() if ask["expires"] > now and ask["created_ts"] <= end],
-            "decisions": [decision_row(decision) for decision in self.decisions.pending() if decision["created_ts"] <= end],
-            "messages": [{**message_row(message), **read_of(inlined, epoch(message.get("relay_ts")))} for message in self.messages.listed() if begin <= message["created_ts"] <= end],
+            "decisions": [decision_row(decision) for decision in self.decisions.pending() if decision_status(decision, now) == "pending" and decision["created_ts"] <= end],
+            "messages": [{**message_row(message), **read_of(inlined, epoch(message.get("relay_ts")))} for message in stored if begin <= message["created_ts"] <= end],
+            "reasons": recent_reasons(stored),
             "operator": operator_rows(tasks),
-            "register": register_rows(tasks),
             "tasks": rows,
             "task_edges": task_edges(rows, chain),
             "queue_line": queue_line(chain, queue),
@@ -162,10 +186,21 @@ class View:
             "grants": grant_rows,
             "night": night_mode(self.council),
             "night_parts": night_parts(self.council),
-            "presence": presence(read_snapshot(self.agent_sessions, now), night_parts(self.council), night_mode(self.council), claims, news, now),
+            "presence": presence(snapshot, night_parts(self.council), night_mode(self.council), claims, news, now),
+            "beats": beats(snapshot, claims),
+            "runner": running_job(self.runner_marker, self.jobs.listed()),
             "silence": silence_of(self.council, now),
             "graph": drawn,
         }
+
+    def rule_rows(self, now: float) -> list[dict]:
+        """Returns:
+            The stored rules without their proof, each with signed and the
+            matched and of of rule_counts().
+        """
+        stored = self.rules.listed()
+        counts = self.rule_counts(stored, now)
+        return [{**{key: value for key, value in rule.items() if key != "proof"}, "signed": rule.get("proof") is not None, **counts[rule["id"]]} for rule in stored]
 
     def signed_changes(self, settings: dict, saved: dict) -> list[dict]:
         """Args:
@@ -176,14 +211,16 @@ class View:
             The items the operator's passkey signs for this save: the station
             origins and the new urls when the settings name a stream url the
             saved ones do not, and the speech threshold when it differs from
-            the saved one, since the hub's speech gate enforces it. The hub
-            dials no url before it is signed, and resolves its redirect
-            targets only after the signature.
+            the saved one, since the hub's speech gate enforces it, and the
+            desktop popups when they differ, since muting one silences an
+            alarm outside the page. The hub dials no url before it is signed,
+            and resolves its redirect targets only after the signature.
         """
         urls = sorted({stream["url"] for stream in settings["streams"]} - {stream["url"] for stream in saved["streams"]})
         threshold = settings["speech"]["threshold"]
         streams = [signing.stream_item(station_origins(settings), urls)] if urls else []
-        return streams + ([signing.threshold_item(threshold)] if threshold != saved["speech"]["threshold"] else [])
+        speech = [signing.threshold_item(threshold)] if threshold != saved["speech"]["threshold"] else []
+        return streams + speech + ([signing.popups_item(settings["popups"])] if settings["popups"] != saved["popups"] else [])
 
     def resolved(self, settings: dict, saved: dict) -> tuple[dict, list[str]]:
         """Args:
@@ -210,6 +247,23 @@ class View:
             streams.append({**stream, "via": via})
         return {**settings, "streams": streams}, problems
 
+    def retry_stations(self) -> list[str]:
+        """Returns:
+            Why a station's redirect chain still does not resolve. A station
+            whose via is None is resolved again once Redirects.due allows,
+            without waiting for a save; a save that lands meanwhile wins.
+        """
+        saved = self.settings.get()
+        if not any(stream["via"] is None and self.redirects.due(stream["url"]) for stream in saved["streams"]):
+            return []
+        resolved, problems = self.resolved(saved, saved)
+        if resolved != saved:
+            try:
+                self.settings.put(resolved, saved)
+            except ToolError as error:
+                problems.append(str(error))
+        return problems
+
     def sign_settings(self, body: bytes) -> dict:
         saved = self.settings.get()
         return self.challenge_for(self.signed_changes(valid_settings(completed(decode(body), saved)), saved))
@@ -227,10 +281,25 @@ class View:
         for change in self.signed_changes(settings, saved):
             self.operator_proven(proof, change)
         resolved, problems = self.resolved(settings, saved)
-        return {"settings": self.settings.put(resolved, saved), "problems": problems}
+        stored = self.settings.put(resolved, saved)
+        self.council.mkdir(parents=True, exist_ok=True)
+        write_atomic(self.council / NOTIFY, json.dumps(stored["popups"], sort_keys=True).encode())
+        return {"settings": stored, "problems": problems}
 
     def render(self, nonce: str) -> tuple[str, str]:
         now = time.time()
         state = self.state(now - RADIO_WINDOW, now, now, 0)
         page = self.templates.get_template("index.html.j2").render(nonce=nonce, state=state, view=self.view_store.get(), icons=self.icons, emoji_bases=sorted(signing.EMOJI_BASES))
         return page, INDEX_CSP.format(nonce, " ".join(["'self'", *state["media"]]))
+
+    def encoder(self, nonce: str) -> tuple[str, str]:
+        """Args:
+            nonce: the response's script nonce.
+
+        Returns:
+            The Gibberlink encoder page and its own CSP: the vendored ggwave
+            needs eval and WebAssembly, which the hub page never allows, so
+            the server sandboxes it into an opaque origin however it loads,
+            with no connection at all.
+        """
+        return self.templates.get_template("gibberlink.html.j2").render(nonce=nonce), ENCODER_CSP.format(nonce)

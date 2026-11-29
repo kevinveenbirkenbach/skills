@@ -13,6 +13,8 @@ from collections.abc import Callable
 from pathlib import Path
 from unittest import mock
 
+from test_dream import council_with
+
 ROOT = Path(__file__).resolve().parents[1]
 CLIENT = ROOT / "orchestrator" / "client"
 REMINDER = ROOT / "skills" / "kvb-dream" / "hooks" / "reminder.sh"
@@ -301,7 +303,7 @@ class TestBindingMatchesWriteTree(Repos):
                 mutate(repo)
                 after = self.ids(repo)
                 self.assertEqual(before[1] != after[1], before[0] != after[0])
-                self.assertEqual(shown(staged_diff.bound_diff(repo, after[1], None)), shown(staged_diff.tree_diff(repo, after[0], None)))
+                self.assertEqual(shown(staged_diff.bound_diff(repo, after[1], None)[0]), shown(staged_diff.tree_diff(repo, after[0], None)[0]))
 
     def test_the_preview_lists_exactly_what_git_commit_records(self):
         for name, setup in {"intent-to-add new file": intend_new, **UNREAD_CASES}.items():
@@ -309,7 +311,7 @@ class TestBindingMatchesWriteTree(Repos):
                 repo = self.fresh(name.replace(" ", "-"))
                 stage_a(repo)
                 setup(repo)
-                preview = shown(staged_diff.bound_diff(repo, staged_diff.binding(repo), None))
+                preview = shown(staged_diff.bound_diff(repo, staged_diff.binding(repo), None)[0])
                 git(repo, "commit", "-q", "-m", "x")
                 self.assertEqual(preview, self.recorded(repo))
 
@@ -442,7 +444,7 @@ class TestHookGitEnvironment(Isolated):
         ask = {"tool": "Bash", "command": "git commit -m x", "cwd": str(repo), "session": "s", "agent": ""}
         with mock.patch.dict(os.environ, {name: str(path) for name, path in decoys.items()}), mock.patch.object(subprocess, "run", spy):
             pinned = staged_diff.binding(repo)
-            preview = shown(staged_diff.bound_diff(repo, pinned, None))
+            preview = shown(staged_diff.bound_diff(repo, pinned, None)[0])
             chosen = permission_hook.bound(ALLOW, ask, permission_hook.commit_diff(ask, None)[0])
         self.assertEqual((pinned, preview, chosen), (expected, [("added.txt", "A"), ("base.txt", "M")], ALLOW))
         self.assertTrue(seen)
@@ -467,7 +469,8 @@ class TestReminderHook(Scratch):
         self.work.mkdir()
 
     def run_reminder(self, path: str) -> subprocess.CompletedProcess:
-        env = {**os.environ, "HOME": str(self.root), "DREAM_STAMP_DIR": str(self.root / "stamps"), "PATH": path}
+        council = council_with(self.root / "council", {"dream": {"on": True, "every": 12}})
+        env = {**os.environ, **council, "HOME": str(self.root), "DREAM_STAMP_DIR": str(self.root / "stamps"), "PATH": path}
         return subprocess.run(["/usr/bin/bash", str(REMINDER)], cwd=self.work, input='{"session_id": "abc"}', env=env, capture_output=True, text=True, timeout=30, check=False)
 
     def test_a_planted_json_module_in_the_cwd_is_never_imported(self):
@@ -503,6 +506,51 @@ class TestPermissionHookInstall(Scratch):
         done = subprocess.run(["/usr/bin/bash", "-c", command], cwd=work, input="no hook input", env=run, capture_output=True, text=True, timeout=60, check=False)
         self.assertEqual((done.returncode, done.stdout, done.stderr), (0, "", ""))
         self.assertFalse(self.marker.exists())
+
+    def registered(self, saved: dict | None) -> tuple[subprocess.CompletedProcess, dict]:
+        home = self.root / "home"
+        hub = home / ".local" / "share" / "kvb-orchestrator"
+        shutil.rmtree(home, ignore_errors=True)
+        shutil.copytree(CLIENT, hub / "client", ignore=shutil.ignore_patterns("__pycache__"))
+        (hub / ".env").write_text("KVB_ORCHESTRATOR_PORT=1\n", encoding="utf-8")
+        (home / ".claude").mkdir(parents=True)
+        if saved is not None:
+            state = home / ".local" / "state" / "kvb-orchestrator"
+            state.mkdir(parents=True)
+            (state / "settings.json").write_text(json.dumps(saved), encoding="utf-8")
+        done = subprocess.run(["/usr/bin/bash", str(ORCHESTRATOR), "hook"], env={**os.environ, "HOME": str(home)}, capture_output=True, text=True, timeout=60, check=False)
+        path = home / ".claude" / "settings.json"
+        return done, json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+
+    def test_the_hook_waits_the_settings_minutes_and_registers_the_closing_hooks_beside_it(self):
+        for saved, wait in ((None, 3600), ({"hook": {"wait": 5}}, 300), ({"hook": {"wait": 60}}, 3600), ({"hook": {"wait": 61}}, 3600), ({"hook": {"wait": "5"}}, 3600), ({"match": {"refresh": 2}}, 3600)):
+            with self.subTest(saved=saved):
+                done, settings = self.registered(saved)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                hooks = settings["hooks"]
+                asked = hooks["PermissionRequest"][-1]
+                self.assertEqual((asked["matcher"], asked["hooks"][0]["timeout"]), ("*", wait + 10))
+                self.assertNotIn("async", asked["hooks"][0])
+                command = asked["hooks"][0]["command"]
+                self.assertIn(f"--timeout {wait} ", command)
+                self.assertTrue(command.endswith(" --bound"), command)
+                shapes = {event: (entries[-1].get("matcher"), entries[-1]["hooks"][0]["command"], entries[-1]["hooks"][0]["timeout"], entries[-1]["hooks"][0].get("async", False)) for event, entries in hooks.items() if event != "PermissionRequest"}
+                self.assertEqual(shapes, {"PostToolUse": ("*", command, 10, True), "Stop": (None, command, 10, True), "UserPromptSubmit": (None, command, 10, True), "SessionEnd": (None, command, 10, False)})
+
+    def test_a_second_registration_replaces_every_entry_and_a_client_without_bound_is_refused(self):
+        self.registered(None)
+        home = self.root / "home"
+        done = subprocess.run(["/usr/bin/bash", str(ORCHESTRATOR), "hook"], env={**os.environ, "HOME": str(home)}, capture_output=True, text=True, timeout=60, check=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        settings = json.loads((home / ".claude" / "settings.json").read_text(encoding="utf-8"))
+        self.assertEqual({event: len(entries) for event, entries in settings["hooks"].items()}, dict.fromkeys(("PermissionRequest", "PostToolUse", "Stop", "UserPromptSubmit", "SessionEnd"), 1))
+        client = home / ".local" / "share" / "kvb-orchestrator" / "client" / "permission_hook.py"
+        client.write_text(client.read_text(encoding="utf-8").replace('"--bound"', '"--other"'), encoding="utf-8")
+        before = (home / ".claude" / "settings.json").read_text(encoding="utf-8")
+        done = subprocess.run(["/usr/bin/bash", str(ORCHESTRATOR), "hook"], env={**os.environ, "HOME": str(home)}, capture_output=True, text=True, timeout=60, check=False)
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertIn("make install first", done.stderr)
+        self.assertEqual((home / ".claude" / "settings.json").read_text(encoding="utf-8"), before)
 
 
 if __name__ == "__main__":

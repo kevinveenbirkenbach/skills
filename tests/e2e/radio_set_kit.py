@@ -88,7 +88,7 @@ RADIO = """
     filters: audio().filters.slice(at.filters).map((node) => [node.type, node.frequency.value]),
     oscillators: audio().oscillators - at.oscillators,
     levels: audio().levels.slice(at.levels),
-    requests: audio().requests.slice(at.requests).filter((url) => !/\\/api\\/(state|stream|events|tts|tree|subagents|voice\\/[a-d]0)/.test(url)),
+    requests: audio().requests.slice(at.requests).filter((url) => !/\\/api\\/(state|stream|events|tts|tree|subagents|match\\/closed|voice\\/[a-d]0)/.test(url)),
   });
   const cpuShown = async (label) => {
     refreshNow();
@@ -107,7 +107,7 @@ RADIO = """
   };
   const tabs = () => Object.fromEntries(all('.radio-tabs [role="tab"]', spot).map((tab) => [tab.dataset.tab, Number(text(tab.querySelector(".count")))]));
   const selected = () => (spot.querySelector('.radio-tabs [aria-selected="true"]') || {dataset: {}}).dataset.tab || null;
-  const rows = () => all(".radio-row", spot).map((item) => ({dir: item.dataset.dir, cls: item.dataset.class, route: text(item.querySelector(".radio-route")), line: text(item.querySelector(".radio-line")), ts: Number(item.querySelector("time").dataset.ts)}));
+  const rows = () => all(".radio-row:not([data-vanishing])", spot).map((item) => ({dir: item.dataset.dir, cls: item.dataset.class, route: text(item.querySelector(".radio-route")), line: text(item.querySelector(".radio-line")), ts: Number(item.querySelector("time").dataset.ts)}));
   const chip = async (name, value) => {
     const select = spot.querySelector(`.chip-select[data-chip="${name}"] select`);
     select.value = value;
@@ -120,22 +120,40 @@ RADIO = """
     spot.querySelector(`.radio-tabs [data-tab="${id}"]`).click();
     await sleep(150);
   };
-  const unlabelled = () => all(".radio-face :is(button, select, input), #radio-gear :is(button, select, input), .radio-logbox :is(button, select, input), .radio-station button", spot).filter((node) => node.getClientRects().length && !node.getAttribute("aria-label") && !text(node)).length;
+  const modeMenu = async (mode, open) => {
+    const button = spot.querySelector(`.radio-modes button[data-mode="${mode}"]`);
+    if ((button.getAttribute("aria-expanded") === "true") !== open) {
+      button.click();
+      await sleep(200);
+    }
+  };
+  const unlabelled = () => all(".radio-face :is(button, select, input), .radio-logbox :is(button, select, input), .radio-station button, form.composer :is(button, summary)", spot).filter((node) => node.getClientRects().length && !node.getAttribute("aria-label") && !text(node)).length;
 """.replace("@CUES@", ", ".join(f'"{name}": "{ident}"' for name, ident in CUES.items()))
 FACE = """(async () => {@HELPERS@@RADIO@
   await cpuShown("CPU 10 %");
   const display = {lamp: [text(lamp()), lamp().dataset.lit], cls: field("class"), mode: field("mode"), cpu: field("cpu"), title: spot.querySelector('[data-field="cpu"]').title};
-  const modes = all(".radio-modes button", spot).map((button) => [text(button), button.getAttribute("aria-pressed"), Boolean(button.title && button.getAttribute("aria-label")), Boolean(button.querySelector("svg.bi"))]);
+  const modes = all(".radio-modes button", spot).map((button) => [text(button).replace("▾", ""), button.getAttribute("aria-pressed"), Boolean(button.title && button.getAttribute("aria-label")), Boolean(button.querySelector("svg.bi"))]);
   const knobs = all(".radio-knobs input[type=range]", spot).map((input) => [input.getAttribute("aria-label"), input.min, input.max, input.step, input.value]);
   const toneToggles = all(".radio-knobs button[aria-pressed]", spot).map((button) => [button.getAttribute("aria-label"), button.getAttribute("aria-pressed")]);
   const labels = all(".radio-knobs .knob-row", spot).filter((row) => row.querySelector(".knob-label")).map((row) => {
     const label = row.querySelector(".knob-label");
     return {text: text(label), title: label.title, whole: label.scrollWidth <= label.clientWidth + 1, row: row.scrollWidth <= row.clientWidth + 1};
   });
-  const gear = all(".spot-head button", spot).find((button) => name(button) === "Read aloud");
-  gear.click();
-  await sleep(200);
-  const groups = Object.fromEntries(all("#radio-gear .chips", spot).map((group) => [group.getAttribute("aria-label"), all(".chip", group).map((chipNode) => [text(chipNode), chipNode.getAttribute("aria-pressed"), chipNode.disabled])]));
+  const testButtons = all(".radio-knobs .knob-row", spot).map((row) => (row.querySelector(".knob-test") ? name(row.querySelector(".knob-test")) : null));
+  const atTest = mark();
+  all(".radio-knobs .knob-test", spot).find((button) => name(button) === "Test Squelch").click();
+  const squelchLit = Boolean(await until(() => lamp().dataset.lit === "true" && audio().filters.length > atTest.filters, 6000));
+  const squelch = {lit: squelchLit, filters: since(atTest).filters.map(([type]) => type), tts: since(atTest).tts};
+  await until(() => lamp().dataset.lit === "false", 6000);
+  const bells = all(".radio-knobs .knob-toggle", spot).map((button) => [name(button), button.dataset.bell]);
+  await modeMenu("auto", true);
+  const caret = all(".radio-modes .mode-caret", spot).filter((node) => node.getClientRects().length).map((node) => node.closest("button").dataset.mode);
+  const groups = Object.fromEntries(all(".radio-mode-menu .chips", spot).map((group) => [group.getAttribute("aria-label"), all(".chip", group).map((chipNode) => [text(chipNode), chipNode.getAttribute("aria-pressed"), chipNode.disabled])]));
+  all('.radio-mode-menu .chips[aria-label="Fallback"] .chip', spot).find((chipNode) => text(chipNode) === "Hiss").click();
+  await sleep(150);
+  const menuFits = fits();
+  await modeMenu("auto", false);
+  const send = [name(spot.querySelector("form.composer .ptt-more")), spot.querySelector("form.composer .mayday-toggle").getAttribute("aria-pressed")];
   const stationsHead = text(spot.querySelector(".radio-station .group-title"));
   const ptt = spot.querySelector('form.composer button[type="submit"]');
   const pageFits = fits();
@@ -149,7 +167,7 @@ FACE = """(async () => {@HELPERS@@RADIO@
   const stations = [document.querySelector("#sheet .sheet-box").getAttribute("aria-label"), all("#sheet .settings h3").map(text)];
   all("#sheet .sheet-head button").find((button) => name(button) === "Close").click();
   await sleep(200);
-  return {display, modes, knobs, toneToggles, labels, groups, stationsHead, ptt: [text(ptt), ptt.title], sections, stations, fits: pageFits, unlabelled: unlabelled(), palette: getComputedStyle(document.documentElement).getPropertyValue("--panel").trim(), violations: window.e2eViolations};
+  return {display, modes, knobs, toneToggles, testButtons, squelch, labels, bells, caret, groups, menuFits, send, stationsHead, ptt: [text(ptt), ptt.title], sections, stations, fits: pageFits, unlabelled: unlabelled(), palette: getComputedStyle(document.documentElement).getPropertyValue("--panel").trim(), violations: window.e2eViolations};
 })()"""
 LOG = """(async () => {@HELPERS@@RADIO@
   await until(() => rows().length, 8000);
@@ -175,7 +193,27 @@ LOG = """(async () => {@HELPERS@@RADIO@
   all(".radio-filters button", spot).find((button) => name(button) === "Clear filters").click();
   await sleep(150);
   const clearedChips = [chips(), search().value, rows().length];
-  spot.querySelector(".radio-row .radio-pick").click();
+  const faceOf = () => spot.querySelector(".radio-row:not([data-vanishing]) .radio-sender");
+  const sender = name(faceOf());
+  faceOf().click();
+  const switches = await until(() => document.getElementById("popup").open && document.querySelector("#popup .agent-settings"), 4000);
+  const key = switches ? switches.dataset.agent : "";
+  const stored = async () => ((await (await fetch("/api/state", {cache: "no-store"})).json()).settings.agents || {})[key] || null;
+  const flip = async (what, want) => {
+    switches.querySelector(`[data-switch="${what}"]`).click();
+    await until(() => switches.querySelector(`[data-switch="${what}"]`).getAttribute("aria-pressed") === want, 4000);
+  };
+  await flip("sound", "false");
+  await flip("aloud", "false");
+  await until(() => faceOf().dataset.quiet === "true", 4000);
+  const muted = [sender, faceOf().dataset.quiet, await stored(), Boolean(switches)];
+  await flip("sound", "true");
+  await flip("aloud", "true");
+  await until(() => faceOf().dataset.quiet === "false", 4000);
+  const unmuted = [faceOf().dataset.quiet, await stored()];
+  all("#popup .popup-head button").find((button) => name(button) === "Close").click();
+  await sleep(150);
+  spot.querySelector(".radio-row:not([data-vanishing]) .radio-pick").click();
   const full = await until(() => document.getElementById("popup").open && document.querySelector("#popup .radio-full"), 4000);
   const opened = [document.getElementById("popup").open, text(full)];
   all("#popup .popup-head button").find((button) => name(button) === "Close").click();
@@ -187,7 +225,7 @@ LOG = """(async () => {@HELPERS@@RADIO@
   await sleep(200);
   spot.querySelector(".radio-logbox").scrollIntoView({block: "start"});
   await sleep(200);
-  return {counts, sent, received, every, posts, fromStage, narrowed, none, clearedChips, opened, kept: rows(), fits: fits()};
+  return {counts, sent, received, every, posts, fromStage, narrowed, none, clearedChips, muted, unmuted, opened, kept: rows(), fits: fits()};
 })()"""
 LOG_KEPT = """(async () => {@HELPERS@@RADIO@
   await until(() => spot.querySelector(".radio-tabs [role=tab]"), 8000);
@@ -200,8 +238,8 @@ LOG_KEPT = """(async () => {@HELPERS@@RADIO@
   await sleep(300);
   const top = Math.max(list.getBoundingClientRect().top, spot.getBoundingClientRect().top, document.querySelector(".head").getBoundingClientRect().bottom);
   const bottom = Math.min(list.getBoundingClientRect().bottom, spot.getBoundingClientRect().bottom, innerHeight);
-  const shown = all(".radio-row", list).filter((item) => item.getBoundingClientRect().top >= top - 1 && item.getBoundingClientRect().bottom <= bottom + 1).length;
-  return {...kept, shown, total: all(".radio-row", list).length, fits: fits()};
+  const shown = all(".radio-row:not([data-vanishing])", list).filter((item) => item.getBoundingClientRect().top >= top - 1 && item.getBoundingClientRect().bottom <= bottom + 1).length;
+  return {...kept, shown, total: all(".radio-row:not([data-vanishing])", list).length, fits: fits()};
 })()"""
 SOUND = """(async () => {@HELPERS@@RADIO@
   const found = {};
@@ -299,18 +337,14 @@ MORSE_SPY = """() => {
 }""".replace("@SPY@", SPY)
 MORSE_KEYED = """
   const keyed = () => window.e2eMorse.filter((entry) => entry.stop !== null && entry.stop - entry.start > 1);
-  const speed = () => spot.querySelector('#radio-gear input[aria-label="Morse speed"]');
-  const rate = () => text(spot.querySelector("#radio-gear .morse-rate"));
-  const gear = () => all(".spot-head button", spot).find((button) => name(button) === "Read aloud");
+  const speed = () => spot.querySelector('.radio-mode-menu input[aria-label="Morse speed"]');
+  const rate = () => text(spot.querySelector(".radio-mode-menu .morse-rate"));
 """
 MORSE = """(async () => {@HELPERS@@RADIO@@KEYED@
   press("morse");
   await sleep(200);
   const mode = [pressed(), field("mode"), spot.querySelector('.radio-modes button[data-mode="morse"]').title];
-  if (gear().getAttribute("aria-expanded") !== "true") {
-    gear().click();
-    await sleep(200);
-  }
+  await modeMenu("morse", true);
   const before = [speed().min, speed().max, speed().step, speed().value, rate()];
   speed().value = "@WPM@";
   speed().dispatchEvent(new Event("input", {bubbles: true}));
@@ -319,16 +353,15 @@ MORSE = """(async () => {@HELPERS@@RADIO@@KEYED@
   const toast = await until(() => all("#toasts .toast strong").map(text).includes("Morse speed saved"), 15000);
   await sleep(300);
   const saved = [speed().value, rate()];
-  const gearFits = fits();
-  gear().click();
-  await sleep(200);
+  const menuFits = fits();
+  await modeMenu("morse", false);
   const at = {tts: audio().tts.length, keyed: keyed().length};
   await cue("alarm");
   refreshNow();
   const playing = await until(() => keyed().length > at.keyed && lamp().dataset.lit === "true", 20000);
   const caption = spot.querySelector(".radio-caption");
   return {
-    mode, before, dragged, toast: Boolean(toast), saved, gearFits, playing: Boolean(playing), keyed: keyed().slice(at.keyed), tts: audio().tts.length - at.tts,
+    mode, before, dragged, toast: Boolean(toast), saved, menuFits, playing: Boolean(playing), keyed: keyed().slice(at.keyed), tts: audio().tts.length - at.tts,
     lamp: [text(lamp()), lamp().dataset.lit], caption: [caption.hidden, text(caption.querySelector("strong"))], fits: fits(),
   };
 })()""".replace("@KEYED@", MORSE_KEYED)

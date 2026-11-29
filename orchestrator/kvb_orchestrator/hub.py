@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import functools
+import sys
 import threading
 import time
 from dataclasses import dataclass
@@ -9,6 +10,7 @@ from pathlib import Path
 import jinja2
 from markupsafe import Markup
 
+from .accounts import Accounts
 from .approving import Approving
 from .artifacts import Touched
 from .asking import Asking
@@ -17,6 +19,7 @@ from .choosing import Choosing
 from .cleanup import Cleaning, Spool
 from .crons import History, queue_live
 from .denying import Denying
+from .diffs import SEALED_SUFFIX
 from .engines import Engines, Speech
 from .events import Log, Watch
 from .firewall import Firewall
@@ -25,14 +28,19 @@ from .icons import sheet
 from .inbox import Inbox
 from .jobs import Jobs
 from .language import Language, Model
-from .ledger import Ledger, Marks, Reviews
+from .ledger import Ledger, Marks, Reviews, Sealed
+from .limiting import Limiting
+from .livestate import LiveState
 from .matching import Matching
 from .mcp import Mcp
 from .messaging import Messaging
 from .names import Names
 from .offices import Offices
 from .presence import SNAPSHOT
+from .previewing import Previewing
+from .prunes import Prunes
 from .queue_order import QUEUE_SCRIPT, QueueOrder
+from .queueing import Queueing
 from .receipts import (
     NAMES,
     READS,
@@ -42,11 +50,15 @@ from .receipts import (
     sight,
     sighting_pass,
 )
-from .redirects import Redirects
+from .redirects import RETRY_SECONDS, Redirects
 from .requesting import Requesting
 from .resources import RESOURCES, SAMPLES
+from .revealing import Revealing
 from .reviewing import Reviewing
 from .rules import Offers, Rules
+from .running import RUNNER_JOB
+from .schedules import Schedules
+from .scheduling import Scheduling
 from .settings import Settings
 from .signed import signing
 from .skill_scripts import Runner
@@ -56,6 +68,7 @@ from .tasking import Tasking
 from .timeline import Timeline
 from .transcripts import Transcripts
 from .tree import TREE_HEARTBEAT, Tree
+from .triage import Triage
 from .view import RADIO_WINDOW, View
 from .viewstore import ViewStore
 from .voicenotes import VoiceNotes
@@ -84,13 +97,14 @@ def environment(templates: Path) -> jinja2.Environment:
 
 
 @dataclass(frozen=True)
-class Hub(Mcp, Reviewing, Asking, Messaging, Choosing, Approving, Denying, Requesting, Cleaning, Offices, Tasking, Gating, Firewall, Inbox, Matching, Rules, Jobs, Sources, Timeline, View, Language):
+class Hub(Mcp, Reviewing, Revealing, Asking, Messaging, Choosing, Approving, Denying, Requesting, Cleaning, Offices, Tasking, Gating, Queueing, Scheduling, Limiting, Prunes, Firewall, Triage, Inbox, Matching, Previewing, Rules, Jobs, Sources, Timeline, View, Language):
     council: Path
     pages: Path
     public_port: int
     reviews: Reviews
     asks: Ledger
     decisions: Ledger
+    answers: Ledger
     messages: Ledger
     rule_requests: Ledger
     uploads: Path
@@ -110,6 +124,7 @@ class Hub(Mcp, Reviewing, Asking, Messaging, Choosing, Approving, Denying, Reque
     watch: Watch
     tree: Tree
     agent_sessions: Path
+    runner_marker: Path
     model: Model
     timers: Path
     kept: Path
@@ -132,6 +147,11 @@ class Hub(Mcp, Reviewing, Asking, Messaging, Choosing, Approving, Denying, Reque
     queue_order: QueueOrder
     view_store: ViewStore
     match_snapshots: Ledger
+    merge_previews: Ledger
+    live_state: LiveState
+    accounts: Accounts
+    schedule_settings: Schedules
+    dismissals: Ledger
 
     def hosts(self) -> tuple[str, str]:
         return f"127.0.0.1:{self.public_port}", f"localhost:{self.public_port}"
@@ -156,7 +176,29 @@ def sighting(hub: Hub, stop: threading.Event) -> threading.Thread:
     return thread
 
 
-def open_hub(council: Path, pages: Path, public_port: int, state: Path, host_state: Path, transcripts: Path, scripts: Runner, templates: Path, places: Places, model: Model, engines: Engines, approvers: Path, redirects: Redirects) -> Hub:
+def stations(hub: Hub, stop: threading.Event) -> threading.Thread:
+    """Args:
+        hub: the hub whose unresolved stations are retried.
+        stop: ends the thread once set.
+
+    Returns:
+        The started daemon thread that runs retry_stations() at the start and
+        every RETRY_SECONDS, printing why a station still does not resolve.
+    """
+
+    def run() -> None:
+        while True:
+            for problem in hub.retry_stations():
+                print(f"station redirect: {problem}", file=sys.stderr, flush=True)
+            if stop.wait(RETRY_SECONDS):
+                return
+
+    thread = threading.Thread(target=run, name="station redirects", daemon=True)
+    thread.start()
+    return thread
+
+
+def open_hub(council: Path, pages: Path, public_port: int, state: Path, host_state: Path, transcripts: Path, scripts: Runner, templates: Path, places: Places, model: Model, engines: Engines, approvers: Path, redirects: Redirects, live_ttl: float) -> Hub:
     uploads = state / "uploads"
     uploads.mkdir(exist_ok=True)
     reviews = Reviews(state)
@@ -178,13 +220,17 @@ def open_hub(council: Path, pages: Path, public_port: int, state: Path, host_sta
         voice_notes=VoiceNotes(state / "voice", host_state / "voice", speech, lambda: {message["voice"] for message in messages.listed() if message.get("voice")}),
         replay=state / "replay" / "messages.json",
         view_store=ViewStore(state / "view.json"),
+        accounts=Accounts(state, places.kept, council),
+        schedule_settings=Schedules(council),
         match_snapshots=Ledger(state / "match.json"),
+        merge_previews=Ledger(state / "previews.json"),
+        live_state=LiveState(live_ttl),
         rules=Ledger(state / "rules.json"),
         offers=Offers(),
         jobs=Ledger(state / "jobs.json"),
         marks=Marks(state / "marks.json"),
         log=Log(state / "log.jsonl"),
-        batches=Pending(),
+        batches=Pending(lambda: settings.undo()),
         names=Names(state / "names.json"),
         receipt_names=ReceiptNames(state / NAMES),
         receipt_reads=ReceiptReads(state / READS),
@@ -193,6 +239,7 @@ def open_hub(council: Path, pages: Path, public_port: int, state: Path, host_sta
         watch=Watch(),
         tree=Tree(file=places.tree_file, heartbeat=state / TREE_HEARTBEAT, lock=threading.Lock(), cached=None, stamp=None),
         agent_sessions=state / SNAPSHOT,
+        runner_marker=state / RUNNER_JOB,
         model=model,
         timers=places.timers,
         kept=places.kept,
@@ -202,10 +249,12 @@ def open_hub(council: Path, pages: Path, public_port: int, state: Path, host_sta
         pages=pages,
         public_port=public_port,
         reviews=reviews,
-        asks=Ledger(state / "asks.json"),
+        asks=Sealed(state / "asks.json", reviews.pages, SEALED_SUFFIX["ask"]),
         decisions=Ledger(state / "decisions.json"),
+        answers=Ledger(state / "answers.json"),
         messages=messages,
         rule_requests=Ledger(state / "rule-requests.json"),
+        dismissals=Ledger(state / "dismissals.json"),
         uploads=uploads,
         host_state=host_state,
         transcripts=Transcripts(transcripts),

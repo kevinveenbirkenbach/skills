@@ -32,7 +32,7 @@ class TestHubMcp(HubCase):
         self.assertRegex(review_id, r"^[0-9a-f]{16}$")
         state = self.tool("review_status", {"id": review_id})
         self.assertEqual(json.loads(state["content"][0]["text"]), state["structuredContent"])
-        self.assertEqual(state["structuredContent"], {"id": review_id, "status": "pending", "tree": TREE, "decided": None})
+        self.assertEqual(state["structuredContent"], {"id": review_id, "status": "pending", "tree": TREE, "decided": None, "proof": None})
         listed = self.tool("review_list", {})["structuredContent"]["reviews"]
         self.assertEqual([(r["id"], r["title"], r["tree"]) for r in listed], [(review_id, "feat: hub", TREE)])
         self.assertEqual(self.rpc("resources/list", {})["error"]["code"], -32601)
@@ -112,7 +112,7 @@ class TestHubMcp(HubCase):
     def test_mcp_requires_gate_score_and_recommended(self):
         tools = {entry["name"]: entry["inputSchema"] for entry in self.rpc("tools/list", {})["result"]["tools"]}
         self.assertEqual(tools["review_request"]["properties"]["gate"]["enum"], ["pass", "fail"])
-        self.assertTrue({"gate", "score"} <= set(tools["review_request"]["required"]))
+        self.assertTrue({"gate", "score", "agent"} <= set(tools["review_request"]["required"]))
         self.assertIn("recommended", tools["decision_request"]["required"])
         review_id = self.request("feat: gated", "")
         decision_id = self.decision("Wait")

@@ -25,7 +25,7 @@ RUN_DONE = """(async () => {@HELPERS@@LABELS@
   await until(() => document.querySelector("#main .console").dataset.status === "done", 20000);
   await sleep(500);
   const lines = out().textContent.trim().split("\\n");
-  return {done: line(), last: lines[lines.length - 1], lines: lines.length, followed: atEnd(), actions: all(".item-actions button", out().closest("li")).map(name)};
+  return {done: line(), last: lines[lines.length - 1], lines: lines.length, followed: atEnd(), actions: all(":is(.item-actions, .code-foot) button", out().closest("li")).map(name)};
 })()""".replace("@HELPERS@", HELPERS).replace("@LABELS@", LABELS)
 INBOX_PICK = """(async () => {@HELPERS@
   navigator.credentials.get = @SIGNS@ ? navigator.credentials.get.bind(navigator.credentials) : () => Promise.reject(new DOMException("The operator canceled.", "NotAllowedError"));
@@ -33,7 +33,7 @@ INBOX_PICK = """(async () => {@HELPERS@
   const send = window.fetch.bind(window);
   window.fetch = (path, init) => {
     if (["/api/sign", "/api/inbox/approve"].includes(String(path))) {
-      posted.push([String(path), JSON.parse(init.body).items.map((item) => [item.id, item.verb, item.channel || null])]);
+      posted.push([String(path), JSON.parse(init.body).items.map((item) => [item.id, item.verb, item.channel || null, item.reason])]);
     }
     return send(path, init);
   };
@@ -50,30 +50,37 @@ INBOX_PICK = """(async () => {@HELPERS@
   last.scrollIntoView({block: "center"});
   await sleep(300);
   const title = text(last.querySelector(".command code"));
+  const ref = last.dataset.ref;
+  await cursorTo(ref);
+  await sleep(300);
   const before = scroller.scrollTop;
-  last.querySelector("input").click();
+  await pressKey("x");
   await sleep(300);
   const after = scroller.scrollTop;
-  const holder = document.activeElement && document.activeElement.closest("li");
-  const focused = Boolean(holder && text(holder.querySelector(".command code")) === title && document.activeElement.checked);
-  all("#main .inbox-list > li").find((li) => li.textContent.includes("pick a name")).querySelector("input").click();
-  await sleep(300);
-  const buttons = all("#main .inbox-actions button").map(name);
-  all("#main .inbox-actions button").find((button) => name(button).startsWith("Deny selection")).click();
+  const focused = Boolean(document.querySelector(`#main .inbox-list > li.cursor[data-ref="${ref}"]`));
+  await selectRow(all("#main .inbox-list > li").find((li) => li.textContent.includes("pick a name")).dataset.ref);
+  const buttons = all("#grant-bar .grant-split button").map(name);
+  document.querySelector("#grant-bar details.grant-menu > summary").click();
+  await until(() => document.querySelector("#grant-bar details.grant-menu[open]"), 2000);
+  all("#grant-bar .grant-split button").find((button) => name(button).startsWith("Deny selection")).click();
   await until(() => document.querySelector(".sheet-box .actions"), 4000);
   const listed = all(".sheet-box ul.mini > li strong").map(text);
+  const reason = document.querySelector(".sheet-box .deny-reason textarea");
+  const reasoned = Boolean(reason && document.activeElement === reason);
+  reason.value = "rebase first";
   const confirm = all(".sheet-box .actions button").find((button) => text(button).startsWith("Deny "));
   const label = text(confirm);
   const shown = new Set(all("#toasts .toast"));
   confirm.click();
   const toast = await until(() => all("#toasts .toast").filter((node) => !shown.has(node)).map(text).find((entry) => entry.startsWith("Deny selection")), 15000);
-  return {title, before, moved: Math.abs(after - before), focused, buttons, listed, label, toast, posted, wide: document.documentElement.scrollWidth > window.innerWidth + 1};
+  return {title, before, moved: Math.abs(after - before), focused, buttons, listed, label, reasoned, toast, posted, wide: document.documentElement.scrollWidth > window.innerWidth + 1};
 })()""".replace("@HELPERS@", HELPERS)
 LAYOUT = """(async () => {@HELPERS@@LABELS@
   await until(() => document.querySelector("#main .console") && rowOf("Rule request"), 8000);
   const rule = rowOf("Rule request");
   return {
-    kinds: all("#main .inbox-list > li").map((li) => text(li.querySelector(".pill"))),
+    kinds: all("#main .inbox-list > li").map((li) => all(".msg-meta .pill", li).map(text).find((label) => label !== "done")),
+    done: all("#main .inbox-list > li[data-done]").length,
     splits: all("#main .deny-split").map((group) => all("button", group).map(name)),
     console: line(),
     followed: atEnd(),
@@ -89,10 +96,26 @@ DENY_SHEET = """(async () => {@HELPERS@@LABELS@
   const row = await until(() => rowOf("git push"), 8000);
   press(row, "Deny via …");
   const box = await until(() => document.querySelector(".sheet-box"), 4000);
+  const channels = all(".deny-channels input[type=radio]", box).map((input) => [input.value, input.checked]);
+  const hints = all(".deny-channel small", box).map(text);
+  const recipient = box.querySelector(".deny-recipient select");
+  const deny = all("button", box).find((button) => text(button) === "Deny");
+  const picked = recipient.value;
+  const sendable = !deny.disabled;
+  recipient.value = "";
+  recipient.dispatchEvent(new Event("change"));
+  const blocked = deny.disabled;
+  box.querySelector(".deny-channels input[value=broadcast]").click();
+  const toAll = !deny.disabled;
+  box.querySelector(".deny-channels input[value=call]").click();
+  recipient.value = picked;
+  recipient.dispatchEvent(new Event("change"));
   return {
     title: text(box.querySelector(".panel-title")),
-    channels: all(".deny-channels input[type=radio]", box).map((input) => [input.value, input.checked]),
-    hints: all(".deny-channel small", box).map(text),
+    channels,
+    hints,
+    recipient: picked,
+    gate: [sendable, blocked, toAll, !deny.disabled],
     reason: Boolean(box.querySelector("textarea")),
     unlabelled: unlabelled(box),
     wide: wide(),
@@ -146,21 +169,21 @@ WATCH = """
   const fits = () => ({tall: document.documentElement.scrollHeight > window.innerHeight, wide: document.documentElement.scrollWidth > window.innerWidth + 1});
 """
 CHOICE_VIEW = """(async () => {@HELPERS@@LABELS@
-  const found = await until(() => document.getElementById("choice-request") && all("#main .inbox-list > li .options").length === @CARDS@ && document.querySelector('#choice-request input[type="checkbox"]'), 8000);
+  const found = await until(() => document.getElementById("choice-request") && all("#main .inbox-list > li.k-decision .options").length === @CARDS@ && document.querySelector('#choice-request input[type="checkbox"]'), 8000);
   if (!found) {
     return {error: text(document.getElementById("main"))};
   }
   const box = document.getElementById("choice-request");
-  const chip = document.querySelector('#main [aria-label="Task filters"] button[data-filter="operator"]');
+  const chip = document.querySelector('#main [aria-label="Task filters"] [data-filter="operator"]');
   const closed = all("button[data-channel]", box).filter((button) => button.checkVisibility()).length;
   return {
     kinds: [...new Set(all("#main .inbox-list > li").map((li) => text(li.querySelector(".pill"))))].sort(),
-    filter: [text(chip).replace(/[0-9]+$/, ""), chip.getAttribute("aria-pressed")],
+    filter: [text(chip).replace(/[0-9]+$/, ""), String(chip.querySelector("input").checked)],
     channels: all("button[data-channel]", box).map((button) => [button.dataset.channel, name(button), button.disabled]),
     fields: all("textarea, input:not([type=checkbox])", box).length,
     agents: all('input[type="checkbox"]', box).map((input) => input.value),
     multi: [name(box.querySelector("summary")), box.open, closed, text(box.querySelector(".menu-box h3 .count")), all('input[type="checkbox"]', box).filter((input) => input.checked).length],
-    bar: [box.parentElement.getAttribute("aria-label"), toolbarRows(), taskLayout()],
+    bar: [box.closest('[role="toolbar"]').getAttribute("aria-label"), toolbarRows(), taskLayout()],
     cards: all("#main .inbox-list > li").filter((li) => li.querySelector(".options")).map((li) => [text(li.querySelector(".pill")), all(".option strong", li).map(text)]),
     choices: all("#main [data-column], #main .group-title, #main h2, #main h3").filter((node) => node.dataset.column === "choices" || text(node) === "Choices").length,
     unlabelled: unlabelled(document),
@@ -169,6 +192,7 @@ CHOICE_VIEW = """(async () => {@HELPERS@@LABELS@
   };
 })()""".replace("@HELPERS@", HELPERS).replace("@LABELS@", LABELS)
 CHOICE_SEND = """(async () => {@HELPERS@@WATCH@
+  await openTaskMenu("task-actions");
   const menu = bar();
   menu.querySelector("summary").click();
   await sleep(200);
@@ -189,14 +213,12 @@ CHOICE_SEND = """(async () => {@HELPERS@@WATCH@
   return {picked, counted, opened, runs, fields: all("textarea, input:not([type=checkbox])", bar()).length, ...fits()};
 })()""".replace("@HELPERS@", HELPERS).replace("@WATCH@", WATCH)
 CHOICE_ANSWER = """(async () => {@HELPERS@@WATCH@
-  bar().querySelector("summary").click();
-  await sleep(200);
   const closed = [bar().open, all("button[data-channel]", bar()).filter((button) => button.checkVisibility()).length];
   const card = await until(() => all("#main .inbox-list > li").find((li) => li.textContent.includes("@QUESTION@")), 8000);
   if (!card) {
     return {error: text(document.getElementById("main"))};
   }
-  const option = all(".option", card).find((button) => text(button.querySelector("strong")) === "Wait");
+  const option = all("button.option", card).find((button) => text(button.querySelector("strong")) === "Wait");
   const title = option.title;
   const shown = new Set(all("#toasts .toast"));
   option.click();

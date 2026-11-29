@@ -4,17 +4,35 @@ import secrets
 import time
 
 from .asking import ask_state
-from .choosing import answer_signed
+from .choosing import (
+    PICKED,
+    answer_signed,
+    answered,
+    decision_status,
+    picks,
+    row_answer_signed,
+)
 from .cleanup import cleanup_request
-from .denying import DENIABLE, DENY_KEYS, denial_note, request_status, request_words
+from .denying import (
+    DENIABLE,
+    DENY_KEYS,
+    LAPSING,
+    NOTED,
+    denial_note,
+    request_status,
+    request_words,
+)
 from .errors import Conflict, Missing, ToolError
 from .fields import decode, expect, field, visible
 from .firewall import settings_request
 from .gating import gate_request
 from .offices import office_request
+from .prunes import prune_request
+from .queueing import queue_request
 from .records import digest, shown
 from .register import REGISTER, adder, operator_rows, read_register, runnable
 from .rules import enable_request, rule_matches, subject_of
+from .scheduling import schedule_request
 from .signed import (
     ask_signed,
     operator_signed,
@@ -25,6 +43,7 @@ from .signed import (
     verifier,
 )
 from .tasking import task_request
+from .triage import DISMISS_VERB, dismiss_entry, dismiss_request
 
 BATCH_LIMIT = 100
 INBOX_KINDS = ("review", "ask", "decision", "operator", "rule")
@@ -46,10 +65,18 @@ def inbox_item(raw: dict, label: str, title: str, gate: str, subject: dict | Non
         The batch item. A denial of a deniable kind signs its own item and
         carries the note that tells the requesting agent.
     """
-    note = denial_note(raw, requester) if raw["verb"] == "reject" and raw["kind"] in DENIABLE else None
+    note = denial_note(raw, requester) if raw["verb"] == "reject" and "channel" in raw else None
     signed = subject if raw["verb"] == "approve" else None if note is None else signing.denial_item(subject, note["channel"], note["reason"], note["to"])
     sha256 = raw["sha256"] if raw["kind"] == "operator" else ""
     return {"kind": raw["kind"], "id": raw["id"], "verb": raw["verb"], "label": label, "sha256": sha256, "title": shown(title)[:200], "gate": gate, "signed": signed, "note": note}
+
+
+def signed_of(items: list[dict]) -> list[dict]:
+    """Returns:
+        Every item the approval of items must list: each item's own signed
+        item and the payload bindings of operator commands.
+    """
+    return [entry for item in items for entry in ([item["signed"]] if item["signed"] is not None else []) + item.get("bound", [])]
 
 
 class Approving:
@@ -73,7 +100,7 @@ class Approving:
         credentials = [key["id"] for key in self.keys()]
         if not items:
             return {"payload": None, "challenge": None, "credentials": credentials}
-        request = signing.approval_payload([signing.item_hash(item) for item in items], secrets.token_hex(16), int(time.time()) + signing.LIFETIME)
+        request = signing.approval_payload([signing.item_hash(item) for item in items], secrets.token_hex(16), int(time.time()) + signing.lifetime(items))
         return {"payload": request, "challenge": signing.challenge(request), "credentials": credentials}
 
     def operator_proven(self, proof: object, item: dict) -> dict:
@@ -125,7 +152,7 @@ class Approving:
             raise ToolError("not signed: an approval of an ask, review, choice or operator command needs the passkey signature")
         expect(proof, ("payload", "assertion"))
         try:
-            payload = signing.checked_approval(proof["payload"], now)
+            payload = signing.checked_approval(proof["payload"], now, signing.lifetime(signed))
         except signing.Refused as error:
             raise ToolError(f"proof: {error}") from None
         if not isinstance(proof["assertion"], dict) or any(signing.item_hash(item) not in payload["items"] for item in signed):
@@ -149,7 +176,17 @@ class Approving:
         self.log.add({"kind": "rule", "title": f"Rule grants: {item['title']}", "text": words, "ref": {"rule": rule["id"], "batch": batch["id"], "item": item["id"]}})
 
     def apply(self, batch: dict) -> None:
-        for item in batch["items"]:
+        """Args:
+            batch: its dismissals of a Match release first, through
+                apply_dismissals(), then the rest settled item by item;
+                operator rows after every other item, so a commit row's job
+                never starts before the reviews its verify steps check are
+                decided.
+        """
+        dismissed = [item for item in batch["items"] if item["verb"] == DISMISS_VERB]
+        if dismissed:
+            self.apply_dismissals({**batch, "items": dismissed})
+        for item in sorted((item for item in batch["items"] if item["verb"] != DISMISS_VERB), key=lambda item: item["kind"] == "operator"):
             try:
                 outcome = self.settle_item(item, batch["proof"] if item["signed"] is not None else None)
             except (OSError, ToolError) as error:
@@ -164,6 +201,10 @@ class Approving:
         if item["note"] is not None:
             return self.deny(item, proof)
         if item["kind"] == "operator":
+            if item["label"]:
+                return self.answer_row(item, proof)
+            if not all(self.payload_holds(bound) for bound in item.get("bound", [])):
+                return "refused: a payload file changed since the release"
             return self.queue_job(item, proof)
         if item["kind"] == "ask":
             record = self.asks.get(item["id"])
@@ -182,18 +223,20 @@ class Approving:
 
     def requester(self, raw: dict, who: str) -> str:
         """Returns:
-            The requester a denial addresses, empty for every other item.
+            The agent a denial addresses: the requester the inbox showed, or
+            for a direct channel the claimed agent the operator picked
+            instead; empty for every other item.
 
         Raises:
-            Conflict when it is no longer the one the inbox showed the
-            operator, sent back as raw["to"].
+            Conflict when raw["to"] is neither, the requester sent back as
+            raw["to"].
         """
-        if raw["verb"] != "reject" or raw["kind"] not in DENIABLE:
+        if raw["verb"] != "reject" or "channel" not in raw:
             return ""
         name = self.addressee(who)[0]
-        if raw["to"] != name:
+        if raw["to"] != name and not self.pickable(raw["channel"], raw["to"]):
             raise Conflict({"id": raw["id"], "status": "recipient changed", "to": name})
-        return name
+        return raw["to"]
 
     def operator_entry(self, raw: dict, tasks: dict[str, dict]) -> dict:
         """Args:
@@ -208,19 +251,39 @@ class Approving:
         if row is None:
             raise Missing(str(raw["id"]))
         visible({name: row[name] for name in ("task", "command", "directory")})
+        if row["check"] == "decision" and raw["verb"] == "approve":
+            return self.row_answer_entry(raw, row, tasks)
         if raw["verb"] == "approve" and not runnable(row):
             raise ToolError("an operator row is approved only when it holds a directory and a command")
         if digest(row["command"]) != raw["sha256"]:
             raise Conflict({"id": row["task"], "status": "changed"})
         if row["task"] in self.open_jobs():
             raise Conflict({"id": row["task"], "status": "queued"})
-        return inbox_item(raw, "", row["command"], "", operator_signed(row), self.requester(raw, adder(tasks[row["task"]])))
+        bound = self.payload_bound(row, raw["payload"]) if "payload" in raw else []
+        return {**inbox_item(raw, "", row["command"], "", operator_signed(row), self.requester(raw, adder(tasks[row["task"]]))), "bound": bound}
+
+    def row_answer_entry(self, raw: dict, row: dict, tasks: dict[str, dict]) -> dict:
+        """Returns:
+            The signed item of a decision row answered with one of its option
+            labels or one line of other text: the post row_answer_signed()
+            builds to the row's agent.
+        """
+        if not picks(row, raw["label"]) or "payload" in raw:
+            raise ToolError("a decision row is approved with one of its option labels or one line of other text, and no payload")
+        visible({"label": raw["label"]})
+        if digest(row["command"]) != raw["sha256"]:
+            raise Conflict({"id": row["task"], "status": "changed"})
+        if answered(self.answers.get(row["task"]), row):
+            raise Conflict({"id": row["task"], "status": "answered"})
+        return inbox_item(raw, raw["label"], row["command"], "", row_answer_signed(row, adder(tasks[row["task"]]), raw["label"]), "")
 
     def item_of(self, raw: object, tasks: dict[str, dict]) -> dict:
         if not isinstance(raw, dict):
             raise ToolError("every item must be an object with kind, id, verb, label and sha256, and a denial also channel, reason and to")
         kind_name, verb = raw.get("kind"), raw.get("verb")
-        expect(raw, (*ITEM_KEYS, *DENY_KEYS) if verb == "reject" and kind_name in DENIABLE else ITEM_KEYS)
+        noted = verb == "reject" and (kind_name in DENIABLE or kind_name in (*NOTED, *LAPSING) and "channel" in raw)
+        shown = ("payload",) if kind_name == "operator" and verb == "approve" and "payload" in raw else ()
+        expect(raw, (*ITEM_KEYS, *DENY_KEYS) if noted else (*ITEM_KEYS, *shown))
         if kind_name not in INBOX_KINDS or verb not in VERBS or not isinstance(raw["label"], str) or not isinstance(raw["sha256"], str):
             raise ToolError(f"kind must be one of {', '.join(INBOX_KINDS)}, verb approve or reject, label and sha256 text")
         if kind_name == "operator":
@@ -231,19 +294,21 @@ class Approving:
         record = {"review": self.reviews, "ask": self.asks, "decision": self.decisions, "rule": self.rule_requests}[kind_name].get(item_id)
         if record is None:
             raise Missing(item_id)
-        status = ask_state(record, time.time())["status"] if kind_name == "ask" else request_status(record, time.time()) if kind_name == "rule" else record["status"]
-        if status != "pending":
+        status = ask_state(record, time.time())["status"] if kind_name == "ask" else request_status(record, time.time()) if kind_name == "rule" else decision_status(record, time.time()) if kind_name == "decision" else record["status"]
+        lapsed = status == "expired" and noted and kind_name in LAPSING
+        if status != "pending" and not lapsed:
             raise Conflict({"id": item_id, "status": status})
         label = ""
-        if kind_name == "decision":
-            if verb != "approve" or raw["label"] not in [option["label"] for option in record["options"]]:
-                raise ToolError("a decision is approved with one of its option labels")
+        if kind_name == "decision" and not lapsed:
+            if verb != "approve" or not picks(record, raw["label"]):
+                raise ToolError("a decision is approved with one of its option labels, a multi decision with one or more of them in option order, or with one line of other text")
+            visible([{"label": part} for part in raw["label"].split(PICKED)])
             label = raw["label"]
         if kind_name == "rule":
             return inbox_item(raw, "", f"Rule {request_words(record)}", "", request_signed(record), self.requester(raw, record["agent"]))
         title = {"review": record.get("title"), "ask": f"{record.get('tool')} {record.get('command')}", "decision": record.get("question")}[kind_name]
         subject = {"review": review_signed, "ask": ask_signed}[kind_name](record) if kind_name != "decision" else answer_signed(record, label)
-        return inbox_item(raw, label, title, record.get("gate", ""), subject, self.requester(raw, record["session"] if kind_name == "ask" else ""))
+        return inbox_item(raw, label, title, record.get("gate", ""), subject, self.requester(raw, record["session"] if kind_name == "ask" else record.get("agent", "")))
 
     def checked(self, raw: object) -> list[dict]:
         if not isinstance(raw, list) or not 1 <= len(raw) <= BATCH_LIMIT:
@@ -259,6 +324,29 @@ class Approving:
             raise Conflict({"status": "held"})
         return items
 
+    def released(self, raw: object) -> list[dict]:
+        """Args:
+            raw: the page's entries: inbox entries (checked()) and the dismiss
+                entries (dismissable()) of a Match release, which one
+                signature covers together.
+
+        Returns:
+            The batch items of the inbox entries, then of the dismissals.
+
+        Raises:
+            ToolError as checked() for no inbox entry and no dismissal, and
+            for two items of one request.
+        """
+        dropped = [entry for entry in raw if dismiss_entry(entry)] if isinstance(raw, list) else []
+        if not dropped:
+            return self.checked(raw)
+        kept = [entry for entry in raw if not dismiss_entry(entry)]
+        items = (self.checked(kept) if kept else []) + self.dismissable(dropped)
+        keys = [(item["kind"], item["id"]) for item in items]
+        if len(set(keys)) != len(keys):
+            raise ToolError("items must be distinct")
+        return items
+
     def sign(self, body: bytes) -> dict:
         payload = decode(body)
         expect(payload, ("items",))
@@ -271,20 +359,36 @@ class Approving:
             signed = self.task_changes(raw)
         elif gate_request(raw):
             signed = self.gate_changes(raw)
+        elif queue_request(raw):
+            signed = self.queue_changes(raw)
+        elif schedule_request(raw):
+            signed = self.schedule_changes(raw)
+        elif prune_request(raw):
+            signed = self.prune_changes(raw)
         elif settings_request(raw):
             signed = self.settings_changes(raw)
+        elif dismiss_request(raw):
+            signed = [item["signed"] for item in self.dismissable(raw)]
         elif enable_request(raw):
             signed = self.enable_items(raw)
             return {**self.challenge_for(signed), "enables": signed[0]["rule"]}
         else:
-            signed = [item["signed"] for item in self.checked(raw) if item["signed"] is not None]
+            signed = signed_of(self.released(raw))
         return self.challenge_for(signed)
 
     def approve(self, body: bytes) -> dict:
+        """Args:
+            body: {"items", "proof"}: the entries released() takes and the
+                one passkey assertion over their signed items; the hub
+                verifies a dismissal's signature itself, since it acts on it.
+        """
         payload = decode(body)
         expect(payload, ("items", "proof"))
-        items = self.checked(payload["items"])
-        proof = self.covered(payload["proof"], [item["signed"] for item in items if item["signed"] is not None], time.time())
+        items = self.released(payload["items"])
+        proof = self.covered(payload["proof"], signed_of(items), time.time())
+        for item in items:
+            if item["verb"] == DISMISS_VERB:
+                self.operator_proven(proof, item["signed"])
         return self.batches.add(items, "operator", proof, self.apply)
 
     def undo(self, batch_id: str) -> dict:

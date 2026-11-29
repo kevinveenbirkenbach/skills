@@ -12,11 +12,17 @@ from pathlib import Path
 RP_ID = "localhost"
 VERSION = 1
 LIFETIME = 900
+REVIEW_LIFETIME = 7200
 RULE_LIFETIME = 366 * 86400
+PRUNE_KIND = "prune"
+DISMISS_KIND = "dismiss"
+PRUNE_WINDOW = 3600
+PRUNE_LIFETIME = LIFETIME + PRUNE_WINDOW
 ALGORITHMS = {-7: "ES256", -8: "EdDSA", -257: "RS256"}
 HASH = re.compile(r"[0-9a-f]{64}")
 NONCE = re.compile(r"[0-9a-f]{32}")
 ID = re.compile(r"[0-9a-f]{16}")
+VERIFY_STEP = re.compile(r"approval\.py verify(?=[^;&|]*--port (?P<port>[0-9]+))(?=[^;&|]*--review (?P<review>[0-9a-f]{16}))")
 CHAINED = re.compile(r"[;&|`$<>()\n\r]")
 OFFICE = re.compile(r"chair|[a-z0-9][a-z0-9._-]{0,63}/[a-z0-9][a-z0-9._-]{0,63}")
 SESSION = re.compile(r"(?!-)[A-Za-z0-9_-]{1,128}")
@@ -28,12 +34,27 @@ TASK = re.compile(r"[a-z0-9][a-z0-9._-]{0,99}(?:/[a-z0-9][a-z0-9._-]{0,99}){0,7}
 PRIO = re.compile(r"[1-9][0-9]{0,2}")
 FIBONACCI = ("1", "2", "3", "5", "8", "13", "21", "34", "55", "89")
 ESTIMATOR = "Operator"
+CHOICE_CLASS = "call"
+QUESTION_SHOWN = 200
+PICKED = "\n"
 COMMANDS = "operator/"
 STATUSES = ("queued", "running", "blocked", "done", "stopped")
 GATE_LEVELS = ("none", "quick", "test", "quality-high", "e2e")
 GATE_ACTIONS = ("commit", "merge", "push", "pr")
 GATE_REPO = re.compile(r"/[^\x00-\x1f\x7f]{0,4095}")
 GATE_BRANCH = re.compile(r"(?![-/])(?!.*\.\.)(?!.*@\{)(?!.*//)[^\x00-\x20\x7f~^:?*\[\\]{1,255}(?<![/.])")
+QUEUE_KIND = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
+QUEUE_ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}-[0-9]{1,12}")
+QUEUE_VALUE = re.compile(r"(0|[1-9][0-9]{0,5})(\.[0-9]{1,3})?")
+QUEUE_SETTINGS = {"budget_percent": ("ram", "cpu"), "load_limits": ("cpu_percent", "mem_percent", "sample_seconds", "band_low", "band_high"), "slot_limits": None, "ram_cap_percent": None}
+SCHEDULE_UNIT = re.compile(r"(?!kvb-orchestrator-)[A-Za-z0-9][A-Za-z0-9_.@:\\-]{0,200}\.timer")
+SCHEDULE_CLOCK = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]")
+SCHEDULE_CALENDAR = re.compile(r"(?![ -])[A-Za-z0-9*:,./~_+ -]{1,128}(?<! )")
+SCHEDULE_TIMES = 6
+SCHEDULE_SWITCHES = (["--on"], ["--off"], ["--reset"])
+TASK_FILE = re.compile(r"/[^\x00-\x1f\x7f]{1,4000}/\.claude/scheduled_tasks\.json")
+TASK_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
+CRON = re.compile(r"[0-9*,/-]{1,64}(?: [0-9*,/-]{1,64}){4}")
 TOKEN_FREE_MERGE = "ancestor"
 LOCAL_DELETE = ["local-branch"]
 APPROVAL_KEYS = {"v", "kind", "items", "nonce", "expires"}
@@ -46,6 +67,10 @@ SETTINGS_KEYS = ("file", "base", "changes")
 SETTINGS_SECTIONS = ("permissions", "sandbox")
 SETTINGS_LISTS = ("permissions.allow", "permissions.ask", "permissions.deny", "sandbox.filesystem.allowWrite", "sandbox.filesystem.denyRead", "sandbox.network.allowedDomains")
 SETTINGS_OPS = ("add", "remove")
+MCP_NAME = re.compile(r"(?=.{1,128}\Z)[A-Za-z0-9]+(?:[ ._:-][A-Za-z0-9]+)*")
+PLUGIN_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}@[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
+SWITCHES = ("enableArtifact",)
+CAPABILITIES = {"deniedMcpServers": MCP_NAME, "enabledPlugins": PLUGIN_ID, "switches": re.compile("|".join(SWITCHES))}
 CHANGE_KEYS = ("list", "op", "entry")
 CHANGE_LIMIT = 50
 ENTRY = re.compile(r"(?=[^\x00-\x1f\x7f\ud800-\udfff]*\S)[^\x00-\x1f\x7f\ud800-\udfff]{1,500}")
@@ -57,7 +82,7 @@ IGNORABLE = frozenset(code for start, end in DEFAULT_IGNORABLE for code in range
 EMOJI_TABLE = Path(__file__).with_name("emoji-variation.json")
 HEX_CODE = re.compile(r"[0-9A-F]{4,6}")
 PRESENTATION = (chr(0xFE0E), chr(0xFE0F))
-FREE_TEXT = ("command", "text", "reason", "question", "description")
+FREE_TEXT = ("command", "text", "reason", "question", "description", "preview")
 BREAKS = "\t\n"
 DEPTH_LIMIT = 64
 WARNINGS = (
@@ -87,6 +112,19 @@ def canonical(value: object) -> bytes:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False).encode("ascii")
 
 
+def call_key(tool_name: object, tool_input: object) -> str:
+    """Args:
+        tool_name: the hook input's tool_name.
+        tool_input: the hook input's tool_input.
+
+    Returns:
+        The sha256 hex digest of the canonical JSON of both: the key the
+        PermissionRequest hook gives an ask and the PostToolUse hook gives the
+        call that ran, as neither input carries a shared call id.
+    """
+    return hashlib.sha256(canonical({"tool_name": tool_name, "tool_input": tool_input})).hexdigest()
+
+
 def challenge(payload: dict) -> str:
     return b64encode(hashlib.sha256(canonical(payload)).digest())
 
@@ -103,12 +141,46 @@ def review_item(review_id: str, repo: str, worktree: str, branch: str, tree: str
     return {"kind": "review", "id": review_id, "repo": repo, "worktree": worktree, "branch": branch, "tree": tree}
 
 
+def verified_reviews(command: str) -> list[str]:
+    """Returns:
+        The review ids the approval.py verify steps of an operator command
+        check, in order and each once: a commit row whose run needs them
+        approved first.
+    """
+    return list(dict.fromkeys(step["review"] for step in VERIFY_STEP.finditer(command)))
+
+
 def operator_item(task: str, command: str, directory: str) -> dict:
     return {"kind": "operator", "id": task, "command": command, "directory": directory}
 
 
+def match_item(card_id: str, payload: str) -> dict:
+    """Args:
+        card_id: the Match card of an operator command, operator:<task>.
+        payload: the payload hash the card showed: command, directory and
+            the state of every file the command names.
+    """
+    return {"kind": "match", "id": card_id, "hash": payload}
+
+
 def cleanup_item(repository: str, branch: str, worktree: str, tip: str) -> dict:
     return {"kind": "cleanup", "repository": repository, "branch": branch, "worktree": worktree, "tip": tip}
+
+
+def dismiss_item(target: str, item_id: str, request: str, mark: str) -> dict:
+    """Args:
+        target: the inbox kind of the dismissed request.
+        item_id: its id.
+        request: its request kind as the operator saw it: open, expired,
+            stale or failed.
+        mark: the hub's digest of the command and hub job the request
+            showed.
+
+    Returns:
+        The item a dismissal signs; the hub acts on it alone and no executor
+        approves anything by it.
+    """
+    return {"kind": DISMISS_KIND, "target": target, "id": item_id, "request": request, "mark": mark}
 
 
 def office_item(action: str, office: str, holder: str, session: str, work: str) -> dict:
@@ -166,6 +238,22 @@ def message_item(to: str, cls: str, text: str, upload: str, voice: str, voice_sh
     return {"kind": "message", "to": to, "class": cls, "text": text, "upload": upload, "voice": voice, "voice_sha256": voice_sha256}
 
 
+def choice_text(decision_id: str, question: str, label: str) -> str:
+    shown = " ".join(question.split())[:QUESTION_SHOWN]
+    return f"Choice for decision {decision_id} ({shown}): {label}"
+
+
+def choice_item(to: str, decision_id: str, question: str, label: str) -> dict:
+    """Args:
+        to: the asking agent the answer is posted to.
+
+    Returns:
+        The post that a pick of the option label of the decision decision_id
+        signs, its question on one line and cut at QUESTION_SHOWN.
+    """
+    return message_item(to, CHOICE_CLASS, choice_text(decision_id, question, label), "", "", "")
+
+
 def board_item(action: str, agents: list[str]) -> dict:
     """Args:
         action: the board action.
@@ -185,6 +273,14 @@ def stream_item(origins: list[str], urls: list[str]) -> dict:
 
 def threshold_item(threshold: int) -> dict:
     return {"kind": "speech-threshold", "threshold": threshold}
+
+
+def popups_item(popups: dict) -> dict:
+    return {"kind": "popups", "popups": popups}
+
+
+def limits_item(limits: dict) -> dict:
+    return {"kind": "limits", "limits": limits}
 
 
 def task_item(task: str, argv: list[str]) -> dict:
@@ -268,6 +364,82 @@ def gate_argv(argv: object) -> list[str]:
     if values.get("--action", GATE_ACTIONS[0]) not in GATE_ACTIONS or values.get("--level", GATE_LEVELS[0]) not in GATE_LEVELS:
         raise Refused(f"the action must be one of {', '.join(GATE_ACTIONS)} and the level one of {', '.join(GATE_LEVELS)}")
     return argv
+
+
+def queue_item(argv: list[str]) -> dict:
+    return {"kind": "queue", "argv": argv}
+
+
+def queue_argv(argv: object) -> list[str]:
+    """Args:
+        argv: the queue.py arguments, `override <id>` with an id QUEUE_ID
+            matches, or `config set <key> <value>` with a key of
+            QUEUE_SETTINGS (`<section>.<name>`, a kind QUEUE_KIND matches
+            for a section mapped to None) and a value QUEUE_VALUE matches.
+
+    Returns:
+        argv, the hub and the runner check it the same way; queue.py checks
+        the value against the config itself.
+
+    Raises:
+        Refused for every other argv.
+    """
+    if not isinstance(argv, list) or not all(isinstance(part, str) for part in argv):
+        raise Refused("the argv is no list of texts")
+    if len(argv) == 2 and argv[0] == "override" and QUEUE_ID.fullmatch(argv[1]):
+        return argv
+    if len(argv) != 4 or argv[:2] != ["config", "set"] or not QUEUE_VALUE.fullmatch(argv[3]):
+        raise Refused("the argv is no queue.py override <id> or config set <key> <value> with a plain number")
+    section, _, name = argv[2].partition(".")
+    names = QUEUE_SETTINGS.get(section, ())
+    if not (QUEUE_KIND.fullmatch(name) if names is None else name in names):
+        raise Refused(f"{argv[2]} is no queue setting the hub may change")
+    return argv
+
+
+def schedule_item(argv: list[str]) -> dict:
+    return {"kind": "schedule", "argv": argv}
+
+
+def timer_change(rest: list[str]) -> bool:
+    if rest in SCHEDULE_SWITCHES:
+        return True
+    if len(rest) == 2 and rest[0] == "--calendar":
+        return bool(SCHEDULE_CALENDAR.fullmatch(rest[1]))
+    times = rest[1:]
+    return rest[:1] == ["--at"] and 1 <= len(times) <= SCHEDULE_TIMES and len(set(times)) == len(times) and all(SCHEDULE_CLOCK.fullmatch(item) for item in times)
+
+
+def task_file(path: str) -> bool:
+    return bool(TASK_FILE.fullmatch(path)) and "/../" not in path and "/./" not in path and "//" not in path
+
+
+def schedule_argv(argv: object) -> list[str]:
+    """Args:
+        argv: the schedules.py arguments of one foreign row: `timer <unit>`
+            (a user timer SCHEDULE_UNIT matches, never a kvb-orchestrator-
+            one) with exactly one of `--on`, `--off`, `--reset`,
+            `--calendar <expr>` (SCHEDULE_CALENDAR) or `--at <HH:MM> ...`
+            (1 to SCHEDULE_TIMES distinct times), or `cron <file> <id>`
+            (an absolute .claude/scheduled_tasks.json, a TASK_ID) with
+            `--cron <5 fields>` (CRON) or `--remove`.
+
+    Returns:
+        argv, the hub and the runner check it the same way; schedules.py
+        validates the calendar with systemd-analyze and accepts only the
+        task files it lists itself.
+
+    Raises:
+        Refused for every other argv.
+    """
+    if not isinstance(argv, list) or not all(isinstance(part, str) for part in argv):
+        raise Refused("the argv is no list of texts")
+    if len(argv) >= 3 and argv[0] == "timer" and SCHEDULE_UNIT.fullmatch(argv[1]) and timer_change(argv[2:]):
+        return argv
+    rest = argv[3:]
+    if len(argv) >= 4 and argv[0] == "cron" and task_file(argv[1]) and TASK_ID.fullmatch(argv[2]) and (rest == ["--remove"] or (len(rest) == 2 and rest[0] == "--cron" and CRON.fullmatch(rest[1]))):
+        return argv
+    raise Refused("the argv is no schedules.py timer <unit> change or cron <file> <id> change of a foreign row")
 
 
 def names_default(ref: object, default: object) -> bool:
@@ -507,8 +679,11 @@ def settings_file_problem(file: object) -> str | None:
 def change_problem(change: object) -> str | None:
     if not isinstance(change, dict) or set(change) != set(CHANGE_KEYS) or not all(isinstance(change[name], str) for name in CHANGE_KEYS):
         return "a change holds exactly list, op and entry as text"
-    if change["list"] not in SETTINGS_LISTS or change["op"] not in SETTINGS_OPS:
-        return f"list must be one of {', '.join(SETTINGS_LISTS)} and op one of {', '.join(SETTINGS_OPS)}"
+    lists = (*SETTINGS_LISTS, *CAPABILITIES)
+    if change["list"] not in lists or change["op"] not in SETTINGS_OPS:
+        return f"list must be one of {', '.join(lists)} and op one of {', '.join(SETTINGS_OPS)}"
+    if change["list"] in CAPABILITIES:
+        return None if CAPABILITIES[change["list"]].fullmatch(change["entry"]) else f"entry is no valid {change['list']} name"
     return hidden_problem(change, "change") if ENTRY.fullmatch(change["entry"]) else "entry must be one line of 1 to 500 characters"
 
 
@@ -542,10 +717,39 @@ def changes_problem(changes: object) -> str | None:
 
 def settings_view(settings: dict) -> dict:
     """Returns:
-        The permissions and sandbox sections of a settings object, the only
-        part of the file the Agent Orchestrator receives.
+        The only part of a settings object the Agent Orchestrator receives:
+        the permissions and sandbox sections, the deniedMcpServers rules that
+        name a server and nothing else, the enabledPlugins entries of a
+        PLUGIN_ID and the SWITCHES. A capability key of the wrong type and a
+        plugin or switch value that is no boolean show as null, so the hub
+        refuses a change to it as switch_capability() refuses it in the file.
     """
-    return {name: settings[name] for name in SETTINGS_SECTIONS if isinstance(settings.get(name), dict)}
+    view = {name: settings[name] for name in SETTINGS_SECTIONS if isinstance(settings.get(name), dict)}
+    if "deniedMcpServers" in settings:
+        view["deniedMcpServers"] = denied_view(settings["deniedMcpServers"])
+    if "enabledPlugins" in settings:
+        view["enabledPlugins"] = plugins_view(settings["enabledPlugins"])
+    return view | {name: settings[name] if isinstance(settings[name], bool) else None for name in SWITCHES if name in settings}
+
+
+def denied_view(denied: object) -> list[dict] | None:
+    if not isinstance(denied, list):
+        return None
+    return [rule for rule in denied if isinstance(rule, dict) and list(rule) == ["serverName"] and isinstance(rule["serverName"], str) and MCP_NAME.fullmatch(rule["serverName"])]
+
+
+def plugins_view(plugins: object) -> dict | None:
+    if not isinstance(plugins, dict):
+        return None
+    return {name: on if isinstance(on, bool) else None for name, on in plugins.items() if PLUGIN_ID.fullmatch(name)}
+
+
+def names_of(found: object, pattern: re.Pattern) -> list[str]:
+    """Returns:
+        The texts among found (a list, or a dict's keys) that pattern fully
+        matches, sorted and each once; anything else is dropped.
+    """
+    return sorted({name for name in found if isinstance(name, str) and pattern.fullmatch(name)}) if isinstance(found, (list, dict)) else []
 
 
 def plain_problem(value: object, depth: int) -> str | None:
@@ -595,23 +799,86 @@ def apply_changes(settings: dict, changes: list[dict]) -> dict:
     """
     result = plain_copy(settings)
     for change in changes:
-        *path, leaf = change["list"].split(".")
-        node = result
-        for name in path:
-            node = node.setdefault(name, {})
-            if not isinstance(node, dict):
-                raise Refused(f"{name} is no object")
-        entries = node.setdefault(leaf, [])
-        if not isinstance(entries, list) or not all(isinstance(entry, str) for entry in entries):
-            raise Refused(f"{change['list']} is no list of texts")
-        listed = change["entry"] in entries
-        if listed == (change["op"] == "add"):
-            raise Refused(f"{change['list']} {'lists' if listed else 'does not list'} {change['entry']}")
-        if listed:
-            entries.remove(change["entry"])
+        if change["list"] in CAPABILITIES:
+            switch_capability(result, change["list"], change["entry"], change["op"] == "add")
         else:
-            entries.append(change["entry"])
+            change_list(result, change)
     return result
+
+
+def change_list(settings: dict, change: dict) -> None:
+    *path, leaf = change["list"].split(".")
+    node = settings
+    for name in path:
+        node = node.setdefault(name, {})
+        if not isinstance(node, dict):
+            raise Refused(f"{name} is no object")
+    entries = node.setdefault(leaf, [])
+    if not isinstance(entries, list) or not all(isinstance(entry, str) for entry in entries):
+        raise Refused(f"{change['list']} is no list of texts")
+    listed = change["entry"] in entries
+    if listed == (change["op"] == "add"):
+        raise Refused(f"{change['list']} {'lists' if listed else 'does not list'} {change['entry']}")
+    if listed:
+        entries.remove(change["entry"])
+    else:
+        entries.append(change["entry"])
+
+
+def switch_capability(settings: dict, name: str, entry: str, add: bool) -> None:
+    """Args:
+        settings: the settings copy, changed in place.
+        name: a CAPABILITIES key; add lists entry in it: a deniedMcpServers
+            rule {"serverName": entry} blocks the server before it loads, an
+            enabledPlugins entry turns true, a switch drops its false and
+            falls back to its default, on.
+        entry: the server name, plugin id or switch.
+        add: True for op add, False for op remove.
+
+    Raises:
+        Refused when the key or entry holds the wrong type or entry is in
+        the state already; removing a blocked server drops every copy of its
+        rule.
+    """
+    if name == "switches":
+        switch_feature(settings, entry, add)
+        return
+    blocked = name == "deniedMcpServers"
+    held = settings.setdefault(name, [] if blocked else {})
+    if not isinstance(held, list if blocked else dict):
+        raise Refused(f"{name} holds the wrong type")
+    (block_server if blocked else switch_plugin)(held, entry, add)
+
+
+def switch_feature(settings: dict, entry: str, add: bool) -> None:
+    held = entry in settings
+    if held and not isinstance(settings[entry], bool):
+        raise Refused(f"{entry} holds the wrong type")
+    if (not held or settings[entry]) == add:
+        raise Refused(f"{entry} is {'on' if add else 'off'} already")
+    if add:
+        del settings[entry]
+    else:
+        settings[entry] = False
+
+
+def switch_plugin(held: dict, entry: str, add: bool) -> None:
+    enabled = held.get(entry, False)
+    if not isinstance(enabled, bool):
+        raise Refused(f"{entry} holds the wrong type")
+    if enabled == add:
+        raise Refused(f"{entry} is {'enabled' if add else 'disabled'} already")
+    held[entry] = add
+
+
+def block_server(held: list, entry: str, add: bool) -> None:
+    rule = {"serverName": entry}
+    if (rule in held) == add:
+        raise Refused(f"{entry} is {'blocked' if add else 'not blocked'} already")
+    if add:
+        held.append(rule)
+    else:
+        held[:] = [kept for kept in held if kept != rule]
 
 
 def warnings(command: str) -> list[str]:
@@ -628,7 +895,21 @@ def expiry(value: object, now: float, cap: int) -> int:
     return value
 
 
-def checked_approval(payload: object, now: float) -> dict:
+def lifetime(items: list[dict]) -> int:
+    """Returns:
+        How long an approval of items may live: REVIEW_LIFETIME when every
+        item is a review, whose approval names one exact tree and is used
+        once at the commit, so a commit row may run well after the clicks;
+        PRUNE_LIFETIME when every item is a stale task prune, whose apply
+        job waits for its deadline up to PRUNE_WINDOW seconds; LIFETIME for
+        any other mix.
+    """
+    if items and all(item.get("kind") == "review" for item in items):
+        return REVIEW_LIFETIME
+    return PRUNE_LIFETIME if items and all(item.get("kind") == PRUNE_KIND for item in items) else LIFETIME
+
+
+def checked_approval(payload: object, now: float, cap: int) -> dict:
     if not isinstance(payload, dict) or set(payload) != APPROVAL_KEYS or payload["v"] != VERSION or payload["kind"] != "approve":
         raise Refused("the payload is no approval")
     items = payload["items"]
@@ -636,7 +917,7 @@ def checked_approval(payload: object, now: float) -> dict:
         raise Refused("the approval lists no item hashes")
     if not isinstance(payload["nonce"], str) or not NONCE.fullmatch(payload["nonce"]):
         raise Refused("the approval holds no nonce")
-    expiry(payload["expires"], now, LIFETIME)
+    expiry(payload["expires"], now, cap)
     return payload
 
 

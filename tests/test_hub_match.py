@@ -2,18 +2,38 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from hub_case import HubCase
-from hub_support import GIT_ENV, HUB, REPO_ROOT
-from kvb_orchestrator import payloads
+from hub_support import (
+    APPROVAL,
+    ASK,
+    GIT_ENV,
+    HUB,
+    OPERATOR,
+    OPTIONS,
+    REPO_ROOT,
+    key,
+    signing,
+)
+from kvb_orchestrator import batches, ledger, payloads, scores, skill_scripts
+from kvb_orchestrator.errors import Conflict
+from kvb_orchestrator.jobs import UNRUNNABLE, blocked_kinds, blocked_reasons
 
 MATCH = REPO_ROOT / "skills" / "kvb-match" / "scripts" / "match.py"
 CLIENT = HUB / "client"
+FEEDBACK = "app.py:2: name it after what it holds\nnotes.md:3: say why"
+PICK = {"title": "Merge the hub now?", "workdir": "/repo", "description": "the gate is green", "check": "decision", "options": OPTIONS, "recommended": "Merge now", "roles": {"Skills": "A", "Operator": "R"}}
+SCORED = "git commit -m 'fix 2 tests' -m '🎯 Fix: 95 %\n💥 Break: 2 %\n💰 Value: 1:4\n🏆 Score: 93'"
+TOLD = "app.py:2: name it after what it holds notes.md:3: say why"
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -32,6 +52,28 @@ def staged_repo(root: Path) -> Path:
     (repo / "notes.md").write_text("# Notes\n\nfresh\n", encoding="utf-8")
     git(repo, "add", "-A")
     return repo
+
+
+def merge_repo(root: Path) -> tuple[Path, str]:
+    repo = root / "merge"
+    repo.mkdir()
+    git(repo, "init", "-q", "-b", "main")
+    (repo / "app.py").write_text("keep = 1\n", encoding="utf-8")
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "base")
+    git(repo, "checkout", "-q", "-b", "feature")
+    (repo / "app.py").write_text("keep = 1\nadded = 2\n", encoding="utf-8")
+    git(repo, "commit", "-q", "-am", "feature")
+    target = git(repo, "rev-parse", "HEAD").strip()
+    git(repo, "checkout", "-q", "main")
+    return repo, target
+
+
+def move_head(repo: Path) -> str:
+    (repo / "other.txt").write_text("moved\n", encoding="utf-8")
+    git(repo, "add", "other.txt")
+    git(repo, "commit", "-q", "-m", "moved")
+    return git(repo, "rev-parse", "HEAD").strip()
 
 
 class MatchCase(HubCase):
@@ -95,7 +137,7 @@ class TestMatchSkill(MatchCase):
         self.assertIn("nothing staged", done.stderr)
         self.assertEqual(self.cards(), [])
 
-    def test_a_changed_stage_turns_the_card_stale_and_adding_it_again_gives_a_fresh_card(self):
+    def test_a_changed_stage_turns_the_card_stale_and_adding_it_again_supersedes_the_old_card(self):
         repo = staged_repo(self.work)
         first = self.add(repo)
         (repo / "notes.md").write_text("# Notes\n\nchanged\n", encoding="utf-8")
@@ -109,7 +151,22 @@ class TestMatchSkill(MatchCase):
         second = self.add(repo)
         fresh = self.card(f"review:{second}")
         self.assertEqual((fresh["stale"], fresh["hash"]), (False, git(repo, "write-tree").strip()))
-        self.assertTrue(self.card(f"review:{first}")["stale"])
+        self.assertEqual([card["id"] for card in self.cards()], [f"review:{second}"])
+        status, _, body = self.get(f"/api/reviews/{first}")
+        self.assertEqual(status, 200, body)
+        self.assertEqual({key: json.loads(body)[key] for key in ("status", "superseded_by")}, {"status": "superseded", "superseded_by": second})
+        self.assertEqual([review["id"] for review in self.httpd.hub.reviews.pending()], [second])
+
+    def test_the_hub_start_supersedes_older_pending_reviews_of_one_worktree_and_branch(self):
+        state = self.work / "start-state"
+        state.mkdir()
+        rows = (("a", "feature/x", "2026-11-19T10:00:00+00:00"), ("b", "feature/x", "2026-11-19T10:05:00+00:00"), ("c", "feature/y", "2026-11-19T10:01:00+00:00"))
+        reviews = {name: {"id": name, "worktree": "/w", "branch": branch, "tree": "0" * 40, "title": name, "created": created, "status": "pending", "decided": None} for name, branch, created in rows}
+        (state / "reviews.json").write_text(json.dumps(reviews), encoding="utf-8")
+        opened = ledger.Reviews(state)
+        self.assertEqual(sorted(review["id"] for review in opened.pending()), ["b", "c"])
+        self.assertEqual({key: opened.get("a")[key] for key in ("status", "superseded_by")}, {"status": "superseded", "superseded_by": "b"})
+        self.assertEqual(json.loads((state / "reviews.json").read_text(encoding="utf-8"))["a"]["status"], "superseded")
 
     def test_a_stale_report_needs_the_local_guard_and_a_tree(self):
         repo = staged_repo(self.work)
@@ -129,6 +186,174 @@ class TestMatchSkill(MatchCase):
         self.assertEqual(status, 200, body)
         self.write_council({"rasci.json": {}})
         self.assertEqual(self.cards(), [])
+
+
+class TestMatchRelease(MatchCase):
+    def radio(self) -> list[list[str]]:
+        return [args for script, args in self.scripts.calls if script == skill_scripts.RADIO]
+
+    def stack(self) -> tuple[Path, str]:
+        self.claim("s1", "Skills session")
+        repo = staged_repo(self.work)
+        review = self.add(repo)
+        self.operator_row("operator/ship", "make ship", str(self.work))
+        return repo, review
+
+    def decisions(self, review: str, verdict: str) -> list[dict]:
+        """Args:
+            review: the review id of the commit card.
+            verdict: accept or reject for the commit card; the command card
+                is always rejected with FEEDBACK.
+
+        Returns:
+            The entries the Match page releases, built as matchEntry builds
+            them from the cards.
+        """
+        commit, command = self.card(f"review:{review}"), self.card("operator:operator/ship")
+        rejected = {"verb": "reject", "channel": "call", "reason": FEEDBACK}
+        first = {"kind": "review", "id": commit["ref"], "verb": "approve", "label": "", "sha256": ""}
+        second = {"kind": "operator", "id": command["ref"], "label": "", "sha256": command["sha256"], **rejected, "to": command["to"]}
+        return [first if verdict == "accept" else {**first, **rejected, "to": commit["to"]}, second]
+
+    def verify(self, repo: Path, review: str) -> subprocess.CompletedProcess:
+        argv = ["verify", "--port", str(self.port), "--approvers", str(self.approvers), "--replay", str(self.replay / "commit.json"), "--review", review, "--gate", "pass"]
+        return subprocess.run([sys.executable, str(APPROVAL), *argv], cwd=repo, env={**os.environ, **GIT_ENV}, capture_output=True, text=True, timeout=60, check=False)
+
+    def test_released_cards_leave_the_stack_for_the_undo_window_and_an_undo_brings_them_back_unchanged(self):
+        _, review = self.stack()
+        entries = self.decisions(review, "accept")
+        before = self.cards()
+        with mock.patch.object(batches, "UNDO", 30):
+            status, _, body = self.approve(entries, self.signed(entries, self.pin()))
+            self.assertEqual(status, 202, body)
+            self.assertEqual(self.cards(), [])
+            self.assertEqual(self.call("POST", f"/api/inbox/undo/{json.loads(body)['id']}", b"", self.guard(self.host))[0], 200)
+        self.assertEqual(self.cards(), before)
+
+    def test_a_batch_holds_its_items_until_apply_returns_and_refuses_an_undo_meanwhile(self):
+        pending = batches.Pending(lambda: 0.05)
+        applying, finish = threading.Event(), threading.Event()
+
+        def apply(_batch: dict) -> None:
+            applying.set()
+            finish.wait(10)
+
+        batch = pending.add([{"kind": "review", "id": "r1"}], "operator", None, apply)
+        self.assertTrue(applying.wait(10))
+        self.assertEqual((pending.holds("review", "r1"), pending.listed()), (True, []))
+        with self.assertRaises(Conflict):
+            pending.undo(batch["id"])
+        finish.set()
+        self.settle(lambda: not pending.holds("review", "r1"))
+
+    def test_a_commit_card_lists_its_score_line_as_metric_chips_and_a_command_card_none(self):
+        _, review = self.stack()
+        chips = {card["ref"]: [(metric["id"], metric["value"]) for metric in card["metrics"]] for card in self.cards()}
+        self.assertEqual(chips, {review: [("fix", "95"), ("break", "3")], "operator/ship": []})
+
+    def test_every_card_names_the_addressee_its_inbox_entry_shows(self):
+        _, review = self.stack()
+        shown = {item["id"]: item["to"] for item in self.snapshot()["inbox"]}
+        self.assertEqual({card["ref"]: card["to"] for card in self.cards()}, {review: "Skills", "operator/ship": "Skills"})
+        self.assertEqual((shown[review], shown["operator/ship"]), ("Skills", "Skills"))
+
+    def test_one_signature_releases_an_accepted_commit_the_commit_check_verifies_and_a_rejection_told_by_call(self):
+        repo, review = self.stack()
+        entries = self.decisions(review, "accept")
+        signer = self.pin()
+        proof = self.signed(entries, signer)
+        status, _, body = self.approve([entries[0], {**entries[1], "reason": "push it anyway"}], proof)
+        self.assertEqual(status, 400, body)
+        self.assertIn("list every approved item", body.decode())
+        status, _, body = self.approve(entries, key(-8, "stranger").proof(proof["payload"], self.origin))
+        self.assertEqual(status, 400, body)
+        self.assertIn("not signed", body.decode())
+        with mock.patch.object(batches, "UNDO", 0.4):
+            status, _, body = self.approve(entries, proof)
+            self.assertEqual(status, 202, body)
+            self.assertEqual(self.call("POST", f"/api/inbox/undo/{json.loads(body)['id']}", b"", self.guard(self.host))[0], 200)
+            self.assertIn("already used", self.approve(entries, proof)[2].decode())
+            self.assertEqual(self.approve(entries, self.signed(entries, signer))[0], 202)
+            self.settle(lambda: self.status(review) == "approved")
+        self.settle(lambda: (skill_scripts.RASCI, ["set", "operator/ship", "--status", "stopped"]) in self.scripts.calls)
+        self.settle(lambda: self.radio() != [])
+        self.assertEqual(len(self.radio()), 1, self.radio())
+        sent = self.radio()[0]
+        self.assertEqual(sent[:6], ["send", "call", "--to", "Skills session", "--session", "Operator"])
+        self.assertTrue(sent[6].endswith(f"Denied by the operator: operator command make ship in {self.work} (from Skills). Reason: {TOLD}"), sent)
+        done = self.verify(repo, review)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn(f"tree {git(repo, 'write-tree').strip()} on feature/match", done.stdout)
+        self.assertNotIn(f"review:{review}", [card["id"] for card in self.cards()])
+
+    def test_a_rejected_commit_carries_its_feedback_by_call_and_the_commit_check_refuses_it(self):
+        repo, review = self.stack()
+        entries = self.decisions(review, "reject")
+        with mock.patch.object(batches, "UNDO", 0.05):
+            self.assertEqual(self.approve(entries, self.signed(entries, self.pin()))[0], 202)
+            self.settle(lambda: self.status(review) == "rejected")
+        self.settle(lambda: len(self.radio()) == 2)
+        told = sorted(sent[6].split("] ", 1)[1] for sent in self.radio())
+        self.assertEqual(told[0], f"Denied by the operator: commit feat: match on feature/match (from Skills). Reason: {TOLD}")
+        self.assertEqual({tuple(sent[:4]) for sent in self.radio()}, {("send", "call", "--to", "Skills session")})
+        stored = self.httpd.hub.reviews.get(review)
+        self.assertEqual((stored["channel"], stored["reason"], stored["to"]), ("call", TOLD, "Skills"))
+        done = self.verify(repo, review)
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn("rejected", done.stderr)
+
+    def test_a_command_release_binds_the_payload_hash_its_card_showed(self):
+        body = self.work / "body.md"
+        body.write_text("# Release\n", encoding="utf-8")
+        command = f"gh issue create --body-file {body}"
+        self.operator_row("operator/ship", command, str(self.work))
+        card = self.card("operator:operator/ship")
+        inbox = {"kind": "operator", "id": "operator/ship", "verb": "approve", "label": "", "sha256": card["sha256"]}
+        entry = {**inbox, "payload": card["hash"]}
+        row = signing.item_hash(signing.operator_item("operator/ship", command, str(self.work)))
+        bound = signing.match_item("operator:operator/ship", card["hash"])
+        self.assertEqual(self.prepare([inbox])["payload"]["items"], [row])
+        self.assertEqual(sorted(self.prepare([entry])["payload"]["items"]), sorted([row, signing.item_hash(bound)]))
+        signer = self.pin()
+        bare = signer.proof(signing.approval_payload([row], secrets.token_hex(16), int(time.time()) + 60), self.origin)
+        status, _, answer = self.approve([entry], bare)
+        self.assertEqual(status, 400, answer)
+        self.assertIn("list every approved item", answer.decode())
+        for bad, code in (({**entry, "payload": "x"}, 400), ({**entry, "payload": "0" * 64}, 409), ({**entry, "verb": "reject", "channel": "call", "reason": "", "to": "Skills"}, 400)):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.post_json("/api/sign", {"items": [bad]}, self.guard(self.host))[0], code)
+        body.write_text("# Release, changed\n", encoding="utf-8")
+        status, _, answer = self.post_json("/api/sign", {"items": [entry]}, self.guard(self.host))
+        self.assertEqual(status, 409, answer)
+        self.assertIn("stale", answer.decode())
+        status, _, answer = self.post_json("/api/match/snapshot", {"task": "operator/ship"}, self.local())
+        self.assertEqual(status, 200, answer)
+        self.assertNotEqual(json.loads(answer)["hash"], card["hash"])
+        self.assertEqual(self.post_json("/api/sign", {"items": [entry]}, self.guard(self.host))[0], 409)
+        body.write_text("# Release\n", encoding="utf-8")
+        status, _, answer = self.post_json("/api/match/snapshot", {"task": "operator/ship"}, self.local())
+        self.assertEqual(json.loads(answer)["hash"], card["hash"], answer)
+        with mock.patch.object(batches, "UNDO", 0.4):
+            self.assertEqual(self.approve([entry], self.signed([entry], signer))[0], 202)
+            body.write_text("# Release, changed after the release\n", encoding="utf-8")
+            self.settle(lambda: any("payload file changed" in row["text"] for row in self.events("kinds=approval")["events"]))
+        self.assertEqual(self.httpd.hub.jobs.listed(), [])
+        body.write_text("# Release\n", encoding="utf-8")
+        with mock.patch.object(batches, "UNDO", 0.05):
+            self.assertEqual(self.approve([entry], self.signed([entry], signer))[0], 202)
+            self.settle(lambda: self.httpd.hub.jobs.listed() != [])
+        self.assertEqual([(job["task"], job["status"]) for job in self.httpd.hub.jobs.listed()], [("operator/ship", "queued")])
+
+    def test_a_commit_rejected_without_feedback_stays_a_plain_rejection(self):
+        _, review = self.stack()
+        entry = {"kind": "review", "id": review, "verb": "reject", "label": "", "sha256": ""}
+        for bad in ({**entry, "channel": "call", "reason": "x"}, {**entry, "channel": "mayday", "reason": "x", "to": "Skills"}, {**entry, "reason": "x", "to": "Skills"}):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.post_json("/api/sign", {"items": [bad]}, self.guard(self.host))[0], 400)
+        with mock.patch.object(batches, "UNDO", 0.05):
+            self.assertEqual(self.approve([entry], None)[0], 202)
+            self.settle(lambda: self.status(review) == "rejected")
+        self.assertEqual(self.radio(), [])
 
 
 class TestCommandCards(MatchCase):
@@ -176,9 +401,76 @@ class TestCommandCards(MatchCase):
         self.assertFalse(fresh["stale"], fresh)
         self.assertIn("swapped", next(entry["content"] for entry in fresh["files"] if entry["path"].endswith("body.md")))
 
-    def test_decision_rows_and_rows_at_the_runner_are_no_cards(self):
-        self.write_council({"rasci.json": {"operator/pick": {"title": "-", "workdir": str(self.work), "check": "decision", "roles": {"Operator": "R"}}}})
-        self.assertEqual(self.cards(), [])
+    def test_a_row_with_an_open_job_or_no_absolute_directory_stays_a_greyed_card_with_its_reason(self):
+        row = {"title": "true", "workdir": str(self.work), "description": "ship the release notes", "check": "done", "roles": {"Skills": "A", "Operator": "R"}}
+        register = {f"operator/{slug}": row for slug in ("free", "waits", "runs")}
+        self.write_council({"rasci.json": {**register, "operator/loose": {**row, "workdir": "relative/dir"}}})
+        now = time.time()
+        base = {"command": "true", "directory": str(self.work), "sha256": "0" * 64, "proof": None, "output": "", "finished": None, "dismissed": False, "code": None}
+        self.httpd.hub.jobs.add({**base, "task": "operator/runs", "status": "running", "created_ts": now - 1800, "started": now - 1800})
+        self.httpd.hub.jobs.add({**base, "task": "operator/waits", "status": "queued", "created_ts": now - 600, "started": None})
+        cards = {card["id"].removeprefix("operator:"): card for card in self.cards() if card["kind"] == "command"}
+        self.assertEqual(sorted(cards), ["operator/free", "operator/loose", "operator/runs", "operator/waits"])
+        self.assertEqual(cards["operator/free"]["blocked"], "")
+        self.assertEqual(cards["operator/runs"]["blocked"], "The hub runner runs it for 30 min; its result comes in Waits on Operator.")
+        self.assertEqual(cards["operator/waits"]["blocked"], "Queued in the hub runner for 10 min behind operator/runs, which runs for 30 min; the runner runs one job at a time.")
+        self.assertEqual(cards["operator/loose"]["blocked"], UNRUNNABLE)
+        self.assertEqual({task: card["blocked_kind"] for task, card in cards.items()}, {"operator/free": "", "operator/runs": "running", "operator/waits": "queued", "operator/loose": "unrunnable"})
+
+    def test_a_task_with_a_running_and_a_queued_job_is_stamped_running(self):
+        jobs = [{"task": "operator/a", "status": "queued"}, {"task": "operator/a", "status": "running"}, {"task": "operator/a", "status": "queued"}, {"task": "operator/b", "status": "done"}]
+        self.assertEqual(blocked_kinds(jobs), {"operator/a": "running"})
+
+    def test_every_open_row_operator_py_lists_shows_in_match_the_inbox_and_the_stream_with_its_reason(self):
+        row = {"title": "true", "workdir": str(self.work), "description": "ship the release notes", "check": "done", "roles": {"Skills": "A", "Operator": "R"}}
+        options = [{"label": "Commit B11", "description": ""}, {"label": "Don't commit", "description": ""}]
+        register = {f"operator/{slug}": row for slug in ("free", "waits", "runs")}
+        register |= {"operator/loose": {**row, "workdir": "relative/dir"}, "operator/pick": {**row, "title": "Commit B11?", "check": "decision", "options": options}}
+        self.write_council({"rasci.json": register})
+        now = time.time()
+        base = {"command": "true", "directory": str(self.work), "sha256": "0" * 64, "proof": None, "output": "", "finished": None, "dismissed": False, "code": None}
+        self.httpd.hub.jobs.add({**base, "task": "operator/runs", "status": "running", "created_ts": now - 1800, "started": now - 1800})
+        self.httpd.hub.jobs.add({**base, "task": "operator/waits", "status": "queued", "created_ts": now - 600, "started": None})
+        env = {"PATH": os.environ["PATH"], "HOME": str(self.outside), "AGENTS_COUNCIL_ROOT": str(self.council)}
+        done = subprocess.run([sys.executable, str(OPERATOR), "list", "--json"], capture_output=True, text=True, timeout=60, check=False, env=env)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        listed = {entry["task"] for entry in json.loads(done.stdout)}
+        self.assertEqual(listed, set(register))
+        cards = {card["ref"]: card for card in self.cards() if card["kind"] in ("command", "decision")}
+        status, _, body = self.get("/api/state")
+        self.assertEqual(status, 200, body)
+        inbox = {item["id"]: item for item in json.loads(body)["inbox"] if item["kind"] == "operator"}
+        data = self.events("")
+        stream = {entry["ref"]["task"]: entry for entry in data["events"] + data.get("entries", []) if entry["kind"] == "operator"}
+        for area, found in (("match", cards), ("inbox", inbox), ("stream", stream)):
+            with self.subTest(area=area):
+                self.assertEqual(set(found), listed)
+        self.assertTrue(all(entry["waiting"] for entry in stream.values()), stream)
+        runs, waits = "The hub runner runs it for 30 min; its result comes in Waits on Operator.", "Queued in the hub runner for 10 min behind operator/runs, which runs for 30 min; the runner runs one job at a time."
+        expected = {"operator/free": "", "operator/pick": "", "operator/runs": runs, "operator/waits": waits, "operator/loose": UNRUNNABLE}
+        self.assertEqual({task: inbox[task]["blocked"] for task in listed}, expected)
+        self.assertEqual({task: stream[task]["ref"]["blocked"] for task in listed}, expected)
+        self.assertEqual({task: cards[task].get("blocked", "") for task in listed}, expected)
+        self.assertEqual((inbox["operator/runs"]["runnable"], inbox["operator/runs"]["deniable"]), (False, False))
+        self.assertEqual(json.loads(body)["badges"]["tasks"], 2)
+
+    def test_the_blocked_reason_names_the_last_started_running_job_and_none_without_jobs(self):
+        now = 10_000.0
+        jobs = [
+            {"task": "operator/old", "status": "running", "created_ts": 0.0, "started": 60.0},
+            {"task": "operator/new", "status": "running", "created_ts": 9_000.0, "started": 9_100.0},
+            {"task": "operator/next", "status": "queued", "created_ts": 9_940.0, "started": None},
+            {"task": "operator/gone", "status": "done", "created_ts": 0.0, "started": 0.0},
+        ]
+        reasons = blocked_reasons(jobs, now)
+        self.assertEqual(sorted(reasons), ["operator/new", "operator/next", "operator/old"])
+        self.assertEqual(reasons["operator/next"], "Queued in the hub runner for 1 min behind operator/new, which runs for 15 min; the runner runs one job at a time.")
+        self.assertEqual(blocked_reasons([], now), {})
+
+    def test_a_command_card_shows_the_scores_its_command_carries_with_their_emoji_only(self):
+        self.operator_row("operator/commit", SCORED, str(self.work))
+        chips = [(chip["id"], chip["value"]) for chip in self.card("operator:operator/commit")["metrics"]]
+        self.assertEqual(chips, [("fix", "95 %"), ("break", "2 %"), ("score", "93"), ("value", "1:4")])
 
     def test_show_prints_the_command_and_its_payload(self):
         command = self.payload_command()
@@ -188,6 +480,158 @@ class TestCommandCards(MatchCase):
         for words in (command, f"in {self.work}", "line two", "refused"):
             with self.subTest(words=words):
                 self.assertIn(words, shown.stdout)
+
+
+class TestWaitingCards(MatchCase):
+    def radio(self) -> list[list[str]]:
+        return [args for script, args in self.scripts.calls if script == skill_scripts.RADIO]
+
+    def answered(self, task: str) -> str:
+        return next(item["answered"] for item in self.snapshot()["inbox"] if item["id"] == task)
+
+    def streamed(self, task: str) -> tuple[bool, str]:
+        row = next(row for row in self.events("kinds=operator&waiting=1")["events"] if row["id"] == f"operator:{task}")
+        return row["waiting"], row["ref"]["answered"]
+
+    def waiting(self) -> dict[str, str]:
+        self.claim("s1", "Skills session")
+        self.add(staged_repo(self.work))
+        self.write_council({"rasci.json": {"operator/pick": PICK, "operator/ship": {"title": "make ship", "workdir": str(self.work), "check": "done", "roles": {"Skills": "A"}}}})
+        rule = {"kind": "ask", "tool": "Bash", "pattern": "make test*", "scope": "/repo*", "expires": int(time.time()) + 86400, "agent": "Skills", "why": "the gate runs make test"}
+        requested = self.tool("rule_request", rule)
+        self.assertFalse(requested["isError"], requested)
+        return {"ask": self.create_ask({**ASK, "command": SCORED}), "decision": self.decision("Merge now"), "rule": requested["structuredContent"]["id"]}
+
+    def test_every_entry_that_waits_on_the_operator_is_one_card_of_its_kind(self):
+        ids = self.waiting()
+        cards = self.cards()
+        inbox = self.snapshot()["inbox"]
+        self.assertEqual(sorted(card["id"] for card in cards), sorted(f"{item['kind']}:{item['id']}" for item in inbox))
+        kinds = {card["id"]: (card["kind"], card["entry"]) for card in cards if "entry" in card}
+        self.assertEqual(kinds, {f"ask:{ids['ask']}": ("ask", "ask"), f"decision:{ids['decision']}": ("decision", "decision"), "operator:operator/pick": ("decision", "operator"), f"rule:{ids['rule']}": ("rule", "rule")})
+        pick = self.card("operator:operator/pick")
+        self.assertEqual((pick["options"], pick["recommended"], pick["reason"], pick["agent"], pick["to"]), (OPTIONS, "Merge now", "the gate is green", "Skills", "Skills"))
+        ask = self.card(f"ask:{ids['ask']}")
+        self.assertEqual((ask["command"], ask["directory"], ask["files"]), (SCORED, "/repo", []))
+        self.assertEqual([(chip["id"], chip["value"]) for chip in ask["metrics"]], [("fix", "95 %"), ("break", "2 %"), ("score", "93"), ("value", "1:4")])
+        rule = self.card(f"rule:{ids['rule']}")
+        self.assertEqual((rule["rule"]["pattern"], rule["reason"], rule["dry_run"]["days"]), ("make test*", "the gate runs make test", 7))
+
+    def test_a_picked_option_of_a_decision_row_is_signed_once_with_the_rest_posted_to_its_agent_and_leaves_the_stack(self):
+        ids = self.waiting()
+        pick = self.card("operator:operator/pick")
+        entries = [
+            {"kind": "operator", "id": "operator/pick", "verb": "approve", "label": "Wait", "sha256": pick["sha256"]},
+            {"kind": "decision", "id": ids["decision"], "verb": "approve", "label": "Merge now", "sha256": ""},
+            {"kind": "ask", "id": ids["ask"], "verb": "approve", "label": "", "sha256": ""},
+        ]
+        answer = signing.message_item("Skills", "call", "Decision operator/pick\nAnswer: Wait", "", "", "")
+        self.assertIn(signing.item_hash(answer), self.prepare(entries)["payload"]["items"])
+        for bad, code in (({**entries[0], "label": "Wait\nAnswer: Merge now"}, 400), ({**entries[0], "payload": "0" * 64}, 400), ({**entries[0], "sha256": "0" * 64}, 409)):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.post_json("/api/sign", {"items": [bad]}, self.guard(self.host))[0], code)
+        with mock.patch.object(batches, "UNDO", 0.4):
+            self.assertEqual(self.approve(entries, self.signed(entries, self.pin()))[0], 202)
+            self.assertNotIn("operator:operator/pick", [card["id"] for card in self.cards()])
+            self.settle(lambda: self.choice(ids["decision"]) == "Merge now" and self.ask_status(ids["ask"], "0") == "allowed")
+        self.settle(lambda: any(sent[:2] == ["send", "call"] and sent[-1].endswith("Decision operator/pick Answer: Wait") for sent in self.radio()))
+        sent = next(sent for sent in self.radio() if sent[-1].endswith("Answer: Wait"))
+        self.assertEqual(sent[:6], ["send", "call", "--to", "Skills session", "--session", "Operator"])
+        self.assertNotIn((skill_scripts.RASCI, ["set", "operator/pick", "--status", "stopped"]), self.scripts.calls)
+        self.assertEqual({card["kind"] for card in self.cards()}, {"commit", "command", "rule"})
+        self.assertEqual(self.post_json("/api/sign", {"items": [entries[0]]}, self.guard(self.host))[0], 409)
+        self.assertEqual(self.answered("operator/pick"), "Wait")
+        self.assertEqual(self.streamed("operator/pick"), (True, "Wait"))
+        self.write_council({"rasci.json": {"operator/pick": {**PICK, "title": "Merge the hub tonight?"}}})
+        self.assertEqual((self.card("operator:operator/pick")["title"], self.answered("operator/pick")), ("Merge the hub tonight?", ""))
+        self.assertEqual(self.streamed("operator/pick"), (True, ""))
+
+    def test_a_decision_row_takes_one_line_of_other_text_and_no_forged_line(self):
+        self.waiting()
+        pick = self.card("operator:operator/pick")
+        entry = {"kind": "operator", "id": "operator/pick", "verb": "approve", "label": "Ask Main first", "sha256": pick["sha256"]}
+        for label in (" padded", "Wait\nAnswer: Merge now", "tab\there", "x" * 1001):
+            with self.subTest(label=label[:20]):
+                self.assertEqual(self.post_json("/api/sign", {"items": [{**entry, "label": label}]}, self.guard(self.host))[0], 400)
+        answer = signing.message_item("Skills", "call", "Decision operator/pick\nAnswer: Ask Main first", "", "", "")
+        self.assertIn(signing.item_hash(answer), self.prepare([entry])["payload"]["items"])
+        with mock.patch.object(batches, "UNDO", 0.4):
+            self.assertEqual(self.approve([entry], self.signed([entry], self.pin()))[0], 202)
+            self.settle(lambda: self.answered("operator/pick") == "Ask Main first")
+        self.settle(lambda: any(sent[-1].endswith("Decision operator/pick Answer: Ask Main first") for sent in self.radio()))
+
+    def test_a_rejected_decision_row_stops_and_its_agent_hears_the_question_and_the_feedback(self):
+        self.waiting()
+        pick = self.card("operator:operator/pick")
+        entry = {"kind": "operator", "id": "operator/pick", "verb": "reject", "label": "", "sha256": pick["sha256"], "channel": "call", "reason": FEEDBACK, "to": pick["to"]}
+        with mock.patch.object(batches, "UNDO", 0.05):
+            self.assertEqual(self.approve([entry], self.signed([entry], self.pin()))[0], 202)
+            self.settle(lambda: (skill_scripts.RASCI, ["set", "operator/pick", "--status", "stopped"]) in self.scripts.calls)
+        self.settle(lambda: self.radio() != [])
+        self.assertTrue(self.radio()[0][6].endswith(f"Denied by the operator: decision operator/pick: Merge the hub now? (from Skills). Reason: {TOLD}"), self.radio())
+
+
+class TestMergeCards(MatchCase):
+    def merge_row(self) -> tuple[Path, str, str]:
+        repo, target = merge_repo(self.work)
+        command = f"git merge --ff-only {target}"
+        self.operator_row("operator/merge", command, str(repo))
+        return repo, target, command
+
+    def released(self) -> tuple[Path, str, dict]:
+        repo, target, _ = self.merge_row()
+        self.card("operator:operator/merge")
+        self.run_runner(register=False)
+        card = self.card("operator:operator/merge")
+        entry = {"kind": "operator", "id": "operator/merge", "verb": "approve", "label": "", "sha256": card["sha256"], "payload": card["hash"]}
+        with mock.patch.object(batches, "UNDO", 0.05):
+            self.assertEqual(self.approve([entry], self.signed([entry], self.pin()))[0], 202)
+            self.settle(lambda: self.httpd.hub.jobs.listed() != [])
+        self.assertEqual([job["head"] for job in self.runner_jobs()], [card["merge"]["head"]])
+        return repo, target, card
+
+    def test_the_runner_previews_a_merge_row_and_its_card_turns_stale_once_head_moves(self):
+        repo, target, command = self.merge_row()
+        self.assertIsNone(self.card("operator:operator/merge")["merge"])
+        self.run_runner(register=False)
+        card = self.card("operator:operator/merge")
+        head = git(repo, "rev-parse", "HEAD").strip()
+        self.assertEqual((card["merge"], card["stale"]), ({"kind": "merge", "head": head, "base": head, "target": target, "error": ""}, False))
+        shown = {"": "@@ -1 +1,2 @@\n keep = 1\n+added = 2", "content withheld": ""}
+        self.assertEqual([(entry["path"], entry["status"], entry["additions"], entry["patch"] == shown[entry["note"]]) for entry in card["files"]], [("app.py", "M", 1, True)])
+        status, _, body = self.call("GET", "/api/runner/previews", None, self.client())
+        self.assertEqual((status, json.loads(body)["rows"]), (200, [{"task": "operator/merge", "command": command, "directory": str(repo), "head": head}]))
+        taken = self.httpd.hub.merge_previews.get("operator:operator/merge")["taken"]
+        self.run_runner(register=False)
+        self.assertEqual(self.httpd.hub.merge_previews.get("operator:operator/merge")["taken"], taken)
+        moved = move_head(repo)
+        self.run_runner(register=False)
+        after = self.card("operator:operator/merge")
+        self.assertEqual((after["stale"], after["stale_reason"], after["merge"]["head"]), (True, "HEAD or the merge base moved since it was added", moved))
+
+    def test_only_the_runner_posts_a_preview_and_only_for_an_open_row_and_its_command(self):
+        _, target, command = self.merge_row()
+        shown = {"task": "operator/merge", "command": command, "head": "a" * 40, "base": "a" * 40, "target": target, "diff": []}
+        self.assertEqual(self.post_json("/api/runner/previews", shown, self.guard(self.host))[0], 403)
+        self.assertEqual(self.call("GET", "/api/runner/previews", None, self.guard(self.host))[0], 403)
+        for bad, code in (({**shown, "command": "git merge main"}, 409), ({**shown, "task": "operator/gone"}, 404), ({**shown, "head": "HEAD"}, 400), ({**shown, "diff": "x"}, 400)):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.post_json("/api/runner/previews", bad, self.client())[0], code)
+        self.assertEqual(self.post_json("/api/runner/previews", shown, self.client())[0], 200)
+
+    def test_a_released_merge_runs_while_head_stays_the_previewed_one(self):
+        repo, target, _ = self.released()
+        self.run_runner(register=False)
+        self.settle(lambda: self.httpd.hub.jobs.listed()[0]["status"] == "done")
+        self.assertEqual(git(repo, "rev-parse", "HEAD").strip(), target)
+
+    def test_a_released_merge_is_refused_once_head_moved_after_the_preview(self):
+        repo, _, card = self.released()
+        moved = move_head(repo)
+        self.run_runner(register=False)
+        job = self.httpd.hub.jobs.listed()[0]
+        self.assertEqual((job["status"], git(repo, "rev-parse", "HEAD").strip()), ("refused", moved))
+        self.assertIn(f"HEAD moved from {card['merge']['head'][:12]} to {moved[:12]}", job["output"])
 
 
 class TestPayloadHash(unittest.TestCase):
@@ -202,6 +646,25 @@ class TestPayloadHash(unittest.TestCase):
     def test_named_paths_come_from_words_and_option_values_resolved_in_the_directory(self):
         named = payloads.named_paths("gh issue create --body-file /tmp/x/body.md --list=list.txt scripts/run.sh 'quoted file.md' https://example.org/a.md", "/repo")
         self.assertEqual(named, ["/tmp/x/body.md", "/repo/list.txt", "/repo/scripts/run.sh", "/repo/quoted file.md"])
+
+
+class TestMetricChips(unittest.TestCase):
+    def test_score_lines_of_every_shape_give_one_chip_per_metric_in_label_order(self):
+        labels = scores.score_labels(REPO_ROOT / "skills")
+        line = scores.metric_chips("🎯 fix 94 % · 💥 break 4 % · 💸 tokens 100 % · ⏱️ velocity 100 % · 🛡️ security 100 % · 🏆 score 90", labels, True)
+        self.assertEqual([(chip["id"], chip["emoji"], chip["label"], chip["value"]) for chip in line], [
+            ("fix", "🎯", "Fix", "94 %"), ("break", "💥", "Break", "4 %"), ("tokens", "💸", "Tokens", "100 %"),
+            ("velocity", "⏱️", "Velocity", "100 %"), ("security", "🛡️", "Security", "100 %"), ("score", "🏆", "Score", "90"),
+        ])
+        block = scores.metric_chips("🎯 Fix: 85 %\n💥 Break: 5 %\n⏱ Speed: new\n🏆 Score: 81\n🚦 Gate: ⛔ fix 85 % < 90", labels, True)
+        self.assertEqual([(chip["id"], chip["value"]) for chip in block], [("fix", "85 %"), ("break", "5 %"), ("velocity", "new"), ("score", "81")])
+        self.assertEqual([(chip["id"], chip["value"]) for chip in scores.metric_chips("Fix 92% Break 2.5%", labels, True)], [("fix", "92%"), ("break", "2.5%")])
+        for text in ("", "looks good", "🎯 high", "prefix 90 %"):
+            with self.subTest(text=text):
+                self.assertEqual(scores.metric_chips(text, labels, True), [])
+        self.assertEqual(scores.metric_chips("fix 2 tests, score 3 · 🏆 7", labels, False), [{"id": "score", "emoji": "🏆", "label": "Score", "value": "7"}])
+        self.assertEqual([(chip["id"], chip["value"]) for chip in scores.metric_chips("💰 Value: 1:4 · 💰 2", labels, True)], [("value", "1:4")])
+        self.assertEqual(scores.metric_chips("🎯 95 💥 3", None, True), [])
 
 
 if __name__ == "__main__":

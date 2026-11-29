@@ -39,9 +39,6 @@ LAYOUT = """(async () => {@HELPERS@@PROBES@
   });
   const [device, speak, history] = ["radio-device", "radio-speak", "radio-log"].map((id) => box(spot.querySelector(`[data-panel="${id}"]`)));
   const owners = [spot, ...all("[data-panel]", spot)];
-  const controls = all('button, input, select, textarea, summary, [role="tab"]', spot).filter((node) => shown(node) && !node.classList.contains("star"));
-  const overlap = (a, b) => Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
-  const covered = owners.map(ownStar).filter(Boolean).flatMap((star) => controls.filter((node) => !node.contains(star) && overlap(box(star), box(node)) > 1).map((node) => `${star.title} over ${node.getAttribute("aria-label") || text(node)}`));
   const knobs = all(".radio-knobs .knob-row", spot).map((row) => Math.round(box(row.querySelector(".knob-label")).left));
   return {
     page: [document.documentElement.scrollWidth, innerWidth], tall: [document.documentElement.scrollHeight, innerHeight, Math.round(box(spot).height)],
@@ -57,7 +54,7 @@ LAYOUT = """(async () => {@HELPERS@@PROBES@
     sliver: Math.min(...avatars.map((row) => row.sliver)),
     order: {stacked: device.bottom <= speak.top + 1 && speak.bottom <= history.top + 1 && Math.abs(device.left - speak.left) < 2, beside: device.right <= speak.left && speak.bottom <= history.top + 1 && Math.abs(speak.left - history.left) < 2},
     labels: [...new Set(knobs)].length,
-    stars: owners.map((owner) => [owner.dataset.panel, Boolean(ownStar(owner))]), covered,
+    pinnable: owners.map((owner) => [owner.dataset.panel, Boolean(Panels.targetOf(owner))]), stars: all(".star, .star-row", spot).length,
     stations: [Boolean(spot.querySelector("details.radio-station")), spot.querySelector("details.radio-station").open],
   };
 })()"""
@@ -124,12 +121,7 @@ HOME = """(async () => {@HELPERS@@PROBES@
   const owners = Object.fromEntries(@PARTS@.map((id) => [id, id === "radio" ? spot : spot.querySelector(`[data-panel="${id}"]`)]));
   const pressed = {};
   for (const [id, owner] of Object.entries(owners)) {
-    const star = ownStar(owner);
-    if (star.getAttribute("aria-pressed") !== "true") {
-      star.click();
-      await sleep(250);
-    }
-    pressed[id] = star.getAttribute("aria-pressed");
+    pressed[id] = await pinByMenu(owner);
   }
   await until(() => (ViewStore.get("home.pins") || []).length === 4, 5000);
   const stored = (ViewStore.get("home.pins") || []).map((pin) => [`${pin.kind}:${pin.id}`, pin.w, pin.h]);
@@ -147,20 +139,20 @@ HOME = """(async () => {@HELPERS@@PROBES@
   }));
   const fresh = measure();
   const whole = tile("radio");
-  const bar = whole.querySelector(".spot-head");
-  const gear = bar ? all("button", bar).find((button) => button.getAttribute("aria-label") === "Read aloud") : null;
-  const clear = bar ? all("button", bar).find((button) => button.getAttribute("aria-label") === "Cancel mayday") : null;
-  if (gear) {
-    gear.click();
+  const active = whole.querySelector('.radio-modes button[aria-pressed="true"]');
+  const opens = Boolean(active && active.querySelector(".mode-caret"));
+  if (opens) {
+    active.click();
     await sleep(200);
   }
-  const filters = whole.querySelector(".radio-gear .radio-read");
+  const menu = whole.querySelector(".radio-mode-menu:not([hidden])");
+  const cancel = whole.querySelector("form.composer .mayday-toggle");
   const tools = {
-    gear: gear ? [gear.getAttribute("aria-expanded"), Boolean(filters), filters ? box(filters).bottom <= box(whole).bottom + 1 : null] : null,
-    clear: clear ? [clear.disabled, clear.title] : null,
+    menu: opens ? [active.getAttribute("aria-expanded"), Boolean(menu), menu ? box(menu).bottom <= box(whole).bottom + 1 : null] : null,
+    cancel: cancel ? [cancel.getAttribute("aria-pressed"), cancel.title] : null,
   };
-  if (gear) {
-    gear.click();
+  if (opens) {
+    active.click();
   }
   const content = {
     tiles: all("#main .home-tile").map((node) => node.dataset.pin),
@@ -169,7 +161,7 @@ HOME = """(async () => {@HELPERS@@PROBES@
     speak: [Boolean(tile("radio-speak").querySelector("form.composer textarea")), tile("radio-speak").querySelectorAll("form.composer select option").length > 0],
     log: [tile("radio-log").querySelectorAll(".radio-row").length, tile("radio").querySelectorAll(".radio-row").length, document.querySelectorAll("#radio-spot .radio-row").length],
     gone: all("#main .home-tile.gone").length,
-    stars: all("#main .home-tile .home-body .star").length,
+    stars: all("#main .star, #main .star-row").length,
     ids: all("#main .home-tile .home-body [id]").map((node) => node.id).filter((id) => !id.startsWith("mic-field-")),
   };
   const count = (id) => tile(id).querySelectorAll(".radio-row").length;
@@ -244,8 +236,9 @@ SPOT = """(async () => {@HELPERS@@PROBES@@SPEAKING@
       const edge = box(node);
       const [x, y] = [edge.left + edge.width / 2, edge.top + edge.height / 2];
       const hit = document.elementFromPoint(x, y);
-      if (!(list.contains(node) && (y < box(list).top || y > box(list).bottom)) && !(hit === node || node.contains(hit) || (layer && hit && layer.contains(hit) && !layer.contains(node)))) {
-        found.push(`${named(node)} <- ${hit ? `${hit.tagName}.${hit.getAttribute("class")}#${hit.id}` : "null"}`);
+      if (!(list.contains(node) && (y <= box(list).top || y >= box(list).bottom)) &&!(hit === node || node.contains(hit) || (layer && hit && layer.contains(hit) && !layer.contains(node)))) {
+        const under = document.elementsFromPoint(x, y).slice(0, 4).map((item) => `${item.tagName}.${item.getAttribute("class")}`).join(" > ");
+        found.push(`${named(node)} <- ${hit ? `${hit.tagName}.${hit.getAttribute("class")}#${hit.id}` : "null"} at ${Math.round(x)},${Math.round(y)} list ${Math.round(box(list).top)}-${Math.round(box(list).bottom)} stack ${under}`);
       }
     }
     window.scrollTo(0, 0);
@@ -282,6 +275,15 @@ SPOT = """(async () => {@HELPERS@@PROBES@@SPEAKING@
         const edge = box(cancel);
         const hit = document.elementFromPoint(edge.left + edge.width / 2, edge.top + edge.height / 2);
         return {height: Math.round(box(node).height), title: words.title, full: words.textContent, cut: words.scrollWidth > words.clientWidth + 1, cancel: Boolean(hit && cancel.contains(hit))};
+      })(),
+      channel: (() => {
+        const select = form.querySelector(".composer-grid select");
+        const twin = select.cloneNode(true);
+        twin.style.cssText = "position: absolute; visibility: hidden; width: max-content; min-width: 0;";
+        select.after(twin);
+        const need = box(twin).width;
+        twin.remove();
+        return [Math.round(box(select).width), Math.round(need)];
       })(),
       play: [note.querySelector(".voice-play"), note.querySelector("audio")].filter((node) => node && shown(node) && box(node).width > 0).map((node) => [node.tagName, Math.round(box(node).width), Math.round(box(node).height)]),
       line: (() => {
@@ -331,7 +333,7 @@ SPOT = """(async () => {@HELPERS@@PROBES@@SPEAKING@
     const found = await cue("@CUE@");
     await sleep(300);
     states.speech = {...measure(), who: found && !found.error ? found.who : found};
-    const stop = display.querySelector("button");
+    const stop = display.querySelector('button[aria-label="Stop speaking"]');
     if (stop) {
       stop.click();
     }

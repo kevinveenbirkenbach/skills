@@ -72,8 +72,8 @@ function page(fault) {
       },
     },
     Voice: {...Voice, beep: () => null},
-    RadioSet: {plan: (row) => (["mayday", "security"].includes(row.class) ? [{kind: "burst"}] : []), ledgerOf: () => null},
-    settings: {bubbles: true, channels: {browser: false, sounds: true, aloud: true, title: true}, music: {}},
+    RadioSet: {plan: (row) => (["mayday", "security"].includes(row.class) ? [{kind: "burst"}] : []), voiced: (steps) => steps, heard: () => true, ledgerOf: () => null},
+    settings: {bubbles: true, channels: {browser: false, sounds: true, aloud: true, title: true}, music: {}, agents: {}},
     radioSet: {mode: "auto", classes: ["mayday", "pan-pan", "security"], sounds: {}, squelch: 1},
     state: {now: 1000, radio: [], inbox: [], pending: [], messages: [], speech: {tts: false, gate: {open: false}}},
     known: {inbox: null, alarms: null, radio: null, batches: new Set(), now: null},
@@ -144,7 +144,7 @@ async function failed(bubbles, item, cancel) {
   };
   vm.runInNewContext(`${code}\\nsay(item);`, {
     Bubbles, speech, fetch, item, Date, settings: {bubbles}, SPEECH_QUEUE: 9, SPEECH_QUIET: 0, radioSet: {},
-    Voice: {enqueue: (pending, next) => [...pending, next], loudness: () => 0}, RadioSet: {burst: (gain) => ({gain})},
+    Voice: {enqueue: (pending, next) => [...pending, next], loudness: () => 0}, RadioSet: {KEYED: ["morse", "gibberlink"], FALLBACKS: ["gibberlink", "morse", "burst"], burst: (gain) => ({gain})},
     toast: (title, lines) => shown.push(`${title}: ${lines.join(" ")}`),
     context: () => ({}), drawBubbles: draw, drawSpeaker: draw, wordsRead: () => 0,
     performance: {now: () => 1000}, window: {setTimeout: () => 7, clearTimeout: () => {}},
@@ -195,7 +195,7 @@ async function run(rule, items) {
   };
   const sandbox = {
     Bubbles, speech, Date, settings: {bubbles: true}, radioSet: {}, SPEECH_QUEUE: 9, SPEECH_QUIET: 0, SOUND_SLACK: 2,
-    Voice: {enqueue: (pending, next) => [...pending, next], loudness: () => 1}, RadioSet: {burst: (gain) => ({gain, seconds: 0.6, frequency: 1800, q: 0.9})},
+    Voice: {enqueue: (pending, next) => [...pending, next], loudness: () => 1}, RadioSet: {KEYED: ["morse", "gibberlink"], FALLBACKS: ["gibberlink", "morse", "burst"], burst: (gain) => ({gain, seconds: 0.6, frequency: 1800, q: 0.9})},
     toast: () => null, context: () => audio, drawBubbles: () => null, wordsRead: () => 0, saidOf: (item) => item.words || Bubbles.words(item.line), performance: {now: () => 1000},
     duck: () => {
       if (rule === "transmit" && !ducked) {
@@ -334,7 +334,7 @@ async function transmitted(steps, cut, row = ROW, broken = "") {
       }
       return node;
     },
-    nameOf: (key) => key, fixed: (value) => value.toFixed(1), FontFace: class {}, toast: () => null, context: () => audio,
+    nameOf: (key) => key, fixed: (value) => value.toFixed(1), FontFace: class {}, toast: () => null, context: () => audio, face: () => new Node({}), iconBtn: () => new Node({}),
     duck: () => {
       if (broken === "duck") {
         throw new Error("no gain node");
@@ -343,7 +343,7 @@ async function transmitted(steps, cut, row = ROW, broken = "") {
     fetch: async (url, options) => (JSON.parse(options.body).text === "fails"
       ? {ok: false, status: 500, headers: {get: () => "text/plain"}, text: async () => "tts down"}
       : {ok: true, status: 200, headers: {get: () => "audio/wav"}, arrayBuffer: async () => ({})}),
-    Voice: {enqueue: (pending, next) => [...pending, next], loudness: () => 1}, RadioSet: {burst: (gain) => ({gain, seconds: 0.6, frequency: 1800, q: 0.9})},
+    Voice: {enqueue: (pending, next) => [...pending, next], loudness: () => 1}, RadioSet: {KEYED: ["morse", "gibberlink"], FALLBACKS: ["gibberlink", "morse", "burst"], burst: (gain) => ({gain, seconds: 0.6, frequency: 1800, q: 0.9})},
   };
   vm.runInNewContext(`${code}
 function drawSpeaker() {
@@ -418,7 +418,7 @@ function run(scenario) {
       node.append(...children);
       return node;
     },
-    nameOf: (key) => key, fixed: (value) => value.toFixed(1), fetch: async () => ({ok: false, status: 404}), FontFace: class {},
+    nameOf: (key) => key, fixed: (value) => value.toFixed(1), fetch: async () => ({ok: false, status: 404}), FontFace: class {}, face: () => new Node({}), iconBtn: () => new Node({}),
     drawSpeaker: () => null, toast: () => null, saveSettings: () => null, context: () => null, Voice: {enqueue: (pending, next) => [...pending, next]}, SPEECH_QUEUE: 9, SPEECH_QUIET: 0,
   };
   vm.runInNewContext(`${code}
@@ -699,7 +699,7 @@ class TestHubBubbles(HubCase):
             with self.subTest(part=part):
                 self.assertIn(part, toggle)
         self.assertIn('<symbol id="bi-chat-quote"', html)
-        self.assertIn('<div class="bubbles" id="bubbles" aria-hidden="true" hidden><div class="bubble-bar"></div></div>', html)
+        self.assertIn('<div class="bubbles" id="bubbles" hidden><div class="bubble-bar"></div></div>', html)
         self.assertIn(BUBBLES.read_text(encoding="utf-8").strip(), html)
         nonce = re.search(r"script-src 'nonce-([^']+)'", headers["content-security-policy"]).group(1)
         self.assertEqual(headers["content-security-policy"], view.INDEX_CSP.format(nonce, "'self'"))

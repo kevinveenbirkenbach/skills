@@ -44,7 +44,7 @@ HOME_RADIO = [{"kind": "panel", "id": "radio-device", "w": 6, "h": 6}, {"kind": 
 STREAMS = [{"name": f"Station {index}", "url": f"https://radio.example/{index}.mp3", "from": "00:00", "to": "24:00", "days": list(range(7)), "on": False, "via": []} for index in (1, 2, 3)]
 PARTS = ["radio", "radio-device", "radio-speak", "radio-log"]
 DEFAULTS = {"radio": [12, 7], "radio-device": [6, 6], "radio-speak": [6, 5], "radio-log": [6, 5]}
-SIZES = {"radio": [12, 9], "radio-device": [5, 7], "radio-speak": [7, 6], "radio-log": [8, 6]}
+SIZES = {"radio": [12, 9], "radio-device": [5, 7], "radio-speak": [7, 6], "radio-log": [8, 4]}
 LISTED = {"radio-log"}
 SCROLLER = {"radio": "radio-log", "radio-device": None, "radio-speak": None, "radio-log": "radio-log"}
 PROBES = """
@@ -70,7 +70,20 @@ PROBES = """
     node.click();
   };
   const box = (node) => node.getBoundingClientRect();
-  const ownStar = (owner) => all(".star", owner).find((node) => node.closest("[data-panel], [data-item]") === owner) || null;
+  const pinByMenu = async (owner) => {
+    const edge = box(owner);
+    owner.dispatchEvent(new MouseEvent("contextmenu", {bubbles: true, cancelable: true, button: 2, clientX: Math.round(edge.left + 4), clientY: Math.round(edge.top + 4)}));
+    const menu = await until(() => document.querySelector(".ctx-menu:not([hidden])"), 3000);
+    const item = menu ? all('[role="group"][data-scope="element"] [role="menuitem"]', menu).find((node) => text(node.querySelector(".ctx-label")) === "Pin to Home") : null;
+    if (item) {
+      item.click();
+    } else if (menu) {
+      menu.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true, cancelable: true}));
+    }
+    await sleep(250);
+    const target = Panels.targetOf(owner);
+    return String((ViewStore.get("home.pins") || []).some((pin) => pin.kind === target.kind && pin.id === target.id));
+  };
   const openSpot = async () => {
     await until(() => typeof Nav === "object" && document.getElementById("radio-spot"), 8000);
     const toggle = document.getElementById("radio-open");
@@ -93,7 +106,7 @@ PROBES = """
     row.querySelector(".radio-pick").click();
     return until(() => popup().open && popup().querySelector(".radio-full") ? popup() : null, 4000);
   };
-  const shown = (node) => node.getClientRects().length > 0;
+  const shown = (node) => node.getClientRects().length > 0 && !node.closest("details:not([open]) > :not(summary)");
   const scrolls = (node) => {
     const look = getComputedStyle(node);
     return (node.scrollHeight > node.clientHeight + 1 && ["auto", "scroll"].includes(look.overflowY)) || (node.scrollWidth > node.clientWidth + 1 && ["auto", "scroll"].includes(look.overflowX));

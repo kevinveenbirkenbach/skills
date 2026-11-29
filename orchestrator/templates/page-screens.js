@@ -1,10 +1,11 @@
   const navButtons = new Map();
 
   function tabButton(id, label, hint) {
-    const badge = Object.hasOwn(state.badges, id) ? h("span", {class: "badge", hidden: true}) : null;
-    const button = h("button", {type: "button", id: `tab-${id}`, class: "icon-only", "aria-controls": "main", ...named(label, hint ? `${label} (${hint})` : label), on: {click: () => go(id, null)}}, icon(Nav.ICONS[id]), badge);
+    const own = id === "tasks";
+    const badge = Object.hasOwn(state.badges, id) ? h(own ? "a" : "span", {class: "badge", hidden: true, href: own ? Nav.hashOf("match", null) : null}) : null;
+    const button = h("button", {type: "button", id: `tab-${id}`, class: "icon-only", "aria-controls": "main", ...named(label, hint ? `${label} (${hint})` : label), on: {click: () => go(id, null)}}, icon(Nav.ICONS[id]), own ? null : badge);
     navButtons.set(id, {button, badge});
-    return button;
+    return own ? [button, badge] : button;
   }
 
   document.getElementById("tabs").append(...Nav.TABS.map(([id, label], index) => h("div", {class: "tab-group"},
@@ -42,22 +43,56 @@
         window.setTimeout(() => homeOpen(route.open, route.screen, HOME_TRIES), 0);
       }
     };
-    if (document.startViewTransition && drawn.screen && !calm.matches) {
-      document.startViewTransition(show).ready.catch((error) => {
-        if (error.name !== "AbortError") {
-          throw error;
-        }
-      });
+    if (drawn.screen) {
+      fadeTransition(show);
     } else {
       show();
     }
+  }
+
+  const viewShift = {running: false};
+
+  /**
+   * @param {Function} run changes the DOM.
+   * @param {Element} [box] the one container run changes. Only box is then captured, through the swap-box class, while
+   * swap-scope takes the root out of the transition: a captured element takes no clicks until the transition ends,
+   * so the rest of the page stays live. Without box the whole page is captured.
+   * @returns {Promise} settles once run has changed the DOM. Inside a View Transition, so what leaves fades out; at once
+   * without the API, under prefers-reduced-motion and while another transition runs, whose live new view then shows
+   * the change.
+   */
+  function fadeTransition(run, box) {
+    if (!document.startViewTransition || calm.matches || viewShift.running) {
+      run();
+      return Promise.resolve();
+    }
+    viewShift.running = true;
+    if (box) {
+      document.documentElement.classList.add("swap-scope");
+      box.classList.add("swap-box");
+    }
+    const shift = document.startViewTransition(run);
+    const done = () => {
+      viewShift.running = false;
+      if (box) {
+        document.documentElement.classList.remove("swap-scope");
+        box.classList.remove("swap-box");
+      }
+    };
+    shift.finished.then(done, done);
+    shift.ready.catch((error) => {
+      if (error.name !== "AbortError") {
+        throw error;
+      }
+    });
+    return shift.updateCallbackDone;
   }
 
   function signature() {
     if (ui.screen === "agents") {
       return JSON.stringify([ui.views.agents]);
     }
-    return JSON.stringify(ui.screen === "artifacts" || ui.screen === "tasks" ? [ui.views[ui.screen]] : ui.screen === "rules" ? state.rules : []);
+    return JSON.stringify(ui.screen === "artifacts" || ui.screen === "tasks" ? [ui.views[ui.screen]] : ui.screen === "rules" ? [state.rules, state.schedules] : []);
   }
 
   function screenOf() {
@@ -95,6 +130,7 @@
     drawHierarchy(force);
     drawToolbar();
     drawInbox();
+    drawGrant();
     drawRadio();
     drawTasks();
     drawMatch(false);
@@ -110,6 +146,9 @@
       badge.textContent = String(count);
       badge.hidden = count === 0;
       badge.className = `badge${id === "tasks" && count ? " urgent" : ""}`;
+      if (badge.tagName === "A") {
+        badge.setAttribute("aria-label", `${count} open operator ${count === 1 ? "task" : "tasks"}: open Match`);
+      }
     }
     const banner = document.getElementById("mayday");
     const silence = state.silence;

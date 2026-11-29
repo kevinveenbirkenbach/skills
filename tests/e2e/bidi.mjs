@@ -1,17 +1,18 @@
 import {spawn} from "node:child_process";
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {createServer} from "node:net";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {connect, readPlan} from "./driver.mjs";
 
-// Args: <firefox binary> <plan.json>; the plan lists steps {width, height, url, wait, probe, shot, gesture} and an optional
-// init like cdp.mjs.
+// Args: <firefox binary> <plan.json>; the plan lists steps {width, height, url, wait, keys, drag, probe, shot, gesture} and
+// an optional init like cdp.mjs.
 // Prints {results, errors}: one probe value per step and every JavaScript error the page logged.
-const [binary, planFile] = process.argv.slice(2);
-const plan = JSON.parse(readFileSync(planFile, "utf8"));
+const {binary, plan} = readPlan();
 const profile = mkdtempSync(join(tmpdir(), "bidi-"));
-writeFileSync(join(profile, "user.js"), ['user_pref("media.navigator.streams.fake", true);', 'user_pref("media.navigator.permission.disabled", true);', ""].join("\n"));
+writeFileSync(join(profile, "user.js"), ['user_pref("media.navigator.streams.fake", true);', 'user_pref("media.navigator.permission.disabled", true);', 'user_pref("media.volume_scale", "0.0");', ""].join("\n"));
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const KEYS = {Enter: "", Tab: "", ArrowLeft: "", ArrowRight: ""};
 const port = await new Promise((resolve) => {
   const probe = createServer().listen(0, "127.0.0.1", () => {
     const {port: free} = probe.address();
@@ -40,31 +41,13 @@ await new Promise((resolve, reject) => {
   socket.onopen = resolve;
   socket.onerror = reject;
 });
-const waiting = new Map();
 const errors = [];
-let next = 0;
-socket.onmessage = (event) => {
-  const data = JSON.parse(event.data);
+const call = connect(socket, browser, "BiDi", (data) => (data.type === "error" ? new Error(`${data.error}: ${data.message}`) : null), (data) => {
   if (data.method === "log.entryAdded" && data.params.level === "error" && data.params.type === "javascript") {
     errors.push(data.params.text);
   }
-  if (data.id && waiting.has(data.id)) {
-    const {resolve, reject} = waiting.get(data.id);
-    waiting.delete(data.id);
-    if (data.type === "error") {
-      reject(new Error(`${data.error}: ${data.message}`));
-    } else {
-      resolve(data.result);
-    }
-  }
-};
-
-function send(method, params) {
-  next += 1;
-  const id = next;
-  socket.send(JSON.stringify({id, method, params}));
-  return new Promise((resolve, reject) => waiting.set(id, {resolve, reject}));
-}
+});
+const send = (method, params) => call({method, params});
 
 const results = [];
 try {
@@ -81,6 +64,16 @@ try {
       await send("browsingContext.navigate", {context, url: step.url, wait: "complete"});
     }
     await sleep(step.wait);
+    for (const key of step.keys || []) {
+      await send("input.performActions", {context, actions: [{type: "key", id: "keyboard", actions: [{type: "keyDown", value: KEYS[key]}, {type: "keyUp", value: KEYS[key]}]}]});
+      await sleep(250);
+    }
+    if (step.drag) {
+      const [[x0, y0], [x1, y1]] = step.drag;
+      const moves = [{type: "pointerMove", x: x0, y: y0}, {type: "pointerDown", button: 0}, {type: "pointerMove", x: x1, y: y1}, {type: "pointerUp", button: 0}];
+      await send("input.performActions", {context, actions: [{type: "pointer", id: "mouse", parameters: {pointerType: "mouse"}, actions: moves}]});
+      await sleep(250);
+    }
     let value = null;
     if (step.probe) {
       const answer = await send("script.evaluate", {expression: `(async () => JSON.stringify(await ${step.probe}))()`, target: {context}, awaitPromise: true, resultOwnership: "none", userActivation: Boolean(step.gesture)});

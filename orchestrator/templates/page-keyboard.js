@@ -8,7 +8,7 @@
   }
 
   function moveCursor(delta) {
-    const items = visibleInbox();
+    const items = listedInbox();
     if (!items.length) {
       return;
     }
@@ -52,7 +52,7 @@
       return;
     }
     const inInbox = ui.screen === "inbox";
-    const current = inInbox ? visibleInbox()[ui.cursor] : null;
+    const current = inInbox ? listedInbox()[ui.cursor] : null;
     const index = Number(event.key) - 1;
     if (/^[1-9]$/.test(event.key) && index < Nav.TABS.length) {
       event.preventDefault();
@@ -62,13 +62,15 @@
       moveCursor(event.key === "j" ? 1 : -1);
     } else if (inInbox && event.key === "x") {
       event.preventDefault();
-      toggle(current, false);
+      toggle(current);
     } else if (inInbox && event.key === "a") {
       event.preventDefault();
-      if (current && !current.held) {
+      if (current && !current.held && !dialogLapsed(current)) {
         approveOne(current);
       }
     } else if (event.key === "f" && feedbackKey()) {
+      event.preventDefault();
+    } else if ((event.key.startsWith("Arrow") || /^[wasd]$/i.test(event.key)) && (target === document.body || (target instanceof Element && target.closest(".match-stack"))) && matchKey(event.key)) {
       event.preventDefault();
     } else if (event.key === "Enter" && current && target === document.body) {
       event.preventDefault();
