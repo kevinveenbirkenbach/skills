@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Record which account each session works on, for the Agent Orchestrator.
+"""Record which account each session works on, for the Orchestrator.
 
 Usage:
     account.py hook: the SessionStart hook; reads the hook payload on stdin.

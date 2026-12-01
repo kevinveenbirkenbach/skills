@@ -23,8 +23,9 @@ without a live chair it deletes nothing.
 3. A security names the jobs still dead and every job left alone with "held
    by a living process, not deleted"; another 15 min window runs.
 4. Each job still dead under the same id and lock tag, judged again under
-   the queue lock, leaves the queue. Nothing is signalled, no stop is
-   written.
+   the queue lock, leaves the queue with its job log. Nothing is signalled,
+   no stop is written. Every round first drops the job logs no queue entry
+   names that nobody wrote for a day.
 5. The chair gets the counts by post; the `kvb-org-rasci` register records
    the round as task `queue-cleanup`.
 

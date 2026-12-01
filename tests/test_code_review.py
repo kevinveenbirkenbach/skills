@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import importlib.util
 import json
 import re
+import sys
 import tempfile
 import time
 import unittest
@@ -21,10 +23,12 @@ from review_support import (
 
 HIGH = {"rule": "AGENTS.md:5", "severity": "high", "path": "src/app.py", "line": 1, "message": "comment rule broken", "evidence": "line 1"}
 MEDIUM = {**HIGH, "severity": "medium"}
+TIERED = ("plan", "run", "brief", "record", "verdict", "stamp")
 
 
 class ReviewCase(unittest.TestCase):
     with_quality = False
+    tier = "full"
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -36,7 +40,9 @@ class ReviewCase(unittest.TestCase):
         self.target = f"range {self.base}..HEAD"
 
     def call(self, *args: str):
-        return review(self.root, self.env, *args)
+        pinned = ("--tier", self.tier) if args and args[0] in TIERED and "--tier" not in args else ()
+        tasked = ("--task", "work/review") if args and args[0] == "run" and "--task" not in args else ()
+        return review(self.root, self.env, *args, *pinned, *tasked)
 
     def ok(self, *args: str) -> str:
         done = self.call(*args)
@@ -96,6 +102,61 @@ class TestTarget(ReviewCase):
         self.assertEqual(labels, sorted(labels))
 
 
+def script(name: str):
+    if str(SKILL / "scripts") not in sys.path:
+        sys.path.insert(0, str(SKILL / "scripts"))
+    spec = importlib.util.spec_from_file_location(f"{name}_under_test", SKILL / "scripts" / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def review_scope():
+    return script("review_scope")
+
+
+QUALITY_FINDING = {"rule": "clean.file-lines", "severity": "medium", "summary": "412 lines, the limit is 400", "path": "src/app.py", "line": 1}
+
+
+class TestQualityMessages(unittest.TestCase):
+
+    def test_a_quality_finding_shows_its_summary_as_the_message(self):
+        found, problem = script("review_lenses").quality_findings({"findings": [QUALITY_FINDING]})
+        self.assertEqual((problem, found[0]["message"], found[0]["rule"]), (None, "412 lines, the limit is 400", "clean.file-lines"))
+
+    def test_a_message_field_still_wins_over_the_summary(self):
+        found, _ = script("review_lenses").quality_findings({"findings": [{**QUALITY_FINDING, "message": "explicit"}]})
+        self.assertEqual(found[0]["message"], "explicit")
+
+    def test_negative_control_reading_only_message_leaves_the_summary_out(self):
+        self.assertEqual(str(QUALITY_FINDING.get("message") or ""), "")
+
+
+class TestPushBase(ReviewCase):
+    def test_a_branch_pushed_by_refspec_starts_at_its_remote_branch_not_the_stale_local_default(self):
+        git(self.repo, "switch", "-c", "feature")
+        change(self.repo, {"src/one.py": "ONE = 1\n"}, "pushed work")
+        git(self.repo, "push", "origin", "feature:feature")
+        pushed = git(self.repo, "rev-parse", "HEAD").strip()
+        change(self.repo, {"src/two.py": "TWO = 2\n"}, "unpushed work")
+        self.assertEqual(review_scope().push_base(self.repo), pushed)
+
+    def test_an_unpushed_branch_starts_at_the_remote_default_not_the_local_one(self):
+        git(self.repo, "switch", "-c", "fresh")
+        change(self.repo, {"src/three.py": "THREE = 3\n"}, "fresh work")
+        self.assertEqual(review_scope().push_base(self.repo), self.base)
+
+    def test_negative_control_the_local_default_alone_gives_the_stale_base(self):
+        git(self.repo, "switch", "-c", "feature")
+        change(self.repo, {"src/one.py": "ONE = 1\n"}, "pushed work")
+        git(self.repo, "push", "origin", "feature:feature")
+        pushed = git(self.repo, "rev-parse", "HEAD").strip()
+        stale = git(self.repo, "merge-base", "master", "HEAD").strip()
+        self.assertNotEqual(stale, pushed)
+        self.assertNotEqual(stale, self.base)
+
+
 class TestLenses(ReviewCase):
     def test_the_standards_lens_names_every_standards_file_and_the_touched_role(self):
         self.reviewed([])
@@ -153,14 +214,20 @@ class TestQualityLens(ReviewCase):
 
 
 class TestMemory(ReviewCase):
-    def test_lenses_start_together_and_heavy_ones_wait_in_the_queue(self):
+    def test_lenses_run_one_at_a_time_and_heavy_ones_wait_in_the_queue(self):
         self.env["REVIEW_FAKE"] = json.dumps({name: {"sleep": 1} for name in ("security", "principles")})
         self.ok("run", "--repo", str(self.repo), "--target", self.target, "--task", "work/review")
         started = {name: at for name, at, _ in starts(self.root) if name in ("security", "principles")}
-        self.assertLess(abs(started["security"] - started["principles"]), 1.0)
+        self.assertGreaterEqual(abs(started["security"] - started["principles"]), 1.0)
         queued = [argv for name, _, argv in starts(self.root) if name == "queue"]
         self.assertEqual(len(queued), 1)
         self.assertIn("security.py", " ".join(queued[0]))
+
+    def test_a_due_heavy_lens_without_a_task_is_refused_before_any_lens_starts(self):
+        done = review(self.root, self.env, "run", "--repo", str(self.repo), "--target", self.target, "--tier", self.tier)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("security only run through queue.py hold: pass --task", done.stderr)
+        self.assertEqual(starts(self.root), [])
 
     def test_an_unchanged_tree_starts_no_lens_and_answers_from_memory_within_five_seconds(self):
         self.reviewed([MEDIUM])

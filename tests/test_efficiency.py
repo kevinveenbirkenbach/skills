@@ -444,7 +444,10 @@ class TestMeasure(GitRepo):
         code, out, _, _ = self.measured("--base", "HEAD", "--json", "--", sys.executable, "work.py")
         found = json.loads(out)
         self.assertEqual((code, found["runs"], found["estimated"], found["other_load"]), (3, 5, False, 0))
-        self.assertGreater(found["head"]["ram"], found["base"]["ram"])
+        # Trip-wire: Linux folds the spawning process's RSS high-water into a vfork/exec child's ru_maxrss, so in-process main() inside a large test runner reads the runner's RSS for both trees; a fresh measure.py process keeps the comparison honest.
+        fresh = self.run_script(SCRIPTS / "measure.py", "--base", "HEAD", "--json", "--", sys.executable, "work.py", cwd=self.repo / "pkg")
+        found = json.loads(fresh.stdout)
+        self.assertGreater(found["head"]["ram"], found["base"]["ram"], fresh.stderr)
         self.assertCleanedUp()
 
     def test_other_load_over_30_makes_an_estimate_from_cpu_time(self):

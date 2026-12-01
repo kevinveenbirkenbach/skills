@@ -1,7 +1,7 @@
 ---
 name: kvb-git-diff
 description: >
-  Approve staged commits in the Agent Orchestrator; commit skills run it.
+  Approve staged commits in the Orchestrator; commit skills run it.
 ---
 
 Commit skills run this for the commit approval. A hub approval is the

@@ -56,11 +56,7 @@ published). `done` is refused while one is open; a task ended short of them is
 - Artifacts follow the `kvb-org-artefacts` skill:
   record each one when it appears, drop it once deleted. Add every script or
   tool the task ran (`--tool`): `tools` ranks them for `kvb-dream`.
-- Priority is the rank of the `kvb-org-wsjf` skill: an operator's pin
-  (`--prio`) first, then WSJF from the estimates the chair collects; `show`
-  prints the rank as Prio and the score as WSJF; the agent order of
-  `kvb-org-priority` only breaks ties. The Operator's business value, also
-  recorded alone, replaces the median.
+- Read `priority.md` before explaining a rank or setting `--prio`.
 - `--after <task>` records that a task follows another (a Gantt arrow);
   an unknown task and a cycle are refused.
 - Write only your own rows.

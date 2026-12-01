@@ -19,9 +19,19 @@ class TestSubagentModelLog(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.base = Path(self.tmp.name)
         self.log = self.base / "state" / "subagent-model.jsonl"
+        self.proc = self.base / "proc"
+        self._memory(available_kb=32_000_000, some=0.5)
+
+    def _memory(self, available_kb: int, some: float) -> None:
+        (self.proc / "pressure").mkdir(parents=True, exist_ok=True)
+        (self.proc / "meminfo").write_text(f"MemTotal: 64000000 kB\nMemAvailable: {available_kb} kB\n", encoding="utf-8")
+        (self.proc / "pressure" / "memory").write_text(
+            f"some avg10={some:.2f} avg60=0.00 avg300=0.00 total=1\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=1\n",
+            encoding="utf-8",
+        )
 
     def _run(self, *args: str, stdin: str = "", log: Path | None = None) -> subprocess.CompletedProcess:
-        env = {"SUBAGENT_MODEL_LOG": str(log or self.log), "CLAUDE_CODE_SESSION_ID": "s1"}
+        env = {"SUBAGENT_MODEL_LOG": str(log or self.log), "CLAUDE_CODE_SESSION_ID": "s1", "SUBAGENT_MODEL_PROC": str(self.proc)}
         return subprocess.run(
             [sys.executable, str(LOG_PY), *args], capture_output=True, text=True, env=env, input=stdin, check=False
         )
@@ -49,6 +59,19 @@ class TestSubagentModelLog(unittest.TestCase):
         first, second = self._lines()
         self.assertEqual((first["task_class"], first["model"], first["effort"]), ("lookup", "haiku", "low"))
         self.assertEqual((second["task_class"], second["model"], second["effort"]), ("unclassified", "default", "default"))
+
+    def test_spawn_waits_while_memory_is_short_or_under_pressure_and_logs_nothing(self):
+        payload = json.dumps({"session_id": "s1", "tool_input": {"description": "d", "prompt": "p"}})
+        for available_kb, some in ((15_000_000, 0.5), (32_000_000, 25.0)):
+            with self.subTest(available_kb=available_kb, some=some):
+                self._memory(available_kb, some)
+                result = self._run("spawn", stdin=payload)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn("a subagent waits until MemAvailable >= 25 % and PSI < 20", result.stderr)
+        self.assertFalse(self.log.exists())
+        self._memory(16_000_000, 19.9)
+        self.assertEqual(self._run("spawn", stdin=payload).returncode, 0)
+        self.assertEqual(len(self._lines()), 1)
 
     def _pending_feedback(self) -> str:
         blocked = self.base / "file"

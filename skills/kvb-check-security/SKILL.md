@@ -44,6 +44,10 @@ files in the background, the log under `skills/.state`.
   neighbourhood changes; `--line` is required when the text recurs. Accept
   only after `kvb-think-criticize` judged it a false positive or by design;
   name each acceptance in the commit message.
+- **Waived rules**: `MEDUSA-MM-SCAN-058` (`PLA`) and `MEDUSA-WM-SCAN-354`
+  (`ELS`) match inside everyday words (replace, else); a finding of theirs
+  whose line holds the word only inside a longer word never counts, so it
+  needs no accept row. The whole word still counts.
 
 ## Rules
 

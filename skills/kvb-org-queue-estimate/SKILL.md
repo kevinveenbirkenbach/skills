@@ -7,7 +7,7 @@ description: >
 One newsletter asks every agent holding a RASCI role (R, A, S, C or I) in an
 open task of the `kvb-org-rasci` register that carries no complexity yet to
 record its business value and complexity (Fibonacci) with `rasci.py
-estimate`. The Agent Orchestrator's "Request estimates" button, shown in
+estimate`. The Orchestrator's "Request estimates" button, shown in
 story points mode, runs the same script. It sends only when invoked, never
 by itself, to save tokens.
 

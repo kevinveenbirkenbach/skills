@@ -29,10 +29,17 @@ def fail(message: str) -> None:
 
 
 def git(cwd: Path, *args: str) -> str | None:
-    result = subprocess.run(
-        ["git", *args], cwd=cwd, capture_output=True, text=True, check=False
-    )
+    try:
+        result = subprocess.run(
+            ["git", *args], cwd=cwd, capture_output=True, text=True, check=False
+        )
+    except OSError:
+        return None
     return result.stdout if result.returncode == 0 else None
+
+
+def is_skills_repo(path: Path) -> bool:
+    return (path / "skills").is_dir() and (path / "skills-lock.json").is_file()
 
 
 def current_names(skills_repo: Path) -> set[str]:
@@ -41,13 +48,18 @@ def current_names(skills_repo: Path) -> set[str]:
     return names | set(lock.get("skills", {}))
 
 
-def moves(skills_repo: Path) -> dict[str, str | None]:
+def moves(skills_repo: Path) -> dict[str, str | None] | None:
+    """Returns:
+        Each skill name the history renamed or deleted, mapped to its newest
+        name or None for a deletion; None when skills_repo has no readable
+        git history.
+    """
     out = git(
         skills_repo,
-        "log", f"-M{SIMILARITY}", "--diff-filter=RD", "--name-status", "--format=", "--", "skills/*/SKILL.md",
+        "log", f"-M{SIMILARITY}", "--diff-filter=RD", "--name-status", "--no-ext-diff", "--no-textconv", "--format=", "--", "skills/*/SKILL.md",
     )
     if out is None:
-        fail(f"{skills_repo} is not a git repository")
+        return None
     found: dict[str, str | None] = {}
     for line in out.splitlines():
         parts = line.split("\t")
@@ -94,6 +106,25 @@ def classify(root: Path, current: set[str], history: dict[str, str | None]) -> l
     return rows
 
 
+def successors(skills_repo: Path, names: set[str]) -> dict[str, str]:
+    """Args:
+        skills_repo: checkout of the skills repository.
+        names: installed skill names, of one root outside any project.
+
+    Returns:
+        Each legacy name of names mapped to the current skill that renamed
+        it; the git history is read only when a name is not current.
+
+    Raises:
+        OSError, ValueError: skills_repo's skills or lock file is unreadable.
+    """
+    current = current_names(skills_repo)
+    if names <= current:
+        return {}
+    history = moves(skills_repo) or {}
+    return {name: found for name in sorted(names - current) if (found := successor(name, history, current))}
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--skills-repo", required=True)
@@ -102,13 +133,15 @@ def main() -> int:
     args = parser.parse_args()
 
     repo = Path(args.skills_repo)
-    if not (repo / "skills").is_dir() or not (repo / "skills-lock.json").is_file():
+    if not is_skills_repo(repo):
         fail(f"{repo} is not a skills repository")
     roots = [Path(r) for r in args.root]
     for root in roots:
         if not root.is_dir():
             fail(f"{root} is not a directory")
     current, history = current_names(repo), moves(repo)
+    if history is None:
+        fail(f"{repo} is not a git repository")
     rows = [row for root in roots for row in classify(root, current, history)]
     if args.json:
         print(json.dumps(rows, indent=1))

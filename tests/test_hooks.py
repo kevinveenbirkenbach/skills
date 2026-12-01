@@ -130,12 +130,12 @@ class TestReviewHook(unittest.TestCase):
         return done.stdout
 
     def stamp_clean(self) -> None:
-        self.ok("run", "--repo", str(self.repo), "--target", self.target)
+        self.ok("run", "--repo", str(self.repo), "--target", self.target, "--occasion", "merge", "--task", "work/review")
         empty = self.root / "empty.json"
         empty.write_text("[]", encoding="utf-8")
         for lens in ("standards", "legal"):
-            self.ok("record", "--repo", str(self.repo), "--target", self.target, "--lens", lens, "--findings", str(empty))
-        self.ok("stamp", "--repo", str(self.repo), "--target", self.target)
+            self.ok("record", "--repo", str(self.repo), "--target", self.target, "--lens", lens, "--findings", str(empty), "--occasion", "merge")
+        self.ok("stamp", "--repo", str(self.repo), "--target", self.target, "--occasion", "merge")
 
     def test_a_push_row_without_a_clean_stamp_is_refused(self):
         done = self.dispatch(self.push_row(f"pushed:{self.repo}"))

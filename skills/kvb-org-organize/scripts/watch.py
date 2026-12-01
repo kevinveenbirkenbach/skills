@@ -73,7 +73,9 @@ or the docker API socket are out of its scope),
 worktree_cleanup (argv lists with {project}, run without a shell in /, so no
 worktree file is read; `docker compose -p {project} exec -T <service> docker
 image prune` with prune flags runs the leftover step inside that daemon, any
-other entry naming an image removal is refused),
+other entry naming an image removal is refused, and an entry running docker
+inside a service whose /var/run/docker.sock is absent is reported as skipped
+instead of run),
 worktrees_command (shell command printing per running stack its worktree path
 and compose project, tab-separated, one per line; a project that is not a
 compose project name is skipped), worktree_marker (path relative
@@ -186,6 +188,7 @@ SWAP_HOLDERS = 3
 NEST_DEPTH = 8
 MEMORY_STAGES = ("ok", "warn", "stop")
 PRESSURES = {"warn": ("psi_some", "psi_full", "swap_out_mb_min"), "stop": ("psi_full", "swap_out_mb_min")}
+SPAWN_LIMITS = {"available": 25.0, "psi_some": 20.0}
 MEMORY_KEYS = tuple(
     f"memory_limits.{stage}.{bound}"
     for stage in MEMORY_STAGES[1:] for bound in ("available", "swap_free", *PRESSURES[stage], "container_swap_gb")
@@ -223,7 +226,8 @@ IN_USE = re.compile(
     r"image is being used by (?:running|stopped) container \S+$",
     re.MULTILINE,
 )
-OK, KEPT_LINE = "ok: ", "kept (in use): "
+OK, KEPT_LINE, SKIPPED_LINE = "ok: ", "kept (in use): ", "skipped (no inner docker socket): "
+INNER_SOCKET = "/var/run/docker.sock"
 GUARD_REFUSED = 3
 SHIM = '#!/bin/sh\nexec {python} -I {watch} guard {real} {report} "$@"\n'
 REFUSALS = {
@@ -474,18 +478,20 @@ def settled_config() -> tuple[dict | None, str | None]:
         return dict(REFUSE_ALL), f"{problem} and so is {SHIPPED} ({error}); every command is refused until one is fixed"
 
 
+def limit_totals(cfg: dict) -> dict:
+    return limit_file.totals(cfg["disk"] if isinstance(cfg.get("disk"), str) else None)
+
+
 def with_limits(cfg: dict) -> tuple[dict, str | None]:
     """Returns:
         (cfg under the limits file in force (limit_file.read() below ROOT,
-        limit_file.applied(), the disk stages over the size of cfg's disk),
-        why the file was refused or None).
+        limit_file.applied(), both over limit_totals(): this host's cores,
+        RAM, swap and the size of cfg's disk), why the file was refused or
+        None).
     """
-    held, why = limit_file.read(ROOT)
-    total = None
-    if held is not None:
-        with contextlib.suppress(OSError, KeyError, TypeError, ValueError):
-            total = disk(cfg)[1]
-    return limit_file.applied(cfg, held, total), why
+    totals = limit_totals(cfg)
+    held, why = limit_file.read(ROOT, totals, True)
+    return limit_file.applied(cfg, held, totals), why
 
 
 def absent_part(cfg: dict, key: str) -> str | None:
@@ -833,6 +839,7 @@ def measure_and_act(cfg: dict, state: dict, now: float, problem: str | None) -> 
     if due:
         state["caches_checked"] = now
     write_json(STATE, state)
+    limit_file.publish(ROOT, limit_totals(cfg))
     if stage != previous:
         act(cfg, stage, previous, free)
     elif due:
@@ -856,7 +863,7 @@ def cmd_watch(cfg: dict, problem: str | None, unsettled: bool) -> int:
     if not unsettled and stale(state, cfg, now):
         measure_and_act(cfg, state, now, problem)
     keep_history()
-    refused = limit_file.read(ROOT)[1]
+    refused = limit_file.read(ROOT, limit_totals(cfg), True)[1]
     texts = unseen_alerts(payload["session_id"]) + [text for text in (problem, refused) if text is not None]
     if texts:
         print(json.dumps({"hookSpecificOutput": {
@@ -2283,6 +2290,28 @@ def psi_avg10(pressure: str, kind: str) -> float | None:
     return None
 
 
+def spawn_reason(meminfo: str, pressure: str | None) -> str | None:
+    """Args:
+        meminfo: the text of /proc/meminfo.
+        pressure: the text of /proc/pressure/memory, None without PSI.
+
+    Returns:
+        Why a new subagent waits: MemAvailable under SPAWN_LIMITS available
+        percent, or memory PSI avg10 some at or over its psi_some; else None.
+        A minute of spawns and review lenses took the RAM from 41 % to 79 %
+        and systemd-oomd killed every agent with Code OSS (2026-12-01).
+    """
+    values = meminfo_kb(meminfo)
+    available = 100.0 * values["MemAvailable"] / values["MemTotal"]
+    some = None if pressure is None else psi_avg10(pressure, "some")
+    if available >= SPAWN_LIMITS["available"] and (some is None or some < SPAWN_LIMITS["psi_some"]):
+        return None
+    return (
+        f"MemAvailable {available:.0f} %, memory PSI avg10 some {measured(some, '')}: a subagent waits until "
+        f"MemAvailable >= {SPAWN_LIMITS['available']:.0f} % and PSI < {SPAWN_LIMITS['psi_some']:.0f}"
+    )
+
+
 def swap_pages(vmstat: str) -> int | None:
     for line in vmstat.splitlines():
         key, _, value = line.partition(" ")
@@ -2817,7 +2846,7 @@ def remove_leftovers(prefix: list[str]) -> list[str]:
 
 
 def cleanup_failures(results: list[str]) -> list[str]:
-    return [line for line in results if not line.startswith((OK, KEPT_LINE))]
+    return [line for line in results if not line.startswith((OK, KEPT_LINE, SKIPPED_LINE))]
 
 
 def guard_env(directory: Path, report: Path, binaries: dict[str, str | None]) -> dict[str, str]:
@@ -2858,18 +2887,41 @@ def worktree_prune(argv: list[str]) -> bool:
     )
 
 
+def inner_docker(argv: list[str]) -> bool:
+    return (
+        len(argv) > 7 and argv[:3] == ["docker", "compose", "-p"] and not argv[6].startswith("-")
+        and argv[7] == "docker" and argv[4:6] == ["exec", "-T"]
+    )
+
+
+def socketless(argv: list[str]) -> bool:
+    """Returns:
+        Whether the service of an inner_docker() command answers `test -S
+        INNER_SOCKET` with exit 1 and no output, so it runs no daemon of its
+        own; a probe that fails any other way, such as a stopped service,
+        lets the command run and report its own failure.
+    """
+    code, out, err = run_step([*argv[:7], "test", "-S", INNER_SOCKET], False)
+    return code == 1 and not out.strip() and not err.strip()
+
+
 def worktree_step(argv: list[str]) -> list[str]:
     """Returns:
-        The result lines of one worktree command: the leftover step inside the
-        worktree's daemon for the exact `docker compose -p <project> exec -T
-        <service> docker image prune` form, a refusal for any other command
-        naming an image removal, else its own result.
+        The result lines of one worktree command: a refusal for a command
+        naming an image removal other than the exact `docker compose -p
+        <project> exec -T <service> docker image prune` form, a SKIPPED_LINE
+        for a docker call inside a service without INNER_SOCKET, the leftover
+        step inside the worktree's daemon for that prune form, else its own
+        result.
     """
-    if worktree_prune(argv):
-        return remove_leftovers(argv[:8])
+    prune = worktree_prune(argv)
     text = " ".join(argv)
-    if WORKTREE_REMOVAL.search(text) or WORKTREE_REMOVAL.search(QUOTING.sub("", text)):
+    if not prune and (WORKTREE_REMOVAL.search(text) or WORKTREE_REMOVAL.search(QUOTING.sub("", text))):
         return [f"refused ({REFUSALS['nested']}): {shlex.join(argv)}"]
+    if inner_docker(argv) and socketless(argv):
+        return [SKIPPED_LINE + shlex.join(argv)]
+    if prune:
+        return remove_leftovers(argv[:8])
     code, _, err = run_step(argv, False)
     return [result_line(code, shlex.join(argv), err)]
 

@@ -41,3 +41,19 @@ the host, and the row closes from any status but done only when that
 passes; otherwise `ran --check-failed` keeps it open. Exit 130 and signals
 count as failures. Any agent of the same user can forge `ran`, `failed` or
 `done`: the register and the radio are writable by every agent already.
+
+## CLI runs in Match
+
+While `run` executes a row, or holds it in the queue, the row carries a
+`cli` mark (`scripts/climark.py`), and the hub's Match greys its card with
+RUNNING or QUEUED "in CLI" and refuses its release. A row's command pasted
+into a shell is marked too once the operator adds this line, by hand, to
+`~/.bashrc` and `~/.zshrc` (no installer edits rc files):
+
+```bash
+source ~/.agents/skills/kvb-org-operator/hooks/cli-mark.sh
+```
+
+It marks a row running only when the command line equals its command,
+whitespace normalized, in its directory, and the next prompt drops the
+mark; the hub's runner drops a mark whose shell or `run` is gone.

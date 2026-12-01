@@ -95,6 +95,12 @@ Accepted:
     neighbourhood or the file brings it back. A row without rule, path and sha1
     is a usage error.
 
+Waived:
+    A finding of a WAIVED rule whose line holds the rule's word only inside
+    longer words (PLA in replace, ELS in else), never as a whole word, is
+    dropped before scoring and caching; a line holding the whole word, or
+    not the word at all (another pattern of the rule hit), still counts.
+
 Output:
     `🛡️ security <n> % critical <c> (medusa: <k> findings, <a> accepted in <m> files: <severity> <path>:<line>, ...; not covered: <path>, ...)`,
     c the critical findings, the --critical of score.py,
@@ -160,6 +166,7 @@ SHAPE = {
     "severity": (str,), "rule": (str, NOTHING), "path": (str,), "line": (int, NOTHING),
     "sha1": (str, NOTHING), "context": (str, NOTHING),
 }
+WAIVED = {"MEDUSA-MM-SCAN-058": "PLA", "MEDUSA-WM-SCAN-354": "ELS"}
 SHA1 = re.compile(r"[0-9a-f]{40}")
 TIMED = re.compile(r"scanner error\(s\)/timeout\(s\) during scan")
 FAULT = re.compile(rf"{TIMED.pattern}|could not be read and were skipped")
@@ -343,6 +350,27 @@ def fingerprint(tree: Path, path: str, line: int | None) -> tuple[str | None, st
     return digest(rows[line - 1].strip()), digest("\n".join(row.strip() for row in around))
 
 
+def waived(rule: str | None, text: str | None) -> bool:
+    """Returns:
+        whether a finding of rule on a line of this text is a WAIVED false hit:
+        the rule's word occurs in it, matched without case as medusa matches
+        it, but never as a whole word.
+    """
+    word = WAIVED.get(rule)
+    if word is None or text is None:
+        return False
+    bare = re.search(re.escape(word), text, re.IGNORECASE)
+    return bool(bare) and not re.search(rf"\b{re.escape(word)}\b", text, re.IGNORECASE)
+
+
+def source_line(tree: Path, path: str, line: int | None) -> str | None:
+    try:
+        rows = (tree / path).read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return None
+    return rows[line - 1] if line is not None and 1 <= line <= len(rows) else None
+
+
 def watch():
     if not WATCH.is_file():
         fail(f"{WATCH} is missing; its council paths hold the accepted findings")
@@ -440,10 +468,13 @@ def findings(reports: Path, tree: Path, names: dict[str, str]) -> tuple[list[dic
             raise Unreadable(f"{files[-1].name}: a finding without a known severity")
         line = entry.get("line") if isinstance(entry.get("line"), int) else None
         scratch = located(str(entry.get("file") or "?"), tree)
+        rule = entry.get("rule_id") if isinstance(entry.get("rule_id"), str) else None
+        if rule in WAIVED and waived(rule, source_line(tree, scratch, line)):
+            continue
         sha1, context = fingerprint(tree, scratch, line)
         found.append({
             "severity": severity,
-            "rule": entry.get("rule_id") if isinstance(entry.get("rule_id"), str) else None,
+            "rule": rule,
             "path": names.get(scratch, scratch),
             "line": line,
             "sha1": sha1,

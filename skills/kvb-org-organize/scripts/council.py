@@ -161,7 +161,7 @@ def remove_office(path: Path) -> None:
 
 
 def here() -> dict[str, str | None]:
-    # The Agent Orchestrator's office runner claims from / for the successor: / is no task's workdir.
+    # The Orchestrator's office runner claims from / for the successor: / is no task's workdir.
     if os.getcwd() == os.sep:
         return {}
     try:

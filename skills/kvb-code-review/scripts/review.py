@@ -9,10 +9,10 @@ Args:
         status, the files a judging lens lacks, and every finding with the
         skeptic roles it still needs.
     run --repo <root> --target <spec> [--task <register task>]
-        [--measure <command>]: runs every script lens the memory lacks at
-        once, heavy ones through queue.py hold when --task names the
-        register task, records their findings and prints per lens its
-        start time and outcome as JSON.
+        [--measure <command>]: runs every script lens the memory lacks one
+        at a time, heavy ones through queue.py hold under the register task
+        --task names (refused without it while one is due), records their
+        findings and prints per lens its start time and outcome as JSON.
     brief --repo <root> --target <spec> --lens <name>: prints the brief of
         a judging lens's subagent for the files the memory lacks.
     record --repo <root> --target <spec> --lens <name> --findings <file>
@@ -37,7 +37,14 @@ Args:
         every push row, `operator.py add ... --check pushed:<dir>` or one
         whose --command runs git push, gipsn or git-sign-push in --dir,
         while that directory's HEAD^{tree} has neither a clean stamp nor a
-        waiver the hub verifies again.
+        waiver the hub verifies again, or whose stamp's tier and occasion
+        do not cover the push's destination.
+    plan, run, brief, record, verdict and stamp also take --occasion
+        push|merge|release (default push), --tier small|medium|full to set
+        this review's tier instead of the automatic one, and --runtime
+        <harness> (default claude-code), whose models the review section
+        of ~/.local/state/kvb-orchestrator/settings.json names per tier and
+        lens.
 
 Returns:
     Exit 0 on success, a clean verdict, or a clean or waived status; 1 for a
@@ -60,6 +67,7 @@ import review_lenses
 import review_memory
 import review_scope
 import review_stamp
+import review_tiers
 
 ROLES = ("lens", "blocker")
 OK = 0
@@ -98,21 +106,34 @@ def keyed(repo: Path, files: dict[str, str], findings: list[dict]) -> list[dict]
     return out
 
 
-def state(repo: Path, spec: str, harness: list[str]) -> dict:
-    """Returns:
-        The change's scope, files, patch id and standards, per lens what the
-        memory holds, every remembered finding with its key, and the
-        remembered skeptic verdicts.
+def state(repo: Path, spec: str, harness: list[str], tiering: argparse.Namespace | None = None) -> dict:
+    """Args:
+        tiering: --occasion, --tier and --runtime of the call; None reviews
+            a push at the automatic tier for the default runtime.
+
+    Returns:
+        The change's scope, files, patch id and standards, its tier,
+        occasion, effort, runtime and model table, per lens what the memory
+        holds, every remembered finding with its key, and the remembered
+        skeptic verdicts.
     """
     scope = review_scope.resolve(repo, spec)
     files = review_scope.changed(repo, scope)
     patch = review_scope.patch_id(repo, scope)
     names = review_lenses.standards(repo, list(files))
     context = review_lenses.standards_digest(repo, names)
+    models = review_tiers.table()
+    occasion = getattr(tiering, "occasion", None) or review_tiers.PUSH
+    tier = review_tiers.tier_of(review_scope.changed_lines(repo, scope), list(files), occasion, review_tiers.limit_of(models), getattr(tiering, "tier", None) or None)
     data = review_memory.sections(review_memory.read(review_scope.common_dir(repo) / review_memory.CACHE))
-    lenses = [lens_state(lens, data, files, patch, context) for lens in review_lenses.every(harness)]
+    lenses = [lens_state(lens, data, files, patch, context) for lens in review_lenses.every(harness, tier, list(files))]
     found = keyed(repo, files, [entry for item in lenses for entry in item["findings"]])
-    return {"repo": repo, "scope": scope, "files": files, "standards": names, "lenses": lenses, "findings": found, "verdicts": data["verdicts"]}
+    return {"repo": repo, "scope": scope, "files": files, "standards": names, "lenses": lenses, "findings": found, "verdicts": data["verdicts"],
+            "tier": tier, "occasion": occasion, "effort": review_tiers.EFFORT[occasion], "runtime": getattr(tiering, "runtime", None) or review_tiers.RUNTIME, "models": models}
+
+
+def model_of(found: dict, lens: str) -> str:
+    return review_tiers.model(found["models"], found["runtime"], found["tier"], lens)
 
 
 def item_of(found: dict, name: str) -> dict:
@@ -122,8 +143,8 @@ def item_of(found: dict, name: str) -> dict:
     return matches[0]
 
 
-def needed(entry: dict, verdicts: dict) -> list[str]:
-    roles = ROLES if entry["severity"] in review_lenses.BLOCKING else ROLES[:1]
+def needed(entry: dict, verdicts: dict, tier: str) -> list[str]:
+    roles = review_tiers.skeptic_roles(entry["severity"], tier, review_lenses.BLOCKING)
     return [role for role in roles if f"{entry['key']}:{role}" not in verdicts]
 
 
@@ -132,16 +153,22 @@ def cmd_target(args: argparse.Namespace) -> int:
     return OK
 
 
+def skeptic_models(found: dict, roles: list[str]) -> dict[str, str]:
+    return {role: model_of(found, "blocker" if role == "blocker" else "skeptic") for role in roles}
+
+
 def cmd_plan(args: argparse.Namespace) -> int:
-    found = state(args.repo, args.target, args.harness)
+    found = state(args.repo, args.target, args.harness, args)
     lenses = [{
         "lens": item["lens"].name, "script": item["lens"].script, "version": item["version"],
         "status": "skipped" if item["skipped"] else "run" if item["missing"] else "cached",
         "missing": item["missing"], **({"reason": item["skipped"]} if item["skipped"] else {}),
+        **({} if item["lens"].script else {"model": model_of(found, item["lens"].name), "effort": found["effort"]}),
     } for item in found["lenses"]]
-    skeptics = [{**{key: entry[key] for key in ("key", "lens", "severity", "path", "line", "message")}, "roles": roles}
-                for entry in found["findings"] if (roles := needed(entry, found["verdicts"]))]
-    print(json.dumps({"target": args.target, "files": len(found["files"]), "standards": found["standards"], "lenses": lenses, "skeptics": skeptics}, indent=1))
+    skeptics = [{**{key: entry[key] for key in ("key", "lens", "severity", "path", "line", "message")}, "roles": roles, "models": skeptic_models(found, roles)}
+                for entry in found["findings"] if (roles := needed(entry, found["verdicts"], found["tier"]))]
+    print(json.dumps({"target": args.target, "tier": found["tier"], "occasion": found["occasion"], "effort": found["effort"], "runtime": found["runtime"],
+                      "files": len(found["files"]), "standards": found["standards"], "lenses": lenses, "skeptics": skeptics}, indent=1))
     return OK
 
 
@@ -152,8 +179,12 @@ def due(item: dict, files: dict[str, str]) -> bool:
 def lens_jobs(found: dict, args: argparse.Namespace) -> tuple[list[tuple[review_lenses.Lens, list[str]]], dict[str, str]]:
     """Returns:
         The argv of every script lens the memory lacks or skipped before,
-        heavy ones held in the queue when --task names the register task,
-        and per lens that cannot run the reason it is skipped.
+        heavy ones held in the queue under the --task register task, and per
+        lens that cannot run the reason it is skipped.
+
+    Raises:
+        ValueError: a heavy lens is due and --task is empty, before any lens
+            starts.
     """
     measure = shlex.split(args.measure) if args.measure else []
     jobs, skipped = [], {}
@@ -163,7 +194,10 @@ def lens_jobs(found: dict, args: argparse.Namespace) -> tuple[list[tuple[review_
         if isinstance(argv, str):
             skipped[lens.name] = argv
             continue
-        jobs.append((lens, review_lenses.queued(argv, args.task) if lens.heavy and args.task else argv))
+        jobs.append((lens, review_lenses.queued(argv, args.task) if lens.heavy else argv))
+    heavy = [lens.name for lens, _ in jobs if lens.heavy]
+    if heavy and not args.task:
+        raise ValueError(f"{', '.join(heavy)} only run through queue.py hold: pass --task <register task>")
     return jobs, skipped
 
 
@@ -188,7 +222,7 @@ def recorded(data: dict, found: dict, skipped: dict[str, str], results: dict[str
 
 
 def cmd_run(args: argparse.Namespace) -> int:
-    found = state(args.repo, args.target, [])
+    found = state(args.repo, args.target, [], args)
     jobs, skipped = lens_jobs(found, args)
     results = review_lenses.run_all(args.repo, jobs)
     with review_memory.cache(review_scope.common_dir(args.repo)) as data:
@@ -198,11 +232,11 @@ def cmd_run(args: argparse.Namespace) -> int:
 
 
 def cmd_brief(args: argparse.Namespace) -> int:
-    found = state(args.repo, args.target, [])
+    found = state(args.repo, args.target, [], args)
     item = item_of(found, args.lens)
     if item["lens"].script:
         raise ValueError(f"{args.lens} is a script lens: run it with review.py run")
-    print(review_lenses.brief(item["lens"], args.repo, found["scope"], item["missing"], found["standards"]))
+    print(review_lenses.brief(item["lens"], args.repo, found["scope"], item["missing"], found["standards"], (model_of(found, item["lens"].name), found["effort"])))
     return OK
 
 
@@ -214,7 +248,7 @@ def loaded(path: Path) -> list[dict]:
 
 
 def cmd_record(args: argparse.Namespace) -> int:
-    found = state(args.repo, args.target, args.harness)
+    found = state(args.repo, args.target, args.harness, args)
     item = item_of(found, args.lens)
     if item["lens"].script:
         raise ValueError(f"{args.lens} is a script lens: review.py run records it")
@@ -252,10 +286,11 @@ def shown(item: dict) -> str:
 
 def summary(found: dict, harness: list[str]) -> tuple[str, str]:
     unreviewed = [item["lens"].name for item in found["lenses"] if item["missing"]]
-    verdict = review_stamp.decide(found["findings"], found["verdicts"], unreviewed)
+    verdict = review_stamp.decide(found["findings"], found["verdicts"], unreviewed, found["tier"])
     lines = [
-        review_stamp.table(found["findings"], found["verdicts"]),
+        review_stamp.table(found["findings"], found["verdicts"], found["tier"]),
         "",
+        f"tier: {found['tier']} for a {found['occasion']}, effort {found['effort']}, runtime {found['runtime']}",
         f"lenses: {', '.join(shown(item) for item in found['lenses'])}",
         f"score block (step 5): {', '.join(review_lenses.SCORE_BLOCK)}",
         f"standards: {', '.join(found['standards']) or 'none'}",
@@ -268,16 +303,16 @@ def summary(found: dict, harness: list[str]) -> tuple[str, str]:
 
 
 def cmd_verdict(args: argparse.Namespace) -> int:
-    verdict, text = summary(state(args.repo, args.target, args.harness), args.harness)
+    verdict, text = summary(state(args.repo, args.target, args.harness, args), args.harness)
     print(text)
     return OK if verdict == review_stamp.CLEAN else NOT_CLEAN
 
 
 def cmd_stamp(args: argparse.Namespace) -> int:
-    found = state(args.repo, args.target, args.harness)
+    found = state(args.repo, args.target, args.harness, args)
     verdict, _ = summary(found, args.harness)
-    tree = review_stamp.stamp(args.repo, found["scope"], verdict, {item["lens"].name: item["version"] for item in found["lenses"]})
-    print(f"stamped {verdict} for tree {tree}")
+    tree = review_stamp.stamp(args.repo, found["scope"], verdict, {item["lens"].name: item["version"] for item in found["lenses"]}, (found["tier"], found["occasion"]))
+    print(f"stamped {verdict} ({found['tier']}, {found['occasion']}) for tree {tree}")
     return OK
 
 
@@ -309,8 +344,8 @@ def cmd_hook(_args: argparse.Namespace) -> int:
         return OK
     tool_input = event.get("tool_input") if isinstance(event, dict) else None
     command = tool_input.get("command") if isinstance(tool_input, dict) else None
-    for directory in review_stamp.pushed_dirs(command if isinstance(command, str) else ""):
-        reason = review_stamp.refusal(directory)
+    for directory, pushed in review_stamp.pushed_rows(command if isinstance(command, str) else ""):
+        reason = review_stamp.refusal(directory, pushed)
         if reason is not None:
             print(f"kvb-code-review: {reason}; review {directory} with kvb-code-review or get the operator's signed waiver first", file=sys.stderr)
             return REFUSED
@@ -328,10 +363,10 @@ def parser() -> argparse.ArgumentParser:
     main_parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = main_parser.add_subparsers(dest="cmd", required=True)
     for name, func, flags in (
-        ("target", cmd_target, ()), ("plan", cmd_plan, ("target", "harness")), ("run", cmd_run, ("target", "task", "measure")),
-        ("brief", cmd_brief, ("target", "lens")), ("record", cmd_record, ("target", "lens", "findings", "harness")),
-        ("judge", cmd_judge, ("target", "verdicts")), ("verdict", cmd_verdict, ("target", "harness")),
-        ("stamp", cmd_stamp, ("target", "harness")), ("status", cmd_status, ()), ("question", cmd_question, ()),
+        ("target", cmd_target, ()), ("plan", cmd_plan, ("target", "harness", "tiering")), ("run", cmd_run, ("target", "task", "measure", "tiering")),
+        ("brief", cmd_brief, ("target", "lens", "tiering")), ("record", cmd_record, ("target", "lens", "findings", "harness", "tiering")),
+        ("judge", cmd_judge, ("target", "verdicts")), ("verdict", cmd_verdict, ("target", "harness", "tiering")),
+        ("stamp", cmd_stamp, ("target", "harness", "tiering")), ("status", cmd_status, ()), ("question", cmd_question, ()),
         ("waive", cmd_waive, ("message", "answer", "agent")),
     ):
         command = sub.add_parser(name)
@@ -339,6 +374,10 @@ def parser() -> argparse.ArgumentParser:
         for flag in flags:
             if flag == "harness":
                 command.add_argument("--harness", action="append", default=[])
+            elif flag == "tiering":
+                command.add_argument("--occasion", choices=review_tiers.OCCASIONS, default=review_tiers.PUSH)
+                command.add_argument("--tier", choices=review_tiers.TIERS, default=None)
+                command.add_argument("--runtime", default=review_tiers.RUNTIME)
             elif flag in ("task", "measure"):
                 command.add_argument(f"--{flag}", default="")
             elif flag in ("findings", "verdicts"):

@@ -340,6 +340,8 @@ def cancel(state: dict, doomed: list[dict], clock: Clock) -> dict[str, list[str]
         groups = judge(mine)
         gone = [entry for entry in groups[DEAD] if (entry["id"], entry["lock"]) in chosen]
         data["entries"] = [entry for entry in data["entries"] if entry not in gone]
+        for entry in gone:
+            queue.drop_log(entry)
     return outcome(groups, gone)
 
 
@@ -519,6 +521,13 @@ def trim_histories(now: float) -> None:
               f"{queue.history.WINDOW_SECONDS // 86400} days ago")
 
 
+def trim_logs(now: float) -> None:
+    dropped = queue.sweep_logs(queue.read_store()["entries"], now)
+    if dropped:
+        print(f"queue-cleanup: dropped {dropped} job logs of jobs that left the queue over "
+              f"{queue.LOG_SECONDS // 3600} hours ago")
+
+
 def run_round(window: float, clock: Clock) -> int:
     """Args:
         window: seconds each of the two windows lasts.
@@ -528,6 +537,7 @@ def run_round(window: float, clock: Clock) -> int:
         The exit code.
     """
     trim_histories(clock.time())
+    trim_logs(clock.time())
     session, chair = top_chair()
     if session is None:
         print(f"queue-cleanup: {chair}; no one is accountable, nothing is deleted")

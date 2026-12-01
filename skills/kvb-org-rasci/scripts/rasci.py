@@ -7,7 +7,9 @@ Environment:
         host; the register is <root>/rasci.json, and `show` also lists every
         work/ and cluster/ claim of the council there. The operator's agent
         order (`agents order`) lies beside it in <root>/agent-order.json, apart
-        from every task row: it breaks ties of equal task priority only.
+        from every task row: listed agents' tasks rank first in that order,
+        and a --prio pin orders tasks only within one agent and among the
+        unlisted agents.
         `prune` reads the active entries of <root>/queue.json.
 
 Args:
@@ -52,7 +54,7 @@ FIELDS = (
     "branch", "base",
 )
 TEXT_FIELDS = ("title", "objective", "description", "worker", "workdir", "branch", "base")
-LIST_FIELDS = {"tools": "tool", "after": "after"}
+LIST_FIELDS = {"tools": "tool", "after": "after", "refs": "ref"}
 ARTIFACT = re.compile(r"^[a-z]+:\S")
 FIBONACCI = (1, 2, 3, 5, 8, 13, 21, 34, 55, 89)
 OPERATOR = "Operator"
@@ -341,7 +343,7 @@ def ranked(rows: dict[str, dict]) -> list[str]:
         score = wsjf(row)
         pinned = row.get("prio")
         agent = order.get(row.get("worker"), len(order))
-        return (pinned is None, pinned or 0, score is None, -(score[2] if score else 0), agent, task)
+        return (agent, pinned is None, pinned or 0, score is None, -(score[2] if score else 0), task)
 
     placed: list[str] = []
 

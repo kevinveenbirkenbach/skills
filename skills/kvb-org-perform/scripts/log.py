@@ -2,7 +2,9 @@
 """Log subagent spawns with their quality feedback, and evaluate the table.
 
 Usage:
-    log.py spawn      hook (PreToolUse on Agent): append the spawn line
+    log.py spawn      hook (PreToolUse on Agent): append the spawn line, or
+                      block the spawn with exit 2 while watch.py
+                      spawn_reason() finds the memory short
     log.py feedback --description D --completed yes|no --tests pass|fail|none --redo yes|no
                       rate the latest spawn with this Agent description
     log.py followup --description D --text T
@@ -21,6 +23,8 @@ Environment:
         kvb-org-organize) unless set. Writes go through its nofollow.py, so
         a link at the log or its directory fails them.
     CLAUDE_CODE_SESSION_ID: the session that rates its spawns.
+    SUBAGENT_MODEL_PROC: the proc root whose meminfo and pressure/memory the
+        spawn guard reads; /proc unless set.
 """
 
 from __future__ import annotations
@@ -48,6 +52,8 @@ def organize(name: str) -> ModuleType:
 
 nofollow = organize("nofollow")
 LOG = Path(os.environ.get("SUBAGENT_MODEL_LOG") or organize("councilroot").durable() / "subagent-model.jsonl")
+PROC = Path(os.environ.get("SUBAGENT_MODEL_PROC") or "/proc")
+BLOCK = 2
 TASK_CLASS = re.compile(r"^task-class:\s*(\S+)", re.MULTILINE)
 PENDING = "pending: "
 SCRIPT = "kvb-org-perform/scripts/log.py"
@@ -77,8 +83,19 @@ def record(line: dict) -> int:
     return 0
 
 
+def pressure_text() -> str | None:
+    try:
+        return (PROC / "pressure" / "memory").read_text(encoding="utf-8")
+    except OSError:
+        return None
+
+
 def cmd_spawn() -> int:
     payload = json.load(sys.stdin)
+    waits = organize("watch").spawn_reason((PROC / "meminfo").read_text(encoding="utf-8"), pressure_text())
+    if waits is not None:
+        print(f"kvb-org-perform: {waits}; spawn one subagent at a time.", file=sys.stderr)
+        return BLOCK
     tool = payload.get("tool_input") or {}
     match = TASK_CLASS.search(tool.get("prompt", ""))
     append({

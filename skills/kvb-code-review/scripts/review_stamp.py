@@ -7,11 +7,13 @@ from pathlib import Path
 
 import review_memory
 import review_scope
+import review_tiers
 from review_lenses import BLOCKING, SEVERITIES
 
 CLEAN = "clean"
 BLOCKED = "blocked"
 PENDING = "pending"
+UNJUDGED = "unjudged"
 WAIVED = "waived"
 MISSING = "missing"
 CONFIRMED = "confirmed"
@@ -33,20 +35,23 @@ class Refused(Exception):
     pass
 
 
-def skeptic(entry: dict, verdicts: dict) -> str:
+def skeptic(entry: dict, verdicts: dict, tier: str = review_tiers.FULL) -> str:
     """Returns:
-        CONFIRMED or REFUTED once the lens skeptic, and for a critical or
-        high finding also its own skeptic, judged it; PENDING before.
+        CONFIRMED or REFUTED once every skeptic role the tier gives the
+        finding judged it, PENDING before, UNJUDGED when the tier gives it
+        none.
     """
-    roles = ("lens", "blocker") if entry["severity"] in BLOCKING else ("lens",)
+    roles = review_tiers.skeptic_roles(entry["severity"], tier, BLOCKING)
+    if not roles:
+        return UNJUDGED
     found = [verdicts.get(f"{entry['key']}:{role}") for role in roles]
     if any(item is not None and item["verdict"] == REFUTED for item in found):
         return REFUTED
     return PENDING if None in found else CONFIRMED
 
 
-def decide(findings: list[dict], verdicts: dict, unreviewed: list[str]) -> str:
-    states = [(entry, skeptic(entry, verdicts)) for entry in findings]
+def decide(findings: list[dict], verdicts: dict, unreviewed: list[str], tier: str = review_tiers.FULL) -> str:
+    states = [(entry, skeptic(entry, verdicts, tier)) for entry in findings]
     if any(entry["severity"] in BLOCKING and state == CONFIRMED for entry, state in states):
         return BLOCKED
     return PENDING if unreviewed or any(state == PENDING for _, state in states) else CLEAN
@@ -56,11 +61,11 @@ def cell(text: object) -> str:
     return " ".join(str(text).split()).replace("|", "\\|")
 
 
-def table(findings: list[dict], verdicts: dict) -> str:
+def table(findings: list[dict], verdicts: dict, tier: str = review_tiers.FULL) -> str:
     ranked = sorted(findings, key=lambda entry: (SEVERITIES.index(entry["severity"]), entry["lens"], entry["path"], entry["line"] or 0))
     rows = [f"| {' | '.join(COLUMNS)} |", f"| {' | '.join('---' for _ in COLUMNS)} |"]
     for entry in ranked:
-        state = skeptic(entry, verdicts)
+        state = skeptic(entry, verdicts, tier)
         proof = verdicts.get(f"{entry['key']}:lens", {}).get("evidence") or entry["evidence"]
         place = entry["path"] if entry["line"] is None else f"{entry['path']}:{entry['line']}"
         rows.append(f"| {' | '.join(cell(item) for item in (entry['severity'], entry['lens'], place, entry['message'], state, proof))} |")
@@ -75,8 +80,12 @@ def now() -> str:
     return datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds")
 
 
-def stamp(repo: Path, scope: review_scope.Scope, verdict: str, versions: dict[str, str]) -> str:
-    """Returns:
+def stamp(repo: Path, scope: review_scope.Scope, verdict: str, versions: dict[str, str], tiered: tuple[str, str] = (review_tiers.FULL, review_tiers.PUSH)) -> str:
+    """Args:
+        tiered: the review's tier and occasion, which the push hook checks
+            against the push's destination.
+
+    Returns:
         The stamped tree; Refused when the tracked tree is dirty, the review
         is pending, or its target is not everything the push sends.
     """
@@ -90,7 +99,7 @@ def stamp(repo: Path, scope: review_scope.Scope, verdict: str, versions: dict[st
         raise Refused("the review is pending: a lens or a skeptic has not answered")
     tree = review_scope.tree(repo)
     with review_memory.held(stamps(repo)) as data:
-        data[tree] = {"verdict": verdict, "target": scope.spec, "base": base, "head": head, "stamped": now(), "lenses": versions}
+        data[tree] = {"verdict": verdict, "target": scope.spec, "base": base, "head": head, "stamped": now(), "lenses": versions, "tier": tiered[0], "occasion": tiered[1]}
     return tree
 
 
@@ -196,9 +205,10 @@ def adds(tokens: list[str]) -> list[int]:
     return [start + 2 for start, token in enumerate(tokens[:-1]) if Path(token).name == "operator.py" and tokens[start + 1] == "add"]
 
 
-def pushed_dirs(command: str) -> list[str]:
+def pushed_rows(command: str) -> list[tuple[str, str]]:
     """Returns:
-        The directory of every push row in the shell command, in order: each
+        Per push row in the shell command, in order, its directory and its
+        --command, empty for a `--check pushed:<dir>` row without one: each
         `operator.py add` with `--check pushed:<dir>`, or whose --command
         runs git push, gipsn or git-sign-push in its --dir.
     """
@@ -208,21 +218,39 @@ def pushed_dirs(command: str) -> list[str]:
         tokens = shlex.split(command)
     except ValueError:
         return []
-    return [directory for start in adds(tokens) if (directory := target(options(tokens[start:]))) is not None]
+    rows = []
+    for start in adds(tokens):
+        found = options(tokens[start:])
+        directory = target(found)
+        if directory is not None:
+            rows.append((directory, found.get("--command", "")))
+    return rows
 
 
-def refusal(directory: str) -> str | None:
-    """Returns:
+def pushed_dirs(command: str) -> list[str]:
+    return [directory for directory, _ in pushed_rows(command)]
+
+
+def refusal(directory: str, command: str = "") -> str | None:
+    """Args:
+        command: the push row's --command, whose destination sets the tier
+            the stamp needs.
+
+    Returns:
         Why a push row for the directory may not be added, or None when its
-        HEAD tree carries a clean stamp or a waiver the hub verifies again.
+        HEAD tree carries a clean stamp of a tier the push's occasion
+        accepts, or a waiver the hub verifies again.
     """
     repo = Path(directory)
     try:
         tree, entry = entry_of(repo)
+        occasion = review_tiers.occasion_of(command, review_scope.branch(repo), review_scope.default_branch(repo))
     except (review_scope.ScopeError, ValueError, TypeError, OSError) as error:
         return f"no clean review: {error}"
     if entry is None or entry.get("verdict") not in (CLEAN, WAIVED):
         return f"no clean review for tree {tree}"
+    if entry["verdict"] == CLEAN and not review_tiers.covers(entry, occasion):
+        return f"the review of tree {tree} is {entry.get('tier', review_tiers.FULL)} for a {entry.get('occasion', review_tiers.PUSH)}; a {occasion} needs a full review with --occasion {occasion}"
     if entry["verdict"] == WAIVED:
         try:
             verify(entry["message"], entry["answer"], entry["agent"], tree)

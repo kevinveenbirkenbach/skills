@@ -174,6 +174,23 @@ def changed(repo: Path, scope: Scope) -> dict[str, str]:
     return blobs
 
 
+def changed_lines(repo: Path, scope: Scope) -> int:
+    """Returns:
+        The added plus removed lines of the change; a binary file counts 0.
+    """
+    total = 0
+    for row in git(repo, "diff", "--numstat", *diff_args(scope)).splitlines():
+        added, removed, _ = row.split("\t", 2)
+        if added.isdigit() and removed.isdigit():
+            total += int(added) + int(removed)
+    return total
+
+
+def branch(repo: Path) -> str | None:
+    done = subprocess.run(["git", "symbolic-ref", "--quiet", "--short", "HEAD"], cwd=repo, capture_output=True, text=True, check=False)
+    return done.stdout.strip() or None
+
+
 def patch_id(repo: Path, scope: Scope) -> str:
     patch = git_bytes(repo, ["diff", *diff_args(scope)], None)
     if not patch.strip():
@@ -206,11 +223,16 @@ def common_dir(repo: Path) -> Path:
 
 def push_base(repo: Path) -> str | None:
     """Returns:
-        The commit a push starts from: the upstream, or without one the
-        merge base with the default branch; None when neither exists.
+        The commit a push starts from: the upstream; without one the merge
+        base with origin/<branch>, a branch pushed by refspec, then with
+        origin/<default>, then with the local default branch, which may be
+        stale; None when none exists.
     """
     pushed = upstream(repo)
     if pushed is not None:
         return pushed
+    named = branch(repo)
     default = default_branch(repo)
-    return None if default is None else git(repo, "merge-base", default, "HEAD").strip()
+    refs = [f"refs/remotes/origin/{name}" for name in (named, default) if name] + ([f"refs/heads/{default}"] if default else [])
+    base = next((ref for ref in refs if succeeds(repo, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")), None)
+    return None if base is None else git(repo, "merge-base", base, "HEAD").strip()

@@ -59,7 +59,8 @@ def install(root: Path, with_quality: bool) -> dict[str, str]:
 
     Returns:
         The environment review.py runs in: PATH with the fake gh, the log
-        every fake lens appends its start to, and the fake plan variable.
+        every fake lens appends its start to, the fake plan variable, and HOME
+        at <root>/home, so no host review model table leaks in.
     """
     shutil.copytree(SKILL, root / "skills" / "kvb-code-review", ignore=shutil.ignore_patterns("__pycache__"))
     for name, script in LENS_SCRIPTS.items():
@@ -75,7 +76,8 @@ def install(root: Path, with_quality: bool) -> dict[str, str]:
         (bin_dir / "quality").write_text(f"#!/usr/bin/python3\n{FAKE.format(name='quality', default=OUTPUTS['quality'])}", encoding="utf-8")
     for tool in bin_dir.iterdir():
         tool.chmod(0o755)
-    return {**os.environ, **GIT_ENV, "PATH": f"{bin_dir}:/usr/bin:/bin", "REVIEW_LOG": str(root / "lens.log"), "REVIEW_FAKE": "{}"}
+    (root / "home").mkdir(exist_ok=True)
+    return {**os.environ, **GIT_ENV, "HOME": str(root / "home"), "PATH": f"{bin_dir}:/usr/bin:/bin", "REVIEW_LOG": str(root / "lens.log"), "REVIEW_FAKE": "{}"}
 
 
 def hub_home(root: Path, env: dict[str, str], port: int) -> dict[str, str]:

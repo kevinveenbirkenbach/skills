@@ -10,13 +10,12 @@ A subagent runs on the main model and effort unless the spawn names others.
 Set `model` and `effort` only for a task that clearly matches a row below, at
 least 90 % sure the cheaper setting gives the default's result: no lost
 findings, no rework. Cost counts per finished task, retries included.
-Otherwise set neither.
 
 ## Table
 
 | Task class | Subagent's task | `model` | `effort` | Evidence |
 | --- | --- | --- | --- | --- |
-| `lookup` | Read-only: find files, symbols or call sites, grep, list, read and quote, pull a log line or field, summarise a given text without judging it | `haiku` | `low` | Haiku 5.5 costs 1/40 of Opus 5.5 per token and is the speed tier; Anthropic names Haiku at low effort for simple, speed-critical and reading-heavy worker tasks; Explore and the cavecrew investigator already run on it |
+| `lookup` | Read-only: find files, symbols or call sites, grep, list, read and quote, pull a log line or field, summarise a text without judging it | `haiku` | `low` | Haiku 5.5 costs 1/40 of Opus 5.5 per token; Anthropic names Haiku at low effort for simple, reading-heavy worker tasks; Explore and the cavecrew investigator run on it |
 | `mechanical-edit` | An edit the brief fully specifies (exact old and new text, a rename, deleting listed lines) in one or two files | `haiku` | `low` | nothing is left to decide, and the parent checks the diff |
 | `judgement` | Everything else: root cause, skeptic or dialectic antithesis, review, security or legal checks, design, new or multi-file code, writing tests, performance work | omit | omit | no evidence at 90 % that a cheaper setting gives the same result |
 
@@ -45,6 +44,8 @@ Fable 5.1 $10 / $50.
   incomplete result, is not retried on Haiku: the default continues it.
 - Never change the default itself (settings, `CLAUDE_CODE_SUBAGENT_MODEL`,
   agent definitions); this skill only chooses per call.
+- The spawn hook refuses spawns at MemAvailable < 25 % or memory PSI
+  avg10 >= 20.
 
 ## Feedback
 

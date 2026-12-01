@@ -1,14 +1,15 @@
 ---
 name: kvb-org-priority
 description: >
-  Let the operator reorder the agents; it breaks ties of grants and equal task
-  priority. Trigger on "prioritaet", "reihenfolge der agents".
+  Let the operator reorder the agents; their tasks and grants rank in that
+  order before any task pin. Trigger on "prioritaet", "reihenfolge der agents".
 ---
 
-The agent order is separate from task priority: it lies in
-`agent-order.json` beside the `kvb-org-rasci` register, writes no `--prio`
-pin and only breaks ties of equal task rank, also among `kvb-org-queue`
-grants. The script is `${CLAUDE_SKILL_DIR}/../kvb-org-rasci/scripts/rasci.py`.
+The agent order lies in `agent-order.json` beside the `kvb-org-rasci`
+register and writes no `--prio` pin. It ranks before the pins: listed
+agents' tasks come first in that order, so a stale pin of an unlisted agent
+never beats it; pins and WSJF then order the tasks within one agent and
+among the unlisted ones, also for `kvb-org-queue` grants. The script is `${CLAUDE_SKILL_DIR}/../kvb-org-rasci/scripts/rasci.py`.
 
 ```bash
 rasci.py agents

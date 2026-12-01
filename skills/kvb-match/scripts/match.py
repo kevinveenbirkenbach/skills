@@ -78,7 +78,7 @@ def hub(client: dict, port: int, path: str, body: dict | None) -> object:
     try:
         return api.load(urllib.request.Request(f"{api.base_url(port)}{path}", data=data, headers=headers, method="GET" if body is None else "POST"), api.SLACK)
     except (OSError, ValueError) as error:
-        raise Refused(f"the Agent Orchestrator did not answer {path}: {error}") from error
+        raise Refused(f"the Orchestrator did not answer {path}: {error}") from error
 
 
 def page_text(client: dict, port: int, review_id: str) -> str:
@@ -94,7 +94,7 @@ def page_text(client: dict, port: int, review_id: str) -> str:
 def cards(client: dict, port: int) -> list[dict]:
     data = hub(client, port, "/api/match", None)
     if not isinstance(data, dict) or not isinstance(data.get("cards"), list):
-        raise Refused("the Agent Orchestrator answered no cards")
+        raise Refused("the Orchestrator answered no cards")
     return data["cards"]
 
 

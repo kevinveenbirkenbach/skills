@@ -15,13 +15,16 @@ queue.py hold --kind <kind> --task <register task> -- <command>
 ```
 
 Background it and end the turn; hold runs the command on grant, exiting with
-its code.
+its code. Its output still reaches you and also lands in the job log
+`<council>/logs/<id>-<ns>.log` (0600, last 20 MB), which the hub's task
+sheet streams after a passkey; the queue cleanup removes it.
 
 - `<kind>`: a key of `slot_need_gb` in `~/.claude/agents-council/config.json`.
 - `<register task>`: your open `kvb-org-rasci` task; its rank places you.
 - `--hotfix <slug>`: the job proves the register row `hotfix/<slug>`
   (`kvb-git-hotfix`) and goes first.
 - `--need-gb <N>` overrides learned disk need.
+- The Bash call's description becomes the job's hub title; describe it well.
 - Start hold in the job's worktree: its git toplevel is the workdir. Other
   runtimes add `--session <id>`.
 - In a worktree the command stays `gate.py run|hold` (`kvb-check-gate`):
@@ -32,32 +35,9 @@ through hold with kind `test`, and a light kind refuses it.
 
 ## Order and grant
 
-Every 20 s each waiting hold evaluates the queue, locked:
-
-1. Hotfixes first, then the register rank (`rasci.py show`), one place
-   earlier per whole hour waited, then arrival; an open `after` task holds a
-   job. Main first needs Main in `rasci.py agents` (else no tiebreak); a job
-   aged an hour still passes Main's.
-2. A job waits at disk stage stop or critical, at warn when it needs disk,
-   at memory stage stop, during a radio-silence mayday, while a
-   configured `slot_limits` cap of its kind is reached,
-   or behind an earlier job of its worktree, compose stack
-   or `INFINITO_INSTANCE` slot; a job passes one that can never start, a
-   light job one awaiting only the machine, a hotfix all but hotfixes and
-   running jobs; `exclusive_kinds` run
-   only beside `light_kinds`.
-3. A job fits if its disk need keeps the stop threshold free and the load
-   band and target admit it (alone always; `band.md` before changing a
-   limit or reading a band, target or settles reason), and passes blocked
-   jobs, but the head (a blocked hotfix, an exclusive job running jobs keep
-   out, one stuck a minute or an hour old, or for other lines a Main job
-   whose line runs or awaits the machine) only taking nothing it lacks, and
-   only light while it is a hotfix, exclusive or held by queue load.
-4. An unblocked job counts as granted for the jobs behind it.
-5. Every job, alone too, needs CPU, and RAM used plus what it and the
-   running jobs may still take, below the live guard `load_limits`; outside load makes no
-   head and holds no line.
-6. A stall escalates itself (`ESCALATION` in queue.py).
+Every 20 s each waiting hold evaluates the queue, locked: hotfixes first,
+then the register rank. Read `order.md` before explaining a position or wait
+reason, or changing an order rule.
 
 ## History and learning
 

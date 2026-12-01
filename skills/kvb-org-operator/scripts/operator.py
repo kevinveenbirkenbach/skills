@@ -20,7 +20,7 @@ Args:
         the row of that slug, as queued with Operator R and the adder A, its
         session id under `sessions`. --option, required with --check
         decision OPTION_FLOOR to OPTION_LIMIT times and refused otherwise,
-        gives the answers the Agent Orchestrator shows as numbered rows
+        gives the answers the Orchestrator shows as numbered rows
         beside a free Other answer, as an AskUserQuestion does; the
         operator's pick arrives as a signed post to the adder. --recommended
         names one of them.
@@ -48,7 +48,7 @@ Args:
         characters made visible; on a terminal values wrap under their
         column, and unless NO_COLOR is set the separator is bold, labels dim,
         the command bold cyan and preview commands yellow). A commit row
-        whose approval.py verify steps name a review the Agent Orchestrator
+        whose approval.py verify steps name a review the Orchestrator
         on their --port does not hold approved, or whose hub does not
         answer, is skipped with the reason and stays open (unready()).
         Otherwise a preview of what the command changes, its output indented, and asks [y]es /
@@ -67,7 +67,10 @@ Args:
         the request to queue the corrected command under the same slug; no
         output line leaves the operator's view. Exit 130 or a
         signal is the operator's interrupt: the row stays open, no message.
-        A command
+        While a command runs, or waits in queue.py hold, the row carries the
+        climark.py mark running or queued with this process id, so the
+        hub's Match greys its card; the mark goes when the command ends,
+        whatever the outcome. A command
         the kvb-org-organize watch config calls heavy also shows the memory
         stage and the position, id, status, task and eta_min columns of
         `queue.py list`; once the config holds the queue keys and
@@ -79,7 +82,8 @@ Args:
     granted <task> --dir <dir> --check <check> -- $SHELL -ic <cmd>: what
         [h]old queues. On the grant it shows the row and its preview again
         and asks [y]es / [s]kip / [c]ancel / [d]iff / [q]uit, then runs the command in
-        the row's directory; a row no longer open with exactly that
+        the row's directory, the row marked running with its process id
+        meanwhile; a row no longer open with exactly that
         directory, check and command runs nothing, nor does a question left
         unanswered for GRANT_SECONDS.
     done <slug> [--session <id>]: mark a row done, whatever its check, with
@@ -170,6 +174,7 @@ WATCH = SKILLS / "kvb-org-organize" / "scripts" / "watch.py"
 QUEUE = SKILLS / "kvb-org-queue" / "scripts" / "queue.py"
 RADIO = SKILLS / "kvb-org-radio" / "scripts" / "radio.py"
 COUNCIL = SKILLS / "kvb-org-organize" / "scripts" / "council.py"
+CLIMARK = SKILLS / "kvb-org-operator" / "scripts" / "climark.py"
 HUB_API = Path.home() / ".local" / "share" / "kvb-orchestrator" / "client" / "hub_api.py"
 VERIFY_STEP = re.compile(r"approval\.py verify(?=[^;&|]*--port (?P<port>[0-9]+))(?=[^;&|]*--review (?P<review>[0-9a-f]{16}))")
 HUB_SECONDS = 5
@@ -1024,13 +1029,18 @@ def cmd_granted(rasci: ModuleType, args: argparse.Namespace) -> int:
     if answer != "y":
         print(f"not run {name}")
         return NOT_RUN
-    return subprocess.run(args.argv, cwd=row["directory"], check=False).returncode
+    cli = module("kvb_operator_climark", CLIMARK)
+    cli.marked(rasci, row, "running", os.getpid())
+    try:
+        return subprocess.run(args.argv, cwd=row["directory"], check=False).returncode
+    finally:
+        cli.unmarked(rasci, os.getpid())
 
 
 def unapproved(command: str) -> list[str] | None:
     """Returns:
         The review ids the approval.py verify steps of command name whose
-        review the Agent Orchestrator on their --port does not hold approved,
+        review the Orchestrator on their --port does not hold approved,
         in order; [] when every one is approved or command names none; None
         when the hub does not answer, a --port lies above PORT_LIMIT (the
         resolver would wrap it onto another port), or
@@ -1084,6 +1094,7 @@ def cmd_run(rasci: ModuleType, args: argparse.Namespace) -> int:
         print("operator: nothing to run")
         return 0
     watch = module("kvb_operator_watch", WATCH)
+    cli = module("kvb_operator_climark", CLIMARK)
     cfg = watch.load_config()
     for number, row in enumerate(steps, 1):
         check = "manual" if problem(row["check"]) else row["check"]
@@ -1110,11 +1121,14 @@ def cmd_run(rasci: ModuleType, args: argparse.Namespace) -> int:
             print(f"skipped {name}")
             continue
         argv = held(row, shell) if answer == "h" else [shell, "-ic", row["command"]]
+        cli.marked(rasci, row, "queued" if answer == "h" else "running", os.getpid())
         try:
             code = execute(argv, row["directory"], as_operator() if answer == "h" else None)
         except OSError as error:
             print(failure(rasci, row, f"no start ({errno.errorcode.get(error.errno) or type(error).__name__})", ""))
             continue
+        finally:
+            cli.unmarked(rasci, os.getpid())
         if answer == "h" and code == NOT_RUN:
             print(f"not run {name}")
         elif code == INTERRUPTED or code < 0:

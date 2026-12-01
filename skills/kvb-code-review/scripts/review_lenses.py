@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import concurrent.futures
 import hashlib
 import json
 import re
@@ -12,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import review_scope
+import review_tiers
 
 SKILLS = Path(__file__).resolve().parents[2]
 SKILL = Path(__file__).resolve().parents[1] / "SKILL.md"
@@ -42,7 +42,8 @@ class Lens:
             whole change's patch id.
         script: whether review.py runs it as a process; else a subagent or
             a harness skill judges and review.py records its answer.
-        heavy: whether it runs through queue.py hold when a task is given.
+        heavy: whether it runs only through queue.py hold, so a run that
+            has one due needs a register task.
         standards: whether its key carries the standards digest.
     """
 
@@ -53,21 +54,32 @@ class Lens:
     standards: bool
 
 
-LENSES = (
+SCRIPTS = (
     Lens("quality", "diff", True, True, False),
     Lens("security", "diff", True, True, False),
     Lens("principles", "diff", True, False, False),
     Lens("performance", "diff", True, True, False),
+)
+JUDGES = (
     Lens("standards", "file", False, False, True),
     Lens("legal", "file", False, False, False),
 )
-SOURCES = {"security": SECURITY, "principles": PRINCIPLES, "performance": MEASURE, "standards": SKILL, "legal": LEGAL}
+REVIEWER = Lens("reviewer", "file", False, False, True)
+LENSES = (*SCRIPTS, *JUDGES)
+SOURCES = {"security": SECURITY, "principles": PRINCIPLES, "performance": MEASURE, "standards": SKILL, "legal": LEGAL, "reviewer": SKILL}
 CHECKS = {"security": "kvb-check-security", "principles": "kvb-check-principles", "performance": "kvb-check-efficiency", "legal": "kvb-check-legal"}
 SCORE_BLOCK = ("kvb-check-break-risk", "kvb-check-confidence", "kvb-check-score")
 
 
-def every(harness: list[str]) -> list[Lens]:
-    return [*LENSES, *(Lens(f"{HARNESS}{name}", "diff", False, False, False) for name in harness)]
+def every(harness: list[str], tier: str = review_tiers.FULL, paths: list[str] | None = None) -> list[Lens]:
+    """Returns:
+        The lenses of the tier: the script lenses always, one reviewer for
+        standards and legal in SMALL, both judges above it, and the harness
+        lenses review_tiers.harness_lenses() keeps.
+    """
+    judges = (REVIEWER,) if tier == review_tiers.SMALL else JUDGES
+    kept = review_tiers.harness_lenses(tier, harness, paths or [])
+    return [*SCRIPTS, *judges, *(Lens(f"{HARNESS}{name}", "diff", False, False, False) for name in kept)]
 
 
 def file_digest(path: Path) -> str:
@@ -137,12 +149,11 @@ def run_one(repo: Path, item: tuple[Lens, list[str]]) -> tuple[str, dict]:
 def run_all(repo: Path, jobs: list[tuple[Lens, list[str]]]) -> dict[str, dict]:
     """Returns:
         Per lens name its start time and exit code, stdout and stderr tail,
-        or the problem that kept it from running; every job starts at once.
+        or the problem that kept it from running; the jobs run one at a
+        time, as parallel MEDUSA and quality runs of several reviews filled
+        the RAM until systemd-oomd killed every agent (2026-12-01).
     """
-    if not jobs:
-        return {}
-    with concurrent.futures.ThreadPoolExecutor(max_workers=len(jobs)) as pool:
-        return dict(pool.map(lambda job: run_one(repo, job), jobs))
+    return dict(run_one(repo, job) for job in jobs)
 
 
 def finding(lens: str, entry: dict, severity: str, rule: str, message: str) -> dict:
@@ -172,7 +183,7 @@ def performance_findings(data: dict) -> tuple[list[dict], str | None]:
 
 def quality_findings(data: object) -> tuple[list[dict], str | None]:
     entries = data.get("findings", []) if isinstance(data, dict) else data if isinstance(data, list) else []
-    return [finding("quality", entry, str(entry.get("severity", "")).lower(), str(entry.get("rule") or entry.get("rule_id") or ""), str(entry.get("message") or "")) for entry in entries if isinstance(entry, dict)], None
+    return [finding("quality", entry, str(entry.get("severity", "")).lower(), str(entry.get("rule") or entry.get("rule_id") or ""), str(entry.get("message") or entry.get("summary") or "")) for entry in entries if isinstance(entry, dict)], None
 
 
 PARSERS = {"quality": quality_findings, "security": security_findings, "principles": principle_findings, "performance": performance_findings}
@@ -213,19 +224,34 @@ def index(root: Path, names: list[str]) -> str:
     return "\n".join(rows)
 
 
-def brief(lens: Lens, repo: Path, scope: review_scope.Scope, paths: list[str], names: list[str]) -> str:
+def cited(lens: Lens, repo: Path, names: list[str]) -> tuple[str, str]:
+    """Returns:
+        The index of the sections the lens may cite and where they live: the
+        legal checks for legal, the standards files for standards, both for
+        the reviewer of a SMALL review.
+    """
+    legal = index(LEGAL.parent, [LEGAL.name])
+    if lens.name == "legal":
+        return legal, f"{LEGAL}"
+    if lens.name == REVIEWER.name:
+        return "\n".join(part for part in (index(repo, names), legal) if part), f"{repo} and {LEGAL}"
+    return index(repo, names), str(repo)
+
+
+def brief(lens: Lens, repo: Path, scope: review_scope.Scope, paths: list[str], names: list[str], run: tuple[str, str] = (review_tiers.DEFAULT_MODEL, review_tiers.EFFORT[review_tiers.PUSH])) -> str:
     """Args:
         paths: the files this subagent reviews, the ones the memory lacks.
         names: the standards files of the change.
+        run: the model and effort the subagent is spawned with.
 
     Returns:
         The subagent's brief: only the hunks of its files and the index of
         the sections it may cite, never a whole standards document.
     """
-    sections = index(LEGAL.parent, [LEGAL.name]) if lens.name == "legal" else index(repo, names)
-    source = f"{LEGAL}" if lens.name == "legal" else str(repo)
+    sections, source = cited(lens, repo, names)
     return "\n".join([
         "task-class: judgement",
+        f"model: {run[0]}; effort: {run[1]}",
         f"Lens {lens.name} of kvb-code-review on {scope.spec}; read-only: never edit, stage, commit or push.",
         f"Files: {', '.join(paths) or 'none'}",
         f"Sections you may cite (read only those a hunk touches, by file:line under {source}):",

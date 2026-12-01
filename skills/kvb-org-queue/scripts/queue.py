@@ -42,11 +42,28 @@ Args:
         (stalled()); its mayday sets no radio silence, and any silence
         stops grants; a drain starts only after DEBOUNCE_SECONDS of polls
         proposing it (latched()); measure disk, RAM and CPU, run
-        CMD in the current directory with inherited stdio in a session of its
-        own, forward SIGINT and SIGTERM to its process group, measure every
+        CMD in the current directory with inherited stdin in a session of its
+        own, its stdout and stderr through channels() (a pty for a stream
+        whose destination is a terminal, so buffering and colours stay as
+        before; a pipe otherwise) that a detached copier (detach(), pump())
+        copies at once to hold's own stdout and stderr (or --log) and,
+        combined, to the job's log <root>/logs/<entry id>-<ns>.log (JobLog:
+        mode 0600, created without following a link, at most LOG_CAP bytes
+        keeping the newest; named in the entry and the history row as
+        `log`, the row also naming the task); without a channel or copier
+        CMD writes to them itself and gets no log. The copier outlives
+        hold: a process CMD left in the background still reaches the
+        caller's descriptors and the log until it ends, and never meets
+        SIGPIPE because hold left; a reader of hold's output that leaves
+        makes CMD meet EPIPE or SIGPIPE on its next write, and a killed hold
+        leaves CMD running and its output flowing, both as when CMD wrote
+        to hold's descriptors itself. Forward SIGINT, SIGTERM and SIGHUP
+        (forwarded(): not one hold inherited as ignored, as under nohup) to
+        CMD's process group, measure every
         POLL_SECONDS and at its end, end its process tree once the tree stood
         still for standstill.HUNG_SECONDS (supervise()), record its history
-        row and leave the queue. The entry carries its code (a hash of this
+        row and leave the queue once the copier forwarded what CMD wrote
+        (flushed(), at most PUMP_SECONDS). The entry carries its code (a hash of this
         file and the SIBLINGS); a poll that finds other code installed in
         ~/.agents/skills leaves the queue ungranted and restarts the same hold
         with the installed queue.py, which keeps its entry id, place and
@@ -71,6 +88,10 @@ Args:
             exits 0 on the tree it started on (gates.py tree of the workdir
             before and after) hold records a receipt for that tree, level
             and log, with INFINITO_TEST_GPU of its environment.
+        The entry's title is the description the hook kept for the hold's
+        own words after `hold` and directory in its own Claude Code session,
+        claimed first thing so it titles this job alone (title_of(),
+        titles.py), None for a hold started by hand; display text only.
     list: a header whose reason column names the AIMD target, the band and
         the limits source (targets()), then one line per entry: position (run for active jobs),
         id, status, kind, task, need GB, minutes waited, ETA minutes (until a
@@ -84,7 +105,9 @@ Args:
         led by `suspect hung (<runtime> min)` for an active job past
         standstill.suspect_seconds() (suspected()); prefixed when the entry
         runs other code than the installed one).
-        Entries of dead holders are dropped first.
+        Entries of dead holders are dropped first, with their job logs
+        (prune()); sweep_logs() drops the logs of finished jobs after
+        LOG_SECONDS.
         --json: print the same rows as a JSON list (listed()), each with
             the trace of the evaluate() pass that set its reason.
     history: a markdown table per command signature and one per kind of what
@@ -104,7 +127,9 @@ Args:
         (config_problem(), bound_problem()), rewriting the file atomically
         as indented JSON in its mode, every other key kept; a link or an
         unusable file is refused.
-    block: read the hook payload on stdin. The permission matcher sees only
+    block: read the hook payload on stdin and, unless it refuses the call,
+        keep the Bash call's description for each `queue.py hold` in it
+        (keep_title(), which never blocks on its own failure). The permission matcher sees only
         `queue.py hold`, so every hold in the command is parsed like hold
         itself, and a held command any of whose word-started tails meets a
         Bash deny rule of the settings is refused, one meeting an ask rule
@@ -185,11 +210,13 @@ import math
 import os
 import re
 import select
+import selectors
 import shlex
 import signal
 import stat
 import subprocess
 import sys
+import termios
 import time
 from collections import Counter
 from collections.abc import Callable, Iterator
@@ -208,6 +235,7 @@ SIBLINGS = {
     "councilroot": SKILLS / "kvb-org-organize" / "scripts" / "councilroot.py",
     "limits": SKILLS / "kvb-org-organize" / "scripts" / "limits.py",
     "aimd": Path(__file__).resolve().parent / "aimd.py",
+    "titles": Path(__file__).resolve().parent / "titles.py",
 }
 TOOLS = {"gates": SKILLS / "kvb-check-gate" / "scripts" / "gates.py"}
 HOST_SKILLS = Path.home() / ".agents" / "skills"
@@ -220,7 +248,7 @@ CANCELLED = 3
 NOT_RUN = 75
 RAMP_SECONDS = 900
 SETUP =frozenset({"cd", "pushd", "set", "source", ".", "export", "umask", "shopt", "trap"})
-FORWARDED =(signal.SIGINT, signal.SIGTERM)
+FORWARDED = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 GATE = re.compile(r"\bgate\.py\s+(run|hold)\b")
 THROUGH_QUEUE = re.compile(r"\bqueue\.py\s+hold\b")
 BASH_RULE = re.compile(r"Bash(?:\((.*)\))?", re.DOTALL)
@@ -293,12 +321,27 @@ standstill = sibling("standstill")
 nofollow = sibling("nofollow")
 limit_file = sibling("limits")
 aimd = sibling("aimd")
+titles = sibling("titles")
 STORE = watch.ROOT / "queue.json"
+TITLES = watch.ROOT / titles.NAME
+TITLES_LOCK = watch.ROOT / titles.LOCK
+TITLE_WAIT = 0.5
 TARGET = watch.ROOT / aimd.NAME
 LOCK = watch.ROOT / "queue.lock"
 HOLDS = watch.ROOT / "holds"
 TAG = re.compile(r"\d+-\d+")
 SILENCE = watch.ROOT / "radio-silence.json"
+LOGS = watch.ROOT / "logs"
+LOG = "log"
+LOG_SUFFIX = ".log"
+LOG_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,199}")
+LOG_TEMP = re.compile(r"\.[A-Za-z0-9][A-Za-z0-9_.-]{0,199}\.[0-9a-f]{16}")
+TEMP_SECONDS = 600
+LOG_GENERATION = "user.kvb.generation"
+LOG_CAP = 20 * 1024 * 1024
+LOG_SECONDS = 86400
+LOG_CHUNK = 1 << 16
+PUMP_SECONDS = 5
 HISTORIES = (watch.HISTORY, watch.KEPT_HISTORY)
 KIND_SETTINGS = (SLOT_LIMITS, history.RAM_CAP)
 LEARNED: dict[str, tuple[dict, dict]] = {}
@@ -688,7 +731,486 @@ def living(entry: dict) -> bool:
 
 
 def prune(entries: list[dict]) -> list[dict]:
-    return [e for e in entries if living(e)]
+    """Returns:
+        The entries a living holder keeps; each other one's job log is
+        removed (drop_log()).
+    """
+    kept = []
+    for entry in entries:
+        if living(entry):
+            kept.append(entry)
+        else:
+            drop_log(entry)
+    return kept
+
+
+def log_path(name: str) -> Path:
+    return LOGS / f"{name}{LOG_SUFFIX}"
+
+
+def drop_log(entry: dict) -> None:
+    """Args:
+        entry: a queue entry; the log its LOG key names is removed, never
+            followed; a name LOG_NAME does not match fully stays untouched.
+    """
+    name = entry.get(LOG)
+    if isinstance(name, str) and LOG_NAME.fullmatch(name):
+        with contextlib.suppress(OSError):
+            nofollow.unlink(watch.ROOT, log_path(name))
+
+
+def sweep_logs(entries: list[dict], now: float) -> int:
+    """Args:
+        entries: the queue's entries; the logs they name stay.
+        now: epoch seconds.
+
+    Returns:
+        How many logs were removed: every regular file of LOGS named
+        <LOG_NAME>LOG_SUFFIX that no entry names and nobody wrote for
+        LOG_SECONDS, and every temp file of JobLog.renew() (LOG_TEMP) a
+        killed copier left, once nobody wrote it for TEMP_SECONDS; a link
+        or another kind of file stays.
+    """
+    named = {entry.get(LOG) for entry in entries if isinstance(entry, dict)}
+    try:
+        fd = nofollow.directory(watch.ROOT, nofollow.parts_below(watch.ROOT, LOGS), False)
+    except OSError:
+        return 0
+    removed = 0
+    try:
+        for file in os.listdir(fd):
+            name = file.removesuffix(LOG_SUFFIX)
+            temp = LOG_TEMP.fullmatch(file) is not None
+            if not temp and (name == file or not LOG_NAME.fullmatch(name) or name in named):
+                continue
+            with contextlib.suppress(OSError):
+                info = os.stat(file, dir_fd=fd, follow_symlinks=False)
+                if stat.S_ISREG(info.st_mode) and now - info.st_mtime > (TEMP_SECONDS if temp else LOG_SECONDS):
+                    os.unlink(file, dir_fd=fd)
+                    removed += 1
+    finally:
+        os.close(fd)
+    return removed
+
+
+class JobLog:
+    """The job log of one hold: the command's combined output, at most cap bytes.
+
+    Args:
+        name: the log's LOG_NAME; the file is log_path(name), created new
+            below watch.ROOT with mode 0600 without following a link.
+        cap: the most bytes the file holds; a write past it keeps the
+            newest cap // 2 bytes from the first line start in them in a new
+            file renamed over the log (renew()), then appends, so a reader
+            sees another inode exactly when bytes were dropped
+            (joblogs.py reports that as truncated).
+    """
+
+    def __init__(self, name: str, cap: int) -> None:
+        self.fd: int | None = nofollow.open_below(watch.ROOT, log_path(name), os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o600)
+        self.name = name
+        self.cap = cap
+        self.size = 0
+        self.generation = 0
+
+    def renew(self, tail: bytes) -> None:
+        """Args:
+            tail: the bytes the log keeps, written to a fresh file beside
+                it that replaces the log's name and carries the count of
+                renewals so far as its LOG_GENERATION xattr, which an
+                inode the filesystem reuses cannot repeat (no xattr where
+                the filesystem refuses them: the inode alone then tells);
+                a log whose name was dropped meanwhile (drop_log()) keeps
+                its unnamed file, cut to tail in place, and gets no name
+                back.
+        """
+        if os.fstat(self.fd).st_nlink == 0:
+            put(self.fd, tail, 0)
+            os.ftruncate(self.fd, len(tail))
+            return
+        folder = nofollow.directory(watch.ROOT, nofollow.parts_below(watch.ROOT, LOGS), False)
+        try:
+            temp = f".{self.name}.{os.urandom(8).hex()}"
+            fd = os.open(temp, os.O_RDWR | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=folder)
+            try:
+                put(fd, tail, 0)
+                with contextlib.suppress(OSError):
+                    os.setxattr(fd, LOG_GENERATION, str(self.generation + 1).encode())
+                os.replace(temp, f"{self.name}{LOG_SUFFIX}", src_dir_fd=folder, dst_dir_fd=folder)
+            except OSError:
+                os.close(fd)
+                with contextlib.suppress(OSError):
+                    os.unlink(temp, dir_fd=folder)
+                raise
+        finally:
+            os.close(folder)
+        os.close(self.fd)
+        self.fd = fd
+        self.generation += 1
+
+    def write(self, data: bytes) -> None:
+        if self.fd is None:
+            return
+        try:
+            if self.size + len(data) <= self.cap:
+                put(self.fd, data, self.size)
+                self.size += len(data)
+                return
+            keep = self.cap // 2
+            tail = (os.pread(self.fd, keep, max(0, self.size - keep)) + data)[-keep:]
+            tail = tail[tail.find(b"\n") + 1:] or tail
+            self.renew(tail)
+            self.size = len(tail)
+        except OSError as error:
+            # A full disk ends the log; the command's output must still reach the agent.
+            print(f"queue: the job log stopped: {error.strerror}", file=sys.stderr, flush=True)
+            self.close()
+
+    def close(self) -> None:
+        if self.fd is not None:
+            os.close(self.fd)
+            self.fd = None
+
+
+def put(fd: int, data: bytes, at: int) -> None:
+    view = memoryview(data)
+    while view:
+        done = os.pwrite(fd, view, at)
+        view, at = view[done:], at + done
+
+
+def forward(fd: int, data: bytes) -> bool:
+    """Returns:
+        Whether every byte of data reached fd; a refusing fd (closed pipe,
+        any OSError) answers False, waiting while a non-blocking one is full.
+    """
+    view = memoryview(data)
+    try:
+        while view:
+            try:
+                view = view[os.write(fd, view):]
+            except BlockingIOError:
+                select.select([], [fd], [])
+    except OSError:
+        return False
+    return True
+
+
+def shut(chosen: selectors.BaseSelector, sources: dict[int, int | None], source: int) -> None:
+    chosen.unregister(source)
+    del sources[source]
+    os.close(source)
+
+
+def take(chosen: selectors.BaseSelector, sources: dict[int, int | None], source: int, size: int, log: JobLog | None) -> int:
+    """Move one read of at most size bytes of source to its destination and the log.
+
+    Args:
+        chosen: the selector source is registered with.
+        sources: the open channels, each mapped to its destination.
+        source: a channel of sources holding data or at its end.
+        size: the most bytes to read.
+        log: the job's log, or None.
+
+    Returns:
+        The bytes moved; 0 once source ended (EOF, or EIO after the last
+        writer of a pty left) or its destination refused them (the reader
+        left: EPIPE, EIO), either of which shut() the channel, so its
+        writer meets EPIPE or SIGPIPE, or EIO for a pty, on its next write.
+    """
+    try:
+        data = os.read(source, size)
+    except OSError:
+        data = b""
+    if not data:
+        shut(chosen, sources, source)
+        return 0
+    sink = sources[source]
+    refused = sink is not None and not forward(sink, data)
+    if log is not None:
+        log.write(data)
+    if refused:
+        shut(chosen, sources, source)
+        return 0
+    return len(data)
+
+
+def queued(fd: int) -> int:
+    try:
+        return int.from_bytes(fcntl.ioctl(fd, termios.FIONREAD, bytes(4)), sys.byteorder, signed=True)
+    except OSError:
+        return 0
+
+
+def drain(chosen: selectors.BaseSelector, sources: dict[int, int | None], log: JobLog | None) -> None:
+    """Args:
+        chosen: the selector the channels are registered with.
+        sources: the open channels; every byte each holds now (queued())
+            moves by take(), no byte a process writes meanwhile beyond
+            them, so a writer that never stops cannot keep it going.
+        log: the job's log, or None.
+    """
+    for source in list(sources):
+        left = queued(source)
+        while left > 0 and source in sources:
+            moved = take(chosen, sources, source, min(left, LOG_CHUNK), log)
+            left = left - moved if moved else 0
+
+
+def pump(sources: dict[int, int | None], log: JobLog | None, control: int | None, ack: int | None) -> None:
+    """Copy the command's output where it went before and into its log.
+
+    Args:
+        sources: the read end of each output channel of the command (pipe
+            or pty master), mapped to the descriptor its bytes go to, None
+            for none; each is read to its end (take()), so the command never
+            blocks on a channel nobody reads.
+        log: the job's log, written in arrival order, or None; closed at
+            the end.
+        control: where hold asks, once its command ended, for every byte
+            already written: each byte read there drains the channels
+            (drain()) and answers one byte on ack; its end (hold left or was
+            killed) changes nothing else. None for no control.
+        ack: the answer's descriptor, None without control.
+    """
+    with selectors.DefaultSelector() as chosen:
+        for source in sources:
+            chosen.register(source, selectors.EVENT_READ)
+        if control is not None:
+            chosen.register(control, selectors.EVENT_READ)
+        while sources:
+            for key, _ in chosen.select():
+                if key.fd == control:
+                    try:
+                        asked = os.read(control, LOG_CHUNK)
+                    except OSError:
+                        asked = b""
+                    if not asked:
+                        chosen.unregister(control)
+                        control = None
+                        continue
+                    drain(chosen, sources, log)
+                    with contextlib.suppress(OSError):
+                        os.write(ack, b"\n")
+                elif key.fd in sources:
+                    take(chosen, sources, key.fd, LOG_CHUNK, log)
+    if log is not None:
+        log.close()
+
+
+def forwarded() -> tuple[int, ...]:
+    """Returns:
+        FORWARDED but SIGHUP while this process ignores it (nohup), which
+        hold then leaves ignored, as its command inherits it.
+    """
+    return tuple(signum for signum in FORWARDED if signum != signal.SIGHUP or signal.getsignal(signum) is not signal.SIG_IGN)
+
+
+def pty_pair() -> tuple[int, int]:
+    """Returns:
+        (master, slave) of a new pty, the slave opened with O_NOCTTY, both
+        closed on exec.
+    """
+    if not hasattr(os, "posix_openpt"):
+        return os.openpty()
+    master = os.posix_openpt(os.O_RDWR | os.O_NOCTTY | os.O_CLOEXEC)
+    try:
+        os.grantpt(master)
+        os.unlockpt(master)
+        return master, os.open(os.ptsname(master), os.O_RDWR | os.O_NOCTTY | os.O_CLOEXEC)
+    except OSError:
+        os.close(master)
+        raise
+
+
+def terminal(sink: int) -> tuple[int, int]:
+    """Returns:
+        (master, slave) of a new pty (pty_pair()) for a stream whose
+        destination sink is a terminal, sized like it and translating no
+        newline on output, so its bytes reach sink and the log as the
+        command wrote them; a pipe when no pty can be opened.
+    """
+    try:
+        master, slave = pty_pair()
+    except OSError:
+        return os.pipe()
+    with contextlib.suppress(OSError, termios.error):
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, fcntl.ioctl(sink, termios.TIOCGWINSZ, bytes(8)))
+    with contextlib.suppress(OSError, termios.error):
+        mode = termios.tcgetattr(slave)
+        mode[1] &= ~termios.ONLCR
+        termios.tcsetattr(slave, termios.TCSANOW, mode)
+    return master, slave
+
+
+def same_sink(first: int | None, second: int | None) -> bool:
+    if first is None or second is None:
+        return False
+    try:
+        return os.path.samestat(os.fstat(first), os.fstat(second))
+    except OSError:
+        return False
+
+
+def channels(sinks: tuple[int | None, int | None]) -> tuple[dict[int, int | None], list[int]]:
+    """Args:
+        sinks: where the command's stdout and stderr went before hold
+            logged them, None for nowhere.
+
+    Returns:
+        (each read end mapped to its sink, the write end stdout and stderr
+        each get): one channel for both when both sinks are the same file
+        (same_sink(): `2>&1`, a terminal, --log), so their bytes keep the
+        order the command wrote them in, else one each; a pty (terminal())
+        for the first sink that is a terminal, a pipe otherwise, also for
+        a second, different terminal, since the copier can claim only one
+        pty as its controlling terminal (detach()). OSError leaves nothing
+        open.
+    """
+    sources: dict[int, int | None] = {}
+    given: list[int] = []
+    try:
+        for index, sink in enumerate(sinks):
+            if index and same_sink(sinks[0], sink):
+                given.append(given[0])
+                continue
+            first_terminal = sink is not None and os.isatty(sink) and not any(os.isatty(fd) for fd in given)
+            read_end, write_end = terminal(sink) if first_terminal else os.pipe()
+            sources[read_end] = sink
+            given.append(write_end)
+    except OSError:
+        for fd in {*sources, *given}:
+            os.close(fd)
+        raise
+    return sources, given
+
+
+def isolate(kept: set[int]) -> None:
+    """Args:
+        kept: the descriptors the copier keeps open; each of 0, 1 and 2
+            outside them points to /dev/null, so a message the copier prints
+            goes nowhere, and every other descriptor is closed: the queue
+            lock above all, which the copier must not hold.
+    """
+    null = os.open(os.devnull, os.O_RDWR)
+    for fd in (0, 1, 2):
+        if fd not in kept:
+            os.dup2(null, fd)
+    low = 3
+    for fd in sorted(fd for fd in kept if fd >= 3):
+        os.closerange(low, fd)
+        low = fd + 1
+    os.closerange(low, os.sysconf("SC_OPEN_MAX"))
+
+
+def detach(sources: dict[int, int | None], log: JobLog | None, terminals: list[int]) -> tuple[int, int, int]:
+    """Fork the copier: a session of its own running pump() over sources
+    and log with only their descriptors and its control pair, so it outlives
+    hold, a signal to hold's process group or terminal never reaches it, and
+    it ends once every channel ended.
+
+    Args:
+        sources: channels() of the job.
+        log: the job's log, or None.
+        terminals: the pty slaves the command gets; the copier makes the
+            first its controlling terminal, so no process of the command
+            can (an open of /dev/stdout by a session leader would), and
+            /dev/tty stays ENXIO there as with hold's own terminal; it
+            ignores the SIGHUP its closing master then sends it.
+
+    Returns:
+        (its pid, the write end of its control, the read end of its ack),
+        for flushed(); OSError when it cannot be forked.
+    """
+    control_read, control = os.pipe()
+    ack, ack_write = os.pipe()
+    try:
+        pid = os.fork()
+    except OSError:
+        for fd in (control_read, control, ack, ack_write):
+            os.close(fd)
+        raise
+    if pid == 0:
+        try:
+            for signum in forwarded():
+                signal.signal(signum, signal.SIG_DFL)
+            signal.signal(signal.SIGHUP, signal.SIG_IGN)
+            signal.set_wakeup_fd(-1)
+            os.setsid()
+            for slave in terminals[:1]:
+                with contextlib.suppress(OSError):
+                    fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
+            sinks = {sink for sink in sources.values() if sink is not None}
+            isolate({*sources, *sinks, control_read, ack_write, *(() if log is None or log.fd is None else (log.fd,))})
+            pump(dict(sources), log, control_read, ack_write)
+        finally:
+            os._exit(0)
+    os.close(control_read)
+    os.close(ack_write)
+    return pid, control, ack
+
+
+def outlet(sinks: tuple[int | None, int | None], log: JobLog | None) -> tuple[list[int], tuple[int, int, int]]:
+    """Returns:
+        (the write end stdout and stderr each get, which hold closes once
+        the command holds them; detach() of their channels()); hold keeps
+        no read end, so only the copier reads them. OSError leaves nothing
+        open.
+    """
+    sources, given = channels(sinks)
+    try:
+        copier = detach(sources, log, [fd for fd in dict.fromkeys(given) if os.isatty(fd)])
+    except OSError:
+        for fd in set(given):
+            os.close(fd)
+        raise
+    finally:
+        for fd in sources:
+            os.close(fd)
+    return given, copier
+
+
+def flushed(copier: tuple[int, int, int]) -> None:
+    """Ask the copier for what the command wrote, wait PUMP_SECONDS at most
+    for its answer and leave it to copy on alone: what a process left in
+    the background writes later, and a destination too slow to take it all
+    by then.
+
+    Args:
+        copier: detach() of the job.
+    """
+    pid, control, ack = copier
+    with contextlib.suppress(OSError):
+        os.write(control, b"\n")
+    with contextlib.suppress(OSError):
+        select.select([ack], [], [], PUMP_SECONDS)
+    os.close(control)
+    os.close(ack)
+    with contextlib.suppress(ChildProcessError):
+        os.waitpid(pid, os.WNOHANG)
+
+
+def stream_fd(stream: object) -> int | None:
+    try:
+        return stream.fileno()
+    except (AttributeError, OSError, ValueError):
+        return None
+
+
+def job_log(entry_id: str) -> tuple[str, JobLog | None]:
+    """Returns:
+        The log name of a job of entry_id, unique by the clock, and its
+        open JobLog; None when the name is no LOG_NAME or the file cannot be
+        made, which the hold reports and runs the command without a log.
+    """
+    name = f"{entry_id}-{time.time_ns()}"
+    if not LOG_NAME.fullmatch(name):
+        return name, None
+    try:
+        return name, JobLog(name, LOG_CAP)
+    except OSError as error:
+        print(f"queue: no job log for {entry_id}: {error.strerror}", file=sys.stderr, flush=True)
+        return name, None
 
 
 def read_store() -> dict:
@@ -1936,6 +2458,7 @@ def check_hold(args: argparse.Namespace, cfg: dict) -> None:
         fail(f"the register has no row {HOTFIX}{args.hotfix}")
 
 def cmd_hold(args: argparse.Namespace) -> int:
+    title = title_of(sys.argv[2:])
     cfg = config()
     check_hold(args, cfg)
     here = workdir()
@@ -1963,7 +2486,7 @@ def cmd_hold(args: argparse.Namespace) -> int:
     wake, alarm = os.pipe()
     os.set_blocking(alarm, False)
     signal.set_wakeup_fd(alarm, warn_on_full_buffer=False)
-    for signum in FORWARDED:
+    for signum in forwarded():
         signal.signal(signum, forward)
     with holding() as (tag, lock_fd):
         entry = enqueue({
@@ -1971,7 +2494,7 @@ def cmd_hold(args: argparse.Namespace) -> int:
             "workdir": here, "session": session, "name": council.live_sessions().get(session) or session,
             "lock": tag, "code": CODE, "pid": os.getpid(), "pid_start": identity(os.getpid()), "child": None,
             "child_start": None, "status": "waiting", "enqueued": time.time(), "granted": None,
-            "cmd": shlex.join(args.command), ALIASES: list(names), CLAIMS: claims_of(here),
+            "cmd": shlex.join(args.command), "title": title, ALIASES: list(names), CLAIMS: claims_of(here),
         })
         try:
             try:
@@ -1986,19 +2509,41 @@ def cmd_hold(args: argparse.Namespace) -> int:
             samples = [measure(cfg)]
             before = start_tree(gates, here)
             start = time.time()
+            run, log = job_log(entry["id"])
+            sinks = (stream_fd(sys.stdout), stream_fd(sys.stderr)) if out is None else (out, out)
+            given: list[int | None] = [out, out]
+            copier = None
+            try:
+                given[:], copier = outlet(sinks, log)
+            except OSError as error:
+                print(f"queue: the command writes to the caller itself, without a job log: {error.strerror}", file=sys.stderr, flush=True)
+            if log is not None:
+                log.close()
+                if copier is None:
+                    drop_log({LOG: run})
+                    log = None
             try:
                 child = subprocess.Popen(
-                    args.command, start_new_session=True, pass_fds=(lock_fd,), stdout=out, stderr=out
+                    args.command, start_new_session=True, pass_fds=(lock_fd,), stdout=given[0], stderr=given[1]
                 )
             except OSError as error:
+                if log is not None:
+                    drop_log({LOG: run})
                 print(f"queue: cannot start {args.command[0]}: {error.strerror}", file=sys.stderr)
                 return 2
+            finally:
+                if copier is not None:
+                    for fd in set(given):
+                        os.close(fd)
             for signum in caught:
                 send(child, signum)
-            update(entry["id"], child=child.pid, child_start=identity(child.pid))
+            update(entry["id"], child=child.pid, child_start=identity(child.pid), **{LOG: run if log is not None else None})
             code, hung = supervise(cfg, child, samples)
+            if copier is not None:
+                flushed(copier)
             code = code if code >= 0 else 128 - code
-            record(finished(entry, names[0], hung, overridden, booked), start, code, samples, concurrent)
+            job = {**finished(entry, names[0], hung, overridden, booked), "task": entry["task"], **({LOG: run} if log is not None else {})}
+            record(job, start, code, samples, concurrent)
             keep_receipt(gates, args, here, before, code)
             return code
         finally:
@@ -2058,7 +2603,7 @@ def targets(cfg: dict, aim: dict[str, float]) -> str:
     edges = band(cfg)
     shown = " ".join(f"{r.upper()} {aim[r]:.1f} %" for r in ("cpu", "ram"))
     span = " ".join(f"{r.upper()} {edges['low'][r]:g}-{edges['high'][r]:g} %" for r in ("cpu", "ram"))
-    refused = limit_file.read(watch.ROOT)[1]
+    refused = limit_file.read(watch.ROOT, watch.limit_totals(cfg), True)[1]
     source = watch.ROOT / (limit_file.NAME if refused is None else limit_file.LAST) if limit_file.KEY in cfg else "config"
     return f"target {shown} in band {span}, limits {source}" + ("" if refused is None else f"; {refused}")
 
@@ -2107,7 +2652,7 @@ def listed(rows: list[tuple], register: dict[str, dict], score: Callable[[dict],
 
     Returns:
         One object per row: position, id, status, kind, task, session,
-        agent, class (job_class()), prio (the task's pin or None), wsjf (or
+        agent, cmd, title (title_of() at the hold's start, or None), class (job_class()), prio (the task's pin or None), wsjf (or
         None), waited_s, eta_s (or None), reason, trace, the steps of
         evaluate() that decided the entry at the poll that set its reason,
         and override, whether `queue.py override` marked it.
@@ -2118,7 +2663,8 @@ def listed(rows: list[tuple], register: dict[str, dict], score: Callable[[dict],
         wsjf = score(row)
         shown.append({
             "position": position, "id": e["id"], "status": e["status"], "kind": e["kind"], "task": e["task"],
-            "session": e.get("session"), "agent": e["name"], "class": job_class(e, row.get("prio")), "prio": row.get("prio"),
+            "session": e.get("session"), "agent": e["name"], "cmd": e.get("cmd"), "title": e.get("title"),
+            "class": job_class(e, row.get("prio")), "prio": row.get("prio"),
             "wsjf": None if wsjf is None else wsjf[2], "waited_s": round((e["granted"] or now) - e["enqueued"]),
             "eta_s": None if eta is None else round(eta * 60), "reason": reason, "trace": trace, OVERRIDE: OVERRIDE in e,
         })
@@ -2302,13 +2848,103 @@ def permission(commands: list[str], project: Path) -> str | None:
     return None
 
 
-def held_commands(command: str) -> list[list[str]]:
+def held_words(command: str) -> list[list[str]]:
+    """Returns:
+        The words after `hold` of each `queue.py hold` in command, split by
+        watch.segments().
+    """
     return [
-        cli().parse_args(part[at + 1 :]).command
+        part[at + 2 :]
         for part in watch.segments(command)
         for at, token in enumerate(part)
         if token.endswith("queue.py") and part[at + 1 : at + 2] == ["hold"]
     ]
+
+
+def held_commands(command: str) -> list[list[str]]:
+    return [cli().parse_args(["hold", *words]).command for words in held_words(command)]
+
+
+def expanded(word: str) -> str:
+    return os.path.expandvars(os.path.expanduser(word))
+
+
+def held_places(command: str, cwd: str | None) -> list[dict]:
+    """Args:
+        command: the Bash call's command.
+        cwd: the hook payload's cwd (watch.payload_cwd()), None when unknown.
+
+    Returns:
+        One {"argv", "cwd"} per `queue.py hold` of command: argv its words
+        after `hold`, cwd the real path it starts in (watch.segment_bases()
+        moved by every cd before it, then watch.started_in()) or None when
+        unknown. Every word has `~` and $VAR or ${VAR} expanded first, as
+        the agent's shell does; quoting is gone by then, so a quoted `$X`
+        expands here too and leaves its hold untitled.
+    """
+    parts = [[expanded(word) for word in part] for part in watch.segments(command)]
+    found = []
+    for part, base in zip(parts, watch.segment_bases(parts, cwd), strict=True):
+        for at, token in enumerate(part):
+            if token.endswith("queue.py") and part[at + 1 : at + 2] == ["hold"]:
+                start = watch.started_in(part[:at], base)
+                found.append({"argv": part[at + 2 :], "cwd": None if start is None else os.path.realpath(start)})
+    return found
+
+
+def stored_titles() -> list[dict]:
+    try:
+        return titles.entries_of(nofollow.read_tail(watch.ROOT, TITLES, 2 * titles.BYTE_CAP))
+    except OSError:
+        return []
+
+
+def keep_title(payload: object) -> None:
+    """Args:
+        payload: the PreToolUse hook event; a Bash call whose command holds
+            `queue.py hold` keeps its description for those holds under
+            TITLES (titles.recorded()), mode 0600, replaced atomically under
+            TITLES_LOCK. Any failure, a lock held past TITLE_WAIT included,
+            keeps nothing and leaves the hook's answer as it is.
+    """
+    try:
+        tool = payload.get("tool_input") or {}
+        command = tool.get("command")
+        if not isinstance(command, str) or not THROUGH_QUEUE.search(command):
+            return
+        now = time.time()
+        new = titles.entry(payload.get("session_id"), command, tool.get("description"), held_places(command, watch.payload_cwd(payload)), now)
+        if new is None:
+            return
+        with nofollow.locked(watch.ROOT, TITLES_LOCK, 0o600, TITLE_WAIT):
+            nofollow.replace(watch.ROOT, TITLES, titles.dumped(titles.recorded(stored_titles(), new, now)), 0o600)
+    except Exception:  # noqa: BLE001
+        return
+
+
+def title_of(argv: list[str]) -> str | None:
+    """Args:
+        argv: the hold's own words after `hold`.
+
+    Returns:
+        titles.claimed() of the stored entries for the hold's
+        CLAUDE_CODE_SESSION_ID (the hook's own session id; council.caller()
+        names it claude-code) and real working directory, the claimed hold
+        removed under TITLES_LOCK; None without the session id, a match or
+        on any failure.
+    """
+    session = os.environ.get("CLAUDE_CODE_SESSION_ID")
+    if not session or not any(row["session"] == session for row in stored_titles()):
+        return None
+    try:
+        with nofollow.locked(watch.ROOT, TITLES_LOCK, 0o600, TITLE_WAIT):
+            stored = stored_titles()
+            title, kept = titles.claimed(stored, session, argv, os.path.realpath(os.getcwd()), time.time())
+            if kept is not stored:
+                nofollow.replace(watch.ROOT, TITLES, titles.dumped(kept), 0o600)
+            return title
+    except OSError:
+        return None
 
 
 def enforced(cfg: dict) -> dict:
@@ -2352,6 +2988,13 @@ def tails(argv: list[str]) -> list[str]:
 
 def cmd_block() -> int:
     payload = json.load(sys.stdin)
+    code = block_answer(payload)
+    if code == 0:
+        keep_title(payload)
+    return code
+
+
+def block_answer(payload: dict) -> int:
     raw = (payload.get("tool_input") or {}).get("command") or ""
     try:
         holds = held_commands(raw)
@@ -2435,7 +3078,7 @@ def main() -> int:
         return commands[args.cmd](args)
     except Stale as stale:
         host, caught = stale.args
-        for signum in FORWARDED:
+        for signum in forwarded():
             signal.signal(signum, signal.SIG_DFL)
         if caught:
             return 128 + caught[0]
