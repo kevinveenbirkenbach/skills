@@ -1,0 +1,16 @@
+{
+  "viewer": {"login": "kevinveenbirkenbach"},
+  "rateLimit": {"limit": 5000, "cost": 3, "remaining": 4880, "used": 120, "resetAt": "2099-01-01T00:00:00Z"},
+  "pages": {
+    "review": {"": {"nodes": ["core_review"], "next": null}},
+    "assigned": {"": {"nodes": ["core_assigned"], "next": null}},
+    "mentioned": {"": {"nodes": ["skills_mention_write"], "next": null}},
+    "mine": {"": {"nodes": ["fork_mine", "skills_mine_quiet"], "next": null}},
+    "prs": {"": {"nodes": ["core_review", "fork_mine", "skills_mine_quiet"], "next": null}},
+    "admin": {
+      "": {"nodes": ["core_assigned", "skills_mention_write", "broken"], "next": "Y3Vyc29yOjM="},
+      "Y3Vyc29yOjM=": {"nodes": ["gui_admin"], "next": null}
+    },
+    "created": {"": {"nodes": ["fork_mine", "skills_mine_quiet"], "next": null}}
+  }
+}

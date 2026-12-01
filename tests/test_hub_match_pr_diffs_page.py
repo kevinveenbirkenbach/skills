@@ -1,0 +1,170 @@
+"""Exercise requirement 135 in the page: the pull request diffs of a Match card joined into its files, one titled
+section per pull request, the moved-head, loading and error lines, and a capped file's GitHub link."""
+
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import subprocess
+import unittest
+
+from hub_support import HUB
+
+TEMPLATES = HUB / "templates"
+MATCH_NAMES = ("patched", "matchFileRows", "fileHead", "fileDetails")
+MOVED = "9f8e7d6c5b4a39281706f5e4d3c2b1a098765432"
+PIN = "abcdef1234567"
+PROBE = r"""
+const vm = require("vm");
+const node = (tag, attrs, ...children) => ({tag, attrs: {...attrs}, dataset: {}, classList: {add: () => null}, children: children.flat(Infinity).filter((child) => child !== null && child !== undefined && child !== false)});
+const sandbox = {
+  out: {},
+  h: node,
+  revealed: (text) => text,
+  icon: (name) => node("svg", {name}),
+  named: (label, hint) => ({title: hint || label, "aria-label": label}),
+  DIFF_TONES: {A: "ok", M: "info", D: "bad", R: "violet", B: "neutral"},
+  fileBlock: (card, file, index) => node("li", {"data-path": file.path, "data-index": index}),
+  marksOf: () => [],
+  matchView: {drafts: new Map()},
+  draftKey: () => "",
+  draftSlot: () => "",
+  fileNotes: () => null,
+  fileModes: (card, file, table) => node("div", {class: "file-mode"}, table),
+  pathCode: (root, path, shown) => node("code", {class: "path"}, shown),
+  contentRows: () => [],
+  patchRow: (row) => {
+    const tr = node("tr", {class: row.kind});
+    tr.dataset.line = String(row.new || row.old || "");
+    return tr;
+  },
+};
+vm.runInNewContext(process.argv[1] + "\n" + process.argv[2], sandbox);
+console.log(JSON.stringify(sandbox.out));
+"""
+CASES = r"""
+const flat = (one) => [one, ...(one.children || []).filter((child) => typeof child === "object").flatMap(flat)];
+const words = (one) => (one.children || []).map((child) => (typeof child === "object" ? words(child) : String(child))).join("");
+const file = (path, lines, capped) => ({path, status: "M", additions: lines, deletions: 1, patch: capped ? "" : "@@ -1,1 +1,1 @@\n-a\n+b", capped, url: `https://github.com/a/b/pull/44/files#diff-${path}`});
+const card = {id: "operator:x", kind: "command", files: [{path: "Makefile", state: "read", content: "all:", size: 4}], pr_diffs: [
+  {slug: "a/b#44", url: "https://github.com/a/b/pull/44", pinned: "@PIN@", base: "main", head: "@MOVED@", moved: true, state: "ready", error: "", files: [file("src/app.py", 1, false), file("big.txt", 900, true)]},
+  {slug: "c/d#7", url: "https://github.com/c/d/pull/7", pinned: "", base: "", head: "", moved: false, state: "loading", error: "", files: []},
+  {slug: "e/f#9", url: "https://github.com/e/f/pull/9", pinned: "", base: "", head: "", moved: false, state: "error", error: "gh: Not Found (HTTP 404)", files: []},
+]};
+const joined = prJoined(card);
+out.paths = joined.files.map((one) => [one.path, one.name || null, one.pr || null]);
+const plain = {id: "operator:y", kind: "command", files: []};
+out.same = prJoined(plain) === plain && prJoined({...plain, pr_diffs: [card.pr_diffs[1]]}).files.length === 0;
+out.sections = prDiffSections(joined).map((section) => {
+  const link = flat(section).find((one) => one.attrs.class === "match-pr-diff-link");
+  const range = flat(section).find((one) => one.attrs.class === "match-pr-range");
+  const moved = flat(section).find((one) => one.attrs.class === "match-pr-moved");
+  const state = flat(section).find((one) => one.attrs.class === "match-pr-state");
+  return {
+    pr: section.attrs["data-pr"], state: section.attrs["data-state"], moved: moved ? words(moved) : null, line: state ? words(state) : null, range: range ? words(range) : null,
+    link: {href: link.attrs.href, target: link.attrs.target, rel: link.attrs.rel, words: words(link)},
+    files: flat(section).filter((one) => one.tag === "li").map((one) => [one.attrs["data-path"], one.attrs["data-index"]]),
+  };
+});
+const capped = joined.files.find((one) => one.name === "big.txt");
+const head = fileHead(joined, capped);
+const headLink = flat(head).find((one) => one.tag === "a");
+out.head = {href: headLink.attrs.href, target: headLink.attrs.target, rel: headLink.attrs.rel, path: words(headLink), note: flat(head).filter((one) => one.attrs.class === "note").map(words), stat: words(flat(head).find((one) => one.attrs.class === "stat"))};
+const cappedBody = fileDetails(joined, capped, true);
+out.capped = {links: flat(cappedBody).filter((one) => one.tag === "a").map((one) => one.attrs.href), table: flat(cappedBody).some((one) => one.tag === "table"), body: words(flat(cappedBody).find((one) => (one.attrs.class || "").includes("match-pr-capped")))};
+const shown = fileDetails(joined, joined.files.find((one) => one.name === "src/app.py"), true);
+out.shown = {rows: flat(shown).filter((one) => one.tag === "tr").length, modes: flat(shown).some((one) => one.attrs.class === "file-mode"), path: shown.attrs["data-path"]};
+const own = fileDetails(joined, joined.files[0], true);
+out.own = {state: own.attrs["data-state"], words: words(own).includes("Not read.")};
+""".replace("@PIN@", PIN).replace("@MOVED@", MOVED)
+
+
+def extracted(source: str, names: tuple[str, ...]) -> str:
+    """Args:
+        source: a page-*.js template.
+        names: its top-level constants and functions to lift out.
+
+    Returns:
+        Their source, each const turned into a var so the probe's context sees it.
+    """
+    parts = []
+    for name in names:
+        found = re.search(rf"^  const {name} = [^\n]*;$", source, re.MULTILINE) or re.search(rf"^  (?:function {name}\(|const {name} = ).*?^  }};?$", source, re.MULTILINE | re.DOTALL)
+        if found is None:
+            raise AssertionError(f"{name} not found")
+        parts.append(found.group(0).replace(f"const {name} = ", f"var {name} = "))
+    return "\n".join(parts)
+
+
+def probed(changes: dict[str, tuple[str, str]]) -> dict:
+    """Args:
+        changes: template name to (old, new), one replacement each, for the negative controls.
+
+    Returns:
+        What PROBE found over diffs.js, page-prdiffs.js and the file blocks of page-match.js.
+    """
+
+    def read(name: str) -> str:
+        text = (TEMPLATES / name).read_text(encoding="utf-8")
+        if name in changes:
+            old, new = changes[name]
+            if old not in text:
+                raise AssertionError(f"{name} lost {old!r}")
+            text = text.replace(old, new, 1)
+        return text
+
+    script = f"{read('diffs.js')}\n{read('page-prdiffs.js')}\n{extracted(read('page-match.js'), MATCH_NAMES)}"
+    done = subprocess.run(["node", "-e", PROBE, script, CASES], capture_output=True, text=True, timeout=60, check=False)
+    if done.returncode != 0:
+        raise AssertionError(done.stderr[-4000:])
+    return json.loads(done.stdout)
+
+
+@unittest.skipUnless(shutil.which("node"), "no node")
+class TestMatchPrDiffsPage(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.data = probed({})
+
+    def test_the_pull_request_files_follow_the_cards_own_files_each_under_its_slug(self):
+        self.assertEqual(self.data["paths"], [["Makefile", None, None], ["a/b#44/src/app.py", "src/app.py", "a/b#44"], ["a/b#44/big.txt", "big.txt", "a/b#44"]])
+        self.assertTrue(self.data["same"])
+
+    def test_each_pull_request_gets_a_titled_section_with_its_range_files_moved_head_loading_or_error_line(self):
+        ready, loading, error = self.data["sections"]
+        self.assertEqual(ready, {
+            "pr": "a/b#44", "state": "ready", "moved": "head moved to 9f8e7d6", "line": None, "range": f"main...{PIN[:7]}",
+            "link": {"href": "https://github.com/a/b/pull/44", "target": "_blank", "rel": "noopener noreferrer", "words": "a/b#44"},
+            "files": [["a/b#44/src/app.py", 1], ["a/b#44/big.txt", 2]],
+        })
+        self.assertEqual((loading["pr"], loading["state"], loading["line"], loading["files"], loading["moved"]), ("c/d#7", "loading", "Diff loads with the next GitHub sync", [], None))
+        self.assertEqual((error["pr"], error["line"], error["files"]), ("e/f#9", "gh: Not Found (HTTP 404)", []))
+
+    def test_a_capped_file_shows_its_name_counts_and_github_link_instead_of_the_patch(self):
+        url = "https://github.com/a/b/pull/44/files#diff-big.txt"
+        self.assertEqual(self.data["head"], {"href": url, "target": "_blank", "rel": "noopener noreferrer", "path": "big.txt", "note": ["too large"], "stat": "+900-1"})
+        self.assertEqual(self.data["capped"], {"links": [url, url], "table": False, "body": "Too large to show here: open it on GitHub"})
+
+    def test_a_pull_request_file_shows_its_patch_in_the_diff_viewer_and_the_cards_own_file_stays_as_it_was(self):
+        self.assertEqual(self.data["shown"], {"rows": 3, "modes": False, "path": "a/b#44/src/app.py"})
+        self.assertEqual(self.data["own"], {"state": "read", "words": True})
+
+    def test_the_card_draws_its_own_files_then_the_sections_and_fetches_joined_cards(self):
+        source = (TEMPLATES / "page-match.js").read_text(encoding="utf-8")
+        card = re.search(r"^  function matchCard\(card\) \{.*?^  \}$", source, re.MULTILINE | re.DOTALL).group(0)
+        self.assertLess(card.index("return githubMatchCard(card);"), card.index("prDiffSections(card)"))
+        self.assertIn("own.map((file, index) => fileBlock(card, file, index))", card)
+        self.assertIn("[command, list, ...diffs]", card)
+        self.assertIn(".filter((card) => !dropped.has(cardKey(card))).map(prJoined);", source)
+        self.assertIn('{% include "page-prdiffs.js" %}', (TEMPLATES / "index.html.j2").read_text(encoding="utf-8"))
+
+    def test_negative_control_unprefixed_paths_or_a_dropped_moved_line_are_caught(self):
+        flat = probed({"page-prdiffs.js": ("path: `${diff.slug}/${file.path}`", "path: file.path")})
+        self.assertNotEqual(flat["paths"], self.data["paths"])
+        silent = probed({"page-prdiffs.js": ("const moved = diff.moved ?", "const moved = false ?")})
+        self.assertIsNone(silent["sections"][0]["moved"])
+
+
+if __name__ == "__main__":
+    unittest.main()

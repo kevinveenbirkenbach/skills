@@ -1,0 +1,27 @@
+.face-art image.human-avatar {
+  clip-path: circle(50%);
+}
+
+.person-form {
+  display: grid;
+  gap: 0.4rem;
+  margin-block: 0.4rem;
+}
+
+.person-form label {
+  display: grid;
+  gap: 0.2rem;
+}
+
+.people-suggestions .row {
+  flex-wrap: wrap;
+}
+
+.person-send textarea {
+  width: 100%;
+  min-height: 4rem;
+}
+
+.matrix-note:empty {
+  display: none;
+}

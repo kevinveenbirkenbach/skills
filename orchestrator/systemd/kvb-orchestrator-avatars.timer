@@ -1,0 +1,9 @@
+[Unit]
+Description=Orchestrator avatars every 5 minutes
+
+[Timer]
+OnCalendar=*-*-* *:00/5:45
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

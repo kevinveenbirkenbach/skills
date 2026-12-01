@@ -1,0 +1,10 @@
+[Unit]
+Description=Orchestrator Matrix: sends the messages a pinned passkey signed to the people's direct rooms and posts their replies, with the access token from the operator's keyring
+
+[Service]
+Type=oneshot
+Environment=PATH=/usr/bin:/bin
+EnvironmentFile=%h/.local/share/kvb-orchestrator/.env
+ExecStart=/usr/bin/env python3 %h/.local/share/kvb-orchestrator/client/matrix.py --port ${KVB_ORCHESTRATOR_PORT} --config %h/.config/kvb-orchestrator/matrix.json --approvers %h/.config/kvb-orchestrator/approvers.json --replay %h/.local/state/kvb-orchestrator-approvals/matrix.json --state %h/.local/state/kvb-orchestrator-matrix/state.json --secret-tool /usr/bin/secret-tool
+Nice=10
+TimeoutStartSec=120

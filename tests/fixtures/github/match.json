@@ -1,0 +1,29 @@
+{
+  "version": 1, "t": 1800000000, "checked": 1800000000, "viewer": "kevinveenbirkenbach", "error": "", "skipped": "", "rate": {},
+  "prs": [
+    {"kind": "pr", "repo": "infinito-nexus/core", "number": 301, "url": "https://github.com/infinito-nexus/core/pull/301", "title": "Pin the Nextcloud image", "author": "alice", "labels": ["dependencies"],
+     "created": "2026-11-20T08:00:00Z", "updated": "2026-11-29T09:00:00Z", "pushed": "2026-11-28T10:00:00Z", "draft": false, "review_decision": "REVIEW_REQUIRED", "checks": "SUCCESS",
+     "base": "main", "head": "update/nextcloud-pin", "files": 2, "infinito": true, "sources": ["waits"], "waits": ["review_requested"],
+     "paths": [{"path": "roles/web-app-nextcloud/vars/main.yml", "status": "M", "additions": 2, "deletions": 2}, {"path": "roles/web-app-nextcloud/README.md", "status": "A", "additions": 4, "deletions": 0}]},
+    {"kind": "pr", "repo": "infinito-nexus/core", "number": 302, "url": "https://github.com/infinito-nexus/core/pull/302", "title": "chore(deps): bump requests from 2.31 to 2.32", "author": "dependabot", "labels": ["dependencies"],
+     "created": "2026-11-27T08:00:00Z", "updated": "2026-11-29T08:00:00Z", "pushed": "2026-11-27T08:00:00Z", "draft": false, "review_decision": "", "checks": "FAILURE",
+     "base": "main", "head": "dependabot/pip/requests-2.32", "files": 1, "infinito": true, "sources": ["open_prs"], "waits": [], "paths": []},
+    {"kind": "pr", "repo": "infinito-nexus/core", "number": 303, "url": "https://github.com/infinito-nexus/core/pull/303", "title": "chore(deps): update urllib3", "author": "renovate", "labels": [],
+     "created": "2026-11-26T08:00:00Z", "updated": "2026-11-29T07:00:00Z", "pushed": "2026-11-26T08:00:00Z", "draft": false, "review_decision": "", "checks": "SUCCESS",
+     "base": "main", "head": "renovate/urllib3", "files": 1, "infinito": true, "sources": ["open_prs"], "waits": [], "paths": []},
+    {"kind": "pr", "repo": "kevinveenbirkenbach/skills", "number": 60, "url": "https://github.com/kevinveenbirkenbach/skills/pull/60", "title": "Waits on nobody", "author": "carol", "labels": [],
+     "created": "2026-11-25T08:00:00Z", "updated": "2026-11-29T06:00:00Z", "draft": false, "review_decision": "", "checks": "SUCCESS", "base": "main", "head": "feature/quiet", "files": 1, "sources": [], "waits": []},
+    {"kind": "pr", "repo": "kevinveenbirkenbach/skills", "number": 61, "url": "https://github.com/kevinveenbirkenbach/skills/pull/61", "title": "Draft: the new hub tile", "author": "alice", "labels": [],
+     "created": "2026-11-24T08:00:00Z", "updated": "2026-11-29T05:00:00Z", "draft": true, "review_decision": "", "checks": "SUCCESS", "base": "main", "head": "feature/tile", "files": 3, "sources": ["open_prs"], "waits": []},
+    {"kind": "pr", "repo": "kevinveenbirkenbach/skills", "number": 62, "url": "https://github.com/kevinveenbirkenbach/skills/pull/62", "title": "My quiet PR", "author": "kevinveenbirkenbach", "labels": [],
+     "created": "2026-11-23T08:00:00Z", "updated": "2026-11-29T04:00:00Z", "draft": false, "review_decision": "", "checks": "SUCCESS", "base": "main", "head": "fix/quiet", "files": 1, "sources": ["created"], "waits": []},
+    {"kind": "pr", "repo": "kevinveenbirkenbach/skills", "number": 63, "url": "https://github.com/kevinveenbirkenbach/skills/pull/63", "title": "My reviewed PR", "author": "kevinveenbirkenbach", "labels": [],
+     "created": "2026-11-22T08:00:00Z", "updated": "2026-11-29T03:00:00Z", "draft": false, "review_decision": "CHANGES_REQUESTED", "checks": "SUCCESS", "base": "main", "head": "fix/reviewed", "files": 1,
+     "sources": ["created", "waits"], "waits": ["new_review"]}
+  ],
+  "issues": [
+    {"kind": "issue", "repo": "infinito-nexus/core", "number": 400, "url": "https://github.com/infinito-nexus/core/issues/400", "title": "Nextcloud drifts", "author": "bob", "labels": ["bug"],
+     "created": "2026-11-21T08:00:00Z", "updated": "2026-11-29T02:00:00Z", "infinito": true, "assignees": ["kevinveenbirkenbach"], "sources": ["waits"], "waits": ["assigned"]}
+  ],
+  "history": []
+}

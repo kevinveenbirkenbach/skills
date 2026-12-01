@@ -1,0 +1,11 @@
+[Unit]
+Description=Orchestrator OpenProject source: work packages, versions and the field schema of the ticked projects and boards, with the keyring's API token, into the file the orchestrator reads
+
+[Service]
+Type=oneshot
+Environment=PATH=/usr/bin:/bin
+EnvironmentFile=%h/.local/share/kvb-orchestrator/.env
+ExecStart=/usr/bin/env python3 %h/.local/share/kvb-orchestrator/client/openproject.py sample --out ${KVB_ORCHESTRATOR_KEPT}/openproject --config %h/.config/kvb-orchestrator/openproject.json
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=300

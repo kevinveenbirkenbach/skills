@@ -1,0 +1,9 @@
+[Unit]
+Description=Orchestrator GitHub inbox every 5 minutes
+
+[Timer]
+OnCalendar=*-*-* *:00/5:30
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

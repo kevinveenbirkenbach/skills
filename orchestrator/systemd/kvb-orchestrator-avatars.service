@@ -1,0 +1,11 @@
+[Unit]
+Description=Orchestrator avatars: the GitHub pictures of the confirmed people, into the directory the orchestrator reads
+
+[Service]
+Type=oneshot
+Environment=PATH=/usr/bin:/bin
+EnvironmentFile=%h/.local/share/kvb-orchestrator/.env
+ExecStart=/usr/bin/env python3 %h/.local/share/kvb-orchestrator/client/avatars.py --port ${KVB_ORCHESTRATOR_PORT} --out ${KVB_ORCHESTRATOR_KEPT}/people
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=300
