@@ -13,6 +13,9 @@ week, month and all, so that I change the view without opening a menu.
 2. **30 d preset**: a 30 d window joins the presets.
 3. **Listed**: both keys live in the shortcut table of 107, show in the
    cheat sheet and in the chip's tooltip.
+4. **Prune moves to z** (operator-confirmed 2026-11-29): p was the Tasks
+   board's prune key of 113, so prune moves from p to z because x was
+   taken by Discard; p is then free hub-wide.
 
 ## Approach
 
@@ -39,14 +42,14 @@ flowchart TD
 
 - [ ] p from 24 h shows 7 d in the header chip; Shift+P from 24 h shows
       all.
-- [ ] p in a text field only types p.
+- [x] p in a text field only types p.
 - [ ] 30 d is a selectable preset.
 - [ ] The cheat sheet and the chip's tooltip name p and Shift+P.
 
 ### Tests
 
 - Unit:
-  - [ ] The cycle order both ways and the table entries (node).
+  - [x] The cycle order both ways and the table entries (node).
 - Integration:
   - n/a: the window is a page setting.
 - E2E:

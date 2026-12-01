@@ -61,11 +61,11 @@ flowchart TD
 
 - [ ] Dragging the slider of an account without a limit stores the share,
       and the bar shows it.
-- [ ] With tokens counted since the reset at the calibration, N further
+- [x] With tokens counted since the reset at the calibration, N further
       tokens grow the bar by N divided by the estimated limit.
-- [ ] With no tokens at the first calibration, a second one sets the
+- [x] With no tokens at the first calibration, a second one sets the
       estimate from the tokens between both.
-- [ ] An account with an explicit limit ignores the estimate.
+- [x] An account with an explicit limit ignores the estimate.
 
 ### Mode
 
@@ -74,7 +74,7 @@ flowchart TD
 
 ### Colour
 
-- [ ] d = -15 renders green, d = 0 yellow, d = +10 orange, d = +30 red,
+- [x] d = -15 renders green, d = 0 yellow, d = +10 orange, d = +30 red,
       values between them interpolated.
 - [ ] The week tick sits at the elapsed share; the tooltip names used,
       week and the difference.
@@ -93,7 +93,7 @@ flowchart TD
   - [ ] Limit estimate from one and from two calibrations; the pace
         colour stops (node and Python).
 - Integration:
-  - [ ] `GET /api/accounts` carries the estimated limit after a
+  - [x] `GET /api/accounts` carries the estimated limit after a
         calibration without one.
 - E2E:
   - [ ] An accounts spec drags the slider, flips the switch and checks

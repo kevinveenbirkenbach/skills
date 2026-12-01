@@ -48,34 +48,34 @@ flowchart TD
 
 ### Inline
 
-- [ ] Enter in a cell saves it without a dialog; Esc restores the old
+- [x] Enter in a cell saves it without a dialog; Esc restores the old
       value; an invalid value shows its error at the cell.
-- [ ] No pencil button and no edit dialog remain; `+` adds an empty row in
+- [x] No pencil button and no edit dialog remain; `+` adds an empty row in
       place.
 
 ### Active
 
-- [ ] An account whose resubscribe date has passed with autorenew no
+- [x] An account whose resubscribe date has passed with autorenew no
       shows ✗, greyed, in the last group; setting the date into the future
       makes it ✓ and moves it up.
-- [ ] An account at 99 % used or more shows ⏳ until its next reset.
-- [ ] The column head shows only its title and the icon per row; the
+- [x] An account at 99 % used or more shows ⏳ until its next reset.
+- [x] The column head shows only its title and the icon per row; the
       tooltip names the reason.
 
 ### Order
 
-- [ ] The default order is: current account, active under 99 % by next
+- [x] The default order is: current account, active under 99 % by next
       reset, exhausted by next reset, inactive.
-- [ ] Column-head clicks sort ascending, descending, then back to the
+- [x] Column-head clicks sort ascending, descending, then back to the
       default.
 
 ### Tests
 
 - Unit:
-  - [ ] The active state and the default order over fixture accounts
+  - [x] The active state and the default order over fixture accounts
         (node).
 - Integration:
-  - [ ] A single-field save through `/api/accounts` keeps the other
+  - [x] A single-field save through `/api/accounts` keeps the other
         fields.
 - E2E:
   - [ ] An accounts spec edits a cell inline, checks the icons, the grey

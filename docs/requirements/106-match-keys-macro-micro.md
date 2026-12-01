@@ -46,20 +46,20 @@ flowchart TD
 
 ### Macro
 
-- [ ] → or ← on a front card decides nothing; D, A, W and S act as
+- [x] → or ← on a front card decides nothing; D, A, W and S act as
       before.
-- [ ] On the release card D starts the passkey release and A returns to
+- [x] On the release card D starts the passkey release and A returns to
       the stack; the arrows do neither.
 
 ### Micro
 
-- [ ] ↓ and ↑ scroll the front card's content.
-- [ ] With file 2 of 3 open, → opens file 3 and ← opens file 1.
-- [ ] Tab closes the open file; Shift+Tab reopens it.
+- [x] ↓ and ↑ scroll the front card's content.
+- [x] With file 2 of 3 open, → opens file 3 and ← opens file 1.
+- [x] Tab closes the open file; Shift+Tab reopens it.
 
 ### Accept all
 
-- [ ] Shift+D outside the release card does nothing.
+- [x] Shift+D outside the release card does nothing.
 - [ ] Shift+D on the release card turns every listed decision that needs
       approval to accept and sends no release request; the Release button
       stays enabled for the manual release.
@@ -67,7 +67,7 @@ flowchart TD
 ### Tests
 
 - Unit:
-  - [ ] The key map: arrows are micro only, WASD macro only (node).
+  - [x] The key map: arrows are micro only, WASD macro only (node).
 - Integration:
   - n/a: no server change.
 - E2E:

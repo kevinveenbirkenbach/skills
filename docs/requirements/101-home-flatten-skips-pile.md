@@ -49,7 +49,7 @@ flowchart TD
 ### Tests
 
 - Unit:
-  - [ ] The box pick skips an absolutely positioned and an `aria-hidden`
+  - [x] The box pick skips an absolutely positioned and an `aria-hidden`
         layer (node).
 - Integration:
   - n/a: no server change.

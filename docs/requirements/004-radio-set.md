@@ -2,7 +2,7 @@
 
 ## User Story
 
-As the operator of many parallel agents, I want the Agent Orchestrator radio
+As the operator of many parallel agents, I want the Orchestrator radio
 to work like a minimalist marine VHF set, with every setting at hand, a
 filterable log and speech only when the host has CPU to spare, so that I hear
 that someone transmits without the speech engine loading a busy host.

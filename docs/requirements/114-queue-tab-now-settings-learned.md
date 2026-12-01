@@ -67,7 +67,7 @@ flowchart TD
 ### Tests
 
 - Unit:
-  - [ ] The grouping of settings and the plain-word reasons (node).
+  - [x] The grouping of settings and the plain-word reasons (node).
 - Integration:
   - n/a: the queue endpoints stay as they are.
 - E2E:

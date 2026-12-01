@@ -41,17 +41,17 @@ flowchart TD
 
 ### Store and API
 
-- [ ] `valid_account` in `orchestrator/kvb_orchestrator/accounts.py`
+- [x] `valid_account` in `orchestrator/kvb_orchestrator/accounts.py`
       accepts an account without `renewal` and refuses one that still
       sends it as an unknown key.
-- [ ] `GET /api/accounts` returns no `renewal` key, also for an account
+- [x] `GET /api/accounts` returns no `renewal` key, also for an account
       stored with one before the change.
 
 ### Import and export
 
-- [ ] The export header of `accounts_io.py` holds no `renewal_day` or
+- [x] The export header of `accounts_io.py` holds no `renewal_day` or
       `renewal_time` column.
-- [ ] Importing an export made before the change yields the same accounts
+- [x] Importing an export made before the change yields the same accounts
       without `renewal` and no error row.
 
 ### Panel
@@ -62,10 +62,10 @@ flowchart TD
 ### Tests
 
 - Unit:
-  - [ ] `tests/test_hub_accounts.py`: validation without `renewal`, the
+  - [x] `tests/test_hub_accounts.py`: validation without `renewal`, the
         dropped key on read.
 - Integration:
-  - [ ] Export and import round trip of an old file in the accounts
+  - [x] Export and import round trip of an old file in the accounts
         import tests.
 - E2E:
   - [ ] The accounts E2E spec finds no Renewal column or input.

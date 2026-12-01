@@ -62,10 +62,10 @@ flowchart TD
 ### Tests
 
 - Unit:
-  - [ ] Filtering, ordering live first and the name-to-id round trip
+  - [x] Filtering, ordering live first and the name-to-id round trip
         (node).
 - Integration:
-  - [ ] A message posted with `@<session id>` reaches that session and
+  - [x] A message posted with `@<session id>` reaches that session and
         reads back with the name.
 - E2E:
   - [ ] A spec types @ and # in the radio composer, picks, sends and

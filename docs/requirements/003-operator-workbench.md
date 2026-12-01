@@ -4,7 +4,7 @@
 
 As the operator of many parallel agents, I want to handle every open task,
 review, plan, branch gate and resource figure from one simple, interactive
-Agent Orchestrator, and agents that commit through fast deterministic hooks
+Orchestrator, and agents that commit through fast deterministic hooks
 instead of skipping them, so that I steer the work by drag and drop, see what
 changed and what it costs, and a gate means something again.
 

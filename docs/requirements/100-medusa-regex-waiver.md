@@ -50,10 +50,10 @@ flowchart TD
 
 ### Waiver
 
-- [ ] A MM-SCAN-058 finding on `errors="replace"` is dropped from the score.
-- [ ] A MM-SCAN-058 finding on a line naming `PLA` as a word still counts.
-- [ ] A WM-SCAN-354 finding on `x if y else code()` is dropped.
-- [ ] Existing accept rows still remove their findings.
+- [x] A MM-SCAN-058 finding on `errors="replace"` is dropped from the score.
+- [x] A MM-SCAN-058 finding on a line naming `PLA` as a word still counts.
+- [x] A WM-SCAN-354 finding on `x if y else code()` is dropped.
+- [x] Existing accept rows still remove their findings.
 
 ### Upstream
 
@@ -63,9 +63,9 @@ flowchart TD
 ### Tests
 
 - Unit:
-  - [ ] Waived, counted and accepted findings for both rules.
+  - [x] Waived, counted and accepted findings for both rules.
 - Integration:
-  - [ ] `security.py --base HEAD` over a fixture repository with
+  - [x] `security.py --base HEAD` over a fixture repository with
         `errors="replace"` reports 100 % without an accept row.
 - E2E:
   - n/a: no page.

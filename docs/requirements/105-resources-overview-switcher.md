@@ -44,20 +44,20 @@ flowchart TD
 
 ### Switcher
 
-- [ ] With Overview off exactly one `.res-panel` is visible; with it on,
+- [x] With Overview off exactly one `.res-panel` is visible; with it on,
       every picked panel is.
-- [ ] `›` on the last picked panel shows the first, `‹` on the first the
+- [x] `›` on the last picked panel shows the first, `‹` on the first the
       last; the label reads `<panel> <n>/<count>`.
 - [ ] `←` and `→` step while no field has focus and do nothing while an
       input has it.
 - [ ] A reload keeps the mode and the current panel.
-- [ ] Unpicking the current panel in the Panels menu shows the next picked
+- [x] Unpicking the current panel in the Panels menu shows the next picked
       one.
 
 ### Tests
 
 - Unit:
-  - [ ] The step order with wrap and the move after unpicking (node).
+  - [x] The step order with wrap and the move after unpicking (node).
 - Integration:
   - n/a: the ViewStore round trip is covered by its existing tests.
 - E2E:

@@ -49,14 +49,14 @@ flowchart TD
 
 ### Limits
 
-- [ ] `skills/kvb-org-organize/scripts/limits.py` loads a file mixing
+- [x] `skills/kvb-org-organize/scripts/limits.py` loads a file mixing
       percent and absolute levels and refuses one whose levels, converted
       to percent, break lower < upper < stop < mayday.
-- [ ] A `limits.json` of bare percent numbers loads with the same levels
+- [x] A `limits.json` of bare percent numbers loads with the same levels
       as before the change.
-- [ ] `watch.py admit` with disk `stop: {value: 20, unit: "GB"}` admits at
+- [x] `watch.py admit` with disk `stop: {value: 20, unit: "GB"}` admits at
       25 GB free and refuses at 15 GB free.
-- [ ] A psi level with an absolute unit is refused.
+- [x] A psi level with an absolute unit is refused.
 
 ### Board
 
@@ -68,10 +68,10 @@ flowchart TD
 ### Tests
 
 - Unit:
-  - [ ] Mixed units, flipped order, bare numbers and the psi refusal in
+  - [x] Mixed units, flipped order, bare numbers and the psi refusal in
         the limits tests; the GB-free admission in `tests/test_watch.py`.
 - Integration:
-  - [ ] The limits API round trip of a level switched to GB and back.
+  - [x] The limits API round trip of a level switched to GB and back.
 - E2E:
   - [ ] `tests/e2e/test_resource_limits_e2e.py` switches a disk level to
         GB, saves it and finds it after a reload.

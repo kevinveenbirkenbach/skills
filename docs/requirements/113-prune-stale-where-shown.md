@@ -18,6 +18,9 @@ work takes one click where I see it.
 3. **Right click**: the menu of a stale card offers Prune, Keep (the
    register's `keep`, so the task stays and leaves the stale count) and
    Open.
+4. **Key z** (operator-confirmed 2026-11-29): the prune dialog of the
+   badge opens with z, shown as `Stale: 2 · Z`; it was p until 119 took p
+   for the statistics window, and x was taken by Discard.
 
 ## Approach
 
@@ -60,9 +63,9 @@ flowchart TD
 ### Tests
 
 - Unit:
-  - [ ] Which cards get the broom and the menu entries (node).
+  - [x] Which cards get the broom and the menu entries (node).
 - Integration:
-  - [ ] Keep through the hub marks the task kept in the register.
+  - [x] Keep through the hub marks the task kept in the register.
 - E2E:
   - [ ] A Tasks spec opens the dialog from the badge, prunes and undoes a
         card, and keeps one through the right-click menu.

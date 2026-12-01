@@ -50,10 +50,10 @@ flowchart TD
 
 ### Log
 
-- [ ] A held job's output lands in its per-job log, mode 0600, while the
+- [x] A held job's output lands in its per-job log, mode 0600, while the
       agent still sees it as before.
-- [ ] Past 20 MB the log keeps the tail.
-- [ ] The queue cleanup removes the log of a dead job.
+- [x] Past 20 MB the log keeps the tail.
+- [x] The queue cleanup removes the log of a dead job.
 
 ### Terminal
 
@@ -67,9 +67,9 @@ flowchart TD
 ### Tests
 
 - Unit:
-  - [ ] Log writing, the tail cap and the cleanup in the queue tests.
+  - [x] Log writing, the tail cap and the cleanup in the queue tests.
 - Integration:
-  - [ ] The stream endpoint refuses without a passkey proof and streams
+  - [x] The stream endpoint refuses without a passkey proof and streams
         with one.
 - E2E:
   - [ ] A spec opens a task popup, sees the blur, approves and reads a

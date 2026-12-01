@@ -41,18 +41,18 @@ flowchart TD
 
 ### Card
 
-- [ ] A multi-choice decision card shows no Send button below its
+- [x] A multi-choice decision card shows no Send button below its
       options.
-- [ ] Accept with two options toggled sends exactly those two.
-- [ ] With no option toggled, Accept is disabled with its tooltip, and a
+- [x] Accept with two options toggled sends exactly those two.
+- [x] With no option toggled, Accept is disabled with its tooltip, and a
       swipe right and D do nothing.
-- [ ] The Send button of the Other field is green and sends the typed
+- [x] The Send button of the Other field is green and sends the typed
       text.
 
 ### Tests
 
 - Unit:
-  - [ ] Accept's payload and its disabled state (node).
+  - [x] Accept's payload and its disabled state (node).
 - Integration:
   - n/a: the answer endpoint stays as it is.
 - E2E:

@@ -39,20 +39,20 @@ flowchart TD
 
 ### Rows
 
-- [ ] Every row shows the agent's avatar and name; a click opens the agent
+- [x] Every row shows the agent's avatar and name; a click opens the agent
       menu.
-- [ ] Every row names the task; a click opens the task popup.
+- [x] Every row names the task; a click opens the task popup.
 
 ### Skip
 
-- [ ] Only a job that still waits shows `Skip queue`; it runs the Start
+- [x] Only a job that still waits shows `Skip queue`; it runs the Start
       now override after the passkey, and a canceled passkey changes
       nothing.
 
 ### Tests
 
 - Unit:
-  - [ ] Row content and the Skip queue condition (node).
+  - [x] Row content and the Skip queue condition (node).
 - Integration:
   - n/a: the override endpoint of 073 stays as it is.
 - E2E:

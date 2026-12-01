@@ -74,7 +74,7 @@ flowchart TD
 ### Tests
 
 - Unit:
-  - [ ] Highlighting and Markdown rendering with raw HTML off (Python).
+  - [x] Highlighting and Markdown rendering with raw HTML off (Python).
 - Integration:
   - [ ] The file endpoint returns the old and the new version of a staged
         and of a committed file.

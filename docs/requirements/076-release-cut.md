@@ -91,29 +91,31 @@ flowchart TD
 
 ### Attestation
 
-- [ ] Without a green attestation for the HEAD tree the skill adds no
+- [x] Without a green attestation for the HEAD tree the skill adds no
       release row and names the missing piece.
-- [ ] A MEDUSA finding the audit rejects lands as an acceptance row with the
+- [x] A MEDUSA finding the audit rejects lands as an acceptance row with the
       audit's source trace; a confirmed one blocks the release.
-- [ ] An unchanged tree reuses its attestation without a new audit run.
-- [ ] A range of documentation only skips the audit and says so.
+- [x] An unchanged tree reuses its attestation without a new audit run.
+- [x] A range of documentation only skips the audit and says so.
 
 ### Release
 
-- [ ] Against a pkgmgr without the fix/release-cwd change the skill stops
+- [x] Against a pkgmgr without the fix/release-cwd change the skill stops
       before the row and names the missing version.
-- [ ] The row carries `--dir <checkout>`, `pkgmgr release <bump> -m
+- [x] The row carries `--dir <checkout>`, `pkgmgr release <bump> -m
       <message>` with the message from `kvb-release-changelog`, and the
       attested tree hash.
-- [ ] The run prints its tokens and minutes.
+- [x] The run prints its tokens and minutes.
 
 ### Tests
 
 - Unit:
-  - [ ] Attestation lookup, reuse, the documentation-only skip and the
-        zero-change check over fixture repositories.
+  - [x] Attestation lookup, reuse, the documentation-only skip and the
+        zero-change check over fixture repositories:
+        `tests/test_release_cut.py`.
 - Integration:
-  - [ ] A fake audit and a fake MEDUSA through the skill's script: rejected
-        findings become acceptance rows; a confirmed one blocks.
+  - [x] A fake audit and a fake MEDUSA through the skill's script: rejected
+        findings become acceptance rows; a confirmed one blocks:
+        `tests/test_release_cut.py`.
 - E2E:
   - n/a: the release row is an operator row; the hub's row E2E covers it.

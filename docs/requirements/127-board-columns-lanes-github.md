@@ -1,0 +1,92 @@
+# 127 - Board Columns and Lanes for Tasks, PRs and Issues
+
+## User Story
+
+As the operator, I want the Tasks board to show agent tasks, pull requests
+and issues in one status flow, with the columns and lanes I pick, so that
+I see what is open across repositories or within one at a glance.
+
+## Decisions (operator-confirmed 2026-11-29; do not re-litigate)
+
+1. **One column set**: `Open · Draft · Review · Changes requested ·
+   Waiting · Running · Ready to merge · Done`. Each item type maps into it:
+   agent tasks to Waiting, Running and Done; PRs to Draft, Review, Changes
+   requested, Waiting (checks running), Ready to merge and Done (merged or
+   closed); issues to Open, Running (a linked PR is open) and Done. One
+   mapping function per type. Rejected: a board per type; a fixed union
+   without picker.
+2. **Column picker**: a `Columns` menu on the board head ticks the shown
+   columns; presets `Agents`, `PRs`, `Issues` and `All` set them in one
+   click; kept in the hub settings.
+3. **Hidden columns**: a card whose column is hidden is not drawn; the
+   board head says `N in hidden columns`, and a click shows them. Rejected:
+   folding cards into a neighbour column.
+4. **Switchable lanes**: `Lanes: Priority | Repository | Account | Type |
+   None`, Priority as today by default, kept in the hub settings; the repo
+   and account filters still narrow the board.
+5. **Other views**: GitHub items (124) also appear in the List (status,
+   repo, author, age, checks; sortable), the Timeline (bar from opened to
+   now or merged, coloured by column), the dependency graph (edges for
+   `closes #n`, PR and issue links, agent task and PR on the same branch)
+   and a new Repo × status matrix (repositories as rows, the columns above
+   as columns, counts in cells; a click filters the board).
+
+## Approach
+
+```mermaid
+flowchart TD
+    subgraph P["🧭 0 · Preparation"]
+        P1["📋 Write requirement"] --> P2{"✅ Operator approves?"}
+        P2 -- "✏️ corrections" --> P1
+    end
+    P2 -- "🤖 yes" --> A1
+    subgraph A["🗂️ A · Board"]
+        A1["🧭 Column set and type mapping"] --> A2["☑️ Column picker and presets"]
+        A2 --> A3["🛤️ Switchable lanes"]
+        A3 --> A4{"🧪 Unit and E2E green?"}
+        A4 -- "🔴 no: fix" --> A1
+    end
+    A4 -- "🟢 yes" --> B1
+    subgraph B["📈 B · Other views"]
+        B1["📋 List and Timeline"] --> B2["🕸️ Dependency edges"]
+        B2 --> B3["🟥 Repo by status matrix"]
+        B3 --> B4{"🧪 Unit and E2E green?"}
+        B4 -- "🔴 no: fix" --> B1
+        B4 -- "🟢 yes" --> BF{"💬 Operator feedback on screenshots?"}
+        BF -- "✏️ changes" --> B1
+    end
+    BF -- "👍 fits" --> D1["🏁 Review, commit with operator OK, hand-over"]
+```
+
+## Acceptance Criteria
+
+### Board
+
+- [ ] Fixture items land in their columns: a draft PR in Draft, a PR with
+      requested changes in Changes requested, a merged PR in Done, an issue
+      with an open linked PR in Running, an agent task as today.
+- [ ] The preset `PRs` shows exactly Draft, Review, Changes requested,
+      Waiting, Ready to merge and Done; a reload keeps the choice.
+- [ ] With Draft hidden, the head shows `1 in hidden columns` for one
+      draft PR and its click shows it.
+- [ ] `Lanes: Repository` draws one lane per repository; `None` draws one
+      lane.
+
+### Views
+
+- [ ] The List sorts GitHub items by age; the Timeline draws a bar per PR
+      from its opening.
+- [ ] The graph draws an edge from a PR to the issue it closes.
+- [ ] The matrix cell for one repository and Review shows the fixture
+      count and its click filters the board.
+
+### Tests
+
+- Unit:
+  - [x] The mapping per type, the picker presets, hidden counts and lane
+        grouping (node).
+- Integration:
+  - n/a: the views read the items of 124 through the existing API.
+- E2E:
+  - [ ] A Tasks spec with fixtures switches presets, lanes and views and
+        checks columns, the hidden count, a graph edge and a matrix click.

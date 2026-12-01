@@ -46,24 +46,24 @@ flowchart TD
 
 ### Calendar
 
-- [ ] The switch flips between table and calendar and a reload keeps
+- [x] The switch flips between table and calendar and a reload keeps
       it.
-- [ ] Inactive accounts have no row.
-- [ ] For a fixture account the ⟳, 📅, ↻ and ⛔ marks sit at their dates.
-- [ ] The spans show one, three and twelve months; Month is the
+- [x] Inactive accounts have no row.
+- [x] For a fixture account the ⟳, 📅, ↻ and ⛔ marks sit at their dates.
+- [x] The spans show one, three and twelve months; Month is the
       default.
 
 ### Colour
 
-- [ ] The current week's segment carries the pace colour; future weeks
+- [x] The current week's segment carries the pace colour; future weeks
       are neutral with Auto forecast off and forecast-coloured with it
       on.
-- [ ] A segment's tooltip names dates, used share and pace.
+- [x] A segment's tooltip names dates, used share and pace.
 
 ### Tests
 
 - Unit:
-  - [ ] Cycle segments, mark dates and colours over fixture accounts
+  - [x] Cycle segments, mark dates and colours over fixture accounts
         (node).
 - Integration:
   - n/a: the accounts endpoint already carries every field.

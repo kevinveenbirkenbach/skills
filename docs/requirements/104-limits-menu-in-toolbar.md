@@ -52,7 +52,7 @@ flowchart TD
 
 ### Menu
 
-- [ ] The Resources toolbar holds `.res-limits-menu` after the View menu;
+- [x] The Resources toolbar holds `.res-limits-menu` after the View menu;
       no `.limit-metrics` row remains above the Hardware chart.
 - [ ] The menu shows the sections Metric, Lines, Profile and Matrix… in
       this order; picking a metric redraws the chart's limit lines.
@@ -70,7 +70,7 @@ flowchart TD
 ### Tests
 
 - Unit:
-  - [ ] Every metric of `Limits.METRICS` has a meaning (node).
+  - [x] Every metric of `Limits.METRICS` has a meaning (node).
 - Integration:
   - n/a: no server change.
 - E2E:

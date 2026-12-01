@@ -60,20 +60,21 @@ flowchart TD
 
 ### Charts
 
-- [ ] Bars, Pie and Timeline render for the skill and the agent
+- [x] Bars, Pie and Timeline render for the skill and the agent
       grouping, each with at most 10 groups plus `rest`.
-- [ ] The `$` switch changes the values to estimated dollars.
-- [ ] A click on a bar, slice or band drills in like the matching table
+- [x] The `$` switch changes the values to estimated dollars.
+- [x] A click on a bar, slice or band drills in like the matching table
       row.
-- [ ] A reload keeps the chart type and the unit.
-- [ ] Context per turn is folded on first load.
+- [x] A reload keeps the chart type and the unit.
+- [x] Context per turn is folded on first load.
 
 ### Tests
 
 - Unit:
-  - [ ] Top-10 plus rest, pie shares and the timeline series (node).
+  - [x] Top-10 plus rest, pie shares and the timeline series (node).
 - Integration:
-  - n/a: the usage endpoint already carries the rows.
+  - [x] `/api/usage` carries the estimated dollars per part of each row
+        and a timeline per hour or day of every group key.
 - E2E:
   - [ ] A Resources spec checks the panel boxes for overlap at both sizes
         and switches through the chart types and units.

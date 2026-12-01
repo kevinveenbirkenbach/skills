@@ -68,7 +68,7 @@ flowchart TD
 ### Tests
 
 - Unit:
-  - [ ] Tokenizer and state lookup for every row of decision 2 (node).
+  - [x] Tokenizer and state lookup for every row of decision 2 (node).
 - Integration:
   - n/a: the states come from existing endpoints.
 - E2E:
