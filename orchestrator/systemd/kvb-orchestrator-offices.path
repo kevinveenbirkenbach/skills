@@ -1,5 +1,5 @@
 [Unit]
-Description=Agent Orchestrator offices: wake on a signed office order the Agent Orchestrator wrote
+Description=Orchestrator offices: wake on a signed office order the Orchestrator wrote
 
 [Path]
 DirectoryNotEmpty=%h/.local/state/kvb-orchestrator/offices/jobs

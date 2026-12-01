@@ -1,5 +1,5 @@
 [Unit]
-Description=Agent Orchestrator sessions: Claude Code's sessions and whether their process runs, into the file the orchestrator reads, while its page polls
+Description=Orchestrator sessions: Claude Code's sessions and whether their process runs, into the file the orchestrator reads, while its page polls
 
 [Service]
 Type=oneshot

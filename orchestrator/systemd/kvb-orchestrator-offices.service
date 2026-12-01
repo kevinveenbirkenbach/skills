@@ -1,5 +1,5 @@
 [Unit]
-Description=Agent Orchestrator offices: verify the operator signature, then appoint, hand over or recall exactly the signed office through council.py
+Description=Orchestrator offices: verify the operator signature, then appoint, hand over or recall exactly the signed office through council.py
 
 [Service]
 Type=oneshot

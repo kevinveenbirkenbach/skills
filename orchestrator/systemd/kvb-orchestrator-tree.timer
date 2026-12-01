@@ -1,5 +1,5 @@
 [Unit]
-Description=Agent Orchestrator tree a minute after its last run
+Description=Orchestrator tree a minute after its last run
 
 [Timer]
 OnActiveSec=30s

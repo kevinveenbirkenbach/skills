@@ -1,5 +1,5 @@
 [Unit]
-Description=Agent Orchestrator tree: pkgmgr branch tree, the pkgmgr branch cleanup --local dry run and the skills index into the files the orchestrator reads, while its page polls
+Description=Orchestrator tree: pkgmgr branch tree, the pkgmgr branch cleanup --local dry run and the skills index into the files the orchestrator reads, while its page polls
 
 [Service]
 Type=oneshot

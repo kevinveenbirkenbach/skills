@@ -6,15 +6,17 @@
 #            pkgmgr from the newest signed tag of PKGMGR_REPO and enable the
 #            tree timer and the cleanup path unit, enable the sessions timer
 #            and the offices path unit, enable the resources timer, the
-#            firewall path unit and timer; re-enable the runner and
-#            re-register the hook when the migration took them over; an
-#            enabled runner gets the fresh unit and a restart
+#            GitHub inbox timer, the firewall path unit and timer; re-enable the runner and
+#            re-register the hook when the migration took them over; the
+#            runner unit is rewritten every time, an enabled runner gets a
+#            restart
 #   migrate  move every trace of the earlier name to the kvb-orchestrator names
 #            once: container, image, code, state, approvals, pinned keys, MCP
 #            server, PermissionRequest hook, runner unit; a second run changes
 #            nothing
-#   stop     refuse like idle, else stop the container, the runner, the
-#            offices path unit and the resources timer, which write the
+#   stop     refuse like idle, else arm a transient start of an enabled
+#            runner REARM_SECONDS later, stop the container, the runner, the
+#            offices path unit, the resources and GitHub timers, which write the
 #            council roots, keeping them enabled; exit 1 when the container
 #            does not stop
 #   start    start them again, the units only while enabled
@@ -55,12 +57,17 @@ HOOK_TIMEOUT=3600
 HOOK_WAIT_CAP=3600
 CLOSER_TIMEOUT=10
 RUNNER="${NAME}-runner.service"
+REARM_SECONDS=10
 TREE_UNIT="${NAME}-tree"
 CLEANUP_UNIT="${NAME}-cleanup"
 OFFICES_UNIT="${NAME}-offices"
 SESSIONS_UNIT="${NAME}-sessions"
 RESOURCES_UNIT="${NAME}-resources"
 TOKENS_UNIT="${NAME}-tokens"
+GITHUB_UNIT="${NAME}-github"
+OPENPROJECT_UNIT="${NAME}-openproject"
+MATRIX_UNIT="${NAME}-matrix"
+AVATARS_UNIT="${NAME}-avatars"
 FIREWALL_UNIT="${NAME}-firewall"
 INSTALLED_SKILLS="${HOME}/.claude/skills"
 QUEUE_CONFIG="${AGENTS_COUNCIL_CONFIG:-${HOME}/.claude/agents-council/config.json}"
@@ -191,19 +198,21 @@ migrate() {
 
 install_hub() {
 	command -v docker &>/dev/null || {
-		warn "skills: docker not found; skipped the Agent Orchestrator."
+		warn "skills: docker not found; skipped the Orchestrator."
 		return 0
 	}
 	local port
 	port="$(port_of "${REPO_ROOT}/orchestrator/.env")"
-	log "skills: starting the Agent Orchestrator on http://localhost:${port}/"
+	log "skills: starting the Orchestrator on http://localhost:${port}/"
 	rm -rf "${HUB}"
 	mkdir -p "${HUB}" "${STATE}" "${APPROVALS}" "${COUNCIL}" "${HOME}/.claude/projects" "${TREE_DIR}" "${UNITS}" "${APPROVERS}" "${KEPT}/resources"
 	chmod 700 "${APPROVERS}"
 	cp -a "${REPO_ROOT}/orchestrator/." "${HUB}/"
+	# client/legacy.py links to the kvb-skill-cleanup script, which the hub must carry as a file; --remove-destination drops the copied link first, so cp never writes through it
+	cp -L --remove-destination --preserve=mode,timestamps "${REPO_ROOT}/orchestrator/client/legacy.py" "${HUB}/client/legacy.py"
 	# Python loads a cached .pyc whose header matches the source mtime and size, and cp -a keeps the mtime: one planted in the sandbox-writable tree would run on the host
 	find -H "${HUB}" \( -name __pycache__ -o -name '*.py[co]' \) -prune -exec rm -rf {} +
-	chmod +x "${HUB}/client/permission_hook.py" "${HUB}/client/runner.py" "${HUB}/client/approval.py" "${HUB}/client/cleanup.py" "${HUB}/client/offices.py" "${HUB}/client/sessions.py" "${HUB}/client/resources.py" "${HUB}/client/settings_writer.py" "${HUB}/client/skills_index.py"
+	chmod +x "${HUB}/client/permission_hook.py" "${HUB}/client/runner.py" "${HUB}/client/askpass.sh" "${HUB}/client/approval.py" "${HUB}/client/cleanup.py" "${HUB}/client/offices.py" "${HUB}/client/sessions.py" "${HUB}/client/resources.py" "${HUB}/client/github.py" "${HUB}/client/openproject.py" "${HUB}/client/matrix.py" "${HUB}/client/avatars.py" "${HUB}/client/settings_writer.py" "${HUB}/client/skills_index.py"
 	log "skills: the PermissionRequest hook client is ${HUB}/client/permission_hook.py"
 	log "skills: approvals need a pinned passkey: settings, 'Passkey registrieren', then 'make orchestrator-pin CREDENTIAL=<blob>'; until then every executor refuses"
 	mkdir -p "$(dirname -- "${QUEUE_CONFIG}")"
@@ -211,10 +220,10 @@ install_hub() {
 		"$(id -u)" "$(id -g)" "${STATE}" "${COUNCIL}" "${HOME}/.claude/skills" "${HOME}/.claude/projects" "${TREE_DIR}" "${UNITS}" "${APPROVERS}" "${KEPT}" "$(dirname -- "${QUEUE_CONFIG}")" "$(basename -- "${QUEUE_CONFIG}")" >>"${HUB}/.env"
 	if ! docker compose --file "${HUB}/compose.yml" build; then
 		docker compose --file "${HUB}/compose.yml" stop || true
-		warn "skills: building the Agent Orchestrator failed; it stays down until 'bash scripts/orchestrator.sh install' succeeds."
+		warn "skills: building the Orchestrator failed; it stays down until 'bash scripts/orchestrator.sh install' succeeds."
 		return 1
 	elif ! docker compose --file "${HUB}/compose.yml" up -d; then
-		warn "skills: docker compose failed; the Agent Orchestrator stays down until 'make orchestrator-install' succeeds."
+		warn "skills: docker compose failed; the Orchestrator stays down until 'make orchestrator-install' succeeds."
 	fi
 	if ! command -v claude &>/dev/null; then
 		warn "skills: claude not found; skipped registering the ${NAME} MCP server."
@@ -280,7 +289,7 @@ tree_timer() {
 	systemctl --user daemon-reload
 	systemctl --user enable --now "${TREE_UNIT}.timer" "${CLEANUP_UNIT}.path"
 	systemctl --user restart "${TREE_UNIT}.timer"
-	log "skills: ${TREE_UNIT}.timer writes ${TREE_DIR}/branch-tree.json a minute after each run while the Agent Orchestrator page polls"
+	log "skills: ${TREE_UNIT}.timer writes ${TREE_DIR}/branch-tree.json a minute after each run while the Orchestrator page polls"
 	log "skills: ${CLEANUP_UNIT}.path deletes the merged branches the operator signs in the Artifacts Tree, locally only"
 }
 
@@ -293,7 +302,7 @@ sessions_timer() {
 	systemctl --user daemon-reload
 	systemctl --user enable --now "${SESSIONS_UNIT}.timer"
 	systemctl --user restart "${SESSIONS_UNIT}.timer"
-	log "skills: ${SESSIONS_UNIT}.timer writes ${STATE}/agent-sessions.json every 30 seconds while the Agent Orchestrator page polls and the sessions changed"
+	log "skills: ${SESSIONS_UNIT}.timer writes ${STATE}/agent-sessions.json every 30 seconds while the Orchestrator page polls and the sessions changed"
 }
 
 resources_timer() {
@@ -308,6 +317,42 @@ resources_timer() {
 	systemctl --user restart "${RESOURCES_UNIT}.timer"
 	systemctl --user restart "${TOKENS_UNIT}.timer"
 	log "skills: ${RESOURCES_UNIT}.timer samples the host into ${KEPT}/resources every minute, ${TOKENS_UNIT}.timer counts the transcripts' tokens every 10 minutes"
+}
+
+github_timer() {
+	if ! has_systemd; then
+		warn "skills: no systemd user session; the GitHub inbox stays empty."
+		return 0
+	fi
+	cp -f "${HUB}/systemd/${GITHUB_UNIT}.service" "${HUB}/systemd/${GITHUB_UNIT}.timer" "${UNITS}/"
+	systemctl --user daemon-reload
+	systemctl --user enable --now "${GITHUB_UNIT}.timer"
+	systemctl --user restart "${GITHUB_UNIT}.timer"
+	log "skills: ${GITHUB_UNIT}.timer samples GitHub through the operator's gh login into ${KEPT}/github every 5 minutes"
+}
+
+people_timers() {
+	if ! has_systemd; then
+		warn "skills: no systemd user session; Matrix messages wait and people show generated faces."
+		return 0
+	fi
+	cp -f "${HUB}/systemd/${MATRIX_UNIT}.service" "${HUB}/systemd/${MATRIX_UNIT}.timer" "${HUB}/systemd/${AVATARS_UNIT}.service" "${HUB}/systemd/${AVATARS_UNIT}.timer" "${UNITS}/"
+	systemctl --user daemon-reload
+	systemctl --user enable --now "${MATRIX_UNIT}.timer" "${AVATARS_UNIT}.timer"
+	systemctl --user restart "${MATRIX_UNIT}.timer" "${AVATARS_UNIT}.timer"
+	log "skills: ${MATRIX_UNIT}.timer sends signed Matrix messages and syncs replies every 30 seconds with the keyring token (secret-tool lookup service kvb-orchestrator account matrix); ${AVATARS_UNIT}.timer keeps the people's GitHub pictures in ${KEPT}/people"
+}
+
+openproject_timer() {
+	if ! has_systemd; then
+		warn "skills: no systemd user session; the OpenProject source stays empty."
+		return 0
+	fi
+	cp -f "${HUB}/systemd/${OPENPROJECT_UNIT}.service" "${HUB}/systemd/${OPENPROJECT_UNIT}.timer" "${UNITS}/"
+	systemctl --user daemon-reload
+	systemctl --user enable --now "${OPENPROJECT_UNIT}.timer"
+	systemctl --user restart "${OPENPROJECT_UNIT}.timer"
+	log "skills: ${OPENPROJECT_UNIT}.timer reads the ticked OpenProject projects and boards with the keyring's API token into ${KEPT}/openproject every 5 minutes"
 }
 
 firewall_unit() {
@@ -354,11 +399,15 @@ install_all() {
 	tree_timer
 	sessions_timer
 	resources_timer
+	github_timer
+	openproject_timer
+	people_timers
 	firewall_unit
 	offices_unit
+	runner_unit
 	if ((TOOK_RUNNER)) || runner_enabled; then runner || true; fi
 	if ((TOOK_HOOK)); then
-		if [[ -f "${HUB}/client/permission_hook.py" ]]; then hook; else warn "skills: run 'make orchestrator-hook' once the Agent Orchestrator is installed"; fi
+		if [[ -f "${HUB}/client/permission_hook.py" ]]; then hook; else warn "skills: run 'make orchestrator-hook' once the Orchestrator is installed"; fi
 	fi
 	return "${hub}"
 }
@@ -369,16 +418,17 @@ stop_all() {
 		docker compose --file "${HUB}/compose.yml" stop || return 1
 	fi
 	if has_systemd; then
-		systemctl --user stop "${RUNNER}" "${OFFICES_UNIT}.path" "${OFFICES_UNIT}.service" "${RESOURCES_UNIT}.timer" "${RESOURCES_UNIT}.service" "${TOKENS_UNIT}.timer" "${TOKENS_UNIT}.service" &>/dev/null || true
+		arm_runner
+		systemctl --user stop "${RUNNER}" "${OFFICES_UNIT}.path" "${OFFICES_UNIT}.service" "${RESOURCES_UNIT}.timer" "${RESOURCES_UNIT}.service" "${TOKENS_UNIT}.timer" "${TOKENS_UNIT}.service" "${GITHUB_UNIT}.timer" "${GITHUB_UNIT}.service" "${OPENPROJECT_UNIT}.timer" "${OPENPROJECT_UNIT}.service" "${MATRIX_UNIT}.timer" "${MATRIX_UNIT}.service" "${AVATARS_UNIT}.timer" "${AVATARS_UNIT}.service" &>/dev/null || true
 	fi
 }
 
 start_all() {
 	if [[ -f "${HUB}/compose.yml" ]] && command -v docker &>/dev/null; then
-		docker compose --file "${HUB}/compose.yml" start || warn "skills: starting the Agent Orchestrator failed"
+		docker compose --file "${HUB}/compose.yml" start || warn "skills: starting the Orchestrator failed"
 	fi
 	if has_systemd; then
-		for unit in "${OFFICES_UNIT}.path" "${RESOURCES_UNIT}.timer" "${TOKENS_UNIT}.timer" "${RUNNER}"; do
+		for unit in "${OFFICES_UNIT}.path" "${RESOURCES_UNIT}.timer" "${TOKENS_UNIT}.timer" "${GITHUB_UNIT}.timer" "${OPENPROJECT_UNIT}.timer" "${MATRIX_UNIT}.timer" "${AVATARS_UNIT}.timer" "${RUNNER}"; do
 			if [[ "$(systemctl --user is-enabled "${unit}" 2>/dev/null || true)" == "enabled" ]]; then systemctl --user start "${unit}" || true; fi
 		done
 	fi
@@ -386,6 +436,25 @@ start_all() {
 
 runner_enabled() {
 	has_systemd && [[ "$(systemctl --user is-enabled "${RUNNER}" 2>/dev/null || true)" == "enabled" ]]
+}
+
+# A stop issued from inside the runner's own job, a hub row running the
+# install, kills the caller before any later start runs; this transient timer
+# lives outside the runner and starts it again.
+arm_runner() {
+	runner_enabled || return 0
+	if systemd-run --user --on-active="${REARM_SECONDS}" --collect --quiet systemctl --user start "${RUNNER}"; then
+		log "skills: armed a start of ${RUNNER} in ${REARM_SECONDS} s"
+	else
+		warn "skills: arming the start of ${RUNNER} failed; run make orchestrator-runner if it stays down"
+	fi
+}
+
+runner_unit() {
+	has_systemd || return 0
+	[[ -f "${HUB}/systemd/${RUNNER}" ]] || return 0
+	cp -f "${HUB}/systemd/${RUNNER}" "${UNITS}/"
+	systemctl --user daemon-reload
 }
 
 idle() {
@@ -423,11 +492,10 @@ runner() {
 		warn "skills: ${INSTALLED_SKILLS} holds other council.py, nofollow.py, councilroot.py, rasci.py, operator.py or radio.py than this tree; run 'make install' to enable ${RUNNER}."
 		return 1
 	fi
-	cp -f "${HUB}/systemd/${RUNNER}" "${UNITS}/"
-	systemctl --user daemon-reload
+	runner_unit
 	systemctl --user enable "${RUNNER}"
 	systemctl --user restart "${RUNNER}"
-	log "skills: the runner service runs the operator commands approved in the Agent Orchestrator ($(systemctl --user is-active "${RUNNER}"))"
+	log "skills: the runner service runs the operator commands approved in the Orchestrator ($(systemctl --user is-active "${RUNNER}"))"
 }
 
 check_keys() {

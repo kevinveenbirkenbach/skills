@@ -52,7 +52,7 @@ elif tool == "systemctl":
     elif verb == "disable":
         state["enabled"] = [name for name in state["enabled"] if name != unit]
     elif verb == "enable":
-        state["enabled"] = sorted({*state["enabled"], unit})
+        state["enabled"] = sorted({*state["enabled"], *(name for name in args[2:] if not name.startswith("-"))})
     elif verb == "is-active":
         print("active" if unit in state["enabled"] else "inactive")
         code = 0 if unit in state["enabled"] else 3
@@ -85,7 +85,7 @@ class TestOrchestratorMigration(unittest.TestCase):
         stubs.mkdir()
         (stubs / "stub").write_text(STUB, encoding="utf-8")
         (stubs / "stub").chmod(0o755)
-        for tool in ("docker", "claude", "systemctl"):
+        for tool in ("docker", "claude", "systemctl", "systemd-run"):
             (stubs / tool).symlink_to("stub")
         self.state = self.root / "stub.json"
         self.state.write_text(json.dumps({"calls": [], "images": [f"{OLD}:local"], "mcp": {OLD: "http://127.0.0.1:8737/mcp"}, "enabled": [f"{OLD}-runner.service"]}), encoding="utf-8")
@@ -141,7 +141,7 @@ class TestOrchestratorMigration(unittest.TestCase):
         self.assertIn(f"{share / NEW}/client/permission_hook.py", stops[1]["hooks"][0]["command"])
         self.assertEqual(settings.stat().st_mode & 0o777, 0o640)
         self.assertIn(f"{OLD}/client", (self.home / ".claude" / f"settings.json.before-{NEW}-migration").read_text(encoding="utf-8"))
-        self.assertEqual((first["images"], first["mcp"], first["enabled"]), ([f"{NEW}:local"], {NEW: "http://127.0.0.1:8737/mcp"}, [f"{NEW}-firewall.path", f"{NEW}-firewall.timer", f"{NEW}-offices.path", f"{NEW}-resources.timer", f"{NEW}-runner.service", f"{NEW}-sessions.timer", f"{NEW}-tokens.timer"]))
+        self.assertEqual((first["images"], first["mcp"], first["enabled"]), ([f"{NEW}:local"], {NEW: "http://127.0.0.1:8737/mcp"}, [f"{NEW}-avatars.timer", f"{NEW}-firewall.path", f"{NEW}-firewall.timer", f"{NEW}-github.timer", f"{NEW}-matrix.timer", f"{NEW}-offices.path", f"{NEW}-openproject.timer", f"{NEW}-resources.timer", f"{NEW}-runner.service", f"{NEW}-sessions.timer", f"{NEW}-tokens.timer"]))
         self.assertIn(["docker", "compose", "--file", str(share / OLD / "compose.yml"), "down", "--remove-orphans"], first["calls"])
 
         before = snapshot(self.home)
@@ -167,7 +167,7 @@ class TestOrchestratorMigration(unittest.TestCase):
         self.state.write_text(json.dumps({**first, "calls": [], "fail_build": True}), encoding="utf-8")
         done = subprocess.run(["bash", str(SCRIPT), "install"], env=self.env, capture_output=True, text=True, timeout=120, check=False)
         self.assertEqual(done.returncode, 1, done.stderr)
-        self.assertIn("building the Agent Orchestrator failed; it stays down until 'bash scripts/orchestrator.sh install' succeeds", done.stderr)
+        self.assertIn("building the Orchestrator failed; it stays down until 'bash scripts/orchestrator.sh install' succeeds", done.stderr)
         after = json.loads(self.state.read_text(encoding="utf-8"))
         self.assertEqual([call[4:] for call in after["calls"] if call[:4] == ["docker", "compose", "--file", hub]], [["build"], ["stop"]])
         self.assertIn(f"{NEW}-resources.timer", after["enabled"])
@@ -217,7 +217,7 @@ class TestOrchestratorMigration(unittest.TestCase):
                 self.assertNotIn(runner, json.loads(self.state.read_text(encoding="utf-8"))["enabled"])
                 installed.write_text(kept, encoding="utf-8")
 
-    def test_install_refreshes_and_restarts_only_an_enabled_runner_unit(self):
+    def test_install_rewrites_the_runner_unit_always_and_restarts_only_an_enabled_runner(self):
         units = self.home / ".config" / "systemd" / "user"
         (units / "default.target.wants" / f"{OLD}-runner.service").unlink()
         (units / f"{OLD}-runner.service").unlink()
@@ -229,8 +229,23 @@ class TestOrchestratorMigration(unittest.TestCase):
                 state = json.loads(self.state.read_text(encoding="utf-8"))
                 self.state.write_text(json.dumps({**state, "calls": [], "enabled": [f"{NEW}-runner.service"] if enabled else []}), encoding="utf-8")
                 calls = self.install()["calls"]
-                self.assertEqual((units / f"{NEW}-runner.service").read_text(encoding="utf-8") == shipped, enabled)
+                self.assertEqual((units / f"{NEW}-runner.service").read_text(encoding="utf-8"), shipped)
                 self.assertEqual(restart in calls, enabled)
+
+    def test_stop_arms_a_start_of_an_enabled_runner_before_it_stops_the_runner(self):
+        runner = f"{NEW}-runner.service"
+        armed = ["systemd-run", "--user", "--on-active=10", "--collect", "--quiet", "systemctl", "--user", "start", runner]
+        for enabled in (True, False):
+            with self.subTest(enabled=enabled):
+                state = json.loads(self.state.read_text(encoding="utf-8"))
+                self.state.write_text(json.dumps({**state, "calls": [], "enabled": [runner] if enabled else []}), encoding="utf-8")
+                done = subprocess.run(["bash", str(SCRIPT), "stop"], env=self.env, capture_output=True, text=True, timeout=120, check=False)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                calls = json.loads(self.state.read_text(encoding="utf-8"))["calls"]
+                stop = next(index for index, call in enumerate(calls) if call[:3] == ["systemctl", "--user", "stop"] and runner in call)
+                self.assertEqual(armed in calls, enabled, calls)
+                if enabled:
+                    self.assertLess(calls.index(armed), stop, calls)
 
     def test_a_hub_row_the_runner_runs_makes_idle_stop_install_and_runner_refuse_before_any_call(self):
         marker = self.home / ".local" / "state" / NEW / "runner-job.json"
@@ -272,6 +287,20 @@ class TestOrchestratorMigration(unittest.TestCase):
         hub = self.home / ".local" / "share" / NEW
         self.assertEqual(sorted(path for path in hub.rglob("*") if path.name == "__pycache__" or path.suffix in (".pyc", ".pyo")), [])
         self.assertTrue((hub / "client" / "permission_hook.py").is_file())
+
+    def test_install_carries_legacy_py_as_a_file_and_every_other_link_as_a_link(self):
+        secret = self.root / "outside-secret.txt"
+        secret.write_text("outside secret\n", encoding="utf-8")
+        planted = REPO_ROOT / "orchestrator" / "client" / "planted_link_probe.py"
+        planted.symlink_to(secret)
+        self.addCleanup(planted.unlink, True)
+        self.install()
+        hub = self.home / ".local" / "share" / NEW / "client"
+        self.assertTrue((hub / "planted_link_probe.py").is_symlink())
+        self.assertEqual(os.readlink(hub / "planted_link_probe.py"), str(secret))
+        self.assertFalse((hub / "legacy.py").is_symlink())
+        self.assertEqual((hub / "legacy.py").read_bytes(), (REPO_ROOT / "skills" / "kvb-skill-cleanup" / "scripts" / "legacy.py").read_bytes())
+        self.assertTrue((REPO_ROOT / "orchestrator" / "client" / "legacy.py").is_symlink())
 
     def test_old_names_live_only_in_the_migration(self):
         done = subprocess.run(["git", "grep", "-niE", "kvb[-_]hub", "--", ".", ":!docs/requirements", f":!{Path(__file__).relative_to(REPO_ROOT)}"], cwd=REPO_ROOT, capture_output=True, text=True, check=False)

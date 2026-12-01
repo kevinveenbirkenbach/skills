@@ -1,5 +1,5 @@
 [Unit]
-Description=Agent Orchestrator sessions 30 seconds after its last run
+Description=Orchestrator sessions 30 seconds after its last run
 
 [Timer]
 OnActiveSec=5s

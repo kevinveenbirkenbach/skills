@@ -78,7 +78,7 @@ if [[ "${TARGET}" == "${HOME}" ]]; then
 	fi
 	if ! bash "${REPO_ROOT}/scripts/orchestrator.sh" stop; then
 		resume_units
-		warn "skills: install refused before copying anything: the Agent Orchestrator did not stop."
+		warn "skills: install refused before copying anything: the Orchestrator did not stop."
 		exit 1
 	fi
 	moved=0
@@ -164,12 +164,12 @@ if [[ "${TARGET}" == "${HOME}" ]]; then
 	fi
 	if command -v docker &>/dev/null; then
 		if ! bash "${REPO_ROOT}/scripts/orchestrator.sh" install; then
-			warn "skills: the Agent Orchestrator is down or partly installed; run 'bash scripts/orchestrator.sh install' once the reasons above are gone."
+			warn "skills: the Orchestrator is down or partly installed; run 'bash scripts/orchestrator.sh install' once the reasons above are gone."
 			status=1
 		fi
 		bash "${REPO_ROOT}/scripts/orchestrator.sh" runner || true
 	else
-		warn "skills: docker not found; skipped the Agent Orchestrator."
+		warn "skills: docker not found; skipped the Orchestrator."
 	fi
 	if ! bash "${REPO_ROOT}/scripts/tokeneconomizer.sh" "${REPO_ROOT}/plugins-lock.json" "${HOME}/Repositories/github.com/microsoft/TokenEconomizer"; then
 		warn "skills: TokenEconomizer is not installed on its pin (see above); make install again once that is fixed."
@@ -225,21 +225,21 @@ if [[ "${TARGET}" == "${HOME}" ]]; then
 	if command -v lizard &>/dev/null; then
 		log "skills: lizard is installed"
 	elif ! command -v pipx &>/dev/null; then
-		warn "skills: pipx not found; install lizard with 'pipx install ${lizard_pin}'. Until then principles.py skips its complexity hits."
+		warn "skills: pipx not found; install lizard with 'pipx install ${lizard_pin}'. Until then principles.py fails on every change it would read."
 	elif pipx install "${lizard_pin}"; then
 		log "skills: installed ${lizard_pin} for the principles.py complexity hits"
 	else
-		warn "skills: the lizard install failed; principles.py skips its complexity hits."
+		warn "skills: the lizard install failed; principles.py fails on every change it would read."
 	fi
 	jscpd_pin="jscpd@5.4.2"
 	if command -v jscpd &>/dev/null; then
 		log "skills: jscpd is installed"
 	elif ! command -v npm &>/dev/null; then
-		warn "skills: npm not found; install jscpd with 'npm install --global --prefix ~/.local ${jscpd_pin}'. Until then principles.py skips its clone hits."
+		warn "skills: npm not found; install jscpd with 'npm install --global --prefix ~/.local ${jscpd_pin}'. Until then principles.py fails on every change."
 	elif npm install --global --prefix "${HOME}/.local" "${jscpd_pin}"; then
 		log "skills: installed ${jscpd_pin} into ~/.local/bin for the principles.py clone hits"
 	else
-		warn "skills: the jscpd install failed; principles.py skips its clone hits."
+		warn "skills: the jscpd install failed; principles.py fails on every change."
 	fi
 fi
 

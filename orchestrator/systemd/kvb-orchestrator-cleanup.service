@@ -1,5 +1,5 @@
 [Unit]
-Description=Agent Orchestrator cleanup: verify the operator signature, then delete exactly the signed merged branches locally through pkgmgr
+Description=Orchestrator cleanup: verify the operator signature, then delete exactly the signed merged branches locally through pkgmgr
 
 [Service]
 Type=oneshot

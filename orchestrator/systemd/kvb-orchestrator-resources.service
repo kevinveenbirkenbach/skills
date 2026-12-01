@@ -1,5 +1,5 @@
 [Unit]
-Description=Agent Orchestrator resources: disks, CPU, RAM, swap, load, GPU and the queue, into the files the orchestrator reads
+Description=Orchestrator resources: disks, CPU, RAM, swap, load, GPU and the queue, into the files the orchestrator reads
 
 [Service]
 Type=oneshot
