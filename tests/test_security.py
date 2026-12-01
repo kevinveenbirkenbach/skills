@@ -20,7 +20,7 @@ SECURITY = REPO_ROOT / "skills" / "kvb-check-security" / "scripts" / "security.p
 GIT_DIR = os.path.dirname(shutil.which("git"))
 PLACEHOLDER = "placeholder-value-never-shown"
 FAKE = """#!{shebang}
-import json, os, pathlib, subprocess, sys, time
+import json, os, pathlib, re, subprocess, sys, time
 args = sys.argv[1:]
 pathlib.Path(__file__).with_name("argv.json").write_text(json.dumps(args))
 pathlib.Path(__file__).with_name("home.txt").write_text(os.environ["HOME"])
@@ -54,6 +54,9 @@ for path in sorted(p for p in target.rglob("*") if p.is_file()):
                 }})
         if "MARK-FILE" in text:
             findings.append({{"severity": "MEDIUM", "rule_id": "FAKE-FILE", "file": str(path), "line": None}})
+        for rule, severity, pattern in json.loads(os.environ.get("FAKE_MEDUSA_RULES", "[]")):
+            if re.search(pattern, text, re.IGNORECASE | re.MULTILINE):
+                findings.append({{"severity": severity, "rule_id": rule, "file": str(path), "line": number}})
 if not taken:
     print("No files found to scan")
     sys.exit(0)
@@ -86,6 +89,13 @@ class MedusaParallelScanner:
         ai_context_dir_names: Set[str] = {{".claude"}}
 """
 HAND = "review trust boundaries, secrets and injection in the diff by hand, then pass --security '~<n>' to kvb-check-score"
+MEDUSA_RULES = json.dumps([
+    ["MEDUSA-MM-SCAN-058", "CRITICAL", "PLA|parameter.*learning.*attack.*adversar.*image"],
+    [
+        "MEDUSA-WM-SCAN-354", "MEDIUM",
+        "(?i)(?:ELS|equidistant.letter|equidistant_letter).{0,40}(?:watermark|code|remov|bypass|forge)",
+    ],
+])
 
 
 def gone(pid: int, wait: float = 5.0) -> bool:
@@ -131,6 +141,26 @@ class TestScanWorkers(unittest.TestCase):
         cpuinfo = "".join(block.format(n=n, socket=n // 4, core=n % 2) for n in range(8))
         self.assertEqual(security.physical_cores(cpuinfo), 4)
         self.assertEqual(security.physical_cores(""), os.cpu_count())
+
+
+class TestWaived(unittest.TestCase):
+    def test_a_listed_rule_is_waived_only_where_its_word_sits_inside_a_longer_word(self):
+        waived = security_module().waived
+        cases = (
+            ("MEDUSA-MM-SCAN-058", 'text = raw.decode(errors="replace")', True),
+            ("MEDUSA-MM-SCAN-058", "replay(plan, place)", True),
+            ("MEDUSA-MM-SCAN-058", 'attack = "PLA"', False),
+            ("MEDUSA-MM-SCAN-058", "PLA.replace(x)", False),
+            ("MEDUSA-MM-SCAN-058", "parameter learning attack adversarial image", False),
+            ("MEDUSA-WM-SCAN-354", "x if y else code()", True),
+            ("MEDUSA-WM-SCAN-354", "strip the ELS watermark", False),
+            ("MEDUSA-WM-SCAN-354", "equidistant letter watermark", False),
+            ("FAKE-CRITICAL", 'errors="replace"', False),
+            ("MEDUSA-MM-SCAN-058", None, False),
+        )
+        for rule, text, expected in cases:
+            with self.subTest(rule=rule, text=text):
+                self.assertIs(waived(rule, text), expected)
 
 
 class TestSecurity(unittest.TestCase):
@@ -346,6 +376,40 @@ class TestSecurity(unittest.TestCase):
         self.assertIn("accepted FAKE-HIGH, FAKE-LOW app.py", result.stdout)
         result = self.scan(env=self.env)
         self.assertEqual(result.stdout, "🛡️ security 100 % critical 0 (medusa: 0 findings, 2 accepted in 1 file)\n")
+
+    def test_a_waived_rule_word_inside_a_longer_word_scores_100_without_an_accept_row(self):
+        env = {**self.env, "FAKE_MEDUSA_RULES": MEDUSA_RULES}
+        self.write("app.py", 'text = raw.decode(errors="replace")\nvalue = x if y else code()\n')
+        result = self.scan(env=env)
+        self.assertEqual(
+            (result.stdout, result.returncode), ("🛡️ security 100 % critical 0 (medusa: 0 findings in 1 file)\n", 0)
+        )
+        self.assertFalse((self.base / "council" / "security-accepted.jsonl").exists())
+
+    def test_a_waived_rule_still_counts_its_whole_word_and_its_other_patterns(self):
+        env = {**self.env, "FAKE_MEDUSA_RULES": MEDUSA_RULES}
+        self.write("app.py", 'attack = "PLA"\nstrip = "ELS watermark"\nx = "parameter learning attack adversarial image"\n')
+        result = self.scan("--json", env=env)
+        found = json.loads(result.stdout)
+        self.assertEqual(
+            [(f["rule"], f["line"]) for f in found["findings"]],
+            [("MEDUSA-MM-SCAN-058", 1), ("MEDUSA-MM-SCAN-058", 3), ("MEDUSA-WM-SCAN-354", 2)],
+        )
+        self.assertEqual((found["security"], found["critical"], result.returncode), (0, 2, 1))
+
+    def test_accept_rows_still_remove_findings_of_a_waived_rule(self):
+        env = {**self.env, "FAKE_MEDUSA_RULES": MEDUSA_RULES}
+        lines = ('attack = "PLA"', 'strip = "ELS watermark"', 'text = raw.decode(errors="replace")')
+        self.write("app.py", "".join(f"{line}\n" for line in lines))
+        for rule, number in (("MEDUSA-MM-SCAN-058", 1), ("MEDUSA-WM-SCAN-354", 2), ("MEDUSA-MM-SCAN-058", 3)):
+            sha1 = hashlib.sha1(lines[number - 1].encode()).hexdigest()
+            row = self.accept("--rule", rule, "--path", "app.py", "--sha1", sha1, "--line", str(number), "--reason", "fixture")
+            self.assertEqual(row.returncode, 0, row.stderr)
+        result = self.scan(env=env)
+        self.assertEqual(
+            (result.stdout, result.returncode),
+            ("🛡️ security 100 % critical 0 (medusa: 0 findings, 2 accepted in 1 file)\n", 0),
+        )
 
     def test_mjs_and_cjs_files_medusa_skips_are_scanned_and_reported_at_their_repository_path(self):
         line = "run(request.query)  // MARK-HIGH"

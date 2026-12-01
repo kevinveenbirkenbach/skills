@@ -1,7 +1,8 @@
   const ctxMenu = {node: null, back: null, checks: []};
   const CTX_FIELDS = ["INPUT", "TEXTAREA", "SELECT"];
-  const CTX_ITEMS = '[role="menuitem"], [role="menuitemcheckbox"]';
+  const CTX_ITEMS = '[role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"]';
   const CTX_MATCH = ".graph.match, .match-hidden";
+  const CTX_LIMITS = "[data-limits-menu]";
   const CTX_GAP = 8;
   const CTX_MODIFIERS = ["Shift", "Control", "Alt", "Meta"];
   const CTX_OPENS = {task: "Open task", message: "Open message", artifact: "Open artifact"};
@@ -19,13 +20,25 @@
     return node.matches(Panels.HOSTS) ? Panels.targetOf(node) : null;
   }
 
+  const ctxAskOf = (node) => (node.matches('.match-card[data-kind="ask"]') && node.dataset.card.startsWith("ask:") ? node.dataset.card.slice("ask:".length) : null);
   const ctxPinEntry = (target) => (target.id && !target.refused ? Panels.lookup(target.kind, target.id, target.view) : null);
   const ctxEntryOf = (ref) => state.inbox.find((entry) => keyOf(entry) === ref) || null;
   const ctxArtifactOf = (id) => (tree.model ? tree.model.byId.get(id) || null : null);
 
+  /**
+   * @param node - the element marked with the task.
+   * @param id - the task slug.
+   * @returns the task's entries: on a stale board card (data-stale-actions, Prune.cardActions) Prune and Keep first,
+   * then Open task for a register task and Copy task id.
+   */
   function ctxTaskItems(node, id) {
     const known = state.tasks.some((row) => row.task === id);
-    return [...(known ? [{label: "Open task", hint: id, run: () => taskSheet(id)}] : []), ctxCopyItem("Copy task id", id)];
+    const stale = (node.getAttribute("data-stale-actions") || "").split(" ");
+    const actions = {
+      prune: {label: "Prune", hint: `${id}: set stopped at once, ${undoWords()}`, run: () => sweepTask(id)},
+      keep: {label: "Keep", hint: `${id}: rasci.py keep, the task stays open and leaves the stale count`, run: () => keepStale(id)},
+    };
+    return [...Prune.CARD_ACTIONS.filter((action) => stale.includes(action)).map((action) => actions[action]), ...(known ? [{label: "Open task", hint: id, run: () => taskSheet(id)}] : []), ctxCopyItem("Copy task id", id)];
   }
 
   function ctxAgentItems(node, key) {
@@ -83,6 +96,27 @@
     ];
   }
 
+  /**
+   * @param node - the row of a message the hub sent for the operator (data-sent, its ledger id).
+   * @param id - the ledger id.
+   * @returns Use again, which fills the composer with the message's text, channel and recipient and sends nothing;
+   * none for a message of a channel the composer does not offer.
+   */
+  function ctxSentItems(node, id) {
+    const message = state.messages.find((row) => row.id === id);
+    const entry = message ? sentOf(message) : null;
+    return entry && CHANNELS.some(([channel]) => channel === entry.channel) ? [{label: "Use again", hint: "fill the composer with its text, channel and recipient; nothing is sent", run: () => useAgain(entry, node)}] : [];
+  }
+
+  /**
+   * @param node - an answer chip of a cloud (data-answer).
+   * @param text - its answer.
+   * @returns Forget, which drops the answer from the store, every open cloud and the history.
+   */
+  function ctxAnswerItems(node, text) {
+    return [{label: "Forget", hint: "drop this answer from the cloud and the history of this browser", run: () => answerForget(node.getAttribute("data-answer-kind"), text)}];
+  }
+
   const CTX_KINDS = [
     {kind: "task", id: ctxAttr("data-task"), title: (id) => `Task ${id}`, items: ctxTaskItems},
     {kind: "agent", id: ctxAgentOf, title: (key) => nameOf(key), items: ctxAgentItems},
@@ -93,6 +127,9 @@
     {kind: "pick", id: ctxAttr("data-pick"), title: ctxPickTitle, items: ctxPickItems},
     {kind: "pin", id: ctxPinOf, title: (target) => (ctxPinEntry(target) || {title: "Home pin"}).title, items: ctxPinItems},
     {kind: "tile", id: (node) => (node.matches(".home-tile[data-pin]") ? node.dataset.pin : null), title: (key) => `Tile ${key}`, items: ctxTileItems},
+    {kind: "sent", id: ctxAttr("data-sent"), title: () => "Sent message", items: ctxSentItems},
+    {kind: "answer", id: ctxAttr("data-answer"), title: () => "Earlier answer", items: ctxAnswerItems},
+    {kind: "ask", id: ctxAskOf, title: () => "Ask card", items: (node, id) => [{label: ALLOW_TITLE, hint: "build a regex rule from this command and sign it", run: () => openAllowWizard(id)}]},
   ];
 
   /**
@@ -120,10 +157,15 @@
 
   /**
    * @param target - the element the menu is for.
-   * @returns [{scope, title, items}]: the element's own items, inside Match its Show filter, then the current tab's,
-   * then the general ones; empty sections left out.
+   * @returns [{scope, title, items}]: on the Hardware chart the sections of its Limits menu alone while the limits
+   * are loaded; else the element's own items, inside Match its Show filter, then the current tab's, then the general
+   * ones; empty sections left out.
    */
   function ctxSections(target) {
+    const limits = target.closest(CTX_LIMITS) ? limitMenuSections() : [];
+    if (limits.length) {
+      return limits;
+    }
     const found = ctxFound(target);
     const provided = found.flatMap((seen) => seen.entry.items(seen.node, seen.id).map((item) => ({...item, scope: seen.kind, id: seen.id})));
     const items = [...paletteItems(), ...provided];
@@ -155,14 +197,15 @@
   }
 
   /**
-   * @param item - {label, hint, run, face}; with checked, a function telling whether it is ticked now, it is a
-   * checkbox whose click keeps the menu open.
+   * @param item - {label, hint, run, face, key}; with checked, a function telling whether it is ticked now, it is a
+   * checkbox whose click keeps the menu open, a radio entry of its group with radio true; key, the id of its
+   * Shortcuts.TABLE entry, shows its keys right-aligned.
    * @returns the menu entry.
    */
   function ctxItem(item) {
     const check = typeof item.checked === "function";
-    const node = h("button", {type: "button", role: check ? "menuitemcheckbox" : "menuitem", tabindex: -1, class: "ctx-item", title: revealed(item.hint), ...(check ? {"aria-checked": String(item.checked())} : {}), on: {click: () => ctxRun(item)}}, check ? h("span", {class: "ctx-check", "aria-hidden": "true"}, icon("bi-check-lg")) : null,
-      item.face ? face(item.face, false) : null, h("span", {class: "ctx-label"}, revealed(item.label)), h("span", {class: "muted"}, revealed(item.hint)));
+    const node = h("button", {type: "button", role: check ? (item.radio ? "menuitemradio" : "menuitemcheckbox") : "menuitem", tabindex: -1, class: "ctx-item", title: revealed(item.hint), ...(check ? {"aria-checked": String(item.checked())} : {}), on: {click: () => ctxRun(item)}}, check ? h("span", {class: "ctx-check", "aria-hidden": "true"}, icon("bi-check-lg")) : null,
+      item.face ? face(item.face, false) : null, h("span", {class: "ctx-label"}, revealed(item.label)), h("span", {class: "muted"}, revealed(item.hint)), item.key ? h("kbd", {class: "ctx-key"}, Shortcuts.shown(item.key)) : null);
     if (check) {
       ctxMenu.checks.push([node, item]);
     }

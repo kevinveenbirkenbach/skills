@@ -26,7 +26,7 @@ from hub_support import (
 )
 from kvb_orchestrator import batches, ledger, payloads, scores, skill_scripts
 from kvb_orchestrator.errors import Conflict
-from kvb_orchestrator.jobs import UNRUNNABLE, blocked_kinds, blocked_reasons
+from kvb_orchestrator.jobs import UNRUNNABLE, blocked_kinds, blocked_reasons, cli_marks
 
 MATCH = REPO_ROOT / "skills" / "kvb-match" / "scripts" / "match.py"
 CLIENT = HUB / "client"
@@ -419,7 +419,44 @@ class TestCommandCards(MatchCase):
 
     def test_a_task_with_a_running_and_a_queued_job_is_stamped_running(self):
         jobs = [{"task": "operator/a", "status": "queued"}, {"task": "operator/a", "status": "running"}, {"task": "operator/a", "status": "queued"}, {"task": "operator/b", "status": "done"}]
-        self.assertEqual(blocked_kinds(jobs), {"operator/a": "running"})
+        self.assertEqual(blocked_kinds(jobs, {}), {"operator/a": "running"})
+
+    def test_cli_marks_merge_with_hub_jobs_and_a_running_one_wins(self):
+        marks = {"operator/a": {"state": "queued", "started": None}, "operator/c": {"state": "running", "started": None}, "operator/d": {"state": "queued", "started": None}}
+        jobs = [{"task": "operator/a", "status": "running"}, {"task": "operator/b", "status": "queued"}, {"task": "operator/c", "status": "queued"}]
+        self.assertEqual(blocked_kinds(jobs, marks), {"operator/a": "running", "operator/b": "queued", "operator/c": "running", "operator/d": "queued"})
+        register = {
+            "operator/a": {"status": "queued", "cli": {"state": "running", "pid": 1, "started": "2026-11-30T10:00:00+00:00", "host": "h"}},
+            "operator/done": {"status": "done", "cli": {"state": "running"}},
+            "operator/odd": {"status": "queued", "cli": {"state": "finished"}},
+            "work/a": {"status": "queued", "cli": {"state": "running"}},
+        }
+        self.assertEqual(cli_marks(register), {"operator/a": {"state": "running", "started": 1796032800.0}})
+
+    def test_a_row_marked_in_cli_is_a_greyed_stamped_card_its_release_refuses_until_the_mark_goes(self):
+        row = {"title": "true", "workdir": str(self.work), "description": "ship it", "check": "done", "roles": {"Skills": "A", "Operator": "R"}}
+        started = time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime(time.time() - 1800))
+        mark = {"state": "running", "pid": 4242, "started": started, "host": "desk"}
+        register = {"operator/pasted": {**row, "cli": mark}, "operator/held": {**row, "cli": {**mark, "state": "queued"}}, "operator/both": {**row, "cli": {**mark, "state": "queued"}}, "operator/free": row}
+        self.write_council({"rasci.json": register})
+        base = {"command": "true", "directory": str(self.work), "sha256": "0" * 64, "proof": None, "output": "", "finished": None, "dismissed": False, "code": None}
+        self.httpd.hub.jobs.add({**base, "task": "operator/both", "status": "running", "created_ts": time.time() - 60, "started": time.time() - 60})
+        cards = {card["ref"]: card for card in self.cards() if card["kind"] == "command"}
+        shown = {task: (card["blocked_kind"], card["blocked_by"]) for task, card in cards.items()}
+        self.assertEqual(shown, {"operator/pasted": ("running", "cli"), "operator/held": ("queued", "cli"), "operator/both": ("running", ""), "operator/free": ("", "")})
+        self.assertEqual(cards["operator/pasted"]["blocked"], "Running in CLI for 30 min, from operator.py run or a pasted command; its result closes the row.")
+        self.assertTrue(cards["operator/held"]["blocked"].startswith("Queued in CLI for 30 min"), cards["operator/held"])
+        self.assertTrue(cards["operator/both"]["blocked"].startswith("The hub runner runs it"), cards["operator/both"])
+        status, _, body = self.get("/api/state")
+        inbox = {item["id"]: item for item in json.loads(body)["inbox"] if item["kind"] == "operator"}
+        self.assertEqual((inbox["operator/pasted"]["runnable"], inbox["operator/pasted"]["deniable"]), (False, False))
+        entry = {"kind": "operator", "id": "operator/pasted", "verb": "approve", "label": "", "sha256": cards["operator/pasted"]["sha256"]}
+        status, _, answer = self.post_json("/api/sign", {"items": [entry]}, self.guard(self.host))
+        self.assertEqual(status, 409, answer)
+        self.write_council({"rasci.json": {**register, "operator/pasted": row}})
+        card = self.card("operator:operator/pasted")
+        self.assertEqual((card["blocked"], card["blocked_kind"], card["blocked_by"]), ("", "", ""))
+        self.assertEqual(self.post_json("/api/sign", {"items": [entry]}, self.guard(self.host))[0], 200)
 
     def test_every_open_row_operator_py_lists_shows_in_match_the_inbox_and_the_stream_with_its_reason(self):
         row = {"title": "true", "workdir": str(self.work), "description": "ship the release notes", "check": "done", "roles": {"Skills": "A", "Operator": "R"}}

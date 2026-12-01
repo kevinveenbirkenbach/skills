@@ -30,7 +30,7 @@
    */
   function runningToggle(count) {
     const words = `Running: ${count} cards a queue job, an agent or the hub works on now`;
-    return h("button", {type: "button", class: "btn small", id: "kanban-running", "aria-pressed": String(kanban.running), ...named("Running", `${words}, ${kanban.running ? "only these shown" : "every card shown"}`), on: {click: () => {
+    return h("button", {type: "button", class: "btn small", id: "kanban-running", "aria-pressed": String(kanban.running), ...keyAttrs("kanban-running", named("Running", `${words}, ${kanban.running ? "only these shown" : "every card shown"}`)), on: {click: () => {
       kanban.running = !kanban.running;
       taskView.sig = "";
       drawTasks();

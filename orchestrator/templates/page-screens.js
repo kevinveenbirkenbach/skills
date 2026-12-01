@@ -1,23 +1,24 @@
   const navButtons = new Map();
 
-  function tabButton(id, label, hint) {
+  function tabButton(id, label) {
     const own = id === "tasks";
     const badge = Object.hasOwn(state.badges, id) ? h(own ? "a" : "span", {class: "badge", hidden: true, href: own ? Nav.hashOf("match", null) : null}) : null;
-    const button = h("button", {type: "button", id: `tab-${id}`, class: "icon-only", "aria-controls": "main", ...named(label, hint ? `${label} (${hint})` : label), on: {click: () => go(id, null)}}, icon(Nav.ICONS[id]), own ? null : badge);
+    const button = h("button", {type: "button", id: `tab-${id}`, class: "icon-only", "aria-controls": "main", ...named(label, Shortcuts.hint(Shortcuts.goOf(id), label)), on: {click: () => go(id, null)}}, icon(Nav.ICONS[id]), own ? null : badge);
     navButtons.set(id, {button, badge});
     return own ? [button, badge] : button;
   }
 
-  document.getElementById("tabs").append(...Nav.TABS.map(([id, label], index) => h("div", {class: "tab-group"},
-    tabButton(id, label, `key ${index + 1}`),
-    Nav.SUBS[id] ? h("div", {class: "subtabs"}, Nav.SUBS[id].map(([sub, name]) => tabButton(sub, name, ""))) : null)));
+  document.getElementById("tabs").append(...Nav.TABS.map(([id, label]) => h("div", {class: "tab-group"},
+    tabButton(id, label),
+    Nav.SUBS[id] ? h("div", {class: "subtabs"}, Nav.SUBS[id].map(([sub, name]) => tabButton(sub, name))) : null)));
 
   function measure() {
     document.documentElement.style.setProperty("--head", `${document.getElementById("head").offsetHeight}px`);
   }
 
   function go(screen, view) {
-    const hash = Nav.hashOf(screen, view || ui.views[screen] || null);
+    const path = Nav.hashOf(screen, view || ui.views[screen] || null);
+    const hash = screen === "tasks" ? TaskQuery.hashWith(path, taskView.q) : path;
     if (window.location.hash === hash) {
       apply();
     } else {
@@ -36,6 +37,9 @@
     ui.screen = route.screen;
     if (route.view) {
       ui.views[route.screen] = route.view;
+    }
+    if (route.screen === "tasks" && Object.hasOwn(route, "q")) {
+      adoptTaskQuery(route.q);
     }
     const show = () => {
       render(true);
@@ -158,12 +162,17 @@
       banner.hidden = !silence;
       banner.replaceChildren(...(silence ? [h("p", {class: "text", title: alarm}, alarm), iconBtn("bi-x-octagon", "cancel", "btn small", () => confirmAct("clear-mayday", []), "cancel: end the mayday (radio.py clear)")] : []));
     }
+    const down = document.getElementById("runner-down");
+    if (down.hidden === Boolean(state.runner_down)) {
+      down.hidden = !state.runner_down;
+      down.replaceChildren(...(state.runner_down ? [h("p", {class: "text", title: RUNNER_DOWN}, RUNNER_DOWN)] : []));
+    }
     drawTitle();
     window.setTimeout(measure, 0);
   }
 
   function drawTitle() {
-    document.title = `${settings.channels.title && state.badges.tasks ? `(${state.badges.tasks}) ` : ""}Agent Orchestrator`;
+    document.title = `${settings.channels.title && state.badges.tasks ? `(${state.badges.tasks}) ` : ""}Orchestrator`;
   }
 
   function toggleLeitstand() {

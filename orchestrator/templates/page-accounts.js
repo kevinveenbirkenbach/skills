@@ -1,15 +1,25 @@
   const ACCOUNT_DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-  const ACCOUNT_COLUMNS = ["Provider", "Email", "Renewal", "Next reset", "Resubscribe", "Autorenew", "Since reset", "Today", "Total", "Remaining", ""];
-  const accountsView = {data: null, busy: false, body: null, toggle: null, held: new Map()};
+  const ACCOUNT_COLUMNS = [
+    ["active", "Active"], ["provider", "Provider"], ["email", "Email"], ["next", "Next reset"], ["resubscribe", "Resubscribe"], ["autorenew", "Autorenew"], ["limit", "Limit"],
+    ["since", "Since reset"], ["today", "Today"], ["total", "Total"], ["usage", null], ["note", "Note"], ["", ""],
+  ];
+  const ACCOUNT_SORTS = {
+    active: (row) => AccountState.RANK[row.state], provider: (row) => row.account.provider, email: (row) => row.account.email, next: (row) => row.next,
+    resubscribe: (row) => row.account.resubscribe || null, autorenew: (row) => Number(row.account.autorenew), limit: (row) => row.limit, since: (row) => row.used.since,
+    today: (row) => row.used.today, total: (row) => row.used.total, usage: (row) => row.bar.share, note: (row) => row.account.note || null,
+  };
+  const ACCOUNT_PAGE = "resources-accounts";
+  const ACCOUNT_TILE = "panel:resources-accounts";
+  const accountsView = {data: null, busy: false, body: null, toggle: null, show: null, chip: null, chipToggle: null, viewSwitch: null, held: new Map(), at: -Infinity, draft: null, sort: null};
   const momentText = (moment) => `${ACCOUNT_DAYS[moment.day]} ${moment.time}`;
 
   function accountsPanel() {
     const body = h("div", {class: "acc-body"});
     accountsView.body = body;
-    const add = iconBtn("bi-plus-lg", "Add account", "btn small soft", () => accountSheet(null), "Add account: provider, email, renewal and weekly reset; kept on this host only");
+    const add = iconBtn("bi-plus-lg", "Add account", "btn small soft", addAccountRow, "Add account: an empty row in the table to fill in place; kept on this host only");
     const panel = h("section", {class: "card res-panel res-accounts", "data-panel": "resources-accounts", "aria-label": "Accounts"},
       h("div", {class: "res-head", "data-legend-slot": ""}, h("span", {class: "res-title", title: "Accounts", "aria-label": "Accounts"}, icon("bi-person-badge")), h("span", {class: "acc-title"}, "Accounts"), h("span", {class: "spacer"}),
-        forecastToggle(), accountsExportMenu(), accountsImportButton(), add), body);
+        accountViewSwitch(), usageShowSwitch(), forecastToggle(), accountChipToggle(), accountsExportMenu(), accountsImportButton(), add), body);
     return {panel, body};
   }
 
@@ -45,6 +55,7 @@
       return;
     }
     accountsView.busy = true;
+    accountsView.at = nowSeconds();
     try {
       const response = await fetch("/api/accounts", {cache: "no-store"});
       if (response.ok) {
@@ -58,42 +69,112 @@
   }
 
   /**
-   * @param data - /api/accounts: {accounts, active, usage, calibrations}.
+   * @param data - /api/accounts: {accounts, active, usage, calibrations, estimates}.
    * @param now - epoch milliseconds.
-   * @returns the table rows: each account with its next reset, usage entry, usage and UsageBar.usage() bar (null
-   * without a limit), sorted by the next reset, then one unassigned row for the tokens of no stored account, when
-   * there are any.
+   * @returns the table rows: each account with its next reset, usage entry, usage, limit (its own, else the estimate
+   * of its calibration, else null), whether that limit is estimated, the elapsed week share in percent, its
+   * UsageBar.usage() bar and its computed AccountState.state() with the reason, in AccountState.order(), then one
+   * unassigned row for the tokens of no stored account, when there are any.
    */
   function accountRows(data, now) {
     const empty = {total: 0, hours: []};
+    const estimates = data.estimates || {};
     const rows = data.accounts.map((account) => {
       const entry = data.usage[account.email] || empty;
-      const bar = account.limit === null ? null : UsageBar.usage(account.limit, entry, data.calibrations[account.id], Resources.lastMoment(account.reset, now));
-      return {account, entry, bar, next: Resources.nextMoment(account.reset, now), used: Resources.accountUsage(entry, account.reset, now)};
+      const estimated = account.limit === null && Number.isFinite(estimates[account.id]);
+      const limit = account.limit !== null ? account.limit : estimated ? estimates[account.id] : null;
+      const last = Resources.lastMoment(account.reset, now);
+      const next = Resources.nextMoment(account.reset, now);
+      const bar = UsageBar.usage(limit, entry, data.calibrations[account.id], last);
+      const state = AccountState.state(account, bar.share, now);
+      return {account, entry, limit, estimated, week: UsageBar.weekShare(last, next, now), bar, next, used: Resources.accountUsage(entry, account.reset, now),
+        state, reason: AccountState.reason(account, state, bar.share, absolute.format(new Date(next)))};
     });
-    rows.sort((a, b) => a.next - b.next || a.account.email.localeCompare(b.account.email));
     const known = new Set(data.accounts.map((account) => account.email));
     const rest = Object.entries(data.usage).filter(([email]) => !known.has(email)).map(([, entry]) => entry);
     const unassigned = {total: rest.reduce((sum, entry) => sum + entry.total, 0), hours: rest.flatMap((entry) => entry.hours)};
-    return unassigned.total ? [...rows, {account: null, next: null, used: Resources.accountUsage(unassigned, null, now)}] : rows;
+    const ordered = AccountState.order(rows, data.active);
+    return unassigned.total ? [...ordered, {account: null, next: null, used: Resources.accountUsage(unassigned, null, now)}] : ordered;
   }
 
-  function accountRow(row, active, now) {
+  /**
+   * @param row - an accountRows() row.
+   * @param data - /api/accounts: active the resolved active email, pinned the pinned account id or null.
+   * @param now - epoch milliseconds.
+   * @returns the table row: the active one marked acc-active, the tint of AccountState.tint() in data-tint.
+   */
+  function accountRow(row, data, now) {
     const count = (value) => (value === null ? "–" : Resources.compact(value));
     if (row.account === null) {
-      return h("tr", {class: "acc-unassigned", "data-account": ""}, h("td", {colspan: 6}, "Unassigned: sessions the SessionStart hook mapped to no stored account"),
-        h("td", {}, "–"), h("td", {}, count(row.used.today)), h("td", {}, count(row.used.total)), h("td", {}, "–"), h("td", {}));
+      return h("tr", {class: "acc-unassigned", "data-account": ""}, h("td", {colspan: 7}, "Unassigned: sessions the SessionStart hook mapped to no stored account"),
+        h("td", {}, "–"), h("td", {}, count(row.used.today)), h("td", {}, count(row.used.total)), h("td", {}, "–"), h("td", {}), h("td", {}));
     }
     const {account} = row;
-    const remaining = row.bar === null ? null : Math.max(0, account.limit - row.bar.used);
-    const left = row.bar === null ? "No weekly limit set" : `Limit ${account.limit} minus the ${row.bar.calibrated ? "calibrated share and the tokens since" : "tokens since the last reset"}`;
-    const isActive = account.email === active;
-    return h("tr", {"data-account": account.id, ...(isActive ? {"data-active": ""} : {})},
-      h("td", {}, account.provider), h("td", {}, account.email, isActive ? h("span", {class: "pill", "data-tone": "ok", title: "The account Claude Code logged in with at the last session start"}, "active") : null),
-      h("td", {}, momentText(account.renewal)), h("td", {title: momentText(account.reset)}, absolute.format(new Date(row.next))), h("td", {}, account.resubscribe || "–"),
-      h("td", {}, account.autorenew ? "yes" : "no"), h("td", {}, count(row.used.since)), h("td", {}, count(row.used.today)), h("td", {}, count(row.used.total)),
-      h("td", {title: left}, h("div", {class: "acc-left"}, h("span", {}, count(remaining)), row.bar === null ? null : usageBar(row, now))),
-      h("td", {}, iconBtn("bi-pencil", `Edit ${account.email}`, "btn small ghost", () => accountSheet(account), "Edit or remove this account")));
+    const isActive = account.email === data.active;
+    const isPinned = account.id === data.pinned;
+    const classes = [isActive ? "acc-active" : "", row.state === "inactive" ? "acc-inactive" : ""].filter(Boolean).join(" ");
+    const why = isPinned ? "Pinned as the active account until it is unpinned" : "The account Claude Code logged in with at the last session start";
+    const pill = isActive ? h("span", {class: "pill", "data-tone": "ok", title: why}, isPinned ? "pinned" : "active") : null;
+    const limit = row.estimated ? `≈ ${Resources.compact(row.limit)}` : cellText(account, "limit", now);
+    const tone = AccountState.tint(row.bar.share, row.state);
+    return h("tr", {"data-account": account.id, "data-state": row.state, ...(isActive ? {"data-active": ""} : {}), ...(isPinned ? {"data-pinned": ""} : {}), ...(tone ? {"data-tint": tone} : {}), ...(classes ? {class: classes} : {})},
+      activeCell(row, isPinned), accountCell(account, "provider", cellText(account, "provider", now)), accountCell(account, "email", [account.email, pill]),
+      accountCell(account, "reset", cellText(account, "reset", now), `Weekly reset ${momentText(account.reset)}`), accountCell(account, "resubscribe", cellText(account, "resubscribe", now)),
+      autorenewCell(account), accountCell(account, "limit", limit, row.estimated ? `Weekly token limit: none stored, ${row.limit} estimated from the calibration` : ""),
+      h("td", {}, count(row.used.since)), h("td", {}, count(row.used.today)), h("td", {}, count(row.used.total)),
+      h("td", {title: usageBasis(row)}, h("div", {class: "acc-left"}, h("span", {"data-usage-value": ""}, usageValue(row)), usageBar(row, now))),
+      accountCell(account, "note", cellText(account, "note", now)), h("td", {}, removeAccountButton(account)));
+  }
+
+  /**
+   * @param rows - accountRows() in the default order.
+   * @returns the stored rows sorted by the column head picked (accountsView.sort), the default order without one,
+   * and the unassigned row last either way.
+   */
+  function sortedAccountRows(rows) {
+    const stored = rows.filter((row) => row.account !== null);
+    const rest = rows.filter((row) => row.account === null);
+    const sort = accountsView.sort;
+    return [...(sort ? AccountState.sortRows(stored, ACCOUNT_SORTS[sort.key], sort.dir) : stored), ...rest];
+  }
+
+  function accountHeads() {
+    const sort = accountsView.sort;
+    return ACCOUNT_COLUMNS.map(([key, name]) => {
+      const label = name === null ? (usageShowsUsed() ? "Used" : "Remaining") : name;
+      const dir = sort && sort.key === key ? sort.dir : null;
+      const extra = {...(key === "usage" ? {"data-usage-head": ""} : {}), ...(dir ? {"aria-sort": dir === "asc" ? "ascending" : "descending"} : {})};
+      if (key === "") {
+        return h("th", {scope: "col"}, "");
+      }
+      const flip = h("button", {type: "button", class: "acc-sort", "data-sort": key, title: `Sort by ${label}: a click ascending, a second descending, a third the default order`, on: {click: () => {
+        accountsView.sort = AccountState.nextSort(accountsView.sort, key);
+        drawAccounts();
+      }}}, label, dir ? h("span", {class: "acc-sort-dir", "aria-hidden": "true"}, dir === "asc" ? " ▲" : " ▼") : null);
+      return h("th", {scope: "col", ...extra}, flip);
+    });
+  }
+
+  const usageShowsUsed = () => settings.accounts.show === "used";
+
+  /**
+   * @param row - an accountRows() row of a stored account.
+   * @returns the Used or Remaining cell text as the switch picks it: the percent, and the tokens when a limit or its
+   * estimate is known.
+   */
+  function usageValue(row) {
+    const used = usageShowsUsed();
+    const share = used ? row.bar.share : Math.max(0, 100 - row.bar.share);
+    const tokens = row.bar.used === null ? null : used ? row.bar.used : Math.max(0, row.limit - row.bar.used);
+    return `${Math.round(share)} %${tokens === null ? "" : ` · ${Resources.compact(tokens)}`}`;
+  }
+
+  function usageBasis(row) {
+    const counted = row.bar.calibrated ? "the calibrated share plus the tokens since" : "the tokens since the last reset";
+    if (row.limit === null) {
+      return row.bar.calibrated ? "No weekly limit: the calibrated share holds until the tokens since the reset or a second calibration estimate one" : "No weekly limit: drag the bar to the share the provider shows";
+    }
+    return `${row.estimated ? `Limit ${row.limit} estimated from the calibration` : `Limit ${row.limit}`}: ${counted}`;
   }
 
   function accountsContent(data) {
@@ -102,26 +183,46 @@
     }
     const now = Date.now();
     const rows = accountRows(data, now);
-    if (!rows.length) {
+    const draft = accountsView.draft;
+    if (!rows.length && !draft) {
       return h("p", {class: "muted"}, "No account yet. Add one: it stays on this host, in the hub's state only.");
     }
+    if (settings.accounts.view === "calendar") {
+      return accountCalendar(rows, data, now);
+    }
     return h("div", {class: "acc-scroll"}, h("table", {class: "acc-table"},
-      h("thead", {}, h("tr", {}, ACCOUNT_COLUMNS.map((name) => h("th", {scope: "col"}, name)))),
-      h("tbody", {}, rows.map((row) => accountRow(row, data.active, now)))));
+      h("thead", {}, h("tr", {}, accountHeads())),
+      h("tbody", {}, draft ? draftRow(draft) : null, sortedAccountRows(rows).map((row) => accountRow(row, data, now)))));
+  }
+
+  /**
+   * @param node - the focused element inside the Accounts body, or null.
+   * @returns a selector that finds its twin after a redraw: the usage bar of its account, or the cell of its field
+   * in its account's row; null for anything else.
+   */
+  function accountFocusKey(node) {
+    if (!node) {
+      return null;
+    }
+    if (node.hasAttribute("data-usage")) {
+      return `[data-usage="${node.getAttribute("data-usage")}"]`;
+    }
+    const row = node.closest("tr[data-account]");
+    const cell = node.closest("[data-cell]");
+    return row && cell ? `tr[data-account="${row.getAttribute("data-account")}"] [data-cell="${cell.getAttribute("data-cell")}"]${node.tagName === "BUTTON" ? " button" : ""}` : null;
   }
 
   function drawAccounts() {
     const body = accountsView.body;
-    if (accountsView.toggle) {
-      accountsView.toggle.setAttribute("aria-pressed", String(settings.forecast));
-    }
+    drawAccountHead();
+    drawAccountChip();
     if (!body || !body.isConnected || accountsView.held.size) {
       return;
     }
     const active = document.activeElement;
-    const focused = active && body.contains(active) ? active.getAttribute("data-usage") : null;
-    body.replaceChildren(accountsContent(accountsView.data));
-    const again = focused ? body.querySelector(`[data-usage="${focused}"]`) : null;
+    const focused = active && body.contains(active) ? accountFocusKey(active) : null;
+    body.replaceChildren(accountColumnsShown(accountsContent(accountsView.data), ACCOUNT_PAGE));
+    const again = focused ? body.querySelector(focused) : null;
     if (again) {
       again.focus({preventScroll: true});
     }
@@ -129,12 +230,33 @@
 
   function homeAccounts() {
     homeFetch("accounts", fetchAccounts);
-    return h("div", {class: "acc-body"}, accountsContent(accountsView.data));
+    return h("div", {class: "acc-body"}, accountColumnsShown(accountsContent(accountsView.data), ACCOUNT_TILE));
   }
 
+  /**
+   * @returns the Columns section of the Accounts funnel: one item per named column of ACCOUNT_COLUMNS.
+   */
+  const accountColumnItems = () => ACCOUNT_COLUMNS.filter(([key]) => key !== "").map(([key, name]) => ({id: key, label: name === null ? (usageShowsUsed() ? "Used" : "Remaining") : name}));
+
+  /**
+   * @param root - an Accounts body part as accountsContent() drew it.
+   * @param widget - ACCOUNT_PAGE or ACCOUNT_TILE, whose Columns section picks the hidden columns.
+   * @returns root, the columns of its table hidden as that widget's funnel keeps them.
+   */
+  function accountColumnsShown(root, widget) {
+    const table = root.querySelector("table.acc-table");
+    if (table) {
+      Funnel.hideColumns(table, ACCOUNT_COLUMNS.map(([key]) => key), Funnel.flipped(widget, "columns"));
+    }
+    return root;
+  }
+  [ACCOUNT_PAGE, ACCOUNT_TILE].forEach((widget) => Funnel.section(widget, {kind: "columns", name: "Accounts", items: accountColumnItems, onChange: () => {
+    drawAccounts();
+    drawHome();
+  }}));
+
   const IMPORT_FIELDS = [
-    ["provider", "Provider"], ["email", "Email"], ["renewal", "Renewal (day and time)"], ["renewal_day", "Renewal day"], ["renewal_time", "Renewal time"],
-    ["reset", "Next reset (day and time)"], ["reset_day", "Reset day"], ["reset_time", "Reset time"], ["resubscribe", "Resubscribe"], ["autorenew", "Autorenew"],
+    ["provider", "Provider"], ["email", "Email"], ["reset", "Next reset (day and time)"], ["reset_day", "Reset day"], ["reset_time", "Reset time"], ["resubscribe", "Resubscribe"], ["autorenew", "Autorenew"],
     ["limit", "Weekly token limit"], ["note", "Note"],
   ];
   const IMPORT_SEPARATORS = [["", "Detect"], [",", "Comma"], [";", "Semicolon"], ["\t", "Tab"]];
@@ -225,55 +347,4 @@
     closeSheet();
     fetchAccounts();
     toast("Import applied", [`${result.data.added} added, ${result.data.updated} updated, ${result.data.kept} kept, ${result.data.unchanged} unchanged`], true);
-  }
-
-  function momentFields(label, moment) {
-    const day = h("select", {class: "field", "aria-label": `${label} weekday`}, ACCOUNT_DAYS.map((name, index) => h("option", {value: String(index), ...(moment && moment.day === index ? {selected: true} : {})}, name)));
-    const time = h("input", {type: "time", class: "field", "aria-label": `${label} time`, value: moment ? moment.time : "00:00"});
-    return {day, time, row: h("div", {class: "acc-field"}, h("span", {}, label), h("div", {class: "acc-pair"}, day, time))};
-  }
-
-  function accountSheet(account) {
-    const text = (label, type, value, extra) => h("input", {type, class: "field", "aria-label": label, value, ...extra});
-    const provider = text("Provider", "text", account ? account.provider : "", {maxlength: 40});
-    const email = text("Email", "email", account ? account.email : "", {});
-    const renewal = momentFields("Renewal", account && account.renewal);
-    const reset = momentFields("Weekly reset", account && account.reset);
-    const resubscribe = text("Resubscribe", "date", account ? account.resubscribe : "", {});
-    const autorenew = h("input", {type: "checkbox", "aria-label": "Autorenew", ...(account && account.autorenew ? {checked: true} : {})});
-    const limit = text("Weekly token limit", "number", account && account.limit !== null ? String(account.limit) : "", {min: 0, step: 1});
-    const note = text("Note", "text", account ? account.note : "", {maxlength: 200});
-    const labelled = (label, input) => h("label", {class: "acc-field"}, h("span", {}, label), input);
-    const save = h("button", {type: "button", class: "btn primary"}, icon("bi-check-lg"), "Save");
-    save.addEventListener("click", async () => {
-      const fields = {
-        provider: provider.value.trim(), email: email.value.trim(), renewal: {day: Number(renewal.day.value), time: renewal.time.value}, reset: {day: Number(reset.day.value), time: reset.time.value},
-        resubscribe: resubscribe.value, autorenew: autorenew.checked, limit: limit.value === "" ? null : Number(limit.value), note: note.value.trim(),
-      };
-      const result = await sendJson("/api/accounts", {id: account ? account.id : "", account: fields});
-      if (!result.ok) {
-        toast("Account: not saved", fail(result), false);
-        return;
-      }
-      closeSheet();
-      fetchAccounts();
-    });
-    const remove = account ? h("button", {type: "button", class: "btn danger"}, icon("bi-trash"), "Remove") : null;
-    if (remove) {
-      remove.addEventListener("click", async () => {
-        const result = await sendJson(`/api/accounts/${account.id}/delete`, {});
-        if (!result.ok) {
-          toast("Account: not removed", fail(result), false);
-          return;
-        }
-        closeSheet();
-        fetchAccounts();
-      });
-    }
-    openSheet(account ? `Account: ${account.email}` : "Add account", [
-      h("p", {class: "muted"}, "Kept on this host in the hub's state, mode 0600; never in git, the view store or the radio."),
-      h("div", {class: "acc-form"}, labelled("Provider", provider), labelled("Email", email), renewal.row, reset.row, labelled("Resubscribe", resubscribe),
-        labelled("Autorenew", autorenew), labelled("Weekly token limit", limit), labelled("Note", note)),
-      h("div", {class: "actions"}, remove, h("span", {class: "spacer"}), btn("Cancel", "btn ghost", closeSheet), save)], false);
-    provider.focus();
   }

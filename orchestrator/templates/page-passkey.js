@@ -16,8 +16,7 @@
       toast(`${label}: not signed`, ["No passkey pinned: Settings → Register passkey"], false);
       return null;
     }
-    const prompt = h("div", {class: "toast wait passkey-prompt", id: "passkey-prompt", role: "status", "aria-live": "polite"}, h("strong", {}, "Passkey signs"), h("pre", {}, promptText(label, prepared)));
-    document.body.append(prompt);
+    const prompt = notice({title: "Passkey signs", lines: [promptText(label, prepared)], tone: "wait", into: document.body, cls: "passkey-prompt", attrs: {id: "passkey-prompt", "aria-live": "polite"}, hint: "Close: hides this hint; the passkey dialog stays open"});
     try {
       const credential = await navigator.credentials.get({publicKey: {
         challenge: unb64url(prepared.challenge),
@@ -32,7 +31,7 @@
       toast(`${label}: not signed`, [`${(error && error.name) || error}: KeePassXC locked or canceled; nothing was sent.`], false);
       return null;
     } finally {
-      vanish(prompt);
+      closeNotice(prompt);
     }
   }
 
@@ -77,8 +76,8 @@
     }
     try {
       const credential = await navigator.credentials.create({publicKey: {
-        rp: {id: RP_ID, name: "Agent Orchestrator"},
-        user: {id: crypto.getRandomValues(new Uint8Array(16)), name: "operator", displayName: "Agent Orchestrator Operator"},
+        rp: {id: RP_ID, name: "Orchestrator"},
+        user: {id: crypto.getRandomValues(new Uint8Array(16)), name: "operator", displayName: "Orchestrator Operator"},
         challenge: crypto.getRandomValues(new Uint8Array(32)),
         pubKeyCredParams: ALGORITHMS.map((alg) => ({type: "public-key", alg})),
         attestation: "none",
@@ -91,7 +90,7 @@
       output.replaceChildren(
         h("p", {class: "muted"}, "Run this command in the host's terminal, outside any sandbox; only then does the passkey apply. The hub never pins by itself."),
         h("div", {class: "command"}, h("code", {}, command), copyButton(command)),
-        h("label", {}, "Credential", h("textarea", {class: "field", readonly: true, rows: 3}, blob)));
+        h("label", {}, "Credential", h("textarea", {class: "field", readonly: true, rows: 3, "data-no-history": "read-only credential to copy"}, blob)));
     } catch (error) {
       output.replaceChildren(h("p", {class: "muted"}, `not registered: ${(error && error.name) || error}`), h("p", {class: "muted"}, KEEPASSXC_LOCALHOST));
     }

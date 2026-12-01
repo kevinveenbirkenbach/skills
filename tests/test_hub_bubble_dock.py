@@ -13,6 +13,7 @@ from test_hub_bubbles import PAGE_HEAD
 BUBBLES = HUB / "templates" / "bubbles.js"
 SPEECH = HUB / "templates" / "page-speech.js"
 LAYER = HUB / "templates" / "page-bubbles.js"
+NOTICE_STYLE = HUB / "templates" / "style-notice.css"
 PROBE = PAGE_HEAD + """
 const settle = async () => {
   for (let round = 0; round < 8; round += 1) {
@@ -64,7 +65,7 @@ function page() {
       return node;
     },
     face: (who) => new Node({class: "avatar", "data-face": who}),
-    iconBtn: (name, label, cls, run, hint) => Object.assign(new Node({class: cls}), {icon: name, label, hint, run}),
+    notice: (spec) => noticeStub(context)(spec),
     vanish: (node) => {
       if (node) {
         out.vanished.push(node.dataset.who);
@@ -79,7 +80,7 @@ function page() {
   vm.runInContext(code, context);
   const run = (script) => vm.runInContext(script, context);
   const shown = (who) => out.made.filter((node) => node.dataset.who === who && node.parentElement);
-  const skip = (who) => shown(who)[0].querySelector(".bubble-skip").run();
+  const skip = (who) => shown(who)[0].querySelector(".notice-close").run();
   const state = () => ({
     current: context.speech.current ? context.speech.current.who : null, pending: context.speech.pending.map((item) => item.who), busy: context.speech.busy,
     quiet: run("bubbles.quiet.map((item) => item.who)"), shown: run("[...bubbles.shown.keys()].map((item) => item.who)"), stops: out.stops, vanished: [...out.vanished],
@@ -96,9 +97,9 @@ const silent = (who) => ({who, line: `${who} gate green`, words: [who, "gate", "
     await settle();
     const node = at.shown("A")[0];
     const [head] = node.children;
-    const button = node.querySelector(".bubble-skip");
+    const button = node.querySelector(".notice-close");
     found.node = {
-      head: head.children.map((child) => [...child.classes].join(" ")), face: head.children[0].dataset.face, icon: button.icon, label: button.label, hint: button.hint, wordsHidden: node.children[1].attrs["aria-hidden"], selectors: [...new Set(at.out.selectors)],
+      classes: [...node.classes], head: head.children.map((child) => [...child.classes].join(" ")), face: head.children[0].dataset.face, label: button.attrs["aria-label"], hint: button.attrs.title, wordsHidden: node.children[1].attrs["aria-hidden"], selectors: [...new Set(at.out.selectors)],
     };
     found.before = at.state();
     at.skip("A");
@@ -144,12 +145,13 @@ class TestDockedBubbleSkip(unittest.TestCase):
             raise AssertionError(done.stderr[-4000:])
         cls.data = json.loads(done.stdout)
 
-    def test_a_bubble_carries_the_speakers_face_left_of_the_name_and_a_labelled_close_button(self):
+    def test_a_bubble_is_a_notice_with_the_speakers_face_left_of_the_name_and_its_close_button(self):
         node = self.data["node"]
-        self.assertEqual(node["head"], ["avatar", "bubble-who", "bubble-skip"])
-        self.assertEqual((node["face"], node["icon"]), ("A", "bi-x-lg"))
-        self.assertEqual(node["label"], "Skip message from Agent A")
-        self.assertIn("Agent A", node["hint"])
+        self.assertEqual(node["classes"], ["notice", "speech-bubble"])
+        self.assertEqual(node["head"], ["avatar", "notice-title", "notice-close"])
+        self.assertEqual(node["face"], "A")
+        self.assertEqual(node["label"], "Close")
+        self.assertIn("skip this message from Agent A", node["hint"])
         self.assertEqual(node["wordsHidden"], "true")
 
     def test_the_face_inside_a_bubble_is_never_an_anchor(self):
@@ -182,16 +184,27 @@ class TestDockedBubbleStyle(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.rules = rules()
+        cls.notice = rules(NOTICE_STYLE)
 
     def test_face_name_and_close_show_only_in_the_bar_with_the_face_first(self):
-        self.assertEqual(self.rules[".bubble-head"]["display"], "none")
-        self.assertEqual(self.rules[".bubble-bar .bubble-head"]["display"], "flex")
-        self.assertNotIn("display", self.rules[".bubble-who"])
+        self.assertEqual(self.rules[".bubbles > .speech-bubble .notice-head"]["display"], "none")
+        self.assertEqual(self.notice[".notice-head"]["display"], "flex")
+        self.assertFalse([selector for selector in self.rules if "skip" in selector or "bubble-head" in selector or "bubble-who" in selector])
 
     def test_the_close_button_takes_clicks_through_the_layer_that_ignores_the_pointer(self):
         self.assertEqual(self.rules[".bubbles"]["pointer-events"], "none")
-        self.assertEqual(self.rules[".bubble-skip"]["pointer-events"], "auto")
-        self.assertEqual(self.rules[".speech-bubble.leaving .bubble-skip"]["pointer-events"], "none")
+        self.assertEqual(self.notice[".notice-close"]["pointer-events"], "auto")
+        self.assertEqual(self.notice[".notice.leaving .notice-close"]["pointer-events"], "none")
+        self.assertEqual(self.notice[".notice[data-vanishing] .notice-close"]["pointer-events"], "none")
+
+    def test_the_close_button_is_a_borderless_round_32px_glyph_with_a_halo_and_a_focus_ring(self):
+        rest = self.notice[".notice-close"]
+        self.assertEqual((rest["border"], rest["border-radius"], rest["background"], rest["padding"]), ("0", "50%", "transparent", "0"))
+        self.assertEqual((rest["width"], rest["height"], rest["min-width"], rest["box-sizing"]), ("32px", "32px", "32px", "border-box"))
+        for state in (":hover", ":active"):
+            with self.subTest(state=state):
+                self.assertNotIn(self.notice[f".notice-close{state}"]["background"], ("", "transparent", "none"))
+        self.assertEqual(self.notice[".notice-close:focus-visible"]["outline"], "2px solid var(--accent)")
 
 
 if __name__ == "__main__":

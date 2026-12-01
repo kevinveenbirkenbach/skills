@@ -56,7 +56,7 @@ def lapsed_of(records: list[dict], now: float, called: bool) -> list[dict]:
 
 def decision_item(base: dict, decision: dict) -> dict:
     recommended = decision.get("recommended", "")
-    fields = {"title": decision["question"][:300], "agent": decision["agent"], "green": recommended != "", "options": decision["options"], "recommended": recommended, "multi": bool(decision.get("multi"))}
+    fields = {"title": decision["question"], "agent": decision["agent"], "green": recommended != "", "options": decision["options"], "recommended": recommended, "multi": bool(decision.get("multi"))}
     return {**base, "kind": "decision", "id": decision["id"], "ts": decision["created_ts"], **fields}
 
 

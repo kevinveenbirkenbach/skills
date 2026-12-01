@@ -271,6 +271,20 @@ class TestQueueCleanup(unittest.TestCase):
         self.assertTrue(post.endswith(f": deleted 3; left the queue 0; python3 {CLEANUP} status lists the ids"), post)
         self.ends(out, ": deleted test-1, test-2, test-3; left the queue none")
 
+    def test_the_round_removes_the_log_of_each_deleted_job_and_of_finished_jobs_past_the_window_only(self):
+        dead, alive = {**self.dead("active"), "log": "test-1-1"}, {**self.held("active"), "log": "test-2-2"}
+        self.queue(dead, alive)
+        logs = self.root / "logs"
+        logs.mkdir()
+        for name in ("test-1-1", "test-2-2", "test-0-old", "test-0-new"):
+            (logs / f"{name}.log").write_text("line\n", encoding="utf-8")
+        stale = self.clock.wall - self.cleanup.queue.LOG_SECONDS - 60
+        os.utime(logs / "test-0-old.log", (stale, stale))
+        code, out = self.round()
+        self.assertEqual((code, self.entries()), (0, [alive]))
+        self.assertEqual(sorted(path.name for path in logs.iterdir()), ["test-0-new.log", "test-2-2.log"])
+        self.assertIn("queue-cleanup: dropped 1 job logs", out)
+
     def test_a_hold_that_died_while_its_child_keeps_the_inherited_lock_is_not_deleted(self):
         inherited = self.entry("active")
         self.kill(self.holder(self.lock_file(inherited), "child"))

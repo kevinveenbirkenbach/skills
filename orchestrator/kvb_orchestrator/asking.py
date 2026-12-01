@@ -6,7 +6,15 @@ import time
 
 from .choosing import EVERYONE, PICKED, answer_text, decision_status
 from .council import agent, read_claims
-from .diffs import sealed_file, store_diff, store_sealed, valid_diff, valid_sealed
+from .diffs import (
+    drop_sealed,
+    store_diff,
+    store_files,
+    store_sealed,
+    valid_diff,
+    valid_files,
+    valid_sealed,
+)
 from .errors import Conflict, Missing, ToolError
 from .fields import (
     COMMAND_LIMIT,
@@ -188,8 +196,8 @@ def choice_of(arguments: dict) -> tuple[str, list[dict]]:
 class Asking:
     def ask(self, body: bytes) -> dict:
         """Args:
-            body: the hook's ask: tool, ASK_TEXTS, timeout, optionally its diff
-                and sealed patches, the call's signing.call_key(), which
+            body: the hook's ask: tool, ASK_TEXTS, timeout, optionally its diff,
+                sealed patches and whole files, the call's signing.call_key(), which
                 an older hook leaves out (ask_ran() closes the ask by it),
                 bound (bound_of()) and closer (closer_of()), whose digest
                 alone the ask keeps as closer_digest.
@@ -197,6 +205,7 @@ class Asking:
         payload = decode(body)
         diff = valid_diff(payload.pop("diff")) if "diff" in payload else None
         sealed = valid_sealed(payload.pop("sealed"), diff) if "sealed" in payload else {}
+        files = valid_files(payload.pop("files"), diff) if "files" in payload else {}
         key = field(payload, "call_key") if "call_key" in payload else ""
         payload.pop("call_key", None)
         bound = bound_of(payload)
@@ -213,6 +222,8 @@ class Asking:
                 store_diff(self.reviews.pages, "ask", ask_id, diff)
             if sealed:
                 store_sealed(self.reviews.pages, "ask", ask_id, sealed)
+            if files:
+                store_files(self.reviews.pages, "ask", ask_id, files)
             record = self.asks.insert(ask_id, {**fields, "created_ts": created, "expires": created + lifetime})
         self.automate("ask", record)
         return {"id": record["id"], "status": record["status"]}
@@ -264,8 +275,8 @@ class Asking:
         main = event in TURN_ENDS
         asks = [ask["id"] for ask in self.asks.pending() if ask["session"] == session and ask["created_ts"] <= now and not (main and ask["agent"]) and closes(ask, presented) and self.asks.decide(ask["id"], {"status": status})[1]]
         decisions = [decision["id"] for decision in self.decisions.pending() if decision.get("hooked") and decision["session"] == session and decision["created_ts"] <= now and not (main and decision.get("subagent")) and closes(decision, presented) and self.decisions.decide(decision["id"], {"status": status})[1]]
-        for ask_id in asks:
-            sealed_file(self.reviews.pages, "ask", ask_id).unlink(missing_ok=True)
+        for closed_ask in asks:
+            drop_sealed(self.reviews.pages, "ask", closed_ask)
         return {"asks": asks, "decisions": decisions}
 
     def close_ran(self, session: str, key: str, presented: str, now: float) -> list[str]:
@@ -280,7 +291,7 @@ class Asking:
         closed = next((ask["id"] for ask in found if self.asks.decide(ask["id"], {"status": TERMINAL})[1]), None)
         if closed is None:
             return []
-        sealed_file(self.reviews.pages, "ask", closed).unlink(missing_ok=True)
+        drop_sealed(self.reviews.pages, "ask", closed)
         return [closed]
 
     def close_answered(self, session: str, key: str, answers: dict[str, str], presented: str, now: float) -> list[str]:
@@ -306,16 +317,16 @@ class Asking:
                 closed.append(decision["id"])
         return closed
 
-    def ask_wait(self, ask_id: str, query: dict[str, list[str]]) -> dict:
+    def ask_wait(self, key: str, query: dict[str, list[str]]) -> dict:
         wait = instant(query, "wait")
-        record = self.asks.get(ask_id)
+        record = self.asks.get(key)
         if record is None:
-            raise Missing(ask_id)
+            raise Missing(key)
         left = max(record["expires"] - time.time(), 0.0)
-        record = self.asks.wait(ask_id, min(wait or 0.0, WAIT_CAP, left))
+        record = self.asks.wait(key, min(wait or 0.0, WAIT_CAP, left))
         state = ask_state(record, time.time())
         if state["status"] == "expired":
-            sealed_file(self.reviews.pages, "ask", ask_id).unlink(missing_ok=True)
+            drop_sealed(self.reviews.pages, "ask", key)
         return state
 
     def settle(self, kind_name: str, item_id: str, verb: str, body: bytes) -> dict:

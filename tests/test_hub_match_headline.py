@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import unittest
 
+import hub_support  # noqa: F401
 from kvb_orchestrator import payloads
 from kvb_orchestrator.matching import HEADLINE, headline
 from test_hub_match import MatchCase

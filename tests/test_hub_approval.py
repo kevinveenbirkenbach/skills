@@ -182,7 +182,10 @@ class TestApproval(unittest.TestCase):
         verifier.check(proof, items[0], "", other, self.now)
         self.assertEqual(len(json.loads(self.trust.replay.read_text())["used"]), 3)
         self.assertEqual(stat.S_IMODE(self.trust.replay.stat().st_mode), 0o600)
-        verifier.consume(self.trust.replay, "fresh", int(self.now) + 100, signer.id, 0, "n", self.now + 61)
+        verifier.consume(self.trust.replay, "kept", int(self.now) + 100, signer.id, 0, "n", self.now + 61)
+        self.assertEqual(len(json.loads(self.trust.replay.read_text())["used"]), 4)
+        late = self.now + 101 + verifier.REPLAY_MARGIN
+        verifier.consume(self.trust.replay, "fresh", int(late) + 100, signer.id, 0, "n", late)
         self.assertEqual(list(json.loads(self.trust.replay.read_text())["used"]), ["fresh"])
         self.trust.replay.write_text("not json", encoding="utf-8")
         self.refused(signer.proof(self.payload([self.item], int(self.now) + 60), ORIGIN), self.item, "", "replay store")

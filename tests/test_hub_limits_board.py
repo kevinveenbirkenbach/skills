@@ -8,6 +8,7 @@ import json
 import shutil
 import subprocess
 import unittest
+from unittest import mock
 
 from hub_case import HubCase
 from hub_support import HUB, REPO_ROOT, key, signing
@@ -78,9 +79,100 @@ console.log(JSON.stringify({
   },
   shown: L.SHOWN,
   meanings: L.SHOWN.map(L.meaning),
+  metrics: L.METRICS,
+  measures: L.METRICS.map(L.measures),
+  measured: Object.keys(L.MEASURES),
   applied: L.applied(calm, {"cpu.upper": 65, "psi.mayday": 39}),
 }));
 """
+
+
+TOTALS = {"cpu": 16, "ram": 64.0, "swap": 8.0, "disk": 1000.0}
+GB_STOP = {"value": 50, "unit": "GB"}
+UNIT_CASES = {
+    "mixed": changed(changed(BALANCED, "disk", "stop", GB_STOP), "cpu", "upper", {"value": 14.4, "unit": "cores"}),
+    "flipped": changed(BALANCED, "disk", "stop", {"value": 160, "unit": "GB"}),
+    "psi in GB": changed(BALANCED, "psi", "stop", {"value": 30, "unit": "GB"}),
+    "beyond the total": changed(BALANCED, "ram", "lower", {"value": 65, "unit": "GB"}),
+}
+UNIT_PROBE = """
+const L = require(process.argv[1]);
+const [balanced, totals, cases] = JSON.parse(process.argv[2]);
+const stop = {value: 50, unit: "GB"};
+console.log(JSON.stringify({
+  toGb: L.converted("disk", 95, "GB", totals),
+  back: L.converted("disk", stop, "percent", totals),
+  cores: L.converted("cpu", 90, "cores", totals),
+  ramGb: L.converted("ram", 90, "GB", totals),
+  same: L.converted("disk", stop, "GB", totals),
+  unknown: L.converted("disk", 95, "GB", {...totals, disk: null}),
+  drag: L.inUnit("disk", 97, "GB", totals),
+  dragPercent: L.inUnit("disk", 97, "percent", totals),
+  share: [L.share("disk", stop, totals), L.share("cpu", {value: 4, unit: "cores"}, totals), L.share("psi", 30, totals)],
+  problems: Object.fromEntries(Object.entries(cases).map(([name, value]) => [name, L.problem(value, totals)])),
+  diskless: Object.fromEntries(Object.entries(cases).map(([name, value]) => [name, L.problem(value, {...totals, disk: null})])),
+  loose: L.loosened(L.withValue(balanced, "disk", "stop", {value: 40, unit: "GB"}), balanced).map((change) => `${change.metric}.${change.level}`),
+  equal: L.loosened(L.withValue(balanced, "disk", "stop", stop), balanced).map((change) => `${change.metric}.${change.level}`),
+  sameUnit: [60, 40].map((value) => L.loosened(L.withValue(L.withValue(balanced, "disk", "stop", stop), "disk", "stop", {value, unit: "GB"}), L.withValue(balanced, "disk", "stop", stop)).map((change) => `${change.metric}.${change.level}`)),
+  kinds: [L.review(balanced, balanced, {"disk.stop": {value: 40, unit: "GB"}}, totals), L.review(balanced, balanced, {"disk.stop": {value: 60, unit: "GB"}}, totals)].map((review) => review.changes.map((change) => change.kind)),
+  broken: L.review(balanced, balanced, {"disk.stop": {value: 160, unit: "GB"}}, totals).broken,
+  said: [L.said({metric: "disk", level: "stop", from: 95, to: stop}), L.said({metric: "disk", level: "stop", from: stop, to: {value: 40, unit: "GB"}})],
+  profile: L.profileOf(L.withValue(balanced, "disk", "stop", stop), {balanced}),
+}));
+"""
+
+
+@unittest.skipUnless(shutil.which("node"), "no node")
+class TestLimitUnitsPage(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        args = json.dumps([BALANCED, TOTALS, UNIT_CASES])
+        done = subprocess.run(["node", "-e", UNIT_PROBE, str(MODULE), args], capture_output=True, text=True, timeout=60, check=True)
+        cls.data = json.loads(done.stdout)
+        cls.limits = load_limits()
+
+    def test_a_unit_switch_converts_the_value_at_the_current_total_and_back(self):
+        self.assertEqual(self.data["toGb"], GB_STOP)
+        self.assertEqual(self.data["back"], 95)
+        self.assertEqual(self.data["cores"], {"value": 14.4, "unit": "cores"})
+        self.assertEqual(self.data["ramGb"], {"value": 6.4, "unit": "GB"})
+        self.assertEqual(self.data["same"], GB_STOP)
+        self.assertIsNone(self.data["unknown"])
+        self.assertEqual(self.data["share"], [95, 25, 30])
+
+    def test_a_dragged_line_keeps_the_unit_of_its_level(self):
+        self.assertEqual(self.data["drag"], {"value": 30, "unit": "GB"})
+        self.assertEqual(self.data["dragPercent"], 97)
+
+    def test_the_page_and_limits_py_judge_mixed_units_alike(self):
+        for name, value in UNIT_CASES.items():
+            with self.subTest(name=name):
+                self.assertEqual(self.data["problems"][name] is None, self.limits.problem(value, TOTALS) is None)
+        self.assertIsNone(self.data["problems"]["mixed"])
+        self.assertIn("breaks lower < upper < STOP < MAYDAY", self.data["problems"]["flipped"])
+        self.assertEqual(self.data["problems"]["psi in GB"], "PSI holds a level whose unit is not one of percent")
+        self.assertEqual(self.data["problems"]["beyond the total"], "RAM holds a level beyond its current total")
+
+    def test_without_the_disk_total_the_page_and_limits_py_refuse_every_gb_disk_level_alike(self):
+        diskless = {**TOTALS, "disk": None}
+        cases = {**UNIT_CASES, "all GB": changed(changed(changed(changed(BALANCED, "disk", "lower", {"value": 300, "unit": "GB"}), "disk", "upper", {"value": 150, "unit": "GB"}), "disk", "stop", GB_STOP), "disk", "mayday", {"value": 5, "unit": "GB"})}
+        done = subprocess.run(["node", "-e", UNIT_PROBE, str(MODULE), json.dumps([BALANCED, TOTALS, cases])], capture_output=True, text=True, timeout=60, check=True)
+        found = json.loads(done.stdout)["diskless"]
+        for name, value in cases.items():
+            with self.subTest(name=name):
+                self.assertEqual(found[name] is None, self.limits.problem(value, diskless) is None)
+        self.assertEqual(found["all GB"], "Disk holds a level in GB while its current total is unknown")
+        self.assertIsNone(self.limits.problem(cases["all GB"], TOTALS))
+
+    def test_fewer_gb_free_is_looser_and_any_change_of_unit_needs_the_passkey(self):
+        self.assertEqual(self.data["loose"], ["disk.stop"])
+        self.assertEqual(self.data["equal"], ["disk.stop"])
+        self.assertEqual(self.data["sameUnit"], [[], ["disk.stop"]])
+        self.assertEqual(self.data["kinds"], [["looser"], ["tighter"]])
+        self.assertEqual(self.data["broken"]["level"], "stop")
+        self.assertIn("Disk STOP 160 GB free breaks", self.data["broken"]["words"])
+        self.assertEqual(self.data["said"], ["Disk STOP 95 % → 50 GB free", "Disk STOP 50 → 40 GB free"])
+        self.assertIsNone(self.data["profile"])
 
 
 @unittest.skipUnless(shutil.which("node"), "no node")
@@ -161,6 +253,18 @@ class TestLimitsPage(unittest.TestCase):
                 self.assertNotIn(chr(0x2014), words)
         self.assertIn("upper: the queue starts no job whose footprint would lift the load above it", self.data["meanings"][1])
 
+    def test_every_metric_has_a_meaning_led_by_its_name(self):
+        self.assertEqual(self.data["metrics"], list(self.limits.METRICS))
+        self.assertEqual(sorted(self.data["measured"]), sorted(self.limits.METRICS))
+        for name, words in zip(["CPU", "RAM", "Swap", "Disk", "PSI"], self.data["measures"], strict=True):
+            with self.subTest(metric=name):
+                self.assertTrue(words.startswith(f"{name}: "), words)
+                self.assertGreater(len(words), len(name) + 12, words)
+                self.assertNotIn("undefined", words)
+                self.assertNotIn(chr(0x2014), words)
+        self.assertIn("MemAvailable", self.data["measures"][1])
+        self.assertIn("avg10", self.data["measures"][4])
+
 
 class TestHubLimits(HubCase):
     def setUp(self):
@@ -216,7 +320,8 @@ class TestHubLimits(HubCase):
         status, body = self.save(CALM, None)
         self.assertEqual(status, 200, body)
         self.assertEqual((self.stored(), json.loads(body)["limits"]), (CALM, CALM))
-        self.assertEqual(self.limits.read(self.council), (CALM, None))
+        self.assertFalse((self.council / self.limits.LAST).exists())
+        self.assertEqual(self.limits.read(self.council, None, True), (CALM, None))
 
     def test_a_looser_value_is_refused_without_a_proof_and_saved_with_one(self):
         self.write_council({"limits.json": CALM})
@@ -265,7 +370,7 @@ class TestHubLimits(HubCase):
         self.assertEqual(self.stored(), BALANCED)
         status, body = self.save(batch, proof)
         self.assertEqual((status, self.stored()), (200, batch), body)
-        self.assertEqual(self.limits.read(self.council), (batch, None))
+        self.assertEqual(self.limits.read(self.council, None, False), (batch, None))
 
     def test_a_batch_breaking_the_order_is_refused_whole_and_writes_nothing(self):
         self.write_council({"limits.json": BALANCED})
@@ -293,6 +398,81 @@ class TestHubLimits(HubCase):
                 self.assertEqual(self.request(value), (400, f"{why}\n".encode()))
                 self.assertEqual(self.save(value, None), (400, f"{why}\n".encode()))
                 self.assertEqual(self.stored(), BALANCED)
+
+    def test_a_level_switched_to_gb_and_back_round_trips_through_the_api(self):
+        self.write_council({"limits.json": BALANCED})
+        with mock.patch.object(limiting.Limiting, "limit_totals", return_value=TOTALS):
+            self.assertEqual((self.view()["totals"], self.view()["units"]["psi"]), (TOTALS, ["percent"]))
+            switched = changed(BALANCED, "disk", "stop", GB_STOP)
+            self.assertEqual(self.save(switched, None), (400, b"not signed: no signature\n"))
+            signer = self.pin()
+            status, body = self.request(switched)
+            status, body = self.save(switched, signer.proof(json.loads(body)["payload"], self.origin))
+            self.assertEqual((status, self.stored(), json.loads(body)["limits"]["disk"]["stop"]), (200, switched, GB_STOP), body)
+            self.assertEqual(self.view()["limits"], switched)
+            fewer = changed(BALANCED, "disk", "stop", {"value": 40, "unit": "GB"})
+            self.assertEqual(self.save(fewer, None), (400, b"not signed: no signature\n"))
+            self.assertEqual(self.stored(), switched)
+            more = changed(BALANCED, "disk", "stop", {"value": 60, "unit": "GB"})
+            status, body = self.save(more, None)
+            self.assertEqual((status, self.stored()), (200, more), body)
+            self.assertEqual(self.save(BALANCED, None), (400, b"not signed: no signature\n"))
+            psi = changed(BALANCED, "psi", "stop", {"value": 30, "unit": "GB"})
+            self.assertEqual(self.save(psi, None), (400, b"psi holds a level whose unit is not one of percent\n"))
+
+    def test_a_forged_disk_total_never_turns_a_loosening_into_a_save_without_the_passkey(self):
+        held_gb = {**BALANCED, "disk": {level: {"value": value, "unit": "GB"} for level, value in zip(self.limits.LEVELS, (150, 100, 50, 25), strict=True)}}
+        loose = {**BALANCED, "disk": {"lower": 70, "upper": 80, "stop": 92, "mayday": 99}}
+        same_unit = {**BALANCED, "disk": {level: {"value": value, "unit": "GB"} for level, value in zip(self.limits.LEVELS, (160, 110, 60, 30), strict=True)}}
+        self.write_council({"limits.json": held_gb})
+        for disk in (500.0, 10000.0):
+            with self.subTest(disk=disk):
+                self.limits.publish(self.council, {**TOTALS, "disk": disk})
+                self.assertEqual(self.view()["totals"]["disk"], disk)
+                self.assertIsInstance(self.view()["totals_age"], float)
+                status, body = self.request(loose)
+                self.assertEqual(status, 200, body)
+                self.assertIsNotNone(json.loads(body)["payload"])
+                self.assertEqual(self.save(loose, None), (400, b"not signed: no signature\n"))
+                self.assertEqual(self.stored(), held_gb)
+        self.assertFalse(self.limits.looser("disk", 92, {"value": 50, "unit": "GB"}, {**TOTALS, "disk": 10000.0}))
+        status, body = self.save(same_unit, None)
+        self.assertEqual((status, self.stored()), (200, same_unit), body)
+
+    def test_without_the_watch_totals_gb_disk_levels_show_unverifiable_and_the_hub_writes_no_last_copy(self):
+        huge = {**BALANCED, "disk": {level: {"value": value, "unit": "GB"} for level, value in zip(self.limits.LEVELS, (5000, 4000, 3000, 2000), strict=True)}}
+        self.write_council({"limits.json": huge})
+        found = self.view()
+        self.assertEqual((found["limits"], found["why"], found["unverified"], found["totals"]["disk"]), (huge, None, ["disk"], None))
+        self.assertFalse((self.council / self.limits.LAST).exists())
+        self.assertFalse((self.council / self.limits.FACTS).exists())
+        why = "disk holds a level in GB while its current total is unknown"
+        self.assertEqual(self.request(huge), (400, f"{why}\n".encode()))
+        self.write_council({"limits.json": BALANCED})
+        self.assertEqual((self.view()["limits"], self.view()["unverified"]), (BALANCED, []))
+        self.assertFalse((self.council / self.limits.LAST).exists())
+
+    def test_over_the_totals_the_watch_kept_the_hub_gives_the_watch_verdict(self):
+        huge = {**BALANCED, "disk": {level: {"value": value, "unit": "GB"} for level, value in zip(self.limits.LEVELS, (5000, 4000, 3000, 2000), strict=True)}}
+        mixed = {**BALANCED, "disk": {"lower": 70, "upper": {"value": 100, "unit": "GB"}, "stop": 95, "mayday": {"value": 10, "unit": "GB"}}}
+        self.write_council({"limits.json": BALANCED})
+        self.limits.publish(self.council, TOTALS)
+        self.assertEqual(self.view()["totals"], TOTALS)
+        for value in (huge, mixed):
+            with self.subTest(disk=value["disk"]):
+                why = self.limits.problem(value, TOTALS)
+                status, body = self.request(value)
+                self.assertEqual(status == 200, why is None, body)
+                if why is not None:
+                    self.assertEqual(body, f"{why}\n".encode())
+        self.assertIsNotNone(self.limits.problem(huge, TOTALS))
+        self.assertIsNone(self.limits.problem(mixed, TOTALS))
+        signer = self.pin()
+        status, body = self.request(mixed)
+        status, body = self.save(mixed, signer.proof(json.loads(body)["payload"], self.origin))
+        self.assertEqual((status, self.stored()), (200, mixed), body)
+        found = self.view()
+        self.assertEqual((found["limits"], found["why"], found["unverified"]), (mixed, None, []))
 
     def test_the_routes_take_only_their_fields_and_the_page_guard(self):
         self.assertEqual(self.post_json("/api/limits", {"limits": CALM, "proof": None}, {"Host": self.host})[0], 403)

@@ -107,10 +107,10 @@ class TestCount(MatchCase):
             self.assertEqual([card["id"] for card in cards if not card.get("blocked")], [f"ask:{ask}"])
             self.assertEqual(sorted(card["id"] for card in cards if card.get("blocked")), sorted(f"operator:{task}" for task in BUSY))
             self.assertEqual(self.snapshot()["badges"]["tasks"], 1)
-            self.assertIn("<title>(1) Agent Orchestrator</title>", self.index())
+            self.assertIn("<title>(1) Orchestrator</title>", self.index())
             self.httpd.hub.asks.change(ask, {"expires": time.time() - 1})
             self.assertEqual(([card["id"] for card in self.cards() if not card.get("blocked")], self.snapshot()["badges"]["tasks"]), ([], 0))
-            self.assertIn("<title>Agent Orchestrator</title>", self.index())
+            self.assertIn("<title>Orchestrator</title>", self.index())
 
 
 if __name__ == "__main__":

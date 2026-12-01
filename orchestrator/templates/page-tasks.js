@@ -19,7 +19,7 @@
   };
 
   const branchOf = (row) => row.worktree_branch || (row.branch !== "-" ? row.branch : "");
-  const titleOf = (row) => (row.title !== "-" ? row.title : row.task);
+  const titleOf = (row) => revealed(row.title !== "-" ? row.title : row.task);
   const openJobs = (task) => state.jobs.filter((job) => job.kind === "task" && job.task === task && (job.status === "queued" || job.status === "running"));
 
   function taskStatus(row) {
@@ -58,6 +58,16 @@
     return h("button", {type: "button", class: "linkish", title: `Open ${row.task}`, on: {click: () => taskSheet(row.task)}}, row.kind === "command" ? h("code", {}, titleOf(row)) : titleOf(row));
   }
 
+  /**
+   * @param {Object} row a row of state.tasks.
+   * @returns {HTMLElement|null} the held command in smaller type below a titled queue job's headline (130), null for
+   * every other row.
+   */
+  function jobCommand(row) {
+    const command = Kanban.commandOf(row);
+    return command ? h("code", {class: "job-cmd", title: revealed(command)}, revealed(command)) : null;
+  }
+
   const etaOf = () => Plan.etas(state.tasks, state.task_edges, {now: state.now, estimation: settings.estimation});
 
   function etaMark(found) {
@@ -74,6 +84,7 @@
       h("div", {class: "head-row"}, pick, h("code", {class: "task-id"}, row.task), taskBadges(row, true), h("span", {class: "spacer"}), etaMark(eta),
         row.editable ? iconBtn("bi-sort-numeric-down", "Priority", "btn small soft", () => taskSheet(row.task), `Priority and WSJF of ${row.task}: pin or estimate, signed with the passkey`) : null),
       row.kind === "command" ? codeBox(`task:${row.task}`, "closed", [h("div", {class: "command"}, opener(row))], titleOf(row), [], null) : opener(row),
+      jobCommand(row),
       row.objective !== "-" ? h("div", {class: "muted"}, `Objective: ${row.objective}`) : null,
       h("div", {class: "task-meta"}, row.worker !== "-" ? h("span", {class: "who"}, agentLink(row.worker)) : null, roleSummary(row), taskPlace(row)),
       flowLine(row.flow, branchOf(row)),
@@ -134,7 +145,8 @@
       go("inbox", null);
       return;
     }
-    taskView.filter = id;
+    adoptTaskQuery(TaskQuery.withValues(taskView.q, "status", id === "all" ? [] : [id]));
+    mirrorTaskQuery();
     if (ui.screen === "inbox") {
       go("tasks", null);
     } else {
@@ -165,13 +177,47 @@
 
   /**
    * @param dom - taskView.dom.
+   * @returns {string[]} the names of the active filters: the status tab other than All, and on the board Running and
+   * Stale; [] while All shows everything.
+   */
+  function activeTaskFilters(dom) {
+    const [id, label] = TASK_FILTERS.find(([key]) => key === (dom.inbox ? "operator" : taskView.filter));
+    const board = !dom.inbox && dom.view === "board";
+    return [id === "all" ? "" : label, board && kanban.running ? "Running" : "", board && kanban.stale ? "Stale" : ""].filter(Boolean);
+  }
+
+  function clearTaskSearch() {
+    taskView.q = "";
+    if (taskView.dom && taskView.dom.search) {
+      taskView.dom.search.value = "";
+    }
+    resetTaskFilter();
+  }
+
+  /**
+   * @param dom - taskView.dom.
+   * @returns {HTMLElement} the empty state of a search or filter no task matches: it names the search and the active
+   * filters, and its Clear button empties the search and resets the filters, so every task shows again.
+   */
+  function noTaskState(dom) {
+    const note = Plan.emptyNote(taskView.q, activeTaskFilters(dom));
+    const box = emptyState("No task", note.text);
+    box.classList.add("task-empty");
+    if (note.clear) {
+      box.append(h("button", {type: "button", class: "btn small", id: "task-empty-clear", ...named("Clear", "Clear: empty the search and reset the filters, every task shows again"), on: {click: clearTaskSearch}}, "Clear"));
+    }
+    return box;
+  }
+
+  /**
+   * @param dom - taskView.dom.
    * @returns {HTMLElement[]} the one removable chip naming the active filter (the status tab, and on the board Running
    * and Stale), whose x resets to All with every card shown; [] while All shows everything.
    */
   function taskFilterChip(dom) {
-    const [id, label, name] = TASK_FILTERS.find(([key]) => key === (dom.inbox ? "operator" : taskView.filter));
+    const [id, , name] = TASK_FILTERS.find(([key]) => key === (dom.inbox ? "operator" : taskView.filter));
     const board = !dom.inbox && dom.view === "board";
-    const words = [id === "all" ? "" : label, board && kanban.running ? "Running" : "", board && kanban.stale ? "Stale" : ""].filter(Boolean).join(" · ");
+    const words = activeTaskFilters(dom).join(" · ");
     if (!words) {
       return [];
     }
@@ -180,17 +226,20 @@
       h("button", {type: "button", class: "x", ...named("Reset filter", `Reset filter: back to All${board ? ", every card shown" : ""}`), on: {click: resetTaskFilter}}, icon("bi-x-lg")))];
   }
 
+  const TASK_MENU_KEYS = {"task-actions": (attrs) => keyAttrs("task-actions", attrs)};
+
   /**
    * @param id - the menu's element id.
    * @param label - the summary's name.
    * @param hint - the summary's tooltip.
    * @param name - the summary's icon.
    * @param parts - the box's sections.
+   * @param keyed - whether the summary takes its key of TASK_MENU_KEYS; false on Waits on Operator, a page of its own.
    * @returns {HTMLElement} a details.menu of the Tasks toolbar; its box opens to the left, because the search field
    * pushes both menus to the right edge of the one-row toolbar.
    */
-  function taskMenu(id, label, hint, name, parts) {
-    return h("details", {class: "menu task-menu", id}, h("summary", named(label, hint), icon(name), h("span", {class: "tool-word"}, label), caret()),
+  function taskMenu(id, label, hint, name, parts, keyed) {
+    return h("details", {class: "menu task-menu", id}, h("summary", keyed ? TASK_MENU_KEYS[id](named(label, hint)) : named(label, hint), icon(name), h("span", {class: "tool-word"}, label), caret()),
       h("div", {class: "menu-box end"}, parts));
   }
 
@@ -217,7 +266,7 @@
   }
 
   function taskViewSwitch(inbox) {
-    return h("div", {class: "segmented", role: "group", "aria-label": "View"}, Nav.TASK_VIEWS.map(([id, name]) => h("button", {
+    return h("div", {class: "segmented", role: "group", "aria-label": "View", title: inbox ? "View" : Shortcuts.hint("tasks-view", "View")}, Nav.TASK_VIEWS.map(([id, name]) => h("button", {
       type: "button", class: "icon-only", ...named(name), "aria-pressed": String(!inbox && ui.views.tasks === id), on: {click: () => go("tasks", id)},
     }, icon(Nav.ICONS[id]))), h("button", {type: "button", class: "icon-only", ...named("Match"), "aria-pressed": "false", on: {click: () => go("match", null)}}, icon(Nav.ICONS.match)));
   }
@@ -226,28 +275,26 @@
     const inbox = ui.screen === "inbox";
     const view = ui.views.tasks;
     const board = !inbox && view === "board";
-    const chips = h("div", {class: "task-filters", role: "radiogroup", "aria-label": "Task filters"});
     const count = h("span", {class: "muted task-count"});
-    const search = inbox ? null : h("input", {type: "search", class: "field", placeholder: "Filter by task, title, worker, branch …", value: taskView.q, "aria-label": "Filter tasks", on: {input: (event) => {
-      taskView.q = event.target.value;
-      drawTasks();
-    }}});
+    const search = inbox ? null : h("input", {"data-no-history": "search with its own bookmarks", type: "search", class: "field", placeholder: "Filter: text, or agent:Main status:open -kind:queue …", value: taskView.q, ...keyAttrs("tasks-search", named("Filter tasks", `Filter tasks: plain words search task, title, worker and branch; ${TaskQuery.KEYS.join(", ")} take key:value, a comma is OR, a minus NOT, ( … OR … ) groups`)), on: {input: (event) => setTaskQuery(event.target.value)}});
+    const marker = inbox ? null : h("button", {type: "button", class: "btn icon-only task-mark", id: "task-bookmark", "aria-pressed": "false", ...named("Bookmark", "Bookmark: save this filter under a name in the hub settings, for every browser"), on: {click: saveBookmark}}, icon("bi-bookmark-star"));
+    const query = h("span", {class: "task-query", role: "group", "aria-label": "Filter tokens"});
     const stage = !inbox && view === "3d" ? h("div", {class: "stage"}) : null;
     const body = inbox ? inboxScreen() : stage ? h("div", {class: "card stage-card tasks-body", "data-panel": "tasks/3d"}, layoutTools("tasks"), stage) : h("div", {class: "tasks-body", "data-panel": `tasks/${view}`});
     const chip = h("span", {class: "task-chip"});
     const status = h("span", {class: "task-status", role: "group", "aria-label": "Board status"});
     const tools = () => h("div", {class: "task-menu-tools"});
     const [boardFilters, boardActions, undo] = [tools(), tools(), h("div", {class: "task-menu-tools task-undo", "aria-live": "polite"})];
-    taskView.dom = {chips, count, body, inbox, view, stage, chip, status, boardFilters, boardActions};
+    taskView.dom = {count, body, inbox, view, stage, chip, status, boardFilters, boardActions, search, marker, query};
     taskView.sig = "";
     taskView.plan = null;
     taskView.bulk = null;
     const plan = inbox ? null : planTools(view);
-    const filter = taskMenu("task-filter", "Filter", "Filter: the status tabs with their counts, the board toggles and the options of this view", "bi-funnel", [
-      taskSection("Status", chips), board ? taskSection("Board", boardFilters) : null, plan ? taskSection("View", h("div", {class: "task-menu-tools"}, plan.view)) : null]);
+    const viewTools = plan || board ? h("div", {class: "task-menu-tools"}, plan ? plan.view : null, board ? boardFilters : null) : null;
+    const filter = filterButton(inbox ? "inbox" : `tasks/${view}`, inbox, () => viewTools);
     const actions = taskMenu("task-actions", "Actions", "Actions: prune stale tasks, apply or discard staged moves, request estimates or choices, undo a signature", "bi-lightning", [
-      board ? taskSection("Board", boardActions) : null, plan ? taskSection("Plan", h("div", {class: "task-menu-tools"}, plan.actions)) : null, taskSection("Undo", undo), choiceMenu()]);
-    const bar = boxHead("Tasks", "task-toolbar task-bar", taskViewSwitch(inbox), search, filter, chip, status, actions, count);
+      board ? taskSection("Board", boardActions) : null, plan ? taskSection("Plan", h("div", {class: "task-menu-tools"}, plan.actions)) : null, taskSection("Undo", undo), choiceMenu()], !inbox);
+    const bar = boxHead("Tasks", "task-toolbar task-bar", taskViewSwitch(inbox), search, marker, chip, status, actions, inbox ? null : srcNewButton(), count, filter, inbox ? null : query);
     undoView.box = undo;
     drawUndo();
     return h("div", {class: "graph tasks"}, bar, body);
@@ -271,11 +318,14 @@
         pill(item.check === "decision" ? "Decision" : ITEM_LABELS.operator, item.check === "decision" ? KIND_TONES.decision : KIND_TONES.operator), h("code", {}, revealed(item.title)), h("span", {class: "muted"}, revealed(item.id))))));
   }
 
+  /**
+   * @returns {Object[]} the rows the search field lets through (128): a plain text searches as before, a filter query
+   * carries the Status tab as its status: token.
+   */
   function shownTasks() {
-    const q = taskView.q.trim().toLowerCase();
-    const [, , , test] = TASK_FILTERS.find(([id]) => id === taskView.filter);
-    const hit = (row) => !q || [row.task, row.title, row.worker, row.branch, row.workdir, row.objective].some((text) => String(text).toLowerCase().includes(q));
-    return state.tasks.filter(test).filter(hit);
+    const query = TaskQuery.parse(taskView.q);
+    const context = taskQueryContext();
+    return state.tasks.filter((row) => TaskQuery.matches(query, row, context));
   }
 
   function drawTasks() {
@@ -286,8 +336,8 @@
     if (dom.stage) {
       stage3d("tasks", dom.stage);
     }
-    const q = taskView.q.trim().toLowerCase();
-    const sig = JSON.stringify([state.tasks, operatorItems().map((item) => [item.id, item.title, item.blocked]), openInbox().filter((item) => !item.until).map((item) => item.agent), state.jobs, state.task_edges, state.queue_line, Kanban.queueSig(state.queue_jobs), state.beats, state.runner, settings.estimation, settings.trend, taskView.filter, taskView.sort, taskView.descending, taskView.forecast, taskView.scope, q, waitingCount(), Math.floor(nowSeconds() / 60)]);
+    const q = taskView.q;
+    const sig = JSON.stringify([state.tasks, operatorItems().map((item) => [item.id, item.title, item.blocked]), openInbox().filter((item) => !item.until).map((item) => item.agent), state.jobs, state.task_edges, state.queue_line, Kanban.queueSig(state.queue_jobs), state.beats, state.runner, settings.estimation, settings.trend, settings.bookmarks, settings.board, settings.openproject, agentNames(), githubView.at, GitHubInbox.hiddenNow(), opView.at, opView.view, Boolean(tree.data), taskView.filter, taskView.sort, taskView.descending, taskView.forecast, taskView.scope, q, waitingCount(), Math.floor(nowSeconds() / 60)]);
     if (sig === taskView.sig) {
       return;
     }
@@ -300,34 +350,37 @@
       }
     }
     syncPlan();
-    const focused = dom.chips.contains(document.activeElement);
-    dom.chips.replaceChildren(...taskChips(rows, dom.inbox));
-    const checked = dom.chips.querySelector("input:checked");
-    if (focused && checked) {
-      checked.focus({preventScroll: true});
-    }
     fadeSwap(dom.chip, taskFilterChip(dom));
+    if (!dom.inbox) {
+      drawFilterBar(dom);
+    }
+    mirrorTaskQuery();
     if (dom.inbox) {
       dom.count.textContent = `${rows.length} tasks in the register`;
       return;
     }
     const shown = shownTasks();
-    dom.count.textContent = `${shown.length} of ${rows.length} tasks`;
+    const withGithub = GITHUB_VIEWS.includes(dom.view);
+    const github = withGithub ? boardGithub() : [];
+    dom.count.textContent = `${shown.length} of ${rows.length} tasks${github.length ? ` · ${github.length} on GitHub` : ""}`;
     if (dom.stage) {
       return;
     }
     const views = {
       list: (found) => {
         const etas = etaOf();
-        return h("ol", {class: "task-list"}, Plan.sortRows(found, taskView.sort, taskView.descending).map((row) => taskItem(row, etas.get(row.task))));
+        return found.length ? h("ol", {class: "task-list"}, Plan.sortRows(found, taskView.sort, taskView.descending).map((row) => taskItem(row, etas.get(row.task)))) : null;
       },
       board: kanbanBoard,
       rasci: taskMatrix,
-      gantt: ganttChart,
+      gantt: (found) => [found.length ? ganttChart(found) : null, githubTimeline(github), openprojectGantt()],
       burn: (found) => burnChart(rows, found),
+      graph: (found) => taskGraph(found, github),
+      repos: (found) => repoMatrix(found, github),
     };
     kanban.bar = null;
-    const nodes = [shown.length || dom.view === "burn" ? views[dom.view](shown) : emptyState("No task", "No entry matches this filter."), ...(dom.view === "list" || dom.view === "board" ? [operatorSection()].filter(Boolean) : [])];
+    const tasks = shown.length || github.length || (dom.view === "board" && boardOthers().length) || dom.view === "burn" ? views[dom.view](shown) : noTaskState(dom);
+    const nodes = [tasks, ...(dom.view === "list" ? [githubList(github)] : []), ...(dom.view === "list" || dom.view === "board" ? [operatorSection()] : [])].flat().filter(Boolean);
     if (dom.view === "board") {
       placeBoardTools(dom);
     }

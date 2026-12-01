@@ -247,7 +247,198 @@ const Kanban = (() => {
     return jobs === null ? null : jobs.map((job) => ({...job, waited_s: minutes(job.waited_s), eta_s: minutes(job.eta_s)}));
   }
 
-  return {COLUMNS, LANES, FREE_FROM, QUEUE_LAYERS, BEAT_S, MARKS, onBoard, columnOf, laneOf, labelOf, board, freePin, move, stage, pending, lines, why, span, queued, jobChips, whyHere, layers, queueSig, head, marks};
+  /**
+   * @param row - a row of state.tasks.
+   * @returns {string} the command a queue job shows below its title headline (130): the held command of a queue row
+   * that carries a title, else "", since an untitled row's title already is its command.
+   */
+  function commandOf(row) {
+    return row.kind === "queue" && row.queue && row.queue.title ? String(row.queue.cmd || "") : "";
+  }
+
+  /**
+   * @param row - a row of state.tasks.
+   * @returns {string[]} the plain texts the Tasks search matches, lower-cased: task, title (a queue job's title,
+   * 130), worker, branch, workdir, objective and a titled queue job's command.
+   */
+  function searchTexts(row) {
+    return [row.task, row.title, row.worker, row.branch, row.workdir, row.objective, commandOf(row)].map((text) => String(text).toLowerCase());
+  }
+
+  const FLOW = [["open", "Open"], ["draft", "Draft"], ["review", "Review"], ["changes", "Changes requested"], ["queued", "Waiting"], ["running", "Running"], ["ready", "Ready to merge"], ["done", "Done"]];
+  const FLOW_IDS = FLOW.map(([id]) => id);
+  const PRESETS = [
+    ["agents", "Agents", ["queued", "running", "done"]],
+    ["prs", "PRs", ["draft", "review", "changes", "queued", "ready", "done"]],
+    ["issues", "Issues", ["open", "running", "done"]],
+    ["all", "All", FLOW_IDS],
+  ];
+  const LANE_MODES = [["priority", "Priority"], ["repo", "Repository"], ["account", "Account"], ["type", "Type"], ["none", "None"]];
+  const TYPES = [["agents", "Agent tasks"], ["pr", "Pull requests"], ["issue", "Issues"], ["openproject", "Work packages"], ["gantt", "Gantt plan"], ["artifact", "Artifacts"]];
+  const BASE_TYPES = 3;
+  const ENDED = ["MERGED", "CLOSED"];
+  const PENDING = ["PENDING", "EXPECTED"];
+  const RED = ["FAILURE", "ERROR"];
+  const NO_REPO = "No repository";
+  const NO_ACCOUNT = "No account";
+  const ACCOUNT_PATH = /\/github\.com\/([^/]+)\//;
+  const stateOf = (row) => String(row.state || "OPEN").toUpperCase();
+
+  /**
+   * @param row - a GitHubInbox.rowOf() PR row.
+   * @returns its FLOW column: Done once merged or closed, Draft, Changes requested, Waiting while its checks run, Ready
+   * to merge once approved with no red check, else Review.
+   */
+  function prColumn(row) {
+    if (ENDED.includes(stateOf(row))) {
+      return "done";
+    }
+    if (row.draft) {
+      return "draft";
+    }
+    if (row.review === "CHANGES_REQUESTED") {
+      return "changes";
+    }
+    if (PENDING.includes(row.checks)) {
+      return "queued";
+    }
+    return row.review === "APPROVED" && !RED.includes(row.checks) ? "ready" : "review";
+  }
+
+  /**
+   * @param row - a GitHubInbox.rowOf() issue row.
+   * @returns its FLOW column: Done once closed, Running while a linked PR is open, else Open.
+   */
+  function issueColumn(row) {
+    if (ENDED.includes(stateOf(row))) {
+      return "done";
+    }
+    return (row.prs || []).length ? "running" : "open";
+  }
+
+  /**
+   * @param row - a board row of any source (146).
+   * @returns its source: the row's source, agent for a row that names none, as the hub's task rows did before 146.
+   */
+  const sourceOf = (row) => (typeof row.source === "string" && row.source ? row.source : "agent");
+
+  /**
+   * @param row - a board row of any source.
+   * @returns its FLOW column by source: columnOf for an agent task, prColumn or issueColumn for GitHub, else the column
+   * its source mapped it to (an OpenProject status through the mapping table, a collector its slowest member's), Open
+   * for one outside FLOW.
+   */
+  function flowColumn(row) {
+    const source = sourceOf(row);
+    if (source === "agent") {
+      return columnOf(row);
+    }
+    if (source === "github") {
+      return row.kind === "pr" ? prColumn(row) : issueColumn(row);
+    }
+    return FLOW_IDS.includes(row.column) ? row.column : "open";
+  }
+
+  /**
+   * @param picked - the column ids a menu ticked.
+   * @returns the known ones in FLOW order without repeats; every column for none.
+   */
+  function shownColumns(picked) {
+    const kept = FLOW_IDS.filter((id) => picked.includes(id));
+    return kept.length ? kept : FLOW_IDS;
+  }
+
+  /**
+   * @param columns - the shown column ids.
+   * @returns the PRESETS id whose columns are exactly these, "" for a hand-picked set.
+   */
+  function presetOf(columns) {
+    const found = PRESETS.find(([, , ids]) => ids.length === columns.length && ids.every((id) => columns.includes(id)));
+    return found ? found[0] : "";
+  }
+
+  /**
+   * @param row - a task row or a GitHubInbox.rowOf() row.
+   * @returns the account it belongs to: the owner of an owner/name repo, else the owner in a github.com path of its
+   * worktree or workdir, else "".
+   */
+  function accountOf(row) {
+    const repo = String(row.repo || "");
+    if (repo.includes("/") && !repo.startsWith("/")) {
+      return repo.split("/")[0];
+    }
+    const found = ACCOUNT_PATH.exec(String(row.worktree || "") || String(row.workdir || ""));
+    return found ? found[1] : "";
+  }
+
+  const typeOf = (row) => ({agent: "agents", github: row.kind}[sourceOf(row)] || sourceOf(row));
+
+  /**
+   * @param rows - the placed rows.
+   * @param mode - a LANE_MODES id.
+   * @returns [[id, label], ...] of the mode's lanes: LANES for priority, TYPES for type (the source lanes past the first
+   * three only while a row holds them), one lane for none, else one per distinct repository or account by name, the
+   * empty one last.
+   */
+  function laneSet(rows, mode) {
+    if (mode === "priority") {
+      return LANES;
+    }
+    if (mode === "type") {
+      return TYPES.filter(([id], index) => index < BASE_TYPES || rows.some((row) => typeOf(row) === id));
+    }
+    if (mode === "none") {
+      return [["all", "All"]];
+    }
+    const of = mode === "repo" ? (row) => String(row.repo || "") : accountOf;
+    const names = [...new Set(rows.map(of))].sort((a, b) => (a === "") - (b === "") || a.localeCompare(b, "en"));
+    return names.map((name) => [name || "-", name || (mode === "repo" ? NO_REPO : NO_ACCOUNT)]);
+  }
+
+  /**
+   * @param row - a placed row.
+   * @param mode - a LANE_MODES id.
+   * @returns the id of its lane under laneSet(): a GitHub row is Unpinned under priority.
+   */
+  function laneKey(row, mode) {
+    const keys = {
+      priority: () => (sourceOf(row) === "agent" ? laneOf(row.prio) : "unpinned"),
+      repo: () => String(row.repo || "") || "-",
+      account: () => accountOf(row) || "-",
+      type: () => typeOf(row),
+      none: () => "all",
+    };
+    return keys[mode]();
+  }
+
+  const opened = (a, b) => (a.created || 0) - (b.created || 0) || a.task.localeCompare(b.task, "en");
+
+  /**
+   * @param tasks - the agent task rows to place, staged changes applied.
+   * @param others - the rows of every other source to place (146): GitHub, work packages and collectors, Gantt
+   * versions and artifacts.
+   * @param options - {now, old, columns: the shown column ids, lanes: a LANE_MODES id, reveal: true draws the cards of
+   * hidden columns as well}.
+   * @returns {columns, lanes, hidden, folded}: columns the drawn [[id, label]] in FLOW order, lanes as board() names
+   * them with a cell per FLOW column, tasks first in pin then WSJF order, the other rows by opening; hidden the old Done
+   * tasks board() hides, folded the cards whose column is not shown, counted while reveal is off too.
+   */
+  function flowBoard(tasks, others, options) {
+    const ranked = board(tasks, {now: options.now, old: options.old});
+    const shown = [...ranked.lanes.flatMap((lane) => COLUMNS.flatMap(([column]) => lane.cells[column])), ...[...others].sort(opened)];
+    const picked = shownColumns(options.columns);
+    const folded = shown.filter((row) => !picked.includes(flowColumn(row)));
+    const drawn = options.reveal ? FLOW_IDS.filter((id) => picked.includes(id) || folded.some((row) => flowColumn(row) === id)) : picked;
+    const placed = shown.filter((row) => drawn.includes(flowColumn(row)));
+    const lanes = laneSet(placed, options.lanes).map(([id, label]) => {
+      const own = placed.filter((row) => laneKey(row, options.lanes) === id);
+      return {id, label, count: own.length, cells: Object.fromEntries(FLOW_IDS.map((column) => [column, own.filter((row) => flowColumn(row) === column)]))};
+    });
+    return {columns: FLOW.filter(([id]) => drawn.includes(id)), lanes, hidden: ranked.hidden, folded: folded.length};
+  }
+
+  return {COLUMNS, LANES, FREE_FROM, QUEUE_LAYERS, BEAT_S, MARKS, FLOW, PRESETS, LANE_MODES, TYPES, onBoard, columnOf, laneOf, labelOf, board, freePin, move, stage, pending, lines, why, span, queued, jobChips, whyHere, layers, queueSig, head, marks, commandOf, searchTexts,
+    sourceOf, prColumn, issueColumn, flowColumn, shownColumns, presetOf, accountOf, laneSet, laneKey, flowBoard};
 })();
 if (typeof module === "object" && module.exports) {
   module.exports = Kanban;

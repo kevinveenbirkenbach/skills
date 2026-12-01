@@ -18,7 +18,7 @@ from .transcripts import LOG_KEEP, STREAM_CUT, STREAM_KINDS
 
 KINDS = (
     ("radio", "Radio"), ("review", "Reviews"), ("ask", "Asks"), ("decision", "Decisions"), ("operator", "Operator"), ("register", "Register"),
-    ("rename", "Names"), ("cron", "Crons"), ("rule", "Firewall"), ("approval", "Grants"), ("run", "Runner"), ("transcript", "Transcripts"),
+    ("rename", "Names"), ("cron", "Crons"), ("rule", "Firewall"), ("approval", "Grants"), ("run", "Runner"), ("matrix", "Matrix"), ("github", "GitHub"), ("transcript", "Transcripts"),
 )
 EVENT_KINDS = tuple(name for name, _ in KINDS)
 WORK = [name for name in EVENT_KINDS if name not in ("radio", "transcript")]

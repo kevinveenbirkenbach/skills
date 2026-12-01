@@ -9,9 +9,21 @@ from urllib.parse import urlsplit
 
 from .batches import UNDO
 from .errors import ToolError
-from .fields import FIELDS, NAME_LIMIT, expect
+from .fields import FIELDS, LINE, NAME_LIMIT, expect
+from .github import (
+    BLOCKING,
+    SKIPS,
+    blocking_setting,
+    github_setting,
+    skips_setting,
+    sources,
+)
+from .openproject import DEFAULTS as OPENPROJECT_DEFAULTS
+from .openproject import openproject_setting
 from .rates import METRICS, PERIOD_NAMES
 from .records import read_json, write_atomic
+from .reviewmodels import DEFAULTS as REVIEW_DEFAULTS
+from .reviewmodels import review_setting
 from .speechgate import ALWAYS
 
 THEMES = ("sky", "light", "dark", "custom")
@@ -20,7 +32,18 @@ TRENDS = ("off", "regression", "velocity")
 TREND_DAYS = (1, 365)
 THRESHOLDS = tuple(range(0, ALWAYS + 1, 10))
 WPM = (5, 40)
-LATE = ("rates", "morse", "undo", "popups", "agents", "forecast", "match", "hook")
+LATE = ("rates", "morse", "undo", "popups", "agents", "forecast", "accounts", "usage", "match", "hook", "bookmarks", "github", "skips", "blocking_labels", "board", "openproject", "review")
+BOARD_COLUMNS = ("open", "draft", "review", "changes", "queued", "running", "ready", "done")
+BOARD_LANES = ("priority", "repo", "account", "type", "none")
+BOOKMARKS_LIMIT = 40
+QUERY_LIMIT = 500
+QUERY = re.compile(LINE.format(QUERY_LIMIT))
+ACCOUNT_SHOWS = ("used", "remaining")
+ACCOUNT_VIEWS = ("table", "calendar")
+ACCOUNT_SPANS = ("month", "quarter", "year")
+ACCOUNT_LATE = ("view", "span")
+USAGE_CHARTS = ("table", "bars", "pie", "timeline")
+USAGE_UNITS = ("tokens", "dollars")
 AGENT_SWITCHES = ("sound", "aloud", "bubbles")
 AGENTS_LIMIT = 200
 UNDO_RANGE = (0, 60)
@@ -62,8 +85,17 @@ SETTINGS = {
     "popups": {source: {"on": True, "until": 0} for source in POPUP_SOURCES},
     "agents": {},
     "forecast": False,
+    "accounts": {"show": "used", "chip": False, "view": "table", "span": "month"},
+    "usage": {"chart": "table", "unit": "tokens"},
     "match": {"refresh": 2},
     "hook": {"wait": 60},
+    "bookmarks": [],
+    "github": sources.DEFAULTS,
+    "skips": SKIPS,
+    "blocking_labels": BLOCKING,
+    "board": {"columns": list(BOARD_COLUMNS), "lanes": "priority"},
+    "openproject": OPENPROJECT_DEFAULTS,
+    "review": REVIEW_DEFAULTS,
 }
 RATE_CHIP = (2, 9)
 SPACE_AXES = ("none", "time", "spawn")
@@ -234,6 +266,76 @@ def hook_setting(raw: object) -> dict:
     return {"wait": wait}
 
 
+def bookmarks_setting(raw: object) -> list[dict]:
+    """Args:
+        raw: the Tasks filter bookmarks (requirement 128), each {"name",
+            "q"}: name one line of 1 to NAME_LIMIT characters, distinct, q
+            the filter query, one line of 1 to QUERY_LIMIT characters; at
+            most BOOKMARKS_LIMIT, kept in their saved order.
+    """
+    if not isinstance(raw, list) or len(raw) > BOOKMARKS_LIMIT:
+        raise ToolError(f"bookmarks must be a list of at most {BOOKMARKS_LIMIT} entries")
+    kept = []
+    for index, value in enumerate(raw):
+        entry = section(value, f"bookmarks[{index}]", ("name", "q"))
+        if not isinstance(entry["name"], str) or not FIELDS["label"][0].fullmatch(entry["name"]):
+            raise ToolError(f"bookmarks[{index}].name must be one line of 1 to {NAME_LIMIT} characters")
+        if not isinstance(entry["q"], str) or not QUERY.fullmatch(entry["q"]):
+            raise ToolError(f"bookmarks[{index}].q must be one line of 1 to {QUERY_LIMIT} characters")
+        kept.append({"name": entry["name"], "q": entry["q"]})
+    if len({entry["name"] for entry in kept}) != len(kept):
+        raise ToolError("bookmarks must have distinct names")
+    return kept
+
+
+def board_setting(raw: object) -> dict:
+    """Args:
+        raw: {"columns", "lanes"} of the Tasks board (requirement 127):
+            columns 1 to all of BOARD_COLUMNS, distinct, kept in that
+            order; lanes one of BOARD_LANES.
+    """
+    entry = section(raw, "board", tuple(SETTINGS["board"]))
+    columns = entry["columns"]
+    if not isinstance(columns, list) or not columns or len(set(map(str, columns))) != len(columns) or not all(isinstance(column, str) and column in BOARD_COLUMNS for column in columns):
+        raise ToolError(f"board.columns must list 1 to {len(BOARD_COLUMNS)} distinct of {', '.join(BOARD_COLUMNS)}")
+    if not isinstance(entry["lanes"], str) or entry["lanes"] not in BOARD_LANES:
+        raise ToolError(f"board.lanes must be one of {', '.join(BOARD_LANES)}")
+    return {"columns": [column for column in BOARD_COLUMNS if column in columns], "lanes": entry["lanes"]}
+
+
+def accounts_setting(raw: object) -> dict:
+    """Args:
+        raw: {"show", "chip", "view", "span"}: show "used" or "remaining"
+            for the Accounts bars (requirement 110), chip whether the header
+            shows the active account's chip, view "table" or "calendar" and
+            span "month", "quarter" or "year" of the calendar (requirement
+            118); a view or span the page or the stored file omits takes its
+            default, as one written before requirement 118 omits both.
+    """
+    if isinstance(raw, dict):
+        raw = {**{key: SETTINGS["accounts"][key] for key in ACCOUNT_LATE if key not in raw}, **raw}
+    entry = section(raw, "accounts", tuple(SETTINGS["accounts"]))
+    picks = {"show": ACCOUNT_SHOWS, "view": ACCOUNT_VIEWS, "span": ACCOUNT_SPANS}
+    for key, allowed in picks.items():
+        if not isinstance(entry[key], str) or entry[key] not in allowed:
+            raise ToolError(f"accounts.{key} must be one of {', '.join(allowed)}")
+    return {"show": entry["show"], "chip": flag(entry["chip"], "accounts.chip"), "view": entry["view"], "span": entry["span"]}
+
+
+def usage_setting(raw: object) -> dict:
+    """Args:
+        raw: {"chart", "unit"}: chart "table", "bars", "pie" or "timeline"
+            above the Usage table and unit "tokens" or "dollars" of its
+            values (requirement 120).
+    """
+    entry = section(raw, "usage", tuple(SETTINGS["usage"]))
+    picks = {"chart": USAGE_CHARTS, "unit": USAGE_UNITS}
+    for key, allowed in picks.items():
+        if not isinstance(entry[key], str) or entry[key] not in allowed:
+            raise ToolError(f"usage.{key} must be one of {', '.join(allowed)}")
+    return {"chart": entry["chart"], "unit": entry["unit"]}
+
+
 def popups_setting(raw: object) -> dict:
     data = section(raw, "popups", POPUP_SOURCES)
     popups = {}
@@ -304,8 +406,17 @@ def valid_settings(raw: object) -> dict:
         "popups": popups_setting(data["popups"]),
         "agents": agents_setting(data["agents"]),
         "forecast": flag(data["forecast"], "forecast"),
+        "accounts": accounts_setting(data["accounts"]),
+        "usage": usage_setting(data["usage"]),
         "match": match_setting(data["match"]),
         "hook": hook_setting(data["hook"]),
+        "bookmarks": bookmarks_setting(data["bookmarks"]),
+        "github": github_setting(data["github"]),
+        "skips": skips_setting(data["skips"]),
+        "blocking_labels": blocking_setting(data["blocking_labels"]),
+        "board": board_setting(data["board"]),
+        "openproject": openproject_setting(data["openproject"], BOARD_COLUMNS),
+        "review": review_setting(data["review"]),
     }
 
 

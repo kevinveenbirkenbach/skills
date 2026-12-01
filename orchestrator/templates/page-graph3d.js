@@ -96,7 +96,7 @@
   }
 
   function agentModel() {
-    const depthOf = {operator: 0, chair: 1, session: 2, subagent: 3};
+    const depthOf = {operator: 0, chair: 1, session: 2, subagent: 3, person: 2};
     const born = (node) => ((spawn.subs.get(node.id) || {}).data || {}).since;
     const nodes = state.graph.nodes.map((node) => ({
       id: node.id, kind: node.kind, label: node.label, depth: depthOf[node.kind], ts: born(node) || (node.timeline[0] || {}).since || state.since,

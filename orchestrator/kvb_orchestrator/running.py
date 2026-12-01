@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import time
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from .records import epoch, read_json
@@ -7,6 +9,26 @@ from .tasks import TEXT_SHOWN
 
 RUNNER_JOB = "runner-job.json"
 RUNNING = "running"
+QUEUED = "queued"
+RUNNER_STALE = 60
+
+
+@dataclass
+class RunnerSeen:
+    """Args:
+        at: epoch seconds of the runner's latest poll of /api/runner/jobs,
+            the hub's start until the first poll.
+    """
+
+    at: float = field(default_factory=time.time)
+
+
+def runner_down(jobs: list[dict], seen: float, now: float) -> bool:
+    """Returns:
+        Whether a job waits queued while the runner has not polled for
+        longer than RUNNER_STALE seconds.
+    """
+    return now - seen > RUNNER_STALE and any(job.get("status") == QUEUED for job in jobs)
 
 
 def running_job(path: Path, jobs: list[dict]) -> dict | None:

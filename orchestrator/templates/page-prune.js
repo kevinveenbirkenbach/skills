@@ -1,5 +1,5 @@
   const PRUNE_TICK = 1000;
-  const pruneView = {days: Prune.STALE_DAYS, ticked: new Set(), filter: "", collapsed: new Set(), dial: null, timer: null};
+  const pruneView = {days: Prune.STALE_DAYS, ticked: new Set(), filter: "", collapsed: new Set(), dial: null, timer: null, swept: new Map()};
 
   const pruneNow = () => Date.now() / 1000;
   const pruneClock = (epoch) => new Date(epoch * 1000).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
@@ -33,7 +33,7 @@
     const pending = Prune.pending(state.jobs || [], pruneNow());
     const left = pending ? Dial.countdown(pending.left) : "";
     const hint = pending ? `Prune stale: signed, stops ${pending.tasks.join(", ")} at ${pruneClock(pending.deadline)}; opens the countdown` : "Prune stale tasks: one passkey signs the list and a deadline; the agents can keep a task until then";
-    const open = h("button", {type: "button", class: "btn small", id: "kanban-prune-open", disabled: !stale && !pending, ...named("Prune stale", hint)},
+    const open = h("button", {type: "button", class: "btn small", id: "kanban-prune-open", disabled: !stale && !pending, ...keyAttrs("kanban-prune", named("Prune stale", hint))},
       icon("bi-scissors"), h("span", {class: "tool-word"}, "Prune stale"), pending ? h("span", {class: "prune-left"}, left) : null);
     open.addEventListener("click", openPrune);
     if (!pending) {
@@ -202,7 +202,7 @@
     const go = h("button", {type: "button", class: "btn primary", id: "prune-sign", ...named("Prune", "Prune: one passkey signs the ticked tasks the filter shows and the deadline; the hub sends a Sécurité to all at once")}, icon("bi-scissors"), "Prune", count);
     go.addEventListener("click", () => signPrune(body));
     const dom = {groups: h("div", {class: "prune-groups", role: "group", "aria-label": "Stale tasks"}), rows: [], none: null, count, go};
-    const filter = h("input", {class: "field prune-filter", type: "search", id: "prune-filter", value: pruneView.filter, placeholder: "Filter tasks", "aria-label": "Filter the stale tasks", on: {input: (event) => {
+    const filter = h("input", {class: "field prune-filter", type: "search", "data-history": "prune-filter", id: "prune-filter", value: pruneView.filter, placeholder: "Filter tasks", "aria-label": "Filter the stale tasks", on: {input: (event) => {
       pruneView.filter = event.target.value;
       pruneSync(dom);
     }}});
@@ -218,4 +218,66 @@
     const body = h("div", {class: "stack prune-dialog"});
     openSheet("Prune stale tasks", body, false);
     drawPrune(body);
+  }
+
+  const redrawBoard = () => {
+    taskView.sig = "";
+    drawTasks();
+  };
+
+  /**
+   * @param {Object} row a task row the board places.
+   * @returns {boolean} whether its card stays off the board: its broom was clicked and the undo window runs, or the
+   * signed change waits at the runner; the mark goes once the task ended or no task job of it is open any more.
+   */
+  function sweepHidden(row) {
+    if (pruneView.swept.get(row.task) === "sent" && (row.ended || !openJobs(row.task).length)) {
+      pruneView.swept.delete(row.task);
+    }
+    return pruneView.swept.has(row.task);
+  }
+
+  async function sweepSend(task, items, proof, label) {
+    pruneView.swept.set(task, "sent");
+    const result = await sendJson("/api/tasks", {items, proof});
+    if (!result.ok) {
+      pruneView.swept.delete(task);
+      toast(`${label}: not possible`, fail(result), false);
+    }
+    await load();
+    redrawBoard();
+  }
+
+  /**
+   * @param {string} task a stale task whose card shows the broom (Prune.cardActions).
+   * Prunes it at once: one passkey signs `rasci.py set <task> --status stopped`, the card leaves the board and the undo
+   * window set in Settings (043) runs with its clock; Undo brings the card back and sends nothing, else the signed
+   * change goes to the runner when the window ends; with 0 s it goes at once.
+   */
+  async function sweepTask(task) {
+    const {sweep} = Prune.changes(task);
+    const items = [{kind: "task", id: task, argv: sweep.argv}];
+    const label = `Prune ${task}`;
+    const signed = await proofFor(items, label);
+    if (signed === null) {
+      return;
+    }
+    pruneView.swept.set(task, "held");
+    redrawBoard();
+    const due = nowSeconds() + settings.undo;
+    if (!(settings.undo > 0)) {
+      await sweepSend(task, items, signed.proof, label);
+      return;
+    }
+    undoClock(`prune:${task}`, label, due, () => sweepSend(task, items, signed.proof, label), (close) => {
+      close();
+      pruneView.swept.delete(task);
+      redrawBoard();
+      toast(`Undone: ${label}`, ["Nothing was sent; the card is back."], true);
+    });
+  }
+
+  function keepStale(task) {
+    const {keep} = Prune.changes(task);
+    return changeTasks([keep], `Keep ${task}`, null);
   }

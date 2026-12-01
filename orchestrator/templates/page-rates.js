@@ -141,7 +141,7 @@
         icon(metric[1]), h("span", {class: "rate-value"}, rateText(entry, metric[3], metric[3] === "count" ? short : "")))),
       h("span", {class: "rate-more", hidden: true}), caret());
     dom.chip.setAttribute("aria-label", `Rates ${period[2]} over ${windowName()}: ${entries.map(([metric, entry]) => `${metric[2]} ${rateText(entry, metric[3], "")}`).join(", ")}`);
-    dom.chip.title = "Rates per period: time range, replay, unit and every metric";
+    dom.chip.title = `Rates per period: time range, replay, unit and every metric · ${Shortcuts.shown("range-next")} next window, ${Shortcuts.shown("range-back")} the one before`;
     fitChip(dom.chip);
     const focused = document.activeElement instanceof Element ? document.activeElement.closest("#rates tr[data-metric]") : null;
     dom.body.replaceChildren(...RATE_METRICS.map((metric) => rateRow(metric, chosen)));

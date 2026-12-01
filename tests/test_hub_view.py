@@ -30,12 +30,14 @@ DIGESTS = "const P = require(process.argv[1]); console.log(JSON.stringify(proces
 CHIPS = HUB / "templates" / "legend-chips.js"
 CHIPS_STYLE = HUB / "templates" / "style-legend-chips.css"
 FULL = {
-    "resources": {"hidden": ["host:CPU", "agent:Stage", "disk:/mnt_20_data"], "tokens": "accumulated", "panels": ["combined", "accounts"], "combinedHidden": ["burn:scope"]},
+    "resources": {"hidden": ["host:CPU", "agent:Stage", "disk:/mnt_20_data"], "tokens": "accumulated", "panels": ["combined", "accounts"], "combinedHidden": ["burn:scope"], "overview": False, "current": "accounts"},
     "burn": {"overlays": ["fix", "score"]},
     "home": {"pins": [{"kind": "panel", "id": "resources-hardware", "w": 12, "h": 4}, {"kind": "task", "id": "work/feature", "w": 1, "h": 12}], "zoom": {"panel:resources-hardware": 130}},
-    "kanban": {"hidden": ["line"]},
+    "kanban": {"hidden": ["line"], "board": "op:board:4"},
     "legend": {"views": {"resources-tokens": False, "tasks/burn": True}, "tiles": {"panel:resources-hardware": False}},
     "approval": {"mode": "select"},
+    "funnel": {"widgets": {"tasks/match": {"show": ["ask", "hidden-cards"]}, "panel:resources-hardware": {"columns": ["email"]}}},
+    "filter": {"query": "agent:Store"},
 }
 PIN ={"kind": "panel", "id": "resources-hardware", "w": 6, "h": 3}
 EMBEDDED = re.compile(r'<script nonce="[^"]+" id="view" type="application/json">(.*?)</script>')
@@ -292,7 +294,7 @@ class TestViewDocument(unittest.TestCase):
     def test_the_defaults_and_a_full_document_pass_unchanged(self):
         self.assertEqual(valid_view(copy.deepcopy(VIEW)), VIEW)
         self.assertEqual(valid_view(copy.deepcopy(FULL)), FULL)
-        self.assertEqual(VIEW, {"resources": {"hidden": [], "tokens": "interval", "panels": ["hardware", "tokens", "accounts"], "combinedHidden": []}, "burn": {"overlays": []}, "home": {"pins": [], "zoom": {}}, "kanban": {"hidden": []}, "legend": {"views": {}, "tiles": {}}, "approval": {"mode": "direct"}})
+        self.assertEqual(VIEW, {"resources": {"hidden": [], "tokens": "interval", "panels": ["hardware", "tokens", "accounts"], "combinedHidden": [], "overview": True, "current": "hardware"}, "burn": {"overlays": []}, "home": {"pins": [], "zoom": {}}, "kanban": {"hidden": [], "board": "merged"}, "legend": {"views": {}, "tiles": {}}, "approval": {"mode": "direct"}, "funnel": {"widgets": {}}, "filter": {"query": ""}})
 
     def test_unknown_or_missing_keys_and_malformed_values_are_refused(self):
         def changed(section: str | None, key: str | None, value: object) -> dict:
@@ -315,6 +317,9 @@ class TestViewDocument(unittest.TestCase):
             "missing key": changed("resources", "combinedHidden", KeyError),
             "section not an object": changed("burn", None, ["fix"]),
             "tokens mode": changed("resources", "tokens", "sum"),
+            "overview not a flag": changed("resources", "overview", "on"),
+            "unknown current panel": changed("resources", "current", "radio"),
+            "current not a string": changed("resources", "current", 1),
             "panels not a list": changed("resources", "panels", "accounts"),
             "no panel": changed("resources", "panels", []),
             "unknown panel": changed("resources", "panels", ["radio"]),

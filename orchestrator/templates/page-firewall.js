@@ -4,7 +4,7 @@
   const ACTION_ORDER = ["deny", "ask", "allow", "sandbox"];
   const ENTRY_HINTS = {
     allow: "Claude Code runs a matching call without asking, so it never reaches the ask ledger.",
-    ask: "Claude Code asks before a matching call; the ask reaches the Agent Orchestrator.",
+    ask: "Claude Code asks before a matching call; the ask reaches the Orchestrator.",
     deny: "Claude Code refuses a matching call, so it never reaches the ask ledger.",
     sandbox: "Bounds what a sandboxed command may write, read or reach.",
   };
@@ -218,7 +218,22 @@
       tabs[id] = h("button", {type: "button", role: "tab", id: `controls-tab-${id}`, "data-tab": id, "aria-controls": `controls-${id}`, "aria-selected": String(firewall.tab === id), on: {click: () => pick(id)}}, icon(glyph), label);
       views[id] = h("div", {class: "stack", role: "tabpanel", id: `controls-${id}`, "aria-labelledby": `controls-tab-${id}`, hidden: firewall.tab !== id}, panels[id]);
     }
-    return h("div", {class: "stack fw-controls"}, boxHead("Controls", "", h("h2", {class: "box-title"}, "Controls"), h("div", {class: "segmented", role: "tablist", "aria-label": "Controls"}, Object.values(tabs))), Object.values(views), bar);
+    const keys = Shortcuts.hint("controls-next", Shortcuts.hint("controls-back", "Controls tabs"));
+    return h("div", {class: "stack fw-controls"}, boxHead("Controls", "", h("h2", {class: "box-title"}, "Controls"), h("div", {class: "segmented", role: "tablist", "aria-label": "Controls", title: keys}, Object.values(tabs))), Object.values(views), bar);
+  }
+
+  /**
+   * @param {number} move -1 for the tab before the open one, 1 for the one after; past an end the other end.
+   * @returns {boolean} whether the Controls tabs show, so the click on that tab happened.
+   */
+  function controlsStep(move) {
+    const open = document.getElementById(`controls-tab-${firewall.tab}`);
+    if (!open || !open.isConnected) {
+      return false;
+    }
+    const at = CONTROL_TABS.findIndex(([id]) => id === firewall.tab);
+    document.getElementById(`controls-tab-${CONTROL_TABS[(at + move + CONTROL_TABS.length) % CONTROL_TABS.length][0]}`).click();
+    return true;
   }
 
   async function firewallPost(path, payload, label) {
@@ -243,7 +258,7 @@
   }
 
   function groupsCard() {
-    const name = h("input", {class: "field", type: "text", placeholder: "builders", "aria-label": "Group name"});
+    const name = h("input", {class: "field", type: "text", placeholder: "builders", "aria-label": "Group name", "data-history": "firewall-group"});
     const members = checkChips("Members", knownAgents().map((key) => [key, labelOf(key), face(key, false)]), h("p", {class: "muted"}, "No agent known yet: agents appear once they post or claim work."));
     const form = h("form", {class: "fw-form", "aria-label": "New agent group"}, h("label", {}, "Name", name), members.node,
       h("button", {type: "submit", class: "btn soft", ...named("Add group", "Add group: name the chosen agents as one rule target")}, icon("bi-people"), "Add group"));
@@ -259,7 +274,7 @@
   }
 
   function setsCard() {
-    const name = h("input", {class: "field", type: "text", placeholder: "ci", "aria-label": "Set name"});
+    const name = h("input", {class: "field", type: "text", placeholder: "ci", "aria-label": "Set name", "data-history": "firewall-set"});
     const days = h("input", {class: "field", type: "number", min: 1, max: 366, value: 7, "aria-label": "Days"});
     const chosen = checkChips("Rules", state.rules.map((rule) => [rule.id, revealed(`${rule.kind} ${rule.tool} ${rule.pattern}`.replace("  ", " ")), null]),
       h("p", {class: "muted"}, "No rule yet: create one under Rules with New rule, then pick it here."));
@@ -422,7 +437,7 @@
   function addForm(files) {
     const file = h("select", {class: "field", "aria-label": "Settings file"}, files.map((entry) => h("option", {value: entry.path}, entry.path)));
     const list = h("select", {class: "field", "aria-label": "List"}, Object.entries(FIREWALL_LISTS).map(([value, label]) => h("option", {value}, `${label} (${value})`)));
-    const entry = h("input", {class: "field", type: "text", placeholder: "Bash(make test:*)", "aria-label": "Entry"});
+    const entry = h("input", {class: "field", type: "text", placeholder: "Bash(make test:*)", "aria-label": "Entry", "data-history": "firewall-entry"});
     const form = h("form", {class: "fw-form", "aria-label": "Stage a settings change"}, h("label", {}, "File", file), h("label", {}, "List", list), h("label", {}, "Entry", entry),
       h("button", {type: "submit", class: "btn soft", ...named("Stage", "Stage: add the entry to the list; nothing is written before you sign")}, icon("bi-plus-lg"), "Stage"));
     form.addEventListener("submit", (event) => {
@@ -466,8 +481,8 @@
    */
   function applyBar(count) {
     const ready = settingsItems().reduce((sum, item) => sum + item.changes.length, 0);
-    const apply = h("button", {type: "button", class: "btn primary", "data-apply": "", disabled: !ready, title: "Apply: show the diff of every staged change to a listed file, then sign it with your passkey", on: {click: reviewSettings}}, icon("bi-send-check"), `Apply (${ready})`);
-    const discard = iconBtn("bi-arrow-counterclockwise", "Discard", "btn ghost", () => {
+    const apply = h("button", {type: "button", class: "btn primary", "data-apply": "", disabled: !ready, ...keyAttrs("controls-apply", named(`Apply (${ready})`, "Apply: show the diff of every staged change to a listed file, then sign it with your passkey")), on: {click: reviewSettings}}, icon("bi-send-check"), `Apply (${ready})`);
+    const discard = keyBtn("controls-discard", "bi-arrow-counterclockwise", "Discard", "btn ghost", () => {
       firewall.staged = {};
       drawFirewall();
     }, "Discard: drop every staged change");
@@ -493,7 +508,7 @@
   }
 
   function blockForm(path) {
-    const name = h("input", {class: "field", type: "text", placeholder: "plugin:name:server", "aria-label": "Server name"});
+    const name = h("input", {class: "field", type: "text", placeholder: "plugin:name:server", "aria-label": "Server name", "data-history": "firewall-server"});
     const form = h("form", {class: "tool-add", "aria-label": "Block another MCP server"}, name,
       h("button", {type: "submit", class: "btn soft", ...named("Block", "Block: stage a deny rule for this server name; Apply signs it")}, icon("bi-slash-circle"), "Block"));
     form.addEventListener("submit", (event) => {
@@ -537,7 +552,7 @@
     }
     const label = `${firewall.missing ? "hide" : "show"} ${count} missing`;
     return h("button", {type: "button", class: "btn small ghost fw-missing", "aria-pressed": String(firewall.missing),
-      ...named(label, `${label}: settings files whose folder does not exist on this host; a change cannot create them`), on: {click: () => {
+      ...keyAttrs("firewall-missing", named(label, `${label}: settings files whose folder does not exist on this host; a change cannot create them`)), on: {click: () => {
         firewall.missing = !firewall.missing;
         drawFirewall();
       }}}, icon(firewall.missing ? "bi-eye-slash" : "bi-eye"), label);

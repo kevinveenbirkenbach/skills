@@ -13,7 +13,7 @@
     }
     stream.busy = true;
     try {
-      const response = await fetch(`/api/events?${windowQuery()}&${filterQuery()}&after=${stream.last}`, {cache: "no-store", headers: stream.tag ? {"If-None-Match": stream.tag} : {}});
+      const response = await fetch(`/api/events?${windowQuery()}&${filterQuery()}&after=${stream.last}`, {cache: "no-store", headers: stream.tag ? {"If-None-Match": stream.tag} : {}, signal: AbortSignal.timeout(STREAM_WAIT * 1000)});
       if (response.status === 304) {
         stream.error = "";
       } else if (response.ok) {
@@ -31,8 +31,12 @@
       } else {
         stream.error = `${response.status} ${(await response.text()).trim()}`;
       }
-    } catch {
-      ui.offline = true;
+    } catch (error) {
+      if (error && error.name === "TimeoutError") {
+        stream.error = `The hub did not answer within ${STREAM_WAIT} s; the next poll asks again.`;
+      } else {
+        ui.offline = true;
+      }
     }
     stream.busy = false;
     drawStream(true);
@@ -109,6 +113,10 @@
     if (entry.kind === "run" || entry.kind === "operator" || entry.kind === "register") {
       return [ref.status ? status(ref.status) : null];
     }
+    if (entry.kind === "github") {
+      return [pill(entry.part, entry.part === "merged" ? "ok" : entry.part === "closed" ? "neutral" : "info"),
+        h("a", {class: "gh-event-link", href: ref.url, target: "_blank", rel: "noopener noreferrer", "data-github-event": ref.url}, `${ref.repo}#${ref.number}`)];
+    }
     return [];
   }
 
@@ -138,7 +146,8 @@
     if (entry.kind === "run") {
       return [entry.text ? h("pre", {}, entry.text) : null];
     }
-    return [entry.text ? h("p", {class: "text"}, entry.text) : null];
+    const ledger = entry.kind === "radio" && entry.text ? RadioSet.ledgerOf(entry, state.messages) : null;
+    return [entry.text ? h("p", {class: "text"}, mentionNodes(entry.text, ledger ? ledger.text : "")) : null];
   }
 
   /**
@@ -173,7 +182,8 @@
     const who = entry.agent ? renamed : entry.session ? h("strong", {title: entry.session}, entry.session.slice(0, 8)) : null;
     const headline = entry.kind === "transcript" || entry.kind === "ask" || entry.kind === "operator" ? null : h("span", {class: "headline"}, Receipts.headline(entry));
     const blocked = (item && item.blocked) || (entry.kind === "operator" && entry.ref.blocked) || (entry.ref && entry.ref.status === "claude" ? IN_CLAUDE_HINT : "") || "";
-    return h("li", {class: `entry k-${entry.kind}${entry.waiting && !answered ? " waiting" : ""}${alarm ? " alarm" : ""}`, "data-ref": item ? keyOf(item) : null, "data-item": `message:${entry.ts}/${entry.id}`, "data-to": item && item.to ? item.to : null,
+    const ledger = entry.kind === "radio" && entry.text ? RadioSet.ledgerOf(entry, state.messages) : null;
+    return h("li", {class: `entry k-${entry.kind}${entry.waiting && !answered ? " waiting" : ""}${alarm ? " alarm" : ""}`, "data-ref": item ? keyOf(item) : null, "data-item": `message:${entry.ts}/${entry.id}`, "data-to": item && item.to ? item.to : null, "data-sent": ledger ? ledger.id : null,
       "data-blocked": blocked ? "" : null, "data-answered": answered ? "" : null, title: blocked || null},
       h("div", {class: "msg-meta"}, when(entry.ts), kindPill(entry), extras(entry)),
       h("div", {},
@@ -200,11 +210,12 @@
    * @param {Set<string>} behind kind:id of every staleRequests() item.
    * @param {Set<string>} told the hub jobs of the failed rows whose operator entry the feed shows.
    * @returns {boolean} whether the feed leaves the entry out: an expired or stale request, which only the footer lists,
-   * and the runner's line of a failed row the feed already shows once.
+   * the runner's line of a failed row the feed already shows once, and a GitHub event of an owner or repository
+   * GitHubInbox.hide() hides.
    */
   function streamHides(entry, behind, told) {
     const ref = entry.ref || {};
-    return behind.has(`${entry.kind}:${entry.kind === "operator" ? ref.task : ref.id}`) || (entry.kind === "run" && told.has(ref.job));
+    return behind.has(`${entry.kind}:${entry.kind === "operator" ? ref.task : ref.id}`) || (entry.kind === "run" && told.has(ref.job)) || (entry.kind === "github" && !GitHubInbox.shownRepo(ref.repo));
   }
 
   /**
@@ -259,7 +270,7 @@
   }
 
   function streamScreen() {
-    const search = h("input", {type: "search", placeholder: "Search … agent:Name kind:radio since:2h (/)", value: filter.q, "aria-label": "Search the stream: words, agent:, kind: and since:", on: {input: (event) => {
+    const search = h("input", {type: "search", "data-history": "stream-search", placeholder: "Search … agent:Name kind:radio since:2h (/)", value: filter.q, "aria-label": "Search the stream: words, agent:, kind: and since:", on: {input: (event) => {
       filter.q = event.target.value;
       filter.saved = "";
       window.clearTimeout(searchTimer);

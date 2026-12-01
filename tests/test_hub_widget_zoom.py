@@ -54,7 +54,7 @@ class TestZoomSteps(unittest.TestCase):
             with self.subTest(label=label):
                 self.assertIn(f"label: {label}, hint: ", context)
                 self.assertIn(f"homeZoomBy(key, {step})", context)
-        self.assertIn("Ctrl+wheel", (TEMPLATES / "page-constants.js").read_text(encoding="utf-8"))
+        self.assertIn("Ctrl+wheel", (TEMPLATES / "shortcuts.js").read_text(encoding="utf-8"))
         self.assertIn(".home-body > * { zoom: var(--zoom, 1); }", (TEMPLATES / "style-home.css").read_text(encoding="utf-8"))
 
 

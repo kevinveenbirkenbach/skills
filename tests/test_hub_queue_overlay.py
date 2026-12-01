@@ -227,7 +227,7 @@ class TestHubQueueOverlay(HubCase):
 
     def test_the_page_embeds_the_layer_list_and_ships_the_overlay(self):
         html = self.index()
-        self.assertIn('"kanban": {"hidden": []}', html)
+        self.assertIn('"kanban": {"hidden": [], "board": "merged"}', html)
         self.assertIn(KANBAN.read_text(encoding="utf-8").strip(), html)
         page = (HUB / "templates" / "page-kanban.js").read_text(encoding="utf-8")
         for needle in ('LegendChips.render(Kanban.QUEUE_LAYERS', 'KANBAN_LAYERS, "hidden")', "Kanban.queued(rows, state.queue_line, state.queue_jobs)", "openPopup(found.label"):
@@ -283,7 +283,7 @@ class TestOverlayModel(unittest.TestCase):
 
 class TestKanbanView(unittest.TestCase):
     def test_the_layer_list_starts_empty_takes_each_known_layer_once_and_refuses_others(self):
-        self.assertEqual(VIEW["kanban"], {"hidden": []})
+        self.assertEqual(VIEW["kanban"], {"hidden": [], "board": "merged"})
         doc = copy.deepcopy(VIEW)
         doc["kanban"]["hidden"] = ["jobs", "line"]
         self.assertEqual(valid_view(doc), doc)
@@ -300,7 +300,7 @@ class TestKanbanView(unittest.TestCase):
             old["home"]["pins"] = [{"kind": "panel", "id": "resources-hardware", "w": 6, "h": 3}]
             old["burn"]["overlays"] = ["fix"]
             stored.write_text(json.dumps(old), encoding="utf-8")
-            self.assertEqual(ViewStore(stored).get(), {**old, "kanban": {"hidden": []}})
+            self.assertEqual(ViewStore(stored).get(), {**old, "kanban": {"hidden": [], "board": "merged"}})
 
 
 if __name__ == "__main__":

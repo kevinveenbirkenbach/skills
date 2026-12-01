@@ -70,10 +70,10 @@ class TestNavModule(unittest.TestCase):
         self.assertEqual(self.data["tabs"], [["home", "Home", []], stream, ["agents", "Agents", []], ["artifacts", "Artifacts", []], ["tasks", "Tasks", []], ["resources", "Resources", []]])
         self.assertNotIn("inbox", json.dumps(self.data["tabs"]))
 
-    def test_agents_and_artifacts_offer_five_views_in_order_and_tasks_six(self):
+    def test_agents_and_artifacts_offer_five_views_in_order_and_tasks_eight(self):
         shared = [["orbit", "Orbit"], ["chord", "Chord"], ["swimlane", "Swimlane"], ["tree", "Tree"], ["3d", "3D"]]
         self.assertEqual((self.data["views"], self.data["artifacts"]), (shared, shared))
-        task_views = [["list", "List"], ["board", "Board"], ["rasci", "RASCI"], ["gantt", "Gantt"], ["burn", "Burndown and burnup"], ["3d", "3D"]]
+        task_views = [["list", "List"], ["board", "Board"], ["rasci", "RASCI"], ["gantt", "Gantt"], ["burn", "Burndown and burnup"], ["graph", "Dependency graph"], ["repos", "Repo × status"], ["3d", "3D"]]
         self.assertEqual((self.data["taskViews"], self.data["tasks"]), (task_views,) * 2)
 
     def test_only_agents_add_the_hierarchy_after_3d(self):

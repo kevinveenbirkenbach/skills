@@ -35,6 +35,7 @@ signing = client_module("signing", {})
 passkey = client_module("passkey", {"signing": signing})
 verifier = client_module("verifier", {"signing": signing, "passkey": passkey})
 pruning = client_module("pruning", {"signing": signing})
+suggester = client_module("rules", {"signing": signing})
 
 
 def ask_signed(ask: dict) -> dict:

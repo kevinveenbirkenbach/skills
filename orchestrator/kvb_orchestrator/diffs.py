@@ -11,6 +11,7 @@ from .signed import limits
 DIFF_LIMIT = limits.DIFF_LIMIT
 DIFF_BODY_LIMIT = limits.DIFF_BODY_LIMIT
 SEALED_LIMIT = limits.SEALED_LIMIT
+FILES_LIMIT = limits.FILES_LIMIT
 FILE_CAP = limits.FILE_CAP
 PATH_LIMIT = limits.PATH_LIMIT
 STATUSES = ("A", "M", "D", "R", "B")
@@ -20,6 +21,8 @@ NOTES = ("", *HIDDEN)
 MODE = re.compile(r"[0-7]{6}(?: => [0-7]{6})?")
 DIFF_SUFFIX = {"review": ".review-diff.json", "ask": ".ask-diff.json"}
 SEALED_SUFFIX = {"review": ".review-sealed.json", "ask": ".ask-sealed.json"}
+FILES_SUFFIX = {"review": ".review-files.json", "ask": ".ask-files.json"}
+DROPPED_SUFFIXES = {kind_name: (SEALED_SUFFIX[kind_name], FILES_SUFFIX[kind_name]) for kind_name in SEALED_SUFFIX}
 
 
 def counted(value: object) -> bool:
@@ -70,6 +73,46 @@ def valid_sealed(value: object, diff: list[dict] | None) -> dict[str, str]:
     return dict(value)
 
 
+def valid_files(value: object, diff: list[dict] | None) -> dict[str, dict]:
+    """Returns:
+        The whole files a request carries for the File mode, checked: an
+        object from the path of a diff file that is neither binary nor
+        withheld to {"old", "new"}, each its text or None, old None exactly
+        for an added file and new None exactly for a deleted one, at most
+        FILES_LIMIT bytes of JSON-encoded text in all; none without a diff.
+    """
+    statuses = {entry["path"]: entry["status"] for entry in diff or [] if entry["status"] != "B" and entry["note"] != limits.WITHHELD}
+    if not isinstance(value, dict) or not set(value) <= set(statuses):
+        raise ToolError("files must map the path of a diff file that is neither binary nor withheld to its old and new text")
+    for path, sides in value.items():
+        if not isinstance(sides, dict) or set(sides) != {"old", "new"} or not all(text is None or isinstance(text, str) for text in sides.values()):
+            raise ToolError("every whole file must be an object with exactly old and new, each text or null")
+        if (sides["old"] is None) != (statuses[path] == "A") or (sides["new"] is None) != (statuses[path] == "D"):
+            raise ToolError("old must be null exactly for an added file and new exactly for a deleted one")
+    if sum(len(json.dumps(text, ensure_ascii=False).encode("utf-8")) for sides in value.values() for text in sides.values() if text is not None) > FILES_LIMIT:
+        raise ToolError(f"the whole files must stay within {FILES_LIMIT} bytes")
+    return {path: {"old": sides["old"], "new": sides["new"]} for path, sides in value.items()}
+
+
+def files_file(folder: Path, kind_name: str, item_id: str) -> Path:
+    return folder / f"{item_id}{FILES_SUFFIX[kind_name]}"
+
+
+def files_bytes(files: dict[str, dict]) -> bytes:
+    return json.dumps({"files": files}, ensure_ascii=False).encode("utf-8")
+
+
+def store_files(folder: Path, kind_name: str, item_id: str, files: dict[str, dict]) -> None:
+    write_atomic(files_file(folder, kind_name, item_id), files_bytes(files))
+
+
+def stored_files(folder: Path, kind_name: str, item_id: str) -> dict[str, dict]:
+    data = read_json(files_file(folder, kind_name, item_id)) if kind_name in FILES_SUFFIX else None
+    if not isinstance(data, dict) or not isinstance(data.get("files"), dict):
+        raise Missing(item_id)
+    return data["files"]
+
+
 def diff_bytes(diff: list[dict]) -> bytes:
     return json.dumps({"diff": diff}, ensure_ascii=False).encode("utf-8")
 
@@ -80,6 +123,15 @@ def sealed_bytes(sealed: dict[str, str]) -> bytes:
 
 def sealed_file(folder: Path, kind_name: str, item_id: str) -> Path:
     return folder / f"{item_id}{SEALED_SUFFIX[kind_name]}"
+
+
+def drop_sealed(folder: Path, kind_name: str, item_id: str) -> None:
+    """Args:
+        kind_name: review or ask; its sealed clear patches and its whole
+            files, each of DROPPED_SUFFIXES, are deleted together.
+    """
+    for suffix in DROPPED_SUFFIXES[kind_name]:
+        (folder / f"{item_id}{suffix}").unlink(missing_ok=True)
 
 
 def store_sealed(folder: Path, kind_name: str, item_id: str, sealed: dict[str, str]) -> None:

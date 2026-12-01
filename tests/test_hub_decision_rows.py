@@ -8,7 +8,7 @@ from hub_case import HubCase
 from hub_support import HUB
 
 TEMPLATES = HUB / "templates"
-MODULES = ["page-constants.js", "answers.js", "page-reveal.js", "page-dom.js", "page-dialog.js", "page-codebox.js", "page-inbox.js", "page-grant.js"]
+MODULES = ["page-constants.js", "answers.js", "page-reveal.js", "page-dom.js", "page-dialog.js", "page-codebox.js", "page-inbox.js", "page-grant.js", "page-mention.js"]
 PROBE = r"""
 const fs = require("fs");
 const vm = require("vm");
@@ -54,7 +54,7 @@ const context = {
   ui: {screen: "inbox", busy: false, selected: new Set(), cursor: 0, snoozed: false, asOf: null},
   known: {batches: new Set()},
   ViewStore: {get: () => "direct", set: () => {}, on: () => {}},
-  Faces: {SIZE: 64, of: () => ({parts: []})}, speech: {current: null}, openAgent: () => {},
+  Faces: {SIZE: 64, of: () => ({parts: []})}, speech: {current: null}, openAgent: () => {}, Mentions: require(`${dir}/mentions.js`),
   denySplit: () => new El("deny"), jobOpen: () => false, load: async () => {},
   diffBlocks: () => null, feedbackList: () => null, consoleOf: () => null, ruleRequestBody: () => null,
   items, all, text, classed,

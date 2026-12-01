@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Args:
-    --port: port of the Agent Orchestrator on 127.0.0.1; the signature's origin is
+    --port: port of the Orchestrator on 127.0.0.1; the signature's origin is
         http://localhost:<port>.
     --timeout: seconds to wait for the operator's decision; keep it below the
         hook's timeout in settings.json.
@@ -22,7 +22,7 @@ Returns:
     stdout: the PermissionRequest decision JSON: allow only when a pinned
         passkey signed exactly this tool, command (summary()), cwd, session
         and ask id;
-        deny when the operator denied in the Agent Orchestrator, with the
+        deny when the operator denied in the Orchestrator, with the
         reason only when a pinned passkey signed it. Nothing on timeout,
         error, a missing or invalid signature, a value longer than the hub
         takes or a hub that is down, so Claude Code shows its own dialog.
@@ -30,8 +30,10 @@ Returns:
         staged index (staged_diff.commit_of) carries the diff staged_diff.py
         builds of the tree its directory stages, secrets masked per the
         MEDUSA rules of the pipx install, and the sealed clear patches of
-        its masked files apart; neither when it cannot be built or the body
-        would pass DIFF_BODY_LIMIT. An allow of such an ask turns
+        its masked files apart, with the masked whole files of
+        staged_diff.collected; none when it cannot be built, without the
+        files and then without all three when the body would pass
+        DIFF_BODY_LIMIT. An allow of such an ask turns
         into a deny with CHANGED when what the commit records
         (staged_diff.binding) differs right before answering from the
         preview's, and with UNBOUND when either cannot be read. An ask for
@@ -71,7 +73,7 @@ NAME_LIMIT = 200
 COMMAND_LIMIT = 4000
 PATH_LIMIT = hub_limits.PATH_LIMIT
 LIMITS = {"tool": NAME_LIMIT, "command": COMMAND_LIMIT, "cwd": PATH_LIMIT, "session": NAME_LIMIT, "agent": NAME_LIMIT}
-DENIED = "The operator denied this in the Agent Orchestrator."
+DENIED = "The operator denied this in the Orchestrator."
 CHANGED = "staged tree changed since the preview"
 UNBOUND = "the staged tree cannot be read, so the allow is not bound to it"
 WORKTREE = "commit reads the working tree; stage the files and commit the index"
@@ -133,8 +135,8 @@ def tree_preview(ask: dict, rules: Path | None) -> dict:
     if found is None:
         return {}
     try:
-        diff, sealed = staged_diff.commit_tree_diff(*found, rules)
-        return {"diff": diff, "sealed": sealed}
+        diff, sealed, files = staged_diff.commit_tree_review(*found, rules)
+        return {"diff": diff, "sealed": sealed, "files": files}
     except FAILURES as error:
         print(f"kvb-orchestrator: the ask goes without its diff: {error}", file=sys.stderr)
         return {}
@@ -144,7 +146,8 @@ def commit_diff(ask: dict, rules: Path | None) -> tuple[str | None, dict]:
     """Returns:
         For a commit ask, what the commit records (staged_diff.binding, None
         when it cannot be read) and {"diff": the preview of exactly that,
-        "sealed": the clear patches of its masked files}, {} when it cannot
+        "sealed": the clear patches of its masked files, "files": its masked
+        whole files}, {} when it cannot
         be built; for a commit-tree ask None and its tree_preview, which
         needs no binding: its object ids name content no write can change;
         None and {} for any other ask.
@@ -158,8 +161,8 @@ def commit_diff(ask: dict, rules: Path | None) -> tuple[str | None, dict]:
         print(f"kvb-orchestrator: the ask goes without its diff and an allow of it turns into a deny: {error}", file=sys.stderr)
         return None, {}
     try:
-        diff, sealed = staged_diff.bound_diff(target, pinned, rules)
-        return pinned, {"diff": diff, "sealed": sealed}
+        diff, sealed, files = staged_diff.bound_review(target, pinned, rules)
+        return pinned, {"diff": diff, "sealed": sealed, "files": files}
     except FAILURES as error:
         print(f"kvb-orchestrator: the ask goes without its diff: {error}", file=sys.stderr)
         return pinned, {}
@@ -367,6 +370,9 @@ def create(base: str, ask: dict, timeout: float, shown: dict, key: str, closers:
     called = {**({"call_key": key} if key else {}), **({"bound": True} if closers else {}), **({"closer": closer} if closer else {})}
     data = encoded({**ask, "timeout": timeout, **called, **shown})
     if len(data) > hub_limits.DIFF_BODY_LIMIT:
+        print(f"kvb-orchestrator: the ask goes without its whole files, its {len(data)} bytes pass the hub's {hub_limits.DIFF_BODY_LIMIT}", file=sys.stderr)
+        data = encoded({**ask, "timeout": timeout, **called, **{key: value for key, value in shown.items() if key != "files"}})
+    if len(data) > hub_limits.DIFF_BODY_LIMIT:
         print(f"kvb-orchestrator: the ask goes without its diff, its {len(data)} bytes pass the hub's {hub_limits.DIFF_BODY_LIMIT}", file=sys.stderr)
         data = encoded({**ask, "timeout": timeout, **called})
     headers = {"Content-Type": "application/json", **hub_api.GUARD}
@@ -497,7 +503,7 @@ def signed(answer: dict, decision_id: str, question: dict, trust: verifier.Trust
 def answers_of(base: str, hook: dict, questions: list[dict], timeout: float, trust: verifier.Trust, deadline: float, closers: bool, closer: str) -> dict | None:
     """Returns:
         The PermissionRequest allow that answers every question with the
-        option the operator picked and signed in the Agent Orchestrator;
+        option the operator picked and signed in the Orchestrator;
         None as soon as one question goes unanswered or one signature does
         not hold.
     """

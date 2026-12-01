@@ -2,7 +2,7 @@
 """Args:
     --sessions: Claude Code's sessions directory, one <pid>.json per session,
         e.g. ~/.claude/sessions.
-    --output: the snapshot the Agent Orchestrator reads, e.g.
+    --output: the snapshot the Orchestrator reads, e.g.
         ~/.local/state/kvb-orchestrator/agent-sessions.json.
 
 Returns:
@@ -126,7 +126,7 @@ def write(output: Path, data: dict) -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Snapshot Claude Code's sessions for the Agent Orchestrator.")
+    parser = argparse.ArgumentParser(description="Snapshot Claude Code's sessions for the Orchestrator.")
     parser.add_argument("--sessions", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()

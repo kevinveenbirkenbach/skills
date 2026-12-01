@@ -21,20 +21,21 @@ REASON_LIMIT = 2000
 REASONS_SHOWN = 5
 
 
-def recent_reasons(messages: list[dict]) -> list[str]:
+def recent_reasons(messages: list[dict]) -> list[dict]:
     """Args:
         messages: the stored messages; a denial's signed item holds its
             reason.
 
     Returns:
-        the last REASONS_SHOWN distinct non-empty denial reasons by
-        created_ts, newest first.
+        {text, t} of the last REASONS_SHOWN distinct non-empty denial
+        reasons by created_ts, newest first, t the created_ts of its latest
+        denial.
     """
-    recent: list[str] = []
+    recent: list[dict] = []
     for message in sorted(messages, key=lambda message: message["created_ts"], reverse=True):
         reason = message["denial"]["reason"] if message.get("denial") else ""
-        if reason and reason not in recent:
-            recent.append(reason)
+        if reason and all(row["text"] != reason for row in recent):
+            recent.append({"text": reason, "t": message["created_ts"]})
             if len(recent) == REASONS_SHOWN:
                 break
     return recent

@@ -15,14 +15,19 @@ from .settings import flag, section
 VIEW_LIMIT = 64 << 10
 CHANGE_LIMIT = 2 * VIEW_LIMIT + (1 << 10)
 VIEW = {
-    "resources": {"hidden": [], "tokens": "interval", "panels": ["hardware", "tokens", "accounts"], "combinedHidden": []},
+    "resources": {"hidden": [], "tokens": "interval", "panels": ["hardware", "tokens", "accounts"], "combinedHidden": [], "overview": True, "current": "hardware"},
     "burn": {"overlays": []},
     "home": {"pins": [], "zoom": {}},
-    "kanban": {"hidden": []},
+    "kanban": {"hidden": [], "board": "merged"},
     "legend": {"views": {}, "tiles": {}},
     "approval": {"mode": "direct"},
+    "funnel": {"widgets": {}},
+    "filter": {"query": ""},
 }
 APPROVAL_MODES = ("direct", "select")
+FUNNEL_SECTIONS = ("show", "legend", "columns")
+FUNNEL_WIDGETS = 128
+FILTER_QUERY = 2000
 LEGEND_PANELS = (
     "agents/orbit", "agents/chord", "agents/swimlane", "artifacts/orbit", "artifacts/chord", "artifacts/swimlane",
     "tasks/board", "tasks/rasci", "tasks/gantt", "tasks/burn", "resources-hardware", "resources-tokens", "resources-combined",
@@ -40,7 +45,7 @@ SPAN = (1, 12)
 ZOOM = (50, 200, 10)
 METRIC = "metric"
 CHARTS = ("hardware", "tokens", "combined")
-PANELS = (*CHARTS, "accounts", "usage")
+PANELS = (*CHARTS, "accounts", "usage", "github")
 SHOWN_LIMIT = 100
 FNV_PRIME = 0x01000193
 FNV_SEEDS = (0x811C9DC5, 0x01000193)
@@ -187,6 +192,47 @@ def legend_flags(value: object, name: str, known: Callable[[str], object], what:
     return {key: flag(shown, f"{name}.{key}") for key, shown in value.items()}
 
 
+def funnel_widgets(value: object) -> dict[str, dict[str, list[str]]]:
+    """Args:
+        value: funnel.widgets, a map of widget keys (a panel id, or the pin
+            key kind:id of a Home tile) to their funnel sections, each a list
+            of the item ids flipped from their default.
+
+    Returns:
+        The map; more than FUNNEL_WIDGETS widgets, a malformed key, a section
+        outside FUNNEL_SECTIONS or a malformed id list raises ToolError.
+    """
+    if not isinstance(value, dict) or len(value) > FUNNEL_WIDGETS or not all(isinstance(key, str) and SERIES_ID.fullmatch(key) for key in value):
+        raise ToolError(f"funnel.widgets must map at most {FUNNEL_WIDGETS} widget keys of A-Z, a-z, 0-9 and :_./- to their sections")
+    found = {}
+    for key, sections in value.items():
+        name = f"funnel.widgets.{key}"
+        if not isinstance(sections, dict) or not all(kind in FUNNEL_SECTIONS for kind in sections):
+            raise ToolError(f"{name} must map sections of {', '.join(FUNNEL_SECTIONS)} to item ids")
+        found[key] = {kind: series_ids(ids, f"{name}.{kind}") for kind, ids in sections.items()}
+    return found
+
+
+def filter_query(value: object) -> str:
+    """Returns:
+        The shared filter of every task view (requirement 156), a query of
+        at most FILTER_QUERY characters without control characters.
+    """
+    if not isinstance(value, str) or len(value) > FILTER_QUERY or any(ord(char) < 32 or ord(char) == 127 for char in value):
+        raise ToolError(f"filter.query must be text of at most {FILTER_QUERY} characters without control characters")
+    return value
+
+
+def board_choice(value: object) -> str:
+    """Returns:
+        The board switcher's choice of requirement 146: merged, a source or
+        op:project:<id> and op:board:<id>, an id SERIES_ID accepts.
+    """
+    if not isinstance(value, str) or not SERIES_ID.fullmatch(value):
+        raise ToolError("kanban.board must be 1 to 200 characters from A-Z, a-z, 0-9 and :_./-")
+    return value
+
+
 def valid_view(raw: object) -> dict:
     """Args:
         raw: the whole view document as the page sent it.
@@ -194,17 +240,22 @@ def valid_view(raw: object) -> dict:
     Returns:
         The document with every key of VIEW and nothing else; any other
         key, a missing one or a malformed value raises ToolError. The
-        legend state and zoom of a tile whose pin left Home are dropped.
+        legend state, funnel state and zoom of a tile whose pin left Home are
+        dropped.
     """
     data = section(raw, "view", tuple(VIEW))
     resources = section(data["resources"], "resources", tuple(VIEW["resources"]))
     burn = section(data["burn"], "burn", tuple(VIEW["burn"]))
     home = section(data["home"], "home", tuple(VIEW["home"]))
-    kanban = section(data["kanban"], "kanban", tuple(VIEW["kanban"]))
+    kanban = section({"board": VIEW["kanban"]["board"], **data["kanban"]} if isinstance(data["kanban"], dict) else data["kanban"], "kanban", tuple(VIEW["kanban"]))
     legend = section(data["legend"], "legend", tuple(VIEW["legend"]))
     approval = section(data["approval"], "approval", tuple(VIEW["approval"]))
+    funnel = section(data["funnel"], "funnel", tuple(VIEW["funnel"]))
+    shared = section(data["filter"], "filter", tuple(VIEW["filter"]))
     if not isinstance(resources["tokens"], str) or resources["tokens"] not in TOKEN_MODES:
         raise ToolError(f"resources.tokens must be one of {', '.join(TOKEN_MODES)}")
+    if not isinstance(resources["current"], str) or resources["current"] not in PANELS:
+        raise ToolError(f"resources.current must be one of {', '.join(PANELS)}")
     if not isinstance(approval["mode"], str) or approval["mode"] not in APPROVAL_MODES:
         raise ToolError(f"approval.mode must be one of {', '.join(APPROVAL_MODES)}")
     pinned = pins(home["pins"])
@@ -216,15 +267,19 @@ def valid_view(raw: object) -> dict:
             "tokens": resources["tokens"],
             "panels": shown_panels(resources["panels"]),
             "combinedHidden": series_ids(resources["combinedHidden"], "resources.combinedHidden"),
+            "overview": flag(resources["overview"], "resources.overview"),
+            "current": resources["current"],
         },
         "burn": {"overlays": members(burn["overlays"], "burn.overlays", "metrics", OVERLAYS)},
         "home": {"pins": pinned, "zoom": {key: zoom for key, zoom in zooms(home["zoom"]).items() if key in keys}},
-        "kanban": {"hidden": members(kanban["hidden"], "kanban.hidden", "layers", KANBAN_LAYERS)},
+        "kanban": {"hidden": members(kanban["hidden"], "kanban.hidden", "layers", KANBAN_LAYERS), "board": board_choice(kanban["board"])},
         "legend": {
             "views": legend_flags(legend["views"], "legend.views", LEGEND_PANELS.__contains__, f"panels of {', '.join(LEGEND_PANELS)}"),
             "tiles": {key: shown for key, shown in tiles.items() if key in keys},
         },
         "approval": {"mode": approval["mode"]},
+        "funnel": {"widgets": {key: sections for key, sections in funnel_widgets(funnel["widgets"]).items() if ":" not in key or key in keys}},
+        "filter": {"query": filter_query(shared["query"])},
     }
 
 

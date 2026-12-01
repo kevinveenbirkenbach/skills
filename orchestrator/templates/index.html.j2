@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="light dark">
-<title>{% if state.badges.tasks %}({{ state.badges.tasks }}) {% endif %}Agent Orchestrator</title>
+<title>{% if state.badges.tasks %}({{ state.badges.tasks }}) {% endif %}Orchestrator</title>
 <style nonce="{{ nonce }}">
 :root {
   --sp-1: 4px; --sp-2: 8px; --sp-3: 12px; --sp-4: 16px; --sp-5: 24px; --sp-6: 32px; --sp-7: 48px;
@@ -28,7 +28,7 @@ body { min-height: 100vh; margin: 0; background: transparent; color: var(--text)
 button, input, select { font: inherit; color: inherit; }
 code, pre { font-family: var(--mono); font-size: var(--fs-sm); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 22%, transparent); }
-.top, .navbar, main, .popup-box, .sheet-box, .palette-box, .toast, .sky-panel, .menu-box { -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); transition: background-color .8s var(--ease), border-color .8s var(--ease); }
+.top, .navbar, main, .popup-box, .sheet-box, .palette-box, .notice, .sky-panel, .menu-box { -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); transition: background-color .8s var(--ease), border-color .8s var(--ease); }
 ::view-transition-old(root), ::view-transition-new(root), ::view-transition-group(list-swap), ::view-transition-old(list-swap), ::view-transition-new(list-swap) { animation-duration: .22s; animation-timing-function: var(--ease); }
 .swap-scope { view-transition-name: none; }
 .swap-box { view-transition-name: list-swap; }
@@ -338,12 +338,7 @@ textarea { width: 100%; min-height: 84px; padding: 8px 10px; border: 1px solid v
 .bubble { display: grid; gap: 3px; margin: 0 0 8px; padding: 8px 11px; border-radius: 12px; background: var(--sunken); border: 1px solid var(--line); font-size: var(--fs-sm); overflow-wrap: anywhere; white-space: pre-wrap; }
 .bubble.mine { margin-left: 34px; background: var(--accent-soft); border-color: transparent; }
 .bubble.theirs { margin-right: 34px; }
-.toasts { position: fixed; right: 18px; bottom: 18px; z-index: 40; display: grid; gap: 10px; width: min(440px, calc(100vw - 36px)); }
-.toast { padding: var(--sp-3) var(--sp-4); background: var(--glass-card); border: 1px solid var(--line-strong); border-left: 4px solid var(--ok); border-radius: 12px; box-shadow: var(--shadow-lift); cursor: pointer; }
-.toast.bad { border-left-color: var(--bad); }
-.toast.wait { border-left-color: var(--warn); cursor: default; }
-.toast pre { max-height: 180px; margin: 6px 0 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
-.undo-row { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+.undo-row { display: flex; align-items: center; gap: 10px; }
 .palette, .sheet { position: fixed; inset: 0; z-index: 50; display: grid; justify-items: center; align-items: start; padding: 10vh var(--sp-4) var(--sp-4); overflow: auto; background: rgb(0 0 0 / 32%); animation: fade .18s var(--ease); }
 .sheet { z-index: 30; padding-top: 5vh; }
 .palette[hidden], .sheet[hidden] { display: none; }
@@ -363,20 +358,20 @@ textarea { width: 100%; min-height: 84px; padding: 8px 10px; border: 1px solid v
 .mic-area { display: flex; flex-direction: column; width: 100%; }
 .mic-area > textarea { display: block; width: 100%; min-width: 0; }
 .mic-foot { display: flex; align-items: center; gap: 6px; min-height: 32px; padding: 2px 3px 2px 8px; border-top: 1px solid var(--line); }
-:is(.mic, .mic-attach) { display: inline-grid; flex: none; place-items: center; min-width: 34px; padding: 0 8px; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
-:is(.mic, .mic-attach):hover:not(:disabled) { background: var(--hover); color: var(--text); }
+:is(.mic, .mic-attach, .answer-recall) { display: inline-grid; flex: none; place-items: center; min-width: 34px; padding: 0 8px; border: 0; background: transparent; color: var(--muted); cursor: pointer; }
+:is(.mic, .mic-attach, .answer-recall):hover:not(:disabled) { background: var(--hover); color: var(--text); }
 :is(.mic, .mic-attach):disabled { cursor: not-allowed; opacity: .55; }
 .mic-line > .mic { border-left: 1px solid var(--line); border-radius: 0 9px 9px 0; }
 .mic-line > .mic:not(:last-child) { border-radius: 0; }
 .mic-line > button[type="submit"] { flex: none; border: 0; border-left: 1px solid var(--line); border-radius: 0 9px 9px 0; background: transparent; box-shadow: none; }
-.mic-foot > :is(.mic, .mic-attach) { min-height: 28px; border-radius: 8px; }
+.mic-foot > :is(.mic, .mic-attach, .answer-recall) { min-height: 28px; border-radius: 8px; }
 .palette-row > .mic-line { border: 0; border-radius: 0; }
 .mic[aria-pressed="true"] { background: var(--bad-soft); color: var(--bad); animation: mic-pulse 1.2s ease-in-out infinite; }
 .mic-live { position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); z-index: 60; display: flex; align-items: center; gap: 8px; max-width: calc(100vw - 32px); padding: 8px 14px; transform: translateX(-50%); border-radius: 999px; background: var(--bad); color: #fff; font-weight: 650; box-shadow: var(--shadow-lift); }
 .mic-live[hidden] { display: none; }
 .mic-live::before { content: ""; flex: none; width: 10px; height: 10px; border-radius: 50%; background: #fff; animation: mic-pulse 1s ease-in-out infinite; }
 @keyframes mic-pulse { 50% { opacity: .45; } }
-@media (max-width: 640px) { :is(.mic, .mic-attach) { min-width: 44px; } .mic-foot > :is(.mic, .mic-attach) { min-height: 44px; } }
+@media (max-width: 640px) { :is(.mic, .mic-attach, .answer-recall) { min-width: 44px; } .mic-foot > :is(.mic, .mic-attach, .answer-recall) { min-height: 44px; } }
 @media (prefers-reduced-motion: reduce) { .mic[aria-pressed="true"], .mic-live::before { animation: none; } }
 .palette-list { max-height: 55vh; margin: 0; padding: 6px; overflow: auto; list-style: none; }
 .palette-list li { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; cursor: pointer; }
@@ -494,6 +489,8 @@ pre.notes { margin: 0; padding: 8px 10px; background: var(--sunken); border-radi
 
 {% include "style-legend-chips.css" %}
 
+{% include "style-funnel.css" %}
+
 {% include "style-inbox.css" %}
 
 {% include "style-ui.css" %}
@@ -501,6 +498,8 @@ pre.notes { margin: 0; padding: 8px 10px; background: var(--sunken); border-radi
 {% include "style-tasks.css" %}
 
 {% include "style-kanban.css" %}
+
+{% include "style-notice.css" %}
 
 {% include "style-bubbles.css" %}
 
@@ -513,6 +512,8 @@ pre.notes { margin: 0; padding: 8px 10px; background: var(--sunken); border-radi
 {% include "style-firewall.css" %}
 
 {% include "style-match.css" %}
+
+{% include "style-humans.css" %}
 </style>
 </head>
 <body>
@@ -520,12 +521,12 @@ pre.notes { margin: 0; padding: 8px 10px; background: var(--sunken); border-radi
 <canvas class="sky" id="sky" aria-hidden="true"></canvas>
 <div class="head" id="head">
 <header class="top">
-  <div class="brand"><span class="logo" aria-hidden="true"></span><div class="brand-text"><h1>Agent Orchestrator</h1><span class="sky-note" id="sky-note"></span></div></div>
+  <div class="brand"><span class="logo" aria-hidden="true"></span><div class="brand-text"><h1>Orchestrator</h1><span class="sky-note" id="sky-note"></span></div></div>
   <div class="tools">
     <div class="grant-bar" id="grant-bar"></div>
-    <button type="button" class="btn small ghost icon-only spot-toggle" id="radio-open" title="Radio: post, call or a message to all, with Record, the radio settings and the stations" aria-label="Radio" aria-controls="radio-spot" aria-expanded="false"><svg class="bi" aria-hidden="true" focusable="false"><use href="#bi-broadcast-pin"></use></svg></button>
+    <button type="button" class="btn small ghost icon-only spot-toggle" id="radio-open" title="Radio: post, call or a message to all, with push to talk, the radio settings and the stations" aria-label="Radio" aria-controls="radio-spot" aria-expanded="false"><svg class="bi" aria-hidden="true" focusable="false"><use href="#bi-broadcast-pin"></use></svg></button>
     <button type="button" class="btn small ghost icon-only" id="bubbles-toggle" title="Speech bubbles" aria-label="Speech bubbles" aria-pressed="false" aria-controls="bubbles"><svg class="bi" aria-hidden="true" focusable="false"><use href="#bi-chat-quote"></use></svg></button>
-    <button type="button" class="btn small ghost icon-only" id="palette-open" title="Commands (Ctrl+K)" aria-label="Commands"><svg class="bi" aria-hidden="true" focusable="false"><use href="#bi-command"></use></svg></button>
+    <button type="button" class="btn small ghost icon-only" id="palette-open" title="Commands" aria-label="Commands"><svg class="bi" aria-hidden="true" focusable="false"><use href="#bi-command"></use></svg></button>
     <button type="button" class="btn small ghost icon-only" id="settings-open" title="Settings and ambience" aria-label="Settings"><svg class="bi" aria-hidden="true" focusable="false"><use href="#bi-gear"></use></svg></button>
   </div>
 </header>
@@ -533,9 +534,11 @@ pre.notes { margin: 0; padding: 8px 10px; background: var(--sunken); border-radi
   <nav class="tabs" id="tabs" aria-label="Navigation"></nav>
   <span class="spacer"></span>
   <span class="updated" id="updated" aria-live="polite"></span>
+  <div class="funnel-top" id="funnel-top"></div>
   <div class="rates" id="rates"></div>
 </div>
 <div class="banner" id="mayday" role="alert" hidden></div>
+<div class="banner" id="runner-down" role="alert" hidden></div>
 </div>
 <div class="shell">
 <div class="spot-host" id="spot-host"></div>
@@ -564,19 +567,36 @@ pre.notes { margin: 0; padding: 8px 10px; background: var(--sunken); border-radi
 
 {% include "receipts.js" %}
 
+{% include "mentions.js" %}
+
+{% include "field-marks.js" %}
+
 {% include "bubbles.js" %}
 
 {% include "diffs.js" %}
+
+{% include "filemode.js" %}
 
 {% include "view-store.js" %}
 
 {% include "legend-chips.js" %}
 
+{% include "funnel.js" %}
+{% include "fulltext.js" %}
+
 {% include "resources.js" %}
 
 {% include "usagebar.js" %}
 
+{% include "usagechart.js" %}
+
+{% include "accountstate.js" %}
+
+{% include "accountcalendar.js" %}
+
 {% include "nav.js" %}
+
+{% include "shortcuts.js" %}
 
 {% include "panels.js" %}
 
@@ -586,11 +606,15 @@ pre.notes { margin: 0; padding: 8px 10px; background: var(--sunken); border-radi
 
 {% include "answers.js" %}
 
+{% include "rejectsheet.js" %}
+
 {% include "ancestry.js" %}
 
 {% include "popup.js" %}
 
 {% include "faces.js" %}
+
+{% include "humanagents.js" %}
 
 {% include "plan.js" %}
 
@@ -600,13 +624,35 @@ pre.notes { margin: 0; padding: 8px 10px; background: var(--sunken); border-radi
 
 {% include "limits.js" %}
 
+{% include "ansi.js" %}
+
 {% include "matchclock.js" %}
 
 {% include "prune.js" %}
 
+{% include "queuetab.js" %}
+
 {% include "kanban.js" %}
 
+{% include "github.js" %}
+
+{% include "taskquery.js" %}
+
+{% include "githubmatch.js" %}
+
+{% include "githubactions.js" %}
+
+{% include "openproject.js" %}
+
+{% include "boardsources.js" %}
+
+{% include "sourceedit.js" %}
+
+{% include "boardviews.js" %}
+
 {% include "organigram.js" %}
+
+{% include "prlinks.js" %}
 </script>
 <script nonce="{{ nonce }}">
 {# Jinja drops each file's last newline and trim_blocks the one after the tag: the blank lines keep consecutive modules on separate lines #}
@@ -648,11 +694,15 @@ pre.notes { margin: 0; padding: 8px 10px; background: var(--sunken); border-radi
 
 {% include "page-deny.js" %}
 
+{% include "page-reject.js" %}
+
 {% include "page-rule-request.js" %}
 
 {% include "page-review.js" %}
 
 {% include "page-diff.js" %}
+
+{% include "page-filemode.js" %}
 
 {% include "page-codebox.js" %}
 
@@ -688,17 +738,29 @@ pre.notes { margin: 0; padding: 8px 10px; background: var(--sunken); border-radi
 
 {% include "page-tasks.js" %}
 
+{% include "page-tasks-filter.js" %}
+
 {% include "page-tasks-prio.js" %}
+
+{% include "page-joblog.js" %}
 
 {% include "page-tasks-gantt.js" %}
 
 {% include "page-kanban.js" %}
+
+{% include "page-tasks-views.js" %}
+
+{% include "page-openproject.js" %}
+
+{% include "page-sources.js" %}
 
 {% include "page-prune.js" %}
 
 {% include "page-running.js" %}
 
 {% include "page-match.js" %}
+
+{% include "page-prdiffs.js" %}
 
 {% include "page-choices.js" %}
 
@@ -721,6 +783,7 @@ pre.notes { margin: 0; padding: 8px 10px; background: var(--sunken); border-radi
 {% include "page-composer.js" %}
 
 {% include "page-dial.js" %}
+{% include "page-reviewmodels.js" %}
 {% include "page-settings.js" %}
 
 {% include "page-speech.js" %}
@@ -735,6 +798,12 @@ pre.notes { margin: 0; padding: 8px 10px; background: var(--sunken); border-radi
 
 {% include "page-slash.js" %}
 
+{% include "page-cloud.js" %}
+
+{% include "page-mention.js" %}
+
+{% include "page-field-marks.js" %}
+
 {% include "page-bubbles.js" %}
 
 {% include "page-alerts.js" %}
@@ -744,7 +813,10 @@ pre.notes { margin: 0; padding: 8px 10px; background: var(--sunken); border-radi
 {% include "page-limits.js" %}
 
 {% include "page-accounts.js" %}
+{% include "page-account-cells.js" %}
+{% include "page-account-calendar.js" %}
 {% include "page-usage.js" %}
+{% include "page-github.js" %}
 {% include "page-account-bar.js" %}
 {% include "page-schedules.js" %}
 {% include "page-queue.js" %}
@@ -753,9 +825,11 @@ pre.notes { margin: 0; padding: 8px 10px; background: var(--sunken); border-radi
 
 {% include "page-home.js" %}
 
-{% include "page-legend.js" %}
+{% include "page-funnel.js" %}
 
 {% include "page-rules.js" %}
+
+{% include "page-allow.js" %}
 
 {% include "page-firewall.js" %}
 
@@ -764,6 +838,8 @@ pre.notes { margin: 0; padding: 8px 10px; background: var(--sunken); border-radi
 {% include "page-popup.js" %}
 
 {% include "page-agent.js" %}
+
+{% include "page-humans.js" %}
 
 {% include "page-palette.js" %}
 

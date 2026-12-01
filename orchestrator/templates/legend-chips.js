@@ -35,7 +35,8 @@ const LegendChips = (() => {
   }
 
   /**
-   * @param series - [{id, label, tone}]: one chip per series; label is its text, tone the classes that colour its swatch.
+   * @param series - [{id, label, tone, meaning}]: one chip per series; label is its text, tone the classes that colour
+   * its swatch, meaning, when given, what the series measures, appended to its tooltip.
    * @param path - the section.key of the view store that holds a list of series ids.
    * @param mode - "hidden" when the list names the series switched off (all on by default; old ids of series gone
    * from the page are pruned beyond KEEP), "shown" when it names the series switched on (all off by default).
@@ -49,12 +50,13 @@ const LegendChips = (() => {
       throw new Error(`a legend chip mode must be hidden or shown, not ${mode}`);
     }
     const {pressed, words, group: label} = MODES[mode];
-    const hint = (text, on) => `${text}: ${words[on ? 0 : 1]}`;
+    const hint = (entry, on) => `${entry.label}: ${words[on ? 0 : 1]}${entry.meaning ? `. ${entry.meaning}` : ""}`;
     const listed = ViewStore.get(path);
     const group = document.createElement("div");
     group.className = "legend-chips";
     group.setAttribute("role", "group");
     group.setAttribute("aria-label", label);
+    group.setAttribute("data-mode", mode);
     for (const entry of series) {
       const on = pressed(listed, entry.id);
       const chip = document.createElement("button");
@@ -63,7 +65,7 @@ const LegendChips = (() => {
       chip.setAttribute("data-chip", entry.id);
       chip.setAttribute("data-path", path);
       chip.setAttribute("aria-pressed", String(on));
-      chip.setAttribute("title", hint(entry.label, on));
+      chip.setAttribute("title", hint(entry, on));
       chip.textContent = entry.label;
       chip.addEventListener("click", () => {
         const present = shownChips(path);
@@ -71,7 +73,7 @@ const LegendChips = (() => {
         ViewStore.update(path, (list) => (mode === "hidden" ? pruned(placed(list, entry.id, wanted), present) : placed(list, entry.id, wanted)));
         const now = pressed(ViewStore.get(path), entry.id);
         chip.setAttribute("aria-pressed", String(now));
-        chip.setAttribute("title", hint(entry.label, now));
+        chip.setAttribute("title", hint(entry, now));
       });
       group.append(chip);
     }

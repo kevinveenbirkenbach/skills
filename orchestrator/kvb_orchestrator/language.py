@@ -37,7 +37,7 @@ NL_ACTIONS = [
 def nl_messages(text: str, items: list[dict], agents: list[str]) -> list[dict]:
     schemas = [{"name": action["name"], "description": action["description"], "arguments": action["parameters"]} for action in NL_ACTIONS]
     system = (
-        "You turn one command of the Agent Orchestrator operator into hub actions. Reply with exactly one JSON object "
+        "You turn one command of the Orchestrator operator into hub actions. Reply with exactly one JSON object "
         '{"actions": [{"name": "<action>", "arguments": {...}}]} and nothing else. Every action has one of these '
         f"names, and its arguments object holds exactly the listed properties: {json.dumps(schemas, ensure_ascii=False)}. "
         'Use only ids from items and names from agents. Reply {"actions": []} when nothing fits.'

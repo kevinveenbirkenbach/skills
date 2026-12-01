@@ -9,6 +9,7 @@ const Prune = (() => {
   const MINUTES = {value: 10, min: 1, max: 60, page: 5};
   const DAYS = {min: 1, max: 999};
   const OTHER = "other";
+  const CARD_ACTIONS = ["prune", "keep"];
 
   /**
    * @param rows - the hub's task rows.
@@ -108,7 +109,26 @@ const Prune = (() => {
     return !needle || [row.task, row.title, owner(row)].some((value) => String(value || "").toLowerCase().includes(needle));
   }
 
-  return {KIND, MINUTE, MINUTES, DAYS, STALE_DAYS, OTHER, stale, items, pending, daysOf, prefixOf, groups, owner, matches};
+  /**
+   * @param row - a hub task row.
+   * @param look - the key of the KANBAN_STATES entry its board card reads.
+   * @returns the stale actions its card and right-click menu offer: CARD_ACTIONS for an open task the operator may
+   * change (editable) whose card reads stale, else [].
+   */
+  function cardActions(row, look) {
+    return look === "stale" && row.editable && !row.ended ? [...CARD_ACTIONS] : [];
+  }
+
+  /**
+   * @param task - a register task slug.
+   * @returns {Object} {sweep, keep}: the board changes of its broom, `rasci.py set <task> --status stopped`, and of
+   * Keep, `rasci.py keep <task>`, each as {task, argv}.
+   */
+  function changes(task) {
+    return {sweep: {task, argv: ["set", task, "--status", "stopped"]}, keep: {task, argv: ["keep", task]}};
+  }
+
+  return {KIND, MINUTE, MINUTES, DAYS, STALE_DAYS, OTHER, CARD_ACTIONS, stale, items, pending, daysOf, prefixOf, groups, owner, matches, cardActions, changes};
 })();
 if (typeof module === "object" && module.exports) {
   module.exports = Prune;

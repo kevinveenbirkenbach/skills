@@ -20,6 +20,13 @@
   const icon = (name, cls) => s("svg", {class: cls ? `bi ${cls}` : "bi", "aria-hidden": "true", focusable: "false"}, s("use", {href: `#${name}`}));
   const caret = () => icon("bi-caret-down-fill", "caret");
   const named = (label, hint) => ({title: hint || label, "aria-label": label});
+  /**
+   * @param {string} id a Shortcuts.TABLE entry of kind "press".
+   * @param {Object} attrs the control's named() attributes.
+   * @returns {Object} attrs with the key after the tooltip ("Reload · R") and data-shortcut, which pressKey() clicks.
+   */
+  const keyAttrs = (id, attrs) => ({...attrs, title: Shortcuts.hint(id, attrs.title), "data-shortcut": id});
+  const keyBtn = (id, name, label, cls, run, hint) => h("button", {type: "button", class: `${cls} icon-only`, ...keyAttrs(id, named(label, hint)), on: {click: run}}, icon(name));
   const iconBtn = (name, label, cls, run, hint) => h("button", {type: "button", class: `${cls} icon-only`, ...named(label, hint), on: {click: run}}, icon(name));
   const boxHead = (label, cls, ...children) => h("div", {class: cls ? `box-head ${cls}` : "box-head", role: children.flat(Infinity).some((child) => child instanceof Node && child.getAttribute("role") === "toolbar") ? "group" : "toolbar", "aria-label": label}, ...children);
   const dash = (value) => (value === "" || value === "-" || value === null || value === undefined ? "–" : value);
@@ -49,6 +56,18 @@
   const stampOf = (ts) => new Date(ts * 1000);
   const when = (ts) => h("time", {"data-ts": ts, datetime: stampOf(ts).toISOString(), title: absolute.format(stampOf(ts))}, ago(ts));
   const pill = (text, tone) => h("span", {class: "pill", "data-tone": tone}, text);
+  /**
+   * @param {HTMLElement} node the element a stylesheet paints through a custom property.
+   * @param {string} name the property, such as --label.
+   * @param {string} value its value, "" to leave it unset.
+   * @returns {HTMLElement} node, the property set through the CSSOM, which the nonce CSP allows unlike a style attribute.
+   */
+  function tinted(node, name, value) {
+    if (value) {
+      node.style.setProperty(name, value);
+    }
+    return node;
+  }
   const status = (value) => pill((STATUS[value] || [value])[0], (STATUS[value] || [value, "neutral"])[1]);
   const klass = (value) => pill(CLASSES[value] || value, PILLS[value] || "neutral");
   const counter = (value) => h("span", {class: "count"}, String(value));
@@ -72,9 +91,11 @@
     updated.classList.toggle("offline", ui.offline);
     updated.textContent = `${ui.offline ? "No connection · " : ""}${live() ? "Live" : "As of"} ${absolute.format(stampOf(live() ? state.now : state.until))}`;
     pollRates();
+    pollAccountChip();
   }
 
-  const faceParts = (key) => Faces.of(key).parts.map(([tag, attrs]) => s(tag, attrs));
+  const faceArts = [];
+  const faceParts = (key) => faceArts.reduce((found, art) => found || art(key), null) || Faces.of(key).parts.map(([tag, attrs]) => s(tag, attrs));
   const speaker = () => {
     const now = speech.current || speech.item;
     return now && now.who ? now : null;
@@ -91,7 +112,7 @@
   };
   const presenceMark = (key, labelled) => {
     const value = presenceOf(key);
-    return value ? h("span", {class: value === "working" ? "presence is-working" : "presence", "data-state": value, "data-tone": PRESENCE[value][2], role: "img", ...named(PRESENCE[value][0])}, icon(PRESENCE[value][1], "glyph"), labelled ? PRESENCE[value][0] : null) : null;
+    return value ? h("span", {class: "presence", "data-state": value, "data-tone": PRESENCE[value][2], role: "img", ...named(PRESENCE[value][0])}, icon(PRESENCE[value][1], "glyph"), labelled ? PRESENCE[value][0] : null) : null;
   };
   const presenceGlyph = (key, x, y, size) => {
     const value = presenceOf(key);
@@ -249,7 +270,7 @@
     swapsDue.set(box, nodes);
     const swap = () => {
       if (swapsDue.get(box) === nodes) {
-        box.replaceChildren(...nodes);
+        box.replaceChildren(...nodes.filter((node) => node !== null && node !== undefined));
       }
     };
     const run = around ? () => around(box, swap) : swap;
@@ -260,12 +281,107 @@
     return fadeTransition(run, box);
   }
 
-  function toast(title, lines, good) {
-    const box = h("div", {class: `toast${good ? "" : " bad"}`, role: "status", title: "Close"}, h("strong", {}, title), lines.length ? h("pre", {}, lines.join("\n")) : null);
-    box.addEventListener("click", () => vanish(box));
-    document.getElementById("toasts").append(box);
-    window.setTimeout(() => vanish(box), good ? 9000 : 20000);
+  const NOTICE_INFO_MS = 9000;
+  const noticeLife = new WeakMap();
+  const noticeStack = () => document.getElementById("toasts");
+  const noticeOpen = (stack) => [...stack.children].filter((node) => noticeLife.has(node) && !noticeLife.get(node).closed);
+
+  /**
+   * @param {Element} stack the #toasts stack.
+   * Shows its "Close all" X above the notices while 2 or more are open, and hides it below that.
+   */
+  function noticeTally(stack) {
+    let all = [...stack.children].find((node) => node.classList.contains("notice-all"));
+    if (!all) {
+      all = h("button", {type: "button", class: "notice-all", ...named("Close all", "Close all: every notice in this stack"), on: {click: () => noticeOpen(stack).forEach(closeNotice)}}, icon("bi-x-lg"), "Close all");
+      stack.prepend(all);
+    }
+    all.hidden = noticeOpen(stack).length < 2;
+  }
+
+  /**
+   * @param {Element} box a notice from notice().
+   * Takes it away through vanish(), stops its timer and runs its onClose once; a second call does nothing.
+   */
+  function closeNotice(box) {
+    const life = noticeLife.get(box);
+    if (!life || life.closed) {
+      return;
+    }
+    life.closed = true;
+    window.clearTimeout(life.timer);
+    const stack = box.parentElement;
+    vanish(box);
+    if (stack && stack === noticeStack()) {
+      noticeTally(stack);
+    }
+    if (life.onClose) {
+      life.onClose();
+    }
+  }
+
+  /**
+   * @returns {boolean} whether Esc found an open notice in the #toasts stack; it closes the newest one.
+   */
+  function noticeShut() {
+    const stack = noticeStack();
+    const open = stack ? noticeOpen(stack) : [];
+    if (!open.length) {
+      return false;
+    }
+    closeNotice(open[open.length - 1]);
+    return true;
+  }
+
+  function noticeTimer(box, ms) {
+    const life = noticeLife.get(box);
+    window.clearTimeout(life.timer);
+    life.timer = ms > 0 ? window.setTimeout(() => closeNotice(box), ms) : 0;
+  }
+
+  /**
+   * @param {Object} spec what the notice shows and does:
+   *   title (string) and lines (string[]) it shows;
+   *   tone "good" (info), "bad" (error) or "wait" (a running timer);
+   *   timer (ms until it closes itself; absent: NOTICE_INFO_MS for "good", never for "bad" and "wait"; 0: never);
+   *   body (nodes under the lines), lead (a node before the title), cls (more classes), attrs (more attributes);
+   *   hint (the tooltip of its X), onClose (runs once when the X, Esc, Close all or its timer takes it away);
+   *   into (the element it joins) or loose (true: the caller places it); without both it joins the #toasts stack.
+   * @returns {HTMLElement} the notice. In the stack, a notice without body whose title and lines match an open one
+   * draws no second box: it takes that one's place with its ×N counted up, a fresh timer and the newest place.
+   */
+  function notice(spec) {
+    const lines = spec.lines || [];
+    const tone = spec.tone || "good";
+    const stacked = !spec.into && !spec.loose;
+    const home = spec.into || (stacked ? noticeStack() : null);
+    const sig = stacked && !spec.body ? JSON.stringify([spec.title, lines]) : "";
+    const twin = sig ? noticeOpen(home).find((node) => node.dataset.sig === sig) : null;
+    const count = twin ? noticeLife.get(twin).count + 1 : 1;
+    const close = h("button", {type: "button", class: "notice-close", ...named("Close", spec.hint || "Close this notice")}, icon("bi-x-lg"));
+    const box = h("div", {class: ["notice", stacked ? "toast" : "", spec.cls || ""].filter(Boolean).join(" "), role: "status", "data-tone": tone, "data-sig": sig || null, ...spec.attrs},
+      h("div", {class: "notice-head"}, spec.lead || null, h("strong", {class: "notice-title"}, spec.title), h("span", {class: "notice-count", hidden: count < 2}, count < 2 ? "" : `×${count}`), close),
+      lines.length ? h("pre", {class: "notice-lines"}, lines.join("\n")) : null, spec.body || []);
+    noticeLife.set(box, {count, timer: 0, closed: false, onClose: spec.onClose || null});
+    close.addEventListener("click", () => closeNotice(box));
+    if (twin) {
+      const old = noticeLife.get(twin);
+      old.closed = true;
+      window.clearTimeout(old.timer);
+      twin.replaceWith(box);
+    }
+    if (home) {
+      home.append(box);
+    }
+    noticeTimer(box, spec.timer ?? (tone === "good" ? NOTICE_INFO_MS : 0));
+    if (stacked) {
+      noticeTally(home);
+    }
     return box;
+  }
+
+  function toast(title, lines, good) {
+    return notice({title, lines, tone: good ? "good" : "bad"});
   }
 
   function runLines(data) {
@@ -344,13 +460,14 @@
   /**
    * @param {MouseEvent} event a click anywhere on the page.
    * The menu the click landed in stays open, read from the event path because a toggle chip may redraw itself away
-   * before the click reaches the document; an action entry of a details.menu (a button without aria-pressed) closes it.
+   * before the click reaches the document; an action entry of a details.menu (a button without aria-pressed) closes it,
+   * a tab of the filter panel (156) only switches its pane.
    */
   function menuClick(event) {
     const path = event.composedPath().filter((node) => node instanceof Element);
     const menu = path.find((node) => node.matches(MENUS)) || null;
     const control = path.find((node) => node.matches(`${ACTIONS_IN_MENU}, summary, label, input, select, textarea`));
-    const action = Boolean(menu && menu.matches("details.menu") && control && control.matches(ACTIONS_IN_MENU) && !control.hasAttribute("aria-pressed"));
+    const action = Boolean(menu && menu.matches("details.menu") && control && control.matches(ACTIONS_IN_MENU) && !control.hasAttribute("aria-pressed") && control.getAttribute("role") !== "tab");
     closeMenus(action ? null : menu);
   }
 
@@ -399,6 +516,7 @@
   }
 
   function openSheet(title, body, wide) {
+    endJobLog();
     const sheet = document.getElementById("sheet");
     const shown = revealed(title);
     sheet.replaceChildren(h("div", {class: `sheet-box${wide ? " wide" : ""}`, role: "dialog", "aria-modal": "true", "aria-label": shown},
@@ -425,6 +543,7 @@
   }
 
   function closeSheet() {
+    endJobLog();
     fadeShut(document.getElementById("sheet"));
     reviewDom = null;
     ui.review = null;

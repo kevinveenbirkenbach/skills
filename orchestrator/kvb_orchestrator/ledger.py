@@ -6,7 +6,7 @@ import threading
 from collections.abc import Callable
 from pathlib import Path
 
-from .diffs import SEALED_SUFFIX
+from .diffs import drop_sealed
 from .records import read_json, stamp, write_atomic
 
 
@@ -144,27 +144,28 @@ class Ledger:
 
 
 class Sealed(Ledger):
-    def __init__(self, file: Path, pages: Path, suffix: str) -> None:
+    def __init__(self, file: Path, pages: Path, kind_name: str) -> None:
         """Args:
-            pages: the folder holding each item's sealed clear patches.
-            suffix: the name suffix of an item's sealed file there; it is
-                deleted once the item leaves pending.
+            pages: the folder holding each item's sealed clear patches and
+                whole files.
+            kind_name: review or ask; drop_sealed() deletes both files of an
+                item there once it leaves pending.
         """
         super().__init__(file)
         self.pages = pages
-        self.sealed_suffix = suffix
+        self.kind_name = kind_name
 
     def transition(self, item_id: str, before: str, changes: dict) -> tuple[dict | None, bool]:
         record, changed = super().transition(item_id, before, changes)
         if changed and record is not None and record.get("status") != "pending":
-            (self.pages / f"{item_id}{self.sealed_suffix}").unlink(missing_ok=True)
+            drop_sealed(self.pages, self.kind_name, item_id)
         return record, changed
 
 
 class Reviews(Sealed):
     def __init__(self, state: Path) -> None:
         (state / "pages").mkdir(exist_ok=True)
-        super().__init__(state / "reviews.json", state / "pages", SEALED_SUFFIX["review"])
+        super().__init__(state / "reviews.json", state / "pages", "review")
         for newest in {(review["worktree"], review["branch"]): review for review in self.pending()}.values():
             self.supersede(newest)
 

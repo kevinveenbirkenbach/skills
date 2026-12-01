@@ -40,9 +40,11 @@
   window.addEventListener("resize", refresh3d);
   window.addEventListener("resize", placePopup);
   window.addEventListener("resize", placeStations);
+  keyHeader();
   skyPanel();
   micWatch();
   slashWatch();
+  historyWatch();
   radioSpot();
   radio.element = radioElement();
   drawSky();
@@ -51,12 +53,14 @@
   syncMusic();
   syncRadio();
   ratesBar();
+  accountChipBoot();
   notifyLabel();
   announce();
   grantBoot();
   measure();
   homeBoot();
-  legendBoot();
+  funnelBoot();
+  FullText.boot(document);
   apply();
   drawTime();
   motion.asOf = ui.asOf;

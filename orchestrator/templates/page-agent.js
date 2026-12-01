@@ -31,7 +31,7 @@
         h("span", {class: "muted"}, `${dash(claim.runtime)} · since ${dash(claim.since)}`)))) : h("p", {class: "muted"}, "No claims."));
     const rows = history(ui.agent);
     agentDom.history.replaceChildren(rows.length
-      ? h("div", {}, rows.map((row) => h("div", {class: `bubble ${row.mine ? "mine" : "theirs"}`}, h("span", {class: "muted"}, `${row.who} · `, when(row.ts)), row.text, voiceReplay(row.voice), readerRow(row))))
+      ? h("div", {}, rows.map((row) => h("div", {class: `bubble ${row.mine ? "mine" : "theirs"}`}, h("span", {class: "muted"}, `${row.who} · `, when(row.ts)), mentionNodes(row.text), voiceReplay(row.voice), readerRow(row))))
       : h("p", {class: "muted"}, "No history in the chosen time range."));
     placePopup();
   }
@@ -68,10 +68,20 @@
     return radioSend({to, text, upload, cls, voice: ""});
   }
 
-  function openAgent(who, anchor, closed) {
+  /**
+   * @param {string} who the agent's session id or name.
+   * @param {Function} [anchor] gives the element the popover points at.
+   * @param {Function} [closed] runs once the popover closes.
+   * @param {boolean} [quiet] keeps the focus where it is, for a popover a hover opens.
+   */
+  function openAgent(who, anchor, closed, quiet) {
     const key = agentKey(who);
+    if (HumanAgents.isPerson(key)) {
+      openPerson(key, anchor, closed);
+      return;
+    }
     const name = nameOf(key);
-    const text = h("textarea", {"aria-label": `Message to ${name}`, placeholder: `Message to ${name} …`, "data-skills": ""});
+    const text = h("textarea", {"aria-label": `Message to ${name}`, placeholder: `Message to ${name} …`, "data-skills": "", "data-history": "message"});
     const button = h("button", {type: "submit", class: "btn primary small icon-only agent-send", ...named("Send", "Send: your passkey signs the message, verifiable with operator_message")}, icon("bi-send"));
     const classes = choice("to-one", TO_ONE, "post", CHANNEL_HINTS);
     const frame = micFrame(text, [classes]);
@@ -85,7 +95,7 @@
         return;
       }
       button.disabled = true;
-      if (await message(name, text.value, "", picked(classes))) {
+      if (await message(name, mentionWire(text), "", picked(classes))) {
         text.value = "";
         text.dispatchEvent(new Event("input", {bubbles: true}));
       }
@@ -101,6 +111,7 @@
       claimed ? ACTIONS.slice(1).map(([id]) => actionButton(id, "btn small", null, () => [key])) : null);
     const switches = agentSettings(key);
     const former = (people()[key] || {names: []}).names.filter((entry) => entry !== name);
+    const before = document.activeElement;
     openPopup(name, [
       popupHead(face(name, true), name, h("span", {class: "muted"}, former.length ? `Agent · formerly ${former.join(", ")}` : "Agent"), " ", life),
       h("div", {class: "popup-body", "data-item": `agent:${key}`}, nightRow, switches, info, h("h3", {}, "Subagents"), subs, h("h3", {}, "History"), log),
@@ -117,7 +128,23 @@
     paintAgentSettings(switches);
     drawAgent();
     loadSubagents(key, subs, life);
-    text.focus();
+    if (quiet) {
+      agentFocusBack(before);
+    } else {
+      text.focus();
+    }
+  }
+
+  /**
+   * @param {Element|null} before the element that had the focus before the popover opened: dialog.show() moves the
+   * focus into the popover, so a hover-opened one hands it back, or drops it when the page had none.
+   */
+  function agentFocusBack(before) {
+    if (before && before !== document.body && before.isConnected) {
+      before.focus({preventScroll: true});
+    } else if (popupDialog().contains(document.activeElement)) {
+      document.activeElement.blur();
+    }
   }
 
   function agentNames() {

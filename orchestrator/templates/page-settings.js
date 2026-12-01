@@ -20,6 +20,7 @@
     syncBubbles();
     syncChannels(before);
     drawRates();
+    drawAccounts();
   }
 
   async function saveSettings(next) {
@@ -48,7 +49,7 @@
   }
 
   function streamRow(stream, rows, list) {
-    const field = (attrs) => h("input", {class: "field", required: true, ...attrs});
+    const field = (attrs) => h("input", {class: "field", required: true, "data-history": "station", ...attrs});
     const name = field({type: "text", value: stream.name, placeholder: "Station name", maxlength: 120});
     const url = field({type: "url", value: stream.url, placeholder: "https://…"});
     const from = field({type: "time", value: stream.from});
@@ -133,6 +134,7 @@
     const volume = h("input", {type: "range", min: 0, max: 1, step: 0.05, value: settings.music.volume, "aria-label": "Overall volume"});
     const undo = undoDial(settings.undo, "Undo window in seconds");
     const hookWait = h("input", {class: "field hook-wait", type: "number", min: 1, max: 60, step: 1, value: settings.hook.wait, required: true, "aria-label": "Hook wait in minutes"});
+    const review = reviewModels(settings.review);
     const form = h("form", {class: "settings"},
       ambience(),
       h("section", {}, h("h3", {}, "Location"), h("p", {class: "muted"}, "Sun, moon and stars stand where you see them from here, looking south; under 🔭 Sky (key h) you turn the view. Decimal degrees, north and east positive."),
@@ -143,6 +145,7 @@
       h("section", {class: "undo-window"}, h("h3", {}, "Undo window"), h("p", {class: "muted"}, "Seconds between a passkey signature and the moment it takes effect, to undo it; 0 takes effect at once. Drag the hand, click a tick, or use the arrows (1 s) and Page Up / Down (5 s)."), undo.root),
       h("section", {class: "hook-wait-section"}, h("h3", {}, "Claude dialogs"), h("p", {class: "muted"}, "Minutes the permission hook waits for your answer here while Claude shows the same dialog, 1 to 60; whichever side answers first wins, and an answer in Claude closes the card at once. After the wait the card reads \"open in Claude\" until Claude answers it. Takes effect after make orchestrator-hook and a restart of the Claude sessions."),
         h("label", {}, "Hook wait in minutes", hookWait)),
+      review.root,
       passkeySection(),
       h("div", {class: "sheet-foot"}, h("span", {class: "spacer"}), btn("Cancel", "btn ghost", closeSheet), h("button", {type: "submit", class: "btn primary"}, "Save")));
     form.addEventListener("submit", async (event) => {
@@ -168,6 +171,7 @@
         undo: undo.value(),
         match: settings.match,
         hook: {wait: Number(hookWait.value)},
+        review: review.value(),
       };
       if (await saveSettings(next)) {
         closeSheet();

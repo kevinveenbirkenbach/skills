@@ -74,7 +74,7 @@ class TestSpeakCard(unittest.TestCase):
 
     def test_channel_row_textarea_and_footer_share_one_frame_with_ptt_and_mayday_after_the_mic(self):
         composer = (TEMPLATES / "page-composer.js").read_text(encoding="utf-8")
-        self.assertIn("const frame = micFrame(text, [record]);", composer)
+        self.assertIn("const frame = micFrame(text, []);", composer)
         self.assertIn('frame.prepend(h("div", {class: "composer-grid"}', composer)
         self.assertIn('foot.querySelector(":scope > .spacer").remove();', composer)
         self.assertRegex(composer, r'foot\.append\(h\("div", \{class: "ptt-split".*\), mayday\);')

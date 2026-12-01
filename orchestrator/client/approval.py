@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Args:
     pin --port <port> --approvers <file> --credential <blob>: pins the passkey
-        that the Agent Orchestrator settings panel registered (the blob it shows) in
+        that the Orchestrator settings panel registered (the blob it shows) in
         <file>, written with mode 0600. Run it on the host, outside every
         sandbox, e.g. --approvers ~/.config/kvb-orchestrator/approvers.json.
     verify --port <port> --approvers <file> --replay <file> --review <id>
         --gate <pass|fail> [--record <file>]: run in the worktree right before
-        the commit; fetches the review's signature from the Agent Orchestrator
+        the commit; fetches the review's signature from the Orchestrator
         on 127.0.0.1:<port>, or reads it from <file>, the JSON object the MCP
         tool review_wait or review_status answered, where a sandbox blocks
         that port; checks it against the repository, worktree, branch and
@@ -19,8 +19,9 @@
         and the diff of the tree git write-tree prints against HEAD
         (staged_diff.tree_diff, secrets masked per the MEDUSA rules under
         <dir>, by default those of the pipx install) with the sealed clear
-        patches of its masked files apart; without either when the body
-        would pass DIFF_BODY_LIMIT.
+        patches of its masked files apart, and the masked whole files of
+        staged_diff.collected for the File mode; without the files, then
+        without diff and sealed, when the body would pass DIFF_BODY_LIMIT.
 
 Returns:
     pin: exit code 0 and the pinned credential on stdout; 1 and the reason
@@ -67,9 +68,9 @@ def fetch(port: int, path: str) -> dict:
     try:
         data = load(request, SLACK)
     except (OSError, ValueError) as error:
-        raise Refused(f"the Agent Orchestrator did not answer: {error}") from error
+        raise Refused(f"the Orchestrator did not answer: {error}") from error
     if not isinstance(data, dict):
-        raise Refused("the Agent Orchestrator answered no object")
+        raise Refused("the Orchestrator answered no object")
     return data
 
 
@@ -102,14 +103,17 @@ def request_review(args: argparse.Namespace) -> str:
     item = staged(cwd, "0" * 16)
     try:
         notes = args.notes.read_text(encoding="utf-8")
-        diff, sealed = staged_diff.tree_diff(cwd, item["tree"], args.rules or staged_diff.rules_root())
+        diff, sealed, files = staged_diff.tree_review(cwd, item["tree"], args.rules or staged_diff.rules_root())
     except (OSError, ValueError, staged_diff.DiffError) as error:
         raise Refused(f"the review cannot be prepared: {error}") from error
     if len(notes) > NOTES_LIMIT:
         raise Refused(f"the notes hold {len(notes)} characters, the hub takes at most {NOTES_LIMIT}")
     arguments = {key: item[key] for key in ("repo", "worktree", "branch", "tree")}
     arguments.update(title=args.title, page=str(args.page), notes=notes, gate=args.gate, score=args.score, agent=args.agent)
-    body = review_body({**arguments, "diff": diff, "sealed": sealed})
+    body = review_body({**arguments, "diff": diff, "sealed": sealed, "files": files})
+    if len(body) > DIFF_BODY_LIMIT:
+        print(f"approval: the review goes without its whole files, its {len(body)} bytes pass the hub's {DIFF_BODY_LIMIT}", file=sys.stderr)
+        body = review_body({**arguments, "diff": diff, "sealed": sealed})
     if len(body) > DIFF_BODY_LIMIT:
         print(f"approval: the review goes without its diff, its {len(body)} bytes pass the hub's {DIFF_BODY_LIMIT}", file=sys.stderr)
         body = review_body(arguments)
@@ -117,10 +121,10 @@ def request_review(args: argparse.Namespace) -> str:
     try:
         answer = load(urllib.request.Request(f"{base_url(args.port)}/mcp", data=body, headers=headers, method="POST"), SLACK)
     except (OSError, ValueError) as error:
-        raise Refused(f"the Agent Orchestrator gave no answer: {error}") from error
+        raise Refused(f"the Orchestrator gave no answer: {error}") from error
     result = answer.get("result") if isinstance(answer, dict) else None
     if not isinstance(result, dict) or result.get("isError") or not isinstance(result.get("structuredContent"), dict):
-        raise Refused(f"the Agent Orchestrator refused the review: {json.dumps(answer)[:500]}")
+        raise Refused(f"the Orchestrator refused the review: {json.dumps(answer)[:500]}")
     return json.dumps(result["structuredContent"])
 
 

@@ -113,8 +113,8 @@ class TestHubInbox(HubCase):
 
     def test_the_title_counts_the_items_that_are_not_snoozed(self):
         asks = [self.create_ask(ASK), self.create_ask({**ASK, "command": "make other"})]
-        self.assertIn("<title>(2) Agent Orchestrator</title>", self.index())
-        for ask_id, title in zip(asks, ("(1) Agent Orchestrator", "Agent Orchestrator"), strict=True):
+        self.assertIn("<title>(2) Orchestrator</title>", self.index())
+        for ask_id, title in zip(asks, ("(1) Orchestrator", "Orchestrator"), strict=True):
             snooze = {"kind": "ask", "id": ask_id, "until": time.time() + 3600, "pinned": False}
             self.assertEqual(self.post_json("/api/inbox/mark", snooze, self.guard(self.host))[0], 200)
             with self.subTest(title=title):

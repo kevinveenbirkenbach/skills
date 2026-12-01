@@ -63,12 +63,13 @@ sys.stdout.write(os.environ["STUB_QUEUE"])
 """
 REASON = "escalated post: quality-high runs only beside test-nostack, but test runs"
 QUEUE_ROWS = [
-    {"position": None, "id": "test-1001", "status": "active", "kind": "test", "task": "t", "waited_s": 30, "eta_s": None, "reason": "suspect hung (95 min); granted beside deploy-1000", "trace": []},
-    {"position": None, "id": "deploy-1000", "status": "active", "kind": "deploy", "task": "t", "waited_s": 0, "eta_s": 600, "reason": "-", "trace": []},
-    {"position": 1, "id": "quality-high-1002", "status": "waiting", "kind": "quality-high", "task": "t", "waited_s": 2880, "eta_s": None, "reason": REASON, "trace": ["step"]},
-    {"position": 2, "id": "build-1004", "status": "waiting", "kind": "build", "task": "t", "waited_s": 60, "eta_s": None, "reason": "waits in line behind quality-high-1002", "trace": []},
+    {"position": None, "id": "test-1001", "status": "active", "kind": "test", "task": "work/hung", "agent": "Docs", "waited_s": 30, "eta_s": None, "reason": "suspect hung (95 min); granted beside deploy-1000", "trace": []},
+    {"position": None, "id": "deploy-1000", "status": "active", "kind": "deploy", "task": "t", "agent": "Skills", "waited_s": 0, "eta_s": 600, "reason": "-", "trace": []},
+    {"position": 1, "id": "quality-high-1002", "status": "waiting", "kind": "quality-high", "task": "work/alpha", "agent": "Stage", "waited_s": 2880, "eta_s": None, "reason": REASON, "trace": ["step"]},
+    {"position": 2, "id": "build-1004", "status": "waiting", "kind": "build", "task": "t", "agent": "Skills", "waited_s": 60, "eta_s": None, "reason": "waits in line behind quality-high-1002", "trace": []},
 ]
 HEAD = {"id": "quality-high-1002", "kind": "quality-high", "waited_s": 2880, "reason": REASON}
+JOBS = {"quality-high-1002": {"agent": "Stage", "task": "work/alpha"}, "test-1001": {"agent": "Docs", "task": "work/hung"}}
 
 
 def device(root: Path, address: str, vendor: str, kind: str, status: str | None) -> None:
@@ -164,7 +165,7 @@ class TestQueueView(unittest.TestCase):
 
     def test_the_head_is_the_first_waiting_row_and_hung_the_active_rows_queue_py_suspects(self):
         found = sampler.queue_view(Path("/council"), Path("/skills/kvb-org-queue/scripts/queue.py"), self.answer(json.dumps(QUEUE_ROWS, indent=1)))
-        self.assertEqual(found, {"head": HEAD, "hung": ["test-1001"]})
+        self.assertEqual(found, {"head": HEAD, "hung": ["test-1001"], "jobs": JOBS})
         self.assertEqual(self.calls, [["env", "AGENTS_COUNCIL_ROOT=/council", sys.executable, "-I", "-B", "/skills/kvb-org-queue/scripts/queue.py", "list", "--json"]])
 
     def test_a_stamped_reason_still_says_suspect_hung_and_long_texts_are_cut(self):
@@ -175,6 +176,17 @@ class TestQueueView(unittest.TestCase):
         ]
         found = sampler.queue_view(Path("/council"), Path("/queue.py"), self.answer(json.dumps(rows)))
         self.assertEqual(found, {"head": {"id": "x" * sampler.ID_TEXT, "kind": "k" * sampler.ID_TEXT, "waited_s": 700.5, "reason": "r" * sampler.REASON_TEXT}, "hung": ["test-7"]})
+
+    def test_jobs_name_the_agent_and_task_of_only_the_head_and_the_hung_rows_and_skip_an_ownerless_one(self):
+        rows = [
+            {"id": "test-7", "status": "active", "agent": 5, "task": "a" * 100, "reason": "suspect hung (12 min)"},
+            {"id": "test-8", "status": "active", "reason": "suspect hung (13 min)"},
+            {"id": "build-9", "status": "active", "agent": "Skills", "task": "work/other", "reason": "-"},
+            {"id": "head-1", "status": "waiting", "agent": "Stage", "waited_s": 700, "reason": "r"},
+        ]
+        found = sampler.queue_view(Path("/council"), Path("/queue.py"), self.answer(json.dumps(rows)))
+        self.assertEqual(found["jobs"], {"head-1": {"agent": "Stage", "task": ""}, "test-7": {"agent": "", "task": "a" * sampler.ID_TEXT}})
+        self.assertEqual(found["hung"], ["test-7", "test-8"])
 
     def test_a_head_without_an_id_or_a_wait_is_no_head_and_a_quiet_queue_adds_nothing(self):
         for rows in ([{"status": "waiting", "waited_s": 900}, {"id": "next", "status": "waiting", "waited_s": 900}], [{"id": "w", "status": "waiting", "waited_s": True}], [QUEUE_ROWS[1]], []):
@@ -200,13 +212,14 @@ class TestQueueView(unittest.TestCase):
         first = {**HEAD, "waited_s": 600, "reason": "quality-high runs only beside test-nostack, but test runs"}
         last = {**HEAD, "waited_s": 660, "reason": "RAM 56 % used + 37 % still to come reach the limit 85 %"}
         rows = [
-            row(NOW + 60, 1.0, 1, 1, asleep) | {"queue": {"waiting": 1, "active": 1, "head": first, "hung": ["test-1001"]}},
-            row(NOW + 120, 1.0, 1, 1, asleep) | {"queue": {"waiting": 1, "active": 1, "head": last, "hung": ["deploy-1003", "test-1001"]}},
+            row(NOW + 60, 1.0, 1, 1, asleep) | {"queue": {"waiting": 1, "active": 1, "head": first, "hung": ["test-1001"], "jobs": {**JOBS, "gone-1": {"agent": "Old", "task": "t"}}}},
+            row(NOW + 120, 1.0, 1, 1, asleep) | {"queue": {"waiting": 1, "active": 1, "head": last, "hung": ["deploy-1003", "test-1001"], "jobs": {"test-1001": {"agent": "Docs", "task": "work/later"}, "deploy-1003": "junk"}}},
             row(NOW + 180, 1.0, 1, 0, asleep),
         ]
-        self.assertEqual(sampler.mean_row(NOW, sampler.BUCKET, rows)["queue"], {"waiting": 0.67, "active": 1.0, "head": last, "hung": ["test-1001", "deploy-1003"]})
+        jobs = {"quality-high-1002": JOBS["quality-high-1002"], "test-1001": {"agent": "Docs", "task": "work/later"}}
+        self.assertEqual(sampler.mean_row(NOW, sampler.BUCKET, rows)["queue"], {"waiting": 0.67, "active": 1.0, "head": last, "hung": ["test-1001", "deploy-1003"], "jobs": jobs})
         day = sampler.mean_row(NOW - NOW % DAY, DAY, [sampler.mean_row(NOW, sampler.BUCKET, rows), row(NOW + sampler.BUCKET, 1.0, 1, 0, asleep)])
-        self.assertEqual((day["queue"]["head"], day["queue"]["hung"]), (last, ["test-1001", "deploy-1003"]))
+        self.assertEqual((day["queue"]["head"], day["queue"]["hung"], day["queue"]["jobs"]), (last, ["test-1001", "deploy-1003"], jobs))
         self.assertEqual(sampler.queue_mean(rows[2:]), {"waiting": 0.0, "active": 1.0})
 
 
@@ -447,7 +460,7 @@ class TestSamplerInScratchHome(unittest.TestCase):
                 self.assertEqual(sorted(found), ["cpu", "disks", "gpus", "load", "psi_full", "psi_some", "queue", "ram", "swap", "swap_out_mb_min", "t"])
                 self.assertEqual(found["disks"], DISKS)
                 self.assertEqual(found["gpus"], [{"name": AWAKE, "util": 37.0, "vram_used": 2048 * MIB, "vram_total": 8188 * MIB}, {"name": ASLEEP, "asleep": True}])
-                self.assertEqual(found["queue"], {"waiting": 1, "active": 2, "head": HEAD, "hung": ["test-1001"]})
+                self.assertEqual(found["queue"], {"waiting": 1, "active": 2, "head": HEAD, "hung": ["test-1001"], "jobs": JOBS})
                 self.assertEqual((found["ram"], found["swap"], found["load"]), (25.0, 25.0, 1.25))
         self.assertEqual([found["cpu"] for found in rows], [None, 61.5])
         self.assertLessEqual(rows[0]["t"], rows[1]["t"])

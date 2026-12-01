@@ -20,7 +20,7 @@
   }
 
   /**
-   * @param {HTMLButtonElement} button a recording control: a field's mic or the composer's Record.
+   * @param {HTMLButtonElement} button a recording control: a field's mic.
    * @param {string} look idle, recording or busy; busy is the spinning hourglass every recording control shows while its sound becomes text.
    * @param {string} idle the icon at rest.
    * @param {Node[]} label what follows the icon; [] for an icon-only control.
@@ -77,19 +77,20 @@
 
   /**
    * @param {HTMLInputElement|HTMLTextAreaElement} field the text field; it moves into the frame.
-   * @param {Node[]} extras for a textarea what belongs to it besides its mic, on the footer's left (Record, a count); for a
+   * @param {Node[]} extras for a textarea what belongs to it besides its mic, on the footer's left (a count); for a
    * one-line field the segments after the mic (its form's submit button); [] for none.
-   * @returns {HTMLElement} one frame around field and mic, which takes pasted and dropped files: for a one-line field the
-   * mic and then the extras as its last segments, for a textarea its chip row of attachments and a footer row below it
-   * whose last child is the mic, the 📎 picker right before it.
+   * @returns {HTMLElement} one frame around field and mic, which takes pasted and dropped files: for a one-line field its
+   * 🕘 (a field with a field kind, data-history), the mic and then the extras as its last segments, for a textarea its
+   * chip row of attachments and a footer row below it whose last child is the mic, the 📎 picker before it and, for a
+   * field with a field kind, its 🕘 between them.
    */
   function micFrame(field, extras) {
     const button = micButton(field);
     attachWire(field);
     if (field.tagName === "TEXTAREA") {
-      return h("div", {class: "mic-frame mic-area"}, field, attachRow(field), h("div", {class: "mic-foot"}, extras, h("span", {class: "spacer"}), attachPicker(field), button));
+      return h("div", {class: "mic-frame mic-area"}, field, attachRow(field), h("div", {class: "mic-foot"}, extras, h("span", {class: "spacer"}), attachPicker(field), answerRecall(field), button));
     }
-    return h("span", {class: "mic-frame mic-line"}, field, button, extras);
+    return h("span", {class: "mic-frame mic-line"}, field, answerRecall(field), button, extras);
   }
 
   /**

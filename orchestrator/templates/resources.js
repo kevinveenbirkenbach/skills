@@ -108,6 +108,9 @@ const Resources = (() => {
   }
 
   const hungOf = (row) => (row.queue && Array.isArray(row.queue.hung) ? row.queue.hung.filter((id) => typeof id === "string") : []);
+  const jobsOf = (row) => (row.queue && row.queue.jobs && typeof row.queue.jobs === "object" ? Object.entries(row.queue.jobs) : []);
+  const textOf = (value, key) => (value && typeof value === "object" && typeof value[key] === "string" ? value[key] : "");
+  const ownerOf = (value) => ({agent: textOf(value, "agent"), task: textOf(value, "task"), ...(textOf(value, "title") ? {title: textOf(value, "title")} : {})});
 
   function headSteps(rows) {
     const found = [];
@@ -132,14 +135,41 @@ const Resources = (() => {
    * @param value - the number of a row its span's peak is the largest of.
    * @param more - the extra keys of a span from the rows in it.
    * @returns spans() of test and value, each with more() of its rows, steps (per run of one head with one reason
-   * its id, reason and first and last row time) and hung, every id suspect hung in it, once.
+   * its id, reason and first and last row time), hung, every id suspect hung in it, once, and jobs, {id: {agent,
+   * task}} of each step and hung id the queue named an owner for, the last row naming it winning.
    */
   function queueSpans(samples, test, value, more) {
     const rows = timed(samples).filter(test);
     return spans(samples, test, value).map((span) => {
       const inside = rows.filter((row) => row.t === span.from || (row.t > span.from && row.t < span.to));
-      return {...span, ...more(inside), steps: headSteps(inside), hung: [...new Set(inside.flatMap(hungOf))]};
+      const steps = headSteps(inside);
+      const hung = [...new Set(inside.flatMap(hungOf))];
+      const owners = new Map(inside.flatMap(jobsOf));
+      const jobs = Object.fromEntries([...new Set([...steps.map((step) => step.id), ...hung])].filter((id) => owners.has(id)).map((id) => [id, ownerOf(owners.get(id))]));
+      return {...span, ...more(inside), steps, hung, jobs};
     });
+  }
+
+  /**
+   * @param mark - a blocked or hung mark of blocked() or hung().
+   * @param live - the rows of the queue now, each {id, status, ...}; anything else counts as an empty queue.
+   * @returns {heads, hung}: heads one row per step, {id, reason, from, to, agent, task, job}, job the row of live that
+   * still waits under that id on the last step of the id, else null; hung one row per hung id, {id, agent, task};
+   * agent and task "" where the mark names no owner; a row also carries title (130), the mark's or else the live
+   * row's, when either names one, and command, the live row's cmd, when the live row has the title.
+   */
+  function queueRows(mark, live) {
+    const titled = (id) => {
+      const row = Array.isArray(live) ? live.find((job) => job && job.id === id && textOf(job, "title")) : null;
+      return row ? {title: row.title, ...(textOf(row, "cmd") ? {command: row.cmd} : {})} : {};
+    };
+    const owner = (id) => ({...titled(id), ...ownerOf(mark.jobs && Object.hasOwn(mark.jobs, id) ? mark.jobs[id] : null)});
+    const waiting = (id) => (Array.isArray(live) && live.find((job) => job && job.id === id && job.status === "waiting")) || null;
+    const last = (id) => mark.steps.findLastIndex((step) => step.id === id);
+    return {
+      heads: mark.steps.map((step, index) => ({...step, ...owner(step.id), job: last(step.id) === index ? waiting(step.id) : null})),
+      hung: mark.hung.map((id) => ({id, ...owner(id)})),
+    };
   }
 
   /**
@@ -307,7 +337,40 @@ const Resources = (() => {
     return {since: reset ? from(lastMoment(reset, now)) : null, today: from(midnight.getTime()), total: entry.total};
   }
 
-  return {IDLE, SATURATED, CALM, BLOCKED, GAP, HOUR, COUNTS, ZONES, lines, hardware, segments, spans, waits, blocked, hung, asleep, unknown, stack, accumulate, burnup, compact, lastMoment, nextMoment, accountUsage};
+  /**
+   * @param order - every panel kind in the order the switch steps through.
+   * @param picked - the panels the Panels menu picked.
+   * @param current - the panel the switch last showed, perhaps no longer picked.
+   * @returns the picked panel the switch shows: current while it is picked, else the first picked one after it in
+   * order, wrapping around; the first picked one when order lacks current; null while none is picked.
+   */
+  function shownPanel(order, picked, current) {
+    const list = order.filter((kind) => picked.includes(kind));
+    const at = order.indexOf(current);
+    if (!list.length || list.includes(current)) {
+      return list.length ? current : null;
+    }
+    return at < 0 ? list[0] : [...order.slice(at + 1), ...order.slice(0, at)].find((kind) => list.includes(kind));
+  }
+
+  /**
+   * @param order - every panel kind in the order the switch steps through.
+   * @param picked - the panels the Panels menu picked.
+   * @param current - the panel the switch last showed.
+   * @param delta - -1 for the previous picked panel, 1 for the next, 0 for the one shown.
+   * @returns {kind, index, count}: the picked panel delta steps away from shownPanel(), wrapping around at either
+   * end, its place from 1 among the picked ones and their count; kind null and both 0 while none is picked.
+   */
+  function stepPanel(order, picked, current, delta) {
+    const list = order.filter((kind) => picked.includes(kind));
+    if (!list.length) {
+      return {kind: null, index: 0, count: 0};
+    }
+    const at = (((list.indexOf(shownPanel(order, picked, current)) + delta) % list.length) + list.length) % list.length;
+    return {kind: list[at], index: at + 1, count: list.length};
+  }
+
+  return {IDLE, SATURATED, CALM, BLOCKED, GAP, HOUR, COUNTS, ZONES, lines, hardware, segments, spans, waits, blocked, hung, queueRows, asleep, unknown, stack, accumulate, burnup, compact, lastMoment, nextMoment, accountUsage, shownPanel, stepPanel};
 })();
 if (typeof module === "object" && module.exports) {
   module.exports = Resources;

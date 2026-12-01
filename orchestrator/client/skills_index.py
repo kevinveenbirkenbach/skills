@@ -3,7 +3,7 @@
     --home: the home whose ~/.claude/skills and ~/.agents/skills are read.
     --tree: the branch-tree.json pkgmgr branch tree writes; each of its
         repositories' .claude/skills and .agents/skills are read.
-    --output: the index the Agent Orchestrator serves at /api/skills, e.g.
+    --output: the index the Orchestrator serves at /api/skills, e.g.
         ~/.local/state/pkgmgr/tree/skills-index.json.
 
 Returns:
@@ -11,7 +11,8 @@ Returns:
     replaces --output with {"written": <epoch>, "skills": [{"name",
     "description", "source"}]}, one entry per skill folder holding a
     SKILL.md, sorted by name and source; source is ~/.claude/skills,
-    ~/.agents/skills or the repository's path. The exit code is 0.
+    ~/.agents/skills or the repository's path; a legacy skill also carries
+    "successor", the current skill that renamed it. The exit code is 0.
 """
 
 from __future__ import annotations
@@ -24,6 +25,8 @@ import stat
 import tempfile
 import time
 from pathlib import Path
+
+import legacy
 
 HOME_SOURCES = (".claude/skills", ".agents/skills")
 SKILL_FILE = "SKILL.md"
@@ -112,9 +115,37 @@ def repositories(tree: Path) -> list[str]:
     return sorted({repo["path"] for repo in repos if isinstance(repo, dict) and isinstance(repo.get("path"), str) and repo["path"].startswith("/")}) if isinstance(repos, list) else []
 
 
+def mark_successors(found: list[dict], repos: list[str]) -> None:
+    """Args:
+        found: the index rows, each given the successor legacy.py derives from
+            the skills repository's history when its name is a legacy one;
+            a repository's own tracked skill stays unmarked.
+        repos: the tree's repositories; the first skills repository among
+            them supplies that history.
+    """
+    skills_repo = next((Path(repo) for repo in repos if legacy.is_skills_repo(Path(repo))), None)
+    if skills_repo is None:
+        return
+    try:
+        renamed = legacy.successors(skills_repo, {skill["name"] for skill in found})
+    except (OSError, ValueError):
+        return
+    projects: dict[str, set[str]] = {}
+    for skill in found:
+        if skill["name"] not in renamed:
+            continue
+        source = skill["source"]
+        if source.startswith("/") and source not in projects:
+            projects[source] = legacy.project_names(Path(source))
+        if skill["name"] not in projects.get(source, set()):
+            skill["successor"] = renamed[skill["name"]]
+
+
 def index(home: Path, tree: Path) -> list[dict]:
+    repos = repositories(tree)
     found = [skill for part in HOME_SOURCES for skill in skills_in(home / part, f"~/{part}")]
-    found += [skill for repo in repositories(tree) for part in HOME_SOURCES for skill in skills_in(Path(repo) / part, repo)]
+    found += [skill for repo in repos for part in HOME_SOURCES for skill in skills_in(Path(repo) / part, repo)]
+    mark_successors(found, repos)
     unique = {(skill["name"], skill["source"]): skill for skill in found}
     return [unique[key] for key in sorted(unique)]
 
@@ -130,7 +161,7 @@ def write(output: Path, data: dict) -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Index the skills an agent message may name for the Agent Orchestrator.")
+    parser = argparse.ArgumentParser(description="Index the skills an agent message may name for the Orchestrator.")
     parser.add_argument("--home", type=Path, required=True)
     parser.add_argument("--tree", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)

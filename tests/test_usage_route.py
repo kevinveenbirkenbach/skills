@@ -69,6 +69,27 @@ class TestUsageRoute(HubCase):
         self.assertEqual([(row["key"], row["total"]) for row in found["rows"]], [(self.day - 10 * 86400, 7)])
         self.assertEqual(found["context"], [])
 
+    def test_the_parts_price_each_count_per_row_and_the_timeline_steps_by_hour_or_by_day(self):
+        status, found = self.usage(f"group=skill&since={self.hour - 60}")
+        self.assertEqual(status, 200, found)
+        families = usage.prices()["families"]
+        self.assertEqual([row["key"] for row in found["rows"]], ["i8-test", "", "kvb-help"])
+        self.assertIsNone(found["parts"][0])
+        for index, rows in ((1, [self.rows[2]]), (2, self.rows[:2])):
+            for name in usage.COUNTS:
+                expected = sum(row[name] * usage.family(row["model"], families)[name] for row in rows) / usage.MILLION
+                self.assertAlmostEqual(found["parts"][index][name], expected, places=6)
+            self.assertAlmostEqual(sum(found["parts"][index].values()), found["rows"][index]["cost"], places=5)
+        self.assertEqual(found["timeline"]["bucket"], 3600)
+        self.assertEqual([point[:3] for point in found["timeline"]["points"]], [[self.hour, "", 6000], [self.hour, "i8-test", 50000], [self.hour, "kvb-help", 4650]])
+        self.assertIsNone(found["timeline"]["points"][1][3])
+        status, found = self.usage(f"group=skill&since={self.hour - 11 * 86400}")
+        self.assertEqual(found["timeline"]["bucket"], 86400)
+        self.assertEqual(found["timeline"]["points"][0][:3], [self.day - 10 * 86400, "", 7])
+        status, found = self.usage(f"group=hour&since={self.hour - 11 * 86400}")
+        self.assertEqual(found["timeline"]["bucket"], 3600)
+        self.assertEqual([point[0] for point in found["timeline"]["points"]], [point[1] for point in found["timeline"]["points"]])
+
     def test_a_usage_file_larger_than_the_json_limit_streams_and_skips_an_overlong_line(self):
         path = self.kept / "resources" / usage.USAGE
         with path.open("r+b") as handle:

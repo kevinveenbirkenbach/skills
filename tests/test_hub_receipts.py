@@ -41,7 +41,7 @@ const fs = require("fs");
 const vm = require("vm");
 const Receipts = require(process.argv[1]);
 const RadioSet = require(process.argv[2]);
-const code = ["page-dom.js", "page-codebox.js", "page-stream.js", "page-radioview.js", "page-radiolog.js", "page-agent.js", "page-agentset.js"].map((name) => fs.readFileSync(`${process.argv[3]}/${name}`, "utf8")).join("\\n");
+const code = ["page-dom.js", "page-codebox.js", "page-stream.js", "page-radioview.js", "page-radiolog.js", "page-agent.js", "page-agentset.js", "page-mention.js"].map((name) => fs.readFileSync(`${process.argv[3]}/${name}`, "utf8")).join("\\n");
 const input = JSON.parse(process.argv[4]);
 class Node {
   constructor(tag) {
@@ -66,7 +66,7 @@ const find = (node, test, out = []) => {
   return out;
 };
 const sandbox = {
-  Receipts, RadioSet, radioSet: RadioSet.valid({}), settings: {agents: {s2: {sound: false, aloud: false, bubbles: true}}}, Node, NS: "svg", HUMAN: "Operator", DAY: 86400, WEEKDAYS: [], revealed: String,
+  Receipts, RadioSet, Mentions: require(`${process.argv[3]}/mentions.js`), radioSet: RadioSet.valid({}), settings: {agents: {s2: {sound: false, aloud: false, bubbles: true}}}, Node, NS: "svg", HUMAN: "Operator", DAY: 86400, WEEKDAYS: [], revealed: String,
   document: {createElement: (tag) => new Node(tag), createElementNS: (ns, tag) => new Node(tag)},
   relative: {format: () => "ago"}, absolute: {format: (date) => `at ${date.getTime() / 1000}`},
   Faces: {of: () => ({parts: []}), SIZE: 10}, speech: {current: null}, look: {hidden: new Set()}, PRESENCE: {}, STATUS: {},

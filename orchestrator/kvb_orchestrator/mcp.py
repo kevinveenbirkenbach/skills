@@ -44,7 +44,7 @@ class Mcp:
         return [
             tool(
                 "review_request",
-                "Ask the operator to approve a staged commit in the Agent Orchestrator. The page is copied now, so later "
+                "Ask the operator to approve a staged commit in the Orchestrator. The page is copied now, so later "
                 "edits do not change what the operator approves. Returns the review id and the hub URL.",
                 {
                     "repo": text_property("The output of git rev-parse --path-format=absolute --git-common-dir."),
@@ -69,7 +69,7 @@ class Mcp:
             tool("review_list", "List the pending reviews.", {}),
             tool(
                 "decision_request",
-                "Ask the operator to pick one of several options in the Agent Orchestrator; the question shows as a choice card "
+                "Ask the operator to pick one of several options in the Orchestrator; the question shows as a choice card "
                 "under Waits on Operator in the Tasks tab, each option becomes a numbered row beside a free-text Other answer. When an operator message asks "
                 f'"{CHOICE_REQUEST}", send each open decision of kvb-think-choice through this tool. Returns the decision id and the hub URL.',
                 {
@@ -89,7 +89,7 @@ class Mcp:
             ),
             tool(
                 "rule_request",
-                "Ask the operator for an auto-approval rule in the Agent Orchestrator. Nothing is stored until the operator "
+                "Ask the operator for an auto-approval rule in the Orchestrator. Nothing is stored until the operator "
                 "signs the rule with the passkey; the limits are those of the rules form, and an ask rule never covers a "
                 f"chained command or one with a warning. At most {AGENT_CAP} requests of one agent wait at a time. "
                 "Returns the request id and the hub URL; a denial also reaches you over the radio with the reason.",

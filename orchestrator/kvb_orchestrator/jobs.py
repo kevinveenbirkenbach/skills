@@ -5,7 +5,15 @@ from collections.abc import Callable
 
 from .errors import Conflict, Missing, ToolError
 from .fields import bounded, decode, expect, field
-from .register import OPERATOR, REGISTER, operator_rows, read_register, runnable
+from .records import iso_epoch
+from .register import (
+    OPERATOR,
+    REGISTER,
+    is_open,
+    operator_rows,
+    read_register,
+    runnable,
+)
 from .signed import operator_signed, signing
 from .skill_scripts import OPERATOR_SCRIPT, OUTPUT_LIMIT
 
@@ -17,11 +25,15 @@ GATE_JOB = "gate"
 QUEUE_JOB = "queue"
 SCHEDULE_JOB = "schedule"
 PRUNE_JOB = signing.PRUNE_KIND
-CHANGES = (TASK_JOB, GATE_JOB, QUEUE_JOB, SCHEDULE_JOB, PRUNE_JOB)
+GITHUB_JOB = signing.GITHUB_KIND
+SOURCE_JOB = "source"
+CHANGES = (TASK_JOB, GATE_JOB, QUEUE_JOB, SCHEDULE_JOB, PRUNE_JOB, GITHUB_JOB, SOURCE_JOB)
 ARGV_LIMIT = 100
 ARGV_KEYS = ("kind", "argv")
 UNRUNNABLE = "The hub runner needs a command and an absolute directory, and this row lacks one; run it with operator.py run in a terminal."
 RESTARTED = "the runner restarted while this job ran; run the row again"
+CLI_FIELD = "cli"
+CLI = "cli"
 
 
 def runner_job(job: dict) -> dict:
@@ -29,10 +41,12 @@ def runner_job(job: dict) -> dict:
         What the runner claims: an operator command, with head when a Match
         release bound it to a merge preview of that HEAD, or a task or gate
         change with kind and argv, and not_before when the signed item
-        holds the job back until then; a runner that predates such changes
-        verifies them as an operator command and refuses them.
+        holds the job back until then, and a GitHub job the signed items of
+        its card; a runner that predates such changes verifies them as an
+        operator command and refuses them.
     """
     change = {"kind": job["kind"], "argv": job["argv"]} if job.get("kind") in CHANGES else {}
+    change = {**change, "items": job.get("items")} if job.get("kind") in (GITHUB_JOB, SOURCE_JOB) else change
     head = {"head": job["head"]} if job.get("head") else {}
     held = {"not_before": job["not_before"]} if job.get("not_before") is not None else {}
     return {**{key: job[key] for key in ("id", "task", "command", "directory", "sha256")}, **change, **head, **held, "proof": job.get("proof")}
@@ -95,15 +109,51 @@ def blocked_reasons(jobs: list[dict], now: float) -> dict[str, str]:
     return reasons
 
 
-def blocked_kinds(jobs: list[dict]) -> dict[str, str]:
+def cli_marks(tasks: dict[str, dict]) -> dict[str, dict]:
     """Args:
-        jobs: every hub job record.
+        tasks: the register, which agents and the operator's shell write.
 
     Returns:
-        Per task with a queued or running hub job its kind, running when
-        any of its jobs runs, else queued: the stamp of blocked_reasons().
+        Per open operator row that operator.py run or the shell hook marked
+        (field CLI_FIELD, written by the kvb-org-operator climark.py) its
+        mark as {"state", "started"}: state queued or running, started in
+        epoch seconds, None when unreadable.
     """
-    kinds: dict[str, str] = {}
+    marks = {}
+    for task, row in tasks.items():
+        mark = row.get(CLI_FIELD)
+        if is_open(task, row, True) and isinstance(mark, dict) and mark.get("state") in JOB_OPEN:
+            marks[task] = {"state": mark["state"], "started": iso_epoch(mark.get("started"))}
+    return marks
+
+
+def cli_reasons(marks: dict[str, dict], now: float) -> dict[str, str]:
+    """Args:
+        marks: cli_marks() of the register.
+
+    Returns:
+        Per marked task why its row cannot be run or denied now: how long it
+        runs in CLI or waits there for a queue slot.
+    """
+    return {
+        task: f"Running in CLI for {minutes_since(mark['started'], now)} min, from operator.py run or a pasted command; its result closes the row."
+        if mark["state"] == "running" else
+        f"Queued in CLI for {minutes_since(mark['started'], now)} min: operator.py run waits for a queue slot and asks again on the grant."
+        for task, mark in marks.items()
+    }
+
+
+def blocked_kinds(jobs: list[dict], marks: dict[str, dict]) -> dict[str, str]:
+    """Args:
+        jobs: every hub job record.
+        marks: cli_marks() of the register.
+
+    Returns:
+        Per task with a queued or running hub job or CLI mark its kind,
+        running when any of them runs, else queued: the stamp of
+        blocked_reasons() and cli_reasons().
+    """
+    kinds = {task: mark["state"] for task, mark in marks.items()}
     for job in jobs:
         if job["status"] in JOB_OPEN and kinds.get(job["task"]) != "running":
             kinds[job["task"]] = job["status"]
@@ -113,13 +163,26 @@ def blocked_kinds(jobs: list[dict]) -> dict[str, str]:
 def row_blocked_kind(row: dict, kinds: dict[str, str]) -> str:
     """Args:
         row: an open operator row.
-        kinds: blocked_kinds() of the hub jobs.
+        kinds: blocked_kinds() of the hub jobs and CLI marks.
 
     Returns:
         The kind of row_blocked(): running, queued, unrunnable, or "" when
         the row is not blocked.
     """
     return kinds.get(row["task"]) or ("" if row["check"] == "decision" or runnable(row) else "unrunnable")
+
+
+def row_blocked_by(row: dict, marks: dict[str, dict], hub: set[str]) -> str:
+    """Args:
+        row: an open operator row.
+        marks: cli_marks() of the register.
+        hub: the tasks with a queued or running hub job.
+
+    Returns:
+        CLI when only a CLI mark blocks the row, which the card notes as
+        "in CLI"; "" otherwise.
+    """
+    return CLI if row["task"] in marks and row["task"] not in hub else ""
 
 
 def row_blocked(row: dict, reasons: dict[str, str]) -> str:
@@ -136,11 +199,21 @@ def row_blocked(row: dict, reasons: dict[str, str]) -> str:
 
 
 class Jobs:
-    def open_jobs(self) -> set[str]:
+    def hub_jobs(self) -> set[str]:
         return {job["task"] for job in self.jobs.listed() if job["status"] in JOB_OPEN}
 
+    def cli_rows(self) -> dict[str, dict]:
+        return cli_marks(read_register(self.council / REGISTER))
+
+    def open_jobs(self) -> set[str]:
+        """Returns:
+            The tasks no release or denial may touch now: those with a
+            queued or running hub job and those marked in CLI.
+        """
+        return self.hub_jobs() | set(self.cli_rows())
+
     def blocked_rows(self, now: float) -> dict[str, str]:
-        return blocked_reasons(self.jobs.listed(), now)
+        return {**cli_reasons(self.cli_rows(), now), **blocked_reasons(self.jobs.listed(), now)}
 
     def consoles(self) -> dict[str, dict]:
         latest: dict[str, dict] = {}
@@ -227,7 +300,15 @@ class Jobs:
         return {"jobs": ids, "status": "queued"}
 
     def runner_jobs(self) -> dict:
-        return {"jobs": [runner_job(job) for job in self.jobs.listed() if job["status"] == "queued"]}
+        """Returns:
+            The queued jobs in the order they were queued, created_ts first:
+            the ledger's created holds whole seconds and its id is random, so a
+            signed batch such as an issue's comment and close would otherwise
+            reach the runner in any order.
+        """
+        self.runner_seen.at = time.time()
+        queued =[job for job in self.jobs.listed() if job["status"] == "queued"]
+        return {"jobs": [runner_job(job) for job in sorted(queued, key=lambda job: job.get("created_ts") or 0)]}
 
     def claim(self, job_id: str) -> dict:
         job, changed = self.jobs.transition(job_id, "queued", {"status": "running", "started": time.time()})

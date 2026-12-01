@@ -11,7 +11,7 @@ from pathlib import Path
 from .crons import outcome_of
 from .records import shown
 from .skill_scripts import script_env
-from .tasks import QUEUE_SHOWN, TEXT_SHOWN, prio_of
+from .tasks import QUEUE_SHOWN, TEXT_SHOWN, job_title, prio_of
 
 QUEUE_SCRIPT = "kvb-org-queue/scripts/queue.py"
 ORDER_ARGS = ("list", "--json")
@@ -63,7 +63,9 @@ def queue_job(raw: object) -> dict | None:
         position an int or a word such as run, class one of CLASSES, prio an
         int, wsjf (a number or {"score"}), waited_s and eta_s non-negative
         numbers, status one of STATUSES, each else None; trace at most
-        TRACE_SHOWN strings; agent falls back to name; override true only
+        TRACE_SHOWN strings; agent falls back to name; title, job_title(),
+        only when that leaves text, cmd only for a row naming its held
+        command (queue.py before 130 names neither); override true only
         for a row queue.py marked overridden. None for a row without a
         string id.
     """
@@ -77,6 +79,8 @@ def queue_job(raw: object) -> dict | None:
         "task": bounded(raw.get("task")),
         "session": text(raw.get("session")),
         "agent": text(raw.get("agent", raw.get("name"))),
+        **({"title": job_title(raw["title"])} if job_title(raw.get("title")) else {}),
+        **({"cmd": text(raw["cmd"])} if isinstance(raw.get("cmd"), str) else {}),
         "class": klass if klass in CLASSES else None,
         "prio": prio_of(raw),
         "wsjf": score_of(raw.get("wsjf")),

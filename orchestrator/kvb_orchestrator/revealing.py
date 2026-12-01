@@ -3,7 +3,7 @@ from __future__ import annotations
 import time
 
 from .asking import ask_state
-from .diffs import SEALED_SUFFIX, sealed_file, stored_sealed
+from .diffs import DROPPED_SUFFIXES, drop_sealed, stored_sealed
 from .errors import Conflict, Missing, ToolError
 from .fields import decode, expect
 from .records import shown
@@ -39,7 +39,7 @@ class Revealing:
         if record is None:
             raise Missing(item_id)
         if status != "pending":
-            sealed_file(self.reviews.pages, kind_name, item_id).unlink(missing_ok=True)
+            drop_sealed(self.reviews.pages, kind_name, item_id)
             raise Conflict({"kind": kind_name, "id": item_id, "status": status})
         return record
 
@@ -76,7 +76,7 @@ class Revealing:
 
     def sweep_sealed(self) -> None:
         now = time.time()
-        for kind_name, suffix in SEALED_SUFFIX.items():
+        for kind_name, suffix in [(kind_name, suffix) for kind_name, suffixes in DROPPED_SUFFIXES.items() for suffix in suffixes]:
             for file in self.reviews.pages.glob(f"*{suffix}"):
                 if self.sealed_status(kind_name, file.name.removesuffix(suffix), now)[1] != "pending":
                     file.unlink(missing_ok=True)

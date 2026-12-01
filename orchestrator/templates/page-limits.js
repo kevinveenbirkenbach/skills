@@ -7,6 +7,7 @@
   const limitsHeld = () => (limitView.data ? limitView.data.limits || limitView.data.profiles.balanced : null);
   const limitShownOf = (value) => Object.fromEntries(Limits.SHOWN.map((level) => [level, !(value && value[level] === false)]));
   const limitShown = () => limitView.shown || limitShownOf(null);
+  const limitTotals = () => (limitView.data ? limitView.data.totals || null : null);
 
   /**
    * @returns {Object|null} Limits.review() of the staged values against the limits the lines show, null while the
@@ -14,7 +15,7 @@
    */
   function limitReview() {
     const base = limitsHeld();
-    return base ? Limits.review(base, limitView.data.limits, limitView.staged) : null;
+    return base ? Limits.review(base, limitView.data.limits, limitView.staged, limitTotals()) : null;
   }
 
   function limitValue(metric, level) {
@@ -25,7 +26,8 @@
   /**
    * @param {string} metric one of Limits.METRICS.
    * @param {string} level one of Limits.LEVELS.
-   * @param {number} value the value to stage; the value the lines show unstages it.
+   * @param {number|Object} value the level to stage, a bare percent or {value, unit}; the level the lines show
+   * unstages it.
    */
   function stageLimit(metric, level, value) {
     const base = limitsHeld();
@@ -33,11 +35,38 @@
     if (!base) {
       return;
     }
-    if (value === base[metric][level]) {
+    if (Limits.same(value, base[metric][level])) {
       delete limitView.staged[key];
     } else {
       limitView.staged[key] = value;
     }
+  }
+
+  /**
+   * @param {string} metric one of Limits.METRICS.
+   * @param {string} level one of Limits.LEVELS.
+   * @param {number} shared a percent of the metric's current total.
+   * Stages that percent in the unit the level holds now, so a dragged or stepped line keeps its unit.
+   */
+  function stageShare(metric, level, shared) {
+    const next = Limits.inUnit(metric, shared, Limits.entryOf(limitValue(metric, level)).unit, limitTotals());
+    if (next !== null) {
+      stageLimit(metric, level, next);
+    }
+  }
+
+  /**
+   * @param {string} metric one of Limits.METRICS.
+   * @param {string} level one of Limits.LEVELS.
+   * @param {string} unit one of Limits.UNITS[metric].
+   * Stages the level switched to unit, converted at the current total; a total it needs that is unknown keeps it.
+   */
+  function switchLimitUnit(metric, level, unit) {
+    const next = Limits.converted(metric, limitValue(metric, level), unit, limitTotals());
+    if (next !== null) {
+      stageLimit(metric, level, next);
+    }
+    drawResources();
   }
 
   async function fetchLimits() {
@@ -70,32 +99,58 @@
   }
 
   /**
-   * @returns {HTMLElement} the row above the Hardware chart: the Limits menu (a checkbox per level, the profiles and
-   * the matrix), which metric's limit lines the chart draws, a note on the limits file and the bar of staged lines.
+   * @returns {Object} {menu, row}: menu the Limits menu of the Resources toolbar with its sections Metric (which
+   * metric's limit lines the Hardware chart draws), Lines (a checkbox per level), Profile and the Matrix… entry; row
+   * the row above the Hardware chart with a note on the limits file and the bar of staged lines.
    */
   function limitBar() {
     limitView.shown = limitShownOf(stored(LIMIT_SHOWN_KEY, null));
+    const metrics = Limits.METRICS.map((metric) => {
+      const box = h("input", {type: "radio", name: "limit-metric", "data-metric": metric, "aria-label": Limits.NAMES[metric], on: {change: () => pickLimitMetric(metric)}});
+      return {metric, box, row: h("label", {class: "menu-item res-pick limit-metric", title: Limits.measures(metric)}, box, h("span", {}, Limits.NAMES[metric]))};
+    });
     const levels = Limits.SHOWN.map((level) => {
       const box = h("input", {type: "checkbox", "data-level": level, "aria-label": `${Limits.SHOWN_NAMES[level]} lines`, on: {change: () => showLevel(level, box.checked)}});
       return {level, box, row: h("label", {class: "menu-item res-pick limit-level", title: Limits.meaning(level)}, box, h("span", {class: `limit-swatch ${level}`, "aria-hidden": "true"}), h("span", {}, Limits.SHOWN_NAMES[level]))};
     });
     const profiles = LIMIT_PROFILES.map(([id, label]) => [id, label, h("button", {type: "button", "data-profile": id, "aria-pressed": "false", on: {click: () => chooseProfile(id, label)}}, label)]);
-    const matrix = h("button", {type: "button", class: "btn small soft limit-matrix", id: "limits-open", ...named("Matrix…", "Matrix: every lower, upper, STOP and MAYDAY value of every metric in one table; a right click on the chart opens it too"), on: {click: openLimits}}, icon("bi-table"), h("span", {}, "Matrix…"));
-    const menu = h("details", {class: "menu res-limits-menu"}, h("summary", {...named("Limits", "Limits: show or hide the lines of each level, pick a profile, or open the matrix of every value")}, icon("bi-sliders"), h("span", {}, "Limits"), caret()),
-      h("div", {class: "menu-box", role: "group", "aria-label": "Limits"},
+    const matrix = h("button", {type: "button", class: "btn small soft limit-matrix", id: "limits-open", ...named("Matrix…", "Matrix: every lower, upper, STOP and MAYDAY value of every metric in one table"), on: {click: openLimits}}, icon("bi-table"), h("span", {}, "Matrix…"));
+    const menu = h("details", {class: "menu res-limits-menu"}, h("summary", {...named("Limits", "Limits: the metric whose lines the Hardware chart draws, the lines of each level, a profile and the matrix of every value; a right click on the chart opens the same menu")}, icon("bi-sliders"), h("span", {}, "Limits"), caret()),
+      h("div", {class: "menu-box end", role: "group", "aria-label": "Limits"},
+        h("h3", {}, "Metric"), h("div", {role: "radiogroup", class: "limit-metric-list", "aria-label": "Metric"}, metrics.map((entry) => entry.row)),
         h("h3", {}, "Lines"), levels.map((entry) => entry.row),
         h("h3", {}, "Profile"), h("div", {class: "segmented limit-profiles", role: "group", "aria-label": "Profile"}, profiles.map((entry) => entry[2])), matrix));
-    const metrics = Limits.METRICS.map((metric) => [metric, h("button", {
-      type: "button", "data-metric": metric, "aria-pressed": String(metric === limitView.metric), title: `Limit lines of ${Limits.NAMES[metric]}`, on: {click: () => {
-        limitView.metric = metric;
-        drawResources();
-      }},
-    }, Limits.NAMES[metric])]);
     const note = h("span", {class: "muted limit-note"});
     const stage = limitStageBar();
     limitView.dom = {levels, profiles, metrics, menu, matrix, note, stage};
-    return h("div", {class: "res-limits"}, menu,
-      h("div", {class: "segmented limit-metrics", role: "group", "aria-label": "Limit lines"}, metrics.map((entry) => entry[1])), note, stage.root);
+    return {menu, row: h("div", {class: "res-limits"}, note, stage.root)};
+  }
+
+  function pickLimitMetric(metric) {
+    limitView.metric = metric;
+    drawResources();
+  }
+
+  /**
+   * @returns {Array} the sections of the Limits menu for the hub's context menu, in its order: Metric as radio
+   * entries, Lines as checkboxes, Profile and Matrix…; empty while the limits are not loaded, so a right click on the
+   * chart then opens the usual context menu.
+   */
+  function limitMenuSections() {
+    const data = limitView.data;
+    if (!limitsHeld()) {
+      return [];
+    }
+    const chosen = Limits.profileOf(data.limits, data.profiles);
+    const metrics = Limits.METRICS.map((metric) => ({label: Limits.NAMES[metric], hint: Limits.measures(metric), radio: true, checked: () => limitView.metric === metric, run: () => pickLimitMetric(metric)}));
+    const lines = Limits.SHOWN.map((level) => ({label: Limits.SHOWN_NAMES[level], hint: Limits.meaning(level), checked: () => limitShown()[level], run: () => showLevel(level, !limitShown()[level])}));
+    const profiles = LIMIT_PROFILES.filter(([id]) => data.profiles && data.profiles[id]).map(([id, label]) => ({label: id === chosen ? `${label} (in force)` : label, hint: `${label}: band ${data.profiles[id].cpu.lower} to ${data.profiles[id].cpu.upper} %; sets every limit at once`, run: () => chooseProfile(id, label)}));
+    return [
+      {scope: "limits-metric", title: "Metric", items: metrics},
+      {scope: "limits-lines", title: "Lines", items: lines},
+      {scope: "limits-profile", title: "Profile", items: profiles},
+      {scope: "limits-matrix", title: "Matrix", items: [{label: "Matrix…", hint: "every lower, upper, STOP and MAYDAY value of every metric in one table", run: openLimits}]},
+    ].filter((section) => section.items.length);
   }
 
   function showLevel(level, on) {
@@ -123,17 +178,34 @@
 
   function drawLimitCells() {
     const held = limitsHeld();
-    for (const input of limitView.cells) {
+    for (const {input, unit} of limitView.cells) {
       const metric = input.getAttribute("data-metric");
       const level = input.getAttribute("data-level");
       const value = limitValue(metric, level);
-      const moved = value !== held[metric][level];
+      const entry = Limits.entryOf(value);
+      const moved = !Limits.same(value, held[metric][level]);
       input.setAttribute("class", `limit-cell${moved ? " moved" : ""}`);
-      input.title = `${Limits.NAMES[metric]} ${Limits.LEVEL_NAMES[level]}${moved ? ` was ${held[metric][level]} %` : ""}: ${Limits.meaning(level)}`;
+      input.setAttribute("data-unit", entry.unit);
+      input.setAttribute("aria-label", `${Limits.NAMES[metric]} ${Limits.LEVEL_NAMES[level]} in ${Limits.UNIT_NAMES[entry.unit]}`);
+      input.max = entry.unit === Limits.PERCENT ? "100" : "";
+      input.title = `${Limits.NAMES[metric]} ${Limits.LEVEL_NAMES[level]}${moved ? ` was ${Limits.shown(held[metric][level])}` : ""}: ${Limits.meaning(level)}`;
       if (input !== document.activeElement) {
-        input.value = Number.isFinite(value) ? String(value) : "";
+        input.value = Number.isFinite(entry.value) ? String(entry.value) : "";
+      }
+      if (unit && unit !== document.activeElement) {
+        unit.value = entry.unit;
       }
     }
+  }
+
+  /**
+   * @param data - the limits view.
+   * @returns the words marking the metrics the hub cannot check without their total (data.unverified) as unverifiable,
+   * since only the watch knows whether their levels are in force; "" when there is none.
+   */
+  function unverifiedNote(data) {
+    const open = data && Array.isArray(data.unverified) ? data.unverified : [];
+    return open.length ? `${open.map((metric) => Limits.NAMES[metric] || metric).join(", ")} levels unverifiable: the hub knows no total for them, so only the watch knows whether they are in force` : "";
   }
 
   function drawLimitBar() {
@@ -149,15 +221,15 @@
       button.disabled = !values || limitView.saving;
       button.title = values ? `${label}: band ${values.cpu.lower} to ${values.cpu.upper} %; sets every limit at once` : "The limits are not loaded";
     }
-    for (const [metric, button] of dom.metrics) {
-      button.setAttribute("aria-pressed", String(metric === limitView.metric));
+    for (const {metric, box} of dom.metrics) {
+      box.checked = metric === limitView.metric;
     }
     const shown = limitShown();
     for (const {level, box} of dom.levels) {
       box.checked = shown[level];
     }
     dom.matrix.disabled = !data;
-    dom.note.textContent = !data ? "" : data.why ? revealed(data.why) : data.limits ? "" : "No limits.json: the queue config applies";
+    dom.note.textContent = !data ? "" : data.why ? revealed(data.why) : unverifiedNote(data) || (data.limits ? "" : "No limits.json: the queue config applies");
     const review = limitReview();
     drawLimitStage(dom.stage, review);
     if (limitView.sheet && limitView.sheet.root.isConnected) {
@@ -170,29 +242,35 @@
    * @param {SVGElement} node a limit line's group of limitLine().
    * @param {Object} frame the chart frame of resourceFrame().
    * @param {Function} y maps a percent to the chart's y.
-   * Draws the line at its staged value: solid at the value in force, dashed with the new and the old value once moved.
+   * Draws the line at the percent of its staged level at the current total: solid at the level in force, dashed with
+   * the new and the old level once moved; the label names the level in its own unit.
    */
   function limitPaint(node, frame, y) {
     const metric = node.getAttribute("data-metric");
     const level = node.getAttribute("data-level");
+    const totals = limitTotals();
     const held = limitView.data.limits[metric][level];
     const value = limitValue(metric, level);
-    const moved = value !== held;
+    const shared = Limits.share(metric, value, totals);
+    const heldShare = Limits.share(metric, held, totals);
+    const moved = !Limits.same(value, held);
     const words = `${Limits.NAMES[metric]} ${Limits.LEVEL_NAMES[level]}`;
-    const at = fixed(y(value));
-    const label = `${Limits.LEVEL_NAMES[level]} ${value}${moved ? ` (was ${held})` : ""}`;
+    const at = fixed(y(shared));
+    const brief = (entry) => (Limits.entryOf(entry).unit === Limits.PERCENT ? String(Limits.entryOf(entry).value) : Limits.shown(entry));
+    const label = `${Limits.LEVEL_NAMES[level]} ${brief(value)}${moved ? ` (was ${brief(held)})` : ""}`;
     node.setAttribute("class", `res-limit ${level}${moved ? " moved" : ""}`);
-    node.setAttribute("data-value", String(value));
+    node.setAttribute("data-value", String(shared));
+    node.setAttribute("data-unit", Limits.entryOf(value).unit);
     node.setAttribute("aria-label", words);
-    node.setAttribute("aria-valuenow", String(value));
-    node.setAttribute("aria-valuetext", moved ? `${value} %, was ${held} %` : `${value} %`);
-    const was = moved ? s("line", {class: "res-limit-was", x1: RESOURCE.left, x2: fixed(frame.right), y1: fixed(y(held)), y2: fixed(y(held))}) : null;
+    node.setAttribute("aria-valuenow", String(shared));
+    node.setAttribute("aria-valuetext", moved ? `${Limits.shown(value)}, was ${Limits.shown(held)}` : Limits.shown(value));
+    const was = moved && heldShare !== null ? s("line", {class: "res-limit-was", x1: RESOURCE.left, x2: fixed(frame.right), y1: fixed(y(heldShare)), y2: fixed(y(heldShare))}) : null;
     const parts = [
-      s("title", {}, `${words} ${value} %${moved ? ` (was ${held} %)` : ""}: ${Limits.meaning(level)}. Drag it, or focus it and press the arrow keys, to stage a new value.`),
+      s("title", {}, `${words} ${Limits.shown(value)}${moved ? ` (was ${Limits.shown(held)})` : ""}: ${Limits.meaning(level)}. Drag it, or focus it and press the arrow keys, to stage a new value.`),
       was,
       s("line", {class: "res-limit-hit", x1: RESOURCE.left, x2: fixed(frame.right), y1: at, y2: at}),
       s("line", {class: "res-limit-mark", x1: RESOURCE.left, x2: fixed(frame.right), y1: at, y2: at}),
-      s("text", {x: fixed(frame.right - LIMIT_LABEL.inset - Limits.LEVELS.indexOf(level) * LIMIT_LABEL.step), y: fixed(y(value) - LIMIT_LABEL.gap), "text-anchor": "end"}, label),
+      s("text", {x: fixed(frame.right - LIMIT_LABEL.inset - Limits.LEVELS.indexOf(level) * LIMIT_LABEL.step), y: fixed(y(shared) - LIMIT_LABEL.gap), "text-anchor": "end"}, label),
     ];
     node.replaceChildren(...parts.filter(Boolean));
   }
@@ -234,14 +312,15 @@
    * @param {SVGElement} node the line's group.
    * @param {Object} frame the chart frame of resourceFrame().
    * @param {Function} y maps a percent to the chart's y.
-   * Stages the percent under the pointer and redraws only that line and the staged bar, so the capture survives.
+   * Stages the percent under the pointer in the level's own unit and redraws only that line and the staged bar, so the
+   * capture survives.
    */
   function limitMove(event, node, frame, y) {
     if (!limitView.drag || limitView.drag.node !== node) {
       return;
     }
     const value = Limits.valueAt(limitChartY(event, node.ownerSVGElement), frame.top, frame.bottom);
-    stageLimit(node.getAttribute("data-metric"), node.getAttribute("data-level"), value);
+    stageShare(node.getAttribute("data-metric"), node.getAttribute("data-level"), value);
     limitPaint(node, frame, y);
     drawLimitBar();
   }
@@ -255,8 +334,8 @@
   }
 
   /**
-   * @param {KeyboardEvent} event a key on a focused limit line: the arrows move it by 1, Page Up and Down by 5, Escape
-   * drops its staged value.
+   * @param {KeyboardEvent} event a key on a focused limit line: the arrows move it by 1 percent of the current total,
+   * Page Up and Down by 5, in the level's own unit; Escape drops its staged value.
    * @param {string} metric one of Limits.METRICS.
    * @param {string} level one of Limits.LEVELS.
    */
@@ -267,8 +346,8 @@
       stageLimit(metric, level, limitsHeld()[metric][level]);
     } else if (Object.hasOwn(LIMIT_STEPS, event.key)) {
       event.preventDefault();
-      const value = limitValue(metric, level);
-      stageLimit(metric, level, Math.min(100, Math.max(0, Math.round(Number.isFinite(value) ? value : 0) + LIMIT_STEPS[event.key])));
+      const shared = Limits.share(metric, limitValue(metric, level), limitTotals());
+      stageShare(metric, level, Math.min(100, Math.max(0, Math.round(Number.isFinite(shared) ? shared : 0) + LIMIT_STEPS[event.key])));
     } else {
       return;
     }
@@ -306,18 +385,8 @@
       frame.svg.append(s("g", {class: "res-target", "data-metric": metric, "data-value": String(target)}, s("title", {}, `${name} target ${target.toFixed(1)} %: ${Limits.meaning("target")}`),
         s("line", {x1: RESOURCE.left, x2: fixed(frame.right), y1: at, y2: at}), s("text", {x: RESOURCE.left + LIMIT_LABEL.inset, y: fixed(y(target) - LIMIT_LABEL.gap)}, `target ${Math.round(target)}`)));
     }
-    for (const level of Limits.LEVELS.filter((entry) => shown[entry])) {
+    for (const level of Limits.LEVELS.filter((entry) => shown[entry] && Limits.share(metric, data.limits[metric][entry], limitTotals()) !== null)) {
       frame.svg.append(limitLine(frame, y, metric, level));
-    }
-  }
-
-  /**
-   * @param {MouseEvent} event a right click on the Hardware chart; it opens the matrix in place of the context menu.
-   */
-  function limitContext(event) {
-    if (limitsHeld()) {
-      event.preventDefault();
-      openLimits();
     }
   }
 
@@ -381,18 +450,27 @@
     }
     limitView.cells = [];
     const cell = (metric, level) => {
-      const input = h("input", {type: "number", class: "limit-cell", min: 0, max: 100, step: 1, value: String(limitValue(metric, level)), "data-metric": metric, "data-level": level, "aria-label": `${Limits.NAMES[metric]} ${Limits.LEVEL_NAMES[level]} in percent`, on: {input: () => {
-        stageLimit(metric, level, input.valueAsNumber);
+      const entry = Limits.entryOf(limitValue(metric, level));
+      const input = h("input", {type: "number", class: "limit-cell", min: 0, step: "any", value: String(entry.value), "data-metric": metric, "data-level": level, "data-unit": entry.unit, "aria-label": `${Limits.NAMES[metric]} ${Limits.LEVEL_NAMES[level]} in ${Limits.UNIT_NAMES[entry.unit]}`, on: {input: () => {
+        stageLimit(metric, level, Limits.levelOf(input.valueAsNumber, Limits.entryOf(limitValue(metric, level)).unit));
         drawResources();
       }}});
-      limitView.cells.push(input);
-      return h("td", {}, input);
+      const units = Limits.UNITS[metric];
+      const unit = units.length > 1 ? h("select", {class: "limit-unit", "data-metric": metric, "data-level": level, "aria-label": `${Limits.NAMES[metric]} ${Limits.LEVEL_NAMES[level]} unit`, title: "Unit: switching converts the value at the current total", on: {change: () => switchLimitUnit(metric, level, unit.value)}},
+        units.map((name) => h("option", {value: name}, Limits.UNIT_NAMES[name]))) : null;
+      if (unit) {
+        unit.value = entry.unit;
+      }
+      limitView.cells.push({input, unit});
+      return h("td", {}, h("span", {class: "limit-pair"}, input, unit));
     };
-    const rows = Limits.METRICS.map((metric) => h("tr", {"data-metric": metric}, h("th", {scope: "row"}, Limits.NAMES[metric]), Limits.LEVELS.map((level) => cell(metric, level))));
+    const rows = Limits.METRICS.map((metric) => h("tr", {"data-metric": metric, "data-unverified": String((data.unverified || []).includes(metric))}, h("th", {scope: "row", title: Limits.measures(metric)}, Limits.NAMES[metric]), Limits.LEVELS.map((level) => cell(metric, level))));
     limitView.sheet = limitStageBar();
     openSheet("Limits", h("div", {class: "stack limits-sheet"},
-      h("p", {class: "muted"}, data.limits ? `limits.json in the council directory, ${Limits.ORDER} per metric. A changed value is staged beside the lines; Save sends them all, and a looser one needs the passkey.` : "No limits.json yet, so the queue config applies: the table shows Balanced, and the first save needs the passkey."),
+      h("p", {class: "muted"}, data.limits ? `limits.json in the council directory, ${Limits.ORDER} per metric in percent of the current total. Each value has its unit: percent, GB free (a lower level means more GB free) or busy cores; switching it converts the value at the current total. A changed value is staged beside the lines; Save sends them all, and a looser one needs the passkey.` :"No limits.json yet, so the queue config applies: the table shows Balanced, and the first save needs the passkey."),
       data.why ? h("p", {class: "limit-error", role: "alert"}, revealed(data.why)) : null,
+      unverifiedNote(data) ? h("p", {class: "limit-error limit-unverified", role: "status"}, unverifiedNote(data)) : null,
+      typeof data.totals_age === "number" ? h("p", {class: "muted limit-totals-age"}, `Totals ${Math.round(data.totals_age)} s old, as the last watch to measure published them: they convert units and check the order, never whether a change loosens.`) : null,
       h("div", {class: "table-wrap"}, h("table", {class: "limits-table", "aria-label": "Limits"},
         h("thead", {}, h("tr", {}, h("th", {scope: "col"}, "Metric"), Limits.LEVELS.map((level) => h("th", {scope: "col", "data-level": level, title: Limits.meaning(level)}, Limits.LEVEL_NAMES[level])))),
         h("tbody", {}, rows))),

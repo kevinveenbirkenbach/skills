@@ -79,11 +79,11 @@
     }
     const top = stack.scrollTop;
     const opened = [...stack.querySelectorAll(REVIEW_FILE)].map((file) => file.open);
-    stack.replaceChildren(...list.map((file, index) => {
+    keepDrafts(stack, () => stack.replaceChildren(...list.map((file, index) => {
       const node = reviewFile(file, index, reviewDom.ref, reviewDom.root);
       node.open = opened[index];
       return node;
-    }));
+    })), diffView);
     stack.scrollTop = top;
     reviewDom.notes.replaceChildren(...[feedbackList(reviewDom.ref)].filter(Boolean));
   }
@@ -207,5 +207,5 @@
         h("span", {class: "spacer"}),
         stat(file)),
       file.detail ? h("p", {class: "muted pad"}, file.detail) : null,
-      file.lines.length ? h("div", {class: "diff-wide"}, h("table", {class: "diff"}, h("tbody", {}, ref ? withLineMarks(ref, file.path, file.lines.map(diffRow)) : file.lines.map(diffRow)))) : null);
+      file.lines.length ? h("div", {class: "diff-wide"}, h("table", {class: "diff"}, h("tbody", {}, ref ? withLineMarks(ref, file.path, file.lines.map(diffRow), true) : file.lines.map(diffRow)))) : null);
   }

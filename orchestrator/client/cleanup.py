@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Args:
-    --port: port of the Agent Orchestrator; the signature's origin is
+    --port: port of the Orchestrator; the signature's origin is
         http://localhost:<port>.
     --jobs: the directory the hub writes signed jobs into, e.g.
         ~/.local/state/kvb-orchestrator/cleanup/jobs.

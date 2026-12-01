@@ -20,7 +20,7 @@
       appliedTicket = ticket;
       const previous = state.now;
       const resumed = ui.offline;
-      state = next;
+      state = withHumans(next);
       forgetRevealed();
       ui.offline = false;
       if (JSON.stringify(state.settings) !== settingsSig) {
@@ -32,8 +32,10 @@
       render(false);
       drawTime();
       drawAgent();
+      drawPerson();
       drawQueueJobs();
       drawStream(true);
+      fieldMarksAll();
       if (motion.current.size === 0 || ui.asOf !== motion.asOf) {
         const first = motion.current.size === 0;
         motion.asOf = ui.asOf;

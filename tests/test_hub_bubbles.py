@@ -293,6 +293,15 @@ class Node {
     return this.querySelectorAll(selector)[0] || null;
   }
 }
+const noticeStub = (context) => (spec) => {
+  const node = context.h("div", {class: `notice ${spec.cls}`, ...spec.attrs});
+  const close = Object.assign(context.h("button", {class: "notice-close", "aria-label": "Close", title: spec.hint}), {run: () => {
+    context.vanish(node);
+    spec.onClose();
+  }});
+  node.append(context.h("div", {class: "notice-head"}, spec.lead, context.h("strong", {class: "notice-title"}, spec.title), close), ...spec.body);
+  return node;
+};
 """
 SOUND_PROBE = PAGE_HEAD + """
 const settle = async () => {
@@ -334,7 +343,7 @@ async function transmitted(steps, cut, row = ROW, broken = "") {
       }
       return node;
     },
-    nameOf: (key) => key, fixed: (value) => value.toFixed(1), FontFace: class {}, toast: () => null, context: () => audio, face: () => new Node({}), iconBtn: () => new Node({}),
+    nameOf: (key) => key, fixed: (value) => value.toFixed(1), FontFace: class {}, toast: () => null, context: () => audio, face: () => new Node({}), notice: (spec) => noticeStub(context)(spec),
     duck: () => {
       if (broken === "duck") {
         throw new Error("no gain node");
@@ -418,7 +427,7 @@ function run(scenario) {
       node.append(...children);
       return node;
     },
-    nameOf: (key) => key, fixed: (value) => value.toFixed(1), fetch: async () => ({ok: false, status: 404}), FontFace: class {}, face: () => new Node({}), iconBtn: () => new Node({}),
+    nameOf: (key) => key, fixed: (value) => value.toFixed(1), fetch: async () => ({ok: false, status: 404}), FontFace: class {}, face: () => new Node({}), notice: (spec) => noticeStub(context)(spec),
     drawSpeaker: () => null, toast: () => null, saveSettings: () => null, context: () => null, Voice: {enqueue: (pending, next) => [...pending, next]}, SPEECH_QUEUE: 9, SPEECH_QUIET: 0,
   };
   vm.runInNewContext(`${code}

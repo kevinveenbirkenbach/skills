@@ -13,7 +13,20 @@ from .diffs import DIFF_BODY_LIMIT
 from .engines import INPUT_LIMIT, STT_LIMIT
 from .exchange import PLAIN_CSP, Exchange
 from .fields import single
+from .github import GITHUB, history_served
+from .github import served as github_served
+from .humans import (
+    AVATAR_ROUTE,
+    CLIENT_READS,
+    HUMAN_ACTIONS,
+    HUMANS_ROUTE,
+    HUMANS_WANTED,
+    MATRIX_CLIENT,
+)
+from .openproject import OPENPROJECT
+from .openproject import served as openproject_served
 from .rates import rated
+from .rendering import FRAME_CSP
 from .resources import RESOURCES, sampled
 from .scores import scored
 from .skillindex import SKILLS_INDEX, served
@@ -54,6 +67,8 @@ PROOF_ROUTE = re.compile(r"/api/reviews/([0-9a-f]{16})")
 SIGN_ROUTE = "/api/sign"
 RULE_SIGN_ROUTE = "/api/rules/sign"
 RULE_MATCH_ROUTE = "/api/rules/match"
+RULE_SUGGEST_ROUTE = "/api/rules/suggest"
+CLAUDE_RULES_ROUTE = "/api/rules/claude"
 CLEANUP_ROUTE = "/api/cleanup"
 CLEANUP_STATE = re.compile(r"/api/cleanup/([0-9a-f]{16})")
 OFFICES_ROUTE = "/api/offices"
@@ -66,6 +81,17 @@ DISMISS_ROUTE = "/api/requests/dismiss"
 TOKEN_ROUTE = "/api/cleanup/token"
 VIEW_ROUTE = "/api/view"
 USAGE_ROUTE = "/api/usage"
+GITHUB_ROUTE = "/api/github"
+OPENPROJECT_ROUTE = "/api/openproject"
+GITHUB_HISTORY_ROUTE = "/api/github/history"
+GITHUB_ACTIONS_ROUTE = "/api/github/actions"
+PR_WANTED_ROUTE = "/api/github/wanted"
+SOURCES_ROUTE = "/api/sources"
+SOURCE_ACTIONS_ROUTE = "/api/sources/actions"
+SOURCE_WANT_ROUTE = "/api/sources/want"
+SOURCE_WANTED_ROUTE = "/api/sources/wanted"
+SOURCE_DETAILS_ROUTE = "/api/sources/details"
+SOURCE_UNDO = re.compile(r"/api/sources/undo/([0-9a-f]{16})")
 ENCODER_ROUTE = "/gibberlink"
 VENDOR_ROUTE = re.compile(r"/vendor/([a-z0-9.-]{1,64})")
 SCRIPT_TYPE = "text/javascript; charset=utf-8"
@@ -75,6 +101,7 @@ VENDOR = {
     "three.module.js": ("three/three.module.js", SCRIPT_TYPE),
     "three.core.js": ("three/three.core.js", SCRIPT_TYPE),
     "ggwave.js": ("ggwave/ggwave.js", SCRIPT_TYPE),
+    "mermaid.min.js": ("mermaid/mermaid.min.js", SCRIPT_TYPE),
     "comic-neue.woff2": ("comic-neue/comic-neue-latin-400-normal.woff2", FONT_TYPE),
 }
 VOICE_ROUTE = "/api/voice"
@@ -85,6 +112,7 @@ SETTINGS_SIGN_ROUTE = "/api/settings/sign"
 CHOICES_ROUTE = "/api/choices"
 CHOICES_SIGN_ROUTE = "/api/choices/sign"
 DIFF_ROUTE = re.compile(r"/api/diffs/(review|ask)/([0-9a-f]{16})")
+FILE_ROUTE = re.compile(r"/api/files/(review|ask)/([0-9a-f]{16})(/frame)?")
 REVEAL_ROUTE = re.compile(r"/api/diffs/(review|ask)/([0-9a-f]{16})/reveal(/sign)?")
 FIREWALL_ROUTE = "/api/firewall"
 FIREWALL_POSTS = {"/api/firewall/preview": "settings_preview", "/api/firewall/settings": "change_settings", "/api/firewall/groups": "add_group", "/api/firewall/sets": "add_set"}
@@ -96,10 +124,14 @@ ACCOUNTS_ROUTE = "/api/accounts"
 ACCOUNT_ITEM = re.compile(r"/api/accounts/([0-9a-f]{16})/(delete|calibrate)")
 ACCOUNTS_EXPORT = "/api/accounts/export"
 ACCOUNTS_IMPORT = {"/api/accounts/import/preview": "preview", "/api/accounts/import/apply": "apply"}
+ACCOUNT_PIN_ROUTE = "/api/accounts/pin"
+ACCOUNT_PIN_SIGN_ROUTE = "/api/accounts/pin/sign"
 SCHEDULES_ROUTE = "/api/schedules"
 LIMITS_ROUTE = "/api/limits"
 LIMITS_SIGN_ROUTE = "/api/limits/sign"
-ACTION_POSTS = (ACCOUNTS_ROUTE, *ACCOUNTS_IMPORT, SCHEDULES_ROUTE, LIMITS_SIGN_ROUTE, "/api/rules", "/api/nl", SETTINGS_ROUTE, TTS_ROUTE, STT_ROUTE, SIGN_ROUTE, RULE_SIGN_ROUTE, RULE_MATCH_ROUTE, CLEANUP_ROUTE, OFFICES_ROUTE, TASKS_ROUTE, VOICE_ROUTE, MESSAGE_SIGN_ROUTE, SETTINGS_SIGN_ROUTE, CHOICES_ROUTE, CHOICES_SIGN_ROUTE, GATES_ROUTE, QUEUE_ROUTE, PRUNE_ROUTE, DISMISS_ROUTE, TOKEN_ROUTE, *FIREWALL_POSTS)
+JOB_LOG_POSTS = {"/api/queue/logs": "job_logs", "/api/queue/log/sign": "sign_job_log", "/api/queue/log/open": "open_job_log", "/api/queue/log/read": "read_job_log", "/api/queue/log/close": "close_job_log"}
+QUIET_POSTS = ("/api/queue/logs", "/api/queue/log/read")
+ACTION_POSTS = (*JOB_LOG_POSTS, ACCOUNTS_ROUTE, *ACCOUNTS_IMPORT, ACCOUNT_PIN_ROUTE, ACCOUNT_PIN_SIGN_ROUTE, SCHEDULES_ROUTE, LIMITS_SIGN_ROUTE, "/api/rules", "/api/nl", SETTINGS_ROUTE, TTS_ROUTE, STT_ROUTE, SIGN_ROUTE, RULE_SIGN_ROUTE, RULE_MATCH_ROUTE, RULE_SUGGEST_ROUTE, CLEANUP_ROUTE, OFFICES_ROUTE, TASKS_ROUTE, VOICE_ROUTE, MESSAGE_SIGN_ROUTE, SETTINGS_SIGN_ROUTE, CHOICES_ROUTE, CHOICES_SIGN_ROUTE, GATES_ROUTE, QUEUE_ROUTE, GITHUB_ACTIONS_ROUTE, SOURCE_ACTIONS_ROUTE, SOURCE_WANT_ROUTE, PRUNE_ROUTE, DISMISS_ROUTE, TOKEN_ROUTE, *FIREWALL_POSTS)
 
 
 class Handler(Exchange):
@@ -119,6 +151,9 @@ class Handler(Exchange):
         content_type, data, name = exported
         self.send(HTTPStatus.OK, content_type, data, {"Content-Security-Policy": PLAIN_CSP, "Content-Disposition": f'attachment; filename="{name}"'})
 
+    def avatar(self, record_id: str) -> None:
+        self.attempt(lambda: self.server.hub.human_avatar(record_id), lambda found: self.send(HTTPStatus.OK, found[0], found[1], {"Content-Security-Policy": PLAIN_CSP}))
+
     def replay_voice(self, note_id: str) -> None:
         headers = {"Content-Security-Policy": PLAIN_CSP}
         self.attempt(lambda: self.server.hub.voice_notes.audio(note_id), lambda wav: self.send(HTTPStatus.OK, WAV_TYPE, wav, headers))
@@ -135,6 +170,7 @@ class Handler(Exchange):
         office = OFFICE_STATE.fullmatch(path)
         voice = VOICE_ITEM.fullmatch(path)
         diff = DIFF_ROUTE.fullmatch(path)
+        whole = FILE_ROUTE.fullmatch(path)
         firewall = self.firewall_reader(path)
         if self.host() is None:
             self.send_text(HTTPStatus.FORBIDDEN, "forbidden host")
@@ -146,6 +182,10 @@ class Handler(Exchange):
             self.answer(firewall, HTTPStatus.OK)
         elif diff:
             self.answer(lambda: hub.diff_of(diff.group(1), diff.group(2)), HTTPStatus.OK)
+        elif whole and whole.group(3):
+            self.frame(whole.group(1), whole.group(2))
+        elif whole:
+            self.answer(lambda: hub.file_of(whole.group(1), whole.group(2), self.query()), HTTPStatus.OK)
         elif vendored and vendored.group(1) in VENDOR:
             self.vendored(*VENDOR[vendored.group(1)])
         elif voice and voice.group(2):
@@ -180,6 +220,23 @@ class Handler(Exchange):
             self.answer(lambda: hub.accounts.view(time.time()), HTTPStatus.OK)
         elif path == ACCOUNTS_EXPORT:
             self.export_accounts()
+        elif path == HUMANS_ROUTE:
+            self.answer(hub.humans_page, HTTPStatus.OK)
+        elif AVATAR_ROUTE.fullmatch(path):
+            self.avatar(AVATAR_ROUTE.fullmatch(path).group(1))
+        elif path in CLIENT_READS:
+            if self.client():
+                self.answer(hub.human_wanted if path == HUMANS_WANTED else hub.matrix_jobs, HTTPStatus.OK)
+            else:
+                self.send_text(HTTPStatus.FORBIDDEN, "forbidden: the host clients call with the X-Kvb-Orchestrator header and no origin only")
+        elif path == GITHUB_ROUTE:
+            self.answer(lambda: {**github_served(hub.kept / GITHUB, hub.settings.get()["github"]["mig"]), "actions": hub.github_actions()}, HTTPStatus.OK)
+        elif path == OPENPROJECT_ROUTE:
+            self.answer(lambda: openproject_served(hub.kept / OPENPROJECT), HTTPStatus.OK)
+        elif path == SOURCES_ROUTE:
+            self.answer(hub.source_view, HTTPStatus.OK)
+        elif path == GITHUB_HISTORY_ROUTE:
+            self.answer(lambda: history_served(hub.kept / GITHUB, hub.span(self.query(), time.time())), HTTPStatus.OK)
         elif path == "/api/resources":
             self.answer(lambda: sampled(hub.kept / RESOURCES, hub.span(self.query(), time.time())), HTTPStatus.OK)
         elif path == USAGE_ROUTE:
@@ -192,9 +249,9 @@ class Handler(Exchange):
             self.answer(hub.view_store.get, HTTPStatus.OK)
         elif path == "/api/subagents":
             self.answer(lambda: hub.subagents(self.query()), HTTPStatus.OK)
-        elif path in ("/api/runner/jobs", PREVIEWS_ROUTE):
+        elif path in ("/api/runner/jobs", PREVIEWS_ROUTE, PR_WANTED_ROUTE, SOURCE_WANTED_ROUTE):
             if self.client():
-                self.answer(hub.runner_jobs if path == "/api/runner/jobs" else hub.preview_rows, HTTPStatus.OK)
+                self.answer({"/api/runner/jobs": hub.runner_jobs, PREVIEWS_ROUTE: hub.preview_rows, PR_WANTED_ROUTE: hub.pr_wanted, SOURCE_WANTED_ROUTE: hub.details_wanted}[path], HTTPStatus.OK)
             else:
                 self.send_text(HTTPStatus.FORBIDDEN, "forbidden: the runner calls with the X-Kvb-Orchestrator header and no origin only")
         elif entry:
@@ -219,6 +276,9 @@ class Handler(Exchange):
             return lambda body: self.answer(lambda: hub.settle(item.group(1), item.group(2), item.group(3), body), HTTPStatus.OK)
         if path == UPLOADS:
             return lambda body: self.answer(lambda: hub.upload(self.query(), body), HTTPStatus.CREATED)
+        if path in HUMAN_ACTIONS:
+            method = getattr(hub, HUMAN_ACTIONS[path])
+            return lambda body: self.answer(lambda: method(body), HTTPStatus.OK)
         if path == "/api/messages":
             return lambda body: self.answer(lambda: hub.message(body), HTTPStatus.CREATED)
         if path == BOARD_SIGN_ROUTE:
@@ -231,6 +291,10 @@ class Handler(Exchange):
         if path in ACCOUNTS_IMPORT:
             method = getattr(Transfer(hub.accounts.ledger), ACCOUNTS_IMPORT[path])
             return lambda body: self.answer(lambda: method(body), HTTPStatus.OK)
+        if path == ACCOUNT_PIN_SIGN_ROUTE:
+            return lambda body: self.answer(lambda: hub.accounts.sign_pin(body, hub.challenge_for), HTTPStatus.OK)
+        if path == ACCOUNT_PIN_ROUTE:
+            return lambda body: self.answer(lambda: hub.accounts.pin(body, hub.operator_proven, time.time()), HTTPStatus.OK)
         if account and account.group(2) == "calibrate":
             return lambda body: self.answer(lambda: hub.accounts.calibrate(account.group(1), body, time.time()), HTTPStatus.OK)
         if account:
@@ -241,6 +305,9 @@ class Handler(Exchange):
             return lambda body: self.answer(lambda: hub.save_limits(body), HTTPStatus.OK)
         if path == LIMITS_SIGN_ROUTE:
             return lambda body: self.answer(lambda: hub.sign_limits(body), HTTPStatus.OK)
+        if path in JOB_LOG_POSTS:
+            method = getattr(hub, JOB_LOG_POSTS[path])
+            return lambda body: self.answer(lambda: method(body), HTTPStatus.OK)
         reveal = REVEAL_ROUTE.fullmatch(path)
         if reveal:
             method = hub.sign_reveal if reveal.group(3) else hub.reveal
@@ -267,6 +334,8 @@ class Handler(Exchange):
             return lambda body: self.answer(lambda: hub.sign_rule(body), HTTPStatus.OK)
         if path == RULE_MATCH_ROUTE:
             return lambda body: self.answer(lambda: hub.match_rule(body), HTTPStatus.OK)
+        if path == RULE_SUGGEST_ROUTE:
+            return lambda body: self.answer(lambda: hub.suggest_rule(body), HTTPStatus.OK)
         if path == CLEANUP_ROUTE:
             return lambda body: self.answer(lambda: hub.cleanup(body), HTTPStatus.ACCEPTED)
         if path == OFFICES_ROUTE:
@@ -277,6 +346,15 @@ class Handler(Exchange):
             return lambda body: self.answer(lambda: hub.change_gates(body), HTTPStatus.ACCEPTED)
         if path == QUEUE_ROUTE:
             return lambda body: self.answer(lambda: hub.change_queue(body), HTTPStatus.ACCEPTED)
+        if path == GITHUB_ACTIONS_ROUTE:
+            return lambda body: self.answer(lambda: hub.act_github(body), HTTPStatus.ACCEPTED)
+        if path == SOURCE_ACTIONS_ROUTE:
+            return lambda body: self.answer(lambda: hub.act_source(body), HTTPStatus.ACCEPTED)
+        if path == SOURCE_WANT_ROUTE:
+            return lambda body: self.answer(lambda: hub.want_details(body), HTTPStatus.OK)
+        source_undo = SOURCE_UNDO.fullmatch(path)
+        if source_undo:
+            return lambda _body: self.answer(lambda: hub.undo_source(source_undo.group(1)), HTTPStatus.OK)
         if path == PRUNE_ROUTE:
             return lambda body: self.answer(lambda: hub.prune(body), HTTPStatus.ACCEPTED)
         if path == DISMISS_ROUTE:
@@ -316,6 +394,8 @@ class Handler(Exchange):
         job = FIREWALL_STATE.fullmatch(path)
         if path == FIREWALL_ROUTE:
             return hub.firewall
+        if path == CLAUDE_RULES_ROUTE:
+            return hub.claude_rules
         return (lambda: hub.settings_state(job.group(1))) if job else None
 
     def firewall_action(self, path: str) -> Callable[[bytes], None] | None:
@@ -330,13 +410,15 @@ class Handler(Exchange):
         return None
 
     def posted(self, path: str) -> bool:
-        return any(pattern.fullmatch(path) for pattern in (INBOX_ROUTE, UNDO_ROUTE, RULE_ROUTE, REQUEST_ROUTE, RUNNER_ROUTE, FIREWALL_DROP, REVEAL_ROUTE, ACCOUNT_ITEM))
+        return any(pattern.fullmatch(path) for pattern in (INBOX_ROUTE, UNDO_ROUTE, RULE_ROUTE, REQUEST_ROUTE, RUNNER_ROUTE, FIREWALL_DROP, REVEAL_ROUTE, ACCOUNT_ITEM, SOURCE_UNDO))
 
     def runner(self, path: str, body: bytes) -> None:
         hub = self.server.hub
         route = RUNNER_ROUTE.fullmatch(path)
         if path == RESTART_ROUTE:
             self.answer(hub.restart_runner, HTTPStatus.OK)
+        elif path == SOURCE_DETAILS_ROUTE:
+            self.answer(lambda: hub.record_details(body), HTTPStatus.OK)
         elif route is None:
             self.answer(lambda: hub.record_preview(body), HTTPStatus.OK)
         elif route.group(2) == "claim":
@@ -357,7 +439,12 @@ class Handler(Exchange):
                 return lambda body: self.answer(lambda: receive(body), HTTPStatus.OK if path in LOCAL_POSTS else HTTPStatus.CREATED)
             self.send_text(HTTPStatus.FORBIDDEN, "forbidden: local POST with the X-Kvb-Orchestrator header and no foreign origin only")
             return None
-        if RUNNER_ROUTE.fullmatch(path) or path in (PREVIEWS_ROUTE, RESTART_ROUTE):
+        if MATRIX_CLIENT.fullmatch(path):
+            if self.client():
+                return lambda body: self.answer(lambda: self.server.hub.matrix_client(path, body), HTTPStatus.OK)
+            self.send_text(HTTPStatus.FORBIDDEN, "forbidden: the Matrix client calls with the X-Kvb-Orchestrator header and no origin only")
+            return None
+        if RUNNER_ROUTE.fullmatch(path) or path in (PREVIEWS_ROUTE, RESTART_ROUTE, SOURCE_DETAILS_ROUTE):
             if self.client():
                 return lambda body: self.runner(path, body)
             self.send_text(HTTPStatus.FORBIDDEN, "forbidden: the runner calls with the X-Kvb-Orchestrator header and no origin only")
@@ -387,7 +474,8 @@ class Handler(Exchange):
             try:
                 receive(self.rfile.read(length))
             finally:
-                self.server.hub.live_state.invalidate()
+                if path not in QUIET_POSTS:
+                    self.server.hub.live_state.invalidate()
 
     def do_PATCH(self) -> None:
         path = urlsplit(self.path).path
@@ -414,6 +502,11 @@ class Handler(Exchange):
     def encoder(self) -> None:
         page, csp = self.server.hub.encoder(secrets.token_urlsafe(18))
         self.send(HTTPStatus.OK, "text/html; charset=utf-8", page.encode("utf-8"), {"Content-Security-Policy": csp})
+
+    def frame(self, kind_name: str, item_id: str) -> None:
+        nonce = secrets.token_urlsafe(18)
+        headers = {"Content-Security-Policy": FRAME_CSP.format(nonce), "X-Frame-Options": "SAMEORIGIN", "X-Content-Type-Options": "nosniff"}
+        self.attempt(lambda: self.server.hub.frame_of(kind_name, item_id, self.query(), nonce), lambda data: self.send(HTTPStatus.OK, "text/html; charset=utf-8", data, headers))
 
     def vendored(self, name: str, content_type: str) -> None:
         headers = {"Content-Security-Policy": PLAIN_CSP, "Cache-Control": "private, max-age=86400"}

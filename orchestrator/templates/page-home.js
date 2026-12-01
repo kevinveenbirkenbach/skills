@@ -179,12 +179,15 @@
   Panels.panel("tasks/rasci", "Tasks: RASCI", () => taskMatrix(shownTasks()));
   Panels.panel("tasks/gantt", "Tasks: Gantt", () => ganttChart(shownTasks()));
   Panels.panel("tasks/burn", "Tasks: burndown and burnup", () => burnChart(state.tasks, shownTasks()));
+  Panels.panel("tasks/graph", "Tasks: dependency graph", () => taskGraph(shownTasks(), boardGithub()));
+  Panels.panel("tasks/repos", "Tasks: repo × status", () => repoMatrix(shownTasks(), boardGithub()));
   Panels.panel("tasks/3d", "Tasks: 3D", () => home3d("tasks"), "3d");
   Panels.item("task", (id) => `Task ${id}`, (size, id) => homeTask(id));
   Panels.item("message", "Message", (size, id) => homeMessage(id));
   Panels.item("artifact", artifactTitle, (size, id) => homeArtifact(id));
   Panels.item("agent", (id) => `Agent ${labelOf(id)}`, (size, id) => agentTile(id));
   Panels.item("ancestry", (id) => `Ancestry ${id}`, (size, id) => homeAncestry(id));
+  Panels.item("person", (id) => `Person ${id}`, (size, id) => personTile(id));
   Panels.panel("artifacts/tree", "Artifacts: tree", () => homeTree(() => h("div", {class: "repos"}, treeCards("", true).nodes)));
   Panels.panel("agents/order", "Agents: priority", homeOrder);
   Panels.panel("tasks/operator", "Tasks: Waits on Operator", homeInbox);
@@ -193,6 +196,7 @@
   Panels.panel("stream/schedules", "Controls: schedules", () => schedulesContent(), "", [12, 6]);
   Panels.panel("stream/queue", "Controls: queue", () => homeQueue(), "", [12, 6]);
   Panels.panel("resources-usage", "Resources: usage", () => homeUsage(), "", [12, 6]);
+  Panels.panel("resources-github", "GitHub", () => homeGithub(), "", [6, 3]);
   Panels.item("metric", (id, view) => metricTitle(view), (size, id, view) => homeMetric(id, view));
   Panels.capture("resources-hardware", () => resourcePin("hardware"));
   Panels.capture("resources-tokens", () => resourcePin("tokens"));
@@ -207,6 +211,15 @@
     const order = state.agent_order;
     return order.length ? h("ol", {class: "order-list home-order"}, order.map((name, index) => h("li", {"data-name": name}, h("span", {class: "rank"}, `${index + 1}.`), agentLink(name))))
       : h("p", {class: "muted"}, "No agent with an office or an open task.");
+  }
+
+  /**
+   * @returns {HTMLElement} the GitHub tile (124): the summary of githubSummary(), read again once the last read is
+   * GITHUB_POLL seconds old.
+   */
+  function homeGithub() {
+    homeFetch("github", () => (githubFresh() ? null : fetchGithub()));
+    return githubSummary();
   }
 
   function homeInbox() {
@@ -579,12 +592,17 @@
   const HOME_DOMINANT = 0.75;
   const boxed = (look) => parseFloat(look.borderTopWidth) > 0 || look.backgroundColor !== "rgba(0, 0, 0, 0)" || look.backgroundImage !== "none";
   const areaOf = (node) => node.offsetWidth * node.offsetHeight;
+  const homeStacked = (node) => node.getAttribute("aria-hidden") === "true" || ["absolute", "fixed"].includes(getComputedStyle(node).position);
+  const homePile = (node, layers) => layers.some((layer) => boxed(getComputedStyle(layer)) && areaOf(layer) >= HOME_DOMINANT * areaOf(node));
 
   /**
    * @param {Element} body a tile's .home-body.
    * Walks down from the body's content through the child that covers at least HOME_DOMINANT of its parent's area, or
-   * into the one box of a wrapper that holds only it and .legend rows (Gantt, RASCI); the first box on that path
-   * (border, background) becomes .home-flat and fills the body, the wrappers above it .home-chain.
+   * into the one box of a wrapper that holds only it and .legend rows (Gantt, RASCI), or, when no child covers
+   * HOME_DOMINANT, into its one pile (the Match deck above its buttons in a short tile); absolutely positioned and
+   * aria-hidden layers are never on that path. The first box on it (border, background), or the wrapper of a box
+   * layer stacked over HOME_DOMINANT of it (the Match pile behind the front card), becomes .home-flat and fills the
+   * body, the wrappers above it .home-chain.
    */
   function homeFlatten(body) {
     if (!body.isConnected) {
@@ -593,17 +611,46 @@
     body.querySelectorAll(".home-flat, .home-chain").forEach((node) => node.classList.remove("home-flat", "home-chain"));
     const chain = [];
     for (let node = body.firstElementChild; node;) {
-      if (boxed(getComputedStyle(node))) {
+      const layers = [...node.children].filter(homeStacked);
+      if (boxed(getComputedStyle(node)) || homePile(node, layers)) {
         chain.forEach((wrapper) => wrapper.classList.add("home-chain"));
         node.classList.add("home-flat");
         return;
       }
       chain.push(node);
-      const biggest = [...node.children].reduce((best, child) => (!best || areaOf(child) > areaOf(best) ? child : best), null);
-      const boxes = [...node.children].filter((child) => boxed(getComputedStyle(child)));
-      const legended = boxes.length === 1 && [...node.children].every((child) => child === boxes[0] || child.matches(".legend"));
-      node = legended ? boxes[0] : biggest && areaOf(biggest) >= HOME_DOMINANT * areaOf(node) ? biggest : null;
+      const flow = [...node.children].filter((child) => !layers.includes(child));
+      const biggest = flow.reduce((best, child) => (!best || areaOf(child) > areaOf(best) ? child : best), null);
+      const boxes = flow.filter((child) => boxed(getComputedStyle(child)));
+      const legended = boxes.length === 1 && flow.every((child) => child === boxes[0] || child.matches(".legend"));
+      const piles = flow.filter((child) => homePile(child, [...child.children].filter(homeStacked)));
+      const dominant = biggest && areaOf(biggest) >= HOME_DOMINANT * areaOf(node) ? biggest : null;
+      node = legended ? boxes[0] : dominant || (piles.length === 1 ? piles[0] : null);
     }
+  }
+
+  const homeWatched = new WeakSet();
+
+  /**
+   * @param {Element} body a tile's .home-body.
+   * Flattens it again on the next frame whenever its content changes and no .home-flat is left in it, since a panel
+   * such as Match draws its box after the first flatten or swaps the flattened node for a new one.
+   */
+  function homeWatch(body) {
+    if (homeWatched.has(body)) {
+      return;
+    }
+    homeWatched.add(body);
+    let due = false;
+    new MutationObserver(() => {
+      if (due || body.querySelector(".home-flat")) {
+        return;
+      }
+      due = true;
+      window.requestAnimationFrame(() => {
+        due = false;
+        homeFlatten(body);
+      });
+    }).observe(body, {childList: true, subtree: true});
   }
 
   function homeContent(entry, pin) {
@@ -632,6 +679,7 @@
     if (body.childNodes.length !== 1 || body.firstChild !== shown) {
       body.replaceChildren(shown);
       window.requestAnimationFrame(() => homeFlatten(body));
+      homeWatch(body);
     }
     paintZoom(tile);
   }

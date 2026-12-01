@@ -35,6 +35,52 @@ LISTS = (
     ("page-stream.js", "stream.dom.list"),
     ("page-spawn.js", "spawn.dom.list"),
 )
+BEAT_BOXES = {"spawn-row", "queue-job", "task-card", "queue-card", "task-row", "console", "kanban-card"}
+BEAT_HOLDERS = {("page-console.js", "view.box"): "console"}
+BEAT_LITERAL = re.compile(r'"((?:[\w-]+ )+)is-working"')
+BEAT_ARRAY = re.compile(r'\["([\w-]+)"[^\]]*\? "is-working"')
+BEAT_TOGGLE = re.compile(r"([\w.]+)\.classList\.(?:toggle|add)\(\"is-working\"")
+BEAT_CSS = re.compile(r"\.([\w-]+)\.is-working")
+
+
+def beat_targets(templates: Path) -> list[tuple[str, str]]:
+    """Args:
+        templates: the folder holding the hub's templates.
+
+    Returns:
+        Every element class the heartbeat class is-working lands on or is
+        styled for, as (file, class); a script line setting is-working in a
+        shape the scan cannot read yields the class "?".
+    """
+    found = []
+    for path in sorted(templates.glob("*.js")):
+        for line in path.read_text(encoding="utf-8").splitlines():
+            code = line.strip()
+            if "is-working" not in code or code.startswith(("*", "//", "/*")) or '".is-working"' in code:
+                continue
+            literal, array, toggle = BEAT_LITERAL.search(code), BEAT_ARRAY.search(code), BEAT_TOGGLE.search(code)
+            if literal:
+                found.append((path.name, literal.group(1).split()[0]))
+            elif array:
+                found.append((path.name, array.group(1)))
+            elif toggle:
+                found.append((path.name, BEAT_HOLDERS.get((path.name, toggle.group(1)), "?")))
+            else:
+                found.append((path.name, "?"))
+    for path in sorted(templates.glob("*.css")):
+        found.extend((path.name, name) for name in BEAT_CSS.findall(path.read_text(encoding="utf-8")))
+    return found
+
+
+def small_beats(templates: Path) -> list[tuple[str, str]]:
+    """Args:
+        templates: the folder holding the hub's templates.
+
+    Returns:
+        Every (file, class) of beat_targets() whose class is not a whole box
+        of a running task.
+    """
+    return [target for target in beat_targets(templates) if target[1] not in BEAT_BOXES]
 
 
 def helper_lines(lines: list[str]) -> set[int]:
@@ -127,6 +173,42 @@ class TestPageMotion(unittest.TestCase):
         self.assertEqual(("transform" in beat, "box-shadow" in beat), (True, True))
         self.assertEqual(("transform" in glow, "box-shadow" in glow), (False, True))
         self.assertIn("@media (prefers-reduced-motion: reduce) { .is-working { animation-name: lub-dub-glow; animation-duration: 1.2s !important; } }", css)
+
+    def test_the_heartbeat_sits_only_on_whole_boxes_of_a_running_task(self):
+        self.assertEqual(small_beats(TEMPLATES), [])
+        self.assertEqual({name for _, name in beat_targets(TEMPLATES)}, BEAT_BOXES)
+
+    def test_the_job_console_beats_as_a_whole_box_and_the_presence_icon_only_spins(self):
+        console = (TEMPLATES / "page-console.js").read_text(encoding="utf-8")
+        dom = (TEMPLATES / "page-dom.js").read_text(encoding="utf-8")
+        css = (TEMPLATES / "style-ui.css").read_text(encoding="utf-8")
+        self.assertIn('view = {box: h("div", {class: "console", "data-job": job.id}, line, out)', console)
+        self.assertIn('view.box.classList.toggle("is-working", job.status === "running");', console)
+        self.assertNotIn("view.line.classList", console)
+        self.assertIn('h("span", {class: "presence", "data-state": value,', dom)
+        self.assertIn(".console.is-working { --beat: var(--info); }", css)
+        self.assertIn('.presence[data-state="working"] .glyph { animation: presence-spin 3s linear infinite; }', css)
+
+    def test_a_heartbeat_on_an_icon_chip_or_status_line_is_caught(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            copy = Path(scratch)
+            shutil.copytree(TEMPLATES, copy, dirs_exist_ok=True)
+            dom = copy / "page-dom.js"
+            dom.write_text(dom.read_text(encoding="utf-8").replace('h("span", {class: "presence", "data-state"', 'h("span", {class: value === "working" ? "presence is-working" : "presence", "data-state"'), encoding="utf-8")
+            console = copy / "page-console.js"
+            console.write_text(console.read_text(encoding="utf-8").replace("view.box.classList.toggle(", "view.line.classList.toggle("), encoding="utf-8")
+            chips = copy / "page-funnel.js"
+            chips.write_text(chips.read_text(encoding="utf-8") + '\n  const beatChip = (on) => h("span", {class: ["chip", on ? "is-working" : ""].join(" ")});\n  const beatIcon = () => h("i", {class: "bi is-working"});\n', encoding="utf-8")
+            css = copy / "style-ui.css"
+            css.write_text(css.read_text(encoding="utf-8") + "\n.console-status.is-working { --beat: var(--info); }\n", encoding="utf-8")
+            caught = small_beats(copy)
+        self.assertEqual(sorted(caught), sorted([
+            ("page-console.js", "?"),
+            ("page-dom.js", "presence"),
+            ("page-funnel.js", "chip"),
+            ("page-funnel.js", "bi"),
+            ("style-ui.css", "console-status"),
+        ]))
 
 
 if __name__ == "__main__":

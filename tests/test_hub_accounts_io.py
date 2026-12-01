@@ -11,11 +11,16 @@ from kvb_orchestrator.errors import ToolError
 
 ONE = {
     "id": "a" * 16, "created": "2026-11-27T08:00:00+00:00", "provider": "Anthropic", "email": "a@example.org",
-    "renewal": {"day": 1, "time": "09:00"}, "reset": {"day": 3, "time": "18:30"}, "resubscribe": "", "autorenew": True, "limit": None,
+    "reset": {"day": 3, "time": "18:30"}, "resubscribe": "", "autorenew": True, "limit": None,
     "note": '=HYPERLINK("x")',
 }
 TWO = {**ONE, "id": "b" * 16, "email": "b@example.org", "autorenew": False, "limit": 5000, "note": "team seat"}
-MINIMAL = "provider,email,renewal,reset\n"
+MINIMAL = "provider,email,reset\n"
+OLD_HEADER = "provider,email,renewal_day,renewal_time,reset_day,reset_time,resubscribe,autorenew,limit,note\r\n"
+OLD_EXPORT = (
+    f"{OLD_HEADER}Anthropic,a@example.org,Mon,09:00,Wed,18:30,,yes,,\"'=HYPERLINK(\"\"x\"\")\"\r\n"
+    "Anthropic,b@example.org,Tue,10:00,Wed,18:30,,no,5000,team seat\r\n"
+)
 
 
 def encoded(text: str) -> str:
@@ -39,10 +44,15 @@ class TestExport(unittest.TestCase):
                 self.assertEqual(kind, accounts_io.FORMATS[fmt][1])
                 self.assertEqual(lines[0], separator.join(accounts_io.HEADER))
                 self.assertEqual(len([line for line in lines if line]), 3)
-                self.assertIn("Mon", lines[1])
+                self.assertIn("Wed", lines[1])
                 self.assertIn("'=HYPERLINK", lines[1])
         with self.assertRaises(ToolError):
             accounts_io.export([ONE], "xlsx")
+
+    def test_the_export_header_holds_no_renewal_column(self):
+        self.assertNotIn("renewal_day", accounts_io.HEADER)
+        self.assertNotIn("renewal_time", accounts_io.HEADER)
+        self.assertFalse([column for column in accounts_io.HEADER if column.startswith("renewal")])
 
     def test_an_exported_file_previews_every_row_unchanged_and_the_formula_comes_back_bare(self):
         for fmt in accounts_io.FORMATS:
@@ -51,13 +61,20 @@ class TestExport(unittest.TestCase):
                 self.assertEqual([row["status"] for row in result["rows"]], ["unchanged", "unchanged"])
                 self.assertEqual(result["rows"][0]["account"]["note"], '=HYPERLINK("x")')
 
+    def test_an_export_made_before_the_renewal_left_imports_the_same_accounts_without_it(self):
+        result = previewed(OLD_EXPORT, [ONE, TWO])
+        self.assertEqual((result["missing"], result["errors"]), ([], 0))
+        self.assertEqual([row["status"] for row in result["rows"]], ["unchanged", "unchanged"])
+        self.assertTrue(all("renewal" not in row["account"] for row in result["rows"]))
+        self.assertNotIn("renewal", result["mapping"])
+
 
 class TestMapping(unittest.TestCase):
     def test_the_table_labels_map_without_a_choice_and_unknown_headers_name_every_required_field(self):
-        mapping = accounts_io.proposed(["Provider", "Email", "Renewal", "Next reset"])
-        self.assertEqual([mapping[name] for name in ("provider", "email", "renewal", "reset")], [0, 1, 2, 3])
+        mapping = accounts_io.proposed(["Provider", "Email", "Next reset"])
+        self.assertEqual([mapping[name] for name in ("provider", "email", "reset")], [0, 1, 2])
         result = previewed("foo,bar\n1,2\n", [])
-        self.assertEqual((result["missing"], result["rows"]), (["provider", "email", "renewal", "reset"], []))
+        self.assertEqual((result["missing"], result["rows"]), (["provider", "email", "reset"], []))
 
     def test_each_separator_is_detected_and_a_requested_one_wins(self):
         for separator in accounts_io.SEPARATORS:
@@ -69,17 +86,17 @@ class TestMapping(unittest.TestCase):
 
     def test_weekday_spellings_one_or_two_columns_and_bad_days_name_their_column(self):
         self.assertEqual({accounts_io.weekday(word, "c") for word in ("0", "Sun", "Sunday", "So", "Sonntag")}, {0})
-        one = previewed(f"{MINIMAL}X,c@example.org,Mon 09:00,Mon 10:00\n", [])["rows"][0]["account"]
-        two = previewed("provider,email,renewal_day,renewal_time,reset\nX,c@example.org,Mon,9:00,Mon 10:00\n", [])["rows"][0]["account"]
-        self.assertEqual(one["renewal"], two["renewal"])
+        one = previewed(f"{MINIMAL}X,c@example.org,Mon 10:00\n", [])["rows"][0]["account"]
+        two = previewed("provider,email,reset_day,reset_time\nX,c@example.org,Mon,10:00\n", [])["rows"][0]["account"]
+        self.assertEqual(one["reset"], two["reset"])
         for bad in ("7 09:00", "Funday 09:00"):
             with self.subTest(bad=bad):
-                row = previewed(f"{MINIMAL}X,c@example.org,{bad},Mon 10:00\n", [])["rows"][0]
+                row = previewed(f"{MINIMAL}X,c@example.org,{bad}\n", [])["rows"][0]
                 self.assertEqual(row["status"], "error")
-                self.assertIn("column renewal", row["error"])
+                self.assertIn("column reset", row["error"])
 
     def test_absent_optional_columns_take_their_empty_values(self):
-        account = previewed(f"{MINIMAL}X,c@example.org,Mon 09:00,Mon 10:00\n", [])["rows"][0]["account"]
+        account = previewed(f"{MINIMAL}X,c@example.org,Mon 10:00\n", [])["rows"][0]["account"]
         self.assertEqual((account["resubscribe"], account["autorenew"], account["limit"], account["note"]), ("", False, None, ""))
         self.assertTrue(accounts_io.autorenew_of("ja", "c"))
         with self.assertRaises(ToolError):
@@ -87,7 +104,7 @@ class TestMapping(unittest.TestCase):
 
     def test_an_oversized_long_or_non_utf8_file_parses_nothing(self):
         big = MINIMAL + "x" * (accounts_io.FILE_LIMIT + 1)
-        long = MINIMAL + "X,c@example.org,Mon 09:00,Mon 10:00\n" * (accounts_io.ROW_LIMIT + 1)
+        long = MINIMAL + "X,c@example.org,Mon 10:00\n" * (accounts_io.ROW_LIMIT + 1)
         for raw in (encoded(big), encoded(long), base64.b64encode(b"provider\n\xff\xfe\n").decode(), "not base64!"):
             with self.subTest(raw=raw[:20]), self.assertRaises(ToolError):
                 accounts_io.preview({"file": raw, "separator": "", "mapping": None, "choices": {}}, [])
@@ -96,14 +113,14 @@ class TestMapping(unittest.TestCase):
 
 class TestConflicts(unittest.TestCase):
     def test_a_changed_known_email_is_an_update_with_its_fields_and_a_new_one_is_new(self):
-        text = f"{MINIMAL}Anthropic,a@example.org,Tue 09:00,Wed 18:30\nX,b@example.org,Mon 09:00,Mon 10:00\n"
+        text = f"{MINIMAL}Anthropic,a@example.org,Thu 18:30\nX,b@example.org,Mon 10:00\n"
         rows = previewed(text, [ONE])["rows"]
         self.assertEqual((rows[0]["status"], rows[0]["choice"], rows[0]["id"]), ("update", "overwrite", ONE["id"]))
-        self.assertIn("renewal", rows[0]["changed"])
+        self.assertIn("reset", rows[0]["changed"])
         self.assertEqual(rows[1]["status"], "new")
 
     def test_two_rows_with_one_email_are_both_errors(self):
-        result = previewed(f"{MINIMAL}X,c@example.org,Mon 09:00,Mon 10:00\nY,C@example.org,Mon 09:00,Mon 10:00\n", [])
+        result = previewed(f"{MINIMAL}X,c@example.org,Mon 10:00\nY,C@example.org,Mon 10:00\n", [])
         self.assertEqual(([row["status"] for row in result["rows"]], result["errors"]), (["error", "error"], 2))
 
     def test_the_digest_follows_every_stored_field_and_id(self):
@@ -134,10 +151,26 @@ class TestTransferApi(HubCase):
         self.assertEqual(self.get("/api/accounts/export?format=xls")[0], 400)
         self.assertEqual(sorted(path.name for path in self.state.iterdir()), before)
 
+    def test_an_old_export_round_trips_through_preview_and_apply_without_renewal_or_error_rows(self):
+        account = self.stored()[0]
+        status, answer = self.post("/api/accounts/import/preview", body(OLD_EXPORT, None, "", {}))
+        self.assertEqual(status, 200, answer)
+        result = json.loads(answer)
+        self.assertEqual((result["errors"], [row["status"] for row in result["rows"]]), (0, ["unchanged", "new"]))
+        status, answer = self.post("/api/accounts/import/apply", {**body(OLD_EXPORT, None, "", {}), "digest": result["digest"]})
+        self.assertEqual((status, json.loads(answer)), (200, {"added": 1, "updated": 0, "kept": 0, "unchanged": 1}))
+        listed = {row["email"]: row for row in json.loads(self.get("/api/accounts")[2])["accounts"]}
+        self.assertEqual(listed["a@example.org"]["id"], account["id"])
+        self.assertEqual({key: listed["b@example.org"][key] for key in accounts.KEYS}, {key: TWO[key] for key in accounts.KEYS})
+        self.assertTrue(all("renewal" not in row for row in listed.values()))
+        status, _, data = self.get("/api/accounts/export?format=csv")
+        self.assertEqual(status, 200, data)
+        self.assertNotIn("renewal", data.decode("utf-8"))
+
     def test_keep_and_overwrite_apply_in_one_write_and_unlisted_accounts_stay(self):
         account = self.stored()[0]
         self.post("/api/accounts", {"id": "", "account": {**{key: TWO[key] for key in accounts.KEYS}, "email": "z@example.org"}})
-        text = f"{MINIMAL}Changed,a@example.org,Tue 09:00,Wed 18:30\nNew,b@example.org,Mon 09:00,Mon 10:00\n"
+        text = f"{MINIMAL}Changed,a@example.org,Wed 18:30\nNew,b@example.org,Mon 10:00\n"
         for choice, provider in (("keep", "Anthropic"), ("overwrite", "Changed")):
             with self.subTest(choice=choice):
                 status, answer = self.post("/api/accounts/import/preview", body(text, None, "", {"a@example.org": choice}))
@@ -153,9 +186,9 @@ class TestTransferApi(HubCase):
         self.stored()
         file = self.state / accounts.ACCOUNTS
         before = file.read_bytes()
-        bad = body(f"{MINIMAL}X,c@example.org,Funday 09:00,Mon 10:00\n", None, "", {})
+        bad = body(f"{MINIMAL}X,c@example.org,Funday 10:00\n", None, "", {})
         self.assertEqual(self.post("/api/accounts/import/apply", {**bad, "digest": ""})[0], 400)
-        good = body(f"{MINIMAL}X,c@example.org,Mon 09:00,Mon 10:00\n", None, "", {})
+        good = body(f"{MINIMAL}X,c@example.org,Mon 10:00\n", None, "", {})
         status, answer = self.post("/api/accounts/import/apply", {**good, "digest": "0" * accounts_io.DIGEST_LENGTH})
         self.assertEqual((status, json.loads(answer)["reason"]), (409, "the accounts changed since the preview"))
         self.assertEqual(file.read_bytes(), before)

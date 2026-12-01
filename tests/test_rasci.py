@@ -446,7 +446,7 @@ class TestRasci(unittest.TestCase):
     def _ranked(self) -> list[str]:
         return [line.split(" | ")[2].split(":")[0] for line in self._out("show")[2:] if line.startswith("| ")]
 
-    def test_agents_order_breaks_ties_only_and_never_touches_the_task_pins(self):
+    def test_agents_order_ranks_before_the_pins_and_never_touches_them(self):
         self._run("set", "work/a1", "--worker", "Alpha", "--prio", "1")
         self._run("set", "work/b1", "--worker", "Beta", "--prio", "1")
         self._run("set", "work/b2", "--worker", "Beta", "--prio", "2")
@@ -470,12 +470,22 @@ class TestRasci(unittest.TestCase):
             self._out("agents"),
             ["1\tGamma\t1\twork/c1", "2\tBeta\t2\twork/b1, work/b2", "3\tEpsilon\t0\t-", "4\tAlpha\t1\twork/a1", "5\tDelta\t1\twork/d1"],
         )
-        self.assertEqual(self._ranked(), ["work/b1", "work/a1", "work/b2", "work/c1", "work/d1"])
+        self.assertEqual(self._ranked(), ["work/c1", "work/b1", "work/b2", "work/a1", "work/d1"])
         self.assertIn("prio: 1", self._out("get", "work/a1"))
         for args in (("agents", "order", "Gamma,Nobody"), ("agents", "order", "Beta,Beta"), ("agents", "order", " , "), ("agents", "sort")):
             with self.subTest(args=args):
                 self.assertEqual(self._run(*args).returncode, 2)
         self.assertEqual(json.loads((self.root / "agent-order.json").read_text(encoding="utf-8")), stored)
+
+    def test_a_stale_pin_of_an_unlisted_agent_ranks_after_every_listed_agent(self):
+        self._run("set", "work/old", "--worker", "Retired", "--prio", "1")
+        self._run("set", "work/x1", "--worker", "Main")
+        self._run("set", "work/x2", "--worker", "Main", "--prio", "5")
+        self._run("set", "work/y1", "--worker", "Stage")
+        self._run("set", "work/z1", "--worker", "Other")
+        self.assertEqual(self._run("agents", "order", "Stage,Main").returncode, 0)
+        self.assertEqual(self._ranked(), ["work/y1", "work/x2", "work/x1", "work/old", "work/z1"])
+        self.assertIn("prio: 1", self._out("get", "work/old"))
 
     def test_the_old_order_command_stores_the_agent_order_and_says_so(self):
         self._run("set", "work/a1", "--worker", "Alpha", "--prio", "3")

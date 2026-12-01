@@ -116,5 +116,6 @@
       row.kind === "task" ? taskEstimates(row) : null,
       row.editable ? priorityForm(row) : h("p", {class: "muted"}, row.ended ? "Ended: priority and WSJF stay as they are." : "Priority and WSJF exist only for tasks of the register, not for commands, hotfixes and queue jobs."),
       taskJobs(row),
+      jobLogSection(row),
     ], false);
   }

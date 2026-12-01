@@ -175,7 +175,7 @@
   }
 
   function viewSwitch(screen) {
-    return h("div", {class: "segmented", role: "group", "aria-label": "View"}, Nav.viewsOf(screen).map(([id, name]) => h("button", {
+    return h("div", {class: "segmented", role: "group", "aria-label": "View", title: Shortcuts.hint(`${screen}-view`, "View")}, Nav.viewsOf(screen).map(([id, name]) => h("button", {
       type: "button", class: "icon-only", ...named(name), "aria-pressed": String(ui.views[screen] === id), on: {click: () => go(screen, id)},
     }, icon(Nav.ICONS[id]))));
   }
@@ -186,5 +186,5 @@
     const toolbar = agentsToolbar();
     graphDom = {stage: stageBox, pulses: null, toolbar};
     const body = view === "tree" ? spawnScreen() : view === "hierarchy" ? hierarchyScreen() : h("div", {class: "card stage-card", "data-panel": `agents/${view}`}, stageBox, view === "3d" ? null : legend());
-    return h("div", {class: "graph"}, boxHead("Agents", "", viewSwitch("agents"), view === "3d" ? layoutTools("agents") : null, toolbar.bar), body);
+    return h("div", {class: "graph"}, boxHead("Agents", "", viewSwitch("agents"), humanSwitch(), view === "3d" ? layoutTools("agents") : null, toolbar.bar), body);
   }

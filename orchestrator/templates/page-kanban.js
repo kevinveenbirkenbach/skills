@@ -1,5 +1,6 @@
   const KANBAN_LABELS = {blocked: "Blocked", stopped: "Stopped"};
-  const KANBAN_COLUMN_ICONS = {queued: "bi-hourglass", running: "bi-play-circle", done: "bi-check2-circle"};
+  const KANBAN_COLUMN_ICONS = {open: "bi-record-circle", draft: "bi-pencil-square", review: "bi-chat-left-dots", changes: "bi-arrow-repeat", queued: "bi-hourglass", running: "bi-play-circle", ready: "bi-check2-square", done: "bi-check2-circle"};
+  const KANBAN_TASK_COLUMNS = Kanban.COLUMNS.map(([id]) => id);
   const KANBAN_DRAG = "application/x-kvb-task";
   const KANBAN_LAYERS = "kanban.hidden";
   const KANBAN_JOBS_SHOWN = 3;
@@ -11,7 +12,7 @@
     {key: "stale", tone: "faint", line: "dashed", label: `Stale: no register change for ${Plan.STALE_DAYS} days`, states: ["stale"]},
     {key: "ended", tone: "line-strong", line: "solid", label: "Ended: done or stopped", states: ["done", "stopped"]},
   ];
-  const kanban = {staged: [], collapsed: new Set(), old: false, running: false, stale: false, marks: {}, waiting: new Set(), dragging: null, queue: {marks: {}, line: true, jobs: true}, bound: false, bar: null};
+  const kanban = {staged: [], collapsed: new Set(), old: false, running: false, stale: false, reveal: false, only: "", marks: {}, waiting: new Set(), dragging: null, queue: {marks: {}, line: true, jobs: true}, bound: false, bar: null};
 
   const queueFailed = (row) => row.kind === "queue" && row.queue !== null && typeof row.queue.exit === "number" && row.queue.exit !== 0;
 
@@ -179,7 +180,7 @@
     const hint = `Why ${job.id} stands at ${Kanban.whyHere(job).place}: the rules queue.py applied, in order`;
     const why = h("button", {type: "button", class: "btn small ghost queue-why", "data-job": job.id, ...named(`Why here: ${job.id}`, hint), on: {click: open}}, icon("bi-question-circle"), h("span", {class: "queue-why-text"}, "Why here?"));
     return h("li", {class: job.status === "active" ? "queue-job is-working" : "queue-job", "data-job": job.id, "data-class": job.class || "", "data-kind": job.kind},
-      h("div", {class: "queue-chips"}, chips, why, job.status === "waiting" ? startNow(job) : null), job.reason ? h("p", {class: "queue-reason", title: job.reason}, job.reason) : null);
+      h("div", {class: "queue-chips"}, chips, why, job.status === "waiting" ? startNow(job, START_NOW) : null), job.reason ? h("p", {class: "queue-reason", title: job.reason}, job.reason) : null);
   }
 
   function queueJobs(row) {
@@ -192,6 +193,15 @@
       more > 0 ? h("li", {class: "queue-more muted"}, `+${more} more queue jobs`) : null);
   }
 
+  function broomButton(task) {
+    const hint = `Prune ${task}: one passkey sets it stopped; the card leaves at once and ${undoWords()}`;
+    const sweep = (event) => {
+      event.stopPropagation();
+      sweepTask(task);
+    };
+    return h("button", {type: "button", class: "btn small ghost kanban-broom", "data-broom": task, ...named(`Prune ${task}`, hint), on: {click: sweep}}, icon("bi-brush"), h("span", {class: "tool-word"}, "Prune"));
+  }
+
   function kanbanCard(row, lane, column, cards) {
     const open = () => taskSelect(row.task, cardOf(row.task));
     const own = (event) => !event.target.closest("button, summary, details, select, .kanban-handle");
@@ -201,9 +211,10 @@
     const stale = Plan.stale(row, state.now);
     const owner = cardOwner(row);
     const look = cardState(row, {operator: Boolean(owner) && kanban.waiting.has(agentKey(owner)), stale, working});
+    const actions = Prune.cardActions(row, look.key);
     return stateTint(h("li", {
       class: ["task-card", "kanban-card", row.pending ? "pending" : "", working ? "is-working" : ""].filter(Boolean).join(" "), "data-task": row.task, "data-item": `task:${row.task}`, "data-lane": lane, "data-column": column, tabindex: 0,
-      "data-card-state": look.key, title: `${row.task}: ${look.label}`,
+      "data-card-state": look.key, "data-stale-actions": actions.length ? actions.join(" ") : null, title: `${row.task}: ${look.label}`,
       "data-mark": found.length ? found[0].key : null, "data-marks": found.length ? found.map((mark) => mark.key).join(" ") : null,
       "data-pending": row.pending ? row.pending.map((argv) => argv.join(" ")).join("\n") : null, draggable: row.movable ? "true" : null,
       on: {
@@ -237,43 +248,69 @@
       row.editable ? h("span", {class: "kanban-handle", role: "img", draggable: "true", ...named("Follows", `Drag onto the card that waits for ${row.task}`), on: {dragstart: dragFrom(row.task, "after"), dragend: () => {
         kanban.dragging = null;
       }}}, icon("bi-arrow-right-circle")) : null,
+      actions.includes("prune") ? broomButton(row.task) : null,
       row.movable ? kanbanMenu(row, cards) : null),
     h("span", {class: "kanban-title"}, titleOf(row)),
+    jobCommand(row),
     markChips(row, found),
     row.worker !== "-" ? h("span", {class: "muted"}, row.worker) : null,
     queueJobs(row),
     cardWhy(row.task)), look);
   }
 
-  function kanbanCell(lane, column, label, cards) {
-    const card = () => kanban.dragging && kanban.dragging.mode === "card";
+  /**
+   * @param {Object} lane a Kanban.flowBoard() lane.
+   * @param {string} column a FLOW column id.
+   * @param {string} label its name.
+   * @param {Object[]} cards the shown task rows, for the Follows menu.
+   * @param {string} mode the lane mode: a drop sets the pin only under priority, and only the task columns take a task drop;
+   * a GitHub or work package card takes every column, dropSrc() writes its mapped status or names why the column refuses it.
+   * @returns {HTMLElement} the cell, its cards drawn by source: task cards, GitHub cards and sourceCard() for the rest.
+   */
+  function kanbanCell(lane, column, label, cards, mode) {
+    const card = () => kanban.dragging && kanban.dragging.mode === "card" && KANBAN_TASK_COLUMNS.includes(column);
+    const source = () => kanban.dragging && kanban.dragging.mode === "source";
     return h("ol", {class: "kanban-cell task-cards", "data-lane": lane.id, "data-column": column, "aria-label": `${lane.label} · ${label}`, on: {
-      dragover: (event) => card() && event.preventDefault(),
+      dragover: (event) => (card() || source()) && event.preventDefault(),
       drop: (event) => {
-        if (card()) {
+        if (source()) {
+          event.preventDefault();
+          const row = kanban.dragging.row;
+          kanban.dragging = null;
+          dropSrc(row, column);
+        } else if (card()) {
           event.preventDefault();
           const task = kanban.dragging.task;
           kanban.dragging = null;
-          stageMove(task, [{column}, {lane: lane.id}]);
+          stageMove(task, mode === "priority" ? [{column}, {lane: lane.id}] : [{column}]);
         }
       },
-    }}, lane.cells[column].map((row) => kanbanCard(row, lane.id, column, cards)));
+    }}, lane.cells[column].map((row) => ({agent: () => kanbanCard(row, lane.id, column, cards), github: () => githubBoardCard(row, lane.id, column)}[Kanban.sourceOf(row)] || (() => sourceCard(row, lane.id, column)))()));
   }
 
-  function kanbanLane(lane, cards) {
-    const open = !kanban.collapsed.has(lane.id);
-    const id = `kanban-lane-${lane.id}`;
+  /**
+   * @param {Object} lane a Kanban.flowBoard() lane.
+   * @param {Object[]} cards the shown task rows.
+   * @param {Array[]} columns the drawn [[id, label]].
+   * @param {string} mode the lane mode; a lane folds per mode, its DOM id counts from index.
+   * @param {number} index its place on the board.
+   * @returns {HTMLElement} the lane with its toggle and one cell per drawn column.
+   */
+  function kanbanLane(lane, cards, columns, mode, index) {
+    const key = `${mode}:${lane.id}`;
+    const open = !kanban.collapsed.has(key);
+    const id = `kanban-lane-${index}`;
     const toggle = h("button", {type: "button", class: "lane-toggle", "aria-expanded": String(open), "aria-controls": id, title: `${lane.label}: ${open ? "collapse" : "expand"}`, on: {click: () => {
       if (open) {
-        kanban.collapsed.add(lane.id);
+        kanban.collapsed.add(key);
       } else {
-        kanban.collapsed.delete(lane.id);
+        kanban.collapsed.delete(key);
       }
       taskView.sig = "";
       drawTasks();
-    }}}, icon(open ? "bi-chevron-down" : "bi-chevron-right"), lane.label, counter(lane.count));
+    }}}, icon(open ? "bi-chevron-down" : "bi-chevron-right"), revealed(lane.label), counter(lane.count));
     return h("section", {class: "kanban-lane", "data-lane": lane.id, "data-open": String(open)}, toggle,
-      h("div", {class: "kanban-cells", id, hidden: !open}, TASK_COLUMNS.map(([column, label]) => kanbanCell(lane, column, label, cards))));
+      h("div", {class: "kanban-cells", id, hidden: !open}, columns.map(([column, label]) => kanbanCell(lane, column, label, cards, mode))));
   }
 
   /**
@@ -292,8 +329,8 @@
       taskView.sig = "";
       drawTasks();
     };
-    const apply = h("button", {type: "button", class: "btn small primary", id: "kanban-apply", disabled: count === 0, ...named(words, `${words}: one passkey signs every staged move, the runner applies them through rasci.py`), on: {click: applyStaged}}, icon("bi-check2-all"), h("span", {class: "tool-word"}, "Apply"), counter(count));
-    const discard = h("button", {type: "button", class: "btn small", id: "kanban-discard", disabled: count === 0, ...named("Discard", "Discard the staged moves"), on: {click: () => restage([])}}, icon("bi-x-circle"), h("span", {class: "tool-word"}, "Discard"));
+    const apply = h("button", {type: "button", class: "btn small primary", id: "kanban-apply", disabled: count === 0, ...keyAttrs("kanban-apply", named(words, `${words}: one passkey signs every staged move, the runner applies them through rasci.py`)), on: {click: applyStaged}}, icon("bi-check2-all"), h("span", {class: "tool-word"}, "Apply"), counter(count));
+    const discard = h("button", {type: "button", class: "btn small", id: "kanban-discard", disabled: count === 0, ...keyAttrs("kanban-discard", named("Discard", "Discard the staged moves")), on: {click: () => restage([])}}, icon("bi-x-circle"), h("span", {class: "tool-word"}, "Discard"));
     const flipOld = () => {
       kanban.old = !kanban.old;
       redraw();
@@ -302,9 +339,10 @@
       kanban.stale = !kanban.stale;
       redraw();
     };
-    const older = h("button", {type: "button", class: "btn small", id: "kanban-old", "aria-pressed": String(kanban.old), ...named("Older Done", `Done cards older than 24 h: ${hidden}, ${kanban.old ? "shown" : "hidden"}`), on: {click: flipOld}}, icon(kanban.old ? "bi-eye" : "bi-eye-slash"), h("span", {class: "tool-word"}, "Older Done"), counter(hidden));
-    const only = h("button", {type: "button", class: "btn small", id: "kanban-stale-only", "aria-pressed": String(kanban.stale), ...named("Stale", `Stale: ${stale} cards without a register change for ${Plan.STALE_DAYS} days, ${kanban.stale ? "only these shown" : "every card shown"}`), on: {click: flipStale}}, icon("bi-hourglass-bottom"), h("span", {class: "tool-word"}, "Stale"), counter(stale));
-    const stalled = stale ? h("span", {class: "pill", id: "kanban-stale", "data-key": "kanban-stale", "data-tone": "warn", role: "img", ...named(`Stale: ${stale}`, `Stale: ${stale} tasks without a register change for ${Plan.STALE_DAYS} days, counted apart`)}, icon("bi-hourglass-bottom"), String(stale)) : null;
+    const older = h("button", {type: "button", class: "btn small", id: "kanban-old", "aria-pressed": String(kanban.old), ...keyAttrs("kanban-old", named("Older Done", `Done cards older than 24 h: ${hidden}, ${kanban.old ? "shown" : "hidden"}`)), on: {click: flipOld}}, icon(kanban.old ? "bi-eye" : "bi-eye-slash"), h("span", {class: "tool-word"}, "Older Done"), counter(hidden));
+    const only = h("button", {type: "button", class: "btn small", id: "kanban-stale-only", "aria-pressed": String(kanban.stale), ...keyAttrs("kanban-stale-only", named("Stale", `Stale: ${stale} cards without a register change for ${Plan.STALE_DAYS} days, ${kanban.stale ? "only these shown" : "every card shown"}`)), on: {click: flipStale}}, icon("bi-hourglass-bottom"), h("span", {class: "tool-word"}, "Stale"), counter(stale));
+    const badgeHint = `Stale: ${stale} tasks without a register change for ${Plan.STALE_DAYS} days; opens the prune dialog with every stale task ticked`;
+    const stalled = stale ? h("button", {type: "button", class: "pill kanban-stale-badge", id: "kanban-stale", "data-key": "kanban-stale", "data-tone": "warn", ...keyAttrs("kanban-prune", named(`Stale: ${stale}`, badgeHint)), on: {click: openPrune}}, icon("bi-hourglass-bottom"), String(stale)) : null;
     const prune = pruneControls(stale);
     const tools = (key, label, nodes) => h("div", {class: "kanban-tools", "data-tools": key, role: "group", "aria-label": label}, nodes);
     const listed = count ? h("ol", {class: "kanban-staged", id: "kanban-staged", "aria-label": `${words}: the passkey signs exactly these`},
@@ -377,8 +415,6 @@
     if (stops.length > 1) {
       marks.push(s("polyline", {class: "kanban-queue", "data-tasks": queue.filter((task) => rectOf(task)).join(" "), points: stops.map((at) => `${fixed(at.x)},${fixed(at.y)}`).join(" ")}, s("title", {}, "Queue order")));
     }
-    svg.setAttribute("width", box.scrollWidth);
-    svg.setAttribute("height", box.scrollHeight);
     svg.replaceChildren(s("defs", {}, s("marker", {id: "kanban-tip", viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 8, markerHeight: 8, markerUnits: "userSpaceOnUse", orient: "auto"}, s("path", {class: "kanban-tip", d: "M0,0 L10,5 L0,10 z"}))), ...marks);
   }
 
@@ -388,7 +424,7 @@
       kanban.staged = kanban.staged.filter((change) => known.has(change.task));
     }
     const ids = new Set(shown.map((row) => row.task));
-    const placed = Kanban.pending(state.tasks, kanban.staged).filter((row) => ids.has(row.task) && Kanban.onBoard(row));
+    const placed = Kanban.pending(state.tasks, kanban.staged).filter((row) => ids.has(row.task) && Kanban.onBoard(row) && !sweepHidden(row) && boardShows(row));
     const sources = markSources();
     kanban.marks = Object.fromEntries(placed.map((row) => [row.task, Kanban.marks(row, sources)]));
     kanban.waiting = new Set(openInbox().filter((item) => !item.until && item.agent).map((item) => agentKey(item.agent)));
@@ -396,16 +432,27 @@
     const running = kanban.running ? marked : placed;
     const stale = running.filter((row) => Plan.stale(row, state.now));
     const rows = kanban.stale ? stale : running;
+    if (!rows.length && (kanban.running || kanban.stale)) {
+      const {bar, listed} = kanbanBar(0, stale.length, marked.length);
+      kanban.bar = bar;
+      return h("div", {class: "kanban-box"}, listed, noTaskState(taskView.dom));
+    }
     bindLayers();
     kanban.queue = {marks: Kanban.queued(rows, state.queue_line, state.queue_jobs), ...Kanban.layers(ViewStore.get(KANBAN_LAYERS))};
-    const {lanes} = Kanban.board(rows, {now: state.now, old: kanban.old});
-    const cards = lanes.flatMap((lane) => Object.values(lane.cells).flat());
-    const head = h("div", {class: "kanban-head"}, TASK_COLUMNS.map(([id, label]) => h("h3", {class: "task-column group-title", "data-column": id}, icon(KANBAN_COLUMN_ICONS[id]), label,
-      counter(cards.filter((row) => Kanban.columnOf(row) === id).length))));
-    const box = h("div", {class: "kanban"}, head, lanes.map((lane) => kanbanLane(lane, cards)), s("svg", {class: "kanban-lines", "aria-hidden": "true"}));
-    const watch = new ResizeObserver(() => (box.isConnected ? kanbanLines(box, cards) : watch.disconnect()));
-    watch.observe(box);
+    const pick = boardPick();
+    const others = kanban.running || kanban.stale ? [] : boardOthers();
+    const columns = kanban.only ? [kanban.only] : pick.columns;
+    const flow = Kanban.flowBoard(rows, others, {now: state.now, old: kanban.old, columns, lanes: pick.lanes, reveal: kanban.reveal});
+    const cards = flow.lanes.flatMap((lane) => Object.values(lane.cells).flat());
+    const tasks = cards.filter((row) => Kanban.sourceOf(row) === "agent");
+    const head = h("div", {class: "kanban-head"}, flow.columns.map(([id, label]) => h("h3", {class: "task-column group-title", "data-column": id}, icon(KANBAN_COLUMN_ICONS[id]), label,
+      counter(cards.filter((row) => Kanban.flowColumn(row) === id).length))));
+    const lanes = h("div", {class: "kanban", "data-columns": String(flow.columns.length), "data-lanes": pick.lanes}, head, flow.lanes.map((lane, index) => kanbanLane(lane, tasks, flow.columns, pick.lanes, index)),
+      s("svg", {class: "kanban-lines", "aria-hidden": "true"}));
+    const watch = new ResizeObserver(() => (lanes.isConnected ? kanbanLines(lanes, tasks) : watch.disconnect()));
+    watch.observe(lanes);
     const {bar, listed} = kanbanBar(Kanban.board(rows, {now: state.now, old: false}).hidden, stale.length, marked.length);
     kanban.bar = bar;
-    return h("div", {class: "kanban-box"}, listed, stateLegend(), box);
+    const box = h("div", {class: "kanban-scroll"}, lanes);
+    return h("div", {class: "kanban-box"}, listed, boardViewBar(pick, flow.folded), stateLegend(), box);
   }

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from pathlib import Path
 from types import ModuleType
 
@@ -40,7 +41,7 @@ def limits_module(skills: Path) -> ModuleType:
         reader and the check, so the hub never writes a file it cannot check.
     """
     module = script_module(skills / LIMITS_SCRIPT)
-    if module is None or not all(callable(getattr(module, name, None)) for name in ("problem", "read")):
+    if module is None or not all(callable(getattr(module, name, None)) for name in ("problem", "read", "viewed", "facts", "facts_age", "totals", "looser")):
         raise ToolError(f"{LIMITS_SCRIPT} is not installed: the hub checks the limits with it")
     return module
 
@@ -49,12 +50,12 @@ def profiles(module: ModuleType) -> dict[str, dict[str, dict[str, float]]]:
     return {name: {metric: dict(zip(module.LEVELS, row[metric], strict=True)) for metric in module.METRICS} for name, row in PROFILE_TABLE.items()}
 
 
-def checked(module: ModuleType, value: object) -> dict:
+def checked(module: ModuleType, value: object, totals: dict | None) -> dict:
     """Returns:
-        value, once limits.py problem() finds no fault in it; ToolError
-        naming the fault otherwise.
+        value, once limits.py problem() over totals finds no fault in it;
+        ToolError naming the fault otherwise.
     """
-    why = module.problem(value)
+    why = module.problem(value, totals)
     if why is not None:
         raise ToolError(why)
     return value
@@ -67,12 +68,17 @@ def loosened(module: ModuleType, value: dict, held: dict | None) -> list[str]:
             applies, which the hub cannot compare against.
 
     Returns:
-        `<metric>.<level>` of every value above the one in force: a higher
-        lower or upper admits more load, a higher stop or mayday raises an
-        alarm threshold; every value while none is in force.
+        `<metric>.<level>` of every value looser than the one in force by
+        limits.py looser() over no totals: a higher lower or upper admits
+        more load, a higher stop or mayday raises an alarm threshold, both
+        compared in the unit both levels share, and every change of unit
+        counts as looser; every value while none is in force. The hub's
+        totals come from an agent-writable file (limits.py facts()), so a
+        forged total can never turn a looser change into a tighter one.
     """
     pairs = [(metric, level) for metric in module.METRICS for level in module.LEVELS]
-    return [f"{metric}.{level}" for metric, level in pairs if held is None or value[metric][level] > held[metric][level]]
+    return [f"{metric}.{level}" for metric, level in pairs
+            if held is None or module.looser(metric, value[metric][level], held[metric][level], None)]
 
 
 def live_target(skills: Path, council: Path) -> dict[str, float] | None:
@@ -90,20 +96,41 @@ def live_target(skills: Path, council: Path) -> dict[str, float] | None:
 
 
 class Limiting:
+    def limit_totals(self, module: ModuleType) -> dict:
+        """Returns:
+            The totals the watch measures and checks limits.json against, as
+            it last published them (limits.py facts()), for the order check
+            and the unit display only, never for loosened(): the file is
+            agent writable, so a forged total can at most make the hub save
+            a file the watch then refuses over its live totals; without them
+            this container's cores and memory with the watch disk unknown,
+            which leaves every absolute disk level refused or unverified.
+        """
+        return module.facts(self.council) or module.totals(None)
+
     def limits_view(self) -> dict:
         """Returns:
-            {limits, why, target, profiles, metrics, levels}: the limits in
-            force (None while the config applies), why limits.json was
-            refused (None when it was not), the live target (live_target()),
-            the profiles of PROFILE_TABLE and the metric and level names.
+            {limits, why, unverified, target, profiles, metrics, levels,
+            units, totals, totals_age}: the limits in force (None while the
+            config applies), why limits.json was refused (None when it was
+            not), the metrics whose levels the hub cannot check without a
+            total (limits.py viewed(): limits then holds limits.json, whose
+            verdict only the watch knows), the live target (live_target()),
+            the profiles of PROFILE_TABLE, the metric and level names, the
+            units of each metric, the current totals the page converts a
+            unit switch at and their age in seconds (limits.py facts_age(),
+            None without published totals).
         """
         module = limits_module(self.scripts.skills)
-        held, why = module.read(self.council)
-        return {"limits": held, "why": why, "target": live_target(self.scripts.skills, self.council), "profiles": profiles(module),
-                "metrics": list(module.METRICS), "levels": list(module.LEVELS)}
+        totals = self.limit_totals(module)
+        held, why, unverified = module.viewed(self.council, totals)
+        return {"limits": held, "why": why, "unverified": unverified, "target": live_target(self.scripts.skills, self.council),
+                "profiles": profiles(module), "metrics": list(module.METRICS), "levels": list(module.LEVELS),
+                "units": {metric: list(units) for metric, units in module.UNITS.items()}, "totals": totals,
+                "totals_age": module.facts_age(self.council, time.time())}
 
-    def limits_items(self, module: ModuleType, value: dict) -> list[dict]:
-        held, _ = module.read(self.council)
+    def limits_items(self, module: ModuleType, value: dict, totals: dict) -> list[dict]:
+        held, _ = module.read(self.council, totals, False)
         return [signing.limits_item(value)] if loosened(module, value, held) else []
 
     def sign_limits(self, body: bytes) -> dict:
@@ -117,7 +144,8 @@ class Limiting:
         payload = decode(body)
         expect(payload, ("limits",))
         module = limits_module(self.scripts.skills)
-        return self.challenge_for(self.limits_items(module, checked(module, payload["limits"])))
+        totals = self.limit_totals(module)
+        return self.challenge_for(self.limits_items(module, checked(module, payload["limits"], totals), totals))
 
     def save_limits(self, body: bytes) -> dict:
         """Args:
@@ -135,9 +163,10 @@ class Limiting:
         payload = decode(body)
         expect(payload, ("limits", "proof"))
         module = limits_module(self.scripts.skills)
-        value = checked(module, payload["limits"])
+        totals = self.limit_totals(module)
+        value = checked(module, payload["limits"], totals)
         with SAVING:
-            for item in self.limits_items(module, value):
+            for item in self.limits_items(module, value, totals):
                 self.operator_proven(payload["proof"], item)
             self.council.mkdir(parents=True, exist_ok=True)
             module.nofollow.replace(self.council, self.council / module.NAME, json.dumps(value, indent=1, sort_keys=True) + "\n", FILE_MODE)

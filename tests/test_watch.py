@@ -62,6 +62,7 @@ LISTING = (
     "dddddddddddd <none> <none>\n"
 )
 REMOVED = [LISTED, ["rmi", "aaaaaaaaaaaa"], ["rmi", "dddddddddddd"]]
+PROBE = ["compose", "-p", "stack-a", "exec", "-T", "infinito", "test", "-S", "/var/run/docker.sock"]
 LEFTOVER_IDS = {"aaaaaaaaaaaa", "dddddddddddd"}
 FORBIDDEN = (["image", "prune"], ["images", "prune"], ["system", "prune"], ["image", "rm"], ["image", "remove"])
 GUARDED = (
@@ -111,8 +112,10 @@ def listed(name):
     return (base / name).exists() and args[1] in (base / name).read_text(encoding="utf-8").split()
 
 
-if args[:1] == ["images"]:
-    if not (base / "images.txt").exists():
+if args[-3:-1] == ["test", "-S"]:
+    sys.exit(1 if (base / "no-socket.txt").exists() else 0)
+elif args[:1] == ["images"]:
+    if not (base / "images.txt").exists() or (base / "no-socket.txt").exists():
         sys.exit("Cannot connect to the Docker daemon")
     sys.stdout.write((base / "images.txt").read_text(encoding="utf-8"))
 elif args[:1] == ["rmi"] and listed("in-use.txt"):
@@ -848,6 +851,7 @@ class TestWatchCommands(unittest.TestCase):
         self.base = Path(self.tmp.name)
         self.root = self.base / "council"
         self.config = self.base / "config.json"
+        self.enterContext(mock.patch.dict(os.environ, {"AGENTS_COUNCIL_ROOT": str(self.root), "AGENTS_COUNCIL_CONFIG": str(self.config)}))
         self.cache = self.base / "cache"
         self.cache.mkdir()
         self.cfg = {
@@ -1131,6 +1135,30 @@ class TestWatchCommands(unittest.TestCase):
             "cat <<EOF\n$(make test)\nEOF",
         ):
             self.assertEqual(self._run("block", stdin=self._bash(command)).returncode, 2, command)
+
+    def test_admit_under_a_disk_stop_in_gb_free_admits_above_it_and_refuses_below_it(self):
+        watch = _load()
+        watch.ROOT = self.root
+        self.root.mkdir()
+        percent = {"lower": 50, "upper": 70, "stop": 80, "mayday": 95}
+        stop_gb = {"lower": 50, "upper": 80, "stop": {"value": 20, "unit": "GB"}, "mayday": {"value": 5, "unit": "GB"}}
+        (self.root / "limits.json").write_text(json.dumps({**dict.fromkeys(("cpu", "ram", "swap"), percent), "psi": percent, "disk": stop_gb}), encoding="utf-8")
+        totals = {"cpu": 16, "ram": 64.0, "swap": 8.0, "disk": 1000.0}
+        args = mock.Mock(kind="test", need_gb=0, command=["true"])
+        verdicts = {}
+        with mock.patch.object(watch.limit_file, "totals", return_value=totals), \
+                mock.patch.object(watch, "admit_sample", return_value=(1.0, 1.0, CALM)), \
+                mock.patch.object(watch, "loaded", return_value=mock.Mock(admit=mock.Mock(return_value=None))):
+            cfg, why = watch.with_limits(self.cfg)
+            self.assertIsNone(why)
+            self.assertEqual(cfg["thresholds_gb"]["stop"], 20)
+            for free in (25.0, 15.0):
+                out = io.StringIO()
+                with mock.patch.object(watch, "disk", return_value=(free, 1000.0)), contextlib.redirect_stdout(out):
+                    verdicts[free] = (watch.cmd_admit(cfg, args), out.getvalue())
+        self.assertEqual(verdicts[25.0][0], 0, verdicts[25.0][1])
+        self.assertEqual(verdicts[15.0][0], 3, verdicts[15.0][1])
+        self.assertIn("floor 20 GB", verdicts[15.0][1])
 
     def test_admit_keeps_the_stop_floor(self):
         self.cfg["thresholds_gb"] = {"warn": 0, "stop": 0, "critical": 0}
@@ -1880,7 +1908,7 @@ class TestImagePrune(unittest.TestCase):
         results = self._cleanup(worktree=live, stacks=f"printf '%s\\t%s\\n' {tree} stack-a")
         prefix = ["compose", "-p", "stack-a", "exec", "-T", "infinito", "docker"]
         builder = [*prefix, "builder", "prune", "-f", "--filter", "until=24h"]
-        self.assertEqual(self._calls(), [*([*prefix, *call] for call in REMOVED), builder])
+        self.assertEqual(self._calls(), [PROBE, *([*prefix, *call] for call in REMOVED), PROBE, builder])
         self.assertEqual(results, [
             *(f"ok: {shlex.join(['docker', *prefix, *call])}" for call in REMOVED), f"ok: {shlex.join(['docker', *builder])}",
         ])
@@ -1893,12 +1921,25 @@ class TestImagePrune(unittest.TestCase):
         inner = ["docker", "compose", "-p", "{project}", "exec", "-T", "infinito", "sh", "-c", "docker rmi abc"]
         results = self._cleanup(worktree=[live, inner], stacks=f"printf '%s\\t%s\\n' {tree} stack-a")
         prefix = ["compose", "-p", "stack-a", "exec", "-T", "infinito", "docker"]
-        self.assertEqual(self._calls(), [[*prefix, *call] for call in REMOVED])
+        self.assertEqual(self._calls(), [PROBE, *([*prefix, *call] for call in REMOVED)])
         self.assertEqual(results, [
             f"ok: {shlex.join(['docker', *prefix, *LISTED])}", f"ok: {shlex.join(['docker', *prefix, *REMOVED[1]])}",
             f"ok: {shlex.join(['docker', *prefix, *REMOVED[2]])}",
             f"refused ({self.watch.REFUSALS['nested']}): {shlex.join([arg.format(project='stack-a') for arg in inner])}",
         ])
+
+    def test_a_stack_without_an_inner_docker_socket_is_skipped_not_failed(self):
+        tree = self.base / "tree"
+        tree.mkdir()
+        (tree / "Makefile").write_text("", encoding="utf-8")
+        (self.base / "no-socket.txt").write_text("", encoding="utf-8")
+        exec_prefix = ["docker", "compose", "-p", "{project}", "exec", "-T", "infinito", "docker"]
+        live = [[*exec_prefix, "image", "prune", "-f"], [*exec_prefix, "builder", "prune", "-f"]]
+        results = self._cleanup(worktree=live, stacks=f"printf '%s\\t%s\\n' {tree} stack-a")
+        shown = [shlex.join([arg.format(project="stack-a") for arg in argv]) for argv in live]
+        self.assertEqual(results, [self.watch.SKIPPED_LINE + text for text in shown])
+        self.assertEqual(self._calls(), [PROBE, PROBE])
+        self.assertEqual(self.watch.cleanup_failures(results), [])
 
     def test_the_live_cleanup_entries_prune_leftovers_and_run_the_others_unchanged(self):
         repo = self.base / "repo"

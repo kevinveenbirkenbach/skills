@@ -9,6 +9,9 @@
         nothing without one.
 
 Returns:
+    tree_review, bound_review, commit_tree_review: (diff, sealed, files) of
+        tree_diff, bound_diff and commit_tree_diff, files as collected()
+        returns it.
     review_diff, tree_diff, bound_diff, commit_tree_diff: (diff, sealed).
         diff is the review
         diff of requirement 003 of the staged tree against HEAD (git diff
@@ -88,9 +91,14 @@ WITHHELD = hub_limits.WITHHELD
 MASKED = hub_limits.MASKED
 MASK = hub_limits.MASK
 SEALED_LIMIT = hub_limits.SEALED_LIMIT
+FILES_LIMIT = hub_limits.FILES_LIMIT
 BLOB_LIMIT = 2 << 20
 BINARY_PROBE = 8000
 CONTEXT = 3
+VALUE_FLOOR = 6
+VALUE_SEPARATOR = re.compile(r"[=:]")
+VALUE_QUOTES = "\"'` \t"
+VALUE_QUOTED = re.compile(r'"([^"]*)"|\'([^\']*)\'|`([^`]*)`')
 GIT_TIMEOUT = 30
 GITLINK = "160000"
 SECRET_CWE = re.compile(r"CWE-(?:259|321|540|798)\b")
@@ -277,10 +285,15 @@ def binding(cwd: Path) -> str:
 
 
 def bound_diff(cwd: Path, pinned: str, rules: Path | None) -> tuple[list[dict], dict[str, str]]:
+    diff, sealed, _ = bound_review(cwd, pinned, rules)
+    return diff, sealed
+
+
+def bound_review(cwd: Path, pinned: str, rules: Path | None) -> tuple[list[dict], dict[str, str], dict[str, dict]]:
     index = staged(toplevel(cwd))
     if hashlib.sha256(index).hexdigest() != pinned:
         raise DiffError("the staged tree changed while its preview was read")
-    return built(cwd, sides(cwd, None, index), rules)
+    return collected(cwd, sides(cwd, None, index), rules)
 
 
 def sides(cwd: Path, tree: str | None, index: bytes | None, parents: list[str] | None = None) -> tuple[dict, dict, dict[str, bytes | None]]:
@@ -529,12 +542,21 @@ def tree_diff(cwd: Path, tree: str, rules: Path | None) -> tuple[list[dict], dic
     return built(cwd, sides(cwd, tree, None), rules)
 
 
+def tree_review(cwd: Path, tree: str, rules: Path | None) -> tuple[list[dict], dict[str, str], dict[str, dict]]:
+    return collected(cwd, sides(cwd, tree, None), rules)
+
+
 def commit_tree_diff(cwd: Path, tree: str, parents: list[str], rules: Path | None) -> tuple[list[dict], dict[str, str]]:
+    diff, sealed, _ = commit_tree_review(cwd, tree, parents, rules)
+    return diff, sealed
+
+
+def commit_tree_review(cwd: Path, tree: str, parents: list[str], rules: Path | None) -> tuple[list[dict], dict[str, str], dict[str, dict]]:
     ids = [tree, *parents]
     kinds = git(toplevel(cwd), ["cat-file", "--batch-check=%(objecttype)"], "".join(f"{oid}\n" for oid in ids).encode()).decode("ascii").split("\n")[:-1]
     if kinds != ["tree", *["commit"] * len(parents)]:
         raise DiffError("git commit-tree names a tree that is no tree or a parent that is no commit here")
-    return built(cwd, sides(cwd, tree, None, parents), rules)
+    return collected(cwd, sides(cwd, tree, None, parents), rules)
 
 
 def head_of(cwd: Path) -> str:
@@ -593,7 +615,114 @@ def encoded_size(text: str) -> int:
     return len(json.dumps(text, ensure_ascii=False).encode("utf-8"))
 
 
+def secret_values(line: str, spans: list[tuple[int, int]]) -> set[str]:
+    """Returns:
+        Per merged span of line: its text, the contents of every quoted
+        string in it and, for a key=value or key: value match, the text
+        after the first separator without quotes; each at least VALUE_FLOOR
+        characters long, so a one-letter value never blanks a whole file.
+    """
+    found: set[str] = set()
+    for piece in (line[begin:end] for begin, end in merged(spans)):
+        found |= {piece.strip(), VALUE_SEPARATOR.split(piece, maxsplit=1)[-1].strip().strip(VALUE_QUOTES)}
+        found |= {quoted for groups in VALUE_QUOTED.findall(piece) for quoted in groups}
+    return {value for value in found if len(value) >= VALUE_FLOOR}
+
+
+def values_index(values: set[str]) -> tuple[frozenset[str], dict[str, list[int]], frozenset[str]]:
+    """Returns:
+        (values, lengths, prefixes), built once for a whole file pair: the
+        distinct value lengths, longest first, under each first VALUE_FLOOR
+        characters, and those prefixes.
+
+    A regex alternation or a startswith() per value is no index here: both
+    try every value at each position, 10 s for 5000 values sharing a prefix
+    over 175 KB; a set lookup per distinct length is not.
+    """
+    lengths: dict[str, set[int]] = {}
+    for value in values:
+        lengths.setdefault(value[:VALUE_FLOOR], set()).add(len(value))
+    return frozenset(values), {prefix: sorted(found, reverse=True) for prefix, found in lengths.items()}, frozenset(lengths)
+
+
+def value_spans(line: str, index: tuple[frozenset[str], dict[str, list[int]], frozenset[str]]) -> list[tuple[int, int]]:
+    """Returns:
+        The span of the longest value of values_index() starting at each
+        position of line, overlapping ones included.
+    """
+    values, lengths, prefixes = index
+    found: list[tuple[int, int]] = []
+    for at in range(len(line) - VALUE_FLOOR + 1):
+        prefix = line[at:at + VALUE_FLOOR]
+        if prefix in prefixes:
+            size = next((size for size in lengths[prefix] if line[at:at + size] in values), 0)
+            if size:
+                found.append((at, at + size))
+    return found
+
+
+def masked_texts(texts: list[str | None], patterns: Patterns) -> list[str | None]:
+    """Args:
+        texts: the old and the new whole text, None for a missing side.
+
+    Returns:
+        Each text with every line whose text some side covers by a secret
+        span masked: partly by those spans when every occurrence of that
+        line text on both sides carries the same spans, else whole; and
+        every occurrence anywhere in either text of a secret_values() of
+        either side masked, so no secret of one place or one side ships in
+        clear at another.
+    """
+    sides = [None if text is None else list(zip(text_lines(text), hit_spans(text, patterns), strict=True)) for text in texts]
+    pairs = [pair for side in sides if side is not None for pair in side]
+    seen: dict[str, set[tuple[tuple[int, int], ...]]] = {}
+    for line, spans in pairs:
+        seen.setdefault(line, set()).add(tuple(merged(spans)))
+    covered = {line: kinds for line, kinds in seen.items() if any(kinds)}
+    values = values_index({value for line, spans in pairs if spans for value in secret_values(line, spans)})
+
+    def shown(line: str) -> str:
+        kinds = covered.get(line, set())
+        if len(kinds) > 1:
+            return MASK
+        spans = [*(span for kind in kinds for span in kind), *value_spans(line, values)]
+        return masked(line, spans) if spans else line
+
+    return [None if side is None else "\n".join(shown(line) for line, _ in side) for side in sides]
+
+
+def whole(found: dict, pair: tuple[tuple[str, str] | None, tuple[str, str] | None], contents: dict[str, bytes | None], rules: Rules | None) -> dict | None:
+    """Args:
+        found: the diff entry of the path, without its patch.
+        pair: the path's old and new side, None where it does not exist.
+
+    Returns:
+        {"old", "new"}: the whole text of each side masked by
+        masked_texts(), at least as far as its patch; None for a
+        side that does not exist. None for a binary or withheld file, a
+        gitlink, a side over BLOB_LIMIT or one sandbox_paths denies.
+    """
+    if found["status"] == "B" or found["note"] == WITHHELD or not any_pattern(rules) or any(side is not None and side[0] == GITLINK for side in pair):
+        return None
+    texts = [None if side is None else contents.get(side[1]) for side in pair]
+    if any(side is not None and text is None for side, text in zip(pair, texts, strict=True)):
+        return None
+    patterns = rule_patterns(found["path"], rules)
+    old, new = masked_texts([None if text is None else text.decode("utf-8", "replace") for text in texts], patterns)
+    return {"old": old, "new": new}
+
+
 def built(cwd: Path, found_sides: tuple[dict, dict, dict[str, bytes | None]], rules: Path | None) -> tuple[list[dict], dict[str, str]]:
+    diff, sealed, _ = collected(cwd, found_sides, rules)
+    return diff, sealed
+
+
+def collected(cwd: Path, found_sides: tuple[dict, dict, dict[str, bytes | None]], rules: Path | None) -> tuple[list[dict], dict[str, str], dict[str, dict]]:
+    """Returns:
+        (diff, sealed, files) as built() gives diff and sealed; files maps
+        each path whose whole() is not None to it while their JSON-encoded
+        text stays within FILES_LIMIT bytes.
+    """
     old, new, contents = found_sides
     changed = sorted(path for path in {*old, *new} if old.get(path) != new.get(path))
     if len(changed) > FILE_CAP:
@@ -603,8 +732,14 @@ def built(cwd: Path, found_sides: tuple[dict, dict, dict[str, bytes | None]], ru
     fetched(cwd, old, new, changed, contents)
     secrets = secret_rules(rules)
     diff, sealed, spent, kept, full = [], {}, 0, 0, False
+    files, filled = {}, 0
     for path in changed:
         found, lines, clear = path_entry(path, old.get(path), new.get(path), contents, secrets)
+        texts = whole(found, (old.get(path), new.get(path)), contents, secrets)
+        size = 0 if texts is None else sum(encoded_size(text) for text in texts.values() if text is not None)
+        if texts is not None and filled + size <= FILES_LIMIT:
+            files[found["path"]] = texts
+            filled += size
         patch = "\n".join(lines)
         size = encoded_size(patch)
         full = full or spent + size > DIFF_LIMIT
@@ -616,7 +751,7 @@ def built(cwd: Path, found_sides: tuple[dict, dict, dict[str, bytes | None]], ru
         if clear is not None and kept + encoded_size("\n".join(clear)) <= SEALED_LIMIT:
             sealed[found["path"]] = "\n".join(clear)
             kept += encoded_size(sealed[found["path"]])
-    return diff, sealed
+    return diff, sealed, files
 
 
 def names_commit(command: str) -> bool:

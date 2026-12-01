@@ -22,9 +22,10 @@
    * @param {string[]} texts the earlier texts, newest first.
    * @param {string} label the accessible name of the chip group.
    * @returns {Node|null} the texts as chips: a press puts its text into the field, which stays editable; null without
-   * texts.
+   * texts. The field counts as clouded either way, so historyBind() adds no cloud of its own next to these chips.
    */
   function presetChips(field, texts, label) {
+    answerBook.clouded.add(field);
     if (!texts.length) {
       return null;
     }
@@ -38,7 +39,7 @@
     }));
   }
 
-  const reasonChips = (field) => presetChips(field, state.reasons, "Recent reasons");
+  const reasonChips = (field) => presetChips(field, state.reasons.map((reason) => reason.text), "Recent reasons");
   const NO_RECIPIENT = "Pick the agent to tell: a post or call needs a recipient";
   const NO_AGENT = "No agent to tell: the item names no recipient; pick one under Deny via …";
   let whyOffCount = 0;
@@ -84,12 +85,12 @@
         h("span", {}, h("strong", {}, CLASSES[id]), small));
     });
     recipient.addEventListener("change", paintDeny);
-    const reason = h("textarea", {class: "field", maxlength: DENY_REASON, rows: 3, placeholder: "e.g. make the gate green first", "data-skills": item.repo || ""});
+    const reason = h("textarea", {class: "field", maxlength: DENY_REASON, rows: 3, placeholder: "e.g. make the gate green first", "data-skills": item.repo || "", "data-history": "deny"});
     reason.value = lineNotes(keyOf(item)).slice(0, DENY_REASON);
     confirm.addEventListener("click", () => {
       const channel = picked().value;
       closeSheet();
-      denyNow(item, channel, reason.value, recipient.value);
+      denyNow(item, channel, mentionWire(reason), recipient.value);
     });
     paintDeny();
     openSheet("Deny", [
@@ -124,11 +125,11 @@
    * @param {Function} answer sends the label it is given.
    */
   function declineSheet(item, no, answer) {
-    const words = h("textarea", {class: "field", rows: 4, maxlength: OTHER_LIMIT, "aria-label": "Comment", "data-skills": ""});
+    const words = h("textarea", {class: "field", rows: 4, maxlength: OTHER_LIMIT, "aria-label": "Comment", "data-skills": "", "data-history": "deny"});
     const confirm = h("button", {type: "button", class: "btn danger"}, icon("bi-x-lg"), revealed(no));
     confirm.addEventListener("click", () => {
       closeSheet();
-      answer(Answers.declined(no, words.value, OTHER_LIMIT));
+      answer(Answers.declined(no, mentionWire(words), OTHER_LIMIT));
     });
     openSheet(`${revealed(no)}: ${short(item.title)}`, [h("p", {class: "muted"}, `Optional: what to do instead; it goes with the answer ${revealed(no)} on one line.`), reasonChips(words), words,
       h("div", {class: "actions"}, h("span", {class: "spacer"}), btn("Cancel", "btn ghost", closeSheet), confirm)], false);

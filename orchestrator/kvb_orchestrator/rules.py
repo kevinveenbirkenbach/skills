@@ -11,6 +11,8 @@ from .signed import ask_signed, passkey, review_signed, signing, verifier
 
 RULE_KINDS = ("ask", "review", "decision")
 RULE_INPUT = ("kind", "tool", "pattern", "scope", "expires")
+DRAFT_OPTIONS = ("agents", signing.SYNTAX)
+SYNTAXES = ("glob", signing.REGEX)
 EVERY_AGENT = [signing.ALL_AGENTS]
 OFFER_LIMIT = 1000
 
@@ -76,6 +78,28 @@ def rule_texts(raw: dict, kind_name: str) -> tuple[str, str, str]:
     return tool_name, pattern, scope
 
 
+def with_syntax(fields: dict, syntax: object) -> dict:
+    """Args:
+        fields: the checked fields of rule_fields().
+        syntax: glob, or regex for an ask rule whose pattern
+            signing.regex_problem() accepts.
+
+    Returns:
+        fields, with syntax regex for a regex rule only, so a glob rule keeps
+        the shape of every rule signed before.
+    """
+    if syntax not in SYNTAXES:
+        raise ToolError(f"syntax must be one of {', '.join(SYNTAXES)}")
+    if syntax == "glob":
+        return fields
+    if fields["kind"] != "ask":
+        raise ToolError("only an ask rule takes a regex")
+    problem = signing.regex_problem(fields["pattern"])
+    if problem:
+        raise ToolError(f"regex refused: {problem}")
+    return {**fields, signing.SYNTAX: signing.REGEX}
+
+
 def target_of(kind_name: str, agents: object) -> list[str]:
     """Returns:
         agents, once signing.agents_problem() accepts it and a review rule
@@ -102,7 +126,7 @@ def signed_fields(rule: object, now: float) -> dict:
     fields = rule_fields({**{name: rule[name] for name in ("tool", "pattern", "scope", "expires")}, "kind": rule["kinds"][0]}, agents, now)
     if fields["tool"] != rule["tool"]:
         raise ToolError("tool must not carry surrounding blanks")
-    return fields
+    return with_syntax(fields, rule[signing.SYNTAX]) if signing.SYNTAX in rule else fields
 
 
 class Offers:
@@ -133,6 +157,8 @@ class Offers:
 class Rules:
     def rule_offer(self, fields: dict) -> dict:
         rule = signing.targeted(signing.rule_payload(self.rules.fresh(), [fields["kind"]], fields["tool"], fields["pattern"], fields["scope"], fields["expires"]), fields["agents"])
+        if signing.SYNTAX in fields:
+            rule = signing.regex_rule(rule)
         visible(rule)
         self.offers.offer(rule["id"], time.time())
         return {"payload": rule, "challenge": signing.challenge(rule), "credentials": [key["id"] for key in self.keys()]}
@@ -161,11 +187,11 @@ class Rules:
     def known_agents(self, agents: list[str]) -> None:
         """Raises:
             ToolError unless agents is EVERY_AGENT or every session in it is
-            one the Agent Orchestrator knows.
+            one the Orchestrator knows.
         """
         unknown = sorted(set(agents) - self.office_sessions(read_claims(self.council))) if agents != EVERY_AGENT else []
         if unknown:
-            raise ToolError(f"agents must be sessions the Agent Orchestrator knows: {', '.join(unknown)[:200]}")
+            raise ToolError(f"agents must be sessions the Orchestrator knows: {', '.join(unknown)[:200]}")
 
     def proven_rule(self, rule: dict, assertion: object) -> dict:
         """Args:
@@ -188,18 +214,19 @@ class Rules:
     def draft_fields(self, body: bytes) -> dict:
         """Args:
             body: the rules form's draft: RULE_INPUT, with agents when it
-                applies to one agent or group only.
+                applies to one agent or group only, and syntax, glob or
+                regex, when it names one; without, the pattern is a glob.
 
         Returns:
-            The checked fields of rule_fields() for agents the Agent
-            Orchestrator knows.
+            The checked fields of rule_fields() for agents the
+            Orchestrator knows, through with_syntax().
         """
         payload = decode(body)
-        targeted = "agents" in payload
-        expect(payload, (*RULE_INPUT, "agents") if targeted else RULE_INPUT)
-        fields = rule_fields(payload, payload["agents"] if targeted else EVERY_AGENT, time.time())
+        named = [name for name in DRAFT_OPTIONS if isinstance(payload, dict) and name in payload]
+        expect(payload, (*RULE_INPUT, *named))
+        fields = rule_fields(payload, payload["agents"] if "agents" in named else EVERY_AGENT, time.time())
         self.known_agents(fields["agents"])
-        return fields
+        return with_syntax(fields, payload[signing.SYNTAX]) if signing.SYNTAX in named else fields
 
     def sign_rule(self, body: bytes) -> dict:
         return {**self.rule_offer(self.draft_fields(body)), "sign": True}

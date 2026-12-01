@@ -27,7 +27,8 @@ const sandbox = {
   h: () => ({value: "", addEventListener: () => {}, focus: () => {}}),
   icon: () => null,
   btn: () => null,
-  reasonChips: () => null,
+  answerCloud: () => null,
+  state: {reasons: []},
   closeSheet: () => {},
   feedbackOf: () => "",
   sheets: [],
@@ -36,6 +37,7 @@ const sandbox = {
   out: {},
 };
 sandbox.openSheet = (title) => sandbox.sheets.push(title);
+sandbox.rejectSheet = (card, how) => sandbox.openSheet(how.title);
 sandbox.drawMatch = () => {
   sandbox.draws += 1;
 };

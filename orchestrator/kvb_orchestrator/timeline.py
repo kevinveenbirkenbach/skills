@@ -9,6 +9,7 @@ from .crons import cron_event
 from .errors import Missing, ToolError
 from .events import event, event_filters, wanted
 from .fields import instant, single, whole
+from .github import GITHUB, events_served
 from .jobs import row_blocked
 from .names import Directory
 from .receipts import read_of
@@ -92,6 +93,7 @@ class Timeline:
         rows += [change for change in self.watch.listed() if begin <= change["ts"] <= end]
         rows += [cron_event(cron, directory) for cron in self.schedules(claims, now) if cron["created"] <= end and (cron["active"] or cron["created"] >= begin)]
         rows += [row for row in self.log.listed() if begin <= row["ts"] <= end]
+        rows += [event(row) for row in events_served(self.kept / GITHUB, (begin, end))]
         rows += directory.renames(begin, end)
         return sorted(rows, key=lambda row: (row["ts"], row["id"]))
 

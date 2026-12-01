@@ -26,6 +26,7 @@ from .errors import Conflict, Missing, ToolError
 from .fields import decode, expect, field, visible
 from .firewall import settings_request
 from .gating import gate_request
+from .githubacting import github_request
 from .offices import office_request
 from .prunes import prune_request
 from .queueing import queue_request
@@ -42,6 +43,7 @@ from .signed import (
     signing,
     verifier,
 )
+from .sourceediting import source_request
 from .tasking import task_request
 from .triage import DISMISS_VERB, dismiss_entry, dismiss_request
 
@@ -361,6 +363,10 @@ class Approving:
             signed = self.gate_changes(raw)
         elif queue_request(raw):
             signed = self.queue_changes(raw)
+        elif github_request(raw):
+            signed = self.github_changes(raw)
+        elif source_request(raw):
+            signed = self.source_changes(raw)
         elif schedule_request(raw):
             signed = self.schedule_changes(raw)
         elif prune_request(raw):

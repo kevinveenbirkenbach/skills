@@ -18,6 +18,54 @@
   }
 
   /**
+   * @param {Object} draft an open comment draft: key, text, start and end, its caret, and picks, the mentions picked
+   * into it as [{shown, wire}].
+   * @param {HTMLTextAreaElement} words the draft's field.
+   */
+  const holdDraft = (draft, words) => Object.assign(draft, {text: words.value, start: words.selectionStart, end: words.selectionEnd, picks: mentionPicksOf(words)});
+
+  /**
+   * @param {Object} draft an open comment draft as holdDraft() keeps it.
+   * @param {Object} attrs the attributes of the field besides data-draft.
+   * @returns {HTMLTextAreaElement} the draft's field with its text and mentions; typing, a caret move and a preset chip
+   * flow back into the draft, so a redraw builds the same field again.
+   */
+  function draftWords(draft, attrs) {
+    const words = h("textarea", {...attrs, "data-draft": draft.key, "data-history": "comment"});
+    words.value = draft.text;
+    draft.picks.forEach((pick) => mentionKeep(words, pick.shown, pick.wire));
+    ["input", "keyup", "pointerup", "select", "focus"].forEach((name) => words.addEventListener(name, () => holdDraft(draft, words)));
+    return words;
+  }
+
+  /**
+   * @param {HTMLElement} root the element swap() rebuilds.
+   * @param {Function} swap replaces root's children.
+   * @param {Object} view the owner of the drafts: drafts, a Map of draft key to draft, and typing, the key of a draft
+   * whose new field asks for the focus, or null.
+   * The draft field focused before swap(), else the one view.typing names, gets the focus and its caret back in the
+   * rebuilt field; view.typing is spent either way.
+   */
+  function keepDrafts(root, swap, view) {
+    const active = document.activeElement;
+    const typed = active && active.tagName === "TEXTAREA" && active.dataset.draft && root.contains(active) ? view.drafts.get(active.dataset.draft) : undefined;
+    if (typed) {
+      holdDraft(typed, active);
+    }
+    const held = typed ? typed.key : view.typing;
+    view.typing = null;
+    swap();
+    const draft = held ? view.drafts.get(held) : undefined;
+    const again = draft ? [...root.querySelectorAll("textarea[data-draft]")].find((node) => node.dataset.draft === held) : undefined;
+    if (again) {
+      const [start, end] = [draft.start, draft.end];
+      again.focus({preventScroll: true});
+      again.setSelectionRange(start, end);
+      holdDraft(draft, again);
+    }
+  }
+
+  /**
    * @param {HTMLElement} root the element draw() rebuilds.
    * @param {Function} draw replaces root's children; an element scrolled inside a row with data-item gets its offsets back when draw() rebuilds it in the same row as the same nth element of its tag and class, so stars that Panels.decorate adds later do not shift it.
    */
@@ -40,8 +88,8 @@
 
   /**
    * @param {Object} item a decision, a decision row, a decision card or a permission ask: id, options [{label, description, preview}], recommended (labels joined by PICKED), multi.
-   * @param {Object} how pick: called with the answer, one label, the toggled labels in option order joined by PICKED, or the trimmed Other text, and true for the Other text only; other: the Other field's placeholder; toggled: the Set of toggled labels of a multi decision, kept by the caller across redraws; chosen: the answer given so far, "" for none; locked: whether the dialog takes no answer; hint: what an answer does, shown in the titles; group: an extra class of the option list.
-   * @returns {HTMLElement} the dialog an AskUserQuestion shows: numbered options with their description, the recommended ones tagged, a free-text Other row, Send for a multi decision, and a preview pane beside them once an option has one. The keys 1 to n pick or toggle an option, n + 1 focuses Other.
+   * @param {Object} how pick: called with the answer, one label, the toggled labels in option order joined by PICKED, or the trimmed Other text, and true for the Other text only; other: the Other field's placeholder; toggled: the Set of toggled labels of a multi decision, kept by the caller across redraws; toggle: null for a multi decision that sends its toggled options with its own Send, else the caller's Accept sends them, the dialog shows no Send and calls toggle after each toggle; chosen: the answer given so far, "" for none; locked: whether the dialog takes no answer; hint: what an answer does, shown in the titles; group: an extra class of the option list.
+   * @returns {HTMLElement} the dialog an AskUserQuestion shows: numbered options with their description, the recommended ones tagged, a free-text Other row with its green Send, Send for a multi decision without toggle, and a preview pane beside them once an option has one. The keys 1 to n pick or toggle an option, n + 1 focuses Other.
    */
   function choiceDialog(item, how) {
     const recommended = item.recommended ? item.recommended.split(PICKED) : [];
@@ -52,7 +100,7 @@
         pane.textContent = revealedLines(option.preview || "");
       }
     };
-    const send = item.multi ? h("button", {type: "button", class: "btn small primary choice-send", disabled: how.locked || !how.toggled.size, ...named("Send", revealed(`Send the toggled options: ${how.hint}`))}, icon("bi-check2-square"), "Send") : null;
+    const send = item.multi && !how.toggle ? h("button", {type: "button", class: "btn small primary choice-send", disabled: how.locked || !how.toggled.size, ...named("Send", revealed(`Send the toggled options: ${how.hint}`))}, icon("bi-check2-square"), "Send") : null;
     const buttons = item.options.map((option) => {
       const marked = recommended.includes(option.label);
       const button = h("button", {
@@ -65,7 +113,11 @@
           }
           how.toggled.has(option.label) ? how.toggled.delete(option.label) : how.toggled.add(option.label);
           button.setAttribute("aria-pressed", String(how.toggled.has(option.label)));
-          send.disabled = !how.toggled.size;
+          if (send) {
+            send.disabled = !how.toggled.size;
+          } else {
+            how.toggle(how.toggled);
+          }
         }, focus: () => show(option), mouseenter: () => show(option)},
       }, h("strong", {}, revealed(option.label)), marked && !option.label.includes("(Recommended)") ? h("em", {class: "option-tag"}, "Recommended") : null,
       option.description ? h("span", {}, revealed(option.description)) : null);
@@ -75,14 +127,14 @@
       send.addEventListener("click", () => how.pick(item.options.filter((option) => how.toggled.has(option.label)).map((option) => option.label).join(PICKED), false));
     }
     const typed = chosen.length === 1 && !item.options.some((option) => option.label === chosen[0]) ? chosen[0] : null;
-    const input = h("input", {class: "field", type: "text", maxlength: OTHER_LIMIT, placeholder: how.other, "aria-label": `Other answer to ${item.id}`, value: typed || drafts.get(item.id) || null, disabled: how.locked, "data-skills": item.repo || ""});
+    const input = h("input", {class: "field", type: "text", maxlength: OTHER_LIMIT, placeholder: how.other, "aria-label": `Other answer to ${item.id}`, value: typed || drafts.get(item.id) || null, disabled: how.locked, "data-skills": item.repo || "", "data-history": "other-answer"});
     input.addEventListener("input", () => drafts.set(item.id, input.value));
     const other = h("form", {class: "option other"}, input,
-      h("button", {type: "submit", class: "btn small", disabled: how.locked, ...named("Send", revealed(`Send this text: ${how.hint}`))}, icon("bi-send"), "Send"));
+      h("button", {type: "submit", class: "btn small primary", disabled: how.locked, ...named("Send", revealed(`Send this text: ${how.hint}`))}, icon("bi-send"), "Send"));
     other.addEventListener("submit", (event) => {
       event.preventDefault();
       if (input.value.trim()) {
-        how.pick(input.value.trim(), true);
+        how.pick(mentionWire(input).trim(), true);
       }
     });
     const list = h("div", {class: `options dialog${how.group ? ` ${how.group}` : ""}`, role: "group", "aria-label": "Options", "data-multi": item.multi ? "" : null}, buttons, other, send);

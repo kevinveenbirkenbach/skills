@@ -3,9 +3,12 @@ from __future__ import annotations
 import base64
 import copy
 import fnmatch
+import functools
 import hashlib
 import json
 import re
+import re._constants
+import re._parser
 import unicodedata
 from pathlib import Path
 
@@ -31,6 +34,9 @@ HOLDER = re.compile(r"[^\x00-\x1f\x7f]{0,200}")
 OFFICE_ACTIONS = ("appoint", "takeover", "recall")
 OFFICE_KEYS = ("action", "office", "holder", "session", "work")
 TASK = re.compile(r"[a-z0-9][a-z0-9._-]{0,99}(?:/[a-z0-9][a-z0-9._-]{0,99}){0,7}")
+TASK_REF = re.compile(r"github:[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?/(?!\.\.?#)[A-Za-z0-9._-]{1,100}#[1-9][0-9]{0,9}|openproject:[1-9][0-9]{0,9}")
+REF_ADD = "--ref"
+REF_DROP = "--drop-ref"
 PRIO = re.compile(r"[1-9][0-9]{0,2}")
 FIBONACCI = ("1", "2", "3", "5", "8", "13", "21", "34", "55", "89")
 ESTIMATOR = "Operator"
@@ -62,6 +68,22 @@ RULE_KEYS = {"v", "kind", "id", "kinds", "tool", "pattern", "scope", "expires"}
 TARGET = "agents"
 ALL_AGENTS = "*"
 AGENT_LIMIT = 50
+SYNTAX = "syntax"
+REGEX = "regex"
+REGEX_LIMIT = 300
+REGEX_CACHE = 256
+REGEX_PARTS = re.compile(r"\\(?P<escaped>.)|(?P<group>\(\?(?:P=|\(|<?[=!]))|.", re.DOTALL)
+REFERENCES = "123456789"
+LOOKAROUNDS = ("(?=", "(?!", "(?<=", "(?<!")
+REPEATS = (re._constants.MAX_REPEAT, re._constants.MIN_REPEAT, re._constants.POSSESSIVE_REPEAT)
+CATEGORIES = {
+    re._constants.CATEGORY_DIGIT: str.isdigit,
+    re._constants.CATEGORY_NOT_DIGIT: lambda char: not char.isdigit(),
+    re._constants.CATEGORY_SPACE: str.isspace,
+    re._constants.CATEGORY_NOT_SPACE: lambda char: not char.isspace(),
+    re._constants.CATEGORY_WORD: lambda char: char.isalnum() or char == "_",
+    re._constants.CATEGORY_NOT_WORD: lambda char: not (char.isalnum() or char == "_"),
+}
 SETTINGS_FILE = "/.claude/settings.json"
 SETTINGS_KEYS = ("file", "base", "changes")
 SETTINGS_SECTIONS = ("permissions", "sandbox")
@@ -82,7 +104,23 @@ IGNORABLE = frozenset(code for start, end in DEFAULT_IGNORABLE for code in range
 EMOJI_TABLE = Path(__file__).with_name("emoji-variation.json")
 HEX_CODE = re.compile(r"[0-9A-F]{4,6}")
 PRESENTATION = (chr(0xFE0E), chr(0xFE0F))
-FREE_TEXT = ("command", "text", "reason", "question", "description", "preview")
+FREE_TEXT = ("command", "text", "reason", "question", "description", "preview", "body")
+GITHUB_KIND = "github"
+GITHUB_KEYS = ("kind", "action", "repo", "number", "target", "head", "body", "comments", "labels")
+GITHUB_ACTIONS = {"approve": ("pr",), "request_changes": ("pr",), "merge": ("pr",), "comment": ("pr", "issue"), "close": ("pr", "issue"), "reopen": ("pr", "issue"), "label_add": ("pr", "issue"), "label_remove": ("pr", "issue")}
+GITHUB_HEADED = ("approve", "request_changes", "merge")
+GITHUB_REVIEWS = ("approve", "request_changes")
+GITHUB_BODIED = ("request_changes", "comment")
+GITHUB_LABELLING = ("label_add", "label_remove")
+GITHUB_REPO = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?/(?!\.\.?\Z)[A-Za-z0-9._-]{1,100}")
+GITHUB_HEAD = re.compile(r"[0-9a-f]{40}")
+GITHUB_PATH = re.compile(r"(?![/.])(?!.*(?:^|/)\.\.(?:/|\Z))[^\x00-\x1f\x7f]{1,300}")
+GITHUB_LABEL = re.compile(r"(?!\.\.?\Z)(?=[^\x00-\x1f\x7f,/]*\S)[^\x00-\x1f\x7f,/]{1,50}")
+GITHUB_BODY_LIMIT = 20000
+GITHUB_COMMENTS_LIMIT = 50
+GITHUB_LABELS_LIMIT = 10
+GITHUB_NUMBER_LIMIT = 10**9
+GITHUB_LINE_LIMIT = 10**6
 BREAKS = "\t\n"
 DEPTH_LIMIT = 64
 WARNINGS = (
@@ -293,6 +331,8 @@ def board_flags(task: str, flags: list[str]) -> bool:
     if len(flags) != 2:
         return False
     flag, value = flags
+    if flag in (REF_ADD, REF_DROP):
+        return bool(TASK_REF.fullmatch(value))
     if flag == "--prio":
         return bool(PRIO.fullmatch(value))
     if flag == "--status":
@@ -308,10 +348,14 @@ def task_argv(task: object, argv: object) -> list[str]:
         argv: the rasci.py arguments, one of `set <task>` with exactly one
             of `--prio <1-999>`, `--unpin`, `--status <status>`,
             `--after <other>` or `--drop-after <other>` (other a register
-            slug outside operator/), `estimate <task> Operator --value <fib>
+            slug outside operator/), `--ref <ref>` or `--drop-ref <ref>`
+            (ref a TASK_REF to a PR, issue or work package, requirement
+            153), `estimate <task> Operator --value <fib>
             --complexity <fib>`, `estimate <task> Operator --value <fib>`
             (the operator's business value alone) or
-            `estimate <task> Operator --drop`.
+            `estimate <task> Operator --drop`, or `keep <task>`, which sets
+            the change time of an open task to now so it leaves the stale
+            count and a pending prune keeps it.
 
     Returns:
         argv, the hub and the runner check it the same way.
@@ -326,9 +370,9 @@ def task_argv(task: object, argv: object) -> list[str]:
     rest = argv[3:]
     valued = len(rest) in (2, 4) and rest[0] == "--value" and rest[1] in FIBONACCI
     estimated = valued and (len(rest) == 2 or (rest[2] == "--complexity" and rest[3] in FIBONACCI))
-    if (argv[:2] == ["set", task] and board_flags(task, argv[2:])) or (argv[:3] == ["estimate", task, ESTIMATOR] and (estimated or rest == ["--drop"])):
+    if argv == ["keep", task] or (argv[:2] == ["set", task] and board_flags(task, argv[2:])) or (argv[:3] == ["estimate", task, ESTIMATOR] and (estimated or rest == ["--drop"])):
         return argv
-    raise Refused("the argv is no task priority, status, dependency or WSJF estimate change of this task")
+    raise Refused("the argv is no task priority, status, dependency, keep or WSJF estimate change of this task")
 
 
 def gate_item(argv: list[str]) -> dict:
@@ -442,6 +486,108 @@ def schedule_argv(argv: object) -> list[str]:
     raise Refused("the argv is no schedules.py timer <unit> change or cron <file> <id> change of a foreign row")
 
 
+def github_item(action: str, repo: str, number: int, target: str, head: str, body: str, comments: list[dict], labels: list[str]) -> dict:
+    """Args:
+        action: one of GITHUB_ACTIONS.
+        repo: owner/name of the repository.
+        number: the PR or issue number.
+        target: pr or issue.
+        head: the PR head commit the card showed for GITHUB_HEADED, else "".
+        body: the review, comment or reply text, "" where the action takes none.
+        comments: the review comments {path, line, body} of GITHUB_REVIEWS,
+            line 0 for a comment on the whole file; [] for every other action.
+        labels: the labels of GITHUB_LABELLING, [] for every other action.
+
+    Returns:
+        The item the operator's passkey signs for one GitHub write.
+    """
+    return {"kind": GITHUB_KIND, "action": action, "repo": repo, "number": number, "target": target, "head": head, "body": body, "comments": comments, "labels": labels}
+
+
+def github_comment_problem(comment: object) -> str | None:
+    if not isinstance(comment, dict) or set(comment) != {"path", "line", "body"}:
+        return "a review comment holds exactly path, line and body"
+    path, line, body = comment["path"], comment["line"], comment["body"]
+    if not isinstance(path, str) or not GITHUB_PATH.fullmatch(path):
+        return "a review comment names a relative file path of 1 to 300 characters without .."
+    if isinstance(line, bool) or not isinstance(line, int) or not 0 <= line <= GITHUB_LINE_LIMIT:
+        return f"a review comment's line is a whole number from 0 (the whole file) to {GITHUB_LINE_LIMIT}"
+    if not isinstance(body, str) or not body.strip() or len(body) > GITHUB_BODY_LIMIT:
+        return f"a review comment's body is text of 1 to {GITHUB_BODY_LIMIT} characters"
+    return None
+
+
+def github_shape_problem(item: dict) -> str | None:
+    action, target, number, head = item["action"], item["target"], item["number"], item["head"]
+    if not isinstance(action, str) or action not in GITHUB_ACTIONS or target not in GITHUB_ACTIONS[action]:
+        return f"action must be one of {', '.join(GITHUB_ACTIONS)}, and approve, request_changes and merge take a pr"
+    if not isinstance(item["repo"], str) or not GITHUB_REPO.fullmatch(item["repo"]):
+        return "repo must be owner/name of a GitHub repository"
+    if isinstance(number, bool) or not isinstance(number, int) or not 1 <= number <= GITHUB_NUMBER_LIMIT:
+        return "number must be the whole number of the PR or issue"
+    headed = action in GITHUB_HEADED
+    if not isinstance(head, str) or (headed and not GITHUB_HEAD.fullmatch(head)) or (not headed and head):
+        return "head must be the 40-hex PR head the card showed for approve, request_changes and merge, else empty"
+    return None
+
+
+def github_text_problem(item: dict) -> str | None:
+    action, body, comments, labels = item["action"], item["body"], item["comments"], item["labels"]
+    if not isinstance(body, str) or len(body) > GITHUB_BODY_LIMIT:
+        return f"body must be text of at most {GITHUB_BODY_LIMIT} characters"
+    if action in GITHUB_BODIED and not body.strip():
+        return f"{action} needs a body"
+    if body and action not in (*GITHUB_REVIEWS, "comment"):
+        return f"{action} takes no body"
+    if not isinstance(comments, list) or len(comments) > GITHUB_COMMENTS_LIMIT or (comments and action not in GITHUB_REVIEWS):
+        return f"comments must list at most {GITHUB_COMMENTS_LIMIT} review comments, only on approve or request_changes"
+    problem = next(filter(None, map(github_comment_problem, comments)), None)
+    if problem:
+        return problem
+    shaped = isinstance(labels, list) and all(isinstance(label, str) and GITHUB_LABEL.fullmatch(label) for label in labels) and len(set(labels)) == len(labels)
+    if not shaped or (action in GITHUB_LABELLING) != bool(labels) or len(labels) > GITHUB_LABELS_LIMIT:
+        return f"labels must list 1 to {GITHUB_LABELS_LIMIT} distinct label names without a comma or a slash, neither . nor .., for label_add and label_remove, none for every other action"
+    return None
+
+
+def github_problem(item: object) -> str | None:
+    """Args:
+        item: a github_item() as the page or the hub relayed it.
+
+    Returns:
+        Why the item is malformed, or None; the hub and the host runner
+        check it the same way before either acts on it.
+    """
+    if not isinstance(item, dict) or set(item) != set(GITHUB_KEYS) or item.get("kind") != GITHUB_KIND:
+        return f"a GitHub action holds exactly {', '.join(GITHUB_KEYS)} with kind {GITHUB_KIND}"
+    return github_shape_problem(item) or github_text_problem(item) or encoding_problem(item, "github") or hidden_problem(item, "github")
+
+
+def encoding_problem(value: object, name: str) -> str | None:
+    """Returns:
+        Why the first text of value, an object's texts named by their keys,
+        is no UTF-8 text: a lone surrogate, which a JSON escape can carry but
+        neither GitHub nor the audit log can encode; None when every text
+        encodes.
+    """
+    if isinstance(value, dict):
+        return next(filter(None, (encoding_problem(child, str(key)) for key, child in value.items())), None)
+    if isinstance(value, list):
+        return next(filter(None, (encoding_problem(child, name) for child in value)), None)
+    found = SURROGATE.search(value) if isinstance(value, str) else None
+    return None if found is None else f"{name} must be UTF-8 text without a lone surrogate such as U+{ord(found.group()):04X}"
+
+
+def github_checked(item: object) -> dict:
+    """Raises:
+        Refused with github_problem() for a malformed item.
+    """
+    problem = github_problem(item)
+    if problem:
+        raise Refused(problem)
+    return item
+
+
 def names_default(ref: object, default: object) -> bool:
     """Args:
         ref: a ref as pkgmgr names it, bare such as main or behind one
@@ -519,6 +665,136 @@ def targeted(rule: dict, agents: list[str]) -> dict:
         The rule payload limited to those agents.
     """
     return {**rule, TARGET: agents}
+
+
+def regex_rule(rule: dict) -> dict:
+    """Args:
+        rule: a rule_payload() of kind ask.
+
+    Returns:
+        The rule payload whose pattern is a regex that must match the whole
+        command. A payload without SYNTAX keeps its glob, so every rule
+        signed before regex rules existed verifies unchanged.
+    """
+    return {**rule, SYNTAX: REGEX}
+
+
+def regex_problem(pattern: object) -> str | None:
+    """Returns:
+        Why pattern lies outside the safe subset a regex rule takes, or
+        None: one to REGEX_LIMIT characters that compile, without a
+        backreference or a lookaround.
+    """
+    if not isinstance(pattern, str) or not pattern:
+        return "the regex is empty"
+    if len(pattern) > REGEX_LIMIT:
+        return f"the regex has {len(pattern)} characters, at most {REGEX_LIMIT} are allowed"
+    for part in REGEX_PARTS.finditer(pattern):
+        if (part["escaped"] and part["escaped"] in REFERENCES) or part["group"] in ("(?P=", "(?("):
+            return f"a backreference is not allowed: {part.group()}"
+        if part["group"] in LOOKAROUNDS:
+            return f"a lookaround is not allowed: {part.group()}"
+    try:
+        re.compile(pattern)
+    except re.error as error:
+        return f"the regex does not compile: {error}"
+    if backtracks(re._parser.parse(pattern)):
+        return "a repeated group holding another repeat or an alternation is not allowed: it can backtrack without end"
+    return None
+
+
+def backtracks(items: object, repeated: bool = False) -> bool:
+    """Args:
+        items: a parsed regex (re._parser.parse()) or one of its subpatterns.
+        repeated: whether items sit inside a repeat that can match more than once.
+
+    Returns:
+        Whether a repeat that can match more than once holds any other repeat
+        (an optional one too) or an alternation, the shapes that backtrack
+        exponentially.
+    """
+    for op, value in items:
+        if op in REPEATS:
+            if repeated:
+                return True
+            if value[1] > 1 and separated(unwrapped(value[2])):
+                continue
+            if backtracks(value[2], value[1] > 1):
+                return True
+        elif op is re._constants.BRANCH:
+            if repeated or any(backtracks(branch, repeated) for branch in value[1]):
+                return True
+        elif (op is re._constants.SUBPATTERN and backtracks(value[3], repeated)) or (op is re._constants.ATOMIC_GROUP and backtracks(value, repeated)):
+            return True
+    return False
+
+
+def unwrapped(items: object) -> object:
+    while len(items) == 1 and items[0][0] is re._constants.SUBPATTERN:
+        items = items[0][1][3]
+    return items
+
+
+def separated(body: object) -> bool:
+    """Args:
+        body: the parsed body of a repeat that can match more than once.
+
+    Returns:
+        Whether it starts with a literal separator that none of its inner
+        repeats (each over one character class) can match, like the path
+        segments `(?:/[\\w-][\\w.-]*)+`: every pass then splits one way only.
+    """
+    if not body or body[0][0] is not re._constants.LITERAL:
+        return False
+    char = chr(body[0][1])
+    flat = all(op in REPEATS or op in (re._constants.LITERAL, re._constants.NOT_LITERAL, re._constants.IN) for op, _ in body[1:])
+    inner = [value for op, value in body[1:] if op in REPEATS]
+    return flat and all(len(value[2]) == 1 and not class_matches(value[2][0], char) for value in inner)
+
+
+def class_matches(item: tuple, char: str) -> bool:
+    """Returns:
+        Whether the one-character item (literal, not-literal or class) can
+        match char; any other item counts as matching.
+    """
+    op, value = item
+    if op is re._constants.LITERAL:
+        return chr(value) == char
+    if op is re._constants.NOT_LITERAL:
+        return chr(value) != char
+    if op is not re._constants.IN:
+        return True
+    negate = any(part is re._constants.NEGATE for part, _ in value)
+    hit = any(set_matches(part, entry, char) for part, entry in value if part is not re._constants.NEGATE)
+    return hit != negate
+
+
+def set_matches(op: object, value: object, char: str) -> bool:
+    if op is re._constants.LITERAL:
+        return chr(value) == char
+    if op is re._constants.RANGE:
+        return value[0] <= ord(char) <= value[1]
+    if op is re._constants.CATEGORY and value in CATEGORIES:
+        return CATEGORIES[value](char)
+    return True
+
+
+@functools.lru_cache(maxsize=REGEX_CACHE)
+def safe_regex(pattern: str) -> re.Pattern | None:
+    return None if regex_problem(pattern) else re.compile(pattern)
+
+
+def command_allowed(rule: dict, command: str) -> bool:
+    """Args:
+        rule: an ask rule payload or record; SYNTAX regex makes its pattern a
+            safe_regex() that must match the whole command, else it is a
+            glob.
+        command: the command of the ask.
+    """
+    if rule.get(SYNTAX) == REGEX:
+        compiled = safe_regex(rule["pattern"])
+        return compiled is not None and compiled.fullmatch(command) is not None
+    return fnmatch.fnmatchcase(command, rule["pattern"])
 
 
 def enable_item(rule: dict) -> dict:
@@ -717,7 +993,7 @@ def changes_problem(changes: object) -> str | None:
 
 def settings_view(settings: dict) -> dict:
     """Returns:
-        The only part of a settings object the Agent Orchestrator receives:
+        The only part of a settings object the Orchestrator receives:
         the permissions and sandbox sections, the deniedMcpServers rules that
         name a server and nothing else, the enabledPlugins entries of a
         PLUGIN_ID and the SWITCHES. A capability key of the wrong type and a
@@ -922,7 +1198,7 @@ def checked_approval(payload: object, now: float, cap: int) -> dict:
 
 
 def checked_rule(payload: object, now: float) -> dict:
-    if not isinstance(payload, dict) or set(payload) - {TARGET} != RULE_KEYS or payload["v"] != VERSION or payload["kind"] != "rule":
+    if not isinstance(payload, dict) or set(payload) - {TARGET, SYNTAX} != RULE_KEYS or payload["v"] != VERSION or payload["kind"] != "rule":
         raise Refused("the payload is no rule")
     checked_target(payload)
     if not isinstance(payload["id"], str) or not ID.fullmatch(payload["id"]):
@@ -932,8 +1208,23 @@ def checked_rule(payload: object, now: float) -> dict:
         raise Refused("the rule names no kinds")
     if not isinstance(payload["tool"], str) or not all(isinstance(payload[name], str) and payload[name] for name in ("pattern", "scope")):
         raise Refused("the rule needs a tool text, a pattern and a scope")
+    checked_syntax(payload)
     expiry(payload["expires"], now, RULE_LIFETIME)
     return payload
+
+
+def checked_syntax(payload: dict) -> None:
+    """Raises:
+        Refused when the rule carries SYNTAX other than REGEX, on a rule
+        other than one ask rule, or with a pattern regex_problem() refuses.
+    """
+    if SYNTAX not in payload:
+        return
+    if payload[SYNTAX] != REGEX or payload["kinds"] != ["ask"]:
+        raise Refused("only an ask rule takes a regex")
+    problem = regex_problem(payload["pattern"])
+    if problem:
+        raise Refused(f"the regex is refused: {problem}")
 
 
 def rule_allows(rule: dict, item: dict, gate: str, now: float) -> bool:
@@ -945,8 +1236,8 @@ def pattern_allows(rule: dict, item: dict, gate: str, now: float) -> bool:
         return False
     if item["kind"] == "ask":
         named = fnmatch.fnmatchcase(item["tool"], rule["tool"]) and fnmatch.fnmatchcase(item["cwd"], rule["scope"])
-        plain = not CHAINED.search(item["command"]) and not warnings(item["command"])
-        return named and plain and fnmatch.fnmatchcase(item["command"], rule["pattern"])
+        single = not CHAINED.search(item["command"]) and not warnings(item["command"])
+        return named and single and command_allowed(rule, item["command"])
     if item["kind"] == "review":
         return gate == "pass" and fnmatch.fnmatchcase(item["branch"], rule["pattern"]) and fnmatch.fnmatchcase(item["worktree"], rule["scope"])
     return False

@@ -563,6 +563,50 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   console.log(JSON.stringify({refused, elsewhere, direct, waiting, opened, left: calls}));
 })();
 """
+FLATTEN_PROBE = """
+const fs = require("fs");
+const vm = require("vm");
+const [panelsFile, homeFile] = process.argv.slice(1);
+const CLEAR = {position: "static", borderTopWidth: "0px", backgroundColor: "rgba(0, 0, 0, 0)", backgroundImage: "none"};
+const BOX = {borderTopWidth: "1px", backgroundColor: "rgb(20, 20, 30)"};
+const ABSOLUTE = {position: "absolute"};
+class Box {
+  constructor(name, size, look, attrs, children) {
+    [this.offsetWidth, this.offsetHeight] = size;
+    Object.assign(this, {name, look: {...CLEAR, ...look}, attrs, children, isConnected: true, classes: new Set(name.split(" "))});
+    this.classList = {add: (...names) => names.forEach((one) => this.classes.add(one)), remove: (...names) => names.forEach((one) => this.classes.delete(one))};
+  }
+  get firstElementChild() { return this.children[0] || null; }
+  getAttribute(name) { return name in this.attrs ? this.attrs[name] : null; }
+  matches(selector) { return this.classes.has(selector.slice(1)); }
+  all() { return this.children.flatMap((child) => [child, ...child.all()]); }
+  querySelectorAll() { return this.all().filter((one) => one.classes.has("home-flat") || one.classes.has("home-chain")); }
+}
+const el = (name, size, look = {}, attrs = {}, ...children) => new Box(name, size, look, attrs, children);
+const context = vm.createContext({ViewStore: null, labelOf: (key) => key, toast: () => {}, tree: {data: null, model: null}, console, getComputedStyle: (one) => one.look});
+vm.runInContext(fs.readFileSync(panelsFile, "utf8"), context);
+vm.runInContext(`${fs.readFileSync(homeFile, "utf8")}
+globalThis.probe = {homeFlatten};`, context);
+const {homeFlatten} = context.probe;
+const marked = (body, name) => body.all().filter((one) => one.classes.has(name)).map((one) => one.name);
+const flatten = (...children) => {
+  const body = el("home-body", [400, 300], {}, {}, ...children);
+  homeFlatten(body);
+  homeFlatten(body);
+  return {flat: marked(body, "home-flat"), chain: marked(body, "home-chain")};
+};
+const deck = (layer) => el("match-stack", [400, 300], {}, {}, el("match-deck", [400, 280], {}, {}, layer, el("card match-card front", [400, 256], BOX, {})));
+console.log(JSON.stringify({
+  absolute: flatten(deck(el("match-layer", [400, 256], {...BOX, ...ABSOLUTE}, {}))),
+  hidden: flatten(deck(el("match-layer", [400, 256], BOX, {"aria-hidden": "true"}))),
+  inFlow: flatten(deck(el("match-layer", [400, 256], BOX, {}))),
+  short: flatten(el("match-stack", [400, 300], {}, {}, el("match-deck", [400, 100], {}, {}, el("match-layer", [400, 76], {...BOX, ...ABSOLUTE}, {"aria-hidden": "true"}), el("card match-card front", [400, 76], BOX, {})),
+    el("match-actions", [400, 140], {}, {}), el("match-peeks", [400, 40], {}, {}))),
+  overlay: flatten(el("wrap", [400, 300], {}, {}, el("overlay", [400, 300], ABSOLUTE, {}), el("box", [400, 240], BOX, {}))),
+  badge: flatten(el("wrap", [400, 300], {}, {}, el("badge", [20, 20], {...BOX, ...ABSOLUTE}, {"aria-hidden": "true"}), el("box", [400, 280], BOX, {}))),
+  legend: flatten(el("wrap", [400, 300], {}, {}, el("box", [400, 200], BOX, {}), el("legend", [400, 40], {}, {}))),
+}));
+"""
 
 
 def node(probe: str, *args: str) -> dict:
@@ -574,6 +618,19 @@ def node(probe: str, *args: str) -> dict:
 
 def escaped(raw: str) -> str:
     return re.sub(r"[^A-Za-z0-9./-]", lambda found: f"_{ord(found.group()):x}_", raw)
+
+
+class TestHomeFlatten(unittest.TestCase):
+    def test_the_box_pick_skips_absolutely_positioned_and_aria_hidden_layers_and_flattens_the_pile_wrapper(self):
+        data = node(FLATTEN_PROBE, str(PANELS), str(HOME))
+        pile = {"flat": ["match-deck"], "chain": ["match-stack"]}
+        self.assertEqual(data["absolute"], pile)
+        self.assertEqual(data["hidden"], pile)
+        self.assertEqual(data["inFlow"], {"flat": ["match-layer"], "chain": ["match-stack", "match-deck"]})
+        self.assertEqual(data["short"], pile)
+        self.assertEqual(data["overlay"], {"flat": ["box"], "chain": ["wrap"]})
+        self.assertEqual(data["badge"], {"flat": ["box"], "chain": ["wrap"]})
+        self.assertEqual(data["legend"], {"flat": ["box"], "chain": ["wrap"]})
 
 
 class TestHomeLayout(unittest.TestCase):
@@ -684,15 +741,15 @@ class TestHomePage(unittest.TestCase):
         kinds = set(re.findall(r'Panels\.item\("([^"]+)"', home))
         sources = "\n".join(path.read_text(encoding="utf-8") for path in TEMPLATES.glob("page-*.js"))
         literal = set(re.findall(r'"data-panel": "([^"]+)"', sources))
-        views = {"agents": ["orbit", "chord", "swimlane", "3d"], "artifacts": ["orbit", "chord", "swimlane", "3d"], "tasks": ["list", "board", "rasci", "gantt", "burn"]}
+        views = {"agents": ["orbit", "chord", "swimlane", "3d"], "artifacts": ["orbit", "chord", "swimlane", "3d"], "tasks": ["list", "board", "rasci", "gantt", "burn", "graph", "repos"]}
         dynamic = {f"{tab}/{view}" for tab in re.findall(r'"data-panel": `(\w+)/\$\{view\}`', sources) for view in views[tab]}
         used = set(re.findall(r'(?:"data-item"|item): `(\w+):', sources))
         marked = set(re.findall(r"\['[^']+', \"([^\"]+)\"\]", home))
         captured = set(re.findall(r'Panels\.capture\("([^"]+)"', home))
         made = set(re.findall(r'\{kind: "(\w+)", id, view[,}]', sources))
-        self.assertEqual((len(literal), marked), (16, {"radio-log"}))
+        self.assertEqual((len(literal), marked), (17, {"radio-log"}))
         literal |= marked
-        self.assertEqual(len(dynamic), 13)
+        self.assertEqual(len(dynamic), 15)
         self.assertEqual(sorted(literal | dynamic), sorted(registered))
         self.assertIn('"data-panel": `resources-${kind}`', sources)
         self.assertEqual(captured, {"resources-hardware", "resources-tokens", "resources-combined"})

@@ -116,7 +116,7 @@
    * @param {Object} row the table row, with its schedule and edit().
    */
   function scheduleField(cell, row) {
-    const field = h("input", {class: "field sched-input", type: "text", value: row.schedule, "aria-label": `${row.name}: schedule`, title: SCHEDULE_HINTS[row.input],
+    const field = h("input", {class: "field sched-input", type: "text", "data-history": "schedule", value: row.schedule, "aria-label": `${row.name}: schedule`, title: SCHEDULE_HINTS[row.input],
       on: {keydown: (event) => {
         if (event.key === "Enter" && field.value.trim()) {
           event.preventDefault();

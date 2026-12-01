@@ -24,7 +24,7 @@ hub_limits = importlib.import_module("hub_limits")
 approval = importlib.import_module("approval")
 TEMPLATES = HUB / "templates"
 DIFFS = TEMPLATES / "diffs.js"
-PAGE_MODULES = ["page-constants.js", "answers.js", "page-reveal.js", "page-dom.js", "page-dialog.js", "page-diff.js", "page-codebox.js", "page-inbox.js", "page-grant.js", "page-stream.js", "page-screens.js", "page-keyboard.js"]
+PAGE_MODULES = ["page-constants.js", "answers.js", "page-reveal.js", "page-dom.js", "page-dialog.js", "page-diff.js", "page-filemode.js", "page-codebox.js", "page-inbox.js", "page-grant.js", "page-stream.js", "page-screens.js", "page-keyboard.js", "page-mention.js"]
 SECRET = 'api_key = "plain-example-words"'
 ARMOURED = "before\n-----BEGIN EXAMPLE-----\nplain words only\n-----END EXAMPLE-----\nafter\n"
 WITHHELD = "content withheld"
@@ -78,6 +78,7 @@ class El extends Node {
   removeAttribute(key) { delete this.attrs[key]; }
   addEventListener(name, run) { (this.listeners[name] ||= []).push(run); }
   append(...nodes) { this.children.push(...nodes); }
+  prepend(...nodes) { this.children.unshift(...nodes); }
   replaceChildren(...nodes) { this.children = nodes; }
   get firstChild() { return this.children[0] || null; }
   get textContent() { return this.children.map((child) => (typeof child === "string" ? child : child.textContent)).join(""); }
@@ -113,7 +114,7 @@ const decision = {...base, kind: "decision", id: "2123456789abcdef", title: "Mer
 const context = {
   console, Node, document, JSON, Math, Date, Intl, Promise, Set, Map, Number, String, Array, Object, RegExp, Boolean,
   window: {location: {hash: "", hostname: "localhost", port: "8737", pathname: "/"}, setTimeout: () => 0, clearTimeout: () => {}, setInterval: () => 0, clearInterval: () => {}, getSelection: () => null, innerWidth: 1366, innerHeight: 768, matchMedia: () => ({matches: false})},
-  Nav: require(`${dir}/nav.js`), Diffs: require(`${dir}/diffs.js`), Faces: {of: () => ({parts: []}), SIZE: 64},
+  Nav: require(`${dir}/nav.js`), Shortcuts: require(`${dir}/shortcuts.js`), Mentions: require(`${dir}/mentions.js`), Diffs: require(`${dir}/diffs.js`), FileMode: require(`${dir}/filemode.js`), Faces: {of: () => ({parts: []}), SIZE: 64},
   state: {badges: {tasks: 3, agents: 0, artifacts: 1}, inbox: [operator, review, ask, decision], messages: [{id: "m1", text: "Feedback on review:0123456789abcdef a.py:1-2: \"x\" fix", created_ts: now}], people: {}, graph: {nodes: []}, silence: null, presence: {}, kinds: {operator: "Operator"}},
   ui: {screen: "inbox", views: {tasks: "list"}, selected: new Set(), cursor: 0, snoozed: false, busy: false, review: null, file: 0},
   KINDS: [["operator", "Operator"], ["review", "Review"]], speech: {current: null}, look: {hidden: new Set()}, settings: {channels: {title: true}}, known: {batches: new Set()},
@@ -128,8 +129,8 @@ const context = {
   load: async () => {}, toast: () => {}, fail: () => [], undoToast: () => {},
   jobOpen: () => false, dismissJob: () => {}, consoleOf: () => null, settleConsoles: () => {}, repaintConsoles: () => {},
   withoutOutput: (item) => item, ruleRequestBody: () => null, acceptRule: () => null, reviewSheet: () => {}, openAgent: () => {}, confirmAct: () => {}, measure: () => {},
-  presetChips: () => null, savedComments: () => [], rememberComment: () => {}, repaintReview: () => {},
-  openSheet: (title, body) => calls.sheets.push({title, body}), closeSheet: () => {}, emptyState: () => new El("div"), onLocalhost: () => true, localLink: () => null,
+  presetChips: () => null, answerCloud: () => null, answerKeep: () => {}, repaintReview: () => {},
+  openSheet: (title, body) => calls.sheets.push({title, body}), closeSheet: () => {}, endJobLog: () => {}, emptyState: () => new El("div"), onLocalhost: () => true, localLink: () => null,
   focusSub: () => {}, openPalette: () => {}, closePalette: () => {}, skyLook: () => {}, popupDialog: () => ({open: false}), closePopup: () => {}, closeMenus: () => {}, helpSheet: () => {},
   space: {look: false}, stream: {events: [], entries: [], dom: null}, filter: {}, inboxDom: null, inboxSig: "", reviewDom: null, graphDom: null, tree: {}, taskView: {}, g3: {},
 };
@@ -346,9 +347,9 @@ class TestOperatorPage(unittest.TestCase):
     def test_the_tasks_entry_carries_the_waiting_count_hidden_at_zero_and_no_inbox_entry_exists(self):
         status = self.data["status"]
         self.assertEqual(status["keys"], ["home", "stream", "rules", "agents", "artifacts", "tasks", "resources"])
-        self.assertEqual((status["text"], status["hidden"], status["urgent"], status["title"]), ("3", False, "badge urgent", "(3) Agent Orchestrator"))
-        self.assertEqual(status["zero"], [True, "Agent Orchestrator"])
-        self.assertEqual(status["untitled"], ["2", False, "Agent Orchestrator"])
+        self.assertEqual((status["text"], status["hidden"], status["urgent"], status["title"]), ("3", False, "badge urgent", "(3) Orchestrator"))
+        self.assertEqual(status["zero"], [True, "Orchestrator"])
+        self.assertEqual(status["untitled"], ["2", False, "Orchestrator"])
 
     def test_an_operator_task_is_a_stream_card_without_a_checkbox_and_with_every_action(self):
         card = self.data["operator"]
@@ -614,8 +615,9 @@ class TestStagedDiff(unittest.TestCase):
                 git(self.repo, "add", "-A")
                 pinned, shown = permission_hook.commit_diff(ask, self.rules)
                 index = subprocess.run(["git", "ls-files", "-s", "-z"], cwd=self.repo, capture_output=True, check=True).stdout
-                diff, sealed = staged_diff.review_diff(self.repo, self.rules)
-                self.assertEqual((pinned, shown), (hashlib.sha256(index).hexdigest(), {"diff": diff, "sealed": sealed}))
+                diff, sealed, files = staged_diff.bound_review(self.repo, hashlib.sha256(index).hexdigest(), self.rules)
+                self.assertEqual((diff, sealed), staged_diff.review_diff(self.repo, self.rules))
+                self.assertEqual((pinned, shown), (hashlib.sha256(index).hexdigest(), {"diff": diff, "sealed": sealed, "files": files}))
                 self.assertEqual(permission_hook.bound(ALLOW, ask, pinned), ALLOW)
                 edit()
                 self.assertEqual(permission_hook.bound(ALLOW, ask, pinned), ALLOW)
@@ -818,8 +820,8 @@ class TestStagedDiff(unittest.TestCase):
         tree = git(self.repo, "write-tree").strip()
         head = git(self.repo, "rev-parse", "HEAD").strip()
         ask = {**ASK, "tool": "Bash", "command": f"git commit-tree {tree} -p {head} -m 'fix commit'", "cwd": str(self.repo)}
-        diff, sealed = staged_diff.tree_diff(self.repo, tree, self.rules)
-        self.assertEqual(permission_hook.commit_diff(ask, self.rules), (None, {"diff": diff, "sealed": sealed}))
+        diff, sealed, files = staged_diff.tree_review(self.repo, tree, self.rules)
+        self.assertEqual(permission_hook.commit_diff(ask, self.rules), (None, {"diff": diff, "sealed": sealed, "files": files}))
         self.assertFalse(permission_hook.unapprovable(ask))
         self.assertEqual(permission_hook.bound(ALLOW, ask, None), ALLOW)
         root = permission_hook.commit_diff({**ask, "command": f"git commit-tree {tree} -m root"}, self.rules)[1]["diff"]

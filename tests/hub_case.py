@@ -99,7 +99,16 @@ class HubCase(unittest.TestCase):
         self.addCleanup(httpd.server_close)
         self.addCleanup(thread.join, 10)
         self.addCleanup(httpd.shutdown)
+        self.addCleanup(self.stop_batches)
         self.host = f"127.0.0.1:{self.port}"
+
+    def stop_batches(self) -> None:
+        pending = self.httpd.hub.batches
+        with pending.lock:
+            timers = [batch["timer"] for batch in pending.batches.values()]
+        for timer in timers:
+            timer.cancel()
+            timer.join(10)
 
     def redirects(self) -> Redirects:
         return offline_redirects()

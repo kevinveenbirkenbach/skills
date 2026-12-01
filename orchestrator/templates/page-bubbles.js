@@ -58,15 +58,15 @@
   function bubbleNode(item) {
     const words = h("span", {class: "bubble-words", "aria-hidden": "true"});
     const name = nameOf(item.who);
-    const skip = iconBtn("bi-x-lg", `Skip message from ${name}`, "bubble-skip", () => skipBubble(item), `Skip this message from ${name} and go on with the next`);
-    return {node: h("div", {class: "speech-bubble", "data-who": item.who}, h("span", {class: "bubble-head"}, face(item.who), h("strong", {class: "bubble-who"}, name), skip), words), words};
+    const node = notice({title: name, lead: face(item.who), body: [words], loose: true, timer: 0, cls: "speech-bubble", attrs: {role: null, "data-who": item.who}, hint: `Close: skip this message from ${name} and go on with the next`, onClose: () => skipBubble(item)});
+    return {node, words};
   }
 
   /**
-   * @param {object} item the read-aloud, silent, queued or quiet item whose docked bubble the operator closes.
+   * @param {object} item the read-aloud, silent, queued or quiet item whose docked bubble the operator closes; its
+   * notice X has already started the bubble's vanish.
    */
   function skipBubble(item) {
-    const view = bubbles.shown.get(item);
     bubbles.shown.delete(item);
     if (bubbles.quiet.includes(item)) {
       window.clearTimeout(item.timer);
@@ -85,7 +85,6 @@
       }
       drawSpeaker();
     }
-    vanish(view && view.node);
     drawBubbles();
   }
 

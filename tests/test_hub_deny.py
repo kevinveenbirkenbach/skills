@@ -108,7 +108,8 @@ class TestHubDeny(HubCase):
         self.assertIn("Denied by the operator: commit feat: deny me", next(sent[-1] for sent in self.radio() if "Reason: rebase first" in sent[-1]))
         state = self.snapshot()
         self.assertFalse({ask_id, review_id} & {item["id"] for item in state["inbox"]})
-        self.assertEqual(state["reasons"], ["rebase first"])
+        self.assertEqual([row["text"] for row in state["reasons"]], ["rebase first"])
+        self.assertIsInstance(state["reasons"][0]["t"], float)
 
     def test_every_class_but_mayday_reaches_the_agent_or_all(self):
         session = "s9"
@@ -293,7 +294,7 @@ class TestRecentReasons(unittest.TestCase):
         said = ["a", "", "b", "a", "c", "d", "e", "f", "c"]
         denials = [{"denial": {"reason": reason}, "created_ts": float(at)} for at, reason in enumerate(said)]
         messages = [{"text": "hi", "created_ts": 99.0}, {"denial": None, "created_ts": 98.0}, *reversed(denials)]
-        self.assertEqual(denying.recent_reasons(messages), ["c", "f", "e", "d", "a"])
+        self.assertEqual(denying.recent_reasons(messages), [{"text": text, "t": float(at)} for text, at in (("c", 8), ("f", 7), ("e", 6), ("d", 5), ("a", 3))])
         self.assertEqual(denying.recent_reasons([{"text": "hi", "created_ts": 1.0}]), [])
 
 

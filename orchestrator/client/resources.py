@@ -3,12 +3,13 @@
     sample: append one row to <state>/samples.jsonl: {t, disks: [{mount,
         used, total}], cpu, ram, swap, load, gpus: [{name, util, vram_used,
         vram_total} | {name, asleep: true}], queue: {waiting, active, head,
-        hung}, psi_some, psi_full, swap_out_mb_min}; t in epoch seconds, used,
+        hung, jobs}, psi_some, psi_full, swap_out_mb_min}; t in epoch seconds, used,
         total and vram in bytes, cpu, ram, swap and util in percent, load the
         1-minute load average, a GPU named by its PCI address. head is {id,
         kind, waited_s, reason} of the first waiting row of one `queue.py
         list --json` run per sample, hung the ids of its active rows whose
-        reason says suspect hung; each is left out without one, and both
+        reason says suspect hung, jobs {id: {agent, task}} of the head and the
+        hung rows; each is left out without one, and all three
         while that run fails or prints no JSON list. cpu is the
         busy share of the /proc/stat ticks since those the run before kept in
         <state>/cpu.json as [t, idle, total], None on the first run and after
@@ -24,7 +25,7 @@
         line, which a mean without a reading keeps too. In the first minute of a 15-minute bucket, rows older
         than 7 days fold into 15-minute means and means older than 90 days
         into one mean per day, kept forever, each row weighted by the seconds
-        it sampled, the queue keeping the last head and every hung id; a
+        it sampled, the queue keeping the last head, every hung id and their jobs; a
         folded row carries span, the seconds its rows sampled (60 per raw
         row), and width, the seconds of its bucket.
     tokens: add the input, output, cache-read and cache-write tokens of the
@@ -130,6 +131,7 @@ PAGE_BYTES = os.sysconf("SC_PAGE_SIZE")
 MEGABYTE = 1_000_000
 QUEUE_ARGS = ("list", "--json")
 ID_TEXT = 64
+TITLE_TEXT = 120
 REASON_TEXT = 240
 ERROR_TEXT = 240
 HUNG = "suspect hung ("
@@ -375,18 +377,47 @@ def hung_ids(rows: list[dict]) -> list[str]:
     return [row["id"][:ID_TEXT] for row in rows if row.get("status") == "active" and isinstance(row.get("id"), str) and HUNG in string_of(row.get("reason"))]
 
 
+def title_of(value: object) -> str:
+    """Returns:
+        A queue row's title (requirement 130) as display text: every
+        unprintable character a space, whitespace runs one space, cut to
+        TITLE_TEXT characters; "" for a non-string.
+    """
+    spaced = "".join(char if char.isprintable() else " " for char in string_of(value)[: TITLE_TEXT * 4])
+    return " ".join(spaced.split())[:TITLE_TEXT].rstrip()
+
+
+def job_owners(rows: list[dict], ids: list[str]) -> dict[str, dict]:
+    """Returns:
+        {id: {agent, task}} of the rows whose id, cut to ID_TEXT characters,
+        is one of ids, agent and task cut to ID_TEXT characters and "" when
+        the row lacks a string, with title, title_of(), when it leaves text;
+        a row with none of them is left out.
+    """
+    found = {}
+    for row in rows:
+        ident = string_of(row.get("id"))[:ID_TEXT]
+        title = title_of(row.get("title"))
+        owner = {**{key: string_of(row.get(key))[:ID_TEXT] for key in ("agent", "task")}, **({"title": title} if title else {})}
+        if ident in ids and any(owner.values()):
+            found[ident] = owner
+    return found
+
+
 def queue_view(council: Path, script: Path, run: Callable[[list[str]], str | None]) -> dict:
     """Returns:
-        {head, hung} of one `queue.py list --json` run of script through run
-        with AGENTS_COUNCIL_ROOT set to council, head as head_of() gives it,
-        hung as hung_ids(), each left out without one; {} when the run fails
-        or prints no JSON list.
+        {head, hung, jobs} of one `queue.py list --json` run of script through
+        run with AGENTS_COUNCIL_ROOT set to council, head as head_of() gives
+        it, hung as hung_ids(), jobs as job_owners() of the head and the hung
+        ids, each left out without one; {} when the run fails or prints no
+        JSON list.
     """
     rows = queue_rows(run(["env", f"AGENTS_COUNCIL_ROOT={council}", sys.executable, "-I", "-B", str(script), *QUEUE_ARGS]))
     if rows is None:
         return {}
     head, hung = head_of(rows), hung_ids(rows)
-    return {**({"head": head} if head else {}), **({"hung": hung} if hung else {})}
+    jobs = job_owners(rows, [head["id"], *hung] if head else hung)
+    return {**({"head": head} if head else {}), **({"hung": hung} if hung else {}), **({"jobs": jobs} if jobs else {})}
 
 
 def queue_state(council: Path, script: Path, run: Callable[[list[str]], str | None]) -> dict:
@@ -530,14 +561,18 @@ def disk_means(rows: list[dict]) -> list[dict]:
 
 def queue_marks(queues: list[dict]) -> dict:
     """Returns:
-        {head, hung} of a bucket's queue entries: the head of the last entry
-        that carries one and the hung ids of every entry, each once in the
-        order first seen; each left out without one.
+        {head, hung, jobs} of a bucket's queue entries: the head of the last
+        entry that carries one, the hung ids of every entry, each once in the
+        order first seen, and the jobs owner of the kept head and hung ids
+        the last entry naming it gives; each left out without one.
     """
     heads = [entry["head"] for entry in queues if isinstance(entry.get("head"), dict)]
     lists = [entry["hung"] for entry in queues if isinstance(entry.get("hung"), list)]
     hung = list(dict.fromkeys(item for found in lists for item in found if isinstance(item, str)))
-    return {**({"head": heads[-1]} if heads else {}), **({"hung": hung} if hung else {})}
+    owners = {key: value for entry in queues if isinstance(entry.get("jobs"), dict) for key, value in entry["jobs"].items() if isinstance(value, dict)}
+    kept = [key for key in (heads[-1].get("id") if heads else None, *hung) if isinstance(key, str)]
+    jobs = {key: owners[key] for key in kept if key in owners}
+    return {**({"head": heads[-1]} if heads else {}), **({"hung": hung} if hung else {}), **({"jobs": jobs} if jobs else {})}
 
 
 def queue_mean(rows: list[dict]) -> dict:
@@ -960,7 +995,7 @@ def count_tokens(transcripts: Path, council: Path, state: Path, now: float, budg
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Sample the host's resources and count the transcripts' tokens for the Agent Orchestrator.")
+    parser = argparse.ArgumentParser(description="Sample the host's resources and count the transcripts' tokens for the Orchestrator.")
     commands = parser.add_subparsers(dest="command", required=True)
     sampling, counting = commands.add_parser("sample"), commands.add_parser("tokens")
     for sub in (sampling, counting):

@@ -12,7 +12,7 @@ GENERAL = [
     "View: Home", "View: Stream", "View: Agents", "View: Artifacts", "View: Tasks", "View: Resources", "Radio …", "Cancel mayday", "Drain", "Suspend", "Resume",
     "Settings …", "Music on", "Look at the sky", "Toggle control room", "Enable notifications", "Keyboard shortcuts",
 ]
-TASKS_TAB = ["Tasks: List", "Tasks: Board", "Tasks: RASCI", "Tasks: Gantt", "Tasks: Burndown and burnup", "Tasks: 3D"]
+TASKS_TAB = ["Tasks: List", "Tasks: Board", "Tasks: RASCI", "Tasks: Gantt", "Tasks: Burndown and burnup", "Tasks: Dependency graph", "Tasks: Repo × status", "Tasks: 3D"]
 AGENTS_TAB = ["Agents: Orbit", "Agents: Chord", "Agents: Swimlane", "Agents: Tree", "Agents: 3D", "Agents: Hierarchy", "Priority …"]
 TABS = ["home", "stream", "agents", "artifacts", "tasks", "resources"]
 PROBE = r"""
@@ -20,7 +20,9 @@ const fs = require("fs");
 const vm = require("vm");
 const [dir, names] = [process.argv[1], JSON.parse(process.argv[2])];
 const Nav = require(`${dir}/nav.js`);
+const Shortcuts = require(`${dir}/shortcuts.js`);
 const Panels = require(`${dir}/panels.js`);
+const Prune = require(`${dir}/prune.js`);
 class Element {
   constructor(tag, attrs, parent) {
     Object.assign(this, {tagName: tag.toUpperCase(), attrs: {...attrs}, parentElement: parent || null, rect: null});
@@ -39,9 +41,9 @@ class Element {
 Panels.item("task", (id) => `Task ${id}`, () => null);
 const KEYS_OF = {Stage: "s2", Docs: "s3"};
 const NAMES = {s2: "Stage", s3: "Docs"};
-const calls = {tasks: [], pins: [], feedback: [], shown: [], toasts: [], closed: 0};
+const calls = {tasks: [], pins: [], feedback: [], shown: [], toasts: [], closed: 0, stale: []};
 const context = {
-  console, Nav, Panels, Element, JSON, Math, Object, Array, String, Number, Boolean, Promise, Map, Set, Intl,
+  console, Nav, Shortcuts, Panels, Prune, Element, sweepTask: (id) => calls.stale.push(`prune ${id}`), keepStale: (id) => calls.stale.push(`keep ${id}`), undoWords: () => "3 s remain to undo", JSON, Math, Object, Array, String, Number, Boolean, Promise, Map, Set, Intl,
   document: {activeElement: null, currentScript: null}, window: {innerWidth: 1366, innerHeight: 768, matchMedia: () => ({matches: false})}, navigator: {},
   state: {views: {"fuer-dich": {label: "For you"}}, tasks: [{task: "work/feature"}], inbox: [{kind: "review", id: "r1", title: "feat: x"}], graph: {nodes: []}},
   ui: {screen: "tasks"}, tree: {model: null}, settings: {music: {on: false}}, space: {look: false}, userViews: [{name: "Mine"}],
@@ -52,7 +54,8 @@ const context = {
   toggleMusic: () => {}, skyLook: () => {}, toggleLeitstand: () => {}, askNotify: () => {}, helpSheet: () => {}, micFrame: (field) => field,
   taskSheet: (id) => calls.tasks.push(id), artSelect: () => {}, select: () => {}, openItem: () => {}, openSheet: () => {}, glossarySections: () => [], toast: (...args) => calls.toasts.push(args),
   homePins: () => [], homePress: (kind, id) => calls.pins.push(`${kind}:${id}`), HOME_OPENERS: {task: (id) => calls.tasks.push(`home ${id}`)},
-  closeMenus: () => { calls.closed += 1; }, calls,
+  closeMenus: () => { calls.closed += 1; }, calls, icon: (name) => ({tag: "svg", attrs: {"data-icon": name}, children: []}),
+  limitMenuSections: () => calls.limits,
 };
 const probe = `
 ctxShow = (sections, at) => calls.shown.push({at, sections: labels(sections)});
@@ -67,6 +70,12 @@ const taskSections = ctxSections(inside);
 out.task = labels(taskSections);
 taskSections[0].items.forEach((item) => item.label !== "Copy task id" && item.run());
 out.ran = {tasks: calls.tasks, pins: calls.pins};
+const staleCard = new Element("li", {"data-task": "work/feature", "data-card-state": "stale", "data-stale-actions": "prune keep"}, panel);
+const staleSections = ctxSections(new Element("code", {}, staleCard));
+out.stale = labels(staleSections)[0];
+staleSections[0].items.filter((item) => ["Prune", "Keep"].includes(item.label)).forEach((item) => item.run());
+out.staleRan = calls.stale;
+out.fresh = labels(ctxSections(new Element("li", {"data-task": "work/feature", "data-card-state": "queued"}, panel)))[0];
 const refused = ctxSections(new Element("li", {"data-item": "artifact:wt:/" + "p".repeat(300)}))[0];
 out.refused = [refused.title, refused.items.map((item) => [item.label, item.hint])];
 refused.items[0].run();
@@ -115,7 +124,17 @@ out.feedback = calls.feedback;
 out.palette = paletteItems().map((item) => [item.label, item.scope, item.id === undefined ? null : item.id]);
 drawPalette();
 out.paletteShown = palette.items.length;
-out.keysHelp = KEYS.map(([name]) => name);
+out.keysHelp = {general: Shortcuts.sheet("")[0].rows.map(([keys]) => keys), gestures: Shortcuts.GESTURES.map(([name]) => name)};
+const keyed = (label) => ctxItem(paletteItems().find((item) => item.label === label)).children.filter(Boolean).map((child) => [child.tag, (child.attrs || {}).class || null, (child.children || []).join("")]);
+out.menuKeys = {help: keyed("Keyboard shortcuts").at(-1), home: keyed("View: Home").at(-1), music: keyed("Music on").at(-1)};
+const plot = new Element("div", {"data-limits-menu": ""}, panel);
+const line = new Element("g", {}, plot);
+calls.limits = [];
+out.limitsUnloaded = labels(ctxSections(line)).map(([scope]) => scope);
+calls.limits = [{scope: "limits-metric", title: "Metric", items: [{label: "CPU", hint: "CPU: busy", radio: true, checked: () => true, run: () => null}]}, {scope: "limits-matrix", title: "Matrix", items: [{label: "Matrix…", hint: "table", run: () => null}]}];
+out.limits = labels(ctxSections(line));
+out.limitsMouse = fire(line, {});
+out.roles = calls.limits.flatMap((section) => section.items).map((item) => [ctxItem(item).attrs.role, ctxItem(item).attrs["aria-checked"] || null, ctxItem(item).attrs.title]);
 console.log(JSON.stringify(out));
 `;
 const source = names.map((name) => fs.readFileSync(`${dir}/${name}`, "utf8")).join("\n");
@@ -137,6 +156,11 @@ class TestHubContextMenu(unittest.TestCase):
             ["tasks", "Tasks", TASKS_TAB],
             ["general", "General", GENERAL],
         ])
+
+    def test_a_stale_card_offers_prune_keep_and_open_and_a_fresh_card_neither_prune_nor_keep(self):
+        self.assertEqual(self.data["stale"], ["element", "Task work/feature", ["Prune", "Keep", "Open task", "Copy task id"]])
+        self.assertEqual(self.data["staleRan"], ["prune work/feature", "keep work/feature"])
+        self.assertEqual(self.data["fresh"], ["element", "Task work/feature", ["Open task", "Copy task id"]])
 
     def test_the_element_items_act_on_the_clicked_element(self):
         self.assertEqual(self.data["ran"], {"tasks": ["work/feature"], "pins": ["task:work/feature"]})
@@ -188,9 +212,22 @@ class TestHubContextMenu(unittest.TestCase):
         self.assertEqual(selected["sections"][0], ["element", "src/app.py", ["Comment", "Copy path", "Open entry", "Copy id"]])
         self.assertEqual(self.data["feedback"], ["src/app.py:7-7", "src/app.py:2-3"])
 
+    def test_a_right_click_on_the_hardware_chart_opens_only_the_limits_menu_at_the_pointer_once_the_limits_are_loaded(self):
+        self.assertEqual(self.data["limitsUnloaded"], ["tasks", "general"])
+        self.assertEqual(self.data["limits"], [["limits-metric", "Metric", ["CPU"]], ["limits-matrix", "Matrix", ["Matrix…"]]])
+        self.assertEqual((self.data["limitsMouse"]["prevented"], self.data["limitsMouse"]["at"], self.data["limitsMouse"]["sections"]), (True, {"x": 12, "y": 34}, self.data["limits"]))
+        self.assertEqual(self.data["roles"], [["menuitemradio", "true", "CPU: busy"], ["menuitem", None, "table"]])
+
     def test_the_shortcuts_sheet_names_the_context_menu_keys(self):
         keys = self.data["keysHelp"]
-        self.assertEqual(keys[:4], ["Ctrl+K", "Right-click", "Shift+right-click", "Menu key · Shift+F10"])
+        self.assertEqual(keys["general"][:4], ["Ctrl+K or /", "?", "Esc", "Menu key or Shift+F10"])
+        self.assertEqual(keys["gestures"][:2], ["Right-click", "Shift+right-click"])
+
+    def test_a_menu_entry_with_a_shortcut_ends_in_its_key_and_one_without_ends_in_its_hint(self):
+        menu = self.data["menuKeys"]
+        self.assertEqual(menu["help"], ["kbd", "ctx-key", "?"])
+        self.assertEqual(menu["home"], ["kbd", "ctx-key", "G H or 1"])
+        self.assertEqual(menu["music"][:2], ["span", "muted"])
 
 
 if __name__ == "__main__":

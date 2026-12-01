@@ -40,7 +40,7 @@ from .register import (
     stored_order,
 )
 from .reviewing import review_row
-from .running import running_job
+from .running import runner_down, running_job
 from .settings import NOTIFY, completed, media_origins, station_origins, valid_settings
 from .signed import signing
 from .skill_scripts import OUTPUT_LIMIT
@@ -155,6 +155,7 @@ class View:
             "media": media_origins(settings),
             "speech": {**self.speech.describe(), "gate": self.speech_gate.state()},
             "people": people,
+            "humans": self.human_view(),
             "inbox": inbox,
             "lapsed": self.lapsed_items(now, directory),
             "badges": badges(self.match_open(inbox), claims, self.jobs.listed(), now),
@@ -189,6 +190,7 @@ class View:
             "presence": presence(snapshot, night_parts(self.council), night_mode(self.council), claims, news, now),
             "beats": beats(snapshot, claims),
             "runner": running_job(self.runner_marker, self.jobs.listed()),
+            "runner_down": runner_down(self.jobs.listed(), self.runner_seen.at, now),
             "silence": silence_of(self.council, now),
             "graph": drawn,
         }

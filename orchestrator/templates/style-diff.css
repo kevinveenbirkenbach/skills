@@ -44,3 +44,20 @@
 .code-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 6px; border-top: 1px solid var(--line); }
 .code-foot > .spacer { flex: 1; }
 .code-box[data-place="sheet"] { max-height: 75vh; overflow: auto; }
+.file-modes { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; padding: 4px 10px; border-bottom: 1px solid var(--line); }
+.file-modes .file-sides { display: inline-flex; gap: 4px; margin-left: auto; }
+.file-modes [aria-pressed="true"] { color: var(--accent); }
+.file-code .tok-k { color: var(--violet); font-weight: 600; }
+.file-code .tok-s, .md-code .tok-s { color: var(--ok); }
+.file-code .tok-c, .md-code .tok-c { color: var(--muted); font-style: italic; }
+.file-code .tok-m, .md-code .tok-m { color: var(--warn); }
+.file-code .tok-t, .md-code .tok-t { color: var(--info); }
+.md-code .tok-k { color: var(--violet); font-weight: 600; }
+.md-view { display: grid; gap: var(--sp-2); max-height: min(60vh, 640px); padding: var(--sp-2) var(--sp-3); overflow: auto; overflow-wrap: anywhere; }
+.md-view :is(h1, h2, h3, h4, h5, h6, p, ul, ol, blockquote, pre) { margin: 0; }
+.md-view blockquote { padding-left: var(--sp-2); border-left: 3px solid var(--line-strong); color: var(--muted); }
+.md-view .md-code, .md-view .md-mermaid pre { padding: 6px 8px; overflow: auto; border-radius: 8px; background: var(--sunken); }
+.md-view .md-mermaid[data-state="missing"] pre { border: 1px dashed var(--warn); }
+.md-view .md-mermaid svg { max-width: 100%; height: auto; }
+.file-framed { padding: var(--sp-1); }
+.file-frame { display: block; width: 100%; height: min(60vh, 640px); border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }

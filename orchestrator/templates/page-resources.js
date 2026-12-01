@@ -1,6 +1,6 @@
   const RESOURCE = {left: 46, right: 10, wide: 50, top: 6, bottom: 6, axis: 18, poll: 5000, stale: 60, tones: 6, glyph: 6.5, shown: 100, lane: 13};
   const RESOURCE_PANELS = [["hardware", "bi-cpu", "Hardware: disks, CPU, RAM, swap, GPU and VRAM"], ["tokens", "bi-coin", "Tokens per agent"], ["combined", "bi-layers", "Hardware, tokens and burnup"]];
-  const HARDWARE_TONES = {shades: 3, host: {CPU: "res-cpu", RAM: "res-ram", Swap: "res-swap"}};
+  const HARDWARE_TONES = {shades: 3, host: {CPU: "res-cpu", RAM: "res-ram", Swap: "res-swap"}, metric: {CPU: "cpu", RAM: "ram", Swap: "swap"}};
   const RESOURCE_ZONES = {idle: "Idle: below 30 %", saturated: "Saturated: above 90 %"};
   const RESOURCE_MARKS = {
     wait: ["#bi-hourglass-split", (mark) => `Idle waiting: ${mark.peak} jobs waited while CPU and RAM stayed under 50 %`, 0],
@@ -10,7 +10,8 @@
     unknown: ["#bi-question-circle", (mark) => revealed(`${mark.name} unknown: ${mark.causes.length ? mark.causes.join("; ") : "no reading"}`), 0],
   };
   const RESOURCE_BURN = {done: "Done", scope: "Scope"};
-  const RESOURCE_PICKS = [["hardware", "Hardware"], ["tokens", "Tokens"], ["combined", "Combined"], ["accounts", "Accounts"], ["usage", "Usage"]];
+  const RESOURCE_PICKS = [["hardware", "Hardware"], ["tokens", "Tokens"], ["combined", "Combined"], ["accounts", "Accounts"], ["usage", "Usage"], ["github", "GitHub"]];
+  const RESOURCE_ORDER = RESOURCE_PICKS.map(([kind]) => kind);
   const RESOURCE_SHOW = [
     ["legend", "Legend", "the series chips above each chart; a chip still switches its series on and off"],
     ["queue", "Queue markers", "the spans of a queue head blocked for 10 minutes and of suspect hung jobs"],
@@ -32,9 +33,94 @@
     return h("button", {type: "button", class: "btn small soft res-switch", "data-switch": key, "aria-pressed": "false", ...named(label, hint), on: {click: () => ViewStore.set(path, next(ViewStore.get(path)))}}, icon(name), h("span", {}, label));
   }
 
+  /**
+   * @param {string} kind the panel whose Panels checkbox changed.
+   * @param {boolean} on whether it is picked now; unpicking the panel the switch shows moves the switch to the next
+   * picked one.
+   */
+  function pickPanel(kind, on) {
+    const before = ViewStore.get("resources");
+    const change = (list) => [...list.filter((name) => name !== kind), ...(on ? [kind] : [])];
+    ViewStore.update("resources.panels", change);
+    if (!on && Resources.shownPanel(RESOURCE_ORDER, before.panels, before.current) === kind) {
+      ViewStore.set("resources.current", Resources.shownPanel(RESOURCE_ORDER, change(before.panels), kind));
+    }
+  }
+
+  function resourceStep(delta) {
+    const view = ViewStore.get("resources");
+    ViewStore.set("resources.current", Resources.stepPanel(RESOURCE_ORDER, view.panels, view.current, delta).kind);
+  }
+
+  /**
+   * @param {string} key the key of a keydown no field and no overlay took.
+   * @returns {boolean} whether it stepped the Resources panels: the step keys of Shortcuts.TABLE, ← and →, while
+   * Resources shows one panel at a time.
+   */
+  function resourceStepKey(key) {
+    const dom = resourceView.dom;
+    const steps = Shortcuts.moves("resources", "step");
+    if (!Object.hasOwn(steps, key) || !dom || !dom.count.isConnected || ViewStore.get("resources.overview")) {
+      return false;
+    }
+    resourceStep(steps[key]);
+    return true;
+  }
+
+  const resourceShown = () => Boolean(resourceView.dom) && resourceView.dom.count.isConnected;
+
+  function resourceOverviewKey() {
+    if (resourceShown()) {
+      ViewStore.set("resources.overview", !ViewStore.get("resources.overview"));
+    }
+    return resourceShown();
+  }
+
+  function reloadResources() {
+    fetchResources();
+    fetchAccounts();
+    if (resourceView.dom && !resourceView.dom.usage.panel.hidden) {
+      fetchUsage();
+    }
+    if (resourceView.dom && !resourceView.dom.github.panel.hidden) {
+      fetchGithub();
+      fetchGithubHistory();
+    }
+  }
+
+  function resourceReloadKey() {
+    if (resourceShown()) {
+      reloadResources();
+    }
+    return resourceShown();
+  }
+
+  /**
+   * @returns {Object} {root, overview, back, next, label}: the Overview toggle and beside it the step buttons with the
+   * current panel and its place among the picked ones, such as Hardware 1/5.
+   */
+  function resourceSwitcher() {
+    const overview = h("button", {type: "button", class: "btn small soft res-overview", "aria-pressed": "true", ...named("Overview", Shortcuts.hint("resources-overview", "Overview: on, every picked panel at once; off, one panel fills the page, and ‹ and › or the arrow keys step through them")), on: {click: () => ViewStore.set("resources.overview", !ViewStore.get("resources.overview"))}}, icon("bi-grid-1x2"), h("span", {}, "Overview"));
+    const back = h("button", {type: "button", class: "btn small soft res-step", "data-step": "back", ...named("Previous panel", Shortcuts.hint("resources-back", "Previous panel")), on: {click: () => resourceStep(-1)}}, "‹");
+    const next = h("button", {type: "button", class: "btn small soft res-step", "data-step": "next", ...named("Next panel", Shortcuts.hint("resources-next", "Next panel")), on: {click: () => resourceStep(1)}}, "›");
+    const label = h("span", {class: "res-step-label", "aria-live": "polite"});
+    return {root: h("div", {class: "res-switcher", role: "group", "aria-label": "Panel switcher"}, overview, back, label, next), overview, back, next, label};
+  }
+
+  function drawSwitcher(switcher, view) {
+    const place = Resources.stepPanel(RESOURCE_ORDER, view.panels, view.current, 0);
+    const name = (RESOURCE_PICKS.find(([kind]) => kind === place.kind) || [null, ""])[1];
+    switcher.overview.setAttribute("aria-pressed", String(view.overview));
+    switcher.back.disabled = view.overview || place.count < 2;
+    switcher.next.disabled = view.overview || place.count < 2;
+    switcher.label.hidden = view.overview;
+    switcher.label.textContent = `${name} ${place.index}/${place.count}`;
+    return place.kind;
+  }
+
   function resourcePicks() {
     const boxes = RESOURCE_PICKS.map(([kind, label]) => {
-      const box = h("input", {type: "checkbox", "data-pick": kind, "aria-label": label, on: {change: () => ViewStore.update("resources.panels", (list) => [...list.filter((name) => name !== kind), ...(box.checked ? [kind] : [])])}});
+      const box = h("input", {type: "checkbox", "data-pick": kind, "aria-label": label, on: {change: () => pickPanel(kind, box.checked)}});
       return {kind, box, row: h("label", {class: "menu-item res-pick"}, box, h("span", {}, label))};
     });
     const menu = h("details", {class: "menu res-panels-menu"}, h("summary", {...named("Panels", "Panels: choose which panels Resources shows; the last one stays on")}, icon("bi-grid"), h("span", {}, "Panels"), caret()),
@@ -66,18 +152,21 @@
       tokens: resourceSwitch("tokens", (mode) => (mode === "accumulated" ? "interval" : "accumulated"), "bi-graph-up-arrow", "Accumulated", "Accumulated: per-agent running sums of the tokens instead of the tokens per hour"),
     };
     const picks = resourcePicks();
+    const switcher = resourceSwitcher();
     resourceView.show = resourceShowOf(stored(RESOURCE_SHOW_KEY, null));
     const shows = resourceShowMenu();
+    const limits = limitBar();
     const panels = RESOURCE_PANELS.map(([kind, name, label]) => {
       const legend = h("div", {class: "res-legend"});
-      const plot = h("div", {class: "res-plot", ...(kind === "hardware" ? {on: {contextmenu: limitContext}} : {})});
+      const plot = h("div", {class: "res-plot", ...(kind === "hardware" ? {"data-limits-menu": ""} : {})});
       const panel = h("section", {class: `card res-panel res-${kind}`, "data-panel": `resources-${kind}`, "aria-label": label, hidden: kind === "combined"},
-        h("div", {class: "res-head", "data-legend-slot": ""}, h("span", {class: "res-title", title: label, "aria-label": label}, icon(name)), legend), kind === "hardware" ? limitBar() : null, plot);
+        h("div", {class: "res-head", "data-legend-slot": ""}, h("span", {class: "res-title", title: label, "aria-label": label}, icon(name)), legend), kind === "hardware" ? limits.row : null, plot);
       return {kind, label, legend, plot, panel};
     });
     const accounts = accountsPanel();
     const usage = usagePanel();
-    resourceView.dom = {count, switches, picks, shows, panels, accounts, usage};
+    const github = githubPanel();
+    resourceView.dom = {count, switches, switcher, picks, shows, panels, accounts, usage, github};
     if (!resourceView.timer) {
       resourceView.timer = window.setInterval(pollResources, RESOURCE.poll);
       window.addEventListener("resize", drawResources);
@@ -88,16 +177,10 @@
       fetchResources();
       fetchAccounts();
     }, 0);
-    const reload = iconBtn("bi-arrow-clockwise", "Reload", "btn small soft", () => {
-      fetchResources();
-      fetchAccounts();
-      if (!usage.panel.hidden) {
-        fetchUsage();
-      }
-    }, "Reload: read the sampler files, the accounts and the usage again");
+    const reload = h("button", {type: "button", class: "btn small soft icon-only", ...named("Reload", Shortcuts.hint("resources-reload", "Reload: read the sampler files, the accounts and the usage again")), on: {click: reloadResources}}, icon("bi-arrow-clockwise"));
     return h("div", {class: "graph resources"},
-      boxHead("Resources", "", h("div", {class: "toolbar"}, reload, switches.tokens, picks.menu, shows.menu, count)),
-      h("div", {class: "res-panels"}, panels.map((entry) => entry.panel), accounts.panel, usage.panel));
+      boxHead("Resources", "", h("div", {class: "toolbar"}, reload, switches.tokens, switcher.root, picks.menu, shows.menu, limits.menu, count)),
+      h("div", {class: "res-panels"}, panels.map((entry) => entry.panel), accounts.panel, usage.panel, github.panel));
   }
 
   function pollResources() {
@@ -197,15 +280,47 @@
   }
 
   /**
-   * @param mark - a blocked or hung mark: {kind, from, to, peak, steps, hung} and for blocked head.
+   * @param task - a queue job's task id, "" when the mark names none.
+   * @returns the task, a button opening its task popup while the register lists it, else plain text.
+   */
+  function resourceTaskLink(task) {
+    if (task === "") {
+      return h("span", {class: "muted res-task"}, "no task named");
+    }
+    const known = (state.tasks || []).some((row) => row.task === task);
+    return known ? h("button", {type: "button", class: "linkish res-task", "data-task": task, title: revealed(`Open ${task}`), on: {click: () => taskSheet(task)}}, h("code", {}, revealed(task)))
+      : h("code", {class: "res-task", "data-task": task}, revealed(task));
+  }
+
+  /**
+   * @param row - a row of Resources.queueRows(): {agent, task} and for a queue head job.
+   * @returns the owner line: the agent's avatar and name opening its agent menu, the task, and Skip queue, the Start
+   * now override of 073, for a job that still waits.
+   */
+  function resourceOwner(row) {
+    return h("div", {class: "row res-owner", "data-agent": row.agent}, agentLink(row.agent), resourceTaskLink(row.task), row.job ? startNow(row.job, SKIP_QUEUE) : null);
+  }
+
+  /**
+   * @param row - a row of Resources.queueRows().
+   * @returns {HTMLElement[]} its headline: the job's title (130) with its command, else its id, below in smaller type;
+   * the id alone for a job without a title.
+   */
+  function resourceHeadline(row) {
+    return row.title ? [h("strong", {class: "queue-headline"}, revealed(row.title)), h("code", {class: "job-cmd"}, revealed(row.command || row.id))] : [h("code", {}, revealed(row.id))];
+  }
+
+  /**
+   * @param mark - a blocked or hung mark: {kind, from, to, peak, steps, hung, jobs} and for blocked head.
    */
   function resourceQueueSheet(mark) {
     const time = (t) => absolute.format(stampOf(t));
     const title = mark.kind === "blocked" ? `${mark.head} waited ${Math.round(mark.peak / 60)} min` : `Suspect hung: ${mark.hung.join(", ")}`;
-    const steps = mark.steps.map((step) => h("li", {"data-head": step.id, "data-from": step.from, "data-to": step.to},
-      h("div", {class: "row"}, h("code", {}, revealed(step.id)), h("span", {class: "muted"}, `${time(step.from)} to ${time(step.to)}`)),
-      h("p", {class: "text"}, revealed(step.reason === "" ? "no reason given" : step.reason))));
-    const hung = mark.hung.map((id) => h("li", {"data-hung": id}, h("code", {}, revealed(id))));
+    const rows = Resources.queueRows(mark, state.queue_jobs);
+    const steps = rows.heads.map((step) => h("li", {"data-head": step.id, "data-from": step.from, "data-to": step.to},
+      h("div", {class: "row"}, ...resourceHeadline(step), h("span", {class: "muted"}, `${time(step.from)} to ${time(step.to)}`)),
+      h("p", {class: "text"}, revealed(step.reason === "" ? "no reason given" : step.reason)), resourceOwner(step)));
+    const hung = rows.hung.map((row) => h("li", {"data-hung": row.id}, ...resourceHeadline(row), resourceOwner(row)));
     openSheet(title, [
       h("p", {class: "muted"}, `${time(mark.from)} to ${time(mark.to)}`),
       h("h3", {}, "Queue head", counter(steps.length)),
@@ -273,7 +388,8 @@
       }
       const tone = shade ? `res-${line.kind}${shade.get(line.name)}` : HARDWARE_TONES.host[line.name];
       const last = [...line.points].reverse().find(([, value]) => value !== null);
-      return {...line, id: ViewStore.id(line.kind, line.name), label: `${resourceLabel(line)} ${dash(last === undefined ? null : last[1])} %`, tone: `${tone} k-${line.kind}`};
+      const metric = line.kind === "disk" ? "disk" : line.kind === "host" ? HARDWARE_TONES.metric[line.name] : null;
+      return {...line, id: ViewStore.id(line.kind, line.name), label: `${resourceLabel(line)} ${dash(last === undefined ? null : last[1])} %`, tone: `${tone} k-${line.kind}`, ...(metric ? {meaning: Limits.measures(metric)} : {})};
     });
   }
 
@@ -421,16 +537,20 @@
       box.disabled = box.checked && view.panels.length === 1;
       box.title = box.disabled ? "The last panel stays on" : "";
     }
+    const single = drawSwitcher(dom.switcher, view);
+    const shown = (kind) => (view.overview ? view.panels.includes(kind) : kind === single);
     for (const entry of dom.panels) {
-      entry.panel.hidden = !view.panels.includes(entry.kind);
+      entry.panel.hidden = !shown(entry.kind);
     }
-    dom.accounts.panel.hidden = !view.panels.includes("accounts");
+    dom.accounts.panel.hidden = !shown("accounts");
     drawAccounts();
-    dom.usage.panel.hidden = !view.panels.includes("usage");
+    dom.usage.panel.hidden = !shown("usage");
     if (!dom.usage.panel.hidden && usageView.ask === 0) {
       fetchUsage();
     }
     drawUsage();
+    dom.github.panel.hidden = !shown("github");
+    drawGithubPanel();
     drawLimitBar();
     if (data === null) {
       return;

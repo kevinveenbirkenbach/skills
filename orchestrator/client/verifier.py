@@ -16,6 +16,9 @@ from typing import NamedTuple
 
 from passkey import verify_assertion
 from signing import (
+    LIFETIME,
+    PRUNE_LIFETIME,
+    REVIEW_LIFETIME,
     Refused,
     checked_approval,
     checked_rule,
@@ -28,6 +31,9 @@ from signing import (
 FOLDER = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 FILE = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
 READ_LIMIT = 1 << 20
+MAX_LIFETIME = max(LIFETIME, REVIEW_LIFETIME, PRUNE_LIFETIME)
+REPLAY_MARGIN = 86400
+CLOCK_SLACK = 300
 
 
 class Trust(NamedTuple):
@@ -266,14 +272,23 @@ def consume(store: Path, key: str, expires: int, credential: str, count: int, no
     An assertion the store accepted once (its nonce, credential and count
     under "seen" until expires) passes the counter check for its other
     items later too: a prune's apply job uses its approval at the deadline,
-    after other signatures moved the counter on.
+    after other signatures moved the counter on. A used id stays known
+    until REPLAY_MARGIN after its expiry, an expiry more than MAX_LIFETIME
+    ahead is refused, and so is every use while now lies more than
+    CLOCK_SLACK before "newest", the latest use the store saw, so a clock
+    set back cannot revive a used signature.
     """
+    if expires > now + MAX_LIFETIME:
+        raise Refused("the expiry lies further ahead than any approval may live")
     store.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     descriptor = os.open(store.with_name(f"{store.name}.lock"), os.O_RDWR | os.O_CREAT, 0o600)
     try:
         fcntl.flock(descriptor, fcntl.LOCK_EX)
         state = read_store(store)
-        used = {name: until for name, until in state["used"].items() if isinstance(until, int | float) and until > now}
+        newest = state.get("newest") if isinstance(state.get("newest"), int | float) and not isinstance(state.get("newest"), bool) else 0
+        if now + CLOCK_SLACK < newest:
+            raise Refused(f"the host clock lies {int(newest - now)} s behind the replay store's newest use; set the clock right before signing again")
+        used = {name: until for name, until in state["used"].items() if isinstance(until, int | float) and until + REPLAY_MARGIN > now}
         if key in used:
             raise Refused("this signature was already used for this item")
         seen, mark = live_seen(state.get("seen"), now), {"credential": credential, "count": count, "until": expires}
@@ -282,7 +297,7 @@ def consume(store: Path, key: str, expires: int, credential: str, count: int, no
         if not fresh and seen.get(nonce) != mark:
             raise Refused("the signature counter did not grow: a cloned authenticator or a replay")
         counts = {**state["counts"], credential: {"count": count, "nonce": nonce}} if fresh else state["counts"]
-        write_private(store, {"used": {**used, key: expires}, "counts": counts, "seen": {**seen, nonce: mark}})
+        write_private(store, {"used": {**used, key: expires}, "counts": counts, "seen": {**seen, nonce: mark}, "newest": max(newest, now)})
     finally:
         os.close(descriptor)
 
@@ -299,7 +314,7 @@ def live_seen(raw: object, now: float) -> dict[str, dict]:
 
 def check(proof: object, item: dict, gate: str, trust: Trust, now: float) -> None:
     """Args:
-        proof: {"payload", "assertion"} the Agent Orchestrator relayed for the item.
+        proof: {"payload", "assertion"} the Orchestrator relayed for the item.
         item: the executor's own item, built from what it is about to do.
         gate: pass or fail as the executor itself saw it; a rule approves a
             review on pass only.

@@ -344,7 +344,7 @@ class Firewall:
     def add_group(self, body: bytes) -> dict:
         """Args:
             body: {"name", "members"}: members 1 to signing.AGENT_LIMIT
-                sorted session ids the Agent Orchestrator knows.
+                sorted session ids the Orchestrator knows.
         """
         payload = decode(body)
         expect(payload, ("name", "members"))

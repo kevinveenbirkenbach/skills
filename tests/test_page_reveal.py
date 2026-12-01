@@ -10,7 +10,7 @@ from pathlib import Path
 from hub_support import signing
 
 TEMPLATES = Path(__file__).resolve().parent.parent / "orchestrator" / "templates"
-MODULES = ["page-constants.js", "glossary.js", "answers.js", "ancestry.js", "page-reveal.js", "page-dom.js", "page-dialog.js", "page-diff.js", "page-codebox.js", "page-rule-request.js", "page-inbox.js", "page-grant.js", "page-firewall.js", "page-rules.js", "page-review.js", "page-cleanup.js", "page-offices.js", "page-ancestry.js", "page-tasks-prio.js"]
+MODULES = ["page-constants.js", "glossary.js", "answers.js", "ancestry.js", "page-reveal.js", "page-dom.js", "page-dialog.js", "page-diff.js", "page-codebox.js", "page-rule-request.js", "page-inbox.js", "page-grant.js", "page-firewall.js", "page-rules.js", "page-review.js", "page-cleanup.js", "page-offices.js", "page-ancestry.js", "page-tasks-prio.js", "kanban.js", "queuetab.js", "page-queue.js", "page-tasks.js"]
 RLO, ZWSP, LRI, SEPARATOR, CARRIAGE = chr(0x202E), chr(0x200B), chr(0x2066), chr(0x2028), chr(0x0D)
 FILLER, NBSP, CGJ, VS15, VS16 = chr(0x3164), chr(0xA0), chr(0x34F), chr(0xFE0E), chr(0xFE0F)
 HIDDEN = (RLO, ZWSP, LRI, SEPARATOR, CARRIAGE, FILLER, NBSP, CGJ, VS16)
@@ -186,6 +186,31 @@ class TestPageReveal(unittest.TestCase):
         self.assertRevealed(found[1], ["202E", "200B", "00A0"])
         self.assertIn("0 of the last 0 asks", found[1])
         self.assertRevealed(found[2], ["202E", "200B"])
+
+    def test_a_queue_card_and_a_titled_queue_job_in_the_tasks_board_and_list_show_a_hidden_command_character_as_a_marker(self):
+        command = f"make test{RLO} && rm -rf ~"
+        card = {"id": "test-7", "status": "waiting", "kind": "test", "agent": "Stage", "task": "work/a", "eta": "–", "reason": "waits", "detail": "", "startable": True, "headline": f"Gate{ZWSP} wt1", "command": command}
+        row = {"task": "queue/test-7", "title": "Gate wt1", "kind": "queue", "queue": {"title": "Gate wt1", "cmd": command}}
+        found = shown(TEMPLATES, [["queueCard", [card, {"id": "test-7"}]], ["jobCommand", [row]]])
+        self.assertRevealed(found[0], ["202E", "200B"])
+        self.assertRevealed(found[1], ["202E"])
+        self.assertIn("make test⟨U+202E⟩ && rm -rf ~", found[1])
+
+    def test_negative_control_a_plain_queue_command_shows_as_it_is(self):
+        row = {"task": "queue/test-8", "title": "Lint", "kind": "queue", "queue": {"title": "Lint", "cmd": "make lint"}}
+        self.assertEqual(shown(TEMPLATES, [["jobCommand", [row]]]), [["make lint", "make lint"]])
+
+    def test_an_untitled_queue_job_whose_title_is_its_command_shows_a_hidden_character_as_a_marker(self):
+        command = f"make test{RLO} && rm -rf ~"
+        row = {"task": "queue/test-9", "title": command, "kind": "queue", "queue": {"title": "", "cmd": command}}
+        found = shown(TEMPLATES, [["opener", [row]], ["titleOf", [row]]])
+        for drawn in found:
+            self.assertRevealed(drawn, ["202E"])
+        self.assertIn("make test⟨U+202E⟩ && rm -rf ~", found[0])
+
+    def test_negative_control_an_untitled_plain_queue_command_shows_as_it_is(self):
+        row = {"task": "queue/test-9", "title": "make lint", "kind": "queue", "queue": {"title": "", "cmd": "make lint"}}
+        self.assertEqual(shown(TEMPLATES, [["opener", [row]], ["titleOf", [row]]]), [["Open queue/test-9", "make lint"], ["make lint"]])
 
 
 if __name__ == "__main__":

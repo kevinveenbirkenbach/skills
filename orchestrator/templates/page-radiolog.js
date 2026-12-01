@@ -47,7 +47,7 @@
     const sent = Boolean(message);
     const [name, label] = sent ? ["bi-arrow-up-right", "Sent"] : ["bi-arrow-down-left", "Received"];
     const first = firstLine(row.text);
-    const line = h("li", {class: "radio-row", "data-key": row.key, "data-dir": sent ? "sent" : "received", "data-class": row.class, "data-ts": row.ts, on: {click: (event) => openRadioRow(event.currentTarget.row, event.currentTarget)}},
+    const line = h("li", {class: "radio-row", "data-key": row.key, "data-dir": sent ? "sent" : "received", "data-sent": sent ? message.id : null, "data-class": row.class, "data-ts": row.ts, on: {click: (event) => openRadioRow(event.currentTarget.row, event.currentTarget)}},
       row.source && !sent && row.from !== HUMAN ? senderFace(row.source, row.from) : null,
       h("button", {type: "button", class: "radio-pick", "aria-haspopup": "dialog", title: first},
         when(row.ts),
@@ -67,6 +67,11 @@
     }
     for (const name of ["data-dir", "data-class"]) {
       setAttr(kept, name, fresh.getAttribute(name));
+    }
+    if (fresh.hasAttribute("data-sent")) {
+      setAttr(kept, "data-sent", fresh.getAttribute("data-sent"));
+    } else {
+      kept.removeAttribute("data-sent");
     }
     const [pick, twin] = [kept.querySelector(".radio-pick"), fresh.querySelector(".radio-pick")];
     setAttr(pick, "title", twin.getAttribute("title"));
@@ -181,6 +186,19 @@
     part.text.focus();
   }
 
+  /**
+   * @param {Object} entry {text, channel, to} of a message the operator sent.
+   * @param {Element} node the row it was picked on, in Stream or a Radio log; its composer is the one replyTo() takes.
+   */
+  function useAgain(entry, node) {
+    const part = replyTarget(node);
+    closePopup();
+    if (part === spotDom.speak) {
+      openSpot(true);
+    }
+    composerRecall(part, entry);
+  }
+
   function openRadioRow(row, li) {
     const message = row.sent ? row : RadioSet.ledgerOf(row, state.messages);
     const {shown, hidden} = Receipts.strip(row);
@@ -190,7 +208,7 @@
     openPopup(`Radio message from ${row.from}`, [
       popupHead(klass(row.class), `${row.from} → ${targetsOf(row)}`),
       meta([["Sender", row.from], ["Recipient", targetsOf(row)], ["Class", CLASSES[row.class] || row.class], ["Time", absolute.format(stampOf(row.ts))]]),
-      h("pre", {class: "radio-full"}, row.text),
+      h("pre", {class: "radio-full"}, mentionNodes(row.text, message ? message.text : "")),
       voiceReplay(message ? message.voice : null),
       h("div", {class: "actions radio-actions"},
         h("button", {type: "button", class: "btn small primary radio-reply", ...named("Reply", "Reply: a post to the sender in the speak card"), on: {click: () => replyTo(row, list)}}, icon("bi-reply"), "Reply"),
@@ -237,7 +255,7 @@
       return h("button", {type: "button", role: "tab", "data-tab": tab, "aria-selected": "false", title: hint, on: {click: () => keepLog({tab})}}, icon(name), label, h("span", {class: "count"}));
     }));
     const chips = h("div", {class: "radio-chips", role: "group", "aria-label": "Log filters"}, RadioSet.CHIPS.map(chipSelect));
-    const search = h("input", {type: "search", class: "field", placeholder: "Search the log …", maxlength: 200, ...named("Search the log"), on: {input: (event) => keepLog({q: event.target.value})}});
+    const search = h("input", {type: "search", class: "field", "data-history": "radio-log-search", placeholder: "Search the log …", maxlength: 200, ...named("Search the log"), on: {input: (event) => keepLog({q: event.target.value})}});
     const clear = iconBtn("bi-x-circle", "Clear filters", "btn small ghost", () => keepRadio({log: RadioSet.cleared(radioSet.log)}), "Clear filters: every chip and the search");
     const list = h("ul", {class: "radio-log", tabindex: "-1", "aria-label": "Radio log"});
     const part = {tabs, chips, search, list, sig: ""};

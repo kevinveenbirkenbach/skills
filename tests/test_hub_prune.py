@@ -57,6 +57,8 @@ console.log(JSON.stringify({
   clamp: [D.clamp(61.4, {min: 0, max: 60}), D.clamp(-3, range), D.clamp(7.6, {min: 0, max: 60})],
   groups: P.groups([row("work/b", 4), row("solo", 5), row("ci/x", 6), row("work/a", 7), row("other/y", 3)]).map((group) => [group.prefix, group.rows.map((found) => found.task)]),
   owners: [P.owner(row("a", 1, {worker: "Docs"})), P.owner(row("a", 1, {responsible: "Main, Docs"})), P.owner(row("a", 1, {responsible: "-"})), P.owner(row("a", 1))],
+  cards: [["stale", {}], ["stale", {editable: false}], ["stale", {ended: true}], ["queued", {}], ["running", {}], ["operator", {}], ["ended", {ended: true, editable: false}]].map(([look, fields]) => P.cardActions(row("work/x", 9, fields), look)),
+  changes: P.changes("work/old"),
   matches: [P.matches(row("ci/x", 1, {title: "Fix the Build"}), " build "), P.matches(row("ci/x", 1, {worker: "Docs"}), "DOC"), P.matches(row("ci/x", 1), "CI/"), P.matches(row("ci/x", 1), "work"), P.matches(row("ci/x", 1), "  ")],
 }));
 """
@@ -109,6 +111,18 @@ class TestPagePrune(unittest.TestCase):
         self.assertEqual(self.data["groups"], [["ci", ["ci/x"]], ["work", ["work/b", "work/a"]], ["other", ["solo", "other/y"]]])
         self.assertEqual(self.data["owners"], ["Docs", "Main", "-", "-"])
         self.assertEqual(self.data["matches"], [True, True, True, False, True])
+
+    def test_only_a_stale_card_of_an_open_task_the_operator_may_change_gets_the_broom_and_the_menu_entries(self):
+        self.assertEqual(self.data["cards"], [["prune", "keep"], [], [], [], [], [], []])
+
+    def test_the_broom_stops_the_task_and_keep_is_the_register_keep_both_shapes_the_signed_contract_takes(self):
+        self.assertEqual(self.data["changes"], {"sweep": {"task": "work/old", "argv": ["set", "work/old", "--status", "stopped"]}, "keep": {"task": "work/old", "argv": ["keep", "work/old"]}})
+        for change in self.data["changes"].values():
+            with self.subTest(argv=change["argv"]):
+                self.assertEqual(signing.task_argv(change["task"], change["argv"]), change["argv"])
+        for argv in (["keep"], ["keep", "work/other"], ["keep", "work/old", "work/old"], ["keep", "operator/push"]):
+            with self.subTest(argv=argv), self.assertRaises(signing.Refused):
+                signing.task_argv("work/old", argv)
 
 
 class TestPruneArgv(unittest.TestCase):
@@ -277,6 +291,31 @@ class TestRunnerPrune(PruneCase):
         env = {"PATH": "/usr/bin:/bin", "HOME": str(self.home), "AGENTS_COUNCIL_ROOT": str(self.council)}
         done = subprocess.run([sys.executable, str(RASCI), "keep", task], capture_output=True, text=True, env=env, check=False, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr)
+
+    def test_keep_through_the_hub_marks_the_task_kept_in_the_register_and_nothing_else(self):
+        items = [{"kind": "task", "id": "work/a", "argv": ["keep", "work/a"]}]
+        before = json.loads((self.council / "rasci.json").read_text(encoding="utf-8"))
+        status, _, body = self.post_json("/api/tasks", {"items": items, "proof": self.signed(items, self.pin())}, self.guard(self.host))
+        self.assertEqual(status, 202, body)
+        self.run_prune_runner(self.flags())
+        self.assertEqual([(job["command"], job["status"], job["code"]) for job in self.httpd.hub.jobs.listed()], [("rasci.py keep work/a", "done", 0)])
+        after = json.loads((self.council / "rasci.json").read_text(encoding="utf-8"))
+        self.assertGreater(datetime.datetime.fromisoformat(after["work/a"]["updated"]).timestamp(), time.time() - 60)
+        self.assertEqual({**after["work/a"], "updated": OLD}, before["work/a"])
+        self.assertEqual({task: row for task, row in after.items() if task != "work/a"}, {task: row for task, row in before.items() if task != "work/a"})
+        row = next(row for row in self.snapshot()["tasks"] if row["task"] == "work/a")
+        self.assertGreater(row["updated"], time.time() - 60)
+
+    def test_the_hub_refuses_keep_of_an_ended_task_or_of_another_task_and_queues_nothing(self):
+        good = self.guard(self.host)
+        for items, code in (
+            ([{"kind": "task", "id": "work/done", "argv": ["keep", "work/done"]}], 409),
+            ([{"kind": "task", "id": "work/a", "argv": ["keep", "work/b"]}], 400),
+            ([{"kind": "task", "id": "work/a", "argv": ["keep", "work/a", "--force"]}], 400),
+        ):
+            with self.subTest(items=items):
+                self.assertEqual(self.post_json("/api/sign", {"items": items}, good)[0], code)
+        self.assertEqual(self.httpd.hub.jobs.listed(), [])
 
     def test_the_announce_runs_at_once_the_apply_job_waits_unclaimed_and_stops_only_the_unkept_tasks(self):
         now = int(time.time())

@@ -17,10 +17,10 @@ from .settings import section
 
 FORMATS = {"csv": (",", "text/csv; charset=utf-8"), "tsv": ("\t", "text/tab-separated-values; charset=utf-8")}
 SEPARATORS = (",", ";", "\t")
-HEADER = ("provider", "email", "renewal_day", "renewal_time", "reset_day", "reset_time", "resubscribe", "autorenew", "limit", "note")
-MAPPED = ("provider", "email", "renewal", "renewal_day", "renewal_time", "reset", "reset_day", "reset_time", "resubscribe", "autorenew", "limit", "note")
-LABELS = {"provider": "Provider", "email": "Email", "renewal": "Renewal", "reset": "Next reset", "resubscribe": "Resubscribe", "autorenew": "Autorenew", "limit": "Weekly token limit", "note": "Note"}
-MOMENTS = ("renewal", "reset")
+HEADER = ("provider", "email", "reset_day", "reset_time", "resubscribe", "autorenew", "limit", "note")
+MAPPED = ("provider", "email", "reset", "reset_day", "reset_time", "resubscribe", "autorenew", "limit", "note")
+LABELS = {"provider": "Provider", "email": "Email", "reset": "Next reset", "resubscribe": "Resubscribe", "autorenew": "Autorenew", "limit": "Weekly token limit", "note": "Note"}
+MOMENTS = ("reset",)
 REQUIRED = ("provider", "email", *MOMENTS)
 SHORT_DAYS = ("Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat")
 DAY_WORDS = (
@@ -220,7 +220,7 @@ def account_of(row: list[str], mapping: dict[str, int | None], columns: list[str
         a cell that cannot be read raises ToolError naming its column.
     """
     raw = {name: cell(row, mapping[name]) or "" for name in ("provider", "email", "resubscribe", "note")}
-    raw["renewal"], raw["reset"] = (moment_of(row, mapping, columns, name) for name in MOMENTS)
+    raw.update({name: moment_of(row, mapping, columns, name) for name in MOMENTS})
     raw["autorenew"] = autorenew_of(cell(row, mapping["autorenew"]), column_name(columns, mapping["autorenew"]))
     raw["limit"] = limit_of(cell(row, mapping["limit"]), column_name(columns, mapping["limit"]))
     return valid_account(raw)

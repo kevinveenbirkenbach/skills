@@ -28,22 +28,35 @@ def created_of(record: dict) -> float:
     return record["created_ts"] if "created_ts" in record else iso_epoch(record["created"]) or 0.0
 
 
-def matched(record: dict, subjects: list[dict], now: float) -> int:
+def unsigned_rule(record: dict) -> dict:
     """Args:
         record: id, kind, tool, pattern, scope and expires of a rule, with
-            agents when it applies to one agent or group only.
+            agents when it applies to one agent or group only and syntax
+            regex for a regex rule.
+
+    Returns:
+        The rule, on, with the payload it would sign as its proof, for
+        rule_matches() to count with; it grants nothing.
+    """
+    payload = signing.rule_payload(record["id"], [record["kind"]], record["tool"], record["pattern"], record["scope"], int(record["expires"]))
+    if "agents" in record:
+        payload = signing.targeted(payload, record["agents"])
+    if record.get(signing.SYNTAX) == signing.REGEX:
+        payload = signing.regex_rule(payload)
+    return {**{key: record[key] for key in RULE_FIELDS}, "enabled": True, "proof": {"payload": payload, "assertion": None}}
+
+
+def matched(record: dict, subjects: list[dict], now: float) -> int:
+    """Args:
+        record: a rule as unsigned_rule() takes it.
         subjects: what recent_subjects() lists for the rule's kind.
         now: the current time in epoch seconds.
 
     Returns:
         How many subjects the rule would have approved.
     """
-    kind_name = record["kind"]
-    payload = signing.rule_payload(record["id"], [kind_name], record["tool"], record["pattern"], record["scope"], int(record["expires"]))
-    if "agents" in record:
-        payload = signing.targeted(payload, record["agents"])
-    rule = {**{key: record[key] for key in RULE_FIELDS}, "enabled": True, "proof": {"payload": payload, "assertion": None}}
-    return sum(rule_matches(rule, kind_name, subject, now) for subject in subjects)
+    rule = unsigned_rule(record)
+    return sum(rule_matches(rule, record["kind"], subject, now) for subject in subjects)
 
 
 def counted_matches(rule: dict, subjects: list[dict], now: float) -> int:
@@ -185,7 +198,7 @@ class Requesting:
         now = time.time()
         rule = payload["rule"]
         fields = signed_fields(rule, now)
-        if [fields[key] for key in RULE_FIELDS] != [record[key] for key in RULE_FIELDS]:
+        if [fields[key] for key in RULE_FIELDS] != [record[key] for key in RULE_FIELDS] or signing.SYNTAX in fields:
             raise ToolError("the signed rule must be exactly the requested one")
         proof = self.proven_rule(rule, payload["assertion"])
         self.offered(rule, now)

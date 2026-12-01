@@ -5,6 +5,10 @@
   const EXPIRY_WARN_DAYS = 2;
   const DRAFT_DELAY = 300;
   const rulesView = {open: {}};
+  const CLAUDE_TONES = {allow: "ok", ask: "warn", deny: "bad"};
+  const CLAUDE_FRESH = 2000;
+  const claudeView = {data: null, sig: "", at: 0};
+  const SYNTAX_LABELS = {glob: "Pattern (glob)", regex: "Pattern (regex, whole command)"};
 
   /**
    * @param {Object} rule the stored rule to turn on again, which widens what agents may do.
@@ -70,6 +74,20 @@
 
   /**
    * @param {Object} rule a stored rule of state.rules.
+   * @returns {HTMLElement|null} the warning naming the first Claude deny or ask entry that contradicts the rule, each
+   * one with its settings file in the tooltip; null without one.
+   */
+  function clashPill(rule) {
+    const found = claudeView.data ? claudeView.data.clashes[rule.id] : null;
+    if (!found) {
+      return null;
+    }
+    const lines = found.map((clash) => `Claude ${clash.list}: ${clash.entry} (${clash.file})`);
+    return h("span", {class: "pill", "data-tone": "warn", "data-clash": "", title: revealed(lines.join("\n"))}, icon("bi-exclamation-triangle"), revealed(`clashes with ${lines[0]}`));
+  }
+
+  /**
+   * @param {Object} rule a stored rule of state.rules.
    * @returns {HTMLLIElement} the row: switch, tool for an ask rule, pattern, directory, applies-to, expiry chip, match count and delete.
    */
   function hubRuleRow(rule) {
@@ -80,8 +98,8 @@
     };
     return h("li", {class: "hub-rule", "data-rule": rule.id, "data-kind": rule.kind, "data-on": String(rule.enabled)},
       ruleSwitch(rule), rule.kind === "ask" ? h("code", {class: "hub-rule-tool", title: "Tool"}, revealed(rule.tool)) : null,
-      h("code", {class: "hub-rule-pattern", title: "Pattern"}, revealed(rule.pattern)), h("code", {class: "hub-rule-scope", title: "Directory"}, revealed(rule.scope)),
-      targetPill(rule.agents), rule.signed ? null : pill("unsigned: has no effect", "warn"), expiryChip(rule),
+      h("code", {class: "hub-rule-pattern", title: "Pattern"}, revealed(rule.pattern)), rule.syntax === "regex" ? pill("regex", "neutral") : null, h("code", {class: "hub-rule-scope", title: "Directory"}, revealed(rule.scope)),
+      targetPill(rule.agents), rule.signed ? null : pill("unsigned: has no effect", "warn"), clashPill(rule), expiryChip(rule),
       h("span", {class: "hub-rule-count", "data-matched": rule.matched, title: "Counted with the matcher that applies the rule, on or off, expired or not"}, matchWords(rule, rule.kind)),
       h("span", {class: "spacer"}), iconBtn("bi-trash3", "Delete rule", "btn small danger", remove, revealed(`Delete rule ${rule.pattern}`)));
   }
@@ -94,10 +112,59 @@
     });
   }
 
+  /**
+   * @param {string} path the settings file the entry came from.
+   * @param {Object} entry {list, entry}: allow, ask or deny and the permission rule.
+   * @returns {HTMLLIElement} the read-only row of one Claude permission entry.
+   */
+  function claudeEntryRow(path, entry) {
+    return h("li", {class: "claude-rule", "data-list": entry.list}, pill(entry.list, CLAUDE_TONES[entry.list]),
+      h("code", {class: "claude-rule-entry", title: "Permission entry"}, revealed(entry.entry)), h("code", {class: "claude-rule-file", title: "Settings file"}, revealed(path)));
+  }
+
+  function claudeRules() {
+    const data = claudeView.data;
+    if (!data || data.error) {
+      return h("p", {class: "muted"}, data ? revealed(data.error) : "Reading the Claude settings …");
+    }
+    const rows = data.files.flatMap((file) => [...(file.error ? [h("li", {class: "claude-rule"}, pill("unreadable", "bad"), h("code", {class: "claude-rule-file", title: "Settings file"}, revealed(file.path)), revealed(file.error))] : []),
+      ...file.entries.map((entry) => claudeEntryRow(file.path, entry))]);
+    return rows.length ? h("ul", {class: "claude-rules"}, rows) : h("p", {class: "muted"}, "No Claude permission entry.");
+  }
+
+  /**
+   * @param {HTMLElement} section the rules list; it is drawn anew once the Claude entries or clashes changed.
+   */
+  async function fetchClaude(section) {
+    if (Date.now() - claudeView.at < CLAUDE_FRESH) {
+      return;
+    }
+    claudeView.at = Date.now();
+    try {
+      const response = await fetch("/api/rules/claude", {cache: "no-store"});
+      const data = response.ok ? await response.json() : {error: `Claude settings not read: ${response.status}`, files: [], clashes: {}};
+      const sig = JSON.stringify([data.files, data.clashes, data.error]);
+      if (sig !== claudeView.sig) {
+        Object.assign(claudeView, {data, sig});
+        if (section.isConnected) {
+          section.replaceWith(rulesList());
+        }
+      }
+    } catch {
+      ui.offline = true;
+    }
+  }
+
   function rulesList() {
-    const add = h("button", {type: "button", class: "btn primary", "data-new-rule": "", ...named("New rule", "New rule: draft a rule and sign it with your passkey"), on: {click: openRuleSheet}}, icon("bi-plus-lg"), "New rule");
-    return h("section", {class: "card stack-tight hub-rule-list", "aria-label": "Hub rules"}, h("div", {class: "row"}, h("h3", {}, "Hub rules"), h("span", {class: "spacer"}), add),
-      h("p", {class: "muted"}, "Rules the hub applies by itself once your passkey signed them. Each counts how many of the last asks, reviews or decisions of its kind it would have granted."), ruleGroups());
+    const add = h("button", {type: "button", class: "btn primary", "data-new-rule": "", ...keyAttrs("rules-new", named("New rule", "New rule: draft a rule and sign it with your passkey")), on: {click: openRuleSheet}}, icon("bi-plus-lg"), "New rule");
+    const entries = claudeView.data && !claudeView.data.error ? claudeView.data.files.reduce((sum, file) => sum + file.entries.length, 0) : 0;
+    const claude = foldSection("claude", true, [h("strong", {}, "Claude"), counter(entries), h("span", {class: "muted"}, "read-only")],
+      h("div", {class: "stack-tight"}, h("p", {class: "muted"}, "Claude Code's own permissions from ~/.claude/settings.json and each project's .claude/settings.json, as the host writer last read them; the hub never writes them."), claudeRules()));
+    const operator = foldSection("operator", true, [h("strong", {}, "Operator"), counter(state.rules.length), h("span", {class: "muted"}, "signed")],
+      h("div", {class: "stack-tight"}, h("p", {class: "muted"}, "Rules the hub applies by itself once your passkey signed them. Each counts how many of the last asks, reviews or decisions of its kind it would have granted."), ruleGroups()));
+    const section = h("section", {class: "card stack-tight hub-rule-list", "aria-label": "Hub rules"}, h("div", {class: "row"}, h("h3", {}, "Hub rules"), h("span", {class: "spacer"}), add), claude, operator);
+    fetchClaude(section);
+    return section;
   }
 
   /**
@@ -147,9 +214,12 @@
     const kind = h("select", {class: "field", "aria-label": "Kind"}, Object.entries(RULE_KINDS).map(([value, label]) => h("option", {value}, label)));
     const target = targetSelect("Applies to", null);
     const targetField = h("label", {}, "Applies to", target);
-    const tool = h("input", {class: "field", type: "text", placeholder: "Bash", value: "Bash"});
-    const pattern = h("input", {class: "field", type: "text", placeholder: "make test*", "aria-label": "Pattern"});
-    const scope = h("input", {class: "field", type: "text", value: "*", placeholder: "/home/…/Repositories/*"});
+    const tool = h("input", {class: "field", type: "text", placeholder: "Bash", value: "Bash", "data-history": "rule-tool"});
+    const pattern = h("input", {class: "field", type: "text", placeholder: "make test*", "aria-label": "Pattern", "data-history": "rule-pattern"});
+    const syntax = h("select", {class: "field", "aria-label": "Pattern type"}, h("option", {value: "glob"}, "Glob"), h("option", {value: "regex"}, "Regex: matches the whole command"));
+    const syntaxField = h("label", {}, "Pattern type", syntax);
+    const patternLabel = h("span", {}, SYNTAX_LABELS.glob);
+    const scope = h("input", {class: "field", type: "text", value: "*", placeholder: "/home/…/Repositories/*", "data-history": "rule-scope"});
     const expiry = new Date(Date.now() + 7 * DAY * 1000);
     const expires = h("input", {class: "field", type: "date", value: localInput(expiry.getTime() / 1000).slice(0, 10), required: true});
     const enabled = h("input", {type: "checkbox", checked: true});
@@ -163,10 +233,14 @@
       targetField.hidden = kind.value === "review";
       target.disabled = targetField.hidden;
       fillTargets(target);
-      pattern.placeholder = {ask: "make test*", review: "feature/*", decision: "* (agent pattern)"}[kind.value];
+      syntaxField.hidden = kind.value !== "ask";
+      const regex = kind.value === "ask" && syntax.value === "regex";
+      patternLabel.textContent = SYNTAX_LABELS[regex ? "regex" : "glob"];
+      pattern.placeholder = regex ? "^make test [0-9]+$" : {ask: "make test*", review: "feature/*", decision: "* (agent pattern)"}[kind.value];
       hint.textContent = RULE_HINTS[kind.value];
     };
     kind.addEventListener("change", sync);
+    syntax.addEventListener("change", sync);
     sync();
     const read = () => {
       const end = Date.parse(`${expires.value}T23:59:59`) / 1000;
@@ -177,9 +251,10 @@
         scope: kind.value === "decision" ? "*" : scope.value.trim(),
         expires: Number.isFinite(end) ? end : 0,
         agents: ruleAgents(kind.value, target.value),
+        syntax: kind.value === "ask" ? syntax.value : "glob",
       };
     };
-    const form = h("form", {class: "rule-form", "aria-label": "New rule"}, h("label", {}, "Kind", kind), targetField, toolField, h("label", {}, "Pattern (glob)", pattern), scopeField, h("label", {}, "Expires on", expires), h("label", {class: "check"}, enabled, "active"), h("button", {type: "submit", class: "btn primary", "data-sign": ""}, "Create rule"));
+    const form = h("form", {class: "rule-form", "aria-label": "New rule"}, h("label", {}, "Kind", kind), targetField, toolField, syntaxField, h("label", {}, patternLabel, pattern), scopeField, h("label", {}, "Expires on", expires), h("label", {class: "check"}, enabled, "active"), h("button", {type: "submit", class: "btn primary", "data-sign": ""}, "Create rule"));
     const recount = draftCounter(read, live);
     form.addEventListener("input", recount);
     form.addEventListener("change", recount);
@@ -201,5 +276,6 @@
   function rulesScreen() {
     const dom = firewallSections();
     const below = [["settings", "Settings files", dom.settings], ["patterns", "Never granted", dom.patterns], ["groups", "Agent groups", dom.groups], ["sets", "Rule sets", dom.sets]];
-    return controlsPage({tools: [dom.tools], rules: [rulesList(), ...below.map(([id, label, node]) => foldSection(id, false, [h("strong", {}, label)], node))], schedules: [schedulesPanel()], queue: [queuePanel()]}, dom.bar);
+    const skips = foldSection("skips", true, [h("strong", {}, "GitHub skip rules")], githubSkipsSection());
+    return controlsPage({tools: [dom.tools], rules: [rulesList(), skips, ...below.map(([id, label, node]) => foldSection(id, false, [h("strong", {}, label)], node))], schedules: [schedulesPanel()], queue: [queuePanel()]}, dom.bar);
   }

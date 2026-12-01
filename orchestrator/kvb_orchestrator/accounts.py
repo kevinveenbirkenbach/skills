@@ -2,20 +2,25 @@ from __future__ import annotations
 
 import contextlib
 import datetime
+import json
 import re
+from collections.abc import Callable
 from pathlib import Path
 
-from .calibration import CALIBRATION, Calibrations, valid_share
+from .calibration import CALIBRATION, Calibrations, estimate, last_reset, valid_share
 from .errors import Missing, ToolError
 from .fields import FIELDS, decode, visible
 from .ledger import Ledger
-from .records import read_jsonl
+from .records import read_json, read_jsonl, write_atomic
 from .resources import HOUR, RESOURCES, TOKENS, rows_between
 from .settings import flag, section
 
 ACCOUNTS = "accounts.json"
+ACCOUNT_PIN = "account-pin.json"
+PIN_KIND = "account-pin"
 SESSION_ACCOUNTS = "session-accounts.jsonl"
-KEYS = ("provider", "email", "renewal", "reset", "resubscribe", "autorenew", "limit", "note")
+KEYS = ("provider", "email", "reset", "resubscribe", "autorenew", "limit", "note")
+RETIRED = ("renewal",)
 MOMENT = ("day", "time")
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63})*\.[A-Za-z]{2,24}")
 TIME = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]")
@@ -71,7 +76,6 @@ def valid_account(raw: object) -> dict:
     account = {
         "provider": data["provider"].strip(),
         "email": data["email"],
-        "renewal": moment(data["renewal"], "renewal"),
         "reset": moment(data["reset"], "reset"),
         "resubscribe": resubscribe(data["resubscribe"]),
         "autorenew": flag(data["autorenew"], "autorenew"),
@@ -105,6 +109,31 @@ def active(file: Path) -> str | None:
     return valid[-1] if valid else None
 
 
+def pin_item(account_id: str) -> dict:
+    """Args:
+        account_id: the account to pin as active, "" to unpin.
+
+    Returns:
+        The item a passkey signs to change the pin; its hash equals no item
+        an executor approves.
+    """
+    return {"kind": PIN_KIND, "id": account_id}
+
+
+def resolve(listed: list[dict], hooked: str | None, pinned: str | None) -> str | None:
+    """Args:
+        listed: the stored accounts.
+        hooked: active(): the email of the newest session start, or None.
+        pinned: the id of the pinned account, or None.
+
+    Returns:
+        The email of the active account: the pinned one while it is still
+        stored, else the hooked one.
+    """
+    found = [account["email"] for account in listed if pinned is not None and account["id"] == pinned]
+    return found[0] if found else hooked
+
+
 def usage(rows: list[dict], now: float) -> dict[str, dict]:
     """Args:
         rows: token rows {t, agent, model, input, output, cache_read,
@@ -129,23 +158,100 @@ def usage(rows: list[dict], now: float) -> dict[str, dict]:
     return {account: {"total": entry["total"], "hours": sorted(entry["hours"].items())} for account, entry in found.items()}
 
 
+class AccountLedger(Ledger):
+    def __init__(self, file: Path) -> None:
+        super().__init__(file)
+        self.items = {
+            item_id: {name: value for name, value in record.items() if name not in RETIRED}
+            for item_id, record in self.items.items()
+        }
+
+
 class Accounts:
     def __init__(self, state: Path, kept: Path, council: Path) -> None:
-        self.ledger = Ledger(state / ACCOUNTS)
+        self.ledger = AccountLedger(state / ACCOUNTS)
         self.calibrations = Calibrations(state / CALIBRATION)
         self.tokens = kept / RESOURCES / TOKENS
         self.sessions = council / SESSION_ACCOUNTS
+        self.pin_file = state / ACCOUNT_PIN
+
+    def pinned(self, listed: list[dict]) -> str | None:
+        """Returns:
+            The id the stored pin names while that account is still listed,
+            else None.
+        """
+        data = read_json(self.pin_file)
+        found = data.get("id") if isinstance(data, dict) else None
+        return found if any(account["id"] == found for account in listed) else None
+
+    def pin_target(self, value: object) -> str:
+        """Returns:
+            "" to unpin, else the id of a stored account; Missing for an
+            unknown id, ToolError for anything else.
+        """
+        if value == "":
+            return ""
+        account_id = self.known({"id": value})
+        if self.ledger.get(account_id) is None:
+            raise Missing("no such account")
+        return account_id
+
+    def sign_pin(self, body: bytes, challenge: Callable[[list[dict]], dict]) -> dict:
+        """Args:
+            body: {id}: the account to pin, "" to unpin.
+            challenge: the hub's challenge_for().
+
+        Returns:
+            The challenge over pin_item() of the target.
+        """
+        data = section(decode(body), "body", ("id",))
+        return challenge([pin_item(self.pin_target(data["id"]))])
+
+    def pin(self, body: bytes, proven: Callable[[object, dict], object], now: float) -> dict:
+        """Args:
+            body: {id, proof}: the account to pin, "" to unpin, and the
+                passkey proof over pin_item() of exactly that id.
+            proven: the hub's operator_proven(); it raises ToolError for a
+                proof no pinned key signed, which stores nothing.
+            now: epoch seconds of the change.
+
+        Returns:
+            view() after the change.
+        """
+        data = section(decode(body), "body", ("id", "proof"))
+        target = self.pin_target(data["id"])
+        proven(data["proof"], pin_item(target))
+        self.pin_file.parent.mkdir(parents=True, exist_ok=True)
+        write_atomic(self.pin_file, json.dumps({"id": target, "at": now}).encode("utf-8"))
+        return self.view(now)
 
     def view(self, now: float) -> dict:
         """Returns:
-            {accounts, active, usage, calibrations}: the stored accounts, the
-            active account's email or None, usage() of every token row, and
-            per account id the calibration set since its last reset.
+            {accounts, active, hooked, pinned, usage, calibrations,
+            estimates}: the stored accounts, the active account's email
+            (resolve(): the pin over the newest session start) or None, the
+            newest session start's email or None, the pinned account's id or
+            None, usage() of every token row, per account id the {share, at}
+            set since its last reset, and per account id without a limit the
+            limit estimate() derives from that calibration, where there is
+            one.
         """
         listed = self.ledger.listed()
+        used = usage(rows_between(self.tokens, 0, now, 0), now)
+        current = self.calibrations.current(listed, now)
+        estimates = {}
+        for account in listed:
+            entry = current.get(account["id"])
+            if account["limit"] is None and entry is not None:
+                hours = used.get(account["email"], {"hours": []})["hours"]
+                found = estimate(entry, hours, last_reset(account["reset"], now))
+                if found is not None:
+                    estimates[account["id"]] = found
+        hooked = active(self.sessions)
+        pinned = self.pinned(listed)
         return {
-            "accounts": listed, "active": active(self.sessions), "usage": usage(rows_between(self.tokens, 0, now, 0), now),
-            "calibrations": self.calibrations.current(listed, now),
+            "accounts": listed, "active": resolve(listed, hooked, pinned), "hooked": hooked, "pinned": pinned, "usage": used,
+            "calibrations": {key: {"share": entry["share"], "at": entry["at"]} for key, entry in current.items()}, "estimates": estimates,
         }
 
     def calibrate(self, account_id: str, body: bytes, now: float) -> dict:

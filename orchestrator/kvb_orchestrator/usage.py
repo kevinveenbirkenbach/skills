@@ -27,6 +27,7 @@ MILLION = 1_000_000
 KILO = 1000
 VALUE_TEXT = 254
 QUANTILES = (("median", 1, 2), ("p90", 9, 10))
+TIMELINE_HOURS = 48
 
 
 @functools.cache
@@ -112,14 +113,47 @@ def keys_of(row: dict, group: str) -> list:
 
 
 def blank() -> dict:
-    return {**dict.fromkeys(COUNTS, 0), "cost": 0.0}
+    return {**dict.fromkeys(COUNTS, 0), "cost": 0.0, "parts": dict.fromkeys(COUNTS, 0.0)}
 
 
 def added(total: dict, row: dict, families: dict) -> None:
     for name in COUNTS:
         total[name] += row[name]
-    found = cost(row, families)
-    total["cost"] = None if found is None or total["cost"] is None else total["cost"] + found
+    found = family(row["model"], families)
+    if found is None or total["cost"] is None:
+        total["cost"] = None
+        return
+    total["cost"] += cost(row, families)
+    for name in COUNTS:
+        total["parts"][name] += row[name] * found[name] / MILLION
+
+
+def parts_of(total: dict) -> dict | None:
+    """Returns:
+        The estimated USD of each count of COUNTS within total, None where
+        a row of an unknown model counts in it, as its cost is.
+    """
+    return None if total["cost"] is None else {name: round(total["parts"][name], 6) for name in COUNTS}
+
+
+def bucket_of(group: str, since: float, until: float) -> int:
+    """Returns:
+        The seconds of one timeline step: the group's own for hour and day,
+        else an hour up to TIMELINE_HOURS of span and a day beyond.
+    """
+    if group in BUCKETS:
+        return BUCKETS[group]
+    return HOUR if until - since <= TIMELINE_HOURS * HOUR else DAY
+
+
+def timeline_of(slots: dict[tuple, dict], bucket: int) -> dict:
+    """Returns:
+        {bucket, points}: points [t, key, tokens, cost] per step start t
+        (UTC) and group key with tokens in it, ordered by t then key; cost
+        None where a row of an unknown model counts in it.
+    """
+    ordered = sorted(slots.items(), key=lambda item: (item[0][0], str(item[0][1])))
+    return {"bucket": bucket, "points": [[t, key, sum(total[name] for name in COUNTS), None if total["cost"] is None else round(total["cost"], 6)] for (t, key), total in ordered]}
 
 
 def finished(key: object, total: dict, grand: int) -> dict:
@@ -216,27 +250,36 @@ def usage_view(folder: Path, query: dict[str, list[str]], now: float) -> dict:
         now: epoch seconds.
 
     Returns:
-        {group, since, until, filters, split, rows, total, prices, context}:
-        rows one finished() row per group key, the most tokens first, total
-        the finished() sum of every matching usage.jsonl row, each counted
-        once, streamed() line by line;
+        {group, since, until, filters, split, rows, parts, total, prices,
+        context, timeline}:
+        rows one finished() row per group key, the most tokens first, parts
+        parts_of() per row in the same order, total the finished() sum of
+        every matching usage.jsonl row, each counted once, streamed() line by
+        line;
         split true for group tool, where a row of several tools counts under
         each of them, so the shares may sum above 100; prices {date, source}
-        of prices.json; context as context_of() gives it.
+        of prices.json; context as context_of() gives it; timeline as
+        timeline_of() gives it with the step of bucket_of().
     """
     group, since, until, filters = parsed(query, now)
     table = prices()
     groups: dict[object, dict] = {}
+    slots: dict[tuple, dict] = {}
+    bucket = bucket_of(group, since, until)
     grand = blank()
     for row in map(entry, streamed(folder / USAGE, since, until)):
         if row is None or not matches(row, filters):
             continue
         added(grand, row, table["families"])
+        step = int(row["t"] // bucket * bucket)
         for key in keys_of(row, group):
             added(groups.setdefault(key, blank()), row, table["families"])
+            added(slots.setdefault((step, key), blank()), row, table["families"])
     tokens = sum(grand[name] for name in COUNTS)
-    listed = sorted((finished(key, total, tokens) for key, total in groups.items()), key=lambda found: (-found["total"], str(found["key"])))
+    order = sorted(groups, key=lambda key: (-sum(groups[key][name] for name in COUNTS), str(key)))
     return {
-        "group": group, "since": since, "until": until, "filters": filters, "split": group == "tool", "rows": listed, "total": finished(None, grand, tokens),
+        "group": group, "since": since, "until": until, "filters": filters, "split": group == "tool",
+        "rows": [finished(key, groups[key], tokens) for key in order], "parts": [parts_of(groups[key]) for key in order], "total": finished(None, grand, tokens),
         "prices": {"date": table["date"], "source": table["source"]}, "context": context_of(folder, since, until, filters.get("agent")),
+        "timeline": timeline_of(slots, bucket),
     }

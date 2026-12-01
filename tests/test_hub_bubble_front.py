@@ -4,6 +4,7 @@ import json
 import re
 import subprocess
 import unittest
+from pathlib import Path
 
 from hub_support import HUB
 
@@ -59,7 +60,7 @@ const [a, b, c] = ["A", "B", "C"].map(item);
 const speech = {current: null, loading: null, pending: []};
 const context = {
   Bubbles, speech, document, h, settings: {bubbles: true}, g3: {tab: "stream"}, CSS: {escape: (value) => value}, nameOf: (key) => key, fixed: (value) => value.toFixed(1),
-  face: () => element("span", {}), iconBtn: () => element("button", {}),
+  face: () => element("span", {}), notice: (spec) => h("div", {class: `notice ${spec.cls}`, ...spec.attrs}, ...spec.body),
   performance: {now: () => 5000}, window: {innerWidth: 1366, innerHeight: 768, setTimeout: () => 0, requestAnimationFrame: () => 1, cancelAnimationFrame: () => {}},
 };
 vm.createContext(context);
@@ -112,8 +113,15 @@ console.log(JSON.stringify(Object.fromEntries(Object.keys(faces).map((key) => [k
 """
 
 
-def rules() -> dict[str, dict[str, str]]:
-    css = STYLE.read_text(encoding="utf-8")
+def rules(style: Path = STYLE) -> dict[str, dict[str, str]]:
+    """
+    Args:
+        style: the stylesheet to parse.
+
+    Returns:
+        Each selector's declarations outside @media blocks.
+    """
+    css = style.read_text(encoding="utf-8")
     top = re.sub(r"@media[^{]*\{.*?\n\}", "", css, flags=re.DOTALL)
     found: dict[str, dict[str, str]] = {}
     for selectors, body in re.findall(r"([^{}]+)\{([^{}]*)\}", top):

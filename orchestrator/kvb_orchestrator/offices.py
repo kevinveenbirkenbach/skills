@@ -61,7 +61,7 @@ class Offices:
 
     def successor(self, order: dict, sessions: set[str], claims: list[dict]) -> None:
         if order["session"] not in sessions:
-            raise ToolError("session must be a session the Agent Orchestrator knows")
+            raise ToolError("session must be a session the Orchestrator knows")
         kind, dimension, _ = office_kind(order["office"])
         others = [claim["office"] for claim in claims if claim["session"] == order["session"] and claim["dimension"] == dimension and claim["office"] != order["office"]]
         if kind == "line" and others:

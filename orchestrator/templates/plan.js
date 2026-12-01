@@ -333,7 +333,18 @@ const Plan = (() => {
     return keyed.map((entry) => entry.row);
   }
 
-  return {FORECASTS, ESTIMATIONS, TRENDS, SORTS, SERIES, TRENDED, STATUS_ORDER, STALE_DAYS, median, medians, staleFor, forecastLength, bars, etas, stale, scoped, burn, steps, trend, finishes, lineAt, overlaySeries, overlayLabels, overlayTop, sortRows};
+  /**
+   * @param query - the typed search, as typed.
+   * @param filters - the names of the active filters: the status tab other than All, and on the board Running or Stale.
+   * @returns {text, clear}: the empty state's line naming both, such as "Search: quality-high-2528 · Filter: none", and
+   * whether a Clear button can bring tasks back, false while neither a search nor a filter is active.
+   */
+  function emptyNote(query, filters) {
+    const search = String(query).trim();
+    return {text: `Search: ${search || "none"} · Filter: ${filters.length ? filters.join(", ") : "none"}`, clear: Boolean(search || filters.length)};
+  }
+
+  return {FORECASTS, ESTIMATIONS, TRENDS, SORTS, SERIES, TRENDED, STATUS_ORDER, STALE_DAYS, median, medians, staleFor, forecastLength, bars, etas, stale, scoped, burn, steps, trend, finishes, lineAt, overlaySeries, overlayLabels, overlayTop, sortRows, emptyNote};
 })();
 if (typeof module === "object" && module.exports) {
   module.exports = Plan;

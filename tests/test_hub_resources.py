@@ -25,8 +25,8 @@ const samples = [
   row(T + 60, 40, 45, 2, asleep, root),
   row(T + 120, 45, 40, 3, awake(80, 500), [...root, {mount: "/mnt", used: 1, total: 4}]),
   row(T + 180, 70, 40, 3, awake(90, 600), root, {head: head("quality-high-1002", 599, "@BESIDE@")}),
-  row(T + 240, 30, 30, 1, awake(10, 100), root, {head: head("quality-high-1002", 600, "@ESCALATED@")}),
-  row(T + 300, 35, 30, 0, unread, root, {head: head("quality-high-1002", 660, "@RAM@"), hung: ["test-1001"]}),
+  row(T + 240, 30, 30, 1, awake(10, 100), root, {head: head("quality-high-1002", 600, "@ESCALATED@"), jobs: {"quality-high-1002": {agent: "Old", task: "a"}}}),
+  row(T + 300, 35, 30, 0, unread, root, {head: head("quality-high-1002", 660, "@RAM@"), hung: ["test-1001"], jobs: {"quality-high-1002": {agent: "Stage", task: "a"}, "test-1001": {agent: "Docs", task: "work/gone"}, "other-9": {agent: "X", task: "y"}}}),
   row(T + 5000, 10, 10, 1, asleep, root, {hung: ["test-1001"]}),
   row(T + 5060, 10, 10, 0, asleep, root, {head: head("deploy-1003", 1200, "@BEHIND@")}),
 ];
@@ -45,6 +45,7 @@ BEHIND = "waits in line behind test-1001"
 MISMATCH = "Failed to initialize NVML: Driver/library version mismatch"
 FIXTURE = FIXTURE.replace("@BESIDE@", BESIDE).replace("@ESCALATED@", ESCALATED).replace("@RAM@", RAM).replace("@BEHIND@", BEHIND).replace("@MISMATCH@", MISMATCH)
 QH = "quality-high-1002"
+OWNERS = {QH: {"agent": "Stage", "task": "a"}, "test-1001": {"agent": "Docs", "task": "work/gone"}}
 PROBE = """
 const R = require(process.argv[1]);
 const T = Number(process.argv[2]);
@@ -63,6 +64,18 @@ console.log(JSON.stringify({
   threshold: R.BLOCKED,
   under: R.blocked([...samples.slice(0, 4), row(T + 240, 1, 1, 1, asleep, root, {head: {id: 5, waited_s: 9000}}), row(T + 300, 1, 1, 1, asleep, root, {head: {id: "x", waited_s: "900"}, hung: "test-1"})]),
   quiet: R.hung(samples.slice(0, 5)),
+  rows: (() => {
+    const mark = R.blocked(samples)[0];
+    const live = [{id: "quality-high-1002", status: "waiting", override: false}, {id: "test-1001", status: "active"}, {id: "deploy-1003", status: "waiting"}];
+    return {
+      waiting: R.queueRows(mark, live),
+      granted: R.queueRows(mark, [{id: "quality-high-1002", status: "active"}, null]).heads.map((row) => row.job),
+      unread: R.queueRows(mark, null).heads.map((row) => row.job),
+      ownerless: R.queueRows(R.blocked(samples)[1], live),
+      hung: R.queueRows(R.hung(samples)[1], live),
+      unmarked: R.queueRows({steps: [{id: "x", reason: "", from: T, to: T}], hung: ["constructor"]}, []),
+    };
+  })(),
   asleep: R.asleep(samples),
   unknown: R.unknown(samples),
   causeless: R.unknown([row(T, 1, 1, 0, {...unread, error: ""}, root), row(T + 60, 1, 1, 0, {...unread, error: 7}, root), row(T + 120, 1, 1, 0, {...unread, error: "other"}, root), row(T + 180, 1, 1, 0, asleep, root), row(T + 240, 1, 1, 0, unread, root)]),
@@ -86,6 +99,26 @@ console.log(JSON.stringify({
   })(),
   burnup: R.burnup([{t: 1, scope: 2, done: 0}, {t: 2, scope: 4, done: 1}, {t: 3, scope: 5, done: 5}, {t: 4, scope: 4, done: 4}]),
   empty: R.burnup([{t: 1, scope: 0, done: 0}]),
+  steps: (() => {
+    const order = ["hardware", "tokens", "combined", "accounts", "usage"];
+    const picked = ["usage", "hardware", "accounts"];
+    const walked = (delta) => {
+      const seen = [];
+      let current = "hardware";
+      for (let round = 0; round < 4; round += 1) {
+        const next = R.stepPanel(order, picked, current, delta);
+        seen.push(`${next.kind} ${next.index}/${next.count}`);
+        current = next.kind;
+      }
+      return seen;
+    };
+    return {
+      forward: walked(1), backward: walked(-1), here: R.stepPanel(order, picked, "accounts", 0),
+      unpicked: [R.shownPanel(order, picked, "combined"), R.shownPanel(order, picked, "tokens"), R.shownPanel(order, ["hardware", "tokens"], "usage"), R.shownPanel(order, picked, "gone"), R.shownPanel(order, [], "hardware")],
+      fromUnpicked: [R.stepPanel(order, picked, "combined", 1).kind, R.stepPanel(order, picked, "combined", -1).kind],
+      alone: R.stepPanel(order, ["tokens"], "tokens", 1), none: R.stepPanel(order, [], "tokens", 1),
+    };
+  })(),
 }));
 """.replace("@FIXTURE@", FIXTURE)
 PAGE_PROBE = """
@@ -94,6 +127,10 @@ const vm = require("vm");
 const Resources = require(process.argv[1]);
 const Plan = require(process.argv[2]);
 const Limits = require(require("path").join(require("path").dirname(process.argv[1]), "limits.js"));
+const Shortcuts = require(require("path").join(require("path").dirname(process.argv[1]), "shortcuts.js"));
+const AccountState = require(require("path").join(require("path").dirname(process.argv[1]), "accountstate.js"));
+const AccountCalendar = require(require("path").join(require("path").dirname(process.argv[1]), "accountcalendar.js"));
+const QueueTab = require(require("path").join(require("path").dirname(process.argv[1]), "queuetab.js"));
 const code = process.argv.slice(3, -1).map((path) => fs.readFileSync(path, "utf8")).join("\\n");
 const T = Number(process.argv[process.argv.length - 1]);
 @FIXTURE@
@@ -103,7 +140,7 @@ const make = (tag, attrs, children) => {
     setAttribute(key, value) { this.attrs[key] = String(value); }, getAttribute(key) { return this.attrs[key]; },
     addEventListener(name, run) { this.listeners[name] = run; },
     append(...items) { this.children.push(...items); },
-    replaceChildren(...items) { this.children = items; },
+    replaceChildren(...items) { this.children = items; }, querySelector() { return null; },
     getBoundingClientRect() { return {width: 800, height: 120}; }};
   for (const [key, value] of Object.entries(attrs)) {
     if (key === "on") {
@@ -118,7 +155,7 @@ const make = (tag, attrs, children) => {
 };
 const h = (tag, attrs, ...children) => make(tag, attrs, children);
 const icon = (name) => make("svg", {class: "bi", "data-icon": name}, []);
-const view = {resources: {hidden: [], tokens: "interval", panels: ["hardware", "tokens", "accounts"], combinedHidden: []}, burn: {overlays: []}, home: {pins: []}};
+const view = {resources: {hidden: [], tokens: "interval", panels: ["hardware", "tokens", "accounts"], combinedHidden: [], overview: true, current: "hardware"}, burn: {overlays: []}, home: {pins: []}};
 const served = JSON.parse(JSON.stringify(view));
 const fetched = [];
 const sheets = [];
@@ -128,9 +165,23 @@ const tasks = [
   {task: "c", kind: "task", status: "done", start: T + 2000, end: T + 3000, points: 0},
   {task: "q", kind: "queue", status: "done", start: T - 500, end: T - 400, points: 0},
 ];
+const opened = [];
+const proofs = [null, {proof: "signed"}];
 const context = {
-  Resources, Plan, Limits, h, s: h, icon, DAY: 86400, ui: {preset: 86400, from: null, to: null, asOf: null, offline: false},
-  state: {tasks, now: T + 6000}, settings: {estimation: "none", forecast: false}, setTimeout, clearTimeout,
+  Funnel: {section: () => () => null, flipped: () => new Set(), hideColumns: () => null}, drawHome: () => null,
+  Resources, Plan, Limits, Shortcuts, AccountState, AccountCalendar, QueueTab, h, s: h, icon, DAY: 86400, ui: {preset: 86400, from: null, to: null, asOf: null, offline: false},
+  agentLink: (name) => make("button", {class: "agent-link", "data-link": name, on: {click: () => opened.push(["agent", name])}}, [name]),
+  taskSheet: (id) => opened.push(["task", id]),
+  proofFor: async (items, label) => {
+    opened.push(["passkey", label, items]);
+    return proofs.shift();
+  },
+  sendJson: async (url, body) => {
+    opened.push(["send", url, body]);
+    return {ok: true};
+  },
+  toast: () => null, fail: () => [], load: async () => opened.push(["load"]),
+  state: {tasks, now: T + 6000, queue_jobs: [{id: "quality-high-1002", status: "waiting", override: false}, {id: "deploy-1003", status: "active", override: false}]}, settings: {estimation: "none", forecast: false, accounts: {show: "used", chip: false, view: "table", span: "month"}}, setTimeout, clearTimeout,
   named: (label, hint) => ({title: hint || label, "aria-label": label}),
   iconBtn: (name, label, cls, run, hint) => make("button", {title: hint, "aria-label": label}, [icon(name)]), caret: () => icon("bi-caret-down-fill"),
   boxHead: (label, cls, ...children) => make("div", {class: "box-head", "aria-label": label}, children),
@@ -223,15 +274,42 @@ const sheetOf = ({title, body, wide}) => {
     heads: nodes.filter((node) => node.attrs["data-head"]).map((node) => [node.attrs["data-head"], Number(node.attrs["data-from"]), Number(node.attrs["data-to"]), textOf(node.children[1])]),
     hung: nodes.filter((node) => node.attrs["data-hung"]).map((node) => node.attrs["data-hung"]),
     counts: nodes.filter((node) => has(node, "count")).map(textOf),
+    owners: nodes.filter((node) => has(node, "res-owner")).map((node) => {
+      const parts = walk(node, []);
+      const task = parts.find((part) => has(part, "res-task"));
+      const skip = parts.find((part) => part.attrs["data-start"]);
+      return [node.attrs["data-agent"], task.tag, textOf(task), skip ? [skip.attrs["data-start"], textOf(skip), skip.attrs["aria-label"]] : null];
+    }),
   };
 };
 (async () => {
   await settle();
   const normal = read();
+  const bar = walk(context.screen, []).find((node) => has(node, "toolbar"));
+  const kinds = ["res-switcher", "res-panels-menu", "res-view-menu", "res-limits-menu"];
+  const hardware = walk(context.screen, []).find((node) => has(node, "res-hardware"));
+  const limitsMenu = walk(context.screen, []).find((node) => has(node, "res-limits-menu"));
+  normal.limitsMenu = {
+    toolbar: bar.children.map((node) => kinds.find((name) => has(node, name))).filter(Boolean),
+    inHardware: walk(hardware, []).filter((node) => has(node, "limit-metrics") || has(node, "res-limits-menu") || node.attrs["aria-label"] === "Limit lines").length,
+    sections: walk(limitsMenu, []).filter((node) => node.tag === "h3" || node.attrs.id === "limits-open").map((node) => (node.tag === "h3" ? textOf(node) : "Matrix…")),
+    metrics: walk(limitsMenu, []).filter((node) => has(node, "limit-metric")).map((node) => [textOf(node), node.attrs.title]),
+    chips: walk(hardware, []).filter((node) => has(node, "legend-chip")).map((node) => [node.attrs["data-chip"], node.attrs.title]),
+    plot: walk(hardware, []).filter((node) => has(node, "res-plot")).map((node) => [Object.hasOwn(node.attrs, "data-limits-menu"), Boolean(node.listeners.contextmenu)]),
+  };
   press((node) => has(node, "res-mark") && has(node, "blocked"));
   press((node) => has(node, "res-mark") && has(node, "hung"));
   press((node) => has(node, "res-mark") && has(node, "hung") && node.attrs["data-from"] === String(T + 5000));
   normal.sheets = sheets.map(sheetOf);
+  const first = sheets[0].body.flatMap((node) => walk(node, []));
+  const skip = first.find((node) => node.attrs["data-start"]);
+  const event = {stopPropagation: () => opened.push(["stopped"])};
+  await skip.listeners.click(event);
+  const canceled = [...opened];
+  await skip.listeners.click(event);
+  first.find((node) => node.attrs["data-link"] === "Stage").listeners.click();
+  first.find((node) => has(node, "res-task") && node.tag === "button").listeners.click();
+  normal.skip = {canceled, opened: [...opened]};
   press((node) => node.attrs["data-chip"] === "host:CPU");
   press((node) => node.attrs["data-chip"] === "agent:Stage");
   const hidden = read();
@@ -248,7 +326,23 @@ const sheetOf = ({title, body, wide}) => {
   const last = read();
   await new Promise((resolve) => setTimeout(resolve, 400));
   await settle();
-  console.log(JSON.stringify({fetched, normal, hidden, accumulated, combined, deselected, last, stored: context.store.get("resources")}));
+  const kept = {fetched: [...fetched], stored: context.store.get("resources")};
+  const label = () => walk(context.screen, []).find((node) => has(node, "res-step-label")).textContent;
+  const shown = () => read().panels.filter(([, hidden]) => !hidden).map(([panel]) => panel);
+  const step = (name) => press((node) => node.attrs["data-step"] === name);
+  pick("hardware", true);
+  pick("accounts", true);
+  const overview = {panels: shown(), label: label()};
+  press((node) => has(node, "res-overview"));
+  const single = [{panels: shown(), label: label()}];
+  for (const name of ["next", "next", "back"]) {
+    step(name);
+    single.push({panels: shown(), label: label()});
+  }
+  const keys = [context.resourceStepKey("ArrowRight"), label(), context.resourceStepKey("ArrowUp"), label()];
+  pick("hardware", false);
+  const unpicked = {panels: shown(), label: label(), current: context.store.get("resources.current")};
+  console.log(JSON.stringify({...kept, normal, hidden, accumulated, combined, deselected, last, switcher: {overview, single, keys, unpicked}}));
 })();
 """.replace("@FIXTURE@", FIXTURE)
 
@@ -284,9 +378,9 @@ class TestResourcesModule(unittest.TestCase):
             {
                 "from": T + 240, "to": T + 360, "peak": 660, "head": QH, "reason": RAM,
                 "steps": [{"id": QH, "reason": ESCALATED, "from": T + 240, "to": T + 240}, {"id": QH, "reason": RAM, "from": T + 300, "to": T + 300}],
-                "hung": ["test-1001"],
+                "hung": ["test-1001"], "jobs": OWNERS,
             },
-            {"from": T + 5060, "to": T + 5120, "peak": 1200, "head": "deploy-1003", "reason": BEHIND, "steps": [{"id": "deploy-1003", "reason": BEHIND, "from": T + 5060, "to": T + 5060}], "hung": []},
+            {"from": T + 5060, "to": T + 5120, "peak": 1200, "head": "deploy-1003", "reason": BEHIND, "steps": [{"id": "deploy-1003", "reason": BEHIND, "from": T + 5060, "to": T + 5060}], "hung": [], "jobs": {}},
         ])
 
     def test_a_head_under_ten_minutes_or_without_an_id_or_a_numeric_wait_is_not_blocked(self):
@@ -294,10 +388,24 @@ class TestResourcesModule(unittest.TestCase):
 
     def test_a_hung_span_marks_rows_listing_a_suspect_hung_job_independent_of_the_head(self):
         self.assertEqual(self.data["hung"], [
-            {"from": T + 300, "to": T + 360, "peak": 1, "steps": [{"id": QH, "reason": RAM, "from": T + 300, "to": T + 300}], "hung": ["test-1001"]},
-            {"from": T + 5000, "to": T + 5060, "peak": 1, "steps": [], "hung": ["test-1001"]},
+            {"from": T + 300, "to": T + 360, "peak": 1, "steps": [{"id": QH, "reason": RAM, "from": T + 300, "to": T + 300}], "hung": ["test-1001"], "jobs": OWNERS},
+            {"from": T + 5000, "to": T + 5060, "peak": 1, "steps": [], "hung": ["test-1001"], "jobs": {}},
         ])
         self.assertEqual(self.data["quiet"], [])
+
+    def test_queue_head_rows_carry_agent_and_task_and_only_the_last_step_of_a_job_that_still_waits_offers_a_skip(self):
+        rows = self.data["rows"]
+        self.assertEqual(rows["waiting"], {
+            "heads": [
+                {"id": QH, "reason": ESCALATED, "from": T + 240, "to": T + 240, "agent": "Stage", "task": "a", "job": None},
+                {"id": QH, "reason": RAM, "from": T + 300, "to": T + 300, "agent": "Stage", "task": "a", "job": {"id": QH, "status": "waiting", "override": False}},
+            ],
+            "hung": [{"id": "test-1001", "agent": "Docs", "task": "work/gone"}],
+        })
+        self.assertEqual((rows["granted"], rows["unread"]), ([None, None], [None, None]))
+        self.assertEqual(rows["ownerless"]["heads"], [{"id": "deploy-1003", "reason": BEHIND, "from": T + 5060, "to": T + 5060, "agent": "", "task": "", "job": {"id": "deploy-1003", "status": "waiting"}}])
+        self.assertEqual(rows["hung"], {"heads": [], "hung": [{"id": "test-1001", "agent": "", "task": ""}]})
+        self.assertEqual(rows["unmarked"], {"heads": [{"id": "x", "reason": "", "from": T, "to": T, "agent": "", "task": "", "job": None}], "hung": [{"id": "constructor", "agent": "", "task": ""}]})
 
     def test_an_asleep_gpu_gets_its_own_spans(self):
         self.assertEqual(self.data["asleep"],[{"name": "0000:01:00.0", "spans": [{"from": T, "to": T + 120, "peak": 1}, {"from": T + 5000, "to": T + 5120, "peak": 1}]}])
@@ -342,6 +450,19 @@ class TestResourcesModule(unittest.TestCase):
         self.assertEqual(found["scope"], [[1, 40], [2, 80], [3, 100], [4, 80]])
         self.assertEqual(self.data["empty"], {"top": 0, "done": [[1, 0]], "scope": [[1, 0]]})
 
+    def test_the_switch_steps_through_the_picked_panels_in_menu_order_and_wraps_at_either_end(self):
+        steps = self.data["steps"]
+        self.assertEqual(steps["forward"], ["accounts 2/3", "usage 3/3", "hardware 1/3", "accounts 2/3"])
+        self.assertEqual(steps["backward"], ["usage 3/3", "accounts 2/3", "hardware 1/3", "usage 3/3"])
+        self.assertEqual(steps["here"], {"kind": "accounts", "index": 2, "count": 3})
+        self.assertEqual(steps["alone"], {"kind": "tokens", "index": 1, "count": 1})
+        self.assertEqual(steps["none"], {"kind": None, "index": 0, "count": 0})
+
+    def test_an_unpicked_current_panel_moves_the_switch_to_the_next_picked_one(self):
+        steps = self.data["steps"]
+        self.assertEqual(steps["unpicked"], ["accounts", "accounts", "hardware", "hardware", None])
+        self.assertEqual(steps["fromUnpicked"], ["usage", "hardware"])
+
 
 LINES = ["/|disk", "/mnt|disk", "CPU|host", "RAM|host", "Swap|host", "0000:01:00.0|util", "0000:01:00.0|vram"]
 GPU_ID = "0000_3a_01_3a_00.0"
@@ -356,7 +477,7 @@ def chips(entries: list[list[str]], path: str, hidden: set[str]) -> list[list[st
 class TestResourcesPage(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        sources = [str(HUB / "templates" / name) for name in ("view-store.js", "legend-chips.js", "page-resources.js", "page-limits.js", "page-accounts.js", "page-usage.js", "page-account-bar.js")]
+        sources = [str(HUB / "templates" / name) for name in ("view-store.js", "legend-chips.js", "github.js", "page-github.js", "page-resources.js", "page-queue.js", "page-limits.js", "page-accounts.js", "page-account-cells.js", "page-account-calendar.js", "page-usage.js", "page-account-bar.js")]
         done = subprocess.run(["node", "-e", PAGE_PROBE, str(MODULE), str(PLAN), *sources, str(T)], capture_output=True, text=True, timeout=60, check=False)
         if done.returncode != 0:
             raise AssertionError(done.stderr[-2000:])
@@ -365,8 +486,8 @@ class TestResourcesPage(unittest.TestCase):
     def test_normal_mode_draws_exactly_a_hardware_and_a_tokens_chart_on_one_time_axis(self):
         found = self.found["normal"]
         self.assertEqual(found["count"], "8")
-        self.assertEqual(found["panels"], [["resources-hardware", False], ["resources-tokens", False], ["resources-combined", True], ["resources-accounts", False], ["resources-usage", True]])
-        self.assertEqual(found["picks"], [["hardware", True, False], ["tokens", True, False], ["combined", False, False], ["accounts", True, False], ["usage", False, False]])
+        self.assertEqual(found["panels"], [["resources-hardware", False], ["resources-tokens", False], ["resources-combined", True], ["resources-accounts", False], ["resources-usage", True], ["resources-github", True]])
+        self.assertEqual(found["picks"], [["hardware", True, False], ["tokens", True, False], ["combined", False, False], ["accounts", True, False], ["usage", False, False], ["github", False, False]])
         self.assertIn("No account yet", found["accounts"])
         axis = [str(T - 600), str(T + 6000)]
         self.assertEqual(found["charts"], [["hardware", *axis], ["tokens", *axis]])
@@ -378,7 +499,7 @@ class TestResourcesPage(unittest.TestCase):
         self.assertEqual(found["bars"], [["Stage", T, False], ["Skills", T, False], ["Stage", T + 3600, False]])
         self.assertEqual(found["chips"], chips(HARDWARE_CHIPS + AGENT_CHIPS, "resources.hidden", set()))
         self.assertEqual(found["switches"], [["tokens", "false"]])
-        names = [("Hardware: disks, CPU, RAM, swap, GPU and VRAM", "bi-cpu"), ("Tokens per agent", "bi-coin"), ("Hardware, tokens and burnup", "bi-layers"), ("Accounts", "bi-person-badge"), ("Usage", "bi-pie-chart")]
+        names = [("Hardware: disks, CPU, RAM, swap, GPU and VRAM", "bi-cpu"), ("Tokens per agent", "bi-coin"), ("Hardware, tokens and burnup", "bi-layers"), ("Accounts", "bi-person-badge"), ("Usage", "bi-pie-chart"), ("GitHub", "bi-github")]
         self.assertEqual(found["titles"], [[name, name, icon] for name, icon in names])
 
     def test_blocked_and_hung_marks_sit_in_lanes_of_their_own_and_name_head_wait_reason_and_ids(self):
@@ -396,9 +517,18 @@ class TestResourcesPage(unittest.TestCase):
 
     def test_a_click_on_a_blocked_or_hung_mark_opens_a_sheet_of_each_head_reason_with_its_first_and_last_time_and_the_hung_ids(self):
         blocked, hung, alone = self.found["normal"]["sheets"]
-        self.assertEqual(blocked, {"title": f"{QH} waited 11 min", "wide": False, "heads": [[QH, T + 240, T + 240, ESCALATED], [QH, T + 300, T + 300, RAM]], "hung": ["test-1001"], "counts": ["2", "1"]})
-        self.assertEqual(hung, {"title": "Suspect hung: test-1001", "wide": False, "heads": [[QH, T + 300, T + 300, RAM]], "hung": ["test-1001"], "counts": ["1", "1"]})
-        self.assertEqual(alone, {"title": "Suspect hung: test-1001", "wide": False, "heads": [], "hung": ["test-1001"], "counts": ["0", "1"]})
+        skip = [QH, "Skip queue", f"Skip queue: {QH}"]
+        stage, docs = ["Stage", "button", "a"], ["Docs", "code", "work/gone", None]
+        self.assertEqual(blocked, {"title": f"{QH} waited 11 min", "wide": False, "heads": [[QH, T + 240, T + 240, ESCALATED], [QH, T + 300, T + 300, RAM]], "hung": ["test-1001"], "counts": ["2", "1"], "owners": [[*stage, None], [*stage, skip], docs]})
+        self.assertEqual(hung, {"title": "Suspect hung: test-1001", "wide": False, "heads": [[QH, T + 300, T + 300, RAM]], "hung": ["test-1001"], "counts": ["1", "1"], "owners": [[*stage, skip], docs]})
+        self.assertEqual(alone, {"title": "Suspect hung: test-1001", "wide": False, "heads": [], "hung": ["test-1001"], "counts": ["0", "1"], "owners": [["", "span", "no task named", None]]})
+
+    def test_skip_queue_is_the_start_now_override_a_canceled_passkey_sends_nothing_and_agent_and_task_open_their_popups(self):
+        items = [{"kind": "queue", "argv": ["override", QH]}]
+        asked = [["stopped"], ["passkey", f"Skip queue {QH}", items]]
+        skip = self.found["normal"]["skip"]
+        self.assertEqual(skip["canceled"], asked)
+        self.assertEqual(skip["opened"], [*asked, *asked, ["send", "/api/queue", {"items": items, "proof": "signed"}], ["load"], ["agent", "Stage"], ["task", "a"]])
 
     def test_hiding_a_chip_removes_its_line_or_its_agent_and_stores_the_list(self):
         found = self.found["hidden"]
@@ -413,7 +543,7 @@ class TestResourcesPage(unittest.TestCase):
 
     def test_the_panels_menu_shows_the_combined_chart_with_every_series_switched_on_instead_of_both(self):
         found = self.found["combined"]
-        self.assertEqual(found["panels"], [["resources-hardware", True], ["resources-tokens", True], ["resources-combined", False], ["resources-accounts", False], ["resources-usage", True]])
+        self.assertEqual(found["panels"], [["resources-hardware", True], ["resources-tokens", True], ["resources-combined", False], ["resources-accounts", False], ["resources-usage", True], ["resources-github", True]])
         self.assertEqual(found["charts"], [["combined", str(T - 600), str(T + 6000)]])
         self.assertEqual(found["lines"], LINES)
         self.assertEqual(found["sums"], [["Stage", [0, 10, 510]], ["Skills", [0, 375, 375]]])
@@ -423,21 +553,47 @@ class TestResourcesPage(unittest.TestCase):
         self.assertAlmostEqual(done_last, 200 / 3)
         burn = [["burn:done", "Done 67 %"], ["burn:scope", "Scope 100 %"]]
         self.assertEqual(found["chips"], chips(HARDWARE_CHIPS + AGENT_CHIPS + burn, "resources.combinedHidden", set()))
-        self.assertEqual(found["picks"], [["hardware", False, False], ["tokens", False, False], ["combined", True, False], ["accounts", True, False], ["usage", False, False]])
+        self.assertEqual(found["picks"], [["hardware", False, False], ["tokens", False, False], ["combined", True, False], ["accounts", True, False], ["usage", False, False], ["github", False, False]])
 
     def test_the_last_checked_panel_cannot_be_switched_off(self):
         found = self.found["last"]
-        self.assertEqual(found["panels"], [["resources-hardware", True], ["resources-tokens", True], ["resources-combined", False], ["resources-accounts", True], ["resources-usage", True]])
-        self.assertEqual(found["picks"], [["hardware", False, False], ["tokens", False, False], ["combined", True, True], ["accounts", False, False], ["usage", False, False]])
+        self.assertEqual(found["panels"], [["resources-hardware", True], ["resources-tokens", True], ["resources-combined", False], ["resources-accounts", True], ["resources-usage", True], ["resources-github", True]])
+        self.assertEqual(found["picks"], [["hardware", False, False], ["tokens", False, False], ["combined", True, True], ["accounts", False, False], ["usage", False, False], ["github", False, False]])
 
     def test_each_combined_series_is_deselectable_and_every_switch_is_stored_in_one_patch(self):
         found = self.found["deselected"]
         self.assertEqual([series for series, _, _ in found["burn"]], ["done"])
         self.assertEqual(found["lines"], [line for line in LINES if line != "0000:01:00.0|util"])
-        stored = {"hidden": ["host:CPU", "agent:Stage"], "tokens": "accumulated", "panels": ["combined"], "combinedHidden": ["burn:scope", f"util:{GPU_ID}"]}
+        stored = {"hidden": ["host:CPU", "agent:Stage"], "tokens": "accumulated", "panels": ["combined"], "combinedHidden": ["burn:scope", f"util:{GPU_ID}"], "overview": True, "current": "combined"}
         self.assertEqual(self.found["stored"], stored)
-        changes = {f"resources.{key}": value for key, value in stored.items()}
+        changes = {f"resources.{key}": value for key, value in stored.items() if key != "overview"}
         self.assertEqual(self.found["fetched"], ["/api/resources?from=1", "/api/accounts", ["PATCH", "/api/view", changes]])
+
+    def test_the_limits_menu_sits_in_the_toolbar_after_view_and_its_metrics_and_the_chips_name_what_they_measure(self):
+        found = self.found["normal"]["limitsMenu"]
+        self.assertEqual(found["toolbar"], ["res-switcher", "res-panels-menu", "res-view-menu", "res-limits-menu"])
+        self.assertEqual(found["inHardware"], 0)
+        self.assertEqual(found["sections"], ["Metric", "Lines", "Profile", "Matrix…"])
+        names = ["CPU", "RAM", "Swap", "Disk", "PSI"]
+        self.assertEqual([name for name, _ in found["metrics"]], names)
+        self.assertTrue(all(title.startswith(f"{name}: ") for name, title in found["metrics"]), found["metrics"])
+        chips = dict(found["chips"])
+        self.assertEqual({chip: chips[chip].split(". ", 1)[1].split(":")[0] for chip in ("disk:/", "disk:/mnt", "host:CPU", "host:RAM", "host:Swap")}, {"disk:/": "Disk", "disk:/mnt": "Disk", "host:CPU": "CPU", "host:RAM": "RAM", "host:Swap": "Swap"})
+        self.assertEqual(chips["host:CPU"], f"CPU 10 %: shown, press to hide. {found['metrics'][0][1]}")
+        self.assertNotIn(". ", chips[f"util:{GPU_ID}"])
+        self.assertEqual(found["plot"], [[True, False]])
+
+    def test_overview_off_shows_one_picked_panel_the_buttons_and_arrows_step_with_wrap_and_an_unpick_moves_on(self):
+        switcher = self.found["switcher"]
+        self.assertEqual(switcher["overview"], {"panels": ["resources-hardware", "resources-combined", "resources-accounts"], "label": "Combined 2/3"})
+        self.assertEqual(switcher["single"], [
+            {"panels": ["resources-combined"], "label": "Combined 2/3"},
+            {"panels": ["resources-accounts"], "label": "Accounts 3/3"},
+            {"panels": ["resources-hardware"], "label": "Hardware 1/3"},
+            {"panels": ["resources-accounts"], "label": "Accounts 3/3"},
+        ])
+        self.assertEqual(switcher["keys"], [True, "Hardware 1/3", False, "Hardware 1/3"])
+        self.assertEqual(switcher["unpicked"], {"panels": ["resources-combined"], "label": "Combined 1/2", "current": "combined"})
 
 
 AXIS_PROBE = """

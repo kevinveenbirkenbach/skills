@@ -1,25 +1,25 @@
   /**
-   * @returns every command: {label, hint, run, scope, face, id}; scope is "general", a tab id of Nav.TABS, or an element
+   * @returns every command: {label, hint, run, scope, face, id, key}; key is the id of its Shortcuts.TABLE entry; scope is "general", a tab id of Nav.TABS, or an element
    * kind of CTX_KINDS, which the item carries with the id of the one element it belongs to, such as an agent key.
    */
   function paletteItems() {
     return [
-      ...Nav.TABS.flatMap(([id, label], index) => [{label: `View: ${label}`, hint: String(index + 1), scope: "general", run: () => go(id, null)}, ...(Nav.SUBS[id] || []).map(([sub, name]) => ({label: `View: ${label} › ${name}`, hint: Nav.hashOf(sub, null), scope: id, run: () => go(sub, null)}))]),
+      ...Nav.TABS.flatMap(([id, label]) => [{label: `View: ${label}`, hint: Nav.hashOf(id, null), key: Shortcuts.goOf(id), scope: "general", run: () => go(id, null)}, ...(Nav.SUBS[id] || []).map(([sub, name]) => ({label: `View: ${label} › ${name}`, hint: Nav.hashOf(sub, null), key: Shortcuts.goOf(sub), scope: id, run: () => go(sub, null)}))]),
       ...["agents", "artifacts", "tasks"].flatMap((screen) => Nav.viewsOf(screen).map(([id, name]) => ({label: `${Nav.TABS.find(([tab]) => tab === screen)[1]}: ${name}`, hint: Nav.hashOf(screen, id), scope: screen, run: () => go(screen, id)}))),
       ...Object.entries(state.views).map(([id, view]) => ({label: `Stream: ${view.label}`, hint: "Category", scope: "stream", run: () => useView(id)})),
       ...userViews.map((view) => ({label: `Stream: ${view.name}`, hint: "saved view", scope: "stream", run: () => useSaved(view)})),
       ...agentNames().map((name) => ({label: name, hint: "Agent", face: name, scope: "agent", id: agentKey(name), run: () => openAgent(name)})),
-      {label: "Radio …", hint: "Post, Call, Newsletter, Broadcast, Pan-Pan, Security, Mayday; the gear holds tones and read aloud", scope: "general", run: openRadio},
+      {label: "Radio …", hint: "Post, Call, Newsletter, Broadcast, Pan-Pan, Security, Mayday; the gear holds tones and read aloud", key: "radio", scope: "general", run: openRadio},
       ...ACTIONS.map(([id, label]) => ({label, hint: id === "clear-mayday" ? "Mayday" : "Day/Night", scope: "general", run: () => confirmAct(id, [])})),
       {label: "Priority …", hint: "agent order in the hierarchy", scope: "agents", run: openAgentOrder},
       {label: "Controls …", hint: "tools, rules, groups and schedules", scope: "stream", run: () => go("rules", null)},
-      {label: "Schedules …", hint: "switch off or retime every timer, reminder and Claude task", scope: "stream", run: () => go("rules", "schedules")},
-      {label: "Settings …", hint: "Ambience, location, colors, music, notifications, internet radio", scope: "general", run: settingsSheet},
+      {label: "Schedules …", hint: "switch off or retime every timer, reminder and Claude task", key: "go-schedules", scope: "stream", run: () => go("rules", "schedules")},
+      {label: "Settings …", hint: "Ambience, location, colors, music, notifications, internet radio", key: "settings", scope: "general", run: settingsSheet},
       {label: settings.music.on ? "Music off" : "Music on", hint: "Ambience", scope: "general", run: toggleMusic},
-      {label: space.look ? "Leave the sky" : "Look at the sky", hint: "h", scope: "general", run: () => skyLook(!space.look)},
+      {label: space.look ? "Leave the sky" : "Look at the sky", hint: "Ambience", key: "sky", scope: "general", run: () => skyLook(!space.look)},
       {label: "Toggle control room", hint: "Ambience", scope: "general", run: toggleLeitstand},
       {label: "Enable notifications", hint: "Ambience", scope: "general", run: askNotify},
-      {label: "Keyboard shortcuts", hint: "?", scope: "general", run: helpSheet},
+      {label: "Keyboard shortcuts", hint: "every key, grouped by page", key: "help", scope: "general", run: helpSheet},
     ];
   }
 
@@ -45,7 +45,7 @@
           drawPalette();
         }
       },
-    }}, h("span", {class: item.face ? "who" : null}, item.face ? face(item.face, false) : null, item.label), h("span", {class: "muted"}, item.hint))));
+    }}, h("span", {class: item.face ? "who" : null}, item.face ? face(item.face, false) : null, item.label), h("span", {class: "muted"}, item.hint), item.key ? h("kbd", {class: "ctx-key"}, Shortcuts.shown(item.key)) : null)));
     const current = palette.list.children[palette.index];
     if (current) {
       current.scrollIntoView({block: "nearest"});
@@ -116,7 +116,7 @@
 
   function openPalette() {
     const box = document.getElementById("palette");
-    palette.input = h("input", {type: "text", placeholder: "View, agent, action, or a command in words …", "aria-label": "Command", role: "combobox", "aria-expanded": "true"});
+    palette.input = h("input", {"data-no-history": "command palette: the arrows move its own result list", type: "text", placeholder: "View, agent, action, or a command in words …", "aria-label": "Command", role: "combobox", "aria-expanded": "true"});
     palette.list = h("ul", {class: "palette-list", role: "listbox"});
     palette.index = 0;
     palette.plan = null;

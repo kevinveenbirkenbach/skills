@@ -65,7 +65,7 @@
 
   function nodeSearch(nodes, pick) {
     const list = h("div", {class: "chips hits", role: "group", "aria-label": "Search hits"});
-    const field = h("input", {type: "search", class: "field", placeholder: "Find a node …", "aria-label": "Find a node", on: {
+    const field = h("input", {type: "search", class: "field", placeholder: "Find a node …", "aria-label": "Find a node", "data-history": "node-find", on: {
       input: () => list.replaceChildren(...Popup.hits(nodes(), field.value, HITS).map((node) => h("button", {type: "button", class: "chip", title: node.label, "data-hit": node.id, on: {click: () => pick(node)}}, node.label))),
       keydown: (event) => {
         const [first] = event.key === "Enter" ? Popup.hits(nodes(), field.value, 1) : [];

@@ -110,7 +110,7 @@ const streamDraws = async () => {
   let answer = null;
   const entry = (id, text) => ({id, ts: 100, kind: "radio", waiting: false, text});
   const context = {
-    El, STREAM_KEEP: 2000,
+    El, STREAM_KEEP: 2000, STREAM_WAIT: 20, AbortSignal,
     stream: {key: null, events: [entry("radio:1", "a")], entries: [], last: 0, sessions: {}, busy: false, again: false, dom: {count: new El(), list}, error: "", tag: ""},
     state: {inbox: []}, ui: {screen: "stream", preset: 0, offline: false}, FEED_LIMIT: 400,
     live: () => true, nowSeconds: () => 200, activeWaiting: () => false, emptyState: () => new El(),

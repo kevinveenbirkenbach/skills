@@ -116,7 +116,7 @@ class TestHubAsks(HubCase):
             return compromised
 
         code, out = asked(deny)
-        self.assertEqual((code, json.loads(out)), (0, {"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": {"behavior": "deny", "message": "The operator denied this in the Agent Orchestrator."}}}))
+        self.assertEqual((code, json.loads(out)), (0, {"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": {"behavior": "deny", "message": "The operator denied this in the Orchestrator."}}}))
         self.assertEqual(asked(allow_by(key(-7, "main"))), (0, ""))
         self.pin()
         self.assertEqual(asked(allow_by(key(-8, "stranger"))), (0, ""))

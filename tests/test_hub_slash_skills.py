@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -20,13 +21,13 @@ TREE_UNIT = HUB / "systemd" / "kvb-orchestrator-tree.service"
 FIELDS = {
     "page-composer.js": r'h\("textarea", \{"aria-label": "Message", [^}]*"data-skills": ""',
     "page-agent.js": r'h\("textarea", \{"aria-label": `Message to \$\{name\}`, placeholder: `Message to \$\{name\} …`, "data-skills": ""',
-    "page-match.js": r'"aria-label": "Comment", [^}]*"data-skills": card\.repo \|\| ""',
+    "page-match.js": r'"aria-label": `Comment on \$\{where\}`, [^}]*"data-skills": card\.repo \|\| ""',
     "page-dialog.js": r'"aria-label": `Other answer to \$\{item\.id\}`[^}]*"data-skills": item\.repo \|\| ""',
     "page-deny.js": r'placeholder: "e\.g\. make the gate green first", "data-skills": item\.repo \|\| ""',
     "page-inbox.js": r'placeholder: "e\.g\. make the gate green first", "data-skills": ""',
     "page-diff.js": r'"aria-label": "Comment", placeholder: "Comment on these lines", "data-skills": ""',
 }
-FEEDBACK = r'class: "field match-feedback", [^}]*"data-skills": card\.repo \|\| ""'
+FEEDBACK = r'class: `field match-feedback \$\{how\.field\}`\.trim\(\), [^}]*"data-skills": card\.repo \|\| ""'
 RANK = r"""
 const fs = require("fs");
 const vm = require("vm");
@@ -100,6 +101,59 @@ class TestIndex(unittest.TestCase):
         self.assertEqual(starts[2], "/usr/bin/env python3 %h/.local/share/kvb-orchestrator/client/skills_index.py --home %h --tree %h/.local/state/pkgmgr/tree/branch-tree.json --output %h/.local/state/pkgmgr/tree/skills-index.json")
 
 
+@unittest.skipUnless(shutil.which("git"), "git not installed")
+class TestSuccessors(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.env = {"PATH": "/usr/bin:/bin", "HOME": str(self.root), "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+        self.skills = self.root / "skills-repo"
+        skill(self.skills / "skills", "kvb-old", "---\nname: kvb-old\ndescription: probe\n---\nBody of the probe skill.\n")
+        skill(self.skills / "skills", "kvb-gone", "---\nname: kvb-gone\ndescription: probe\n---\nAnother probe body.\n")
+        (self.skills / "skills-lock.json").write_text(json.dumps({"skills": {}}), encoding="utf-8")
+        self.git(self.skills, "init", "-q", "-b", "main")
+        self.commit(self.skills, "add")
+        self.git(self.skills, "mv", "skills/kvb-old", "skills/kvb-new")
+        self.git(self.skills, "rm", "-q", "-r", "skills/kvb-gone")
+        self.commit(self.skills, "rename kvb-old, remove kvb-gone")
+        self.project = self.root / "project"
+        skill(self.project / "skills", "kvb-old", "---\nname: kvb-old\n---\nown\n")
+        self.git(self.project, "init", "-q", "-b", "main")
+        self.commit(self.project, "own kvb-old")
+        self.home = self.root / "home"
+        for name in ("kvb-old", "kvb-new", "kvb-gone", "mine"):
+            skill(self.home / ".claude/skills", name, f"---\nname: {name}\n---\n")
+        skill(self.project / ".claude/skills", "kvb-old", "---\nname: kvb-old\n---\n")
+        self.tree = self.root / "branch-tree.json"
+
+    def git(self, cwd: Path, *args: str) -> None:
+        subprocess.run(["git", *args], cwd=cwd, env=self.env, capture_output=True, check=True, timeout=60)
+
+    def commit(self, cwd: Path, message: str) -> None:
+        self.git(cwd, "add", "-A")
+        self.git(cwd, "commit", "-q", "-m", message)
+
+    def successors(self, repos: list[Path]) -> dict:
+        self.tree.write_text(json.dumps({"repos": [{"path": str(repo)} for repo in repos]}), encoding="utf-8")
+        output = self.root / SKILLS_INDEX
+        done = subprocess.run([sys.executable, str(SCRIPT), "--home", str(self.home), "--tree", str(self.tree), "--output", str(output)], env=self.env, capture_output=True, text=True, timeout=60, check=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return {(row["name"], row["source"]): row.get("successor") for row in json.loads(output.read_text(encoding="utf-8"))["skills"]}
+
+    def test_an_installed_legacy_skill_carries_its_successor_from_the_skills_history(self):
+        rows = self.successors([self.skills, self.project])
+        self.assertEqual(rows[("kvb-old", "~/.claude/skills")], "kvb-new")
+        self.assertEqual([rows[(name, "~/.claude/skills")] for name in ("kvb-new", "kvb-gone", "mine")], [None, None, None])
+        self.assertIsNone(rows[("kvb-old", str(self.project))], "a project's own tracked skill is no legacy copy")
+        served_rows = {(row["name"], row["source"]): row.get("successor") for row in served(self.root / SKILLS_INDEX)["skills"]}
+        self.assertEqual(served_rows, rows)
+
+    def test_without_a_skills_repository_in_the_tree_no_row_carries_a_successor(self):
+        rows = self.successors([self.project])
+        self.assertEqual(set(rows.values()), {None})
+
+
 class TestServed(unittest.TestCase):
     def test_the_hub_keeps_valid_rows_only_sorted_and_without_extra_keys(self):
         folder = tempfile.TemporaryDirectory()
@@ -125,7 +179,7 @@ class TestSuggestions(unittest.TestCase):
         for name, pattern in FIELDS.items():
             with self.subTest(file=name):
                 self.assertRegex((TEMPLATES / name).read_text(encoding="utf-8"), pattern)
-        self.assertRegex((TEMPLATES / "page-match.js").read_text(encoding="utf-8"), FEEDBACK)
+        self.assertRegex((TEMPLATES / "page-reject.js").read_text(encoding="utf-8"), FEEDBACK)
         self.assertIn('const SLASH_FIELDS = "textarea[data-skills], input[data-skills]";', (TEMPLATES / "page-slash.js").read_text(encoding="utf-8"))
         self.assertIn("slashWatch();", (TEMPLATES / "page-boot.js").read_text(encoding="utf-8"))
         self.assertEqual(re.findall(r'\{% include "page-(?:mic|slash)\.js" %\}', (TEMPLATES / "index.html.j2").read_text(encoding="utf-8")), ['{% include "page-mic.js" %}', '{% include "page-slash.js" %}'])

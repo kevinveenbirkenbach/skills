@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import itertools
 import statistics
+import unicodedata
 
 from .council import HUMAN, agent
 from .crons import outcome_of
@@ -21,6 +22,25 @@ LETTERS = "RASCI"
 HOTFIX = "hotfix/"
 QUEUE = "queue/"
 HOUR = 3600
+TITLE_SHOWN = 120
+BLANKS = frozenset(map(chr, (0x115F, 0x1160, 0x3164, 0xFFA0, 0x2800, 0x1D159)))
+
+
+def job_title(value: object) -> str:
+    """Args:
+        value: a queue entry's title, written by any agent's queue.py.
+
+    Returns:
+        It as display text: every control, format, surrogate, private-use
+        or unassigned character, line or paragraph separator and letter or
+        symbol that renders blank (BLANKS, the set of kvb-org-queue's
+        titles.py) read as a space, whitespace runs as one space, cut to
+        TITLE_SHOWN characters; "" for a non-string.
+    """
+    if not isinstance(value, str):
+        return ""
+    spaced = "".join(" " if unicodedata.category(char)[0] == "C" or unicodedata.category(char) in ("Zl", "Zp") or char in BLANKS else char for char in value[: TITLE_SHOWN * 4])
+    return " ".join(spaced.split())[:TITLE_SHOWN].rstrip()
 
 
 def kind_of(task: str) -> str:
@@ -127,12 +147,22 @@ def after_of(row: dict) -> list[str]:
     return [other for other in raw[:AFTER_SHOWN] if isinstance(other, str) and len(other) <= TEXT_SHOWN] if isinstance(raw, list) else []
 
 
+def refs_of(row: dict) -> list[str]:
+    """Returns:
+        The task references of requirement 153 the register keeps: the PRs,
+        issues and work packages an agent task links to.
+    """
+    raw = row.get("refs")
+    return [ref for ref in raw[:AFTER_SHOWN] if isinstance(ref, str) and signing.TASK_REF.fullmatch(ref)] if isinstance(raw, list) else []
+
+
 def task_row(task: str, row: dict, trees: list[dict]) -> dict:
     estimates = estimates_of(row)
     ended = status_of(row) in ENDED
     shown_row = {key: value[:TEXT_SHOWN] if isinstance(value, str) else value for key, value in register_row(task, row).items()}
     return {
         **shown_row,
+        "source": "agent",
         "kind": kind_of(task),
         "ended": ended,
         "editable": editable(task, row),
@@ -146,6 +176,7 @@ def task_row(task: str, row: dict, trees: list[dict]) -> dict:
         "end": iso_epoch(row.get("end")) if ended else None,
         "updated": iso_epoch(row.get("updated")),
         "after": after_of(row),
+        "refs": refs_of(row),
         "base": shown(row.get("base"))[:TEXT_SHOWN],
         "roles": roles_of(row),
         "queue": None,
@@ -164,9 +195,10 @@ def queue_row(entry: dict, created: float, trees: list[dict]) -> dict:
     found = outcome_of(entry)
     ended = found is not None
     granted = entry.get("status") == "active" or ended
+    title = job_title(entry.get("title"))
     return {
         "task": f"{QUEUE}{text['id']}",
-        "title": text["cmd"],
+        "title": title or text["cmd"],
         "status": queue_status(entry, found),
         "worker": agent(entry.get("name"))[:TEXT_SHOWN] or "-",
         "responsible": "-",
@@ -177,6 +209,7 @@ def queue_row(entry: dict, created: float, trees: list[dict]) -> dict:
         "met": 0,
         "total": 0,
         "kind": "queue",
+        "source": "agent",
         "ended": ended,
         "editable": False,
         "movable": False,
@@ -189,9 +222,10 @@ def queue_row(entry: dict, created: float, trees: list[dict]) -> dict:
         "end": epoch(found.get("end")) if found is not None else None,
         "updated": None,
         "after": [],
+        "refs": [],
         "base": "-",
         "roles": {},
-        "queue": {"kind": text["kind"], "parent": text["task"], "enqueued": created, "exit": found.get("exit") if found is not None else None},
+        "queue": {"kind": text["kind"], "parent": text["task"], "enqueued": created, "exit": found.get("exit") if found is not None else None, "title": title, "cmd": text["cmd"]},
         **located(entry, trees, False),
     }
 
@@ -225,14 +259,14 @@ def task_rows(tasks: dict[str, dict], queue: list[tuple[dict, float]], scan: dic
 
 def register_ranks(tasks: dict[str, dict], agents: list[str]) -> dict[str, int]:
     """Returns:
-        Each open task's index in rasci.py's ranked(): pin, WSJF, the
-        worker's place in the operator's agent order, then the name.
+        Each open task's index in rasci.py's ranked(): the worker's place
+        in the operator's agent order, then pin, WSJF and the name.
     """
     order = {name: index for index, name in enumerate(agents)}
 
     def key(task: str) -> tuple:
         worker = tasks[task].get("worker")
-        return (*rank(task, tasks[task])[:4], order.get(worker, len(order)) if isinstance(worker, str) else len(order), task)
+        return (order.get(worker, len(order)) if isinstance(worker, str) else len(order), *rank(task, tasks[task]))
 
     current = sorted((task for task, row in tasks.items() if status_of(row) not in ENDED), key=key)
     return {task: index for index, task in enumerate(current)}

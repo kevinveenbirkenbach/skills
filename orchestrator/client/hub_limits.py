@@ -16,9 +16,13 @@
     SEALED_LIMIT: bytes of JSON-encoded clear patch text of the masked and
         withheld files one request carries apart from its diff, for a
         signed reveal.
+    FILES_LIMIT: bytes of JSON-encoded whole file text, old and new side,
+        one request carries for the File mode of requirement 116; masked as
+        its patch, never of a withheld or binary file.
 """
 
 DIFF_LIMIT = 2 << 20
+FILES_LIMIT = 1 << 20
 DIFF_BODY_LIMIT = 4 << 20
 SEALED_LIMIT = 1 << 20
 FILE_CAP = 5000

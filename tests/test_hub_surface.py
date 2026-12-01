@@ -14,9 +14,9 @@ from kvb_orchestrator import council, events, skill_scripts, view
 class TestHubSurface(HubCase):
     def test_the_header_holds_only_the_title_the_radio_the_bubbles_the_palette_and_the_settings(self):
         html = self.index()
-        self.assertIn("<title>Agent Orchestrator</title>", html)
+        self.assertIn("<title>Orchestrator</title>", html)
         header = re.search(r'<header class="top">(.*?)</header>', html, re.DOTALL).group(1)
-        self.assertIn("<h1>Agent Orchestrator</h1>", header)
+        self.assertIn("<h1>Orchestrator</h1>", header)
         self.assertEqual(re.findall(r'<button[^>]*id="([^"]+)"', header), ["radio-open", "bubbles-toggle", "palette-open", "settings-open"])
         self.assertEqual(re.findall(r"<(?:nav|select|input|textarea)\b", header), [])
         for gone in ('id="rail"', 'id="inbox-bar"', 'id="status"', 'id="board-open"', 'id="rules-open"', 'id="timebar"'):
@@ -33,7 +33,7 @@ class TestHubSurface(HubCase):
         self.claim("s1", "Skills session")
         self.create_ask(ASK)
         self.assertEqual(self.snapshot()["badges"], {"tasks": 1, "agents": 1, "artifacts": 0})
-        self.assertIn("<title>(1) Agent Orchestrator</title>", self.index())
+        self.assertIn("<title>(1) Orchestrator</title>", self.index())
 
     def test_register_workers_map_to_the_agent_named_before_the_bracket(self):
         for raw, name in (("Stage (this session)", "Stage"), ("infinito-nexus-core-c8 (Production)", "infinito-nexus-core-c8"), ("Skills session", "Skills"), (" Docs ", "Docs"), ("(only)", "(only)"), (None, "")):

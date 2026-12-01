@@ -9,8 +9,16 @@ from .denying import LAPSED, requester_of
 from .diffs import stored_diff
 from .errors import Conflict, Missing, ToolError
 from .fields import decode, expect, field
-from .jobs import blocked_kinds, row_blocked, row_blocked_kind
+from .github import GITHUB
+from .jobs import (
+    blocked_kinds,
+    cli_marks,
+    row_blocked,
+    row_blocked_by,
+    row_blocked_kind,
+)
 from .payloads import denied_roots, payload_files, payload_hash
+from .prdiffs import wanted, with_diffs
 from .previewing import TREE, merge_hash, preview_line
 from .records import digest, iso_epoch, read_jsonl
 from .register import REGISTER, adder, operator_rows, read_register
@@ -124,7 +132,9 @@ class Matching:
         cards = [{**self.commit_card(review, born_of(senders[review["id"]], names, claims), labels), "to": requester_of(claims, senders[review["id"]])[0]} for review in reviews if not self.batches.holds("review", review["id"]) and not self.review_hidden(hidden, review["id"])]
         tasks = read_register(self.council / REGISTER)
         blocked = self.blocked_rows(now)
-        kinds = blocked_kinds(self.jobs.listed())
+        marks = cli_marks(tasks)
+        hub = self.hub_jobs()
+        kinds = blocked_kinds(self.jobs.listed(), marks)
         rows = [row for row in operator_rows(tasks) if row["check"] != "decision"]
         releasing = {f"operator:{row['task']}" for row in rows if self.batches.holds("operator", row["task"])}
         roots = denied_roots(self.settings_files()[0])
@@ -133,7 +143,7 @@ class Matching:
             if f"operator:{row['task']}" in releasing or self.row_hidden(hidden, row, consoles):
                 continue
             owner = adder(tasks[row["task"]])
-            cards.append({**self.command_card(row, owner, born_of(owner, names, claims), roots, scan, labels), "to": requester_of(claims, owner)[0], "blocked": row_blocked(row, blocked), "blocked_kind": row_blocked_kind(row, kinds)})
+            cards.append({**self.command_card(row, owner, born_of(owner, names, claims), roots, scan, labels), "to": requester_of(claims, owner)[0], "blocked": row_blocked(row, blocked), "blocked_kind": row_blocked_kind(row, kinds), "blocked_by": row_blocked_by(row, marks, hub)})
         directory = self.directory(claims, read_jsonl(self.council / NEWS), now)
         items = self.inbox(now, tasks, directory)
         cards += [self.waiting_card(item, born_of(item["agent"], names, claims), scan, labels) for item in items if self.waits(item)]
@@ -147,7 +157,14 @@ class Matching:
             for snapshot in store.listed():
                 if snapshot["id"] not in listed:
                     store.remove(snapshot["id"])
-        return {"now": now, "cards": [headline(card) for card in cards]}
+        return {"now": now, "cards": with_diffs([headline(card) for card in cards], self.kept / GITHUB)}
+
+    def pr_wanted(self) -> dict:
+        """Returns:
+            {refs}: the pull requests the open Match cards name, for the
+            host GitHub client to fetch their diffs (requirement 135).
+        """
+        return wanted(self.match_cards()["cards"])
 
     def match_closed(self) -> dict:
         """Returns:

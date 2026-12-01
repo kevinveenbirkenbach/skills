@@ -32,13 +32,14 @@
     const picked = (triage.picked.get(scope) || []).filter((key) => keys.includes(key));
     const chosen = items.filter((item) => picked.includes(keyOf(item)));
     const redraw = () => (scope === TRIAGE_FOOTER ? drawStream() : drawInbox());
-    const all = h("input", {type: "checkbox", class: "triage-all", checked: Boolean(keys.length) && picked.length === keys.length, disabled: !keys.length || ui.busy, ...named("Select all", `Select all ${keys.length} listed here`), on: {change: (event) => {
+    const keyed = (id, attrs) => (scope === TRIAGE_FOOTER ? attrs : keyAttrs(id, attrs));
+    const all = h("input", {type: "checkbox", class: "triage-all", checked: Boolean(keys.length) && picked.length === keys.length, disabled: !keys.length || ui.busy, ...keyed("inbox-pick-all", named("Select all", `Select all ${keys.length} listed here`)), on: {change: (event) => {
       triage.picked.set(scope, event.target.checked ? keys : []);
       redraw();
     }}});
     all.indeterminate = picked.length > 0 && picked.length < keys.length;
     const hint = `Delete ${chosen.length}: dismissed in the hub for every browser, no agent gets a message; one passkey signature, then ${undoWords()}`;
-    const remove = h("button", {type: "button", class: "btn small danger triage-delete", disabled: !chosen.length || ui.busy, ...named(`Delete ${chosen.length}`, hint), on: {click: () => deleteRequests(scope, chosen)}}, icon("bi-trash"), `Delete ${chosen.length}`);
+    const remove = h("button", {type: "button", class: "btn small danger triage-delete", disabled: !chosen.length || ui.busy, ...keyed("inbox-delete", named(`Delete ${chosen.length}`, hint)), on: {click: () => deleteRequests(scope, chosen)}}, icon("bi-trash"), `Delete ${chosen.length}`);
     return h("div", {class: "triage-pick", "data-scope": scope}, h("label", {class: "check"}, all, "Select all"), remove);
   }
 
@@ -88,7 +89,21 @@
         drawInbox();
       }}}, icon(name), label, counter(total));
     });
-    return h("div", {class: "triage-bar"}, h("div", {class: "chips", role: "group", "aria-label": "Request kinds"}, chips), triagePicker(triage.chip, requestsOf(triage.chip)));
+    return h("div", {class: "triage-bar"}, h("div", {class: "chips", role: "group", "aria-label": "Request kinds", title: Shortcuts.hint("inbox-chip", "Request kinds")}, chips), triagePicker(triage.chip, requestsOf(triage.chip)));
+  }
+
+  /**
+   * @returns {boolean} whether Waits on Operator shows: then the chip after the chosen one of REQUEST_CHIPS is chosen,
+   * after the last the first.
+   */
+  function nextRequestChip() {
+    if (!inboxDom || !inboxDom.isConnected) {
+      return false;
+    }
+    const at = REQUEST_CHIPS.findIndex(([id]) => id === triage.chip);
+    triage.chip = REQUEST_CHIPS[(at + 1) % REQUEST_CHIPS.length][0];
+    drawInbox();
+    return true;
   }
 
   function closeGone(result, keys, label) {
@@ -199,7 +214,7 @@
   function undoItem(entry) {
     entry.left = h("span", {class: "undo-left"}, `${Math.max(0, Math.ceil(entry.due - nowSeconds()))} s`);
     return h("button", {type: "button", class: "btn small ghost", "data-key": `undo:${entry.id}`, ...named(`Undo: ${entry.label}`, `Undo ${entry.label}: possible until its undo window ends`), on: {click: entry.undo}},
-      icon("bi-arrow-counterclockwise"), h("span", {class: "tool-word"}, "Undo"), h("span", {class: "undo-label"}, short(entry.label)), entry.left);
+      icon("bi-arrow-counterclockwise"), h("span", {class: "tool-word"}, "Undo"), h("span", {class: "undo-label", "data-full": entry.label}, short(entry.label)), entry.left);
   }
 
   function drawUndo() {
@@ -210,30 +225,33 @@
     fadeSwap(undoView.box, entries.length ? entries.map(undoItem) : [h("p", {class: "muted", "data-key": "undo:none"}, "Nothing to undo")]);
   }
 
-  function undoToast(batch, label) {
-    if (!(batch.due > nowSeconds())) {
-      toast(label, ["Done: no undo window is set."], true);
-      load();
-      return;
-    }
+  /**
+   * @param {string} id the undo window's id in undoView.live.
+   * @param {string} label what the toast and the Undo entry name.
+   * @param {number} due the epoch seconds the window ends at.
+   * @param {Function} lapsed runs once the window ended without an Undo.
+   * @param {Function} undone runs on Undo with close, which takes the toast away; it may return a promise.
+   * Shows the undo toast with the hourglass clock of 043 and its Undo entry in the Actions menu of the Tasks toolbar.
+   */
+  function undoClock(id, label, due, lapsed, undone) {
     const left = h("span", {class: "muted"});
     const button = h("button", {type: "button", class: "btn small", ...named("Undo")}, icon("bi-arrow-counterclockwise"), "Undo");
     const glass = h("span", {class: "undo-glass", "aria-hidden": "true"}, glassFace());
-    glass.style.animationDuration = `${Math.max(0, batch.due - nowSeconds())}s`;
-    const box = h("div", {class: "toast wait", role: "status"}, h("strong", {}, label), h("div", {class: "undo-row"}, left, h("span", {class: "spacer"}), button, glass));
+    glass.style.animationDuration = `${Math.max(0, due - nowSeconds())}s`;
+    const box = notice({title: label, tone: "wait", attrs: {"data-undo": id}, body: [h("div", {class: "undo-row"}, left, h("span", {class: "spacer"}), button, glass)], hint: "Close: hides this notice; the Undo entry stays in the Actions menu until the window ends"});
     let timer = 0;
-    const entry = {id: batch.id, label, due: batch.due, undo: null, left: null};
+    const entry = {id, label, due, undo: null, left: null};
     const settle = () => {
       window.clearInterval(timer);
-      undoView.live.delete(batch.id);
+      undoView.live.delete(id);
       drawUndo();
     };
     const count = () => {
-      const rest = Math.ceil(batch.due - nowSeconds());
+      const rest = Math.ceil(due - nowSeconds());
       if (rest <= 0) {
         settle();
-        vanish(box);
-        load();
+        closeNotice(box);
+        lapsed();
         return;
       }
       left.textContent = `takes effect in ${rest} s`;
@@ -244,17 +262,27 @@
     entry.undo = async () => {
       settle();
       button.disabled = true;
-      const result = await send(`/api/inbox/undo/${encodeURIComponent(batch.id)}`, "", "application/json");
-      vanish(box);
-      toast(result.ok ? `Undone: ${label}` : "Too late: already in effect", result.ok ? [] : [`${result.status} ${result.text}`.trim()], result.ok);
-      await load();
+      await undone(() => closeNotice(box));
     };
     timer = window.setInterval(count, 250);
     button.addEventListener("click", entry.undo);
-    undoView.live.set(batch.id, entry);
-    document.getElementById("toasts").append(box);
+    undoView.live.set(id, entry);
     drawUndo();
     count();
+  }
+
+  function undoToast(batch, label) {
+    if (!(batch.due > nowSeconds())) {
+      toast(label, ["Done: no undo window is set."], true);
+      load();
+      return;
+    }
+    undoClock(batch.id, label, batch.due, load, async (close) => {
+      const result = await send(`/api/inbox/undo/${encodeURIComponent(batch.id)}`, "", "application/json");
+      close();
+      toast(result.ok ? `Undone: ${label}` : "Too late: already in effect", result.ok ? [] : [`${result.status} ${result.text}`.trim()], result.ok);
+      await load();
+    });
   }
 
   function approveOne(item) {
@@ -323,10 +351,10 @@
       return asked(item) ? answerTo(item) : null;
     }
     if (item.kind === "decision") {
-      return choiceDialog(item, {pick: (label) => { after(); chooseOne(item, label); }, toggled: new Set(), chosen: ui.selected.has(keyOf(item)) ? grantLabel(item) : "", locked: item.held, hint: signsFor(item), group: "", other: OTHER_PROMPT});
+      return choiceDialog(item, {pick: (label) => { after(); chooseOne(item, label); }, toggled: new Set(), toggle: null, chosen: ui.selected.has(keyOf(item)) ? grantLabel(item) : "", locked: item.held, hint: signsFor(item), group: "", other: OTHER_PROMPT});
     }
     const shown = ui.selected.has(keyOf(item)) ? grantLabel(item) : "";
-    return asked(item) ? [answerTo(item), choiceDialog(item, {pick: (label) => { after(); answerPick(item, label); }, toggled: new Set(), chosen: shown, locked: item.held, hint: signsFor(item), group: "", other: OTHER_PROMPT})] : null;
+    return asked(item) ? [answerTo(item), choiceDialog(item, {pick: (label) => { after(); answerPick(item, label); }, toggled: new Set(), toggle: null, chosen: shown, locked: item.held, hint: signsFor(item), group: "", other: OTHER_PROMPT})] : null;
   };
 
   /**
@@ -376,7 +404,7 @@
       item.kind === "operator" ? h("span", {class: "muted"}, revealed(`in ${item.directory}`)) : null,
       item.kind === "ask" ? h("div", {class: "command"}, h("code", {}, revealed(item.command))) : null));
     const confirm = h("button", {type: "button", class: deny ? "btn danger" : "btn primary"}, `${deny ? "Deny" : "Grant"} ${usable.length + alone.length}`);
-    const reason = deny ? h("textarea", {class: "field", maxlength: DENY_REASON, rows: 3, placeholder: "e.g. make the gate green first", "data-skills": ""}) : null;
+    const reason = deny ? h("textarea", {class: "field", maxlength: DENY_REASON, rows: 3, placeholder: "e.g. make the gate green first", "data-skills": "", "data-history": "deny"}) : null;
     confirm.addEventListener("click", async () => {
       closeSheet();
       for (const item of alone) {
@@ -384,7 +412,7 @@
           return;
         }
       }
-      if (usable.length && (await submit(usable.map((item) => (deny ? denialOf(item, reason.value) : entryOf(item, "approve", labels.get(keyOf(item))))), `${label}: ${usable.length} entries`))) {
+      if (usable.length && (await submit(usable.map((item) => (deny ? denialOf(item, mentionWire(reason)) : entryOf(item, "approve", labels.get(keyOf(item))))), `${label}: ${usable.length} entries`))) {
         for (const item of usable) {
           if (deny && lineNotes(keyOf(item))) {
             setLineMarks(keyOf(item), []);

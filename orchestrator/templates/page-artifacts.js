@@ -267,11 +267,11 @@
       drawArtifacts();
     }}});
     const count = h("span", {class: "muted art-count"});
-    const reload = iconBtn("bi-arrow-clockwise", "Reload", "btn small soft", fetchTree, "Reload: read the tree state from pkgmgr");
+    const reload = keyBtn("artifacts-reload", "bi-arrow-clockwise", "Reload", "btn small soft", fetchTree, "Reload: read the tree state from pkgmgr");
     const stageBox = h("div", {class: "stage"});
     const legendBox = h("div", {});
     const list = h("div", {class: "repos"});
-    const search = view === "tree" ? h("input", {type: "search", placeholder: "Filter repo, branch, path or agent …", value: tree.q, "aria-label": "Filter tree", on: {input: (event) => {
+    const search = view === "tree" ? h("input", {type: "search", placeholder: "Filter repo, branch, path or agent …", value: tree.q, ...keyAttrs("artifacts-search", named("Filter tree")), "data-history": "artifacts-filter", on: {input: (event) => {
       tree.q = event.target.value;
       drawArtifacts();
     }}}) : null;
