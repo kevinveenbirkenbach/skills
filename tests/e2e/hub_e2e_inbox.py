@@ -8,7 +8,7 @@ RUN_START = """(async () => {@HELPERS@@LABELS@
     return {error: text(document.getElementById("main"))};
   }
   press(row, "Run");
-  const toast = await until(() => all("#toasts .toast.wait").find((box) => box.textContent.includes("Run")), 8000);
+  const toast = await until(() => all('#toasts .notice[data-tone="wait"]').find((box) => box.textContent.includes("Run")), 8000);
   const queued = await until(() => out() && line(), 15000);
   await until(() => out().textContent.includes("Row 60"), 20000);
   return {toast: text(toast), queued, running: line(), overflows: out().scrollHeight > out().clientHeight, followed: atEnd()};
@@ -131,7 +131,7 @@ DENY = """(async () => {@HELPERS@@LABELS@
   box.querySelector('input[value="call"]').click();
   box.querySelector("textarea").value = "make the gate green first";
   press(box.querySelector(".actions"), "Deny");
-  const undo = await until(() => all("#toasts .toast.wait").find((toast) => toast.textContent.includes("Denial")), 8000);
+  const undo = await until(() => all('#toasts .notice[data-tone="wait"]').find((toast) => toast.textContent.includes("Denial")), 8000);
   return {undo: text(undo), sheet: !document.getElementById("sheet").hidden};
 })()""".replace("@HELPERS@", HELPERS).replace("@LABELS@", LABELS)
 DENIED = """(async () => {@HELPERS@@LABELS@
@@ -174,11 +174,14 @@ CHOICE_VIEW = """(async () => {@HELPERS@@LABELS@
     return {error: text(document.getElementById("main"))};
   }
   const box = document.getElementById("choice-request");
+  const panel = await openTaskMenu("task-filter", "status");
   const chip = document.querySelector('#main [aria-label="Task filters"] [data-filter="operator"]');
+  const filter = [text(chip).replace(/[0-9]+$/, ""), String(chip.querySelector("input").checked)];
+  panel.open = false;
   const closed = all("button[data-channel]", box).filter((button) => button.checkVisibility()).length;
   return {
     kinds: [...new Set(all("#main .inbox-list > li").map((li) => text(li.querySelector(".pill"))))].sort(),
-    filter: [text(chip).replace(/[0-9]+$/, ""), String(chip.querySelector("input").checked)],
+    filter,
     channels: all("button[data-channel]", box).map((button) => [button.dataset.channel, name(button), button.disabled]),
     fields: all("textarea, input:not([type=checkbox])", box).length,
     agents: all('input[type="checkbox"]', box).map((input) => input.value),

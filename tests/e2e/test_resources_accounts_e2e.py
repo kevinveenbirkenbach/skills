@@ -27,9 +27,21 @@ KIT = """
   const box = () => document.querySelector("#main .res-accounts");
   const rows = () => all("#main .res-accounts tbody tr").map((row) => [row.dataset.account === "" ? "" : "account", all("td", row).map((cell) => text(cell))]);
   const sheet = () => document.getElementById("sheet");
-  const field = (label) => sheet().querySelector(`[aria-label="${label}"]`);
   const button = (root, label) => all("button", root).find((node) => name(node) === label || text(node) === label);
   const wide = () => ({wide: document.documentElement.scrollWidth > innerWidth + 1});
+  const cellIn = (row, field) => box().querySelector(`${row} [data-cell="${field}"]`);
+  const enter = (node) => node.dispatchEvent(new KeyboardEvent("keydown", {key: "Enter", bubbles: true, cancelable: true}));
+  const typeIn = async (row, field, values) => {
+    if (!cellIn(row, field).hasAttribute("data-editing")) {
+      cellIn(row, field).click();
+    }
+    const inputs = await until(() => cellIn(row, field) && all("input, select", cellIn(row, field)).length ? all("input, select", cellIn(row, field)) : null, 4000);
+    values.forEach((value, index) => {
+      inputs[index].value = value;
+    });
+    enter(inputs[0]);
+    return Boolean(await until(() => !cellIn(row, field) || !cellIn(row, field).hasAttribute("data-editing"), 5000));
+  };
 """
 ADD = """(async () => {@HELPERS@@READ@@KIT@
   if (!(await until(() => box() && rows().length === 1, 15000))) {
@@ -37,38 +49,39 @@ ADD = """(async () => {@HELPERS@@READ@@KIT@
   }
   const before = rows();
   button(box(), "Add account").click();
-  await until(() => !sheet().hidden && field("Provider"), 4000);
-  field("Provider").value = "Anthropic";
-  field("Email").value = "@EMAIL@";
-  field("Renewal weekday").value = "1";
-  field("Renewal time").value = "09:00";
-  field("Weekly reset weekday").value = "4";
-  field("Weekly reset time").value = "18:30";
-  field("Autorenew").checked = true;
-  field("Weekly token limit").value = "1000";
-  button(sheet(), "Save").click();
-  const added = Boolean(await until(() => sheet().hidden && rows().length === 2, 5000));
+  await until(() => cellIn("tr[data-draft]", "provider") && cellIn("tr[data-draft]", "provider").querySelector("input"), 4000);
+  const renewalInputs = all('[aria-label*="Renewal"]', box()).length;
+  const dialog = !sheet().hidden;
+  await typeIn("tr[data-draft]", "provider", ["Anthropic"]);
+  await typeIn("tr[data-draft]", "reset", ["4", "18:30"]);
+  await typeIn("tr[data-draft]", "limit", ["1000"]);
+  cellIn("tr[data-draft]", "autorenew").querySelector("button").click();
+  await until(() => text(cellIn("tr[data-draft]", "autorenew")) === "yes", 4000);
+  await typeIn("tr[data-draft]", "email", ["@EMAIL@"]);
+  const added = Boolean(await until(() => !box().querySelector("tr[data-draft]") && rows().length === 2, 5000));
   const afterAdd = rows();
-  button(box(), "Edit @EMAIL@").click();
-  await until(() => !sheet().hidden && field("Weekly token limit"), 4000);
-  const prefilled = [field("Provider").value, field("Email").value, field("Weekly token limit").value, field("Autorenew").checked];
-  field("Weekly token limit").value = "";
-  button(sheet(), "Save").click();
-  const edited = Boolean(await until(() => sheet().hidden && rows()[0] && rows()[0][1][9] === "–", 5000));
+  const heads = all("#main .res-accounts thead th").map((cell) => text(cell));
+  const row = "tr[data-account]:not([data-account=''])";
+  cellIn(row, "limit").click();
+  const limitInput = await until(() => cellIn(row, "limit").querySelector("input"), 4000);
+  const prefilled = [text(cellIn(row, "provider")), cellIn(row, "email").childNodes[0].textContent, limitInput.value, text(cellIn(row, "autorenew"))];
+  await typeIn(row, "limit", [""]);
+  const edited = Boolean(await until(() => rows()[0] && rows()[0][1][10] === "0 %", 5000));
   const afterEdit = rows();
   await pickPanel("accounts", false);
   const off = {panels: panelsShown(), picks: picks()};
   await pickPanel("accounts", true);
   await until(() => rows().length === 2, 4000);
   const on = {panels: panelsShown(), picks: picks()};
-  return {before, added, afterAdd, prefilled, edited, afterEdit, off, on, page: wide(), violations: window.e2eViolations || null};
+  return {before, renewalInputs, dialog, heads, added, afterAdd, prefilled, edited, afterEdit, off, on, page: wide(), violations: window.e2eViolations || null};
 })()"""
 REMOVE = """(async () => {@HELPERS@@READ@@KIT@
-  button(box(), "Edit @EMAIL@").click();
-  await until(() => !sheet().hidden && button(sheet(), "Remove"), 4000);
-  button(sheet(), "Remove").click();
-  const removed = Boolean(await until(() => sheet().hidden && rows().length === 1, 5000));
-  return {removed, after: rows(), page: wide(), violations: window.e2eViolations || null};
+  const pencils = all("button", box()).filter((node) => name(node).startsWith("Edit ")).length;
+  button(box(), "Remove @EMAIL@").click();
+  const armed = Boolean(await until(() => button(box(), "Confirm removing @EMAIL@"), 4000));
+  button(box(), "Confirm removing @EMAIL@").click();
+  const removed = Boolean(await until(() => rows().length === 1, 5000));
+  return {pencils, armed, removed, after: rows(), page: wide(), violations: window.e2eViolations || null};
 })()"""
 BAR = """
   const bar = (id) => document.querySelector(`#main .res-accounts [data-usage="${id || "@ONE@"}"]`);
@@ -79,12 +92,15 @@ BAR = """
     return node && !node.hasAttribute("data-pending") && valueOf(node) === value ? node : null;
   }, 6000);
   const ratio = (node) => (100 * node.querySelector(".acc-fill").getBoundingClientRect().width) / node.getBoundingClientRect().width;
-  const read = (node) => ({share: valueOf(node), ratio: ratio(node), fill: node.style.getPropertyValue("--fill"), expected: UsageBar.fillColor(valueOf(node))});
+  const weekOf = (node) => parseFloat(node.style.getPropertyValue("--week"));
+  const read = (node) => ({share: valueOf(node), ratio: ratio(node), fill: node.style.getPropertyValue("--fill"), expected: UsageBar.paceColor(UsageBar.pace(valueOf(node), weekOf(node))),
+    pace: node.dataset.pace, paceExpected: UsageBar.paceName(UsageBar.pace(valueOf(node), weekOf(node))), title: node.title,
+    tick: (100 * (node.querySelector(".acc-week").getBoundingClientRect().left + 1 - node.getBoundingClientRect().left)) / node.getBoundingClientRect().width, week: weekOf(node)});
   const key = (name) => bar().dispatchEvent(new KeyboardEvent("keydown", {key: name, bubbles: true, cancelable: true}));
   const pointer = (node, type, x, y) => node.dispatchEvent(new PointerEvent(type, {bubbles: true, cancelable: true, pointerId: 1, button: 0, isPrimary: true, pointerType: "mouse", clientX: x, clientY: y}));
   const toggle = () => document.querySelector("#main .res-accounts [data-forecast-toggle]");
-  const marks = () => all("#main .res-accounts [data-usage]").map((node) => [node.dataset.usage, all("[data-forecast]", node).map((mark) => [mark.dataset.forecast, mark.title])]);
-  const unlimited = () => !document.querySelector('#main .res-accounts tr[data-account="@THREE@"] [data-usage]');
+  const marks = () => all('#main .res-accounts [data-usage]:not([data-usage="@THREE@"])').map((node) => [node.dataset.usage, all("[data-forecast]", node).map((mark) => [mark.dataset.forecast, mark.title])]);
+  const unlimited = () => Boolean(document.querySelector('#main .res-accounts tr[data-account="@THREE@"] [data-usage]')) && !document.querySelector('#main .res-accounts [data-usage="@THREE@"] [data-forecast]');
 """
 USAGE = """(async () => {@HELPERS@@KIT@@BAR@
   if (!(await until(() => bar() && toggle(), 15000))) {
@@ -126,11 +142,50 @@ RELOAD = """(async () => {@HELPERS@@KIT@@BAR@
   const off = Boolean(await until(() => toggle().getAttribute("aria-pressed") === "false" && marks().every(([, found]) => found.length === 0), 6000));
   return {after, off, page: wide(), violations: window.e2eViolations || null};
 })()"""
+PACE_KIT = """
+  const chip = () => document.getElementById("account-chip");
+  const chipToggle = () => document.querySelector("#main .res-accounts [data-account-chip-toggle]");
+  const showButton = (show) => document.querySelector(`#main .res-accounts [data-usage-show="${show}"]`);
+  const usageHead = () => text(document.querySelector("#main .res-accounts [data-usage-head]"));
+  const usageValue = () => text(document.querySelector('#main .res-accounts tr[data-account="@ONE@"] [data-usage-value]'));
+  const blue = () => all("#main .res-accounts tr.acc-active").map((row) => row.dataset.account);
+  const chipRead = () => ({hidden: chip().hidden, text: text(chip()), pace: chip().dataset.pace || null});
+"""
+PACE = """(async () => {@HELPERS@@KIT@@BAR@@PACE_KIT@
+  if (!(await until(() => bar() && chipToggle() && showButton("used"), 15000))) {
+    return {error: text(box()) || text(document.getElementById("main"))};
+  }
+  await sleep(300);
+  const initial = {chip: chipRead(), head: usageHead(), value: usageValue(), blue: blue(), pressed: showButton("used").getAttribute("aria-pressed")};
+  const rect = bar().getBoundingClientRect();
+  const y = rect.top + rect.height / 2;
+  pointer(bar(), "pointerdown", rect.left + rect.width * 0.2, y);
+  pointer(document, "pointermove", rect.left + rect.width * 0.4, y);
+  pointer(document, "pointerup", rect.left + rect.width * 0.4, y);
+  const landed = await settled(40);
+  const calibrated = landed ? {...read(landed), value: usageValue(), valuetext: landed.getAttribute("aria-valuetext")} : null;
+  const estimates = (await (await fetch("/api/accounts", {cache: "no-store"})).json()).estimates;
+  showButton("remaining").click();
+  await until(() => usageHead() === "Remaining", 6000);
+  const remaining = {head: usageHead(), value: usageValue(), fill: bar().style.getPropertyValue("--fill"), pressed: showButton("remaining").getAttribute("aria-pressed")};
+  chipToggle().click();
+  await until(() => !chip().hidden, 6000);
+  const shown = chipRead();
+  chip().click();
+  await until(() => window.location.hash.startsWith("#resources") && box() && !box().closest("[hidden]"), 6000);
+  return {initial, calibrated, estimates, remaining, shown, opened: window.location.hash, page: wide(), violations: window.e2eViolations || null};
+})()"""
+PACE_RELOAD = """(async () => {@HELPERS@@KIT@@BAR@@PACE_KIT@
+  if (!(await until(() => bar() && usageHead() && !chip().hidden, 15000))) {
+    return {error: text(box()) || text(document.getElementById("main"))};
+  }
+  return {head: usageHead(), value: usageValue(), chip: chipRead(), share: valueOf(bar()), page: wide(), violations: window.e2eViolations || null};
+})()"""
 DAY_TIME = r"(Sun|Mon|Tue|Wed|Thu|Fri|Sat) [0-2][0-9]:[0-5][0-9]"
 
 
 def probe(template: str, ids: dict[str, str] | None = None) -> str:
-    names = {"@HELPERS@": base.HELPERS, "@READ@": res.READ, "@KIT@": KIT, "@BAR@": BAR, "@EMAIL@": EMAIL, **(ids or {})}
+    names = {"@HELPERS@": base.HELPERS, "@READ@": res.READ, "@KIT@": KIT, "@BAR@": BAR, "@PACE_KIT@": PACE_KIT, "@EMAIL@": EMAIL, **(ids or {})}
     for key, value in names.items():
         template = template.replace(key, value)
     return template
@@ -175,24 +230,30 @@ class TestResourcesAccounts(HubCase):
             add, remove = next(results), next(results)
             with self.subTest(browser=browser, width=width):
                 self.assertNotIn("error", add, add)
-                self.assertEqual([(kind, cells[-3]) for kind, cells in add["before"]], [("", "45")])
+                self.assertEqual([(kind, cells[-4]) for kind, cells in add["before"]], [("", "45")])
                 self.assertTrue(add["added"], add)
+                self.assertFalse(add["dialog"])
                 (kind, cells), (rest, other) = add["afterAdd"]
                 self.assertEqual((kind, rest), ("account", ""))
-                self.assertEqual(cells[0], "Anthropic")
-                self.assertTrue(cells[1].startswith(EMAIL) and cells[1].endswith("active"), cells[1])
-                self.assertEqual((cells[2], cells[5], cells[6], cells[7], cells[8], cells[9]), ("Mon 09:00", "yes", "42", "42", "42", "958"))
-                self.assertEqual(other[-3], "3")
-                self.assertEqual(add["prefilled"], ["Anthropic", EMAIL, "1000", True])
+                self.assertEqual((cells[0], cells[1]), ("✓", "Anthropic"))
+                self.assertTrue(cells[2].startswith(EMAIL) and cells[2].endswith("active"), cells[2])
+                self.assertEqual(add["renewalInputs"], 0)
+                self.assertEqual(add["heads"][:4], ["Active", "Provider", "Email", "Next reset"])
+                self.assertFalse([head for head in add["heads"] if "Renewal" in head], add["heads"])
+                self.assertEqual((cells[5], cells[6], cells[7], cells[8], cells[9], cells[10]), ("yes", "1000", "42", "42", "42", "4 % · 42"))
+                self.assertEqual(add["heads"][10], "Used")
+                self.assertEqual(other[-4], "3")
+                self.assertEqual(add["prefilled"], ["Anthropic", EMAIL, "1000", "yes"])
                 self.assertTrue(add["edited"], add)
-                self.assertEqual(add["afterEdit"][0][1][9], "–")
-                self.assertEqual(add["off"]["panels"], [*shown, ["resources-accounts", True], ["resources-usage", True]])
-                self.assertEqual(add["off"]["picks"][-2:], [["accounts", False, False], ["usage", False, False]])
-                self.assertEqual(add["on"]["panels"], [*shown, ["resources-accounts", False], ["resources-usage", True]])
+                self.assertEqual(add["afterEdit"][0][1][10], "0 %")
+                self.assertEqual(add["off"]["panels"], [*shown, ["resources-accounts", True], ["resources-usage", True], ["resources-github", True]])
+                self.assertEqual(add["off"]["picks"][-3:], [["accounts", False, False], ["usage", False, False], ["github", False, False]])
+                self.assertEqual(add["on"]["panels"], [*shown, ["resources-accounts", False], ["resources-usage", True], ["resources-github", True]])
                 self.assertEqual(add["page"], {"wide": False})
                 self.assertEqual(w4.quiet(add["violations"]), [])
+                self.assertEqual((remove["pencils"], remove["armed"]), (0, True), remove)
                 self.assertTrue(remove["removed"], remove)
-                self.assertEqual([(kind, cells[-3]) for kind, cells in remove["after"]], [("", "45")])
+                self.assertEqual([(kind, cells[-4]) for kind, cells in remove["after"]], [("", "45")])
                 self.assertEqual(remove["page"], {"wide": False})
                 self.assertEqual(w4.quiet(remove["violations"]), [])
         self.assertEqual(self.httpd.hub.view_store.get(), VIEW)
@@ -233,7 +294,7 @@ class TestAccountUsageBar(HubCase):
         self.council.mkdir(parents=True, exist_ok=True)
         (self.council / accounts.SESSION_ACCOUNTS).write_text(json.dumps({"session": "s1", "email": EMAIL}) + "\n", encoding="utf-8")
         reset = {"day": (datetime.datetime.now().isoweekday() % 7 + 3) % 7, "time": "12:00"}
-        stored = {"provider": "Anthropic", "renewal": {"day": 1, "time": "09:00"}, "reset": reset, "resubscribe": "", "autorenew": True, "note": ""}
+        stored = {"provider": "Anthropic", "reset": reset, "resubscribe": "", "autorenew": True, "note": ""}
         ledger = self.httpd.hub.accounts.ledger
         self.ids = {
             f"@{name}@": ledger.add(accounts.valid_account({**stored, "email": email, "limit": limit}))["id"]
@@ -304,6 +365,56 @@ class TestAccountUsageBar(HubCase):
         (OUT / "firefox-account-usage.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
         self.check(data, "firefox")
+
+
+@unittest.skipUnless(shutil.which(os.environ.get("CHROMIUM", "chromium")), "no Chromium")
+class TestAccountPace(TestAccountUsageBar):
+    def setUp(self):
+        super().setUp()
+        self.httpd.hub.accounts.ledger.change(self.ids["@ONE@"], {"limit": None})
+
+    def steps(self, browser: str) -> list[dict]:
+        width, height = base.WIDTHS[0]
+        shot = OUT / f"{browser}-{width}"
+        return [
+            {"width": width, "height": height, "url": f"{self.base}?{width}#resources", "wait": 1200, "probe": probe(PACE, self.ids), "shot": f"{shot}-pace.png"},
+            {"width": width, "height": height, "url": f"{self.base}?{width}-reload#resources", "wait": 1200, "probe": probe(PACE_RELOAD, self.ids), "shot": f"{shot}-pace-reloaded.png"},
+        ]
+
+    def check(self, data: dict, browser: str) -> None:
+        pace, reload = data["results"]
+        one, two = self.ids["@ONE@"], self.ids["@TWO@"]
+        with self.subTest(browser=browser):
+            self.assertNotIn("error", pace, pace)
+            self.assertEqual(pace["initial"], {"chip": {"hidden": True, "text": "", "pace": None}, "head": "Used", "value": "0 %", "blue": [one], "pressed": "true"})
+            calibrated = pace["calibrated"]
+            self.assertEqual((calibrated["share"], calibrated["value"]), (40, "40 % · 42"), calibrated)
+            self.assertEqual(pace["estimates"], {one: 105})
+            self.assertIn("105 tokens estimated", calibrated["valuetext"])
+            self.assertEqual(calibrated["fill"], calibrated["expected"])
+            self.assertEqual(calibrated["pace"], calibrated["paceExpected"])
+            self.assertLessEqual(abs(calibrated["tick"] - calibrated["week"]), 1, calibrated)
+            self.assertRegex(calibrated["title"], r"^used 40 %, week [0-9]+ %: [0-9]+ points (ahead|behind)$")
+            self.assertEqual(pace["remaining"], {"head": "Remaining", "value": "60 % · 63", "fill": calibrated["fill"], "pressed": "true"})
+            self.assertEqual((pace["shown"]["hidden"], pace["shown"]["pace"]), (False, calibrated["pace"]))
+            self.assertTrue(pace["shown"]["text"].startswith("one") and pace["shown"]["text"].endswith("40 %"), pace["shown"])
+            self.assertTrue(pace["opened"].startswith("#resources"), pace["opened"])
+            self.assertEqual(pace["page"], {"wide": False})
+            self.assertEqual(w4.quiet(pace["violations"]), [])
+            self.assertNotIn("error", reload, reload)
+            self.assertEqual((reload["head"], reload["value"], reload["chip"]["hidden"], reload["share"]), ("Remaining", "60 % · 63", False, 40))
+            self.assertEqual(w4.quiet(reload["violations"]), [])
+        self.assertEqual(self.httpd.hub.settings.get()["accounts"], {"show": "remaining", "chip": True, "view": "table", "span": "month"})
+        self.assertNotIn(two, pace["estimates"])
+
+    def test_chromium_calibrates_without_a_limit_flips_used_and_remaining_and_shows_the_pace_and_the_header_chip(self):
+        data = self.drive(self.steps("chromium"), None, init=w4.GUARD)
+        (OUT / "chromium-account-pace.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
+        self.assertEqual(data["errors"], [])
+        self.check(data, "chromium")
+
+    test_chromium_calibrates_the_usage_bar_by_keys_and_drag_and_switches_the_forecast_at_three_widths = None
+    test_firefox_calibrates_the_usage_bar_by_keys_and_drag_and_switches_the_forecast_at_three_widths = None
 
 
 if __name__ == "__main__":

@@ -23,19 +23,28 @@ READ = """
   const table = (label) => panel().querySelector(`table[aria-label="${label}"]`);
   const rows = (label) => all("tbody tr", table(label)).map((row) => all("th, td", row).map((cell) => text(cell)));
   const wide = () => document.documentElement.scrollWidth > innerWidth + 1;
+  const sub = async (id, ready) => {
+    (await until(() => document.getElementById(`queue-sub-${id}`), 8000)).click();
+    return until(() => panel() && ready(), 8000);
+  };
+  const learned = () => sub("learned", () => table("Kinds"));
   const open = async () => {
     await screenShown(8000);
     (await until(() => document.getElementById("controls-tab-queue"), 8000)).click();
-    return until(() => panel() && table("Kinds") && field("budget_percent.cpu"), 8000);
+    return sub("settings", () => field("budget_percent.cpu"));
   };
 """
 SHOW = """(async () => {@HELPERS@@READ@
   if (!(await open())) {
     return {error: text(document.getElementById("main"))};
   }
+  const values = ["budget_percent.ram", "budget_percent.cpu", "load_limits.cpu_percent", "load_limits.mem_percent", "load_limits.sample_seconds", "slot_limits.test", "ram_cap_percent.test"].map((key) => [key, field(key).value]);
+  if (!(await learned())) {
+    return {error: text(document.getElementById("main"))};
+  }
   return {
     kinds: rows("Kinds").map((row) => row.slice(0, 5)), signatures: rows("Signatures"), last: rows("Last runs").map((row) => row.slice(1)),
-    settings: ["budget_percent.ram", "budget_percent.cpu", "load_limits.cpu_percent", "load_limits.mem_percent", "load_limits.sample_seconds", "slot_limits.test", "ram_cap_percent.test"].map((key) => [key, field(key).value]),
+    settings: values,
     wide: wide(),
   };
 })()"""

@@ -83,13 +83,22 @@ HELPERS = """
     await sleep(200);
   };
   const taskLayout = () => all("#main .graph.tasks > *").map((node) => (node.matches('[role="toolbar"]') ? "toolbar" : node.matches('[aria-label="Task filters"]') ? "chips" : "body"));
-  const openTaskMenu = async (id) => {
+  const openTaskMenu = async (id, cat = "") => {
     const menu = await until(() => document.getElementById(id), 8000);
     if (menu && !menu.open) {
       menu.querySelector(":scope > summary").click();
       await sleep(150);
     }
+    const tab = menu && cat ? await until(() => menu.querySelector(`.funnel-cat[data-cat="${cat}"]`), 4000) : null;
+    if (tab && tab.getAttribute("aria-selected") !== "true") {
+      tab.click();
+      await until(() => menu.querySelector(`.funnel-pane[data-cat="${cat}"]:not([data-idle])`), 4000);
+    }
     return menu;
+  };
+  const unfiltered = async () => {
+    await ViewStore.set("filter.query", "");
+    await sleep(300);
   };
   const withMenusOpen = (node, read) => {
     const opened = [];

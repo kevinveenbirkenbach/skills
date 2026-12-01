@@ -238,21 +238,40 @@ COMPOSE_HOME = """(async () => {@HELPERS@@PROBES@
   const homeSpeak = tile("radio-speak");
   const form = (root) => root.querySelector("form.composer");
   const area = (root) => form(root).querySelector("textarea");
-  const record = (root) => all("button", form(root)).find((button) => button.hasAttribute("aria-pressed") && !button.classList.contains("mic"));
+  const ptt = (root) => form(root).querySelector('button[type="submit"].ptt');
+  const look = (root) => ptt(root).dataset.ptt;
+  const point = (root, kind) => ptt(root).dispatchEvent(new PointerEvent(kind, {bubbles: true, cancelable: true, button: 0, pointerId: 7, pointerType: "mouse"}));
+  const release = (root) => {
+    point(root, "pointerup");
+    ptt(root).click();
+  };
+  const unsent = (root) => {
+    const [channel, recipient] = all("select", form(root));
+    channel.value = "call";
+    channel.dispatchEvent(new Event("change", {bubbles: true}));
+    recipient.value = "";
+  };
   const note = (root) => {
     const audio = form(root).querySelector(".voice-note audio");
     return audio ? audio.getAttribute("src").replace("/api/voice/", "").replace(".wav", "") : null;
   };
   const drafts = [area(spot).value, area(homeSpeak).value, area(tile("radio")).value];
-  record(spot).click();
+  unsent(spot);
+  unsent(homeSpeak);
+  point(spot, "pointerdown");
+  const first = await until(() => (look(spot) === "held" ? look(spot) : null), 3000);
   await sleep(1200);
-  const first = record(spot).getAttribute("aria-pressed");
-  record(homeSpeak).click();
-  const handed = await until(() => (record(homeSpeak).getAttribute("aria-pressed") === "true" ? [record(spot).getAttribute("aria-pressed"), "true"] : null), 5000);
+  release(spot);
   const spotHeard = await until(() => (note(spot) && area(spot).value.includes("hello from the mic") ? area(spot).value : null), 30000);
   const homeBefore = area(homeSpeak).value;
+  point(spot, "pointerdown");
+  await until(() => look(spot) === "held", 3000);
+  await sleep(600);
+  point(homeSpeak, "pointerdown");
+  const handed = await until(() => (look(homeSpeak) === "held" && look(spot) === "idle" ? [look(spot), look(homeSpeak)] : null), 5000);
+  release(spot);
   await sleep(800);
-  record(homeSpeak).click();
+  release(homeSpeak);
   const homeHeard = await until(() => (note(homeSpeak) && area(homeSpeak).value.includes("hello from the mic") ? area(homeSpeak).value : null), 30000);
   const notes = [note(spot), note(homeSpeak)];
   const sendFrom = async (root, to, words, attach) => {

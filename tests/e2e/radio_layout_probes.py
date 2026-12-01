@@ -309,11 +309,20 @@ SPOT = """(async () => {@HELPERS@@PROBES@@SPEAKING@
     states.stations.closed = [fold.open, document.activeElement === summary];
   }
   if (wanted.includes("voice")) {
-    const record = all("button", form).find((button) => button.hasAttribute("aria-pressed") && !button.classList.contains("mic"));
-    record.click();
-    await sleep(1300);
-    record.click();
+    const ptt = form.querySelector('button[type="submit"].ptt');
+    const [channel, recipient] = all("select", form);
+    const kept = channel.value;
+    channel.value = "call";
+    channel.dispatchEvent(new Event("change", {bubbles: true}));
+    recipient.value = "";
+    const point = (kind) => ptt.dispatchEvent(new PointerEvent(kind, {bubbles: true, cancelable: true, button: 0, pointerId: 7, pointerType: "mouse"}));
+    point("pointerdown");
+    await sleep(1800);
+    point("pointerup");
+    ptt.click();
     const heard = await until(() => !note.hidden && note.querySelector("audio") && form.querySelector("textarea").value, 30000);
+    channel.value = kept;
+    channel.dispatchEvent(new Event("change", {bubbles: true}));
     await sleep(300);
     states.voice = {...measure(), heard: Boolean(heard)};
     const toggle = note.querySelector(".voice-play");

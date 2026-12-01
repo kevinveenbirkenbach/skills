@@ -19,7 +19,9 @@ import hub_e2e_kit as base
 OUT = Path(os.environ.get("E2E_OUT", "/tmp/task-toolbar-shots"))
 SCREENS = ("list", "rasci", "gantt", "burn", "board", "operator")
 TASKS = SCREENS[:-1]
-FILTER = ("task-filter",)
+VIEW_PANE = ("task-filter", "cat:view")
+STATUS_PANE = ("task-filter", "cat:status")
+FILTER_CATS = ["status", "from", "agent", "kind", "repo", "bookmarks", "view"]
 ACTIONS = ("task-actions",)
 CHOICES = ("task-actions", "choice-request")
 
@@ -53,31 +55,31 @@ INVENTORY = (
     Control("Filter search", "row 1", "toolbar row", TASKS, (), '#main .task-bar input[aria-label="Filter tasks"]'),
     Control("Search mic", "row 1", "toolbar row, inside the search frame", TASKS, (), "#main .task-bar .mic-line > button.mic"),
     Control("Task count", "row 1", "toolbar row, last", SCREENS, (), "#main .task-bar > .task-count"),
-    Control("Estimation: No estimate (info button)", "row 1", "Filter > View", TASKS, FILTER, '#main [aria-label="Estimation"] button[data-estimation="none"]'),
-    Control("Estimation: Story points (diamond button)", "row 1", "Filter > View", TASKS, FILTER, '#main [aria-label="Estimation"] button[data-estimation="points"]'),
+    Control("Estimation: No estimate (info button)", "row 1", "Filter > This view", TASKS, VIEW_PANE, '#main [aria-label="Estimation"] button[data-estimation="none"]'),
+    Control("Estimation: Story points (diamond button)", "row 1", "Filter > This view", TASKS, VIEW_PANE, '#main [aria-label="Estimation"] button[data-estimation="points"]'),
     Control("Request estimates", "row 1, under Story points", "Actions > Plan", TASKS, ACTIONS, "#request-estimates", "points"),
-    Control("Sort", "row 1, list", "Filter > View", ("list",), FILTER, '#main select[aria-label="Sort"]'),
-    Control("Sort direction", "row 1, list", "Filter > View", ("list",), FILTER, "#main button[data-direction]"),
+    Control("Sort", "row 1, list", "Filter > This view", ("list",), VIEW_PANE, '#main select[aria-label="Sort"]'),
+    Control("Sort direction", "row 1, list", "Filter > This view", ("list",), VIEW_PANE, "#main button[data-direction]"),
     Control("Business value of the selection", "row 1, list", "Actions > Plan", ("list",), ACTIONS, '#main select[aria-label="Business value of the selection"]'),
     Control("Set business value", "row 1, list", "Actions > Plan", ("list",), ACTIONS, "#bulk-value"),
-    Control("Forecast", "row 1, gantt", "Filter > View", ("gantt",), FILTER, '#main select[aria-label="Forecast"]'),
-    Control("Scope", "row 1, burn", "Filter > View", ("burn",), FILTER, '#main select[aria-label="Scope"]'),
-    Control("Trend", "row 1, burn", "Filter > View", ("burn",), FILTER, '#main select[aria-label="Trend"]'),
+    Control("Forecast", "row 1, gantt", "Filter > This view", ("gantt",), VIEW_PANE, '#main select[aria-label="Forecast"]'),
+    Control("Scope", "row 1, burn", "Filter > This view", ("burn",), VIEW_PANE, '#main select[aria-label="Scope"]'),
+    Control("Trend", "row 1, burn", "Filter > This view", ("burn",), VIEW_PANE, '#main select[aria-label="Trend"]'),
     Control("Request choices", "row 1", "Actions > Request choices", SCREENS, ACTIONS, "#choice-request > summary"),
     Control("Request choices: agents", "row 1, Request choices", "Actions > Request choices", SCREENS, CHOICES, "#choice-request .choice-agents"),
     *(Control(f"Request choices: {label}", "row 1, Request choices", "Actions > Request choices", SCREENS, CHOICES, f'#choice-request button[data-channel="{channel}"]') for channel, label in CHANNELS.items()),
     Control("Apply staged moves (green done counter)", "row 2, board", "Actions > Board", ("board",), ACTIONS, "#kanban-apply"),
     Control("Discard staged moves (cancel)", "row 2, board", "Actions > Board", ("board",), ACTIONS, "#kanban-discard"),
-    Control("Older Done (hidden counter)", "row 2, board", "Filter > Board", ("board",), FILTER, "#kanban-old"),
-    Control("Running", "row 2, board", "Filter > Board", ("board",), FILTER, "#kanban-running"),
-    Control("Stale filter", "new", "Filter > Board", ("board",), FILTER, "#kanban-stale-only"),
+    Control("Older Done (hidden counter)", "row 2, board", "Filter > This view", ("board",), VIEW_PANE, "#kanban-old"),
+    Control("Running", "row 2, board", "Filter > This view", ("board",), VIEW_PANE, "#kanban-running"),
+    Control("Stale filter", "new", "Filter > This view", ("board",), VIEW_PANE, "#kanban-stale-only"),
     Control("Stale count (hourglass counter)", "row 2, board", "toolbar row, compact chip while a card is stale", ("board",), (), "#main .task-bar #kanban-stale"),
     Control("Prune stale", "row 2, board", "Actions > Board", ("board",), ACTIONS, "#kanban-prune-open"),
     Control("Prune countdown", "row 2, board, while a signed prune waits", "toolbar row chip, and the readout inside Prune stale", ("board",), (), "#main .task-bar #kanban-prune", "optional"),
-    Control("Queue line", "row 2, board", "Filter > Board", ("board",), FILTER, '#main .legend-chip[data-path="kanban.hidden"][data-chip="line"]'),
-    Control("Queue jobs", "row 2, board", "Filter > Board", ("board",), FILTER, '#main .legend-chip[data-path="kanban.hidden"][data-chip="jobs"]'),
-    Control("Queue order only", "row 2, board, while queue.py lists no JSON", "Filter > Board", ("board",), FILTER, "#kanban-queue-order", "optional"),
-    *(Control(f"Status: {label}", "status tabs", "Filter > Status, one radio group with counts", SCREENS, FILTER, f'#main [aria-label="Task filters"] [data-filter="{tab}"] input[type="radio"]') for tab, label in STATUS_TABS.items()),
+    Control("Queue line", "row 2, board", "Filter > This view", ("board",), VIEW_PANE, '#main .legend-chip[data-path="kanban.hidden"][data-chip="line"]'),
+    Control("Queue jobs", "row 2, board", "Filter > This view", ("board",), VIEW_PANE, '#main .legend-chip[data-path="kanban.hidden"][data-chip="jobs"]'),
+    Control("Queue order only", "row 2, board, while queue.py lists no JSON", "Filter > This view", ("board",), VIEW_PANE, "#kanban-queue-order", "optional"),
+    *(Control(f"Status: {label}", "status tabs", "Filter > Status, one radio group with counts", SCREENS, STATUS_PANE, f'#main [aria-label="Task filters"] [data-filter="{tab}"] input[type="radio"]') for tab, label in STATUS_TABS.items()),
     Control("Filter chip reset", "new", "toolbar row, next to Filter", ("operator",), (), "#main .task-bar #task-filter-chip button.x"),
     Control("Undo", "undo toast", "Actions > Undo, one entry per running undo window", SCREENS, ACTIONS, "#main .task-undo"),
 )
@@ -93,9 +95,10 @@ REACH = """(async () => {@HELPERS@@CLOSE@
   if (!(await screenShown(8000)) || !(await until(ready, 8000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
+  await ViewStore.set("filter.query", "");
   await sleep(500);
   const estimate = async (mode) => {
-    await openTaskMenu("task-filter");
+    await openTaskMenu("task-filter", "view");
     const button = () => document.querySelector(`#main [aria-label="Estimation"] button[data-estimation="${mode}"]`);
     if (button().getAttribute("aria-pressed") !== "true") {
       button().click();
@@ -107,6 +110,16 @@ REACH = """(async () => {@HELPERS@@CLOSE@
     await closeAll();
     let clicks = 0;
     for (const id of path) {
+      if (id.startsWith("cat:")) {
+        const tab = document.querySelector(`#task-filter .funnel-cat[data-cat="${id.slice(4)}"]`);
+        if (!tab) {
+          return [control, [clicks, `no category ${id}`]];
+        }
+        tab.click();
+        clicks += 1;
+        await sleep(150);
+        continue;
+      }
       const menu = document.getElementById(id);
       if (!menu) {
         return [control, [clicks, `no menu ${id}`]];
@@ -152,11 +165,12 @@ FILTER_OPEN = """(async () => {@HELPERS@@SECTIONS@
   if (!(await screenShown(8000)) || !(await until(() => document.getElementById("kanban-running"), 8000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
+  await ViewStore.set("filter.query", "");
   await sleep(400);
-  const menu = await openTaskMenu("task-filter");
+  const menu = await openTaskMenu("task-filter", "status");
   await sleep(200);
   return {
-    open: menu.open, sections: sections(menu), inside: inside(menu), rows: toolbarRows(),
+    open: menu.open, sections: all(".funnel-cat", menu).map((tab) => tab.dataset.cat), inside: inside(menu), rows: toolbarRows(),
     radios: all('[aria-label="Task filters"] input[type="radio"]', menu).map((input) => [input.value, input.checked, text(input.closest("label").querySelector(".count"))]),
     wide: document.documentElement.scrollWidth > innerWidth + 1,
   };
@@ -176,14 +190,18 @@ CHIP = """(async () => {@HELPERS@@CLOSE@
   const chip = () => document.getElementById("task-filter-chip");
   const radio = (id) => document.querySelector(`#main [aria-label="Task filters"] [data-filter="${id}"] input`);
   const cards = () => all("#main .kanban-card").length;
+  const tokens = () => all("#main .task-bar > .task-query .query-chip").map((node) => text(node.querySelector(".query-chip-word")));
   await closeAll();
+  await ViewStore.set("filter.query", "");
+  await sleep(300);
+  await openTaskMenu("task-filter", "status");
   const before = {chip: Boolean(chip()), all: radio("all").checked, cards: cards()};
-  await openTaskMenu("task-filter");
   radio("open").click();
   if (!(await until(() => chip() && text(chip()).includes("Open"), 4000))) {
     return {error: "no chip after Open", before};
   }
   const kept = document.getElementById("task-filter").open;
+  await openTaskMenu("task-filter", "view");
   document.getElementById("kanban-running").click();
   if (!(await until(() => chip() && text(chip()).includes("Running"), 4000))) {
     return {error: "no Running in the chip", before};
@@ -193,18 +211,22 @@ CHIP = """(async () => {@HELPERS@@CLOSE@
   const host = chip().parentElement;
   const shown = {
     words: text(chip().querySelector(".task-chip-word")), label: chip().getAttribute("aria-label"), reset: name(chip().querySelector("button.x")),
-    beside: host.previousElementSibling ? host.previousElementSibling.id : null, rows: toolbarRows(), kept, wide: document.documentElement.scrollWidth > innerWidth + 1,
+    beside: host.previousElementSibling ? host.previousElementSibling.id : null, rows: toolbarRows(), tokens: tokens(), kept, wide: document.documentElement.scrollWidth > innerWidth + 1,
   };
   chip().querySelector("button.x").click();
-  await until(() => !chip() && radio("all").checked, 4000);
+  await until(() => !chip(), 4000);
   await sleep(400);
-  const after = {chip: Boolean(chip()), all: radio("all").checked, running: document.getElementById("kanban-running").getAttribute("aria-pressed"), cards: cards()};
-  await openTaskMenu("task-filter");
+  await openTaskMenu("task-filter", "view");
+  const running = document.getElementById("kanban-running").getAttribute("aria-pressed");
+  await openTaskMenu("task-filter", "status");
+  const after = {chip: Boolean(chip()), all: radio("all").checked, running, cards: cards(), tokens: tokens()};
   radio("open").click();
   await until(() => chip(), 4000);
   await closeAll();
   await sleep(300);
-  return {before, shown, after, again: [text(chip().querySelector(".task-chip-word")), toolbarRows()]};
+  const again = [text(chip().querySelector(".task-chip-word")), toolbarRows(), tokens()];
+  await ViewStore.set("filter.query", "");
+  return {before, shown, after, again};
 })()"""
 KEYS = """(async () => {@HELPERS@
   const menu = await openTaskMenu("task-actions");
@@ -225,7 +247,7 @@ UNDO = """(async () => {@HELPERS@@LABELS@
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
   press(row, "Grant");
-  const waiting = await until(() => all("#toasts .toast.wait").find((box) => box.textContent.includes("Grant")), 15000);
+  const waiting = await until(() => all('#toasts .notice[data-tone="wait"]').find((box) => box.textContent.includes("Grant")), 15000);
   await openTaskMenu("task-actions");
   const item = await until(() => document.querySelector('#main .task-undo button[data-key^="undo:"]'), 4000);
   if (!waiting || !item) {
@@ -303,7 +325,7 @@ class TestTaskToolbar(base.OrchestratorE2ECase):
         return steps
 
     def check_rows(self, rows: int, width: int, found: dict) -> None:
-        self.assertIn(rows, (1, 2) if width == 390 else (1,), found)
+        self.assertIn(rows, (1, 2, 3) if width == 390 else (1,), found)
 
     def check_reach(self, found: dict, screen: str, width: int) -> None:
         self.assertNotIn("error", found, found)
@@ -320,7 +342,7 @@ class TestTaskToolbar(base.OrchestratorE2ECase):
 
     def check_menus(self, filtered: dict, actions: dict, width: int) -> None:
         self.assertNotIn("error", filtered, filtered)
-        self.assertEqual((filtered["open"], filtered["sections"], filtered["inside"], filtered["wide"]), (True, ["Status", "Board", "View"], True, False), filtered)
+        self.assertEqual((filtered["open"], filtered["sections"], filtered["inside"], filtered["wide"]), (True, FILTER_CATS, True, False), filtered)
         self.assertEqual([[value, checked] for value, checked, _ in filtered["radios"]], [[tab, tab == "all"] for tab in STATUS_TABS])
         self.assertTrue(all(count.isdigit() for _, _, count in filtered["radios"]), filtered)
         self.check_rows(filtered["rows"], width, filtered)
@@ -332,11 +354,12 @@ class TestTaskToolbar(base.OrchestratorE2ECase):
         self.assertEqual(chip["before"]["chip"], False, chip)
         self.assertTrue(chip["before"]["all"], chip)
         shown = chip["shown"]
-        self.assertEqual((shown["words"], shown["label"], shown["reset"], shown["beside"], shown["kept"], shown["wide"]), ("Open · Running", "Filter: Open · Running", "Reset filter", "task-filter", True, False), shown)
-        self.check_rows(shown["rows"], width, shown)
-        self.assertEqual(chip["after"], {"chip": False, "all": True, "running": "false", "cards": chip["before"]["cards"]}, chip)
-        self.assertEqual(chip["again"][0], "Open", chip)
-        self.check_rows(chip["again"][1], width, chip)
+        self.assertEqual((shown["words"], shown["label"], shown["reset"], shown["beside"], shown["kept"], shown["wide"]), ("Open · Running", "Filter: Open · Running", "Reset filter", "task-bookmark", True, False), shown)
+        self.assertEqual(shown["tokens"], ["status:open"], shown)
+        self.check_rows(shown["rows"] - 1, width, shown)
+        self.assertEqual(chip["after"], {"chip": False, "all": True, "running": "false", "cards": chip["before"]["cards"], "tokens": []}, chip)
+        self.assertEqual(chip["again"][0::2], ["Open", ["status:open"]], chip)
+        self.check_rows(chip["again"][1] - (2 if width == 390 else 1), width, chip)
         self.assertEqual(keys, {"opened": True, "closed": True, "moved": True}, keys)
 
     def test_chromium_reaches_every_control_of_the_old_two_rows_from_one_row_at_three_widths(self):

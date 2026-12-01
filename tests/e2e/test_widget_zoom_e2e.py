@@ -102,7 +102,8 @@ KEPT = """(async () => {@HELPERS@@HOME@@TILE@
 HELP = """(async () => {@HELPERS@
   document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "?", bubbles: true}));
   const sheet = await until(() => document.querySelector("#sheet:not([hidden]) dl.keys"), 4000);
-  return {keys: sheet ? all("dt", sheet).map(text) : []};
+  const rows = (scope) => all(`#sheet .keys-group[data-scope="${scope}"] dt`).map(text);
+  return {opened: Boolean(sheet), tile: rows("tile"), gestures: rows("gestures")};
 })()"""
 
 
@@ -146,7 +147,9 @@ class TestWidgetZoom(base.OrchestratorE2ECase):
                 self.assertEqual((keys["stored"], kept["zoom"]), (130, 130), (keys, kept))
                 self.assertEqual(menu["labels"], ["Zoom in", "Zoom out", "Reset zoom (130 %)"], menu)
                 self.assertEqual((menu["out"], menu["back"], menu["reset"]), (120, 130, 100), menu)
-                self.assertIn("+ / - · 0 · Ctrl+wheel", shown["keys"], shown)
+                self.assertTrue(shown["opened"], shown)
+                self.assertEqual(shown["tile"][:2], ["+ or = or -", "0"], shown)
+                self.assertIn("Ctrl+wheel", shown["gestures"], shown)
 
     def test_chromium_zooms_a_tile_by_keys_wheel_and_menu_and_keeps_it(self):
         data = self.drive(self.steps("chromium"), None, init=w4.GUARD)

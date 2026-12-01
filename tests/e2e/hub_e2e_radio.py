@@ -168,50 +168,90 @@ SPOT_OPEN = """
   }
   const spot = document.getElementById("radio-spot");
 """
-COMPOSE = """(async () => {@HELPERS@@SPOT_OPEN@
+PTT_KIT = """
   const form = spot ? spot.querySelector("form.composer") : null;
-  if (!form) {
-    return {error: "no composer"};
+  const ptt = form ? form.querySelector('button[type="submit"].ptt') : null;
+  const point = (kind) => ptt.dispatchEvent(new PointerEvent(kind, {bubbles: true, cancelable: true, button: 0, pointerId: 7, pointerType: "mouse"}));
+  const press = async (ms, finish) => {
+    point("pointerdown");
+    await sleep(ms);
+    const held = {look: ptt.dataset.ptt, red: getComputedStyle(ptt).backgroundColor, clock: text(ptt.querySelector(".ptt-clock")), meter: Boolean(ptt.querySelector("meter.ptt-level")), animation: getComputedStyle(ptt).animationName};
+    finish();
+    return held;
+  };
+  window.__ptt = window.__ptt || {voice: []};
+  if (!window.__ptt.wrapped) {
+    const fetched = window.fetch.bind(window);
+    window.fetch = (path, init) => {
+      if (String(path) === "/api/voice" && init && init.method === "POST") {
+        window.__ptt.voice.push(Date.now());
+      }
+      return fetched(path, init);
+    };
+    window.__ptt.wrapped = true;
+  }
+  const toasts = () => all("#toasts .toast").map(text);
+"""
+PTT_HOLD = """(async () => {@HELPERS@@SPOT_OPEN@@PTT_KIT@
+  if (!ptt) {
+    return {error: "no PTT in the composer"};
   }
   const [channel, recipient] = all("select", form);
   await until(() => [...recipient.options].some((option) => option.value === "@TO@"), 8000);
   channel.value = "call";
   channel.dispatchEvent(new Event("change", {bubbles: true}));
   recipient.value = "@TO@";
-  const record = all("button", form).find((button) => button.hasAttribute("aria-pressed") && !button.classList.contains("mic"));
-  record.click();
-  await sleep(1500);
-  const recording = record.getAttribute("aria-pressed");
-  record.click();
   const field = form.querySelector("textarea");
-  await until(() => field.value && form.querySelector('.voice-note input[type="checkbox"]'), 60000);
-  const replay = form.querySelector(".voice-note audio");
-  const attach = form.querySelector('.voice-note input[type="checkbox"]');
+  field.value = "typed and kept";
+  field.dispatchEvent(new Event("input", {bubbles: true}));
+  const before = new Set(toasts());
+  const idle = {look: ptt.dataset.ptt, red: getComputedStyle(ptt).backgroundColor};
+  const held = await press(1500, () => {
+    point("pointerup");
+    ptt.click();
+  });
+  const sent = await until(() => toasts().find((toast) => !before.has(toast) && toast.startsWith("Call to")), 60000);
+  await sleep(300);
   return {
     channels: all("option", channel).map((option) => option.value),
     recipients: all("option", recipient).map((option) => option.value),
-    recording,
-    text: field.value,
-    replay: replay ? replay.getAttribute("src") : null,
-    attach: attach ? [text(attach.closest("label")), attach.checked] : null,
-    status: text(form.querySelector(".composer-status")),
-    toasts: all("#toasts .toast").map(text),
+    idle, held, sent, after: ptt.dataset.ptt, left: field.value, voices: window.__ptt.voice.length,
+    record: all("button", form).filter((button) => text(button) === "Record").length,
     clashes: (() => {@CLASHES@
       return clashes(form);
     })(),
   };
-})()""".replace("@HELPERS@", HELPERS).replace("@SPOT_OPEN@", SPOT_OPEN).replace("@CLASHES@", OVERLAP)
-COMPOSE_SEND = """(async () => {@HELPERS@
-  const form = document.querySelector("#radio-spot form.composer");
+})()""".replace("@HELPERS@", HELPERS).replace("@SPOT_OPEN@", SPOT_OPEN).replace("@PTT_KIT@", PTT_KIT).replace("@CLASHES@", OVERLAP)
+PTT_CLICK = """(async () => {@HELPERS@@SPOT_OPEN@@PTT_KIT@
   const field = form.querySelector("textarea");
-  field.value = `${field.value} please`;
+  field.value = "clicked words";
   field.dispatchEvent(new Event("input", {bubbles: true}));
-  form.querySelector('.voice-note input[type="checkbox"]').checked = @ATTACH@;
-  const before = all("#toasts .toast").length;
-  form.querySelector('button[type="submit"]').click();
-  const sent = await until(() => all("#toasts .toast").slice(before).map(text).find((toast) => toast.startsWith("Call to")), 20000);
-  return {sent, left: field.value, voice: Boolean(form.querySelector(".voice-note audio"))};
-})()""".replace("@HELPERS@", HELPERS)
+  const [before, voices] = [new Set(toasts()), window.__ptt.voice.length];
+  await press(200, () => {
+    point("pointerup");
+    ptt.click();
+  });
+  const sent = await until(() => toasts().find((toast) => !before.has(toast) && toast.startsWith("Call to")), 20000);
+  return {sent, left: field.value, voices: window.__ptt.voice.length - voices};
+})()""".replace("@HELPERS@", HELPERS).replace("@SPOT_OPEN@", SPOT_OPEN).replace("@PTT_KIT@", PTT_KIT)
+PTT_CANCEL = """(async () => {@HELPERS@@SPOT_OPEN@@PTT_KIT@
+  const field = form.querySelector("textarea");
+  field.value = "never sent";
+  field.dispatchEvent(new Event("input", {bubbles: true}));
+  const [before, voices] = [new Set(toasts()), window.__ptt.voice.length];
+  const slid = await press(1200, () => {
+    point("pointerleave");
+    point("pointerup");
+  });
+  await sleep(800);
+  const escaped = await press(1200, () => {
+    document.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true, cancelable: true}));
+    point("pointerup");
+    ptt.click();
+  });
+  await sleep(3000);
+  return {slid: slid.look, escaped: escaped.look, after: ptt.dataset.ptt, fresh: toasts().filter((toast) => !before.has(toast) && toast.includes(" to ")), voices: window.__ptt.voice.length - voices, left: field.value, status: text(form.querySelector(".composer-status"))};
+})()""".replace("@HELPERS@", HELPERS).replace("@SPOT_OPEN@", SPOT_OPEN).replace("@PTT_KIT@", PTT_KIT)
 CLEAR_MAYDAY = """(async () => {@HELPERS@
   const questions = [];
   const posted = [];
@@ -330,7 +370,7 @@ CANCELED = """() => {
 }"""
 JUMPED = {
     "hash": "#stream", "focused": True, "tabs": [[tab, True, True] for tab in ("#home", "#stream/inbox", "#agents/orbit", "#artifacts/tree", "#tasks/list", "#resources")], "closed": [True, "false"],
-    "header": [["grant-select", "Select", "Select"], ["radio-open", "Radio", ""], ["bubbles-toggle", "Speech bubbles", ""], ["palette-open", "Commands", ""], ["settings-open", "Settings", ""]], "radioTab": False,
+    "header": [["account-chip", "", ""], ["grant-select", "Select", "Select"], ["radio-open", "Radio", ""], ["bubbles-toggle", "Speech bubbles", ""], ["palette-open", "Commands", ""], ["settings-open", "Settings", ""]], "radioTab": False,
 }
 BELLS = """
   const bell = (label) => spot.querySelector(`.radio-face button[aria-label="${label} tone"]`);

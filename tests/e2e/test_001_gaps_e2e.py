@@ -19,6 +19,7 @@ from kvb_orchestrator import skill_scripts
 OUT = Path(os.environ.get("E2E_OUT", "/tmp/orchestrator-001-gaps-shots"))
 BANNER = "MAYDAY · Docs: disk full"
 LOCKED = "kept for the audit"
+SCREENS = [*base.SCREENS, "tasks/graph", "tasks/repos"]
 INIT = """() => {
   window.consoleErrors = [];
   const original = console.error.bind(console);
@@ -255,7 +256,7 @@ class TestOrchestratorGaps(HubCase):
         steps = [
             {"width": width, "height": height, "url": f"{self.base}?sweep-{width}-{screen.replace('/', '-')}#{screen}", "wait": 900, "probe": probe(SWEEP), "shot": str(OUT / f"{browser}-{width}-sweep-{screen.replace('/', '-')}.png")}
             for width, height in base.WIDTHS
-            for screen in base.SCREENS
+            for screen in SCREENS
         ]
         for width, height in base.WIDTHS:
             steps.append({"width": width, "height": height, "url": f"{self.base}?{width}-filter#stream", "wait": 900, "probe": probe(FILTER), "shot": str(OUT / f"{browser}-{width}-filter.png")})
@@ -267,14 +268,14 @@ class TestOrchestratorGaps(HubCase):
         return steps
 
     def check(self, data: dict, signs: bool) -> None:
-        walked = len(base.WIDTHS) * len(base.SCREENS)
-        screens = [screen for _ in base.WIDTHS for screen in base.SCREENS]
-        widths = [width for width, _ in base.WIDTHS for _ in base.SCREENS]
+        walked = len(base.WIDTHS) * len(SCREENS)
+        screens = [screen for _ in base.WIDTHS for screen in SCREENS]
+        widths = [width for width, _ in base.WIDTHS for _ in SCREENS]
         sweep = data["results"][:walked]
         with self.subTest(part="every screen and view"):
             self.assertNotIn("error", sweep[0], sweep[0])
-            self.assertEqual(sorted(sweep[0]["expected"]), sorted(f"#{screen}" for screen in base.SCREENS))
-            self.assertEqual([target for target in sweep[0]["nav"] if not any(f"#{screen}" == target or f"#{screen}".startswith(f"{target}/") for screen in base.SCREENS)], [])
+            self.assertEqual(sorted(sweep[0]["expected"]), sorted(f"#{screen}" for screen in SCREENS))
+            self.assertEqual([target for target in sweep[0]["nav"] if not any(f"#{screen}" == target or f"#{screen}".startswith(f"{target}/") for screen in SCREENS)], [])
             self.assertEqual(sorted({view for found in sweep for view in found["views"]}), sorted([*sweep[0]["viewNames"], "Match"]))
         for found, screen, width in zip(sweep, screens, widths, strict=True):
             with self.subTest(screen=screen, width=width):

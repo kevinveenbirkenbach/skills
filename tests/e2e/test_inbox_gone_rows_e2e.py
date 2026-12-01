@@ -44,7 +44,7 @@ CLICK = """
     press(row, "Run");
     const toast = await until(() => all("#toasts .toast").find((box) => !shown.has(box)), 8000);
     await sleep(300);
-    return {toast: text(toast && toast.querySelector("strong")), lines: text(toast && toast.querySelector("pre")), bad: toast ? toast.classList.contains("bad") : null, open: Boolean(rowOf(words)), wide: wide()};
+    return {toast: text(toast && toast.querySelector("strong")), lines: text(toast && toast.querySelector("pre")), bad: toast ? toast.dataset.tone === "bad" : null, open: Boolean(rowOf(words)), wide: wide()};
   };
 """
 BEFORE = """(async () => {@HELPERS@@LABELS@

@@ -27,7 +27,7 @@ DECK = """
   const width = () => card().offsetWidth;
   const later = async () => {
     const before = card().dataset.card;
-    document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "ArrowUp", bubbles: true}));
+    document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "w", bubbles: true}));
     return Boolean(await until(() => card() && card().dataset.card !== before, 4000));
   };
   const flip = async (wide) => {
@@ -86,7 +86,7 @@ PILE = """(async () => {@HELPERS@@CARD@@DECK@
   const seen = [pile()];
   for (let tries = 0; open() > 1 && tries < 8; tries += 1) {
     const count = open();
-    document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "ArrowLeft", bubbles: true}));
+    document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "a", bubbles: true}));
     const confirm = await until(() => document.querySelector(".match-feedback-reject"), 2000);
     if (!confirm) {
       await later();

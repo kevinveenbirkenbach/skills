@@ -80,7 +80,7 @@ FLOW = """(async () => {@HELPERS@
     found.dropRows = all("#main .match-decision").map((row) => [row.dataset.card, row.dataset.verdict, text(row.querySelector(".match-verdict")), Boolean(row.querySelector(".match-decision-feedback"))]);
     key("s");
     found.undone = Boolean(await until(() => front() === id, 3000));
-    key("ArrowLeft");
+    key("a");
     const overview = await until(() => document.querySelector("#main .match-overview"), 4000);
     found.sheetAfterKey = opened;
     found.rows = overview ? all("#main .match-decision").map((row) => [row.dataset.card, row.dataset.verdict, text(row.querySelector(".match-verdict")), Boolean(row.querySelector(".match-decision-feedback"))]) : [];

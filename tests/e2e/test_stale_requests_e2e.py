@@ -33,7 +33,7 @@ FLOW = """(async () => {@HELPERS@
     const node = document.querySelector(selector);
     return node && !node.disabled ? node : null;
   }, 4000);
-  const undoToast = () => until(() => all("#toasts .toast.wait").find((node) => text(node).startsWith("Delete")), 15000);
+  const undoToast = () => until(() => all('#toasts .notice[data-tone="wait"]').find((node) => text(node).startsWith("Delete")), 15000);
   const phase = "@PHASE@";
   if (phase === "stream") {
     await streamShowsAll();
@@ -95,7 +95,7 @@ FLOW = """(async () => {@HELPERS@
   button.click();
   const toast = await undoToast();
   const gone = Boolean(await until(() => !document.querySelector('#main .inbox-list > li[data-ref="@EXPIRED@"]'), 8000));
-  const settled = Boolean(await until(() => !all("#toasts .toast.wait").length, 20000));
+  const settled = Boolean(await until(() => !all('#toasts .notice[data-tone="wait"]').length, 20000));
   await sleep(1500);
   return {before, lists, label, toast: Boolean(toast), gone, settled, after: counts(), posted, wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""

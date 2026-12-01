@@ -35,7 +35,7 @@ PAGE = """(async () => {@HELPERS@
   };
   const before = {label: text(start()), disabled: start().disabled, others: all("#main .queue-tab [data-start]").map((node) => node.dataset.start)};
   start().click();
-  const granted = await until(() => !start() && document.querySelector('#main .queue-tab .queue-waiting [data-job="@JOB@"]') === null, 45000);
+  const granted = await until(() => !start() && document.querySelector('#main .queue-tab .queue-cards [data-job="@JOB@"][data-status="waiting"]') === null, 45000);
   return {before, signs, granted: Boolean(granted), wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 

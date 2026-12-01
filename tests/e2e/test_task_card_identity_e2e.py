@@ -67,7 +67,7 @@ READ = """
     return [...seen];
   };
   const read = async () => {
-    const toggle = document.querySelector("#main .kanban-legend .legend-toggle");
+    const toggle = document.querySelector("#main details#task-filter") ? Funnel.items("tasks/board", "legend").find((item) => item.id === "legend") : null;
     return {
       cards: Object.fromEntries(all("#main .kanban-card").map((node) => [node.dataset.task, cardRead(node)])),
       tones: Object.fromEntries(@TONES@.map((tone) => [tone, color(`--${tone}`)])),
@@ -75,7 +75,7 @@ READ = """
         const look = getComputedStyle(key.querySelector(".kanban-swatch"));
         return [key.dataset.cardState, text(key), look.borderTopStyle, look.borderTopColor];
       }),
-      toggle: toggle ? [name(toggle), toggle.getAttribute("aria-pressed")] : null,
+      toggle: toggle ? [toggle.label, String(toggle.on)] : null,
       beat: await sample(card("work/run")),
       mode: document.documentElement.dataset.mode || "",
       wide: document.documentElement.scrollWidth > window.innerWidth + 1,
@@ -83,7 +83,7 @@ READ = """
   };
 """
 BOARD = """(async () => {@HELPERS@@READ@
-  const ready = () => @TASKS@.every((task) => card(task)) && document.querySelector("#main .kanban-legend .legend-toggle") && card("work/run").classList.contains("is-working");
+  const ready = () => @TASKS@.every((task) => card(task)) && document.querySelector("#main details#task-filter") && card("work/run").classList.contains("is-working");
   if (!(await until(ready, 12000))) {
     return {error: text(document.getElementById("main")).slice(0, 400), cards: all("#main .kanban-card").map((node) => node.dataset.task)};
   }

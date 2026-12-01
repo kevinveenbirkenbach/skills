@@ -1,4 +1,4 @@
-"""Exercise requirements 084 and 091: limit lines dragged on the Hardware chart, staged changes with one Save and the passkey to loosen, the Limits and View menus, the right-click matrix, the tooltips and the GPU cause."""
+"""Exercise requirements 084, 091 and 104: limit lines dragged on the Hardware chart, staged changes with one Save and the passkey to loosen, the Limits menu in the toolbar and the View menu, the right-click Limits menu at the pointer, the metric and level tooltips and the GPU cause."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ import sys
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]
@@ -22,6 +23,7 @@ OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-091-shots"))
 LEVELS = ("lower", "upper", "stop", "mayday")
 NAMES = ("lower", "upper", "STOP", "MAYDAY")
 PROFILES = {name: {metric: dict(zip(LEVELS, values, strict=True)) for metric, values in table.items()} for name, table in limiting.PROFILE_TABLE.items()}
+TOTALS = {"cpu": 16, "ram": 64.0, "swap": 8.0, "disk": 1000.0}
 TARGET = {"cpu": 84.0, "ram": 80.5, "psi": 0.2, "stepped": 1, "samples": []}
 MISMATCH = "Failed to initialize NVML: Driver/library version mismatch"
 BLOCKED = (200, 215)
@@ -107,20 +109,32 @@ READ = """
     await sleep(150);
     return box.checked;
   };
+  const metric = async (name) => {
+    const details = menu("#main .res-limits-menu");
+    details.querySelector(`input[data-metric="${name}"]`).click();
+    await until(() => lines().every((entry) => entry.metric === name), 4000);
+    details.open = false;
+  };
+  const picked = () => all('#main .res-limits-menu input[name="limit-metric"]').filter((box) => box.checked).map((box) => box.getAttribute("aria-label"));
+  const ctx = () => document.querySelector(".ctx-menu:not([hidden])");
+  const ctxGroups = () => all(".ctx-menu:not([hidden]) .ctx-group").map((group) => [group.getAttribute("aria-label"), all(".ctx-item", group).map((item) => [text(item.querySelector(".ctx-label")), item.getAttribute("role"), item.getAttribute("aria-checked"), item.getAttribute("title") || item.getAttribute("data-full-title")])]);
+  const rightClick = (x, y) => {
+    const event = new MouseEvent("contextmenu", {bubbles: true, cancelable: true, button: 2, clientX: x, clientY: y});
+    chart().querySelector("g.res-limit, path, rect").dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  const key = (name) => document.activeElement.dispatchEvent(new KeyboardEvent("keydown", {key: name, bubbles: true, cancelable: true}));
 """
 LINES = """(async () => {@HELPERS@@READ@
   if (!(await ready())) {
     return {error: text(document.getElementById("main"))};
   }
-  const cpu = {lines: lines(), target: target(), metric: pressed("Limit lines")};
-  button("Limit lines", "RAM").click();
-  await until(() => lines().every(({metric}) => metric === "ram"), 4000);
+  const cpu = {lines: lines(), target: target(), metric: picked()};
+  await metric("ram");
   const ram = {lines: lines(), target: target()};
-  button("Limit lines", "PSI").click();
-  await until(() => lines().every(({metric}) => metric === "psi"), 4000);
+  await metric("psi");
   const psi = {lines: lines(), target: target()};
-  button("Limit lines", "CPU").click();
-  await until(() => lines().every(({metric}) => metric === "cpu"), 4000);
+  await metric("cpu");
   await press("upper", "ArrowDown", 5);
   const staged = {line: lines().find(({level}) => level === "upper"), stage: stage(), focused: document.activeElement === line("upper")};
   const unknown = all("#main rect.res-mark.unknown").map((rect) => text(rect.querySelector("title")));
@@ -180,8 +194,7 @@ LOOSER = """(async () => {@HELPERS@@READ@
     return {error: text(document.getElementById("main"))};
   }
   await press("upper", "ArrowUp", 2);
-  button("Limit lines", "RAM").click();
-  await until(() => lines().every(({metric}) => metric === "ram"), 4000);
+  await metric("ram");
   await press("upper", "ArrowDown", 5);
   const staged = stage();
   document.querySelector("#main .res-limits .limit-save").click();
@@ -244,12 +257,69 @@ MENUS = """(async () => {@HELPERS@@READ@
   const discarded = {value: cell.value, stage: stage(document.querySelector("#sheet")), moved: cell.classList.contains("moved")};
   document.querySelector('#sheet [aria-label="Close"]').click();
   await until(() => sheet() === null, 4000);
-  const right = new MouseEvent("contextmenu", {bubbles: true, cancelable: true, button: 2, clientX: chart().getBoundingClientRect().left + 40, clientY: chart().getBoundingClientRect().top + 20});
-  chart().dispatchEvent(right);
-  const context = {prevented: right.defaultPrevented, opened: Boolean(await until(() => sheet() === "Limits", 4000))};
+  const prevented = rightClick(chart().getBoundingClientRect().left + 40, chart().getBoundingClientRect().top + 20);
+  const context = {prevented, opened: Boolean(await until(() => ctx(), 4000)), sheet: sheet()};
+  key("Escape");
+  await until(() => !ctx(), 4000);
+  return {entries, off, hidden, back, opened, closedMenu, heads, cells, dials, sheetStage, chartStage, cellMoved, discarded, context, levels: lines().map(({level}) => level), posts: [...posts], wide: document.documentElement.scrollWidth > innerWidth + 1};
+})()"""
+TOOLBAR = """(async () => {@HELPERS@@READ@
+  if (!(await ready())) {
+    return {error: text(document.getElementById("main"))};
+  }
+  const kinds = {"res-switcher": "switcher", "res-panels-menu": "panels", "res-view-menu": "view", "res-limits-menu": "limits"};
+  const toolbar = [...document.querySelector("#main .graph.resources .toolbar").children].map((node) => Object.keys(kinds).find((name) => node.classList.contains(name))).filter(Boolean).map((name) => kinds[name]);
+  const strip = all("#main .res-hardware .limit-metrics, #main .res-hardware [aria-label='Limit lines'], #main .res-hardware .res-limits-menu").length;
+  const details = menu("#main .res-limits-menu");
+  const box = details.querySelector(".menu-box");
+  const sections = [...box.children].map((node) => (node.tagName === "H3" ? text(node) : node.id === "limits-open" ? text(node) : null)).filter(Boolean);
+  const metrics = all("label.limit-metric", details).map((label) => [text(label), label.getAttribute("title")]);
+  details.open = false;
+  const chips = all("#main .res-hardware .legend-chip").map((chip) => [chip.dataset.chip, chip.getAttribute("title")]);
+  menu("#main .res-limits-menu");
+  document.getElementById("limits-open").click();
+  await until(() => sheet() === "Limits", 4000);
+  const rows = all('#sheet table[aria-label="Limits"] tbody th[scope="row"]').map((head) => [text(head), head.getAttribute("title")]);
   document.querySelector('#sheet [aria-label="Close"]').click();
   await until(() => sheet() === null, 4000);
-  return {entries, off, hidden, back, opened, closedMenu, heads, cells, dials, sheetStage, chartStage, cellMoved, discarded, context, levels: lines().map(({level}) => level), posts: [...posts], wide: document.documentElement.scrollWidth > innerWidth + 1};
+  const frame = chart().getBoundingClientRect();
+  const at = {x: Math.round(frame.left + 60), y: Math.round(frame.top + 30)};
+  const label = () => text(document.activeElement.querySelector(".ctx-label"));
+  const prevented = rightClick(at.x, at.y);
+  await until(() => ctx(), 4000);
+  const place = ctx().getBoundingClientRect();
+  const opened = {prevented, groups: ctxGroups(), left: Math.round(place.left), top: Math.round(place.top), focused: label(), sheet: sheet()};
+  key("ArrowDown");
+  const moved = label();
+  key("Enter");
+  await until(() => lines().every((entry) => entry.metric === "ram"), 4000);
+  const entered = {metrics: [...new Set(lines().map((entry) => entry.metric))], open: Boolean(ctx()), checked: ctxGroups()[0][1].map(([name, , checked]) => [name, checked]), picked: picked()};
+  key("ArrowUp");
+  key("Enter");
+  await until(() => lines().every((entry) => entry.metric === "cpu"), 4000);
+  key("Escape");
+  await sleep(200);
+  const escaped = !ctx();
+  rightClick(at.x, at.y);
+  await until(() => ctx(), 4000);
+  document.body.click();
+  await sleep(200);
+  const outside = !ctx();
+  rightClick(at.x, at.y);
+  await until(() => ctx(), 4000);
+  key("End");
+  const last = label();
+  key("Enter");
+  const matrix = {last, sheet: Boolean(await until(() => sheet() === "Limits", 4000)), open: Boolean(ctx())};
+  document.querySelector('#sheet [aria-label="Close"]').click();
+  await until(() => sheet() === null, 4000);
+  await drag("upper", 85);
+  const bar = document.querySelector("#main .res-hardware .res-limits").getBoundingClientRect();
+  const plot = document.querySelector("#main .res-hardware .res-plot").getBoundingClientRect();
+  const staged = {stage: stage(), above: bar.bottom <= plot.top + 1};
+  document.querySelector("#main .res-limits .limit-discard").click();
+  await until(() => !stage().shown, 4000);
+  return {toolbar, strip, sections, metrics, chips, rows, at, opened, moved, entered, escaped, outside, matrix, staged, posts: [...posts], wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 KEPT = """(async () => {@HELPERS@@READ@
   if (!(await until(() => chart() && document.querySelector("#main .res-limits-menu"), 15000))) {
@@ -299,6 +369,46 @@ VIEW_KEPT = """(async () => {@HELPERS@@READ@
   }
   await until(() => lines().length === 4, 4000);
   return {kept, back: count()};
+})()"""
+
+
+UNITS = """(async () => {@HELPERS@@READ@
+  if (!(await ready())) {
+    return {error: text(document.getElementById("main"))};
+  }
+  menu("#main .res-limits-menu");
+  document.getElementById("limits-open").click();
+  await until(() => sheet() === "Limits", 4000);
+  const cell = () => document.querySelector('#sheet input.limit-cell[data-metric="disk"][data-level="stop"]');
+  const unit = () => document.querySelector('#sheet select.limit-unit[data-metric="disk"][data-level="stop"]');
+  const before = {value: Number(cell().value), unit: unit().value, options: all("option", unit()).map((option) => [option.value, text(option)]), psi: Boolean(document.querySelector('#sheet select.limit-unit[data-metric="psi"]'))};
+  unit().value = "GB";
+  unit().dispatchEvent(new Event("change", {bubbles: true}));
+  await sleep(300);
+  const switched = {value: Number(cell().value), unit: unit().value, cellUnit: cell().dataset.unit, moved: cell().classList.contains("moved"), stage: stage(document.querySelector("#sheet"))};
+  document.querySelector("#sheet .limit-save").click();
+  const saved = Boolean(await until(() => toasts().some((words) => words.includes("Signed and saved to limits.json")), 6000));
+  return {before, switched, saved, stored: (await stored()).disk.stop, posts: [...posts], asked: asked.length, toasts: toasts()};
+})()"""
+UNITS_KEPT = """(async () => {@HELPERS@@READ@
+  if (!(await ready())) {
+    return {error: text(document.getElementById("main"))};
+  }
+  menu("#main .res-limits-menu");
+  document.getElementById("limits-open").click();
+  await until(() => sheet() === "Limits", 4000);
+  const cell = document.querySelector('#sheet input.limit-cell[data-metric="disk"][data-level="stop"]');
+  const kept = {value: Number(cell.value), unit: document.querySelector('#sheet select.limit-unit[data-metric="disk"][data-level="stop"]').value};
+  document.querySelector('#sheet [aria-label="Close"]').click();
+  await until(() => sheet() === null, 4000);
+  await metric("disk");
+  const read = () => {
+    const node = line("stop");
+    return {value: Number(node.dataset.value), unit: node.dataset.unit, label: text(node.querySelector("text"))};
+  };
+  const shown = read();
+  await drag("stop", 97);
+  return {kept, shown, dragged: read(), stage: stage(), posts: [...posts]};
 })()"""
 
 
@@ -355,6 +465,7 @@ class TestResourceLimits(HubCase):
                 self.assertEqual([entry[:3] for entry in found["cpu"]["target"]], [["cpu", 84, "target 84"]])
                 self.assertIn("target: the live AIMD target", found["cpu"]["target"][0][3])
                 self.assertEqual(found["cpu"]["metric"], ["CPU"])
+                self.assertEqual((found["cpu"]["lines"][0]["metric"], found["ram"]["lines"][0]["metric"], found["psi"]["lines"][0]["metric"]), ("cpu", "ram", "psi"))
                 self.assertEqual([entry["value"] for entry in found["ram"]["lines"]], [balanced["ram"][level] for level in LEVELS])
                 self.assertEqual([entry[:3] for entry in found["ram"]["target"]], [["ram", 80.5, "target 81"]])
                 self.assertEqual(([entry["value"] for entry in found["psi"]["lines"]], found["psi"]["target"]), ([balanced["psi"][level] for level in LEVELS], []))
@@ -456,7 +567,7 @@ class TestResourceLimits(HubCase):
                 self.assertEqual((found["sheetStage"]["save"], found["sheetStage"]["note"], found["cellMoved"]), ("Save 1 change", "Disk STOP 95 → 94 %", True))
                 self.assertEqual(found["chartStage"]["save"], "Save 1 change")
                 self.assertEqual((found["discarded"]["value"], found["discarded"]["stage"]["shown"], found["discarded"]["moved"]), ("95", False, False))
-                self.assertEqual(found["context"], {"prevented": True, "opened": True})
+                self.assertEqual(found["context"], {"prevented": True, "opened": True, "sheet": None})
                 self.assertEqual(found["levels"], ["lower", "upper", "stop"])
                 self.assertEqual(found["posts"], [])
                 self.assertFalse(found["wide"])
@@ -464,6 +575,49 @@ class TestResourceLimits(HubCase):
         self.assertNotIn("error", kept, kept)
         self.assertEqual((kept["levels"], kept["box"], kept["after"]), (["lower", "upper", "stop"], False, list(LEVELS)))
         self.assertEqual(self.stored(), balanced)
+
+    def test_the_limits_menu_sits_in_the_toolbar_a_right_click_opens_it_at_the_pointer_and_every_metric_explains_itself(self):
+        found = self.drive([self.step(1366, 768, "toolbar", TOOLBAR)], None, init=w4.GUARD)["results"][0]
+        self.assertNotIn("error", found, found)
+        names = ["CPU", "RAM", "Swap", "Disk", "PSI"]
+        self.assertEqual(found["toolbar"], ["switcher", "panels", "view", "limits"])
+        self.assertEqual(found["strip"], 0)
+        self.assertEqual(found["sections"], ["Metric", "Lines", "Profile", "Matrix…"])
+        self.assertEqual([name for name, _ in found["metrics"]], names)
+        self.assertEqual([name for name, _ in found["rows"]], names)
+        for name, (_, menu_title), (_, row_title) in zip(names, found["metrics"], found["rows"], strict=True):
+            with self.subTest(metric=name):
+                self.assertTrue(menu_title.startswith(f"{name}: "), menu_title)
+                self.assertEqual(row_title, menu_title)
+        self.assertIn("MemAvailable", found["metrics"][1][1])
+        chips = dict(found["chips"])
+        for chip, name in (("host:CPU", "CPU"), ("host:RAM", "RAM"), ("host:Swap", "Swap")):
+            with self.subTest(chip=chip):
+                self.assertIn(f". {name}: ", chips[chip])
+        self.assertTrue(any(chip.startswith("disk:") and ". Disk: " in title for chip, title in found["chips"]), found["chips"])
+        opened = found["opened"]
+        self.assertTrue(opened["prevented"])
+        self.assertIsNone(opened["sheet"])
+        self.assertEqual([title for title, _ in opened["groups"]], ["Metric", "Lines", "Profile", "Matrix"])
+        metric, lines, profiles, matrix = (entries for _, entries in opened["groups"])
+        self.assertEqual([(entry[0], entry[1], entry[2]) for entry in metric], [(name, "menuitemradio", "true" if name == "CPU" else "false") for name in names])
+        self.assertEqual([entry[3] for entry in metric], [title for _, title in found["metrics"]])
+        self.assertEqual([(entry[0], entry[1], entry[2]) for entry in lines], [(name, "menuitemcheckbox", "true") for name in ["lower", "upper", "STOP", "MAYDAY", "target"]])
+        self.assertEqual([entry[0] for entry in profiles], ["Calm", "Balanced (in force)", "Max"])
+        self.assertEqual([entry[0] for entry in matrix], ["Matrix…"])
+        self.assertEqual(opened["left"], found["at"]["x"])
+        self.assertLessEqual(opened["top"], found["at"]["y"])
+        self.assertEqual((opened["focused"], found["moved"]), ("CPU", "RAM"))
+        entered = found["entered"]
+        self.assertEqual((entered["metrics"], entered["open"], entered["picked"]), (["ram"], True, ["RAM"]))
+        self.assertEqual(entered["checked"], [[name, "true" if name == "RAM" else "false"] for name in names])
+        self.assertTrue(found["escaped"])
+        self.assertTrue(found["outside"])
+        self.assertEqual(found["matrix"], {"last": "Matrix…", "sheet": True, "open": False})
+        self.assertEqual((found["staged"]["stage"]["shown"], found["staged"]["stage"]["save"], found["staged"]["above"]), (True, "Save 1 change", True))
+        self.assertEqual(found["posts"], [])
+        self.assertFalse(found["wide"])
+        self.assertEqual(self.stored(), PROFILES["balanced"])
 
     def test_the_view_menu_hides_legend_markers_bands_and_lines_and_the_choice_survives_a_reload(self):
         steps = [self.step(1366, 768, "view", VIEW), {**self.step(1366, 768, "view-kept", VIEW_KEPT), "wait": 1500}]
@@ -482,6 +636,25 @@ class TestResourceLimits(HubCase):
         self.assertEqual(second["kept"]["boxes"], [["legend", False], ["queue", False], ["waits", False], ["limits", False]])
         self.assertTrue(second["back"]["legend"] and second["back"]["wait"] and second["back"]["queue"], second["back"])
         self.assertEqual(second["back"]["limits"], 4)
+
+    def test_a_disk_level_switched_to_gb_free_saves_and_is_found_after_a_reload_and_a_drag_keeps_its_unit(self):
+        gb = {"value": 50, "unit": "GB"}
+        with mock.patch.object(limiting.Limiting, "limit_totals", return_value=TOTALS):
+            steps = [self.step(1366, 768, "units", UNITS), {**self.step(1366, 768, "units-kept", UNITS_KEPT), "wait": 1500}]
+            first, second = self.drive(steps, self.authenticator(), init=w4.GUARD)["results"]
+        self.assertNotIn("error", first, first)
+        self.assertEqual(first["before"], {"value": 95, "unit": "percent", "options": [["percent", "%"], ["GB", "GB free"]], "psi": False})
+        self.assertEqual((first["switched"]["value"], first["switched"]["unit"], first["switched"]["cellUnit"], first["switched"]["moved"]), (50, "GB", "GB", True))
+        self.assertEqual(first["switched"]["stage"]["note"], "Disk STOP 95 % → 50 GB free · passkey")
+        self.assertTrue(first["saved"], first)
+        self.assertEqual((first["stored"], first["posts"], first["asked"]), (gb, [["/api/limits/sign", "sign"], ["/api/limits", "signed"]], 1))
+        self.assertEqual(self.stored(), {**PROFILES["balanced"], "disk": {**PROFILES["balanced"]["disk"], "stop": gb}})
+        self.assertNotIn("error", second, second)
+        self.assertEqual(second["kept"], {"value": 50, "unit": "GB"})
+        self.assertEqual(second["shown"], {"value": 95, "unit": "GB", "label": "STOP 50 GB free"})
+        self.assertEqual((second["dragged"]["value"], second["dragged"]["unit"], second["dragged"]["label"]), (97, "GB", "STOP 30 GB free (was 50 GB free)"))
+        self.assertEqual(second["stage"]["note"], "Disk STOP 50 → 30 GB free · passkey")
+        self.assertEqual(second["posts"], [])
 
 
 if __name__ == "__main__":

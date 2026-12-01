@@ -80,7 +80,8 @@ FIELD = """
     await until(() => thumb && thumb.complete && thumb.naturalWidth > 0, 4000);
     const chips = all(".mic-chip", frame).map((chip) => ({path: chip.dataset.path, thumb: Boolean(chip.querySelector("img.mic-chip-thumb")), icon: Boolean(chip.querySelector(":scope > svg.bi"))}));
     const row = frame.querySelector(":scope > .mic-chips");
-    const layout = {aboveFoot: Boolean(row) && row.nextElementSibling === frame.querySelector(":scope > .mic-foot"), beforeMic: Boolean(button) && button.nextElementSibling && button.nextElementSibling.matches("button.mic"), icon: Boolean(button && button.querySelector('use[href="#bi-paperclip"]'))};
+    const clock = button && button.nextElementSibling;
+    const layout = {aboveFoot: Boolean(row) && row.nextElementSibling === frame.querySelector(":scope > .mic-foot"), clockThenMic: Boolean(clock && clock.matches(".answer-recall, .composer-recall") && clock.nextElementSibling && clock.nextElementSibling.matches("button.mic")), icon: Boolean(button && button.querySelector('use[href="#bi-paperclip"]'))};
     const overBefore = window.e2eUploads;
     choose(picker, new File([new Uint8Array(LIMIT + 1)], "big.bin"));
     const over = await until(() => lineOf(field, /^⚠️ big\\.bin: /), 4000);
@@ -105,7 +106,7 @@ REJECT = """(async () => {@HELPERS@@CARD@@STEPS@@FIELD@
   }
   await sleep(300);
   await actionable();
-  key("ArrowLeft");
+  key("a");
   const field = await until(() => document.querySelector(".match-feedback"), 4000);
   if (!field) {
     return {error: "no reject feedback field"};
@@ -153,7 +154,7 @@ class TestFieldAttachments(HubCase):
         self.assertEqual(self.stored(found["dropped"]).read_text(encoding="utf-8"), "dropped notes\n")
         self.assertEqual([(chip["thumb"], chip["icon"]) for chip in found["chips"]], [(True, False), (False, True), (False, True)], found["chips"])
         self.assertTrue(found["thumbLoaded"], found)
-        self.assertEqual(found["layout"], {"aboveFoot": True, "beforeMic": True, "icon": True}, found)
+        self.assertEqual(found["layout"], {"aboveFoot": True, "clockThenMic": True, "icon": True}, found)
         self.assertEqual((found["over"], found["overUploads"], found["overPath"]), ("⚠️ big.bin: too large, at most 50 MiB", 0, None), found)
         self.assertEqual(found["removed"], {"line": False, "chips": 2, "kept": True}, found)
         self.assertFalse(found["wide"], found)

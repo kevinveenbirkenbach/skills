@@ -260,7 +260,7 @@ UNPIN = """(async () => {@HELPERS@@HOME@@KIT@
   tile(metric).querySelector(".home-unpin").click();
   await sleep(300);
   for (const key of artifacts) {
-    const gone = tile(key) ? tile(key).querySelector(".home-gone-unpin") : null;
+    const gone = await until(() => (tile(key) ? tile(key).querySelector(".home-gone-unpin") : null), 3000);
     if (gone) {
       gone.click();
       await sleep(300);
@@ -377,7 +377,7 @@ class TestHomeBookmarks(HubCase):
                 loaded = next(results)
                 self.assertTrue(loaded["drawn"], loaded)
                 found = next(results)
-                self.assertEqual((found["charts"], found["stars"]), ([True] * 5, 0), found)
+                self.assertEqual((found["charts"], found["stars"]), ([True] * 6, 0), found)
                 self.assertEqual(found["tree"], [True], found)
                 self.assertTrue(found["rows"]["repo"] and all(found["rows"]["repo"]), found)
                 self.assertTrue(found["rows"]["branch"] and all(found["rows"]["branch"]), found)

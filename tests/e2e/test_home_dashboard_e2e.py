@@ -269,9 +269,9 @@ GONE_UNPIN = """(async () => {@HELPERS@@HOME@
 FULL = """(async () => {@HELPERS@@HOME@
   await ViewStore.update("home.pins", () => Array.from({length: 64}, (_, index) => ({kind: "task", id: `work/seed-${index}`, w: 2, h: 1})));
   await go("tasks/gantt");
-  const before = all("#toasts .toast").length;
+  const before = new Set(all("#toasts .toast").map(text));
   const pressed = await press('#main [data-panel="tasks/gantt"]');
-  const toast = await until(() => all("#toasts .toast").slice(before).map(text).find((words) => words.startsWith("Home is full")), 5000);
+  const toast = await until(() => all("#toasts .toast").map(text).find((words) => !before.has(words) && words.startsWith("Home is full")), 5000);
   return {pressed, toast, count: (ViewStore.get("home.pins") || []).length};
 })()"""
 START_PINNED = """(async () => {@HELPERS@

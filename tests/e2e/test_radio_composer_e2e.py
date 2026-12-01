@@ -22,7 +22,7 @@ GEOMETRY = """
   const footer = (form) => {
     const frame = form.querySelector(".mic-frame");
     const foot = frame.querySelector(":scope > .composer-foot");
-    const cells = [foot.querySelector(":scope > button:first-child"), foot.querySelector(":scope > .mic-attach"), foot.querySelector(":scope > .mic"), foot.querySelector(".ptt"), foot.querySelector(".ptt-menu"), foot.querySelector(":scope > .mayday-toggle")];
+    const cells = [foot.querySelector(":scope > .mic-attach"), foot.querySelector(":scope > .composer-recall"), foot.querySelector(":scope > .mic"), foot.querySelector(".ptt"), foot.querySelector(".ptt-menu"), foot.querySelector(":scope > .mayday-toggle")];
     const boxes = cells.map((cell) => cell.getBoundingClientRect());
     const looks = cells.map((cell) => getComputedStyle(cell));
     const clickable = cells.map((cell) => getComputedStyle(cell.matches("details") ? cell.querySelector(":scope > summary") : cell));

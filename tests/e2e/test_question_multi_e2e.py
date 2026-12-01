@@ -40,8 +40,12 @@ MATCH = """(async () => {@HELPERS@@CAPTURE@
     return {error: text(document.getElementById("main"))};
   }
   const options = () => all(".match-options button.option", card);
-  const pick = card.querySelector(".choice-send");
-  const before = look(options(), pick);
+  const pick = document.querySelector("#main .match-actions .match-accept");
+  const otherSend = card.querySelector(".option.other button[type=submit]");
+  const before = {...look(options(), pick), title: pick.title, sends: card.querySelectorAll(".choice-send").length, otherGreen: otherSend.classList.contains("primary")};
+  document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "d", bubbles: true, cancelable: true}));
+  await new Promise((done) => setTimeout(done, 300));
+  before.keyed = document.querySelector("#main .match-card.front") === card && !document.querySelector("#main .match-overview");
   [0, 2, 1, 1].forEach((index) => options()[index].click());
   const toggled = {...look(options(), pick), front: document.querySelector("#main .match-card.front") === card, other: Boolean(card.querySelector(`.option.other input[maxlength="1000"]`))};
   pick.click();
@@ -136,12 +140,12 @@ class TestQuestionMulti(HubCase):
         self.assertEqual(self.httpd.hub.decisions.get(decision_id)["choice"], expected)
         return data["results"]
 
-    def test_chromium_match_toggles_a_multi_question_and_releases_the_picked_labels_in_option_order(self):
+    def test_chromium_match_accept_is_off_until_a_toggle_then_releases_the_picked_labels_in_option_order(self):
         results = self.run_steps(MATCH, "#tasks/match", self.decision, PICKED)
         for found in results:
             with self.subTest(sent="posted" in found):
                 self.assertNotIn("error", found, found)
-                self.assertEqual((found["before"], found["toggled"]), (UNTOUCHED, {**TOGGLED, "front": True, "other": True}), found)
+                self.assertEqual((found["before"], found["toggled"]), ({**UNTOUCHED, "title": "Pick at least one option", "sends": 0, "otherGreen": True, "keyed": True}, {**TOGGLED, "front": True, "other": True}), found)
                 self.assertEqual(found["rows"], [[f"decision:{self.decision}", f"Accept: {GROUPS[0]}, {GROUPS[2]}"]], found)
                 self.assertFalse(found["wide"], found)
         self.assertTrue(results[-1]["toast"].startswith("Release: 1 decision"), results[-1])

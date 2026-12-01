@@ -286,7 +286,7 @@ class TestHubPlan(base.OrchestratorE2ECase):
                 self.assertEqual(regression["toasts"], ["Trend: linear regression"])
                 self.trended(regression["after"], "regression", kept)
                 self.trended(reloaded, "regression", kept)
-                self.assertEqual(velocity["toasts"], [f"Trend: velocity over {kept} days", f"Trend: velocity over {days} days"])
+                self.assertEqual(velocity["toasts"], [f"Trend: velocity over {kept} days", f"Trend: velocity over {days} days{'×2' if days == kept else ''}"])
                 self.trended(velocity["after"], "velocity", days)
                 self.trended(again, "velocity", days)
                 self.assertEqual([step["t"] for step in tips["steps"]], [t for t, _ in again["points"]])

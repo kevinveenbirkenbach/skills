@@ -40,19 +40,19 @@ MEASURE = """(async () => {@HELPERS@@CARD@@SIDE@
   }
   await sleep(500);
   const points = [point()];
-  key("ArrowUp");
+  key("w");
   await turned("@COMMAND@");
   await sleep(400);
   points.push(point());
-  key("ArrowLeft");
+  key("a");
   const confirm = await until(() => document.querySelector(".match-feedback-reject"), 4000);
   confirm.click();
   await turned("@STALE@");
   await sleep(400);
   points.push(point());
-  key("ArrowRight");
+  key("d");
   await sleep(400);
-  key("ArrowUp");
+  key("w");
   await turned("@COMMIT@");
   await sleep(400);
   points.push(point());
@@ -68,7 +68,7 @@ START = """(async () => {@HELPERS@@CARD@@SIDE@
 })()"""
 LATER = """(async () => {@HELPERS@@CARD@@SIDE@
   await turned("@COMMAND@");
-  await sleep(400);
+  await until(() => aim(@X@, @Y@), 2000);
   return {front: front(), tally: tally(), aim: aim(@X@, @Y@)};
 })()"""
 REJECT = """(async () => {@HELPERS@@CARD@@SIDE@
@@ -79,15 +79,15 @@ REJECT = """(async () => {@HELPERS@@CARD@@SIDE@
     confirm.click();
   }
   await turned("@STALE@");
-  await sleep(400);
+  await until(() => aim(@X@, @Y@), 2000);
   return {title, field, front: front(), tally: tally(), aim: aim(@X@, @Y@)};
 })()"""
 REFUSED = """(async () => {@HELPERS@@CARD@@SIDE@
   const toast = await toastSince(new Set(), "Accept: refused");
   const stayed = front();
-  key("ArrowUp");
+  key("w");
   await turned("@COMMIT@");
-  await sleep(400);
+  await until(() => aim(@X@, @Y@), 2000);
   return {toast: Boolean(toast), stayed, front: front(), tally: tally(), aim: aim(@X@, @Y@)};
 })()"""
 ACCEPT = """(async () => {@HELPERS@@CARD@@SIDE@

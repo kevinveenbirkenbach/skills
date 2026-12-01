@@ -53,7 +53,7 @@ FIRST = """(async () => {@HELPERS@@CARD@@STEPS@@MENU@
   await closeMenu();
   await until(() => !deckIds().some((id) => id.startsWith("ask:")), 4000);
   await sleep(400);
-  found.after = {asks: deckIds().filter((id) => id.startsWith("ask:")).length, head: hiddenHead(), stored: localStorage.getItem("@KEY@")};
+  found.after = {asks: deckIds().filter((id) => id.startsWith("ask:")).length, head: hiddenHead(), stored: JSON.stringify((ViewStore.get("funnel.widgets")["tasks/match"] || {}).show || [])};
   for (let tries = 0; tries < 6 && !card().querySelector(".match-file tr[data-line]"); tries += 1) {
     const id = card().dataset.card;
     key("w");
@@ -75,18 +75,19 @@ SECOND = """(async () => {@HELPERS@@CARD@@STEPS@@MENU@
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
   await sleep(400);
-  const found = {reloaded: {asks: deckIds().filter((id) => id.startsWith("ask:")).length, head: hiddenHead(), stored: localStorage.getItem("@KEY@")}};
+  const found = {reloaded: {asks: deckIds().filter((id) => id.startsWith("ask:")).length, head: hiddenHead(), stored: JSON.stringify((ViewStore.get("funnel.widgets")["tasks/match"] || {}).show || [])}};
   const decidedId = card().dataset.card;
   key("d");
   await until(() => !card() || card().dataset.card !== decidedId, 4000);
   await sleep(300);
+  const funnel = () => document.querySelector('#main details.funnel[data-funnel="tasks/match"]');
   document.querySelector("#main .match-hidden").click();
-  found.opened = Boolean(await until(shownMenu, 3000));
-  for (const label of ["Commit", "Command"]) {
-    showItem(label).click();
+  found.opened = Boolean(await until(() => funnel() && funnel().open, 3000));
+  for (const id of ["commit", "command"]) {
+    funnel().querySelector(`[data-funnel-item="${id}"]`).click();
     await sleep(300);
   }
-  await closeMenu();
+  funnel().open = false;
   await until(releasing, 4000);
   await sleep(400);
   found.release = {front: releasing(), listed: all("#main .match-decision").map((node) => node.dataset.card), decided: decidedId, head: hiddenHead()};
@@ -99,7 +100,7 @@ SECOND = """(async () => {@HELPERS@@CARD@@STEPS@@MENU@
   }
   await until(card, 4000);
   await sleep(400);
-  found.restored = {cards: deckIds().filter((id) => id !== "release").length, asks: deckIds().filter((id) => id.startsWith("ask:")).length, head: hiddenHead(), stored: localStorage.getItem("@KEY@")};
+  found.restored = {cards: deckIds().filter((id) => id !== "release").length, asks: deckIds().filter((id) => id.startsWith("ask:")).length, head: hiddenHead(), stored: JSON.stringify((ViewStore.get("funnel.widgets")["tasks/match"] || {}).show || [])};
   found.wide = document.documentElement.scrollWidth > innerWidth + 1;
   return found;
 })()"""
@@ -125,11 +126,11 @@ class TestMatchShowFilter(deck.ReleaseDeck):
         self.assertNotIn("error", second, second)
         self.assertEqual((first["head"], first["asks"], first["prevented"]), ([True, "0 hidden"], 1, True), first)
         menu = first["menu"]
-        self.assertEqual([row[0] for row in menu], ["Commit", "Command", "Ask", "Decision", "Rule", "Expired", "Stale", "Greyed", "Show all"], first)
-        self.assertEqual([row[2] for row in menu], ["menuitemcheckbox"] * 8 + ["menuitem"], first)
-        self.assertEqual([row[3] for row in menu[:8]], ["true"] * 8, first)
-        counts = {row[0]: row[1] for row in menu[:8]}
-        self.assertEqual({label: counts[label] for label in ("Commit", "Command", "Ask", "Decision", "Rule", "Stale")}, {"Commit": "3", "Command": "1", "Ask": "1", "Decision": "0", "Rule": "0", "Stale": "1"}, first)
+        self.assertEqual([row[0] for row in menu], ["Commit", "Command", "Ask", "Decision", "Rule", "Expired", "Stale", "Greyed", "Agents", "GitHub PRs", "GitHub issues", "Show all"], first)
+        self.assertEqual([row[2] for row in menu], ["menuitemcheckbox"] * 11 + ["menuitem"], first)
+        self.assertEqual([row[3] for row in menu[:11]], ["true"] * 11, first)
+        counts = {row[0]: row[1] for row in menu[:11]}
+        self.assertEqual({label: counts[label] for label in ("Commit", "Command", "Ask", "Decision", "Rule", "Stale", "Agents", "GitHub PRs", "GitHub issues")}, {"Commit": "3", "Command": "1", "Ask": "1", "Decision": "0", "Rule": "0", "Stale": "1", "Agents": "5", "GitHub PRs": "0", "GitHub issues": "0"}, first)
         self.assertTrue(all(counts[label].isdigit() for label in ("Expired", "Greyed")), first)
         self.assertEqual((first["open"], first["ask"]), (True, "false"), first)
         self.assertEqual(first["after"], {"asks": 0, "head": [False, "1 hidden"], "stored": '["ask"]'}, first)
@@ -140,7 +141,7 @@ class TestMatchShowFilter(deck.ReleaseDeck):
         self.assertTrue(release["front"], second)
         self.assertIn(release["decided"], release["listed"], second)
         self.assertEqual(release["head"], [False, "4 hidden"], second)
-        self.assertEqual(second["empty"], {"words": "All 5 cards hidden by the Show filter", "glass": False, "button": "Show all", "head": [False, "5 hidden"]}, second)
+        self.assertEqual(second["empty"], {"words": "5 cards hidden by your filter", "glass": False, "button": "Show all", "head": [False, "5 hidden"]}, second)
         self.assertEqual(second["restored"]["asks"], 1, second)
         self.assertEqual((second["restored"]["head"], second["restored"]["stored"]), ([True, "0 hidden"], "[]"), second)
         self.assertGreaterEqual(second["restored"]["cards"], 5, second)

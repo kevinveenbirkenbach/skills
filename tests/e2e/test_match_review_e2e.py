@@ -90,8 +90,8 @@ MARK = """(async () => {@HELPERS@@CARD@
   const third = row("@FIRST@", 9);
   third.dispatchEvent(new MouseEvent("contextmenu", {bubbles: true, cancelable: true, clientX: box.left + 40, clientY: box.top + 4, button: 2}));
   const field = await until(() => card().querySelector(".match-comment textarea"), 3000);
-  const presets = all(".match-comment .reason-chips .chip", card()).map(text);
-  card().querySelector(".match-comment .reason-chips .chip:last-child").click();
+  const presets = all(".match-comment .answer-cloud .chip", card()).map(text);
+  card().querySelector(".match-comment .answer-cloud .chip:last-child").click();
   const preset = [field.value, document.activeElement === field];
   card().querySelector(".match-comment .btn.ghost").click();
   return {clicked, pressed, marks, marked, presets, preset, count: text(card().querySelector('.match-file[data-path="@FIRST@"] .match-marks'))};

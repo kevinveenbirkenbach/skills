@@ -36,14 +36,14 @@ STEPS = """
   const key = (name) => document.body.dispatchEvent(new KeyboardEvent("keydown", {key: name, bubbles: true}));
   const actionable = async () => {
     for (let tries = 0; tries < 6 && card() && card().querySelector(".match-stale-note, [data-stale='true']"); tries += 1) {
-      key("ArrowUp");
+      key("w");
       await sleep(600);
     }
     return card() && card().dataset.card;
   };
   const reject = async (words) => {
     const id = await actionable();
-    key("ArrowLeft");
+    key("a");
     const field = await until(() => document.querySelector(".match-feedback"), 4000);
     if (!field) {
       return null;
@@ -89,7 +89,7 @@ ACCEPTED = """(async () => {@HELPERS@@CARD@@STEPS@
   const cards = await served();
   const id = await actionable();
   const title = (cards.find((one) => one.id === id) || {}).title;
-  key("ArrowRight");
+  key("d");
   await until(() => !card() || card().dataset.card !== id, 4000);
   const tally = () => text(document.querySelector("#main .match-tally"));
   const before = tally();

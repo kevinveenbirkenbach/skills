@@ -30,12 +30,13 @@ EXPECTED = {
     "resources": ["resources-hardware", "resources-tokens"],
 }
 READ = """
-  const PARTS = ".legend > :not(.legend-toggle), .res-legend, .home-metric > .legend-chips";
+  const PARTS = ".legend > :not(.funnel), .res-legend, .home-metric > .legend-chips";
   const owners = () => [...all("#main [data-panel]").filter((host) => !host.closest(".home-tile")), ...all(".home-tile[data-pin]")];
   const keyOf = (owner) => owner.dataset.pin || owner.dataset.panel;
   const ownerOf = (key) => owners().find((node) => keyOf(node) === key) || null;
-  const toggleOf = (owner) => (owner ? owner.querySelector(`.legend-toggle[data-legend-key="${keyOf(owner)}"]`) : null);
-  const infoKeys = () => owners().filter((owner) => owner.getClientRects().length && toggleOf(owner)).map(keyOf).sort();
+  const funnelOf = (owner) => (owner ? owner.querySelector(`details.funnel[data-funnel="${keyOf(owner)}"]`) || (owner.classList.contains("tasks-body") ? document.querySelector(`#main .task-toolbar details.funnel[data-funnel="${keyOf(owner)}"]`) : null) : null);
+  const toggleOf = (owner) => (funnelOf(owner) && Funnel.open(keyOf(owner)) ? funnelOf(owner).querySelector('[data-funnel-item="legend"]') : null);
+  const infoKeys = () => owners().filter((owner) => owner.getClientRects().length && funnelOf(owner) && Funnel.items(keyOf(owner), "legend").some((item) => item.id === "legend")).map(keyOf).sort();
   const shownParts = (owner) => all(PARTS, owner).filter((node) => node.getClientRects().length).length;
   const stored = async () => (await (await fetch("/api/view", {cache: "no-store"})).json());
   const storedUntil = async (test, ms) => {
@@ -63,7 +64,9 @@ SCAN = """(async () => {@HELPERS@@READ@
   const flip = async (key) => {
     const path = ownerOf(key).dataset.pin ? "tiles" : "views";
     const button = () => toggleOf(ownerOf(key));
-    const placed = path === "tiles" ? button().nextElementSibling.classList.contains("home-open") : button().parentElement.matches("[data-legend-slot], .legend-row") && button().parentElement.lastElementChild === button();
+    const menu = funnelOf(ownerOf(key));
+    const rowEnd = (row) => [...row.children].filter((node) => !node.matches(".task-query")).pop();
+    const placed = path === "tiles" ? menu.nextElementSibling.classList.contains("home-open") : menu.parentElement.matches("[data-legend-slot], [data-funnel-slot], .legend-row, .task-toolbar") && rowEnd(menu.parentElement) === menu;
     const before = shownParts(ownerOf(key));
     button().click();
     const hidden = Boolean(await until(() => ownerOf(key) && ownerOf(key).dataset.legend === "hidden" && shownParts(ownerOf(key)) === 0 && button().getAttribute("aria-pressed") === "false", 4000));

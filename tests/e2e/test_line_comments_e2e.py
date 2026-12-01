@@ -83,7 +83,8 @@ OVERLAY = """(async () => {@HELPERS@@UNLABELLED@@CAPTURE@
   if (!field) {
     return {error: "no inline comment field", item};
   }
-  const inline = {after: field.closest("tr").previousElementSibling === target, unlabelled: unlabelled(field.closest("tr"))};
+  const above = field.closest("tr").previousElementSibling;
+  const inline = {after: Boolean(above) && above.matches("tr[data-line]:not(.match-mark)") && above.dataset.line === target.dataset.line && Boolean(above.closest(".review-file[data-path='src/app.py']")), unlabelled: unlabelled(field.closest("tr"))};
   field.value = "overlay note";
   all("#sheet tr.match-comment button").find((button) => name(button) === "Save comment").click();
   await until(() => document.querySelector("#sheet tr.match-mark"), 4000);

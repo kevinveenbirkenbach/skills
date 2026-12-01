@@ -71,14 +71,14 @@ BOARD = """(async () => {@HELPERS@@READ@
   return read();
 })()"""
 FILTER = """(async () => {@HELPERS@@READ@
-  await openTaskMenu("task-filter");
+  await openTaskMenu("task-filter", "view");
   toggle().click();
   if (!(await until(() => toggle().getAttribute("aria-pressed") === "true" && all("#main .kanban-card").length === @MARKED@, 4000))) {
     return {error: `still ${all("#main .kanban-card").length} cards`};
   }
   await sleep(2500);
   const only = read();
-  await openTaskMenu("task-filter");
+  await openTaskMenu("task-filter", "view");
   toggle().click();
   await until(() => toggle().getAttribute("aria-pressed") === "false" && all("#main .kanban-card").length > @MARKED@, 4000);
   return {only, back: read()};

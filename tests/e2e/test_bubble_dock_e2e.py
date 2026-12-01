@@ -37,9 +37,9 @@ PROBE = """(async () => {@HELPERS@
   const where = (node) => (node.parentElement.classList.contains("bubble-bar") ? "bar" : "layer");
   const seen = (node) => Boolean(node) && node.getClientRects().length > 0;
   const parts = (node) => {
-    const face = node.querySelector(".bubble-head .avatar[data-face]");
-    const who = node.querySelector(".bubble-who");
-    const skip = node.querySelector("button.bubble-skip");
+    const face = node.querySelector(".notice-head .avatar[data-face]");
+    const who = node.querySelector(".notice-title");
+    const skip = node.querySelector("button.notice-close");
     return {
       where: where(node), face: seen(face) ? face.dataset.face : null, skip: seen(skip), faceLeft: seen(face) && seen(who) ? face.getBoundingClientRect().right <= who.getBoundingClientRect().left + 1 : null,
       label: skip ? skip.getAttribute("aria-label") : null, title: skip ? skip.getAttribute("title") : null, type: skip ? skip.getAttribute("type") : null, tab: skip ? skip.tabIndex : null,
@@ -78,13 +78,19 @@ PROBE = """(async () => {@HELPERS@
   const anchored = parts(of(anchoredWho));
   const dock = parts(of(dockedWho));
   const states = live().map((node) => [node.dataset.who, node.dataset.state]);
-  const skip = of(dockedWho).querySelector("button.bubble-skip");
+  const skip = of(dockedWho).querySelector("button.notice-close");
+  const rest = getComputedStyle(skip);
+  const look = {
+    borders: [rest.borderTopWidth, rest.borderRightWidth, rest.borderBottomWidth, rest.borderLeftWidth], radius: rest.borderRadius,
+    size: [skip.offsetWidth, skip.offsetHeight], background: rest.backgroundColor,
+  };
   const box = skip.getBoundingClientRect();
   const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-  const takesPointer = Boolean(hit && hit.closest("button.bubble-skip") === skip);
+  const takesPointer = Boolean(hit && hit.closest("button.notice-close") === skip);
   skip.focus();
   const focused = document.activeElement === skip;
-  (hit && hit.closest("button.bubble-skip") ? hit : skip).dispatchEvent(new MouseEvent("click", {bubbles: true, cancelable: true, view: window}));
+  const ring = {visible: skip.matches(":focus-visible"), outline: getComputedStyle(skip).outlineStyle, borders: getComputedStyle(skip).borderTopWidth};
+  (hit && hit.closest("button.notice-close") ? hit : skip).dispatchEvent(new MouseEvent("click", {bubbles: true, cancelable: true, view: window}));
   const gone = Boolean(await until(() => !layer.querySelector(`.speech-bubble[data-who="${CSS.escape(dockedWho)}"]`), 3000));
   const kept = Boolean(of(anchoredWho));
   poll();
@@ -93,7 +99,7 @@ PROBE = """(async () => {@HELPERS@
   await sleep(1500);
   const back = Boolean(of(dockedWho));
   all("[data-e2e-pin]").forEach((node) => node.remove());
-  return {dockedWho, anchoredWho, anchored, dock, states, takesPointer, focused, gone, back, kept};
+  return {dockedWho, anchoredWho, anchored, dock, states, look, ring, takesPointer, focused, gone, back, kept};
 })()"""
 
 
@@ -140,6 +146,12 @@ class TestDockedBubble(HubCase):
         self.assertTrue(dock["label"] and dock["title"], found)
         self.assertEqual((anchored["where"], anchored["face"], anchored["skip"]), ("layer", None, False), found)
         self.assertEqual((found["takesPointer"], found["focused"]), (True, True), found)
+        look, ring = found["look"], found["ring"]
+        self.assertEqual(look["borders"], ["0px"] * 4, look)
+        self.assertEqual(look["radius"], "50%", look)
+        self.assertTrue(all(side >= 32 for side in look["size"]), look)
+        self.assertEqual(look["background"], "rgba(0, 0, 0, 0)", look)
+        self.assertEqual((ring["visible"], ring["outline"], ring["borders"]), (True, "solid", "0px"), ring)
         self.assertEqual((found["gone"], found["back"], found["kept"]), (True, False, True), found)
 
     def test_chromium_docks_a_bubble_with_face_and_close_and_the_close_skips_the_silent_bubble(self):

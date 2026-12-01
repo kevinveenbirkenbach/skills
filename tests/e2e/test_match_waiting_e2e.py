@@ -50,10 +50,10 @@ HOME = """(async () => {@HELPERS@@HOME_KIT@
   if (toggle) {
     toggle.click();
     await sleep(200);
-    peeks.push([below() || Boolean(matchTile.querySelector(".match-peeks")), toggle.getAttribute("aria-pressed"), localStorage.getItem("kvb-orchestrator.match-peeks")]);
+    peeks.push([below() || Boolean(matchTile.querySelector(".match-peeks")), toggle.getAttribute("aria-pressed"), localStorage.getItem("kvb-orchestrator.match-home-peeks")]);
     toggle.click();
     await sleep(200);
-    peeks.push([below(), toggle.getAttribute("aria-pressed"), localStorage.getItem("kvb-orchestrator.match-peeks")]);
+    peeks.push([below(), toggle.getAttribute("aria-pressed"), localStorage.getItem("kvb-orchestrator.match-home-peeks")]);
   }
   return {peeks, slot: slot ? text(slot.querySelector(".muted")) : null, overview: Boolean(slot && slot.querySelector(".match-open-overview")),
     toolbar: Boolean(matchTile.querySelector(".home-body .task-toolbar")), card: Boolean(await until(() => matchTile.querySelector(".match-card.front"), 6000)),
@@ -83,18 +83,18 @@ FLOW = """(async () => {@HELPERS@
     if (id.startsWith("operator:")) {
       node.querySelector(".match-options button.option:not(.recommended)").click();
     } else if (id.startsWith("decision:")) {
-      key("ArrowLeft");
+      key("a");
       seen[id].refused = Boolean(await until(() => all("#toasts .toast").map(text).find((entry) => entry.startsWith("Reject: not possible")), 3000));
       node.querySelector(".match-options button.option").click();
     } else if (id.startsWith("ask:")) {
-      key("ArrowRight");
+      key("d");
     } else {
-      key("ArrowRight");
+      key("d");
       seen[id].sheet = Boolean(await until(() => document.querySelector(".sheet-box .rule-request"), 3000));
       document.querySelector(".sheet-box .sheet-head button").click();
       await sleep(200);
       seen[id].stayed = card() && card().dataset.card === id;
-      key("ArrowLeft");
+      key("a");
       const feedback = await until(() => document.querySelector(".sheet-box .match-feedback"), 3000);
       feedback.value = "too broad";
       document.querySelector(".sheet-box .match-feedback-reject").click();
@@ -177,7 +177,7 @@ class TestMatchWaiting(HubCase):
             with self.subTest(home=home):
                 self.assertEqual((home["slot"], home["overview"], home["toolbar"], home["card"], home["wide"]), ("4 cards wait", True, False, True, False), home)
                 self.assertLessEqual(home["head"], 48, home)
-                self.assertEqual(home["peeks"], [[True, "true"], [False, "false", "false"], [True, "true", "true"]], home)
+                self.assertEqual(home["peeks"], [[False, "false"], [True, "true", "true"], [False, "false", "false"]], home)
         for front in fronts:
             with self.subTest(front=front):
                 self.assertEqual((front["front"], front["options"], front["wide"]), (PICK, [["Merge now", True], ["Wait", False]], False), front)

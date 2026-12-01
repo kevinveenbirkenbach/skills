@@ -3,6 +3,7 @@ from __future__ import annotations
 import http.server
 import json
 import os
+import re
 import shutil
 import ssl
 import subprocess
@@ -26,12 +27,13 @@ from hub_e2e_radio import (
     CALL,
     CANCELED,
     CLEAR_MAYDAY,
-    COMPOSE,
-    COMPOSE_SEND,
     DLF_NODE,
     DLF_PATH,
     JUMPED,
     MEDIA_LOG,
+    PTT_CANCEL,
+    PTT_CLICK,
+    PTT_HOLD,
     RADIO_CLICK,
     RADIO_JUMP,
     RADIO_STOP,
@@ -48,7 +50,10 @@ from kvb_orchestrator import skill_scripts
 
 SPEAK_CHANNELS = [channel for channel in CHOICE_CHANNELS if channel != "mayday"]
 PRESSED = ["Cancel mayday", "true", True]
-SEND_GROUP = [["PTT", "PTT: push to transmit the message; your passkey signs it"], ["More send options", "More: send a test message only you hear"]]
+SEND_GROUP = [
+    ["PTT", "PTT: a click sends the typed message, your passkey signs it; hold it to talk, releasing sends the voice message, sliding off or Esc drops it"],
+    ["More send options", "More: send a test message only you hear"],
+]
 
 
 @unittest.skipUnless(shutil.which(os.environ.get("CHROMIUM", "chromium")), "no Chromium")
@@ -220,36 +225,38 @@ class TestHubRadio(base.OrchestratorE2ECase):
         self.assertEqual((graph["node"] or "").split(",")[0], "Stage", graph)
         self.assertEqual((graph["ring"], graph["mouth"], graph["silent"]), ("speaking-node", "talk", "none"), graph)
 
-    def test_chromium_records_transcribes_and_sends_a_signed_call_with_voice(self):
+    def test_chromium_ptt_hold_sends_one_signed_voice_call_a_click_sends_the_text_and_sliding_off_or_esc_sends_nothing(self):
         local = f"http://localhost:{self.port}/"
         steps = [
-            {"width": 1366, "height": 768, "url": f"{local}#agents/orbit", "wait": 1200, "probe": COMPOSE.replace("@TO@", "Stage"), "shot": self.shot("1366-radio-spot-composer"), "gesture": True},
-            {"width": 1366, "height": 768, "url": None, "wait": 0, "probe": COMPOSE_SEND.replace("@ATTACH@", "false"), "shot": None},
-            {"width": 1366, "height": 768, "url": None, "wait": 0, "probe": COMPOSE.replace("@TO@", "Stage"), "shot": None, "gesture": True},
-            {"width": 1366, "height": 768, "url": None, "wait": 0, "probe": COMPOSE_SEND.replace("@ATTACH@", "true"), "shot": self.shot("1366-radio-spot-composer-sent")},
+            {"width": 1366, "height": 768, "url": f"{local}#agents/orbit", "wait": 1200, "probe": PTT_HOLD.replace("@TO@", "Stage"), "shot": self.shot("1366-radio-spot-ptt-hold"), "gesture": True},
+            {"width": 1366, "height": 768, "url": None, "wait": 0, "probe": PTT_CLICK, "shot": self.shot("1366-radio-spot-ptt-click"), "gesture": True},
+            {"width": 1366, "height": 768, "url": None, "wait": 0, "probe": PTT_CANCEL, "shot": self.shot("1366-radio-spot-ptt-cancel"), "gesture": True},
         ]
         data = self.drive(steps, self.authenticator())
-        (OUT / "chromium-composer.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
+        (OUT / "chromium-composer-ptt.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual(data["errors"], [])
-        composed, plain, again, sent = data["results"]
-        self.assertNotIn("error", composed)
-        self.assertEqual(composed["channels"], SPEAK_CHANNELS)
-        self.assertIn("Stage", composed["recipients"])
-        self.assertEqual(composed["recording"], "true")
-        self.assertEqual(composed["text"], "hello from the mic second line", composed)
-        self.assertRegex(composed["replay"] or "", r"^/api/voice/[0-9a-f]{16}\.wav$")
-        self.assertEqual(composed["attach"], ["Attach recording", False])
-        self.assertEqual(composed["clashes"], {"found": [], "outside": []})
-        self.assertEqual(again["attach"], ["Attach recording", False])
-        note = again["replay"].removeprefix("/api/voice/").removesuffix(".wav")
-        for result in (plain, sent):
-            self.assertEqual((result["left"], result["voice"]), ("", False), result)
-            self.assertTrue(result["sent"].startswith("Call to Stage: sent"), result)
+        held, clicked, cancelled = data["results"]
+        for result in (held, clicked, cancelled):
+            self.assertNotIn("error", result, result)
+        self.assertEqual(held["channels"], SPEAK_CHANNELS)
+        self.assertIn("Stage", held["recipients"])
+        self.assertEqual(held["record"], 0)
+        self.assertEqual((held["idle"]["look"], held["held"]["look"], held["held"]["meter"], held["held"]["animation"]), ("idle", "held", True, "none"), held)
+        self.assertNotEqual(held["held"]["red"], held["idle"]["red"])
+        self.assertRegex(held["held"]["clock"], r"^0:0[01]$")
+        self.assertTrue(held["sent"].startswith("Call to Stage: sent"), held)
+        self.assertEqual((held["after"], held["left"], held["voices"]), ("idle", "typed and kept", 1), held)
+        self.assertEqual(held["clashes"], {"found": [], "outside": []})
+        self.assertTrue(clicked["sent"].startswith("Call to Stage: sent"), clicked)
+        self.assertEqual((clicked["left"], clicked["voices"]), ("", 0), clicked)
+        self.assertEqual((cancelled["slid"], cancelled["escaped"], cancelled["after"]), ("held", "held", "idle"), cancelled)
+        self.assertEqual((cancelled["fresh"], cancelled["voices"], cancelled["left"]), ([], 0, "never sent"), cancelled)
         calls = [args for script, args in self.scripts.calls if script == skill_scripts.RADIO]
-        self.assertEqual(len(calls), 2, self.scripts.calls)
-        self.assertEqual([call[:4] for call in calls], [["send", "call", "--to", "Stage"]] * 2)
-        self.assertTrue(calls[0][-1].endswith("] hello from the mic second line please"), calls[0])
-        self.assertTrue(calls[1][-1].endswith(f"] hello from the mic second line please voice: {HOST_STATE}/voice/{note}.wav"), calls[1])
+        self.assertEqual([call[:4] for call in calls], [["send", "call", "--to", "Stage"]] * 2, self.scripts.calls)
+        voiced = calls[0][-1]
+        self.assertRegex(voiced, rf"\] hello from the mic second line voice: {re.escape(str(HOST_STATE))}/voice/[0-9a-f]{{16}}\.wav$")
+        self.assertTrue(calls[1][-1].endswith("] clicked words"), calls[1])
+        note = voiced.rsplit("/voice/", 1)[1].removesuffix(".wav")
         status, _, body = self.get(f"/api/voice/{note}.wav")
         self.assertEqual((status, body[:4]), (200, b"RIFF"))
 
@@ -298,7 +305,7 @@ class TestHubRadio(base.OrchestratorE2ECase):
                     self.assertNotIn("error", probe)
                 self.assertEqual((sent["closed"], sent["open"]), ([True, "false"], [False, "true", True]))
                 self.assertEqual(sent["inline"], ["static", True, True])
-                self.assertEqual((sent["toolbar"], sent["channels"], sent["record"]), (["Priority", "Day/Night", "Status"], SPEAK_CHANNELS, ["Record"]))
+                self.assertEqual((sent["toolbar"], sent["channels"], sent["record"]), (["Priority", "Day/Night", "Status"], SPEAK_CHANNELS, []))
                 self.assertEqual((sent["heads"], sent["send"], sent["mayday"]), (0, SEND_GROUP, PRESSED))
                 self.assertEqual((sent["tall"], sent["wide"]), (width == 390, False))
                 self.assertEqual([run["cls"] for run in sent["runs"]], SPEAK_CHANNELS)
@@ -310,7 +317,7 @@ class TestHubRadio(base.OrchestratorE2ECase):
                 self.assertEqual(saved["tones"], ["MAYDAY / PAN-PAN", "Reviews, asks, decisions", "Post and calls to you", "All radio", "Squelch", "speak while CPU < 50 %"])
                 self.assertEqual(saved["bells"], ["MAYDAY / PAN-PAN tone", "Reviews, asks, decisions tone", "Post and calls to you tone", "All radio tone"])
                 self.assertEqual((saved["kept"], saved["after"]), ([float(squelch), radio_bell != "off", post == "speak"], [radio_bell, post]))
-                self.assertEqual(saved["general"], {"sections": ["Ambience", "Location", "Appearance", "Music", "Undo window", "Claude dialogs", "Passkey"], "radio": 0})
+                self.assertEqual(saved["general"], {"sections": ["Ambience", "Location", "Appearance", "Music", "Undo window", "Claude dialogs", "Code review", "Passkey"], "radio": 0})
                 self.assertEqual((saved["tall"], saved["wide"]), (width == 390, False))
                 self.assertEqual(read, {"squelch": float(squelch), "radio": radio_bell, "post": post, "tall": width == 390, "wide": False})
         heads = {"post": ["post", "--to", "Stage"], "call": ["send", "call", "--to", "Stage"], "newsletter": ["post"]}
@@ -348,7 +355,7 @@ class TestHubRadio(base.OrchestratorE2ECase):
             with self.subTest(browser="firefox", width=width, part="every class unsigned"):
                 self.assertNotIn("error", sent, sent)
                 self.assertEqual((sent["closed"], sent["open"], sent["inline"]), ([True, "false"], [False, "true", True], ["static", True, True]))
-                self.assertEqual((sent["toolbar"], sent["channels"], sent["record"]), (["Priority", "Day/Night", "Status"], SPEAK_CHANNELS, ["Record"]))
+                self.assertEqual((sent["toolbar"], sent["channels"], sent["record"]), (["Priority", "Day/Night", "Status"], SPEAK_CHANNELS, []))
                 self.assertEqual((sent["heads"], sent["send"], sent["mayday"]), (0, SEND_GROUP, PRESSED))
                 self.assertEqual((sent["tall"], sent["wide"]), (width == 390, False))
                 self.assertEqual([run["cls"] for run in sent["runs"]], SPEAK_CHANNELS)

@@ -56,8 +56,9 @@ BAND = """(async () => {@HELPERS@@BUTTON@
   const shown = [...head.querySelectorAll(":scope > *, :scope > .box-slot > *")].filter((node) => node.getClientRects().length);
   const tops = shown.map((node) => Math.round(node.getBoundingClientRect().top));
   const control = ':is(.btn, .field, select, input[type="search"], input[type="text"], .segmented, .chip, .menu > summary, .mic-line)';
-  const controls = all(control, head).filter((node) => node.getClientRects().length && !node.closest(".menu-box") && !node.parentElement.closest(".mic-line, .segmented"))
-    .map((node) => [node.getAttribute("aria-label") || node.className || node.tagName, Math.round(node.getBoundingClientRect().height * 10) / 10]);
+  const controlNodes = all(control, head).filter((node) => node.getClientRects().length && !node.closest(".menu-box") && !node.parentElement.closest(".mic-line, .segmented"));
+  const controls = controlNodes.map((node) => [node.getAttribute("aria-label") || node.className || node.tagName, Math.round(node.getBoundingClientRect().height * 10) / 10]);
+  const controlRows = new Set(controlNodes.map((node) => Math.round(node.getBoundingClientRect().top))).size;
   const centers = shown.map((node) => {
     const box = node.getBoundingClientRect();
     return Math.round((box.top + box.height / 2) * 10) / 10;
@@ -66,7 +67,7 @@ BAND = """(async () => {@HELPERS@@BUTTON@
     controls, centers, token: getComputedStyle(document.documentElement).getPropertyValue("--control-h").trim(),
     label: head.getAttribute("aria-label"), count: all(".box-head", main).length, cards: all(".card.controls", main).length, first,
     edges: [box.top - outer.top - parseFloat(style.borderTopWidth), box.left - outer.left - parseFloat(style.borderLeftWidth), outer.left + main.clientLeft + main.clientWidth - box.right].map((value) => Math.round(value * 10) / 10),
-    height: Math.round(box.height), rows: new Set(tops).size, button: buttonHeight(head, "button.btn.small, button.btn"),
+    height: Math.round(box.height), rows: Math.max(new Set(tops).size, controlRows), button: buttonHeight(head, "button.btn.small, button.btn"),
     wide: document.documentElement.scrollWidth > innerWidth + 1, violations: window.e2eViolations || null,
   };
 })()"""
@@ -189,7 +190,7 @@ class TestBoxHeads(HubCase):
             with self.subTest(browser=browser, width=width, step="edge"):
                 self.assertNotIn("error", edge, edge)
                 for pattern, found in edge["found"].items():
-                    self.assertEqual((found["border"], found["bar"], found["size"], found["scroll"], found["flush"], found["top"], found["hatch"]), ("0px", True, "22px", "hidden", 0, "0px", True), (pattern, found))
+                    self.assertEqual((found["border"], found["bar"], found["size"], found["scroll"], found["flush"], found["top"], found["hatch"]), ("0px", True, "22px", "auto", 0, "0px", True), (pattern, found))
                     self.assertTrue(found["fade"].startswith("linear-gradient(rgb(0, 0, 0) 0px"), (pattern, found))
                     self.assertTrue(found["mask"].startswith("linear-gradient(rgba(0, 0, 0, 0) 0px"), (pattern, found))
 

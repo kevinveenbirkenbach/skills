@@ -15,7 +15,7 @@ import hub_e2e_kit as base
 OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-context-menu-shots"))
 GAP = 8
 TASK = ["element", "Task work/feature", ["Open task", "Copy task id", "Pin to Home"]]
-TASKS_TAB = ["tasks", "Tasks", ["Tasks: List", "Tasks: Board", "Tasks: RASCI", "Tasks: Gantt", "Tasks: Burndown and burnup", "Tasks: 3D"]]
+TASKS_TAB = ["tasks", "Tasks", ["Tasks: List", "Tasks: Board", "Tasks: RASCI", "Tasks: Gantt", "Tasks: Burndown and burnup", "Tasks: Dependency graph", "Tasks: Repo × status", "Tasks: 3D"]]
 GENERAL_HEAD = [f"View: {tab}" for tab in base.TABS] + ["Radio …", "Cancel mayday", "Drain", "Suspend", "Resume", "Settings …"]
 GENERAL_TAIL = ["Look at the sky", "Toggle control room", "Enable notifications", "Keyboard shortcuts"]
 MOVES = ["Copy task id", "Pin to Home", "Copy task id", "Keyboard shortcuts", "Open task", "Keyboard shortcuts"]

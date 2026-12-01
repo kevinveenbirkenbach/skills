@@ -23,7 +23,7 @@ SECRET = ORIGINAL["env"]["EXAMPLE_FLAG"]
 ASKED = ["Bash(make deploy:*)", "Bash(make clean:*)", "Bash(git push:*)"]
 SHOW = """(async () => {@HELPERS@
   await screenShown(8000);
-  const tabs = () => all('#main [role="tab"]').map((node) => [node.dataset.tab, node.getAttribute("aria-selected"), document.getElementById(node.getAttribute("aria-controls")).hidden]);
+  const tabs = () => all('#main [role="tab"][data-tab]').map((node) => [node.dataset.tab, node.getAttribute("aria-selected"), document.getElementById(node.getAttribute("aria-controls")).hidden]);
   const first = tabs();
   document.querySelector('#main [role="tab"][data-tab="rules"]').click();
   const sections = ["settings", "patterns", "groups", "sets"].map((id) => document.querySelector(`#main details[data-fold="${id}"]`));

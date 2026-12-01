@@ -48,14 +48,14 @@ WATCH = """
   const refusedToast = async () => {
     for (let tries = 0; tries < 8 && card() && card().dataset.stale !== "true"; tries += 1) {
       const id = card().dataset.card;
-      key("ArrowUp");
+      key("w");
       await until(() => card() && card().dataset.card !== id, 4000);
       await sleep(300);
     }
     if (!card() || card().dataset.stale !== "true") {
       return null;
     }
-    key("ArrowRight");
+    key("d");
     return until(() => all("#toasts .toast").find((node) => text(node.querySelector("strong")) === "Accept: refused"), 4000);
   };
   const rain = () => document.querySelector(".confetti-rain");
@@ -72,7 +72,7 @@ MOTION = """(async () => {@HELPERS@@CARD@@STEPS@@WATCH@
     return {error: "no refused toast"};
   }
   await sleep(300);
-  const toast = await fading(box, () => box.click(), 3000);
+  const toast = await fading(box, () => box.querySelector(".notice-close").click(), 3000);
   if (!(await decideAll())) {
     return {toast, error: text(document.getElementById("main")).slice(0, 300)};
   }
@@ -115,17 +115,18 @@ CALMED = """(async () => {@HELPERS@@CARD@@STEPS@@WATCH@
   if (!box) {
     return {error: "no refused toast"};
   }
-  const toast = await fading(box, () => box.click(), 3000);
+  const toast = await fading(box, () => box.querySelector(".notice-close").click(), 3000);
   if (!(await decideAll())) {
     return {toast, error: text(document.getElementById("main")).slice(0, 300)};
   }
   await sleep(1000);
   const confetti = all(".confetti-rain, .confetti-rain i").length;
   const front = card();
-  const back = await fading(front, () => key("ArrowLeft"), 4000);
+  const back = await fading(front, () => key("a"), 4000);
   return {toast, confetti, back};
 })()"""
 BEAT = """(async () => {@HELPERS@
+  await unfiltered();
   const card = (task) => all("#main .kanban-card").find((node) => node.dataset.task === task) || null;
   if (!(await until(() => card("work/delta") && card("work/delta").querySelector(".kanban-mark"), 10000))) {
     return {error: text(document.getElementById("main"))};
@@ -163,6 +164,7 @@ BEAT = """(async () => {@HELPERS@
     }
     const active = fadeRuns();
     const at = document.elementFromPoint(spot.left + spot.width / 2, spot.top + spot.height / 2);
+    await unfiltered();
     return {active, hit: at === field};
   };
   const tasks = [...@WORKING@, ...@STILL@];
@@ -188,7 +190,8 @@ def probe(template: str, **names: str) -> str:
 @unittest.skipUnless(shutil.which(os.environ.get("CHROMIUM", "chromium")), "no Chromium")
 class TestHubMotion(deck.ReleaseDeck):
     def run_deck(self, name: str, template: str, media: list[dict] | None) -> dict:
-        step = {"width": 1366, "height": 768, "url": f"{self.base}?{name}#tasks/match", "wait": 1500, "shot": str(OUT / f"chromium-{name}.png"),
+        OUT.mkdir(parents=True, exist_ok=True)
+        step ={"width": 1366, "height": 768, "url": f"{self.base}?{name}#tasks/match", "wait": 1500, "shot": str(OUT / f"chromium-{name}.png"),
                 "probe": probe(template, red=f"review:{self.red}"), "media": media or []}
         with mock.patch.object(batches, "UNDO", 0.3):
             data = self.drive([step], self.authenticator(), init=deck.INIT)

@@ -22,15 +22,16 @@ COMMON = """
   const row = (ref) => document.querySelector(`#main .inbox-list > li[data-ref="${ref}"]`);
   const sheet = () => document.querySelector("#sheet:not([hidden]) .sheet-box");
   const chips = () => all(".reason-chips .chip", sheet());
+  const cloud = () => all(".answer-cloud .chip", sheet());
   const wide = () => document.documentElement.scrollWidth > innerWidth + 1;
   const key = (value) => document.body.dispatchEvent(new KeyboardEvent("keydown", {key: value, bubbles: true}));
-  const pick = async (index, field) => {
-    const shown = chips().map(text);
-    chips()[index].click();
+  const pick = async (index, field, listed) => {
+    const shown = listed().map(text);
+    listed()[index].click();
     const filled = field.value;
     const focused = document.activeElement === field;
     field.value += " now";
-    const result = {shown, filled, focused, edited: field.value, inside: chips().every((chip) => chip.getBoundingClientRect().right <= sheet().getBoundingClientRect().right + 1), wide: wide()};
+    const result = {shown, filled, focused, edited: field.value, inside: listed().every((chip) => chip.getBoundingClientRect().right <= sheet().getBoundingClientRect().right + 1), wide: wide()};
     key("Escape");
     await until(() => !sheet(), 4000);
     return result;
@@ -44,7 +45,7 @@ INBOX = """(async () => {@HELPERS@@COMMON@
   if (!(await until(() => sheet() && chips().length, 4000))) {
     return {error: text(document.getElementById("sheet"))};
   }
-  const single = await pick(1, sheet().querySelector(".deny-reason textarea"));
+  const single = await pick(1, sheet().querySelector(".deny-reason textarea"), chips);
   const menu = () => document.querySelector("#grant-bar details.grant-menu");
   await selectRow(row("@ASK@").dataset.ref);
   if (!(await until(() => menu(), 3000))) {
@@ -57,7 +58,7 @@ INBOX = """(async () => {@HELPERS@@COMMON@
   if (!(await until(() => sheet() && chips().length, 4000))) {
     return {single, error: text(document.getElementById("sheet"))};
   }
-  const bulk = await pick(0, sheet().querySelector(".deny-reason textarea"));
+  const bulk = await pick(0, sheet().querySelector(".deny-reason textarea"), chips);
   return {single, bulk};
 })()"""
 MATCH = """(async () => {@HELPERS@@COMMON@
@@ -65,11 +66,11 @@ MATCH = """(async () => {@HELPERS@@COMMON@
   if (!(await until(card, 8000))) {
     return {error: text(document.getElementById("main"))};
   }
-  key("ArrowLeft");
-  if (!(await until(() => sheet() && sheet().querySelector(".match-feedback") && chips().length, 4000))) {
+  key("a");
+  if (!(await until(() => sheet() && sheet().querySelector(".match-feedback") && cloud().length, 4000))) {
     return {error: text(document.getElementById("sheet"))};
   }
-  return {reject: await pick(2, sheet().querySelector(".match-feedback"))};
+  return {reject: await pick(2, sheet().querySelector(".match-feedback"), cloud), stored: localStorage.getItem("kvb-orchestrator.answers")};
 })()"""
 
 
@@ -102,7 +103,7 @@ class TestReasonChips(HubCase):
             steps.append({"width": width, "height": height, "url": f"{local}?{width}-match#tasks/match", "wait": 1200, "probe": probe(MATCH, ref), "shot": str(OUT / f"chromium-{width}-match.png")})
         return steps
 
-    def test_chromium_offers_the_last_reasons_in_every_deny_sheet_at_three_widths(self):
+    def test_chromium_offers_the_last_reasons_in_every_deny_sheet_and_the_reject_cloud_at_three_widths(self):
         data = self.drive(self.steps(), self.authenticator(), "cdp.mjs", os.environ.get("CHROMIUM", "chromium"))
         (OUT / "chromium-reason-chips.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "(style-src-elem)" not in error and "/favicon.ico" not in error], [])
@@ -112,6 +113,7 @@ class TestReasonChips(HubCase):
             with self.subTest(width=width):
                 self.assertNotIn("error", inbox, inbox)
                 self.assertNotIn("error", match, match)
+                self.assertIsNone(match["stored"], match)
                 for found, index in ((inbox["single"], 1), (inbox["bulk"], 0), (match["reject"], 2)):
                     self.assertEqual(found["shown"], SHOWN, found)
                     self.assertEqual((found["filled"], found["focused"], found["edited"]), (SHOWN[index], True, f"{SHOWN[index]} now"), found)

@@ -58,10 +58,15 @@ FLAT = """(async () => {@HELPERS@@HOME@@KIT@
     }
     const gap = flat ? body.getBoundingClientRect().top + body.clientTop + body.clientHeight - pad - Math.max(...tail) : null;
     const heading = flat ? flat.querySelector(":scope > .radio-card-head > .group-title") : null;
+    const front = body.querySelector(".match-card.front");
+    const card = front ? getComputedStyle(front) : null;
+    const stacked = (one) => one.getAttribute("aria-hidden") === "true" || ["absolute", "fixed"].includes(getComputedStyle(one).position);
     return {
       key: node.dataset.pin, flat: flat ? [...flat.classList].filter((name) => name !== "home-flat") : null, boxLeft: left(body),
       border: look ? look.borderTopWidth : null, background: look ? look.backgroundColor : null, gap: gap === null ? null : Math.round(gap * 10) / 10,
       heading: heading ? heading.getClientRects().length > 0 : null,
+      layers: body.querySelectorAll(".match-layer").length, stackedFlat: all(".home-flat", body).filter((one) => one.matches(".match-layer") || stacked(one)).length,
+      front: card ? {flat: front.classList.contains("home-flat"), border: card.borderLeftWidth, boxed: card.backgroundColor !== "rgba(0, 0, 0, 0)" || card.backgroundImage !== "none"} : null,
     };
   });
   return {tiles: found, wide: document.documentElement.scrollWidth > innerWidth + 1};
@@ -133,6 +138,7 @@ class TestHomeFlatWidgets(HubCase):
             for key, tile in tiles.items():
                 with self.subTest(width=width, key=key):
                     self.assertIsNone(tile["boxLeft"], tile)
+                    self.assertEqual(tile["stackedFlat"], 0, tile)
                     if tile["flat"] is not None:
                         self.assertEqual((tile["border"], tile["background"]), ("0px", "rgba(0, 0, 0, 0)"), tile)
                         self.assertLessEqual(abs(tile["gap"]), 2, tile)
@@ -141,6 +147,10 @@ class TestHomeFlatWidgets(HubCase):
                     self.assertIn(box, tiles[key]["flat"] or [], tiles[key])
             for key in ("panel:radio-log", "panel:radio-device"):
                 self.assertFalse(tiles[key]["heading"], tiles[key])
+            match = tiles["panel:tasks/match"]
+            with self.subTest(width=width, tile="match"):
+                self.assertGreaterEqual(match["layers"], 1, match)
+                self.assertEqual(match["front"], {"flat": False, "border": "1px", "boxed": True}, match)
             self.assertEqual(full, {"gantt": "1px", "log": "1px", "device": "1px"}, full)
 
 

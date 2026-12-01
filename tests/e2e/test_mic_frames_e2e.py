@@ -33,7 +33,7 @@ SCAN = """
     const spans = (box) => Math.abs(box.top - outer.top - 1) <= 1 && Math.abs(outer.bottom - 1 - box.bottom) <= 1;
     return {
       id: field.id, label: field.getAttribute("aria-label") || "", framed: true, line,
-      last: line ? field.nextElementSibling === button && tail.every((node) => node.matches("button[type=submit]")) : Boolean(foot) && button.parentElement === foot && [field.nextElementSibling, field.nextElementSibling && field.nextElementSibling.matches(".mic-chips") ? field.nextElementSibling.nextElementSibling : null].includes(foot) && [...foot.children].slice([...foot.children].indexOf(button) + 1).every((node) => node.matches(".ptt-split, .mayday-toggle")),
+      last: line ? [field.nextElementSibling, field.nextElementSibling && field.nextElementSibling.matches(".answer-recall") ? field.nextElementSibling.nextElementSibling : null].includes(button) && tail.every((node) => node.matches("button[type=submit]")) : Boolean(foot) && button.parentElement === foot && [field.nextElementSibling, field.nextElementSibling && field.nextElementSibling.matches(".mic-chips") ? field.nextElementSibling.nextElementSibling : null].includes(foot) && [...foot.children].slice([...foot.children].indexOf(button) + 1).every((node) => node.matches(".ptt-split, .mayday-toggle")),
       fits: line ? spans(mic) && Math.abs(outer.right - 1 - end.right) <= 1 : mic.bottom <= outer.bottom && mic.top >= text.bottom - 1,
       divider: line ? getComputedStyle(button).borderLeftWidth : getComputedStyle(foot).borderTopWidth,
       clear: line ? text.right <= mic.left + 0.5 : true,
@@ -68,7 +68,7 @@ RADIO = """(async () => {@HELPERS@@SCAN@
   const area = await until(() => document.querySelector("#radio-spot form.composer textarea"), 15000);
   await until(() => area.closest(".mic-frame"), 4000);
   const foot = area.closest(".mic-frame").querySelector(".mic-foot");
-  const first = foot.firstElementChild;
+  const first = [...foot.children].find((node) => !node.hidden);
   const mic = foot.querySelector(":scope > button.mic");
   const idle = getComputedStyle(mic).backgroundColor;
   mic.setAttribute("aria-pressed", "true");
@@ -79,7 +79,7 @@ RADIO = """(async () => {@HELPERS@@SCAN@
   area.style.height = "260px";
   await sleep(100);
   const after = scan().find((entry) => entry.id === area.id);
-  return {mics: scan(), record: first.textContent.trim() || first.getAttribute("aria-label"), looks: idle !== recording, resized: after, ring: ring(area), wide: wide()};
+  return {mics: scan(), first: first.textContent.trim() || first.getAttribute("aria-label"), records: all("button", foot).filter((button) => button.textContent.trim() === "Record").length, looks: idle !== recording, resized: after, ring: ring(area), wide: wide()};
 })()"""
 
 
@@ -138,7 +138,7 @@ class TestMicFrames(HubCase):
                 self.assertEqual(stream["sends"], 1)
                 self.assertEqual(stream["ring"], ["solid", "none"])
                 self.assertEqual(radio["ring"], ["solid", "none"])
-                self.assertEqual(radio["record"], "Record")
+                self.assertEqual((radio["first"], radio["records"]), ("Attach files", 0))
                 self.assertTrue(radio["looks"])
                 self.assertEqual((radio["resized"]["last"], radio["resized"]["fits"]), (True, True), radio["resized"])
 

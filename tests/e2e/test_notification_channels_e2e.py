@@ -18,8 +18,8 @@ from hub_support import ASK
 from kvb_orchestrator import settings
 
 OUT = Path(os.environ.get("E2E_OUT", "/tmp/notification-channels-shots"))
-TITLED = r"^\(\d+\) Agent Orchestrator$"
-PLAIN = "Agent Orchestrator"
+TITLED = r"^\(\d+\) Orchestrator$"
+PLAIN = "Orchestrator"
 LABELS = [
     ("channel-browser", "Desktop notifications when the browser allows them"),
     ("channel-sounds", "Sound tones"),
@@ -28,7 +28,7 @@ LABELS = [
 ]
 SOURCES = [("resources", "Resource warnings"), ("mayday", "MAYDAY calls"), ("dream", "Dream reminder")]
 ON = {"browser": True, "sounds": True, "aloud": True, "title": True}
-SECTIONS = ["Ambience", "Location", "Appearance", "Music", "Undo window", "Claude dialogs", "Passkey"]
+SECTIONS = ["Ambience", "Location", "Appearance", "Music", "Undo window", "Claude dialogs", "Code review", "Passkey"]
 KIT = """
   const boxes = (group) => all("input[type=checkbox]", group).map((box) => [box.name, box.checked, words(box.closest("label"))]);
   const rows = (fold) => all(".notify-source", fold).map((row) => [row.dataset.source, row.dataset.state, words(row.querySelector("label")), text(row.querySelector(".notify-state")), all("button", row).map(text)]);

@@ -96,7 +96,7 @@ LAYERS = """(async () => {@HELPERS@@READ@
   await sleep(300);
   const back = document.activeElement;
   const closed = [document.getElementById("popup").open, back && back.closest(".kanban-card") ? [back.closest(".kanban-card").dataset.task, back.dataset.job] : null];
-  await openTaskMenu("task-filter");
+  await openTaskMenu("task-filter", "view");
   chip("jobs").click();
   await until(() => !document.querySelector("#main .queue-job"), 4000);
   chip("line").click();
@@ -110,7 +110,7 @@ KEPT = """(async () => {@HELPERS@@READ@
   }
   await sleep(400);
   const kept = read();
-  await openTaskMenu("task-filter");
+  await openTaskMenu("task-filter", "view");
   chip("jobs").click();
   await until(() => document.querySelector("#main .queue-job"), 4000);
   chip("line").click();
@@ -201,7 +201,7 @@ class TestQueueOverlay(HubCase):
                 self.assertNotIn("error", kept, kept)
                 self.check_off(kept["kept"])
                 self.check_full(kept["back"])
-        self.assertEqual(self.httpd.hub.view_store.get()["kanban"], {"hidden": []})
+        self.assertEqual(self.httpd.hub.view_store.get()["kanban"], {"hidden": [], "board": "merged"})
 
     def test_chromium_keeps_the_numbered_hub_order_and_says_why_without_list_json_at_three_widths(self):
         order = self.httpd.hub.queue_order

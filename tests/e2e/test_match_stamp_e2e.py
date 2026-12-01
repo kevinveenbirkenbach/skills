@@ -40,7 +40,7 @@ FLOW = """(async () => {@HELPERS@
   window.dispatchEvent(new PointerEvent("pointerup", at(box.left + box.width * 0.9)));
   await sleep(300);
   const swiped = looked();
-  document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "ArrowUp", bubbles: true, cancelable: true}));
+  document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "w", bubbles: true, cancelable: true}));
   await until(() => card() && card().dataset.card !== first.card, 3000);
   return {first, during, swiped, second: looked(), wide: document.documentElement.scrollWidth > window.innerWidth + 1};
 })()"""

@@ -27,7 +27,8 @@ STAGED = [
     ["work/d", "set work/d --prio 4"],
     ["work/stale", "set work/stale --status stopped"],
 ]
-EMPTY = {"queued": [], "running": [], "done": []}
+COLUMNS = ["open", "draft", "review", "changes", "queued", "running", "ready", "done"]
+EMPTY = {column: [] for column in COLUMNS}
 BOARD_HELPERS = """
   let asked = 0;
   const get = navigator.credentials.get.bind(navigator.credentials);
@@ -102,11 +103,11 @@ BOARD = """(async () => {@HELPERS@@BOARD_HELPERS@
   card("work/stale").querySelector(".kanban-stop").click();
   await sleep(400);
   const staged = read();
-  await openTaskMenu("task-filter");
+  await openTaskMenu("task-filter", "view");
   document.getElementById("kanban-old").click();
   await sleep(300);
   const older = read().lanes.find(([lane]) => lane === "unpinned");
-  await openTaskMenu("task-filter");
+  await openTaskMenu("task-filter", "view");
   document.getElementById("kanban-old").click();
   await sleep(300);
   document.querySelector('#main .kanban-lane[data-lane="p4"] .lane-toggle').click();
@@ -130,6 +131,7 @@ BOARD = """(async () => {@HELPERS@@BOARD_HELPERS@
 })()"""
 FORECAST = """(async () => {@HELPERS@
   const ready = () => document.querySelector("#main svg.burn") && document.querySelector('#main select[aria-label="Trend"]');
+  await openTaskMenu("task-filter", "view");
   if (!(await until(ready, 8000))) {
     return {error: text(document.getElementById("main"))};
   }
@@ -234,7 +236,7 @@ class TestWorkbenchKanban(HubCase):
     def check_board(self, result: dict, signs: bool) -> None:
         self.assertNotIn("error", result, result)
         before, staged, after = result["before"], result["staged"], result["after"]
-        self.assertEqual(before["columns"], ["queued", "running", "done"])
+        self.assertEqual(before["columns"], COLUMNS)
         self.assertEqual(before["lanes"], [
             ["p1", "true", {**EMPTY, "queued": ["work/a"]}],
             ["p2", "true", {**EMPTY, "running": ["work/b"]}],
@@ -298,9 +300,10 @@ class TestWorkbenchKanban(HubCase):
     def check(self, data: dict, browser: str, signs: bool) -> None:
         results = iter(data["results"])
         for width, _ in base.WIDTHS:
+            board, forecast = next(results), next(results)
             with self.subTest(browser=browser, width=width):
-                self.check_board(next(results), signs)
-                self.check_forecast(next(results))
+                self.check_board(board, signs)
+                self.check_forecast(forecast)
         self.assertEqual(self.scripts.calls[self.told:], [])
         if not signs:
             return

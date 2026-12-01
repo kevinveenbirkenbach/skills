@@ -81,7 +81,7 @@ class TestUndoDial(deck.ReleaseDeck):
         self.assertEqual(texts["keys"], [["ArrowRight", "11"], ["PageUp", "16"], ["End", "60"], ["ArrowRight", "60"], ["PageDown", "55"], ["Home", "0"], ["ArrowLeft", "0"]], texts)
         self.assertEqual(texts["zero"], {"text": "0 seconds: takes effect at once", "readout": "0:00"}, texts)
         self.assertEqual((texts["focused"], texts["inside"], texts["wide"]), (True, True, False), texts)
-        self.assertTrue(released["title"].endswith(f"after each signature {WORDS}."), released)
+        self.assertTrue(released["title"].endswith(f"after each signature {WORDS}. · D"), released)
 
 
 if __name__ == "__main__":

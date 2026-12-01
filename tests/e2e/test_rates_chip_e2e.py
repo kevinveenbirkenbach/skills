@@ -22,7 +22,7 @@ DAY = 86400
 GIB = 1 << 30
 METRICS = ["tasks", "commits", "krs", "tokens", "cpu", "ram", "vram", "swap", "disk"]
 HEAD = ["Metric", "Chip", "min", "h", "d", "wk", "mo", "yr", "all"]
-PARTS = {"presets": ["1 h", "6 h", "24 h", "7 d", "all"], "thumbs": 2, "replay": True, "live": True, "range": ["From", "To"], "units": ["min", "h", "d", "wk", "mo", "yr", "all"], "head": HEAD}
+PARTS = {"presets": ["1 h", "6 h", "24 h", "7 d", "30 d", "all"], "thumbs": 2, "replay": True, "live": True, "range": ["From", "To"], "units": ["min", "h", "d", "wk", "mo", "yr", "all"], "head": HEAD}
 READ = """
   const chip = () => document.querySelector("#rates summary.rates-chip");
   const menu = () => document.querySelector("#rates details.rates-menu");

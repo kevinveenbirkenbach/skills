@@ -198,7 +198,7 @@ class TestRadioFocus(kit.RadioLayoutCase):
             composed, replied = next(results), next(results)
             with self.subTest(width=width, part="own composer state"):
                 self.assertEqual(composed["drafts"], ["draft kept in the spot", "", ""], composed)
-                self.assertEqual((composed["first"], composed["handed"]), ("true", ["false", "true"]), composed)
+                self.assertEqual((composed["first"], composed["handed"]), ("held", ["idle", "held"]), composed)
                 self.assertIn("hello from the mic", composed["spotHeard"] or "", composed)
                 self.assertNotIn("hello from the mic", composed["homeBefore"], composed)
                 self.assertIn("hello from the mic", composed["homeHeard"] or "", composed)

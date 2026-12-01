@@ -70,14 +70,14 @@ FLOW = """(async () => {@HELPERS@
   field.value = "rename it";
   card().querySelector(".match-comment .match-save").click();
   await sleep(200);
-  key("ArrowLeft");
+  key("a");
   const feedback = await until(() => document.querySelector(".sheet-box .match-feedback"), 3000);
   const prefill = feedback ? feedback.value : null;
   feedback.value = `${prefill}\\nalso add a test`;
   document.querySelector(".sheet-box .match-feedback-reject").click();
   await until(() => front() !== order[0], 3000);
   order.push(front());
-  key("ArrowUp");
+  key("w");
   await until(() => front() !== order[1], 3000);
   order.push(front());
   const width = card().getBoundingClientRect().width;

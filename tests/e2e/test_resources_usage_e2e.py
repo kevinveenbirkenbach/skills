@@ -70,6 +70,30 @@ def probe(template: str) -> str:
     return template
 
 
+def seed(case: HubCase) -> None:
+    """Args:
+        case: a hub case whose sampler folder gets the samples, the four token
+            rows of skills kvb-help and i8-test and the context row; it sets
+            case.start and case.base.
+    """
+    now = int(time.time())
+    case.start = now - now % 60 - w4.ROWS * 60
+    hour = now - now % 3600 - 3600
+    tokens = [
+        {"t": hour, "agent": "Skills", "model": OPUS, "input": 1000, "output": 100, "cache_read": 3000, "cache_write": 0, "skill": "kvb-help", "tool": "Bash,Read"},
+        {"t": hour, "agent": "Skills", "model": "claude-haiku-5-5", "input": 500, "output": 50, "cache_read": 0, "cache_write": 0, "skill": "kvb-help"},
+        {"t": hour, "agent": "Stage", "model": OPUS, "input": 4000, "output": 1000, "cache_read": 0, "cache_write": 1000, "tool": "Edit"},
+        {"t": hour, "agent": "Stage", "model": "mystery", "input": 50000, "output": 0, "cache_read": 0, "cache_write": 0, "skill": "i8-test", "tool": "Bash"},
+    ]
+    folder = case.kept / "resources"
+    folder.mkdir()
+    (folder / "samples.jsonl").write_text(case.jsonl([case.sample(index) for index in range(w4.ROWS)]), encoding="utf-8")
+    (folder / "tokens.jsonl").write_text(case.jsonl([{name: value for name, value in row.items() if name not in ("skill", "tool")} for row in tokens]), encoding="utf-8")
+    (folder / "usage.jsonl").write_text(case.jsonl(tokens), encoding="utf-8")
+    (folder / "context.jsonl").write_text(case.jsonl([{"t": hour - hour % 86400, "agent": "Skills", "turns": {"12": 1, "30": 2, "99": 1}, "compactions": 2}]), encoding="utf-8")
+    case.base = f"http://{case.host}/"
+
+
 @unittest.skipUnless(shutil.which(os.environ.get("CHROMIUM", "chromium")), "no Chromium")
 class TestResourcesUsage(HubCase):
     drive = base.OrchestratorE2ECase.drive
@@ -78,22 +102,7 @@ class TestResourcesUsage(HubCase):
     def setUp(self):
         super().setUp()
         OUT.mkdir(parents=True, exist_ok=True)
-        now = int(time.time())
-        self.start = now - now % 60 - w4.ROWS * 60
-        hour = now - now % 3600 - 3600
-        tokens = [
-            {"t": hour, "agent": "Skills", "model": OPUS, "input": 1000, "output": 100, "cache_read": 3000, "cache_write": 0, "skill": "kvb-help", "tool": "Bash,Read"},
-            {"t": hour, "agent": "Skills", "model": "claude-haiku-5-5", "input": 500, "output": 50, "cache_read": 0, "cache_write": 0, "skill": "kvb-help"},
-            {"t": hour, "agent": "Stage", "model": OPUS, "input": 4000, "output": 1000, "cache_read": 0, "cache_write": 1000, "tool": "Edit"},
-            {"t": hour, "agent": "Stage", "model": "mystery", "input": 50000, "output": 0, "cache_read": 0, "cache_write": 0, "skill": "i8-test", "tool": "Bash"},
-        ]
-        folder = self.kept / "resources"
-        folder.mkdir()
-        (folder / "samples.jsonl").write_text(self.jsonl([self.sample(index) for index in range(w4.ROWS)]), encoding="utf-8")
-        (folder / "tokens.jsonl").write_text(self.jsonl([{name: value for name, value in row.items() if name not in ("skill", "tool")} for row in tokens]), encoding="utf-8")
-        (folder / "usage.jsonl").write_text(self.jsonl(tokens), encoding="utf-8")
-        (folder / "context.jsonl").write_text(self.jsonl([{"t": hour - hour % 86400, "agent": "Skills", "turns": {"12": 1, "30": 2, "99": 1}, "compactions": 2}]), encoding="utf-8")
-        self.base = f"http://{self.host}/"
+        seed(self)
 
     def steps(self, browser: str) -> list[dict]:
         steps = []
@@ -113,7 +122,7 @@ class TestResourcesUsage(HubCase):
                 self.assertNotIn("error", explore, explore)
                 by_skill = explore["bySkill"]
                 self.assertEqual((by_skill["group"], by_skill["keys"], by_skill["split"]), ("skill", ["i8-test", "", "kvb-help"], False))
-                self.assertEqual(by_skill["panels"][-1], ["resources-usage", False])
+                self.assertEqual(by_skill["panels"][-2:], [["resources-usage", False], ["resources-github", True]])
                 self.assertEqual([(row[1], row[2], row[5]) for row in by_skill["context"]], [("Skills", "4", "2")])
                 self.assertEqual(explore["byCost"]["keys"], ["", "kvb-help", "i8-test"])
                 self.assertEqual(explore["byCost"]["costs"], ["$0.04", "$0.01", "–"])
@@ -125,7 +134,7 @@ class TestResourcesUsage(HubCase):
                 self.assertEqual(w4.quiet(explore["violations"]), [])
                 self.assertTrue(reset["cleared"], reset)
                 self.assertEqual(reset["after"], {"keys": ["Edit", "Read", "", "Bash"], "filters": []})
-                self.assertEqual(reset["panels"][-1], ["resources-usage", True])
+                self.assertEqual(reset["panels"][-2:], [["resources-usage", True], ["resources-github", True]])
                 self.assertEqual(reset["page"], {"wide": False})
                 self.assertEqual(w4.quiet(reset["violations"]), [])
 

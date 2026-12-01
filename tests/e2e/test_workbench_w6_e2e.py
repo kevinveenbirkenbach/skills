@@ -62,7 +62,7 @@ READ = """
     const anchor = face(node.dataset.who);
     return {
       who: node.dataset.who, scale: Number(node.dataset.scale), state: node.dataset.state, words: Number(node.dataset.words), text: text(node.querySelector(".bubble-words")),
-      anchored: node.parentElement === layer, rendered: Math.round(scale * 100) / 100, transition: style.transitionProperty, font: style.fontFamily,
+      anchored: node.parentElement === layer, rendered: Math.round(scale * 100) / 100, transition: style.transitionProperty, font: getComputedStyle(node.querySelector(".bubble-words") || node).fontFamily,
       box: {left: box.left, top: box.top, right: box.right, bottom: box.bottom},
       aim: {tip: (box.left + box.right) / 2 + (parseFloat(node.style.getPropertyValue("--tail")) || 0) * scale, bottom: box.bottom, height: box.bottom - box.top,
         mid: anchor ? anchor.left + anchor.width / 2 : null, top: anchor ? anchor.top : null},
@@ -214,7 +214,7 @@ BUBBLES_KEPT = """(async () => {@HELPERS@@READ@@UNLABELLED@
   const off = Boolean(await until(() => toggle.getAttribute("aria-pressed") === "false" && layer.hidden, 8000));
   return {kept, control, labels, off, display: getComputedStyle(layer).display, bubbles: layer.querySelectorAll(".speech-bubble").length, violations: window.e2eViolations || null};
 })()"""
-SWITCHED = {"kept": ["true", False, "Speech bubbles", "Speech bubbles"], "control": [True, ""], "labels": {"header": [], "layer": []}, "off": True, "display": "none", "bubbles": 0, "violations": []}
+SWITCHED = {"kept": ["true", False, "Speech bubbles · B", "Speech bubbles"], "control": [True, ""], "labels": {"header": [], "layer": []}, "off": True, "display": "none", "bubbles": 0, "violations": []}
 
 
 def probe(template: str, cue: str = CUE) -> str:

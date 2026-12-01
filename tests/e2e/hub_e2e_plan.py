@@ -15,12 +15,14 @@ PLAN_HELPERS = """
     await sleep(300);
   };
   const fresh = async (shown, prefix) => until(() => all("#toasts .toast").filter((box) => !shown.has(box)).map(text).find((entry) => entry.startsWith(prefix)), 20000);
+  const viewPane = () => openTaskMenu("task-filter", "view");
 """
 GANTT = """(async () => {@HELPERS@@PLAN_HELPERS@
   const svg = await until(() => document.querySelector("#main svg.gantt"), 8000);
   if (!svg) {
     return {error: text(document.getElementById("main"))};
   }
+  await viewPane();
   const forecast = document.querySelector('#main select[aria-label="Forecast"]');
   const scroll = document.querySelector("#main .gantt-scroll");
   const marks = () => all("#main svg.gantt [data-forecast]").map((mark) => [mark.dataset.task, mark.dataset.forecast === "true", Number(mark.dataset.start), Number(mark.dataset.end), mark.tagName.toLowerCase()]);
@@ -47,6 +49,7 @@ BURN = """(async () => {@HELPERS@@PLAN_HELPERS@
   if (!svg) {
     return {error: text(document.getElementById("main"))};
   }
+  await viewPane();
   const scope = document.querySelector('#main select[aria-label="Scope"]');
   const series = () => all("#main svg.burn path.burn-line").map((path) => [path.dataset.series, Number(path.dataset.last)]);
   const found = {hash: location.hash, modes: modes(), request: requestShown(), scope: [scope.value, all("option", scope).map((option) => option.value)], series: series(), ...fits()};
@@ -56,23 +59,25 @@ BURN = """(async () => {@HELPERS@@PLAN_HELPERS@
   return found;
 })()""".replace("@HELPERS@", HELPERS).replace("@PLAN_HELPERS@", PLAN_HELPERS)
 POINTS_ON = """(async () => {@HELPERS@@PLAN_HELPERS@
+  await viewPane();
   const before = {modes: modes(), request: requestShown()};
-  await openTaskMenu("task-filter");
   all('#main [aria-label="Estimation"] button').find((button) => button.dataset.estimation === "points").click();
   const shown = await until(() => requestShown(), 8000);
   return {before, modes: modes(), request: Boolean(shown), ...fits()};
 })()""".replace("@HELPERS@", HELPERS).replace("@PLAN_HELPERS@", PLAN_HELPERS)
 REQUEST = """(async () => {@HELPERS@@PLAN_HELPERS@
   const svg = await until(() => document.querySelector("#main svg.burn") && requestShown(), 8000);
+  await viewPane();
+  const mode = modes();
   if (!svg) {
-    return {error: text(document.getElementById("main")), modes: modes()};
+    return {error: text(document.getElementById("main")), modes: mode};
   }
   const series = all("#main svg.burn path.burn-line").map((path) => [path.dataset.series, Number(path.dataset.last)]);
   const shown = new Set(all("#toasts .toast"));
   await openTaskMenu("task-actions");
   document.getElementById("request-estimates").click();
   const toast = await fresh(shown, "Request estimates");
-  return {modes: modes(), series, toast, ...fits()};
+  return {modes: mode, series, toast, ...fits()};
 })()""".replace("@HELPERS@", HELPERS).replace("@PLAN_HELPERS@", PLAN_HELPERS)
 BULK = """(async () => {@HELPERS@@PLAN_HELPERS@
   const list = await until(() => all("#main .task-row").length && document.getElementById("bulk-value"), 8000);
@@ -95,7 +100,7 @@ BULK = """(async () => {@HELPERS@@PLAN_HELPERS@
     return send(path, init);
   };
   const rows = () => all("#main .task-row").map((row) => row.dataset.task);
-  await openTaskMenu("task-filter");
+  await viewPane();
   const sort = document.querySelector('#main select[aria-label="Sort"]');
   const direction = document.querySelector("#main button[data-direction]");
   const found = {sorts: all("option", sort).map((option) => option.value), prio: rows()};
@@ -125,6 +130,7 @@ BULK = """(async () => {@HELPERS@@PLAN_HELPERS@
   }
   found.after = picked();
   Object.assign(found, fits());
+  await viewPane();
   all('#main [aria-label="Estimation"] button').find((entry) => entry.dataset.estimation === "none").click();
   found.reset = Boolean(await until(() => requestShown() === false, 8000));
   return found;
@@ -146,6 +152,7 @@ ETA_LIST = """(async () => {@HELPERS@@PLAN_HELPERS@
     await sleep(300);
     return read();
   };
+  await viewPane();
   const found = {none: read(), modes: modes(), ...fits()};
   found.points = await toggle("points");
   found.back = await toggle("none");
@@ -164,7 +171,10 @@ TREND_READ = """
       points: all('#main svg.burn circle.burn-point[data-series="remaining"]').map((circle) => [Number(circle.dataset.t), Number(circle.dataset.value)]),
     };
   };
-  const chart = async () => until(() => document.querySelector("#main svg.burn") && document.querySelector('#main select[aria-label="Trend"]'), 8000);
+  const chart = async () => {
+    await viewPane();
+    return until(() => document.querySelector("#main svg.burn") && document.querySelector('#main select[aria-label="Trend"]'), 8000);
+  };
 """
 TREND_SET = """(async () => {@HELPERS@@PLAN_HELPERS@@TREND_READ@
   if (!(await chart())) {

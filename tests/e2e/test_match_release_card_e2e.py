@@ -43,7 +43,7 @@ STEPS = """
     for (let tries = 0; tries < 10 && card() && !releasing(); tries += 1) {
       const front = card();
       const id = front.dataset.card;
-      key(front.dataset.stale === "true" || front.hasAttribute("data-blocked") ? "ArrowUp" : "ArrowRight");
+      key(front.dataset.stale === "true" || front.hasAttribute("data-blocked") ? "w" : "d");
       await until(() => !card() || card().dataset.card !== id, 4000);
       await sleep(200);
     }
@@ -83,7 +83,7 @@ CARD040 = """(async () => {@HELPERS@@CARD@@STEPS@
   found.block = Boolean(document.querySelector("#main .match-release-block"));
   found.risk = all("#main .match-accept-risk").map((node) => [node.closest(".match-decision").dataset.card, node.getAttribute("aria-pressed")]);
   found.label = text(document.querySelector("#main .match-release"));
-  key("ArrowLeft");
+  key("a");
   found.back = await until(unreleased, 4000);
   key("s");
   found.undone = Boolean(await until(releasing, 4000));
@@ -123,7 +123,7 @@ RELEASE = """(async () => {@HELPERS@@CARD@@STEPS@
   window.e2eSubmits.length = 0;
   const corner = [];
   const watch = new MutationObserver(() => {
-    const box = document.querySelector("#toasts .toast.wait");
+    const box = document.querySelector('#toasts .notice[data-tone="wait"]');
     if (!box || corner.length) {
       return;
     }
@@ -148,6 +148,7 @@ RELEASE = """(async () => {@HELPERS@@CARD@@STEPS@
 })()"""
 HEIGHTS = """(async () => {@HELPERS@@HOME_KIT@@CARD@@STEPS@
   if (@WIDGET@) {
+    localStorage.setItem("kvb-orchestrator.match-home-peeks", "true");
     await ViewStore.update("home.pins", () => [{kind: "panel", id: "tasks/match", w: 12, h: 8}]);
     await go("#home");
   } else {
@@ -217,7 +218,7 @@ class ReleaseDeck(HubCase):
 
 @unittest.skipUnless(shutil.which(os.environ.get("CHROMIUM", "chromium")), "no Chromium")
 class TestMatchReleaseCard(ReleaseDeck):
-    def release(self, name: str, clicks: int, swipe: bool, submits: int, key: str = "ArrowRight") -> dict:
+    def release(self, name: str, clicks: int, swipe: bool, submits: int, key: str = "d") -> dict:
         step = {"width": 1920, "height": 1080, "url": f"{self.base}?{name}#tasks/match", "wait": 1500, "shot": str(OUT / f"chromium-{name}.png"),
                 "probe": probe(RELEASE, red=f"review:{self.red}", clicks=str(clicks), swipe="true" if swipe else "false", submits=str(submits), key=key)}
         with mock.patch.object(batches, "UNDO", 0.3):
@@ -280,7 +281,7 @@ class TestMatchReleaseCard(ReleaseDeck):
                 self.assertEqual([act[0] for act in seen[-1]["acts"]], ["match-drop", "match-skip", "match-release"], found)
                 self.assertFalse(found["wide"], found)
 
-    def test_chromium_an_open_risk_greys_the_release_and_the_arrow_releases_nothing(self):
+    def test_chromium_an_open_risk_greys_the_release_and_d_releases_nothing(self):
         found = self.release("no-risk", 0, False, 0)
         self.assertEqual((found["submits"], found["label"], found["disabled"], found["front"], found["corner"]), ([], "Release", True, "release", []), found)
 

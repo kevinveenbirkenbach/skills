@@ -17,7 +17,7 @@ from kvb_orchestrator import skill_scripts
 OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-095-shots"))
 SIZES = ((1366, 768), (390, 844))
 TOUCH = 640
-CELLS = ["switch", "spacer", "attach", "mic", "send"]
+CELLS = ["switch", "spacer", "attach", "answer-recall", "mic", "send"]
 SEND = ["Send", "Send: your passkey signs the message, verifiable with operator_message"]
 HINTS = [["post", "Post", "Post arrives at the end of the turn."], ["call", "Call", "Call arrives at once, with a read receipt."]]
 HEADS = {"post": ["post", "--to"], "call": ["send", "call", "--to"]}
@@ -122,7 +122,7 @@ class TestAgentMessageBox(base.OrchestratorE2ECase):
     def check_layout(self, width: int, layout: dict) -> None:
         self.assertNotIn("error", layout, layout)
         self.assertEqual(layout["files"], [["mic-attach-file", True, False]], layout)
-        self.assertEqual((layout["paragraphs"], layout["children"]), (0, ["mic-frame mic-area"]), layout)
+        self.assertEqual((layout["paragraphs"], layout["children"]), (0, ["mic-frame mic-area marks-host"]), layout)
         self.assertEqual(layout["cells"], CELLS, layout)
         self.assertEqual((layout["inside"], layout["footed"], layout["row"]), (True, True, True), layout)
         self.assertEqual((layout["send"], layout["classes"]), (SEND, HINTS), layout)

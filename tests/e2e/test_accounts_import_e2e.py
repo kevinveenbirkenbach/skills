@@ -19,7 +19,7 @@ from hub_case import HubCase
 OUT = acc.OUT
 EMAIL = acc.EMAIL
 ADDED = "two@example.org"
-STORED = {"provider": "Anthropic", "email": EMAIL, "renewal": {"day": 1, "time": "09:00"}, "reset": {"day": 4, "time": "18:30"}, "resubscribe": "", "autorenew": True, "limit": None, "note": "old"}
+STORED = {"provider": "Anthropic", "email": EMAIL, "reset": {"day": 4, "time": "18:30"}, "resubscribe": "", "autorenew": True, "limit": None, "note": "old"}
 FILE = f"provider,Contact,renewal,reset,note\nAnthropic,{EMAIL},Mon 09:00,Thu 18:30,new note\nOpenAI,{ADDED},Tue 10:00,Fri 12:00,fresh\n"
 IMPORT = """(async () => {@HELPERS@@READ@@KIT@
   const apply = () => sheet().querySelector("[data-import-apply]");
@@ -88,6 +88,7 @@ class TestAccountsImport(HubCase):
                 self.assertEqual(found["links"], [["csv", "/api/accounts/export?format=csv", True], ["tsv", "/api/accounts/export?format=tsv", True]])
                 self.assertTrue(found["exported"].startswith("provider,email,"), found["exported"])
                 self.assertIn(EMAIL, found["exported"])
+                self.assertNotIn("renewal", found["exported"])
                 self.assertEqual(found["blocked"], {"disabled": True, "missing": "Missing: email"})
                 self.assertEqual(found["statuses"], ["update", "new"])
                 self.assertTrue(found["ready"])
