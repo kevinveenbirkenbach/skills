@@ -24,13 +24,11 @@ Output:
     touches a changed line, a lizard function when its span does, a jscpd
     clone when either side does. ruff reads Python files, lizard the
     languages it has a reader for, jscpd the whole tree for clone partners.
-    A tool missing from PATH writes `skip: <tool> missing` to stderr instead
-    of hits.
 
 Exit codes:
-    0 no hits, 1 hits, 2 usage error, git failure, a failed tool or
-    unreadable tool output, or a missing kvb-code-clean/scripts/defaults.py,
-    which parses the diff.
+    0 no hits, 1 hits, 2 usage error, git failure, a tool the change needs
+    missing from PATH, a failed tool or unreadable tool output, or a missing
+    kvb-code-clean/scripts/defaults.py, which parses the diff.
 """
 
 from __future__ import annotations
@@ -132,11 +130,9 @@ class Scan:
         return [str(target.path) for target in self.targets.values() if target.path.suffix.lower() in suffixes]
 
 
-def available(tool: str) -> bool:
-    if shutil.which(tool):
-        return True
-    print(f"skip: {tool} missing", file=sys.stderr)
-    return False
+def require(tool: str) -> None:
+    if shutil.which(tool) is None:
+        raise ScanError(f"{tool} is missing from PATH; a missing tool is no pass")
 
 
 def run(command: list[str], cwd: Path) -> subprocess.CompletedProcess:
@@ -157,8 +153,9 @@ def ruff_lens(code: str | None) -> str | None:
 
 def ruff(scan: Scan) -> list[Hit]:
     paths = scan.files(PYTHON)
-    if not paths or not available("ruff"):
+    if not paths:
         return []
+    require("ruff")
     result = run(
         [
             "ruff", "check", "--isolated", "--no-cache", "--exit-zero", "--output-format", "json",
@@ -193,8 +190,9 @@ def parse_lizard(text: str) -> list[tuple[str, int, int, str]]:
 
 def lizard(scan: Scan) -> list[Hit]:
     paths = scan.files(LIZARD)
-    if not paths or not available("lizard"):
+    if not paths:
         return []
+    require("lizard")
     limits = scan.limits
     result = run(
         [
@@ -221,8 +219,9 @@ def parse_jscpd(report: dict) -> list[tuple[tuple[str, int, int], tuple[str, int
 
 
 def jscpd(scan: Scan) -> list[Hit]:
-    if not scan.targets or not available("jscpd"):
+    if not scan.targets:
         return []
+    require("jscpd")
     extra = [str(target.path) for target in scan.targets.values() if not target.path.is_relative_to(scan.base)]
     output = scan.scratch / "jscpd"
     output.mkdir()

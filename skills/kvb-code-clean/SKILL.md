@@ -33,7 +33,15 @@ Run `${CLAUDE_SKILL_DIR}/../kvb-check-principles/scripts/principles.py
 --repo <dir> --ccn 10 --nloc 50 --params 5 --min-tokens 50` (`--staged`,
 `--file` as above) and the other `kvb-check-principles` lenses. Fix in place
 only what keeps behaviour inside the bundle; show the rest as its table
-before the commit call (`reference.md`).
+before the commit call (`reference.md`). A tool missing from `PATH` exits
+2: a failure, never a pass.
+
+## Step 4: quality
+
+Run `${CLAUDE_SKILL_DIR}/scripts/quality_check.py --repo <dir> --staged`
+(`--base <ref>` for a range). It calls `$HOME/.nix-profile/bin/quality`
+by absolute path, never through `PATH`; exit 1 means findings, exit 2 a
+missing or failing quality: a failure to fix, never a pass.
 
 ## Report and penalty
 

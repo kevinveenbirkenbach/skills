@@ -1,0 +1,13 @@
+name: 🛡️ Quality
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    uses: infinito-nexus/quality/.github/workflows/quality.yml@1f3537cbbc3a40e0a218b9699d94bfc65ee87756 # v1.3.0

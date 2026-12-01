@@ -88,6 +88,15 @@ args = sys.argv[1:]
 Path({log!r}).write_text(json.dumps(args), encoding="utf-8")
 Path(args[args.index("--output") + 1], "jscpd-report.json").write_text({report!r}, encoding="utf-8")
 """
+FAKE_QUIET = """#!{python}
+import json
+import sys
+from pathlib import Path
+
+Path({log!r}).write_text(json.dumps(sys.argv[1:]), encoding="utf-8")
+print({stdout!r})
+"""
+NO_CLONES = json.dumps({"duplicates": []})
 
 
 def clone(first: tuple[str, int, int], second: tuple[str, int, int], tokens: int) -> dict:
@@ -164,6 +173,13 @@ class TestPrinciples(unittest.TestCase):
         script.chmod(0o755)
         return log
 
+    def _quiet(self, *tools: str) -> None:
+        for tool in tools:
+            if tool == "jscpd":
+                self._fake("jscpd", FAKE_JSCPD, report=NO_CLONES)
+            else:
+                self._fake(tool, FAKE_QUIET, stdout="[]" if tool == "ruff" else "")
+
     def _run(self, *args: str) -> subprocess.CompletedProcess:
         return subprocess.run(
             [sys.executable, str(SCRIPT), *args], env=self.env, capture_output=True, text=True, check=False
@@ -191,9 +207,10 @@ class TestPrinciples(unittest.TestCase):
         }
         lizard_log = self._fake("lizard", FAKE_LIZARD)
         jscpd_log = self._fake("jscpd", FAKE_JSCPD, report=json.dumps(report))
+        self._quiet("ruff")
         result = self._run("--repo", str(self.repo), *LIMITS)
         self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertEqual(result.stderr, "skip: ruff missing\n")
+        self.assertEqual(result.stderr, "")
         self.assertEqual(
             result.stdout,
             "app.py:1\tDRY\tjscpd\tclone of other.py:2-4, 70 tokens\n"
@@ -209,18 +226,38 @@ class TestPrinciples(unittest.TestCase):
         self.assertEqual(jscpd_args[:4], ["--min-tokens", "40", "--reporters", "json"])
         self.assertEqual(jscpd_args[6:], ["--absolute", "--silent", str(self.repo)])
 
-    def test_missing_tools_are_skipped(self):
+    def test_each_missing_tool_fails_instead_of_passing(self):
         self._commit({"app.py": SWALLOW})
         self._write({"app.py": ADDED})
+        for tool in ("ruff", "lizard", "jscpd"):
+            with self.subTest(missing=tool):
+                for other in ("ruff", "lizard", "jscpd"):
+                    (self.bin / other).unlink(missing_ok=True)
+                self._quiet(*(other for other in ("ruff", "lizard", "jscpd") if other != tool))
+                result = self._run("--repo", str(self.repo), *LIMITS)
+                self.assertEqual(
+                    (result.returncode, result.stdout, result.stderr),
+                    (2, "", f"principles: {tool} is missing from PATH; a missing tool is no pass\n"),
+                )
+
+    def test_all_tools_present_and_quiet_pass(self):
+        self._commit({"app.py": SWALLOW})
+        self._write({"app.py": ADDED})
+        self._quiet("ruff", "lizard", "jscpd")
         result = self._run("--repo", str(self.repo), *LIMITS)
-        self.assertEqual(
-            (result.returncode, result.stdout, result.stderr),
-            (0, "", "skip: ruff missing\nskip: lizard missing\nskip: jscpd missing\n"),
-        )
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
+
+    def test_a_tool_no_changed_file_needs_may_be_missing(self):
+        self._commit({"notes.txt": "a\n"})
+        self._write({"notes.txt": "a\nb\n"})
+        self._quiet("jscpd")
+        result = self._run("--repo", str(self.repo), *LIMITS)
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "", ""))
 
     @unittest.skipUnless(RUFF, "ruff not installed")
     def test_ruff_flags_added_swallow_not_the_untouched_one(self):
         (self.bin / "ruff").symlink_to(RUFF)
+        self._quiet("lizard", "jscpd")
         self._commit({"app.py": SWALLOW})
         self._write({"app.py": ADDED})
         code, hits = self._hits()
@@ -230,6 +267,7 @@ class TestPrinciples(unittest.TestCase):
     @unittest.skipUnless(RUFF, "ruff not installed")
     def test_staged_reads_the_index_snapshot(self):
         (self.bin / "ruff").symlink_to(RUFF)
+        self._quiet("lizard", "jscpd")
         self._commit({"app.py": SWALLOW})
         self._write({"app.py": ADDED})
         self._git("add", "app.py")
@@ -240,6 +278,7 @@ class TestPrinciples(unittest.TestCase):
     @unittest.skipUnless(RUFF, "ruff not installed")
     def test_file_counts_every_line_of_an_untracked_file(self):
         (self.bin / "ruff").symlink_to(RUFF)
+        self._quiet("lizard", "jscpd")
         self._commit({"app.py": SWALLOW})
         self._write({"extra.py": SWALLOW})
         self.assertEqual(self._hits(), (0, []))

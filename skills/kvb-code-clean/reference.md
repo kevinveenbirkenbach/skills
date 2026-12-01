@@ -13,7 +13,8 @@ before it.
 
 `principles.py` runs with McCabe's, pylint's and jscpd's limits, and 50
 NLOC as one screen. Its hits on changed lines are leads under SRP, fail
-fast, KISS/YAGNI and DRY; a `skip:` line leaves that tool's lens to you.
+fast, KISS/YAGNI and DRY; a tool the change needs and `PATH` lacks exits 2
+and fails the pass until it is installed.
 The other `kvb-check-principles` lenses (SPOT, security, coupling, DRY of
 knowledge) follow that skill's method.
 
@@ -32,4 +33,5 @@ line, not a fix.
 ## Report
 
 One line per step: comments deleted, defaults rewritten or justified,
-principle findings fixed and open, each with file and count.
+principle findings fixed and open, quality findings, each with file and
+count.

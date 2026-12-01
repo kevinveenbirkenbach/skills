@@ -46,11 +46,11 @@ Apply each independently; a finding belongs to exactly one:
 
 ## Method
 
-- **Tools and graph first**: on a diff, `scripts/principles.py` (thresholds
-  as in `kvb-code-clean` step 3) turns SRP, fail fast, KISS/YAGNI and textual
-  DRY into `file:line` leads; then the codebase-memory-mcp graph
-  (`search_graph`, `trace_path`, `get_architecture`, `detect_changes`), grep
-  and read after.
+- **Tools and graph first**: on a diff, `scripts/principles.py` and
+  `quality_check.py` (`kvb-code-clean` steps 3 and 4, quality by absolute
+  path) give `file:line` leads; exit 2, a missing or failing tool, fails the
+  audit, never reads as clean. Then the codebase-memory-mcp graph
+  (`trace_path`, `detect_changes`), grep and read.
 - **Evidence before verdict**: every finding carries a `file:line` you read.
   Grep the sibling occurrences before calling something a duplicate; one hit
   is not a pattern.
