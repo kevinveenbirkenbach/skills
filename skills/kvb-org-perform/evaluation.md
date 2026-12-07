@@ -11,3 +11,4 @@ test, no follow-up.
   default.
 - `sonnet` enters the table only this way, and a trial run on a setting the
   table does not hold needs the operator's order.
+- Trial running: `review-lens` on `sonnet` since 2026-12-07, ordered by the operator.

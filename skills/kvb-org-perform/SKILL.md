@@ -17,6 +17,7 @@ findings, no rework. Cost counts per finished task, retries included.
 | --- | --- | --- | --- | --- |
 | `lookup` | Read-only: find files, symbols or call sites, grep, list, read and quote, pull a log line or field, summarise a text without judging it | `haiku` | `low` | Haiku 5.5 costs 1/40 of Opus 5.5 per token; Anthropic names Haiku at low effort for simple, reading-heavy worker tasks; Explore and the cavecrew investigator run on it |
 | `mechanical-edit` | An edit the brief fully specifies (exact old and new text, a rename, deleting listed lines) in one or two files | `haiku` | `low` | nothing is left to decide, and the parent checks the diff |
+| `review-lens` | A skeptic or review lens with a fixed brief: the exact diff or files, the claims to refute, a capped answer format; no edits | `sonnet` | omit | trial on operator order 2026-12-07: stays only at >= 90 % over >= 20 rated runs (`evaluation.md`), else back to the default |
 | `judgement` | Everything else: root cause, skeptic or dialectic antithesis, review, security or legal checks, design, new or multi-file code, writing tests, performance work | omit | omit | no evidence at 90 % that a cheaper setting gives the same result |
 
 Prices per million tokens in and out (claude-api reference, cached
