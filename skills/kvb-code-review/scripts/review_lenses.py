@@ -20,6 +20,7 @@ PRINCIPLES = SKILLS / "kvb-check-principles" / "scripts" / "principles.py"
 MEASURE = SKILLS / "kvb-check-efficiency" / "scripts" / "measure.py"
 QUEUE = SKILLS / "kvb-org-queue" / "scripts" / "queue.py"
 LEGAL = SKILLS / "kvb-check-legal" / "checks.md"
+QUALITY_DB = Path.home() / ".cache" / "quality" / "db"
 PRINCIPLE_LIMITS = ("--ccn", "10", "--nloc", "50", "--params", "5", "--min-tokens", "50")
 SEVERITIES = ("critical", "high", "medium", "low", "info")
 BLOCKING = ("critical", "high")
@@ -102,7 +103,7 @@ def quality_command(scope: review_scope.Scope) -> list[str] | str:
     binary = shutil.which("quality")
     if binary is None:
         return "quality is not installed; quality 003 brings it with kvb-quality-review"
-    return [binary, "check", *(["--staged"] if scope.head is None else ["--base", scope.base]), "--json"]
+    return [binary, "check", *(["--staged"] if scope.head is None else ["--base", scope.base]), "--db", str(QUALITY_DB), "--json"]
 
 
 def principles_command(repo: Path, scope: review_scope.Scope, files: list[str]) -> list[str] | str:
