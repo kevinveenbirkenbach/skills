@@ -10,5 +10,8 @@ test, no follow-up.
 - A row whose rate falls below 90 % over 20 rated runs goes back to the
   default.
 - `sonnet` enters the table only this way, and a trial run on a setting the
-  table does not hold needs the operator's order.
-- Trial running: `review-lens` on `sonnet` since 2026-12-07, ordered by the operator.
+  table does not hold needs the operator's order. An ordered trial stands in
+  the table with `none yet: trial` as its evidence until its 20 rated runs
+  decide it.
+- Trial running: `review-lens` on `sonnet` since 2026-12-07, ordered by the
+  operator; it stays only at >= 90 % over >= 20 rated runs, else the row goes.
