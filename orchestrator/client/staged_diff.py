@@ -344,17 +344,30 @@ def text_lines(text: str) -> list[str]:
     return lines[:-1] if lines[-1] == "" else lines
 
 
+def rules_digest(root: Path | None) -> str:
+    """Returns:
+        The sha256 hex of the canonical [path, sha256 of its bytes] of every
+        rule file under root, sorted: the key secret_rules() caches the
+        parsed rules under in CACHE; "" without a rules directory.
+    """
+    if root is None or not root.is_dir():
+        return ""
+    found = [[str(file.relative_to(root)), hashlib.sha256(file.read_bytes()).hexdigest()] for file in sorted(root.rglob("*.yaml"))]
+    return hashlib.sha256(json.dumps(found, separators=(",", ":")).encode()).hexdigest()
+
+
 def secret_rules(root: Path | None) -> Rules | None:
     """Returns:
         Per MEDUSA rule whose cwe names hard-coded credentials, its file
         globs and compiled patterns (flags as MEDUSA compiles them); cached
-        in CACHE until a rule file changes. None without rules or PyYAML,
-        or when a rule file cannot be read or parsed.
+        in CACHE under the rules_digest() of the rule files' content. None
+        without rules or PyYAML, or when a rule file cannot be read or
+        parsed.
     """
     if root is None or not root.is_dir():
         return None
     files = sorted(root.rglob("*.yaml"))
-    signature = hashlib.sha256(json.dumps([[str(file.relative_to(root)), file.stat().st_size, file.stat().st_mtime_ns] for file in files]).encode()).hexdigest()
+    signature = rules_digest(root)
     try:
         cached = json.loads(CACHE.read_text(encoding="utf-8"))
         if cached.get("signature") == signature:
