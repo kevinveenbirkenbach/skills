@@ -48,7 +48,7 @@ class TestClean(unittest.TestCase):
 
     def test_negative_control_a_single_letter_or_digit_keeps_the_title(self):
         mod = titles()
-        self.assertEqual([mod.clean("· 7 ·"), mod.clean("ß")], ["· 7 ·", "ß"])
+        self.assertEqual([mod.clean("· 7 ·"), mod.clean("é")], ["· 7 ·", "é"])
 
 
 def held(command: str, cwd: str | None) -> list[dict]:

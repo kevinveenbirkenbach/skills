@@ -202,15 +202,25 @@ class TestLenses(ReviewCase):
 class TestQualityLens(ReviewCase):
     with_quality = True
 
+    def db(self) -> str:
+        return str(self.root / "home" / ".cache" / "quality" / "db")
+
     def test_quality_check_runs_with_the_base_of_a_range_and_staged_for_staged_changes(self):
+        db = self.db()
         self.ok("run", "--repo", str(self.repo), "--target", self.target)
         quality = [entry for entry in starts(self.root) if entry[0] == "quality"]
-        self.assertEqual(quality[-1][2], ["check", "--base", self.base, "--json"])
+        self.assertEqual(quality[-1][2], ["check", "--base", self.base, "--db", db, "--json"])
         (self.repo / "src" / "app.py").write_text("VALUE = 4\n", encoding="utf-8")
         git(self.repo, "add", "src/app.py")
         self.ok("run", "--repo", str(self.repo), "--target", "staged")
         quality = [entry for entry in starts(self.root) if entry[0] == "quality"]
-        self.assertEqual(quality[-1][2], ["check", "--staged", "--json"])
+        self.assertEqual(quality[-1][2], ["check", "--staged", "--db", db, "--json"])
+
+    def test_a_scratch_xdg_cache_home_keeps_the_vulnerability_database_in_home(self):
+        self.env = {**self.env, "XDG_CACHE_HOME": str(self.root / "scratch-cache")}
+        self.ok("run", "--repo", str(self.repo), "--target", self.target)
+        quality = [entry for entry in starts(self.root) if entry[0] == "quality"]
+        self.assertEqual(quality[-1][2][3:5], ["--db", self.db()])
 
 
 class TestMemory(ReviewCase):

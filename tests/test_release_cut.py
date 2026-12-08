@@ -22,7 +22,6 @@ CUT = SKILL / "scripts" / "cut.py"
 UPSTREAM = "c" * 40
 FOREIGN = "f" * 40
 TAG = "v1.0.0"
-PYTHON = os.path.realpath(sys.executable)
 AUDIT = "kvb-quality-audit/scripts/audit.py"
 SCOPE = "kvb-quality-audit/scripts/scope.py"
 SECURITY = "kvb-quality-security/scripts/security.py"
@@ -70,12 +69,23 @@ def digest(path: Path) -> str:
 
 
 @functools.cache
-def python_digest() -> str:
-    return digest(Path(PYTHON))
+def interpreter() -> Path | None:
+    """Returns:
+        The first of this Python and the system one that cut.py's owner and
+        write rule accepts, or None.
+    """
+    cut = load(CUT)
+    for candidate in (sys.executable, "/usr/bin/python3"):
+        path = Path(os.path.realpath(candidate))
+        if path.is_file() and path.stat().st_uid in cut.owners() and not path.stat().st_mode & cut.SHARED_WRITE:
+            return path
+    return None
 
 
 class Fixture(unittest.TestCase):
     def setUp(self):
+        if interpreter() is None:
+            self.skipTest("no Python that cut.py would trust as its pinned interpreter")
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name).resolve()
@@ -116,7 +126,7 @@ class Fixture(unittest.TestCase):
         self.pin = json.loads((SKILL / "pin.json").read_text(encoding="utf-8"))
         self.pin.update(
             upstream=UPSTREAM,
-            interpreter={"path": PYTHON, "sha256": python_digest()},
+            interpreter={"path": str(interpreter()), "sha256": digest(interpreter())},
             node={"path": str(self.node), "sha256": digest(self.node)},
             package={"root": str(self.site), "files": {PACKAGE: digest(self.site / PACKAGE)}},
             files={name: digest(self.quality / name) for name in (LOCK, AUDIT, SCOPE, SECURITY)},
