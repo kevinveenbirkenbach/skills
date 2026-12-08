@@ -175,7 +175,7 @@ class TestHubRuleRequests(HubCase):
         with mock.patch.object(batches, "UNDO", 0.3):
             self.assertEqual(self.approve([entry], self.signed([entry], self.pin()))[0], 202)
             self.assertEqual(self.action(first[0], "sign", {}, self.guard(self.host))[0], 409)
-            self.settle(lambda: self.waited(first[0])["status"] == "denied")
+            self.settle(lambda: self.waited(first[0])["status"] == "denied" and any(script == skill_scripts.RADIO and "Reason: too broad" in args[-1] for script, args in self.scripts.calls))
         answer = self.waited(first[0])
         self.assertEqual((answer["reason"], answer["rule"]), ("too broad", None))
         radio = [args for script, args in self.scripts.calls if script == skill_scripts.RADIO]
