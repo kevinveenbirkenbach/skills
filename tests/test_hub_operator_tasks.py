@@ -705,6 +705,19 @@ class TestStagedDiff(unittest.TestCase):
                 staged_diff.CACHE.write_text(broken, encoding="utf-8")
                 self.assertEqual([globs for globs, _ in staged_diff.secret_rules(self.rules)], [("*.txt",)])
 
+    def test_a_rule_file_touched_without_a_content_change_keeps_the_cached_rules(self):
+        staged_diff.secret_rules(self.rules)
+        os.utime(self.rules / "secrets" / "test.yaml", ns=(0, 0))
+        with mock.patch.object(staged_diff, "parsed_rules", side_effect=AssertionError("parsed again")):
+            self.assertEqual([globs for globs, _ in staged_diff.secret_rules(self.rules)], [("*.py",)])
+
+    @unittest.skipIf(os.geteuid() == 0, "root reads a file without read permission")
+    def test_an_unreadable_rule_file_gives_no_rules_instead_of_raising(self):
+        rule_file = self.rules / "secrets" / "test.yaml"
+        rule_file.chmod(0)
+        self.addCleanup(rule_file.chmod, 0o644)
+        self.assertIsNone(staged_diff.secret_rules(self.rules))
+
     def test_only_a_single_git_commit_of_the_staged_index_names_its_directory(self):
         cases = {
             "git commit -m 'feat: x'": "/w",
