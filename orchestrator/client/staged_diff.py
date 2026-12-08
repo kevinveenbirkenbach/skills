@@ -367,7 +367,10 @@ def secret_rules(root: Path | None) -> Rules | None:
     if root is None or not root.is_dir():
         return None
     files = sorted(root.rglob("*.yaml"))
-    signature = rules_digest(root)
+    try:
+        signature = rules_digest(root)
+    except OSError:
+        return None
     try:
         cached = json.loads(CACHE.read_text(encoding="utf-8"))
         if cached.get("signature") == signature:
