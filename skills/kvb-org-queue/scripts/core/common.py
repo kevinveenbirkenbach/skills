@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ast
 import functools
 import hashlib
 import importlib.util
@@ -16,7 +17,7 @@ from typing import NoReturn
 HERE = Path(__file__).resolve().parents[1]
 SKILLS = HERE.parents[1]
 SCRIPT = HERE / "queue.py"
-DESCRIPTION = "Queue the heavy jobs of parallel agents and grant them in a fixed order, without messages."
+DESCRIPTION = ast.get_docstring(ast.parse(SCRIPT.read_text(encoding="utf-8"))).splitlines()[0]
 PART_NAMES = ("signatures", "store", "joblog", "reasons", "grant", "decision", "escalation", "block", "hold", "commands")
 SIBLINGS = {
     "watch": SKILLS / "kvb-org-organize" / "scripts" / "watch.py",

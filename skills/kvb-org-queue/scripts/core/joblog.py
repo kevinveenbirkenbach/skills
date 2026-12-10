@@ -350,8 +350,9 @@ def detach(sources: dict[int, int | None], log: JobLog | None, terminals: list[i
             can (an open of /dev/stdout by a session leader would), and
             /dev/tty stays ENXIO there as with hold's own terminal; it
             ignores the SIGHUP its closing master then sends it. Returns
-            only once the copier holds it, PUMP_SECONDS at most, so the
-            command never starts first.
+            once the copier holds it, or after PUMP_SECONDS when the
+            copier is slower, so the command starts after it unless the
+            copier takes longer than that.
 
     Returns:
         (its pid, the write end of its control, the read end of its ack),
