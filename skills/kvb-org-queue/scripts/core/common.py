@@ -138,6 +138,7 @@ LOG_CAP = 20 * 1024 * 1024
 LOG_SECONDS = 86400
 LOG_CHUNK = 1 << 16
 PUMP_SECONDS = 5
+READY = b"r"
 HISTORIES = (watch.HISTORY, watch.KEPT_HISTORY)
 KIND_SETTINGS = (SLOT_LIMITS, history.RAM_CAP)
 LEARNED: dict[str, tuple[dict, dict]] = {}

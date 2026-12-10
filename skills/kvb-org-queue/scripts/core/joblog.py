@@ -19,6 +19,7 @@ from kvbq_common import (
     LOG_SUFFIX,
     LOGS,
     PUMP_SECONDS,
+    READY,
     nofollow,
     watch,
 )
@@ -348,7 +349,9 @@ def detach(sources: dict[int, int | None], log: JobLog | None, terminals: list[i
             first its controlling terminal, so no process of the command
             can (an open of /dev/stdout by a session leader would), and
             /dev/tty stays ENXIO there as with hold's own terminal; it
-            ignores the SIGHUP its closing master then sends it.
+            ignores the SIGHUP its closing master then sends it. Returns
+            only once the copier holds it, PUMP_SECONDS at most, so the
+            command never starts first.
 
     Returns:
         (its pid, the write end of its control, the read end of its ack),
@@ -372,6 +375,7 @@ def detach(sources: dict[int, int | None], log: JobLog | None, terminals: list[i
             for slave in terminals[:1]:
                 with contextlib.suppress(OSError):
                     fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
+            os.write(ack_write, READY)
             sinks = {sink for sink in sources.values() if sink is not None}
             isolate({*sources, *sinks, control_read, ack_write, *(() if log is None or log.fd is None else (log.fd,))})
             pump(dict(sources), log, control_read, ack_write)
@@ -379,7 +383,18 @@ def detach(sources: dict[int, int | None], log: JobLog | None, terminals: list[i
             os._exit(0)
     os.close(control_read)
     os.close(ack_write)
+    await_ready(ack)
     return pid, control, ack
+
+
+def await_ready(ack: int) -> None:
+    """Args:
+        ack: the read end of the copier's ack, which writes READY once it
+            holds the job's terminal; read PUMP_SECONDS at most.
+    """
+    with contextlib.suppress(OSError):
+        if select.select([ack], [], [], PUMP_SECONDS)[0]:
+            os.read(ack, len(READY))
 
 
 def outlet(sinks: tuple[int | None, int | None], log: JobLog | None) -> tuple[list[int], tuple[int, int, int]]:
