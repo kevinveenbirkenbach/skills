@@ -560,6 +560,13 @@ class TestRow(Fixture):
         self.assertIn(str(self.pkgmgr), document["reason"])
         self.assertNotIn("row", document)
 
+    def test_a_pkgmgr_printing_a_plain_version_gives_the_row(self):
+        self.respond(self.attestation(), 0)
+        self.pkgmgr.write_text(f"#!{sys.executable}\nprint({self.minimum!r})\n", encoding="utf-8")
+        code, document = self.row()
+        self.assertEqual((code, document["state"]), (0, "green"), document)
+        self.assertIn("row", document)
+
     def test_no_row_without_a_green_attestation(self):
         self.respond(self.attestation(coverage={"covered": 2, "deferred": 1}), 0)
         code, document = self.row()
