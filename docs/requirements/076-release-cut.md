@@ -112,10 +112,10 @@ flowchart TD
 - Unit:
   - [x] Attestation lookup, reuse, the documentation-only skip and the
         zero-change check over fixture repositories:
-        `tests/test_release_cut.py`.
+        `tests/release_cut/`.
 - Integration:
   - [x] A fake audit and a fake MEDUSA through the skill's script: rejected
         findings become acceptance rows; a confirmed one blocks:
-        `tests/test_release_cut.py`.
+        `tests/release_cut/`.
 - E2E:
   - n/a: the release row is an operator row; the hub's row E2E covers it.
