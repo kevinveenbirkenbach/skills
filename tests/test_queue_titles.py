@@ -13,8 +13,8 @@ import time
 import unittest
 from pathlib import Path
 
+from kvb_org_queue.support import OPEN_MEMORY, QUEUE
 from test_council_root import load
-from test_queue import OPEN_MEMORY, QUEUE
 
 TITLES = QUEUE.parent / "titles.py"
 NOW = 1_800_000_000.0

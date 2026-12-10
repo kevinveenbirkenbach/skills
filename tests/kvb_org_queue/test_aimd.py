@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-import test_queue as fixtures
+from kvb_org_queue import support as fixtures
 
 AIMD = fixtures.REPO_ROOT / "skills" / "kvb-org-queue" / "scripts" / "aimd.py"
 NOW = fixtures.NOW

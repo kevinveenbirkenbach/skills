@@ -4,7 +4,7 @@ import json
 import os
 import unittest
 
-import test_queue as fixtures
+from kvb_org_queue import support as fixtures
 
 LOAD = "CPU 95 % busy reaches the limit 90 %"
 MARK = {"override": {"ts": fixtures.NOW - 30}}
@@ -63,11 +63,11 @@ class TestOverridePass(fixtures.Passes, unittest.TestCase):
 
 
 class TestOverrideCommand(unittest.TestCase):
-    setUp = fixtures.TestQueueCommands.setUp
-    write_config = fixtures.TestQueueCommands.write_config
-    write_store = fixtures.TestQueueCommands.write_store
-    entries = fixtures.TestQueueCommands.entries
-    run_queue = fixtures.TestQueueCommands.run_queue
+    setUp = fixtures.Commands.setUp
+    write_config = fixtures.Commands.write_config
+    write_store = fixtures.Commands.write_store
+    entries = fixtures.Commands.entries
+    run_queue = fixtures.Commands.run_queue
 
     def stored_entries(self) -> list[dict]:
         me = os.getpid()

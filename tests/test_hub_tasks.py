@@ -316,7 +316,7 @@ class TestHubTasks(HubCase):
         decided = {"held": "7-1", "free": "7-2", "missing": "7-404", "malformed": "x-1", "traversal": "../holds/7-1", "none": None}
         refused = {"symlink": "7-3", "hard link": "7-6"}
         hub = {name: crons.queue_live.holder_gone(self.council, tag) for name, tag in {**decided, **refused}.items()}
-        with mock.patch.object(queue_py, "HOLDS", holds), mock.patch.object(queue_py.watch, "ROOT", self.council):
+        with mock.patch.object(queue_py.parts["store"], "HOLDS", holds), mock.patch.object(queue_py.watch, "ROOT", self.council):
             for name, tag in refused.items():
                 with self.subTest(refused=name), self.assertRaises(OSError):
                     queue_py.held(tag)

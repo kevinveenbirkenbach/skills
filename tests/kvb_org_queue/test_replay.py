@@ -10,9 +10,9 @@ from collections import Counter
 from pathlib import Path
 from unittest import mock
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[2]
 QUEUE = REPO_ROOT / "skills" / "kvb-org-queue" / "scripts" / "queue.py"
-FIXTURE = Path(__file__).resolve().parent / "queue-replay-20261114.json"
+FIXTURE = REPO_ROOT / "tests" / "queue-replay-20261114.json"
 FP = {
     "quality-high": {"ram": 40.6, "cpu": 59.8}, "test": {"ram": 34.5, "cpu": 24.5},
     "test-nostack": {"ram": 7.2, "cpu": 9.8}, "iteration": {"ram": 10.4, "cpu": 7.9},
