@@ -435,7 +435,3 @@ class TestEscalation(unittest.TestCase):
             own = json.loads(silence.read_text(encoding="utf-8"))
         self.assertEqual((codes, kept, stops, quiet), ([0, 0, 2], spoof, True, [0, False]))
         self.assertEqual((own["text"], own["by"] != "Operator", own["until"] - own["since"]), ("disk full", True, 7200))
-
-
-if __name__ == "__main__":
-    unittest.main()

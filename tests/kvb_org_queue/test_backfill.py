@@ -290,7 +290,3 @@ class TestBackfill(Passes, unittest.TestCase):
         self.assertEqual((verdicts, drain), ({"j1": "quality-high runs only beside test-nostack, but test runs", "j2": None}, "j1"))
         greedy = {**shares, "j2": {"ram": 40.0, "cpu": 9.8}}
         self.assertEqual(self.decide([running, head, light], footprints=greedy, drain="j1", **rules)["j2"], "reserved for j1")
-
-
-if __name__ == "__main__":
-    unittest.main()

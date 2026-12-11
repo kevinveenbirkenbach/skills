@@ -140,16 +140,22 @@ LOG_SECONDS = 86400
 LOG_CHUNK = 1 << 16
 PUMP_SECONDS = 5
 READY = b"r"
+PRE_SPLIT = "pre-split"
 HISTORIES = (watch.HISTORY, watch.KEPT_HISTORY)
 KIND_SETTINGS = (SLOT_LIMITS, history.RAM_CAP)
 LEARNED: dict[str, tuple[dict, dict]] = {}
 
 
 def code_of(root: Path) -> str | None:
+    """Returns:
+        The short hash of the queue code under root; PRE_SPLIT when root
+        holds a queue.py but not every module of CODE_FILES (an install from
+        before the split into core/), None when it holds no queue.py.
+    """
     try:
         return hashlib.sha256(b"".join((root / name).read_bytes() for name in CODE_FILES)).hexdigest()[:12]
     except OSError:
-        return None
+        return PRE_SPLIT if (root / CODE_FILES[0]).is_file() else None
 
 
 CODE = code_of(SKILLS)

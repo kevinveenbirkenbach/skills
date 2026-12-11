@@ -446,7 +446,3 @@ class TestBlockHook(Commands, unittest.TestCase):
         hook = self.hook(json.dumps({"tool_input": {"command": "make compose-deploy"}}))
         self.assertEqual(hook.returncode, 0)
         self.assertIn("council hooks stay off", hook.stdout)
-
-
-if __name__ == "__main__":
-    unittest.main()

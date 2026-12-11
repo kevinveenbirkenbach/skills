@@ -191,6 +191,40 @@ class TestHoldOutput(Commands, unittest.TestCase):
                 self.addCleanup(stream.close)
         return hold
 
+    def test_a_sigterm_while_the_copier_takes_the_terminal_starts_no_command(self):
+        ran, slowed = self.base / "ran", self.base / "slowed"
+        boot = "\n".join((
+            "import fcntl, pathlib, runpy, sys, termios, time",
+            "real = fcntl.ioctl",
+            "def slow(fd, request, *args):",
+            "    if request == termios.TIOCSCTTY:",
+            f"        pathlib.Path({str(slowed)!r}).touch()",
+            "        time.sleep(3)",
+            "    return real(fd, request, *args)",
+            "fcntl.ioctl = slow",
+            f"sys.argv = [{str(QUEUE)!r}, *sys.argv[1:]]",
+            f"runpy.run_path({str(QUEUE)!r}, run_name='__main__')",
+        ))
+        master, slave = os.openpty()
+        self.addCleanup(os.close, master)
+        hold = subprocess.Popen(
+            [sys.executable, "-c", boot, "hold", "--kind", "test", "--task", "work/a", "--session", "s1", "--", "touch", str(ran)],
+            cwd=self.base, env=self.env, stdin=subprocess.DEVNULL, stdout=slave, stderr=subprocess.PIPE,
+        )
+        self.addCleanup(hold.wait)
+        self.addCleanup(hold.kill)
+        self.addCleanup(hold.stderr.close)
+        os.close(slave)
+        deadline = time.monotonic() + 30
+        while not slowed.exists() and hold.poll() is None and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertTrue(slowed.exists(), hold.stderr.read() if hold.poll() is not None else "no copier yet")
+        hold.send_signal(signal.SIGTERM)
+        self.assertEqual(hold.wait(timeout=30), 128 + signal.SIGTERM)
+        self.assertFalse(ran.exists())
+        self.assertFalse(self.history_file.exists())
+        self.assertEqual(self.entries(), [])
+
     def job_log_text(self) -> str:
         [row] = [json.loads(line) for line in self.history_file.read_text(encoding="utf-8").splitlines()]
         return (self.root / "logs" / f"{row['log']}.log").read_text(encoding="utf-8")
@@ -455,7 +489,3 @@ class TestHoldOutput(Commands, unittest.TestCase):
         self.assertEqual(sorted(path.name for path in logs.iterdir()), ["fresh-1-1.log", "link-1-1.log", "named-1-1.log", "notes.txt"])
         self.assertEqual(queue.sweep_logs([], now), 1)
         self.assertEqual(queue.sweep_logs([], now), 0)
-
-
-if __name__ == "__main__":
-    unittest.main()

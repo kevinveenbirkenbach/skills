@@ -394,8 +394,18 @@ def await_ready(ack: int) -> None:
             holds the job's terminal; read PUMP_SECONDS at most.
     """
     with contextlib.suppress(OSError):
-        if select.select([ack], [], [], PUMP_SECONDS)[0]:
+        if readable(ack, PUMP_SECONDS):
             os.read(ack, len(READY))
+
+
+def readable(fd: int, seconds: float) -> bool:
+    """Returns:
+        Whether fd turns readable within seconds; poll(), not select(), so a
+        descriptor above FD_SETSIZE works.
+    """
+    poller = select.poll()
+    poller.register(fd, select.POLLIN)
+    return bool(poller.poll(max(0.0, seconds) * 1000))
 
 
 def outlet(sinks: tuple[int | None, int | None], log: JobLog | None) -> tuple[list[int], tuple[int, int, int]]:
@@ -430,8 +440,11 @@ def flushed(copier: tuple[int, int, int]) -> None:
     pid, control, ack = copier
     with contextlib.suppress(OSError):
         os.write(control, b"\n")
+    deadline = time.monotonic() + PUMP_SECONDS
     with contextlib.suppress(OSError):
-        select.select([ack], [], [], PUMP_SECONDS)
+        while readable(ack, deadline - time.monotonic()):
+            if os.read(ack, 1) in (b"\n", b""):
+                break
     os.close(control)
     os.close(ack)
     with contextlib.suppress(ChildProcessError):

@@ -346,6 +346,14 @@ def cmd_hold(args: argparse.Namespace) -> int:
                 if copier is None:
                     drop_log({LOG: run})
                     log = None
+            if caught:
+                if copier is not None:
+                    for fd in set(given):
+                        os.close(fd)
+                    flushed(copier)
+                if log is not None:
+                    drop_log({LOG: run})
+                return 128 + caught[0]
             try:
                 child = subprocess.Popen(
                     args.command, start_new_session=True, pass_fds=(lock_fd,), stdout=given[0], stderr=given[1]

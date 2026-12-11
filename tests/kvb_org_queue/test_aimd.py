@@ -161,7 +161,3 @@ class TestLearnedSizes(unittest.TestCase):
         self.assertEqual(self.queue.finished(entry, "make test", None, False, {"ram": 12.0, "cpu": 30.0})["predicted"],
                          {"ram": 12.0, "cpu": 30.0})
         self.assertNotIn("predicted", self.queue.finished(entry, "make test", None, False, None))
-
-
-if __name__ == "__main__":
-    unittest.main()

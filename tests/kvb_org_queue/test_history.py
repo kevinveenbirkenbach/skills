@@ -227,7 +227,3 @@ class TestHistory(unittest.TestCase):
         self.assertEqual(eta(signatures, [], [], NOW), 0)
         self.assertIsNone(eta(signatures, [], [tests, ("test", ("true",))], NOW))
         self.assertEqual(eta(signatures, [], [("deploy", ("make test",))], NOW), 10)
-
-
-if __name__ == "__main__":
-    unittest.main()

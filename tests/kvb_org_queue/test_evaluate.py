@@ -461,7 +461,3 @@ class TestEvaluate(Passes, unittest.TestCase):
             self.assertEqual(self.decide([running, head, heavy, light], loaded={"j2": load}, footprints=shares, **rules), {
                 "j2": load, "j3": None, "j4": None,
             })
-
-
-if __name__ == "__main__":
-    unittest.main()

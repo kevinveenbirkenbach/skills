@@ -61,6 +61,22 @@ class TestHoldList(Commands, unittest.TestCase):
         self.assertFalse(ran.exists())
         self.assertEqual(self.entries(), [])
 
+    def test_a_host_install_from_before_the_split_counts_as_other_code_and_none_as_no_install(self):
+        host = self.install_host_skills()
+        ran = self.base / "ran"
+        args = ("hold", "--kind", "test", "--task", "work/a", "--session", "s1", "--", "touch", str(ran))
+        shutil.rmtree(host.parent / "core")
+        seen = self.base / "argv.json"
+        host.write_text(f"import json, sys\njson.dump(sys.argv[1:], open({str(seen)!r}, 'w'))\nsys.exit(9)\n", encoding="utf-8")
+        legacy = self.run_queue(*args)
+        self.assertEqual(legacy.returncode, 9, legacy.stderr)
+        self.assertIn("the queue code installed on this host is pre-split", legacy.stderr)
+        self.assertFalse(ran.exists())
+        host.unlink()
+        absent = self.run_queue(*args)
+        self.assertEqual((absent.returncode, absent.stderr), (0, ""))
+        self.assertTrue(ran.exists())
+
     def test_r4_a_restart_onto_the_installed_code_keeps_the_entry_its_place_and_its_enqueue_time(self):
         host = self.install_host_skills()
         host.write_text(host.read_text(encoding="utf-8") + "\n", encoding="utf-8")
@@ -478,7 +494,3 @@ class TestHoldList(Commands, unittest.TestCase):
         refused = hold("true", receipt=())
         self.assertEqual(refused.returncode, 2)
         self.assertIn("--log goes with --receipt", refused.stderr)
-
-
-if __name__ == "__main__":
-    unittest.main()
