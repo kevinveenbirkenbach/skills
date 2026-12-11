@@ -232,11 +232,11 @@ class TestQueue(Council):
         caught: list[int] = []
         handler = signal.signal(signal.SIGUSR1, lambda signum, _frame: caught.append(signum))
         self.addCleanup(signal.signal, signal.SIGUSR1, handler)
-        with mock.patch.object(queue, "POLL_SECONDS", 0.5):
+        with mock.patch.object(queue.parts["hold"], "POLL_SECONDS", 0.5):
             start = time.monotonic()
             queue.pause(wake)
             quiet = time.monotonic() - start
-        with mock.patch.object(queue, "POLL_SECONDS", 30):
+        with mock.patch.object(queue.parts["hold"], "POLL_SECONDS", 30):
             timer = threading.Timer(0.1, os.kill, (os.getpid(), signal.SIGUSR1))
             timer.start()
             self.addCleanup(timer.cancel)

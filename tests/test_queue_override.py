@@ -4,7 +4,7 @@ import json
 import os
 import unittest
 
-import test_queue as fixtures
+from kvb_org_queue import support as fixtures
 
 LOAD = "CPU 95 % busy reaches the limit 90 %"
 MARK = {"override": {"ts": fixtures.NOW - 30}}
@@ -63,15 +63,15 @@ class TestOverridePass(fixtures.Passes, unittest.TestCase):
 
 
 class TestOverrideCommand(unittest.TestCase):
-    setUp = fixtures.TestQueueCommands.setUp
-    write_config = fixtures.TestQueueCommands.write_config
-    write_store = fixtures.TestQueueCommands.write_store
-    entries = fixtures.TestQueueCommands.entries
-    run_queue = fixtures.TestQueueCommands.run_queue
+    setUp = fixtures.Commands.setUp
+    write_config = fixtures.Commands.write_config
+    write_store = fixtures.Commands.write_store
+    entries = fixtures.Commands.entries
+    run_queue = fixtures.Commands.run_queue
 
     def stored_entries(self) -> list[dict]:
         me = os.getpid()
-        return [fixtures.stored(1, "waiting", me, None, None, None), fixtures.stored(2, "active", me, None, me, None)]
+        return [fixtures.stored(1, "waiting", (me, None), (None, None)), fixtures.stored(2, "active", (me, None), (me, None))]
 
     def test_override_marks_a_waiting_entry_of_any_session(self):
         self.write_store(self.stored_entries())
@@ -95,7 +95,7 @@ class TestOverrideCommand(unittest.TestCase):
     def test_list_json_shows_which_entry_is_overridden(self):
         me = os.getpid()
         mine = fixtures._load(fixtures.QUEUE).identity(me)
-        self.write_store([{**fixtures.stored(1, "waiting", me, mine, None, None), **MARK}])
+        self.write_store([{**fixtures.stored(1, "waiting", (me, mine), (None, None)), **MARK}])
         listing = self.run_queue("list", "--json")
         self.assertEqual(listing.returncode, 0, listing.stderr)
         self.assertEqual([(row["id"], row["override"]) for row in json.loads(listing.stdout)], [("test-1", True)])

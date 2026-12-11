@@ -3,14 +3,14 @@ from __future__ import annotations
 import json
 import unittest
 
-import test_queue as fixtures
+from kvb_org_queue import support as fixtures
 
 
 class TestQueueSettings(unittest.TestCase):
-    setUp = fixtures.TestQueueCommands.setUp
-    write_config = fixtures.TestQueueCommands.write_config
-    write_history = fixtures.TestQueueCommands.write_history
-    run_queue = fixtures.TestQueueCommands.run_queue
+    setUp = fixtures.Commands.setUp
+    write_config = fixtures.Commands.write_config
+    write_history = fixtures.Commands.write_history
+    run_queue = fixtures.Commands.run_queue
 
     def learned(self) -> dict:
         done = self.run_queue("learned", "--json")

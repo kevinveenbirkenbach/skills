@@ -117,7 +117,7 @@ HOLD = (
     "spec = importlib.util.spec_from_file_location('kvb_queue_hung', sys.argv[1])\n"
     "queue = importlib.util.module_from_spec(spec)\n"
     "spec.loader.exec_module(queue)\n"
-    f"queue.POLL_SECONDS = {POLL}\n"
+    f"queue.parts['hold'].POLL_SECONDS = queue.parts['decision'].POLL_SECONDS = {POLL}\n"
     f"queue.standstill.HUNG_SECONDS = {HUNG}\n"
     f"queue.standstill.KILL_GRACE_SECONDS = {GRACE}\n"
     "sys.argv = sys.argv[1:]\n"
@@ -325,10 +325,10 @@ class TestSupervise(unittest.TestCase):
             extra: patches entered after the defaults, so they win.
         """
         patches = (
-            mock.patch.object(self.queue, "POLL_SECONDS", POLL),
+            mock.patch.object(self.queue.parts["hold"], "POLL_SECONDS", POLL),
             mock.patch.object(self.queue.standstill, "HUNG_SECONDS", HUNG),
             mock.patch.object(self.queue.standstill, "KILL_GRACE_SECONDS", GRACE),
-            mock.patch.object(self.queue, "measure", return_value=SAMPLE),
+            mock.patch.object(self.queue.parts["hold"], "measure", return_value=SAMPLE),
             *extra,
         )
         with contextlib.ExitStack() as stack, contextlib.redirect_stderr(io.StringIO()) as err:

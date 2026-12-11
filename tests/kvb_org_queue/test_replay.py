@@ -10,9 +10,9 @@ from collections import Counter
 from pathlib import Path
 from unittest import mock
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[2]
 QUEUE = REPO_ROOT / "skills" / "kvb-org-queue" / "scripts" / "queue.py"
-FIXTURE = Path(__file__).resolve().parent / "queue-replay-20261114.json"
+FIXTURE = REPO_ROOT / "tests" / "queue-replay-20261114.json"
 FP = {
     "quality-high": {"ram": 40.6, "cpu": 59.8}, "test": {"ram": 34.5, "cpu": 24.5},
     "test-nostack": {"ram": 7.2, "cpu": 9.8}, "iteration": {"ram": 10.4, "cpu": 7.9},
@@ -157,12 +157,12 @@ def simulate(queue, jobs: list[dict], name: str, branch: bool, events: list | No
         args = (entries, free, FLOOR, "stop" if free < FLOOR else "ok", "ok", False, SLOTS, {j["id"]: FP[j["kind"]] for j in entries},
                 BAND, booked, host["ranks"], host["agents"], load, EXCLUSIVE, LIGHT)
         if branch:
-            verdicts, drain, order = queue.evaluate(*args, data["drain"], t)
+            verdicts, drain, order = queue.evaluate(entries, queue.Pass(*args[1:], data["drain"], t))
             data["drain"] = queue.latched(data, drain, t)
             go = [j for j in waiting if verdicts[j["id"]] is None]
             if events is not None:
                 data["entries"] = entries
-                sends, clean, _ = queue.stalled(data, order, verdicts, FLOOR, free, lambda: (False, []), t)
+                sends, clean, _ = queue.stalled(data, order, verdicts, queue.DiskState(FLOOR, free, lambda: (False, []), t))
                 events += [(t, "notice" if label.startswith("noticed") else label, order[0]["id"]) for label, _ in sends]
                 events += [(t, "cleanup", order[0]["id"])] if clean else []
         else:

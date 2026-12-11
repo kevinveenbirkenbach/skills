@@ -519,6 +519,13 @@ Validate `skills-lock.json` and shellcheck the scripts (also run by CI on every 
 make test
 ```
 
+Run one test module, here the queue's backfill tests:
+
+```bash
+python3 -m pytest -q tests/kvb_org_queue/test_backfill.py
+python3 -m unittest discover -s tests -p test_backfill.py
+```
+
 ## Related Tools 🧰
 
 This collection is part of a wider toolset for managing IT and infrastructure:

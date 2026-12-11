@@ -1,0 +1,238 @@
+from __future__ import annotations
+
+import json
+import os
+import stat
+import subprocess
+import sys
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from kvbq_common import (
+    CLEANUP,
+    ESCALATION,
+    EXE,
+    GRANTED,
+    IDLE_SECONDS,
+    PREFIX,
+    RADIO,
+    RADIO_SECONDS,
+    STALL,
+    STEPS,
+    TEXT,
+    Disk,
+    nofollow,
+    watch,
+)
+from kvbq_reasons import floor_reason
+
+
+def escalate(stall: dict, grant: float | None, since: float, hotfix: bool,
+             now: float) -> tuple[dict, str | None]:
+    """Args:
+        stall: the stored STALL, {} for none; one stored for another grant,
+            or last advanced more than IDLE_SECONDS before since, counts as
+            none, so a grant or an idle queue resets it, and nothing else: a
+            restart, rejoin, cancel or new hold keeps its clock.
+        grant: epoch seconds of the last grant on the host, None for none.
+        since: epoch seconds the oldest polling waiting entry was enqueued;
+            a new stall's clock starts at the later of grant and since.
+        hotfix: whether a hotfix job runs ahead of the head; the clock
+            stands still while one does.
+        now: epoch seconds.
+
+    Returns:
+        (the stall to store, the ESCALATION step to fire now or None). Each
+        step fires once per stall; steps the clock passed unseen are marked
+        fired with the last of them, which alone fires.
+    """
+    fresh = {"grant": grant, "since": since if grant is None else max(grant, since), "seen": now, "fired": []}
+    if stall.get("grant") != grant or not fresh.keys() <= stall.keys() or since - stall["seen"] > IDLE_SECONDS:
+        stall = fresh
+    start = now if hotfix else stall["since"]
+    due = [step for minutes, step, _ in ESCALATION if now - start >= minutes * 60 and step not in stall["fired"]]
+    return {**stall, "since": start, "seen": now, "fired": [*stall["fired"], *due]}, due[-1] if due else None
+
+
+def cleanup_due(state: dict, head: str, disk: bool, now: float) -> tuple[dict, bool]:
+    """Returns:
+        (the CLEANUP to store: the stored one while head stays the head,
+        whatever grants pass beside it, else a new one for head; whether to
+        start the low-risk cleanup now, once per head, when disk alone
+        blocks it).
+    """
+    if state.get("head") != head:
+        state = {"head": head, "cleaned": False, "cleaned_at": None, "settled": False, "noticed": False}
+    if disk and not state["cleaned"]:
+        return {**state, "cleaned": True, "cleaned_at": now}, True
+    return state, False
+
+
+def settle(stall: dict, outcome: Callable[[], tuple[bool, list[tuple[float, str]]]],
+           short: bool) -> tuple[dict, str | None, bool]:
+    """Args:
+        stall: the CLEANUP cleanup_due() returned.
+        outcome: () -> (whether a cleanup holds the watch.py cleanup lock,
+            the cleanup alerts as (epoch seconds, text)); called only while
+            the head's cleanup has started and not yet settled.
+        short: whether disk alone still blocks the head.
+
+    Returns:
+        (the CLEANUP to store, the line to log once the cleanup has ended
+        (its newest report since it started, or that it left none), whether
+        to send the notice now); both come once per head.
+    """
+    log = None
+    if stall["cleaned"] and not stall["settled"]:
+        cleaning, reports = outcome()
+        if cleaning:
+            return stall, None, False
+        texts = [text for at, text in reports if at >= stall["cleaned_at"]]
+        log = f"low-risk cleanup: {texts[-1]}" if texts else "low-risk cleanup ended without a report"
+        stall = {**stall, "settled": True}
+    notice = stall["settled"] and short and not stall["noticed"]
+    return {**stall, "noticed": stall["noticed"] or notice}, log, notice
+
+
+def cleanup_outcome(now: float) -> tuple[bool, list[tuple[float, str]]]:
+    """Returns:
+        (whether a watch.py cleanup holds its lock, younger than LOCK_TTL,
+        at now; the cleanup alerts of watch.py as (epoch seconds, text),
+        none while it does or when the file is unreadable).
+    """
+    if cleanup_locked(now):
+        return True, []
+    try:
+        rows = [json.loads(line) for _, line in watch.history_rows(nofollow.read_text(watch.ROOT, watch.ALERTS))]
+    except OSError:
+        return False, []
+    return False, [
+        (row["id"] / 1e9, row["text"]) for row in rows
+        if row.get("stage") == "cleanup" and isinstance(row["id"], int) and isinstance(row.get("text"), str)
+    ]
+
+
+def cleanup_locked(now: float) -> bool:
+    try:
+        held = os.lstat(watch.ROOT / watch.CLEANUP_LOCK)
+    except OSError:
+        return False
+    return stat.S_ISDIR(held.st_mode) and now - held.st_mtime <= watch.LOCK_TTL
+
+
+@dataclass(frozen=True)
+class DiskState:
+    """Args:
+        floor: GB every grant must leave free.
+        free_gb: free disk in GB.
+        outcome: () -> cleanup_outcome() of now.
+        now: epoch seconds.
+    """
+
+    floor: float
+    free_gb: float
+    outcome: Callable[[], tuple[bool, list[tuple[float, str]]]]
+    now: float
+
+
+def stall_head(order: list[dict], verdicts: dict[str, str | None]) -> dict | None:
+    """Returns:
+        The first entry of order a Disk holds back while another fits, else
+        the first of order while none fits; None for none.
+    """
+    if None in verdicts.values():
+        return next((e for e in order if isinstance(verdicts[e["id"]], Disk)), None)
+    return next(iter(order), None)
+
+
+def stalled(data: dict, order: list[dict], verdicts: dict[str, str | None],
+            disk: DiskState) -> tuple[list[tuple[str, list[str]]], bool, str | None]:
+    """Returns:
+        ([(label, radio.py argv)] to send: the ESCALATION step due, then
+        the notice that the head cannot fit after the cleanup; whether to
+        start the cleanup; the line to log about the cleanup, else None).
+    """
+    head = stall_head(order, verdicts)
+    if head is None:
+        return [], False, None
+    sends = [] if None in verdicts.values() else escalation_sends(data, order, head, verdicts[head["id"]], disk.now)
+    state, clean = cleanup_due(data.get(CLEANUP) or {}, head["id"], isinstance(verdicts[head["id"]], Disk), disk.now)
+    log = None
+    if not clean:
+        state, log, notice = settle(state, disk.outcome, isinstance(verdicts[head["id"]], Disk))
+        sends += notice_sends(head, verdicts[head["id"]], disk) if notice else []
+    data[CLEANUP] = state
+    return sends, clean, log
+
+
+def escalation_sends(data: dict, order: list[dict], head: dict, reason: str, now: float) -> list[tuple[str, list[str]]]:
+    """Returns:
+        The radio send of the ESCALATION step escalate() fires now for the
+        stalled head, else none; the stall lands in data.
+    """
+    active = [e for e in data["entries"] if e["status"] == "active"]
+    grants = [*([data[GRANTED]] if GRANTED in data else []), *(e["granted"] for e in active)]
+    data[STALL], step = escalate(
+        data.get(STALL) or {}, max(grants) if grants else None, min(e["enqueued"] for e in order),
+        any(e["hotfix"] for e in active), now,
+    )
+    return [] if step is None else [(f"escalated {step}", radio_words(step, (
+        f"{PREFIX}no grant for {STEPS[step][0]} min; head {head['id']} ({head['kind']}, {head['task']}) waits: {reason}"
+    )))]
+
+
+def notice_sends(head: dict, reason: str, disk: DiskState) -> list[tuple[str, list[str]]]:
+    reach = max(disk.free_gb - disk.floor, 0) if reason == floor_reason(head["need_gb"], disk.floor) else 0
+    return [("noticed that the head cannot fit", radio_words("post", (
+        f"{PREFIX}head {head['id']} needs {head['need_gb']:g} GB, max reachable {reach:.0f} GB "
+        f"after cleanup ({reason}); operator cleanup needed"
+    )))]
+
+
+def stall_logs(data: dict, order: list[dict], verdicts: dict[str, str | None], disk: DiskState) -> tuple[list, list[str]]:
+    """Returns:
+        (the radio sends of stalled(), the lines to log: its cleanup line,
+        then the cleanup it starts (cleaned())).
+    """
+    sends, clean, log = stalled(data, order, verdicts, disk)
+    logs = [] if log is None else [log]
+    if clean:
+        data[CLEANUP], started = cleaned(data[CLEANUP])
+        logs.append(started)
+    return sends, logs
+
+
+def radio_words(step: str, text: str) -> list[str]:
+    return [text if word == TEXT else word for word in STEPS[step][1]]
+
+
+def cleaned(state: dict) -> tuple[dict, str]:
+    """Returns:
+        (the CLEANUP state, settled when the cleanup did not start, so no
+        report is awaited; the line to log).
+    """
+    try:
+        watch.spawn_cleanup("--full")
+    except OSError as error:
+        return {**state, "settled": True}, f"low-risk cleanup did not start: {error}"
+    return state, "disk alone blocks the head; low-risk cleanup started"
+
+
+def act(sends: list[tuple[str, list[str]]], logs: list[str], session: str) -> None:
+    """Args:
+        sends: [(label, radio.py argv)] to send over kvb-org-radio, each
+            reported once by its label.
+        logs: lines to log.
+        session: the session that sends the radio rows.
+    """
+    for log in logs:
+        print(f"queue: {log}", file=sys.stderr, flush=True)
+    for label, words in sends:
+        try:
+            sent = subprocess.run(
+                [EXE, str(RADIO), *words, "--session", session], stdin=subprocess.DEVNULL, capture_output=True,
+                timeout=RADIO_SECONDS, check=False,
+            ).returncode
+        except (OSError, subprocess.TimeoutExpired) as error:
+            sent = error
+        print(f"queue: {label}" if sent == 0 else f"queue: {label} failed: {sent}", file=sys.stderr, flush=True)

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-import test_queue as fixtures
+from kvb_org_queue import support as fixtures
 
 AIMD = fixtures.REPO_ROOT / "skills" / "kvb-org-queue" / "scripts" / "aimd.py"
 NOW = fixtures.NOW
@@ -151,9 +151,9 @@ class TestLearnedSizes(unittest.TestCase):
         self.assertAlmostEqual(share["cpu"], 43.5)
         running, waiting = fixtures.job(1, status="active"), fixtures.job(2, task="work/b", workdir="/b")
         rules = {**fixtures.BASE, "band": {**BAND, "target": {"ram": 70.0, "cpu": 90.0}}, "load": {"ram": 50.0, "cpu": 20.0}}
-        verdicts = self.queue.evaluate([running, waiting], **{**rules, "footprints": {"j1": {"ram": 0, "cpu": 0}, "j2": share}})[0]
+        verdicts = self.queue.evaluate([running, waiting], self.queue.Pass(**{**rules, "footprints": {"j1": {"ram": 0, "cpu": 0}, "j2": share}}))[0]
         self.assertEqual(verdicts, {"j2": "would reach 72 % RAM > target 70.0 %"})
-        verdicts = self.queue.evaluate([running, waiting], **{**rules, "footprints": {"j1": {"ram": 0, "cpu": 0}, "j2": {"ram": 15, "cpu": 30}}})[0]
+        verdicts = self.queue.evaluate([running, waiting], self.queue.Pass(**{**rules, "footprints": {"j1": {"ram": 0, "cpu": 0}, "j2": {"ram": 15, "cpu": 30}}}))[0]
         self.assertEqual(verdicts, {"j2": None})
 
     def test_a_finished_job_records_the_footprint_its_grant_booked(self):
@@ -161,7 +161,3 @@ class TestLearnedSizes(unittest.TestCase):
         self.assertEqual(self.queue.finished(entry, "make test", None, False, {"ram": 12.0, "cpu": 30.0})["predicted"],
                          {"ram": 12.0, "cpu": 30.0})
         self.assertNotIn("predicted", self.queue.finished(entry, "make test", None, False, None))
-
-
-if __name__ == "__main__":
-    unittest.main()
