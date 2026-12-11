@@ -141,21 +141,26 @@ def sweep_logs(entries: list[dict], now: float) -> int:
         fd = nofollow.directory(watch.ROOT, nofollow.parts_below(watch.ROOT, LOGS), False)
     except OSError:
         return 0
-    removed = 0
     try:
-        for file in os.listdir(fd):
-            name = file.removesuffix(LOG_SUFFIX)
-            temp = LOG_TEMP.fullmatch(file) is not None
-            if not temp and (name == file or not LOG_NAME.fullmatch(name) or name in named):
-                continue
-            with contextlib.suppress(OSError):
-                info = os.stat(file, dir_fd=fd, follow_symlinks=False)
-                if stat.S_ISREG(info.st_mode) and now - info.st_mtime > (TEMP_SECONDS if temp else LOG_SECONDS):
-                    os.unlink(file, dir_fd=fd)
-                    removed += 1
+        return sum(swept(fd, file, named, now) for file in os.listdir(fd))
     finally:
         os.close(fd)
-    return removed
+
+
+def swept(fd: int, file: str, named: set, now: float) -> bool:
+    """Returns:
+        Whether sweep_logs() removed file of the LOGS directory fd.
+    """
+    name = file.removesuffix(LOG_SUFFIX)
+    temp = LOG_TEMP.fullmatch(file) is not None
+    if not temp and (name == file or not LOG_NAME.fullmatch(name) or name in named):
+        return False
+    with contextlib.suppress(OSError):
+        info = os.stat(file, dir_fd=fd, follow_symlinks=False)
+        if stat.S_ISREG(info.st_mode) and now - info.st_mtime > (TEMP_SECONDS if temp else LOG_SECONDS):
+            os.unlink(file, dir_fd=fd)
+            return True
+    return False
 
 
 def read_store() -> dict:

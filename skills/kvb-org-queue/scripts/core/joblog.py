@@ -9,6 +9,7 @@ import signal
 import sys
 import termios
 import time
+from typing import NoReturn
 
 from kvbq_common import (
     FORWARDED,
@@ -367,25 +368,41 @@ def detach(sources: dict[int, int | None], log: JobLog | None, terminals: list[i
             os.close(fd)
         raise
     if pid == 0:
-        try:
-            for signum in forwarded():
-                signal.signal(signum, signal.SIG_DFL)
-            signal.signal(signal.SIGHUP, signal.SIG_IGN)
-            signal.set_wakeup_fd(-1)
-            os.setsid()
-            for slave in terminals[:1]:
-                with contextlib.suppress(OSError):
-                    fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
-            os.write(ack_write, READY)
-            sinks = {sink for sink in sources.values() if sink is not None}
-            isolate({*sources, *sinks, control_read, ack_write, *(() if log is None or log.fd is None else (log.fd,))})
-            pump(dict(sources), log, control_read, ack_write)
-        finally:
-            os._exit(0)
+        run_copier(sources, log, terminals, (control_read, ack_write))
     os.close(control_read)
     os.close(ack_write)
     await_ready(ack)
     return pid, control, ack
+
+
+def run_copier(sources: dict[int, int | None], log: JobLog | None, terminals: list[int], ends: tuple[int, int]) -> NoReturn:
+    """Args:
+        sources: channels() of the job.
+        log: the job's log, or None.
+        terminals: the pty slaves the command gets; the first becomes the
+            copier's controlling terminal.
+        ends: (the read end of its control, the write end of its ack).
+
+    Returns:
+        Never: the forked copier runs pump() in a session of its own, then
+        exits.
+    """
+    control_read, ack_write = ends
+    try:
+        for signum in forwarded():
+            signal.signal(signum, signal.SIG_DFL)
+        signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        signal.set_wakeup_fd(-1)
+        os.setsid()
+        for slave in terminals[:1]:
+            with contextlib.suppress(OSError):
+                fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
+        os.write(ack_write, READY)
+        sinks = {sink for sink in sources.values() if sink is not None}
+        isolate({*sources, *sinks, control_read, ack_write, *(() if log is None or log.fd is None else (log.fd,))})
+        pump(dict(sources), log, control_read, ack_write)
+    finally:
+        os._exit(0)
 
 
 def await_ready(ack: int) -> None:

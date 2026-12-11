@@ -79,12 +79,17 @@ def idle() -> tuple[bool, list]:
     return False, []
 
 
-def stored(seq: int, status: str, pid: int, pid_start: str | None, child: int | None,
-           child_start: str | None) -> dict:
+def stored(seq: int, status: str, holder: tuple[int, str | None], child: tuple[int | None, str | None]) -> dict:
+    """Args:
+        seq: the entry's sequence number.
+        status: waiting or active.
+        holder: (the hold's pid, its start identity).
+        child: (the command's pid, its start identity), (None, None) before it runs.
+    """
     return {
         "id": f"test-{seq}", "seq": seq, "kind": "test", "task": "work/a", "need_gb": 0, "hotfix": None,
-        "workdir": f"/w{seq}", "session": "s1", "name": "s1", "pid": pid, "pid_start": pid_start,
-        "child": child, "child_start": child_start, "status": status, "enqueued": time.time(),
+        "workdir": f"/w{seq}", "session": "s1", "name": "s1", "pid": holder[0], "pid_start": holder[1],
+        "child": child[0], "child_start": child[1], "status": status, "enqueued": time.time(),
         "granted": time.time() if status == "active" else None, "cmd": "true",
     }
 
@@ -97,21 +102,35 @@ class Passes:
     def run_pass(self, entries: list[dict], **overrides: object) -> tuple[dict, str | None, list[dict]]:
         footprints = {e["id"]: {"ram": 0, "cpu": 0} for e in entries} | overrides.pop("footprints", {})
         load = {r: sum(footprints[e["id"]][r] for e in entries if e["status"] == "active") for r in ("ram", "cpu")}
-        return self.queue.evaluate(entries, **{**BASE, "footprints": footprints, "load": load, **overrides})
+        fields = {**BASE, "footprints": footprints, "load": load, **overrides}
+        trace = {"trace": fields.pop("trace")} if "trace" in fields else {}
+        return self.queue.evaluate(entries, self.queue.Pass(**fields), **trace)
 
     def decide(self, entries: list[dict], **overrides: object) -> dict:
         return self.run_pass(entries, **overrides)[0]
 
+    def sample(self, cpu: float, mem: float, admitted: float) -> object:
+        return self.queue.Live(cpu=cpu, mem=mem, admitted=admitted, now=NOW)
+
+
+def scratch(case: object) -> Path:
+    """Returns:
+        A fresh directory holding an empty council and home, removed at the
+        cleanup of case.
+    """
+    tmp = tempfile.TemporaryDirectory()
+    case.addCleanup(tmp.cleanup)
+    base = Path(tmp.name).resolve()
+    for name in ("council", "home"):
+        (base / name).mkdir()
+    return base
+
 
 class Commands:
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.base = Path(tmp.name).resolve()
+        self.base = scratch(self)
         self.root = self.base / "council"
-        self.root.mkdir()
         home = self.base / "home"
-        home.mkdir()
         self.history_file = self.root / "queue-history.jsonl"
         self.kept = home / ".local" / "state" / "agents-council" / "queue-history.jsonl"
         self.config = self.base / "config.json"

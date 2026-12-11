@@ -10,6 +10,8 @@ import signal
 import subprocess
 import sys
 import time
+from collections.abc import Callable
+from dataclasses import dataclass
 from types import ModuleType
 
 from kvbq_block import title_of
@@ -17,7 +19,6 @@ from kvbq_common import (
     ALIASES,
     CANCELLED,
     CLAIMS,
-    CLEANUP,
     CODE,
     DRAIN,
     FROZEN,
@@ -44,6 +45,8 @@ from kvbq_common import (
     watch,
 )
 from kvbq_decision import (
+    Live,
+    Poll,
     admitted_ram,
     aimed,
     decide,
@@ -53,7 +56,7 @@ from kvbq_decision import (
     latched,
     live_load,
 )
-from kvbq_escalation import act, cleaned, cleanup_outcome, stalled
+from kvbq_escalation import DiskState, act, cleanup_outcome, stall_logs
 from kvbq_joblog import flushed, forwarded, job_log, outlet, stream_fd
 from kvbq_reasons import rejoin
 from kvbq_signatures import aliases, claims_of, workdir
@@ -96,53 +99,73 @@ def wait(cfg: dict, entry_id: str, caught: list[int], wake: int) -> tuple[int | 
         if host not in (None, CODE):
             raise Stale(host, caught)
         cfg = fresh(cfg)
-        cpu, mem = watch.load(cfg)
-        pressure = watch.memory()
-        free, _ = watch.disk(cfg)
-        now = time.time()
-        signatures, kinds = learned(cfg, now)
-        with store() as data:
-            data["entries"] = prune(data["entries"])
-            mine = [e for e in data["entries"] if e["id"] == entry_id]
-            if not mine:
-                print(f"queue: {entry_id} was cancelled", file=sys.stderr)
-                return CANCELLED, 0, False, None
-            rejoin(data, mine[0], now)
-            admitted = admitted_ram(data, now)
-            loaded = held_back(cfg, data["entries"], now, signatures, kinds, cpu, mem, admitted)
-            load = live_load(data["entries"], now, signatures, kinds, cpu, mem, admitted)
-            steps: dict[str, list[str]] = {}
-            verdicts, drain, order = decide(
-                cfg, data["entries"], free, now, signatures, kinds, loaded, load, data.get(DRAIN), trace=steps,
-                target=aimed(cfg, {"cpu": cpu, "ram": mem}, pressure, now), memory=pressure, granted=data.get(GRANTED),
-            )
-            data[DRAIN] = latched(data, drain, now)
-            mine[0]["trace"] = steps[entry_id]
-            if verdicts[entry_id] is None:
-                concurrent = sum(e["status"] == "active" for e in data["entries"])
-                booked = footprint(mine[0], signatures, kinds)
-                mine[0].update(status="active", granted=now, reason=labelled(verdicts, [])[entry_id],
-                               **{GRANTED_MEM: mem, GRANTED_CPU: cpu, FROZEN: booked})
-                data[GRANTED] = now
-                data.pop(STALL, None)
-                if shown is not None:
-                    print(f"queue: {entry_id} granted after waiting; running {mine[0]['cmd']}", file=sys.stderr, flush=True)
-                return None, concurrent, OVERRIDE in mine[0], booked
-            sends, clean, log = stalled(data, order, verdicts, cfg["thresholds_gb"]["stop"], free,
-                                        functools.partial(cleanup_outcome, now), now)
-            logs = [] if log is None else [log]
-            if clean:
-                data[CLEANUP], started = cleaned(data[CLEANUP])
-                logs.append(started)
-            reason = labelled(verdicts, data[STALL]["fired"] if STALL in data else [])[entry_id]
-            mine[0]["reason"] = reason
-        act(sends, logs, mine[0]["session"])
-        position = list(verdicts).index(entry_id) + 1
+        done, waiting = polled(cfg, entry_id, shown is not None)
+        if done is not None:
+            return done
+        sends, logs, session, position, reason = waiting
+        act(sends, logs, session)
         if (position, reason) != shown:
             print(f"queue: {entry_id} waits at position {position}: {reason}", file=sys.stderr, flush=True)
             shown = (position, reason)
         pause(wake)
     return 128 + caught[0], 0, False, None
+
+
+def polled(cfg: dict, entry_id: str, waited: bool) -> tuple[tuple | None, tuple | None]:
+    """Args:
+        cfg: the config of this poll.
+        entry_id: this hold's entry.
+        waited: whether the hold showed a wait before; a grant then says so.
+
+    Returns:
+        (wait()'s result once the entry was cancelled or granted, None), else
+        (None, (the radio sends and log lines of stalled(), the entry's
+        session, its position, its reason)), from one pass under the store
+        lock.
+    """
+    cpu, mem = watch.load(cfg)
+    pressure = watch.memory()
+    free, _ = watch.disk(cfg)
+    now = time.time()
+    signatures, kinds = learned(cfg, now)
+    with store() as data:
+        data["entries"] = prune(data["entries"])
+        mine = [e for e in data["entries"] if e["id"] == entry_id]
+        if not mine:
+            print(f"queue: {entry_id} was cancelled", file=sys.stderr)
+            return (CANCELLED, 0, False, None), None
+        rejoin(data, mine[0], now)
+        live = Live(cpu=cpu, mem=mem, admitted=admitted_ram(data, now), now=now)
+        poll = Poll(
+            free_gb=free, now=now, signatures=signatures, kinds=kinds, loaded=held_back(cfg, data["entries"], signatures, kinds, live),
+            load=live_load(data["entries"], signatures, kinds, live), drain=data.get(DRAIN),
+            target=aimed(cfg, {"cpu": cpu, "ram": mem}, pressure, now), memory=pressure, granted=data.get(GRANTED),
+        )
+        steps: dict[str, list[str]] = {}
+        verdicts, drain, order = decide(cfg, data["entries"], poll, trace=steps)
+        data[DRAIN] = latched(data, drain, now)
+        mine[0]["trace"] = steps[entry_id]
+        if verdicts[entry_id] is None:
+            started = mark_granted(data, mine[0], labelled(verdicts, [])[entry_id], live, footprint(mine[0], signatures, kinds))
+            if waited:
+                print(f"queue: {entry_id} granted after waiting; running {mine[0]['cmd']}", file=sys.stderr, flush=True)
+            return started, None
+        sends, logs = stall_logs(data, order, verdicts, DiskState(cfg["thresholds_gb"]["stop"], free, functools.partial(cleanup_outcome, now), now))
+        reason = labelled(verdicts, data[STALL]["fired"] if STALL in data else [])[entry_id]
+        mine[0]["reason"] = reason
+    return None, (sends, logs, mine[0]["session"], list(verdicts).index(entry_id) + 1, reason)
+
+
+def mark_granted(data: dict, entry: dict, reason: str | None, live: Live, booked: dict | None) -> tuple[None, int, bool, dict | None]:
+    """Returns:
+        wait()'s result once entry is marked active on live and booked, the
+        grant stored in data.
+    """
+    concurrent = sum(e["status"] == "active" for e in data["entries"])
+    entry.update(status="active", granted=live.now, reason=reason, **{GRANTED_MEM: live.mem, GRANTED_CPU: live.cpu, FROZEN: booked})
+    data[GRANTED] = live.now
+    data.pop(STALL, None)
+    return None, concurrent, OVERRIDE in entry, booked
 
 
 def send(child: subprocess.Popen, signum: int) -> None:
@@ -281,13 +304,35 @@ def check_hold(args: argparse.Namespace, cfg: dict) -> None:
     if args.hotfix is not None and HOTFIX + args.hotfix not in rasci.load():
         fail(f"the register has no row {HOTFIX}{args.hotfix}")
 
-def cmd_hold(args: argparse.Namespace) -> int:
-    title = title_of(sys.argv[2:])
-    cfg = config()
-    check_hold(args, cfg)
-    here = workdir()
-    gates, out = gated(args, here)
-    names = aliases(here, args.command, os.getcwd())
+
+@dataclass(frozen=True)
+class Holder:
+    """Args:
+        args: the hold arguments.
+        cfg: the config at the hold's start.
+        here: the hold's workdir.
+        names: aliases() of the command.
+        gates: gated() of the hold: the gates module, None without --receipt.
+        out: the --log descriptor, None without --receipt.
+        caught: the signals caught before the command started.
+        running: the started command, once it runs; forward() sends to it.
+    """
+
+    args: argparse.Namespace
+    cfg: dict
+    here: str
+    names: tuple[str, ...]
+    gates: ModuleType | None
+    out: int | None
+    caught: list[int]
+    running: list[subprocess.Popen]
+
+
+def need_of(args: argparse.Namespace, cfg: dict, names: tuple[str, ...]) -> float:
+    """Returns:
+        --need-gb, else the need history learned for names, else
+        slot_need_gb of the kind; fail() exits on a negative one.
+    """
     signatures, kinds = learned(cfg, time.time())
     need = args.need_gb
     if need is None:
@@ -296,22 +341,146 @@ def cmd_hold(args: argparse.Namespace) -> int:
         need = cfg["slot_need_gb"][args.kind]
     if need < 0:
         fail("--need-gb must be 0 or more")
-    council = sibling("council")
-    session, _ = council.caller(args.session)
-    caught: list[int] = []
-    child: subprocess.Popen | None = None
+    return need
 
-    def forward(signum: int, _frame: object) -> None:
-        if child is None:
-            caught.append(signum)
-        else:
-            send(child, signum)
 
+def armed(forward: Callable[[int, object], None]) -> int:
+    """Returns:
+        The read end of the signal wakeup pipe, once every forwarded()
+        signal calls forward.
+    """
     wake, alarm = os.pipe()
     os.set_blocking(alarm, False)
     signal.set_wakeup_fd(alarm, warn_on_full_buffer=False)
     for signum in forwarded():
         signal.signal(signum, forward)
+    return wake
+
+
+def channels_of(out: int | None, entry_id: str) -> tuple[list[int | None], object, str | None]:
+    """Returns:
+        (the descriptors the command writes to, the copier of outlet() or
+        None, the job log's name while a copier writes it, else None); a log
+        no copier writes is dropped.
+    """
+    run, log = job_log(entry_id)
+    sinks = (stream_fd(sys.stdout), stream_fd(sys.stderr)) if out is None else (out, out)
+    given: list[int | None] = [out, out]
+    copier = None
+    try:
+        given[:], copier = outlet(sinks, log)
+    except OSError as error:
+        print(f"queue: the command writes to the caller itself, without a job log: {error.strerror}", file=sys.stderr, flush=True)
+    if log is None:
+        return given, copier, None
+    log.close()
+    if copier is None:
+        drop_log({LOG: run})
+        return given, copier, None
+    return given, copier, run
+
+
+def close_given(copier: object, given: list[int | None]) -> None:
+    if copier is not None:
+        for fd in set(given):
+            os.close(fd)
+
+
+def abandon(copier: object, given: list[int | None], logged: str | None) -> None:
+    if copier is not None:
+        close_given(copier, given)
+        flushed(copier)
+    if logged is not None:
+        drop_log({LOG: logged})
+
+
+def spawn(holder: Holder, lock_fd: int, given: list[int | None], copier: object, logged: str | None) -> subprocess.Popen | None:
+    """Returns:
+        The command started on given in a session of its own, keeping
+        lock_fd; None when it cannot start, its log dropped. The copier's
+        copies of given close either way.
+    """
+    command = holder.args.command
+    try:
+        return subprocess.Popen(command, start_new_session=True, pass_fds=(lock_fd,), stdout=given[0], stderr=given[1])
+    except OSError as error:
+        if logged is not None:
+            drop_log({LOG: logged})
+        print(f"queue: cannot start {command[0]}: {error.strerror}", file=sys.stderr)
+        return None
+    finally:
+        close_given(copier, given)
+
+
+def run_job(holder: Holder, entry: dict, grant: tuple[int, bool, dict | None], lock_fd: int) -> int:
+    """Args:
+        holder: the hold.
+        entry: its granted entry.
+        grant: (other active jobs at the grant, whether OVERRIDE started it,
+            the footprint the grant booked).
+        lock_fd: the hold's lock, which the command keeps.
+
+    Returns:
+        The command's exit code, 128+N for signal N, 2 when it cannot start.
+    """
+    cfg, caught = holder.cfg, holder.caught
+    samples = [measure(cfg)]
+    before = start_tree(holder.gates, holder.here)
+    start_time = time.time()
+    given, copier, logged = channels_of(holder.out, entry["id"])
+    if caught:
+        abandon(copier, given, logged)
+        return 128 + caught[0]
+    child = spawn(holder, lock_fd, given, copier, logged)
+    if child is None:
+        return 2
+    holder.running.append(child)
+    for signum in caught:
+        send(child, signum)
+    update(entry["id"], child=child.pid, child_start=identity(child.pid), **{LOG: logged})
+    code, hung = supervise(cfg, child, samples)
+    if copier is not None:
+        flushed(copier)
+    code = code if code >= 0 else 128 - code
+    concurrent, overridden, booked = grant
+    job = {**finished(entry, holder.names[0], hung, overridden, booked), "task": entry["task"], **({LOG: logged} if logged is not None else {})}
+    record(job, start_time, code, samples, concurrent)
+    keep_receipt(holder.gates, holder.args, holder.here, before, code)
+    return code
+
+
+def granted_run(holder: Holder, entry: dict, wake: int, lock_fd: int) -> int:
+    try:
+        code, concurrent, overridden, booked = wait(holder.cfg, entry["id"], holder.caught, wake)
+    except Stale:
+        hand_over(entry["id"])
+        raise
+    if code is not None:
+        return code
+    if holder.caught:
+        return 128 + holder.caught[0]
+    return run_job(holder, entry, (concurrent, overridden, booked), lock_fd)
+
+
+def cmd_hold(args: argparse.Namespace) -> int:
+    title = title_of(sys.argv[2:])
+    cfg = config()
+    check_hold(args, cfg)
+    here = workdir()
+    gates, out = gated(args, here)
+    names = aliases(here, args.command, os.getcwd())
+    need = need_of(args, cfg, names)
+    council = sibling("council")
+    session, _ = council.caller(args.session)
+    holder = Holder(args=args, cfg=cfg, here=here, names=names, gates=gates, out=out, caught=[], running=[])
+
+    def forward(signum: int, _frame: object) -> None:
+        if holder.running:
+            send(holder.running[0], signum)
+        else:
+            holder.caught.append(signum)
+
+    wake = armed(forward)
     with holding() as (tag, lock_fd):
         entry = enqueue({
             "kind": args.kind, "task": args.task, "need_gb": need, "hotfix": args.hotfix,
@@ -321,62 +490,6 @@ def cmd_hold(args: argparse.Namespace) -> int:
             "cmd": shlex.join(args.command), "title": title, ALIASES: list(names), CLAIMS: claims_of(here),
         })
         try:
-            try:
-                code, concurrent, overridden, booked = wait(cfg, entry["id"], caught, wake)
-            except Stale:
-                hand_over(entry["id"])
-                raise
-            if code is not None:
-                return code
-            if caught:
-                return 128 + caught[0]
-            samples = [measure(cfg)]
-            before = start_tree(gates, here)
-            start = time.time()
-            run, log = job_log(entry["id"])
-            sinks = (stream_fd(sys.stdout), stream_fd(sys.stderr)) if out is None else (out, out)
-            given: list[int | None] = [out, out]
-            copier = None
-            try:
-                given[:], copier = outlet(sinks, log)
-            except OSError as error:
-                print(f"queue: the command writes to the caller itself, without a job log: {error.strerror}", file=sys.stderr, flush=True)
-            if log is not None:
-                log.close()
-                if copier is None:
-                    drop_log({LOG: run})
-                    log = None
-            if caught:
-                if copier is not None:
-                    for fd in set(given):
-                        os.close(fd)
-                    flushed(copier)
-                if log is not None:
-                    drop_log({LOG: run})
-                return 128 + caught[0]
-            try:
-                child = subprocess.Popen(
-                    args.command, start_new_session=True, pass_fds=(lock_fd,), stdout=given[0], stderr=given[1]
-                )
-            except OSError as error:
-                if log is not None:
-                    drop_log({LOG: run})
-                print(f"queue: cannot start {args.command[0]}: {error.strerror}", file=sys.stderr)
-                return 2
-            finally:
-                if copier is not None:
-                    for fd in set(given):
-                        os.close(fd)
-            for signum in caught:
-                send(child, signum)
-            update(entry["id"], child=child.pid, child_start=identity(child.pid), **{LOG: run if log is not None else None})
-            code, hung = supervise(cfg, child, samples)
-            if copier is not None:
-                flushed(copier)
-            code = code if code >= 0 else 128 - code
-            job = {**finished(entry, names[0], hung, overridden, booked), "task": entry["task"], **({LOG: run} if log is not None else {})}
-            record(job, start, code, samples, concurrent)
-            keep_receipt(gates, args, here, before, code)
-            return code
+            return granted_run(holder, entry, wake, lock_fd)
         finally:
             leave(entry["id"])

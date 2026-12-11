@@ -29,7 +29,7 @@ class TestBackfill(Passes, unittest.TestCase):
         verdicts, drain, order = self.run_pass(queue({1, 2, 5}, [3, 4, 6, 7, 8]), free_gb=47.0, **rules)
         self.assertNotIn(None, verdicts.values())
         self.assertIsNone(drain, "47 GB free never holds 65 GB above the floor, so draining would only idle the host")
-        self.assertEqual(self.queue.stalled({"entries": queue({1, 2, 5}, [])}, order, verdicts, 15.0, 47.0, lambda: (False, []), NOW)[:2], ([], True))
+        self.assertEqual(self.queue.stalled({"entries": queue({1, 2, 5}, [])}, order, verdicts, self.queue.DiskState(15.0, 47.0, lambda: (False, []), NOW))[:2], ([], True))
         verdicts, drain, _ = self.run_pass(queue({1, 2, 5}, [3, 4, 6, 7, 8]), free_gb=85.0, **rules)
         self.assertEqual((verdicts["j3"], verdicts["j4"], drain), (None, None, None))
         verdicts, drain, _ = self.run_pass(queue({1, 2, 3, 4, 5}, [6, 7, 8]), free_gb=85.0, **rules)
@@ -149,8 +149,8 @@ class TestBackfill(Passes, unittest.TestCase):
         verdicts, _, order = self.run_pass([big, small], free_gb=64.0, floor=15.0)
         self.assertEqual(verdicts, {"j1": "50 GB would cut into the 15 GB floor", "j2": None})
         data = {"entries": [big, small], "granted_at": NOW}
-        self.assertEqual(self.queue.stalled(data, order, verdicts, 15.0, 64.0, idle, NOW)[:2], ([], True))
-        sends, clean, _ = self.queue.stalled(data, order, verdicts, 15.0, 64.0, idle, NOW + 60)
+        self.assertEqual(self.queue.stalled(data, order, verdicts, self.queue.DiskState(15.0, 64.0, idle, NOW))[:2], ([], True))
+        sends, clean, _ = self.queue.stalled(data, order, verdicts, self.queue.DiskState(15.0, 64.0, idle, NOW + 60))
         self.assertEqual(([label for label, _ in sends], clean), (["noticed that the head cannot fit"], False))
         self.assertIn("head j1 needs 50 GB, max reachable 49 GB", " ".join(word for _, words in sends for word in words))
         self.assertEqual(self.decide([big, later], free_gb=66.0, floor=15.0), {"j1": None, "j3": "waits in line behind j1"})
@@ -170,7 +170,7 @@ class TestBackfill(Passes, unittest.TestCase):
             with self.subTest(stage=stage):
                 verdicts, _, order = self.run_pass([head], free_gb=free, stage=stage, floor=15.0)
                 data = {"entries": [head], "granted_at": NOW - 60}
-                polls = [self.queue.stalled(data, order, verdicts, 15.0, free, idle, NOW + at) for at in (0, 20, 40)]
+                polls = [self.queue.stalled(data, order, verdicts, self.queue.DiskState(15.0, free, idle, NOW + at)) for at in (0, 20, 40)]
                 text = f"kvb-org-queue: head j1 needs 20 GB, max reachable {reach} GB after cleanup ({reason}); operator cleanup needed"
                 self.assertEqual(verdicts, {"j1": reason})
                 self.assertEqual(polls, [
@@ -182,7 +182,7 @@ class TestBackfill(Passes, unittest.TestCase):
         head, load = job(1, need_gb=70), "CPU 95 % busy reaches the limit 90 %"
         verdicts, _, order = self.run_pass([head], free_gb=80.0, floor=15.0, loaded={"j1": load})
         self.assertEqual(verdicts, {"j1": "70 GB would cut into the 15 GB floor"})
-        self.assertEqual(self.queue.stalled({"entries": [head], "granted_at": NOW}, order, verdicts, 15.0, 80.0, idle, NOW), ([], False, None))
+        self.assertEqual(self.queue.stalled({"entries": [head], "granted_at": NOW}, order, verdicts, self.queue.DiskState(15.0, 80.0, idle, NOW)), ([], False, None))
 
     def test_r3_p4_a_line_runs_by_enqueue_time_whatever_the_rank(self):
         load = "CPU 95 % busy reaches the limit 90 %"

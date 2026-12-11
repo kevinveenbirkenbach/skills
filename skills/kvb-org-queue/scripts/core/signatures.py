@@ -113,13 +113,21 @@ def runner_signature(words: list[str], argv: list[str], cwd: str | None) -> str 
     if named is None:
         return None
     if name == "unittest" and args[:1] == ["discover"]:
-        prefix = argv[: argv.index(words[0])] if words[0] in argv else []
-        files = watch.one_discovered(args[1:], watch.started_in(prefix, cwd))
+        files = discovered(words, argv, args, cwd)
     else:
-        files = bool(named) and all(name == "unittest" or watch.TEST_FILE.fullmatch(test) for test in named)
+        files = each_file(name, named)
     shape = f"{'unittest' if name == 'unittest' else 'pytest'} {'files' if files else 'paths'}={len(named)}"
     count = workers([*addopts(argv), *args]) if name in PYTEST else None
     return shape if count is None else f"{shape} workers={count}"
+
+
+def discovered(words: list[str], argv: list[str], args: list[str], cwd: str | None) -> object:
+    prefix = argv[: argv.index(words[0])] if words[0] in argv else []
+    return watch.one_discovered(args[1:], watch.started_in(prefix, cwd))
+
+
+def each_file(name: str, named: list[str]) -> object:
+    return bool(named) and all(name == "unittest" or watch.TEST_FILE.fullmatch(test) for test in named)
 
 
 def addopts(argv: list[str]) -> list[str]:

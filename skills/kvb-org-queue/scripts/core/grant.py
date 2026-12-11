@@ -1,29 +1,35 @@
 from __future__ import annotations
 
 from collections import Counter
+from dataclasses import dataclass
 
 from kvbq_common import HOUR, Outside
 from kvbq_reasons import (
+    Pass,
     alone_reason,
-    behind,
+    band_reason,
     blocking,
     disk_reason,
-    drained,
+    drain_ahead,
     fitted,
     floor_reason,
-    forced,
-    held_for,
+    holders,
     host_reason,
+    hotfix_ahead,
     last_slot,
     loaded_exclusive,
-    overridden,
     plus,
+    settle_reason,
     silent,
     slot_reason,
     takes,
     unstartable,
 )
 from kvbq_signatures import claims
+
+Reserve = tuple[dict[str, float], float, bool, str, str, str]
+Hold = tuple[dict[str, float], float, str, str, set[str]]
+Pool = tuple[dict[str, float], float]
 
 
 def priority(entry: dict, ranks: dict[str, int], agents: dict[str, int], now: float) -> tuple[tuple, list[str]]:
@@ -44,274 +50,334 @@ def priority(entry: dict, ranks: dict[str, int], agents: dict[str, int], now: fl
     return (not entry["hotfix"], rank - hours, agent, entry["seq"]), steps
 
 
-def ordered(waiting: list[dict], ranks: dict[str, int], agents: dict[str, int], now: float) -> list[dict]:
-    return sorted(waiting, key=lambda entry: priority(entry, ranks, agents, now)[0])
-
-
-def in_lines(order: list[dict]) -> list[dict]:
-    """Returns:
-        order with every entry moved behind each entry of order enqueued
-        before it that shares one of its claims (claims()), so a line runs
-        by enqueue time alone, whatever the rank; a hotfix moves behind
-        older hotfixes only.
-    """
-    held = {e["id"]: set(claims(e)) for e in order}
-    placed: dict[str, dict] = {}
-
-    def place(entry: dict) -> None:
-        if entry["id"] in placed:
-            return
-        for older in order:
-            earlier = (older["enqueued"], older["seq"]) < (entry["enqueued"], entry["seq"])
-            if earlier and held[older["id"]] & held[entry["id"]] and (older["hotfix"] or not entry["hotfix"]):
-                place(older)
-        placed[entry["id"]] = entry
-
-    for entry in order:
-        place(entry)
-    return list(placed.values())
-
-
-def band_reason(used: dict[str, float], share: dict[str, float], band: dict[str, dict[str, float]]) -> str | None:
+@dataclass
+class Ledger:
     """Args:
-        used: the load per resource in percent: measured, still to come and
-            granted earlier in the pass.
-        share: the job's footprint in percentage points.
-        band: {low, high} per resource (band()), with target per resource
-            when the AIMD target binds (aimed()).
-
-    Returns:
-        None when every resource lies below low and stays at or below
-        ceiling() with share added, else why not: `load <n> % <RESOURCE> >=
-        <low> % band`, else `would reach <n> % <RESOURCE> > <high> %`, or
-        `> target <t> %` while the target binds.
+        view: the evaluate() pass.
+        used: {ram, cpu}: the load with every grant of the pass added.
+        available: free GB less the need of the active and granted entries.
+        beside: used less the footprints of the active entries that are not
+            light, plus the light grants of the pass.
+        room: free GB less the need of the light active and granted entries.
+        counts: the active and granted entries per kind.
+        lines: {claim: the entry holding it}.
+        running: the ids of the active entries.
+        never: {waiting entry id: unstartable() of it}.
+        could: the waiting entries that could start with no queue job
+            running.
+        drain: the entry the pass drains for, else None.
+        steps: the trace, {entry id: the steps that decided it}.
+        verdicts: {entry id: None when granted, else why not}, in grant
+            order.
+        blocked: the blocked entries, in grant order.
+        able: the blocked entries not unstartable().
+        reserve: (footprint, need, apart, reason, id, kind) of the head, else
+            None.
+        machine: the entries that wait for the machine only.
+        holds: (footprint, need, id, kind, claims) per waiting entry of Main
+            that reserves like a head (held_for()).
     """
-    hot = [resource for resource in used if used[resource] >= band["low"][resource]]
-    if hot:
-        return ", ".join(f"load {used[r]:.0f} % {r.upper()} >= {band['low'][r]:g} % band" for r in hot)
-    limit = ceiling(band)
-    over = [resource for resource in used if used[resource] + share[resource] > limit[resource]]
-    if not over:
-        return None
-    named = {r: f"target {limit[r]:.1f}" if "target" in band else f"{limit[r]:g}" for r in over}
-    return ", ".join(f"would reach {used[r] + share[r]:.0f} % {r.upper()} > {named[r]} %" for r in over)
+
+    view: Pass
+    used: dict[str, float]
+    available: float
+    beside: dict[str, float]
+    room: float
+    counts: Counter
+    lines: dict[str, str]
+    running: set[str]
+    never: dict[str, str | None]
+    could: set[str]
+    drain: str | None
+    steps: dict[str, list[str]]
+    verdicts: dict[str, str | None]
+    blocked: list[dict]
+    able: list[dict]
+    reserve: Reserve | None
+    machine: set[str]
+    holds: list[Hold]
 
 
-def ceiling(band: dict[str, dict[str, float]]) -> dict[str, float]:
-    return band.get("target", band["high"])
-
-
-def settle_reason(settle: tuple[float, float | None] | None, now: float) -> str | None:
+@dataclass(frozen=True)
+class Turn:
     """Args:
-        settle: (the settle window in seconds, load_limits.sample_seconds;
-            epoch seconds of the last grant or None), None for no window.
-        now: epoch seconds.
+        entry: the waiting entry the pass reaches.
+        mine: its claims.
+        share: its footprint.
+        taken: the jobs active or granted before it.
+        lifted: its claims whose line holder can never start.
+        passed: the entries of its lines it passes.
+        owners: the entries holding a line it keeps.
+        lead: behind() of it.
+        alone: alone_reason() of it.
+        slot: slot_reason() of it.
+    """
+
+    entry: dict
+    mine: list[str]
+    share: dict[str, float]
+    taken: int
+    lifted: list[str]
+    passed: list[str]
+    owners: set[str]
+    lead: tuple[str, str] | None
+    alone: str | None
+    slot: str | None
+
+
+def opened(entries: list[dict], overrides: dict[str, str | None], order: list[dict], view: Pass,
+           steps: dict[str, list[str]]) -> Ledger:
+    """Args:
+        entries: the queue's entries, forced() ones active.
+        overrides: forced() of the pass.
+        order: the polling waiting entries in grant order.
+        view: the pass.
+        steps: the trace to fill.
 
     Returns:
-        `settles: the last grant was <n> s ago, one grant per <w> s` while
-        the window since the last grant is open, else None.
+        The Ledger before the first waiting entry.
     """
-    if settle is None or settle[1] is None:
-        return None
-    window, last = settle
-    waited = now - last
-    return f"settles: the last grant was {waited:.0f} s ago, one grant per {window:g} s" if 0 <= waited < window else None
-
-
-def evaluate(entries: list[dict], free_gb: float, floor: float, stage: str, memory: str, silenced: bool,
-             slot_limits: dict[str, int], footprints: dict[str, dict[str, float]], band: dict[str, dict[str, float]],
-             load: dict[str, float], ranks: dict[str, int], agents: dict[str, int], loaded: dict[str, str],
-             exclusive: set[str], light: set[str], drain: str | None,
-             now: float, *, trace: dict[str, list[str]] | None = None,
-             settle: tuple[float, float | None] | None = None) -> tuple[dict[str, str | None], str | None, list[dict]]:
-    """Decide every waiting entry in grant order, without disk or processes.
-
-    Args:
-      entries: the queue's entries, active and waiting.
-      free_gb: free disk in GB.
-      floor: GB every grant must leave free (thresholds_gb.stop).
-      stage: the watch disk stage: ok, warn, stop or critical.
-      memory: the watch memory stage: ok, warn or stop.
-      silenced: whether a radio-silence mayday holds.
-      slot_limits: {kind: max concurrent jobs}, the operator's hard caps of
-        the config (slot_limits); a kind missing there has no count cap.
-      footprints: {entry id: {ram, cpu}}, the learned share of every entry
-        (footprint(), an active one's as granted), in percentage points.
-      band: {low, high} per resource (band()), with the AIMD target per
-        resource when one binds (aimed()): while a queue job runs or was
-        granted in the pass, a job starts only while the load lies below
-        low on every resource and with its footprint added stays at or
-        below the target, else high (ceiling(), band_reason()); a job alone
-        always fits.
-      load: {ram, cpu}: the host load in percent the band starts from:
-        measured plus what young jobs and admits still add (live_load());
-        each grant of the pass, overridden ones first, adds its footprint.
-      ranks: {task: index in the register's ranking}; a task missing there
-        ranks after all of them.
-      agents: {agent name: index in the operator's agent order}; it breaks
-        ties of equal rank only, an entry whose holder is missing there after
-        all of them.
-      loaded: {entry id: why live CPU or RAM holds it back (load_reason())}
-        for the waiting entries the host load keeps out.
-      exclusive: kinds that run only beside light kinds (exclusive_kinds,
-        alone_reason()); they wait in grant order, in no line of their own.
-      light: kinds allowed beside an exclusive one (light_kinds).
-      drain: the entry the previous pass drained for (DRAIN), else None.
-      now: epoch seconds; each whole hour waited moves an entry one rank up.
-      trace: when given, filled with {waiting entry id: the steps that
-        decided it, in order}: its priority() steps, `drain head`,
-        `passes <id>: it waits for the machine` (or `<id> can never start,
-        <why>`) per entry it passes, then the
-        rule that blocked it, or `takes nothing <head> lacks`, the fit and
-        `backfilled past <id>` for a granted one.
-      settle: (window seconds, the last grant's epoch seconds or None):
-        while a queue job runs or was granted in the pass and the window
-        since the last grant is open, every entry that would start waits
-        with settle_reason(), so at most one grant lands per window; None
-        checks no window.
-
-    Returns:
-      ({entry id: None when granted, else the blocking reason, a Disk when
-      the disk stage or the floor alone blocks it} in grant order, the entry
-      the next pass drains for (drained()), the polling waiting entries in
-      grant order). A granted entry counts against the disk, band and
-      slots of the entries after it, whoever holds it. A blocked entry
-      reserves nothing, so a later entry that fits starts past it
-      (backfill), except the head: drain, or before it a blocked hotfix
-      that is the first blocked entry not unstartable() or an exclusive entry that only
-      running jobs of other kinds keep out (alone_reason()). Behind the
-      head every later entry, light ones too, starts only when it takes
-      nothing the head still lacks: the load plus the head's footprint
-      plus its own stays at or below the band's high, the disk after both
-      needs above floor, the last capped slot of its kind included
-      (takes(); beside a head that is
-      exclusive or waits for an exclusive job only light jobs count, the
-      load less the footprints of the other running jobs); one that takes
-      what the head lacks waits `reserved for <head>`, or `drained for
-      <head>` when the head cannot fit even with nothing backfilled (live
-      load holds it or its own footprint breaks the band); every
-      later one but light ones waits behind a
-      hotfix head, and behind any head whose kind is exclusive or that live
-      load holds while queue jobs run; light ones wait too while load the
-      queue causes holds a hotfix head. Behind an exclusive entry that only
-      load the queue causes holds, head or not, no later entry but a light
-      one starts (loaded_exclusive()): it would keep that entry out once the
-      load drops. An entry never passes an active,
-      granted or waiting entry enqueued before it that shares one of its
-      claims (claims(): worktree, compose stack, slot): those form its
-      line, which runs by enqueue time alone (in_lines()), never by rank,
-      except that a hotfix waits behind no older entry but a hotfix or an
-      active one, and a light entry passes a waiting one that is no hotfix
-      and waits only for the machine (its slot, alone_reason() or a hold
-      behind an entry of other claims), which then waits for that light run;
-      a head keeps its slot, so that delays it by one light run at most. A
-      granted entry holds its claims for the rest of the pass. A waiting
-      entry of the session Main that could start, whose line only runs,
-      waits for the machine or is the head, reserves like a head against the
-      later entries of other claims: its slot, its exclusive room and its
-      band room (held_for()).
-      An entry that could not start with no queue job running (its disk
-      need cuts into floor, its kind is capped at 0 slots, or load holds it that no
-      queue job causes: an Outside reason, or no queue job active) is no
-      head; one with an Outside reason holds no line either. A waiting
-      entry whose holder has not polled for CLAIM_SECONDS reserves nothing
-      and comes last. An entry passes a waiting entry of its line that never
-      could start (unstartable()) and takes its place in that line.
-      Before all of it every overridden entry the live guard, the host and
-      the disk let start is granted (forced()) and counts as active; an
-      overridden entry held back keeps its place, its reason the override's.
-    """
-    entries, overrides = forced(entries, free_gb, floor, stage, memory, silenced, loaded, now)
     active = [e for e in entries if e["status"] == "active"]
+    used, beside = loads(active, overrides, view)
+    lit = [e for e in active if e["kind"] in view.light]
+    never, could = startable(active, order, view)
+    return Ledger(
+        view=view, used=used, available=view.free_gb - sum(e["need_gb"] for e in active), beside=beside,
+        room=view.free_gb - sum(e["need_gb"] for e in lit), counts=Counter(e["kind"] for e in active),
+        lines=holders(active), running={e["id"] for e in active}, never=never, could=could,
+        drain=view.drain if view.drain in could else None, steps=steps, verdicts={}, blocked=[], able=[],
+        reserve=None, machine=set(), holds=[],
+    )
+
+
+def loads(active: list[dict], overrides: dict[str, str | None], view: Pass) -> tuple[dict[str, float], dict[str, float]]:
+    """Returns:
+        (used: view.load plus the footprints of the overridden active
+        entries, beside: used less the footprints of the active entries that
+        are not light, at least 0).
+    """
     started = [e for e in active if e["id"] in overrides]
-    used = {resource: load[resource] + sum(footprints[e["id"]][resource] for e in started) for resource in load}
-    available = free_gb - sum(e["need_gb"] for e in active)
-    lit = [e for e in active if e["kind"] in light]
-    beside = {
-        resource: max(0.0, used[resource] - sum(footprints[e["id"]][resource] for e in active if e["kind"] not in light))
-        for resource in load
-    }
-    room = free_gb - sum(e["need_gb"] for e in lit)
-    counts = Counter(e["kind"] for e in active)
-    lines = {claim: e["id"] for e in active for claim in claims(e)}
-    polling = [e for e in entries if e["status"] == "waiting" and not silent(e, now)]
-    order = in_lines(ordered(polling, ranks, agents, now))
-    never = {e["id"]: unstartable(e, free_gb, floor, slot_limits) for e in order}
+    heavy = [e for e in active if e["kind"] not in view.light]
+    used = {resource: view.load[resource] + sum(view.footprints[e["id"]][resource] for e in started) for resource in view.load}
+    beside = {resource: max(0.0, used[resource] - sum(view.footprints[e["id"]][resource] for e in heavy)) for resource in view.load}
+    return used, beside
+
+
+def startable(active: list[dict], order: list[dict], view: Pass) -> tuple[dict[str, str | None], set[str]]:
+    """Returns:
+        ({entry id of order: unstartable() of it}, the entries of order that
+        could start with no queue job running: startable, and no load holds
+        them that no queue job causes).
+    """
+    never = {e["id"]: unstartable(e, view.free_gb, view.floor, view.slot_limits) for e in order}
     could = {
         e["id"] for e in order if not never[e["id"]]
-        and not (e["id"] in loaded and (not active or isinstance(loaded[e["id"]], Outside)))
+        and not (e["id"] in view.loaded and (not active or isinstance(view.loaded[e["id"]], Outside)))
     }
-    drain = drain if drain in could else None
-    steps = {} if trace is None else trace
-    verdicts: dict[str, str | None] = {}
-    blocked: list[dict] = []
-    able: list[dict] = []
-    reserve: tuple[dict[str, float], float, bool, str, str, str] | None = None
-    machine: set[str] = set()
-    holds: list[tuple[dict[str, float], float, str, str, set[str]]] = []
-    running = {e["id"] for e in active}
-    for entry in order:
-        kind, need, share, mine = entry["kind"], entry["need_gb"], footprints[entry["id"]], claims(entry)
-        taken = sum(counts.values())
-        lifted = [c for c in mine if never.get(lines.get(c))]
-        passed = list(dict.fromkeys(lines[c] for c in mine if c in lifted or kind in light and lines.get(c) in machine))
-        kept = [c for c in mine if lines.get(c) not in passed]
-        owners = {lines[c] for c in kept if c in lines}
-        lined = bool(owners)
-        lead = behind(entry, kept, lines, able, reserve[4] if reserve else drain, exclusive, light, loaded)
-        alone, slot = alone_reason(kind, counts, exclusive, light), slot_reason(kind, slot_limits, counts)
-        reason = blocking(
-            lead and lead[0], disk_reason(stage, need),
-            host_reason(memory, silenced) or slot or alone or (band_reason(used, share, band) or settle_reason(settle, now) if taken else None),
-            None if available - need >= floor else floor_reason(need, floor), loaded.get(entry["id"]),
-        )
-        step = lead[1] if lead else reason
-        if reason is None and reserve is not None:
-            slotted = reserve[5] if kind == reserve[5] and last_slot(kind, slot_limits, counts) else None
-            short = takes(need, share, *((beside, room) if reserve[2] else (used, available)), floor, ceiling(band), reserve[:2], slotted)
-            reason = reserve[3] if short else None
-            step = f"{reserve[3]}: takes {short}" if short else f"takes nothing {reserve[4]} lacks"
-        pools = used, available, beside, room
-        why = None if reason is not None else next(((h[2], s) for h in holds if not h[4] & set(mine) and (
-            s := held_for(kind, need, share, h, counts, slot_limits, exclusive, light, pools, floor, ceiling(band)))), None)
-        if why:
-            reason, step = f"reserved for {why[0]}", f"reserved for {why[0]}: {why[1]}"
-        gate = None if reason is not None or kind in light else loaded_exclusive(able, verdicts, loaded, exclusive)
-        if gate:
-            reason, step = f"waits behind exclusive {gate}", f"exclusive {gate} blocked ahead: load holds it, {kind} beside it would keep it out"
-        for claim in () if isinstance(loaded.get(entry["id"]), Outside) else mine:
-            if reason is None or claim in lifted:
-                lines[claim] = entry["id"]
-            else:
-                lines.setdefault(claim, entry["id"])
-        mark = [
-            *priority(entry, ranks, agents, now)[1], *(["drain head"] if entry["id"] == drain else []),
-            *(f"passes {o}: {o} can never start, {never[o]}" if never.get(o) else f"passes {o}: it waits for the machine" for o in passed),
-        ]
-        if reason is None:
-            steps[entry["id"]] = [*mark, *fitted(step, used, share, need, available, blocked)]
-            used, available = plus(used, share), available - need
-            if kind in light:
-                beside, room = plus(beside, share), room - need
-            counts[kind] += 1
+    return never, could
+
+
+def judge(ledger: Ledger, entry: dict) -> None:
+    turn = turned(ledger, entry)
+    reason, step = beside_head(ledger, turn, *first_reason(ledger, turn))
+    reason, step = beside_holds(ledger, turn, reason, step)
+    reason, step = beside_exclusive(ledger, turn, reason, step)
+    claim(ledger, turn, reason)
+    mark = trail(ledger, turn)
+    if reason is None:
+        grant(ledger, turn, mark, step)
+    else:
+        withhold(ledger, turn, (mark, step), reason)
+    ledger.verdicts[entry["id"]] = reason
+
+
+def turned(ledger: Ledger, entry: dict) -> Turn:
+    mine = claims(entry)
+    lines = ledger.lines
+    lifted, passed = lifts(ledger, entry, mine)
+    kept = [c for c in mine if lines.get(c) not in passed]
+    return Turn(
+        entry=entry, mine=mine, share=ledger.view.footprints[entry["id"]], taken=sum(ledger.counts.values()),
+        lifted=lifted, passed=passed, owners={lines[c] for c in kept if c in lines}, lead=behind(ledger, entry, kept),
+        alone=alone_reason(entry["kind"], ledger.counts, ledger.view.exclusive, ledger.view.light),
+        slot=slot_reason(entry["kind"], ledger.view.slot_limits, ledger.counts),
+    )
+
+
+def lifts(ledger: Ledger, entry: dict, mine: list[str]) -> tuple[list[str], list[str]]:
+    """Returns:
+        (the claims of mine whose line holder can never start, the line
+        holders entry passes: those, and for a light entry the ones that
+        wait for the machine only).
+    """
+    lines = ledger.lines
+    lifted = [c for c in mine if ledger.never.get(lines.get(c))]
+    light = entry["kind"] in ledger.view.light
+    passed = list(dict.fromkeys(lines[c] for c in mine if c in lifted or light and lines.get(c) in ledger.machine))
+    return lifted, passed
+
+
+def behind(ledger: Ledger, entry: dict, kept: list[str]) -> tuple[str, str] | None:
+    """Returns:
+        (why an entry before it holds entry back, its trace step), else None:
+        hotfix_ahead(); an entry enqueued before it shares one of the claims
+        kept (lines maps a claim to the first entry holding it); or
+        drain_ahead() for the head's reserve, else the pass's drain.
+    """
+    lines = ledger.lines
+    ahead = [(c, lines[c]) for c in kept if c in lines]
+    line = (f"waits in line behind {ahead[0][1]}", f"line {ahead[0][0]} behind {ahead[0][1]}") if ahead else None
+    drain = ledger.reserve[4] if ledger.reserve else ledger.drain
+    return hotfix_ahead(entry, ledger.able, ledger.view) or line or drain_ahead(entry, ledger.able, drain, ledger.view)
+
+
+def first_reason(ledger: Ledger, turn: Turn) -> tuple[str | None, str | None]:
+    """Returns:
+        (blocking() of the turn's line, disk, host, slot, exclusive room,
+        band, settle window, floor and live load, the trace step: the
+        lead's when one leads, else that reason).
+    """
+    view, entry, lead = ledger.view, turn.entry, turn.lead
+    need = entry["need_gb"]
+    reason = blocking(
+        lead and lead[0], disk_reason(view.stage, need),
+        host_reason(view.memory, view.silenced) or turn.slot or turn.alone or (crowd_reason(ledger, turn) if turn.taken else None),
+        None if ledger.available - need >= view.floor else floor_reason(need, view.floor), view.loaded.get(entry["id"]),
+    )
+    return reason, lead[1] if lead else reason
+
+
+def crowd_reason(ledger: Ledger, turn: Turn) -> str | None:
+    view = ledger.view
+    return band_reason(ledger.used, turn.share, view.band) or settle_reason(view.settle, view.now)
+
+
+def short_of(ledger: Ledger, turn: Turn, held: Pool, kind: str, apart: bool) -> str | None:
+    """Returns:
+        takes() of the turn's entry beside held (footprint, need) of a job of
+        kind, its last capped slot of kind included; apart counts the light
+        jobs' beside and room instead of used and available.
+    """
+    own = turn.entry["kind"]
+    slotted = kind if own == kind and last_slot(own, ledger.view.slot_limits, ledger.counts) else None
+    pool = (ledger.beside, ledger.room) if apart else (ledger.used, ledger.available)
+    return takes((turn.entry["need_gb"], turn.share), pool, held, slotted, ledger.view)
+
+
+def beside_head(ledger: Ledger, turn: Turn, reason: str | None, step: str | None) -> tuple[str | None, str | None]:
+    reserve = ledger.reserve
+    if reason is not None or reserve is None:
+        return reason, step
+    short = short_of(ledger, turn, reserve[:2], reserve[5], reserve[2])
+    return (reserve[3] if short else None), (f"{reserve[3]}: takes {short}" if short else f"takes nothing {reserve[4]} lacks")
+
+
+def held_for(ledger: Ledger, turn: Turn, hold: Hold) -> str | None:
+    """Returns:
+        Why the turn's entry takes what hold (footprint, disk need, id, kind,
+        claims), a job whose line only runs or waits for the machine, lacks:
+        `<kind> is exclusive` when one of the two is exclusive and the other
+        not light, else `takes` what short_of() finds (the light jobs' pools
+        when hold's kind is exclusive); None when it takes nothing.
+    """
+    kind, held, view = turn.entry["kind"], hold[3], ledger.view
+    if held in view.exclusive and kind not in view.light or kind in view.exclusive and held not in view.light:
+        return f"{held if held in view.exclusive else kind} is exclusive"
+    short = short_of(ledger, turn, hold[:2], held, held in view.exclusive)
+    return f"takes {short}" if short else None
+
+
+def beside_holds(ledger: Ledger, turn: Turn, reason: str | None, step: str | None) -> tuple[str | None, str | None]:
+    if reason is not None:
+        return reason, step
+    mine = set(turn.mine)
+    why = next(((h[2], s) for h in ledger.holds if not h[4] & mine and (s := held_for(ledger, turn, h))), None)
+    return (f"reserved for {why[0]}", f"reserved for {why[0]}: {why[1]}") if why else (reason, step)
+
+
+def beside_exclusive(ledger: Ledger, turn: Turn, reason: str | None, step: str | None) -> tuple[str | None, str | None]:
+    kind, view = turn.entry["kind"], ledger.view
+    if reason is not None or kind in view.light:
+        return reason, step
+    gate = loaded_exclusive(ledger.able, ledger.verdicts, view.loaded, view.exclusive)
+    if gate:
+        return f"waits behind exclusive {gate}", f"exclusive {gate} blocked ahead: load holds it, {kind} beside it would keep it out"
+    return reason, step
+
+
+def claim(ledger: Ledger, turn: Turn, reason: str | None) -> None:
+    entry_id = turn.entry["id"]
+    if isinstance(ledger.view.loaded.get(entry_id), Outside):
+        return
+    for c in turn.mine:
+        if reason is None or c in turn.lifted:
+            ledger.lines[c] = entry_id
         else:
-            steps[entry["id"]] = [*mark, str(step)]
-            blocked.append(entry)
-            able += [] if never[entry["id"]] else [entry]
-            first = entry["hotfix"] and able == [entry] or kind in exclusive and reason == alone
-            if reserve is None and (entry["id"] == drain or entry["id"] in could and first):
-                apart = kind in exclusive or reason == alone
-                crowded = entry["id"] in loaded or bool(taken) and band_reason(beside if apart else used, share, band) is not None
-                held = f"waits behind hotfix {entry['id']}" if entry["hotfix"] else f"{'drained' if crowded else 'reserved'} for {entry['id']}"
-                reserve = share, need, apart, held, entry["id"], kind
-            if not entry["hotfix"] and not lined and (lead or reason in (alone, slot)):
-                machine.add(entry["id"])
-            settled = running | machine | {i for i, v in verdicts.items() if v is None} | {reserve[4] if reserve else None}
-            if lined and entry["name"] == "Main" and entry["id"] in could and entry["id"] != (reserve and reserve[4]) and owners <= settled:
-                holds.append((share, need, entry["id"], kind, set(mine)))
-        verdicts[entry["id"]] = reason
+            ledger.lines.setdefault(c, entry_id)
+
+
+def trail(ledger: Ledger, turn: Turn) -> list[str]:
+    entry, never, view = turn.entry, ledger.never, ledger.view
+    return [
+        *priority(entry, view.ranks, view.agents, view.now)[1], *(["drain head"] if entry["id"] == ledger.drain else []),
+        *(f"passes {o}: {o} can never start, {never[o]}" if never.get(o) else f"passes {o}: it waits for the machine" for o in turn.passed),
+    ]
+
+
+def grant(ledger: Ledger, turn: Turn, mark: list[str], step: str | None) -> None:
+    entry, share = turn.entry, turn.share
+    need = entry["need_gb"]
+    ledger.steps[entry["id"]] = [*mark, *fitted(step, (ledger.used, ledger.available), share, need, ledger.blocked)]
+    ledger.used, ledger.available = plus(ledger.used, share), ledger.available - need
+    if entry["kind"] in ledger.view.light:
+        ledger.beside, ledger.room = plus(ledger.beside, share), ledger.room - need
+    ledger.counts[entry["kind"]] += 1
+
+
+def withhold(ledger: Ledger, turn: Turn, traced: tuple[list[str], str | None], reason: str) -> None:
+    """Args:
+        ledger: the pass so far.
+        turn: the blocked entry's turn.
+        traced: (its priority and passing steps, the step that blocked it).
+        reason: why it waits.
+    """
+    entry = turn.entry
+    ledger.steps[entry["id"]] = [*traced[0], str(traced[1])]
+    ledger.blocked.append(entry)
+    ledger.able += [] if ledger.never[entry["id"]] else [entry]
+    if ledger.reserve is None and heads(ledger, turn, reason):
+        ledger.reserve = reserve_of(ledger, turn, reason)
+    if not entry["hotfix"] and not turn.owners and (turn.lead or reason in (turn.alone, turn.slot)):
+        ledger.machine.add(entry["id"])
+    if main_holds(ledger, turn):
+        ledger.holds.append((turn.share, entry["need_gb"], entry["id"], entry["kind"], set(turn.mine)))
+
+
+def heads(ledger: Ledger, turn: Turn, reason: str) -> bool:
+    entry = turn.entry
+    first = entry["hotfix"] and ledger.able == [entry] or entry["kind"] in ledger.view.exclusive and reason == turn.alone
+    return entry["id"] == ledger.drain or entry["id"] in ledger.could and bool(first)
+
+
+def reserve_of(ledger: Ledger, turn: Turn, reason: str) -> Reserve:
+    entry, view = turn.entry, ledger.view
+    apart = entry["kind"] in view.exclusive or reason == turn.alone
+    pool = ledger.beside if apart else ledger.used
+    crowded = entry["id"] in view.loaded or bool(turn.taken) and band_reason(pool, turn.share, view.band) is not None
+    held = f"waits behind hotfix {entry['id']}" if entry["hotfix"] else f"{'drained' if crowded else 'reserved'} for {entry['id']}"
+    return turn.share, entry["need_gb"], apart, held, entry["id"], entry["kind"]
+
+
+def main_holds(ledger: Ledger, turn: Turn) -> bool:
+    entry, reserve = turn.entry, ledger.reserve
+    settled = ledger.running | ledger.machine | {i for i, v in ledger.verdicts.items() if v is None} | {reserve[4] if reserve else None}
+    return (bool(turn.owners) and entry["name"] == "Main" and entry["id"] in ledger.could
+            and entry["id"] != (reserve and reserve[4]) and turn.owners <= settled)
+
+
+def unpolled(ledger: Ledger, entries: list[dict]) -> None:
+    now = ledger.view.now
     for entry in entries:
         if entry["status"] == "waiting" and silent(entry, now):
-            verdicts[entry["id"]] = f"no poll for {now - entry['polled']:.0f} s; reserves nothing until it polls again"
-            steps[entry["id"]] = [verdicts[entry["id"]]]
-    return overridden(verdicts, overrides, steps), drained(order, verdicts, drain, could, now), order
+            ledger.verdicts[entry["id"]] = f"no poll for {now - entry['polled']:.0f} s; reserves nothing until it polls again"
+            ledger.steps[entry["id"]] = [ledger.verdicts[entry["id"]]]

@@ -16,14 +16,17 @@ from kvb_org_queue.support import GATES, QUEUE, Commands, _load, history_row, st
 
 
 class TestHoldList(Commands, unittest.TestCase):
+    def listed(self) -> list[str]:
+        listing = self.run_queue("list")
+        self.assertEqual(listing.returncode, 0, listing.stderr)
+        return listing.stdout.splitlines()
+
     def test_a_blocked_hold_reports_once_shows_in_list_and_leaves_on_sigterm(self):
         self.cfg["slot_limits"]["deploy"] = 0
         self.write_config()
         hold, err = self.blocked_hold("true")
-        listing = self.run_queue("list")
-        self.assertEqual(listing.returncode, 0, listing.stderr)
         row = ["1", "deploy-1", "waiting", "deploy", "work/a", "0", "0", "0", str(self.base), "all 0 deploy slots taken"]
-        self.assertEqual(listing.stdout.splitlines()[1], "\t".join(row))
+        self.assertEqual(self.listed()[1], "\t".join(row))
         hold.send_signal(signal.SIGTERM)
         self.assertEqual(hold.wait(timeout=30), 128 + signal.SIGTERM)
         self.assertEqual(
@@ -77,6 +80,14 @@ class TestHoldList(Commands, unittest.TestCase):
         self.assertEqual((absent.returncode, absent.stderr), (0, ""))
         self.assertTrue(ran.exists())
 
+    def test_a_missing_sibling_script_is_other_code_not_pre_split(self):
+        skills = self.install_host_skills().parents[2]
+        (skills / "kvb-org-rasci" / "scripts" / "rasci.py").unlink()
+        _load(QUEUE)
+        common = sys.modules["kvbq_common"]
+        self.assertRegex(common.code_of(skills), r"^[0-9a-f]{12}$")
+        self.assertNotEqual(common.code_of(skills), common.CODE)
+
     def test_r4_a_restart_onto_the_installed_code_keeps_the_entry_its_place_and_its_enqueue_time(self):
         host = self.install_host_skills()
         host.write_text(host.read_text(encoding="utf-8") + "\n", encoding="utf-8")
@@ -94,8 +105,8 @@ class TestHoldList(Commands, unittest.TestCase):
         me, mine = os.getpid(), queue.identity(os.getpid())
         self.install_host_skills()
         self.write_store([
-            {**stored(1, "waiting", me, mine, None, None), "code": queue.CODE},
-            stored(2, "waiting", me, mine, None, None),
+            {**stored(1, "waiting", (me, mine), (None, None)), "code": queue.CODE},
+            stored(2, "waiting", (me, mine), (None, None)),
         ])
         reasons = [line.split("\t")[-1] for line in self.run_queue("list").stdout.splitlines()[1:]]
         self.assertEqual(reasons[0], "granted on its next poll")
@@ -108,7 +119,7 @@ class TestHoldList(Commands, unittest.TestCase):
         self.write_config()
 
         def entry(seq: int, status: str, **fields: object) -> dict:
-            return {**stored(seq, status, me, mine, me if status == "active" else None, mine if status == "active" else None),
+            return {**stored(seq, status, (me, mine), (me, mine) if status == "active" else (None, None)),
                     "code": queue.CODE, **fields}
 
         (self.root / "queue.json").write_text(json.dumps({"seq": 4, "entries": [
@@ -117,9 +128,7 @@ class TestHoldList(Commands, unittest.TestCase):
             entry(3, "waiting", workdir="/x"),
             entry(4, "active", kind="deploy", workdir="/y", reason="backfilled", footprint={"ram": 0, "cpu": 0}),
         ], "stall": {"grant": 0, "since": 0, "fired": ["post"], "cleaned": False}}), encoding="utf-8")
-        listing = self.run_queue("list")
-        self.assertEqual(listing.returncode, 0, listing.stderr)
-        self.assertEqual({line.split("\t")[1]: line.split("\t")[-1] for line in listing.stdout.splitlines()[1:]}, {
+        self.assertEqual({line.split("\t")[1]: line.split("\t")[-1] for line in self.listed()[1:]}, {
             "test-4": "backfilled", "deploy-1": "escalated post: all 1 deploy slots taken",
             "test-2": "waits in line behind deploy-1", "test-3": "backfilled",
         })
@@ -135,7 +144,7 @@ class TestHoldList(Commands, unittest.TestCase):
         now = time.time()
 
         def entry(seq: int, status: str, **fields: object) -> dict:
-            return {**stored(seq, status, me, mine, me if status == "active" else None, mine if status == "active" else None),
+            return {**stored(seq, status, (me, mine), (me, mine) if status == "active" else (None, None)),
                     "code": queue.CODE, "enqueued": now - 120, **fields}
 
         polled = ["unranked", "arrival 2", "line /core behind deploy-1"]
@@ -175,7 +184,7 @@ class TestHoldList(Commands, unittest.TestCase):
         self.addCleanup(holder.stdout.close)
         self.assertEqual(holder.stdout.readline().strip(), "locked")
         now = time.time()
-        head = {**stored(1, "waiting", 1, "1", None, None), "id": "deploy-1", "kind": "deploy", "lock": "5-6",
+        head = {**stored(1, "waiting", (1, "1"), (None, None)), "id": "deploy-1", "kind": "deploy", "lock": "5-6",
                 "workdir": "/core", "enqueued": now - 40 * 60, "polled": now}
         (self.root / "queue.json").write_text(json.dumps({"seq": 1, "entries": [head], "granted_at": now - 31 * 60}),
                                               encoding="utf-8")
@@ -242,18 +251,16 @@ class TestHoldList(Commands, unittest.TestCase):
         gone.wait()
         me, mine = os.getpid(), queue.identity(os.getpid())
         self.write_store([
-            stored(1, "waiting", gone.pid, "1", None, None),
-            stored(2, "waiting", me, "0", None, None),
-            stored(3, "active", gone.pid, "1", gone.pid, "1"),
-            stored(4, "active", gone.pid, "1", me, mine),
-            stored(5, "waiting", me, mine, None, None),
+            stored(1, "waiting", (gone.pid, "1"), (None, None)),
+            stored(2, "waiting", (me, "0"), (None, None)),
+            stored(3, "active", (gone.pid, "1"), (gone.pid, "1")),
+            stored(4, "active", (gone.pid, "1"), (me, mine)),
+            stored(5, "waiting", (me, mine), (None, None)),
         ])
-        listing = self.run_queue("list")
-        self.assertEqual(listing.returncode, 0, listing.stderr)
+        lines = self.listed()
         self.assertEqual([e["id"] for e in self.entries()], ["test-4", "test-5"])
         self.assertEqual(
-            [line.split("\t")[:3] for line in listing.stdout.splitlines()[1:]],
-            [["run", "test-4", "active"], ["1", "test-5", "waiting"]],
+            [line.split("\t")[:3] for line in lines[1:]], [["run", "test-4", "active"], ["1", "test-5", "waiting"]]
         )
 
     def test_list_keeps_a_lock_holder_whose_pid_another_namespace_hides(self):
@@ -276,13 +283,12 @@ class TestHoldList(Commands, unittest.TestCase):
         outside = self.root / "outside.lock"
         outside.write_text("", encoding="utf-8")
         self.write_store([
-            {**stored(1, "waiting", gone.pid, "1", None, None), "lock": "5-6"},
-            {**stored(2, "waiting", gone.pid, "1", None, None), "lock": "1-2"},
-            {**stored(3, "active", gone.pid, "1", gone.pid, "1"), "lock": "3-4"},
-            {**stored(4, "waiting", gone.pid, "1", None, None), "lock": "../outside"},
+            {**stored(1, "waiting", (gone.pid, "1"), (None, None)), "lock": "5-6"},
+            {**stored(2, "waiting", (gone.pid, "1"), (None, None)), "lock": "1-2"},
+            {**stored(3, "active", (gone.pid, "1"), (gone.pid, "1")), "lock": "3-4"},
+            {**stored(4, "waiting", (gone.pid, "1"), (None, None)), "lock": "../outside"},
         ])
-        listing = self.run_queue("list")
-        self.assertEqual(listing.returncode, 0, listing.stderr)
+        self.listed()
         self.assertEqual([e["id"] for e in self.entries()], ["test-1"])
         self.assertFalse((holds / "1-2.lock").exists())
         self.assertTrue(outside.exists())
@@ -363,9 +369,7 @@ class TestHoldList(Commands, unittest.TestCase):
         self.write_history(self.history_file, rows[:3])
         self.write_history(self.kept, [{**rows[0], "disk_gb": 100}, *rows[3:]])
         hold, _ = self.blocked_hold("true")
-        listing = self.run_queue("list")
-        self.assertEqual(listing.returncode, 0, listing.stderr)
-        self.assertEqual(listing.stdout.splitlines()[1].split("\t")[5], "9")
+        self.assertEqual(self.listed()[1].split("\t")[5], "9")
         hold.send_signal(signal.SIGTERM)
         self.assertEqual(hold.wait(timeout=30), 128 + signal.SIGTERM)
 
@@ -378,15 +382,13 @@ class TestHoldList(Commands, unittest.TestCase):
         )
         deploy = {"cmd": "make compose-deploy apps=x", "workdir": "/w"}
         self.write_store([
-            {**stored(1, "active", me, mine, me, mine), **deploy, "granted": now - 240},
-            {**stored(2, "waiting", me, mine, None, None), **deploy},
-            {**stored(3, "waiting", me, mine, None, None), **deploy},
-            stored(4, "waiting", me, mine, None, None),
-            stored(5, "waiting", me, mine, None, None),
+            {**stored(1, "active", (me, mine), (me, mine)), **deploy, "granted": now - 240},
+            {**stored(2, "waiting", (me, mine), (None, None)), **deploy},
+            {**stored(3, "waiting", (me, mine), (None, None)), **deploy},
+            stored(4, "waiting", (me, mine), (None, None)),
+            stored(5, "waiting", (me, mine), (None, None)),
         ])
-        listing = self.run_queue("list")
-        self.assertEqual(listing.returncode, 0, listing.stderr)
-        self.assertEqual([line.split("\t")[7] for line in listing.stdout.splitlines()], [
+        self.assertEqual([line.split("\t")[7] for line in self.listed()], [
             "eta_min", "6", "6", "16", "26", "-",
         ])
 

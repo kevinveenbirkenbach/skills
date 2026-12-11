@@ -36,7 +36,7 @@ from kvbq_common import (
     standstill,
     watch,
 )
-from kvbq_decision import decide, labelled, stored_target
+from kvbq_decision import Poll, decide, labelled, stored_target
 from kvbq_reasons import silent
 from kvbq_signatures import aliases_of, key_of
 from kvbq_store import prune, store
@@ -52,16 +52,39 @@ def cmd_list(args: argparse.Namespace) -> int:
     with store() as data:
         data["entries"] = prune(data["entries"])
         entries = list(data["entries"])
-        verdicts, _, _ = decide(cfg, entries, free, now, signatures, kinds, {}, None, data.get(DRAIN), trace=steps,
-                                target=aim, memory=None, granted=data.get(GRANTED))
+        poll = Poll(free_gb=free, now=now, signatures=signatures, kinds=kinds, loaded={}, load=None, drain=data.get(DRAIN),
+                    target=aim, memory=None, granted=data.get(GRANTED))
+        verdicts, _, _ = decide(cfg, entries, poll, trace=steps)
         verdicts = labelled(verdicts, (data.get(STALL) or {}).get("fired", []))
-    by_id = {e["id"]: e for e in entries}
-    running = [(key_of(e), e["granted"]) for e in entries if e["status"] == "active"]
-    rows = [
+    rows = active_rows(entries, signatures, now) + waiting_rows(entries, verdicts, steps, signatures, now)
+    host = code_of(HOST_SKILLS) or CODE
+    rows = [(position, e, eta, stamped(e, reason, host), trace) for position, e, eta, reason, trace in rows]
+    if args.json:
+        rasci = sibling("rasci")
+        print(json.dumps(listed(rows, rasci.merged(False), rasci.wsjf, now), indent=1))
+        return 0
+    print_rows(rows, targets(cfg, aim), now)
+    return 0
+
+
+def active_rows(entries: list[dict], signatures: dict[tuple[str, str], dict], now: float) -> list[tuple]:
+    return [
         (None, e, history.eta(signatures, [(key_of(e), e["granted"])], [], now), suspected(e, e.get("reason"), signatures, now) or "-",
          e.get("trace", []))
         for e in entries if e["status"] == "active"
     ]
+
+
+def waiting_rows(entries: list[dict], verdicts: dict[str, str | None], steps: dict[str, list[str]],
+                 signatures: dict[tuple[str, str], dict], now: float) -> list[tuple]:
+    """Returns:
+        (position, entry, ETA minutes or None, reason, trace) per entry of
+        verdicts in its order: the reason and trace the holder saw at its
+        last poll, while it polls, else the pass's.
+    """
+    by_id = {e["id"]: e for e in entries}
+    running = [(key_of(e), e["granted"]) for e in entries if e["status"] == "active"]
+    rows = []
     ahead: list[tuple[str, str]] = []
     for n, (entry_id, reason) in enumerate(verdicts.items(), 1):
         e = by_id[entry_id]
@@ -69,20 +92,17 @@ def cmd_list(args: argparse.Namespace) -> int:
         rows.append((n, e, history.eta(signatures, running, ahead, now), (e["reason"] if own else reason) or "granted on its next poll",
                      e.get("trace", steps[entry_id]) if own else steps[entry_id]))
         ahead.append(key_of(e))
-    host = code_of(HOST_SKILLS) or CODE
-    rows = [(position, e, eta, stamped(e, reason, host), trace) for position, e, eta, reason, trace in rows]
-    if args.json:
-        rasci = sibling("rasci")
-        print(json.dumps(listed(rows, rasci.merged(False), rasci.wsjf, now), indent=1))
-        return 0
-    print(f"position\tid\tstatus\tkind\ttask\tneed_gb\twaited_min\teta_min\tworkdir\treason ({targets(cfg, aim)})")
+    return rows
+
+
+def print_rows(rows: list[tuple], header: str, now: float) -> None:
+    print(f"position\tid\tstatus\tkind\ttask\tneed_gb\twaited_min\teta_min\tworkdir\treason ({header})")
     for position, e, eta, reason, _ in rows:
         waited = ((e["granted"] or now) - e["enqueued"]) / 60
         print(tab_line(
             ["run" if position is None else position, e["id"], e["status"], e["kind"], e["task"], f"{e['need_gb']:g}", f"{waited:.0f}",
              "-" if eta is None else f"{eta:.0f}", e["workdir"], reason]
         ))
-    return 0
 
 
 def targets(cfg: dict, aim: dict[str, float]) -> str:

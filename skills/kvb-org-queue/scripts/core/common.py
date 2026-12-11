@@ -146,16 +146,29 @@ KIND_SETTINGS = (SLOT_LIMITS, history.RAM_CAP)
 LEARNED: dict[str, tuple[dict, dict]] = {}
 
 
-def code_of(root: Path) -> str | None:
+def code_bytes(root: Path, name: Path) -> bytes:
     """Returns:
-        The short hash of the queue code under root; PRE_SPLIT when root
-        holds a queue.py but not every module of CODE_FILES (an install from
-        before the split into core/), None when it holds no queue.py.
+        The bytes of root / name, else a marker naming the unreadable name.
     """
     try:
-        return hashlib.sha256(b"".join((root / name).read_bytes() for name in CODE_FILES)).hexdigest()[:12]
+        return (root / name).read_bytes()
     except OSError:
-        return PRE_SPLIT if (root / CODE_FILES[0]).is_file() else None
+        return b"\0unreadable\0" + bytes(name)
+
+
+def code_of(root: Path) -> str | None:
+    """Returns:
+        The short hash of the queue code under root, an unreadable module of
+        CODE_FILES hashed as its marker of code_bytes(); PRE_SPLIT when root
+        holds a queue.py without core/ (an install from before the split),
+        None when it holds no queue.py.
+    """
+    script = root / CODE_FILES[0]
+    if not script.is_file():
+        return None
+    if not (script.parent / "core").is_dir():
+        return PRE_SPLIT
+    return hashlib.sha256(b"".join(code_bytes(root, name) for name in CODE_FILES)).hexdigest()[:12]
 
 
 CODE = code_of(SKILLS)

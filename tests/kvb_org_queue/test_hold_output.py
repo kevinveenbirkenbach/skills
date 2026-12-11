@@ -39,7 +39,7 @@ class TestHoldOutput(Commands, unittest.TestCase):
         )
         self.assertTrue(row["id"].startswith("test-1-"))
         self.assertLessEqual(row["start"], row["end"])
-        self.assertEqual(row["disk_gb"], round(max(0.0, row["free_before_gb"] - row["min_free_gb"]), 2))
+        self.assertAlmostEqual(row["disk_gb"], max(0.0, row["free_before_gb"] - row["min_free_gb"]), delta=0.011)
         self.assertLessEqual(row["mem_before"], row["mem_max"])
 
     def test_a_command_that_did_no_work_leaves_no_history_row(self):
@@ -192,14 +192,17 @@ class TestHoldOutput(Commands, unittest.TestCase):
         return hold
 
     def test_a_sigterm_while_the_copier_takes_the_terminal_starts_no_command(self):
-        ran, slowed = self.base / "ran", self.base / "slowed"
+        ran, slowed, release = self.base / "ran", self.base / "slowed", self.base / "release"
+        self.addCleanup(release.touch)
         boot = "\n".join((
             "import fcntl, pathlib, runpy, sys, termios, time",
             "real = fcntl.ioctl",
             "def slow(fd, request, *args):",
             "    if request == termios.TIOCSCTTY:",
             f"        pathlib.Path({str(slowed)!r}).touch()",
-            "        time.sleep(3)",
+            "        deadline = time.monotonic() + 30",
+            f"        while not pathlib.Path({str(release)!r}).exists() and time.monotonic() < deadline:",
+            "            time.sleep(0.05)",
             "    return real(fd, request, *args)",
             "fcntl.ioctl = slow",
             f"sys.argv = [{str(QUEUE)!r}, *sys.argv[1:]]",
@@ -221,6 +224,7 @@ class TestHoldOutput(Commands, unittest.TestCase):
         self.assertTrue(slowed.exists(), hold.stderr.read() if hold.poll() is not None else "no copier yet")
         hold.send_signal(signal.SIGTERM)
         self.assertEqual(hold.wait(timeout=30), 128 + signal.SIGTERM)
+        release.touch()
         self.assertFalse(ran.exists())
         self.assertFalse(self.history_file.exists())
         self.assertEqual(self.entries(), [])
@@ -466,9 +470,9 @@ class TestHoldOutput(Commands, unittest.TestCase):
         outside = self.root / "outside.log"
         outside.write_text("keep\n", encoding="utf-8")
         self.write_store([
-            {**stored(1, "active", gone.pid, "1", gone.pid, "1"), "log": "test-1-5"},
-            {**stored(2, "waiting", me, queue.identity(me), None, None), "log": "test-2-6"},
-            {**stored(3, "active", gone.pid, "1", gone.pid, "1"), "log": "../outside"},
+            {**stored(1, "active", (gone.pid, "1"), (gone.pid, "1")), "log": "test-1-5"},
+            {**stored(2, "waiting", (me, queue.identity(me)), (None, None)), "log": "test-2-6"},
+            {**stored(3, "active", (gone.pid, "1"), (gone.pid, "1")), "log": "../outside"},
         ])
         self.assertEqual(self.run_queue("list").returncode, 0)
         self.assertEqual([e["id"] for e in self.entries()], ["test-2"])

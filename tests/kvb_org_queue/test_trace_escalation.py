@@ -266,12 +266,12 @@ class TestEscalation(unittest.TestCase):
         for minute in range(130):
             head = job(1 if minute < 50 else 2, kind="deploy", enqueued=NOW if minute < 50 else NOW + 50 * 60)
             data["entries"] = [head]
-            sends, _, _ = self.queue.stalled(data, [head], {head["id"]: "all 1 deploy slots taken"}, 15.0, 100.0, idle, NOW + minute * 60)
+            sends, _, _ = self.queue.stalled(data, [head], {head["id"]: "all 1 deploy slots taken"}, self.queue.DiskState(15.0, 100.0, idle, NOW + minute * 60))
             fired.update((label, minute) for label, _ in sends)
         self.assertEqual(fired, {"escalated post": 30, "escalated call": 60, "escalated security": 120})
         late = job(3, kind="deploy", enqueued=NOW + 10 * HOUR)
         data["entries"] = [late]
-        self.assertEqual(self.queue.stalled(data, [late], {"j3": "all 1 deploy slots taken"}, 15.0, 100.0, idle, NOW + 10 * HOUR + 60)[0], [])
+        self.assertEqual(self.queue.stalled(data, [late], {"j3": "all 1 deploy slots taken"}, self.queue.DiskState(15.0, 100.0, idle, NOW + 10 * HOUR + 60))[0], [])
 
     def test_r4_a_head_that_never_fits_gets_one_cleanup_and_one_notice_whatever_starts_beside_it(self):
         head = job(1, kind="test", need_gb=60, enqueued=NOW - 600)
@@ -279,7 +279,7 @@ class TestEscalation(unittest.TestCase):
         for cycle in range(3):
             for _ in range(3):
                 sends, clean, _ = self.queue.stalled(data, [head], {"j1": self.queue.Disk("60 GB would cut into the 15 GB floor")},
-                                                     15.0, 40.0, idle, now)
+                                                     self.queue.DiskState(15.0, 40.0, idle, now))
                 cleanups += clean
                 notices += [label for label, _ in sends if label.startswith("noticed")]
                 now += 20
@@ -289,7 +289,7 @@ class TestEscalation(unittest.TestCase):
         self.assertEqual((cleanups, notices), (1, ["noticed that the head cannot fit"]))
         other = job(2, kind="test", need_gb=60)
         self.assertTrue(self.queue.stalled(data, [other], {"j2": self.queue.Disk("60 GB would cut into the 15 GB floor")},
-                                           15.0, 40.0, idle, now)[1])
+                                           self.queue.DiskState(15.0, 40.0, idle, now))[1])
 
     def test_the_cleanup_runs_once_per_head_when_disk_alone_blocks_it(self):
         state, clean = self.queue.cleanup_due({}, "j1", True, NOW)
@@ -307,15 +307,16 @@ class TestEscalation(unittest.TestCase):
         notice = ("noticed that the head cannot fit", ["post", (
             f"kvb-org-queue: head j1926 needs 65 GB, max reachable 32 GB after cleanup ({verdicts['j1926']}); operator cleanup needed"
         ), "--to", "Main"])
-        self.assertEqual(self.queue.stalled(data, order, verdicts, 15.0, 47.0, idle, NOW),
+        self.assertEqual(self.queue.stalled(data, order, verdicts, self.queue.DiskState(15.0, 47.0, idle, NOW)),
                          ([("escalated post", ["post", text, "--to", "Main"])], True, None))
-        self.assertEqual(self.queue.stalled(data, order, verdicts, 15.0, 47.0, idle, NOW + 60),
+        self.assertEqual(self.queue.stalled(data, order, verdicts, self.queue.DiskState(15.0, 47.0, idle, NOW + 60)),
                          ([notice], False, "low-risk cleanup ended without a report"))
-        self.assertEqual(self.queue.stalled(data, order, verdicts, 15.0, 47.0, idle, NOW + 120), ([], False, None))
+        self.assertEqual(self.queue.stalled(data, order, verdicts, self.queue.DiskState(15.0, 47.0, idle, NOW + 120)), ([], False, None))
         hotfix = {"entries": [head, job(3, status="active", hotfix="main-red", granted=NOW - 9 * HOUR)], "granted_at": NOW - 9 * HOUR}
-        self.assertEqual(self.queue.stalled(hotfix, order, verdicts, 15.0, 100.0, idle, NOW)[0], [])
-        self.assertEqual(self.queue.stalled({"entries": []}, order, {**verdicts, "j2": None}, 15.0, 100.0, idle, NOW), ([], True, None))
-        self.assertEqual(self.queue.stalled({"entries": []}, order, {**verdicts, "j1926": None}, 15.0, 100.0, idle, NOW), ([], False, None))
+        roomy = self.queue.DiskState(15.0, 100.0, idle, NOW)
+        self.assertEqual(self.queue.stalled(hotfix, order, verdicts, roomy)[0], [])
+        self.assertEqual(self.queue.stalled({"entries": []}, order, {**verdicts, "j2": None}, roomy), ([], True, None))
+        self.assertEqual(self.queue.stalled({"entries": []}, order, {**verdicts, "j1926": None}, roomy), ([], False, None))
 
     def test_r2_a_head_that_cannot_fit_after_the_cleanup_gets_one_notice_per_head(self):
         head = job(1926, kind="gui-dind", need_gb=65, enqueued=NOW - 5 * 60)
@@ -329,7 +330,7 @@ class TestEscalation(unittest.TestCase):
 
         def poll(at: float, cleaning: bool, reason: str = floored) -> tuple:
             return self.queue.stalled(
-                data, order, {"j1926": reason}, 15.0, 47.0, lambda: (cleaning, [(NOW - 600, "older"), (at - 10, report)]), at
+                data, order, {"j1926": reason}, self.queue.DiskState(15.0, 47.0, lambda: (cleaning, [(NOW - 600, "older"), (at - 10, report)]), at)
             )
 
         self.assertEqual(poll(NOW, False), ([], True, None))

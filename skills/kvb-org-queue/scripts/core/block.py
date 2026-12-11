@@ -56,12 +56,17 @@ def bash_rule(rule: str) -> re.Pattern | None:
     )
 
 
-def permission(commands: list[str], project: Path) -> str | None:
+def permissions_of(project: Path) -> list[dict]:
     settings = []
     for path in settings_files(project):
         with contextlib.suppress(FileNotFoundError):
             text = path.read_text(encoding="utf-8")
             settings.append((json.loads(text).get("permissions") or {}) if text.strip() else {})
+    return settings
+
+
+def permission(commands: list[str], project: Path) -> str | None:
+    settings = permissions_of(project)
     for decision in ("deny", "ask"):
         rules = [bash_rule(rule) for permissions in settings for rule in permissions.get(decision) or []]
         if any(rule and rule.fullmatch(command) for rule in rules for command in commands):
@@ -172,15 +177,14 @@ def enforced(cfg: dict) -> dict:
     return {**cfg, "heavy_commands": [*cfg["heavy_commands"], GATE.pattern]}
 
 
-def admit(cfg: dict, kind: str, argv: list[str], cpu: float, mem: float, calm: bool) -> str | None:
+def admit(cfg: dict, kind: str, argv: list[str], *sample: float | bool) -> str | None:
     """Args:
         cfg: the config.
         kind: the kind of the light job that asks to start outside the queue.
         argv: its command, run in the current directory.
-        cpu: CPU busy now, in percent.
-        mem: RAM used now, in percent.
-        calm: whether the memory stage is ok; the live active jobs' ramp
-            (ramping_ram()) counts only when it is not.
+        sample: CPU busy now and RAM used now, in percent, then whether the
+            memory stage is ok; the live active jobs' ramp (ramping_ram())
+            counts only when it is not.
 
     Returns:
         cap_problem() of cfg first; else load_reason() over the job's RAM
@@ -190,6 +194,7 @@ def admit(cfg: dict, kind: str, argv: list[str], cpu: float, mem: float, calm: b
     """
     if (problem := cap_problem(cfg)) is not None:
         return problem
+    cpu, mem, calm = sample
     now = time.time()
     signatures, kinds = learned(cfg, now)
     mine = {"id": ADMIT, "status": "waiting", "kind": kind, ALIASES: list(aliases(workdir(), argv, os.getcwd()))}
@@ -217,6 +222,16 @@ def cmd_block() -> int:
 
 def block_answer(payload: dict) -> int:
     raw = (payload.get("tool_input") or {}).get("command") or ""
+    answer = settings_answer(raw)
+    return enforce_answer(raw, payload) if answer is None else answer
+
+
+def settings_answer(raw: str) -> int | None:
+    """Returns:
+        2 when a held command of raw meets a deny rule of the settings, or
+        cannot be checked while raw names the queue; 0 after printing the
+        ask decision for one meeting an ask rule; else None.
+    """
     try:
         holds = held_commands(raw)
         commands = [t for argv in holds for t in tails(argv)]
@@ -240,6 +255,13 @@ def block_answer(payload: dict) -> int:
             "hookEventName": "PreToolUse", "permissionDecision": "ask", "permissionDecisionReason": reason,
         }}))
         return 0
+    return None
+
+
+def enforce_answer(raw: str, payload: dict) -> int:
+    """Returns:
+        2 when queue_enforce holds and raw is heavy outside the queue, else 0.
+    """
     cfg, _ = watch.announced_config()
     if cfg is None or cfg.get("queue_enforce") is not True:
         return 0

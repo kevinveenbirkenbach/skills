@@ -71,7 +71,7 @@ class TestOverrideCommand(unittest.TestCase):
 
     def stored_entries(self) -> list[dict]:
         me = os.getpid()
-        return [fixtures.stored(1, "waiting", me, None, None, None), fixtures.stored(2, "active", me, None, me, None)]
+        return [fixtures.stored(1, "waiting", (me, None), (None, None)), fixtures.stored(2, "active", (me, None), (me, None))]
 
     def test_override_marks_a_waiting_entry_of_any_session(self):
         self.write_store(self.stored_entries())
@@ -95,7 +95,7 @@ class TestOverrideCommand(unittest.TestCase):
     def test_list_json_shows_which_entry_is_overridden(self):
         me = os.getpid()
         mine = fixtures._load(fixtures.QUEUE).identity(me)
-        self.write_store([{**fixtures.stored(1, "waiting", me, mine, None, None), **MARK}])
+        self.write_store([{**fixtures.stored(1, "waiting", (me, mine), (None, None)), **MARK}])
         listing = self.run_queue("list", "--json")
         self.assertEqual(listing.returncode, 0, listing.stderr)
         self.assertEqual([(row["id"], row["override"]) for row in json.loads(listing.stdout)], [("test-1", True)])

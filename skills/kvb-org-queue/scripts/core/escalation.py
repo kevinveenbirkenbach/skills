@@ -6,6 +6,7 @@ import stat
 import subprocess
 import sys
 from collections.abc import Callable
+from dataclasses import dataclass
 
 from kvbq_common import (
     CLEANUP,
@@ -99,11 +100,7 @@ def cleanup_outcome(now: float) -> tuple[bool, list[tuple[float, str]]]:
         at now; the cleanup alerts of watch.py as (epoch seconds, text),
         none while it does or when the file is unreadable).
     """
-    try:
-        held = os.lstat(watch.ROOT / watch.CLEANUP_LOCK)
-    except OSError:
-        held = None
-    if held is not None and stat.S_ISDIR(held.st_mode) and now - held.st_mtime <= watch.LOCK_TTL:
+    if cleanup_locked(now):
         return True, []
     try:
         rows = [json.loads(line) for _, line in watch.history_rows(nofollow.read_text(watch.ROOT, watch.ALERTS))]
@@ -115,43 +112,94 @@ def cleanup_outcome(now: float) -> tuple[bool, list[tuple[float, str]]]:
     ]
 
 
-def stalled(data: dict, order: list[dict], verdicts: dict[str, str | None], floor: float, free_gb: float,
-            outcome: Callable[[], tuple[bool, list[tuple[float, str]]]],
-            now: float) -> tuple[list[tuple[str, list[str]]], bool, str | None]:
+def cleanup_locked(now: float) -> bool:
+    try:
+        held = os.lstat(watch.ROOT / watch.CLEANUP_LOCK)
+    except OSError:
+        return False
+    return stat.S_ISDIR(held.st_mode) and now - held.st_mtime <= watch.LOCK_TTL
+
+
+@dataclass(frozen=True)
+class DiskState:
+    """Args:
+        floor: GB every grant must leave free.
+        free_gb: free disk in GB.
+        outcome: () -> cleanup_outcome() of now.
+        now: epoch seconds.
+    """
+
+    floor: float
+    free_gb: float
+    outcome: Callable[[], tuple[bool, list[tuple[float, str]]]]
+    now: float
+
+
+def stall_head(order: list[dict], verdicts: dict[str, str | None]) -> dict | None:
+    """Returns:
+        The first entry of order a Disk holds back while another fits, else
+        the first of order while none fits; None for none.
+    """
+    if None in verdicts.values():
+        return next((e for e in order if isinstance(verdicts[e["id"]], Disk)), None)
+    return next(iter(order), None)
+
+
+def stalled(data: dict, order: list[dict], verdicts: dict[str, str | None],
+            disk: DiskState) -> tuple[list[tuple[str, list[str]]], bool, str | None]:
     """Returns:
         ([(label, radio.py argv)] to send: the ESCALATION step due, then
         the notice that the head cannot fit after the cleanup; whether to
         start the cleanup; the line to log about the cleanup, else None).
     """
-    fits = None in verdicts.values()
-    head = next((e for e in order if isinstance(verdicts[e["id"]], Disk)), None) if fits else next(iter(order), None)
+    head = stall_head(order, verdicts)
     if head is None:
         return [], False, None
-    reason = verdicts[head["id"]]
-    active = [e for e in data["entries"] if e["status"] == "active"]
-    grants = [*([data[GRANTED]] if GRANTED in data else []), *(e["granted"] for e in active)]
-    disk = isinstance(reason, Disk)
-    sends = []
-    if not fits:
-        data[STALL], step = escalate(
-            data.get(STALL) or {}, max(grants) if grants else None, min(e["enqueued"] for e in order),
-            any(e["hotfix"] for e in active), now,
-        )
-        sends = [] if step is None else [(f"escalated {step}", radio_words(step, (
-            f"{PREFIX}no grant for {STEPS[step][0]} min; head {head['id']} ({head['kind']}, {head['task']}) waits: {reason}"
-        )))]
-    state, clean = cleanup_due(data.get(CLEANUP) or {}, head["id"], disk, now)
+    sends = [] if None in verdicts.values() else escalation_sends(data, order, head, verdicts[head["id"]], disk.now)
+    state, clean = cleanup_due(data.get(CLEANUP) or {}, head["id"], isinstance(verdicts[head["id"]], Disk), disk.now)
     log = None
     if not clean:
-        state, log, notice = settle(state, outcome, disk)
-        reach = max(free_gb - floor, 0) if reason == floor_reason(head["need_gb"], floor) else 0
-        if notice:
-            sends.append(("noticed that the head cannot fit", radio_words("post", (
-                f"{PREFIX}head {head['id']} needs {head['need_gb']:g} GB, max reachable {reach:.0f} GB "
-                f"after cleanup ({reason}); operator cleanup needed"
-            ))))
+        state, log, notice = settle(state, disk.outcome, isinstance(verdicts[head["id"]], Disk))
+        sends += notice_sends(head, verdicts[head["id"]], disk) if notice else []
     data[CLEANUP] = state
     return sends, clean, log
+
+
+def escalation_sends(data: dict, order: list[dict], head: dict, reason: str, now: float) -> list[tuple[str, list[str]]]:
+    """Returns:
+        The radio send of the ESCALATION step escalate() fires now for the
+        stalled head, else none; the stall lands in data.
+    """
+    active = [e for e in data["entries"] if e["status"] == "active"]
+    grants = [*([data[GRANTED]] if GRANTED in data else []), *(e["granted"] for e in active)]
+    data[STALL], step = escalate(
+        data.get(STALL) or {}, max(grants) if grants else None, min(e["enqueued"] for e in order),
+        any(e["hotfix"] for e in active), now,
+    )
+    return [] if step is None else [(f"escalated {step}", radio_words(step, (
+        f"{PREFIX}no grant for {STEPS[step][0]} min; head {head['id']} ({head['kind']}, {head['task']}) waits: {reason}"
+    )))]
+
+
+def notice_sends(head: dict, reason: str, disk: DiskState) -> list[tuple[str, list[str]]]:
+    reach = max(disk.free_gb - disk.floor, 0) if reason == floor_reason(head["need_gb"], disk.floor) else 0
+    return [("noticed that the head cannot fit", radio_words("post", (
+        f"{PREFIX}head {head['id']} needs {head['need_gb']:g} GB, max reachable {reach:.0f} GB "
+        f"after cleanup ({reason}); operator cleanup needed"
+    )))]
+
+
+def stall_logs(data: dict, order: list[dict], verdicts: dict[str, str | None], disk: DiskState) -> tuple[list, list[str]]:
+    """Returns:
+        (the radio sends of stalled(), the lines to log: its cleanup line,
+        then the cleanup it starts (cleaned())).
+    """
+    sends, clean, log = stalled(data, order, verdicts, disk)
+    logs = [] if log is None else [log]
+    if clean:
+        data[CLEANUP], started = cleaned(data[CLEANUP])
+        logs.append(started)
+    return sends, logs
 
 
 def radio_words(step: str, text: str) -> list[str]:

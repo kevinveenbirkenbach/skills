@@ -128,12 +128,12 @@ class TestEvaluate(Passes, unittest.TestCase):
         overshooting = {**job(5, kind="c", status="active", granted=NOW - 120), **cmd, "cmd": "c"}
         old = {**job(4, kind="c", status="active", granted=NOW - self.queue.RAMP_SECONDS), **cmd, "cmd": "c"}
         pending = self.queue.pending_ram
-        self.assertEqual(pending([young, overshooting, old, fresh], "j2", NOW, signatures, kinds, 50, 0), 30 + 10 + 25)
+        self.assertEqual(pending([young, overshooting, old, fresh], "j2", signatures, kinds, self.sample(0, 50, 0)), 30 + 10 + 25)
         undated = {k: v for k, v in old.items() if k != "granted"}
-        self.assertEqual(pending([undated, fresh], "j2", NOW, signatures, kinds, 50, 0), 10 + 25)
+        self.assertEqual(pending([undated, fresh], "j2", signatures, kinds, self.sample(0, 50, 0)), 10 + 25)
         unknown = {**job(3, kind="new"), **cmd, "cmd": "new"}
-        self.assertEqual(pending([unknown], "j3", NOW, signatures, kinds, 50, 0), 30)
-        self.assertEqual(pending([fresh], "j2", NOW, signatures, kinds, 50, 12), 25 + 12)
+        self.assertEqual(pending([unknown], "j3", signatures, kinds, self.sample(0, 50, 0)), 30)
+        self.assertEqual(pending([fresh], "j2", signatures, kinds, self.sample(0, 50, 12)), 25 + 12)
 
     def test_a_young_job_counts_only_what_it_has_not_added_since_its_grant(self):
         history = _load(HISTORY)
@@ -146,12 +146,12 @@ class TestEvaluate(Passes, unittest.TestCase):
                     "footprint": {"ram": ram, "cpu": 1}, "granted_mem": granted_mem}
 
         pending = self.queue.pending_ram
-        self.assertEqual(pending([gate(1, 40, 10), fresh], "j2", NOW, signatures, kinds, 10, 0), 25 + 40)
-        self.assertEqual(pending([gate(1, 40, 10), fresh], "j2", NOW, signatures, kinds, 45, 0), 25 + 5)
-        self.assertEqual(pending([gate(1, 40, 10), fresh], "j2", NOW, signatures, kinds, 60, 0), 25)
-        self.assertEqual(pending([gate(1, 40, 10), gate(3, 20, 30), fresh], "j2", NOW, signatures, kinds, 45, 0), 25 + 25)
+        self.assertEqual(pending([gate(1, 40, 10), fresh], "j2", signatures, kinds, self.sample(0, 10, 0)), 25 + 40)
+        self.assertEqual(pending([gate(1, 40, 10), fresh], "j2", signatures, kinds, self.sample(0, 45, 0)), 25 + 5)
+        self.assertEqual(pending([gate(1, 40, 10), fresh], "j2", signatures, kinds, self.sample(0, 60, 0)), 25)
+        self.assertEqual(pending([gate(1, 40, 10), gate(3, 20, 30), fresh], "j2", signatures, kinds, self.sample(0, 45, 0)), 25 + 25)
         undated = {k: v for k, v in gate(1, 40, 10).items() if k != "granted_mem"}
-        self.assertEqual(pending([undated, fresh], "j2", NOW, signatures, kinds, 60, 0), 25 + 40)
+        self.assertEqual(pending([undated, fresh], "j2", signatures, kinds, self.sample(0, 60, 0)), 25 + 40)
         ramp = self.queue.ramping_ram
         for mem in (70, 40, 20):
             with self.subTest(mem=mem):
@@ -164,9 +164,9 @@ class TestEvaluate(Passes, unittest.TestCase):
         gate = {**job(1, kind="g", status="active", granted=NOW - 60), "workdir": "/w", "cmd": "g",
                 "footprint": {"ram": 40, "cpu": 30}, "granted_mem": 10, "granted_cpu": 20}
         ramped = {**gate, "id": "j2", "granted": NOW - self.queue.RAMP_SECONDS}
-        self.assertEqual(self.queue.live_load([gate, ramped], NOW, {}, {}, 30.0, 20.0, 5.0), {"ram": 20 + 5 + 30, "cpu": 30 + 20})
+        self.assertEqual(self.queue.live_load([gate, ramped], {}, {}, self.sample(30.0, 20.0, 5.0)), {"ram": 20 + 5 + 30, "cpu": 30 + 20})
         undated = {k: v for k, v in gate.items() if k != "granted_cpu"}
-        self.assertEqual(self.queue.live_load([undated], NOW, {}, {}, 30.0, 20.0, 0.0), {"ram": 20 + 30, "cpu": 30 + 30})
+        self.assertEqual(self.queue.live_load([undated], {}, {}, self.sample(30.0, 20.0, 0.0)), {"ram": 20 + 30, "cpu": 30 + 30})
 
     def test_a_signature_names_the_repository_every_worktree_shares(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -272,7 +272,7 @@ class TestEvaluate(Passes, unittest.TestCase):
         self.assertEqual(self.queue.footprint(waiting, signatures, kinds), {"ram": 50, "cpu": 80})
         older = {k: v for k, v in running.items() if k != "footprint"}
         self.assertEqual(self.queue.footprint(older, signatures, kinds), {"ram": 50, "cpu": 80})
-        self.assertEqual(self.queue.pending_ram([running], "j1", NOW, signatures, kinds, 50, 0), 12 + 12)
+        self.assertEqual(self.queue.pending_ram([running], "j1", signatures, kinds, self.sample(0, 50, 0)), 12 + 12)
 
     def test_an_active_entry_an_older_queue_granted_never_books_less_than_that_queue_did(self):
         history = _load(HISTORY)
