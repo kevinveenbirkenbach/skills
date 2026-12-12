@@ -254,19 +254,31 @@
     }
     const label = `${CLASSES[message.cls] || message.cls} to ${message.to === "*" ? "all" : message.to}`;
     const fields = {to: message.to, text: message.text, upload: message.upload, class: message.cls, voice: message.voice};
-    const signed = await signedProof("/api/messages/sign", fields, label, undefined, await messageItems([fields]));
+    const parted = await sendJson("/api/messages/parts", fields);
+    if (!parted.ok || !parted.data) {
+      toast(`${label} failed`, fail(parted), false);
+      return false;
+    }
+    const messages = parted.data.texts.map((text) => ({...fields, text}));
+    const signed = await signedProof("/api/messages/sign", messages.length === 1 ? fields : {messages}, label, undefined, await messageItems(messages));
     if (!signed) {
       return false;
     }
     const {proof} = signed;
-    const result = message.to === "*"
-      ? await sendJson("/api/board/broadcast", {text: fields.text, class: fields.class, voice: fields.voice, proof})
-      : await sendJson("/api/messages", {...fields, proof});
-    if (!result.ok || !result.data) {
-      toast(`${label} failed`, fail(result), false);
+    const results = [];
+    for (const part of messages) {
+      results.push(message.to === "*"
+        ? await sendJson("/api/board/broadcast", {text: part.text, class: part.class, voice: part.voice, proof})
+        : await sendJson("/api/messages", {...part, proof}));
+    }
+    const failed = results.filter((result) => !result.ok || !result.data);
+    if (failed.length) {
+      toast(messages.length === 1 ? `${label} failed` : `${label}: ${failed.length} of ${messages.length} parts not sent`, failed.flatMap((result) => fail(result)), false);
       return false;
     }
-    toast(`${label}: ${result.data.ok ? "sent" : "stored, sending failed"}`, [...(result.data.id ? [`kvb-orchestrator msg ${result.data.id}`] : []), ...runLines(result.data)], result.data.ok);
+    const ok = results.every((result) => result.data.ok);
+    const parts = messages.length === 1 ? "" : ` in ${messages.length} parts`;
+    toast(`${label}: ${ok ? "sent" : "stored, sending failed"}${parts}`, results.flatMap((result) => [...(result.data.id ? [`kvb-orchestrator msg ${result.data.id}`] : []), ...runLines(result.data)]), ok);
     await load();
     return true;
   }

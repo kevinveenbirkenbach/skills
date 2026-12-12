@@ -19,6 +19,20 @@ CALL = """(async () => {@HELPERS@
   const read = all("#main .entry .pill").filter((pill) => text(pill) === "Read").length;
   return {to: text(someone), receipt: entry ? entry.querySelector('.reader[data-acked="true"]').title : null, read, sent: all("#main .entry").filter((row) => row.textContent.includes("E2E call ping")).length};
 })()""".replace("@HELPERS@", HELPERS)
+LONG_WORDS = [f"long{index}" for index in range(200)]
+LONG_CALL = """(async () => {@HELPERS@
+  document.getElementById("sub-stream-funk").click();
+  const someone = await until(() => document.querySelector('#main button.linkish[title^="Open "]'), 8000);
+  someone.click();
+  await sleep(500);
+  document.querySelector('#popup input[type=radio][value="call"]').click();
+  const field = document.querySelector("#popup textarea");
+  field.value = "@TEXT@";
+  field.dispatchEvent(new Event("input", {bubbles: true}));
+  document.querySelector('#popup button[type="submit"]').click();
+  const toast = await until(() => all(".toast").find((node) => /in \\d+ parts|failed/.test(text(node))), 20000);
+  return {to: text(someone), toast: toast ? text(toast) : null};
+})()""".replace("@HELPERS@", HELPERS).replace("@TEXT@", " ".join(LONG_WORDS))
 MEDIA_LOG = """() => {
   const keep = (entry) => {
     try {

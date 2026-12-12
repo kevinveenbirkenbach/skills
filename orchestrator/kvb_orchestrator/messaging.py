@@ -268,6 +268,30 @@ class Messaging:
         if refused:
             raise ToolError(f"{refused}; nothing was signed, shorten it")
 
+    def message_parts(self, body: bytes) -> dict:
+        """Args:
+            body: one message as composed() takes it, its text of any length.
+
+        Returns:
+            {"texts": [...]}: its text as the radio's parts_within() splits it,
+            so that each part, relayed with the message's upload and voice,
+            passes fits(); one text while the whole message fits. The page
+            signs every part in one batch through sign_message().
+        """
+        payload = decode(body)
+        expect(payload, MESSAGE_KEYS)
+        chosen(payload, {**DIRECT, **TO_ALL})
+        if not isinstance(payload["upload"], str):
+            raise ToolError("upload must be an upload id or empty")
+        untrusted = self.radio_untrusted()
+        upload = self.attachment(payload["upload"])
+        voice = self.voice_notes.attached(payload["voice"])[0] or None
+        frame = untrusted.escaped(self.relay_text({"id": self.messages.fresh(), "text": "", "upload": upload, "voice": voice}))
+        texts = untrusted.parts_within(message_text(payload, "text"), untrusted.LIMIT - len(frame) - 1)
+        for text in texts:
+            self.fits(payload["class"], text, upload, voice)
+        return {"texts": texts}
+
     def sign_message(self, body: bytes) -> dict:
         """Args:
             body: one message as composed() takes it, or {"messages": [...]}

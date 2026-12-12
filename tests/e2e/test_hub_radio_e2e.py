@@ -30,6 +30,8 @@ from hub_e2e_radio import (
     DLF_NODE,
     DLF_PATH,
     JUMPED,
+    LONG_CALL,
+    LONG_WORDS,
     MEDIA_LOG,
     PTT_CANCEL,
     PTT_CLICK,
@@ -183,6 +185,18 @@ class TestHubRadio(base.OrchestratorE2ECase):
         self.assertIsNotNone(result["receipt"], result)
         self.assertTrue(" · read " in result["receipt"] and result["receipt"].endswith(" · acknowledged"), result)
         self.assertEqual(result["read"], 0, result)
+
+    def test_chromium_sends_a_call_over_the_radio_limit_as_numbered_parts_under_one_passkey(self):
+        local = f"http://localhost:{self.port}/"
+        data = self.drive([{"width": 1366, "height": 768, "url": f"{local}#stream", "wait": 900, "probe": LONG_CALL, "shot": None}], self.authenticator())
+        self.assertEqual(data["errors"], [])
+        result = data["results"][0]
+        self.assertNotIn("error", result)
+        self.assertRegex(result["toast"] or "", r"^Call to \S+: sent in \d+ parts", result["toast"])
+        sent = [args[-1].split("] ", 1)[1] for script, args in self.scripts.calls if script.endswith("radio.py") and args[:2] == ["send", "call"]]
+        self.assertGreater(len(sent), 1, sent)
+        self.assertEqual([part.split(" ", 1)[0] for part in sent], [f"({number}/{len(sent)})" for number in range(1, len(sent) + 1)])
+        self.assertEqual([word for part in sent for word in part.split(" ")[1:]], LONG_WORDS)
 
     def test_chromium_shows_who_speaks_while_a_message_is_read(self):
         self.speaks(("e2e-cue-1", "e2e-cue-2"))

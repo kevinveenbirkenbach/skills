@@ -200,6 +200,15 @@ class TestRadioFrame(RadioCase):
         self.assertNotEqual(self.radio(self.home, "s1", "", "post", words, "--to", "Two").returncode, 0)
         self.assertEqual(untrusted.parts("short status"), ["short status"])
 
+    def test_parts_within_keeps_each_part_inside_a_smaller_limit_that_leaves_room_for_a_relay_frame(self):
+        untrusted = load(UNTRUSTED)
+        words = " ".join(f"w{n}<" for n in range(untrusted.LIMIT // 3))
+        sent = untrusted.parts_within(words, 300)
+        self.assertGreater(len(sent), len(untrusted.parts(words)))
+        self.assertTrue(all(len(untrusted.escaped(part)) <= 300 for part in sent), [len(untrusted.escaped(part)) for part in sent])
+        self.assertEqual(" ".join(part.split(") ", 1)[1] for part in sent).split(), words.split())
+        self.assertEqual(untrusted.parts_within("short status", 300), ["short status"])
+
     def test_show_prints_the_silence_and_the_rows_in_one_frame(self):
         now = time.time()
         self.plant({"ts": now, "class": "call", "v": 2, "from": f"Three\n{ATTACK}", "to": ["Two"], "text": "hi"})
