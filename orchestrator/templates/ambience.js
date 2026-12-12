@@ -10,6 +10,10 @@ const Ambience = (() => {
   const LIGHT_FROM = 4;
   // Trip-wire: one blocked redirect also fails the media element and rejects play(), in no fixed order; the highest rank is the cause, the rest are its symptoms.
   const TROUBLE_RANKS = {refused: 0, media: 1, csp: 2};
+  const REJOIN_CODES = [2, 3];
+  const REJOIN_TRIES = 3;
+  const REJOIN_WINDOW = 60000;
+  const REJOIN_FIRST = 1000;
   const SKY = [
     [-90, "#03050b", "#070a14"],
     [-18, "#04060e", "#0a0f1f"],
@@ -33,6 +37,7 @@ const Ambience = (() => {
       "neutral-soft": "#eceff4", direct: "#3a6ff7", broadcast: "#12a39a", alarm: "#e0453a", security: "#8a4bd8", grant: "#2f9e58",
       "add-bg": "#e7f6ec", "add-text": "#14632f", "del-bg": "#fdeeed", "del-text": "#9b2219", "hunk-bg": "#edf1fd",
       shadow: "0 1px 2px rgb(15 23 42 / 6%), 0 4px 14px rgb(15 23 42 / 6%)", "shadow-lift": "0 12px 36px rgb(15 23 42 / 16%)",
+      "tint-s": "45%", "tint-l": "52%", "tint-a": "0.1", "pole-a": "0.26",
     },
     dark: {
       bg: "#0b0f15", panel: "#121821", sunken: "#0e131a", hover: "#1a212b", text: "#e7ebf2", muted: "#a3adbb", faint: "#6f7988",
@@ -42,6 +47,7 @@ const Ambience = (() => {
       "neutral-soft": "#1d242e", direct: "#6f9bff", broadcast: "#3cc7bd", alarm: "#ff6b61", security: "#b58cff", grant: "#4cc97a",
       "add-bg": "#0f2a1a", "add-text": "#8fe0aa", "del-bg": "#33151a", "del-text": "#ffaaa3", "hunk-bg": "#18213a",
       shadow: "0 1px 2px rgb(0 0 0 / 40%), 0 6px 18px rgb(0 0 0 / 28%)", "shadow-lift": "0 16px 44px rgb(0 0 0 / 55%)",
+      "tint-s": "40%", "tint-l": "42%", "tint-a": "0.1", "pole-a": "0.24",
     },
   };
   const sin = (deg) => Math.sin(deg * RAD);
@@ -221,7 +227,23 @@ const Ambience = (() => {
     return !told || told.key !== key || rank > told.rank ? {key, rank} : null;
   }
 
-  return {GLASS, CARD, SKY, THEMES, julian, sidereal, horizontal, sun, moon, hex, mix, css, luminance, contrast, skyAt, stage, starlight, modeAt, modeOf, stars, slotOf, activeStream, stationOrigins, retold};
+  /**
+   * @param {number[]} tries epoch ms of the reconnects already made for this station.
+   * @param {number} now epoch ms.
+   * @param {number} code the MediaError code of the failure, 0 without one.
+   * @returns {Object|null} {delay, tries}: the wait in ms before the next reconnect and the tries
+   * including it, while the failure is a network or decode break of a live stream and fewer than
+   * REJOIN_TRIES reconnects fall into the last REJOIN_WINDOW ms; null when the failure is to be told.
+   */
+  function rejoin(tries, now, code) {
+    const recent = tries.filter((at) => now - at < REJOIN_WINDOW);
+    if (!REJOIN_CODES.includes(code) || recent.length >= REJOIN_TRIES) {
+      return null;
+    }
+    return {delay: REJOIN_FIRST * 2 ** recent.length, tries: [...recent, now]};
+  }
+
+  return {GLASS, CARD, SKY, THEMES, julian, sidereal, horizontal, sun, moon, hex, mix, css, luminance, contrast, skyAt, stage, starlight, modeAt, modeOf, stars, slotOf, activeStream, stationOrigins, retold, rejoin};
 })();
 if (typeof module === "object" && module.exports) {
   module.exports = Ambience;

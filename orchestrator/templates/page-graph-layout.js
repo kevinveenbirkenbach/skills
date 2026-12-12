@@ -121,11 +121,12 @@
 
   function nodeMark(node, at, gap) {
     const r = RADIUS[node.kind];
+    const external = HumanAgents.scopeOf(node) === HumanAgents.EXTERNAL;
     const classes = ["node", `k-${node.kind}`, node.claims.length ? "claimed" : "", talking(node.id) ? "speaking" : ""].filter(Boolean).join(" ");
     const tasks = node.tasks.length ? ` · ${node.tasks.length} tasks` : "";
     return s("g", {
-      class: classes, transform: `translate(${fixed(at.x)} ${fixed(at.y)})`, tabindex: 0, role: "button", "aria-label": `${node.label}, ${NODE_KINDS[node.kind]}`, "data-pick": node.id,
-      "data-face": node.kind === "subagent" ? null : node.id,
+      class: classes, transform: `translate(${fixed(at.x)} ${fixed(at.y)})`, tabindex: 0, role: "button", "aria-label": `${node.label}, ${NODE_KINDS[node.kind]}${HumanAgents.scopeNote(node)}`, "data-pick": node.id,
+      "data-face": node.kind === "subagent" ? null : node.id, "data-scope": external ? HumanAgents.EXTERNAL : null,
       on: {
         click: () => select(node.id),
         keydown: (event) => {
@@ -136,9 +137,10 @@
         },
       },
     },
-    s("title", {}, `${node.label} · ${NODE_KINDS[node.kind]}${node.parent ? ` of ${labelOf(node.parent)}` : ""}${tasks}`),
+    s("title", {}, `${node.label} · ${NODE_KINDS[node.kind]}${HumanAgents.scopeNote(node)}${node.parent ? ` of ${labelOf(node.parent)}` : ""}${tasks}`),
     s("circle", {r}),
-    node.kind === "subagent" ? null : s("g", {class: "face-art", transform: `translate(${-r} ${-r}) scale(${(2 * r) / Faces.SIZE})`}, faceParts(node.id)),
+    node.kind === "subagent" ? null : nodeFace(node.id, r),
+    external ? s("circle", {class: "scope-ring", r: r + 3}) : null,
     node.kind === "subagent" ? null : presenceGlyph(node.id, r * 0.8, -r * 0.8, Math.max(10, r * 0.7)),
     caption(node, at, r, gap));
   }

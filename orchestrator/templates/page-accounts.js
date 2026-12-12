@@ -9,7 +9,6 @@
     today: (row) => row.used.today, total: (row) => row.used.total, usage: (row) => row.bar.share, note: (row) => row.account.note || null,
   };
   const ACCOUNT_PAGE = "resources-accounts";
-  const ACCOUNT_TILE = "panel:resources-accounts";
   const accountsView = {data: null, busy: false, body: null, toggle: null, show: null, chip: null, chipToggle: null, viewSwitch: null, held: new Map(), at: -Infinity, draft: null, sort: null};
   const momentText = (moment) => `${ACCOUNT_DAYS[moment.day]} ${moment.time}`;
 
@@ -19,7 +18,7 @@
     const add = iconBtn("bi-plus-lg", "Add account", "btn small soft", addAccountRow, "Add account: an empty row in the table to fill in place; kept on this host only");
     const panel = h("section", {class: "card res-panel res-accounts", "data-panel": "resources-accounts", "aria-label": "Accounts"},
       h("div", {class: "res-head", "data-legend-slot": ""}, h("span", {class: "res-title", title: "Accounts", "aria-label": "Accounts"}, icon("bi-person-badge")), h("span", {class: "acc-title"}, "Accounts"), h("span", {class: "spacer"}),
-        accountViewSwitch(), usageShowSwitch(), forecastToggle(), accountChipToggle(), accountsExportMenu(), accountsImportButton(), add), body);
+        accountViewSwitch(), usageShowSwitch(), forecastToggle(), accountsExportMenu(), accountsImportButton(), add), body);
     return {panel, body};
   }
 
@@ -221,7 +220,7 @@
     }
     const active = document.activeElement;
     const focused = active && body.contains(active) ? accountFocusKey(active) : null;
-    body.replaceChildren(accountColumnsShown(accountsContent(accountsView.data), ACCOUNT_PAGE));
+    body.replaceChildren(accountColumnsShown(accountsContent(accountsView.data)));
     const again = focused ? body.querySelector(focused) : null;
     if (again) {
       again.focus({preventScroll: true});
@@ -230,7 +229,7 @@
 
   function homeAccounts() {
     homeFetch("accounts", fetchAccounts);
-    return h("div", {class: "acc-body"}, accountColumnsShown(accountsContent(accountsView.data), ACCOUNT_TILE));
+    return h("div", {class: "acc-body"}, accountColumnsShown(accountsContent(accountsView.data)));
   }
 
   /**
@@ -239,21 +238,20 @@
   const accountColumnItems = () => ACCOUNT_COLUMNS.filter(([key]) => key !== "").map(([key, name]) => ({id: key, label: name === null ? (usageShowsUsed() ? "Used" : "Remaining") : name}));
 
   /**
-   * @param root - an Accounts body part as accountsContent() drew it.
-   * @param widget - ACCOUNT_PAGE or ACCOUNT_TILE, whose Columns section picks the hidden columns.
-   * @returns root, the columns of its table hidden as that widget's funnel keeps them.
+   * @param root - an Accounts body part as accountsContent() drew it, on the page or its Home tile.
+   * @returns root, the columns of its table hidden as the Columns section of ACCOUNT_PAGE keeps them for both (250).
    */
-  function accountColumnsShown(root, widget) {
+  function accountColumnsShown(root) {
     const table = root.querySelector("table.acc-table");
     if (table) {
-      Funnel.hideColumns(table, ACCOUNT_COLUMNS.map(([key]) => key), Funnel.flipped(widget, "columns"));
+      Funnel.hideColumns(table, ACCOUNT_COLUMNS.map(([key]) => key), Funnel.flipped(ACCOUNT_PAGE, "columns"));
     }
     return root;
   }
-  [ACCOUNT_PAGE, ACCOUNT_TILE].forEach((widget) => Funnel.section(widget, {kind: "columns", name: "Accounts", items: accountColumnItems, onChange: () => {
+  Funnel.section(ACCOUNT_PAGE, {kind: "columns", name: "Accounts", items: accountColumnItems, onChange: () => {
     drawAccounts();
     drawHome();
-  }}));
+  }});
 
   const IMPORT_FIELDS = [
     ["provider", "Provider"], ["email", "Email"], ["reset", "Next reset (day and time)"], ["reset_day", "Reset day"], ["reset_time", "Reset time"], ["resubscribe", "Resubscribe"], ["autorenew", "Autorenew"],

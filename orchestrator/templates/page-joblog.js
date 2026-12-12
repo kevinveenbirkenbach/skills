@@ -83,7 +83,7 @@
 
   async function unblurJobLog(job) {
     const label = `Unblur job log: ${job.job}`;
-    const signed = await signedProof("/api/queue/log/sign", {job: job.job}, label, null);
+    const signed = await signedProof("/api/queue/log/sign", {job: job.job}, label, null, [SignItems.items.joblog(job.job)]);
     const shown = () => jobLog.job === job.job && jobLog.dom && jobLog.dom.term.isConnected;
     if (!signed || !signed.proof || !shown()) {
       return;

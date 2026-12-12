@@ -93,8 +93,14 @@
     await load();
   }
 
+  /**
+   * @returns {boolean} whether a console the page shows belongs to a running job that has output.
+   */
+  const liveOutputShown = () => state.inbox.some((item) => item.job && item.job.status === "running" && Boolean(item.job.output) && consoles.has(item.job.id) && consoles.get(item.job.id).box.isConnected);
+
   window.setInterval(() => {
-    if (ui.screen === "inbox" && state.inbox.some((item) => item.held || (item.job && jobOpen(item.job)))) {
+    const waits = ui.screen === "inbox" && state.inbox.some((item) => item.held || (item.job && jobOpen(item.job)));
+    if (waits || (ui.screen === "stream" && liveOutputShown())) {
       refresh();
     }
   }, CONSOLE_POLL);

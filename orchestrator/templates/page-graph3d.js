@@ -4,14 +4,14 @@
     ["spawn", "Spawn depth", "bi-layers", "Depth = spawn depth: each level one generation"],
   ];
   const KIND_COLORS = {operator: "accent", chair: "accent", session: "info", subagent: "violet", twig: "violet", repo: "warn", branch: "info", worktree: "teal", agent: "accent", artefact: "violet", task: "muted"};
-  const LINK_COLORS = {spawn: "violet", contains: "line-strong", merge: "grant", overlap: "alarm", direct: "direct", broadcast: "broadcast", alarm: "alarm", security: "security", grant: "grant", after: "violet", base: "info", queue: "warn"};
+  const LINK_COLORS = {spawn: "violet", contains: "line-strong", merge: "grant", overlap: "alarm", direct: "direct", broadcast: "broadcast", alarm: "alarm", security: "security", grant: "grant", after: "violet", base: "info", queue: "warn", fork: "info"};
   const TONE_ROLES = {ok: "ok", bad: "bad", info: "info", warn: "warn", neutral: "muted"};
-  const DEPENDENCIES = new Set(["after", "base", "queue"]);
+  const DEPENDENCIES = new Set(["after", "base", "queue", "fork"]);
   const SPAWNED = new Set(["twig", "subagent"]);
   const DEPTH_GAP = 90;
   const TIME_DEPTH = 640;
   const TOP = {operator: 6, chair: 4, session: 2.5};
-  const g3 = {lib: null, three: null, THREE: null, graph: null, sizer: null, host: null, tab: "", sig: "", planes: [], colors: null, failed: "", picked: null, fit: false, badges: new Map(), faces: new Set(), textures: new Map(), pulse: 0};
+  const g3 = {lib: null, three: null, THREE: null, graph: null, sizer: null, host: null, tab: "", sig: "", planes: [], colors: null, failed: "", picked: null, fit: false, fresh: null, badges: new Map(), faces: new Set(), glows: new Map(), textures: new Map(), pulse: 0};
 
   const layoutsOf = (tab) => (tab === "tasks" ? LAYOUTS.filter(([id]) => id !== "spawn") : LAYOUTS);
   const layoutOf = (tab) => (layoutsOf(tab).some(([id]) => id === space.views.graph.axis) ? space.views.graph.axis : "none");
@@ -19,6 +19,13 @@
   function fit3d(ms) {
     if (g3.graph && g3.graph.height() > 0) {
       g3.graph.zoomToFit(ms, Math.min(40, g3.graph.height() / 4));
+    }
+  }
+
+  function freshFit() {
+    if (g3.fresh && g3.fresh.nodes.some((node) => Number.isFinite(node.vx))) {
+      g3.fresh = null;
+      window.requestAnimationFrame(() => fit3d(0));
     }
   }
 
@@ -77,7 +84,7 @@
     }, icon(name))));
     return h("div", {class: "space-tools"}, group,
       iconBtn("bi-arrow-counterclockwise", "Reset view", "btn small ghost", () => fit3d(calm.matches ? 0 : 600)),
-      h("span", {class: "muted"}, "Drag turns · right drag pans · wheel zooms · click opens the popup"),
+      h("span", {class: "space-hint", tabindex: "0", role: "img", ...named("Controls", "Drag turns · right drag pans · wheel zooms · click opens the popup")}, icon("bi-info-circle")),
       nodeSearch(() => model3d(tab).nodes, (node) => pick3d(tab, node)));
   }
 
@@ -198,6 +205,19 @@
     mark3d(node.id);
   }
 
+  const POINTERS = "#bubbles, #popup";
+
+  /**
+   * @param {number} x viewport x of a projected node.
+   * @param {number} y viewport y of a projected node.
+   * @returns {boolean} whether the 3D graph is what the operator sees there, past the speech bubbles and the popup
+   * that point at it: a hidden or covered graph keeps projecting its nodes, which would hang bubbles in empty space.
+   */
+  function seen3d(x, y) {
+    const hit = document.elementsFromPoint(x, y).find((node) => !node.closest(POINTERS));
+    return Boolean(hit) && g3.host.contains(hit);
+  }
+
   function anchor3d(id) {
     return () => {
       const node = g3.graph && g3.host && g3.host.isConnected ? g3.graph.graphData().nodes.find((entry) => entry.id === id) : null;
@@ -206,7 +226,11 @@
       }
       const at = g3.graph.graph2ScreenCoords(node.x, node.y, node.z);
       const box = g3.host.querySelector(".graph3d").getBoundingClientRect();
-      return {left: box.left + at.x - 8, top: box.top + at.y - 8, width: 16, height: 16};
+      const [x, y] = [box.left + at.x, box.top + at.y];
+      if (!(x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) || !seen3d(x, y)) {
+        return null;
+      }
+      return {left: x - 8, top: y - 8, width: 16, height: 16};
     };
   }
 
@@ -224,7 +248,7 @@
   }
 
   function signature3d(tab, data) {
-    return JSON.stringify([tab, layoutOf(tab), data.nodes.map((node) => [node.id, node.kind, node.depth, node.ts, node.tone, node.face]), data.links.map((link) => [link.source, link.target, link.kind])]);
+    return JSON.stringify([tab, layoutOf(tab), data.nodes.map((node) => [node.id, node.kind, node.depth, node.ts, node.tone, node.face, Boolean(node.glow)]), data.links.map((link) => [link.source, link.target, link.kind])]);
   }
 
   function canvasTexture(size, paint) {
@@ -235,6 +259,14 @@
     const texture = new g3.THREE.CanvasTexture(canvas);
     texture.colorSpace = g3.THREE.SRGBColorSpace;
     return texture;
+  }
+
+  function paintGlow(context, tint) {
+    const halo = context.createRadialGradient(64, 64, 0, 64, 64, 64);
+    halo.addColorStop(0, tint);
+    halo.addColorStop(1, "rgba(0, 0, 0, 0)");
+    context.fillStyle = halo;
+    context.fillRect(0, 0, 128, 128);
   }
 
   function cached(key, make) {
@@ -290,8 +322,9 @@
     if (box) {
       box.dataset.faces = String(g3.faces.size);
       box.dataset.badges = String([...g3.badges.values()].filter((badge) => badge.visible).length);
+      box.dataset.glows = String(g3.glows.size);
     }
-    if (!g3.pulse && g3.badges.size && !calm.matches) {
+    if (!g3.pulse && (g3.badges.size || g3.glows.size) && !calm.matches) {
       g3.pulse = window.requestAnimationFrame(pulse3d);
     }
   }
@@ -316,8 +349,14 @@
 
   function pulse3d(now) {
     g3.pulse = 0;
-    if (!g3.graph || !g3.badges.size || calm.matches) {
+    if (!g3.graph || !(g3.badges.size || g3.glows.size) || calm.matches) {
       return;
+    }
+    const wave = 0.5 + 0.5 * Math.sin(now / 350);
+    for (const glow of g3.glows.values()) {
+      const {size} = glow.userData;
+      glow.scale.set(size * (0.85 + 0.3 * wave), size * (0.85 + 0.3 * wave), 1);
+      glow.material.opacity = 0.35 + 0.5 * wave;
     }
     for (const badge of g3.badges.values()) {
       const {state: value, size} = badge.userData;
@@ -331,14 +370,22 @@
 
   function object3d(node) {
     const THREE = g3.THREE;
-    if (!THREE || !(node.face || node.badge)) {
+    if (!THREE || !(node.face || node.badge || node.glow)) {
       return null;
     }
-    const radius = Math.cbrt(TOP[node.kind]) * 5;
+    const radius = Math.cbrt(TOP[node.kind] || 1) * 5;
     const group = new THREE.Group();
+    if (node.glow) {
+      const tint = g3.colors[node.tone] || g3.colors.info;
+      const glow = new THREE.Sprite(new THREE.SpriteMaterial({map: cached(`glow:${tint}`, () => canvasTexture(128, (context) => paintGlow(context, tint))), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending}));
+      glow.userData.size = radius * 4;
+      glow.scale.set(glow.userData.size, glow.userData.size, 1);
+      g3.glows.set(node.id, glow);
+      group.add(glow);
+    }
     if (node.face) {
       const face = new THREE.Sprite(new THREE.SpriteMaterial({map: cached(`face:${node.id}`, () => canvasTexture(128, (context) => paintFace(context, node.id)))}));
-      face.scale.set(radius * 2.4, radius * 2.4, 1);
+      face.scale.set(radius * 2, radius * 2, 1);
       group.add(face);
       g3.faces.add(node.id);
     }
@@ -389,7 +436,7 @@
       host.replaceChildren(emptyState("3D not loaded", g3.failed || "3d-force-graph is missing."));
       return;
     }
-    if (tab === "agents" && !g3.THREE) {
+    if ((tab === "agents" || data.nodes.some((node) => node.glow)) && !g3.THREE) {
       g3.THREE = await threeModule();
       if (g3.host !== host) {
         return;
@@ -412,7 +459,7 @@
         .linkWidth((link) => (link.kind === "contains" || link.kind === "spawn" ? 0.6 : Math.min(0.8 + Math.log2(1 + (link.count || 1)), 4)))
         .linkDirectionalArrowLength((link) => (DEPENDENCIES.has(link.kind) ? 5 : 0)).linkDirectionalArrowRelPos(1)
         .nodeThreeObject(object3d).nodeThreeObjectExtend((node) => !node.face)
-        .onNodeClick((node) => pick3d(g3.tab, node)).onEngineStop(builtFit);
+        .onNodeClick((node) => pick3d(g3.tab, node)).onEngineTick(freshFit).onEngineStop(builtFit);
       g3.fit = true;
       g3.graph.warmupTicks(calm.matches ? 160 : 80);
       if (calm.matches) {
@@ -426,11 +473,12 @@
     place(data.nodes, layout);
     g3.badges = new Map();
     g3.faces = new Set();
+    g3.glows = new Map();
     const words = `${data.nodes.length} nodes · ${data.links.length} edges · ${LAYOUTS.find(([id]) => id === layout)[1]}${calm.matches ? " · without motion (prefers-reduced-motion)" : ""}`;
     host.replaceChildren(box, h("div", {class: "space-note"}, words));
     g3.graph.width(box.clientWidth).height(box.clientHeight).graphData(data);
     drawPlanes(layout, data.nodes);
-    window.requestAnimationFrame(() => g3.host === host && g3.fit && fit3d(0));
+    g3.fresh = g3.fit ? data : null;
   }
 
   function dispose3d() {
@@ -452,6 +500,7 @@
     g3.planes = [];
     g3.badges = new Map();
     g3.faces = new Set();
+    g3.glows = new Map();
   }
 
   function refresh3d() {

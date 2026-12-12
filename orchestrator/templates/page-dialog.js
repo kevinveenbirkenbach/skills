@@ -4,13 +4,14 @@
 
   /**
    * @param {HTMLElement} root the element draw() rebuilds.
-   * @param {Function} draw replaces root's children; the text field the operator types in keeps focus and caret when draw() rebuilds it under the same aria-label.
+   * @param {Function} draw replaces root's children; the one-line field the operator types in, an input or a growing textarea (data-grow), keeps focus and caret when draw() rebuilds it under the same aria-label.
    */
   function keepTyping(root, draw) {
     const field = document.activeElement;
-    const held = field && field.tagName === "INPUT" && typeof field.selectionStart === "number" && root.contains(field) && field.getAttribute("aria-label") ? [field.getAttribute("aria-label"), field.selectionStart, field.selectionEnd] : null;
+    const typed = field && (field.tagName === "INPUT" || (field.tagName === "TEXTAREA" && "grow" in field.dataset));
+    const held = typed && typeof field.selectionStart === "number" && root.contains(field) && field.getAttribute("aria-label") ? [field.getAttribute("aria-label"), field.selectionStart, field.selectionEnd] : null;
     draw();
-    const again = held && [...root.querySelectorAll("input")].find((node) => node.getAttribute("aria-label") === held[0]);
+    const again = held && [...root.querySelectorAll("input, textarea[data-grow]")].find((node) => node.getAttribute("aria-label") === held[0]);
     if (again && document.activeElement !== again) {
       again.focus({preventScroll: true});
       again.setSelectionRange(held[1], held[2]);
@@ -88,8 +89,8 @@
 
   /**
    * @param {Object} item a decision, a decision row, a decision card or a permission ask: id, options [{label, description, preview}], recommended (labels joined by PICKED), multi.
-   * @param {Object} how pick: called with the answer, one label, the toggled labels in option order joined by PICKED, or the trimmed Other text, and true for the Other text only; other: the Other field's placeholder; toggled: the Set of toggled labels of a multi decision, kept by the caller across redraws; toggle: null for a multi decision that sends its toggled options with its own Send, else the caller's Accept sends them, the dialog shows no Send and calls toggle after each toggle; chosen: the answer given so far, "" for none; locked: whether the dialog takes no answer; hint: what an answer does, shown in the titles; group: an extra class of the option list.
-   * @returns {HTMLElement} the dialog an AskUserQuestion shows: numbered options with their description, the recommended ones tagged, a free-text Other row with its green Send, Send for a multi decision without toggle, and a preview pane beside them once an option has one. The keys 1 to n pick or toggle an option, n + 1 focuses Other.
+   * @param {Object} how pick: called with the answer, one label, the toggled labels in option order joined by PICKED, or the trimmed Other text, and true for the Other text only; other: the Other field's placeholder; toggled: the Set of toggled labels of a multi decision, kept by the caller across redraws; toggle: null for a multi decision that sends its toggled options with its own Send, else the caller's Accept sends them, the dialog shows no Send and calls toggle after each toggle; chosen: the answer given so far, "" for none; locked: whether the dialog takes no answer; hint: what an answer does, shown in the titles; group: an extra class of the option list; otherSelect: optional {picked(), set(picked), typed(text)}, which replaces the Other row's Send with a Pick toggle, so the text goes out only through the caller's Accept once picked; picking it clears the toggles of a multi decision, toggling an option unpicks it.
+   * @returns {HTMLElement} the dialog an AskUserQuestion shows: numbered options with their description, the recommended ones tagged, a free-text Other row with its green Send or its Pick toggle, whose field starts one line high and grows with its text (data-grow), Send for a multi decision without toggle, and a preview pane beside them once an option has one. The keys 1 to n pick or toggle an option, n + 1 focuses Other.
    */
   function choiceDialog(item, how) {
     const recommended = item.recommended ? item.recommended.split(PICKED) : [];
@@ -123,24 +124,53 @@
       option.description ? h("span", {}, revealed(option.description)) : null);
       return button;
     });
+    const rows = buttons.map((button, index) => {
+      const option = item.options[index];
+      return option.scores ? h("div", {class: "option-row"}, button, scoreRing(option.overall ?? null, ScoreRing.subsOf(option.scores), option.label)) : button;
+    });
     if (send) {
       send.addEventListener("click", () => how.pick(item.options.filter((option) => how.toggled.has(option.label)).map((option) => option.label).join(PICKED), false));
     }
     const typed = chosen.length === 1 && !item.options.some((option) => option.label === chosen[0]) ? chosen[0] : null;
-    const input = h("input", {class: "field", type: "text", maxlength: OTHER_LIMIT, placeholder: how.other, "aria-label": `Other answer to ${item.id}`, value: typed || drafts.get(item.id) || null, disabled: how.locked, "data-skills": item.repo || "", "data-history": "other-answer"});
-    input.addEventListener("input", () => drafts.set(item.id, input.value));
+    const input = h("textarea", {class: "field", rows: 1, maxlength: OTHER_LIMIT, placeholder: how.other, "aria-label": `Other answer to ${item.id}`, disabled: how.locked, "data-skills": item.repo || "", "data-history": "other-answer", "data-expand": "", "data-grow": ""});
+    input.value = typed || drafts.get(item.id) || "";
+    const select = how.otherSelect;
+    const chooser = select ? h("button", {type: "button", class: "btn small option-pick", "aria-pressed": String(select.picked()), disabled: how.locked, ...named("Pick", revealed(`Pick this text, Accept sends it: ${how.hint}`))}, icon("bi-check2-circle"), "Pick") : null;
+    input.addEventListener("input", () => {
+      drafts.set(item.id, input.value);
+      if (select) {
+        select.typed(mentionWire(input).trim());
+      }
+    });
+    if (chooser) {
+      chooser.addEventListener("click", () => {
+        const picking = !select.picked();
+        if (picking && item.multi) {
+          how.toggled.clear();
+          buttons.forEach((button) => button.setAttribute("aria-pressed", "false"));
+        }
+        chooser.setAttribute("aria-pressed", String(picking));
+        select.set(picking);
+      });
+      buttons.forEach((button) => button.addEventListener("click", () => {
+        if (item.multi && select.picked()) {
+          chooser.setAttribute("aria-pressed", "false");
+          select.set(false);
+        }
+      }));
+    }
     const other = h("form", {class: "option other"}, input,
-      h("button", {type: "submit", class: "btn small primary", disabled: how.locked, ...named("Send", revealed(`Send this text: ${how.hint}`))}, icon("bi-send"), "Send"));
+      chooser || h("button", {type: "submit", class: "btn small primary", disabled: how.locked, ...named("Send", revealed(`Send this text: ${how.hint}`))}, icon("bi-send"), "Send"));
     other.addEventListener("submit", (event) => {
       event.preventDefault();
-      if (input.value.trim()) {
+      if (!select && input.value.trim()) {
         how.pick(mentionWire(input).trim(), true);
       }
     });
-    const list = h("div", {class: `options dialog${how.group ? ` ${how.group}` : ""}`, role: "group", "aria-label": "Options", "data-multi": item.multi ? "" : null}, buttons, other, send);
+    const list = h("div", {class: `options dialog${how.group ? ` ${how.group}` : ""}`, role: "group", "aria-label": "Options", "data-multi": item.multi ? "" : null}, rows, other, send);
     list.addEventListener("keydown", (event) => {
       const index = Number(event.key) - 1;
-      if (event.target === input || event.altKey || event.ctrlKey || event.metaKey || !Number.isInteger(index) || index < 0 || index > buttons.length) {
+      if (event.target === input || event.target.tagName === "TEXTAREA" || event.altKey || event.ctrlKey || event.metaKey || !Number.isInteger(index) || index < 0 || index > buttons.length) {
         return;
       }
       event.preventDefault();

@@ -1,0 +1,12 @@
+[Unit]
+Description=Orchestrator master cleanup: plan every cleanup item into the file the recycle sheet reads, while its page polls
+
+[Service]
+Type=oneshot
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+ExecCondition=/bin/sh -c 'test -n "$(find %h/.local/state/kvb-orchestrator/tree-heartbeat -mmin -5 2>/dev/null)"'
+ExecStart=/usr/bin/python3 -I %h/.claude/skills/kvb-cleanup/scripts/master.py plan --out %h/.local/state/kvb-orchestrator/master/plan.json --pkgmgr %h/.local/share/kvb-orchestrator/pkgmgr/bin/pkgmgr --skills-repo @SKILLS_REPO@
+Nice=10
+IOSchedulingClass=idle
+CPUQuota=50%
+TimeoutStartSec=900

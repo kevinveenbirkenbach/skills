@@ -18,7 +18,7 @@ FLOW_SOURCE = re.compile(r"[a-z][a-z0-9-]{0,31}")
 INVALID = "invalid"
 # renaming it silently stops the tree timer: kvb-orchestrator-tree.service tests this file's age
 TREE_HEARTBEAT = "tree-heartbeat"
-GC_SKILL = "kvb-git-gc"
+GC_SKILL = "kvb-pkgmgr-gc"
 GC_COMPOSE_DOWN = ("docker", "compose", "-p", "{project}", "down", "-v", "--remove-orphans")
 LOCAL_PLAN = "local-plan.json"
 
@@ -138,7 +138,9 @@ def dry_run(item: dict, kept: str) -> list[str]:
     if item["worktree"]:
         lines.append(held_by(item["worktree"]))
         lines.append(f"branch gc would remove the worktree {item['worktree']} and the local branch {item['branch']}")
-        lines += [f"branch gc would run {' '.join(GC_COMPOSE_DOWN).format(project=name)}, which deletes the volumes of {name}" for name in item["compose_projects"]]
+        for name in item["compose_projects"]:
+            down = " ".join(GC_COMPOSE_DOWN).format(project=name)
+            lines.append(f"branch gc would run {down}, which deletes the volumes of {name}")
         lines += [f"branch gc would remove the image {name}" for name in item["images"]]
         return lines
     if kept:
@@ -183,6 +185,7 @@ def branch(item: dict, path: str, default: object, planned: dict | None, upstrea
         "state": item["state"],
         "merged_by": item["merged_by"],
         "merged_into": item["merged_into"],
+        "upstream_merged": item.get("upstream_merged") if isinstance(item.get("upstream_merged"), bool) else None,
         "skip": item["skip"],
         "reason": item["reason"],
         "plan": dry_run(item, kept),

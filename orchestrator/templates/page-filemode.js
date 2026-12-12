@@ -1,29 +1,108 @@
   const MERMAID_SCRIPT = "/vendor/mermaid.min.js";
-  const fileModeView = {views: new Map(), data: new Map(), painters: new Map(), mermaid: null};
+  const fileModeView = {views: new Map(), data: new Map(), painters: new Map(), mermaid: null, sources: new WeakMap(), mode: "", drawn: 0};
+
+  /**
+   * @param {Object} card a Match card or an inbox item.
+   * @returns {Object|null} FileMode.sourceOf() with digest, the digest the listing names for the whole files: a
+   * review's files_sha256, a decision's documents_sha256, "" for an ask; whole files are cached under it, so a changed
+   * digest fetches and draws them anew.
+   */
+  function filesSource(card) {
+    const source = FileMode.sourceOf(card);
+    const digest = source && source.kind === "review" ? card.files_sha256 : source && source.kind === "decision" ? card.documents_sha256 : "";
+    return source && {...source, digest: digest || ""};
+  }
+
+  const wholeKey = (source, path, side) => `${FileMode.route(source, path, side, false)}#${source.digest}`;
+  const fileModeKey = (source, path) => `${source.kind}:${source.id}:${path}`;
+
+  /**
+   * @param {Object} card a Match card or an inbox item, as FileMode.sourceOf() takes it.
+   * @param {Object} file its diff entry.
+   * @returns {boolean} whether the file shows its Diff: File cannot show it, or its view is Diff (FileMode.viewOf()).
+   */
+  function diffShown(card, file) {
+    const source = filesSource(card);
+    return !source || !FileMode.fileable(file) || FileMode.viewOf(fileModeView.views, fileModeKey(source, file.path), file).mode === "diff";
+  }
+
+  /**
+   * @param {Object} card a decision card or inbox item with documents (210).
+   * @returns {Promise<string|null>} signing.documents_digest() of the text of every document the page fetched for it
+   * under its listed digest, which a pick signs; null while any is not loaded.
+   */
+  async function documentsShown(card) {
+    const source = filesSource(card);
+    const found = source ? card.documents.map((path) => fileModeView.data.get(wholeKey(source, path, "new"))) : [];
+    if (!source || !found.every((data) => data && typeof data.text === "string")) {
+      return null;
+    }
+    return textDigest(canonical(SignItems.documentsOf(card.documents, found.map((data) => data.text))));
+  }
 
   /**
    * @param {Object} card a Match card or an inbox item, as FileMode.sourceOf() takes it.
    * @param {Object} file its diff entry.
    * @param {Node} diffNode what Diff shows of the file.
+   * @param {Function} [switched] run after each switch the operator makes in its bar.
    * @returns {Node} diffNode alone when File cannot show the file (no whole files kept, binary or withheld), else a
    * .file-mode with the Diff and File buttons, in File the Old and New switch, and what the active mode shows.
    */
-  function fileModes(card, file, diffNode) {
-    const source = FileMode.sourceOf(card);
+  function fileModes(card, file, diffNode, switched) {
+    const source = filesSource(card);
     if (!source || !FileMode.fileable(file)) {
       return diffNode;
     }
-    const key = `${source.kind}:${source.id}:${file.path}`;
+    const key = fileModeKey(source, file.path);
     const root = h("div", {class: "file-mode"});
     const paint = () => {
       const view = FileMode.viewOf(fileModeView.views, key, file);
       root.dataset.mode = view.mode;
       root.dataset.side = view.side;
-      root.replaceChildren(fileModeBar(key, file, view, paint), view.mode === "diff" ? diffNode : fileWhole(source, key, file, view));
+      root.replaceChildren(fileModeBar(key, file, view, picked), view.mode === "diff" ? diffNode : fileWhole(source, key, file, view));
+    };
+    const picked = () => {
+      paint();
+      if (switched) {
+        switched();
+      }
     };
     fileModeView.painters.set(key, paint);
     paint();
     return root;
+  }
+
+  /**
+   * @param {Object} card a decision card or inbox item whose documents (210) the hub keeps.
+   * @returns {Node|null} one folded block per document, its text fetched at once so a pick digests every document
+   * (documentsShown()), rendered as Markdown with its diagrams on the first open; the first one opens at once; null
+   * without documents.
+   */
+  function decisionDocuments(card) {
+    const source = filesSource(card);
+    if (!source || source.kind !== "decision" || !(card.documents || []).length) {
+      return null;
+    }
+    return h("div", {class: "decision-docs"}, card.documents.map((path, index) => {
+      const key = fileModeKey(source, path);
+      const body = h("div", {class: "decision-doc-body"});
+      const paint = () => body.replaceChildren(fileWhole(source, key, {path, status: "A"}, {mode: "file", side: "new"}));
+      const block = h("details", {class: "decision-doc", open: index === 0}, h("summary", {}, icon("bi-file-earmark-text"), h("code", {}, revealed(path))), body);
+      fileModeView.painters.set(key, () => {
+        if (block.open || body.childNodes.length) {
+          paint();
+        }
+      });
+      wholeData(source, key, path, "new");
+      const once = () => {
+        if (block.open && !body.childNodes.length) {
+          paint();
+        }
+      };
+      block.addEventListener("toggle", once);
+      once();
+      return block;
+    }));
   }
 
   function fileModeBar(key, file, view, paint) {
@@ -33,14 +112,14 @@
       FileMode.changed(fileModeView.views, key, file, change);
       paint();
     };
-    const toggle = (pressed, label, hint, change) => h("button", {type: "button", class: `btn small ${pressed ? "soft" : "ghost"}`, "aria-pressed": String(pressed), ...named(label, hint), on: {click: pick(change)}}, label);
+    const toggle = (pressed, label, glyph, hint, change) => h("button", {type: "button", class: `btn small icon-only ${pressed ? "soft" : "ghost"}`, "aria-pressed": String(pressed), "aria-label": label, "data-tip": hint, on: {click: pick(change)}}, icon(glyph));
     const sides = FileMode.sidesOf(file);
     return h("div", {class: "file-modes", role: "group", "aria-label": `View of ${revealed(file.path)}`},
-      toggle(view.mode === "diff", "Diff", "Diff: the changed lines", {mode: "diff"}),
-      toggle(view.mode === "file", "File", "File: the whole file, highlighted or rendered", {mode: "file"}),
+      toggle(view.mode === "diff", "Diff", "bi-file-diff", "Diff: the changed lines", {mode: "diff"}),
+      toggle(view.mode === "file", "File", "bi-file-earmark-text", "File: the whole file, highlighted or rendered", {mode: "file"}),
       view.mode === "file" && sides.length > 1 ? h("span", {class: "file-sides", role: "group", "aria-label": "Version"},
-        toggle(view.side === "old", "Old", "Old: the whole file before the change", {side: "old"}),
-        toggle(view.side === "new", "New", "New: the whole file after the change", {side: "new"})) : null);
+        toggle(view.side === "old", "Old", "bi-clock-history", "Old: the whole file before the change", {side: "old"}),
+        toggle(view.side === "new", "New", "bi-stars", "New: the whole file after the change", {side: "new"})) : null);
   }
 
   /**
@@ -49,21 +128,10 @@
    * @param {Object} file its diff entry.
    * @param {Object} view FileMode.viewOf().
    * @returns {Node} the whole file of that side: highlighted rows, rendered Markdown or the sandboxed frame of an .html
-   * file; fetched once per route, the first File click being the first request.
+   * file; fetched once per route and listed digest (wholeData()), the first File click being the first request.
    */
   function fileWhole(source, key, file, view) {
-    const src = FileMode.route(source, file.path, view.side, false);
-    if (!fileModeView.data.has(src)) {
-      fileModeView.data.set(src, "loading");
-      fetch(src, {cache: "no-store"})
-        .then((response) => (response.ok ? response.json() : null))
-        .catch(() => null)
-        .then((found) => {
-          fileModeView.data.set(src, found);
-          fileModeView.painters.get(key)();
-        });
-    }
-    const data = fileModeView.data.get(src);
+    const data = wholeData(source, key, file.path, view.side);
     if (data === "loading") {
       return h("p", {class: "muted"}, "…");
     }
@@ -78,6 +146,31 @@
     }
     return h("div", {class: "diff-scroll"}, h("table", {class: "diff file-code", "data-language": data.language || null}, h("tbody", {},
       data.lines.map((line, index) => h("tr", {class: "ctx", "data-line": index + 1}, h("td", {class: "num"}, index + 1), h("td", {class: "code"}, tokenSpans(line)))))));
+  }
+
+  /**
+   * @param {Object} source filesSource() of the card.
+   * @param {string} key the file key whose painter redraws once the fetch answers.
+   * @param {string} path the file.
+   * @param {string} side old or new.
+   * @returns {Object|string|null} what the file route answered under wholeKey(), "loading" until then, null for none.
+   */
+  function wholeData(source, key, path, side) {
+    const cached = wholeKey(source, path, side);
+    if (!fileModeView.data.has(cached)) {
+      fileModeView.data.set(cached, "loading");
+      fetch(FileMode.route(source, path, side, false), {cache: "no-store"})
+        .then((response) => (response.ok ? response.json() : null))
+        .catch(() => null)
+        .then((found) => {
+          fileModeView.data.set(cached, found);
+          const paint = fileModeView.painters.get(key);
+          if (paint) {
+            paint();
+          }
+        });
+    }
+    return fileModeView.data.get(cached);
   }
 
   const tokenSpans = (line) => line.map(([kind, text]) => (kind ? h("span", {class: `tok-${kind}`}, revealed(text)) : revealed(text)));
@@ -124,26 +217,69 @@
    * Loads the Mermaid library on the first diagram only; without it every block keeps its source, marked missing.
    */
   function drawMermaid(root, sources) {
+    const blocks = [...root.querySelectorAll(".md-mermaid")];
+    blocks.forEach((block, index) => fileModeView.sources.set(block, sources[index]));
+    mermaidLibrary().then((mermaid) => blocks.forEach((block) => drawDiagram(mermaid, block)));
+  }
+
+  function mermaidLibrary() {
     if (!fileModeView.mermaid) {
       fileModeView.mermaid = loadScript(MERMAID_SCRIPT).then(() => window.mermaid || null).catch(() => null);
+      new MutationObserver(redrawMermaid).observe(document.documentElement, {attributes: true, attributeFilter: ["data-mode"]});
     }
-    fileModeView.mermaid.then((mermaid) => {
-      [...root.querySelectorAll(".md-mermaid")].forEach((block, index) => {
-        if (!mermaid) {
-          block.dataset.state = "missing";
-          block.title = "Mermaid is not vendored: the diagram source shows";
-          return;
-        }
-        mermaid.initialize({startOnLoad: false, securityLevel: "strict"});
-        mermaid.render(`md-mermaid-${Date.now()}-${index}`, sources[index])
-          .then(({svg}) => {
-            const drawn = new DOMParser().parseFromString(svg, "image/svg+xml").documentElement;
-            block.replaceChildren(document.importNode(drawn, true));
-            block.dataset.state = "drawn";
-          })
-          .catch(() => {
-            block.dataset.state = "failed";
-          });
+    return fileModeView.mermaid;
+  }
+
+  function redrawMermaid() {
+    mermaidLibrary().then((mermaid) => document.querySelectorAll('.md-mermaid[data-state="drawn"]').forEach((block) => drawDiagram(mermaid, block)));
+  }
+
+  /**
+   * @param {Object|null} mermaid the loaded library, null when it did not load.
+   * @param {HTMLElement} block a .md-mermaid block whose source fileModeView.sources holds.
+   * Draws the diagram in the hub's current mode; a diagram that fails keeps its source with the parse error as its
+   * tooltip, one already drawn in the current mode stays as it is.
+   */
+  function drawDiagram(mermaid, block) {
+    if (!mermaid) {
+      block.dataset.state = "missing";
+      FullText.tip(block, "Mermaid is not vendored: the diagram source shows");
+      return;
+    }
+    const mode = document.documentElement.dataset.mode || "light";
+    if (block.dataset.state === "drawn" && block.dataset.mode === mode) {
+      return;
+    }
+    if (fileModeView.mode !== mode) {
+      mermaid.initialize(FileMode.mermaidConfig(mode));
+      fileModeView.mode = mode;
+    }
+    fileModeView.drawn += 1;
+    mermaid.render(`md-mermaid-${fileModeView.drawn}`, fileModeView.sources.get(block))
+      .then(({svg}) => {
+        block.replaceChildren(nonced(svg));
+        block.dataset.state = "drawn";
+        block.dataset.mode = mode;
+        block.removeAttribute("data-tip");
+      })
+      .catch((error) => {
+        block.dataset.state = "failed";
+        FullText.tip(block, FileMode.diagramError(error));
       });
+  }
+
+  /**
+   * @param {string} svg the markup Mermaid drew, sanitized under its strict security level.
+   * @returns {Node} that SVG adopted into the page: its style elements carry the page nonce and its inline styles move
+   * to the CSS object model, so the page's style-src keeps its nonce and needs no unsafe-inline.
+   */
+  function nonced(svg) {
+    const drawn = document.adoptNode(new DOMParser().parseFromString(svg, "image/svg+xml").documentElement);
+    drawn.querySelectorAll("style").forEach((sheet) => sheet.setAttribute("nonce", NONCE));
+    [drawn, ...drawn.querySelectorAll("[style]")].filter((node) => node.hasAttribute("style")).forEach((node) => {
+      const css = node.getAttribute("style");
+      node.removeAttribute("style");
+      node.style.cssText = css;
     });
+    return drawn;
   }

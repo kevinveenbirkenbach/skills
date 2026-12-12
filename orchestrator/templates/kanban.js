@@ -267,6 +267,7 @@ const Kanban = (() => {
 
   const FLOW = [["open", "Open"], ["draft", "Draft"], ["review", "Review"], ["changes", "Changes requested"], ["queued", "Waiting"], ["running", "Running"], ["ready", "Ready to merge"], ["done", "Done"]];
   const FLOW_IDS = FLOW.map(([id]) => id);
+  const WAITS = ["waits", "🙋 Waits on you"];
   const PRESETS = [
     ["agents", "Agents", ["queued", "running", "done"]],
     ["prs", "PRs", ["draft", "review", "changes", "queued", "ready", "done"]],
@@ -324,11 +325,14 @@ const Kanban = (() => {
 
   /**
    * @param row - a board row of any source.
-   * @returns its FLOW column by source: columnOf for an agent task, prColumn or issueColumn for GitHub, else the column
-   * its source mapped it to (an OpenProject status through the mapping table, a collector its slowest member's), Open
-   * for one outside FLOW.
+   * @returns its column: WAITS while an operator row of it waits (234), else its FLOW column by source: columnOf for
+   * an agent task, prColumn or issueColumn for GitHub, else the column its source mapped it to (an OpenProject status
+   * through the mapping table, a collector its slowest member's), Open for one outside FLOW.
    */
   function flowColumn(row) {
+    if (row.waiting > 0) {
+      return WAITS[0];
+    }
     const source = sourceOf(row);
     if (source === "agent") {
       return columnOf(row);
@@ -371,7 +375,7 @@ const Kanban = (() => {
     return found ? found[1] : "";
   }
 
-  const typeOf = (row) => ({agent: "agents", github: row.kind}[sourceOf(row)] || sourceOf(row));
+  const typeOf = (row) => ({agent: "agents", operator: "agents", github: row.kind}[sourceOf(row)] || sourceOf(row));
 
   /**
    * @param rows - the placed rows.
@@ -418,27 +422,53 @@ const Kanban = (() => {
    * @param others - the rows of every other source to place (146): GitHub, work packages and collectors, Gantt
    * versions and artifacts.
    * @param options - {now, old, columns: the shown column ids, lanes: a LANE_MODES id, reveal: true draws the cards of
-   * hidden columns as well}.
-   * @returns {columns, lanes, hidden, folded}: columns the drawn [[id, label]] in FLOW order, lanes as board() names
-   * them with a cell per FLOW column, tasks first in pin then WSJF order, the other rows by opening; hidden the old Done
-   * tasks board() hides, folded the cards whose column is not shown, counted while reveal is off too.
+   * hidden columns as well, hiddenOnly: true draws only the hidden columns that hold a card (221), waits: false leaves
+   * the WAITS column out}.
+   * @returns {columns, lanes, hidden, folded}: columns the drawn [[id, label]], WAITS first and never folded (234),
+   * then FLOW order; lanes as board() names them with a cell per column, tasks first in pin then WSJF order, the other
+   * rows by opening; hidden the old Done tasks board() hides, folded the cards whose column is not shown, counted while
+   * reveal is off too. hiddenOnly leaves WAITS out too, since it holds no hidden card.
    */
   function flowBoard(tasks, others, options) {
     const ranked = board(tasks, {now: options.now, old: options.old});
     const shown = [...ranked.lanes.flatMap((lane) => COLUMNS.flatMap(([column]) => lane.cells[column])), ...[...others].sort(opened)];
     const picked = shownColumns(options.columns);
-    const folded = shown.filter((row) => !picked.includes(flowColumn(row)));
-    const drawn = options.reveal ? FLOW_IDS.filter((id) => picked.includes(id) || folded.some((row) => flowColumn(row) === id)) : picked;
+    const folded = shown.filter((row) => flowColumn(row) !== WAITS[0] && !picked.includes(flowColumn(row)));
+    const holding = FLOW_IDS.filter((id) => !picked.includes(id) && folded.some((row) => flowColumn(row) === id));
+    const lead = options.waits === false ? [] : [WAITS[0]];
+    const drawn = options.hiddenOnly ? holding : [...lead, ...(options.reveal ? FLOW_IDS.filter((id) => picked.includes(id) || holding.includes(id)) : picked)];
     const placed = shown.filter((row) => drawn.includes(flowColumn(row)));
+    const ids = [WAITS[0], ...FLOW_IDS];
     const lanes = laneSet(placed, options.lanes).map(([id, label]) => {
       const own = placed.filter((row) => laneKey(row, options.lanes) === id);
-      return {id, label, count: own.length, cells: Object.fromEntries(FLOW_IDS.map((column) => [column, own.filter((row) => flowColumn(row) === column)]))};
+      return {id, label, count: own.length, cells: Object.fromEntries(ids.map((column) => [column, own.filter((row) => flowColumn(row) === column)]))};
     });
-    return {columns: FLOW.filter(([id]) => drawn.includes(id)), lanes, hidden: ranked.hidden, folded: folded.length};
+    return {columns: [WAITS, ...FLOW].filter(([id]) => drawn.includes(id)), lanes, hidden: ranked.hidden, folded: folded.length};
   }
 
-  return {COLUMNS, LANES, FREE_FROM, QUEUE_LAYERS, BEAT_S, MARKS, FLOW, PRESETS, LANE_MODES, TYPES, onBoard, columnOf, laneOf, labelOf, board, freePin, move, stage, pending, lines, why, span, queued, jobChips, whyHere, layers, queueSig, head, marks, commandOf, searchTexts,
-    sourceOf, prColumn, issueColumn, flowColumn, shownColumns, presetOf, accountOf, laneSet, laneKey, flowBoard};
+  /**
+   * @param view - the /api/wip answer {setting: {per_session, hub}, live: {sessions: [{session, live, units}], units}},
+   * null before it arrived.
+   * @param claims - state.claims, whose session and agent name a session.
+   * @returns {Object|null} the board's WIP marks (329 decision 4): {hub, full, sessions: [{session, name, live, text,
+   * full}]}, hub and each text "n of limit" in model units, full once the units reach the limit (the WIP mark); a session
+   * without a claim is named by its first 8 characters; null without a valid answer.
+   */
+  function wipBoard(view, claims) {
+    const setting = view && view.setting;
+    const live = view && view.live;
+    if (!setting || !live || !Array.isArray(live.sessions) || typeof setting.per_session !== "number" || typeof setting.hub !== "number") {
+      return null;
+    }
+    const names = new Map((claims || []).filter((claim) => claim.session && claim.agent).map((claim) => [claim.session, claim.agent]));
+    const unit = (value) => String(Math.round(value * 100) / 100);
+    const sessions = live.sessions.map((row) => ({session: row.session, name: names.get(row.session) || String(row.session).slice(0, 8), live: row.live,
+      text: `${unit(row.units)} of ${setting.per_session}`, full: row.units >= setting.per_session}));
+    return {hub: `${unit(live.units)} of ${setting.hub}`, full: live.units >= setting.hub, sessions};
+  }
+
+  return {COLUMNS, LANES, FREE_FROM, QUEUE_LAYERS, BEAT_S, MARKS, FLOW, WAITS, PRESETS, LANE_MODES, TYPES, onBoard, columnOf, laneOf, labelOf, board, freePin, move, stage, pending, lines, why, span, queued, jobChips, whyHere, layers, queueSig, head, marks, commandOf, searchTexts,
+    sourceOf, prColumn, issueColumn, flowColumn, shownColumns, presetOf, accountOf, laneSet, laneKey, flowBoard, wipBoard};
 })();
 if (typeof module === "object" && module.exports) {
   module.exports = Kanban;

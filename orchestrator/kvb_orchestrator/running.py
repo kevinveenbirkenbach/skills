@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+import stat
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -7,7 +9,8 @@ from pathlib import Path
 from .records import epoch, read_json
 from .tasks import TEXT_SHOWN
 
-RUNNER_JOB = "runner-job.json"
+RUNNER_JOBS = "runner-jobs"
+RUNNERS_SHOWN = 32
 RUNNING = "running"
 QUEUED = "queued"
 RUNNER_STALE = 60
@@ -18,9 +21,12 @@ class RunnerSeen:
     """Args:
         at: epoch seconds of the runner's latest poll of /api/runner/jobs,
             the hub's start until the first poll.
+        harnesses: the harness names the runner last reported installed
+            (203), none until it reports.
     """
 
     at: float = field(default_factory=time.time)
+    harnesses: list[str] = field(default_factory=list)
 
 
 def runner_down(jobs: list[dict], seen: float, now: float) -> bool:
@@ -31,10 +37,32 @@ def runner_down(jobs: list[dict], seen: float, now: float) -> bool:
     return now - seen > RUNNER_STALE and any(job.get("status") == QUEUED for job in jobs)
 
 
+def running_jobs(directory: Path, jobs: list[dict]) -> list[dict]:
+    """Args:
+        directory: runner-jobs/ in the hub state dir, which client/runner.py
+            keeps one marker per running job in (requirement 279).
+        jobs: the hub's job records.
+
+    Returns:
+        running_job() of each of the first RUNNERS_SHOWN markers by name,
+        earliest start first; none while the directory is missing, a link
+        or unreadable.
+    """
+    try:
+        if not stat.S_ISDIR(os.lstat(directory).st_mode):
+            return []
+        paths = sorted(directory.glob("*.json"))[:RUNNERS_SHOWN]
+    except OSError:
+        return []
+    found = [job for job in (running_job(path, jobs) for path in paths) if job is not None]
+    return sorted(found, key=lambda job: job["started"])
+
+
 def running_job(path: Path, jobs: list[dict]) -> dict | None:
     """Args:
-        path: runner-job.json in the hub state dir, {pid, job, task,
-            started}, which client/runner.py keeps while it runs a job.
+        path: a marker of runner-jobs/ in the hub state dir, {pid, job,
+            task, started}, which client/runner.py keeps while it runs that
+            job.
         jobs: the hub's job records.
 
     Returns:

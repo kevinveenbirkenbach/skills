@@ -1,0 +1,22 @@
+{
+  "marks": {
+    "audit": "🧾",
+    "info": "ℹ️"
+  },
+  "audited": ["seen", "signed"],
+  "reasons": {
+    "seen": "Seen: you signed every hunk of this file in earlier grants. Click for its audit rows.",
+    "signed": "Signed: you signed this file's whole patch in an earlier grant. Click for its audit rows.",
+    "checkout": "Checkout state: the file as it lies on disk could not be read, as a symlink, outside the shared folder, unreadable or no regular file.",
+    "binary": "Binary or opaque: the file has no text to show; its size and sha256 stand for it.",
+    "external": "External: Git LFS, a filter or a working-tree encoding decides its bytes at checkout, so its patch is not shown.",
+    "size": "Over the size limit: more changed lines or bytes than a card opens or carries.",
+    "submodule": "Submodule: the change names a commit of another repository, whose code is not shown here.",
+    "rule": "Hidden by a rule: a sandbox deny rule, a missing secret rule or your Controls → Diffs setting keeps it closed.",
+    "unshown": "Unshown: the file ships no patch to read, as an empty file, a pure rename or a patch left out."
+  },
+  "aliases": {
+    "files": "rule",
+    "mode": "rule"
+  }
+}

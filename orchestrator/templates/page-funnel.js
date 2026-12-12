@@ -1,10 +1,16 @@
   const LEGEND_PARTS = ".legend, .res-legend, .home-metric > .legend-chips";
   const LEGEND_PATHS = {view: "legend.views", tile: "legend.tiles"};
-  const FUNNEL_SLOTS = "[data-funnel-slot], [data-legend-slot]";
   const FUNNEL_CHIPS = ".legend-chip[data-chip][data-path]";
   const GITHUB_FUNNEL = "github";
-  const GITHUB_WIDGETS = ["tasks/match", "panel:tasks/match", "tasks/list", "tasks/board", "stream"];
-  const funnelView = {buttons: new WeakMap(), legends: new Map()};
+  const GITHUB_WIDGETS = ["tasks/match", "tasks/list", "tasks/board", "stream"];
+  const QUEUE_WIDGET = "rules/queue";
+  const TILE_SECTIONS = {"panel:stream/queue": QUEUE_WIDGET};
+  const RETIRED_PICKS = ["panel:resources-accounts"];
+  const funnelView = {legends: new Map()};
+  const QUERY_READS = [MATCH_QUERY, TASK_QUERY, AGENT_QUERY];
+  const NOT_USED_CAT = "not-used";
+  const NOT_USED_HERE = "not used here";
+  const notUsedPages = new Set();
 
   const legendShown = (path, key) => ViewStore.get(path)[key] !== false;
 
@@ -40,7 +46,7 @@
   /**
    * @param owner - a panel of a view or a Home tile.
    * @param widget - its widget key.
-   * @param name - its title for the top bar funnel.
+   * @param name - its title, shown when the page lists several widgets.
    * @param legend - {path, key} of its legend flag when it holds a legend, else null.
    * @param chips - () => the series chips of its body.
    * Registers its Legend section, or takes it out while it holds neither a legend nor chips; marks the owner
@@ -72,44 +78,6 @@
     if (owner.dataset.legend !== state) {
       owner.dataset.legend = state;
     }
-  }
-
-  /**
-   * @param owner - a panel of a view or a Home tile.
-   * @param widget - its widget key.
-   * @param name - its title, for the button's name.
-   * @param place - (button) => void putting the funnel button in its spot.
-   * Gives the owner one funnel button while its widget has a funnel section, and takes it away otherwise; the Match
-   * page gets the filter panel of every task view (156) instead.
-   */
-  function funnelFor(owner, widget, name, place) {
-    const panel = widget === MATCH_PAGE;
-    const made = funnelView.buttons.get(owner);
-    if (made && ((!panel && !Funnel.has(widget)) || made.getAttribute("data-funnel") !== widget)) {
-      vanish(made);
-      funnelView.buttons.delete(owner);
-    }
-    if (!panel && !Funnel.has(widget)) {
-      return;
-    }
-    const button = funnelView.buttons.get(owner) || (panel ? filterButton(widget, false, () => null) : Funnel.button(() => [widget], `Filter ${name}`, widget));
-    funnelView.buttons.set(owner, button);
-    place(button);
-  }
-
-  /**
-   * @param host - a panel of a view.
-   * @returns the spot for its funnel button: its own data-funnel-slot or data-legend-slot, else its legend row, made
-   * for a panel holding a legend; null for any other panel, whose sections the top bar funnel lists.
-   */
-  function funnelSlot(host) {
-    const own = ownOf(host, FUNNEL_SLOTS) || [...host.children].find((child) => child.classList.contains("legend-row"));
-    if (own || !ownOf(host, LEGEND_PARTS)) {
-      return own || null;
-    }
-    const row = h("div", {class: "legend-row"});
-    host.prepend(row);
-    return row;
   }
 
   /**
@@ -145,45 +113,183 @@
   }
   GITHUB_WIDGETS.forEach((widget) => Funnel.section(widget, {kind: "show", id: "github", items: githubItems, onChange: githubPick}));
 
+  /**
+   * @returns {Object[]} the Show items of the Queue page (decision 14): one per job class, then one per agent of the
+   * listed jobs, each with its count and on while its jobs show.
+   */
+  function queueFilterItems() {
+    const jobs = state.queue_jobs || [];
+    const listed = (field, group) => [...countBy(jobs, (job) => job[field])].sort(([a], [b]) => String(a).localeCompare(String(b), "en"))
+      .map(([value, total]) => ({id: ViewStore.id(field, value), label: String(value), group, count: total}));
+    return [...listed("class", "Kinds"), ...listed("agent", "Agents")];
+  }
+
+  /**
+   * @param {Object} job a row of state.queue_jobs.
+   * @returns {boolean} whether the Queue page's filter lets it through: neither its class nor its agent is hidden.
+   */
+  function queueJobShown(job) {
+    const off = Funnel.flipped(QUEUE_WIDGET, "show");
+    return !off.has(ViewStore.id("class", job.class)) && !off.has(ViewStore.id("agent", job.agent));
+  }
+  Funnel.section(QUEUE_WIDGET, {kind: "show", name: "Queue", items: queueFilterItems, onChange: () => drawQueueJobs()});
+  Funnel.page("match", {name: "Match", widgets: () => [MATCH_PAGE]});
+  Funnel.page("tasks/queue", {name: "Queue", widgets: () => [QUEUE_WIDGET]});
+  Funnel.page("data", {name: "Data", widgets: () => [DATA_WIDGET]});
+  Funnel.page("stream", {key: "stream-options", name: "Stream", extra: () => (stream.dom ? stream.dom.options : null), active: streamFilterActive, reset: streamFilterReset, sig: streamFilterSig});
+
+  /**
+   * @returns {Object} {id, name} of the page drawn now for the one filter: the sub-view page shownSubView() names, as
+   * screen/path named by its label, such as tasks/queue "Queue" or rules/rules/skips "GitHub skip rules"; else the
+   * screen named by its tab, Stream too, whose sub-views are saved filters of its one page.
+   */
+  function filterSection() {
+    const view = shownSubView(ui.screen);
+    const above = view.split("/").slice(0, -1).join("/") || null;
+    const sub = view ? Nav.subViews(ui.screen, above).find((entry) => entry.path === view && entry.view) : null;
+    if (sub) {
+      return {id: `${ui.screen}/${view}`, name: sub.label};
+    }
+    const tab = Nav.TABS.find(([id]) => id === ui.screen);
+    return {id: ui.screen, name: tab ? tab[1] : ui.screen.charAt(0).toUpperCase() + ui.screen.slice(1)};
+  }
+
+  /**
+   * @param {Array<string[]|null>} sets key sets, null for the whole query.
+   * @returns {string[]|null} their union, null while one of them is the whole query.
+   */
+  const keyUnion = (sets) => (sets.includes(null) ? null : [...new Set(sets.flat())]);
+
+  /**
+   * @param {string} section a page as filterSection() names it.
+   * @returns {string[]|null} the keys of the shared filter the page applies (255), as each reader of QUERY_READS
+   * declares them beside its code: null for the whole query, none on a page no reader serves.
+   */
+  const viewKeys = (section) => keyUnion(QUERY_READS.filter((read) => read.views().includes(section)).map((read) => read.keys));
+
+  /**
+   * @param {string} hash a location hash such as #tasks/list.
+   * @returns {string} the page it opens as filterSection() names it: screen/view below a sub-view, else the screen.
+   */
+  function sectionOfHash(hash) {
+    const route = Nav.route(hash, 1);
+    return route.view ? `${route.screen}/${route.view}` : route.screen;
+  }
+
+  /**
+   * @param {string} widget a widget key of pageWidgets().
+   * @returns {string[]|null} for the pin kind:id of a Home tile the keys of the page its origin opens, else none.
+   */
+  function tileKeys(widget) {
+    const cut = widget.indexOf(":");
+    const found = cut > 0 ? Panels.lookup(widget.slice(0, cut), widget.slice(cut + 1)) : null;
+    return found ? viewKeys(sectionOfHash(found.origin)) : [];
+  }
+
+  /**
+   * @param {string} section the page drawn now.
+   * @param {string[]} widgets its widget keys.
+   * @returns {string[]|null} the keys the page and its tiles apply, null while one of them applies the whole query.
+   */
+  const keysHere = (section, widgets) => keyUnion([viewKeys(section), ...widgets.map(tileKeys)]);
+
+  /**
+   * @param {string} text the shared filter.
+   * @param {string[]|null} keys the keys a page applies, null for the whole query.
+   * @returns {Object[]} the items of TaskQuery.topLevel() the page leaves unused: all but the tokens
+   * TaskQuery.appliedOf() gives for the keys; a top-level OR too, since such a page joins those tokens with AND.
+   */
+  function unusedTokens(text, keys) {
+    if (keys === null) {
+      return [];
+    }
+    const used = new Set(TaskQuery.appliedOf(text, keys).map((item) => item.start));
+    return TaskQuery.topLevel(text).filter((item) => !used.has(item.start));
+  }
+
+  /**
+   * @param {string} section the page drawn now.
+   * @returns {Object[]} the "This page" category of the shared filter's tokens the page does not apply, each a greyed
+   * chip that filters nothing here (decision 2 of 255); none while the page applies every token.
+   */
+  function unusedCats(section) {
+    const words = unusedTokens(taskView.q, keysHere(section, pageWidgets())).map((item) => revealed(item.raw));
+    const draw = () => [h("div", {class: "funnel-unused", role: "list", "aria-label": NOT_USED_HERE},
+      words.map((word) => h("span", {class: "chip funnel-unused-chip", role: "listitem", "data-off": true, "data-tip": `${word}: ${NOT_USED_HERE}`}, icon("bi-slash-circle"), h("span", {class: "funnel-word"}, word))))];
+    return words.length ? [{id: NOT_USED_CAT, label: "Not used here", glyph: "bi-slash-circle", count: words.length, off: words.join(", "), bare: true, draw}] : [];
+  }
+
+  /**
+   * @returns {Object} filterSection() of the page drawn now, the page given the category of unusedCats() once.
+   */
+  function filterPage() {
+    const found = filterSection();
+    if (!notUsedPages.has(found.id)) {
+      notUsedPages.add(found.id);
+      Funnel.page(found.id, {key: NOT_USED_CAT, cats: () => unusedCats(found.id)});
+    }
+    return found;
+  }
+
   function markFunnels() {
     for (const host of document.querySelectorAll("#main [data-panel]")) {
       if (host.closest(".home-tile")) {
         continue;
       }
       const widget = host.dataset.panel;
-      const name = host.getAttribute("aria-label") || widget;
-      legendSection(host, widget, name, ownOf(host, LEGEND_PARTS) ? {path: LEGEND_PATHS.view, key: widget} : null, () => ownAll(host, FUNNEL_CHIPS));
-      const slot = host.classList.contains("tasks-body") ? null : funnelSlot(host);
-      if (slot) {
-        funnelFor(host, widget, name, (button) => slot.lastElementChild !== button && slot.append(button));
-      }
+      legendSection(host, widget, host.getAttribute("aria-label") || widget, ownOf(host, LEGEND_PARTS) ? {path: LEGEND_PATHS.view, key: widget} : null, () => ownAll(host, FUNNEL_CHIPS));
     }
     for (const tile of document.querySelectorAll(".home-tile[data-pin]")) {
       const widget = tile.dataset.pin;
-      const name = tile.querySelector(".home-title").textContent || widget;
-      legendSection(tile, widget, name, tile.querySelector(`.home-body :is(${LEGEND_PARTS})`) ? {path: LEGEND_PATHS.tile, key: widget} : null, () => [...tile.querySelectorAll(`.home-body ${FUNNEL_CHIPS}`)]);
-      const open = tile.querySelector(".home-open");
-      funnelFor(tile, widget, name, (button) => open.previousElementSibling !== button && open.before(button));
+      legendSection(tile, widget, tile.querySelector(".home-title").textContent || widget, tile.querySelector(`.home-body :is(${LEGEND_PARTS})`) ? {path: LEGEND_PATHS.tile, key: widget} : null, () => [...tile.querySelectorAll(`.home-body ${FUNNEL_CHIPS}`)]);
     }
     Funnel.paint();
   }
 
   /**
-   * @returns the widget keys of the current page for the top bar funnel: every panel of a view and every funnel
-   * button in it; the funnel button drops those without a section.
+   * @param {string} widget a widget key.
+   * @returns {boolean} whether one of its sections keeps picks in the view store: an item whose state its caller does
+   * not keep itself.
+   */
+  const keepsPicks = (widget) => Funnel.KINDS.some(([kind]) => Funnel.items(widget, kind).some((item) => !item.own));
+
+  /**
+   * @param {string} key a widget key.
+   * @returns {string} the key whose picks it shares: its section in TILE_SECTIONS, else Panels.filterKey().
+   */
+  const sectionOf = (key) => TILE_SECTIONS[key] || Panels.filterKey(key);
+
+  /**
+   * @returns the widget keys of the page drawn now for the one filter: every panel of a view and every Home tile, and
+   * for a tile that keeps no picks of its own the section whose picks it shares (sectionOf(), 250); the filter drops
+   * those without a section.
    */
   function pageWidgets() {
     const panels = [...document.querySelectorAll("#main [data-panel]")].filter((host) => !host.closest(".home-tile")).map((host) => host.dataset.panel);
-    const buttons = [...document.querySelectorAll("#main details.funnel[data-funnel]")].map((node) => node.getAttribute("data-funnel"));
-    return [...new Set([...panels, ...buttons])];
+    const tiles = [...document.querySelectorAll("#main .home-tile[data-pin]")].map((tile) => tile.dataset.pin);
+    const shared = tiles.filter((key) => !keepsPicks(key)).map(sectionOf).filter((key) => keepsPicks(key));
+    return [...new Set([...panels, ...tiles, ...shared])];
+  }
+
+  function dropTilePicks() {
+    const stale = Object.keys(ViewStore.get(Funnel.PATH)).filter((widget) => RETIRED_PICKS.includes(widget));
+    if (stale.length) {
+      ViewStore.update(Funnel.PATH, (all) => Object.fromEntries(Object.entries(all).filter(([widget]) => !stale.includes(widget))));
+    }
   }
 
   function funnelBoot() {
     sharedFilterBoot();
+    pickBoot();
     Funnel.boot();
     ViewStore.on(Funnel.PATH, githubApply);
+    ViewStore.on(Funnel.PATH, dropTilePicks);
     githubApply();
-    document.getElementById("funnel-top").append(Funnel.button(pageWidgets, "Filter this page", "page"));
+    dropTilePicks();
+    const shell = Funnel.shell(filterSpec(filterPage, pageWidgets), "Filter");
+    shell.id = "task-filter";
+    shell.querySelector("summary").setAttribute("data-shortcut", keyAttrs("task-filter", {})["data-shortcut"]);
+    document.getElementById("dock-filter").append(shell);
     new MutationObserver(markFunnels).observe(document.body, {childList: true, subtree: true});
     ViewStore.on("legend", () => {
       markFunnels();

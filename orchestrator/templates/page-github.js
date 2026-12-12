@@ -100,7 +100,7 @@
       toast(`${label}: still running`, [`${last.words}; the card shows its result.`], false);
       return false;
     }
-    const signed = await proofFor(items, label);
+    const signed = await proofFor(items, label, undefined, items.map(SignItems.items.github));
     if (signed === null) {
       return false;
     }
@@ -279,7 +279,7 @@
    * @param {string} move a MATCH_KEYS macro move.
    * @param {Object} card the GitHub front card.
    * @returns {boolean} whether the key acted: D approves a PR or comments on an issue, A requests changes or closes,
-   * W skips, O opens it on GitHub, M merges a PR, R reads it, L opens its labels.
+   * Q skips, O opens it on GitHub, M merges a PR, R reads it, L opens its labels.
    */
   function githubKey(move, card) {
     const runs = {accept: () => githubAccept(card), reject: () => githubReject(card), later: () => laterCard(card), github: () => githubOpen(card),
@@ -376,7 +376,7 @@
       h("div", {class: "states"}, githubPills(card)),
       h("p", {class: "match-place gh-where"}, h("code", {}, revealed(card.task)), h("span", {class: "muted"}, revealed(where))),
       h("h2", {class: "match-title"}, revealed(card.title)));
-    const body = h("div", {class: "match-body"}, githubStatus(card), h("div", {class: "match-payload gh-links"}, githubLinks(card)), list);
+    const body = h("div", {class: "match-body data-scroll"}, githubStatus(card), h("div", {class: "match-payload gh-links"}, githubLinks(card)), list);
     const article = h("article", {class: "card match-card front gh-card", "data-card": card.id, "data-kind": card.kind, "data-github": card.task, "data-merges": String(GitHubActions.acceptItems(card, githubWalked(card), [], githubFlags(card)).items.length > 1), "data-stale": "false", "aria-label": `GitHub ${card.kind} card ${card.task}`}, head, body);
     paint(article, card.id);
     return article;
@@ -415,7 +415,7 @@
 
   /**
    * @param {Object} row a GitHubInbox.rowOf() row.
-   * @returns {HTMLElement} its list row: kind, board column (127), checks, review, waits, open threads and labels, the title linking to GitHub, and for
+   * @returns {HTMLElement} its list row: kind, board column (127), checks, review, waits, open threads and labels, the title linking to GitHub, the author as githubAuthor() names it (148), and for
    * infinito-nexus/core and its forks a MIG link for the image pins.
    */
   function githubItem(row) {
@@ -432,7 +432,7 @@
         checks ? pill(checks[0], checks[1]) : null, row.review ? pill(row.review.toLowerCase().replace(/_/g, " "), row.review === "APPROVED" ? "ok" : "info") : null, waits, githubLabelPills(row),
         row.skipped ? h("span", {class: "pill gh-skipped", "data-tone": "neutral", "data-skipped": row.skipped, title: revealed(`Skipped by the rule ${row.skipped}: kept out of Match, still listed here`)}, revealed(`skipped by ${row.skipped}`)) : null, h("span", {class: "spacer"}), age),
       h("a", {class: "linkish gh-title", href: row.url, target: "_blank", rel: "noopener noreferrer", title: revealed(`Open ${row.task} on GitHub (new tab)`)}, revealed(row.title)),
-      h("div", {class: "task-meta"}, h("span", {class: "who"}, revealed(row.worker)), row.branch ? h("code", {title: revealed(`${row.branch} into ${row.base}`)}, revealed(row.branch)) : null, link, mig));
+      h("div", {class: "task-meta"}, h("span", {class: "who", "data-person": (githubPerson(row.worker) || {}).id || null, "data-tip": revealed(githubAuthor(row.worker))}, revealed(githubAuthor(row.worker))), row.branch ? h("code", {title: revealed(`${row.branch} into ${row.base}`)}, revealed(row.branch)) : null, link, mig));
   }
 
   const SKIP_DAYS = "days";
@@ -513,15 +513,15 @@
     const rules = settings.skips;
     const flip = () => saveSkips(rules.map((one) => (one.name === rule.name ? {...one, on: !one.on} : one)), `Skip rule ${rule.on ? "off" : "on"}: ${revealed(rule.name)}`);
     return h("li", {class: "gh-skip", "data-skip": rule.name, "data-on": String(rule.on)},
-      h("div", {class: "row"}, h("button", {type: "button", class: "btn small soft gh-skip-on", "aria-pressed": String(rule.on), ...named(rule.on ? "On" : "Off", `${rule.name}: ${rule.on ? "on, a click switches it off" : "off, a click switches it on"}`), on: {click: flip}}, rule.on ? "On" : "Off"),
+      h("div", {class: "row"}, h("button", {type: "button", class: "btn small soft icon-only gh-skip-on", "aria-pressed": String(rule.on), "aria-label": rule.on ? "On" : "Off", "data-tip": `${revealed(rule.name)}: ${rule.on ? "on, a click switches it off" : "off, a click switches it on"}`, on: {click: flip}}, icon(rule.on ? "bi-toggle-on" : "bi-toggle-off")),
         h("strong", {}, revealed(rule.name)), pill(skipped === 1 ? "1 skipped now" : `${skipped} skipped now`, skipped ? "warn" : "neutral"), h("span", {class: "spacer"}),
-        btn("Edit", "btn small ghost gh-skip-edit", () => openSkipSheet(rule)),
-        btn("Delete", "btn small ghost gh-skip-delete", () => saveSkips(rules.filter((one) => one.name !== rule.name), `Skip rule deleted: ${revealed(rule.name)}`))),
+        h("button", {type: "button", class: "btn small ghost icon-only gh-skip-edit", "aria-label": "Edit", "data-tip": `Edit ${revealed(rule.name)}`, on: {click: () => openSkipSheet(rule)}}, icon("bi-pencil")),
+        h("button", {type: "button", class: "btn small ghost icon-only gh-skip-delete", "aria-label": "Delete", "data-tip": `Delete ${revealed(rule.name)}`, on: {click: () => saveSkips(rules.filter((one) => one.name !== rule.name), `Skip rule deleted: ${revealed(rule.name)}`)}}, icon("bi-trash3"))),
       h("p", {class: "muted gh-skip-what"}, rule.q ? h("code", {}, revealed(rule.q)) : null, rule.title ? h("code", {}, revealed(`title ~ /${rule.title}/`)) : null, h("span", {}, `until ${untilWords(rule.until).toLowerCase()}`)));
   }
 
   /**
-   * Fills the skip rules section of Stream › Controls › Rules while it shows: one row per rule with its live count,
+   * Fills the skip rules section of Controls › Rules while it shows: one row per rule with its live count,
    * then New skip rule.
    */
   function drawSkips() {
@@ -534,7 +534,7 @@
     host.replaceChildren(
       h("p", {class: "muted"}, "Skip rules keep GitHub items out of the Match deck by a Tasks filter and a title regex; Tasks keeps them with a skipped-by tag. The first matching rule wins."),
       rules.length ? h("ol", {class: "gh-skips"}, rules.map((rule) => skipRow(rule, rows.filter((row) => row.skipped === rule.name).length))) : h("p", {class: "muted"}, "No skip rule: every GitHub item that waits on you is a card."),
-      h("div", {class: "actions"}, btn("New skip rule", "btn soft gh-skip-new", () => openSkipSheet(null)), rules.length >= GitHubMatch.RULES_LIMIT ? h("span", {class: "muted"}, `At most ${GitHubMatch.RULES_LIMIT} rules.`) : null));
+      h("div", {class: "actions"}, h("button", {type: "button", class: "btn soft icon-only gh-skip-new", "aria-label": "New skip rule", "data-tip": "New skip rule", on: {click: () => openSkipSheet(null)}}, icon("bi-plus-lg")), rules.length >= GitHubMatch.RULES_LIMIT ? h("span", {class: "muted"}, `At most ${GitHubMatch.RULES_LIMIT} rules.`) : null));
   }
 
   /**
@@ -566,7 +566,7 @@
     const field = h("input", {class: "field", type: "text", value: githubBlocking().join(", "), placeholder: "blocked, do not merge, wip", "aria-label": "Blocking labels", maxlength: 1000, "data-history": "github-blocking"});
     const form = h("form", {class: "rule-form gh-blocking-form", "aria-label": "Blocking labels"},
       h("label", {}, "Blocking labels, comma separated: tinted red on GitHub cards, Merge asks first", field),
-      h("button", {type: "submit", class: "btn soft gh-blocking-save"}, "Save labels"));
+      h("button", {type: "submit", class: "btn soft icon-only gh-blocking-save", "aria-label": "Save labels", "data-tip": "Save labels, signed with the passkey"}, icon("bi-floppy")));
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       const next = githubBlockingOf(field.value);
@@ -639,7 +639,7 @@
         toast("Not copied", ["The browser refused the clipboard."], false);
       }
     };
-    return h("div", {class: "gh-sources", "data-github-sources": ""}, h("p", {class: "muted"}, revealed(words)), h("code", {}, revealed(host.command)),
+    return h("div", {class: "gh-sources", "data-github-sources": ""}, h("p", {class: "muted"}, revealed(words)), commandChip(host.command),
       h("button", {type: "button", class: "btn small ghost gh-sources-copy", ...named("Copy operator command", "Copy: the operator row that changes the sources on the host"), on: {click: copy}}, icon("bi-clipboard"), "Copy operator command"));
   }
 

@@ -27,7 +27,7 @@
   async function signedAct(action, agents) {
     const [, label] = actionOf(action);
     const chosen = agents.length ? {agents} : {};
-    const signed = await signedProof("/api/board/sign", {action, ...chosen}, label);
+    const signed = await signedProof("/api/board/sign", {action, ...chosen}, label, undefined, [SignItems.items.board(action, agents)]);
     if (signed) {
       await act(action, label, {proof: signed.proof, ...chosen});
     }
@@ -82,36 +82,6 @@
     syncPicks(toolbar);
   }
 
-  let spotDom = null;
-
-  function openSpot(open) {
-    ui.spot = open;
-    spotDom.panel.hidden = !open;
-    spotDom.toggle.setAttribute("aria-expanded", String(open));
-    window.requestAnimationFrame(refresh3d);
-    if (open) {
-      spotDom.speak.text.focus();
-    }
-  }
-
-  function radioSpot() {
-    const {bar, speak, grid} = radioBody(true);
-    const panel = h("section", {class: "card radio-spot", id: "radio-spot", "data-panel": "radio", "aria-label": "Radio", hidden: !ui.spot}, bar.root, grid);
-    const toggle = document.getElementById("radio-open");
-    toggle.setAttribute("aria-expanded", String(ui.spot));
-    toggle.addEventListener("click", () => openSpot(!ui.spot));
-    document.getElementById("spot-host").replaceChildren(panel);
-    spotDom = {panel, toggle, speak};
-  }
-
-  function openRadio() {
-    openSpot(true);
-  }
-
-  function drawSpot() {
-    drawSpeak();
-  }
-
   function agentsToolbar() {
     const mode = h("span", {});
     const picks = h("div", {class: "night-picks", role: "group", "aria-label": "Agents"});
@@ -145,7 +115,6 @@
   }
 
   function drawToolbar() {
-    drawSpot();
     const toolbar = graphDom && graphDom.toolbar;
     if (!toolbar) {
       return;

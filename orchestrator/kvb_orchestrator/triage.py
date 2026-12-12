@@ -6,11 +6,12 @@ import time
 from .council import NEWS, read_claims
 from .errors import Conflict, Missing, ToolError
 from .fields import decode, expect
-from .jobs import console_of
+from .jobs import JOB_OPEN, console_of
 from .previewing import card_id, merge_hash, review_card
 from .records import digest, read_jsonl, shown
-from .register import REGISTER, read_register
+from .register import OPERATOR, REGISTER, failed_row, read_register
 from .signed import signing
+from .skill_scripts import OPERATOR_SCRIPT
 
 REQUEST_KINDS = ("open", "expired", "stale", "failed")
 ALL = "all"
@@ -32,14 +33,14 @@ def request_kind(item: dict) -> str:
     Returns:
         Its one request kind: expired for a lapsed ask or decision, open for
         a lapsed bound one (claude), whose dialog is still open in Claude;
-        failed for an operator row whose last hub job failed or the runner
-        refused; stale for a review or row whose tree or merge preview moved
+        failed for an operator row the register lists as failed or whose
+        last hub job failed or the runner refused; stale for a review or row whose tree or merge preview moved
         since it was added; open for every other request.
     """
     if "expires" in item:
         return "open" if item["claude"] else "expired"
     job = item["job"]
-    if item["kind"] == "operator" and job is not None and job["status"] in FAILED_JOBS:
+    if item["kind"] == "operator" and (item["failed"] or (job is not None and job["status"] in FAILED_JOBS)):
         return "failed"
     return "stale" if item["stale"] else "open"
 
@@ -193,13 +194,33 @@ class Triage:
                 of the hub while its request_mark() holds; an open ask whose
                 hook still waits is also denied without a reason, so its hook
                 stops waiting for a card nobody sees, while one open in
-                Claude stays pending for its dialog. No agent gets a radio
-                message.
+                Claude stays pending for its dialog, and a failed row that
+                dismissed_row() clears leaves the register instead. No agent
+                gets a radio message.
         """
         now = time.time()
-        refs = {f"{item['kind']}:{item['id']}": item["signed"]["mark"] for item in batch["items"]}
+        cleared = {item["id"] for item in batch["items"] if item["kind"] == "operator" and item["request"] == "failed" and self.dismissed_row(item["id"])}
+        refs = {f"{item['kind']}:{item['id']}": item["signed"]["mark"] for item in batch["items"] if not (item["kind"] == "operator" and item["id"] in cleared)}
         self.dismissals.add({"refs": refs, "ts": now})
         waiting = [item["id"] for item in batch["items"] if item["kind"] == "ask" and item["request"] == "open" and (self.asks.get(item["id"]) or {"expires": now})["expires"] > now]
         denied = [ask_id for ask_id in waiting if self.asks.decide(ask_id, {"status": "denied", "proof": None})[1]]
         titles = ", ".join(item["title"][:TITLE_SHOWN] for item in batch["items"])
-        self.log.add({"kind": "approval", "title": f"Deleted {len(refs)} requests: {titles}"[:TITLE_LIMIT], "text": f"{len(denied)} open asks denied ({batch['source']})", "ref": {"verb": DISMISS_VERB, "items": sorted(refs), "denied": denied, "source": batch["source"]}})
+        self.log.add({"kind": "approval", "title": f"Deleted {len(batch['items'])} requests: {titles}"[:TITLE_LIMIT], "text": f"{len(denied)} open asks denied, {len(cleared)} rows off the register ({batch['source']})", "ref": {"verb": DISMISS_VERB, "items": sorted(refs), "denied": denied, "cleared": sorted(cleared), "source": batch["source"]}})
+
+    def dismissed_row(self, task: str) -> bool:
+        """Args:
+            task: operator/<slug> of a row listed as failed.
+
+        Returns:
+            Whether operator.py dismiss took its failure off the register,
+            which then lists it no more; its settled hub job console is
+            dismissed with it. False leaves both, and the dismissal hides
+            the request by its request_mark() as for any other.
+        """
+        row = read_register(self.council / REGISTER).get(task)
+        if row is None or not failed_row(task, row) or self.scripts.run(OPERATOR_SCRIPT, ["dismiss", task.removeprefix(OPERATOR)])["code"] != 0:
+            return False
+        for job in self.jobs.listed():
+            if job["task"] == task and job.get("dismissed") is False and job["status"] not in JOB_OPEN:
+                self.jobs.change(job["id"], {"dismissed": True})
+        return True

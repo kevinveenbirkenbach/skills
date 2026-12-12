@@ -3,6 +3,7 @@ from __future__ import annotations
 import time
 
 from .asking import ask_state
+from .choosing import decision_status
 from .diffs import DROPPED_SUFFIXES, drop_sealed, stored_sealed
 from .errors import Conflict, Missing, ToolError
 from .fields import decode, expect
@@ -22,10 +23,12 @@ def reveal_item(kind_name: str, item_id: str, paths: list[str]) -> dict:
 
 class Revealing:
     def sealed_status(self, kind_name: str, item_id: str, now: float) -> tuple[dict | None, str | None]:
-        record = self.reviews.get(item_id) if kind_name == "review" else self.asks.get(item_id)
+        record = {"review": self.reviews, "ask": self.asks, "decision": self.decisions}[kind_name].get(item_id)
         if record is None:
             return None, None
-        return record, record["status"] if kind_name == "review" else ask_state(record, now)["status"]
+        if kind_name == "ask":
+            return record, ask_state(record, now)["status"]
+        return record, decision_status(record, now) if kind_name == "decision" else record["status"]
 
     def open_record(self, kind_name: str, item_id: str) -> dict:
         """Returns:
@@ -48,6 +51,8 @@ class Revealing:
         if not isinstance(paths, list) or not paths or not all(isinstance(path, str) for path in paths) or len(set(paths)) != len(paths):
             raise ToolError("paths must name one or more distinct files")
         sealed = stored_sealed(self.reviews.pages, kind_name, item_id)
+        if kind_name == "review":
+            self.bound_review(record, "sealed", sealed)
         unsealed = [path for path in paths if path not in sealed]
         if unsealed:
             raise ToolError(f"nothing sealed to reveal for {shown(unsealed[0])[:TITLE_LIMIT]}")

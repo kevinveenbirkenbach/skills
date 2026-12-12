@@ -4,27 +4,66 @@ import fnmatch
 import threading
 import time
 
+from .agentaccess import PRINCIPAL
 from .council import read_claims
 from .errors import Conflict, Missing, ToolError
 from .fields import COMMAND_LIMIT, PATH_LIMIT, bounded, decode, expect, visible
-from .signed import ask_signed, passkey, review_signed, signing, verifier
+from .signed import (
+    ask_signed,
+    matcher,
+    passkey,
+    review_signed,
+    scopes,
+    signing,
+    verifier,
+)
 
 RULE_KINDS = ("ask", "review", "decision")
 RULE_INPUT = ("kind", "tool", "pattern", "scope", "expires")
-DRAFT_OPTIONS = ("agents", signing.SYNTAX)
+OWN_ASK = "ask"
+DRAFT_OPTIONS = ("agents", signing.SYNTAX, OWN_ASK)
 SYNTAXES = ("glob", signing.REGEX)
 EVERY_AGENT = [signing.ALL_AGENTS]
 OFFER_LIMIT = 1000
 
 
+def live_rule(rule: dict, kind_name: str, now: float) -> bool:
+    return rule["enabled"] and rule["expires"] > now and rule["kind"] == kind_name and rule.get("proof") is not None
+
+
+def renewal(rule: dict) -> dict | None:
+    """Returns:
+        {"scope", "expires"} of the rule that means what an ask rule of the
+        glob scope form meant (rule_scopes.renewed()) and never expires, for
+        signing it anew; None for any other rule.
+    """
+    scope = scopes.renewed(rule["scope"]) if rule["kind"] == "ask" else ""
+    return {"scope": scope, "expires": signing.NEVER} if scope else None
+
+
+def covering_rules(stored: list[dict], subject: dict, now: float) -> list[dict]:
+    """Returns:
+        The live ask rules of stored that a grant of the ask subject rests
+        on, as matcher.covering() picks them; none when they do not allow
+        it together.
+    """
+    live = [rule for rule in stored if live_rule(rule, "ask", now)]
+    chosen = matcher.covering([rule["proof"]["payload"] for rule in live], subject["item"], subject["gate"], now)
+    return [live[index] for index in chosen or []]
+
+
 def rule_matches(rule: dict, kind_name: str, subject: dict, now: float) -> bool:
     proof = rule.get("proof")
-    if not rule["enabled"] or rule["expires"] <= now or rule["kind"] != kind_name or proof is None:
+    if not live_rule(rule, kind_name, now):
         return False
     if kind_name == "decision":
-        named = subject["recommended"] != "" and fnmatch.fnmatchcase(subject["agent"], rule["pattern"])
-        return named and signing.reaches(proof["payload"], subject["sessions"])
-    return signing.rule_allows(proof["payload"], subject["item"], subject["gate"], now)
+        principal = subject.get("principal", "")
+        if principal:
+            named = rule["pattern"] == principal
+        else:
+            named = not PRINCIPAL.fullmatch(rule["pattern"]) and fnmatch.fnmatchcase(subject["agent"], rule["pattern"])
+        return named and subject["recommended"] != "" and signing.reaches(proof["payload"], subject["sessions"])
+    return matcher.rule_allows(proof["payload"], subject["item"], subject["gate"], now)
 
 
 def subject_of(kind_name: str, record: dict, sessions: set[str]) -> dict:
@@ -41,7 +80,7 @@ def subject_of(kind_name: str, record: dict, sessions: set[str]) -> dict:
         return {"item": ask_signed(record), "gate": ""}
     if kind_name == "review":
         return {"item": review_signed(record), "gate": record.get("gate", "")}
-    return {"recommended": record["recommended"], "agent": record["agent"], "sessions": sessions}
+    return {"recommended": record["recommended"], "agent": record["agent"], "principal": record.get("principal", ""), "sessions": sessions}
 
 
 def rule_fields(raw: dict, agents: object, now: float) -> dict:
@@ -51,14 +90,22 @@ def rule_fields(raw: dict, agents: object, now: float) -> dict:
         now: the current time in epoch seconds.
 
     Returns:
-        The checked fields with agents.
+        The checked fields with agents; an expires from signing.NEVER_FROM
+        on becomes signing.NEVER, the rule that never expires.
     """
     kind_name, expires = raw["kind"], raw["expires"]
     if kind_name not in RULE_KINDS:
         raise ToolError(f"kind must be one of {', '.join(RULE_KINDS)}")
     tool_name, pattern, scope = rule_texts(raw, kind_name)
-    if isinstance(expires, bool) or not isinstance(expires, int | float) or not now + 1 < expires <= now + signing.RULE_LIFETIME:
-        raise ToolError("expires must be a moment within the next 366 days")
+    scoped = scopes.scope_problem(scope, [kind_name])
+    if scoped:
+        raise ToolError(f"scope: {scoped}")
+    if isinstance(expires, bool) or not isinstance(expires, int | float):
+        raise ToolError("expires must be epoch seconds")
+    if expires >= signing.NEVER_FROM:
+        expires = signing.NEVER
+    elif not now + 1 < expires <= now + signing.RULE_LIFETIME:
+        raise ToolError("expires must be a moment within the next 366 days, or from 9999-01-01 on for never")
     return {"kind": kind_name, "tool": tool_name, "pattern": pattern, "scope": scope, "expires": int(expires), "agents": target_of(kind_name, agents)}
 
 
@@ -226,7 +273,32 @@ class Rules:
         expect(payload, (*RULE_INPUT, *named))
         fields = rule_fields(payload, payload["agents"] if "agents" in named else EVERY_AGENT, time.time())
         self.known_agents(fields["agents"])
-        return with_syntax(fields, payload[signing.SYNTAX]) if signing.SYNTAX in named else fields
+        checked = with_syntax(fields, payload[signing.SYNTAX]) if signing.SYNTAX in named else fields
+        if OWN_ASK in named:
+            self.own_ask(checked, payload[OWN_ASK])
+        return checked
+
+    def own_ask(self, fields: dict, ask_id: object) -> None:
+        """Args:
+            fields: the checked draft of draft_fields().
+            ask_id: the stored ask the draft was built from.
+
+        Raises:
+            Missing for no such ask; ToolError with the reason while the
+            draft does not allow that ask, by the same
+            matcher.rules_problem() and the same unsigned payload that
+            count every draft (requirement 261): the time, the agents, the
+            tool, the scope, or the character and its position that blocks it.
+        """
+        from .requesting import COUNT_ID, unsigned_rule
+
+        record = self.asks.get(ask_id) if isinstance(ask_id, str) else None
+        if record is None:
+            raise Missing(str(ask_id)[:40])
+        payload = unsigned_rule({**fields, "id": COUNT_ID})["proof"]["payload"]
+        problem = matcher.rules_problem([payload], ask_signed(record), "", time.time())
+        if problem:
+            raise ToolError(f"the rule does not allow its own ask: {problem}")
 
     def sign_rule(self, body: bytes) -> dict:
         return {**self.rule_offer(self.draft_fields(body)), "sign": True}

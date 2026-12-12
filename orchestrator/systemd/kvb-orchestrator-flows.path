@@ -1,0 +1,11 @@
+[Unit]
+Description=Orchestrator flows: wake on a signed Run now the Orchestrator wrote
+
+[Path]
+DirectoryNotEmpty=%h/.local/state/kvb-orchestrator/flows/jobs
+Unit=kvb-orchestrator-flows.service
+MakeDirectory=true
+DirectoryMode=0700
+
+[Install]
+WantedBy=default.target
