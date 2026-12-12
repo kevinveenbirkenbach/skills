@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
 """Args:
     add --repo <worktree> --title <subject> --score <line> --gate <pass|fail>
-        --agent <name> [--pages <dir>] [--rules <dir>]: adds the staged
+        --agent <name> --message <file> [--pages <dir>]: adds the staged
         change of the worktree as a commit card: a review of the hub queue
         whose page holds the patch git diff --cached prints and whose tree is
-        the one git write-tree prints; <dir> is the folder the page is
-        written to, by default the pages folder councilroot.py dir pages of
-        kvb-org-organize makes in the council root, and --rules the MEDUSA
-        rules the masked card diff is built with, as approval.py request
-        takes them.
+        the one git write-tree prints, its diff masked per the pinned MEDUSA
+        rules as approval.py request masks it; <dir> is the folder the page
+        is written to, by default the pages folder councilroot.py dir pages
+        of kvb-org-organize makes in the council root.
     add --task <operator/slug>: takes the payload files of an open operator
         row again, so its stale card turns fresh.
     list: prints one line per card; a commit card whose worktree's staged
@@ -98,7 +97,13 @@ def cards(client: dict, port: int) -> list[dict]:
     return data["cards"]
 
 
-def add_commit(args: argparse.Namespace, client: dict) -> str:
+def add_commit(args: argparse.Namespace, client: dict, rules: Path | None) -> str:
+    """Args:
+        rules: the MEDUSA rules directory, staged_diff.rules_root() outside
+            tests.
+    """
+    if args.message is None:
+        raise Refused("add --repo takes --message <file>, the commit message approval.py commit records")
     repo = args.repo.resolve()
     tree = git_text(client, repo, ["write-tree"]).strip()
     branch = git_text(client, repo, ["symbolic-ref", "--short", "HEAD"]).strip()
@@ -112,8 +117,8 @@ def add_commit(args: argparse.Namespace, client: dict) -> str:
         notes.write(f"{args.score}\n")
     try:
         os.chdir(repo)
-        request = argparse.Namespace(port=args.port, title=args.title, page=page, notes=Path(notes.name), gate=args.gate, score=args.score, agent=args.agent, rules=args.rules)
-        return client["approval"].request_review(request)
+        request = argparse.Namespace(port=args.port, title=args.title, page=page, notes=Path(notes.name), message=args.message, gate=args.gate, score=args.score, agent=args.agent, row=None)
+        return client["approval"].request_review(request, rules)
     except client["approval"].Refused as error:
         raise Refused(str(error)) from error
     finally:
@@ -178,7 +183,7 @@ def parser() -> argparse.ArgumentParser:
         adding.add_argument(name)
     adding.add_argument("--gate", choices=("pass", "fail"))
     adding.add_argument("--pages", type=Path)
-    adding.add_argument("--rules", type=Path)
+    adding.add_argument("--message", type=Path)
     commands.add_parser("list")
     showing = commands.add_parser("show")
     showing.add_argument("card")
@@ -195,7 +200,7 @@ def main() -> int:
         return 1
     try:
         client = client_modules(args.client)
-        run = {"list": list_cards, "show": show_card}.get(args.command) or (add_commit if args.repo else add_task)
+        run = {"list": list_cards, "show": show_card}.get(args.command) or (add_task if args.task else lambda found, modules: add_commit(found, modules, modules["staged_diff"].rules_root()))
         output = run(args, client)
     except (Refused, OSError) as error:
         print(f"refused: {error}", file=sys.stderr)

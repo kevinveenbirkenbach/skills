@@ -1,9 +1,8 @@
 ---
 name: kvb-think-listen
 description: >
-  Pin down requirements by questions, then reflect the task
-  back. Trigger on unclear scope, constraints or success criteria, or a skill
-  needing an operator-only fact.
+  Pin down requirements by questions, reflect the task back. Trigger on
+  unclear scope or an operator-only fact.
 ---
 
 Do not act on a half-understood request. Listen actively until you could state

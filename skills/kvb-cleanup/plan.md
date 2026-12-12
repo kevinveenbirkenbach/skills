@@ -14,7 +14,10 @@ bans.
   joins Step 4) and `worktrees.md` here when present.
 - **Agent dirs**: pip, npm, pre-commit, act, gh, buildx caches; Ansible and
   build temp dirs.
-- **Council root** (`~/.local/state/agents-shared`): `archive/` only.
+- **Council root** (`~/.local/state/agents-shared`): `archive/`, and agent
+  logs older than 14 days under `logs/<agent>/`, which
+  `${CLAUDE_SKILL_DIR}/../kvb-org-organize/scripts/councilroot.py
+  expire-logs` deletes as a low-risk item.
 - **Register**: `council.py list --long`; `rasci.py artifacts`
   (`kvb-org-artefacts`, `--ended` for candidates).
 - **Queue**: `${CLAUDE_SKILL_DIR}/../kvb-org-queue-cleanup/scripts/cleanup.py

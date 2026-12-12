@@ -1,8 +1,8 @@
 ---
 name: kvb-skill-tune
 description: >
-  Generate or sharpen skills from observed friction, each proposal confirmed.
-  Trigger only on "autotune", "tune the skills" or through kvb-optimize.
+  Generate or sharpen skills from observed friction, each confirmed. Trigger
+  only on "autotune", "tune the skills" or kvb-optimize.
 ---
 
 ## Objective

@@ -1,0 +1,298 @@
+#!/usr/bin/env python3
+"""
+Args:
+    plan: every item with id (stable for the same area and name), area,
+        name, size_bytes (null when unmeasured), risk (low, medium, high:
+        the sheet's blue, orange, red), owner, breaks, signed (whether the
+        apply needs the operator's signature), fingerprint, command, cwd,
+        operator (a sudo step that becomes a CLI ONLY operator row) and
+        earliest (epoch seconds of the earliest delete, or null); plus
+        warnings, generated_at, partial and pending. --out writes the JSON atomically,
+        first the plan so far before each slow source (partial true, pending
+        the sources still running), then the whole plan. --repo plans
+        only that repository's pkgmgr items instead of every managed one.
+    apply: plans again and runs each id whose fresh fingerprint equals its
+        --expect (when given) through its command; an item with signed true
+        runs only when its id is among --signed. Prints one JSON result per
+        id: done, refused or failed with a reason.
+
+Exit codes:
+    0 done, 1 an item failed or was refused, 2 usage error.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from collections.abc import Callable
+from pathlib import Path
+
+SKILLS = Path(__file__).resolve().parents[2]
+QUEUE_CLEANUP = SKILLS / "kvb-org-queue-cleanup" / "scripts" / "cleanup.py"
+LEGACY = SKILLS / "kvb-skill-cleanup" / "scripts" / "legacy.py"
+OPERATOR = SKILLS / "kvb-org-operator" / "scripts" / "operator.py"
+HOME = Path.home()
+SKILL_ROOTS = (HOME / ".claude" / "skills", HOME / ".agents" / "skills", HOME / ".codex" / "skills")
+TIMEOUT = 900
+QUEUE_WINDOW = 900
+SCRATCH = "/tmp/"  # nocheck: security.temp-path -- a cache under the system /tmp is scratch and needs no signature; gettempdir() would follow TMPDIR and sign those caches
+LOW, MEDIUM, HIGH = "low", "medium", "high"
+GIT_KINDS = ("worktree", "branch")
+PICKABLE = ("objects", "clone", "remote-ref", "ignored", "compose-container", "compose-network", "compose-image", "nix-generation", "nix-garbage", "nix-optimise")
+SIZE = re.compile(r"([\d.]+)\s*([KMGT]?)B?\b")
+UNITS = {"": 1, "K": 1 << 10, "M": 1 << 20, "G": 1 << 30, "T": 1 << 40}
+SUDO_ROWS = (
+    ("journal", "sudo journalctl --vacuum-time=14d", MEDIUM, "journal entries older than 14 days"),
+    ("paccache", "sudo paccache -rk2", MEDIUM, "package versions beyond the newest two; a downgrade needs a download"),
+    ("coredumps", "sudo find /var/lib/systemd/coredump -type f -delete", LOW, "the stored core dumps; a crash analysis needs a new one"),
+    ("flatpak", "flatpak uninstall --unused -y", MEDIUM, "runtimes no installed app uses"),
+)
+
+
+def ran(argv: list[str], cwd: str | None = None) -> tuple[int, str, str]:
+    try:
+        done = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, timeout=TIMEOUT, check=False)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return 127, "", str(error)
+    return done.returncode, done.stdout, done.stderr
+
+
+def du(path: Path) -> int | None:
+    if not path.exists():
+        return None
+    code, out, _ = ran(["du", "-sb", str(path)])
+    return int(out.split()[0]) if code == 0 and out.split() else None
+
+
+def item(area: str, name: str, risk: str, owner: str, breaks: str, command: list[str] | str, **facts: object) -> dict:
+    """Args:
+        area: the owning area, part of the id.
+        name: the item within its area, part of the id.
+        risk: LOW, MEDIUM or HIGH.
+        owner: the skill whose tool deletes it.
+        breaks: what is lost when the pick was wrong.
+        command: the argv that deletes it, or the shell line of an operator row.
+        facts: size_bytes, cwd, signed, operator, earliest, state; state
+            enters the fingerprint, size does not.
+    """
+    key = f"{area}\x00{name}"
+    state = facts.get("state", "")
+    entry = {"id": hashlib.sha256(key.encode()).hexdigest()[:16], "area": area, "name": name, "risk": risk, "owner": owner, "breaks": breaks, "command": command,
+             "size_bytes": facts.get("size_bytes"), "cwd": facts.get("cwd", str(HOME)), "signed": facts.get("signed", True), "operator": facts.get("operator", False), "earliest": facts.get("earliest")}
+    entry["fingerprint"] = hashlib.sha256(json.dumps([key, risk, command, state], sort_keys=True).encode()).hexdigest()
+    return entry
+
+
+def pkgmgr_items(pkgmgr: str, repo: str | None) -> tuple[list[dict], list[str]]:
+    """Args:
+        pkgmgr: the pkgmgr executable.
+        repo: plan only this repository; None plans every managed one.
+    """
+    scope = [] if repo else ["--all"]
+    code, out, err = ran([pkgmgr, "gc", *scope, "--risk", HIGH, "--json"], repo or str(HOME))
+    try:
+        plan = json.loads(out)
+    except ValueError:
+        return [], [f"pkgmgr gc --risk high failed ({code}): {err.strip()[-300:]}"]
+    items, git_low, rest, rest_size = [], [], [], 0
+    for entry in plan.get("items", []):
+        kind, name, risk, where = entry["kind"], entry["name"], entry["risk"], entry.get("repo") or repo or str(HOME)
+        size, why = entry.get("size_bytes"), entry.get("reason", "")
+        if kind in GIT_KINDS:
+            if risk == LOW:
+                items.append(item("pkgmgr", f"{kind}:{name}", MEDIUM, "kvb-pkgmgr-gc", f"the {kind} {name}: {why}", [pkgmgr, "gc", "--apply", "--json", "--branch", name], cwd=where, size_bytes=size, state=entry.get("head", "")))
+                git_low.append(name)
+        elif risk == LOW:
+            rest.append(f"{kind}:{name}")
+            rest_size += size or 0
+        elif kind in PICKABLE and risk == MEDIUM:
+            items.append(item("pkgmgr", f"{kind}:{name}", MEDIUM, "kvb-pkgmgr-gc", why, [pkgmgr, "gc", *scope, "--risk", HIGH, "--json", "--pick", f"{kind}:{name}"], cwd=where, size_bytes=size))
+        elif kind == "compose-volume":
+            items.append(item("pkgmgr", f"{kind}:{name}", HIGH, "kvb-pkgmgr-gc", f"the volume's data: {why}", "", size_bytes=size))
+    if rest:
+        excluded = [argument for name in sorted(git_low) for argument in ("--exclude", name)]
+        items.append(item("pkgmgr", "low items", LOW, "kvb-pkgmgr-gc", f"{len(rest)} low items pkgmgr re-checks: {', '.join(sorted(rest))[:400]}",
+                          [pkgmgr, "gc", *scope, "--apply", "--risk", LOW, "--json", *excluded], cwd=repo or str(HOME), size_bytes=rest_size, state=sorted(rest)))
+    return items, [str(warning) for warning in plan.get("warnings", [])]
+
+
+def cache_items() -> list[dict]:
+    found = []
+    for tool, locate, command in (("uv", ["uv", "cache", "dir"], ["uv", "cache", "prune"]), ("pre-commit", None, ["pre-commit", "gc"]),
+                                  ("pip", ["pip", "cache", "dir"], ["pip", "cache", "purge"]), ("npm", None, ["npm", "cache", "clean", "--force"])):
+        if not shutil.which(tool):
+            continue
+        if locate:
+            code, out, _ = ran(locate)
+            path = Path(out.strip()) if code == 0 and out.strip() else None
+        else:
+            path = HOME / (".cache/pre-commit" if tool == "pre-commit" else ".npm/_cacache")
+        if path is not None and path.exists():
+            found.append(item("cache", tool, LOW, "kvb-cleanup", f"the {tool} cache; the next run downloads again", command, size_bytes=du(path), signed=not str(path).startswith(SCRATCH)))
+    return found
+
+
+def queue_earliest(now: float) -> float | None:
+    """Returns:
+        When dead queue jobs leave at the earliest: the delete time of the
+        round kvb-org-queue-cleanup runs now (`cleanup.py status --json`),
+        else the end of both windows of a round requested as soon as it
+        accepts a request; None when status fails or names neither, since a
+        round may run whose delete time is unknown.
+    """
+    code, out, _ = ran([sys.executable, str(QUEUE_CLEANUP), "status", "--json"])
+    try:
+        found = json.loads(out) if code == 0 else {}
+    except ValueError:
+        found = {}
+    found = found if isinstance(found, dict) else {}
+    if isinstance(found.get("delete"), (int, float)):
+        return float(found["delete"])
+    start = found.get("request")
+    return max(now, start) + 2 * QUEUE_WINDOW if isinstance(start, (int, float)) else None
+
+
+def queue_items(now: float) -> list[dict]:
+    if not QUEUE_CLEANUP.is_file():
+        return []
+    return [item("queue", "dead jobs", LOW, "kvb-org-queue-cleanup", "queue jobs no living process holds, after two announced windows", [sys.executable, str(QUEUE_CLEANUP), "request"], earliest=queue_earliest(now))]
+
+
+def legacy_items(skills_repo: str | None) -> tuple[list[dict], list[str]]:
+    roots = [root for root in SKILL_ROOTS if root.is_dir()]
+    if not skills_repo or not roots or not LEGACY.is_file():
+        return [], []
+    code, out, err = ran([sys.executable, str(LEGACY), "--skills-repo", skills_repo, *[part for root in roots for part in ("--root", str(root))], "--json"])
+    try:
+        rows = json.loads(out)
+    except ValueError:
+        return [], [f"legacy.py failed ({code}): {err.strip()[-300:]}"]
+    return [item("skills", row["path"], MEDIUM, "kvb-skill-cleanup", f"{row['verdict']} skill directory" + (f", successor {row['successor']}" if row.get("successor") else ""),
+                 ["rm", "-r", row["path"]], size_bytes=du(Path(row["path"]))) for row in rows if row["verdict"] in ("legacy", "removed")], []
+
+
+def journal_size() -> int | None:
+    code, out, _ = ran(["journalctl", "--disk-usage"])
+    found = SIZE.search(out.split("take up", 1)[-1]) if code == 0 else None
+    return int(float(found[1]) * UNITS[found[2]]) if found else None
+
+
+def sudo_items() -> list[dict]:
+    probes = {"journal": (shutil.which("journalctl"), journal_size), "paccache": (shutil.which("paccache"), lambda: du(Path("/var/cache/pacman/pkg"))),
+              "coredumps": (Path("/var/lib/systemd/coredump").is_dir(), lambda: du(Path("/var/lib/systemd/coredump"))), "flatpak": (shutil.which("flatpak"), lambda: None)}
+    found = []
+    for name, line, risk, breaks in SUDO_ROWS:
+        present, size = probes[name]
+        if present:
+            found.append(item("sudo", name, risk, "kvb-cleanup", breaks, line, size_bytes=size(), operator=True))
+    return found
+
+
+def plan(pkgmgr: str | None, skills_repo: str | None, repo: str | None = None, progress: Callable[[dict], None] | None = None) -> dict:
+    """Args:
+        progress: called with the plan so far before each slow source runs,
+            partial true and pending naming the sources still to come, so the
+            sheet shows the fast items while pkgmgr plans (requirement 224).
+
+    Returns:
+        The whole plan, partial false and pending empty.
+    """
+    now = time.time()
+    items, warnings = [*queue_items(now), *cache_items(), *sudo_items()], []
+    slow = (("pkgmgr", lambda: pkgmgr_items(pkgmgr, repo) if pkgmgr else ([], ["no pkgmgr: repository items skipped"])), ("skills", lambda: legacy_items(skills_repo)))
+
+    def shaped(pending: list[str]) -> dict:
+        return {"generated_at": now, "items": list(items), "warnings": list(warnings), "partial": bool(pending), "pending": pending}
+
+    for index, (_, source) in enumerate(slow):
+        if progress:
+            progress(shaped([name for name, _ in slow[index:]]))
+        found, said = source()
+        items += found
+        warnings += said
+    return shaped([])
+
+
+def executed(entry: dict) -> tuple[int, str]:
+    """Returns:
+        The exit code and the last output line of the item's command; a
+        sudo item adds a CLI ONLY operator row instead of running it.
+    """
+    if entry["operator"]:
+        argv = [sys.executable, str(OPERATOR), "add", f"master-{entry['name']}", "--dir", "/", "--command", entry["command"],
+                "--reason", f"CLI ONLY: master cleanup, {entry['breaks']}", "--check", "manual", "--session", "Master cleanup", "--cli"]
+        code, _, err = ran(argv)
+        return code, "operator row added" if code == 0 else err.strip()[-300:]
+    code, _, err = ran(entry["command"], entry["cwd"])
+    return code, "" if code == 0 else err.strip()[-300:]
+
+
+def apply(ids: list[str], expect: dict[str, str], signed: set[str], pkgmgr: str | None, skills_repo: str | None, repo: str | None = None) -> list[dict]:
+    fresh = {entry["id"]: entry for entry in plan(pkgmgr, skills_repo, repo)["items"]}
+    results = []
+    for wanted in dict.fromkeys(ids):
+        entry = fresh.get(wanted)
+        if entry is None:
+            results.append({"id": wanted, "status": "refused", "reason": "gone from the fresh plan"})
+        elif wanted in expect and expect[wanted] != entry["fingerprint"]:
+            results.append({"id": wanted, "name": entry["name"], "status": "refused", "reason": "changed since the plan"})
+        elif entry["signed"] and wanted not in signed:
+            results.append({"id": wanted, "name": entry["name"], "status": "refused", "reason": "needs the operator's signature"})
+        elif not entry["command"]:
+            results.append({"id": wanted, "name": entry["name"], "status": "refused", "reason": f"{entry['owner']} applies no {entry['risk']} item; remove it by hand"})
+        else:
+            code, said = executed(entry)
+            results.append({"id": wanted, "name": entry["name"], "status": "done" if code == 0 else "failed", "reason": said})
+    return results
+
+
+def write_out(path: Path, text: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile("w", dir=path.parent, prefix=f".{path.name}-", delete=False, encoding="utf-8") as handle:
+        handle.write(text)
+    os.replace(handle.name, path)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="master.py", description="master.py plan [--json] [--out FILE] [--pkgmgr PATH] [--skills-repo DIR] [--repo DIR]")
+    common = argparse.ArgumentParser(add_help=False)
+    common.add_argument("--pkgmgr", default=shutil.which("pkgmgr"))
+    common.add_argument("--skills-repo")
+    common.add_argument("--repo")
+    commands = parser.add_subparsers(dest="command", required=True)
+    planning = commands.add_parser("plan", parents=[common])
+    planning.add_argument("--json", action="store_true")
+    planning.add_argument("--out", type=Path)
+    applying = commands.add_parser("apply", parents=[common])
+    applying.add_argument("--id", action="append", required=True)
+    applying.add_argument("--expect", action="append", default=[])
+    applying.add_argument("--signed", action="append", default=[])
+    args = parser.parse_args(argv)
+    if args.command == "plan":
+        out = args.out
+        found = plan(args.pkgmgr, args.skills_repo, args.repo, (lambda partial: write_out(out, json.dumps(partial, indent=1, sort_keys=True))) if out else None)
+        text = json.dumps(found, indent=1, sort_keys=True)
+        if args.out:
+            write_out(args.out, text)
+        if args.json or not args.out:
+            print(text if args.json else "\n".join(f"{entry['risk']:6} {entry['area']:7} {entry['name']} ({entry['owner']})" for entry in found["items"]))
+        return 0
+    try:
+        expect = dict(pair.split("=", 1) for pair in args.expect)
+    except ValueError:
+        parser.error("--expect takes ID=FINGERPRINT")
+    results = apply(args.id, expect, set(args.signed), args.pkgmgr, args.skills_repo, args.repo)
+    print(json.dumps(results, indent=1))
+    return 0 if all(result["status"] == "done" for result in results) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

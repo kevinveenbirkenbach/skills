@@ -13,10 +13,13 @@ and the operator rows; this skill only adds to them and shows them.
    when every gate the calling skill ran is green, else `fail`:
 
    ```bash
-   python3 ${CLAUDE_SKILL_DIR}/scripts/match.py add --repo "$PWD" --title "<subject>" --score "<score line>" --gate <gate> --agent "<agent>"
+   python3 ${CLAUDE_SKILL_DIR}/scripts/match.py add --repo "$PWD" --title "<subject>" --score "<score line>" --gate <gate> --agent "<agent>" --message <message>
    ```
 
-   It prints the review `id`. The card shows the patch and tree of that
+   `<message>` is a file holding the full commit message, which the card
+   shows and `approval.py commit` commits. It prints `{"call", "path",
+   "sha256"}`: send it with the MCP tool `call_prepared`, whose answer
+   holds the review `id`. The card shows the patch and tree of that
    moment; change the stage afterwards and the card turns `stale`, so add it
    again.
 2. An operator row's card shows the files its command names as they were

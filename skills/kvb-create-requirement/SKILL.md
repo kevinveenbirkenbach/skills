@@ -68,11 +68,20 @@ order:
 
 ## Step 5: confirm and write
 
-Show the full draft, then `AskUserQuestion`: `Write it` / `Revise it` /
-`Discard`. Revise loops back to the step the correction touches. Write only
-on `Write it`; lint the file with the project's markdown linter, a light run
+Lint each draft with the project's markdown linter, a light run
 (`kvb-org-organize` Capacity); a lint through `make` or Docker runs through
 `queue.py hold` (the `kvb-org-queue` skill).
+
+- **Orchestrator**: write the drafts and their index line into the
+  worktree and ask through the `kvb-git-diff` skill with a review of only
+  those files, its message starting `Requirement <number>:`; the card
+  renders them with their diagrams. Approval is `Write it` and the commit
+  word for that tree at once: commit it. A rejection's comment is `Revise
+  it`, a rejection saying discard deletes the drafts.
+- **Elsewhere**: show the full draft, then `AskUserQuestion`: `Write it` /
+  `Revise it` / `Discard`; write only on `Write it`.
+
+Revise loops back to the step the correction touches.
 
 ## Step 6: hand over
 

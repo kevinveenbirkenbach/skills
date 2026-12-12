@@ -1,8 +1,8 @@
 ---
 name: kvb-skill-auto
 description: >
-  Turn an instruction, correction or prompt pattern the operator repeats
-  thrice into a skill, also when they say they keep repeating themselves.
+  Turn an instruction or correction the operator repeats
+  thrice into a skill, also when they say they repeat themselves.
 ---
 
 Its objective is the `kvb-skill-tune` skill's **Objective** section: a skill is

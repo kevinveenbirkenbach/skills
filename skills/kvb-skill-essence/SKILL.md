@@ -1,7 +1,7 @@
 ---
 name: kvb-skill-essence
 description: >
-  Compact skills and memory after a health pass for dead weight. Trigger when
+  Compact skills and memory after a dead-weight health pass. Trigger when
   skills or MEMORY.md grow too long or duplicate.
 ---
 
