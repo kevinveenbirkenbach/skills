@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import argparse
 import hashlib
+import importlib
 import json
 import os
+import shlex
 import subprocess
-import sys
 import time
 import unittest
 from pathlib import Path
@@ -13,7 +15,6 @@ from unittest import mock
 import hub_support
 from hub_case import HubCase
 from hub_support import (
-    APPROVAL,
     ASK,
     GIT_ENV,
     PAGE,
@@ -24,6 +25,11 @@ from hub_support import (
     verifier,
 )
 from kvb_orchestrator import batches, rules, skill_scripts
+from stubs import STUBS, stub
+from test_hub_operator_tasks import rules_dir
+
+staged_diff = importlib.import_module("staged_diff")
+approval = importlib.import_module("approval")
 
 # An import named key trips F402: test_rules_are_signed_once_and_checked_by_the_executor rebinds it in a comprehension.
 key = hub_support.key
@@ -52,7 +58,7 @@ class TestHubExecutors(HubCase):
         self.assertEqual(len(self.prepare([plain])["payload"]["items"]), 1)
 
     def test_the_runner_runs_only_signed_commands_once(self):
-        command = "echo hello && echo world >&2"
+        command = shlex.join(["sh", str(STUBS / "hub/runner/hello-world.sh")])
         register = {
             "operator/greet": {"title": command, "workdir": str(self.outside), "description": "say hi", "check": "manual", "status": "queued", "roles": {}},
             "operator/decide": {"title": "pick a name", "workdir": str(self.outside), "check": "decision", "status": "queued", "roles": {}},
@@ -107,7 +113,7 @@ class TestHubExecutors(HubCase):
         self.approvers.unlink()
         job = {"task": "operator/greet", "command": command, "directory": str(self.outside), "proof": proof}
         self.assertIn("no key is pinned", runner.refusal(job, self.trust("other"), time.time()))
-        reports, host = [], runner.Host(shell=str(self.shell), operator=None, council=None, marker=self.state / runner.MARKER)
+        reports, host = [], runner.Host(shell=str(self.shell), operator=None, council=None, markers=self.state / runner.MARKERS)
         self.assertEqual(runner.execute({"command": "exit 3", "directory": str(self.outside)}, host, reports.append), 3)
         self.assertEqual(reports[-1], {"output": "", "code": 3, "refused": False})
         self.assertEqual(runner.execute({"command": "true", "directory": str(self.outside)}, host, reports.append), 0)
@@ -128,13 +134,11 @@ class TestHubExecutors(HubCase):
         job = self.snapshot()["jobs"][-1]
         self.assertEqual((job["status"], job["code"], job["output"]), ("done", 0, "pushed\n"))
         self.assertEqual(self.scripts.calls[-1], (skill_scripts.OPERATOR_SCRIPT, ["ran", "push", f"--command={command}", f"--dir={self.outside}", "--check-failed"]))
-        host = runner.Host(shell=str(self.shell), operator=hub_support.OPERATOR, council=self.council, marker=self.state / runner.MARKER)
+        host = runner.Host(shell=str(self.shell), operator=hub_support.OPERATOR, council=self.council, markers=self.state / runner.MARKERS)
         self.assertIs(runner.checked({"task": "operator/push"}, host), False)
         self.assertIsNone(runner.checked({"task": "operator/missing"}, host))
         self.assertIsNone(runner.checked({"task": "operator/push"}, host._replace(shell=str(self.outside / "no-shell"))))
-        marking = self.outside / "marking-shell"
-        marking.write_text('#!/bin/sh\ntouch "$0.ran"\n', encoding="utf-8")
-        marking.chmod(0o700)
+        marking = stub("touch-ran.sh", self.outside / "marking-shell")
         for task in ("operator/x\\'\"; id #", "operator/Push", "review/push", "push", None):
             with self.subTest(task=task):
                 self.assertIsNone(runner.checked({"task": task}, host._replace(shell=str(marking))))
@@ -144,8 +148,8 @@ class TestHubExecutors(HubCase):
 
     def test_the_runner_closes_the_output_pipe_on_every_path(self):
         popen, spawned = subprocess.Popen, []
-        job = {"command": "echo hi; sleep 0.3", "directory": str(self.outside)}
-        host = runner.Host(shell=str(self.shell), operator=None, council=None, marker=self.state / runner.MARKER)
+        job = {"command": shlex.join(["sh", str(STUBS / "hub/runner/echo-sleep.sh")]), "directory": str(self.outside)}
+        host = runner.Host(shell=str(self.shell), operator=None, council=None, markers=self.state / runner.MARKERS)
 
         def spawn(*args: object, **kwargs: object) -> subprocess.Popen:
             spawned.append(popen(*args, **kwargs))
@@ -222,21 +226,21 @@ class TestHubExecutors(HubCase):
             self.settle(lambda: self.ask_status(matched, "0") == "allowed")
             self.settle(lambda: self.status(green) == "approved")
             self.settle(lambda: self.choice(chosen) == "Wait")
-            time.sleep(0.3)
+            self.drained()
         self.assertEqual([self.ask_status(ask, "0") for ask in (risky, other, outside, cargo)], ["pending", "pending", "pending", "pending"])
         self.assertEqual((self.status(red), self.choice(plain)), ("pending", None))
         self.assertEqual(len(self.events("kinds=rule")["events"]), 3)
         hook = self.trust("hook")
         verifier.check(json.loads(self.get(f"/api/asks/{matched}?wait=0")[2])["proof"], signing.ask_item(matched, "Bash", "make deploy", "/repo", "s1"), "", hook, time.time())
         relayed = json.loads(self.get(f"/api/reviews/{green}")[2])["proof"]
-        commit = signing.review_item(green, "/repo/.git", "/repo/.worktrees/feature/x", "feature/x", TREE)
+        commit = signing.review_item(green, "/repo/.git", "/repo/.worktrees/feature/x", "feature/x", TREE, "")
         verifier.check(relayed, commit, "pass", self.trust("commit"), time.time())
         with self.assertRaisesRegex(signing.Refused, "does not match"):
             verifier.check(relayed, commit, "fail", self.trust("commit"), time.time())
         self.assertEqual(self.call("POST", f"/api/rules/{asks['id']}/disable", b"", self.guard(self.host))[0], 200)
         with mock.patch.object(batches, "UNDO", 0.05):
             later = self.create_ask(ASK)
-            time.sleep(0.3)
+            self.drained()
         self.assertEqual(self.ask_status(later, "0"), "pending")
         self.assertEqual(self.call("POST", f"/api/rules/{asks['id']}/delete", b"", self.guard(self.host))[0], 200)
         self.assertEqual(self.call("POST", f"/api/rules/{asks['id']}/delete", b"", self.guard(self.host))[0], 404)
@@ -256,7 +260,10 @@ class TestHubExecutors(HubCase):
         tree = self.git(repo, "write-tree").strip()
         common = self.git(repo, "rev-parse", "--path-format=absolute", "--git-common-dir").strip()
         top = self.git(repo, "rev-parse", "--show-toplevel").strip()
-        arguments = {**self.arguments("feat: signed", "", self.page("signed.html", PAGE)), "repo": common, "worktree": top, "tree": tree}
+        self.masking = rules_dir(self.outside)
+        with mock.patch.object(staged_diff, "CACHE", self.outside / "rules-cache.json"):
+            diff, sealed, files = staged_diff.tree_review(repo, tree, self.masking)
+        arguments = {**self.arguments("feat: signed", "", self.page("signed.html", PAGE)), "repo": common, "worktree": top, "tree": tree, "diff": diff, "sealed": sealed, "files": files, "rules_sha256": staged_diff.rules_digest(self.masking)}
         return repo, self.tool("review_request", arguments)["structuredContent"]["id"], tree
 
     def approve_review(self, review_id: str) -> None:
@@ -266,38 +273,51 @@ class TestHubExecutors(HubCase):
             self.assertEqual(self.approve(entries, self.signed(entries, signer))[0], 202)
             self.settle(lambda: self.status(review_id) == "approved")
 
-    def verify(self, repo: Path, review_id: str, *extra: str) -> subprocess.CompletedProcess:
-        argv = ["verify", "--port", str(self.port), "--approvers", str(self.approvers), "--review", review_id, *extra]
-        return subprocess.run([sys.executable, str(APPROVAL), *argv], cwd=repo, env={**os.environ, **GIT_ENV}, capture_output=True, text=True, timeout=60, check=False)
+    def verify(self, repo: Path, review_id: str, replay: Path, record: Path | None = None) -> subprocess.CompletedProcess:
+        """Args:
+            replay: the commit check's replay file.
+            record: the review_wait answer to verify instead of the hub's.
+
+        Returns:
+            approval.verify_commit() under the fixture rules in repo as its
+            exit code, stdout and stderr.
+        """
+        args = argparse.Namespace(port=self.port, approvers=self.approvers, replay=replay, review=review_id, gate="pass", record=record)
+        here = os.getcwd()
+        try:
+            with mock.patch.dict(os.environ, GIT_ENV), mock.patch.object(staged_diff, "CACHE", self.outside / "rules-cache.json"):
+                os.chdir(repo)
+                return subprocess.CompletedProcess([], 0, approval.verify_commit(args, self.masking), "")
+        except approval.Refused as error:
+            return subprocess.CompletedProcess([], 1, "", f"refused: {error}")
+        finally:
+            os.chdir(here)
 
     def test_the_commit_check_verifies_the_staged_tree_before_a_commit(self):
         repo, review_id, tree = self.staged_review()
-
-        def verify(gate: str) -> subprocess.CompletedProcess:
-            return self.verify(repo, review_id, "--replay", str(self.replay / "commit.json"), "--gate", gate)
-
-        done = verify("pass")
+        replay = self.replay / "commit.json"
+        done = self.verify(repo, review_id, replay)
         self.assertEqual(done.returncode, 1, done.stdout)
         self.assertIn("the review is pending", done.stderr)
         self.approve_review(review_id)
         (repo / "a.txt").write_text("two\n", encoding="utf-8")
         self.git(repo, "add", "a.txt")
-        done = verify("pass")
+        done = self.verify(repo, review_id, replay)
         self.assertEqual(done.returncode, 1, done.stdout)
-        self.assertIn("does not list this item", done.stderr)
+        self.assertIn(f"is not the reviewed tree {tree}", done.stderr)
         (repo / "a.txt").write_text("one\n", encoding="utf-8")
         self.git(repo, "add", "a.txt")
-        done = verify("pass")
+        done = self.verify(repo, review_id, replay)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn(f"tree {tree} on feature/x", done.stdout)
-        done = verify("pass")
+        done = self.verify(repo, review_id, replay)
         self.assertEqual(done.returncode, 1, done.stdout)
         self.assertIn("already used", done.stderr)
 
     def test_a_sandboxed_agent_verifies_the_record_the_mcp_tool_answered(self):
         repo, review_id, tree = self.staged_review()
         record = self.outside / "record.json"
-        replay = ("--replay", str(self.replay / "record.json"), "--gate", "pass", "--record", str(record))
+        replay = (self.replay / "record.json", record)
         self.assertIsNone(self.tool("review_status", {"id": review_id})["structuredContent"]["proof"])
         self.approve_review(review_id)
         answered = self.tool("review_wait", {"id": review_id, "timeout_seconds": 1})["structuredContent"]

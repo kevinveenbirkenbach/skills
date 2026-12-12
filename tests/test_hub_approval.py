@@ -153,12 +153,23 @@ class TestApproval(unittest.TestCase):
     def test_a_review_approval_lives_two_hours_and_every_other_kind_fifteen_minutes(self):
         signer = key(-7, "main")
         signer.pin(self.approvers, ORIGIN)
-        tree = signing.review_item("0123456789abcdef", "/repo/.git", "/repo", "main", "a" * 40)
+        tree = signing.review_item("0123456789abcdef", "/repo/.git", "/repo", "main", "a" * 40, "")
         later = int(self.now) + signing.LIFETIME + 60
         verifier.check(signer.proof(self.payload([tree], later), ORIGIN), tree, "pass", self.trust, self.now)
         self.refused(signer.proof(self.payload([tree], int(self.now) + signing.REVIEW_LIFETIME + 60), ORIGIN), tree, "pass", "too far")
         self.refused(signer.proof(self.payload([self.item, tree], later), ORIGIN), self.item, "", "too far")
         self.assertEqual((signing.lifetime([tree]), signing.lifetime([tree, self.item]), signing.lifetime([])), (signing.REVIEW_LIFETIME, signing.LIFETIME, signing.LIFETIME))
+
+    def test_a_commit_row_that_verifies_a_review_lives_as_long_as_the_review(self):
+        signer = key(-7, "main")
+        signer.pin(self.approvers, ORIGIN)
+        tree = signing.review_item("0123456789abcdef", "/repo/.git", "/repo", "main", "a" * 40, "")
+        commit = signing.operator_item("operator/commit", "approval.py verify --port 8737 --review 0123456789abcdef && git commit", "/repo")
+        plain = signing.operator_item("operator/plain", "git commit", "/repo")
+        later = int(self.now) + signing.LIFETIME + 60
+        self.assertEqual((signing.lifetime([tree, commit]), signing.lifetime([commit]), signing.lifetime([tree, plain])), (signing.REVIEW_LIFETIME, signing.REVIEW_LIFETIME, signing.LIFETIME))
+        verifier.check(signer.proof(self.payload([tree, commit], later), ORIGIN), commit, "", self.trust, self.now)
+        self.refused(signer.proof(self.payload([tree, plain], later), ORIGIN), plain, "", "too far")
 
     def test_the_operator_runner_reads_the_verify_steps_of_a_commit_row_as_the_hub_does(self):
         runner = (HUB.parent / "skills" / "kvb-org-operator" / "scripts" / "operator.py").read_text(encoding="utf-8")
@@ -233,7 +244,7 @@ class TestApproval(unittest.TestCase):
             with self.subTest(name=name), self.assertRaisesRegex(signing.Refused, pattern):
                 verifier.check(given, item, "", self.trust, now)
         review = signing.rule_payload("fedcba9876543211", ["review"], "", "feature/*", "/repo/*", int(self.now) + 3600)
-        commit = signing.review_item("0123456789abcdef", "/repo/.git", "/repo/.worktrees/feature/x", "feature/x", "0" * 40)
+        commit = signing.review_item("0123456789abcdef", "/repo/.git", "/repo/.worktrees/feature/x", "feature/x", "0" * 40, "")
         verifier.check(signer.proof(review, ORIGIN), commit, "pass", self.trust, self.now)
         self.refused(signer.proof(review, ORIGIN), commit, "fail", "does not match")
         self.refused(signer.proof(review, ORIGIN), {**commit, "branch": "main"}, "pass", "does not match")

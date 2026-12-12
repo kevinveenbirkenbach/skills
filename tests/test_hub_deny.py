@@ -28,6 +28,15 @@ class TestHubDeny(HubCase):
     def radio(self) -> list[list[str]]:
         return [args for script, args in self.scripts.calls if script == skill_scripts.RADIO]
 
+    def nameless(self, title: str) -> str:
+        """Returns:
+            The id of a review stored without a requesting agent, as a
+            review from before 325 d4 bound every request to its caller.
+        """
+        review_id = self.tool("review_request", self.arguments(title, "", self.page("bundle.html", PAGE)))["structuredContent"]["id"]
+        self.httpd.hub.reviews.change(review_id, {"agent": ""})
+        return review_id
+
     def test_an_ask_is_denied_over_the_chosen_channel_with_a_signed_reason(self):
         self.claim("s1", "Skills session")
         ask_id = self.create_ask(ASK)
@@ -146,8 +155,32 @@ class TestHubDeny(HubCase):
         self.assertEqual(self.radio()[0][:4], ["post", "--to", "Skills session", "--session"])
         self.assertTrue(self.radio()[0][-1].endswith("Denied by the operator: operator command git push in /repo (from Skills). Reason: push after the review"), self.radio()[0])
         self.assertEqual(len(self.radio()), 1)
-        texts = [row["text"] for row in self.events("kinds=approval")["events"]]
-        self.assertTrue(any("no recipient" in text for text in texts), texts)
+        def texts() -> list[str]:
+            return [row["text"] for row in self.events("kinds=approval")["events"]]
+
+        self.settle(lambda: len(texts()) >= 2)
+        self.assertTrue(any("no recipient" in text for text in texts()), texts())
+
+    def test_a_note_only_reject_of_a_command_card_leaves_the_note_on_the_row_and_sends_no_denial(self):
+        self.claim("s1", "Skills session")
+        row = {"title": PUSH, "workdir": "/repo", "check": "manual", "status": "queued", "roles": {"Operator": "R", "Skills session": "A"}}
+        self.write_council({"rasci.json": {"operator/push": row}})
+        entry = self.denial("operator", "operator/push", hashlib.sha256(PUSH.encode()).hexdigest(), "note", "wrong remote")
+        with mock.patch.object(batches, "UNDO", 0.05):
+            self.assertEqual(self.approve([entry], self.signed([entry], self.pin()))[0], 202)
+            self.settle(lambda: any(call[0] == skill_scripts.OPERATOR_SCRIPT for call in self.scripts.calls))
+        self.assertIn((skill_scripts.OPERATOR_SCRIPT, ["noted", "push", "--reason", "wrong remote", "--command", PUSH, "--dir", "/repo"]), self.scripts.calls)
+        self.assertNotIn((skill_scripts.RASCI, ["set", "operator/push", "--status", "stopped"]), self.scripts.calls)
+        self.assertEqual(self.radio(), [])
+
+    def test_a_note_only_reject_is_refused_for_every_card_but_a_command(self):
+        self.claim("s1", "Skills session")
+        ask_id = self.create_ask(ASK)
+        entry = self.denial("ask", ask_id, "", "note", "no")
+        with mock.patch.object(batches, "UNDO", 0.05):
+            self.assertEqual(self.approve([entry], self.signed([entry], self.pin()))[0], 202)
+            self.settle(lambda: any("only a command card keeps a note" in row["text"] for row in self.events("kinds=approval")["events"]))
+        self.assertEqual(self.radio(), [])
 
     def test_a_forged_denial_is_refused_before_anything_is_stored_or_sent(self):
         self.claim("s1", "Skills session")
@@ -200,7 +233,7 @@ class TestHubDeny(HubCase):
     def test_the_operator_picks_the_recipient_of_a_review_that_names_no_agent(self):
         self.claim("s1", "Skills session")
         self.claim("s2", "Docs session")
-        review_id = self.tool("review_request", self.arguments("feat: nameless", "", self.page("bundle.html", PAGE)))["structuredContent"]["id"]
+        review_id = self.nameless("feat: nameless")
         entry = self.denial("review", review_id, "", "call", "rebase first")
         self.assertEqual(entry["to"], "")
         for to, channel in (("Ghost", "call"), ("Docs", "broadcast"), ("", "post")):
@@ -212,7 +245,7 @@ class TestHubDeny(HubCase):
                 else:
                     self.assertEqual(status, 200, answer)
         picked = {**entry, "to": "Docs"}
-        subject = signing.review_item(review_id, "/repo/.git", "/repo/.worktrees/feature/x", "feature/x", TREE)
+        subject = signing.review_item(review_id, "/repo/.git", "/repo/.worktrees/feature/x", "feature/x", TREE, "")
         self.assertEqual(self.prepare([picked])["payload"]["items"], [signing.item_hash(signing.denial_item(subject, "call", "rebase first", "Docs"))])
         with mock.patch.object(batches, "UNDO", 0.05):
             self.assertEqual(self.approve([picked], self.signed([picked], self.pin()))[0], 202)
@@ -236,7 +269,7 @@ class TestHubDeny(HubCase):
         self.assertEqual((self.ask_status(ask_id, "0"), self.radio()), ("denied", []))
 
     def test_a_review_denied_without_recipient_still_returns_its_reason(self):
-        review_id = self.tool("review_request", self.arguments("feat: nameless", "", self.page("bundle.html", PAGE)))["structuredContent"]["id"]
+        review_id = self.nameless("feat: nameless")
         entry = self.denial("review", review_id, "", "call", "  drop the\n comments ")
         self.assertEqual(entry["to"], "")
         with mock.patch.object(batches, "UNDO", 0.05):

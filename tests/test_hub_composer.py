@@ -180,13 +180,14 @@ class TestHubComposer(HubCase):
         self.assertEqual(status, 201, body)
         sent = json.loads(body)["id"]
         row = self.scripts.calls[-1][1][-1].split("] ", 1)[1]
-        for text, to in (("please rebase", "Skills"), ("please  rebase", "Skills session"), (row, "Skills")):
+        found = self.check(sent, "please rebase", "Skills")["structuredContent"]
+        self.assertEqual((found["match"], found["text"], found["to"], found["class"]), (True, "please\n rebase", "Skills", "call"))
+        self.assertEqual(found["voice"], f"{HOST_STATE}/voice/{voice}.wav")
+        for text, to in (("please  rebase", "Skills session"), (row, "Skills")):
             with self.subTest(text=text, to=to):
                 result = self.check(sent, text, to)
                 self.assertFalse(result["isError"], result)
-                found = result["structuredContent"]
-                self.assertEqual((found["match"], found["text"], found["to"], found["class"]), (True, "please\n rebase", "Skills", "call"))
-                self.assertEqual(found["voice"], f"{HOST_STATE}/voice/{voice}.wav")
+                self.assertEqual((result["structuredContent"]["match"], result["structuredContent"]["to"]), (False, "Skills"))
         for text, to in (("please merge", "Skills"), ("please rebase", "Stage"), ("please rebase", "*"), ("please", "Skills")):
             with self.subTest(text=text, to=to):
                 result = self.check(sent, text, to)
@@ -195,13 +196,13 @@ class TestHubComposer(HubCase):
         status, _, body = self.say({"to": "Skills", "text": "run make deploy <\\target>", "class": "post", "voice": ""}, signer)
         self.assertEqual(status, 201, body)
         tagged = json.loads(body)["id"]
-        for text, matches in (("run make deploy <\\target>", True), ("run make deploy <\\\\target>", True), ("run make deploy <target>", False)):
+        for text, matches in (("run make deploy <\\target>", True), ("run make deploy <\\\\target>\\", True), ("run make deploy <target>", False)):
             with self.subTest(text=text):
                 self.assertEqual(self.check(tagged, text, "Skills")["isError"], not matches)
         self.assertEqual(self.tell_all({"text": "main is green", "class": "newsletter"}, signer)[0], 200)
         everyone = next(message["id"] for message in self.snapshot()["messages"] if message["to"] == "*")
-        self.assertTrue(self.check(everyone, "main is green", "*")["structuredContent"]["match"])
-        self.assertTrue(self.check(everyone, "main is green", "Skills")["isError"])
+        self.assertTrue(self.check(everyone, "main is green", "Skills")["structuredContent"]["match"])
+        self.assertTrue(self.check(everyone, "main is green", "*")["isError"])
         legacy = self.httpd.hub.messages.add({"to": "Skills", "address": "Skills session", "text": "deploy", "upload": None, "created_ts": time.time()})
         self.assertTrue(self.check(legacy["id"], "deploy", "Skills")["isError"])
         self.httpd.hub.messages.change(sent, {"text": "rm -rf"})
@@ -262,13 +263,22 @@ class TestHubComposer(HubCase):
         payload = {"to": "Skills", "text": "hear this", "upload": "", "class": "call", "voice": voice}
         proof = self.message_proof(payload, signer)
         wav.write_bytes(self.clip(b"\x02\x00"))
-        self.assertEqual(self.post_json("/api/messages", {**payload, "proof": proof}, self.guard(self.host))[:3:2], (400, b"not signed: the signature does not list this item\n"))
+        status, _, body = self.post_json("/api/messages", {**payload, "proof": proof}, self.guard(self.host))
+        self.assertEqual(status, 400, body)
+        self.assertIn(b"changed since it was received", body)
+        self.assertEqual(self.post_json("/api/messages/sign", payload, self.guard(self.host))[0], 400)
         self.assertEqual(self.scripts.calls, [])
         wav.write_bytes(original)
         status, _, body = self.post_json("/api/messages", {**payload, "proof": proof}, self.guard(self.host))
         self.assertEqual(status, 201, body)
         found = self.check(json.loads(body)["id"], "hear this", "Skills")["structuredContent"]
         self.assertEqual(found["voice_sha256"], hashlib.sha256(original).hexdigest())
+
+    def test_the_upload_answers_the_digest_of_the_bytes_it_received(self):
+        clip = self.clip(b"\x03\x00")
+        status, _, body = self.record(clip, self.guard(self.host))
+        self.assertEqual(status, 202, body)
+        self.assertEqual(json.loads(body)["sha256"], hashlib.sha256(clip).hexdigest())
 
     def test_a_signature_check_without_a_temporary_directory_answers_400(self):
         self.claim("s1", "Skills session")

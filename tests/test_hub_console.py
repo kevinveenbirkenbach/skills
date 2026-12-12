@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import time
 import unittest
 from unittest import mock
@@ -10,6 +11,8 @@ from hub_case import HubCase
 from hub_support import HUB
 from kvb_orchestrator import batches, jobs, skill_scripts
 
+TEMPLATES = HUB / "templates"
+MARKUP_SINK = re.compile(r"\.(?:inner|outer)HTML\s*\+?=(?!=)|\binsertAdjacentHTML\(|\bdocument\.write(?:ln)?\(")
 COMMAND = "echo hi"
 DIGEST = hashlib.sha256(COMMAND.encode()).hexdigest()
 
@@ -32,7 +35,7 @@ class TestHubConsole(HubCase):
     def test_a_commit_row_lists_the_reviews_it_verifies_and_queues_its_job_only_after_them(self):
         self.claim("s1", "Skills session")
         review = self.request("feat: x", "notes")
-        command = f"python3 approval.py verify --port 8737 --review {review} --gate pass && python3 approval.py verify --port 8737 --review {'f' * 16} --gate pass && git commit -m x"
+        command = f"python3 approval.py verify --port 8737 --review {review} --gate pass && python3 approval.py commit --port 8737 --review {'f' * 16} --gate pass"
         row = {"title": command, "workdir": str(self.outside), "description": "commit", "check": "manual", "status": "queued", "roles": {"Operator": "R", "Skills session": "A"}}
         self.write_council({"rasci.json": {"operator/commit": row}})
         self.assertEqual(self.item("operator/commit")["reviews"], [{"id": review, "status": "pending", "gate": "pass"}, {"id": "f" * 16, "status": "unknown", "gate": ""}])
@@ -219,13 +222,25 @@ class TestHubConsole(HubCase):
         self.assertIsNone(self.item("operator/greet"))
 
     def test_the_page_draws_the_console_as_text_and_follows_its_end(self):
-        html = self.index()
+        html = self.loaded()
         for text in ('"/api/inbox/dismiss"', "console-out", "waiting for the runner", "Exit code", "textContent", "scrollHeight"):
             with self.subTest(text=text):
                 self.assertIn(text, html)
-        for name in ("page-console.js", "page-deny.js", "page-rule-request.js"):
-            with self.subTest(name=name):
-                self.assertNotIn("innerHTML", (HUB / "templates" / name).read_text(encoding="utf-8"))
+
+
+class TestNoMarkupSinks(unittest.TestCase):
+    def test_no_template_writes_markup_through_an_html_sink(self):
+        found = [f"{path.relative_to(TEMPLATES)}:{number}" for path in sorted(TEMPLATES.rglob("*")) if path.suffix in (".js", ".j2", ".html")
+                 for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1) if MARKUP_SINK.search(line)]
+        self.assertEqual(found, [])
+
+    def test_negative_control_an_assignment_is_a_sink_and_a_comparison_is_not(self):
+        for line in ("box.innerHTML = text;", "box.innerHTML += text;", "row.outerHTML = text;", 'box.insertAdjacentHTML("beforeend", text);'):
+            with self.subTest(line=line):
+                self.assertTrue(MARKUP_SINK.search(line))
+        for line in ("if (box.innerHTML !== fresh.innerHTML) {", "same = a.innerHTML === b.innerHTML;"):
+            with self.subTest(line=line):
+                self.assertIsNone(MARKUP_SINK.search(line))
 
 
 if __name__ == "__main__":

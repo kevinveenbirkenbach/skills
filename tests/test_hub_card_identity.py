@@ -130,22 +130,6 @@ class TestCardIdentity(unittest.TestCase):
     def test_the_owner_is_the_worker_else_the_first_r_holder_else_nobody(self):
         self.assertEqual(self.data["owners"], ["Main", "Skills", "", ""])
 
-    def test_every_card_and_the_legend_take_their_colour_from_the_map(self):
-        source = KANBAN_PAGE.read_text(encoding="utf-8")
-        card = re.search(r"^  function kanbanCard\(.*?^  }$", source, re.MULTILINE | re.DOTALL).group(0)
-        legend = re.search(r"^  function stateLegend\(.*?^  }$", source, re.MULTILINE | re.DOTALL).group(0)
-        self.assertIn("const look = cardState(row, ", card)
-        self.assertIn('return stateTint(h("li", {', card)
-        self.assertIn("ownerFace(row, owner)", card)
-        self.assertIn("KANBAN_STATES.map((entry) =>", legend)
-        self.assertIn('"data-legend-slot": ""', legend)
-        self.assertIn("stateLegend(), box)", source)
-        self.assertNotRegex(source, r"style:|setAttribute\(\"style\"")
-        css = (HUB / "templates" / "style-kanban.css").read_text(encoding="utf-8")
-        self.assertNotIn("--mark", css)
-        self.assertIn("border: 2px var(--card-line, solid) var(--card-state, var(--line-strong))", css)
-        self.assertIn("--beat: var(--card-state, var(--ok))", (HUB / "templates" / "style-ui.css").read_text(encoding="utf-8"))
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -8,13 +8,11 @@ from hub_support import HUB
 
 TEMPLATES = HUB / "templates"
 SOURCES = ["page-constants.js", "page-diff.js", "page-palette.js", "page-context.js"]
-GENERAL = [
-    "View: Home", "View: Stream", "View: Agents", "View: Artifacts", "View: Tasks", "View: Resources", "Radio …", "Cancel mayday", "Drain", "Suspend", "Resume",
-    "Settings …", "Music on", "Look at the sky", "Toggle control room", "Enable notifications", "Keyboard shortcuts",
-]
-TASKS_TAB = ["Tasks: List", "Tasks: Board", "Tasks: RASCI", "Tasks: Gantt", "Tasks: Burndown and burnup", "Tasks: Dependency graph", "Tasks: Repo × status", "Tasks: 3D"]
+GENERAL_TAIL = ["Radio …", "Mute radio", "Cancel mayday", "Drain", "Suspend", "Resume", "Settings …", "Music on", "Toggle control room", "Enable notifications", "Keyboard shortcuts"]
+SKY = ["Look at the sky", "Colors: Sky (follows the light outside)", "Colors: Always light", "Colors: Always dark", "Colors: Custom colors", "Location and colors …"]
 AGENTS_TAB = ["Agents: Orbit", "Agents: Chord", "Agents: Swimlane", "Agents: Tree", "Agents: 3D", "Agents: Hierarchy", "Priority …"]
-TABS = ["home", "stream", "agents", "artifacts", "tasks", "resources"]
+TABS = ["home", "stream", "rules", "agents", "artifacts", "tasks", "harbour", "resources"]
+STREAM_TAB = ["Stream: All", "Stream: For you", "Stream: Radio", "Stream: Work", "Stream: Transcripts", "Stream: Audit", "Stream: Mine"]
 PROBE = r"""
 const fs = require("fs");
 const vm = require("vm");
@@ -23,6 +21,7 @@ const Nav = require(`${dir}/nav.js`);
 const Shortcuts = require(`${dir}/shortcuts.js`);
 const Panels = require(`${dir}/panels.js`);
 const Prune = require(`${dir}/prune.js`);
+const QueueTab = require(`${dir}/queuetab.js`);
 class Element {
   constructor(tag, attrs, parent) {
     Object.assign(this, {tagName: tag.toUpperCase(), attrs: {...attrs}, parentElement: parent || null, rect: null});
@@ -38,24 +37,47 @@ class Element {
   contains(node) { return Boolean(node) && (node === this || this.contains(node.parentElement)); }
   getBoundingClientRect() { return this.rect; }
 }
-Panels.item("task", (id) => `Task ${id}`, () => null);
+const make = (tag, attrs, ...kids) => {
+  const node = {tag, attrs: {}, children: [],
+    append(...items) { this.children.push(...items.flat(Infinity).filter((item) => item !== null && item !== undefined && item !== false)); },
+    replaceChildren(...items) { this.children = []; this.append(...items); },
+    setAttribute(name, value) { this.attrs[name] = String(value); },
+    getAttribute(name) { return Object.hasOwn(this.attrs, name) ? this.attrs[name] : null; }};
+  Object.entries(attrs || {}).filter(([, value]) => value !== null && value !== undefined && value !== false).forEach(([name, value]) => { node.attrs[name] = String(value); });
+  node.append(...kids);
+  return node;
+};
+const drawn = {Resources: require(`${dir}/resources.js`), Limits: require(`${dir}/limits.js`), ViewStore: require(`${dir}/view-store.js`), s: make, h: make,
+  fixed: (value) => value.toFixed(1), dash: (value) => (value === null ? "–" : value), DAY: 86400, absolute: {format: () => "d"}, clock: {format: () => "c"},
+  stampOf: (t) => new Date(t * 1000), stored: (key, fallback) => fallback};
+vm.runInNewContext(`${["page-resources.js", "page-limits.js"].map((name) => fs.readFileSync(`${dir}/${name}`, "utf8")).join("\n")}
+resourceView.show = {limits: true};
+limitView.data = {limits: Object.fromEntries(Limits.METRICS.map((metric) => [metric, {lower: 20, upper: 40, stop: 60, mayday: 80}])), totals: null, target: null};
+panel = make("section", {class: "card res-panel res-hardware", "data-panel": "resources-hardware"}, make("div", {class: "res-plot"}, hardwareChart({kind: "hardware", label: "Hardware"}, {hardware: [], hidden: new Set(), marks: []}, {from: 0, to: 600}, {width: 800, height: 200}).svg));`, Object.assign(drawn, {make}));
+const adopt = (node, parent, found) => {
+  const element = new Element(node.tag, node.attrs, parent);
+  found.push(element);
+  node.children.filter((kid) => kid && typeof kid === "object").forEach((kid) => adopt(kid, element, found));
+  return found;
+};
+const productLimit = adopt(drawn.panel, null, []).find((element) => element.tagName === "G" && element.classList.contains("res-limit"));
+Panels.item("task", (id) => `Task ${id}`, "#tasks/list", () => null);
 const KEYS_OF = {Stage: "s2", Docs: "s3"};
 const NAMES = {s2: "Stage", s3: "Docs"};
-const calls = {tasks: [], pins: [], feedback: [], shown: [], toasts: [], closed: 0, stale: []};
+const calls = {tasks: [], pins: [], feedback: [], shown: [], toasts: [], closed: 0, stale: [], priority: []};
 const context = {
-  console, Nav, Shortcuts, Panels, Prune, Element, sweepTask: (id) => calls.stale.push(`prune ${id}`), keepStale: (id) => calls.stale.push(`keep ${id}`), undoWords: () => "3 s remain to undo", JSON, Math, Object, Array, String, Number, Boolean, Promise, Map, Set, Intl,
+  console, Nav, Shortcuts, Panels, Prune, Element, QueueTab, agentPriority: () => "flexible", priorityAfter: (mode) => ({absolute: "flexible", flexible: "normal", normal: "absolute"})[mode], priorityLabel: (mode) => ({absolute: "Absolute", flexible: "Flexible", normal: "Normal"})[mode] ?? mode,setAgentPriority: (name) => calls.priority.push(name), sweepTask: (id) => calls.stale.push(`prune ${id}`), keepStale: (id) => calls.stale.push(`keep ${id}`), undoWords: () => "3 s remain to undo", JSON, Math, Object, Array, String, Number, Boolean, Promise, Map, Set, Intl,
   document: {activeElement: null, currentScript: null}, window: {innerWidth: 1366, innerHeight: 768, matchMedia: () => ({matches: false})}, navigator: {},
-  state: {views: {"fuer-dich": {label: "For you"}}, tasks: [{task: "work/feature"}], inbox: [{kind: "review", id: "r1", title: "feat: x"}], graph: {nodes: []}},
-  ui: {screen: "tasks"}, tree: {model: null}, settings: {music: {on: false}}, space: {look: false}, userViews: [{name: "Mine"}],
+  state: {views: {all: {label: "All"}, "fuer-dich": {label: "For you"}}, tasks: [{task: "work/feature"}], inbox: [{kind: "review", id: "r1", title: "feat: x"}], graph: {nodes: []}},
+  ui: {screen: "tasks"}, tree: {model: null}, settings: {music: {on: false}}, radioSet: {mode: "auto"}, toggleMute: () => {}, space: {look: false}, userViews: [{name: "Mine"}],
   palette: {plan: null, input: {value: ""}, index: 0, items: [], list: {replaceChildren: () => {}, children: []}},
-  h: (tag, attrs, ...children) => ({tag, attrs, children}), face: () => null, revealed: (text) => text,
+  h: (tag, attrs, ...children) => ({tag, attrs, children}), face: () => null, ringedFace: () => null, revealed: (text) => text,
   agentNames: () => ["Docs", "Stage"], agentKey: (who) => KEYS_OF[who] || who, nameOf: (key) => NAMES[key] || key, labelOf: (key) => NAMES[key] || key, keyOf: (item) => `${item.kind}:${item.id}`,
   go: () => {}, useView: () => {}, useSaved: () => {}, openAgent: () => {}, openRadio: () => {}, confirmAct: () => {}, openAgentOrder: () => {}, settingsSheet: () => {},
   toggleMusic: () => {}, skyLook: () => {}, toggleLeitstand: () => {}, askNotify: () => {}, helpSheet: () => {}, micFrame: (field) => field,
   taskSheet: (id) => calls.tasks.push(id), artSelect: () => {}, select: () => {}, openItem: () => {}, openSheet: () => {}, glossarySections: () => [], toast: (...args) => calls.toasts.push(args),
   homePins: () => [], homePress: (kind, id) => calls.pins.push(`${kind}:${id}`), HOME_OPENERS: {task: (id) => calls.tasks.push(`home ${id}`)},
-  closeMenus: () => { calls.closed += 1; }, calls, icon: (name) => ({tag: "svg", attrs: {"data-icon": name}, children: []}),
-  limitMenuSections: () => calls.limits,
+  closeMenus: () => { calls.closed += 1; }, calls, productLimit, icon: (name) => ({tag: "svg", attrs: {"data-icon": name}, children: []}),
 };
 const probe = `
 ctxShow = (sections, at) => calls.shown.push({at, sections: labels(sections)});
@@ -81,10 +103,16 @@ out.refused = [refused.title, refused.items.map((item) => [item.label, item.hint
 refused.items[0].run();
 out.toasts = calls.toasts;
 ui.screen = "agents";
-out.agent = labels(ctxSections(new Element("g", {"data-face": "s2", "data-pick": "s2"})));
+const agentSections = ctxSections(new Element("g", {"data-face": "s2", "data-pick": "s2"}));
+out.agent = labels(agentSections);
+out.agentHints = agentSections[0].items.filter((item) => item.label.startsWith("Priority")).map((item) => item.hint);
+agentSections[0].items.filter((item) => item.label.startsWith("Priority")).forEach((item) => item.run());
+out.priority = calls.priority;
 out.operator = labels(ctxSections(new Element("span", {"data-face": "Operator"})))[0][0];
 ui.screen = "rules";
 out.rules = labels(ctxSections(new Element("main", {})));
+ui.screen = "audit";
+out.audit = labels(ctxSections(new Element("main", {})));
 ui.screen = "tasks";
 const fire = (target, extra) => {
   let prevented = false;
@@ -127,14 +155,16 @@ out.paletteShown = palette.items.length;
 out.keysHelp = {general: Shortcuts.sheet("")[0].rows.map(([keys]) => keys), gestures: Shortcuts.GESTURES.map(([name]) => name)};
 const keyed = (label) => ctxItem(paletteItems().find((item) => item.label === label)).children.filter(Boolean).map((child) => [child.tag, (child.attrs || {}).class || null, (child.children || []).join("")]);
 out.menuKeys = {help: keyed("Keyboard shortcuts").at(-1), home: keyed("View: Home").at(-1), music: keyed("Music on").at(-1)};
-const plot = new Element("div", {"data-limits-menu": ""}, panel);
-const line = new Element("g", {}, plot);
-calls.limits = [];
-out.limitsUnloaded = labels(ctxSections(line)).map(([scope]) => scope);
-calls.limits = [{scope: "limits-metric", title: "Metric", items: [{label: "CPU", hint: "CPU: busy", radio: true, checked: () => true, run: () => null}]}, {scope: "limits-matrix", title: "Matrix", items: [{label: "Matrix…", hint: "table", run: () => null}]}];
-out.limits = labels(ctxSections(line));
-out.limitsMouse = fire(line, {});
-out.roles = calls.limits.flatMap((section) => section.items).map((item) => [ctxItem(item).attrs.role, ctxItem(item).attrs["aria-checked"] || null, ctxItem(item).attrs.title]);
+const line = productLimit;
+ui.screen = "resources";
+out.chartLine = line ? [line.attrs["data-metric"], line.closest("svg").attrs["data-chart"]] : null;
+out.chart = labels(ctxSections(line));
+out.chartMouse = fire(line, {});
+ui.screen = "tasks";
+const kinds = [paletteItems().find((item) => item.radio), paletteItems().find((item) => item.label === "Keyboard shortcuts")];
+out.roles = kinds.map((item) => [ctxItem(item).attrs.role, ctxItem(item).attrs["aria-checked"] || null, ctxItem(item).attrs.title === item.hint]);
+out.tabs = Nav.TABS.map(([, label]) => label);
+out.views = Object.fromEntries(["tasks", "rules"].map((tab) => [tab, Nav.subViews(tab).map((entry) => entry.label)]));
 console.log(JSON.stringify(out));
 `;
 const source = names.map((name) => fs.readFileSync(`${dir}/${name}`, "utf8")).join("\n");
@@ -149,12 +179,14 @@ class TestHubContextMenu(unittest.TestCase):
         if done.returncode != 0:
             raise AssertionError(done.stderr.strip()[:1200])
         cls.data = json.loads(done.stdout)
+        cls.general = [*(f"View: {label}" for label in cls.data["tabs"]), *GENERAL_TAIL]
 
     def test_the_element_items_come_first_then_the_tab_then_the_general_ones(self):
         self.assertEqual(self.data["task"], [
-            ["element", "Task work/feature", ["Open task", "Copy task id", "Pin to Home"]],
-            ["tasks", "Tasks", TASKS_TAB],
-            ["general", "General", GENERAL],
+            ["element", "Task work/feature", ["Open task", "Copy task id", "Pin to Home › Task work/feature"]],
+            ["tasks", "Tasks", [f"Tasks: {label}" for label in self.data["views"]["tasks"]]],
+            ["sky", "Sky", SKY],
+            ["general", "General", self.general],
         ])
 
     def test_a_stale_card_offers_prune_keep_and_open_and_a_fresh_card_neither_prune_nor_keep(self):
@@ -167,23 +199,35 @@ class TestHubContextMenu(unittest.TestCase):
 
     def test_a_refused_pin_keeps_its_menu_item_names_why_and_pins_nothing(self):
         why = "the id runs past 200 characters"
-        self.assertEqual(self.data["refused"], ["Home pin", [["Pin to Home", f"not possible, {why}"]]])
+        self.assertEqual(self.data["refused"], ["Home pin", [["Pin to Home › This area", f"not possible, {why}"]]])
         self.assertEqual(self.data["toasts"], [["Not pinned", [f"Pin to Home is not possible: {why}."], False]])
         self.assertEqual(self.data["ran"]["pins"], ["task:work/feature"])
 
     def test_an_agent_scoped_palette_item_shows_only_on_its_own_agent(self):
-        self.assertEqual(self.data["agent"], [["element", "Stage", ["Stage", "Copy name"]], ["agents", "Agents", AGENTS_TAB], ["general", "General", GENERAL]])
+        self.assertEqual(self.data["agent"], [["element", "Stage", ["Stage", "Copy name", "Priority"]], ["agents", "Agents", AGENTS_TAB], ["sky", "Sky", SKY], ["general", "General", self.general]])
         self.assertEqual(self.data["operator"], "agents")
 
-    def test_a_sub_screen_takes_the_items_of_its_tab(self):
-        self.assertEqual(self.data["rules"], [["stream", "Stream", ["View: Stream › Controls", "Stream: For you", "Stream: Mine", "Controls …", "Schedules …"]], ["general", "General", GENERAL]])
+    def test_the_face_menu_cycles_the_agent_s_priority_one_step_and_names_the_current_and_next_mode(self):
+        self.assertEqual(len(self.data["agentHints"]), 1)
+        self.assertTrue(self.data["agentHints"][0].startswith("Flexible → Normal"), self.data["agentHints"])
+        self.assertEqual(self.data["priority"], ["Stage"])
+
+    def test_audit_takes_the_stream_views_from_the_registry_and_controls_has_a_tab_of_its_own(self):
+        self.assertEqual(self.data["audit"], [["stream", "Stream", STREAM_TAB], ["sky", "Sky", SKY], ["general", "General", self.general]])
+        scope, title, items = self.data["rules"][0]
+        self.assertEqual((scope, title), ("rules", "Controls"))
+        self.assertEqual(items[:len(self.data["views"]["rules"])], [f"Controls: {label}" for label in self.data["views"]["rules"]])
+        self.assertNotIn("Controls: Queue", items)
+        self.assertEqual(items[-2:], ["Controls …", "Schedules …"])
+        self.assertNotIn("›", json.dumps(self.data["palette"], ensure_ascii=False))
 
     def test_every_palette_item_has_a_scope_and_the_palette_still_lists_them_all(self):
         palette = self.data["palette"]
-        self.assertLessEqual({scope for _, scope, _ in palette}, {"general", "agent", *TABS})
+        self.assertLessEqual({scope for _, scope, _ in palette}, {"general", "sky", "agent", *TABS})
+        self.assertEqual([label for label, scope, _ in palette if scope == "sky"], SKY)
         self.assertEqual([[label, key] for label, scope, key in palette if scope == "agent"], [["Docs", "s3"], ["Stage", "s2"]])
         self.assertEqual([key for _, scope, key in palette if scope != "agent"], [None] * (len(palette) - 2))
-        self.assertEqual([label for label, scope, _ in palette if scope == "general"], GENERAL)
+        self.assertEqual([label for label, scope, _ in palette if scope == "general"], self.general)
         self.assertEqual(self.data["paletteShown"], len(palette))
 
     def test_a_right_click_opens_the_menu_at_the_pointer_and_shift_or_a_handled_event_or_a_text_field_keep_the_native_one(self):
@@ -212,11 +256,17 @@ class TestHubContextMenu(unittest.TestCase):
         self.assertEqual(selected["sections"][0], ["element", "src/app.py", ["Comment", "Copy path", "Open entry", "Copy id"]])
         self.assertEqual(self.data["feedback"], ["src/app.py:7-7", "src/app.py:2-3"])
 
-    def test_a_right_click_on_the_hardware_chart_opens_only_the_limits_menu_at_the_pointer_once_the_limits_are_loaded(self):
-        self.assertEqual(self.data["limitsUnloaded"], ["tasks", "general"])
-        self.assertEqual(self.data["limits"], [["limits-metric", "Metric", ["CPU"]], ["limits-matrix", "Matrix", ["Matrix…"]]])
-        self.assertEqual((self.data["limitsMouse"]["prevented"], self.data["limitsMouse"]["at"], self.data["limitsMouse"]["sections"]), (True, {"x": 12, "y": 34}, self.data["limits"]))
-        self.assertEqual(self.data["roles"], [["menuitemradio", "true", "CPU: busy"], ["menuitem", None, "table"]])
+    def test_a_right_click_on_a_limit_line_of_the_hardware_chart_opens_the_plain_menu_without_a_limits_section(self):
+        chart, mouse = self.data["chart"], self.data["chartMouse"]
+        self.assertEqual(self.data["chartLine"], ["cpu", "hardware"])
+        scopes = [scope for scope, _, _ in chart]
+        self.assertEqual(scopes[-2:], ["sky", "general"], chart)
+        self.assertEqual([scope for scope in scopes if scope.startswith("limits")], [], chart)
+        self.assertEqual({title for _, title, _ in chart} & {"Limits", "Metric", "Lines", "Profile", "Matrix"}, set(), chart)
+        self.assertEqual((mouse["prevented"], mouse["at"], mouse["sections"]), (True, {"x": 12, "y": 34}, chart))
+
+    def test_a_choice_renders_as_a_radio_item_with_its_checked_state_and_an_action_as_a_plain_item_titled_by_its_hint(self):
+        self.assertEqual(self.data["roles"], [["menuitemradio", "false", True], ["menuitem", None, True]])
 
     def test_the_shortcuts_sheet_names_the_context_menu_keys(self):
         keys = self.data["keysHelp"]

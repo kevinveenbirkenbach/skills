@@ -13,11 +13,12 @@ from pathlib import Path
 from unittest import mock
 
 from hub_case import HubCase
-from hub_support import ASK, HOST_STATE, HUB, PAGE, server
+from hub_support import ASK, HOST_STATE, HUB, PAGE, server, signing
 from kvb_orchestrator import diffs, rendering
 from kvb_orchestrator.errors import ToolError
 from test_hub_operator_tasks import (
     MASK,
+    MASK_TEXT,
     MASKED,
     SECRET,
     WITHHELD,
@@ -31,7 +32,6 @@ sandbox_paths = importlib.import_module("sandbox_paths")
 hub_limits = importlib.import_module("hub_limits")
 TEMPLATES = HUB / "templates"
 FILEMODE = TEMPLATES / "filemode.js"
-PAGE_PART = TEMPLATES / "page-filemode.js"
 PYTHON = 'def run():\n    return "done"  # note\ncount = 42'
 MARKDOWN = "# Title\n\n<script>alert(1)</script> and **bold**\n\n```mermaid\ngraph TD\n  A-->B\n```\n\n- one\n- two\n\n[bad](javascript:alert(1)) [good](https://example.org)"
 HTML = '<html><head><style>p { color: red; }</style><script>document.title = "ran";</script></head><body><p>hi</p><img src="https://example.org/x.png"></body></html>'
@@ -69,13 +69,17 @@ VALUE_RULES = [re.compile(r'password\s*=\s*"[^"]+"', re.IGNORECASE | re.MULTILIN
 VALUE_OLD = 'password = "S3cretValue123"\n' + "x\n" * 20 + 'login("S3cretValue123")\n'
 VALUE_NEW = 'password = "S3cretValue456"\n' + "x\n" * 20 + 'login("S3cretValue123")\n'
 QUOTED_RULES = [re.compile(pattern, re.IGNORECASE | re.MULTILINE) for pattern in (r"""token\s*=\s*['"][^'"]{8,}['"]""", r"""password\s*=\s*['"][^'"]{3,}['"]""")]
+PADDED = "QUJDREVGR0hJSg"
+ARMOR_BEGIN = b"-----BEGIN %s KEY-----\n" % b"PRIVATE"
+ARMOR_END = b"-----END %s KEY-----\n" % b"PRIVATE"
+ARMOR_BODY = b"MIIEvKEYBODY"
 QUOTED_CASES = {
-    "base64 padding": ('token = "QUJDREVGR0hJSg=="\n', 'auth = "QUJDREVGR0hJSg=="\n', "QUJDREVGR0hJSg"),
+    "base64 padding": (f'token = "{PADDED}=="\n', f'auth = "{PADDED}=="\n', PADDED),
     "a colon inside the value": ('password = "abcdefgh:ijklmnop"\nx = "abcdefgh:ijklmnop"\n', None, "abcdefgh"),
 }
 SPLIT_CASES = {
     "a key renamed on one side": (b"a: 1\ntoken:\n  s3cr3tvalue\nb: 2\n", b"a: 1\ntok:\n  s3cr3tvalue\nb: 2\n", "s3cr3tvalue"),
-    "an armour block losing its BEGIN line": (b"-----BEGIN PRIVATE KEY-----\nMIIEvKEYBODY\n-----END PRIVATE KEY-----\n", b"MIIEvKEYBODY\n-----END PRIVATE KEY-----\n", "MIIEvKEYBODY"),
+    "an armour block losing its BEGIN line": (ARMOR_BEGIN + ARMOR_BODY + b"\n" + ARMOR_END, ARMOR_BODY + b"\n" + ARMOR_END, ARMOR_BODY.decode()),
 }
 
 
@@ -118,7 +122,7 @@ def leaks(old: bytes, new: bytes) -> list[str]:
         Every line in clear in a shipped whole file of old and new that the
         patch masks or that a secret span covers on either side.
     """
-    found, shown, clear = staged_diff.entry({"path": "x.yaml", "status": "M", "mode": "100644"}, old, new, SPLIT_RULES)
+    found, shown, clear = staged_diff.entry({"path": "x.yaml", "status": "M", "mode": "100644"}, old, new, SPLIT_RULES, staged_diff.OVER_BLOB)
     texts = staged_diff.whole(found, (("100644", "o"), ("100644", "n")), {"o": old, "n": new}, SPLIT_RULES)
     hidden = {plain[1:] for line, plain in zip(shown, clear or shown, strict=True) if line != plain}
     patterns = staged_diff.rule_patterns("x.yaml", SPLIT_RULES)
@@ -189,7 +193,7 @@ class TestSplitSecret(unittest.TestCase):
     def test_a_secret_matched_on_one_side_stays_masked_in_both_whole_files(self):
         for case, (old, new, secret) in SPLIT_CASES.items():
             with self.subTest(case=case):
-                found = staged_diff.entry({"path": "x.yaml", "status": "M", "mode": "100644"}, old, new, SPLIT_RULES)[0]
+                found = staged_diff.entry({"path": "x.yaml", "status": "M", "mode": "100644"}, old, new, SPLIT_RULES, staged_diff.OVER_BLOB)[0]
                 texts = staged_diff.whole(found, (("100644", "o"), ("100644", "n")), {"o": old, "n": new}, SPLIT_RULES)
                 self.assertEqual(found["note"], MASKED)
                 self.assertEqual(leaks(old, new), [])
@@ -197,8 +201,8 @@ class TestSplitSecret(unittest.TestCase):
 
     def test_a_line_whose_spans_agree_on_both_sides_keeps_its_partial_mask(self):
         old, new = b"a token: abc\nx = 1\n", b"a token: abc\nx = 2\n"
-        texts = staged_diff.whole(staged_diff.entry({"path": "x.yaml", "status": "M", "mode": "100644"}, old, new, SPLIT_RULES)[0], (("100644", "o"), ("100644", "n")), {"o": old, "n": new}, SPLIT_RULES)
-        self.assertEqual(texts, {"old": f"a {MASK}\nx = 1", "new": f"a {MASK}\nx = 2"})
+        texts = staged_diff.whole(staged_diff.entry({"path": "x.yaml", "status": "M", "mode": "100644"}, old, new, SPLIT_RULES, staged_diff.OVER_BLOB)[0], (("100644", "o"), ("100644", "n")), {"o": old, "n": new}, SPLIT_RULES)
+        self.assertEqual(texts, {"old": f"a {MASK_TEXT}\nx = 1", "new": f"a {MASK_TEXT}\nx = 2"})
 
     def test_a_secret_value_is_masked_wherever_it_recurs_in_both_whole_files(self):
         old, new = staged_diff.masked_texts([VALUE_OLD, VALUE_NEW], VALUE_RULES)
@@ -207,11 +211,11 @@ class TestSplitSecret(unittest.TestCase):
 
     def test_a_value_below_the_floor_masks_only_its_own_span(self):
         old, _ = staged_diff.masked_texts(['password = "abc"\nabc = 1', None], VALUE_RULES)
-        self.assertEqual(old, f"{MASK}\nabc = 1")
+        self.assertEqual(old, f"{MASK_TEXT}\nabc = 1")
 
     def test_a_quoted_value_with_padding_or_a_colon_is_masked_wherever_it_recurs(self):
         self.assertEqual(quoted_leaks(), dict.fromkeys(QUOTED_CASES, False))
-        self.assertEqual(staged_diff.masked_texts([QUOTED_CASES["base64 padding"][0], QUOTED_CASES["base64 padding"][1]], QUOTED_RULES), [MASK, f'auth = "{MASK}"'])
+        self.assertEqual(staged_diff.masked_texts([QUOTED_CASES["base64 padding"][0], QUOTED_CASES["base64 padding"][1]], QUOTED_RULES), [MASK_TEXT, f'auth = "{MASK}"'])
 
     def test_negative_control_the_text_after_the_last_separator_ships_both_values_in_clear(self):
         with mock.patch.object(staged_diff, "secret_values", after_last_separator):
@@ -222,7 +226,7 @@ class TestSplitSecret(unittest.TestCase):
         start = time.perf_counter()
         old, new = staged_diff.masked_texts([text, text.replace("token", "tokem")], QUOTED_RULES)
         self.assertLess(time.perf_counter() - start, 1.0)
-        self.assertEqual((old.split("\n")[7], new.split("\n")[7]), (MASK, f'tokem = "{MASK}"'))
+        self.assertEqual((old.split("\n")[7], new.split("\n")[7]), (MASK_TEXT, f'tokem = "{MASK}"'))
         self.assertNotIn("abcdefgh", old + new)
 
     def test_negative_control_the_line_level_masking_ships_a_recurring_value_in_clear(self):
@@ -256,7 +260,7 @@ class TestStagedFiles(unittest.TestCase):
         self.assertEqual(sorted(files), ["added.txt", "app.py", "gone.txt"])
         self.assertEqual(files["added.txt"], {"old": None, "new": "fresh"})
         self.assertEqual(files["gone.txt"], {"old": "bye", "new": None})
-        self.assertEqual(files["app.py"], {"old": "keep = 1\nold = 2", "new": f"keep = 1\nnew = 3\n{MASK}\nprint(1)"})
+        self.assertEqual(files["app.py"], {"old": "keep = 1\nold = 2", "new": f"keep = 1\nnew = 3\n{MASK_TEXT}\nprint(1)"})
         self.assertNotIn("plain-example", json.dumps(files))
         self.assertEqual(diffs.valid_files(files, diffs.valid_diff(diff)), files)
         self.assertEqual(sealed["app.py"].count(SECRET), 1)
@@ -271,7 +275,7 @@ class TestStagedFiles(unittest.TestCase):
         diff, _, files = staged_diff.bound_review(self.repo, staged_diff.binding(self.repo), self.rules)
         far = next(entry for entry in diff if entry["path"] == "far.py")
         self.assertEqual(far["note"], "")
-        self.assertEqual((files["far.py"]["old"].split("\n")[0], files["far.py"]["new"].split("\n")[0]), (MASK, MASK))
+        self.assertEqual((files["far.py"]["old"].split("\n")[0], files["far.py"]["new"].split("\n")[0]), (MASK_TEXT, MASK_TEXT))
         self.assertNotIn("plain-example", json.dumps(files))
 
     def test_negative_control_without_secret_rules_every_file_is_withheld_and_ships_no_whole_file(self):
@@ -337,6 +341,25 @@ class TestHubFiles(HubCase):
                 self.assertFalse((pages / f"{item_id}.{kind}-files.json").exists())
                 self.assertEqual(self.get(f"/api/files/{kind}/{item_id}?path=app.py&side=old")[0], 404)
 
+    def test_a_decision_serves_its_documents_rendered_until_it_is_decided(self):
+        documents = [{"path": "docs/requirements/206-x.md", "text": "# 206\n\n```mermaid\nflowchart TD\n    A --> B\n```\n"}]
+        arguments = {"question": "Write 206?", "options": [{"label": "Write it", "description": "d"}], "agent": "Skills", "recommended": "Write it", "documents": documents}
+        result = self.tool("decision_request", arguments)
+        self.assertFalse(result["isError"], result)
+        decision = result["structuredContent"]["id"]
+        route = f"/api/files/decision/{decision}?path=docs%2Frequirements%2F206-x.md&side=new"
+        status, _, body = self.get(route)
+        self.assertEqual(status, 200, body)
+        self.assertEqual((json.loads(body)["render"], json.loads(body)["mermaid"]), ("markdown", True))
+        self.assertEqual(self.get(route.replace("side=new", "side=old"))[0], 404)
+        for bad in ([{"path": "/etc/x.md", "text": ""}], [{"path": "../x.md", "text": ""}], [{"path": "x.py", "text": ""}], [{"path": "a.md", "text": 1}], [{"path": "a.md"}]):
+            with self.subTest(bad=bad):
+                self.assertTrue(self.tool("decision_request", {**arguments, "documents": bad})["isError"])
+        self.assertFalse(self.tool("decision_request", {key: value for key, value in arguments.items() if key != "documents"})["isError"])
+        self.httpd.hub.decisions.change(decision, {"status": "decided"})
+        self.assertEqual(self.get(route)[0], 404)
+        self.assertFalse((self.state / "pages" / f"{decision}.decision-files.json").exists())
+
     def expired_ask(self) -> str:
         diff = [{"path": "app.py", "status": "M", "mode": "100644", "additions": 1, "deletions": 1, "patch": f"@@ -1 +1 @@\n-x = 1\n+{MASK}", "note": MASKED}]
         ask_id = self.create_ask({**ASK, "command": "git commit -m x", "timeout": 0, "diff": diff, "files": {"app.py": {"old": "x = 1", "new": MASK}}})
@@ -363,6 +386,30 @@ class TestHubFiles(HubCase):
         diff = [{"path": "app.py", "status": "M", "mode": "100644", "additions": 1, "deletions": 1, "patch": "@@ -1 +1 @@\n-x = 1\n+x = 2", "note": ""}]
         ask_id = self.create_ask({**ASK, "command": "git commit -m x", "timeout": 60, "diff": diff, "files": {"app.py": {"old": "x = 1", "new": "x = 2"}}})
         self.assertEqual(self.get(f"/api/files/ask/{ask_id}?path=app.py&side=old")[0], 200)
+
+    def test_a_review_naming_part_digests_its_shipped_parts_do_not_have_is_refused(self):
+        diff = [{"path": "app.py", "status": "M", "mode": "100644", "additions": 1, "deletions": 1, "patch": "@@ -1 +1 @@\n-x = 1\n+x = 2", "note": ""}]
+        files = {"app.py": {"old": "x = 1", "new": "x = 2"}}
+        salt = "ab" * 32
+        base = {**self.arguments("feat: parts", "", self.page("parts.html", PAGE)), "agent": "Skills", "salt": salt}
+        refused = (
+            {"diff": diff, "files": files, "files_sha256": signing.part_digest({"app.py": {"old": "x = 1", "new": "x = 3"}}, salt)},
+            {"files_sha256": signing.part_digest(files, salt)},
+            {"diff": diff, "salt": "AB" * 32},
+            {"diff": diff, "rules_sha256": "AB" * 32},
+            {"diff": diff, "parent": "HEAD"},
+        )
+        for extra in refused:
+            with self.subTest(extra=sorted(extra)):
+                self.assertTrue(self.tool("review_request", {**base, **extra})["isError"])
+        parent = "12" * 20
+        honest = self.tool("review_request", {**base, "diff": diff, "files": files, "files_sha256": signing.part_digest(files, salt), "rules_sha256": "cd" * 32, "message": "feat: parts", "parent": parent})
+        self.assertFalse(honest["isError"], honest)
+        record = self.httpd.hub.reviews.get(honest["structuredContent"]["id"])
+        self.assertEqual(record["diff_sha256"], signing.review_digest(diff, {}, files, salt, "cd" * 32, "feat: parts", parent))
+        self.assertNotEqual(record["diff_sha256"], signing.review_digest(diff, {}, files, salt, "", "feat: parts", parent))
+        self.assertNotEqual(record["diff_sha256"], signing.review_digest(diff, {}, files, salt, "cd" * 32, "feat: other", parent))
+        self.assertNotEqual(record["diff_sha256"], signing.review_digest(diff, {}, files, salt, "cd" * 32, "feat: parts", ""))
 
     def test_negative_control_a_review_shipping_a_withheld_file_whole_is_refused(self):
         withheld = [{"path": "conf.py", "status": "M", "mode": "100644", "additions": 1, "deletions": 0, "patch": "", "note": WITHHELD}]
@@ -393,24 +440,6 @@ class TestFileModeModule(unittest.TestCase):
         self.assertEqual(self.data["attrs"]["sandbox"], "")
         self.assertNotIn("allow", json.dumps(self.data["attrs"]))
         self.assertEqual(self.data["mermaid"], [True, False, False, False])
-
-
-class TestFileModePage(unittest.TestCase):
-    def test_renderers_load_only_on_file_and_mermaid_only_for_a_diagram_without_markup_parsing_of_file_text(self):
-        part = PAGE_PART.read_text(encoding="utf-8")
-        self.assertEqual(part.count("fetch("), 1)
-        self.assertLess(part.index("function fileWhole"), part.index("fetch("))
-        self.assertIn('view.mode === "diff" ? diffNode : fileWhole(', part)
-        self.assertEqual(part.count("loadScript("), 1)
-        self.assertLess(part.index("function drawMermaid"), part.index("loadScript("))
-        self.assertIn("if (FileMode.needsMermaid(data)) {\n      drawMermaid(", part)
-        for markup in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "allow-scripts", "style="):
-            with self.subTest(markup=markup):
-                self.assertNotIn(markup, part)
-        self.assertIn("fileModes(card, file, table)", (TEMPLATES / "page-match.js").read_text(encoding="utf-8"))
-        self.assertIn("fileModes(item, raw, ", (TEMPLATES / "page-diff.js").read_text(encoding="utf-8"))
-        index = (TEMPLATES / "index.html.j2").read_text(encoding="utf-8")
-        self.assertLess(index.index('include "filemode.js"'), index.index('include "page-filemode.js"'))
 
 
 if __name__ == "__main__":

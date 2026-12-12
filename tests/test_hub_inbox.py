@@ -8,7 +8,7 @@ from unittest import mock
 
 from hub_case import HubCase
 from hub_support import ASK, PAGE, TREE, key, signing
-from kvb_orchestrator import batches
+from kvb_orchestrator import batches, records
 
 
 class TestHubInbox(HubCase):
@@ -30,7 +30,7 @@ class TestHubInbox(HubCase):
         self.assertEqual(self.post_json("/api/inbox/approve", {"items": batch, "proof": None}, self.client())[0], 403)
         prepared = self.prepare(batch)
         answer = signing.message_item("Skills", "call", f"Choice for decision {decision_id} (Merge the hub?): Merge now", "", "", "")
-        listed = [signing.item_hash(signing.review_item(green, "/repo/.git", "/repo/.worktrees/feature/x", "feature/x", TREE)), signing.item_hash(signing.ask_item(ask_id, "Bash", "make deploy", "/repo", "s1")), signing.item_hash(answer)]
+        listed = [signing.item_hash(signing.review_item(green, "/repo/.git", "/repo/.worktrees/feature/x", "feature/x", TREE, "")), signing.item_hash(signing.ask_item(ask_id, "Bash", "make deploy", "/repo", "s1")), signing.item_hash(answer)]
         self.assertEqual((prepared["payload"]["items"], prepared["challenge"]), (sorted(listed), signing.challenge(prepared["payload"])))
         unsigned = [{**self.entry("review", red, "", ""), "verb": "reject"}]
         self.assertIsNone(self.prepare(unsigned)["payload"])
@@ -81,6 +81,23 @@ class TestHubInbox(HubCase):
         self.assertIn("Grant review: feat: green", titles)
         self.assertTrue(any(title.startswith("Undone: ") for title in titles))
 
+    def test_an_approved_review_is_approved_again_only_once_its_proof_has_expired(self):
+        green = self.request("feat: green", "")
+        signer = self.pin()
+        entry = [self.entry("review", green, "", "")]
+        with mock.patch.object(batches, "UNDO", 0.05):
+            self.assertEqual(self.approve(entry, self.signed(entry, signer))[0], 202)
+            self.settle(lambda: self.status(green) == "approved")
+            self.assertEqual(self.post_json("/api/sign", {"items": entry}, self.guard(self.host))[0], 409)
+            first = json.loads(self.get(f"/api/reviews/{green}")[2])["proof"]
+            self.httpd.hub.reviews.change(green, {"proof": {**first, "payload": {**first["payload"], "expires": int(time.time()) - 1}}})
+            self.assertEqual(records.linked_status(self.httpd.hub.reviews.get(green), time.time()), "expired")
+            self.assertEqual((records.linked_status(None, time.time()), records.linked_status({"status": "approved", "proof": first}, time.time())), ("unknown", "approved"))
+            renewed = self.signed(entry, signer)
+            self.assertEqual(self.approve(entry, renewed)[0], 202)
+            self.settle(lambda: json.loads(self.get(f"/api/reviews/{green}")[2])["proof"] == renewed)
+        self.assertEqual(self.status(green), "approved")
+
     def test_the_sign_endpoint_and_the_page_offer_the_pinned_keys_only(self):
         ask_id = self.create_ask(ASK)
         prepared = self.prepare([self.entry("ask", ask_id, "", "")])
@@ -96,7 +113,7 @@ class TestHubInbox(HubCase):
         self.assertEqual(self.snapshot()["approvers"], [{"id": signer.id, "alg": "ES256"}, {"id": key(-8, "main").id, "alg": "EdDSA"}])
         self.approvers.chmod(0o666)
         self.assertEqual(self.snapshot()["approvers"], [])
-        html = self.index()
+        html = self.loaded()
         for text in ("Register passkey", "navigator.credentials.get", "navigator.credentials.create", "approval.py pin --port", "~/.config/kvb-orchestrator/approvers.json", "not signed"):
             with self.subTest(text=text):
                 self.assertIn(text, html)

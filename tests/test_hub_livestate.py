@@ -4,6 +4,8 @@ import json
 import threading
 import time
 import unittest
+from http.server import BaseHTTPRequestHandler
+from unittest import mock
 
 import hub_support  # noqa: F401
 from hub_case import HubCase
@@ -79,6 +81,23 @@ class TestLiveStateRoute(HubCase):
         self.assertGreater(json.loads(body)["now"], first["now"])
         self.post_json("/api/inbox/mark", {}, self.guard(self.host))
         self.assertGreater(self.snapshot()["now"], first["now"])
+
+    def test_a_post_voids_the_shared_state_before_its_answer_leaves(self):
+        events: list[str] = []
+        live = self.httpd.hub.live_state
+        void, answer = live.invalidate, BaseHTTPRequestHandler.send_response
+
+        def voided() -> None:
+            events.append("void")
+            void()
+
+        def answered(handler: BaseHTTPRequestHandler, *args: object) -> None:
+            events.append("answer")
+            answer(handler, *args)
+
+        with mock.patch.object(live, "invalidate", voided), mock.patch.object(BaseHTTPRequestHandler, "send_response", answered):
+            self.post_json("/api/inbox/mark", {}, self.guard(self.host))
+        self.assertEqual(events[:2], ["void", "answer"], events)
 
 
 if __name__ == "__main__":

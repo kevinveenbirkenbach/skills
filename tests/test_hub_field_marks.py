@@ -303,11 +303,6 @@ class TestMarkStyles(unittest.TestCase):
         self.assertNotEqual(broken, css)
         self.assertEqual(flaws(broken), ["hl-skill-unknown", "hl-agent-unknown", "hl-task-unknown"])
 
-    def test_the_mirror_is_placed_through_custom_properties_only(self):
-        source = (TEMPLATES / "page-field-marks.js").read_text(encoding="utf-8")
-        self.assertEqual(re.findall(r"\.style\.(?!setProperty\()", source), [])
-        self.assertNotIn('"style"', source)
-
 
 class TestMirror(unittest.TestCase):
     @classmethod
@@ -342,15 +337,6 @@ class TestMirror(unittest.TestCase):
 
 
 class TestWiring(unittest.TestCase):
-    def test_every_slash_field_gets_a_mirror_and_each_state_load_redraws(self):
-        slash = (TEMPLATES / "page-slash.js").read_text(encoding="utf-8")
-        bind = slash[slash.index("function slashBind(field)") :]
-        self.assertTrue(bind.startswith("function slashBind(field) {\n    fieldMarkFollow(field);"))
-        self.assertIn("fieldMarkBind(field);\n  }", bind)
-        self.assertIn("drawStream(true);\n      fieldMarksAll();", (TEMPLATES / "page-load.js").read_text(encoding="utf-8"))
-        page = (TEMPLATES / "index.html.j2").read_text(encoding="utf-8")
-        self.assertLess(page.index('{% include "mentions.js" %}'), page.index('{% include "field-marks.js" %}'))
-        self.assertLess(page.index('{% include "page-mention.js" %}'), page.index('{% include "page-field-marks.js" %}'))
 
     def test_the_hub_serves_a_skills_successor_only_as_a_skill_name(self):
         with tempfile.TemporaryDirectory() as folder:

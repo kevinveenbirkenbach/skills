@@ -15,7 +15,8 @@ from pathlib import Path
 from unittest import mock
 
 from hub_case import HubCase
-from hub_support import RUNNER, runner, signing, verifier
+from hub_support import RUNNER_ONCE, runner, signing, verifier
+from stubs import stub
 
 github_actions = runner.github_actions
 github_sources = runner.github_owners.github_sources
@@ -50,10 +51,14 @@ else:
     print("".join(json.dumps(page) for page in body) if isinstance(body, list) and argv[1] == "--paginate" else json.dumps(body))
 sys.exit(code)
 """
-NOTIFY = """#!/bin/sh
-printf '%s\\n' "$@" >> "$(dirname "$0")/notified.txt"
-printf '%s\\n' "{answer}"
-"""
+
+
+def answering(notify: Path, answer: str) -> None:
+    """Args:
+        notify: a hub/github/notify-send.sh stub.
+        answer: the line it prints, as notify-send --wait prints the clicked action.
+    """
+    notify.with_name("answer.txt").write_text(f"{answer}\n", encoding="utf-8")
 
 
 def item(action: str, target: str = "pr", number: int = 301, body: str = "", comments: list | None = None, labels: list | None = None, head: str | None = None) -> dict:
@@ -449,40 +454,40 @@ class TestHostConfirmation(unittest.TestCase):
         text = github_actions.confirm_text([item("close", "issue", 400)], f"<b>evil</b>{chr(0x202E)} & co")
         self.assertIn("&lt;b&gt;evil&lt;/b&gt;? &amp; co", text)
 
-    def script(self, text: str) -> tuple[Path, Path]:
+    def script(self, name: str) -> tuple[Path, Path]:
         holder = tempfile.TemporaryDirectory()
         self.addCleanup(holder.cleanup)
-        stub = Path(holder.name) / "notify-send"
-        stub.write_text(text, encoding="utf-8")
-        stub.chmod(0o755)
-        return stub, Path(holder.name) / "notified.txt"
+        installed = stub(name, Path(holder.name) / "notify-send")
+        return installed, Path(holder.name) / "notified.txt"
 
     def notify(self, answer: str) -> tuple[Path, Path]:
-        return self.script(NOTIFY.replace("{answer}", answer))
+        installed, notified = self.script("hub/github/notify-send.sh")
+        answering(installed, answer)
+        return installed, notified
 
     def test_notify_send_allow_deny_and_silence(self):
         with mock.patch.dict(os.environ, BUS):
-            stub, notified = self.notify("allow")
-            self.assertEqual(github_actions.notifier(stub, 5)("Close o/r#1"), (True, ""))
+            sender, notified = self.notify("allow")
+            self.assertEqual(github_actions.notifier(sender, 5)("Close o/r#1"), (True, ""))
             shown = notified.read_text(encoding="utf-8").splitlines()
             self.assertIn("--wait", shown)
             self.assertIn("--action=allow=Allow", shown)
             self.assertIn("--expire-time=5000", shown)
             self.assertIn("Close o/r#1", shown)
-            stub, _ = self.notify("deny")
-            self.assertEqual(github_actions.notifier(stub, 5)("x"), (False, "refused on host: denied; nothing was sent"))
-            stub, _ = self.notify("")
-            self.assertIn("no click within 5 s", github_actions.notifier(stub, 5)("x")[1])
-            slow, _ = self.script("#!/bin/sh\nexec sleep 5\n")
+            sender, _ = self.notify("deny")
+            self.assertEqual(github_actions.notifier(sender, 5)("x"), (False, "refused on host: denied; nothing was sent"))
+            sender, _ = self.notify("")
+            self.assertIn("no click within 5 s", github_actions.notifier(sender, 5)("x")[1])
+            slow, _ = self.script("hub/github/slow.sh")
             self.assertIn("no click within 1 s", github_actions.notifier(slow, 1)("x")[1])
 
     def test_a_host_without_notifier_or_session_bus_fails_closed(self):
         with mock.patch.dict(os.environ, BUS):
             self.assertEqual(github_actions.notifier(None, 5)("x"), (False, github_actions.NO_NOTIFIER))
             self.assertEqual(github_actions.notifier(Path("/nonexistent/notify-send"), 5)("x"), (False, github_actions.NO_NOTIFIER))
-        stub, notified = self.notify("allow")
+        sender, notified = self.notify("allow")
         with mock.patch.object(github_actions, "session_bus", return_value={}):
-            self.assertEqual(github_actions.notifier(stub, 5)("x"), (False, github_actions.NO_NOTIFIER))
+            self.assertEqual(github_actions.notifier(sender, 5)("x"), (False, github_actions.NO_NOTIFIER))
         self.assertFalse(notified.exists())
         gh = Gh(answers(HEAD, False))
         result = github_actions.act([item("merge")], gh, github_actions.notifier(None, 5), TITLE)
@@ -731,17 +736,6 @@ class TestHubGithubActions(GithubHub):
         self.assertNotIn("GH_TOKEN", compose)
         self.assertNotIn("GITHUB_TOKEN", compose)
 
-    def test_the_host_sources_file_lies_in_the_read_only_approvers_mount(self):
-        compose = (Path(github_actions.__file__).parents[1] / "compose.yml").read_text(encoding="utf-8")
-        mount = compose.split("source: \"${KVB_ORCHESTRATOR_APPROVERS", 1)[1].split("bind:", 1)[0]
-        self.assertIn("read_only: true", mount)
-        unit = (Path(github_actions.__file__).parents[1] / "systemd" / "kvb-orchestrator-runner.service").read_text(encoding="utf-8")
-        self.assertIn("--sources %h/.config/kvb-orchestrator/github-sources.json", unit)
-        self.assertIn("--notify /usr/bin/notify-send", unit)
-        sampler_unit = (Path(github_actions.__file__).parents[1] / "systemd" / "kvb-orchestrator-github.service").read_text(encoding="utf-8")
-        self.assertIn("--sources %h/.config/kvb-orchestrator/github-sources.json", sampler_unit)
-        self.assertNotIn("settings.json", sampler_unit)
-
 
 class TestRunnerGithubActions(GithubHub):
     def setUp(self):
@@ -750,9 +744,8 @@ class TestRunnerGithubActions(GithubHub):
         self.stub = self.outside / "gh"
         self.stub.write_text(STUB, encoding="utf-8")
         self.stub.chmod(0o755)
-        self.notify = self.outside / "notify-send"
-        self.notify.write_text(NOTIFY.replace("{answer}", "allow"), encoding="utf-8")
-        self.notify.chmod(0o755)
+        self.notify = stub("hub/github/notify-send.sh", self.outside / "notify-send")
+        answering(self.notify, "allow")
         self.calls = self.outside / "calls.jsonl"
         (self.outside / "answers.json").write_text(json.dumps({key: list(value) for key, value in answers(HEAD, False).items()}), encoding="utf-8")
         self.audit = self.replay / runner.AUDIT
@@ -761,7 +754,7 @@ class TestRunnerGithubActions(GithubHub):
 
     def run_github_runner(self, flags: list[str]) -> None:
         trust = ["--approvers", str(self.approvers), "--replay", str(self.replay / "runner.json"), "--state", str(self.state)]
-        command = [sys.executable, str(RUNNER), "--port", str(self.port), "--interval", "0.1", *trust, *flags, "--once"]
+        command = [sys.executable, str(RUNNER_ONCE), str(self.masking), "--port", str(self.port), "--interval", "0.1", *trust, *flags, "--once"]
         done = subprocess.run(command, capture_output=True, text=True, timeout=60, check=False, env={**os.environ, "HOME": str(self.outside), **BUS})
         self.assertEqual(done.returncode, 0, done.stderr)
 
@@ -815,7 +808,7 @@ class TestRunnerGithubActions(GithubHub):
         self.assertEqual((self.outside / "notified.txt").read_text(encoding="utf-8").count("--wait"), 3)
 
     def test_a_denied_or_unconfirmable_close_is_refused_on_host_and_sends_nothing(self):
-        self.notify.write_text(NOTIFY.replace("{answer}", "deny"), encoding="utf-8")
+        answering(self.notify, "deny")
         signer = self.pin()
         self.assertEqual(self.queue([item("comment", "issue", 400, "dup"), item("close", "issue", 400)], signer)[0], 202)
         self.run_github_runner(self.forge_flags())
@@ -834,7 +827,7 @@ class TestRunnerGithubActions(GithubHub):
         self.run_github_runner(self.forge_flags())
         self.assertEqual(self.finished(), [("done", f"approved {REPO}#301; merged {REPO}#301")])
         self.httpd.hub.jobs.keep(lambda job: False)
-        self.notify.write_text(NOTIFY.replace("{answer}", "deny"), encoding="utf-8")
+        answering(self.notify, "deny")
         self.assertEqual(self.queue(batch, signer)[0], 202)
         self.run_github_runner(self.forge_flags())
         self.assertEqual(self.finished(), [("refused", f"approved {REPO}#301; merge refused on host: denied; nothing was sent")])

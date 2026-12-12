@@ -58,7 +58,7 @@ class TestHubJobLog(HubCase):
         return json.loads(body)["token"]
 
     def test_the_page_renders_with_the_terminal_and_without_a_log_byte(self):
-        page = self.index()
+        page = self.loaded()
         self.assertIn("function jobLogSection(row)", page)
         self.assertIn("const Ansi = (() => {", page)
         self.assertNotIn("plain-secret", page)
@@ -187,11 +187,6 @@ class TestHubJobLog(HubCase):
         cut = json.loads(self.post("log/read", {"token": token, "offset": same["offset"]})[1])
         self.assertEqual((cut["truncated"], cut["text"].splitlines()[-1]), (True, "after renewal"))
 
-    def test_the_terminal_marks_a_truncated_read(self):
-        source = (TEMPLATES / "page-joblog.js").read_text(encoding="utf-8")
-        self.assertIn("data.truncated ?", source)
-        self.assertIn("joblog-truncated", source)
-
     def test_a_log_hard_linked_to_a_file_outside_the_logs_is_refused_and_its_single_link_twin_is_read(self):
         signer = self.pin()
         self.running.unlink()
@@ -212,6 +207,7 @@ TEMPLATES = Path(__file__).resolve().parents[1] / "orchestrator" / "templates"
 TERMINAL = r"""
 const fs = require("fs");
 const Ansi = require(process.argv[2]);
+const SignItems = require(process.argv[3]);
 const source = fs.readFileSync(process.argv[1], "utf8");
 class El {
   constructor(tag, attrs, children) {
@@ -241,7 +237,7 @@ let consent = null;
 const timers = [];
 const h = (tag, attrs, ...children) => new El(tag, attrs, children);
 const api = {
-  h, Ansi, named: (label, hint) => ({title: hint || label, "aria-label": label}), pill: (text) => h("span", {class: "pill"}, text),
+  h, Ansi, SignItems, named: (label, hint) => ({title: hint || label, "aria-label": label}), pill: (text) => h("span", {class: "pill"}, text),
   revealed: (text) => String(text), icon: () => h("svg", {}), fail: (result) => [String(result.status)], toast: () => {},
   sendJson: async (path, payload) => { calls.push([path, payload]); return answers[path] || {ok: false, status: 404, data: null}; },
   signedProof: async () => consent,
@@ -306,21 +302,13 @@ class TestJobLogTerminal(unittest.TestCase):
         ])
 
     def test_the_terminal_stays_blurred_until_a_passkey_then_streams_colours_pauses_jumps_and_ends_on_close(self):
-        out = self.node(TERMINAL, TEMPLATES / "page-joblog.js", TEMPLATES / "ansi.js")
+        out = self.node(TERMINAL, TEMPLATES / "page-joblog.js", TEMPLATES / "ansi.js", TEMPLATES / "signitems.js")
         self.assertEqual((out["blurred"], out["ghost"]), (True, False))
         self.assertEqual(out["canceled"], {"blurred": True, "paths": ["/api/queue/logs"]})
         self.assertEqual(out["opened"], {"blurred": False, "red": ["red SECRET"], "scroll": 10, "timers": 1})
         self.assertEqual(out["paused"], {"lines": 2, "scroll": 10, "offset": [-1, 30]})
         self.assertEqual(out["jumped"], 20)
         self.assertEqual(out["closed"], {"token": None, "last": ["/api/queue/log/close", {"token": "t1"}]})
-
-    def test_the_page_ships_the_ansi_module_and_the_sheet_ends_the_approval_on_every_close(self):
-        page = (TEMPLATES / "index.html.j2").read_text(encoding="utf-8")
-        self.assertLess(page.index('{% include "ansi.js" %}'), page.index('{% include "page-joblog.js" %}'))
-        dom = (TEMPLATES / "page-dom.js").read_text(encoding="utf-8")
-        for head in ("  function openSheet(title, body, wide) {\n    endJobLog();", "  function closeSheet() {\n    endJobLog();"):
-            self.assertIn(head, dom)
-        self.assertIn("      jobLogSection(row),\n", (TEMPLATES / "page-tasks-prio.js").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

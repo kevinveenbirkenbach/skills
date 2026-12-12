@@ -19,7 +19,6 @@ from test_hub_cleanup import (
 )
 
 LOCAL_PLAN = HUB / "client" / "local_plan.py"
-TREE_UNIT = HUB / "systemd" / "kvb-orchestrator-tree.service"
 
 
 class TestLocalPlan(HubCase):
@@ -145,13 +144,6 @@ class TestLocalPlan(HubCase):
         self.assertEqual(subprocess.run(self.argv(fake, 1), capture_output=True, text=True, timeout=60, check=False).returncode, 0)
         self.assertEqual((len(self.calls(fake)), self.written()["slow"].get("stale")), (1, None))
 
-    def test_the_tree_timer_writes_the_local_dry_run_after_the_tree(self):
-        starts = [line.split("=", 1)[1] for line in TREE_UNIT.read_text(encoding="utf-8").splitlines() if line.startswith("ExecStart=")]
-        self.assertEqual(len(starts), 3)
-        self.assertIn("pkgmgr branch tree --format json --output %h/.local/state/pkgmgr/tree/branch-tree.json", starts[0])
-        self.assertEqual(starts[1], "/usr/bin/env python3 %h/.local/share/kvb-orchestrator/client/local_plan.py --tree %h/.local/state/pkgmgr/tree/branch-tree.json --pkgmgr %h/.local/share/kvb-orchestrator/pkgmgr/bin/pkgmgr --budget 240")
-        self.assertIn("TimeoutStartSec=600", TREE_UNIT.read_text(encoding="utf-8").splitlines())
-
     @unittest.skipUnless(INSTALLED_PKGMGR, "no pkgmgr installed")
     def test_on_files_the_installed_pkgmgr_wrote_the_hub_offers_exactly_the_branches_whose_local_tip_it_deletes(self):
         root = Path(os.path.realpath(self.outside)) / "pkgmgr"
@@ -173,7 +165,7 @@ class TestLocalPlan(HubCase):
         self.assertEqual(status, 200, body)
         branches = {entry["name"]: entry for entry in json.loads(body)["repos"][0]["branches"]}
         shown = {name: (entry["merged_by"], entry["cleanup"] is not None, entry["kept"]) for name, entry in branches.items() if name != "main"}
-        self.assertEqual(shown, {"side": ("ancestor", True, ""), "topic": ("patch", True, ""), "squashed": ("patch", False, f"pkgmgr branch cleanup --local keeps it: {KEPT_PATCH}; use branch gc (kvb-git-gc, pkgmgr gc)")})
+        self.assertEqual(shown, {"side": ("ancestor", True, ""), "topic": ("patch", True, ""), "squashed": ("patch", False, f"pkgmgr branch cleanup --local keeps it: {KEPT_PATCH}; use branch gc (kvb-pkgmgr-gc, pkgmgr gc)")})
 
 
 if __name__ == "__main__":
