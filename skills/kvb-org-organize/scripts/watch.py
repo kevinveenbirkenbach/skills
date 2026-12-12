@@ -76,7 +76,8 @@ image prune` with prune flags runs the leftover step inside that daemon, any
 other entry naming an image removal is refused, and an entry running docker
 inside a service whose /var/run/docker.sock is absent is reported as skipped
 instead of run),
-worktrees_command (shell command printing per running stack its worktree path
+worktrees_command (command split like a shell line but run without one, so no
+pipes or redirects, printing per running stack its worktree path
 and compose project, tab-separated, one per line; a project that is not a
 compose project name is skipped), worktree_marker (path relative
 to a worktree that must exist), busy_processes (process names; a worktree
@@ -2767,9 +2768,9 @@ def trim_caches(cfg: dict) -> float:
 def running_worktrees(cfg: dict) -> list[tuple[str, str]]:
     try:
         out = subprocess.run(
-            cfg["worktrees_command"], shell=True, capture_output=True, text=True, timeout=60, check=False
+            shlex.split(cfg["worktrees_command"]), capture_output=True, text=True, timeout=60, check=False
         ).stdout
-    except subprocess.TimeoutExpired:
+    except (subprocess.TimeoutExpired, ValueError, OSError):
         return []
     pairs = {tuple(line.split("\t")) for line in out.splitlines()}
     return sorted(
