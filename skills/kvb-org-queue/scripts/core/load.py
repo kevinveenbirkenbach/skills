@@ -1,0 +1,228 @@
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from kvbq_common import (
+    ADMITS,
+    FROZEN,
+    GRANTED_CPU,
+    GRANTED_MEM,
+    PAGE_BYTES,
+    RAMP_SECONDS,
+    SETTLED,
+    Outside,
+    cores,
+    history,
+    hubrows,
+    standstill,
+    swapgate,
+    watch,
+)
+from kvbq_overrides import layer_of, ridden
+from kvbq_signatures import aliases_of
+
+
+@dataclass(frozen=True)
+class Live:
+    """Args:
+        cpu: CPU busy now, in percent.
+        mem: RAM used now, in percent.
+        admitted: admitted_ram() of the pass.
+        now: epoch seconds.
+    """
+
+    cpu: float
+    mem: float
+    admitted: float
+    now: float
+
+
+def footprint(entry: dict, signatures: dict[tuple[str, str], dict], kinds: dict[str, dict]) -> dict[str, float] | None:
+    """Returns:
+        The footprint an active entry was granted on (its footprint field,
+        so what history learns later never moves a running job's
+        reservation); history.ceiling of an active entry an older queue
+        granted without one, so it never books less than that queue did;
+        else history.footprint of its aliases on the layer layer_of() picks
+        (history.layered()), else hubrows.seeded(), its CPU share replaced by
+        the declared `cpus` of the online cores when hold got --cpus. Each
+        with the operator's RAM and CPU overrides on top (ridden()).
+    """
+    if entry["status"] == "active":
+        if FROZEN in entry:
+            return ridden(entry[FROZEN], entry, kinds)
+        return ridden(history.ceiling(entry["kind"], aliases_of(entry), signatures, kinds), entry, kinds)
+    share = history.footprint(entry["kind"], aliases_of(entry), signatures, history.layered(kinds, entry["kind"], layer_of(entry, kinds)))
+    share = share or hubrows.seeded(entry, aliases_of(entry), signatures, kinds, history, watch.LIGHT_KIND)
+    if not entry.get(cores.CPUS):
+        return ridden(share, entry, kinds)
+    return ridden({**(share or {"ram": history.seed_ram(kinds)}), "cpu": 100 * entry[cores.CPUS] / len(cores.online())}, entry, kinds)
+
+
+def need_of(cfg: dict, entry: dict, signatures: dict[tuple[str, str], dict], kinds: dict[str, dict]) -> dict[str, float]:
+    """Returns:
+        footprint() of entry, else budget_percent of the config, the share
+        booked for a kind not learned yet, under the overrides (ridden()).
+    """
+    share = footprint(entry, signatures, kinds)
+    return ridden(dict(cfg["budget_percent"]), entry, kinds) if share is None else share
+
+
+def held_back(cfg: dict, entries: list[dict], signatures: dict[str, dict], kinds: dict[str, dict], live: Live) -> dict[str, str]:
+    """Returns:
+        {waiting entry id: load_reason()} for the waiting entries the host
+        load keeps out, an Outside reason when the load would keep the entry
+        out alone with every queue job gone: CPU less the active jobs' CPU
+        shares, RAM less the ramped ones' RAM shares.
+    """
+    busy, ramped = queue_shares([e for e in entries if e["status"] == "active"], signatures, kinds, live.now)
+    loaded = {}
+    for entry in entries:
+        if entry["status"] == "waiting":
+            pending = pending_ram(entries, entry["id"], signatures, kinds, live)
+            if (reason := load_reason(cfg["load_limits"], live.cpu, live.mem, pending)) is not None:
+                alone = load_reason(cfg["load_limits"], live.cpu - busy, live.mem - ramped, ram_share(entry, signatures, kinds))
+                loaded[entry["id"]] = reason if alone is None else Outside(reason)
+    return loaded
+
+
+def queue_shares(active: list[dict], signatures: dict[str, dict], kinds: dict[str, dict], now: float) -> tuple[float, float]:
+    """Returns:
+        (the CPU shares of the active jobs, the RAM shares of the ones that
+        no longer ramp (ramps())).
+    """
+    ramped = sum(ram_share(e, signatures, kinds) for e in active if not ramps(e, now))
+    busy = sum((footprint(e, signatures, kinds) or {"cpu": 0})["cpu"] for e in active)
+    return busy, ramped
+
+
+def swap_held(loaded: dict[str, str], entries: list[dict], reading: swapgate.Reading, signatures: dict[str, dict],
+              kinds: dict[str, dict]) -> dict[str, str]:
+    """Returns:
+        loaded with swapgate.held() for each waiting entry it does not name
+        yet (requirement 327): an Outside reason where the line holds with
+        every queue job gone; an entry's cost is its learned RAM share of
+        MemTotal, a granted job's resident size its child's tree_memory().
+    """
+    total = watch.meminfo_kb(watch.MEMINFO.read_text(encoding="utf-8"))["MemTotal"] * 1024
+    found = swapgate.held(entries, reading, lambda e: ram_share(e, signatures, kinds) / 100 * total / swapgate.GB,
+                          lambda e: tree_memory(e.get("child") or e["pid"])[0])
+    return {**{entry_id: Outside(text) if alone else text for entry_id, (text, alone) in found.items()}, **loaded}
+
+
+def load_reason(limits: dict, cpu: float, mem: float, ram_share: float) -> str | None:
+    """Args:
+        limits: load_limits of the config.
+        cpu: CPU busy now, in percent.
+        mem: RAM used now, in percent; stacks and jobs outside the queue
+            included.
+        ram_share: what the job and the active ones may still take, in
+            percentage points (pending_ram()).
+
+    Returns:
+        None when CPU stays below cpu_percent and RAM used plus the share
+        below mem_percent, else why not.
+    """
+    if cpu >= limits["cpu_percent"]:
+        return f"CPU {cpu:.0f} % busy reaches the limit {limits['cpu_percent']} %"
+    if mem + ram_share >= limits["mem_percent"]:
+        return f"RAM {mem:.0f} % used + {ram_share:.0f} % still to come reach the limit {limits['mem_percent']} %"
+    return None
+
+
+def ram_share(entry: dict, signatures: dict[str, dict], kinds: dict[str, dict]) -> float:
+    share = footprint(entry, signatures, kinds)
+    return history.seed_ram(kinds) if share is None else share["ram"]
+
+
+def ramping_ram(entries: list[dict], now: float, signatures: dict[str, dict], kinds: dict[str, dict],
+                mem: float, ramp: float = RAMP_SECONDS) -> float:
+    """Returns:
+        What the active jobs granted less than ramp seconds ago
+        (policy.ramp_seconds, RAMP_SECONDS by default) (or without a
+        grant time) and not SETTLED (settles()) may still add: the shares of
+        those whose grant recorded
+        the RAM used (GRANTED_MEM) minus what RAM used gained since the
+        earliest of these grants, between 0 and those shares (a RAM used
+        that fell since counts as no gain), plus the whole share of the
+        others. An older job counts as ramped, its RAM inside the RAM used;
+        one that peaks later is bounded by the memory stage only.
+    """
+    return ramping(entries, now, mem, GRANTED_MEM, lambda e: ram_share(e, signatures, kinds), ramp)
+
+
+def ramping_cpu(entries: list[dict], now: float, signatures: dict[str, dict], kinds: dict[str, dict],
+                cpu: float, ramp: float = RAMP_SECONDS) -> float:
+    """Returns:
+        ramping_ram() for CPU busy cpu: the young jobs' CPU shares (0 for a
+        kind not learned yet) less what CPU busy gained since the earliest
+        grant that recorded it (GRANTED_CPU).
+    """
+    return ramping(entries, now, cpu, GRANTED_CPU, lambda e: (footprint(e, signatures, kinds) or {"cpu": 0.0})["cpu"], ramp)
+
+
+def ramps(entry: dict, now: float, ramp: float = RAMP_SECONDS) -> bool:
+    """Returns:
+        Whether an active entry may still add load: granted less than ramp
+        seconds ago (or without a grant time) and not SETTLED.
+    """
+    return now - (entry.get("granted") or now) < ramp and not entry.get(SETTLED)
+
+
+def ramping(entries: list[dict], now: float, measured: float, mark: str, share: Callable[[dict], float],
+            ramp: float = RAMP_SECONDS) -> float:
+    young = [e for e in entries if e["status"] == "active" and ramps(e, now, ramp)]
+    dated = [e for e in young if mark in e]
+    gained = max(0.0, measured - min((e[mark] for e in dated), default=measured))
+    ramp = max(0.0, sum(share(e) for e in dated) - gained)
+    return ramp + sum(share(e) for e in young if mark not in e)
+
+
+def live_load(entries: list[dict], signatures: dict[str, dict], kinds: dict[str, dict], live: Live,
+              ramp: float = RAMP_SECONDS) -> dict[str, float]:
+    """Returns:
+        {ram, cpu}, the load the band starts from: RAM used live.mem plus
+        live.admitted (admitted_ram()) and ramping_ram(), CPU busy live.cpu
+        plus ramping_cpu(), both over ramp seconds (policy.ramp_seconds).
+    """
+    return {
+        "ram": live.mem + live.admitted + ramping_ram(entries, live.now, signatures, kinds, live.mem, ramp),
+        "cpu": live.cpu + ramping_cpu(entries, live.now, signatures, kinds, live.cpu, ramp),
+    }
+
+
+def pending_ram(entries: list[dict], entry_id: str, signatures: dict[str, dict], kinds: dict[str, dict], live: Live) -> float:
+    """Returns:
+        The RAM share of entry_id plus live.admitted (admitted_ram()) plus
+        ramping_ram() at RAM used live.mem.
+    """
+    mine = [e for e in entries if e["id"] == entry_id]
+    return ram_share(mine[0], signatures, kinds) + live.admitted + ramping_ram(entries, live.now, signatures, kinds, live.mem)
+
+
+def admitted_ram(data: dict, now: float) -> float:
+    return sum(record["ram"] for record in data.get(ADMITS, []) if record["expires"] > now)
+
+
+def tree_ticks(pid: int) -> int:
+    processes = standstill.table() or {}
+    return sum(process.ticks for process in standstill.tree(processes, pid)) if pid in processes else 0
+
+
+def resident(pid: int) -> int:
+    try:
+        return int((standstill.PROC / str(pid) / "statm").read_bytes().split()[1]) * PAGE_BYTES
+    except (OSError, ValueError, IndexError):
+        return 0
+
+
+def tree_memory(pid: int) -> tuple[int, bool]:
+    """Returns:
+        (the resident bytes of the child's process tree (standstill.tree()),
+        whether a member hands its work to a daemon (standstill.ELSEWHERE),
+        whose RAM the tree does not hold).
+    """
+    processes = standstill.table() or {}
+    members = standstill.tree(processes, pid) if pid in processes else []
+    return sum(resident(p.pid) for p in members), any(p.comm in standstill.ELSEWHERE for p in members)

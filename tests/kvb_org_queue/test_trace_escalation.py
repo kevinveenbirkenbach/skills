@@ -27,11 +27,12 @@ class TestTrace(Passes, unittest.TestCase):
     def test_r5_the_trace_names_the_order_and_the_fit_of_a_granted_entry(self):
         fit = "RAM 0 % + 0 %, CPU 0 % + 0 %, 1 GB of 100 GB fits"
         cases = {
-            "hotfix first": ([job(1, hotfix="main-red")], {}, ["hotfix first", "rank 0", "arrival 1", fit]),
-            "rank and age": ([job(1, task="work/c", enqueued=NOW - 2 * HOUR)], {}, ["rank 2, 2 h waited: 0", "arrival 1", fit]),
-            "unranked with agent order": ([job(1, task="work/z")], {"agents": {"s1": 0}}, ["unranked", "agent order 0", "arrival 1", fit]),
+            "hotfix first": ([job(1, hotfix="main-red")], {}, ["hotfix first", "rank 0", "arrival 1", "fifo order", fit]),
+            "rank, never the time waited": ([job(1, task="work/c", enqueued=NOW - 2 * HOUR)], {}, ["rank 2", "arrival 1", "fifo order", fit]),
+            "unranked with agent order": ([job(1, task="work/z")], {"agents": {"s1": 0}}, ["unranked", "agent order 0", "arrival 1", "fifo order", fit]),
+            "lifo rule": ([job(1)], {"order": "lifo"}, ["rank 0", "arrival 1", "lifo order", fit]),
             "backfill": ([job(1, need_gb=95), job(2, task="work/b")], {},
-                         ["rank 1", "arrival 2", "RAM 0 % + 0 %, CPU 0 % + 0 %, 1 GB of 100 GB fits", "backfilled past j1"]),
+                         ["rank 1", "arrival 2", "fifo order", "RAM 0 % + 0 %, CPU 0 % + 0 %, 1 GB of 100 GB fits", "backfilled past j1"]),
         }
         for name, (entries, overrides, steps) in cases.items():
             with self.subTest(name):
@@ -143,6 +144,17 @@ class TestTrace(Passes, unittest.TestCase):
         self.assertEqual(self.decide([busy[0], {**rival, "status": "active"}, head, next_one, third], drain="H", **gates),
                          {"H": None, "L4": "waits in line behind H", "I3": "all 3 iteration slots taken"})
 
+    def test_a_drain_head_whose_line_holder_only_waits_reserves_nothing(self):
+        gates = {"exclusive": {"quality-high"}, "light": {"test-nostack"}, "slot_limits": {"iteration": 3, "test-nostack": 4}}
+        busy = [job(7, id="Ib", kind="iteration", status="active", workdir="/b"), job(8, id="Ic", kind="iteration", status="active", workdir="/c")]
+        lights = [job(10 + n, id=f"F{n}", kind="test-nostack", status="active", workdir=f"/f{n}") for n in range(4)]
+        holder = job(1, id="W", kind="test-nostack", workdir="/h", enqueued=NOW - 6000)
+        head = job(2, id="H", kind="iteration", workdir="/h", enqueued=NOW - 5000)
+        rival = job(3, id="I2", kind="iteration", workdir="/v", enqueued=NOW - 4000)
+        verdicts = self.decide([*busy, *lights, holder, head, rival], drain="H", **gates)
+        self.assertEqual((verdicts["W"], verdicts["H"]), ("all 4 test-nostack slots taken", "waits in line behind W"))
+        self.assertIsNone(verdicts["I2"])
+
     def test_r7_a_granted_entry_owns_its_line_for_the_rest_of_the_pass(self):
         gates = {"exclusive": {"quality-high"}, "light": {"test-nostack"}, "slot_limits": {"quality-high": 1, "test-nostack": 4}}
         gate = job(9, id="Q", kind="quality-high", status="active", workdir="/other")
@@ -225,6 +237,19 @@ class TestTrace(Passes, unittest.TestCase):
                 Path(tmp, name).write_text(text, encoding="utf-8")
             stacks = {name: self.queue.claims_of(str(Path(tmp, name)))[1:] for name in "abcd"}
         self.assertEqual(stacks, {"a": ["stack:security-check-inspect"], "b": ["stack:security-check-inspect"], "c": ["stack:own"], "d": ["stack:d"]})
+
+
+class TestNiced(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.queue = _load(QUEUE)
+
+    def test_a_held_command_runs_behind_nice_and_idle_ionice_and_keeps_its_argv(self):
+        with mock.patch.object(self.queue.shutil, "which", return_value="/usr/bin/ionice"):
+            self.assertEqual(self.queue.niced(["make", "test"], 1), ["nice", "-n", "10", "ionice", "-c3", "make", "test"])
+            self.assertEqual(self.queue.niced(["make", "test"], 0), ["make", "test"])
+        with mock.patch.object(self.queue.shutil, "which", return_value=None):
+            self.assertEqual(self.queue.niced(["make", "test"], 1), ["nice", "-n", "10", "make", "test"])
 
 
 class TestEscalation(unittest.TestCase):
@@ -393,7 +418,7 @@ class TestEscalation(unittest.TestCase):
     def council_env(self, tmp: str) -> tuple[Path, dict[str, str]]:
         root = Path(tmp).resolve() / "council"
         return root, {"PATH": os.environ["PATH"], "HOME": tmp, "AGENTS_COUNCIL_ROOT": str(root),
-                      "AGENTS_COUNCIL_CONFIG": str(Path(tmp, "none.json"))}
+                      "AGENTS_COUNCIL_CONFIG": str(Path(tmp, "none.json")), "KVB_QUEUE_SYS": str(Path(tmp, "no-sys"))}
 
     def test_every_step_is_a_command_the_installed_radio_accepts_and_its_mayday_sets_no_silence(self):
         with tempfile.TemporaryDirectory() as tmp:

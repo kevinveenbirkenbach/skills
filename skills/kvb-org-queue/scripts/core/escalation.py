@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import stat
@@ -28,12 +29,13 @@ from kvbq_reasons import floor_reason
 
 
 def escalate(stall: dict, grant: float | None, since: float, hotfix: bool,
-             now: float) -> tuple[dict, str | None]:
+             now: float, idle: float = IDLE_SECONDS) -> tuple[dict, str | None]:
     """Args:
         stall: the stored STALL, {} for none; one stored for another grant,
-            or last advanced more than IDLE_SECONDS before since, counts as
-            none, so a grant or an idle queue resets it, and nothing else: a
-            restart, rejoin, cancel or new hold keeps its clock.
+            or last advanced more than idle (policy.idle_minutes) before
+            since, counts as none, so a grant or an idle queue resets it,
+            and nothing else: a restart, rejoin, cancel or new hold keeps
+            its clock.
         grant: epoch seconds of the last grant on the host, None for none.
         since: epoch seconds the oldest polling waiting entry was enqueued;
             a new stall's clock starts at the later of grant and since.
@@ -47,7 +49,7 @@ def escalate(stall: dict, grant: float | None, since: float, hotfix: bool,
         fired with the last of them, which alone fires.
     """
     fresh = {"grant": grant, "since": since if grant is None else max(grant, since), "seen": now, "fired": []}
-    if stall.get("grant") != grant or not fresh.keys() <= stall.keys() or since - stall["seen"] > IDLE_SECONDS:
+    if stall.get("grant") != grant or not fresh.keys() <= stall.keys() or since - stall["seen"] > idle:
         stall = fresh
     start = now if hotfix else stall["since"]
     due = [step for minutes, step, _ in ESCALATION if now - start >= minutes * 60 and step not in stall["fired"]]
@@ -146,8 +148,11 @@ def stall_head(order: list[dict], verdicts: dict[str, str | None]) -> dict | Non
 
 
 def stalled(data: dict, order: list[dict], verdicts: dict[str, str | None],
-            disk: DiskState) -> tuple[list[tuple[str, list[str]]], bool, str | None]:
-    """Returns:
+            disk: DiskState, idle: float = IDLE_SECONDS) -> tuple[list[tuple[str, list[str]]], bool, str | None]:
+    """Args:
+        idle: policy.idle_minutes in seconds (escalate()).
+
+    Returns:
         ([(label, radio.py argv)] to send: the ESCALATION step due, then
         the notice that the head cannot fit after the cleanup; whether to
         start the cleanup; the line to log about the cleanup, else None).
@@ -155,7 +160,7 @@ def stalled(data: dict, order: list[dict], verdicts: dict[str, str | None],
     head = stall_head(order, verdicts)
     if head is None:
         return [], False, None
-    sends = [] if None in verdicts.values() else escalation_sends(data, order, head, verdicts[head["id"]], disk.now)
+    sends = [] if None in verdicts.values() else escalation_sends(data, order, head, verdicts[head["id"]], disk.now, idle)
     state, clean = cleanup_due(data.get(CLEANUP) or {}, head["id"], isinstance(verdicts[head["id"]], Disk), disk.now)
     log = None
     if not clean:
@@ -165,16 +170,18 @@ def stalled(data: dict, order: list[dict], verdicts: dict[str, str | None],
     return sends, clean, log
 
 
-def escalation_sends(data: dict, order: list[dict], head: dict, reason: str, now: float) -> list[tuple[str, list[str]]]:
+def escalation_sends(data: dict, order: list[dict], head: dict, reason: str, now: float,
+                     idle: float = IDLE_SECONDS) -> list[tuple[str, list[str]]]:
     """Returns:
         The radio send of the ESCALATION step escalate() fires now for the
-        stalled head, else none; the stall lands in data.
+        stalled head after idle seconds without a grant, else none; the
+        stall lands in data.
     """
     active = [e for e in data["entries"] if e["status"] == "active"]
     grants = [*([data[GRANTED]] if GRANTED in data else []), *(e["granted"] for e in active)]
     data[STALL], step = escalate(
         data.get(STALL) or {}, max(grants) if grants else None, min(e["enqueued"] for e in order),
-        any(e["hotfix"] for e in active), now,
+        any(e["hotfix"] for e in active), now, idle,
     )
     return [] if step is None else [(f"escalated {step}", radio_words(step, (
         f"{PREFIX}no grant for {STEPS[step][0]} min; head {head['id']} ({head['kind']}, {head['task']}) waits: {reason}"
@@ -189,17 +196,15 @@ def notice_sends(head: dict, reason: str, disk: DiskState) -> list[tuple[str, li
     )))]
 
 
-def stall_logs(data: dict, order: list[dict], verdicts: dict[str, str | None], disk: DiskState) -> tuple[list, list[str]]:
+def stall_logs(data: dict, order: list[dict], verdicts: dict[str, str | None], disk: DiskState,
+               idle: float = IDLE_SECONDS) -> tuple[list, list[str], bool]:
     """Returns:
-        (the radio sends of stalled(), the lines to log: its cleanup line,
-        then the cleanup it starts (cleaned())).
+        (the radio sends of stalled() after idle seconds without a grant,
+        the line to log about the cleanup, whether to start the cleanup);
+        the caller starts it (cleaned()) once the pass is stored.
     """
-    sends, clean, log = stalled(data, order, verdicts, disk)
-    logs = [] if log is None else [log]
-    if clean:
-        data[CLEANUP], started = cleaned(data[CLEANUP])
-        logs.append(started)
-    return sends, logs
+    sends, clean, log = stalled(data, order, verdicts, disk, idle)
+    return sends, [] if log is None else [log], clean
 
 
 def radio_words(step: str, text: str) -> list[str]:
@@ -218,15 +223,17 @@ def cleaned(state: dict) -> tuple[dict, str]:
     return state, "disk alone blocks the head; low-risk cleanup started"
 
 
-def act(sends: list[tuple[str, list[str]]], logs: list[str], session: str) -> None:
+def act(sends: list[tuple[str, list[str]]], logs: list[str], session: str) -> list[str]:
     """Args:
         sends: [(label, radio.py argv)] to send over kvb-org-radio, each
             reported once by its label.
         logs: lines to log.
         session: the session that sends the radio rows.
+
+    Returns:
+        The labels whose send failed; every send goes out before any line prints.
     """
-    for log in logs:
-        print(f"queue: {log}", file=sys.stderr, flush=True)
+    failed, shown = [], []
     for label, words in sends:
         try:
             sent = subprocess.run(
@@ -235,4 +242,8 @@ def act(sends: list[tuple[str, list[str]]], logs: list[str], session: str) -> No
             ).returncode
         except (OSError, subprocess.TimeoutExpired) as error:
             sent = error
-        print(f"queue: {label}" if sent == 0 else f"queue: {label} failed: {sent}", file=sys.stderr, flush=True)
+        shown.append(label if sent == 0 else f"{label} failed: {sent}")
+        failed += [] if sent == 0 else [label]
+    with contextlib.suppress(OSError):
+        print("".join(f"queue: {line}\n" for line in [*logs, *shown]), end="", file=sys.stderr, flush=True)
+    return failed

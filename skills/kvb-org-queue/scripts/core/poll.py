@@ -1,0 +1,323 @@
+from __future__ import annotations
+
+import contextlib
+import copy
+import functools
+import sys
+import time
+from dataclasses import dataclass, field, replace
+
+from kvbq_backfill import resting
+from kvbq_common import (
+    ALIASES,
+    BARRIER,
+    CANCELLED,
+    CLEANUP,
+    CODE,
+    DRAIN,
+    FITS_SINCE,
+    FROZEN,
+    GRANTED,
+    GRANTED_CPU,
+    GRANTED_MEM,
+    HOST_SKILLS,
+    JUMP,
+    MOVED,
+    OVERRIDE,
+    PREFIX,
+    SAMPLE,
+    SKILLS,
+    STALL,
+    SYS,
+    Stale,
+    aimd,
+    code_of,
+    cores,
+    failsafe,
+    hubrows,
+    pausing,
+    sibling,
+    strategies,
+    swapgate,
+    watch,
+)
+from kvbq_decision import Poll, aimed, decide, keep_target, labelled, latched
+from kvbq_escalation import DiskState, act, cleaned, cleanup_outcome, stall_logs
+from kvbq_heat import package_heat
+from kvbq_hold import pause
+from kvbq_learning import learned
+from kvbq_load import Live, admitted_ram, footprint, held_back, live_load, swap_held
+from kvbq_overrides import kept_overrides, steered
+from kvbq_reasons import rejoin
+from kvbq_settings import band, fresh, sizing
+from kvbq_store import drop_log, living, store
+
+
+def granted_cores(cfg: dict, entries: list[dict], entry: dict, booked: dict | None, load: float) -> list[int]:
+    """Args:
+        cfg: the config of the granting poll.
+        entries: every queue entry.
+        entry: the entry being granted.
+        booked: footprint() of it.
+        load: the host CPU load of the poll in percent, the pinned jobs'
+            cores counted whole (cores.committed()).
+
+    Returns:
+        cores.allot() of its need, at most cores.sized() of the band's
+        headroom under sizing(), so a grant without the band check, a job
+        alone included, gets no more than the band has free.
+    """
+    online = cores.online()
+    ceiling, floor = sizing(cfg)
+    room = cores.sized(len(online), load, band(cfg)["high"]["cpu"], ceiling, floor)
+    wanted = min(cores.need(entry, booked, len(online)), room)
+    return cores.allot(entries, entry["id"], wanted, online, cores.capped(len(online), ceiling, floor))
+
+
+@dataclass
+class Outcome:
+    """Args:
+        session: the session of this hold's entry.
+        cmd: its command.
+        told: the quarantine posts of the poll (quarantine.posts()).
+        gone: the entries of dead holders the pass dropped; their logs go.
+        granted: wait()'s result once the pass granted the entry, else None.
+        sends: the radio sends of stall_logs() or failsafe.posted().
+        logs: the lines to log.
+        clean: whether to start the cleanup.
+        head: the head of the stored CLEANUP state the cleanup is for.
+        failure: the error the pass raised, else None.
+        position: the entry's place in the grant order, None after a failure.
+        reason: why it waits.
+    """
+
+    session: str
+    cmd: str
+    told: list
+    gone: list[dict] = field(default_factory=list)
+    granted: tuple | None = None
+    sends: list = field(default_factory=list)
+    logs: list[str] = field(default_factory=list)
+    clean: bool = False
+    head: str | None = None
+    failure: BaseException | None = None
+    position: int | None = None
+    reason: str | None = None
+
+
+def wait(cfg: dict, entry_id: str, caught: list[int], wake: int) -> tuple[int | None, int, bool, dict | None, list[int]]:
+    """Poll until the grant.
+
+    Args:
+      cfg: the config at the hold's start; every poll reads it anew.
+      entry_id: this hold's entry.
+      caught: signals the caller caught; the first ends the wait.
+      wake: the read end of the signal wakeup pipe, readable once a signal
+        is caught (pause()).
+
+    Returns:
+      (None, other active jobs at the grant, whether the entry carries
+      OVERRIDE, the footprint the grant booked or None, the cores
+      granted_cores() gave it) once granted, else (the exit code, 0, False,
+      None, []). Each poll puts a quarantine.stand_in() in place of each
+      broken entry and posts it once, steps the AIMD target (aimed()) and
+      decides on a copy of the store, which replaces the store, the target,
+      the job logs of gone entries and a cleanup start only when nothing
+      raised, a SystemExit included; a raising poll grants nothing and keeps
+      the entry waiting with failsafe.reason() (failsafe.posted()), one that
+      raised while granting marks it failsafe.UNGRANTED (override_reason())
+      until its own next pass raises nothing. A cleanup that did not start
+      settles its head only.
+    """
+    shown = None
+    seen: set[str] = set()
+    while not caught:
+        host = code_of(HOST_SKILLS)
+        if host not in (None, CODE):
+            raise Stale(host, caught)
+        cfg = fresh(cfg)
+        outcome = polled(cfg, entry_id, seen)
+        if isinstance(outcome, tuple):
+            return outcome
+        if outcome.told:
+            sibling("quarantine").sent(act(outcome.told, [], outcome.session), store)
+        for e in outcome.gone:
+            drop_log(e)
+        if outcome.granted is not None:
+            if shown is not None:
+                print(f"queue: {entry_id} granted after waiting; running {outcome.cmd}", file=sys.stderr, flush=True)
+            return outcome.granted
+        reported(outcome)
+        if (outcome.position, outcome.reason) != shown:
+            where = "" if outcome.position is None else f" at position {outcome.position}"
+            print(f"queue: {entry_id} waits{where}: {outcome.reason}", file=sys.stderr, flush=True)
+            shown = (outcome.position, outcome.reason)
+        pause(wake)
+    return 128 + caught[0], 0, False, None, []
+
+
+def reported(outcome: Outcome) -> None:
+    """Starts the cleanup the pass asked for, settling the stored CLEANUP of
+    the same head when it did not start, then sends and logs what the pass
+    found; a sent failure post releases the failsafe (failsafe.release()).
+    """
+    if outcome.clean:
+        settled, started = cleaned({})
+        outcome.logs.append(started)
+        if settled:
+            with store() as data:
+                if (data.get(CLEANUP) or {}).get("head") == outcome.head:
+                    data[CLEANUP] = {**data[CLEANUP], **settled}
+    if failsafe.LABEL in act(outcome.sends, outcome.logs, outcome.session):
+        with store() as data:
+            failsafe.release(data, outcome.failure, SKILLS)
+
+
+def polled(cfg: dict, entry_id: str, seen: set[str]) -> tuple | Outcome:
+    """Args:
+        cfg: the config of this poll.
+        entry_id: this hold's entry.
+        seen: the failure lines logged before (failsafe.logged()).
+
+    Returns:
+        wait()'s result once the entry was cancelled, else the Outcome of
+        one pass under the store lock (passed() on a copy of the store,
+        failed() when it raises).
+    """
+    before = watch.core_times()
+    cpu, mem = watch.load(cfg)
+    busy = watch.core_busy(before, watch.core_times())
+    sample = {"cpu": cpu, "mem": mem, "busy": busy, "pressure": watch.memory(), "free": watch.disk(cfg)[0]}
+    now = sample["now"] = time.time()
+    sample["swapped"] = swapgate.read(watch.ROOT, cfg, now)
+    with store() as data:
+        sibling("quarantine").sound(data, now, ALIASES)
+        mine = [e for e in data["entries"] if e["id"] == entry_id]
+        if not mine:
+            print(f"queue: {entry_id} was cancelled", file=sys.stderr)
+            return CANCELLED, 0, False, None, []
+        outcome = Outcome(session=mine[0]["session"], cmd=mine[0]["cmd"], told=sibling("quarantine").posts(data["entries"], PREFIX))
+        granting: list[bool] = []
+        try:
+            view = copy.deepcopy(data)
+            state = passed(cfg, view, entry_id, sample, outcome, granting)
+        except (Exception, SystemExit) as error:  # noqa: BLE001 # nocheck: clean.tool-pragma -- ruff's default set holds BLE001; failsafe posts and logs any error of the stall pass
+            failed(data, mine[0], error, outcome, (seen, now, bool(granting)))
+        else:
+            data.clear()
+            data.update(view)
+            keep_target(state)
+    return outcome
+
+
+def passed(cfg: dict, view: dict, entry_id: str, sample: dict, outcome: Outcome, granting: list[bool]) -> dict:
+    """Args:
+        cfg: the config of this poll.
+        view: a copy of the store data, changed in place.
+        entry_id: this hold's entry.
+        sample: {cpu, mem, busy, pressure, free, now, swapped} measured this
+            poll.
+        outcome: filled with what the pass found.
+        granting: gets True once the pass grants the entry.
+
+    Returns:
+        The AIMD state of this poll (aimed()), kept once the pass is stored.
+    """
+    now = sample["now"]
+    cpu, mem, free = sample["cpu"], sample["mem"], sample["free"]
+    signatures, kinds = learned(cfg, now)
+    outcome.gone = [e for e in view["entries"] if not living(e)]
+    view["entries"] = [e for e in view["entries"] if e not in outcome.gone]
+    [own] = [e for e in view["entries"] if e["id"] == entry_id]
+    rejoin(view, own, now)
+    own.pop(failsafe.UNGRANTED, None)
+    view[SAMPLE] = {"cpu": cpu, "mem": mem, "at": now}
+    kinds = steered(kinds, kept_overrides(view, now), cfg["load_limits"])
+    taken = cores.committed(view["entries"], sample["busy"])
+    live = Live(cpu=cpu, mem=mem, admitted=admitted_ram(view, now), now=now)
+    loaded = swap_held(held_back(cfg, view["entries"], signatures, kinds, replace(live, cpu=max(cpu, taken))), view["entries"],
+                       sample["swapped"], signatures, kinds)
+    policy = strategies.policy(cfg)
+    load = live_load(view["entries"], signatures, kinds, live, policy["ramp_seconds"])
+    load["cpu"] = max(load["cpu"], taken)
+    state = aimed(cfg, {"cpu": cpu, "ram": mem}, sample["pressure"], now)
+    if pausing.expired(view, now):
+        view.pop(pausing.KEY)
+    halt = pausing.record(view, now)
+    poll = Poll(free_gb=free, now=now, signatures=signatures, kinds=kinds, loaded=loaded, load=load, drain=view.get(DRAIN),
+                target=aimd.target(state, band(cfg)), memory=sample["pressure"], granted=view.get(GRANTED), hot=package_heat(cfg, SYS),
+                pause=halt)
+    steps: dict[str, list[str]] = {}
+    verdicts, drain, order = decide(cfg, view["entries"], poll, trace=steps)
+    view[DRAIN] = latched(view, drain, now)
+    fitting(view, verdicts, hubrows.light_kinds(cfg), now)
+    own["trace"] = steps[entry_id]
+    if verdicts[entry_id] is None:
+        granting.append(True)
+        booked = footprint(own, signatures, kinds)
+        given = granted_cores(cfg, view["entries"], own, booked, load["cpu"])
+        outcome.granted = mark_granted(view, own, labelled(verdicts, [])[entry_id], live, (booked, given))
+        return state
+    if halt is None:
+        disk = DiskState(cfg["thresholds_gb"]["stop"], free, functools.partial(cleanup_outcome, now), now)
+        outcome.sends, outcome.logs, outcome.clean = stall_logs(view, order, verdicts, disk, policy["idle_minutes"] * 60)
+        outcome.head = (view.get(CLEANUP) or {}).get("head")
+    shown = verdicts if halt is not None else labelled(verdicts, view[STALL]["fired"] if STALL in view else [])
+    outcome.reason = own["reason"] = shown[entry_id]
+    outcome.position = list(verdicts).index(entry_id) + 1
+    return state
+
+
+def fitting(view: dict, verdicts: dict[str, str | None], light: set[str], now: float) -> None:
+    """Marks the drain head with FITS_SINCE, when the queue first drained
+    for it (backfills()), and clears the mark while it rests in line.
+    """
+    active = [e for e in view["entries"] if e["status"] == "active"]
+    for e in (e for e in view["entries"] if e["id"] == view[DRAIN]):
+        if resting(e, verdicts.get(e["id"]), active, light):
+            e.pop(FITS_SINCE, None)
+        else:
+            e.setdefault(FITS_SINCE, now)
+
+
+def failed(data: dict, entry: dict, error: BaseException, outcome: Outcome, when: tuple[set[str], float, bool]) -> None:
+    """Args:
+        data: the store data, left as it was but for entry.
+        entry: this hold's entry; it keeps waiting with failsafe.reason(),
+            marked failsafe.UNGRANTED when the pass raised while granting.
+        error: what the pass raised.
+        outcome: gets the failure, its posts and log lines.
+        when: (the failure lines logged before, epoch seconds, whether the
+            pass was granting).
+    """
+    seen, now, granting = when
+    reason = failsafe.reason(error)
+    outcome.failure, outcome.gone, outcome.granted, outcome.clean, outcome.head = error, [], None, False, None
+    outcome.sends, outcome.logs = failsafe.posted(data, error, PREFIX, SKILLS, now), failsafe.logged(error, seen, SKILLS)
+    outcome.reason, outcome.position = reason, None
+    with contextlib.suppress(Exception):
+        rejoin(data, entry, now)
+    entry.update(reason=reason, trace=[reason], polled=now, **({failsafe.UNGRANTED: reason} if granting else {}))
+
+
+def mark_granted(data: dict, entry: dict, reason: str | None, live: Live,
+                 grant: tuple[dict | None, list[int]]) -> tuple[None, int, bool, dict | None, list[int]]:
+    """Args:
+        data: the store data the grant lands in.
+        entry: the granted entry; its MOVED, JUMP and BARRIER pins go.
+        reason: its labelled() reason.
+        live: the poll's sample.
+        grant: (the footprint the grant booked, the cores it gave).
+
+    Returns:
+        wait()'s result once entry is marked active on live and booked.
+    """
+    booked, given = grant
+    concurrent = sum(e["status"] == "active" for e in data["entries"])
+    for pin in (MOVED, JUMP, BARRIER):
+        entry.pop(pin, None)
+    entry.update(status="active", granted=live.now, reason=reason,
+                 **{GRANTED_MEM: live.mem, GRANTED_CPU: live.cpu, FROZEN: booked, cores.CORES: given})
+    data[GRANTED] = live.now
+    data.pop(STALL, None)
+    return None, concurrent, OVERRIDE in entry, booked, given

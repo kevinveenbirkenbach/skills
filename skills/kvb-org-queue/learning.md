@@ -4,6 +4,12 @@ Every finished job appends a row (signature such as `<repo>: make <target>`,
 kind, minutes, disk, RAM and CPU) to `queue-history.jsonl`; the
 `kvb-org-organize` watch hook keeps it across reboots. The row of a run
 hold ended for standing still (exit 124, a `hung` probe) teaches nothing.
+Each row also carries the job's own process tree: `tree_rss_max` (peak
+resident bytes), `tree_cpu_s`, and as shares of the host `tree_ram` and
+`tree_cpu`; every share below is learned from those, and from the host-wide
+peak minus the load at the grant only where they are missing (older rows, a
+tree that hands work to docker, podman or ssh), since other agents' load
+inflates that delta (requirement 267).
 
 From the last 30 days, once 5 runs exist:
 
@@ -12,14 +18,27 @@ From the last 30 days, once 5 runs exist:
   signature and the command's older signature learned over every kind;
 - per kind, the reported slot limit is how many p90 RAM and median CPU
   shares fit between the median load at the grant and `load_limits`, at
-  least 1; it blocks nothing, the utilization band admits;
+  least 1, plus one per latest run that used less than its booking (a run
+  above it ends that streak), up to the `slot_limits` cap; it blocks
+  nothing, the utilization band admits;
 - per job, the footprint is its signature's share over the runs of its
   kind, the p95 of the peak RAM and CPU taken times its margin; until 5
   exist there, the largest of its kind's share and what its signature and
   the command's older signature learned over every kind;
 - per signature, the margin starts at 1.0, grows by the overshoot ratio
   after a run that took more than its grant booked (`predicted` on the
-  row) and shrinks by 0.05 after one that took less, always 1.0 to 2.0.
+  row) and shrinks by 0.05 after one that took less, always 1.0 to 2.0;
+- per run, one that used less than its booking on RAM and CPU steps the
+  AIMD target up by 2 points, at most to the band's upper limit; pressure
+  still drops it at once, and the memory stage, the disk floor and the live
+  guard block grants whatever was learned.
+
+A running job whose tree's resident peak stood for three polls is settled:
+it stops reserving its ramp share; one with a docker, podman or ssh member
+never settles early. While the queue drains for a head that cannot fit, a
+job behind it that only takes band room still starts when it leaves the
+head's RAM free or its learned minutes end before the first running job's,
+until the head has waited an hour since the queue first drained for it.
 
 A job of a kind outside `light_kinds` never books less than the queue before
 the per-kind learning: at least the share its older signature learned over

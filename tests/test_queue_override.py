@@ -24,8 +24,8 @@ class TestOverridePass(fixtures.Passes, unittest.TestCase):
         self.assertEqual(granted, {"j2": None})
 
     def test_the_override_skips_slots_and_rank_and_counts_against_the_disk_of_the_next(self):
-        entries = [fixtures.job(1, kind="deploy", status="active"), fixtures.job(2, kind="deploy", task="work/c", **MARK), fixtures.job(3, need_gb=89)]
-        verdicts = self.decide(entries, free_gb=100.0)
+        entries = [fixtures.job(1, kind="deploy", status="active"), fixtures.job(2, kind="deploy", task="work/c", **MARK), fixtures.job(3, kind="lint", need_gb=89)]
+        verdicts = self.decide(entries, free_gb=100.0, light={"lint"})
         self.assertEqual(next(iter(verdicts)), "j2")
         self.assertIsNone(verdicts["j2"])
         self.assertIn("floor", verdicts["j3"])
@@ -34,20 +34,31 @@ class TestOverridePass(fixtures.Passes, unittest.TestCase):
         steps: dict[str, list[str]] = {}
         verdicts = self.decide(self.busy(**MARK), footprints=self.shares(), loaded={"j2": LOAD}, trace=steps)
         self.assertEqual(verdicts["j2"], f"override held by the live guard load_limits: {LOAD}")
-        self.assertEqual(steps["j2"][0], "override: skips the band, slots, reservations and rank")
+        self.assertEqual(steps["j2"][0], "override: skips the band, slots, reservations, rank and its line; the live guard, the memory stage and the disk still hold")
 
-    def test_the_disk_the_memory_stage_and_a_running_job_of_its_line_still_hold_it(self):
+    def test_the_disk_and_the_memory_stage_still_hold_it_and_a_running_job_of_its_line_no_longer_does(self):
         cases = {
             "floor": ({"free_gb": 12.0}, {"need_gb": 5}, "would cut into the 10 GB floor"),
             "stage": ({"stage": "stop"}, {}, "disk stage stop"),
             "memory": ({"memory": "stop"}, {}, "memory stage stop"),
-            "line": ({}, {"workdir": "/w1"}, "its line runs j1"),
         }
         for name, (rules, fields, reason) in cases.items():
             with self.subTest(case=name):
                 verdicts = self.decide(self.busy(**MARK, **fields), footprints=self.shares(), **rules)
                 self.assertTrue(verdicts["j2"].startswith("override held by "), verdicts)
                 self.assertIn(reason, verdicts["j2"])
+        self.assertIsNone(self.decide(self.busy(**MARK, workdir="/w1"), footprints=self.shares())["j2"])
+
+    def test_an_override_starts_while_the_cpu_load_is_at_the_band_upper(self):
+        hot = {"j1": {"ram": 1, "cpu": 100}, "j2": {"ram": 1, "cpu": 5}}
+        self.assertIsNone(self.decide(self.busy(**MARK), footprints=hot)["j2"])
+
+    def test_a_started_override_counts_its_disk_against_the_next_override(self):
+        entries = [fixtures.job(1, status="active"), fixtures.job(2, task="work/c", workdir="/w2", need_gb=50, override={"ts": fixtures.NOW - 30}),
+                   fixtures.job(3, task="work/d", workdir="/w3", need_gb=45, override={"ts": fixtures.NOW - 20})]
+        verdicts = self.decide(entries, footprints=self.shares() | {"j3": {"ram": 1, "cpu": 5}})
+        self.assertIsNone(verdicts["j2"])
+        self.assertEqual(verdicts["j3"], "override held by 45 GB would cut into the 10 GB floor")
 
     def test_a_silent_holder_is_never_forced(self):
         verdicts = self.decide(self.busy(polled=fixtures.NOW - 120, **MARK), footprints=self.shares())

@@ -335,7 +335,7 @@ class TestSupervise(unittest.TestCase):
             for patch in patches:
                 stack.enter_context(patch)
             started = time.monotonic()
-            result = self.queue.supervise({}, child, [])
+            result = self.queue.supervise({}, child, [], ("test-1", [0], self.scratch()))
         return result, time.monotonic() - started, err.getvalue()
 
     def test_a_sleeping_command_is_ended_with_124_and_its_probe(self):

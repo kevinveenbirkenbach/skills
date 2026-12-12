@@ -14,6 +14,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from kvb_org_queue.support import everywhere
+from radio_support import unframed
 from test_council_root import QUEUE, WATCH, load, rows
 from test_queue_cleanup import CLEANUP, FakeClock
 
@@ -23,6 +25,10 @@ CFG = {"load_limits": {"cpu_percent": 90, "mem_percent": 90}}
 
 def clock(wall: float) -> FakeClock:
     return FakeClock(wall, lambda _seconds: None)
+
+
+def unseen(watch, session: str) -> list[str]:
+    return unframed("\n".join(watch.unseen_alerts(session)))
 
 
 class Council(unittest.TestCase):
@@ -52,11 +58,11 @@ class TestAlerts(Council):
         watch = self.watch()
         watch.alert("warn", "RESOURCE WARN: low", False)
         with mock.patch.object(watch, "history_rows", wraps=watch.history_rows) as parsed:
-            shown = [watch.unseen_alerts("s1") for _ in range(10)]
+            shown = [unseen(watch, "s1") for _ in range(10)]
         self.assertEqual(shown, [["RESOURCE WARN: low"]] + [[]] * 9)
         self.assertEqual(parsed.call_count, 1)
         watch.alert("stop", "RESOURCE STOP: lower", False)
-        self.assertEqual(watch.unseen_alerts("s1"), ["RESOURCE STOP: lower"])
+        self.assertEqual(unseen(watch, "s1"), ["RESOURCE STOP: lower"])
 
     def test_an_older_bare_seen_mark_still_counts(self):
         watch = self.watch()
@@ -64,7 +70,7 @@ class TestAlerts(Council):
         newest = json.loads(watch.ALERTS.read_text(encoding="utf-8").splitlines()[-1])["id"]
         (self.root / "seen").mkdir()
         (self.root / "seen" / "s1").write_text(str(newest), encoding="utf-8")
-        self.assertEqual(watch.unseen_alerts("s1"), [])
+        self.assertEqual(unseen(watch, "s1"), [])
 
     def test_an_append_drops_the_rows_past_the_ttl(self):
         watch = self.watch()
@@ -82,9 +88,9 @@ class TestAlerts(Council):
         (self.root / "chair" / "claim.json").write_text(json.dumps({"office": "chair", "session": "s0"}), encoding="utf-8")
         watch.alert("ok", "RESOURCE OK: recovered", True)
         watch.alert("warn", "RESOURCE WARN: low", False)
-        self.assertEqual(watch.unseen_alerts("s1"), ["RESOURCE WARN: low"])
-        self.assertEqual(watch.unseen_alerts("s0"), ["RESOURCE OK: recovered", "RESOURCE WARN: low"])
-        self.assertEqual(watch.unseen_alerts("s1"), [])
+        self.assertEqual(unseen(watch, "s1"), ["RESOURCE WARN: low"])
+        self.assertEqual(unseen(watch, "s0"), ["RESOURCE OK: recovered", "RESOURCE WARN: low"])
+        self.assertEqual(unseen(watch, "s1"), [])
 
     def test_a_memory_value_flapping_around_its_threshold_alerts_once_per_stage_change(self):
         watch = self.watch()
@@ -205,12 +211,24 @@ class TestQueue(Council):
         super().setUp()
         self.queue = load(QUEUE, f"bounded_queue_{id(self)}")
 
+    def history_row(self, now: float) -> dict:
+        row = {"id": "j1", "kind": "test", "signature": "make test", "workdir": "/w", "start": now - 60, "end": now,
+               "minutes": 1, "disk_gb": 0, "mem_before": 10, "mem_max": 20, "cpu_before": 10, "cpu_max": 20}
+        self.queue.watch.HISTORY.write_text(json.dumps(row) + "\n", encoding="utf-8")
+        return row
+
+    def reads_of_every_reader(self, now: float) -> int:
+        queue = self.queue
+        with mock.patch.object(queue.history, "read", wraps=queue.history.read) as reads:
+            queue.learned(CFG, now)
+            queue.durations_of(now)
+            self.assertTrue(queue.learned({**CFG, "light_kinds": ["test"]}, now)[1]["test"]["light"])
+        return reads.call_count
+
     def test_learned_reads_the_histories_once_until_one_changes(self):
         queue = self.queue
         now = time.time()
-        row = {"id": "j1", "kind": "test", "signature": "make test", "workdir": "/w", "start": now - 60, "end": now,
-               "minutes": 1, "disk_gb": 0, "mem_before": 10, "mem_max": 20, "cpu_before": 10, "cpu_max": 20}
-        queue.watch.HISTORY.write_text(json.dumps(row) + "\n", encoding="utf-8")
+        row = self.history_row(now)
         with mock.patch.object(queue.history, "read", wraps=queue.history.read) as reads:
             first = queue.learned(CFG, now)
             self.assertIs(queue.learned(CFG, now + 20), first)
@@ -218,8 +236,19 @@ class TestQueue(Council):
             with queue.watch.HISTORY.open("a", encoding="utf-8") as history:
                 history.write(json.dumps({**row, "id": "j2"}) + "\n")
             self.assertEqual(queue.learned(CFG, now)[0][("test", "make test")]["runs"], 2)
-            queue.learned({**CFG, "light_kinds": ["test"]}, now)
-            self.assertEqual(reads.call_count, 3)
+            self.assertEqual(reads.call_count, 2)
+
+    def test_learned_durations_and_a_new_config_share_one_read(self):
+        now = time.time()
+        self.history_row(now)
+        self.assertEqual(self.reads_of_every_reader(now), 1)
+
+    def test_negative_control_without_the_shared_rows_every_reader_reads_again(self):
+        queue = self.queue
+        now = time.time()
+        self.history_row(now)
+        with everywhere(queue, "history_rows", lambda: queue.history.read(queue.HISTORIES)):
+            self.assertEqual(self.reads_of_every_reader(now), 3)
 
     def test_a_waiting_hold_pauses_a_whole_poll_and_wakes_at_once_on_a_signal(self):
         queue = self.queue
