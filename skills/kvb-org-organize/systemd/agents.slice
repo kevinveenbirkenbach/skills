@@ -1,0 +1,5 @@
+[Unit]
+Description=Agent sessions, each in its own claude-<name>-<id>.scope
+
+[Slice]
+ManagedOOMMemoryPressure=kill

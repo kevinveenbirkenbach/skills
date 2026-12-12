@@ -131,6 +131,7 @@ from typing import TextIO
 def loaded(name: str, path: Path) -> ModuleType:
     spec = importlib.util.spec_from_file_location(f"kvb_watch_{name}", path)
     module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
 
@@ -144,6 +145,9 @@ hookpath = sibling("hookpath")
 councilroot = sibling("councilroot")
 popups = sibling("popups")
 limit_file = sibling("limits")
+listeners = sibling("listeners")
+UNTRUSTED = Path(__file__).resolve().parents[2] / "kvb-org-radio" / "scripts" / "untrusted.py"
+UNSHOWN = "kvb-org-organize: council alerts wait; their text shows only with kvb-org-radio's untrusted.py, which does not load"
 QUEUE = Path(__file__).resolve().parents[2] / "kvb-org-queue" / "scripts" / "queue.py"
 ROOT = councilroot.root()
 CONFIG = Path(
@@ -155,6 +159,7 @@ CONFIG = Path(
 PROJECT = re.compile(r"[a-z0-9][a-z0-9_-]*")
 STAGES = ("ok", "warn", "stop", "critical")
 STATE = ROOT / "watch.json"
+LISTENERS = ROOT / listeners.FOLDER
 SILENCE = ROOT / "radio-silence.json"
 ALERTS = ROOT / "alerts.jsonl"
 KEPT = councilroot.durable()
@@ -172,7 +177,6 @@ MIRRORED = (
 ALERT_TTL = 3600
 CHAIR = ROOT / "chair" / "claim.json"
 MEMORY_SETTLE = 2
-CLIP = 1000
 CLEANUP_LOCK = "cleanup.lock"
 LOCK_TTL = 1800
 GB = 1e9
@@ -181,6 +185,8 @@ PRESSURE = Path("/proc/pressure/memory")
 VMSTAT = Path("/proc/vmstat")
 SWAP_OUT = ROOT / "swap-out.json"
 SWAP_SPAN = (5, 900)
+CPU_READINGS = ROOT / "cpu-readings.json"
+CPU_SPAN = (0.5, 120)
 PAGE_BYTES = os.sysconf("SC_PAGE_SIZE")
 MB = 1e6
 CGROUPS = Path("/sys/fs/cgroup/system.slice")
@@ -229,7 +235,10 @@ IN_USE = re.compile(
 OK, KEPT_LINE, SKIPPED_LINE = "ok: ", "kept (in use): ", "skipped (no inner docker socket): "
 INNER_SOCKET = "/var/run/docker.sock"
 GUARD_REFUSED = 3
-SHIM = '#!/bin/sh\nexec {python} -I {watch} guard {real} {report} "$@"\n'
+PINS_SCRIPT = "pins.py"
+SHIM = Path(__file__).resolve().with_name("guard-shim.sh")
+GUARD_ENV_NAMES = frozenset({"PATH", "HOME", "USER", "LOGNAME", "SHELL", "LANG", "LANGUAGE", "TERM", "TZ", "TMPDIR"})
+GUARD_ENV_PREFIXES = ("LC_", "XDG_", "DOCKER_", "COMPOSE_", "AGENTS_")
 REFUSALS = {
     "unguarded": (
         "docker run by a path, PATH=, env -i, command -p, sudo, doas, su, pkexec, run0 or systemd-run would "
@@ -528,10 +537,6 @@ def disk(cfg: dict) -> tuple[float, float]:
     return st.f_bavail * st.f_frsize / GB, st.f_blocks * st.f_frsize / GB
 
 
-def clip(value: object) -> str:
-    return " ".join(str(value).split()).replace("<", "<\\")[:CLIP]
-
-
 def read_json(path: Path) -> dict:
     try:
         data = json.loads(nofollow.read_text(ROOT, path))
@@ -636,10 +641,14 @@ def unseen_alerts(session: str) -> list[str]:
     if changed is None:
         return []
     file, text = changed
-    fresh = fresh_alerts(text, max(seen, time.time_ns() - ALERT_TTL * 10**9))
-    write_text(seen_path, json.dumps({"id": fresh[-1]["id"] if fresh else seen, "file": file}))
-    shown = [a for a in fresh if a.get("chair") is not True or chairs(session)]
-    return [clip(a["text"]) for a in shown]
+    fresh = [a for a in fresh_alerts(text, max(seen, time.time_ns() - ALERT_TTL * 10**9)) if a.get("chair") is not True or chairs(session)]
+    try:
+        untrusted = loaded("untrusted", UNTRUSTED)
+    except Exception:  # noqa: BLE001 # nocheck: clean.tool-pragma -- ruff's default set holds BLE001; untrusted rows stay unshown when the radio's renderer does not load
+        return [UNSHOWN] if fresh else []
+    shown = fresh[:untrusted.ROWS]
+    write_text(seen_path, json.dumps({"id": shown[-1]["id"] if shown else seen, "file": None if fresh[untrusted.ROWS:] else file}))
+    return untrusted.alerts([a["text"] for a in fresh])
 
 
 def fresh_alerts(text: str, after: int) -> list[dict]:
@@ -822,6 +831,25 @@ def settled_memory(held: str, measured: str, below: int) -> tuple[str, int]:
     return (measured, 0) if below >= MEMORY_SETTLE else (held, below)
 
 
+def stale_listeners(now: float, folder: Path = LISTENERS) -> list[str]:
+    """Args:
+        now: the time to judge the heartbeats at.
+        folder: radio-listen in the council directory.
+
+    Returns:
+        The session ids whose listener pid file it removed: those
+        listeners.fresh() finds without a heartbeat, whatever pid they hold.
+    """
+    removed = []
+    for pidfile in sorted(folder.glob("*.pid")) if folder.is_dir() and not folder.is_symlink() else []:
+        if listeners.fresh(pidfile, now):
+            continue
+        with contextlib.suppress(OSError):
+            pidfile.unlink()
+            removed.append(pidfile.stem)
+    return removed
+
+
 def measure_and_act(cfg: dict, state: dict, now: float, problem: str | None) -> None:
     free, _ = disk(cfg)
     samples = [s for s in state.get("samples", []) if now - s[0] <= cfg["projection_minutes"] * 60]
@@ -844,8 +872,12 @@ def measure_and_act(cfg: dict, state: dict, now: float, problem: str | None) -> 
         act(cfg, stage, previous, free)
     elif due:
         spawn_cleanup("--caches")
+    if due:
+        stale_listeners(now)
     if sample is not None and state["memory_stage"] != was_short:
         act_memory(cfg, state["memory_stage"], was_short, sample)
+    with contextlib.suppress(*UNUSABLE):
+        sibling("spawnguard").watch_stop(cfg, now)
 
 
 def cmd_watch(cfg: dict, problem: str | None, unsettled: bool) -> int:
@@ -1996,16 +2028,32 @@ def crowded(command: str, parts: list[list[str]], exempt: tuple[str, ...]) -> bo
     return runs > 1 or (runs == 1 and stirring(name for words in parts for name in assignments(words)))
 
 
+def pinned_argv(run: list[str]) -> list[str] | None:
+    """Returns:
+        The argv after `--` of a `python pins.py run --pin ... -- argv` call
+        (kvb-org-operator's pinned rows), which runs that argv; None for any
+        other command.
+    """
+    script = next((at for at, word in enumerate(run[1:4], 1) if os.path.basename(word) == PINS_SCRIPT), None)
+    if not run or not bare(run[0]).startswith("python") or script is None or run[script + 1 : script + 2] != ["run"] or "--" not in run[script:]:
+        return None
+    return run[run.index("--", script) + 1 :]
+
+
 def heavy_part(words: list[str], cfg: dict, exempt: tuple[str, ...], cwd: str | None) -> bool:
     """Returns:
         Whether one simple command is heavy; a make or gmake call is judged
         per target as `make <target>`, so an exempt target never covers the
         next one, and without a target as `make`; a cargo_allowed() call is
         light; behind a program without a rule of its own the command from
-        inner_start() on counts too.
+        inner_start() on counts too, as does the argv a pinned_argv() call
+        runs.
     """
     run = program(words)
     base = started_in(words[: len(words) - len(run)], cwd)
+    inner = pinned_argv(run)
+    if inner and heavy_part(inner, cfg, exempt, base):
+        return True
     if run and bare(run[0]) in MAKES and not dry_run(run[1:]):
         return heavy_targets(run[1:], cfg, exempt, base)
     texts = segment_texts(words, run)
@@ -2234,12 +2282,8 @@ def disk_stage(cfg: dict) -> str:
 
 
 def block_reason(cfg: dict, problem: str | None) -> str | None:
-    mayday = silence()
-    if mayday:
-        return (
-            f"a mayday by {clip(mayday.get('by', '?'))} holds radio silence: {clip(mayday.get('text', ''))}; "
-            "it ends with radio.py clear"
-        )
+    if silence():
+        return "a mayday holds radio silence until radio.py clear; radio.py show prints it"
     stage = disk_stage(cfg)
     if stage in ("stop", "critical"):
         return f"resource stage is {stage}; new heavy jobs are blocked until the disk recovers"
@@ -2251,9 +2295,29 @@ def block_reason(cfg: dict, problem: str | None) -> str | None:
     return None
 
 
-def cpu_times() -> tuple[int, int]:
-    fields = [int(v) for v in Path("/proc/stat").read_text(encoding="utf-8").split("\n", 1)[0].split()[1:]]
+def jiffies(line: str) -> tuple[int, int]:
+    fields = [int(v) for v in line.split()[1:]]
     return sum(fields), fields[3] + fields[4]
+
+
+def cpu_times() -> tuple[int, int]:
+    return jiffies(Path("/proc/stat").read_text(encoding="utf-8").split("\n", 1)[0])
+
+
+def core_times() -> dict[int, tuple[int, int]]:
+    """Returns:
+        {core: (total, idle)} jiffies of every cpu<N> line of /proc/stat.
+    """
+    lines = Path("/proc/stat").read_text(encoding="utf-8").splitlines()
+    return {int(line[3:line.index(" ")]): jiffies(line) for line in lines if line.startswith("cpu") and line[3:4].isdecimal()}
+
+
+def core_busy(before: dict[int, tuple[int, int]], after: dict[int, tuple[int, int]]) -> dict[int, float]:
+    """Returns:
+        {core: busy percent} between two core_times() reads, for every core
+        both read and whose jiffies moved.
+    """
+    return {core: cpu_busy_percent(before[core], times) for core, times in after.items() if core in before and times[0] > before[core][0]}
 
 
 def cpu_busy_percent(before: tuple[int, int], after: tuple[int, int]) -> float:
@@ -2340,33 +2404,83 @@ def swap_out_rate(before: list[float] | None, after: list[float], page_bytes: in
     return pages * page_bytes / MB * 60 / span
 
 
-def swap_readings(stored: list[list[float]], reading: list[float]) -> tuple[list[float] | None, list[list[float]]]:
+def readings_since(stored: list[list[float]], reading: list[float], least: float) -> tuple[list[float] | None, list[list[float]]]:
     """Args:
-        stored: the kept [epoch seconds, pswpout] readings, oldest first.
+        stored: the kept [epoch seconds, counter, ...] readings, oldest first.
         reading: this one.
+        least: the seconds a baseline lies at least before reading.
 
     Returns:
-        The newest stored reading at least SWAP_SPAN[0] seconds older than
-        reading, None without one, and the readings to keep: the newest
-        stored one and reading once that is SWAP_SPAN[0] seconds old, else
-        the last two stored. A reading from the future or above the count of
-        reading (a counter reset) is dropped.
+        The newest stored reading at least least seconds older than reading,
+        None without one, and the readings to keep: the newest stored one and
+        reading once that is least seconds old, else the last two stored. A
+        reading from the future or above the counter of reading (a counter
+        reset) is dropped.
     """
     valid = [kept for kept in stored if kept[0] < reading[0] and kept[1] <= reading[1]]
-    older = [kept for kept in valid if reading[0] - kept[0] >= SWAP_SPAN[0]]
+    older = [kept for kept in valid if reading[0] - kept[0] >= least]
     baseline = older[-1] if older else None
-    if valid and reading[0] - valid[-1][0] < SWAP_SPAN[0]:
+    if valid and reading[0] - valid[-1][0] < least:
         return baseline, valid[-2:]
     return baseline, [*valid[-1:], reading]
 
 
-def stored_readings() -> list[list[float]]:
-    readings = read_json(SWAP_OUT).get("readings")
+def swap_readings(stored: list[list[float]], reading: list[float]) -> tuple[list[float] | None, list[list[float]]]:
+    return readings_since(stored, reading, SWAP_SPAN[0])
+
+
+def stored_rows(path: Path, width: int) -> list[list[float]]:
+    """Returns:
+        The readings list of the JSON object at path whose rows are width
+        numbers each; [] when it cannot be read.
+    """
+    readings = read_json(path).get("readings")
     return [
         reading for reading in (readings if isinstance(readings, list) else [])
-        if isinstance(reading, list) and len(reading) == 2
+        if isinstance(reading, list) and len(reading) == width
         and all(isinstance(value, (int, float)) and not isinstance(value, bool) for value in reading)
     ]
+
+
+def stored_readings() -> list[list[float]]:
+    return stored_rows(SWAP_OUT, 2)
+
+
+def cpu_window(before: list[float] | None, after: list[float]) -> float | None:
+    """Args:
+        before: [epoch seconds, total jiffies, idle jiffies] of the baseline,
+            None without one.
+        after: the same of this reading.
+
+    Returns:
+        The host CPU busy percent between both, None without a baseline, one
+        older than CPU_SPAN[1] seconds or no jiffies passed.
+    """
+    if before is None or after[0] - before[0] > CPU_SPAN[1] or after[1] <= before[1]:
+        return None
+    return cpu_busy_percent((int(before[1]), int(before[2])), (int(after[1]), int(after[2])))
+
+
+def quick_cpu(window: float) -> float:
+    """Args:
+        window: the load window in seconds a baseline lies at least before now.
+
+    Returns:
+        The host CPU busy percent since the reading kept in CPU_READINGS that
+        lies window to CPU_SPAN[1] seconds back, which every call keeps
+        current; without one, over a fresh CPU_SPAN[0] seconds sample.
+    """
+    reading = [time.time(), *cpu_times()]
+    stored = stored_rows(CPU_READINGS, 3)
+    baseline, kept = readings_since(stored, reading, window)
+    if kept != stored:
+        write_json(CPU_READINGS, {"readings": kept})
+    busy = cpu_window(baseline, reading)
+    if busy is not None:
+        return busy
+    before = cpu_times()
+    time.sleep(CPU_SPAN[0])
+    return cpu_busy_percent(before, cpu_times())
 
 
 def swap_out() -> float | None:
@@ -2571,14 +2685,16 @@ def queue_hold(command: str) -> str:
     return f"queue.py hold --kind {HEAVY_KIND} --task <register task> -- {command}"
 
 
-def admit_sample(cfg: dict) -> tuple[float, float, dict[str, float | None]]:
+def admit_sample(cfg: dict) -> tuple[float, float, dict[str, float | None], dict[int, float]]:
     """Returns:
-        CPU busy and RAM used over the load window (load()) and the memory
-        sample after it.
+        CPU busy and RAM used over the load window (load()), the memory
+        sample after it and each core's busy percent over the window
+        (core_busy()).
     """
     swap_out()
+    before = core_times()
     cpu, mem = load(cfg)
-    return cpu, mem, memory()
+    return cpu, mem, memory(), core_busy(before, core_times())
 
 
 def admit_need(cfg: dict, args: argparse.Namespace) -> float | None:
@@ -2599,10 +2715,10 @@ def cmd_admit(cfg: dict, args: argparse.Namespace) -> int:
     floor = cfg["thresholds_gb"]["stop"]
     report = [f"free {free:.1f} GB, need {need} GB, leaves {left:.1f} GB (floor {floor} GB)"]
     limits = cfg["load_limits"]
-    cpu, mem, sample = admit_sample(cfg)
+    cpu, mem, sample, busy = admit_sample(cfg)
     stage = memory_stage(sample, cfg)
     passed = left >= floor and stage != "stop"
-    reason = loaded("queue", QUEUE).admit(cfg, args.kind or LIGHT_KIND, args.command, cpu, mem, stage == "ok") if passed else None
+    reason = loaded("queue", QUEUE).admit(cfg, args.kind or LIGHT_KIND, args.command, (cpu, mem, busy), stage == "ok") if passed else None
     report.append(f"cpu {cpu:.0f} % (limit {limits['cpu_percent']}), ram {mem:.0f} % (limit {limits['mem_percent']})")
     report.append(f"memory stage {stage} ({memory_text(sample)})")
     report.append(reason or "RAM used plus the job and the queue's still to come fits")
@@ -2854,19 +2970,24 @@ def guard_env(directory: Path, report: Path, binaries: dict[str, str | None]) ->
         binaries: the real path of each of GUARDED_BINARIES, None when absent.
 
     Returns:
-        The environment of the cleanup shell lines: per binary found, a shim
-        of its name in the private directory, first on PATH, that hands every
-        call to `watch.py guard`.
+        The environment of the cleanup shell lines: only the variables of
+        GUARD_ENV_NAMES and GUARD_ENV_PREFIXES, so no token of the caller
+        reaches an operator-written line; per binary found, a copy
+        of guard-shim.sh of its name in the private directory, first on PATH,
+        that hands every call to `watch.py guard`, reading the interpreter,
+        this script, the real binary and the report from <name>.guard beside
+        it. Raises ValueError when one of those paths holds a newline, so no
+        cleanup line runs unguarded.
     """
-    env = dict(os.environ)
+    env = {key: value for key, value in os.environ.items() if key in GUARD_ENV_NAMES or key.startswith(GUARD_ENV_PREFIXES)}
     found = {name: real for name, real in binaries.items() if real is not None}
     for name, real in found.items():
+        lines = (sys.executable, str(Path(__file__).resolve()), real, str(report))
+        if any("\n" in line for line in lines):
+            raise ValueError(f"a path of the {name} guard holds a newline: {lines!r}")
         shim = directory / name
-        quoted = {key: shlex.quote(value) for key, value in (
-            ("python", sys.executable), ("watch", str(Path(__file__).resolve())), ("real", real),
-            ("report", str(report)),
-        )}
-        shim.write_text(SHIM.format(**quoted), encoding="utf-8")
+        Path(f"{shim}.guard").write_text("".join(f"{line}\n" for line in lines), encoding="utf-8")
+        shim.write_bytes(SHIM.read_bytes())
         shim.chmod(0o700)
     if found:
         env["PATH"] = os.pathsep.join(filter(None, (str(directory), env.get("PATH", ""))))
