@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -15,7 +16,7 @@ import hub_e2e_kit as base
 from hub_case import HubCase
 from hub_support import iso
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/organigram-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "organigram-shots")))
 CHART = """(async () => {@HELPERS@
   await screenShown(8000);
   const canvas = await until(() => {
@@ -33,7 +34,7 @@ CHART = """(async () => {@HELPERS@
   const staff = all("#main .org-staff .org-box").map((node) => [node, rect(node)]);
   const units = all("#main .org-units > .org-unit");
   const side = (box) => (box.right <= chair.left ? "left" : box.left >= chair.right ? "right" : "under");
-  const icons = all("#main svg.bi").map((svg) => svg.parentElement).filter((owner) => !text(owner) && !(owner.getAttribute("title") && owner.getAttribute("aria-label")));
+  const icons = all("#main svg.bi").map((svg) => svg.parentElement).filter((owner) => !text(owner) && !((owner.getAttribute("title") || owner.getAttribute("data-tip")) && owner.getAttribute("aria-label")));
   return {
     title: text(document.getElementById("org-title")),
     offices: all("#main .org-chart .org-row[data-office]").map((row) => [row.dataset.office, row.dataset.position, text(row.querySelector(".org-holder"))]),
@@ -77,8 +78,8 @@ OFFICES = [
     ["chair", "chair", "Skills"],
     ["cluster/web", "staff", "Main"],
     ["stack-architecture", "staff", "Production"],
-    ["identity/ldap", "line", "Experiment"],
     ["identity/oidc", "line", "Stage"],
+    ["identity/ldap", "line", "Experiment"],
     ["network/dns", "line", "Stage"],
     ["work/s2", "line", "Stage"],
     ["work/s3", "line", "Experiment"],
@@ -138,7 +139,7 @@ class TestOrganigramE2E(HubCase):
                 self.assertEqual(chart["offices"], OFFICES)
                 self.assertEqual(chart["staff"], [["cluster/web", "right"], ["stack-architecture", "left"]])
                 self.assertTrue(chart["staffBelowChair"] and chart["unitsBelowStaff"], chart)
-                self.assertEqual(chart["units"], [["dimension:identity", ["identity/ldap", "identity/oidc"]], ["dimension:network", ["network/dns"]], ["group:work", ["work/s2", "work/s3"]]])
+                self.assertEqual(chart["units"], [["dimension:identity", ["identity/oidc", "identity/ldap"]], ["dimension:network", ["network/dns"]], ["group:work", ["work/s2", "work/s3"]]])
                 self.assertEqual(chart["dashed"], DASHED)
                 self.assertEqual(chart["solid"], 16)
                 self.assertEqual(chart["also"], [["identity/ldap", "Also under identity/oidc (A)"], ["network/dns", "Also under stack-architecture (C)"], ["work/s3", "Also under identity/oidc (C)"]])

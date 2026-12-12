@@ -74,6 +74,11 @@ try {
       await send("input.performActions", {context, actions: [{type: "pointer", id: "mouse", parameters: {pointerType: "mouse"}, actions: moves}]});
       await sleep(250);
     }
+    if (step.hover) {
+      const [x, y] = step.hover;
+      await send("input.performActions", {context, actions: [{type: "pointer", id: "mouse", parameters: {pointerType: "mouse"}, actions: [{type: "pointerMove", x, y}]}]});
+      await sleep(250);
+    }
     let value = null;
     if (step.probe) {
       const answer = await send("script.evaluate", {expression: `(async () => JSON.stringify(await ${step.probe}))()`, target: {context}, awaitPromise: true, resultOwnership: "none", userActivation: Boolean(step.gesture)});

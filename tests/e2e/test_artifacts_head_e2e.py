@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -13,11 +14,11 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 import hub_e2e_kit as base
 from hub_case import HubCase
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-045-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-045-shots")))
 WIDTHS = ((1920, 1080), (1366, 768), (390, 844))
 HEAD = """(async () => {@HELPERS@
   const head = await until(() => {
-    const found = document.querySelector("#main .art-head");
+    const found = document.querySelector("#page-tools .art-head");
     return found && found.querySelector(".art-count").textContent && found.querySelector(".delete-blocked") ? found : null;
   }, 10000);
   if (!head) {
@@ -42,8 +43,18 @@ HEAD = """(async () => {@HELPERS@
   const count = head.querySelector(".art-count");
   const chip = head.querySelector(".delete-blocked");
   const every = head.querySelector('button[aria-label="Delete all merged"]');
+  const controls = all(":is(.btn, input, select, .segmented, .art-chip, .mic-line):not(.mic-line *, .menu-box *, .segmented > *)", head).filter((node) => node.getClientRects().length);
+  const inside = (node) => {
+    const own = node.getBoundingClientRect(), group = node.parentElement.getBoundingClientRect();
+    return own.top >= group.top && own.bottom <= group.bottom;
+  };
+  const protruding = all(".segmented > button", head).filter((node) => node.getClientRects().length && !inside(node)).map((node) => node.getAttribute("aria-label") || text(node));
+  head.querySelector(".art-summary").open = true;
+  await sleep(100);
   return {
-    lines, inner: Math.round(inner), row: Math.round(row), overflow: head.scrollWidth > head.clientWidth + 1,
+    zones: [...head.children].map((node) => node.className), heights: [...new Set(controls.map((node) => Math.round(node.getBoundingClientRect().height)))],
+    tally: all(".art-tally dt", head).map(text), more: all(".art-more .task-menu-section h3", head).map(text),
+    lines, protruding, inner: Math.round(inner), row: Math.round(row), overflow: head.scrollWidth > head.clientWidth + 1,
     count: {text: text(count), title: count.title, ellipsis: getComputedStyle(count).textOverflow, nowrap: getComputedStyle(count).whiteSpace},
     chip: {title: chip.title, beside: chip.parentElement === every.closest(".why-off").parentElement},
     every: {disabled: every.disabled, wrapper: every.closest(".why-off").title},
@@ -73,12 +84,18 @@ class TestArtifactsHead(HubCase):
         for (width, _), found in zip(WIDTHS, data["results"], strict=True):
             with self.subTest(width=width):
                 self.assertNotIn("error", found, found)
-                self.assertEqual((found["overflow"], found["wide"]), (False, False), found)
-                self.assertLessEqual(found["lines"], 1 if width >= 1024 else 2, found)
+                self.assertFalse(found["wide"], found)
+                self.assertEqual(found["lines"], 1, found)
                 if width >= 1024:
+                    self.assertFalse(found["overflow"], found)
                     self.assertLessEqual(abs(found["inner"] - found["row"]), 2, found)
-                self.assertRegex(found["count"]["text"], r"^\d+ repositories · as of \d\d:\d\d$")
-                self.assertEqual((found["count"]["title"], found["count"]["ellipsis"], found["count"]["nowrap"]), (found["count"]["text"], "ellipsis", "nowrap"), found)
+                self.assertEqual(found["zones"], ["art-zone art-left", "art-zone art-middle", "art-zone art-right"], found)
+                self.assertEqual((found["heights"], found["protruding"]), ([32], []), found)
+                self.assertEqual(found["tally"], ["Deletable now", "Waiting for the GitHub token", "Held by a worktree: use branch gc", "Kept by the --local dry run"], found)
+                self.assertEqual(found["more"], ["Refresh", "Delete and keys"], found)
+                self.assertRegex(found["count"]["text"], r"^\d+ repos · \d\d:\d\d$")
+                self.assertRegex(found["count"]["title"], r"^\d+ repositories, read at \d\d:\d\d; open for the counts$")
+                self.assertEqual((found["count"]["ellipsis"], found["count"]["nowrap"]), ("ellipsis", "nowrap"), found)
                 self.assertEqual(found["chip"], {"title": f"Delete blocked: {reason}", "beside": True}, found)
                 self.assertEqual(found["every"], {"disabled": True, "wrapper": f"Delete all merged blocked: {reason}"}, found)
 

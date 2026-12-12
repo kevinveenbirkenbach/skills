@@ -17,17 +17,23 @@ ORG_FOLDED = """(async () => {@HELPERS@
   toggle.click();
   await sleep(200);
   const before = all("#main .agent-order li").map((item) => item.dataset.name);
-  all("#main .agent-order li")[1].querySelector('[data-focus^="up:"]').focus();
+  all("#main .agent-order li")[1].querySelector('[data-focus^="name:"]').focus();
   return {...folded, again: toggle.getAttribute("aria-expanded"), before};
 })()""".replace("@HELPERS@", HELPERS)
 ORDER_MOVED = """(async () => {@HELPERS@
+  const saveOf = () => document.querySelector('#main .agent-order [data-focus="order:save"]');
+  const saveBefore = saveOf() !== null;
+  document.activeElement.dispatchEvent(new KeyboardEvent("keydown", {key: "ArrowUp", altKey: true, bubbles: true, cancelable: true}));
+  await sleep(250);
   const after = all("#main .agent-order li").map((item) => item.dataset.name);
   const focused = document.activeElement.dataset.focus || null;
-  const save = all("#main .agent-order button").find((button) => text(button) === "Save order");
-  const disabled = save.disabled;
-  save.click();
+  const save = saveOf();
+  if (save) {
+    save.click();
+  }
   const toast = await until(() => all("#toasts .toast").find((box) => text(box).startsWith("Priority")), 8000);
-  return {after, focused, disabled, toast: text(toast)};
+  const saved = Boolean(await until(() => !saveOf(), 4000));
+  return {saveBefore, after, focused, save: Boolean(save), saved, toast: text(toast)};
 })()""".replace("@HELPERS@", HELPERS)
 OPEN_TAKEOVER = """(async () => {@HELPERS@
   document.querySelector('#main [data-focus="takeover:identity/oidc"]').click();
@@ -62,6 +68,13 @@ PIN = """(async () => {@HELPERS@
   const done = await until(() => document.querySelector(".sheet-box [data-jobs]"), 20000);
   return {title: text(document.querySelector(".sheet-head .panel-title")), preview, jobs: done ? done.dataset.jobs : null, toasts: all("#toasts .toast").map(text)};
 })()""".replace("@HELPERS@", HELPERS)
+PLAN_OF = """
+  const planOf = (row) => {
+    const cell = row.querySelector(".dry-branch");
+    const tip = cell.getAttribute("title") || cell.getAttribute("data-tip") || cell.getAttribute("data-full-title") || "";
+    return tip.split("\\n").slice(1).join("\\n");
+  };
+"""
 OPEN_DELETE = """(async () => {@HELPERS@
   const card = await until(() => all("#main details.repo").find((details) => details.textContent.includes("github.com/me/demo")), 8000);
   if (!card) {
@@ -69,13 +82,13 @@ OPEN_DELETE = """(async () => {@HELPERS@
   }
   card.open = true;
   await sleep(300);
-  const every = document.querySelector('#main button[aria-label="Delete all merged"]');
+  const every = document.querySelector('#page-tools button[aria-label="Delete all merged"]');
   const buttons = all('button[aria-label="Delete"]', card);
   const states = all("span.state", card).map(name);
   buttons.find((button) => !button.disabled).click();
   await sleep(500);
-  return {states, every: [every.disabled, every.title], buttons: buttons.map((button) => [button.disabled, button.title]), title: text(document.querySelector(".sheet-head .panel-title")), dry: all('.sheet-box [aria-label="Dry run"] pre').map(text)};
-})()""".replace("@HELPERS@", HELPERS)
+  return {states, every: [every.disabled, every.title], buttons: buttons.map((button) => [button.disabled, button.title]), title: text(document.querySelector(".sheet-head .panel-title")), dry: all('.sheet-box table[aria-label="Dry run"] tr.dry-run').map(planOf)};
+})()""".replace("@HELPERS@", HELPERS + PLAN_OF)
 CONFIRM = """(async () => {@HELPERS@
   all(".sheet-box button").find((button) => name(button) === "Delete").click();
   const done = await until(() => document.querySelector(".sheet-box [data-result]"), 30000);
@@ -97,17 +110,17 @@ KEPT_TREE = """(async () => {@HELPERS@
   const row = all(".branch-row", card).find((entry) => text(entry.querySelector(".branch-name strong")) === "feature/squashed");
   const kept = row ? row.querySelector(".hint.kept") : null;
   const deletes = all('button[aria-label="Delete"]', card).map((button) => text(button.closest(".branch-row").querySelector(".branch-name strong")));
-  const header = all("#main .delete-all span.state").map(name);
-  document.querySelector('#main button[aria-label="Delete all merged"]').click();
-  const sheet = await until(() => document.querySelector("#sheet:not([hidden]) li.dry-run") && document.getElementById("sheet"), 8000);
-  const kind = (li) => (li.dataset.token ? "token" : li.dataset.held ? "held" : li.dataset.kept ? "kept" : null);
-  const rows = sheet ? all("li.dry-run", sheet).map((li) => [text(li.querySelector("code")), kind(li), all("button", li).length, text(li.querySelector("pre"))]) : null;
+  const header = all("#page-tools .delete-all span.state").map(name);
+  document.querySelector('#page-tools button[aria-label="Delete all merged"]').click();
+  const sheet = await until(() => document.querySelector("#sheet:not([hidden]) tr.dry-run") && document.getElementById("sheet"), 8000);
+  const kind = (row) => (row.dataset.token ? "token" : row.dataset.held ? "held" : row.dataset.kept ? "kept" : null);
+  const rows = sheet ? all("tr.dry-run", sheet).map((row) => [text(row.querySelector("code")), kind(row), all("button", row).length, planOf(row)]) : null;
   const confirms = sheet ? all("#sheet button").filter((button) => name(button) === "Delete").length : null;
   const title = text(document.querySelector(".sheet-head .panel-title"));
   document.querySelector(".sheet-head button").click();
   return {kept: kept ? [kept.title, name(kept.querySelector("span.state"))] : null, rowDeletes: row ? all('button[aria-label="Delete"]', row).length : null, deletes, header, rows, confirms, title};
-})()""".replace("@HELPERS@", HELPERS)
-KEPT_POPUP = """(async () => {@HELPERS@
+})()""".replace("@HELPERS@", HELPERS + PLAN_OF)
+KEPT_POPUP ="""(async () => {@HELPERS@
   await screenShown(8000);
   const picker = await until(() => document.querySelector('#main select[aria-label="Repository"]'), 8000);
   if (picker && picker.value !== @REPO@) {
@@ -147,7 +160,7 @@ NIGHT_MENU = """(async () => {@HELPERS@
     }
     return send(path, init);
   };
-  const menu = await until(() => all('#main [role="toolbar"] details.menu').find((node) => name(node.querySelector("summary")) === "Day/Night"), 8000);
+  const menu = await until(() => all('#page-tools [role="toolbar"] details.menu').find((node) => name(node.querySelector("summary")) === "Day/Night"), 8000);
   if (!menu) {
     return {error: text(document.getElementById("main"))};
   }
@@ -165,7 +178,7 @@ NIGHT_MENU = """(async () => {@HELPERS@
   return {labels: buttons.map(name), runs};
 })()""".replace("@HELPERS@", HELPERS)
 NIGHT_LOOK = """(async () => {@HELPERS@
-  const menu = await until(() => all('#main [role="toolbar"] details.menu').find((node) => name(node.querySelector("summary")) === "Day/Night"), 8000);
+  const menu = await until(() => all('#page-tools [role="toolbar"] details.menu').find((node) => name(node.querySelector("summary")) === "Day/Night"), 8000);
   if (!menu) {
     return {error: text(document.getElementById("main"))};
   }
@@ -197,7 +210,7 @@ NIGHT_PICK = """(async () => {@HELPERS@
     }
     return send(path, init);
   };
-  const menu = await until(() => all('#main [role="toolbar"] details.menu').find((node) => name(node.querySelector("summary")) === "Day/Night"), 8000);
+  const menu = await until(() => all('#page-tools [role="toolbar"] details.menu').find((node) => name(node.querySelector("summary")) === "Day/Night"), 8000);
   if (!menu) {
     return {error: text(document.getElementById("main"))};
   }

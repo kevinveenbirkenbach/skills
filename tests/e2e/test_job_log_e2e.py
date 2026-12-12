@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -13,7 +14,7 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 
 import hub_e2e_kit as base
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/job-log-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "job-log-shots")))
 JOB = "gate-9-1700000000000000009"
 SECRET = "plain-job-secret"
 PROBE = """(async () => {@HELPERS@

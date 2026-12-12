@@ -1,0 +1,285 @@
+"""Exercise requirements 308, 313 and 334 decision 3: the machine panel of Controls › Queue at 900 px keeps every name on
+one line and nothing overflows, each band is one track of two named thumbs and Save shows only after a change, while
+Controls › Machine holds the energy preference alone; a real thumb drag stages the band, one passkey saves it with the
+cap, and a reload shows both; Resources › Machine shows the gauges, links to Controls › Queue and holds no control,
+which the 306 design check confirms at 900 and 1440 px."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import sys
+import tempfile
+import time
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE.parent), str(HERE)]
+
+import hub_e2e_kit as base
+import queue_kit
+import test_design_standard_e2e as design
+import test_workbench_w4_e2e as w4
+from hub_case import HubCase
+from test_hub_queue_controls import LEARNED
+
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-313-shots")))
+CONTROLS = "#tasks/queue"
+ENERGY_LEAF = "#rules/machine"
+GAUGES = "#resources/machine"
+INIT = w4.GUARD.removesuffix("}") + """  window.localStorage.setItem("kvb-orchestrator.queue-tab", JSON.stringify("settings"));
+}"""
+UPPER = 78
+PANEL = """(async () => {@HELPERS@
+  if (!(await until(() => document.querySelector('#main [data-control="cap"] input'), 15000))) {
+    return {error: text(document.getElementById("main"))};
+  }
+  const lines = (node) => {
+    const style = getComputedStyle(node);
+    const line = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.4;
+    return Math.round(node.getBoundingClientRect().height / line);
+  };
+  const panel = document.querySelector("#main .mach-panel");
+  const box = panel.getBoundingClientRect();
+  const names = all("#main .mach-name").map((node) => ({name: text(node), lines: lines(node), wrap: getComputedStyle(node).whiteSpace}));
+  const outside = all("#main .mach-panel *").filter((node) => node.getBoundingClientRect().right > box.right + 1).map((node) => String(node.className));
+  const tips = all("#main .mach-control").map((node) => Boolean(node.getAttribute("data-tip") && node.getAttribute("aria-label")));
+  const bands = all("#main .mach-band").map((track) => [track.dataset.band, all(".mach-thumb", track).map((thumb) => [thumb.getAttribute("role"), thumb.getAttribute("aria-label")])]);
+  const save = document.querySelector("#main .mach-save");
+  const before = save.hidden;
+  const cap = document.querySelector('#main [data-control="cap"] input[type="range"]');
+  cap.value = String(Number(cap.value) - 1);
+  cap.dispatchEvent(new Event("input", {bubbles: true}));
+  await sleep(200);
+  const after = save.hidden;
+  cap.value = String(Number(cap.value) + 1);
+  cap.dispatchEvent(new Event("input", {bubbles: true}));
+  await sleep(200);
+  return {names, outside, tips, bands, before, after, back: save.hidden, gauges: all("#main .mach-gauge").length,
+    controls: all("#main .mach-controls > [data-control]").map((node) => node.dataset.control), wide: document.documentElement.scrollWidth > innerWidth + 1};
+})()"""
+ENERGY = """(async () => {@HELPERS@
+  const epp = await until(() => document.querySelector('#main [data-control="epp"] select'), 15000);
+  if (!epp) {
+    return {error: text(document.getElementById("main"))};
+  }
+  return {controls: all("#main .mach-controls > [data-control]").map((node) => node.dataset.control), steering: all('#main [role="slider"], #main input[type="range"], #main input[type="checkbox"]').length,
+    disabled: epp.disabled, tip: epp.getAttribute("data-tip")};
+})()"""
+SHOWS = """(async () => {@HELPERS@@DESIGN@
+  const reading = () => document.querySelector('#main .mach-gauge[data-gauge="temp"] .mach-value');
+  if (!(await until(() => reading() && text(reading()) !== "–", 15000))) {
+    return {error: text(document.getElementById("main"))};
+  }
+  await sleep(300);
+  const temp = document.querySelector('#main .mach-gauge[data-gauge="temp"]');
+  const steering = all('#main input:not([type="hidden"]), #main select, #main textarea, #main [role="slider"], #main .mach-save, #page-tools .mach-save').map((node) => node.tagName.toLowerCase());
+  const link = document.querySelector("#page-tools .mach-steer, #main .mach-steer");
+  const found = {hot: temp.classList.contains("is-hot"), capShown: !temp.querySelector(".mach-cap").hidden, gauges: all("#main .mach-gauge").map((node) => node.dataset.gauge), steering,
+    link: link ? [link.getAttribute("href"), link.getAttribute("aria-label")] : null, steers: designFindings().filter((finding) => finding.rule === "steers"),
+    wide: document.documentElement.scrollWidth > innerWidth + 1};
+  if (!link) {
+    return found;
+  }
+  link.click();
+  found.followed = Boolean(await until(() => location.hash === "@CONTROLS@" && document.querySelector('#main [data-control="cap"] input'), 8000));
+  location.hash = "@GAUGES@";
+  await until(() => reading() && text(reading()) !== "–", 8000);
+  return found;
+})()"""
+LIMITS = {
+    "cpu": {"lower": 70, "upper": 80, "stop": 95, "mayday": 99}, "ram": {"lower": 75, "upper": 82, "stop": 94, "mayday": 97},
+    "swap": {"lower": 20, "upper": 60, "stop": 90, "mayday": 97}, "disk": {"lower": 70, "upper": 85, "stop": 95, "mayday": 98},
+    "psi": {"lower": 1, "upper": 10, "stop": 30, "mayday": 60},
+}
+KIT = """
+  const capText = () => text(document.querySelector('#main [data-control="cap"] .mach-value'));
+  const bandText = () => text(document.querySelector('#main [data-control="cpu"] .mach-value'));
+  const thumb = (edge) => document.querySelector(`#main [data-control="cpu"] .mach-thumb.${edge}`);
+  const ready = () => until(() => document.querySelector('#main [data-control="cap"] input') && bandText() !== "–" && thumb("upper").getAttribute("aria-disabled") === "false", 15000);
+  const slide = async (input, value) => {
+    input.value = String(value);
+    input.dispatchEvent(new Event("input", {bubbles: true}));
+    await sleep(150);
+  };
+"""
+COORDS = """(async () => {@HELPERS@@KIT@
+  if (!(await ready())) {
+    return {error: text(document.getElementById("main"))};
+  }
+  const track = document.querySelector('#main [data-control="cpu"] .mach-band').getBoundingClientRect();
+  const grip = thumb("upper").getBoundingClientRect();
+  return {from: [Math.round(grip.left + grip.width / 2), Math.round(grip.top + grip.height / 2)], to: [Math.round(track.left + track.width * @UPPER@ / 100), Math.round(grip.top + grip.height / 2)], band: bandText()};
+})()"""
+SAVE = """(async () => {@HELPERS@@KIT@
+  const posts = [];
+  const send = window.fetch.bind(window);
+  window.fetch = (path, init) => {
+    if (String(path).startsWith("/api/machine") && init && init.method === "POST") {
+      posts.push([String(path), JSON.parse(init.body).proof === undefined ? "sign" : JSON.parse(init.body).proof === null ? "unsigned" : "signed"]);
+    }
+    return send(path, init);
+  };
+  const asked = [];
+  const credentials = navigator.credentials.get.bind(navigator.credentials);
+  navigator.credentials.get = (options) => {
+    asked.push(1);
+    return credentials(options);
+  };
+  if (!(await ready())) {
+    return {error: text(document.getElementById("main"))};
+  }
+  const save = document.querySelector("#main .mach-save");
+  const dragged = {band: bandText(), staged: !save.hidden, upper: thumb("upper").getAttribute("aria-valuenow"), lower: thumb("lower").getAttribute("aria-valuenow"), focused: document.activeElement === thumb("upper")};
+  await slide(document.querySelector('#main [data-control="cap"] input'), 80);
+  save.click();
+  const after = await until(() => posts.length === 2 && document.querySelector("#main .mach-save").hidden, 15000);
+  await sleep(300);
+  return {dragged, asked: asked.length, after: Boolean(after), posts};
+})()"""
+HOLD = """(async () => {@HELPERS@@KIT@
+  let polls = 0;
+  const send = window.fetch.bind(window);
+  window.fetch = (path, init) => {
+    const answer = send(path, init);
+    if (String(path).startsWith("/api/machine") && !(init && init.method === "POST")) {
+      answer.then(() => { polls += 1; });
+    }
+    return answer;
+  };
+  if (!(await ready())) {
+    return {error: text(document.getElementById("main"))};
+  }
+  await slide(document.querySelector('#main [data-control="cap"] input'), 80);
+  thumb("upper").focus();
+  thumb("upper").dispatchEvent(new KeyboardEvent("keydown", {key: "ArrowDown", bubbles: true, cancelable: true}));
+  await sleep(150);
+  const staged = polls;
+  const polled = await until(() => polls > staged, 20000);
+  await sleep(300);
+  return {polled: Boolean(polled), cap: capText(), band: bandText(), slider: document.querySelector('#main [data-control="cap"] input').value, save: document.querySelector("#main .mach-save").hidden};
+})()"""
+RELOAD = """(async () => {@HELPERS@@KIT@
+  if (!(await until(() => document.querySelector('#main [data-control="cap"] input') && capText() === "80 °C", 15000))) {
+    return {error: text(document.getElementById("main"))};
+  }
+  return {cap: capText(), band: bandText(), upper: thumb("upper").getAttribute("aria-valuenow"), slider: document.querySelector('#main [data-control="cap"] input').value, save: document.querySelector("#main .mach-save").hidden};
+})()"""
+
+
+def probe(source: str) -> str:
+    names = {"@HELPERS@": base.HELPERS, "@KIT@": KIT, "@DESIGN@": design.DESIGN, "@CONTROLS@": CONTROLS, "@GAUGES@": GAUGES, "@UPPER@": str(UPPER)}
+    for key, value in names.items():
+        source = source.replace(key, value)
+    return source
+
+
+@unittest.skipUnless(shutil.which(os.environ.get("CHROMIUM", "chromium")), "no Chromium")
+class TestMachinePanel(HubCase):
+    drive = base.OrchestratorE2ECase.drive
+    authenticator = base.OrchestratorE2ECase.authenticator
+    sample = w4.TestWorkbenchResources.sample
+
+    def setUp(self):
+        super().setUp()
+        OUT.mkdir(parents=True, exist_ok=True)
+        now = int(time.time())
+        self.start = now - now % 60 - w4.ROWS * 60
+        folder = self.kept / "resources"
+        folder.mkdir()
+        rows = [{**self.sample(index), "t": now - 60 * (w4.ROWS - index), "temp_c": 94.0, "throttle_pct": 58.0, "epp": "balance_performance",
+                 "epp_choices": ["default", "performance", "balance_performance", "balance_power", "power"]} for index in range(w4.ROWS)]
+        (folder / "samples.jsonl").write_text(self.jsonl(rows), encoding="utf-8")
+        (folder / "tokens.jsonl").write_text("", encoding="utf-8")
+        self.page_url = f"http://localhost:{self.port}/"
+
+    def step(self, width: int, height: int, name: str, source: str, place: str) -> dict:
+        """Args:
+            width: the viewport width in px.
+            height: the viewport height in px.
+            name: the step's name in the URL and the screenshot.
+            source: the probe.
+            place: the hash the step opens, CONTROLS or GAUGES.
+
+        Returns:
+            The driver step.
+        """
+        return {"width": width, "height": height, "url": f"{self.page_url}?{width}-{name}{place}", "wait": 1500, "probe": probe(source), "shot": str(OUT / f"chromium-{width}-{name}.png")}
+
+    def learned(self, script: Path, cap: int) -> None:
+        (script.parent / "learned.json").write_text(json.dumps({**LEARNED, "load_limits": {**LEARNED["load_limits"], "temp_cap_c": cap, "held_nice": 1}}), encoding="utf-8")
+        self.httpd.hub.queue_order.stale()
+
+    def test_controls_queue_fits_900_px_with_one_line_names_two_named_thumbs_per_band_and_save_only_after_a_change(self):
+        script = queue_kit.install(self, time.time())
+        self.learned(script, 85)
+        found = self.drive([self.step(900, 800, "machine", PANEL, CONTROLS)], None, init=INIT)["results"][0]
+        self.assertNotIn("error", found, found)
+        self.assertEqual(found["controls"], ["cpu", "ram", "cap", "nice"])
+        self.assertTrue(found["names"])
+        self.assertEqual([entry for entry in found["names"] if entry["lines"] != 1 or entry["wrap"] != "nowrap"], [])
+        self.assertEqual(found["outside"], [])
+        self.assertTrue(all(found["tips"]))
+        self.assertEqual(found["bands"], [[metric, [["slider", f"{name} band {edge}"] for edge in ("lower", "upper")]] for metric, name in (("cpu", "CPU"), ("ram", "RAM"))])
+        self.assertEqual((found["before"], found["after"], found["back"]), (True, False, True))
+        self.assertEqual(found["gauges"], 0)
+        self.assertFalse(found["wide"])
+
+    def test_controls_machine_holds_the_energy_preference_alone_and_no_band_cap_or_nachrangig(self):
+        found = self.drive([self.step(900, 800, "energy", ENERGY, ENERGY_LEAF)], None, init=w4.GUARD)["results"][0]
+        self.assertNotIn("error", found, found)
+        self.assertEqual((found["controls"], found["steering"]), (["epp"], 0))
+        self.assertTrue(found["disabled"])
+        self.assertIn("not installed yet", found["tip"])
+
+    def test_resources_machine_shows_the_gauges_links_to_controls_queue_and_holds_no_control_at_both_widths(self):
+        script = queue_kit.install(self, time.time())
+        self.learned(script, 85)
+        steps = [self.step(width, height, f"shows-{width}", SHOWS, GAUGES) for width, height in design.WIDTHS]
+        results = self.drive(steps, None, init=INIT)["results"]
+        for (width, _), found in zip(design.WIDTHS, results, strict=True):
+            with self.subTest(width=width):
+                self.assertNotIn("error", found, found)
+                self.assertEqual((found["hot"], found["capShown"]), (True, True))
+                self.assertEqual(found["gauges"], ["temp", "throttle", "load", "clock", "throughput"])
+                self.assertEqual(found["steering"], [])
+                self.assertEqual(found["link"], [CONTROLS, "Controls › Queue"])
+                self.assertEqual(found["steers"], [])
+                self.assertTrue(found["followed"])
+                self.assertFalse(found["wide"])
+
+    def test_a_staged_band_and_cap_survive_the_next_poll(self):
+        script = queue_kit.install(self, time.time())
+        self.learned(script, 85)
+        self.write_council({"limits.json": LIMITS})
+        found = self.drive([self.step(1366, 900, "hold", HOLD, CONTROLS)], None, init=INIT)["results"][0]
+        self.assertNotIn("error", found, found)
+        self.assertEqual(found, {"polled": True, "cap": "80 °C", "band": "70–79 %", "slider": "80", "save": False})
+
+    def test_a_thumb_drag_and_a_cap_change_save_under_one_passkey_and_a_reload_shows_the_saved_values(self):
+        script = queue_kit.install(self, time.time())
+        self.learned(script, 85)
+        self.write_council({"limits.json": LIMITS})
+        coords = self.drive([self.step(1366, 900, "coords", COORDS, CONTROLS)], None, init=INIT)["results"][0]
+        self.assertNotIn("error", coords, coords)
+        self.assertEqual(coords["band"], "70–80 %")
+        save = {**self.step(1366, 900, "save", SAVE, CONTROLS), "wait": 3000, "drag": [coords["from"], coords["to"]]}
+        found = self.drive([save], self.authenticator(), init=INIT)["results"][0]
+        self.assertNotIn("error", found, found)
+        self.assertEqual(found["dragged"], {"band": f"70–{UPPER} %", "staged": True, "upper": str(UPPER), "lower": "70", "focused": True}, found)
+        self.assertEqual((found["asked"], found["after"]), (1, True), found)
+        self.assertEqual(found["posts"], [["/api/machine/sign", "sign"], ["/api/machine", "signed"]])
+        jobs = queue_kit.queue_jobs(self)
+        self.assertEqual([job["argv"] for job in jobs], [["config", "set", "load_limits.temp_cap_c", "80"]])
+        self.assertIsNotNone(jobs[0]["proof"])
+        self.assertEqual(json.loads((self.council / "limits.json").read_text(encoding="utf-8"))["cpu"], {**LIMITS["cpu"], "upper": UPPER})
+        self.learned(script, 80)
+        shown = self.drive([self.step(1366, 900, "reload", RELOAD, CONTROLS)], None, init=INIT)["results"][0]
+        self.assertNotIn("error", shown, shown)
+        self.assertEqual(shown, {"cap": "80 °C", "band": f"70–{UPPER} %", "upper": str(UPPER), "slider": "80", "save": True})
+
+
+if __name__ == "__main__":
+    unittest.main()

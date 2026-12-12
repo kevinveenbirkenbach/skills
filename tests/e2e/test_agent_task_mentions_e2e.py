@@ -1,5 +1,3 @@
-"""Requirement 108 in Chromium: @ and # in the radio composer pick, send as ids and read back as mentions the pointer opens."""
-
 from __future__ import annotations
 
 import json
@@ -118,7 +116,7 @@ class TestAgentTaskMentions(base.OrchestratorE2ECase):
     def test_chromium_picks_an_agent_and_a_task_sends_their_ids_and_hovers_them_in_the_stream(self):
         local = f"http://localhost:{self.port}/"
         steps = [
-            {"width": 1366, "height": 768, "url": f"{local}#stream/radio", "wait": 1500, "probe": probe(COMPOSE), "shot": self.shot("1366-mentions-composer")},
+            {"width": 1366, "height": 768, "url": f"{local}#radio", "wait": 1500, "probe": probe(COMPOSE), "shot": self.shot("1366-mentions-composer")},
             {"width": 1366, "height": 768, "url": f"{local}#stream", "wait": 1500, "probe": probe(HOVER), "shot": self.shot("1366-mentions-hover")},
         ]
         data = self.drive(steps, self.authenticator())

@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -15,7 +16,7 @@ import hub_e2e_kit as base
 from hub_case import HubCase
 from hub_support import iso
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-079-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-079-shots")))
 WORKTREE = "/repo/.worktrees/feature/links"
 FILE = "src/my app#1.py"
 ACTIONS = "click opens in VS Code, right-click copies the path"
@@ -94,7 +95,6 @@ class TestPathLinks(HubCase):
         self.assertEqual(data["errors"], [])
         self.check(data)
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_links_chips_and_diff_heads_and_copies_on_right_click_at_three_widths(self):
         data = self.drive(self.steps("firefox"), None, "bidi.mjs", os.environ.get("FIREFOX", "firefox"))
         (OUT / "firefox-links.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

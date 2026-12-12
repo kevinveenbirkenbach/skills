@@ -1,5 +1,3 @@
-"""Exercise requirement 074 in Chromium: the board's running marks, the Running chip, at three widths; the border and glow follow 090's state colour."""
-
 from __future__ import annotations
 
 import json
@@ -7,6 +5,7 @@ import os
 import re
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -18,7 +17,7 @@ import hub_e2e_kit as base
 from hub_case import HubCase
 from hub_support import iso
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/board-running-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "board-running-shots")))
 CALM = [{"name": "prefers-reduced-motion", "value": "reduce"}]
 MARKED = ["queue/q-1", "work/alpha", "work/bravo", "work/delta"]
 UNMARKED = ["work/charlie", "work/echo"]
@@ -61,27 +60,34 @@ READ = """
       wide: document.documentElement.scrollWidth > window.innerWidth + 1,
     };
   };
+  const readLanes = async () => {
+    const pages = await boardPages(read);
+    const merged = (key) => Object.assign({}, ...pages.map((page) => page[key]));
+    const marks = merged("marks");
+    const sum = (key) => pages.reduce((total, page) => total + page[key], 0);
+    return {...pages[0], cards: Object.keys(marks).sort(), marks, borders: merged("borders"), glow: merged("glow"), spill: sum("spill"), unlabelled: sum("unlabelled"), wide: pages.some((page) => page.wide)};
+  };
 """
 BOARD = """(async () => {@HELPERS@@READ@
-  if (!(await until(() => card("work/delta") && card("work/delta").querySelector(".kanban-mark") && toggle(), 10000))) {
+  if (!(await untilPaged(() => card("work/delta") && card("work/delta").querySelector(".kanban-mark") && toggle(), 10000))) {
     return {error: text(document.getElementById("main"))};
   }
   await sleep(400);
   card("work/delta").scrollIntoView({block: "center"});
-  return read();
+  return readLanes();
 })()"""
 FILTER = """(async () => {@HELPERS@@READ@
   await openTaskMenu("task-filter", "view");
   toggle().click();
-  if (!(await until(() => toggle().getAttribute("aria-pressed") === "true" && all("#main .kanban-card").length === @MARKED@, 4000))) {
-    return {error: `still ${all("#main .kanban-card").length} cards`};
+  if (!(await untilAsync(async () => toggle().getAttribute("aria-pressed") === "true" && (await boardTasks()).length === @MARKED@, 6000))) {
+    return {error: `still ${(await boardTasks()).length} cards`};
   }
   await sleep(2500);
-  const only = read();
+  const only = await readLanes();
   await openTaskMenu("task-filter", "view");
   toggle().click();
-  await until(() => toggle().getAttribute("aria-pressed") === "false" && all("#main .kanban-card").length > @MARKED@, 4000);
-  return {only, back: read()};
+  await untilAsync(async () => toggle().getAttribute("aria-pressed") === "false" && (await boardTasks()).length > @MARKED@, 6000);
+  return {only, back: await readLanes()};
 })()"""
 
 
@@ -126,7 +132,8 @@ class TestBoardRunning(HubCase):
         self.httpd.hub.agent_sessions.write_text(json.dumps({"written": now, "sessions": sessions}), encoding="utf-8")
         job = self.httpd.hub.jobs.add({"task": "work/delta", "command": "make deploy-hub\nsecond line", "directory": "/", "sha256": "", "status": "running", "proof": None, "head": "",
                                        "code": None, "output": "", "created_ts": now, "started": now - 45, "finished": None, "dismissed": False})
-        self.httpd.hub.runner_marker.write_text(json.dumps({"pid": os.getpid(), "job": job["id"], "task": "work/delta", "started": now - 45}), encoding="utf-8")
+        self.httpd.hub.runner_markers.mkdir(exist_ok=True)
+        (self.httpd.hub.runner_markers / f"{job['id']}.json").write_text(json.dumps({"pid": os.getpid(), "job": job["id"], "task": "work/delta", "started": now - 45}), encoding="utf-8")
 
     def steps(self) -> list[dict]:
         local = f"http://localhost:{self.port}/"

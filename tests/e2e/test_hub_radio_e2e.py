@@ -151,14 +151,12 @@ class TestHubRadio(base.OrchestratorE2ECase):
     def test_chromium_plays_a_saved_station(self):
         self.check_radio("chromium", "cdp.mjs", os.environ.get("CHROMIUM", "chromium"))
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_plays_a_saved_station(self):
         self.check_radio("firefox", "bidi.mjs", os.environ.get("FIREFOX", "firefox"))
 
     def test_chromium_plays_deutschlandfunk_through_its_redirect(self):
         self.check_radio("chromium", "cdp.mjs", os.environ.get("CHROMIUM", "chromium"), redirected=True)
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_plays_deutschlandfunk_through_its_redirect(self):
         self.check_radio("firefox", "bidi.mjs", os.environ.get("FIREFOX", "firefox"), redirected=True)
 
@@ -189,7 +187,7 @@ class TestHubRadio(base.OrchestratorE2ECase):
     def test_chromium_shows_who_speaks_while_a_message_is_read(self):
         self.speaks(("e2e-cue-1", "e2e-cue-2"))
         steps = [
-            {"width": 1366, "height": 768, "url": f"{self.base}#stream/radio", "wait": 900, "probe": SPEAK.replace("@CUE@", "e2e-cue-1"), "shot": self.shot("1366-radio-speaking"), "gesture": True},
+            {"width": 1366, "height": 768, "url": f"{self.base}#radio", "wait": 900, "probe": SPEAK.replace("@CUE@", "e2e-cue-1"), "shot": self.shot("1366-radio-speaking"), "gesture": True},
             {"width": 1366, "height": 768, "url": None, "wait": 0, "probe": SPEAK_GRAPH, "shot": self.shot("1366-agents-speaking")},
             {"width": 1366, "height": 768, "url": None, "wait": 0, "probe": SPEAK_END, "shot": None},
             {"width": 390, "height": 844, "url": None, "wait": 0, "probe": SPEAK.replace("@CUE@", "e2e-cue-2"), "shot": self.shot("390-radio-speaking-reduced-motion"), "gesture": True, "media": [{"name": "prefers-reduced-motion", "value": "reduce"}]},
@@ -203,11 +201,10 @@ class TestHubRadio(base.OrchestratorE2ECase):
         self.assertEqual((calm["who"], calm["line"], calm["ring"]), ("Stage speaking", "Disk almost full (e2e-cue-2)", "none"), calm)
         self.assertEqual(calm["faces"]["speaking"], [True, "none"], calm)
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_shows_who_speaks_and_moves_only_the_speakers_mouth(self):
         self.speaks(("e2e-cue-1",))
         steps = [
-            {"width": 1366, "height": 768, "url": f"{self.base}#stream/radio", "wait": 900, "probe": SPEAK.replace("@CUE@", "e2e-cue-1"), "shot": str(OUT / "firefox-1366-radio-speaking.png"), "gesture": True},
+            {"width": 1366, "height": 768, "url": f"{self.base}#radio", "wait": 900, "probe": SPEAK.replace("@CUE@", "e2e-cue-1"), "shot": str(OUT / "firefox-1366-radio-speaking.png"), "gesture": True},
             {"width": 1366, "height": 768, "url": None, "wait": 0, "probe": SPEAK_GRAPH, "shot": str(OUT / "firefox-1366-agents-speaking.png")},
         ]
         data = self.drive(steps, None, "bidi.mjs", os.environ.get("FIREFOX", "firefox"))
@@ -228,9 +225,9 @@ class TestHubRadio(base.OrchestratorE2ECase):
     def test_chromium_ptt_hold_sends_one_signed_voice_call_a_click_sends_the_text_and_sliding_off_or_esc_sends_nothing(self):
         local = f"http://localhost:{self.port}/"
         steps = [
-            {"width": 1366, "height": 768, "url": f"{local}#agents/orbit", "wait": 1200, "probe": PTT_HOLD.replace("@TO@", "Stage"), "shot": self.shot("1366-radio-spot-ptt-hold"), "gesture": True},
-            {"width": 1366, "height": 768, "url": None, "wait": 0, "probe": PTT_CLICK, "shot": self.shot("1366-radio-spot-ptt-click"), "gesture": True},
-            {"width": 1366, "height": 768, "url": None, "wait": 0, "probe": PTT_CANCEL, "shot": self.shot("1366-radio-spot-ptt-cancel"), "gesture": True},
+            {"width": 1366, "height": 768, "url": f"{local}#agents/orbit", "wait": 1200, "probe": PTT_HOLD.replace("@TO@", "Stage"), "shot": self.shot("1366-radio-tab-ptt-hold"), "gesture": True},
+            {"width": 1366, "height": 768, "url": None, "wait": 0, "probe": PTT_CLICK, "shot": self.shot("1366-radio-tab-ptt-click"), "gesture": True},
+            {"width": 1366, "height": 768, "url": None, "wait": 0, "probe": PTT_CANCEL, "shot": self.shot("1366-radio-tab-ptt-cancel"), "gesture": True},
         ]
         data = self.drive(steps, self.authenticator())
         (OUT / "chromium-composer-ptt.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
@@ -262,7 +259,7 @@ class TestHubRadio(base.OrchestratorE2ECase):
 
     def test_chromium_clears_the_mayday_from_the_radio_spot_only_after_confirmation_and_passkey_at_three_widths(self):
         local = f"http://localhost:{self.port}/"
-        steps = [{"width": width, "height": height, "url": f"{local}?{width}#agents/orbit", "wait": 1200, "probe": CLEAR_MAYDAY, "shot": self.shot(f"{width}-radio-spot-mayday-cleared")} for width, height in WIDTHS]
+        steps = [{"width": width, "height": height, "url": f"{local}?{width}#agents/orbit", "wait": 1200, "probe": CLEAR_MAYDAY, "shot": self.shot(f"{width}-radio-tab-mayday-cleared")} for width, height in WIDTHS]
         data = self.drive(steps, self.authenticator())
         (OUT / "chromium-mayday.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual(data["errors"], [])
@@ -285,12 +282,12 @@ class TestHubRadio(base.OrchestratorE2ECase):
             squelch, radio_bell, post = values[width]
             bells = BELL_SAVE.replace("@SQUELCH@", squelch).replace("@RADIO@", radio_bell).replace("@POST@", post)
             steps += [
-                {"width": width, "height": height, "url": f"{local}?{width}#agents/orbit", "wait": 1200, "probe": SPOT_SEND.replace("@TEXT@", f"spot {width}"), "shot": self.shot(f"{width}-radio-spot-sent")},
+                {"width": width, "height": height, "url": f"{local}?{width}#agents/orbit", "wait": 1200, "probe": SPOT_SEND.replace("@TEXT@", f"spot {width}"), "shot": self.shot(f"{width}-radio-tab-sent")},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": bells, "shot": None},
-                {"width": width, "height": height, "url": f"{local}?{width}-reloaded#agents/orbit", "wait": 1200, "probe": BELL_READ, "shot": self.shot(f"{width}-radio-spot-bells")},
+                {"width": width, "height": height, "url": f"{local}?{width}-reloaded#agents/orbit", "wait": 1200, "probe": BELL_READ, "shot": self.shot(f"{width}-radio-tab-bells")},
             ]
         data = self.drive(steps, self.authenticator())
-        (OUT / "chromium-radio-spot.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
+        (OUT / "chromium-radio-tab.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual(data["errors"], [])
         labels = dict(zip(CHOICE_CHANNELS, ["Post", "Call", "Newsletter", "Broadcast", "Pan-Pan", "Sécurité", "Mayday"], strict=True))
         jumps, walked = data["results"][: len(WIDTHS)], data["results"][len(WIDTHS) :]
@@ -303,11 +300,11 @@ class TestHubRadio(base.OrchestratorE2ECase):
             with self.subTest(width=width):
                 for probe in (sent, saved, read):
                     self.assertNotIn("error", probe)
-                self.assertEqual((sent["closed"], sent["open"]), ([True, "false"], [False, "true", True]))
+                self.assertEqual((sent["closed"][0], sent["closed"][1] in (None, "false"), sent["open"]), (False, True, [True, "page", "#radio"]))
                 self.assertEqual(sent["inline"], ["static", True, True])
-                self.assertEqual((sent["toolbar"], sent["channels"], sent["record"]), (["Priority", "Day/Night", "Status"], SPEAK_CHANNELS, []))
+                self.assertEqual((sent["toolbar"], sent["channels"], sent["record"]), (["Device"], SPEAK_CHANNELS, []))
                 self.assertEqual((sent["heads"], sent["send"], sent["mayday"]), (0, SEND_GROUP, PRESSED))
-                self.assertEqual((sent["tall"], sent["wide"]), (width == 390, False))
+                self.assertEqual((sent["tall"], sent["wide"]), (False, False))
                 self.assertEqual([run["cls"] for run in sent["runs"]], SPEAK_CHANNELS)
                 for run in sent["runs"]:
                     direct = run["cls"] in ("post", "call")
@@ -317,9 +314,9 @@ class TestHubRadio(base.OrchestratorE2ECase):
                 self.assertEqual(saved["tones"], ["MAYDAY / PAN-PAN", "Reviews, asks, decisions", "Post and calls to you", "All radio", "Squelch", "speak while CPU < 50 %"])
                 self.assertEqual(saved["bells"], ["MAYDAY / PAN-PAN tone", "Reviews, asks, decisions tone", "Post and calls to you tone", "All radio tone"])
                 self.assertEqual((saved["kept"], saved["after"]), ([float(squelch), radio_bell != "off", post == "speak"], [radio_bell, post]))
-                self.assertEqual(saved["general"], {"sections": ["Ambience", "Location", "Appearance", "Music", "Undo window", "Claude dialogs", "Code review", "Passkey"], "radio": 0})
-                self.assertEqual((saved["tall"], saved["wide"]), (width == 390, False))
-                self.assertEqual(read, {"squelch": float(squelch), "radio": radio_bell, "post": post, "tall": width == 390, "wide": False})
+                self.assertEqual(saved["general"], {"sections": ["Ambience", "Passkey", "Agent mode"], "radio": 0})
+                self.assertEqual((saved["tall"], saved["wide"]), (False, False))
+                self.assertEqual(read, {"squelch": float(squelch), "radio": radio_bell, "post": post, "tall": False, "wide": False})
         heads = {"post": ["post", "--to", "Stage"], "call": ["send", "call", "--to", "Stage"], "newsletter": ["post"]}
         radio = [args for script, args in self.scripts.calls if script == skill_scripts.RADIO]
         sends = [(width, cls) for width, _ in WIDTHS for cls in SPEAK_CHANNELS]
@@ -329,20 +326,19 @@ class TestHubRadio(base.OrchestratorE2ECase):
                 self.assertTrue(args[-1].endswith(f"] spot {width} {cls}"), args)
         self.assertEqual(self.httpd.hub.settings.get()["speech"], {"threshold": 50})
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_opens_the_radio_spot_on_every_tab_and_asks_the_passkey_for_every_class_and_cancel_mayday_sending_nothing_unsigned_at_three_widths(self):
         self.pin()
         local = f"http://localhost:{self.port}/"
         steps = []
         for width, height in WIDTHS:
-            shot = str(OUT / f"firefox-{width}-radio-spot")
+            shot = str(OUT / f"firefox-{width}-radio-tab")
             steps += [
                 {"width": width, "height": height, "url": f"{local}?{width}-jump#stream/radio", "wait": 1200, "probe": RADIO_JUMP, "shot": f"{shot}-every-tab.png"},
                 {"width": width, "height": height, "url": f"{local}?{width}#agents/orbit", "wait": 1200, "probe": SPOT_SEND.replace("@TEXT@", f"spot {width}"), "shot": f"{shot}-unsigned.png"},
                 {"width": width, "height": height, "url": f"{local}?{width}-mayday#agents/orbit", "wait": 1200, "probe": CLEAR_MAYDAY, "shot": f"{shot}-mayday-kept.png"},
             ]
         data = self.drive(steps, None, "bidi.mjs", os.environ.get("FIREFOX", "firefox"), CANCELED)
-        (OUT / "firefox-radio-spot.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
+        (OUT / "firefox-radio-tab.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "(style-src-elem)" not in error and "/favicon.ico" not in error], [])
         labels = dict(zip(CHOICE_CHANNELS, ["Post", "Call", "Newsletter", "Broadcast", "Pan-Pan", "Sécurité", "Mayday"], strict=True))
         question = "Lift the radio silence of the active mayday?"
@@ -354,10 +350,10 @@ class TestHubRadio(base.OrchestratorE2ECase):
                 self.assertEqual(jump, JUMPED)
             with self.subTest(browser="firefox", width=width, part="every class unsigned"):
                 self.assertNotIn("error", sent, sent)
-                self.assertEqual((sent["closed"], sent["open"], sent["inline"]), ([True, "false"], [False, "true", True], ["static", True, True]))
-                self.assertEqual((sent["toolbar"], sent["channels"], sent["record"]), (["Priority", "Day/Night", "Status"], SPEAK_CHANNELS, []))
+                self.assertEqual((sent["closed"][0], sent["closed"][1] in (None, "false"), sent["open"], sent["inline"]), (False, True, [True, "page", "#radio"], ["static", True, True]))
+                self.assertEqual((sent["toolbar"], sent["channels"], sent["record"]), (["Device"], SPEAK_CHANNELS, []))
                 self.assertEqual((sent["heads"], sent["send"], sent["mayday"]), (0, SEND_GROUP, PRESSED))
-                self.assertEqual((sent["tall"], sent["wide"]), (width == 390, False))
+                self.assertEqual((sent["tall"], sent["wide"]), (False, False))
                 self.assertEqual([run["cls"] for run in sent["runs"]], SPEAK_CHANNELS)
                 for run in sent["runs"]:
                     direct = run["cls"] in ("post", "call")

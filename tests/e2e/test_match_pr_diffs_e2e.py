@@ -15,7 +15,7 @@ import hub_e2e_kit as base
 from hub_case import HubCase
 from kvb_orchestrator import prdiffs
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-135-pr-diffs-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-135-pr-diffs-shots")))
 PIN = "abcdef1234567890abcdef1234567890abcdef12"
 MOVED = "9f8e7d6c5b4a39281706f5e4d3c2b1a098765432"
 COMMAND = f"gh pr merge 44 --repo a/b --match-head-commit {PIN}"

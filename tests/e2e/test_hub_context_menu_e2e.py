@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -12,13 +13,15 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 
 import hub_e2e_kit as base
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-context-menu-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-context-menu-shots")))
 GAP = 8
-TASK = ["element", "Task work/feature", ["Open task", "Copy task id", "Pin to Home"]]
-TASKS_TAB = ["tasks", "Tasks", ["Tasks: List", "Tasks: Board", "Tasks: RASCI", "Tasks: Gantt", "Tasks: Burndown and burnup", "Tasks: Dependency graph", "Tasks: Repo × status", "Tasks: 3D"]]
-GENERAL_HEAD = [f"View: {tab}" for tab in base.TABS] + ["Radio …", "Cancel mayday", "Drain", "Suspend", "Resume", "Settings …"]
-GENERAL_TAIL = ["Look at the sky", "Toggle control room", "Enable notifications", "Keyboard shortcuts"]
-MOVES = ["Copy task id", "Pin to Home", "Copy task id", "Keyboard shortcuts", "Open task", "Keyboard shortcuts"]
+TASK_ITEMS = ["Open task", "Copy task id", "Pin to Home › Task work/feature"]
+TASK_LIST = ["element", "Task work/feature", [*TASK_ITEMS, "Pin to Home › Tasks: list"]]
+TASK_BOARD = ["element", "Task work/feature", [*TASK_ITEMS, "Pin to Home › Tasks: kanban"]]
+TASKS_TAB = ["tasks", "Tasks", [f"Tasks: {label}" for _, label in base.NAV_TASK_VIEWS]]
+GENERAL_HEAD = [f"View: {tab}" for tab in base.TABS] + ["Radio …", "Mute radio", "Cancel mayday", "Drain", "Suspend", "Resume", "Settings …"]
+GENERAL_TAIL = ["Toggle control room", "Enable notifications", "Keyboard shortcuts"]
+MOVES = ["Copy task id", "Pin to Home › Task work/feature", "Copy task id", "Keyboard shortcuts", "Open task", "Keyboard shortcuts"]
 MENU = base.UNLABELLED + """
   const shownMenu = () => document.querySelector(".ctx-menu:not([hidden])");
   const itemLabel = (node) => (node && node.closest('[role="menuitem"]') ? text(node.closest('[role="menuitem"]').querySelector(".ctx-label")) : null);
@@ -153,11 +156,17 @@ class TestHubContextMenu(base.OrchestratorE2ECase):
         else:
             self.assertTrue(bottom <= at[1] + 1 or top <= GAP + 1, (menu["box"], at))
 
-    def grouped(self, menu: dict) -> None:
-        self.assertEqual((menu["open"], menu["role"], menu["roles"], menu["unlabelled"], menu["wide"]), (True, "menu", ["menuitem"], [], False), menu)
-        self.assertEqual(menu["groups"][:2], [TASK, TASKS_TAB])
-        scope, title, general = menu["groups"][2]
-        self.assertEqual((scope, title, len(menu["groups"])), ("general", "General", 3))
+    def grouped(self, menu: dict, task: list) -> None:
+        """Args:
+            menu: the menuState of an open menu.
+            task: the element group the menu must open with.
+        """
+        self.assertEqual((menu["open"], menu["role"], menu["roles"], menu["unlabelled"], menu["wide"]), (True, "menu", ["menuitem", "menuitemradio"], [], False), menu)
+        self.assertEqual(menu["groups"][:2], [task, TASKS_TAB])
+        sky, title, looks = menu["groups"][2]
+        self.assertEqual((sky, title, bool(looks)), ("sky", "Sky", True))
+        scope, title, general = menu["groups"][3]
+        self.assertEqual((scope, title, len(menu["groups"])), ("general", "General", 4))
         self.assertEqual(general[: len(GENERAL_HEAD)], GENERAL_HEAD)
         self.assertEqual(general[-len(GENERAL_TAIL) :], GENERAL_TAIL)
         self.assertIn(general[len(GENERAL_HEAD)], ("Music on", "Music off"))
@@ -171,17 +180,17 @@ class TestHubContextMenu(base.OrchestratorE2ECase):
                 for result in (mouse, steer, keyed, ran, shifted):
                     self.assertNotIn("error", result, result)
                 self.assertTrue(mouse["prevented"], mouse)
-                self.grouped(mouse)
+                self.grouped(mouse, TASK_LIST)
                 self.placed(mouse, mouse["at"], (width, height))
                 self.assertEqual((steer["moves"], steer["closed"]), (MOVES, True), steer)
                 self.assertEqual(steer["shift"], {"passed": True, "open": False})
                 self.assertLessEqual({"View: Home", "Tasks: List", "Stage", "Priority …", "Keyboard shortcuts"}, set(steer["palette"]), steer["palette"])
                 self.assertTrue(steer["paletteClosed"])
                 self.assertTrue(keyed["prevented"], keyed)
-                self.grouped(keyed)
+                self.grouped(keyed, TASK_BOARD)
                 self.placed(keyed, keyed["at"], (width, height))
                 self.assertEqual(ran, {"first": "Open task", "closed": True, "sheet": True})
-                self.assertEqual(shifted, {"prevented": True, "element": TASK, "closed": True, "back": True, "help": False})
+                self.assertEqual(shifted, {"prevented": True, "element": TASK_BOARD, "closed": True, "back": True, "help": False})
 
     def run_browser(self, browser: str, driver: str, binary: str) -> None:
         data = self.drive(self.steps(browser), None, driver, binary)
@@ -192,7 +201,6 @@ class TestHubContextMenu(base.OrchestratorE2ECase):
     def test_chromium_right_click_and_menu_key_open_the_grouped_context_menu_and_run_an_item_at_three_widths(self):
         self.run_browser("chromium", "cdp.mjs", os.environ.get("CHROMIUM", "chromium"))
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_right_click_and_menu_key_open_the_grouped_context_menu_and_run_an_item_at_three_widths(self):
         self.run_browser("firefox", "bidi.mjs", os.environ.get("FIREFOX", "firefox"))
 

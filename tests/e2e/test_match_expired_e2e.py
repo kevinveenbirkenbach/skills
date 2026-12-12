@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -18,7 +19,7 @@ from hub_case import HubCase
 from hub_support import ASK, signing
 from kvb_orchestrator import batches, skill_scripts
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-096-expired-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-096-expired-shots")))
 AGO = 690
 GONE_MS = 300
 TIP = re.compile(r"^expired \d{2}:\d{2}, 12 minutes ago$")
@@ -66,7 +67,7 @@ FLOW = """(async () => {@HELPERS@
   await sleep(500);
   found.leaned = right.leaned;
   found.kept = front() === id;
-  found.tally = text(document.querySelector("#main .match-tally"));
+  found.tally = text(document.querySelector("#page-tools .match-tally"));
   found.wide = document.documentElement.scrollWidth > window.innerWidth + 1;
   if (@RELEASE@) {
     const left = await swipe(-0.45);
@@ -78,7 +79,7 @@ FLOW = """(async () => {@HELPERS@
     await sleep(400);
     found.sheetAfterSwipe = opened;
     found.dropRows = all("#main .match-decision").map((row) => [row.dataset.card, row.dataset.verdict, text(row.querySelector(".match-verdict")), Boolean(row.querySelector(".match-decision-feedback"))]);
-    key("s");
+    key("Backspace");
     found.undone = Boolean(await until(() => front() === id, 3000));
     key("a");
     const overview = await until(() => document.querySelector("#main .match-overview"), 4000);

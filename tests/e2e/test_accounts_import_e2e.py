@@ -106,7 +106,6 @@ class TestAccountsImport(HubCase):
         self.assertEqual(data["errors"], [])
         self.check(data, "chromium")
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_exports_and_imports_with_one_mapped_column_and_one_kept_conflict(self):
         data = self.drive(self.steps("firefox"), None, "bidi.mjs", os.environ.get("FIREFOX", "firefox"), init=w4.GUARD)
         (OUT / "firefox-accounts-import.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

@@ -1,5 +1,3 @@
-"""Exercise requirement 143 in a browser: row tints by remaining budget and the bold border of the active row, with a signed pin and unpin, at 1920 and 390."""
-
 from __future__ import annotations
 
 import datetime
@@ -7,6 +5,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -21,7 +20,7 @@ import test_workbench_w4_e2e as w4
 from hub_case import HubCase
 from kvb_orchestrator import accounts
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-143-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-143-shots")))
 USED = {"green@example.org": 100, "amber@example.org": 700, "none@example.org": 950}
 HOOKED = "amber@example.org"
 PROBE = """(async () => {@HELPERS@@READ@@KIT@

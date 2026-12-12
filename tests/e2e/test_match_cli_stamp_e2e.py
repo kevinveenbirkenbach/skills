@@ -15,11 +15,11 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 import hub_e2e_kit as base
 from hub_case import HubCase
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-154-cli-stamp-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-154-cli-stamp-shots")))
 WIDTHS = [(width, height) for width, height in base.WIDTHS if width in (1920, 390)]
 FLOW = """(async () => {@HELPERS@
   const card = () => document.querySelector("#main .match-card.front");
-  const tally = () => text(document.querySelector("#main .match-tally"));
+  const tally = () => text(document.querySelector("#page-tools .match-tally"));
   if (!(await until(card, 8000))) {
     return {error: text(document.getElementById("main"))};
   }
@@ -60,7 +60,7 @@ class TestMatchCliStamp(HubCase):
             with self.subTest(width=width):
                 self.assertNotIn("error", found, found)
                 looked = found["looked"]
-                self.assertEqual((looked["card"], looked["kind"], looked["note"], looked["greyed"]), ("operator:operator/pasted", "running", "in CLI", True), found)
+                self.assertEqual((looked["card"], looked["kind"], looked["note"], looked["greyed"]), ("operator:operator/pasted", "running", "in CLI · 10 min", True), found)
                 self.assertTrue(looked["stamp"].startswith("RUNNING"), found)
                 self.assertIn("Running in CLI for 10 min", looked["blocked"], found)
                 self.assertIn("grayscale", looked["body"], found)

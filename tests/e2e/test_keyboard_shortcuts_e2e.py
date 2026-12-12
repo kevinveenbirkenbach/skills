@@ -1,10 +1,9 @@
-"""Exercise requirement 107: the cheat sheet opens with ? and filters by typing, g then a letter opens a page, g m typed in a field only types, a tooltip and a menu entry name their key."""
-
 from __future__ import annotations
 
 import os
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -16,7 +15,7 @@ import hub_e2e_kit as base
 import test_workbench_w4_e2e as w4
 from hub_case import HubCase
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-107-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-107-shots")))
 KEYS = """(async () => {@HELPERS@
   const press = async (target, key, extra = {}) => {
     const event = new KeyboardEvent("keydown", {key, bubbles: true, cancelable: true, ...extra});
@@ -26,16 +25,16 @@ KEYS = """(async () => {@HELPERS@
   };
   const sheetOpen = () => !document.getElementById("sheet").hidden;
   const paletteOpen = () => !document.getElementById("palette").hidden;
-  if (!(await until(() => document.querySelector("#main .res-overview"), 15000))) {
+  if (!(await until(() => document.querySelector("#page-tools .res-overview"), 15000))) {
     return {error: text(document.getElementById("main"))};
   }
   if (document.activeElement && document.activeElement !== document.body) {
     document.activeElement.blur();
   }
   const tooltips = {
-    overview: document.querySelector("#main .res-overview").title.split(" · ").at(-1),
-    reload: document.querySelector('#main .toolbar button[aria-label="Reload"]').title.split(" · ").at(-1),
-    tab: document.getElementById("tab-resources").title,
+    overview: document.querySelector("#page-tools .res-overview").title.split(" · ").at(-1),
+    reload: document.querySelector('#page-tools .toolbar button[aria-label="Reload"]').title.split(" · ").at(-1),
+    tab: document.getElementById("tab-resources").getAttribute("data-tip"),
     palette: document.getElementById("palette-open").title,
   };
   const help = {prevented: await press(document.body, "?", {shiftKey: true})};
@@ -66,7 +65,7 @@ KEYS = """(async () => {@HELPERS@
   await press(document.body, "g");
   await press(document.body, "r");
   const toResources = location.hash;
-  await until(() => document.querySelector("#main .res-overview"), 8000);
+  await until(() => document.querySelector("#page-tools .res-overview"), 8000);
   const main = document.getElementById("main");
   main.dispatchEvent(new MouseEvent("contextmenu", {bubbles: true, cancelable: true, clientX: 200, clientY: 200}));
   await until(() => document.querySelector(".ctx-menu:not([hidden])"), 3000);
@@ -113,11 +112,11 @@ class TestKeyboardShortcuts(HubCase):
                 self.assertEqual(help["groups"][-2:], ["gestures", "marks"])
                 self.assertGreater(help["rows"], 60)
                 self.assertEqual(help["filtered"], [["general", ["G M"], ["Go to Tasks › Match"]]])
-                self.assertEqual(help["typed"], {"prevented": False, "hash": "#resources"})
+                self.assertEqual(help["typed"], {"prevented": False, "hash": "#resources/overview"})
                 self.assertEqual(found["toMatch"], "#tasks/match")
                 self.assertEqual(found["inField"], {"focused": True, "g": False, "m": False, "hash": "#tasks/match", "closed": True})
                 self.assertRegex(found["toTasks"], r"^#tasks(?:/(?:list|board|rasci|gantt|burn|3d))?$")
-                self.assertEqual(found["toResources"], "#resources")
+                self.assertEqual(found["toResources"], "#resources/overview")
                 self.assertEqual(found["menu"], {"key": "?", "last": True, "flush": True, "rightOfLabel": True})
                 self.assertFalse(found["wide"])
                 self.assertEqual(w4.quiet(found["violations"]), [])

@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -13,11 +14,11 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 import hub_e2e_kit as base
 import test_workbench_w4_e2e as w4
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/agents-controls-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "agents-controls-shots")))
 VIEWS = (*base.VIEWS, "hierarchy")
 READ = """
   const rect = (node) => node.getBoundingClientRect();
-  const card = () => document.querySelector("#main .graph > .box-head");
+  const card = () => document.querySelector("#page-tools > .box-head");
   const bar = () => card() && card().querySelector(':scope > [role="toolbar"]');
   const menuOf = (label) => all("details.menu", bar()).find((node) => name(node.querySelector("summary")) === label);
   const wide = () => document.documentElement.scrollWidth > innerWidth + 1;
@@ -33,9 +34,8 @@ ROW = """(async () => {@HELPERS@@READ@
     return {error: text(document.getElementById("main"))};
   }
   await sleep(300);
-  const graph = card().parentElement;
   const kids = [...card().children];
-  const switcher = card().querySelector(':scope > [aria-label="View"]');
+  const switcher = card().querySelector(':scope > [aria-label="Principals shown"]');
   const status = menuOf("Status");
   const edge = rect(card()).right - parseFloat(getComputedStyle(card()).paddingRight) - parseFloat(getComputedStyle(card()).borderRightWidth);
   const middle = (box) => (box.top + box.bottom) / 2;
@@ -48,13 +48,14 @@ ROW = """(async () => {@HELPERS@@READ@
     await toggle(menu, false);
   }
   return {
-    above: [...graph.children].slice(0, [...graph.children].indexOf(card())).filter((node) => node.matches('.toolbar, [role="toolbar"]')).length,
+    above: all('#main .graph > :is(.toolbar, [role="toolbar"], .box-head)').length,
     first: kids[0] === switcher,
+    flyout: flyoutViews("agents").map((node) => node.dataset.subView),
     last: kids[kids.length - 1] === bar(),
     controls: [...bar().children].map((node) => (node.matches("details") ? name(node.querySelector("summary")) : name(node))),
     gap: Math.round(edge - rect(status).right),
     row: Math.abs(middle(rect(bar())) - middle(rect(switcher))) < rect(switcher).height / 2,
-    below: rect(bar()).top >= rect(switcher).bottom - 1,
+    sideways: getComputedStyle(card()).overflowX,
     wide: wide(),
     menus,
     violations: window.e2eViolations || null,
@@ -111,10 +112,11 @@ class TestAgentsControls(base.OrchestratorE2ECase):
                     self.assertNotIn("error", row, row)
                     self.assertEqual((row["above"], row["first"], row["last"]), (0, True, True), row)
                     self.assertEqual(row["controls"], ["Priority", "Day/Night", "Status"])
+                    self.assertEqual(row["flyout"], list(VIEWS), row)
                     self.assertEqual(row["menus"], {label: {"open": True, "inside": True, "wide": False} for label in ("Day/Night", "Status")})
                     self.assertEqual((row["wide"], w4.quiet(row["violations"])), (False, []))
                     if width == 390:
-                        self.assertTrue(row["below"], row)
+                        self.assertEqual((row["row"], row["sideways"]), (True, "auto"), row)
                     else:
                         self.assertTrue(0 <= row["gap"] <= 16, row)
                     if width == 1920:

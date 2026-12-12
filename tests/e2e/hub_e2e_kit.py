@@ -5,6 +5,7 @@ import base64
 import json
 import math
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -17,17 +18,50 @@ from unittest import mock
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
+from firefox_kit import firefox_fault
 from hub_case import HubCase
 from hub_engines import wav_bytes
-from hub_support import ASK, iso
+from hub_support import ASK, NAV, PAGE, iso
+from kvb_orchestrator.register import AGENT_ORDER
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/orchestrator-phase4-shots"))
+
+def nav_table(name: str) -> list[list[str]]:
+    """Args:
+        name: a one-line JSON array constant of nav.js, such as TABS, VIEWS or TASK_VIEWS.
+
+    Returns:
+        Its [id, label] rows in the order the navigation draws them.
+    """
+    return json.loads(re.search(rf"const {name} = (\[.*?\]);\n", NAV.read_text(encoding="utf-8")).group(1))
+
+
+def land_orders(case: HubCase) -> None:
+    """Args:
+        case: a hub test whose FakeScripts stand in for rasci.py; from now on its `rasci.py agents order` run also
+            writes the order into the council the way rasci.py does, so the state the page loads right after shows it
+            signed.
+    """
+    run = case.scripts.run
+
+    def landing(script: str, args: list[str]) -> dict:
+        if args[:2] == ["agents", "order"]:
+            (case.council / AGENT_ORDER).write_text(json.dumps({"agents": args[2].split(",")}), encoding="utf-8")
+        return run(script, args)
+
+    case.scripts.run = landing
+
+
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "orchestrator-phase4-shots")))
 WIDTHS = ((1920, 1080), (1366, 768), (390, 844))
-VIEWS = ("orbit", "chord", "swimlane", "tree", "3d")
+SHIPPED = [{"path": "app.py", "status": "M", "mode": "100644", "additions": 1, "deletions": 0, "patch": "@@ -1 +1,2 @@\n x = 1\n+y = 2\n", "note": ""}]
+NAV_TABS = nav_table("TABS")
+NAV_VIEWS = nav_table("VIEWS")
+NAV_TASK_VIEWS = nav_table("TASK_VIEWS")
+VIEWS = tuple(view for view, _ in NAV_VIEWS)
 TASK_VIEWS = ("list", "board", "rasci", "gantt", "burn", "3d")
-SCREENS = ["home", "stream", "tasks/operator", "tasks/match", "stream/rules", *(f"{tab}/{view}" for tab in ("agents", "artifacts") for view in VIEWS), "agents/hierarchy", *(f"tasks/{view}" for view in TASK_VIEWS), "resources"]
-SUBS = ["Controls"]
-TABS = ["Home", "Stream", "Agents", "Artifacts", "Tasks", "Resources"]
+SCREENS = ["home", "stream", "tasks/operator", "tasks/match", "rules", "radio", *(f"{tab}/{view}" for tab in ("agents", "artifacts") for view in VIEWS), "agents/hierarchy", *(f"tasks/{view}" for view in TASK_VIEWS), "resources"]
+SUBS: list[str] = []
+TABS = [label for _, label in NAV_TABS]
 HELPERS = """
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const until = async (check, ms) => {
@@ -42,6 +76,100 @@ HELPERS = """
     return null;
   };
   const all = (selector, root) => [...(root || document).querySelectorAll(selector)];
+  const untilPaged = async (check, ms) => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      const found = check();
+      if (found) {
+        return found;
+      }
+      const turns = all('#main .leaf-pager .leaf-pager-turn:not(:disabled)');
+      const next = turns.find((node) => node.getAttribute("aria-label") === "Next page");
+      const back = all('#main .leaf-pager .leaf-pager-turn[aria-label="Previous page"]:not(:disabled)');
+      (next || back[0] || {click: () => null}).click();
+      if (!next) {
+        for (let left = 50; left > 0 && all('#main .leaf-pager .leaf-pager-turn[aria-label="Previous page"]:not(:disabled)').length; left -= 1) {
+          all('#main .leaf-pager .leaf-pager-turn[aria-label="Previous page"]:not(:disabled)')[0].click();
+        }
+      }
+      await sleep(200);
+    }
+    return null;
+  };
+  const pagedAll = async (read) => {
+    const found = new Map();
+    const take = () => read().forEach((item) => found.set(JSON.stringify(item), item));
+    const turn = (key, label) => document.querySelector(`#main .leaf-pager[data-pager="${CSS.escape(key)}"] .leaf-pager-turn[aria-label="${label}"]:not(:disabled)`);
+    const keys = () => new Set(all("#main .leaf-pager[data-pager]").map((node) => node.dataset.pager));
+    const rewind = async (key) => {
+      for (let left = 50; left > 0 && turn(key, "Previous page"); left -= 1) {
+        turn(key, "Previous page").click();
+        await sleep(60);
+      }
+    };
+    for (const key of keys()) {
+      await rewind(key);
+    }
+    take();
+    for (const key of keys()) {
+      for (let left = 50; left > 0 && turn(key, "Next page"); left -= 1) {
+        turn(key, "Next page").click();
+        await sleep(120);
+        take();
+      }
+      await rewind(key);
+    }
+    return [...found.values()];
+  };
+  const untilAsync = async (check, ms) => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      const found = await check();
+      if (found) {
+        return found;
+      }
+      await sleep(200);
+    }
+    return null;
+  };
+  const boardTurn = (prefix, label) => document.querySelector(`#main .leaf-pager[data-pager^="${prefix}"] .leaf-pager-turn[aria-label="${label}"]:not(:disabled)`);
+  const laneTurn = (label) => boardTurn("board-lanes:", label);
+  const boardPages = async (read) => {
+    const rewind = async (prefix) => {
+      for (let left = 30; left > 0 && boardTurn(prefix, "Previous page"); left -= 1) {
+        boardTurn(prefix, "Previous page").click();
+        await sleep(80);
+      }
+    };
+    const cellKeys = () => all('#main .leaf-pager[data-pager^="board:"]').map((node) => node.dataset.pager);
+    const cells = async () => {
+      const back = cellKeys().filter((key) => boardTurn(key, "Previous page"));
+      for (const key of back) {
+        await rewind(key);
+      }
+      await sleep(back.length ? 400 : 0);
+      const reads = [read()];
+      for (const key of cellKeys()) {
+        for (let left = 30; left > 0 && boardTurn(key, "Next page"); left -= 1) {
+          boardTurn(key, "Next page").click();
+          await sleep(400);
+          reads.push(read());
+        }
+        await rewind(key);
+      }
+      return reads;
+    };
+    await rewind("board-lanes:");
+    const pages = await cells();
+    for (let left = 30; left > 0 && laneTurn("Next page"); left -= 1) {
+      laneTurn("Next page").click();
+      await sleep(400);
+      pages.push(...(await cells()));
+    }
+    await rewind("board-lanes:");
+    return pages;
+  };
+  const boardTasks = async () => [...new Set((await boardPages(() => all("#main .kanban-card").map((node) => node.dataset.task))).flat())].sort();
   const text = (node) => (node ? node.textContent.trim() : null);
   const name = (node) => (node ? node.getAttribute("aria-label") || text(node) : null);
   const streamShowsAll = async () => {
@@ -120,12 +248,58 @@ HELPERS = """
         return false;
       }
       const route = Nav.route(location.hash);
-      const view = route.view ? Nav.viewsOf(route.screen).find(([id]) => id === route.view)[1] : null;
-      const pressed = name(document.querySelector('#main [aria-label="View"] button[aria-pressed="true"]'));
-      return document.getElementById("main").getAttribute("aria-labelledby") === `tab-${route.screen}` && (!view || pressed === view);
+      const leaf = `${route.screen}/${route.view}`;
+      const panels = [leaf, ...(typeof Panels === "object" ? Panels.registered().filter((entry) => entry.kind === Panels.PANEL && entry.origin === `#${leaf}`).map((entry) => entry.id) : [])];
+      const view = !route.view || Boolean(document.querySelector(route.screen === "rules" ? `#controls-${route.view.split("/").join("-")}:not([hidden])` : leaf === "resources/overview" ? "#main .res-panels" : panels.map((id) => `#main [data-panel="${id}"]`).join(", ")));
+      return document.getElementById("main").getAttribute("aria-labelledby") === `tab-${route.screen}` && view;
     }, ms);
     await sleep(0);
     return Boolean(shown);
+  };
+  const controlsTab = async (id) => {
+    const leaf = await until(() => typeof Nav === "object" && Nav.leafOf("rules", id), 8000);
+    const parts = leaf ? leaf.split("/") : [];
+    for (let depth = 1; depth <= parts.length; depth += 1) {
+      const button = await until(() => document.getElementById(`sub-rules-${parts.slice(0, depth).join("-")}`), 8000);
+      if (!button) {
+        return null;
+      }
+      button.click();
+      await sleep(depth < parts.length ? 50 : 0);
+    }
+    return leaf ? until(() => document.querySelector(`#controls-${parts.join("-")}:not([hidden])`), 8000) : null;
+  };
+  const QUEUE_PAGE = "#main .tasks-body > .queue-tab";
+  const queuePage = async () => {
+    if (location.hash !== "#tasks/queue") {
+      location.hash = "#tasks/queue";
+    }
+    return until(() => document.querySelector(QUEUE_PAGE), 8000);
+  };
+  const shownTab = () => (typeof Nav === "object" ? Nav.tabOf(Nav.route(location.hash, 0).screen) : "");
+  const flyoutViews = (tab) => all(`#flyout-${tab || shownTab()} button[data-sub-view]`);
+  const pickView = async (tab, id) => {
+    const button = await until(() => document.getElementById(`sub-${tab}-${id}`), 8000);
+    if (button) {
+      button.click();
+      await sleep(300);
+    }
+    return button;
+  };
+  const radioPage = async () => {
+    if (location.hash !== "#radio") {
+      location.hash = "#radio";
+    }
+    return until(() => document.querySelector("#main .radio-page"), 8000);
+  };
+  const radioDevice = async () => {
+    await radioPage();
+    const menu = await until(() => document.querySelector("#page-tools details.radio-device-menu"), 8000);
+    if (menu && !menu.open) {
+      menu.querySelector(":scope > summary").click();
+      await sleep(150);
+    }
+    return menu ? menu.querySelector(".radio-device-box") : null;
   };
   const beatsAtRest = () => document.getAnimations().filter((motion) => motion.animationName === "lub-dub").forEach((motion) => {
     motion.pause();
@@ -153,18 +327,29 @@ OVERLAP = """
 """
 SPEAKING = """
   const caption = () => {
-    const node = document.querySelector("#radio-spot:not([hidden]) .radio-caption");
+    const node = document.querySelector("details.radio-device-menu[open] .radio-caption");
     return node && !node.hidden ? node : null;
+  };
+  const deviceOpen = async () => {
+    if (location.hash !== "#radio") {
+      location.hash = "#radio";
+    }
+    const menu = await until(() => document.querySelector("#page-tools details.radio-device-menu"), 8000);
+    if (menu && !menu.open) {
+      menu.querySelector(":scope > summary").click();
+      await sleep(150);
+    }
+    return menu;
   };
   const ring = (box) => getComputedStyle(box.querySelector(".speaker-face"), "::after").animationName;
   const mouth = (art) => (art ? [art.classList.contains("speaking"), getComputedStyle(art.querySelector(".mouth")).animationName] : null);
   const faces = () => ({
-    speaking: mouth(document.querySelector('#radio-spot .radio-caption .avatar[data-face="s2"]')),
-    silent: mouth(document.querySelector('.avatar[data-face]:not([data-face="s2"])')),
+    speaking: mouth(document.querySelector('details.radio-device-menu .radio-caption .avatar[data-face="s2"]')),
+    silent: mouth(document.querySelector('.avatar[data-face]:not([data-face="s2"]):has(.mouth)')),
     keys: [...new Set(all(".avatar.speaking").map((art) => art.dataset.face))],
   });
   const cue = async (word) => {
-    await until(() => document.querySelector("#radio-spot:not([hidden])"), 8000);
+    await deviceOpen();
     await fetch("/api/tts", {method: "POST", headers: {"X-Kvb-Orchestrator": "1", "Content-Type": "application/json"}, body: JSON.stringify({text: word, voice: ""}), cache: "no-store"});
     const found = await until(caption, 25000);
     return found ? {who: text(found.querySelector("strong")), line: text(found.querySelector(".caption-line")), chip: found.querySelector(".avatar").dataset.face, ring: ring(found), faces: faces()} : {error: "no caption", toasts: all("#toasts .toast").map(text)};
@@ -193,7 +378,7 @@ def tone(seconds: int, rate: int) -> bytes:
 
 
 UNLABELLED = """
-  const unlabelled = (root, skip) => all("svg.bi", root).filter((svg) => !svg.closest(".sprite") && !(skip && skip.contains(svg))).map((svg) => svg.parentElement).filter((owner) => !text(owner) && !(owner.getAttribute("title") && owner.getAttribute("aria-label"))).map((owner) => owner.outerHTML.slice(0, 160));
+  const unlabelled = (root, skip) => all("svg.bi", root).filter((svg) => !svg.closest(".sprite") && !(skip && skip.contains(svg))).map((svg) => svg.parentElement).filter((owner) => !owner.closest('[aria-hidden="true"]') && !text(owner) && !((owner.getAttribute("title") || owner.getAttribute("data-tip")) && owner.getAttribute("aria-label"))).map((owner) => owner.outerHTML.slice(0, 160));
 """
 LABELS = UNLABELLED + """
   const wide = () => document.documentElement.scrollWidth > window.innerWidth + 1;
@@ -216,6 +401,15 @@ class OrchestratorE2ECase(HubCase):
         super().setUp()
         OUT.mkdir(parents=True, exist_ok=True)
         self.seed()
+
+    def request(self, title: str, notes: str) -> str:
+        """Returns:
+            The id of a review requested with SHIPPED as its diff, which the
+            page draws and recomputes the digest its grant signs from (239).
+        """
+        result = self.tool("review_request", {**self.arguments(title, notes, self.page("bundle.html", PAGE)), "diff": SHIPPED})
+        self.assertFalse(result["isError"], result)
+        return result["structuredContent"]["id"]
 
     def seed(self) -> None:
         now = time.time()
@@ -264,6 +458,8 @@ class OrchestratorE2ECase(HubCase):
             (folder / f"agent-{ident}.jsonl").write_text(self.jsonl([line(now - 1800), line(now - 60)]), encoding="utf-8")
 
     def drive(self, steps: list[dict], authenticator: dict | None, driver: str = "cdp.mjs", binary: str = os.environ.get("CHROMIUM", "chromium"), init: str | None = None) -> dict:
+        if driver == "bidi.mjs" and (fault := firefox_fault(binary)):
+            self.skipTest(fault)
         with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as handle:
             json.dump({"steps": steps, "authenticator": authenticator, "init": init}, handle)
         self.addCleanup(os.unlink, handle.name)

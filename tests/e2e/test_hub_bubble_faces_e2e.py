@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from collections.abc import Callable
@@ -17,7 +18,7 @@ import hub_e2e_kit as base
 from hub_case import HubCase
 from hub_support import iso
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-bubble-faces-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-bubble-faces-shots")))
 WIDTH, HEIGHT = 1366, 768
 CUE = "front"
 SPEAKERS = ("Skills session", "Stage", "Docs")
@@ -29,11 +30,19 @@ SILENT = """() => {
     return;
   }
 }"""
-SPAWN = """
+GAP = """
+  const gapOf = (node) => {
+    const circle = node.querySelector(":scope > circle");
+    const fit = node.querySelector(":scope > .face-fit");
+    const face = fit ? fit.getBoundingClientRect().width / 2 / node.getScreenCTM().a : null;
+    return fit && !node.classList.contains("speaking") ? {face: node.dataset.face, cls: node.getAttribute("class"), gap: Number(circle.getAttribute("r")) - parseFloat(getComputedStyle(circle).strokeWidth) / 2 - face} : null;
+  };
+"""
+SPAWN = """@GAP@
   const agentChart = () => document.querySelector('#main svg.ancestry[aria-label="Ancestry: operator, chair, sessions, subagents"]');
   const agentNodes = () => all("g.ancestry-node", agentChart()).map((node) => {
     const art = node.querySelector(".face-art");
-    return {agent: node.dataset.agent, kind: node.dataset.kind, face: node.dataset.face || null, r: Number(node.querySelector("circle").getAttribute("r")), art: art ? art.innerHTML : null};
+    return {agent: node.dataset.agent, kind: node.dataset.kind, face: node.dataset.face || null, r: Number(node.querySelector("circle").getAttribute("r")), art: art ? art.innerHTML : null, gap: gapOf(node)};
   });
 """
 SPAWN_ON = """(async () => {@HELPERS@@SPAWN@
@@ -45,13 +54,14 @@ SPAWN_ON = """(async () => {@HELPERS@@SPAWN@
   await sleep(300);
   return {nodes: agentNodes()};
 })()"""
-GRAPH = """(async () => {@HELPERS@
+GRAPH = """(async () => {@HELPERS@@GAP@
   await until(() => all("#main svg.chart .node[data-face] .face-art").length, 8000);
-  return {faces: Object.fromEntries(all("#main svg.chart .node[data-face]").map((node) => [node.dataset.face, node.querySelector(".face-art").innerHTML]))};
+  const faced = all("#main svg.chart .node[data-face]");
+  return {faces: Object.fromEntries(faced.map((node) => [node.dataset.face, node.querySelector(".face-art").innerHTML])), gaps: faced.map(gapOf)};
 })()"""
 SPAWN_OFF = """(async () => {@HELPERS@@SPAWN@
   await until(() => agentChart(), 8000);
-  const box = document.querySelector('#main input[data-look="faces"]');
+  const box = document.querySelector('#page-tools input[data-look="faces"]');
   if (!box) {
     return {error: "no faces switch"};
   }
@@ -64,98 +74,31 @@ SPAWN_OFF = """(async () => {@HELPERS@@SPAWN@
 FRONT = """
   const bubbles = () => all("#bubbles .speech-bubble:not(.leaving)");
   const speaker = () => bubbles().find((node) => node.dataset.state === "speaking") || null;
-  const where = (node) => (node.parentElement.classList.contains("bubble-bar") ? "bar" : "layer");
-  const middle = () => [Math.round(innerWidth / 2) - 13, Math.round(innerHeight / 2)];
-  const pin = (key, x, y) => {
-    let node = all("[data-e2e-pin]").find((item) => item.dataset.e2ePin === key);
-    if (!node) {
-      node = document.createElement("span");
-      node.dataset.e2ePin = key;
-      node.dataset.face = key;
-      Object.assign(node.style, {position: "fixed", width: "26px", height: "26px", borderRadius: "50%", background: "#9aa4b1"});
-      document.body.prepend(node);
-    }
-    Object.assign(node.style, {left: `${x}px`, top: `${y}px`});
-  };
-  const unpin = () => all("[data-e2e-pin]").forEach((node) => node.remove());
-  const front = (x, y) => {
-    const hit = document.elementFromPoint(x, y);
-    const bubble = hit ? hit.closest(".speech-bubble") : null;
-    return bubble ? bubble.dataset.who : null;
-  };
-  const inside = (box, x, y) => x > box.left && x < box.right && y > box.top && y < box.bottom;
-  const stacked = (scene) => {
-    const layer = document.getElementById("bubbles");
-    layer.style.pointerEvents = "auto";
-    const top = speaker();
-    const others = bubbles().filter((node) => node !== top);
-    const box = top.getBoundingClientRect();
-    const overlaps = others.flatMap((node) => {
-      const other = node.getBoundingClientRect();
-      const [left, right, upper, lower] = [Math.max(box.left, other.left), Math.min(box.right, other.right), Math.max(box.top, other.top), Math.min(box.bottom, other.bottom)];
-      return right - left > 4 && lower - upper > 4 ? [{other: node.dataset.who, where: [where(top), where(node)], front: front((left + right) / 2, (upper + lower) / 2)}] : [];
-    });
-    const tip = [box.left + box.width / 2 + parseFloat(getComputedStyle(top).getPropertyValue("--tail") || "0"), box.bottom + 4];
-    const under = where(top) === "layer" ? others.find((node) => inside(node.getBoundingClientRect(), ...tip)) : null;
-    const found = {
-      scene, speaker: top.dataset.who, overlaps, tail: under ? {under: under.dataset.who, front: front(...tip)} : null,
-      bubbles: bubbles().map((node) => [node.dataset.who, node.dataset.state, where(node), getComputedStyle(node).zIndex]),
-    };
-    layer.style.removeProperty("pointer-events");
-    return found;
-  };
+  const ring = () => all("#bubbles .orbit-face:not(.leaving)").map((node) => [node.dataset.who, node.dataset.front]).sort();
+  const scene = (name) => ({scene: name, speaker: speaker().dataset.who, bubbles: bubbles().map((node) => [node.dataset.who, node.dataset.state, node.dataset.anchored]), ring: ring()});
 """
 SAME = """(async () => {@HELPERS@@FRONT@
   await screenShown(8000);
   await sleep(800);
   await fetch("/api/tts", {method: "POST", headers: {"X-Kvb-Orchestrator": "1", "Content-Type": "application/json"}, body: JSON.stringify({text: "@CUE@", voice: ""}), cache: "no-store"});
-  if (!(await until(() => bubbles().length === 3 && speaker(), 30000))) {
-    return {error: "no bubbles", shown: bubbles().map((node) => [node.dataset.who, node.dataset.state])};
+  if (!(await until(() => ring().length === 3 && speaker(), 30000))) {
+    return {error: "no orbit", shown: bubbles().map((node) => [node.dataset.who, node.dataset.state]), ring: ring()};
   }
-  const first = speaker().dataset.who;
-  window.e2eFirst = first;
-  const [x, y] = middle();
-  pin(first, x, y);
-  bubbles().map((node) => node.dataset.who).filter((key) => key !== first).forEach((key, index) => pin(key, x + index * 34, y + 22 + index * 20));
-  await sleep(1500);
-  return stacked("same");
-})()"""
-BAR = """(async () => {@HELPERS@@FRONT@
-  if (!speaker() || speaker().dataset.who !== window.e2eFirst) {
-    return {error: "the first speaker ended before the bar scene"};
-  }
-  unpin();
-  await sleep(400);
-  const inBar = bubbles().filter((node) => where(node) === "bar");
-  if (!inBar.length) {
-    return {error: "no bubble in the bar", shown: bubbles().map((node) => [node.dataset.who, where(node)])};
-  }
-  const host = where(speaker()) === "bar" ? speaker() : inBar[0];
-  const movers = where(speaker()) === "bar" ? bubbles().filter((node) => node !== host).map((node) => node.dataset.who) : [speaker().dataset.who];
-  for (let round = 0; round < 2; round += 1) {
-    const box = host.getBoundingClientRect();
-    movers.forEach((key, index) => pin(key, box.left + box.width / 2 - 13 + index * 30, box.top + 14));
-    await sleep(400);
-  }
-  return stacked("bar");
+  window.e2eFirst = speaker().dataset.who;
+  await sleep(800);
+  return scene("same");
 })()"""
 NEXT = """(async () => {@HELPERS@@FRONT@
   const changed = await until(() => speaker() && speaker().dataset.who !== window.e2eFirst && !document.querySelector("#bubbles .speech-bubble.leaving"), 25000);
   if (!changed) {
     return {error: "the speaker did not change", shown: bubbles().map((node) => [node.dataset.who, node.dataset.state])};
   }
-  const next = speaker().dataset.who;
-  unpin();
-  const [x, y] = middle();
-  pin(next, x, y);
-  bubbles().map((node) => node.dataset.who).filter((key) => key !== next).forEach((key, index) => pin(key, x + index * 34, y + 22 + index * 20));
-  await sleep(1500);
-  return {...stacked("next"), first: window.e2eFirst};
+  return {...scene("next"), first: window.e2eFirst};
 })()"""
 
 
 def probe(template: str) -> str:
-    return template.replace("@HELPERS@", base.HELPERS).replace("@SPAWN@", SPAWN).replace("@FRONT@", FRONT).replace("@CUE@", CUE)
+    return template.replace("@HELPERS@", base.HELPERS).replace("@SPAWN@", SPAWN).replace("@GAP@", GAP).replace("@FRONT@", FRONT).replace("@CUE@", CUE)
 
 
 @unittest.skipUnless(shutil.which(os.environ.get("CHROMIUM", "chromium")), "no Chromium")
@@ -195,13 +138,12 @@ class TestHubBubbleFrontAndSpawnFaces(HubCase):
             {**page, "url": f"{self.base}?faces#agents/tree", "wait": 1200, "probe": probe(SPAWN_ON), "shot": f"{shot}-spawn-faces-on.png"},
             {**page, "url": f"{self.base}?graph#agents/orbit", "wait": 1200, "probe": probe(GRAPH), "shot": None},
             {**page, "url": f"{self.base}?plain#agents/tree", "wait": 1200, "probe": probe(SPAWN_OFF), "shot": f"{shot}-spawn-faces-off.png"},
-            {**page, "url": f"{self.base}?bubbles#stream", "wait": 1200, "probe": probe(SAME), "shot": f"{shot}-bubbles-same-layer.png"},
-            {**page, "url": None, "wait": 0, "probe": probe(BAR), "shot": f"{shot}-bubbles-bar.png"},
+            {**page, "url": f"{self.base}?bubbles#stream", "wait": 1200, "probe": probe(SAME), "shot": f"{shot}-bubbles-orbit.png"},
             {**page, "url": None, "wait": 0, "probe": probe(NEXT), "shot": f"{shot}-bubbles-next-speaker.png"},
         ]
 
     def check(self, data: dict) -> None:
-        faces_on, graph, faces_off, same, bar, following = data["results"]
+        faces_on, graph, faces_off, same, following = data["results"]
         for found in data["results"]:
             self.assertNotIn("error", found, found)
         nodes = {node["agent"]: node for node in faces_on["nodes"]}
@@ -216,20 +158,22 @@ class TestHubBubbleFrontAndSpawnFaces(HubCase):
         for agent in shared:
             with self.subTest(agent=agent):
                 self.assertEqual(nodes[agent]["art"], graph["faces"][agent])
+        gaps = [found for found in [*(node["gap"] for node in faces_on["nodes"]), *graph["gaps"]] if found]
+        self.assertTrue(any("k-operator" in found["cls"] for found in gaps), gaps)
+        for found in gaps:
+            with self.subTest(stroke=found["cls"], face=found["face"]):
+                self.assertTrue(-0.25 <= found["gap"] <= 0.5, found)
         self.assertEqual((faces_off["switched"], faces_off["checked"]), (True, False), faces_off)
         self.assertEqual({(node["art"], node["face"], node["r"]) for node in faces_off["nodes"]}, {(None, None, 9)})
         self.assertEqual(len(faces_off["nodes"]), len(faces_on["nodes"]))
-        for scene in (same, bar, following):
+        for scene in (same, following):
             with self.subTest(scene=scene["scene"]):
-                self.assertTrue(scene["overlaps"], scene)
-                self.assertEqual({overlap["front"] for overlap in scene["overlaps"]}, {scene["speaker"]}, scene)
-                if scene["tail"]:
-                    self.assertEqual(scene["tail"]["front"], scene["speaker"], scene)
-        self.assertIsNotNone(same["tail"], same)
-        self.assertTrue(any(overlap["where"][0] != overlap["where"][1] for overlap in bar["overlaps"]), bar)
+                self.assertEqual(scene["bubbles"], [[scene["speaker"], "speaking", "true"]], scene)
+                self.assertEqual([who for who, front in scene["ring"] if front == "true"], [scene["speaker"]], scene)
+        self.assertEqual(len(same["ring"]), 3, same)
         self.assertNotEqual(following["speaker"], following["first"])
 
-    def test_chromium_keeps_the_speaking_bubble_in_front_and_draws_faces_in_the_spawn_ancestry(self):
+    def test_chromium_shows_only_the_speakers_bubble_at_the_front_of_the_ring_and_draws_faces_in_the_spawn_ancestry(self):
         data = self.drive(self.steps(), None, init=SILENT)
         (OUT / "chromium-bubble-faces.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])

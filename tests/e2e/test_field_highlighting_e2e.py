@@ -1,5 +1,3 @@
-"""Requirement 109 in Chromium: the radio composer marks one token per state of decision 2 behind its native textarea."""
-
 from __future__ import annotations
 
 import json
@@ -142,7 +140,7 @@ class TestFieldHighlighting(base.OrchestratorE2ECase):
     def test_chromium_marks_one_token_per_state_and_keeps_the_native_field(self):
         local = f"http://localhost:{self.port}/"
         steps = [
-            {"width": 1366, "height": 768, "url": f"{local}#stream/radio", "wait": 1500, "probe": probe(MARKS), "shot": self.shot("1366-field-marks")},
+            {"width": 1366, "height": 768, "url": f"{local}#radio", "wait": 1500, "probe": probe(MARKS), "shot": self.shot("1366-field-marks")},
             {"width": 1366, "height": 768, "url": f"{local}#home", "wait": 1200, "probe": probe(LEGEND), "shot": self.shot("1366-field-marks-legend")},
         ]
         data = self.drive(steps, self.authenticator())

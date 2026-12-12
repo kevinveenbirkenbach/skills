@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -14,11 +15,12 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 
 import hub_e2e_kit as base
 import test_home_dashboard_e2e as dash
+import test_match_review_e2e as matched
 from hub_case import HubCase
 from hub_support import ASK, OPTIONS, iso
 from kvb_orchestrator import batches, skill_scripts
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-match-waiting-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-match-waiting-shots")))
 RELEASE_AT = 1366
 SCORED = "git commit -m 'feat: x' -m '🎯 Fix: 95 % · 💥 Break: 2 % · 💰 Value: 1:4 · 🏆 Score: 93'"
 PICK = "operator:operator/pick"
@@ -27,7 +29,7 @@ FRONT = """(async () => {@HELPERS@
   if (!(await until(card, 8000))) {
     return {error: text(document.getElementById("main"))};
   }
-  const peek = document.querySelector('#main .match-peek[data-card="@PICK@"]');
+  const peek = document.querySelector('#main .match-deck-dot[data-card="@PICK@"]');
   if (peek) {
     peek.click();
   }
@@ -44,13 +46,13 @@ HOME = """(async () => {@HELPERS@@HOME_KIT@
   }
   const slot = await until(() => matchTile.querySelector(".home-head > .home-slot"), 4000);
   await until(() => slot && /cards? wait/.test(text(slot)), 6000);
-  const below = () => Boolean(matchTile.querySelector(".match-actions + .match-peeks .match-peek"));
+  const below = () => Boolean(matchTile.querySelector(".match-actions + .match-deck-dots .match-deck-dot"));
   const toggle = slot ? slot.querySelector(".match-peeks-toggle") : null;
   const peeks = [[Boolean(await until(below, 6000)), toggle && toggle.getAttribute("aria-pressed")]];
   if (toggle) {
     toggle.click();
     await sleep(200);
-    peeks.push([below() || Boolean(matchTile.querySelector(".match-peeks")), toggle.getAttribute("aria-pressed"), localStorage.getItem("kvb-orchestrator.match-home-peeks")]);
+    peeks.push([below() || Boolean(matchTile.querySelector(".match-deck-dots")), toggle.getAttribute("aria-pressed"), localStorage.getItem("kvb-orchestrator.match-home-peeks")]);
     toggle.click();
     await sleep(200);
     peeks.push([below(), toggle.getAttribute("aria-pressed"), localStorage.getItem("kvb-orchestrator.match-home-peeks")]);
@@ -73,11 +75,11 @@ FLOW = """(async () => {@HELPERS@
     return {error: text(document.getElementById("main"))};
   }
   const key = (name) => document.body.dispatchEvent(new KeyboardEvent("keydown", {key: name, bubbles: true, cancelable: true}));
-  const seen = {};
+@SEE_FILES@  const seen = {};
   for (let step = 0; step < 8 && card(); step += 1) {
     const node = card();
     const id = node.dataset.card;
-    const acts = Object.fromEntries(all("#main .match-actions .match-act").map((button) => [text(button.querySelector(".match-act-label")), button.disabled]));
+    const acts = Object.fromEntries(all("#main .match-actions .match-act").map((button) => [button.getAttribute("aria-label"), button.disabled]));
     seen[id] = {kind: node.dataset.kind, chips: all(".match-metric", node).map((chip) => `${chip.dataset.metric}=${text(chip.querySelector("strong"))}`), acts,
       options: all(".match-options button.option", node).map((option) => text(option.querySelector("strong"))), rule: Boolean(node.querySelector(".rule-request")), command: text(node.querySelector(".match-command"))};
     if (id.startsWith("operator:")) {
@@ -87,6 +89,7 @@ FLOW = """(async () => {@HELPERS@
       seen[id].refused = Boolean(await until(() => all("#toasts .toast").map(text).find((entry) => entry.startsWith("Reject: not possible")), 3000));
       node.querySelector(".match-options button.option").click();
     } else if (id.startsWith("ask:")) {
+      seen[id].pages = await seeFiles();
       key("d");
     } else {
       key("d");
@@ -126,7 +129,7 @@ class TestMatchWaiting(HubCase):
             "work/s1/claim.json": {"office": "work/s1", "session": "s1", "runtime": "claude", "name": "Skills session", "since": iso(now - 86400), "beat": now, "work": "match"},
             "rasci.json": {"operator/pick": {"title": "Merge the hub now?", "workdir": "/repo", "description": "the gate is green", "check": "decision", "options": OPTIONS, "recommended": "Merge now", "roles": {"Skills": "A", "Operator": "R"}}},
         })
-        self.ask = self.create_ask({**ASK, "command": SCORED, "timeout": 600})
+        self.ask = self.create_ask({**ASK, "command": SCORED, "timeout": 600, "diff": [{"path": "src/app.py", "status": "M", "mode": "100644", "additions": 1, "deletions": 0, "patch": "@@ -1 +1,2 @@\n x = 1\n+y = 2", "note": ""}]})
         decided = self.tool("decision_request", {"question": "Name the release?", "options": OPTIONS, "agent": "Skills", "recommended": ""})
         self.assertFalse(decided["isError"], decided)
         self.choice = decided["structuredContent"]["id"]
@@ -144,7 +147,7 @@ class TestMatchWaiting(HubCase):
         for width, height in sorted(base.WIDTHS, key=lambda size: size[0] == RELEASE_AT):
             url = f"http://localhost:{self.port}/?{width}#tasks/match"
             front = FRONT.replace("@HELPERS@", base.HELPERS).replace("@PICK@", PICK)
-            flow = FLOW.replace("@HELPERS@", base.HELPERS).replace("@RELEASE@", "true" if width == RELEASE_AT else "false")
+            flow = FLOW.replace("@HELPERS@", base.HELPERS).replace("@SEE_FILES@", matched.SEE_FILES).replace("@RELEASE@", "true" if width == RELEASE_AT else "false")
             home = HOME.replace("@HELPERS@", base.HELPERS).replace("@HOME_KIT@", dash.HOME)
             steps.append({"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}-home#stream", "wait": 1500, "probe": home, "shot": str(OUT / f"chromium-{width}-home.png")})
             steps.append({"width": width, "height": height, "url": url, "wait": 1500, "probe": front, "shot": str(OUT / f"chromium-{width}-decision.png")})
@@ -159,6 +162,7 @@ class TestMatchWaiting(HubCase):
         self.assertEqual({card_id: entry["kind"] for card_id, entry in seen.items()}, {PICK: "decision", ask: "ask", choice: "decision", rule: "rule"})
         self.assertEqual(seen[ask]["chips"], ["fix=95 %", "break=2 %", "score=93", "value=1:4"], found)
         self.assertEqual((seen[ask]["command"], seen[ask]["options"]), (SCORED, []), found)
+        self.assertEqual(seen[ask]["pages"], [0], found)
         self.assertEqual((seen[PICK]["options"], seen[PICK]["acts"]["Accept"], seen[PICK]["acts"]["Reject"]), (["Merge now", "Wait"], False, False), found)
         self.assertEqual((seen[choice]["acts"]["Accept"], seen[choice]["acts"]["Reject"], seen[choice]["refused"]), (True, True, True), found)
         self.assertEqual((seen[rule]["rule"], seen[rule]["sheet"], seen[rule]["stayed"]), (True, True, True), found)
@@ -169,8 +173,8 @@ class TestMatchWaiting(HubCase):
     def test_chromium_decides_every_waiting_kind_and_releases_them_with_one_signature(self):
         with mock.patch.object(batches, "UNDO", 0.3):
             data = self.drive(self.steps(), self.authenticator(), "cdp.mjs", os.environ.get("CHROMIUM", "chromium"))
+            (OUT / "chromium-waiting.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
             self.settle(lambda: self.ask_status(self.ask, "0") == "allowed")
-        (OUT / "chromium-waiting.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "(style-src-elem)" not in error and "/favicon.ico" not in error], [])
         homes, fronts, flows = data["results"][0::3], data["results"][1::3], data["results"][2::3]
         for home in homes:

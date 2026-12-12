@@ -1,10 +1,12 @@
 from __future__ import annotations
 
-from hub_e2e_kit import HELPERS
+from hub_e2e_kit import HELPERS as KIT_HELPERS
+
+HELPERS = KIT_HELPERS.replace('#main [role="toolbar"][aria-label="Tasks"]', '#page-tools [role="toolbar"][aria-label="Tasks"]')
 
 PLAN_HELPERS = """
   const fits = () => ({tall: document.documentElement.scrollHeight > window.innerHeight, wide: document.documentElement.scrollWidth > window.innerWidth + 1, rows: toolbarRows(), layout: taskLayout()});
-  const modes = () => all('#main [aria-label="Estimation"] button').map((button) => [button.dataset.estimation, button.getAttribute("aria-pressed")]);
+  const modes = () => all('#task-filter [aria-label="Estimation"] button').map((button) => [button.dataset.estimation, button.getAttribute("aria-pressed")]);
   const requestShown = () => {
     const button = document.getElementById("request-estimates");
     return button ? withMenusOpen(button, () => !button.hidden && button.getClientRects().length > 0) : null;
@@ -23,12 +25,12 @@ GANTT = """(async () => {@HELPERS@@PLAN_HELPERS@
     return {error: text(document.getElementById("main"))};
   }
   await viewPane();
-  const forecast = document.querySelector('#main select[aria-label="Forecast"]');
+  const forecast = () => document.querySelector('#task-filter select[aria-label="Forecast"]');
   const scroll = document.querySelector("#main .gantt-scroll");
   const marks = () => all("#main svg.gantt [data-forecast]").map((mark) => [mark.dataset.task, mark.dataset.forecast === "true", Number(mark.dataset.start), Number(mark.dataset.end), mark.tagName.toLowerCase()]);
   const found = {
     hash: location.hash,
-    forecast: [forecast.value, all("option", forecast).map((option) => [option.value, text(option)])],
+    forecast: [forecast().value, all("option", forecast()).map((option) => [option.value, text(option)])],
     modes: modes(),
     request: requestShown(),
     bars: marks(),
@@ -37,11 +39,11 @@ GANTT = """(async () => {@HELPERS@@PLAN_HELPERS@
     inner: Boolean(scroll && scroll.closest(".tasks-body")),
     ...fits(),
   };
-  await choose(forecast, "real");
+  await choose(forecast(), "real");
   found.real = marks().filter(([, hatched]) => hatched).length;
-  await choose(forecast, "points");
+  await choose(forecast(), "points");
   found.pointsOnly = marks().filter(([, hatched]) => hatched).map(([task, , start, end, tag]) => [task, end - start, tag]);
-  await choose(forecast, "always");
+  await choose(forecast(), "always");
   return found;
 })()""".replace("@HELPERS@", HELPERS).replace("@PLAN_HELPERS@", PLAN_HELPERS)
 BURN = """(async () => {@HELPERS@@PLAN_HELPERS@
@@ -50,18 +52,18 @@ BURN = """(async () => {@HELPERS@@PLAN_HELPERS@
     return {error: text(document.getElementById("main"))};
   }
   await viewPane();
-  const scope = document.querySelector('#main select[aria-label="Scope"]');
+  const scope = () => document.querySelector('#task-filter select[aria-label="Scope"]');
   const series = () => all("#main svg.burn path.burn-line").map((path) => [path.dataset.series, Number(path.dataset.last)]);
-  const found = {hash: location.hash, modes: modes(), request: requestShown(), scope: [scope.value, all("option", scope).map((option) => option.value)], series: series(), ...fits()};
-  await choose(scope, "agent:Docs");
+  const found = {hash: location.hash, modes: modes(), request: requestShown(), scope: [scope().value, all("option", scope()).map((option) => option.value)], series: series(), ...fits()};
+  await choose(scope(), "agent:Docs");
   found.agent = series();
-  await choose(scope, "all");
+  await choose(scope(), "all");
   return found;
 })()""".replace("@HELPERS@", HELPERS).replace("@PLAN_HELPERS@", PLAN_HELPERS)
 POINTS_ON = """(async () => {@HELPERS@@PLAN_HELPERS@
   await viewPane();
   const before = {modes: modes(), request: requestShown()};
-  all('#main [aria-label="Estimation"] button').find((button) => button.dataset.estimation === "points").click();
+  all('#task-filter [aria-label="Estimation"] button').find((button) => button.dataset.estimation === "points").click();
   const shown = await until(() => requestShown(), 8000);
   return {before, modes: modes(), request: Boolean(shown), ...fits()};
 })()""".replace("@HELPERS@", HELPERS).replace("@PLAN_HELPERS@", PLAN_HELPERS)
@@ -99,26 +101,27 @@ BULK = """(async () => {@HELPERS@@PLAN_HELPERS@
     }
     return send(path, init);
   };
-  const rows = () => all("#main .task-row").map((row) => row.dataset.task);
+  const rows = () => pagedAll(() => all("#main .task-row").map((row) => row.dataset.task));
   await viewPane();
-  const sort = document.querySelector('#main select[aria-label="Sort"]');
-  const direction = document.querySelector("#main button[data-direction]");
-  const found = {sorts: all("option", sort).map((option) => option.value), prio: rows()};
-  await choose(sort, "status");
-  found.status = rows();
-  direction.click();
+  const sort = () => document.querySelector('#task-filter select[aria-label="Sort"]');
+  const direction = () => document.querySelector("#task-filter button[data-direction]");
+  const found = {sorts: all("option", sort()).map((option) => option.value), prio: await rows()};
+  await choose(sort(), "status");
+  found.status = await rows();
+  direction().click();
   await sleep(300);
-  found.statusDown = [rows(), name(direction)];
-  direction.click();
-  await choose(sort, "prio");
-  found.picks = all("#main .task-row input.task-pick").map((box) => box.closest(".task-row").dataset.task);
+  found.statusDown = [await rows(), name(direction())];
+  direction().click();
+  await sleep(300);
+  await choose(sort(), "prio");
+  found.picks = await pagedAll(() => all("#main .task-row input.task-pick").map((box) => box.closest(".task-row").dataset.task));
   for (const task of ["work/next", "work/child"]) {
-    all("#main .task-row").find((row) => row.dataset.task === task).querySelector("input.task-pick").click();
+    (await untilPaged(() => all("#main .task-row").find((row) => row.dataset.task === task), 8000)).querySelector("input.task-pick").click();
   }
   await openTaskMenu("task-actions");
   const button = document.getElementById("bulk-value");
   found.armed = [button.disabled, text(button.querySelector(".count"))];
-  await choose(document.querySelector('#main select[aria-label="Business value of the selection"]'), "@VALUE@");
+  await choose(document.querySelector('#task-actions select[aria-label="Business value of the selection"]'), "@VALUE@");
   const shown = new Set(all("#toasts .toast"));
   button.click();
   found.toast = await fresh(shown, "Business value @VALUE@ for 2 tasks");
@@ -128,40 +131,42 @@ BULK = """(async () => {@HELPERS@@PLAN_HELPERS@
   if (@SIGNS@) {
     await until(() => JSON.stringify(picked()) === JSON.stringify([true, 0]), 8000);
   }
-  found.after = picked();
+  found.after = [document.getElementById("bulk-value").disabled, (await pagedAll(() => all("#main .task-row input.task-pick:checked").map((box) => box.closest(".task-row").dataset.task))).length];
   Object.assign(found, fits());
   await viewPane();
-  all('#main [aria-label="Estimation"] button').find((entry) => entry.dataset.estimation === "none").click();
+  all('#task-filter [aria-label="Estimation"] button').find((entry) => entry.dataset.estimation === "none").click();
   found.reset = Boolean(await until(() => requestShown() === false, 8000));
   return found;
 })()""".replace("@HELPERS@", HELPERS).replace("@PLAN_HELPERS@", PLAN_HELPERS)
 ETA_LIST = """(async () => {@HELPERS@@PLAN_HELPERS@
-  const list = await until(() => all("#main .task-row .task-eta").length >= 8, 8000);
+  const list = await until(() => all("#main .task-row .task-eta").length, 8000);
   if (!list) {
     return {error: text(document.getElementById("main"))};
   }
   const number = (value) => (value === "" ? null : Number(value));
-  const read = () => Object.fromEntries(all("#main .task-row").map((row) => {
+  const shown = () => all("#main .task-row").map((row) => {
     const eta = row.querySelector(".task-eta");
     return [row.dataset.task, [number(eta.dataset.start), number(eta.dataset.eta), eta.dataset.forecast === "true", text(eta), eta.title]];
-  }));
+  });
+  const read = async () => Object.fromEntries(await pagedAll(shown));
   const toggle = async (mode) => {
-    const before = JSON.stringify(read());
-    all('#main [aria-label="Estimation"] button').find((button) => button.dataset.estimation === mode).click();
-    await until(() => JSON.stringify(read()) !== before, 8000);
+    const before = JSON.stringify(shown());
+    all('#task-filter [aria-label="Estimation"] button').find((button) => button.dataset.estimation === mode).click();
+    await until(() => JSON.stringify(shown()) !== before, 8000);
     await sleep(300);
     return read();
   };
   await viewPane();
-  const found = {none: read(), modes: modes(), ...fits()};
+  const found = {modes: modes(), ...fits()};
+  found.none = await read();
   found.points = await toggle("points");
   found.back = await toggle("none");
   return found;
 })()""".replace("@HELPERS@", HELPERS).replace("@PLAN_HELPERS@", PLAN_HELPERS)
 TREND_READ = """
   const trendOf = () => {
-    const select = document.querySelector('#main select[aria-label="Trend"]');
-    const days = document.querySelector('#main input[aria-label="Velocity days"]');
+    const select = document.querySelector('#task-filter select[aria-label="Trend"]');
+    const days = document.querySelector('#task-filter input[aria-label="Velocity days"]');
     const note = document.querySelector("#main .burn-forecast");
     const marker = document.querySelector("#main svg.burn .forecast-line");
     return {
@@ -173,7 +178,7 @@ TREND_READ = """
   };
   const chart = async () => {
     await viewPane();
-    return until(() => document.querySelector("#main svg.burn") && document.querySelector('#main select[aria-label="Trend"]'), 8000);
+    return until(() => document.querySelector("#main svg.burn") && document.querySelector('#task-filter select[aria-label="Trend"]'), 8000);
   };
 """
 TREND_SET = """(async () => {@HELPERS@@PLAN_HELPERS@@TREND_READ@
@@ -182,10 +187,10 @@ TREND_SET = """(async () => {@HELPERS@@PLAN_HELPERS@@TREND_READ@
   }
   const before = trendOf();
   const shown = new Set(all("#toasts .toast"));
-  await choose(document.querySelector('#main select[aria-label="Trend"]'), "@MODE@");
+  await choose(document.querySelector('#task-filter select[aria-label="Trend"]'), "@MODE@");
   const toasts = [await fresh(shown, "Trend: ")];
   if ("@MODE@" === "velocity") {
-    const days = document.querySelector('#main input[aria-label="Velocity days"]');
+    const days = document.querySelector('#task-filter input[aria-label="Velocity days"]');
     const again = new Set(all("#toasts .toast"));
     days.value = "@DAYS@";
     days.dispatchEvent(new Event("change", {bubbles: true}));
@@ -210,7 +215,7 @@ STEP_TIPS = """(async () => {@HELPERS@@PLAN_HELPERS@@TREND_READ@
     series: all(`#main svg.burn circle.burn-point[data-step="${circle.dataset.step}"]`).map((mark) => mark.dataset.series),
   }));
   const shown = new Set(all("#toasts .toast"));
-  await choose(document.querySelector('#main select[aria-label="Trend"]'), "off");
+  await choose(document.querySelector('#task-filter select[aria-label="Trend"]'), "off");
   const reset = await fresh(shown, "Trend: off");
   await sleep(300);
   return {steps, reset, note: Boolean(document.querySelector("#main .burn-forecast")), lines: all("#main svg.burn path.burn-trend").length, ...fits()};
@@ -227,7 +232,7 @@ TASKS_3D = """(async () => {@HELPERS@@PLAN_HELPERS@
     const data = graph().graphData();
     const color = graph().linkColor();
     return {
-      note: note(), layouts: all('#main [aria-label="Layout"] button').map((button) => [button.dataset.layout, button.getAttribute("aria-pressed")]),
+      note: note(), layouts: all('#page-tools [aria-label="Layout"] button').map((button) => [button.dataset.layout, button.getAttribute("aria-pressed")]),
       nodes: data.nodes.map((node) => [node.id, Number.isFinite(node.fz) ? node.fz : null, Number.isFinite(node.ts) ? node.ts : null]),
       links: data.links.map((link) => [id(link.source), id(link.target), link.kind, color(link)]),
       label: (() => {
@@ -237,7 +242,7 @@ TASKS_3D = """(async () => {@HELPERS@@PLAN_HELPERS@
     };
   };
   const layout = async (mode, word) => {
-    all('#main [aria-label="Layout"] button').find((button) => button.dataset.layout === mode).click();
+    all('#page-tools [aria-label="Layout"] button').find((button) => button.dataset.layout === mode).click();
     await until(() => note().endsWith(word), 8000);
     await sleep(400);
     return look();
@@ -246,11 +251,11 @@ TASKS_3D = """(async () => {@HELPERS@@PLAN_HELPERS@
   const palette = Object.fromEntries(["violet", "info", "warn"].map((role) => [role, css.getPropertyValue(`--${role}`).trim()]));
   const force = look();
   const time = await layout("time", "Time");
-  const field = document.querySelector('#main input[aria-label="Find a node"]');
+  const field = document.querySelector('#page-tools input[aria-label="Find a node"]');
   field.value = "work/t5";
   field.dispatchEvent(new Event("input", {bubbles: true}));
   await sleep(200);
-  const chip = all("#main .hits .chip").find((node) => node.dataset.hit === "work/t5");
+  const chip = all("#page-tools .hits .chip").find((node) => node.dataset.hit === "work/t5");
   if (!chip) {
     return {error: "no search hit", force, time};
   }

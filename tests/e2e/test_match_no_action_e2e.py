@@ -15,7 +15,7 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 import hub_e2e_kit as base
 from hub_case import HubCase
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-122-no-action-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-122-no-action-shots")))
 CALM = [{"name": "prefers-reduced-motion", "value": "reduce"}]
 ARRIVING = "operator:operator/acts"
 QUEUED = ["operator:operator/runs", "operator:operator/waits"]
@@ -35,9 +35,9 @@ INIT = """() => {
 LOOK = """
   const card = () => document.querySelector("#main .match-card.front");
   const top = () => (card() ? card().dataset.card : null);
-  const peeks = () => [...document.querySelectorAll("#main .match-peek")].map((peek) => peek.dataset.card);
+  const peeks = () => [...document.querySelectorAll("#main .match-deck-dot")].filter((dot) => dot.dataset.turn !== "0").sort((a, b) => a.dataset.turn - b.dataset.turn).map((dot) => dot.dataset.card);
   const press = (key) => document.body.dispatchEvent(new KeyboardEvent("keydown", {key, bubbles: true, cancelable: true}));
-  const tally = () => text(document.querySelector("#main .match-tally"));
+  const tally = () => text(document.querySelector("#page-tools .match-tally"));
 """
 ORDER = """(async () => {@HELPERS@@LOOK@
   if (!(await until(() => top() && top().startsWith("operator:operator/do"), 8000))) {
@@ -47,14 +47,14 @@ ORDER = """(async () => {@HELPERS@@LOOK@
   press("d");
   await until(() => tally() === "1" && top() && top() !== first.top, 4000);
   const accepted = {top: top(), peeks: peeks()};
-  press("w");
+  press("q");
   await until(() => top() === "release", 4000);
   const later = {top: top(), peeks: peeks()};
   await sleep(8000);
   return {first, accepted, later, still: top()};
 })()"""
 SHUFFLE = """(async () => {@HELPERS@@LOOK@
-  if (!(await until(top, 8000))) {
+  if (!(await until(() => top() === "@QUEUED@", 20000))) {
     return {error: text(document.getElementById("main"))};
   }
   const first = top();
@@ -81,7 +81,7 @@ STILL = """(async () => {@HELPERS@@LOOK@
 
 
 def probe(template: str) -> str:
-    return template.replace("@HELPERS@", base.HELPERS).replace("@LOOK@", LOOK).replace("@ARRIVING@", ARRIVING)
+    return template.replace("@HELPERS@", base.HELPERS).replace("@LOOK@", LOOK).replace("@ARRIVING@", ARRIVING).replace("@QUEUED@", QUEUED[1])
 
 
 @unittest.skipUnless(shutil.which(os.environ.get("CHROMIUM", "chromium")), "no Chromium")

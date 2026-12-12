@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from collections.abc import Callable
@@ -17,7 +18,7 @@ import hub_e2e_kit as base
 from hub_case import HubCase
 from hub_support import HUB, iso
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-008-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-008-shots")))
 REAL_STORE = (HUB / "templates" / "view-store.js").exists()
 CUE = "e2e-home-change"
 PIN_LABELS = ("Pin to Home", "Unpin from Home")
@@ -69,11 +70,19 @@ HOME = """
     const box = owner.getBoundingClientRect();
     owner.dispatchEvent(new MouseEvent("contextmenu", {bubbles: true, cancelable: true, button: 2, clientX: Math.round(box.left + 4), clientY: Math.round(box.top + 4)}));
     const menu = await until(shownMenu, 3000);
-    return menu ? all('[role="group"][data-scope="element"] [role="menuitem"]', menu).find((node) => PIN_LABELS.includes(menuLabel(node))) || null : null;
+    const items = menu ? all('[role="group"][data-scope="element"] [role="menuitem"]', menu).filter((node) => PIN_LABELS.some((label) => menuLabel(node).startsWith(`${label} › `))) : [];
+    const outlines = (node) => {
+      node.dispatchEvent(new MouseEvent("mouseenter"));
+      const mark = document.querySelector(".ctx-area-mark");
+      const seen = mark ? mark.getBoundingClientRect() : null;
+      node.dispatchEvent(new MouseEvent("mouseleave"));
+      return Boolean(seen) && ["left", "top", "width", "height"].every((side) => Math.abs(seen[side] - box[side]) < 2);
+    };
+    return items.find(outlines) || items[0] || null;
   };
   const menuPinOf = async (owner) => {
     const item = await pinItem(owner);
-    const state = item ? [String(menuLabel(item) === PIN_LABELS[1]), `${menuLabel(item)}: ${item.title}`] : null;
+    const state = item ? [String(menuLabel(item).startsWith(PIN_LABELS[1])), menuLabel(item).replace(" › ", ": ")] : null;
     await closeMenu();
     return state;
   };
@@ -93,7 +102,7 @@ HOME = """
     return String((ViewStore.get("home.pins") || []).some((pin) => pin.kind === target.kind && pin.id === target.id));
   };
   const press = async (selector) => {
-    const owner = await until(() => document.querySelector(selector), 8000);
+    const owner = await untilPaged(() => document.querySelector(selector), 8000);
     return owner ? pinOwner(owner) : null;
   };
   const tiles = () => all("#main .home-tile").map((tile) => tile.dataset.pin);
@@ -123,12 +132,13 @@ HOME = """
   };
   const stored = () => (ViewStore.get("home.pins") || []).map((pin) => `${pin.kind}:${pin.id}`);
 """
-CLEAR = """(async () => {
+CLEAR = """(async () => {@HELPERS@
+  await screenShown(8000);
   sessionStorage.clear();
   await ViewStore.update("home.pins", () => []);
   sessionStorage.clear();
   return true;
-})()"""
+})()""".replace("@HELPERS@", base.HELPERS)
 START_EMPTY = """(async () => {@HELPERS@
   await screenShown(8000);
   return {hash: location.hash, screen: document.getElementById("main").getAttribute("aria-labelledby"), first: name(document.querySelector("#tabs > .tab-group > button"))};
@@ -163,10 +173,9 @@ OWNERS = """(async () => {@HELPERS@@HOME@
     await count("agent card");
     document.getElementById("popup").close();
   }
-  document.getElementById("radio-open").click();
-  await until(() => document.querySelector('[data-panel="radio-log"]'), 5000);
-  await count("radio spot");
-  document.getElementById("radio-open").click();
+  const device = await radioDevice();
+  await until(() => device && device.querySelector('[data-panel="radio-device"]'), 5000);
+  await count("radio device");
   return {seen, missing, stars, menus, total: seen.reduce((sum, [, size]) => sum + size, 0)};
 })()"""
 PIN = """(async () => {@HELPERS@@HOME@
@@ -344,12 +353,13 @@ class TestHomeDashboard(HubCase):
         results = iter(data["results"])
         for index, (width, _) in enumerate(base.WIDTHS):
             with self.subTest(width=width):
-                next(results)
+                cleared = next(results)
+                self.assertIs(cleared, True, cleared)
                 empty = next(results)
                 self.assertEqual((empty["hash"], empty["screen"], empty["first"]), ("", "tab-stream", "Home"), empty)
                 owners = next(results)
                 self.assertEqual((owners["missing"], owners["stars"]), ([], []), owners)
-                self.assertEqual([where for where, label in owners["menus"] if label not in PIN_LABELS], [where for where, size in owners["seen"] if not size], owners)
+                self.assertEqual([where for where, label in owners["menus"] if not str(label).startswith(PIN_LABELS)], [where for where, size in owners["seen"] if not size], owners)
                 self.assertGreater(owners["total"], 20, owners)
                 pinned = next(results)
                 self.assertEqual((pinned["gantt"], pinned["feature"], pinned["docs"], pinned["streamed"], pinned["chart"], pinned["off"], pinned["again"]), ("true", "true", "true", "true", True, "false", "true"), pinned)
@@ -403,7 +413,6 @@ class TestHomeDashboard(HubCase):
         self.assertEqual(data["errors"], [])
         self.check(data)
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_pins_by_menu_resizes_reorders_and_marks_gone_tiles_at_three_widths(self):
         data = self.drive(self.steps("firefox"), None, "bidi.mjs", os.environ.get("FIREFOX", "firefox"), init=self.init())
         (OUT / "firefox-home.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
