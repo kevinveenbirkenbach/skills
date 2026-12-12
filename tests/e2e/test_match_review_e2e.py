@@ -211,6 +211,7 @@ class TestMatchReview(HubCase):
                 self.assertEqual((command["kind"], command["stale"], command["command"], command["why"]), ("command", "false", self.command, "file the release issue"), command)
                 self.assertEqual(command["where"], str(self.work), command)
                 self.assertEqual(command["payload"], [["body.md", "read", 14], ["link.md", "refused", 0]], command)
+                self.assertFalse(command["accept"], command)
                 self.assertEqual((command["name"], command["age"]), ("Skills", "3 days"), command)
                 self.assertEqual((stale["kind"], stale["stale"], stale["accept"], stale["name"], stale["age"]), ("commit", "true", True, "Stage", "9 days"), stale)
                 self.assertIn("changed", stale["reason"])

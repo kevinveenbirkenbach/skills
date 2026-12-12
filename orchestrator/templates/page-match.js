@@ -2902,9 +2902,10 @@
    * @param {Object} card a Match card.
    * @returns {Object[]} what keeps Accept closed: each pull request whose diff is not in the card (prWaiting()), then
    * its files, own and pull request ones, the operator has not seen whole in the detail view as drawn now
-   * (MatchSeen.blocking() of matchSeenView()); [] for a card without either.
+   * (MatchSeen.blocking() of matchSeenView()); [] for a card without either and for a command card, whose files
+   * (a --body-file, a script) are context the release does not hinge on.
    */
-  const unseenOf = (card) => [...prWaiting(card), ...MatchSeen.blocking(matchSeenView(card), matchView.seenHunks)];
+  const unseenOf = (card) => (card.kind === "command" ? [] : [...prWaiting(card), ...MatchSeen.blocking(matchSeenView(card), matchView.seenHunks)]);
   const unseenWords = (unseen) => `${unseen.length} file${unseen.length === 1 ? "" : "s"} unseen or partly new: ${unseen.map((file) => (file.waiting ? `${file.path} (its diff is ${file.waiting})` : file.path)).join(", ")}`;
   const unseenWhy = (card) => (unseenOf(card).length ? `${UNOPENED_WHY}: ${unseenWords(unseenOf(card))}` : "");
 
