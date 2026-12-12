@@ -6,6 +6,7 @@ import shutil
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]
@@ -49,6 +50,25 @@ class TestDecisionDocuments(base.OrchestratorE2ECase):
                 self.assertNotIn("error", result, result)
                 self.assertEqual((result["open"], result["path"], result["heading"]), (True, "docs/requirements/206-tend-trigger.md", "206 - Tend Trigger"))
                 self.assertEqual(result["diagram"], "drawn")
+
+    def test_chromium_shows_a_decision_document_whose_first_fetch_failed_once_the_hub_answers_again(self):
+        hub = self.httpd.hub
+        answer = hub.file_of
+        failures = []
+
+        def restarting(*args):
+            if not failures:
+                failures.append(args)
+                raise ConnectionResetError("hub restarting")
+            return answer(*args)
+
+        probe = PROBE.replace("@HELPERS@", base.HELPERS).replace("@REF@", f"decision:{self.decision}")
+        with mock.patch.object(type(hub), "file_of", side_effect=restarting):
+            data = self.drive([{"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?docs-retry#tasks/match", "wait": 1500, "probe": probe, "shot": None}], None)
+        result = data["results"][0]
+        self.assertEqual(len(failures), 1)
+        self.assertNotIn("error", result, result)
+        self.assertEqual((result["path"], result["heading"]), ("docs/requirements/206-tend-trigger.md", "206 - Tend Trigger"), result)
 
 
 if __name__ == "__main__":
