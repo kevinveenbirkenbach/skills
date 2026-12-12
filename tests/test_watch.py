@@ -25,7 +25,8 @@ from radio_support import frames
 from stubs import stub
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-WATCH = REPO_ROOT / "skills" / "kvb-org-organize" / "scripts" / "watch.py"
+PRINTF = shutil.which("printf")
+WATCH =REPO_ROOT / "skills" / "kvb-org-organize" / "scripts" / "watch.py"
 SHIPPED = REPO_ROOT / "skills" / "kvb-org-organize" / "config.default.json"
 DEFAULT = json.loads(SHIPPED.read_text(encoding="utf-8"))
 LIMITS = DEFAULT["thresholds_gb"]
@@ -1492,7 +1493,7 @@ class TestWatchCommands(unittest.TestCase):
         for tree in (marked, odd):
             (tree / "Makefile").write_text("", encoding="utf-8")
         self.cfg["worktrees_command"] = (
-            f"printf '%s\\t%s\\n' {marked} stack-a {foreign} stack-b {marked} stack-a {odd} 'x;touch y' {odd}"
+            f"{PRINTF} '%s\\t%s\\n' {marked} stack-a {foreign} stack-b {marked} stack-a {odd} 'x;touch y' {odd}"
         )
         self.cfg["worktree_cleanup"] = [self._mark_cleaned()]
         self._write_config()
@@ -1508,12 +1509,20 @@ class TestWatchCommands(unittest.TestCase):
         gate = subprocess.Popen(["sleep", "60"], cwd=gated / "sub")
         self.addCleanup(gate.wait)
         self.addCleanup(gate.kill)
-        self.cfg["worktrees_command"] = f"printf '%s\\t%s\\n' {idle} idle {gated} gated"
+        self.cfg["worktrees_command"] = f"{PRINTF} '%s\\t%s\\n' {idle} idle {gated} gated"
         self.cfg["worktree_cleanup"] = [self._mark_cleaned()]
         self._write_config()
         self.assertEqual(self._run("cleanup", "--full").returncode, 0)
         self.assertTrue((self.base / "cleaned-idle").exists())
         self.assertFalse((self.base / "cleaned-gated").exists())
+
+    def test_the_worktrees_command_runs_without_a_shell_so_a_separator_starts_nothing(self):
+        planted = self.base / "planted"
+        self.cfg["worktrees_command"] = f"{shutil.which('true')} ; {shutil.which('touch')} {planted}"
+        self.cfg["worktree_cleanup"] = [self._mark_cleaned()]
+        self._write_config()
+        self.assertEqual(self._run("cleanup", "--full").returncode, 0)
+        self.assertFalse(planted.exists())
 
     def test_a_group_writable_council_root_stops_commands_and_silences_hooks(self):
         self.root.mkdir()
@@ -1875,7 +1884,7 @@ class TestImagePrune(unittest.TestCase):
         tree.mkdir()
         (tree / "Makefile").write_text("", encoding="utf-8")
         down = ["docker", "compose", "-p", "{project}", "down", "--rmi", "all"]
-        results = self._cleanup(worktree=[down], stacks=f"printf '%s\\t%s\\n' {tree} stack-a")
+        results = self._cleanup(worktree=[down], stacks=f"{PRINTF} '%s\\t%s\\n' {tree} stack-a")
         self.assertEqual(results, [f"refused ({self.watch.REFUSALS['nested']}): docker compose -p stack-a down --rmi all"])
         self.assertEqual(self._calls(), [])
 
@@ -1916,7 +1925,7 @@ class TestImagePrune(unittest.TestCase):
             [*exec_prefix, "image", "prune", "-f"],
             [*exec_prefix, "builder", "prune", "-f", "--filter", "until=24h"],
         ]
-        results = self._cleanup(worktree=live, stacks=f"printf '%s\\t%s\\n' {tree} stack-a")
+        results = self._cleanup(worktree=live, stacks=f"{PRINTF} '%s\\t%s\\n' {tree} stack-a")
         prefix = ["compose", "-p", "stack-a", "exec", "-T", "infinito", "docker"]
         builder = [*prefix, "builder", "prune", "-f", "--filter", "until=24h"]
         self.assertEqual(self._calls(), [PROBE, *([*prefix, *call] for call in REMOVED), PROBE, builder])
@@ -1930,7 +1939,7 @@ class TestImagePrune(unittest.TestCase):
         (tree / "Makefile").write_text("", encoding="utf-8")
         live = ["docker", "compose", "-p", "{project}", "exec", "-T", "infinito", "docker", "image", "prune", "-f"]
         inner = ["docker", "compose", "-p", "{project}", "exec", "-T", "infinito", "sh", "-c", "docker rmi abc"]
-        results = self._cleanup(worktree=[live, inner], stacks=f"printf '%s\\t%s\\n' {tree} stack-a")
+        results = self._cleanup(worktree=[live, inner], stacks=f"{PRINTF} '%s\\t%s\\n' {tree} stack-a")
         prefix = ["compose", "-p", "stack-a", "exec", "-T", "infinito", "docker"]
         self.assertEqual(self._calls(), [PROBE, *([*prefix, *call] for call in REMOVED)])
         self.assertEqual(results, [
@@ -1946,7 +1955,7 @@ class TestImagePrune(unittest.TestCase):
         (self.base / "no-socket.txt").write_text("", encoding="utf-8")
         exec_prefix = ["docker", "compose", "-p", "{project}", "exec", "-T", "infinito", "docker"]
         live = [[*exec_prefix, "image", "prune", "-f"], [*exec_prefix, "builder", "prune", "-f"]]
-        results = self._cleanup(worktree=live, stacks=f"printf '%s\\t%s\\n' {tree} stack-a")
+        results = self._cleanup(worktree=live, stacks=f"{PRINTF} '%s\\t%s\\n' {tree} stack-a")
         shown = [shlex.join([arg.format(project="stack-a") for arg in argv]) for argv in live]
         self.assertEqual(results, [self.watch.SKIPPED_LINE + text for text in shown])
         self.assertEqual(self._calls(), [PROBE, PROBE])
