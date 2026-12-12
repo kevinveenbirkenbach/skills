@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -16,26 +17,31 @@ import test_workbench_w4_e2e as w4
 from hub_case import HubCase
 from hub_support import iso
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-header-rates-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-header-rates-shots")))
 HOUR = 3600
 DAY = 86400
 GIB = 1 << 30
 METRICS = ["tasks", "commits", "krs", "tokens", "cpu", "ram", "vram", "swap", "disk"]
-HEAD = ["Metric", "Chip", "min", "h", "d", "wk", "mo", "yr", "all"]
-PARTS = {"presets": ["1 h", "6 h", "24 h", "7 d", "30 d", "all"], "thumbs": 2, "replay": True, "live": True, "range": ["From", "To"], "units": ["min", "h", "d", "wk", "mo", "yr", "all"], "head": HEAD}
+PARTS = {"presets": ["1 h", "6 h", "24 h", "7 d", "30 d", "all"], "thumbs": 2, "replay": True, "live": True, "range": ["From", "To"], "steer": "#rules/strip"}
+UNITS = ["minute", "hour", "day", "week", "month", "year", "total"]
 READ = """
-  const chip = () => document.querySelector("#rates summary.rates-chip");
-  const menu = () => document.querySelector("#rates details.rates-menu");
-  const box = () => document.querySelector("#rates .rates-box");
-  const thumb = (end) => document.querySelector(`#rates .span-slider .span-${end}`);
-  const unit = (short) => all("#rates .rates-units button").find((button) => text(button) === short);
-  const preset = (name) => all('#rates [aria-label="Time range"] button').find((button) => text(button) === name);
-  const pick = (id) => document.querySelector(`#rates tr[data-metric="${id}"] input[type="checkbox"]`);
-  const shown = () => all("#rates summary .rate").filter((node) => !node.hidden).map((node) => node.dataset.metric);
-  const value = (id) => text(document.querySelector(`#rates summary .rate[data-metric="${id}"] .rate-value`));
-  const cell = (id, period) => text(document.querySelector(`#rates tr[data-metric="${id}"] td[data-period="${period}"]`));
-  const windowText = () => text(document.querySelector("#rates .rate-window"));
-  const loaded = () => Boolean(chip() && shown().length && !text(chip()).includes("…"));
+  const card = () => document.querySelector("#main .res-metric");
+  const thumb = (end) => document.querySelector(`#main .res-metric .span-slider .span-${end}`);
+  const unitSelect = () => document.querySelector("#main .strip-panel select.strip-unit");
+  const inStrip = (id) => document.querySelector(`#main .strip-panel label[data-metric="${id}"] input`);
+  const steered = async () => {
+    location.hash = "#rules/strip";
+    return await until(unitSelect, 8000);
+  };
+  const preset = (name) => all('#main .res-metric [aria-label="Time range"] button').find((button) => text(button) === name);
+  const pickMetric = (id) => document.querySelector(`#main .res-metric-pick button[data-metric="${id}"]`);
+  const field = (id) => document.querySelector(`#rates summary.strip-field[data-metric="${id}"]`);
+  const shown = () => all("#rates > details.strip-pop:not([data-fold]) > summary").map((node) => node.dataset.metric);
+  const value = (id) => text(document.querySelector(`#rates summary[data-metric="${id}"] .rate-value`));
+  const stat = (key) => text(document.querySelector(`#main .res-metric [data-stat="${key}"] dd`));
+  const windowText = () => document.getElementById("rates").dataset.window || "";
+  const loaded = () => Boolean(shown().length && !all("#rates .rate-value").some((node) => text(node) === "…"));
+  const seen = (node) => Boolean(node) && node.getClientRects().length > 0;
   const stored = async () => (await (await fetch("/api/state", {cache: "no-store"})).json()).settings.rates;
   const storedUntil = async (test, ms) => {
     const end = Date.now() + ms;
@@ -61,43 +67,49 @@ READ = """
     const last = hits[hits.length - 1];
     return last ? {from: Number(last.searchParams.get("from")), to: last.searchParams.has("to") ? Number(last.searchParams.get("to")) : null} : null;
   };
-  const inside = (node) => {
-    const rect = node.getBoundingClientRect();
-    return rect.width > 0 && rect.left >= -1 && rect.right <= innerWidth + 1;
-  };
   const fits = () => {
-    const bar = document.querySelector(".navbar");
-    const spill = menu().open && box().getClientRects().length ? box().scrollWidth > box().clientWidth + 1 : false;
-    return {wide: document.documentElement.scrollWidth > innerWidth + 1, bar: bar.scrollWidth > bar.clientWidth + 1, chip: inside(chip()), spill};
+    const bar = document.querySelector(".dock");
+    const box = card();
+    return {wide: document.documentElement.scrollWidth > innerWidth + 1, bar: bar.scrollWidth > bar.clientWidth + 1, card: Boolean(box) && box.scrollWidth <= box.clientWidth + 1};
   };
   const opened = async () => {
-    if (!menu().open) {
-      chip().click();
+    if (!["#resources", "#resources/overview"].includes(location.hash)) {
+      location.hash = "#resources/overview";
     }
-    return Boolean(await until(() => menu().open && box().getClientRects().length, 4000));
+    const button = await until(() => document.querySelector("#page-tools .res-metric-open"), 8000);
+    if (button && button.getAttribute("aria-pressed") !== "true") {
+      button.click();
+    }
+    return Boolean(await until(() => card() && !card().hidden && thumb("from"), 4000));
   };
 """
 PANEL = """(async () => {@HELPERS@@READ@
   if (!(await until(loaded, 15000))) {
     return {error: text(document.getElementById("rates"))};
   }
-  const header = {time: Boolean(document.getElementById("time")), select: all(".navbar select").length, window: windowText()};
-  const open = await opened();
-  const parts = {
-    presets: all('#rates [aria-label="Time range"] button').map(text), thumbs: all("#rates .span-slider input[type=range]").length,
-    replay: Boolean(document.querySelector('#rates .replay button[aria-label="Replay"]')), live: Boolean(all("#rates .replay button").find((button) => text(button) === "Live")),
-    range: all('#rates .custom input[type="datetime-local"]').map((input) => input.getAttribute("aria-label")), units: all("#rates .rates-units button").map(text),
-    head: all("#rates .rates-table thead th").map(text),
-  };
-  unit("d").click();
+  const header = {time: Boolean(document.getElementById("time")), select: all("#strip select").length, window: windowText(), table: Boolean(document.querySelector("#strip table, #strip .span-slider"))};
+  const select = await steered();
+  const units = select ? all("#main .strip-panel select.strip-unit option").map((option) => option.value) : [];
+  if (select) {
+    select.value = "day";
+    select.dispatchEvent(new Event("change", {bubbles: true}));
+  }
   const saved = await storedUntil((found) => found.period === "day", 8000);
+  const open = await opened();
+  const link = document.querySelector("#main .res-metric .res-metric-steer");
+  const parts = {
+    presets: all('#main .res-metric [aria-label="Time range"] button').map(text), thumbs: all("#main .res-metric .span-slider input[type=range]").length,
+    replay: Boolean(document.querySelector('#main .res-metric .replay button[aria-label="Replay"]')), live: Boolean(all("#main .res-metric .replay button").find((button) => text(button) === "Live")),
+    range: all('#main .res-metric .custom input[type="datetime-local"]').map((input) => input.getAttribute("aria-label")), steer: link ? link.getAttribute("href") : null,
+  };
   preset("7 d").click();
   const week = Boolean(await until(() => windowText() === "7 d · /d" && loaded() && value("tokens").endsWith("/d"), 8000));
+  pickMetric("tokens").click();
   await sleep(600);
-  const tokens = {chip: value("tokens"), cell: cell("tokens", "day"), current: all('#rates td[aria-current="true"]').map((node) => node.dataset.period)};
+  const tokens = {field: value("tokens"), average: stat("average"), window: stat("window")};
   const rates = asked("/api/rates");
   thumb("from").focus();
-  return {header, open, parts, saved, week, tokens, rates, now: Date.now() / 1000, from: Number(thumb("from").value), focused: document.activeElement === thumb("from"), fits: fits(), violations: window.e2eViolations || null};
+  return {header, units, open, parts, saved, week, tokens, rates, now: Date.now() / 1000, from: Number(thumb("from").value), focused: document.activeElement === thumb("from"), fits: fits(), violations: window.e2eViolations || null};
 })()"""
 STEPPED = """(async () => {@HELPERS@@READ@
   await sleep(800);
@@ -117,51 +129,71 @@ BLOCKED = """(async () => {@HELPERS@@READ@
   thumb("to").dispatchEvent(new Event("input", {bubbles: true}));
   const past = Boolean(await until(() => windowText() === "7 d · past · /d" && loaded(), 8000));
   await sleep(800);
-  const label = text(document.querySelector("#rates .window-label"));
+  const label = text(document.querySelector("#main .res-metric .window-label"));
   return {blocked, past, label, rates: asked("/api/rates"), state: asked("/api/state"), now: Date.now() / 1000, fits: fits(), violations: window.e2eViolations || null};
 })()"""
 REPLAY = """(async () => {@HELPERS@@READ@
-  const play = () => document.querySelector("#rates .replay button.icon-only");
-  const liveButton = () => all("#rates .replay button").find((button) => text(button) === "Live");
+  const play = () => document.querySelector("#main .res-metric .replay button.icon-only");
+  const liveButton = () => all("#main .res-metric .replay button").find((button) => text(button) === "Live");
+  const label = () => text(document.querySelector("#main .res-metric .window-label"));
   play().click();
   await sleep(1500);
   play().click();
   await sleep(800);
-  const paused = text(document.querySelector("#rates .window-label"));
+  const paused = label();
   await sleep(1500);
-  const held = text(document.querySelector("#rates .window-label")) === paused && !liveButton().disabled;
+  const held = label() === paused && !liveButton().disabled;
   play().click();
-  const ended = Boolean(await until(() => liveButton().disabled && text(document.querySelector("#rates .window-label")).endsWith("· live"), 45000));
+  const ended = Boolean(await until(() => liveButton().disabled && label().endsWith("· live"), 45000));
   return {paused: !paused.endsWith("· live"), held, ended, window: windowText(), playing: play().getAttribute("aria-label"), violations: window.e2eViolations || null};
 })()"""
 NINE = """(async () => {@HELPERS@@READ@
+  await steered();
   for (const id of @METRICS@) {
-    if (!pick(id).checked) {
-      pick(id).click();
+    const box = await until(() => inStrip(id), 4000);
+    if (box && !box.checked) {
+      box.click();
       await storedUntil((found) => found.metrics.includes(id), 8000);
-      await until(() => pick(id) && pick(id).checked, 4000);
+      await until(() => inStrip(id).checked && field(id), 4000);
     }
   }
-  menu().open = false;
-  await until(() => !menu().open, 2000);
+  location.hash = "#home";
+  await sleep(800);
   window.dispatchEvent(new Event("resize"));
   await sleep(400);
-  const more = document.querySelector("#rates summary .rate-more");
-  return {stored: (await stored()).metrics.length, shown: shown().length, more: more.hidden ? null : text(more), fits: fits(), violations: window.e2eViolations || null};
+  const more = document.querySelector("#rates > .rate-more");
+  return {stored: (await stored()).metrics.length, shown: shown().length, more: more.hidden ? null : text(more), dot: seen(document.getElementById("strip-dot")), fields: seen(document.getElementById("strip-fields")), fits: fits(), violations: window.e2eViolations || null};
 })()"""
 KEPT = """(async () => {@HELPERS@@READ@
   if (!(await until(loaded, 15000))) {
     return {error: text(document.getElementById("rates"))};
   }
-  const kept = {window: windowText(), metrics: (await stored()).metrics.length, unit: all('#rates .rates-units button[aria-pressed="true"]').map(text)};
-  await opened();
+  const kept = {window: windowText(), metrics: (await stored()).metrics.length};
+  const narrow = innerWidth <= 640;
+  const popOpen = () => (narrow ? document.querySelector("#sheet:not([hidden]) > .sheet-box.strip-pop-sheet") : document.querySelector("#rates details.strip-pop[open]"));
+  const tap = async () => {
+    if (narrow) {
+      document.getElementById("strip-dot").click();
+      await until(() => document.querySelector("#sheet:not([hidden]) .strip-sheet #rates"), 3000);
+    }
+    field("cpu").click();
+  };
+  await tap();
+  const popped = Boolean(await until(popOpen, 3000));
   document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true}));
-  const escaped = Boolean(await until(() => !menu().open, 3000));
-  chip().click();
-  const reopened = Boolean(await until(() => menu().open, 3000));
-  document.getElementById("main").click();
-  const outside = Boolean(await until(() => !menu().open, 3000));
-  return {kept, escaped, reopened, outside, fits: fits(), violations: window.e2eViolations || null};
+  const escaped = Boolean(await until(() => !popOpen(), 3000));
+  await tap();
+  const reopened = Boolean(await until(popOpen, 3000));
+  if (narrow) {
+    document.querySelector("#sheet > .sheet-box .sheet-head button").click();
+  } else {
+    document.getElementById("main").click();
+  }
+  const outside = Boolean(await until(() => !popOpen(), 3000));
+  await opened();
+  const fitted = fits();
+  const select = await steered();
+  return {kept: {...kept, unit: select ? select.value : null}, popped, escaped, reopened, outside, fits: fitted, violations: window.e2eViolations || null};
 })()"""
 
 
@@ -221,18 +253,17 @@ class TestRatesChip(HubCase):
 
     def check(self, data: dict, browser: str) -> None:
         results = iter(data["results"])
-        fitting = {"wide": False, "bar": False, "chip": True, "spill": False}
+        fitting = {"wide": False, "bar": False, "card": True}
         for width, _ in base.WIDTHS:
             panel, stepped, blocked, replay, nine, kept = (next(results) for _ in range(6))
             with self.subTest(browser=browser, width=width):
                 self.assertNotIn("error", panel, panel)
-                self.assertEqual(panel["header"]["time"], False)
-                self.assertEqual(panel["header"]["select"], 0)
+                self.assertEqual((panel["header"]["time"], panel["header"]["select"], panel["header"]["table"]), (False, 0, False))
                 self.assertTrue(panel["open"], panel)
-                self.assertEqual(panel["parts"], PARTS)
+                self.assertEqual((panel["parts"], panel["units"]), (PARTS, UNITS))
                 self.assertEqual(panel["saved"]["period"], "day", panel)
                 self.assertTrue(panel["week"], panel)
-                self.assertEqual(panel["tokens"], {"chip": "1.0M/d", "cell": "1.0M/d", "current": ["day"] * len(METRICS)}, panel)
+                self.assertEqual(panel["tokens"], {"field": "1.0M/d", "average": "1.0M/d", "window": "7 d"}, panel)
                 self.assertLess(abs(panel["rates"]["from"] - (panel["now"] - 7 * DAY)), 120, panel["rates"])
                 self.assertEqual((panel["focused"], panel["fits"], w4.quiet(panel["violations"])), (True, fitting, []))
                 self.assertEqual(stepped["stepped"], {"from": panel["from"] + 1, "to": 1000}, stepped)
@@ -251,24 +282,24 @@ class TestRatesChip(HubCase):
                 self.assertEqual(nine["stored"], 9)
                 if width == 1920:
                     self.assertEqual((nine["shown"], nine["more"]), (9, None), nine)
-                if width == 390:
-                    self.assertLess(nine["shown"], 9, nine)
+                if width == 1366 and nine["more"] is not None:
                     self.assertEqual(nine["more"], f"+{9 - nine['shown']}", nine)
-                self.assertEqual((nine["fits"], w4.quiet(nine["violations"])), (fitting, []))
+                if width == 390:
+                    self.assertEqual((nine["dot"], nine["fields"]), (True, False), nine)
+                self.assertEqual((nine["fits"]["wide"], nine["fits"]["bar"], w4.quiet(nine["violations"])), (False, False, []))
                 self.assertNotIn("error", kept, kept)
-                self.assertEqual(kept["kept"], {"window": "24 h · /d", "metrics": 9, "unit": ["d"]})
-                self.assertEqual({key: kept[key] for key in ("escaped", "reopened", "outside")}, dict.fromkeys(("escaped", "reopened", "outside"), True))
+                self.assertEqual(kept["kept"], {"window": "24 h · /d", "metrics": 9, "unit": "day"})
+                self.assertEqual({key: kept[key] for key in ("popped", "escaped", "reopened", "outside")}, dict.fromkeys(("popped", "escaped", "reopened", "outside"), True))
                 self.assertEqual((kept["fits"], w4.quiet(kept["violations"])), (fitting, []))
         self.assertEqual(self.httpd.hub.settings.get()["rates"], {"period": "day", "metrics": ["tasks", "tokens", "cpu", "commits", "krs", "ram", "vram", "swap", "disk"]})
 
-    def test_chromium_moves_the_time_range_and_the_rate_unit_into_the_rates_panel_at_three_widths(self):
+    def test_chromium_keeps_the_time_range_in_the_resources_details_and_the_rate_unit_under_controls_at_three_widths(self):
         data = self.drive(self.steps("chromium"), None, init=w4.GUARD)
         (OUT / "chromium-rates.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual(data["errors"], [])
         self.check(data, "chromium")
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
-    def test_firefox_moves_the_time_range_and_the_rate_unit_into_the_rates_panel_at_three_widths(self):
+    def test_firefox_keeps_the_time_range_in_the_resources_details_and_the_rate_unit_under_controls_at_three_widths(self):
         data = self.drive(self.steps("firefox"), None, "bidi.mjs", os.environ.get("FIREFOX", "firefox"), init=w4.GUARD)
         (OUT / "firefox-rates.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])

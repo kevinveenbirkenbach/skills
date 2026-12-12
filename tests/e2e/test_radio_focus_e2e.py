@@ -39,8 +39,8 @@ class TestRadioFocus(kit.RadioLayoutCase):
     def popover_steps(self, browser: str) -> list[dict]:
         self.stations()
         tiles = json.dumps([f'#main .home-tile[data-pin="panel:{part}"]' for part in ("radio-device", "radio")])
-        places = (("spot", "#stream", "[]", '["#radio-spot"]', "true"), ("home", "#home", json.dumps(HOME_RADIO), tiles, "false"), ("home-spot", "#home", json.dumps(HOME_RADIO), tiles, "true"))
-        return [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}-pop#stream" if name == "spot" else None, "wait": 1500 if name == "spot" else 0,
+        places = (("device", "#radio", "[]", '[".radio-device-box"]', "true"), ("home", "#home", json.dumps(HOME_RADIO), tiles, "false"))
+        return [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}-pop#radio" if name == "device" else None, "wait": 1500 if name == "device" else 0,
                  "probe": probe(POP.replace("@VIEW@", view).replace("@PINS@", pins).replace("@ROOTS@", roots).replace("@SPOT@", spot)), "shot": str(OUT / f"{browser}-{width}-pop-{name}.png")}
                 for width, height in POPOVER_SIZES for name, view, pins, roots, spot in places]
 
@@ -57,9 +57,9 @@ class TestRadioFocus(kit.RadioLayoutCase):
     def check_popover(self, data: dict, browser: str) -> None:
         results = iter(data["results"])
         for width, _ in POPOVER_SIZES:
-            for place in ("spot", "home", "home-spot"):
+            for place in ("device", "home"):
                 found = next(results)
-                self.assertEqual(len(found), 1 if place == "spot" else 2, found)
+                self.assertEqual(len(found), 1 if place == "device" else 2, found)
                 for fold in found:
                     with self.subTest(browser=browser, width=width, place=place, root=fold["selector"]):
                         self.assertNotIn("error", fold, fold)
@@ -77,6 +77,7 @@ class TestRadioFocus(kit.RadioLayoutCase):
 
     def check_focus(self, data: dict, browser: str) -> None:
         for (width, _), cases in zip(FOCUS_SIZES, data["results"], strict=True):
+            self.assertNotIn("error", cases, cases)
             for key, found in cases.items():
                 with self.subTest(browser=browser, width=width, case=key):
                     if key == "escape":
@@ -134,7 +135,6 @@ class TestRadioFocus(kit.RadioLayoutCase):
         self.assertEqual(data["errors"], [])
         self.check_focus(data, "chromium")
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_leaves_the_focus_where_a_click_lands_and_returns_it_to_the_toggle_only_on_escape(self):
         data = self.drive(self.focus_steps("firefox"), None, "bidi.mjs", os.environ.get("FIREFOX", "firefox"))
         (OUT / "firefox-radio-focus.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
@@ -144,7 +144,6 @@ class TestRadioFocus(kit.RadioLayoutCase):
     def test_chromium_holds_the_focus_on_a_history_row_and_its_tab_across_new_rows_and_the_minute_tick(self):
         self.check_rows(self.watch("chromium", "rows", ROWS), "chromium")
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_holds_the_focus_on_a_history_row_and_its_tab_across_new_rows_and_the_minute_tick(self):
         self.check_rows(self.watch("firefox", "rows", ROWS), "firefox")
 
@@ -152,7 +151,6 @@ class TestRadioFocus(kit.RadioLayoutCase):
         self.twins()
         self.check_keys(self.watch("chromium", "keys", KEYS), "chromium")
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_keys_twin_rows_apart_and_moves_the_focus_of_a_filtered_out_row_to_the_nearest_row_or_the_list(self):
         self.twins()
         self.check_keys(self.watch("firefox", "keys", KEYS), "firefox")
@@ -161,7 +159,6 @@ class TestRadioFocus(kit.RadioLayoutCase):
         self.silence(ALARMS["mayday"])
         self.check_banner(self.watch("chromium", "banner", BANNER), "chromium")
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_redraws_the_mayday_banner_only_when_the_silence_changes(self):
         self.silence(ALARMS["mayday"])
         self.check_banner(self.watch("firefox", "banner", BANNER), "firefox")
@@ -172,7 +169,6 @@ class TestRadioFocus(kit.RadioLayoutCase):
         self.assertEqual(data["errors"], [])
         self.check_popover(data, "chromium")
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_places_the_station_popover_inside_every_clip_and_closes_it_on_escape_and_outside_clicks_in_the_spot_and_on_home(self):
         data = self.drive(self.popover_steps("firefox"), None, "bidi.mjs", os.environ.get("FIREFOX", "firefox"))
         (OUT / "firefox-radio-popover.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

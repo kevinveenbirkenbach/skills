@@ -1,11 +1,10 @@
-"""Requirement 131 in a real browser: recall own sent messages by ↑, Ctrl+R, 🕘 and Use again; nothing extra is sent."""
-
 from __future__ import annotations
 
 import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -17,7 +16,7 @@ import hub_e2e_kit as base
 import test_workbench_w4_e2e as w4
 from kvb_orchestrator import skill_scripts
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/radio-history-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "radio-history-shots")))
 WIDTHS = [(width, height) for width, height in base.WIDTHS if width in (1366, 390)]
 FLOW = """(async () => {@HELPERS@
   localStorage.removeItem("kvb-orchestrator.radio-sent");
@@ -29,7 +28,7 @@ FLOW = """(async () => {@HELPERS@
     }
     return send(path, init);
   };
-  const form = () => document.querySelector("#radio-spot .radio-speak form.composer");
+  const form = () => document.querySelector("#main .radio-page .radio-speak form.composer");
   if (!(await screenShown(8000)) || !(await until(form, 8000))) {
     return {error: text(document.getElementById("main"))};
   }
@@ -133,7 +132,7 @@ class TestRadioHistory(base.OrchestratorE2ECase):
         self.beside(relay)
 
     def steps(self) -> list[dict]:
-        return [{"width": width, "height": height, "url": f"{self.local}?{width}-history#stream/radio", "wait": 1200, "probe": probe(width), "shot": self.shot(f"{width}-radio-history")} for width, height in WIDTHS]
+        return [{"width": width, "height": height, "url": f"{self.local}?{width}-history#radio", "wait": 1200, "probe": probe(width), "shot": self.shot(f"{width}-radio-history")} for width, height in WIDTHS]
 
     def test_chromium_recalls_sent_messages_by_arrows_ctrl_r_the_clock_and_use_again_without_sending(self):
         data = self.drive(self.steps(), self.authenticator(), init=w4.GUARD)

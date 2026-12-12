@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -17,7 +18,7 @@ import hub_e2e_kit as base
 from hub_case import HubCase
 from kvb_orchestrator import engines
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/voice-input-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "voice-input-shots")))
 WIDTHS = ((1920, 1080), (390, 844))
 FIXTURE = HERE.parent / "fixtures" / "voice" / "hello-world.wav"
 HEARD = "hello from the mic second line"
@@ -51,7 +52,7 @@ MIC = """
   const FIELDS = 'textarea, input:not([type]), input[type="text"], input[type="search"]';
   const micOf = (field) => (field && field.id ? document.querySelector(`button.mic[aria-controls="${CSS.escape(field.id)}"]`) : null);
   const bare = () => all(FIELDS).filter((field) => !field.readOnly && !micOf(field)).map((field) => field.getAttribute("aria-label") || field.placeholder || field.outerHTML.slice(0, 80));
-  const composer = () => document.querySelector('#radio-spot textarea[aria-label="Message"]');
+  const composer = () => document.querySelector('#main .radio-page textarea[aria-label="Message"]');
   const live = () => {
     const found = document.getElementById("mic-live");
     return found && !found.hidden ? text(found) : null;
@@ -62,10 +63,7 @@ MIC = """
   };
   const escape = () => document.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true, cancelable: true}));
   const openComposer = async () => {
-    const spot = document.getElementById("radio-spot");
-    if (spot.hidden) {
-      document.getElementById("radio-open").click();
-    }
+    await radioPage();
     const field = await until(() => composer(), 4000);
     field.scrollIntoView({block: "center"});
     return field;
@@ -194,8 +192,8 @@ class TestVoiceInputE2E(HubCase):
                 self.assertEqual((idle["pressed"], idle["disabled"], idle["live"]), ("false", False, None), idle)
                 self.assertEqual((recording["pressed"], recording["opened"]), ("true", 1), recording)
                 self.assertIn("Recording", recording["live"] or "", recording)
-                self.assertEqual(stopped["value"], f"start {HEARD} end", stopped)
-                self.assertEqual((stopped["caret"], stopped["focused"], stopped["posts"], stopped["pressed"], stopped["live"]), (len(f"start {HEARD}"), True, 1, "false", None), stopped)
+                self.assertEqual(stopped["value"], f"start end {HEARD}", stopped)
+                self.assertEqual((stopped["caret"], stopped["focused"], stopped["posts"], stopped["pressed"], stopped["live"]), (len(f"start end {HEARD}"), True, 1, "false", None), stopped)
                 self.assertEqual((cancelled["recording"], cancelled["same"], cancelled["posts"], cancelled["pressed"], cancelled["live"]), (True, True, 0, "false", None), cancelled)
                 if width < 640:
                     for shown in (idle, recording):
@@ -209,13 +207,12 @@ class TestVoiceInputE2E(HubCase):
                 self.assertEqual((found["disabled"], found["pressed"], found["opened"], found["posts"], found["live"]), (True, "false", 0, 0, None), found)
                 self.assertIn(f"the operator row {engines.MODEL_ROW} installs it", found["title"], found)
 
-    def test_chromium_records_from_a_fake_microphone_and_inserts_the_transcript_at_the_cursor_at_1920_and_390(self):
+    def test_chromium_records_from_a_fake_microphone_and_appends_the_transcript_to_the_end_at_1920_and_390(self):
         data = self.drive(self.steps("chromium"), None, init=fake_mic())
         (OUT / "chromium-voice-input.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.check(data, "chromium")
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
-    def test_firefox_records_from_a_fake_microphone_and_inserts_the_transcript_at_the_cursor_at_1920_and_390(self):
+    def test_firefox_records_from_a_fake_microphone_and_appends_the_transcript_to_the_end_at_1920_and_390(self):
         data = self.drive(self.steps("firefox"), None, "bidi.mjs", os.environ.get("FIREFOX", "firefox"), init=fake_mic())
         (OUT / "firefox-voice-input.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.check(data, "firefox")
@@ -226,7 +223,6 @@ class TestVoiceInputE2E(HubCase):
         (OUT / "chromium-voice-input-deaf.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.check_deaf(data, "chromium")
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_disables_the_microphone_and_names_the_operator_row_without_a_model(self):
         self.deafen()
         data = self.drive(self.deaf_steps(), None, "bidi.mjs", os.environ.get("FIREFOX", "firefox"), init=fake_mic())

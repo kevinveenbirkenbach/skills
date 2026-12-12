@@ -1,11 +1,10 @@
-"""Exercise requirement 067: the rules page lists the hub rules grouped by kind with expiry chips and match counts, and drafts a new rule in a sheet with a live count."""
-
 from __future__ import annotations
 
 import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -17,38 +16,40 @@ import hub_e2e_kit as base
 from hub_case import HubCase
 from hub_support import ASK
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-067-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-067-shots")))
 COMMANDS = (("make deploy", "s1"), ("make deploy --dry", "s1"), ("make deploy", "s2"), ("make test", "s1"), ("git status", "s1"))
 PAGE = """(async () => {@HELPERS@
   await screenShown(8000);
-  (await until(() => document.getElementById("controls-tab-rules"), 8000)).click();
+  await controlsTab("rules");
   if (!(await until(() => document.querySelector("#main .hub-rule-list li.hub-rule"), 8000))) {
     return {error: text(document.getElementById("main"))};
   }
   window.e2eSameDocument = true;
   const fold = (id) => document.querySelector(`#main details[data-fold="${id}"]`);
   const shown = (node) => Boolean(node && node.checkVisibility());
-  const visible = (id) => all("li.hub-rule", fold(id)).filter(shown).length;
+  const visible = async (id) => (await pagedAll(() => all("li.hub-rule", fold(id)).filter(shown).map((node) => text(node.querySelector(".hub-rule-pattern"))))).length;
   const rowOf = (pattern) => all("#main li.hub-rule").find((node) => text(node.querySelector(".hub-rule-pattern")) === pattern);
   const chipOf = (row) => row.querySelector("[data-expiry]");
   const found = {
-    firewall: ["settings", "patterns", "groups", "sets"].map((id) => Boolean(fold(id)) && !fold(id).open),
+    leaf: all("#main .controls-leaf").map((node) => node.dataset.leaf),
+    firewall: ["Firewall rules", "Never granted", "Agent groups", "Rule sets"].map((label) => Boolean(document.querySelector(`#main section[aria-label="${label}"]`))),
     heads: ["ask", "review", "decision"].map((id) => [text(fold(id).querySelector("summary strong")), text(fold(id).querySelector("summary .count"))]),
   };
-  const deploy = rowOf("make deploy*");
+  const deploy = await untilPaged(() => rowOf("make deploy*"), 4000);
   const toggle = deploy.querySelector('input.switch[role="switch"]');
   found.row = {
     on: Boolean(toggle) && toggle.checked, tool: text(deploy.querySelector(".hub-rule-tool")), scope: text(deploy.querySelector(".hub-rule-scope")), target: text(deploy.querySelector("[data-agents]")),
     tone: chipOf(deploy).dataset.tone, chip: text(chipOf(deploy)), count: text(deploy.querySelector(".hub-rule-count")), remove: Boolean(deploy.querySelector('button[aria-label="Delete rule"]')),
   };
-  found.soon = [chipOf(rowOf("make test*")).dataset.tone, text(chipOf(rowOf("make test*"))), text(rowOf("make test*").querySelector(".hub-rule-count"))];
-  const before = visible("ask");
+  const test = await untilPaged(() => rowOf("make test*"), 4000);
+  found.soon = [chipOf(test).dataset.tone, text(chipOf(test)), text(test.querySelector(".hub-rule-count"))];
+  const before = await visible("ask");
   fold("ask").querySelector("summary").click();
   await sleep(150);
-  found.collapsed = {open: fold("ask").open, rows: visible("ask"), review: visible("review"), decision: visible("decision")};
+  found.collapsed = {open: fold("ask").open, rows: await visible("ask"), review: await visible("review"), decision: await visible("decision")};
   fold("ask").querySelector("summary").click();
   await sleep(150);
-  found.reopened = [before, visible("ask")];
+  found.reopened = [before, await visible("ask")];
   document.querySelector("#main [data-new-rule]").click();
   const form = await until(() => document.querySelector("#sheet .rule-form"), 4000);
   if (!form) {
@@ -67,7 +68,7 @@ PAGE = """(async () => {@HELPERS@
     const made = "make e2e-@WIDTH@";
     await type(made, "0");
     form.requestSubmit();
-    const row = await until(() => rowOf(made), 15000);
+    const row = await untilPaged(() => rowOf(made), 15000);
     found.created = {row: Boolean(row), closed: document.getElementById("sheet").hidden, same: window.e2eSameDocument === true, count: row ? text(row.querySelector(".hub-rule-count")) : null, head: text(fold("ask").querySelector("summary .count"))};
   } else {
     document.querySelector("#sheet .sheet-head button").click();
@@ -104,14 +105,14 @@ class TestRulesPage(HubCase):
         self.signed_rule(signer, {"kind": "decision", "tool": "", "pattern": "*", "scope": "*", "expires": now + 10 * 86400})
 
     def steps(self, browser: str, create: bool) -> list[dict]:
-        return [{"width": width, "height": height, "url": f"{self.page_url}?{width}#stream/rules", "wait": 1500, "probe": probe(width, create), "shot": str(OUT / f"{browser}-{width}-rules-page.png")} for width, height in base.WIDTHS]
+        return [{"width": width, "height": height, "url": f"{self.page_url}?{width}#rules", "wait": 1500, "probe": probe(width, create), "shot": str(OUT / f"{browser}-{width}-rules-page.png")} for width, height in base.WIDTHS]
 
     def check(self, data: dict, create: bool) -> None:
         for index, ((width, _), found) in enumerate(zip(base.WIDTHS, data["results"], strict=True)):
             made = index if create else 0
             with self.subTest(width=width):
                 self.assertNotIn("error", found, found)
-                self.assertEqual(found["firewall"], [True] * 4)
+                self.assertEqual((found["leaf"], found["firewall"]), (["rules/signed"], [False] * 4))
                 self.assertEqual(found["heads"], [["Ask", str(2 + made)], ["Review", "1"], ["Decision", "1"]])
                 row = found["row"]
                 self.assertEqual({key: row[key] for key in ("on", "tool", "scope", "target", "tone", "count", "remove")}, {"on": True, "tool": "Bash", "scope": "/repo*", "target": "all agents", "tone": "neutral", "count": "3 of the last 5 asks", "remove": True})
@@ -135,7 +136,6 @@ class TestRulesPage(HubCase):
         self.check(data, True)
         self.assertEqual(sorted(rule["pattern"] for rule in self.httpd.hub.rules.listed() if rule["pattern"].startswith("make e2e-")), sorted(f"make e2e-{width}" for width, _ in base.WIDTHS))
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_lists_the_rules_by_kind_and_counts_the_draft_at_three_widths(self):
         self.stored(self.pin())
         data = self.drive(self.steps("firefox", False), None, "bidi.mjs", os.environ.get("FIREFOX", "firefox"))

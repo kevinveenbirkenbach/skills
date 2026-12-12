@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -16,7 +17,7 @@ import hub_e2e_kit as base
 from hub_case import HubCase
 from hub_support import REPO_ROOT, iso
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/workbench-w3-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "workbench-w3-shots")))
 GATES_SPEC = importlib.util.spec_from_file_location("kvb_gates_for_e2e", REPO_ROOT / "skills" / "kvb-check-gate" / "scripts" / "gates.py")
 gates = importlib.util.module_from_spec(GATES_SPEC)
 GATES_SPEC.loader.exec_module(gates)
@@ -28,16 +29,18 @@ CHIP_STATE = """
   const chipState = (button) => [button.dataset.action, button.dataset.level, button.classList.contains("inherited"), button.getAttribute("aria-label"), getComputedStyle(button).borderTopStyle === "dashed", text(button) === button.getAttribute("aria-label") && button.title.split("\\n")[0] === text(button)];
 """
 CLEAN_ALL = """(async () => {@HELPERS@@UNLABELLED@
-  const every = await until(() => document.querySelector('#main button[aria-label="Delete all merged"]'), 8000);
-  await until(() => document.querySelector("#main svg.ancestry"), 8000);
-  const token = all("#main .delete-all span.state").map(name);
-  const store = document.querySelector('#main button[aria-label="Store token"]');
+  const every = await until(() => document.querySelector('#page-tools button[aria-label="Delete all merged"]'), 8000);
+  await until(() => document.querySelector("#main .branch-row"), 8000);
+  const token =all("#page-tools .delete-all span.state").map(name);
+  const store = document.querySelector('#page-tools button[aria-label="Store token"]');
   const before = every ? [every.disabled, every.title] : null;
   every.click();
-  const sheet = await until(() => document.querySelector("#sheet:not([hidden]) li.dry-run") && document.getElementById("sheet"), 8000);
-  const rows = all("li.dry-run", sheet).map((row) => [text(row.querySelector("code")), row.dataset.token || (row.dataset.held ? "held" : null), text(row.querySelector("pre")).split("\\n")[0]]);
-  const dry = sheet.querySelector('ul[aria-label="Dry run"]');
-  const note = dry ? dry.previousElementSibling : null;
+  const sheet = await until(() => document.querySelector("#sheet:not([hidden]) tr.dry-run") && document.getElementById("sheet"), 8000);
+  if (!sheet) {
+    return {error: "no dry run", before, sheet: text(document.getElementById("sheet")).slice(0, 300)};
+  }
+  const rows = all("tr.dry-run", sheet).map((row) => [text(row.querySelector(".dry-branch code")), row.dataset.token || (row.dataset.held ? "held" : null), row.dataset.tone]);
+  const note = all("p.muted", sheet).find((node) => text(node).startsWith("Dry run of pkgmgr branch cleanup")) || null;
   const labels = {sheet: unlabelled(sheet), note: note ? [note.tagName.toLowerCase(), note.className, text(note).startsWith("Dry run of pkgmgr branch cleanup")] : null};
   const confirm = all("#sheet button").find((button) => name(button) === "Delete");
   confirm.click();
@@ -46,58 +49,44 @@ CLEAN_ALL = """(async () => {@HELPERS@@UNLABELLED@
   return {before, token, store: store ? [store.title, store.getAttribute("aria-label")] : null, rows, outcome: outcome ? (outcome.dataset.cleanup ? "queued" : "unsigned") : null, tokenClick, labels,
     wide: document.documentElement.scrollWidth > document.documentElement.clientWidth};
 })()"""
-ANCESTRY = """(async () => {@HELPERS@@UNLABELLED@@CHIPS@
-  const svg = await until(() => document.querySelector('#main svg.ancestry[aria-label="Ancestry of github.com/me/demo"]'), 8000);
-  if (!svg) {
-    return {error: "no ancestry"};
+OPEN_REPO = """
+  const repo = await until(() => all("#main details.repo").find((details) => details.querySelector(".branch-row")), 8000);
+  if (repo && !repo.open) {
+    repo.querySelector("summary").click();
+    await until(() => all("#main details.repo").some((details) => details.open && details.querySelector(".branch-row")), 4000);
   }
-  const nodes = all("g.ancestry-node", svg).map((node) => [node.dataset.branch, Number(node.dataset.generation)]);
-  const edges = all("path.ancestry-edge", svg).map((edge) => [edge.dataset.parent, edge.dataset.child, edge.dataset.source, getComputedStyle(edge).strokeDasharray !== "none"]);
+"""
+TREE = """(async () => {@HELPERS@@UNLABELLED@@CHIPS@@OPEN_REPO@
+  if (!repo) {
+    return {error: text(document.getElementById("main")).slice(0, 400)};
+  }
   const marks = (branch) => {
     const row = all("#main .branch-row").find((entry) => text(entry.querySelector(".branch-name strong")) === branch);
     return row ? all(".gate-mark", row).map(chipState) : null;
   };
   const inside = all("#main .gate-mark").every((chip) => chip.getBoundingClientRect().right <= document.documentElement.clientWidth + 1);
-  return {nodes, edges, done: marks("feature/done"), main: marks("main"), inside, unlabelled: unlabelled(document.getElementById("main")), wide: document.documentElement.scrollWidth > document.documentElement.clientWidth};
+  return {graph: Boolean(document.querySelector("#main svg.ancestry")), done: marks("feature/done"), main: marks("main"), inside, unlabelled: unlabelled(document.getElementById("main")), wide: document.documentElement.scrollWidth > document.documentElement.clientWidth};
 })()"""
-STAGE = """(async () => {@HELPERS@
-  const svg = await until(() => document.querySelector("#main svg.ancestry"), 8000);
-  const repo = svg.closest("details.repo");
-  if (!repo.open) {
-    repo.querySelector("summary").click();
-    await sleep(300);
-  }
-  svg.scrollIntoView({block: "center", inline: "center"});
-  await sleep(200);
-  const center = (branch) => {
-    const node = svg.querySelector(`g.ancestry-node[data-branch="${CSS.escape(branch)}"] circle`);
-    const box = node.getBoundingClientRect();
-    return {x: box.left + box.width / 2, y: box.top + box.height / 2, node};
-  };
-  const from = center("feature/kept");
-  const onto = center("feature");
-  from.node.dispatchEvent(new PointerEvent("pointerdown", {bubbles: true, button: 0, clientX: from.x, clientY: from.y, pointerType: "mouse", isPrimary: true}));
-  document.dispatchEvent(new PointerEvent("pointerup", {bubbles: true, button: 0, clientX: onto.x, clientY: onto.y, pointerType: "mouse", isPrimary: true}));
-  const pending = await until(() => document.querySelector('#main path.ancestry-edge.pending[data-child="feature/kept"][data-parent="feature"]'), 4000);
+STAGE = """(async () => {@HELPERS@@OPEN_REPO@
   const row = all("#main .branch-row").find((entry) => text(entry.querySelector(".branch-name strong")) === "feature");
   const commit = () => row.isConnected ? row.querySelector('.gate-mark[data-action="commit"]') : all("#main .branch-row").find((entry) => text(entry.querySelector(".branch-name strong")) === "feature").querySelector('.gate-mark[data-action="commit"]');
   commit().click();
   await sleep(100);
   commit().click();
   const staged = await until(() => document.querySelector('#main .gate-mark.pending[data-action="commit"][data-level="quick"]'), 4000);
-  const apply = await until(() => document.querySelector('#main button[aria-label="Apply"]'), 4000);
+  const apply = await until(() => document.querySelector('#page-tools button[aria-label="Apply"]'), 4000);
   const count = apply ? text(apply.parentElement.querySelector(".count")) : null;
   apply.click();
   const toast = await until(() => all("#toasts .toast").map(text).find((line) => line.startsWith("Gates") || line.startsWith("Not signed") || line.includes("passkey")), 15000);
-  return {pending: Boolean(pending), staged: Boolean(staged), title: staged ? staged.title : null, count, apply: apply ? [apply.title, apply.getAttribute("aria-label")] : null, toast,
-    left: all("#main .gate-mark.pending").length + all("#main path.ancestry-edge.pending").length};
+  return {staged: Boolean(staged), title: staged ? staged.title : null, count, apply: apply ? [apply.title, apply.getAttribute("aria-label")] : null, toast,
+    left: all("#main .gate-mark.pending").length};
 })()"""
 TOKENLESS = """(async () => {@HELPERS@
-  const every = await until(() => document.querySelector('#main button[aria-label="Delete all merged"]'), 8000);
+  const every = await until(() => document.querySelector('#page-tools button[aria-label="Delete all merged"]'), 8000);
   await until(() => document.querySelector("#main .branch-row"), 8000);
-  const store = document.querySelector('#main button[aria-label="Store token"]');
+  const store = document.querySelector('#page-tools button[aria-label="Store token"]');
   const rows = all("#main .branch-row").map((row) => [text(row.querySelector(".branch-name strong")), Boolean(row.querySelector('span.state[aria-label="token needed"]')), Boolean(row.querySelector('button[aria-label="Delete"]'))]);
-  return {every: [every.disabled, every.title], token: all("#main .delete-all span.state").map(name), store: store ? store.getAttribute("aria-label") : null, rows};
+  return {every: [every.disabled, every.title], token: all("#page-tools .delete-all span.state").map(name), store: store ? store.getAttribute("aria-label") : null, rows};
 })()"""
 AGENTS = """(async () => {@HELPERS@@UNLABELLED@
   const svg = await until(() => document.querySelector('#main svg.ancestry[aria-label="Ancestry: operator, chair, sessions, subagents"]'), 8000);
@@ -143,18 +132,18 @@ POPUP_GATES = """(async () => {@HELPERS@@UNLABELLED@@CHIPS@
   if (@THREE@) {
     location.hash = "#artifacts/3d";
     await screenShown(8000);
-    const field = await until(() => document.querySelector('#main input[aria-label="Find a node"]'), 8000);
+    const field = await until(() => document.querySelector(':is(#main, #page-tools) input[aria-label="Find a node"]'), 8000);
     await until(() => document.querySelector("#main .graph3d canvas") && !text(document.querySelector("#main .space-note")).startsWith("Loading"), 8000);
     if (field) {
       field.value = "feature/done";
       field.dispatchEvent(new Event("input", {bubbles: true}));
     }
-    const chip = await until(() => all("#main .hits .chip").find((node) => node.dataset.hit === id), 4000);
+    const chip = await until(() => all(":is(#main, #page-tools) .hits .chip").find((node) => node.dataset.hit === id), 4000);
     if (chip) {
       chip.click();
       shown.push(await read("3d"));
     } else {
-      shown.push({view: "3d", error: "no hit chip", hits: all("#main .hits .chip").map((node) => node.dataset.hit)});
+      shown.push({view: "3d", error: "no hit chip", field: Boolean(field), hits: all(".hits .chip").map((node) => node.dataset.hit)});
     }
   }
   return {shown, wide: document.documentElement.scrollWidth > document.documentElement.clientWidth};
@@ -202,13 +191,13 @@ POPUP_EXPLAIN = """(async () => {@HELPERS@
 KEYBOARD = """(async () => {@HELPERS@
   const dialog = document.getElementById("popup");
   const staged = await until(() => dialog.querySelector('.popup-box .gate-mark.pending[data-action="commit"]'), 4000);
-  const apply = document.querySelector('#main button[aria-label="Apply"]');
+  const apply = document.querySelector('#page-tools button[aria-label="Apply"]');
   return {open: dialog.open, staged: staged ? [text(staged), staged.getAttribute("aria-label"), staged.dataset.level] : null, focused: Boolean(staged) && document.activeElement === staged, apply: apply ? apply.title : null};
 })()"""
 
 
 def probe(template: str) -> str:
-    return template.replace("@HELPERS@", base.HELPERS).replace("@UNLABELLED@", base.UNLABELLED).replace("@CHIPS@", CHIP_STATE)
+    return template.replace("@HELPERS@", base.HELPERS).replace("@UNLABELLED@", base.UNLABELLED).replace("@CHIPS@", CHIP_STATE).replace("@OPEN_REPO@", OPEN_REPO)
 
 
 @unittest.skipUnless(shutil.which(os.environ.get("CHROMIUM", "chromium")), "no Chromium")
@@ -244,7 +233,7 @@ class TestWorkbenchArtifacts(HubCase):
         for width, height in base.WIDTHS:
             shot = str(OUT / f"{browser}-{width}")
             steps += [
-                {"width": width, "height": height, "url": f"{self.base}?{width}#artifacts/tree", "wait": 1200, "probe": probe(ANCESTRY), "shot": f"{shot}-ancestry.png"},
+                {"width": width, "height": height, "url": f"{self.base}?{width}#artifacts/tree", "wait": 1200, "probe": probe(TREE), "shot": f"{shot}-tree.png"},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(STAGE), "shot": f"{shot}-staged.png"},
                 {"width": width, "height": height, "url": f"{self.base}?{width}-clean#artifacts/tree", "wait": 1200, "probe": probe(CLEAN_ALL), "shot": f"{shot}-clean-all.png"},
                 {"width": width, "height": height, "url": f"{self.base}?{width}#agents/tree", "wait": 1200, "probe": probe(AGENTS), "shot": f"{shot}-agents-ancestry.png"},
@@ -272,7 +261,7 @@ class TestWorkbenchArtifacts(HubCase):
     def check(self, data: dict, browser: str, signs: bool) -> None:
         results = iter(data["results"])
         for width, _ in base.WIDTHS:
-            ancestry, staged, clean, agents, popups, explained = next(results), next(results), next(results), next(results), next(results), next(results)
+            listed, staged, clean, agents, popups, explained = next(results), next(results), next(results), next(results), next(results), next(results)
             self.check_chips(explained, next(results) if browser == "chromium" else None, browser, width)
             with self.subTest(browser=browser, width=width, part="popup gate marks"):
                 self.assertNotIn("error", popups, popups)
@@ -282,28 +271,26 @@ class TestWorkbenchArtifacts(HubCase):
                     self.assertNotIn("error", found, found)
                     self.assertEqual((found["title"], found["group"], found["unlabelled"]), ("feature/done", "Gates of feature/done", []), found)
                     self.assertEqual(found["marks"], DONE_MARKS, found)
-                    self.assertEqual(found["marks"], ancestry["done"], "a popup shows other gate levels than the Tree row")
+                    self.assertEqual(found["marks"], listed["done"], "a popup shows other gate levels than the Tree row")
                 self.assertFalse(popups["wide"])
             with self.subTest(browser=browser, width=width, part="unlabelled controls"):
-                self.assertEqual((ancestry["unlabelled"], agents["unlabelled"]), ([], []))
+                self.assertEqual((listed["unlabelled"], agents["unlabelled"]), ([], []))
                 self.assertEqual(clean["labels"], {"sheet": [], "note": ["p", "muted", True]})
             with self.subTest(browser=browser, width=width):
-                for found in (ancestry, agents):
+                for found in (listed, agents):
                     self.assertNotIn("error", found, found)
-                nodes = dict(ancestry["nodes"])
-                self.assertEqual(nodes, {"main": 0, "feature": 1, "feature/kept": 1, "feature/done": 2})
-                self.assertEqual(sorted(ancestry["edges"]), [
-                    ["feature", "feature/done", "derived", True], ["feature/kept", "feature/done", "operator", False], ["main", "feature", "recorded", False], ["main", "feature/kept", "derived", True]])
-                self.assertEqual(ancestry["done"], DONE_MARKS)
-                self.assertEqual(ancestry["main"][0], ["commit", "test", False, "commit: test (own rule)", False, True])
-                self.assertTrue(ancestry["inside"], "a gate chip of the Tree overflows the viewport")
-                self.assertEqual((staged["pending"], staged["staged"], staged["count"]), (True, True, "2"), staged)
-                self.assertEqual(staged["apply"], ["Apply 2 gate changes with one passkey signature", "Apply"])
-                self.assertEqual(staged["left"], 0 if signs else 2, staged)
+                self.assertFalse(listed["graph"], "the Tree still draws the branch mini graph requirement 196 removed")
+                self.assertEqual(listed["done"], DONE_MARKS)
+                self.assertEqual(listed["main"][0], ["commit", "test", False, "commit: test (own rule)", False, True])
+                self.assertTrue(listed["inside"], "a gate chip of the Tree overflows the viewport")
+                self.assertEqual((staged["staged"], staged["count"]), (True, "1"), staged)
+                self.assertEqual(staged["apply"], ["Apply 1 gate changes with one passkey signature", "Apply"])
+                self.assertEqual(staged["left"], 0 if signs else 1, staged)
                 self.assertEqual(clean["before"], [False, "Delete all merged: 1 branches after dry run and signature"])
                 self.assertEqual(clean["token"], ["1 held by a worktree: use branch gc"])
                 self.assertEqual(clean["store"], ["Store token: add the operator row that stores the GitHub token in the Secret Service", "Store token"])
-                self.assertEqual([row[:2] for row in clean["rows"]], [["feature/kept", None], ["feature/done", "held"]])
+                self.assertNotIn("error", clean, clean)
+                self.assertEqual(sorted(row[:2] for row in clean["rows"]), [["feature/done", "held"], ["feature/kept", None]], clean)
                 self.assertEqual(clean["outcome"], "queued" if signs else "unsigned")
                 self.assertTrue(clean["tokenClick"].startswith("Token: operator row added"), clean)
                 kinds = {}
@@ -315,10 +302,10 @@ class TestWorkbenchArtifacts(HubCase):
                 tops = {kind: min(top for k, _, top in agents["nodes"] if k == kind) for kind in kinds}
                 self.assertLess(tops["operator"], tops["chair"])
                 self.assertGreater(agents["list"], 0)
-                self.assertFalse(any(found["wide"] for found in (ancestry, clean, agents)), (ancestry["wide"], clean["wide"], agents["wide"]))
+                self.assertFalse(any(found["wide"] for found in (listed, clean, agents)), (listed["wide"], clean["wide"], agents["wide"]))
         jobs = self.runner_jobs()
         gate_jobs = [job["argv"] for job in jobs if job.get("kind") == "gate"]
-        expected = [["parents", "add", "--repo", self.repo, "--branch", "feature/kept", "--parent", "feature"], ["rule", "set", "--repo", self.repo, "--branch", "feature", "--action", "commit", "--level", "quick"]]
+        expected = [["rule", "set", "--repo", self.repo, "--branch", "feature", "--action", "commit", "--level", "quick"]]
         self.assertEqual(sorted(gate_jobs), sorted(expected * len(base.WIDTHS)) if signs else [])
         spooled = [json.loads(path.read_text(encoding="utf-8")) for path in sorted((self.cleanup / "jobs").glob("*.json"))]
         self.assertEqual([[item["branch"] for item in job["items"]] for job in spooled], [["feature/kept"]] * len(base.WIDTHS) if signs else [])
@@ -326,7 +313,7 @@ class TestWorkbenchArtifacts(HubCase):
         tokens = [args for script, args in self.scripts.calls if script.endswith("operator.py") and args[:2] == ["add", "pkgmgr-github-token"]]
         self.assertEqual(len(tokens), len(base.WIDTHS))
 
-    def test_chromium_shows_ancestry_in_both_tabs_stages_a_parent_and_a_gate_and_signs_clean_all_merged_at_three_widths(self):
+    def test_chromium_shows_gate_rows_and_agent_ancestry_stages_a_gate_and_signs_clean_all_merged_at_three_widths(self):
         data = self.drive(self.steps("chromium"), self.authenticator())
         (OUT / "chromium-artifacts.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
@@ -345,7 +332,6 @@ class TestWorkbenchArtifacts(HubCase):
         self.assertEqual((shown["token"], shown["store"]), (["2 token needed"], "Store token"))
         self.assertEqual(sorted(shown["rows"]), [["chore/ancestor-local", True, False], ["feature/open", False, False], ["fix/remote-merged", True, False], ["main", False, False]])
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_shows_ancestry_in_both_tabs_and_hands_nothing_over_unsigned_at_three_widths(self):
         data = self.drive(self.steps("firefox"), None, "bidi.mjs", os.environ.get("FIREFOX", "firefox"))
         (OUT / "firefox-artifacts.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

@@ -11,11 +11,13 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]
 
+import tempfile
+
 import hub_e2e_kit as base
 import hub_support
 from hub_case import HubCase
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-033-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-033-shots")))
 COMPOSER = (hub_support.HUB / "templates" / "page-composer.js").read_text(encoding="utf-8")
 HINTS = re.findall(r'^\s+"?[\w-]+"?: "([^"]+)",$', COMPOSER.split("const MAYDAY_ASK")[0], re.MULTILINE)
 SHAPE = """
@@ -34,7 +36,7 @@ SHAPE = """
   };
 """
 RADIO = """(async () => {@HELPERS@@SHAPE@
-  const form = await until(() => document.querySelector("#radio-spot .radio-speak form.composer"), 15000);
+  const form = await until(() => document.querySelector("#main .radio-page .radio-speak form.composer"), 15000);
   await sleep(300);
   return {shape: shape(form), wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
@@ -102,7 +104,7 @@ class TestSpeakBox(HubCase):
         for width, height in base.WIDTHS:
             shot = OUT / f"chromium-{width}"
             steps += [
-                {"width": width, "height": height, "url": f"{self.page_url}?{width}-radio#stream/radio", "wait": 1200, "probe": probe(RADIO), "shot": f"{shot}-radio-speak.png"},
+                {"width": width, "height": height, "url": f"{self.page_url}?{width}-radio#radio", "wait": 1200, "probe": probe(RADIO), "shot": f"{shot}-radio-speak.png"},
                 {"width": width, "height": height, "url": f"{self.page_url}?{width}-home#home", "wait": 1200, "probe": probe(HOME), "shot": f"{shot}-home-speak.png"},
             ]
         data = self.drive(steps, None)

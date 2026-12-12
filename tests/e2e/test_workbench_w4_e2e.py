@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -14,19 +15,19 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 import hub_e2e_kit as base
 from hub_case import HubCase
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/workbench-w4-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "workbench-w4-shots")))
 GPU = "0000:01:00.0"
 ROWS = 360
 WAITED = (120, 180)
 ASLEEP = 180
 UNREAD = (300, 320)
-PANELS = {"resources-hardware": "Hardware: disks, CPU, RAM, swap, GPU and VRAM", "resources-tokens": "Tokens per agent", "resources-accounts": "Accounts"}
+PANELS = {"resources-hardware": "Hardware: disks, CPU, RAM, swap, GPU, VRAM, CPU temperature, clock and throughput", "resources-tokens": "Tokens per agent", "resources-accounts": "Accounts"}
 GUARD = """() => {
   window.e2eViolations = [];
   document.addEventListener("securitypolicyviolation", (event) => window.e2eViolations.push(`${event.violatedDirective} ${event.blockedURI}`));
 }"""
-CHARTS = """(async () => {@HELPERS@
-  const counted = () => text(document.querySelector('#main [aria-label="Samples"]'));
+CHARTS = """(async () => {@HELPERS@@UNLABELLED@
+  const counted = () => text(document.querySelector('#page-tools [aria-label="Samples"]'));
   if (!(await until(() => all("#main svg.res-chart").length === 2 && counted() === "@ROWS@", 15000))) {
     return {error: text(document.getElementById("main")), count: counted()};
   }
@@ -39,9 +40,9 @@ CHARTS = """(async () => {@HELPERS@
     (stacks[rect.dataset.t] = stacks[rect.dataset.t] || []).push({agent: rect.dataset.agent, y: attr(rect, "y"), height: attr(rect, "height")});
   }
   const piles = Object.values(stacks).map((parts) => parts.sort((a, b) => b.y - a.y));
-  const labelled = (node) => (node ? [node.getAttribute("title"), node.getAttribute("aria-label")] : null);
+  const labelled = (node) => (node ? [node.getAttribute("title") || node.getAttribute("data-tip"), node.getAttribute("aria-label")] : null);
   return {
-    panels: all("#main .res-panel:not([hidden])").map((panel) => panel.dataset.panel),
+    panels: all("#main .res-panel[data-panel]:not([hidden])").map((panel) => panel.dataset.panel),
     axes: [...new Set(charts.map((chart) => `${chart.dataset.from}|${chart.dataset.to}`))],
     since: number(charts[0], "from"),
     bands: charts.filter((chart) => chart.dataset.chart === "hardware").map((chart) => {
@@ -56,8 +57,8 @@ CHARTS = """(async () => {@HELPERS@
     bottoms: [...new Set(piles.map((parts) => parts[0].agent))],
     stacked: piles.every((parts) => parts.every((part, index) => !index || Math.abs(part.y + part.height - parts[index - 1].y) < 0.2)),
     legend: all("#main .res-hardware .legend-chip.k-host").map(text),
-    labels: {tab: labelled(document.getElementById("tab-resources")), reload: labelled(document.querySelector('#main [aria-label="Reload"]')), titles: all("#main .res-panel:not([hidden]) .res-title").map(labelled)},
-    unlabelled: all("#main svg.bi").map((svg) => svg.parentElement).filter((owner) => !text(owner) && !(owner.getAttribute("title") && owner.getAttribute("aria-label"))).length,
+    labels: {tab: labelled(document.getElementById("tab-resources")), reload: labelled(document.querySelector('#page-tools [aria-label="Reload"]')), titles: all("#main .res-panel:not([hidden]) .res-title").map(labelled)},
+    unlabelled: unlabelled(document.getElementById("main")),
     plots: all("#main .res-panel:not([hidden]) .res-plot").map((plot) => plot.getBoundingClientRect().height > 20),
     tall: document.documentElement.scrollHeight > innerHeight,
     wide: document.documentElement.scrollWidth > innerWidth + 1,
@@ -66,13 +67,13 @@ CHARTS = """(async () => {@HELPERS@
 })()"""
 KEY = """(async () => {@HELPERS@
   document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "6", bubbles: true}));
-  const opened = Boolean(await until(() => location.hash === "#resources" && document.querySelector("#main svg.res-chart"), 8000));
+  const opened = Boolean(await until(() => location.hash === "#resources/overview" && document.querySelector("#main svg.res-chart"), 8000));
   return {opened, current: document.getElementById("tab-resources").getAttribute("aria-current")};
 })()"""
 
 
 def probe(template: str) -> str:
-    return template.replace("@HELPERS@", base.HELPERS).replace("@ROWS@", str(ROWS))
+    return template.replace("@HELPERS@", base.HELPERS).replace("@UNLABELLED@", base.UNLABELLED).replace("@ROWS@", str(ROWS))
 
 
 def quiet(found: list[str] | None) -> list[str] | None:
@@ -129,7 +130,7 @@ class TestWorkbenchResources(HubCase):
                 self.assertEqual((found["agents"], found["bottoms"], found["stacked"]), (["Skills", "Stage"], ["Skills"], True))
                 self.assertEqual(found["legend"], ["CPU 60 %", "RAM 55 %", "Swap 5 %"])
                 self.assertEqual(found["labels"], {"tab": ["Resources · G R or 6", "Resources"], "reload": ["Reload: read the sampler files, the accounts and the usage again · R", "Reload"], "titles": [[name, name] for name in PANELS.values()]})
-                self.assertEqual((found["unlabelled"], found["plots"]), (0, [True] * 2))
+                self.assertEqual((found["unlabelled"], found["plots"]), ([], [True] * 2))
                 self.assertEqual((found["tall"], found["wide"]), (False, False), "the page scrolls")
                 self.assertEqual(quiet(found["violations"]), [])
         self.assertEqual(results[len(base.WIDTHS)], {"opened": True, "current": "page"})
@@ -140,7 +141,6 @@ class TestWorkbenchResources(HubCase):
         self.assertEqual(data["errors"], [])
         self.check(data, "chromium")
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_draws_the_resources_charts_from_the_sampler_files_at_three_widths(self):
         data = self.drive(self.steps("firefox"), None, "bidi.mjs", os.environ.get("FIREFOX", "firefox"), init=GUARD)
         (OUT / "firefox-resources.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

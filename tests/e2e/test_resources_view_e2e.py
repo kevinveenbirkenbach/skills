@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -17,7 +18,7 @@ from hub_case import HubCase
 from hub_support import iso
 from kvb_orchestrator.viewstore import VIEW
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-007-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-007-shots")))
 CPU = "host:CPU"
 STAGE = "agent:Stage"
 UTIL = "util:0000_3a_01_3a_00.0"
@@ -31,7 +32,7 @@ READ = """
   const sums = () => all("#main path.res-sum").map((path) => path.dataset.agent).sort();
   const rising = () => all("#main path.res-sum").every((path) => JSON.parse(path.dataset.points).every((value, index, list) => !index || value >= list[index - 1]));
   const burn = () => all("#main path.res-burn").map((path) => path.dataset.series);
-  const switched = (key) => document.querySelector(`#main [data-switch="${key}"]`);
+  const switched = (key) => document.querySelector(`#page-tools [data-switch="${key}"]`);
   const stored = async () => (await (await fetch("/api/view", {cache: "no-store"})).json()).resources;
   const storedUntil = async (test, ms) => {
     const end = Date.now() + ms;
@@ -45,10 +46,10 @@ READ = """
     return null;
   };
   const legendFits = () => all("#main .res-panel:not([hidden]) .res-plot").every((plot) => plot.getBoundingClientRect().height > 40);
-  const panelsShown = () => all("#main .res-panel").map((panel) => [panel.dataset.panel, panel.hidden]);
-  const picks = () => all("#main input[data-pick]").map((box) => [box.dataset.pick, box.checked, box.disabled]);
+  const panelsShown = () => all("#main .res-panel[data-panel]").map((panel) => [panel.dataset.panel, panel.hidden]);
+  const picks = () => all("#page-tools input[data-pick]").map((box) => [box.dataset.pick, box.checked, box.disabled]);
   const pickPanel = async (kind, on) => {
-    const menu = document.querySelector("#main .res-panels-menu");
+    const menu = document.querySelector("#page-tools .res-panels-menu");
     menu.open = true;
     const box = menu.querySelector(`input[data-pick="${kind}"]`);
     if (box.checked !== on) {
@@ -188,7 +189,6 @@ class TestResourcesView(HubCase):
         self.assertEqual(data["errors"], [])
         self.check(data, "chromium")
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_draws_two_charts_whose_chips_toggle_and_persist_and_a_combined_chart_at_three_widths(self):
         data = self.drive(self.steps("firefox"), None, "bidi.mjs", os.environ.get("FIREFOX", "firefox"), init=w4.GUARD)
         (OUT / "firefox-resources-view.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

@@ -1,11 +1,10 @@
-"""Exercise requirement 128 in Chromium: a complex query, ticked agents, a saved and reopened bookmark and a ?q= link."""
-
 from __future__ import annotations
 
 import json
 import os
 import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -15,7 +14,7 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 import hub_e2e_kit as base
 from hub_case import HubCase
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-task-filter-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-task-filter-shots")))
 ROWS = {
     "work/alpha": {"roles": {"Main": "RA"}, "status": "queued", "title": "jellyfin upgrade", "worker": "Main"},
     "work/beta": {"roles": {"Stage": "RA"}, "status": "running", "title": "jellyfin docs", "worker": "Stage"},
@@ -25,30 +24,37 @@ ROWS = {
 SAVED = {"name": "Seeded", "q": "agent:Store"}
 PROBE = """(async () => {@HELPERS@
   await screenShown(8000);
-  const field = await until(() => document.querySelector("#main .task-bar input[type=search]"), 8000);
+  const search = () => document.querySelector("#page-tools .task-bar input[type=search]");
+  let field = await until(search, 8000);
   const items = () => all("#main .task-list > li").map((li) => li.dataset.task).sort();
   const linked = await until(() => items().length === 2 && items(), 8000);
   const type = async (value) => {
+    field = search();
     field.value = value;
     field.dispatchEvent(new Event("input", {bubbles: true}));
     await sleep(250);
   };
   await type("agent:Main,Stage status:open -kind:queue jellyfin");
   const complex = items();
-  const chips = all("#main .task-query .query-chip").map((chip) => [text(chip.querySelector(".query-chip-word")), chip.dataset.error]);
+  const chips = all("#page-tools .task-query .query-chip").map((chip) => [text(chip.querySelector(".query-chip-word")), chip.dataset.error]);
   const url = decodeURIComponent(location.hash);
   await type("jellyfin wrong:x -kind:queue");
-  const malformed = {rows: items(), error: all("#main .query-chip[data-error=true]").map((chip) => text(chip.querySelector(".query-chip-word")))};
+  const malformed = {rows: items(), error: all("#page-tools .query-chip[data-error=true]").map((chip) => text(chip.querySelector(".query-chip-word")))};
   await type("");
-  const panel = await openTaskMenu("task-filter", "agent");
+  let panel = await openTaskMenu("task-filter", "agent");
   const pane = (cat) => panel.querySelector(`.funnel-pane[data-cat="${cat}"]:not([data-idle])`);
+  pane("agent").querySelector(".agent-life-all").click();
+  await sleep(300);
+  panel = await openTaskMenu("task-filter", "agent");
+  field = await until(search, 8000);
+  await until(() => pane("agent") && pane("agent").querySelector('input[data-pick="agent:Main"]'), 8000);
   const tick = async (value) => {
     pane("agent").querySelector(`input[data-pick="agent:${value}"]`).click();
     await sleep(250);
   };
   await tick("Main");
   await tick("Stage");
-  const ticked = {field: field.value, rows: items(), open: panel.open && Boolean(pane("agent"))};
+  const ticked = {field: search().value, rows: items(), open: panel.open && Boolean(pane("agent"))};
   await type("status:open");
   const unticked = all('input[data-pick^="agent:"]:checked', pane("agent")).map((box) => box.dataset.pick);
   await openTaskMenu("task-filter", "bookmarks");
@@ -60,7 +66,7 @@ PROBE = """(async () => {@HELPERS@
   await openTaskMenu("task-filter", "bookmarks");
   pane("bookmarks").querySelector('[data-bookmark="Seeded"] .task-bookmark-apply').click();
   await sleep(300);
-  return {linked, complex, chips, url, malformed, ticked, unticked, saved, applied: {field: field.value, rows: items(), url: decodeURIComponent(location.hash)}, wide: document.documentElement.scrollWidth > innerWidth + 1};
+  return {linked, complex, chips, url, malformed, ticked, unticked, saved, applied: {field: search().value, rows: items(), url: decodeURIComponent(location.hash)}, wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 
 

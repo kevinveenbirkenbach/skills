@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -17,7 +18,7 @@ from hub_case import HubCase
 from hub_support import ASK, signing
 from kvb_orchestrator import batches, skill_scripts
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-093-stale-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-093-stale-shots")))
 LONG = "\n".join(f"echo line {number}" for number in range(1, 41))
 UNDO = 4
 FLOW = """(async () => {@HELPERS@
@@ -41,7 +42,7 @@ FLOW = """(async () => {@HELPERS@
     if (!(await until(foot, 8000))) {
       return {error: text(document.getElementById("main")).slice(0, 300)};
     }
-    const body = await until(() => document.querySelector('#main .feed > li[data-ref="@LONG@"] .code-body'), 8000);
+    const body = await untilPaged(() => document.querySelector('#main .feed > li[data-ref="@LONG@"] .code-body'), 8000);
     if (!body) {
       return {error: "no code box for the long ask"};
     }
@@ -53,7 +54,20 @@ FLOW = """(async () => {@HELPERS@
     const actions = body.closest(".code-box").querySelector(".code-foot").getBoundingClientRect();
     const long = {scrolls, bottom: body.scrollTop + body.clientHeight >= body.scrollHeight - 1, lines: code.textContent.split("\\n").length, last: code.textContent.endsWith("echo line 40"),
       clipped: entry.scrollHeight > entry.clientHeight + 1 && getComputedStyle(entry).overflowY !== "visible", foot: actions.height > 0};
-    const feed = all("#main .feed > li").map((li) => li.dataset.item || "");
+    const turn = (label) => document.querySelector(`#main .leaf-pager .leaf-pager-turn[aria-label="${label}"]:not(:disabled)`);
+    for (let left = 50; left > 0 && turn("Previous page"); left -= 1) {
+      turn("Previous page").click();
+      await sleep(100);
+    }
+    const feed = [];
+    for (let left = 50; left > 0; left -= 1) {
+      feed.push(...all("#main .feed > li").map((li) => li.dataset.item || ""));
+      if (!turn("Next page")) {
+        break;
+      }
+      turn("Next page").click();
+      await sleep(150);
+    }
     const summary = text(foot().querySelector("summary"));
     const closed = !foot().open;
     foot().querySelector("summary").click();
