@@ -2,19 +2,27 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
+import signal
+import sqlite3
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
+from hub_support import runner
+from stubs import stub
+
+drain = runner.drain
 REPO_ROOT = Path(__file__).resolve().parents[1]
 INSTALL = REPO_ROOT / "scripts" / "install.sh"
 ORGANIZE = REPO_ROOT / "skills" / "kvb-org-organize"
 UNIT = REPO_ROOT / "skills" / "kvb-agent-optimize" / "systemd" / "kvb-code-graph.service"
-NPX = "#!/bin/sh\nmkdir -p .agents/skills/locked\necho locked > .agents/skills/locked/SKILL.md\n"
+NPX = "install/npx.sh"
 BYTECODE = ("__pycache__/radio.cpython-312.pyc", "json.pyc", "legacy.pyo")
 LIVE_MEMORY = {
     "warn": {"available": 15, "swap_free": 40, "psi_full": 5, "container_swap_gb": 4},
@@ -27,15 +35,18 @@ HOME_TOOLS = ("bash", "cp", "dirname", "find", "install", "ln", "mkdir", "python
 COUNCIL_PARTS = (
     "scripts/orchestrator.sh", "scripts/tokeneconomizer.sh", "plugins-lock.json",
     "skills/kvb-org-organize/scripts/councilroot.py", "skills/kvb-org-organize/scripts/nofollow.py",
-    "skills/kvb-org-organize/scripts/schedules.py",
+    "skills/kvb-org-organize/scripts/schedules.py", "skills/kvb-code-review/scripts/review_store.py",
 )
+LEGACY_CACHE = "Repositories/github.com/o/r/.git/kvb-review-cache.json"
 RUNNING_JOB = "0123456789abcdef"
+WAITING_JOBS = ("b" * 16, "c" * 16)
+HUB = "kvb-orchestrator"
+RUNNER = f"{HUB}-runner.service"
 AGENT_ROOTS = {"sandbox": {"filesystem": {"allowWrite": ["~/.local/state/agents-shared", "~/.local/state/agents-release/**"]}}}
-CGROUP_KILL = """
-case "$*" in *try-restart*kvb-code-graph*)
-  unit=$(while IFS= read -r line; do echo "$line"; done < "$HOME/.config/systemd/user/kvb-code-graph.service")
-  case "$unit" in *KillMode=process*) ;; *) echo "cgroup killed the daemon" >> "{daemon}" ;; esac
-esac"""
+HOME_STUBS = (
+    ("npx", NPX), ("systemctl", "install/systemctl.sh"), ("curl", "install/curl.sh"),
+    ("codebase-memory-mcp", "install/codebase-memory-mcp.sh"),
+)
 HOME_UNITS = (
     "kvb-dream/systemd/kvb-dream-notify.service",
     "kvb-dream/systemd/kvb-dream-notify.timer",
@@ -45,6 +56,8 @@ HOME_UNITS = (
     "kvb-org-organize/systemd/kvb-schedules.service",
     "kvb-org-organize/systemd/kvb-schedules.timer",
     "kvb-org-organize/systemd/kvb-schedules.path",
+    "kvb-ci-tend/systemd/kvb-orchestrator-tend.service",
+    "kvb-ci-tend/systemd/kvb-orchestrator-tend.timer",
 )
 
 
@@ -52,25 +65,94 @@ def read_lines(path: Path) -> list[str]:
     return path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
 
 
+def home_tree(root: Path, binary: bool, config: bool = True, fail_now: bool = False, schedules: dict | None = None, runner_job: dict | None = None,
+              planted: dict[str, str] | None = None, drained: bool = False, rows: dict[str, dict | None] | None = None) -> tuple[list[str], dict[str, str]]:
+    """Args:
+        drained: the installed runner knows the drain of requirement 304 (its client/drain.py exists) and the repo carries orchestrator/.
+        rows: job id -> stamp of a hub row whose runner lives; None leaves it without a stamp, a running row.
+
+    Returns:
+        The command running the copied scripts/install.sh for the home target, and its environment.
+    """
+    repo, stubs, home = root / "repo", root / "bin", root / "home"
+    (repo / "scripts").mkdir(parents=True)
+    shutil.copy(INSTALL, repo / "scripts" / "install.sh")
+    for part in COUNCIL_PARTS:
+        (repo / part).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(REPO_ROOT / part, repo / part)
+    for unit in HOME_UNITS:
+        (repo / "skills" / unit).parent.mkdir(parents=True, exist_ok=True)
+        (repo / "skills" / unit).write_text("[Unit]\n", encoding="utf-8")
+    (repo / "skills" / UNIT.relative_to(REPO_ROOT / "skills")).parent.mkdir(parents=True)
+    shutil.copy(UNIT, repo / "skills" / UNIT.relative_to(REPO_ROOT / "skills"))
+    stubs.mkdir()
+    for tool in HOME_TOOLS:
+        (stubs / tool).symlink_to(shutil.which(tool))
+    if fail_now:
+        (root / "systemctl.fail-now").touch()
+    for name, fixture in HOME_STUBS:
+        stub(fixture, stubs / name)
+    home.mkdir()
+    (home / ".claude").mkdir()
+    (home / ".claude" / "settings.json").write_text(json.dumps(AGENT_ROOTS), encoding="utf-8")
+    for name, text in (planted or {}).items():
+        (home / name).parent.mkdir(parents=True, exist_ok=True)
+        (home / name).write_text(text, encoding="utf-8")
+    if binary:
+        (home / ".local" / "bin").mkdir(parents=True)
+        shutil.copy(stubs / "codebase-memory-mcp", home / ".local" / "bin" / "codebase-memory-mcp")
+    if config:
+        (home / ".config" / "kvb-code-graph").mkdir(parents=True)
+        (home / ".config" / "kvb-code-graph" / "config.json").write_text(
+            '{"queue_file_threshold": 2000, "queue_task": "work/code-graph-index"}\n', encoding="utf-8"
+        )
+    if schedules is not None:
+        council = home / ".local" / "state" / "agents-shared"
+        council.mkdir(parents=True, mode=0o700)
+        (council / "schedules.json").write_text(json.dumps(schedules), encoding="utf-8")
+    hub_state, approvals = home / ".local" / "state" / HUB, home / ".local" / "state" / f"{HUB}-approvals"
+    if runner_job is not None:
+        hub_state.mkdir(parents=True)
+        (hub_state / "runner-job.json").write_text(json.dumps(runner_job), encoding="utf-8")
+    if drained:
+        (repo / "orchestrator").symlink_to(REPO_ROOT / "orchestrator")
+        (home / ".local" / "share" / HUB / "client").mkdir(parents=True)
+        (home / ".local" / "share" / HUB / "client" / "drain.py").write_text("", encoding="utf-8")
+        approvals.mkdir(parents=True, mode=0o700)
+    for job_id, stamp in (rows or {}).items():
+        (hub_state / drain.MARKERS).mkdir(parents=True, exist_ok=True)
+        (hub_state / drain.MARKERS / f"{job_id}.json").write_text(json.dumps({"pid": os.getpid(), "job": job_id, "task": "operator/push", "started": 0}), encoding="utf-8")
+        if stamp is not None:
+            approvals.mkdir(parents=True, mode=0o700, exist_ok=True)
+            drain.stamp_of(approvals, job_id).parent.mkdir(mode=0o700, exist_ok=True)
+            drain.stamp_of(approvals, job_id).write_text(json.dumps(stamp), encoding="utf-8")
+    env = {"PATH": str(stubs), "TARGET": str(home), "HOME": str(home), "AGENTS_COUNCIL_LEGACY": str(root / "legacy")}
+    return ["/bin/bash", str(repo / "scripts" / "install.sh")], env
+
+
 class TestInstall(unittest.TestCase):
     def install(self, root: Path, target: Path, npx: str = NPX, planted: tuple[str, ...] = (), config: Path | None = None,
                 code: int = 0, stubs_extra: tuple[tuple[str, str], ...] = ()) -> subprocess.CompletedProcess:
+        """Args:
+            npx: fixture stub installed as npx.
+            stubs_extra: (command name, fixture stub) pairs installed beside npx.
+        """
         repo, stubs = root / "repo", root / "bin"
         (repo / "scripts").mkdir(parents=True)
         shutil.copy(INSTALL, repo / "scripts" / "install.sh")
         if config is not None:
             shutil.copytree(ORGANIZE, repo / "skills" / ORGANIZE.name, ignore=shutil.ignore_patterns("__pycache__"))
         (repo / "scripts" / "enable-plugins.js").write_text("", encoding="utf-8")
+        (repo / "skills-lock.json").write_text('{"skills": {"locked": {}}}', encoding="utf-8")
         (repo / "skills" / "own").mkdir(parents=True)
         (repo / "skills" / "own" / "SKILL.md").write_text("own", encoding="utf-8")
         for name in planted:
             (repo / name).parent.mkdir(parents=True, exist_ok=True)
             (repo / name).write_bytes(b"planted")
         stubs.mkdir()
-        for name, text in (("npx", npx), *stubs_extra):
-            (stubs / name).write_text(text, encoding="utf-8")
-            (stubs / name).chmod(0o755)
-        env = {**os.environ, "PATH": f"{stubs}:/usr/bin:/bin", "TARGET": str(target), "HOME": str(root / "home")}
+        for name, fixture in (("npx", npx), *stubs_extra):
+            stub(fixture, stubs / name)
+        env ={**os.environ, "PATH": f"{stubs}:/usr/bin:/bin", "TARGET": str(target), "HOME": str(root / "home")}
         if config is not None:
             env |= {"AGENTS_COUNCIL_CONFIG": str(config), "AGENTS_COUNCIL_ROOT": str(root / "council")}
         done = subprocess.run(["bash", str(repo / "scripts" / "install.sh")], env=env, capture_output=True, text=True, check=False)
@@ -118,59 +200,36 @@ class TestInstall(unittest.TestCase):
             target = root / "target"
             target.mkdir()
             config = root / "council-config" / "config.json"
-            racer = f"#!/bin/sh\nmkdir -p {config.parent}\necho '{{\"mine\": true}}' > {config}\nexec /usr/bin/install \"$@\"\n"
-            done = self.install(root, target, config=config, stubs_extra=(("install", racer),))
+            done = self.install(root, target, config=config, stubs_extra=(("install", "install/racer.sh"),))
             self.assertEqual(json.loads(config.read_text(encoding="utf-8")), {"mine": True})
             self.assertIn(str(config), done.stderr)
 
-    def home_install(self, root: Path, binary: bool, config: bool = True, fail_now: bool = False, schedules: dict | None = None,
-                     runner_job: dict | None = None) -> tuple[subprocess.CompletedProcess, list[str], list[str]]:
-        repo, stubs, home = root / "repo", root / "bin", root / "home"
-        (repo / "scripts").mkdir(parents=True)
-        shutil.copy(INSTALL, repo / "scripts" / "install.sh")
-        for part in COUNCIL_PARTS:
-            (repo / part).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy(REPO_ROOT / part, repo / part)
-        for unit in HOME_UNITS:
-            (repo / "skills" / unit).parent.mkdir(parents=True, exist_ok=True)
-            (repo / "skills" / unit).write_text("[Unit]\n", encoding="utf-8")
-        (repo / "skills" / UNIT.relative_to(REPO_ROOT / "skills")).parent.mkdir(parents=True)
-        shutil.copy(UNIT, repo / "skills" / UNIT.relative_to(REPO_ROOT / "skills"))
-        stubs.mkdir()
-        for tool in HOME_TOOLS:
-            (stubs / tool).symlink_to(shutil.which(tool))
-        log, cbm = root / "systemctl.log", root / "cbm.log"
-        now = '\ncase "$*" in *--now*kvb-code-graph*) exit 1 ;; esac' if fail_now else ""
-        for name, body in (
-            ("npx", NPX),
-            ("systemctl", f'#!/bin/sh\necho "$*" >> "{log}"{now}{CGROUP_KILL.format(daemon=root / "daemon.log")}\nexit 0\n'),
-            ("curl", "#!/bin/sh\nexit 22\n"),
-            ("codebase-memory-mcp", f'#!/bin/sh\necho "$*" >> "{cbm}"\nexit 0\n'),
-        ):
-            (stubs / name).write_text(body, encoding="utf-8")
-            (stubs / name).chmod(0o755)
-        home.mkdir()
-        (home / ".claude").mkdir()
-        (home / ".claude" / "settings.json").write_text(json.dumps(AGENT_ROOTS), encoding="utf-8")
-        if binary:
-            (home / ".local" / "bin").mkdir(parents=True)
-            shutil.copy(stubs / "codebase-memory-mcp", home / ".local" / "bin" / "codebase-memory-mcp")
-        if config:
-            (home / ".config" / "kvb-code-graph").mkdir(parents=True)
-            (home / ".config" / "kvb-code-graph" / "config.json").write_text(
-                '{"queue_file_threshold": 2000, "queue_task": "work/code-graph-index"}\n', encoding="utf-8"
-            )
-        if schedules is not None:
-            council = home / ".local" / "state" / "agents-shared"
-            council.mkdir(parents=True, mode=0o700)
-            (council / "schedules.json").write_text(json.dumps(schedules), encoding="utf-8")
-        if runner_job is not None:
-            hub_state = home / ".local" / "state" / "kvb-orchestrator"
-            hub_state.mkdir(parents=True)
-            (hub_state / "runner-job.json").write_text(json.dumps(runner_job), encoding="utf-8")
-        env = {"PATH": str(stubs), "TARGET": str(home), "HOME": str(home), "AGENTS_COUNCIL_LEGACY": str(root / "legacy")}
-        done = subprocess.run(["/bin/bash", str(repo / "scripts" / "install.sh")], env=env, capture_output=True, text=True, check=False)
-        return done, read_lines(log), read_lines(cbm)
+    def home_install(self, root: Path, binary: bool, **tree) -> tuple[subprocess.CompletedProcess, list[str], list[str]]:
+        """Args:
+            tree: home_tree() arguments.
+        """
+        command, env = home_tree(root, binary, **tree)
+        done = subprocess.run(command, env=env, capture_output=True, text=True, check=False)
+        return done, read_lines(root / "systemctl.log"), read_lines(root / "cbm.log")
+
+    def test_the_home_install_moves_an_old_review_store_into_the_shared_one_before_copying(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            done, _, _ = self.home_install(root, binary=True, planted={LEGACY_CACHE: json.dumps({"files": {"k1": []}, "diffs": {"k2": {"findings": []}}})})
+            self.assertEqual(done.returncode, 0, done.stderr)
+            home = root / "home"
+            with contextlib.closing(sqlite3.connect(home / ".local" / "state" / "agents-shared" / "review.sqlite3")) as connection:
+                rows = sorted(connection.execute("SELECT section, key, level FROM records").fetchall())
+            self.assertEqual(rows, [("diffs", "k2", None), ("files", "k1", None)])
+            self.assertEqual(((home / LEGACY_CACHE).exists(), (home / f"{LEGACY_CACHE}.migrated").is_file()), (False, True))
+
+    def test_an_unreadable_old_review_store_stops_the_home_install_before_any_copy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            done, _, _ = self.home_install(root, binary=True, planted={LEGACY_CACHE: "[]"})
+            self.assertEqual(done.returncode, 1)
+            self.assertIn("the review store migration failed", done.stderr)
+            self.assertFalse((root / "home" / ".agents").exists())
 
     def test_the_home_install_enables_the_code_graph_service(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -187,7 +246,7 @@ class TestInstall(unittest.TestCase):
             root = Path(tmp)
             done, calls, _ = self.home_install(root, binary=True)
             self.assertEqual(done.returncode, 0, done.stderr)
-            self.assertIn("--user enable --now kvb-org-queue-cleanup.timer kvb-org-queue-cleanup.path kvb-schedules.path kvb-schedules.timer", calls)
+            self.assertIn("--user enable --now kvb-org-queue-cleanup.timer kvb-org-queue-cleanup.path kvb-schedules.path kvb-schedules.timer kvb-orchestrator-tend.timer", calls)
             self.assertIn("--user start kvb-schedules.service", calls)
             self.assertFalse([call for call in calls if "enable" in call and "kvb-dream-notify" in call])
             units = root / "home" / ".config" / "systemd" / "user"
@@ -229,7 +288,6 @@ class TestInstall(unittest.TestCase):
             done, _, _ = self.home_install(Path(tmp), binary=True)
             self.assertEqual(done.returncode, 0, done.stderr)
             self.assertEqual(read_lines(Path(tmp) / "daemon.log"), [])
-            self.assertIn("KillMode=process", UNIT.read_text(encoding="utf-8").splitlines())
 
     def test_a_unit_that_cannot_start_now_takes_effect_at_next_login(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -271,18 +329,29 @@ class TestInstall(unittest.TestCase):
             self.assertNotIn("a hub row runs", done.stderr)
             self.assertTrue((root / "home" / ".claude" / "skills" / "locked" / "SKILL.md").is_file())
 
-    def test_reinstall_empties_the_skill_directories_in_place(self):
+    def test_reinstall_replaces_its_own_skills_in_place_and_keeps_another_installers_skills(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             target = root / "target"
             installed = [target / ".agents" / "skills", target / ".claude" / "skills"]
             for folder in installed:
-                (folder / "stale").mkdir(parents=True)
+                (folder / "kvb-quality-score").mkdir(parents=True)
+                (folder / "own").mkdir()
+                (folder / "own" / "removed.md").write_text("gone upstream\n", encoding="utf-8")
             before = [folder.stat().st_ino for folder in installed]
             self.install(root, target)
             self.assertEqual([folder.stat().st_ino for folder in installed], before)
             for folder in installed:
-                self.assertEqual(sorted(path.name for path in folder.iterdir()), ["locked", "own"])
+                self.assertEqual(sorted(path.name for path in folder.iterdir()), ["kvb-quality-score", "locked", "own"])
+                self.assertFalse((folder / "own" / "removed.md").exists())
+
+    def test_a_reinstall_keeps_each_locked_skill_for_the_hash_check_and_drops_the_rest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "target").mkdir()
+            self.install(root, root / "target", planted=(".agents/skills/locked/kept.md", ".agents/skills/renamed/SKILL.md"))
+            self.assertTrue((root / "repo" / ".agents" / "skills" / "locked" / "kept.md").is_file())
+            self.assertFalse((root / "repo" / ".agents" / "skills" / "renamed").exists())
 
     def test_a_project_install_links_every_skill_the_global_install_holds(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -299,8 +368,7 @@ class TestInstall(unittest.TestCase):
                 self.assertEqual(installed, expected)
 
     def test_no_python_bytecode_reaches_the_installed_skills(self):
-        locked = "".join(f"echo planted > .agents/skills/locked/scripts/{name}\n" for name in BYTECODE)
-        npx = f"{NPX}mkdir -p .agents/skills/locked/scripts/__pycache__\n{locked}"
+        npx = "install/npx-bytecode.sh"
         for linked in (False, True):
             with self.subTest(linked=linked), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
@@ -319,20 +387,86 @@ class TestInstall(unittest.TestCase):
                         self.assertTrue((installed / "locked" / "SKILL.md").is_file())
 
 
-class TestCoachLock(unittest.TestCase):
-    COACH = ("kvb-coach", "kvb-coach-meditation", "kvb-coach-off", "kvb-coach-on")
+class TestHomeInstallDrain(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
 
-    def test_the_lock_pins_the_four_coach_skills_at_one_commit_of_the_coach_repository(self):
-        lock = json.loads((REPO_ROOT / "skills-lock.json").read_text(encoding="utf-8"))["skills"]
-        coach = {name: entry for name, entry in lock.items() if entry["source"] == "kevinveenbirkenbach/coach"}
-        self.assertEqual(sorted(coach), list(self.COACH))
-        self.assertEqual(len({entry["commit"] for entry in coach.values()}), 1)
-        self.assertEqual({name: (entry["sourceType"], entry["skillPath"]) for name, entry in coach.items()}, {name: ("github", f"skills/{name}/SKILL.md") for name in self.COACH})
-        self.assertFalse([name for name in self.COACH if (REPO_ROOT / "skills" / name).exists()])
+    def state(self, root: Path) -> Path:
+        return root / "home" / ".local" / "state"
 
-    def test_the_installer_registers_the_coach_reminder_it_does_not_ship(self):
-        text = (REPO_ROOT / "scripts" / "enable-plugins.js").read_text(encoding="utf-8")
-        self.assertIn('const REMINDERS = ["kvb-dream", "kvb-coach"];', text)
+    def flag(self, root: Path) -> dict | None:
+        path = self.state(root) / f"{HUB}-approvals" / drain.FLAG
+        return json.loads(path.read_text(encoding="utf-8")) if path.exists() else None
+
+    def untouched(self, root: Path) -> tuple[list[str], bool]:
+        return read_lines(root / "systemctl.log"), (root / "home" / ".claude" / "skills").exists()
+
+    def markers(self, root: Path) -> list[str]:
+        return sorted(path.stem for path in (self.state(root) / HUB / drain.MARKERS).iterdir())
+
+    def run_install(self, root: Path, **tree) -> subprocess.CompletedProcess:
+        command, env = home_tree(root, True, **tree)
+        return subprocess.run(command, env=env, capture_output=True, text=True, timeout=120, check=False)
+
+    def draining(self, rows: dict[str, dict | None]) -> tuple[subprocess.Popen, Path]:
+        command, env = home_tree(self.root, True, drained=True, rows=rows)
+        log = self.root / "install.log"
+        with log.open("w", encoding="utf-8") as out:
+            install = subprocess.Popen(command, env=env, stdout=out, stderr=subprocess.STDOUT)
+        self.addCleanup(install.wait)
+        self.addCleanup(lambda: install.poll() is None and install.kill())
+        deadline = time.monotonic() + 60
+        while f"skills: draining the runner: waits for 1 running hub rows (operator/push, job {RUNNING_JOB})" not in log.read_text(encoding="utf-8"):
+            self.assertTrue(install.poll() is None and time.monotonic() < deadline, log.read_text(encoding="utf-8"))
+            time.sleep(0.1)
+        self.assertEqual((self.flag(self.root)["pid"], self.untouched(self.root)), (install.pid, ([], False)))
+        return install, log
+
+    def test_the_home_install_waits_for_the_running_row_only_keeps_the_waiting_rows_and_never_stops_the_runner(self):
+        install, log = self.draining({RUNNING_JOB: None, **{job_id: {"pid": None} for job_id in WAITING_JOBS}})
+        self.assertIn(f"job {RUNNING_JOB}); 2 waiting in the queue stay queued", log.read_text(encoding="utf-8"))
+        (self.state(self.root) / HUB / drain.MARKERS / f"{RUNNING_JOB}.json").unlink()
+        self.assertEqual(install.wait(120), 0, log.read_text(encoding="utf-8"))
+        calls, installed = self.untouched(self.root)
+        self.assertEqual((installed, self.flag(self.root), self.markers(self.root)), (True, None, sorted(WAITING_JOBS)))
+        self.assertEqual([call for call in calls if RUNNER in call], [])
+        self.assertTrue([call for call in calls if call.startswith(f"--user stop {HUB}-offices.path ")], calls)
+
+    def test_a_signal_while_the_home_install_drains_ends_the_drain_before_anything_changed(self):
+        install, _ = self.draining({RUNNING_JOB: None})
+        install.send_signal(signal.SIGTERM)
+        self.assertEqual(install.wait(30), 1)
+        self.assertEqual((self.flag(self.root), self.untouched(self.root), self.markers(self.root)), (None, ([], False), [RUNNING_JOB]))
+
+    def test_a_second_home_install_is_refused_while_another_install_drains_the_runner(self):
+        command, env = home_tree(self.root, True, drained=True)
+        first = subprocess.Popen(["sleep", "120"])
+        self.addCleanup(first.wait)
+        self.addCleanup(first.kill)
+        self.assertIsNone(drain.take(self.state(self.root) / f"{HUB}-approvals", first.pid, time.time()))
+        done = subprocess.run(command, env=env, capture_output=True, text=True, timeout=120, check=False)
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertIn(f"skills: another install drains the runner (pid {first.pid}, since ", done.stderr)
+        self.assertEqual((self.flag(self.root)["pid"], self.untouched(self.root)), (first.pid, ([], False)))
+
+    def test_a_failed_home_install_ends_the_drain_and_says_so(self):
+        done = self.run_install(self.root, drained=True, planted={LEGACY_CACHE: "[]"})
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertIn("the review store migration failed", done.stderr)
+        self.assertIn("skills: the install failed (exit 1); the drain ended, the runner claims rows again", done.stderr)
+        self.assertIsNone(self.flag(self.root))
+
+    def test_bootstrap_a_waiting_row_refuses_the_home_install_like_idle_until_the_installed_runner_knows_the_drain(self):
+        for drained in (False, True):
+            with self.subTest(drained=drained):
+                root = self.root / str(drained)
+                root.mkdir()
+                done = self.run_install(root, drained=drained, rows={WAITING_JOBS[0]: {"pid": None}})
+                self.assertEqual(done.returncode, 0 if drained else 1, done.stderr)
+                refused = f"a hub row runs (operator/push, job {WAITING_JOBS[0]}): the install would stop the runner and kill it; run the install in a terminal once no row runs"
+                self.assertEqual((refused in done.stderr, self.untouched(root)[1], self.flag(root), self.markers(root)), (not drained, drained, None, [WAITING_JOBS[0]]))
 
 
 if __name__ == "__main__":

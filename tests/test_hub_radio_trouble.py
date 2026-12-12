@@ -34,6 +34,17 @@ console.log(JSON.stringify({
   stations: toasts([...attempt, [OTHER, "error", "media"], [OTHER, "error", "csp"]]),
   origins: JSON.parse(process.argv[3]).map((url) => A.stationOrigins({url, via: []})[0]),
   redirected: A.stationOrigins({url: DLF, via: ["https://*.rndfnk.com"]}),
+  rejoins: (() => {
+    let tries = [];
+    const delays = [];
+    for (const now of [0, 5000, 10000, 15000]) {
+      const next = A.rejoin(tries, now, 3);
+      delays.push(next ? next.delay : null);
+      tries = next ? next.tries : tries;
+    }
+    const later = A.rejoin(tries, 80000, 2);
+    return {delays, later: later && later.delay, kept: later && later.tries.length, format: A.rejoin([], 0, 4), none: A.rejoin([], 0, 0)};
+  })(),
 }));
 """
 
@@ -61,6 +72,15 @@ class TestRadioTrouble(unittest.TestCase):
     def test_the_page_computes_the_origins_the_server_puts_into_media_src(self):
         self.assertEqual(self.data["origins"], [stream_origin(url) for url in URLS])
         self.assertEqual(self.data["redirected"], ["https://st01.sslstream.dlf.de", "https://*.rndfnk.com"])
+
+    def test_a_broken_live_stream_reconnects_three_times_a_minute_with_backoff_before_it_is_told(self):
+        self.assertEqual(self.data["rejoins"]["delays"], [1000, 2000, 4000, None])
+
+    def test_reconnects_older_than_a_minute_no_longer_count(self):
+        self.assertEqual((self.data["rejoins"]["later"], self.data["rejoins"]["kept"]), (1000, 1))
+
+    def test_a_format_error_or_an_unknown_failure_is_told_at_once(self):
+        self.assertEqual((self.data["rejoins"]["format"], self.data["rejoins"]["none"]), (None, None))
 
 
 if __name__ == "__main__":

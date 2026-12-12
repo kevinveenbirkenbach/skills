@@ -41,7 +41,7 @@ class Recorder {
 function rig() {
   const live = node("");
   const sandbox = {
-    Voice: {FIELDS: "input", spliced: (value, start, end, text) => ({value: value.slice(0, start) + text + value.slice(end), caret: start + text.length})},
+    Voice: {FIELDS: "input", appended: (value, text) => value + text},
     mic: {recorder: null, button: null, field: null, busy: false, cancel: false, timer: 0, started: 0},
     state: {speech: {input: 30}}, h: () => node(""), icon: (name) => name, micGap: () => "", toast: () => null, context: () => ({}),
     wavOf: async () => "wav", send: async () => ({ok: true, data: {text: "hallo"}}),

@@ -3,13 +3,16 @@ client only, and the stored diffs reaching the card payload with their state, mo
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from hub_case import HubCase
 from kvb_orchestrator import prdiffs
+from kvb_orchestrator.seen import hunk_hashes
 
 HEAD = "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d"
 MOVED = "9f8e7d6c5b4a39281706f5e4d3c2b1a098765432"
@@ -17,6 +20,7 @@ PIN = "abcdef1234567"
 MERGE = f"gh pr merge 44 --repo a/b --match-head-commit {PIN}"
 VIEWS = "gh pr view 7 -R c/d && gh pr view 9 -R e/f"
 GUARD = {"X-Kvb-Orchestrator": "1"}
+PATCH = "@@ -1,1 +1,1 @@\n-a\n+b"
 
 
 def diff_file(path: str, lines: int) -> dict:
@@ -82,9 +86,13 @@ class TestCardPayload(PrDiffCase):
         self.assertEqual({key: merge[key] for key in ("slug", "url", "pinned", "base", "head", "moved", "state", "error")}, {
             "slug": "a/b#44", "url": "https://github.com/a/b/pull/44", "pinned": PIN, "base": "main", "head": MOVED, "moved": True, "state": "ready", "error": "",
         })
-        self.assertEqual(merge["files"], [diff_file("src/app.py", 2)])
+        self.assertEqual(merge["files"], [{**diff_file("src/app.py", 2), "key": "a/b#44/src/app.py"}])
         two = cards["operator:operator/view-two"]["pr_diffs"]
         self.assertEqual([(diff["state"], diff["moved"], [file["path"] for file in diff["files"]], diff["error"]) for diff in two], [("ready", False, ["README.md"], ""), ("error", False, [], "gh: Not Found (HTTP 404)")])
+
+    def test_a_reference_the_host_found_to_be_a_plain_issue_gets_no_diff_block(self):
+        self.store({**stored({}, {}, {}), "issues": {"e/f#9": {"t": 1}}})
+        self.assertEqual([diff["slug"] for diff in self.cards()["operator:operator/view-two"]["pr_diffs"]], ["c/d#7"])
 
     def test_negative_control_a_diff_of_another_head_is_not_shown_as_the_pinned_one(self):
         self.store(stored({"a/b#44": {"base": "main", "sha": MOVED, "t": 1}}, {f"a/b@main...{MOVED}": {"files": [diff_file("src/app.py", 2)], "t": 1}}, {}))
@@ -98,9 +106,9 @@ class TestCaps(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.folder = Path(tmp.name)
 
-    def shown(self, files: dict[str, list[dict]], card: dict) -> dict:
-        heads = {f"{slug}#1": {"base": "main", "sha": HEAD, "t": 1} for slug in files}
-        diffs = {f"{slug}@main...{HEAD}": {"files": rows, "t": 1} for slug, rows in files.items()}
+    def shown(self, files: dict[str, list[dict]], card: dict, head: str = HEAD) -> dict:
+        heads = {f"{slug}#1": {"base": "main", "sha": head, "t": 1} for slug in files}
+        diffs = {f"{slug}@main...{head}": {"files": rows, "t": 1} for slug, rows in files.items()}
         (self.folder / prdiffs.DIFFS_FILE).write_text(json.dumps(stored(heads, diffs, {})), encoding="utf-8")
         return prdiffs.with_diffs([card], self.folder)[0]
 
@@ -113,6 +121,42 @@ class TestCaps(unittest.TestCase):
         capped = [(path, additions, url) for path, over, patch, additions, url in files if over and not patch]
         self.assertEqual(capped, [("b0", 401, diff_file("b0", 1)["url"]), ("b3", 300, diff_file("b3", 1)["url"])])
         self.assertEqual([path for path, over, patch, _, _ in files if patch and not over], ["a0", "a1", "a2", "a3", "a4", "b1", "b2", "b4"])
+
+    def pr_card(self, head: str = HEAD, own: dict | None = None) -> tuple[dict, dict]:
+        card = {"id": "c", "command": "gh pr view 1 -R a/b", "reason": "", "directory": "/repo", "hunks": own or {"own.py": ["h"]}}
+        files = [{**diff_file("src/app.py", 1), "patch": PATCH}, {**diff_file("big.txt", 1), "patch": "", "capped": True}, {**diff_file("bin.dat", 1), "patch": ""}]
+        return card, self.shown({"a/b": files}, card, head)
+
+    def test_a_shown_pull_request_file_holds_its_hunks_under_its_key_and_an_unshown_one_one_hash_apart_from_the_cards(self):
+        card, shown = self.pr_card()
+        self.assertEqual([file["key"] for file in shown["pr_diffs"][0]["files"]], ["a/b#1/src/app.py", "a/b#1/big.txt", "a/b#1/bin.dat"])
+        self.assertEqual((shown["hunks"], shown["pr_hunks"]["a/b#1/src/app.py"]), ({"own.py": ["h"]}, hunk_hashes("src/app.py", PATCH)))
+        unshown = [shown["pr_hunks"]["a/b#1/big.txt"], shown["pr_hunks"]["a/b#1/bin.dat"]]
+        self.assertEqual([len(hashes) for hashes in unshown], [1, 1])
+        self.assertNotEqual(*unshown)
+        self.assertEqual(card["hunks"], {"own.py": ["h"]})
+
+    def test_negative_control_the_same_unshown_file_at_a_moved_head_is_unseen_again(self):
+        _, before = self.pr_card()
+        _, after = self.pr_card(MOVED)
+        self.assertEqual(after["pr_hunks"]["a/b#1/src/app.py"], before["pr_hunks"]["a/b#1/src/app.py"])
+        self.assertNotEqual(after["pr_hunks"]["a/b#1/big.txt"], before["pr_hunks"]["a/b#1/big.txt"])
+
+    def test_an_own_file_named_like_a_pull_request_key_keeps_its_own_hashes(self):
+        _, shown = self.pr_card(own={"a/b#1/src/app.py": ["own"]})
+        self.assertEqual((shown["hunks"]["a/b#1/src/app.py"], shown["pr_hunks"]["a/b#1/src/app.py"]), (["own"], hunk_hashes("src/app.py", PATCH)))
+
+    def test_negative_control_one_merged_map_hands_the_own_file_the_pull_requests_hashes(self):
+        source = Path(prdiffs.__file__).read_text(encoding="utf-8")
+        merged = source.replace('"pr_hunks": pr_hunks(diffs)}', '"hunks": {**(card.get("hunks") or {}), **pr_hunks(diffs)}}', 1)
+        mutant_file = Path(self.enterContext(tempfile.TemporaryDirectory())) / "prdiffs_merged.py"
+        mutant_file.write_text(merged, encoding="utf-8")
+        spec = importlib.util.spec_from_file_location("kvb_orchestrator.prdiffs_merged", mutant_file)
+        mutant = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mutant)
+        with mock.patch.object(prdiffs, "with_diffs", mutant.with_diffs):
+            _, shown = self.pr_card(own={"a/b#1/src/app.py": ["own"]})
+        self.assertEqual(shown["hunks"]["a/b#1/src/app.py"], hunk_hashes("src/app.py", PATCH))
 
     def test_negative_control_a_github_card_gets_no_second_diff(self):
         card = {"id": "g", "github": True, "kind": "pr", "command": "gh pr view 1 -R a/b", "reason": "a/b#1", "directory": "/repo"}

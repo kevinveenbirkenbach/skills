@@ -9,7 +9,7 @@ from hub_support import HUB
 
 MATCH = HUB / "templates" / "page-match.js"
 BLOCKS = ("toBack", "releaseLast", "deckOrder", "idleDeck", "shuffleCycle", "shuffleFree", "shuffleGlide", "shuffleStep", "shuffleLand", "matchOrder", "decisionOf")
-LINES = ("RELEASE", "SHUFFLE_GLIDE_MS", "SHUFFLE_REST_MS", "lapsedCard", "needsAction")
+LINES = ("RELEASE", "SHUFFLE_GLIDE_MS", "SHUFFLE_REST_MS", "lapsedCard", "DROP_KINDS", "droppable", "needsAction")
 PROBE = r"""
 const vm = require("vm");
 const sandbox = {out: {}};

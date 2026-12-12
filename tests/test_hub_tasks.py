@@ -14,7 +14,7 @@ from unittest import mock
 
 from hub_case import HubCase
 from hub_support import REPO_ROOT, iso, key, runner, signing, verifier
-from kvb_orchestrator import crons, records, settings, skill_scripts, tasks, tree
+from kvb_orchestrator import crons, jobs, records, settings, skill_scripts, tasks, tree
 
 BROKEN = {"pull": [], "push": [], "source": "invalid"}
 FLOW = {"pull": ["origin/main", "store-i18n"], "push": ["main", "production"], "source": "file"}
@@ -452,7 +452,7 @@ class TestHubTasks(HubCase):
         self.run_runner(council=linked)
         job = next(job for job in self.snapshot()["jobs"] if job["kind"] == "task")
         self.assertEqual(job["status"], "refused")
-        self.assertIn(f"{linked} is a symlink, no directory or not owned by uid", job["output"])
+        self.assertIn(jobs.shown_output(f"{linked} is a symlink, no directory or not owned by uid"), job["output"])
         self.assertNotIn("prio", json.loads((self.council / "rasci.json").read_text(encoding="utf-8"))["work/feature"])
         self.assertIsNone(runner.council_refusal(self.council))
         for path in (self.council / "rasci.json", self.council / "missing", Path(""), Path("council")):
@@ -538,8 +538,8 @@ class TestHubTasks(HubCase):
             {"from": "work/base", "to": "work/side", "kind": "base"},
             {"from": "queue/deploy-1", "to": "queue/hot-4", "kind": "queue"},
             {"from": "queue/hot-4", "to": "queue/gate-3", "kind": "queue"},
-            {"from": "queue/gate-3", "to": "queue/old-5", "kind": "queue"},
-            {"from": "queue/old-5", "to": "queue/gate-2", "kind": "queue"},
+            {"from": "queue/gate-3", "to": "queue/gate-2", "kind": "queue"},
+            {"from": "queue/gate-2", "to": "queue/old-5", "kind": "queue"},
         ])
         rows = {row["task"]: row for row in state["tasks"]}
         self.assertEqual((rows["work/next"]["after"], rows["work/child"]["base"], rows["work/pinned"]["base"]), (["work/child", "work/gone", "work/next"], "feature/base", "-"))
@@ -552,16 +552,18 @@ class TestHubTasks(HubCase):
         now = time.time()
         register, queue = self.plan_register(now)
         entries = [(entry, entry["enqueued"]) for entry in queue["entries"]]
-        chain = tasks.queue_chain(entries, register, [], now)
-        self.assertEqual(chain, [("deploy-1", False), ("hot-4", True), ("gate-3", True), ("old-5", True), ("gate-2", True)])
+        chain = tasks.queue_chain(entries, register, [])
+        self.assertEqual(chain, [("deploy-1", False), ("hot-4", True), ("gate-3", True), ("gate-2", True), ("old-5", True)])
         self.assertEqual(tasks.register_ranks(register, []), {"work/pinned": 0, "work/child": 1, "work/next": 2, "work/side": 3})
         waiting = [entry for entry in queue["entries"] if entry["status"] == "waiting"]
         queue_py = load_queue()
-        for agents, first in (([], "gate-3"), (["Stage", "Docs"], "old-5")):
+        jumped = [({**entry, "jump": {"ts": now - 5, "at": 0}} if entry["id"] == "gate-2" else entry, entry["enqueued"]) for entry in queue["entries"]]
+        self.assertEqual([job for job, waits in tasks.queue_chain(jumped, register, []) if waits], ["gate-2", "hot-4", "gate-3", "old-5"])
+        for agents, first in (([], "gate-3"), (["Stage", "Docs"], "gate-3")):
             with self.subTest(agents=agents):
                 ranks = tasks.register_ranks(register, agents)
-                expected = [entry["id"] for entry in queue_py.ordered(waiting, ranks, {name: index for index, name in enumerate(agents)}, now)]
-                found = [job for job, waits in tasks.queue_chain(entries, register, agents, now) if waits]
+                expected = [entry["id"] for entry in queue_py.ordered(waiting, ranks, {name: index for index, name in enumerate(agents)})]
+                found = [job for job, waits in tasks.queue_chain(entries, register, agents) if waits]
                 self.assertEqual(found, expected)
                 self.assertEqual(found[:2], ["hot-4", first])
 

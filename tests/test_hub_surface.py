@@ -12,17 +12,29 @@ from kvb_orchestrator import council, events, skill_scripts, view
 
 
 class TestHubSurface(HubCase):
-    def test_the_header_holds_only_the_title_the_radio_the_bubbles_the_palette_and_the_settings(self):
+    def test_the_header_holds_the_tabs_then_every_action_in_order_and_the_avatar_last(self):
         html = self.index()
         self.assertIn("<title>Orchestrator</title>", html)
         header = re.search(r'<header class="top">(.*?)</header>', html, re.DOTALL).group(1)
-        self.assertIn("<h1>Orchestrator</h1>", header)
-        self.assertEqual(re.findall(r'<button[^>]*id="([^"]+)"', header), ["radio-open", "bubbles-toggle", "palette-open", "settings-open"])
-        self.assertEqual(re.findall(r"<(?:nav|select|input|textarea)\b", header), [])
-        for gone in ('id="rail"', 'id="inbox-bar"', 'id="status"', 'id="board-open"', 'id="rules-open"', 'id="timebar"'):
+        self.assertNotIn("Orchestrator", header)
+        self.assertNotIn('id="sky-note"', header)
+        self.assertRegex(header, r'^\s*<nav class="tabs" id="tabs"')
+        self.assertRegex(header, r'<button[^>]*id="operator-avatar"[^>]*></button>\s*$')
+        self.assertEqual(re.findall(r'<button[^>]*id="([^"]+)"', header), ["bubbles-toggle", "master-open", "palette-open", "settings-open", "operator-avatar"])
+        actions = re.search(r'<div class="tools" id="frame-actions"[^>]*>(.*)</div>', header, re.DOTALL).group(1)
+        self.assertEqual(re.findall(r'\bid="([^"]+)"', actions), ["grant-bar", "signing-badge", "sso-user", "bubbles-toggle", "master-open", "palette-open", "settings-open", "page-hidden"])
+        self.assertEqual(re.findall(r"<(?:select|input|textarea)\b", header), [])
+        dock = re.search(r'<footer class="dock" id="dock"[^>]*>(.*?)</footer>', html, re.DOTALL).group(1)
+        self.assertEqual(re.findall(r'\bid="([^"]+)"', dock), ["page-tools", "dock-filter", "needs-you-badge", "strip", "agent-mode", "strip-dot", "strip-fields", "updated", "strip-date", "sky-note", "rates"])
+        for gone in ('id="rail"', 'id="inbox-bar"', 'id="status"', 'id="board-open"', 'id="rules-open"', 'id="timebar"', 'id="radio-open"', 'id="radio-spot"', 'id="spot-host"', 'class="subtabs"'):
             with self.subTest(gone=gone):
                 self.assertNotIn(gone, html)
         self.assertIn('<nav class="tabs" id="tabs"', html)
+
+    def test_negative_control_the_old_header_with_the_avatar_first_fails_the_order_check(self):
+        old = '<header class="top">\n  <button type="button" class="operator-avatar" id="operator-avatar"></button>\n  <nav class="tabs" id="tabs"></nav>\n</header>'
+        header = re.search(r'<header class="top">(.*?)</header>', old, re.DOTALL).group(1)
+        self.assertNotRegex(header, r'<button[^>]*id="operator-avatar"[^>]*></button>\s*$')
 
     def test_badges_count_waiting_operator_tasks_on_tasks_active_agents_and_open_runner_jobs(self):
         now = 1000.0
@@ -107,8 +119,8 @@ class TestHubSurface(HubCase):
                 status, _, _ = self.post_json("/api/messages", {"to": "Skills", "text": "rebase", "upload": "", "voice": "", "proof": proof, **payload}, self.guard(self.host))
                 self.assertEqual(status, 400)
 
-    def test_the_stream_has_four_categories_and_transcripts_stay_out_by_default(self):
-        self.assertEqual({key: value["label"] for key, value in events.VIEWS.items()}, {"fuer-dich": "For you", "funk": "Radio", "arbeit": "Work", "transkripte": "Transcripts"})
+    def test_the_stream_has_all_first_then_four_categories_and_only_all_and_transcripts_carry_transcripts(self):
+        self.assertEqual([[key, value["label"]] for key, value in events.VIEWS.items()], [["all", "All"], ["fuer-dich", "For you"], ["funk", "Radio"], ["arbeit", "Work"], ["transkripte", "Transcripts"]])
         self.assertEqual(events.VIEWS["transkripte"]["kinds"], ["transcript"])
         self.assertNotIn("transcript", events.VIEWS["fuer-dich"]["kinds"] + events.VIEWS["funk"]["kinds"] + events.VIEWS["arbeit"]["kinds"])
         self.assertEqual(sorted(events.VIEWS["fuer-dich"]["kinds"]), sorted(events.VIEWS["funk"]["kinds"] + events.VIEWS["arbeit"]["kinds"]))

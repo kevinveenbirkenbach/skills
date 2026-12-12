@@ -12,7 +12,8 @@ import unittest
 from hub_support import HUB
 
 TEMPLATES = HUB / "templates"
-MATCH_NAMES = ("patched", "matchFileRows", "fileHead", "fileDetails")
+MATCH_NAMES = ("patched", "matchFileRows", "fileSeen", "hunkVerdicts", "cardFolds", "matchFold", "fileHead", "fileHunks", "fileDetails", "matchOpenKey")
+SEEN_NAMES = ("REVEALED_SEEN", "revealedPatch", "matchSeenView")
 MOVED = "9f8e7d6c5b4a39281706f5e4d3c2b1a098765432"
 PIN = "abcdef1234567"
 PROBE = r"""
@@ -20,6 +21,11 @@ const vm = require("vm");
 const node = (tag, attrs, ...children) => ({tag, attrs: {...attrs}, dataset: {}, classList: {add: () => null}, children: children.flat(Infinity).filter((child) => child !== null && child !== undefined && child !== false)});
 const sandbox = {
   out: {},
+  synced: [],
+  MatchSeen: require(process.argv[3]),
+  diffView: {revealed: new Map()},
+  seenSync: (card, hashes) => sandbox.synced.push(hashes),
+  settings: {},
   h: node,
   revealed: (text) => text,
   icon: (name) => node("svg", {name}),
@@ -34,9 +40,17 @@ const sandbox = {
   fileModes: (card, file, table) => node("div", {class: "file-mode"}, table),
   pathCode: (root, path, shown) => node("code", {class: "path"}, shown),
   contentRows: () => [],
+  foldSeen: (ref, path, rows) => rows,
+  foldMark: () => null,
+  OPEN_FOLD: {reason: "", digest: ""},
+  reasonedFold: (fold) => fold,
+  riskMark: () => null,
+  seenOf: () => undefined,
+  openedMark: () => null,
   patchRow: (row) => {
     const tr = node("tr", {class: row.kind});
     tr.dataset.line = String(row.new || row.old || "");
+    tr.dataset.text = row.text;
     return tr;
   },
 };
@@ -46,7 +60,7 @@ console.log(JSON.stringify(sandbox.out));
 CASES = r"""
 const flat = (one) => [one, ...(one.children || []).filter((child) => typeof child === "object").flatMap(flat)];
 const words = (one) => (one.children || []).map((child) => (typeof child === "object" ? words(child) : String(child))).join("");
-const file = (path, lines, capped) => ({path, status: "M", additions: lines, deletions: 1, patch: capped ? "" : "@@ -1,1 +1,1 @@\n-a\n+b", capped, url: `https://github.com/a/b/pull/44/files#diff-${path}`});
+const file = (path, lines, capped) => ({path, key: `a/b#44/${path}`, status: "M", additions: lines, deletions: 1, patch: capped ? "" : "@@ -1,1 +1,1 @@\n-a\n+b", capped, url: `https://github.com/a/b/pull/44/files#diff-${path}`});
 const card = {id: "operator:x", kind: "command", files: [{path: "Makefile", state: "read", content: "all:", size: 4}], pr_diffs: [
   {slug: "a/b#44", url: "https://github.com/a/b/pull/44", pinned: "@PIN@", base: "main", head: "@MOVED@", moved: true, state: "ready", error: "", files: [file("src/app.py", 1, false), file("big.txt", 900, true)]},
   {slug: "c/d#7", url: "https://github.com/c/d/pull/7", pinned: "", base: "", head: "", moved: false, state: "loading", error: "", files: []},
@@ -74,9 +88,23 @@ out.head = {href: headLink.attrs.href, target: headLink.attrs.target, rel: headL
 const cappedBody = fileDetails(joined, capped, true);
 out.capped = {links: flat(cappedBody).filter((one) => one.tag === "a").map((one) => one.attrs.href), table: flat(cappedBody).some((one) => one.tag === "table"), body: words(flat(cappedBody).find((one) => (one.attrs.class || "").includes("match-pr-capped")))};
 const shown = fileDetails(joined, joined.files.find((one) => one.name === "src/app.py"), true);
-out.shown = {rows: flat(shown).filter((one) => one.tag === "tr").length, modes: flat(shown).some((one) => one.attrs.class === "file-mode"), path: shown.attrs["data-path"]};
+out.shown = {rows: flat(shown).filter((one) => one.tag === "tr").map((one) => one.dataset.text), modes: flat(shown).some((one) => one.attrs.class === "file-mode"), path: shown.attrs["data-path"]};
 const own = fileDetails(joined, joined.files[0], true);
 out.own = {state: own.attrs["data-state"], words: words(own).includes("Not read.")};
+joined.pr_hunks = {"a/b#44/big.txt": ["c1"], "a/b#44/src/app.py": ["s1"]};
+const link = (one) => flat(fileHead(joined, one)).find((node) => node.tag === "a").attrs.on;
+link(capped).click();
+link(joined.files.find((one) => one.name === "src/app.py")).click();
+out.synced = [...synced];
+synced.length = 0;
+link(capped).auxclick({button: 2});
+out.right = [...synced];
+link(capped).auxclick({button: 1});
+out.middle = [...synced];
+const commit = {id: "review:3", kind: "commit", diff_sha256: "d3", files: [{path: "s.env", patch: "@@ -1 +1 @@\n-KEY=a\n+KEY=[masked]"}]};
+diffView.revealed.set("review:3@d3", new Map([["s.env", "@@ -1 +1 @@\n-KEY=a\n+KEY=clear"]]));
+out.clear = matchFileRows(commit, commit.files[0]).map((row) => row.dataset.text);
+out.ownModes = flat(fileDetails(commit, commit.files[0], true)).some((one) => one.attrs.class === "file-mode");
 """.replace("@PIN@", PIN).replace("@MOVED@", MOVED)
 
 
@@ -114,8 +142,8 @@ def probed(changes: dict[str, tuple[str, str]]) -> dict:
             text = text.replace(old, new, 1)
         return text
 
-    script = f"{read('diffs.js')}\n{read('page-prdiffs.js')}\n{extracted(read('page-match.js'), MATCH_NAMES)}"
-    done = subprocess.run(["node", "-e", PROBE, script, CASES], capture_output=True, text=True, timeout=60, check=False)
+    script = f"{read('diffs.js')}\n{read('diffmodes.js')}\n{read('page-prdiffs.js')}\n{extracted(read('page-match.js'), MATCH_NAMES)}\n{extracted(read('page-seen.js'), SEEN_NAMES)}"
+    done = subprocess.run(["node", "-e", PROBE, script, CASES, str(TEMPLATES / "matchseen.js")], capture_output=True, text=True, timeout=60, check=False)
     if done.returncode != 0:
         raise AssertionError(done.stderr[-4000:])
     return json.loads(done.stdout)
@@ -147,20 +175,39 @@ class TestMatchPrDiffsPage(unittest.TestCase):
         self.assertEqual(self.data["capped"], {"links": [url, url], "table": False, "body": "Too large to show here: open it on GitHub"})
 
     def test_a_pull_request_file_shows_its_patch_in_the_diff_viewer_and_the_cards_own_file_stays_as_it_was(self):
-        self.assertEqual(self.data["shown"], {"rows": 3, "modes": False, "path": "a/b#44/src/app.py"})
+        self.assertEqual(self.data["shown"], {"rows": ["@@ -1,1 +1,1 @@", "a", "b"], "modes": False, "path": "a/b#44/src/app.py"})
         self.assertEqual(self.data["own"], {"state": "read", "words": True})
 
-    def test_the_card_draws_its_own_files_then_the_sections_and_fetches_joined_cards(self):
-        source = (TEMPLATES / "page-match.js").read_text(encoding="utf-8")
-        card = re.search(r"^  function matchCard\(card\) \{.*?^  \}$", source, re.MULTILINE | re.DOTALL).group(0)
-        self.assertLess(card.index("return githubMatchCard(card);"), card.index("prDiffSections(card)"))
-        self.assertIn("own.map((file, index) => fileBlock(card, file, index))", card)
-        self.assertIn("[command, list, ...diffs]", card)
-        self.assertIn(".filter((card) => !dropped.has(cardKey(card))).map(prJoined);", source)
-        self.assertIn('{% include "page-prdiffs.js" %}', (TEMPLATES / "index.html.j2").read_text(encoding="utf-8"))
+    def test_an_own_diffed_file_gets_the_diff_and_file_switch_a_pull_request_file_does_not(self):
+        self.assertEqual((self.data["ownModes"], self.data["shown"]["modes"]), (True, False))
+
+    def test_negative_control_without_the_switch_an_own_diffed_file_shows_its_patch_alone(self):
+        found = probed({"page-match.js": ("diffed && !file.pr ? fileModes(card, file, table, () => viewSeen(card, file)) : table", "table")})
+        self.assertEqual(found["ownModes"], False)
+
+    def test_opening_a_capped_file_on_github_counts_it_seen_while_a_shown_file_waits_for_the_card(self):
+        self.assertEqual(self.data["synced"], [["c1"]])
+
+    def test_negative_control_a_link_that_counts_every_file_lets_a_shown_one_skip_the_card(self):
+        found = probed({"page-prdiffs.js": ("(prUnshown(file) && fileHunks(card, file) ?", "(fileHunks(card, file) ?")})
+        self.assertEqual(found["synced"], [["c1"], ["s1"]])
+
+    def test_only_the_middle_button_counts_a_capped_file_seen(self):
+        self.assertEqual((self.data["right"], self.data["middle"]), ([], [["c1"]]))
+
+    def test_negative_control_every_auxclick_counts_the_right_button_too(self):
+        found = probed({"page-prdiffs.js": ("auxclick: (event) => event.button === 1 && opened()", "auxclick: opened")})
+        self.assertEqual(found["right"], [["c1"]])
+
+    def test_a_revealed_own_file_draws_its_clear_patch(self):
+        self.assertEqual(self.data["clear"], ["@@ -1 +1 @@", "KEY=a", "KEY=clear"])
+
+    def test_negative_control_rows_of_the_masked_patch_hide_what_the_passkey_revealed(self):
+        found = probed({"page-match.js": ("const patch = revealedPatch(card, file) ?? file.patch;", "const patch = file.patch;")})
+        self.assertEqual(found["clear"], ["@@ -1 +1 @@", "KEY=a", "KEY=[masked]"])
 
     def test_negative_control_unprefixed_paths_or_a_dropped_moved_line_are_caught(self):
-        flat = probed({"page-prdiffs.js": ("path: `${diff.slug}/${file.path}`", "path: file.path")})
+        flat = probed({"page-prdiffs.js": ("path: file.key", "path: file.path")})
         self.assertNotEqual(flat["paths"], self.data["paths"])
         silent = probed({"page-prdiffs.js": ("const moved = diff.moved ?", "const moved = false ?")})
         self.assertIsNone(silent["sections"][0]["moved"])

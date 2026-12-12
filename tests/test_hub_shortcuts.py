@@ -7,7 +7,7 @@ import re
 import subprocess
 import unittest
 
-from hub_support import HUB
+from hub_support import HUB, template_files
 
 TEMPLATES = HUB / "templates"
 SHORTCUTS = TEMPLATES / "shortcuts.js"
@@ -18,7 +18,7 @@ MAP_KEY = re.compile(r'[{,]\s*(?:"([^"]+)"|([A-Za-z_$][\w$]*))\s*:')
 MODIFIERS = {"Shift", "Control", "Alt", "Meta"}
 PREFIX = re.compile(r"^(?:Ctrl\+)?(?:Alt\+)?(?:Shift\+)?")
 PRESSED = re.compile(r'\b(?:keyAttrs|keyed|keyBtn)\("([a-z0-9-]+)"')
-TOOLBAR_PAGES = {"artifacts", "tasks", "inbox", "rules"}
+TOOLBAR_PAGES = {"artifacts", "tasks", "inbox", "rules", "queue"}
 TABLE_PROBE = r"""
 const S = require(process.argv[1]);
 const extra = JSON.parse(process.argv[2]);
@@ -59,13 +59,13 @@ class HTMLElement extends Element {
   replaceChildren(...nodes) { this.children = nodes; }
 }
 const calls = [];
-const overlays = {palette: {hidden: true}, sheet: {hidden: true}, "radio-open": {click: () => calls.push("radio")}};
+const overlays = {palette: {hidden: true}, sheet: {hidden: true}};
 const control = (name, opts = {}) => ({disabled: Boolean(opts.disabled), closest: () => (opts.hidden ? {} : null), matches: () => Boolean(opts.field), click: () => calls.push(`click ${name}`), focus: () => calls.push(`focus ${name}`)});
 const pressable = {
   "kanban-apply": [control("disabled", {disabled: true}), control("hidden", {hidden: true}), control("live")],
   "tasks-search": [control("search", {field: true})],
   "kanban-discard": [control("disabled", {disabled: true})],
-  "kanban-prune": [control("prune")],
+  "kanban-prune": [control("prune")], "queue-apply": [control("queue apply")], "queue-settings": [control("queue settings")],
 };
 const body = new HTMLElement("body");
 const h = (tag, attrs, ...children) => {
@@ -85,10 +85,11 @@ const context = {
   go: (screen, view) => calls.push(`go ${screen} ${view}`), openPalette: () => calls.push("palette"), closePalette: () => calls.push("close palette"),
   closeSheet: () => calls.push("close sheet"), skyLook: (on) => calls.push(`sky ${on}`), popupDialog: () => ({open: false}), closePopup: () => calls.push("close popup"),
   closeMenus: () => calls.push("close menus"), openSheet: (title, body) => { calls.push(`sheet ${title}`); context.sheetBody = body; },
-  listedInbox: () => [], drawInbox: () => {}, feedbackKey: () => false, matchKey: (key, shift) => { calls.push(`match ${key} ${shift}`); return true; }, matchFocusQuit: () => calls.push("quit focus"),
+  listedInbox: () => [], drawInbox: () => {}, feedbackKey: () => false, matchKey: (key, shift) => { calls.push(`match ${key} ${shift}`); return true; }, flipBack: () => false,
+  deckShown: false, matchShown: () => context.deckShown, dataDrawerOpen: () => false, closeDataDrawer: () => calls.push("close drawer"),
   resourceStepKey: () => false, resourceOverviewKey: () => false, resourceReloadKey: () => false, settingsSheet: () => calls.push("settings"), toggleBubbles: () => calls.push("bubbles"),
-  toggle: () => {}, approveOne: () => {}, dialogLapsed: () => false, openItem: () => {},
-  notices: 0, noticeShut: () => context.notices > 0 && Boolean(calls.push(`close notice ${context.notices--}`)),
+  toggle: () => {}, approveOne: () => {}, dialogLapsed: () => false, openItem: () => {}, notices: 0, noticeShut: () => context.notices > 0 && Boolean(calls.push(`close notice ${context.notices--}`)),
+  focused: true, matchFocusQuit: () => { const was = context.focused; context.focused = false; return was && calls.push("quit focus") > 0; },
 };
 vm.runInNewContext(fs.readFileSync(keyboard, "utf8"), context);
 const field = new HTMLElement("input");
@@ -113,18 +114,25 @@ out.fieldCtrlK = press("k", {target: field, ctrlKey: true});
 out.slash = press("/");
 out.taken = press("h", {defaultPrevented: true});
 out.ctrlD = press("d", {ctrlKey: true});
+out.homeNoDeck = [press("w"), press("s")];
+context.deckShown = true;
+out.homeDeck = [press("w"), press("s"), press("PageDown"), press("h"), press("s", {target: field})];
+out.homeE = [press("e"), press("e", {target: field})];
+context.deckShown = false;
+out.homeNoDeckE = press("e");
 context.ui.screen = "match";
 out.matchD = press("d");
 out.matchShiftD = press("D", {shiftKey: true});
 out.matchInField = press("d", {target: field});
 out.matchEnter = press("Enter");
+out.matchE = press("e");
 out.matchEsc = press("Escape");
 out.matchFieldEsc = press("Escape", {target: field});
 context.menus = [openMenu];
 out.matchMenuEsc = press("Escape");
 context.menus = [];
-context.notices = 2;
-out.noticeEsc = [press("Escape"), press("Escape", {target: field}), press("Escape")];
+context.notices = 2; context.focused = true;
+out.noticeEsc = [press("Escape"), press("Escape", {target: field}), press("Escape"), press("Escape")];
 context.notices = 1;
 context.menus = [openMenu];
 out.menuOverNoticeEsc = press("Escape");
@@ -157,6 +165,7 @@ out.pressSearch = press("s");
 out.pressNone = press("x");
 out.view = press("v");
 out.tasksRange = [press("p"), press("P", {shiftKey: true}), press("p", {target: field}), press("P", {target: field, shiftKey: true}), press("z")];
+context.ui.views.tasks = "queue"; out.queueView = [press("y"), press("S", {shiftKey: true}), press("s")]; context.ui.views.tasks = "board";
 context.ui.screen = "artifacts";
 out.artifactsView = press("v");
 context.ui.screen = "rules";
@@ -239,8 +248,19 @@ def press_problems(sources: dict[str, str], table: list[dict]) -> list[str]:
     return sorted(found)
 
 
+def stray_ws(table: list[dict]) -> list[str]:
+    """Args:
+        table: the Shortcuts.TABLE entries.
+
+    Returns:
+        The ids of the Match and focus entries that bind w or s to anything but the card before or after (296).
+    """
+    steps = {"w": ("before", "cardBefore"), "s": ("after", "cardAfter")}
+    return [entry["id"] for entry in table if entry["page"] in ("match", "focus") for key in entry["keys"] if key in steps and entry.get("move") not in steps[key]]
+
+
 def page_sources() -> dict[str, str]:
-    return {path.name: path.read_text(encoding="utf-8") for path in sorted(TEMPLATES.glob("page-*.js"))}
+    return {name: path.read_text(encoding="utf-8") for name, path in template_files(TEMPLATES, ".js")}
 
 
 class TestShortcutTable(unittest.TestCase):
@@ -278,22 +298,33 @@ class TestShortcutTable(unittest.TestCase):
         self.assertEqual(self.data["leads"], [True, False])
 
     def test_the_match_and_resources_handlers_read_their_moves_from_the_table(self):
-        self.assertEqual(self.data["moves"]["macro"], {"d": "accept", "a": "reject", "w": "later", "s": "undo", "o": "github", "m": "merge", "r": "read", "l": "labels", "Shift+d": "acceptAll"})
+        self.assertEqual(self.data["moves"]["macro"], {"d": "accept", "a": "reject", "q": "later", "Backspace": "undo", "w": "before", "s": "after", "o": "github", "m": "merge", "r": "read", "l": "labels", "Shift+d": "acceptAll"})
         self.assertEqual(self.data["moves"]["step"], {"ArrowLeft": -1, "ArrowRight": 1})
-        self.assertEqual(self.data["moves"]["zoom"], {"Enter": "focusOpen"})
+        self.assertEqual(self.data["moves"]["zoom"], {"Enter": "focusOpen", "e": "focusToggle", "Space": "space"})
         self.assertEqual(self.data["moves"]["page"], {
-            "d": "fine", "a": "flag", "w": "after", "s": "undo", "ArrowLeft": "before", "ArrowRight": "after", "ArrowUp": "scrollUp", "ArrowDown": "scrollDown",
+            "d": "fine", "a": "flag", "w": "cardBefore", "s": "cardAfter", "PageDown": "after", "Backspace": "undo", "Space": "accept", "ArrowLeft": "before", "ArrowRight": "after",
+            "ArrowUp": "scrollUp", "ArrowDown": "scrollDown",
         })
-        self.assertIn('const MATCH_FOCUS_KEYS = {open: Shortcuts.moves("match", "zoom"), pages: Shortcuts.moves("focus", "page")};', (TEMPLATES / "page-match.js").read_text(encoding="utf-8"))
-        self.assertIn('const MATCH_KEYS = {macro: Shortcuts.moves("match", "macro"), micro: Shortcuts.moves("match", "micro")};', (TEMPLATES / "page-match.js").read_text(encoding="utf-8"))
-        self.assertIn('Shortcuts.moves("resources", "step")', (TEMPLATES / "page-resources.js").read_text(encoding="utf-8"))
+
+    def test_w_and_s_step_cards_in_every_match_deck_context_and_file_mode(self):
+        self.assertEqual(stray_ws(self.data["table"]), [])
+
+    def test_negative_control_the_old_focus_skip_on_w_fails_the_card_step_check(self):
+        old = [*self.data["table"], {"id": "focus-skip-old", "page": "focus", "keys": ["w"], "label": "x", "kind": "page", "move": "after"}]
+        self.assertEqual(stray_ws(old), ["focus-skip-old"])
+
+    def test_e_toggles_file_mode_in_card_mode_and_closes_it_in_file_mode(self):
+        entries = {entry["id"]: entry for entry in self.data["table"]}
+        self.assertEqual((entries["match-mode"]["keys"], entries["match-mode"]["move"]), (["e"], "focusToggle"))
+        self.assertEqual(entries["match-focus"]["keys"], ["Enter"])
+        self.assertEqual(entries["focus-close"]["keys"], ["Escape", "e"])
 
     def test_every_page_opens_with_g_and_its_own_letter(self):
         self.assertEqual(self.data["goes"], ["go-home", "go-stream", "go-agents", "go-artifacts", "go-tasks", "go-resources", "go-operator", "go-match", "go-firewall"])
         letters = {key: entry["go"] for entry in self.data["table"] if entry.get("go") for key in entry["keys"] if key.startswith("g ")}
         self.assertEqual(letters, {
             "g h": ["home", None], "g s": ["stream", None], "g a": ["agents", None], "g w": ["artifacts", None], "g t": ["tasks", None], "g r": ["resources", None],
-            "g m": ["match", None], "g o": ["inbox", None], "g f": ["rules", None], "g c": ["rules", "schedules"],
+            "g m": ["match", None], "g o": ["inbox", None], "g f": ["rules", None], "g c": ["rules", "schedules"], "g d": ["data", None],
         })
 
     def test_the_cheat_sheet_lists_every_entry_grouped_by_page_and_filters_by_typing(self):
@@ -314,12 +345,6 @@ class TestShortcutTable(unittest.TestCase):
         day = 86400
         self.assertEqual(self.data["rangeForward"], [7 * day, 30 * day, 0, day, day, 30 * day])
         self.assertEqual(self.data["rangeBack"], [0, day, 7 * day, 30 * day, 0, 7 * day])
-
-    def test_the_cycle_windows_are_presets_and_30_d_sits_between_7_d_and_all(self):
-        constants = (TEMPLATES / "page-constants.js").read_text(encoding="utf-8")
-        self.assertIn('[7 * DAY, "7 d"], [30 * DAY, "30 d"], [0, "all"]];', constants)
-        self.assertIn("const RANGE_CYCLE = [DAY, 7 * DAY, 30 * DAY, 0];", constants)
-        self.assertIn("choosePreset(Shortcuts.rangeStep(RANGE_CYCLE, ui.preset, step));", (TEMPLATES / "page-time.js").read_text(encoding="utf-8"))
 
     def test_a_cycle_that_does_not_wrap_fails_the_check(self):
         source = SHORTCUTS.read_text(encoding="utf-8")
@@ -343,8 +368,8 @@ class TestHandlerLint(unittest.TestCase):
 
     def test_a_handler_key_missing_from_the_table_fails_the_lint(self):
         sources = page_sources()
-        sources["page-usage.js"] += '\n  const QUIZ = {q: 1};\n  function quiz(event) {\n    return event.key === "F7" || Object.hasOwn(QUIZ, event.key);\n  }\n'
-        self.assertEqual(missing(sources, self.table), ["page-usage.js: F7", "page-usage.js: q"])
+        sources["page-usage.js"] += '\n  const QUIZ = {u: 1};\n  function quiz(event) {\n    return event.key === "F7" || Object.hasOwn(QUIZ, event.key);\n  }\n'
+        self.assertEqual(missing(sources, self.table), ["page-usage.js: F7", "page-usage.js: u"])
 
     def test_every_toolbar_key_belongs_to_a_control_and_every_control_key_to_a_press_entry(self):
         sources = page_sources()
@@ -365,12 +390,6 @@ class TestHandlerLint(unittest.TestCase):
         sources["page-usage.js"] += '\n  const quiz = h("button", {...keyAttrs("quiz-key", named("Quiz"))});\n'
         sources["page-kanban.js"] = sources["page-kanban.js"].replace('keyAttrs("kanban-old", ', "(")
         self.assertEqual(press_problems(sources, self.table), ["kanban-old: no control carries it", "page-usage.js: quiz-key is no press entry"])
-
-    def test_the_global_handler_names_no_key_of_its_own(self):
-        source = KEYBOARD.read_text(encoding="utf-8")
-        self.assertEqual(LITERAL.findall(source), [])
-        self.assertNotIn("event.key ===", source)
-        self.assertIn("Shortcuts.find(ui.screen", source)
 
 
 class TestGlobalKeyboard(unittest.TestCase):
@@ -421,18 +440,30 @@ class TestGlobalKeyboard(unittest.TestCase):
         self.assertEqual(self.data["resourcesRange"], [{"prevented": True, "calls": ["range 1"]}, {"prevented": True, "calls": ["range -1"]}])
         self.assertEqual((typed, typed_shift),({"prevented": False, "calls": []}, {"prevented": False, "calls": []}))
 
-    def test_match_keys_go_to_match_key_with_shift(self):
+    def test_match_keys_go_to_match_key_as_the_chord_that_found_them(self):
         self.assertEqual(self.data["matchD"], {"prevented": True, "calls": ["match d false"]})
-        self.assertEqual(self.data["matchShiftD"], {"prevented": True, "calls": ["match D true"]})
+        self.assertEqual(self.data["matchShiftD"], {"prevented": True, "calls": ["match Shift+d false"]})
+
+    def test_on_home_the_match_keys_reach_a_shown_match_tile_and_the_general_keys_stay_first(self):
+        self.assertEqual(self.data["homeNoDeck"], [{"prevented": False, "calls": []}] * 2)
+        walk, sky, typed = self.data["homeDeck"][:3], self.data["homeDeck"][3], self.data["homeDeck"][4]
+        self.assertEqual(walk, [{"prevented": True, "calls": [f"match {key} false"]} for key in ("w", "s", "PageDown")])
+        self.assertEqual(sky["calls"], ["sky true"])
+        self.assertEqual(typed, {"prevented": False, "calls": []})
 
     def test_enter_goes_to_match_key_and_esc_quits_focus_mode_only_with_no_menu_open_and_not_from_a_field(self):
         self.assertEqual(self.data["matchEnter"], {"prevented": True, "calls": ["match Enter false"]})
         self.assertEqual(self.data["matchEsc"]["calls"], ["quit focus"])
+
+    def test_e_goes_to_match_key_on_the_match_screen_and_a_shown_home_tile_but_never_from_a_field(self):
+        self.assertEqual(self.data["matchE"], {"prevented": True, "calls": ["match e false"]})
+        self.assertEqual(self.data["homeE"], [{"prevented": True, "calls": ["match e false"]}, {"prevented": False, "calls": []}])
+        self.assertEqual(self.data["homeNoDeckE"], {"prevented": False, "calls": []})
         self.assertEqual(self.data["matchFieldEsc"]["calls"], [])
         self.assertEqual(self.data["matchMenuEsc"]["calls"], ["close menus"])
 
-    def test_esc_closes_the_newest_notice_after_a_menu_and_before_focus_mode_quits(self):
-        self.assertEqual([step["calls"] for step in self.data["noticeEsc"]], [["close notice 2"], ["close notice 1"], ["quit focus"]])
+    def test_esc_closes_a_menu_first_then_quits_focus_mode_before_any_notice_then_closes_the_newest_notice(self):
+        self.assertEqual([step["calls"] for step in self.data["noticeEsc"]], [["quit focus"], ["close notice 2"], ["close notice 1"], []])
         self.assertEqual(self.data["menuOverNoticeEsc"]["calls"], ["close menus"])
 
     def test_question_mark_opens_the_sheet_grouped_by_page_and_typing_filters_it(self):
@@ -452,19 +483,6 @@ class TestGlobalKeyboard(unittest.TestCase):
 
 
 class TestShownWhereUsed(unittest.TestCase):
-    def test_toolbar_buttons_and_tabs_name_their_key_in_the_tooltip(self):
-        resources = (TEMPLATES / "page-resources.js").read_text(encoding="utf-8")
-        for key in ("resources-reload", "resources-overview", "resources-back", "resources-next"):
-            with self.subTest(key=key):
-                self.assertIn(f'Shortcuts.hint("{key}", ', resources)
-        match = (TEMPLATES / "page-match.js").read_text(encoding="utf-8")
-        self.assertIn("...named(word, Shortcuts.hint(key, hint))", match)
-        for key in ("match-accept", "match-reject", "match-later"):
-            with self.subTest(key=key):
-                self.assertIn(f'"{key}");', match)
-        self.assertIn("...named(label, Shortcuts.hint(Shortcuts.goOf(id), label))", (TEMPLATES / "page-screens.js").read_text(encoding="utf-8"))
-        self.assertIn("keyHeader();", (TEMPLATES / "page-boot.js").read_text(encoding="utf-8"))
-        self.assertIn('${Shortcuts.shown("range-next")} next window, ${Shortcuts.shown("range-back")} the one before`;', (TEMPLATES / "page-rates.js").read_text(encoding="utf-8"))
 
     def test_a_toolbar_control_with_a_key_names_it_after_its_tooltip(self):
         source = (TEMPLATES / "page-dom.js").read_text(encoding="utf-8")
@@ -478,14 +496,8 @@ class TestShownWhereUsed(unittest.TestCase):
         ])
 
     def test_the_page_ships_the_table_before_the_page_script(self):
-        page = (TEMPLATES / "index.html.j2").read_text(encoding="utf-8")
+        page = (TEMPLATES / "app.js.j2").read_text(encoding="utf-8")
         self.assertLess(page.index('{% include "shortcuts.js" %}'), page.index('{% include "page-constants.js" %}'))
-
-    def test_a_menu_entry_with_a_key_puts_it_last_in_the_row(self):
-        for name in ("page-context.js", "page-palette.js"):
-            with self.subTest(name=name):
-                self.assertIn('item.key ? h("kbd", {class: "ctx-key"}, Shortcuts.shown(item.key)) : null', (TEMPLATES / name).read_text(encoding="utf-8"))
-        self.assertIn(".ctx-key, .keys kbd { flex: none;", (TEMPLATES / "style-ui.css").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

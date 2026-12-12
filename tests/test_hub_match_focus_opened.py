@@ -1,0 +1,226 @@
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import unittest
+
+from hub_support import HUB
+
+MATCH = HUB / "templates" / "page-match.js"
+SEEN = HUB / "templates" / "page-seen.js"
+PRDIFFS = HUB / "templates" / "page-prdiffs.js"
+FILEMODE = HUB / "templates" / "page-filemode.js"
+MATCHSEEN = HUB / "templates" / "matchseen.js"
+PROBE = r"""
+const vm = require("vm");
+const marked = [];
+const synced = [];
+const summary = {addEventListener: () => {}};
+const sandbox = {
+  MatchSeen: require(process.argv[2]), FileMode: require(process.argv[3]), diffView: {revealed: new Map()}, document: {visibilityState: "visible"},
+  h: (tag, attrs, ...children) => ({tag, attrs, children}),
+  fileDetails: () => ({dataset: {}, querySelector: () => summary}),
+  markOpened: (key, path) => marked.push(`${key} ${path}`),
+  seenSync: (card, record) => synced.push(record),
+  matchFold: () => ({mode: sandbox.filesOnly ? "files" : "open"}), filesOnly: false,
+  openedMarks: () => null,
+  drawMatch: () => null,
+  matchView: {focus: {key: "review:7@d7", page: 0, steps: []}},
+};
+vm.runInNewContext(process.argv[1], sandbox);
+const card = {id: "review:7", ref: "0123456789abcdef", hash: "d7", kind: "commit", diff_sha256: "d7", files: [{path: "src/f1.py"}, {path: "src/f2.py"}], hunks: {"src/f1.py": ["a"], "src/f2.py": ["b", "c"]}};
+sandbox.card = card;
+vm.runInNewContext("card.files.forEach((file, index) => focusPage(card, file, index))", sandbox);
+const drawn = [...marked];
+vm.runInNewContext("focusGo(card, 1)", sandbox);
+const went = [...marked];
+vm.runInNewContext("focusSeen(card)", sandbox);
+const out = {drawn, went, marked: marked.splice(0), synced: synced.splice(0), page: sandbox.matchView.focus.page};
+const counted = (source) => {
+  vm.runInNewContext(source, sandbox);
+  return [marked.splice(0).length, synced.splice(0).length];
+};
+const view = (mode) => `FileMode.changed(fileModeView.views, fileModeKey(filesSource(card), "src/f2.py"), card.files[1], {mode: "${mode}"})`;
+sandbox.filesOnly = true;
+out.filesOnly = counted("focusSeen(card)");
+sandbox.filesOnly = false;
+out.fileView = counted(`${view("file")}; focusSeen(card)`);
+out.oldSide = counted(`${view("file")}; FileMode.changed(fileModeView.views, fileModeKey(filesSource(card), "src/f2.py"), card.files[1], {side: "old"}); focusSeen(card)`);
+out.switched = {otherPage: counted(`${view("diff")}; viewSeen(card, card.files[0])`), thisPage: counted("viewSeen(card, card.files[1])")};
+sandbox.twin = {id: "review:8", kind: "commit", diff_sha256: "d8", files: [{path: "a/b#1/x.sh"}, {path: "a/b#1/x.sh", name: "x.sh", pr: "a/b#1", patch: "@@"}], hunks: {"a/b#1/x.sh": ["own"]}, pr_hunks: {"a/b#1/x.sh": ["pr"]}};
+sandbox.matchView.focus = {key: "review:8@d8", page: 1, steps: []};
+vm.runInNewContext("focusSeen(twin)", sandbox);
+out.twin = {marked, synced};
+console.log(JSON.stringify(out));
+"""
+ACCEPT_PROBE = r"""
+const vm = require("vm");
+const log = {toasts: [], decided: [], synced: [], marked: [], draws: 0};
+const sandbox = {
+  MatchSeen: require(process.argv[2]), log,
+  h: (tag, attrs, ...children) => ({tag, attrs, children}), icon: () => null, revealed: (text) => text,
+  refusedHere: () => false, acceptGate: () => ({disabled: false, hint: ""}), lapsedCard: () => false, expiredWords: () => "", needsPick: () => false, pickOnly: () => false, matchSeenView: (card) => card,
+  toast: (title) => log.toasts.push(title), decide: (card, verdict) => log.decided.push(verdict),
+  seenSync: (card, record) => log.synced.push(record), markOpened: (key, path) => log.marked.push(path), drawMatch: () => { log.draws += 1; },
+  matchView: {front: null, focus: null, seenHunks: new Set(["x"]), dom: null},
+};
+vm.runInNewContext(process.argv[1], sandbox);
+vm.runInNewContext(`
+  const card = {id: "review:7", hash: "h7", kind: "commit", files: [{path: "a.py"}, {path: "b.py"}, {path: "c.py"}], hunks: {"a.py": ["x"], "b.py": ["y"], "c.py": ["z"]}};
+  const entry = menuEntry("Accept", "bi-check-lg", acceptBlock(card), () => acceptCard(card));
+  [1, 2, 3].forEach(() => (entry.attrs.disabled ? null : entry.attrs.on.click({currentTarget: {closest: () => ({open: true})}})));
+  log.menu = [entry.attrs.disabled, unseenOf(card).map((file) => file.path)];
+  log.direct = Promise.all([1, 2, 3].map(() => acceptCard(card)));
+`, sandbox);
+sandbox.log.direct.then(async () => {
+  delete sandbox.log.direct;
+  const out = {...sandbox.log, focus: sandbox.matchView.focus};
+  sandbox.waiting = {id: "review:9", hash: "h9", kind: "commit", files: [{path: "a.py"}], hunks: {"a.py": ["x"]}, pr_diffs: [{slug: "a/b#1", state: "loading", files: []}]};
+  Object.assign(sandbox.matchView, {front: sandbox.waiting, focus: null});
+  sandbox.log.toasts = [];
+  out.waiting = {blocked: Boolean(vm.runInNewContext("acceptBlock(waiting)", sandbox)), unseen: vm.runInNewContext("unseenOf(waiting).map((file) => file.path)", sandbox)};
+  await vm.runInNewContext("acceptCard(waiting)", sandbox).catch(() => null);
+  Object.assign(out.waiting, {toasts: sandbox.log.toasts.length, focus: sandbox.matchView.focus && sandbox.matchView.focus.key});
+  console.log(JSON.stringify(out));
+});
+"""
+
+
+def picked(source: str, names: tuple[str, ...]) -> list[str]:
+    """Args:
+        source: the text of a page file, real or mutated.
+        names: the functions and one-line consts to take from it, each const turned into a var.
+
+    Returns:
+        Their sources.
+    """
+    found = []
+    for name in names:
+        function = re.search(rf"^  (?:async )?function {name}\(.*?^  }}$", source, re.MULTILINE | re.DOTALL)
+        found.append(function.group(0) if function else re.search(rf"^  const {name} = .*;$", source, re.MULTILINE).group(0).replace("const ", "var ", 1))
+    return found
+
+
+def node(probe: str, *args: str) -> dict:
+    """Args:
+        probe: the node script.
+        args: its arguments.
+
+    Returns:
+        What the probe printed.
+    """
+    done = subprocess.run(["node", "-e", probe, *args], capture_output=True, text=True, timeout=60, check=False)
+    if done.returncode != 0:
+        raise AssertionError(done.stderr[-4000:])
+    return json.loads(done.stdout)
+
+
+def probed(match: str, seen: str) -> dict:
+    """Args:
+        match: the text of page-match.js, real or mutated.
+        seen: the text of page-seen.js, real or mutated.
+
+    Returns:
+        What drawing the stream, going to the second file's page and that page's draw recorded, then as [opened, seen]
+        counts what that page recorded under files only, in the File view, on its old side and after a switch back to
+        Diff on another page and on its own.
+    """
+    parts = picked(match, ("focusPage", "focusGo", "matchOpenKey", "fileHunks", "cardKey", "focusedOn"))
+    parts += picked(seen, ("focusSeen", "matchSeenView", "revealedPatch", "REVEALED_SEEN", "patchShown", "viewSeen"))
+    parts += picked(FILEMODE.read_text(encoding="utf-8"), ("fileModeView", "fileModeKey", "filesSource", "diffShown")) + picked(PRDIFFS.read_text(encoding="utf-8"), ("prUnshown",))
+    return node(PROBE, "\n".join(parts), str(MATCHSEEN), str(HUB / "templates" / "filemode.js"))
+
+
+def accepted(match: str) -> dict:
+    """Args:
+        match: the text of page-match.js, real or mutated.
+
+    Returns:
+        What three clicks on the release card's Accept entry and three Accepts of the card itself did while the release
+        card holds the front and two of the card's three files are unseen; under waiting, what Accept showed and did for
+        a front card whose own file is seen and whose pull request diff is loading.
+    """
+    names = ("acceptCard", "acceptBlock", "openFocus", "focusGo", "menuEntry", "unseenOf", "unseenWords", "unseenWhy", "cardKey", "UNOPENED_WHY")
+    return node(ACCEPT_PROBE, "\n".join(picked(match, names) + picked(PRDIFFS.read_text(encoding="utf-8"), ("prWaiting",))), str(MATCHSEEN))
+
+
+class TestFocusPageOpened(unittest.TestCase):
+    def test_going_to_a_page_opens_nothing_until_its_draw_then_its_file_under_the_review_key_with_its_hunks(self):
+        found = probed(MATCH.read_text(encoding="utf-8"), SEEN.read_text(encoding="utf-8"))
+        self.assertEqual({key: found[key] for key in ("drawn", "went", "marked", "synced", "page")}, {"drawn": [], "went": [], "marked": ["review:7@d7 src/f2.py"], "synced": [["b", "c"]], "page": 1})
+
+    def test_the_page_of_a_pull_request_file_named_like_an_own_file_records_its_hashes_and_opens_no_own_file(self):
+        found = probed(MATCH.read_text(encoding="utf-8"), SEEN.read_text(encoding="utf-8"))
+        self.assertEqual(found["twin"], {"marked": [], "synced": [["pr"]]})
+
+    def test_negative_control_an_opened_mark_for_every_page_signs_the_own_file_never_drawn(self):
+        seen = SEEN.read_text(encoding="utf-8").replace("    if (!file.pr) {\n      markOpened(", "    if (true) {\n      markOpened(", 1)
+        self.assertEqual(probed(MATCH.read_text(encoding="utf-8"), seen)["twin"], {"marked": ["review:8@d8 a/b#1/x.sh"], "synced": [["pr"]]})
+
+    def test_a_page_in_the_file_view_counts_nothing_until_the_operator_switches_it_to_diff(self):
+        found = probed(MATCH.read_text(encoding="utf-8"), SEEN.read_text(encoding="utf-8"))
+        self.assertEqual((found["fileView"], found["oldSide"]), ([0, 0], [0, 0]))
+        self.assertEqual(found["switched"], {"otherPage": [0, 0], "thisPage": [1, 1]})
+
+    def test_a_files_only_kind_still_counts_the_page_its_detail_view_draws_open(self):
+        found = probed(MATCH.read_text(encoding="utf-8"), SEEN.read_text(encoding="utf-8"))
+        self.assertEqual(found["filesOnly"], [1, 1])
+
+    def test_negative_control_a_record_that_skips_files_only_never_counts_it_and_blocks_accept(self):
+        seen = SEEN.read_text(encoding="utf-8").replace("const patchShown = (card, file) => diffShown(card, file);", 'const patchShown = (card, file) => (Boolean(file.pr) || matchFold(card, file).mode !== "files") && diffShown(card, file);', 1)
+        self.assertEqual(probed(MATCH.read_text(encoding="utf-8"), seen)["filesOnly"], [0, 0])
+
+    def test_negative_control_a_record_blind_to_the_view_counts_files_only_and_the_file_view(self):
+        seen = SEEN.read_text(encoding="utf-8").replace("    if (!file || !patchShown(card, file)) {", "    if (!file) {", 1)
+        found = probed(MATCH.read_text(encoding="utf-8"), seen)
+        self.assertEqual((found["filesOnly"], found["fileView"], found["oldSide"]), ([1, 1], [1, 1], [1, 1]))
+
+    def test_negative_control_a_switch_on_another_page_counts_the_focused_file(self):
+        seen = SEEN.read_text(encoding="utf-8").replace("page.path === file.path && ", "", 1)
+        self.assertEqual(probed(MATCH.read_text(encoding="utf-8"), seen)["switched"]["otherPage"], [1, 1])
+
+    def test_negative_control_a_page_counted_before_its_draw_is_opened_unseen(self):
+        match = MATCH.read_text(encoding="utf-8").replace("    matchView.focus.page = page;\n", "    matchView.focus.page = page;\n    focusSeen(card);\n", 1)
+        self.assertEqual(probed(match, SEEN.read_text(encoding="utf-8"))["went"], ["review:7@d7 src/f2.py"])
+
+    def test_negative_control_a_page_without_the_record_leaves_the_hub_unaware(self):
+        seen = SEEN.read_text(encoding="utf-8").replace("      seenSync(card, fileHunks(card, file));\n", "", 1)
+        self.assertEqual(probed(MATCH.read_text(encoding="utf-8"), seen)["synced"], [])
+
+
+class TestAcceptOffTheFront(unittest.TestCase):
+    def setUp(self):
+        self.found = accepted(MATCH.read_text(encoding="utf-8"))
+
+    def test_the_release_card_greys_accept_with_the_unseen_files(self):
+        self.assertEqual(self.found["menu"], [True, ["b.py", "c.py"]])
+
+    def test_repeated_accepts_record_nothing_sign_nothing_and_open_no_focus_mode(self):
+        self.assertEqual({key: self.found[key] for key in ("decided", "synced", "marked", "draws", "focus")}, {"decided": [], "synced": [], "marked": [], "draws": 0, "focus": None})
+        self.assertEqual(len(self.found["toasts"]), 3)
+
+    def test_negative_control_a_release_entry_without_the_unseen_block_takes_the_clicks(self):
+        match = MATCH.read_text(encoding="utf-8").replace("return unseenWhy(card) || (", "return (", 1)
+        found = accepted(match)
+        self.assertEqual((found["menu"][0], len(found["toasts"])), (False, 6))
+
+    def test_negative_control_focus_mode_opened_off_the_front_card(self):
+        match = MATCH.read_text(encoding="utf-8").replace("if (!files.length || !matchView.front || cardKey(matchView.front) !== cardKey(card)) {", "if (!files.length) {", 1)
+        found = accepted(match)
+        self.assertEqual((found["focus"]["page"], found["draws"], found["toasts"]), (1, 3, []))
+
+    def test_a_pull_request_whose_diff_is_loading_keeps_accept_closed_with_its_reason_and_opens_nothing(self):
+        self.assertEqual(self.found["waiting"], {"blocked": True, "unseen": ["a/b#1"], "toasts": 1, "focus": None})
+
+    def test_negative_control_without_the_waiting_pull_requests_accept_opens_on_seen_own_files(self):
+        found = accepted(MATCH.read_text(encoding="utf-8").replace("[...prWaiting(card), ...MatchSeen.blocking(", "[...MatchSeen.blocking(", 1))
+        self.assertEqual((found["waiting"]["blocked"], found["waiting"]["unseen"]), (False, []))
+
+    def test_negative_control_accept_on_a_waiting_pull_request_jumps_into_file_mode(self):
+        found = accepted(MATCH.read_text(encoding="utf-8").replace("if (unseen[0].waiting || !openFocus(", "if (!openFocus(", 1))
+        self.assertEqual((found["waiting"]["toasts"], found["waiting"]["focus"]), (0, "review:9@h9"))
+
+
+if __name__ == "__main__":
+    unittest.main()

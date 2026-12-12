@@ -55,7 +55,7 @@ class TestHubOffices(HubCase):
         state = self.snapshot()
         self.assertEqual([(node["id"], node["kind"]) for node in state["graph"]["nodes"][:2]], [("Operator", "operator"), ("s1", "chair")])
         self.assertEqual({claim["office"]: claim["kind"] for claim in state["claims"]}, {"chair": "chair", "cluster/gate": "cluster", "identity/oidc": "line", "work/hub": "work"})
-        code = re.sub(r'<script nonce="[^"]+" id="state" type="application/json">.*?</script>', "", self.index(), flags=re.DOTALL)
+        code = re.sub(r'<script nonce="[^"]+" id="state" type="application/json">.*?</script>', "", self.loaded(), flags=re.DOTALL)
         self.assertNotIn("Maintainer", code)
 
     def test_a_fifo_or_link_at_a_council_file_never_blocks_or_feeds_the_state(self):

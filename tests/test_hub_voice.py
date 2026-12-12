@@ -32,6 +32,7 @@ for (const cls of ["broadcast", "direct", "security", "mayday", "broadcast", "pa
 console.log(JSON.stringify({
   tones: rows.map((row) => V.toneOf(row, "Operator")),
   queue: pending.map((item) => item.cls),
+  fresh: V.fresh([{row: {ts: 399}}, {row: {ts: 400}}, {ts: 399}, {ts: 1000}, {}], 1000, 600).map((item) => item.row ? item.row.ts : item.ts ?? null),
   loud: settings.map((one) => Object.fromEntries(["mayday", "review", "direct", "radio"].map((tone) => [tone, V.loudness(tone, one)]))),
   beeps: settings.map((one) => V.beep({mayday: true, review: true, direct: true, radio: true}, one, ["mayday", "review", "direct", "radio"])),
   frames: [V.frames(1.5, 16000, 120), V.frames(130, 16000, 120), V.frames(0, 16000, 120)],
@@ -72,6 +73,9 @@ class TestVoiceModule(unittest.TestCase):
     def test_the_queue_puts_alarms_first_and_drops_routine_traffic(self):
         self.assertEqual(self.data["queue"], ["mayday", "mayday", "pan-pan", "security", "broadcast", "direct"])
 
+    def test_rows_older_than_the_forget_age_leave_the_queue_and_undated_items_stay(self):
+        self.assertEqual(self.data["fresh"], [400, 1000, None])
+
     def test_the_recording_is_encoded_as_16_khz_mono_pcm(self):
         body = base64.b64decode(self.data["wav"])
         self.assertEqual(engines.wav_seconds(body, engines.STT_SECONDS), 7 / engines.STT_RATE)
@@ -79,19 +83,6 @@ class TestVoiceModule(unittest.TestCase):
             self.assertEqual((reader.getnchannels(), reader.getsampwidth(), reader.getframerate(), reader.getnframes()), (1, 2, 16000, 7))
             self.assertEqual(struct.unpack("<7h", reader.readframes(7)), (0, 16383, -16384, 32767, -32768, 32767, -32768))
         self.assertEqual(self.data["frames"], [24000, 16000 * 120, 0])
-
-    def test_the_transcript_lands_at_the_cursor_with_one_space_on_each_side(self):
-        cases = [["start end", 6, 6, "hello"], ["", 0, 0, " hello "], ["abc", 3, 3, "x"], ["ab cd", 1, 4, "X"], ["keep", 2, 2, "  "], ["a\nb", 2, 2, "line"]]
-        probe = "const V = require(process.argv[1]); console.log(JSON.stringify(JSON.parse(process.argv[2]).map((one) => V.spliced(...one))));"
-        done = subprocess.run(["node", "-e", probe, str(VOICE), json.dumps(cases)], capture_output=True, text=True, timeout=60, check=True)
-        self.assertEqual(json.loads(done.stdout), [
-            {"value": "start hello end", "caret": 11},
-            {"value": "hello", "caret": 5},
-            {"value": "abc x", "caret": 5},
-            {"value": "a X d", "caret": 3},
-            {"value": "keep", "caret": 2},
-            {"value": "a\nline b", "caret": 6},
-        ])
 
 
 if __name__ == "__main__":

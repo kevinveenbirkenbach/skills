@@ -12,8 +12,9 @@ import unittest
 import urllib.parse
 from pathlib import Path
 
+import stubs
 from hub_case import HubCase
-from hub_support import key, signing, verifier
+from hub_support import hostkey, key, signing, verifier
 
 matrix = importlib.import_module("matrix")
 matrix_jobs = importlib.import_module("matrix_jobs")
@@ -21,6 +22,7 @@ matrix_jobs = importlib.import_module("matrix_jobs")
 TOKEN = "syt_c2VjcmV0_TOKENxyz123"
 ME = "@op:hs.test"
 ALICE = "@alice:hs.test"
+MALLORY = "@mallory:hs.test"
 ROOM = "!dm:hs.test"
 PERSON = "0123456789abcdef"
 PERSON_FIELDS = {"action": "add", "id": "", "name": "Alice", "github": "alice", "openproject": "", "matrix": ALICE}
@@ -104,19 +106,17 @@ class TestRoomsAndReplies(unittest.TestCase):
 
     def test_the_token_comes_from_the_keyring_and_never_shows_in_errors(self):
         with tempfile.TemporaryDirectory() as scratch:
-            tool = Path(scratch) / "secret-tool"
-            tool.write_text(f'#!/bin/sh\n[ "$*" = "lookup service kvb-orchestrator account matrix" ] || exit 3\nprintf "%s\\n" "{TOKEN}"\n', encoding="utf-8")
-            tool.chmod(0o755)
+            tool = stubs.stub("hub/matrix-secret-tool.sh", Path(scratch) / "secret-tool")
             self.assertEqual(matrix.token_of(tool), TOKEN)
-            tool.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+            stubs.stub("exit/1.sh", tool)
             self.assertIsNone(matrix.token_of(tool))
             self.assertIsNone(matrix.token_of(Path(scratch) / "missing"))
-        stub = Stub()
+        homeserver = Stub()
         with self.assertRaises(matrix.MatrixError) as raised:
-            matrix.call(self.server(stub), "GET", "/nowhere?access_token=leak", None)
+            matrix.call(self.server(homeserver), "GET", "/nowhere?access_token=leak", None)
         self.assertNotIn(TOKEN, str(raised.exception))
         self.assertNotIn("leak", str(raised.exception))
-        self.assertEqual(stub.calls[0][3], f"Bearer {TOKEN}")
+        self.assertEqual(homeserver.calls[0][3], f"Bearer {TOKEN}")
 
     def test_only_a_sealed_homeserver_is_used(self):
         with tempfile.TemporaryDirectory() as scratch:
@@ -156,19 +156,20 @@ class TestMatrixHub(HubCase):
         status, _, body = self.post_json("/api/humans", {**PERSON_FIELDS, "proof": proof}, self.guard(self.host))
         self.assertEqual(status, 200, body)
         self.person = json.loads(body)["id"]
+        self.pair = self.pair_host(self.signer)
 
     def homeserver(self) -> matrix.Homeserver:
         return matrix.Homeserver(base="https://hs.test", token=TOKEN, send=self.stub.send)
 
     def cycle(self, ready: bool) -> None:
-        matrix.cycle(self.base, self.homeserver() if ready else None, "" if ready else matrix.NO_TOKEN, self.trust, self.sync_state)
+        matrix.cycle(self.base, self.pair, self.homeserver() if ready else None, "" if ready else matrix.NO_TOKEN, self.trust, self.sync_state)
 
     def send(self, text: str) -> tuple[int, bytes]:
-        status, _, body = self.post_json("/api/matrix/sign", {"person": self.person, "text": text}, self.guard(self.host))
+        status, _, body = self.post_json("/api/matrix/sign", {"person": self.person, "user": ALICE, "text": text}, self.guard(self.host))
         if status != 200:
             return status, body
         proof = self.signer.proof(json.loads(body)["payload"], self.origin)
-        status, _, body = self.post_json("/api/matrix", {"person": self.person, "text": text, "proof": proof}, self.guard(self.host))
+        status, _, body = self.post_json("/api/matrix", {"person": self.person, "user": ALICE, "text": text, "proof": proof}, self.guard(self.host))
         return status, body
 
     def served(self) -> dict:
@@ -226,11 +227,42 @@ class TestMatrixHub(HubCase):
         self.assertEqual(record["status"], "refused")
         self.assertIn("no valid operator signature", record["output"])
 
+    def test_a_matrix_id_changed_after_the_page_drew_it_is_never_signed_nor_sent(self):
+        self.cycle(True)
+        status, _, body = self.post_json("/api/matrix/sign", {"person": self.person, "user": ALICE, "text": "Swap"}, self.guard(self.host))
+        self.assertEqual(status, 200, body)
+        proof = self.signer.proof(json.loads(body)["payload"], self.origin)
+        self.httpd.hub.humans.release("matrix", ALICE)
+        self.httpd.hub.humans.assign("matrix", MALLORY, self.person, None)
+        status, _, body = self.post_json("/api/matrix", {"person": self.person, "user": ALICE, "text": "Swap", "proof": proof}, self.guard(self.host))
+        self.assertEqual(status, 400, body)
+        self.assertEqual(self.post_json("/api/matrix/sign", {"person": self.person, "user": ALICE, "text": "Swap"}, self.guard(self.host))[0], 400)
+        self.assertEqual(self.httpd.hub.matrix_jobs()["jobs"], [])
+        self.httpd.hub.humans.release("matrix", MALLORY)
+        self.httpd.hub.humans.assign("matrix", ALICE, self.person, None)
+        self.assertEqual(self.send("Control")[0], 200)
+        self.assertEqual(len(self.httpd.hub.matrix_jobs()["jobs"]), 1)
+
     def test_the_client_routes_refuse_a_page_origin(self):
         status, _, _ = self.post_json("/api/matrix/status", {"ready": True, "reason": ""}, self.guard(self.host))
         self.assertEqual(status, 403)
         status, _, _ = self.call("GET", "/api/matrix/jobs", None, self.guard(self.host))
         self.assertEqual(status, 403)
+
+    def test_negative_control_claims_reports_status_and_replies_need_the_paired_host_key(self):
+        self.assertEqual(self.send("Hello")[0], 400)
+        self.cycle(True)
+        status, body = self.send("Please review PR 301")
+        self.assertEqual(status, 200, body)
+        job = self.httpd.hub.matrix_jobs()["jobs"][0]["id"]
+        stranger = hostkey.generated()
+        for path, payload in ((f"/api/matrix/{job}/claim", {}), (f"/api/matrix/{job}/report", {"status": "sent", "output": "forged"}), ("/api/matrix/status", {"ready": False, "reason": "forged"}),
+                              ("/api/matrix/replies", {"replies": [{"user": ALICE, "room": ROOM, "event": "$x", "text": "forged", "ts": time.time()}]})):
+            with self.subTest(path=path):
+                self.assertEqual(self.post_json(path, payload, self.client())[0], 403)
+                self.assertEqual(self.host_call(stranger, "POST", path, payload)[0], 403)
+        self.assertTrue(self.served()["humans"]["matrix"]["ready"])
+        self.assertEqual(self.httpd.hub.matrix.get(job)["status"], "queued")
 
 
 class TestStubHomeserverOverHttp(unittest.TestCase):

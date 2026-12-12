@@ -12,7 +12,7 @@ from hub_support import HUB
 MATCH = HUB / "templates" / "page-match.js"
 STYLE = HUB / "templates" / "style-match.css"
 BLOCKS = ("toBack", "releaseLast", "deckOrder", "idleDeck", "shuffleCycle", "shuffleFree", "shuffleGlide", "shuffleStep", "shuffleLand", "matchOrder", "decisionOf")
-LINES = ("RELEASE", "SHUFFLE_GLIDE_MS", "SHUFFLE_REST_MS", "lapsedCard", "needsAction")
+LINES = ("RELEASE", "SHUFFLE_GLIDE_MS", "SHUFFLE_REST_MS", "lapsedCard", "DROP_KINDS", "droppable", "needsAction")
 GLIDE_RULE = re.compile(r"^\.match-deck\[data-shuffle\] > \.match-card\.front, \.match-deck\[data-shuffle\] > \.match-layer\[data-depth=\"1\"\] \{ transition: ([^}]*); \}$", re.MULTILINE)
 PROBE = r"""
 const vm = require("vm");
