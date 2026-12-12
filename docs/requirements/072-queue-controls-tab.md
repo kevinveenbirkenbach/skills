@@ -54,26 +54,26 @@ flowchart TD
 
 ### queue.py
 
-- [ ] `queue.py learned --json` prints kinds, signatures, budget, caps,
+- [x] `queue.py learned --json` prints kinds, signatures, budget, caps,
       load limits, slots and the last 20 history rows, and writes nothing.
-- [ ] `queue.py config set <key> <value>` refuses a bad value with exit 2
+- [x] `queue.py config set <key> <value>` refuses a bad value with exit 2
       and leaves the config file byte-identical; a good value changes only
       its key.
 
 ### Hub
 
-- [ ] The Queue tab shows the learnings table and the current settings.
-- [ ] Staging two changes asks for one passkey assertion; the runner applies
+- [x] The Queue tab shows the learnings table and the current settings.
+- [x] Staging two changes asks for one passkey assertion; the runner applies
       both by argv; the tab shows the new values after the next poll.
-- [ ] The hub never writes the config file itself.
+- [x] The hub never writes the config file itself.
 
 ### Tests
 
 - Unit:
-  - [ ] `learned --json` and `config set` over fixture histories and
+  - [x] `learned --json` and `config set` over fixture histories and
         configs.
 - Integration:
-  - [ ] The signed queue job through the HTTP handler and the runner's argv.
+  - [x] The signed queue job through the HTTP handler and the runner's argv.
 - E2E:
-  - [ ] `tests/e2e/test_queue_tab_e2e.py`: table, staging, one signature,
+  - [x] `tests/e2e/test_queue_tab_e2e.py`: table, staging, one signature,
         screenshots at 1920, 1366 and 390.

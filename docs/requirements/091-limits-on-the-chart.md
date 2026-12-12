@@ -61,35 +61,35 @@ flowchart TD
 
 ### Drag and save
 
-- [ ] Dragging the upper line of CPU from 90 to 85 shows a dashed line at
+- [x] Dragging the upper line of CPU from 90 to 85 shows a dashed line at
       85 and "Save 1 change".
-- [ ] Save of a tighter value writes `limits.json` without a passkey; a
+- [x] Save of a tighter value writes `limits.json` without a passkey; a
       looser one asks once for all staged changes; Discard restores the
       lines.
-- [ ] Dragging upper above STOP disables Save and names the line.
+- [x] Dragging upper above STOP disables Save and names the line.
 
 ### Menus and tooltips
 
 - [ ] The Limits menu hides and shows each level's lines; "Matrix…" and a
       right click open the matrix.
-- [ ] Each level name and line has a tooltip with its meaning and effect.
-- [ ] The View menu toggles legend, queue markers, wait bands and limit
+- [x] Each level name and line has a tooltip with its meaning and effect.
+- [x] The View menu toggles legend, queue markers, wait bands and limit
       lines, and the choice survives a reload.
 
 ### GPU cause
 
-- [ ] `resources.py` keeps the first `nvidia-smi` error line of a failed
+- [x] `resources.py` keeps the first `nvidia-smi` error line of a failed
       read in the sample; the unknown span's tooltip shows it.
 
 ### Tests
 
 - Unit:
-  - [ ] Pixel to value and back, staged change classification (node);
+  - [x] Pixel to value and back, staged change classification (node);
         `resources.py` error capture.
 - Integration:
-  - [ ] The limits endpoint takes a batch of staged changes, one passkey
+  - [x] The limits endpoint takes a batch of staged changes, one passkey
         proof for the looser ones.
 - E2E:
-  - [ ] `tests/e2e/test_resource_limits_e2e.py`: drag, stage, save,
+  - [x] `tests/e2e/test_resource_limits_e2e.py`: drag, stage, save,
         passkey, order break, menus, right click, tooltips, view toggles,
         screenshots at 1920, 1366 and 390.

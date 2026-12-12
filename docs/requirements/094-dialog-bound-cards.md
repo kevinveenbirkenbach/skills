@@ -77,41 +77,41 @@ flowchart TD
 
 ### Binding
 
-- [ ] An ask allowed in Claude leaves the hub's open cards within 5 s of
+- [x] An ask allowed in Claude leaves the hub's open cards within 5 s of
       its PostToolUse.
-- [ ] An AskUserQuestion answered in Claude closes its hub decision with
+- [x] An AskUserQuestion answered in Claude closes its hub decision with
       the answers shown, and the card leaves an open Match deck within 5 s
       of the answer, without waiting for the deck's refresh interval
       (operator 2026-11-27: answered cards stayed far too long).
-- [ ] A denial in Claude closes the session's open cards at its next `Stop`
+- [x] A denial in Claude closes the session's open cards at its next `Stop`
       or `UserPromptSubmit`.
-- [ ] `SessionEnd` closes every open card of the session.
-- [ ] After a hook timeout the card reads "open in Claude" and carries no
+- [x] `SessionEnd` closes every open card of the session.
+- [x] After a hook timeout the card reads "open in Claude" and carries no
       stale or expired stamp.
-- [ ] A closing report without the session's closer token, or with another
+- [x] A closing report without the session's closer token, or with another
       one, closes no card and records no choice; the hub stores only the
       token's digest; a card of an older hook closes by its call key on
       PostToolUse only (decision 6).
 
 ### Wait
 
-- [ ] Settings holds the wait (1 to 60 min); the hook's `--timeout` and its
+- [x] Settings holds the wait (1 to 60 min); the hook's `--timeout` and its
       settings.json timeout follow it after `make orchestrator-hook`.
 - [x] The live test result is recorded in this document (decision 5).
 
 ### Tests
 
 - Unit:
-  - [ ] Card state over the lifecycle: open, answered in hub, answered in
+  - [x] Card state over the lifecycle: open, answered in hub, answered in
         Claude, open in Claude.
 - Integration:
-  - [ ] Each closing hook event through the HTTP handler closes exactly the
+  - [x] Each closing hook event through the HTTP handler closes exactly the
         cards of its session and call key.
-  - [ ] `tests/test_hub_dialog_bound_cards.py` `TestCloserBinding` and
+  - [x] `tests/test_hub_dialog_bound_cards.py` `TestCloserBinding` and
         `TestCloserToken`: no or a wrong closer closes nothing, the right
         one only its own session's cards, no forged choice, older-hook
         cards, a 0600 token file and refused session ids.
 - E2E:
-  - [ ] `tests/e2e/test_dialog_bound_cards_e2e.py`: a card closes on a
+  - [x] `tests/e2e/test_dialog_bound_cards_e2e.py`: a card closes on a
         simulated PostToolUse, Stop and SessionEnd; the "open in Claude"
         state after a timeout.

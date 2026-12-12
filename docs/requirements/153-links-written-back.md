@@ -42,7 +42,7 @@ flowchart TD
 
 ### Link
 
-- [ ] Linking a fixture PR to work package 123 writes `OP#123` into the PR
+- [x] Linking a fixture PR to work package 123 writes `OP#123` into the PR
       text and a GitHub link on the work package; one sampler run later a
       collector card shows both.
 - [x] Linking an issue to a PR writes `Closes #<n>` into the PR body.
@@ -63,4 +63,4 @@ flowchart TD
 - Integration:
   - [x] Stubbed gh and OpenProject API: link and unlink round trip.
 - E2E:
-  - [ ] Link and unlink in the popup at 1920 and 390.
+  - [x] Link and unlink in the popup at 1920 and 390.

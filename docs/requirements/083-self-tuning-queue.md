@@ -58,27 +58,27 @@ flowchart TD
 
 ### Admission
 
-- [ ] Over a simulated load series the target rises by 2 per poll below the
+- [x] Over a simulated load series the target rises by 2 per poll below the
       lower limit and falls to the middle after one poll above the upper
       limit or with rising PSI.
-- [ ] At most one grant per settle window.
-- [ ] A grant is refused when used plus the job's p95 footprint times its
+- [x] At most one grant per settle window.
+- [x] A grant is refused when used plus the job's p95 footprint times its
       margin would exceed the target.
-- [ ] The margin grows after a job used more than predicted and shrinks
+- [x] The margin grows after a job used more than predicted and shrinks
       after one used less.
-- [ ] `queue.py list` names the target and each waiting job's reason.
+- [x] `queue.py list` names the target and each waiting job's reason.
 
 ### Limits file
 
-- [ ] Queue and watch read their limits from the limits file.
-- [ ] A file that breaks lower < upper < STOP < MAYDAY is refused and the
+- [x] Queue and watch read their limits from the limits file.
+- [x] A file that breaks lower < upper < STOP < MAYDAY is refused and the
       previous limits stay in force.
 
 ### Tests
 
 - Unit:
-  - [ ] Target steps, margin update and order check.
+  - [x] Target steps, margin update and order check.
 - Integration:
-  - [ ] One queue pass over a load series grants and refuses as above.
+  - [x] One queue pass over a load series grants and refuses as above.
 - E2E:
   - n/a: no page; the board side is requirement 084.

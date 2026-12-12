@@ -64,18 +64,18 @@ flowchart TD
 
 ## Acceptance Criteria
 
-- [ ] A cleanup round leaves no history row older than 30 days and keeps
+- [x] A cleanup round leaves no history row older than 30 days and keeps
       every newer row byte for byte.
-- [ ] Ten prompts with an unchanged `alerts.jsonl` read it once.
-- [ ] A memory value flapping around its threshold sends one alert per
+- [x] Ten prompts with an unchanged `alerts.jsonl` read it once.
+- [x] A memory value flapping around its threshold sends one alert per
       stage change, not per sample; a non-chair gets no "recovered" line.
-- [ ] A grown source mirrors only its new rows; a rewritten one merges.
-- [ ] A waiting hold wakes at most once per `POLL_SECONDS` without a
+- [x] A grown source mirrors only its new rows; a rewritten one merges.
+- [x] A waiting hold wakes at most once per `POLL_SECONDS` without a
       signal, and at once on one.
 
 ### Tests
 
-- [ ] Unit: trim, memo, alert skip and hysteresis, mirror tail and merge,
+- [x] Unit: trim, memo, alert skip and hysteresis, mirror tail and merge,
       event wait.
-- [ ] Integration: a cleanup round on a fixture council.
-- [ ] E2E: n/a: no page change.
+- [x] Integration: a cleanup round on a fixture council.
+- [x] E2E: n/a: no page change.

@@ -40,23 +40,23 @@ flowchart TD
 
 ### Refresh
 
-- [ ] With the default, Match fetches `/api/match` once every 2 s ±0.3 s.
-- [ ] A left-click on the hourglass fetches at once and restarts the cycle.
-- [ ] An interval of 10 s set by right-click survives a reload.
+- [x] With the default, Match fetches `/api/match` once every 2 s ±0.3 s.
+- [x] A left-click on the hourglass fetches at once and restarts the cycle.
+- [x] An interval of 10 s set by right-click survives a reload.
 
 ### Look
 
-- [ ] After a fetch, the hourglass has flipped within 1 s.
+- [x] After a fetch, the hourglass has flipped within 1 s.
 - [ ] The empty deck shows the large hourglass, the head the small one.
-- [ ] Under `prefers-reduced-motion: reduce` no animation runs.
+- [x] Under `prefers-reduced-motion: reduce` no animation runs.
 
 ### Tests
 
 - Unit:
-  - [ ] The timer arithmetic (node): next fetch time, restart on click,
+  - [x] The timer arithmetic (node): next fetch time, restart on click,
         interval bounds 1 and 60 s.
 - Integration:
-  - [ ] The interval is stored in and read from the hub settings.
+  - [x] The interval is stored in and read from the hub settings.
 - E2E:
-  - [ ] `tests/e2e/test_match_hourglass_e2e.py`: fetch rate, left-click,
+  - [x] `tests/e2e/test_match_hourglass_e2e.py`: fetch rate, left-click,
         right-click dial, reduced motion, screenshots at 1920, 1366 and 390.

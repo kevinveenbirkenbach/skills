@@ -67,43 +67,43 @@ flowchart TD
 
 ### Labels
 
-- [ ] `score.py --message-block`, the line and the table print `Tokens` and
+- [x] `score.py --message-block`, the line and the table print `Tokens` and
       `Velocity`, never `Cost` or `Time`.
-- [ ] `grep -rnE "💸 Cost|⏱️ Time" skills/ docs/` finds nothing outside the
+- [x] `grep -rnE "💸 Cost|⏱️ Time" skills/ docs/` finds nothing outside the
       aliases in `labels.json` and the requirement documents under
       `docs/requirements/`, which describe the rename.
-- [ ] A test that changes a label in a temporary `labels.json` sees it in
+- [x] A test that changes a label in a temporary `labels.json` sees it in
       `score.py`'s output.
 
 ### Journal
 
-- [ ] Each `--message-block` render appends exactly one row with the fields
+- [x] Each `--message-block` render appends exactly one row with the fields
       of decision 3.
-- [ ] A failed append prints one stderr line and keeps the exit code.
-- [ ] No gate reads `scores.jsonl` (test).
+- [x] A failed append prints one stderr line and keeps the exit code.
+- [x] No gate reads `scores.jsonl` (test).
 
 ### Backfill
 
-- [ ] A fixture repository with 3 commits carrying blocks (old and new
+- [x] A fixture repository with 3 commits carrying blocks (old and new
       labels) gives 3 rows on the first run and 0 on the second.
-- [ ] Two runs from an empty journal give byte-identical journals.
-- [ ] An unknown label is reported once per label and skipped.
-- [ ] A clone at another path yields the same keys (remote plus sha).
+- [x] Two runs from an empty journal give byte-identical journals.
+- [x] An unknown label is reported once per label and skipped.
+- [x] A clone at another path yields the same keys (remote plus sha).
 
 ### Overlays
 
-- [ ] The burndown shows six metric chips, all off on first load; a chip
+- [x] The burndown shows six metric chips, all off on first load; a chip
       switched on draws its series on the right axis.
-- [ ] The state survives a reload and shows the same in a second browser.
-- [ ] Only rows of branches in the burndown's scope are drawn (unit test on
+- [x] The state survives a reload and shows the same in a second browser.
+- [x] Only rows of branches in the burndown's scope are drawn (unit test on
       the series function).
 
 ### Tests
 
-- [ ] Unit: label loading; block, line and table output; journal append;
+- [x] Unit: label loading; block, line and table output; journal append;
       backfill parsing of old, new and malformed blocks; overlay series
       selection.
-- [ ] Integration: backfill over a fixture repository, then the hub serving
+- [x] Integration: backfill over a fixture repository, then the hub serving
       the journal series for a window.
-- [ ] E2E: Chromium and Firefox at 1920, 1366 and 390: overlay switches,
+- [x] E2E: Chromium and Firefox at 1920, 1366 and 390: overlay switches,
       persisted across reload and browsers; screenshots for the checkpoint.

@@ -43,20 +43,20 @@ flowchart TD
 
 ### Pickers
 
-- [ ] Typing `@Ma` lists Main 2.0; ↑, ↓, Enter, Tab and Esc work as
+- [x] Typing `@Ma` lists Main 2.0; ↑, ↓, Enter, Tab and Esc work as
       decided.
-- [ ] Typing `#iam` lists the register tasks whose id or title holds
+- [x] Typing `#iam` lists the register tasks whose id or title holds
       `iam`.
 
 ### Storage
 
-- [ ] A picked agent shows as its name; the sent message holds
+- [x] A picked agent shows as its name; the sent message holds
       `@<session id>`, and the stream shows the name again.
-- [ ] A picked task is sent as `#<task id>`.
+- [x] A picked task is sent as `#<task id>`.
 
 ### Hover
 
-- [ ] Hovering a picked agent opens its agent menu; hovering a picked
+- [x] Hovering a picked agent opens its agent menu; hovering a picked
       task shows its card.
 
 ### Tests
@@ -68,5 +68,5 @@ flowchart TD
   - [x] A message posted with `@<session id>` reaches that session and
         reads back with the name.
 - E2E:
-  - [ ] A spec types @ and # in the radio composer, picks, sends and
+  - [x] A spec types @ and # in the radio composer, picks, sends and
         hovers.

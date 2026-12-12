@@ -50,32 +50,32 @@ flowchart TD
 
 ### Match count
 
-- [ ] `POST /api/rules/match` with a draft rule answers `{matched, of}`, with
+- [x] `POST /api/rules/match` with a draft rule answers `{matched, of}`, with
       `of` at most 50, counting the last asks the matcher would grant; a bad
       draft answers 400.
-- [ ] Every stored rule in the rules payload carries `matched`; a fixture
+- [x] Every stored rule in the rules payload carries `matched`; a fixture
       with 3 matching asks of 5 shows 3.
-- [ ] The match call writes nothing (the state dir lists the same files
+- [x] The match call writes nothing (the state dir lists the same files
       before and after).
 
 ### Page
 
-- [ ] The page shows three group headers with their counts; collapsing one
+- [x] The page shows three group headers with their counts; collapsing one
       hides its rows.
-- [ ] A row shows switch, pattern, expiry chip and match count; a rule
+- [x] A row shows switch, pattern, expiry chip and match count; a rule
       expiring tomorrow has the red chip.
-- [ ] "+ New rule" opens a sheet; changing the pattern updates the live
+- [x] "+ New rule" opens a sheet; changing the pattern updates the live
       count; creating it adds the row without a reload.
-- [ ] Firewall sections are collapsed when the page opens.
+- [x] Firewall sections are collapsed when the page opens.
 
 ### Tests
 
 - Unit:
-  - [ ] The matcher count over a fixture of asks in
+  - [x] The matcher count over a fixture of asks in
         `tests/test_hub_rules_match.py`.
 - Integration:
-  - [ ] `/api/rules/match` and `matched` in the payload through the HTTP
+  - [x] `/api/rules/match` and `matched` in the payload through the HTTP
         handler.
 - E2E:
-  - [ ] `tests/e2e/test_rules_page_e2e.py`: groups, chip, sheet with live
+  - [x] `tests/e2e/test_rules_page_e2e.py`: groups, chip, sheet with live
         count, screenshots at 1920, 1366 and 390.

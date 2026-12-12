@@ -195,45 +195,45 @@ flowchart TD
 
 ### Daemon notice
 
-- [ ] With no daemon running and the unit inactive, the first tool call of a
+- [x] With no daemon running and the unit inactive, the first tool call of a
       session prints the notice with the exact command once, later tool calls
       of that session print nothing, and a second session prints it once
       again.
-- [ ] The command appears as one `kvb-org-operator` row, not one per session;
+- [x] The command appears as one `kvb-org-operator` row, not one per session;
       with the unit active no row is added.
-- [ ] With a permanent daemon running, no notice is printed.
+- [x] With a permanent daemon running, no notice is printed.
 
 ### Local only and instructions
 
 - [ ] `git check-ignore -q .codebase-memory/graph.db.zst` exits 0 in the main
       checkouts of skills, infinito-nexus-core, gui, package-manager and
       quality.
-- [ ] `kvb-agent-optimize/SKILL.md` step 2 says `make install` turns the
+- [x] `kvb-agent-optimize/SKILL.md` step 2 says `make install` turns the
       daemon `auto_index` off and the hook indexes every git root, the
       session root included (decision 3, amended 2026-11-14):
       `` grep -Fc -e '`auto_index` off' -e 'the session root included' skills/kvb-agent-optimize/SKILL.md ``
       prints 2.
-- [ ] `agents.py` reports `auto_index` from inside the agent sandbox by
+- [x] `agents.py` reports `auto_index` from inside the agent sandbox by
       opening `_config.db` read-only.
-- [ ] `AGENTS.md` of skills still sends code questions to the graph first and
+- [x] `AGENTS.md` of skills still sends code questions to the graph first and
       to grep after.
 
 ### Tests
 
 - **Unit**
-  - [ ] `test_hook_resolves_git_root`: a path in a subfolder, in a linked
+  - [x] `test_hook_resolves_git_root`: a path in a subfolder, in a linked
         worktree and in a submodule each resolves to its own root.
-  - [ ] `test_hook_indexes_once_per_root`: two tool calls on one unindexed
+  - [x] `test_hook_indexes_once_per_root`: two tool calls on one unindexed
         root start one helper.
-  - [ ] `test_hook_skips_indexed_root` and `test_hook_skips_non_git`: an
+  - [x] `test_hook_skips_indexed_root` and `test_hook_skips_non_git`: an
         indexed root and a path outside git start nothing.
-  - [ ] `test_notice_once_per_session` and `test_notice_silent_with_daemon`.
-  - [ ] `test_auto_index_read_only`: `agents.py` reads `auto_index` from a
+  - [x] `test_notice_once_per_session` and `test_notice_silent_with_daemon`.
+  - [x] `test_auto_index_read_only`: `agents.py` reads `auto_index` from a
         read-only `_config.db` fixture.
   - [ ] `test_gc_lists_orphan_graphs` (package-manager): a graph of a missing
         root and one of a non-git root are listed, a live root's is not.
 - **Integration**
-  - [ ] `test_code_graph_fresh_clone`: the real binary, a temporary clone under
+  - [x] `test_code_graph_fresh_clone`: the real binary, a temporary clone under
         the real cache root (upstream refuses a different `CBM_CACHE_DIR`
         while the live daemon runs): the first MCP session indexes, the second
         reuses; the test deletes its project afterwards.

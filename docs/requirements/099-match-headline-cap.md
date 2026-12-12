@@ -41,22 +41,22 @@ flowchart TD
 
 ### Cap
 
-- [ ] A command card whose command has 900 characters carries a `title` of
+- [x] A command card whose command has 900 characters carries a `title` of
       at most 120 characters ending in "…" and its full `command`.
-- [ ] A title of 120 characters or fewer stays unchanged.
-- [ ] A word longer than the limit is cut inside the word.
-- [ ] The card hash of a long command is the same as before the cap.
+- [x] A title of 120 characters or fewer stays unchanged.
+- [x] A word longer than the limit is cut inside the word.
+- [x] The card hash of a long command is the same as before the cap.
 
 ### Page
 
-- [ ] The headline of a cut card has a tooltip with the full title.
+- [x] The headline of a cut card has a tooltip with the full title.
 
 ### Tests
 
 - Unit:
-  - [ ] `headline()` on short, long, single-word and exact-limit titles.
+  - [x] `headline()` on short, long, single-word and exact-limit titles.
 - Integration:
-  - [ ] A command card from the hub's Match view carries the cut title and
+  - [x] A command card from the hub's Match view carries the cut title and
         the full command.
 - E2E:
   - n/a: the existing Match E2E specs render the cut title; no new spec.

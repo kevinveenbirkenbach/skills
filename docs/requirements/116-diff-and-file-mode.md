@@ -52,23 +52,23 @@ flowchart TD
 
 ### File
 
-- [ ] Every file of a Match card and a task popup shows `Diff` active and
+- [x] Every file of a Match card and a task popup shows `Diff` active and
       `File` beside it.
-- [ ] File shows the whole new version; the Old and New switch swaps to
+- [x] File shows the whole new version; the Old and New switch swaps to
       the old one.
 
 ### Rendering
 
-- [ ] A `.py` file shows highlighted tokens as CSS classes, no inline
+- [x] A `.py` file shows highlighted tokens as CSS classes, no inline
       styles.
-- [ ] A `.md` file shows rendered headings, raw HTML stays text, and a
+- [x] A `.md` file shows rendered headings, raw HTML stays text, and a
       Mermaid block becomes an SVG diagram.
-- [ ] An `.html` file holding a `<script>` renders in a sandboxed iframe
+- [x] An `.html` file holding a `<script>` renders in a sandboxed iframe
       without running it, its CSS applied, no network request leaving it.
 
 ### Speed
 
-- [ ] No renderer loads before the first File click; Mermaid loads only
+- [x] No renderer loads before the first File click; Mermaid loads only
       for a file with a diagram.
 
 ### Tests
@@ -76,8 +76,8 @@ flowchart TD
 - Unit:
   - [x] Highlighting and Markdown rendering with raw HTML off (Python).
 - Integration:
-  - [ ] The file endpoint returns the old and the new version of a staged
+  - [x] The file endpoint returns the old and the new version of a staged
         and of a committed file.
 - E2E:
-  - [ ] A Match spec switches a `.py`, a `.md` with Mermaid and an `.html`
+  - [x] A Match spec switches a `.py`, a `.md` with Mermaid and an `.html`
         with a script to File and checks the rendering and the lazy load.

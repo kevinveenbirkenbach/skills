@@ -68,43 +68,43 @@ flowchart TD
 
 ### Client
 
-- [ ] On a file holding `tokens = {"chart": "tokens"}` and an unrelated line,
+- [x] On a file holding `tokens = {"chart": "tokens"}` and an unrelated line,
       `tree_diff` and `bound_diff` give a patch where only the match reads
       `••••`, note `masked`, and the unrelated line is unchanged.
-- [ ] A PEM block masks every line from BEGIN to END; without loadable rules
+- [x] A PEM block masks every line from BEGIN to END; without loadable rules
       every text file keeps the note `content withheld` and an empty patch.
-- [ ] The request carries the full patches of the masked or withheld files
+- [x] The request carries the full patches of the masked or withheld files
       apart from `diff`; `diff` itself never holds a masked span in clear.
 
 ### Hub
 
-- [ ] The sealed file exists with mode 0600 next to the item, is absent from
+- [x] The sealed file exists with mode 0600 next to the item, is absent from
       `/api/diffs/<kind>/<id>`, the snapshot and the stream, and is deleted
       after the grant, the denial or the expiry.
-- [ ] `POST /api/diffs/<kind>/<id>/reveal` answers the patches only for a
+- [x] `POST /api/diffs/<kind>/<id>/reveal` answers the patches only for a
       pinned passkey's unexpired, unreplayed signature over `reveal`, kind,
       id and exactly the requested paths; a wrong path, a replay, a missing
       proof or a decided item answers 4xx without content.
-- [ ] Every reveal adds one approval event with kind, id and paths and no
+- [x] Every reveal adds one approval event with kind, id and paths and no
       patch text.
 
 ### Page
 
-- [ ] A masked file shows its patch with the `••••` spans and an eye button;
+- [x] A masked file shows its patch with the `••••` spans and an eye button;
       an item with 2 or more masked files shows one reveal button; after the
       passkey the clear patch replaces the masked one.
-- [ ] Revealed text is never written to `localStorage` or the view store and
+- [x] Revealed text is never written to `localStorage` or the view store and
       is gone once the item leaves Waits on Operator.
 
 ### Tests
 
-- [ ] Unit: span masking (rule match, armour block, no rules), sealing apart
+- [x] Unit: span masking (rule match, armour block, no rules), sealing apart
       from `diff`, sealed file mode and deletion per decision path, reveal
       signature (per file, per item, wrong path, replay, decided item), audit
       event without content.
-- [ ] Integration: `approval.py` and the permission hook send masked `diff`
+- [x] Integration: `approval.py` and the permission hook send masked `diff`
       plus the sealed patches to a test hub; a signed reveal returns the
       clear patch.
-- [ ] E2E: Chromium and Firefox at 1920, 1366 and 390: the masked file with
+- [x] E2E: Chromium and Firefox at 1920, 1366 and 390: the masked file with
       its eye button, the per-item reveal, the clear patch after the virtual
       passkey, no CSP violation; screenshots for the checkpoint.

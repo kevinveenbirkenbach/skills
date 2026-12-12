@@ -67,13 +67,13 @@ flowchart TD
 
 ### Page
 
-- [ ] Under each message one avatar per reader, an acknowledged badge on
+- [x] Under each message one avatar per reader, an acknowledged badge on
       readers with a receipt, name and read time in the avatar's title.
-- [ ] More than 8 readers collapse into "+N" with the full list on hover.
-- [ ] The e2e count of entries with the class pill "Read" is 0 in the
+- [x] More than 8 readers collapse into "+N" with the full list on hover.
+- [x] The e2e count of entries with the class pill "Read" is 0 in the
       Stream, the radio log and an agent page.
-- [ ] The message header shows the sender name exactly once.
-- [ ] Avatars appear on the next poll after a mark advances, without a
+- [x] The message header shows the sender name exactly once.
+- [x] Avatars appear on the next poll after a mark advances, without a
       reload.
 
 ### Tests
@@ -83,6 +83,6 @@ flowchart TD
 - [x] Integration: the hub state endpoint over a council fixture (posts,
       calls, broadcasts, receipts, seen marks) returns readers and acks and
       no receipt rows.
-- [ ] E2E: Chromium and Firefox at 1920, 1366 and 390: a call with two
+- [x] E2E: Chromium and Firefox at 1920, 1366 and 390: a call with two
       readers and one receipt shows two avatars, one with the badge, no
       "Read" entry and the sender once; screenshots for the checkpoint.

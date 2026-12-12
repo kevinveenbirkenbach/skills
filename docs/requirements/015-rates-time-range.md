@@ -70,40 +70,43 @@ flowchart TD
 
 ### Data
 
-- [ ] `/api/rates?from=<s>&to=<s>` returns per unit and metric the window's
+- [x] `/api/rates?from=<s>&to=<s>` returns per unit and metric the window's
       sum converted to the unit, or the gauge's average; `all` holds the sum.
-- [ ] A 7-day window holding 7,000,000 tokens gives `day` 1,000,000, `week`
+- [x] A 7-day window holding 7,000,000 tokens gives `day` 1,000,000, `week`
       7,000,000 and `all` 7,000,000.
-- [ ] A window starting before the first record of a kind divides by the
+- [x] A window starting before the first record of a kind divides by the
       covered seconds and returns `approx: true` with `covered` seconds.
-- [ ] A gauge without a sample in the window returns null.
-- [ ] `rates.metrics` accepts 2 to 9 distinct metrics; 1 or a duplicate is
+- [x] A gauge without a sample in the window returns null.
+- [x] `rates.metrics` accepts 2 to 9 distinct metrics; 1 or a duplicate is
       refused with a 400.
 
 ### Panel
 
-- [ ] The header holds no time range menu and no rate period select; the
+- [x] The header holds no time range menu and no rate period select; the
       Live line and the chip stay.
-- [ ] The panel shows the presets, the two-thumb slider, Replay, Live, the
-      From and To inputs, the unit picker and the table.
-- [ ] Dragging From to 9 days ago and To to 2 days ago reloads the stream,
+- [ ] ~~The panel shows the presets, the two-thumb slider, Replay, Live, the
+      From and To inputs, the unit picker and the table.~~ superseded by 220
+      (operator pick 2026-12-09)
+- [x] Dragging From to 9 days ago and To to 2 days ago reloads the stream,
       the charts and the rates for that window, and the label names both
       ends.
-- [ ] Each preset sets both thumbs with the end at now.
-- [ ] ArrowLeft and ArrowRight move the focused thumb one step; From never
+- [x] Each preset sets both thumbs with the end at now.
+- [x] ArrowLeft and ArrowRight move the focused thumb one step; From never
       passes To.
-- [ ] Replay slides the window to now and ends live; a click pauses it.
-- [ ] With 7 d and unit d the chip's tokens equal the table's `d` cell and
-      the window's token sum divided by 7.
-- [ ] With 9 metrics chosen the chip shows every one at 1920 and `+n` at
-      390, and the header never grows wider than the viewport.
-- [ ] Unit and metrics survive a reload; the window returns to 24 h live.
+- [x] Replay slides the window to now and ends live; a click pauses it.
+- [ ] ~~With 7 d and unit d the chip's tokens equal the table's `d` cell and
+      the window's token sum divided by 7.~~ superseded by 220 (operator pick
+      2026-12-09)
+- [ ] ~~With 9 metrics chosen the chip shows every one at 1920 and `+n` at
+      390, and the header never grows wider than the viewport.~~ superseded
+      by 220 (operator pick 2026-12-09)
+- [x] Unit and metrics survive a reload; the window returns to 24 h live.
 
 ### Tests
 
-- [ ] Unit: window sums per unit, the covered part and approx, gauge
+- [x] Unit: window sums per unit, the covered part and approx, gauge
       averages over the window, the settings round trip with 2 and 9 metrics.
-- [ ] Integration: the hub serves `/api/rates?from&to` from fixture files.
-- [ ] E2E: Chromium and Firefox at 1920, 1366 and 390: header without the
+- [x] Integration: the hub serves `/api/rates?from&to` from fixture files.
+- [x] E2E: Chromium and Firefox at 1920, 1366 and 390: header without the
       old controls, slider by mouse and keys, presets, replay to live, unit
       change, the 9-metric chip; screenshots for the checkpoint.

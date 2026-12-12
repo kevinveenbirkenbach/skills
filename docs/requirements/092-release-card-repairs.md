@@ -33,6 +33,13 @@ blocks the whole release.
 5. **Back to the stack goes last** (operator): Back to the stack puts the
    card behind the release card, as the last card of the deck, instead of
    opening it at once.
+6. **Reached means shown** (operator, 2026-12-03): new cards queue before
+   the release card until it is reached; once it is the card the operator
+   sees in front, no new card appears before it, also while cards the Show
+   filter hides still precede it in the deck order. Skipping the release
+   card to the back lets new cards queue before it again. Cause: 040's rule
+   read "reached" from the deck order, where hidden undecided cards ahead of
+   the release card made a visible release card count as not reached.
 
 ## Approach
 
@@ -59,31 +66,40 @@ flowchart TD
 
 ### Check and refusal
 
-- [ ] A release card holding an accepted, now expired Ask shows that row red
+- [x] A release card holding an accepted, now expired Ask shows that row red
       with its expiry time and greys Release with the reason as tooltip.
-- [ ] A 409 from `/api/inbox/approve` shows a toast naming the card's title
+- [x] A 409 from `/api/inbox/approve` shows a toast naming the card's title
       and status, and the row turns red.
 
 ### Cancel
 
-- [ ] Cancel is enabled only while a row is unreleasable; a click removes
+- [x] Cancel is enabled only while a row is unreleasable; a click removes
       those rows and their cards, and Release is enabled for the rest.
 
 ### Verdict menu
 
-- [ ] A click on a verdict pill opens the menu; picking another option of a
+- [x] A click on a verdict pill opens the menu; picking another option of a
       decision changes the row's label; Accept on an expired card is greyed
       with its reason.
 
 ### Back to the stack
 
-- [ ] After Back to the stack the release card stays in front, and the
+- [x] After Back to the stack the release card stays in front, and the
       card is the last id of the deck order, after the release card.
+
+### New cards and a reached release card
+
+- [x] A card arriving while the release card is shown in front queues
+      behind it, also with a hidden card before it in the deck order
+      (`test_a_visible_release_card_keeps_new_cards_behind_it_even_after_a_hidden_card`).
+- [x] Before the release card is reached, and again after it was skipped,
+      new cards queue before it (`test_until_the_release_card_is_reached_new_cards_queue_before_it`,
+      `test_a_skipped_release_card_takes_new_cards_before_it_again`).
 
 ### Tests
 
 - Unit:
-  - [ ] Row check reasons and the order after Back to the stack (node).
+  - [x] Row check reasons and the order after Back to the stack (node).
 - Integration:
   - n/a: no server change; the hub's 409 stays the backstop.
 - E2E:

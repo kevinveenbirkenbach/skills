@@ -63,13 +63,13 @@ flowchart TD
 
 ### Output diet
 
-- [ ] `radio.py show --all --since 7d` prints the summary form by default and
+- [x] `radio.py show --all --since 7d` prints the summary form by default and
       no `read by` receipt rows; `--full` restores every row.
-- [ ] One injected hook block holds at most 5 rows of at most 200 characters
+- [x] One injected hook block holds at most 5 rows of at most 200 characters
       per channel, then one `+N more` line.
 - [ ] `make test` prints no per-test line on success and every failure in
       full.
-- [ ] `rasci.py show` ends with one `gaps: <n> (show --gaps)` line instead
+- [x] `rasci.py show` ends with one `gaps: <n> (show --gaps)` line instead
       of every gap; `--gaps` lists them one per line. The table format stays,
       because the gaps line was larger than the 30 rows it followed.
 
@@ -78,12 +78,12 @@ flowchart TD
 - [ ] `hooks.py pre-bash` on a `git status` event takes at least 40 % less
       median wall time than before (`overhead.py`), and every refusal case of
       `tests/test_hooks.py` still refuses.
-- [ ] Prompt reminders whose schedule row is off exit without starting a
+- [x] Prompt reminders whose schedule row is off exit without starting a
       Python process.
 
 ### Hub speed
 
-- [ ] `names.json` drops the repeats of a name flip-flop: a fixture with 30k
+- [x] `names.json` drops the repeats of a name flip-flop: a fixture with 30k
       flip-flop entries shrinks below 60 entries, and the match cards'
       `born_of`, the renames, aliases, holders and current names stay
       identical (`test_hub_names`). Keeping only the newest entry per session
@@ -93,33 +93,33 @@ flowchart TD
       Reusing the whole build while file mtimes hold was rejected: the
       council files change every few seconds and the build depends on the
       clock.
-- [ ] `rasci.py` moves tasks `done` or `stopped` for more than 7 days to
+- [x] `rasci.py` moves tasks `done` or `stopped` for more than 7 days to
       `rasci-archive.json`; `get`, `show --all`, `artifacts` and `tools`
       still list them, and a command naming one brings it back.
 
 ### Context diet
 
-- [ ] The seven commit-chain SKILL.md files total at most 1,200 words, with
+- [x] The seven commit-chain SKILL.md files total at most 1,200 words, with
       names and descriptions' triggers unchanged.
-- [ ] No skill description exceeds 25 words; `test_lock` budgets pass.
-- [ ] `.ignore` and `.rgignore` exclude `.worktrees/`, `.state/`, `.agents/`,
+- [x] No skill description exceeds 25 words; `test_lock` budgets pass.
+- [x] `.ignore` and `.rgignore` exclude `.worktrees/`, `.state/`, `.agents/`,
       `.claude/` and `.continue/`.
-- [ ] `test_queue_hung` patches its hang window to at most 0.2 s.
+- [x] `test_queue_hung` patches its hang window to at most 0.2 s.
 
 ### Bench
 
-- [ ] `kvb-check-efficiency/scripts/overhead.py` prints one line per case
+- [x] `kvb-check-efficiency/scripts/overhead.py` prints one line per case
       (median ms, output bytes) for the hook, radio and register cases;
       kvb-skill-silence, kvb-code-tune and kvb-optimize name it.
 
 ### Tests
 
 - Unit:
-  - [ ] The changed scripts' existing test modules plus new cases for the
+  - [x] The changed scripts' existing test modules plus new cases for the
         summary default, the injection cap, the names compaction and the
         archive.
 - Integration:
-  - [ ] `tests/test_hooks.py` dispatch cases unchanged in outcome.
+  - [x] `tests/test_hooks.py` dispatch cases unchanged in outcome.
 - E2E:
-  - [ ] The hub match and state pages render the same cards after the
+  - [x] The hub match and state pages render the same cards after the
         names compaction (existing `tests/e2e` match spec).

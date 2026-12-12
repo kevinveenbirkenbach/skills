@@ -28,6 +28,10 @@ need.
    on hover and press, a round hit area of at least 32 px and a visible
    focus ring on keyboard focus; the tooltip stays. Rejected: only dropping
    the border.
+6. **× on anchored bubbles too** (operator 2026-12-03, replaces the close
+   part of decision 1): a bubble anchored to an avatar shows the same
+   borderless × in its top right corner, with the same skip; it still shows
+   no avatar and no name.
 
 ## Approach
 
@@ -52,31 +56,33 @@ flowchart TD
 
 ### Avatar
 
-- [ ] A bubble in `.bubble-bar` shows the speaker's `.avatar[data-face]`
-      left of the name.
-- [ ] A bubble anchored to an avatar shows no avatar and no close button.
-- [ ] The avatar inside a bubble is never used as an anchor for a bubble.
+- [ ] ~~A bubble in `.bubble-bar` shows the speaker's `.avatar[data-face]`
+      left of the name.~~ superseded by 229 (operator pick 2026-12-09)
+- [x] A bubble anchored to an avatar shows no avatar, but the close button (decision 6).
+- [ ] ~~The avatar inside a bubble is never used as an anchor for a bubble.~~
+      superseded by 229 (operator pick 2026-12-09)
 
 ### Close
 
-- [ ] Every docked bubble has a `button` with an accessible name and a
+- [x] Every docked bubble has a `button` with an accessible name and a
       tooltip; it takes clicks although the bubble layer ignores the pointer.
-- [ ] A click on × of the message being read aloud stops its audio, and the
+- [x] A click on × of the message being read aloud stops its audio, and the
       next pending message starts.
-- [ ] A click on × of a silent bubble removes it through `vanish()`, and it
+- [x] A click on × of a silent bubble removes it through `vanish()`, and it
       does not come back on the next poll.
-- [ ] A click on × of a queued message removes it from the queue.
-- [ ] `.bubble-skip` has a computed border width of 0 at rest, a round
+- [x] A click on × of a queued message removes it from the queue.
+- [x] `.bubble-skip` has a computed border width of 0 at rest, a round
       hit area of at least 32 px, a halo on `:hover` and an outline on
       `:focus-visible`.
 
 ### Tests
 
 - Unit:
-  - [ ] The skip of the current, a queued and a silent item (node).
+  - [x] The skip of the current, a queued and a silent item (node).
 - Integration:
   - n/a: no server change.
 - E2E:
-  - [ ] `tests/e2e/test_bubble_dock_e2e.py`: a docked bubble shows avatar
+  - [ ] ~~`tests/e2e/test_bubble_dock_e2e.py`: a docked bubble shows avatar
         and ×, an anchored one neither, × removes the silent bubble, the ×
-        has no border and a hit area of at least 32 px.
+        has no border and a hit area of at least 32 px.~~ superseded by 229
+        (operator pick 2026-12-09)

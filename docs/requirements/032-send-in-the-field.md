@@ -46,24 +46,24 @@ flowchart TD
 
 ### Frame
 
-- [ ] A DOM scan finds, in every form that holds a one-line mic field and a
+- [x] A DOM scan finds, in every form that holds a one-line mic field and a
       submit button, the field, the mic and the submit button as the
       frame's children in this order.
-- [ ] The mic and Send segments span the frame's inner height (within 1 px),
+- [x] The mic and Send segments span the frame's inner height (within 1 px),
       and a 1 px divider sits before each of them.
-- [ ] The Send segment draws no border or radius of its own; the frame's
+- [x] The Send segment draws no border or radius of its own; the frame's
       right corners round it.
 
 ### Behaviour
 
-- [ ] Enter in the field and a click on Send submit the same answer as
+- [x] Enter in the field and a click on Send submit the same answer as
       before (choice "Other" answer reaches its agent once).
-- [ ] A redraw of the stream keeps the typed text, focus and caret (026).
+- [x] A redraw of the stream keeps the typed text, focus and caret (026).
 
 ### Tests
 
-- [ ] Unit: the helper moves the submit button behind the mic and keeps a
+- [x] Unit: the helper moves the submit button behind the mic and keeps a
       single copy across repeated sweeps.
-- [ ] Integration: n/a: no server change.
-- [ ] E2E: the "Other" field of a decision in the stream at 1366 and 390:
+- [x] Integration: n/a: no server change.
+- [x] E2E: the "Other" field of a decision in the stream at 1366 and 390:
       order and geometry probes; screenshots.

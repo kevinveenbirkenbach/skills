@@ -50,26 +50,26 @@ flowchart TD
 
 ### Header and empty state
 
-- [ ] The Match page header holds no hourglass icon; the undo countdown
+- [x] The Match page header holds no hourglass icon; the undo countdown
       dialog after a release shows one in its bottom-right corner.
 
 ### Card height and buttons
 
-- [ ] In the widget at 390 x 900 and on the page at 1366, a short and a long
+- [x] In the widget at 390 x 900 and on the page at 1366, a short and a long
       card have the same height; the long one scrolls inside.
-- [ ] The Reject and Accept buttons' bounding boxes are identical (within
+- [x] The Reject and Accept buttons' bounding boxes are identical (within
       1 px) for a short and a long card.
-- [ ] The empty deck shows hourglass and text with no border, their centre
+- [x] The empty deck shows hourglass and text with no border, their centre
       within 4 px of the deck container's centre on both axes.
 
 ### Release card
 
-- [ ] The release card holds no button labelled "Release N decision(s)".
-- [ ] Its action row shows Release (bottom right), Skip and the Cancel of
+- [x] The release card holds no button labelled "Release N decision(s)".
+- [x] Its action row shows Release (bottom right), Skip and the Cancel of
       092 on the left.
-- [ ] Swipe right, D and → release; swipe left, A and ← skip to the next
-      card; S undoes.
-- [ ] With a held risk card Release is disabled and its tooltip names the
+- [ ] ~~Swipe right, D and → release; swipe left, A and ← skip to the next
+      card; S undoes.~~ superseded by 106 and 244 (operator pick 2026-12-09)
+- [x] With a held risk card Release is disabled and its tooltip names the
       held card.
 
 ### Tests
@@ -79,7 +79,7 @@ flowchart TD
 - Integration:
   - n/a: no server change.
 - E2E:
-  - [ ] `tests/e2e/test_match_release_card_e2e.py`: action row, greyed
+  - [x] `tests/e2e/test_match_release_card_e2e.py`: action row, greyed
         Cancel, keys and swipe, held state.
-  - [ ] `tests/e2e/test_match_empty_state_e2e.py`: no header hourglass,
+  - [x] `tests/e2e/test_match_empty_state_e2e.py`: no header hourglass,
         centred bare empty state at 1920, 1366 and 390.

@@ -66,12 +66,12 @@ flowchart TD
 
 ### Coach repository
 
-- [ ] The repository holds `skills/kvb-coach`, `skills/kvb-coach-on`,
+- [x] The repository holds `skills/kvb-coach`, `skills/kvb-coach-on`,
       `skills/kvb-coach-off`, `skills/kvb-coach-meditation`, `tests/`, a
       README, the licence of the skills repository and a `make test` target.
-- [ ] `coach.py schedule on` and `schedule off` write only the `coach` row
+- [x] `coach.py schedule on` and `schedule off` write only the `coach` row
       of `schedules.json` and keep every other row byte for byte.
-- [ ] `reminder.sh` prints nothing while the row is off or the file is
+- [x] `reminder.sh` prints nothing while the row is off or the file is
       missing.
 
 ### Skills repository
@@ -79,18 +79,18 @@ flowchart TD
 - [ ] `skills-lock.json` lists the four coach skills with `source`
       `kevinveenbirkenbach/coach` and one commit; `make install` installs
       them into `~/.claude/skills`.
-- [ ] `git grep -n kvb-coach` in skills finds only the lock, the installer's
+- [x] `git grep -n kvb-coach` in skills finds only the lock, the installer's
       reminder list, the README pointer to the coach repository, the
       `coach` row's hook path in `schedules.py` (057), the tests of those and
       the CHANGELOG history. Amended during implementation (2026-11-25): the
       first draft forgot the 057 row and the history.
-- [ ] `skills/kvb-coach*`, `tests/test_coach.py` and `tests/test_meditation.py`
+- [x] `skills/kvb-coach*`, `tests/test_coach.py` and `tests/test_meditation.py`
       are gone.
 
 ### Tests
 
-- [ ] Unit (coach repository): `test_coach.py` and `test_meditation.py`
+- [x] Unit (coach repository): `test_coach.py` and `test_meditation.py`
       moved; a test for `schedule on` and `off` and for the silent reminder.
-- [ ] Integration: skills `test_install.py` checks the lock entries and the
+- [x] Integration: skills `test_install.py` checks the lock entries and the
       registered reminder.
-- [ ] E2E: n/a: no page change beyond the Schedules row of 057.
+- [x] E2E: n/a: no page change beyond the Schedules row of 057.

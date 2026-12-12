@@ -49,18 +49,20 @@ flowchart TD
 
 ### Card
 
-- [ ] With all decidable cards decided, `.match-deck .match-card.front` is
+- [x] With all decidable cards decided, `.match-deck .match-card.front` is
       the release card and contains `.match-release`.
-- [ ] Swiping the release card right or the right arrow runs the same
-      release as the button: exactly one submit with every decision.
-- [ ] Swiping it left or the left arrow shows the open stack again.
-- [ ] A card arriving while the release card is front lies in
+- [x] Swiping the release card right or D (the right arrow moved to D in
+      106) runs the same release as the button: the same submits with
+      every decision (a risk-accepted red gate signs on its own first,
+      046).
+- [x] Swiping it left (A since 106) shows the open stack again.
+- [x] A card arriving while the release card is front lies in
       `.match-layer`; the release card stays front.
-- [ ] A stale or blocked open card does not prevent the release card and
+- [x] A stale or blocked open card does not prevent the release card and
       lies behind it as a layer.
 
 ### Tests
 
-- [ ] Unit: n/a: page JS.
-- [ ] Integration: n/a: no server change.
-- [ ] E2E: the five checks above at 1920 and 390; screenshots.
+- [x] Unit: n/a: page JS.
+- [x] Integration: n/a: no server change.
+- [x] E2E: the five checks above at 1920 and 390; screenshots.

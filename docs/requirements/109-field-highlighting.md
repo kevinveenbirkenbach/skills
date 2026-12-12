@@ -54,15 +54,15 @@ flowchart TD
 
 ### Marks
 
-- [ ] Each row of the table in decision 2 renders its mark class on a
+- [x] Each row of the table in decision 2 renders its mark class on a
       fixture token, colour and line style both.
-- [ ] A renamed skill's tooltip names its successor.
-- [ ] The marks follow the text while typing, scrolling and resizing the
+- [x] A renamed skill's tooltip names its successor.
+- [x] The marks follow the text while typing, scrolling and resizing the
       field.
 
 ### Field
 
-- [ ] Microphone input, attachments and undo work in a highlighted field
+- [x] Microphone input, attachments and undo work in a highlighted field
       as before.
 
 ### Tests
@@ -72,4 +72,4 @@ flowchart TD
 - Integration:
   - n/a: the states come from existing endpoints.
 - E2E:
-  - [ ] A spec types one token per state and checks the mark classes.
+  - [x] A spec types one token per state and checks the mark classes.

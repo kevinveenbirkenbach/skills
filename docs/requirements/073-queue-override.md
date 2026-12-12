@@ -47,26 +47,26 @@ flowchart TD
 
 ### Queue
 
-- [ ] An overridden queued entry is granted on the next pass although the
+- [x] An overridden queued entry is granted on the next pass although the
       budget would hold it.
-- [ ] With CPU busy at or above `load_limits.cpu_percent` it still waits,
+- [x] With CPU busy at or above `load_limits.cpu_percent` it still waits,
       and its reason names the live guard.
-- [ ] `queue.py override` of an unknown or running id exits 2 and changes
+- [x] `queue.py override` of an unknown or running id exits 2 and changes
       nothing.
-- [ ] The job's history row carries `override: true`.
+- [x] The job's history row carries `override: true`.
 
 ### Hub
 
-- [ ] "Start now" signs once; the card shows the job granted within one
+- [x] "Start now" signs once; the card shows the job granted within one
       poll.
 
 ### Tests
 
 - Unit:
-  - [ ] The grant pass with and without override, and the live guard.
+  - [x] The grant pass with and without override, and the live guard.
 - Integration:
-  - [ ] The signed override job through the HTTP handler and the runner's
+  - [x] The signed override job through the HTTP handler and the runner's
         argv.
 - E2E:
-  - [ ] `tests/e2e/test_queue_override_e2e.py`: "Start now" on a waiting
+  - [x] `tests/e2e/test_queue_override_e2e.py`: "Start now" on a waiting
         fixture job, screenshots at 1920, 1366 and 390.

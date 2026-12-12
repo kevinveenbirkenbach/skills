@@ -51,37 +51,37 @@ flowchart TD
 
 ### Parsing
 
-- [ ] `gh pr merge 108 --repo infinito-nexus/gui --disable-auto` yields
+- [x] `gh pr merge 108 --repo infinito-nexus/gui --disable-auto` yields
       `infinito-nexus/gui#108`.
-- [ ] `gh pr view 7 -R a/b`, `https://github.com/a/b/pull/7` and `a/b#7`
+- [x] `gh pr view 7 -R a/b`, `https://github.com/a/b/pull/7` and `a/b#7`
       each yield `a/b#7`; all three together yield one chip.
-- [ ] `gh pr merge 108` with directory
+- [x] `gh pr merge 108` with directory
       `/home/x/Repositories/github.com/infinito-nexus/gui` yields
       `infinito-nexus/gui#108`; with directory `/tmp/x` it yields none.
-- [ ] `https://evil.example/a/b/pull/7`, `a/b#0`, `a/b#12345678` and an owner
+- [x] `https://evil.example/a/b/pull/7`, `a/b#0`, `a/b#12345678` and an owner
       with a space yield none.
-- [ ] Five distinct references yield three chips.
+- [x] Five distinct references yield three chips.
 
 ### Card
 
-- [ ] A command card naming a PR shows one `a.match-pr-link` per PR in the
+- [x] A command card naming a PR shows one `a.match-pr-link` per PR in the
       pill row, `target="_blank"`, `rel="noopener noreferrer"`, with an
       accessible name.
-- [ ] A GitHub PR card shows no `a.match-pr-link`.
-- [ ] The focus-mode head of an agent card shows the same chips; a GitHub
+- [x] A GitHub PR card shows no `a.match-pr-link`.
+- [x] The focus-mode head of an agent card shows the same chips; a GitHub
       card's focus head shows none.
-- [ ] `http://github.com/a/b/pull/7` and `http://www.github.com/a/b/pull/7`
+- [x] `http://github.com/a/b/pull/7` and `http://www.github.com/a/b/pull/7`
       each yield `a/b#7`.
 
 ### Tests
 
 - Unit:
-  - [ ] Parser cases above, run in node.
-  - [ ] The chip renders inside the card head with its href and rel.
+  - [x] Parser cases above, run in node.
+  - [x] The chip renders inside the card head with its href and rel.
 - Integration:
   - n/a: no server change; the hub serves command, reason and directory
     already.
 - E2E:
-  - [ ] A Match spec shows the chip on a seeded `gh pr merge` command card
+  - [x] A Match spec shows the chip on a seeded `gh pr merge` command card
         at 1920, 1366 and 390 without horizontal overflow, and its href is
         the PR URL.
