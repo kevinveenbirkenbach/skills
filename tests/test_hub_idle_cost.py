@@ -106,12 +106,21 @@ class TestBuildMemos(unittest.TestCase):
                 self.assertEqual(sorts.call_count, 2)
 
     def test_an_output_is_masked_once_however_often_a_build_shows_it(self):
-        jobs.shown_output.cache_clear()
+        jobs.SHOWN.clear()
         output = "token=abc123 " + "x" * 5000
         with mock.patch.object(jobs, "masked", wraps=jobs.masked) as masks:
             self.assertEqual(jobs.shown_output(output), jobs.shown_output(output))
         self.assertEqual(masks.call_count, 1)
         self.assertNotIn("abc123", jobs.shown_output(output))
+
+    def test_a_growing_output_keeps_only_its_shown_tails_never_the_whole_texts(self):
+        jobs.SHOWN.clear()
+        output = ""
+        for _ in range(50):
+            output += "line of a running job\n" * 2000
+            jobs.shown_output(output)
+        self.assertEqual(len(jobs.SHOWN), 50)
+        self.assertLessEqual(sum(len(key) + len(value) for key, value in jobs.SHOWN.items()), 50 * (16 + jobs.OUTPUT_LIMIT))
 
     def test_the_same_history_list_is_grouped_once(self):
         rows = [{"id": "test-1-1", "start": 100.0}, {"id": "test-1-2", "start": 200.0}]

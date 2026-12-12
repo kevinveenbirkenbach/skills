@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import collections
 import functools
+import hashlib
+import threading
 import time
 from collections.abc import Callable
 
@@ -144,15 +147,32 @@ def argv_items(raw: object, item_of: Callable[[object], dict], noun: str) -> lis
     return signed
 
 
-@functools.lru_cache(maxsize=SHOWN_KEPT)
+SHOWN: collections.OrderedDict[bytes, str] = collections.OrderedDict()
+SHOWN_LOCK = threading.Lock()
+
+
 def shown_output(output: str) -> str:
     """Returns:
         The output a page gets of a job: its last OUTPUT_LIMIT characters
         after assisting.masked() replaced every credential-shaped part, so
         no console, list or live log (requirement 280) shows one; masked
-        once per output text, which every state build shows again.
+        once per output text, which every state build shows again. SHOWN
+        keeps the last SHOWN_KEPT results by a digest of their output, never
+        the output itself: a running job's output grows on every poll, and
+        a cache keyed by the whole text held each of those copies.
     """
-    return masked(output)[-OUTPUT_LIMIT:]
+    key = hashlib.blake2b(output.encode("utf-8", "surrogatepass"), digest_size=16).digest()
+    with SHOWN_LOCK:
+        hit = SHOWN.get(key)
+        if hit is not None:
+            SHOWN.move_to_end(key)
+            return hit
+    shown = masked(output)[-OUTPUT_LIMIT:]
+    with SHOWN_LOCK:
+        SHOWN[key] = shown
+        while len(SHOWN) > SHOWN_KEPT:
+            SHOWN.popitem(last=False)
+    return shown
 
 
 def console_of(job: dict | None) -> dict | None:
