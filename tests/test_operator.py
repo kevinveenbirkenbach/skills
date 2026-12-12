@@ -376,6 +376,7 @@ class TestOperator(unittest.TestCase):
         )
 
     def test_a_prompting_command_or_cli_marks_the_row_terminal_and_a_plain_one_or_a_decision_does_not(self):
+        (self.bin / "ansible-playbook").symlink_to(shutil.which("true"))
         for slug, command in (("sudo", "sudo systemctl daemon-reload"), ("gpg", "gpg --sign x"), ("become", "ansible-playbook -K site.yml"), ("plain", "make install")):
             self._add(slug, self.base, command, "r", "manual")
         self.assertEqual(self._out("add", "script", "--dir", str(self.base), "--command", "bash /opt/x/run.sh", "--reason", "r", "--check", "manual", "--cli"), ["added operator/script"])

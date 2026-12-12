@@ -114,8 +114,18 @@ class TestOrchestratorMigration(unittest.TestCase):
         path.write_text(text, encoding="utf-8")
         path.chmod(mode)
 
-    def install(self) -> dict:
-        done = subprocess.run(["bash", str(SCRIPT), "install"], env=self.env, capture_output=True, text=True, timeout=120, check=False)
+    def private_repo(self) -> Path:
+        """Returns:
+            A copy of the folders orchestrator.sh reads, so a test may plant
+            files there while parallel workers install from the shared tree.
+        """
+        repo = self.root / "repo"
+        for part in ("orchestrator", "scripts", "skills"):
+            shutil.copytree(REPO_ROOT / part, repo / part, symlinks=True, ignore=shutil.ignore_patterns("__pycache__"))
+        return repo
+
+    def install(self, script: Path = SCRIPT) -> dict:
+        done = subprocess.run(["bash", str(script), "install"], env=self.env, capture_output=True, text=True, timeout=120, check=False)
         self.assertEqual(done.returncode, 0, done.stderr)
         return json.loads(self.state.read_text(encoding="utf-8"))
 
@@ -148,7 +158,8 @@ class TestOrchestratorMigration(unittest.TestCase):
 
         before = snapshot(self.home)
         second = self.install()
-        self.assertEqual(snapshot(self.home), before)
+        after = snapshot(self.home)
+        self.assertEqual({key: (before.get(key), after.get(key)) for key in before.keys() | after.keys() if before.get(key) != after.get(key)}, {})
         self.assertEqual({key: second[key] for key in ("images", "mcp", "enabled")}, {key: first[key] for key in ("images", "mcp", "enabled")})
         legacy_calls = [call for call in second["calls"][len(first["calls"]) :] if any(OLD in arg for arg in call)]
         self.assertEqual(legacy_calls, [["docker", "image", "inspect", f"{OLD}:local"], ["claude", "mcp", "get", OLD]])
@@ -289,14 +300,12 @@ class TestOrchestratorMigration(unittest.TestCase):
                 self.assertTrue({"Environment=PATH=/usr/bin:/bin", "Environment=PATH=/usr/local/bin:/usr/bin:/bin"} & set(unit.read_text(encoding="utf-8").splitlines()))
 
     def test_install_ships_no_bytecode_from_the_tree(self):
-        client = REPO_ROOT / "orchestrator" / "client"
-        if not (client / "__pycache__").exists():
-            (client / "__pycache__").mkdir()
-            self.addCleanup(shutil.rmtree, client / "__pycache__", True)
+        repo = self.private_repo()
+        client = repo / "orchestrator" / "client"
+        (client / "__pycache__").mkdir()
         for planted in (client / "__pycache__" / "planted.cpython-0.pyc", client / "planted.pyc", client / "planted.pyo"):
             planted.write_bytes(b"planted")
-            self.addCleanup(planted.unlink, True)
-        self.install()
+        self.install(repo / "scripts" / "orchestrator.sh")
         hub = self.home / ".local" / "share" / NEW
         self.assertEqual(sorted(path for path in hub.rglob("*") if path.name == "__pycache__" or path.suffix in (".pyc", ".pyo")), [])
         self.assertTrue((hub / "client" / "permission_hook.py").is_file())
@@ -304,16 +313,15 @@ class TestOrchestratorMigration(unittest.TestCase):
     def test_install_carries_legacy_py_as_a_file_and_every_other_link_as_a_link(self):
         secret = self.root / "outside-secret.txt"
         secret.write_text("outside secret\n", encoding="utf-8")
-        planted = REPO_ROOT / "orchestrator" / "client" / "planted_link_probe.py"
-        planted.symlink_to(secret)
-        self.addCleanup(planted.unlink, True)
-        self.install()
+        repo = self.private_repo()
+        (repo / "orchestrator" / "client" / "planted_link_probe.py").symlink_to(secret)
+        self.install(repo / "scripts" / "orchestrator.sh")
         hub = self.home / ".local" / "share" / NEW / "client"
         self.assertTrue((hub / "planted_link_probe.py").is_symlink())
         self.assertEqual(os.readlink(hub / "planted_link_probe.py"), str(secret))
         self.assertFalse((hub / "legacy.py").is_symlink())
         self.assertEqual((hub / "legacy.py").read_bytes(), (REPO_ROOT / "skills" / "kvb-skill-cleanup" / "scripts" / "legacy.py").read_bytes())
-        self.assertTrue((REPO_ROOT / "orchestrator" / "client" / "legacy.py").is_symlink())
+        self.assertTrue((repo / "orchestrator" / "client" / "legacy.py").is_symlink())
 
     def test_old_names_live_only_in_the_migration(self):
         done = subprocess.run(["git", "grep", "-niE", "kvb[-_]hub", "--", ".", ":!docs/requirements", f":!{Path(__file__).relative_to(REPO_ROOT)}"], cwd=REPO_ROOT, capture_output=True, text=True, check=False)

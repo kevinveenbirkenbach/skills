@@ -500,6 +500,10 @@ class TestHungHold(unittest.TestCase):
             "never_block": ["^make compose-down"],
         }), encoding="utf-8")
         (self.root / "rasci.json").write_text(json.dumps({"work/a": {"roles": {}, "status": "running"}}), encoding="utf-8")
+        sensor = self.base / "cool-sys" / "class" / "hwmon" / "hwmon0"
+        sensor.mkdir(parents=True)
+        (sensor / "name").write_text("coretemp\n", encoding="utf-8")
+        (sensor / "temp1_input").write_text("40000\n", encoding="utf-8")
         self.env = {
             "PATH": os.environ["PATH"],
             "HOME": str(home),
@@ -507,6 +511,7 @@ class TestHungHold(unittest.TestCase):
             "AGENTS_COUNCIL_ROOT": str(self.root),
             "AGENTS_COUNCIL_CONFIG": str(self.config),
             "CLAUDE_PROJECT_DIR": str(self.base / "project"),
+            "KVB_QUEUE_SYS": str(self.base / "cool-sys"),
         }
 
     def run_queue(self, *args: str) -> subprocess.CompletedProcess:

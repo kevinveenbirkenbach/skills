@@ -35,6 +35,8 @@ class TestQueueKind(unittest.TestCase):
                               ("other", f"python {INSTALLED} request"), ("direct", f"{INSTALLED} request")):
             pin = ("--pin", f"{SHIPPED}={hashlib.sha256(SHIPPED.read_bytes()).hexdigest()}") if slug == "shipped" else ()
             with self.subTest(slug=slug):
+                if slug == "direct" and not os.access(INSTALLED, os.X_OK):
+                    self.skipTest(f"{INSTALLED} is not installed here, and add refuses a program it cannot find")
                 self.assertEqual(self.kind(slug, command, "--kind", "operator", *pin), "operator")
 
 
