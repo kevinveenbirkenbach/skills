@@ -1,0 +1,44 @@
+{
+ "scripts": [
+  {
+   "name": "swap_relief",
+   "description": "Set swappiness 10 and pull swap back into RAM when enough stays available",
+   "file": "swap_relief.sh",
+   "params": {"type": "object", "properties": {"headroom_mb": {"type": "integer", "minimum": 256, "maximum": 16384}}, "required": ["headroom_mb"]},
+   "needs_root": true,
+   "sha256": "69df538325a2f7537c682b68d6b67fb8b8e8d976d1d7e2b25121d4cf330ba0f5"
+  },
+  {
+   "name": "set_epp",
+   "description": "Set the CPU energy performance preference now and at boot",
+   "file": "set_epp.sh",
+   "params": {"type": "object", "properties": {"epp": {"type": "string", "enum": ["default", "performance", "balance_performance", "balance_power", "power"]}}, "required": ["epp"]},
+   "needs_root": true,
+   "sha256": "3d894eed794479f3ba042af058da23c265c1aad9d624cff38062e0bad004aa0f"
+  },
+  {
+   "name": "slow_diag",
+   "description": "Print load, pressure, memory, swap, CPU, Docker and disk figures of a slow host",
+   "file": "slow_diag.sh",
+   "params": {"type": "object", "properties": {}, "required": []},
+   "needs_root": false,
+   "sha256": "ca996c9e004f503f018e150a5e18ce1dd7989cdc7d426f543d34a220833cb702"
+  },
+  {
+   "name": "fetch_job_log",
+   "description": "Print the log of one GitHub Actions job with the operator's gh login",
+   "file": "fetch_job_log.sh",
+   "params": {"type": "object", "properties": {"repository": {"type": "string", "pattern": "[A-Za-z0-9][A-Za-z0-9_.-]{0,99}/[A-Za-z0-9][A-Za-z0-9_.-]{0,99}"}, "job_id": {"type": "integer", "minimum": 1, "maximum": 999999999999}}, "required": ["repository", "job_id"]},
+   "needs_root": false,
+   "sha256": "62296d202331ba98f3e5b1fe3565669c6d339b6352d3ad001d6c555fbe6a2942"
+  },
+  {
+   "name": "install",
+   "description": "Install the operator scripts of the signed tree digest root-owned, with their sudoers entry",
+   "file": "install.py",
+   "params": {"type": "object", "properties": {"digest": {"type": "string", "pattern": "[0-9a-f]{64}"}}, "required": ["digest"]},
+   "needs_root": true,
+   "sha256": "00e08da12c77f5b0c2622f80e2740e739cfed36c3cab9a38c927375dbfe14a4a"
+  }
+ ]
+}

@@ -1,6 +1,6 @@
 space := $(subst ,, )
 
-.PHONY: install project security lint unit test e2e check update budget orchestrator-install orchestrator-check orchestrator-pin orchestrator-runner orchestrator-hook watch-check
+.PHONY: install project security lint unit test e2e check update budget orchestrator-install orchestrator-check orchestrator-pin orchestrator-runner orchestrator-hook runner-check operator-scripts-install watch-check mode-setup mode-check
 
 # Install the skills globally into $HOME (.agents/skills + .claude/skills).
 install:
@@ -24,8 +24,12 @@ lint:
 	@if command -v markdownlint-cli2 >/dev/null; then markdownlint-cli2 "**/*.md"; else echo "markdownlint-cli2 not installed - skipped"; fi
 
 # Param: JOBS parallel unit workers with pytest-xdist (default 8); without xdist the suite runs serially.
+# Param: HANG seconds before faulthandler dumps every thread of a stuck test (default 300).
+# Param: FORCE=1 reruns the suite on a tree whose fingerprint build/unit.stamp already holds from a green run.
 unit:
-	@if python3 -c "import xdist" 2>/dev/null; then python3 -m pytest -q -p no:cacheprovider -n $(or $(JOBS),8) tests --ignore=tests/e2e; else python3 -m unittest discover -s tests -q; fi
+	@fingerprint=$$(python3 scripts/unit_stamp.py fingerprint) || exit 2; \
+	if [ -z "$(FORCE)" ] && python3 scripts/unit_stamp.py matches "$$fingerprint"; then echo "unit: skipped, the last green run saw this exact tree (build/unit.stamp); FORCE=1 reruns"; exit 0; fi; \
+	if python3 -c "import xdist" 2>/dev/null; then python3 -m pytest -q -p no:cacheprovider -n $(or $(JOBS),8) --dist worksteal -o faulthandler_timeout=$(or $(HANG),300) --durations=25 tests --ignore=tests/e2e; else python3 -m unittest discover -s tests -q; fi && python3 scripts/unit_stamp.py record "$$fingerprint"
 
 # The fast gate: lint first, then the unit suite.
 test: lint unit
@@ -69,6 +73,27 @@ orchestrator-runner:
 orchestrator-hook:
 	@bash scripts/orchestrator.sh hook
 
+runner-check:
+	@bash scripts/runner-check.sh
+
+HUB_PORT = $(shell sed -n 's/^KVB_ORCHESTRATOR_PORT=//p' "$(HOME)/.local/share/kvb-orchestrator/.env" 2>/dev/null | tail -n 1)
+
+operator-scripts-install:
+	@test -n "$(HUB_PORT)" || { echo "operator-scripts-install: run make orchestrator-install first"; exit 2; }
+	@sudo /usr/bin/python3 -I -B operator-scripts/install.py --bootstrap --repo "$(CURDIR)" --user "$(shell id -un)" --approvers "$(HOME)/.config/kvb-orchestrator/approvers.json" --origin "http://localhost:$(HUB_PORT)"
+
 # Show whether the agents-council watch hook is stuck.
 watch-check:
 	@bash scripts/watch-check.sh
+
+# Param: MODE guarded or free, the agent mode every skill's configure step is set up for (kvb-mode setup).
+# Param: REPO owner/name a script step such as the gh-agents check reads.
+KVB_MODE_CLI = python3 skills/kvb-org-organize/scripts/kvb_mode.py
+
+mode-setup:
+	@test -n "$(MODE)" || { echo "usage: make mode-setup MODE=guarded|free [REPO=owner/name]"; exit 2; }
+	@KVB_SKILLS="$(CURDIR)/skills" $(KVB_MODE_CLI) setup "$(MODE)" $(if $(REPO),--repo "$(REPO)")
+
+# Param: MODE guarded (default) or free; one OK/WARN/FAIL line per declared step, exit 1 on any FAIL.
+mode-check:
+	@KVB_SKILLS="$(CURDIR)/skills" $(KVB_MODE_CLI) check "$(or $(MODE),guarded)" $(if $(REPO),--repo "$(REPO)")
