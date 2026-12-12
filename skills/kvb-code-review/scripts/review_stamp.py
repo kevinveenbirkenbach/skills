@@ -2,11 +2,14 @@ from __future__ import annotations
 
 import datetime
 import json
+import os
 import shlex
+import socket
+import sqlite3
 from pathlib import Path
 
-import review_memory
 import review_scope
+import review_store
 import review_tiers
 from review_lenses import BLOCKING, SEVERITIES
 
@@ -20,15 +23,23 @@ CONFIRMED = "confirmed"
 REFUTED = "refuted"
 WAIVE = "Waive"
 KEEP = "Keep blocked"
+SPEND, REREAD, SPENT = "waive", "waived", "confirmed"
 HUB_SECONDS = 10
 OPERATORS = ("&&", "||", ";", "|")
 PUSHED = "pushed:"
 FLAGS = ("--check", "--dir", "--command")
 PUSH_TOOLS = ("gipsn", "git-sign-push")
+APPROVAL = "approval.py"
+DIRECT = ("push", "commit", "tree-commit")
+HOOK_ONLY = ("tree-commit",)
 PUSH_WORDS = ("push", "gipsn")
 COLUMNS = ("Severity", "Lens", "File:line", "Finding", "Skeptic", "Evidence")
-PORT_KEY = "KVB_ORCHESTRATOR_PORT="
 QUOTES = "'\""
+DOOR_FOLDER = "kvb-mcp-proxy"
+DOOR_LIMIT = 1 << 16
+ANCESTRY_LIMIT = 64
+NO_SESSION = ("no agent session's MCP proxy answers this process: a waiver is re-read only from a hook of the agent session that spent it, "
+              "whose kvb-orchestrator MCP server is the stdio proxy (make orchestrator-install)")
 
 
 class Refused(Exception):
@@ -72,8 +83,10 @@ def table(findings: list[dict], verdicts: dict, tier: str = review_tiers.FULL) -
     return "\n".join(rows)
 
 
-def stamps(repo: Path) -> Path:
-    return review_scope.common_dir(repo) / review_memory.STAMPS
+def recorded(repo: Path, tree: str, entry: dict) -> None:
+    with review_store.opened() as connection:
+        review_store.adopt(connection, review_scope.common_dir(repo))
+        review_store.written(connection, "stamps", [(tree, entry, None)])
 
 
 def now() -> str:
@@ -98,90 +111,145 @@ def stamp(repo: Path, scope: review_scope.Scope, verdict: str, versions: dict[st
     if verdict == PENDING:
         raise Refused("the review is pending: a lens or a skeptic has not answered")
     tree = review_scope.tree(repo)
-    with review_memory.held(stamps(repo)) as data:
-        data[tree] = {"verdict": verdict, "target": scope.spec, "base": base, "head": head, "stamped": now(), "lenses": versions, "tier": tiered[0], "occasion": tiered[1]}
+    recorded(repo, tree, {"verdict": verdict, "target": scope.spec, "base": base, "head": head, "stamped": now(), "lenses": versions, "tier": tiered[0], "occasion": tiered[1]})
     return tree
 
 
 def entry_of(repo: Path) -> tuple[str, dict | None]:
+    """Returns:
+        HEAD^{tree} and its stamp in the review store, None without one;
+        ValueError for a stamp that holds no JSON object.
+    """
     tree = review_scope.tree(repo)
-    return tree, review_memory.read(stamps(repo)).get(tree)
+    return tree, stamp_of(repo, tree)
+
+
+def stamp_of(repo: Path, tree: str) -> dict | None:
+    """Returns:
+        The stamp of tree in the review store of repo, None without one;
+        ValueError for a stamp that holds no JSON object.
+    """
+    with review_store.opened() as connection:
+        review_store.adopt(connection, review_scope.common_dir(repo))
+        record = review_store.fetched(connection, "stamps", [tree]).get(tree)
+    if record is not None and not isinstance(record["value"], dict):
+        raise ValueError(f"the stamp of tree {tree} holds no JSON object")
+    return None if record is None else record["value"]
 
 
 def question(repo: Path) -> str:
     return f"Waive the review for the push of tree {review_scope.tree(repo)} in {repo}?"
 
 
-def hub_port() -> int:
+def parent_of(pid: int) -> int:
+    try:
+        text = Path(f"/proc/{pid}/stat").read_text(encoding="ascii", errors="replace")
+    except OSError:
+        return 0
+    fields = text.rsplit(")", 1)[-1].split()
+    return int(fields[1]) if len(fields) > 1 and fields[1].isdigit() else 0
+
+
+def session_door() -> Path:
     """Returns:
-        The port the installed hub publishes, KVB_ORCHESTRATOR_PORT of the
-        .env the operator's install writes outside every agent's sandbox;
-        Refused when no hub is installed.
+        The socket the stdio MCP proxy of this process's agent session
+        listens on: <runtime pid>.sock in DOOR_FOLDER of XDG_RUNTIME_DIR, for
+        the first ancestor of this process that has one; Refused outside
+        every agent session (a terminal, a timer) and in a sandbox.
     """
-    # Trip-wire: never take the port from argv or the stamp file; an agent writes both and could aim verify at its own listener.
-    env = Path.home() / ".local" / "share" / "kvb-orchestrator" / ".env"
+    folder = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}") / DOOR_FOLDER
+    pid, seen = os.getpid(), 0
+    while pid > 1 and seen < ANCESTRY_LIMIT:
+        if (folder / f"{pid}.sock").is_socket():
+            return folder / f"{pid}.sock"
+        pid, seen = parent_of(pid), seen + 1
+    raise Refused(NO_SESSION)
+
+
+def reread(message: str, answer: str, agent: str) -> dict:
+    """Returns:
+        The hub's operator_message answer for the waiver REREAD, sent through
+        the session's proxy door and so signed by the session key: the hub
+        matches only the waiver spent for agent, the name that session is
+        bound to, and spends nothing. Refused for no session, no answer or a
+        refusal.
+    """
+    path = session_door()
+    request = json.dumps({"tool": "operator_message", "arguments": {"id": message, "text": answer, "to": agent, "purpose": REREAD}}).encode() + b"\n"
     try:
-        lines = env.read_text(encoding="utf-8").splitlines()
-    except OSError as error:
-        raise Refused(f"no installed hub: {error}") from error
-    for line in lines:
-        value = line.removeprefix(PORT_KEY)
-        if value != line and value.isdigit():
-            return int(value)
-    raise Refused(f"{env} names no {PORT_KEY.rstrip('=')}")
-
-
-def operator_message(port: int, message: str, answer: str, agent: str) -> dict:
-    import urllib.request
-
-    body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "operator_message", "arguments": {"id": message, "text": answer, "to": agent}}}
-    request = urllib.request.Request(f"http://127.0.0.1:{port}/mcp", data=json.dumps(body).encode(), headers={"Content-Type": "application/json"}, method="POST")
-    try:
-        with urllib.request.urlopen(request, timeout=HUB_SECONDS) as reply:
-            data = json.load(reply)
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as door:
+            door.settimeout(HUB_SECONDS)
+            door.connect(str(path))
+            door.sendall(request)
+            data = json.loads(door.makefile("rb").readline(DOOR_LIMIT))
     except (OSError, ValueError) as error:
-        raise Refused(f"the hub on port {port} did not answer: {error}") from error
+        raise Refused(f"the session's MCP proxy at {path} did not answer: {error}") from error
     result = data.get("result") if isinstance(data, dict) else None
     if not isinstance(result, dict) or result.get("isError") or not isinstance(result.get("structuredContent"), dict):
         content = result.get("content") if isinstance(result, dict) else None
-        raise Refused(f"the hub refused the waiver: {content[0].get('text') if content else data}")
+        error = data.get("error") if isinstance(data, dict) else None
+        reason = content[0].get("text") if content else error.get("message") if isinstance(error, dict) else data
+        raise Refused(f"the hub refused the waiver: {reason}")
     return result["structuredContent"]
 
 
-def verify(message: str, answer: str, agent: str, tree: str) -> None:
-    signed = operator_message(hub_port(), message, answer, agent)
-    if signed.get("match") is not True or " ".join(str(signed.get("text")).split()) != " ".join(answer.split()):
+def checked(signed: object, answer: str, tree: str) -> dict:
+    """Args:
+        signed: the hub's operator_message answer to the waiver.
+
+    Returns:
+        signed, once it matches, its text is answer and answer waives tree;
+        Refused otherwise.
+    """
+    if not isinstance(signed, dict) or signed.get("match") is not True:
+        raise Refused(f"the hub matched no waiver: {signed.get('reason') if isinstance(signed, dict) else signed}")
+    if " ".join(str(signed.get("text")).split()) != " ".join(answer.split()):
         raise Refused("the signed text differs from the waiver")
     if f"tree {tree}" not in answer or not answer.endswith(f"): {WAIVE}"):
         raise Refused(f"the signed answer does not waive tree {tree}")
+    return signed
 
 
-def waive(repo: Path, message: str, answer: str, agent: str) -> str:
+def waive(repo: Path, message: str, answer: str, agent: str, signed: object) -> str:
+    """Args:
+        signed: what the hub answered the agent's own MCP call
+            operator_message with id message, text answer and purpose SPEND,
+            which spends the waiver once for the agent's bound name; this
+            record proves nothing yet, the push row's REREAD through the
+            session's door is the check.
+    """
     tree = review_scope.tree(repo)
-    verify(message, answer, agent, tree)
-    with review_memory.held(stamps(repo)) as data:
-        data[tree] = {"verdict": WAIVED, "message": message, "answer": answer, "agent": agent, "waived": now()}
+    recorded(repo, tree, {"verdict": WAIVED, "message": message, "answer": answer, "agent": agent, "waived": now(), "hub": checked(signed, answer, tree)})
     return tree
 
 
-def options(tokens: list[str]) -> dict[str, str]:
+def options(tokens: list[str], flags: tuple[str, ...]) -> dict[str, str]:
     """Args:
-        tokens: the shell words after `operator.py add`.
+        tokens: the shell words after `operator.py add` or `approval.py push`.
+        flags: the options to read, FLAGS for a row.
 
     Returns:
-        The last value of --check, --dir and --command up to the first shell
-        operator, as `--flag value` or `--flag=value`.
+        The last value of each of flags up to the first shell operator, as
+        `--flag value` or `--flag=value`.
     """
     found = {}
     for position, item in enumerate(tokens):
         if item in OPERATORS:
             break
         name, joined, value = item.partition("=")
-        if joined and name in FLAGS:
+        if joined and name in flags:
             found[name] = value
-        elif item in FLAGS and position + 1 < len(tokens):
+        elif item in flags and position + 1 < len(tokens):
             found[item] = tokens[position + 1]
     return found
+
+
+def approval_steps(words: list[str]) -> list[tuple[int, str]]:
+    """Returns:
+        (position, step) of each approval.py step the words run: the word
+        after one whose name is APPROVAL.
+    """
+    return [(position, words[position + 1]) for position, word in enumerate(words[:-1]) if word == APPROVAL]
 
 
 def pushes(command: str) -> bool:
@@ -189,7 +257,46 @@ def pushes(command: str) -> bool:
         words = [Path(word.strip(QUOTES)).name for part in shlex.split(command) for word in part.split()]
     except ValueError:
         return any(word in command for word in PUSH_WORDS)
-    return any(word in PUSH_TOOLS for word in words) or any(word == "git" and "push" in words[position + 1:] for position, word in enumerate(words))
+    pushed = any(step == "push" for _, step in approval_steps(words))
+    return pushed or any(word in PUSH_TOOLS for word in words) or any(word == "git" and "push" in words[position + 1:] for position, word in enumerate(words))
+
+
+def pushed_tree(command: str) -> str | None:
+    """Returns:
+        The --tree of the first approval.py push the command runs, the
+        tree its stamp must cover; None for a command without one.
+    """
+    try:
+        words = [word for part in shlex.split(command) for word in part.split()]
+    except ValueError:
+        return None
+    for position, step in approval_steps([Path(word).name for word in words]):
+        if step == "push":
+            found = options(words[position + 2 :], ("--tree",))
+            return found.get("--tree")
+    return None
+
+
+def direct_step(command: str) -> str | None:
+    """Returns:
+        The DIRECT step of approval.py the agent's command runs itself, as
+        a word or inside a shell word (bash -c), outside the --command of an
+        operator.py add row, or a HOOK_ONLY step anywhere, a row's --command
+        included: only the permission hook's own rewrite runs it; None when
+        it runs none.
+    """
+    try:
+        tokens = shlex.split(command)
+    except ValueError:
+        return next((step for step in DIRECT if f"{APPROVAL} {step}" in command), None)
+    handed = {start + offset + 1 for start in adds(tokens) for offset, token in enumerate(tokens[start:]) if token == "--command"}
+    handed |= {start + offset for start in adds(tokens) for offset, token in enumerate(tokens[start:]) if token.startswith("--command=")}
+    every = [(at, Path(word.strip(QUOTES)).name) for at, token in enumerate(tokens) for word in token.split()]
+    hooked = next((step for _, step in approval_steps([word for _, word in every]) if step in HOOK_ONLY), None)
+    if hooked is not None:
+        return hooked
+    words = [word for at, word in every if at not in handed]
+    return next((step for _, step in approval_steps(words) if step in DIRECT), None)
 
 
 def target(found: dict[str, str]) -> str | None:
@@ -220,7 +327,7 @@ def pushed_rows(command: str) -> list[tuple[str, str]]:
         return []
     rows = []
     for start in adds(tokens):
-        found = options(tokens[start:])
+        found = options(tokens[start:], FLAGS)
         directory = target(found)
         if directory is not None:
             rows.append((directory, found.get("--command", "")))
@@ -237,15 +344,18 @@ def refusal(directory: str, command: str = "") -> str | None:
             the stamp needs.
 
     Returns:
-        Why a push row for the directory may not be added, or None when its
-        HEAD tree carries a clean stamp of a tier the push's occasion
-        accepts, or a waiver the hub verifies again.
+        Why a push row for the directory may not be added, or None when the
+        tree it pushes (the --tree of an approval.py push, else HEAD's)
+        carries a clean stamp of a tier the push's occasion accepts, or a
+        waiver whose spent check the hub still holds for its agent, spent at
+        the time the stamp recorded.
     """
     repo = Path(directory)
+    named = pushed_tree(command)
     try:
-        tree, entry = entry_of(repo)
+        tree, entry = entry_of(repo) if named is None else (named, stamp_of(repo, named))
         occasion = review_tiers.occasion_of(command, review_scope.branch(repo), review_scope.default_branch(repo))
-    except (review_scope.ScopeError, ValueError, TypeError, OSError) as error:
+    except (review_scope.ScopeError, ValueError, TypeError, OSError, sqlite3.Error) as error:
         return f"no clean review: {error}"
     if entry is None or entry.get("verdict") not in (CLEAN, WAIVED):
         return f"no clean review for tree {tree}"
@@ -253,7 +363,9 @@ def refusal(directory: str, command: str = "") -> str | None:
         return f"the review of tree {tree} is {entry.get('tier', review_tiers.FULL)} for a {entry.get('occasion', review_tiers.PUSH)}; a {occasion} needs a full review with --occasion {occasion}"
     if entry["verdict"] == WAIVED:
         try:
-            verify(entry["message"], entry["answer"], entry["agent"], tree)
-        except (Refused, KeyError) as error:
+            spent = checked(reread(entry["message"], entry["answer"], entry["agent"]), entry["answer"], tree)[SPENT]
+            if spent != entry["hub"][SPENT]:
+                raise Refused(f"the hub holds the waiver spent at {spent}, not at the stamp's {entry['hub'][SPENT]}")
+        except (Refused, KeyError, TypeError) as error:
             return f"no clean review for tree {tree}: the waiver did not verify ({error})"
     return None

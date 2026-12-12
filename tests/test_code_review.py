@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import importlib.util
 import json
-import re
+import os
+import signal
+import subprocess
 import sys
 import tempfile
 import time
@@ -10,65 +12,16 @@ import unittest
 from pathlib import Path
 
 from review_support import (
+    MEDIUM,
     SKILL,
+    ReviewCase,
     change,
-    fixture,
     git,
-    hub,
-    hub_home,
-    install,
+    queue_job_variable,
     review,
+    script,
     starts,
 )
-
-HIGH = {"rule": "AGENTS.md:5", "severity": "high", "path": "src/app.py", "line": 1, "message": "comment rule broken", "evidence": "line 1"}
-MEDIUM = {**HIGH, "severity": "medium"}
-TIERED = ("plan", "run", "brief", "record", "verdict", "stamp")
-
-
-class ReviewCase(unittest.TestCase):
-    with_quality = False
-    tier = "full"
-
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.root = Path(self.tmp.name)
-        self.env = install(self.root, self.with_quality)
-        self.repo = fixture(self.root)
-        self.base = git(self.repo, "rev-parse", "@{u}").strip()
-        self.target = f"range {self.base}..HEAD"
-
-    def call(self, *args: str):
-        pinned = ("--tier", self.tier) if args and args[0] in TIERED and "--tier" not in args else ()
-        tasked = ("--task", "work/review") if args and args[0] == "run" and "--task" not in args else ()
-        return review(self.root, self.env, *args, *pinned, *tasked)
-
-    def ok(self, *args: str) -> str:
-        done = self.call(*args)
-        self.assertEqual(done.returncode, 0, done.stderr)
-        return done.stdout
-
-    def plan(self) -> dict:
-        return json.loads(self.ok("plan", "--repo", str(self.repo), "--target", self.target))
-
-    def record(self, lens: str, findings: list[dict]) -> None:
-        path = self.root / f"{lens}.json"
-        path.write_text(json.dumps(findings), encoding="utf-8")
-        self.ok("record", "--repo", str(self.repo), "--target", self.target, "--lens", lens, "--findings", str(path))
-
-    def judge(self, verdicts: list[dict]) -> None:
-        path = self.root / "verdicts.json"
-        path.write_text(json.dumps(verdicts), encoding="utf-8")
-        self.ok("judge", "--repo", str(self.repo), "--target", self.target, "--verdicts", str(path))
-
-    def reviewed(self, findings: list[dict]) -> None:
-        self.ok("run", "--repo", str(self.repo), "--target", self.target)
-        self.record("standards", findings)
-        self.record("legal", [])
-
-    def lens(self, name: str) -> dict:
-        return next(item for item in self.plan()["lenses"] if item["lens"] == name)
 
 
 class TestTarget(ReviewCase):
@@ -92,24 +45,6 @@ class TestTarget(ReviewCase):
     def test_nothing_detected_leaves_the_range_to_the_operator(self):
         git(self.repo, "push")
         self.assertEqual(self.ok("target", "--repo", str(self.repo)).strip(), "range")
-
-    def test_the_first_question_lists_the_four_targets_with_the_detected_one_recommended(self):
-        text = (SKILL / "SKILL.md").read_text(encoding="utf-8")
-        first = text.index("## Step 1")
-        self.assertLess(first, text.index("## Step 2"))
-        self.assertIn("the detected one first and marked `(Recommended)`", text)
-        labels = [text.index(label, first) for label in ("**Staged changes**", "**Pull request**", "**Branch against the default branch**", "**Commit range**")]
-        self.assertEqual(labels, sorted(labels))
-
-
-def script(name: str):
-    if str(SKILL / "scripts") not in sys.path:
-        sys.path.insert(0, str(SKILL / "scripts"))
-    spec = importlib.util.spec_from_file_location(f"{name}_under_test", SKILL / "scripts" / f"{name}.py")
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module
 
 
 def review_scope():
@@ -155,6 +90,56 @@ class TestPushBase(ReviewCase):
         stale = git(self.repo, "merge-base", "master", "HEAD").strip()
         self.assertNotEqual(stale, pushed)
         self.assertNotEqual(stale, self.base)
+
+    def moved_upstream(self) -> tuple[str, str]:
+        git(self.repo, "switch", "-c", "feature")
+        change(self.repo, {"src/one.py": "ONE = 1\n"}, "pushed work")
+        git(self.repo, "push", "-u", "origin", "feature")
+        pushed = git(self.repo, "rev-parse", "HEAD").strip()
+        git(self.repo, "switch", "-c", "peer")
+        change(self.repo, {"src/peer.py": "PEER = 1\n"}, "a peer's push")
+        git(self.repo, "push", "origin", "peer:feature")
+        git(self.repo, "switch", "feature")
+        git(self.repo, "fetch", "origin")
+        change(self.repo, {"src/two.py": "TWO = 2\n"}, "unpushed work")
+        return pushed, git(self.repo, "rev-parse", "origin/feature").strip()
+
+    def test_an_upstream_others_pushed_to_meanwhile_starts_at_the_merge_base(self):
+        pushed, moved = self.moved_upstream()
+        self.assertNotEqual(moved, pushed)
+        self.assertEqual(review_scope().push_base(self.repo), pushed)
+
+    def test_a_first_push_without_remote_refs_reviews_the_whole_history_from_one_fixed_root(self):
+        git(self.repo, "remote", "remove", "origin")
+        scope = review_scope().resolve(self.repo, "range root..HEAD")
+        self.assertEqual(scope.base, review_scope().push_base(self.repo))
+        self.assertEqual(git(self.repo, "rev-parse", f"{scope.base}^{{tree}}").strip(), git(self.repo, "hash-object", "-t", "tree", os.devnull).strip())
+        self.assertEqual(sorted(git(self.repo, "diff", "--name-only", scope.base, scope.head).split()), sorted(git(self.repo, "ls-files").split()))
+        self.assertEqual(self.ok("target", "--repo", str(self.repo)).strip(), "range root..HEAD")
+
+    def test_negative_control_without_root_the_local_default_reviews_nothing(self):
+        git(self.repo, "remote", "remove", "origin")
+        head = git(self.repo, "rev-parse", "HEAD").strip()
+        self.assertEqual(git(self.repo, "merge-base", "master", "HEAD").strip(), head)
+
+    def test_the_quality_lens_checks_a_root_range_whole_and_a_pushed_range_from_its_base(self):
+        lenses = script("review_lenses")
+        root = review_scope().resolve(self.repo, "range root..HEAD")
+        self.assertEqual(lenses.quality_mode(self.repo, root), ["--all"])
+        ranged = review_scope().resolve(self.repo, f"range {self.base}..HEAD")
+        self.assertEqual(lenses.quality_mode(self.repo, ranged), ["--base", self.base])
+
+    def test_negative_control_the_empty_root_shares_no_merge_base_with_head(self):
+        root = review_scope().root_base(self.repo)
+        done = subprocess.run(["git", "merge-base", root, "HEAD"], cwd=self.repo, capture_output=True, check=False)
+        self.assertNotEqual(done.returncode, 0)
+
+    def test_a_named_range_from_a_moved_upstream_reviews_only_the_branch_own_commits(self):
+        pushed, moved = self.moved_upstream()
+        scope = review_scope().named(self.repo, "range", f"{moved}..HEAD", f"range {moved}..HEAD")
+        self.assertEqual(scope.base, pushed)
+        changed = git(self.repo, "diff", "--name-only", scope.base, scope.head).split()
+        self.assertEqual(changed, ["src/two.py"])
 
 
 class TestLenses(ReviewCase):
@@ -223,20 +208,81 @@ class TestQualityLens(ReviewCase):
         self.assertEqual(quality[-1][2][3:5], ["--db", self.db()])
 
 
+def held_lenses(entries: list[list]) -> set[str]:
+    held = (argv[argv.index("--") + 1:] for name, _, argv in entries if name == "queue")
+    return {Path(command[command.index("-I") + 1]).stem for command in held}
+
+
+class TestDryRun(ReviewCase):
+    with_quality = True
+
+    def test_a_dry_run_prints_every_script_lens_queued_and_starts_none(self):
+        out = json.loads(self.ok("run", "--repo", str(self.repo), "--target", self.target, "--measure", "python3 -V", "--dry-run"))
+        self.assertEqual(out["skipped"], {})
+        self.assertEqual(set(out["jobs"]), {"quality", "security", "principles", "performance", "waivers"})
+        lenses = script("review_lenses")
+        held = [str((self.root / "skills" / "kvb-org-queue" / "scripts" / "queue.py").resolve()), "hold", "--kind", "test", "--task", "work/review",
+                "--max-gb", str(lenses.LENS_MEMORY_GB), "--", "timeout", str(lenses.LENS_SECONDS)]
+        for name, argv in out["jobs"].items():
+            with self.subTest(lens=name):
+                self.assertEqual(argv[2:13], held)
+                self.assertNotIn("--need-gb", argv)
+        self.assertEqual([entry for entry in starts(self.root) if entry[2] != ["--version"]], [])
+
+
+class TestRunInsideHold(ReviewCase):
+    def run_with(self, job: str | None):
+        if job is not None:
+            self.env[queue_job_variable()] = job
+        return self.call("run", "--repo", str(self.repo), "--target", self.target)
+
+    def test_a_run_inside_a_queue_hold_is_refused_before_any_lens_starts(self):
+        done = self.run_with("test-42")
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("refused inside queue job test-42", done.stderr)
+        self.assertEqual(starts(self.root), [])
+
+    def test_negative_control_outside_a_hold_the_run_starts_its_lenses(self):
+        done = self.run_with(None)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertNotEqual(starts(self.root), [])
+
+
 class TestMemory(ReviewCase):
-    def test_lenses_run_one_at_a_time_and_heavy_ones_wait_in_the_queue(self):
+    def queued_setting(self, names: list[str]) -> None:
+        table = self.root / "home" / ".local" / "state" / "kvb-orchestrator" / "settings.json"
+        table.parent.mkdir(parents=True, exist_ok=True)
+        table.write_text(json.dumps({"review": {"queued": names}}), encoding="utf-8")
+
+    def test_lenses_run_one_at_a_time_and_every_script_lens_waits_in_the_queue(self):
         self.env["REVIEW_FAKE"] = json.dumps({name: {"sleep": 1} for name in ("security", "principles")})
         self.ok("run", "--repo", str(self.repo), "--target", self.target, "--task", "work/review")
         started = {name: at for name, at, _ in starts(self.root) if name in ("security", "principles")}
         self.assertGreaterEqual(abs(started["security"] - started["principles"]), 1.0)
-        queued = [argv for name, _, argv in starts(self.root) if name == "queue"]
-        self.assertEqual(len(queued), 1)
-        self.assertIn("security.py", " ".join(queued[0]))
+        self.assertEqual(held_lenses(starts(self.root)), {"security", "principles", "waivers"})
 
-    def test_a_due_heavy_lens_without_a_task_is_refused_before_any_lens_starts(self):
+    def test_negative_control_the_old_heavy_list_runs_principles_direct(self):
+        self.queued_setting(["quality", "security", "performance"])
+        self.ok("run", "--repo", str(self.repo), "--target", self.target, "--task", "work/review")
+        self.assertEqual(held_lenses(starts(self.root)), {"security"})
+        self.assertIn("principles", [name for name, _, _ in starts(self.root)])
+
+    def test_a_lens_that_ended_stays_recorded_when_the_run_dies_in_a_later_lens(self):
+        self.env["REVIEW_FAKE"] = json.dumps({"security": {"sleep": 0}, "principles": {"sleep": 60}})
+        script = self.root / "skills" / "kvb-code-review" / "scripts" / "review.py"
+        argv = ["/usr/bin/python3", "-I", str(script), "run", "--repo", str(self.repo), "--target", self.target, "--tier", self.tier, "--task", "work/review"]
+        with subprocess.Popen(argv, env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True) as running:
+            deadline = time.monotonic() + 60
+            while "principles" not in [name for name, _, _ in starts(self.root)] and time.monotonic() < deadline:
+                time.sleep(0.1)
+            os.killpg(running.pid, signal.SIGKILL)
+        self.assertNotEqual(self.lens("security")["status"], "run")
+        self.assertEqual(self.lens("principles")["status"], "run")
+
+    def test_a_due_queued_lens_without_a_task_is_refused_before_any_lens_starts(self):
         done = review(self.root, self.env, "run", "--repo", str(self.repo), "--target", self.target, "--tier", self.tier)
         self.assertNotEqual(done.returncode, 0)
-        self.assertIn("security only run through queue.py hold: pass --task", done.stderr)
+        self.assertIn("security, principles, waivers only run through queue.py hold: pass --task", done.stderr)
         self.assertEqual(starts(self.root), [])
 
     def test_an_unchanged_tree_starts_no_lens_and_answers_from_memory_within_five_seconds(self):
@@ -281,102 +327,164 @@ class TestMemory(ReviewCase):
         self.assertNotIn("Read the docs.", text)
 
 
-class TestVerdictAndStamp(ReviewCase):
-    def confirm(self, roles: tuple[str, ...]) -> None:
-        key = self.plan()["skeptics"][0]["key"]
-        self.judge([{"key": key, "role": role, "verdict": "confirmed", "evidence": "reproduced"} for role in roles])
+class LensModuleCase(unittest.TestCase):
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location("review_lenses_timeout", SKILL / "scripts" / "review_lenses.py")
+        self.mod = importlib.util.module_from_spec(spec)
+        sys.path.insert(0, str(SKILL / "scripts"))
+        self.addCleanup(sys.path.remove, str(SKILL / "scripts"))
+        sys.modules[spec.name] = self.mod
+        self.addCleanup(sys.modules.pop, spec.name)
+        spec.loader.exec_module(self.mod)
 
-    def test_a_confirmed_high_finding_blocks(self):
-        self.reviewed([HIGH])
-        self.assertEqual(self.plan()["skeptics"][0]["roles"], ["lens", "blocker"])
-        self.confirm(("lens",))
-        self.assertIn("verdict: pending", self.call("verdict", "--repo", str(self.repo), "--target", self.target).stdout)
-        self.confirm(("blocker",))
-        done = self.call("verdict", "--repo", str(self.repo), "--target", self.target)
-        self.assertEqual(done.returncode, 1)
-        self.assertIn("verdict: blocked", done.stdout)
-        self.assertRegex(done.stdout, re.compile(r"\| high \| standards \| src/app\.py:1 \| comment rule broken \| confirmed \|"))
 
-    def test_only_medium_and_low_confirmed_is_clean(self):
-        self.reviewed([MEDIUM, {**MEDIUM, "severity": "low", "line": 2, "message": "name"}])
-        self.judge([{"key": item["key"], "role": "lens", "verdict": "confirmed", "evidence": "read"} for item in self.plan()["skeptics"]])
-        self.assertIn("verdict: clean", self.ok("verdict", "--repo", str(self.repo), "--target", self.target))
+class TestLensTimeout(LensModuleCase):
+    WAIT = "import os, sys, time; time.sleep(2); os.execvp(sys.argv[1], sys.argv[1:])"
+    HOLD = "import os, sys, time; time.sleep(2); args = sys.argv[sys.argv.index('--') + 1:]; os.execvp(args[0], args)"
 
-    def test_a_refuted_finding_stays_in_the_table_and_does_not_block(self):
-        self.reviewed([HIGH])
-        key = self.plan()["skeptics"][0]["key"]
-        self.judge([{"key": key, "role": "lens", "verdict": "refuted", "evidence": "the rule allows it"}])
-        out = self.ok("verdict", "--repo", str(self.repo), "--target", self.target)
-        self.assertIn("| refuted | the rule allows it |", out)
-        self.assertIn("verdict: clean", out)
+    def setUp(self):
+        super().setUp()
+        self.mod.LENS_SECONDS = 1
+        self.mod.MEMORY_POLL_SECONDS = 0.1
 
-    def test_the_stamp_refuses_a_dirty_tree_and_a_target_short_of_the_push(self):
-        self.reviewed([])
-        (self.repo / "src" / "app.py").write_text("dirty\n", encoding="utf-8")
-        dirty = self.call("stamp", "--repo", str(self.repo), "--target", self.target)
-        self.assertEqual((dirty.returncode, "dirty" in dirty.stderr), (2, True))
-        git(self.repo, "checkout", "--", "src/app.py")
-        change(self.repo, {"src/more.py": "M = 1\n"}, "more")
-        short = self.call("stamp", "--repo", str(self.repo), "--target", "range HEAD~1..HEAD")
-        self.assertEqual((short.returncode, "everything the push sends" in short.stderr), (2, True))
+    def run_lens(self, held: bool) -> dict:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        fake = Path(tmp.name) / "queue.py"
+        fake.write_text(self.HOLD, encoding="utf-8")
+        self.mod.QUEUE = fake
+        argv = self.mod.queued([sys.executable, "-c", "pass"], "work/t")
+        if not held:
+            argv = [sys.executable, "-c", self.WAIT, *argv[argv.index("--") + 1:]]
+        lens = self.mod.Lens("security", "diff", True, False)
+        return self.mod.run_one(Path.cwd(), (lens, argv))[1]
 
-    def test_status_follows_the_tree_and_survives_a_signing_only_rewrite(self):
-        self.assertEqual(self.call("status", "--repo", str(self.repo)).stdout.strip(), "review: missing")
-        self.reviewed([])
-        self.ok("stamp", "--repo", str(self.repo), "--target", self.target)
-        self.assertEqual(self.ok("status", "--repo", str(self.repo)).strip(), "review: clean")
-        git(self.repo, "commit", "--amend", "--no-edit", "--date", "2020-01-01T00:00:00")
-        self.assertEqual(self.ok("status", "--repo", str(self.repo)).strip(), "review: clean")
-        change(self.repo, {"src/app.py": "VALUE = 7\n"}, "new")
-        done = self.call("status", "--repo", str(self.repo))
-        self.assertEqual((done.returncode, done.stdout.strip()), (1, "review: missing"))
+    def test_the_queue_wait_does_not_count_against_a_lens_in_a_hold(self):
+        self.assertEqual(self.run_lens(held=True).get("code"), 0)
 
-    def test_a_planted_high_finding_ends_blocked_and_the_same_run_again_starts_no_lens(self):
-        planted = {"security": 40, "findings": [{"severity": "high", "rule": "SEC-1", "path": "src/app.py", "line": 1, "sha1": "x", "context": None}]}
-        self.env["REVIEW_FAKE"] = json.dumps({"security": {"out": planted}})
-        self.reviewed([])
-        key = next(item["key"] for item in self.plan()["skeptics"] if item["lens"] == "security")
-        self.judge([{"key": key, "role": role, "verdict": "confirmed", "evidence": "exploit"} for role in ("lens", "blocker")])
-        self.assertIn("verdict: blocked", self.call("verdict", "--repo", str(self.repo), "--target", self.target).stdout)
-        (self.root / "lens.log").unlink()
+    def test_negative_control_the_same_wait_outside_a_hold_times_out(self):
+        self.assertIn("timed out", self.run_lens(held=False).get("problem", ""))
+
+
+class TestLensMemoryCap(LensModuleCase):
+    SLEEP = "import time; time.sleep(30)"
+    HOLD = ("import pathlib, subprocess, sys; args = sys.argv[sys.argv.index('--') + 1:]; code = subprocess.run(args, check=False).returncode; "
+            "pathlib.Path(__file__).with_name('child.code').write_text(str(code)); sys.exit(128 - code if code < 0 else code)")
+
+    def setUp(self):
+        super().setUp()
+        self.mod.LENS_MEMORY_GB = 1
+        self.mod.MEMORY_POLL_SECONDS = 0.2
+        self.lens = self.mod.Lens("quality", "diff", True, False)
+
+    def inflate(self) -> None:
+        real, began = self.mod.processes, time.monotonic()
+        self.mod.processes = lambda: {pid: (parent, 2 * self.mod.GB if time.monotonic() - began > 1 else used) for pid, (parent, used) in real().items()}
+
+    def test_a_lens_tree_past_its_memory_cap_is_stopped_and_reported_capped(self):
+        self.inflate()
+        began = time.monotonic()
+        result = self.mod.run_one(Path.cwd(), (self.lens, [sys.executable, "-c", self.SLEEP]))[1]
+        self.assertLess(time.monotonic() - began, 10)
+        self.assertIn("lens stopped at its memory cap of 1 GB", result.get("capped", ""))
+        self.assertNotIn("code", result)
+
+    def test_negative_control_a_lens_below_its_cap_runs_to_its_end(self):
+        result = self.mod.run_one(Path.cwd(), (self.lens, [sys.executable, "-c", "import time; time.sleep(0.5)"]))[1]
+        self.assertEqual(result.get("code"), 0)
+        self.assertNotIn("capped", result)
+
+    def test_below_a_hold_only_the_lens_is_stopped_and_the_hold_ends_itself(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        fake = Path(tmp.name) / "queue.py"
+        fake.write_text(self.HOLD, encoding="utf-8")
+        self.mod.QUEUE = fake
+        self.inflate()
+        result = self.mod.run_one(Path.cwd(), (self.lens, self.mod.queued([sys.executable, "-c", self.SLEEP], "work/t")))[1]
+        self.assertIn("memory cap", result.get("capped", ""))
+        self.assertEqual((Path(tmp.name) / "child.code").read_text(encoding="utf-8"), str(-signal.SIGKILL))
+
+    def test_the_tree_holds_the_root_and_its_descendants_only(self):
+        table = {1: (0, 1), 10: (1, 1), 11: (10, 1), 12: (11, 1), 20: (1, 1), 30: (5, 1)}
+        self.assertEqual(self.mod.tree(table, 10), [10, 11, 12])
+        self.assertEqual(self.mod.tree(table, 99), [])
+
+
+class TestCappedLensStaysUnreviewed(unittest.TestCase):
+    def found(self) -> dict:
+        lenses = script("review_lenses")
+        return {"lenses": [{"lens": lenses.Lens("quality", "diff", True, False), "key": "quality-key"}]}
+
+    def test_a_capped_lens_gets_no_record_and_reports_capped(self):
+        rows, report = script("review").recorded(self.found(), {}, {"quality": {"started": 1.0, "capped": "lens stopped at its memory cap of 16 GB with 17.0 GB resident"}})
+        self.assertEqual(rows, [])
+        self.assertEqual(report["quality"]["status"], "capped")
+        self.assertIn("verdict stays pending", report["quality"]["reason"])
+
+    def test_negative_control_a_lens_that_ended_is_recorded(self):
+        rows, report = script("review").recorded(self.found(), {}, {"quality": {"started": 1.0, "code": 0, "stdout": '{"findings": []}', "stderr": ""}})
+        self.assertEqual(rows, [("quality-key", {"findings": []}, None)])
+        self.assertEqual(report["quality"]["status"], "ran")
+
+
+class TestLensInputs(ReviewCase):
+    def test_binary_and_oversized_files_are_left_out_of_the_file_lenses_and_listed(self):
+        limit = script("review_scope").MAX_BYTES
+        (self.repo / "model").mkdir()
+        (self.repo / "model" / "beaver.blend").write_bytes(b"BLENDER\x00\x01\x02" * 8)
+        (self.repo / "data").mkdir()
+        (self.repo / "data" / "big.txt").write_text("a\n" * (limit // 2 + 1), encoding="utf-8")
+        change(self.repo, {"src/two.py": "TWO = 2\n"}, "inputs")
+        plan = self.plan()
+        self.assertEqual(plan["left_out"]["model/beaver.blend"], "binary")
+        self.assertIn(f"over {limit}", plan["left_out"]["data/big.txt"])
+        standards = next(item for item in plan["lenses"] if item["lens"] == "standards")
+        self.assertNotIn("model/beaver.blend", standards["missing"])
+        self.assertNotIn("data/big.txt", standards["missing"])
+        self.assertIn("src/two.py", standards["missing"])
         self.ok("run", "--repo", str(self.repo), "--target", self.target)
+        principles = [argv for name, _, argv in starts(self.root) if name == "principles"][-1]
+        self.assertIn("src/two.py", principles)
+        self.assertNotIn("model/beaver.blend", principles)
+        verdict = self.call("verdict", "--repo", str(self.repo), "--target", self.target).stdout
+        self.assertIn("left out: model/beaver.blend: binary", verdict)
+
+    def test_negative_control_without_such_files_nothing_is_left_out(self):
+        self.assertEqual(self.plan()["left_out"], {})
+
+
+class TestRunSize(ReviewCase):
+    def test_a_target_over_the_file_limit_is_refused_before_any_lens_starts(self):
+        limit = script("review_lenses").MAX_FILES
+        change(self.repo, {f"src/many/m{index}.py": f"VALUE = {index}\n" for index in range(limit)}, "many")
+        done = self.call("run", "--repo", str(self.repo), "--target", self.target)
+        self.assertEqual(done.returncode, 2)
+        self.assertIn(f"over {limit}", done.stderr)
         self.assertEqual(starts(self.root), [])
-        self.ok("stamp", "--repo", str(self.repo), "--target", self.target)
-        status = self.call("status", "--repo", str(self.repo))
-        self.assertEqual((status.returncode, status.stdout.strip()), (1, "review: blocked"))
+        self.assertEqual(self.plan()["files"], limit + 2)
+
+    def test_negative_control_a_target_within_the_limit_runs(self):
+        done = self.call("run", "--repo", str(self.repo), "--target", self.target)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertNotEqual(starts(self.root), [])
 
 
-class TestPushStep(unittest.TestCase):
-    def test_kvb_git_push_hands_no_push_row_before_a_clean_or_waived_review(self):
-        text = " ".join((SKILL.parent / "kvb-git-push" / "SKILL.md").read_text(encoding="utf-8").split())
-        self.assertIn("kvb-code-review/scripts/review.py status --repo <root>` prints `review: clean` or `review: waived` for the gated tree", text)
-        self.assertLess(text.index("**Review**"), text.index("**Hand over**"))
+class TestSerialLenses(unittest.TestCase):
+    MARK = "import sys, time; log = open(sys.argv[1], 'a'); log.write(f'start {sys.argv[2]}\\n'); log.flush(); time.sleep(0.3); log.write(f'end {sys.argv[2]}\\n')"
 
-
-class TestWaiver(ReviewCase):
-    def answer(self) -> str:
-        question = json.loads(self.ok("question", "--repo", str(self.repo)))["question"]
-        return f"Choice for decision d1 ({question}): Waive"
-
-    def test_a_signed_waiver_records_and_status_says_waived(self):
-        answer = self.answer()
-        with hub({"m1": (answer, "Skills")}) as port:
-            self.env = hub_home(self.root, self.env, port)
-            self.ok("waive", "--repo", str(self.repo), "--message", "m1", "--answer", answer, "--agent", "Skills")
-        self.assertEqual(self.ok("status", "--repo", str(self.repo)).strip(), "review: waived")
-
-    def test_an_unsigned_or_foreign_answer_and_an_unreachable_hub_refuse(self):
-        answer = self.answer()
-        with hub({"m1": (answer, "Skills")}) as port:
-            self.env = hub_home(self.root, self.env, port)
-            forged = self.call("waive", "--repo", str(self.repo), "--message", "m1", "--answer", answer, "--agent", "Other")
-            kept = self.call("waive", "--repo", str(self.repo), "--message", "m2", "--answer", answer.replace(": Waive", ": Keep blocked"), "--agent", "Skills")
-        gone = self.call("waive", "--repo", str(self.repo), "--message", "m1", "--answer", answer, "--agent", "Skills")
-        self.assertEqual([forged.returncode, kept.returncode, gone.returncode], [2, 2, 2])
-        self.assertIn("the hub refused the waiver", forged.stderr)
-        self.assertIn("the hub refused the waiver", kept.stderr)
-        self.assertIn("did not answer", gone.stderr)
-        self.assertEqual(self.call("status", "--repo", str(self.repo)).stdout.strip(), "review: missing")
+    def test_the_lenses_of_one_review_run_one_after_another_and_the_next_starts_only_after_the_first_is_read(self):
+        lenses = script("review_lenses")
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        log = Path(tmp.name) / "lens.log"
+        jobs = [(lenses.Lens(name, "diff", True, False), [sys.executable, "-c", self.MARK, str(log), name]) for name in ("security", "quality", "principles")]
+        runs = lenses.run_all(Path(tmp.name), jobs)
+        first = next(runs)
+        self.assertEqual((first[0], first[1]["code"]), ("security", 0))
+        self.assertEqual(log.read_text(encoding="utf-8").split("\n")[:-1], ["start security", "end security"])
+        self.assertEqual([name for name, _ in runs], ["quality", "principles"])
+        self.assertEqual(log.read_text(encoding="utf-8").split("\n")[:-1], [f"{edge} {name}" for name in ("security", "quality", "principles") for edge in ("start", "end")])
 
 
 if __name__ == "__main__":

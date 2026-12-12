@@ -9,10 +9,11 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = REPO_ROOT / "skills" / "kvb-code-clean" / "scripts" / "comments.py"
+SHELL = Path(__file__).resolve().parent / "fixtures" / "comments"
 BASE = {
     "casc.yaml.j2": "# Header kept from the base.\njenkins:\n  url: x\n",
     "app.py": "def old():\n    return 1\n",
-    "run.sh": "#!/bin/bash\necho old\n",
+    "run.sh": (SHELL / "base.sh").read_text(encoding="utf-8"),
 }
 UNSTAGED = {
     "casc.yaml.j2": BASE["casc.yaml.j2"]
@@ -25,9 +26,7 @@ UNSTAGED = {
     + '    """Return a."""\n'
     + "    # explain the next line\n"
     + "    return a  # noqa: E501\n",
-    "run.sh": BASE["run.sh"]
-    + "# shellcheck disable=SC2086\n"
-    + 'echo "#not a comment" $X\n',
+    "run.sh": (SHELL / "unstaged.sh").read_text(encoding="utf-8"),
 }
 STAGED = {
     "style.css": "a { color: red; }\n/* palette narration */\n",
@@ -112,7 +111,7 @@ class TestComments(unittest.TestCase):
         self.assertEqual(hits, sorted(STAGED_HITS))
 
     def test_directives_alone_exit_zero(self):
-        self._write({"run.sh": BASE["run.sh"] + "# shellcheck disable=SC2086\necho $X\n"})
+        self._write({"run.sh": (SHELL / "directive.sh").read_text(encoding="utf-8")})
         code, hits = self._hits()
         self.assertEqual(code, 0)
         self.assertEqual(hits, [("run.sh:3", "shell", "comment", True)])
