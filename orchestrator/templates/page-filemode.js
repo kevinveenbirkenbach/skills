@@ -1,5 +1,7 @@
   const MERMAID_SCRIPT = "/vendor/mermaid.min.js";
-  const fileModeView = {views: new Map(), data: new Map(), painters: new Map(), mermaid: null, sources: new WeakMap(), mode: "", drawn: 0};
+  const fileModeView = {views: new Map(), data: new Map(), painters: new Map(), mermaid: null, sources: new WeakMap(), mode: "", drawn: 0, tries: new Map()};
+  const WHOLE_RETRY_MS = 3000;
+  const WHOLE_TRIES = 10;
 
   /**
    * @param {Object} card a Match card or an inbox item.
@@ -154,20 +156,35 @@
    * @param {string} path the file.
    * @param {string} side old or new.
    * @returns {Object|string|null} what the file route answered under wholeKey(), "loading" until then, null for none.
+   * Only an answer or a 404 is kept: any other failure (the hub restarting, a 5xx, the network) shows null and asks
+   * again after WHOLE_RETRY_MS, at most WHOLE_TRIES times, since a kept failure showed "No whole file shipped" for a
+   * document the hub held until the page was reloaded.
    */
   function wholeData(source, key, path, side) {
     const cached = wholeKey(source, path, side);
     if (!fileModeView.data.has(cached)) {
       fileModeView.data.set(cached, "loading");
+      const paint = () => {
+        const painter = fileModeView.painters.get(key);
+        if (painter) {
+          painter();
+        }
+      };
       fetch(FileMode.route(source, path, side, false), {cache: "no-store"})
-        .then((response) => (response.ok ? response.json() : null))
-        .catch(() => null)
+        .then((response) => (response.ok ? response.json() : {missing: response.status === 404}))
+        .catch(() => ({missing: false}))
         .then((found) => {
-          fileModeView.data.set(cached, found);
-          const paint = fileModeView.painters.get(key);
-          if (paint) {
-            paint();
+          const failed = !found || Object.hasOwn(found, "missing");
+          const tries = (fileModeView.tries.get(cached) || 0) + 1;
+          fileModeView.data.set(cached, failed ? null : found);
+          if (failed && !found.missing && tries < WHOLE_TRIES) {
+            fileModeView.tries.set(cached, tries);
+            window.setTimeout(() => {
+              fileModeView.data.delete(cached);
+              paint();
+            }, WHOLE_RETRY_MS);
           }
+          paint();
         });
     }
     return fileModeView.data.get(cached);
