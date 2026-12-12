@@ -222,6 +222,10 @@ install_hub() {
 	local port
 	port="$(port_of "${REPO_ROOT}/orchestrator/.env")"
 	log "skills: starting the Orchestrator on http://localhost:${port}/, the principal door on http://localhost:$(principal_port_of "${REPO_ROOT}/orchestrator/.env")/principal/ (the only port to forward to a remote agent)"
+	if ! python3 -I "${REPO_ROOT}/orchestrator/vendor/fetch.py"; then
+		warn "skills: fetching the pinned vendor files failed; the Orchestrator stays as it is until 'make orchestrator-install' can reach registry.npmjs.org."
+		return 1
+	fi
 	rm -rf "${HUB}"
 	mkdir -p "${HUB}" "${STATE}" "${APPROVALS}" "${COUNCIL}" "${HOME}/.claude/projects" "${TREE_DIR}" "${UNITS}" "${APPROVERS}" "${KEPT}/resources"
 	chmod 700 "${APPROVERS}"

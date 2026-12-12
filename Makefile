@@ -1,6 +1,6 @@
 space := $(subst ,, )
 
-.PHONY: install project security lint unit test e2e check update budget orchestrator-install orchestrator-check orchestrator-pin orchestrator-runner orchestrator-hook runner-check operator-scripts-install watch-check mode-setup mode-check
+.PHONY: install project security lint vendor unit test e2e check update budget orchestrator-install orchestrator-check orchestrator-pin orchestrator-runner orchestrator-hook runner-check operator-scripts-install watch-check mode-setup mode-check
 
 # Install the skills globally into $HOME (.agents/skills + .claude/skills).
 install:
@@ -23,10 +23,13 @@ lint:
 	@if command -v shellcheck >/dev/null; then shellcheck scripts/*.sh; else echo "shellcheck not installed - skipped"; fi
 	@if command -v markdownlint-cli2 >/dev/null; then markdownlint-cli2 "**/*.md"; else echo "markdownlint-cli2 not installed - skipped"; fi
 
+vendor:
+	@python3 -I orchestrator/vendor/fetch.py
+
 # Param: JOBS parallel unit workers with pytest-xdist (default 8); without xdist the suite runs serially.
 # Param: HANG seconds before faulthandler dumps every thread of a stuck test (default 300).
 # Param: FORCE=1 reruns the suite on a tree whose fingerprint build/unit.stamp already holds from a green run.
-unit:
+unit: vendor
 	@fingerprint=$$(python3 scripts/unit_stamp.py fingerprint) || exit 2; \
 	if [ -z "$(FORCE)" ] && python3 scripts/unit_stamp.py matches "$$fingerprint"; then echo "unit: skipped, the last green run saw this exact tree (build/unit.stamp); FORCE=1 reruns"; exit 0; fi; \
 	if python3 -c "import xdist" 2>/dev/null; then python3 -m pytest -q -p no:cacheprovider -n $(or $(JOBS),8) --dist worksteal -o faulthandler_timeout=$(or $(HANG),300) --durations=25 tests --ignore=tests/e2e; else python3 -m unittest discover -s tests -q; fi && python3 scripts/unit_stamp.py record "$$fingerprint"
@@ -35,7 +38,7 @@ unit:
 test: lint unit
 
 # Param: ONLY test-name substrings to run, e.g. make e2e ONLY="test_match_ test_home_"; E2E_JOBS parallel spec files (default 3).
-e2e:
+e2e: vendor
 	@if python3 -c "import xdist" 2>/dev/null; then python3 -m pytest -q -p no:cacheprovider -n $(or $(E2E_JOBS),3) --dist loadfile tests/e2e $(if $(ONLY),-k "$(subst $(space), or ,$(strip $(ONLY)))"); else python3 -m unittest discover -s tests/e2e -p "test_*_e2e.py" $(addprefix -k ,$(ONLY)); fi
 
 # The whole gate in order: MEDUSA, then the fast tests, then E2E. It stops at a critical finding (security.py exit 1)

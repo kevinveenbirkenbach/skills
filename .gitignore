@@ -21,6 +21,9 @@ npm-debug.log*
 .state/
 .codebase-memory/
 
+# Fetched and sha256-checked by orchestrator/vendor/fetch.py (make vendor), too big for a hub-reviewed commit
+orchestrator/vendor/mermaid/mermaid.min.js
+
 # Editor / OS
 .DS_Store
 *.swp
