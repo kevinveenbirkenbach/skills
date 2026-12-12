@@ -4,7 +4,20 @@ import json
 import re
 import time
 
-from .diffs import stored_diff, valid_diff
+from .diffs import (
+    bound,
+    bound_diff,
+    bound_part,
+    part_of,
+    rules_of,
+    sealed_file,
+    store_files,
+    store_sealed,
+    stored_diff,
+    valid_diff,
+    valid_files,
+    valid_sealed,
+)
 from .errors import Conflict, Missing, ToolError
 from .fields import bounded, decode, expect, field
 from .records import digest
@@ -16,6 +29,8 @@ ERROR_LIMIT = 500
 SHOWN = ("task", "command", "head", "base", "target", "diff")
 FAILED = ("task", "command", "head", "error")
 REVIEW_SHOWN = ("id", "head", "diff")
+REVIEW_PARTS = ("files", "sealed", "sealed_sha256", "files_sha256", "rules_sha256")
+SEALING_FAILED = "sealing_failed"
 REVIEW_FAILED = ("id", "head", "error")
 ASK_SHOWN = ("ask", "head", "base", "target", "diff")
 ASK_FAILED = ("ask", "head", "error")
@@ -85,6 +100,33 @@ class Previewing:
         found = self.merge_previews.get(card_id(row["task"]))
         return found if found is not None and found["command"] == row["command"] else None
 
+    def unsealed(self, review: dict, seen: dict) -> bool:
+        """Returns:
+            Whether the hub binds sealed patches for the preview-built review
+            yet holds none to reveal, and has not failed to take them from
+            the runner, so preview_rows() asks the runner for them again.
+        """
+        bound_some = review.get("diff_sha256") and review.get("sealed_sha256") not in (None, "", signing.part_digest({}, review.get("salt", "")))
+        return bool(bound_some) and not seen.get(SEALING_FAILED) and not sealed_file(self.reviews.pages, "review", review["id"]).is_file()
+
+    def reseal(self, review: dict, found: dict, payload: dict) -> None:
+        """Args:
+            review: a preview-built review the hub bound, holding no sealed patches (unsealed()).
+            found: its bound preview, whose diff the sealed patches must belong to.
+            payload: a later runner preview of the same HEAD shipping sealed.
+        """
+        try:
+            sealed = valid_sealed(payload["sealed"], found["diff"])
+            matches = part_of(payload, "sealed", sealed, review.get("salt", "")) == review["sealed_sha256"]
+        except ToolError:
+            matches = False
+        if matches:
+            with self.reviews.changed:
+                if (self.reviews.get(review["id"]) or {}).get("status") == "pending":
+                    store_sealed(self.reviews.pages, "review", review["id"], sealed)
+        else:
+            self.merge_previews.change(review_card(review["id"]), {SEALING_FAILED: True})
+
     def shipped(self, review_id: str) -> bool:
         try:
             return bool(stored_diff(self.reviews.pages, "review", review_id)["diff"])
@@ -95,9 +137,28 @@ class Previewing:
         """Returns:
             The runner's diff of a review that shipped none, its staged tree
             against its worktree's HEAD: {head, diff} or {head, error}, with
-            moved, the HEAD it saw later, once HEAD moved; None before any.
+            moved, the HEAD it saw later, once HEAD moved; None before any,
+            and None for a diff that is not the one the review's
+            diff_sha256 binds (record_review_preview() binds the first).
         """
-        return None if self.shipped(review_id) else self.merge_previews.get(review_card(review_id))
+        found = None if self.shipped(review_id) else self.merge_previews.get(review_card(review_id))
+        review = self.reviews.get(review_id)
+        if found is None or "diff" not in found:
+            return found
+        return found if review is not None and bound(found["diff"], review) else None
+
+    def bound_review(self, review: dict, part: str, value: dict) -> dict:
+        """Returns:
+            bound_part() of the review's stored sealed patches or whole
+            files, while the diff the hub serves for it, its own or its
+            runner preview's, is the one its diff_sha256 binds; Missing
+            otherwise.
+        """
+        if self.shipped(review["id"]):
+            bound_diff(self.reviews.pages, review)
+        elif "diff" not in (self.review_preview(review["id"]) or {}):
+            raise Missing(review["id"])
+        return bound_part(review, part, value)
 
     def ask_preview(self, ask_id: str) -> dict | None:
         """Returns:
@@ -113,8 +174,8 @@ class Previewing:
             directory with the HEAD of the preview the hub holds, None for
             none, for the runner to preview the git merges among them; and
             every pending review in an absolute worktree that shipped no
-            diff, with its tree and the HEAD the hub last saw, for the
-            runner to diff the tree against HEAD; and "asks", every ask
+            diff, with its tree, its salt and the HEAD the hub last saw, for
+            the runner to diff the tree against HEAD; and "asks", every ask
             previewable() keeps, with the parent of the preview the hub
             holds, None for none, for the runner to preview the git
             commit-trees among them.
@@ -126,7 +187,8 @@ class Previewing:
         seen = {review["id"]: self.merge_previews.get(review_card(review["id"])) or {} for review in reviews}
         return {
             "rows": [{"task": row["task"], "command": row["command"], "directory": row["directory"], "head": (self.preview_of(row) or {}).get("head")} for row in rows],
-            "reviews": [{"id": review["id"], "worktree": review["worktree"], "tree": review["tree"], "head": seen[review["id"]].get("moved") or seen[review["id"]].get("head")} for review in reviews],
+            "reviews": [{"id": review["id"], "worktree": review["worktree"], "tree": review["tree"], "salt": review.get("salt", ""),
+                         "head": None if self.unsealed(review, seen[review["id"]]) else seen[review["id"]].get("moved") or seen[review["id"]].get("head")} for review in reviews],
             "asks": [{"id": ask["id"], "command": ask["command"], "cwd": ask["cwd"], "head": (self.ask_preview(ask["id"]) or {}).get("head")} for ask in asks],
         }
 
@@ -147,7 +209,21 @@ class Previewing:
         return {"id": key, "head": record["head"]}
 
     def record_review_preview(self, payload: dict) -> dict:
-        expect(payload, REVIEW_FAILED if "error" in payload else REVIEW_SHOWN)
+        """Args:
+            payload: {id, head, diff} with files, the whole files of the
+                File mode (valid_files), when the runner shipped them,
+                sealed_sha256 and files_sha256 (diffs.part_of()) for the
+                sealed patches it keeps and whole files it left out, and
+                rules_sha256 (diffs.rules_of()); or {id, head, error}.
+
+        Returns:
+            {id, head}; the first diff binds the review: its
+            signing.bound_digest() with the part digests becomes the
+            review's diff_sha256, with head as the parent it binds, which
+            the operator's signature covers and approval.py verify
+            recomputes, and no later preview replaces it.
+        """
+        expect(payload, REVIEW_FAILED if "error" in payload else REVIEW_SHOWN + tuple(name for name in REVIEW_PARTS if name in payload))
         review_id = field(payload, "id")
         review = self.reviews.get(review_id)
         if review is None or review["status"] != "pending":
@@ -158,11 +234,27 @@ class Previewing:
         if found is not None and "diff" in found and found["head"] != head:
             self.merge_previews.change(key, {"moved": head})
             return {"id": key, "head": head}
+        if review.get("diff_sha256"):
+            if found is not None and "diff" in found and "sealed" in payload and self.unsealed(review, found):
+                self.reseal(review, found, payload)
+            return {"id": key, "head": found["head"] if found is not None else head}
         record = {"head": head, "taken": time.time()}
         if "error" in payload:
             record["error"] = bounded(payload, "error", ERROR_LIMIT)
         else:
             record["diff"] = valid_diff(payload["diff"])
+            files = valid_files(payload["files"], record["diff"]) if "files" in payload else None
+            sealed = valid_sealed(payload["sealed"], record["diff"]) if "sealed" in payload else None
+            salt = review.get("salt", "")
+            parts = {"sealed_sha256": part_of(payload, "sealed", sealed, salt), "files_sha256": part_of(payload, "files", files, salt), "rules_sha256": rules_of(payload)}
+            with self.reviews.changed:
+                if (self.reviews.get(review_id) or {}).get("status") != "pending":
+                    raise Missing(review_id)
+                if files:
+                    store_files(self.reviews.pages, "review", review_id, files)
+                if sealed:
+                    store_sealed(self.reviews.pages, "review", review_id, sealed)
+                self.reviews.change(review_id, {**parts, "parent": head, "diff_sha256": signing.bound_digest(record["diff"], parts["sealed_sha256"], parts["files_sha256"], parts["rules_sha256"], review.get("message", ""), head)})
         self.merge_previews.remove(key)
         self.merge_previews.insert(key, record)
         return {"id": key, "head": head}

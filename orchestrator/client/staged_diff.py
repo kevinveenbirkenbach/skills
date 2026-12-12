@@ -19,13 +19,23 @@ Returns:
         note} per changed path, sorted by path, status A, M, D or B
         (binary); path is the file name with bytes that are no UTF-8
         written as backslash escapes; mode the git file mode, "old => new"
-        when it changed. patch holds the unified hunks; it is empty for a
-        binary file, a gitlink, a side over BLOB_LIMIT bytes (counted 0/0),
-        a path sandbox_paths denies (its FLOOR and the settings' deny lists)
-        and every file past DIFF_LIMIT bytes of JSON-encoded patch text. In
+        when it changed. patch holds the unified hunks; a gitlink side reads
+        "Subproject commit <id>" as git diff shows it, and every other side
+        reads as escaped() text. patch is empty for an opaque file (status
+        B): every side of it is opaque(), its extension in
+        hub_limits.OPAQUE with matching magic bytes in its first
+        BINARY_PROBE bytes (read streamed over BLOB_LIMIT), a NUL or a byte
+        that is no UTF-8 among them, mode 100644 and no "#!" prefix; its
+        note is binary_note() of its new side, its old one when deleted,
+        with its A, D or M. patch is empty with an UNSHOWN note for a side
+        over BLOB_LIMIT bytes that is not opaque (counted 0/0), a path
+        sandbox_paths denies (its FLOOR and the settings' deny lists) and
+        every file with changed lines past DIFF_LIMIT bytes of JSON-encoded
+        patch text, a masked one included (unshown_paths()). In
         a shown line every match of a MEDUSA secret rule for the file's name
         and every line from an ARMOUR line through its ARMOUR_END line reads
-        MASK, and the file carries the note MASKED; when no secret rule
+        mask_of() its clear text, MASK for a token-shaped one, else
+        MASK_TEXT, and the file carries the note MASKED; when no secret rule
         pattern loads, every text file ships no patch, only its counts and
         the note WITHHELD. sealed maps the path of each MASKED or WITHHELD
         file to its clear patch, while their JSON-encoded text stays within
@@ -52,15 +62,22 @@ Returns:
     merge_of: (directory, target) of a single git merge of one full object
         id; merge_preview: what that merge brings in; head_of: the commit
         HEAD names.
-    names_commit: whether a command may run git commit anywhere in it.
+    commit_parts: (directory, -m paragraphs, trailers, signoff) of a
+        commit_of command with no other message source; pinned_commit: the
+        binding, tree, parent and branch the permission hook pins for it.
 
-Every git call runs GIT with core.fsmonitor, core.hooksPath, lazy fetching,
-the system and the global config off, and an environment of only PASSED_ENV
-and FIXED_ENV (PATH set to TRUSTED_PATH). The permission hook and runner path
+Every git call runs GIT with core.fsmonitor, core.hooksPath, the attributes
+files, lazy fetching, replace refs, grafts, the system and the global config
+off, and an environment of only PASSED_ENV and FIXED_ENV (PATH set to
+TRUSTED_PATH), so every object reads as the bytes a commit records. No git
+diff, checkout or --textconv/--filters read runs: patches are computed here
+from raw blobs, so no repository filter, textconv, diff driver or
+.gitattributes entry changes what is shown. The permission hook and runner path
 (binding, bound_diff, commit_tree_diff, merge_preview, commit_tree_preview,
 head_of, commit_of, tree_of, commit_tree_of, merge_of) runs only plumbing that writes nothing (rev-parse,
-merge-base, symbolic-ref, ls-tree, ls-files, cat-file); only approval.py, run
-inside the sandbox, adds git write-tree. The diff itself is computed here:
+merge-base, symbolic-ref, ls-tree, ls-files, cat-file, config); approval.py
+and the permission hook's pinned_commit add git write-tree, which writes
+only tree objects of the staged index. The diff itself is computed here:
 the permission hook and the runner call this outside the sandbox in a directory the agent
 chose, where a planted repository config, hook, filter, diff driver, promisor
 remote or program on PATH must start nothing, and nothing in the working tree
@@ -70,19 +87,24 @@ is read.
 from __future__ import annotations
 
 import bisect
+import codecs
 import difflib
 import fnmatch
 import hashlib
 import itertools
 import json
 import os
+import pwd
 import re
 import shlex
+import stat
 import subprocess
+import tempfile
 from pathlib import Path
 
 import hub_limits
 import sandbox_paths
+from shell_segments import ASSIGNMENT
 
 DIFF_LIMIT = hub_limits.DIFF_LIMIT
 FILE_CAP = hub_limits.FILE_CAP
@@ -90,6 +112,10 @@ PATH_LIMIT = hub_limits.PATH_LIMIT
 WITHHELD = hub_limits.WITHHELD
 MASKED = hub_limits.MASKED
 MASK = hub_limits.MASK
+OVER_DIFF = hub_limits.OVER_DIFF
+OVER_BLOB = hub_limits.OVER_BLOB
+DENIED = hub_limits.DENIED
+UNSHOWN = hub_limits.UNSHOWN
 SEALED_LIMIT = hub_limits.SEALED_LIMIT
 FILES_LIMIT = hub_limits.FILES_LIMIT
 BLOB_LIMIT = 2 << 20
@@ -101,20 +127,26 @@ VALUE_QUOTES = "\"'` \t"
 VALUE_QUOTED = re.compile(r'"([^"]*)"|\'([^\']*)\'|`([^`]*)`')
 GIT_TIMEOUT = 30
 GITLINK = "160000"
+LFS_POINTER = b"version https://git-lfs"
+EXTERNAL_ATTRIBUTE = re.compile(r"(?<![\w-])(?:filter|working-tree-encoding)\b")
 SECRET_CWE = re.compile(r"CWE-(?:259|321|540|798)\b")
-RULES_HOME = Path.home() / ".local" / "pipx" / "venvs" / "medusa-security" / "lib"
+ACCOUNT_HOME = Path(pwd.getpwuid(os.getuid()).pw_dir)
+RULES_HOME = ACCOUNT_HOME / ".local" / "pipx" / "venvs" / "medusa-security" / "lib"
 RULES_TAIL = "python3*/site-packages/medusa/rules"
-CACHE = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "kvb-orchestrator" / "secret-rules.json"
+CACHE = ACCOUNT_HOME / ".cache" / "kvb-orchestrator" / "secret-rules.json"
 GIT = "/usr/bin/git"
 TRUSTED_PATH = "/usr/bin:/bin"
-SAFE = (GIT, "--no-pager", "--no-lazy-fetch", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null")
+SAFE = (GIT, "--no-pager", "--no-lazy-fetch", "--no-replace-objects", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.attributesFile=/dev/null")
 PASSED_ENV = ("HOME", "LANG", "LC_ALL", "LC_CTYPE")
-FIXED_ENV = {"GIT_OPTIONAL_LOCKS": "0", "GIT_NO_LAZY_FETCH": "1", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull, "PATH": TRUSTED_PATH}
+FIXED_ENV = {"GIT_OPTIONAL_LOCKS": "0", "GIT_NO_LAZY_FETCH": "1", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_NO_REPLACE_OBJECTS": "1",
+             "GIT_GRAFT_FILE": os.devnull, "GIT_ATTR_NOSYSTEM": "1", "PATH": TRUSTED_PATH}
 INTENT_TO_ADD = 0x20000000
 TOPLEVELS: dict[str, tuple[Path, tuple]] = {}
 TOPLEVELS_KEPT = 64
 DEBUG_LINES = 5
-NAMES_COMMIT = re.compile(r"(?<![\w.-])git(?![\w.-]).*(?<![\w-])commit(?![\w-])", re.DOTALL)
+SHELL_MARKS = ("$", "`", "<", ">", "\n", "\r", ";", "&", "|")
+QUIET_FLAGS = frozenset({"quiet", "no-verify", "no-edit", "gpg-sign", "no-gpg-sign", "no-amend"})
+LS_FILES = ["ls-files", "-s", "-z", "--debug"]
 VERBS = ("commit", "commit-tree", "merge")
 OBJECT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 TREE_ARGS = ("-m", "-F", "-p")
@@ -143,10 +175,10 @@ NARROWING = {"only", "include", "interactive", "patch", "pathspec-from-file", "n
 REWRITING = {"amend"}
 SHORT_ARGS = set("mFcCtuSU")
 KEPT_VARS = {"GIT_EDITOR", "GIT_SEQUENCE_EDITOR", "GIT_PAGER", "GIT_TERMINAL_PROMPT", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_AUTHOR_DATE", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "GIT_COMMITTER_DATE"}
-ASSIGNMENT = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)=.*")
-ARMOUR = re.compile(r"-----BEGIN [A-Z0-9 ]+-----")
+ARMOUR =re.compile(r"-----BEGIN [A-Z0-9 ]+-----")
 ARMOUR_END = re.compile(r"-----END [A-Z0-9 ]+-----")
 HUNK = re.compile(r"@@ -([0-9]+)(?:,[0-9]+)? \+([0-9]+)(?:,[0-9]+)? @@")
+CONTROL = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f⟨⟩\udc80-\udcff]")
 Patterns = list[re.Pattern]
 Rules = list[tuple[tuple[str, ...], Patterns]]
 Spans = list[list[tuple[int, int]]]
@@ -156,10 +188,27 @@ class DiffError(Exception):
     pass
 
 
+def private_tmpdir() -> dict[str, str]:
+    """Returns:
+        {"TMPDIR": path} when the environment's TMPDIR is a real directory of
+        this user that no group or other user can enter, else {}.
+    """
+    value = os.environ.get("TMPDIR", "")
+    try:
+        info = os.lstat(value) if os.path.isabs(value) else None
+    except OSError:
+        return {}
+    private = info is not None and stat.S_ISDIR(info.st_mode) and info.st_uid == os.getuid() and not info.st_mode & 0o077
+    return {"TMPDIR": value} if private else {}
+
+
+def git_env() -> dict[str, str]:
+    return {**{key: os.environ[key] for key in PASSED_ENV if key in os.environ}, **private_tmpdir(), **FIXED_ENV}
+
+
 def git(cwd: Path, args: list[str], data: bytes | None) -> bytes:
     try:
-        env = {**{key: os.environ[key] for key in PASSED_ENV if key in os.environ}, **FIXED_ENV}
-        done = subprocess.run([*SAFE, *args], cwd=cwd, input=data, capture_output=True, timeout=GIT_TIMEOUT, check=False, env=env)
+        done = subprocess.run([*SAFE, *args], cwd=cwd, input=data, capture_output=True, timeout=GIT_TIMEOUT, check=False, env=git_env())
     except (OSError, subprocess.TimeoutExpired) as error:
         raise DiffError(f"git {args[0]} failed to start: {error}") from error
     if done.returncode != 0:
@@ -199,6 +248,53 @@ def blobs(cwd: Path, oids: set[str]) -> dict[str, bytes]:
         found[oid] = out[end + 1 : end + 1 + size]
         at = end + 2 + size
     return found
+
+
+def streamed(cwd: Path, oid: str) -> tuple[bytes, int, str]:
+    """Returns:
+        The first BINARY_PROBE bytes of blob oid, its size and its sha256,
+        read in chunks so a blob over BLOB_LIMIT is never held whole.
+    """
+    digest, probe, size = hashlib.sha256(), b"", 0
+    try:
+        with subprocess.Popen([*SAFE, "cat-file", "blob", oid], cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=git_env()) as process:
+            for chunk in iter(lambda: process.stdout.read(1 << 20), b""):
+                probe = probe or chunk[:BINARY_PROBE]
+                digest.update(chunk)
+                size += len(chunk)
+            code = process.wait(timeout=GIT_TIMEOUT)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise DiffError(f"git cat-file failed to start: {error}") from error
+    if code != 0:
+        raise DiffError(f"git cat-file blob {oid} failed")
+    return probe, size, digest.hexdigest()
+
+
+def binary_note(size: int, digest: str, status: str) -> str:
+    return f"binary {hub_limits.BINARY_CHANGES[status]}, {size} bytes, sha256 {digest}"
+
+
+def escaped(data: bytes) -> str:
+    """Returns:
+        data as UTF-8 text, every control character but tab and newline
+        written as <U+XXXX> and every byte that is no UTF-8 as <0xXX>, in
+        angle brackets U+27E8 and U+27E9, so no byte hides in a shown patch.
+    """
+    return CONTROL.sub(lambda hit: f"⟨U+{ord(hit[0]):04X}⟩" if ord(hit[0]) < 0xDC00 else f"⟨0x{ord(hit[0]) - 0xDC00:02X}⟩", data.decode("utf-8", "surrogateescape"))
+
+
+def opaque(path: str, side: tuple[str, str], head: bytes) -> bool:
+    kinds = hub_limits.OPAQUE.get(hub_limits.extension(path), ())
+    magic = any(all(head[at : at + len(magic)] == magic for at, magic in kind) for kind in kinds)
+    return side[0] == hub_limits.OPAQUE_MODE and not head.startswith(b"#!") and magic and not textual(head)
+
+
+def textual(head: bytes) -> bool:
+    try:
+        codecs.getincrementaldecoder("utf-8")().decode(head, final=False)
+    except UnicodeDecodeError:
+        return False
+    return b"\0" not in head
 
 
 def stat_mark(path: Path) -> tuple[int, int] | None:
@@ -274,7 +370,11 @@ def staged(top: Path) -> bytes:
     Raises:
         DiffError: for an index with unmerged paths, as git write-tree.
     """
-    found = flagged(git(top, ["ls-files", "-s", "-z", "--debug"], None))
+    return staged_of(git(top, LS_FILES, None))
+
+
+def staged_of(raw: bytes) -> bytes:
+    found = flagged(raw)
     if any(record.partition(b"\t")[0].split()[2:] != [b"0"] for record, _ in found):
         raise DiffError("the index holds unmerged paths")
     return b"".join(record + b"\0" for record, flags in found if not flags & INTENT_TO_ADD)
@@ -347,8 +447,9 @@ def text_lines(text: str) -> list[str]:
 def rules_digest(root: Path | None) -> str:
     """Returns:
         The sha256 hex of the canonical [path, sha256 of its bytes] of every
-        rule file under root, sorted: the key secret_rules() caches the
-        parsed rules under in CACHE; "" without a rules directory.
+        rule file under root, sorted: what the review digest binds of the
+        rules its diff was masked with, and the key secret_rules() caches
+        the parsed rules under in CACHE; "" without a rules directory.
     """
     if root is None or not root.is_dir():
         return ""
@@ -386,6 +487,15 @@ def secret_rules(root: Path | None) -> Rules | None:
     except OSError:
         pass
     return loaded(raw)
+
+
+def fresh_rules(root: Path | None) -> Rules | None:
+    """Returns:
+        secret_rules() parsed from the rule files themselves, never read
+        from or written to CACHE.
+    """
+    raw = None if root is None or not root.is_dir() else parsed_rules(sorted(root.rglob("*.yaml")))
+    return None if raw is None else loaded(raw)
 
 
 def loaded(raw: list) -> Rules:
@@ -483,10 +593,14 @@ def merged(spans: list[tuple[int, int]]) -> list[tuple[int, int]]:
     return found
 
 
+def mask_of(clear: str) -> str:
+    return MASK if hub_limits.TOKEN.fullmatch(clear) else hub_limits.MASK_TEXT
+
+
 def masked(line: str, spans: list[tuple[int, int]]) -> str:
     parts, at = [], 0
     for begin, end in merged(spans):
-        parts += [line[at:begin], MASK]
+        parts += [line[at:begin], mask_of(line[begin:end])]
         at = end
     return "".join([*parts, line[at:]])
 
@@ -518,21 +632,21 @@ def masked_patch(lines: list[str], old: Spans, new: Spans) -> list[str]:
     return found
 
 
-def entry(head: dict, before: bytes | None, after: bytes | None, rules: Rules | None) -> tuple[dict, list[str], list[str] | None]:
+def entry(head: dict, before: bytes | None, after: bytes | None, rules: Rules | None, unread: str) -> tuple[dict, list[str], list[str] | None]:
     """Args:
         head: the entry's path, status and mode.
+        unread: the UNSHOWN note the entry carries when a side is None.
 
     Returns:
         The diff entry without its patch, the patch lines to show, and the
         clear lines when they differ from those shown (masked or withheld),
-        else None; no lines for a binary side or one over BLOB_LIMIT.
+        else None; none with the note unread for a side that was not read.
+        Both sides read as escaped() text, whatever bytes they hold.
     """
     found = {**head, "additions": 0, "deletions": 0, "note": ""}
     if before is None or after is None:
-        return found, [], None
-    if b"\0" in before[:BINARY_PROBE] or b"\0" in after[:BINARY_PROBE]:
-        return {**found, "status": "B"}, [], None
-    texts = (before.decode("utf-8", "replace"), after.decode("utf-8", "replace"))
+        return {**found, "note": unread}, [], None
+    texts = (escaped(before), escaped(after))
     lines = list(difflib.unified_diff(*map(text_lines, texts), lineterm="", n=CONTEXT))[2:]
     found.update(additions=sum(1 for line in lines if line.startswith("+")), deletions=sum(1 for line in lines if line.startswith("-")))
     if not any_pattern(rules):
@@ -544,10 +658,12 @@ def entry(head: dict, before: bytes | None, after: bytes | None, rules: Rules | 
     return {**found, "note": MASKED}, shown, lines
 
 
-def content_of(side: tuple[str, str] | None, gitlink: bool, contents: dict[str, bytes | None]) -> bytes | None:
+def content_of(side: tuple[str, str] | None, contents: dict[str, bytes | None]) -> bytes | None:
     if side is None:
         return b""
-    return None if gitlink else contents.get(side[1])
+    if side[0] == GITLINK:
+        return f"Subproject commit {side[1]}\n".encode("ascii")
+    return contents.get(side[1])
 
 
 def review_diff(cwd: Path, rules: Path | None) -> tuple[list[dict], dict[str, str]]:
@@ -606,10 +722,15 @@ def commit_tree_preview(cwd: Path, tree: str, parent: str, rules: Path | None) -
     return {"head": parent, "base": parent, "target": tree, "diff": commit_tree_diff(top, tree, [parent], rules)[0]}
 
 
-def fetched(cwd: Path, old: dict, new: dict, changed: list[str], contents: dict[str, bytes | None]) -> None:
+def fetched(cwd: Path, old: dict, new: dict, changed: list[str], contents: dict[str, bytes | None]) -> dict[str, tuple[bytes, int, str]]:
+    """Returns:
+        streamed() of every changed blob over BLOB_LIMIT; contents gains
+        every other one.
+    """
     needed = {side[path][1] for side in (old, new) for path in changed if path in side and side[path][0] != GITLINK and side[path][1] not in contents}
     sizes = blob_sizes(cwd, needed)
     contents.update(blobs(cwd, {oid for oid in needed if sizes[oid] <= BLOB_LIMIT}))
+    return {oid: streamed(cwd, oid) for oid in sorted(needed) if sizes[oid] > BLOB_LIMIT}
 
 
 def shown_path(path: str) -> str:
@@ -619,12 +740,50 @@ def shown_path(path: str) -> str:
     return shown
 
 
-def path_entry(path: str, before: tuple[str, str] | None, after: tuple[str, str] | None, contents: dict[str, bytes | None], rules: Rules | None) -> tuple[dict, list[str], list[str] | None]:
+def path_entry(path: str, pair: tuple[tuple[str, str] | None, tuple[str, str] | None], contents: dict[str, bytes | None], oversize: dict[str, tuple[bytes, int, str]], rules: Rules | None) -> tuple[dict, list[str], list[str] | None]:
+    """Args:
+        pair: the path's old and new side, None where it does not exist.
+        oversize: streamed() of each blob over BLOB_LIMIT (fetched()).
+    """
+    before, after = pair
     status = "A" if before is None else "D" if after is None else "M"
-    gitlink = any(side is not None and side[0] == GITLINK for side in (before, after))
-    modes = list(dict.fromkeys(side[0] for side in (before, after) if side is not None))
+    modes = list(dict.fromkeys(side[0] for side in pair if side is not None))
     head = {"path": shown_path(path), "status": status, "mode": " => ".join(modes)}
-    return entry(head, content_of(before, gitlink, contents), content_of(after, gitlink, contents), rules)
+    if any(side is not None and side[1] in contents and contents[side[1]] is None for side in pair):
+        return entry(head, None, None, rules, DENIED)
+    heads = {side[1]: oversize[side[1]][0] if side[1] in oversize else content_of(side, contents) for side in pair if side is not None}
+    if all(side is None or opaque(path, side, heads[side[1]]) for side in pair):
+        oid = (before if status == "D" else after)[1]
+        size, digest = oversize[oid][1:] if oid in oversize else (len(heads[oid]), hashlib.sha256(heads[oid]).hexdigest())
+        return {**head, "status": "B", "additions": 0, "deletions": 0, "note": binary_note(size, digest, status)}, [], None
+    return entry(head, content_of(before, contents), content_of(after, contents), rules, OVER_BLOB)
+
+
+def external(path: str, side: tuple[str, str] | None, contents: dict[str, bytes | None], lines: list[str]) -> bool:
+    """Args:
+        side: the path's new side, None when the commit deletes it.
+        lines: its patch lines as path_entry() shows them.
+
+    Returns:
+        Whether what the commit records for path is not what a checkout
+        writes or runs: a Git LFS pointer, a .lfsconfig, or a
+        .gitattributes whose patch adds a filter= or working-tree-encoding
+        line.
+    """
+    name = path.rsplit("/", 1)[-1]
+    pointer = side is not None and (contents.get(side[1]) or b"").startswith(LFS_POINTER)
+    attributes = name == ".gitattributes" and any(line.startswith("+") and EXTERNAL_ATTRIBUTE.search(line) for line in lines)
+    return pointer or name == ".lfsconfig" or attributes
+
+
+def unshown_paths(diff: list[dict]) -> list[str]:
+    """Returns:
+        The paths of the text files of diff whose patch it does not ship:
+        status other than B, an empty patch, and an UNSHOWN note or changed
+        lines without a MASKED or WITHHELD note, whose sealed patch a
+        reveal shows instead.
+    """
+    return [entry["path"] for entry in diff if entry["status"] != "B" and not entry["patch"] and (entry["note"] in UNSHOWN or (entry["note"] not in (MASKED, WITHHELD) and entry["additions"] + entry["deletions"] > 0))]
 
 
 def encoded_size(text: str) -> int:
@@ -700,7 +859,7 @@ def masked_texts(texts: list[str | None], patterns: Patterns) -> list[str | None
     def shown(line: str) -> str:
         kinds = covered.get(line, set())
         if len(kinds) > 1:
-            return MASK
+            return mask_of(line)
         spans = [*(span for kind in kinds for span in kind), *value_spans(line, values)]
         return masked(line, spans) if spans else line
 
@@ -724,7 +883,7 @@ def whole(found: dict, pair: tuple[tuple[str, str] | None, tuple[str, str] | Non
     if any(side is not None and text is None for side, text in zip(pair, texts, strict=True)):
         return None
     patterns = rule_patterns(found["path"], rules)
-    old, new = masked_texts([None if text is None else text.decode("utf-8", "replace") for text in texts], patterns)
+    old, new = masked_texts([None if text is None else escaped(text) for text in texts], patterns)
     return {"old": old, "new": new}
 
 
@@ -745,12 +904,16 @@ def collected(cwd: Path, found_sides: tuple[dict, dict, dict[str, bytes | None]]
         raise DiffError(f"{len(changed)} paths changed, a preview lists at most {FILE_CAP}")
     for path in changed:
         shown_path(path)
-    fetched(cwd, old, new, changed, contents)
+    oversize = fetched(cwd, old, new, changed, contents)
     secrets = secret_rules(rules)
     diff, sealed, spent, kept, full = [], {}, 0, 0, False
     files, filled = {}, 0
     for path in changed:
-        found, lines, clear = path_entry(path, old.get(path), new.get(path), contents, secrets)
+        found, lines, clear = path_entry(path, (old.get(path), new.get(path)), contents, oversize, secrets)
+        if external(path, new.get(path), contents, lines):
+            found, lines, clear = {**found, "note": hub_limits.EXTERNAL}, [], None
+        elif new.get(path) is not None and new[path][0] == GITLINK and not found["note"]:
+            found = {**found, "note": hub_limits.GITLINK_NOTE}
         texts = whole(found, (old.get(path), new.get(path)), contents, secrets)
         size = 0 if texts is None else sum(encoded_size(text) for text in texts.values() if text is not None)
         if texts is not None and filled + size <= FILES_LIMIT:
@@ -763,15 +926,91 @@ def collected(cwd: Path, found_sides: tuple[dict, dict, dict[str, bytes | None]]
             patch = ""
         else:
             spent += size
-        diff.append({**found, "patch": patch})
-        if clear is not None and kept + encoded_size("\n".join(clear)) <= SEALED_LIMIT:
+        if lines and not patch:
+            found = {**found, "note": OVER_DIFF}
+        elif clear is not None and kept + encoded_size("\n".join(clear)) <= SEALED_LIMIT:
             sealed[found["path"]] = "\n".join(clear)
             kept += encoded_size(sealed[found["path"]])
+        elif clear:
+            found = {**found, "note": OVER_DIFF}
+        diff.append({**found, "patch": patch})
     return diff, sealed, files
 
 
-def names_commit(command: str) -> bool:
-    return NAMES_COMMIT.search(command) is not None
+def commit_parts(command: str, cwd: str) -> tuple[Path, list[str], list[str], bool] | None:
+    """Returns:
+        For a commit_of() command whose words are only -m/--message, --trailer,
+        -s/--signoff and QUIET_FLAGS (-q, -n, -S), the directory, its -m
+        paragraphs, its trailers and whether it signs off, from which
+        committing.message_of() builds the message a reviewed commit
+        records; None for any other command or one without -m.
+    """
+    found = git_words(command, cwd)
+    if not found or found[1][0] != "commit" or not index_only(found[1][1:]):
+        return None
+    paragraphs, trailers, signoff = [], [], False
+    words = iter(found[1][1:])
+    for word in words:
+        if word.startswith("--"):
+            name, equals, value = word[2:].partition("=")
+            name = long_option(name)
+            if name in ("message", "trailer"):
+                value = value if equals else next(words, None)
+                if value is None:
+                    return None
+                (paragraphs if name == "message" else trailers).append(value)
+            elif name == "signoff":
+                signoff = True
+            elif name not in QUIET_FLAGS:
+                return None
+            continue
+        for at, flag in enumerate(word[1:]):
+            if flag in "mS":
+                value = word[at + 2 :] or (next(words, None) if flag == "m" else "")
+                if value is None:
+                    return None
+                paragraphs += [value] if flag == "m" else []
+                break
+            if flag == "s":
+                signoff = True
+            elif flag not in "qn":
+                return None
+    return (found[0], paragraphs, trailers, signoff) if paragraphs else None
+
+
+def pinned_commit(cwd: Path) -> dict:
+    """Returns:
+        {binding, tree, parent, branch}: binding() of the staged index, the
+        tree git write-tree writes of it, both read from one copy of the
+        index file so the index itself is never written, the commit its
+        branch names ("" for none yet) and that branch without refs/heads/;
+        DiffError for a detached HEAD.
+    """
+    top = toplevel(cwd)
+    ref = git(top, ["symbolic-ref", "-q", "HEAD"], None).decode("utf-8", "surrogateescape").strip()
+    if not ref.startswith("refs/heads/"):
+        raise DiffError("HEAD names no branch")
+    parent = git(top, ["for-each-ref", "--format=%(objectname)", ref], None).decode("ascii").strip()
+    index = Path(git(top, ["rev-parse", "--path-format=absolute", "--git-path", "index"], None).decode("utf-8", "surrogateescape").strip())
+    with tempfile.TemporaryDirectory(prefix="kvb-pinned-index-") as scratch:
+        copy = Path(scratch) / "index"
+        try:
+            copy.write_bytes(index.read_bytes())
+        except OSError as error:
+            raise DiffError(f"the index cannot be read: {error}") from error
+        records = staged_of(indexed_git(top, LS_FILES, copy))
+        tree = indexed_git(top, ["write-tree"], copy).decode("ascii").strip()
+    return {"binding": hashlib.sha256(records).hexdigest(), "tree": tree, "parent": parent, "branch": ref.removeprefix("refs/heads/")}
+
+
+def indexed_git(cwd: Path, args: list[str], index: Path) -> bytes:
+    try:
+        done = subprocess.run([*SAFE, *args], cwd=cwd, capture_output=True, timeout=GIT_TIMEOUT, check=False, env={**git_env(), "GIT_INDEX_FILE": str(index)})
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise DiffError(f"git {args[0]} failed to start: {error}") from error
+    if done.returncode != 0:
+        raise DiffError(f"git {' '.join(args)} failed: {done.stderr.decode('utf-8', 'replace').strip()}")
+    return done.stdout
 
 
 def commit_of(command: str, cwd: str) -> Path | None:
@@ -826,8 +1065,11 @@ def git_words(command: str, cwd: str) -> tuple[Path, list[str]] | None:
     """Returns:
         For a command that is one git VERBS call, optionally behind what
         commit_of passes, the directory it runs in and its words from the
-        verb on; None for any other command.
+        verb on; None for any other command and for one holding any of
+        SHELL_MARKS, which a shell would expand or chain.
     """
+    if any(mark in command for mark in SHELL_MARKS):
+        return None
     try:
         words = shlex.split(command)
     except ValueError:
@@ -880,7 +1122,7 @@ def launched(place: Path, words: list[str]) -> tuple[Path, list[str]]:
 
 
 def past_assignments(words: list[str]) -> list[str]:
-    while words and (assigned := ASSIGNMENT.fullmatch(words[0])):
+    while words and (assigned := ASSIGNMENT.match(words[0])):
         if assigned.group(1).startswith("GIT_") and assigned.group(1) not in KEPT_VARS:
             return []
         words = words[1:]

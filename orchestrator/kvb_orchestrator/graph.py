@@ -5,6 +5,7 @@ from collections import Counter
 from .council import CHAIR_OFFICE, HUMAN, agent, ordered, subagent
 from .names import Directory
 from .orbits import affinity
+from .people import AGENT_ROLE, INTERNAL, OPERATOR_ROLE
 from .records import shown
 from .register import ENDED, parties, status_of
 
@@ -86,6 +87,8 @@ def graph(radio: list[dict], grant_rows: list[dict], tasks: dict[str, dict], cla
             "timeline": directory.timeline(key, begin) or [{"name": label, "since": end}],
             "tasks": list(holders.get(key, {}).values()),
             "claims": [claim for claim in claims if claim["session"] == key],
+            "scope": INTERNAL,
+            "roles": [OPERATOR_ROLE if node_kind == "operator" else AGENT_ROLE],
         }
         for key, node_kind, parent, label in plan
     ]

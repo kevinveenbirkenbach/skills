@@ -11,6 +11,7 @@ from .signed import pruning, signing
 PRUNE_TASK = "prune"
 ANNOUNCE_KEYS = ("kind", "argv")
 APPLY_KEYS = ("kind", "argv", "not_before")
+UNANNOUNCED = "refused: the announce job signed with this prune is not done, and no task is pruned unannounced"
 
 
 def prune_request(raw: object) -> bool:
@@ -63,6 +64,24 @@ class Prunes:
     def prune_changes(self, raw: object) -> list[dict]:
         tasks = read_register(self.council / REGISTER)
         return prune_items(raw, time.time(), {task for task, row in tasks.items() if status_of(row) not in ENDED})
+
+    def unannounced(self, job: dict) -> bool:
+        """Args:
+            job: a job claim() just moved to running.
+
+        Returns:
+            True once it is a prune apply job whose announce job, signed with
+            it, is not done, and it moved on to refused (UNANNOUNCED): the
+            runner never claims it.
+        """
+        if job.get("kind") != PRUNE_JOB or job.get("not_before") is None:
+            return False
+        if self.jobs.copied(lambda other: other.get("kind") == PRUNE_JOB and other.get("not_before") is None and other.get("proof") == job.get("proof") and other["status"] == "done"):
+            return False
+        refused, changed = self.jobs.transition(job["id"], "running", {"status": "refused", "output": UNANNOUNCED, "finished": time.time()})
+        if changed:
+            self.ended(refused, False)
+        return True
 
     def prune(self, body: bytes) -> dict:
         """Args:

@@ -1,0 +1,90 @@
+{
+  "commit": "commit",
+  "globals": ["--no-pager", "-P"],
+  "hardened": [
+    "--no-optional-locks", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=", "-c", "core.pager=cat", "-c", "diff.external=", "-c", "log.showSignature=false",
+    "-c", "gpg.program=gpg", "-c", "gpg.ssh.program=ssh-keygen", "-c", "gpg.x509.program=gpgsm", "-c", "diff.submodule=short", "--no-lazy-fetch"
+  ],
+  "verbs": {
+    "blame": {"hardened": ["--no-ext-diff", "--no-textconv"]},
+    "branch": {
+      "options": [
+        "-a", "--all", "-r", "--remotes", "-l", "--list", "-v", "-vv", "-av", "--verbose", "--show-current", "-i", "--ignore-case", "--color", "--no-color",
+        "--column", "--no-column", "--omit-empty", "--no-abbrev", "--contains=", "--no-contains=", "--merged=", "--no-merged=", "--points-at=", "--sort=",
+        "--format=", "--color=", "--column=", "--abbrev="
+      ],
+      "operands": ["-l", "--list"]
+    },
+    "cat-file": {},
+    "count-objects": {},
+    "describe": {},
+    "diff": {"hardened": ["--no-ext-diff", "--no-textconv"]},
+    "diff-tree": {"hardened": ["--no-ext-diff", "--no-textconv"]},
+    "for-each-ref": {},
+    "grep": {"hardened": ["--no-textconv"]},
+    "log": {"hardened": ["--no-ext-diff", "--no-textconv"]},
+    "ls-files": {},
+    "ls-tree": {},
+    "merge-base": {},
+    "name-rev": {},
+    "remote": {
+      "forms": {
+        "": {"options": [], "operands": false},
+        "-v": {"options": [], "operands": false},
+        "--verbose": {"options": [], "operands": false},
+        "show": {"options": ["-n"], "operands": false},
+        "get-url": {"options": ["--push", "--all"], "operands": true}
+      }
+    },
+    "rev-list": {},
+    "rev-parse": {},
+    "shortlog": {},
+    "show": {"hardened": ["--no-ext-diff", "--no-textconv"]},
+    "show-ref": {},
+    "stash": {"forms": {"list": {"hardened": ["--no-ext-diff", "--no-textconv"]}, "show": {"hardened": ["--no-ext-diff", "--no-textconv"]}}},
+    "status": {
+      "options": [
+        "-s", "--short", "-b", "--branch", "-sb", "--porcelain", "--porcelain=", "--long", "-u", "-uno", "-unormal", "-uall", "--untracked-files=",
+        "--ignore-submodules=", "--ignored", "--ignored=", "-z", "--column", "--no-column", "--ahead-behind", "--no-ahead-behind", "--renames",
+        "--no-renames", "--find-renames=", "--show-stash", "--"
+      ],
+      "operands": true
+    },
+    "version": {}
+  },
+  "refused_long": ["submodule", "output","ext-diff", "textconv", "filters", "open-files-in-pager", "upload-pack", "exec", "help"],
+  "refused_short": "O",
+  "prefixes": ["builtin", "command"],
+  "launchers": [
+    "nice", "nohup", "time", "timeout", "stdbuf", "setsid", "ionice", "taskset", "chrt", "strace", "ltrace", "find", "unbuffer", "coproc", "!", "{", "if", "then",
+    "else", "elif", "do", "while", "until", "for", "case", "select", "function"
+  ],
+  "root": ["sudo", "doas", "run0", "pkexec"],
+  "interpreters": [
+    "sh", "bash", "dash", "zsh", "ksh", "mksh", "ash", "yash", "fish", "csh", "tcsh", "busybox", "env", "xargs", "parallel", "watch", "su", "runuser", "script",
+    "ssh", "flock", "expect", "tmux", "screen", "systemd-run", "at", "batch", "unshare", "nsenter", "chroot", "bwrap", "firejail"
+  ],
+  "evaluators": ["eval", "exec", "source", "."],
+  "setters": ["trap", "let", "declare", "typeset", "local", "export", "readonly", "unset", "getopts", "read", "mapfile", "readarray", "enable"],
+  "stateful": ["cd", "pushd", "popd", "hash", "set", "shopt", "alias", "unalias", "umask", "ulimit"],
+  "builtins": ["printf", "test", "[", "[[", "shift", "wait", "compgen"],
+  "runners": [
+    "python", "pypy", "perl", "node", "nodejs", "deno", "bun", "ruby", "irb", "php", "lua", "luajit", "tclsh", "wish", "pwsh", "Rscript", "R", "julia", "guile",
+    "gdb", "dc", "ed", "ex", "m4", "sqlite3", "psql", "mysql", "sed", "gsed", "awk", "gawk", "mawk", "nawk", "vi", "vim", "nvim", "view"
+  ],
+  "filters": ["head", "tail", "wc", "sort", "uniq", "cut", "tr", "grep", "egrep", "fgrep", "jq", "column", "nl", "tac", "rev", "fold", "cat"],
+  "warnings": {
+    "deletes recursively": "(?<![\\w.-])rm\\s(?:.*\\s)?(?:-[^-\\s]*[rR]|--r|-\\S*[*?\\[]|[*?\\[])",
+    "forces": "--force\\b|\\bpush\\b.*\\s-f\\b",
+    "pushes": "\\bgit\\b.*\\bpush\\b",
+    "pipes into a shell": "\\|\\s*(?:sudo\\s+)?(?:ba|z|k|da)?sh\\b",
+    "discards changes": "\\bgit\\b.*\\b(?:reset\\s+--hard|clean\\s+-\\S*f)",
+    "Docker deletes": "\\b(?:docker|podman)\\s+(?:(?:system|builder|image|container|volume|network)\\s+prune\\b|(?:container|image|network|volume)\\s+(?:rm|remove)\\b|rmi?\\b)|\\b(?:docker|podman)[\\s-]+compose\\s+(?:.*\\s)?(?:rm\\b|down\\s(?:.*\\s)?(?:-v|--volumes|--rmi)\\b)",
+    "deletes files": "\\bfind\\b.*\\s-delete\\b|\\brsync\\b.*\\s--(?:del|remove-source)|(?<![\\w.-])(?:truncate|shred|unlink|rmdir)\\b|\\bdd\\b.*\\bof=|\\bmv\\b.*\\s/dev/null\\b",
+    "edits in place": "\\bsed\\b.*\\s-(?:[^-\\s]*i|-in-place)",
+    "locks files": "\\bchmod\\b(?=.*\\s(?:-[^-\\s]*R|--rec))(?=.*\\s0+(?:\\s|$))",
+    "stops or deletes services": "\\bkubectl\\b.*\\sdelete\\b|(?<![\\w.-])(?:pkill|killall)\\b|\\bsystemctl\\b.*\\s(?:stop|kill|disable|mask)\\b",
+    "runs a program": "(?<![\\w.=-])sort\\s(?:.*\\s)?--co"
+  },
+  "version": "-?[0-9][0-9.]*$"
+}

@@ -26,6 +26,8 @@ from .speechservice import Service
 MODEL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
 SPEAKER_LIMIT = 10000
 TTS_TIMEOUT = 120
+TTS_CORES = 2
+TASKSET = "/usr/bin/taskset"
 TTS_KEEP = 200
 WORD_CACHE = "word-"
 STT_RATE = 16000
@@ -47,6 +49,15 @@ PLACEHOLDERS = frozenset({0, 0xFFFFFFFF})
 PITCH = (550, 850)
 GIBBERLINK = ("AUDIBLE_NORMAL", "AUDIBLE_FAST", "AUDIBLE_FASTEST", "DT_FASTEST")
 PANS = (-0.8, -0.4, 0.0, 0.4, 0.8)
+
+
+def spare_cores(count: int) -> str:
+    """Returns:
+        The highest count cores this process may run on, as a taskset list:
+        onnxruntime in Piper starts a thread per host core, which held 4 cores
+        per line (2026-12-03), and the queue grants jobs the lowest cores.
+    """
+    return ",".join(str(core) for core in sorted(os.sched_getaffinity(0))[-count:])
 
 
 def voice_models(folder: Path) -> list[Path]:
@@ -367,7 +378,7 @@ class Speech:
     def piper(self, voice: str, line: str, partial: Path) -> None:
         model, speaker = self.voices[voice]
         onnx = self.engines.voices / f"{model}.onnx"
-        command = [str(self.engines.piper), "--model", str(onnx), "--config", f"{onnx}.json", "--output-file", str(partial)]
+        command = [TASKSET, "-c", spare_cores(TTS_CORES), str(self.engines.piper), "--model", str(onnx), "--config", f"{onnx}.json", "--output-file", str(partial)]
         command += [] if speaker is None else ["--speaker", str(speaker)]
         try:
             done = subprocess.run(

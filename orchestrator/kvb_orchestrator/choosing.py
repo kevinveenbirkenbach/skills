@@ -24,18 +24,19 @@ def picks(decision: dict, label: str) -> bool:
         decision: a decision or a decision row, with its options.
         label: the answer to it: one option label, or for a multi decision
             one or more labels in option order, joined by PICKED, which no
-            label holds; or one line of free text up to OTHER_LIMIT
-            characters, trimmed and no option label.
+            label holds; or free text up to OTHER_LIMIT characters,
+            trimmed, whose lines are not all option labels; an expanded
+            field (180) sends it with its line breaks.
 
     Returns:
         Whether label is a valid answer to the decision.
     """
     labels = [option["label"] for option in decision["options"]]
-    if PICKED not in label and label not in labels:
+    parts = label.split(PICKED)
+    if not all(part in labels for part in parts):
         return 0 < len(label) <= OTHER_LIMIT and label == label.strip()
     if not decision.get("multi"):
-        return label in labels
-    parts = label.split(PICKED)
+        return len(parts) == 1
     return [found for found in labels if found in parts] == parts
 
 
@@ -59,7 +60,7 @@ def answer_signed(decision: dict, label: str) -> dict:
     """
     if EVERYONE in decision["agent"]:
         raise ToolError(f"a choice answer goes to the asking agent, never to a name with {EVERYONE}")
-    return signing.choice_item(agent(decision["agent"]), decision["id"], decision["question"], label)
+    return signing.choice_item(agent(decision["agent"]), decision["id"], decision["question"], label, decision.get("documents_sha256", ""))
 
 
 def row_answer_signed(row: dict, to: str, label: str) -> dict:

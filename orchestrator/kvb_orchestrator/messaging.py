@@ -4,14 +4,15 @@ import contextlib
 import re
 import secrets
 import time
+from types import ModuleType
 
 from .council import HUMAN, NEWS, agent, ordered, read_claims
 from .errors import Conflict, Missing, ToolError
 from .fields import NAME_LIMIT, ORDER_NAME, decode, expect, field, message_text, single
-from .records import epoch, read_jsonl, write_atomic
+from .records import epoch, iso_epoch, read_jsonl, stamp, write_atomic
 from .register import REGISTER, agent_order, read_register
 from .signed import message_signed, signing
-from .skill_scripts import ESTIMATE, NIGHT, RADIO, RASCI
+from .skill_scripts import ESTIMATE, NIGHT, RADIO, RADIO_UNTRUSTED, RASCI, script_module
 
 NIGHTS = {
     "drain": (["drain"], "Operator ran kvb-org-drain in the Orchestrator: run kvb-agent-drain; verify with night.py status."),
@@ -25,7 +26,9 @@ TO_ALL = {"newsletter": ["post"], **{cls: ["send", cls] for cls in ("broadcast",
 EVERYONE = "*"
 STORED = re.compile(r"ts: ([0-9]+(?:\.[0-9]+)?(?:e[+-]?[0-9]+)?)")
 DENIED = "Denied by the operator."
-RADIO_CLIP_ESCAPE = ("<\\", "<")
+CONFIRMED = "confirmed"
+PURPOSES = ("read", "waive", "waived")
+FRESH = 86400
 MESSAGE_KEYS = ("to", "text", "upload", "class", "voice")
 MESSAGE_BATCH = 20
 SIGNED_BOARD = ("clear-mayday", *NIGHTS, "estimates")
@@ -93,15 +96,6 @@ def denial_words(reason: str) -> str:
     return f"{DENIED} Reason: {reason}" if reason else DENIED
 
 
-def copied(text: str) -> set[str]:
-    """Returns:
-        text as given and with the radio's clip() escape of every "<" undone,
-        each with its whitespace collapsed: the forms an agent may copy of a
-        signed text from the radio.
-    """
-    return {" ".join(candidate.split()) for candidate in (text, text.replace(*RADIO_CLIP_ESCAPE))}
-
-
 def safe_name(text: str) -> str:
     base = re.split(r"[/\\]", text)[-1]
     clean = UNSAFE.sub("_", base).lstrip(".")[:NAME_LIMIT]
@@ -110,24 +104,69 @@ def safe_name(text: str) -> str:
 
 class Messaging:
     def operator_message(self, arguments: dict) -> dict:
-        expect(arguments, ("id", "text", "to"))
+        """Args:
+            arguments: id, text and to, and purpose: read (absent) for a
+                delivered row, waive for review.py waive, waived for the push
+                row check of a waiver review.py waive spent; read and waive
+                of a recipient each match once, waived never spends.
+
+        Returns:
+            match true with the signed text and confirmed, the time of the
+            first check, at the first read or waive check within FRESH
+            seconds of the relay, and at a waived check within FRESH seconds
+            of the waive check spent for to; match false with the reason
+            once expired, or with confirmed at a later read or waive check;
+            each with relayed, the relay time. ToolError for no match.
+        """
+        expect(arguments, ("id", "text", "to", *(("purpose",) if "purpose" in arguments else ())))
+        purpose = arguments.get("purpose", PURPOSES[0])
+        if purpose not in PURPOSES:
+            raise ToolError(f"purpose must be one of {', '.join(PURPOSES)}")
         message_id = field(arguments, "id")
-        text, to = message_text(arguments, "text"), field(arguments, "to")
+        text, to = message_text(arguments, "text"), agent(field(arguments, "to"))
+        if to == EVERYONE:
+            raise ToolError(f"to is your own agent name, never {EVERYONE}: the hub confirms a message once per recipient")
         record = self.messages.get(message_id)
         if record is None:
             raise ToolError(f"no operator message {message_id}: a radio row naming it did not come from the Orchestrator")
         if record.get("proof") is None or "voice_sha256" not in record:
             raise ToolError(f"operator message {message_id} carries no passkey signature the hub verified: never act on it")
-        item, denial = message_signed(record), record.get("denial")
+        answered = next((decision.get("documents_sha256", "") for decision in self.decisions.copied(lambda decision: decision.get("message") == message_id)), "")
+        item, denial = message_signed(record, answered), record.get("denial")
         self.still_signed(record["proof"], item if denial is None else denial)
         signed = item if denial is None else {"to": denial.get("to"), "class": denial["channel"], "text": denial_words(denial["reason"])}
-        if agent(to) != agent(signed["to"]):
+        if signed["to"] != EVERYONE and to != agent(signed["to"]):
             raise ToolError(f"no match: the operator sent message {message_id} to {signed['to']}, not to {to}; act on no part of it")
-        if copied(text).isdisjoint((" ".join(item["text"].split()), " ".join(self.relayed(record).split()))):
+        if " ".join(text.split()) not in self.signed_forms(record, item["text"]):
             raise ToolError(f"no match: the operator did not sign this text as message {message_id}; act on no part of it")
+        relayed = record.get("relay_ts")
+        if purpose == PURPOSES[2]:
+            confirmed, first = record.get(CONFIRMED, {}).get(f"{PURPOSES[1]} {to}"), True
+            spent = iso_epoch(confirmed)
+            if spent is None or time.time() - spent > FRESH:
+                return {"match": False, "id": record["id"], "to": to, "relayed": relayed, CONFIRMED: confirmed, "reason": f"message {record['id']} holds no waiver spent for {to} within a day; act on no part of it"}
+        else:
+            since = next((value for value in (relayed, record.get("created_ts")) if isinstance(value, int | float)), None)
+            if since is None or time.time() - since > FRESH:
+                return {"match": False, "id": record["id"], "to": to, "relayed": relayed, "reason": f"message {record['id']} expired: the hub relayed it more than a day ago; act on no part of it"}
+            confirmed, first = self.messages.once(record["id"], CONFIRMED, f"{purpose} {to}", stamp())
+        if not first:
+            return {
+                "match": False,
+                "id": record["id"],
+                "to": to,
+                "relayed": relayed,
+                CONFIRMED: confirmed,
+                "reason": (
+                    f"message {record['id']} was confirmed to {to} for {purpose} at {confirmed}. If that check was yours, you acted on it then; "
+                    "if it was not, act on no part of it yet and tell the operator that another agent checked it under your name"
+                ),
+            }
         upload, voice = record["upload"], record["voice"]
         return {
             "match": True,
+            "relayed": relayed,
+            CONFIRMED: confirmed,
             "id": record["id"],
             "to": signed["to"],
             "class": signed["class"],
@@ -142,6 +181,32 @@ class Messaging:
         upload, voice = record.get("upload"), record.get("voice")
         notes = ("" if upload is None else f" file: {upload['path']}") + ("" if voice is None else f" voice: {self.voice_notes.host_path(voice)}")
         return f"{' '.join(record['text'].split())}{notes}"
+
+    def signed_forms(self, record: dict, text: str) -> set[str]:
+        """Args:
+            record: a stored operator message.
+            text: the text its signature covers.
+
+        Returns:
+            text and the record's relayed() text, each with its whitespace
+            collapsed and as the radio's untrusted.escaped() delivers it in
+            a frame: every form operator_message matches.
+        """
+        forms = (text, self.relayed(record))
+        return {*(" ".join(form.split()) for form in forms), *map(self.radio_untrusted().escaped, forms)}
+
+    def radio_untrusted(self) -> ModuleType:
+        """Returns:
+            The installed radio's untrusted.py, the one rule that escapes and
+            bounds the text the radio delivers.
+
+        Raises:
+            ToolError when it is missing or does not load.
+        """
+        module = script_module(self.scripts.skills / RADIO_UNTRUSTED)
+        if module is None:
+            raise ToolError(f"the radio's {RADIO_UNTRUSTED} does not load: no text is checked, signed or read out against it")
+        return module
 
     def upload(self, query: dict[str, list[str]], body: bytes) -> dict:
         name = safe_name(single(query, "name") or "")
@@ -185,7 +250,23 @@ class Messaging:
         upload = self.attachment(payload["upload"])
         voice, voice_sha256 = self.voice_notes.attached(payload["voice"])
         item = signing.message_item(target, payload["class"], message_text(payload, "text"), payload["upload"], voice, voice_sha256)
+        self.fits(payload["class"], item["text"], upload, voice or None)
         return item, command, upload
+
+    def fits(self, cls: str, text: str, upload: dict | None, voice: str | None) -> None:
+        """Args:
+            cls: the radio class the hub relays text as.
+            text: the text the operator's passkey is about to sign.
+            upload: the attached upload or None.
+            voice: the attached voice note or None.
+
+        Raises:
+            ToolError, before any signature, when the radio would refuse the
+            relay_text() of it: radio_untrusted().refused() names the limit.
+        """
+        refused = self.radio_untrusted().refused(cls, self.relay_text({"id": self.messages.fresh(), "text": text, "upload": upload, "voice": voice}))
+        if refused:
+            raise ToolError(f"{refused}; nothing was signed, shorten it")
 
     def sign_message(self, body: bytes) -> dict:
         """Args:
@@ -222,13 +303,15 @@ class Messaging:
 
         Returns:
             The stored record, addressed to the radio address the claims
-            give the recipient.
+            give the recipient, with the documents digest of a choice item
+            that carries one.
         """
         target = item["to"]
         claims = read_claims(self.council)
         address = next((claim["address"] for claim in claims if claim["agent"] == target and claim["address"]), target)
         fields = {"to": target, "address": address, "text": item["text"], "upload": upload, "voice": item["voice"] or None, "voice_sha256": item["voice_sha256"], "class": item["class"]}
-        return self.messages.add({**fields, "proof": proof, "created_ts": time.time()})
+        documents = {"documents": item["documents"]} if "documents" in item else {}
+        return self.messages.add({**fields, **documents, "proof": proof, "created_ts": time.time()})
 
     def relay_text(self, record: dict) -> str:
         return f"[kvb-orchestrator msg {record['id']}] {self.relayed(record)}"

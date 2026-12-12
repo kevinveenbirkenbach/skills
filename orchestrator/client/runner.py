@@ -7,7 +7,7 @@
     --replay: the runner's replay store, outside the hub's reach, e.g.
         ~/.local/state/kvb-orchestrator-approvals/runner.json.
     --state: the hub state dir, e.g. ~/.local/state/kvb-orchestrator, where
-        the runner keeps runner-job.json while a job runs.
+        the runner keeps one marker per running job in runner-jobs/.
     --rasci: the installed register script, e.g.
         ~/.claude/skills/kvb-org-rasci/scripts/rasci.py; optional.
     --council: the council directory holding rasci.json, the agents'
@@ -17,7 +17,11 @@
         changes need it.
     --queue: the installed queue script, e.g.
         ~/.agents/skills/kvb-org-queue/scripts/queue.py; optional, queue
-        changes need it and --council.
+        changes need it and --council; with it every operator command runs
+        as a job of that queue (requirement 279, held()), and every Docker
+        job of the rootless runner waits in it for the slot this runner
+        holds as `queue.py hold --kind docker` (requirement 284,
+        admit_cycle()).
     --schedules: the installed schedules script, e.g.
         ~/.claude/skills/kvb-org-organize/scripts/schedules.py; optional,
         schedule changes need it and --council.
@@ -28,7 +32,12 @@
         ~/.claude/skills/kvb-org-operator/scripts/operator.py; optional,
         without it no row closes done after exit 0. With --council, before
         every cycle the climark.py beside it drops the CLI marks of this
-        host whose process is gone (sweep_marks()).
+        host whose process is gone (sweep_marks()); and every operator
+        command row carries the HUB mark of `climark.py hub-mark` with the
+        runner's pid while its job runs, a row a live CLI mark holds is
+        refused, the mark goes when the job ends, and `climark.py
+        hub-reset` drops every HUB mark of this host at start (requirement
+        263, hub_mark()).
     --github: the host sampler's github.json, e.g.
         ~/.local/state/agents-council/github/github.json; optional, signed
         GitHub actions need it and --gh.
@@ -58,7 +67,10 @@ Returns:
     Runs as the operator, outside any sandbox, every operator command a
     pinned passkey signed in the Orchestrator: exactly the signed
     text, as `$SHELL -ic <text>` like `operator.py run`, in the signed
-    directory, each signature once and before its expiry; only
+    directory, each signature once and before its expiry, each in a
+    thread of its own, at most ROWS side by side (Rows); with --queue
+    inside `queue.py hold` under the row's queue kind, task and session,
+    the queue entry naming only `runner-row <job id>` (held()); only
     --ask-become-pass becomes the askpass become of desktop.prepare(), whose
     environment shows every password prompt on the operator's desktop, and
     a prompting row without a desktop fails at once. After exit 0 it
@@ -84,8 +96,8 @@ Returns:
     council, so schedules.py writes the timer's drop-in or the task's cron
     and refreshes schedules-view.json. Runs a signed stale task prune
     (pruning.prune_argv()) as two jobs of one signature: the announce job
-    as `python3 -I -B <radio> send security <text> --session Operator`,
-    naming every task and the deadline, and the apply job as
+    as `python3 -I -B <radio> send security <part> --session Operator` per
+    part of the text naming every task and the deadline, the apply job as
     `python3 -I -B <rasci> prune --since <epoch> <task>...`; every job
     whose not_before lies ahead stays queued, unclaimed, until a later
     cycle. Runs a signed GitHub batch of one card (signing.github_item():
@@ -112,8 +124,17 @@ Returns:
     without --queue and --council or into such a council, schedule changes
     without --schedules and --council or into such a council, prunes
     without --radio, --rasci and --council or into such a council, GitHub
-    actions without --github, --gh and --sources, and every other job. Posts the last 200 output lines
-    back while it runs and the exit code at its end. Before a poll, at most
+    actions without --github, --gh and --sources, and every other job. Runs
+    a signed agent start (requirement 324) through agentrun.launch() once
+    agentrun.refusal() lets it pass, one at a time. Posts the last 200 output lines
+    back while it runs and the exit code at its end. A command row reads
+    the operator's answers on a pipe and its output is watched for a
+    prompt (requirement 277, prompts.classify()): the job is reported
+    needs_you and parked, which frees its row thread; the hub's answer to a
+    yes/no or Enter prompt is written to its input; a password prompt
+    cancels it at once and a prompt left PARK_SECONDS without input
+    cancels it too, both reported with cli so the hub hands its row to the
+    CLI; nothing after a password prompt is posted. Before a poll, at most
     every PREVIEW_SECONDS, it posts, for each open operator row that is a git merge of a full commit
     id (staged_diff.merge_of) whose HEAD differs from the preview the hub
     holds, staged_diff.merge_preview, which its Match card shows; such a
@@ -122,24 +143,28 @@ Returns:
     diff that is a git commit-tree with a parent (staged_diff.commit_tree_of)
     and has no preview of that parent at the hub, it posts
     staged_diff.commit_tree_preview, or the git error line that kept it.
-    At start, before its first cycle, it removes a leftover runner-job.json
-    and posts /api/runner/restart once, so the hub fails every job an
-    earlier runner left running; a failed post is printed to stderr. While
-    it runs a job it keeps runner-job.json, {pid, job, task, started} with
-    its own pid, written by rename with mode 0600 and removed when the job
-    ends, whatever the outcome; `orchestrator.sh idle` refuses an install
-    while that pid lives, and a job whose marker cannot be written is
-    refused. The exit code is 0.
+    At start, before its first cycle, it removes every leftover marker
+    (drain.reset()), stamp and the restart request (drain.resume()), and
+    posts /api/runner/restart once, so the hub fails every job an earlier
+    runner left running; a failed post is printed to stderr. While it runs
+    a job it keeps the job's marker (drain.mark()), removed when that job
+    ends, whatever the outcome; a job whose marker cannot be written is
+    refused. While an install drains it (drain.state(), requirement 304) it
+    claims no job and takes no Docker admission, runner-row starts no row
+    the queue grants and the hub hears of no Docker grant; while the
+    restart request stands it claims none either and exits once no row and
+    no hold is left. The exit code is 0.
 """
 
 from __future__ import annotations
 
 import argparse
-import collections
 import contextlib
+import functools
 import json
 import os
 import pwd
+import re
 import shlex
 import signal
 import stat
@@ -153,12 +178,18 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
 
+import agentrun
+import assistant
 import desktop
+import docker_jobs
+import drain
 import github_actions
 import github_owners
 import hub_api
 import hub_limits
 import openproject
+import opscripts
+import prompts
 import pruning
 import signing
 import source_edits
@@ -167,12 +198,31 @@ import staged_diff
 import verifier
 
 LINES = 200
+CHUNK = 4096
+PARK_SECONDS = 900.0
+ANSWERS = frozenset({"y", "n", ""})
+SECRET_CLI = "it asked for a password or passphrase, which the hub never takes"
+PARKED_CLI = "it waited {minutes} min in the hub for your input"
 PREVIEWS = "/api/runner/previews"
+HARNESSES = "/api/runner/harnesses"
 RESTART = "/api/runner/restart"
-MARKER = "runner-job.json"
+MARKER, MARKERS, MARKED = drain.LEGACY, drain.MARKERS, drain.MARKED
+ROWS = 8
+ROW_WRAPPER = "runner-row"
+ROW_DIR = Path(__file__).resolve().parent
+ROW_COMMAND = "KVB_ROW_COMMAND"
+ROW_SHELL = "KVB_ROW_SHELL"
+ROW_PATH = "KVB_ROW_PATH"
+ROW_SESSION = "Operator"
+ROW_KIND = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,63}")
+SESSION_LIMIT = 128
+AGENT_SESSION = "CLAUDE_CODE_SESSION_ID"
 ERROR_LIMIT = 500
 PREVIEW_FAILURES = (OSError, ValueError, staged_diff.DiffError)
 BEAT = 2.0
+DRAIN = 2.0
+DETACHED = "the command exited; a child it left running still holds the output, so later lines are not kept\n"
+CANCELLED = "cancelled by the operator's signed ⏹ Cancel row in the hub\n"
 PREVIEW_SECONDS = 10.0
 TREE_KIND = "commit-tree"
 SAFE_PATH = "/usr/bin:/bin"
@@ -184,6 +234,7 @@ SCHEDULE_JOB = "schedule"
 PRUNE_JOB = signing.PRUNE_KIND
 GITHUB_JOB = signing.GITHUB_KIND
 SOURCE_JOB = source_items.KIND
+DISPATCHED = frozenset({assistant.KIND, GITHUB_JOB, SOURCE_JOB, TASK_JOB, GATE_JOB, QUEUE_JOB, SCHEDULE_JOB, PRUNE_JOB})
 DETAILS_WANTED = "/api/sources/wanted"
 DETAILS_POST = "/api/sources/details"
 DETAILS_LIMIT = 5
@@ -192,6 +243,7 @@ CONFIRM_SECONDS = 120
 OPERATOR = "operator/"
 REGISTER = "rasci.json"
 CLIMARK = "climark.py"
+HELD = 1
 REFUSED = "refused: no valid operator signature for this command"
 UNREGISTERED = "refused: this runner was started without --rasci and --council; reinstall its unit with make orchestrator-runner"
 UNGATED = "refused: this runner was started without --gates; reinstall its unit with make orchestrator-runner"
@@ -200,6 +252,15 @@ UNSCHEDULED = "refused: this runner was started without --schedules and --counci
 UNPRUNED = "refused: this runner was started without --radio, --rasci and --council; reinstall its unit with make orchestrator-runner"
 UNFORGED = "refused: this runner was started without --github, --gh and --sources; reinstall its unit with make orchestrator-runner"
 UNSOURCED = "refused: a GitHub write needs --github, --gh and --sources, an OpenProject write --openproject and --op-config; reinstall the runner unit with make orchestrator-runner"
+UNKINDED = "refused: this row names no queue kind, so the runner cannot hold it in the queue; add it again with operator.py add --kind <kind>"
+ADMISSIONS = "/api/runner/admissions"
+ADMIT_WRAPPER = "runner-admit"
+ADMIT_GRANT = "KVB_ADMIT_GRANT"
+ADMIT_KIND = "docker"
+GRANT_SUFFIX = ".grant"
+HOLDS = 16
+ADMIT_LOST = 30.0
+REASON_LIMIT = 500
 
 
 class Register(NamedTuple):
@@ -216,11 +277,95 @@ class Scripts(NamedTuple):
 
 
 class Host(NamedTuple):
+    """Args:
+        shell: the operator's shell.
+        operator: the installed operator.py, None without --operator.
+        council: the council directory, None without --council.
+        markers: runner-jobs/ in the hub state dir, one marker per running
+            job.
+        session: the desktop session lookup of desktop.prepare().
+        queue: the installed queue.py every command row is held in, None
+            without --queue, which runs rows unqueued.
+        docker: the rootless runner's settings (docker_runner.py,
+            requirement 282), which then claims only Docker jobs; None for
+            the operator's runner, which leaves them queued.
+        scripts_dir: the installed operator scripts of requirement 307,
+            opscripts.INSTALLED outside tests.
+        script_path: the PATH a script row runs with, whose sudo it calls.
+        drain: the folder of the replay store, which holds the install's
+            drain flag (drain.py, requirement 304); None never drains.
+        hub: the hub's base url on loopback, whose /mcp a hub-started
+            agent's signing proxy calls (requirement 324); "" starts none.
+    """
+
     shell: str
     operator: Path | None
     council: Path | None
-    marker: Path
+    markers: Path
     session: Callable[[], dict[str, str]] = desktop.session
+    queue: Path | None = None
+    docker: docker_jobs.Docker | None = None
+    scripts_dir: Path = opscripts.INSTALLED
+    script_path: str = SAFE_PATH
+    drain: Path | None = None
+    hub: str = ""
+
+
+class Park(NamedTuple):
+    """Args:
+        hold: called from the row's thread with True once its job waits for
+            the operator, which frees its place among the Rows, and with
+            False once it runs on or ends.
+        seconds: how long a parked job waits for input before it is
+            cancelled and handed to the CLI (requirement 277).
+    """
+
+    hold: Callable[[bool], None]
+    seconds: float
+
+
+class Rows:
+    """Args:
+        cap: how many command rows run side by side, each in a thread of
+            its own; a row past it stays queued at the hub until a thread
+            ends or parks (park(), requirement 277).
+    """
+
+    def __init__(self, cap: int) -> None:
+        self.cap = cap
+        self.threads: list[threading.Thread] = []
+        self.parked: set[threading.Thread] = set()
+        self.lock = threading.Lock()
+
+    def free(self) -> bool:
+        with self.lock:
+            self.threads = [thread for thread in self.threads if thread.is_alive()]
+            self.parked &= set(self.threads)
+            return len([thread for thread in self.threads if thread not in self.parked]) < self.cap
+
+    def park(self, on: bool) -> None:
+        thread = threading.current_thread()
+        with self.lock:
+            if on:
+                self.parked.add(thread)
+            else:
+                self.parked.discard(thread)
+
+    def start(self, work: Callable[[], None]) -> None:
+        thread = threading.Thread(target=work, daemon=True)
+        with self.lock:
+            self.threads.append(thread)
+        thread.start()
+
+    def join(self) -> None:
+        with self.lock:
+            threads = list(self.threads)
+        for thread in threads:
+            thread.join()
+
+    def idle(self) -> bool:
+        with self.lock:
+            return not any(thread.is_alive() for thread in self.threads)
 
 
 class Swept(NamedTuple):
@@ -264,12 +409,14 @@ def call(base: str, path: str, payload: dict | None) -> dict:
     return hub_api.call(request, hub_api.SLACK)
 
 
-def collect(stream: object, tail: collections.deque, lock: threading.Lock) -> None:
+def collect(stream: object, tail: prompts.Tail, lock: threading.Lock) -> None:
     # The reader closes the pipe at EOF: a close in execute() would block on the buffer lock this read holds and SIGPIPE a command still running.
     with stream:
-        for line in stream:
+        while chunk := stream.read1(CHUNK):
             with lock:
-                tail.append(line)
+                tail.feed(chunk)
+        with lock:
+            tail.feed(b"", True)
 
 
 def refusal(job: dict, trust: verifier.Trust, now: float) -> str | None:
@@ -716,14 +863,18 @@ def ask_preview(ask: dict, rules: Path | None) -> dict | None:
 
 def review_preview(row: dict, rules: Path | None) -> dict | None:
     """Args:
-        row: a pending review that shipped no diff, with id, worktree, tree
-            and head, the HEAD the hub last saw, None for none.
+        row: a pending review that shipped no diff, with id, worktree, tree,
+            salt and head, the HEAD the hub last saw, None for none.
         rules: the MEDUSA rules directory.
 
     Returns:
-        {id, head, diff}: the review's tree against its worktree's HEAD
-        (staged_diff.tree_diff), or {id, head, error} when it cannot be
-        built; None while HEAD is the one the hub saw.
+        {id, head, diff, files, sealed_sha256, files_sha256, rules_sha256}:
+        the review's tree against its worktree's HEAD, the whole files of
+        its File mode (staged_diff.tree_review), signing.part_digest() of
+        its sealed patches and whole files with the row's salt and
+        staged_diff.rules_digest() of the rules, without files when
+        they would pass the hub's body limit, or {id, head, error} when it
+        cannot be built; None while HEAD is the one the hub saw.
     """
     try:
         head = staged_diff.head_of(Path(row["worktree"]))
@@ -735,10 +886,15 @@ def review_preview(row: dict, rules: Path | None) -> dict | None:
         return None
     if shown is None:
         try:
-            shown = {"diff": staged_diff.tree_diff(Path(row["worktree"]), row["tree"], rules)[0]}
+            diff, sealed, files = staged_diff.tree_review(Path(row["worktree"]), row["tree"], rules)
+            shown = {"diff": diff, "files": files, "sealed": sealed, "sealed_sha256": signing.part_digest(sealed, row["salt"]), "files_sha256": signing.part_digest(files, row["salt"]), "rules_sha256": staged_diff.rules_digest(rules)}
         except PREVIEW_FAILURES as error:
             shown = {"error": str(error)[:ERROR_LIMIT]}
-    return {"id": row["id"], "head": head, **shown}
+    found = {"id": row["id"], "head": head, **shown}
+    for part in ("files", "sealed"):
+        if part in found and len(json.dumps(found).encode()) > hub_limits.DIFF_BODY_LIMIT:
+            del found[part]
+    return found
 
 
 def oversized(shown: dict, keys: tuple[str, ...]) -> dict:
@@ -748,6 +904,7 @@ def oversized(shown: dict, keys: tuple[str, ...]) -> dict:
 
 
 def previews(base: str, rules: Path | None) -> None:
+    call(base, HARNESSES, {"installed": assistant.installed()})
     listed = call(base, PREVIEWS, None)
     for row in listed["rows"]:
         shown = preview(row, rules)
@@ -848,28 +1005,298 @@ def sweep_marks(host: Host, last: Swept | None) -> Swept | None:
     return Swept(register_stamp(register) or seen, int(found[1]))
 
 
-def execute(job: dict, host: Host, report: Callable[[dict], None]) -> int:
+def climark(host: Host, *argv: str) -> subprocess.CompletedProcess | None:
+    """Args:
+        host: the operator's operator.py, beside which climark.py lies, and
+            the council; both set.
+        argv: the climark.py subcommand and its options.
+
+    Returns:
+        The finished `climark.py <argv>`, None when it cannot start or
+        outlasts TASK_LIMIT, printed to stderr.
+    """
+    try:
+        return subprocess.run(
+            [sys.executable, "-I", "-B", str(host.operator.with_name(CLIMARK)), *argv], cwd="/", env={**os.environ, "AGENTS_COUNCIL_ROOT": str(host.council)},
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=TASK_LIMIT, check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        print(f"runner: climark.py {argv[0]}: {error}", file=sys.stderr)
+        return None
+
+
+def marks_rows(host: Host, job: dict) -> bool:
+    """Returns:
+        Whether the job is an operator command row whose register row the
+        runner marks HUB (requirement 263): it has --operator and --council
+        and the job names an operator/ task.
+    """
+    task = job.get("task")
+    return host.operator is not None and host.council is not None and isinstance(task, str) and task.startswith(OPERATOR)
+
+
+def hub_mark(host: Host, job: dict) -> str | None:
+    """Args:
+        host: the operator's operator.py and council.
+        job: the claimed command row about to run.
+
+    Returns:
+        Why the row must not run: a live CLI mark holds it, so it never runs
+        twice (`climark.py hub-mark` exit HELD with its reason); None once
+        the row carries the runner's HUB mark with this process id, for a
+        job marks_rows() leaves out, or when climark.py fails, which is
+        printed to stderr and lets the row run.
+    """
+    if not marks_rows(host, job):
+        return None
+    done = climark(host, "hub-mark", "--task", job["task"], "--pid", str(os.getpid()))
+    if done is None:
+        return None
+    if done.returncode == HELD:
+        return f"refused: {done.stdout.strip()}; the hub runs a row only while no terminal runs it"
+    if done.returncode != 0:
+        print(f"runner: no hub mark on {job['task']}: exit {done.returncode}: {done.stderr.strip()[-ERROR_LIMIT:]}", file=sys.stderr)
+    return None
+
+
+def hub_unmark(host: Host, job: dict) -> None:
+    if marks_rows(host, job):
+        climark(host, "hub-drop", "--task", job["task"], "--pid", str(os.getpid()))
+
+
+def hub_reset(host: Host) -> None:
+    if host.operator is not None and host.council is not None:
+        climark(host, "hub-reset")
+
+
+def execute(job: dict, host: Host, report: Callable[[dict], object], park: Park | None = None) -> int | None:
     """Args:
         job: the claimed and verified job with task, command and directory.
         host: the operator's shell, operator.py, council and desktop session.
         report: called with {"output", "code", "refused"}; code None while
-            the command runs; after exit 0 also "checked" from checked().
+            the command runs; after exit 0 also "checked" from checked();
+            needs_you and cli as spawn() adds them.
+        park: the row thread's Park, which spawn() watches the command's
+            prompts with; None runs it unwatched with no input.
 
     Returns:
         The exit code of `$SHELL -ic <command>` in the signed directory,
         command and environment from desktop.prepare(), so its password
-        prompts show on the desktop; 1 at once with desktop.UNAVAILABLE and
-        its cause when the command prompts and no desktop can.
+        prompts show on the desktop, run as held() runs it; 1 at once with
+        desktop.UNAVAILABLE and its cause when the command prompts and no
+        desktop can; None for a row held() refuses, reported refused.
     """
     prepared = desktop.prepare(job["command"], os.environ, host.session())
     if isinstance(prepared, str):
         report({"output": prepared, "code": 1, "refused": False})
         return 1
+    found = held(job, host, prepared)
+    if isinstance(found, str):
+        report({"output": found, "code": None, "refused": True})
+        return None
 
-    def final(result: dict) -> None:
-        report({**result, "checked": checked(job, host)} if result["code"] == 0 else result)
+    def final(result: dict) -> object:
+        return report({**result, "checked": checked(job, host)} if result["code"] == 0 else result)
 
-    return spawn([host.shell, "-ic", prepared.command], job["directory"], prepared.env, final)
+    return spawn(found[0], job["directory"], found[1], final, None, park)
+
+
+def scripted(job: dict, host: Host, report: Callable[[dict], object]) -> int | None:
+    """Args:
+        job: the claimed and verified job whose command names the installed
+            operator scripts folder (requirement 307).
+        host: its scripts_dir and script_path.
+        report: as execute() takes it.
+
+    Returns:
+        The exit code of the script's argv, run without a shell in /: for a
+        needs_root script `sudo -n <wrapper> ...` with the job's task,
+        directory and proof on stdin, which the wrapper checks again as
+        root; None, reported refused, for a command opscripts.parse()
+        refuses or a file whose sha256 is not the installed manifest's.
+    """
+    try:
+        found = opscripts.parse(job["command"], host.scripts_dir, opscripts.read_manifest(host.scripts_dir))
+        if found is None:
+            raise opscripts.Refused("the command names no operator script")
+        script, values = found
+        opscripts.installed_file(host.scripts_dir, script, None)
+    except (opscripts.Refused, OSError) as error:
+        report({"output": f"refused: {error}", "code": None, "refused": True})
+        return None
+    given = json.dumps({"task": job["task"], "directory": job["directory"], "proof": job.get("proof")}).encode() if script.needs_root else None
+    env = {"PATH": host.script_path, "LANG": "C.UTF-8", **{key: os.environ[key] for key in ("HOME", "XDG_RUNTIME_DIR", "DOCKER_HOST") if key in os.environ}}
+
+    def final(result: dict) -> object:
+        return report({**result, "checked": checked(job, host)} if result["code"] == 0 else result)
+
+    return spawn(opscripts.argv(script, host.scripts_dir, values), "/", env, final, given=given)
+
+
+def held(job: dict, host: Host, prepared: desktop.Prepared) -> tuple[list[str], dict[str, str]] | str:
+    """Args:
+        job: the claimed command row with id and task, and queue_kind and
+            session when its register row names them.
+        host: the operator's shell, the council and the queue.
+        prepared: desktop.prepare() of its command.
+
+    Returns:
+        The argv and environment that run the row. Without host.queue
+        `$SHELL -ic <command>` itself. Else `python3 -I -B <queue> hold
+        --kind=<queue_kind> --task=<task> --session=<session> --
+        runner-row <job id>` (session ROW_SESSION when the row names none),
+        whose admission decides when the row starts; the command reaches
+        the ROW_WRAPPER beside this file only through the environment
+        (ROW_COMMAND, the shell in ROW_SHELL and the row's PATH in
+        ROW_PATH), so neither queue.json nor `queue.py list` ever holds its
+        argv; with host.drain it starts no row while an install drains the
+        runner (drain.gate()). UNKINDED for a row without a queue kind, a
+        refusal for a kind, job id or session queue.py would misread or a
+        stamp drain.gate() cannot write.
+    """
+    if host.queue is None:
+        return [host.shell, "-ic", prepared.command], prepared.env
+    kind, session = job.get("queue_kind"), job.get("session") or ROW_SESSION
+    if not kind:
+        return UNKINDED
+    if not isinstance(kind, str) or not ROW_KIND.fullmatch(kind):
+        return f"refused: the queue kind {kind!r} is no word queue.py takes"
+    if not isinstance(session, str) or not session.isprintable() or len(session) > SESSION_LIMIT:
+        return "refused: the row's session is no printable name"
+    if not MARKED.fullmatch(job["id"]):
+        return f"refused: the job id {job['id']!r} is no queue entry name"
+    gated = drain.gate(host.drain, job["id"])
+    if isinstance(gated, str):
+        return gated
+    env = {key: value for key, value in prepared.env.items() if key != AGENT_SESSION}
+    path = env.get("PATH", SAFE_PATH)
+    env.update({ROW_COMMAND: prepared.command, ROW_SHELL: host.shell, ROW_PATH: path, "PATH": f"{ROW_DIR}{os.pathsep}{path}", **gated})
+    if host.council is not None:
+        env["AGENTS_COUNCIL_ROOT"] = str(host.council)
+    argv = [sys.executable, "-I", "-B", str(host.queue), "hold", f"--kind={kind}", f"--task={job['task']}", f"--session={session}", "--", ROW_WRAPPER, job["id"]]
+    return argv, env
+
+
+def admission_argv(admission: dict, host: Host, grant: Path) -> tuple[list[str], dict[str, str]] | str:
+    """Args:
+        admission: an admission the hub handed this runner to hold, {id,
+            task, session, workdir} (requirement 284).
+        host: the operator's queue and council.
+        grant: the file ADMIT_WRAPPER writes once the queue grants the hold.
+
+    Returns:
+        `python3 -I -B <queue> hold --kind=docker --task=<task>
+        --session=<session> -- runner-admit <job id>` and its environment,
+        the operator's own with the council, ADMIT_GRANT and ADMIT_WRAPPER's
+        directory first on PATH; a refusal for a task, session, job id or
+        workdir queue.py would misread.
+    """
+    task, session, workdir = admission.get("task"), admission.get("session") or ROW_SESSION, admission.get("workdir")
+    if not isinstance(task, str) or not task.isprintable() or len(task) > SESSION_LIMIT:
+        return "refused: the admission's task is no printable name"
+    if not isinstance(session, str) or not session.isprintable() or len(session) > SESSION_LIMIT:
+        return "refused: the admission's session is no printable name"
+    if not isinstance(admission.get("id"), str) or not MARKED.fullmatch(admission["id"]):
+        return "refused: the admission names no job id"
+    if not isinstance(workdir, str) or not os.path.isabs(workdir) or not os.path.isdir(workdir):
+        return f"refused: the Docker job's workdir {workdir!r} is no directory on this host"
+    env = {key: value for key, value in os.environ.items() if key != AGENT_SESSION}
+    env.update({"PATH": f"{ROW_DIR}{os.pathsep}{env.get('PATH', SAFE_PATH)}", "AGENTS_COUNCIL_ROOT": str(host.council), ADMIT_GRANT: str(grant)})
+    argv = [sys.executable, "-I", "-B", str(host.queue), "hold", f"--kind={ADMIT_KIND}", f"--task={task}", f"--session={session}", "--", ADMIT_WRAPPER, admission["id"]]
+    return argv, env
+
+
+def release(process: subprocess.Popen) -> int:
+    """Returns:
+        The hold's exit code once its input closed, which ends ADMIT_WRAPPER
+        after a grant, or after stop() of a hold that still waits.
+    """
+    with contextlib.suppress(OSError):
+        process.stdin.close()
+    try:
+        return process.wait(DRAIN)
+    except subprocess.TimeoutExpired:
+        return stop(process)
+
+
+def admission_beat(base: str, path: str, granted: bool, heard: float) -> tuple[bool, float]:
+    """Returns:
+        (whether the hold must end, when the hub last answered): the hub's
+        end, an admission it no longer knows, or ADMIT_LOST seconds without
+        an answer.
+    """
+    try:
+        reply = call(base, f"{path}/beat", {"granted": granted})
+    except urllib.error.HTTPError:
+        return True, heard
+    except (OSError, ValueError, TypeError):
+        return time.monotonic() - heard > ADMIT_LOST, heard
+    return isinstance(reply, dict) and reply.get("end") is True, time.monotonic()
+
+
+def hold_slot(base: str, admission: dict, host: Host) -> int | None:
+    """Exception: admission_argv() reads a pipe only this runner writes, so
+    the hold ends when this runner dies.
+
+    Returns:
+        The hold's exit code, None when it never started.
+    """
+    path = f"{ADMISSIONS}/{admission['id']}"
+    grant = host.markers / f"{admission['id']}{GRANT_SUFFIX}"
+    found = admission_argv(admission, host, grant)
+    if isinstance(found, str):
+        tell_end(base, path, found)
+        return None
+    try:
+        host.markers.mkdir(mode=0o700, parents=True, exist_ok=True)
+        grant.unlink(missing_ok=True)
+        drain.stamp(host.drain, admission["id"], None)
+        process = subprocess.Popen(found[0], cwd=admission["workdir"], env=found[1], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
+    except OSError as error:
+        tell_end(base, path, f"could not start the hold: {error}")
+        return None
+    tail, lock = prompts.Tail(LINES), threading.Lock()
+    threading.Thread(target=collect, args=(process.stdout, tail, lock), daemon=True).start()
+    heard = time.monotonic()
+    try:
+        while True:
+            try:
+                code = process.wait(BEAT)
+                break
+            except subprocess.TimeoutExpired:
+                end, heard = admission_beat(base, path, drain.admitted(host.drain, admission["id"], grant, process.pid, time.time()), heard)
+            if end:
+                code = release(process)
+                break
+    finally:
+        with contextlib.suppress(OSError):
+            process.stdin.close()
+        grant.unlink(missing_ok=True)
+        drain.unstamp(host.drain, admission["id"])
+    with lock:
+        last = tail.text().strip().splitlines()[-1:]
+    tell_end(base, path, f"exit {code}" + (f": {last[0]}" if last else ""))
+    return code
+
+
+def tell_end(base: str, path: str, reason: str) -> None:
+    try:
+        call(base, f"{path}/end", {"reason": reason[:REASON_LIMIT]})
+    except (OSError, ValueError, TypeError) as error:
+        print(f"runner: the hub did not take the end of {path}: {error}", file=sys.stderr)
+
+
+def admit_cycle(base: str, host: Host, holds: Rows) -> None:
+    if host.queue is None or host.council is None or host.docker is not None:
+        return
+    for asked in call(base, ADMISSIONS, None)["admissions"]:
+        if not holds.free():
+            return
+        try:
+            taken = call(base, f"{ADMISSIONS}/{asked['id']}/hold", {})
+        except urllib.error.HTTPError:
+            continue
+        holds.start(functools.partial(hold_slot, base, taken, host))
 
 
 def unlink_refusal(task: str, argv: list[str], confirm: github_actions.Confirm | None) -> str | None:
@@ -967,8 +1394,8 @@ def prune(job: dict, scripts: Scripts, report: Callable[[dict], None]) -> int:
         report: called with {"output", "code", "refused"}.
 
     Returns:
-        The exit code of radio.py sending the announcement for the announce
-        job, else of rasci.py prune on the apply job's argv.
+        The exit code of pruning.announce() for the announce job, else of
+        rasci.py prune on the apply job's argv.
 
     Raises:
         signing.Refused for an argv of any other shape.
@@ -976,7 +1403,7 @@ def prune(job: dict, scripts: Scripts, report: Callable[[dict], None]) -> int:
     not_before = job.get("not_before")
     argv = pruning.prune_argv(job["argv"], not_before)
     if not_before is None:
-        return council_script(scripts.radio, pruning.radio_argv(argv), scripts, report)
+        return pruning.announce(argv, scripts.radio, lambda run, told: council_script(scripts.radio, run, scripts, told), report)
     return council_script(scripts.register.rasci, argv, scripts, report)
 
 
@@ -996,88 +1423,202 @@ def council_script(script: Path, argv: list[str], scripts: Scripts, report: Call
     return spawn([sys.executable, "-I", "-B", str(script), *argv], "/", env, report, TASK_LIMIT)
 
 
-def spawn(argv: list[str], cwd: str, env: dict[str, str] | None, report: Callable[[dict], None], limit: float | None = None) -> int:
+class Waiting:
+    """
+    Args:
+        park: the row thread's Park.
+        stdin: the command's input, which the operator's answers reach.
+    """
+
+    def __init__(self, park: Park, stdin: object) -> None:
+        self.park = park
+        self.stdin = stdin
+        self.since: float | None = None
+
+    def needs(self, found: dict | None) -> tuple[dict | None, str | None]:
+        """Args:
+            found: prompts.Tail.prompt() of the output now.
+
+        Returns:
+            (needs_you, cli): the prompt as the hub shows it, with until, the
+            epoch second a parked job goes to the CLI, None while none waits;
+            and why the job must be cancelled and handed to the CLI now: a
+            password or passphrase at once (SECRET_CLI), any other prompt
+            after park.seconds without input (PARKED_CLI), else None. The
+            first prompt parks the job, its end unparks it.
+        """
+        if found is None:
+            self.hold(False)
+            return None, None
+        if found["kind"] == prompts.SECRET:
+            return found, SECRET_CLI
+        if self.since is None:
+            self.since = time.monotonic()
+            self.park.hold(True)
+        left = self.park.seconds - (time.monotonic() - self.since)
+        if left <= 0:
+            return found, PARKED_CLI.format(minutes=round(self.park.seconds / 60))
+        return {**found, "until": time.time() + left}, None
+
+    def answer(self, found: dict | None, reply: object) -> None:
+        answer = reply.get("answer") if isinstance(reply, dict) else None
+        if found is None or answer not in ANSWERS or not (found["kind"] in (prompts.CONFIRM, prompts.ENTER) or found.get("enter")):
+            return
+        with contextlib.suppress(OSError, ValueError):
+            self.stdin.write(f"{answer}\n".encode())
+            self.stdin.flush()
+        self.since = time.monotonic()
+
+    def hold(self, on: bool) -> None:
+        if not on and self.since is not None:
+            self.since = None
+            self.park.hold(False)
+
+
+def stop(process: subprocess.Popen) -> int:
+    """Returns:
+        The exit code once SIGTERM reached the process group, which
+        queue.py hold forwards to its job, or SIGKILL after DRAIN seconds.
+    """
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(process.pid, signal.SIGTERM)
+    try:
+        return process.wait(DRAIN)
+    except subprocess.TimeoutExpired:
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(process.pid, signal.SIGKILL)
+        return process.wait()
+
+
+def spawn(argv: list[str], cwd: str, env: dict[str, str] | None, report: Callable[[dict], object], limit: float | None = None, park: Park | None = None, given: bytes | None = None) -> int:
     """Args:
         argv: the program and its arguments, run without a shell.
         cwd: the directory it runs in.
         env: its whole environment, or None for the runner's own.
         report: called with {"output", "code", "refused"}; code None while
-            the program runs.
+            the program runs. With park, also needs_you, Waiting.needs() of
+            the output, on each beat, its answer read by Waiting.answer();
+            and cli, why the runner cancelled the job for the CLI, on the
+            final report.
         limit: seconds until its whole process group is killed, or None to
             let it run.
+        park: the row thread's Park; with it the program's input is a pipe
+            the operator's answers reach, else it reads /dev/null.
+        given: without park, bytes written to the program's input, which
+            is then closed.
 
     Returns:
-        The exit code, -9 after the kill.
+        The exit code, -9 after the kill. A child the program left running
+        that still holds the pipe (setsid -f, a daemon) gets DRAIN seconds,
+        then the result goes out with DETACHED and its reader stays behind.
+        Nothing the program writes after a password prompt is kept
+        (prompts.Tail).
     """
-    tail: collections.deque = collections.deque(maxlen=LINES)
+    tail = prompts.Tail(LINES)
     lock = threading.Lock()
     try:
-        process = subprocess.Popen(
-            argv,
-            cwd=cwd,
-            env=env,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            errors="replace",
-            start_new_session=True,
-        )
+        process = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL if park is None and given is None else subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
     except OSError as error:
         report({"output": f"could not start: {error}", "code": 127, "refused": False})
         return 127
+    if park is None and given is not None:
+        with contextlib.suppress(OSError):
+            process.stdin.write(given)
+        with contextlib.suppress(OSError):
+            process.stdin.close()
     reader = threading.Thread(target=collect, args=(process.stdout, tail, lock), daemon=True)
     reader.start()
+    waiting = None if park is None else Waiting(park, process.stdin)
     deadline = None if limit is None else time.monotonic() + limit
-    while True:
-        try:
-            code = process.wait(BEAT if deadline is None else max(0.0, min(BEAT, deadline - time.monotonic())))
-            break
-        except subprocess.TimeoutExpired:
-            if deadline is not None and time.monotonic() >= deadline:
-                with contextlib.suppress(ProcessLookupError):
-                    os.killpg(process.pid, signal.SIGKILL)
-                code = process.wait()
-                with lock:
-                    tail.append(f"killed after {limit:g} s\n")
+    handed: dict = {}
+    try:
+        while True:
+            try:
+                code = process.wait(BEAT if deadline is None else max(0.0, min(BEAT, deadline - time.monotonic())))
                 break
-            with lock:
-                output = "".join(tail)
-            report({"output": output, "code": None, "refused": False})
-    reader.join()
-    report({"output": "".join(tail), "code": code, "refused": False})
+            except subprocess.TimeoutExpired:
+                if deadline is not None and time.monotonic() >= deadline:
+                    with contextlib.suppress(ProcessLookupError):
+                        os.killpg(process.pid, signal.SIGKILL)
+                    code = process.wait()
+                    with lock:
+                        tail.note(f"killed after {limit:g} s\n")
+                    break
+                handed, cancelled = beat(tail, lock, waiting, report)
+                if cancelled:
+                    with lock:
+                        tail.note(cancelled)
+                if handed or cancelled:
+                    code = stop(process)
+                    break
+    finally:
+        if waiting:
+            waiting.hold(False)
+            with contextlib.suppress(OSError):
+                process.stdin.close()
+    reader.join(DRAIN)
+    with lock:
+        if reader.is_alive():
+            tail.note(DETACHED)
+        output = tail.text()
+    report({"output": output, "code": code, "refused": False, **handed})
     return code
 
 
-def sender(base: str, job_id: str) -> Callable[[dict], None]:
-    def send(result: dict) -> None:
+def cancel_asked(reply: object) -> str | None:
+    """Returns:
+        The line the output notes when the hub's reply to a report carries
+        the cancel of the job: why, for a Docker job whose queue grant is
+        gone (requirement 284), else the operator's signed cancel
+        (requirement 280, CANCELLED); None without a cancel.
+    """
+    if not isinstance(reply, dict) or reply.get("cancel") is not True:
+        return None
+    why = reply.get("why")
+    return f"stopped: {why}\n" if isinstance(why, str) and why else CANCELLED
+
+
+def beat(tail: prompts.Tail, lock: threading.Lock, waiting: Waiting | None, report: Callable[[dict], object]) -> tuple[dict, str | None]:
+    """
+    Returns:
+        ({cli, needs_you}, None) once Waiting.needs() hands the job to the
+        CLI, which then reports nothing this beat; ({}, cancel_asked()) of
+        the hub's reply otherwise.
+    """
+    with lock:
+        output, found = tail.text(), tail.prompt() if waiting else None
+    if waiting is None:
+        return {}, cancel_asked(report({"output": output, "code": None, "refused": False}))
+    needs, cli = waiting.needs(found)
+    if cli:
+        return {"cli": cli, "needs_you": needs}, None
+    reply = report({"output": output, "code": None, "refused": False, "needs_you": needs})
+    waiting.answer(found, reply)
+    return {}, cancel_asked(reply)
+
+
+def sender(base: str, job_id: str) -> Callable[[dict], dict]:
+    """Returns:
+        The report of the job to the hub, which returns the hub's reply,
+        {} when it fails.
+    """
+
+    def send(result: dict) -> dict:
         try:
-            call(base, f"/api/runner/{job_id}/report", result)
+            found = call(base, f"/api/runner/{job_id}/report", result)
         except (OSError, ValueError, TypeError):
-            return
+            return {}
+        return found if isinstance(found, dict) else {}
 
     return send
 
 
-def mark(marker: Path, job: dict) -> str | None:
-    """Args:
-        marker: runner-job.json in the hub state dir.
-        job: the claimed job about to run, with id and task.
-
-    Returns:
-        Why the job must not run: the marker that makes `orchestrator.sh
-        idle` refuse an install, which would stop the runner under the job,
-        cannot be written; None once it is written.
-    """
-    try:
-        verifier.write_private(marker, {"pid": os.getpid(), "job": job["id"], "task": job["task"], "started": time.time()})
-    except OSError as error:
-        return f"refused: the runner cannot write {marker}, which keeps an install from stopping it under this job: {error}"
-    return None
-
-
 def refused(claimed: dict, trust: verifier.Trust, scripts: Scripts, forged: Forge) -> str | None:
     kind, register = claimed.get("kind"), scripts.register
+    if kind == assistant.KIND:
+        return assistant.refusal(claimed)
+    if kind == agentrun.KIND:
+        return agentrun.refusal(claimed, trust, time.time())
     if kind == GITHUB_JOB:
         return UNFORGED if forged.sample is None or forged.gh is None or forged.sources is None else github_refusal(claimed, trust, time.time(), forged)
     if kind == SOURCE_JOB:
@@ -1095,9 +1636,13 @@ def refused(claimed: dict, trust: verifier.Trust, scripts: Scripts, forged: Forg
     return refusal(claimed, trust, time.time()) or moved(claimed)
 
 
-def run(claimed: dict, scripts: Scripts, host: Host, forged: Forge, send: Callable[[dict], None]) -> None:
+def run(claimed: dict, scripts: Scripts, host: Host, forged: Forge, send: Callable[[dict], object], park: Park | None = None) -> None:
     kind = claimed.get("kind")
-    if kind == GITHUB_JOB:
+    if kind == assistant.KIND:
+        assistant.run(claimed, send)
+    elif kind == agentrun.KIND:
+        agentrun.launch(claimed, scripts.register, host.hub, send, spawn)
+    elif kind == GITHUB_JOB:
         forge(claimed, github_actions.gh_runner(forged.gh), forged, send)
     elif kind == SOURCE_JOB:
         edit_source(claimed, github_actions.gh_runner(forged.gh) if forged.gh else None, forged, send)
@@ -1111,33 +1656,83 @@ def run(claimed: dict, scripts: Scripts, host: Host, forged: Forge, send: Callab
         schedule(claimed, scripts, send)
     elif kind == PRUNE_JOB:
         prune(claimed, scripts, send)
+    elif host.docker is not None:
+        docker_jobs.run(claimed, host.docker, send, lambda staged, report: execute(staged, host, report, park))
+    elif str(host.scripts_dir) in claimed["command"]:
+        scripted(claimed, host, send)
     else:
-        execute(claimed, host, send)
+        execute(claimed, host, send, park)
 
 
-def cycle(base: str, trust: verifier.Trust, scripts: Scripts, host: Host, forged: Forge) -> None:
+def threaded(job: dict) -> bool:
+    """Returns:
+        Whether run() hands the job to execute(), an operator command row,
+        which runs in a thread of its own (requirement 279); every other
+        kind runs in the cycle, one after the other.
+    """
+    return job.get("kind") not in DISPATCHED
+
+
+def finish(claimed: dict, scripts: Scripts, host: Host, forged: Forge, send: Callable[[dict], object], park: Park | None = None) -> None:
+    try:
+        run(claimed, scripts, host, forged, send, park)
+    finally:
+        drain.unmark(host.markers, host.drain, claimed)
+        if threaded(claimed):
+            hub_unmark(host, claimed)
+
+
+def guarded(claimed: dict, scripts: Scripts, host: Host, forged: Forge, send: Callable[[dict], object], park: Park | None = None) -> Callable[[], None]:
+    def work() -> None:
+        try:
+            finish(claimed, scripts, host, forged, send, park)
+        except Exception as error:  # noqa: BLE001 # nocheck: clean.tool-pragma -- ruff's default set holds BLE001; a failing row must not end its runner thread
+            print(f"runner: row {claimed['id']} ended with {type(error).__name__}: {error}", file=sys.stderr)
+
+    return work
+
+
+def cycle(base: str, trust: verifier.Trust, scripts: Scripts, host: Host, forged: Forge, rows: Rows | None = None) -> None:
+    """Args:
+        rows: the row threads of the serving runner, which outlive the
+            cycle; None gives the cycle threads of its own and waits for
+            them before it returns, as a --once pass does.
+    """
+    own = rows or Rows(ROWS)
     for job in call(base, "/api/runner/jobs", None)["jobs"]:
-        if not_due(job, time.time()):
+        if not_due(job, time.time()) or not docker_jobs.ours(job, host.docker) or (threaded(job) and not own.free()):
             continue
         try:
             claimed = call(base, f"/api/runner/{job['id']}/claim", {})
         except urllib.error.HTTPError:
             continue
         send = sender(base, claimed["id"])
-        reason = refused(claimed, trust, scripts, forged) or mark(host.marker, claimed)
+        reason = refused(claimed, trust, scripts, forged) or docker_jobs.refusal(claimed, trust, host.docker, time.time()) or drain.mark(host.markers, claimed)
+        if reason is None and threaded(claimed):
+            reason = hub_mark(host, claimed)
+            if reason is not None:
+                drain.unmark(host.markers, host.drain, claimed)
         if reason is not None:
             send({"output": reason, "code": None, "refused": True})
             continue
-        try:
-            run(claimed, scripts, host, forged, send)
-        finally:
-            host.marker.unlink(missing_ok=True)
+        if threaded(claimed):
+            own.start(guarded(claimed, scripts, host, forged, send, Park(own.park, PARK_SECONDS)))
+        else:
+            finish(claimed, scripts, host, forged, send)
+    if rows is None:
+        own.join()
 
 
-def restart(base: str, marker: Path) -> None:
-    marker.unlink(missing_ok=True)
+def restart(base: str, markers: Path, scope: dict | None = None) -> None:
+    """
+    Args:
+        scope: docker_jobs.SCOPE from the rootless runner, whose restart
+            fails only Docker jobs; None from the operator's runner, whose
+            restart fails every other job.
+    """
+    drain.reset(markers)
     try:
-        call(base, RESTART, {})
+        call(base, RESTART, scope or {})
     except (OSError, ValueError, TypeError) as error:
         print(f"runner: the hub keeps the jobs an earlier runner left running: {error}", file=sys.stderr)
 
@@ -1156,7 +1751,14 @@ def post_previews(base: str, rules: Path | None, told: str) -> str:
     return ""
 
 
-def main() -> int:
+def arguments(argv: list[str] | None) -> argparse.Namespace:
+    """Args:
+        argv: the runner's command line without the program name, None for
+            sys.argv.
+
+    Returns:
+        The parsed runner options.
+    """
     parser = argparse.ArgumentParser(prog="runner")
     parser.add_argument("--port", type=int, required=True)
     parser.add_argument("--interval", type=float, required=True)
@@ -1177,29 +1779,57 @@ def main() -> int:
     parser.add_argument("--openproject", type=Path)
     parser.add_argument("--op-config", type=Path)
     parser.add_argument("--once", action="store_true")
-    args = parser.parse_args()
+    return parser.parse_args(argv)
+
+
+def serve(args: argparse.Namespace, rules: Path | None) -> int:
+    """Args:
+        args: the runner options, as arguments() parses them.
+        rules: the MEDUSA rules directory previews mask with,
+            staged_diff.rules_root() outside tests.
+
+    Returns:
+        0 once a --once pass ends, or once the restart request stands and
+        no row and no hold is left (drain.SWAPPING); otherwise it loops for
+        good.
+    """
     base = hub_api.base_url(args.port)
     trust = verifier.Trust(approvers=args.approvers, replay=args.replay, origin=signing.origin_of(args.port))
     scripts = Scripts(register=Register(rasci=args.rasci, council=args.council) if args.rasci and args.council else None, gates=args.gates, queue=args.queue, schedules=args.schedules, radio=args.radio)
-    host = Host(shell=os.environ.get("SHELL") or pwd.getpwuid(os.geteuid()).pw_shell, operator=args.operator, council=args.council, marker=args.state / MARKER)
+    host = Host(shell=os.environ.get("SHELL") or pwd.getpwuid(os.geteuid()).pw_shell, operator=args.operator, council=args.council, markers=args.state / MARKERS, queue=args.queue, drain=args.replay.parent, hub=base)
     forged = Forge(sample=args.github, gh=args.gh, audit=args.replay.with_name(AUDIT), sources=args.sources, confirm=github_actions.notifier(args.notify, CONFIRM_SECONDS),
                    op_sample=args.openproject, op_config=args.op_config)
-    rules, told, previewed, swept = staged_diff.rules_root(), "", None, None
-    restart(base, host.marker)
+    told, previewed, swept, rows, holds = "", None, None, Rows(ROWS), Rows(HOLDS)
+    restart(base, host.markers)
+    drain.resume(host.drain)
+    hub_reset(host)
     while True:
         if previewed is None or time.monotonic() - previewed >= PREVIEW_SECONDS:
             previewed = time.monotonic()
             told = post_previews(base, rules, told)
         swept = sweep_marks(host, swept)
+        paused = drain.state(host.drain, time.time())
         try:
-            cycle(base, trust, scripts, host, forged)
+            if paused is None:
+                cycle(base, trust, scripts, host, forged, rows)
         except (OSError, ValueError, KeyError, TypeError):
             pass
         with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+            if paused is None:
+                admit_cycle(base, host, holds)
+        with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
             post_details(base, forged)
         if args.once:
+            rows.join()
+            return 0
+        if paused == drain.SWAPPING and rows.idle() and holds.idle():
+            print("runner: no row and no hold left; it restarts on the newly installed code", file=sys.stderr)
             return 0
         time.sleep(args.interval)
+
+
+def main() -> int:
+    return serve(arguments(None), staged_diff.rules_root())
 
 
 if __name__ == "__main__":

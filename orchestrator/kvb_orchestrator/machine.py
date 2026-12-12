@@ -1,0 +1,224 @@
+"""Returns:
+    The Machine panel of requirement 308: the host sampler's temperature,
+    throttle share, load, clock and throughput (requirement 314) and energy
+    preference, the queue's temperature cap
+    and held-job niceness, the CPU and RAM band, and one signed save of all
+    of them, which Controls › Machine makes (requirement 313).
+"""
+
+from __future__ import annotations
+
+import time
+
+from .errors import ToolError
+from .fields import decode, expect
+from .jobs import QUEUE_JOB
+from .limiting import SAVING, checked, limits_module
+from .queueing import QUEUE_TASK, shown_command
+from .resources import RESOURCES, SAMPLES, rows_between
+from .signed import signing
+from .skill_scripts import OPERATOR_SCRIPT
+
+WINDOW = 15 * 60
+INTERVAL = 60
+HEAT_KEYS = ("load_limits.temp_cap_c", "load_limits.held_nice")
+BANDED = ("cpu", "ram")
+EPP_SCRIPT = "set_epp"
+EPP_ROW = "machine-epp"
+EPP_REASON = "Machine panel: set the CPU energy performance preference"
+EPP_ADDER = "Machine panel"
+SAVE_KEYS = ("limits", "base", "config", "epp", "proof")
+SIGN_KEYS = ("limits", "base", "config", "epp")
+
+
+def number(value: object) -> float | None:
+    return float(value) if isinstance(value, int | float) and not isinstance(value, bool) else None
+
+
+def throttle_mean(rows: list[dict], now: float) -> float | None:
+    """Args:
+        rows: samples.jsonl rows.
+        now: epoch seconds.
+
+    Returns:
+        The mean throttle_pct of the rows of the last WINDOW seconds, each
+        weighted by the seconds it sampled (its span, INTERVAL for a raw
+        row), one decimal; None without a reading.
+    """
+    pairs = [(number(row.get("span")) or INTERVAL, number(row.get("throttle_pct"))) for row in rows
+             if (t := number(row.get("t"))) is not None and now - WINDOW <= t <= now]
+    found = [(weight, value) for weight, value in pairs if value is not None]
+    total = sum(weight for weight, _ in found)
+    return round(sum(weight * value for weight, value in found) / total, 1) if total else None
+
+
+def latest(rows: list[dict]) -> dict:
+    """Returns:
+        The row of rows with the newest t, of rows sharing it the last
+        written; {} without a timed row.
+    """
+    timed = [row for row in rows if number(row.get("t")) is not None]
+    return max(reversed(timed), key=lambda row: row["t"]) if timed else {}
+
+
+def bands_of(limits: object) -> dict | None:
+    """Returns:
+        {cpu: {lower, upper}, ram: {lower, upper}} of the limits in force,
+        None while the config applies or a band is no number.
+    """
+    if not isinstance(limits, dict):
+        return None
+    found = {metric: {level: number((limits.get(metric) or {}).get(level)) for level in ("lower", "upper")} for metric in BANDED}
+    return found if all(value is not None for band in found.values() for value in band.values()) else None
+
+
+def heat_argv(key: object, value: object) -> list[str]:
+    if key not in HEAT_KEYS or not isinstance(value, str):
+        raise ToolError(f"{key} is no Machine panel setting; one of {', '.join(HEAT_KEYS)}")
+    return signing.queue_argv(["config", "set", key, value])
+
+
+def epp_script(row: dict) -> tuple[bool, list[str]]:
+    """Args:
+        row: the newest samples.jsonl row.
+
+    Returns:
+        (whether the root install of the operator scripts holds set_epp,
+        the epp values its manifest schema allows) as the host sampler read
+        them (resources.py epp_script()); (False, []) without that reading,
+        which the page shows as "not installed yet".
+    """
+    found = row.get("epp_script")
+    if not isinstance(found, dict) or found.get("installed") is not True:
+        return False, []
+    return True, [choice for choice in found.get("choices") or [] if isinstance(choice, str)]
+
+
+class Machine:
+    def epp_state(self) -> tuple[bool, list[str]]:
+        now = time.time()
+        return epp_script(latest(rows_between(self.kept / RESOURCES / SAMPLES, now - WINDOW, now, 0)))
+
+    def machine_view(self) -> dict:
+        """Returns:
+            {t, temp_c, throttle_pct, cpu, load, clock_mhz, clock_max_mhz,
+            throughput_pct, epp, epp_choices, temp_cap_c, held_nice, bands,
+            stops, limits, base, epp_ready}: the newest samples.jsonl row's
+            readings, clock_mhz, clock_max_mhz (the clock gauge's full scale)
+            and throughput_pct those of requirement 314, throttle_pct as
+            throttle_mean() over the last 15 minutes, the effective
+            temp_cap_c and held_nice
+            `queue.py learned --json` prints (None without it), the CPU and
+            RAM band of the limits in force (bands_of()), the stop level of
+            each as a percent of its current total (storage_bands(), None
+            where a GB or cores level's total is unknown), the whole limits
+            object a band save starts from and the file_base() it sends
+            back; epp_ready and epp_choices are epp_script() of the newest
+            row.
+        """
+        now = time.time()
+        rows = rows_between(self.kept / RESOURCES / SAMPLES, now - WINDOW, now, 0)
+        row = latest(rows)
+        ready, choices = epp_script(row)
+        learned = self.queue_view().get("learned") or {}
+        heat = learned.get("load_limits") if isinstance(learned.get("load_limits"), dict) else {}
+        try:
+            view = self.limits_view()
+        except ToolError:
+            view = {"limits": None, "base": None}
+        held = view["limits"]
+        resolved = self.storage_bands() if isinstance(held, dict) else None
+        return {
+            "t": row.get("t"), "temp_c": number(row.get("temp_c")), "throttle_pct": throttle_mean(rows, now), "cpu": number(row.get("cpu")), "load": number(row.get("load")),
+            "clock_mhz": number(row.get("clock_mhz")), "clock_max_mhz": number(row.get("clock_max_mhz")), "throughput_pct": number(row.get("throughput_pct")),
+            "epp": row.get("epp") if isinstance(row.get("epp"), str) else None, "epp_choices": choices,
+            "temp_cap_c": number(heat.get("temp_cap_c")), "held_nice": number(heat.get("held_nice")),
+            "bands": bands_of(held), "stops": {metric: number(resolved[metric]["stop"]) if resolved else None for metric in BANDED}, "limits": held, "base": view["base"], "epp_ready": ready,
+        }
+
+    def machine_items(self, payload: dict, proof: object) -> tuple[dict | None, list[dict], list[dict]]:
+        """Args:
+            payload: {limits, base, config, epp}: the whole limits object with
+                the new bands or None, the file_base() it was built on, which
+                the callers check (held_since()), {HEAT_KEYS key: plain number
+                text} and the new energy preference or None.
+            proof: the proof a save carries, None for a signing request.
+
+        Returns:
+            (the checked limits or None, the limits items a looser band
+            signs or proof lists (limits_items()), the queue items of the
+            config changes).
+        """
+        config = payload["config"]
+        if not isinstance(config, dict):
+            raise ToolError("config is no {key: value} object")
+        queue = [signing.queue_item(heat_argv(key, value)) for key, value in config.items()]
+        epp = payload["epp"]
+        ready, choices = self.epp_state() if epp is not None else (False, [])
+        if epp is not None and not ready:
+            raise ToolError(f"{EPP_SCRIPT} is not installed yet (requirement 307)")
+        if epp is not None and epp not in choices:
+            raise ToolError(f"{epp!r} is no energy preference the set_epp schema allows: {', '.join(choices)}")
+        if payload["limits"] is None:
+            return None, [], queue
+        module = limits_module(self.scripts.skills)
+        totals = self.limit_totals(module)
+        value = checked(module, payload["limits"], totals)
+        return value, self.limits_items(module, value, totals, proof), queue
+
+    def sign_machine(self, body: bytes) -> dict:
+        """Returns:
+            challenge_for() over every item one Machine save signs: the
+            looser bands and each config change, one passkey for the batch;
+            Conflict (409) for bands built on limits another save has
+            replaced (held_since()).
+        """
+        payload = decode(body)
+        expect(payload, SIGN_KEYS)
+        value, limits, queue = self.machine_items(payload, None)
+        if value is not None:
+            self.held_since(limits_module(self.scripts.skills), payload["base"])
+        return self.challenge_for([*limits, *queue])
+
+    def save_machine(self, body: bytes) -> dict:
+        """Args:
+            body: {limits, base, config, epp, proof}: as sign_machine() took
+                them and the one proof over its items.
+
+        Returns:
+            machine_view() after the bands went to limits.json, each config
+            change to the runner as a signed `queue.py config set` job and a
+            changed energy preference to an operator row that runs the
+            set_epp script of requirement 307 once granted on its card;
+            ToolError for nothing to save or an invalid proof and Conflict
+            (409) for bands built on limits another save has replaced
+            (held_since()), each of which writes nothing. Under SAVING, the
+            items are judged, the proof is spent on every item it lists, the
+            base is checked and the bands are written.
+        """
+        payload = decode(body)
+        expect(payload, SAVE_KEYS)
+        with SAVING:
+            value, limits, queue = self.machine_items(payload, payload["proof"])
+            if value is None and not queue and payload["epp"] is None:
+                raise ToolError("nothing to save")
+            proof = self.proven(payload["proof"], [*limits, *queue])
+            if value is not None:
+                module = limits_module(self.scripts.skills)
+                self.held_since(module, payload["base"])
+                self.write_limits(module, value)
+        if queue:
+            self.queued_changes(queue, proof, QUEUE_JOB, QUEUE_TASK, shown_command)
+        if payload["epp"] is not None:
+            self.epp_row(payload["epp"])
+        return self.machine_view()
+
+    def epp_row(self, epp: str) -> None:
+        """Args:
+            epp: a value of the set_epp schema; `operator.py add --script`
+                (requirement 307) checks it again and adds the card, which
+                runs only once the operator grants it with the passkey.
+        """
+        done = self.scripts.run(OPERATOR_SCRIPT, ["add", EPP_ROW, "--script", EPP_SCRIPT, "--param", f"epp={epp}", "--reason", EPP_REASON, "--session", EPP_ADDER])
+        if done["code"] != 0:
+            raise ToolError(f"operator.py add failed ({done['code']}): {done['stderr'].strip()[-500:]}")

@@ -3,7 +3,9 @@
     sample: append one row to <state>/samples.jsonl: {t, disks: [{mount,
         used, total}], cpu, ram, swap, load, gpus: [{name, util, vram_used,
         vram_total} | {name, asleep: true}], queue: {waiting, active, head,
-        hung, jobs}, psi_some, psi_full, swap_out_mb_min}; t in epoch seconds, used,
+        hung, jobs}, psi_some, psi_full, swap_out_mb_min, temp_c,
+        throttle_pct, clock_mhz, clock_max_mhz, throughput_pct, epp,
+        epp_choices, epp_script}; t in epoch seconds, used,
         total and vram in bytes, cpu, ram, swap and util in percent, load the
         1-minute load average, a GPU named by its PCI address. head is {id,
         kind, waited_s, reason} of the first waiting row of one `queue.py
@@ -17,7 +19,13 @@
         /proc/pressure/memory, None without PSI; swap_out_mb_min the MB per
         minute swapped out (pswpout of /proc/vmstat) since the count the run
         before kept in <state>/swap.json as [t, pswpout], None like cpu and
-        after a counter reset. An NVIDIA GPU
+        after a counter reset. temp_c is the CPU package temperature in °C
+        the thermal.py beside --queue reads (the coretemp hwmon found by its
+        name, requirement 308), throttle_pct throttle_since(), clock_mhz,
+        clock_max_mhz and throughput_pct cpuclock.clock_since() (314), epp and
+        epp_choices epp_of(), epp_script epp_script() of the operator
+        scripts install; each None where its file is missing, every
+        file read world-readable, so the unit needs no root. An NVIDIA GPU
         whose PCI runtime_status is not active is recorded asleep, and
         nvidia-smi is not run for it; an awake one nvidia-smi gives no
         reading for (no driver, a driver mismatch) keeps its name with util
@@ -87,6 +95,7 @@ import datetime
 import errno
 import functools
 import hashlib
+import importlib.util
 import json
 import os
 import shutil
@@ -97,6 +106,8 @@ import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
+import cpuclock
+import opscripts
 import queue_live
 import usage_tags as tags
 from usage_tags import COUNTS, DAY, HOUR, NAMES, add, token_rows
@@ -115,7 +126,15 @@ NVIDIA = "0x10de"
 DISPLAY = "0x03"
 NVIDIA_QUERY = "pci.bus_id,utilization.gpu,memory.used,memory.total"
 UNREAD = {"util": None, "vram_used": None, "vram_total": None}
-HOST_DIGITS = (("cpu", 1), ("ram", 1), ("swap", 1), ("load", 2), ("psi_some", 2), ("psi_full", 2), ("swap_out_mb_min", 1))
+HOST_DIGITS = (("cpu", 1), ("ram", 1), ("swap", 1), ("load", 2), ("psi_some", 2), ("psi_full", 2), ("swap_out_mb_min", 1), ("temp_c", 1), ("throttle_pct", 1), ("clock_mhz", 1), ("clock_max_mhz", 1), ("throughput_pct", 1))
+CPU0 = Path("devices") / "system" / "cpu" / "cpu0"
+THROTTLE = CPU0 / "thermal_throttle" / "package_throttle_total_time_ms"
+EPP = CPU0 / "cpufreq" / "energy_performance_preference"
+EPP_CHOICES = CPU0 / "cpufreq" / "energy_performance_available_preferences"
+THERMAL = "thermal.py"
+THROTTLED = "throttle.json"
+EPP_SCRIPT = "set_epp"
+EPP_PARAM = "epp"
 CLAIMS = ("*/claim.json", "*/*/claim.json")
 SAMPLES = "samples.jsonl"
 TOKENS = "tokens.jsonl"
@@ -257,15 +276,11 @@ def memory(values: dict[str, int]) -> tuple[float | None, float | None]:
 
 def cpu_ticks(text: str) -> tuple[int, int] | None:
     """Returns:
-        (idle, total) ticks of the summary line of /proc/stat: idle counts
-        idle and iowait, total the first eight fields, which already hold
-        guest time.
+        cpuclock.ticks() of the summary line of /proc/stat: (idle with
+        iowait, the first eight fields, which already hold guest time).
     """
     fields = text.split("\n", 1)[0].split()
-    if len(fields) < 6 or fields[0] != "cpu" or not all(field.isdigit() for field in fields[1:9]):
-        return None
-    values = [int(field) for field in fields[1:9]]
-    return values[3] + values[4], sum(values)
+    return cpuclock.ticks(fields) if fields[:1] == [cpuclock.CORE] else None
 
 
 def cpu_percent(before: tuple[int, int] | None, after: tuple[int, int] | None) -> float | None:
@@ -480,13 +495,95 @@ def swap_out_since(proc: Path, state: Path, t: int) -> float | None:
     return round((pages - stored[1]) * PAGE_BYTES / MEGABYTE * 60 / (t - stored[0]), 1)
 
 
-def sample(proc: Path, sys_root: Path, queued: Callable[[], dict], run: Callable[[list[str]], str | None], probe: Callable[[list[str]], tuple[str | None, str]], state: Path) -> dict:
+def throttle_since(sys_root: Path, state: Path, t: int) -> float | None:
+    """Returns:
+        The percent of the wall time since the run before that the CPU
+        package was throttled: the delta of THROTTLE (milliseconds) over the
+        seconds since the [t, ms] the run before kept in <state>/throttle.json
+        at most BUCKET seconds before t, at most 100; None without the
+        counter, on the first run, after a longer gap and after a counter
+        reset (a negative delta, as after resume). This run's count replaces
+        the stored one.
+    """
+    text = read_text(sys_root / THROTTLE).strip()
+    if not text.isdigit():
+        return None
+    total = int(text)
+    stored = read_json(state / THROTTLED)
+    replace(state / THROTTLED, json.dumps([t, total]))
+    if not integers(stored, 2) or not t - BUCKET <= stored[0] < t or stored[1] > total:
+        return None
+    return round(min(100.0, (total - stored[1]) / ((t - stored[0]) * 10)), 1)
+
+
+def epp_of(sys_root: Path) -> tuple[str | None, list[str] | None]:
+    """Returns:
+        (the energy_performance_preference of cpu0, the choices its
+        energy_performance_available_preferences lists), each None while
+        its file is missing or empty.
+    """
+    current = read_text(sys_root / EPP).strip()
+    choices = read_text(sys_root / EPP_CHOICES).split()
+    return current or None, choices or None
+
+
+def epp_script(folder: Path) -> dict:
+    """Args:
+        folder: the root-owned install of the operator scripts
+            (opscripts.INSTALLED, requirement 307).
+
+    Returns:
+        {installed, choices}: whether its manifest holds EPP_SCRIPT, and the
+        values its schema allows for EPP_PARAM, [] while it does not; the
+        hub, which never sees that folder, enables its EPP control by it.
+    """
+    try:
+        script = opscripts.read_manifest(folder).get(EPP_SCRIPT)
+    except opscripts.Refused:
+        script = None
+    allowed = script.params.get(EPP_PARAM, {}).get("enum", []) if script is not None else []
+    return {"installed": script is not None, "choices": [choice for choice in allowed if isinstance(choice, str)]}
+
+
+def unsensed(_sys_root: Path) -> float | None:
+    return None
+
+
+def sensor(queue: Path) -> Callable[[Path], float | None]:
+    """Args:
+        queue: the installed queue.py; thermal.py beside it reads the
+            package temperature (requirement 308).
+
+    Returns:
+        Its package_temp, unsensed() while it is missing or cannot load,
+        so an older install samples no temperature.
+    """
+    path = queue.with_name(THERMAL)
+    spec = importlib.util.spec_from_file_location("kvb_queue_thermal", path) if path.is_file() else None
+    if spec is None or spec.loader is None:
+        return unsensed
+    module = importlib.util.module_from_spec(spec)
+    try:
+        spec.loader.exec_module(module)
+    except (OSError, SyntaxError, ImportError):
+        return unsensed
+    found = getattr(module, "package_temp", None)
+    return found if callable(found) else unsensed
+
+
+def sample(proc: Path, sys_root: Path, queued: Callable[[], dict], run: Callable[[list[str]], str | None], probe: Callable[[list[str]], tuple[str | None, str]], state: Path,
+           heat: Callable[[Path], float | None], scripts: Path) -> dict:
     """Args:
         run: command() or a stand-in, for df.
         probe: attempt() or a stand-in, for nvidia-smi, whose error line a
             GPU without a reading keeps.
+        heat: sensor() or a stand-in, the package temperature under
+            sys_root in °C.
+        scripts: the operator scripts install epp_script() reads.
     """
     t = int(time.time())
+    temp = heat(sys_root)
+    epp, choices = epp_of(sys_root)
     ram, swap = memory(parse_meminfo(read_text(proc / "meminfo")))
     pressure = read_text(proc / "pressure" / "memory")
     return {
@@ -501,6 +598,12 @@ def sample(proc: Path, sys_root: Path, queued: Callable[[], dict], run: Callable
         "psi_some": psi_avg10(pressure, "some"),
         "psi_full": psi_avg10(pressure, "full"),
         "swap_out_mb_min": swap_out_since(proc, state, t),
+        "temp_c": None if temp is None else round(temp, 1),
+        "throttle_pct": throttle_since(sys_root, state, t),
+        **cpuclock.clock_since(proc, sys_root, state, t, BUCKET, (read_text, read_json, replace)),
+        "epp": epp,
+        "epp_choices": choices,
+        "epp_script": epp_script(scripts),
     }
 
 
@@ -1008,7 +1111,7 @@ def main() -> int:
     args = parser.parse_args()
     args.state.mkdir(parents=True, exist_ok=True)
     if args.command == "sample":
-        row = sample(args.proc, args.sys, functools.partial(queue_state, args.council, args.queue, command), command, attempt, args.state)
+        row = sample(args.proc, args.sys, functools.partial(queue_state, args.council, args.queue, command), command, attempt, args.state, sensor(args.queue), opscripts.INSTALLED)
         record(args.state, row, row["t"])
     else:
         count_tokens(args.transcripts, args.council, args.state, time.time(), BUDGET)

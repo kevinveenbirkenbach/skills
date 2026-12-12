@@ -14,7 +14,9 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import NamedTuple
 
+import shell_segments
 from passkey import verify_assertion
+from rule_match import RULES_LIMIT, rules_problem
 from signing import (
     LIFETIME,
     PRUNE_LIFETIME,
@@ -25,7 +27,6 @@ from signing import (
     item_hash,
     lifetime,
     load_pinned,
-    rule_allows,
 )
 
 FOLDER = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
@@ -34,6 +35,8 @@ READ_LIMIT = 1 << 20
 MAX_LIFETIME = max(LIFETIME, REVIEW_LIFETIME, PRUNE_LIFETIME)
 REPLAY_MARGIN = 86400
 CLOCK_SLACK = 300
+RULES_KEY = "rules"
+PROOF_KEYS = {"payload", "assertion"}
 
 
 class Trust(NamedTuple):
@@ -312,9 +315,49 @@ def live_seen(raw: object, now: float) -> dict[str, dict]:
     return {nonce: entry for nonce, entry in raw.items() if isinstance(entry, dict) and isinstance(entry.get("until"), int | float) and entry["until"] > now}
 
 
+def rule_proof(proof: object) -> bool:
+    payload = proof.get("payload") if isinstance(proof, dict) else None
+    return isinstance(proof, dict) and (set(proof) == {RULES_KEY} or (isinstance(payload, dict) and payload.get("kind") == "rule"))
+
+
+def listed(proof: object, item: dict) -> bool:
+    """Args:
+        proof: a proof as a request carries it, None for none.
+        item: the item to look for.
+
+    Returns:
+        Whether proof's payload names item among its items; the signature is
+        not checked.
+    """
+    payload = proof.get("payload") if isinstance(proof, dict) else None
+    items = payload.get("items") if isinstance(payload, dict) else None
+    return isinstance(items, list) and item_hash(item) in items
+
+
+def checked_rules(proof: dict, trust: Trust, now: float) -> list[dict]:
+    """Args:
+        proof: {"payload", "assertion"} of one signed rule, or {RULES_KEY:
+            [...]} of up to RULES_LIMIT of them, the rules a grant of a chain
+            rests on.
+
+    Returns:
+        The rule payloads, once each is a well-formed unexpired rule a
+        pinned key signed.
+    """
+    proofs = proof[RULES_KEY] if set(proof) == {RULES_KEY} else [proof]
+    if not isinstance(proofs, list) or not 1 <= len(proofs) <= RULES_LIMIT or not all(isinstance(each, dict) and set(each) == PROOF_KEYS for each in proofs):
+        raise Refused("no signature")
+    keys = pinned(trust.approvers)
+    for each in proofs:
+        checked_rule(each["payload"], now)
+        verify_assertion(each["assertion"], each["payload"], keys, trust.origin)
+    return [each["payload"] for each in proofs]
+
+
 def check(proof: object, item: dict, gate: str, trust: Trust, now: float) -> None:
     """Args:
-        proof: {"payload", "assertion"} the Orchestrator relayed for the item.
+        proof: {"payload", "assertion"} the Orchestrator relayed for the item,
+            or checked_rules()' list of signed rules.
         item: the executor's own item, built from what it is about to do.
         gate: pass or fail as the executor itself saw it; a rule approves a
             review on pass only.
@@ -324,20 +367,90 @@ def check(proof: object, item: dict, gate: str, trust: Trust, now: float) -> Non
     Raises:
         Refused with the reason, unless a pinned key signed an unexpired
         approval that lists the item and is used here for the first time, or
-        an unexpired rule whose pattern the item matches.
+        unexpired rules that together allow the item (rule_match).
     """
-    if not isinstance(proof, dict) or set(proof) != {"payload", "assertion"}:
+    if rule_proof(proof):
+        problem = rules_problem(checked_rules(proof, trust, now), item, gate, now)
+        if problem:
+            raise Refused(f"the signed rule does not match this item: {problem}")
+        return
+    if not isinstance(proof, dict) or set(proof) != PROOF_KEYS:
         raise Refused("no signature")
     payload = proof["payload"]
-    if isinstance(payload, dict) and payload.get("kind") == "rule":
-        checked_rule(payload, now)
-        verify_assertion(proof["assertion"], payload, pinned(trust.approvers), trust.origin)
-        if not rule_allows(payload, item, gate, now):
-            raise Refused("the signed rule does not match this item")
-        return
     checked_approval(payload, now, lifetime([item]))
     count = verify_assertion(proof["assertion"], payload, pinned(trust.approvers), trust.origin)
-    digest = item_hash(item)
-    if digest not in payload["items"]:
+    if not listed(proof, item):
         raise Refused("the signature does not list this item")
-    consume(trust.replay, f"{payload['nonce']}:{digest}", payload["expires"], proof["assertion"]["id"], count, payload["nonce"], now)
+    consume(trust.replay, f"{payload['nonce']}:{item_hash(item)}", payload["expires"], proof["assertion"]["id"], count, payload["nonce"], now)
+
+
+def located(word: str, cwd: str) -> str:
+    """Args:
+        word: a word that names a path, as bash passes it on.
+        cwd: the absolute directory it is read from.
+
+    Returns:
+        Where the word leads on disk (os.path.realpath()), written below the
+        deepest of cwd and its parents whose real path holds it, relative
+        again for a relative word; the word as written when that is where
+        it leads.
+    """
+    lexical = os.path.normpath(os.path.join(cwd, word))
+    real = Path(os.path.realpath(lexical))
+    above = next(folder for folder in (Path(cwd), *Path(cwd).parents) if real.is_relative_to(os.path.realpath(folder)))
+    found = os.path.normpath(above / real.relative_to(os.path.realpath(above)))
+    if found == lexical:
+        return word
+    return found if word.startswith("/") else os.path.relpath(found, cwd)
+
+
+def on_disk(command: str, cwd: str) -> str:
+    """Returns:
+        The command with each word that holds a / and no quote or escape as
+        located() reads it from cwd; the command as is when
+        shell_segments.parsed() refuses it.
+    """
+    parts, refused = shell_segments.parsed(command)
+    if refused:
+        return command
+    pieces, start = [], 0
+    for part in parts:
+        for written, value in zip(part.words, part.values, strict=True):
+            at = command.index(written, start)
+            pieces += [command[start:at], located(value, cwd) if written == value and "/" in value else written]
+            start = at + len(written)
+    return "".join(pieces) + command[start:]
+
+
+def check_here(proof: object, item: dict, gate: str, trust: Trust, now: float) -> None:
+    """Args:
+        As check() takes them, on the host the item runs on.
+
+    Raises:
+        As check(), and for a signed rule of an ask also unless the rules
+        allow its command as on_disk() reads it from the ask's absolute
+        directory.
+    """
+    check(proof, item, gate, trust, now)
+    if rule_proof(proof) and item["kind"] == "ask":
+        if not item["cwd"].startswith("/"):
+            raise Refused("the ask names no absolute directory")
+        check(proof, {**item, "command": on_disk(item["command"], item["cwd"])}, gate, trust, now)
+
+
+def check_approved(proof: object, item: dict, gate: str, trust: Trust, now: float) -> None:
+    """Args:
+        As check() takes them, for an item whose approval decides a commit:
+        a commit ask, its tree-commit, or a review approval.py commit or
+        verify consumes.
+
+    Raises:
+        Refused for a signed rule, which never decides a commit, and
+        otherwise as check(), which consumes the approval in the replay
+        store before the caller writes anything; OSError when that store
+        cannot be written, so the caller writes nothing either.
+    """
+    payload = proof.get("payload") if isinstance(proof, dict) else None
+    if rule_proof(proof) or (isinstance(payload, dict) and payload.get("kind") != "approve"):
+        raise Refused("a commit runs only under an approval the operator signed for it, never under a rule")
+    check(proof, item, gate, trust, now)

@@ -12,11 +12,16 @@ import re._parser
 import unicodedata
 from pathlib import Path
 
+import hub_limits
+import rule_scopes
+
 RP_ID = "localhost"
 VERSION = 1
 LIFETIME = 900
 REVIEW_LIFETIME = 7200
 RULE_LIFETIME = 366 * 86400
+NEVER_FROM = 253370764800
+NEVER = 253402300799
 PRUNE_KIND = "prune"
 DISMISS_KIND = "dismiss"
 PRUNE_WINDOW = 3600
@@ -25,8 +30,7 @@ ALGORITHMS = {-7: "ES256", -8: "EdDSA", -257: "RS256"}
 HASH = re.compile(r"[0-9a-f]{64}")
 NONCE = re.compile(r"[0-9a-f]{32}")
 ID = re.compile(r"[0-9a-f]{16}")
-VERIFY_STEP = re.compile(r"approval\.py verify(?=[^;&|]*--port (?P<port>[0-9]+))(?=[^;&|]*--review (?P<review>[0-9a-f]{16}))")
-CHAINED = re.compile(r"[;&|`$<>()\n\r]")
+VERIFY_STEP = re.compile(r"approval\.py (?:verify|commit)(?=[^;&|]*--port (?P<port>[0-9]+))(?=[^;&|]*--review (?P<review>[0-9a-f]{16}))")
 OFFICE = re.compile(r"chair|[a-z0-9][a-z0-9._-]{0,63}/[a-z0-9][a-z0-9._-]{0,63}")
 SESSION = re.compile(r"(?!-)[A-Za-z0-9_-]{1,128}")
 WORK = re.compile(r"(?=[^\x00-\x1f\x7f]*\S)[^\x00-\x1f\x7f]{1,300}")
@@ -38,12 +42,15 @@ TASK_REF = re.compile(r"github:[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?/(?!
 REF_ADD = "--ref"
 REF_DROP = "--drop-ref"
 PRIO = re.compile(r"[1-9][0-9]{0,2}")
+WORKER = re.compile(r"(?![-\s])[^\x00-\x1f\x7f;]{1,64}")
 FIBONACCI = ("1", "2", "3", "5", "8", "13", "21", "34", "55", "89")
 ESTIMATOR = "Operator"
 CHOICE_CLASS = "call"
 QUESTION_SHOWN = 200
 PICKED = "\n"
 COMMANDS = "operator/"
+DOCKER_JOB = "kvb-docker-job"
+DOCKER_SCOPE = "docker"
 STATUSES = ("queued", "running", "blocked", "done", "stopped")
 GATE_LEVELS = ("none", "quick", "test", "quality-high", "e2e")
 GATE_ACTIONS = ("commit", "merge", "push", "pr")
@@ -52,7 +59,33 @@ GATE_BRANCH = re.compile(r"(?![-/])(?!.*\.\.)(?!.*@\{)(?!.*//)[^\x00-\x20\x7f~^:
 QUEUE_KIND = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}")
 QUEUE_ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}-[0-9]{1,12}")
 QUEUE_VALUE = re.compile(r"(0|[1-9][0-9]{0,5})(\.[0-9]{1,3})?")
-QUEUE_SETTINGS = {"budget_percent": ("ram", "cpu"), "load_limits": ("cpu_percent", "mem_percent", "sample_seconds", "band_low", "band_high"), "slot_limits": None, "ram_cap_percent": None}
+QUEUE_VERBS = ("override", "jump", "barrier")
+QUEUE_IDS = 32
+LIFT = "--lift"
+OVERRIDE_SCOPE = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}(?:/[a-z0-9][a-z0-9_-]{0,31})?")
+OVERRIDE_ID = re.compile(r"o[0-9]{1,12}")
+OVERRIDE_REPO = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,99}")
+OVERRIDE_SLOTS = re.compile(r"0|[1-9][0-9]{0,3}")
+OVERRIDE_OPTIONS = {"--repo": OVERRIDE_REPO, "--job": QUEUE_ID, "--slots": OVERRIDE_SLOTS, "--ram": QUEUE_VALUE, "--cpu": QUEUE_VALUE,
+                    "--disk": QUEUE_VALUE, "--hours": QUEUE_VALUE}
+OVERRIDE_VALUE_OPTIONS = ("--slots", "--ram", "--cpu", "--disk")
+PERMANENT = "--permanent"
+MODE = "--mode"
+START_MODES = ("absolute", "flexible")
+PRIORITY_MODES = (*START_MODES, "normal")
+PROFILE_MODE = re.compile(r"(?![- ])[A-Za-z0-9 _-]{1,32}(?<! )")
+PRIORITY_AGENT = re.compile(r"(?![- ])[A-Za-z0-9 ._-]{1,64}(?<! )")
+PRIORITY_SUBKIND = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}")
+PRIORITY_SCOPES = {"--agent": PRIORITY_AGENT, "--kind": QUEUE_KIND, "--subkind": PRIORITY_SUBKIND}
+PRIORITY_VERBS = {"set": True, "rm": False}
+PROFILE_KNOBS = {"--order": re.compile(r"leads|keeps_rank"), "--admit": re.compile(r"past_band|reserve|queue"), "--others": re.compile(r"beside|alone"),
+                 "--colour": re.compile(r"#[0-9a-f]{6}"), "--style": re.compile(r"solid|dashed|dotted"), "--width": re.compile(r"[1-4]")}
+QUEUE_SETTINGS = {"budget_percent": ("ram", "cpu"), "load_limits": ("cpu_percent", "mem_percent", "sample_seconds", "band_low", "band_high", "light_nice", "core_ceiling", "core_floor", "temp_cap_c", "held_nice", "cpu_overbook_percent"),
+                  "strategy": ("backfill",), "policy": ("drain_after_minutes", "idle_minutes", "ramp_seconds", "admit_seconds", "log_cap_mb", "log_age_hours", "override_hours"),
+                  "pause": ("who", "start_now", "light", "card_rows"), "slot_limits": None, "ram_cap_percent": None}
+QUEUE_WORDS = {"strategy": re.compile(r"balanced|throughput|fair|hotfix|cool"), "strategy.order": re.compile(r"fifo|lifo|shortest|fair|wsjf|smallest_ram"),
+               "priority_ladder": re.compile(r"[a-z_]{1,16}(?::off)?(?:,[a-z_]{1,16}(?::off)?){6}")}
+PAUSE_SHAPES = (["pause"], ["resume"])
 SCHEDULE_UNIT = re.compile(r"(?!kvb-orchestrator-)[A-Za-z0-9][A-Za-z0-9_.@:\\-]{0,200}\.timer")
 SCHEDULE_CLOCK = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]")
 SCHEDULE_CALENDAR = re.compile(r"(?![ -])[A-Za-z0-9*:,./~_+ -]{1,128}(?<! )")
@@ -123,15 +156,8 @@ GITHUB_NUMBER_LIMIT = 10**9
 GITHUB_LINE_LIMIT = 10**6
 BREAKS = "\t\n"
 DEPTH_LIMIT = 64
-WARNINGS = (
-    ("deletes recursively", re.compile(r"\brm\s+(?:-\S+\s+)*-\S*[rR]")),
-    ("forces", re.compile(r"--force\b|\bpush\b.*\s-f\b")),
-    ("pushes", re.compile(r"\bgit\b.*\bpush\b")),
-    ("root", re.compile(r"\bsudo\b|\bdoas\b")),
-    ("pipes into a shell", re.compile(r"\|\s*(?:sudo\s+)?(?:ba|z|k|da)?sh\b")),
-    ("discards changes", re.compile(r"\bgit\b.*\b(?:reset\s+--hard|clean\s+-\S*f)")),
-    ("Docker deletes", re.compile(r"\bdocker\s+(?:system\s+prune|volume\s+(?:rm|prune)|rmi?\b)")),
-)
+WARNINGS = (*((label, re.compile(pattern)) for label, pattern in hub_limits.GIT_GRANTS["warnings"].items()),
+            ("root", re.compile(rf"\b(?:{'|'.join(map(re.escape, hub_limits.GIT_GRANTS['root']))})\b")))
 
 
 class Refused(Exception):
@@ -175,13 +201,95 @@ def ask_item(ask_id: str, tool: str, command: str, cwd: str, session: str) -> di
     return {"kind": "ask", "id": ask_id, "tool": tool, "command": command, "cwd": cwd, "session": session}
 
 
-def review_item(review_id: str, repo: str, worktree: str, branch: str, tree: str) -> dict:
-    return {"kind": "review", "id": review_id, "repo": repo, "worktree": worktree, "branch": branch, "tree": tree}
+def diff_ask_item(item: dict, diff: str) -> dict:
+    """Args:
+        item: an ask_item().
+        diff: ask_digest() of the diff, sealed patches and whole files
+            the permission hook built for a commit ask, "" for none.
+
+    Returns:
+        The item the operator signs: item with that digest as "diff" when
+        there is one, so a grant of a commit binds the diff it showed.
+    """
+    return {**item, "diff": diff} if diff else item
+
+
+def part_digest(value: dict, salt: str) -> str:
+    """Args:
+        value: the sealed clear patches or the whole files of a review as
+            staged_diff.tree_review() returns them, {} for none.
+        salt: the review's salt, 64 hex digits its requester drew.
+
+    Returns:
+        The sha256 hex of the canonical {salt, value}: the salt keeps a
+        low-entropy secret of a sealed patch from being guessed off it.
+    """
+    return hashlib.sha256(canonical({"salt": salt, "value": value})).hexdigest()
+
+
+def bound_digest(diff: list[dict] | None, sealed_sha256: str, files_sha256: str, rules_sha256: str, message: str, parent: str) -> str:
+    """Args:
+        diff: a review or commit ask diff as staged_diff.tree_review() writes
+            it and the hub serves it, None when it carries none.
+        sealed_sha256: part_digest() of its sealed clear patches.
+        files_sha256: part_digest() of its whole files.
+        rules_sha256: staged_diff.rules_digest() of the MEDUSA rules the
+            diff was masked with.
+        message: the commit message approval.py commit records for a
+            review, "" for an ask, whose command names its own.
+        parent: the commit the diff is drawn against and the commit gets
+            as its parent, "" for a branch with no commit yet or an ask
+            that commits no tree of its own.
+
+    Returns:
+        The digest the operator's signature binds: the sha256 hex of the
+        canonical {diff, sealed, files, rules, message, parent}, "" for no
+        diff.
+    """
+    return "" if diff is None else hashlib.sha256(canonical(bound_fields(diff, sealed_sha256, files_sha256, rules_sha256, message, parent))).hexdigest()
+
+
+def bound_fields(diff: list[dict], sealed_sha256: str, files_sha256: str, rules_sha256: str, message: str, parent: str) -> dict:
+    return {"diff": diff, "files": files_sha256, "message": message, "parent": parent, "rules": rules_sha256, "sealed": sealed_sha256}
+
+
+def ask_digest(diff: list[dict] | None, sealed_sha256: str, files_sha256: str, rules_sha256: str, parent: str, branch: str) -> str:
+    """Args:
+        branch: the branch a commit ask's granted commit lands on, without
+            refs/heads/; "" for none.
+
+    Returns:
+        The digest a commit ask's signed item binds: bound_digest() with
+        an empty message, the canonical object holding the branch too when
+        there is one (page SignItems.boundAsk()); "" for no diff.
+    """
+    if diff is None:
+        return ""
+    fields = bound_fields(diff, sealed_sha256, files_sha256, rules_sha256, "", parent)
+    return hashlib.sha256(canonical({**fields, **({"branch": branch} if branch else {})})).hexdigest()
+
+
+def review_digest(diff: list[dict] | None, sealed: dict, files: dict, salt: str, rules_sha256: str, message: str, parent: str) -> str:
+    """Returns:
+        bound_digest() of the whole triple staged_diff.tree_review() returns,
+        the digest of the rules it masked with, the commit message and the
+        parent.
+    """
+    return bound_digest(diff, part_digest(sealed, salt), part_digest(files, salt), rules_sha256, message, parent)
+
+
+def review_item(review_id: str, repo: str, worktree: str, branch: str, tree: str, diff: str) -> dict:
+    """Args:
+        diff: review_digest() of the diff, sealed patches and whole files
+            the hub serves for the review, so approval.py verify refuses a
+            commit whose staged tree reviews to anything else.
+    """
+    return {"kind": "review", "id": review_id, "repo": repo, "worktree": worktree, "branch": branch, "tree": tree, "diff": diff}
 
 
 def verified_reviews(command: str) -> list[str]:
     """Returns:
-        The review ids the approval.py verify steps of an operator command
+        The review ids the approval.py verify or commit steps of an operator command
         check, in order and each once: a commit row whose run needs them
         approved first.
     """
@@ -190,6 +298,15 @@ def verified_reviews(command: str) -> list[str]:
 
 def operator_item(task: str, command: str, directory: str) -> dict:
     return {"kind": "operator", "id": task, "command": command, "directory": directory}
+
+
+def docker_row(command: object) -> bool:
+    """Returns:
+        Whether an operator command is a Docker job of requirement 282, its
+        first word DOCKER_JOB: only the rootless runner under its own user
+        claims it, and only its restart fails it.
+    """
+    return isinstance(command, str) and command.split(None, 1)[:1] == [DOCKER_JOB]
 
 
 def match_item(card_id: str, payload: str) -> dict:
@@ -203,6 +320,14 @@ def match_item(card_id: str, payload: str) -> dict:
 
 def cleanup_item(repository: str, branch: str, worktree: str, tip: str) -> dict:
     return {"kind": "cleanup", "repository": repository, "branch": branch, "worktree": worktree, "tip": tip}
+
+
+def master_item(item_id: str, fingerprint: str) -> dict:
+    """Args:
+        item_id: the master cleanup plan's id of the item (requirement 198).
+        fingerprint: its fingerprint in the plan the operator saw.
+    """
+    return {"kind": "master", "id": item_id, "fingerprint": fingerprint}
 
 
 def dismiss_item(target: str, item_id: str, request: str, mark: str) -> dict:
@@ -281,15 +406,29 @@ def choice_text(decision_id: str, question: str, label: str) -> str:
     return f"Choice for decision {decision_id} ({shown}): {label}"
 
 
-def choice_item(to: str, decision_id: str, question: str, label: str) -> dict:
+def documents_digest(documents: dict) -> str:
+    """Args:
+        documents: a decision's documents as the hub stores them, path to
+            {old, new} (210), {} for none.
+
+    Returns:
+        The sha256 hex of their canonical JSON, "" for none.
+    """
+    return hashlib.sha256(canonical(documents)).hexdigest() if documents else ""
+
+
+def choice_item(to: str, decision_id: str, question: str, label: str, documents: str) -> dict:
     """Args:
         to: the asking agent the answer is posted to.
+        documents: documents_digest() of the decision's documents, "" for
+            none, which keeps the item of a decision without documents.
 
     Returns:
         The post that a pick of the option label of the decision decision_id
         signs, its question on one line and cut at QUESTION_SHOWN.
     """
-    return message_item(to, CHOICE_CLASS, choice_text(decision_id, question, label), "", "", "")
+    item = message_item(to, CHOICE_CLASS, choice_text(decision_id, question, label), "", "", "")
+    return {**item, "documents": documents} if documents else item
 
 
 def board_item(action: str, agents: list[str]) -> dict:
@@ -317,6 +456,18 @@ def popups_item(popups: dict) -> dict:
     return {"kind": "popups", "popups": popups}
 
 
+def sso_item(sso: dict) -> dict:
+    return {"kind": "sso", "sso": sso}
+
+
+def routing_item(routing: dict) -> dict:
+    return {"kind": "routing", "routing": routing}
+
+
+def wip_item(wip: dict) -> dict:
+    return {"kind": "wip", "wip": wip}
+
+
 def limits_item(limits: dict) -> dict:
     return {"kind": "limits", "limits": limits}
 
@@ -337,6 +488,8 @@ def board_flags(task: str, flags: list[str]) -> bool:
         return bool(PRIO.fullmatch(value))
     if flag == "--status":
         return value in STATUSES
+    if flag == "--worker":
+        return bool(WORKER.fullmatch(value))
     linked = flag in ("--after", "--drop-after")
     return linked and value != task and bool(TASK.fullmatch(value)) and not value.startswith(COMMANDS)
 
@@ -347,6 +500,8 @@ def task_argv(task: object, argv: object) -> list[str]:
             operator/.
         argv: the rasci.py arguments, one of `set <task>` with exactly one
             of `--prio <1-999>`, `--unpin`, `--status <status>`,
+            `--worker <name>` (one line of 1 to 64 characters, no leading
+            dash or blank, no `;`; requirement 323),
             `--after <other>` or `--drop-after <other>` (other a register
             slug outside operator/), `--ref <ref>` or `--drop-ref <ref>`
             (ref a TASK_REF to a PR, issue or work package, requirement
@@ -372,7 +527,7 @@ def task_argv(task: object, argv: object) -> list[str]:
     estimated = valued and (len(rest) == 2 or (rest[2] == "--complexity" and rest[3] in FIBONACCI))
     if argv == ["keep", task] or (argv[:2] == ["set", task] and board_flags(task, argv[2:])) or (argv[:3] == ["estimate", task, ESTIMATOR] and (estimated or rest == ["--drop"])):
         return argv
-    raise Refused("the argv is no task priority, status, dependency, keep or WSJF estimate change of this task")
+    raise Refused("the argv is no task priority, status, worker, dependency, keep or WSJF estimate change of this task")
 
 
 def gate_item(argv: list[str]) -> dict:
@@ -414,26 +569,153 @@ def queue_item(argv: list[str]) -> dict:
     return {"kind": "queue", "argv": argv}
 
 
+def several(ids: list[str], pattern: re.Pattern) -> bool:
+    return 1 <= len(ids) <= QUEUE_IDS and len(set(ids)) == len(ids) and all(pattern.fullmatch(entry_id) for entry_id in ids)
+
+
+def override_set(rest: list[str]) -> bool:
+    """Args:
+        rest: the arguments after `overrides set`: a scope OVERRIDE_SCOPE
+            matches, then options of OVERRIDE_OPTIONS each with its value
+            and at most once, at least one of OVERRIDE_VALUE_OPTIONS, and
+            PERMANENT alone at most once, never beside --hours.
+
+    Returns:
+        Whether rest is such a `queue.py overrides set`.
+    """
+    if not rest or not OVERRIDE_SCOPE.fullmatch(rest[0]):
+        return False
+    seen: set[str] = set()
+    words = iter(rest[1:])
+    for word in words:
+        if word in seen or (word != PERMANENT and word not in OVERRIDE_OPTIONS):
+            return False
+        seen.add(word)
+        if word != PERMANENT and not OVERRIDE_OPTIONS[word].fullmatch(next(words, "")):
+            return False
+    return bool(seen & set(OVERRIDE_VALUE_OPTIONS)) and not {PERMANENT, "--hours"} <= seen
+
+
+def priority_rule(rest: list[str], mode: bool) -> bool:
+    """Args:
+        rest: the arguments after `priority set` or `priority rm`
+            (requirement 285): options of PRIORITY_SCOPES, each with a
+            value its pattern matches and at most once, at least one of
+            them, --subkind (the part after `<kind>/`) only beside --kind;
+            MODE with a profile name PROFILE_MODE matches exactly for a
+            set (requirement 285 decision 11; queue.py checks the profile
+            exists).
+        mode: whether rest belongs to a set.
+
+    Returns:
+        Whether rest is such a `queue.py priority set|rm`.
+    """
+    pairs = dict(zip(rest[::2], rest[1::2]))
+    if len(rest) % 2 or len(pairs) != len(rest) // 2 or (MODE in pairs) != mode:
+        return False
+    scopes = set(pairs) - {MODE}
+    if not scopes or not scopes <= set(PRIORITY_SCOPES) or ("--subkind" in scopes and "--kind" not in scopes):
+        return False
+    return all(PRIORITY_SCOPES[name].fullmatch(pairs[name]) for name in scopes) and bool(PROFILE_MODE.fullmatch(pairs.get(MODE, PRIORITY_MODES[0])))
+
+
+def profile_change(rest: list[str]) -> bool:
+    """Args:
+        rest: the arguments after `priority profile` (requirement 285
+            decision 11): `reset`; `rm <name>`; `set <name>` with every
+            option of PROFILE_KNOBS once, each value its pattern matches,
+            and optionally `--rename <name>`; names PROFILE_MODE matches.
+
+    Returns:
+        Whether rest is such a `queue.py priority profile` change.
+    """
+    if rest == ["reset"]:
+        return True
+    if len(rest) == 2 and rest[0] == "rm":
+        return bool(PROFILE_MODE.fullmatch(rest[1]))
+    if len(rest) < 2 or rest[0] != "set" or not PROFILE_MODE.fullmatch(rest[1]) or len(rest[2:]) % 2:
+        return False
+    pairs = dict(zip(rest[2::2], rest[3::2]))
+    known = {**PROFILE_KNOBS, "--rename": PROFILE_MODE}
+    return (len(pairs) == len(rest[2:]) // 2 and set(PROFILE_KNOBS) <= set(pairs) <= set(known)
+            and all(known[name].fullmatch(value) for name, value in pairs.items()))
+
+
+def started_ids(argv: list[str]) -> list[str]:
+    """Returns:
+        The ids of a `queue.py override <id>... [--mode <mode>]`: the
+        arguments before a trailing MODE with a profile name PROFILE_MODE
+        matches other than normal, else all of them.
+
+    Raises:
+        Refused for a MODE with another value.
+    """
+    if MODE not in argv:
+        return argv[1:]
+    if argv[-2:-1] != [MODE] or not PROFILE_MODE.fullmatch(argv[-1]) or argv[-1] == PRIORITY_MODES[-1]:
+        raise Refused(f"queue.py override takes {MODE} <profile> last")
+    return argv[1:-2]
+
+
 def queue_argv(argv: object) -> list[str]:
     """Args:
-        argv: the queue.py arguments, `override <id>` with an id QUEUE_ID
-            matches, or `config set <key> <value>` with a key of
-            QUEUE_SETTINGS (`<section>.<name>`, a kind QUEUE_KIND matches
-            for a section mapped to None) and a value QUEUE_VALUE matches.
+        argv: the queue.py arguments: `override`, `jump` or `barrier` with
+            1 to QUEUE_IDS different ids QUEUE_ID matches (a barrier
+            optionally ending in --lift, an override in MODE with one of
+            START_MODES, requirement 285); `priority set|rm`
+            (priority_rule()); `move <id> --before <id>` with two
+            different such ids (requirement 249); `cancel <id> --operator
+            --reason <text>` with such an id and a reason of 1 to 300
+            characters, none a control, line separator or bidirectional
+            override, that starts with neither a dash nor a space and ends
+            without a space; `overrides set <scope> ...` (override_set());
+            `overrides reset --all` or `overrides reset` with 1 to
+            QUEUE_IDS different ids OVERRIDE_ID matches; or
+            `config set <key> <value>` with a key of QUEUE_SETTINGS
+            (`<section>.<name>`, a kind QUEUE_KIND matches for a section
+            mapped to None) and a value QUEUE_VALUE matches, or a key of
+            QUEUE_WORDS with a value its pattern matches (334, 335);
+            `priority profile ...` (profile_change(), 285); `pause`,
+            `pause --for <hours>` (QUEUE_VALUE) or `resume` (322).
 
     Returns:
         argv, the hub and the runner check it the same way; queue.py checks
-        the value against the config itself.
+        the values against the config and the queue itself.
 
     Raises:
         Refused for every other argv.
     """
     if not isinstance(argv, list) or not all(isinstance(part, str) for part in argv):
         raise Refused("the argv is no list of texts")
-    if len(argv) == 2 and argv[0] == "override" and QUEUE_ID.fullmatch(argv[1]):
+    if argv[:1] and argv[0] in QUEUE_VERBS:
+        ids = argv[1:-1] if argv[0] == "barrier" and argv[-1:] == [LIFT] else started_ids(argv) if argv[0] == "override" else argv[1:]
+        if several(ids, QUEUE_ID):
+            return argv
+        raise Refused(f"queue.py {argv[0]} takes 1 to {QUEUE_IDS} different queue ids")
+    if argv in PAUSE_SHAPES or len(argv) == 3 and argv[:2] == ["pause", "--for"] and QUEUE_VALUE.fullmatch(argv[2]):
+        return argv
+    if argv[:2] == ["priority", "profile"]:
+        if profile_change(argv[2:]):
+            return argv
+        raise Refused("queue.py priority profile takes reset, rm <name> or set <name> with --order, --admit, --others, --colour, --style and --width")
+    if len(argv) == 4 and argv[:2] == ["config", "set"] and argv[2] in QUEUE_WORDS:
+        if QUEUE_WORDS[argv[2]].fullmatch(argv[3]):
+            return argv
+        raise Refused(f"{argv[2]} takes no value {argv[3]!r}")
+    if argv[:1] == ["priority"] and argv[1:2] and argv[1] in PRIORITY_VERBS:
+        if priority_rule(argv[2:], PRIORITY_VERBS[argv[1]]):
+            return argv
+        raise Refused(f"queue.py priority {argv[1]} takes --agent, --kind or --subkind{' and --mode <profile>' if PRIORITY_VERBS[argv[1]] else ''}")
+    if len(argv) == 4 and argv[0] == "move" and argv[2] == "--before" and QUEUE_ID.fullmatch(argv[1]) and QUEUE_ID.fullmatch(argv[3]) and argv[1] != argv[3]:
+        return argv
+    if argv[:2] == ["overrides", "set"] and override_set(argv[2:]):
+        return argv
+    if argv[:2] == ["overrides", "reset"] and (argv[2:] == ["--all"] or several(argv[2:], OVERRIDE_ID)):
+        return argv
+    if len(argv) == 5 and argv[0] == "cancel" and argv[2:4] == ["--operator", "--reason"] and QUEUE_ID.fullmatch(argv[1]) and re.fullmatch(r"(?![- ])[^\x00-\x1f\x7f-\x9f\N{LINE SEPARATOR}\N{PARAGRAPH SEPARATOR}\N{LEFT-TO-RIGHT EMBEDDING}-\N{RIGHT-TO-LEFT OVERRIDE}\N{LEFT-TO-RIGHT ISOLATE}-\N{POP DIRECTIONAL ISOLATE}]{1,300}(?<! )", argv[4]):
         return argv
     if len(argv) != 4 or argv[:2] != ["config", "set"] or not QUEUE_VALUE.fullmatch(argv[3]):
-        raise Refused("the argv is no queue.py override <id> or config set <key> <value> with a plain number")
+        raise Refused("the argv is no queue.py override|jump|barrier <id>..., move <id> --before <id>, cancel <id> --operator --reason <text>, overrides set|reset, priority set|rm or config set <key> <value> with a plain number")
     section, _, name = argv[2].partition(".")
     names = QUEUE_SETTINGS.get(section, ())
     if not (QUEUE_KIND.fullmatch(name) if names is None else name in names):
@@ -786,13 +1068,13 @@ def safe_regex(pattern: str) -> re.Pattern | None:
 
 def command_allowed(rule: dict, command: str) -> bool:
     """Args:
-        rule: an ask rule payload or record; SYNTAX regex makes its pattern a
-            safe_regex() that must match the whole command, else it is a
-            glob.
+        rule: an ask rule payload or record; SYNTAX regex makes its pattern,
+            as hub_limits.tightened() writes it, a safe_regex() that must
+            match the whole command, else it is a glob.
         command: the command of the ask.
     """
     if rule.get(SYNTAX) == REGEX:
-        compiled = safe_regex(rule["pattern"])
+        compiled = safe_regex(hub_limits.tightened(rule["pattern"]))
         return compiled is not None and compiled.fullmatch(command) is not None
     return fnmatch.fnmatchcase(command, rule["pattern"])
 
@@ -1008,6 +1290,26 @@ def settings_view(settings: dict) -> dict:
     return view | {name: settings[name] if isinstance(settings[name], bool) else None for name in SWITCHES if name in settings}
 
 
+ASK_HOOK = "kvb-orchestrator/client/permission_hook.py"
+
+
+def ask_hook(settings: dict) -> bool:
+    """Returns:
+        Whether the settings register the Orchestrator's PermissionRequest
+        hook for every tool: an entry with matcher "*" whose hook command
+        runs ASK_HOOK, as `orchestrator.sh check` tests it.
+    """
+    hooks = settings.get("hooks")
+    entries = hooks.get("PermissionRequest") if isinstance(hooks, dict) else None
+    if not isinstance(entries, list):
+        return False
+    return any(
+        isinstance(entry, dict) and entry.get("matcher") == "*" and isinstance(entry.get("hooks"), list)
+        and any(isinstance(hook, dict) and ASK_HOOK in str(hook.get("command", "")) for hook in entry["hooks"])
+        for entry in entries
+    )
+
+
 def denied_view(denied: object) -> list[dict] | None:
     if not isinstance(denied, list):
         return None
@@ -1171,16 +1473,26 @@ def expiry(value: object, now: float, cap: int) -> int:
     return value
 
 
+def review_like(item: dict) -> bool:
+    """Returns:
+        True for a review and for an operator row whose command runs an
+        approval.py verify or commit step, the commit row that consumes a review.
+    """
+    if item.get("kind") == "review":
+        return True
+    return item.get("kind") == "operator" and isinstance(item.get("command"), str) and VERIFY_STEP.search(item["command"]) is not None
+
+
 def lifetime(items: list[dict]) -> int:
     """Returns:
         How long an approval of items may live: REVIEW_LIFETIME when every
-        item is a review, whose approval names one exact tree and is used
+        item is review_like, whose approval names one exact tree and is used
         once at the commit, so a commit row may run well after the clicks;
         PRUNE_LIFETIME when every item is a stale task prune, whose apply
         job waits for its deadline up to PRUNE_WINDOW seconds; LIFETIME for
         any other mix.
     """
-    if items and all(item.get("kind") == "review" for item in items):
+    if items and all(review_like(item) for item in items):
         return REVIEW_LIFETIME
     return PRUNE_LIFETIME if items and all(item.get("kind") == PRUNE_KIND for item in items) else LIFETIME
 
@@ -1209,7 +1521,11 @@ def checked_rule(payload: object, now: float) -> dict:
     if not isinstance(payload["tool"], str) or not all(isinstance(payload[name], str) and payload[name] for name in ("pattern", "scope")):
         raise Refused("the rule needs a tool text, a pattern and a scope")
     checked_syntax(payload)
-    expiry(payload["expires"], now, RULE_LIFETIME)
+    scoped = rule_scopes.scope_problem(payload["scope"], kinds)
+    if scoped:
+        raise Refused(f"the scope is refused: {scoped}")
+    if type(payload["expires"]) is not int or payload["expires"] != NEVER:
+        expiry(payload["expires"], now, RULE_LIFETIME)
     return payload
 
 
@@ -1227,20 +1543,14 @@ def checked_syntax(payload: dict) -> None:
         raise Refused(f"the regex is refused: {problem}")
 
 
-def rule_allows(rule: dict, item: dict, gate: str, now: float) -> bool:
-    return reaches(rule, item_sessions(item)) and pattern_allows(rule, item, gate, now)
-
-
-def pattern_allows(rule: dict, item: dict, gate: str, now: float) -> bool:
-    if rule["expires"] <= now or item["kind"] not in rule["kinds"]:
-        return False
-    if item["kind"] == "ask":
-        named = fnmatch.fnmatchcase(item["tool"], rule["tool"]) and fnmatch.fnmatchcase(item["cwd"], rule["scope"])
-        single = not CHAINED.search(item["command"]) and not warnings(item["command"])
-        return named and single and command_allowed(rule, item["command"])
-    if item["kind"] == "review":
-        return gate == "pass" and fnmatch.fnmatchcase(item["branch"], rule["pattern"]) and fnmatch.fnmatchcase(item["worktree"], rule["scope"])
-    return False
+def commit_ask(item: dict) -> bool:
+    """Returns:
+        Whether item is the ask of a commit: an ask item that carries the
+        digest of the diff the permission hook bound (diff_ask_item()), which
+        only an approval the operator signed for that very item decides,
+        never a rule.
+    """
+    return item.get("kind") == "ask" and "diff" in item
 
 
 def load_pinned(path: Path) -> list[dict]:

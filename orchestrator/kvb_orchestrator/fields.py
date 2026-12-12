@@ -14,6 +14,7 @@ TEXT_LIMIT = 20_000
 COMMAND_LIMIT = 4000
 PATH_LIMIT = limits.PATH_LIMIT
 NAME_LIMIT = 120
+REASON_LIMIT = 300
 DESCRIPTION_LIMIT = 1000
 OPTION_LIMIT = 12
 COUNT = re.compile(r"[0-9]{1,12}")
@@ -28,7 +29,9 @@ FIELDS = {
     "tree": (re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}"), "the hash git write-tree prints"),
     "title": (re.compile(LINE.format(200)), "one line of 1 to 200 characters"),
     "agent": (re.compile(LINE.format(200)), "one line of 1 to 200 characters"),
+    "agent_session": (re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,199}"), "a session id of 1 to 200 letters, digits, dots, pluses, underscores or dashes"),
     "to": (re.compile(LINE.format(200)), "an agent name, one line of 1 to 200 characters"),
+    "reason": (re.compile(LINE.format(REASON_LIMIT)), f"one line of 1 to {REASON_LIMIT} characters"),
     "label": (re.compile(LINE.format(NAME_LIMIT)), f"one line of 1 to {NAME_LIMIT} characters"),
     "tool": (re.compile(LINE.format(200)), "one line of 1 to 200 characters"),
     "id": (re.compile(r"[0-9a-f]{16}"), "an id the Orchestrator returned"),

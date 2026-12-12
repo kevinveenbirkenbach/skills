@@ -4,16 +4,17 @@ import fnmatch
 import re
 import time
 
+from . import readonly
 from .errors import Missing, ToolError
 from .fields import decode, expect
 from .firewall import PERMISSION_LISTS, entry_rule, tool_and_spec
-from .requesting import COUNT_ID, RECENT_DAYS, created_of, unsigned_rule
+from .requesting import COUNT_ID, MATCH_WINDOW, RECENT_DAYS, created_of, unsigned_rule
 from .rules import EVERY_AGENT, rule_fields, rule_matches, with_syntax
-from .signed import signing, suggester
+from .signed import scopes, signing, suggester
 
 SUGGEST_INPUT = ("ask", "picks", "tool", "scope", "agents")
-ASK_WINDOW = 200
 NEW_LIMIT = 20
+REFUSED_LIMIT = 2
 CLASHING = ("deny", "ask")
 GLOB_WILD = "*?["
 REGEX_HEAD = re.compile(r"\^?((?:\\[^A-Za-z0-9]|[^\\.^$*+?{}\[\]|()])*)")
@@ -115,19 +116,29 @@ class Allowing:
     def suggest_rule(self, body: bytes) -> dict:
         """Args:
             body: SUGGEST_INPUT: ask, the id of a stored ask; picks, one per
-                word of its command as suggester.suggest() takes them, or
-                null for suggester.default_picks(); tool and scope, the
-                draft's globs, null for the ask's tool and directory;
-                agents, the draft's, null for every agent.
+                word of its command as suggester.suggest() takes them, null
+                for suggester.default_picks(), or readonly.PREFIX plus the id
+                of a read-only catalogue entry the command fits (237), whose
+                pattern the draft then takes; tool and scope, the draft's,
+                null for the ask's tool and the repo scope of
+                rule_scopes.roots(); agents, the draft's, null for every
+                agent.
 
         Returns:
             {"tool", "scope", "command", "words", "picks", "pattern",
-            "problem"} and the count of the last ASK_WINDOW asks the regex
-            rule would allow, {"matched", "of", "fresh", "new"} with fresh
-            those no stored rule allows and new the first NEW_LIMIT of them
-            as {"command", "cwd"}; matched null while signing.regex_problem()
-            refuses the regex. It reads only, stores nothing and grants
-            nothing.
+            "problem"}, "scopes", rule_scopes.roots() of the ask's directory
+            and the repository its hook reported, "where", the draft scope in
+            words, "never", the expiry of a rule that never ends, then
+            "readonly", the read-only entries the command fits as
+            readonly.shown() lists them, "form", the chosen one or null, and
+            the count of the last MATCH_WINDOW asks the regex
+            rule would allow, {"matched", "of", "fresh", "new", "refused"}
+            with fresh those no stored rule allows, new the first NEW_LIMIT
+            of them as {"command", "cwd"} and refused up to REFUSED_LIMIT
+            near misses, the newest distinct commands among those asks with
+            the same first word that the regex does not match (202); matched
+            null while signing.regex_problem() refuses the regex. It reads
+            only, stores nothing and grants nothing.
         """
         payload = decode(body)
         expect(payload, SUGGEST_INPUT)
@@ -135,31 +146,41 @@ class Allowing:
         if ask is None:
             raise Missing(str(payload["ask"])[:40])
         command = ask["command"]
+        offered = readonly.matching(self.settings.get()["readonly"], ask["tool"], command)
+        form = readonly.chosen(payload["picks"], offered)
         picks = suggester.default_picks(command) if payload["picks"] is None else payload["picks"]
         try:
-            pattern = suggester.suggest(command, picks)
+            pattern = form["pattern"] if form else suggester.suggest(command, picks)
         except ValueError as error:
             raise ToolError(str(error)) from None
-        draft = {"tool": ask["tool"] if payload["tool"] is None else payload["tool"], "scope": ask["cwd"] if payload["scope"] is None else payload["scope"]}
-        shown = {**draft, "command": command, "words": suggester.word_rows(command), "picks": picks, "pattern": pattern, "problem": signing.regex_problem(pattern) or ""}
+        roots = scopes.roots(ask["cwd"], ask.get("repo", ""))
+        default = next((entry["scope"] for entry in roots if entry["kind"] == scopes.DEFAULT), ask["cwd"])
+        draft = {"tool": ask["tool"] if payload["tool"] is None else payload["tool"], "scope": default if payload["scope"] is None else payload["scope"]}
+        forms = {"readonly": [readonly.shown(entry) for entry in offered], "form": readonly.shown(form) if form else None}
+        places = {"scopes": roots, "where": scopes.described(draft["scope"]) if isinstance(draft["scope"], str) else "", "never": signing.NEVER}
+        shown = {**draft, "command": command, "words": suggester.word_rows(command), "picks": picks, "pattern": pattern, "problem": signing.regex_problem(pattern) or "", **forms, **places}
         if shown["problem"]:
-            return {**shown, "matched": None, "of": None, "fresh": 0, "new": []}
-        return {**shown, **self.allowed_count({**draft, "kind": "ask", "pattern": pattern}, EVERY_AGENT if payload["agents"] is None else payload["agents"])}
+            return {**shown, "matched": None, "of": None, "fresh": 0, "new": [], "refused": []}
+        return {**shown, **self.allowed_count({**draft, "kind": "ask", "pattern": pattern}, EVERY_AGENT if payload["agents"] is None else payload["agents"], command.split()[:1])}
 
-    def allowed_count(self, raw: dict, agents: object) -> dict:
+    def allowed_count(self, raw: dict, agents: object, first: list[str]) -> dict:
         """Args:
             raw: kind, tool, pattern and scope of the draft regex rule.
             agents: as rule_fields() takes them.
+            first: the command's first word, [] for an empty command.
 
         Returns:
-            {"matched", "of", "fresh", "new"} as suggest_rule() describes.
+            {"matched", "of", "fresh", "new", "refused"} as suggest_rule()
+            describes.
         """
         now = time.time()
         fields = with_syntax(rule_fields({**raw, "expires": now + RECENT_DAYS * 86400}, agents, now), signing.REGEX)
         self.known_agents(fields["agents"])
         draft = unsigned_rule({**fields, "id": COUNT_ID})
-        asks = sorted(self.kind_records("ask"), key=created_of)[-ASK_WINDOW:]
-        hits = [subject for subject in self.subjects_of("ask", asks) if rule_matches(draft, "ask", subject, now)]
+        asks = sorted(self.kind_records("ask"), key=created_of)[-MATCH_WINDOW:]
+        subjects = self.subjects_of("ask", asks)
+        hits = [subject for subject in subjects if rule_matches(draft, "ask", subject, now)]
+        misses = [subject["item"]["command"] for subject in reversed(subjects) if subject["item"]["command"].split()[:1] == first and not rule_matches(draft, "ask", subject, now)]
         stored = [rule for rule in self.rules.listed() if rule["kind"] == "ask"]
         fresh = [subject["item"] for subject in hits if not any(rule_matches(rule, "ask", subject, now) for rule in stored)]
-        return {"matched": len(hits), "of": len(asks), "fresh": len(fresh), "new": [{"command": item["command"], "cwd": item["cwd"]} for item in fresh[:NEW_LIMIT]]}
+        return {"matched": len(hits), "of": len(asks), "fresh": len(fresh), "new": [{"command": item["command"], "cwd": item["cwd"]} for item in fresh[:NEW_LIMIT]], "refused": list(dict.fromkeys(misses))[:REFUSED_LIMIT]}

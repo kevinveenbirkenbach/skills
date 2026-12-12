@@ -1,14 +1,18 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from pathlib import Path
 
 from .records import epoch, read_json, shown
 
 NEWS = "news.jsonl"
 HUMAN = "Operator"
+UNASSIGNED = "Unassigned"
 SESSION = " session"
 NOTE = re.compile(r"(\S.*?)\s+\([^()]*\)")
+PARENT = re.compile(r"\bfor\s+(\S.*)$")
+SESSION_OF = re.compile(r"session\s+[0-9a-f]{6,}(?:\s*\((.+)\))?", re.IGNORECASE)
 PREFIXES = (("MAYDAY", "mayday"), ("PAN-PAN", "pan-pan"))
 CLASSES = ("post", "call", "newsletter", "broadcast", "mayday", "pan-pan", "security")
 RECEIPT = "receipt"
@@ -41,6 +45,53 @@ def subagent(name: str) -> bool:
     return name.lower().startswith("subagent")
 
 
+def canonical_agent(worker: object, known: Iterable[str]) -> str:
+    """Args:
+        worker: a register worker, free text such as "Main (session af1817ec)",
+            "Skills session (robot)" or "subagent general-purpose (opus) for
+            Main 2.0".
+        known: the agent names known for sure: office holders, the stored
+            agent order.
+
+    Returns:
+        The one agent the text stands for, read from its part before ";" and
+        its first part of " + " that is no subagent: a subagent or a bare
+        session id counts for the known agent it names ("for X",
+        "session <id> (X)"); any other text for the first known of itself,
+        itself without its note in parentheses, and agent() of it, else for
+        agent() of it. UNASSIGNED when the text names no agent.
+    """
+    names = set(known)
+    text = worker.split(";", 1)[0].strip() if isinstance(worker, str) else ""
+    parts = [part.strip() for part in text.split(" + ")]
+    text = next((part for part in parts if not subagent(part)), parts[0])
+    session = SESSION_OF.fullmatch(text)
+    if subagent(text) or session:
+        parent = session.group(1) if session else next(iter(PARENT.findall(text)), None)
+        named = canonical_agent(parent, names) if parent else UNASSIGNED
+        return named if named in names else UNASSIGNED
+    noted = NOTE.fullmatch(text)
+    candidates = [text, noted.group(1) if noted else text, agent(text)]
+    found = next((name for name in candidates if name in names), candidates[-1])
+    return found if found and found != "-" else UNASSIGNED
+
+
+def canonical_agents(workers: Iterable[str], known: Iterable[str]) -> dict[str, str]:
+    """Args:
+        workers: register workers.
+        known: the agent names known for sure, as canonical_agent() takes them.
+
+    Returns:
+        canonical_agent() of each worker, its subagents and sessions resolved
+        against known and the agents the other workers name directly.
+    """
+    listed = list(dict.fromkeys(workers))
+    sure = set(known)
+    first = {worker: canonical_agent(worker, sure) for worker in listed}
+    names = {*sure, *(name for name in first.values() if name != UNASSIGNED)}
+    return {worker: canonical_agent(worker, names) for worker in listed}
+
+
 def ordered(names: set[str]) -> list[str]:
     return sorted(names, key=lambda name: (name.lower(), name))
 
@@ -69,9 +120,13 @@ def kind(row: dict, names: list[str]) -> str:
 
 
 def radio_row(row: dict, ts: float) -> dict:
+    """Returns:
+        {ts, from, to, class, text} of a news.jsonl row, and principal: true
+        for one an external principal sent (requirement 318).
+    """
     to = row.get("to")
     names = [name for name in map(agent, to) if name] if isinstance(to, list) else []
-    return {"ts": ts, "from": agent(row.get("from")), "to": names, "class": kind(row, names), "text": shown(row.get("text"))}
+    return {"ts": ts, "from": agent(row.get("from")), "to": names, "class": kind(row, names), "text": shown(row.get("text")), **({"principal": True} if row.get("principal") else {})}
 
 
 def radio_rows(rows: list[dict], begin: float, end: float) -> list[dict]:

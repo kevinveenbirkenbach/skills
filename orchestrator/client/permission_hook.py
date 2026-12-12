@@ -15,33 +15,37 @@
         token a closing report closes its cards with.
     stdin: the Claude Code PermissionRequest hook input, or the input of a
         CLOSING event: the PostToolUse input of a call that ran, a Stop,
-        UserPromptSubmit or SessionEnd input, which report_ran() tells the
+        UserPromptSubmit, SubagentStop or SessionEnd input, which report_ran() tells the
         hub and which prints nothing.
 
 Returns:
     stdout: the PermissionRequest decision JSON: allow only when a pinned
         passkey signed exactly this tool, command (summary()), cwd, session
-        and ask id;
-        deny when the operator denied in the Orchestrator, with the
-        reason only when a pinned passkey signed it. Nothing on timeout,
+        and ask id; deny when the operator denied in the Orchestrator, with
+        the reason only when a pinned passkey signed it. Nothing on timeout,
         error, a missing or invalid signature, a value longer than the hub
         takes or a hub that is down, so Claude Code shows its own dialog.
         The exit code is 0. An ask for a Bash git commit of exactly the
-        staged index (staged_diff.commit_of) carries the diff staged_diff.py
-        builds of the tree its directory stages, secrets masked per the
-        MEDUSA rules of the pipx install, and the sealed clear patches of
-        its masked files apart, with the masked whole files of
-        staged_diff.collected; none when it cannot be built, without the
-        files and then without all three when the body would pass
-        DIFF_BODY_LIMIT. An allow of such an ask turns
-        into a deny with CHANGED when what the commit records
-        (staged_diff.binding) differs right before answering from the
-        preview's, and with UNBOUND when either cannot be read. An ask for
-        a Bash git commit-tree of full object ids (staged_diff.tree_of)
-        carries the diff of its tree against its first parent the same way.
-        Any other Bash command that may run git commit (-a, --all, -i, -o,
-        -p, a pathspec, a chain, a wrapper) is not approvable: no ask
-        reaches the hub, stderr gets WORKTREE and Claude Code shows its own
+        staged index with -m messages (staged_diff.commit_parts) pins the
+        tree its directory stages, the commit its branch names and that
+        branch (staged_diff.pinned_commit) and carries the diff of that tree
+        against that parent, with that parent and branch bound into its
+        digest (signing.ask_digest), secrets masked per the MEDUSA rules of the
+        pipx install, and the sealed clear patches of its masked files
+        apart, with the masked whole files of staged_diff.collected; none
+        when it cannot be built, without the files and then without all
+        three when the body would pass DIFF_BODY_LIMIT. An allow of such an
+        ask turns into a deny with CHANGED when the staged index differs
+        right before answering from the pinned one, and with UNBOUND when
+        either cannot be read; otherwise its updatedInput runs approval.py
+        tree-commit of the pinned tree in place of the agent's command
+        (reviewed_commit()), handing it the signed ask, so no git hook runs
+        and tree-commit checks the signature itself; a signed rule never
+        allows a commit ask (verifier.check_approved()). The allow of a
+        read-only git call of the allow-list carries updatedInput that runs
+        git_lines.hardened_line() of it (hardened()). A Bash line that
+        git_lines.git_grant() refuses is not approvable: no ask reaches the
+        hub, stderr gets WORKTREE and Claude Code shows its own
         dialog. An AskUserQuestion call becomes one hub decision per
         question; once a pinned passkey signed the pick of every question,
         the allow carries updatedInput with the questions and their
@@ -51,16 +55,22 @@ Returns:
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
 import re
 import secrets
+import shlex
+import subprocess
 import sys
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from pathlib import Path
 
+import committing
+import git_lines
 import hub_api
 import hub_limits
 import passkey
@@ -76,7 +86,10 @@ LIMITS = {"tool": NAME_LIMIT, "command": COMMAND_LIMIT, "cwd": PATH_LIMIT, "sess
 DENIED = "The operator denied this in the Orchestrator."
 CHANGED = "staged tree changed since the preview"
 UNBOUND = "the staged tree cannot be read, so the allow is not bound to it"
-WORKTREE = "commit reads the working tree; stage the files and commit the index"
+WORKTREE = "the hub grants git only as a read-only call of its allow-list or a plain git commit -m of the staged index, and no line whose command word it cannot read"
+TREE_REPLAY = committing.TREE_REPLAY
+UNSHOWN_COMMIT = "the commit ask reached the hub without its diff, so no grant binds what it records; Claude Code asks instead"
+SALT_BYTES = 32
 ALLOW = {"behavior": "allow"}
 REASON_LIMIT = 2000
 FAILURES = (OSError, ValueError, staged_diff.DiffError)
@@ -86,7 +99,8 @@ SHELL_KEYS = frozenset({"command", "description", "timeout", "run_in_background"
 OPTION_KEYS = ("label", "description", "preview")
 RAN_EVENT = "PostToolUse"
 SESSION_END = "SessionEnd"
-CLOSING = (RAN_EVENT, "Stop", "UserPromptSubmit", SESSION_END)
+SUBAGENT_STOP = "SubagentStop"
+CLOSING = (RAN_EVENT, "Stop", "UserPromptSubmit", SESSION_END, SUBAGENT_STOP)
 RAN_TIMEOUT = 2.0
 ANSWERS_LIMIT = 8
 QUESTION_LIMIT = 20_000
@@ -94,17 +108,30 @@ ANSWER_LIMIT = 4000
 CLOSERS = "closers"
 CLOSER = re.compile(r"[A-Za-z0-9_-]{32,128}")
 CLOSER_BYTES = 32
+MODE_ROOT = f"/tmp/claude-{os.getuid()}/kvb-mode"  # nocheck: security.temp-path -- the mode files agent_mode.py STATE_ROOT writes under Claude Code's per-user sandbox root; gettempdir() differs inside and outside the sandbox
+MODES = ("guarded", "partly guarded", "free", "unknown")
+PROBES = ("blocked", "writable", "pending")
+ISOLATIONS = ("none", "sandbox", "vm")
 
 
 def summary(tool: str, tool_input: object) -> str:
     """Returns:
         What the hub shows and the passkey signs: a Bash call's command when
-        it sets nothing beyond SHELL_KEYS, else the whole input as sorted
-        JSON, so an allow never covers a value the operator did not see.
+        it sets nothing beyond SHELL_KEYS and runs in the foreground, else
+        the whole input as sorted JSON.
     """
-    if tool == SHELL and isinstance(tool_input, dict) and isinstance(tool_input.get("command"), str) and set(tool_input) <= SHELL_KEYS:
+    if tool == SHELL and isinstance(tool_input, dict) and isinstance(tool_input.get("command"), str) and set(tool_input) <= SHELL_KEYS and not tool_input.get("run_in_background"):
         return tool_input["command"]
     return json.dumps(tool_input, ensure_ascii=False, indent=1, sort_keys=True)
+
+
+def subagent_id(hook: dict) -> dict:
+    """Returns:
+        {"agent_id": ...} of a subagent's hook input, by which its SubagentStop
+        closes its cards; empty for the main agent's.
+    """
+    found = str(hook.get("agent_id") or "")
+    return {"agent_id": found} if found else {}
 
 
 def facts(hook: dict) -> dict:
@@ -112,57 +139,109 @@ def facts(hook: dict) -> dict:
     return {
         "tool": tool,
         "command": summary(tool, hook.get("tool_input")),
-        "cwd": str(hook.get("cwd") or ""),
+        "cwd": str(hook.get("cwd") or ""), "repo": signing.rule_scopes.repo_root(hook.get("cwd")),
         "session": str(hook.get("session_id") or ""),
         "agent": str(hook.get("agent_type") or ""),
+        **subagent_id(hook),
     }
 
 
+def commit_parts(ask: dict) -> tuple[Path, list[str], list[str], bool] | None:
+    return staged_diff.commit_parts(ask["command"], ask["cwd"]) if ask["tool"] == SHELL and ask["cwd"] else None
+
+
 def commit_target(ask: dict) -> Path | None:
-    return staged_diff.commit_of(ask["command"], ask["cwd"]) if ask["tool"] == SHELL and ask["cwd"] else None
-
-
-def tree_target(ask: dict) -> tuple[Path, str, list[str]] | None:
-    return staged_diff.tree_of(ask["command"], ask["cwd"]) if ask["tool"] == SHELL and ask["cwd"] else None
+    parts = commit_parts(ask)
+    return None if parts is None else parts[0]
 
 
 def unapprovable(ask: dict) -> bool:
-    return ask["tool"] == SHELL and staged_diff.names_commit(ask["command"]) and commit_target(ask) is None and tree_target(ask) is None
-
-
-def tree_preview(ask: dict, rules: Path | None) -> dict:
-    found = tree_target(ask)
-    if found is None:
-        return {}
-    try:
-        diff, sealed, files = staged_diff.commit_tree_review(*found, rules)
-        return {"diff": diff, "sealed": sealed, "files": files}
-    except FAILURES as error:
-        print(f"kvb-orchestrator: the ask goes without its diff: {error}", file=sys.stderr)
-        return {}
-
-
-def commit_diff(ask: dict, rules: Path | None) -> tuple[str | None, dict]:
     """Returns:
-        For a commit ask, what the commit records (staged_diff.binding, None
-        when it cannot be read) and {"diff": the preview of exactly that,
-        "sealed": the clear patches of its masked files, "files": its masked
-        whole files}, {} when it cannot
-        be built; for a commit-tree ask None and its tree_preview, which
-        needs no binding: its object ids name content no write can change;
-        None and {} for any other ask.
+        Whether a Bash ask never reaches the hub: git_lines.git_grant()
+        refuses its line in its directory, or grants the commit verb to a
+        command that is no commit_target().
+    """
+    if ask["tool"] != SHELL:
+        return False
+    grant = git_lines.git_grant(ask["command"], ask["cwd"])
+    return grant is None or (grant == git_lines.GRANTS["commit"] and commit_target(ask) is None)
+
+
+def no_config(key: str) -> str:
+    return ""
+
+
+def encoded_text(text: str) -> str:
+    return base64.b64encode(text.encode("utf-8")).decode("ascii")
+
+
+def reviewed_commit(hook: dict, ask: dict, pinned: dict, grant: dict) -> dict | None:
+    """Args:
+        pinned: staged_diff.pinned_commit() when the ask was made.
+        grant: {"ask": its id, "salt": the salt its diff digest binds,
+            "proof": the signature decision() checked, "port", "approvers",
+            "replay": the hook's options}.
+
+    Returns:
+        The allow that runs, in place of the agent's git commit, approval.py
+        tree-commit of exactly the pinned tree on the pinned parent and
+        branch with the message the granted command names
+        (committing.message_of()), so no hook, config or index change after
+        the grant reaches the commit; it carries the signed ask (id, command,
+        cwd, session, salt and proof), which tree-commit checks again against
+        the pinned approvers with its own TREE_REPLAY store beside the hook's,
+        so no unsigned tree, parent or branch is committed. None when that
+        message cannot be built.
+    """
+    parts = commit_parts(ask)
+    try:
+        if parts is None:
+            raise signing.Refused("the command names no commit message")
+        message = committing.message_of(parts[1], parts[2], parts[3], committing.global_config() if parts[3] else no_config)
+        if not message:
+            raise signing.Refused("the commit message is empty")
+    except (signing.Refused, OSError, subprocess.SubprocessError) as error:
+        print(f"kvb-orchestrator: the granted commit cannot be built, Claude Code asks instead: {error}", file=sys.stderr)
+        return None
+    top = staged_diff.toplevel(parts[0])
+    words = [sys.executable, str(Path(__file__).resolve().with_name("approval.py")), "tree-commit", "--dir", str(top), "--tree", pinned["tree"], "--parent", pinned["parent"],
+             "--branch", pinned["branch"], "--message", encoded_text(message), "--ask", grant["ask"], "--command", encoded_text(ask["command"]), "--cwd", ask["cwd"],
+             "--session", ask["session"], "--salt", grant["salt"], "--proof", encoded_text(json.dumps(grant["proof"], sort_keys=True)), "--port", str(grant["port"]),
+             "--approvers", str(grant["approvers"]), "--replay", str(Path(grant["replay"]).with_name(TREE_REPLAY))]
+    return {"behavior": "allow", "updatedInput": {**hook["tool_input"], "command": shlex.join(words)}}
+
+
+def hardened(hook: dict, ask: dict) -> dict:
+    """Returns:
+        The allow of a granted ask: for a Bash read-only git call of the
+        allow-list, its updatedInput runs git_lines.hardened_line() of the
+        signed command in its place; ALLOW for any other ask.
+    """
+    shell = ask["tool"] == SHELL and isinstance(hook.get("tool_input"), dict) and hook["tool_input"].get("command") == ask["command"]
+    line = git_lines.hardened_line(ask["command"]) if shell else None
+    return ALLOW if line is None else {"behavior": "allow", "updatedInput": {**hook["tool_input"], "command": line}}
+
+
+def commit_diff(ask: dict, rules: Path | None) -> tuple[dict | None, dict]:
+    """Returns:
+        For a commit ask, what the commit records (staged_diff.pinned_commit,
+        None when it cannot be read) and {"diff": the preview of exactly that
+        tree against the pinned parent, "sealed": the clear patches of its
+        masked files, "files": its masked whole files, "parent": that
+        parent, "branch": the branch it lands on}, {} when it cannot be
+        built; None and {} for any other ask.
     """
     target = commit_target(ask)
     if target is None:
-        return None, tree_preview(ask, rules)
+        return None, {}
     try:
-        pinned = staged_diff.binding(target)
+        pinned = staged_diff.pinned_commit(target)
     except FAILURES as error:
         print(f"kvb-orchestrator: the ask goes without its diff and an allow of it turns into a deny: {error}", file=sys.stderr)
         return None, {}
     try:
-        diff, sealed, files = staged_diff.bound_review(target, pinned, rules)
-        return pinned, {"diff": diff, "sealed": sealed, "files": files}
+        diff, sealed, files = staged_diff.commit_tree_review(target, pinned["tree"], [pinned["parent"]] if pinned["parent"] else [], rules)
+        return pinned, {"diff": diff, "sealed": sealed, "files": files, "parent": pinned["parent"], "branch": pinned["branch"]}
     except FAILURES as error:
         print(f"kvb-orchestrator: the ask goes without its diff: {error}", file=sys.stderr)
         return pinned, {}
@@ -191,10 +270,10 @@ def refusal(error: urllib.error.HTTPError) -> str:
     return clean(body or str(error.reason))
 
 
-def bound(chosen: dict | None, ask: dict, pinned: str | None) -> dict | None:
+def bound(chosen: dict | None, ask: dict, pinned: dict | None) -> dict | None:
     """Args:
-        pinned: what the commit recorded when the ask was made, None when
-            that could not be read.
+        pinned: staged_diff.pinned_commit() when the ask was made, None when
+            it could not be read.
 
     Returns:
         chosen, or for an allow of a commit ask a deny with CHANGED when
@@ -214,7 +293,7 @@ def bound(chosen: dict | None, ask: dict, pinned: str | None) -> dict | None:
         return {"behavior": "deny", "message": f"{UNBOUND}: {clean(str(error))}"}
     if pinned is None:
         return {"behavior": "deny", "message": UNBOUND}
-    return chosen if now == pinned else {"behavior": "deny", "message": CHANGED}
+    return chosen if now == pinned["binding"] else {"behavior": "deny", "message": CHANGED}
 
 
 def encoded(payload: dict) -> bytes:
@@ -322,6 +401,28 @@ def closer_token(replay: Path, session: str) -> str:
     return token
 
 
+def session_mode(session: str) -> dict:
+    """Args:
+        session: the hook's session_id.
+
+    Returns:
+        {"mode": {"mode", "probe", "isolation"}} from the session's file
+        that kvb-org-organize agent_mode.py observe writes in KVB_MODE_DIR,
+        else MODE_ROOT (requirements 283, 310), isolation left out of a file
+        written before 310; {} while it is missing or holds
+        anything else, so the hub shows the session as unknown.
+    """
+    path = Path(os.environ.get("KVB_MODE_DIR") or MODE_ROOT) / f"{session}.json"
+    try:
+        seen = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(seen, dict) or seen.get("mode") not in MODES or seen.get("probe") not in PROBES:
+        return {}
+    isolated = {"isolation": seen["isolation"]} if seen.get("isolation") in ISOLATIONS else {}
+    return {"mode": {"mode": seen["mode"], "probe": seen["probe"], **isolated}}
+
+
 def report_ran(base: str, hook: dict, replay: Path) -> None:
     """Args:
         hook: the input of a CLOSING event; the hub closes, of exactly that
@@ -329,13 +430,15 @@ def report_ran(base: str, hook: dict, replay: Path) -> None:
             per question the oldest decision of call_key_of() as answered in
             Claude, the decisions with ran_answers(); for Stop and
             UserPromptSubmit every still open card of the main agent; for
+            SubagentStop every still open card of its agent_id; for
             SessionEnd every one as ended. Every report carries the
             session's closer token when its file exists (closer_token()),
             and the hub closes a card registered with a closer only for that
-            token; Stop, UserPromptSubmit and SessionEnd send nothing
-            without one. SessionEnd deletes the token file after its report,
-            even a failed one. One POST, no read; the report approves and
-            denies nothing.
+            token; Stop, UserPromptSubmit, SubagentStop and SessionEnd send
+            nothing without one. SessionEnd deletes the token file after its report,
+            even a failed one. Every report also carries session_mode(),
+            the session's observed mode (requirement 283). One POST, no
+            read; the report approves and denies nothing.
         replay: --replay (closer_path()).
     """
     event, session = hook.get("hook_event_name"), str(hook.get("session_id") or "")
@@ -352,8 +455,14 @@ def report_ran(base: str, hook: dict, replay: Path) -> None:
             body = {"event": event, "call_key": key, "session": session, **({"answers": answers} if answers else {}), **closer}
         elif token is None:
             return
+        elif event == SUBAGENT_STOP:
+            stopped = subagent_id(hook)
+            if not stopped:
+                return
+            body = {"event": event, "session": session, **stopped, **closer}
         else:
             body = {"event": event, "session": session, **closer}
+        body = {**body, **session_mode(session)}
         request = urllib.request.Request(f"{base}/api/asks/ran", data=encoded(body), headers={"Content-Type": "application/json", **hub_api.GUARD}, method="POST")
         hub_api.call(request, RAN_TIMEOUT)
     finally:
@@ -361,26 +470,57 @@ def report_ran(base: str, hook: dict, replay: Path) -> None:
             path.unlink(missing_ok=True)
 
 
-def create(base: str, ask: dict, timeout: float, shown: dict, key: str, closers: bool, closer: str) -> str:
+def bound_shown(shown: dict, salt: str, rules_sha256: str) -> dict:
+    """Returns:
+        commit_diff()'s shown with the salt and the rules digest its diff
+        digest binds, {} for none.
+    """
+    return {**shown, "salt": salt, "rules_sha256": rules_sha256} if "diff" in shown else {}
+
+
+def shown_digest(shown: dict) -> str:
     """Args:
+        shown: bound_shown() of the ask's diff, {} for none.
+
+    Returns:
+        The signing.ask_digest() of its diff, sealed patches and whole files
+        with the parent and branch the commit lands on; "" for none.
+    """
+    if not shown:
+        return ""
+    return signing.ask_digest(shown["diff"], signing.part_digest(shown.get("sealed", {}), shown["salt"]), signing.part_digest(shown.get("files", {}), shown["salt"]), shown["rules_sha256"],
+                              shown.get("parent", ""), shown.get("branch", ""))
+
+
+def create(base: str, ask: dict, timeout: float, shown: dict, key: str, closers: bool, closer: str) -> tuple[str, str]:
+    """Args:
+        shown: bound_shown() of the ask's diff, {} for none.
         key: the call's call_key_of(), sent only when not empty.
         closers: --bound, sent as bound only when set.
         closer: the session's closer_token(), sent only when not empty.
+
+    Returns:
+        The ask id and the signing.ask_digest() of the diff, sealed
+        patches and whole files the hub got, with the parent and branch the
+        commit lands on; "" when the ask went without a diff. The hook signs
+        nothing else for it (signing.diff_ask_item()).
     """
     called = {**({"call_key": key} if key else {}), **({"bound": True} if closers else {}), **({"closer": closer} if closer else {})}
+    digest = shown_digest(shown)
     data = encoded({**ask, "timeout": timeout, **called, **shown})
     if len(data) > hub_limits.DIFF_BODY_LIMIT:
         print(f"kvb-orchestrator: the ask goes without its whole files, its {len(data)} bytes pass the hub's {hub_limits.DIFF_BODY_LIMIT}", file=sys.stderr)
-        data = encoded({**ask, "timeout": timeout, **called, **{key: value for key, value in shown.items() if key != "files"}})
+        named = {"files_sha256": signing.part_digest(shown.get("files", {}), shown["salt"])}
+        data = encoded({**ask, "timeout": timeout, **called, **{key: value for key, value in shown.items() if key != "files"}, **named})
     if len(data) > hub_limits.DIFF_BODY_LIMIT:
         print(f"kvb-orchestrator: the ask goes without its diff, its {len(data)} bytes pass the hub's {hub_limits.DIFF_BODY_LIMIT}", file=sys.stderr)
-        data = encoded({**ask, "timeout": timeout, **called})
+        data, digest = encoded({**ask, "timeout": timeout, **called}), ""
     headers = {"Content-Type": "application/json", **hub_api.GUARD}
     request = urllib.request.Request(f"{base}/api/asks", data=data, headers=headers, method="POST")
     ask_id = hub_api.call(request, hub_api.SLACK)["id"]
     if not isinstance(ask_id, str) or not signing.ID.fullmatch(ask_id):
         raise ValueError("the hub answered no ask id")
-    return ask_id
+    return ask_id, digest
 
 
 def status(base: str, ask_id: str, wait: float) -> dict:
@@ -403,12 +543,18 @@ def denied(answer: dict, item: dict, trust: verifier.Trust) -> str:
 
 
 def decision(answer: dict, item: dict, trust: verifier.Trust) -> dict | None:
+    """Returns:
+        The deny or allow the hub's answer carries for item, an allow only
+        under a signature verifier.check_here() holds; for a commit ask
+        (signing.commit_ask()) only under an approval the operator signed
+        for it, never a rule (verifier.check_approved()); None otherwise.
+    """
     if answer["status"] == "denied":
         return {"behavior": "deny", "message": denied(answer, item, trust)}
     if answer["status"] != "allowed":
         return None
     try:
-        verifier.check(answer.get("proof"), item, "", trust, time.time())
+        (verifier.check_approved if signing.commit_ask(item) else verifier.check_here)(answer.get("proof"), item, "", trust, time.time())
     except (signing.Refused, OSError) as error:
         print(f"kvb-orchestrator: not signed, Claude Code asks instead: {error}", file=sys.stderr)
         return None
@@ -441,7 +587,7 @@ def ask_question(base: str, question: dict, hook: dict, timeout: float, closers:
     """
     options = [{key: option[key] for key in OPTION_KEYS if key in option} if isinstance(option, dict) else option for option in question["options"]]
     key, subagent = call_key_of(hook), str(hook.get("agent_type") or "")
-    tied = {**({"call_key": key} if key else {}), **({"subagent": subagent} if subagent else {}), **({"bound": True} if closers else {}), **({"closer": closer} if closer else {})}
+    tied = {**({"call_key": key} if key else {}), **({"subagent": subagent} if subagent else {}), **subagent_id(hook), **({"bound": True} if closers else {}), **({"closer": closer} if closer else {})}
     data = encoded({"question": question["question"], "options": options, "session": str(hook.get("session_id") or ""), "timeout": timeout, "multi": question.get("multiSelect") is True, **tied})
     request = urllib.request.Request(f"{base}/api/decisions", data=data, headers={"Content-Type": "application/json", **hub_api.GUARD}, method="POST")
     decision_id = hub_api.call(request, hub_api.SLACK)["id"]
@@ -493,7 +639,7 @@ def counter_of(answer: dict) -> int:
 
 def signed(answer: dict, decision_id: str, question: dict, trust: verifier.Trust) -> bool:
     try:
-        verifier.check(answer.get("proof"), signing.choice_item(answer["to"], decision_id, question["question"], answer["choice"]), "", trust, time.time())
+        verifier.check(answer.get("proof"), signing.choice_item(answer["to"], decision_id, question["question"], answer["choice"], ""), "", trust, time.time())
     except (signing.Refused, OSError) as error:
         print(f"kvb-orchestrator: the pick is not signed, Claude Code asks instead: {error}", file=sys.stderr)
         return False
@@ -520,14 +666,33 @@ def answers_of(base: str, hook: dict, questions: list[dict], timeout: float, tru
     return {"behavior": "allow", "updatedInput": {**hook["tool_input"], "answers": {question["question"]: label for _, question, _, label in picks}}}
 
 
-def main() -> int:
+def arguments(argv: list[str] | None) -> argparse.Namespace:
+    """Args:
+        argv: the hook's command line without the program name, None for
+            sys.argv.
+
+    Returns:
+        The parsed hook options.
+    """
     parser = argparse.ArgumentParser(prog="permission_hook")
     parser.add_argument("--port", type=int, required=True)
     parser.add_argument("--timeout", type=float, required=True)
     parser.add_argument("--approvers", type=Path, required=True)
     parser.add_argument("--replay", type=Path, required=True)
     parser.add_argument("--bound", action="store_true")
-    args = parser.parse_args()
+    return parser.parse_args(argv)
+
+
+def serve(args: argparse.Namespace, rules: Callable[[], Path | None]) -> int:
+    """Args:
+        args: the hook options, as arguments() parses them.
+        rules: yields the MEDUSA rules directory a commit ask's diff is
+            masked with, staged_diff.rules_root outside tests; called only
+            for an ask that reaches the hub.
+
+    Returns:
+        0; the decision, if any, goes to stdout.
+    """
     base = hub_api.base_url(args.port)
     trust = verifier.Trust(approvers=args.approvers, replay=args.replay, origin=signing.origin_of(args.port))
     deadline = time.monotonic() + args.timeout
@@ -551,8 +716,11 @@ def main() -> int:
         if unapprovable(ask):
             print(f"kvb-orchestrator: {WORKTREE}", file=sys.stderr)
             return 0
-        pinned, shown = commit_diff(ask, staged_diff.rules_root())
-        ask_id = create(base, ask, args.timeout, shown, call_key_of(hook), args.bound, closer_token(args.replay, ask["session"]) if args.bound else "")
+        masking = rules()
+        pinned, shown = commit_diff(ask, masking)
+        salt = secrets.token_hex(SALT_BYTES)
+        ask_id, digest = create(base, ask, args.timeout, bound_shown(shown, salt, staged_diff.rules_digest(masking)), call_key_of(hook), args.bound,
+                                closer_token(args.replay, ask["session"]) if args.bound else "")
         answer = {"status": "pending"}
         while answer["status"] == "pending" and (left := deadline - time.monotonic()) > 0:
             answer = status(base, ask_id, min(left, POLL))
@@ -561,10 +729,21 @@ def main() -> int:
         return 0
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return 0
-    chosen = bound(decision(answer, signing.ask_item(ask_id, ask["tool"], ask["command"], ask["cwd"], ask["session"]), trust), ask, pinned)
+    chosen = bound(decision(answer, signing.diff_ask_item(signing.ask_item(ask_id, ask["tool"], ask["command"], ask["cwd"], ask["session"]), digest), trust), ask, pinned)
+    if chosen == ALLOW and not digest and commit_target(ask) is not None:
+        print(f"kvb-orchestrator: {UNSHOWN_COMMIT}", file=sys.stderr)
+        chosen = None
+    if chosen == ALLOW and pinned is not None:
+        chosen = reviewed_commit(hook, ask, pinned, {"ask": ask_id, "salt": salt, "proof": answer.get("proof"), "port": args.port, "approvers": args.approvers, "replay": args.replay})
+    elif chosen == ALLOW:
+        chosen = None if unapprovable(ask) else hardened(hook, ask)
     if chosen is not None:
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": chosen}}))
     return 0
+
+
+def main() -> int:
+    return serve(arguments(None), staged_diff.rules_root)
 
 
 if __name__ == "__main__":

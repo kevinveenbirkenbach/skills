@@ -62,6 +62,8 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+import github_belts
+import github_ci
 import github_diffs
 import github_owners
 import github_sources
@@ -121,7 +123,7 @@ EVENTS_LIMIT = 500
 RATE = "rateLimit { limit cost remaining used resetAt }"
 REPOSITORY = "repository { nameWithOwner isFork parent { nameWithOwner } viewerPermission }"
 SCOPE_NODE = "repository { nameWithOwner viewerPermission }"
-MEMBERS = f"members: repositories(first: {SCOPE_PAGE}, after: $a_member, affiliations: {AFFILIATIONS}, ownerAffiliations: {AFFILIATIONS}, isArchived: false, orderBy: {{field: UPDATED_AT, direction: DESC}}) {{ pageInfo {{ hasNextPage endCursor }} nodes {{ nameWithOwner viewerPermission }} }}"
+MEMBERS = f"members: repositories(first: {SCOPE_PAGE}, after: $a_member, affiliations: {AFFILIATIONS}, ownerAffiliations: {AFFILIATIONS}, isArchived: false, orderBy: {{field: UPDATED_AT, direction: DESC}}) {{ pageInfo {{ hasNextPage endCursor }} nodes {{ nameWithOwner viewerPermission {github_ci.FIELDS} }} }}"
 INVOLVES = f"involved: search(type: ISSUE, query: $q_involved, first: {PAGE}, after: $a_involved) {{ pageInfo {{ hasNextPage endCursor }} nodes {{ ... on PullRequest {{ {SCOPE_NODE} }} ... on Issue {{ {SCOPE_NODE} }} }} }}"
 REFERENCE = "nodes { number url repository { nameWithOwner } }"
 FRAGMENTS = f"""
@@ -324,27 +326,25 @@ def scope_nodes(data: dict, part: str) -> dict | None:
     return found if isinstance(found, dict) else None
 
 
-def scope_pass(config: dict, run: Callable[[dict], tuple[dict | None, str]], spend: Spend, now: float, rates: list[dict]) -> tuple[dict[str, str] | None, list[str], str, str]:
+def scope_pass(config: dict, run: Callable[[dict], tuple[dict | None, str]], spend: Spend, now: float, rates: list[dict]) -> tuple[dict[str, str] | None, list[str], dict[str, dict], str, str]:
     """Returns:
-        (repos, members, error, skipped): repos maps each repository of the
-        scope to the operator's permission on it: the viewer's repositories
-        of AFFILIATIONS and, for scope all with open_prs on, those of the
-        INVOLVED search, at most MAX_PAGES pages each, scope owned keeping
-        the ADMIN ones; members the viewer's repositories of repos, newest
-        updated first; None when a request fails or the budget would be
-        crossed.
+        (repos, members, ci, error, skipped): repos maps each repository of
+        the scope to the operator's permission on it: the viewer's
+        repositories of AFFILIATIONS and, for scope all with open_prs on,
+        those of the INVOLVED search, at most MAX_PAGES pages each, scope
+        owned keeping the ADMIN ones; members the viewer's repositories of
+        repos, newest updated first; ci github_ci.of() of each member that
+        has one; None when a request fails or the budget would be crossed.
     """
     involved = config[github_sources.SCOPE] == "all" and config["open_prs"]
     pending: list[tuple[str, str | None]] = [("member", None), *([("involved", None)] if involved else [])]
-    found: dict[str, str] = {}
-    members: list[str] = []
-    error = ""
+    found, members, ci, error = {}, [], {}, ""
     for _ in range(MAX_PAGES):
         if not pending:
             break
         responses, failure, skipped = ask(run, scope_body, pending, spend, now, rates)
         if responses is None:
-            return None, [], failure, skipped
+            return None, [], {}, failure, skipped
         following = []
         for response in responses:
             error = error or errors_of(response)
@@ -358,13 +358,14 @@ def scope_pass(config: dict, run: Callable[[dict], tuple[dict | None, str]], spe
                     if isinstance(name, str) and REPO_NAME.fullmatch(name):
                         found[name] = found.get(name) or text(repository.get("viewerPermission"))
                         members += [name] if part == "member" and name not in members else []
+                        ci.update({name: shown} if part == "member" and (shown := github_ci.of(repository)) else {})
                 page = result.get("pageInfo")
                 if isinstance(page, dict) and page.get("hasNextPage") is True and isinstance(page.get("endCursor"), str):
                     following.append((part, page["endCursor"]))
         pending = following
     owned = config[github_sources.SCOPE] == "owned"
     repos = {name: permission for name, permission in found.items() if not owned or permission == ADMIN}
-    return repos, [name for name in members if name in repos], error, ""
+    return repos, [name for name in members if name in repos], {name: state for name, state in ci.items() if name in repos}, error, ""
 
 
 def batch(pending: list[tuple[str, str, str | None]]) -> dict:
@@ -777,27 +778,25 @@ def fetch(config: dict, run: Run, spend: Spend, now: float, vanished: list[str])
             to learn whether they were merged or closed.
 
     Returns:
-        ({viewer, items, rate, repos, gone, cut}, error, skipped) of one
-        full sample, items by url: the scope pass of scope_pass() while
-        touched(), the searches of searches() through search_ids(), the
-        details through detail_nodes(), each request retried once in halves
-        after a TRANSIENT failure, then for scope all member_pass(); scope
-        owned keeps the items of ADMIN repositories and of the owners; gone
-        the vanished items GONE names; cut the member repositories the rate
-        budget left out; None when a request fails or the budget would be
-        crossed before member_pass(), so a cut sample never replaces a
-        whole one; error the first GraphQL error GitHub sent beside the
-        data. The full cost kept for the next run leaves member_pass() out,
-        which limits itself.
+        ({viewer, items, rate, repos, ci, gone, cut}, error, skipped) of one
+        full sample, items by url: the scope pass of scope_pass() with its ci
+        while touched(), else ci empty, the searches of searches() through
+        search_ids(), the details through detail_nodes(), each request retried
+        once in halves after a TRANSIENT failure, then for scope all
+        member_pass(); scope owned keeps the items of ADMIN repositories and
+        of the owners; gone the vanished items GONE names; cut the member
+        repositories the rate budget left out; None when a request fails or
+        the budget would be crossed before member_pass(), so a cut sample
+        never replaces a whole one; error the first GraphQL error GitHub sent
+        beside the data. The full cost kept for the next run leaves
+        member_pass() out, which limits itself.
     """
     if not spend.allows(spend.full_cost, now):
         return None, "", "rate budget"
     rates: list[dict] = []
-    repos: dict[str, str] = {}
-    members: list[str] = []
-    error = ""
+    repos, members, ci, error = {}, [], {}, ""
     if touched(config):
-        found_repos, members, error, skipped = scope_pass(config, run, spend, now, rates)
+        found_repos, members, ci, error, skipped = scope_pass(config, run, spend, now, rates)
         if found_repos is None:
             return None, error, skipped
         repos = found_repos
@@ -831,7 +830,7 @@ def fetch(config: dict, run: Run, spend: Spend, now: float, vanished: list[str])
     items = {url: entry for url, entry in items.items() if in_scope(config, entry)}
     gone_found = [shown for ident in gone_ids if ident in detail and (shown := item(detail[ident])) is not None and shown["state"] in GONE]
     gone = [shown for shown in gone_found if in_scope(config, shown) and shown["url"] not in items]
-    return {"viewer": viewer, "items": items, "rate": rates[-1] if rates else {}, "repos": repos, "gone": gone, "cut": cut}, error, ""
+    return {"viewer": viewer, "items": items, "rate": rates[-1] if rates else {}, "repos": repos, "ci": ci, "gone": gone, "cut": cut}, error, ""
 
 
 def in_scope(config: dict, entry: dict) -> bool:
@@ -1017,7 +1016,7 @@ def sample(out: Path, sources: Path, run: Callable[[dict], tuple[dict | None, st
     raw = read_json(out / OUTPUT)
     previous = raw if isinstance(raw, dict) and raw.get("version") == VERSION else {}
     full, rate, error, skipped = changed(config, previous, run, spend, now)
-    keep = {key: previous.get(key) for key in ("t", "viewer", "rate", "prs", "issues", "digest", "repos", "events", "cut")}
+    keep = {key: previous.get(key) for key in ("t", "viewer", "rate", "prs", "issues", "digest", "repos", "ci", "events", "cut")}
     switches = {source: config[source] for source in github_sources.SOURCES}
     result = {"version": VERSION, **keep, "checked": int(now), "owners": config["owners"], "scope": config[github_sources.SCOPE], "sources": switches, "error": error, "skipped": skipped}
     if not full and rate:
@@ -1032,11 +1031,11 @@ def sample(out: Path, sources: Path, run: Callable[[dict], tuple[dict | None, st
             fresh = news(previous, items, sampled["gone"], sampled["viewer"], now) if same else []
             result = {
                 **result, "t": int(now), "viewer": sampled["viewer"], "rate": spend.shown(sampled["rate"]), "prs": ordered(items, "pr"), "issues": ordered(items, "issue"), "digest": digest(config),
-                "repos": sampled["repos"], "events": logged(previous.get("events"), fresh), "cut": sampled["cut"],
+                "repos": sampled["repos"], "ci": sampled["ci"], "events": logged(previous.get("events"), fresh), "cut": sampled["cut"],
             }
             if sampled["cut"]:
                 print(f"github: rate budget cut {len(sampled['cut'])} member repositories, the oldest updated: {' '.join(sampled['cut'])}", file=sys.stderr)
-    result = {**result, "prs": result.get("prs") or [], "issues": result.get("issues") or [], "repos": stored_repos(result.get("repos")), "events": logged(result.get("events"), []), "cut": [name for name in result.get("cut") or [] if isinstance(name, str)]}
+    result = {**result, "prs": result.get("prs") or [], "issues": result.get("issues") or [], "repos": stored_repos(result.get("repos")), "ci": github_ci.stored(result.get("ci"), REPO_NAME), "events": logged(result.get("events"), []), "cut": [name for name in result.get("cut") or [] if isinstance(name, str)]}
     result["history"] = history(previous.get("history"), result["prs"], result["issues"], now) if result.get("t") is not None else previous.get("history") or []
     replace(out / STATE, json.dumps(spend.stored(), sort_keys=True))
     replace(out / OUTPUT, json.dumps(result, sort_keys=True, separators=(",", ":")))
@@ -1052,7 +1051,7 @@ def main() -> int:
     if args.out.exists() and not args.out.is_dir():
         parser.error(f"--out must be a directory that receives {OUTPUT}, not the file {args.out}")
     args.out.mkdir(parents=True, exist_ok=True)
-    sample(args.out, args.sources, gh_graphql, time.time())
+    github_belts.sync(args.out, sample(args.out, args.sources, gh_graphql, time.time())["repos"], gh_graphql, time.time(), read_json, replace)
     if args.port is not None:
         pr_diffs(args.out, args.port)
     return 0
