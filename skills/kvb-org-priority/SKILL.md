@@ -1,8 +1,8 @@
 ---
 name: kvb-org-priority
 description: >
-  Let the operator reorder the agents; their tasks and grants rank in that
-  order before any task pin. Trigger on "prioritaet", "reihenfolge der agents".
+  Let the operator reorder the agents' tasks and grants. Trigger on
+  "prioritaet", "reihenfolge der agents".
 ---
 
 The agent order lies in `agent-order.json` beside the `kvb-org-rasci`
@@ -40,7 +40,8 @@ rank; say so in the question.
 ## Step 3: apply
 
 `rasci.py agents order "<A>,<B>,..."` stores the order and touches no task
-row. Show `rasci.py agents` again, then post the new order for the
+row; a stored agent left out keeps its place behind its old predecessor, so
+it ranks there again when it returns. Show `rasci.py agents` again, then post the new order for the
 resource chair of the `kvb-org-organize` skill and every reordered agent as
 one `${CLAUDE_SKILL_DIR}/../kvb-org-radio/scripts/radio.py post "<text>"`,
 not as wakes.

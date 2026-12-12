@@ -24,7 +24,11 @@ status`:
 3. Read the log of every job it lists; a finished job's result goes to its
    task.
 4. Check `council.py list`, `radio.py show` and the default branch instead of
-   trusting old state: messages held overnight beyond 100 were dropped.
+   trusting old state: messages held overnight beyond 100 were dropped. Run
+   `${CLAUDE_SKILL_DIR}/../kvb-org-rasci/scripts/reboot_check.py run`: after a
+   reboot it lists your tasks and claims started before the boot, your failed
+   operator rows, your queue jobs that died with the boot and your trees with
+   uncommitted or unpushed work; resume or close each line.
 5. Continue with the next step of each task. Your offices are still yours.
 
 Reply to a resume message through the radio, not a wake:

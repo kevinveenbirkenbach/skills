@@ -1,8 +1,8 @@
 ---
 name: kvb-org-coordinate
 description: >
-  Coordinate a failure or fix with agents on related branches through
-  merges: claim, ask, report. Trigger when a fix touches shared code.
+  Coordinate a failure or fix with related-branch agents through merges:
+  claim, ask, report. Trigger when a fix touches shared code.
 ---
 
 Run the `kvb-org-organize` skill's **Peer protocol**, its `lineage.md`
