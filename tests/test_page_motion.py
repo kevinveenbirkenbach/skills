@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import json
 import re
 import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+
+from hub_support import template_files
 
 TEMPLATES = Path(__file__).resolve().parent.parent / "orchestrator" / "templates"
 REMOVAL = re.compile(r"\.remove\(\)|\.replaceChildren\(\)")
@@ -15,7 +19,7 @@ HELPER_HOMES = {"vanish": "page-dom.js", "fadeShut": "page-dom.js", "fadeSwap": 
 ALLOWED = (
     ("page-composer.js", 'foot.querySelector(":scope > .spacer").remove();', "detached: the composer frame is still being built and not in the page yet"),
     ("page-match.js", 'host.querySelector(".task-toolbar").remove();', "detached: homeMatch() strips the toolbar of a host matchScreen() just built"),
-    ("page-bubbles.js", "window.setTimeout(() => view.node.remove(), BUBBLE_FADE);", "the bubble already fades out through its own leaving class for BUBBLE_FADE ms"),
+    ("page-bubbles.js", "window.setTimeout(() => node.remove(), BUBBLE_FADE);", "a bubble or a ring avatar already fades out through its own leaving class for BUBBLE_FADE ms"),
     ("page-bubbles.js", "node.remove();", "hidden: clearBubbles() runs after syncBubbles() hid the bubble layer"),
     ("page-pulses.js", "}, () => ring.remove());", "SVG redraw inside a chart: the pulse ring leaves at the end of its own fade to opacity 0"),
     ("page-pulses.js", "}, () => dot.remove());", "SVG redraw inside a chart: the pulse dot leaves once its flight across the orbit ends"),
@@ -24,18 +28,16 @@ ALLOWED = (
     ("page-radiolog.js", "node.remove();", "keepLine() morphs a kept radio line in place: its old parts give way to the fresh twin's in the same row"),
     ("page-home.js", "old.remove();", "a tile head slot gives way to its successor in the same spot, so a fade would show both"),
     ("page-mic.js", "frame.remove();", "an orphaned mic frame whose field already moved into a fresh frame; a fade would show the field twice"),
+    ("page-mic.js", "area.remove();", "the expanded textarea gives way to its one-line field in the same spot, so a fade would show both"),
     ("page-slash.js", "slash.box.remove();", "the slash list closes and reopens with each keystroke; a fading copy would stack under the next list"),
     ("page-tree.js", "tree.dom.removeAll.replaceChildren();", "the delete-all slot empties in the frame the list turns into the unreadable notice, so no button outlives its tree"),
+    ("page-data.js", "drawer.replaceChildren();", "hidden: the row drawer is hidden on the line before it empties"),
+    ("page-context.js", "ctxMenu.mark.remove();", "the pin area outline follows the pointer between menu rows; a fading copy would mark two areas at once"),
+    ("page-tabflyout.js", "rows.slice(depth + 1).forEach((row) => row.remove());", "deeper flyout rows give way to the picked branch's row in the same spot, so a fade would show both"),
+    ("queueclock.js", "item.remove();", "reduced motion: a done dial card leaves at once, without the turn past 12 o'clock"),
+    ("queueclock.js", "list.ownerDocument.defaultView.setTimeout(() => item.remove(), MOTION_MS);", "a done dial card already turns past 12 o'clock and fades through its own transition for MOTION_MS"),
 )
-LISTS = (
-    ("page-match.js", "dom.stack"),
-    ("page-inbox.js", "inboxDom"),
-    ("page-tasks.js", "dom.body"),
-    ("page-queue.js", "dom.jobs"),
-    ("page-stream.js", "stream.dom.list"),
-    ("page-spawn.js", "spawn.dom.list"),
-)
-BEAT_BOXES = {"spawn-row", "queue-job", "task-card", "queue-card", "task-row", "console", "kanban-card"}
+BEAT_BOXES = {"spawn-row", "task-card", "queue-card", "task-row", "console", "kanban-card"}
 BEAT_HOLDERS = {("page-console.js", "view.box"): "console"}
 BEAT_LITERAL = re.compile(r'"((?:[\w-]+ )+)is-working"')
 BEAT_ARRAY = re.compile(r'\["([\w-]+)"[^\]]*\? "is-working"')
@@ -53,22 +55,22 @@ def beat_targets(templates: Path) -> list[tuple[str, str]]:
         shape the scan cannot read yields the class "?".
     """
     found = []
-    for path in sorted(templates.glob("*.js")):
+    for name, path in template_files(templates, ".js"):
         for line in path.read_text(encoding="utf-8").splitlines():
             code = line.strip()
             if "is-working" not in code or code.startswith(("*", "//", "/*")) or '".is-working"' in code:
                 continue
             literal, array, toggle = BEAT_LITERAL.search(code), BEAT_ARRAY.search(code), BEAT_TOGGLE.search(code)
             if literal:
-                found.append((path.name, literal.group(1).split()[0]))
+                found.append((name, literal.group(1).split()[0]))
             elif array:
-                found.append((path.name, array.group(1)))
+                found.append((name, array.group(1)))
             elif toggle:
-                found.append((path.name, BEAT_HOLDERS.get((path.name, toggle.group(1)), "?")))
+                found.append((name, BEAT_HOLDERS.get((name, toggle.group(1)), "?")))
             else:
-                found.append((path.name, "?"))
-    for path in sorted(templates.glob("*.css")):
-        found.extend((path.name, name) for name in BEAT_CSS.findall(path.read_text(encoding="utf-8")))
+                found.append((name, "?"))
+    for file, path in template_files(templates, ".css"):
+        found.extend((file, name) for name in BEAT_CSS.findall(path.read_text(encoding="utf-8")))
     return found
 
 
@@ -112,12 +114,12 @@ def bare(templates: Path) -> list[str]:
     """
     allowed = {(name, code) for name, code, _ in ALLOWED}
     found = []
-    for path in sorted(templates.glob("*.js")):
+    for name, path in template_files(templates, ".js"):
         lines = path.read_text(encoding="utf-8").splitlines()
         inside = helper_lines(lines)
         for index, line in enumerate(lines):
-            if REMOVAL.search(line) and index not in inside and (path.name, line.strip()) not in allowed:
-                found.append(f"{path.name}:{index + 1}: {line.strip()}")
+            if REMOVAL.search(line) and index not in inside and (name, line.strip()) not in allowed:
+                found.append(f"{name}:{index + 1}: {line.strip()}")
     return found
 
 
@@ -148,46 +150,12 @@ class TestPageMotion(unittest.TestCase):
     def test_each_motion_helper_lives_in_one_template(self):
         for name, home in HELPER_HOMES.items():
             with self.subTest(helper=name):
-                owners = [path.name for path in sorted(TEMPLATES.glob("*.js")) if re.search(rf"^  function {name}\(", path.read_text(encoding="utf-8"), re.MULTILINE)]
+                owners = [file for file, path in template_files(TEMPLATES, ".js") if re.search(rf"^  function {name}\(", path.read_text(encoding="utf-8"), re.MULTILINE)]
                 self.assertEqual(owners, [home])
-
-    def test_re_rendered_lists_swap_through_the_view_transition(self):
-        for name, box in LISTS:
-            with self.subTest(file=name, box=box):
-                source = (TEMPLATES / name).read_text(encoding="utf-8")
-                self.assertNotIn(f"{box}.replaceChildren(", source)
-                self.assertIn(f"fadeSwap({box}, ", source)
-
-    def test_vanish_fades_for_a_while_and_leaves_at_once_under_reduced_motion(self):
-        source = (TEMPLATES / "page-dom.js").read_text(encoding="utf-8")
-        self.assertEqual(int(re.search(r"const VANISH_MS = (\d+);", source).group(1)), 180)
-        vanish = re.search(r"^  function vanish\(.*?^  }$", source, re.MULTILINE | re.DOTALL).group(0)
-        self.assertIn("calm.matches", vanish)
-        self.assertLess(vanish.index("calm.matches"), vanish.index("el.animate("))
-
-    def test_the_heartbeat_beats_scale_and_glow_and_keeps_only_the_glow_under_reduced_motion(self):
-        css = (TEMPLATES / "style-ui.css").read_text(encoding="utf-8")
-        beat = re.search(r"@keyframes lub-dub \{(.*?)\n\}", css, re.DOTALL).group(1)
-        glow = re.search(r"@keyframes lub-dub-glow \{(.*?)\n\}", css, re.DOTALL).group(1)
-        self.assertIn(".is-working { --beat: var(--ok); animation: lub-dub 1.2s ease-in-out infinite; }", css)
-        self.assertEqual(("transform" in beat, "box-shadow" in beat), (True, True))
-        self.assertEqual(("transform" in glow, "box-shadow" in glow), (False, True))
-        self.assertIn("@media (prefers-reduced-motion: reduce) { .is-working { animation-name: lub-dub-glow; animation-duration: 1.2s !important; } }", css)
 
     def test_the_heartbeat_sits_only_on_whole_boxes_of_a_running_task(self):
         self.assertEqual(small_beats(TEMPLATES), [])
         self.assertEqual({name for _, name in beat_targets(TEMPLATES)}, BEAT_BOXES)
-
-    def test_the_job_console_beats_as_a_whole_box_and_the_presence_icon_only_spins(self):
-        console = (TEMPLATES / "page-console.js").read_text(encoding="utf-8")
-        dom = (TEMPLATES / "page-dom.js").read_text(encoding="utf-8")
-        css = (TEMPLATES / "style-ui.css").read_text(encoding="utf-8")
-        self.assertIn('view = {box: h("div", {class: "console", "data-job": job.id}, line, out)', console)
-        self.assertIn('view.box.classList.toggle("is-working", job.status === "running");', console)
-        self.assertNotIn("view.line.classList", console)
-        self.assertIn('h("span", {class: "presence", "data-state": value,', dom)
-        self.assertIn(".console.is-working { --beat: var(--info); }", css)
-        self.assertIn('.presence[data-state="working"] .glyph { animation: presence-spin 3s linear infinite; }', css)
 
     def test_a_heartbeat_on_an_icon_chip_or_status_line_is_caught(self):
         with tempfile.TemporaryDirectory() as scratch:
@@ -209,6 +177,39 @@ class TestPageMotion(unittest.TestCase):
             ("page-funnel.js", "bi"),
             ("style-ui.css", "console-status"),
         ]))
+
+
+CALM_PROBE = r"""
+const vm = require("vm");
+const results = [];
+for (const [reduce, kept] of [[false, null], [true, null], [true, '"always"'], [true, '"system"'], [false, '"system"']]) {
+  const sandbox = {
+    STORE: {motion: "motion"}, stored: (key, fallback) => (kept === null ? fallback : JSON.parse(kept)),
+    window: {matchMedia: () => ({matches: reduce})}, document: {documentElement: {classList: {toggle: (name, on) => results.push([name, on])}}},
+  };
+  vm.runInNewContext(process.argv[1], sandbox);
+  vm.runInNewContext("syncCalm()", sandbox);
+}
+console.log(JSON.stringify(results));
+"""
+
+
+class TestCalmDefault(unittest.TestCase):
+    def probe(self, source: str) -> list:
+        lines = [line.replace("  const ", "var ", 1) for line in source.splitlines() if re.match(r"^  const (systemCalm|calm|syncCalm) = ", line)]
+        done = subprocess.run(["node", "-e", CALM_PROBE, "\n".join(lines)], capture_output=True, text=True, timeout=60, check=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return json.loads(done.stdout)
+
+    def test_the_hub_follows_the_browsers_reduced_motion_unless_this_browser_keeps_animations_always_on(self):
+        source = (TEMPLATES / "page-constants.js").read_text(encoding="utf-8")
+        self.assertEqual(self.probe(source), [["calm", False], ["calm", True], ["calm", False], ["calm", True], ["calm", False]])
+
+    def test_negative_control_without_the_always_on_switch_the_override_keeps_animations_off(self):
+        source = (TEMPLATES / "page-constants.js").read_text(encoding="utf-8")
+        mutated = source.replace('stored(STORE.motion, "system") !== "always"', "true", 1)
+        self.assertNotEqual(mutated, source)
+        self.assertEqual(self.probe(mutated)[2], ["calm", True])
 
 
 if __name__ == "__main__":

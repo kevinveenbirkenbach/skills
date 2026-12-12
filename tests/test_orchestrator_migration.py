@@ -43,7 +43,8 @@ elif tool == "claude" and args[:2] == ["mcp", "remove"]:
     code = 0 if args[-1] in state["mcp"] else 1
     state["mcp"].pop(args[-1], None)
 elif tool == "claude" and args[:2] == ["mcp", "add"]:
-    state["mcp"][args[-2]] = args[-1]
+    split = args.index("--") if "--" in args else len(args) - 1
+    state["mcp"][args[split - 1]] = args[split + 1:] if "--" in args else args[-1]
 elif tool == "systemctl":
     verb, unit = args[1], args[-1]
     if verb == "is-enabled":
@@ -89,7 +90,7 @@ class TestOrchestratorMigration(unittest.TestCase):
             (stubs / tool).symlink_to("stub")
         self.state = self.root / "stub.json"
         self.state.write_text(json.dumps({"calls": [], "images": [f"{OLD}:local"], "mcp": {OLD: "http://127.0.0.1:8737/mcp"}, "enabled": [f"{OLD}-runner.service"]}), encoding="utf-8")
-        self.env = {**os.environ, "HOME": str(self.home), "PATH": f"{stubs}:{os.environ['PATH']}", "STUB_STATE": str(self.state), "AGENTS_COUNCIL_ROOT": str(self.root / "council"), "PKGMGR_REPO": str(self.root / "no-pkgmgr")}
+        self.env = {**os.environ, "HOME": str(self.home), "PATH": f"{stubs}:{os.environ['PATH']}", "STUB_STATE": str(self.state), "AGENTS_COUNCIL_ROOT": str(self.root / "council"), "PKGMGR_REPO": str(self.root / "no-pkgmgr"), "KVB_MANAGED_SETTINGS": str(self.root / "no-managed-settings.json")}
         self.env.pop("XDG_STATE_HOME", None)
         share, local, config = self.home / ".local" / "share", self.home / ".local" / "state", self.home / ".config"
         self.write(share / OLD / "compose.yml", f"name: {OLD}\n")
@@ -141,7 +142,8 @@ class TestOrchestratorMigration(unittest.TestCase):
         self.assertIn(f"{share / NEW}/client/permission_hook.py", stops[1]["hooks"][0]["command"])
         self.assertEqual(settings.stat().st_mode & 0o777, 0o640)
         self.assertIn(f"{OLD}/client", (self.home / ".claude" / f"settings.json.before-{NEW}-migration").read_text(encoding="utf-8"))
-        self.assertEqual((first["images"], first["mcp"], first["enabled"]), ([f"{NEW}:local"], {NEW: "http://127.0.0.1:8737/mcp"}, [f"{NEW}-avatars.timer", f"{NEW}-firewall.path", f"{NEW}-firewall.timer", f"{NEW}-github.timer", f"{NEW}-matrix.timer", f"{NEW}-offices.path", f"{NEW}-openproject.timer", f"{NEW}-resources.timer", f"{NEW}-runner.service", f"{NEW}-sessions.timer", f"{NEW}-tokens.timer"]))
+        proxy = [str(share / NEW / "client-venv" / "bin" / "python"), str(share / NEW / "client" / "mcp_proxy.py"), "http://127.0.0.1:8737/mcp"]
+        self.assertEqual((first["images"], first["mcp"], first["enabled"]), ([f"{NEW}:local"], {NEW: proxy}, [f"{NEW}-avatars.timer", f"{NEW}-belts.timer", f"{NEW}-connections.timer", f"{NEW}-firewall.path", f"{NEW}-firewall.timer", f"{NEW}-flows.path", f"{NEW}-flows.timer", f"{NEW}-github.timer", f"{NEW}-master-apply.path", f"{NEW}-master.path", f"{NEW}-master.timer", f"{NEW}-matrix.timer", f"{NEW}-offices.path", f"{NEW}-openproject.timer", f"{NEW}-resources.timer", f"{NEW}-runner.service", f"{NEW}-sessions.timer", f"{NEW}-tokens.timer"]))
         self.assertIn(["docker", "compose", "--file", str(share / OLD / "compose.yml"), "down", "--remove-orphans"], first["calls"])
 
         before = snapshot(self.home)
@@ -150,6 +152,17 @@ class TestOrchestratorMigration(unittest.TestCase):
         self.assertEqual({key: second[key] for key in ("images", "mcp", "enabled")}, {key: first[key] for key in ("images", "mcp", "enabled")})
         legacy_calls = [call for call in second["calls"][len(first["calls"]) :] if any(OLD in arg for arg in call)]
         self.assertEqual(legacy_calls, [["docker", "image", "inspect", f"{OLD}:local"], ["claude", "mcp", "get", OLD]])
+
+    def test_install_registers_the_hub_as_the_stdio_signing_proxy_and_no_http_server(self):
+        calls = self.install()["calls"]
+        share = self.home / ".local" / "share" / NEW
+        registered = [call for call in calls if call[:2] == ["claude", "mcp"] and NEW in call]
+        self.assertEqual(registered, [
+            ["claude", "mcp", "remove", "--scope", "user", NEW],
+            ["claude", "mcp", "add", "--scope", "user", NEW, "--", str(share / "client-venv" / "bin" / "python"), str(share / "client" / "mcp_proxy.py"), "http://127.0.0.1:8737/mcp"],
+        ])
+        self.assertEqual([call for call in calls if call[0] == "claude" and "--transport" in call], [])
+        self.assertTrue((share / "client" / "mcp_proxy.py").is_file())
 
     def test_install_hands_the_hub_the_agents_root_and_the_host_only_root_apart(self):
         del self.env["AGENTS_COUNCIL_ROOT"]
@@ -273,7 +286,7 @@ class TestOrchestratorMigration(unittest.TestCase):
         self.assertIn(f"{NEW}-runner.service", [unit.name for unit in units])
         for unit in units:
             with self.subTest(unit=unit.name):
-                self.assertIn("Environment=PATH=/usr/bin:/bin", unit.read_text(encoding="utf-8").splitlines())
+                self.assertTrue({"Environment=PATH=/usr/bin:/bin", "Environment=PATH=/usr/local/bin:/usr/bin:/bin"} & set(unit.read_text(encoding="utf-8").splitlines()))
 
     def test_install_ships_no_bytecode_from_the_tree(self):
         client = REPO_ROOT / "orchestrator" / "client"

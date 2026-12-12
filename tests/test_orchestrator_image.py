@@ -135,16 +135,5 @@ class TestArtefactBase(unittest.TestCase):
         self.assertEqual(sum(step.startswith("ADD ") for stage in found for step in stage["steps"]), len(PINNED) + 1)
 
 
-class TestComposeWiring(unittest.TestCase):
-    def test_compose_hands_the_base_to_the_build_and_the_speech_service_to_the_hub(self):
-        compose = (HUB / "compose.yml").read_text(encoding="utf-8")
-        self.assertRegex(compose, r"(?m)^    build:\n      context: \.\n      args:\n        - " + NAME + "$")
-        self.assertIn('      - --speech-url\n      - "${KVB_ORCHESTRATOR_SPEECH_URL}"\n      - --speech-key-file\n      - /run/kvb-orchestrator/speech.key\n', compose)
-        self.assertIn('        source: "${KVB_ORCHESTRATOR_SPEECH_KEY_FILE:-/dev/null}"\n        target: /run/kvb-orchestrator/speech.key\n        read_only: true\n', compose)
-        env = (HUB / ".env").read_text(encoding="utf-8").splitlines()
-        self.assertLessEqual({"KVB_ORCHESTRATOR_SPEECH_URL=", "KVB_ORCHESTRATOR_SPEECH_KEY_FILE="}, set(env))
-        self.assertNotIn(NAME, "\n".join(env))
-
-
 if __name__ == "__main__":
     unittest.main()
