@@ -60,6 +60,17 @@ STREAM = FRONT + """  const before = look();
   await sleep(700);
   return {before, files, open, pages, back, marks, after: look()};
 })()"""
+DASH = FRONT + """  key("e");
+  await until(() => card() && card().dataset.focus === "true", 3000);
+  await sleep(700);
+  const files = all(".match-focus-stream > .match-file", card()).length;
+  for (let step = 0; step < files; step += 1) {
+    key("d");
+  }
+  await sleep(900);
+  const marks = all(".match-focus-stream .file-seen", card()).map((mark) => mark.dataset.seen);
+  return {files, marks, summary: Number(card().dataset.page), after: look()};
+})()"""
 AGAIN = FRONT + """  return {again: look()};
 })()"""
 PARTIAL = FRONT + """  const before = look();
@@ -98,6 +109,17 @@ class TestMatchSeenWalk(deck.ReleaseDeck):
         self.assertNotIn("error", again, again)
         self.assertEqual((again["again"]["disabled"], again["again"]["marks"]), (True, ["unseen"] * files), again)
         self.assertFalse(self.httpd.hub.opened_hunks.file.exists())
+
+    def test_chromium_d_pressed_back_to_back_through_every_file_counts_each_file_seen_and_opens_accept(self):
+        commit = f"review:{self.commit}"
+        step = {"width": 1366, "height": 900, "url": f"{self.base}?1366-dash#tasks/match", "wait": 1500, "shot": None, "probe": deck.probe(DASH, commit=commit)}
+        with mock.patch.object(batches, "UNDO", 0.3):
+            data = self.drive([step], self.authenticator(), init=deck.INIT)
+        found = data["results"][0]
+        self.assertNotIn("error", found, found)
+        self.assertGreater(found["files"], 1, found)
+        self.assertEqual((found["marks"], found["summary"]), (["seen"] * found["files"], found["files"]), found)
+        self.assertEqual(found["after"]["disabled"], False, found)
 
     def test_chromium_under_sign_on_a_re_requested_review_shows_unchanged_files_seen_and_only_its_new_hunk_fresh(self):
         OUT.mkdir(parents=True, exist_ok=True)

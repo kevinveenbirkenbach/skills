@@ -1691,8 +1691,9 @@
   /**
    * @param {object} card the focused card.
    * @param {string} verdict fine or flag, for the file of the open page.
-   * @returns {boolean} whether a file took it: fine goes on to the next page, flag stays and opens the comment field on
-   * the whole file; the summary page takes none.
+   * @returns {boolean} whether a file took it: fine counts the file seen at once (focusSeen()), since a fast D lands
+   * before the frame that would count it, then goes on to the next page; flag stays and opens the comment field on the
+   * whole file; the summary page takes none.
    */
   function judgeFile(card, verdict) {
     const focus = matchView.focus;
@@ -1706,6 +1707,7 @@
     if (verdict === "flag") {
       openDraft(card, file.path, 0, null);
     } else {
+      focusSeen(card);
       focusGo(card, focus.page + 1);
     }
     return true;
