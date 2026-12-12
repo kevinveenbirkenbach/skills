@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import collections
-import functools
 import hashlib
 import threading
 import time
