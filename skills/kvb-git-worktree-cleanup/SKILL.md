@@ -17,7 +17,9 @@ discipline: run the steps of the `kvb-git-branch-cleanup` skill
   The apply takes stacks down with their volumes, so the chair's grant comes
   first.
 - **Dry run**: `pkgmgr worktree cleanup --json --sizes --min-age 24
-  --merged-into <line>`, output to `/tmp/worktree-cleanup-<N>.json`. A
+  --merged-into <line>`, output to `<logs>/worktree-cleanup-<N>.json`
+  (`<logs>`: what `${CLAUDE_SKILL_DIR}/../kvb-org-organize/scripts/councilroot.py logs`
+  prints). A
   candidate may be `unmerged` with `unpushed` 0: its worktree goes, its
   branch stays; its description says so.
 - **Hooks**: `hook:worktree-fini` among the `actions` means the operator's
@@ -28,7 +30,7 @@ discipline: run the steps of the `kvb-git-branch-cleanup` skill
   Pinning is the operator's; never run the target in place of pkgmgr.
 - **Apply**: `pkgmgr worktree cleanup --apply --json --branch <name or path>`,
   one `--branch` per picked item, `| tee
-  /tmp/worktree-cleanup-apply-<N>.json`. From an agent sandbox it always goes
+  <logs>/worktree-cleanup-apply-<N>.json`. From an agent sandbox it always goes
   to the operator: pkgmgr refuses there, and `git worktree remove` fails with
   EBUSY on the read-only `.git/worktrees/<id>` mount. Never remove a checkout
   or its metadata by hand. A `done` item drops only `worktree:<path>` from the

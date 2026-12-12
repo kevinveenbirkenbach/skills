@@ -54,7 +54,8 @@ Where the fix lives decides how:
 - **In an open pull request, or merged into another branch**: add one
   `Closes #<n>` line per issue to the pull request body (`gh pr edit <pr>
   --body-file <file>`, keeping the existing body), so the merge into the
-  default branch closes them; never close them early.
+  default branch closes them; never close them early. That merge goes
+  through `kvb-git-pr-merge`.
 
 ## Output
 

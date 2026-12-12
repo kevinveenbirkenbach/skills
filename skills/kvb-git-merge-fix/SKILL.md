@@ -1,8 +1,8 @@
 ---
 name: kvb-git-merge-fix
 description: >
-  Bring over a described fix: find the commits carrying it on any branch and
-  merge them here.
+  Bring over a described fix: find its commits on any branch and merge them
+  here.
 ---
 
 The free text after the skill name is the fix description and the only input.
@@ -47,6 +47,9 @@ the fix is already in, say so and stop) and prints the rest with their
 branches and files. Then read the actual change: `git show --stat <sha>` and
 the diff. A matching commit subject is a lead, not evidence, and `-S` also
 matches the commit that removed the literal; the diff decides.
+
+A staged change gets its 🌿 Branch and 📜 History scores from `aware.py`;
+read `aware.md` next to this file before running it.
 
 ## 5. Present the candidates
 

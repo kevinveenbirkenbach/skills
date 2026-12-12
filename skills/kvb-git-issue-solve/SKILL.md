@@ -23,13 +23,13 @@ request, so a red one blocks nothing else.
    created once: `gh label create "in analysis" --color FBCA04 --description
    "An agent analyses this issue"`, `gh label create "in progress" --color
    1D76DB --description "An agent works on a fix"`.
-4. **Solve** each with the `kvb-org-swarm` skill: claim `work/issue-<n>`,
+4. **Solve** each with the `kvb-org-parallel` skill: claim `work/issue-<n>`,
    enter it in the `kvb-org-rasci` register (objective: the issue fixed; key
    results: a test that failed before and passes after, the pull request
    open), branch `fix/<scope>/<n>` from the default branch in its own
    worktree, evidence, self-assessment, independent review. Commits go to
    that branch only, never to the default branch. Spawn agents only as the
-   issues' stakes justify; each brief names the issue, the files and the
+   issues' stakes justify, models per `kvb-org-route`; each brief names the issue, the files and the
    claim to prove, and caps the answer at a verdict table of at most 15
    lines. Explore code through the codebase-memory-mcp graph first
    (`search_graph`, `trace_path`, `get_architecture`, `detect_changes`; the
@@ -43,7 +43,7 @@ request, so a red one blocks nothing else.
    `radio.py post`. Below the swarm bar the proposal becomes a draft pull
    request with the residuals and the evidence that would close them.
 6. **Report** per issue, then release its claim and tear its sidetree down
-   as `kvb-org-swarm` describes; the branch stays until the merge. An issue
+   as `kvb-org-parallel` describes; the branch stays until the merge. An issue
    dropped or handed on loses its label and gets a comment saying why.
 
 ## Output

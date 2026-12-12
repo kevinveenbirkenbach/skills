@@ -25,7 +25,8 @@ own command.
 `pkgmgr branch cleanup --json --min-age 24 --merged-into <line>`, one
 `--merged-into` per integration line the project merges features into
 (default branch excluded, it always counts), with `--all` only when the
-operator asked for every repository, output to `/tmp/branch-cleanup-<N>.json`.
+operator asked for every repository, output to `<logs>/branch-cleanup-<N>.json`
+(`<logs>`: `${CLAUDE_SKILL_DIR}/../kvb-org-organize/scripts/councilroot.py logs`).
 A line is protected, and a checkout at its tip stays as fresh work; an item
 merged into a line names it in `merged_into`. No `git fetch` of your own
 before it: pkgmgr fetches without auto-maintenance, while a plain fetch on git
