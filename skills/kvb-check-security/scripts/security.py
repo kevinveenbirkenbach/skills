@@ -3,7 +3,8 @@
 
 Args:
     --repo: git repository whose working tree holds the change.
-    --base: git ref the change starts from.
+    --base: git commit or tree the change starts from; the empty tree scans
+        every tracked file, as for a first release.
     --json: print the figures as JSON instead of the line.
     --timeout: whole seconds, 1 to CEILING, each medusa scanner may spend on
         one file, handed to medusa as KNOB in place of any the caller set;
@@ -23,7 +24,8 @@ Scan:
     The regular files `git diff <ref>` names plus untracked ones, symlinks left
     out, copied to a temporary tree and scanned once with
     `medusa scan <tree> --format json -o <dir> --no-cache --workers <w>`, w
-    host_workers() also for fewer files, HOME pointing into the temporary
+    host_workers() also for fewer files, pinned with every process it forks
+    to shared_cpus() (confined()), HOME pointing into the temporary
     directory because medusa creates ~/.medusa on start and KNOB set to
     --timeout (a medusa that ignores KNOB keeps its own cap), read from
     `<dir>/medusa-scan-*.json`: a `findings` list whose entries carry
@@ -74,12 +76,12 @@ Cache:
     The findings of a complete scan, keyed by the sha256 of this script, the
     resolved medusa binary with its mtime and size, PATH, the files not covered,
     every MEDUSA_* variable handed to medusa and the tree path, repository path, mode and
-    content sha256 of every copied file, in
-    <council root>/security-cache/<key>.json for CACHE_SECONDS. A later scan
-    with the same key reads them instead of running medusa; any edit of a
-    scanned file, of medusa or of this script misses. The folder is used only
-    when it is a directory of the current user that neither group nor others
-    may write, an entry only when it is a regular file of the current user.
+    content sha256 of every copied file, in the section scans of the review
+    store (kvb-code-review/scripts/review_store.py, <council root>/
+    review.sqlite3) for CACHE_SECONDS. A later scan with the same key reads
+    them instead of running medusa; any edit of a scanned file, of medusa or
+    of this script misses. A store that cannot be loaded or opened, or an
+    entry of another shape, counts as a miss.
 
 Accepted:
     One JSON row per reviewed false positive (id, rule, path, sha1 of the stripped
@@ -134,22 +136,25 @@ import os
 import re
 import shutil
 import signal
-import stat
+import sqlite3
 import subprocess
 import sys
 import tempfile
 import time
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from fnmatch import fnmatchcase
 from pathlib import Path, PurePosixPath
+from types import ModuleType
 from typing import NamedTuple
 
 WEIGHTS = {"critical": 50, "high": 25, "medium": 10, "low": 2, "info": 0}
 SAFE = 100
 SHOWN = 5
 REACH = 2
-CORE_SHARE = 0.95
+CORE_SHARE = 0.85
+SCAN_NICE = 10
+BAND_WAIT = 600
 CPUINFO = Path("/proc/cpuinfo")
 KNOB = "MEDUSA_SCANNER_TIMEOUT"
 TIMEOUT = 900
@@ -159,7 +164,8 @@ SKIPPED = (".mjs", ".cjs")
 ALIAS = ".js"
 NAME_MAX = 255
 NEUTRAL = "kvb-scan"
-CACHE = "security-cache"
+SCANS = "scans"
+STORE = Path(__file__).resolve().parents[2] / "kvb-code-review" / "scripts" / "review_store.py"
 CACHE_SECONDS = 24 * 3600
 NOTHING = type(None)
 SHAPE = {
@@ -616,6 +622,47 @@ def deathsig() -> functools.partial | None:
     return functools.partial(prctl, PR_SET_PDEATHSIG, int(signal.SIGKILL)) if prctl else None
 
 
+def shared_cpus() -> set[int]:
+    """Returns:
+        The CPUs medusa and every process it forks may use: scan_workers() of
+        this process's CPUs, the lowest ones, so the scan's scanners, which fork
+        their own pools, stay inside the queue's 85 % share (17 of 20 threads).
+    """
+    allowed = sorted(os.sched_getaffinity(0))
+    return set(allowed[:scan_workers(len(allowed))])
+
+
+def confined() -> Callable[[], None]:
+    """Returns:
+        the preexec_fn that pins medusa to shared_cpus(), inherited by every
+        child, and kills it when this process dies (deathsig()).
+    """
+    cpus, killed = shared_cpus(), deathsig()
+
+    def start() -> None:
+        os.sched_setaffinity(0, cpus)
+        os.nice(SCAN_NICE)
+        if killed:
+            killed()
+
+    return start
+
+
+def await_band() -> None:
+    if len(os.sched_getaffinity(0)) < (os.cpu_count() or 1):
+        return
+    loaded = watch()
+    cfg = loaded.load_config()
+    if not cfg:
+        return
+    deadline = time.monotonic() + BAND_WAIT
+    told = False
+    while time.monotonic() < deadline and loaded.load(cfg)[0] >= cfg["load_limits"]["cpu_percent"]:
+        if not told:
+            print(f"security: host CPU at or above {cfg['load_limits']['cpu_percent']} %, medusa waits up to {BAND_WAIT} s", file=sys.stderr)
+            told = True
+
+
 def medusa_run(command: list[str], work: Path, env: dict[str, str], deadline: int) -> tuple[int, str, float]:
     """Returns:
         medusa's exit code, stdout and seconds. medusa runs in its own process
@@ -637,7 +684,7 @@ def medusa_run(command: list[str], work: Path, env: dict[str, str], deadline: in
     try:
         with subprocess.Popen(
             command, cwd=work, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env,
-            start_new_session=True, preexec_fn=deathsig(),  # noqa: PLW1509
+            start_new_session=True, preexec_fn=confined(),  # noqa: PLW1509
         ) as process:
             group.append(process.pid)
             try:
@@ -784,27 +831,28 @@ def keyed(medusa: str, tree: Path, names: dict[str, str], missed: list[str], env
     return key.hexdigest()
 
 
-def shelf(root: Path) -> Path | None:
-    folder = root / CACHE
+def shelf() -> ModuleType | None:
+    """Returns:
+        The review store module, None when it is missing or does not load.
+    """
     try:
-        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-        info = folder.lstat()
-    except OSError:
+        spec = importlib.util.spec_from_file_location("kvb_security_store", STORE)
+        loaded = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(loaded)
+    except (OSError, ImportError, AttributeError, SyntaxError):
         return None
-    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o022:
-        return None
-    return folder
+    return loaded
 
 
-def recalled(folder: Path, key: str) -> list[dict] | None:
-    entry = folder / f"{key}.json"
+def recalled(store: ModuleType, key: str) -> list[dict] | None:
     try:
-        info = entry.lstat()
-        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or time.time() - info.st_mtime > CACHE_SECONDS:
-            return None
-        found = json.loads(entry.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        with store.opened() as connection:
+            record = store.fetched(connection, SCANS, [key]).get(key)
+    except (OSError, ValueError, sqlite3.Error):
         return None
+    if record is None or time.time() - record["at"] > CACHE_SECONDS:
+        return None
+    found = record["value"]
     if not isinstance(found, list) or not all(
         isinstance(f, dict) and f.keys() == SHAPE.keys() and all(isinstance(f[k], t) for k, t in SHAPE.items())
         and f["severity"] in WEIGHTS
@@ -814,28 +862,17 @@ def recalled(folder: Path, key: str) -> list[dict] | None:
     return found
 
 
-def remember(folder: Path, key: str, found: list[dict]) -> None:
-    now = time.time()
-    for old in folder.glob("*.json"):
-        try:
-            if now - old.lstat().st_mtime > CACHE_SECONDS:
-                old.unlink()
-        except OSError:
-            continue
+def remember(store: ModuleType, key: str, found: list[dict]) -> None:
     try:
-        descriptor, name = tempfile.mkstemp(dir=folder, prefix=".", suffix=".tmp")
-    except OSError:
+        with store.opened() as connection:
+            store.dropped(connection, SCANS, time.time() - CACHE_SECONDS)
+            store.written(connection, SCANS, [(key, found, None)])
+    except (OSError, ValueError, sqlite3.Error):
         return
-    try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-            json.dump(found, handle)
-        os.replace(name, folder / f"{key}.json")
-    except OSError:
-        Path(name).unlink(missing_ok=True)
 
 
 def scan(
-    medusa: str, root: Path, base: str, cache: Path | None, timeout: int, deadline: int,
+    medusa: str, root: Path, base: str, cache: ModuleType | None, timeout: int, deadline: int,
 ) -> tuple[int, list[dict], list[str]]:
     """Returns:
         the count of scanned files, their findings and the repository paths
@@ -867,6 +904,7 @@ def scan(
         hit = recalled(cache, key) if cache else None
         if hit is not None:
             return scanned, hit, missed
+        await_band()
         code, out, lasted = medusa_run(
             [medusa, "scan", str(tree), "--format", "json", "-o", str(reports), "--no-cache",
              "--workers", str(host_workers())],
@@ -916,7 +954,7 @@ def main() -> int:
         fail(f"{repo} is not a directory")
     root = Path(git(repo, "rev-parse", "--show-toplevel").strip())
     if subprocess.run(
-        ["git", "rev-parse", "--verify", "--quiet", f"{args.base}^{{commit}}"], cwd=root, capture_output=True, check=False
+        ["git", "rev-parse", "--verify", "--quiet", "--end-of-options", f"{args.base}^{{tree}}"], cwd=root, capture_output=True, check=False
     ).returncode != 0:
         fail(f"unknown ref {args.base!r}")
 
@@ -926,7 +964,7 @@ def main() -> int:
     problem = None if medusa else "medusa missing"
     if medusa:
         try:
-            scanned, every, missed = scan(medusa, root, args.base, shelf(council.ROOT), args.timeout, args.deadline)
+            scanned, every, missed = scan(medusa, root, args.base, shelf(), args.timeout, args.deadline)
         except Unreadable as error:
             problem = f"medusa report unreadable: {error}"
         except Incomplete as error:

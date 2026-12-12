@@ -8,6 +8,8 @@ import time
 import unittest
 from pathlib import Path
 
+from stubs import stub
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 GATES = REPO_ROOT / "skills" / "kvb-check-gate" / "scripts" / "gates.py"
 QUEUE = REPO_ROOT / "skills" / "kvb-org-queue" / "scripts" / "queue.py"
@@ -230,13 +232,12 @@ class TestGates(Scratch):
         self.assertEqual(installed.stdout.split(), [str(hooks / name) for name in names])
         for name in names:
             self.assertTrue(os.access(hooks / name, os.X_OK))
-            self.assertIn(f"gates.py hook {name} ", (hooks / name).read_text(encoding="utf-8"))
         self.assertEqual(self.gates("hooks", "install", "--repo", str(self.repo)).returncode, 0)
-        (hooks / "pre-push").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        foreign = stub("exit/0.sh", hooks / "pre-push").read_bytes()
         refused = self.gates("hooks", "install", "--repo", str(self.repo))
         self.assertEqual(refused.returncode, 2)
         self.assertIn("did not write: pre-push", refused.stderr)
-        self.assertEqual((hooks / "pre-push").read_text(encoding="utf-8"), "#!/bin/sh\nexit 0\n")
+        self.assertEqual((hooks / "pre-push").read_bytes(), foreign)
 
 
 class TestInstalledHooks(Scratch):

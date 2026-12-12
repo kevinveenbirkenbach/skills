@@ -71,6 +71,8 @@ LIZARD_WARNING = re.compile(
     r"(?P<message>.+? has \d+ NLOC, \d+ CCN, \d+ token, \d+ PARAM, (?P<length>\d+) length\b.*)$"
 )
 REPORT = "jscpd-report.json"
+CORE_SHARE = 0.85
+TOOL_NICE = 10
 BLOBS = frozenset({b"100644", b"100755"})
 
 
@@ -135,9 +137,16 @@ def require(tool: str) -> None:
         raise ScanError(f"{tool} is missing from PATH; a missing tool is no pass")
 
 
+def calmed() -> None:
+    allowed = sorted(os.sched_getaffinity(0))
+    os.sched_setaffinity(0, allowed[: max(1, int(len(allowed) * CORE_SHARE))])
+    os.nice(TOOL_NICE)
+
+
 def run(command: list[str], cwd: Path) -> subprocess.CompletedProcess:
     return subprocess.run(
-        command, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False
+        command, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
+        preexec_fn=calmed,
     )
 
 

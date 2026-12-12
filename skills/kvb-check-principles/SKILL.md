@@ -1,9 +1,8 @@
 ---
 name: kvb-check-principles
 description: >
-  Find violated principles (SPOT, DRY, KISS, SRP, coupling, trust
-  boundaries) in a path or diff. Trigger on "sei skeptisch", "kritische
-  analyse", or "review the architecture".
+  Find violated principles (SPOT, DRY, KISS, SRP, coupling) in a path or
+  diff. Trigger on "sei skeptisch", "review the architecture".
 ---
 
 The stance is adversarial: the code is guilty until its structure proves

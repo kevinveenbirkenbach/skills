@@ -25,7 +25,8 @@ Args:
         `⏱️ Velocity: <t>`, `🛡️ Security: <n> %`, `💰 Value: <n:n>` with --value only,
         `🏆 Score: <n>`, `🚦 Gate: <verdict>`; values and markers as in line 1. Each
         render appends one row to the score journal of journal.py; a failed append
-        prints one stderr line and keeps the exit code.
+        prints one stderr line and keeps the exit code. Both journal rows carry
+        journal.author() as their author.
     --value <n:n|?>: with --table, --commit-table or --message-block, a value after
         the tokens one (--message-block: after security): the cost:value quotient of
         tokens.py of kvb-check-efficiency, `?` when unknown. It changes neither score nor gate.
@@ -61,6 +62,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from journal import (
     LABELS,
     append,
+    authored,
     entry,
     git,
     git_read,
@@ -310,7 +312,7 @@ def journal(args: argparse.Namespace, total: int, block: str) -> None:
         return
     try:
         here = Path.cwd()
-        append(path, [entry(int(time.time()), origin(here), git_read(here, "branch", "--show-current") or None, None, values_of(args, total), block)])
+        append(path, [authored(entry(int(time.time()), origin(here), git_read(here, "branch", "--show-current") or None, None, values_of(args, total), block))])
     except (OSError, ValueError) as error:
         print(f"score: journal {path}: {getattr(error, 'strerror', None) or error}", file=sys.stderr)
 
@@ -333,7 +335,7 @@ def committed(repo: str, commit: str, values: dict, block: str) -> None:
         place = origin(Path(repo))
         if (place[0], sha) not in known(path):
             when = int(git(repo, "show", "-s", "--format=%ct", sha))
-            append(path, [entry(when, place, git_read(Path(repo), "branch", "--show-current") or None, sha, values, block)])
+            append(path, [authored(entry(when, place, git_read(Path(repo), "branch", "--show-current") or None, sha, values, block))])
     except (OSError, ValueError, LookupError) as error:
         print(f"score: journal {path}: {getattr(error, 'strerror', None) or error}", file=sys.stderr)
 

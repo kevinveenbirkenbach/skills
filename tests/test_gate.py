@@ -23,6 +23,8 @@ from pathlib import Path
 from typing import ClassVar
 from unittest import mock
 
+from stubs import STUBS
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = REPO_ROOT / "skills" / "kvb-check-gate" / "scripts" / "gate.py"
 HOTFIX = REPO_ROOT / "skills" / "kvb-git-hotfix" / "scripts" / "hotfix.py"
@@ -214,6 +216,18 @@ class TestExcluded(GateCase):
         with mock.patch.dict(os.environ, {"HOME": str(self.root), "AGENTS_COUNCIL_CONFIG": str(self.root / "config.json")}):
             gate = load_gate()
         self.assertEqual(gate.CONFIG, Path(pwd.getpwuid(os.getuid()).pw_dir) / ".claude" / "agents-council" / "config.json")
+
+
+class TestNoMakefile(GateCase):
+    files: ClassVar[dict[str, str]] = {"README.md": "no make here\n"}
+
+    def test_status_reports_an_open_gate_while_list_still_refuses(self):
+        code, found = self.status(self.repo)
+        self.assertEqual((code, found["gate"], found["open"], found["targets"]), (1, "open", ["no make test* target found"], []))
+        self.assertEqual(self.last_status_line(), "gate: open (no make test* target found)")
+        listed = self.gate("list", "--repo", str(self.repo))
+        self.assertEqual(listed.returncode, 2)
+        self.assertIn("has no GNUmakefile, makefile, Makefile", listed.stderr)
 
 
 class TestGreenPath(GateCase):
@@ -756,7 +770,7 @@ class TestWorktreeLock(GateCase):
         git_lock.touch(mode=0o600)
         holder = subprocess.Popen(
             [sys.executable, str(SCRIPT), "hold", "--repo", str(self.repo), "--",
-             "sh", "-c", f"echo $$ > {pid_file}.tmp; mv {pid_file}.tmp {pid_file}; exec sleep 60"],
+             "sh", str(STUBS / "skills" / "gate-hold-record-pid.sh"), str(pid_file)],
             env=self.env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
         self.addCleanup(holder.wait)
@@ -774,7 +788,7 @@ class TestWorktreeLock(GateCase):
         result = self.run_targets("test-a", extra=())
         self.assertEqual(result.returncode, 75)
         self.assertIn(f"another gate.py run or hold holds {self.repo} (pid {holder.pid}: "
-                      f"gate.py hold --repo {self.repo} -- sh -c", result.stderr)
+                      f"gate.py hold --repo {self.repo} -- sh {STUBS / 'skills' / 'gate-hold-record-pid.sh'}", result.stderr)
         self.kill(deploy)
         deadline = time.monotonic() + 30
         while not (self.lock_free() and self.free(git_lock)):

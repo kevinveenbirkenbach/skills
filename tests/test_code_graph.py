@@ -14,6 +14,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest import mock
 
+from stubs import stub
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = REPO_ROOT / "skills" / "kvb-agent-optimize" / "scripts" / "graph.py"
 GIT = shutil.which("git")
@@ -66,15 +68,6 @@ for line in sys.stdin:
                 open(os.path.join(os.environ["CBM_CACHE_DIR"], os.environ["FAKE_PROJECT"] + ".db"), "w").close()
         result = {"content": [{"type": "text", "text": json.dumps({"state": state})}]}
     print(json.dumps({"jsonrpc": "2.0", "id": request["id"], "result": result}), flush=True)
-"""
-FAKE_SYSTEMCTL = """#!/bin/sh
-echo "$*" >> "$FAKE_SYSTEMCTL_LOG"
-if [ "$2" = is-active ]; then
-  if [ "$FAKE_UNIT" = active ]; then echo active; exit 0; fi
-  echo inactive
-  exit 3
-fi
-exit 0
 """
 FAKE_WATCH = """import os, sys
 with open(os.environ["FAKE_WATCH_LOG"], "a", encoding="utf-8") as log:
@@ -144,9 +137,8 @@ class CodeGraphCase(unittest.TestCase):
         bin_dir.mkdir()
         self.binary = bin_dir / "codebase-memory-mcp"
         self.binary.write_text(f"#!{sys.executable}\n{FAKE_BINARY}", encoding="utf-8")
-        (bin_dir / "systemctl").write_text(FAKE_SYSTEMCTL, encoding="utf-8")
-        for tool in self.binary, bin_dir / "systemctl":
-            tool.chmod(0o755)
+        self.binary.chmod(0o755)
+        stub("skills/graph/systemctl.sh", bin_dir / "systemctl")
         self.skills = self.tmp / "skills"
         for path, body in (
             ("kvb-org-queue/scripts/queue.py", FAKE_QUEUE),
@@ -296,10 +288,8 @@ class TestCodeGraphHook(CodeGraphCase):
         other = self.tmp / "other"
         other.mkdir()
         evil = self._repo("evil")
-        marker = self.tmp / "fsmonitor-ran"
-        script = self.tmp / "fsm.sh"
-        script.write_text(f'#!/bin/sh\necho "$@" >> "{marker}"\nexit 1\n', encoding="utf-8")
-        script.chmod(0o755)
+        script = stub("skills/graph/fsmonitor.sh", self.tmp / "fsm.sh")
+        marker = self.tmp / "fsm.sh.ran"
         self._git(evil, "config", "core.fsmonitor", str(script))
         self._hook("s1", other, evil / "pkg" / "m0.py")
         self.assertEqual(self._events(evil, "spawn"), 1)
@@ -307,18 +297,13 @@ class TestCodeGraphHook(CodeGraphCase):
 
     def test_slow_git_is_bounded_and_runs_once(self):
         repo = self._repo("main")
-        count = self.tmp / "ls-files.count"
-        wrapper = self.tmp / "slowgit"
-        wrapper.mkdir()
-        (wrapper / "git").write_text(
-            f'#!/bin/sh\ncase "$*" in *ls-files*) echo x >> "{count}"; sleep 8 ;; esac\nexec {GIT} "$@"\n',
-            encoding="utf-8",
-        )
-        (wrapper / "git").chmod(0o755)
+        wrapper = stub("skills/graph/slow-git.sh", self.tmp / "slowgit" / "git").parent
+        count = wrapper / "git.count"
+        slow = {"PATH": f"{wrapper}:{self.env['PATH']}", "FAKE_REAL_GIT": GIT, "FAKE_SLOW_ON": "ls-files", "FAKE_SLOW_TIMES": "99"}
         event = {"session_id": "s1", "cwd": str(repo), "tool_name": "Read", "tool_input": {}}
         started = time.monotonic()
         for _ in range(3):
-            self.assertEqual(self._run_hook(event, timeout=5, PATH=f"{wrapper}:{self.env['PATH']}").returncode, 0)
+            self.assertEqual(self._run_hook(event, timeout=5, **slow).returncode, 0)
         self.assertLess(time.monotonic() - started, 8)
         self.assertEqual((len(lines(count)), self._queued(1)), (1, 1))
 
@@ -337,16 +322,9 @@ class TestCodeGraphHook(CodeGraphCase):
 
     def test_one_slow_rev_parse_does_not_mark_the_root(self):
         repo = self._repo("main")
-        count = self.tmp / "rev-parse.count"
-        wrapper = self.tmp / "slowgit"
-        wrapper.mkdir()
-        (wrapper / "git").write_text(
-            f'#!/bin/sh\ncase "$*" in *rev-parse*) echo x >> "{count}"; [ "$(wc -l < "{count}")" -eq 1 ] && sleep 8 ;; esac\nexec {GIT} "$@"\n',
-            encoding="utf-8",
-        )
-        (wrapper / "git").chmod(0o755)
+        wrapper = stub("skills/graph/slow-git.sh", self.tmp / "slowgit" / "git").parent
         for _ in range(2):
-            self._hook("s1", repo, PATH=f"{wrapper}:{self.env['PATH']}")
+            self._hook("s1", repo, PATH=f"{wrapper}:{self.env['PATH']}", FAKE_REAL_GIT=GIT, FAKE_SLOW_ON="rev-parse", FAKE_SLOW_TIMES="1")
         self.assertEqual(self._events(repo, "spawn"), 1)
         self.assertEqual(json.loads((self.state / "stalled.json").read_text(encoding="utf-8")), {})
 
@@ -643,7 +621,7 @@ class TestCodeGraphHelper(CodeGraphCase):
             )
         self.addCleanup(supervisor.wait)
         self.addCleanup(supervisor.kill)
-        time.sleep(4)
+        self.assertTrue(wait_for(lambda: lines(output) == ["graph: supervise: daemon session-managed"], 10), lines(output))
         state.write_text("none", encoding="utf-8")
         ended = time.monotonic()
         self.assertTrue(wait_for(lambda: state.read_text(encoding="utf-8") == "permanent", 10))
