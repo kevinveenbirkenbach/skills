@@ -1,0 +1,64 @@
+{
+  "point": {"quality": 0.5, "speed": 0.2, "tokens": 0.3},
+  "mode": "serial",
+  "lanes": 4,
+  "tiers": ["fast", "balanced", "deep"],
+  "efforts": ["low", "medium", "high"],
+  "hub_tiers": {"fast": "fast", "balanced": "standard", "deep": "deep"},
+  "classes": {
+    "lookup": {
+      "task": "Read-only: find files, symbols or call sites, grep, list, read and quote, pull a log line or field, summarise a text without judging it",
+      "tier": "fast", "effort": "low", "pin": null, "planned": false, "checked": false
+    },
+    "mechanical-edit": {
+      "task": "An edit the brief fully specifies (exact old and new text, a rename, deleting listed lines) in one or two files",
+      "tier": "fast", "effort": "low", "pin": null, "planned": false, "checked": false
+    },
+    "review-lens": {
+      "task": "A skeptic or review lens with a fixed brief: the exact diff or files, the claims to refute, a capped answer format; no edits",
+      "tier": "balanced", "effort": "medium", "pin": null, "planned": false, "checked": false
+    },
+    "spec-fix": {
+      "task": "Make a named failing test, lint or schema check green in the files the brief names; the check decides",
+      "tier": "balanced", "effort": "medium", "pin": null, "planned": false, "checked": true
+    },
+    "verify": {
+      "task": "Verify a requirement or a claimed fix against code and evidence, without editing",
+      "tier": "deep", "effort": "high", "pin": null, "planned": false, "checked": false
+    },
+    "judgement": {
+      "task": "Everything else: root cause, a skeptic or review without a fixed brief, security or legal checks, design, new or multi-file code, writing tests, performance work",
+      "tier": "deep", "effort": "high", "pin": null, "planned": false, "checked": false
+    }
+  },
+  "adapters": {
+    "claude-code": {
+      "verified": true,
+      "tiers": {"fast": "haiku", "balanced": "sonnet", "deep": "inherit"},
+      "efforts": {"low": "low", "medium": "medium", "high": "high"},
+      "model_flag": "model: {model}",
+      "effort_flag": "effort: {effort}"
+    },
+    "codex": {
+      "verified": true,
+      "tiers": {"fast": "", "balanced": "", "deep": ""},
+      "efforts": {"low": "low", "medium": "medium", "high": "high"},
+      "model_flag": "-c model={model}",
+      "effort_flag": "-c model_reasoning_effort={effort}"
+    },
+    "hermes": {
+      "verified": false,
+      "tiers": {"fast": "", "balanced": "", "deep": ""},
+      "efforts": {"low": "inherit", "medium": "inherit", "high": "inherit"},
+      "model_flag": "model: {model}",
+      "effort_flag": "effort: {effort}"
+    },
+    "openclaw": {
+      "verified": false,
+      "tiers": {"fast": "", "balanced": "", "deep": ""},
+      "efforts": {"low": "inherit", "medium": "inherit", "high": "inherit"},
+      "model_flag": "model: {model}",
+      "effort_flag": "effort: {effort}"
+    }
+  }
+}
