@@ -41,6 +41,19 @@ EXPIRED_REASONS = {
 
 
 HEADLINE = 120
+SCORED = ("scores", "overall")
+
+
+def asked(options: list | None) -> list:
+    """Args:
+        options: a waiting item's options, dicts for a choice, strings for a
+            decision row.
+
+    Returns:
+        The options without SCORED keys, which the score fill adds after the
+        card is shown; a card's hash binds what was asked, not its scores.
+    """
+    return [{key: value for key, value in option.items() if key not in SCORED} if isinstance(option, dict) else option for option in options or []]
 
 
 def headline(card: dict) -> dict:
@@ -274,7 +287,7 @@ class Matching:
         if preview is not None:
             files = preview.get("diff", [])
         repo, branch, worktree = place_of(item["directory"], scan) if item["directory"] else ("", "", "")
-        shown = digest(json.dumps([item["title"], item["command"], item["detail"], item["options"], item["rule"]], sort_keys=True))
+        shown = digest(json.dumps([item["title"], item["command"], item["detail"], asked(item["options"]), item["rule"]], sort_keys=True))
         return {
             "id": f"{item['kind']}:{item['id']}", "kind": "decision" if item["kind"] == "operator" else item["kind"], "entry": item["kind"], "ref": item["id"], "agent": item["agent"], "to": item["to"],
             "born": born, "created_ts": item["ts"], "repo": repo, "branch": branch, "worktree": worktree, "title": item["title"], "score": "",

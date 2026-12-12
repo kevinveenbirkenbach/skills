@@ -83,6 +83,22 @@ class TestHubAudit(HubCase):
         model_rows = [row for row in self.audit_rows("?actor=model")["rows"] if decision_id in row["item"]]
         self.assertEqual([json.loads(row["payload"])["metric"] for row in model_rows], ["security"])
 
+    def test_a_score_fill_after_the_card_is_shown_keeps_its_hash_so_an_accept_made_before_it_stands(self):
+        hub = self.httpd.hub
+        hub.runner_seen.harnesses = ["claude-code"]
+        decision_id = self.scored_decision({PICK: entries(["fix"])})
+        [job] = self.fill_jobs()
+        before = self.match_hash(decision_id)
+        reply = {PICK: {"security": {"value": 100, "reason": "no new input"}}}
+        hub.ended(hub.jobs.change(job["id"], {"status": "done", "code": 0, "output": json.dumps({"result": json.dumps(reply)})}), False)
+        self.assertIn("security", hub.decisions.get(decision_id)["options"][0]["scores"])
+        self.assertEqual(self.match_hash(decision_id), before)
+
+    def match_hash(self, decision_id: str) -> str:
+        status, _, body = self.get("/api/match")
+        self.assertEqual(status, 200, body)
+        return next(card["hash"] for card in json.loads(body)["cards"] if card["ref"] == decision_id)
+
     def test_the_journal_fills_its_metrics_first_and_the_model_is_asked_only_for_what_stays_empty(self):
         hub = self.httpd.hub
         hub.runner_seen.harnesses = ["claude-code"]
