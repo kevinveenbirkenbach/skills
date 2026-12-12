@@ -5,6 +5,8 @@ import io
 import itertools
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -12,7 +14,8 @@ from pathlib import Path
 from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-TRACK = REPO_ROOT / "skills" / "kvb-ci-track" / "scripts" / "track.py"
+TRACK = REPO_ROOT / "skills" / "kvb-ci-observe" / "scripts" / "track.py"
+ALIAS = REPO_ROOT / "skills" / "kvb-ci-track" / "scripts" / "track.py"
 REPO = "owner/core"
 ANSIBLE = 'TASK [web-app-a : Wait for health] ***\nfatal: [localhost]: FAILED! => {"msg": "timeout 120"}\n##[error]Process completed with exit code 2.\n'
 PLAYWRIGHT = (
@@ -245,6 +248,54 @@ class TestCommandLine(Base):
         self.assertEqual(self.add("run", REPO, "7"), target)
         state = track.read(self.folder / f"{target}.json")
         self.assertEqual((len(state["clusters"]), state["terminal"]), (1, False))
+
+    def test_the_kvb_ci_track_alias_runs_the_observer_script(self):
+        done = subprocess.run([sys.executable, str(ALIAS), "add", "run", "owner", "7"], capture_output=True, text=True, timeout=60, check=False,
+                              env={**os.environ, "AGENTS_COUNCIL_ROOT": str(self.folder / "council")})
+        self.assertEqual((done.returncode, done.stderr.strip()), (track.USAGE, "track: 'owner' is no owner/repo"))
+
+
+HEAD = "a" * 40
+
+
+def thread(node: str, resolved: bool, who: str, body: str) -> dict:
+    return {"id": node, "isResolved": resolved, "path": "app.py", "line": 4, "comments": {"nodes": [{"author": {"login": who}, "body": body}]}}
+
+
+def comment(node: str, who: str, body: str) -> dict:
+    return {"id": node, "author": {"login": who}, "body": body}
+
+
+class TestBranchAndComments(Base):
+    def branch_answers(self, jobs: list[str]) -> dict[str, tuple[int, str, str]]:
+        answers = self.run_answers("completed", jobs)
+        answers[f"/repos/{REPO}/branches/feature/x"] = (0, HEAD + "\n", "")
+        answers[f"/repos/{REPO}/actions/runs?head_sha={HEAD}&per_page=100"] = (0, json.dumps({"id": 7, "status": "completed"}), "")
+        return answers
+
+    def test_a_branch_watches_the_runs_of_its_head_and_never_ends(self):
+        target = self.add("branch", REPO, "feature/x")
+        self.assertEqual(target, "branch-owner_core-feature_x")
+        code, lines, _ = self.poll(FakeGh(self.branch_answers([job(1, "deploy", "failure")])), target)
+        self.assertEqual((code, [line.split("\t")[2] for line in lines]), (track.NEW, ["deploy"]))
+        self.assertFalse(track.read(self.folder / f"{target}.json")["terminal"])
+        for bad in ("../x", "a..b", "/x", "x/", "a b"):
+            with self.subTest(branch=bad), self.assertRaises(ValueError):
+                self.add("branch", REPO, bad)
+
+    def test_comments_report_open_unanswered_threads_and_comments_after_the_authors_last_reply(self):
+        pull = {"state": "OPEN", "author": {"login": "kevin"}, "reviewThreads": {"nodes": [
+            thread("T1", False, "coderabbitai", "Potential issue: unchecked index\nmore"), thread("T2", True, "coderabbitai", "nit"), thread("T3", False, "kevin", "done"),
+        ]}, "comments": {"nodes": [comment("C1", "quality-bot", "Score 80"), comment("C2", "kevin", "fixed"), comment("C3", "alma", "token=abcd1234 please check")]}}
+        gh = FakeGh({"api graphql": (0, json.dumps({"data": {"repository": {"pullRequest": pull}}}), "")})
+        target = self.add("comments", REPO, "9")
+        code, lines, _ = self.poll(gh, target)
+        found = sorted((cells[2], cells[4]) for cells in (line.split("\t") for line in lines))
+        self.assertEqual((code, found), (track.NEW, [("comment alma", "token=<masked> please check"), ("thread coderabbitai", "app.py:4 Potential issue: unchecked index")]))
+        self.assertIn("-F", gh.calls[0])
+        self.assertEqual(gh.calls[0][gh.calls[0].index("-F") + 1], "number=9")
+        gh.answers["api graphql"] = (0, json.dumps({"data": {"repository": {"pullRequest": {**pull, "state": "MERGED"}}}}), "")
+        self.assertEqual(self.poll(gh, target)[0], track.STUCK)
 
 
 if __name__ == "__main__":

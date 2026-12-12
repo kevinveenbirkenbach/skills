@@ -35,19 +35,20 @@ steps 0 to 2; the judgement stays yours.
    member's only when the first leaves part of the cluster unexplained. Pull
    them even when the log looks conclusive: it only names the artifact; the
    assertion, server-side exception and state dumps are inside.
-5. **One funnel per cluster** via the `kvb-org-swarm` skill: one agent per
+5. **One funnel per cluster** via the `kvb-org-parallel` skill: one agent per
    claimed cluster, its own worktree and branch from the exact current HEAD,
    that cluster its only concern, worked as `funnel.md` next to this file
    says (dialectic, shared vs hidden causes, root fix); read it before
-   working one yourself. Spawn only as many as the stakes justify; each
+   working one yourself. Spawn as few as the stakes allow, models per
+   `kvb-org-route`; each
    brief names that file, the failing line, artifact paths, files and the
    claim to prove or refute, a time cap for the interim report and an answer
    cap (verdict table, at most 15 lines). Parallel only when the fixes touch
-   different files and the machine has room.
+   different files and room exists.
 6. **Timeouts**: only for a cluster whose jobs died on their time budget, or
    on operator request, hand the furthest-running job log to `kvb-code-tune`;
    its candidates get funnels of their own and never delay the fix.
-7. **Follow** a running run through the `kvb-ci-track` skill, triage each
+7. **Follow** a running run through the `kvb-ci-observe` skill, triage each
    new cluster it prints and ack it once fixed; done when the run finished
    and every failure has a verified fix.
 
