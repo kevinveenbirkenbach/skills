@@ -7,6 +7,8 @@
   program git would run (filters, drivers, hooks, credential helpers,
   includes, URL rewrites); clear them, never work around the refusal.
   Its git ignores `/etc/gitconfig`, and submodule state is not checked.
+- A pkgmgr below the `pin.json` minimum stops `cut.py row` before the row
+  and names the version: its update is an operator row too.
 - pkgmgr is the operator's own tool: the row shows its resolved absolute
   path, but its install, often a user-writable venv, is not hashed.
 - A push that lands between `verify` and pkgmgr's own fetch still ships;

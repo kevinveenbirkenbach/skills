@@ -1,8 +1,8 @@
 ---
 name: kvb-release-changelog
 description: >
-  Write the `pkgmgr release` message; prints only. Trigger on "release
-  message", "changelog entry", before cutting a release, or pkgmgr's
+  Write the `pkgmgr release` message. Trigger on "release
+  message", "changelog entry", before release cuts, or pkgmgr's
   markdown-lint rejection.
 ---
 

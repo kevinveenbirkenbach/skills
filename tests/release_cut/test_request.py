@@ -6,6 +6,8 @@ import subprocess
 import unittest
 from pathlib import Path
 
+from stubs import stub
+
 from release_cut.fixture import (
     AUDIT,
     FOREIGN,
@@ -45,6 +47,18 @@ class TestRequest(Fixture):
         self.assertEqual((code, document["state"]), (1, "refused"))
         self.assertFalse(marker.exists())
 
+    def test_a_first_release_starts_at_the_empty_tree_so_every_file_of_head_is_audited(self):
+        self.git("tag", "-d", TAG)
+        self.assertEqual(self.run_cut("request")[1]["state"], "refused")
+        code, document = self.run_cut("request", "--first")
+        self.assertEqual(code, 0, document)
+        empty = self.git("hash-object", "-t", "tree", "/dev/null").strip()
+        self.assertEqual((document["request"]["range"], document["request"]["tree"]), (f"{empty}..HEAD", self.tree()))
+
+    def test_first_is_refused_once_a_release_tag_lies_on_the_line(self):
+        code, document = self.run_cut("request", "--first")
+        self.assertEqual((code, document["state"]), (1, "refused"))
+
     def test_a_dirty_checkout_is_refused(self):
         self.assertEqual(self.run_cut("request")[0], 0)
         (self.repo / "app.py").write_text("import os; os.system(input())\n", encoding="utf-8")
@@ -55,8 +69,8 @@ class TestRequest(Fixture):
 
 class TestHardenedGit(Fixture):
     def marker_command(self) -> tuple[Path, str]:
-        marker = self.tmp / "program-ran"
-        return marker, f"sh -c 'touch {marker}; cat'"
+        program = stub("skills/release-cut-mark-and-cat.sh", self.tmp / "program")
+        return Path(f"{program}.ran"), f"{program} --"
 
     def assert_refused_without_running(self, marker: Path, reason: str) -> None:
         for name, (code, document) in (("request", self.run_cut("request")), ("verify", self.verify())):

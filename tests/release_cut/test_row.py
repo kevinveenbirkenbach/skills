@@ -29,11 +29,14 @@ from release_cut.fixture import (
 class TestRow(Fixture):
     def test_a_green_attestation_gives_one_release_row(self):
         command = self.row_command()
-        self.assertTrue(command.startswith(f"printf '%s  %s\\n' {digest(self.cut)} {self.cut} | "))
-        self.assertIn(f" -I {self.cut} verify --repo {self.repo} --tree {self.tree()} && ", command)
-        self.assertTrue(command.endswith(f"&& {self.pkgmgr} release minor -m $'Fixed:\\n\\n- App: prints two'"))
-        self.assertNotIn("cat ", command)
+        words = shlex.split(command)
+        self.assertEqual(Path(words[1]), self.cut.with_name("release-row.sh"))
+        self.assertEqual((words[2], words[3]), (digest(self.cut), str(self.cut)))
+        self.assertEqual(words[6:10], [str(self.repo), self.tree(), str(self.pkgmgr), "minor"])
+        self.assertTrue(command.endswith(" $'Fixed:\\n\\n- App: prints two'"))
         self.assertTrue(command.isprintable())
+        self.assertEqual(self.run_row(command), 0)
+        self.assertEqual(self.releases(), [["minor", "-m", "Fixed:\n\n- App: prints two"]])
 
     def test_the_row_names_the_slug_dir_tree_and_message_digest(self):
         self.respond(self.attestation(), 0)
@@ -44,24 +47,54 @@ class TestRow(Fixture):
         self.assertIn(self.tree(), reason)
         self.assertIn(hashlib.sha256(b"Fixed:\n\n- App: prints two").hexdigest(), reason)
 
-    def test_the_row_guard_passes_on_the_attested_tree_only(self):
-        guard = " && ".join(self.row_command().split(" && ")[:2])
-        self.assertEqual(self.bash(guard), 0)
-        (self.repo / "app.py").write_text("print(3)\n", encoding="utf-8")
-        self.assertEqual(self.bash(guard), 1)
-        self.git("commit", "-q", "-am", "after the audit")
-        self.assertEqual(self.bash(guard), 1)
+    def test_the_row_pins_its_script_and_cut_and_runs_their_checked_copies(self):
+        command, pins = self.row_pins()
+        script = self.cut.with_name("release-row.sh")
+        self.assertEqual(pins, [f"{script}={digest(script)}", f"{self.cut}={digest(self.cut)}"])
+        self.assertEqual(self.run_row(command, pins), 0)
+        self.assertEqual(len(self.releases()), 1)
+        with script.open("a", encoding="utf-8") as handle:
+            handle.write("true\n")
+        self.assertEqual(self.run_row(command, pins), 126)
+        self.assertEqual(len(self.releases()), 1)
 
-    def test_the_row_guard_refuses_a_changed_installed_cut(self):
-        guard = " && ".join(self.row_command().split(" && ")[:2])
+    def test_the_row_releases_the_attested_tree_only(self):
+        command = self.row_command()
+        (self.repo / "app.py").write_text("print(3)\n", encoding="utf-8")
+        self.assertEqual(self.run_row(command), 1)
+        self.git("commit", "-q", "-am", "after the audit")
+        self.assertEqual(self.run_row(command), 1)
+        self.assertEqual(self.releases(), [])
+
+    def test_the_row_refuses_a_changed_installed_cut_before_its_verify(self):
+        command = self.row_command()
         with self.cut.open("a", encoding="utf-8") as handle:
-            handle.write("\n")
-        self.assertEqual(self.bash(guard), 1)
+            handle.write("raise SystemExit(0)\n")
+        self.assertEqual(self.run_row(command), 1)
+        self.assertEqual(self.releases(), [])
+
+    def test_the_row_script_refuses_a_missing_argument(self):
+        argv = shlex.split(self.row_command())[:-1]
+        self.assertEqual(subprocess.run(argv, env=self.env, capture_output=True, check=False).returncode, 2)
+        self.assertEqual(self.releases(), [])
+
+    def test_no_row_names_an_installed_row_script_unlike_the_running_one(self):
+        worktree = self.tmp / "worktree" / "kvb-release-cut"
+        shutil.copytree(self.cut.parent, worktree / "scripts")
+        shutil.copy(self.pin_file, worktree / "pin.json")
+        with (worktree / "scripts" / "release-row.sh").open("a", encoding="utf-8") as handle:
+            handle.write("true\n")
+        self.respond(self.attestation(), 0)
+        code, document = self.cut_at(worktree / "scripts" / "cut.py", "row", "--bump", "minor", "--message", str(self.message), "--pkgmgr", str(self.pkgmgr))
+        self.assertEqual((code, document["state"]), (1, "refused"))
+        self.assertIn("release-row.sh differs", document["reason"])
 
     def test_a_cut_outside_the_installed_skill_gives_no_row(self):
         alien = self.tmp / "worktree" / "kvb-release-cut"
         (alien / "scripts").mkdir(parents=True)
         (alien / "scripts" / "cut.py").write_text(self.cut.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+        for script in CUT.parent.glob("*.sh"):
+            shutil.copy(script, alien / "scripts" / script.name)
         shutil.copy(self.pin_file, alien / "pin.json")
         self.respond(self.attestation(), 0)
         code, document = self.cut_at(alien / "scripts" / "cut.py", "row", "--bump", "minor", "--message", str(self.message), "--pkgmgr", str(self.pkgmgr))
@@ -160,7 +193,7 @@ class TestJudge(unittest.TestCase):
 
     def test_a_plan_without_verdict_is_no_pass(self):
         document = {key: self.base[key] for key in ("tree", "range", "profile", "budget", "upstream")}
-        plan = {**document, "out": "/x", "files": [], "seeds": [], "skill": "SKILL.md"}
+        plan = {**document, "out": "/x", "files": [], "deleted": [], "seeds": [], "skill": "SKILL.md"}
         self.assertEqual(self.cut.judged(plan, self.request)["state"], "plan")
 
     def test_deferred_units_are_partial(self):
