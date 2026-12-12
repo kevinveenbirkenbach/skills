@@ -340,3 +340,5 @@ skill defines the format.
 - [334 - Queue Strategies at One Control Point](334-queue-strategies.md)
 - [335 - Queue Priority Ladder](335-queue-priority-ladder.md)
 - [336 - Image Diffs](336-image-diffs.md)
+- [339 - Portable Skills as a claude.ai Plugin](339-portable-skills-plugin.md)
+- [340 - Cloud Lane for Delegated Tasks](340-cloud-lane.md)
