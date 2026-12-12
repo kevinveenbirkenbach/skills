@@ -11,4 +11,5 @@
     window.setInterval(whileShown(liveSky), 30000);
     window.setInterval(syncRadio, 20000);
     window.setInterval(whileShown(() => tree.dom && fetchTree()), 60000);
+    window.setInterval(whileShown(waveHands), Waits.WAVE_MS);
   }

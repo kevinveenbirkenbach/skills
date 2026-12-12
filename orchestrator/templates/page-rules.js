@@ -15,7 +15,7 @@
    * @returns {Promise<Object|null>} the hub's answer, null when the operator did not sign.
    */
   async function turnOn(rule) {
-    const signed = await proofFor([{kind: "enable", rule: rule.id}], "Turn on rule");
+    const signed = await proofFor([{kind: "enable", rule: rule.id}], "Turn on rule", undefined, [SignItems.items.enable(SignItems.storedRule(rule))]);
     return signed ? sendJson(`/api/rules/${encodeURIComponent(rule.id)}/enable`, {proof: signed.proof}) : null;
   }
 
@@ -49,9 +49,11 @@
 
   /**
    * @param {Object} rule a stored rule with expires in epoch seconds.
-   * @returns {HTMLElement} the chip with the days left, red under EXPIRY_WARN_DAYS days and once expired.
+   * @returns {HTMLElement} the chip with the days left, red under EXPIRY_WARN_DAYS days and once expired;
+   * "never expires" from NEVER_FROM on.
    */
   function expiryChip(rule) {
+    if (rule.expires >= NEVER_FROM) return h("span", {class: "pill", "data-tone": "neutral", "data-expiry": "never"}, "never expires");
     const days = (rule.expires - nowSeconds()) / DAY;
     const whole = Math.floor(days);
     const text = days <= 0 ? "expired" : whole < 1 ? "under a day left" : `${whole} ${whole === 1 ? "day" : "days"} left`;
@@ -88,7 +90,32 @@
 
   /**
    * @param {Object} rule a stored rule of state.rules.
-   * @returns {HTMLLIElement} the row: switch, tool for an ask rule, pattern, directory, applies-to, expiry chip, match count and delete.
+   * @returns {?Array<HTMLElement>} for an ask rule that allows none of the asks it is counted against (261), the flag
+   * and, while the hub offers its renewal for an old glob scope of one directory or of *, the re-sign button: it signs
+   * the rule anew with the renewal's typed scope and expiry, and deletes the old rule once the hub stored the new one;
+   * null for every other rule.
+   */
+  function deadRule(rule) {
+    if (rule.kind !== "ask" || rule.matched !== 0) {
+      return null;
+    }
+    const renewal = rule.renewal;
+    const hint = `Allows none of the last ${rule.of} asks`;
+    const resign = async () => {
+      if (await createRule({kind: "ask", tool: rule.tool, pattern: rule.pattern, scope: renewal.scope, expires: renewal.expires, agents: rule.agents, syntax: rule.syntax || "glob"}, rule.enabled)) {
+        await changeRule(rule, "delete");
+      }
+    };
+    return [
+      h("span", {class: "pill", "data-tone": "warn", "data-dead": "", "data-tip": hint}, icon("bi-exclamation-octagon"), "0 hits"),
+      renewal ? h("button", {type: "button", class: "btn small icon-only", "data-resign": "", "aria-label": "Re-sign", "data-tip": revealed(`Re-sign with the new defaults: ${renewal.scope}, never expires; your passkey signs it`), on: {click: resign}}, icon("bi-fingerprint")) : null,
+    ];
+  }
+
+  /**
+   * @param {Object} rule a stored rule of state.rules.
+   * @returns {HTMLLIElement} the row: switch, tool for an ask rule, pattern, directory, applies-to, expiry chip, match
+   * count, deadRule() and delete.
    */
   function hubRuleRow(rule) {
     const remove = () => {
@@ -98,16 +125,24 @@
     };
     return h("li", {class: "hub-rule", "data-rule": rule.id, "data-kind": rule.kind, "data-on": String(rule.enabled)},
       ruleSwitch(rule), rule.kind === "ask" ? h("code", {class: "hub-rule-tool", title: "Tool"}, revealed(rule.tool)) : null,
-      h("code", {class: "hub-rule-pattern", title: "Pattern"}, revealed(rule.pattern)), rule.syntax === "regex" ? pill("regex", "neutral") : null, h("code", {class: "hub-rule-scope", title: "Directory"}, revealed(rule.scope)),
+      commandChip(rule.pattern, "hub-rule-pattern"), rule.syntax === "regex" ? pill("regex", "neutral") : null, h("code", {class: "hub-rule-scope", title: "Directory"}, revealed(rule.scope)),
       targetPill(rule.agents), rule.signed ? null : pill("unsigned: has no effect", "warn"), clashPill(rule), expiryChip(rule),
-      h("span", {class: "hub-rule-count", "data-matched": rule.matched, title: "Counted with the matcher that applies the rule, on or off, expired or not"}, matchWords(rule, rule.kind)),
+      h("span", {class: "hub-rule-count", "data-matched": rule.matched, title: "Counted with the matcher that applies the rule, on or off, expired or not"}, matchWords(rule, rule.kind)), deadRule(rule),
       h("span", {class: "spacer"}), iconBtn("bi-trash3", "Delete rule", "btn small danger", remove, revealed(`Delete rule ${rule.pattern}`)));
+  }
+
+  function redrawRules() {
+    const section = document.querySelector("#main .hub-rule-list");
+    if (section) {
+      section.replaceWith(rulesList());
+    }
   }
 
   function ruleGroups() {
     return RULE_GROUPS.map(([kind, label]) => {
       const rows = state.rules.filter((rule) => rule.kind === kind);
-      const body = rows.length ? h("ul", {class: "hub-rules"}, rows.map(hubRuleRow)) : h("p", {class: "muted"}, `No ${label.toLowerCase()} rule yet.`);
+      const paged = pagedRows(`operator:${kind}`, rows, redrawRules);
+      const body = rows.length ? h("div", {class: "stack-tight"}, h("ul", {class: "hub-rules"}, paged.shown.map(hubRuleRow)), paged.pager) : h("p", {class: "muted"}, `No ${label.toLowerCase()} rule yet.`);
       return foldSection(kind, true, [h("strong", {}, label), counter(rows.length)], body);
     });
   }
@@ -129,7 +164,8 @@
     }
     const rows = data.files.flatMap((file) => [...(file.error ? [h("li", {class: "claude-rule"}, pill("unreadable", "bad"), h("code", {class: "claude-rule-file", title: "Settings file"}, revealed(file.path)), revealed(file.error))] : []),
       ...file.entries.map((entry) => claudeEntryRow(file.path, entry))]);
-    return rows.length ? h("ul", {class: "claude-rules"}, rows) : h("p", {class: "muted"}, "No Claude permission entry.");
+    const paged = pagedRows("claude", rows, redrawRules);
+    return rows.length ? h("div", {class: "stack-tight"}, h("ul", {class: "claude-rules"}, paged.shown), paged.pager) : h("p", {class: "muted"}, "No Claude permission entry.");
   }
 
   /**
@@ -162,7 +198,8 @@
       h("div", {class: "stack-tight"}, h("p", {class: "muted"}, "Claude Code's own permissions from ~/.claude/settings.json and each project's .claude/settings.json, as the host writer last read them; the hub never writes them."), claudeRules()));
     const operator = foldSection("operator", true, [h("strong", {}, "Operator"), counter(state.rules.length), h("span", {class: "muted"}, "signed")],
       h("div", {class: "stack-tight"}, h("p", {class: "muted"}, "Rules the hub applies by itself once your passkey signed them. Each counts how many of the last asks, reviews or decisions of its kind it would have granted."), ruleGroups()));
-    const section = h("section", {class: "card stack-tight hub-rule-list", "aria-label": "Hub rules"}, h("div", {class: "row"}, h("h3", {}, "Hub rules"), h("span", {class: "spacer"}), add), claude, operator);
+    const section = h("section", {class: "card stack-tight hub-rule-list", "aria-label": "Hub rules"}, h("div", {class: "row"}, h("h3", {}, "Hub rules"), h("span", {class: "spacer"}), add),
+      pagedBlocks("rules/signed", h("div", {class: "stack-tight"}), [operator, claude], [], {first: true}));
     fetchClaude(section);
     return section;
   }
@@ -196,16 +233,14 @@
    * @returns {Promise<boolean>} whether the hub stored the signed rule.
    */
   async function createRule(fields, enabled) {
-    const prepared = await sendJson("/api/rules/sign", fields);
-    if (!prepared.ok || !prepared.data) {
+    const signed = await signedRule("/api/rules/sign", fields, "Rule", fields, (prepared) => {
       toast("Rule not created", fail(prepared), false);
+      return true;
+    });
+    if (!signed) {
       return false;
     }
-    const signed = prepared.data.sign ? await assertion(prepared.data, "Rule") : null;
-    if (prepared.data.sign && !signed) {
-      return false;
-    }
-    const result = await sendJson("/api/rules", {rule: prepared.data.payload, assertion: signed, enabled});
+    const result = await sendJson("/api/rules", {...signed, enabled});
     toast(result.ok ? "Rule created" : "Rule not created", result.ok ? [] : fail(result), result.ok);
     return result.ok;
   }
@@ -273,9 +308,38 @@
     openSheet("New rule", ruleForm(), false);
   }
 
+  /**
+   * @param {string} label the section's name.
+   * @param {HTMLElement} body what the section holds.
+   * @returns {HTMLElement} the section as a card of its own leaf page.
+   */
+  const leafCard = (label, body) => h("section", {class: "card stack-tight", "aria-label": label}, h("h3", {}, label), body);
+
+  /**
+   * @returns {HTMLElement} the Controls screen with one builder per leaf of Nav.leaves("rules"); controlsPage() runs
+   * only the builder of the leaf it shows, so every Rules section (Hub rules, GitHub skip rules, undo and dialogs,
+   * Settings files, Never granted, Agent groups, Limits, Rule sets) is a leaf page of its own, and Machine steers the
+   * energy preference (313; band, cap and Jobs nachrangig moved to Controls › Queue by 334 decision 3).
+   */
   function rulesScreen() {
     const dom = firewallSections();
-    const below = [["settings", "Settings files", dom.settings], ["patterns", "Never granted", dom.patterns], ["groups", "Agent groups", dom.groups], ["sets", "Rule sets", dom.sets]];
-    const skips = foldSection("skips", true, [h("strong", {}, "GitHub skip rules")], githubSkipsSection());
-    return controlsPage({tools: [dom.tools], rules: [rulesList(), skips, ...below.map(([id, label, node]) => foldSection(id, false, [h("strong", {}, label)], node))], schedules: [schedulesPanel()], queue: [queuePanel()]}, dom.bar);
+    return controlsPage({
+      overview: () => [controlsOverview()],
+      tools: () => [dom.tools],
+      "rules/signed": () => [rulesList()],
+      "rules/skips": () => [leafCard("GitHub skip rules", githubSkipsSection())],
+      "rules/dialogs": () => [leafCard("Hub rules: undo, Claude dialogs, code review", hubRulesForm())],
+      "rules/settings": () => [dom.settings],
+      "rules/patterns": () => [dom.patterns],
+      "rules/groups": () => [dom.groups],
+      "rules/limits": () => [limitsLeaf()],
+      "rules/sets": () => [dom.sets],
+      "rules/routing": () => [routingPanel()],
+      schedules: () => [schedulesPanel()],
+      models: () => [modelsPanel()],
+      diffs: () => [diffsPanel()],
+      keys: () => [keysPanel()],
+      machine: () => [machineControls()],
+      strip: () => [stripControls()],
+    }, dom.bar);
   }

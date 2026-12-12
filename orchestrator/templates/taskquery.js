@@ -2,7 +2,8 @@ const TaskQuery = (() => {
   "use strict";
   const {searchTexts} = typeof Kanban === "object" ? Kanban : require("./kanban.js");
   const {fromHolds, FROM} = typeof GitHubInbox === "object" ? GitHubInbox : require("./github.js");
-  const KEYS = ["agent", "status", "kind", "repo", "source", "from", "branch", "task", "worker", "stale", "running", "title", "author", "label", "draft", "base", "checks", "age", "owner"];
+  const KEYS = ["agent", "status", "kind", "repo", "source", "from", "branch", "task", "worker", "stale", "running", "title", "author", "label", "draft", "base", "checks", "age", "owner", "waits"];
+  const WAITS_WORDS = ["operator"];
   const FLAGS = {true: true, yes: true, false: false, no: false};
   const FLAG_KEYS = ["stale", "running", "draft"];
   const CHECK_WORDS = {green: ["SUCCESS"], red: ["FAILURE", "ERROR"], running: ["PENDING", "EXPECTED"], none: [""]};
@@ -89,7 +90,8 @@ const TaskQuery = (() => {
       : FLAG_KEYS.includes(key) && values.some((value) => !Object.hasOwn(FLAGS, value.toLowerCase())) ? `${key}: true or false`
         : key === "from" && values.some((value) => !Object.hasOwn(FROM, value.toLowerCase())) ? `from: ${Object.keys(FROM).join(", ")}`
           : key === "checks" && values.some((value) => !Object.hasOwn(CHECK_WORDS, value.toLowerCase())) ? `checks: ${Object.keys(CHECK_WORDS).join(", ")}`
-            : key === "age" && values.some((value) => !AGE.test(value.toLowerCase())) ? "age: older or younger than, like >7d, <12h or >30m" : "");
+            : key === "waits" && values.some((value) => !WAITS_WORDS.includes(value.toLowerCase())) ? `waits: ${WAITS_WORDS.join(", ")}`
+              : key === "age" && values.some((value) => !AGE.test(value.toLowerCase())) ? "age: older or younger than, like >7d, <12h or >30m" : "");
     return {...base, kind: "field", key, values, known: known(key), error};
   }
 
@@ -176,12 +178,13 @@ const TaskQuery = (() => {
 
   /**
    * @param {Object} row a row of state.tasks.
-   * @returns {string} the agent the row counts for: its worker, and for a subagent worker the first non-subagent
-   * party of its roles holding R, then A (its parent session), "-" without one.
+   * @param {boolean} subagents whether the Subagents switch (262) is on, so a subagent counts for itself.
+   * @returns {string} the agent the row counts for: its worker, and for a subagent worker while the switch is off the
+   * first non-subagent party of its roles holding R, then A (its parent session), "-" without one.
    */
-  function ownerOf(row) {
+  function ownerOf(row, subagents = false) {
     const worker = String(row.worker || "-");
-    if (!worker.toLowerCase().startsWith(SUBAGENT)) {
+    if (subagents || !worker.toLowerCase().startsWith(SUBAGENT)) {
       return worker;
     }
     const roles = Object.entries(row.roles || {}).filter(([party]) => !party.toLowerCase().startsWith(SUBAGENT));
@@ -227,7 +230,9 @@ const TaskQuery = (() => {
    * @param {Object} row a row of state.tasks or a GitHubInbox.rowOf() row; author, label, draft, base, checks, age and
    * owner (the repo's owner, whole or a glob) hold for GitHub rows only.
    * @param {Object} context {me: the operator's party name, viewer: the operator's GitHub login ("" unknown), now:
-   * epoch seconds, stale(row), running(row)}.
+   * epoch seconds, stale(row), running(row), waits(row): whether an operator row waits as it or under it (234); a
+   * context without waits keeps no row under waits:, subagents: true while the Subagents switch (262) gives each
+   * subagent its own rows under agent:}.
    * @returns {boolean} whether the row holds the value under the key.
    */
   function holds(key, given, row, context) {
@@ -235,7 +240,7 @@ const TaskQuery = (() => {
     const queue = row.queue || {};
     const github = row.source === "github";
     const fields = {
-      agent: () => (value === ME ? nameHit(ownerOf(row), lower(context.me)) || Object.hasOwn(row.roles || {}, context.me) : nameHit(ownerOf(row), value)),
+      agent: () => (value === ME ? nameHit(ownerOf(row, context.subagents === true), lower(context.me)) || Object.hasOwn(row.roles || {}, context.me) : nameHit(ownerOf(row, context.subagents === true), value)),
       worker: () => nameHit(row.worker, value),
       status: () => (Object.hasOwn(STATUS_WORDS, value) ? STATUS_WORDS[value](row) : lower(row.status) === value),
       kind: () => lower(row.kind) === value,
@@ -254,6 +259,7 @@ const TaskQuery = (() => {
       title: () => within([row.title, queue.title, queue.cmd], value),
       stale: () => Boolean(context.stale(row)) === FLAGS[value],
       running: () => Boolean(context.running(row)) === FLAGS[value],
+      waits: () => WAITS_WORDS.includes(value) && typeof context.waits === "function" && context.waits(row) === true,
     };
     return Object.hasOwn(fields, key) ? fields[key]() : registry.has(key) && registry.get(key)(value, row, context) === true;
   }
@@ -315,15 +321,32 @@ const TaskQuery = (() => {
 
   /**
    * @param {string} text the search field.
+   * @param {string[]} keys known keys a view applies.
+   * @returns {Object[]} the positive top-level key:value tokens of those keys without an error, the ones such a view
+   * applies; none for a plain query.
+   */
+  function appliedOf(text, keys) {
+    return parse(text).plain ? [] : topLevel(text).filter((item) => item.kind === "field" && keys.includes(item.key) && !item.negate && !item.error);
+  }
+
+  /**
+   * @param {string} text the search field.
+   * @param {string[]} keys known keys a view applies.
+   * @returns {string} appliedOf() as a query with each token its own AND term, as in the field (128): agent:A agent:B
+   * wants both, agent:A,B either; "" without one.
+   */
+  function appliedQuery(text, keys) {
+    return appliedOf(text, keys).map((item) => item.raw).join(" ");
+  }
+
+  /**
+   * @param {string} text the search field.
    * @param {string} key a known key.
    * @returns {string[]} the values of its positive top-level key:value tokens, the ticks a menu shows; [] for a plain
    * query.
    */
   function valuesOf(text, key) {
-    if (parse(text).plain) {
-      return [];
-    }
-    return topLevel(text).filter((item) => item.kind === "field" && item.key === key && !item.negate && !item.error).flatMap((item) => item.values);
+    return appliedOf(text, [key]).flatMap((item) => item.values);
   }
 
   /**
@@ -380,13 +403,15 @@ const TaskQuery = (() => {
   /**
    * @param {Object[]} rows every row of state.tasks.
    * @param {string[]} live the names of the live sessions.
+   * @param {boolean} subagents whether the Subagents switch (262) is on.
    * @returns {Object[]} one {name, count} per live agent and per other owner of a row, by name: count the rows the
-   * agent owns per ownerOf(), so a subagent's rows count for its parent and no subagent gets its own entry.
+   * agent owns per ownerOf(); while the switch is off a subagent's rows count for its parent and no subagent gets its
+   * own entry (128), while it is on every subagent is its own entry with its own rows.
    */
-  function agentCounts(rows, live) {
-    const counts = new Map(live.filter((name) => !lower(name).startsWith(SUBAGENT)).map((name) => [name, 0]));
+  function agentCounts(rows, live, subagents = false) {
+    const counts = new Map(live.filter((name) => subagents || !lower(name).startsWith(SUBAGENT)).map((name) => [name, 0]));
     for (const row of rows) {
-      const owner = ownerOf(row);
+      const owner = ownerOf(row, subagents);
       if (owner !== "-") {
         counts.set(owner, (counts.get(owner) || 0) + 1);
       }
@@ -417,7 +442,7 @@ const TaskQuery = (() => {
 
   const dropped = (list, name) => list.filter((item) => item.name !== name);
 
-  return {KEYS, STATUS_WORDS, CHECK_WORDS, define, registered, tokens, parse, matches, ownerOf, topLevel, valuesOf, without, withValues, queryOf, hashWith, agentCounts, saved, renamed, dropped};
+  return {KEYS, STATUS_WORDS, CHECK_WORDS, WAITS_WORDS, define, registered, tokens, parse, matches, ownerOf, topLevel, appliedOf, appliedQuery, valuesOf, without, withValues, queryOf, hashWith, agentCounts, saved, renamed, dropped};
 })();
 if (typeof module === "object" && module.exports) {
   module.exports = TaskQuery;

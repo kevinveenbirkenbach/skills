@@ -12,7 +12,7 @@
     const items = changes.map(({task, argv}) => ({kind: "task", id: task, argv}));
     const tell = (attrs, text) => (outcome ? outcome.replaceChildren(h("p", {class: "muted", ...attrs}, text)) : null);
     tell({}, "Signing with the passkey …");
-    const signed = await proofFor(items, label);
+    const signed = await proofFor(items, label, undefined, changes.map(({task, argv}) => SignItems.items.task(task, argv)));
     if (signed === null) {
       tell({}, "Not signed: nothing was handed over.");
       return false;
@@ -96,7 +96,7 @@
   function taskJobs(row) {
     const jobs = state.jobs.filter((job) => job.kind === "task" && job.task === row.task).slice(-5).reverse();
     return jobs.length ? [h("h3", {}, "Signed changes", counter(jobs.length)), h("ul", {class: "mini"}, jobs.map((job) => h("li", {"data-job": job.status},
-      h("div", {class: "row"}, h("code", {}, revealed(job.command)), status(job.status)),
+      h("div", {class: "row"}, commandChip(job.command), status(job.status)),
       job.status === "refused" || job.status === "failed" ? h("pre", {class: "notes"}, job.output) : null)))] : null;
   }
 

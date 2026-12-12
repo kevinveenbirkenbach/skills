@@ -8,7 +8,7 @@
    */
   async function rejectSigned(messages) {
     const label = `${CLASSES[messages[0].class]} to ${messages.map((message) => (message.to === RejectSheet.EVERYONE ? "all" : message.to)).join(", ")}`;
-    const signed = await signedProof("/api/messages/sign", {messages}, label);
+    const signed = await signedProof("/api/messages/sign", {messages}, label, undefined, await messageItems(messages));
     if (!signed) {
       return false;
     }
@@ -56,19 +56,40 @@
   }
 
   /**
+   * @param {Array<Array<string>>} entries [id, label, hint] per mode, in the order the tabs stand.
+   * @param {string} first the id active first.
+   * @param {Function} paint runs on every switch.
+   * @returns {Object} {list, picked}: the quiet tab row, each tab's tooltip its hint and the active one marked by
+   * aria-selected, which the stylesheet underlines; picked() gives the active id.
+   */
+  function rejectTabs(entries, first, paint) {
+    let active = first;
+    const tabs = entries.map(([id, label, hint]) => h("button", {type: "button", role: "tab", class: "reject-tab", "data-mode": id, "aria-selected": String(id === first), title: hint, on: {click: () => {
+      active = id;
+      tabs.forEach((tab, index) => tab.setAttribute("aria-selected", String(entries[index][0] === id)));
+      paint();
+    }}}, label));
+    return {list: h("div", {class: "reject-tabs", role: "tablist", "aria-label": "Send as"}, tabs), picked: () => active};
+  }
+
+  /**
    * @param {Object} card the Match or GitHub card the sheet turns down.
-   * @param {Object} how {title, word, label, limit, field, confirm, prefill, note, bare, server, reject}: the sheet title,
-   * the confirm word, the field's name and length limit, the field's and the confirm button's own class ("" for none),
-   * the text the field opens with,
-   * the note on what the comment does and on the card without one, the hub's recent reasons the cloud joins in, and
-   * reject(comment), which acts on the card with the comment text or null for none and gives false, or a Promise of
-   * false, when nothing went out, so the message stays unsent.
-   * Opens the one reject sheet of Match and GitHub: Comment, Message or Both; a message shows the channel and the
-   * recipients, the card's agent ticked first.
+   * @param {Object} how {title, subject, word, label, limit, field, confirm, prefill, note, bare, server, reject}: the
+   * sheet title, [kind, text] for the grey line under it (absent for none), the confirm word, the field's name and
+   * length limit, the field's and the confirm button's own class ("" for none), the text the field opens with,
+   * the note on what the comment does and on the card without one, the hub's recent reasons the 🕘 list and the
+   * suggestions join in, and reject(comment, mode), which acts on the card with the comment text or null for none and
+   * gives false, or a Promise of false, when nothing went out, so the message stays unsent.
+   * Opens the one reject sheet of Match and GitHub, its field focused: quiet tabs above the field when the card offers
+   * more than one mode (📝 Note and 📨 Send for a command, Comment, Message and Both for a GitHub card, whose message
+   * shows the channel and the recipients), one grey line under it on what the active mode does, and a confirm button
+   * named after it; every other card only replies to its own agent, without tabs.
    */
   function rejectSheet(card, how) {
     const words = h("textarea", {class: `field match-feedback ${how.field}`.trim(), rows: 6, maxlength: how.limit, "aria-label": how.label, "data-skills": card.repo || "", "data-history": "comment"});
     words.value = how.prefill;
+    const hints = answerHintLine(words, how.server);
+    const subject = how.subject ? RejectSheet.subject(revealed(how.subject[0]), revealed(how.subject[1])) : null;
     const ticked = RejectSheet.preselected(card, HUMAN);
     const roster = RejectSheet.roster(card, rejectSources, HUMAN);
     const boxes = roster.map(([value]) => {
@@ -76,26 +97,32 @@
       box.checked = ticked.includes(value);
       return box;
     });
-    const modes = rejectRadios(`reject-mode-${card.id}`, RejectSheet.MODES, "comment", paint);
+    const offered = RejectSheet.modes(card, settings.feedback);
+    const modes = rejectTabs(RejectSheet.tabs(offered), offered[0][0], paint);
     const channels = rejectRadios(`reject-channel-${card.id}`, RejectSheet.CHANNELS.map(([id, hint]) => [id, CLASSES[id], hint]), "call", paint);
     const recipients = h("fieldset", {class: "deny-channels reject-recipients"}, h("legend", {}, "Recipients"),
       boxes.length ? boxes.map((box, index) => h("label", {class: "deny-channel"}, box, h("span", {}, h("strong", {}, revealed(roster[index][1]))))) : h("p", {class: "muted"}, "No agent known yet."));
     const message = h("div", {class: "reject-message"}, h("fieldset", {class: "deny-channels"}, h("legend", {}, "Channel"), channels.labels), recipients);
-    const note = h("p", {class: "muted"});
+    const note = h("p", {class: "muted reject-note"});
     const why = h("p", {class: "muted reject-why", "aria-live": "polite"});
-    const confirm = h("button", {type: "button", class: `btn danger match-feedback-reject ${how.confirm}`.trim(), ...named(how.word, `${how.word}: as the toggle says`), on: {click: send}}, icon("bi-x-lg"), how.word);
+    const wording = h("span", {class: "reject-word"}, how.word);
+    const confirm = h("button", {type: "button", class: `btn danger match-feedback-reject ${how.confirm}`.trim(), on: {click: send}}, icon("bi-x-lg"), wording);
     words.addEventListener("input", paint);
 
     function pick() {
       const checked = (inputs) => inputs.find((input) => input.checked).value;
-      return {mode: checked(modes.inputs), channel: checked(channels.inputs), recipients: boxes.filter((box) => box.checked).map((box) => box.value), text: mentionWire(words).trim(), title: card.title};
+      return {mode: modes.picked(), channel: checked(channels.inputs), recipients: boxes.filter((box) => box.checked).map((box) => box.value), text: mentionWire(words).trim(), title: card.title};
     }
 
     function paint() {
       const picked = pick();
+      const word = RejectSheet.confirmWord(how.word, picked.mode);
       message.hidden = !RejectSheet.messaging(picked.mode);
       recipients.hidden = !RejectSheet.DIRECT.has(picked.channel);
-      note.textContent = [RejectSheet.commenting(picked.mode) ? how.note : how.bare, RejectSheet.messaging(picked.mode) ? REJECT_SENDS : ""].filter(Boolean).join(" ");
+      note.textContent = [RejectSheet.told(picked.mode, how.note, how.bare), RejectSheet.messaging(picked.mode) ? REJECT_SENDS : ""].filter(Boolean).join(" ");
+      wording.textContent = word;
+      confirm.setAttribute("aria-label", word);
+      confirm.title = `${word}: as the grey line says`;
       why.textContent = RejectSheet.problem(picked);
       why.hidden = !why.textContent;
       confirm.disabled = Boolean(why.textContent);
@@ -110,14 +137,15 @@
       const plan = RejectSheet.request(picked);
       closeSheet();
       answerKeep("comment", answerBeyond(how.prefill, picked.text));
-      const done = how.reject(plan.comment);
+      const done = how.reject(plan.comment, picked.mode);
       if (plan.messages.length) {
         Promise.resolve(done).then((sent) => sent !== false && rejectMessages(plan.messages));
       }
     }
 
     paint();
-    openSheet(how.title, [note, h("fieldset", {class: "deny-channels reject-modes"}, h("legend", {}, "Send as"), modes.labels), message, answerCloud(words, how.server), words, why,
+    const head = subject ? h("p", {class: "muted reject-subject", title: subject.whole}, subject.line) : null;
+    openSheet(how.title, [head, offered.length > 1 ? modes.list : null, words, hints, note, message, why,
       h("div", {class: "actions"}, h("span", {class: "spacer"}), btn("Cancel", "btn ghost", closeSheet), confirm)], false);
     words.focus();
   }

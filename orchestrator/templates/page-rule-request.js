@@ -3,7 +3,7 @@
   function ruleRequestBody(item) {
     const rule = item.rule;
     const dry = item.dry_run;
-    const pairs = [["Kind", RULE_KINDS[rule.kind]], rule.kind === "ask" ? ["Tool (glob)", rule.tool] : null, ["Pattern (glob)", rule.pattern], rule.kind === "decision" ? null : ["Directory (glob)", rule.scope], ["Expires on", absolute.format(stampOf(rule.expires))]];
+    const pairs = [["Kind", RULE_KINDS[rule.kind]], rule.kind === "ask" ? ["Tool (glob)", rule.tool] : null, ["Pattern (glob)", rule.pattern], rule.kind === "decision" ? null : ["Scope", rule.scope], rule.kind === "decision" ? null : ["Where", rule.where], ["Applies to", targetLabel(rule.agents)], ["Expires on", rule.expires >= NEVER_FROM ? "never" : absolute.format(stampOf(rule.expires))]];
     return h("div", {class: "rule-request"},
       item.detail ? h("p", {class: "text"}, revealed(item.detail)) : null,
       meta(pairs.filter(Boolean)),
@@ -16,16 +16,9 @@
    * @param {string} label the toast and passkey prompt label.
    * @returns {Promise<Object|null>} the accept body with the rule and its passkey assertion, null when the server refused or the operator cancelled.
    */
-  async function signRule(item, label) {
-    const prepared = await sendJson(`/api/rule-requests/${encodeURIComponent(item.id)}/sign`, {});
-    if (!prepared.ok || !prepared.data) {
-      if (!closeGone(prepared, [keyOf(item)], label)) {
-        toast(`${label}: not possible`, fail(prepared), false);
-      }
-      return null;
-    }
-    const signed = await assertion(prepared.data, label);
-    return signed ? {rule: prepared.data.payload, assertion: signed} : null;
+  function signRule(item, label) {
+    const shown = {kind: item.rule.kind, tool: item.rule.tool, pattern: item.rule.pattern, scope: item.rule.scope, expires: item.rule.expires};
+    return signedRule(`/api/rule-requests/${encodeURIComponent(item.id)}/sign`, shown, label, shown, (prepared) => closeGone(prepared, [keyOf(item)], label));
   }
 
   /**

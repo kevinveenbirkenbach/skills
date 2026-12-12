@@ -31,6 +31,19 @@ const Voice = (() => {
     return next.slice(0, limit);
   }
 
+  /**
+   * @param {Array<object>} pending the speech or bubble queue; an item dates by its row's ts, else its own ts.
+   * @param {number} now the time now, epoch seconds.
+   * @param {number} forget the age in seconds past which an item leaves the queue unspoken and unshown.
+   * @returns {Array<object>} pending without the items sent more than forget seconds before now; an undated item stays.
+   */
+  function fresh(pending, now, forget) {
+    return pending.filter((item) => {
+      const ts = item.row ? item.row.ts : item.ts;
+      return typeof ts !== "number" || ts >= now - forget;
+    });
+  }
+
   function frames(duration, rate, seconds) {
     return Math.max(Math.min(Math.ceil(duration * rate), rate * seconds), 0);
   }
@@ -61,25 +74,22 @@ const Voice = (() => {
   }
 
   /**
-   * @param {string} value the text of the field.
-   * @param {number} start the start of its selection.
-   * @param {number} end the end of its selection.
+   * @param {string} value the text of the field; its cursor and selection play no part.
    * @param {string} text the transcript.
-   * @returns {value: string, caret: number} value with the trimmed transcript in place of the selection, one space on each side where a neighbour is no whitespace, and the caret right after the transcript.
+   * @param {boolean} multiline whether the field holds several lines, so that a line break at its end starts the transcript's line.
+   * @returns {string} value with the trimmed transcript at its end: alone in an empty field, right after a trailing space
+   * or, in a multi-line field, a trailing line break, else after one space; value itself for an empty transcript.
    */
-  function spliced(value, start, end, text) {
+  function appended(value, text, multiline) {
     const words = String(text).trim();
     if (!words) {
-      return {value, caret: end};
+      return value;
     }
-    const before = value.slice(0, start);
-    const after = value.slice(end);
-    const lead = before && !/\s$/.test(before) ? " " : "";
-    const tail = after && !/^\s/.test(after) ? " " : "";
-    return {value: `${before}${lead}${words}${tail}${after}`, caret: before.length + lead.length + words.length};
+    const joined = !value || /[ \t]$/.test(value) || (multiline && value.endsWith("\n"));
+    return `${value}${joined ? "" : " "}${words}`;
   }
 
-  return {FIELDS, toneOf, loudness, beep, rank, enqueue, frames, wav, spliced};
+  return {FIELDS, toneOf, loudness, beep, rank, enqueue, fresh, frames, wav, appended};
 })();
 if (typeof module === "object" && module.exports) {
   module.exports = Voice;

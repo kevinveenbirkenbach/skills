@@ -1,6 +1,6 @@
   const keyLead = {chord: "", at: 0};
   const KEY_LEAD_MS = 1500;
-  const HEADER_KEYS = [["palette-open", "palette"], ["settings-open", "settings"], ["bubbles-toggle", "bubbles"], ["radio-open", "radio"]];
+  const HEADER_KEYS = [["palette-open", "palette"], ["settings-open", "settings"], ["bubbles-toggle", "bubbles"], ["tab-radio", "radio"]];
 
   /**
    * @param {HTMLElement} list the sheet's list.
@@ -38,7 +38,8 @@
   function keyHeader() {
     for (const [id, key] of HEADER_KEYS) {
       const button = document.getElementById(id);
-      button.title = Shortcuts.hint(key, button.title);
+      button.dataset.hint = button.dataset.hint || button.title;
+      button.title = Shortcuts.hint(key, button.dataset.hint);
     }
   }
 
@@ -52,6 +53,7 @@
       return;
     }
     ui.cursor = Math.min(Math.max(ui.cursor + delta, 0), items.length - 1);
+    markCursor(items[ui.cursor]);
     drawInbox();
     const current = inboxDom && inboxDom.querySelector(`.item[data-index="${ui.cursor}"]`);
     if (current) {
@@ -62,10 +64,22 @@
   const menuOpen = () => [...document.querySelectorAll(MENUS)].some((menu) => menu.open || (menu.classList.contains("ctx-menu") && !menu.hidden));
 
   /**
+   * @returns {Element|null} the open menu that holds the innermost open menu, such as the Device menu around an open
+   * station popover, so one Esc closes only the inner layer; null while no open menu sits inside another.
+   */
+  function innerMenuHost() {
+    const open = [...document.querySelectorAll(MENUS)].filter((menu) => menu.open);
+    const inner = open.find((menu) => !open.some((other) => other !== menu && menu.contains(other)));
+    const host = inner && inner.parentElement ? inner.parentElement.closest(MENUS) : null;
+    return host && host.open ? host : null;
+  }
+
+  /**
    * @param {EventTarget} target where the Esc was pressed: one Esc closes one layer, the list of a field first (skills,
    * agents, tasks or sent messages), so an open menu or context menu
-   * closes alone, then the newest notice of the #toasts stack, and Match focus mode quits only on an Esc with nothing else open, never while a text field such as
-   * its comment field has the focus.
+   * closes alone, then the open Data row drawer (302), then Match focus mode quits before any notice (321: Esc returns to card mode), then the newest
+   * notice of the #toasts stack, then a Match card turns from its live log to its front (280); focus mode never quits
+   * while a text field such as its comment field has the focus.
    */
   function closeTop(target) {
     if (slashOpen()) {
@@ -79,14 +93,16 @@
     } else if (popupDialog().open) {
       closePopup();
     } else if (menuOpen()) {
-      closeMenus();
-    } else if (!noticeShut() && !textTarget(target)) {
-      matchFocusQuit();
+      closeMenus(innerMenuHost());
+    } else if (dataDrawerOpen()) {
+      closeDataDrawer();
+    } else if ((textTarget(target) || !matchFocusQuit()) && !noticeShut() && !textTarget(target)) {
+      flipBack();
     }
   }
 
   const textTarget = (target) => target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
-  const inboxCurrent = () => (ui.screen === "inbox" ? listedInbox()[ui.cursor] : null);
+  const inboxCurrent = () => (ui.screen === "inbox" ? inboxDrawn[ui.cursor] : null);
   const SHORTCUT_RUNS = {
     palette: () => (document.getElementById("palette").hidden ? openPalette() : closePalette()),
     help: () => helpSheet(),
@@ -96,14 +112,17 @@
     feedback: () => feedbackKey(),
     settings: () => settingsSheet(),
     bubbles: () => toggleBubbles(),
-    radio: () => document.getElementById("radio-open").click(),
+    radio: () => openRadio(),
+    "radio-mute": () => toggleMute(),
     "stream-search": () => window.setTimeout(() => stream.dom && stream.dom.search.focus(), 0),
     "inbox-next": () => moveCursor(1),
     "inbox-previous": () => moveCursor(-1),
     "inbox-select": () => toggle(inboxCurrent()),
     "inbox-grant": () => {
       const current = inboxCurrent();
-      if (current && !current.held && !dialogLapsed(current)) {
+      if (current && !cursorHeld(current)) {
+        toast("Not granted: the row under the cursor changed", ["Move the cursor onto it again, then grant."], false);
+      } else if (current && !current.held && !dialogLapsed(current)) {
         approveOne(current);
       }
     },
@@ -119,13 +138,18 @@
 
   /**
    * @param {string} id a Shortcuts.TABLE entry of kind "press".
-   * @returns {boolean} whether a control of the page carries it (keyAttrs) outside a hidden part and enabled: a text
-   * field gets the focus, any other control a click; false leaves the key alone.
+   * @returns {boolean} whether a control of the page, of its toolbar in the bottom bar (219) or of its hidden eye in
+   * the header (221) carries it (keyAttrs) outside a hidden part and enabled: a text field gets the focus, any other
+   * control a click; false leaves the key alone.
    */
   function pressKey(id) {
-    const node = [...document.querySelectorAll(`#main [data-shortcut="${id}"]`)].find((found) => !found.disabled && !found.closest("[hidden]"));
+    const node = [...document.querySelectorAll(`#main [data-shortcut="${id}"], #page-tools [data-shortcut="${id}"], #page-hidden [data-shortcut="${id}"], #dock-filter [data-shortcut="${id}"]`)].find((found) => !found.disabled && !found.closest("[hidden]"));
     if (!node) {
       return false;
+    }
+    const folded = node.closest("details.tool-more:not([open])");
+    if (folded && node.matches(`${KEY_FIELDS}, summary`)) {
+      folded.open = true;
     }
     if (node.matches(KEY_FIELDS)) {
       window.setTimeout(() => node.focus(), 0);
@@ -144,23 +168,28 @@
 
   /**
    * @param {object} entry a Shortcuts.TABLE entry the key found on this page.
-   * @param {KeyboardEvent} event the keydown.
-   * @returns {boolean} whether it acted, so the key's default is prevented: a go entry opens its page, a Match entry
-   * goes to matchKey() while the focus is on the page or the Match stack, a Resources step to resourceStepKey(), a press
-   * entry to pressKey(), a view entry to the next view of its screen, a tab entry to controlsStep(), a range entry to
-   * stepRange(), anything else to its
-   * SHORTCUT_RUNS run, which returns false when it left the key alone.
+   * @param {KeyboardEvent} event the keydown, or the stand-in of a gamepad press (requirement 254).
+   * @param {string} chord the binding that found the entry: a chord, a sequence or a pad button.
+   * @returns {boolean} whether it acted, so the key's default is prevented: a go entry opens its page, a route entry
+   * (a sub-view of requirement 253) its hash, a Match entry goes to matchKey() while the focus is on the page or the
+   * Match stack, a Resources step to resourceStepKey(), a press entry to pressKey(), a view entry to the next view of
+   * its screen, a tab entry to controlsStep(), a range entry to stepRange(), anything else to its SHORTCUT_RUNS run,
+   * which returns false when it left the key alone.
    */
-  function runShortcut(entry, event) {
+  function runShortcut(entry, event, chord) {
     if (entry.go) {
       go(entry.go[0], entry.go[1]);
       return true;
     }
+    if (entry.route) {
+      window.location.hash = entry.route;
+      return true;
+    }
     if (entry.page === "match") {
       const target = event.target;
-      return (target === document.body || (target instanceof Element && Boolean(target.closest(".match-stack")))) && matchKey(event.key, event.shiftKey);
+      return (target === document.body || (target instanceof Element && Boolean(target.closest(".match-stack")))) && matchKey(chord, false, Boolean(event.repeat));
     }
-    const kinds = {step: () => resourceStepKey(event.key), press: () => pressKey(entry.id), view: () => nextView(entry.view), tab: () => controlsStep(entry.move), range: () => stepRange(entry.move)};
+    const kinds = {step: () => resourceStepKey(chord), press: () => pressKey(entry.id), view: () => nextView(entry.view), tab: () => controlsStep(entry.move), range: () => stepRange(entry.move)};
     if (Object.hasOwn(kinds, entry.kind)) {
       return kinds[entry.kind]();
     }
@@ -178,25 +207,49 @@
       return;
     }
     const chord = Shortcuts.chordOf(event);
-    if (!chord) {
-      return;
+    if (chord) {
+      pressChord(chord, event);
     }
+  }
+
+  /**
+   * @returns {string} the scope of the shown page and view (Shortcuts.scopeOf()), such as queue on Tasks › Queue, so a
+   * view's keys never reach a sibling view of the same screen.
+   */
+  const keyScope = () => Shortcuts.scopeOf(ui.screen, ui.views[ui.screen]);
+
+  /**
+   * @param {string} key a chord or a sequence.
+   * @returns {object|null} the entry it runs here: the view's or page's own, then the general one, then on a page other
+   * than Match that shows a Match deck (the Home Match tile) the Match entry.
+   */
+  function shortcutHere(key) {
+    return Shortcuts.find(keyScope(), key) || (ui.screen !== "match" && matchShown() ? Shortcuts.find("match", key) : null);
+  }
+
+  /**
+   * @param {string} chord a chord of chordOf() or a pad button a gamepad press brings (requirement 254), which acts
+   * like a fresh key press.
+   * @param {object} event the keydown, or its stand-in for the pad: key, target and preventDefault.
+   */
+  function pressChord(chord, event) {
     const lead = keyLead.chord && Date.now() - keyLead.at < KEY_LEAD_MS ? keyLead.chord : "";
     keyLead.chord = "";
-    const entry = Shortcuts.find(ui.screen, lead ? `${lead} ${chord}` : chord);
+    const key = lead ? `${lead} ${chord}` : chord;
+    const entry = shortcutHere(key);
     if (entry && entry.field) {
-      runShortcut(entry, event);
+      runShortcut(entry, event, key);
       return;
     }
     if (textTarget(event.target) || (overlayOpen() && !(entry && entry.over))) {
       return;
     }
-    if (!lead && Shortcuts.leads(ui.screen, chord)) {
+    if (!lead && Shortcuts.leads(keyScope(), chord)) {
       event.preventDefault();
       Object.assign(keyLead, {chord, at: Date.now()});
       return;
     }
-    if (entry && runShortcut(entry, event)) {
+    if (entry && runShortcut(entry, event, key)) {
       event.preventDefault();
     }
   }

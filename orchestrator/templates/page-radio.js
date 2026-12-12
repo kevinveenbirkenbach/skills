@@ -108,6 +108,10 @@
       }
       return;
     }
+    if (url !== radio.url) {
+      radio.rejoins = [];
+      radio.rejoining = false;
+    }
     radio.url = url;
     radio.waiting = false;
     radioStatus(url ? "loading" : "", url ? "connecting" : "", url ? "Connecting to the station …" : "");
@@ -122,6 +126,7 @@
       radio.element.src = url;
       radio.element.play().then(() => {
         radio.playing = true;
+        radio.rejoining = false;
         radio.told = null;
         radioStatus("playing", "playing", `playing since ${clock.format(new Date())}`);
         tuneMusic(FADE / 1000);
@@ -158,9 +163,23 @@
         return;
       }
       const failure = element.error;
+      const live = radio.playing || radio.rejoining;
+      const url = radio.url;
       radio.playing = false;
       radio.waiting = true;
       tuneMusic(FADE / 1000);
+      const next = live ? Ambience.rejoin(radio.rejoins, Date.now(), failure ? failure.code : 0) : null;
+      if (next) {
+        radio.rejoins = next.tries;
+        radio.rejoining = true;
+        radioStatus("loading", "reconnecting", "The stream broke off: reconnecting …");
+        window.setTimeout(() => {
+          if (radio.url === url && radio.waiting) {
+            syncRadio();
+          }
+        }, next.delay);
+        return;
+      }
       const reason = failure ? MEDIA_ERRORS[failure.code] || `Error ${failure.code}` : "unknown error";
       radioTrouble("error", "Error", `The station does not play: ${reason}${failure && failure.message ? ` (${failure.message})` : ""}.`, "media");
     });

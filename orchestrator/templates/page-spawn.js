@@ -118,5 +118,23 @@
     fadeSwap(spawn.dom.list, [
       h("div", {class: "inbox-head"}, h("h2", {class: "group-title"}, "Spawn tree", counter(all.length)), h("span", {class: "muted"}, `${running} running · ${all.length - running} finished · Operator → Chair → Sessions → Subagents`)),
       agentAncestry(root),
-      h("ul", {class: "spawn-tree root"}, spawnItem(root))]);
+      ...spawnPage(root)]);
+  }
+
+  /**
+   * @param {Object} root spawnTree().
+   * @returns {Array} the shown page of the tree in its walk order, an entry whose parent is on another page as a root
+   * of its own, the entries of the other pages the same way in a hidden list, so the leaf still holds every entry as
+   * pagedBlocks() keep does, and the ◀ n/m ▶ pager while the tree takes more than one page.
+   */
+  function spawnPage(root) {
+    const flat = spawnFlat(root);
+    const {shown, pager} = pagedRows("agents/tree", flat, drawSpawn);
+    const forest = (rows) => {
+      const kept = new Set(rows.map(({entry}) => entry));
+      const pruned = (entry) => ({...entry, children: entry.children.filter((child) => kept.has(child)).map(pruned)});
+      return rows.filter(({parent}) => !kept.has(parent)).map(({entry}) => spawnItem(pruned(entry)));
+    };
+    const rest = flat.filter((row) => !shown.includes(row));
+    return [h("ul", {class: "spawn-tree root"}, forest(shown)), rest.length ? h("ul", {class: "spawn-tree spawn-rest", hidden: true}, forest(rest)) : null, pager];
   }

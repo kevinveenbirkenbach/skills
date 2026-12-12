@@ -1,0 +1,15 @@
+.keymap-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.keymap-note { min-height: 1.5em; color: var(--muted); }
+.keymap-note[data-refused="true"] { color: var(--bad); }
+.keymap-hint { margin: 0; }
+.keymap-actions { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.keymap-action { display: grid; grid-template-columns: minmax(12rem, 2fr) minmax(8rem, 3fr) auto auto; align-items: center; gap: var(--sp-2); padding: 4px 0; border-bottom: 1px solid var(--line); }
+.keymap-action[data-changed="true"] .keymap-label { font-weight: 650; }
+.keymap-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.keymap-chip { display: inline-flex; align-items: center; gap: 2px; }
+.keymap-chip kbd { padding: 0 6px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--sunken); color: var(--muted); font-family: var(--mono); font-size: var(--fs-xs); white-space: nowrap; }
+.keymap-add[aria-pressed="true"] { outline: 2px solid var(--accent); }
+@media (max-width: 640px) {
+  .keymap-action { grid-template-columns: 1fr auto auto; }
+  .keymap-chips { grid-column: 1 / -1; }
+}

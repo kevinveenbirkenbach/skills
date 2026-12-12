@@ -42,8 +42,10 @@
     return text.split("\n").map((part) => part.trim()).find(Boolean) || "";
   }
 
+  const principalMark = (row) => (row.principal ? h("span", {class: "radio-principal", role: "img", ...named("External principal", "External principal: an agent outside this host sent this under the radio name the operator signed for it")}, icon("bi-globe2")) : null);
+
   function logLine(row) {
-    const message = row.sent ? row : RadioSet.ledgerOf(row, state.messages);
+    const message = row.sent ? row : RadioSet.ledgerOf(row, state.messages, HUMAN);
     const sent = Boolean(message);
     const [name, label] = sent ? ["bi-arrow-up-right", "Sent"] : ["bi-arrow-down-left", "Received"];
     const first = firstLine(row.text);
@@ -53,6 +55,7 @@
         when(row.ts),
         h("span", {class: "radio-dir", role: "img", ...named(label)}, icon(name)),
         klass(row.class),
+        principalMark(row),
         h("span", {class: "radio-route"}, `${row.from} → ${targetsOf(row)}`),
         h("span", {class: "radio-line"}, first)),
       foldedReaders(row));
@@ -93,7 +96,7 @@
    */
   function senderFace(key, name) {
     const quiet = !agentOn(key, "sound") && !agentOn(key, "aloud");
-    return h("button", {type: "button", class: "radio-sender", "data-quiet": String(quiet), ...named(`Open ${name}`, `Open ${name}${quiet ? ": its sound and read aloud are off" : ""}; its own switches sit in the agent card`), on: {click: openFrom(key)}}, face(key, false));
+    return h("button", {type: "button", class: "radio-sender", "data-quiet": String(quiet), ...named(`Open ${name}`, `Open ${name}${quiet ? ": its sound and read aloud are off" : ""}; its own switches sit in the agent card`), on: {click: openFrom(key)}}, ringedFace(key, false));
   }
 
   function patchList(list, lines) {
@@ -164,18 +167,18 @@
   function replyTarget(list) {
     const home = list ? list.closest(".radio-home") : null;
     if (!home) {
-      return spotDom.speak;
+      return radioTabParts().speak;
     }
     const homes = liveParts("speaks").filter((part) => part.root.closest(".radio-home"));
-    return homes.find((part) => home.contains(part.root)) || homes.find((part) => part.root.closest(".radio-home-radio-speak")) || homes[0] || spotDom.speak;
+    return homes.find((part) => home.contains(part.root)) || homes.find((part) => part.root.closest(".radio-home-radio-speak")) || homes[0] || radioTabParts().speak;
   }
 
   function replyTo(row, list) {
     const who = row.from === HUMAN && row.to.length ? row.to[0] : row.from;
     const part = replyTarget(list);
     closePopup();
-    if (part === spotDom.speak) {
-      openSpot(true);
+    if (part === radioTabParts().speak) {
+      openRadio();
     }
     part.channel.value = "post";
     part.channel.dispatchEvent(new Event("change", {bubbles: true}));
@@ -187,26 +190,46 @@
   }
 
   /**
+   * @param {string} who the agent picked in handMenu() (171).
+   * @param {string} text the call's words; the operator still sends and signs it.
+   */
+  function handTo(who, text) {
+    const part = radioTabParts().speak;
+    closePopup();
+    openRadio();
+    part.channel.value = "call";
+    part.channel.dispatchEvent(new Event("change", {bubbles: true}));
+    if (![...part.recipient.options].some((option) => option.value === who)) {
+      part.recipient.append(h("option", {value: who}, who));
+    }
+    part.recipient.value = who;
+    part.text.value = text;
+    part.text.dispatchEvent(new Event("input", {bubbles: true}));
+    part.text.focus();
+  }
+
+  /**
    * @param {Object} entry {text, channel, to} of a message the operator sent.
    * @param {Element} node the row it was picked on, in Stream or a Radio log; its composer is the one replyTo() takes.
    */
   function useAgain(entry, node) {
     const part = replyTarget(node);
     closePopup();
-    if (part === spotDom.speak) {
-      openSpot(true);
+    if (part === radioTabParts().speak) {
+      openRadio();
     }
     composerRecall(part, entry);
   }
 
   function openRadioRow(row, li) {
-    const message = row.sent ? row : RadioSet.ledgerOf(row, state.messages);
+    const message = row.sent ? row : RadioSet.ledgerOf(row, state.messages, HUMAN);
     const {shown, hidden} = Receipts.strip(row);
     const readers = [...shown, ...hidden];
     const list = li.closest("ul");
     const anchor = () => (list ? [...list.querySelectorAll(".radio-row")].find((item) => item.dataset.key === row.key) || null : null);
     openPopup(`Radio message from ${row.from}`, [
       popupHead(klass(row.class), `${row.from} → ${targetsOf(row)}`),
+      principalMark(row),
       meta([["Sender", row.from], ["Recipient", targetsOf(row)], ["Class", CLASSES[row.class] || row.class], ["Time", absolute.format(stampOf(row.ts))]]),
       h("pre", {class: "radio-full"}, mentionNodes(row.text, message ? message.text : "")),
       voiceReplay(message ? message.voice : null),
@@ -220,7 +243,7 @@
 
   function drawLog() {
     const entry = radioSet.log;
-    const sig = JSON.stringify([state.radio.length, state.radio.length ? state.radio[state.radio.length - 1].ts : 0, state.messages.length, Receipts.signature(state.radio), Receipts.signature(state.messages), entry, settings.agents, Math.floor(Date.now() / 60000)]);
+    const sig = JSON.stringify([state.radio.length, state.radio.length ? state.radio[state.radio.length - 1].ts : 0, state.messages.length, Receipts.signature(state.radio), Receipts.signature(state.messages), entry, settings.agents, Math.floor(Date.now() / 60000), lifeSig()]);
     for (const dom of liveParts("logs")) {
       if (sig !== dom.sig) {
         dom.sig = sig;
@@ -245,8 +268,8 @@
     if (document.activeElement !== dom.search && dom.search.value !== entry.q) {
       dom.search.value = entry.q;
     }
-    const rows = RadioSet.logRows(state.radio, entry, HUMAN, state.messages);
-    patchList(dom.list, rows.length ? rows.map(logLine) : [h("li", {class: "muted"}, state.radio.length ? "No radio row matches the tab, the chips and the search." : "No radio in the chosen time range yet.")]);
+    const rows = RadioSet.logRows(state.radio.filter((row) => agentRowShown(row.source)), entry, HUMAN, state.messages);
+    patchList(dom.list, [...(rows.length ? rows.map(logLine) : [h("li", {class: "muted"}, state.radio.length ? "No radio row matches the tab, the chips and the search." : "No radio in the chosen time range yet.")])]);
   }
 
   function historyCard() {
