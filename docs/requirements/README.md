@@ -163,3 +163,5 @@ skill defines the format.
 - [157 - Runner Survives a Hub Install](157-runner-survives-hub-install.md)
 - [158 - Full Text Tooltip](158-full-text-tooltip.md)
 - [159 - Review Tiers and Configurable Models](159-review-tiers-and-models.md)
+- [339 - Portable Skills as a claude.ai Plugin](339-portable-skills-plugin.md)
+- [340 - Cloud Lane for Delegated Tasks](340-cloud-lane.md)
