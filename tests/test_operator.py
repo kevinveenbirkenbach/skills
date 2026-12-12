@@ -11,6 +11,7 @@ import select
 import shutil
 import signal
 import socket
+import string
 import subprocess
 import sys
 import tempfile
@@ -19,6 +20,9 @@ import threading
 import time
 import unittest
 from pathlib import Path
+
+from radio_support import unframed
+from stubs import stub
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 OPERATOR = REPO_ROOT / "skills" / "kvb-org-operator" / "scripts" / "operator.py"
@@ -37,6 +41,7 @@ IDENTITY = {
     "GIT_COMMITTER_EMAIL": "test@example.org",
     "GIT_CONFIG_NOSYSTEM": "1",
 }
+LONG_CALLS = {outcome: {"channel": "call", "content": "full"} for outcome in ("success", "failure", "cancel")}
 
 
 class TestOperator(unittest.TestCase):
@@ -53,12 +58,18 @@ class TestOperator(unittest.TestCase):
         sessions = self.home / ".claude" / "sessions"
         sessions.mkdir(parents=True)
         (sessions / "s1.json").write_text(json.dumps({"sessionId": "s1", "name": "One"}), encoding="utf-8")
+        self._feedback_settings(LONG_CALLS)
         self.env = {
             "PATH": f"{self.bin}:/usr/bin:/bin",
             "HOME": str(self.home),
             "AGENTS_COUNCIL_ROOT": str(self.root),
             "CLAUDE_CODE_SESSION_ID": "s1",
         }
+
+    def _feedback_settings(self, chosen: dict) -> None:
+        path = self.root / "feedback.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(chosen), encoding="utf-8")
 
     def _run(self, *args: str, script: Path = OPERATOR) -> subprocess.CompletedProcess:
         return subprocess.run(
@@ -94,7 +105,7 @@ class TestOperator(unittest.TestCase):
     def _add(self, slug: str, workdir: Path, command: str, reason: str, check: str) -> None:
         self.assertEqual(
             self._out("add", slug, "--dir", str(workdir), "--command", command, "--reason", reason,
-                      "--check", check, *(("--option", "Yes=go ahead", "--option", "No=leave it") if check == "decision" else ())),
+                      "--check", check, *(("--option", "Yes=go ahead", "--option", "No=leave it") if check == "decision" else ("--kind", "operator"))),
             [f"added operator/{slug}"],
         )
 
@@ -240,8 +251,7 @@ class TestOperator(unittest.TestCase):
 
     def test_checks_close_rows_once_their_condition_holds(self):
         for name in ("pipx", "git-sign-push"):
-            (self.bin / name).write_text("#!/bin/sh\n", encoding="utf-8")
-            (self.bin / name).chmod(0o755)
+            stub("exit/0.sh", self.bin / name)
         repo = self._repo("repo", upstream=True)
         src, dst = self.base / "src", self.base / "dst"
         (src / "sub").mkdir(parents=True)
@@ -298,9 +308,7 @@ class TestOperator(unittest.TestCase):
              "operator/zeta", "operator/alpha"],
         )
         (dst / "a.txt").write_text("alpha", encoding="utf-8")
-        tool = self.bin / "kvb-fake-tool"
-        tool.write_text("#!/bin/sh\n", encoding="utf-8")
-        tool.chmod(0o755)
+        stub("exit/0.sh", self.bin / "kvb-fake-tool")
         self.assertEqual(
             self._open(), ["operator/commit-row", "operator/absent-row", "operator/zeta", "operator/alpha"]
         )
@@ -367,6 +375,23 @@ class TestOperator(unittest.TestCase):
             [HEADER, "|---|---|---|---|---|", "| 1 | - | sudo reboot | - | manual |"],
         )
 
+    def test_a_prompting_command_or_cli_marks_the_row_terminal_and_a_plain_one_or_a_decision_does_not(self):
+        for slug, command in (("sudo", "sudo systemctl daemon-reload"), ("gpg", "gpg --sign x"), ("become", "ansible-playbook -K site.yml"), ("plain", "make install")):
+            self._add(slug, self.base, command, "r", "manual")
+        self.assertEqual(self._out("add", "script", "--dir", str(self.base), "--command", "bash /opt/x/run.sh", "--reason", "r", "--check", "manual", "--cli"), ["added operator/script"])
+        self._add("ask", self.base, "Edit pcs.yml: sudo first", "r", "decision")
+        marked = {task: row.get("terminal", False) for task, row in self._register().items()}
+        self.assertEqual(marked, {"operator/sudo": True, "operator/gpg": True, "operator/become": True, "operator/plain": False, "operator/script": True, "operator/ask": False})
+        self._add("script", self.base, "bash /opt/x/run.sh", "r", "manual")
+        self.assertNotIn("terminal", self._register()["operator/script"])
+
+    def test_a_cli_only_reason_marks_the_row_terminal_even_when_its_script_hides_the_prompt(self):
+        self._add("hidden", self.base, "bash /opt/x/tune_disks.sh 8192", "CLI ONLY, sudo password inside the script", "manual")
+        self._add("said", self.base, "bash /opt/x/run.sh", "runs it; not CLI ONLY", "manual")
+        self._add("choice", self.base, "Pick one", "CLI ONLY wording in a decision", "decision")
+        marked = {task: row.get("terminal", False) for task, row in self._register().items()}
+        self.assertEqual(marked, {"operator/hidden": True, "operator/said": False, "operator/choice": False})
+
     def test_add_refuses_a_command_no_shell_can_run_unless_it_is_a_decision(self):
         for command in ("Edit pcs.yml: add the group", "/kvb-skill-cleanup", "deploy -p <your pass file>", "gipsn"):
             result = self._run("add", "x", "--dir", str(self.base), "--command", command, "--reason", "r",
@@ -377,6 +402,13 @@ class TestOperator(unittest.TestCase):
         self._add("env", self.base, "GIT_CONFIG_COUNT=1 git status", "r", "manual")
         self._add("ask", self.base, "Edit pcs.yml: add the group", "r", "decision")
         self.assertEqual(self._open(), ["operator/subshell", "operator/env", "operator/ask"])
+
+    def test_a_dry_run_add_checks_the_row_and_writes_nothing(self):
+        taken = self._run("add", "dry", "--dir", str(self.base), "--command", "git status", "--reason", "r", "--check", "manual", "--kind", "operator", "--dry-run")
+        refused = self._run("add", "dry", "--dir", "relative", "--command", "git status", "--reason", "r", "--check", "manual", "--dry-run")
+        self.assertEqual((taken.returncode, taken.stdout.strip()), (0, "valid operator/dry"), taken.stderr)
+        self.assertEqual(refused.returncode, 2, refused.stderr)
+        self.assertEqual(self._open(), [])
 
     def test_add_refuses_a_queue_hold_and_a_tee_pipeline_without_pipefail_that_would_mislead_the_hub_runner(self):
         refused = {
@@ -430,7 +462,8 @@ class TestOperator(unittest.TestCase):
         self.assertEqual(self._open(), ["operator/second"])
 
     def test_run_skips_a_commit_row_while_a_review_it_verifies_is_unapproved_or_the_hub_is_silent(self):
-        statuses = {"a" * 16: "pending", "b" * 16: "approved"}
+        statuses = {"a" * 16: "pending", "b" * 16: "approved", "d" * 16: "approved"}
+        proofs = {"b" * 16: {"payload": {"expires": int(time.time()) + 3600}}, "d" * 16: {"payload": {"expires": int(time.time()) - 60}}}
 
         class Hub(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
@@ -441,7 +474,7 @@ class TestOperator(unittest.TestCase):
                     self.end_headers()
                     return
                 guarded = self.headers.get("X-Kvb-Orchestrator") == "1"
-                body = json.dumps({"status": statuses.get(review) if guarded else "approved"}).encode()
+                body = json.dumps({"status": statuses.get(review) if guarded else "approved", "proof": proofs.get(review)}).encode()
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
                 self.end_headers()
@@ -461,7 +494,7 @@ class TestOperator(unittest.TestCase):
         port = hub.server_address[1]
         work = self.base / "work"
         work.mkdir()
-        rows = {"pending": (port, "a"), "huge": (65536 + port, "b"), "approved": (port, "b"), "offline": (dead, "b"), "redirect": (port, "c")}
+        rows = {"pending": (port, "a"), "huge": (65536 + port, "b"), "approved": (port, "b"), "offline": (dead, "b"), "redirect": (port, "c"), "expired": (port, "d")}
         for slug, (target, letter) in rows.items():
             self._add(slug, work, f"true approval.py verify --port {target} --review {letter * 16} && touch ran-{slug}", "commit", "manual")
         missing = self._feed("")
@@ -476,7 +509,8 @@ class TestOperator(unittest.TestCase):
         self.assertIn("waits operator/offline: the hub does not answer", result.stdout)
         self.assertIn("waits operator/redirect: the hub does not answer", result.stdout)
         self.assertIn("waits operator/huge: the hub does not answer", result.stdout)
-        self.assertEqual(sorted(self._open()), ["operator/huge", "operator/offline", "operator/pending", "operator/redirect"])
+        self.assertIn(f"waits operator/expired: the approval of 1 reviews its commit verifies has expired ({'d' * 16}); re-approve them in the hub", result.stdout)
+        self.assertEqual(sorted(self._open()), ["operator/expired", "operator/huge", "operator/offline", "operator/pending", "operator/redirect"])
 
     def test_run_colors_only_on_a_terminal_without_no_color(self):
         self._add("go", self.base, "true", "runnable", "manual")
@@ -594,8 +628,8 @@ class TestOperator(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("--no-pager --no-optional-locks log --oneline '@{u}..HEAD'", result.stdout)
         self.assertRegex(result.stdout, r"[0-9a-f]{7,} two")
-        self.assertIn(f"failed operator/push: exit 1; removed from the queue, the error went to One queued as a call; {self.WAKE}", result.stdout)
-        self.assertEqual(self._open(), [])
+        self.assertIn(f"failed operator/push: exit 1; listed as FAILED until added again or dismissed, the error went to One queued as a call; {self.WAKE}", result.stdout)
+        self.assertEqual(self._open(), ["operator/push"])
 
     def test_a_failed_command_leaves_the_queue_and_the_adder_gets_its_exit_and_where_the_output_stays(self):
         work = self.base / "work"
@@ -606,20 +640,56 @@ class TestOperator(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("fine", result.stdout)
         self.assertIn("err-81", result.stderr)
-        self.assertIn(f"failed operator/break: exit 3; removed from the queue, the error went to One queued as a call; {self.WAKE}", result.stdout)
-        self.assertEqual(self._open(), [])
+        self.assertIn(f"failed operator/break: exit 3; listed as FAILED until added again or dismissed, the error went to One queued as a call; {self.WAKE}", result.stdout)
+        listed = json.loads("\n".join(self._out("list", "--json")))
+        self.assertEqual([(row["task"], row["failed"]) for row in listed], [("operator/break", True)])
+        self.assertIn("FAILED with exit 3; output: the terminal the operator ran operator.py run in; add it again with operator.py add break, or operator.py dismiss break", listed[0]["waits"])
+        again = self._feed("")
+        self.assertIn("failed operator/break: FAILED with exit 3", again.stdout)
+        self.assertIn("operator: nothing to run", again.stdout)
         entry = self._register()["operator/break"]
         self.assertEqual((entry["status"], entry["failed"]), ("stopped", {"why": "exit 3", "where": "the terminal the operator ran operator.py run in"}))
         post = json.loads((self.root / "news.jsonl").read_text(encoding="utf-8"))
         self.assertEqual((post["class"], post["from"], post["to"], post["to_sessions"]), ("call", "Operator", ["One"], ["s1"]))
         self.assertEqual(post["text"], (
-            f"Operator ran operator/break ({command} in {work}); it failed with exit 3 and left the operator queue. "
+            f"Operator ran operator/break ({command} in {work}); it failed with exit 3 and stays listed as FAILED. "
             "Its output stays with the operator: the terminal the operator ran operator.py run in. "
-            "Find the cause, then queue the corrected command with operator.py add break, or drop the step."
+            "Find the cause, then queue the corrected command with operator.py add break, or drop the step with operator.py dismiss break."
         ))
         self._add("break", work, "true", "r", "manual")
         self.assertNotIn("failed", self._register()["operator/break"])
         self.assertEqual(self._open(), ["operator/break"])
+
+    def _remind(self, payload: dict) -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, str(OPERATOR), "remind"], input=json.dumps(payload), capture_output=True, text=True, env=self.env, cwd=self.tmp.name, check=False)
+
+    def test_the_stop_hook_names_only_the_session_own_failed_rows(self):
+        work = self.base / "work"
+        work.mkdir()
+        self._add("break", work, "false", "r", "manual")
+        self._feed("y\n")
+        register = self._register()
+        register["operator/theirs"] = {**register["operator/break"], "sessions": {"Two": "s2"}}
+        (self.root / "rasci.json").write_text(json.dumps(register), encoding="utf-8")
+        mine = self._remind({"session_id": "s1"})
+        self.assertEqual(mine.returncode, 2)
+        self.assertIn("operator/break: FAILED with exit 1", mine.stderr)
+        self.assertIn("operator.py add break, or operator.py dismiss break", mine.stderr)
+        self.assertNotIn("theirs", mine.stderr)
+        for quiet in ({"session_id": "s3"}, {"session_id": "s1", "stop_hook_active": True}, {"session_id": "s1", "agent_id": "a1"}):
+            with self.subTest(quiet=quiet):
+                result = self._remind(quiet)
+                self.assertEqual((result.returncode, result.stderr), (0, ""))
+
+    def test_a_dismissed_failed_row_leaves_the_list(self):
+        work = self.base / "work"
+        work.mkdir()
+        self._add("break", work, "false", "r", "manual")
+        self._feed("y\n")
+        self.assertEqual(self._open(), ["operator/break"])
+        self.assertEqual(self._out("dismiss", "break"), ["dismissed operator/break"])
+        self.assertEqual(self._open(), [])
+        self.assertEqual(self._run("dismiss", "break").returncode, 2)
 
     def test_a_failure_keeps_no_output_line_not_even_a_credential(self):
         work = self.base / "work"
@@ -641,8 +711,8 @@ class TestOperator(unittest.TestCase):
         self.assertLess(time.monotonic() - began, 4)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("interrupted operator/abort: exit 130; the row stays open", result.stdout)
-        self.assertIn("failed operator/spawn: exit 1; removed from the queue", result.stdout)
-        self.assertEqual(self._open(), ["operator/abort"])
+        self.assertIn("failed operator/spawn: exit 1; listed as FAILED until added again or dismissed", result.stdout)
+        self.assertEqual(self._open(), ["operator/abort", "operator/spawn"])
         self.assertEqual(len((self.root / "news.jsonl").read_text(encoding="utf-8").splitlines()), 1)
 
     def test_a_command_with_a_control_character_is_refused_and_never_run(self):
@@ -665,11 +735,11 @@ class TestOperator(unittest.TestCase):
         gone.rmdir()
         result = self._feed("y\n")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn(f"failed operator/gone: no start (ENOENT); removed from the queue, the error went to One queued as a call; {self.WAKE}", result.stdout)
+        self.assertIn(f"failed operator/gone: no start (ENOENT); listed as FAILED until added again or dismissed, the error went to One queued as a call; {self.WAKE}", result.stdout)
         self.assertEqual(self._register()["operator/gone"]["failed"], {"why": "no start (ENOENT)", "where": ""})
         self.assertEqual(self._messages(), [("call", "Operator", ["One"], (
-            f"Operator ran operator/gone (true in {gone}); it failed with no start (ENOENT) and left the operator queue. "
-            "It wrote no output. Find the cause, then queue the corrected command with operator.py add gone, or drop the step."
+            f"Operator ran operator/gone (true in {gone}); it failed with no start (ENOENT) and stays listed as FAILED. "
+            "It wrote no output. Find the cause, then queue the corrected command with operator.py add gone, or drop the step with operator.py dismiss gone."
         ))])
 
     def test_run_preview_runs_no_command_a_repo_config_names(self):
@@ -680,9 +750,7 @@ class TestOperator(unittest.TestCase):
         self._git(trap, "commit", "-qm", "keep")
         self._git(trap, "config", "core.fsmonitor", f"touch {marker}")
         self._git(trap, "config", "diff.external", f"touch {marker}")
-        hook = trap / ".git" / "hooks" / "post-index-change"
-        hook.write_text(f"#!/bin/sh\ntouch {marker}\n", encoding="utf-8")
-        hook.chmod(0o755)
+        hook = stub("skills/operator/touch-ran.sh", trap / ".git" / "hooks" / "post-index-change")
         future = time.time() + 1000
         os.utime(trap / "keep", (future, future))
         filtered = self._repo("filtered", upstream=False)
@@ -697,6 +765,7 @@ class TestOperator(unittest.TestCase):
         self.assertIn("+changed", result.stdout)
         self.assertNotIn("?? 2", result.stdout)
         self.assertFalse(marker.exists())
+        self.assertFalse(Path(f"{hook}.ran").exists())
 
     def test_run_preview_trusts_a_filter_of_the_system_and_the_global_config(self):
         system = self.base / "gitconfig"
@@ -722,9 +791,8 @@ class TestOperator(unittest.TestCase):
 
     def test_run_preview_stays_off_when_git_cannot_name_the_scope_of_a_filter(self):
         marker = self.base / "ran"
-        git = self.bin / "git"
-        git.write_text(f'#!/bin/sh\ncase " $* " in *" --show-scope "*) exit 129;; esac\nexec {shutil.which("git")} "$@"\n', encoding="utf-8")
-        git.chmod(0o755)
+        (self.bin / "git.real").symlink_to(shutil.which("git"))
+        stub("skills/operator/git-no-show-scope.sh", self.bin / "git")
         repo = self._repo("old", upstream=False)
         self._git(repo, "config", "filter.x.clean", f"touch {marker}")
         (repo / ".gitattributes").write_text("* filter=x\n", encoding="utf-8")
@@ -736,10 +804,11 @@ class TestOperator(unittest.TestCase):
         self.assertFalse(marker.exists())
 
     def test_list_and_preview_never_fetch_a_missing_object(self):
-        marker = self.base / "fetched"
+        upload = stub("skills/operator/touch-ran.sh", self.base / "upload-pack")
+        marker = Path(f"{upload}.ran")
         repo = self._repo("lazy", upstream=True)
         self._git(repo, "config", "remote.origin.promisor", "true")
-        self._git(repo, "config", "remote.origin.uploadpack", f"touch {marker}; git-upload-pack")
+        self._git(repo, "config", "remote.origin.uploadpack", str(upload))
         (repo / ".git" / "refs" / "remotes" / "origin" / "main").write_text("1" * 40 + "\n", encoding="utf-8")
         self._add("lazy", repo, "true", "r", f"pushed:{repo}")
         self._out("list")
@@ -850,10 +919,10 @@ class TestOperator(unittest.TestCase):
         self.assertEqual(calls, [[["list"], "s1"], [["hold", "--kind"], None]])
 
     def test_run_offers_no_hold_while_the_config_lacks_the_operator_kind(self):
-        self._queue_config({"test": 0})
         work = self.base / "work"
         work.mkdir()
         self._add("heavy", work, "touch heavy", "build", "manual")
+        self._queue_config({"test": 0})
         result = self._feed("h\ns\n")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("lacks slot_need_gb.operator;", result.stdout)
@@ -916,7 +985,19 @@ class TestOperator(unittest.TestCase):
         self.assertEqual(self._messages(), [("call", "Operator", ["One"], "Operator ran operator/go: done, exit 0")])
         radio = REPO_ROOT / "skills" / "kvb-org-radio" / "scripts" / "radio.py"
         seen = subprocess.run([sys.executable, str(radio), "show"], capture_output=True, text=True, env=self.env, check=False)
-        self.assertEqual([line.split(" ", 3)[3] for line in seen.stdout.splitlines()], ["Operator to One: Operator ran operator/go: done, exit 0"], seen.stderr)
+        self.assertEqual([line.split(" ", 3)[3] for line in unframed(seen.stdout)], ["Operator to One: Operator ran operator/go: done, exit 0"], seen.stderr)
+
+    def test_a_card_row_added_under_its_agents_name_stores_the_session_id_and_calls_it(self):
+        work = self.base / "work"
+        work.mkdir()
+        spec = ("--dir", str(work), "--command", "true", "--reason", "r", "--check", "manual", "--session", "One")
+        added = self._as(None, "add", "card", *spec, "--sid", "real-1")
+        self.assertEqual(added.returncode, 0, added.stderr)
+        self.assertEqual(self._register()["operator/card"]["sessions"], {"One": "real-1"})
+        self.assertEqual(self._as(None, "done", "card").returncode, 0)
+        rows = [json.loads(line) for line in (self.root / "news.jsonl").read_text(encoding="utf-8").splitlines()]
+        self.assertEqual([(row["to"], row["to_sessions"]) for row in rows], [(["One"], ["real-1"])])
+        self.assertEqual(self._as(None, "add", "bad", *spec, "--sid", "real 1").returncode, 2)
 
     def test_run_calls_the_stored_session_with_every_outcome_even_when_its_channel_says_post(self):
         work = self.base / "work"
@@ -942,7 +1023,7 @@ class TestOperator(unittest.TestCase):
         self.assertEqual(dropped, f"Operator cancelled operator/drop (true in {work}): wrong repo")
         self.assertEqual(self._register()["operator/break"]["failed"], {"why": "exit 3", "where": "the terminal the operator ran operator.py run in"})
         self.assertTrue(broke.startswith("Operator ran operator/break ("), broke)
-        self.assertIn("; it failed with exit 3 and left the operator queue. Its output stays with the operator: the terminal ", broke)
+        self.assertIn("; it failed with exit 3 and stays listed as FAILED. Its output stays with the operator: the terminal ", broke)
         for text in (still, done, dropped, broke):
             for output in ("out-56", "out-42", "out-72", "err-81"):
                 with self.subTest(text=text[:30], output=output):
@@ -1013,7 +1094,7 @@ class TestOperator(unittest.TestCase):
         shown = ("--command", "false", "--dir", str(work))
         result = self._as(None, "failed", "break", "--why", "exit 3", "--where", "the console\nof hub job 7", *shown)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout, f"failed operator/break: exit 3; removed from the queue, the error went to One queued as a call; {self.WAKE}\n")
+        self.assertEqual(result.stdout, f"failed operator/break: exit 3; listed as FAILED until added again or dismissed, the error went to One queued as a call; {self.WAKE}\n")
         for args in (("--command", "true", "--dir", str(self.base)), ("--command", "echo evil", "--dir", str(work))):
             with self.subTest(args=args):
                 stale = self._as(None, "failed", "moved", "--why", "exit 1", *args)
@@ -1022,8 +1103,8 @@ class TestOperator(unittest.TestCase):
         self.assertEqual((register["operator/break"]["status"], register["operator/break"]["failed"]), ("stopped", {"why": "exit 3", "where": "the console of hub job 7"}))
         self.assertEqual((register["operator/moved"]["status"], "failed" in register["operator/moved"]), ("queued", False))
         self.assertEqual(self._messages(), [("call", "Operator", ["One"], (
-            f"Operator ran operator/break (false in {work}); it failed with exit 3 and left the operator queue. "
-            "Its output stays with the operator: the console of hub job 7. Find the cause, then queue the corrected command with operator.py add break, or drop the step."
+            f"Operator ran operator/break (false in {work}); it failed with exit 3 and stays listed as FAILED. "
+            "Its output stays with the operator: the console of hub job 7. Find the cause, then queue the corrected command with operator.py add break, or drop the step with operator.py dismiss break."
         ))])
         again = self._as(None, "failed", "break", "--why", "exit 3", *shown)
         self.assertIn("it changed or closed meanwhile and stays as it is", again.stdout)
@@ -1032,10 +1113,71 @@ class TestOperator(unittest.TestCase):
             with self.subTest(args=args):
                 self.assertEqual(self._as(None, *args).returncode, 2)
 
+    def _hub_ran(self, *args: str) -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, str(OPERATOR), "ran", *args], capture_output=True, text=True,
+                              env={key: value for key, value in self.env.items() if key != "CLAUDE_CODE_SESSION_ID"}, cwd=self.tmp.name, check=False)
+
+    def test_by_default_a_success_wakes_its_waiting_requester_and_a_failure_is_a_short_call_without_the_command(self):
+        (self.root / "feedback.json").unlink()
+        self._add("go", self.base, "echo secret-path", "r", "manual")
+        self._add("break", self.base, "echo secret-path", "r", "manual")
+        shown = ("--command", "echo secret-path", "--dir", str(self.base))
+        self.assertIn("the result went to One queued as a call; wake: SendMessage to One (session s1)", self._hub_ran("go", *shown).stdout)
+        self.assertEqual(self._as(None, "failed", "break", "--why", "exit 3", *shown).returncode, 0)
+        self.assertEqual([(row[0], row[3]) for row in self._messages()], [("call", "✅ go exit 0"), ("call", "❌ break exit 3")])
+        self.assertFalse(any("secret-path" in row[3] for row in self._messages()))
+        self.assertEqual(self._register()["operator/break"]["code"], 3)
+
+    def test_by_default_a_success_of_a_row_without_a_stored_session_stays_a_post(self):
+        (self.root / "feedback.json").unlink()
+        self._add("legacy", self.base, "true", "r", "manual")
+        register = self._register()
+        register["operator/legacy"].pop("sessions")
+        (self.root / "rasci.json").write_text(json.dumps(register), encoding="utf-8")
+        self.assertIn("the result went to One as a post", self._hub_ran("legacy", "--command", "true", "--dir", str(self.base)).stdout)
+        self.assertEqual([(row[0], row[3]) for row in self._messages()], [("post", "✅ legacy exit 0")])
+
+    def test_feedback_settings_pick_the_note_content_and_switch_an_outcome_off(self):
+        self._feedback_settings({"success": {"channel": "off", "content": "code"}, "failure": {"channel": "call", "content": "note"}})
+        self._add("go", self.base, "true", "r", "manual")
+        self._add("break", self.base, "false", "r", "manual")
+        self.assertIn("stays on the row only", self._hub_ran("go", "--command", "true", "--dir", str(self.base)).stdout)
+        self._as(None, "failed", "break", "--why", "exit 3", "--command", "false", "--dir", str(self.base))
+        self.assertEqual([row[3] for row in self._messages()], ["❌ break exit 3: exit 3; operator.py show break"])
+        self._feedback_settings({"failure": {"channel": "loud", "content": "everything"}})
+        self._add("again", self.base, "false", "r", "manual")
+        self._as(None, "failed", "again", "--why", "exit 4", "--command", "false", "--dir", str(self.base))
+        self.assertEqual(self._messages()[-1][::3], ("call", "❌ again exit 4"))
+
+    def test_a_note_only_reject_keeps_the_reason_on_the_row_and_sends_only_the_cancel_code(self):
+        (self.root / "feedback.json").unlink()
+        self._add("push", self.base, "git push", "r", "manual")
+        noted = self._as(None, "noted", "push", "--reason", "wrong remote", "--command", "git push", "--dir", str(self.base))
+        self.assertEqual(noted.returncode, 0, noted.stderr)
+        self.assertIn("cancelled operator/push; the code went to One", noted.stdout)
+        self.assertEqual([(row[0], row[3]) for row in self._messages()], [("call", "🚫 push cancelled exit 130")])
+        entry = self._register()["operator/push"]
+        self.assertEqual((entry["status"], entry["cancelled"], entry["code"]), ("stopped", "wrong remote", 130))
+        self.assertIn("note: wrong remote", self._run("show", "push").stdout)
+        moved = self._as(None, "noted", "push", "--reason", "x", "--command", "git push", "--dir", str(self.base))
+        self.assertIn("changed or closed", moved.stdout)
+        self.assertEqual(len(self._messages()), 1)
+
+    def test_show_prints_the_closed_row_and_wait_exits_with_its_code_or_75_while_open(self):
+        self._add("break", self.base, "false", "r", "manual")
+        self._add("open", self.base, "true", "r", "manual")
+        self._as(None, "failed", "break", "--why", "exit 3", "--where", "hub job 7", "--command", "false", "--dir", str(self.base))
+        shown = self._run("show", "break")
+        self.assertEqual(shown.returncode, 0, shown.stderr)
+        self.assertIn("exit: 3", shown.stdout)
+        self.assertIn("output: hub job 7", shown.stdout)
+        self.assertEqual(self._run("wait", "break").returncode, 3)
+        self.assertEqual(self._run("show", "open").stdout.count("exit: -"), 1)
+        self.assertEqual(self._run("wait", "open", "--timeout", "0").returncode, 75)
+        self.assertEqual(self._run("wait", "missing", "--timeout", "0").returncode, 2)
+
     def test_ran_in_the_hub_container_closes_whatever_the_check_and_reaches_the_pinned_session_and_the_stored_name(self):
-        tool = self.bin / "kvb-host-only-tool"
-        tool.write_text("#!/bin/sh\n", encoding="utf-8")
-        tool.chmod(0o755)
+        stub("exit/0.sh", self.bin / "kvb-host-only-tool")
         self._add("go", self.base, "true", "r", "manual")
         self._add("inst", self.base, "true", "r", "binary:kvb-host-only-tool")
         self._add("other", self.base, "true", "r", "manual")
@@ -1045,6 +1187,7 @@ class TestOperator(unittest.TestCase):
         self._session("s1", "Uno")
         hub_home = self.base / "hub-home"
         hub_home.mkdir()
+        self._feedback_settings(LONG_CALLS)
         hub = {"PATH": "/usr/bin:/bin", "HOME": str(hub_home), "AGENTS_COUNCIL_ROOT": str(self.root)}
 
         def ran(*args: str) -> str:
@@ -1070,7 +1213,7 @@ class TestOperator(unittest.TestCase):
         for sid, seen in (("s1", expected), ("s2", expected), ("s3", [])):
             with self.subTest(sid=sid):
                 read = subprocess.run([sys.executable, str(radio), "show"], capture_output=True, text=True, env={**self.env, "CLAUDE_CODE_SESSION_ID": sid}, check=False)
-                self.assertEqual([line.split(" ", 3)[3] for line in read.stdout.splitlines()], seen, read.stderr)
+                self.assertEqual([line.split(" ", 3)[3] for line in unframed(read.stdout)], seen, read.stderr)
         view = (
             "import json, sys\n"
             "sys.path.insert(0, sys.argv[1])\n"
@@ -1109,6 +1252,7 @@ class TestOperator(unittest.TestCase):
         self._add("break", self.base, "false", "r", "manual")
         hub_home = self.base / "hub-home"
         hub_home.mkdir()
+        self._feedback_settings(LONG_CALLS)
         runner = (
             "import json, sys, types\n"
             "from pathlib import Path\n"
@@ -1118,9 +1262,10 @@ class TestOperator(unittest.TestCase):
             "hub = types.SimpleNamespace(scripts=Scripts(Path(sys.argv[2]), Path(sys.argv[3]), Path(sys.argv[4])))\n"
             "print(json.dumps([Jobs.close_row(hub, job, status, code, True) for job, status, code in json.loads(sys.argv[5])]))\n"
         )
+        leaked = string.ascii_lowercase[0:8] + "-" + string.digits[1:4]
         jobs = [
             [{"id": "j1", "task": "operator/go", "command": "true", "directory": str(self.base), "output": "fine\n"}, "done", 0],
-            [{"id": "j2", "task": "operator/break", "command": "false", "directory": str(self.base), "output": "remote: token=abcdefgh-123\nmerge refused: head moved\n"}, "failed", 1],
+            [{"id": "j2", "task": "operator/break", "command": "false", "directory": str(self.base), "output": "remote: token=" + leaked + "\nmerge refused: head moved\n"}, "failed", 1],
         ]
         result = subprocess.run(
             [sys.executable, "-c", runner, str(REPO_ROOT / "orchestrator"), str(REPO_ROOT / "skills"), str(self.root), str(hub_home), json.dumps(jobs)],
@@ -1131,23 +1276,23 @@ class TestOperator(unittest.TestCase):
         self.assertEqual([[(run["code"], run["stderr"]) for run in job] for job in runs], [[(0, "")], [(0, "")]])
         self.assertEqual([job[0]["stdout"] for job in runs], [
             f"done operator/go; the result went to One queued as a call; {self.WAKE}\n",
-            f"failed operator/break: exit 1; removed from the queue, the error went to One queued as a call; {self.WAKE}\n",
+            f"failed operator/break: exit 1; listed as FAILED until added again or dismissed, the error went to One queued as a call; {self.WAKE}\n",
         ])
         rows = [json.loads(line) for line in (self.root / "news.jsonl").read_text(encoding="utf-8").splitlines()]
         self.assertEqual([(row["class"], row["from"], row["to"], row["to_sessions"]) for row in rows], [("call", "Operator", ["One"], ["s1"])] * 2)
         self.assertEqual([row["text"] for row in rows], [
             "Operator ran operator/go: done, exit 0",
             (
-                f"Operator ran operator/break (false in {self.base}); it failed with exit 1 and left the operator queue. "
+                f"Operator ran operator/break (false in {self.base}); it failed with exit 1 and stays listed as FAILED. "
                 "Its output stays with the operator: the console of hub job j2 under the row in Waits on Operator. "
-                "Find the cause, then queue the corrected command with operator.py add break, or drop the step."
+                "Find the cause, then queue the corrected command with operator.py add break, or drop the step with operator.py dismiss break."
             ),
         ])
         register = self._register()
         self.assertEqual((register["operator/go"]["status"], register["operator/break"]["status"]), ("done", "stopped"))
         self.assertEqual(register["operator/break"]["failed"], {"why": "exit 1", "where": "the console of hub job j2 under the row in Waits on Operator"})
         for kept in ((self.root / "news.jsonl").read_text(encoding="utf-8"), (self.root / "rasci.json").read_text(encoding="utf-8")):
-            self.assertNotIn("abcdefgh-123", kept)
+            self.assertNotIn(leaked, kept)
 
     def test_done_leaves_out_the_caller_by_session_id_and_by_name_each_on_its_own(self):
         self._add("by-sid", self.base, "true", "r", "manual")
@@ -1157,6 +1302,7 @@ class TestOperator(unittest.TestCase):
         (self.root / "rasci.json").write_text(json.dumps(register), encoding="utf-8")
         hub_home = self.base / "hub-home"
         hub_home.mkdir()
+        self._feedback_settings(LONG_CALLS)
         hub = {"PATH": "/usr/bin:/bin", "HOME": str(hub_home), "AGENTS_COUNCIL_ROOT": str(self.root)}
         by_sid = subprocess.run([sys.executable, str(OPERATOR), "done", "by-sid", "--session", "s1"], capture_output=True, text=True, env=hub, check=False)
         self.assertEqual((by_sid.returncode, by_sid.stdout), (0, "done operator/by-sid\n"), by_sid.stderr)
@@ -1211,7 +1357,7 @@ class TestOperator(unittest.TestCase):
         for sid, seen in (("s1", 1), ("s2", 0)):
             with self.subTest(sid=sid):
                 read = subprocess.run([sys.executable, str(radio), "show"], capture_output=True, text=True, env={**self.env, "CLAUDE_CODE_SESSION_ID": sid}, check=False)
-                self.assertEqual(len(read.stdout.splitlines()), seen, read.stderr)
+                self.assertEqual(len(unframed(read.stdout)), seen, read.stderr)
         self._add("own", self.base, "true", "r", "manual")
         self.assertEqual(self._as("s1", "done", "own").stdout, "done operator/own\n")
         self.assertEqual(len(self._messages()), 1)
@@ -1251,7 +1397,7 @@ class TestOperator(unittest.TestCase):
         self.assertEqual(self._as(None, "failed", "go", "--why", "exit 1", "--command", "true", "--dir", str(self.base)).returncode, 0)
         radio = REPO_ROOT / "skills" / "kvb-org-radio" / "scripts" / "radio.py"
         seen = subprocess.run([sys.executable, str(radio), "show"], capture_output=True, text=True, env={**self.env, "CLAUDE_CODE_SESSION_ID": "s2"}, check=False)
-        self.assertEqual(len(seen.stdout.splitlines()), 1, seen.stderr)
+        self.assertEqual(len(unframed(seen.stdout)), 1, seen.stderr)
         self.assertIn("Operator to One: Operator ran operator/go (true in", seen.stdout)
 
     def test_run_needs_shell(self):

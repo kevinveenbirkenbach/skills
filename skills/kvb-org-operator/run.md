@@ -6,10 +6,13 @@ removal deletes, the repository state), and runs the command only on `y`;
 `d` shows the full diff, `s` skips, `c` cancels with a reason the operator
 must give (empty goes back), `q` stops. Nothing answers for the operator.
 
-Every outcome below goes to each agent holding A as a radio call to the
-name and session `add` stored (a row without one: the name), whatever its
-`radio.py feedback` channel; the call names slug, outcome and exit, never
-command output. A row that closes outside `run` calls the same way, once:
+Every outcome below goes to each agent holding A, to the name and session
+`add` stored (a row without one: the name), on the channel of the
+operator's feedback settings (`feedback.py`, 205): failure and cancel as a
+call, success as a call when `add` stored the session, since that agent
+waits on the row, else as a post; `off` sends nothing. `radio.py feedback`
+plays no part. The message names slug, outcome and exit, never command
+output. A row that closes outside `run` calls the same way, once:
 its check passing in the sweep of `list`, `run` or `granted` ("... done:
 check passed (<check>)"), or `done` ("... marked done by <name>").
 
@@ -57,3 +60,13 @@ source ~/.agents/skills/kvb-org-operator/hooks/cli-mark.sh
 It marks a row running only when the command line equals its command,
 whitespace normalized, in its directory, and the next prompt drops the
 mark; the hub's runner drops a mark whose shell or `run` is gone.
+
+## Hub runs in the CLI
+
+The mark names its source, `cli` or `gui`. While the hub's runner runs a
+row, the row carries a `gui` mark with the runner's process id; it goes
+when the job ends and at every runner start. `run`, `granted` and the
+blocks of `list` skip such a row with "running in the hub since N min",
+and the shell hook prints that warning for a pasted command of the row
+but cannot stop it. The runner refuses a row a live `cli` mark holds, so
+no row runs twice.

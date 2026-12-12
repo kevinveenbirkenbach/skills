@@ -18,28 +18,45 @@ Args:
         this host or a process of another host marked it already. The shell
         hook ../hooks/cli-mark.sh calls it before every command line; while
         no row matches it reads the register without its lock and never
-        loads rasci.py.
+        loads rasci.py. A matching row the hub runner runs (a live HUB mark)
+        stays unmarked and gets one warning line on stdout, "<task> is
+        running in the hub since N min; ..." (requirement 263), which the
+        hook shows; the pasted command still runs.
     unmark --pid <pid>: drop every mark of that process on this host; the
         hook calls it at the next prompt.
     sweep: drop every mark of this host whose process is gone and print
         `kept <n>`, the marks of this host left; the hub's runner calls it.
+    hub-mark --task <task> --pid <pid>: the hub runner starts the open row
+        task with its process pid: mark it running with source HUB. A live
+        mark of another source or process keeps the row, prints why on
+        stdout and exits HELD, so the runner refuses the job.
+    hub-drop --task <task> --pid <pid>: drop the HUB mark of that process
+        on this host from the row; the runner calls it when the job ends,
+        whatever the outcome.
+    hub-reset: drop every HUB mark of this host; the runner calls it at its
+        start, when no job of an earlier runner runs any more.
 
 Output:
     A mark is the row's FIELD, {"state": "queued" or "running", "pid",
-    "started", "host"}, written under the register lock; operator.py run
-    and granted set and drop it through marked() and unmarked().
+    "started", "host", "source": "cli" or "gui"}, written under the
+    register lock; a mark without source is a CLI mark. operator.py run
+    and granted set and drop it through marked() and unmarked() and skip
+    a row hub_minutes() names.
 
 Exit codes:
-    0 done (mark: a row was marked), 1 mark: no row was marked, 2 usage error.
+    0 done (mark: a row was marked), 1 mark: no row was marked, hub-mark:
+    HELD, 2 usage error.
 """
 
 from __future__ import annotations
 
 import argparse
+import datetime
 import importlib.util
 import json
 import os
 import sys
+import time
 from pathlib import Path
 from types import ModuleType
 
@@ -49,8 +66,12 @@ COUNCIL_ROOT = SKILLS / "kvb-org-organize" / "scripts" / "councilroot.py"
 REGISTER = "rasci.json"
 FIELD = "cli"
 STATES = ("queued", "running")
+CLI = "cli"
+HUB = "gui"
+SOURCES = (CLI, HUB)
 PREFIX = "operator/"
 UNMARKED = 1
+HELD = 1
 BREAKS = ("\n", "\r")
 
 
@@ -99,11 +120,54 @@ def held_elsewhere(entry: dict, pid: int) -> bool:
     found = mark_of(entry)
     if found is None or ours(entry, pid):
         return False
+    return live(found)
+
+
+def source_of(found: dict) -> str:
+    return found["source"] if found.get("source") in SOURCES else CLI
+
+
+def live(found: dict) -> bool:
+    """Returns:
+        Whether the mark's process may still run: it lives on this host, or
+        the mark is of another host, which sweeps it itself.
+    """
     return found.get("host") != here() or alive(found.get("pid"))
 
 
-def stamped(rasci: ModuleType, entry: dict, state: str, pid: int) -> None:
-    entry[FIELD] = {"state": state, "pid": pid, "started": rasci.stamp(), "host": here()}
+def minutes_since(started: object, now: float | None = None) -> int:
+    """Returns:
+        Whole minutes from the mark's ISO start to now, 0 for a start that
+        is no ISO time.
+    """
+    try:
+        begun = datetime.datetime.fromisoformat(started).timestamp()
+    except (TypeError, ValueError):
+        return 0
+    return max(0, int(((time.time() if now is None else now) - begun) // 60))
+
+
+def hub_minutes(entry: dict, now: float | None = None) -> int | None:
+    """Args:
+        entry: a register row.
+        now: epoch seconds, the clock when None.
+
+    Returns:
+        The minutes since the hub runner started the row while a live HUB
+        mark holds it (requirement 263), None without one.
+    """
+    found = mark_of(entry)
+    if found is None or source_of(found) != HUB or not live(found):
+        return None
+    return minutes_since(found.get("started"), now)
+
+
+def hub_words(minutes: int) -> str:
+    return f"running in the hub since {minutes} min"
+
+
+def stamped(rasci: ModuleType, entry: dict, state: str, pid: int, source: str = CLI) -> None:
+    entry[FIELD] = {"state": state, "pid": pid, "started": rasci.stamp(), "host": here(), "source": source}
 
 
 def matches(task: str, entry: dict, command: str, directory: str) -> bool:
@@ -132,11 +196,14 @@ def marked(rasci: ModuleType, row: dict, state: str, pid: int) -> bool:
 
     Returns:
         Whether the row, still open with that command and directory, now
-        carries the mark, replacing any other.
+        carries the mark, replacing any but a live HUB mark, which keeps
+        the row.
     """
     with rasci.database() as tasks:
         entry = tasks.get(row["task"])
         if not entry or entry.get("status") in rasci.ENDED or (entry.get("title"), entry.get("workdir")) != (row["command"], row["directory"]):
+            return False
+        if hub_minutes(entry) is not None:
             return False
         stamped(rasci, entry, state, pid)
     return True
@@ -212,13 +279,88 @@ def cmd_mark(args: argparse.Namespace) -> int:
         return UNMARKED
     rasci = script("kvb_climark_rasci", RASCI)
     hits = 0
+    warned = []
     with rasci.database() as tasks:
         for task in found:
             entry = tasks.get(task)
-            if entry and entry.get("status") not in rasci.ENDED and matches(task, entry, command, args.directory) and not held_elsewhere(entry, args.pid):
+            if not entry or entry.get("status") in rasci.ENDED or not matches(task, entry, command, args.directory):
+                continue
+            minutes = hub_minutes(entry)
+            if minutes is not None:
+                warned.append(f"climark: {task} is {hub_words(minutes)}; this pasted command runs it a second time")
+            elif not held_elsewhere(entry, args.pid):
                 stamped(rasci, entry, "running", args.pid)
                 hits += 1
+    for line in warned:
+        print(line)
     return 0 if hits else UNMARKED
+
+
+def hub_marked(rasci: ModuleType, task: str, pid: int) -> str | None:
+    """Args:
+        task: the open operator row the hub runner starts.
+        pid: the runner's process id.
+
+    Returns:
+        Why the row must not run, while a live mark of another source or
+        process holds it; None once the HUB mark is written or when no open
+        row is named task.
+    """
+    with rasci.database() as tasks:
+        entry = tasks.get(task)
+        if not task.startswith(PREFIX) or not entry or entry.get("status") in rasci.ENDED:
+            return None
+        found = mark_of(entry)
+        if found is not None and live(found) and (source_of(found) != HUB or not ours(entry, pid)):
+            where = "in the hub" if source_of(found) == HUB else "in CLI"
+            return f"{task} is {found['state']} {where} since {minutes_since(found.get('started'))} min"
+        stamped(rasci, entry, "running", pid, HUB)
+    return None
+
+
+def hub_reset(rasci: ModuleType) -> int:
+    """Returns:
+        How many HUB marks of this host went; the register is written only
+        when it holds one.
+    """
+    def hub_here(entry: dict) -> bool:
+        found = mark_of(entry)
+        return found is not None and source_of(found) == HUB and found.get("host") == here()
+
+    if not any(hub_here(entry) for entry in rasci.load().values()):
+        return 0
+    dropped = 0
+    with rasci.database() as tasks:
+        for entry in tasks.values():
+            if hub_here(entry):
+                entry.pop(FIELD)
+                dropped += 1
+    return dropped
+
+
+def cmd_hub_mark(args: argparse.Namespace) -> int:
+    why = hub_marked(script("kvb_climark_rasci", RASCI), args.task, args.pid)
+    if why is None:
+        return 0
+    print(why)
+    return HELD
+
+
+def cmd_hub_drop(args: argparse.Namespace) -> int:
+    rasci = script("kvb_climark_rasci", RASCI)
+    entry = rasci.load().get(args.task) or {}
+    if not ours(entry, args.pid) or source_of(mark_of(entry)) != HUB:
+        return 0
+    with rasci.database() as tasks:
+        entry = tasks.get(args.task)
+        if entry and ours(entry, args.pid) and source_of(mark_of(entry)) == HUB:
+            entry.pop(FIELD)
+    return 0
+
+
+def cmd_hub_reset(_: argparse.Namespace) -> int:
+    print(f"dropped {hub_reset(script('kvb_climark_rasci', RASCI))}")
+    return 0
 
 
 def cmd_unmark(args: argparse.Namespace) -> int:
@@ -243,6 +385,13 @@ def main() -> int:
     p.set_defaults(func=cmd_unmark)
     p = sub.add_parser("sweep")
     p.set_defaults(func=cmd_sweep)
+    for name, func in (("hub-mark", cmd_hub_mark), ("hub-drop", cmd_hub_drop)):
+        p = sub.add_parser(name)
+        p.add_argument("--task", required=True)
+        p.add_argument("--pid", type=int, required=True)
+        p.set_defaults(func=func)
+    p = sub.add_parser("hub-reset")
+    p.set_defaults(func=cmd_hub_reset)
     args = parser.parse_args()
     return args.func(args)
 
