@@ -328,15 +328,51 @@ def session_file(root: Path, session: str) -> Path | None:
     return root / LEDGERS / f"{session}.json" if SESSION.fullmatch(session) else None
 
 
+def projects_root() -> Path:
+    return Path(os.environ.get("KVB_PROJECTS_DIR") or Path.home() / ".claude" / "projects")
+
+
+def finished_agents(session: str) -> dict[str, tuple[str, float]]:
+    """Returns:
+        {tool use id: (agent id, meta mtime)} of session's subagents whose
+        harness meta file reads finished; the harness writes it when a
+        subagent ends, also a background one whose SubagentStop never
+        reaches the hook.
+    """
+    found = {}
+    with contextlib.suppress(OSError):
+        for meta in projects_root().glob(f"*/{session}/subagents/agent-*.meta.json"):
+            with contextlib.suppress(OSError):
+                data = read_object(meta)
+                if data.get("finished") is True and isinstance(data.get("toolUseId"), str):
+                    found[data["toolUseId"]] = (meta.name.removeprefix("agent-").removesuffix(".meta.json"), meta.stat().st_mtime)
+    return found
+
+
+def retire_finished(session: str, data: dict) -> dict:
+    """Returns:
+        data with every live row whose subagent finished after the row's
+        own start moved to stopped under its agent id, so a resume still
+        finds it; a finish older than the row is the run before a resume.
+    """
+    done = finished_agents(session) if data["live"] else {}
+    over = [row for row in data["live"] if row.get("key") in done and done[row["key"]][1] >= (row["at"] if number(row.get("at")) else 0.0)]
+    if not over:
+        return data
+    return {"live": [row for row in data["live"] if row not in over],
+            "stopped": data["stopped"] + [{**row, "agent_id": done[row["key"]][0], "stopped": done[row["key"]][1]} for row in over]}
+
+
 def ledger(root: Path, session: str) -> dict:
     """Returns:
         {live, stopped} of session's ledger: live the subagents spawned or
-        resumed and not stopped since, stopped the ones a resume may wake;
-        empty lists while it is missing or unreadable.
+        resumed and neither stopped nor finished since, stopped the ones a
+        resume may wake; empty lists while it is missing or unreadable.
     """
     path = session_file(root, session)
     data = {} if path is None else read_object(path)
-    return {key: [row for row in data.get(key, []) if isinstance(row, dict) and number(row.get("units"))] for key in ("live", "stopped")}
+    rows = {key: [row for row in data.get(key, []) if isinstance(row, dict) and number(row.get("units"))] for key in ("live", "stopped")}
+    return rows if path is None else retire_finished(session, rows)
 
 
 def keep_ledger(root: Path, session: str, data: dict) -> None:
@@ -450,15 +486,16 @@ def stopped(payload: dict, root: Path, now: float) -> None:
         payload: a SubagentStop event; the live entry of its session bound
             to its agent_id, else the oldest of its agent_type, else the
             oldest moves to stopped with that agent_id, so a SendMessage to
-            it counts as a resume.
+            it counts as a resume; an agent_id ledger() already retired
+            changes nothing.
         root: the council root holding the ledgers.
         now: epoch seconds, kept as the stop time.
     """
     session = str(payload.get("session_id") or "")
     data = ledger(root, session)
-    if not data["live"]:
-        return
     agent_id, kind = str(payload.get("agent_id") or ""), str(payload.get("agent_type") or "")
+    if not data["live"] or (agent_id and any(row.get("agent_id") == agent_id for row in data["stopped"])):
+        return
     entry = next((row for row in data["live"] if agent_id and row.get("agent_id") == agent_id), None)
     entry = entry or next((row for row in data["live"] if kind and row.get("type") == kind), None) or data["live"][0]
     data["live"] = [row for row in data["live"] if row is not entry]

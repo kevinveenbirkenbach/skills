@@ -55,6 +55,16 @@ class GuardCase(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name) / "council"
         self.root.mkdir(mode=0o700)
+        self.projects = Path(tmp.name) / "projects"
+        patch = mock.patch.dict(os.environ, {"KVB_PROJECTS_DIR": str(self.projects)})
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def finish(self, key: str, agent_id: str, at: float = 1500.0, session: str = "s1") -> None:
+        meta = self.projects / "-repo" / session / "subagents" / f"agent-{agent_id}.meta.json"
+        meta.parent.mkdir(parents=True, exist_ok=True)
+        meta.write_text(json.dumps({"toolUseId": key, "finished": True}), encoding="utf-8")
+        os.utime(meta, (at, at))
 
     def gate(self, payload: dict, signals=None) -> str | None:
         return guard.gate(payload, self.root, LINES, signals or seen(), 1000.0)
@@ -130,6 +140,34 @@ class TestWipGate(GuardCase):
             for key in "abcd":
                 self.assertIsNone(guard.gate({**agent(key=key), "session_id": session}, self.root, LINES, seen(), 1.0))
         self.assertIn("the hub-wide WIP limit 12 units", self.gate(agent("haiku")))
+
+    def test_a_subagent_the_harness_marks_finished_leaves_the_count_without_a_stop_hook_and_stays_resumable(self):
+        for key in "abcd":
+            self.assertIsNone(self.gate(agent(key=key)))
+        self.assertIn("4 live (4 opus) = 4 units", self.gate(agent(key="e")))
+        self.finish("a", "x1")
+        self.assertIsNone(self.gate(agent(key="e")))
+        self.assertEqual([row["agent_id"] for row in guard.ledger(self.root, "s1")["stopped"]], ["x1"])
+        self.assertTrue(self.gate(message("x1"), seen(editor=22.0)).startswith("resume refused"))
+
+    def test_a_finish_older_than_the_live_row_is_the_run_before_its_resume_and_keeps_it_live(self):
+        self.assertIsNone(self.gate(agent(key="a")))
+        self.finish("a", "x1", at=500.0)
+        self.assertEqual(len(guard.ledger(self.root, "s1")["live"]), 1)
+
+    def test_a_late_stop_hook_for_a_retired_subagent_stops_no_other_one(self):
+        self.assertIsNone(self.gate(agent(key="a")))
+        self.assertIsNone(self.gate(agent(key="b")))
+        self.finish("b", "x1")
+        self.stop(agent_id="x1")
+        self.assertEqual([row["key"] for row in guard.ledger(self.root, "s1")["live"]], ["a"])
+
+    def test_finished_subagents_of_other_sessions_free_the_hub_wide_ceiling(self):
+        for session in ("s2", "s3", "s4"):
+            for key in "abcd":
+                self.assertIsNone(guard.gate({**agent(key=key), "session_id": session}, self.root, LINES, seen(), 1.0))
+        self.finish("a", "x2", session="s2")
+        self.assertIsNone(self.gate(agent("haiku")))
 
     def test_units_count_by_model_family_and_an_unknown_model_counts_as_opus(self):
         self.assertEqual([guard.units(model) for model in ("opus", "claude-sonnet-4-5", "haiku", "", None, "inherit", "fable")], [1.0, 0.5, 0.25, 1.0, 1.0, 1.0, 1.0])
