@@ -209,6 +209,28 @@ class TestHubComposer(HubCase):
         self.assertTrue(self.check(sent, "rm -rf", "Skills")["isError"])
         self.assertTrue(self.tool("operator_message", {"id": everyone})["isError"])
 
+    def test_a_call_over_the_radio_limit_comes_back_in_numbered_parts_each_of_which_signs_and_relays(self):
+        self.claim("s1", "Skills session")
+        signer = self.pin()
+        voice = self.note(self.clip(b"\x01\x00"))
+        words = [f"word{index}" for index in range(180)]
+        for extra in ({"voice": ""}, {"voice": voice}):
+            with self.subTest(voice=bool(extra["voice"])):
+                payload = {"to": "Skills", "text": " ".join(words), "upload": "", "class": "call", **extra}
+                status, _, body = self.post_json("/api/messages/parts", payload, self.guard(self.host))
+                self.assertEqual(status, 200, body)
+                texts = json.loads(body)["texts"]
+                self.assertGreater(len(texts), 1, texts)
+                self.assertEqual([text.split(" ", 1)[0] for text in texts], [f"({number}/{len(texts)})" for number in range(1, len(texts) + 1)])
+                self.assertEqual([word for text in texts for word in text.split(" ")[1:]], words)
+                for text in texts:
+                    sent, _, answer = self.say({**payload, "text": text}, signer)
+                    self.assertEqual(sent, 201, answer)
+        status, _, body = self.post_json("/api/messages/parts", {"to": "Skills", "text": "short call", "upload": "", "class": "call", "voice": ""}, self.guard(self.host))
+        self.assertEqual((status, json.loads(body)), (200, {"texts": ["short call"]}))
+        self.assertEqual(self.post_json("/api/messages/parts", {"to": "Skills", "text": "x", "upload": "", "class": "call", "voice": ""}, self.client())[0], 403)
+        self.assertEqual(self.get("/api/messages/parts")[0], 405)
+
     def test_a_post_or_a_call_never_goes_to_everyone(self):
         signer = self.pin()
         for cls in ("post", "call"):

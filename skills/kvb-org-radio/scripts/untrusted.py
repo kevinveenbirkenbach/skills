@@ -139,14 +139,27 @@ def refused(cls: str, text: str) -> str | None:
 
 def parts(text: str) -> list[str]:
     """Returns:
-        [text] while refused() lets it pass on length; else its words in
-        the numbered parts `(<k>/<n>) <words>`, each within LIMIT once
-        escaped(), a word too long for one part cut between two characters.
+        parts_within(text, LIMIT): [text] while refused() lets it pass on
+        length, else its numbered parts.
     """
-    if len(escaped(text)) <= LIMIT:
+    return parts_within(text, LIMIT)
+
+
+def parts_within(text: str, limit: int) -> list[str]:
+    """Args:
+        text: the words to send.
+        limit: the characters each part may take once escaped(), LIMIT less
+            whatever a relay adds around the text.
+
+    Returns:
+        [text] while it fits limit once escaped(); else its words in the
+        numbered parts `(<k>/<n>) <words>`, each within limit once escaped(),
+        a word too long for one part cut between two characters.
+    """
+    if len(escaped(text)) <= limit:
         return [text]
     width = 1
-    while len(str(len(chunks := packed(text.split(), LIMIT - len(f"({'9' * width}/{'9' * width}) "))))) > width:
+    while len(str(len(chunks := packed(text.split(), limit - len(f"({'9' * width}/{'9' * width}) "))))) > width:
         width += 1
     return [f"({number}/{len(chunks)}) {chunk}" for number, chunk in enumerate(chunks, 1)]
 
