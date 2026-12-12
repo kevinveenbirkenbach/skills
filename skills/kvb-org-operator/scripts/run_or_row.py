@@ -23,11 +23,14 @@ Returns:
 
 from __future__ import annotations
 
-import argparse
 import os
+import sys
+
+sys.path.sort(key=lambda entry: os.path.realpath(entry) == os.path.dirname(os.path.realpath(__file__)))
+
+import argparse
 import shlex
 import subprocess
-import sys
 from pathlib import Path
 
 FREE = "free"

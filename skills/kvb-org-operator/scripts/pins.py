@@ -14,14 +14,17 @@ Args:
 
 from __future__ import annotations
 
-import hashlib
 import os
+import sys
+
+sys.path.sort(key=lambda entry: os.path.realpath(entry) == os.path.dirname(os.path.realpath(__file__)))
+
+import hashlib
 import re
 import shlex
 import shutil
 import stat
 import subprocess
-import sys
 import tempfile
 from pathlib import Path
 

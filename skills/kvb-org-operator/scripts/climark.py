@@ -50,12 +50,15 @@ Exit codes:
 
 from __future__ import annotations
 
+import os
+import sys
+
+sys.path.sort(key=lambda entry: os.path.realpath(entry) == os.path.dirname(os.path.realpath(__file__)))
+
 import argparse
 import datetime
 import importlib.util
 import json
-import os
-import sys
 import time
 from pathlib import Path
 from types import ModuleType

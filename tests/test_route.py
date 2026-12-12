@@ -286,7 +286,7 @@ class TestDowngrades(unittest.TestCase):
         fake = self.base / "skills"
         script = fake / "kvb-org-operator" / "scripts" / "operator.py"
         script.parent.mkdir(parents=True)
-        script.write_text(f"import json, sys\nopen({str(calls)!r}, 'a').write(json.dumps(sys.argv[1:]) + '\\n')\n", encoding="utf-8")
+        script.write_text(f"import sys\nsys.path.pop(0)\nimport json\nopen({str(calls)!r}, 'a').write(json.dumps(sys.argv[1:]) + '\\n')\n", encoding="utf-8")
         route = load_route()
         route.OPERATOR = script
         route.hub_file = lambda name: self.base / "council" / name

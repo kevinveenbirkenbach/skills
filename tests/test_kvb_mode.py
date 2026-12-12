@@ -19,7 +19,9 @@ ORGANIZE = SKILLS / "kvb-org-organize" / "scripts"
 HELPER = SKILLS / "kvb-org-operator" / "scripts" / "run_or_row.py"
 LEVEL = re.compile(r"^(OK|WARN|FAIL) +([\w.-]+)/(.+?): ")
 READS_MODE = re.compile(r"\bKVB_MODE\b")
-RECORDER = """import json, os, sys
+RECORDER = """import sys
+sys.path.pop(0)
+import json, os
 with open(os.environ["RECORD"], "a", encoding="utf-8") as log:
     log.write(json.dumps({"script": __file__, "argv": sys.argv[1:], "cwd": os.getcwd()}) + "\\n")
 """
