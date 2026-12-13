@@ -335,7 +335,7 @@ class TestSupervise(unittest.TestCase):
             for patch in patches:
                 stack.enter_context(patch)
             started = time.monotonic()
-            result = self.queue.supervise({}, child, [])
+            result = self.queue.supervise({}, child, [], ("test-1", [0], self.scratch()))
         return result, time.monotonic() - started, err.getvalue()
 
     def test_a_sleeping_command_is_ended_with_124_and_its_probe(self):
@@ -500,6 +500,10 @@ class TestHungHold(unittest.TestCase):
             "never_block": ["^make compose-down"],
         }), encoding="utf-8")
         (self.root / "rasci.json").write_text(json.dumps({"work/a": {"roles": {}, "status": "running"}}), encoding="utf-8")
+        sensor = self.base / "cool-sys" / "class" / "hwmon" / "hwmon0"
+        sensor.mkdir(parents=True)
+        (sensor / "name").write_text("coretemp\n", encoding="utf-8")
+        (sensor / "temp1_input").write_text("40000\n", encoding="utf-8")
         self.env = {
             "PATH": os.environ["PATH"],
             "HOME": str(home),
@@ -507,6 +511,7 @@ class TestHungHold(unittest.TestCase):
             "AGENTS_COUNCIL_ROOT": str(self.root),
             "AGENTS_COUNCIL_CONFIG": str(self.config),
             "CLAUDE_PROJECT_DIR": str(self.base / "project"),
+            "KVB_QUEUE_SYS": str(self.base / "cool-sys"),
         }
 
     def run_queue(self, *args: str) -> subprocess.CompletedProcess:

@@ -48,9 +48,9 @@ flowchart TD
       every picked panel is.
 - [x] `›` on the last picked panel shows the first, `‹` on the first the
       last; the label reads `<panel> <n>/<count>`.
-- [ ] `←` and `→` step while no field has focus and do nothing while an
+- [x] `←` and `→` step while no field has focus and do nothing while an
       input has it.
-- [ ] A reload keeps the mode and the current panel.
+- [x] A reload keeps the mode and the current panel.
 - [x] Unpicking the current panel in the Panels menu shows the next picked
       one.
 
@@ -61,5 +61,5 @@ flowchart TD
 - Integration:
   - n/a: the ViewStore round trip is covered by its existing tests.
 - E2E:
-  - [ ] A Resources spec toggles the overview, steps with the buttons and
+  - [x] A Resources spec toggles the overview, steps with the buttons and
         the keys, and reloads.

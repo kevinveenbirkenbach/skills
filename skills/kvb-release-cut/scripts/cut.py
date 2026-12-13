@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """
 Args:
-    request --repo DIR --budget N --profile NAME [--range A..B]:
+    request --repo DIR --budget N --profile NAME [--range A..B | --first]:
         derives the release on its own: the HEAD tree of a clean checkout,
         the range from the commit of the newest vX.Y.Z tag on the
         first-parent line of HEAD (or of --range's start, whose end must be
-        HEAD) to HEAD, profile, budget and the upstream commit of pin.json;
-        a range that changes no file is refused.
+        HEAD; or, with --first and no such tag, the empty tree) to HEAD,
+        profile, budget and the upstream commit of pin.json; a range that
+        changes no file is refused.
     pinned --quality DIR:
         checks the installed kvb-quality-audit and kvb-quality-security in
         the skills directory DIR, the quality package, the interpreter and
@@ -58,12 +59,13 @@ SKILL = SCRIPT.parents[1]
 PIN = SKILL / "pin.json"
 OPERATOR = SKILL.parent / "kvb-org-operator" / "scripts" / "operator.py"
 INSTALLED = Path(".agents") / "skills" / SKILL.name / "scripts" / SCRIPT.name
+ROW_SCRIPT = "release-row.sh"
 TAGS = "v[0-9]*.[0-9]*.[0-9]*"
 PROFILES = ("quick", "standard", "deep")
 BUMPS = ("major", "minor", "patch")
 BOUND = ("tree", "range", "profile", "budget", "upstream")
 ATTESTED = frozenset({*BOUND, "invocations", "verdicts", "severities", "coverage", "accepted", "tokens", "minutes", "verdict"})
-PLANNED = frozenset({*BOUND, "out", "files", "seeds", "skill"})
+PLANNED = frozenset({*BOUND, "out", "files", "deleted", "seeds", "skill"})
 VERDICTS = ("confirmed", "needs_validation", "rejected")
 SEVERITIES = ("critical", "high", "medium", "low", "informational")
 FINISHED_UNITS = frozenset({"covered", "candidate", "not_applicable", "out_of_scope"})
@@ -252,26 +254,39 @@ def commit_of(root: Path, ref: str) -> str:
     return git(root, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{ref}^{{commit}}").strip()
 
 
-def release_start(root: Path) -> str:
+def newest_tag(root: Path) -> str | None:
     line = set(git(root, "rev-list", "--first-parent", "HEAD").split())
     for tag in git(root, "tag", "--merged", "HEAD", "--list", TAGS, "--sort=-v:refname").split():
         if commit_of(root, tag) in line:
             return tag
-    raise Refused("no vX.Y.Z tag lies on the first-parent line of HEAD: pass --range <tag>..HEAD")
+    return None
 
 
-def ranged(root: Path, option: str | None) -> tuple[str, str]:
+def ranged(root: Path, option: str | None, first: bool = False) -> tuple[str, str]:
     """
     Args:
         root: The checkout to release.
         option: The --range value, None for the newest release tag to HEAD.
+        first: --first: a first release, its range starting at the empty
+            tree so every file of HEAD enters the audit; refused once a
+            vX.Y.Z tag lies on the first-parent line of HEAD.
 
     Returns:
-        The range's start ref and its commit; an end other than HEAD's
-        commit is refused, since the release cuts HEAD.
+        The range's start ref and its commit, or the empty tree for a first
+        release; an end other than HEAD's commit is refused, since the
+        release cuts HEAD.
     """
+    if first:
+        if option is not None:
+            raise Refused("--first and --range exclude each other")
+        tag = newest_tag(root)
+        if tag is not None:
+            raise Refused(f"{tag} lies on the first-parent line of HEAD: --first is for a first release only")
+        return "first release", git(root, "hash-object", "-t", "tree", "/dev/null").strip()
     if option is None:
-        start = release_start(root)
+        start = newest_tag(root)
+        if start is None:
+            raise Refused("no vX.Y.Z tag lies on the first-parent line of HEAD: pass --range <tag>..HEAD, or --first for a first release")
         return start, commit_of(root, start)
     start, separator, end = option.partition("..")
     if not separator or not start or not end:
@@ -296,7 +311,7 @@ def requested(args: argparse.Namespace, pin: dict) -> dict:
     """
     root = toplevel(args.repo)
     clean(root)
-    start, commit = ranged(root, args.range)
+    start, commit = ranged(root, args.range, args.first)
     listed = git(root, "diff", "--name-only", "--diff-filter=d", "-z", "--end-of-options", commit, commit_of(root, "HEAD"))
     if not [name for name in listed.split("\0") if name]:
         raise Refused(f"{start}..HEAD changes no file: nothing to release")
@@ -402,10 +417,32 @@ def copied(root: Path, name: str, expected: str, target: Path) -> None:
     target.write_bytes(data)
 
 
-def launcher(path: Path, text: str) -> None:
+def launcher(into: Path, name: str, program: Path) -> Path:
+    """
+    Args:
+        into: The private copy.
+        name: python or node.
+        program: The pinned program the launcher runs.
+
+    Returns:
+        into/bin/name, a copy of this skill's <name>-launcher.sh, which
+        reads program from into/pinned/name.
+    """
+    if "\n" in str(program):
+        raise Refused(f"the pinned {name} path {str(program)!r} holds a newline")
+    pinned = into / "pinned" / name
+    pinned.parent.mkdir(mode=PRIVATE, parents=True, exist_ok=True)
+    pinned.write_text(f"{program}\n", encoding="utf-8")
+    source = SCRIPT.with_name(f"{name}-launcher.sh")
+    try:
+        text = source.read_bytes()
+    except OSError:
+        raise Refused(f"{source} is missing") from None
+    path = into / "bin" / name
     path.parent.mkdir(mode=PRIVATE, parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
+    path.write_bytes(text)
     path.chmod(PRIVATE)
+    return path
 
 
 def snapshot(quality: Path, pin: dict, into: Path) -> Path:
@@ -443,11 +480,9 @@ def snapshot(quality: Path, pin: dict, into: Path) -> Path:
         if "/" in name or name.startswith("."):
             raise Refused(f"{root / pin['lock']} names {name!r}, no upstream file name")
         copied(root, f"{pin['upstream_dir']}/{name}", expected, into / pin["upstream_dir"] / name)
-    wrapper = into / "bin" / "python"
-    boot = into / "boot.py"
-    boot.write_text(BOOT.format(lib=json.dumps(str(into / "lib")), wrapper=json.dumps(str(wrapper))), encoding="utf-8")
-    launcher(wrapper, f"#!/bin/sh\nexec {shlex.quote(str(python))} -E -s -S {shlex.quote(str(boot))} \"$@\"\n")
-    launcher(into / "bin" / "node", f"#!/bin/sh\nexec {shlex.quote(str(node))} \"$@\"\n")
+    wrapper = launcher(into, "python", python)
+    launcher(into, "node", node)
+    (into / "boot.py").write_text(BOOT.format(lib=json.dumps(str(into / "lib")), wrapper=json.dumps(str(wrapper))), encoding="utf-8")
     return wrapper
 
 
@@ -615,18 +650,22 @@ def ansi_c(text: str) -> str:
     return f"$'{escaped}'"
 
 
-def installed_script() -> tuple[Path, str]:
+def installed_script(name: str = SCRIPT.name) -> tuple[Path, str]:
     """
+    Args:
+        name: cut.py or another file of this skill's scripts/.
+
     Returns:
-        The installed cut.py under ~/.agents/skills and its sha256, once its
-        bytes are the ones running now: the row never names a worktree copy.
+        The installed file under ~/.agents/skills and its sha256, once its
+        bytes are the ones beside the running cut.py: the row never names a
+        worktree copy.
     """
-    path = Path.home() / INSTALLED
+    path = (Path.home() / INSTALLED).with_name(name)
     if path.resolve() != path or not path.is_file():
         raise Refused(f"{path} is missing or a symlink: install the skills first")
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
-    if digest != hashlib.sha256(SCRIPT.read_bytes()).hexdigest():
-        raise Refused(f"{path} differs from the running {SCRIPT}: install the skills first")
+    if digest != hashlib.sha256(SCRIPT.with_name(name).read_bytes()).hexdigest():
+        raise Refused(f"{path} differs from the running {SCRIPT.with_name(name)}: install the skills first")
     return path, digest
 
 
@@ -640,24 +679,29 @@ def release_row(request: dict, result: dict, bump: str, message: str, pkgmgr: Pa
         pkgmgr: The absolute pkgmgr the version check ran.
 
     Returns:
-        The operator.py add line. Its command checks the installed cut.py
-        against the sha256 shown in it, runs that file's verify of the
-        attested tree, so a commit, a change or an upstream commit after
-        the audit stops it, then `pkgmgr release` with the message inline,
-        which the operator's card shows.
+        The operator.py add line. Its command is one bash call of the
+        installed release-row.sh, which checks the installed cut.py against
+        the sha256 shown in the row, runs that file's verify of the attested
+        tree, so a commit, a change or an upstream commit after the audit
+        stops it, then `pkgmgr release` with the message inline, which the
+        operator's card shows; the reason names release-row.sh's sha256, and
+        --pin of both files makes the row run only their checked bytes.
     """
     script, digest = installed_script()
-    python, checker = absolute_program("python3"), absolute_program("sha256sum")
-    check = f"printf '%s  %s\\n' {digest} {shlex.quote(str(script))} | {shlex.quote(str(checker))} --check --strict --status"
-    guard = shlex.join([str(python), "-I", str(script), "verify", "--repo", request["root"], "--tree", request["tree"]])
-    command = f"{check} && {guard} && {shlex.quote(str(pkgmgr))} release {bump} -m {ansi_c(message)}"
+    row, row_digest = installed_script(ROW_SCRIPT)
+    python, checker, shell = absolute_program("python3"), absolute_program("sha256sum"), absolute_program("bash")
+    command = shlex.join([
+        str(shell), str(row), digest, str(script), str(checker), str(python), request["root"], request["tree"], str(pkgmgr), bump,
+    ]) + f" {ansi_c(message)}"
     slug = SLUG.sub("-", f"release-{Path(request['root']).name.lower()}-{request['tree'][:12]}").strip("-")
     reason = (
         f"release {bump} of tree {request['tree']}: attestation {result['verdict']} for {request['range']},"
         f" profile {request['profile']}, budget {request['budget']}; message sha256"
-        f" {hashlib.sha256(message.encode('utf-8')).hexdigest()}; only the operator's passkey signs"
+        f" {hashlib.sha256(message.encode('utf-8')).hexdigest()}; {ROW_SCRIPT} sha256 {row_digest};"
+        " only the operator's passkey signs"
     )
-    return shlex.join([str(python), str(OPERATOR), "add", slug, "--dir", request["root"], "--command", command, "--reason", reason, "--check", "manual"])
+    pins = ["--pin", f"{row}={row_digest}", "--pin", f"{script}={digest}"]
+    return shlex.join([str(python), str(OPERATOR), "add", slug, "--dir", request["root"], "--command", command, "--reason", reason, "--check", "manual", "--kind", "operator", *pins])
 
 
 def message_of(path: str) -> str:
@@ -709,6 +753,7 @@ def options(argv: list[str]) -> argparse.Namespace:
         command.add_argument("--budget", type=count, required=True)
         command.add_argument("--profile", choices=PROFILES, required=True)
         command.add_argument("--range")
+        command.add_argument("--first", action="store_true")
         if name == "request":
             continue
         for flag in ("--out", "--medusa", "--quality"):

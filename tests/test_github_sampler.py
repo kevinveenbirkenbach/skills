@@ -359,7 +359,7 @@ class TestStubGh(SamplerCase):
         self.assertEqual({(tuple(call["token"]), call["prompt"]) for call in calls}, {((), "1")})
         written = json.loads((self.out / sampler.OUTPUT).read_text(encoding="utf-8"))
         self.assertEqual(len(written["prs"] + written["issues"]), 6)
-        self.assertEqual(sorted(path.name for path in self.out.iterdir()), [sampler.OUTPUT, sampler.STATE])
+        self.assertEqual(sorted(path.name for path in self.out.iterdir()), sorted([sampler.OUTPUT, sampler.STATE, sampler.github_belts.OUTPUT]))
 
     def test_the_sampler_never_reads_or_passes_a_token(self):
         source = SAMPLER.read_text(encoding="utf-8")

@@ -53,6 +53,7 @@ JSON_BYTES = 1 << 24
 FILE_BYTES = 1 << 16
 HTTP_SECONDS = 30
 KEYRING_SECONDS = 10
+BEARER = "Bearer "
 PAGE_SIZE = 100
 MAX_PAGES = 20
 TEXT = 300
@@ -113,7 +114,8 @@ def first_line(text: str) -> str:
 class Client:
     """Args:
         base: the instance's https base of openproject_sources.URL.
-        token: the API token, sent as basic auth of the user apikey.
+        token: the API token, sent as basic auth of the user apikey, or an
+            OAuth access token prefixed with BEARER, sent as it is.
         send: send_http() or a stand-in with its signature.
 
     Returns:
@@ -126,7 +128,7 @@ class Client:
     def __init__(self, base: str, token: str, send: Send) -> None:
         self.base = base
         self.send = send
-        self.auth = "Basic " + base64.b64encode(f"apikey:{token}".encode()).decode("ascii")
+        self.auth = token if token.startswith(BEARER) else "Basic " + base64.b64encode(f"apikey:{token}".encode()).decode("ascii")
 
     def __repr__(self) -> str:
         return f"Client({self.base})"
@@ -449,13 +451,39 @@ def keyring_token(url: str) -> tuple[str, str]:
     if shutil.which("secret-tool") is None:
         return "", "secret-tool not found: install libsecret's secret-tool"
     try:
-        done = subprocess.run(openproject_sources.lookup_argv(url), capture_output=True, text=True, timeout=KEYRING_SECONDS, check=False)
+        token = looked_up(openproject_sources.lookup_argv(url))
+        tokens = None if token else oauth_tokens(url)
     except (OSError, subprocess.SubprocessError) as error:
         return "", f"secret-tool failed: {type(error).__name__}"
-    token = done.stdout.strip()
-    if done.returncode != 0 or not token:
-        return "", f"no OpenProject token in the keyring for {url}: run {openproject_sources.store_command(url)}"
-    return token, ""
+    if token:
+        return token, ""
+    if tokens is not None:
+        return f"{BEARER}{tokens['access_token']}", ""
+    return "", f"no OpenProject token in the keyring for {url}: run {openproject_sources.store_command(url)} or connect with OAuth in the account popup"
+
+
+def looked_up(argv: list[str]) -> str:
+    """Returns:
+        What secret-tool prints for argv, stripped, "" when it finds none;
+        its output never reaches an error.
+    """
+    done = subprocess.run(argv, capture_output=True, text=True, timeout=KEYRING_SECONDS, check=False)
+    return done.stdout.strip() if done.returncode == 0 else ""
+
+
+def oauth_tokens(url: str) -> dict | None:
+    """Returns:
+        The OAuth tokens client/connections.py stored for url (requirement
+        191): {access_token, refresh_token, client_id, expires}, None while
+        none or a malformed object is stored.
+    """
+    raw = looked_up(["secret-tool", "lookup", *openproject_sources.oauth_attributes(url)])
+    try:
+        tokens = json.loads(raw) if raw else None
+    except ValueError:
+        return None
+    shaped = isinstance(tokens, dict) and all(isinstance(tokens.get(key), str) for key in ("access_token", "refresh_token", "client_id")) and isinstance(tokens.get("expires"), int | float)
+    return tokens if shaped and tokens["access_token"].isprintable() and " " not in tokens["access_token"] else None
 
 
 def board_items(client: Client, entry: dict) -> list[dict]:

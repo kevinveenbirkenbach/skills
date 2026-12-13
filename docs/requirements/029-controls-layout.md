@@ -47,21 +47,21 @@ flowchart TD
 
 ## Acceptance Criteria
 
-- [ ] On every Controls tab the switch sits in `.box-head` at the box's top
-      edge.
-- [ ] The Groups and Rule sets cards are as wide as the Rules card (within
+- [ ] ~~On every Controls tab the switch sits in `.box-head` at the box's top
+      edge.~~ superseded by 219 and 253 (operator pick 2026-12-09)
+- [x] The Groups and Rule sets cards are as wide as the Rules card (within
       1 px).
-- [ ] Per form all labels share one top offset (within 1 px); each mic
+- [x] Per form all labels share one top offset (within 1 px); each mic
       button lies inside its field.
-- [ ] With 40 fixture paths of which 30 lack their folder, the list shows
+- [x] With 40 fixture paths of which 30 lack their folder, the list shows
       10 rows and "show 30 missing", which reveals them; error rows first.
-- [ ] Checking two member chips and saving signs a group of those two.
-- [ ] `grep -n 'multiple' orchestrator/templates/page-rules.js` finds no
+- [x] Checking two member chips and saving signs a group of those two.
+- [x] `grep -n 'multiple' orchestrator/templates/page-rules.js` finds no
       multi-select.
 
 ### Tests
 
-- [ ] Unit: settings list filter and order.
-- [ ] Integration: n/a: the signed group and rule set APIs are unchanged.
-- [ ] E2E: the layout probes and a group creation at 1920, 1366 and 390;
+- [x] Unit: settings list filter and order.
+- [x] Integration: n/a: the signed group and rule set APIs are unchanged.
+- [x] E2E: the layout probes and a group creation at 1920, 1366 and 390;
       screenshots.

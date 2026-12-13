@@ -45,18 +45,18 @@ flowchart TD
 
 ### Stamp
 
-- [ ] A front card whose row the runner runs shows `RUNNING`, a queued one
+- [x] A front card whose row the runner runs shows `RUNNING`, a queued one
       `QUEUED`, a stale one `STALE`.
-- [ ] The stamp's computed colour is not grey and its opacity is 1.
-- [ ] A swipe gesture on a greyed card neither moves nor hides the stamp.
-- [ ] A card that is not greyed shows no fixed stamp.
+- [x] The stamp's computed colour is not grey and its opacity is 1.
+- [x] A swipe gesture on a greyed card neither moves nor hides the stamp.
+- [x] A card that is not greyed shows no fixed stamp.
 
 ### Tests
 
 - Unit:
-  - [ ] `blocked_reasons` returns the kind for a running and a queued job.
+  - [x] `blocked_reasons` returns the kind for a running and a queued job.
 - Integration:
-  - [ ] The Match state payload carries `blocked_kind` for a blocked card.
+  - [x] The Match state payload carries `blocked_kind` for a blocked card.
 - E2E:
-  - [ ] `tests/e2e/test_match_stamp_e2e.py`: all three stamps, colour and
+  - [x] `tests/e2e/test_match_stamp_e2e.py`: all three stamps, colour and
         opacity probe, screenshots at 1920, 1366 and 390.

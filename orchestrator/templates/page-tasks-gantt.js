@@ -230,6 +230,9 @@
   }
 
   function burnChart(rows, shown) {
+    if (flowMode()) {
+      return flowChart();
+    }
     const picked = Plan.scoped(rows, taskView.scope, {filtered: shown, since: state.since, until: state.until, now: state.now, holders: lineHolders()});
     const series = Plan.burn(picked.rows, {estimation: estimation(), from: picked.from, to: picked.to}).points;
     const trend = Plan.trend(series, settings.trend);
@@ -299,7 +302,7 @@
   }
 
   async function requestEstimates() {
-    const signed = await signedProof("/api/board/sign", {action: "estimates"}, "Request estimates");
+    const signed = await signedProof("/api/board/sign", {action: "estimates"}, "Request estimates", undefined, [SignItems.items.board("estimates", [])]);
     if (signed) {
       await act("estimates", "Request estimates", {proof: signed.proof});
     }
@@ -367,7 +370,7 @@
     }, icon(ESTIMATION_ICONS[id]))));
     const request = h("button", {type: "button", class: "btn small", id: "request-estimates", hidden: estimation() !== "points", ...named("Request estimates", "Request estimates: one newsletter asks every agent with a RASCI role in an unestimated task for business value and complexity"), on: {click: requestEstimates}}, icon("bi-send-check"), h("span", {class: "tool-word"}, "Request estimates"));
     taskView.plan = {modes, request, trend: null};
-    const shown = {list: () => [sortControls()], gantt: () => [forecastControl()], burn: () => [scopeControl(), trendControls()]}[view];
+    const shown = {list: () => [sortControls()], gantt: () => [forecastControl()], burn: () => [burnModeControl(), scopeControl(), trendControls(), flowKindControl()]}[view];
     return {view: [modes, ...(shown ? shown() : [])], actions: [request, ...(view === "list" ? [bulkControls()] : [])]};
   }
 

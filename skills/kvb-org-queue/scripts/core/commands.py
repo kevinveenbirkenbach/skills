@@ -2,42 +2,57 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
-import stat
 import time
 from collections.abc import Callable
 
 from kvbq_common import (
+    ALIASES,
+    BARRIER,
+    CLAIM_SECONDS,
     CODE,
     DRAIN,
     GRANTED,
-    HISTORIES,
-    HISTORY_SHOWN,
     HOST_SKILLS,
-    KIND_SETTINGS,
-    NUMBER,
+    JUMP,
+    LOG,
+    MOVED,
     OVERRIDE,
-    PERCENT_KEYS,
-    SETTINGS,
-    SLOT_LIMITS,
+    OVERRIDE_FIELDS,
+    OVERRIDES,
+    SAMPLE,
+    SHARE_FIELDS,
     STALL,
-    band,
-    caps,
+    SYS,
     code_of,
-    config,
-    config_problem,
-    fail,
+    cores,
+    failsafe,
     history,
-    learned,
+    ladders,
     limit_file,
-    limits,
-    nofollow,
+    pausing,
+    priorities,
     sibling,
     standstill,
+    strategies,
+    swapgate,
     watch,
 )
 from kvbq_decision import Poll, decide, labelled, stored_target
+from kvbq_heat import package_heat
+from kvbq_learning import durations_of, learned, limits, run_spread, timing_of
+from kvbq_load import need_of
+from kvbq_order import ladder_steps_of, mode_of
+from kvbq_overrides import (
+    disk_need,
+    entry_repository,
+    kept_overrides,
+    layer_of,
+    override_for,
+    slot_caps,
+    steered,
+)
 from kvbq_reasons import silent
+from kvbq_settings import band, config, profile_knobs, rules_of
 from kvbq_signatures import aliases_of, key_of
 from kvbq_store import prune, store
 
@@ -46,25 +61,105 @@ def cmd_list(args: argparse.Namespace) -> int:
     cfg = config()
     free, _ = watch.disk(cfg)
     now = time.time()
-    signatures, kinds = learned(cfg, now)
     steps: dict[str, list[str]] = {}
     aim = stored_target(cfg)
-    with store() as data:
-        data["entries"] = prune(data["entries"])
-        entries = list(data["entries"])
-        poll = Poll(free_gb=free, now=now, signatures=signatures, kinds=kinds, loaded={}, load=None, drain=data.get(DRAIN),
-                    target=aim, memory=None, granted=data.get(GRANTED))
-        verdicts, _, _ = decide(cfg, entries, poll, trace=steps)
-        verdicts = labelled(verdicts, (data.get(STALL) or {}).get("fired", []))
+    found = ranked(cfg, free, now, steps, aim)
+    entries, verdicts, signatures = found["entries"], found["verdicts"], found["signatures"]
     rows = active_rows(entries, signatures, now) + waiting_rows(entries, verdicts, steps, signatures, now)
     host = code_of(HOST_SKILLS) or CODE
     rows = [(position, e, eta, stamped(e, reason, host), trace) for position, e, eta, reason, trace in rows]
+    span = CLAIM_SECONDS + cfg["load_limits"]["sample_seconds"]
+    sample = found["sample"]
+    outside = outside_of(entries, sample if sample and now - sample["at"] <= span else None, cores.recent(watch.ROOT, now - span))
     if args.json:
-        rasci = sibling("rasci")
-        print(json.dumps(listed(rows, rasci.merged(False), rasci.wsjf, now), indent=1))
+        print(json.dumps(json_rows(cfg, found, rows, (free, outside, now)), indent=1))
         return 0
-    print_rows(rows, targets(cfg, aim), now)
+    if args.trace:
+        for entry_id, step in found["ladder"].items():
+            print(tab_line([entry_id, step, ladders.MEANINGS[step]]))
+        return 0
+    if found["halt"] is not None:
+        print(pausing.headline(found["halt"]))
+    if (swapping := swapgate.headline(swapgate.read(watch.ROOT, cfg, now))) is not None:
+        print(swapping)
+    shown = "-" if outside is None else f"{outside} %"
+    print_rows(rows, f"{targets(cfg, aim)}; strategy {strategies.label(cfg)}; outside {shown}", now,
+               failsafe.banner(found["failed"], found["arrival"]))
     return 0
+
+
+def ranked(cfg: dict, free: float, now: float, steps: dict[str, list[str]], aim: dict[str, float]) -> dict:
+    """Args:
+        cfg: the config.
+        free: free disk in GB.
+        now: epoch seconds.
+        steps: the trace decide() fills.
+        aim: stored_target() of the config.
+
+    Returns:
+        {entries, verdicts (labelled()), signatures, kinds, register, ladder
+        (ladder_steps_of()), failed, arrival, halt, sample} of one pass under
+        the store lock over the pruned entries, the quarantine sounded; a
+        pass that raises falls back to arrival order (failsafe.unranked()),
+        failed naming its error.
+    """
+    rasci = sibling("rasci")
+    found = {"failed": None, "arrival": False}
+    with store() as data:
+        sibling("quarantine").sound(data, now, ALIASES)
+        entries = list(data["entries"])
+        found["halt"] = pausing.record(data, now)
+        try:
+            data["entries"] = entries = prune(entries)
+            signatures, kinds = learned(cfg, now)
+            kinds = steered(kinds, kept_overrides(data, now), cfg["load_limits"])
+            poll = Poll(free_gb=free, now=now, signatures=signatures, kinds=kinds, loaded={}, load=None, drain=data.get(DRAIN),
+                        target=aim, memory=None, granted=data.get(GRANTED), hot=package_heat(cfg, SYS), pause=found["halt"])
+            verdicts, _, polled = decide(cfg, entries, poll, trace=steps)
+            found.update(ladder=ladder_steps_of(cfg, polled), register=rasci.merged(False))
+        except (Exception, SystemExit) as error:  # noqa: BLE001 # nocheck: clean.tool-pragma -- ruff's default set holds BLE001; a failed ranking falls back to arrival order
+            signatures, kinds, verdicts = {}, {}, failsafe.unranked(entries, error, steps)
+            found.update(failed=error, arrival=True, register={}, ladder={})
+        found.update(entries=entries, signatures=signatures, kinds=kinds, sample=data.get(SAMPLE),
+                     verdicts=labelled(verdicts, (data.get(STALL) or {}).get("fired", [])))
+    return found
+
+
+def json_rows(cfg: dict, found: dict, rows: list[tuple], seen: tuple[float, int | None, float]) -> list[dict]:
+    """Args:
+        cfg: the config.
+        found: ranked() of the pass.
+        rows: the stamped rows of the list.
+        seen: (free disk in GB, outside_of() or None, epoch seconds).
+
+    Returns:
+        listed() of the rows with their needs, learning, timing, run
+        spread, ladder step and the pause in force, marked by
+        failsafe.marked(); a timing pass that raises lists them untimed.
+    """
+    free, outside, now = seen
+    entries, signatures, kinds = found["entries"], found["signatures"], found["kinds"]
+    by_id = {e["id"]: e for e in entries}
+    meminfo = watch.MEMINFO.read_text(encoding="utf-8")
+    total = watch.meminfo_kb(meminfo)["MemTotal"] * 1024
+    failed = found["failed"]
+    try:
+        needs = {e["id"]: needs_of(need_of(cfg, e, signatures, kinds), disk_need(e, kinds), total) for e in entries}
+        learning = {e["id"]: learning_of(cfg, e, signatures, kinds) for e in entries}
+        timing = timing_of(entries, list(found["verdicts"]), durations_of(now), now)
+        spreads = {e["id"]: run_spread(durations_of(now), e) for e in entries}
+    except (Exception, SystemExit) as error:  # noqa: BLE001 # nocheck: clean.tool-pragma -- ruff's default set holds BLE001; a failed timing pass lists the entries untimed
+        failed, needs, learning, timing = failed or error, dict.fromkeys(by_id), dict.fromkeys(by_id), failsafe.untimed(entries)
+        spreads = {}
+    sample = found["sample"]
+    spare = free_of(sample if sample and now - sample["at"] <= CLAIM_SECONDS else None, free, meminfo)
+    rasci = sibling("rasci")
+    shown_rows = listed(rows, found["register"], rasci.wsjf, now, (needs, learning), (spare, outside), timing, rules_of(cfg), profile_knobs(cfg))
+    halt, ladder = found["halt"], found["ladder"]
+    for row in shown_rows:
+        row.update({**spreads.get(row["id"], {}), **({"ladder_step": ladder[row["id"]]} if row["id"] in ladder else {}),
+                    **({pausing.KEY: halt} if halt is not None else {})})
+    return failsafe.marked(shown_rows, failed, found["arrival"])
 
 
 def active_rows(entries: list[dict], signatures: dict[tuple[str, str], dict], now: float) -> list[tuple]:
@@ -95,8 +190,8 @@ def waiting_rows(entries: list[dict], verdicts: dict[str, str | None], steps: di
     return rows
 
 
-def print_rows(rows: list[tuple], header: str, now: float) -> None:
-    print(f"position\tid\tstatus\tkind\ttask\tneed_gb\twaited_min\teta_min\tworkdir\treason ({header})")
+def print_rows(rows: list[tuple], header: str, now: float, banner: str = "") -> None:
+    print(f"{banner}position\tid\tstatus\tkind\ttask\tneed_gb\twaited_min\teta_min\tworkdir\treason ({header})")
     for position, e, eta, reason, _ in rows:
         waited = ((e["granted"] or now) - e["enqueued"]) / 60
         print(tab_line(
@@ -105,7 +200,7 @@ def print_rows(rows: list[tuple], header: str, now: float) -> None:
         ))
 
 
-def targets(cfg: dict, aim: dict[str, float]) -> str:
+def targets(cfg: dict, target: dict[str, float]) -> str:
     """Returns:
         `target CPU <t> % RAM <t> % in band CPU <low>-<high> % RAM
         <low>-<high> %, limits <source>`: the source is the limits file
@@ -113,7 +208,7 @@ def targets(cfg: dict, aim: dict[str, float]) -> str:
         refused, else config; a refusal follows, naming why.
     """
     edges = band(cfg)
-    shown = " ".join(f"{r.upper()} {aim[r]:.1f} %" for r in ("cpu", "ram"))
+    shown = " ".join(f"{r.upper()} {target[r]:.1f} %" for r in ("cpu", "ram"))
     span = " ".join(f"{r.upper()} {edges['low'][r]:g}-{edges['high'][r]:g} %" for r in ("cpu", "ram"))
     refused = limit_file.read(watch.ROOT, watch.limit_totals(cfg), True)[1]
     source = watch.ROOT / (limit_file.NAME if refused is None else limit_file.LAST) if limit_file.KEY in cfg else "config"
@@ -153,34 +248,154 @@ def job_class(entry: dict, pin: int | None) -> str:
     return "fix" if pin == 2 else "feature"
 
 
+def needs_of(share: dict[str, float], need_gb: float, total: int) -> dict[str, float | int]:
+    """Args:
+        share: need_of() of an entry, in percentage points.
+        need_gb: the entry's disk need in GB.
+        total: the host's RAM in bytes.
+
+    Returns:
+        {cpu_percent, ram_bytes, disk_bytes}: what the entry books.
+    """
+    return {"cpu_percent": round(share["cpu"], 1), "ram_bytes": round(share["ram"] / 100 * total), "disk_bytes": round(need_gb * watch.GB)}
+
+
+def free_of(sample: dict | None, free_gb: float, meminfo: str) -> dict[str, float | int | None]:
+    """Args:
+        sample: {cpu, mem, at} the last poll of a hold measured (SAMPLE), None
+            once it is older than CLAIM_SECONDS.
+        free_gb: free disk in GB.
+        meminfo: the text of /proc/meminfo.
+
+    Returns:
+        {cpu_percent, ram_bytes, disk_bytes}: what the host has free, CPU
+        and RAM as that poll measured them; without a sample CPU None and
+        RAM as meminfo gives it now.
+    """
+    total = watch.meminfo_kb(meminfo)["MemTotal"] * 1024
+    used = watch.mem_used_percent(meminfo) if sample is None else sample["mem"]
+    return {"cpu_percent": None if sample is None else round(100 - sample["cpu"], 1), "ram_bytes": round((100 - used) / 100 * total),
+            "disk_bytes": round(free_gb * watch.GB)}
+
+
+def outside_cpu(host: float | None, jobs: list[float | None]) -> int | None:
+    """Args:
+        host: the host CPU busy percent over the load window, None unknown.
+        jobs: each active job tree's CPU over its load window in percent of
+            the host, None for one not measured yet.
+
+    Returns:
+        The CPU outside the queue: host less the jobs' sum, in whole
+        percent of the host, at least 0; None while host or a job is
+        unknown.
+    """
+    if host is None or None in jobs:
+        return None
+    return round(max(host - sum(jobs), 0.0))
+
+
+def outside_of(entries: list[dict], sample: dict | None, rows: list[dict]) -> int | None:
+    """Args:
+        entries: the queue entries; the active ones are the jobs.
+        sample: {cpu, mem, at} a waiting hold's last poll measured (SAMPLE)
+            while fresh, else None.
+        rows: cores.recent() of the fresh span, oldest first; each running
+            hold leaves one per measurement.
+
+    Returns:
+        outside_cpu() of the newest host reading among sample and the
+        active jobs' rows, less the newest cores.WINDOW of each active job.
+    """
+    active = [e["id"] for e in entries if e["status"] == "active"]
+    latest = {row["job"]: row for row in rows if row.get("job") in active and isinstance(row.get(cores.WINDOW), int | float)
+              and isinstance(row.get("cpu"), int | float)}
+    readings = [(row["ts"], row["cpu"]) for row in latest.values()] + ([(sample["at"], sample["cpu"])] if sample else [])
+    host = max(readings)[1] if readings else None
+    return outside_cpu(host, [latest[i][cores.WINDOW] if i in latest else None for i in active])
+
+
 def listed(rows: list[tuple], register: dict[str, dict], score: Callable[[dict], tuple | None],
-           now: float) -> list[dict]:
+           now: float, booked: tuple[dict[str, dict], dict[str, dict]], host: tuple[dict, int | None], timing: dict[str, dict],
+           rules: list[dict] | None = None, knobs: dict[str, dict] | None = None) -> list[dict]:
     """Args:
         rows: (position, None while active, entry, ETA minutes or None, the
             reason list shows, the trace steps) in list order.
+        knobs: profile_knobs() of the config, the presets when None; a
+            row's priority carries its profile's ring.
         register: the merged kvb-org-rasci rows by task.
         score: rasci.wsjf, (value, complexity, WSJF) of a row or None.
         now: epoch seconds.
+        booked: ({entry id: needs_of()}, {entry id: learning_of()}).
+        host: (free_of() of the host, outside_of(), the CPU outside the
+            queue).
+        timing: timing_of() by entry id; its keys follow the others.
+        rules: the config's priority_rules, None for none.
 
     Returns:
         One object per row: position, id, status, kind, task, session,
         agent, cmd, title (title_of() at the hold's start, or None), class (job_class()), prio (the task's pin or None), wsjf (or
         None), waited_s, eta_s (or None), reason, trace, the steps of
         evaluate() that decided the entry at the poll that set its reason,
-        and override, whether `queue.py override` marked it.
+        override, whether `queue.py override` marked it, priority {mode,
+        rule}, its mode_of() under rules, workdir,
+        need_gb and log, the path of its output once it runs (or None),
+        moved, the id `queue.py move` placed it before until it starts (or
+        None), jump and barrier, whether `queue.py jump` or `queue.py
+        barrier` pinned it, needs, learning, free and outside_cpu, then
+        enqueued, granted, start_eta_s, run_s and eta_source (timing_of()).
     """
+    free, outside = host
+    needs, learning = booked
+    named = priorities.by_name({}) if knobs is None else knobs
     shown = []
     for position, e, eta, reason, trace in rows:
         row = register.get(e["task"], {})
         wsjf = score(row)
+        mode, rule = mode_of(e, rules or [], priorities.strictness(named))
         shown.append({
             "position": position, "id": e["id"], "status": e["status"], "kind": e["kind"], "task": e["task"],
             "session": e.get("session"), "agent": e["name"], "cmd": e.get("cmd"), "title": e.get("title"),
             "class": job_class(e, row.get("prio")), "prio": row.get("prio"),
             "wsjf": None if wsjf is None else wsjf[2], "waited_s": round((e["granted"] or now) - e["enqueued"]),
             "eta_s": None if eta is None else round(eta * 60), "reason": reason, "trace": trace, OVERRIDE: OVERRIDE in e,
+            "priority": {"mode": mode, "rule": rule, **({"ring": named[mode]["ring"]} if mode in named else {})}, "workdir": e.get("workdir"), "need_gb": e.get("need_gb"), LOG: e.get(LOG),
+            MOVED: e[MOVED]["before"] if MOVED in e else None, JUMP: JUMP in e, BARRIER: BARRIER in e,
+            "needs": needs[e["id"]], "learning": learning[e["id"]], "free": free, "outside_cpu": outside, **timing[e["id"]],
         })
     return shown
+
+
+def learning_of(cfg: dict, entry: dict, signatures: dict[tuple[str, str], dict], kinds: dict[str, dict]) -> dict:
+    """
+    Args:
+      cfg: the config.
+      entry: a queue entry.
+      signatures: the signature map of history.learn().
+      kinds: steered() kinds.
+
+    Returns:
+      {source: the layer layer_of() picks or None, subkind, repository,
+      branch, values: {cpu, ram, disk, slots: {learned, override, effective}}}:
+      learned what the entry books without overrides (cpu and ram in
+      percent, disk in GB, slots the learned limit of its subkind, else
+      kind, layer), override the record of override_for() or None,
+      effective what binds (for slots the override or config cap of its
+      subkind, else kind, None while only the band binds).
+    """
+    kind, sub = entry["kind"], entry.get(history.SUBKIND)
+    records = kinds.get(kind, {}).get(OVERRIDES, [])
+    plain = {**kinds, kind: {k: v for k, v in kinds[kind].items() if k != OVERRIDES}} if kind in kinds else kinds
+    learned_share, share = need_of(cfg, entry, signatures, plain), need_of(cfg, entry, signatures, kinds)
+    row = history.layer_for(kinds.get(kind, {}).get(history.LAYERS, []), kind, sub, None, None)
+    capped = slot_caps(cfg, kinds)
+    found = {field: override_for(records, entry, field) for field in OVERRIDE_FIELDS if field != "slots"}
+    slot = next((r for scope in (sub, kind) if scope is not None for r in records if r["field"] == "slots" and r["scope"] == scope), None)
+    values = {field: {"learned": round(learned_share[field], 2), "override": found[field], "effective": round(share[field], 2)} for field in SHARE_FIELDS}
+    values["disk"] = {"learned": entry["need_gb"], "override": found["disk"], "effective": disk_need(entry, kinds)}
+    values["slots"] = {"learned": None if row is None else row["limit"], "override": slot, "effective": capped.get(sub) if sub in capped else capped.get(kind)}
+    layer = layer_of(entry, kinds)
+    return {"source": None if layer is None else layer["layer"], history.SUBKIND: sub, history.REPOSITORY: entry_repository(entry),
+            history.BRANCH: entry.get(history.BRANCH), "values": values}
 
 
 def tab_line(fields: list[object]) -> str:
@@ -190,138 +405,5 @@ def tab_line(fields: list[object]) -> str:
 def cmd_history(_: argparse.Namespace) -> int:
     cfg = config()
     signatures, kinds = learned(cfg, time.time())
-    print(history.report(signatures, kinds, limits(cfg, kinds, [])), end="")
-    return 0
-
-
-def cmd_cancel(args: argparse.Namespace) -> int:
-    session, _ = sibling("council").caller(args.session)
-    with store() as data:
-        mine = [
-            e for e in data["entries"]
-            if e["id"] == args.id and e["status"] == "waiting" and e["session"] == session
-        ]
-        if not mine:
-            fail(f"no waiting entry {args.id} of this session; `queue.py list` shows the ids")
-        data["entries"].remove(mine[0])
-    print(f"cancelled {args.id}")
-    return 0
-
-
-def cmd_override(args: argparse.Namespace) -> int:
-    with store() as data:
-        waiting = [e for e in data["entries"] if e["id"] == args.id and e["status"] == "waiting"]
-        if not waiting:
-            fail(f"no waiting entry {args.id}; `queue.py list` shows the ids")
-        waiting[0].setdefault(OVERRIDE, {"ts": time.time()})
-    print(f"override {args.id}: it starts at its next poll while the live guard and the disk allow")
-    return 0
-
-
-def learnings(cfg: dict, signatures: dict[tuple[str, str], dict], kinds: dict[str, dict], rows: list[dict]) -> dict:
-    """Args:
-        cfg: the config.
-        signatures: the signature map of history.learn().
-        kinds: the kind map of history.learn().
-        rows: the history rows (history.read()).
-
-    Returns:
-        kinds: {kind: its learned values (history.kind_stats() with light
-        and ram_cap, runs 0 for a kind without rows), slot_limit and
-        slot_source (history.slot_limits())}; signatures: one object per
-        learned kind and signature with its values; budget_percent,
-        ram_cap_percent, load_limits and slot_limits of the config; history:
-        the last HISTORY_SHOWN rows by end.
-    """
-    light, ram_caps = set(cfg.get("light_kinds", [])), cfg.get(history.RAM_CAP, {})
-    unknown = history.kind_stats([], cfg["load_limits"])
-    return {
-        "kinds": {
-            kind: {**(kinds.get(kind) or {**unknown, "light": kind in light, "ram_cap": ram_caps.get(kind)}), "slot_limit": limit, "slot_source": source}
-            for kind, (limit, source) in limits(cfg, kinds, []).items()
-        },
-        "signatures": [
-            {"kind": kind, "signature": name, **stats}
-            for (kind, name), stats in sorted(signatures.items(), key=lambda item: item[0][::-1]) if kind != history.ANY_KIND
-        ],
-        "budget_percent": cfg["budget_percent"], history.RAM_CAP: ram_caps, "load_limits": cfg["load_limits"], SLOT_LIMITS: caps(cfg),
-        "history": sorted(rows, key=lambda row: row["end"])[-HISTORY_SHOWN:],
-    }
-
-
-def cmd_learned(_: argparse.Namespace) -> int:
-    cfg = config()
-    signatures, kinds = learned(cfg, time.time())
-    print(json.dumps(learnings(cfg, signatures, kinds, history.read(HISTORIES)), indent=1))
-    return 0
-
-
-def stored_config() -> dict:
-    """Returns:
-        The config file as it stands, checked like every reader checks it;
-        fail() on a missing, linked, unusable or incomplete file, so a
-        change never builds on the SHIPPED fallback.
-    """
-    if watch.CONFIG.is_symlink():
-        fail(f"{watch.CONFIG} is a link; change its target by hand")
-    try:
-        cfg = watch.load_config()
-        checked = None if cfg is None else watch.checked_config(cfg)
-    except watch.UNUSABLE as error:
-        fail(f"{watch.CONFIG} is unusable ({error}); fix it by hand first")
-    if checked is None:
-        fail(f"no config at {watch.CONFIG}")
-    problem = config_problem(checked)
-    if problem is not None:
-        fail(problem)
-    return checked
-
-
-def setting_keys(cfg: dict) -> list[str]:
-    return [*(f"{section}.{name}" for section, names in SETTINGS.items() for name in names),
-            *(f"{section}.{kind}" for section in KIND_SETTINGS for kind in cfg["slot_need_gb"])]
-
-
-def bound_problem(key: str, value: float) -> str | None:
-    """Returns:
-        Why value does not fit key beyond config_problem(): a slot limit is
-        a whole number, every other setting lies above 0 and a load limit
-        percentage at most 100; None when it fits.
-    """
-    if key.startswith(f"{SLOT_LIMITS}."):
-        return None if isinstance(value, int) else f"{key} takes a whole number of slots"
-    if value <= 0:
-        return f"{key} must lie above 0"
-    return f"{key} is a percentage up to 100" if key in PERCENT_KEYS and value > 100 else None
-
-
-def changed_config(cfg: dict, key: str, text: str) -> dict:
-    """Args:
-        cfg: the config file's content.
-        key: `<section>.<name>`, one of setting_keys().
-        text: the new value, a plain decimal number.
-
-    Returns:
-        cfg with key set to the number; fail() on an unknown key, a value
-        that is no number or one the config check refuses.
-    """
-    if key not in setting_keys(cfg):
-        fail(f"{key} is no setting config set changes; one of {', '.join(setting_keys(cfg))}")
-    if not NUMBER.fullmatch(text):
-        fail(f"{text!r} is no plain decimal number")
-    value = float(text) if "." in text else int(text)
-    section, _, name = key.partition(".")
-    changed = {**cfg, section: {**cfg.get(section, {}), name: value}}
-    problem = config_problem(changed) or bound_problem(key, value)
-    if problem is not None:
-        fail(problem)
-    return changed
-
-
-def cmd_config(args: argparse.Namespace) -> int:
-    cfg = stored_config()
-    changed = changed_config(cfg, args.key, args.value)
-    mode = stat.S_IMODE(os.lstat(watch.CONFIG).st_mode)
-    nofollow.rewrite(watch.CONFIG.parent, watch.CONFIG, json.dumps(changed, indent=2) + "\n", mode)
-    print(f"config {args.key} = {args.value}")
+    print(sibling("tables").report(signatures, kinds, limits(cfg, kinds, []), history), end="")
     return 0

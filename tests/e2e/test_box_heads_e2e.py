@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -17,17 +18,18 @@ import test_match_review_e2e as matched
 import test_workbench_w4_e2e as w4
 from hub_case import HubCase
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/box-heads-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "box-heads-shots")))
 VIEWS = {
     "stream": "Stream",
-    "tasks/match": "Match",
+    "tasks/match": "Tasks",
     "tasks/list": "Tasks",
     "tasks/board": "Tasks",
     "resources": "Resources",
     "agents/orbit": "Agents",
     "artifacts/orbit": "Artifacts",
-    "stream/rules": "Controls",
+    "rules": "Controls",
 }
+TITLE_ONLY = {"rules"}
 PINNED = ["tasks/match", "tasks/list", "tasks/board", "agents/orbit", "artifacts/orbit"]
 PATTERNS = ["dots", "stripes", "waves", "grid", "rings"]
 BUTTON = """
@@ -41,17 +43,14 @@ BAND = """(async () => {@HELPERS@@BUTTON@
     return {error: "no screen"};
   }
   const main = document.getElementById("main");
-  const head = await until(() => main.querySelector(".box-head"), 8000);
+  const bar = document.getElementById("page-tools");
+  const head = await until(() => bar.querySelector(":scope > .box-head"), 8000);
   if (!head) {
     return {error: text(main).slice(0, 300)};
   }
   await sleep(400);
-  let first = true;
-  for (let node = head; node !== main; node = node.parentElement) {
-    first = first && node.parentElement.firstElementChild === node;
-  }
-  const style = getComputedStyle(main);
-  const outer = main.getBoundingClientRect();
+  const first = bar.firstElementChild === head;
+  const dock = document.getElementById("dock").getBoundingClientRect();
   const box = head.getBoundingClientRect();
   const shown = [...head.querySelectorAll(":scope > *, :scope > .box-slot > *")].filter((node) => node.getClientRects().length);
   const tops = shown.map((node) => Math.round(node.getBoundingClientRect().top));
@@ -65,8 +64,8 @@ BAND = """(async () => {@HELPERS@@BUTTON@
   });
   return {
     controls, centers, token: getComputedStyle(document.documentElement).getPropertyValue("--control-h").trim(),
-    label: head.getAttribute("aria-label"), count: all(".box-head", main).length, cards: all(".card.controls", main).length, first,
-    edges: [box.top - outer.top - parseFloat(style.borderTopWidth), box.left - outer.left - parseFloat(style.borderLeftWidth), outer.left + main.clientLeft + main.clientWidth - box.right].map((value) => Math.round(value * 10) / 10),
+    label: head.getAttribute("aria-label"), count: all(".box-head", bar).length, inside: all(".box-head", main).length, cards: all(".card.controls", main).length, first,
+    docked: box.top >= dock.top - 0.5 && box.bottom <= dock.bottom + 0.5,
     height: Math.round(box.height), rows: Math.max(new Set(tops).size, controlRows), button: buttonHeight(head, "button.btn.small, button.btn"),
     wide: document.documentElement.scrollWidth > innerWidth + 1, violations: window.e2eViolations || null,
   };
@@ -103,11 +102,11 @@ EDGE = """(async () => {@HELPERS@
     card.dataset.pattern = pattern;
     await sleep(60);
     const shown = getComputedStyle(card);
-    const edge = getComputedStyle(card, "::before");
+    const edge = getComputedStyle(head, "::after");
     const after = getComputedStyle(head, "::before");
     found[pattern] = {
-      border: shown.borderTopWidth, bar: edge.backgroundImage.startsWith("linear-gradient"), size: edge.height, scroll: shown.overflowY,
-      fade: (edge.maskImage || edge.webkitMaskImage || "").replace(/\\s+/g, " "),
+      border: shown.borderTopWidth, bar: edge.backgroundImage.startsWith("linear-gradient"), size: Math.round(parseFloat(edge.height) / card.clientHeight * 1000) / 1000, scroll: shown.overflowY, body: getComputedStyle(card.querySelector(".match-body")).overflowY,
+      fade: edge.backgroundImage.endsWith("rgba(0, 0, 0, 0))"),
       flush: Math.round(head.getBoundingClientRect().top - card.getBoundingClientRect().top), top: after.top,
       mask: (after.maskImage || after.webkitMaskImage || "").replace(/\\s+/g, " "), hatch: after.backgroundImage !== "none",
     };
@@ -156,17 +155,18 @@ class TestBoxHeads(HubCase):
 
     def check_band(self, row: dict, view: str, width: int, home: dict) -> None:
         self.assertNotIn("error", row, row)
-        self.assertEqual((row["label"], row["count"], row["cards"], row["first"]), (VIEWS[view], 1, 0, True), row)
-        self.assertEqual(row["edges"], [0, 0, 0], row)
+        self.assertEqual((row["label"], row["count"], row["inside"], row["cards"], row["first"], row["docked"]), (VIEWS[view], 1, 0, 0, True, True), row)
         self.assertEqual((row["wide"], w4.quiet(row["violations"])), (False, []), row)
         self.assertEqual(row["token"], "36px", row)
-        self.assertTrue(row["controls"], row)
-        self.assertEqual([control for control in row["controls"] if abs(control[1] - 36) > 1], [], row)
+        self.assertTrue(row["controls"] or view in TITLE_ONLY, row)
+        high = 32 if view.startswith("artifacts/") else 36
+        self.assertEqual([control for control in row["controls"] if abs(control[1] - high) > 1], [], row)
         if view == "stream" and row["rows"] == 1:
             self.assertLessEqual(max(row["centers"]) - min(row["centers"]), 2, row)
         if width == 1920 and row["rows"] == 1:
-            self.assertLessEqual(abs(row["height"] - home["head"]), 1, (row, home["head"]))
-            self.assertLessEqual(abs(row["button"] - home["button"]), 1, (row, home["button"]))
+            self.assertLessEqual(row["height"], home["head"] + 1, (row, home["head"]))
+            if view not in TITLE_ONLY:
+                self.assertLessEqual(abs(row["button"] - home["button"]), 1, (row, home["button"]))
         else:
             self.assertLessEqual(row["height"], row["rows"] * (home["head"] + 6) + 1, (row, home["head"]))
 
@@ -190,8 +190,8 @@ class TestBoxHeads(HubCase):
             with self.subTest(browser=browser, width=width, step="edge"):
                 self.assertNotIn("error", edge, edge)
                 for pattern, found in edge["found"].items():
-                    self.assertEqual((found["border"], found["bar"], found["size"], found["scroll"], found["flush"], found["top"], found["hatch"]), ("0px", True, "22px", "auto", 0, "0px", True), (pattern, found))
-                    self.assertTrue(found["fade"].startswith("linear-gradient(rgb(0, 0, 0) 0px"), (pattern, found))
+                    self.assertEqual((found["border"], found["bar"], found["fade"], found["scroll"], found["body"], found["flush"], found["top"], found["hatch"]), ("0px", True, True, "visible", "auto", 0, "0px", True), (pattern, found))
+                    self.assertLessEqual(abs(found["size"] - 0.125), 0.01, (pattern, found))
                     self.assertTrue(found["mask"].startswith("linear-gradient(rgba(0, 0, 0, 0) 0px"), (pattern, found))
 
     def test_chromium_puts_one_flush_band_on_every_box_and_keeps_the_card_bar_on_the_edge(self):
@@ -199,7 +199,6 @@ class TestBoxHeads(HubCase):
         (OUT / "chromium-box-heads.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.check(data, "chromium")
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_puts_one_flush_band_on_every_box_and_keeps_the_card_bar_on_the_edge(self):
         data = self.drive(self.steps("firefox"), None, "bidi.mjs", os.environ.get("FIREFOX", "firefox"), init=w4.GUARD)
         (OUT / "firefox-box-heads.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

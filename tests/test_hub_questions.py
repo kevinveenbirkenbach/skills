@@ -8,7 +8,7 @@ import unittest
 from unittest import mock
 
 from hub_case import HubCase
-from hub_support import CLIENT, HOOK, PRESENT, Key, key
+from hub_support import HOOK, HOOK_ONCE, PRESENT, Key, key
 from kvb_orchestrator import batches
 
 PICK = "Execute (Recommended)"
@@ -54,7 +54,7 @@ class TestHubQuestions(HubCase):
 
     def hook(self, payload: dict, timeout: str) -> subprocess.Popen:
         trust = ["--approvers", str(self.approvers), "--replay", str(self.replay / "hook.json")]
-        process = subprocess.Popen([sys.executable, str(CLIENT), "--port", str(self.port), "--timeout", timeout, *trust], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        process = subprocess.Popen([sys.executable, str(HOOK_ONCE), str(self.masking), "--port", str(self.port), "--timeout", timeout, *trust], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         process.stdin.write(json.dumps(payload))
         process.stdin.close()
         self.addCleanup(process.stdout.close)

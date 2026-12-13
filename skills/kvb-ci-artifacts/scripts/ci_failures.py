@@ -5,7 +5,8 @@ Usage:
     ci_failures.py RUN_ID [--repo OWNER/REPO] [--out DIR] [--artifacts]
 
 Prints how far HEAD moved since the run's commit, saves each finished failed
-job's log (colour stripped) under DIR (default /tmp/ci-logs-RUN_ID), and
+job's log (colour stripped) under DIR (default ci-logs-RUN_ID in the agent's
+log folder, `kvb-org-organize/scripts/councilroot.py logs`), and
 groups the jobs by the normalised error line that ended them (the last one). Jobs still running are
 listed but not fetched: their API log can stop hours early. The clustering is
 a heuristic; confirm a cluster's boundary against the logs.
@@ -14,12 +15,14 @@ a heuristic; confirm a cluster's boundary against the logs.
 from __future__ import annotations
 
 import argparse
+import importlib.util
 import json
 import re
 import subprocess
 import sys
 from pathlib import Path
 
+COUNCILROOT = Path(__file__).resolve().parents[2] / "kvb-org-organize" / "scripts" / "councilroot.py"
 FAILED = {"failure", "cancelled", "timed_out"}
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 STAMP = re.compile(r"^\d{4}-\d\d-\d\dT[\d:.]+Z\s?")
@@ -133,6 +136,17 @@ def behind(sha: str) -> str:
     return f"behind={count} moved={','.join(sorted(moved)) or '-'}"
 
 
+def agent_logs() -> Path:
+    """Returns:
+        This agent's log folder, <council root>/logs/<agent>, created by
+        kvb-org-organize's councilroot.logs_dir().
+    """
+    spec = importlib.util.spec_from_file_location("kvb_ci_councilroot", COUNCILROOT)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.logs_dir(module.root(), module.session_agent())
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(prog="ci_failures")
     parser.add_argument("run_id")
@@ -152,7 +166,7 @@ def main() -> int:
         return 1
     data = json.loads(meta.stdout)
     jobs = [json.loads(line) for line in listing.stdout.splitlines() if line]
-    out = Path(args.out or f"/tmp/ci-logs-{args.run_id}")
+    out = Path(args.out) if args.out else agent_logs() / f"ci-logs-{args.run_id}"
     out.mkdir(parents=True, exist_ok=True)
     print(f"run={args.run_id} repo={repo} head={data['head_sha'][:10]} status={data['status']} "
           f"jobs={len(jobs)} {behind(data['head_sha'])}")

@@ -36,7 +36,32 @@
       const on = box.checked;
       saveNotify((now) => ({channels: {...now.channels, [id]: on}}));
     });
-    return h("label", {class: "check"}, box, label);
+    const check = h("label", {class: "check"}, box, label);
+    return id === "aloud" ? h("div", {class: "notify-channel"}, check, forgetButton()) : check;
+  }
+
+  function forgetButton() {
+    const minutes = Math.round(settings.forget / 60);
+    return h("button", {type: "button", class: "btn small ghost notify-forget", "data-focus": "notify-forget",
+      title: `Radio rows older than ${minutes} min leave the read-aloud and bubble queue unspoken. Click to set the age on the clock.`,
+      "aria-label": `Forget radio rows after ${minutes} minutes`, on: {click: forgetDial}}, `⏱ ${minutes}′`);
+  }
+
+  function forgetDial() {
+    const [low, high] = FORGET_MINUTES;
+    const picked = dial({value: Math.round(settings.forget / 60), label: "Forget radio rows after minutes", name: "forget-dial", min: low, max: high, page: 5,
+      readout: (minutes) => Dial.countdown(minutes * 60), spoken: (minutes) => `radio rows older than ${minutes} minutes are forgotten`, readonly: false, live: null});
+    const save = () => {
+      const forget = picked.value() * 60;
+      if (forget !== settings.forget) {
+        saveNotify(() => ({forget}));
+      }
+      closeSheet();
+    };
+    openSheet("Forget radio rows", h("div", {class: "stack forget-sheet"},
+      h("p", {class: "muted"}, `Rows older than this leave the read-aloud and bubble queue, ${low} to ${high} min. Drag the hand, click a tick, or use the arrows (1 min) and Page Up / Down (5 min).`), picked.root,
+      h("div", {class: "sheet-foot"}, h("span", {class: "spacer"}), btn("Cancel", "btn ghost", closeSheet), btn("Save", "btn primary forget-save", save))), false);
+    picked.root.focus({preventScroll: true});
   }
 
   function popupRow([id, label, hint], now) {
@@ -57,7 +82,7 @@
 
   function drawNotify() {
     const now = nowSeconds();
-    const sig = JSON.stringify([settings.channels, settings.popups, Math.floor(now / 60)]);
+    const sig = JSON.stringify([settings.channels, settings.popups, settings.forget, Math.floor(now / 60)]);
     for (const part of liveParts("devices")) {
       if (sig === part.notifySig) {
         continue;

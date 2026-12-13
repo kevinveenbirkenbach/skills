@@ -1,4 +1,4 @@
-  const MIC_HINT = "Voice input: tap to record, tap again to insert the text at the cursor; Escape cancels";
+  const MIC_HINT = "Voice input: tap to record, tap again to append the text to the end of the field; Escape cancels";
   const MIC_NODES = `${Voice.FIELDS}, button.mic`;
   const micButtons = new WeakMap();
   const micFields = new WeakMap();
@@ -74,32 +74,217 @@
   }
 
   const micFramed = (field) => Boolean(field.parentElement && field.parentElement.classList.contains("mic-frame"));
+  const EXPAND_ROWS = [4, 12];
+  const EXPAND_LOOKS = {
+    line: ["bi-arrows-angle-expand", "Expand", "Expand: write several lines; Enter adds a line, Ctrl+Enter sends"],
+    area: ["bi-arrows-angle-contract", "Collapse", "Collapse: back to one line"],
+    held: ["bi-arrows-angle-contract", "Collapse", "Collapse: only without line breaks, remove them first"],
+  };
+  const micExpanded = new Map();
+
+  function expandLook(button, look) {
+    const [name, label, hint] = EXPAND_LOOKS[look];
+    button.replaceChildren(icon(name));
+    button.setAttribute("aria-label", label);
+    button.setAttribute("aria-expanded", String(look !== "line"));
+    button.setAttribute("aria-disabled", String(look === "held"));
+    button.title = hint;
+  }
+
+  /**
+   * @param {KeyboardEvent} event a keydown in a field where Enter adds a line.
+   * @param {HTMLInputElement|HTMLTextAreaElement} field the field Ctrl+Enter sends: it submits the field's form, or
+   * sends Enter to the field without one.
+   * @param {boolean} [twin] whether the keydown came from the expanded textarea of the one-line field: then Ctrl+Enter
+   * first sends the field alone an Enter and submits its form only when no Enter handler of the field took it
+   * (preventDefault), so a field with its own send, such as the allow sheet's assistant message, sends that instead of
+   * signing its form.
+   */
+  function lineKeys(event, field, twin) {
+    if (event.key !== "Enter") {
+      return;
+    }
+    event.stopPropagation();
+    if (event.ctrlKey || event.metaKey) {
+      event.preventDefault();
+      const taken = (!field.form || twin) && !field.dispatchEvent(new KeyboardEvent("keydown", {key: "Enter", bubbles: !field.form, cancelable: true}));
+      if (!taken && field.form) {
+        field.form.requestSubmit();
+      }
+    }
+  }
+
+  /**
+   * @param {HTMLTextAreaElement} field a growing field (data-grow); data-grow="area" while its ⤢ holds it open.
+   * Fits its rows to the lines its text takes as wrapped, within Grow.LINE rows, or EXPAND_ROWS while open.
+   */
+  function growFit(field) {
+    const style = window.getComputedStyle(field);
+    const top = field.scrollTop;
+    field.style.height = "0";
+    const inner = field.scrollHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+    field.style.height = "";
+    field.rows = Grow.rows(Grow.lines(inner, parseFloat(style.lineHeight), field.value), field.dataset.grow === "area" ? EXPAND_ROWS : Grow.LINE);
+    field.scrollTop = top;
+  }
+
+  /**
+   * @param {HTMLTextAreaElement} field a growing field in its frame, inside a form.
+   * Binds it: it grows with its text, then scrolls inside; Enter adds a line, Ctrl+Enter submits its form.
+   */
+  function growField(field) {
+    ["input", "focus"].forEach((name) => field.addEventListener(name, () => growFit(field)));
+    field.addEventListener("keydown", (event) => lineKeys(event, field));
+    window.requestAnimationFrame(() => growFit(field));
+  }
+
+  /**
+   * @param {HTMLTextAreaElement} field a growing field with data-expand.
+   * @returns {Object} button, its expand toggle, which lets the field grow within EXPAND_ROWS instead of Grow.LINE and
+   * back, line breaks kept either way, and restore(), which opens it again when a redraw rebuilt a field that was open.
+   */
+  function growToggle(field) {
+    const button = h("button", {type: "button", class: "mic-expand"});
+    const open = (wide) => {
+      field.dataset.grow = wide ? "area" : "";
+      if (wide) {
+        micExpanded.set(micKey(field), {});
+      } else {
+        micExpanded.delete(micKey(field));
+      }
+      expandLook(button, wide ? "area" : "line");
+      growFit(field);
+    };
+    expandLook(button, "line");
+    button.addEventListener("click", () => {
+      open(field.dataset.grow !== "area");
+      field.focus();
+    });
+    const restore = () => {
+      if (micExpanded.has(micKey(field))) {
+        open(true);
+      }
+    };
+    return {button, restore};
+  }
+
+  /**
+   * @param {HTMLInputElement} field a one-line field with data-expand inside its frame.
+   * @param {HTMLButtonElement} button its expand toggle.
+   * @param {Object} kept the text (string), focused (boolean) and caret start and end (numbers) the textarea starts with.
+   * @returns {HTMLTextAreaElement} the textarea after the now hidden field, 4 rows growing to 12; Enter adds a line,
+   * Ctrl+Enter submits the field's form or sends Enter to the field.
+   */
+  function expandField(field, button, kept) {
+    const key = micKey(field);
+    const area = h("textarea", {class: "field", rows: EXPAND_ROWS[0], maxlength: field.maxLength > 0 ? field.maxLength : null, placeholder: field.placeholder || null, "aria-label": key, "data-no-history": "expanded twin of a one-line field, which keeps its kind and its recall"});
+    area.value = kept.text;
+    micExpanded.set(key, {...kept});
+    const grow = () => {
+      area.rows = Grow.rows(area.value.split("\n").length, EXPAND_ROWS);
+      micExpanded.set(key, {...micExpanded.get(key), text: area.value});
+      expandLook(button, area.value.includes("\n") ? "held" : "area");
+    };
+    // Exception: callers keep the input and read or set its value, and an input drops line breaks; an own accessor routes both to the textarea until collapseField() deletes it.
+    Object.defineProperty(field, "value", {configurable: true, get: () => area.value, set: (text) => {
+      area.value = text;
+      grow();
+    }});
+    area.addEventListener("input", () => {
+      grow();
+      field.dispatchEvent(new Event("input", {bubbles: true}));
+    });
+    area.addEventListener("focus", () => micExpanded.set(key, {...micExpanded.get(key), focused: true}));
+    area.addEventListener("blur", () => area.isConnected && micExpanded.set(key, {...micExpanded.get(key), focused: false}));
+    area.addEventListener("keydown", (event) => lineKeys(event, field, true));
+    field.hidden = true;
+    field.after(area);
+    field.parentElement.classList.add("expanded");
+    grow();
+    window.setTimeout(() => {
+      if (area.isConnected && kept.focused) {
+        area.focus();
+        area.setSelectionRange(kept.start, kept.end);
+      }
+    }, 0);
+    return area;
+  }
+
+  function collapseField(field, area) {
+    const text = area.value;
+    delete field.value;
+    field.value = text;
+    area.remove();
+    field.hidden = false;
+    field.parentElement.classList.remove("expanded");
+    micExpanded.delete(micKey(field));
+    field.focus();
+  }
+
+  /**
+   * @param {HTMLInputElement} field a one-line field with data-expand.
+   * @returns {Object} button, its expand toggle, and restore(), which expands it again
+   * with the kept text when a redraw rebuilt a field that was expanded.
+   */
+  function expandToggle(field) {
+    const button = h("button", {type: "button", class: "mic-expand"});
+    expandLook(button, "line");
+    let area = null;
+    button.addEventListener("click", () => {
+      if (!area) {
+        const end = field.value.length;
+        area = expandField(field, button, {text: field.value, focused: true, start: field.selectionStart ?? end, end: field.selectionEnd ?? end});
+      } else if (!area.value.includes("\n")) {
+        collapseField(field, area);
+        area = null;
+        expandLook(button, "line");
+      }
+    });
+    const restore = () => {
+      const kept = micExpanded.get(micKey(field));
+      if (kept && !area) {
+        area = expandField(field, button, kept);
+      }
+    };
+    return {button, restore};
+  }
 
   /**
    * @param {HTMLInputElement|HTMLTextAreaElement} field the text field; it moves into the frame.
    * @param {Node[]} extras for a textarea what belongs to it besides its mic, on the footer's left (a count); for a
    * one-line field the segments after the mic (its form's submit button); [] for none.
-   * @returns {HTMLElement} one frame around field and mic, which takes pasted and dropped files: for a one-line field its
-   * 🕘 (a field with a field kind, data-history), the mic and then the extras as its last segments, for a textarea its
+   * @returns {HTMLElement} one frame around field and mic, which takes pasted and dropped files: for a one-line field,
+   * a growing textarea (data-grow) included, its
+   * ⤢ (a free-text field, data-expand), its 🕘 (a field with a field kind, data-history), the mic and then the extras
+   * as its last segments, for another textarea its
    * chip row of attachments and a footer row below it whose last child is the mic, the 📎 picker before it and, for a
    * field with a field kind, its 🕘 between them.
    */
   function micFrame(field, extras) {
     const button = micButton(field);
     attachWire(field);
-    if (field.tagName === "TEXTAREA") {
+    const grows = "grow" in field.dataset;
+    if (field.tagName === "TEXTAREA" && !grows) {
       return h("div", {class: "mic-frame mic-area"}, field, attachRow(field), h("div", {class: "mic-foot"}, extras, h("span", {class: "spacer"}), attachPicker(field), answerRecall(field), button));
     }
-    return h("span", {class: "mic-frame mic-line"}, field, answerRecall(field), button, extras);
+    const toggle = "expand" in field.dataset ? (grows ? growToggle(field) : expandToggle(field)) : null;
+    const frame = h("span", {class: "mic-frame mic-line"}, field, toggle && toggle.button, answerRecall(field), button, extras);
+    if (grows) {
+      growField(field);
+    }
+    if (toggle) {
+      toggle.restore();
+    }
+    return frame;
   }
 
   /**
    * @param {HTMLInputElement|HTMLTextAreaElement} field a text field the sweep frames.
-   * @returns {HTMLButtonElement[]} the submit button right after a one-line field, which joins its frame behind the mic; [] otherwise.
+   * @returns {HTMLButtonElement[]} the submit button right after a one-line field, a growing textarea included, which joins its frame behind the mic; [] otherwise.
    */
   function micSend(field) {
     const next = field.nextElementSibling;
-    return field.tagName !== "TEXTAREA" && next && next.matches("button[type=submit]") ? [next] : [];
+    return (field.tagName !== "TEXTAREA" || "grow" in field.dataset) && next && next.matches("button[type=submit]") ? [next] : [];
   }
 
   function micWrap(field) {
@@ -154,7 +339,7 @@
 
   function micTick() {
     const seconds = Math.floor((Date.now() - mic.started) / 1000);
-    micLive().textContent = `Recording ${seconds} s of at most ${state.speech.input} s: tap the microphone again to insert, Escape cancels`;
+    micLive().textContent = `Recording ${seconds} s of at most ${state.speech.input} s: tap the microphone again to append the text, Escape cancels`;
     if (seconds >= state.speech.input) {
       stopMic(false);
     }
@@ -214,12 +399,20 @@
     mic.timer = window.setInterval(micTick, 250);
   }
 
+  /**
+   * @param {HTMLInputElement|HTMLTextAreaElement} field the field the transcript lands in; a one-line field its ⤢ holds
+   * open counts as multi-line, and its visible textarea takes focus and the caret.
+   * @param {string} text the transcript, appended to the field's text whatever its cursor or selection; the caret ends
+   * after it.
+   */
   function micInsert(field, text) {
-    const start = field.selectionStart ?? field.value.length;
-    const spliced = Voice.spliced(field.value, start, field.selectionEnd ?? start, text);
-    field.value = spliced.value;
-    field.focus();
-    field.setSelectionRange(spliced.caret, spliced.caret);
+    const open = Boolean(field.parentElement && field.parentElement.classList.contains("expanded"));
+    const twin = open && field.nextElementSibling && field.nextElementSibling.tagName === "TEXTAREA" ? field.nextElementSibling : null;
+    field.value = Voice.appended(field.value, text, field.tagName === "TEXTAREA" || open);
+    const end = field.value.length;
+    const seen = twin || field;
+    seen.focus();
+    seen.setSelectionRange(end, end);
     field.dispatchEvent(new Event("input", {bubbles: true}));
   }
 

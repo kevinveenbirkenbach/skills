@@ -46,18 +46,18 @@ flowchart TD
 
 ### Badge
 
-- [ ] A click on the Stale badge opens the prune dialog with every stale
+- [x] A click on the Stale badge opens the prune dialog with every stale
       task preselected; the Filter menu holds the stale-only filter.
 
 ### Card
 
-- [ ] Every stale card shows the broom button; a click removes the card
+- [x] Every stale card shows the broom button; a click removes the card
       and the undo window restores it.
-- [ ] A card that is not stale shows no broom and no Prune entry.
+- [x] A card that is not stale shows no broom and no Prune entry.
 
 ### Right click
 
-- [ ] The right-click menu of a stale card offers Prune, Keep and Open;
+- [x] The right-click menu of a stale card offers Prune, Keep and Open;
       Keep lowers the badge count by one.
 
 ### Tests
@@ -67,5 +67,5 @@ flowchart TD
 - Integration:
   - [x] Keep through the hub marks the task kept in the register.
 - E2E:
-  - [ ] A Tasks spec opens the dialog from the badge, prunes and undoes a
+  - [x] A Tasks spec opens the dialog from the badge, prunes and undoes a
         card, and keeps one through the right-click menu.

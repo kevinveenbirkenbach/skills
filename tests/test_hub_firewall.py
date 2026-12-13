@@ -8,6 +8,7 @@ from unittest import mock
 from hub_case import HubCase
 from hub_support import ASK, PRESENT, key, signing, verifier
 from kvb_orchestrator import batches, firewall, requesting, rules
+from kvb_orchestrator.signed import matcher
 
 HOME_FILE = "/home/op/.claude/settings.json"
 PROJECT_FILE = "/home/op/Repositories/demo/.claude/settings.json"
@@ -325,7 +326,7 @@ class TestHubFirewall(HubCase):
         self.assertEqual(one["proof"]["payload"]["agents"], ["s1"])
         with mock.patch.object(batches, "UNDO", 0.05):
             asks = {(command, session): self.create_ask({**ASK, "command": command, "session": session}) for command in ("make one", "make group", "make every") for session in ("s1", "s2", "s3")}
-            time.sleep(0.6)
+            self.drained()
         statuses = {pair: self.ask_status(ask_id, "0") for pair, ask_id in asks.items()}
         self.assertEqual(statuses, {
             ("make one", "s1"): "allowed", ("make one", "s2"): "pending", ("make one", "s3"): "pending",
@@ -351,13 +352,13 @@ class TestHubFirewall(HubCase):
         with mock.patch.object(batches, "UNDO", 0.05):
             asked = {name: self.tool("decision_request", {"question": "Merge?", "options": options, "agent": name, "recommended": "Yes"})["structuredContent"]["id"] for name in ("Skills", "Main", "Docs", "Stage")}
             self.settle(lambda: self.choice(asked["Skills"]) == "Yes")
-            time.sleep(0.3)
+            self.drained()
         self.assertEqual({name: self.choice(decision) for name, decision in asked.items()}, {"Skills": "Yes", "Main": None, "Docs": None, "Stage": None})
         self.claim("s3", "Skills")
         self.snapshot()
         with mock.patch.object(batches, "UNDO", 0.05):
             shared = self.tool("decision_request", {"question": "Merge?", "options": options, "agent": "Skills", "recommended": "Yes"})["structuredContent"]["id"]
-            time.sleep(0.6)
+            self.drained()
         self.assertIsNone(self.choice(shared))
 
     def test_turning_a_rule_on_needs_a_fresh_passkey_signature_and_turning_it_off_none(self):
@@ -382,7 +383,7 @@ class TestHubFirewall(HubCase):
                 self.assertFalse(self.httpd.hub.rules.get(rule["id"])["enabled"])
         with mock.patch.object(batches, "UNDO", 0.05):
             waiting = self.create_ask({**ASK, "command": "make x", "session": "s1"})
-            time.sleep(0.6)
+            self.drained()
         self.assertEqual(self.ask_status(waiting, "0"), "pending")
         status, body = self.post(enable, {"proof": proof})
         self.assertEqual((status, json.loads(body)["enabled"]), (200, True), body)
@@ -406,7 +407,7 @@ class TestHubFirewall(HubCase):
         self.assertEqual([stored["id"] for stored in self.httpd.hub.rules.listed()], [fresh["id"]])
         with mock.patch.object(batches, "UNDO", 0.05):
             asked = self.create_ask({**ASK, "command": "make x", "session": "s1"})
-            time.sleep(0.6)
+            self.drained()
         self.assertEqual(self.ask_status(asked, "0"), "allowed")
 
     def test_a_group_changed_after_signing_grants_nothing_beyond_the_signed_members(self):
@@ -419,21 +420,21 @@ class TestHubFirewall(HubCase):
         self.assertEqual(self.post("/api/firewall/groups", {"name": "builders", "members": ["s1", "s2", "s3"]})[0], 201)
         with mock.patch.object(batches, "UNDO", 0.05):
             asks = {session: self.create_ask({**ASK, "command": "make x", "session": session}) for session in ("s1", "s3")}
-            time.sleep(0.6)
+            self.drained()
         self.assertEqual({session: self.ask_status(ask_id, "0") for session, ask_id in asks.items()}, {"s1": "allowed", "s3": "pending"})
 
     def test_the_signed_target_decides_and_an_untargeted_rule_reaches_every_agent(self):
         now = time.time()
         plain = signing.rule_payload("0123456789abcdef", ["ask"], "Bash", "make *", "*", int(now) + 600)
         item = signing.ask_item("fedcba9876543210", "Bash", "make x", "/repo", "s2")
-        self.assertTrue(signing.rule_allows(plain, item, "", now))
-        self.assertTrue(signing.rule_allows(signing.targeted(plain, ["*"]), item, "", now))
-        self.assertTrue(signing.rule_allows(signing.targeted(plain, ["s1", "s2"]), item, "", now))
-        self.assertFalse(signing.rule_allows(signing.targeted(plain, ["s1"]), item, "", now))
+        self.assertTrue(matcher.rule_allows(plain, item, "", now))
+        self.assertTrue(matcher.rule_allows(signing.targeted(plain, ["*"]), item, "", now))
+        self.assertTrue(matcher.rule_allows(signing.targeted(plain, ["s1", "s2"]), item, "", now))
+        self.assertFalse(matcher.rule_allows(signing.targeted(plain, ["s1"]), item, "", now))
         review = signing.rule_payload("0123456789abcdef", ["review"], "", "*", "*", int(now) + 600)
-        commit = signing.review_item("fedcba9876543210", "/repo/.git", "/repo", "feature/x", "0" * 40)
-        self.assertTrue(signing.rule_allows(review, commit, "pass", now))
-        self.assertFalse(signing.rule_allows(signing.targeted(review, ["s1"]), commit, "pass", now))
+        commit = signing.review_item("fedcba9876543210", "/repo/.git", "/repo", "feature/x", "0" * 40, "")
+        self.assertTrue(matcher.rule_allows(review, commit, "pass", now))
+        self.assertFalse(matcher.rule_allows(signing.targeted(review, ["s1"]), commit, "pass", now))
         for agents in ([], ["s2", "s1"], ["s1", "s1"], ["*", "s1"], "s1", [3]):
             with self.subTest(agents=agents), self.assertRaises(signing.Refused):
                 signing.checked_rule(signing.targeted(plain, agents), now)

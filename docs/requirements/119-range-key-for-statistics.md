@@ -40,11 +40,11 @@ flowchart TD
 
 ### Keys
 
-- [ ] p from 24 h shows 7 d in the header chip; Shift+P from 24 h shows
+- [x] p from 24 h shows 7 d in the header chip; Shift+P from 24 h shows
       all.
 - [x] p in a text field only types p.
-- [ ] 30 d is a selectable preset.
-- [ ] The cheat sheet and the chip's tooltip name p and Shift+P.
+- [x] 30 d is a selectable preset.
+- [x] The cheat sheet and the chip's tooltip name p and Shift+P.
 
 ### Tests
 
@@ -53,4 +53,4 @@ flowchart TD
 - Integration:
   - n/a: the window is a page setting.
 - E2E:
-  - [ ] A spec presses p and Shift+P and reads the chip.
+  - [x] A spec presses p and Shift+P and reads the chip.

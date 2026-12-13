@@ -14,6 +14,7 @@ MERGE = "merge"
 RELEASE = "release"
 OCCASIONS = (PUSH, MERGE, RELEASE)
 EFFORT = {PUSH: "low", MERGE: "high", RELEASE: "max"}
+EFFORTS = tuple(EFFORT.values())
 TABLE = Path.home() / ".local" / "state" / "kvb-orchestrator" / "settings.json"
 SECTION = "review"
 RUNTIME = "claude-code"
@@ -42,6 +43,7 @@ DEFAULTS = {
         "codex": {"models": [], "lenses": {}},
         "gemini-cli": {"models": [], "lenses": {}},
     },
+    "queued": ["quality", "security", "principles", "performance", "waivers"],
 }
 
 
@@ -119,10 +121,57 @@ def limit_of(found: dict) -> int:
     return value if isinstance(value, int) and value > 0 else DEFAULTS["lines"]
 
 
+def queued_of(found: dict) -> set[str]:
+    """Returns:
+        The script lenses review.py run holds in queue.py hold: the table's
+        `queued` list, every script lens unless a hand edit names fewer.
+    """
+    listed = found.get("queued")
+    return {name for name in listed if isinstance(name, str)} if isinstance(listed, list) else set(DEFAULTS["queued"])
+
+
 def model(found: dict, runtime: str, tier: str, lens: str) -> str:
     harness = found.get("harnesses", {}).get(runtime, {})
     picked = harness.get("lenses", {}).get(tier, {}).get(lens) if isinstance(harness, dict) else None
     return picked if isinstance(picked, str) and picked else DEFAULT_MODEL
+
+
+def ranks(found: dict, runtime: str) -> list[str]:
+    """Returns:
+        The runtime's models from weakest to strongest, as its `models`
+        list in the table names them; empty for a runtime without one.
+    """
+    harness = found.get("harnesses", {}).get(runtime, {})
+    listed = harness.get("models") if isinstance(harness, dict) else None
+    return [name for name in listed if isinstance(name, str)] if isinstance(listed, list) else []
+
+
+def level(model_name: str, effort: str, tier: str) -> dict:
+    return {"model": model_name, "effort": effort, "tier": tier}
+
+
+def reaches(stored: dict | None, required: dict | None, order: list[str]) -> bool:
+    """Args:
+        stored: the level a record was made at; None for a record from before
+            levels, which counts as a review at the lowest effort by any model.
+        required: the level the review needs now; None for a script lens,
+            whose result no model or effort changes.
+        order: ranks() of the runtime.
+
+    Returns:
+        Whether the record is as good as a new review: its effort at or above
+        the required one and its model the same or ranked at or above it; a
+        model outside the order only matches itself.
+    """
+    if required is None:
+        return True
+    if stored is None:
+        return required["effort"] == EFFORTS[0]
+    if stored.get("effort") not in EFFORTS or EFFORTS.index(stored["effort"]) < EFFORTS.index(required["effort"]):
+        return False
+    if stored.get("model") == required["model"]:
+        return True
+    return stored.get("model") in order and required["model"] in order and order.index(stored["model"]) >= order.index(required["model"])
 
 
 def destination(words: list[str], default: str | None) -> str:

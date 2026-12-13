@@ -101,13 +101,17 @@
     }
   }
 
-  function drawSpeaker() {
+  function drawCaption() {
     const now = speaker();
     for (const art of document.querySelectorAll(".avatar[data-face]")) {
       art.classList.toggle("speaking", Boolean(now && art.dataset.face === now.who));
     }
     for (const part of liveParts("devices")) {
       const {caption} = part.face;
+      if (part.face.shown === now) {
+        continue;
+      }
+      part.face.shown = now;
       caption.hidden = !now;
       caption.replaceChildren(...(now ? [
         h("span", {class: "speaker-face"}, agentFace(now.who, false)),
@@ -116,6 +120,10 @@
         iconBtn("bi-stop-fill", "Stop speaking", "btn small ghost", cancelSpeech),
       ] : []));
     }
+  }
+
+  function drawSpeaker() {
+    drawCaption();
     drawDisplay();
     if (ui.screen === "agents" && (ui.views.agents === "orbit" || ui.views.agents === "chord")) {
       stage();
@@ -178,7 +186,21 @@
     const check = iconBtn("bi-play-fill", "Radio check", "btn small ghost knob-test radio-check", () => radioCheck("direct", "radio check"), "Radio check: hear the operator's voice once at these settings");
     check.disabled = !state.speech.tts;
     threshold.row.append(check);
-    return {tones, squelch, threshold, rows: [...tones.map((tone) => tone.level.row), squelch.row, threshold.row]};
+    const music = knob("Overall volume", "Overall volume of the music and the radio; your passkey signs each change", {min: 0, max: 1, step: 0.05}, () => {});
+    music.input.addEventListener("change", (event) => setMusic({volume: Number(event.target.value)}));
+    const musicOn = h("button", {type: "button", class: "btn small ghost icon-only knob-toggle music-on", "aria-pressed": "false", ...named("Music on", "Music: generative ambient music, calm with an empty inbox, tenser when something waits; on or off"), on: {click: toggleMusic}}, icon("bi-music-note-beamed"));
+    music.row.prepend(musicOn);
+    return {tones, squelch, threshold, music, musicOn, rows: [...tones.map((tone) => tone.level.row), squelch.row, threshold.row]};
+  }
+
+  /**
+   * @param {object} change the music keys to set, volume here; the passkey signs it as every setting (167).
+   */
+  async function setMusic(change) {
+    if (await saveSettings({...settings, space: savedSpace(), music: {...settings.music, ...change}})) {
+      toast("Music saved", [], true);
+    }
+    drawRadioSet();
   }
 
   function fallbackPick() {
@@ -230,7 +252,7 @@
     const modes = h("div", {class: "segmented radio-modes", role: "group", "aria-label": "Mode"}, RadioSet.MODES.map((id) => {
       const [name, label, hint] = MODE_LABELS[id];
       return h("button", {type: "button", "data-mode": id, "aria-pressed": "false", ...named(label, hint), on: {click: () => pressMode(part, id)}},
-        icon(name), label, MODE_MENUS[id] ? h("span", {class: "mode-caret", "aria-hidden": "true"}, "▾") : null);
+        icon(name), h("span", {class: "mode-label"}, label), MODE_MENUS[id] ? h("span", {class: "mode-caret", "aria-hidden": "true"}, "▾") : null);
     }));
     const menu = h("div", {class: "radio-mode-menu", hidden: true});
     Object.assign(part, {face: {lamp, cls, mode, cpu, caption, modes, menu}, menuFor: "", menuSig: "", knobs: knobs()});
@@ -239,15 +261,8 @@
       ...named("Speech bubbles", "Speech bubbles: show each message as a bubble beside its speaker, on or off"), on: {click: toggleBubbles}}, icon("bi-chat-quote"));
     const row = h("div", {class: "radio-mode-row"}, modes, h("span", {class: "mode-divider", "aria-hidden": "true"}), bubbles);
     return h("div", {class: "radio-face", role: "group", "aria-label": "Radio set"}, display, caption, row, menu,
-      h("div", {class: "radio-knobs", role: "group", "aria-label": "Knobs"}, part.knobs.rows));
-  }
-
-  /**
-   * @param {boolean} spot whether the bar heads the radio spot.
-   * @returns {object} the bar part with its root.
-   */
-  function radioBar(spot) {
-    return {root: h("div", {class: "spot-bar"}, h("div", {class: "spot-head"}, spot ? h("h3", {class: "group-title"}, "Radio") : null, h("span", {class: "spacer"})))};
+      h("div", {class: "radio-knobs", role: "group", "aria-label": "Knobs"}, part.knobs.rows),
+      h("div", {class: "radio-music", role: "group", "aria-label": "Music"}, part.knobs.music.row));
   }
 
   function cardHead(title, ...tools) {
@@ -328,12 +343,16 @@
   }
 
   function drawRadioSet() {
+    document.getElementById("tab-radio").dataset.muted = String(radioSet.mode === "silence");
     for (const part of liveParts("devices")) {
       for (const button of part.face.modes.querySelectorAll("button[data-mode]")) {
         button.setAttribute("aria-pressed", String(button.dataset.mode === radioSet.mode));
       }
       drawModeMenu(part);
-      const {tones, squelch, threshold} = part.knobs;
+      const {tones, squelch, threshold, music, musicOn} = part.knobs;
+      music.input.value = String(settings.music.volume);
+      music.value.textContent = settings.music.volume.toFixed(2);
+      musicOn.setAttribute("aria-pressed", String(settings.music.on));
       for (const {id, toggle, level} of tones) {
         const sound = radioSet.sounds[id];
         const bell = RadioSet.bell(radioSet, id);
@@ -355,22 +374,18 @@
 
   function drawRadio() {
     drawRadioSet();
+    drawCaption();
     drawStations();
     drawNotify();
     drawSpeak();
   }
 
   /**
-   * @param {boolean} spot whether the body fills the radio spot rather than a Home tile.
-   * @returns {object} its bar, device, speak and history parts and the grid holding the three cards.
+   * @returns {Element} the grid of a Home radio tile: the device card beside the speak and history cards.
    */
-  function radioBody(spot) {
-    const bar = radioBar(spot);
-    const device = deviceCard();
-    const speak = speakCard();
-    const history = historyCard();
-    window.setTimeout(drawRadio, 0);
-    return {bar, device, speak, history, grid: h("div", {class: "radio-grid"}, device.root, h("div", {class: "radio-column"}, speak.root, history.root))};
+  function radioGrid() {
+    const [device, speak, history] = [deviceCard(), speakCard(), historyCard()];
+    return h("div", {class: "radio-grid"}, device.root, h("div", {class: "radio-column"}, speak.root, history.root));
   }
 
   /**
@@ -378,8 +393,7 @@
    * @returns {Element} a second live instance of that part for a Home tile, without ids and without stars of its own.
    */
   function radioPart(id) {
-    const body = id === "radio" ? radioBody(false) : null;
-    const made = body ? [body.bar.root, body.grid] : {"radio-device": deviceCard, "radio-speak": speakCard, "radio-log": historyCard}[id]().root;
+    const made = id === "radio" ? radioGrid() : {"radio-device": deviceCard, "radio-speak": speakCard, "radio-log": historyCard}[id]().root;
     const root = h("div", {class: `radio-home radio-home-${id}`}, made);
     root.querySelectorAll("[data-panel]").forEach((node) => node.removeAttribute("data-panel"));
     window.setTimeout(drawRadio, 0);

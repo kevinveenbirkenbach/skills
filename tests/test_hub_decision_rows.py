@@ -8,7 +8,7 @@ from hub_case import HubCase
 from hub_support import HUB
 
 TEMPLATES = HUB / "templates"
-MODULES = ["page-constants.js", "answers.js", "page-reveal.js", "page-dom.js", "page-dialog.js", "page-codebox.js", "page-inbox.js", "page-grant.js", "page-mention.js"]
+MODULES = ["page-constants.js", "answers.js", "page-reveal.js", "page-dom.js", "page-face.js", "page-dialog.js", "page-codebox.js", "filemode.js", "page-filemode.js", "page-inbox.js", "page-grant.js", "page-mention.js"]
 PROBE = r"""
 const fs = require("fs");
 const vm = require("vm");
@@ -47,16 +47,17 @@ const items = {
   pick: {...base, kind: "decision", id: "d-1", title: "Layout?", deniable: false, recommended: "B", options: [{label: "A", description: "tabs", preview: "[A]\nline"}, {label: "B", description: "card", preview: "[B]"}, {label: "C", description: "none"}]},
 };
 const context = {
-  console, document, JSON, Math, Date, Intl, Promise, Set, Map, Number, String, Array, Object, RegExp, Boolean, Error, setTimeout,
+  diffView: {opened: new Set()}, revealedKeys: () => new Set(), console, document, JSON, Math, Date, Intl, Promise, Set, Map, Number, String, Array, Object, RegExp, Boolean, Error, setTimeout,
   Node: El, Element: El, HTMLElement: El,
   window: {location: {hash: "", hostname: "localhost", port: "8737", pathname: "/"}, setTimeout: () => 0, clearTimeout: () => {}, setInterval: () => 0, clearInterval: () => {}, getSelection: () => "", matchMedia: () => ({matches: false})},
   state: {inbox: [], radio: [], messages: [], settings: {}, now},
   ui: {screen: "inbox", busy: false, selected: new Set(), cursor: 0, snoozed: false, asOf: null},
   known: {batches: new Set()},
   ViewStore: {get: () => "direct", set: () => {}, on: () => {}},
-  Faces: {SIZE: 64, of: () => ({parts: []})}, speech: {current: null}, openAgent: () => {}, Mentions: require(`${dir}/mentions.js`),
-  denySplit: () => new El("deny"), jobOpen: () => false, load: async () => {},
+  Faces: {SIZE: 64, of: () => ({parts: []})}, HumanAgents: require(`${dir}/humanagents.js`), speech: {current: null}, openAgent: () => {}, Mentions: require(`${dir}/mentions.js`),
+  denySplit: () => new El("deny"), jobOpen: () => false, needsStampFor: () => null, cliPill: () => null, load: async () => {},
   diffBlocks: () => null, feedbackList: () => null, consoleOf: () => null, ruleRequestBody: () => null,
+  openGate: () => null, LineKinds: require(`${dir}/linekinds.js`), lineMarksOf: () => [], lineSpanOf: () => "", lineNoteOf: () => "",
   items, all, text, classed,
 };
 const source = names.map((name) => fs.readFileSync(`${dir}/${name}`, "utf8")).join("\n");
@@ -86,13 +87,13 @@ const results = {};
   await optionNamed(inboxItem(items.row, 0), "Keep").fire("click");
   results.picked = {sent: sent.splice(0), submits: submits.splice(0), entries: entries.splice(0)};
   const form = classed(inboxItem(items.other, 1), "other")[0];
-  const field = all(form).find((el) => el.tag === "input");
+  const field = all(form).find((el) => el.tag === "textarea");
   field.value = "Ask Main";
   field.fire("input");
-  results.draft = all(classed(inboxItem(items.other, 1), "other")[0]).find((el) => el.tag === "input").attrs.value || "";
+  results.draft = all(classed(inboxItem(items.other, 1), "other")[0]).find((el) => el.tag === "textarea").value;
   field.value = "Ask Main first";
   await form.fire("submit");
-  results.typed = {sent: sent.splice(0), submits: submits.splice(0), entries: entries.splice(0), kept: all(classed(inboxItem(items.other, 1), "other")[0]).find((el) => el.tag === "input").attrs.value || ""};
+  results.typed = {sent: sent.splice(0), submits: submits.splice(0), entries: entries.splice(0), kept: all(classed(inboxItem(items.other, 1), "other")[0]).find((el) => el.tag === "textarea").value};
   state.inbox = [{...items.row, answered: "Keep"}, items.other, {...items.bare, until: state.now + 3600}];
   results.listed = {visible: visibleInbox().map((item) => item.id), waiting: waitingCount(), snoozed: openInbox().length - waitingCount()};
   state.inbox = [];
@@ -113,7 +114,7 @@ const results = {};
   let stopped = 0;
   const press = (key, target) => list.handlers.keydown({key, target: target || list, altKey: false, ctrlKey: false, metaKey: false, preventDefault() {}, stopPropagation() { stopped += 1; }});
   ["2", "0", "5", "x"].forEach((key) => press(key));
-  press("1", all(list).find((el) => el.tag === "input"));
+  press("1", all(list).find((el) => el.tag === "textarea"));
   await new Promise((resolve) => setTimeout(resolve, 0));
   results.keys = {submits: submits.splice(0), stopped, focused: document.activeElement === null ? "" : document.activeElement.tag};
   press("4");
@@ -201,7 +202,7 @@ class TestDecisionRows(unittest.TestCase):
     def test_the_digit_keys_pick_an_option_or_focus_other_and_never_reach_the_tab_keys(self):
         keys = self.data["keys"]
         self.assertEqual((keys["submits"], keys["stopped"], keys["focused"]), (["Choice: B"], 1, ""))
-        self.assertEqual(keys["other"], "input")
+        self.assertEqual(keys["other"], "textarea")
 
     def test_a_permission_ask_shows_no_numbered_form_and_its_grant_and_deny_buttons_answer_it(self):
         self.assertEqual(self.data["ask"], {"options": [], "other": 0, "choice": 0, "grant": True, "deny": True})

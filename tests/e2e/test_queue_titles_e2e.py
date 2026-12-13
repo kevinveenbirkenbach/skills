@@ -1,5 +1,3 @@
-"""Exercise requirement 130: a titled queue job heads its Queue card with its title, the command below, and the Tasks search finds it by the title."""
-
 from __future__ import annotations
 
 import json
@@ -13,31 +11,33 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]
 
+import tempfile
+
 import hub_e2e_kit as base
 import queue_kit
 from hub_case import HubCase
 from test_hub_queue_overlay import board_council
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-130-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-130-shots")))
 TITLED = "q-2"
 TITLE = "Queue stacked card lint"
 CMD = "make lint"
 CARDS = """(async () => {@HELPERS@
   await screenShown(8000);
-  (await until(() => document.getElementById("controls-tab-queue"), 8000)).click();
+  await queuePage();
   const card = (id) => document.querySelector(`#main .queue-tab .queue-cards [data-job="${id}"]`);
   if (!(await until(() => card("@TITLED@") && card("q-3"), 8000))) {
     return {error: text(document.getElementById("main"))};
   }
-  const read = (id) => ({headline: text(card(id).querySelector(".queue-headline")), command: text(card(id).querySelector(".job-cmd"))});
+  const read = (id) => ({headline: text(card(id).querySelector(".queue-headline")), command: card(id).getAttribute("title").split("\\n").find((line) => line.startsWith("make ")) || null});
   return {titled: read("@TITLED@"), plain: read("q-3"), wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 SEARCH = """(async () => {@HELPERS@
   await screenShown(8000);
   await unfiltered();
-  const field = await until(() => document.querySelector("#main .task-bar input[type=search]"), 8000);
+  const field = await until(() => document.querySelector("#page-tools .task-bar input[type=search]"), 8000);
   const shown = () => all("#main .task-list > li").map((node) => node.dataset.task);
-  if (!field || !(await until(() => shown().includes("queue/@TITLED@"), 8000))) {
+  if (!field || !(await untilPaged(() => shown().includes("queue/@TITLED@"), 8000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
   const type = async (value) => {
@@ -77,7 +77,7 @@ class TestQueueTitles(HubCase):
         self.page_url = f"http://localhost:{self.port}/"
 
     def test_the_queue_card_heads_with_the_title_and_shows_the_command_below(self):
-        steps = [{"width": width, "height": height, "url": f"{self.page_url}?{width}#stream/rules", "wait": 1500, "probe": probe(CARDS), "shot": str(OUT / f"chromium-{width}-queue-title.png")} for width, height in base.WIDTHS]
+        steps = [{"width": width, "height": height, "url": f"{self.page_url}?{width}#rules", "wait": 1500, "probe": probe(CARDS), "shot": str(OUT / f"chromium-{width}-queue-title.png")} for width, height in base.WIDTHS]
         data = self.drive(steps, None)
         for (width, _), found in zip(base.WIDTHS, data["results"], strict=True):
             with self.subTest(width=width):

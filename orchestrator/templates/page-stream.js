@@ -14,6 +14,7 @@
     stream.busy = true;
     try {
       const response = await fetch(`/api/events?${windowQuery()}&${filterQuery()}&after=${stream.last}`, {cache: "no-store", headers: stream.tag ? {"If-None-Match": stream.tag} : {}, signal: AbortSignal.timeout(STREAM_WAIT * 1000)});
+      stream.quiet = response.status === 304;
       if (response.status === 304) {
         stream.error = "";
       } else if (response.ok) {
@@ -133,10 +134,10 @@
       return [h("p", {class: "text question"}, revealed(entry.title)), entry.text !== "-" ? h("p", {class: "text reason"}, revealed(entry.text)) : null];
     }
     if (entry.kind === "ask" || entry.kind === "operator") {
-      return [entry.kind === "operator" && entry.text !== "-" ? h("p", {class: "text"}, entry.text) : null];
+      return [entry.kind === "operator" && entry.text !== "-" ? h("p", {class: "text"}, entry.text) : null, entry.kind === "ask" && entry.ref.reason ? h("p", {class: "text reason"}, revealed(entry.ref.reason)) : null];
     }
     if (entry.kind === "review") {
-      return [entry.text ? h("pre", {class: "notes"}, entry.text) : null];
+      return [entry.ref.withdrawn_reason ? h("p", {class: "text reason"}, revealed(withdrawnWords(entry.ref.withdrawn_by, entry.ref.withdrawn_reason))) : null, entry.text ? h("pre", {class: "notes"}, entry.text) : null];
     }
     if (entry.kind === "cron") {
       const ref = entry.ref;
@@ -146,7 +147,7 @@
     if (entry.kind === "run") {
       return [entry.text ? h("pre", {}, entry.text) : null];
     }
-    const ledger = entry.kind === "radio" && entry.text ? RadioSet.ledgerOf(entry, state.messages) : null;
+    const ledger = entry.kind === "radio" && entry.text ? RadioSet.ledgerOf(entry, state.messages, HUMAN) : null;
     return [entry.text ? h("p", {class: "text"}, mentionNodes(entry.text, ledger ? ledger.text : "")) : null];
   }
 
@@ -168,7 +169,7 @@
     const text = entry.kind === "ask" ? entry.text : entry.title;
     const where = entry.kind === "ask" ? entry.ref.cwd : entry.ref.directory;
     const missing = late ? h("p", {class: "muted"}, opened ? "No diff stored for this review." : "The eye loads the diff of this review.") : null;
-    return codeBox(key, "preview", [commanded ? h("div", {class: "command", "data-path": where || "-"}, h("code", {}, text)) : null, commanded ? h("span", {class: "muted code-where"}, `in ${dash(where)}`) : null, diff || missing],
+    return codeBox(key, "preview", [commanded ? h("div", {class: "command", "data-path": where || "-"}, commandChip(text, item ? "approve" : "")) : null, commanded ? h("span", {class: "muted code-where"}, `in ${dash(where)}`) : null, diff || missing],
       commanded ? text : "", item ? actionsFor(item) : [], late ? drawStream : null);
   }
 
@@ -182,10 +183,10 @@
     const who = entry.agent ? renamed : entry.session ? h("strong", {title: entry.session}, entry.session.slice(0, 8)) : null;
     const headline = entry.kind === "transcript" || entry.kind === "ask" || entry.kind === "operator" ? null : h("span", {class: "headline"}, Receipts.headline(entry));
     const blocked = (item && item.blocked) || (entry.kind === "operator" && entry.ref.blocked) || (entry.ref && entry.ref.status === "claude" ? IN_CLAUDE_HINT : "") || "";
-    const ledger = entry.kind === "radio" && entry.text ? RadioSet.ledgerOf(entry, state.messages) : null;
+    const ledger = entry.kind === "radio" && entry.text ? RadioSet.ledgerOf(entry, state.messages, HUMAN) : null;
     return h("li", {class: `entry k-${entry.kind}${entry.waiting && !answered ? " waiting" : ""}${alarm ? " alarm" : ""}`, "data-ref": item ? keyOf(item) : null, "data-item": `message:${entry.ts}/${entry.id}`, "data-to": item && item.to ? item.to : null, "data-sent": ledger ? ledger.id : null,
       "data-blocked": blocked ? "" : null, "data-answered": answered ? "" : null, title: blocked || null},
-      h("div", {class: "msg-meta"}, when(entry.ts), kindPill(entry), extras(entry)),
+      h("div", {class: "msg-meta"}, when(entry.ts), kindPill(entry), extras(entry), entry.kind === "operator" ? needsStampFor(entry.ref.task) : null),
       h("div", {},
         h("div", {class: "route"}, who, entry.sub ? h("button", {type: "button", class: "linkish muted", on: {click: () => focusSub(entry.session, entry.sub)}}, `› Subagent ${entry.sub.slice(0, 12)}`) : null, entry.kind === "ask" ? h("strong", {}, entry.title) : null, headline),
         entry.kind === "decision" && choice ? choice : [body(entry), choice],
@@ -238,23 +239,39 @@
   }
 
   /**
-   * @param {boolean} [polled] true from a poll: the rows stay when the shown entries, their inbox items, the stale
-   * requests and the error are unchanged; any other call redraws them.
+   * @param {Object[]} backlog staleRequests(), the requests the Stream's footer holds instead of its rows.
+   * @returns {Object[]} the entries the Stream lists, newest first: inside the time range, not hidden by streamHides(),
+   * of an agent agentRowShown() shows and of a record expiryShown() lets through; the Stream widget on Home lists the
+   * same rows (250).
+   */
+  function streamRows(backlog) {
+    const behind = new Set(backlog.map((item) => `${item.kind}:${item.id}`));
+    const told = new Set(state.inbox.filter((item) => item.request === "failed" && !item.settled).map((item) => item.job.id));
+    const floor = live() && ui.preset > 0 ? nowSeconds() - ui.preset : -Infinity;
+    return [...stream.events, ...stream.entries.filter((entry) => entry.ts >= floor)].filter((entry) => !streamHides(entry, behind, told) && agentRowShown(entry.session, entry.agent) && expiryShown(entry.ref)).sort((a, b) => b.ts - a.ts || (a.id < b.id ? 1 : -1));
+  }
+
+  /**
+   * @param {boolean|string} [polled] true from a poll: the rows stay when the shown entries, their inbox items, the
+   * stale requests and the error are unchanged; "paged" from the leaf pager (a page turn or the leaf fit): the
+   * list swaps at once, so the fit measures the new page, and a row whose entry and inbox item are unchanged stays the
+   * same element, its console repainted in place; any other call redraws them.
    */
   function drawStream(polled) {
     if (!stream.dom || ui.screen !== "stream") {
       return;
     }
     const backlog = staleRequests();
-    const behind = new Set(backlog.map((item) => `${item.kind}:${item.id}`));
-    const told = new Set(state.inbox.filter((item) => item.request === "failed" && !item.settled).map((item) => item.job.id));
-    const floor = live() && ui.preset > 0 ? nowSeconds() - ui.preset : -Infinity;
-    const rows = [...stream.events, ...stream.entries.filter((entry) => entry.ts >= floor)].filter((entry) => !streamHides(entry, behind, told)).sort((a, b) => b.ts - a.ts || (a.id < b.id ? 1 : -1));
-    const shown = rows.slice(0, FEED_LIMIT);
+    const rows = streamRows(backlog);
+    const footer = backlog.filter(expiryShown);
+    const kept = rows.slice(0, FEED_LIMIT);
+    const {shown, pager} = pagedRows("stream", kept, () => drawStream("paged"));
     stream.dom.count.textContent = `${rows.length} entries${live() ? " · following live" : ""}`;
-    const footing = backlog.length ? [backlog.map((item) => [item.kind, item.id, item.request, item.title, item.ts]), triage.footer, triage.picked.get(TRIAGE_FOOTER) || [], ui.busy] : null;
-    const drawn = JSON.stringify([shown, shown.map((entry) => entry.waiting ? inboxOf(entry) : null), rows.length, stream.error, rows.length ? null : [stream.busy, activeWaiting()], footing]);
+    const footing = footer.length ? [footer.map((item) => [item.kind, item.id, item.request, item.title, item.ts]), triage.footer, triage.picked.get(TRIAGE_FOOTER) || [], ui.busy] : null;
+    const items = shown.map((entry) => (entry.waiting ? inboxOf(entry) : null));
+    const drawn = JSON.stringify([shown, items.map((item) => item && withoutOutput(item)), rows.length, stream.error, rows.length ? null : [stream.busy, activeWaiting()], footing, lifeSig()]);
     if (polled === true && drawn === stream.dom.drawn) {
+      repaintConsoles(state.inbox);
       return;
     }
     stream.dom.drawn = drawn;
@@ -262,11 +279,24 @@
       fadeSwap(stream.dom.list, [emptyState("Stream not readable", stream.error)]);
       return;
     }
+    const paged = polled === "paged";
+    const base = JSON.stringify([rows.length, footing, lifeSig()]);
+    const sigs = shown.map((entry, at) => JSON.stringify([entry, items[at] && withoutOutput(items[at])]));
+    const cache = paged && stream.dom.rows && stream.dom.rows.base === base ? stream.dom.rows.nodes : new Map();
+    const keyOfEntry = (entry) => `${entry.ts}/${entry.id}`;
+    const nodes = shown.map((entry, at) => {
+      const was = cache.get(keyOfEntry(entry));
+      return was && was.sig === sigs[at] ? was.node : tintEntry(eventRow(entry), entry);
+    });
+    stream.dom.rows = {base, nodes: new Map(shown.map((entry, at) => [keyOfEntry(entry), {sig: sigs[at], node: nodes[at]}]))};
     fadeSwap(stream.dom.list, [rows.length
-      ? h("div", {class: "card flush"}, h("ol", {class: "feed"}, shown.map(eventRow)),
-        rows.length > shown.length ? h("p", {class: "footnote"}, `${rows.length - shown.length} older entries hidden; narrow down with a filter or the time range.`) : null)
-      : emptyState(stream.busy ? "Loading …" : "No entries", activeWaiting() ? "Nothing is waiting for you right now." : "Nothing in the chosen time range and filter."), staleFooter(backlog)],
-    (root, swap) => keepTyping(root, () => keepScroll(root, swap)));
+      ? h("div", {class: "card flush"}, h("ol", {class: "feed"}, nodes), pager,
+        rows.length > kept.length ? h("p", {class: "footnote"}, `${rows.length - kept.length} older entries hidden; narrow down with a filter or the time range.`) : null)
+      : emptyState(stream.busy ? "Loading …" : "No entries", activeWaiting() ? "Nothing is waiting for you right now." : "Nothing in the chosen time range and filter."), staleFooter(footer)],
+    (root, swap) => keepTyping(root, () => keepScroll(root, swap)), paged);
+    if (paged) {
+      repaintConsoles(state.inbox);
+    }
   }
 
   function streamScreen() {
@@ -277,19 +307,40 @@
       searchTimer = window.setTimeout(fetchEvents, 300);
     }}});
     const count = h("span", {class: "muted"});
-    const categories = h("div", {class: "chips", role: "group", "aria-label": "Categories"});
     const kinds = h("div", {class: "chips", role: "group", "aria-label": "Kinds"});
     const parts = h("div", {class: "chips", role: "group", "aria-label": "Transcript parts"});
     const saved = h("div", {class: "chips", role: "group", "aria-label": "Saved views"});
     const focus = h("div", {class: "chips"});
     const list = h("div", {"data-panel": "stream"});
-    const more = h("details", {class: "menu"}, h("summary", named("Filter", "Filter: kinds, transcript parts, saved views, custom time range"), icon("bi-funnel"), caret()), h("div", {class: "menu-box end"},
-      h("h3", {}, "Kinds"), kinds, h("h3", {}, "Transcript parts"), parts, h("h3", {}, "Saved views"), saved, h("h3", {}, "Custom time range"), customRange()));
-    stream.dom = {search, count, categories, kinds, parts, saved, focus, list};
+    const options = h("div", {class: "stack stream-filters", role: "group", "aria-label": "Stream filters"}, focus,
+      h("h3", {}, "Kinds"), kinds, h("h3", {}, "Transcript parts"), parts, h("h3", {}, "Saved views"), saved, h("h3", {}, "Custom time range"), customRange());
+    stream.dom = {search, count, kinds, parts, saved, focus, list, options};
     window.setTimeout(() => {
       drawFilters();
       drawStream();
       fetchEvents();
     }, 0);
-    return h("div", {}, boxHead("Stream", "filters stream-head", categories, search, more, count), focus, list);
+    return h("div", {}, PageBar.tools("stream", boxHead("Stream", "filters stream-head", search, count)), list);
   }
+
+  /**
+   * @returns {number} how many Stream filters of the one filter's page group are set: kinds or waiting off the picked
+   * Stream view (a custom pick or a saved view), transcript parts narrowed, and an agent, session or subagent focus.
+   */
+  const streamFilterActive = () => [!filter.view, filter.parts.size !== PARTS.length, Boolean(filter.agent || filter.session || filter.sub)].filter(Boolean).length;
+
+  function streamFilterReset() {
+    if (!filter.view) {
+      filter.view = STREAM_START;
+      filter.saved = "";
+    }
+    filter.parts = new Set(PARTS.map(([id]) => id));
+    filter.agent = "";
+    filter.session = "";
+    filter.sub = "";
+    if (stream.dom) {
+      refilter();
+    }
+  }
+
+  const streamFilterSig = () => JSON.stringify([filter.view, filter.saved, [...filter.kinds], filter.waiting, [...filter.parts], filter.agent, filter.session, filter.sub]);

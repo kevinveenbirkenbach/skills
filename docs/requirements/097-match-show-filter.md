@@ -44,24 +44,25 @@ flowchart TD
 
 ### Menu
 
-- [ ] A right click on the Match deck outside code rows shows the Show
-      section with eight checkboxes and their counts.
-- [ ] A right click on a code row still opens its line comment (078).
+- [ ] ~~A right click on the Match deck outside code rows shows the Show
+      section with eight checkboxes and their counts.~~ superseded by 125
+      (operator pick 2026-12-09)
+- [x] A right click on a code row still opens its line comment (078).
 
 ### Filter
 
-- [ ] Unticking Ask removes every Ask card from the deck and the header
+- [x] Unticking Ask removes every Ask card from the deck and the header
       reads "N hidden"; a reload keeps it.
-- [ ] With all cards hidden the empty state names the count and "Show all"
+- [x] With all cards hidden the empty state names the count and "Show all"
       restores every card.
-- [ ] A decided card that gets hidden stays on the release card.
+- [x] A decided card that gets hidden stays on the release card.
 
 ### Tests
 
 - Unit:
-  - [ ] The filter over kinds and states, the counts and "N hidden" (node).
+  - [x] The filter over kinds and states, the counts and "N hidden" (node).
 - Integration:
   - n/a: no server change.
 - E2E:
-  - [ ] `tests/e2e/test_match_show_filter_e2e.py`: menu, untick, header
+  - [x] `tests/e2e/test_match_show_filter_e2e.py`: menu, untick, header
         count, reload, all hidden, Show all, code row comment still works.

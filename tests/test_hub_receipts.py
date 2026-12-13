@@ -41,7 +41,7 @@ const fs = require("fs");
 const vm = require("vm");
 const Receipts = require(process.argv[1]);
 const RadioSet = require(process.argv[2]);
-const code = ["page-dom.js", "page-codebox.js", "page-stream.js", "page-radioview.js", "page-radiolog.js", "page-agent.js", "page-agentset.js", "page-mention.js"].map((name) => fs.readFileSync(`${process.argv[3]}/${name}`, "utf8")).join("\\n");
+const code = ["page-dom.js", "page-face.js", "page-codebox.js", "page-stream.js", "page-radioview.js", "page-radiolog.js", "page-agent.js", "page-agentset.js", "page-mention.js"].map((name) => fs.readFileSync(`${process.argv[3]}/${name}`, "utf8")).join("\\n");
 const input = JSON.parse(process.argv[4]);
 class Node {
   constructor(tag) {
@@ -69,7 +69,7 @@ const sandbox = {
   Receipts, RadioSet, Mentions: require(`${process.argv[3]}/mentions.js`), radioSet: RadioSet.valid({}), settings: {agents: {s2: {sound: false, aloud: false, bubbles: true}}}, Node, NS: "svg", HUMAN: "Operator", DAY: 86400, WEEKDAYS: [], revealed: String,
   document: {createElement: (tag) => new Node(tag), createElementNS: (ns, tag) => new Node(tag)},
   relative: {format: () => "ago"}, absolute: {format: (date) => `at ${date.getTime() / 1000}`},
-  Faces: {of: () => ({parts: []}), SIZE: 10}, speech: {current: null}, look: {hidden: new Set()}, PRESENCE: {}, STATUS: {},
+  Faces: {of: () => ({parts: []}), SIZE: 10}, HumanAgents: require(`${process.argv[3]}/humanagents.js`), speech: {current: null}, look: {hidden: new Set()}, PRESENCE: {}, STATUS: {},
   state: {inbox: [], messages: [], radio: [], people: input.people}, CLASSES: {call: "Call", receipt: "Read"}, PILLS: {call: "info"}, ui: {}, KINDS: [["review", "Reviews"]], KIND_TONES: {},
 };
 vm.runInNewContext(`${code}\\nglobalThis.probe = {eventRow, logLine, history, readerRow};`, sandbox);
@@ -543,7 +543,7 @@ class TestServedReceipts(HubCase):
             t + 3: ([("s3", "Three", None), ("s2", "Two", None)], []),
         })
         self.assertNotIn(council.RECEIPT, {edge["class"] for edge in state["graph"]["edges"]})
-        self.assertIn("const Receipts = ", self.index())
+        self.assertIn("const Receipts = ", self.loaded())
         status, _, body = self.get(f"/api/state?from={t!r}&to={t + 3!r}")
         self.assertEqual(status, 200, body)
         narrowed = json.loads(body)["radio"]
@@ -761,7 +761,7 @@ class TestServedReceipts(HubCase):
         lines = run["stdout"].splitlines()
         self.assertEqual(self.httpd.hub.messages.get(record["id"]).get("relay_ts"), records.read_jsonl(self.council / council.NEWS)[-1]["ts"], run["stderr"])
         self.assertEqual(
-            (run["code"], lines[1], lines[-1].startswith("wake: SendMessage to Agent "), len(run["stdout"]) <= skill_scripts.OUTPUT_LIMIT + skill_scripts.FIRST_LINE_LIMIT + 8),
+            (run["code"], lines[1], lines[-2].startswith("wake: SendMessage to Agent "), len(run["stdout"]) <= skill_scripts.OUTPUT_LIMIT + skill_scripts.FIRST_LINE_LIMIT + 8),
             (0, skill_scripts.ELIDED, True, True),
         )
 

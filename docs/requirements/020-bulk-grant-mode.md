@@ -74,43 +74,43 @@ flowchart TD
 
 ### Continuous diff
 
-- [ ] A review of 3 files shows file 1 open, files 2 and 3 closed; scrolling
+- [x] A review of 3 files shows file 1 open, files 2 and 3 closed; scrolling
       the diff pane to the end of file 1 opens file 2 without a click, and
       the tree marks the file in view.
-- [ ] A click on file 3 in the tree scrolls file 3 to the top of the pane
+- [x] A click on file 3 in the tree scrolls file 3 to the top of the pane
       and opens it.
 
 ### Bulk mode
 
-- [ ] The header tools hold a "Direct | Select" switch; its state is stored
+- [x] The header tools hold a "Direct | Select" switch; its state is stored
       as `approval.mode` in the view store, survives a reload, and the store
       refuses any value but `direct` or `select`.
-- [ ] In Select, the grant button of a green review, an ask and a runnable
+- [x] In Select, the grant button of a green review, an ask and a runnable
       operator row (inbox, Home, stream, review sheet, key `a`) sends nothing
       to `/api/sign` and adds the item to the selection; a second press
       removes it; the tray counts it.
-- [ ] Tray "Grant n" opens the selection sheet with exactly the selected
+- [x] Tray "Grant n" opens the selection sheet with exactly the selected
       entries; one passkey signature covers them all, and after the undo time
       each is granted.
-- [ ] In Select, an option pick on a decision or decision row, the grant of
+- [x] In Select, an option pick on a decision or decision row, the grant of
       a red-gate review and Accept on a rule request add the item to the
       selection; Grant n posts the batchable items under one signature, then
       each rule and red-gate review under its own; Deny acts at once in both
       modes.
-- [ ] A grant, option pick or checkbox in Waits on Operator never scrolls
+- [x] A grant, option pick or checkbox in Waits on Operator never scrolls
       the page; only `j` and `k` move the view to the cursor.
-- [ ] In Direct, every grant button acts as today and the tray is hidden.
+- [x] In Direct, every grant button acts as today and the tray is hidden.
 
 ### Tests
 
-- [ ] Unit: view store validation of `approval.mode`; page vm: a grant in
+- [x] Unit: view store validation of `approval.mode`; page vm: a grant in
       Select toggles `ui.selected` without a post, a grant in Direct posts,
       an option pick collects with its label, a rule and a red-gate review
       collect and get their own signature before the batch, a commit row
       grants the reviews it verifies first, the tray counts.
-- [ ] Integration: n/a: the server and the signing path stay unchanged
+- [x] Integration: n/a: the server and the signing path stay unchanged
       (decision 6).
-- [ ] E2E: Chromium and Firefox at 1920, 1366 and 390: the continuous diff
+- [x] E2E: Chromium and Firefox at 1920, 1366 and 390: the continuous diff
       opens file 2 on scroll and jumps to file 3 from the tree; the switch
       persists over a reload; three grants in Select give a tray of 3;
       Grant 3 makes one signed post listing 3 items; Direct posts at once; no

@@ -105,4 +105,27 @@
         undoToast(batch, `${source}: ${batch.items.map((item) => short(item.title)).join(", ")}`);
       }
     }
+    toastWithdrawn(state.withdrawn || []);
+  }
+
+  /**
+   * @param {string} by how the withdraw was proven, the review's withdrawn_by.
+   * @param {string} reason its withdrawn_reason.
+   * @returns {string} the line the toast and the Stream show for a withdrawn review.
+   */
+  function withdrawnWords(by, reason) {
+    return `withdrawn by ${by}: ${reason}`;
+  }
+
+  /**
+   * @param {Object[]} rows the reviews the state lists as withdrawn lately: each one not listed before shows
+   * withdrawnWords() once; the page's first state only marks the ones it lists as seen, so a reload repeats none.
+   */
+  function toastWithdrawn(rows) {
+    if (known.withdrawn !== null && live()) {
+      for (const row of rows.filter((entry) => !known.withdrawn.has(entry.id))) {
+        notice({title: withdrawnWords(row.by, row.reason), lines: [row.title], tone: "good", attrs: {"data-withdrawn": row.id}});
+      }
+    }
+    known.withdrawn = new Set([...(known.withdrawn || []), ...rows.map((row) => row.id)]);
   }

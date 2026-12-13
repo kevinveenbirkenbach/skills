@@ -107,68 +107,68 @@ flowchart TD
 
 ### Queue and skill
 
-- [ ] `match.py add --repo <worktree>` in a worktree with staged changes adds
+- [x] `match.py add --repo <worktree>` in a worktree with staged changes adds
       one card whose patch equals `git diff --cached` and whose hash equals
       `git write-tree`; `match.py list` shows it and `match.py show <id>`
       prints its patch.
-- [ ] Every open operator row appears as a card with its command, directory,
+- [x] Every open operator row appears as a card with its command, directory,
       reason and the content of each regular file its command names; a
       symlink or a file over the size limit is shown as refused, not read.
-- [ ] A card whose staged tree or payload file changed after it was added
+- [x] A card whose staged tree or payload file changed after it was added
       shows `stale` and its accept is disabled.
-- [ ] A card whose review or operator row the server no longer returns is
+- [x] A card whose review or operator row the server no longer returns is
       gone from the stack after the next refresh, without a page reload.
 
 ### Card
 
-- [ ] A card shows the agent's face, name, age in days, repository, branch
+- [x] A card shows the agent's face, name, age in days, repository, branch
       and worktree, and the file list.
-- [ ] Scrolling down a card opens its files one after another; each shows
+- [x] Scrolling down a card opens its files one after another; each shows
       its diff or content with line numbers.
-- [ ] A right-click or a long press on a code line adds a mark with a
+- [x] A right-click or a long press on a code line adds a mark with a
       comment; the mark is shown at its line.
 
 ### Decide and release
 
-- [ ] Swipe right, the check button and the right arrow record accept; swipe
+- [ ] ~~Swipe right, the check button and the right arrow record accept; swipe
       left, the cross button and the left arrow open the feedback popup
       prefilled with every mark of the card; swipe up and the up arrow move
       the card to the back; no commit and no command runs before the
-      release.
-- [ ] The list overview shows every decision and lets each be changed
+      release.~~ superseded by 106 (operator pick 2026-12-09)
+- [x] The list overview shows every decision and lets each be changed
       before the release.
-- [ ] The server refuses a release whose passkey signature does not cover
+- [x] The server refuses a release whose passkey signature does not cover
       exactly the listed card ids, hashes and decisions, and refuses a
       replayed signature.
-- [ ] After a release, `approval.py verify` accepts an accepted commit only
+- [x] After a release, `approval.py verify` accepts an accepted commit only
       at its signed tree hash; a changed index is refused.
-- [ ] After a release, each accepted command runs once and its result is
+- [x] After a release, each accepted command runs once and its result is
       shown; each rejected card's agent receives a radio call whose text
       contains the feedback.
-- [ ] The Tasks tab badge equals the number of waiting inbox entries, every
+- [x] The Tasks tab badge equals the number of waiting inbox entries, every
       waiting card among them.
-- [ ] Every ask, choice, decision row and rule request under Waits on
+- [x] Every ask, choice, decision row and rule request under Waits on
       Operator is a card of its kind; a decision row answered through Match
       leaves the stack until its question changes, and its agent receives the
       pick as a call.
-- [ ] A decision card's option buttons record the pick; a choice's reject is
+- [x] A decision card's option buttons record the pick; a choice's reject is
       refused; a rule card's accept opens its row and its reject carries the
       feedback.
-- [ ] Every card shows the score labels its text carries, 💰 value included.
+- [x] Every card shows the score labels its text carries, 💰 value included.
 
 ### Tests
 
-- [ ] Unit: `match.py add`, `list`, `show`; the snapshot hash; stale and gone
+- [x] Unit: `match.py add`, `list`, `show`; the snapshot hash; stale and gone
       detection; release signature verification for a valid, a tampered and
       a replayed list; the feedback prefill from marks.
-- [ ] Integration: `approval.py verify` against a released list; payload
+- [x] Integration: `approval.py verify` against a released list; payload
       extraction from operator rows, including a symlink and an oversized
       file that are refused.
-- [ ] E2E: Chromium and Firefox at 1920, 1366 and 390 px swipe through three
+- [x] E2E: Chromium and Firefox at 1920, 1366 and 390 px swipe through three
       cards (a commit, a command, a stale card), mark a line, reject with
       feedback, open the list overview and release through a virtual WebAuthn
       authenticator; negative control: a decision changed after signing is
       refused.
-- [ ] E2E: Chromium at 1920, 1366 and 390 px decides an ask, a choice, a
+- [x] E2E: Chromium at 1920, 1366 and 390 px decides an ask, a choice, a
       decision row and a rule request and releases them with one signature
       (`tests/e2e/test_match_waiting_e2e.py`).

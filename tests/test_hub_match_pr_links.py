@@ -23,10 +23,12 @@ const sandbox = {
   pill: (text, tone) => ({tag: "span", attrs: {class: "pill", "data-tone": tone}, children: [text]}),
   widenToggle: () => null,
   agentLink: () => null,
+  matchAgent: () => null,
   ageWords: () => "now",
   placeRow: () => null,
   placeChip: () => null,
   iconBtn: () => null,
+  modeChip: () => null,
   Shortcuts: {hint: (id, text) => text},
   h: (tag, attrs, ...children) => ({tag, attrs: {...attrs}, children: children.flat(Infinity).filter((child) => child !== null && child !== undefined && child !== false)}),
 };
@@ -172,12 +174,6 @@ class TestMatchPrLinks(unittest.TestCase):
         self.assertEqual([link["words"] for link in card["many"]["inStates"]], ["a/b#1", "a/b#2", "c/d#3"])
         self.assertEqual((card["none"]["inHead"], len(card["decision"]["inStates"])), (0, 1))
         self.assertEqual((card["focus"], card["focusGithub"]), (["https://github.com/infinito-nexus/gui/pull/108"], 0))
-
-    def test_a_github_card_takes_its_own_card_and_never_the_chip(self):
-        source = (TEMPLATES / "page-match.js").read_text(encoding="utf-8")
-        card = re.search(r"^  function matchCard\(card\) \{.*?^  \}$", source, re.MULTILINE | re.DOTALL).group(0)
-        self.assertLess(card.index("return githubMatchCard(card);"), card.index("matchHead(card)"))
-        self.assertNotIn("match-pr-link", (TEMPLATES / "page-github.js").read_text(encoding="utf-8"))
 
     def test_negative_control_a_stubbed_parser_shows_no_chip(self):
         found = probed({"prlinks.js": ("    return found;\n  }\n\n  return {LIMIT, refs};", "    return [];\n  }\n\n  return {LIMIT, refs};")})

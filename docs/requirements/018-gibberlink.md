@@ -91,7 +91,7 @@ flowchart TD
 
 ### Vendor and Licence
 
-- [ ] `orchestrator/vendor/ggwave/ggwave.js` equals the file of the npm
+- [x] `orchestrator/vendor/ggwave/ggwave.js` equals the file of the npm
       tarball `ggwave-0.4.0.tgz` (integrity
       `sha512-+sKq0aIEVJ7zHj4Vw+Sj/RPa91xp76ihaG5gsOKZ8ojM5+uUu3NFzAspozwBx/zeaThxP5VeIkA2bbsfWpUd2g==`),
       its sha256 pinned in `tests/test_hub_artifacts.py`.
@@ -101,48 +101,48 @@ flowchart TD
 
 ### Encoder
 
-- [ ] The hub page's `Content-Security-Policy` holds no `'unsafe-eval'`; the
+- [x] The hub page's `Content-Security-Policy` holds no `'unsafe-eval'`; the
       encoder's own response carries `'unsafe-eval' 'wasm-unsafe-eval'` and
       `connect-src 'none'`.
-- [ ] For each of the four protocols, samples from the encoder decode back
+- [x] For each of the four protocols, samples from the encoder decode back
       to the frame text with the same vendored ggwave.js.
 
 ### Frames and Sound
 
-- [ ] A 300-byte message from a 36-character session key splits into frames
+- [x] A 300-byte message from a 36-character session key splits into frames
       of at most 140 UTF-8 bytes; frame 1 starts with the full key and
       ` 1/m `, every later frame with the first 8 characters and ` n/m `; the
       frame texts joined give the message without the hub's mark.
-- [ ] A message with "ä", "€" and an emoji at a frame edge splits between
+- [x] A message with "ä", "€" and an emoji at a frame edge splits between
       characters, never inside one.
-- [ ] Every speaker gets one stable protocol of the four and one stable
+- [x] Every speaker gets one stable protocol of the four and one stable
       stereo position from its speaker slot; four speakers in four distinct
       protocol slots get four distinct protocols.
 
 ### Radio
 
-- [ ] The mode row offers Gibberlink beside Auto, Quiet, Silence and Morse;
+- [x] The mode row offers Gibberlink beside Auto, Quiet, Silence and Morse;
       in Gibberlink `RadioSet.plan` gives MAYDAY, PAN-PAN and Sécurité their
       procedure word, then the frames of the whole message, and every other
       class the frames only.
-- [ ] In Auto with the gate closed and in Quiet, `plan` gives the fallback
+- [x] In Auto with the gate closed and in Quiet, `plan` gives the fallback
       after the word: Gibberlink frames by default, Morse keying or the burst
       when picked; the pick survives a reload in this browser and never
       appears in the hub settings.
-- [ ] Stop ends the frames at once; a MAYDAY arriving during a post's frames
+- [x] Stop ends the frames at once; a MAYDAY arriving during a post's frames
       cuts them, and the post sends again whole after the MAYDAY.
-- [ ] Frames play at the row's tone volume times the squelch; squelch 0
+- [x] Frames play at the row's tone volume times the squelch; squelch 0
       plays none.
 
 ### Tests
 
-- [ ] Unit: frames (byte budget, headers, characters, joined text), protocol
+- [x] Unit: frames (byte budget, headers, characters, joined text), protocol
       and pan per speaker slot, `plan` per mode and fallback, radio set
       validation of the fallback pick.
-- [ ] Integration: node decodes the encoder's samples for all four protocols
+- [x] Integration: node decodes the encoder's samples for all four protocols
       back to the frame text; the hub serves the encoder files with their own
       CSP and the page CSP without `'unsafe-eval'`.
-- [ ] E2E: Chromium and Firefox at 1920, 1366 and 390: the Gibberlink mode
+- [x] E2E: Chromium and Firefox at 1920, 1366 and 390: the Gibberlink mode
       button, the fallback selector in the gear, a posted message whose
       captured frames decode to the message, no CSP violation on the hub
       page; screenshots for the checkpoint.

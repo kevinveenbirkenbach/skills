@@ -1,4 +1,8 @@
-  const orderDom = {box: null, slot: null, dragged: null, focus: null};
+  const orderDom = {box: null, slot: null, dragged: null, focus: null, seen: null, picked: null};
+  const ORDER_KEYS = {ArrowUp: -1, ArrowDown: 1};
+  const ORDER_UNASSIGNED = "Unassigned";
+  const ORDER_VIEW = {screen: "agents", view: "hierarchy"};
+  const ORDER_INFO = "Orders the chair's grants and decides only between equal task priorities; the tasks' --prio pins stay unchanged. A click on an avatar cycles its queue priority: Absolute (solid gold ring), Flexible (dashed blue ring), Normal (no ring); the passkey signs 1.5 s after the last click. Drag a row or press Alt+↑/↓ to reorder: the moved rows stay dashed and unsaved until ✓ signs the order with the passkey; ↺, leaving this view or reloading the page drops an unsaved order.";
 
   function openAgentOrder() {
     orderDom.focus = "order:title";
@@ -6,28 +10,69 @@
     drawAgentOrder();
   }
 
-  function syncOrder() {
-    const stored = state.agent_order;
-    if (ui.order === null || ui.order.length !== stored.length || ui.order.some((name) => !stored.includes(name))) {
-      ui.order = [...stored];
-    }
+  const orderWithin = (list, names) => list.filter((name) => names.includes(name));
+  const orderSame = (one, two) => JSON.stringify(one) === JSON.stringify(two);
+  const orderPresent = () => orderWithin(ui.order, state.agent_order);
+  const orderUnsaved = () => ui.order !== null && !orderSame(orderPresent(), state.agent_order);
+
+  function dropOrder() {
+    ui.order = null;
+    orderDom.seen = null;
   }
 
+  window.addEventListener("hashchange", () => window.setTimeout(() => {
+    if (ui.screen !== ORDER_VIEW.screen || ui.views[ORDER_VIEW.screen] !== ORDER_VIEW.view) {
+      dropOrder();
+    }
+  }, 0));
+
+  function syncOrder() {
+    const stored = state.agent_order;
+    const seen = orderDom.seen || stored;
+    if (ui.order === null) {
+      ui.order = [...stored];
+    } else if (orderSame(orderWithin(ui.order, seen), seen) && !orderSame(orderWithin(stored, seen), orderWithin(seen, stored))) {
+      ui.order = [...stored, ...ui.order.filter((name) => !stored.includes(name))];
+    } else {
+      ui.order = [...ui.order, ...stored.filter((name) => !ui.order.includes(name))];
+    }
+    orderDom.seen = [...stored];
+  }
+
+  /**
+   * @param {string[]} next the new local order, the agents now absent kept at their ranks; it stays unsaved until ✓
+   * (saveAgentOrder()) signs it.
+   * @param {string|null} focus the data-focus key that keeps the focus after the redraw.
+   */
   function placeAgent(next, focus) {
     ui.order = next;
     orderDom.focus = focus;
     drawAgentOrder();
   }
 
-  function moveAgent(name, step) {
-    const from = ui.order.indexOf(name);
-    const to = from + step;
-    if (from < 0 || to < 0 || to >= ui.order.length) {
-      return;
-    }
+  /**
+   * @param {string} name the agent to move.
+   * @param {string} other the agent it lands next to.
+   * @param {boolean} after whether it lands after other, else before it.
+   * @returns {string[]} ui.order with name moved there, every other agent at its rank.
+   */
+  function orderPlaced(name, other, after) {
     const next = ui.order.filter((entry) => entry !== name);
-    next.splice(to, 0, name);
-    placeAgent(next, `${step < 0 ? "up" : "down"}:${name}`);
+    next.splice(next.indexOf(other) + (after ? 1 : 0), 0, name);
+    return next;
+  }
+
+  /**
+   * @param {string} name an agent of ui.order.
+   * @param {number} step -1 one row up, 1 one row down among the shown agents; past either end nothing moves.
+   * @param {string|null} focus the data-focus key that keeps the focus after the redraw.
+   */
+  function moveAgent(name, step, focus) {
+    const shown = orderPresent();
+    const other = shown.includes(name) ? shown[shown.indexOf(name) + step] : undefined;
+    if (other !== undefined) {
+      placeAgent(orderPlaced(name, other, step > 0), focus);
+    }
   }
 
   function dropAgent(name) {
@@ -36,17 +81,38 @@
     if (dragged === null || dragged === name) {
       return;
     }
-    const next = ui.order.filter((entry) => entry !== dragged);
-    next.splice(next.indexOf(name) + (ui.order.indexOf(dragged) < ui.order.indexOf(name) ? 1 : 0), 0, dragged);
-    placeAgent(next, null);
+    placeAgent(orderPlaced(dragged, name, ui.order.indexOf(dragged) < ui.order.indexOf(name)), null);
   }
 
-  function orderItem(name, index) {
-    const up = officeBtn("bi-arrow-up", `Move ${name} up`, `Move ${name} up: higher priority`, () => moveAgent(name, -1), `up:${name}`);
-    const down = officeBtn("bi-arrow-down", `Move ${name} down`, `Move ${name} down: lower priority`, () => moveAgent(name, 1), `down:${name}`);
-    up.disabled = index === 0;
-    down.disabled = index === ui.order.length - 1;
-    const item = h("li", {draggable: "true", "data-name": name}, icon("bi-grip-vertical", "grip"), h("span", {class: "rank"}, `${index + 1}.`), agentLink(name), h("span", {class: "spacer"}), up, down);
+  /**
+   * @param {string} name a present agent of ui.order.
+   * @param {number} index its rank among the present agents, from 0.
+   * @param {number} count how many agents are present.
+   * @param {boolean} moved whether its rank differs from the signed order's, which marks the row data-moved until ✓
+   * signs the order or it is dropped.
+   * @returns {HTMLElement} its row on one line (305, decision 1; 312, decision 4): the avatar with its rank badge in the
+   * next column, whose click cycles the priority (prioritySwitch()), then the name, which opens the agent and names its
+   * place in the order in its tooltip; drag or Alt+↑/↓ moves
+   * the row. The row of ORDER_UNASSIGNED, the workers no agent claims, is a faint name alone.
+   */
+  function orderItem(name, index, count, moved) {
+    const mark = moved ? {"data-moved": true} : {};
+    if (name === ORDER_UNASSIGNED) {
+      const tip = `Workers no agent claims · rank ${index + 1} of ${count}`;
+      return h("li", {class: "order-unassigned", "data-name": name, ...mark}, h("span", {class: "agent-name", role: "img", "aria-label": tip, "data-tip": tip}, name));
+    }
+    const shown = people()[name] ? nameOf(name) : name;
+    const tip = `Open ${shown} · rank ${index + 1} of ${count}${moved ? " · unsaved" : ""} · drag or Alt+↑/↓ to move`;
+    const item = h("li", {draggable: "true", "data-name": name, ...mark, on: {keydown: (event) => {
+      const step = event.altKey ? ORDER_KEYS[event.key] : undefined;
+      if (step) {
+        event.preventDefault();
+        moveAgent(name, step, event.target.dataset ? event.target.dataset.focus || null : null);
+      }
+    }}},
+    prioritySwitch(name),
+    h("button", {type: "button", class: "linkish agent-link order-name", "data-focus": `name:${name}`, "aria-label": revealed(tip), "data-tip": revealed(tip), on: {click: openFrom(name)}},
+      h("span", {class: "agent-name", "data-full": revealed(shown)}, revealed(shown))));
     item.addEventListener("dragstart", (event) => {
       orderDom.dragged = name;
       item.classList.add("dragging");
@@ -63,10 +129,30 @@
   }
 
   async function saveAgentOrder() {
-    if (await act("order", "Priority", {agents: ui.order})) {
-      ui.order = null;
+    if (await act("order", "Priority", {agents: [...ui.order]})) {
+      orderDom.focus = "order:title";
       drawAgentOrder();
     }
+  }
+
+  function resetAgentOrder() {
+    dropOrder();
+    orderDom.focus = "order:title";
+    drawAgentOrder();
+  }
+
+  /**
+   * @returns {HTMLElement[]} ✓, which signs the local order with one passkey signature, and ↺, which drops it for the
+   * signed one, while the order is unsaved (orderUnsaved()); none while it equals the signed order.
+   */
+  function orderActions() {
+    if (!orderUnsaved()) {
+      return [];
+    }
+    return [
+      h("button", {type: "button", class: "btn small primary icon-only", "data-focus": "order:save", "aria-label": "Save the order", "data-tip": "Save: sign this order with one passkey signature", on: {click: saveAgentOrder}}, icon("bi-check-lg")),
+      h("button", {type: "button", class: "btn small ghost icon-only", "data-focus": "order:reset", "aria-label": "Reset the order", "data-tip": "Reset: drop the unsaved order, back to the signed one", on: {click: resetAgentOrder}}, icon("bi-arrow-counterclockwise")),
+    ];
   }
 
   function drawAgentOrder() {
@@ -76,22 +162,25 @@
       return;
     }
     syncOrder();
+    priorityRules();
     const key = orderDom.focus || focusKey(box);
     orderDom.focus = null;
-    const changed = JSON.stringify(ui.order) !== JSON.stringify(state.agent_order);
+    const present = orderPresent();
+    const signed = state.agent_order;
+    const drawnItems = present.map((name, index) => (agentShown(name) || name === ORDER_UNASSIGNED ? orderItem(name, index, present.length, signed.indexOf(name) !== index) : null)).filter(Boolean);
     box.replaceChildren(
-      h("div", {class: "inbox-head"}, h("h2", {class: "group-title", id: "agent-order-title", tabindex: "-1", "data-focus": "order:title"}, "Agent priority", counter(ui.order.length))),
-      h("p", {class: "muted"}, "Orders the chair's grants and decides only between equal task priorities; the tasks' --prio pins stay unchanged."),
-      ui.order.length ? h("ol", {class: "order-list", "aria-label": "Agent order"}, ui.order.map(orderItem)) : h("p", {class: "muted"}, "No agent with an office or an open task."),
-      h("div", {class: "actions"},
-        h("span", {class: "muted"}, "Drag or use the arrows to reorder"),
+      h("div", {class: "inbox-head"},
+        h("h2", {class: "group-title", id: "agent-order-title", tabindex: "-1", "data-focus": "order:title"}, "Agent priority", counter(drawnItems.length),
+          h("span", {class: "order-info", role: "img", tabindex: "0", "aria-label": ORDER_INFO, "data-tip": ORDER_INFO}, icon("bi-info-circle"))),
         h("span", {class: "spacer"}),
-        h("button", {type: "button", class: "btn ghost", "data-focus": "order:reset", disabled: !changed, on: {click: () => placeAgent([...state.agent_order], "order:reset")}}, "Reset"),
-        h("button", {type: "button", class: "btn primary", "data-focus": "order:save", disabled: !changed, on: {click: saveAgentOrder}}, "Save order")));
-    const target = key && [...box.querySelectorAll("[data-focus]")].find((element) => element.dataset.focus === key);
-    if (target && target.disabled) {
-      refocus(box, key.startsWith("up:") ? `down:${key.slice(3)}` : key.startsWith("down:") ? `up:${key.slice(5)}` : "order:title");
-    } else {
-      refocus(box, key);
+        orderActions()),
+      drawnItems.length ? h("ol", {class: "order-list", "aria-label": orderUnsaved() ? "Agent order, unsaved" : "Agent order", "data-unsaved": orderUnsaved()}, drawnItems) : h("p", {class: "muted"}, "No agent with an office or an open task."));
+    const kept = key !== null && [...box.querySelectorAll("[data-focus]")].some((element) => element.dataset.focus === key);
+    refocus(box, kept || key === null ? key : "order:title");
+    const picked = orderDom.picked ? box.querySelector(`.order-list [data-name="${CSS.escape(orderDom.picked)}"]`) : null;
+    orderDom.picked = null;
+    if (picked) {
+      picked.setAttribute("data-picked", "");
+      picked.scrollIntoView({block: "center"});
     }
   }

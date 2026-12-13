@@ -40,23 +40,24 @@ flowchart TD
 
 ### Layout
 
-- [ ] On every agents view the `.graph` holds no `.toolbar` before
+- [x] On every agents view the `.graph` holds no `.toolbar` before
       `.card.controls`.
-- [ ] `.card.controls` holds the View group first and Priority, Day/Night
+- [x] `.card.controls` holds the View group first and Priority, Day/Night
       and Status last; at 1920 and 1366 the Status menu's right edge lies
       within 16 px of the card's content edge.
-- [ ] At 390 the document's `scrollWidth` is at most `innerWidth` and the
-      three controls sit below the switcher.
+- [ ] ~~At 390 the document's `scrollWidth` is at most `innerWidth` and the
+      three controls sit below the switcher.~~ superseded by 253 (operator
+      pick 2026-12-09)
 
 ### Behaviour
 
-- [ ] Priority opens the agent order, Day/Night shows the night mode and its
+- [x] Priority opens the agent order, Day/Night shows the night mode and its
       actions, Status hides and shows agent states, each as before.
 
 ### Tests
 
-- [ ] Unit: n/a: a layout change without logic.
-- [ ] Integration: n/a: no server change.
-- [ ] E2E: Chromium and Firefox at 1920, 1366 and 390 on Orbit, Chord,
+- [x] Unit: n/a: a layout change without logic.
+- [x] Integration: n/a: no server change.
+- [x] E2E: Chromium and Firefox at 1920, 1366 and 390 on Orbit, Chord,
       Swimlane, Tree, 3D and Hierarchy: the row, the wrap, the three menus
       open; screenshots for the checkpoint.

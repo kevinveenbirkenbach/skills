@@ -1,4 +1,4 @@
-"""Exercise requirement 098: a docked speech bubble shows its speaker's face and a close button that skips the message."""
+"""Exercise requirement 098: a speech bubble shows its speaker's face and a close button that skips the message."""
 
 from __future__ import annotations
 
@@ -22,9 +22,8 @@ const settle = async () => {
 };
 const part = () => ({gain: {value: 0, setValueAtTime: () => {}, exponentialRampToValueAtTime: () => {}}, frequency: {}, Q: {}, connect: (next) => next});
 function page() {
-  const layer = new Node({class: "bubbles"});
-  layer.append(new Node({class: "bubble-bar"}));
-  const out = {stops: 0, cleared: [], vanished: [], selectors: [], made: []};
+  const layer = orbitLayer();
+  const out = {stops: 0, cleared: [], vanished: [], made: []};
   const timers = new Map();
   const audio = {
     sampleRate: 8000, currentTime: 0, destination: {},
@@ -46,7 +45,7 @@ function page() {
   const context = {
     Bubbles, out, settings: {bubbles: true}, radioSet: {}, SPEECH_QUEUE: 9, SPEECH_QUIET: 0, SOUND_SLACK: 2, Date,
     speech: {pending: [], busy: false, current: null, loading: null, item: null, source: null, timer: 0, warned: 0},
-    document: {getElementById: () => layer, querySelectorAll: (selector) => out.selectors.push(selector) && [], fonts: {add: () => null}},
+    document: {getElementById: () => layer, querySelectorAll: () => [], fonts: {add: () => null}},
     window: {
       innerWidth: 1366, innerHeight: 768, requestAnimationFrame: () => 1, cancelAnimationFrame: () => null,
       setTimeout: (run) => {
@@ -55,7 +54,7 @@ function page() {
       },
       clearTimeout: (id) => out.cleared.push(id),
     },
-    performance: {now: () => 1000}, CSS: {escape: (value) => value}, g3: {tab: "stream"}, anchor3d: () => () => null,
+    performance: {now: () => 1000}, calm: {matches: false},
     h: (tag, attrs, ...children) => {
       const node = new Node(attrs);
       node.append(...children);
@@ -65,6 +64,7 @@ function page() {
       return node;
     },
     face: (who) => new Node({class: "avatar", "data-face": who}),
+    ringedFace: (who) => new Node({class: "avatar", "data-face": who}),
     notice: (spec) => noticeStub(context)(spec),
     vanish: (node) => {
       if (node) {
@@ -73,7 +73,7 @@ function page() {
       }
     },
     nameOf: (key) => `Agent ${key}`, fixed: (value) => value.toFixed(1), FontFace: class {}, toast: () => null, context: () => audio, duck: () => null, drawSpeaker: () => null,
-    Voice: {enqueue: (pending, next) => [...pending, next], loudness: () => 1},
+    Voice: {fresh: (pending) => pending, enqueue: (pending, next) => [...pending, next], loudness: () => 1}, state: {now: 0},
     RadioSet: {KEYED: ["morse", "gibberlink"], FALLBACKS: ["gibberlink", "morse", "burst"], burst: (gain) => ({gain, seconds: 0.6, frequency: 1800, q: 0.9})},
   };
   vm.createContext(context);
@@ -81,11 +81,12 @@ function page() {
   const run = (script) => vm.runInContext(script, context);
   const shown = (who) => out.made.filter((node) => node.dataset.who === who && node.parentElement);
   const skip = (who) => shown(who)[0].querySelector(".notice-close").run();
+  const pick = (who) => layer.querySelectorAll(".orbit-face").find((node) => node.dataset.who === who).attrs.on.click();
   const state = () => ({
     current: context.speech.current ? context.speech.current.who : null, pending: context.speech.pending.map((item) => item.who), busy: context.speech.busy,
     quiet: run("bubbles.quiet.map((item) => item.who)"), shown: run("[...bubbles.shown.keys()].map((item) => item.who)"), stops: out.stops, vanished: [...out.vanished],
   });
-  return {context, out, run, shown, skip, state};
+  return {context, out, run, shown, skip, pick, state};
 }
 const sounded = (who) => ({who, line: `${who} disk almost full`, words: [who, "disk", "almost", "full"], steps: [{kind: "burst"}], tone: "direct"});
 const silent = (who) => ({who, line: `${who} gate green`, words: [who, "gate", "green"], silent: true});
@@ -99,17 +100,19 @@ const silent = (who) => ({who, line: `${who} gate green`, words: [who, "gate", "
     const [head] = node.children;
     const button = node.querySelector(".notice-close");
     found.node = {
-      classes: [...node.classes], head: head.children.map((child) => [...child.classes].join(" ")), face: head.children[0].dataset.face, label: button.attrs["aria-label"], hint: button.attrs.title, wordsHidden: node.children[1].attrs["aria-hidden"], selectors: [...new Set(at.out.selectors)],
+      classes: [...node.classes], head: head.children.map((child) => [...child.classes].join(" ")), face: head.children[0].dataset.face, label: button.attrs["aria-label"], hint: button.attrs.title, wordsHidden: node.children[1].attrs["aria-hidden"],
     };
     found.before = at.state();
     at.skip("A");
     await settle();
+    at.run("drawBubbles()");
     found.current = {...at.state(), madeA: at.out.made.filter((made) => made.dataset.who === "A").length};
   }
   {
     const at = page();
     at.context.say(sounded("A"), sounded("B"), sounded("C"));
     await settle();
+    at.pick("B");
     at.skip("B");
     await settle();
     found.queued = at.state();
@@ -137,7 +140,7 @@ const silent = (who) => ({who, line: `${who} gate green`, words: [who, "gate", "
 """
 
 
-class TestDockedBubbleSkip(unittest.TestCase):
+class TestBubbleSkip(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         done = subprocess.run(["node", "-e", PROBE, str(BUBBLES), str(SPEECH), str(LAYER)], capture_output=True, text=True, timeout=60, check=False)
@@ -154,16 +157,13 @@ class TestDockedBubbleSkip(unittest.TestCase):
         self.assertIn("skip this message from Agent A", node["hint"])
         self.assertEqual(node["wordsHidden"], "true")
 
-    def test_the_face_inside_a_bubble_is_never_an_anchor(self):
-        self.assertEqual(self.data["node"]["selectors"], ['[data-face="A"]:not(#bubbles *)', '[data-face="B"]:not(#bubbles *)'])
-
     def test_closing_the_message_read_aloud_stops_its_audio_and_the_next_one_starts(self):
         self.assertEqual((self.data["before"]["current"], self.data["before"]["pending"]), ("A", ["B"]))
         current = self.data["current"]
         self.assertEqual((current["stops"], current["current"], current["pending"], current["busy"]), (1, "B", [], True), current)
         self.assertEqual((current["vanished"], current["shown"], current["madeA"]), (["A"], ["B"], 1), current)
 
-    def test_closing_a_queued_message_takes_it_off_the_queue_and_leaves_the_voice_playing(self):
+    def test_closing_a_queued_message_picked_in_the_ring_takes_it_off_the_queue_and_leaves_the_voice_playing(self):
         queued = self.data["queued"]
         self.assertEqual((queued["stops"], queued["current"], queued["pending"], queued["vanished"]), (0, "A", ["C"], ["B"]), queued)
         self.assertNotIn("B", queued["shown"])
@@ -180,14 +180,15 @@ class TestDockedBubbleSkip(unittest.TestCase):
         self.assertEqual((quiet["clearedOwnTimer"], quiet["madeQ"]), (True, 1), quiet)
 
 
-class TestDockedBubbleStyle(unittest.TestCase):
+class TestBubbleStyle(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.rules = rules()
         cls.notice = rules(NOTICE_STYLE)
 
-    def test_face_name_and_close_show_only_in_the_bar_with_the_face_first(self):
-        self.assertEqual(self.rules[".bubbles > .speech-bubble .notice-head"]["display"], "none")
+    def test_the_bubble_keeps_only_its_close_since_its_face_stands_in_the_ring_above_it(self):
+        self.assertEqual(self.rules[".bubbles > .speech-bubble .notice-head"]["display"], "block")
+        self.assertEqual(self.rules[".bubbles > .speech-bubble .notice-head > :not(.notice-close)"]["display"], "none")
         self.assertEqual(self.notice[".notice-head"]["display"], "flex")
         self.assertFalse([selector for selector in self.rules if "skip" in selector or "bubble-head" in selector or "bubble-who" in selector])
 

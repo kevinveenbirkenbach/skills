@@ -18,6 +18,11 @@ learn at once why a card or PR was turned down.
    the GitHub comment goes through the host runner as in req 134.
 4. **History and cloud**: the reject text field has history and the cloud
    of recent answers (req 141).
+5. **Comment only where the artefact takes one** (operator 2026-12-01):
+   the toggle Comment / Message / Both exists only on cards whose artefact
+   accepts a comment (GitHub). A command or any other agent card never
+   takes a comment: its sheet has no toggle and only replies to the agent
+   that raised the card. Rejected: the toggle on every card.
 
 ## Approach
 
@@ -42,11 +47,12 @@ flowchart TD
 
 ### Sheet
 
-- [x] Match Reject and GitHub "Request changes" open the same sheet with
-      the toggle Comment / Message / Both.
-- [x] Message and Both show channel and recipients; the card's agent is
-      preselected; a GitHub card preselects nobody but allows picking.
-- [x] Comment only on an agent card stores the reject reason as today.
+- [x] Match Reject and GitHub "Request changes" open the same sheet; only a
+      GitHub card shows the toggle Comment / Message / Both.
+- [x] Message and Both show channel and recipients; a GitHub card
+      preselects nobody but allows picking.
+- [x] A command or other agent card shows no toggle and only replies to its
+      agent: the reject reason goes to it at the release, nothing is signed.
 
 ### Effect
 
@@ -59,8 +65,11 @@ flowchart TD
 - Unit:
   - [x] Toggle state to request mapping, default recipients, negative
         control without the message branch.
+  - [x] Only a GitHub card offers Comment, Message and Both; negative
+        control offering every mode to every card.
 - Integration:
   - [x] Both on a seeded GitHub card queues the comment job and stores one
         signed message.
 - E2E:
-  - [ ] Toggle, recipients and send at 1920, 1366 and 390 without overflow.
+  - [x] A commit card's sheet has no toggle, replies and signs nothing at
+        1920, 1366 and 390 without overflow.

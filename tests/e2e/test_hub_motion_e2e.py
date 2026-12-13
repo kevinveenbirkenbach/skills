@@ -1,11 +1,10 @@
-"""Exercise requirement 086 in Chromium: toasts and cards fade out, running tasks beat, confetti lands and fades, reduced motion removes at once."""
-
 from __future__ import annotations
 
 import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -20,7 +19,7 @@ import test_match_release_card_e2e as deck
 from hub_case import HubCase
 from kvb_orchestrator import batches
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-086-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-086-shots")))
 CALM = [{"name": "prefers-reduced-motion", "value": "reduce"}]
 WORKING = ["work/alpha", "work/bravo", "work/delta"]
 STILL = ["work/charlie", "work/echo"]
@@ -48,7 +47,7 @@ WATCH = """
   const refusedToast = async () => {
     for (let tries = 0; tries < 8 && card() && card().dataset.stale !== "true"; tries += 1) {
       const id = card().dataset.card;
-      key("w");
+      key("q");
       await until(() => card() && card().dataset.card !== id, 4000);
       await sleep(300);
     }
@@ -102,7 +101,25 @@ MOTION = """(async () => {@HELPERS@@CARD@@STEPS@@WATCH@
   if (!release || !releasing()) {
     return {toast, confetti, error: "no release card"};
   }
-  const released = await fading(release, () => key("d"), 20000);
+  const released = await new Promise((resolve) => {
+    const began = performance.now();
+    const between = [];
+    const step = () => {
+      const at = performance.now() - began;
+      const node = document.querySelector('#main .match-card[data-card="release"]');
+      if (!node || at > 20000) {
+        resolve({gone: node ? null : Math.round(at), span: between.length ? Math.round(between[between.length - 1] - between[0]) : 0, frames: between.length});
+        return;
+      }
+      const seen = Number(getComputedStyle(node).opacity);
+      if (node.dataset.vanishing === "true" && seen > 0 && seen < 1) {
+        between.push(at);
+      }
+      requestAnimationFrame(step);
+    };
+    key("d");
+    step();
+  });
   return {toast, confetti, released};
 })()"""
 CALMED = """(async () => {@HELPERS@@CARD@@STEPS@@WATCH@
@@ -128,7 +145,8 @@ CALMED = """(async () => {@HELPERS@@CARD@@STEPS@@WATCH@
 BEAT = """(async () => {@HELPERS@
   await unfiltered();
   const card = (task) => all("#main .kanban-card").find((node) => node.dataset.task === task) || null;
-  if (!(await until(() => card("work/delta") && card("work/delta").querySelector(".kanban-mark"), 10000))) {
+  const shown = (task) => untilPaged(() => card(task), 10000);
+  if (!(await untilPaged(() => card("work/delta") && card("work/delta").querySelector(".kanban-mark"), 10000))) {
     return {error: text(document.getElementById("main"))};
   }
   await sleep(400);
@@ -154,7 +172,7 @@ BEAT = """(async () => {@HELPERS@
   };
   const fadeRuns = () => document.getAnimations().some((running) => String((running.effect && running.effect.pseudoElement) || "").startsWith("::view-transition"));
   const through = async () => {
-    const field = document.querySelector("#main .task-bar input[type=search]");
+    const field = document.querySelector("#page-tools .task-bar input[type=search]");
     const spot = field.getBoundingClientRect();
     field.value = "work/delta";
     field.dispatchEvent(new Event("input", {bubbles: true}));
@@ -168,9 +186,12 @@ BEAT = """(async () => {@HELPERS@
     return {active, hit: at === field};
   };
   const tasks = [...@WORKING@, ...@STILL@];
-  const marked = Object.fromEntries(tasks.map((task) => [task, card(task) ? card(task).classList.contains("is-working") : null]));
-  const animation = Object.fromEntries(tasks.map((task) => [task, card(task) ? getComputedStyle(card(task)).animationName : null]));
-  return {marked, animation, beat: await sample(card("work/delta")), still: await sample(card("work/echo")), frames: {beat: keyframes("lub-dub"), glow: keyframes("lub-dub-glow")}, through: await through()};
+  const seen = Object.fromEntries(await pagedAll(() => all("#main .kanban-card[data-task]").map((node) => [node.dataset.task, [node.classList.contains("is-working"), getComputedStyle(node).animationName]])));
+  const marked = Object.fromEntries(tasks.map((task) => [task, seen[task] ? seen[task][0] : null]));
+  const animation = Object.fromEntries(tasks.map((task) => [task, seen[task] ? seen[task][1] : null]));
+  const beat = await sample(await shown("work/delta"));
+  const still = await sample(await shown("work/echo"));
+  return {marked, animation, beat, still, frames: {beat: keyframes("lub-dub"), glow: keyframes("lub-dub-glow")}, through: await through()};
 })()"""
 
 
@@ -243,7 +264,8 @@ class TestHubHeartbeat(HubCase):
         self.httpd.hub.agent_sessions.write_text(json.dumps({"written": now, "sessions": sessions}), encoding="utf-8")
         job = self.httpd.hub.jobs.add({"task": "work/delta", "command": "make deploy-hub", "directory": "/", "sha256": "", "status": "running", "proof": None, "head": "",
                                        "code": None, "output": "", "created_ts": now, "started": now - 45, "finished": None, "dismissed": False})
-        self.httpd.hub.runner_marker.write_text(json.dumps({"pid": os.getpid(), "job": job["id"], "task": "work/delta", "started": now - 45}), encoding="utf-8")
+        self.httpd.hub.runner_markers.mkdir(exist_ok=True)
+        (self.httpd.hub.runner_markers / f"{job['id']}.json").write_text(json.dumps({"pid": os.getpid(), "job": job["id"], "task": "work/delta", "started": now - 45}), encoding="utf-8")
 
     def test_chromium_running_tasks_beat_with_scale_and_glow_and_keep_only_the_glow_under_reduced_motion(self):
         local = f"http://localhost:{self.port}/"

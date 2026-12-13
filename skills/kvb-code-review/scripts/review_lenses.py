@@ -1,12 +1,17 @@
 from __future__ import annotations
 
+import contextlib
 import hashlib
+import importlib.util
 import json
+import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -19,7 +24,10 @@ SECURITY = SKILLS / "kvb-check-security" / "scripts" / "security.py"
 PRINCIPLES = SKILLS / "kvb-check-principles" / "scripts" / "principles.py"
 MEASURE = SKILLS / "kvb-check-efficiency" / "scripts" / "measure.py"
 QUEUE = SKILLS / "kvb-org-queue" / "scripts" / "queue.py"
+CORES = QUEUE.with_name("cores.py")
 LEGAL = SKILLS / "kvb-check-legal" / "checks.md"
+TESTS = SKILL.parent / "tests.md"
+WAIVERS = SKILL.parent / "scripts" / "waivers.py"
 QUALITY_DB = Path.home() / ".cache" / "quality" / "db"
 PRINCIPLE_LIMITS = ("--ccn", "10", "--nloc", "50", "--params", "5", "--min-tokens", "50")
 SEVERITIES = ("critical", "high", "medium", "low", "info")
@@ -33,6 +41,12 @@ ROLE = re.compile(r"^roles/([^/]+)/")
 HEADING = re.compile(r"^#{1,6}\s+\S")
 HARNESS = "harness:"
 QUEUE_KIND = "test"
+LENS_MEMORY_GB = 30
+MEMORY_POLL_SECONDS = 1
+MAX_FILES = 50
+GB = 1024**3
+PROC = Path("/proc")
+PAGE_BYTES = os.sysconf("SC_PAGE_SIZE")
 
 
 @dataclass(frozen=True)
@@ -42,32 +56,31 @@ class Lens:
         scope: "file" for a lens keyed per file, "diff" for one keyed by the
             whole change's patch id.
         script: whether review.py runs it as a process; else a subagent or
-            a harness skill judges and review.py records its answer.
-        heavy: whether it runs only through queue.py hold, so a run that
-            has one due needs a register task.
+            a harness skill judges and review.py records its answer; which
+            script lenses wait in queue.py hold is review_tiers.queued_of().
         standards: whether its key carries the standards digest.
     """
 
     name: str
     scope: str
     script: bool
-    heavy: bool
     standards: bool
 
 
 SCRIPTS = (
-    Lens("quality", "diff", True, True, False),
-    Lens("security", "diff", True, True, False),
-    Lens("principles", "diff", True, False, False),
-    Lens("performance", "diff", True, True, False),
+    Lens("quality", "diff", True, False),
+    Lens("security", "diff", True, False),
+    Lens("principles", "diff", True, False),
+    Lens("performance", "diff", True, False),
+    Lens("waivers", "diff", True, False),
 )
 JUDGES = (
-    Lens("standards", "file", False, False, True),
-    Lens("legal", "file", False, False, False),
+    Lens("standards", "file", False, True),
+    Lens("legal", "file", False, False),
 )
-REVIEWER = Lens("reviewer", "file", False, False, True)
+REVIEWER = Lens("reviewer", "file", False, True)
 LENSES = (*SCRIPTS, *JUDGES)
-SOURCES = {"security": SECURITY, "principles": PRINCIPLES, "performance": MEASURE, "standards": SKILL, "legal": LEGAL, "reviewer": SKILL}
+SOURCES = {"security": SECURITY, "principles": PRINCIPLES, "performance": MEASURE, "waivers": WAIVERS, "standards": SKILL, "legal": LEGAL, "reviewer": SKILL}
 CHECKS = {"security": "kvb-check-security", "principles": "kvb-check-principles", "performance": "kvb-check-efficiency", "legal": "kvb-check-legal"}
 SCORE_BLOCK = ("kvb-check-break-risk", "kvb-check-confidence", "kvb-check-score")
 
@@ -80,7 +93,7 @@ def every(harness: list[str], tier: str = review_tiers.FULL, paths: list[str] | 
     """
     judges = (REVIEWER,) if tier == review_tiers.SMALL else JUDGES
     kept = review_tiers.harness_lenses(tier, harness, paths or [])
-    return [*SCRIPTS, *judges, *(Lens(f"{HARNESS}{name}", "diff", False, False, False) for name in kept)]
+    return [*SCRIPTS, *judges, *(Lens(f"{HARNESS}{name}", "diff", False, False) for name in kept)]
 
 
 def file_digest(path: Path) -> str:
@@ -96,14 +109,28 @@ def version(lens: Lens) -> str:
         return " ".join(done.stdout.split()) or f"exit {done.returncode}"
     if lens.name.startswith(HARNESS):
         return file_digest(SKILL)
+    if lens.standards:
+        return file_digest(SKILL) + file_digest(TESTS)
     return file_digest(SOURCES[lens.name])
 
 
-def quality_command(scope: review_scope.Scope) -> list[str] | str:
+def quality_mode(repo: Path, scope: review_scope.Scope) -> list[str]:
+    """Returns:
+        quality's mode flags; a root range shares no merge base with the
+        empty root commit, so it checks the whole tree with --all.
+    """
+    if scope.head is None:
+        return ["--staged"]
+    if scope.base == review_scope.root_base(repo):
+        return ["--all"]
+    return ["--base", scope.base]
+
+
+def quality_command(repo: Path, scope: review_scope.Scope) -> list[str] | str:
     binary = shutil.which("quality")
     if binary is None:
         return "quality is not installed; quality 003 brings it with kvb-quality-review"
-    return [binary, "check", *(["--staged"] if scope.head is None else ["--base", scope.base]), "--db", str(QUALITY_DB), "--json"]
+    return [binary, "check", *quality_mode(repo, scope), "--db", str(QUALITY_DB), "--json"]
 
 
 def principles_command(repo: Path, scope: review_scope.Scope, files: list[str]) -> list[str] | str:
@@ -125,36 +152,142 @@ def command(lens: Lens, repo: Path, scope: review_scope.Scope, files: list[str],
         run, which the review lists in place of its findings.
     """
     if lens.name == "quality":
-        return quality_command(scope)
+        return quality_command(repo, scope)
     if lens.name == "security":
         return [sys.executable, "-I", str(SECURITY), "--repo", str(repo), "--base", scope.base, "--json"]
     if lens.name == "principles":
         return principles_command(repo, scope, files)
+    if lens.name == "waivers":
+        return [sys.executable, "-I", str(WAIVERS), "--repo", str(repo), *(["--staged"] if scope.head is None else ["--base", scope.base, "--head", scope.head]), "--json"]
     return performance_command(scope, measure)
 
 
 def queued(argv: list[str], task: str) -> list[str]:
-    return [sys.executable, "-I", str(QUEUE), "hold", "--kind", QUEUE_KIND, "--task", task, "--", *argv]
+    """Returns:
+        The queue.py hold of argv without --need-gb, so the queue books the
+        disk and RAM it learned for the lens's command, and with --max-gb
+        LENS_MEMORY_GB, so the hold ends a tree past the lens cap too.
+    """
+    return [sys.executable, "-I", str(QUEUE), "hold", "--kind", QUEUE_KIND, "--task", task, "--max-gb", str(LENS_MEMORY_GB), "--",
+            "timeout", str(LENS_SECONDS), *argv]
+
+
+def held_job() -> str | None:
+    """Returns:
+        The queue job id that queue.py hold put into the environment of its
+        command under the variable cores.py names (JOB), None outside a hold
+        and without an installed queue, which holds nothing.
+    """
+    if not CORES.is_file():
+        return None
+    spec = importlib.util.spec_from_file_location("kvb_review_queue_cores", CORES)
+    cores = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(cores)
+    return os.environ.get(cores.JOB) or None
+
+
+def in_hold(argv: list[str]) -> bool:
+    """Returns:
+        Whether argv is a queued() command, whose own timeout bounds the run
+        after the queue grants it.
+    """
+    return argv[2:4] == [str(QUEUE), "hold"]
+
+
+def processes() -> dict[int, tuple[int, int]]:
+    """Returns:
+        Per running process id its parent id and resident bytes, read from
+        /proc; a process that ends while it is read is left out.
+    """
+    found = {}
+    for entry in PROC.iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            parent = int((entry / "stat").read_text(encoding="utf-8", errors="replace").rpartition(")")[2].split()[1])
+            pages = int((entry / "statm").read_text(encoding="utf-8").split()[1])
+        except (OSError, ValueError, IndexError):
+            continue
+        found[int(entry.name)] = (parent, pages * PAGE_BYTES)
+    return found
+
+
+def tree(table: dict[int, tuple[int, int]], root: int) -> list[int]:
+    """Returns:
+        root and every descendant of it in processes() table, parents first;
+        [] once root has ended.
+    """
+    members, at = ([root] if root in table else []), 0
+    while at < len(members):
+        members += [pid for pid, (parent, _) in table.items() if parent == members[at]]
+        at += 1
+    return members
+
+
+def halt(pids: list[int]) -> None:
+    for pid in pids:
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.kill(pid, signal.SIGKILL)
+
+
+def stop_reason(used: int, held: bool, started: float) -> dict | None:
+    if used > LENS_MEMORY_GB * GB:
+        return {"capped": f"lens stopped at its memory cap of {LENS_MEMORY_GB} GB with {used / GB:.1f} GB resident"}
+    if not held and time.time() - started > LENS_SECONDS:
+        return {"problem": f"timed out after {LENS_SECONDS} seconds"}
+    return None
+
+
+def watched(process: subprocess.Popen, held: bool, started: float) -> tuple[str, str, dict | None]:
+    """Args:
+        held: whether process is a queued() hold, which only its own timeout
+            bounds and which outlives its stopped lens to free its slot.
+
+    Returns:
+        The stdout and stderr of process, with None when it ended on its own,
+        else stop_reason(): its tree, below a hold only the hold's
+        descendants, is killed once it holds more than LENS_MEMORY_GB
+        resident, or outside a hold past LENS_SECONDS.
+    """
+    while True:
+        try:
+            out, err = process.communicate(timeout=MEMORY_POLL_SECONDS)
+            return out, err, None
+        except subprocess.TimeoutExpired:
+            table = processes()
+        members = tree(table, process.pid)
+        victims = members[1:] if held else members
+        reason = stop_reason(sum(table[pid][1] for pid in members), held, started) if victims else None
+        if reason is not None:
+            halt(victims)
+            out, err = process.communicate()
+            return out, err, reason
 
 
 def run_one(repo: Path, item: tuple[Lens, list[str]]) -> tuple[str, dict]:
     lens, argv = item
     started = time.time()
     try:
-        done = subprocess.run(argv, cwd=repo, capture_output=True, text=True, check=False, timeout=LENS_SECONDS)
-    except (OSError, subprocess.TimeoutExpired) as error:
+        process = subprocess.Popen(argv, cwd=repo, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    except OSError as error:
         return lens.name, {"started": started, "problem": str(error)}
-    return lens.name, {"started": started, "code": done.returncode, "stdout": done.stdout, "stderr": done.stderr[-TAIL:]}
+    with process:
+        out, err, reason = watched(process, in_hold(argv), started)
+    if reason is not None:
+        return lens.name, {"started": started, **reason}
+    return lens.name, {"started": started, "code": process.returncode, "stdout": out, "stderr": err[-TAIL:]}
 
 
-def run_all(repo: Path, jobs: list[tuple[Lens, list[str]]]) -> dict[str, dict]:
+def run_all(repo: Path, jobs: list[tuple[Lens, list[str]]]) -> Iterator[tuple[str, dict]]:
     """Returns:
-        Per lens name its start time and exit code, stdout and stderr tail,
-        or the problem that kept it from running; the jobs run one at a
-        time, as parallel MEDUSA and quality runs of several reviews filled
-        the RAM until systemd-oomd killed every agent (2026-12-01).
+        Per lens, as soon as it ends, its name with its start time and exit
+        code, stdout and stderr tail, or the problem that kept it from
+        running; the jobs run one at a time, as parallel MEDUSA and quality
+        runs of several reviews filled the RAM until systemd-oomd killed
+        every agent (2026-12-01).
     """
-    return dict(run_one(repo, job) for job in jobs)
+    for job in jobs:
+        yield run_one(repo, job)
 
 
 def finding(lens: str, entry: dict, severity: str, rule: str, message: str) -> dict:
@@ -187,7 +320,11 @@ def quality_findings(data: object) -> tuple[list[dict], str | None]:
     return [finding("quality", entry, str(entry.get("severity", "")).lower(), str(entry.get("rule") or entry.get("rule_id") or ""), str(entry.get("message") or entry.get("summary") or "")) for entry in entries if isinstance(entry, dict)], None
 
 
-PARSERS = {"quality": quality_findings, "security": security_findings, "principles": principle_findings, "performance": performance_findings}
+def waiver_findings(data: list[dict]) -> tuple[list[dict], str | None]:
+    return [finding("waivers", entry, "high", entry["rule"], entry["message"]) for entry in data], None
+
+
+PARSERS = {"quality": quality_findings, "security": security_findings, "principles": principle_findings, "performance": performance_findings, "waivers": waiver_findings}
 
 
 def parsed(lens: str, result: dict) -> tuple[list[dict], str | None]:
@@ -234,9 +371,10 @@ def cited(lens: Lens, repo: Path, names: list[str]) -> tuple[str, str]:
     legal = index(LEGAL.parent, [LEGAL.name])
     if lens.name == "legal":
         return legal, f"{LEGAL}"
+    rules = index(TESTS.parent, [TESTS.name])
     if lens.name == REVIEWER.name:
-        return "\n".join(part for part in (index(repo, names), legal) if part), f"{repo} and {LEGAL}"
-    return index(repo, names), str(repo)
+        return "\n".join(part for part in (index(repo, names), rules, legal) if part), f"{repo}, {TESTS} and {LEGAL}"
+    return "\n".join(part for part in (index(repo, names), rules) if part), f"{repo} and {TESTS}"
 
 
 def brief(lens: Lens, repo: Path, scope: review_scope.Scope, paths: list[str], names: list[str], run: tuple[str, str] = (review_tiers.DEFAULT_MODEL, review_tiers.EFFORT[review_tiers.PUSH])) -> str:

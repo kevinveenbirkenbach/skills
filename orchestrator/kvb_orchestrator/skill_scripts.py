@@ -11,6 +11,8 @@ from pathlib import Path
 from types import ModuleType
 from typing import Protocol
 
+from .signed import CLIENT, opscripts
+
 SCRIPT_TIMEOUT = 60
 OUTPUT_LIMIT = 4000
 FIRST_LINE_LIMIT = 200
@@ -18,7 +20,9 @@ ELIDED = "..."
 SAFE_PATH = "/usr/local/bin:/usr/bin:/bin"
 CONFIG_ENV = "AGENTS_COUNCIL_CONFIG"
 RADIO = "kvb-org-radio/scripts/radio.py"
-RASCI = "kvb-org-rasci/scripts/rasci.py"
+RADIO_ACL = "kvb-org-radio/scripts/acl.py"
+RADIO_UNTRUSTED = "kvb-org-radio/scripts/untrusted.py"
+RASCI ="kvb-org-rasci/scripts/rasci.py"
 NIGHT = "kvb-org-suspend/scripts/night.py"
 OPERATOR_SCRIPT = "kvb-org-operator/scripts/operator.py"
 ESTIMATE = "kvb-org-queue-estimate/scripts/estimate.py"
@@ -40,11 +44,15 @@ def bounded(stdout: str) -> str:
 def script_env(home: Path, council: Path) -> dict[str, str]:
     """Returns:
         The whole environment of a skill script: PATH, HOME, the council
-        and, when the hub has one, CONFIG_ENV, the read-only mount of the
-        queue config compose.yml passes; nothing else of the hub's.
+        and, when the hub has them, CONFIG_ENV, the read-only mount of the
+        queue config, and the read-only mounts of the repository's and the
+        installed operator scripts compose.yml passes, with the hub's own
+        client directory, whose opscripts.py operator.py add --script loads
+        (requirement 307); nothing else of the hub's.
     """
-    config = {CONFIG_ENV: os.environ[CONFIG_ENV]} if CONFIG_ENV in os.environ else {}
-    return {"PATH": SAFE_PATH, "HOME": str(home), "AGENTS_COUNCIL_ROOT": str(council), "PYTHONDONTWRITEBYTECODE": "1", **config}
+    passed = {name: os.environ[name] for name in (CONFIG_ENV, opscripts.INSTALLED_ENV, opscripts.REPO_ENV) if name in os.environ}
+    client = {opscripts.CLIENT_ENV: str(CLIENT)} if opscripts.REPO_ENV in os.environ else {}
+    return {"PATH": SAFE_PATH, "HOME": str(home), "AGENTS_COUNCIL_ROOT": str(council), "PYTHONDONTWRITEBYTECODE": "1", **passed, **client}
 
 
 def script_module(script: Path) -> ModuleType | None:
@@ -78,9 +86,11 @@ def loaded(script: Path, changed: int) -> ModuleType | None:
     if spec is None:
         return None
     module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
     try:
         spec.loader.exec_module(module)
     except (OSError, ImportError, RuntimeError, SyntaxError):
+        sys.modules.pop(spec.name, None)
         return None
     return module
 

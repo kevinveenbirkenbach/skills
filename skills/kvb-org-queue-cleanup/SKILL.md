@@ -37,7 +37,10 @@ nothing and records it `stopped`; so does any other error, with one post to
 the chair.
 
 `cleanup.py status` shows the open round's jobs: delete, held or unclear.
-There is nothing to answer.
+There is nothing to answer. `status --json` prints `phase`, `delete` (the
+earliest delete time of the running round, else null) and `request` (null
+while a round runs, else when the 30-minute spacing lets `request` in);
+`kvb-cleanup` reads it.
 
 ## Triggers
 

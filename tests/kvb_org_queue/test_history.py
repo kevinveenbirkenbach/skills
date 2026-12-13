@@ -121,7 +121,17 @@ class TestHistory(unittest.TestCase):
         xdist = "core: pytest paths=1 workers=auto"
         signatures, kinds = self.learn([history_row(n, signature=xdist, disk_gb=25) for n in range(5)])
         self.assertEqual(self.history.need_gb(signatures, kinds, "test", (xdist, "core: pytest auto")), 26)
-        self.assertIsNone(self.history.need_gb(signatures, kinds, "test", (suite, plain)))
+        self.assertEqual(self.history.need_gb(signatures, kinds, "test", (suite, plain)), 26)
+
+    def test_a_command_without_its_own_history_books_its_tool_pooled_over_every_repository_not_the_seed(self):
+        rows = [history_row(n, signature=f"repo{n}: pytest files={n}", disk_gb=0.2) for n in range(5)]
+        rows += [history_row(n + 5, signature=f"repo{n}: make test", disk_gb=0.2) for n in range(5)]
+        signatures, kinds = self.learn(rows)
+        need = self.history.need_gb
+        self.assertEqual(need(signatures, kinds, "test", ("fresh: pytest paths=1", "fresh: pytest")), 2)
+        self.assertIsNone(need(signatures, kinds, "test", ("fresh: make test", "fresh: make test")))
+        self.assertIsNone(need(signatures, kinds, "test", ("fresh: unittest discover", "fresh: unittest")))
+        self.assertIsNone(need(self.learn(rows[:4])[0], kinds, "test", ("fresh: pytest", "fresh: pytest")))
 
     def test_a_neighbours_cpu_spike_in_one_row_does_not_lift_the_learned_cpu_share(self):
         rows = [*(history_row(n, cpu_before=10, cpu_max=12) for n in range(4)), history_row(4, cpu_before=10, cpu_max=90)]

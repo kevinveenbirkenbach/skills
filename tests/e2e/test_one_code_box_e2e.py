@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -15,7 +16,7 @@ import hub_e2e_kit as base
 from hub_support import ASK
 from kvb_orchestrator import batches
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-047-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-047-shots")))
 LONG = "\n".join(f"echo line {number}" for number in range(1, 201))
 SHIP = "make ship " + " ".join(f"ARG{number}=value" for number in range(40))
 KIT = """
@@ -46,13 +47,17 @@ STREAM = """(async () => {@HELPERS@@KIT@
   await streamShowsAll();
   const rowOf = () => document.querySelector('#main .feed > li[data-ref="@ASK@"]');
   const reviewOf = () => all("#main .feed > li.k-review").find((li) => !li.classList.contains("waiting") && text(li).includes("@REVIEW_TITLE@"));
-  await until(() => rowOf() && reviewOf(), 8000);
+  await until(() => rowOf() || reviewOf() || document.querySelector("#main .leaf-pager"), 8000);
   await sleep(1500);
-  const [row, review] = [rowOf(), reviewOf()];
-  if (!row || !review) {
+  const row = await untilPaged(rowOf, 8000);
+  if (!row) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
   const ask = await toggle(row.querySelector(".code-box"));
+  const review = await untilPaged(reviewOf, 8000);
+  if (!review) {
+    return {error: text(document.getElementById("main")).slice(0, 300)};
+  }
   const box = review.querySelector(".code-box");
   const before = box ? box.querySelectorAll(".diff-file").length : null;
   box.querySelector(".code-eye").click();
@@ -60,7 +65,8 @@ STREAM = """(async () => {@HELPERS@@KIT@
   return {ask, before, loaded, sheet: Boolean(document.querySelector("#sheet:not([hidden])")), loose: loose("#main .command, #main .diff-file"), wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 OPERATOR = """(async () => {@HELPERS@@KIT@
-  const row = await until(() => document.querySelector('#main .inbox-list > li[data-ref="@ASK@"]'), 8000);
+  const rowOf = () => document.querySelector('#main .inbox-list > li[data-ref="@ASK@"]');
+  const row = (await until(rowOf, 8000)) && (await untilPaged(() => (rowOf() && rowOf().getClientRects().length ? rowOf() : null), 8000));
   if (!row) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
@@ -71,7 +77,7 @@ MATCH = """(async () => {@HELPERS@@KIT@
   await until(front, 8000);
   for (let tries = 0; tries < 12 && front() && front().dataset.card !== "@ASK@"; tries += 1) {
     const id = front().dataset.card;
-    document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "w", bubbles: true, cancelable: true}));
+    document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "q", bubbles: true, cancelable: true}));
     await until(() => front() && front().dataset.card !== id, 3000);
     await sleep(200);
   }
@@ -85,18 +91,21 @@ MATCH = """(async () => {@HELPERS@@KIT@
     page: document.documentElement.scrollHeight > innerHeight + 1, loose: loose("#main .match-command, #main .match-file")};
 })()"""
 TASKS = """(async () => {@HELPERS@@KIT@
-  const row = await until(() => document.querySelector('#main li[data-task="operator/ship"]'), 8000);
+  const row = await untilPaged(() => document.querySelector('#main li.waits-row[data-operator="operator/ship"]'), 8000);
   if (!row) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  const box = row.querySelector(".code-box");
-  const first = look(box);
-  box.querySelector(".code-eye").click();
-  const sheet = await until(() => document.querySelector('#sheet:not([hidden]) .code-box[data-place="sheet"]'), 4000);
-  const full = sheet ? text(sheet) : null;
-  document.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true}));
-  const closed = Boolean(await until(() => !document.querySelector("#sheet:not([hidden])"), 4000));
-  return {place: box.dataset.place, first, full, closed, loose: loose("#main .command, #main .diff-file")};
+  const chip = row.querySelector(".cmd-chip");
+  const first = {lines: chip.getClientRects().length, cut: chip.scrollWidth > chip.clientWidth, boxes: row.querySelectorAll(".code-box").length};
+  chip.click();
+  const shown = await until(() => {
+    const node = document.getElementById("cmd-highlight");
+    return node && !node.hidden ? node : null;
+  }, 4000);
+  const full = shown ? shown.querySelector(".cmd-highlight-body").textContent : null;
+  document.activeElement.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true}));
+  const closed = Boolean(await until(() => document.getElementById("cmd-highlight").hidden, 4000));
+  return {first, full, closed, loose: loose("#main .command, #main .diff-file")};
 })()"""
 
 
@@ -149,8 +158,8 @@ class TestOneCodeBox(base.OrchestratorE2ECase):
                 self.assertEqual((stream["before"], stream["loaded"], stream["sheet"], stream["wide"], operator["wide"]), (0, True, False, False, False), stream)
                 self.assertEqual((match["place"], match["box"]["expanded"], match["box"]["last"], match["box"]["foot"]), ("open", "true", True, ["Copy", "Show less"]), match)
                 self.assertEqual((match["scrolls"], match["overflowY"], match["page"]), (True, "auto", False), match)
-                self.assertEqual((tasks["place"], tasks["first"]["expanded"], tasks["closed"]), ("closed", "false", True), tasks)
-                self.assertIn(SHIP, tasks["full"], tasks)
+                self.assertEqual((tasks["first"], tasks["closed"]), ({"lines": 1, "cut": True, "boxes": 0}, True), tasks)
+                self.assertEqual(tasks["full"], SHIP, tasks)
 
 
 if __name__ == "__main__":

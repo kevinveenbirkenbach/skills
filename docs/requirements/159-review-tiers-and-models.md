@@ -74,9 +74,9 @@ flowchart TD
 
 ### Models
 
-- [ ] Setting the standards lens to a Codex model for the Codex harness in
+- [x] Setting the standards lens to a Codex model for the Codex harness in
       the hub settings makes the next Codex review brief name that model.
-- [ ] The table file holds no secret and a hand edit shows in the hub.
+- [x] The table file holds no secret and a hand edit shows in the hub.
 
 ### Tests
 
@@ -87,4 +87,4 @@ flowchart TD
 - Integration:
   - [ ] Settings edit to table file to review brief.
 - E2E:
-  - [ ] The settings table at 1920 and 390.
+  - [x] The settings table at 1920 and 390.

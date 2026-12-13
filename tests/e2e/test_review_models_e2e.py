@@ -1,11 +1,10 @@
-"""Exercise requirement 159 in a browser: the review model table in the settings at 1920 and 390."""
-
 from __future__ import annotations
 
 import json
 import os
 import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -15,13 +14,12 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 import hub_e2e_kit as base
 from hub_case import HubCase
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-159-review-models-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-159-review-models-shots")))
 WIDTHS = ((1920, 1080), (390, 844))
 EDIT = """(async () => {@HELPERS@
-  document.getElementById("settings-open").click();
-  const section = await until(() => document.querySelector(".review-models"), 8000);
+  const section = await untilPaged(() => document.querySelector("#main form.hub-rules .review-models"), 8000);
   if (!section) {
-    return {error: "no review section in the settings"};
+    return {error: "no review section in the hub rules"};
   }
   const harness = section.querySelector(".review-harness");
   const before = {harnesses: [...harness.options].map((option) => option.value), rows: all(".review-row:not(.review-head) [role=rowheader]", section).map(text),
@@ -39,7 +37,7 @@ EDIT = """(async () => {@HELPERS@
   const sheet = section.closest("form");
   const wide = sheet ? sheet.scrollWidth > sheet.clientWidth + 1 : true;
   sheet.querySelector('button[type="submit"]').click();
-  const saved = await until(() => text(document.body).includes("Settings saved"), 8000);
+  const saved = await until(() => text(document.body).includes("Hub rules saved"), 8000);
   return {before, options: [...pick.options].map((option) => option.value), saved: Boolean(saved), inside: box.left >= 0 && box.right <= innerWidth + 1, wide};
 })()"""
 
@@ -54,7 +52,7 @@ class TestReviewModels(HubCase):
         local = f"http://localhost:{self.port}/"
         for width, height in WIDTHS:
             with self.subTest(width=width):
-                steps = [{"width": width, "height": height, "url": f"{local}?{width}#home", "wait": 1200, "probe": EDIT.replace("@HELPERS@", base.HELPERS),
+                steps = [{"width": width, "height": height, "url": f"{local}?{width}#rules/rules/dialogs", "wait": 1200, "probe": EDIT.replace("@HELPERS@", base.HELPERS),
                           "shot": str(OUT / f"chromium-{width}-review-models.png")}]
                 data = self.drive(steps, self.authenticator(), "cdp.mjs", os.environ.get("CHROMIUM", "chromium"))
                 (OUT / f"chromium-{width}.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

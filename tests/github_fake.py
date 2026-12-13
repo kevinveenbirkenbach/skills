@@ -113,14 +113,17 @@ class FakeGitHub:
     """Args:
         nodes: world() or a changed copy.
         members: the viewer's repositories with the permission on each.
+        branches: the default branch fields of members by name
+            (defaultBranchRef, refs), answered only to a scope query that
+            asks for defaultBranchRef.
 
     A stand-in for gh_graphql() that answers the scope pass, the search and
     detail passes and the probe from nodes, one page each, and keeps every
     request body in calls.
     """
 
-    def __init__(self, nodes: dict[str, dict], members: list[tuple[str, str]]) -> None:
-        self.nodes, self.members = nodes, members
+    def __init__(self, nodes: dict[str, dict], members: list[tuple[str, str]], branches: dict[str, dict] | None = None) -> None:
+        self.nodes, self.members, self.branches = nodes, members, branches or {}
         self.calls: list[dict] = []
 
     def __call__(self, body: dict) -> tuple[dict | None, str]:
@@ -133,7 +136,9 @@ class FakeGitHub:
             data["nodes"] = [public(self.nodes[ident]) if ident in self.nodes else None for ident in values["ids"]]
         elif "members: repositories(" in query or "involved: search(" in query:
             if "members: repositories(" in query:
-                data["viewer"]["members"] = {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": [{"nameWithOwner": name, "viewerPermission": permission} for name, permission in self.members]}
+                data["viewer"]["members"] = {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": [
+                    {"nameWithOwner": name, "viewerPermission": permission, **(self.branches[name] if name in self.branches and "defaultBranchRef" in query else {})}
+                    for name, permission in self.members]}
             if "involved: search(" in query:
                 found = search(self.nodes, values["q_involved"])
                 data["involved"] = {"pageInfo": {"hasNextPage": False, "endCursor": None}, "nodes": [{"repository": {key: node["repository"][key] for key in ("nameWithOwner", "viewerPermission")}} for node in found]}

@@ -1,0 +1,11 @@
+[data-tint] {
+  --tint-source: hsl(var(--tint-source-hue) var(--tint-s) var(--tint-l) / var(--tint-a));
+  --tint-kind: hsl(var(--tint-kind-hue) var(--tint-s) var(--tint-l) / var(--tint-a));
+  --tint-base: linear-gradient(180deg, var(--tint-source), var(--tint-kind));
+  --tint-poles: radial-gradient(60% 120% at 0% 0%, var(--pole-owner), transparent 72%), radial-gradient(60% 120% at 100% 0%, var(--pole-repository), transparent 72%),
+    radial-gradient(60% 120% at 0% 100%, var(--pole-worktree), transparent 72%), radial-gradient(60% 120% at 100% 100%, var(--pole-branch), transparent 72%);
+}
+.match-card.front[data-tint] { background-image: var(--tint-base); }
+.match-card.front[data-tint] > .match-head { background-image: var(--tint-poles), linear-gradient(180deg, var(--tint-source), transparent 85%); }
+.feed > li.entry[data-tint] { background-image: var(--tint-poles), var(--tint-base); }
+.tint-swatch { display: inline-block; flex: none; width: 10px; height: 10px; border: 1px solid hsl(var(--swatch-hue) var(--tint-s) var(--tint-l) / 0.7); border-radius: 3px; background: hsl(var(--swatch-hue) var(--tint-s) var(--tint-l) / 0.4); vertical-align: middle; }

@@ -11,14 +11,17 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]
 
+import tempfile
+
 import hub_e2e_kit as base
 import hub_support
 from hub_case import HubCase
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-031-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-031-shots")))
 TEMPLATES = hub_support.HUB / "templates"
 SCAN = """
   const shown = (node) => Boolean(node && node.getClientRects().length);
+  const submits = (node, field) => Boolean(field.form) && [node, ...node.querySelectorAll("button")].some((one) => one instanceof HTMLButtonElement && one.type === "submit" && one.form === field.form);
   const scan = () => all("button.mic").filter(shown).map((button) => {
     const field = document.getElementById(button.getAttribute("aria-controls"));
     const frame = button.closest(".mic-frame");
@@ -33,11 +36,12 @@ SCAN = """
     const spans = (box) => Math.abs(box.top - outer.top - 1) <= 1 && Math.abs(outer.bottom - 1 - box.bottom) <= 1;
     return {
       id: field.id, label: field.getAttribute("aria-label") || "", framed: true, line,
-      last: line ? [field.nextElementSibling, field.nextElementSibling && field.nextElementSibling.matches(".answer-recall") ? field.nextElementSibling.nextElementSibling : null].includes(button) && tail.every((node) => node.matches("button[type=submit]")) : Boolean(foot) && button.parentElement === foot && [field.nextElementSibling, field.nextElementSibling && field.nextElementSibling.matches(".mic-chips") ? field.nextElementSibling.nextElementSibling : null].includes(foot) && [...foot.children].slice([...foot.children].indexOf(button) + 1).every((node) => node.matches(".ptt-split, .mayday-toggle")),
+      last: line ? [...frame.children].slice([...frame.children].indexOf(field) + 1, [...frame.children].indexOf(button)).every((node) => node.matches(".mic-expand, .answer-recall")) && [...frame.children].indexOf(field) < [...frame.children].indexOf(button) && tail.every((node) => submits(node, field)) : Boolean(foot) && button.parentElement === foot && [field.nextElementSibling, field.nextElementSibling && field.nextElementSibling.matches(".mic-chips") ? field.nextElementSibling.nextElementSibling : null].includes(foot) && [...foot.children].slice([...foot.children].indexOf(button) + 1).every((node) => submits(node, field) || node.matches(".mayday-toggle")),
       fits: line ? spans(mic) && Math.abs(outer.right - 1 - end.right) <= 1 : mic.bottom <= outer.bottom && mic.top >= text.bottom - 1,
       divider: line ? getComputedStyle(button).borderLeftWidth : getComputedStyle(foot).borderTopWidth,
       clear: line ? text.right <= mic.left + 0.5 : true,
-      send: tail.map((node) => ({fits: spans(node.getBoundingClientRect()), divider: getComputedStyle(node).borderLeftWidth, own: getComputedStyle(node).borderTopWidth})),
+      send: tail.map((node) => ({fits: spans(node.getBoundingClientRect()), divider: getComputedStyle(node).borderLeftWidth, own: getComputedStyle(node).borderTopWidth,
+        painted: getComputedStyle(node).backgroundColor !== "rgba(0, 0, 0, 0)"})),
     };
   });
   const ring = (field) => {
@@ -48,7 +52,7 @@ SCAN = """
   const wide = () => document.documentElement.scrollWidth > innerWidth + 1;
 """
 STREAM = """(async () => {@HELPERS@@SCAN@
-  const field = await until(() => document.querySelector('#main input[type="search"]'), 15000);
+  const field = await until(() => document.querySelector('#page-tools input[type="search"]'), 15000);
   await until(() => field.closest(".mic-frame"), 4000);
   const other = await until(() => document.querySelector("#main .option.other .mic-frame"), 8000);
   const extra = document.body.appendChild(document.createElement("textarea"));
@@ -59,13 +63,14 @@ STREAM = """(async () => {@HELPERS@@SCAN@
   return {mics: scan(), sends, ring: ring(field), wide: wide()};
 })()"""
 RULES = """(async () => {@HELPERS@@SCAN@
-  (await until(() => document.getElementById("controls-tab-rules"), 15000)).click();
+  await controlsTab("rules");
   (await until(() => document.querySelector("#main [data-new-rule]"), 4000)).click();
   await until(() => document.querySelector("#sheet .rule-form .mic-frame"), 4000);
   return {mics: scan(), wide: wide()};
 })()"""
 RADIO = """(async () => {@HELPERS@@SCAN@
-  const area = await until(() => document.querySelector("#radio-spot form.composer textarea"), 15000);
+  const page = await radioPage();
+  const area = page ? await until(() => page.querySelector("form.composer textarea"), 15000) : null;
   await until(() => area.closest(".mic-frame"), 4000);
   const foot = area.closest(".mic-frame").querySelector(".mic-foot");
   const first = [...foot.children].find((node) => !node.hidden);
@@ -81,6 +86,38 @@ RADIO = """(async () => {@HELPERS@@SCAN@
   const after = scan().find((entry) => entry.id === area.id);
   return {mics: scan(), first: first.textContent.trim() || first.getAttribute("aria-label"), records: all("button", foot).filter((button) => button.textContent.trim() === "Record").length, looks: idle !== recording, resized: after, ring: ring(area), wide: wide()};
 })()"""
+MATCH = """(async () => {@HELPERS@@SCAN@
+  await screenShown(8000);
+  if (!(await until(() => all("#main button.mic").find(shown), 15000))) {
+    return {error: "no mic on Match", main: text(document.getElementById("main")).slice(0, 300)};
+  }
+  await sleep(300);
+  return {mics: scan(), here: all("#main button.mic").filter(shown).length, wide: wide()};
+})()"""
+AGENT = """(async () => {@HELPERS@@SCAN@
+  await screenShown(8000);
+  const link = await until(() => all("#main button.agent-link").find(shown), 15000);
+  if (!link) {
+    return {error: "no agent link", main: text(document.getElementById("main")).slice(0, 300)};
+  }
+  link.click();
+  if (!(await until(() => document.getElementById("popup").open && document.querySelector("#popup form.popup-form .mic-frame"), 8000))) {
+    return {error: "no agent page"};
+  }
+  await sleep(300);
+  return {mics: scan(), here: all("#popup button.mic").filter(shown).length, wide: wide()};
+})()"""
+COMMAND = """(async () => {@HELPERS@@SCAN@
+  await screenShown(8000);
+  document.getElementById("palette-open").click();
+  const field = await until(() => document.querySelector('.palette-box input[aria-label="Command"]'), 8000);
+  if (!field || !(await until(() => field.closest(".mic-frame"), 4000))) {
+    return {error: "no framed command line"};
+  }
+  await Promise.all(field.closest(".palette-box").getAnimations().map((one) => one.finished.catch(() => null)));
+  const mics = scan();
+  return {mics, command: mics.find((entry) => entry.id === field.id) || null, ring: ring(field), wide: wide()};
+})()"""
 
 
 def probe(template: str) -> str:
@@ -89,7 +126,7 @@ def probe(template: str) -> str:
 
 class TestMicSource(unittest.TestCase):
     def test_no_page_module_but_the_mic_helper_inserts_a_mic_button(self):
-        callers = [path.name for path in TEMPLATES.glob("*.js") if path.name != "page-mic.js" and re.search(r"micButton\(", path.read_text(encoding="utf-8"))]
+        callers = [name for name, path in hub_support.template_files(TEMPLATES, ".js") if name != "page-mic.js" and re.search(r"micButton\(", path.read_text(encoding="utf-8"))]
         self.assertEqual(callers, [])
 
 
@@ -119,22 +156,29 @@ class TestMicFrames(HubCase):
             shot = OUT / f"chromium-{width}"
             steps += [
                 {"width": width, "height": height, "url": f"{self.page_url}?{width}#stream", "wait": 1200, "probe": probe(STREAM), "shot": f"{shot}-stream.png"},
-                {"width": width, "height": height, "url": f"{self.page_url}?{width}-rules#stream/rules", "wait": 1200, "probe": probe(RULES), "shot": f"{shot}-rules.png"},
-                {"width": width, "height": height, "url": f"{self.page_url}?{width}-radio#stream/radio", "wait": 1200, "probe": probe(RADIO), "shot": f"{shot}-radio.png"},
+                {"width": width, "height": height, "url": f"{self.page_url}?{width}-rules#rules", "wait": 1200, "probe": probe(RULES), "shot": f"{shot}-rules.png"},
+                {"width": width, "height": height, "url": f"{self.page_url}?{width}-radio#radio", "wait": 1200, "probe": probe(RADIO), "shot": f"{shot}-radio.png"},
+                {"width": width, "height": height, "url": f"{self.page_url}?{width}-match#tasks/match", "wait": 1200, "probe": probe(MATCH), "shot": f"{shot}-match.png"},
+                {"width": width, "height": height, "url": f"{self.page_url}?{width}-agent#stream", "wait": 1200, "probe": probe(AGENT), "shot": f"{shot}-agent.png"},
+                {"width": width, "height": height, "url": f"{self.page_url}?{width}-command#stream", "wait": 1200, "probe": probe(COMMAND), "shot": f"{shot}-command.png"},
             ]
         data = self.drive(steps, None)
         (OUT / "chromium-mic-frames.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual(data["errors"], [])
         results = iter(data["results"])
         for width, _ in base.WIDTHS:
-            stream, rules, radio = next(results), next(results), next(results)
+            stream, rules, radio, match, agent, command = (next(results) for _ in range(6))
             with self.subTest(width=width):
-                for found in (stream, rules, radio):
+                for found in (stream, rules, radio, match, agent, command):
                     self.assertNotIn("error", found, found)
                     self.check_mics(found["mics"])
                     self.assertFalse(found["wide"])
+                self.assertGreater(match["here"], 0, match)
+                self.assertGreater(agent["here"], 0, agent)
+                self.assertTrue(command["command"] and command["command"]["line"], command)
+                self.assertEqual(command["ring"], ["solid", "none"])
                 other = [entry for entry in stream["mics"] if entry["label"].startswith("Other answer to ")]
-                self.assertEqual([entry["send"] for entry in other], [[{"fits": True, "divider": "1px", "own": "0px"}]], other)
+                self.assertEqual([entry["send"] for entry in other], [[{"fits": True, "divider": "1px", "own": "0px", "painted": True}]], other)
                 self.assertEqual(stream["sends"], 1)
                 self.assertEqual(stream["ring"], ["solid", "none"])
                 self.assertEqual(radio["ring"], ["solid", "none"])

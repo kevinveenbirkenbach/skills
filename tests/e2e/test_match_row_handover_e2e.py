@@ -1,0 +1,70 @@
+from __future__ import annotations
+
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE.parent), str(HERE)]
+
+import hub_e2e_kit as base
+import test_match_release_card_e2e as deck
+from hub_case import HubCase
+from hub_support import REPO_ROOT
+from kvb_orchestrator import batches
+from kvb_orchestrator.skill_scripts import Scripts
+
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-173-handover-shots")))
+COMMAND = "python3 approval.py commit --port 8737 --review {review} --gate pass"
+SHIPPED = [{"path": "x.py", "status": "M", "mode": "100644", "additions": 1, "deletions": 0, "patch": "@@ -1 +1,2 @@\n x = 1\n+y = 2\n", "note": ""}]
+PROBE = """(async () => {@HELPERS@@CARD@@STEPS@
+  await screenShown(8000);
+  if (!(await until(card, 8000)) || !(await decideAll())) {
+    return {error: text(document.getElementById("main")).slice(0, 300)};
+  }
+  await sleep(300);
+  key("d");
+  const handed = await until(() => document.querySelector('#main .match-card[data-card="operator:operator/@SLUG@"] .match-stamp'), 20000);
+  await sleep(500);
+  const fits = Boolean(handed) && handed.getBoundingClientRect().width <= handed.closest(".match-card").getBoundingClientRect().width;
+  return {stamp: handed ? [handed.dataset.stamp, text(handed)] : null, fits, wide: document.documentElement.scrollWidth > innerWidth + 1};
+})()"""
+
+
+@unittest.skipUnless(shutil.which(os.environ.get("CHROMIUM", "chromium")), "no Chromium")
+class TestRowHandover(HubCase):
+    drive = base.OrchestratorE2ECase.drive
+    authenticator = base.OrchestratorE2ECase.authenticator
+
+    def setUp(self):
+        super().setUp()
+        OUT.mkdir(parents=True, exist_ok=True)
+        home = self.state / "home"
+        home.mkdir()
+        self.scripts.run = Scripts(REPO_ROOT / "skills", self.council, home).run
+        self.base = f"http://localhost:{self.port}/"
+
+    def test_chromium_an_approved_commit_card_hands_its_row_and_reads_approved_row_waiting(self):
+        for width, height in ((1920, 1080), (390, 844)):
+            with self.subTest(width=width):
+                slug = f"commit-{width}"
+                row = {"slug": slug, "command": COMMAND, "dir": str(self.pages), "reason": "commit x after the approval"}
+                arguments = {**self.arguments(f"feat: handed {width}", "", self.page(f"handed-{width}.html", "<!doctype html><title>p</title>")), "agent": "Skills", "row": row, "diff": SHIPPED}
+                result = self.tool("review_request", arguments)
+                self.assertFalse(result["isError"], result)
+                step = {"width": width, "height": height, "url": f"{self.base}?{width}-handover#tasks/match", "wait": 1500,
+                        "probe": deck.probe(PROBE, slug=slug), "shot": str(OUT / f"chromium-{width}-handover.png")}
+                with mock.patch.object(batches, "UNDO", 0.3):
+                    found = self.drive([step], self.authenticator(), init=deck.INIT)["results"][0]
+                self.assertNotIn("error", found, found)
+                self.assertEqual(found["stamp"], ["handed", "APPROVED · ROW WAITING"], found)
+                self.assertTrue(found["fits"], found)
+                self.assertFalse(found["wide"], found)
+
+
+if __name__ == "__main__":
+    unittest.main()

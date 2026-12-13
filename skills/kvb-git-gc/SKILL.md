@@ -19,9 +19,11 @@ steps of the `kvb-git-branch-cleanup` skill
   apply takes stacks down with their volumes, so the chair's grant comes
   first.
 - **Dry run**: `pkgmgr gc --json --sizes --min-age 24 --merged-into <line>`,
-  `--all` only on the operator's word, output to `/tmp/gc-<N>.json`.
+  `--all` only on the operator's word, output to `<logs>/gc-<N>.json`
+  (`<logs>`: what `${CLAUDE_SKILL_DIR}/../kvb-org-organize/scripts/councilroot.py logs`
+  prints).
 - **Worktree items**: the hook, sandbox and EBUSY rules of the
   `kvb-git-worktree-cleanup` skill hold for every item with a worktree.
 - **Apply**: `pkgmgr gc --apply --json --branch <name or path>`, one
-  `--branch` per picked item, `| tee /tmp/gc-apply-<N>.json`, handed to the
+  `--branch` per picked item, `| tee <logs>/gc-apply-<N>.json`, handed to the
   operator from an agent sandbox.

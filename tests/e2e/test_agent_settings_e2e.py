@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -16,7 +17,7 @@ import test_radio_receipts_e2e as rr
 from kvb_orchestrator import settings
 from kvb_orchestrator.presence import SNAPSHOT
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/agent-settings-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "agent-settings-shots")))
 WIDTH, HEIGHT = 1366, 900
 SILENT = """() => {
   try {
@@ -26,7 +27,7 @@ SILENT = """() => {
   }
 }"""
 KIT = """
-  const SKIP = ".match-peek, .popup-head, .ctx-menu, .palette, #popup, .chip-check";
+  const SKIP = ".match-deck-dot, .popup-head, .ctx-menu, .palette, #popup, .chip-check";
   const OPENERS = "button.agent-link, button.agent-face, button.reader, button.radio-sender, button.org-holder";
   const fresh = async () => (await (await fetch("/api/state", {cache: "no-store"})).json());
   const audit = async (root) => {
@@ -47,7 +48,7 @@ KIT = """
     }
     button.click();
     const group = await until(() => document.getElementById("popup").open && document.querySelector("#popup .agent-settings[data-agent]"), 4000);
-    const found = group ? {agent: group.dataset.agent, switches: all("[data-switch]", group).map((node) => [node.dataset.switch, node.getAttribute("aria-pressed"), text(node)])} : null;
+    const found = group ? {agent: group.dataset.agent, switches: all("[data-switch]", group).map((node) => [node.dataset.switch, node.getAttribute("aria-pressed"), node.getAttribute("aria-label"), text(node)])} : null;
     await closePopup();
     return found;
   };
@@ -57,12 +58,12 @@ STREAM = """(async () => {@HELPERS@@KIT@
   await screenShown(8000);
   location.hash = "#stream";
   await streamShowsAll();
-  await until(() => shown("#main .entry button.agent-link") && shown("#main .entry button.reader"), 10000);
+  await until(() => shown("#main .entry button.agent-link"), 10000);
   await sleep(400);
   const found = {
     audit: await audit(document.getElementById("main")),
     entry: await opens(shown("#main .entry button.agent-link")),
-    reader: await opens(shown("#main .entry button.reader")),
+    reader: await opens(await untilPaged(() => shown("#main .entry button.reader"), 10000)),
   };
   location.hash = "#stream/inbox";
   await until(() => shown("#main .inbox-list button.agent-link"), 10000);
@@ -75,18 +76,18 @@ TASKS = """(async () => {@HELPERS@@KIT@
   return {audit: await audit(document.getElementById("main")), worker: await opens(shown("#main .who button.agent-link"))};
 })()"""
 RADIO = """(async () => {@HELPERS@@KIT@
-  location.hash = "#stream/radio";
-  const spot = await until(() => document.getElementById("radio-spot") && shown("#radio-spot .radio-row .radio-sender") && document.getElementById("radio-spot"), 10000);
+  location.hash = "#radio";
+  const spot = await until(() => shown("#main .radio-page .radio-row .radio-sender") && document.querySelector("#main .radio-page"), 10000);
   await sleep(400);
-  return {audit: spot ? await audit(spot.querySelector(".radio-log")) : null, sender: await opens(shown("#radio-spot .radio-row .radio-sender"))};
+  return {audit: spot ? await audit(spot.querySelector(".radio-log")) : null, sender: await opens(shown("#main .radio-page .radio-row .radio-sender"))};
 })()"""
 BUBBLES = """(async () => {@HELPERS@@KIT@
-  const everything = document.querySelector('#radio-spot .radio-tabs [data-tab="all"]');
+  const everything = document.querySelector('#main .radio-page .radio-tabs [data-tab="all"]');
   if (everything && everything.getAttribute("aria-selected") !== "true") {
     everything.click();
     await sleep(400);
   }
-  const row = await until(() => all("#radio-spot .radio-row").find((node) => node.querySelector(".radio-sender") && node.querySelector(".radio-route") && text(node.querySelector(".radio-route")).startsWith("Stage ")), 10000);
+  const row = await until(() => all("#main .radio-page .radio-row").find((node) => node.querySelector(".radio-sender") && node.querySelector(".radio-route") && text(node.querySelector(".radio-route")).startsWith("Stage ")), 10000);
   if (!row) {
     return {error: "no radio row from Stage"};
   }
@@ -116,7 +117,7 @@ BUBBLES = """(async () => {@HELPERS@@KIT@
     all(".speech-bubble").forEach((node) => seen.add(node.dataset.who));
     await sleep(100);
   }
-  const quiet = await until(() => all("#radio-spot .radio-row").find((node) => text(node.querySelector(".radio-route") || node).startsWith("Stage ") && node.querySelector(".radio-sender")), 4000);
+  const quiet = await until(() => all("#main .radio-page .radio-row").find((node) => text(node.querySelector(".radio-route") || node).startsWith("Stage ") && node.querySelector(".radio-sender")), 4000);
   quiet.querySelector(".radio-sender").click();
   const again = await until(() => document.getElementById("popup").open && document.querySelector("#popup .agent-settings[data-agent]"), 4000);
   again.querySelector('[data-switch="bubbles"]').click();
@@ -181,7 +182,7 @@ class TestAgentSettings(base.OrchestratorE2ECase):
         (OUT / "chromium-agent-settings.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual(data["errors"], [])
         stream, tasks, radio, bubbles = data["results"]
-        switches = [["sound", "true", "Sound"], ["aloud", "true", "Read aloud"], ["bubbles", "true", "Bubbles"]]
+        switches = [["sound", "true", "Sound: on", ""], ["aloud", "true", "Read aloud: on", ""], ["bubbles", "true", "Bubbles: on", ""]]
         for name, found in (("stream", stream), ("tasks", tasks), ("radio", radio)):
             with self.subTest(screen=name):
                 self.assertNotIn("error", found, found)

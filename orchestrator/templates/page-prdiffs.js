@@ -4,41 +4,59 @@
   /**
    * @param {Object} card a card as /api/match serves it; pr_diffs, when present, holds one diff per pull request it
    * names.
-   * @returns {Object} the card with the files of each ready pull request diff after its own files, each path
-   * "owner/repo#number/path" so its marks, folding and focus-mode page stay apart from the card's and the other PRs'
-   * files, name its path in the PR and pr its slug; the card itself while no diff holds a file.
+   * @returns {Object} the card with the files of each ready pull request diff after its own files, each path its key
+   * (prdiffs.py pr_diff()), name its path in the PR and pr its slug, its hashes in pr_hunks (MatchSeen.hashesOf());
+   * the card itself while no diff holds a file.
    */
   function prJoined(card) {
     const diffs = Array.isArray(card.pr_diffs) ? card.pr_diffs : [];
-    const joined = diffs.flatMap((diff) => diff.files.map((file) => ({...file, path: `${diff.slug}/${file.path}`, name: file.path, pr: diff.slug})));
+    const joined = diffs.flatMap((diff) => diff.files.map((file) => ({...file, path: file.key, name: file.path, pr: diff.slug})));
     return joined.length ? {...card, files: [...(card.files || []), ...joined]} : card;
   }
 
   /**
-   * @param {Object} file a pull request file of prJoined().
-   * @param {Node|string} words what the link shows.
-   * @returns {HTMLElement} its link to the file on the pull request's Files tab on GitHub, in a new tab.
+   * @param {Object} card a card as /api/match serves it.
+   * @returns {Object[]} one blocker per pull request it names whose diff is loading or failed: path its slug, waiting
+   * its state.
    */
-  const prFileLink = (file, words) => h("a", {class: "path-link match-pr-file-link", href: file.url, target: "_blank", rel: "noopener noreferrer", ...named(`${revealed(file.name)} on GitHub`, `Open ${revealed(file.name)} of ${file.pr} on GitHub (new tab)`)}, words);
+  const prWaiting = (card) => (Array.isArray(card.pr_diffs) ? card.pr_diffs : []).filter((diff) => diff.state !== "ready").map((diff) => ({path: diff.slug, waiting: diff.state}));
+
+  const prUnshown = (file) => Boolean(file.pr) && !file.patch;
 
   /**
+   * @param {Object} card the card of the file.
+   * @param {Object} file a pull request file of prJoined().
+   * @param {Node|string} words what the link shows.
+   * @returns {HTMLElement} its link to the file on the pull request's Files tab on GitHub, in a new tab; opening it, by a
+   * click or a middle click, counts a file the card cannot show (prUnshown()) seen (seenSync()), the one place the
+   * operator can read it; the right button opens nothing and counts nothing.
+   */
+  const prFileLink = (card, file, words) => {
+    const opened = () => (prUnshown(file) && fileHunks(card, file) ? seenSync(card, fileHunks(card, file)) : null);
+    return h("a", {class: "path-link match-pr-file-link", href: file.url, target: "_blank", rel: "noopener noreferrer", ...named(`${revealed(file.name)} on GitHub`, `Open ${revealed(file.name)} of ${file.pr} on GitHub (new tab)`), on: {click: opened, auxclick: (event) => event.button === 1 && opened()}}, words);
+  };
+
+  /**
+   * @param {Object} card the card of the file.
    * @param {Object} file a pull request file of prJoined().
    * @param {HTMLElement|null} marks the count of its comments, null for none.
    * @returns {HTMLElement} its summary: the status letter, its path in the pull request linking it on GitHub, the
    * too large note of a capped file, the comment count and its +/- counts.
    */
-  function prFileHead(file, marks) {
+  function prFileHead(card, file, marks) {
     const tone = DIFF_TONES[file.status] || "neutral";
     const capped = file.capped ? h("span", {class: "note", title: "Too long to show in the card: open it on GitHub"}, icon("bi-arrows-collapse"), "too large") : null;
-    return h("summary", {class: "diff-head"}, h("span", {class: "letter", "data-tone": tone}, file.status), prFileLink(file, h("code", {class: "path"}, revealed(file.name))), h("span", {class: "spacer"}), capped, marks,
+    return h("summary", {class: "diff-head"}, h("span", {class: "letter", "data-tone": tone}, file.status), prFileLink(card, file, h("code", {class: "path"}, revealed(file.name))), h("span", {class: "spacer"}), capped, marks,
       h("span", {class: "stat"}, h("span", {class: "add"}, `+${file.additions}`), h("span", {class: "del"}, `-${file.deletions}`)));
   }
 
   /**
+   * @param {Object} card the card of the file.
    * @param {Object} file a pull request file of prJoined() without a patch.
-   * @returns {HTMLElement} the line that sends it to GitHub: capped past the lines a card shows, else GitHub sent none.
+   * @returns {HTMLElement} the line that sends it to GitHub: capped past the lines a card shows, else GitHub sent none;
+   * Accept waits until the operator opened it there.
    */
-  const prFileBody = (file) => h("p", {class: "muted match-pr-capped"}, file.capped ? "Too large to show here: " : "GitHub sent no patch for this file: ", prFileLink(file, "open it on GitHub"));
+  const prFileBody = (card, file) => h("p", {class: "muted match-pr-capped"}, file.capped ? "Too large to show here: " : "GitHub sent no patch for this file: ", prFileLink(card, file, "open it on GitHub"));
 
   /**
    * @param {Object} card a prJoined() card.

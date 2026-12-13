@@ -4,7 +4,6 @@ import ast
 import importlib.util
 import json
 import os
-import re
 import secrets
 import shutil
 import subprocess
@@ -17,6 +16,7 @@ from pathlib import Path
 from hub_case import HubCase
 from hub_support import GIT_ENV, HUB, ORIGIN, key, signing, verifier
 from kvb_orchestrator import tree
+from stubs import stub
 
 CLEANUP = HUB / "client" / "cleanup.py"
 CLEANUP_SPEC = importlib.util.spec_from_file_location("kvb_orchestrator_cleanup_runner", CLEANUP)
@@ -139,6 +139,55 @@ def recorded_plan(repo: str) -> dict:
     return json.loads(RECORDED.read_text(encoding="utf-8").replace(RECORDED_REPO, repo))
 
 
+TREE_FILES = ["branchlights.js", "ancestry.js", "glossary.js", "page-cleanup.js", "page-ancestry.js", "page-tree.js"]
+ROW_PROBE = r"""
+const fs = require("fs");
+const vm = require("vm");
+const files = JSON.parse(process.argv[1]);
+const entry = JSON.parse(process.argv[2]);
+class El {
+  constructor(tag, attrs, kids) {
+    Object.assign(this, {tag, attrs, kids, on: {}});
+    this.style = {setProperty: () => null};
+  }
+  all() { return this.kids.filter((kid) => kid instanceof El).flatMap((kid) => [kid, ...kid.all()]); }
+  addEventListener(name, run) { this.on[name] = run; }
+}
+const h = (tag, attrs, ...kids) => new El(tag, attrs || {}, kids.flat(Infinity).filter((kid) => kid !== null && kid !== undefined && kid !== false));
+const named = (label, hint) => ({title: hint || label, "aria-label": label});
+const context = vm.createContext({
+  h, s: h, named, icon: (name) => h("svg", {"data-icon": name}), revealed: (text) => String(text), revealedLines: (text) => String(text), artifactRef: (id) => id,
+  iconBtn: (name, label) => h("button", {"aria-label": label}), counter: (value) => h("span", {class: "count"}, String(value)), pill: (words) => h("span", {class: "pill"}, words),
+  status: (value) => value, copyButton: () => h("button", {class: "copy"}), flowLine: () => null, agentLink: (name) => h("a", {}, name), WORK_CHIPS: {}, ARTEFACT_ICONS: {},
+  deleteDialog: () => null, whyOff: () => ({root: null, set: () => null}), toast: () => null, sendJson: () => null, fail: () => [],
+  RepoLinks: {ordered: (repos) => repos.map((repo) => ({repo, depth: 0, fork: null}))}, tree: {data: {delete_ready: true, repos: []}, open: new Set()}, document: {addEventListener: () => null},
+});
+vm.runInContext(`${files.map((file) => fs.readFileSync(file, "utf8")).join("\n")}
+globalThis.probe = {deleteButton};`, context);
+const shown = context.probe.deleteButton(entry);
+const nodes = shown ? [shown, ...shown.all()] : [];
+console.log(JSON.stringify({
+  hint: shown ? shown.attrs.class : null, title: shown ? shown.attrs.title : null,
+  chips: nodes.filter((node) => node.attrs.role === "img").map((node) => node.attrs["aria-label"]),
+  buttons: nodes.filter((node) => node.tag === "button").length,
+}));
+"""
+
+
+def tree_row(entry: dict) -> dict:
+    """Args:
+        entry: a branch as /api/tree serves it.
+
+    Returns:
+        what the tree row's delete slot renders for it: the hint's class and title, the labels of its chips and the
+        count of its buttons.
+    """
+    done = subprocess.run(["node", "-e", ROW_PROBE, json.dumps([str(HUB / "templates" / name) for name in TREE_FILES]), json.dumps(entry)], capture_output=True, text=True, timeout=60, check=False)
+    if done.returncode != 0:
+        raise AssertionError(done.stderr[-2000:])
+    return json.loads(done.stdout)
+
+
 class TestHubCleanup(HubCase):
     def ready(self, ready: bool, held: bool, merged_by: str, local: dict[str, dict]) -> dict:
         """Args:
@@ -162,7 +211,7 @@ class TestHubCleanup(HubCase):
         return signing.cleanup_item(f"{root}/repos/github.com/me/demo", "feature/done", done["worktree"] or "", DONE_TIP)
 
     def refusal(self, item: dict) -> str:
-        return f"{item['branch']} in {item['repository']} is no merged-clean branch without skip reason that the --local dry run deletes at that tip\n"
+        return f"{item['branch']} in {item['repository']} is no merged-clean branch without skip reason that the --local dry run removes at that tip\n"
 
     def branches(self) -> dict:
         status, _, body = self.get("/api/tree")
@@ -210,7 +259,7 @@ class TestHubCleanup(HubCase):
             with self.subTest(merged_by=merged_by):
                 item = self.ready(True, False, merged_by, {})
                 done = self.branches()["feature/done"]
-                kept = f"pkgmgr branch cleanup --local keeps it: merged by {merged_by}, tip is no ancestor of refs/remotes/origin/main; use branch gc (kvb-git-gc, pkgmgr gc)"
+                kept = f"pkgmgr branch cleanup --local keeps it: merged by {merged_by}, tip is no ancestor of refs/remotes/origin/main; use branch gc (kvb-pkgmgr-gc, pkgmgr gc)"
                 self.assertEqual((done["cleanup"], done["held"], done["kept"], done["token_free"]), (None, "", kept, False))
                 self.assertEqual(done["plan"], [
                     f"feature/done @ 5b1e6fd3a7c0: merged-clean, merged by {merged_by}",
@@ -220,11 +269,13 @@ class TestHubCleanup(HubCase):
                 ])
                 status, body = self.sign([item])
                 self.assertEqual((status, body.decode()), (400, self.refusal(item)))
-        page = (HUB / "templates" / "page-tree.js").read_text(encoding="utf-8")
-        self.assertIn('if (entry.kept) {\n      return h("span", {class: "hint kept", title: entry.kept}, chip("bi-sign-merge-left", entry.kept, "neutral"));\n    }\n    if (!entry.cleanup) {', page)
-        self.assertIn("!entry.held && !entry.kept && (entry.cleanup", page)
-        self.assertIn("deleteDialog(items, locked, held, kept)", page)
-        self.assertIn('keeps ? chip("bi-sign-merge-left", "kept by the --local dry run: not deleted here", "neutral")', (HUB / "templates" / "page-cleanup.js").read_text(encoding="utf-8"))
+
+    @unittest.skipUnless(shutil.which("node"), "no node")
+    def test_the_tree_row_of_a_kept_branch_shows_the_kept_chip_and_no_delete_control(self):
+        item = self.ready(True, False, "patch", {})
+        done = self.branches()["feature/done"]
+        self.assertEqual(tree_row(done), {"hint": "hint kept", "title": done["kept"], "chips": [done["kept"]], "buttons": 0})
+        self.assertEqual(tree_row({**done, "kept": "", "cleanup": item})["buttons"], 1)
 
     def test_a_branch_whose_local_tip_the_local_dry_run_deletes_is_offered_although_its_remote_tip_was_patch_merged(self):
         item = self.ready(True, False, "patch", {"feature/done": {"skip": None, "actions": ["local-branch"]}})
@@ -235,7 +286,7 @@ class TestHubCleanup(HubCase):
         self.assertEqual(status, 200, body)
 
     def test_a_branch_another_branch_tracks_as_local_upstream_is_kept_as_pkgmgr_keeps_it_when_the_host_chooses_it_alone(self):
-        kept = "pkgmgr branch cleanup --local keeps it: kept: local upstream of feature; use branch gc (kvb-git-gc, pkgmgr gc)"
+        kept = "pkgmgr branch cleanup --local keeps it: kept: local upstream of feature; use branch gc (kvb-pkgmgr-gc, pkgmgr gc)"
         cases = (
             ("local upstream", {"feature": {"upstream": "feature/done"}}, kept),
             ("local upstream git shortens with heads/", {"feature": {"upstream": "heads/feature/done"}}, kept),
@@ -258,7 +309,7 @@ class TestHubCleanup(HubCase):
         data["repos"][0]["stale"] = "replan timed out at 2026-11-14T18:00:00+00:00"
         planned.write_text(json.dumps(data), encoding="utf-8")
         done = self.branches()["feature/done"]
-        stale = "pkgmgr branch cleanup --local plan stale: replan timed out at 2026-11-14T18:00:00+00:00; use branch gc (kvb-git-gc, pkgmgr gc)"
+        stale = "pkgmgr branch cleanup --local plan stale: replan timed out at 2026-11-14T18:00:00+00:00; use branch gc (kvb-pkgmgr-gc, pkgmgr gc)"
         self.assertEqual((done["cleanup"], done["kept"], done["plan"][1]), (None, stale, stale))
         self.assertEqual(self.sign([item]), (400, self.refusal(item).encode()))
 
@@ -289,24 +340,17 @@ class TestHubCleanup(HubCase):
     def test_a_branch_held_by_a_worktree_offers_no_delete_and_names_branch_gc(self):
         item = self.ready(True, True, "pr#12", {})
         done = self.branches()["feature/done"]
-        held = f"held by worktree {item['worktree']}: pkgmgr branch cleanup skips it, use branch gc (kvb-git-gc, pkgmgr gc)"
+        held = f"held by worktree {item['worktree']}: pkgmgr branch cleanup skips it, use branch gc (kvb-pkgmgr-gc, pkgmgr gc)"
         self.assertEqual((done["cleanup"], done["held"], done["kept"], done["plan"][1]), (None, held, "", held))
         status, body = self.sign([item])
         self.assertEqual((status, body.decode()), (400, self.refusal(item)))
-        page = (HUB / "templates" / "page-tree.js").read_text(encoding="utf-8")
-        self.assertIn('if (entry.held) {\n      return h("span", {class: "hint held", title: entry.held}, chip("bi-folder-symlink", entry.held, "neutral"));', page)
-        self.assertIn("deleteDialog(items, locked, held, kept)", page)
-        self.assertIn("held by a worktree: not deleted here", (HUB / "templates" / "page-cleanup.js").read_text(encoding="utf-8"))
 
-    def test_the_delete_sheet_renders_the_dry_run_note_as_visible_text(self):
-        dialog = (HUB / "templates" / "page-cleanup.js").read_text(encoding="utf-8")
-        sheet = dialog[dialog.index("openSheet("):]
-        note = re.search(r'\[\n\s*h\("p", \{class: "muted"\}, "([^"]+)"\),\n', sheet)
-        self.assertIsNotNone(note, sheet[:400])
-        for part in ("it deletes the local branch", "never touches a worktree, Compose stack or volume", "A branch held by a worktree is not deleted here", "its docker compose down -v deletes the stack's volumes", "the host refuses an entry whose plan deletes one", "refuses every entry whose state has changed since",
-                     "Neither is a branch the pkgmgr branch cleanup --local dry run keeps, such as one merged by pull request, squash or patch whose local tip is no ancestor of the default branch: branch gc removes it"):
-            self.assertIn(part, note.group(1))
-        self.assertEqual(dialog.count(note.group(1)), 1)
+    @unittest.skipUnless(shutil.which("node"), "no node")
+    def test_the_tree_row_of_a_held_branch_shows_the_held_chip_and_no_delete_control(self):
+        item = self.ready(True, True, "pr#12", {})
+        done = self.branches()["feature/done"]
+        self.assertEqual(tree_row(done), {"hint": "hint held", "title": done["held"], "chips": [done["held"]], "buttons": 0})
+        self.assertEqual(tree_row({**done, "held": "", "cleanup": item})["buttons"], 1)
 
     @unittest.skipUnless(INSTALLED_PKGMGR, "no pkgmgr installed")
     def test_every_volume_text_states_the_compose_down_argv_of_the_installed_pkgmgr(self):
@@ -319,11 +363,7 @@ class TestHubCleanup(HubCase):
         plan = self.branches()["feature/done"]["plan"]
         self.assertIn(f"branch gc would run {command}, which deletes the volumes of demo-feature-done", plan)
         self.assertIn("-v", downs[0])
-        dialog = (HUB / "templates" / "page-cleanup.js").read_text(encoding="utf-8")
-        self.assertIn("never touches a worktree, Compose stack or volume", dialog)
-        self.assertIn("its docker compose down -v deletes the stack's volumes", dialog)
-        texts = [*plan, dialog, (HUB / "kvb_orchestrator" / "tree.py").read_text(encoding="utf-8")]
-        self.assertFalse([text for text in texts if "without -v" in text])
+        self.assertFalse([text for text in plan if "without -v" in text])
 
     def test_a_signed_delete_becomes_a_job_without_any_command(self):
         item = self.ready(True, False, "ancestor", {})
@@ -657,7 +697,7 @@ class TestInstalledPkgmgrContract(unittest.TestCase):
                 self.assertEqual(code, 0, stderr)
                 refusals[name] = host.mismatch(host.plan_items(stdout)[0], {"tip": tip, "worktree": ""})
             self.assertEqual(refusals, {"base": "pkgmgr branch cleanup --local keeps it: kept: local upstream of stack", "stack": None})
-            self.assertEqual(hub, {"base": f"{refusals['base']}; use branch gc (kvb-git-gc, pkgmgr gc)", "stack": ""})
+            self.assertEqual(hub, {"base": f"{refusals['base']}; use branch gc (kvb-pkgmgr-gc, pkgmgr gc)", "stack": ""})
 
     def test_the_installed_pkgmgr_plans_the_recorded_fixture_exactly(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -680,7 +720,7 @@ class TestRecordedLocalPlan(HubCase):
                 self.assertEqual(host.mismatch(entry, {"tip": entry["local_sha"], "worktree": ""}), refused or None)
                 shown = tree.branch(entry, self.repo, "main", entry, "", "")
                 offered = signing.cleanup_item(self.repo, name, "", entry["local_sha"])
-                self.assertEqual((shown["cleanup"], shown["kept"]), (None, f"{refused}; use branch gc (kvb-git-gc, pkgmgr gc)") if refused else (offered, ""))
+                self.assertEqual((shown["cleanup"], shown["kept"]), (None, f"{refused}; use branch gc (kvb-pkgmgr-gc, pkgmgr gc)") if refused else (offered, ""))
 
     def test_the_tree_offers_the_branch_whose_local_tip_is_an_ancestor_although_its_remote_tip_was_cherry_picked(self):
         plan = recorded_plan(self.repo)
@@ -691,7 +731,7 @@ class TestRecordedLocalPlan(HubCase):
         self.assertEqual(status, 200, body)
         branches = {entry["name"]: entry for entry in json.loads(body)["repos"][0]["branches"]}
         self.assertEqual({name: (entry["cleanup"] is not None, entry["kept"]) for name, entry in branches.items()}, {
-            "main": (False, ""), "side": (True, ""), "topic": (True, ""), "squashed": (False, f"pkgmgr branch cleanup --local keeps it: {KEPT_PATCH}; use branch gc (kvb-git-gc, pkgmgr gc)"),
+            "main": (False, ""), "side": (True, ""), "topic": (True, ""), "squashed": (False, f"pkgmgr branch cleanup --local keeps it: {KEPT_PATCH}; use branch gc (kvb-pkgmgr-gc, pkgmgr gc)"),
         })
         topic = self.items["topic"]
         self.assertEqual(self.post_json("/api/sign", {"items": [signing.cleanup_item(self.repo, "topic", "", topic["local_sha"])]}, self.guard(self.host))[0], 200)
@@ -701,10 +741,8 @@ class TestHostCleanupGitConfig(unittest.TestCase):
     def test_pkgmgr_runs_no_hook_the_repository_config_names(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
-            repo, hooks, marker = base / "repo", base / "hooks", base / "hook-ran"
-            hooks.mkdir()
-            (hooks / "reference-transaction").write_text(f"#!/bin/sh\necho path >> {marker}\n", encoding="utf-8")
-            (hooks / "reference-transaction").chmod(0o755)
+            repo, hooks = base / "repo", base / "hooks"
+            marker = stub("hub/cleanup-hook-log.sh", hooks / "reference-transaction").with_name("reference-transaction.log")
             git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"]
             subprocess.run([*git, "init", "-q", str(repo)], check=True)
             subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "x"], cwd=repo, check=True)

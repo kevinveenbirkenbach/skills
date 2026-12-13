@@ -119,6 +119,7 @@ class TestHubSpeech(HubCase):
         self.assertEqual(rows[0]["argv"][6:], ["--speaker", "2"])
         self.assertTrue(rows[0]["argv"][5].startswith(f"{cache}/.{key}-"))
         self.assertEqual((rows[0]["text"], rows[0]["tmp"], rows[0]["cwd"]), (f"{request['text']}\n", str(self.engines.scratch), str(self.engines.scratch)))
+        self.assertEqual(rows[0]["cores"], sorted(os.sched_getaffinity(0))[-engines.TTS_CORES:])
         self.assertEqual(self.post_json("/api/tts", {"text": "solo", "voice": "de_DE-solo-medium:0"}, good)[0], 200)
         self.assertNotIn("--speaker", log_rows(calls)[-1]["argv"])
         status, _, body = self.post_json("/api/tts", {**request, "text": "FAIL now"}, good)
@@ -182,7 +183,7 @@ class TestHubSpeech(HubCase):
 
     def test_the_server_requires_every_engine_argument(self):
         args = {
-            "--bind": "127.0.0.1", "--listen-port": "0", "--public-port": "1", "--council": str(self.council), "--pages": str(self.pages), "--state": str(self.state),
+            "--bind": "127.0.0.1", "--listen-port": "0", "--principal-port": "0", "--public-port": "1", "--council": str(self.council), "--pages": str(self.pages), "--state": str(self.state),
             "--host-state": str(HOST_STATE), "--skills": str(self.outside), "--transcripts": str(self.projects), "--templates": str(HUB / "templates"),
             "--tree-file": str(self.tree_file), "--timers": str(self.timers), "--kept": str(self.kept), "--vendor": str(HUB / "vendor"), "--cleanup": str(self.cleanup), "--offices": str(self.offices),
             "--llm-key-file": os.devnull, "--llm-url": "", "--llm-model": "",

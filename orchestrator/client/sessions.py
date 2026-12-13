@@ -9,7 +9,8 @@ Returns:
     Runs on the host, because the hub's container sees neither these files
     nor the host's processes: replaces --output with {"written": <epoch>,
     "sessions": {<session id>: {"name", "status", "statusUpdatedAt",
-    "running"}}}, running being whether the record's pid still runs the
+    "runtime", "running"}}}, runtime only on a record another runtime
+    registered (e.g. "codex"), running being whether the record's pid still runs the
     process it started, unless it holds the same sessions written less than
     REFRESH seconds ago. The exit code is 0.
 """
@@ -25,7 +26,7 @@ import time
 from pathlib import Path
 
 PROC = Path("/proc")
-KEPT = ("name", "status", "statusUpdatedAt")
+KEPT = ("name", "status", "statusUpdatedAt", "runtime")
 RECORD_BYTES = 65536
 VALUE_CHARS = 200
 REFRESH = 120
@@ -56,20 +57,29 @@ def kept(record: dict) -> dict:
     }
 
 
-def read_sessions(folder: Path) -> dict[str, dict]:
+def read_sessions(folder: Path, proc: Path) -> dict[str, dict]:
     """Returns:
         The session records under folder by session id; unreadable files and
-        records without a session id are left out.
+        records without a session id are left out. A resumed session leaves
+        its old <pid>.json behind, so of several records of one id the one
+        whose process runs wins, else the one updated last.
     """
-    found = {}
+    found: dict[str, dict] = {}
     for path in sorted(folder.glob("*.json")):
         try:
             data = read_record(path)
         except (OSError, ValueError, RecursionError):
             continue
         if isinstance(data, dict) and isinstance(data.get("sessionId"), str):
-            found[data["sessionId"]] = data
+            held = found.get(data["sessionId"])
+            if held is None or freshness(data, proc) > freshness(held, proc):
+                found[data["sessionId"]] = data
     return found
+
+
+def freshness(record: dict, proc: Path) -> tuple[bool, float]:
+    stamp = record.get("statusUpdatedAt")
+    return running(record, proc), stamp if isinstance(stamp, int | float) and not isinstance(stamp, bool) else 0.0
 
 
 def running(record: dict, proc: Path) -> bool:
@@ -93,7 +103,7 @@ def snapshot(folder: Path, proc: Path, now: float) -> dict:
         "written": now,
         "sessions": {
             sid: {**kept(record), "running": running(record, proc)}
-            for sid, record in read_sessions(folder).items()
+            for sid, record in read_sessions(folder, proc).items()
         },
     }
 

@@ -49,7 +49,7 @@ flowchart TD
 
 ### Focus
 
-- [ ] Enter on a 7-file card opens focus mode at full width with page
+- [x] Enter on a 7-file card opens focus mode at full width with page
       `1/7`; Esc returns to the macro card with the deck unchanged.
 - [x] D on page 1 marks it fine and shows page 2; A marks it flagged and
       opens its comment field; ← and → change the page without marking.
@@ -59,7 +59,7 @@ flowchart TD
 - [x] After the last page the summary lists every file as fine or
       flagged; with no flag it offers Accept, with flags `Reject with N
       file comments`, which sends the comments like 121.
-- [ ] Withheld files (019) stay withheld in focus mode.
+- [x] Withheld files (019) stay withheld in focus mode.
 
 ### Tests
 
@@ -68,6 +68,6 @@ flowchart TD
 - Integration:
   - n/a: the card endpoints stay as they are.
 - E2E:
-  - [ ] A Match spec opens focus on a multi-file card, swipes fine and
+  - [x] A Match spec opens focus on a multi-file card, swipes fine and
         flag, checks the summary and the sent decision, at desktop and
         390 px width.

@@ -147,7 +147,7 @@ class TestHoldList(Commands, unittest.TestCase):
             return {**stored(seq, status, (me, mine), (me, mine) if status == "active" else (None, None)),
                     "code": queue.CODE, "enqueued": now - 120, **fields}
 
-        polled = ["unranked", "arrival 2", "line /core behind deploy-1"]
+        polled = ["unranked", "arrival 2", "fifo order", "line /core behind deploy-1"]
         (self.root / "queue.json").write_text(json.dumps({"seq": 3, "entries": [
             entry(1, "waiting", id="deploy-1", kind="deploy", workdir="/core", hotfix="fix-1"),
             entry(2, "waiting", workdir="/core", name="Main", polled=now, reason="waits in line behind deploy-1", trace=polled),
@@ -156,9 +156,16 @@ class TestHoldList(Commands, unittest.TestCase):
         listing = self.run_queue("list", "--json")
         self.assertEqual(listing.returncode, 0, listing.stderr)
         rows = json.loads(listing.stdout)
-        self.assertEqual([list(row) for row in rows], [[
+        keys = [
             "position", "id", "status", "kind", "task", "session", "agent", "cmd", "title", "class", "prio", "wsjf", "waited_s", "eta_s", "reason", "trace", "override",
-        ]] * 3)
+            "priority", "workdir", "need_gb", "log", "moved", "jump", "barrier", "needs", "learning", "free", "outside_cpu",
+            "enqueued", "granted", "start_eta_s", "run_s", "eta_source",
+        ]
+        self.assertEqual([list(row) for row in rows], [keys, [*keys, "ladder_step"], [*keys, "ladder_step"]])
+        self.assertEqual({row["id"]: (row["enqueued"], row["granted"]) for row in rows}, {
+            "test-3": (now - 120, now - 60), "deploy-1": (now - 120, None), "test-2": (now - 120, None),
+        })
+        self.assertEqual({row["id"]: row["workdir"] for row in rows}, {"deploy-1": "/core", "test-2": "/core", "test-3": "/y"})
         shown = {row["id"]: row for row in rows}
         self.assertEqual([(row["position"], row["id"]) for row in rows], [(None, "test-3"), (1, "deploy-1"), (2, "test-2")])
         self.assertEqual({i: (r["class"], r["prio"], r["wsjf"], r["agent"]) for i, r in shown.items()}, {
@@ -166,7 +173,7 @@ class TestHoldList(Commands, unittest.TestCase):
         })
         self.assertEqual({i: (r["reason"], r["trace"]) for i, r in shown.items()}, {
             "test-3": ("backfilled", ["arrival 3"]),
-            "deploy-1": ("all 0 deploy slots taken", ["hotfix first", "rank 0", "arrival 1", "all 0 deploy slots taken"]),
+            "deploy-1": ("all 0 deploy slots taken", ["hotfix first", "rank 0", "arrival 1", "fifo order", "all 0 deploy slots taken"]),
             "test-2": ("waits in line behind deploy-1", polled),
         })
         self.assertTrue(all(118 <= r["waited_s"] <= 180 for i, r in shown.items() if i != "test-3"))
@@ -417,35 +424,6 @@ class TestHoldList(Commands, unittest.TestCase):
             "| deploy | 5 | 10.0 | 20.0 | 5 | learned |\n"
             "| test | 2 | - | - | 0 | capped by config |\n"
         ))
-
-    def after_task(self, status: str) -> dict:
-        register = json.loads((self.root / "rasci.json").read_text(encoding="utf-8"))
-        register["work/x"] = {"roles": {}, "status": status}
-        register["work/a"]["after"] = ["work/done", "work/x"]
-        (self.root / "rasci.json").write_text(json.dumps(register), encoding="utf-8")
-        return register
-
-    def test_a_stopped_after_task_holds_nothing_back(self):
-        self.after_task("stopped")
-        result = self.run_queue("hold", "--kind", "deploy", "--task", "work/a", "--session", "s1", "--", "true")
-        self.assertEqual((result.returncode, result.stderr), (0, ""))
-
-    def test_a_hold_waits_for_an_after_task_until_it_is_done_or_stopped(self):
-        register = self.after_task("running")
-        hold, err = self.blocked_hold("true")
-        reason = (
-            "waits for work/x, an after task of work/a not yet done or stopped; "
-            "rasci.py set work/a --drop-after work/x lifts it"
-        )
-        self.assertEqual(self.run_queue("list").stdout.splitlines()[1].split("\t")[-1], reason)
-        hold.send_signal(signal.SIGTERM)
-        self.assertEqual(hold.wait(timeout=30), 128 + signal.SIGTERM)
-        self.assertEqual(err.read_text(encoding="utf-8"), f"queue: deploy-1 waits at position 1: {reason}\n")
-        for status in ("stopped", "done"):
-            register["work/x"]["status"] = status
-            (self.root / "rasci.json").write_text(json.dumps(register), encoding="utf-8")
-            result = self.run_queue("hold", "--kind", "deploy", "--task", "work/a", "--session", "s1", "--", "true")
-            self.assertEqual((result.returncode, result.stderr), (0, ""), status)
 
     def test_hold_with_a_receipt_records_one_only_for_a_green_run_on_an_unchanged_tree(self):
         repo = self.base / "repo"

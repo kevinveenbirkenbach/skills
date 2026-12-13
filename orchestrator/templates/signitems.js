@@ -1,0 +1,248 @@
+const SignItems = (() => {
+  "use strict";
+  const PY_SPACE = "\\t\\n\\v\\f\\r\\x1c-\\x1f \\x85\\xa0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000";
+  const EDGES = new RegExp(`^[${PY_SPACE}]+|[${PY_SPACE}]+$`, "g");
+  const RUNS = new RegExp(`[${PY_SPACE}]+`);
+  const NOTE = new RegExp(`^([^${PY_SPACE}][^\\n]*?)[${PY_SPACE}]+\\([^()]*\\)$`);
+  const SESSION = " session";
+  const EVERYONE = "*";
+  const QUESTION_SHOWN = 200;
+  const CHOICE_CLASS = "call";
+  const CHOICE_REQUEST = "send me your open decisions as choices";
+  const RULE_ID = /^[0-9a-f]{16}$/;
+
+  const pyStrip = (text) => text.replace(EDGES, "");
+  const codePoints = (text) => Array.from(text);
+  const byCodePoint = (one, two) => {
+    const [a, b] = [codePoints(one), codePoints(two)];
+    for (let index = 0; index < Math.min(a.length, b.length); index += 1) {
+      if (a[index] !== b[index]) {
+        return a[index].codePointAt(0) - b[index].codePointAt(0);
+      }
+    }
+    return a.length - b.length;
+  };
+
+  /**
+   * @param {string[]} texts texts in any order.
+   * @returns {string[]} them as Python sorted() orders texts: by code point.
+   */
+  const pySorted = (texts) => [...texts].sort(byCodePoint);
+
+  /**
+   * @param {string} name an agent name as a record or claim holds it.
+   * @returns {string} council.agent(): trimmed, a trailing "(note)" dropped unless it names a subagent, and a trailing
+   * " session" dropped.
+   */
+  function agent(name) {
+    if (typeof name !== "string") {
+      return "";
+    }
+    let text = pyStrip(name);
+    const noted = NOTE.exec(text);
+    if (noted && !text.toLowerCase().startsWith("subagent")) {
+      text = noted[1];
+    }
+    return text.toLowerCase().endsWith(SESSION) ? pyStrip(text.slice(0, -SESSION.length)) : text;
+  }
+
+  const message = (to, cls, text, upload, voice, voiceSha256) => ({kind: "message", to, class: cls, text, upload, voice, voice_sha256: voiceSha256});
+  const words = (text) => text.split(RUNS).filter(Boolean).join(" ");
+  const choiceText = (decisionId, question, label) => `Choice for decision ${decisionId} (${codePoints(words(question)).slice(0, QUESTION_SHOWN).join("")}): ${label}`;
+  const DIRECT = ["post", "call", "note"];
+
+  /**
+   * @param {Object} fields a rule draft as the page sends it: kind, tool, pattern, scope, expires, and agents and
+   * syntax when it names them.
+   * @param {string} id the rule id the hub offered.
+   * @returns {Object} signing.rule_payload() through targeted() and regex_rule(), as Rules.rule_offer() writes it.
+   */
+  function rule(fields, id) {
+    const agents = Array.isArray(fields.agents) ? fields.agents : [EVERYONE];
+    const payload = {v: 1, kind: "rule", id, kinds: [fields.kind], tool: pyStrip(fields.tool), pattern: fields.pattern, scope: fields.scope, expires: Math.trunc(fields.expires), agents};
+    return fields.syntax === "regex" ? {...payload, syntax: "regex"} : payload;
+  }
+
+  /**
+   * @param {Object} row a stored rule as the snapshot lists it (view.rule_rows()).
+   * @returns {Object} the rule payload its proof signed: rule() of its fields, without agents for a rule signed before
+   * targeting (targeted false).
+   */
+  function storedRule(row) {
+    const {agents, ...untargeted} = rule(row, row.id);
+    return row.targeted ? {...untargeted, agents} : untargeted;
+  }
+
+  /**
+   * @param {Object} payload the rule payload the hub asks the passkey to sign.
+   * @param {Object} fields the draft the page showed and sent.
+   * @param {Function} canonical the page's canonical JSON writer.
+   * @returns {boolean} whether the payload is exactly rule() of the draft under a fresh 16-hex id.
+   */
+  function ruleAsked(payload, fields, canonical) {
+    if (!payload || typeof payload !== "object" || typeof payload.id !== "string" || !RULE_ID.test(payload.id)) {
+      return false;
+    }
+    try {
+      return canonical(payload) === canonical(rule(fields, payload.id));
+    } catch {
+      return false;
+    }
+  }
+
+  const items = {
+    cleanup: (entry) => ({kind: "cleanup", repository: entry.repository, branch: entry.branch, worktree: entry.worktree, tip: entry.tip}),
+    master: (id, fingerprint) => ({kind: "master", id, fingerprint}),
+    office: (order) => ({kind: "office", action: order.action, office: order.office, holder: order.holder, session: order.session, work: order.work}),
+    task: (id, argv) => ({kind: "task", id, argv}),
+    gate: (argv) => ({kind: "gate", argv}),
+    queue: (argv) => ({kind: "queue", argv}),
+    schedule: (argv) => ({kind: "schedule", argv}),
+    prune: (argv, notBefore) => (notBefore === null || notBefore === undefined ? {kind: "prune", argv} : {kind: "prune", argv, not_before: notBefore}),
+    github: (entry) => ({kind: "github", action: entry.action, repo: entry.repo, number: entry.number, target: entry.target, head: entry.head, body: entry.body, comments: entry.comments, labels: entry.labels}),
+    source: (entry) => ({...entry}),
+    settings: (file, base, changes) => ({kind: "settings", file, base, changes}),
+    limits: (limits) => ({kind: "limits", limits}),
+    joblog: (job) => ({kind: "joblog", job}),
+    flow: (action, repo, from, to) => ({kind: "flow", action, repo, from, to}),
+    accountPin: (id) => ({kind: "account-pin", id}),
+    needsAnswer: (job, answer) => ({kind: "needs-you", job, answer}),
+    jobCancel: (job) => ({kind: "job-cancel", job}),
+    leakClose: (leak, kind, ref) => ({kind: "leak-close", leak, job: kind === "job" ? ref : "", decision: kind === "decision" ? ref : ""}),
+    board: (action, agents) => (agents.length ? {kind: "board", action, agents: pySorted(agents)} : {kind: "board", action}),
+    message,
+    choiceRequest: (to, cls) => message(pyStrip(to), cls, CHOICE_REQUEST, "", "", ""),
+    streams: (origins, urls) => ({kind: "streams", origins, urls}),
+    threshold: (threshold) => ({kind: "speech-threshold", threshold}),
+    popups: (popups) => ({kind: "popups", popups}),
+    sso: (sso) => ({kind: "sso", sso}),
+    routing: (routing) => ({kind: "routing", routing}),
+    wip: (wip) => ({kind: "wip", wip}),
+    reveal: (target, id, paths) => ({kind: "reveal", target, id, paths: pySorted(paths)}),
+    matrix: (person, user, text) => ({kind: "matrix", person, user, text: pyStrip(text)}),
+    person: (action, id, fields) => ({kind: "person", action, id, name: fields.name, github: fields.github, openproject: fields.openproject, matrix: fields.matrix}),
+    identity: (action, identity, value, person) => ({kind: "identity", action, identity, value, person}),
+    principal: (id, scope, roles) => ({kind: "principal", id, scope, roles: roles.join(",")}),
+    enable: (payload) => ({kind: "enable", rule: payload}),
+    review: (record) => ({kind: "review", id: record.id, repo: record.repo, worktree: record.worktree, branch: record.branch, tree: record.tree, diff: record.diff_sha256}),
+    ask: (record) => ({kind: "ask", id: record.id, tool: record.tool, command: record.command, cwd: record.cwd, session: record.session, ...(record.diff_sha256 ? {diff: record.diff_sha256} : {})}),
+    operator: (task, command, directory) => ({kind: "operator", id: task, command, directory}),
+    match: (cardId, hash) => ({kind: "match", id: cardId, hash}),
+    ruleRequest: (id, request) => ({kind: "rule-request", id, rule: request.kind, tool: request.tool, pattern: request.pattern, scope: request.scope, expires: Math.trunc(request.expires)}),
+    choice: (to, decisionId, question, label, documents) => ({...message(to, CHOICE_CLASS, choiceText(decisionId, question, label), "", "", ""), ...(documents ? {documents} : {})}),
+    rowAnswer: (task, to, label) => message(agent(to), CHOICE_CLASS, `Decision ${task}\nAnswer: ${label}`, "", "", ""),
+    denial: (subjectHash, channel, reason, to) => ({kind: "deny", subject: subjectHash, channel, reason: words(reason), to: DIRECT.includes(channel) ? to : EVERYONE}),
+    dismiss: (target, id, request, mark) => ({kind: "dismiss", target, id, request, mark}),
+  };
+
+  /**
+   * @param {string} command the command a request shows, "" for none.
+   * @param {Object|null} job the hub job console it shows, null for none.
+   * @param {Function} canonical the page's canonical JSON writer, which writes a text as json.dumps() does.
+   * @param {Function} digest the page's sha256 hex of a text.
+   * @returns {Promise<string>} triage.request_mark(): the digest of json.dumps([command, job id or ""]).
+   */
+  const requestMark = (command, job, canonical, digest) => digest(`[${canonical(command)}, ${canonical(job ? job.id : "")}]`);
+
+  /**
+   * @param {Object} shown the request the page lists for the entry (an inbox or lapsed item).
+   * @param {Object} entry its /api/sign entry.
+   * @returns {Object} the subject approving.item_of() signs for it: the review, ask, rule request, the decision's
+   * choice post, the decision row's answer or the operator row.
+   */
+  function subject(shown, entry) {
+    const approve = entry.verb === "approve";
+    if (shown.kind === "review") {
+      return items.review(shown);
+    }
+    if (shown.kind === "ask") {
+      return items.ask(shown);
+    }
+    if (shown.kind === "rule") {
+      return items.ruleRequest(shown.id, shown.rule);
+    }
+    if (shown.kind === "decision") {
+      return items.choice(agent(shown.agent), shown.id, shown.title, approve ? entry.label : "", shown.documents_sha256 || "");
+    }
+    return shown.check === "decision" && approve ? items.rowAnswer(shown.id, shown.agent, entry.label) : items.operator(shown.id, shown.command, shown.directory);
+  }
+
+  /**
+   * @param {Object} shown the request the page lists for an approved entry.
+   * @param {Object} entry that entry.
+   * @returns {Object[]} what the approval signs beside the subject: the Match payload binding of an operator row and
+   * the row a review hands over (handover.handover_item()).
+   */
+  function bound(shown, entry) {
+    if (shown.kind === "operator" && typeof entry.payload === "string") {
+      return [items.match(`operator:${shown.id}`, entry.payload)];
+    }
+    return shown.kind === "review" && shown.handover ? [items.operator(shown.handover.task, shown.handover.command, shown.handover.directory)] : [];
+  }
+
+  /**
+   * @param {Object} card the Match card the operator judged (matching.py commit_card(), waiting_card(), command_card()).
+   * @param {Object} shown the request the page lists for its entry, from which the signed items are built.
+   * @param {string} commandSha256 the page's sha256 hex of shown.command (records.digest()).
+   * @param {string} filesSha256 the page's sha256 hex of the canonical boundReview() of the card, "" for no files.
+   * @returns {boolean} whether the card showed exactly that request: title, command, directory, agent, an ask's tool and
+   * the documents digest; a commit card's tree, repository (matching.py repository_of()), worktree, branch and diff,
+   * the digest of the files it showed being the one the review binds; and an operator row's command digest. A release
+   * signs nothing else.
+   */
+  function judged(card, shown, commandSha256, filesSha256) {
+    const same = (card.title_full || card.title) === shown.title && card.command === shown.command && card.directory === shown.directory && (card.agent || "") === (shown.agent || "")
+      && (card.documents_sha256 || "") === (shown.documents_sha256 || "") && (card.tool || "") === (shown.tool || "");
+    if (card.kind === "commit") {
+      const repo = shown.repo.endsWith("/.git") ? shown.repo.slice(0, -"/.git".length) : shown.repo;
+      return same && card.hash === shown.tree && card.repo === repo && card.worktree === shown.worktree && card.branch === shown.branch && card.diff_sha256 === shown.diff_sha256 && filesSha256 === shown.diff_sha256;
+    }
+    return same && (shown.kind !== "operator" || card.sha256 === commandSha256);
+  }
+
+  /**
+   * @param {Object[]} diff the review diff a commit card shows.
+   * @param {string} sealedSha256 the card's signing.part_digest() of the review's sealed patches.
+   * @param {string} filesSha256 the card's signing.part_digest() of the review's whole files.
+   * @param {string} rulesSha256 the card's staged_diff.rules_digest() of the MEDUSA rules its diff was masked with.
+   * @param {string} message the commit message the card shows, which approval.py commit records; "" for an ask.
+   * @param {string} parent the parent commit the card shows, which the diff is drawn against; "" for none.
+   * @returns {Object} what signing.bound_digest() hashes: its canonical JSON's sha256 is the review's or commit ask's
+   * diff_sha256.
+   */
+  const boundReview = (diff, sealedSha256, filesSha256, rulesSha256, message, parent) => ({diff, files: filesSha256, message, parent, rules: rulesSha256, sealed: sealedSha256});
+
+  /**
+   * @param {Object[]} diff the diff a commit ask shows.
+   * @param {string} sealedSha256 the ask's signing.part_digest() of its sealed patches.
+   * @param {string} filesSha256 the ask's signing.part_digest() of its whole files.
+   * @param {string} rulesSha256 the ask's staged_diff.rules_digest() of the MEDUSA rules its diff was masked with.
+   * @param {string} parent the parent commit the card shows, which the diff is drawn against; "" for none.
+   * @param {string} branch the branch the card shows, which the granted commit lands on; "" for none.
+   * @returns {Object} what signing.ask_digest() hashes: boundReview() without message, with the branch when there is one.
+   */
+  const boundAsk = (diff, sealedSha256, filesSha256, rulesSha256, parent, branch) => ({...boundReview(diff, sealedSha256, filesSha256, rulesSha256, "", parent), ...(branch ? {branch} : {})});
+
+  /**
+   * @param {string[]} paths a decision's document paths.
+   * @param {string[]} texts the text the page rendered of each, in that order.
+   * @returns {Object} what signing.documents_digest() hashes: path to {old: null, new: text}.
+   */
+  const documentsOf = (paths, texts) => Object.fromEntries(paths.map((path, index) => [path, {old: null, new: texts[index]}]));
+
+  const RENDERED = {review: ["repo", "worktree", "branch", "tree"], operator: ["command", "directory"], ask: ["command", "cwd", "tool"]};
+
+  /**
+   * @param {Object[]} signed the items the passkey is about to sign.
+   * @param {string[]} fields the whole text of each field node the page rendered for them ([data-field]).
+   * @returns {string[]} the signed fields of reviews, operator rows and asks that no rendered field node shows whole: the
+   * sign refuses unless this is empty.
+   */
+  const unrendered = (signed, fields) => signed.flatMap((item) => (RENDERED[item.kind] || []).map((key) => item[key]))
+    .filter((value) => typeof value === "string" && value !== "" && !(Array.isArray(fields) && fields.includes(value)));
+
+  return {EVERYONE, CHOICE_REQUEST, items, rule, storedRule, ruleAsked, agent, choiceText, pyStrip, pySorted, requestMark, subject, bound, judged, boundReview, boundAsk, documentsOf, unrendered};
+})();
+if (typeof module === "object" && module.exports) {
+  module.exports = SignItems;
+}

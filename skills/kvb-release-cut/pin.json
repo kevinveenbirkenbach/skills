@@ -1,24 +1,24 @@
 {
   "quality": {
     "repository": "https://github.com/infinito-nexus/quality",
-    "tag": "v1.3.0",
-    "commit": "1f3537cbbc3a40e0a218b9699d94bfc65ee87756"
+    "tag": "main",
+    "commit": "a1ac6dba64bd17be0436151e8e1edd0a50784a31"
   },
   "upstream": "c1c8a8c1471069fb0e188eeaff69b8e8db6564a8",
   "interpreter": {
     "path": "~/.local/share/kvb-quality/venv/bin/python",
-    "sha256": null
+    "sha256": "2f02aa4f93265e0ad19d8ffaaef9703d515921c14474a451b8e2d83c583ca233"
   },
   "node": {
     "path": "/usr/bin/node",
-    "sha256": null
+    "sha256": "9c0877ec24a32343f70470a95f595576855a91ec3f1b36d5d13368664309aaa1"
   },
   "package": {
     "root": "~/.local/share/kvb-quality/venv/lib/python3.14/site-packages",
     "files": {
-      "quality/__init__.py": "3fa57f351c29a69fea89eb950b5ae5f257965f6ed20b526491b1fcf0c25921dc",
+      "quality/__init__.py": "57ddcb860566826ea421fc7418fe9e3dbffd1ae0ff5cd2cff5f2961ae9b9716b",
       "quality/agent/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "quality/agent/ledger.py": "ec6c6e13f77ecb93e5207f0425d7f4674f1abe144cdbca53104a297715c84110",
+      "quality/agent/ledger.py": "2c0818e1b56d337696cc458cbe2eaa3dec073c35c14d7559ed151893e4c6594d",
       "quality/agent/nofollow.py": "5ffb58383c43bc2db6d670a83e50e5008a7704490d2718f54ec45baab2f1b3bf",
       "quality/agent/state.py": "ef0ccfaee71f4654141b7da9e1f90a9a420d6cc601fb161bed86f47345b11e1c"
     }
@@ -29,10 +29,10 @@
   "files": {
     "kvb-quality-audit/lock.json": "d40aad80844683782c9162257f1d6736da0193b3c9cc856ee788a5578d08afb5",
     "kvb-quality-audit/scripts/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    "kvb-quality-audit/scripts/audit.py": "936cf671a17145941f944bd5b1b2e148096e9e494d30931be3791bab6eddab2f",
-    "kvb-quality-audit/scripts/scope.py": "550681922d6f341e93a8a94ea91b63d9122d8dd3c7d2ec68f93edd835dc7617a",
+    "kvb-quality-audit/scripts/audit.py": "a3708986f7255a3c48f6b90a66c5f5a497a80f07eed6f022cac130ee7b9632e2",
+    "kvb-quality-audit/scripts/scope.py": "0ff5816b60fd3dcfcd22161c41d35efbd9fbbaa23a717cab16ed218f7efd7beb",
     "kvb-quality-security/scripts/launch.py": "6c94154ef3beaed5a7502912ac091adb4e79b9b8f61d0d65274a637c201d2e41",
-    "kvb-quality-security/scripts/ledger.py": "06d127cc9f94b30ee2a739cef73db452c2aa7c545b703b9fc01748dae722bcd1",
+    "kvb-quality-security/scripts/ledger.py": "a7e1ca1d18da2dbbe555dd76fc2744530df20de3a59e348cdd21d4f004b9db27",
     "kvb-quality-security/scripts/rulebook.py": "11171a5f785242c06c4f7e8fbb35e2b7f29987b4245f139e2d27c7aceaa128b8",
     "kvb-quality-security/scripts/security.py": "0d21756f7c572a736ef6958564142505231b82665bd662456b36c078aaa4e0f7",
     "kvb-quality-security/scripts/shelf.py": "51693e68e9b53b77e9ecd26b608bd71a57fec67569ff0f15fb3cc055b65f67c1",

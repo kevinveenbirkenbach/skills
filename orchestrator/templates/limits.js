@@ -28,6 +28,7 @@ const Limits = (() => {
   const UNITS = {cpu: [PERCENT, CORES], ram: [PERCENT, FREE], swap: [PERCENT, FREE], disk: [PERCENT, FREE], psi: [PERCENT]};
   const UNIT_NAMES = {[PERCENT]: "%", [FREE]: "GB free", [CORES]: "cores"};
   const FIELDS = ["value", "unit"];
+  const EXACT = 2 ** 53;
   const number = (value) => typeof value === "number" && Number.isFinite(value);
   const percent = (value) => number(value) && value >= 0 && value <= 100;
   const plain = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -64,8 +65,8 @@ const Limits = (() => {
   /**
    * @param metric - one of METRICS.
    * @param level - a level.
-   * @returns why it is neither a percent from 0 to 100 nor {value, unit} of a unit of UNITS[metric], the same rules as
-   * kvb-org-organize limits.py level_fault(); null when it is one.
+   * @returns why it is neither a percent from 0 to 100 nor {value, unit} of a unit of UNITS[metric] with a value up to
+   * 2^53, the same rules as kvb-org-organize limits.py level_fault(); null when it is one.
    */
   function levelFault(metric, level) {
     if (!plain(level)) {
@@ -80,7 +81,10 @@ const Limits = (() => {
     if (level.unit === PERCENT) {
       return percent(level.value) ? null : `${NAMES[metric]} holds a value that is no percent from 0 to 100`;
     }
-    return number(level.value) && level.value >= 0 ? null : `${NAMES[metric]} holds a value in ${level.unit} that is no number from 0 up`;
+    if (!number(level.value) || level.value < 0) {
+      return `${NAMES[metric]} holds a value in ${level.unit} that is no number from 0 up`;
+    }
+    return level.value <= EXACT ? null : `${NAMES[metric]} holds ${level.value} ${level.unit}, above 2^53, which a browser cannot hold exactly`;
   }
 
   /**

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import re
 import shlex
 import shutil
 import subprocess
@@ -13,6 +12,7 @@ import unittest
 from pathlib import Path
 
 from score_fixture import git_env
+from stubs import stub
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SKILLS = REPO_ROOT / "skills"
@@ -39,8 +39,6 @@ OUTPUTS = {
     "GATE": "green\ttest\t/tmp/gate-test.log\t2026-11-25T10:00\t-\ngate: green\n",
 }
 FIGURES = ["--fix", "95", "--break", "2"]
-SKILL_NAME = re.compile(r"kvb-[a-z-]+[a-z]")
-CHAIN = {"kvb-check-score", "kvb-check-efficiency", "kvb-check-security", "kvb-check-gate", "kvb-check-speed"}
 
 
 class BlockCase(unittest.TestCase):
@@ -151,13 +149,34 @@ class TestFailures(BlockCase):
         self.assertEqual(self.calls(), [])
 
 
-class TestCommitPath(unittest.TestCase):
-    def test_the_commit_skill_runs_block_py_and_loads_no_scoring_skill(self):
-        text = (SKILLS / "kvb-git-commit-no-verify" / "SKILL.md").read_text(encoding="utf-8")
-        self.assertIn("kvb-check-score/scripts/block.py", text)
-        loaded = set(SKILL_NAME.findall(re.sub(r"kvb-[a-z-]+/\S+", "", text)))
-        self.assertEqual(loaded & CHAIN, set())
-        self.assertLessEqual({"kvb-check-confidence", "kvb-check-break-risk"}, loaded)
+class TestQualityScore(BlockCase):
+    def install_quality(self, report: str) -> None:
+        scripts = self.tmp / ".claude" / "skills" / "kvb-quality-score" / "scripts"
+        scripts.mkdir(parents=True)
+        (scripts / "score.py").write_text(FAKE, encoding="utf-8")
+        bin_dir = self.tmp / "bin"
+        stub("skills/quality/block.sh", bin_dir / "quality")
+        (bin_dir / "quality.report").write_text(report, encoding="utf-8")
+        stub("skills/quality/python.sh", bin_dir / "kvb-quality-python")
+        self.env["PATH"] = f"{bin_dir}{os.pathsep}{self.env['PATH']}"
+        self.env["KVB_STUB_PYTHON"] = sys.executable
+
+    def test_installed_quality_scores_with_legal_and_architecture_of_the_staged_change(self):
+        self.install_quality('{"legal": 100, "legal_blockers": 0, "legal_unchecked": 2, "architecture": 95}')
+        done = self.run_block(*FIGURES, SCORE="block of quality\n")
+        values = f"{' '.join(FIGURES)} --efficiency - --speed - --security 100 --critical 0 --legal ~100 --legal-blockers 0 --architecture 95"
+        self.assertEqual(self.calls()[-3:], ["QUALITY check --staged --json",f"SCORE {values} --commit-table {self.repo}", f"SCORE {values} --message-block"])
+        self.assertNotIn("unscored", done.stderr)
+
+    def test_without_quality_or_with_a_report_lacking_a_value_the_own_score_runs_and_says_so(self):
+        for name, report in (("missing", None), ("no architecture", '{"legal": 100, "legal_blockers": 0}')):
+            with self.subTest(name):
+                if report is not None:
+                    self.install_quality(report)
+                done = self.run_block(*FIGURES)
+                self.assertIn("block: legal and architecture unscored", done.stderr)
+                self.assertNotIn("--legal", done.stdout)
+                self.assertFalse(any(call.startswith("SCORE") for call in self.calls()))
 
 
 if __name__ == "__main__":

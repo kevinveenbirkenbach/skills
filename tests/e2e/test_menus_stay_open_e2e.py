@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -12,9 +13,9 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 
 import hub_e2e_kit as base
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-050-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-050-shots")))
 MENU = """(async () => {@HELPERS@
-  const menu = await until(() => document.querySelector("#main .stream-head details.menu"), 8000);
+  const menu = await until(() => document.querySelector("#dock-filter details#task-filter.menu"), 8000);
   if (!menu) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
@@ -23,8 +24,13 @@ MENU = """(async () => {@HELPERS@
       menu.querySelector("summary").click();
     }
     await until(() => menu.open, 2000);
+    const tab = await until(() => menu.querySelector('.funnel-cat[data-cat="view"]'), 2000);
+    if (tab && tab.getAttribute("aria-selected") !== "true") {
+      tab.click();
+      await sleep(100);
+    }
   };
-  const chips = () => all('.menu-box [aria-label="Kinds"] .chip', menu);
+  const chips = () => all('.funnel-pane[data-cat="view"]:not([data-idle]) .stream-filters [aria-label="Kinds"] .chip', menu);
   const states = () => chips().map((chip) => chip.getAttribute("aria-pressed"));
   const leave = () => menu.dispatchEvent(new PointerEvent("pointerleave", {pointerType: "mouse"}));
   const enter = () => menu.dispatchEvent(new PointerEvent("pointerenter", {pointerType: "mouse"}));

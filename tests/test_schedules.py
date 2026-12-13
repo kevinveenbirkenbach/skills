@@ -15,14 +15,13 @@ from pathlib import Path
 from unittest import mock
 
 from hub_case import HubCase
-from hub_support import RUNNER, runner, signing
+from hub_support import RUNNER_ONCE, runner, signing
 from kvb_orchestrator import schedules as hub_schedules
 from kvb_orchestrator.errors import ToolError
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 ORGANIZE = REPO_ROOT / "skills" / "kvb-org-organize"
 HELPER = ORGANIZE / "scripts" / "schedules.py"
-SYSTEMD = ORGANIZE / "systemd"
 TEMPLATES = REPO_ROOT / "orchestrator" / "templates"
 MICRO = 1_000_000
 TIMERS = [
@@ -365,24 +364,6 @@ class TestHostChange(HelperCase):
         self.assertEqual(self.cli("cron", str(path), "nope", "--cron", "15 * * * *", "--units", str(self.units), "--repos", str(self.repos)).returncode, 2)
 
 
-class TestUnits(unittest.TestCase):
-    def test_the_path_unit_watches_schedules_json_and_the_timer_refreshes_every_five_minutes(self):
-        self.assertIn("PathModified=%S/agents-shared/schedules.json", (SYSTEMD / "kvb-schedules.path").read_text(encoding="utf-8"))
-        self.assertIn("OnUnitActiveSec=5min", (SYSTEMD / "kvb-schedules.timer").read_text(encoding="utf-8"))
-        self.assertIn("kvb-org-organize/scripts/schedules.py run", (SYSTEMD / "kvb-schedules.service").read_text(encoding="utf-8"))
-
-    def test_the_installer_no_longer_enables_the_dream_timer(self):
-        text = (REPO_ROOT / "scripts" / "install.sh").read_text(encoding="utf-8")
-        enables = [line for line in text.splitlines() if "enable --now" in line]
-        self.assertTrue(enables)
-        self.assertFalse([line for line in enables if "kvb-dream-notify" in line])
-        self.assertTrue([line for line in enables if "kvb-schedules.path kvb-schedules.timer" in line])
-
-    def test_the_runner_unit_passes_the_schedules_script(self):
-        unit = (REPO_ROOT / "orchestrator" / "systemd" / "kvb-orchestrator-runner.service").read_text(encoding="utf-8")
-        self.assertIn("--schedules %h/.claude/skills/kvb-org-organize/scripts/schedules.py", unit)
-
-
 def timer(*rest: str) -> dict:
     return {"kind": "schedule", "argv": ["timer", "backup.timer", *rest]}
 
@@ -476,7 +457,7 @@ class TestRunnerSchedule(HubCase):
 
     def run_schedule_runner(self, flags: list[str]) -> None:
         trust = ["--approvers", str(self.approvers), "--replay", str(self.replay / "runner.json"), "--state", str(self.state)]
-        command = [sys.executable, str(RUNNER), "--port", str(self.port), "--interval", "0.1", *trust, *flags, "--once"]
+        command = [sys.executable, str(RUNNER_ONCE), str(self.masking), "--port", str(self.port), "--interval", "0.1", *trust, *flags, "--once"]
         done = subprocess.run(command, capture_output=True, text=True, timeout=60, check=False, env={**os.environ, "HOME": str(self.home)})
         self.assertEqual(done.returncode, 0, done.stderr)
 
@@ -522,21 +503,12 @@ class TestRoute(unittest.TestCase):
     def test_stream_schedules_opens_the_controls_screen_on_its_tab_and_back(self):
         probe = (
             "const Nav = require(process.argv[1]);"
-            "console.log(JSON.stringify([Nav.route('#stream/schedules', 0), Nav.hashOf('rules', 'schedules'), Nav.hashOf('rules', null)]));"
+            "console.log(JSON.stringify([Nav.route('#stream/schedules', 0), Nav.route('#rules/schedules', 0), Nav.hashOf('rules', 'schedules'), Nav.hashOf('rules', null)]));"
         )
         done = subprocess.run(["node", "-e", probe, str(TEMPLATES / "nav.js")], capture_output=True, text=True, timeout=30, check=True)
-        self.assertEqual(json.loads(done.stdout), [{"screen": "rules", "view": "schedules", "redirect": None}, "#stream/schedules", "#stream/rules"])
-
-    def test_the_controls_tabs_hold_schedules_and_the_home_panel_is_registered(self):
-        firewall = (TEMPLATES / "page-firewall.js").read_text(encoding="utf-8")
-        self.assertIn('["schedules", "Schedules", "bi-clock"]', firewall)
-        self.assertIn('Panels.panel("stream/schedules",', (TEMPLATES / "page-home.js").read_text(encoding="utf-8"))
-        page = (TEMPLATES / "page-schedules.js").read_text(encoding="utf-8")
-        for marker in ('"data-panel": "stream/schedules"', '"data-source-chip": id', '["Source", "Name", "Schedule", "Next", "Last", "On"]', 'kind: "schedule"'):
-            with self.subTest(marker=marker):
-                self.assertIn(marker, page)
-        index = (TEMPLATES / "index.html.j2").read_text(encoding="utf-8")
-        self.assertLess(index.index('"page-schedules.js"'), index.index('"page-home.js"'))
+        self.assertEqual(json.loads(done.stdout), [
+            {"screen": "rules", "view": "schedules", "redirect": "#rules/schedules"}, {"screen": "rules", "view": "schedules", "redirect": None}, "#rules/schedules", "#rules",
+        ])
 
 
 if __name__ == "__main__":

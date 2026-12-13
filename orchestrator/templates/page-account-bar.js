@@ -20,14 +20,14 @@
    * @returns the Used | Remaining switch of the Accounts head; the hub settings keep the pick, the colour stays.
    */
   function usageShowSwitch() {
-    const pick = (show, label, hint) => h("button", {type: "button", "data-usage-show": show, "aria-pressed": String(settings.accounts.show === show), title: hint, on: {click: async () => {
+    const pick = (show, label, glyph, hint) => h("button", {type: "button", class: "icon-only", "data-usage-show": show, "aria-pressed": String(settings.accounts.show === show), "aria-label": label, "data-tip": hint, on: {click: async () => {
       if (settings.accounts.show !== show && (await saveSettings({...settings, accounts: {...settings.accounts, show}}))) {
         drawAccounts();
       }
-    }}}, label);
+    }}}, icon(glyph));
     const root = h("div", {class: "segmented acc-show", role: "group", "aria-label": "Show used or remaining"},
-      pick("used", "Used", "Used: each bar names the share and the tokens used since the reset"),
-      pick("remaining", "Remaining", "Remaining: each bar names the share and the tokens left until the reset"));
+      pick("used", "Used", "bi-pie-chart", "Used: each bar names the share and the tokens used since the reset"),
+      pick("remaining", "Remaining", "bi-hourglass-split", "Remaining: each bar names the share and the tokens left until the reset"));
     accountsView.show = root;
     return root;
   }
@@ -73,7 +73,7 @@
 
   function accountChipBoot() {
     const chip = h("button", {type: "button", class: "acc-chip", id: "account-chip", hidden: true, title: "Active account", on: {click: openAccounts}});
-    document.querySelector("header.top .tools").prepend(chip);
+    document.getElementById("rates").before(chip);
     accountsView.chip = chip;
   }
 
@@ -94,7 +94,7 @@
     chip.setAttribute("data-pace", UsageBar.paceName(d));
     chip.title = `${row.account.email}: ${text}; opens Resources at the Accounts panel`;
     chip.setAttribute("aria-label", `Active account ${row.account.email}, ${text}`);
-    chip.replaceChildren(h("span", {class: "acc-chip-icon", title: "Active account"}, icon("bi-person-badge")), h("span", {class: "acc-chip-name"}, row.account.email.split("@")[0]),
+    chip.replaceChildren(h("span", {class: "acc-chip-icon"}, icon("bi-person-badge")),
       h("span", {class: "acc-chip-share"}, `${Math.round(row.bar.share)} %`));
   }
 

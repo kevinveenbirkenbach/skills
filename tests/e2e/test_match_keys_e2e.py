@@ -1,11 +1,10 @@
-"""Requirement 106 in Chromium: the arrows scroll and switch the front card's files, Tab closes one, Shift+D only on the release card."""
-
 from __future__ import annotations
 
 import json
 import os
 import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -14,10 +13,10 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 
 import test_match_release_card_e2e as released
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-106-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-106-shots")))
 KEYS = """(async () => {@HELPERS@@CARD@@STEPS@
   const press = (name, shift) => document.body.dispatchEvent(new KeyboardEvent("keydown", {key: name, shiftKey: shift, bubbles: true, cancelable: true}));
-  const tally = () => text(document.querySelector("#main .match-tally"));
+  const tally = () => text(document.querySelector("#page-tools .match-tally"));
   const only = async (index) => {
     all(".match-file", card()).forEach((file, at) => {
       file.open = at === index;

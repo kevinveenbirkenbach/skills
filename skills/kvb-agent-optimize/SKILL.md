@@ -1,8 +1,8 @@
 ---
 name: kvb-agent-optimize
 description: >
-  Make a repository easy for agents: a code graph index (codebase-memory-mcp)
-  and lean agent instructions; kvb-optimize runs it.
+  Make a repository agent-friendly: a code graph index (codebase-memory-mcp),
+  lean agent instructions; kvb-optimize runs it.
 ---
 
 An agent that queries a graph reads a fraction of what an agent exploring

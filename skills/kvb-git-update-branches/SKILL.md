@@ -14,9 +14,12 @@ Pull requests, branches or both, as the operator said; ask when it is open.
 `git fetch --all --prune`, then list the open branches with lag and owner:
 
 ```bash
-gh pr list --state open --json number,headRefName,author,isCrossRepository > <tmp>/prs.json
-branches.py --repo <repo> --remote origin --base main --email "<git user.email>" --login "<gh login>" --prs <tmp>/prs.json
+gh pr list --state open --json number,headRefName,author,isCrossRepository > <logs>/prs.json
+branches.py --repo <repo> --remote origin --base main --email "<git user.email>" --login "<gh login>" --prs <logs>/prs.json
 ```
+
+`<logs>`: what `${CLAUDE_SKILL_DIR}/../kvb-org-organize/scripts/councilroot.py logs`
+prints, this agent's log folder.
 
 `${CLAUDE_SKILL_DIR}/scripts/branches.py` drops branches already merged into
 the base and marks `mine`: a pull request by the operator's login, or a
@@ -44,7 +47,8 @@ request, owner and lag, nothing preselected. Only the picks are updated.
 ## Step 4: hand over the pushes
 
 Every updated branch's push and every `gh pr update-branch` goes to the
-`kvb-org-operator` skill as an operator command.
+`kvb-org-operator` skill as an operator command. An updated pull request
+merges into the default branch only through `kvb-git-pr-merge`.
 
 ## Output
 

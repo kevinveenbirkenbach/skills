@@ -73,55 +73,56 @@ flowchart TD
 
 ### Boolean answers
 
-- [ ] A boolean ask card in Match has no numbered form; Accept sends allow,
+- [x] A boolean ask card in Match has no numbered form; Accept sends allow,
       Reject sends deny, with its feedback text when one is typed.
-- [ ] A Stream ask shows grant and decline and no numbered form; three
+- [x] A Stream ask shows grant and decline and no numbered form; three
       selected asks are granted at once through the 020 bulk path.
-- [ ] Decline with a comment delivers it to the agent; without one, a plain
+- [x] Decline with a comment delivers it to the agent; without one, a plain
       deny.
-- [ ] A Yes/No choice renders as boolean; a choice with "Commit B11" and
+- [x] A Yes/No choice renders as boolean; a choice with "Commit B11" and
       "Don't commit" and a multi-select choice keep the form with Other.
 
 ### Real choices
 
-- [ ] An open fixture decision row with four named options shows in the
+- [x] An open fixture decision row with four named options shows in the
       Stream with its numbered form and Other answer; picking one there
       settles it in Match and Waits on Operator too.
 
 ### Answered and running
 
-- [ ] A granted ask stays in the Stream with a "granted" pill, a declined
-      one with "declined" and its comment, an answered choice with its pick.
-- [ ] While the hub runner executes an operator row, its Stream entry shows
+- [x] A granted ask stays in the Stream with a "granted" pill, a declined
+      one with "declined" and its comment, an answered choice with its pick
+      (operator pick 2026-12-09).
+- [x] While the hub runner executes an operator row, its Stream entry shows
       the live output box, and its lines grow with each state poll, as in
       Waits on Operator.
 
 ### Same answers
 
-- [ ] The signed records for allow, deny and deny with text equal today's
+- [x] The signed records for allow, deny and deny with text equal today's
       (fixture comparison).
 
 ### Nothing hides
 
-- [ ] For a fixture register of open operator rows (free, one with a
+- [x] For a fixture register of open operator rows (free, one with a
       queued hub job, one with a running job, one without an absolute
       directory, one decision row), the set of row ids in Match, Tasks
       list, Waits on Operator and the Stream each equals the set
       `operator.py list --json` prints.
-- [ ] The rows with a job or without an absolute directory render greyed
+- [x] The rows with a job or without an absolute directory render greyed
       (`data-blocked`), Accept and Reject disabled, and their tooltip names
       the reason; keyboard and swipe refuse them with the same reason.
-- [ ] The queued row's reason names its minutes in the queue and the job
+- [x] The queued row's reason names its minutes in the queue and the job
       the runner runs meanwhile.
-- [ ] The Match badge counts only cards that can act.
+- [x] The Match badge counts only cards that can act.
 
 ### Tests
 
-- [ ] Unit: the boolean classifier (asks, Yes/No, named options,
+- [x] Unit: the boolean classifier (asks, Yes/No, named options,
       multi-select); the blocked reason of a queued, a running and a free
       row.
-- [ ] Integration: allow, deny and deny with text through the API give
+- [x] Integration: allow, deny and deny with text through the API give
       today's signed records; a Stream pick settles the decision row; the
       row sets of the nothing-hides fixture per area.
-- [ ] E2E: Match and Stream at 1920, 1366 and 390, including the greyed
+- [x] E2E: Match and Stream at 1920, 1366 and 390, including the greyed
       cards and their tooltips; screenshots.

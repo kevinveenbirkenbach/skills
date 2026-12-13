@@ -1,0 +1,481 @@
+{# Jinja drops each file's last newline and trim_blocks the one after the tag: the blank lines keep consecutive modules on separate lines #}
+{% include "session.js" %}
+{% include "ambience.js" %}
+
+{% include "islands.js" %}
+
+{% include "voice.js" %}
+
+{% include "attachments.js" %}
+
+{% include "radioset.js" %}
+
+{% include "morse.js" %}
+
+{% include "receipts.js" %}
+
+{% include "mentions.js" %}
+
+{% include "field-marks.js" %}
+
+{% include "bubbles.js" %}
+
+{% include "diffs.js" %}
+{% include "diffmodes.js" %}
+
+const FOLD_REASONS = {% include "fold-reasons.json" %};
+{% include "foldreasons.js" %}
+
+{% include "controlsoverview.js" %}
+{% include "datagrid.js" %}
+{% include "datalinks.js" %}
+
+{% include "filemode.js" %}
+{% include "releasestates.js" %}
+{% include "needsyou.js" %}
+{% include "matchhold.js" %}
+{% include "clistamp.js" %}
+{% include "agentlife.js" %}
+{% include "expiry.js" %}
+{% include "idledeck.js" %}
+{% include "livelog.js" %}
+{% include "leaks.js" %}
+{% include "deckdots.js" %}
+{% include "scriptpick.js" %}
+{% include "linekinds.js" %}
+
+{% include "view-store.js" %}
+
+{% include "legend-chips.js" %}
+
+{% include "funnel.js" %}
+{% include "pagebar.js" %}
+{% include "hiddeneye.js" %}
+{% include "cardtint.js" %}
+{% include "fulltext.js" %}
+{% include "cmdchip.js" %}
+
+{% include "resources.js" %}
+{% include "stripfields.js" %}
+
+{% include "usagebar.js" %}
+
+{% include "usagechart.js" %}
+
+{% include "accountstate.js" %}
+
+{% include "accountcalendar.js" %}
+
+{% include "nav.js" %}
+{% include "scorering.js" %}
+
+{% include "shortcuts.js" %}
+{% include "keymap.js" %}
+
+{% include "panels.js" %}
+
+{% include "glossary.js" %}
+
+{% include "settings-files.js" %}
+
+{% include "answers.js" %}
+
+{% include "rejectsheet.js" %}
+
+{% include "ancestry.js" %}
+
+{% include "popup.js" %}
+
+{% include "grow.js" %}
+
+{% include "faces.js" %}
+
+{% include "avatarbadge.js" %}
+
+{% include "humanagents.js" %}
+
+{% include "agentmode.js" %}
+{% include "avatarrings.js" %}
+
+{% include "connections.js" %}
+{% include "principals.js" %}
+
+{% include "plan.js" %}
+{% include "flowtime.js" %}
+
+{% include "kanban-marks.js" %}
+
+{% include "dial.js" %}
+
+{% include "limits.js" %}
+
+{% include "machine.js" %}
+
+{% include "ansi.js" %}
+
+{% include "matchclock.js" %}
+
+{% include "branchlights.js" %}
+
+{% include "artlists.js" %}
+
+{% include "repolinks.js" %}
+
+{% include "artfilter.js" %}
+
+{% include "flowlayout.js" %}
+
+{% include "prune.js" %}
+
+{% include "queuetab.js" %}
+{% include "queueclock.js" %}
+{% include "queuecontrols.js" %}
+
+{% include "kanban.js" %}
+
+{% include "waits.js" %}
+
+{% include "github.js" %}
+
+{% include "taskquery.js" %}
+
+{% include "githubmatch.js" %}
+
+{% include "githubactions.js" %}
+
+{% include "openproject.js" %}
+
+{% include "boardsources.js" %}
+
+{% include "sourceedit.js" %}
+
+{% include "boardviews.js" %}
+
+{% include "agentorder.js" %}
+
+{% include "organigram.js" %}
+
+{% include "rank.js" %}
+
+{% include "prlinks.js" %}
+
+{% include "signitems.js" %}
+
+{% include "agentstart.js" %}
+
+{% include "space-view.js" %}
+
+{% include "space-scene.js" %}
+
+{% include "space-paint.js" %}
+
+{% include "space-pick.js" %}
+
+{% include "space.js" %}
+
+const HARBOUR_SPRITES = {% include "harbour/scene/sprites.json" %};
+{% include "harbour/registry.js" %}
+
+{% include "harbour/scene/model.js" %}
+
+{% include "harbour/scene/quay.js" %}
+
+{% include "harbour/scene/layout.js" %}
+
+{% include "harbour/view/camera.js" %}
+
+{% include "harbour/view/tint.js" %}
+
+{% include "harbour/view/atlas.js" %}
+
+{% include "harbour/view/weather.js" %}
+
+{% include "harbour/sound/cues.js" %}
+
+{% include "harbour/sound/synth.js" %}
+
+{% include "harbour/view/portrait.js" %}
+
+{% include "harbour/view/render.js" %}
+
+{% include "harbour/ui/filters.js" %}
+
+{% include "harbour/ui/overlay.js" %}
+
+{% include "harbour/ui/input.js" %}
+
+{% include "harbour/steer/plan.js" %}
+
+{% include "harbour/motion/pace.js" %}
+
+{% include "harbour/motion/feed.js" %}
+
+{% include "harbour/motion/ship.js" %}
+
+{% include "harbour/motion/carriers.js" %}
+
+{% include "harbour/motion/engine.js" %}
+
+{% include "harbour/motion/brush.js" %}
+
+{% include "harbour/scene/captions.js" %}
+
+{% include "harbour/tour/legend.js" %}
+
+{% include "harbour/tour/day.js" %}
+
+{% include "harbour/tour/plan.js" %}
+
+{% include "harbour/rest/bench.js" %}
+
+(async () => {
+  "use strict";
+{% include "page-constants.js" %}
+
+  await Islands.ready();
+{% include "page-state.js" %}
+
+{% include "page-reveal.js" %}
+
+{% include "page-dom.js" %}
+{% include "page-face.js" %}
+{% include "page-badge.js" %}
+{% include "page-ring.js" %}
+{% include "page-dialog.js" %}
+
+{% include "page-api.js" %}
+
+{% include "page-passkey.js" %}
+
+{% include "page-board.js" %}
+{% include "page-tabflyout.js" %}
+{% include "page-leafpager.js" %}
+
+{% include "page-screens.js" %}
+
+{% include "page-inbox.js" %}
+
+{% include "page-grant.js" %}
+
+{% include "page-console.js" %}
+
+{% include "page-deny.js" %}
+
+{% include "page-reject.js" %}
+
+{% include "page-rule-request.js" %}
+
+{% include "page-review.js" %}
+
+{% include "matchseen.js" %}
+
+{% include "page-diff.js" %}
+{% include "page-opened.js" %}
+
+{% include "page-filemode.js" %}
+
+{% include "page-codebox.js" %}
+
+{% include "page-filters.js" %}
+
+{% include "page-stream.js" %}
+
+{% include "page-graph-layout.js" %}
+
+{% include "page-graph-charts.js" %}
+
+{% include "page-space-steer.js" %}
+
+{% include "page-spawn.js" %}
+
+{% include "page-hierarchy.js" %}
+
+{% include "page-agent-order.js" %}
+
+{% include "page-graph3d.js" %}
+
+{% include "page-artifacts.js" %}
+
+{% include "page-tree.js" %}
+
+{% include "page-artfilter.js" %}
+
+{% include "page-flow.js" %}
+
+{% include "page-flowgraph.js" %}
+
+{% include "page-cleanup.js" %}
+{% include "page-master.js" %}
+
+{% include "page-ancestry.js" %}
+
+{% include "page-offices.js" %}
+
+{% include "page-tasks.js" %}
+
+{% include "page-tasks-filter.js" %}
+
+{% include "page-tasks-prio.js" %}
+
+{% include "page-joblog.js" %}
+
+{% include "page-tasks-gantt.js" %}
+{% include "page-flowchart.js" %}
+
+{% include "page-kanban.js" %}
+
+{% include "page-waits.js" %}
+
+{% include "page-tasks-views.js" %}
+
+{% include "page-openproject.js" %}
+
+{% include "page-sources.js" %}
+
+{% include "page-prune.js" %}
+
+{% include "page-running.js" %}
+
+{% include "page-needsyou.js" %}
+{% include "page-clistamp.js" %}
+{% include "page-agentlife.js" %}
+{% include "page-expiry.js" %}
+
+{% include "page-livelog.js" %}
+
+{% include "page-tint.js" %}
+
+{% include "page-match.js" %}
+{% include "page-seen.js" %}
+{% include "page-deckstrip.js" %}
+{% include "page-released.js" %}
+
+{% include "page-prdiffs.js" %}
+
+{% include "page-choices.js" %}
+
+{% include "page-time.js" %}
+
+{% include "page-pulses.js" %}
+
+{% include "page-music.js" %}
+
+{% include "page-sky.js" %}
+
+{% include "page-radio.js" %}
+
+{% include "page-radioview.js" %}
+{% include "page-notify.js" %}
+{% include "page-agentset.js" %}
+
+{% include "page-radiolog.js" %}
+{% include "page-radiotab.js" %}
+
+{% include "page-composer.js" %}
+
+{% include "page-dial.js" %}
+{% include "page-reviewmodels.js" %}
+{% include "page-settings.js" %}
+
+{% include "page-speech.js" %}
+
+{% include "page-morse.js" %}
+
+{% include "page-gibberlink.js" %}
+
+{% include "page-attach.js" %}
+
+{% include "page-mic.js" %}
+
+{% include "page-slash.js" %}
+
+{% include "page-cloud.js" %}
+
+{% include "page-mention.js" %}
+
+{% include "page-field-marks.js" %}
+
+{% include "page-bubbles.js" %}
+
+{% include "page-alerts.js" %}
+
+{% include "page-resources.js" %}
+
+{% include "page-limits.js" %}
+{% include "page-limits-leaf.js" %}
+
+{% include "page-machine.js" %}
+{% include "page-machine-controls.js" %}
+
+{% include "page-accounts.js" %}
+{% include "page-account-cells.js" %}
+{% include "page-account-calendar.js" %}
+{% include "page-usage.js" %}
+{% include "page-github.js" %}
+{% include "page-account-bar.js" %}
+{% include "page-schedules.js" %}
+{% include "queue/page.js" %}
+{% include "queue/priority.js" %}
+{% include "queue/asks.js" %}
+{% include "queue/card.js" %}
+{% include "queue/sheet.js" %}
+{% include "queue/row.js" %}
+{% include "queue/modes.js" %}
+{% include "queue/settings.js" %}
+{% include "queue/controls.js" %}
+{% include "page-containers.js" %}
+
+{% include "page-rates.js" %}
+{% include "page-metric.js" %}
+{% include "page-frame.js" %}
+
+{% include "page-home.js" %}
+
+{% include "page-funnel.js" %}
+
+{% include "page-allow-scope.js" %}
+
+{% include "page-rules.js" %}
+
+{% include "page-allow.js" %}
+
+{% include "page-firewall.js" %}
+{% include "page-audit.js" %}
+{% include "page-data.js" %}
+{% include "page-leaks.js" %}
+{% include "page-harbour.js" %}
+{% include "harbour/steer/page.js" %}
+{% include "harbour/motion/page.js" %}
+{% include "harbour/art/page.js" %}
+{% include "harbour/tour/page.js" %}
+{% include "harbour/rest/page.js" %}
+{% include "page-models.js" %}
+{% include "page-routing.js" %}
+{% include "page-diffmodes.js" %}
+
+{% include "page-keyboard.js" %}
+{% include "page-keys.js" %}
+
+{% include "page-popup.js" %}
+
+{% include "page-agent.js" %}
+
+{% include "page-humans.js" %}
+
+{% include "page-connections.js" %}
+{% include "page-agentlogin.js" %}
+{% include "page-agentstart.js" %}
+{% include "page-principals.js" %}
+{% include "externalsheet.js" %}
+
+{% include "page-palette.js" %}
+
+{% include "page-context.js" %}
+
+{% include "page-load.js" %}
+
+{% include "page-timers.js" %}
+
+{% include "page-boot.js" %}
+
+})();

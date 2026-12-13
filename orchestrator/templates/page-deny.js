@@ -10,7 +10,7 @@
    * @param {string} to the agent a direct channel tells; a class to all keeps the item's requester.
    */
   async function denyNow(item, channel, reason, to) {
-    const denied = await submit([{...entryOf(item, "reject", ""), channel, reason, to: DIRECT_DENY.has(channel) ? to : item.to}], `Denial (${CLASSES[channel]}): ${short(item.title)}`);
+    const denied = await submit([{...entryOf(item, "reject", ""), channel, reason, to: DIRECT_DENY.has(channel) ? to : item.to}], `Denial (${CLASSES[channel]}): ${short(item.title)}`, undefined, viewOf([item]));
     if (denied && lineNotes(keyOf(item))) {
       setLineMarks(keyOf(item), []);
     }

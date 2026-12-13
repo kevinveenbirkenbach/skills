@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -18,23 +19,24 @@ import test_resources_view_e2e as res
 import test_workbench_w4_e2e as w4
 from hub_case import HubCase
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-home-tile-open-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-home-tile-open-shots")))
 GONE = "task:work/none-such"
-PANELS = ["agents/orbit", "tasks/3d", "tasks/operator", "agents/order", "radio-log", "stream", "artifacts/tree"]
+PANELS = ["agents/orbit", "tasks/3d", "tasks/operator", "agents/order", "radio-log", "stream", "artifacts/tree", "resources/machine"]
 LANDINGS = {
     "panel:agents/orbit": ("#agents/orbit", "tab-agents"),
     "panel:tasks/3d": ("#tasks/3d", "tab-tasks"),
     "panel:tasks/operator": ("#tasks/operator", "tab-inbox"),
     "panel:agents/order": ("#agents/hierarchy", "tab-agents"),
-    "panel:radio-log": ("#stream", "tab-stream"),
+    "panel:radio-log": ("#radio", "tab-radio"),
     "panel:stream": ("#stream", "tab-stream"),
     "panel:artifacts/tree": ("#artifacts/tree", "tab-artifacts"),
+    "panel:resources/machine": ("#resources/machine", "tab-resources"),
     "task": ("#tasks/list", "tab-tasks"),
     "message": ("#stream", "tab-stream"),
     "artifact": ("#artifacts/orbit", "tab-artifacts"),
     "agent": ("#agents/orbit", "tab-agents"),
     "ancestry": ("#artifacts/tree", "tab-artifacts"),
-    "metric": ("#resources", "tab-resources"),
+    "metric": ("#resources/overview", "tab-resources"),
 }
 KIT = """
   const lineIds = (root) => (root ? [...new Set(all("path.res-line", root).map((path) => path.dataset.id))] : []);
@@ -48,9 +50,6 @@ KIT = """
     if (sheet) {
       sheet.click();
     }
-    if (!document.getElementById("radio-spot").hidden) {
-      document.getElementById("radio-open").click();
-    }
     await sleep(100);
   };
   const landed = async (key) => {
@@ -61,11 +60,13 @@ KIT = """
     await screenShown(8000);
     let found = null;
     if (kind === "panel") {
-      found = await until(() => (id === "radio-log" ? document.querySelector('#radio-spot:not([hidden]) [data-panel="radio-log"]') : document.querySelector(`#main [data-panel="${id}"]`)), 8000);
+      found = await until(() => document.querySelector(`#main [data-panel="${id}"]`), 8000);
     } else if (kind === "task") {
       found = await until(() => all('#sheet:not([hidden]) [role="dialog"]').find((node) => node.getAttribute("aria-label") === raw), 8000);
     } else if (kind === "ancestry") {
-      found = await until(() => itemOf("#main details[open] [data-item]", `ancestry:${raw}`), 8000);
+      const repo = `repo:${raw}`;
+      const ref = Panels.token(repo) === null ? `repo#${Panels.digest(repo)}` : repo;
+      found = await until(() => itemOf("#main details.card.repo[open][data-item]", `artifact:${ref}`), 8000);
     } else if (kind === "metric") {
       found = await until(() => lineIds(document.querySelector('#main [data-panel="resources-hardware"]')).join() === "@CPU@", 15000);
     } else {
@@ -78,6 +79,10 @@ KIT = """
       inView: box ? box.bottom > 0 && box.top < innerHeight : null, focused: document.activeElement ? document.activeElement.id || null : null,
       chips: kind === "metric" ? all('#main [data-panel="resources-hardware"] .legend-chip[aria-pressed="true"]').map((chip) => chip.dataset.chip) : null,
       picked: kind === "artifact" ? all("#main .picked[data-pick]").map((node) => node.dataset.pick) : null,
+      repos: kind === "ancestry" ? {
+        kind: all('#page-tools .art-kinds button[aria-pressed="true"]').map((node) => node.dataset.kind),
+        rows: found instanceof Element ? found.querySelectorAll(".branch-row[data-item]").length : 0,
+      } : null,
     };
   };
 """
@@ -88,7 +93,7 @@ SEED = """(async () => {@HELPERS@@HOME@@KIT@
   const message = await until(() => document.querySelector('#main [data-item^="message:"]'), 8000);
   await go("artifacts/tree");
   const branch = await until(() => document.querySelector('#main .branch-row[data-item^="artifact:"]'), 8000);
-  const ancestry = document.querySelector('#main [data-item^="ancestry:"]');
+  const repo = (await (await fetch("/api/tree", {cache: "no-store"})).json()).repos.find((entry) => entry.branches.length);
   const token = (node, attr) => Panels.token(node.getAttribute(attr).slice(node.getAttribute(attr).indexOf(":") + 1));
   const narrow = innerWidth > 640 ? 1 : 4;
   const pins = [
@@ -97,7 +102,7 @@ SEED = """(async () => {@HELPERS@@HOME@@KIT@
     {kind: "message", id: token(message, "data-item"), w: 4, h: 3},
     {kind: "artifact", id: token(branch, "data-item"), w: narrow, h: 3},
     {kind: "agent", id: Panels.token(agent.dataset.pick), w: 4, h: 3},
-    {kind: "ancestry", id: token(ancestry, "data-item"), w: 4, h: 3},
+    {kind: "ancestry", id: Panels.token(repo.path), w: 4, h: 3},
     {kind: "metric", id: `hardware/${Panels.digest("@CPU@")}`, w: 4, h: 3, view: {chart: "hardware", tokens: "interval", shown: ["@CPU@"]}},
     {kind: "task", id: "@GONE@".slice(5), w: 4, h: 3},
   ];
@@ -163,6 +168,29 @@ CLICKS = """(async () => {@HELPERS@@HOME@@KIT@
 })()"""
 LANDED = """(async () => {@HELPERS@@HOME@@KIT@
   return landed("@KEY@");
+})()"""
+EVERY = """(async () => {@HELPERS@@HOME@
+  const results = [];
+  for (const entry of Panels.registered().filter((one) => one.kind === Panels.PANEL)) {
+    const key = `${Panels.PANEL}:${entry.id}`;
+    await ViewStore.update("home.pins", () => [{kind: Panels.PANEL, id: entry.id, w: 6, h: 4}]);
+    await go("home");
+    const open = await until(() => tile(key) && tile(key).querySelector(".home-open:not([hidden])"), 8000);
+    if (!open) {
+      results.push({id: entry.id, origin: entry.origin, href: null, hash: null, shown: false});
+      continue;
+    }
+    const href = open.getAttribute("href");
+    open.click();
+    const found = await until(() => document.querySelector(`#main [data-panel="${entry.id}"], #page-tools [data-panel="${entry.id}"]`), 8000);
+    const shown = Boolean(found) && Boolean(await until(() => found.checkVisibility(), 3000));
+    const opened = found ? found.closest("#page-tools details[open]") : null;
+    if (opened) {
+      opened.open = false;
+    }
+    results.push({id: entry.id, origin: entry.origin, href, hash: location.hash, shown});
+  }
+  return {results};
 })()"""
 
 
@@ -231,17 +259,17 @@ class TestHomeTileOpen(HubCase):
                 if head["key"] == GONE:
                     self.assertTrue(head["gone"], head)
                     self.assertIsNone(head["open"], head)
-                    self.assertEqual(head["order"], ["home-grip", "home-title", "home-unpin"], head)
+                    self.assertEqual(head["order"], ["home-grip", "home-unpin"], head)
                     continue
                 self.assertFalse(head["gone"], head)
-                self.assertEqual(head["order"], ["home-grip", "home-title", *(["funnel"] if head["legend"] else []), "home-open", "home-unpin"], head)
+                self.assertEqual(head["order"], ["home-grip", *(["funnel"] if head["legend"] else []), "home-open", "home-unpin"], head)
                 found = head["open"]
                 self.assertEqual((found["tag"], found["label"], found["focused"], found["tabIndex"], found["glyph"]), ("A", "Open", True, 0, "#bi-arrows-angle-expand"), found)
                 self.assertTrue(found["title"].startswith("Open: show ") and found["title"].endswith(" in full view"), found)
                 self.assertEqual(found["size"], found["unpin"], found)
                 hash_, _ = landing(head["key"])
                 if head["key"].startswith("panel:"):
-                    self.assertEqual(found["href"], {"panel:agents/order": "#agents/hierarchy?open=panel:agents/order", "panel:radio-log": "#stream/radio"}.get(head["key"], f"#{head['key'][6:]}"), found)
+                    self.assertEqual(found["href"], {"panel:agents/order": "#agents/hierarchy?open=panel:agents/order", "panel:radio-log": "#radio"}.get(head["key"], f"#{head['key'][6:]}"), found)
                 else:
                     self.assertEqual(found["href"], f"{hash_}?open={head['key']}", found)
                 links[head["key"]] = found["href"]
@@ -249,7 +277,6 @@ class TestHomeTileOpen(HubCase):
         self.assertEqual(len(narrow), 1, heads)
         if width != 390:
             self.assertEqual(narrow[0]["w"], 1, narrow)
-            self.assertTrue(narrow[0]["ellipsis"][2], narrow)
         return links
 
     def check_landed(self, found: dict, where: str) -> None:
@@ -259,6 +286,8 @@ class TestHomeTileOpen(HubCase):
             kind = found["key"].split(":", 1)[0]
             if kind == "ancestry":
                 self.assertTrue(found["inView"], found)
+                self.assertEqual(found["repos"]["kind"], ["repos"], found)
+                self.assertGreater(found["repos"]["rows"], 0, found)
             if found["key"] == "panel:agents/order":
                 self.assertEqual(found["focused"], "agent-order-title", found)
             if kind == "metric":
@@ -292,10 +321,32 @@ class TestHomeTileOpen(HubCase):
         for found in tabs["results"]:
             self.check_landed(found, f"{browser} new tab")
 
+    def run_registry(self, driver: str, binary: str) -> None:
+        width, height = base.WIDTHS[0]
+        steps = [
+            {"width": width, "height": height, "url": f"{self.base}?every-clear#stream", "wait": 600, "probe": bm.CLEAR, "shot": None},
+            {"width": width, "height": height, "url": f"{self.base}?every#home", "wait": 1500, "probe": probe(EVERY), "shot": None},
+        ]
+        done = self.drive(steps, None, driver, binary, init=w4.GUARD)
+        OUT.mkdir(parents=True, exist_ok=True)
+        (OUT / f"{Path(driver).stem}-registry.json").write_text(json.dumps(done, indent=1), encoding="utf-8")
+        self.assertEqual([error for error in done["errors"] if "/favicon.ico" not in error], [])
+        self.assertNotIn("error", done["results"][1], done["results"][1])
+        found = done["results"][1]["results"]
+        self.assertLessEqual({"stream/queue", "radio-device"}, {entry["id"] for entry in found})
+        for entry in found:
+            with self.subTest(widget=entry["id"]):
+                self.assertEqual((entry["href"], entry["hash"], entry["shown"]), (entry["origin"], entry["origin"].split("?")[0], True), entry)
+
+    def test_chromium_maximize_of_every_registered_panel_lands_on_its_declared_origin(self):
+        self.run_registry("cdp.mjs", os.environ.get("CHROMIUM", "chromium"))
+
+    def test_firefox_maximize_of_every_registered_panel_lands_on_its_declared_origin(self):
+        self.run_registry("bidi.mjs", os.environ.get("FIREFOX", "firefox"))
+
     def test_chromium_opens_every_tile_kind_in_its_full_view_by_click_and_by_link_at_three_widths(self):
         self.run_browser("chromium", "cdp.mjs", os.environ.get("CHROMIUM", "chromium"))
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_opens_every_tile_kind_in_its_full_view_by_click_and_by_link_at_three_widths(self):
         self.run_browser("firefox", "bidi.mjs", os.environ.get("FIREFOX", "firefox"))
 

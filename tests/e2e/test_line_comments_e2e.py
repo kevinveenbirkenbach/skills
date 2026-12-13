@@ -85,10 +85,15 @@ OVERLAY = """(async () => {@HELPERS@@UNLABELLED@@CAPTURE@
   }
   const above = field.closest("tr").previousElementSibling;
   const inline = {after: Boolean(above) && above.matches("tr[data-line]:not(.match-mark)") && above.dataset.line === target.dataset.line && Boolean(above.closest(".review-file[data-path='src/app.py']")), unlabelled: unlabelled(field.closest("tr"))};
+  field.closest("tr").querySelector('.line-kinds button[data-kind="feedback"]').click();
   field.value = "overlay note";
   all("#sheet tr.match-comment button").find((button) => name(button) === "Save comment").click();
   await until(() => document.querySelector("#sheet tr.match-mark"), 4000);
   const marked = {rows: all("#sheet tr.marked").map((tr) => tr.dataset.line), notes: all("#sheet tr.match-mark").map(text), list: all("#sheet .review-notes li.line-mark").map(text), field: Boolean(document.querySelector("#sheet tr.match-comment")), open: !document.getElementById("sheet").hidden};
+  all("#sheet .review-file").forEach((file) => {
+    file.open = true;
+  });
+  await sleep(200);
   document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true}));
   await until(() => document.getElementById("sheet").hidden, 4000);
   const card = listed(row());
@@ -108,12 +113,19 @@ def review_page() -> str:
     return f'<!DOCTYPE html><html><body><section class="group" id="staged" data-files="2">{"".join(sections)}</section></body></html>'
 
 
+def review_diff() -> list[dict]:
+    """Returns:
+        The diff the review binds: the files of review_page() with the same five added lines each.
+    """
+    return [{"path": path, "status": "A", "mode": "100644", "additions": 5, "deletions": 0, "patch": "@@ -0,0 +1,5 @@\n" + "\n".join(f"+{path} line {line}" for line in range(1, 6)), "note": ""} for path in FILES]
+
+
 @unittest.skipUnless(shutil.which(os.environ.get("CHROMIUM", "chromium")), "no Chromium")
 class TestLineComments(base.OrchestratorE2ECase):
     def setUp(self):
         super().setUp()
         self.ask = self.create_ask({**ASK, "command": COMMAND, "timeout": 3600, "diff": DIFF})
-        arguments = {**self.arguments(TITLE, "", self.page("overlay.html", review_page())), "worktree": "/repo/.worktrees/feature/overlay", "branch": "feature/overlay", "agent": "Skills session"}
+        arguments = {**self.arguments(TITLE, "", self.page("overlay.html", review_page())), "worktree": "/repo/.worktrees/feature/overlay", "branch": "feature/overlay", "agent": "Skills session", "diff": review_diff()}
         result = self.tool("review_request", arguments)
         self.assertFalse(result["isError"], result)
         self.review = result["structuredContent"]["id"]
@@ -136,33 +148,32 @@ class TestLineComments(base.OrchestratorE2ECase):
         stream, overlay = data["results"]
         self.assertNotIn("error", stream, stream)
         self.assertEqual((stream["item"], stream["sheet"]), ("Comment", {"title": "Comment", "range": "a.txt:2", "unlabelled": []}))
-        self.assertEqual(stream["marked"], {"rows": ["2", "2"], "notes": ["stream note"], "list": ["a.txt:2stream note"], "open": False})
+        self.assertEqual(stream["marked"], {"rows": ["2", "2"], "notes": ["Blockerstream note"], "list": ["Blockera.txt:2stream note"], "open": False})
         self.assertEqual(stream["deny"], {"reason": "a.txt:2: stream note", "channel": "call", "to": "Skills"})
         denial = [["ask", "reject", "call", "a.txt:2: stream note"]]
         self.assertEqual(stream["posted"], [["/api/sign", None, denial], *([["/api/inbox/approve", None, denial]] if signs else [])])
         self.assertNotIn("error", overlay, overlay)
         self.assertEqual((overlay["item"], overlay["inline"]), (None, {"after": True, "unlabelled": []}))
-        self.assertEqual(overlay["marked"], {"rows": ["3"], "notes": ["overlay note"], "list": ["src/app.py:3overlay note"], "field": False, "open": True})
-        self.assertEqual(overlay["card"], ["src/app.py:3overlay note"])
+        self.assertEqual(overlay["marked"], {"rows": ["3"], "notes": ["Feedbackoverlay note"], "list": ["Feedbacksrc/app.py:3overlay note"], "field": False, "open": True})
+        self.assertEqual(overlay["card"], ["Feedbacksrc/app.py:3overlay note"])
         grant = [["review", "approve", "", ""]]
         notes = f"Granted: {TITLE}. Notes:\nsrc/app.py:3: overlay note"
         self.assertEqual(overlay["posted"], [["/api/sign", None, grant], ["/api/inbox/approve", None, grant], ["/api/messages/sign", notes, []], ["/api/messages", notes, []]] if signs else [["/api/sign", None, grant]])
         if not signs:
-            self.assertEqual((stream["kept"], overlay["kept"]), (["a.txt:2stream note"], ["src/app.py:3overlay note"]))
+            self.assertEqual((stream["kept"], overlay["kept"]), (["Blockera.txt:2stream note"], ["Feedbacksrc/app.py:3overlay note"]))
         self.assertFalse(stream["wide"] or overlay["wide"])
 
     def test_chromium_line_comments_reach_the_requester_in_the_deny_call_and_after_the_grant_as_one_post(self):
         with mock.patch.object(batches, "UNDO", 0.3):
             data = self.drive(self.steps("chromium", True), self.authenticator())
+            (base.OUT / "chromium-line-comments.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
             self.settle(lambda: self.status(self.review) == "approved" and any(ask["status"] == "denied" for ask in self.httpd.hub.asks.listed() if ask["command"] == COMMAND))
-        (base.OUT / "chromium-line-comments.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.check(data, True)
         asks = [(ask["status"], ask.get("channel", ""), ask.get("reason", "")) for ask in self.httpd.hub.asks.listed() if ask["command"] == COMMAND]
         self.assertEqual(asks, [("denied", "call", "a.txt:2: stream note")])
         radio = [" ".join(args) for script, args in self.scripts.calls if script == skill_scripts.RADIO]
         self.assertEqual(len([entry for entry in radio if entry.startswith("post --to ") and f"Granted: {TITLE}. Notes:" in entry and "src/app.py:3: overlay note" in entry]), 1, radio)
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_keeps_line_comments_when_the_deny_and_the_grant_go_unsigned(self):
         data = self.drive(self.steps("firefox", False), None, "bidi.mjs", os.environ.get("FIREFOX", "firefox"))
         (base.OUT / "firefox-line-comments.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

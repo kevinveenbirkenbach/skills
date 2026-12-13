@@ -1,9 +1,9 @@
 ---
 name: kvb-think-dialectic
 description: >
-  Thesis, independent skeptic antithesis and synthesis, iterated to ~99%
-  confidence. Trigger for any uncertain root cause, design or decision
-  costly to get wrong.
+  Thesis, independent skeptic antithesis, synthesis, iterated to ~99%
+  confidence. Trigger for any uncertain root cause, design or costly
+  decision.
 ---
 
 Reach the truth by dialectic, not by first guess. Do not stop at a plausible
@@ -31,7 +31,7 @@ asking; ask only when an operator-only fact blocks the conclusion.
    whatever make or CLI helpers the project exposes); CI logs and artifacts;
    tests; docs. Cite `file:line` and command output, never a bare assertion.
 2. **Antithesis.** Spawn independent skeptics (parallel subagents or a
-   workflow, on the default model as the `kvb-org-perform` skill requires)
+   workflow, on the default model as the `kvb-org-route` skill requires)
    whose only job is to REFUTE the thesis. Each re-inspects the
    sources itself and defaults to "refuted" on any concrete hole. Their
    number follows the stakes, since each skeptic costs a full agent run: one

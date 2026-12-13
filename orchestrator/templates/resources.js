@@ -15,6 +15,7 @@ const Resources = (() => {
   const share = (part, whole) => (finite(part) && finite(whole) && whole > 0 ? Math.round((1000 * part) / whole) / 10 : null);
   const listOf = (row, key) => (Array.isArray(row[key]) ? row[key].filter((item) => item && typeof item === "object") : []);
   const timed = (samples) => samples.filter((row) => row && finite(row.t));
+  const panel = () => (typeof MachinePanel === "object" ? MachinePanel : require("./machine.js"));
 
   function series(samples, pick) {
     const found = new Map();
@@ -45,6 +46,15 @@ const Resources = (() => {
   function hardware(samples) {
     const found = lines(samples);
     return [...found.disks, ...found.host, ...found.gpu];
+  }
+
+  /**
+   * @param samples - sampler rows.
+   * @returns the Machine gauges' chart lines, MachinePanel.lines() of the samples: clock, temperature and throughput,
+   * each on the percent axis as its share of the gauge's full scale.
+   */
+  function machine(samples) {
+    return panel().lines(samples);
   }
 
   function segments(points) {
@@ -370,7 +380,7 @@ const Resources = (() => {
     return {kind: list[at], index: at + 1, count: list.length};
   }
 
-  return {IDLE, SATURATED, CALM, BLOCKED, GAP, HOUR, COUNTS, ZONES, lines, hardware, segments, spans, waits, blocked, hung, queueRows, asleep, unknown, stack, accumulate, burnup, compact, lastMoment, nextMoment, accountUsage, shownPanel, stepPanel};
+  return {IDLE, SATURATED, CALM, BLOCKED, GAP, HOUR, COUNTS, ZONES, lines, hardware, machine, segments, spans, waits, blocked, hung, queueRows, asleep, unknown, stack, accumulate, burnup, compact, lastMoment, nextMoment, accountUsage, shownPanel, stepPanel};
 })();
 if (typeof module === "object" && module.exports) {
   module.exports = Resources;

@@ -4,14 +4,21 @@ import hashlib
 import hmac
 import time
 
+from .agentmode import reported
 from .choosing import EVERYONE, PICKED, answer_text, decision_status
 from .council import agent, read_claims
 from .diffs import (
+    branch_of,
     drop_sealed,
+    parent_of,
+    part_of,
+    rules_of,
+    salt_of,
     store_diff,
     store_files,
     store_sealed,
     valid_diff,
+    valid_documents,
     valid_files,
     valid_sealed,
 )
@@ -33,9 +40,10 @@ from .fields import (
     seconds,
     visible,
 )
-from .signed import ask_signed
+from .signed import ask_signed, scopes, signing
 
 ASK_LIFETIME = 3600
+ASK_PARTS = ("salt", "rules_sha256", "files_sha256", "parent", "branch")
 PREVIEW_LIMIT = 4000
 ASK_TEXTS = {"command": COMMAND_LIMIT, "cwd": PATH_LIMIT, "session": 200, "agent": 200}
 ANSWERS = {"allow": "allowed", "deny": "denied"}
@@ -47,7 +55,8 @@ IN_CLAUDE_WORDS = "Open in Claude: answer it there; its hook stopped waiting for
 RAN = "PostToolUse"
 TURN_ENDS = ("Stop", "UserPromptSubmit")
 SESSION_END = "SessionEnd"
-CLOSING = (RAN, *TURN_ENDS, SESSION_END)
+SUBAGENT_STOP = "SubagentStop"
+CLOSING = (RAN, *TURN_ENDS, SESSION_END, SUBAGENT_STOP)
 ANSWERS_LIMIT = 8
 ANSWER_LIMIT = 4000
 
@@ -94,6 +103,18 @@ def bound_of(payload: dict) -> bool:
     if not isinstance(bound, bool):
         raise ToolError("bound must be true or false")
     return bound
+
+
+def agent_id_of(payload: dict) -> str:
+    """Returns:
+        The optional agent_id of the subagent whose call a registration
+        mirrors, by which its SUBAGENT_STOP closes it, popped from payload;
+        empty when absent, as for a main agent's call or an older hook.
+    """
+    found = bounded(payload, "agent_id", ASK_TEXTS["agent"]) if "agent_id" in payload else ""
+    payload.pop("agent_id", None)
+    visible({"agent_id": found})
+    return found
 
 
 def closer_of(payload: dict) -> str:
@@ -197,17 +218,31 @@ class Asking:
     def ask(self, body: bytes) -> dict:
         """Args:
             body: the hook's ask: tool, ASK_TEXTS, timeout, optionally its diff,
-                sealed patches and whole files, the call's signing.call_key(), which
+                sealed patches and whole files (or their files_sha256), the salt,
+                rules_sha256, parent and branch the hook bound them with into
+                the diff digest (signing.ask_digest()) its signed ask item
+                names (signing.diff_ask_item()),
+                which the ask keeps as diff_sha256 with its part digests for
+                the page to recompute, the call's signing.call_key(), which
                 an older hook leaves out (ask_ran() closes the ask by it),
-                bound (bound_of()) and closer (closer_of()), whose digest
-                alone the ask keeps as closer_digest.
+                agent_id (agent_id_of()), repo (rule_scopes.repo_field()), bound (bound_of()) and closer
+                (closer_of()), whose digest alone the ask keeps as
+                closer_digest.
         """
         payload = decode(body)
         diff = valid_diff(payload.pop("diff")) if "diff" in payload else None
         sealed = valid_sealed(payload.pop("sealed"), diff) if "sealed" in payload else {}
         files = valid_files(payload.pop("files"), diff) if "files" in payload else {}
+        bound_parts = {name: payload.pop(name) for name in ASK_PARTS if name in payload}
+        if diff is None and bound_parts:
+            raise ToolError("salt, rules_sha256 and files_sha256 bind the parts of a shipped diff; an ask without diff names none")
+        salt = salt_of(bound_parts)
+        parts = {"sealed_sha256": part_of({}, "sealed", sealed, salt), "files_sha256": part_of(bound_parts, "files", files or None, salt), "rules_sha256": rules_of(bound_parts), "parent": parent_of(bound_parts),
+                 "branch": branch_of(bound_parts)}
+        digests = {} if diff is None else {**parts, "diff_sha256": signing.ask_digest(diff, parts["sealed_sha256"], parts["files_sha256"], parts["rules_sha256"], parts["parent"], parts["branch"])}
         key = field(payload, "call_key") if "call_key" in payload else ""
         payload.pop("call_key", None)
+        agent_id, repo = agent_id_of(payload), scopes.repo_field(payload)
         bound = bound_of(payload)
         closer = closer_of(payload)
         expect(payload, ("tool", *ASK_TEXTS, "timeout"))
@@ -215,7 +250,7 @@ class Asking:
         visible(values)
         lifetime = seconds(payload, "timeout", ASK_LIFETIME)
         created = time.time()
-        fields = {**values, "tool": field(payload, "tool").strip(), "call_key": key, "bound": bound, "closer_digest": closer, "status": "pending", "decided": None, "proof": None, "diff_files": None if diff is None else len(diff)}
+        fields = {**values, "tool": field(payload, "tool").strip(), "call_key": key, "agent_id": agent_id, "bound": bound, "closer_digest": closer, "status": "pending", "decided": None, "proof": None, "diff_files": None if diff is None else len(diff), **repo, **digests}
         with self.asks.changed:
             ask_id = self.asks.fresh()
             if diff is not None:
@@ -237,8 +272,13 @@ class Asking:
                 hook sends only call_key and session, which counts as RAN.
                 {"event", "session"} for a TURN_ENDS event, which ends a turn
                 with every dialog of the main agent closed (a denial or an
-                interrupt in Claude), and for SESSION_END. Each optionally
-                carries closer, the session's token (closer_of()).
+                interrupt in Claude), and for SESSION_END.
+                {"event": SUBAGENT_STOP, "session", "agent_id"} once a
+                subagent stopped, its every dialog closed with it. Each
+                optionally carries closer, the session's token (closer_of()),
+                and mode, the session's observed {"mode", "probe"}
+                (agentmode.reported(), requirement 283), which the hub keeps
+                with the beat.
 
         Returns:
             {"asks", "decisions"}: the ids of the records now closed, each
@@ -249,32 +289,45 @@ class Asking:
             TERMINAL (answered in Claude); a TURN_ENDS event closes every
             pending record of the main agent that closes() admits TERMINAL,
             never one of a subagent, whose dialog may still be open while the
-            main agent waits; SESSION_END closes every pending record that
-            closes() admits ENDED. A record of another session, one already
-            decided or, for TURN_ENDS and SESSION_END, one without the
-            matching closer digest stays as it is. Nothing is approved or
-            denied, and no signature is relayed.
+            main agent waits; SUBAGENT_STOP closes every pending record of
+            that agent_id that closes() admits TERMINAL, which a denial in
+            Claude leaves without a RAN; SESSION_END closes every pending
+            record that closes() admits ENDED. A record of another session,
+            one already decided or, for the events without a call_key, one
+            without the matching closer digest stays as it is. Nothing is
+            approved or denied, and no signature is relayed.
         """
         payload = decode(body)
         event = payload.get("event", RAN)
         if not isinstance(event, str) or event not in CLOSING:
             raise ToolError(f"event must be one of {', '.join(CLOSING)}")
-        keyed = event == RAN
-        optional = ("event", "answers", "closer") if keyed else ("event", "closer")
-        expect(payload, (*(("call_key",) if keyed else ()), "session", *(name for name in optional if name in payload)))
+        keyed, stopped = event == RAN, event == SUBAGENT_STOP
+        optional = ("event", "answers", "closer", "mode") if keyed else ("event", "closer", "mode")
+        expect(payload, (*(("call_key",) if keyed else ()), *(("agent_id",) if stopped else ()), "session", *(name for name in optional if name in payload)))
         session = bounded(payload, "session", ASK_TEXTS["session"])
         if not session:
             raise ToolError("session must not be empty")
+        agent_id = agent_id_of(payload)
+        if stopped and not agent_id:
+            raise ToolError("agent_id must not be empty")
         presented = closer_of(payload)
+        mode = reported(payload["mode"]) if "mode" in payload else None
         now = time.time()
+        self.hook_seen.see(session, now, mode)
         if keyed:
             key = field(payload, "call_key")
             answers = ran_answers(payload["answers"]) if "answers" in payload else {}
             return {"asks": self.close_ran(session, key, presented, now), "decisions": self.close_answered(session, key, answers, presented, now)}
         status = ENDED if event == SESSION_END else TERMINAL
         main = event in TURN_ENDS
-        asks = [ask["id"] for ask in self.asks.pending() if ask["session"] == session and ask["created_ts"] <= now and not (main and ask["agent"]) and closes(ask, presented) and self.asks.decide(ask["id"], {"status": status})[1]]
-        decisions = [decision["id"] for decision in self.decisions.pending() if decision.get("hooked") and decision["session"] == session and decision["created_ts"] <= now and not (main and decision.get("subagent")) and closes(decision, presented) and self.decisions.decide(decision["id"], {"status": status})[1]]
+
+        def closing(record: dict, subagent: str) -> bool:
+            born = record["created_ts"]
+            own = not stopped or record.get("agent_id") == agent_id
+            return record["session"] == session and born <= now and not (main and subagent) and own and closes(record, presented)
+
+        asks = [ask["id"] for ask in self.asks.pending() if closing(ask, ask["agent"]) and self.asks.decide(ask["id"], {"status": status})[1]]
+        decisions = [decision["id"] for decision in self.decisions.pending() if decision.get("hooked") and closing(decision, decision.get("subagent")) and self.decisions.decide(decision["id"], {"status": status})[1]]
         for closed_ask in asks:
             drop_sealed(self.reviews.pages, "ask", closed_ask)
         return {"asks": asks, "decisions": decisions}
@@ -357,15 +410,16 @@ class Asking:
                 (the first of them for a single one), and a signed pick is
                 kept for the hook instead of being posted. Optionally the
                 call's signing.call_key() and subagent, the agent_type of a
-                subagent's call, by which ask_ran() closes it, bound
-                (bound_of()) and closer (closer_of()), whose digest alone
-                the decision keeps as closer_digest; an older hook leaves
-                them out.
+                subagent's call, by which ask_ran() closes it, agent_id
+                (agent_id_of()), bound (bound_of()) and closer (closer_of()),
+                whose digest alone the decision keeps as closer_digest; an
+                older hook leaves them out.
         """
         payload = decode(body)
         key = field(payload, "call_key") if "call_key" in payload else ""
         subagent = bounded(payload, "subagent", ASK_TEXTS["agent"]) if "subagent" in payload else ""
         visible({"subagent": subagent})
+        agent_id = agent_id_of(payload)
         bound = bound_of(payload)
         closer = closer_of(payload)
         for name in ("call_key", "subagent"):
@@ -385,8 +439,9 @@ class Asking:
             raise ToolError(f"the asking session's name holds {EVERYONE}")
         marked = [option["label"] for option in parsed if option["label"].endswith(RECOMMENDED)]
         recommended = PICKED.join(marked) if multi else next(iter(marked), "")
-        fields = {"question": question, "options": parsed, "agent": asker, "recommended": recommended, "session": session, "hooked": True, "multi": multi, "call_key": key, "subagent": subagent, "bound": bound, "closer_digest": closer}
+        fields = {"question": question, "options": parsed, "agent": asker, "recommended": recommended, "session": session, "hooked": True, "multi": multi, "call_key": key, "subagent": subagent, "agent_id": agent_id, "bound": bound, "closer_digest": closer}
         record = self.decisions.add({**fields, "status": "pending", "choice": None, "decided": None, "proof": None, "created_ts": created, "expires": created + seconds(payload, "timeout", ASK_LIFETIME)})
+        self.audit.append("decision.created", asker, f"decision:{record['id']}", {"question": question, "options": [option["label"] for option in parsed], "recommended": recommended})
         return {"id": record["id"], "status": record["status"]}
 
     def question_wait(self, decision_id: str, query: dict[str, list[str]]) -> dict:
@@ -402,17 +457,32 @@ class Asking:
         record = self.decisions.wait(decision_id, min(wait or 0.0, WAIT_CAP, max(record["expires"] - time.time(), 0.0)))
         return {"id": decision_id, "status": decision_status(record, time.time()), "choice": record["choice"], "proof": record["proof"], "to": agent(record["agent"])}
 
-    def decision_request(self, arguments: dict) -> dict:
-        expect(arguments, ("question", "options", "agent", "recommended"))
+    def decision_request(self, arguments: dict, principal: str) -> dict:
+        """Args:
+            arguments: question, options, agent and recommended; documents,
+                optional, the Markdown files the operator reads on the card (valid_documents(), 210).
+            principal: the id of the asking principal (318), "" for an agent.
+        """
+        expect(arguments, ("question", "options", "agent", "recommended", *(name for name in ("documents", "scores") if name in arguments)))
+        documents = valid_documents(arguments["documents"]) if "documents" in arguments else {}
         question, parsed = choice_of(arguments)
+        parsed = self.score_options(parsed, arguments["scores"]) if "scores" in arguments else parsed
         recommended = arguments["recommended"]
         if not isinstance(recommended, str) or recommended.strip() not in ["", *(option["label"] for option in parsed)]:
             raise ToolError("recommended must be one of the option labels or an empty string")
         asker = field(arguments, "agent").strip()
         if EVERYONE in asker:
             raise ToolError(f"agent names the asking agent, never a name with {EVERYONE}")
-        fields = {"question": question, "options": parsed, "agent": asker, "recommended": recommended.strip()}
+        fields = {"question": question, "options": parsed, "agent": asker, "recommended": recommended.strip(), "documents": list(documents), "documents_sha256": signing.documents_digest(documents), **({"principal": principal} if principal else {})}
         record = self.decisions.add({**fields, "status": "pending", "choice": None, "decided": None, "created_ts": time.time()})
+        self.audit.append("decision.created", asker, f"decision:{record['id']}", {"question": question, "options": [option["label"] for option in parsed], "recommended": recommended.strip()})
+        if "scores" in arguments:
+            self.record_scores(record["id"], asker, {option["label"]: {metric: {key: entry[key] for key in ("value", "reason")} for metric, entry in option["scores"].items()} for option in parsed if option.get("scores")}, "agent")
+            fill = self.queue_fill(record)
+            if fill:
+                self.decisions.change(record["id"], {"fill_job": fill})
+        if documents:
+            store_files(self.reviews.pages, "decision", record["id"], documents)
         self.automate("decision", record)
         return {"id": record["id"], "status": record["status"], "url": self.url()}
 

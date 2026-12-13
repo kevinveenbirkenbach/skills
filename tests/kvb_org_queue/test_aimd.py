@@ -48,27 +48,32 @@ class TestTarget(unittest.TestCase):
         state, aim = self.poll(state, NOW + EVERY, {"ram": 40, "cpu": 30}, CALM)
         self.assertEqual(aim, {"ram": 74, "cpu": 74})
 
-    def test_load_above_the_upper_limit_rising_psi_and_swap_out_drop_it_at_once_to_the_middle(self):
+    def test_load_above_the_upper_limit_drops_its_own_target_and_psi_and_swap_drop_only_the_ram_target(self):
         state = {"ram": 90, "cpu": 90, "psi": 0.5, "stepped": NOW - EVERY}
         state, aim = self.poll(state, NOW, {"ram": 95, "cpu": 50}, CALM)
         self.assertEqual(aim, {"ram": 80, "cpu": 90})
         state, aim = self.poll(state, NOW + EVERY, {"ram": 50, "cpu": 50}, {"psi_some": 4.0, "swap_out_mb_min": 0.0})
-        self.assertEqual(aim, {"ram": 75, "cpu": 80})
+        self.assertEqual(aim, {"ram": 75, "cpu": 90})
         state, aim = self.poll(state, NOW + 2 * EVERY, {"ram": 50, "cpu": 50}, {"psi_some": 4.0, "swap_out_mb_min": 0.0})
-        self.assertEqual(aim, {"ram": 75, "cpu": 80})
+        self.assertEqual(aim, {"ram": 75, "cpu": 90})
         state, aim = self.poll(state, NOW + 3 * EVERY, {"ram": 50, "cpu": 50}, {"psi_some": 0.3, "swap_out_mb_min": 12.0})
-        self.assertEqual(aim, {"ram": 72.5, "cpu": 75})
+        self.assertEqual(aim, {"ram": 72.5, "cpu": 90})
         state, aim = self.poll(state, NOW + 4 * EVERY, {"ram": 50, "cpu": 50}, {"psi_some": None, "swap_out_mb_min": None})
-        self.assertEqual(aim, {"ram": 74.5, "cpu": 77})
+        self.assertEqual(aim, {"ram": 74.5, "cpu": 90})
+        state, aim = self.poll(state, NOW + 5 * EVERY, {"ram": 50, "cpu": 95}, CALM)
+        self.assertEqual(aim, {"ram": 76.5, "cpu": 80})
 
-    def test_the_rise_follows_the_10_minute_average_not_the_last_sample(self):
+    def test_the_ram_rise_follows_the_10_minute_average_below_low_and_the_cpu_rise_below_high(self):
         busy = [[NOW - 500 + 20 * k, 80.0, 80.0] for k in range(25)]
         state = {"ram": 80, "cpu": 80, "stepped": NOW - EVERY, "samples": busy}
         state, aim = self.poll(state, NOW, {"ram": 40, "cpu": 40}, CALM)
-        self.assertEqual(aim, {"ram": 80, "cpu": 80})
+        self.assertEqual(aim, {"ram": 80, "cpu": 82})
         state, aim = self.poll(state, NOW + self.aimd.WINDOW_SECONDS, {"ram": 40, "cpu": 40}, CALM)
-        self.assertEqual(aim, {"ram": 82, "cpu": 82})
+        self.assertEqual(aim, {"ram": 82, "cpu": 84})
         self.assertEqual([row[0] for row in state["samples"]], [NOW, NOW + self.aimd.WINDOW_SECONDS])
+        hot = [[NOW - 500 + 20 * k, 95.0, 80.0] for k in range(25)]
+        _, aim = self.poll({"ram": 80, "cpu": 80, "stepped": NOW - EVERY, "samples": hot}, NOW, {"ram": 40, "cpu": 40}, CALM)
+        self.assertEqual(aim, {"ram": 80, "cpu": 80})
 
 
 class TestSelfTuningPass(fixtures.Passes, unittest.TestCase):
@@ -137,7 +142,7 @@ class TestLearnedSizes(unittest.TestCase):
         shrunk = [peak(1, 20, 30, predicted=booked), *(peak(n + 2, 5, 30, predicted=booked) for n in range(4))]
         self.assertAlmostEqual(margin(shrunk), 1.8)
 
-    def test_the_footprint_is_the_p95_of_the_peaks_times_the_learned_margin_and_the_band_refuses_it(self):
+    def test_the_footprint_is_the_p95_of_the_peaks_times_the_learned_margin_cpu_at_most_1_2_and_the_band_refuses_it(self):
         shares = (5, 5, 10, 15, 15)
         plain = [peak(n, ram, 30) for n, ram in enumerate(shares)]
         signatures, kinds = self.learn(plain)
@@ -148,7 +153,7 @@ class TestLearnedSizes(unittest.TestCase):
         self.assertAlmostEqual(signatures["test", "make test"]["margin"], 1.45)
         share = self.history.footprint("test", ("make test",), signatures, kinds)
         self.assertAlmostEqual(share["ram"], 21.75)
-        self.assertAlmostEqual(share["cpu"], 43.5)
+        self.assertAlmostEqual(share["cpu"], 36.0)
         running, waiting = fixtures.job(1, status="active"), fixtures.job(2, task="work/b", workdir="/b")
         rules = {**fixtures.BASE, "band": {**BAND, "target": {"ram": 70.0, "cpu": 90.0}}, "load": {"ram": 50.0, "cpu": 20.0}}
         verdicts = self.queue.evaluate([running, waiting], self.queue.Pass(**{**rules, "footprints": {"j1": {"ram": 0, "cpu": 0}, "j2": share}}))[0]

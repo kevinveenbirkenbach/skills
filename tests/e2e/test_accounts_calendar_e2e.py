@@ -1,5 +1,3 @@
-"""Exercise requirement 118 in a browser: the Table | Calendar switch, the spans, the marks and the colours."""
-
 from __future__ import annotations
 
 import json
@@ -22,7 +20,8 @@ from hub_case import HubCase
 OUT = acc.OUT
 CAL_KIT = """
   const view = (name) => box().querySelector(`[data-acc-view="${name}"]`);
-  const span = (name) => box().querySelector(`[data-cal-span="${name}"]`);
+  const span = (name) => (Funnel.open(Funnel.VIEW_CAT) ? document.querySelector(`#task-filter [data-funnel-widget="resources-accounts"][data-funnel-item="span-${name}"]`) : null);
+  const headSwitch = () => box().querySelectorAll("[data-cal-span], .cal-range").length;
   const calRows = () => all("#main .res-accounts .cal-row[data-cal-account]").map((row) => [row.dataset.calAccount, row.classList.contains("cal-current")]);
   const segments = (id) => all(`#main .res-accounts [data-cal-account="${id}"] .cal-seg`).map((node) => ({kind: node.dataset.kind, seg: node.style.getPropertyValue("--seg"), tone: node.dataset.tone || null, x: parseFloat(node.style.getPropertyValue("--x")), title: node.title}));
   const marks = (id) => all(`#main .res-accounts [data-cal-account="${id}"] .cal-mark`).map((node) => [node.dataset.mark, Number(node.dataset.at), text(node)]);
@@ -36,7 +35,7 @@ CALENDAR = """(async () => {@HELPERS@@READ@@KIT@@CAL_KIT@
   const before = viewPressed();
   view("calendar").click();
   await until(() => calRows().length && span("month"), 6000);
-  const month = {pressed: viewPressed(), rows: calRows(), spans: ["month", "quarter", "year"].map((name) => span(name).getAttribute("aria-pressed")), one: segments("@ONE@"), marks: marks("@ONE@"), styled: styled()};
+  const month = {pressed: viewPressed(), rows: calRows(), spans: ["month", "quarter", "year"].map((name) => span(name).getAttribute("aria-pressed")), one: segments("@ONE@"), marks: marks("@ONE@"), styled: styled(), head: headSwitch()};
   const current = month.one.find((segment) => segment.kind === "current");
   const pace = {seg: current ? current.seg : null};
   span("year").click();
@@ -100,7 +99,7 @@ class TestAccountsCalendar(HubCase):
             self.assertIn("pace", segment["title"])
         self.assertEqual({kind for kind, _, _ in month["marks"]}, {"reset"})
         self.assertTrue(all(symbol == "⟳" for kind, _, symbol in month["marks"] if kind == "reset"))
-        self.assertEqual(month["styled"], 0)
+        self.assertEqual((month["styled"], month["head"]), (0, 0))
         self.assertEqual(found["year"]["spans"], ["false", "false", "true"])
         self.assertGreater(found["year"]["count"], len(month["one"]))
         self.assertTrue(found["forecast"] and all(coloured and tone is None for coloured, tone in found["forecast"]), found["forecast"])

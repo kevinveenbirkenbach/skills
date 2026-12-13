@@ -43,15 +43,20 @@ flowchart TD
 
 ### Edge
 
-- [ ] The front card's `::before` is 22 px high, painted with the card's
-      gradient and masked from opaque at 0 px to transparent at 22 px.
-- [ ] The head pattern's mask starts transparent at 0 px.
-- [ ] The front card computes `overflow-y: hidden`; its `.match-body`
-      scrolls.
+- [ ] ~~The front card's `::before` is 22 px high, painted with the card's
+      gradient and masked from opaque at 0 px to transparent at 22 px.~~
+      superseded by 294 decision 1 (the head's agent fade over the top
+      eighth replaces the bar; robot decision 2026-12-11)
+- [x] The head pattern's mask starts transparent at 0 px.
+- [x] The front card computes `overflow: visible`, so the 312 stamp avatar
+      hangs over its top edge, and only its `.match-body` scrolls
+      (`overflow: auto`), no scrollbar through the edge (as built; robot
+      decision 2026-12-11 over the 2026-12-09 pick `hidden auto`, which
+      312 replaced).
 
 ### Tests
 
-- [ ] Unit: n/a: CSS.
-- [ ] Integration: n/a: no server change.
+- [x] Unit: n/a: CSS.
+- [x] Integration: n/a: no server change.
 - [ ] E2E: the edge check of `test_box_heads_e2e.py` asserts the Edge
       checks for every pattern in Chromium and Firefox; screenshots.

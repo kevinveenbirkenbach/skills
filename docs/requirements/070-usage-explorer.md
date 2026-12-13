@@ -67,32 +67,32 @@ flowchart TD
 
 ### Sampler
 
-- [ ] A fixture transcript with a Skill call followed by two assistant
+- [x] A fixture transcript with a Skill call followed by two assistant
       messages tags both with that skill; the messages before it carry `""`.
-- [ ] A message with two tool_use blocks counts under each tool name once.
-- [ ] A sidechain transcript's tokens carry its agent type; the main thread's
+- [x] A message with two tool_use blocks counts under each tool name once.
+- [x] A sidechain transcript's tokens carry its agent type; the main thread's
       carry `""`.
-- [ ] A 51st skill value within one hour lands in `(other)`.
-- [ ] No row holds prompt text: a fixture's secret marker string appears in
+- [x] A 51st skill value within one hour lands in `(other)`.
+- [x] No row holds prompt text: a fixture's secret marker string appears in
       no output file.
 
 ### API and view
 
-- [ ] `GET /api/usage?group=skill&since=<t>` answers rows with the eight
+- [x] `GET /api/usage?group=skill&since=<t>` answers rows with the eight
       columns; totals equal the sum of the token rows.
-- [ ] Est. $ for a fixture model equals the hand-computed price; an unknown
+- [x] Est. $ for a fixture model equals the hand-computed price; an unknown
       model gives null.
-- [ ] Cache hit rate = cache read / (input + cache read) per row.
+- [x] Cache hit rate = cache read / (input + cache read) per row.
 - [ ] The panel's group select, period select and row click filter as
       described; sorting by est. $ orders descending.
 
 ### Tests
 
 - Unit:
-  - [ ] Tagging, folding, price and hit-rate arithmetic in
+  - [x] Tagging, folding, price and hit-rate arithmetic in
         `tests/test_usage.py`.
 - Integration:
-  - [ ] `/api/usage` through the handler on fixture token rows.
+  - [x] `/api/usage` through the handler on fixture token rows.
 - E2E:
-  - [ ] `tests/e2e/test_resources_usage_e2e.py`: group switch, drill-down,
+  - [x] `tests/e2e/test_resources_usage_e2e.py`: group switch, drill-down,
         screenshots at 1920, 1366 and 390.

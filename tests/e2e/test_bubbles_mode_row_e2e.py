@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -14,11 +15,11 @@ import hub_e2e_kit as base
 from hub_case import HubCase
 from hub_support import ASK
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/bubbles-mode-row-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "bubbles-mode-row-shots")))
 PROBE = """(async () => {@HELPERS@
   await screenShown(8000);
-  location.hash = "#stream/radio";
-  const toggle = await until(() => document.querySelector("#radio-spot:not([hidden]) .radio-bubbles"), 8000);
+  const device = await radioDevice();
+  const toggle = device ? await until(() => device.querySelector(".radio-bubbles"), 8000) : null;
   if (!toggle) {
     return {error: "no bubbles toggle in the mode row"};
   }
@@ -26,7 +27,7 @@ PROBE = """(async () => {@HELPERS@
   const row = toggle.closest(".radio-mode-row");
   const modes = row.querySelector(".radio-modes");
   const stored = async () => (await (await fetch("/api/state", {cache: "no-store"})).json()).settings.bubbles;
-  const mode = () => all("#radio-spot .radio-modes button[aria-pressed='true']").map((button) => button.dataset.mode);
+  const mode = () => all(".radio-device-box .radio-modes button[aria-pressed='true']").map((button) => button.dataset.mode);
   const look = async () => ({radio: toggle.getAttribute("aria-pressed"), header: header.getAttribute("aria-pressed"), stored: await stored(), mode: mode()});
   const flip = async (button, want) => {
     button.click();

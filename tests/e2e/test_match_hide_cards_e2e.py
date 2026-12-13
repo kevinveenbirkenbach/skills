@@ -1,11 +1,10 @@
-"""Exercise requirement 150 in a browser: the eye hides a card, the funnel switch shows it, the crossed eye unhides it."""
-
 from __future__ import annotations
 
 import json
 import os
 import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -14,16 +13,18 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 
 import test_match_release_card_e2e as deck
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-150-hide-cards-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-150-hide-cards-shots")))
 PINS = [{"kind": "panel", "id": "tasks/match", "w": 12, "h": 8}]
 HIDE = """(async () => {@HELPERS@@CARD@@STEPS@
-  const funnelKey = "@KEY@";
-  const root = () => (funnelKey === "tasks/match" ? document.getElementById("main") : document.querySelector('.home-tile[data-pin="panel:tasks/match"]'));
+  const paged = "@KEY@" === "tasks/match";
+  const root = () => (paged ? document.getElementById("main") : document.querySelector('.home-tile[data-pin="panel:tasks/match"]'));
   const front = () => root() && root().querySelector(".match-deck > .match-card.front");
-  const ids = () => [...root().querySelectorAll(".match-deck > .match-card.front, .match-peek")].map((node) => node.dataset.card);
-  const tally = () => text(document.querySelector(".match-hidden-count"));
+  const ids = () => [...root().querySelectorAll(".match-deck > .match-card.front, .match-deck-dot")].map((node) => node.dataset.card);
+  const eyeHost = () => (paged ? document.getElementById("page-hidden") : document.querySelector('.home-tile[data-pin="panel:tasks/match"]'));
+  const tally = () => text(eyeHost().querySelector('.hidden-eye[data-page="match"] .hidden-eye-count')) || "0";
   const eye = () => front() && front().querySelector(":scope > .match-veil");
-  const switchItem = () => (Funnel.open(funnelKey) ? document.querySelector(`details.funnel[data-funnel="${funnelKey}"] [data-funnel-item="hidden-cards"]`) : null);
+  const shell = () => document.querySelector('details.funnel[data-funnel="page"]');
+  const switchItem = () => (Funnel.open(Funnel.VIEW_CAT) ? shell().querySelector('[data-funnel-widget="tasks/match"][data-funnel-item="hidden-cards"]') : null);
   if (!(await until(() => eye(), 10000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
@@ -38,8 +39,8 @@ HIDE = """(async () => {@HELPERS@@CARD@@STEPS@
   switchItem().click();
   await until(() => ids().includes(id), 4000);
   const pressed = switchItem().getAttribute("aria-pressed");
-  document.querySelector(`details.funnel[data-funnel="${funnelKey}"]`).open = false;
-  const peek = root().querySelector(`.match-peek[data-card="${id}"]`);
+  shell().open = false;
+  const peek = root().querySelector(`.match-deck-dot[data-card="${id}"]`);
   if (peek) {
     peek.click();
   }
@@ -49,7 +50,7 @@ HIDE = """(async () => {@HELPERS@@CARD@@STEPS@
   await until(() => front() && front().dataset.veiled === "false", 4000);
   switchItem().click();
   await sleep(400);
-  document.querySelector(`details.funnel[data-funnel="${funnelKey}"]`).open = false;
+  shell().open = false;
   const unhidden = {shown: ids().includes(id), head: tally()};
   return {corner, before, hidden, pressed, marked, unhidden, wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
@@ -66,9 +67,9 @@ class TestMatchHideCards(deck.ReleaseDeck):
         OUT.mkdir(parents=True, exist_ok=True)
         steps = []
         for width, height in ((1920, 1080), (390, 844)):
-            for key, hash_ in (("tasks/match", "tasks/match"), ("panel:tasks/match", "home")):
+            for hash_ in ("tasks/match", "home"):
                 steps.append({"width": width, "height": height, "url": f"{self.base}?{width}-{hash_.replace('/', '-')}#{hash_}", "wait": 1500,
-                              "probe": deck.probe(HIDE, key=key), "shot": str(OUT / f"chromium-{width}-{hash_.replace('/', '-')}.png")})
+                              "probe": deck.probe(HIDE, key=hash_), "shot": str(OUT / f"chromium-{width}-{hash_.replace('/', '-')}.png")})
         data = self.drive(steps, None, init=deck.INIT)
         (OUT / "chromium-hide-cards.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])

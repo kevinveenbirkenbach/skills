@@ -27,7 +27,7 @@ council_root="${REPO_ROOT}/skills/kvb-org-organize/scripts/councilroot.py"
 has_user_systemd() { command -v systemctl &>/dev/null && systemctl --user show-environment &>/dev/null; }
 resume_units() {
 	bash "${REPO_ROOT}/scripts/orchestrator.sh" start || true
-	if has_user_systemd; then systemctl --user start kvb-org-queue-cleanup.timer kvb-org-queue-cleanup.path kvb-schedules.path kvb-schedules.timer || true; fi
+	if has_user_systemd; then systemctl --user start kvb-org-queue-cleanup.timer kvb-org-queue-cleanup.path kvb-schedules.path kvb-schedules.timer kvb-orchestrator-tend.timer || true; fi
 }
 # Args: extra councilroot.py migrate arguments. Returns its exit code; on 3
 # or 5 every file it left behind or kept beside its namesake is named on stderr.
@@ -43,7 +43,19 @@ migrate_council() {
 }
 status=0
 if [[ "${TARGET}" == "${HOME}" ]]; then
-	bash "${REPO_ROOT}/scripts/orchestrator.sh" idle || exit 1
+	export KVB_INSTALL_DRAIN_PID=$$
+	drain=0
+	bash "${REPO_ROOT}/scripts/orchestrator.sh" drain set || drain=$?
+	if ((drain == 3)); then
+		unset KVB_INSTALL_DRAIN_PID
+		bash "${REPO_ROOT}/scripts/orchestrator.sh" idle || exit 1
+	elif ((drain != 0)); then
+		exit 1
+	else
+		trap 'code=$?; bash "${REPO_ROOT}/scripts/orchestrator.sh" drain clear "${code}"' EXIT
+		trap 'exit 1' INT TERM HUP
+		bash "${REPO_ROOT}/scripts/orchestrator.sh" drain wait & wait "$!" || exit 1
+	fi
 	if ! python3 "${council_root}" preflight; then
 		warn "skills: install refused before copying anything; the installed skills keep the earlier council root until the reasons above are gone."
 		exit 1
@@ -57,7 +69,13 @@ fi
 
 cd "${REPO_ROOT}"
 src="${REPO_ROOT}/.agents/skills"
-rm -rf "${src}"
+locked=()
+while IFS= read -r name; do
+	locked+=(! -name "${name}")
+done < <(python3 -I -c 'import json, sys; print("\n".join(json.load(open(sys.argv[1]))["skills"]))' skills-lock.json)
+if [[ -d "${src}" ]]; then
+	find "${src}" -mindepth 1 -maxdepth 1 "${locked[@]}" -exec rm -rf {} +
+fi
 log "skills: restoring from skills-lock.json..."
 npx --yes skills experimental_install
 
@@ -74,7 +92,7 @@ fi
 if [[ "${TARGET}" == "${HOME}" ]]; then
 	install -d -m 0700 "$(python3 "${council_root}" durable)"
 	if has_user_systemd; then
-		systemctl --user stop kvb-org-queue-cleanup.path kvb-org-queue-cleanup.timer kvb-org-queue-cleanup.service kvb-schedules.path kvb-schedules.timer kvb-schedules.service &>/dev/null || true
+		systemctl --user stop kvb-org-queue-cleanup.path kvb-org-queue-cleanup.timer kvb-org-queue-cleanup.service kvb-schedules.path kvb-schedules.timer kvb-schedules.service kvb-orchestrator-tend.timer kvb-orchestrator-tend.service &>/dev/null || true
 	fi
 	if ! bash "${REPO_ROOT}/scripts/orchestrator.sh" stop; then
 		resume_units
@@ -94,13 +112,20 @@ if [[ "${TARGET}" == "${HOME}" ]]; then
 		warn "skills: install refused before copying anything: the council root migration failed (exit ${moved}); run the install again once the reasons above are gone."
 		exit 1
 	fi
+	if ! python3 -I "${REPO_ROOT}/skills/kvb-code-review/scripts/review_store.py" migrate; then
+		resume_units
+		warn "skills: install refused before copying anything: the review store migration failed; run the install again once the reason above is gone."
+		exit 1
+	fi
 fi
 
 for root in .agents/skills .claude/skills; do
 	dst="${TARGET}/${root}"
 	log "skills: copying -> ${dst}"
 	mkdir -p "${dst}"
-	find -H "${dst}" -mindepth 1 -delete
+	for skill in "${src}"/*; do
+		rm -rf "${dst:?}/${skill##*/}"
+	done
 	cp -a "${src}/." "${dst}/"
 	find -H "${dst}" \( -name __pycache__ -o -name '*.py[co]' \) -prune -exec rm -rf {} +
 	if [[ ! "${TARGET}" -ef "${HOME}" ]]; then
@@ -150,24 +175,29 @@ fi
 
 if [[ "${TARGET}" == "${HOME}" ]]; then
 	if has_user_systemd; then
-		log "skills: installing the kvb-dream notification timer (off until switched on in the hub's Schedules tab), the kvb-org-queue-cleanup rounds and the kvb-schedules reconciler"
+		log "skills: installing the kvb-dream notification timer (off until switched on in the hub's Schedules tab), the kvb-org-queue-cleanup rounds, the kvb-schedules reconciler and the kvb-ci-tend timer"
 		units="${HOME}/.config/systemd/user"
 		mkdir -p "${units}"
 		cp -f "${REPO_ROOT}/skills/kvb-dream/systemd/kvb-dream-notify.service" "${REPO_ROOT}/skills/kvb-dream/systemd/kvb-dream-notify.timer" "${units}/"
 		cp -f "${REPO_ROOT}/skills/kvb-org-queue-cleanup/systemd/kvb-org-queue-cleanup."{service,timer,path} "${units}/"
 		cp -f "${REPO_ROOT}/skills/kvb-org-organize/systemd/kvb-schedules."{service,timer,path} "${units}/"
+		cp -f "${REPO_ROOT}/skills/kvb-ci-tend/systemd/kvb-orchestrator-tend."{service,timer} "${units}/"
 		systemctl --user daemon-reload
-		systemctl --user enable --now kvb-org-queue-cleanup.timer kvb-org-queue-cleanup.path kvb-schedules.path kvb-schedules.timer
+		systemctl --user enable --now kvb-org-queue-cleanup.timer kvb-org-queue-cleanup.path kvb-schedules.path kvb-schedules.timer kvb-orchestrator-tend.timer
 		systemctl --user start kvb-schedules.service || warn "skills: the first kvb-schedules round failed; its timer retries in 5 minutes."
 	else
-		warn "skills: no systemd user session; skipped the kvb-dream notification timer, the kvb-org-queue-cleanup rounds and the kvb-schedules reconciler."
+		warn "skills: no systemd user session; skipped the kvb-dream notification timer, the kvb-org-queue-cleanup rounds, the kvb-schedules reconciler and the kvb-ci-tend timer."
 	fi
+	bash "${REPO_ROOT}/scripts/agent-scopes.sh" install || warn "skills: the claude-scope launcher and agents.slice stay uninstalled (see above)."
 	if command -v docker &>/dev/null; then
 		if ! bash "${REPO_ROOT}/scripts/orchestrator.sh" install; then
 			warn "skills: the Orchestrator is down or partly installed; run 'bash scripts/orchestrator.sh install' once the reasons above are gone."
 			status=1
 		fi
 		bash "${REPO_ROOT}/scripts/orchestrator.sh" runner || true
+		if command -v node &>/dev/null && ! bash "${REPO_ROOT}/scripts/managed-hooks.sh" "${HOME}/.local/state/kvb-managed-settings"; then
+			warn "skills: the managed settings stay unrendered (see above); the must-have hooks keep running from the user settings."
+		fi
 	else
 		warn "skills: docker not found; skipped the Orchestrator."
 	fi
@@ -175,8 +205,16 @@ if [[ "${TARGET}" == "${HOME}" ]]; then
 		warn "skills: TokenEconomizer is not installed on its pin (see above); make install again once that is fixed."
 		status=1
 	fi
-	log "skills: installing or updating the codebase-memory-mcp code graph for every detected agent"
-	if ! curl -fsSL --proto '=https' https://raw.githubusercontent.com/DeusData/codebase-memory-mcp/main/install.sh | bash; then
+	if ! graph_have="$(ulimit -c 0; "${HOME}/.local/bin/codebase-memory-mcp" --version 2>/dev/null)"; then
+		graph_have=""
+	fi
+	graph_have="${graph_have##* }"
+	if ! graph_latest="$(curl -fsSL --proto '=https' https://api.github.com/repos/DeusData/codebase-memory-mcp/releases/latest 2>/dev/null | python3 -c 'import json, sys; print(json.load(sys.stdin)["tag_name"].removeprefix("v"))' 2>/dev/null)"; then
+		graph_latest=""
+	fi
+	if [[ -n "${graph_have}" && "${graph_have}" == "${graph_latest}" ]]; then
+		log "skills: codebase-memory-mcp ${graph_have} is the latest release; skipped its download and reinstall"
+	elif log "skills: installing or updating the codebase-memory-mcp code graph for every detected agent" && ! curl -fsSL --proto '=https' https://raw.githubusercontent.com/DeusData/codebase-memory-mcp/main/install.sh | bash; then
 		warn "skills: the codebase-memory-mcp installer failed; the code graph keeps its previous setup."
 	fi
 	if command -v node &>/dev/null; then

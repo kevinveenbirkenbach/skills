@@ -25,6 +25,9 @@ class TestHubRuleRequests(HubCase):
     def item(self, request_id: str) -> dict | None:
         return next((item for item in self.snapshot()["inbox"] if item["kind"] == "rule" and item["id"] == request_id), None)
 
+    def shown(self, request_id: str) -> dict:
+        return {name: self.item(request_id)["rule"][name] for name in requesting.RULE_FIELDS}
+
     def action(self, request_id: str, verb: str, payload: object, headers: dict[str, str]) -> tuple[int, dict]:
         status, _, body = self.post_json(f"/api/rule-requests/{request_id}/{verb}", payload, headers)
         return status, json.loads(body) if status < 300 else {}
@@ -59,7 +62,7 @@ class TestHubRuleRequests(HubCase):
         self.assertEqual(self.action("0123456789abcdef", "sign", {}, self.guard(self.host))[0], 404)
         self.assertEqual(self.get(f"/api/rule-requests/{request_id}/sign")[0], 405)
         signer = self.pin()
-        status, prepared = self.action(request_id, "sign", {}, self.guard(self.host))
+        status, prepared = self.action(request_id, "sign", self.shown(request_id), self.guard(self.host))
         self.assertEqual(status, 200)
         rule = prepared["payload"]
         self.assertEqual((rule["kinds"], rule["tool"], rule["pattern"], rule["scope"], rule["expires"]), (["ask"], "Bash", "make test*", "/repo*", arguments["expires"]))
@@ -119,7 +122,7 @@ class TestHubRuleRequests(HubCase):
         self.assertEqual(self.item(review)["dry_run"], {"matched": 1, "total": 2, "days": 7})
         self.assertEqual(self.item(choice)["dry_run"], {"matched": 1, "total": 2, "days": 7})
         signer = self.pin()
-        _, prepared = self.action(choice, "sign", {}, self.guard(self.host))
+        _, prepared = self.action(choice, "sign", self.shown(choice), self.guard(self.host))
         self.assertEqual(self.action(choice, "accept", {"rule": prepared["payload"], "assertion": None}, self.guard(self.host))[0], 400)
         status, _ = self.action(choice, "accept", {"rule": prepared["payload"], "assertion": signer.assertion(prepared["payload"], self.origin, "localhost", PRESENT, 0)}, self.guard(self.host))
         self.assertEqual(status, 201)
@@ -127,7 +130,7 @@ class TestHubRuleRequests(HubCase):
     def test_an_assertion_the_hub_cannot_verify_stores_no_rule(self):
         signer = self.pin()
         request_id = self.requested(self.ask_rule())
-        _, prepared = self.action(request_id, "sign", {}, self.guard(self.host))
+        _, prepared = self.action(request_id, "sign", self.shown(request_id), self.guard(self.host))
         rule = prepared["payload"]
         for name, assertion in (("empty", {}), ("unpinned key", key(-8, "stranger").assertion(rule, self.origin, "localhost", PRESENT, 0)), ("other origin", signer.assertion(rule, "http://localhost:1", "localhost", PRESENT, 0)), ("other rule", signer.assertion({**rule, "pattern": "*"}, self.origin, "localhost", PRESENT, 0))):
             with self.subTest(name=name):
@@ -146,7 +149,7 @@ class TestHubRuleRequests(HubCase):
         self.assertEqual(self.httpd.hub.rules.listed(), [])
         with mock.patch.object(batches, "UNDO", 0.05):
             asked = self.create_ask({**ASK, "command": "make test"})
-            time.sleep(0.3)
+            self.drained()
         self.assertEqual(self.ask_status(asked, "0"), "pending")
 
     def test_a_request_lapses_with_the_ask_lifetime_and_frees_its_cap(self):

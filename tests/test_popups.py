@@ -9,6 +9,8 @@ import time
 import unittest
 from pathlib import Path
 
+from stubs import stub
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = REPO_ROOT / "skills" / "kvb-org-organize" / "scripts"
 POPUPS = SCRIPTS / "popups.py"
@@ -110,12 +112,8 @@ class TestDreamPopup(PopupCase):
     source = "dream"
 
     def test_the_dream_reminder_reaches_notify_send_only_while_dream_is_on_and_not_snoozed(self):
-        bin_dir = self.base / "bin"
-        bin_dir.mkdir()
-        calls = self.base / "calls"
-        fake = bin_dir / "notify-send"
-        fake.write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" >> "{calls}"\n', encoding="utf-8")
-        fake.chmod(0o755)
+        bin_dir = stub("skills/popups-notify-send.sh", self.base / "bin" / "notify-send").parent
+        calls = bin_dir / "notify-send.calls"
         env = {"PATH": f"{bin_dir}:/usr/bin:/bin", "XDG_CURRENT_DESKTOP": "ubuntu:GNOME", "AGENTS_COUNCIL_ROOT": str(self.root)}
         (self.root / "schedules.json").write_text(json.dumps({"dream-popup": {"on": True, "at": ["17:00"]}}), encoding="utf-8")
         now = time.time()

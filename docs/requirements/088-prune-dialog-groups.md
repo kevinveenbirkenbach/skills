@@ -46,27 +46,27 @@ flowchart TD
 
 ### Dialog
 
-- [ ] The tasks show in one group per prefix with count and group checkbox;
+- [x] The tasks show in one group per prefix with count and group checkbox;
       unticking one row sets its group checkbox to indeterminate.
-- [ ] Typing in the filter hides rows that do not match and updates "Prune
+- [x] Typing in the filter hides rows that do not match and updates "Prune
       N".
-- [ ] The footer with clock and Prune button stays in view after scrolling
+- [x] The footer with clock and Prune button stays in view after scrolling
       the list to its end.
-- [ ] The stale age field has no mic button.
+- [x] The stale age field has no mic button.
 
 ### Cap
 
-- [ ] A signed prune of 300 distinct tasks passes `pruning.checked_tasks`
+- [x] A signed prune of 300 distinct tasks passes `pruning.checked_tasks`
       and the runner.
-- [ ] Duplicates, invalid slugs and `operator/` or `hotfix/` tasks are still
+- [x] Duplicates, invalid slugs and `operator/` or `hotfix/` tasks are still
       refused.
 
 ### Tests
 
 - Unit:
-  - [ ] `checked_tasks` with 300 tasks and the refusals.
+  - [x] `checked_tasks` with 300 tasks and the refusals.
 - Integration:
-  - [ ] A prune of 300 tasks through the HTTP handler and the runner.
+  - [x] A prune of 300 tasks through the HTTP handler and the runner.
 - E2E:
-  - [ ] `tests/e2e/test_stale_prune_e2e.py`: groups, tri-state, filter,
+  - [x] `tests/e2e/test_stale_prune_e2e.py`: groups, tri-state, filter,
         sticky footer, 258 tasks pruned in one signature.

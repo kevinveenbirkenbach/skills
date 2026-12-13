@@ -12,7 +12,7 @@ from .ledger import Ledger
 from .records import read_json, stamp
 from .requesting import RECENT_DAYS, counted_matches
 from .rules import EVERY_AGENT, RULE_KINDS
-from .signed import signing
+from .signed import matcher, segments, signing
 
 VIEW = "view.json"
 JOB_VERSION = 1
@@ -26,6 +26,7 @@ HASH = re.compile(r"[0-9a-f]{64}")
 PERMISSION_LISTS = ("allow", "ask", "deny")
 SET_KEYS = ("kind", "tool", "pattern", "scope")
 CHAINED = "chains, pipes, redirects or substitutions"
+UNREAD = "background jobs, substitutions, redirects or groups"
 UNSEEN = {"hits": None, "never": ""}
 
 
@@ -78,7 +79,7 @@ def hits(rule: dict, asks: list[dict], now: float) -> dict:
         itself names a command the matcher never grants.
     """
     pattern = rule["pattern"]
-    never = [*signing.warnings(pattern), *([CHAINED] if signing.CHAINED.search(pattern) else [])]
+    never = [*matcher.flags(pattern), *([CHAINED] if matcher.never(pattern, rule["scope"]) else [])]
     if never:
         return {"hits": None, "never": never[0]}
     return {"hits": counted_matches(rule, asks, now), "never": ""}
@@ -234,7 +235,7 @@ def deny_patterns() -> list[dict]:
     """Returns:
         The commands no ask rule ever grants, as {"label", "pattern"}.
     """
-    return [*({"label": label, "pattern": pattern.pattern} for label, pattern in signing.WARNINGS), {"label": CHAINED, "pattern": signing.CHAINED.pattern}]
+    return [*({"label": label, "pattern": pattern.pattern} for label, pattern in signing.WARNINGS), {"label": UNREAD, "pattern": " ".join((segments.BACKGROUND, *segments.SUBSTITUTIONS, *segments.REDIRECTIONS, *segments.GROUPINGS))}]
 
 
 class Firewall:

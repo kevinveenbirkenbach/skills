@@ -12,6 +12,8 @@ import unittest
 from contextlib import closing
 from pathlib import Path
 
+from stubs import stub
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = REPO_ROOT / "skills" / "kvb-agent-optimize" / "scripts" / "agents.py"
 GIT = shutil.which("git")
@@ -57,9 +59,7 @@ class TestAgents(unittest.TestCase):
         (repo / ".codebase-memory" / "graph.db.zst").write_bytes(b"x")
         (repo / ".gitignore").write_text(".codebase-memory/\n", encoding="utf-8")
         subprocess.run([GIT, "init", "-q"], cwd=repo, check=True)
-        executable = self.bin / "codebase-memory-mcp"
-        executable.write_text("#!/bin/sh\n", encoding="utf-8")
-        executable.chmod(0o755)
+        stub("exit/0.sh", self.bin / "codebase-memory-mcp")
         self.assertEqual(
             self._report(repo),
             {

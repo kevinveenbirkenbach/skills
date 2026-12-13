@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import re
 import subprocess
 import unittest
 
@@ -64,30 +63,6 @@ class TestSpeakCard(unittest.TestCase):
         out = self.probe()
         self.assertEqual(out["channels"], ["post", "call", "newsletter", "broadcast", "pan-pan", "security"])
         self.assertTrue(out["titled"], out)
-
-    def test_the_card_has_no_hint_sentence_no_hint_tooltip_and_no_browser_confirm(self):
-        composer = (TEMPLATES / "page-composer.js").read_text(encoding="utf-8")
-        self.assertNotIn("window.confirm", composer)
-        self.assertNotIn("Your passkey signs every message", composer)
-        self.assertNotIn("composer-hint", composer)
-        self.assertNotIn("CHANNEL_HINTS[", composer)
-
-    def test_channel_row_textarea_and_footer_share_one_frame_with_ptt_and_mayday_after_the_mic(self):
-        composer = (TEMPLATES / "page-composer.js").read_text(encoding="utf-8")
-        self.assertIn("const frame = micFrame(text, []);", composer)
-        self.assertIn('frame.prepend(h("div", {class: "composer-grid"}', composer)
-        self.assertIn('foot.querySelector(":scope > .spacer").remove();', composer)
-        self.assertRegex(composer, r'foot\.append\(h\("div", \{class: "ptt-split".*\), mayday\);')
-        self.assertIn("text.before(status);", composer)
-        self.assertIn('h("form", {class: "composer"}, frame, replay)', composer)
-
-    def test_the_card_is_one_rounded_surface(self):
-        css = (TEMPLATES / "style-ui.css").read_text(encoding="utf-8")
-        self.assertRegex(css, r"\.radio-card\.radio-speak \{ border-radius: 14px; \}")
-        self.assertRegex(css, r"\.composer-grid \{ display: flex; min-width: 0; border-bottom: 1px solid var\(--line\); \}")
-        self.assertNotRegex(css, r"\.composer textarea \{[^}]*border-radius")
-        self.assertNotIn(".radio-cancel", css)
-        self.assertIsNone(re.search(r'class: "[^"]*\bcard\b', (TEMPLATES / "page-composer.js").read_text(encoding="utf-8")))
 
 
 if __name__ == "__main__":

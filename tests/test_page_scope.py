@@ -8,19 +8,23 @@ import unittest
 from collections import defaultdict
 from pathlib import Path
 
-TEMPLATES = Path(__file__).resolve().parent.parent / "orchestrator" / "templates"
+from hub_support import HUB
+from kvb_orchestrator.bundles import built
+from kvb_orchestrator.hub import environment
+
+TEMPLATES = HUB / "templates"
 INCLUDE = re.compile(r'\{% include "([^"]+\.js)" %\}')
 DECLARED = re.compile(r"^  (?:async\s+)?(?:function\s*\*?\s*([A-Za-z_$][\w$]*)|(?:const|let|var|class)\s+([A-Za-z_$][\w$]*))", re.MULTILINE)
-OPENING = '(() => {\n  "use strict";'
+OPENING = '(async () => {\n  "use strict";'
 CLOSING = "})();"
 
 
 def page_block(templates: Path) -> str:
     """Returns:
-        The shared page script of index.html.j2, from its opening arrow to
-        its closing call, with the include tags still in place.
+        The shared page script of app.js.j2, from its opening arrow to its
+        closing call, with the include tags still in place.
     """
-    page = (templates / "index.html.j2").read_text(encoding="utf-8")
+    page = (templates / "app.js.j2").read_text(encoding="utf-8")
     start = page.index(OPENING)
     return page[start : page.index(CLOSING, start) + len(CLOSING)]
 
@@ -38,7 +42,7 @@ def clashes(templates: Path) -> dict[str, list[str]]:
 
 
 def assembled(templates: Path) -> str:
-    return INCLUDE.sub(lambda match: (templates / match.group(1)).read_text(encoding="utf-8"), page_block(templates))
+    return built(environment(templates)).js.body.decode("utf-8")
 
 
 def parse_error(script: str) -> str:

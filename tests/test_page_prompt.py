@@ -11,16 +11,17 @@ from pathlib import Path
 TEMPLATES = Path(__file__).resolve().parent.parent / "orchestrator" / "templates"
 FIREWALL = TEMPLATES / "page-firewall.js"
 REVEAL = TEMPLATES / "page-reveal.js"
+NAV = TEMPLATES / "nav.js"
 NOW = 1_800_000_000
 DAY = 86400
 NAMES = {"s1": "Skills", "s2": "Stage", "s3": "Evil"}
 HARNESS = """const fs = require("fs");
 const [source, given] = [fs.readFileSync(process.argv[2], "utf8"), JSON.parse(fs.readFileSync(process.argv[3], "utf8"))];
 const revealed = new Function("document", `${fs.readFileSync(process.argv[4], "utf8")}\\nreturn revealed;`)({getElementById: () => ({textContent: "[]"})});
-const make = new Function("HUMAN", "people", "labelOf", "h", "state", "nowSeconds", "DAY", "revealed", `${source}\\nreturn {scopeLabel, promptText: typeof promptText === "function" ? promptText : () => "no promptText", firewall};`);
-const page = make("human", () => given.names, (key) => given.names[key] || key, () => ({}), {rules: []}, () => given.now, given.day, revealed);
+const make = new Function("HUMAN", "people", "labelOf", "h", "state", "nowSeconds", "DAY", "revealed", "Nav", `${source}\\nreturn {scopeLabel, promptText: typeof promptText === "function" ? promptText : () => "no promptText", firewall};`);
+const page = make("human", () => given.names, (key) => given.names[key] || key, () => ({}), {rules: []}, () => given.now, given.day, revealed, require(process.argv[5]));
 page.firewall.data = {groups: given.groups, files: [], sets: []};
-console.log(JSON.stringify({scope: given.scopes.map((agents) => page.scopeLabel(agents)), prompts: given.prompts.map(([label, prepared]) => page.promptText(label, prepared))}));
+console.log(JSON.stringify({scope: given.scopes.map((agents) => page.scopeLabel(agents)), prompts: given.prompts.map(([label, prepared]) => page.promptText(label, prepared, []))}));
 """
 
 
@@ -49,7 +50,7 @@ def shown(source: Path, groups: list[dict], scopes: list[list[str]], prompts: li
         harness, given = Path(scratch) / "harness.js", Path(scratch) / "given.json"
         harness.write_text(HARNESS, encoding="utf-8")
         given.write_text(json.dumps({"names": names, "now": NOW, "day": DAY, "groups": groups, "scopes": scopes, "prompts": prompts}), encoding="utf-8")
-        done = subprocess.run(["node", str(harness), str(source), str(given), str(REVEAL)], capture_output=True, text=True, timeout=60, check=False)
+        done = subprocess.run(["node", str(harness), str(source), str(given), str(REVEAL), str(NAV)], capture_output=True, text=True, timeout=60, check=False)
     if done.returncode != 0:
         raise AssertionError(done.stderr.strip()[:500])
     return json.loads(done.stdout)

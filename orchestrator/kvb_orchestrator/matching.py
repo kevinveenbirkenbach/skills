@@ -6,12 +6,15 @@ import time
 from .asking import IN_CLAUDE, IN_CLAUDE_WORDS
 from .council import NEWS, read_claims
 from .denying import LAPSED, requester_of
-from .diffs import stored_diff
-from .errors import Conflict, Missing, ToolError
+from .diffs import bound_diff, stored_diff
+from .errors import Conflict, Missing, ToolError, Unsigned
 from .fields import decode, expect, field
+from .foldreasons import diff_folds, payload_folds
 from .github import GITHUB
+from .handover import APPROVAL_EXPIRED, handed_kind, lapsed_kind, lapsed_words
 from .jobs import (
     blocked_kinds,
+    cli_fields,
     cli_marks,
     row_blocked,
     row_blocked_by,
@@ -20,9 +23,11 @@ from .jobs import (
 from .payloads import denied_roots, payload_files, payload_hash
 from .prdiffs import wanted, with_diffs
 from .previewing import TREE, merge_hash, preview_line
-from .records import digest, iso_epoch, read_jsonl
+from .records import digest, iso_epoch, linked_status, read_jsonl
 from .register import REGISTER, adder, operator_rows, read_register
 from .scores import metric_chips, score_labels
+from .scriptpicks import choices
+from .seen import hunks_of
 from .signed import signing
 from .tree import inside
 
@@ -36,6 +41,19 @@ EXPIRED_REASONS = {
 
 
 HEADLINE = 120
+SCORED = ("scores", "overall")
+
+
+def asked(options: list | None) -> list:
+    """Args:
+        options: a waiting item's options, dicts for a choice, strings for a
+            decision row.
+
+    Returns:
+        The options without SCORED keys, which the score fill adds after the
+        card is shown; a card's hash binds what was asked, not its scores.
+    """
+    return [{key: value for key, value in option.items() if key not in SCORED} if isinstance(option, dict) else option for option in options or []]
 
 
 def headline(card: dict) -> dict:
@@ -139,11 +157,18 @@ class Matching:
         releasing = {f"operator:{row['task']}" for row in rows if self.batches.holds("operator", row["task"])}
         roots = denied_roots(self.settings_files()[0])
         scan = self.tree.get()
+        verified = {review_id for row in rows for review_id in signing.verified_reviews(row["command"])}
+        approved = {review_id for review_id in verified if (review := self.reviews.get(review_id)) is not None and review["status"] == "approved"}
+        expired = {review_id for review_id in approved if linked_status(self.reviews.get(review_id), now) == EXPIRED}
         for row in rows:
             if f"operator:{row['task']}" in releasing or self.row_hidden(hidden, row, consoles):
                 continue
             owner = adder(tasks[row["task"]])
-            cards.append({**self.command_card(row, owner, born_of(owner, names, claims), roots, scan, labels), "to": requester_of(claims, owner)[0], "blocked": row_blocked(row, blocked), "blocked_kind": row_blocked_kind(row, kinds), "blocked_by": row_blocked_by(row, marks, hub)})
+            lapsed = [review_id for review_id in signing.verified_reviews(row["command"]) if review_id in expired]
+            kind = lapsed_kind(handed_kind(row, row_blocked_kind(row, kinds), approved), lapsed)
+            why = lapsed_words(lapsed) if kind == APPROVAL_EXPIRED else row_blocked(row, blocked)
+            cards.append({**self.command_card(row, owner, born_of(owner, names, claims), roots, scan, labels), "to": requester_of(claims, owner)[0], "blocked": why, "blocked_kind": kind, "blocked_by": row_blocked_by(row, marks, hub), "cli_since": cli_fields(row["task"], marks, hub).get("cli_since"), "not_before": row["not_before"] if row["waits"] else None,
+                          "awaits": [review_id for review_id in signing.verified_reviews(row["command"]) if review_id not in approved]})
         directory = self.directory(claims, read_jsonl(self.council / NEWS), now)
         items = self.inbox(now, tasks, directory)
         cards += [self.waiting_card(item, born_of(item["agent"], names, claims), scan, labels) for item in items if self.waits(item)]
@@ -175,24 +200,28 @@ class Matching:
         """
         return {"closed": self.asks.moves + self.decisions.moves + self.reviews.moves}
 
-    def match_open(self, inbox: list[dict]) -> int:
+    def match_open(self, inbox: list[dict]) -> tuple[int, int]:
         """Returns:
-            How many cards match_cards() lists that can be decided, by its
-            filters without building them: pending reviews, open command rows
-            not held by a release and without a row_blocked() reason, none
-            dismissed, and the inbox items waits() keeps.
+            How many cards match_cards() lists that wait on the operator, by
+            its filters without building them, as (decide, cli): decide the
+            cards that can be decided, pending reviews, open command rows
+            without a row_blocked() reason and the inbox items waits() keeps;
+            cli the command cards of terminal rows (CLI only), which
+            row_blocked() keeps out of decide. No row held by a release and
+            none dismissed counts.
         """
         hidden = self.hidden_refs()
         consoles = self.consoles()
         reviews = sum(1 for review in self.reviews.pending() if not self.batches.holds("review", review["id"]) and not self.review_hidden(hidden, review["id"]))
-        rows = sum(1 for row in self.open_rows() if not self.batches.holds("operator", row["task"]) and not row_blocked(row, {}) and not self.row_hidden(hidden, row, consoles))
-        return reviews + rows + sum(1 for item in inbox if self.waits(item))
+        rows = [row for row in self.open_rows() if not self.batches.holds("operator", row["task"]) and not self.row_hidden(hidden, row, consoles)]
+        free = sum(1 for row in rows if not row_blocked(row, {}))
+        return reviews + free + sum(1 for item in inbox if self.waits(item)), sum(1 for row in rows if row["terminal"])
 
     def commit_card(self, review: dict, born: float | None, labels: dict | None) -> dict:
         live = review.get("live_tree")
         reason = "the staged tree changed since it was added" if live not in (None, review["tree"]) else ""
         try:
-            files = stored_diff(self.reviews.pages, "review", review["id"])["diff"]
+            files = bound_diff(self.reviews.pages, review)["diff"]
         except Missing:
             files = None
         preview = self.review_preview(review["id"])
@@ -204,8 +233,10 @@ class Matching:
             "id": f"review:{review['id']}", "kind": "commit", "ref": review["id"], "agent": review.get("agent", ""), "born": born, "created_ts": iso_epoch(review["created"]),
             **place, "title": review["title"], "score": review.get("score", ""), "metrics": metric_chips(review.get("score", ""), labels, True), "gate": review.get("gate", ""),
             "hash": review["tree"], "live_hash": live or review["tree"],
-            "stale": bool(reason), "stale_reason": reason, "files": files, "command": "", "directory": review["worktree"], "reason": "",
-            "diff_error": None if preview is None else preview.get("error"),
+            "stale": bool(reason), "stale_reason": reason, "files": files, "folds": diff_folds(files), "verdicts": self.seen_hunks.of(f"review:{review['id']}", files or []), "hunks": hunks_of(files or []), "command": "", "directory": review["worktree"], "reason": "",
+            "diff_error": None if preview is None else preview.get("error"), "diff_sha256": review.get("diff_sha256", ""),
+            "sealed_sha256": review.get("sealed_sha256", ""), "files_sha256": review.get("files_sha256", ""), "rules_sha256": review.get("rules_sha256", ""),
+            "message": review.get("message", ""), "parent": review.get("parent", ""),
         }
 
     def card_payload(self, row: dict, roots: list[str] | None) -> tuple[list[dict], str, dict | None]:
@@ -256,13 +287,14 @@ class Matching:
         if preview is not None:
             files = preview.get("diff", [])
         repo, branch, worktree = place_of(item["directory"], scan) if item["directory"] else ("", "", "")
-        shown = digest(json.dumps([item["title"], item["command"], item["detail"], item["options"], item["rule"]], sort_keys=True))
+        shown = digest(json.dumps([item["title"], item["command"], item["detail"], asked(item["options"]), item["rule"]], sort_keys=True))
         return {
             "id": f"{item['kind']}:{item['id']}", "kind": "decision" if item["kind"] == "operator" else item["kind"], "entry": item["kind"], "ref": item["id"], "agent": item["agent"], "to": item["to"],
             "born": born, "created_ts": item["ts"], "repo": repo, "branch": branch, "worktree": worktree, "title": item["title"], "score": "",
             "metrics": metric_chips("\n".join((item["title"], item["command"], item["detail"])), labels, False), "gate": "", "hash": shown, "live_hash": shown, "stale": False, "stale_reason": "",
-            "files": files, "command": item["command"], "directory": item["directory"], "reason": item["detail"], "sha256": item["sha256"], "options": item["options"],
+            "files": files, "folds": diff_folds(files), "verdicts": self.seen_hunks.of(f"{item['kind']}:{item['id']}", files or []), "hunks": hunks_of(files or []), "command": item["command"], "directory": item["directory"], "reason": item["detail"], "sha256": item["sha256"], "options": item["options"],
             "recommended": item["recommended"], "multi": item["multi"], "warnings": item["warnings"], "rule": item["rule"], "dry_run": item["dry_run"], "merge": preview_line(preview),
+            "documents": item["documents"], "documents_sha256": item.get("documents_sha256", ""), "tool": item.get("tool", ""),
         }
 
     def command_card(self, row: dict, agent: str, born: float | None, roots: list[str] | None, scan: dict, labels: dict | None) -> dict:
@@ -279,8 +311,8 @@ class Matching:
         return {
             "id": card_id, "kind": "command", "ref": row["task"], "agent": agent, "born": born, "created_ts": snapshot["taken"], "repo": repo, "branch": branch, "worktree": worktree,
             "title": row["command"], "score": "", "metrics": metric_chips(f"{row['command']}\n{row['why']}", labels, False), "gate": "", "hash": snapshot["hash"], "live_hash": live, "stale": stale,
-            "stale_reason": moved if stale else "", "files": snapshot["files"], "command": row["command"], "directory": row["directory"],
-            "reason": row["why"], "sha256": digest(row["command"]), "merge": merge,
+            "stale_reason": moved if stale else "", "files": snapshot["files"], "folds": (diff_folds if snapshot.get("previewed") else payload_folds)(snapshot["files"]), "hunks": hunks_of(snapshot["files"]), "command": row["command"], "directory": row["directory"],
+            "reason": row["why"], "sha256": digest(row["command"]), "merge": merge, "script": row["script"], "params": row["params"], "choices": choices(row),
         }
 
     def live_payload(self, row: dict) -> str:
@@ -325,6 +357,27 @@ class Matching:
             raise Missing(review_id)
         self.reviews.change(review_id, {"live_tree": tree})
         return {"id": review_id, "stale": tree != review["tree"]}
+
+    def match_opened(self, body: bytes, operator: str) -> dict:
+        """Args:
+            body: {"record", "ask"}: the hunk hashes (the card's hunks) of a
+                file the operator opened in the Match detail view, and the
+                hashes whose marks the page wants.
+            operator: the signed-in operator's principal.
+
+        Returns:
+            {"seen": the hashes of ask that operator has opened, "kept":
+            whether the store keeps marks}; while the hub enforces no SSO it
+            keeps none and answers none, and a non-empty record raises
+            Unsigned without touching the store.
+        """
+        payload = decode(body)
+        expect(payload, ("record", "ask"))
+        if self.sso_enforced():
+            return {"seen": self.opened_hunks.opened(operator, payload["record"], payload["ask"]), "kept": True}
+        if payload["record"]:
+            raise Unsigned("the seen store keeps marks under single sign-on only; without it they stay in the page")
+        return {"seen": [], "kept": False}
 
     def match_snapshot(self, body: bytes) -> dict:
         """Args:

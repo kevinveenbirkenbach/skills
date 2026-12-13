@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -16,7 +17,7 @@ import hub_e2e_kit as base
 from hub_support import ASK
 from kvb_orchestrator import batches
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-048-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-048-shots")))
 DONE = """(async () => {@HELPERS@
   const row = (ref) => document.querySelector(`#main .inbox-list > li[data-ref="${ref}"]`);
   if (!(await until(() => row("@OPEN@") && document.querySelector("#main details.inbox-done"), 8000))) {

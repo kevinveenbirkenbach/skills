@@ -9,11 +9,16 @@ from unittest import mock
 
 from hub_case import HubCase
 from hub_support import ASK, HUB
-from kvb_orchestrator import register
+from kvb_orchestrator import register, view
 from kvb_orchestrator.livestate import LiveState
 
 TEMPLATES = HUB / "templates"
 REGISTER = {"work/hub": {"title": "Build the hub", "status": "running", "roles": {"One": "RA"}}}
+SPOKEN = [
+    {"from": "One", "to": [], "text": "disk full", "class": "mayday", "speech": "this is One One One, disk full, over"},
+    {"from": "One", "to": ["Two"], "text": "check the gate", "class": "direct", "speech": "Two, Two, this is One, check the gate, over"},
+    {"from": "Two", "to": [], "text": "gate green", "speech": "all stations, this is Two, gate green, out"},
+]
 PROBE = r"""
 const fs = require("fs");
 const vm = require("vm");
@@ -34,6 +39,7 @@ const timers = () => {
     document, window: {setInterval: (fn, ms) => intervals.push([fn, ms])}, MOVE: 1, RELAYOUT: 15000, tree: {dom: null}, CLOSED_POLL: 2000,
     poll: () => {}, follow: () => {}, fetchTree: () => {}, live: () => true, watchClosed: () => { calls.closed += 1; },
     drawSky: () => { calls.sky += 1; }, relayout: () => { calls.relayout += 1; }, syncRadio: () => { calls.radio += 1; },
+    waveHands: () => {}, Waits: {WAVE_MS: 1000},
   };
   vm.runInNewContext(`${read("page-timers.js")}\nstartTimers();`, context);
   const run = (ms) => intervals.forEach(([fn, every]) => { for (let n = 0; n < Math.floor(ms / every); n += 1) fn(); });
@@ -112,14 +118,14 @@ const streamDraws = async () => {
   const context = {
     El, STREAM_KEEP: 2000, STREAM_WAIT: 20, AbortSignal,
     stream: {key: null, events: [entry("radio:1", "a")], entries: [], last: 0, sessions: {}, busy: false, again: false, dom: {count: new El(), list}, error: "", tag: ""},
-    state: {inbox: []}, ui: {screen: "stream", preset: 0, offline: false}, FEED_LIMIT: 400,
-    live: () => true, nowSeconds: () => 200, activeWaiting: () => false, emptyState: () => new El(),
-    keepTyping: (_, fn) => fn(), keepScroll: (_, fn) => fn(), h: () => new El(),
+    state: {inbox: []}, ui: {screen: "stream", preset: 0, offline: false}, FEED_LIMIT: 400, pagedRows: (key, rows) => ({shown: rows, pager: null}),
+    live: () => true, nowSeconds: () => 200, activeWaiting: () => false, emptyState: () => new El(), agentRowShown: () => true, lifeSig: () => "[]", lifeLine: () => null,
+    keepTyping: (_, fn) => fn(), keepScroll: (_, fn) => fn(), h: () => new El(), tintEntry: (row) => row, repaintConsoles: () => {}, stored: () => null,
     fadeSwap: (box, nodes, around) => (around ? around(box, () => box.replaceChildren(...nodes)) : box.replaceChildren(...nodes)),
     windowKey: () => "w", windowQuery: () => "from=0", filterQuery: () => "kinds=radio",
     fetch: async (url, options) => { requests.push(options.headers["If-None-Match"] || ""); return answer; },
   };
-  vm.runInNewContext(`${read("page-stream.js")}\neventRow = () => new El();`, context);
+  vm.runInNewContext(`${read("expiry.js")}\n${read("page-expiry.js")}\n${read("page-stream.js")}\neventRow = () => new El();`, context);
   const draws = [];
   const note = (name) => draws.push([name, list.replaced]);
   context.drawStream(true);
@@ -172,6 +178,29 @@ class TestRegisterCache(HubCase):
         self.assertIsNot(first, second)
         self.assertIs(first["work/hub"], second["work/hub"])
         self.assertEqual(register.read_register(self.council / "missing.json"), {})
+
+
+class TestRadioWithoutSpeech(HubCase):
+    def spoken(self) -> list[dict]:
+        """Returns:
+            The radio rows of the state the hub builds over SPOKEN, each row
+            written with a speech field of its own.
+        """
+        now = time.time()
+        self.write_council({"news.jsonl": self.jsonl([{**row, "ts": now - 30 + at} for at, row in enumerate(SPOKEN)])})
+        return self.snapshot()["radio"]
+
+    def test_no_radio_row_of_the_state_carries_speech_while_word_and_rest_carry_the_spoken_text(self):
+        radio = self.spoken()
+        self.assertEqual([row["text"] for row in radio], [row["text"] for row in SPOKEN])
+        self.assertEqual([row["text"] for row in radio if "speech" in row], [])
+        self.assertEqual([row["text"] for row in radio if row["text"] not in row["rest"] or "word" not in row], [])
+
+    def test_negative_control_a_build_that_adds_speech_to_its_rows_fails_the_check(self):
+        sound = view.sound_of
+        with mock.patch.object(view, "sound_of", lambda source: {**sound(source), "speech": "spoken twice"}):
+            radio = self.spoken()
+        self.assertEqual([row["text"] for row in radio if "speech" in row], [row["text"] for row in SPOKEN])
 
 
 class TestLiveStateSlots(unittest.TestCase):

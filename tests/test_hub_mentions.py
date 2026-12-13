@@ -227,7 +227,7 @@ class TestPicker(unittest.TestCase):
         for name, call in SEND_SITES.items():
             with self.subTest(file=name):
                 self.assertIn(call, (TEMPLATES / name).read_text(encoding="utf-8"))
-        page = (TEMPLATES / "index.html.j2").read_text(encoding="utf-8")
+        page = (TEMPLATES / "app.js.j2").read_text(encoding="utf-8")
         self.assertLess(page.index('{% include "mentions.js" %}'), page.index('{% include "page-constants.js" %}'))
         self.assertEqual(re.findall(r'\{% include "page-(?:slash|mention)\.js" %\}', page), ['{% include "page-slash.js" %}', '{% include "page-mention.js" %}'])
 

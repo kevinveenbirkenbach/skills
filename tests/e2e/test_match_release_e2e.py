@@ -14,11 +14,12 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]
 
 import hub_e2e_kit as base
+import match_deck_kit as deck_kit
 from hub_case import HubCase
 from hub_support import iso
 from kvb_orchestrator import batches, ledger, skill_scripts
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-012-release-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-012-release-shots")))
 FIRST = "src/app.py"
 RELEASE_AT = 1366
 FLOW = """(async () => {@HELPERS@
@@ -45,6 +46,7 @@ FLOW = """(async () => {@HELPERS@
   };
   const card = () => document.querySelector("#main .match-card.front");
   const front = () => (card() ? card().dataset.card : null);
+@WALK@
   if (!(await until(card, 8000))) {
     return {error: text(document.getElementById("main"))};
   }
@@ -77,23 +79,24 @@ FLOW = """(async () => {@HELPERS@
   document.querySelector(".sheet-box .match-feedback-reject").click();
   await until(() => front() !== order[0], 3000);
   order.push(front());
-  key("w");
+  key("q");
   await until(() => front() !== order[1], 3000);
   order.push(front());
   const width = card().getBoundingClientRect().width;
   const leaned = await swipe(width * 0.4, 0);
   await until(() => front() !== order[2], 3000);
   order.push(front());
-  key("w");
+  key("q");
   await until(() => front() !== order[3], 3000);
   order.push(front());
   const short = await swipe(width * 0.1, 0);
   const stayed = front() === order[4];
+  await seeFiles();
   await swipe(width * 0.4, 4);
   const overview = await until(() => document.querySelector("#main .match-overview"), 3000);
   const rows = overview ? all("#main .match-decision").map((item) => [item.dataset.card, item.dataset.verdict, text(item.querySelector(".match-decision-feedback"))]) : [];
   const release = document.querySelector("#main .match-release");
-  const found = {order, prefill, leaned, short, stayed, rows, label: text(release), disabled: release.disabled, wide: document.documentElement.scrollWidth > window.innerWidth + 1};
+  const found = {order, prefill, leaned, short, stayed, rows, label: name(release), shown: text(release), disabled: release.disabled, wide: document.documentElement.scrollWidth > window.innerWidth + 1};
   if (@RELEASE@) {
     const toastAfter = async (click) => {
       const shown = new Set(all("#toasts .toast"));
@@ -112,7 +115,8 @@ FLOW = """(async () => {@HELPERS@
       all("#main .match-card").filter((node) => !node.hasAttribute("data-blocked") && (cleared || !shownBefore.has(node.dataset.card))).forEach((node) => flashed.add(node.dataset.card));
     }, 20);
     found.toast = await toastAfter(() => document.querySelector("#main .match-release").click());
-    found.emptied = @SIGNS@ ? Boolean(await until(() => document.querySelector("#main .match-stack .empty"), 15000)) : false;
+    const settled = () => !document.querySelector('#main .match-card[data-card="release"]') && all("#main .match-stack .match-card[data-card]").every((node) => node.dataset.card.startsWith("operator:"));
+    found.emptied = @SIGNS@ ? Boolean(await until(settled, 15000)) : false;
     await sleep(@SIGNS@ ? 2500 : 0);
     window.clearInterval(watch);
     found.flashed = [...flashed];
@@ -175,7 +179,7 @@ class TestMatchRelease(HubCase):
         widths = sorted(base.WIDTHS, key=lambda size: size[0] == RELEASE_AT)
         steps = []
         for width, height in widths:
-            flow = FLOW.replace("@HELPERS@", base.HELPERS).replace("@FIRST@", FIRST).replace("@SIGNS@", "true" if signs else "false")
+            flow = FLOW.replace("@HELPERS@", base.HELPERS).replace("@WALK@", deck_kit.WALK).replace("@FIRST@", FIRST).replace("@SIGNS@", "true" if signs else "false")
             flow = flow.replace("@RELEASE@", "true" if width == RELEASE_AT else "false")
             steps.append({"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}#tasks/match", "wait": 1500, "probe": flow, "shot": str(OUT / f"{browser}-{width}-overview.png")})
         return steps
@@ -187,7 +191,7 @@ class TestMatchRelease(HubCase):
         self.assertEqual((found["prefill"], found["leaned"], found["short"], found["stayed"]), (reason, "accept", "accept", True), found)
         expected = [[self.cards[0], "reject", f"{reason}\nalso add a test"], [self.cards[1], "accept", None], [self.cards[2], "accept", None]]
         self.assertEqual(sorted(found["rows"]), sorted(expected), found)
-        self.assertEqual((found["label"], found["disabled"], found["wide"]), ("Release", False, False), found)
+        self.assertEqual((found["label"], found["shown"], found["disabled"], found["wide"]), ("Release", "", False, False), found)
 
     def run_flow(self, browser: str, driver: str, binary: str, signs: bool) -> dict:
         with mock.patch.object(batches, "UNDO", 0.3):

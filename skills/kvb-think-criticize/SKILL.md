@@ -1,10 +1,9 @@
 ---
 name: kvb-think-criticize
 description: >
-  Constructive criticism of a plan, design, text or code,
-  hardened by dialectic. Trigger on "kritisiere",
-  "konstruktive Kritik", "was haeltst du davon", or honest feedback
-  requests.
+  Constructive, dialectic-hardened criticism of a plan, design, text or code.
+  Trigger on "kritisiere", "konstruktive Kritik", "was haeltst du davon", or
+  honest feedback.
 ---
 
 Critical but constructive: the goal is a better result, not a verdict on its

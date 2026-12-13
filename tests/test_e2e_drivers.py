@@ -10,6 +10,8 @@ import threading
 import unittest
 from pathlib import Path
 
+from stubs import stub
+
 E2E = Path(__file__).resolve().parent / "e2e"
 GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 BANNERS = {"bidi.mjs": "WebDriver BiDi listening on ws://127.0.0.1:{port}", "cdp.mjs": "DevTools listening on ws://127.0.0.1:{port}/devtools/browser/x"}
@@ -51,9 +53,8 @@ class TestDrivers(unittest.TestCase):
             with self.subTest(driver=driver), tempfile.TemporaryDirectory() as tmp:
                 held: list[socket.socket] = []
                 self.addCleanup(close_all, held)
-                browser = Path(tmp) / "browser"
-                browser.write_text(f"#!/bin/sh\necho '{banner.format(port=silent_server(held))}' >&2\nsleep 2\nexit 3\n", encoding="utf-8")
-                browser.chmod(0o755)
+                browser = stub("hub/e2e-dying-browser.sh", Path(tmp) / "browser")
+                browser.with_name("browser.banner").write_text(f"{banner.format(port=silent_server(held))}\n", encoding="utf-8")
                 plan = Path(tmp) / "plan.json"
                 plan.write_text(json.dumps({"steps": []}), encoding="utf-8")
                 done = subprocess.run(["node", str(E2E / driver), str(browser), str(plan)], capture_output=True, text=True, timeout=60, check=False)

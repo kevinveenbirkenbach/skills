@@ -16,9 +16,12 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from stubs import stub
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SKILL = REPO_ROOT / "skills" / "kvb-release-cut"
 CUT = SKILL / "scripts" / "cut.py"
+PINS = REPO_ROOT / "skills" / "kvb-org-operator" / "scripts" / "pins.py"
 UPSTREAM = "c" * 40
 FOREIGN = "f" * 40
 TAG = "v1.0.0"
@@ -46,7 +49,11 @@ print(json.dumps(response["document"]))
 sys.exit(response["exit"])
 """
 FAKE_PKGMGR = """#!{python}
-import pathlib, sys
+import json, pathlib, sys
+if sys.argv[1:2] == ["release"]:
+    with pathlib.Path(__file__).with_name("releases.jsonl").open("a") as releases:
+        releases.write(json.dumps(sys.argv[2:]) + "\\n")
+    sys.exit(0)
 version = pathlib.Path(__file__).with_name("version.txt").read_text().strip()
 print("pkgmgr version info")
 print("Installed (Python env):  " + version + " (dist: kpmx)")
@@ -123,14 +130,13 @@ class Fixture(unittest.TestCase):
         self.install(self.quality, {LOCK: json.dumps(lock)})
         self.site = self.tmp / "site"
         self.install(self.site, {PACKAGE: "COPIED = True\n"})
-        self.node = self.tmp / "node-bin" / "node"
-        self.install(self.node.parent, {"node": "#!/bin/sh\nexit 0\n"})
-        self.node.chmod(0o755)
+        self.node = stub("exit/0.sh", self.tmp / "node-bin" / "node")
 
     def install_skill(self) -> None:
         skill = self.tmp / ".agents" / "skills" / "kvb-release-cut"
         (skill / "scripts").mkdir(parents=True)
-        shutil.copy(CUT, skill / "scripts" / "cut.py")
+        for script in (CUT, *CUT.parent.glob("*.sh")):
+            shutil.copy(script, skill / "scripts" / script.name)
         self.cut = skill / "scripts" / "cut.py"
         self.pin_file = skill / "pin.json"
         self.pin = json.loads((SKILL / "pin.json").read_text(encoding="utf-8"))
@@ -211,7 +217,7 @@ class Fixture(unittest.TestCase):
         document = self.attestation()
         for key in ("invocations", "verdicts", "severities", "coverage", "accepted", "tokens", "minutes", "verdict"):
             del document[key]
-        return {**document, "files": ["README.md", "app.py"], "seeds": [], "out": str(self.out), "skill": "SKILL.md"}
+        return {**document, "files": ["README.md", "app.py"], "deleted": [], "seeds": [], "out": str(self.out), "skill": "SKILL.md"}
 
     def respond(self, document: dict, code: int) -> None:
         (self.state / "response.json").write_text(json.dumps({"document": document, "exit": code}), encoding="utf-8")
@@ -245,5 +251,24 @@ class Fixture(unittest.TestCase):
         words = shlex.split(document["row"])
         return words[words.index("--command") + 1]
 
-    def bash(self, script: str) -> int:
-        return subprocess.run(["bash", "-c", script], env=self.env, capture_output=True, check=False).returncode
+    def releases(self) -> list:
+        path = self.pkgmgr.with_name("releases.jsonl")
+        return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
+
+    def run_row(self, command: str, pins: list[str] = ()) -> int:
+        """Args:
+            command: the row's command; its last word, the ANSI-C quoted
+                message, is passed decoded as the message file holds it.
+            pins: the row's --pin values; given, the command runs through
+                pins.py run as operator.py add stores it.
+        """
+        argv = [*shlex.split(command)[:-1], self.message.read_text(encoding="utf-8").rstrip("\n")]
+        pinned = [word for pin in pins for word in ("--pin", *pin.rsplit("=", 1))]
+        if pins:
+            argv = [sys.executable, "-I", str(PINS), "run", *pinned, "--", *argv]
+        return subprocess.run(argv, env=self.env, capture_output=True, check=False).returncode
+
+    def row_pins(self) -> tuple[str, list[str]]:
+        self.respond(self.attestation(), 0)
+        words = shlex.split(self.row()[1]["row"])
+        return words[words.index("--command") + 1], [words[at + 1] for at, word in enumerate(words) if word == "--pin"]

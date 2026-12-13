@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -16,14 +17,18 @@ import test_resources_view_e2e as res
 import test_workbench_w4_e2e as w4
 from hub_case import HubCase
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-070-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-070-shots")))
 OPUS = "claude-opus-5-5"
+DAY = 86400
+WEEK = 7 * DAY
+OLD_SKILL = "kvb-old"
 KIT = """
   const box = () => document.querySelector("#main .res-usage");
   const rows = () => all("#main .res-usage tbody tr.use-row");
   const keys = () => rows().map((row) => row.dataset.key);
   const cells = (column) => rows().map((row) => text(row.querySelector(`[data-column="${column}"]`)));
   const group = () => document.querySelector("#main [data-usage-group]");
+  const period = () => document.querySelector("#main [data-usage-period]");
   const choose = (select, value) => {
     select.value = value;
     select.dispatchEvent(new Event("change", {bubbles: true}));
@@ -37,7 +42,7 @@ KIT = """
   const wide = () => ({wide: document.documentElement.scrollWidth > innerWidth + 1});
 """
 EXPLORE = """(async () => {@HELPERS@@READ@@KIT@
-  if (!(await until(() => document.querySelector("#main .res-panels-menu") && box(), 15000))) {
+  if (!(await until(() => document.querySelector("#page-tools .res-panels-menu") && box(), 15000))) {
     return {error: text(document.getElementById("main"))};
   }
   await pickPanel("usage", true);
@@ -62,10 +67,36 @@ RESET = """(async () => {@HELPERS@@READ@@KIT@
   await pickPanel("usage", false);
   return {cleared, after, panels: panelsShown(), page: wide(), violations: window.e2eViolations || null};
 })()"""
+PERIOD = """(async () => {@HELPERS@@READ@@KIT@
+  const asked = [];
+  const fetched = window.fetch;
+  window.fetch = (url, options) => {
+    if (String(url).startsWith("/api/usage?")) {
+      asked.push(new URLSearchParams(String(url).split("?")[1]));
+    }
+    return fetched(url, options);
+  };
+  await pickPanel("usage", true);
+  choose(group(), "skill");
+  if (!(await until(() => keys().length === 3, 8000))) {
+    return {error: text(box())};
+  }
+  const pick = async (seconds, done) => {
+    const before = asked.length;
+    choose(period(), String(seconds));
+    const shown = Boolean(await until(() => asked.length > before && done(), 6000));
+    const query = asked[asked.length - 1];
+    return {shown, keys: [...keys()].sort(), query: {group: query.get("group"), minutes: Math.round((Date.now() / 1000 - Number(query.get("since"))) / 60), until: query.has("until")}};
+  };
+  const week = await pick(@WEEK@, () => keys().includes("@OLD@"));
+  const day = await pick(@DAY@, () => !keys().includes("@OLD@"));
+  window.fetch = fetched;
+  return {week, day, page: wide(), violations: window.e2eViolations || null};
+})()"""
 
 
 def probe(template: str) -> str:
-    for key, value in {"@HELPERS@": base.HELPERS, "@READ@": res.READ, "@KIT@": KIT}.items():
+    for key, value in {"@HELPERS@": base.HELPERS, "@READ@": res.READ, "@KIT@": KIT, "@WEEK@": str(WEEK), "@DAY@": str(DAY), "@OLD@": OLD_SKILL}.items():
         template = template.replace(key, value)
     return template
 
@@ -73,8 +104,9 @@ def probe(template: str) -> str:
 def seed(case: HubCase) -> None:
     """Args:
         case: a hub case whose sampler folder gets the samples, the four token
-            rows of skills kvb-help and i8-test and the context row; it sets
-            case.start and case.base.
+            rows of skills kvb-help and i8-test, a usage row of OLD_SKILL three
+            days back that only a period longer than a day reaches, and the
+            context row; it sets case.start and case.base.
     """
     now = int(time.time())
     case.start = now - now % 60 - w4.ROWS * 60
@@ -89,8 +121,9 @@ def seed(case: HubCase) -> None:
     folder.mkdir()
     (folder / "samples.jsonl").write_text(case.jsonl([case.sample(index) for index in range(w4.ROWS)]), encoding="utf-8")
     (folder / "tokens.jsonl").write_text(case.jsonl([{name: value for name, value in row.items() if name not in ("skill", "tool")} for row in tokens]), encoding="utf-8")
-    (folder / "usage.jsonl").write_text(case.jsonl(tokens), encoding="utf-8")
-    (folder / "context.jsonl").write_text(case.jsonl([{"t": hour - hour % 86400, "agent": "Skills", "turns": {"12": 1, "30": 2, "99": 1}, "compactions": 2}]), encoding="utf-8")
+    old = {"t": hour - 3 * DAY, "agent": "Skills", "model": OPUS, "input": 70, "output": 7, "cache_read": 0, "cache_write": 0, "skill": OLD_SKILL}
+    (folder / "usage.jsonl").write_text(case.jsonl([old, *tokens]), encoding="utf-8")
+    (folder / "context.jsonl").write_text(case.jsonl([{"t": hour - hour % DAY, "agent": "Skills", "turns": {"12": 1, "30": 2, "99": 1}, "compactions": 2}]), encoding="utf-8")
     case.base = f"http://{case.host}/"
 
 
@@ -111,13 +144,14 @@ class TestResourcesUsage(HubCase):
             steps += [
                 {"width": width, "height": height, "url": f"{self.base}?{width}#resources", "wait": 1200, "probe": probe(EXPLORE), "shot": f"{shot}-usage.png"},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(RESET), "shot": f"{shot}-usage-reset.png"},
+                {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(PERIOD), "shot": f"{shot}-usage-period.png"},
             ]
         return steps
 
     def check(self, data: dict, browser: str) -> None:
         results = iter(data["results"])
         for width, _ in base.WIDTHS:
-            explore, reset = next(results), next(results)
+            explore, reset, period = next(results), next(results), next(results)
             with self.subTest(browser=browser, width=width):
                 self.assertNotIn("error", explore, explore)
                 by_skill = explore["bySkill"]
@@ -137,6 +171,12 @@ class TestResourcesUsage(HubCase):
                 self.assertEqual(reset["panels"][-2:], [["resources-usage", True], ["resources-github", True]])
                 self.assertEqual(reset["page"], {"wide": False})
                 self.assertEqual(w4.quiet(reset["violations"]), [])
+                self.assertNotIn("error", period, period)
+                day = ["", "i8-test", "kvb-help"]
+                self.assertEqual(period["week"], {"shown": True, "keys": sorted([*day, OLD_SKILL]), "query": {"group": "skill", "minutes": WEEK // 60, "until": False}}, period)
+                self.assertEqual(period["day"], {"shown": True, "keys": day, "query": {"group": "skill", "minutes": DAY // 60, "until": False}}, period)
+                self.assertEqual(period["page"], {"wide": False})
+                self.assertEqual(w4.quiet(period["violations"]), [])
 
     def test_chromium_groups_drills_down_and_sorts_the_usage_by_estimated_cost_at_three_widths(self):
         data = self.drive(self.steps("chromium"), None, init=w4.GUARD)
@@ -144,7 +184,6 @@ class TestResourcesUsage(HubCase):
         self.assertEqual(data["errors"], [])
         self.check(data, "chromium")
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_groups_drills_down_and_sorts_the_usage_by_estimated_cost_at_three_widths(self):
         data = self.drive(self.steps("firefox"), None, "bidi.mjs", os.environ.get("FIREFOX", "firefox"), init=w4.GUARD)
         (OUT / "firefox-resources-usage.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

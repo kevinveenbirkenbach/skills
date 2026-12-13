@@ -27,6 +27,20 @@ vm.runInNewContext(`
   out.shown = ids();
   toBack("release");
   out.back = ids();
+  matchView.decisions.clear();
+  matchView.order = ["hidden", "release", "b"];
+  matchView.shown = "release";
+  matchOrder([card("hidden", 1), card("b", 2), card("e", 5)]);
+  out.reached = ids();
+  matchView.shown = "b";
+  matchView.order = ["hidden", "release", "b"];
+  matchOrder([card("hidden", 1), card("b", 2), card("e", 5)]);
+  out.ahead = ids();
+  matchView.order = ["release", "b"];
+  matchView.shown = "release";
+  toBack("release");
+  matchOrder([card("b", 2), card("e", 5)]);
+  out.skipped = ids();
 `, sandbox);
 console.log(JSON.stringify(sandbox.out));
 """
@@ -96,6 +110,15 @@ class TestReleaseCardLast(unittest.TestCase):
 
     def test_sending_the_release_card_back_puts_it_last(self):
         self.assertEqual(self.data["back"], "b,c,a,d,release")
+
+    def test_a_visible_release_card_keeps_new_cards_behind_it_even_after_a_hidden_card(self):
+        self.assertEqual(self.data["reached"], "hidden,release,b,e")
+
+    def test_until_the_release_card_is_reached_new_cards_queue_before_it(self):
+        self.assertEqual(self.data["ahead"], "hidden,e,release,b")
+
+    def test_a_skipped_release_card_takes_new_cards_before_it_again(self):
+        self.assertEqual(self.data["skipped"], "b,e,release")
 
 
 if __name__ == "__main__":

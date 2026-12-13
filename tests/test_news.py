@@ -10,6 +10,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from radio_support import unframed
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 NEWS = REPO_ROOT / "skills" / "kvb-org-organize" / "scripts" / "news.py"
 
@@ -45,15 +47,15 @@ class TestNews(unittest.TestCase):
     def _hook(self, sid: str) -> list[str]:
         result = self._exec(NEWS, None, json.dumps({"session_id": sid, "prompt": "x"}), ("hook",))
         self.assertEqual(result.returncode, 0, result.stderr)
-        return [line.split(" ", 3)[3] for line in result.stdout.splitlines()]
+        return [line.split(" ", 3)[3] for line in unframed(result.stdout)]
 
     def _mailbox(self, sid: str) -> list[str]:
         result = self._exec(NEWS, None, json.dumps({"session_id": sid}), ("mailbox",))
         self.assertIn(result.returncode, (0, 2), result.stderr)
-        return [line.split(" ", 3)[3] for line in result.stderr.splitlines()]
+        return [line.split(" ", 3)[3] for line in unframed(result.stderr)]
 
     def test_every_session_sees_a_post_once_when_its_turn_ends_except_its_author(self):
-        stamp, sent = self._cli("s1", "post", "core #1358   merged").stdout.splitlines()
+        stamp, sent = unframed(self._cli("s1", "post", "core #1358   merged").stdout)
         self.assertEqual((stamp.startswith("ts: "), sent), (True, "sent newsletter to all"))
         self.assertEqual(self._hook("s2"), [])
         self.assertEqual(self._mailbox("s2"), ["One: core #1358 merged"])
@@ -65,7 +67,7 @@ class TestNews(unittest.TestCase):
         self._cli("s1", "post", "your gate is granted", "--to", "Two")
         self.assertEqual(self._mailbox("s3"), [])
         self.assertEqual(self._mailbox("s2"), ["One to Two: your gate is granted"])
-        self.assertEqual(len(self._cli("s1", "show", "--all").stdout.splitlines()), 1)
+        self.assertEqual(len(unframed(self._cli("s1", "show", "--all").stdout)), 1)
 
     def test_hook_never_fails_and_post_needs_a_session(self):
         self.assertEqual(self._exec(NEWS, None, "not json", ("hook",)).returncode, 0)

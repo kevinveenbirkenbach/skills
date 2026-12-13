@@ -4,6 +4,9 @@
     --listen-port: port the server listens on.
     --public-port: port browsers and agents reach the hub on; the Host and
         Origin headers must name it.
+    --principal-port: port the principal door listens on beside the hub
+        port, on the same address; it answers POST /principal/* only and is
+        the one port ever forwarded to a remote agent.
     --council: directory holding rasci.json, news.jsonl, queue-history.jsonl,
         night.json, radio-silence.json and the claims under cluster/*/ and
         work/*/; a missing file leaves its part of the state empty. The board
@@ -72,12 +75,12 @@ import ssl
 import threading
 from pathlib import Path
 
-from kvb_orchestrator import NAME
+from kvb_orchestrator import NAME, principaldoor
 from kvb_orchestrator.engines import Engines
 from kvb_orchestrator.errors import ToolError
 from kvb_orchestrator.exchange import HubServer
 from kvb_orchestrator.handler import Handler
-from kvb_orchestrator.hub import Places, open_hub, sighting, stations
+from kvb_orchestrator.hub import Places, open_hub, releases, sighting, stations
 from kvb_orchestrator.keys import key_from
 from kvb_orchestrator.language import Model
 from kvb_orchestrator.livestate import LIVE_TTL
@@ -89,7 +92,7 @@ from kvb_orchestrator.speechservice import Service
 def main() -> int:
     parser = argparse.ArgumentParser(prog=NAME)
     parser.add_argument("--bind", required=True)
-    for name in ("--listen-port", "--public-port"):
+    for name in ("--listen-port", "--public-port", "--principal-port"):
         parser.add_argument(name, type=int, required=True)
     paths = ("--council", "--pages", "--state", "--host-state", "--skills", "--transcripts", "--templates", "--tree-file", "--timers", "--kept", "--vendor", "--cleanup", "--offices", "--llm-key-file", "--approvers")
     for name in (*paths, "--piper", "--voices", "--whisper", "--whisper-model", "--scratch", "--speech-key-file"):
@@ -128,7 +131,9 @@ def main() -> int:
     server.hub = hub
     sighting(hub, threading.Event())
     stations(hub, threading.Event())
-    print(f"{NAME}: listening on {args.bind}:{args.listen_port}, public port {args.public_port}", flush=True)
+    releases(hub, threading.Event())
+    principaldoor.opened(args.bind, args.principal_port, hub)
+    print(f"{NAME}: listening on {args.bind}:{args.listen_port}, public port {args.public_port}, principal door {args.bind}:{args.principal_port}", flush=True)
     server.serve_forever()
     return 0
 

@@ -1,0 +1,8 @@
+svg[data-rank-badge] {
+  display: inline-block;
+  width: auto;
+  height: var(--rank-badge-size, 32px);
+  max-width: 100%;
+  vertical-align: middle;
+  flex-shrink: 0;
+}

@@ -17,9 +17,11 @@ Undoes the night of `kvb-org-drain` or `kvb-org-suspend`; the state lives in
    run kvb-agent-resume; verify with night.py status."
 4. A handover whose session is not live (`ls
    ~/.claude/projects/*/memory/handover_night_*.md`, session id in the name)
-   belongs to a session a reboot ended: hand the operator its resume through
-   `kvb-org-operator` (reopen it from the VS Code session list, or `claude
-   --resume <session id>` in a terminal), then send it the same message.
+   belongs to a session a reboot or a killed scope ended: hand the operator
+   its resume through `kvb-org-operator`, the command `claude-scope
+   resume-command <agent> <session id>` prints (its own
+   `agents.slice/claude-<agent>-<id>.scope`, requirement 328), run in the
+   editor's terminal, then send it the same message.
 
 Every task resumes under its row in the `kvb-org-rasci` register.
 

@@ -1,0 +1,9 @@
+[Unit]
+Description=Orchestrator master cleanup plan ten minutes after its last run
+
+[Timer]
+OnActiveSec=1min
+OnUnitInactiveSec=10min
+
+[Install]
+WantedBy=timers.target

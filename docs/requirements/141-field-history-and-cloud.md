@@ -53,5 +53,5 @@ flowchart TD
 - Integration:
   - n/a: page-only change.
 - E2E:
-  - [ ] History recall in a sheet field and a one-line field, the cloud in
+  - [x] History recall in a sheet field and a one-line field, the cloud in
         the reject sheet, at 1920 and 390.

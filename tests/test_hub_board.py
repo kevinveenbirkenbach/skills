@@ -78,9 +78,9 @@ class TestHubBoard(HubCase):
             with self.subTest(old=old):
                 self.write_council({"night.json": {"mode": old, "active": "Operator", "awake": []}})
                 self.assertEqual(self.snapshot()["night"], new)
-        self.assertEqual(state["agent_order"], ["B session", "A", "Gatekeeper", "Skills session"])
+        self.assertEqual(state["agent_order"], ["B", "A", "Gatekeeper", "Skills session"])
         self.write_council({"agent-order.json": {"agents": ["Gatekeeper", "Nobody", "A", "A"], "set": "2026-11-07T10:00:00+00:00"}})
-        self.assertEqual(self.snapshot()["agent_order"], ["Gatekeeper", "A", "B session", "Skills session"])
+        self.assertEqual(self.snapshot()["agent_order"], ["Gatekeeper", "A", "B", "Skills session"])
         register = (self.council / "rasci.json").read_text(encoding="utf-8")
 
         signer = self.pin()
@@ -96,12 +96,12 @@ class TestHubBoard(HubCase):
         self.assertEqual((status, result["ok"], result["runs"][0]["stdout"]), (200, True, "done"))
         self.assertEqual(self.scripts.calls[-1], (skill_scripts.RADIO, ["clear", "--force", "--session", "Operator"]))
         self.assertEqual(self.tell_all({"text": "main is green", "class": "newsletter"}, signer)[0], 200)
-        message_id = self.tool("operator_message", {"id": self.snapshot()["messages"][-1]["id"], "text": "main is green", "to": "*"})["structuredContent"]["id"]
+        message_id = self.tool("operator_message", {"id": self.snapshot()["messages"][-1]["id"], "text": "main is green", "to": "Skills"})["structuredContent"]["id"]
         self.assertEqual(self.scripts.calls[-1], (skill_scripts.RADIO, ["post", "--session", "Operator", f"[kvb-orchestrator msg {message_id}] main is green"]))
-        self.assertEqual(board("order", {"agents": ["Gatekeeper", "A", "B session"]})[0], 200)
-        self.assertEqual(self.scripts.calls[-1], (skill_scripts.RASCI, ["agents", "order", "Gatekeeper,A,B session"]))
+        self.assertEqual(board("order", {"agents": ["Gatekeeper", "A", "B"]})[0], 200)
+        self.assertEqual(self.scripts.calls[-1], (skill_scripts.RASCI, ["agents", "order", "Gatekeeper,A,B"]))
         calls = len(self.scripts.calls)
-        for payload in ({"agents": ["A,B"]}, {"agents": ["A", "A"]}, {"agents": []}, {"agents": ["-x"]}, {"agents": "A"}, {"text": "x"}, {"agents": ["A", "Nobody"]}, {"agents": ["C"]}):
+        for payload in ({"agents": ["A,B"]}, {"agents": ["A", "A"]}, {"agents": []}, {"agents": ["-x"]}, {"agents": "A"}, {"text": "x"}, {"agents": ["A", "Nobody"]}, {"agents": ["C"]}, {"agents": ["B session"]}):
             with self.subTest(payload=payload):
                 self.assertEqual(board("order", payload)[0], 400)
         self.assertEqual(len(self.scripts.calls), calls)

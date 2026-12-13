@@ -152,10 +152,10 @@ class TestHubState(HubCase):
         self.assertEqual(
             set(state),
             {
-                "now", "since", "until", "first", "alarm_since", "reviews", "asks", "decisions", "messages", "reasons", "operator",
-                "schedules", "tasks", "task_edges", "queue_line", "queue_jobs", "agent_order", "radio", "claims", "grants", "night", "night_parts", "presence", "beats", "runner", "runner_down", "silence", "graph",
+                "now", "since", "until", "first", "alarm_since", "reviews", "withdrawn", "asks", "decisions", "messages", "reasons", "operator",
+                "schedules", "tasks", "task_edges", "queue_line", "queue_jobs", "flow_today", "agent_order", "radio", "claims", "grants", "mail", "night", "night_parts", "presence", "beats", "runner", "runner_down", "needs_you", "leaks", "hooks_down", "agent_modes", "belts", "deaf", "unreachable", "signing", "silence", "graph",
                 "inbox", "lapsed", "pending", "rules", "approvers", "jobs", "views", "llm", "people", "humans", "settings", "media", "speech",
-                "badges", "kinds",
+                "badges", "tasks_cli", "kinds",
             },
         )
         self.assertEqual([phrasing.joined((row["word"], row["rest"])) for row in state["radio"]], [
@@ -175,7 +175,7 @@ class TestHubState(HubCase):
         })
         self.assertAlmostEqual(state["now"] - state["since"], view.RADIO_WINDOW)
         self.assertEqual((state["night"], state["silence"]), ("day", None))
-        self.assertEqual(state["agent_order"], ["Skills session", "subagent general-purpose (default)", "Gatekeeper", "Maintainer", "Skills"])
+        self.assertEqual(state["agent_order"], ["Skills", "Gatekeeper", "Maintainer", "Unassigned"])
         radio = [(row["from"], row["to"], row["class"], row["text"]) for row in state["radio"]]
         self.assertEqual(radio, [
             ("Skills", ["Maintainer"], "post", "ready"),

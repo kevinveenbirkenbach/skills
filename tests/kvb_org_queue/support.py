@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import json
 import os
@@ -14,6 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
+MULTILINE_COMMANDS = json.loads((REPO_ROOT / "tests" / "fixtures" / "queue" / "multiline-commands.json").read_text(encoding="utf-8"))
 QUEUE = REPO_ROOT / "skills" / "kvb-org-queue" / "scripts" / "queue.py"
 HISTORY = REPO_ROOT / "skills" / "kvb-org-queue" / "scripts" / "history.py"
 GATES = REPO_ROOT / "skills" / "kvb-check-gate" / "scripts" / "gates.py"
@@ -56,8 +58,25 @@ CHILD = (
 def _load(path: Path):
     spec = importlib.util.spec_from_file_location(f"{path.stem}_under_test", path)
     module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
+
+
+@contextlib.contextmanager
+def everywhere(queue: object, name: str, new: object = mock.DEFAULT, **kwargs: object):
+    """Args:
+        queue: the loaded queue.py.
+        name: a name queue.py and some of its parts under core/ bind.
+        new, kwargs: as for mock.patch.object.
+    Yields:
+        The one replacement every binding of name shares.
+    """
+    with mock.patch.object(queue, name, new, **kwargs) as patched, contextlib.ExitStack() as stack:
+        for loaded in queue.parts.values():
+            if name in vars(loaded):
+                stack.enter_context(mock.patch.object(loaded, name, patched))
+        yield patched
 
 
 def history_row(seq: int, **fields: object) -> dict:
@@ -134,7 +153,11 @@ class Commands:
         self.history_file = self.root / "queue-history.jsonl"
         self.kept = home / ".local" / "state" / "agents-council" / "queue-history.jsonl"
         self.config = self.base / "config.json"
-        self.enterContext(mock.patch.dict(os.environ, {"AGENTS_COUNCIL_ROOT": str(self.root), "AGENTS_COUNCIL_CONFIG": str(self.config)}))
+        self.proc = self.base / "proc"
+        self.proc.mkdir()
+        (self.proc / "meminfo").write_text("MemTotal: 16000000 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n", encoding="utf-8")
+        quiet = {"KVB_PROC_ROOT": str(self.proc), "KVB_CGROUP_ROOT": str(self.base / "cgroup")}
+        self.enterContext(mock.patch.dict(os.environ, {"AGENTS_COUNCIL_ROOT": str(self.root), "AGENTS_COUNCIL_CONFIG": str(self.config), **quiet}))
         self.cfg = {
             "disk": str(self.base),
             "thresholds_gb": {"warn": 0, "stop": 0, "critical": 0},
@@ -153,14 +176,12 @@ class Commands:
             "work/done": {"roles": {}, "status": "done"},
             "hotfix/fix-1": {"roles": {}, "status": "running", "stage": "pr"},
         }), encoding="utf-8")
-        self.env = {
-            "PATH": os.environ["PATH"],
-            "HOME": str(home),
-            "GIT_CEILING_DIRECTORIES": str(self.base.parent),
-            "AGENTS_COUNCIL_ROOT": str(self.root),
-            "AGENTS_COUNCIL_CONFIG": str(self.config),
-            "CLAUDE_PROJECT_DIR": str(self.base / "project"),
-        }
+        sensor = self.base / "cool-sys" / "class" / "hwmon" / "hwmon0"
+        sensor.mkdir(parents=True)
+        (sensor / "name").write_text("coretemp\n", encoding="utf-8")
+        (sensor / "temp1_input").write_text("40000\n", encoding="utf-8")
+        self.env = {"PATH": os.environ["PATH"], "HOME": str(home), "GIT_CEILING_DIRECTORIES": str(self.base.parent), "AGENTS_COUNCIL_ROOT": str(self.root),
+                    "AGENTS_COUNCIL_CONFIG": str(self.config), "CLAUDE_PROJECT_DIR": str(self.base / "project"), "KVB_QUEUE_SYS": str(self.base / "cool-sys"), **quiet}
 
     def write_config(self) -> None:
         self.config.write_text(json.dumps(self.cfg), encoding="utf-8")

@@ -254,7 +254,7 @@
     }
     const label = `${CLASSES[message.cls] || message.cls} to ${message.to === "*" ? "all" : message.to}`;
     const fields = {to: message.to, text: message.text, upload: message.upload, class: message.cls, voice: message.voice};
-    const signed = await signedProof("/api/messages/sign", fields, label);
+    const signed = await signedProof("/api/messages/sign", fields, label, undefined, await messageItems([fields]));
     if (!signed) {
       return false;
     }
@@ -327,10 +327,16 @@
         throw new Error("no recording");
       }
       parts.status.textContent = "Converting …";
-      const stored = await send("/api/voice", await wavOf(blob, sound, state.speech.seconds), "audio/wav");
+      const wav = await wavOf(blob, sound, state.speech.seconds);
+      const digest = await wavDigest(wav);
+      const stored = await send("/api/voice", wav, "audio/wav");
       if (!stored.ok || !stored.data) {
         throw new Error(`${stored.status} ${stored.text}`.trim());
       }
+      if (stored.data.sha256 !== digest) {
+        throw new Error("the hub stored another recording than this page sent");
+      }
+      rememberRecording(stored.data.id, digest);
       parts.status.textContent = "Transcribing …";
       const heard = await heardNote(stored.data.id);
       if (heard.status === "failed") {
@@ -593,8 +599,8 @@
   }
 
   function composerForm() {
-    const channel = h("select", {class: "field"}, CHANNELS.map(([id, label]) => h("option", {value: id}, label)));
-    const recipient = h("select", {class: "field"});
+    const channel = h("select", {class: "field", "aria-label": "Channel", "data-tip": "Channel: how the message goes out"}, CHANNELS.map(([id, label]) => h("option", {value: id}, label)));
+    const recipient = h("select", {class: "field", "aria-label": "To", "data-tip": "To: the agent that gets the message"});
     const toField = h("label", {}, "To", recipient);
     const text = h("textarea", {"aria-label": "Message", placeholder: "Message to the agents …", maxlength: 20000, "data-skills": "", "data-history": "radio"});
     const replay = h("div", {class: "voice-note", hidden: true});

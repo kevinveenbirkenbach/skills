@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -16,7 +17,7 @@ import test_workbench_w4_e2e as w4
 from hub_case import HubCase
 from kvb_orchestrator.skillindex import SKILLS_INDEX
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/slash-skills-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "slash-skills-shots")))
 SKILLS = [
     {"name": "kvb-org-radio", "description": "Default channel to other agents", "source": "~/.claude/skills"},
     {"name": "kvb-org-rasci", "description": "Register of tasks", "source": "~/.claude/skills"},
@@ -52,7 +53,7 @@ KIT = """
 """
 COMPOSER = """(async () => {@HELPERS@@KIT@
   await screenShown(8000);
-  const field = await until(() => document.querySelector("#radio-spot:not([hidden]) .radio-speak textarea[data-skills]"), 8000);
+  const field = await until(() => document.querySelector("#main .radio-page .radio-speak textarea[data-skills]"), 8000);
   if (!field) {
     return {error: text(document.getElementById("main"))};
   }
@@ -109,7 +110,7 @@ class TestSlashSkills(HubCase):
             at = {"width": width, "height": height}
             shot = OUT / f"{browser}-{width}"
             steps += [
-                {**at, "url": f"{self.base}?{width}-composer#stream/radio", "wait": 1200, "probe": probe(COMPOSER), "shot": f"{shot}-composer.png"},
+                {**at, "url": f"{self.base}?{width}-composer#radio", "wait": 1200, "probe": probe(COMPOSER), "shot": f"{shot}-composer.png"},
                 {**at, "url": f"{self.base}?{width}-feedback#tasks/match", "wait": 1500, "probe": probe(FEEDBACK), "shot": f"{shot}-feedback.png"},
                 {**at, "url": None, "wait": 0, "probe": probe(INJECTED), "shot": None},
             ]
@@ -136,7 +137,6 @@ class TestSlashSkills(HubCase):
         (OUT / "chromium-slash.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.check(data, "chromium")
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_suggests_skills_after_a_slash_in_every_agent_field(self):
         data = self.drive(self.steps("firefox"), None, "bidi.mjs", os.environ.get("FIREFOX", "firefox"), init=w4.GUARD)
         (OUT / "firefox-slash.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

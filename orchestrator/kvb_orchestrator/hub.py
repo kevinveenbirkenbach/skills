@@ -11,36 +11,67 @@ import jinja2
 from markupsafe import Markup
 
 from .accounts import Accounts
+from .admitting import Admissions, Admitting
+from .agentstarting import AgentStarting
 from .allowing import Allowing
 from .approving import Approving
 from .artifacts import Touched
 from .asking import Asking
+from .assisting import Assisting
+from .audit import AUDIT_DB, Audit, Auditing
 from .batches import Pending
+from .belts import BeltBook
+from .beltsigning import BeltSigning
+from .bundles import Bundles, built
+from .callers import CallerDesk, Callers
 from .choosing import Choosing
 from .cleanup import Cleaning, Spool
+from .connecting import Connecting
+from .connections import Connections, ConnectQueue
+from .containers import ContainerBoard, Containers
 from .crons import History, queue_live
 from .denying import Denying
 from .engines import Engines, Speech
+from .enrolment import EnrolDesk, Enrolments
 from .events import Log, Watch
+from .externalagents import AccessDesk, ExternalAgents
 from .firewall import Firewall
+from .flowing import Flowing
+from .flows import FLOWS_DB, FLOWS_SPOOL, Flows
+from .flowtime import FlowTiming
+from .following import Following
 from .gating import Gating
 from .githubacting import GithubActing
+from .hookhealth import HookSeen
+from .hostpair import HostDesk, HostPairing
+from .humanpictures import HumanPictures
 from .humans import Humans
 from .icons import sheet
 from .inbox import Inbox
+from .jobcancel import JobCancelling, JobCancels
 from .joblogs import JobLogs, LogGrants
 from .jobs import Jobs
 from .language import Language, Model
+from .leaks import LEAKS_FILE, Leaks
 from .ledger import Ledger, Marks, Reviews, Sealed
 from .limiting import Limiting
 from .livestate import LiveState
+from .machine import Machine
+from .mastercleanup import MASTER_DIR, MasterCleaning
 from .matching import Matching
 from .mcp import Mcp
 from .messaging import Messaging
+from .modelmap import ModelMap
 from .names import Names
+from .needsyou import NeedsYou, PromptAnswers
 from .offices import Offices
+from .optionscores import OptionScoring
+from .passkeyswitch import PasskeySwitch, SigningState
+from .people import PEOPLE_DB, People
 from .presence import SNAPSHOT
 from .previewing import Previewing
+from .principalcalls import PrincipalCalls
+from .principals import PrincipalDesk, Principals
 from .prunes import Prunes
 from .queue_order import QUEUE_SCRIPT, QueueOrder
 from .queueing import Queueing
@@ -59,15 +90,17 @@ from .resources import RESOURCES, SAMPLES
 from .revealing import Revealing
 from .reviewing import Reviewing
 from .rules import Offers, Rules
-from .running import RUNNER_JOB, RunnerSeen
+from .running import RUNNER_JOBS, RunnerSeen
 from .schedules import Schedules
 from .scheduling import Scheduling
+from .seen import OpenedHunks, SeenHunks
 from .settings import Settings
 from .signed import signing
-from .skill_scripts import Runner
+from .skill_scripts import OPERATOR_SCRIPT, Runner
 from .sourceediting import SourceDetails, SourceEditing
 from .sources import Sources
 from .speechgate import CpuGate
+from .sso import SsoDesk, SsoLogin
 from .tasking import Tasking
 from .timeline import Timeline
 from .transcripts import Transcripts
@@ -76,6 +109,7 @@ from .triage import Triage
 from .view import RADIO_WINDOW, View
 from .viewstore import ViewStore
 from .voicenotes import VoiceNotes
+from .wiplimit import WipLimit
 
 
 @dataclass(frozen=True)
@@ -88,6 +122,26 @@ class Places:
     kept: Path
 
 
+class Compiled(jinja2.BytecodeCache):
+    def __init__(self) -> None:
+        self.store: dict[str, bytes] = {}
+        self.lock = threading.Lock()
+
+    def load_bytecode(self, bucket: jinja2.bccache.Bucket) -> None:
+        with self.lock:
+            code = self.store.get(bucket.key)
+        if code is not None:
+            bucket.bytecode_from_string(code)
+
+    def dump_bytecode(self, bucket: jinja2.bccache.Bucket) -> None:
+        code = bucket.bytecode_to_string()
+        with self.lock:
+            self.store[bucket.key] = code
+
+
+COMPILED = Compiled()
+
+
 def environment(templates: Path) -> jinja2.Environment:
     env = jinja2.Environment(
         loader=jinja2.FileSystemLoader(templates),
@@ -95,13 +149,14 @@ def environment(templates: Path) -> jinja2.Environment:
         undefined=jinja2.StrictUndefined,
         trim_blocks=True,
         lstrip_blocks=True,
+        bytecode_cache=COMPILED,
     )
     env.policies["json.dumps_kwargs"] = {"sort_keys": False}
     return env
 
 
 @dataclass(frozen=True)
-class Hub(Mcp, Reviewing, Revealing, Asking, Messaging, Choosing, Approving, Denying, Requesting, Cleaning, Offices, Tasking, Gating, GithubActing, SourceEditing, Humans, Queueing, JobLogs, Scheduling, Limiting, Prunes, Firewall, Triage, Inbox, Matching, Previewing, Rules, Allowing, Jobs, Sources, Timeline, View, Language):
+class Hub(Mcp, Callers, Reviewing, Revealing, Asking, Messaging, Choosing, Approving, Denying, Following, Requesting, Cleaning, MasterCleaning, Connecting, Connections, Offices, Tasking, Gating, GithubActing, SourceEditing, Humans, HumanPictures, BeltSigning, Principals, ExternalAgents, PrincipalCalls, PasskeySwitch, SsoLogin, Enrolments, HostPairing, Flowing, FlowTiming, WipLimit, Queueing, JobLogs, Scheduling, Limiting, Machine, Prunes, Firewall, Triage, Inbox, Matching, Previewing, Rules, Allowing, Assisting, Auditing, OptionScoring, ModelMap, Jobs, AgentStarting, Admitting, NeedsYou, JobCancelling, Containers, Leaks, Sources, Timeline, View, Language):
     council: Path
     pages: Path
     public_port: int
@@ -120,6 +175,9 @@ class Hub(Mcp, Reviewing, Revealing, Asking, Messaging, Choosing, Approving, Den
     offers: Offers
     jobs: Ledger
     marks: Marks
+    seen_hunks: SeenHunks
+    opened_hunks: OpenedHunks
+    belt_book: BeltBook
     log: Log
     batches: Pending
     names: Names
@@ -128,8 +186,9 @@ class Hub(Mcp, Reviewing, Revealing, Asking, Messaging, Choosing, Approving, Den
     watch: Watch
     tree: Tree
     agent_sessions: Path
-    runner_marker: Path
+    runner_markers: Path
     runner_seen: RunnerSeen
+    hook_seen: HookSeen
     model: Model
     timers: Path
     kept: Path
@@ -140,9 +199,11 @@ class Hub(Mcp, Reviewing, Revealing, Asking, Messaging, Choosing, Approving, Den
     approvers: Path
     vendor: Path
     icons: Markup
+    bundles: Bundles
     spool: Spool
     office_spool: Spool
     firewall_spool: Spool
+    master_spool: Spool
     groups: Ledger
     rule_sets: Ledger
     touched: Touched
@@ -157,16 +218,36 @@ class Hub(Mcp, Reviewing, Revealing, Asking, Messaging, Choosing, Approving, Den
     accounts: Accounts
     schedule_settings: Schedules
     dismissals: Ledger
-    humans: Ledger
+    humans: People
     matrix: Ledger
+    audit: Audit
+    flows: Flows
+    flow_spool: Spool
+    leaks: Ledger
     log_grants: LogGrants = field(default_factory=LogGrants)
     source_details: SourceDetails = field(default_factory=SourceDetails)
+    connects: ConnectQueue = field(default_factory=ConnectQueue)
+    principal_desk: PrincipalDesk = field(default_factory=PrincipalDesk)
+    switch: SigningState = field(default_factory=SigningState)
+    host_desk: HostDesk = field(default_factory=HostDesk)
+    access_desk: AccessDesk = field(default_factory=AccessDesk)
+    caller_desk: CallerDesk = field(default_factory=CallerDesk)
+    sso_desk: SsoDesk = field(default_factory=SsoDesk)
+    enrol_desk: EnrolDesk = field(default_factory=EnrolDesk)
+    prompt_answers: PromptAnswers = field(default_factory=PromptAnswers)
+    job_cancels: JobCancels = field(default_factory=JobCancels)
+    docker_admissions: Admissions = field(default_factory=Admissions)
+    container_board: ContainerBoard = field(default_factory=ContainerBoard)
+    sso_loopback: bool = False
 
     def hosts(self) -> tuple[str, str]:
         return f"127.0.0.1:{self.public_port}", f"localhost:{self.public_port}"
 
     def url(self) -> str:
         return f"{signing.origin_of(self.public_port)}/"
+
+
+RELEASE_SECONDS = 60
 
 
 def sighting(hub: Hub, stop: threading.Event) -> threading.Thread:
@@ -207,6 +288,30 @@ def stations(hub: Hub, stop: threading.Event) -> threading.Thread:
     return thread
 
 
+def releases(hub: Hub, stop: threading.Event) -> threading.Thread:
+    """Args:
+        hub: the hub whose operator rows are released.
+        stop: ends the thread once set.
+
+    Returns:
+        The started daemon thread that runs `operator.py release` at the start
+        and every RELEASE_SECONDS, so a gated row opens without anyone
+        listing it (170), printing a failed pass.
+    """
+
+    def run() -> None:
+        while True:
+            done = hub.scripts.run(OPERATOR_SCRIPT, ["release"])
+            if done["code"] != 0:
+                print(f"operator release: {done['stderr'].strip()}", file=sys.stderr, flush=True)
+            if stop.wait(RELEASE_SECONDS):
+                return
+
+    thread = threading.Thread(target=run, name="operator releases", daemon=True)
+    thread.start()
+    return thread
+
+
 def open_hub(council: Path, pages: Path, public_port: int, state: Path, host_state: Path, transcripts: Path, scripts: Runner, templates: Path, places: Places, model: Model, engines: Engines, approvers: Path, redirects: Redirects, live_ttl: float) -> Hub:
     uploads = state / "uploads"
     uploads.mkdir(exist_ok=True)
@@ -214,13 +319,19 @@ def open_hub(council: Path, pages: Path, public_port: int, state: Path, host_sta
     speech = Speech(engines, state / "tts")
     messages = Ledger(state / "messages.json")
     settings = Settings(state / "settings.json")
+    audit = Audit(state / AUDIT_DB)
+    pages_env = environment(templates)
     hub = Hub(
         speech_gate=CpuGate(samples=places.kept / RESOURCES / SAMPLES, threshold=lambda: settings.get()["speech"]["threshold"], clock=time.time),
         vendor=places.vendor,
         icons=sheet(places.vendor, templates),
+        bundles=built(pages_env),
         spool=Spool(places.cleanup).ready(),
         office_spool=Spool(places.offices).ready(),
         firewall_spool=Spool(state / "firewall").ready(),
+        flow_spool=Spool(state / FLOWS_SPOOL).ready(),
+        flows=Flows(state / FLOWS_DB),
+        master_spool=Spool(state / MASTER_DIR).ready(),
         groups=Ledger(state / "groups.json"),
         rule_sets=Ledger(state / "rule-sets.json"),
         touched=Touched(reviews.stored),
@@ -238,7 +349,11 @@ def open_hub(council: Path, pages: Path, public_port: int, state: Path, host_sta
         offers=Offers(),
         jobs=Ledger(state / "jobs.json"),
         marks=Marks(state / "marks.json"),
-        log=Log(state / "log.jsonl"),
+        seen_hunks=SeenHunks(state / "seen-hunks.json"),
+        opened_hunks=OpenedHunks(state / "opened-hunks.json"),
+        belt_book=BeltBook(state / "belts.json"),
+        log=Log(state / "log.jsonl", audit),
+        audit=audit,
         batches=Pending(lambda: settings.undo()),
         names=Names(state / "names.json"),
         receipt_names=ReceiptNames(state / NAMES),
@@ -248,8 +363,9 @@ def open_hub(council: Path, pages: Path, public_port: int, state: Path, host_sta
         watch=Watch(),
         tree=Tree(file=places.tree_file, heartbeat=state / TREE_HEARTBEAT, lock=threading.Lock(), cached=None, stamp=None),
         agent_sessions=state / SNAPSHOT,
-        runner_marker=state / RUNNER_JOB,
+        runner_markers=state / RUNNER_JOBS,
         runner_seen=RunnerSeen(),
+        hook_seen=HookSeen(since=time.time(), at={}),
         model=model,
         timers=places.timers,
         kept=places.kept,
@@ -265,13 +381,16 @@ def open_hub(council: Path, pages: Path, public_port: int, state: Path, host_sta
         messages=messages,
         rule_requests=Ledger(state / "rule-requests.json"),
         dismissals=Ledger(state / "dismissals.json"),
-        humans=Ledger(state / "humans.json"),
+        humans=People(state / PEOPLE_DB, state / "humans.json"),
         matrix=Ledger(state / "matrix.json"),
+        leaks=Ledger(state / LEAKS_FILE),
         uploads=uploads,
         host_state=host_state,
         transcripts=Transcripts(transcripts),
         scripts=scripts,
-        templates=environment(templates),
+        templates=pages_env,
     )
     hub.sweep_sealed()
+    hub.mirror_models()
+    hub.access_records()
     return hub

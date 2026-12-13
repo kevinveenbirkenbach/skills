@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -17,7 +18,7 @@ from hub_case import HubCase
 from hub_support import iso
 from kvb_orchestrator import batches
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-question-multi-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-question-multi-shots")))
 SENT_AT = 1366
 GROUPS = ["Scratch (Recommended)", "Logs", "Worktrees (Recommended)"]
 QUESTION = "Which groups go?"
@@ -41,16 +42,16 @@ MATCH = """(async () => {@HELPERS@@CAPTURE@
   }
   const options = () => all(".match-options button.option", card);
   const pick = document.querySelector("#main .match-actions .match-accept");
-  const otherSend = card.querySelector(".option.other button[type=submit]");
-  const before = {...look(options(), pick), title: pick.title, sends: card.querySelectorAll(".choice-send").length, otherGreen: otherSend.classList.contains("primary")};
+  const otherPick = card.querySelector(".option.other .option-pick");
+  const before = {...look(options(), pick), title: pick.dataset.tip, native: pick.hasAttribute("title"), sends: card.querySelectorAll(".choice-send, .option.other button[type=submit]").length, otherPick: otherPick ? otherPick.getAttribute("aria-pressed") : null};
   document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "d", bubbles: true, cancelable: true}));
   await new Promise((done) => setTimeout(done, 300));
   before.keyed = document.querySelector("#main .match-card.front") === card && !document.querySelector("#main .match-overview");
   [0, 2, 1, 1].forEach((index) => options()[index].click());
-  const toggled = {...look(options(), pick), front: document.querySelector("#main .match-card.front") === card, other: Boolean(card.querySelector(`.option.other input[maxlength="1000"]`))};
+  const toggled = {...look(options(), pick), front: document.querySelector("#main .match-card.front") === card, other: Boolean(card.querySelector(`.option.other textarea[maxlength="1000"]`))};
   pick.click();
   const overview = await until(() => document.querySelector("#main .match-overview"), 3000);
-  const found = {before, toggled, rows: overview ? all("#main .match-decision").map((item) => [item.dataset.card, text(item.querySelector(".match-verdict"))]) : [], wide: wide()};
+  const found = {before, toggled, rows: overview ? all("#main .match-decision").map((item) => [item.dataset.card, text(item.querySelector(".match-verdict")).split(":")[0], all(".match-verdict .pick-chip", item).map(text)]) : [], wide: wide()};
   if (@SEND@) {
     document.querySelector("#main .match-release").click();
     found.toast = await until(() => all("#toasts .toast").map(text).find((entry) => entry.startsWith("Release")), 15000);
@@ -82,7 +83,7 @@ OTHER = """(async () => {@HELPERS@@CAPTURE@
   if (!row) {
     return {error: text(document.getElementById("main"))};
   }
-  const field = row.querySelector(".option.other input");
+  const field = row.querySelector(".option.other textarea");
   const found = {field: field ? [field.maxLength, field.getAttribute("aria-label").startsWith("Other answer to ")] : null, wide: wide()};
   if (@SEND@) {
     field.value = "  @TYPED@  ";
@@ -145,8 +146,8 @@ class TestQuestionMulti(HubCase):
         for found in results:
             with self.subTest(sent="posted" in found):
                 self.assertNotIn("error", found, found)
-                self.assertEqual((found["before"], found["toggled"]), ({**UNTOUCHED, "title": "Pick at least one option", "sends": 0, "otherGreen": True, "keyed": True}, {**TOGGLED, "front": True, "other": True}), found)
-                self.assertEqual(found["rows"], [[f"decision:{self.decision}", f"Accept: {GROUPS[0]}, {GROUPS[2]}"]], found)
+                self.assertEqual((found["before"], found["toggled"]), ({**UNTOUCHED, "title": "Pick at least one option", "native": False, "sends": 0, "otherPick": "false", "keyed": True}, {**TOGGLED, "front": True, "other": True}), found)
+                self.assertEqual(found["rows"], [[f"decision:{self.decision}", "Accept", [GROUPS[0], GROUPS[2]]]], found)
                 self.assertFalse(found["wide"], found)
         self.assertTrue(results[-1]["toast"].startswith("Release: 1 decision"), results[-1])
         self.assertEqual(results[-1]["posted"], [[["decision", self.decision, "approve", PICKED]]])

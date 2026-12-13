@@ -27,13 +27,18 @@ from .fields import decode, expect, field, visible
 from .firewall import settings_request
 from .gating import gate_request
 from .githubacting import github_request
+from .handover import add_args, handover_item
+from .mastercleanup import master_request
 from .offices import office_request
+from .passkeyswitch import UNSIGNED
 from .prunes import prune_request
 from .queueing import queue_request
-from .records import digest, shown
+from .records import digest, linked_status, shown, stamp
 from .register import REGISTER, adder, operator_rows, read_register, runnable
-from .rules import enable_request, rule_matches, subject_of
+from .rules import covering_rules, enable_request, rule_matches, subject_of
 from .scheduling import schedule_request
+from .scriptpicks import picked_entry, repicked
+from .seen import VERDICTS
 from .signed import (
     ask_signed,
     operator_signed,
@@ -43,6 +48,7 @@ from .signed import (
     signing,
     verifier,
 )
+from .skill_scripts import OPERATOR_SCRIPT
 from .sourceediting import source_request
 from .tasking import task_request
 from .triage import DISMISS_VERB, dismiss_entry, dismiss_request
@@ -73,6 +79,22 @@ def inbox_item(raw: dict, label: str, title: str, gate: str, subject: dict | Non
     return {"kind": raw["kind"], "id": raw["id"], "verb": raw["verb"], "label": label, "sha256": sha256, "title": shown(title)[:200], "gate": gate, "signed": signed, "note": note}
 
 
+def shown_subject(raw: dict, subject: dict) -> dict:
+    """Args:
+        raw: an inbox entry of a review, ask, decision or rule request; its
+            sha256 is the item_hash() of the subject the page computed from
+            what it showed (239), empty from a caller that shows none.
+        subject: the hub's subject of that entry from its state now.
+
+    Returns:
+        subject; ToolError (400) when the page's hash names another one, so
+        a request changed after the page drew it is never signed or settled.
+    """
+    if raw["sha256"] and raw["sha256"] != signing.item_hash(subject):
+        raise ToolError(f"{raw['kind']} {raw['id']!s:.40} changed since the page showed it: reload the page")
+    return subject
+
+
 def signed_of(items: list[dict]) -> list[dict]:
     """Returns:
         Every item the approval of items must list: each item's own signed
@@ -100,7 +122,7 @@ class Approving:
         """
         visible(items)
         credentials = [key["id"] for key in self.keys()]
-        if not items:
+        if not items or not any(self.passkey_required(item) for item in items):
             return {"payload": None, "challenge": None, "credentials": credentials}
         request = signing.approval_payload([signing.item_hash(item) for item in items], secrets.token_hex(16), int(time.time()) + signing.lifetime(items))
         return {"payload": request, "challenge": signing.challenge(request), "credentials": credentials}
@@ -113,9 +135,12 @@ class Approving:
 
         Returns:
             The proof, once a pinned key signed an unexpired approval listing
-            the item, used here for the first time.
+            the item, used here for the first time; UNSIGNED for no proof
+            while passkey_required() lets the item pass without one.
         """
-        trust = verifier.Trust(approvers=self.approvers, replay=self.replay, origin=signing.origin_of(self.public_port))
+        if proof is None and not self.passkey_required(item):
+            return dict(UNSIGNED)
+        trust =verifier.Trust(approvers=self.approvers, replay=self.replay, origin=signing.origin_of(self.public_port))
         try:
             verifier.check(proof, item, "", trust, time.time())
         except signing.Refused as error:
@@ -128,7 +153,7 @@ class Approving:
             the item; expiry and replay held when the hub stored it.
         """
         try:
-            if signing.item_hash(item) not in proof["payload"]["items"]:
+            if not verifier.listed(proof, item):
                 raise signing.Refused("the signature does not list this item")
             passkey.verify_assertion(proof["assertion"], proof["payload"], verifier.pinned(self.approvers), signing.origin_of(self.public_port))
         except signing.Refused as error:
@@ -157,7 +182,7 @@ class Approving:
             payload = signing.checked_approval(proof["payload"], now, signing.lifetime(signed))
         except signing.Refused as error:
             raise ToolError(f"proof: {error}") from None
-        if not isinstance(proof["assertion"], dict) or any(signing.item_hash(item) not in payload["items"] for item in signed):
+        if not isinstance(proof["assertion"], dict) or not all(verifier.listed(proof, item) for item in signed):
             raise ToolError("proof must carry the assertion and list every approved item")
         for item in signed:
             if item["kind"] == "deny":
@@ -165,17 +190,28 @@ class Approving:
         return {"payload": payload, "assertion": proof["assertion"]}
 
     def automate(self, kind_name: str, record: dict) -> None:
+        """Args:
+            kind_name: ask, review or decision; a commit ask
+                (signing.commit_ask()) is never granted by a rule and stays
+                for the operator's own signature.
+            record: the request a stored rule may grant.
+        """
         now = time.time()
         subject = subject_of(kind_name, record, self.deciders(kind_name, record))
-        rule = next((rule for rule in self.rules.listed() if rule_matches(rule, kind_name, subject, now)), None)
-        if rule is None:
+        if kind_name == "ask" and signing.commit_ask(subject["item"]):
+            return
+        stored = self.rules.listed()
+        rule = next((rule for rule in stored if rule_matches(rule, kind_name, subject, now)), None)
+        chosen = [rule] if rule is not None else covering_rules(stored, subject, now) if kind_name == "ask" else []
+        if not chosen:
             return
         title = {"review": record.get("title"), "ask": f"{record.get('tool')} {record.get('command')}", "decision": record.get("question")}[kind_name]
         signed = None if kind_name == "decision" else subject["item"]
         item = {"kind": kind_name, "id": record["id"], "verb": "approve", "label": record.get("recommended", ""), "sha256": "", "title": shown(title)[:200], "gate": record.get("gate", ""), "signed": signed, "note": None}
-        batch = self.batches.add([item], f"rule:{rule['id']}", rule.get("proof"), self.apply)
-        words = f"{rule['kind']} {rule['tool']} {rule['pattern']}".replace("  ", " ")
-        self.log.add({"kind": "rule", "title": f"Rule grants: {item['title']}", "text": words, "ref": {"rule": rule["id"], "batch": batch["id"], "item": item["id"]}})
+        proof = chosen[0].get("proof") if len(chosen) == 1 else {verifier.RULES_KEY: [each["proof"] for each in chosen]}
+        batch = self.batches.add([item], f"rule:{'+'.join(each['id'] for each in chosen)}", proof, self.apply)
+        words = " · ".join(f"{each['kind']} {each['tool']} {each['pattern']}".replace("  ", " ") for each in chosen)
+        self.log.add({"kind": "rule", "title": f"Rule grants: {item['title']}", "text": words, "ref": {"rule": chosen[0]["id"], "rules": [each["id"] for each in chosen], "batch": batch["id"], "item": item["id"]}})
 
     def apply(self, batch: dict) -> None:
         """Args:
@@ -203,25 +239,47 @@ class Approving:
         if item["note"] is not None:
             return self.deny(item, proof)
         if item["kind"] == "operator":
+            if item.get("handover"):
+                return self.hand_over(item, proof)
             if item["label"]:
                 return self.answer_row(item, proof)
             if not all(self.payload_holds(bound) for bound in item.get("bound", [])):
                 return "refused: a payload file changed since the release"
-            return self.queue_job(item, proof)
+            return repicked(item, self.council, self.scripts) or self.queue_job(item, proof)
         if item["kind"] == "ask":
             record = self.asks.get(item["id"])
             if record is None or ask_state(record, time.time())["status"] == "expired":
                 return "expired"
             record, changed = self.asks.decide(item["id"], {"status": "allowed" if approve else "denied", "proof": proof})
         elif item["kind"] == "review":
-            record, changed = self.reviews.decide(item["id"], {"status": "approved" if approve else "rejected", "proof": proof})
+            record = self.reviews.get(item["id"])
+            if approve and record is not None and linked_status(record, time.time()) == "expired":
+                record, changed = self.reviews.transition(item["id"], "approved", {"proof": proof, "decided": stamp()})
+            else:
+                record, changed = self.reviews.decide(item["id"], {"status": "approved" if approve else "rejected", "proof": proof})
         elif item["signed"] is not None:
             return self.answer_choice(item, proof)
         else:
             record, changed = self.decisions.decide(item["id"], {"status": "decided", "choice": item["label"]})
         if record is None:
             return "unknown"
+        if changed and record["status"] in VERDICTS:
+            self.remember_hunks(item["kind"], item["id"], item["title"], VERDICTS[record["status"]])
         return record["status"] if changed else f"already {record['status']}"
+
+    def hand_over(self, item: dict, proof: dict | None) -> str:
+        """Returns:
+            The outcome of a handover_item() (173): its review must be
+            approved by now, then operator.py add creates the row under the
+            requesting agent and the runner gets it with the same proof.
+        """
+        review = self.reviews.get(item["handover"])
+        if review is None or review["status"] != "approved":
+            return "refused: its review is not approved"
+        done = self.scripts.run(OPERATOR_SCRIPT, add_args(review["row"], review["id"], review.get("agent", ""), review.get("agent_session", ""), False))
+        if done["code"] != 0:
+            return f"failed: operator.py add: {done['stderr'].strip()[-300:]}"
+        return self.queue_job(item, proof)
 
     def requester(self, raw: dict, who: str) -> str:
         """Returns:
@@ -262,7 +320,9 @@ class Approving:
         if row["task"] in self.open_jobs():
             raise Conflict({"id": row["task"], "status": "queued"})
         bound = self.payload_bound(row, raw["payload"]) if "payload" in raw else []
-        return {**inbox_item(raw, "", row["command"], "", operator_signed(row), self.requester(raw, adder(tasks[row["task"]]))), "bound": bound}
+        who = adder(tasks[row["task"]])
+        item = self.relayable(inbox_item(raw, "", row["command"], "", operator_signed(row), self.requester(raw, who)), who, row, False)
+        return picked_entry(raw, row, {**item, "bound": bound})
 
     def row_answer_entry(self, raw: dict, row: dict, tasks: dict[str, dict]) -> dict:
         """Returns:
@@ -270,22 +330,22 @@ class Approving:
             labels or one line of other text: the post row_answer_signed()
             builds to the row's agent.
         """
-        if not picks(row, raw["label"]) or "payload" in raw:
+        if not picks(row, raw["label"]) or "payload" in raw or "params" in raw:
             raise ToolError("a decision row is approved with one of its option labels or one line of other text, and no payload")
         visible({"label": raw["label"]})
         if digest(row["command"]) != raw["sha256"]:
             raise Conflict({"id": row["task"], "status": "changed"})
         if answered(self.answers.get(row["task"]), row):
             raise Conflict({"id": row["task"], "status": "answered"})
-        return inbox_item(raw, raw["label"], row["command"], "", row_answer_signed(row, adder(tasks[row["task"]]), raw["label"]), "")
+        return self.relayable(inbox_item(raw, raw["label"], row["command"], "", row_answer_signed(row, adder(tasks[row["task"]]), raw["label"]), ""), "", row, False)
 
     def item_of(self, raw: object, tasks: dict[str, dict]) -> dict:
         if not isinstance(raw, dict):
             raise ToolError("every item must be an object with kind, id, verb, label and sha256, and a denial also channel, reason and to")
         kind_name, verb = raw.get("kind"), raw.get("verb")
         noted = verb == "reject" and (kind_name in DENIABLE or kind_name in (*NOTED, *LAPSING) and "channel" in raw)
-        shown = ("payload",) if kind_name == "operator" and verb == "approve" and "payload" in raw else ()
-        expect(raw, (*ITEM_KEYS, *DENY_KEYS) if noted else (*ITEM_KEYS, *shown))
+        extra = tuple(key for key in ("payload", "params") if kind_name == "operator" and verb == "approve" and key in raw)
+        expect(raw, (*ITEM_KEYS, *DENY_KEYS) if noted else (*ITEM_KEYS, *extra))
         if kind_name not in INBOX_KINDS or verb not in VERBS or not isinstance(raw["label"], str) or not isinstance(raw["sha256"], str):
             raise ToolError(f"kind must be one of {', '.join(INBOX_KINDS)}, verb approve or reject, label and sha256 text")
         if kind_name == "operator":
@@ -296,9 +356,10 @@ class Approving:
         record = {"review": self.reviews, "ask": self.asks, "decision": self.decisions, "rule": self.rule_requests}[kind_name].get(item_id)
         if record is None:
             raise Missing(item_id)
-        status = ask_state(record, time.time())["status"] if kind_name == "ask" else request_status(record, time.time()) if kind_name == "rule" else decision_status(record, time.time()) if kind_name == "decision" else record["status"]
+        status = ask_state(record, time.time())["status"] if kind_name == "ask" else request_status(record, time.time()) if kind_name == "rule" else decision_status(record, time.time()) if kind_name == "decision" else linked_status(record, time.time())
         lapsed = status == "expired" and noted and kind_name in LAPSING
-        if status != "pending" and not lapsed:
+        renewed = kind_name == "review" and status == "expired" and verb == "approve"
+        if status != "pending" and not lapsed and not renewed:
             raise Conflict({"id": item_id, "status": status})
         label = ""
         if kind_name == "decision" and not lapsed:
@@ -307,10 +368,11 @@ class Approving:
             visible([{"label": part} for part in raw["label"].split(PICKED)])
             label = raw["label"]
         if kind_name == "rule":
-            return inbox_item(raw, "", f"Rule {request_words(record)}", "", request_signed(record), self.requester(raw, record["agent"]))
+            return self.relayable(inbox_item(raw, "", f"Rule {request_words(record)}", "", shown_subject(raw, request_signed(record)), self.requester(raw, record["agent"])), record["agent"], record, False)
         title = {"review": record.get("title"), "ask": f"{record.get('tool')} {record.get('command')}", "decision": record.get("question")}[kind_name]
         subject = {"review": review_signed, "ask": ask_signed}[kind_name](record) if kind_name != "decision" else answer_signed(record, label)
-        return inbox_item(raw, label, title, record.get("gate", ""), subject, self.requester(raw, record["session"] if kind_name == "ask" else record.get("agent", "")))
+        who = record["session"] if kind_name == "ask" else record.get("agent", "")
+        return self.relayable(inbox_item(raw, label, title, record.get("gate", ""), shown_subject(raw, subject), self.requester(raw, who)), who, record, lapsed)
 
     def checked(self, raw: object) -> list[dict]:
         if not isinstance(raw, list) or not 1 <= len(raw) <= BATCH_LIMIT:
@@ -322,9 +384,13 @@ class Approving:
             raise ToolError("items must be distinct")
         if len(items) > 1 and any(item["kind"] == "review" and item["verb"] == "approve" and item["gate"] != "pass" for item in items):
             raise ToolError("a review whose gate is not green is approved only on its own")
+        handed = [handover_item(record) for item in items if item["kind"] == "review" and item["verb"] == "approve" and (record := self.reviews.get(item["id"])) and record.get("row")]
+        keys += [(item["kind"], item["id"]) for item in handed]
+        if len(set(keys)) != len(keys):
+            raise ToolError("a handed-over row is approved with its review only")
         if any(self.batches.holds(kind_name, item_id) for kind_name, item_id in keys):
             raise Conflict({"status": "held"})
-        return items
+        return items + handed
 
     def released(self, raw: object) -> list[dict]:
         """Args:
@@ -355,6 +421,8 @@ class Approving:
         raw = payload["items"]
         if cleanup_request(raw):
             signed = self.deletable(raw)
+        elif master_request(raw):
+            signed = self.master_signables(raw)
         elif office_request(raw):
             signed = self.appointable(raw)
         elif task_request(raw):

@@ -41,13 +41,21 @@
     fetchEvents();
   }
 
-  function useView(id) {
+  /**
+   * @param {string} id a key of state.views: the Stream view whose filter replaces the current one, its search,
+   * agent, session and saved view cleared.
+   */
+  function pickStreamView(id) {
     filter.view = id;
     filter.saved = "";
     filter.session = "";
     filter.sub = "";
     filter.agent = "";
     filter.q = "";
+  }
+
+  function useView(id) {
+    pickStreamView(id);
     if (ui.screen === "stream" && stream.dom) {
       stream.dom.search.value = "";
       refilter();
@@ -100,9 +108,6 @@
       return;
     }
     const kinds = activeKinds();
-    stream.dom.categories.replaceChildren(...Object.entries(state.views).map(([id, view]) => h("button", {
-      type: "button", class: "chip preset icon-only", ...named(view.label), "aria-pressed": String(filter.view === id), on: {click: () => useView(id)},
-    }, icon(VIEW_ICONS[id] || "bi-funnel"))));
     const mine = userViews.map((view) => h("span", {class: "chip", "aria-pressed": String(!filter.view && filter.saved === view.name), role: "button", tabindex: 0, on: {
       click: () => useSaved(view),
       keydown: (event) => {

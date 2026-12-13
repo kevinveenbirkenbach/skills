@@ -13,9 +13,22 @@
       closePopup();
     }
   });
+  syncCalm();
+  systemCalm.addEventListener("change", syncCalm);
+  motionHint();
+  frameBoot();
   document.getElementById("palette-open").addEventListener("click", openPalette);
   document.getElementById("settings-open").addEventListener("click", settingsSheet);
+  AvatarBadge.publish(document.documentElement);
+  drawOperatorAvatar();
+  rankBoot();
+  drawSso();
+  document.getElementById("operator-avatar").addEventListener("click", (event) => {
+    const button = event.currentTarget;
+    openAccount(() => button);
+  });
   document.getElementById("bubbles-toggle").addEventListener("click", toggleBubbles);
+  startMaster();
   document.addEventListener("click", menuClick);
   document.addEventListener("toggle", menuLinger, true);
   document.addEventListener("scroll", placeStations, {capture: true, passive: true});
@@ -40,12 +53,14 @@
   window.addEventListener("resize", refresh3d);
   window.addEventListener("resize", placePopup);
   window.addEventListener("resize", placeStations);
+  window.addEventListener("resize", repageLeaf);
+  tinted(document.documentElement, "--motion", `${QueueTab.MOTION_MS}ms`);
   keyHeader();
+  keysBoot();
   skyPanel();
   micWatch();
   slashWatch();
   historyWatch();
-  radioSpot();
   radio.element = radioElement();
   drawSky();
   musicButton();
@@ -61,6 +76,7 @@
   homeBoot();
   funnelBoot();
   FullText.boot(document);
+  CommandChip.boot(document);
   apply();
   drawTime();
   motion.asOf = ui.asOf;

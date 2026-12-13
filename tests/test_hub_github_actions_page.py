@@ -17,6 +17,7 @@ const input = JSON.parse(fs.readFileSync(0, "utf8"));
 const make = (tag, attrs, children) => {
   const node = {tag, attrs: attrs || {}, children: children.flat(Infinity).filter((child) => child !== null && child !== undefined && child !== false), listeners: {...((attrs && attrs.on) || {})}, value: "", checked: Boolean(attrs && attrs.checked)};
   node.focus = () => {};
+  node.setAttribute = (key, value) => { node.attrs[key] = String(value); };
   node.addEventListener = (type, run) => { node.listeners[type] = run; };
   if (attrs && "value" in attrs) node.value = attrs.value;
   return node;
@@ -43,7 +44,7 @@ const context = {
   FOCUS_VERDICTS: {fine: ["Fine", "ok"], flag: ["Flagged", "bad"], "": ["Not judged", "neutral"]},
   laterCard: (card) => log.later.push(card.id), flyOff: (verdict, then) => then(), keep: () => {}, stored: (key, fallback) => fallback, STORE: {githubRead: "r"}, settings: {skips: []},
   matchFocusQuit: () => true, window: {open: (url) => log.opened.push(url)}, GitHubMatch: {readAdded: (list, key) => [key], readValid: () => []},
-  answerCloud: () => null, answerKeep: () => {}, answerBeyond: (prefill, sent) => sent, state: {claims: []}, HumanAgents: {recipients: () => [], isPerson: () => false}, humanPeople: () => [], HUMAN: "Operator", CLASSES: {post: "Post", call: "Call", broadcast: "Broadcast"},
+  answerCloud: () => null, answerHintLine: () => null, answerKeep: () => {}, answerBeyond: (prefill, sent) => sent, state: {claims: []}, HumanAgents: {recipients: () => [], isPerson: () => false}, humanPeople: () => [], HUMAN: "Operator", CLASSES: {post: "Post", call: "Call", broadcast: "Broadcast"},
 };
 vm.createContext(context);
 vm.runInContext(input.sources.join("\n") + "\nglobalThis.probe = {GitHubActions, githubView, githubAccept, githubReject, githubMerge, githubLabels, githubKey, githubActs, githubStatus, githubFocusSummary};", context);
@@ -194,7 +195,7 @@ def probed(changes: dict[str, tuple[str, str]]) -> dict:
             text = text.replace(old, new, 1)
         return text
 
-    payload = {"sources": [read("github.js"), read("githubactions.js"), read("rejectsheet.js"), read("page-reject.js"), read("page-github.js")], "head": HEAD}
+    payload = {"sources": [read("signitems.js"), read("github.js"), read("githubactions.js"), read("rejectsheet.js"), read("page-reject.js"), read("page-github.js")], "head": HEAD}
     done = subprocess.run(["node", "-e", PROBE], input=json.dumps(payload), capture_output=True, text=True, timeout=60, check=False)
     if done.returncode != 0:
         raise AssertionError(done.stderr[-4000:])

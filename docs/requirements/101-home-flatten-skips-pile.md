@@ -40,10 +40,10 @@ flowchart TD
 
 ### Flatten
 
-- [ ] In the Match Home tile no element with `.match-pile` (or another
+- [x] In the Match Home tile no element with `.match-pile` (or another
       absolutely positioned or `aria-hidden` layer) carries `.home-flat`.
-- [ ] The Match tile's front card keeps its border and background.
-- [ ] Every other tile of `tests/e2e/test_home_flat_widgets_e2e.py` keeps
+- [x] The Match tile's front card keeps its border and background.
+- [x] Every other tile of `tests/e2e/test_home_flat_widgets_e2e.py` keeps
       its flattened box.
 
 ### Tests
@@ -54,4 +54,4 @@ flowchart TD
 - Integration:
   - n/a: no server change.
 - E2E:
-  - [ ] `tests/e2e/test_home_flat_widgets_e2e.py` gains the Match tile.
+  - [x] `tests/e2e/test_home_flat_widgets_e2e.py` gains the Match tile.

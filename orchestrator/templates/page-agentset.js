@@ -16,10 +16,14 @@
     });
   }
 
+  /**
+   * @param {string} key the agent's session id.
+   * @returns {HTMLElement} the agent card's output toggles (247): Sound, Read aloud and Bubbles as three icon
+   * buttons in the head, an off one struck through, each one click.
+   */
   function agentSettings(key) {
-    return h("div", {class: "agent-settings", role: "group", "aria-label": `${nameOf(key)}: radio and bubbles`, "data-agent": key},
-      AGENT_SWITCHES.map(([what, glyph, label]) => h("button", {type: "button", class: "btn small agent-switch", "data-switch": what, on: {click: () => setAgent(key, what)}}, icon(glyph), label)),
-      h("p", {class: "muted"}, "For this agent only; a MAYDAY always sounds, speaks and shows."));
+    return h("div", {class: "agent-settings agent-outputs", "data-agent": key, role: "group", "aria-label": `${nameOf(key)}: radio and bubbles`},
+      AGENT_SWITCHES.map(([what, glyph]) => h("button", {type: "button", class: "btn small icon-only agent-switch", "data-switch": what, on: {click: () => setAgent(key, what)}}, icon(glyph))));
   }
 
   function paintAgentSettings(group) {
@@ -29,7 +33,8 @@
       const [what, , label, hint] = AGENT_SWITCHES.find(([id]) => id === button.dataset.switch);
       const on = agentOn(key, what);
       button.setAttribute("aria-pressed", String(on));
-      button.title = `${label} for ${name}: ${on ? "on" : "off"}, ${hint}; a press turns it ${on ? "off" : "on"}`;
+      button.setAttribute("aria-label", `${label}: ${on ? "on" : "off"}`);
+      button.title = `${label} for ${name}: ${on ? "on" : "off"}, ${hint}; a press turns it ${on ? "off" : "on"}. For this agent only; a MAYDAY always sounds, speaks and shows.`;
     }
   }
 

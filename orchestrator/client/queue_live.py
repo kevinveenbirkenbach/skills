@@ -17,6 +17,7 @@ READ_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
 DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 REFUSED = frozenset({errno.ELOOP, errno.ENOTDIR})
 NO_HISTORY = frozenset({errno.ENOENT, errno.ELOOP, errno.ENOTDIR})
+grouped: list[tuple[list[dict], dict[str, list[dict]]] | None] = [None]
 
 
 def moment(value: object) -> float | None:
@@ -114,10 +115,24 @@ def read_history(path: Path) -> list[dict] | None:
 
 
 def history_jobs(rows: list[dict]) -> dict[str, list[dict]]:
-    """Returns:
+    """Args:
+        rows: history rows; the same list object passed again, as the hub's
+            History.rows() hands out while the file is unchanged, is grouped
+            once, so it must not change in place.
+
+    Returns:
         The history rows with a start by entry id, the row id without its
         last dash and digits.
     """
+    last = grouped[0]
+    if last is not None and last[0] is rows:
+        return last[1]
+    jobs = grouped_jobs(rows)
+    grouped[0] = (rows, jobs)
+    return jobs
+
+
+def grouped_jobs(rows: list[dict]) -> dict[str, list[dict]]:
     jobs: dict[str, list[dict]] = {}
     for row in rows:
         entry_id, _, suffix = str(row.get("id", "")).rpartition("-")

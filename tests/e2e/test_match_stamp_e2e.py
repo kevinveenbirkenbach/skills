@@ -1,3 +1,7 @@
+"""Requirement 312 in Chromium, the Match part: the head's agent is a 40 px stamp half above the card's top edge with its
+left edge inside, the rank badge over its bottom-right quadrant, the title clear of it; a deck token's tooltip is its
+own words, not the rank of the rings inside it."""
+
 from __future__ import annotations
 
 import json
@@ -13,76 +17,129 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]
 
 import hub_e2e_kit as base
+import test_match_review_e2e as matched
+import test_rank_badge_e2e as rank
 from hub_case import HubCase
+from kvb_orchestrator.presence import BUSY
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-077-stamp-shots"))
-FLOW = """(async () => {@HELPERS@
-  const card = () => document.querySelector("#main .match-card.front");
-  if (!(await until(card, 8000))) {
-    return {error: text(document.getElementById("main"))};
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-312-match-stamp-shots")))
+WIDTHS = ((900, 900), (1440, 900))
+AGENTS = (("s1", "Skills"), ("s2", "Stage"))
+CONTROLS = ("", "unstamped", "unplaced", "crowded")
+STAMP = """(async () => {@HELPERS@@DRAWN@@CARD@
+  await screenShown(8000);
+  const face = () => card() && card().querySelector(":scope > .match-head .match-agent .avatar[data-face]");
+  if (!(await until(() => face() && drawn(), 10000))) {
+    return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  const looked = () => {
-    const stamp = card().querySelector(".match-stamp");
-    if (!stamp) {
-      return {card: card().dataset.card, stamp: null};
+  const control = "@CONTROL@";
+  if (control === "unstamped") {
+    all("#main .match-head .avatar-stamp").forEach((node) => node.classList.remove("avatar-stamp"));
+  } else if (control === "unplaced") {
+    all("#main .match-head .agent-avatar[data-rank-place]").forEach((node) => node.removeAttribute("data-rank-place"));
+  } else if (control === "crowded") {
+    const top = card().querySelector(":scope > .match-head");
+    const title = top.querySelector(".match-title");
+    top.style.setProperty("padding-top", "0px", "important");
+    title.style.justifySelf = "stretch";
+    top.prepend(title);
+  }
+  await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  const reach = px("--avatar-ring-reach");
+  const clips = (node) => {
+    const found = [];
+    for (let up = node.parentElement; up; up = up.parentElement) {
+      if (getComputedStyle(up).overflowY !== "visible") {
+        found.push(up.getBoundingClientRect());
+      }
     }
-    const style = getComputedStyle(stamp);
-    const body = getComputedStyle(card().querySelector(".match-body"));
-    return {card: card().dataset.card, stamp: text(stamp), kind: stamp.dataset.stamp, color: style.color, opacity: style.opacity, filter: style.filter, body: body.filter};
+    return found;
   };
-  const first = looked();
-  const head = card().querySelector(".match-head");
-  const box = head.getBoundingClientRect();
-  const at = (x) => ({bubbles: true, cancelable: true, pointerId: 7, pointerType: "touch", isPrimary: true, button: 0, clientX: x, clientY: box.top + 20});
-  head.dispatchEvent(new PointerEvent("pointerdown", at(box.left + box.width / 2)));
-  window.dispatchEvent(new PointerEvent("pointermove", at(box.left + box.width * 0.8)));
-  const during = card().querySelector(".match-stamp") ? text(card().querySelector(".match-stamp")) : null;
-  window.dispatchEvent(new PointerEvent("pointerup", at(box.left + box.width * 0.9)));
-  await sleep(300);
-  const swiped = looked();
-  document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "w", bubbles: true, cancelable: true}));
-  await until(() => card() && card().dataset.card !== first.card, 3000);
-  return {first, during, swiped, second: looked(), wide: document.documentElement.scrollWidth > window.innerWidth + 1};
+  const slot = slotOf(face());
+  const [frame, shown, title] = [card(), face(), card().querySelector(".match-title")].map((node) => node.getBoundingClientRect());
+  const ring = shown.height * reach;
+  return {
+    stamp: px("--avatar-stamp"),
+    size: shown.width,
+    above: shown.top < frame.top - 1,
+    inside: shown.left >= frame.left - 0.5 && shown.right <= frame.right + 0.5,
+    badge: slot ? overlaps(face(), slot) : false,
+    covers: !(title.right <= shown.left || title.left >= shown.right || title.bottom <= shown.top || title.top >= shown.bottom),
+    clipped: clips(face()).some((clip) => shown.top - ring < clip.top - 0.5 || shown.left - ring < clip.left - 0.5),
+    wide: document.documentElement.scrollWidth > innerWidth + 1,
+  };
 })()"""
+TOKEN = """(async () => {@HELPERS@@DRAWN@
+  await screenShown(8000);
+  const face = await until(() => document.querySelector("#main .match-deck-strip .match-deck-dot .avatar[data-face]"), 10000);
+  if (!face) {
+    return {error: text(document.getElementById("main")).slice(0, 300)};
+  }
+  const button = face.closest(".match-deck-token");
+  if (@CONTROL@) {
+    [...button.children].forEach((node) => node.style.setProperty("pointer-events", "auto"));
+  }
+  const box = face.getBoundingClientRect();
+  const found = FullText.find(document.elementFromPoint((box.left + box.right) / 2, (box.top + box.bottom) / 2));
+  return {button: Boolean(found) && found.node === button, label: button.getAttribute("aria-label"), tip: found ? found.text : "", ranked: RANKED.test(tipOf(face))};
+})()"""
+
+
+def probe(source: str, control: str) -> str:
+    return source.replace("@HELPERS@", base.HELPERS).replace("@DRAWN@", rank.DRAWN).replace("@CARD@", matched.CARD).replace("@CONTROL@", control)
 
 
 @unittest.skipUnless(shutil.which(os.environ.get("CHROMIUM", "chromium")), "no Chromium")
 class TestMatchStamp(HubCase):
     drive = base.OrchestratorE2ECase.drive
+    cards = matched.TestMatchReview.cards
+    review = matched.TestMatchReview.review
+    payload = matched.TestMatchReview.payload
 
     def setUp(self):
         super().setUp()
-        work = tempfile.TemporaryDirectory()
-        self.addCleanup(work.cleanup)
-        row = {"title": "true", "workdir": work.name, "description": "ship it", "check": "done", "roles": {"Skills": "A", "Operator": "R"}}
-        self.write_council({"rasci.json": {"operator/runs": row, "operator/waits": row}})
-        now = time.time()
-        job = {"command": "true", "directory": work.name, "sha256": "0" * 64, "proof": None, "output": "", "finished": None, "dismissed": False, "code": None}
-        self.httpd.hub.jobs.add({**job, "task": "operator/runs", "status": "running", "created_ts": now - 900, "started": now - 900})
-        self.httpd.hub.jobs.add({**job, "task": "operator/waits", "status": "queued", "created_ts": now - 60, "started": None})
-
-    def test_chromium_stamps_every_greyed_card_with_its_reason_in_colour(self):
         OUT.mkdir(parents=True, exist_ok=True)
-        flow = FLOW.replace("@HELPERS@", base.HELPERS)
-        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}#tasks/match", "wait": 1500, "probe": flow, "shot": str(OUT / f"chromium-{width}-stamp.png")} for width, height in base.WIDTHS]
-        data = self.drive(steps, None, "cdp.mjs", os.environ.get("CHROMIUM", "chromium"))
-        (OUT / "chromium-stamp.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
-        self.assertEqual([error for error in data["errors"] if "(style-src-elem)" not in error and "/favicon.ico" not in error], [])
-        self.assertEqual(len(data["results"]), len(base.WIDTHS), data)
-        for found in data["results"]:
-            with self.subTest(width=found.get("first", {}).get("card")):
+        self.cards()
+        now = time.time()
+        sessions = {sid: {"name": name, "status": BUSY, "statusUpdatedAt": int(now * 1000), "running": True} for sid, name in AGENTS}
+        self.httpd.hub.agent_sessions.write_text(json.dumps({"written": now, "sessions": sessions}), encoding="utf-8")
+
+    def step(self, width: int, height: int, name: str, source: str) -> dict:
+        return {"width": width, "height": height, "url": f"{self.base}?{width}-{name}#tasks/match", "wait": 1500, "probe": source, "shot": str(OUT / f"chromium-312-{width}-{name}.png")}
+
+    def test_the_head_stamp_is_40_px_half_above_the_top_edge_its_badge_bottom_right_and_its_title_clear(self):
+        runs = [(width, height, control) for width, height in WIDTHS for control in CONTROLS]
+        steps = [self.step(width, height, f"stamp-{control or 'shown'}", probe(STAMP, control)) for width, height, control in runs]
+        data = self.drive(steps, None)
+        (OUT / "chromium-312-match-stamp.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
+        self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
+        for (width, _, control), found in zip(runs, data["results"], strict=True):
+            with self.subTest(width=width, control=control or "none"):
                 self.assertNotIn("error", found, found)
-                stamps = {found["first"]["card"]: found["first"]["kind"], found["second"]["card"]: found["second"]["kind"]}
-                self.assertEqual(stamps, {"operator:operator/runs": "running", "operator:operator/waits": "queued"}, found)
-                for looked in (found["first"], found["second"]):
-                    self.assertIn(looked["stamp"], ("RUNNING", "QUEUED"), found)
-                    self.assertEqual((looked["opacity"], looked["filter"]), ("1", "none"), found)
-                    self.assertNotIn("grayscale", looked["filter"], found)
-                    self.assertIn("grayscale", looked["body"], found)
-                    channels = [int(part) for part in looked["color"].removeprefix("rgb(").removesuffix(")").split(",")[:3]]
-                    self.assertGreater(max(channels) - min(channels), 20, found)
-                self.assertEqual((found["during"], found["swiped"]["stamp"], found["swiped"]["card"]), (found["first"]["stamp"], found["first"]["stamp"], found["first"]["card"]), found)
-                self.assertFalse(found["wide"], found)
+                if not control:
+                    self.assertAlmostEqual(found["size"], found["stamp"], delta=0.5)
+                    self.assertEqual((found["above"], found["inside"], found["badge"], found["covers"], found["clipped"], found["wide"]), (True, True, True, False, False, False), found)
+                elif control == "unstamped":
+                    self.assertFalse(found["above"], found)
+                elif control == "unplaced":
+                    self.assertFalse(found["badge"], found)
+                else:
+                    self.assertTrue(found["covers"], found)
+
+    def test_a_deck_token_shows_its_own_words_over_the_rank_of_its_rings(self):
+        runs = [(width, height, control) for width, height in WIDTHS for control in (False, True)]
+        steps = [self.step(width, height, f"token-{control}", probe(TOKEN, json.dumps(control))) for width, height, control in runs]
+        data = self.drive(steps, None)
+        self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
+        for (width, _, control), found in zip(runs, data["results"], strict=True):
+            with self.subTest(width=width, control=control):
+                self.assertNotIn("error", found, found)
+                self.assertTrue(found["ranked"], found)
+                if control:
+                    self.assertFalse(found["button"], found)
+                else:
+                    self.assertTrue(found["button"], found)
+                    self.assertTrue(found["tip"].startswith(found["label"]), found)
 
 
 if __name__ == "__main__":

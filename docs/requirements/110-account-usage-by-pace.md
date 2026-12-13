@@ -59,7 +59,7 @@ flowchart TD
 
 ### Calibration
 
-- [ ] Dragging the slider of an account without a limit stores the share,
+- [x] Dragging the slider of an account without a limit stores the share,
       and the bar shows it.
 - [x] With tokens counted since the reset at the calibration, N further
       tokens grow the bar by N divided by the estimated limit.
@@ -69,33 +69,33 @@ flowchart TD
 
 ### Mode
 
-- [ ] The switch flips the shown value and label between used and
+- [x] The switch flips the shown value and label between used and
       remaining and keeps the colour; a reload keeps the mode.
 
 ### Colour
 
 - [x] d = -15 renders green, d = 0 yellow, d = +10 orange, d = +30 red,
       values between them interpolated.
-- [ ] The week tick sits at the elapsed share; the tooltip names used,
+- [x] The week tick sits at the elapsed share; the tooltip names used,
       week and the difference.
 
 ### Active account
 
-- [ ] The active account's row carries the blue highlight class; no
+- [x] The active account's row carries the blue highlight class; no
       other row does.
-- [ ] The header chip is hidden by default; switched on, it shows the
+- [x] The header chip is hidden by default; switched on, it shows the
       active account and its used share in the pace colour, and a click
       opens the Accounts panel.
 
 ### Tests
 
 - Unit:
-  - [ ] Limit estimate from one and from two calibrations; the pace
+  - [x] Limit estimate from one and from two calibrations; the pace
         colour stops (node and Python).
 - Integration:
   - [x] `GET /api/accounts` carries the estimated limit after a
         calibration without one.
 - E2E:
-  - [ ] An accounts spec drags the slider, flips the switch and checks
+  - [x] An accounts spec drags the slider, flips the switch and checks
         the colour class and the tick, the blue active row and the header
         chip switched on.

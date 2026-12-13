@@ -8,6 +8,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 import secrets
 import socket
 import ssl
@@ -19,13 +20,16 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 HUB = REPO_ROOT / "orchestrator"
+QUEUE_PAGES = tuple(re.findall(r'\{% include "(queue/[^"]+\.js)" %\}', (HUB / "templates" / "app.js.j2").read_text(encoding="utf-8")))
 sys.path[:0] = [str(HUB), str(HUB / "client")]
 CLIENT = HUB / "client" / "permission_hook.py"
 RUNNER = HUB / "client" / "runner.py"
+RUNNER_ONCE = Path(__file__).with_name("runner_once.py")
+HOOK_ONCE = Path(__file__).with_name("hook_once.py")
 APPROVAL = HUB / "client" / "approval.py"
 RASCI = REPO_ROOT / "skills" / "kvb-org-rasci" / "scripts" / "rasci.py"
 OPERATOR = REPO_ROOT / "skills" / "kvb-org-operator" / "scripts" / "operator.py"
-LOGIN_SHELL = '#!/bin/sh\n[ "$1" = -ic ] || exit 97\nexec /bin/sh -c "$2"\n'
+LOGIN_SHELL_STUB = "hub/runner/login-shell.sh"
 SPEC = importlib.util.spec_from_file_location("kvb_orchestrator_server", HUB / "server.py")
 server = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = server
@@ -33,11 +37,38 @@ SPEC.loader.exec_module(server)
 RUNNER_SPEC = importlib.util.spec_from_file_location("kvb_orchestrator_runner", RUNNER)
 runner = importlib.util.module_from_spec(RUNNER_SPEC)
 RUNNER_SPEC.loader.exec_module(runner)
+import fixture_rules
+
+fixture_rules.fence()
+import hostkey
 import hub_api  # noqa: F401
 import passkey
 import signing
 import verifier
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 from kvb_orchestrator.redirects import Redirects
+
+
+def seal(spki: str, text: str, purpose: str) -> dict:
+    """Args:
+        spki: the paired host client's sealing key, base64url SPKI DER.
+        text: the secret.
+        purpose: the additional data, as Connections.seal() takes it.
+
+    Returns:
+        What Connections.seal() of templates/connections.js makes of text:
+        ECDH P-256 with a fresh key, HKDF-SHA256 salted with its point,
+        AES-256-GCM; the tests seal as the page does.
+    """
+    recipient = serialization.load_der_public_key(passkey.b64decode(spki, "spki"))
+    ephemeral = ec.generate_private_key(ec.SECP256R1())
+    point = ephemeral.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
+    key = HKDF(algorithm=hashes.SHA256(), length=32, salt=point, info=hostkey.SEAL_INFO).derive(ephemeral.exchange(ec.ECDH(), recipient))
+    iv = secrets.token_bytes(12)
+    return {"v": 1, "epk": signing.b64encode(point), "iv": signing.b64encode(iv), "ct": signing.b64encode(AESGCM(key).encrypt(iv, text.encode("utf-8"), purpose.encode("utf-8")))}
 
 SCORE = "🎯 95 💥 3"
 GIT_ENV = {
@@ -89,8 +120,22 @@ SPACE = HUB / "templates" / "space.js"
 NAV = HUB / "templates" / "nav.js"
 POPUP = HUB / "templates" / "popup.js"
 FACES = HUB / "templates" / "faces.js"
+AVATAR_BADGE = HUB / "templates" / "avatarbadge.js"
+BADGE_PAGES = ("page-dom.js", "page-face.js", "page-badge.js", "page-agent.js", "page-humans.js")
 PLAN = HUB / "templates" / "plan.js"
 ESTIMATE = REPO_ROOT / "skills" / "kvb-org-queue-estimate" / "scripts" / "estimate.py"
+
+
+def template_files(folder: Path, *suffixes: str) -> list[tuple[str, Path]]:
+    """Args:
+        folder: the hub's templates folder or a copy of it.
+        suffixes: the suffixes to keep, such as ".js" for the page scripts and ".css" for the styles.
+
+    Returns:
+        Every file below folder, every subfolder included, whose suffix is one of suffixes, as (its path relative to
+        folder in posix form, its path), sorted by that name; a file in folder itself keeps its bare name.
+    """
+    return sorted((path.relative_to(folder).as_posix(), path) for path in folder.rglob("*") if path.suffix in suffixes and path.is_file())
 
 
 class FakeScripts:

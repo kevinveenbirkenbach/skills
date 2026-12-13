@@ -6,12 +6,25 @@
     return Voice.loudness(kind, tones());
   }
 
+  const UNMUTE_KEY = "kvb-orchestrator.radio-unmute";
+
   function keepRadio(change) {
     const before = radioSet.mode;
     radioSet = RadioSet.valid({...radioSet, ...change});
     keep(RadioSet.KEY, radioSet);
     hush(before !== radioSet.mode);
     drawRadioSet();
+  }
+
+  function toggleMute() {
+    if (radioSet.mode === "silence") {
+      const back = stored(UNMUTE_KEY, "auto");
+      keepRadio({mode: RadioSet.MODES.includes(back) && back !== "silence" ? back : "auto"});
+    } else {
+      keep(UNMUTE_KEY, radioSet.mode);
+      keepRadio({mode: "silence"});
+    }
+    toast(radioSet.mode === "silence" ? "Radio muted" : "Radio unmuted", [radioSet.mode === "silence" ? "Silence: bubbles and log only; MAYDAY, PAN-PAN and Sécurité still sound. Shift+M unmutes." : `Back to ${radioSet.mode}.`], true);
   }
 
   function hush(switched) {
@@ -255,7 +268,9 @@
   }
 
   async function pump() {
+    speech.pending = Voice.fresh(speech.pending, state.now, settings.forget);
     if (speech.busy || !speech.pending.length) {
+      drawBubbles();
       return;
     }
     const [item, ...rest] = speech.pending;
@@ -315,17 +330,17 @@
   function speakRows(rows, arrived) {
     const [spoken, quiet] = [[], []];
     for (const row of rows) {
-      const fresh = row.ts >= state.now - SPEECH_FRESH;
+      const fresh = row.ts >= state.now - settings.forget;
       const steps = fresh && settings.channels.aloud ? RadioSet.voiced(RadioSet.plan(row, radioSet, liveSpeech()), row, settings.agents) : [];
       const line = short(row.text.split("\n").map((part) => part.trim()).find(Boolean) || "");
       const bubble = settings.bubbles && RadioSet.heard(row, settings.agents, "bubbles");
       if (fresh && (steps.length || (bubble && Bubbles.picked(row, radioSet)))) {
-        spoken.push({row, voice: row.voice, tone: Voice.toneOf(row, HUMAN), cls: row.class, who: row.source, sent: Boolean(RadioSet.ledgerOf(row, state.messages)), line, words: Bubbles.words(row.text), silent: !steps.length, bubble});
+        spoken.push({row, voice: row.voice, tone: Voice.toneOf(row, HUMAN), cls: row.class, who: row.source, sent: Boolean(RadioSet.ledgerOf(row, state.messages, HUMAN)), line, words: Bubbles.words(row.text), silent: !steps.length, bubble});
       } else if (bubble && arrived && row.ts >= state.now - LIVE_GAP) {
-        quiet.push({who: row.source, cls: row.class, line, words: Bubbles.words(line), quiet: true});
+        quiet.push({who: row.source, cls: row.class, line, words: Bubbles.words(line), quiet: true, ts: row.ts});
       }
     }
-    quietBubbles(quiet);
+    quietBubbles(quiet, state.now);
     say(...spoken);
   }
 

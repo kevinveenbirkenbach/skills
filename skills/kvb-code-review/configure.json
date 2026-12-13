@@ -1,0 +1,5 @@
+{
+  "steps": [
+    {"name": "quality DB path", "modes": ["guarded", "free"], "kind": "path", "path": "{home}/.cache/quality/db", "access": "read"}
+  ]
+}

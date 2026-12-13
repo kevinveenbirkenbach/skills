@@ -72,7 +72,7 @@ const context = {
   console, JSON, Math, Date, Object, Array, String, Number, Boolean, Map, Set, RegExp, Error, Promise,
   h: (tag, attrs, ...children) => make(tag, attrs, children), icon: (name) => make("svg", {"data-icon": name}, []), named: (label, hint) => ({title: hint || label, "aria-label": label}),
   pill: (text, tone) => make("span", {class: "pill", "data-tone": tone}, [text]), revealed: String, fadeSwap: () => null, ui: {offline: false},
-  SourceEdit: require(`${input.dir}/sourceedit.js`), OpenProjectInbox: require(`${input.dir}/openproject.js`), Kanban: require(`${input.dir}/kanban.js`),
+  SignItems: require(`${input.dir}/signitems.js`), SourceEdit: require(`${input.dir}/sourceedit.js`), OpenProjectInbox: require(`${input.dir}/openproject.js`), Kanban: require(`${input.dir}/kanban.js`),
   opView: {data: {statuses: [], schema: {}, versions: [], users: [], host: {projects: [1]}, discovered: {projects: [{id: 1, name: "Hub"}]}}}, opOverrides: () => ({}), settings: {undo: input.undo},
   nowSeconds: () => input.now, githubView: {data: {prs: [{repo: "infinito-nexus/core"}], issues: []}}, state: {tasks: [agent]}, kanban: {dragging: null}, KANBAN_DRAG: "x",
   boardOthers: () => [pr], fail: (result) => [String(result.status)],

@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -17,7 +18,7 @@ import test_home_tile_open_e2e as opened
 import test_workbench_w4_e2e as w4
 from hub_case import HubCase
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-044-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-044-shots")))
 PANELS = [
     "stream", "radio-log", "radio", "radio-device", "radio-speak", "agents/orbit", "agents/chord", "agents/swimlane", "agents/3d", "agents/tree", "agents/hierarchy",
     "artifacts/orbit", "artifacts/chord", "artifacts/swimlane", "artifacts/3d", "artifacts/tree", "tasks/list", "tasks/board", "tasks/rasci", "tasks/gantt", "tasks/burn",
@@ -65,7 +66,7 @@ FLAT = """(async () => {@HELPERS@@HOME@@KIT@
       key: node.dataset.pin, flat: flat ? [...flat.classList].filter((name) => name !== "home-flat") : null, boxLeft: left(body),
       border: look ? look.borderTopWidth : null, background: look ? look.backgroundColor : null, gap: gap === null ? null : Math.round(gap * 10) / 10,
       heading: heading ? heading.getClientRects().length > 0 : null,
-      layers: body.querySelectorAll(".match-layer").length, stackedFlat: all(".home-flat", body).filter((one) => one.matches(".match-layer") || stacked(one)).length,
+      layers: body.querySelectorAll(".match-layer").length, tokens: body.querySelectorAll(".match-deck-token").length, cards: body.querySelectorAll(".match-card").length, stackedFlat: all(".home-flat", body).filter((one) => one.matches(".match-layer") || stacked(one)).length,
       front: card ? {flat: front.classList.contains("home-flat"), border: card.borderLeftWidth, boxed: card.backgroundColor !== "rgba(0, 0, 0, 0)" || card.backgroundImage !== "none"} : null,
     };
   });
@@ -75,12 +76,11 @@ FULL = """(async () => {@HELPERS@@HOME@
   await go("tasks/gantt");
   const gantt = await until(() => document.querySelector("#main .gantt-scroll"), 8000);
   const ganttBorder = gantt ? getComputedStyle(gantt).borderTopWidth : null;
-  document.getElementById("radio-open").click();
-  const log = await until(() => document.querySelector('#radio-spot:not([hidden]) [data-panel="radio-log"]'), 8000);
-  const device = document.querySelector('#radio-spot:not([hidden]) [data-panel="radio-device"]');
-  const out = {gantt: ganttBorder, log: log ? getComputedStyle(log).borderTopWidth : null, device: device ? getComputedStyle(device).borderTopWidth : null};
-  document.getElementById("radio-open").click();
-  return out;
+  const page = await radioPage();
+  const log = page ? await until(() => page.querySelector('[data-panel="radio-log"]'), 8000) : null;
+  const box = await radioDevice();
+  const device = box && box.querySelector('[data-panel="radio-device"]') ? box : null;
+  return {gantt: ganttBorder, log: log ? getComputedStyle(log).borderTopWidth : null, device: device ? getComputedStyle(device).borderTopWidth : null};
 })()"""
 SHOW = """(async () => {@HELPERS@@HOME@
   await go("home");
@@ -106,6 +106,9 @@ class TestHomeFlatWidgets(HubCase):
         super().setUp()
         OUT.mkdir(parents=True, exist_ok=True)
         self.seed()
+        second = {**self.arguments("feat: second card", "", self.page("second.html", "<!doctype html><title>p</title>")), **self.branched("feature/second"), "agent": "Skills session", "diff": base.SHIPPED}
+        result = self.tool("review_request", second)
+        self.assertFalse(result["isError"], result)
         now = int(time.time())
         self.start = now - now % 60 - w4.ROWS * 60
         folder = self.kept / "resources"

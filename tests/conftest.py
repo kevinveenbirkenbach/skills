@@ -1,5 +1,9 @@
 import unittest
 
+import fixture_rules
+
+fixture_rules.fence()
+
 SENDABLE = (str, int, float, bool, type(None))
 _subtest = unittest.TestCase.subTest
 

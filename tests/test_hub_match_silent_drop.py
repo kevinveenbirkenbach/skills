@@ -14,7 +14,7 @@ from kvb_orchestrator import batches, skill_scripts
 from test_hub_match import MatchCase
 
 MATCH = HUB / "templates" / "page-match.js"
-NAMES = ("lapsedCard", "droppable", "toBack", "logStep", "undoStep", "decisionOf", "dropCard", "refusedHere", "pickOnly", "rejectCard", "unreleasable", "risky", "releasePlan", "matchEntry")
+NAMES = ("lapsedCard", "acceptsRunning","DROP_KINDS", "droppable", "MATCH_VERDICTS", "dropWords", "verdictOf", "toBack", "logStep", "undoStep", "decisionOf", "dropCard", "refusedHere", "pickOnly", "rejectCard", "unreleasable", "risky", "releasePlan", "matchEntry")
 PROBE = r"""
 const vm = require("vm");
 const sandbox = {
@@ -28,6 +28,7 @@ const sandbox = {
   icon: () => null,
   btn: () => null,
   answerCloud: () => null,
+  MATCH_KINDS: {ask: ["Ask"]},
   state: {reasons: []},
   closeSheet: () => {},
   feedbackOf: () => "",
@@ -42,6 +43,7 @@ sandbox.drawMatch = () => {
   sandbox.draws += 1;
 };
 sandbox.toast = (title) => sandbox.toasts.push(title);
+sandbox.handOwners = () => [];
 vm.runInNewContext(process.argv[1], sandbox);
 vm.runInNewContext(`
   const card = (id, extra) => ({id: "ask:" + id, ref: id, kind: "ask", entry: "ask", title: id, hash: "h-" + id, blocked: "", to: "Skills", ...extra});
@@ -62,6 +64,13 @@ vm.runInNewContext(`
   const ids = (pairs) => pairs.map(([one]) => one.ref);
   out.plan = {dismissals: ids(plan.dismissals), rest: ids(plan.rest), gone: ids(plan.gone), lone: ids(plan.lone), bad: ids(plan.bad), held: ids(plan.held)};
   out.entries = [matchEntry(expired, matchView.decisions.get(expired.id)), matchEntry(card("f"), reject)];
+  const failed = {...card("g", {blocked: "Failed: exit 1", blocked_kind: "failed"}), kind: "command", entry: "operator", ref: "operator/g"};
+  const stuck = card("b", {blocked: "running", blocked_kind: "running"});
+  const before = sheets.length;
+  rejectCard(failed);
+  const dropped = matchView.decisions.get(failed.id);
+  out.failed = {verdict: dropped.verdict, sheets: sheets.length - before, unreleasable: unreleasable(failed, dropped), entry: matchEntry(failed, dropped), word: verdictOf(failed, "drop")[0], expiredWord: verdictOf(expired, "drop")[0]};
+  out.stuck = {droppable: droppable(stuck), refused: refusedHere(stuck, "Reject")};
 `, sandbox);
 console.log(JSON.stringify(sandbox.out));
 """
@@ -105,6 +114,13 @@ class TestSilentDrop(unittest.TestCase):
         dismissal, rejection = self.data["entries"]
         self.assertEqual(dismissal, {"kind": "dismiss", "target": "ask", "id": "x", "scope": "expired"})
         self.assertEqual((rejection["verb"], rejection["channel"], rejection["reason"]), ("reject", "call", "not now"))
+
+
+    def test_reject_on_a_failed_row_drops_it_as_a_dismissal_of_the_failed_request(self):
+        self.assertEqual(self.data["failed"], {"verdict": "drop", "sheets": 0, "unreleasable": "", "entry": {"kind": "dismiss", "target": "operator", "id": "operator/g", "scope": "failed"}, "word": "Drop (failed)", "expiredWord": "Drop (expired)"})
+
+    def test_a_running_card_stays_undroppable(self):
+        self.assertEqual(self.data["stuck"], {"droppable": False, "refused": True})
 
 
 class TestReleasedDismissal(MatchCase):

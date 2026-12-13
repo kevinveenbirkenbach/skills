@@ -57,12 +57,12 @@ flowchart TD
 
 ### Terminal
 
-- [ ] The popup of a task lists its running and recent finished jobs.
-- [ ] The terminal stays blurred and the hub sends no log bytes until a
+- [x] The popup of a task lists its running and recent finished jobs.
+- [x] The terminal stays blurred and the hub sends no log bytes until a
       passkey approval; a canceled passkey sends nothing.
-- [ ] After the approval, new lines of a running job appear within 2 s;
+- [x] After the approval, new lines of a running job appear within 2 s;
       pause stops the scrolling, jump to end resumes it.
-- [ ] A finished job shows its last 500 lines and its result.
+- [x] A finished job shows its last 500 lines and its result.
 
 ### Tests
 
@@ -72,5 +72,5 @@ flowchart TD
   - [x] The stream endpoint refuses without a passkey proof and streams
         with one.
 - E2E:
-  - [ ] A spec opens a task popup, sees the blur, approves and reads a
+  - [x] A spec opens a task popup, sees the blur, approves and reads a
         streamed line.

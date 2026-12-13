@@ -7,10 +7,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from hub_support import signing
+from hub_support import QUEUE_PAGES, signing
 
 TEMPLATES = Path(__file__).resolve().parent.parent / "orchestrator" / "templates"
-MODULES = ["page-constants.js", "glossary.js", "answers.js", "ancestry.js", "page-reveal.js", "page-dom.js", "page-dialog.js", "page-diff.js", "page-codebox.js", "page-rule-request.js", "page-inbox.js", "page-grant.js", "page-firewall.js", "page-rules.js", "page-review.js", "page-cleanup.js", "page-offices.js", "page-ancestry.js", "page-tasks-prio.js", "kanban.js", "queuetab.js", "page-queue.js", "page-tasks.js"]
+MODULES = ["page-constants.js", "glossary.js", "answers.js", "ancestry.js", "page-reveal.js", "page-dom.js", "page-face.js", "page-dialog.js", "page-diff.js", "page-codebox.js", "page-rule-request.js", "page-inbox.js", "page-grant.js", "page-leafpager.js", "page-firewall.js", "page-rules.js", "page-review.js", "page-cleanup.js", "page-offices.js", "page-ancestry.js", "page-tasks-prio.js", "kanban.js", "queuetab.js", "queueclock.js", *QUEUE_PAGES, "page-tasks.js"]
 RLO, ZWSP, LRI, SEPARATOR, CARRIAGE = chr(0x202E), chr(0x200B), chr(0x2066), chr(0x2028), chr(0x0D)
 FILLER, NBSP, CGJ, VS15, VS16 = chr(0x3164), chr(0xA0), chr(0x34F), chr(0xFE0E), chr(0xFE0F)
 HIDDEN = (RLO, ZWSP, LRI, SEPARATOR, CARRIAGE, FILLER, NBSP, CGJ, VS16)
@@ -36,7 +36,7 @@ HARNESS = r"""const fs = require("fs");
 const [dir, given] = [process.argv[2], JSON.parse(fs.readFileSync(process.argv[3], "utf8"))];
 const source = given.files.map((name) => fs.readFileSync(`${dir}/${name}`, "utf8")).join("\n");
 class FakeNode {
-  constructor(tag) { this.tag = tag; this.attrs = {}; this.children = []; this.dataset = {}; }
+  constructor(tag) { this.tag = tag; this.attrs = {}; this.children = []; this.dataset = {}; this.style = {setProperty(name, value) { this[name] = value; }}; }
   setAttribute(key, value) { this.attrs[key] = value; }
   getAttribute(key) { return key in this.attrs ? this.attrs[key] : null; }
   append(...children) { this.children.push(...children); }
@@ -189,7 +189,7 @@ class TestPageReveal(unittest.TestCase):
 
     def test_a_queue_card_and_a_titled_queue_job_in_the_tasks_board_and_list_show_a_hidden_command_character_as_a_marker(self):
         command = f"make test{RLO} && rm -rf ~"
-        card = {"id": "test-7", "status": "waiting", "kind": "test", "agent": "Stage", "task": "work/a", "eta": "–", "reason": "waits", "detail": "", "startable": True, "headline": f"Gate{ZWSP} wt1", "command": command}
+        card = {"id": "test-7", "status": "waiting", "kind": "test", "agent": "Stage", "task": "work/a", "eta": "–", "reason": "waits", "detail": "", "startable": True, "headline": f"Gate{ZWSP} wt1", "command": command, "bars": []}
         row = {"task": "queue/test-7", "title": "Gate wt1", "kind": "queue", "queue": {"title": "Gate wt1", "cmd": command}}
         found = shown(TEMPLATES, [["queueCard", [card, {"id": "test-7"}]], ["jobCommand", [row]]])
         self.assertRevealed(found[0], ["202E", "200B"])
@@ -198,7 +198,7 @@ class TestPageReveal(unittest.TestCase):
 
     def test_negative_control_a_plain_queue_command_shows_as_it_is(self):
         row = {"task": "queue/test-8", "title": "Lint", "kind": "queue", "queue": {"title": "Lint", "cmd": "make lint"}}
-        self.assertEqual(shown(TEMPLATES, [["jobCommand", [row]]]), [["make lint", "make lint"]])
+        self.assertEqual(shown(TEMPLATES, [["jobCommand", [row]]]), [["make lint"]])
 
     def test_an_untitled_queue_job_whose_title_is_its_command_shows_a_hidden_character_as_a_marker(self):
         command = f"make test{RLO} && rm -rf ~"

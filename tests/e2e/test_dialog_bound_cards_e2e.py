@@ -1,5 +1,3 @@
-"""Exercise requirement 094 in Chromium: Claude's answer closes a card within 5 s, and a card whose hook stopped waiting reads open in Claude."""
-
 from __future__ import annotations
 
 import json
@@ -7,6 +5,7 @@ import os
 import re
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -19,7 +18,7 @@ from hub_case import HubCase
 from hub_support import ASK, signing
 from kvb_orchestrator.asking import ENDED, TERMINAL
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-094-dialog-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-094-dialog-shots")))
 AGO = 690
 CLOSE_MS = 5000
 TIP = re.compile(r"^open in Claude since \d{2}:\d{2}, 1[2-4] minutes ago$")
@@ -39,7 +38,7 @@ REPORT = """
   };
 """
 BINDING = """(async () => {@HELPERS@@REPORT@
-  const count = () => all("#main .muted").map(text).find((words) => /^[0-9]+ cards? waits?$/.test(words)) || "";
+  const count = () => all("#page-tools .match-bar .muted").map(text).find((words) => /^[0-9]+ cards? waits?$/.test(words)) || "";
   if (!(await until(() => count() === "5 cards wait", 8000))) {
     return {error: `deck shows ${count() || text(document.getElementById("main"))}`};
   }
@@ -71,10 +70,10 @@ STAMP = """(async () => {@HELPERS@
 STREAM = """(async () => {@HELPERS@
   await streamShowsAll();
   const entry = (words) => all("#main .feed > li").find((row) => text(row).includes(words));
-  const decision = await until(() => entry("@QUESTION@"), 8000);
-  const ask = await until(() => entry("make deploy"), 8000);
   const pills = (row) => (row ? all(".msg-meta .pill", row).map(text) : null);
-  return {decision: pills(decision), ask: pills(ask), blocked: ask ? ask.getAttribute("title") : null};
+  const decision = pills(await untilPaged(() => entry("@QUESTION@"), 8000));
+  const ask = await untilPaged(() => entry("make deploy"), 8000);
+  return {decision, ask: pills(ask), blocked: ask ? ask.getAttribute("title") : null};
 })()"""
 INBOX = """(async () => {@HELPERS@@REPORT@
   const row = () => document.querySelector('#main .inbox-list > li[data-ref="ask:@LAPSED@"]');

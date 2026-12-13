@@ -10,7 +10,7 @@ import {connect, readPlan} from "./driver.mjs";
 // Prints {results, errors}: one probe value per step and every JavaScript error the page logged.
 const {binary, plan} = readPlan();
 const profile = mkdtempSync(join(tmpdir(), "bidi-"));
-writeFileSync(join(profile, "user.js"), ['user_pref("media.navigator.streams.fake", true);', 'user_pref("media.navigator.permission.disabled", true);', 'user_pref("media.volume_scale", "0.0");', ""].join("\n"));
+writeFileSync(join(profile, "user.js"), ['user_pref("media.navigator.streams.fake", true);', 'user_pref("media.navigator.permission.disabled", true);', 'user_pref("media.volume_scale", "0.0");', 'user_pref("webgl.force-enabled", true);', ""].join("\n"));
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const KEYS = {Enter: "", Tab: "", ArrowLeft: "", ArrowRight: ""};
 const port = await new Promise((resolve) => {
@@ -72,6 +72,11 @@ try {
       const [[x0, y0], [x1, y1]] = step.drag;
       const moves = [{type: "pointerMove", x: x0, y: y0}, {type: "pointerDown", button: 0}, {type: "pointerMove", x: x1, y: y1}, {type: "pointerUp", button: 0}];
       await send("input.performActions", {context, actions: [{type: "pointer", id: "mouse", parameters: {pointerType: "mouse"}, actions: moves}]});
+      await sleep(250);
+    }
+    if (step.hover) {
+      const [x, y] = step.hover;
+      await send("input.performActions", {context, actions: [{type: "pointer", id: "mouse", parameters: {pointerType: "mouse"}, actions: [{type: "pointerMove", x, y}]}]});
       await sleep(250);
     }
     let value = null;

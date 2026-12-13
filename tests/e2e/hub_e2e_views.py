@@ -15,32 +15,32 @@ PROBE = """(async () => {@HELPERS@
   return {
     hash: location.hash,
     title: document.title,
-    h1: text(document.querySelector("h1")),
-    header: all("header.top button[id]").map((button) => button.id),
+    h1: text(document.querySelector("header.top h1")),
+    header: all("header.top > .tools button[id], header.top > button[id]").map((button) => button.id),
     tabs: all("#tabs > .tab-group > button").map(name),
-    subs: all("#tabs .subtabs button").map(name),
-    badges: Object.fromEntries(all("#tabs button").map((button) => [button.id, badge(button)])),
-    banner: banner.hidden ? null : text(banner),
+    subs: all("#tabs .tab-flyout:not([hidden]) button").map(name),
+    badges: Object.fromEntries(all("#tabs > .tab-group > button").map((button) => [button.id, badge(button)])),
+    banner: banner.hidden ? null : banner.querySelector(".text").title,
     rail: Boolean(document.getElementById("rail")),
-    views: all('#main [aria-label="View"] button').map(name),
-    layouts: all('#main [aria-label="Layout"] button').map(name),
-    chips: all('#main [aria-label="Categories"] button').map(name),
-    menus: all("#main details.menu > summary").map(name),
-    time: text(document.querySelector("#rates .rate-window")),
-    replay: Boolean(document.querySelector("#rates .span-slider input[type=range]")),
-    custom: Boolean(document.querySelector('#main details.menu input[type="datetime-local"]')),
-    toolbar: all('#main [role="toolbar"] > *').map((node) => name(node.tagName === "DETAILS" ? node.querySelector("summary") : node.querySelector("button") || node)),
-    spot: (() => {
-      const box = document.getElementById("radio-spot");
-      return box ? {hidden: box.hidden, channels: [...box.querySelector("form.composer select").options].map((option) => option.value)} : null;
+    views: flyoutViews().map(name),
+    layouts: all(':is(#main, #page-tools, #dock-filter) [aria-label="Layout"] button').map(name),
+    chips: flyoutViews("stream").map(name),
+    menus: all(":is(#page-tools, #dock-filter) details.menu > summary").map(name),
+    time: document.getElementById("rates").dataset.window || "",
+    fields: all("#strip-fields > .strip-field").map((node) => node.id),
+    custom: Boolean(document.querySelector(':is(#page-tools, #dock-filter) details.menu input[type="datetime-local"]')),
+    toolbar: all(':is(#main, #page-tools) [role="toolbar"][aria-label="Controls"] > *').map((node) => name(node.tagName === "DETAILS" ? node.querySelector("summary") : node.querySelector("button") || node)),
+    radio: (() => {
+      const box = document.querySelector("#main .radio-page");
+      return box ? {channels: [...box.querySelector("form.composer select").options].map((option) => option.value)} : null;
     })(),
-    composers: all("form.composer").map((form) => (form.closest("#radio-spot") ? "spot" : "other")),
+    composers: all("form.composer").map((form) => (form.closest(".radio-page") ? "radio" : "other")),
     inbox: all("#main .inbox-list > li").length,
     icons: icons.length,
-    unlabelled: icons.map((svg) => svg.parentElement.closest(':not([aria-hidden="true"])')).filter((owner) => !text(owner) && !(owner.getAttribute("title") && owner.getAttribute("aria-label"))).map((owner) => owner.outerHTML.slice(0, 160)),
+    unlabelled: icons.map((svg) => svg.parentElement.closest(':not([aria-hidden="true"])')).filter((owner) => !text(owner) && !((owner.getAttribute("title") || owner.getAttribute("data-tip")) && owner.getAttribute("aria-label"))).map((owner) => owner.outerHTML.slice(0, 160)),
     broken: all("svg.bi use").filter((use) => !document.getElementById(use.getAttribute("href").slice(1))).map((use) => use.getAttribute("href")),
     states: all("#main span.state").map(name),
-    deletes: all('#main button[aria-label="Delete"], #main button[aria-label="Delete all merged"]').map((button) => [name(button), button.disabled, button.title]),
+    deletes: all('#main button[aria-label="Delete"], #page-tools button[aria-label="Delete all merged"]').map((button) => [name(button), button.disabled, button.title]),
     spawn: all("#main .spawn-tree li").map((item) => [item.dataset.kind, item.dataset.running || null]),
     marks: all("#main svg.chart .node").length,
     note: text(document.querySelector("#main .space-note")),
@@ -51,18 +51,21 @@ PROBE = """(async () => {@HELPERS@
     taskFilters: (() => {
       const panel = document.getElementById("task-filter");
       if (panel) {
-        Funnel.open(panel.dataset.funnel, "status");
+        Funnel.open("status");
       }
-      const found = all('#main [aria-label="Task filters"] [data-filter]').map((label) => [label.dataset.filter, String(label.querySelector("input").checked), text(label.querySelector(".count"))]);
+      const found = all('#task-filter [aria-label="Task filters"] [data-filter]').map((label) => [label.dataset.filter, String(label.querySelector("input").checked), text(label.querySelector(".count"))]);
       if (panel) {
         panel.open = false;
       }
       return found;
     })(),
-    taskRows: all("#main .task-row").map((row) => [row.dataset.task, row.classList.contains("open-work")]),
-    columns: all("#main .task-column").map((column) => [column.dataset.column, all(`#main .kanban-cell[data-column="${column.dataset.column}"] .task-card[data-task]`).map((card) => card.dataset.task)]),
+    taskRows: all("#main .task-row").length ? await pagedAll(() => all("#main .task-row").map((row) => [row.dataset.task, row.classList.contains("open-work")])) : [],
+    columns: await (async () => {
+      const cards = all("#main .kanban-cell").length ? await pagedAll(() => all("#main .kanban-cell .task-card[data-task]").map((card) => [card.closest(".kanban-cell").dataset.column, card.dataset.task])) : [];
+      return all("#main .task-column").map((column) => [column.dataset.column, cards.filter(([at]) => at === column.dataset.column).map(([, task]) => task)]);
+    })(),
     matrix: [all("#main table.matrix thead th").length, all("#main table.matrix tbody tr").length, all("#main table.matrix td .letter").map(text).join("")],
-    flows: all("#main .flow").map((flow) => flow.dataset.flow),
+    flows: all("#main .task-row").length ? (await pagedAll(() => all("#main .flow").map((flow) => [flow.closest("[data-task]") ? flow.closest("[data-task]").dataset.task : null, flow.getAttribute("aria-label"), flow.dataset.flow]))).map((entry) => entry[2]) : all("#main .flow").map((flow) => flow.dataset.flow),
     flowEdges: all("#main svg.chart path.flow").map((path) => path.dataset.side),
     openWork: all("#main .open-work").length,
     panel: all("#drawer, .drawer, #main aside, #main .panel, #main .graph-body").length,
@@ -72,12 +75,12 @@ PROBE = """(async () => {@HELPERS@
   };
 })()""".replace("@HELPERS@", HELPERS)
 INBOX_CHIP = """(async () => {@HELPERS@
-  const chip = (id) => document.querySelector(`#main [aria-label="Task filters"] [data-filter="${id}"]`);
+  const chip = (id) => document.querySelector(`#task-filter [aria-label="Task filters"] [data-filter="${id}"]`);
   await openTaskMenu("task-filter", "status");
   chip("operator").click();
   await until(() => location.hash === "#tasks/operator" && document.querySelector("#main .inbox-list"), 4000);
   await openTaskMenu("task-filter", "status");
-  const inbox ={hash: location.hash, items: all("#main .inbox-list > li").length, counted: Number(text(chip("operator").querySelector(".count"))), pressed: String(chip("operator").querySelector("input").checked), current: all("#tabs button[aria-current=page]").map(name)};
+  const inbox ={hash: location.hash, items: all("#main .inbox-list > li").length, counted: Number(text(chip("operator").querySelector(".count"))), pressed: String(chip("operator").querySelector("input").checked), current: all("#tabs button[aria-current=page]:not(.tab-flyout button)").map(name)};
   await openTaskMenu("task-filter", "status");
   chip("grant").click();
   await until(() => location.hash.startsWith("#tasks/"), 4000);
@@ -103,8 +106,8 @@ ACTIONS = """(async () => {@HELPERS@
   found.palette = all(".palette-list li > span:first-child").map(text);
   document.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true}));
   await sleep(200);
-  document.querySelector('#main [aria-label="Categories"] button:nth-child(2)').click();
-  await sleep(900);
+  await pickView("stream", "funk");
+  await sleep(600);
   document.querySelector('#main button.linkish[title^="Open "]').click();
   await sleep(500);
   found.popup = all("#popup input[type=radio]").map((input) => [input.value, input.checked]);
@@ -154,7 +157,7 @@ POPUP_ORBIT = """(async () => {@HELPERS@@POPUPS@
   await sleep(400);
   const art = box.querySelector(".popup-head .avatar.big");
   const face = art ? {key: art.dataset.face, svg: Boolean(art.querySelector("svg.face-art .mouth")), text: art.textContent} : null;
-  const shown = {...opened(), ...look(pick()), sections: all("h3", box).map((head) => head.firstChild.textContent), composer: Boolean(box.querySelector("form textarea")), offices: text(box.querySelector(".popup-body > div:not(.agent-settings) > p")), face};
+  const shown = {...opened(), ...look(pick()), sections: [...all(".agent-tab", box), ...all(".agent-fold > summary", box)].map((head) => head.firstChild.textContent), composer: Boolean(box.querySelector("form textarea")), offices: text(box.querySelector(".agent-offices")), face};
   const gone = await away(pick);
   click(pick());
   await sleep(300);
@@ -184,7 +187,7 @@ POPUP_ARTIFACT = """(async () => {@HELPERS@@POPUPS@
   return {before, flat, shown, gone, last: dialog.open};
 })()""".replace("@HELPERS@", HELPERS).replace("@POPUPS@", POPUPS)
 PICK_3D = """(async () => {@HELPERS@
-  const field = await until(() => document.querySelector('#main input[aria-label="Find a node"]'), 8000);
+  const field = await until(() => document.querySelector('#page-tools input[aria-label="Find a node"]'), 8000);
   const ready = await until(() => document.querySelector("#main .graph3d canvas") && !text(document.querySelector("#main .space-note")).startsWith("Loading"), 8000);
   if (!field || !ready) {
     return {error: text(document.querySelector("#main .graph"))};
@@ -193,12 +196,12 @@ PICK_3D = """(async () => {@HELPERS@
     field.value = value;
     field.dispatchEvent(new Event("input", {bubbles: true}));
     await sleep(150);
-    return all("#main .hits .chip").map((chip) => [chip.dataset.hit, text(chip)]);
+    return all("#page-tools .hits .chip").map((chip) => [chip.dataset.hit, text(chip)]);
   };
   const tree = await (await fetch("/api/tree", {cache: "no-store"})).json();
   const found = {empty: await type(""), twins: tree.repos.flatMap((repo) => repo.branches).filter((branch) => branch.name === "main").length, twin: await type("main"), hits: await type("@QUERY@")};
   found.flat = document.documentElement.scrollHeight <= innerHeight;
-  const chip = all("#main .hits .chip").find((node) => node.dataset.hit.startsWith("@PREFIX@"));
+  const chip = all("#page-tools .hits .chip").find((node) => node.dataset.hit.startsWith("@PREFIX@"));
   if (!chip) {
     return {error: found};
   }
@@ -223,7 +226,7 @@ RULES_OVERLAP = """(async () => {@HELPERS@@CLASHES@
   if (open) {
     open.click();
   }
-  (await until(() => document.getElementById("controls-tab-rules"), 8000)).click();
+  await controlsTab("rules");
   (await until(() => document.querySelector("#main [data-new-rule]"), 8000)).click();
   const rules = await until(() => document.querySelector("#sheet .rule-form"), 8000);
   const kind = rules.querySelector("select");
@@ -237,8 +240,14 @@ RULES_OVERLAP = """(async () => {@HELPERS@@CLASHES@
   return found;
 })()""".replace("@HELPERS@", HELPERS).replace("@CLASHES@", OVERLAP)
 SETTINGS_OVERLAP = """(async () => {@HELPERS@@CLASHES@
-  document.getElementById("settings-open").click();
-  const settings = await until(() => document.querySelector(".sheet-box form.settings"), 8000);
+  document.getElementById("main").dispatchEvent(new MouseEvent("contextmenu", {bubbles: true, cancelable: true, button: 2, clientX: 40, clientY: 40}));
+  const menu = await until(() => document.querySelector(".ctx-menu:not([hidden])"), 3000);
+  const item = menu ? all(".ctx-item", menu).find((node) => text(node.querySelector(".ctx-label")) === "Location and colors …") : null;
+  if (!item) {
+    return {error: "no Location and colors item in the right-click menu"};
+  }
+  item.click();
+  const settings = await until(() => document.querySelector(".sheet-box form.sky-settings"), 8000);
   const theme = all("select", settings).find((select) => [...select.options].some((option) => option.value === "custom"));
   theme.value = "custom";
   theme.dispatchEvent(new Event("change", {bubbles: true}));
@@ -250,7 +259,7 @@ SETTINGS_OVERLAP = """(async () => {@HELPERS@@CLASHES@
 PRESENCE_HELPERS = """
   const states = () => all("#main .presence:not(label)").map((node) => node.dataset.state).sort();
   const statusMenu = () => {
-    const menu = all('#main [role="toolbar"] details.menu').find((node) => name(node.querySelector("summary")) === "Status");
+    const menu = all(':is(#main, #page-tools) [role="toolbar"] details.menu').find((node) => name(node.querySelector("summary")) === "Status");
     menu.open = true;
     return menu;
   };
@@ -344,7 +353,7 @@ CAMERA = """(async () => {@HELPERS@
     await sleep(900);
     refreshes.push({rebuilt, settled, camera: position()});
   }
-  all("#main button").find((button) => name(button) === "Reset view").click();
+  all("#page-tools button").find((button) => name(button) === "Reset view").click();
   await sleep(1500);
   return {hooked: typeof stopped === "function", built, moved, refreshes, reset: position()};
 })()""".replace("@HELPERS@", HELPERS)

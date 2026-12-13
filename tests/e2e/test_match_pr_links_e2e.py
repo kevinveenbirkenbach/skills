@@ -14,7 +14,7 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 import hub_e2e_kit as base
 from hub_case import HubCase
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-133-pr-links-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-133-pr-links-shots")))
 COMMAND = "gh pr merge 108 --repo infinito-nexus/gui --disable-auto"
 URL = "https://github.com/infinito-nexus/gui/pull/108"
 PROBE = """(async () => {@HELPERS@

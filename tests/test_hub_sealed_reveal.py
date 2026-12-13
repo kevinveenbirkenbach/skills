@@ -9,7 +9,9 @@ from unittest import mock
 from hub_case import HubCase
 from hub_support import ASK, PAGE, key
 from kvb_orchestrator import approving
+from kvb_orchestrator.signed import signing
 
+HEAD = "a" * 40
 MASKED = "masked"
 WITHHELD = "content withheld"
 APP_CLEAR = '@@ -1 +1 @@\n-old\n+api_key = "plain-example-words"'
@@ -51,6 +53,47 @@ class TestSealedReveal(HubCase):
         self.assert_no_clear_text(json.dumps(self.snapshot()).encode("utf-8"))
         self.assert_no_clear_text(json.dumps(self.events("kinds=approval,review,ask")).encode("utf-8"))
         self.assert_no_clear_text(self.index().encode("utf-8"))
+
+    def previewed(self, shipped: bool) -> str:
+        """Args:
+            shipped: whether the first runner preview ships the sealed patches or only their digest.
+
+        Returns:
+            A review shipped without a diff, bound by a first runner preview of HEAD.
+        """
+        result = self.tool("review_request", {**self.arguments("feat: previewed", "", self.page("previewed.html", PAGE)), **self.branched("feature/p"), "agent": "Skills"})
+        self.assertFalse(result["isError"], result)
+        review = result["structuredContent"]["id"]
+        salt = self.httpd.hub.reviews.get(review).get("salt", "")
+        self.preview(review, {"sealed": SEALED} if shipped else {"sealed_sha256": signing.part_digest(SEALED, salt)})
+        return review
+
+    def preview(self, review: str, payload: dict) -> None:
+        status, _, body = self.post_json("/api/runner/previews", {"id": review, "head": HEAD, "diff": DIFF, **payload}, self.client())
+        self.assertEqual(status, 200, body)
+
+    def asked_head(self, review: str) -> object:
+        return next(row for row in self.httpd.hub.preview_rows()["reviews"] if row["id"] == review)["head"]
+
+    def test_a_runner_preview_ships_its_sealed_patches_and_their_reveal_works(self):
+        review = self.previewed(True)
+        self.assertEqual(self.sealed("review", review).stat().st_mode & 0o777, 0o600)
+        status, _, body = self.reveal("review", review, ["app.py"], self.reveal_proof("review", review, ["app.py"], self.pin()))
+        self.assertEqual((status, json.loads(body)["patches"]), (200, {"app.py": APP_CLEAR}), body)
+
+    def test_a_review_bound_without_its_sealed_patches_asks_the_runner_once_more_and_takes_matching_ones(self):
+        review = self.previewed(False)
+        self.assertFalse(self.sealed("review", review).exists())
+        self.assertIsNone(self.asked_head(review))
+        self.preview(review, {"sealed": SEALED})
+        self.assertTrue(self.sealed("review", review).is_file())
+        self.assertEqual(self.asked_head(review), HEAD)
+
+    def test_sealed_patches_other_than_the_bound_ones_are_dropped_and_the_runner_is_not_asked_again(self):
+        review = self.previewed(False)
+        self.preview(review, {"sealed": {**SEALED, "app.py": APP_CLEAR + "\n+forged"}})
+        self.assertFalse(self.sealed("review", review).exists())
+        self.assertEqual(self.asked_head(review), HEAD)
 
     def test_a_sealed_path_outside_the_hidden_files_or_without_a_diff_is_refused(self):
         arguments = {**self.arguments("feat: sealed", "", self.page("bad.html", PAGE)), "agent": "Skills"}

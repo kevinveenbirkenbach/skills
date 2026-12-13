@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import argparse
 import importlib
 import json
+import shlex
 import socket
 import subprocess
 import sys
@@ -9,9 +11,15 @@ import threading
 import time
 import unittest
 from collections.abc import Callable
+from pathlib import Path
 
 from hub_case import HubCase
-from hub_support import ASK, CLIENT, HOOK, OPTIONS, Key, key, signing
+from hub_support import ASK, HOOK, HOOK_ONCE, OPTIONS, Key, key, signing
+from stubs import stub
+from test_hub_operator_tasks import git, scratch_repo
+
+approval = importlib.import_module("approval")
+staged_diff = importlib.import_module("staged_diff")
 
 
 class TestHubAsks(HubCase):
@@ -26,7 +34,7 @@ class TestHubAsks(HubCase):
 
     def hook(self, port: int, timeout: str, payload: dict) -> subprocess.Popen:
         trust = ["--approvers", str(self.approvers), "--replay", str(self.replay / "hook.json")]
-        command = [sys.executable, str(CLIENT), "--port", str(port), "--timeout", timeout, *trust]
+        command = [sys.executable, str(HOOK_ONCE), str(self.masking), "--port", str(port), "--timeout", timeout, *trust]
         process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         process.stdin.write(json.dumps(payload))
         process.stdin.close()
@@ -130,6 +138,61 @@ class TestHubAsks(HubCase):
             closed = probe.getsockname()[1]
         self.assertEqual(self.finish(self.hook(closed, "5", HOOK)), (0, ""))
 
+    def test_the_hook_allows_a_commit_only_under_a_signature_over_the_diff_digest_it_built(self):
+        self.claim("s1", "Skills session")
+        self.pin()
+        repo = scratch_repo(self.outside)
+        commit = {**HOOK, "cwd": str(repo), "tool_input": {"command": "git commit -m x"}}
+
+        def granted(swap: dict) -> tuple[int, str]:
+            process = self.hook(self.port, "20", commit)
+            ask = self.first_ask()
+            self.assertTrue(self.httpd.hub.asks.get(ask["id"])["diff_sha256"])
+            self.httpd.hub.asks.change(ask["id"], swap)
+            body = self.proven([self.entry("ask", ask["id"], "", "")], key(-7, "main"))
+            self.assertEqual(self.call("POST", f"/api/asks/{ask['id']}/allow", body, self.guard(self.host))[0], 200)
+            return self.finish(process)
+
+        code, out = granted({})
+        decision = json.loads(out)["hookSpecificOutput"]["decision"]
+        self.assertEqual((code, decision["behavior"], shlex.split(decision["updatedInput"]["command"])[2]), (0, "allow", "tree-commit"))
+        self.assertEqual(granted({"diff_sha256": "ff" * 32}), (0, ""))
+
+    def test_a_granted_commit_ask_commits_the_pinned_tree_without_a_hook_though_the_index_moves_after_the_grant(self):
+        self.claim("s1", "Skills session")
+        self.pin()
+        repo = scratch_repo(self.outside)
+        marker = stub("planted/mark.sh", repo / ".git" / "hooks" / "pre-commit")
+        tree, parent = git(repo, "write-tree").strip(), git(repo, "rev-parse", "HEAD").strip()
+        command = "git commit -q -m 'feat: pinned  ' -m '' '--message=\"body\"' --trailer 'Created-with: skills'"
+        process = self.hook(self.port, "20", {**HOOK, "cwd": str(repo), "tool_input": {"command": command, "description": "commit"}})
+        ask = self.first_ask()
+        body = self.proven([self.entry("ask", ask["id"], "", "")], key(-7, "main"))
+        self.assertEqual(self.call("POST", f"/api/asks/{ask['id']}/allow", body, self.guard(self.host))[0], 200)
+        _, out = self.finish(process)
+        granted = json.loads(out)["hookSpecificOutput"]["decision"]["updatedInput"]
+        self.assertEqual(granted["description"], "commit")
+        words = shlex.split(granted["command"])
+        (repo / "late.py").write_text("late = 1\n", encoding="utf-8")
+        git(repo, "add", "late.py")
+        pinned = argparse.Namespace(**{name.removeprefix("--"): value for name, value in zip(words[3::2], words[4::2], strict=True)})
+        pinned.dir = Path(pinned.dir)
+        identity = {"user.name": "Operator", "user.email": "operator@example.invalid"}
+        approval.commit_pinned(pinned, self.masking, lambda name: identity.get(name, ""), self.outside / "commits.json")
+        self.assertEqual((git(repo, "rev-parse", "main^{tree}").strip(), git(repo, "rev-parse", "main^").strip()), (tree, parent))
+        self.assertEqual(git(repo, "log", "-1", "--format=%B%an", "main"), 'feat: pinned\n\n"body"\n\nCreated-with: skills\nOperator\n')
+        self.assertFalse(Path(f"{marker}.ran").exists())
+
+    def test_a_commit_command_the_hub_cannot_bind_never_reaches_it(self):
+        repo = scratch_repo(self.outside)
+        git(repo, "config", "alias.ship", "commit -a -m x")
+        for command in ('git commit -m "$(git add -A)"', "git commit -m `id`", "git commit -m x; true", "git commit -F msg.txt", "git merge --no-ff -m x main",
+                        "git cherry-pick main", "git rebase main", "git stash pop", "git update-ref refs/heads/main HEAD", "git ship", "git pull"):
+            with self.subTest(command=command):
+                process = self.hook(self.port, "3", {**HOOK, "cwd": str(repo), "tool_input": {"command": command}})
+                self.assertEqual(self.finish(process), (0, ""))
+                self.assertEqual([ask for ask in self.httpd.hub.asks.listed() if ask["command"] == command], [])
+
     def test_the_hook_posts_nothing_it_cannot_send_in_full(self):
         for name, change in (
             ("tool", {"tool_name": "T" * 201}),
@@ -150,10 +213,10 @@ class TestHubAsks(HubCase):
 
     def test_every_tool_but_a_plain_bash_call_shows_and_signs_its_whole_input(self):
         edit = {"file_path": "/repo/a.py", "old_string": "x = 1", "new_string": "x = 2\n"}
-        unsandboxed = {"command": "ls", "dangerouslyDisableSandbox": True}
+        process = self.hook(self.port, "3", {**HOOK, "tool_name": "Bash", "tool_input": {"command": "ls", "dangerouslyDisableSandbox": True}})
+        self.assertEqual((self.finish(process), self.httpd.hub.asks.listed()), ((0, ""), []))
         for tool, tool_input, shown in (
             ("Edit", edit, '{\n "file_path": "/repo/a.py",\n "new_string": "x = 2\\n",\n "old_string": "x = 1"\n}'),
-            ("Bash", unsandboxed, '{\n "command": "ls",\n "dangerouslyDisableSandbox": true\n}'),
             ("Bash", {"command": "ls", "description": "list", "timeout": 5, "run_in_background": False}, "ls"),
         ):
             with self.subTest(tool=tool, keys=sorted(tool_input)):

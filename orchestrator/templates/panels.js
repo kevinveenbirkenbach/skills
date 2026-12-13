@@ -8,15 +8,27 @@ const Panels = (() => {
   const ESCAPE = /[^A-Za-z0-9./-]/gu;
   const ESCAPED = /_([0-9a-f]+)_/g;
   const PANEL = "panel";
+  const SCENE = Symbol("scene");
   const SIZES = {panel: [6, 4], item: [4, 3]};
   const ZOOM = {min: 50, max: 200, step: 10, base: 100};
   const HOSTS = "[data-panel], [data-item]";
+  const AREA = "area";
+  const AREAS = "[data-panel], [data-item], [data-area]";
+  const AREA_CUT = ">";
   const TOO_LONG = "the id runs past 200 characters";
+  const NO_HOST = "no panel around it draws it on Home";
   const panels = new Map();
   const items = new Map();
   const captures = new Map();
 
   const keyOf = (pin) => `${pin.kind}:${pin.id}`;
+
+  /**
+   * @param key - a widget key: a page's panel id, or the pin key kind:id of a Home tile.
+   * @returns the key its Show and Columns picks are kept under: its page's panel id for the tile of a panel, so tile
+   * and page share them (250); any other key itself.
+   */
+  const filterKey = (key) => (key.startsWith(`${PANEL}:`) ? key.slice(PANEL.length + 1) : key);
   const span = (value) => Number.isInteger(value) && value >= 1 && value <= SPAN;
   const clamp = (value) => Math.min(Math.max(Math.round(value), 1), SPAN);
   const plain = (value) => Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -66,26 +78,44 @@ const Panels = (() => {
       .map(({kind, id, w, h, view}) => (view ? {kind, id, w, h, view} : {kind, id, w, h}));
   }
 
+  function originOf(name, origin) {
+    if (typeof origin !== "string" || !origin.startsWith("#") || origin.length < 2) {
+      throw new Error(`${name} declares no origin hash`);
+    }
+    return origin;
+  }
+
   /**
    * @param id - the panel id, the value of the source element's data-panel.
    * @param title - the tile title.
+   * @param origin - the hash of the view the panel comes from, such as #tasks/queue; maximize opens it.
    * @param render - (size) => Node, size being {w, h} in grid cells.
    * @param group - optional name of a group of which Home holds one pin at most, such as the 3D views.
    * @param size - optional [w, h] in grid cells a new pin of the panel gets; SIZES.panel when left out.
+   * @param items - the selector of the items both the tile and the page's data-panel element draw, such as
+   * li.queue-card[data-job]; the values of its bracketed attributes an item carries name that item. SCENE instead
+   * for a panel drawn in WebGL, which has no DOM items.
    */
-  function panel(id, title, render, group, size) {
-    panels.set(id, {title, render, group: group || "", size: size || SIZES.panel});
+  function panel(id, title, origin, render, group, size, items) {
+    panels.set(id, {title, origin: originOf(`panel ${id}`, origin), render, group: group || "", size: size || SIZES.panel, items: items || ""});
   }
 
   /**
    * @param kind - the item kind, the part of data-item before the first colon.
    * @param title - the tile title, or (id, view) => title.
+   * @param origin - the hash of the view that opens such an item; maximize opens it with ?open=<pin key>.
    * @param render - (size, id, view) => Node, or null once the item no longer exists; view is the pin's stored view,
    * undefined for a pin without one.
    */
-  function item(kind, title, render) {
-    items.set(kind, {title, render, group: ""});
+  function item(kind, title, origin, render) {
+    items.set(kind, {title, origin: originOf(`item ${kind}`, origin), render, group: ""});
   }
+
+  /**
+   * @returns [{kind, id, origin, items}] of every registered panel (kind panel, items its item selector, SCENE, or ""
+   * for none) and item kind (id null, items ""), in registration order.
+   */
+  const registered = () => [...[...panels].map(([id, entry]) => ({kind: PANEL, id, origin: entry.origin, items: entry.items})), ...[...items].map(([kind, entry]) => ({kind, id: null, origin: entry.origin, items: ""}))];
 
   /**
    * @param id - the data-panel of a source element whose star pins a bookmark of what it shows instead of itself.
@@ -97,24 +127,69 @@ const Panels = (() => {
     captures.set(id, take);
   }
 
+  /**
+   * @param node - what a panel's render gave.
+   * @param area - a data-area value.
+   * @returns the node or its first descendant whose data-area is area; null when the render holds none.
+   */
+  function within(node, area) {
+    if (!node || typeof node.getAttribute !== "function") {
+      return null;
+    }
+    return node.getAttribute("data-area") === area ? node : [...node.querySelectorAll("[data-area]")].find((found) => found.getAttribute("data-area") === area) || null;
+  }
+
+  /**
+   * @param id - an area pin id: the token of "<panel id>><data-area>".
+   * @returns {kind, id, group, title, render} of the pin: its title names the panel and the area, its render draws
+   * the panel and gives only the area, without the panel's headings or sibling sections; null for an unknown panel.
+   */
+  function areaLookup(id) {
+    const name = raw(id);
+    const cut = name.indexOf(AREA_CUT);
+    const host = cut > 0 ? panels.get(name.slice(0, cut)) : null;
+    if (!host) {
+      return null;
+    }
+    const area = name.slice(cut + 1);
+    return {kind: AREA, id, group: "", title: `${host.title} › ${area}`, origin: host.origin, render: (size) => within(host.render(size), area)};
+  }
+
   function lookup(kind, id, view) {
+    if (kind === AREA) {
+      return areaLookup(id);
+    }
     const entry = kind === PANEL ? panels.get(id) : items.get(kind);
     if (!entry) {
       return null;
     }
     const name = kind === PANEL ? id : raw(id);
-    return {kind, id, group: entry.group, title: typeof entry.title === "function" ? entry.title(name, view) : entry.title, render: (size) => entry.render(size, name, view)};
+    const origin = kind === PANEL ? entry.origin : `${entry.origin}?open=${keyOf({kind, id})}`;
+    return {kind, id, group: entry.group, title: typeof entry.title === "function" ? entry.title(name, view) : entry.title, origin, render: (size) => entry.render(size, name, view)};
+  }
+
+  function areaTarget(element) {
+    const host = element.parentElement ? element.parentElement.closest("[data-panel]") : null;
+    if (!host) {
+      return {kind: AREA, id: null, refused: NO_HOST};
+    }
+    const id = token(`${host.getAttribute("data-panel")}${AREA_CUT}${element.getAttribute("data-area")}`);
+    return id ? {kind: AREA, id} : {kind: AREA, id: null, refused: TOO_LONG};
   }
 
   /**
-   * @param element - a source element with data-panel or data-item.
-   * @returns {kind, id, view, refused} of the pin its "Pin to Home" makes now, or null for a data-item without a kind; refused
-   * names why no pin is possible, such as an id past 200 characters, and id is null then unless a capture gave one.
+   * @param element - a source element with data-panel, data-item or data-area; a data-area pins that part of the
+   * nearest data-panel around it.
+   * @returns {kind, id, view, refused} of the pin its "Pin to Home" makes now, or null for a data-item without a kind;
+   * refused names why no pin is possible, such as an id past 200 characters, and id is null then unless a capture gave one.
    */
   function targetOf(element) {
     if (element.hasAttribute("data-panel")) {
       const id = element.getAttribute("data-panel");
       return captures.has(id) ? captures.get(id)(element) : {kind: PANEL, id};
+    }
+    if (!element.hasAttribute("data-item") && element.hasAttribute("data-area")) {
+      return areaTarget(element);
     }
     const value = element.getAttribute("data-item") || "";
     const cut = value.indexOf(":");
@@ -181,6 +256,16 @@ const Panels = (() => {
     const next = step === 0 ? ZOOM.base : Math.min(ZOOM.max, Math.max(ZOOM.min, now + step * ZOOM.step));
     const rest = Object.fromEntries(Object.entries(zooms).filter(([name]) => name !== key));
     return next === ZOOM.base ? rest : {...rest, [key]: next};
+  }
+
+  /**
+   * @param bars - the view store's home.bar: pin key to true for a tile that shows its full title bar.
+   * @param key - the tile's pin key.
+   * @returns the new map: the key added when it was missing, left out when it was there.
+   */
+  function barToggle(bars, key) {
+    const rest = Object.fromEntries(Object.entries(bars).filter(([name]) => name !== key));
+    return bars[key] === true ? rest : {...rest, [key]: true};
   }
 
   function resizeBy(pins, key, dw, dh) {
@@ -269,9 +354,26 @@ const Panels = (() => {
     return mark;
   }
 
+  const closedAround = (node) => (node.parentElement ? node.parentElement.closest("details:not([open])") : null);
+
+  /**
+   * @param doc - the document of the shown screen.
+   * @param id - a panel id, the value of its source element's data-panel.
+   * @returns the shown source element of that panel, the page's (#main) before the one in its toolbar in the bottom
+   * bar (#page-tools), null for none. Every closed details around it opens first, from the nearest outwards, so a
+   * panel inside a collapsed menu or fold shows, such as the radio device inside its device menu.
+   */
+  function reveal(doc, id) {
+    const found = [`#main [data-panel="${id}"]:not([hidden])`, `#page-tools [data-panel="${id}"]:not([hidden])`].map((selector) => doc.querySelector(selector)).find(Boolean) || null;
+    for (let menu = found && closedAround(found); menu; menu = closedAround(menu)) {
+      menu.open = true;
+    }
+    return found;
+  }
+
   return {
-    MAX, SPAN, PANEL, ID, HOSTS, keyOf, token, raw, digest, valid, validLayout, clean, panel, item, capture, lookup, targetOf, has, add, remove, firstOfGroup,
-    place, move, resize, placeKey, moveKey, resizeKey, resizeBy, stretch, ZOOM, zoomBy, memory, store, decorate,
+    MAX, SPAN, PANEL, SCENE, AREA, ID, HOSTS, AREAS, keyOf, filterKey, token, raw, digest, valid, validLayout, clean, panel, item, registered, capture, lookup, targetOf, has, add, remove, firstOfGroup,
+    place, move, resize, placeKey, moveKey, resizeKey, resizeBy, stretch, ZOOM, zoomBy, barToggle, memory, store, decorate, reveal,
   };
 })();
 if (typeof module === "object" && module.exports) {

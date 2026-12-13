@@ -74,6 +74,30 @@ class TestKeyring(unittest.TestCase):
         with mock.patch.object(client.shutil, "which", return_value=None), mock.patch.object(client.subprocess, "run", side_effect=AssertionError("ran")):
             self.assertEqual(client.keyring_token(BASE)[0], "")
 
+    def oauth_lookup(self, stored: str) -> tuple[str, str]:
+        oauth = ["secret-tool", "lookup", *sources.oauth_attributes(BASE)]
+
+        def run(argv, **_kwargs):
+            return subprocess.CompletedProcess(argv, 0, stdout=stored if argv == oauth else "", stderr="")
+
+        with mock.patch.object(client.shutil, "which", return_value="/usr/bin/secret-tool"), mock.patch.object(client.subprocess, "run", side_effect=run):
+            return client.keyring_token(BASE)
+
+    def test_without_an_api_token_the_oauth_access_token_samples_as_bearer(self):
+        found = self.oauth_lookup(json.dumps({"access_token": "oauth-access-1", "refresh_token": "oauth-refresh-1", "client_id": "hub", "expires": NOW + 3600}))
+        self.assertEqual(found, ("Bearer oauth-access-1", ""))
+        stub = Stub()
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            client.sample(folder, write_config(folder / "host.json", [1], []), lambda _url: found, stub, NOW)
+        self.assertTrue(stub.calls)
+        self.assertEqual({headers["Authorization"] for _, _, _, headers in stub.calls}, {"Bearer oauth-access-1"})
+
+    def test_a_malformed_oauth_object_gives_no_token(self):
+        for stored in ("not json", json.dumps({"access_token": "two words", "refresh_token": "r", "client_id": "hub", "expires": NOW}), json.dumps({"access_token": "a", "client_id": "hub", "expires": NOW})):
+            with self.subTest(stored=stored):
+                self.assertEqual(self.oauth_lookup(stored)[0], "")
+
 
 class TestNormalizers(unittest.TestCase):
     def test_the_schema_yields_every_field_custom_fields_flagged_with_their_allowed_values(self):

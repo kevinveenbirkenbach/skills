@@ -1,8 +1,8 @@
 ---
 name: kvb-check-security
 description: >
-  MEDUSA security scan of a repository, working tree or secret stores:
-  vetting a repo, leaked secrets in chat or shell history. Defensive only.
+  MEDUSA scan of a repository, worktree or secret stores:
+  vetting repos, leaked secrets in chat or shell history. Defensive only.
 ---
 
 MEDUSA is a defensive AI-first security scanner (40,000+ patterns: CVEs, prompt injection, MCP tool poisoning, leaked secrets).

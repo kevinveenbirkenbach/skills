@@ -1,8 +1,8 @@
 ---
 name: kvb-check-ansible
 description: >
-  Rank where an Ansible run spends its time from its log, profile the
-  controller, bench per-task overhead. Trigger on a slow playbook or deploy.
+  Find where an Ansible run spends time: log ranking, controller
+  profile, per-task bench. Trigger on a slow playbook or deploy.
 ---
 
 Where an Ansible run spends its time: its log, a controller profile, a bench.

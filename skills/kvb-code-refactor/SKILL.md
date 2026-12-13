@@ -1,8 +1,8 @@
 ---
 name: kvb-code-refactor
 description: >
-  Refactor every uncommitted file to the project's standards without
-  changing behaviour. Trigger when asked to clean up, tidy or polish them.
+  Refactor every uncommitted file to project standards without changing
+  behaviour. Trigger on clean up, tidy or polish requests.
 ---
 
 The unit of work is the uncommitted change set, not the repository. Behaviour
@@ -55,7 +55,8 @@ skill sets it up), grep and read after.
   nesting; magic values become a named constant at the use site.
 - **Errors**: never widen or swallow a caught exception, never remove a
   validation or security check to shorten code.
-- **Comments, defaults**: the `kvb-code-clean` skill.
+- **Comments, defaults, tests**: the `kvb-code-clean` skill; tests prove
+  logic, never text in a file.
 
 Never reformat a region without a substantive fix: cosmetic churn buries the
 real change. An architectural problem the change set cannot fix is reported,

@@ -5,7 +5,6 @@ from pathlib import Path
 
 TEMPLATES = Path(__file__).resolve().parents[1] / "orchestrator" / "templates"
 LOAD = TEMPLATES / "page-load.js"
-BOOT = TEMPLATES / "page-boot.js"
 PROBE = """
 const fs = require("fs");
 const vm = require("vm");
@@ -53,11 +52,6 @@ class TestHubRefresh(unittest.TestCase):
 
     def test_busy_and_hidden_pages_still_skip_the_poll(self):
         self.assertEqual(loads([{"at": 0, "busy": True}, {"at": 10, "hidden": True}, {"at": 20}]), [20])
-
-    def test_returning_to_the_window_reloads_at_once(self):
-        boot = BOOT.read_text(encoding="utf-8")
-        self.assertIn('window.addEventListener("focus", refresh);', boot)
-        self.assertIn('document.addEventListener("visibilitychange", refresh);', boot)
 
 
 if __name__ == "__main__":

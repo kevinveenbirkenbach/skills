@@ -1,11 +1,26 @@
+  /**
+   * @param {Element} node the element to fill.
+   * @param {Object} attrs its attributes: "on" maps event names to handlers, a key starting with -- sets that custom
+   * property through tinted(), and a null, undefined or false value leaves its key out; a style key throws a
+   * TypeError, as the nonce CSP drops every style attribute.
+   * @param {Array} children child nodes or texts, nested arrays flattened, null, undefined and false skipped.
+   * @returns {Element} node.
+   */
   function build(node, attrs, children) {
     for (const [key, value] of Object.entries(attrs)) {
+      if (key === "style") {
+        throw new TypeError("h() refuses a style attribute, which the nonce CSP drops: pass a --name custom property a style sheet rule reads");
+      }
       if (key === "on") {
         for (const [name, handler] of Object.entries(value)) {
           node.addEventListener(name, handler);
         }
       } else if (value !== null && value !== undefined && value !== false) {
-        node.setAttribute(key, value === true ? "" : String(value));
+        if (key.startsWith("--")) {
+          tinted(node, key, String(value));
+        } else {
+          node.setAttribute(key, value === true ? "" : String(value));
+        }
       }
     }
     for (const child of children.flat(Infinity)) {
@@ -38,6 +53,12 @@
   const PICKED = "\n";
   const OTHER_LIMIT = 1000;
   const shownPick = (label) => label.split(PICKED).join(", ");
+
+  /**
+   * @param {string} label a picked label, its options joined by PICKED.
+   * @returns {HTMLElement[]} one chip per picked option, so an option whose text holds a comma never reads as two.
+   */
+  const pickChips = (label) => label.split(PICKED).map((pick) => h("span", {class: "pill pick-chip", "data-tone": "neutral"}, revealed(pick)));
 
   function ago(ts) {
     const diff = ts - nowSeconds();
@@ -80,7 +101,7 @@
   const visibleInbox = () => openInbox().filter((item) => ui.snoozed || !item.until);
   const waitingCount = () => openInbox().filter((item) => !item.until).length;
   const isGreen = (item) => item.green && !item.held && !item.until && item.kind !== "operator";
-  const selectable = (item) => !item.held && item.kind !== "rule" && !(item.kind === "review" && item.gate !== "pass") && !(item.kind === "operator" && !item.runnable) && !(item.kind === "decision" && !item.recommended);
+  const selectable = (item) => !item.held && !item.waiver && item.kind !== "rule" && !(item.kind === "review" && item.gate !== "pass") && !(item.kind === "operator" && !item.runnable) && !(item.kind === "decision" && !item.recommended);
   const entryOf = (item, verb, label) => ({kind: item.kind, id: item.id, verb, label, sha256: item.sha256 || ""});
 
   function tick() {
@@ -89,23 +110,12 @@
     }
     const updated = document.getElementById("updated");
     updated.classList.toggle("offline", ui.offline);
-    updated.textContent = `${ui.offline ? "No connection · " : ""}${live() ? "Live" : "As of"} ${absolute.format(stampOf(live() ? state.now : state.until))}`;
+    updated.textContent = ui.offline ? "No connection" : live() ? "Live" : "As of";
+    document.querySelector("#strip-date .strip-value").textContent = absolute.format(stampOf(live() ? state.now : state.until));
     pollRates();
     pollAccountChip();
   }
 
-  const faceArts = [];
-  const faceParts = (key) => faceArts.reduce((found, art) => found || art(key), null) || Faces.of(key).parts.map(([tag, attrs]) => s(tag, attrs));
-  const speaker = () => {
-    const now = speech.current || speech.item;
-    return now && now.who ? now : null;
-  };
-  const talking = (key) => Boolean(speaker() && speaker().who === key);
-  const face = (who, big) => {
-    const key = agentKey(who);
-    return h("span", {class: `avatar${big ? " big" : ""}${talking(key) ? " speaking" : ""}`, "data-face": key, "aria-hidden": "true"},
-      s("svg", {class: "face-art", viewBox: `0 0 ${Faces.SIZE} ${Faces.SIZE}`, focusable: "false"}, faceParts(key)));
-  };
   const presenceOf = (key) => {
     const value = (state.presence || {})[key];
     return Object.hasOwn(PRESENCE, value) && !look.hidden.has(value) ? value : null;
@@ -128,20 +138,23 @@
     openAgent(name, () => (self.isConnected ? self : null));
   };
   const agentLink = (name, big, cls) => (isAgent(name)
-    ? h("button", {type: "button", class: "linkish agent-link", title: revealed(`Open ${name}`), on: {click: openFrom(name)}}, face(name, big), h("span", {class: cls || "agent-name"}, revealed(people()[name] ? nameOf(name) : name)))
-    : h("span", {class: "agent-link"}, face(name || "-", big), h("span", {class: cls || "agent-name"}, dash(name))));
-  const agentFace = (name, big) => (isAgent(name) ? h("button", {type: "button", class: "agent-face", ...named(revealed(`Open ${people()[name] ? nameOf(name) : name}`)), on: {click: openFrom(name)}}, face(name, big)) : face(name || "-", big));
+    ? h("button", {type: "button", class: "linkish agent-link", title: revealed(`Open ${name}${HumanAgents.scopeNote(people()[agentKey(name)])}`), on: {click: openFrom(name)}}, ringedFace(name, big), h("span", {class: cls || "agent-name"}, revealed(people()[name] ? nameOf(name) : name)))
+    : h("span", {class: "agent-link"}, ringedFace(name || "-", big), h("span", {class: cls || "agent-name"}, dash(name))));
+  const agentFace = (name, big, look) => (isAgent(name) ? h("button", {type: "button", class: "agent-face", ...named(revealed(`Open ${people()[name] ? nameOf(name) : name}${HumanAgents.scopeNote(people()[agentKey(name)])}`)), on: {click: openFrom(name)}}, ringedFace(name, big, look)) : ringedFace(name || "-", big, look));
   const people = () => state.people || {};
   const labelOf = (key) => (people()[key] || {name: String(key).replace(/^name:/, "")}).name;
   const nameOf = (key) => (people()[key] || {now: String(key).replace(/^name:/, "")}).now;
   const agentKey = (who) => (people()[who] ? who : (Object.entries(people()).find(([, entry]) => entry.now === who || entry.names.includes(who)) || [who])[0]);
+  const agentRank = (...names) => AgentOrder.rank(state.agent_order, names.filter(Boolean).flatMap((who) => [who, nameOf(agentKey(who))]));
+  const byAgentOrder = (a, b) => AgentOrder.by(agentRank)(a, b);
+  const agentPriorityTip = (...names) => AgentOrder.tip(agentRank(...names), state.agent_order.length);
   const chairKey = () => (state.graph.nodes.find((node) => node.kind === "chair") || {id: HUMAN}).id;
   const readLabel = (reader) => Receipts.label(reader, (ts) => absolute.format(stampOf(ts)));
   const readerRow = (row) => {
     const {shown, hidden} = Receipts.strip(row);
     const avatar = (reader) => {
       const who = people()[reader.session] ? reader.session : reader.name;
-      return h("button", {type: "button", class: "reader", "data-session": reader.session, "data-acked": String(reader.acked), ...named(readLabel(reader)), on: {click: openFrom(who)}}, face(who, false), reader.acked ? h("span", {class: "ack", "aria-hidden": "true"}, icon("bi-check2-all")) : null);
+      return h("button", {type: "button", class: "reader", "data-session": reader.session, "data-acked": String(reader.acked), ...named(readLabel(reader)), on: {click: openFrom(who)}}, ringedFace(who, false), reader.acked ? h("span", {class: "ack", "aria-hidden": "true"}, icon("bi-check2-all")) : null);
     };
     const more = hidden.length ? h("span", {class: "readers-more", role: "img", ...named(`${hidden.length} more readers`, [...shown, ...hidden].map(readLabel).join("\n"))}, `+${hidden.length}`) : null;
     return shown.length ? h("div", {class: "readers", role: "group", "aria-label": `Read by ${shown.length + hidden.length}`}, shown.map(avatar), more) : null;
@@ -262,11 +275,11 @@
    * @param {Array<Node|string>} nodes its new children.
    * @param {Function} [around] called as around(box, swap) in place of swap(), for a keeper such as keepTyping() or for
    * work that needs nodes in the page.
-   * @returns {Promise} settles once box holds nodes. When a keyed child leaves, the swap runs inside fadeTransition()
-   * scoped to box, so it fades out while the rest of the page keeps taking clicks; else at once. Only the newest nodes given for box land, so a late transition never undoes a
-   * newer swap.
+   * @param {boolean} [instant] swap at once even when a keyed child leaves, for a redraw in the same frame (250).
+   * @returns {Promise} settles once box holds nodes. When a keyed child leaves and instant is off, the swap runs inside
+   * fadeTransition() scoped to box, so it fades out while the page keeps taking clicks; else at once. Only the newest nodes given for box land, so a late transition never undoes a newer swap.
    */
-  function fadeSwap(box, nodes, around) {
+  function fadeSwap(box, nodes, around, instant) {
     swapsDue.set(box, nodes);
     const swap = () => {
       if (swapsDue.get(box) === nodes) {
@@ -274,7 +287,7 @@
       }
     };
     const run = around ? () => around(box, swap) : swap;
-    if (!swapLeaves(box, nodes)) {
+    if (instant || !swapLeaves(box, nodes)) {
       run();
       return Promise.resolve();
     }
@@ -345,7 +358,8 @@
    *   tone "good" (info), "bad" (error) or "wait" (a running timer);
    *   timer (ms until it closes itself; absent: NOTICE_INFO_MS for "good", never for "bad" and "wait"; 0: never);
    *   body (nodes under the lines), lead (a node before the title), cls (more classes), attrs (more attributes);
-   *   hint (the tooltip of its X), onClose (runs once when the X, Esc, Close all or its timer takes it away);
+   *   owners (the agents responsible for an error, handOwners()), hand (the text handed to an agent, default title and
+   *   lines), hint (the tooltip of its X), onClose (runs once when the X, Esc, Close all or its timer takes it away);
    *   into (the element it joins) or loose (true: the caller places it); without both it joins the #toasts stack.
    * @returns {HTMLElement} the notice. In the stack, a notice without body whose title and lines match an open one
    * draws no second box: it takes that one's place with its ×N counted up, a fresh timer and the newest place.
@@ -360,7 +374,8 @@
     const count = twin ? noticeLife.get(twin).count + 1 : 1;
     const close = h("button", {type: "button", class: "notice-close", ...named("Close", spec.hint || "Close this notice")}, icon("bi-x-lg"));
     const box = h("div", {class: ["notice", stacked ? "toast" : "", spec.cls || ""].filter(Boolean).join(" "), role: "status", "data-tone": tone, "data-sig": sig || null, ...spec.attrs},
-      h("div", {class: "notice-head"}, spec.lead || null, h("strong", {class: "notice-title"}, spec.title), h("span", {class: "notice-count", hidden: count < 2}, count < 2 ? "" : `×${count}`), close),
+      h("div", {class: "notice-head"}, spec.lead || (tone === "bad" ? h("span", {class: "notice-warn", "aria-hidden": "true"}) : null), h("strong", {class: "notice-title"}, spec.title), h("span", {class: "notice-count", hidden: count < 2}, count < 2 ? "" : `×${count}`),
+        tone === "bad" ? handMenu(spec.hand || [spec.title, ...lines].join("\n"), spec.owners || []) : null, close),
       lines.length ? h("pre", {class: "notice-lines"}, lines.join("\n")) : null, spec.body || []);
     noticeLife.set(box, {count, timer: 0, closed: false, onClose: spec.onClose || null});
     close.addEventListener("click", () => closeNotice(box));
@@ -380,8 +395,90 @@
     return box;
   }
 
-  function toast(title, lines, good) {
-    return notice({title, lines, tone: good ? "good" : "bad"});
+  /**
+   * @param {HTMLDetailsElement} menu an open details.menu, the box's positioned parent.
+   * @param {HTMLElement} box its menu box, placed by StripFields.place() at its summary: above it when more room lies
+   * above, its right edge on the summary's in the right half of the window, always inside the window.
+   */
+  function placeMenuBox(menu, box) {
+    for (const key of ["left", "top", "right", "bottom", "maxWidth", "maxHeight"]) {
+      box.style[key] = "";
+    }
+    const at = StripFields.place(menu.querySelector("summary").getBoundingClientRect(), {width: box.offsetWidth, height: box.offsetHeight}, {width: window.innerWidth, height: window.innerHeight});
+    const home = menu.getBoundingClientRect();
+    box.style.right = "auto";
+    box.style.bottom = "auto";
+    box.style.left = `${at.left - home.left}px`;
+    box.style.top = `${at.top - home.top}px`;
+    box.style.maxWidth = at.width === null ? "" : `${at.width}px`;
+    box.style.maxHeight = at.height === null ? "" : `${at.height}px`;
+    box.dataset.side = `${at.up ? "up" : "down"} ${at.end ? "end" : "start"}`;
+  }
+
+  /**
+   * @param {string} title the notice title.
+   * @param {Array<Array<string>>} owned [agent, line] pairs, an empty agent naming none.
+   * @returns {Object[]} {agent, text} per named agent in first-seen order, text being the title and that agent's lines
+   * only, for handMenu().
+   */
+  const handContexts = [];
+
+  /**
+   * @param {string} text what the agent is to debug and fix.
+   * @returns {string} "Debug and fix: <text>" with the lines every provider in handContexts adds (the front Match card's
+   * ids, place and block), so the call carries the context the agent needs.
+   */
+  function handText(text) {
+    const lines = handContexts.flatMap((provider) => provider());
+    return [`Debug and fix: ${text}`, ...(lines.length ? ["", "Context:", ...lines] : [])].join("\n");
+  }
+
+  const handOwners = (title, owned) => [...new Set(owned.map(([agent]) => agent).filter(Boolean))].map((agent) => ({agent, text: [title, ...owned.filter(([who]) => who === agent).map(([, line]) => line)].join("\n")}));
+
+  /**
+   * @param {string} text the error message the agent is to debug and fix (171).
+   * @param {Object[]} [owners] {agent, text} of the agents responsible for it (handOwners()): the first is preselected as
+   * one button "Hand to <agent>" with its own text; the caret beside it lists the other responsible agents first, each
+   * with its own text, then every other live agent with the whole text.
+   * @returns {HTMLElement} the menu "Hand to an agent": it lists the live agents when it opens; a pick opens the radio as
+   * a call to that agent with "Debug and fix: <text>" filled in, which the operator sends and signs as any call.
+   */
+  function handMenu(text, owners = []) {
+    const [first, ...more] = owners;
+    const summary = first
+      ? h("summary", {class: "btn small hand-more", ...named("More agents", "More agents: the other responsible agents first, then every other live agent")}, caret())
+      : h("summary", {class: "btn small", ...named("Hand to an agent", "Hand to an agent: a call that asks it to debug and fix this, filled in for you to send")}, icon("bi-tools"), "Hand to an agent", caret());
+    const box = h("div", {class: "menu-box end hand-agents"});
+    const menu = h("details", {class: "menu hand-menu"}, summary, box);
+    const responsible = new Set(owners.map((owner) => owner.agent));
+    const pick = (who, words, cls) => h("button", {type: "button", class: cls, "data-agent": who, on: {click: () => {
+      menu.open = false;
+      handTo(who, handText(words));
+    }}}, who);
+    menu.addEventListener("toggle", () => {
+      if (menu.open) {
+        const names = agentNames().filter((who) => !responsible.has(who));
+        const picks = [...more.map((owner) => pick(owner.agent, owner.text, "btn small ghost hand-owner")), ...names.map((who) => pick(who, text, "btn small ghost"))];
+        box.replaceChildren(...(picks.length ? picks : [h("p", {class: "muted"}, "No other agent is live to take it.")]));
+        placeMenuBox(menu, box);
+      }
+    });
+    if (!first) {
+      return menu;
+    }
+    const hand = h("button", {type: "button", class: "btn small", "data-agent": first.agent, ...named(`Hand to ${first.agent}`, `Hand to ${first.agent}: the agent responsible for it, a call that asks it to debug and fix this, filled in for you to send`), on: {click: () => handTo(first.agent, handText(first.text))}}, icon("bi-tools"), first.agent);
+    return h("span", {class: "hand-owners"}, hand, menu);
+  }
+
+  /**
+   * @param {string} title the notice title.
+   * @param {string[]} lines its lines.
+   * @param {boolean} good info, else error.
+   * @param {Object[]} [owners] the agents responsible for an error (handOwners()), offered first by its handMenu().
+   * @returns {HTMLElement} the notice.
+   */
+  function toast(title, lines, good, owners) {
+    return notice({title, lines, tone: good ? "good" : "bad", owners});
   }
 
   function runLines(data) {
@@ -406,6 +503,34 @@
       window.setTimeout(() => relabel(button, "bi-clipboard", "Copy"), 1600);
     });
     return button;
+  }
+
+  const CHIP_BREAK = " ⏎ ";
+  const CHIP_APPROVE = "approve";
+
+  /**
+   * @param {string} command the whole command; each of its line breaks shows as CHIP_BREAK, so it stays one line.
+   * @param {string} [cls] the class of its place, such as job-cmd or match-command; CHIP_APPROVE marks a command
+   * waiting for the operator's approval, which renders whole and wrapped with its line breaks.
+   * @param {Object} [attrs] further attributes, such as an id.
+   * @returns {HTMLElement} the command chip (215), the one rendering of a command: one line in monospace, cut with an
+   * ellipsis; hover or focus shows the whole command in the full-text tooltip (158), a click or Enter opens it in the
+   * highlight with Copy. The click stops at the chip, so a card around it does not open.
+   */
+  function commandChip(command, cls, attrs) {
+    const text = String(command === null || command === undefined ? "" : command);
+    const whole = String(cls || "").split(" ").includes(CHIP_APPROVE);
+    const shown = revealedLines(text);
+    const open = (event) => {
+      event.stopPropagation();
+      CommandChip.show(event.currentTarget, text, shown);
+    };
+    return h("code", {...attrs, class: cls ? `cmd-chip ${cls}` : "cmd-chip", role: "button", tabindex: "0", "aria-haspopup": "dialog", "data-full": shown, on: {click: open, keydown: (event) => {
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        open(event);
+      }
+    }}}, whole ? shown : revealed(text.split("\n").join(CHIP_BREAK)));
   }
 
   const PATH_ACTIONS = "click opens in VS Code, right-click copies the path";
@@ -453,7 +578,7 @@
     return pathLink(full, {class: "path-link", title: `${revealed(full)}: ${PATH_ACTIONS}`}, code) || code;
   }
 
-  const MENUS ="details.menu, details.radio-station, details.radio-notify, .ctx-menu";
+  const MENUS ="details.menu, details.radio-station, details.radio-notify, details.radio-device-menu, .ctx-menu";
   const MENU_LINGER = 3000;
   const ACTIONS_IN_MENU = "button, a[href], [role='button']";
 
@@ -515,8 +640,18 @@
     ctxDismiss(keep);
   }
 
+  const sheetLeaves = [];
+
+  /**
+   * @param {Function} run called once when the open sheet closes or another sheet replaces it, before its box goes, so a
+   * node lent to it, such as the status strip at 390 px (219), can return home.
+   */
+  const onSheetLeave = (run) => sheetLeaves.push(run);
+  const sheetLeft = () => sheetLeaves.splice(0).forEach((run) => run());
+
   function openSheet(title, body, wide) {
     endJobLog();
+    sheetLeft();
     const sheet = document.getElementById("sheet");
     const shown = revealed(title);
     sheet.replaceChildren(h("div", {class: `sheet-box${wide ? " wide" : ""}`, role: "dialog", "aria-modal": "true", "aria-label": shown},
@@ -544,6 +679,7 @@
 
   function closeSheet() {
     endJobLog();
+    sheetLeft();
     fadeShut(document.getElementById("sheet"));
     reviewDom = null;
     ui.review = null;

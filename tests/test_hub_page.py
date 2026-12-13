@@ -29,8 +29,8 @@ class TestHubPage(HubCase):
         self.assertNotIn("unsafe", csp)
         self.assertIn("default-src 'none'", csp)
         html = body.decode("utf-8")
-        tags = re.findall(r"<(script|style)\b([^>]*)>", html)
-        self.assertEqual(sorted({tag for tag, _ in tags}), ["script", "style"])
+        tags = re.findall(r"<(script|style|link)\b([^>]*)>", html)
+        self.assertEqual(sorted({tag for tag, _ in tags}), ["link", "script"])
         self.assertGreaterEqual(len(tags), 3)
         for tag, attributes in tags:
             with self.subTest(tag=tag, attributes=attributes):
@@ -65,13 +65,13 @@ class TestHubPage(HubCase):
 
     def test_the_index_scripts_parse_and_embed_the_ambience_voice_nav_popup_faces_plan_and_space_modules(self):
         html = self.index()
+        script = self.bundles(html)["js"]
         for module in (AMBIENCE, VOICE, NAV, POPUP, FACES, PLAN, SPACE):
             with self.subTest(module=module.name):
-                self.assertIn(module.read_text(encoding="utf-8").strip(), html)
-        scripts = re.findall(r'<script nonce="[^"]+">(.*?)</script>', html, re.DOTALL)
-        self.assertEqual(len(scripts), 4)
+                self.assertIn(module.read_text(encoding="utf-8").strip(), script)
+        self.assertEqual(re.findall(r'<script nonce="[^"]+">', html), [])
         page = self.state / "page.js"
-        page.write_text("\n;\n".join(scripts), encoding="utf-8")
+        page.write_text(script, encoding="utf-8")
         done = subprocess.run(["node", "--check", str(page)], capture_output=True, text=True, timeout=60, check=False)
         self.assertEqual(done.returncode, 0, done.stderr)
         for module in (AMBIENCE, VOICE, NAV, POPUP, FACES, PLAN, SPACE):
@@ -80,7 +80,8 @@ class TestHubPage(HubCase):
                 self.assertEqual(done.returncode, 0, done.stderr)
 
     def test_no_two_page_modules_declare_the_same_function(self):
-        page = re.findall(r'<script nonce="[^"]+">(.*?)</script>', self.index(), re.DOTALL)[-1]
+        script = self.bundles(self.index())["js"]
+        page = script[script.index('(async () => {\n  "use strict";') :]
         names = Counter(re.findall(r"^  (?:async )?function (\w+)\(", page, re.MULTILINE))
         self.assertGreater(len(names), 100)
         self.assertEqual([name for name, count in names.items() if count > 1], [])

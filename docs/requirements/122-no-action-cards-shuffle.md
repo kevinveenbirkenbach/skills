@@ -43,16 +43,16 @@ flowchart TD
 
 ### Order
 
-- [ ] With one action card, one Release card and two QUEUED cards, the
+- [x] With one action card, one Release card and two QUEUED cards, the
       order is action, Release, then both QUEUED cards.
-- [ ] A new action card arriving while QUEUED cards are on top goes on
+- [x] A new action card arriving while QUEUED cards are on top goes on
       top.
 
 ### Shuffle
 
-- [ ] With only QUEUED/RUNNING cards, the top card changes within 10 s and
+- [x] With only QUEUED/RUNNING cards, the top card changes within 10 s and
       returns to the bottom; under reduced motion the order stays still.
-- [ ] Swipe and keys on a no-action card behave as today (no decision is
+- [x] Swipe and keys on a no-action card behave as today (no decision is
       sent for a QUEUED card).
 
 ### Tests
@@ -62,5 +62,5 @@ flowchart TD
 - Integration:
   - n/a: order is client side.
 - E2E:
-  - [ ] A Match spec with QUEUED fixtures checks the order behind Release,
+  - [x] A Match spec with QUEUED fixtures checks the order behind Release,
         the shuffle and an arriving action card on top.

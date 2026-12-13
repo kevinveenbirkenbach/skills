@@ -66,6 +66,11 @@ try {
   for (const step of plan.steps) {
     await page("Emulation.setDeviceMetricsOverride", {width: step.width, height: step.height, deviceScaleFactor: 1, mobile: false});
     await page("Emulation.setEmulatedMedia", {features: step.media || []});
+    if ((step.media || []).some((feature) => feature.name === "prefers-reduced-motion" && feature.value === "reduce")) {
+      await page("Page.enable", {});
+      const motion = step.follow === false ? "always" : "system";
+      await page("Page.addScriptToEvaluateOnNewDocument", {source: `localStorage.setItem("kvb-orchestrator.motion", JSON.stringify("${motion}")); localStorage.setItem("kvb-orchestrator.motion-hint", "true");`});
+    }
     if (step.url) {
       await page("Page.navigate", {url: step.url});
     }
@@ -76,12 +81,21 @@ try {
       await page("Input.dispatchKeyEvent", {type: "keyUp", key, code: key, windowsVirtualKeyCode: code});
       await sleep(250);
     }
+    if (step.type) {
+      await page("Input.insertText", {text: step.type});
+      await sleep(250);
+    }
     if (step.drag) {
       const [[x0, y0], [x1, y1]] = step.drag;
       await page("Input.dispatchMouseEvent", {type: "mouseMoved", x: x0, y: y0});
       await page("Input.dispatchMouseEvent", {type: "mousePressed", x: x0, y: y0, button: "left", buttons: 1, clickCount: 1});
       await page("Input.dispatchMouseEvent", {type: "mouseMoved", x: x1, y: y1, button: "left", buttons: 1});
       await page("Input.dispatchMouseEvent", {type: "mouseReleased", x: x1, y: y1, button: "left", buttons: 0, clickCount: 1});
+      await sleep(250);
+    }
+    if (step.hover) {
+      const [x, y] = step.hover;
+      await page("Input.dispatchMouseEvent", {type: "mouseMoved", x, y});
       await sleep(250);
     }
     let value = null;

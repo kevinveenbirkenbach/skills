@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -15,7 +16,7 @@ from github_support import FIXTURES
 from hub_case import HubCase
 from kvb_orchestrator import github
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-github-labels-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-github-labels-shots")))
 WIDTHS = ((1920, 1080), (390, 844))
 FRONT = "gh:infinito-nexus/core#301"
 HEAD = "1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d"

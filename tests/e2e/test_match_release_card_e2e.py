@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -17,7 +18,7 @@ import test_match_review_e2e as matched
 from hub_case import HubCase
 from kvb_orchestrator import batches
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-040-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-040-shots")))
 INIT = """() => {
   window.e2eViolations = [];
   document.addEventListener("securitypolicyviolation", (event) => window.e2eViolations.push(`${event.violatedDirective} ${event.blockedURI}`));
@@ -26,7 +27,7 @@ INIT = """() => {
   window.e2eMatch = null;
   window.fetch = (input, options) => {
     const url = String(input && input.url ? input.url : input);
-    if (url.startsWith("/api/match") && window.e2eMatch) {
+    if (url === "/api/match" && window.e2eMatch) {
       return Promise.resolve(new Response(JSON.stringify({cards: window.e2eMatch}), {headers: {"Content-Type": "application/json"}}));
     }
     if (url === "/api/inbox/approve" && options && typeof options.body === "string") {
@@ -41,9 +42,12 @@ STEPS = """
   const releasing = () => Boolean(card() && card().classList.contains("match-release-card"));
   const decideAll = async () => {
     for (let tries = 0; tries < 10 && card() && !releasing(); tries += 1) {
-      const front = card();
-      const id = front.dataset.card;
-      key(front.dataset.stale === "true" || front.hasAttribute("data-blocked") ? "w" : "d");
+      const id = card().dataset.card;
+      if (card().dataset.stale === "true" || card().hasAttribute("data-blocked")) {
+        key("q");
+      } else {
+        await walkCard("d");
+      }
       await until(() => !card() || card().dataset.card !== id, 4000);
       await sleep(200);
     }
@@ -75,24 +79,27 @@ CARD040 = """(async () => {@HELPERS@@CARD@@STEPS@
   found.release = Boolean(front && front.closest(".match-deck") && front.querySelector(".match-release"));
   found.labelled = all("button", front).map(name).filter((words) => /^Release \\d+ decisions?$/.test(words || ""));
   const acts = all("#main .match-stack > .match-actions .match-act");
-  found.row = acts.map((node) => [node.classList[1], text(node.querySelector(".match-act-label")), node.disabled]);
+  found.row = acts.map((node) => [node.classList[1], node.getAttribute("aria-label"), node.disabled]);
+  found.words = acts.some((node) => text(node).trim());
   found.sides = acts.map((node) => Math.round(node.getBoundingClientRect().left));
-  found.held = document.querySelector("#main .match-release") ? document.querySelector("#main .match-release").title : null;
+  found.held = document.querySelector("#main .match-release") ? document.querySelector("#main .match-release").dataset.tip : null;
   found.verdicts = all("#main .match-decision").filter((node) => node.querySelector(".match-verdict")).map((node) => node.dataset.card);
   found.layers = all("#main .match-layer").map((node) => node.dataset.card);
+  const bar = document.querySelector("#page-tools .match-bar");
+  found.bar = bar ? {label: bar.getAttribute("aria-label"), pressed: all('.task-match[aria-pressed="true"]', bar).map((node) => node.getAttribute("aria-label")), actions: Boolean(bar.querySelector("#task-actions .match-open-overview")), filter: Boolean(bar.querySelector('[data-funnel-anchor]'))} : null;
   found.block = Boolean(document.querySelector("#main .match-release-block"));
   found.risk = all("#main .match-accept-risk").map((node) => [node.closest(".match-decision").dataset.card, node.getAttribute("aria-pressed")]);
-  found.label = text(document.querySelector("#main .match-release"));
+  found.label = name(document.querySelector("#main .match-release"));
   key("a");
   found.back = await until(unreleased, 4000);
-  key("s");
+  key("Backspace");
   found.undone = Boolean(await until(releasing, 4000));
   key("a");
   found.skipped = await until(unreleased, 4000);
-  key("s");
+  key("Backspace");
   await until(releasing, 4000);
   found.swiped = [await swipe(-1), await until(unreleased, 4000)];
-  document.querySelector("#main .match-open-overview").click();
+  document.querySelector("#page-tools .match-open-overview").click();
   found.again = Boolean(await until(releasing, 4000));
   const cards = await served();
   window.e2eMatch = [...cards, {...cards.find((one) => one.id === "@COMMIT@"), id: "review:e2e-new", ref: "e2e-new", hash: "e2e", title: "e2e: arrived meanwhile"}];
@@ -118,7 +125,7 @@ RELEASE = """(async () => {@HELPERS@@CARD@@STEPS@
     await sleep(200);
     pressed.push(risk().getAttribute("aria-pressed"));
   }
-  const label = text(document.querySelector("#main .match-release"));
+  const label = name(document.querySelector("#main .match-release"));
   const disabled = document.querySelector("#main .match-release").disabled;
   window.e2eSubmits.length = 0;
   const corner = [];
@@ -144,7 +151,7 @@ RELEASE = """(async () => {@HELPERS@@CARD@@STEPS@
   if (@SUBMITS@) {
     await until(() => card() && !releasing(), 8000);
   }
-  return {pressed, label, disabled, leaning, corner, submits: window.e2eSubmits, front: card() ? card().dataset.card : null, peeks: all("#main .match-peek").map((node) => node.dataset.card)};
+  return {pressed, label, disabled, leaning, corner, submits: window.e2eSubmits, front: card() ? card().dataset.card : null, peeks: all('#main .match-deck-dot:not([data-turn="0"])').sort((a, b) => a.dataset.turn - b.dataset.turn).map((node) => node.dataset.card)};
 })()"""
 HEIGHTS = """(async () => {@HELPERS@@HOME_KIT@@CARD@@STEPS@
   if (@WIDGET@) {
@@ -177,15 +184,9 @@ HEIGHTS = """(async () => {@HELPERS@@HOME_KIT@@CARD@@STEPS@
     }
     seen.push(measure());
   }
-  for (let tries = 0; tries < 10 && card() && !releasing(); tries += 1) {
-    const id = card().dataset.card;
-    const greyed = card().dataset.stale === "true" || card().hasAttribute("data-blocked");
-    row(greyed ? ".match-later" : ".match-accept")[0].click();
-    await until(() => !card() || card().dataset.card !== id, 4000);
-    await sleep(200);
-  }
+  await decideAll();
   await sleep(700);
-  seen.push(releasing() ? measure() : {id: null});
+  seen.push(releasing() ? measure() : {id: null, front: card() ? card().dataset.card : null, focus: card() ? card().dataset.focus || null : null, tip: (row(".match-accept")[0] || {dataset: {}}).dataset.tip || null});
   return {seen, wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 
@@ -242,11 +243,13 @@ class TestMatchReleaseCard(ReleaseDeck):
             with self.subTest(width=width):
                 self.assertNotIn("error", found, found)
                 self.assertEqual((found["ready"], found["release"], found["block"], found["wide"]), (True, False, False, False), found)
+                self.assertEqual(found["bar"], {"label": "Tasks", "pressed": ["Match"], "actions": True, "filter": True}, found)
                 self.assertIn(f"review:{self.stale}", found["layers"], found)
                 self.assertEqual(found["risk"], [[f"review:{self.red}", "false"]], found)
                 self.assertNotIn(f"review:{self.red}", found["verdicts"], found)
                 self.assertEqual(found["labelled"], [], found)
                 self.assertEqual(found["row"], [["match-drop", "Cancel", True], ["match-skip", "Skip", False], ["match-release", "Release", True]], found)
+                self.assertFalse(found["words"], found)
                 self.assertEqual(found["sides"], sorted(found["sides"]), found)
                 self.assertEqual(found["label"], "Release", found)
                 self.assertIn("one red-gate commit waits for your risk accept or its way back to the stack.", found["held"], found)
@@ -257,7 +260,10 @@ class TestMatchReleaseCard(ReleaseDeck):
 
     def test_chromium_every_card_keeps_the_deck_height_and_its_three_buttons_in_place(self):
         ids = [f"review:{self.commit}", "operator:operator/issue", f"review:{self.stale}", f"review:{self.red}"]
-        sizes = (("page", 1366, 768, "tasks/match"), ("widget", 390, 900, "stream"))
+        opened = {**self.snapshot()["settings"]["diffs"], **dict.fromkeys(("commit", "commit-tree", "review", "ask", "command"), "open")}
+        payload = {**self.snapshot()["settings"], "diffs": opened, "proof": None}
+        self.assertEqual(self.post_json("/api/settings", payload, self.guard(self.host))[0], 200)
+        sizes =(("page", 1366, 768, "tasks/match"), ("widget", 390, 900, "stream"))
         steps = [{"width": width, "height": height, "url": f"{self.base}?{view}-{width}-heights#{route}", "wait": 1500, "shot": str(OUT / f"chromium-{view}-{width}-heights.png"),
                   "probe": probe(HEIGHTS, ids=json.dumps(ids), widget="true" if view == "widget" else "false", home_kit=dash.HOME)} for view, width, height, route in sizes]
         data = self.drive(steps, None, init=INIT)
@@ -286,15 +292,15 @@ class TestMatchReleaseCard(ReleaseDeck):
         self.assertEqual((found["submits"], found["label"], found["disabled"], found["front"], found["corner"]), ([], "Release", True, "release", []), found)
 
     def test_chromium_release_by_swipe_signs_a_risk_accepted_red_gate_commit_on_its_own_first(self):
-        found = self.release("risk", 1, True, 2)
+        found = self.release("risk", 1, True, 3)
         self.assertEqual((found["pressed"], found["leaning"], found["label"], found["disabled"]), (["true"], "accept", "Release", False), found)
-        self.assertEqual(self.sorted_submits(found), [[["review", self.red, "approve"]], sorted([["review", self.commit, "approve"], ["operator", "operator/issue", "approve"]])], found)
+        self.assertEqual(self.sorted_submits(found), [[["review", self.red, "approve"]], [["review", self.commit, "approve"]], [["operator", "operator/issue", "approve"]]], found)
         self.settle(lambda: self.status(self.red) == "approved" and self.status(self.commit) == "approved")
 
     def test_chromium_d_releases_and_the_undo_countdown_shows_the_hourglass_bottom_right(self):
-        found = self.release("risk-d", 1, False, 2, "d")
+        found = self.release("risk-d", 1, False, 3, "d")
         self.assertEqual((found["pressed"], found["disabled"]), (["true"], False), found)
-        self.assertEqual(len(found["submits"]), 2, found)
+        self.assertEqual(len(found["submits"]), 3, found)
         self.assertEqual(len(found["corner"]), 1, found)
         corner = found["corner"][0]
         self.assertEqual((corner["glass"], corner["after"]), (True, True), found)

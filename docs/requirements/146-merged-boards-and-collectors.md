@@ -71,4 +71,4 @@ flowchart TD
 - Integration:
   - [x] Seeded GitHub and OpenProject data produce the expected collectors.
 - E2E:
-  - [ ] Merged board, switcher, ticks and a collector card at 1920 and 390.
+  - [x] Merged board, switcher, ticks and a collector card at 1920 and 390.

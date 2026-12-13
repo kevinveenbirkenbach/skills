@@ -54,29 +54,29 @@ flowchart TD
 
 ### Dialog
 
-- [ ] The dialog lists exactly the stale tasks for the chosen N.
-- [ ] The deadline sits on the analog dial, and the dial counts down until
+- [x] The dialog lists exactly the stale tasks for the chosen N.
+- [x] The deadline sits on the analog dial, and the dial counts down until
       it.
 
 ### Prune
 
-- [ ] The Sécurité row names every task and the deadline.
-- [ ] A task kept before the deadline stays open; every other listed task
+- [x] The Sécurité row names every task and the deadline.
+- [x] A task kept before the deadline stays open; every other listed task
       is stopped at the deadline.
-- [ ] A task that was not in the signed list is never changed.
+- [x] A task that was not in the signed list is never changed.
 
 ### Dial
 
-- [ ] The undo dial and the prune dial are one component, and the undo
+- [x] The undo dial and the prune dial are one component, and the undo
       tests pass unchanged.
 
 ### Tests
 
 - Unit:
-  - [ ] Stale selection, `rasci.py keep` and the deadline apply.
+  - [x] Stale selection, `rasci.py keep` and the deadline apply.
 - Integration:
-  - [ ] The signed prune job through the HTTP handler and the runner's
+  - [x] The signed prune job through the HTTP handler and the runner's
         argv.
 - E2E:
-  - [ ] `tests/e2e/test_stale_prune_e2e.py`: dialog, dial, countdown,
+  - [x] `tests/e2e/test_stale_prune_e2e.py`: dialog, dial, countdown,
         screenshots at 1920, 1366 and 390.

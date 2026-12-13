@@ -1,22 +1,37 @@
   /**
-   * @returns every command: {label, hint, run, scope, face, id, key}; key is the id of its Shortcuts.TABLE entry; scope is "general", a tab id of Nav.TABS, or an element
+   * @returns {Array<object>} the Sky section of the right-click menu (167): look at the sky, one ticked item per color
+   * theme, and the sheet with the location and the custom colors.
+   */
+  function skyItems() {
+    return [
+      {label: space.look ? "Leave the sky" : "Look at the sky", hint: "Ambience", key: "sky", scope: "sky", run: () => skyLook(!space.look)},
+      ...THEME_CHOICES.map(([id, label]) => ({label: `Colors: ${label}`, hint: "Sky", scope: "sky", radio: true, checked: () => settings.theme === id, run: () => {
+        context();
+        saveSettings({...settings, space: savedSpace(), theme: id});
+      }})),
+      {label: "Location and colors …", hint: "Sky: where the sun, moon and stars stand, and the custom colors", scope: "sky", run: () => skySheet()},
+    ];
+  }
+
+  /**
+   * @returns every command: {label, hint, run, scope, face, id, key}; key is the id of its Shortcuts.TABLE entry; scope is "general", "sky", a tab id of Nav.TABS, or an element
    * kind of CTX_KINDS, which the item carries with the id of the one element it belongs to, such as an agent key.
    */
   function paletteItems() {
     return [
-      ...Nav.TABS.flatMap(([id, label]) => [{label: `View: ${label}`, hint: Nav.hashOf(id, null), key: Shortcuts.goOf(id), scope: "general", run: () => go(id, null)}, ...(Nav.SUBS[id] || []).map(([sub, name]) => ({label: `View: ${label} › ${name}`, hint: Nav.hashOf(sub, null), key: Shortcuts.goOf(sub), scope: id, run: () => go(sub, null)}))]),
-      ...["agents", "artifacts", "tasks"].flatMap((screen) => Nav.viewsOf(screen).map(([id, name]) => ({label: `${Nav.TABS.find(([tab]) => tab === screen)[1]}: ${name}`, hint: Nav.hashOf(screen, id), scope: screen, run: () => go(screen, id)}))),
-      ...Object.entries(state.views).map(([id, view]) => ({label: `Stream: ${view.label}`, hint: "Category", scope: "stream", run: () => useView(id)})),
+      ...Nav.TABS.flatMap(([id, label]) => [{label: `View: ${label}`, hint: Nav.hashOf(id, null), key: Shortcuts.goOf(id), scope: "general", run: () => go(id, null)},
+        ...Nav.subViews(id).map((entry) => ({label: `${label}: ${entry.label}`, hint: entry.route, scope: id, run: () => openSubView(id, entry)}))]),
       ...userViews.map((view) => ({label: `Stream: ${view.name}`, hint: "saved view", scope: "stream", run: () => useSaved(view)})),
       ...agentNames().map((name) => ({label: name, hint: "Agent", face: name, scope: "agent", id: agentKey(name), run: () => openAgent(name)})),
       {label: "Radio …", hint: "Post, Call, Newsletter, Broadcast, Pan-Pan, Security, Mayday; the gear holds tones and read aloud", key: "radio", scope: "general", run: openRadio},
+      {label: radioSet.mode === "silence" ? "Unmute radio" : "Mute radio", hint: "Silence mode, kept in this browser; MAYDAY, PAN-PAN and Sécurité still sound", key: "radio-mute", scope: "general", run: toggleMute},
       ...ACTIONS.map(([id, label]) => ({label, hint: id === "clear-mayday" ? "Mayday" : "Day/Night", scope: "general", run: () => confirmAct(id, [])})),
       {label: "Priority …", hint: "agent order in the hierarchy", scope: "agents", run: openAgentOrder},
-      {label: "Controls …", hint: "tools, rules, groups and schedules", scope: "stream", run: () => go("rules", null)},
-      {label: "Schedules …", hint: "switch off or retime every timer, reminder and Claude task", key: "go-schedules", scope: "stream", run: () => go("rules", "schedules")},
-      {label: "Settings …", hint: "Ambience, location, colors, music, notifications, internet radio", key: "settings", scope: "general", run: settingsSheet},
+      {label: "Controls …", hint: "tools, rules, groups and schedules", scope: "rules", run: () => go("rules", null)},
+      {label: "Schedules …", hint: "switch off or retime every timer, reminder and Claude task", key: "go-schedules", scope: "rules", run: () => go("rules", "schedules")},
+      {label: "Settings …", hint: "Ambience tools and the passkey", key: "settings", scope: "general", run: settingsSheet},
       {label: settings.music.on ? "Music off" : "Music on", hint: "Ambience", scope: "general", run: toggleMusic},
-      {label: space.look ? "Leave the sky" : "Look at the sky", hint: "Ambience", key: "sky", scope: "general", run: () => skyLook(!space.look)},
+      ...skyItems(),
       {label: "Toggle control room", hint: "Ambience", scope: "general", run: toggleLeitstand},
       {label: "Enable notifications", hint: "Ambience", scope: "general", run: askNotify},
       {label: "Keyboard shortcuts", hint: "every key, grouped by page", key: "help", scope: "general", run: helpSheet},
@@ -45,7 +60,7 @@
           drawPalette();
         }
       },
-    }}, h("span", {class: item.face ? "who" : null}, item.face ? face(item.face, false) : null, item.label), h("span", {class: "muted"}, item.hint), item.key ? h("kbd", {class: "ctx-key"}, Shortcuts.shown(item.key)) : null)));
+    }}, h("span", {class: item.face ? "who" : null}, item.face ? ringedFace(item.face, false) : null, item.label), h("span", {class: "muted"}, item.hint), item.key ? h("kbd", {class: "ctx-key"}, Shortcuts.shown(item.key)) : null)));
     const current = palette.list.children[palette.index];
     if (current) {
       current.scrollIntoView({block: "nearest"});
@@ -75,7 +90,7 @@
       palette.list.replaceChildren(h("li", {}, h("span", {}, `AI command failed: ${result.status} ${result.text}`.trim())));
       return;
     }
-    palette.plan = result.data;
+    palette.plan = {...result.data, shown: new Map([...state.inbox, ...(state.lapsed || [])].map((item) => [keyOf(item), item]))};
     const actions = result.data.actions.map((action) => h("pre", {}, action.summary));
     const rejected = result.data.rejected.map((entry) => h("p", {class: "muted"}, `discarded: ${entry.reason} · ${entry.action}`));
     palette.list.replaceChildren(h("li", {class: "palette-plan"},
@@ -84,11 +99,24 @@
       h("p", {class: "muted"}, actions.length ? "Enter runs exactly these actions · Esc cancels" : "Esc closes")));
   }
 
+  /**
+   * @param {Object} plan the model's plan as shown: actions, and shown, the inbox requests by key when it was shown.
+   * Runs every action; the first approve, reject or choose opens the grant sheet (bulk()) over the shown requests it
+   * names, which renders and signs them, never the plan's summary; a later one is left to a new command.
+   */
   async function executePlan(plan) {
+    let sheet = false;
     for (const action of plan.actions) {
       const args = action.args;
       if (action.name === "approve" || action.name === "reject" || action.name === "choose") {
-        await submit(args.items, action.summary.split("\n")[0]);
+        if (sheet) {
+          toast(`Not opened: ${action.summary.split("\n")[0]}`, ["One grant sheet per command: give this one again."], false);
+          continue;
+        }
+        sheet = true;
+        const keys = new Set(args.items.map(keyOf));
+        const picked = new Map(args.items.filter((entry) => entry.label).map((entry) => [keyOf(entry), entry.label]));
+        bulk([...plan.shown.values()].filter((item) => keys.has(keyOf(item))), action.name === "reject" ? "Deny (AI command)" : "Grant (AI command)", action.name === "reject", picked);
       } else if (action.name === "snooze" || action.name === "pin") {
         for (const key of args.keys) {
           const item = state.inbox.find((entry) => entry.kind === key.kind && entry.id === key.id);

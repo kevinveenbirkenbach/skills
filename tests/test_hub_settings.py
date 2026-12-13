@@ -1,11 +1,15 @@
 from __future__ import annotations
 
+import importlib.util
 import json
 import unittest
+from pathlib import Path
 
 from hub_case import HubCase
 from hub_support import STREAMS, Key, key
 from kvb_orchestrator import rates, settings
+
+FEEDBACK = Path(__file__).resolve().parents[1] / "skills" / "kvb-org-operator" / "scripts" / "feedback.py"
 
 
 class TestHubSettings(HubCase):
@@ -193,6 +197,36 @@ class TestHubSettings(HubCase):
         older = {key: value for key, value in self.settings_payload(STREAMS).items() if key != "trend"}
         (self.state / "settings.json").write_text(json.dumps(older), encoding="utf-8")
         self.assertEqual(settings.Settings(self.state / "settings.json").get()["trend"], {"mode": "off", "days": 7})
+
+    def test_the_forget_age_defaults_to_10_minutes_and_takes_whole_seconds_from_1_to_60_minutes(self):
+        self.assertEqual((settings.SETTINGS["forget"], self.snapshot()["settings"]["forget"]), (600, 600))
+        good = self.guard(self.host)
+        for wrong in (59, 3601, 600.5, True, "600", None):
+            with self.subTest(wrong=wrong):
+                self.assertEqual(self.post_json("/api/settings", {**settings.SETTINGS, "forget": wrong}, good)[0], 400)
+        status, _, body = self.post_json("/api/settings", {**self.snapshot()["settings"], "forget": 120, "proof": None}, good)
+        self.assertEqual((status, json.loads(body)["settings"]["forget"]), (200, 120))
+        sheet = {key: value for key, value in self.snapshot()["settings"].items() if key != "forget"}
+        self.assertEqual(self.post_json("/api/settings", {**sheet, "proof": None}, good)[0], 200)
+        self.assertEqual(settings.Settings(self.state / "settings.json").get()["forget"], 120)
+
+    def test_agent_feedback_defaults_validates_persists_and_reaches_operator_through_the_council_mirror(self):
+        spec = importlib.util.spec_from_file_location("kvb_feedback_for_hub", FEEDBACK)
+        feedback = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(feedback)
+        self.assertEqual(self.snapshot()["settings"]["feedback"], feedback.DEFAULTS)
+        good = self.guard(self.host)
+        chosen = {"success": {"channel": "off", "content": "code"}, "failure": {"channel": "post", "content": "note"}, "cancel": {"channel": "call", "content": "full"}}
+        for wrong in ({**chosen, "success": {"channel": "loud", "content": "code"}}, {**chosen, "cancel": {"channel": "call"}}, {"success": chosen["success"]}, None):
+            with self.subTest(wrong=wrong):
+                self.assertEqual(self.post_json("/api/settings", {**self.snapshot()["settings"], "feedback": wrong, "proof": None}, good)[0], 400)
+        self.assertFalse((self.council / "feedback.json").exists())
+        status, _, body = self.post_json("/api/settings", {**self.snapshot()["settings"], "feedback": chosen, "proof": None}, good)
+        self.assertEqual((status, json.loads(body)["settings"]["feedback"]), (200, chosen))
+        self.assertEqual(feedback.settings(self.council / "feedback.json"), chosen)
+        sheet = {key: value for key, value in self.snapshot()["settings"].items() if key != "feedback"}
+        self.assertEqual(self.post_json("/api/settings", {**sheet, "proof": None}, good)[0], 200)
+        self.assertEqual(feedback.settings(self.council / "feedback.json"), chosen)
 
     def test_the_undo_window_takes_whole_seconds_from_0_to_60_and_a_sheet_without_it_keeps_it(self):
         self.assertEqual((settings.SETTINGS["undo"], self.snapshot()["settings"]["undo"]), (3, 3))

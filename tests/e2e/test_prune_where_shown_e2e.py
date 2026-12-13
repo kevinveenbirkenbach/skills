@@ -1,5 +1,3 @@
-"""Exercise requirement 113 in Chromium: the Stale badge opens the prune dialog with every stale task ticked, the broom prunes a card at once and Undo brings it back, and the right-click menu keeps a stale task."""
-
 from __future__ import annotations
 
 import datetime
@@ -7,6 +5,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -18,7 +17,7 @@ import hub_e2e_kit as base
 from hub_case import HubCase
 from hub_support import iso
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/prune-where-shown-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "prune-where-shown-shots")))
 DAY = 86400
 STALE = ["work/stale-a", "work/stale-b"]
 PROBE = """(async () => {@HELPERS@
@@ -31,26 +30,30 @@ PROBE = """(async () => {@HELPERS@
     return send(path, init);
   };
   const card = (task) => all("#main .kanban-card").find((node) => node.dataset.task === task) || null;
-  if (!(await until(() => card("work/stale-a") && document.getElementById("kanban-stale"), 8000))) {
+  if (!(await untilPaged(() => card("work/stale-a") &&document.getElementById("kanban-stale"), 8000))) {
     return {error: text(document.getElementById("main"))};
   }
   await openTaskMenu("task-filter", "view");
   const staleOnly = Boolean(document.querySelector("#task-filter #kanban-stale-only"));
   document.getElementById("task-filter").open = false;
   const badge = document.getElementById("kanban-stale");
-  const before = {badge: [badge.tagName, text(badge), badge.title], brooms: all("#main .kanban-broom").map((node) => node.dataset.broom), filter: staleOnly};
-  badge.click();
+  const brooms = [];
+  for (const task of ["work/stale-a", "work/stale-b"]) {
+    const broom = ((await untilPaged(() => card(task), 4000)) || document).querySelector(".kanban-broom");
+    brooms.push(...(broom ? [broom.dataset.broom] : []));
+  }
+  const before = {badge: [badge.tagName, text(badge), badge.title], brooms, filter: staleOnly};
+  document.getElementById("kanban-stale").click();
   await until(() => document.querySelector(".prune-dialog li[data-task] input"), 4000);
   const dialog = all(".prune-dialog li[data-task]").map((item) => [item.dataset.task, item.querySelector("input").checked]);
   document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true}));
   await sleep(400);
-  card("work/stale-a").querySelector(".kanban-broom").click();
+  (await untilPaged(() => card("work/stale-a"), 4000)).querySelector(".kanban-broom").click();
   await until(() => !card("work/stale-a"), 8000);
   const swept = {gone: !card("work/stale-a"), toast: Boolean(document.querySelector('#toasts .toast[data-undo="prune:work/stale-a"] .undo-glass'))};
   document.querySelector('#toasts .toast[data-undo="prune:work/stale-a"] .undo-row button').click();
-  await until(() => card("work/stale-a"), 4000);
-  const undone = {back: Boolean(card("work/stale-a")), posted: posted.length};
-  const target = card("work/stale-b").querySelector(".task-id");
+  const undone = {back: Boolean(await untilPaged(() => card("work/stale-a"), 4000)), posted: posted.length};
+  const target = (await untilPaged(() => card("work/stale-b"), 4000)).querySelector(".task-id");
   target.dispatchEvent(new MouseEvent("contextmenu", {bubbles: true, cancelable: true, clientX: 40, clientY: 40}));
   await sleep(300);
   const menu = all(".ctx-menu .ctx-group[data-scope='element'] .ctx-item").map((node) => text(node.querySelector(".ctx-label")));
@@ -89,7 +92,7 @@ class TestPruneWhereShown(HubCase):
         self.assertEqual(sorted(result["dialog"]), [[task, True] for task in STALE])
         self.assertEqual(result["swept"], {"gone": True, "toast": True})
         self.assertEqual(result["undone"], {"back": True, "posted": 0})
-        self.assertEqual(result["menu"], ["Prune", "Keep", "Open task", "Copy task id", "Pin to Home"])
+        self.assertEqual(result["menu"], ["Prune", "Keep", "Open task", "Copy task id", "Pin to Home › Task work/stale-b", "Pin to Home › Tasks: kanban"])
         self.assertEqual(result["posted"], [[["work/stale-b", "keep work/stale-b"]]])
         self.run_runner()
         stored = json.loads((self.council / "rasci.json").read_text(encoding="utf-8"))

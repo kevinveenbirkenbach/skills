@@ -54,17 +54,17 @@ flowchart TD
 
 - [x] The Resources toolbar holds `.res-limits-menu` after the View menu;
       no `.limit-metrics` row remains above the Hardware chart.
-- [ ] The menu shows the sections Metric, Lines, Profile and Matrix… in
+- [x] The menu shows the sections Metric, Lines, Profile and Matrix… in
       this order; picking a metric redraws the chart's limit lines.
-- [ ] A right click on the Hardware chart opens the same menu at the
+- [x] A right click on the Hardware chart opens the same menu at the
       pointer; Escape and a click outside close it; the arrow keys move
       between its entries and Enter picks one.
-- [ ] The staged-lines bar still shows above the chart after a dragged
+- [x] The staged-lines bar still shows above the chart after a dragged
       line.
 
 ### Meanings
 
-- [ ] CPU, RAM, Swap, Disk and PSI carry a tooltip naming what they
+- [x] CPU, RAM, Swap, Disk and PSI carry a tooltip naming what they
       measure in the menu, the Matrix row heads and the series chips.
 
 ### Tests
@@ -74,6 +74,6 @@ flowchart TD
 - Integration:
   - n/a: no server change.
 - E2E:
-  - [ ] `tests/e2e/test_resource_limits_e2e.py`: the toolbar menu, the
+  - [x] `tests/e2e/test_resource_limits_e2e.py`: the toolbar menu, the
         right-click menu at the pointer, the metric switch and the
         tooltips.

@@ -41,14 +41,14 @@ flowchart TD
 
 ### Navigation
 
-- [ ] A click on the count sets the location hash to `#tasks/match`; a
+- [x] A click on the count sets the location hash to `#tasks/match`; a
       click on the Tasks icon opens the Tasks screen.
-- [ ] Enter on the focused count opens Match.
-- [ ] The count's `aria-label` names the number and Match.
-- [ ] The count and the Tasks icon keep their positions (within 1 px).
+- [x] Enter on the focused count opens Match.
+- [x] The count's `aria-label` names the number and Match.
+- [x] The count and the Tasks icon keep their positions (within 1 px).
 
 ### Tests
 
-- [ ] Unit: n/a: one navigation handler.
-- [ ] Integration: n/a: no server change.
-- [ ] E2E: click and keyboard on the count and the icon at 1366 and 390.
+- [x] Unit: n/a: one navigation handler.
+- [x] Integration: n/a: no server change.
+- [x] E2E: click and keyboard on the count and the icon at 1366 and 390.

@@ -7,6 +7,7 @@ import re
 import shutil
 import stat
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -21,7 +22,7 @@ from hub_case import HubCase
 from kvb_orchestrator import accounts, calibration
 from kvb_orchestrator.viewstore import VIEW
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-028-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-028-shots")))
 EMAIL = "one@example.org"
 KIT = """
   const box = () => document.querySelector("#main .res-accounts");
@@ -144,7 +145,7 @@ RELOAD = """(async () => {@HELPERS@@KIT@@BAR@
 })()"""
 PACE_KIT = """
   const chip = () => document.getElementById("account-chip");
-  const chipToggle = () => document.querySelector("#main .res-accounts [data-account-chip-toggle]");
+  const chipToggle = () => document.querySelector("#main .strip-panel [data-account-chip-toggle]");
   const showButton = (show) => document.querySelector(`#main .res-accounts [data-usage-show="${show}"]`);
   const usageHead = () => text(document.querySelector("#main .res-accounts [data-usage-head]"));
   const usageValue = () => text(document.querySelector('#main .res-accounts tr[data-account="@ONE@"] [data-usage-value]'));
@@ -152,7 +153,7 @@ PACE_KIT = """
   const chipRead = () => ({hidden: chip().hidden, text: text(chip()), pace: chip().dataset.pace || null});
 """
 PACE = """(async () => {@HELPERS@@KIT@@BAR@@PACE_KIT@
-  if (!(await until(() => bar() && chipToggle() && showButton("used"), 15000))) {
+  if (!(await until(() => bar() && showButton("used"), 15000))) {
     return {error: text(box()) || text(document.getElementById("main"))};
   }
   await sleep(300);
@@ -168,9 +169,15 @@ PACE = """(async () => {@HELPERS@@KIT@@BAR@@PACE_KIT@
   showButton("remaining").click();
   await until(() => usageHead() === "Remaining", 6000);
   const remaining = {head: usageHead(), value: usageValue(), fill: bar().style.getPropertyValue("--fill"), pressed: showButton("remaining").getAttribute("aria-pressed")};
-  chipToggle().click();
+  const onResources = Boolean(document.querySelector("#main .res-accounts [data-account-chip-toggle]"));
+  location.hash = "#rules/strip";
+  const chipSwitch = await until(chipToggle, 6000);
+  if (!chipSwitch) {
+    return {error: "no account chip switch under Controls › Strip"};
+  }
+  chipSwitch.click();
   await until(() => !chip().hidden, 6000);
-  const shown = chipRead();
+  const shown = {...chipRead(), onResources};
   chip().click();
   await until(() => window.location.hash.startsWith("#resources") && box() && !box().closest("[hidden]"), 6000);
   return {initial, calibrated, estimates, remaining, shown, opened: window.location.hash, page: wide(), violations: window.e2eViolations || null};
@@ -265,7 +272,6 @@ class TestResourcesAccounts(HubCase):
         self.assertEqual(data["errors"], [])
         self.check(data, "chromium")
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_adds_edits_and_removes_an_account_and_picks_the_panel_at_three_widths(self):
         data = self.drive(self.steps("firefox"), None, "bidi.mjs", os.environ.get("FIREFOX", "firefox"), init=w4.GUARD)
         (OUT / "firefox-resources-accounts.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
@@ -293,7 +299,7 @@ class TestAccountUsageBar(HubCase):
         (folder / "tokens.jsonl").write_text(self.jsonl(tokens), encoding="utf-8")
         self.council.mkdir(parents=True, exist_ok=True)
         (self.council / accounts.SESSION_ACCOUNTS).write_text(json.dumps({"session": "s1", "email": EMAIL}) + "\n", encoding="utf-8")
-        reset = {"day": (datetime.datetime.now().isoweekday() % 7 + 3) % 7, "time": "12:00"}
+        reset = {"day": (datetime.datetime.now(datetime.UTC).astimezone().isoweekday() % 7 + 3) % 7, "time": "12:00"}
         stored = {"provider": "Anthropic", "reset": reset, "resubscribe": "", "autorenew": True, "note": ""}
         ledger = self.httpd.hub.accounts.ledger
         self.ids = {
@@ -359,7 +365,6 @@ class TestAccountUsageBar(HubCase):
         self.assertEqual(data["errors"], [])
         self.check(data, "chromium")
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_calibrates_the_usage_bar_by_keys_and_drag_and_switches_the_forecast_at_three_widths(self):
         data = self.drive(self.steps("firefox"), None, "bidi.mjs", os.environ.get("FIREFOX", "firefox"), init=w4.GUARD)
         (OUT / "firefox-account-usage.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
@@ -396,8 +401,8 @@ class TestAccountPace(TestAccountUsageBar):
             self.assertLessEqual(abs(calibrated["tick"] - calibrated["week"]), 1, calibrated)
             self.assertRegex(calibrated["title"], r"^used 40 %, week [0-9]+ %: [0-9]+ points (ahead|behind)$")
             self.assertEqual(pace["remaining"], {"head": "Remaining", "value": "60 % · 63", "fill": calibrated["fill"], "pressed": "true"})
-            self.assertEqual((pace["shown"]["hidden"], pace["shown"]["pace"]), (False, calibrated["pace"]))
-            self.assertTrue(pace["shown"]["text"].startswith("one") and pace["shown"]["text"].endswith("40 %"), pace["shown"])
+            self.assertEqual((pace["shown"]["hidden"], pace["shown"]["pace"], pace["shown"]["onResources"]), (False, calibrated["pace"], False))
+            self.assertEqual(pace["shown"]["text"], "40 %", pace["shown"])
             self.assertTrue(pace["opened"].startswith("#resources"), pace["opened"])
             self.assertEqual(pace["page"], {"wide": False})
             self.assertEqual(w4.quiet(pace["violations"]), [])

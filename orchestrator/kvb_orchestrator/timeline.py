@@ -63,16 +63,17 @@ class Timeline:
             who = {"agent": directory.at(source, row["ts"]) or row["from"], "now": directory.now(source), "session": source}
             read = read_of(inlined, row["ts"])
             ref = {"to": row["to"], "class": row["class"], "targets": [directory.key(name, row["ts"]) for name in row["to"]], **read}
-            rows.append(event({"id": f"radio:{row['ts']}:{index}", "ts": row["ts"], "kind": "radio", "part": row["class"], **who, "title": title, "text": row["text"], "waiting": alarm, "ref": ref}))
+            rows.append(event({"id": f"radio:{row['ts']}:{index}", "ts": row["ts"], "kind": "radio", "part": row["class"], **who, "title": title, "text": row["text"], "waiting": alarm, "ref": ref,
+                               "from": row["from"], "principal": bool(row.get("principal"))}))
         for review in self.reviews.listed():
             created = iso_epoch(review["created"]) or now
             if created <= end and (review["status"] == "pending" or created >= begin):
-                ref = {key: review.get(key, "") for key in ("id", "status", "gate", "score", "branch", "worktree", "tree", "files")}
+                ref = {key: review.get(key, "") for key in ("id", "status", "gate", "score", "branch", "worktree", "tree", "files", "withdrawn_reason", "withdrawn_by")}
                 rows.append(event({"id": f"review:{review['id']}", "ts": created, "kind": "review", "title": review["title"], "text": review["notes"][:STREAM_CUT], "waiting": review["status"] == "pending", "ref": ref}))
         for ask in self.asks.listed():
             status = dialog_state(ask, now)
             if ask["created_ts"] <= end and (status == "pending" or ask["created_ts"] >= begin):
-                ref = {"id": ask["id"], "status": status, "cwd": ask["cwd"], "tool": ask["tool"], "warnings": signing.warnings(ask["command"])}
+                ref = {"id": ask["id"], "status": status, "cwd": ask["cwd"], "tool": ask["tool"], "warnings": signing.warnings(ask["command"]), "reason": ask.get("reason", "")}
                 who = {"agent": directory.at(ask["session"], ask["created_ts"]), "now": directory.now(ask["session"]), "session": ask["session"]}
                 rows.append(event({"id": f"ask:{ask['id']}", "ts": ask["created_ts"], "kind": "ask", **who, "title": ask["tool"], "text": ask["command"], "waiting": status == "pending", "ref": ref}))
         for decision in self.decisions.listed():

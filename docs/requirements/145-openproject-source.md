@@ -70,4 +70,4 @@ flowchart TD
 - Integration:
   - [x] A stubbed OpenProject API through the host client into the hub.
 - E2E:
-  - [ ] Seeded work packages on board, Gantt and filter at 1920 and 390.
+  - [x] Seeded work packages on board, Gantt and filter at 1920 and 390.

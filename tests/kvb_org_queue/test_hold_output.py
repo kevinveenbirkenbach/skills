@@ -11,6 +11,8 @@ import time
 import unittest
 from pathlib import Path
 
+from stubs import STUBS
+
 from kvb_org_queue.support import CHILD, QUEUE, Commands, _load, stored
 
 
@@ -235,7 +237,7 @@ class TestHoldOutput(Commands, unittest.TestCase):
 
     def test_hold_returns_when_its_command_exits_and_a_background_process_still_writes_to_the_caller_and_the_log(self):
         late = self.base / "late.txt"
-        hold = self.hold_popen("sh", "-c", f"(sleep 3; echo late; echo survived > {late}) & echo early", stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        hold = self.hold_popen("sh", str(STUBS / "skills" / "queue" / "background-writer.sh"), str(late), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.assertEqual(hold.wait(timeout=30), 0)
         self.assertFalse(late.exists())
         out, err = hold.communicate(timeout=30)
@@ -265,11 +267,11 @@ class TestHoldOutput(Commands, unittest.TestCase):
         self.wait_for(lambda: len(self.job_log_text()) == 150005)
 
     def test_a_reader_that_leaves_stops_the_command_as_its_own_epipe_would_and_one_that_stays_does_not(self):
-        ticks = "i=0; while [ $i -lt {count} ]; do echo tick; sleep 0.05; i=$((i+1)); done"
-        stays = self.hold_popen("sh", "-c", ticks.format(count=20), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        ticks = str(STUBS / "skills" / "queue" / "ticks.sh")
+        stays = self.hold_popen("sh", ticks, "20", stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         out, _ = stays.communicate(timeout=60)
         self.assertEqual((stays.returncode, out), (0, b"tick\n" * 20))
-        leaves = self.hold_popen("sh", "-c", ticks.format(count=400), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        leaves = self.hold_popen("sh", ticks, "400", stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.assertEqual(leaves.stdout.readline(), b"tick\n")
         started = time.monotonic()
         leaves.stdout.close()
@@ -278,7 +280,7 @@ class TestHoldOutput(Commands, unittest.TestCase):
 
     def test_a_killed_hold_leaves_its_command_running_and_its_output_flowing_to_the_caller(self):
         alive = self.base / "alive.txt"
-        hold = self.hold_popen("sh", "-c", f"echo first; sleep 1.5; echo after; echo alive > {alive}", stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        hold = self.hold_popen("sh", str(STUBS / "skills" / "queue" / "outlive-hold.sh"), str(alive), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.assertEqual(hold.stdout.readline(), b"first\n")
         hold.kill()
         self.assertEqual(hold.wait(timeout=30), -signal.SIGKILL)
@@ -287,10 +289,9 @@ class TestHoldOutput(Commands, unittest.TestCase):
         self.wait_for(alive.exists)
 
     def test_sighup_reaches_the_command_like_sigint_and_sigterm(self):
-        trap = "trap 'echo hup; exit 7' HUP; echo ready; while :; do sleep 0.1; done"
-        for command, code, said in ((trap, 7, b"hup\n"), ("echo ready; exec sleep 30", 128 + signal.SIGHUP, b"")):
+        for script, code, said in (("trap-hup.sh", 7, b"hup\n"), ("ready/sleep.sh", 128 + signal.SIGHUP, b"")):
             with self.subTest(code=code):
-                hold = self.hold_popen("sh", "-c", command, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                hold = self.hold_popen("sh", str(STUBS / "skills" / "queue" / script), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
                 self.assertEqual(hold.stdout.readline(), b"ready\n")
                 hold.send_signal(signal.SIGHUP)
                 self.assertEqual(hold.wait(timeout=30), code)
@@ -321,7 +322,7 @@ class TestHoldOutput(Commands, unittest.TestCase):
         ignoring = "import os, signal, sys\nsignal.signal(signal.SIGHUP, signal.SIG_IGN)\nos.execv(sys.executable, [sys.executable, *sys.argv[1:]])\n"
         hold = subprocess.Popen(
             [sys.executable, "-c", ignoring, str(QUEUE), "hold", "--kind", "test", "--task", "work/a", "--session", "s1", "--",
-             "sh", "-c", "echo ready; sleep 1; echo done"],
+             "sh", str(STUBS / "skills" / "queue" / "ready" / "done.sh")],
             cwd=self.base, env=self.env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         )
         self.addCleanup(hold.wait)
@@ -332,16 +333,16 @@ class TestHoldOutput(Commands, unittest.TestCase):
         hold.send_signal(signal.SIGHUP)
         self.assertEqual(hold.wait(timeout=30), 0)
         self.assertEqual(hold.stdout.read(), b"done\n")
-        plain = self.hold_popen("sh", "-c", "echo ready; sleep 1; echo done", stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        plain = self.hold_popen("sh", str(STUBS / "skills" / "queue" / "ready" / "done.sh"), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         self.assertEqual(plain.stdout.readline(), b"ready\n")
         plain.send_signal(signal.SIGHUP)
         self.assertEqual(plain.wait(timeout=30), 128 + signal.SIGHUP)
 
     def test_the_pty_never_becomes_the_commands_controlling_terminal(self):
-        probe = "exec 3<>/dev/stdout; if (exec 4</dev/tty) 2>/dev/null; then echo TTY-OPENED; else echo NO-TTY; fi"
+        probe = STUBS / "skills" / "queue" / "tty" / "probe.sh"
         master, slave = os.openpty()
         self.addCleanup(os.close, master)
-        hold = self.hold_popen("sh", "-c", probe, stdout=slave, stderr=subprocess.PIPE)
+        hold = self.hold_popen("sh", str(probe), stdout=slave, stderr=subprocess.PIPE)
         self.assertEqual(hold.wait(timeout=60), 0)
         self.assertEqual(self.job_log_text(), "NO-TTY\n")
         # Trip-wire: inside the agent sandbox some parallel workers cannot hand any pty to a new session (4 of 8 full
@@ -351,22 +352,22 @@ class TestHoldOutput(Commands, unittest.TestCase):
             tries.append(self.bare_tty(probe))
         os.close(slave)
         if tries[-1] != (0, b"TTY-OPENED\r\n"):
-            direct = self.bare_tty("exec 3<>/dev/stdout; exec 4</dev/tty")
+            direct = self.bare_tty(STUBS / "skills" / "queue" / "tty" / "open.sh")
             if b"No such device or address" in direct[1]:
                 self.skipTest(f"here a new session gets no pty as its terminal (ENXIO), so NO-TTY in the job log proves nothing: {tries}")
             self.fail(f"{tries}; /dev/tty: {direct}")
 
     @staticmethod
-    def bare_tty(probe: str) -> tuple[int, bytes]:
+    def bare_tty(probe: Path) -> tuple[int, bytes]:
         """Args:
-            probe: the sh script to run as the leader of a new session whose stdout is a fresh pty.
+            probe: the sh script file to run as the leader of a new session whose stdout is a fresh pty.
 
         Returns:
             (its exit code, what it wrote to the pty).
         """
         master, slave = os.openpty()
         try:
-            done = subprocess.run(["sh", "-c", probe], stdin=subprocess.DEVNULL, stdout=slave, stderr=subprocess.STDOUT, start_new_session=True, timeout=30, check=False)
+            done = subprocess.run(["sh", str(probe)], stdin=subprocess.DEVNULL, stdout=slave, stderr=subprocess.STDOUT, start_new_session=True, timeout=30, check=False)
             return done.returncode, os.read(master, 1024) if select.select([master], [], [], 5)[0] else b""
         finally:
             os.close(slave)

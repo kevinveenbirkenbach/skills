@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -13,7 +14,7 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 import test_match_release_card_e2e as deck
 from hub_support import ASK
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-097-show-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-097-show-shots")))
 KEY = "kvb-orchestrator.match-show"
 MENU = """
   const shownMenu = () => document.querySelector(".ctx-menu:not([hidden])");
@@ -32,8 +33,8 @@ MENU = """
   };
   const deckIds = () => [...new Set(all("#main .match-stack [data-card]").map((node) => node.dataset.card))];
   const hiddenHead = () => {
-    const button = document.querySelector("#main .match-hidden");
-    return button ? [button.hidden, text(button)] : null;
+    const eye = document.querySelector('#page-hidden .hidden-eye[data-page="match"]');
+    return eye ? [eye.dataset.state, text(eye.querySelector(".hidden-eye-count"))] : null;
   };
 """
 FIRST = """(async () => {@HELPERS@@CARD@@STEPS@@MENU@
@@ -56,7 +57,7 @@ FIRST = """(async () => {@HELPERS@@CARD@@STEPS@@MENU@
   found.after = {asks: deckIds().filter((id) => id.startsWith("ask:")).length, head: hiddenHead(), stored: JSON.stringify((ViewStore.get("funnel.widgets")["tasks/match"] || {}).show || [])};
   for (let tries = 0; tries < 6 && !card().querySelector(".match-file tr[data-line]"); tries += 1) {
     const id = card().dataset.card;
-    key("w");
+    key("q");
     await until(() => card() && card().dataset.card !== id, 3000);
     await sleep(250);
   }
@@ -76,28 +77,33 @@ SECOND = """(async () => {@HELPERS@@CARD@@STEPS@@MENU@
   }
   await sleep(400);
   const found = {reloaded: {asks: deckIds().filter((id) => id.startsWith("ask:")).length, head: hiddenHead(), stored: JSON.stringify((ViewStore.get("funnel.widgets")["tasks/match"] || {}).show || [])}};
-  const decidedId = card().dataset.card;
-  key("d");
+  const decidedId = await walkCard("d");
   await until(() => !card() || card().dataset.card !== decidedId, 4000);
   await sleep(300);
-  const funnel = () => document.querySelector('#main details.funnel[data-funnel="tasks/match"]');
-  document.querySelector("#main .match-hidden").click();
+  const funnel = () => document.querySelector("#dock-filter details#task-filter");
+  Funnel.open(Funnel.VIEW_CAT);
   found.opened = Boolean(await until(() => funnel() && funnel().open, 3000));
   for (const id of ["commit", "command"]) {
-    funnel().querySelector(`[data-funnel-item="${id}"]`).click();
+    funnel().querySelector(`[data-funnel-widget="tasks/match"][data-funnel-item="${id}"]`).click();
     await sleep(300);
   }
   funnel().open = false;
   await until(releasing, 4000);
   await sleep(400);
   found.release = {front: releasing(), listed: all("#main .match-decision").map((node) => node.dataset.card), decided: decidedId, head: hiddenHead()};
-  key("s");
-  const empty = await until(() => document.querySelector("#main .match-deck > .match-all-hidden"), 4000);
+  key("Backspace");
+  const empty = await until(() => document.querySelector("#main .match-deck > .match-empty"), 4000);
   await sleep(300);
-  found.empty = empty ? {words: text(empty.querySelector("h2")), glass: Boolean(empty.querySelector(".match-glass")), button: text(empty.querySelector(".match-show-all")), head: hiddenHead()} : null;
-  if (empty) {
-    empty.querySelector(".match-show-all").click();
+  const glass = empty ? empty.querySelector("button.match-glass") : null;
+  found.empty = empty ? {glass: Boolean(glass), running: glass ? glass.getAnimations({subtree: true}).length > 0 : false, lines: all("#main .match-show-all, #main .match-hidden-badge, #main .match-all-hidden").length,
+    said: /hidden|show all/i.test(`${text(empty)} ${empty.title || ""}`), head: hiddenHead(), stored: JSON.stringify((ViewStore.get("funnel.widgets")["tasks/match"] || {}).show || [])} : null;
+  Funnel.open(Funnel.VIEW_CAT);
+  const showAll = await until(() => funnel() && funnel().open && funnel().querySelector(".funnel-all"), 3000);
+  found.menuShowAll = Boolean(showAll);
+  if (showAll) {
+    showAll.click();
   }
+  funnel().open = false;
   await until(card, 4000);
   await sleep(400);
   found.restored = {cards: deckIds().filter((id) => id !== "release").length, asks: deckIds().filter((id) => id.startsWith("ask:")).length, head: hiddenHead(), stored: JSON.stringify((ViewStore.get("funnel.widgets")["tasks/match"] || {}).show || [])};
@@ -116,7 +122,7 @@ class TestMatchShowFilter(deck.ReleaseDeck):
         probe = deck.probe(template.replace("@MENU@", MENU), key=KEY)
         return {"width": 1366, "height": 900, "url": f"{self.base}?{name}#tasks/match", "wait": 1500, "probe": probe, "shot": str(OUT / f"chromium-{name}.png")}
 
-    def test_chromium_hides_a_kind_remembers_it_across_a_reload_names_all_hidden_and_show_all_restores_the_deck(self):
+    def test_chromium_hides_a_kind_remembers_it_across_a_reload_draws_no_hidden_line_on_the_empty_deck_and_the_menus_show_all_restores_it(self):
         OUT.mkdir(parents=True, exist_ok=True)
         data = self.drive([self.step("show-first", FIRST), self.step("show-reload", SECOND)], None, init=deck.INIT)
         (OUT / "chromium-show.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
@@ -124,26 +130,29 @@ class TestMatchShowFilter(deck.ReleaseDeck):
         first, second = data["results"]
         self.assertNotIn("error", first, first)
         self.assertNotIn("error", second, second)
-        self.assertEqual((first["head"], first["asks"], first["prevented"]), ([True, "0 hidden"], 1, True), first)
+        self.assertEqual((first["head"], first["asks"], first["prevented"]), (["none", ""], 1, True), first)
         menu = first["menu"]
-        self.assertEqual([row[0] for row in menu], ["Commit", "Command", "Ask", "Decision", "Rule", "Expired", "Stale", "Greyed", "Agents", "GitHub PRs", "GitHub issues", "Show all"], first)
-        self.assertEqual([row[2] for row in menu], ["menuitemcheckbox"] * 11 + ["menuitem"], first)
-        self.assertEqual([row[3] for row in menu[:11]], ["true"] * 11, first)
-        counts = {row[0]: row[1] for row in menu[:11]}
+        self.assertEqual([row[0] for row in menu], ["Commit", "Command", "Ask", "Decision", "Rule", "Expired", "Stale", "Failed", "Waiting", "Greyed", "CLI only", "Agents", "GitHub PRs", "GitHub issues", "Show all"], first)
+        kinds = menu[:-1]
+        self.assertEqual([row[2] for row in menu], ["menuitemcheckbox"] * len(kinds) + ["menuitem"], first)
+        self.assertEqual([row[3] for row in kinds], ["true"] * len(kinds), first)
+        counts = {row[0]: row[1] for row in kinds}
         self.assertEqual({label: counts[label] for label in ("Commit", "Command", "Ask", "Decision", "Rule", "Stale", "Agents", "GitHub PRs", "GitHub issues")}, {"Commit": "3", "Command": "1", "Ask": "1", "Decision": "0", "Rule": "0", "Stale": "1", "Agents": "5", "GitHub PRs": "0", "GitHub issues": "0"}, first)
         self.assertTrue(all(counts[label].isdigit() for label in ("Expired", "Greyed")), first)
         self.assertEqual((first["open"], first["ask"]), (True, "false"), first)
-        self.assertEqual(first["after"], {"asks": 0, "head": [False, "1 hidden"], "stored": '["ask"]'}, first)
+        self.assertEqual(first["after"], {"asks": 0, "head": ["hidden", "1"], "stored": '["ask"]'}, first)
         self.assertEqual(first["comment"], {"field": True, "menu": False}, first)
-        self.assertEqual(second["reloaded"], {"asks": 0, "head": [False, "1 hidden"], "stored": '["ask"]'}, second)
+        self.assertEqual(second["reloaded"], {"asks": 0, "head": ["hidden", "1"], "stored": '["ask"]'}, second)
         self.assertTrue(second["opened"], second)
         release = second["release"]
         self.assertTrue(release["front"], second)
         self.assertIn(release["decided"], release["listed"], second)
-        self.assertEqual(release["head"], [False, "4 hidden"], second)
-        self.assertEqual(second["empty"], {"words": "5 cards hidden by your filter", "glass": False, "button": "Show all", "head": [False, "5 hidden"]}, second)
+        self.assertEqual(release["head"], ["hidden", "4"], second)
+        self.assertEqual({key: value for key, value in second["empty"].items() if key != "stored"}, {"glass": True, "running": True, "lines": 0, "said": False, "head": ["hidden", "5"]}, second)
+        self.assertNotEqual(second["empty"]["stored"], "[]", second)
+        self.assertTrue(second["menuShowAll"], second)
         self.assertEqual(second["restored"]["asks"], 1, second)
-        self.assertEqual((second["restored"]["head"], second["restored"]["stored"]), ([True, "0 hidden"], "[]"), second)
+        self.assertEqual((second["restored"]["head"], second["restored"]["stored"]), (["none", ""], "[]"), second)
         self.assertGreaterEqual(second["restored"]["cards"], 5, second)
         self.assertFalse(second["wide"], second)
 

@@ -6,7 +6,15 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from kvb_org_queue.support import HISTORY, HOUR, NOW, Passes, _load, history_row, job
+from kvb_org_queue.support import (
+    HISTORY,
+    HOUR,
+    NOW,
+    Passes,
+    _load,
+    history_row,
+    job,
+)
 
 
 class TestEvaluate(Passes, unittest.TestCase):
@@ -27,6 +35,19 @@ class TestEvaluate(Passes, unittest.TestCase):
                         band={"low": unbounded, "high": unbounded}),
             {"j2": None, "j3": None},
         )
+
+    def test_an_absolute_override_goes_first_but_not_alone_and_its_footprint_holds_the_band(self):
+        ridden = job(1, kind="quality-high", status="active", override={"ts": NOW - 60}, granted=NOW - 60)
+        backfill, light = job(2, task="work/b", workdir="/b"), job(3, kind="lint", task="work/c", workdir="/c")
+        ramped = {**ridden, "granted": NOW - 12 * self.queue.RAMP_SECONDS}
+        flexible = {**ridden, "override": {"ts": NOW - 60, "mode": "flexible"}}
+        for running in (ridden, ramped, {**ridden, "granted": None}, flexible):
+            with self.subTest(running=running["granted"], mode=running["override"].get("mode")):
+                self.assertEqual(self.decide([running, backfill, light], light={"lint"}), {"j2": None, "j3": None})
+        hot = {"j1": {"ram": 70, "cpu": 10}, "j2": {"ram": 20, "cpu": 10}, "j3": {"ram": 0, "cpu": 0}}
+        for running in (ridden, flexible):
+            with self.subTest(band=running["override"].get("mode")):
+                self.assertEqual(self.decide([running, backfill, light], light={"lint"}, footprints=hot)["j2"], "would reach 90 % RAM > 75 %")
 
     def test_a_job_alone_always_fits_and_cpu_counts_like_ram(self):
         alone = self.decide([job(1)], footprints={"j1": {"ram": 90, "cpu": 150}})
@@ -107,67 +128,6 @@ class TestEvaluate(Passes, unittest.TestCase):
         self.assertEqual(self.decide([*many, job(8)], slot_limits={"test": 7}), {"j8": "all 7 test slots taken"})
         self.assertEqual(self.decide([job(8, kind="swarm")], slot_limits={"swarm": 0}), {"j8": "all 0 swarm slots taken"})
 
-    def test_load_counts_the_ram_in_use_plus_what_is_still_to_come(self):
-        limits = {"cpu_percent": 90, "mem_percent": 90}
-        reason = self.queue.load_reason
-        self.assertIsNone(reason(limits, 50, 60, 29))
-        self.assertEqual(reason(limits, 50, 60, 30), "RAM 60 % used + 30 % still to come reach the limit 90 %")
-        self.assertIsNone(reason(limits, 50, 89, 0))
-        self.assertEqual(reason(limits, 90, 10, 0), "CPU 90 % busy reaches the limit 90 %")
-
-    def test_pending_ram_adds_what_active_jobs_have_not_taken_yet_and_seeds_an_unlearned_kind(self):
-        history = _load(HISTORY)
-        rows = [history_row(n, kind=kind, signature=f"w: {kind}", mem_before=20, mem_max=20 + share)
-                for n, (kind, share) in enumerate([("a", 30)] * 5 + [("b", 25)] * 5 + [("c", 10)] * 5)]
-        signatures, kinds = history.learn(rows, NOW, {"load_limits": {"mem_percent": 90, "cpu_percent": 90}})
-        self.assertEqual(history.seed_ram(kinds), 30)
-        self.assertEqual(history.seed_ram({}), 0)
-        cmd = {"workdir": "/w"}
-        fresh = {**job(2, kind="b"), **cmd, "cmd": "b"}
-        young = {**job(1, kind="a", status="active", granted=NOW - 60), **cmd, "cmd": "a"}
-        overshooting = {**job(5, kind="c", status="active", granted=NOW - 120), **cmd, "cmd": "c"}
-        old = {**job(4, kind="c", status="active", granted=NOW - self.queue.RAMP_SECONDS), **cmd, "cmd": "c"}
-        pending = self.queue.pending_ram
-        self.assertEqual(pending([young, overshooting, old, fresh], "j2", signatures, kinds, self.sample(0, 50, 0)), 30 + 10 + 25)
-        undated = {k: v for k, v in old.items() if k != "granted"}
-        self.assertEqual(pending([undated, fresh], "j2", signatures, kinds, self.sample(0, 50, 0)), 10 + 25)
-        unknown = {**job(3, kind="new"), **cmd, "cmd": "new"}
-        self.assertEqual(pending([unknown], "j3", signatures, kinds, self.sample(0, 50, 0)), 30)
-        self.assertEqual(pending([fresh], "j2", signatures, kinds, self.sample(0, 50, 12)), 25 + 12)
-
-    def test_a_young_job_counts_only_what_it_has_not_added_since_its_grant(self):
-        history = _load(HISTORY)
-        rows = [history_row(n, kind="b", signature="w: b", mem_before=20, mem_max=45) for n in range(5)]
-        signatures, kinds = history.learn(rows, NOW, {"load_limits": {"mem_percent": 90, "cpu_percent": 90}})
-        fresh = {**job(2, kind="b"), "workdir": "/w", "cmd": "b"}
-
-        def gate(seq: int, ram: float, granted_mem: float) -> dict:
-            return {**job(seq, kind="g", status="active", granted=NOW - 60), "workdir": "/w", "cmd": "g",
-                    "footprint": {"ram": ram, "cpu": 1}, "granted_mem": granted_mem}
-
-        pending = self.queue.pending_ram
-        self.assertEqual(pending([gate(1, 40, 10), fresh], "j2", signatures, kinds, self.sample(0, 10, 0)), 25 + 40)
-        self.assertEqual(pending([gate(1, 40, 10), fresh], "j2", signatures, kinds, self.sample(0, 45, 0)), 25 + 5)
-        self.assertEqual(pending([gate(1, 40, 10), fresh], "j2", signatures, kinds, self.sample(0, 60, 0)), 25)
-        self.assertEqual(pending([gate(1, 40, 10), gate(3, 20, 30), fresh], "j2", signatures, kinds, self.sample(0, 45, 0)), 25 + 25)
-        undated = {k: v for k, v in gate(1, 40, 10).items() if k != "granted_mem"}
-        self.assertEqual(pending([undated, fresh], "j2", signatures, kinds, self.sample(0, 60, 0)), 25 + 40)
-        ramp = self.queue.ramping_ram
-        for mem in (70, 40, 20):
-            with self.subTest(mem=mem):
-                self.assertEqual(ramp([gate(1, 40, 70)], NOW, signatures, kinds, mem), 40)
-        self.assertEqual(ramp([gate(1, 40, 70), {**undated, "id": "j3"}], NOW, signatures, kinds, 20), 80)
-        self.assertEqual(self.queue.admitted_ram({"admits": [{"ram": 7, "expires": NOW + 1}, {"ram": 9, "expires": NOW}]}, NOW), 7)
-        self.assertEqual(self.queue.admitted_ram({"entries": []}, NOW), 0)
-
-    def test_the_live_load_adds_the_young_jobs_ramp_on_ram_and_cpu_and_the_admits(self):
-        gate = {**job(1, kind="g", status="active", granted=NOW - 60), "workdir": "/w", "cmd": "g",
-                "footprint": {"ram": 40, "cpu": 30}, "granted_mem": 10, "granted_cpu": 20}
-        ramped = {**gate, "id": "j2", "granted": NOW - self.queue.RAMP_SECONDS}
-        self.assertEqual(self.queue.live_load([gate, ramped], {}, {}, self.sample(30.0, 20.0, 5.0)), {"ram": 20 + 5 + 30, "cpu": 30 + 20})
-        undated = {k: v for k, v in gate.items() if k != "granted_cpu"}
-        self.assertEqual(self.queue.live_load([undated], {}, {}, self.sample(30.0, 20.0, 0.0)), {"ram": 20 + 30, "cpu": 30 + 30})
-
     def test_a_signature_names_the_repository_every_worktree_shares(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp).resolve()
@@ -201,7 +161,7 @@ class TestEvaluate(Passes, unittest.TestCase):
                 with self.subTest(argv=argv):
                     self.assertEqual(qualified(plain, list(argv)), f"plain: {expected}")
             module = ["python3", "-m", "pytest", "--", "tests/"]
-            self.assertEqual(self.queue.command_words(module), module)
+            self.assertEqual(self.queue.signing.command_words(module, self.queue.watch), module)
             single = ["env", "PYTHONDONTWRITEBYTECODE=1", "/v/bin/python", "-m", "pytest", "-q", "-p", "no:cacheprovider",
                       "tests/unit/test_x.py"]
             self.assertEqual(qualified(plain, single), "plain: pytest files=1")
@@ -218,7 +178,7 @@ class TestEvaluate(Passes, unittest.TestCase):
                 (Path(tmp) / name).write_text("", encoding="utf-8")
 
             def runner(argv: list[str], cwd: str | None) -> str | None:
-                return self.queue.runner_signature(self.queue.command_words(argv), argv, cwd)
+                return self.queue.signing.runner_signature(self.queue.signing.command_words(argv, self.queue.watch), argv, cwd, self.queue.watch)
 
             discover = ["python3", "-m", "unittest", "discover"]
             self.assertEqual(runner([*discover, "-s", "tests", "-p", "test_x.py"], tmp), "unittest files=1")
@@ -257,7 +217,7 @@ class TestEvaluate(Passes, unittest.TestCase):
                     self.assertEqual(runner(list(argv), "/"), expected)
         for argv in (["make", "test"], ["python3", "/s/gate.py", "run"], ["python3", "-c", "print(1)"], ["true"]):
             with self.subTest(argv=argv):
-                self.assertIsNone(self.queue.runner_signature(argv, argv, "/"))
+                self.assertIsNone(self.queue.signing.runner_signature(argv, argv, "/", self.queue.watch))
 
     def test_an_active_entry_keeps_the_footprint_it_was_granted_on_while_history_moves(self):
         history = _load(HISTORY)
@@ -299,21 +259,62 @@ class TestEvaluate(Passes, unittest.TestCase):
         ]
         self.assertEqual(list(self.decide(entries)), ["j5", "j3", "j4", "j1", "j2"])
 
-    def test_each_whole_hour_waited_moves_one_rank_up(self):
-        fresh = job(1)
-        aged = job(2, task="work/c", enqueued=NOW - 3 * HOUR)
-        almost = job(3, task="work/b", enqueued=NOW - HOUR + 1)
-        self.assertEqual(list(self.decide([fresh, aged, almost])), ["j2", "j1", "j3"])
-        tied = job(4, task="work/c", enqueued=NOW - 2 * HOUR)
-        self.assertEqual(list(self.decide([tied, fresh])), ["j1", "j4"])
+    def test_the_time_waited_moves_no_job(self):
+        waited = [job(1), job(2, task="work/c", enqueued=NOW - 30 * HOUR), job(3, task="work/b", enqueued=NOW - HOUR + 1)]
+        fresh = [job(1), job(2, task="work/c"), job(3, task="work/b")]
+        self.assertEqual(list(self.decide(waited)), list(self.decide(fresh)))
+
+    def test_the_order_rule_lines_up_jobs_of_equal_priority(self):
+        entries = [job(1, name="A", wsjf=2.0, booked_ram=40.0), job(2, name="A", minutes=5.0, wsjf=8.0, booked_ram=5.0),
+                   job(3, name="B", minutes=50.0, booked_ram=20.0), job(4, name="B", minutes=1.0, wsjf=3.0)]
+        for rule, expected in (("fifo", ["j1", "j2", "j3", "j4"]), ("lifo", ["j4", "j3", "j2", "j1"]),
+                               ("shortest", ["j4", "j2", "j3", "j1"]), ("fair", ["j1", "j3", "j2", "j4"]),
+                               ("wsjf", ["j2", "j4", "j1", "j3"]), ("smallest_ram", ["j2", "j3", "j1", "j4"])):
+            with self.subTest(rule=rule):
+                self.assertEqual(list(self.decide(entries, order=rule)), expected)
+
+    def test_the_agent_order_still_comes_before_the_order_rule(self):
+        entries = [job(1, name="A", minutes=1.0), job(2, name="B", minutes=50.0)]
+        for rule in ("shortest", "fair", "lifo"):
+            with self.subTest(rule=rule):
+                self.assertEqual(list(self.decide(entries, order=rule, agents={"B": 0, "A": 1})), ["j2", "j1"])
+
+    def test_negative_control_an_unknown_order_rule_is_refused(self):
+        self.assertIsNone(self.queue.order_problem({}))
+        self.assertIsNone(self.queue.order_problem({"strategy": {"order": "lifo"}}))
+        self.assertEqual(self.queue.order_problem({"strategy": {"order": "random"}}),
+                         "strategy.order is one of fifo, lifo, shortest, fair, wsjf, smallest_ram")
+
+    def test_a_blocked_first_job_is_drained_for_at_once_without_waiting_an_hour(self):
+        running = job(0, status="active")
+        head = job(1, need_gb=15)
+        small = job(2, need_gb=2)
+        footprints = {"j0": {"ram": 50, "cpu": 0}, "j1": {"ram": 30, "cpu": 0}, "j2": {"ram": 5, "cpu": 0}}
+        _, drain, _ = self.run_pass([running, head, small], footprints=footprints)
+        self.assertEqual(drain, "j1")
+
+    def test_cpu_overbooking_scales_every_cpu_limit_and_leaves_ram(self):
+        band = {"low": {"ram": 75, "cpu": 80}, "high": {"ram": 90, "cpu": 95}, "target": {"ram": 85.0, "cpu": 87.5}}
+        self.assertEqual(self.queue.overbooked(band, 110), {"low": {"ram": 75, "cpu": 88.0}, "high": {"ram": 90, "cpu": 104.5},
+                                                            "target": {"ram": 85.0, "cpu": 96.25}})
+        self.assertEqual(self.queue.overbooked(band, 100), band)
+        for value, problem in ((110, None), (100, None), (150, None), (99, True), (151, True), (True, True), (110.5, True)):
+            with self.subTest(value=value):
+                found = self.queue.overbook_problem({"load_limits": {"cpu_overbook_percent": value}})
+                self.assertEqual(found is not None, bool(problem), found)
 
     def test_the_agent_order_breaks_ties_of_equal_rank_only(self):
         entries = [job(1, name="Beta"), job(2, name="Alpha"), job(3, task="work/b", name="Alpha"), job(4, name="Stranger")]
         self.assertEqual(list(self.decide(entries)), ["j1", "j2", "j4", "j3"])
         self.assertEqual(list(self.decide(entries, agents={"Alpha": 0, "Beta": 1})), ["j2", "j1", "j4", "j3"])
-        tied = [job(5, task="work/b", name="Beta", enqueued=NOW - HOUR), job(6, name="Alpha")]
+        tied = [job(5, name="Beta"), job(6, name="Alpha")]
         self.assertEqual(list(self.decide(tied)), ["j5", "j6"])
         self.assertEqual(list(self.decide(tied, agents={"Alpha": 0, "Beta": 1})), ["j6", "j5"])
+
+    def test_a_holder_named_with_its_session_or_suffix_ranks_as_its_agent(self):
+        entries = [job(1, name="Stranger"), job(2, name="Beta session"), job(3, name="Alpha (session af1817ec)"), job(4, name="subagent general-purpose (opus) x2")]
+        self.assertEqual(list(self.decide(entries, agents={"Alpha": 0, "Beta": 1})), ["j3", "j2", "j1", "j4"])
+        self.assertEqual(list(self.decide(entries, agents={"Gamma": 0})), ["j1", "j2", "j3", "j4"])
 
     def test_an_exclusive_kind_runs_only_beside_light_kinds_in_both_directions(self):
         gates = {"exclusive": {"quality-high", "test"}, "light": {"test-nostack"}}
@@ -339,7 +340,7 @@ class TestEvaluate(Passes, unittest.TestCase):
         gate, deploy, light = job(2, kind="quality-high"), job(3, kind="iteration", task="work/b"), job(4, kind="test-nostack", task="work/c")
         held = {"j2": "quality-high runs only beside test-nostack, but iteration runs", "j3": "drained for j2", "j4": None}
         verdicts, drain, _ = self.run_pass([running, gate, deploy, light], **gates)
-        self.assertEqual((verdicts, drain), (held, None))
+        self.assertEqual((verdicts, drain), (held, "j2"))
         self.assertEqual(self.decide([running, gate, deploy, light], drain="j2", **gates), held)
         greedy = {"j1": {"ram": 30, "cpu": 30}, "j2": {"ram": 40, "cpu": 40}, "j3": {"ram": 5, "cpu": 5}, "j4": {"ram": 30, "cpu": 5}}
         self.assertEqual(self.decide([running, gate, deploy, light], footprints=greedy, **gates)["j4"], None)

@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from collections.abc import Callable
@@ -30,7 +31,7 @@ from hub_support import (
     long_task,
 )
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/bookmarks-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "bookmarks-shots")))
 CUE = "e2e-bookmarks-vanish"
 GHOST = "Ghost"
 KEPT = "feature/kept"
@@ -59,12 +60,13 @@ KIT = """
     return boxes.filter((box, index) => boxes.slice(index + 1).some((other) => Math.min(box.right, other.right) - Math.max(box.left, other.left) > 0.5 && Math.min(box.bottom, other.bottom) - Math.max(box.top, other.top) > 0.5)).length;
   };
 """
-CLEAR = """(async () => {
+CLEAR = """(async () => {@HELPERS@
+  await screenShown(8000);
   sessionStorage.clear();
-  await Promise.all([ViewStore.update("home.pins", () => []), ViewStore.update("resources.hidden", () => []), ViewStore.update("resources.combinedHidden", () => []),
+  const stored = await Promise.all([ViewStore.update("home.pins", () => []), ViewStore.update("resources.hidden", () => []), ViewStore.update("resources.combinedHidden", () => []),
     ViewStore.update("resources.panels", () => ["hardware", "tokens", "accounts"]), ViewStore.set("resources.tokens", "interval")]);
-  return true;
-})()"""
+  return stored.every(Boolean);
+})()""".replace("@HELPERS@", base.HELPERS)
 LOADED = """(async () => {@HELPERS@@READ@
   await screenShown(8000);
   const drawn = Boolean(await until(() => charts().length === 2 && chip("@CPU@"), 15000));
@@ -313,6 +315,8 @@ class TestHomeBookmarks(HubCase):
         rows["work/ghost"] = {"title": "Ghost line", "status": "running", "worker": GHOST, "start": iso(now - 1800), "roles": {GHOST: "RA"}}
         rows[LONG_TASK] = long_task(now)
         register.write_text(json.dumps(rows), encoding="utf-8")
+        with (self.council / "news.jsonl").open("a", encoding="utf-8") as handle:
+            handle.write(self.jsonl([{"ts": now - 600, "from": GHOST, "to": ["Skills"], "text": "still on the line", "class": "post", "v": 2}]))
         scan = json.loads(self.tree_file.read_text(encoding="utf-8"))
         scan["repos"] += long_repos()
         self.tree_file.write_text(json.dumps(scan), encoding="utf-8")
@@ -324,8 +328,11 @@ class TestHomeBookmarks(HubCase):
         rows.pop("work/ghost", None)
         rows.pop(LONG_TASK, None)
         register.write_text(json.dumps(rows), encoding="utf-8")
+        news = self.council / "news.jsonl"
+        kept = [line for line in news.read_text(encoding="utf-8").splitlines() if line and json.loads(line).get("from") != GHOST]
+        news.write_text("".join(f"{line}\n" for line in kept), encoding="utf-8")
         scan = json.loads(self.tree_file.read_text(encoding="utf-8"))
-        long = {repo["path"] for repo in long_repos()}
+        long ={repo["path"] for repo in long_repos()}
         scan["repos"] = [repo for repo in scan["repos"] if repo["path"] not in long]
         for repo in scan["repos"]:
             repo["items"] = [item for item in repo["items"] if item.get("branch") != KEPT]
@@ -373,7 +380,8 @@ class TestHomeBookmarks(HubCase):
         for index, (width, _) in enumerate(base.WIDTHS):
             last = index == len(base.WIDTHS) - 1
             with self.subTest(browser=browser, width=width):
-                next(results)
+                cleared = next(results)
+                self.assertIs(cleared, True, cleared)
                 loaded = next(results)
                 self.assertTrue(loaded["drawn"], loaded)
                 found = next(results)
@@ -468,7 +476,6 @@ class TestHomeBookmarks(HubCase):
         self.assertEqual(data["errors"], [])
         self.check(data, "chromium")
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_pins_metrics_with_their_selection_views_and_single_elements_at_three_widths(self):
         data = self.drive(self.steps("firefox"), None, "bidi.mjs", os.environ.get("FIREFOX", "firefox"), init=w4.GUARD)
         (OUT / "firefox-bookmarks.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

@@ -122,7 +122,7 @@ from three views down to any agent, branch or artefact.
       `operator.py` row (not direct).
     - **Amended by the operator 2026-11-13**: the signed delete removes only
       the local branch (`pkgmgr branch cleanup --apply --local`); a branch a
-      worktree holds is skipped and left to `kvb-git-gc`, and no worktree,
+      worktree holds is skipped and left to `kvb-pkgmgr-gc`, and no worktree,
       Compose stack or volume is touched. Rejected: per Scope, also removing
       the worktree and running `compose down` without `-v`.
     - **Amended by the operator 2026-11-14**: only a branch whose local tip
@@ -140,7 +140,7 @@ from three views down to any agent, branch or artefact.
       merged by pull request (`pr#N`), squash or patch whose local tip is no
       ancestor of the default branch, shows its dry run without a Delete
       button, with the skip reason of the dry run and branch gc
-      (`kvb-git-gc`, `pkgmgr gc`) as the way to remove it, and the host
+      (`kvb-pkgmgr-gc`, `pkgmgr gc`) as the way to remove it, and the host
       refuses its signed delete. The host runs one dry run and one apply per
       repository and job; an item pkgmgr deleted at another merged tip than
       the signed one is done with a warning, one the apply keeps is failed
@@ -677,7 +677,7 @@ flowchart TD
       at this tip yet, shows no delete button in its Tree row, its popup or
       the delete sheet; its dry run says `pkgmgr branch cleanup --local` keeps
       it with the skip reason of that dry run and names branch gc
-      (`kvb-git-gc`, `pkgmgr gc`) as the way to remove it, and the unit
+      (`kvb-pkgmgr-gc`, `pkgmgr gc`) as the way to remove it, and the unit
       refuses its signed delete by the same predicate.
 - [x] A click shows the gc dry-run lines of exactly the chosen items;
       "Delete" requires the operator signature through `/api/sign`.
@@ -689,7 +689,7 @@ flowchart TD
       signed items, matched exactly, never as a pattern; it removes the local
       branch, never a remote branch, a worktree, a Compose stack or a volume,
       and needs no SSH key; a branch a worktree holds is skipped and left to
-      `kvb-git-gc`.
+      `kvb-pkgmgr-gc`.
 - [x] The unit refuses, and changes nothing for, an item whose tip or state
       differs from the signed one, an unknown repository, a non-`merged-clean`
       item and a job with a bad or missing signature, and reports why; an
@@ -833,7 +833,7 @@ Replaced by [003 W4 Resources](003-operator-workbench.md#w4-resources).
       `sha256sum`; a changed GitHub archive fails the build on the checksum.
 - [x] With a configured `svc-ai-speech` URL the hub sends STT and TTS there;
       without it the in-container engines answer (unit test with a stub).
-- [ ] `make orchestrator-install` succeeds in a scratch HOME without any core
+- [x] `make orchestrator-install` succeeds in a scratch HOME without any core
       stack: `tests/test_orchestrator_migration.py` runs the install there
       with stub docker, claude and systemctl, and `docker build` of
       `orchestrator/` without `INFINITO_ARTEFACT_BASE` builds the image from
@@ -905,7 +905,7 @@ Replaced by [003 W4 Resources](003-operator-workbench.md#w4-resources).
       and the message field focused.
 - [x] Cancel mayday shows only its icon, keeps its tooltip, its confirmation
       and its passkey signature.
-- [ ] The spot shows the speaking caption, the 004 radio log with its Sent
+- [x] The spot shows the speaking caption, the 004 radio log with its Sent
       tab (004 decision 7) and the stations with play and stop.
 
 ### Phase 6: agent states and 3D faces (S5.3)
@@ -949,7 +949,7 @@ Replaced by [003 W4 Resources](003-operator-workbench.md#w4-resources).
         item and a branch name with pattern characters are each refused.
   - [x] Orchestrator: the scratch-HOME migration, routing including old
         hashes, badge counts.
-  - [ ] Phase 6: pronunciation (Sécurité, NATO hashes, ICAO digits),
+  - [x] Phase 6: pronunciation (Sécurité, NATO hashes, ICAO digits),
         rename-once timeline, squelch scheduler, face generator, settings
         writer (forged, replayed, unlisted file), token sums, German text
         scan.
@@ -990,7 +990,7 @@ Replaced by [003 W4 Resources](003-operator-workbench.md#w4-resources).
         Stream.
   - [x] On fixture data it shows the state icons in the Artifacts Tree and
         runs the delete flow: dry-run dialog, signature, result.
-  - [ ] Phase 6: no page scrollbar on any view, agent and node popups,
+  - [x] Phase 6: no page scrollbar on any view, agent and node popups,
         choice request and signed answer, Firewall settings diff and
         signature, Resources charts, each at 1920, 1366 and 390 px.
   - [x] S5: Gantt with arrows, burndown and burnup, the estimation toggle,
@@ -999,7 +999,7 @@ Replaced by [003 W4 Resources](003-operator-workbench.md#w4-resources).
   - [x] S5.1: radio spot (send, gear, cancel mayday), Day/Night tooltips,
         one-row Tasks toolbar, trend and point tooltips, ETA column, Tasks
         3D and a steady 3D camera, each at 1920, 1366 and 390 px.
-  - [ ] S5.4: the header radio button opens the spot on every tab, every
+  - [x] S5.4: the header radio button opens the spot on every tab, every
         class sends from it, the icon-only Cancel mayday, the speaking
         caption and the stations inside the spot, in Chromium and Firefox at
         1920, 1366 and 390 px.

@@ -27,7 +27,11 @@ rasci.py wsjf [--all]
 rasci.py tools
 rasci.py agents
 rasci.py agents order "<agent>,<agent>,..."
+rasci.py audit --since-boot [--worker <text>]
+reboot_check.py run [--agent <name>] [--tree <dir>]...
 ```
+
+`audit` and `reboot_check.py` list what the last boot cut off: `reboot.md`.
 
 ## Objective and key results
 

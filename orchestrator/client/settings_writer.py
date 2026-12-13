@@ -209,13 +209,14 @@ def digest(data: bytes | None) -> str:
 
 def view_of(path: str) -> dict:
     """Returns:
-        {"path", "exists", "folder", "sha256", "error", "settings"}: folder
-        False when the path's directory is missing, settings only the
-        permissions and sandbox sections; error why the file was unreadable,
+        {"path", "exists", "folder", "sha256", "error", "settings", "ask_hook"}:
+        folder False when the path's directory is missing, settings only the
+        permissions and sandbox sections, ask_hook signing.ask_hook() of the
+        whole file; error why the file was unreadable,
         for anything unforeseen only the exception's class, so one bad path
         never keeps the others or the view from being written.
     """
-    entry = {"path": path, "exists": False, "folder": True, "sha256": "", "error": "", "settings": {}}
+    entry = {"path": path, "exists": False, "folder": True, "sha256": "", "error": "", "settings": {}, "ask_hook": False}
     try:
         return read_view(path, entry)
     except Exception as error:  # noqa: BLE001
@@ -231,7 +232,8 @@ def read_view(path: str, entry: dict) -> dict:
         return {**entry, "error": f"a link or no directory on the path: {error.strerror}"}
     try:
         data, _ = read_settings(parent, Path(path).name, READ_LIMIT)
-        return {**entry, "exists": data is not None, "sha256": digest(data), "settings": signing.settings_view(parsed(data))}
+        settings = parsed(data)
+        return {**entry, "exists": data is not None, "sha256": digest(data), "settings": signing.settings_view(settings), "ask_hook": signing.ask_hook(settings)}
     except (OSError, Unsafe, signing.Refused) as error:
         return {**entry, "error": str(error)[:300]}
     finally:

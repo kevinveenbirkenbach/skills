@@ -1,3 +1,4 @@
+  const SSO_LOGIN = "/api/sso/login";
   let loadTicket = 0;
   let appliedTicket = 0;
   let loadsInFlight = 0;
@@ -10,6 +11,10 @@
     const timer = window.setTimeout(() => abort.abort(), STATE_TIMEOUT);
     try {
       const response = await fetch(`/api/state?${windowQuery()}`, {cache: "no-store", signal: abort.signal});
+      if (response.status === 401) {
+        window.location.assign(SSO_LOGIN);
+        return;
+      }
       if (!response.ok) {
         throw new Error(String(response.status));
       }
@@ -33,6 +38,7 @@
       drawTime();
       drawAgent();
       drawPerson();
+      drawOperatorAvatar();
       drawQueueJobs();
       drawStream(true);
       fieldMarksAll();
@@ -68,9 +74,17 @@
     }
   }
 
+  /**
+   * @returns {void} polls the event stream each follow tick while the live Stream is shown; after an unchanged answer
+   * (304) it skips every other tick, so a quiet stream costs the hub one events build per two ticks and the first change
+   * brings it back to every tick.
+   */
   function follow() {
     if (ui.screen === "stream" && live() && !document.hidden) {
-      fetchEvents();
+      stream.rested = stream.quiet && !stream.rested;
+      if (!stream.rested) {
+        fetchEvents();
+      }
     }
   }
 

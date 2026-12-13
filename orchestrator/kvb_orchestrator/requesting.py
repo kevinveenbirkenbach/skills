@@ -7,14 +7,13 @@ from .errors import Conflict, Missing, ToolError
 from .fields import MCP_WAIT_CAP, bounded, decode, expect, field, seconds
 from .records import iso_epoch
 from .rules import EVERY_AGENT, rule_fields, rule_matches, signed_fields, subject_of
-from .signed import signing
+from .signed import scopes, signing
 
-# Trip-wire: MCP carries no caller identity, so an agent may name itself anew for each request; AGENT_CAP only spreads the queue, TOTAL_CAP is the bound.
 AGENT_CAP = 3
 TOTAL_CAP = 20
 WHY_LIMIT = 1000
 RECENT_DAYS = 7
-MATCH_WINDOW = 50
+MATCH_WINDOW = 200
 COUNT_ID = "0" * 16
 RULE_FIELDS = ("kind", "tool", "pattern", "scope", "expires")
 REQUEST_STATE = ("id", "status", "rule", "reason", "decided")
@@ -171,7 +170,7 @@ class Requesting:
     def request_items(self, base: dict, now: float, claims: list[dict]) -> list[dict]:
         items = []
         for record in self.open_requests(now):
-            rule = {key: record[key] for key in RULE_FIELDS}
+            rule = {**{key: record[key] for key in RULE_FIELDS}, "where": scopes.described(record["scope"]), "agents": EVERY_AGENT}
             fields = {"title": f"Rule: {request_words(record)}", "agent": record["agent"], "to": requester_of(claims, record["agent"])[0], "detail": record["why"], "rule": rule, "dry_run": self.dry_run(record, now), "deniable": True}
             items.append({**base, "kind": "rule", "id": record["id"], "ts": record["created_ts"], **fields})
         return items
@@ -187,8 +186,21 @@ class Requesting:
             raise Conflict({"id": request_id, "status": "held"})
         return record
 
-    def sign_request(self, request_id: str) -> dict:
+    def sign_request(self, request_id: str, body: bytes) -> dict:
+        """Args:
+            request_id: the pending rule request.
+            body: its RULE_FIELDS as the page showed them.
+
+        Returns:
+            The rule offer of the request; ToolError (400) when the shown
+            fields differ from the stored request, so a request changed
+            after the page drew it is never offered for a signature.
+        """
         record = self.pending_request(request_id)
+        payload = decode(body)
+        expect(payload, RULE_FIELDS)
+        if [payload[key] for key in RULE_FIELDS] != [record[key] for key in RULE_FIELDS]:
+            raise ToolError("the rule shown differs from the request: reload the page")
         return {**self.rule_offer(rule_fields(record, EVERY_AGENT, time.time())), "sign": True}
 
     def accept_request(self, request_id: str, body: bytes) -> dict:

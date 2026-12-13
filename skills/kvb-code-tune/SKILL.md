@@ -1,8 +1,8 @@
 ---
 name: kvb-code-tune
 description: >
-  Speed up CI, deploys, builds and hot paths without losing logic or
-  coverage. Trigger on a job over budget or where time goes.
+  Speed up CI, deploys, builds, hot paths without losing logic or coverage.
+  Trigger on over-budget jobs or where time goes.
 ---
 
 One rule outranks every optimization: **nothing that reduces logic, coverage or
@@ -15,7 +15,7 @@ with the questions of `listen.md` next to this file. Keep the answers for the
 session, never ask again, work only inside them; a candidate outside them
 becomes a proposal. Invoked by another skill (kvb-ci-triage, kvb-ci-observe)
 or an autonomous run: no questions; examine the handed-over log with the
-defaults (10 s floor per run, the `kvb-org-swarm` skill's 90/5 bar as merge
+defaults (10 s floor per run, the `kvb-org-parallel` skill's 90/5 bar as merge
 bar, 60 minutes per delegated agent), ask only when an operator-only fact
 blocks.
 

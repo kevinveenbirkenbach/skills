@@ -1,0 +1,116 @@
+from __future__ import annotations
+
+import json
+import statistics
+from pathlib import Path
+
+from kvbq_common import DURATIONS, HISTORIES, LEARNED, ROWS, history
+from kvbq_settings import caps
+from kvbq_signatures import key_of
+
+
+def marks(paths: tuple[Path, ...]) -> tuple[tuple[int, int, int] | None, ...]:
+    found = []
+    for path in paths:
+        try:
+            info = path.stat()
+        except OSError:
+            found.append(None)
+        else:
+            found.append((info.st_ino, info.st_mtime_ns, info.st_size))
+    return tuple(found)
+
+
+def history_rows() -> list[dict]:
+    """Returns:
+        history.read over HISTORIES, read once per process while both files
+        keep their inode, mtime and size, for learned(), durations_of() and
+        cmd_learned() alike.
+    """
+    key = json.dumps(marks(HISTORIES))
+    if key not in ROWS:
+        ROWS.clear()
+        ROWS[key] = history.read(HISTORIES)
+    return ROWS[key]
+
+
+def learned(cfg: dict, now: float) -> tuple[dict[str, dict], dict[str, dict]]:
+    """Returns:
+        history.learn over HISTORIES, computed once per process while both
+        files keep their inode, mtime and size and cfg its learning keys; a
+        row that leaves the window meanwhile counts until the next change.
+    """
+    key = json.dumps([marks(HISTORIES), cfg.get("light_kinds"), cfg.get(history.RAM_CAP), cfg.get("load_limits"), cfg.get(history.WINDOW_KEY)], sort_keys=True)
+    if key not in LEARNED:
+        LEARNED.clear()
+        LEARNED[key] = history.learn(history_rows(), now, cfg)
+    return LEARNED[key]
+
+
+def durations_of(now: float) -> dict:
+    """Returns:
+        history.durations over HISTORIES, computed once per process while
+        both files keep their inode, mtime and size, as learned() does.
+    """
+    key = json.dumps(marks(HISTORIES))
+    if key not in DURATIONS:
+        DURATIONS.clear()
+        DURATIONS[key] = history.durations(history_rows(), now)
+    return DURATIONS[key]
+
+
+def run_spread(found: dict, entry: dict) -> dict[str, int]:
+    """Args:
+        found: durations_of().
+        entry: a queue entry.
+
+    Returns:
+        {p85_s, p95_s}: the 85th and 95th percentile run seconds of an
+        active entry's kind once history.MIN_RUNS of its runs exist, the
+        marks the clock ring fills to and turns amber and red past
+        (requirement 316); {} else.
+    """
+    runs = found.get(history.ETA_KIND, {}).get(entry["kind"], []) if entry["status"] == "active" else []
+    if len(runs) < history.MIN_RUNS:
+        return {}
+    cuts = statistics.quantiles(runs, n=20, method="inclusive")
+    return {"p85_s": round(cuts[16] * 60), "p95_s": round(cuts[18] * 60)}
+
+
+def timing_of(entries: list[dict], order: list[str], found: dict, now: float) -> dict[str, dict]:
+    """Time each entry for the hub's cards (requirement 248, decision 6).
+
+    Args:
+      entries: the queue entries.
+      order: the waiting entry ids in list order.
+      found: durations_of().
+      now: epoch seconds.
+
+    Returns:
+      {entry id: {enqueued, granted (None while waiting), start_eta_s (the
+      seconds until a waiting entry is expected to start, history.eta_by()
+      over the running entries and those listed before it with the ETA
+      step-down; None while running or when one of them has no estimate),
+      run_s (the expected run seconds of history.expected(), or None) and
+      eta_source (its source, or None)}}.
+    """
+    keys = {e["id"]: key_of(e) for e in entries}
+
+    def minutes(key: tuple[str, tuple[str, ...]]) -> float | None:
+        return history.expected(found, *key)[0]
+
+    running = [(keys[e["id"]], e["granted"]) for e in entries if e["status"] == "active"]
+    starts: dict[str, float | None] = {}
+    for at, entry_id in enumerate(order):
+        start = history.eta_by(minutes, running, [keys[i] for i in order[:at]], now)
+        starts[entry_id] = None if start is None else round(start * 60)
+    timed = {}
+    for e in entries:
+        run, source = history.expected(found, *keys[e["id"]])
+        timed[e["id"]] = {"enqueued": e["enqueued"], "granted": e["granted"], "start_eta_s": starts.get(e["id"]),
+                          "run_s": None if run is None else round(run * 60), "eta_source": source}
+    return timed
+
+
+def limits(cfg: dict, kinds: dict[str, dict], entries: list[dict]) -> dict[str, tuple[int, str]]:
+    return history.slot_limits(kinds, caps(cfg), {*cfg["slot_need_gb"], *(e["kind"] for e in entries)})

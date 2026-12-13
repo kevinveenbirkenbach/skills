@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# Args:
+#   $1  the hub job id; only the queue entry shows it (requirement 279).
+# Environment:
+#   KVB_ROW_COMMAND  the signed row command, run as `$KVB_ROW_SHELL -ic`.
+#   KVB_ROW_SHELL    the operator's shell.
+#   KVB_ROW_PATH     the PATH the command runs with.
+#   KVB_ROW_DRAIN    optional, the install's drain flag (drain.py,
+#                    requirement 304): the command starts only once it is
+#                    gone; then KVB_ROW_STAMP, the row's stamp, names this pid.
+set -euo pipefail
+
+command="${KVB_ROW_COMMAND:?}"
+shell="${KVB_ROW_SHELL:?}"
+if [[ -n "${KVB_ROW_DRAIN:-}" ]]; then
+	while [[ -e "${KVB_ROW_DRAIN}" || -L "${KVB_ROW_DRAIN}" ]]; do sleep 1; done
+	printf '{"pid": %d}\n' "$$" >"${KVB_ROW_STAMP:?}"
+fi
+PATH="${KVB_ROW_PATH:?}"
+export PATH
+unset KVB_ROW_COMMAND KVB_ROW_SHELL KVB_ROW_PATH KVB_ROW_DRAIN KVB_ROW_STAMP
+exec "${shell}" -ic "${command}"

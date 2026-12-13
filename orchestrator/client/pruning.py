@@ -1,10 +1,14 @@
 from __future__ import annotations
 
 import datetime
+import importlib.util
 import re
+from collections.abc import Callable
+from pathlib import Path
 
 import signing
 
+UNTRUSTED = "untrusted.py"
 ANNOUNCE = "announce"
 APPLY = "prune"
 WINDOW_MIN = 60
@@ -116,5 +120,37 @@ def announcement(argv: list[str]) -> str:
     )
 
 
-def radio_argv(argv: list[str]) -> list[str]:
-    return ["send", "security", announcement(argv), "--session", SENDER]
+def radio_argv(text: str) -> list[str]:
+    return ["send", "security", text, "--session", SENDER]
+
+
+def announce(argv: list[str], radio: Path, run: Callable[[list[str], Callable[[dict], object]], int], report: Callable[[dict], object]) -> int:
+    """Args:
+        argv: an announce argv prune_argv() accepted.
+        radio: the radio.py the runner runs; the parts() of the UNTRUSTED
+            beside it split the announcement within the radio's limit.
+        run: runs one radio.py argv with a report callback and returns its
+            exit code.
+        report: the job's report: every run's progress reaches it, then one
+            final, the first failed run's or else the last run's, or a
+            refusal when UNTRUSTED does not load.
+
+    Returns:
+        The exit code of that final, 2 for the refusal.
+    """
+    try:
+        spec = importlib.util.spec_from_file_location("pruning_radio_untrusted", radio.with_name(UNTRUSTED))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        texts = module.parts(announcement(argv))
+    except Exception as error:  # noqa: BLE001 # nocheck: clean.tool-pragma -- ruff's default set holds BLE001; any load error of the radio's untrusted.py refuses the announcement
+        report({"output": f"refused: the radio's {UNTRUSTED} does not load ({type(error).__name__}): nothing is announced", "code": None, "refused": True})
+        return 2
+    finals: list[dict] = []
+    code = 0
+    for text in texts:
+        code = run(radio_argv(text), lambda status: finals.append(status) if status["code"] is not None or status["refused"] else report(status))
+        if code != 0:
+            break
+    report(finals[-1])
+    return code

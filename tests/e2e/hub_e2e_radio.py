@@ -6,7 +6,7 @@ import http.server
 from hub_e2e_kit import FITS, HELPERS, OVERLAP, SPEAKING
 
 CALL = """(async () => {@HELPERS@
-  document.querySelector('#main [aria-label="Categories"] button[aria-label="Radio"]').click();
+  document.getElementById("sub-stream-funk").click();
   const someone = await until(() => document.querySelector('#main button.linkish[title^="Open "]'), 8000);
   someone.click();
   await sleep(500);
@@ -51,12 +51,30 @@ MEDIA = """
     return {first, second, playing: Boolean(first && second && !second.paused && second.time - first.time > 0.5)};
   };
 """
+SPOT_OPEN = """
+  if (location.hash !== "#radio") {
+    location.hash = "#radio";
+  }
+  const spot = await until(() => document.querySelector("#main .radio-page"), 8000);
+  await sleep(300);
+"""
+DEVICE_OPEN = """
+  if (location.hash !== "#radio") {
+    location.hash = "#radio";
+  }
+  const deviceMenu = await until(() => document.querySelector("#page-tools details.radio-device-menu"), 8000);
+  if (deviceMenu && !deviceMenu.open) {
+    deviceMenu.querySelector("summary").click();
+    await sleep(300);
+  }
+  const spot = deviceMenu ? deviceMenu.querySelector(".radio-device-box") : null;
+"""
 ADD_STATION = """(async () => {@HELPERS@
   const clock = (date) => `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
-  location.hash = "#stream/radio";
-  const fold = await until(() => document.querySelector("#radio-spot details.radio-station"), 8000);
+@DEVICE_OPEN@
+  const fold = await until(() => spot.querySelector("details.radio-station"), 8000);
   fold.open = true;
-  const edit = await until(() => all("#radio-spot button").find((button) => text(button) === "Edit stations" && button.getClientRects().length), 8000);
+  const edit = await until(() => all("button", spot).find((button) => text(button) === "Edit stations" && button.getClientRects().length), 8000);
   edit.click();
   const form = await until(() => document.querySelector('.sheet-box form[aria-label="Stations"]'), 8000);
   all("button", form).find((button) => text(button) === "+ Station").click();
@@ -77,7 +95,7 @@ ADD_STATION = """(async () => {@HELPERS@
   all("button", form).find((button) => button.type === "submit").click();
   await until(() => all("#toasts .toast").map(text).find((toast) => toast.startsWith("New station")), 8000);
   return {toasts: all("#toasts .toast").map(text)};
-})()""".replace("@HELPERS@", HELPERS)
+})()""".replace("@HELPERS@", HELPERS).replace("@DEVICE_OPEN@", DEVICE_OPEN)
 STATION_NAME = "E2E tone with a very long station name that fits on no single line"
 DLF_PATH = "/dlf/01/high/aac/stream.aac?aggregator=web"
 DLF_NODE = "/ard/dlf/01/aac/192/stream.aac?aggregator=web"
@@ -85,11 +103,10 @@ RADIO_STATE = """(async () => {@HELPERS@@MEDIA@
   await until(() => log().some((entry) => entry.play), 8000);
   return {log: log(), media: await advancing(), toasts: all("#toasts .toast").map(text)};
 })()""".replace("@HELPERS@", HELPERS).replace("@MEDIA@", MEDIA)
-RADIO_VIEW = """(async () => {@HELPERS@@MEDIA@
-  location.hash = "#stream/radio";
-  const fold = await until(() => document.querySelector("#radio-spot details.radio-station"), 8000);
+RADIO_VIEW = """(async () => {@HELPERS@@MEDIA@@DEVICE_OPEN@
+  const fold = await until(() => spot.querySelector("details.radio-station"), 8000);
   fold.open = true;
-  const row = await until(() => all('#radio-spot [data-station="0"]').find((item) => item.getClientRects().length), 8000);
+  const row = await until(() => all('[data-station="0"]', spot).find((item) => item.getClientRects().length), 8000);
   if (!row) {
     const initial = JSON.parse(document.getElementById("state").textContent);
     return {error: "no station row", log: log(), wrapped: !String(HTMLMediaElement.prototype.play).includes("[native code]"), streams: initial.settings.streams, media: initial.media, now: new Date().toString()};
@@ -105,9 +122,9 @@ RADIO_VIEW = """(async () => {@HELPERS@@MEDIA@
     log: log(),
     toasts: all("#toasts .toast").map(text),
   };
-})()""".replace("@HELPERS@", HELPERS).replace("@MEDIA@", MEDIA)
+})()""".replace("@HELPERS@", HELPERS).replace("@MEDIA@", MEDIA).replace("@DEVICE_OPEN@", DEVICE_OPEN)
 RADIO_CLICK = """(async () => {@HELPERS@@MEDIA@
-  const row = document.querySelector('#radio-spot [data-station="0"]');
+  const row = document.querySelector('.radio-device-box [data-station="0"]');
   if (!row) {
     return {error: "no station row", log: log(), media: await advancing()};
   }
@@ -118,11 +135,11 @@ RADIO_CLICK = """(async () => {@HELPERS@@MEDIA@
   }
   await until(() => sample() && !sample().paused, 6000);
   const media = await advancing();
-  const now = document.querySelector('#radio-spot [data-station="0"]');
+  const now = document.querySelector('.radio-device-box [data-station="0"]');
   return {clicked, state: now.dataset.state, note: text(now.querySelector(".station-note")), media, log: log()};
 })()""".replace("@HELPERS@", HELPERS).replace("@MEDIA@", MEDIA)
 RADIO_STOP = """(async () => {@HELPERS@@MEDIA@
-  const row = () => document.querySelector('#radio-spot [data-station="0"]');
+  const row = () => document.querySelector('.radio-device-box [data-station="0"]');
   const stop = row() ? row().querySelector('button[data-action="stop"]') : null;
   if (!stop) {
     return {error: "no Stop button on the playing station", state: row() ? row().dataset.state : null, media: sample(), log: log()};
@@ -155,19 +172,12 @@ SPEAK_GRAPH = """(async () => {@HELPERS@@SPEAKING@
 })()""".replace("@HELPERS@", HELPERS).replace("@SPEAKING@", SPEAKING)
 SPEAK_END = """(async () => {@HELPERS@@SPEAKING@
   const ended = Boolean(await until(() => !document.querySelector("#main svg .node") || !document.querySelector("#main svg .node.speaking"), 20000));
-  location.hash = "#stream/radio";
-  await until(() => document.querySelector("#radio-spot:not([hidden]) .radio-caption"), 6000);
+  location.hash = "#radio";
+  await until(() => document.querySelector(".radio-device-box .radio-caption"), 6000);
+  const quiet = Boolean(await until(() => !caption() && !all(".avatar.speaking").length, 30000));
   await sleep(300);
-  return {ended, caption: Boolean(caption()), faces: all(".avatar.speaking").length};
+  return {ended, caption: Boolean(caption()), faces: all(".avatar.speaking").length, ...(quiet ? {} : {line: caption() ? text(caption().querySelector(".caption-line")) : null, tts: performance.getEntriesByName(location.origin + "/api/tts").length})};
 })()""".replace("@HELPERS@", HELPERS).replace("@SPEAKING@", SPEAKING)
-SPOT_OPEN = """
-  const spotToggle = document.getElementById("radio-open");
-  if (spotToggle && spotToggle.getAttribute("aria-expanded") !== "true") {
-    spotToggle.click();
-    await sleep(300);
-  }
-  const spot = document.getElementById("radio-spot");
-"""
 PTT_KIT = """
   const form = spot ? spot.querySelector("form.composer") : null;
   const ptt = form ? form.querySelector('button[type="submit"].ptt') : null;
@@ -262,8 +272,8 @@ CLEAR_MAYDAY = """(async () => {@HELPERS@
     }
     return send(path, init);
   };
-  await until(() => document.querySelector('#main [role="toolbar"]'), 8000);
-  const toolbar = all('#main [role="toolbar"] button, #main [role="toolbar"] summary').map(name);@SPOT_OPEN@
+  await until(() => document.querySelector('#main [role="toolbar"], #page-tools [role="toolbar"]'), 8000);
+  const toolbar = all('#main [role="toolbar"] button, #main [role="toolbar"] summary, #page-tools [role="toolbar"] button, #page-tools [role="toolbar"] summary').map(name);@SPOT_OPEN@
   const button = await until(() => spot && all("form.composer .mayday-toggle", spot).find((node) => name(node) === "Cancel mayday" && node.getAttribute("aria-pressed") === "true"), 8000);
   if (!button) {
     return {error: "no pressed Cancel mayday toggle next to PTT", toolbar};
@@ -293,24 +303,24 @@ SPOT_SEND = """(async () => {@HELPERS@
     questions.push(question);
     return true;
   };
-  await until(() => document.querySelector('#main [role="toolbar"]'), 8000);
-  const toggle = document.getElementById("radio-open");
+  await until(() => document.querySelector('#page-tools [role="toolbar"]'), 8000);
+  const tab = document.getElementById("tab-radio");
   const main = document.getElementById("main");
-  const spot = document.getElementById("radio-spot");
-  const closed = [spot.hidden, toggle.getAttribute("aria-expanded")];
-  toggle.click();
+  const closed = [Boolean(main.querySelector(".radio-page")), tab.getAttribute("aria-current")];
+  tab.click();
+  const spot = await until(() => main.querySelector(".radio-page"), 8000);
   await sleep(400);
   const form = spot.querySelector("form.composer");
   const [channel, recipient] = all("select", form);
   const field = form.querySelector("textarea");
   const found = {
     closed,
-    open: [spot.hidden, toggle.getAttribute("aria-expanded"), document.activeElement === field],
-    inline: [getComputedStyle(spot).position, spot.getBoundingClientRect().bottom <= main.getBoundingClientRect().top, spot.parentElement.nextElementSibling === main],
-    toolbar: all('#main [role="toolbar"] > *').map((node) => name(node.tagName === "DETAILS" ? node.querySelector("summary") : node)),
+    open: [Boolean(spot), tab.getAttribute("aria-current"), location.hash],
+    inline: [getComputedStyle(spot).position, main.contains(spot), spot.firstElementChild.getBoundingClientRect().width >= spot.getBoundingClientRect().width - 2],
+    toolbar: all('#page-tools [role="toolbar"] > *').map((node) => name(node.tagName === "DETAILS" ? node.querySelector("summary") : node)),
     channels: all("option", channel).map((option) => option.value),
     record: all("button", form).filter((button) => button.hasAttribute("aria-pressed") && !button.matches(".mic, .mayday-toggle")).map(text),
-    heads: all(".spot-head button", spot).length,
+    heads: all("h1, h2, .box-title", main).filter((node) => text(node) === "Radio").length,
     send: all(".ptt-split :is(button, summary)", form).filter((node) => !node.closest(".menu-box")).map((node) => [name(node), node.title]),
     mayday: [text(form.querySelector(".mayday-toggle")), form.querySelector(".mayday-toggle").getAttribute("aria-pressed"), form.querySelector(".mayday-toggle").previousElementSibling.matches(".ptt-split")],
     @FITS@,
@@ -338,25 +348,16 @@ SPOT_SEND = """(async () => {@HELPERS@
   return found;
 })()""".replace("@HELPERS@", HELPERS).replace("@FITS@", FITS)
 RADIO_JUMP = """(async () => {@HELPERS@
-  const spot = await until(() => location.hash === "#stream" && document.querySelector("#radio-spot:not([hidden])"), 8000);
-  if (!spot) {
+  const page = await until(() => location.hash === "#radio" && document.querySelector("#main .radio-page"), 8000);
+  if (!page) {
     return {error: text(document.getElementById("main"))};
   }
   await sleep(200);
-  const focused = document.activeElement === spot.querySelector("textarea");
-  const tabs = [];
-  for (const hash of ["#home", "#stream/inbox", "#agents/orbit", "#artifacts/tree", "#tasks/list", "#resources"]) {
-    location.hash = hash;
-    await sleep(500);
-    const main = document.getElementById("main");
-    tabs.push([hash, !spot.hidden, spot.getBoundingClientRect().bottom <= main.getBoundingClientRect().top]);
-  }
-  const toggle = document.getElementById("radio-open");
-  toggle.click();
-  await sleep(200);
   return {
-    hash: "#stream", focused, tabs, closed: [spot.hidden, toggle.getAttribute("aria-expanded")],
-    header: all("header.top button[id]").map((button) => [button.id, name(button), text(button)]), radioTab: Boolean(document.getElementById("tab-radio")),
+    hash: location.hash, tab: document.getElementById("tab-radio").getAttribute("aria-current"),
+    cards: [...page.children].map((node) => node.getAttribute("aria-label")),
+    header: all("#frame-actions button[id]").map((button) => [button.id, name(button), text(button)]), radioTab: Boolean(document.getElementById("tab-radio")),
+    spot: Boolean(document.getElementById("radio-spot")),
   };
 })()""".replace("@HELPERS@", HELPERS)
 CANCELED = """() => {
@@ -369,8 +370,8 @@ CANCELED = """() => {
   }
 }"""
 JUMPED = {
-    "hash": "#stream", "focused": True, "tabs": [[tab, True, True] for tab in ("#home", "#stream/inbox", "#agents/orbit", "#artifacts/tree", "#tasks/list", "#resources")], "closed": [True, "false"],
-    "header": [["account-chip", "", ""], ["grant-select", "Select", "Select"], ["radio-open", "Radio", ""], ["bubbles-toggle", "Speech bubbles", ""], ["palette-open", "Commands", ""], ["settings-open", "Settings", ""]], "radioTab": False,
+    "hash": "#radio", "tab": "page", "cards": ["Speak", "Radio log"],
+    "header": [["grant-select", "Select", "Select"], ["bubbles-toggle", "Speech bubbles", ""], ["master-open", "Master cleanup", ""], ["palette-open", "Commands", ""], ["settings-open", "Settings", ""]], "radioTab": True, "spot": False,
 }
 BELLS = """
   const bell = (label) => spot.querySelector(`.radio-face button[aria-label="${label} tone"]`);
@@ -381,8 +382,7 @@ BELLS = """
     }
   };
 """
-BELL_SAVE = """(async () => {@HELPERS@@CLASHES@@BELLS@
-  const spot = document.getElementById("radio-spot");
+BELL_SAVE = """(async () => {@HELPERS@@CLASHES@@DEVICE_OPEN@@BELLS@
   const face = spot.querySelector(".radio-face");
   const found = {
     tones: all(".radio-knobs .knob-label", face).map(text),
@@ -404,8 +404,8 @@ BELL_SAVE = """(async () => {@HELPERS@@CLASHES@@BELLS@
   found.general = {sections: all("section > h3", sheet).map(text), radio: all('[aria-label="Squelch"], [aria-label="Classes"], [aria-label="Speakers"], [aria-label="Mode"], .sound-row, .stream-row', sheet).length};
   document.querySelector(".sheet-head button").click();
   return found;
-})()""".replace("@HELPERS@", HELPERS).replace("@CLASHES@", OVERLAP).replace("@BELLS@", BELLS).replace("@FITS@", FITS)
-BELL_READ = """(async () => {@HELPERS@@SPOT_OPEN@@BELLS@
+})()""".replace("@HELPERS@", HELPERS).replace("@CLASHES@", OVERLAP).replace("@DEVICE_OPEN@", DEVICE_OPEN).replace("@BELLS@", BELLS).replace("@FITS@", FITS)
+BELL_READ = """(async () => {@HELPERS@@DEVICE_OPEN@@BELLS@
   const face = spot ? spot.querySelector(".radio-face") : null;
   if (!face) {
     return {error: text(document.getElementById("main"))};
@@ -416,7 +416,7 @@ BELL_READ = """(async () => {@HELPERS@@SPOT_OPEN@@BELLS@
     post: bell("Post and calls to you").dataset.bell,
     @FITS@,
   };
-})()""".replace("@HELPERS@", HELPERS).replace("@SPOT_OPEN@", SPOT_OPEN).replace("@BELLS@", BELLS).replace("@FITS@", FITS)
+})()""".replace("@HELPERS@", HELPERS).replace("@DEVICE_OPEN@", DEVICE_OPEN).replace("@BELLS@", BELLS).replace("@FITS@", FITS)
 
 
 class Station(http.server.BaseHTTPRequestHandler):

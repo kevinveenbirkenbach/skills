@@ -1,5 +1,5 @@
   const RESOURCE = {left: 46, right: 10, wide: 50, top: 6, bottom: 6, axis: 18, poll: 5000, stale: 60, tones: 6, glyph: 6.5, shown: 100, lane: 13};
-  const RESOURCE_PANELS = [["hardware", "bi-cpu", "Hardware: disks, CPU, RAM, swap, GPU and VRAM"], ["tokens", "bi-coin", "Tokens per agent"], ["combined", "bi-layers", "Hardware, tokens and burnup"]];
+  const RESOURCE_PANELS = [["hardware", "bi-cpu", "Hardware: disks, CPU, RAM, swap, GPU, VRAM, CPU temperature, clock and throughput"], ["tokens", "bi-coin", "Tokens per agent"], ["combined", "bi-layers", "Hardware, tokens and burnup"]];
   const HARDWARE_TONES = {shades: 3, host: {CPU: "res-cpu", RAM: "res-ram", Swap: "res-swap"}, metric: {CPU: "cpu", RAM: "ram", Swap: "swap"}};
   const RESOURCE_ZONES = {idle: "Idle: below 30 %", saturated: "Saturated: above 90 %"};
   const RESOURCE_MARKS = {
@@ -16,7 +16,7 @@
     ["legend", "Legend", "the series chips above each chart; a chip still switches its series on and off"],
     ["queue", "Queue markers", "the spans of a queue head blocked for 10 minutes and of suspect hung jobs"],
     ["waits", "Wait bands", "the spans where jobs waited while CPU and RAM stayed under 50 %"],
-    ["limits", "Limit lines", "lower, upper, STOP, MAYDAY and the live target of the picked metric"],
+    ["limits", "Limit lines", "lower, upper, STOP, MAYDAY and the live target of the metric Controls › Rules › Limits picks, read-only"],
   ];
   const RESOURCE_SHOW_KEY = "kvb-orchestrator.resources-view";
   const RESOURCE_SHOW_MARKS = {wait: "waits", blocked: "queue", hung: "queue"};
@@ -45,6 +45,16 @@
     if (!on && Resources.shownPanel(RESOURCE_ORDER, before.panels, before.current) === kind) {
       ViewStore.set("resources.current", Resources.shownPanel(RESOURCE_ORDER, change(before.panels), kind));
     }
+  }
+
+  /**
+   * @param {string} kind a RESOURCE_PICKS kind a Home tile opens: switched on and made the panel the view shows.
+   */
+  function showResource(kind) {
+    if (!ViewStore.get("resources").panels.includes(kind)) {
+      pickPanel(kind, true);
+    }
+    ViewStore.set("resources.current", kind);
   }
 
   function resourceStep(delta) {
@@ -124,7 +134,7 @@
       return {kind, box, row: h("label", {class: "menu-item res-pick"}, box, h("span", {}, label))};
     });
     const menu = h("details", {class: "menu res-panels-menu"}, h("summary", {...named("Panels", "Panels: choose which panels Resources shows; the last one stays on")}, icon("bi-grid"), h("span", {}, "Panels"), caret()),
-      h("div", {class: "menu-box end", role: "group", "aria-label": "Panels"}, boxes.map((entry) => entry.row)));
+      h("div", {class: "menu-box end", role: "group", "aria-label": "Panels", "data-view-choice": ""}, boxes.map((entry) => entry.row)));
     return {menu, boxes};
   }
 
@@ -142,11 +152,14 @@
       return {key, box, row: h("label", {class: "menu-item res-pick", title: `${label}: ${hint}`}, box, h("span", {}, label))};
     });
     const menu = h("details", {class: "menu res-view-menu"}, h("summary", {...named("View", "View: show or hide the legend, the queue markers, the wait bands and the limit lines; this browser keeps the choice")}, icon("bi-eye"), h("span", {}, "View"), caret()),
-      h("div", {class: "menu-box end", role: "group", "aria-label": "View"}, boxes.map((entry) => entry.row)));
+      h("div", {class: "menu-box end", role: "group", "aria-label": "View", "data-view-choice": ""}, boxes.map((entry) => entry.row)));
     return {menu, boxes};
   }
 
   function resourcesScreen() {
+    if ((ui.views || {}).resources === "machine") {
+      return machineScreen();
+    }
     const count = h("span", {class: "count", title: "Samples", "aria-label": "Samples"}, "0");
     const switches = {
       tokens: resourceSwitch("tokens", (mode) => (mode === "accumulated" ? "interval" : "accumulated"), "bi-graph-up-arrow", "Accumulated", "Accumulated: per-agent running sums of the tokens instead of the tokens per hour"),
@@ -155,12 +168,11 @@
     const switcher = resourceSwitcher();
     resourceView.show = resourceShowOf(stored(RESOURCE_SHOW_KEY, null));
     const shows = resourceShowMenu();
-    const limits = limitBar();
     const panels = RESOURCE_PANELS.map(([kind, name, label]) => {
       const legend = h("div", {class: "res-legend"});
-      const plot = h("div", {class: "res-plot", ...(kind === "hardware" ? {"data-limits-menu": ""} : {})});
+      const plot = h("div", {class: "res-plot"});
       const panel = h("section", {class: `card res-panel res-${kind}`, "data-panel": `resources-${kind}`, "aria-label": label, hidden: kind === "combined"},
-        h("div", {class: "res-head", "data-legend-slot": ""}, h("span", {class: "res-title", title: label, "aria-label": label}, icon(name)), legend), kind === "hardware" ? limits.row : null, plot);
+        h("div", {class: "res-head", "data-legend-slot": ""}, h("span", {class: "res-title", title: label, "aria-label": label}, icon(name)), legend), plot);
       return {kind, label, legend, plot, panel};
     });
     const accounts = accountsPanel();
@@ -178,9 +190,10 @@
       fetchAccounts();
     }, 0);
     const reload = h("button", {type: "button", class: "btn small soft icon-only", ...named("Reload", Shortcuts.hint("resources-reload", "Reload: read the sampler files, the accounts and the usage again")), on: {click: reloadResources}}, icon("bi-arrow-clockwise"));
+    const metric = metricCard();
     return h("div", {class: "graph resources"},
-      boxHead("Resources", "", h("div", {class: "toolbar"}, reload, switches.tokens, switcher.root, picks.menu, shows.menu, limits.menu, count)),
-      h("div", {class: "res-panels"}, panels.map((entry) => entry.panel), accounts.panel, usage.panel, github.panel));
+      PageBar.tools("resources", boxHead("Resources", "", h("div", {class: "toolbar"}, reload, metric.button, switches.tokens, switcher.root, picks.menu, shows.menu, count))),
+      h("div", {class: "res-panels"}, metric.card, panels.map((entry) => entry.panel), accounts.panel, usage.panel, github.panel));
   }
 
   function pollResources() {
@@ -307,7 +320,7 @@
    * the id alone for a job without a title.
    */
   function resourceHeadline(row) {
-    return row.title ? [h("strong", {class: "queue-headline"}, revealed(row.title)), h("code", {class: "job-cmd"}, revealed(row.command || row.id))] : [h("code", {}, revealed(row.id))];
+    return row.title ? [h("strong", {class: "queue-headline"}, revealed(row.title)), commandChip(row.command || row.id, "job-cmd")] : [h("code", {}, revealed(row.id))];
   }
 
   /**
@@ -377,11 +390,13 @@
   /**
    * @param samples - sampler rows.
    * @returns the hardware lines, each with its tone: the disks in shades of one hue, CPU, RAM and swap each in its own
-   * hue, every GPU in shades of a further hue and its VRAM in yet another, so that no two kinds share a colour.
+   * hue, every GPU in shades of a further hue and its VRAM in yet another, so that no two kinds share a colour; then
+   * the clock, temperature and throughput lines of the Machine gauges (Resources.machine()), each a series of its own.
    */
   function hardwareSeries(samples) {
     const shades = {disk: new Map(), util: new Map(), vram: new Map()};
-    return Resources.hardware(samples).map((line) => {
+    const machine = Resources.machine(samples).map((line) => ({...line, id: ViewStore.id(line.kind, line.key)}));
+    return [...Resources.hardware(samples).map((line) => {
       const shade = shades[line.kind];
       if (shade && !shade.has(line.name)) {
         shade.set(line.name, shade.size % HARDWARE_TONES.shades);
@@ -390,7 +405,7 @@
       const last = [...line.points].reverse().find(([, value]) => value !== null);
       const metric = line.kind === "disk" ? "disk" : line.kind === "host" ? HARDWARE_TONES.metric[line.name] : null;
       return {...line, id: ViewStore.id(line.kind, line.name), label: `${resourceLabel(line)} ${dash(last === undefined ? null : last[1])} %`, tone: `${tone} k-${line.kind}`, ...(metric ? {meaning: Limits.measures(metric)} : {})};
-    });
+    }), ...machine];
   }
 
   function agentSeries(tokens) {
@@ -524,7 +539,7 @@
   function drawResources() {
     const dom = resourceView.dom;
     const data = resourceView.data;
-    if (!dom || !dom.count.isConnected || limitView.drag) {
+    if (!dom || !dom.count.isConnected) {
       return;
     }
     const view = ViewStore.get("resources");
@@ -551,13 +566,12 @@
     drawUsage();
     dom.github.panel.hidden = !shown("github");
     drawGithubPanel();
-    drawLimitBar();
+    drawMetricCard();
     if (data === null) {
       return;
     }
     const active = document.activeElement;
     const focused = active && typeof active.getAttribute === "function" ? active.getAttribute("data-chip") : null;
-    const line = active && typeof active.getAttribute === "function" ? active.getAttribute("data-line") : null;
     const span = {from: data.since, to: Math.max(data.until, data.since + 60)};
     const parts = resourceParts(data, view, span);
     parts.marks = parts.marks.filter((mark) => !Object.hasOwn(RESOURCE_SHOW_MARKS, mark.kind) || resourceView.show[RESOURCE_SHOW_MARKS[mark.kind]]);
@@ -579,10 +593,6 @@
       const chip = focused === null ? null : [...entry.legend.querySelectorAll("[data-chip]")].find((node) => node.getAttribute("data-chip") === focused);
       if (chip) {
         chip.focus();
-      }
-      const limit = line === null || entry.kind !== "hardware" ? null : entry.plot.querySelector(`g.res-limit[data-line="${line}"]`);
-      if (limit) {
-        limit.focus();
       }
     }
   }

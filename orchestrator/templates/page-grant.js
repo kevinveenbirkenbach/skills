@@ -12,10 +12,10 @@
   const grantMode = () => (typeof ViewStore === "object" && ViewStore ? ViewStore.get("approval.mode") : "direct");
   const chosenLabel = (item) => (ui.selected.has(keyOf(item)) ? choices.get(keyOf(item)) : undefined);
   const solo = (item) => !item.held && (item.kind === "rule" || (item.kind === "review" && item.gate !== "pass"));
-  const batchable = (item) => selectable(item) || (!item.held && chosenLabel(item) !== undefined);
+  const batchable = (item) => !item.waiver && (selectable(item) || (!item.held && chosenLabel(item) !== undefined));
   const collectable = (item) => batchable(item) || solo(item);
   const collecting = (item) => grantMode() === GRANT_SELECT && collectable(item);
-  const picking = (item) => grantMode() === GRANT_SELECT && !item.held;
+  const picking = (item) => grantMode() === GRANT_SELECT && !item.held && !item.waiver;
 
   /**
    * @param {Object} item a batchable inbox item.

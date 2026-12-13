@@ -63,14 +63,30 @@ def managed_parts() -> list[Path]:
     return [folder / name for name in names if name.endswith(".json")]
 
 
+def masked(file: Path) -> bool:
+    """Returns:
+        Whether file is the null device the bubblewrap sandbox binds over a
+        write-denied settings path that does not exist on the host, so no
+        sandboxed agent can create it.
+    """
+    try:
+        info, null = os.stat(file), os.stat(os.devnull)
+    except OSError:
+        return False
+    return stat.S_ISCHR(info.st_mode) and info.st_rdev == null.st_rdev
+
+
 def settings_text(file: Path) -> str | None:
     """Returns:
-        The text of a settings file, None when it does not exist.
+        The text of a settings file, None when it does not exist or is the
+        sandbox's null-device mask of a missing one (masked()).
 
     Raises:
         Unreadable: when it is no regular file of at most SETTINGS_LIMIT bytes.
         OSError, ValueError: when it cannot be opened or is no UTF-8.
     """
+    if masked(file):
+        return None
     try:
         fd = os.open(file, os.O_RDONLY | os.O_NONBLOCK)
     except FileNotFoundError:

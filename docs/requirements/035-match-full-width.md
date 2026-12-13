@@ -44,15 +44,16 @@ flowchart TD
 
 ### Toggle
 
-- [ ] After a click on ⤢ the card's width equals the Match area's inner
+- [x] After a click on ⤢ the card's width equals the Match area's inner
       width (within 2 px); after a click on ⤡ it is at most 960 px.
-- [ ] After a reload the chosen width is kept.
-- [ ] → ← ↑ and swiping work unchanged at both widths.
-- [ ] At 390 px viewport width the button is absent.
+- [x] After a reload the chosen width is kept.
+- [x] The deck keys (D, A and Q since requirement 106 moved them off
+      → ← ↑) and swiping work unchanged at both widths.
+- [x] At 390 px viewport width the button is absent.
 
 ### Tests
 
-- [ ] Unit: n/a: layout and a stored flag.
-- [ ] Integration: n/a: no server change.
-- [ ] E2E: toggle, reload and keys at 1920 and 1366, button absence at 390;
+- [x] Unit: n/a: layout and a stored flag.
+- [x] Integration: n/a: no server change.
+- [x] E2E: toggle, reload and keys at 1920 and 1366, button absence at 390;
       screenshots.

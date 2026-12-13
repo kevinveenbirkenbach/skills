@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -15,10 +16,10 @@ import hub_e2e_kit as base
 import test_workbench_w4_e2e as w4
 from kvb_orchestrator import skill_scripts
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/speak-card-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "speak-card-shots")))
 HINTS = ("Post arrives at the end of the turn.", "Your passkey signs every message.")
 CARD = """
-  const card = () => document.querySelector("#radio-spot .radio-speak");
+  const card = () => document.querySelector("#main .radio-page .radio-speak");
   const form = () => card().querySelector("form.composer");
   const toggle = () => form().querySelector(".mayday-toggle");
   const answer = async (yes) => {
@@ -103,7 +104,7 @@ class TestSpeakCard(base.OrchestratorE2ECase):
         self.local = f"http://localhost:{self.port}/"
 
     def steps(self, template: str, name: str) -> list[dict]:
-        return [{"width": width, "height": height, "url": f"{self.local}?{width}-{name}#stream/radio", "wait": 1200, "probe": probe(template, width=str(width)), "shot": self.shot(f"{width}-speak-{name}")} for width, height in base.WIDTHS]
+        return [{"width": width, "height": height, "url": f"{self.local}?{width}-{name}#radio", "wait": 1200, "probe": probe(template, width=str(width)), "shot": self.shot(f"{width}-speak-{name}")} for width, height in base.WIDTHS]
 
     def test_chromium_raises_and_cancels_a_mayday_from_the_toggle_beside_ptt(self):
         raised = self.drive(self.steps(RAISE, "raise"), self.authenticator(), init=w4.GUARD)

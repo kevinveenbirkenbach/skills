@@ -59,4 +59,4 @@ flowchart TD
 - Integration:
   - [x] Stubbed gh and OpenProject API receive the mapped status.
 - E2E:
-  - [ ] Drag a PR and a work package at 1920; drop refusal shown.
+  - [x] Drag a PR and a work package at 1920; drop refusal shown.

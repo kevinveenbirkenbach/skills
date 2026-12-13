@@ -37,7 +37,7 @@ flowchart TD
 - [x] `grep -rn "Agent Orchestrator"` over the repository finds only
       changelog or history entries.
 - [x] The page title, heading and passkey display name read "Orchestrator".
-- [ ] Service names, the container, the package and storage keys are
+- [x] Service names, the container, the package and storage keys are
       unchanged.
 
 ### Tests
@@ -48,4 +48,4 @@ flowchart TD
 - Integration:
   - n/a: no behaviour change.
 - E2E:
-  - [ ] The page title and heading read "Orchestrator".
+  - [x] The page title and heading read "Orchestrator".

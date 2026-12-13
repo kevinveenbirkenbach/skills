@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import json
 import re
+import secrets
 from pathlib import Path
 
 from .errors import Missing, ToolError
 from .records import read_json, write_atomic
-from .signed import limits
+from .signed import limits, signing
 
 DIFF_LIMIT = limits.DIFF_LIMIT
 DIFF_BODY_LIMIT = limits.DIFF_BODY_LIMIT
@@ -17,12 +18,18 @@ PATH_LIMIT = limits.PATH_LIMIT
 STATUSES = ("A", "M", "D", "R", "B")
 DIFF_KEYS = ("path", "status", "mode", "additions", "deletions", "patch", "note")
 HIDDEN = (limits.WITHHELD, limits.MASKED)
-NOTES = ("", *HIDDEN)
+NOTES = ("", *HIDDEN, *limits.UNSHOWN, limits.GITLINK_NOTE)
 MODE = re.compile(r"[0-7]{6}(?: => [0-7]{6})?")
+OBJECT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
+BRANCH_LIMIT = 200
+BRANCH = re.compile(rf"[A-Za-z0-9._/+-]{{1,{BRANCH_LIMIT}}}")
 DIFF_SUFFIX = {"review": ".review-diff.json", "ask": ".ask-diff.json"}
 SEALED_SUFFIX = {"review": ".review-sealed.json", "ask": ".ask-sealed.json"}
-FILES_SUFFIX = {"review": ".review-files.json", "ask": ".ask-files.json"}
-DROPPED_SUFFIXES = {kind_name: (SEALED_SUFFIX[kind_name], FILES_SUFFIX[kind_name]) for kind_name in SEALED_SUFFIX}
+FILES_SUFFIX = {"review": ".review-files.json", "ask": ".ask-files.json", "decision": ".decision-files.json"}
+DROPPED_SUFFIXES = {**{kind_name: (SEALED_SUFFIX[kind_name], FILES_SUFFIX[kind_name]) for kind_name in SEALED_SUFFIX}, "decision": (FILES_SUFFIX["decision"],)}
+DOCUMENT_CAP = 12
+DOCUMENT_SUFFIX = ".md"
+SALT_BYTES = 32
 
 
 def counted(value: object) -> bool:
@@ -39,20 +46,27 @@ def diff_entry(entry: object) -> dict:
         raise ToolError("mode must be a git file mode, or old => new for a changed one")
     if not counted(entry["additions"]) or not counted(entry["deletions"]) or not isinstance(patch, str) or (entry["status"] == "B" and patch):
         raise ToolError("additions and deletions must be counts, patch text, empty for a binary file")
-    if entry["note"] not in NOTES or (entry["note"] == limits.WITHHELD and patch):
-        raise ToolError(f"note must be empty, {limits.MASKED!r} or {limits.WITHHELD!r}, the latter with an empty patch")
+    note = entry["note"]
+    if entry["status"] == "B" and (mode != limits.OPAQUE_MODE or limits.extension(path) not in limits.OPAQUE):
+        raise ToolError(f"only a file of mode {limits.OPAQUE_MODE} named as one of {', '.join(limits.OPAQUE)} may ship as binary")
+    binary = entry["status"] == "B" and isinstance(note, str) and limits.BINARY.fullmatch(note)
+    if not (binary or note in NOTES) or (note in (limits.WITHHELD, *limits.UNSHOWN) and patch):
+        raise ToolError(f"note must be empty, {limits.MASKED!r}, {limits.WITHHELD!r}, {limits.GITLINK_NOTE!r}, one of {limits.UNSHOWN!r}, all but the masked and the gitlink with an empty patch, or a binary file's size and sha256")
     return {key: entry[key] for key in DIFF_KEYS}
 
 
 def valid_diff(value: object) -> list[dict]:
     """Returns:
         The review diff of requirement 003, checked: at most FILE_CAP
-        entries, and at most DIFF_LIMIT bytes of JSON-encoded patch text in
-        all, the bound the requesting script keeps.
+        entries, each path once, and at most DIFF_LIMIT bytes of
+        JSON-encoded patch text in all, the bound the requesting script
+        keeps.
     """
     if not isinstance(value, list) or len(value) > FILE_CAP:
         raise ToolError(f"diff must be a list of at most {FILE_CAP} files")
     entries = [diff_entry(entry) for entry in value]
+    if len({entry["path"] for entry in entries}) != len(entries):
+        raise ToolError("a diff must list each path once")
     if sum(len(json.dumps(entry["patch"], ensure_ascii=False).encode("utf-8")) for entry in entries) > DIFF_LIMIT:
         raise ToolError(f"the patches of a diff must stay within {DIFF_LIMIT} bytes")
     return entries
@@ -92,6 +106,24 @@ def valid_files(value: object, diff: list[dict] | None) -> dict[str, dict]:
     if sum(len(json.dumps(text, ensure_ascii=False).encode("utf-8")) for sides in value.values() for text in sides.values() if text is not None) > FILES_LIMIT:
         raise ToolError(f"the whole files must stay within {FILES_LIMIT} bytes")
     return {path: {"old": sides["old"], "new": sides["new"]} for path, sides in value.items()}
+
+
+def valid_documents(value: object) -> dict[str, dict]:
+    """Returns:
+        The Markdown documents a decision carries for the operator to read
+        on its card (210), checked: a list of at most DOCUMENT_CAP distinct
+        {path, text}, each path a relative .md path of at most PATH_LIMIT
+        characters, at most FILES_LIMIT bytes of JSON-encoded text in all;
+        as whole files, old None and new the text.
+    """
+    if not isinstance(value, list) or len(value) > DOCUMENT_CAP or not all(isinstance(entry, dict) and set(entry) == {"path", "text"} for entry in value):
+        raise ToolError(f"documents must be a list of at most {DOCUMENT_CAP} objects with exactly path and text")
+    paths = [entry["path"] for entry in value]
+    if len(set(paths)) != len(paths) or not all(isinstance(path, str) and 0 < len(path) <= PATH_LIMIT and path.endswith(DOCUMENT_SUFFIX) and not path.startswith("/") and ".." not in path.split("/") for path in paths):
+        raise ToolError(f"every document path must be a distinct relative {DOCUMENT_SUFFIX} path of at most {PATH_LIMIT} characters")
+    if not all(isinstance(entry["text"], str) for entry in value) or sum(len(json.dumps(entry["text"], ensure_ascii=False).encode("utf-8")) for entry in value) > FILES_LIMIT:
+        raise ToolError(f"every document text must be a string, all within {FILES_LIMIT} bytes")
+    return {entry["path"]: {"old": None, "new": entry["text"]} for entry in value}
 
 
 def files_file(folder: Path, kind_name: str, item_id: str) -> Path:
@@ -154,3 +186,124 @@ def stored_diff(folder: Path, kind_name: str, item_id: str) -> dict:
     if not isinstance(data, dict) or not isinstance(data.get("diff"), list):
         raise Missing(item_id)
     return {"kind": kind_name, "id": item_id, "diff": data["diff"]}
+
+
+def bound_diff(folder: Path, review: dict) -> dict:
+    """Args:
+        folder: the hub's page folder the review's diff is stored in.
+        review: the review record, with the diff_sha256, sealed_sha256 and
+            files_sha256 its request or first preview stored.
+
+    Returns:
+        stored_diff() of the review; Missing when signing.bound_digest() of
+        the stored diff and the record's part digests is not diff_sha256, so
+        the page never shows a diff other than the one the operator's
+        signature binds (signing.review_item()).
+    """
+    found = stored_diff(folder, "review", review["id"])
+    if not bound(found["diff"], review):
+        raise Missing(review["id"])
+    return found
+
+
+def bound(diff: list[dict] | None, review: dict) -> bool:
+    return diff is not None and signing.bound_digest(diff, review.get("sealed_sha256", ""), review.get("files_sha256", ""), review.get("rules_sha256", ""), review.get("message", ""), review.get("parent", "")) == review.get("diff_sha256", "")
+
+
+def parent_of(arguments: dict) -> str:
+    """Returns:
+        The parents a review request or commit ask names: the full object id
+        of the commit its diff is drawn against and the commit gets as its
+        first parent, then for a merge each merged commit, space-joined; ""
+        for none.
+    """
+    named = arguments.get("parent", "")
+    parts = named.split(" ") if isinstance(named, str) and named else []
+    if not isinstance(named, str) or not all(OBJECT_ID.fullmatch(one) for one in parts) or len(set(parts)) != len(parts):
+        raise ToolError("parent must be full commit ids, space-joined, none repeated")
+    return named
+
+
+def branch_of(arguments: dict) -> str:
+    """Returns:
+        The branch a commit ask names, without refs/heads/: the branch its
+        granted commit lands on, which the ask digest binds
+        (signing.ask_digest()); "" for none.
+    """
+    named = arguments.get("branch", "")
+    if not isinstance(named, str) or not (named == "" or BRANCH.fullmatch(named)):
+        raise ToolError(f"branch must be a branch name of at most {BRANCH_LIMIT} characters")
+    return named
+
+
+def rules_of(arguments: dict) -> str:
+    """Returns:
+        The rules_sha256 a review request or runner preview names, the
+        staged_diff.rules_digest() of the MEDUSA rules its diff was masked
+        with, which the card shows and approval.py verify recomputes; ""
+        when it names none, which verify never matches.
+    """
+    named = arguments.get("rules_sha256", "")
+    if not isinstance(named, str) or not (named == "" or signing.HASH.fullmatch(named)):
+        raise ToolError("rules_sha256 must be a sha256 hex digest")
+    return named
+
+
+def salt_of(arguments: dict) -> str:
+    """Returns:
+        The salt a review request names, 64 hex digits its requester drew
+        (approval.py request_review), or one the hub draws for a request
+        without.
+    """
+    if "salt" not in arguments:
+        return secrets.token_hex(SALT_BYTES)
+    salt = arguments["salt"]
+    if not isinstance(salt, str) or not signing.HASH.fullmatch(salt):
+        raise ToolError(f"salt must be {SALT_BYTES} bytes in lowercase hex")
+    return salt
+
+
+def part_of(arguments: dict, part: str, value: dict | None, salt: str) -> str:
+    """Args:
+        arguments: a review request's or runner preview's fields.
+        part: sealed or files.
+        value: the checked part they ship, None for none.
+        salt: the review's salt.
+
+    Returns:
+        The part's signing.part_digest(): of value when shipped, else the
+        <part>_sha256 they name for a part left out of the body, else of
+        {}; ToolError when value and <part>_sha256 disagree.
+    """
+    named = arguments.get(f"{part}_sha256")
+    if named is not None and (not isinstance(named, str) or not signing.HASH.fullmatch(named)):
+        raise ToolError(f"{part}_sha256 must be a sha256 hex digest")
+    own = signing.part_digest({} if value is None else value, salt)
+    if value is not None and named is not None and named != own:
+        raise ToolError(f"{part}_sha256 is not the digest of the {part} shipped")
+    return named if value is None and named is not None else own
+
+
+def bound_part(review: dict, part: str, value: dict) -> dict:
+    """Args:
+        part: sealed or files.
+        value: the review's stored sealed patches or whole files.
+
+    Returns:
+        value while signing.part_digest() of it is the record's
+        <part>_sha256; Missing otherwise.
+    """
+    if signing.part_digest(value, review.get("salt", "")) != review.get(f"{part}_sha256", ""):
+        raise Missing(review["id"])
+    return value
+
+
+def bound_documents(decision: dict, documents: dict) -> dict:
+    """Returns:
+        documents, a decision's stored documents (210), while
+        signing.documents_digest() of them is the documents_sha256 its
+        record holds and its choice item signs; Missing otherwise.
+    """
+    if signing.documents_digest(documents) != decision.get("documents_sha256", ""):
+        raise Missing(decision["id"])
+    return documents

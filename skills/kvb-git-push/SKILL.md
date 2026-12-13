@@ -2,7 +2,7 @@
 name: kvb-git-push
 description: >
   Before every push or push hand-over, run the full quality gate on the exact
-  commit; only the operator's word waives it.
+  commit; only the operator waives it.
 ---
 
 No push command goes to the operator before the project's full quality gate
@@ -45,11 +45,24 @@ hands over, `kvb-git-pr-create`, `kvb-git-update-branches` and
 7. **Review**: `${CLAUDE_SKILL_DIR}/../kvb-code-review/scripts/review.py
    status --repo <root>` prints `review: clean` or `review: waived` for the
    gated tree; otherwise run the `kvb-code-review` skill on everything the
-   push sends first. The pre-bash hook refuses the push row anyway.
-8. **Hand over** through the `kvb-org-operator` skill the push command the
-   repository's agent rules name (for example the operator's `gipsn` alias),
-   with the gated tree hash, the log path and the gate's result line
-   verbatim.
+   push sends first. The pre-bash hook refuses an `operator.py add` push
+   row whose `approval.py push --tree` has no clean stamp or verified
+   waiver, and refuses `approval.py push`, `commit` or `tree-commit` run
+   by an agent itself, and `tree-commit` in a row too.
+8. **Hand over** through the `kvb-org-operator` skill this push row, with
+   the gated tree hash, the log path and the gate's result line verbatim:
+
+   ```bash
+   python3 ~/.local/share/kvb-orchestrator/client/approval.py push --worktree <root> --sha <sha> --tree <tree> --url <url> --branch <branch> --expected <remote-head> [--new]
+   ```
+
+   Read `push-row.md` next to this file before filling in `<sha>`,
+   `<tree>`, `<url>` and `<remote-head>`: it says where each value comes
+   from and which commits the push refuses.
+
+## One implementation, one PR
+
+Before a new branch, PR or push row, read `one-pr.md` next to this file.
 
 ## Validity
 

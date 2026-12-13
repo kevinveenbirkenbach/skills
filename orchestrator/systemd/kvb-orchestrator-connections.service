@@ -1,0 +1,10 @@
+[Unit]
+Description=Orchestrator connections: stores the credentials the account popup queued in the Secret Service and reports who Matrix and OpenProject know the operator as
+
+[Service]
+Type=oneshot
+Environment=PATH=/usr/bin:/bin
+EnvironmentFile=%h/.local/share/kvb-orchestrator/.env
+ExecStart=%h/.local/share/kvb-orchestrator/client-venv/bin/python %h/.local/share/kvb-orchestrator/client/connections.py --port ${KVB_ORCHESTRATOR_PORT} --approvers %h/.config/kvb-orchestrator/approvers.json --replay %h/.local/state/kvb-orchestrator-approvals/connections.json --matrix %h/.config/kvb-orchestrator/matrix.json --openproject %h/.config/kvb-orchestrator/openproject.json --secret-tool /usr/bin/secret-tool
+Nice=10
+TimeoutStartSec=120

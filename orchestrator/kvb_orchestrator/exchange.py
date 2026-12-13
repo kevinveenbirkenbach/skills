@@ -37,8 +37,23 @@ class Exchange(BaseHTTPRequestHandler):
     server_version = NAME
     sys_version = ""
     timeout = 60
+    mutating = False
+
+    def log_request(self, code: int | str = "-", size: int | str = "-") -> None:
+        """Exception: logs the method and the path only, so a query such as
+        the OAuth callback's code never reaches a log line.
+
+        Args:
+            code: the status the hub answered.
+            size: the body size.
+        """
+        method, _, target = self.requestline.partition(" ")
+        self.log_message('"%s %s" %s %s', method, urlsplit(target.split(" ")[0]).path, int(code) if isinstance(code, HTTPStatus) else code, size)
 
     def send(self, status: HTTPStatus, content_type: str, body: bytes, headers: dict[str, str]) -> None:
+        if self.mutating:
+            self.mutating = False
+            self.server.hub.live_state.invalidate()
         self.send_response(status)
         common = {
             "Content-Type": content_type,

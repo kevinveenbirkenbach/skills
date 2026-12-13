@@ -6,26 +6,41 @@
    * @returns the Table | Calendar switch of the Accounts head; the hub settings keep the pick.
    */
   function accountViewSwitch() {
-    const pick = (view, label, hint) => h("button", {type: "button", "data-acc-view": view, "aria-pressed": String(settings.accounts.view === view), title: hint, on: {click: async () => {
+    const pick = (view, label, glyph, hint) => h("button", {type: "button", class: "icon-only", "data-acc-view": view, "aria-pressed": String(settings.accounts.view === view), "aria-label": label, "data-tip": hint, on: {click: async () => {
       if (settings.accounts.view !== view && (await saveSettings({...settings, accounts: {...settings.accounts, view}}))) {
         drawAccounts();
       }
-    }}}, label);
+    }}}, icon(glyph));
     const root = h("div", {class: "segmented acc-show acc-view", role: "group", "aria-label": "Table or calendar"},
-      pick("table", "Table", "Table: every account with its cells to edit in place"),
-      pick("calendar", "Calendar", "Calendar: one timeline row per active account with its weekly cycles, resubscribe date and end"));
+      pick("table", "Table", "bi-table", "Table: every account with its cells to edit in place"),
+      pick("calendar", "Calendar", "bi-calendar-range", "Calendar: one timeline row per active account with its weekly cycles, resubscribe date and end"));
     accountsView.viewSwitch = root;
     return root;
   }
 
-  function calendarSpanSwitch(span) {
-    const pick = ([value, label]) => h("button", {type: "button", "data-cal-span": value, "aria-pressed": String(span === value), title: `${label}: ${AccountCalendar.SPANS[value]} months from a week ago`, on: {click: async () => {
-      if (settings.accounts.span !== value && (await saveSettings({...settings, accounts: {...settings.accounts, span: value}}))) {
-        drawAccounts();
-      }
-    }}}, label);
-    return h("div", {class: "segmented acc-show cal-spans", role: "group", "aria-label": "Calendar span"}, AccountCalendar.SPAN_LABELS.map(pick));
+  const SPAN_DEFAULT = AccountCalendar.SPAN_LABELS[0][0];
+
+  /**
+   * @returns the Range items of the Accounts funnel while the calendar shows (requirement 185): one per span, the
+   * default a switch, so the badge counts 1 only while another span is picked; each hint names its months.
+   */
+  function accountSpanItems() {
+    if (settings.accounts.view !== "calendar") {
+      return [];
+    }
+    const span = settings.accounts.span;
+    return AccountCalendar.SPAN_LABELS.map(([value, label]) => ({id: `span-${value}`, label, group: "Range", on: span === value, fallback: value === SPAN_DEFAULT,
+      switch: value === SPAN_DEFAULT, hint: `${label}: ${AccountCalendar.SPANS[value]} months from a week ago`}));
   }
+
+  async function pickAccountSpan(id, on) {
+    const value = on ? id.replace(/^span-/, "") : SPAN_DEFAULT;
+    if (settings.accounts.span !== value && (await saveSettings({...settings, accounts: {...settings.accounts, span: value}}))) {
+      drawAccounts();
+      drawHome();
+    }
+  }
+  Funnel.section(ACCOUNT_PAGE, {kind: "show", id: "span", name: "Accounts", items: accountSpanItems, onChange: pickAccountSpan});
 
   /**
    * @param node - an element of the calendar.
@@ -90,8 +105,7 @@
     const span = settings.accounts.span;
     const box = AccountCalendar.frame(span, now);
     const shown = AccountCalendar.visible(rows);
-    return h("div", {class: "acc-cal", "data-cal": span},
-      h("div", {class: "cal-head"}, calendarSpanSwitch(span), h("span", {class: "muted cal-range"}, `${accountDate(box.from)} – ${accountDate(box.to)}`)),
+    return h("div", {class: "acc-cal", "data-cal": span, title: `${accountDate(box.from)} – ${accountDate(box.to)}`},
       h("div", {class: "cal-grid", role: "list", "aria-label": "Active subscriptions"},
         h("div", {class: "cal-row cal-axis", "aria-hidden": "true"}, h("span", {class: "cal-name"}), h("div", {class: "cal-track"}, calendarTicks(box))),
         shown.length ? shown.map((row) => calendarRow(row, data.active, box, now)) : h("p", {class: "muted"}, "No active account to show.")));

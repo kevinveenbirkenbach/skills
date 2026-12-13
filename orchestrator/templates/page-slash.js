@@ -5,7 +5,7 @@
   const SLASH_LISTS = {skill: "Skills", agent: "Agents", task: "Tasks", history: "Sent messages", answers: "Earlier answers"};
   const SLASH_RECALLS = {
     history: {rows: (query) => sentMatch(sentRead(), query, sentShown), any: () => sentRead().length, none: "No sent message matches.", empty: "No sent message yet: what you send from this browser lists here."},
-    answers: {rows: (query, field) => answerMatch(answerRead(historyKind(field)), query), any: (field) => answerRead(historyKind(field)).length, none: "No earlier answer matches.", empty: "No earlier answer yet: what you send or save in a field of this kind lists here."},
+    answers: {rows: (query, field) => answerMatch(answerRows(field), query), any: (field) => answerRows(field).length, none: "No earlier answer matches.", empty: "No earlier answer yet: what you send or save in a field of this kind lists here."},
   };
   const slashRecalled = (kind) => Object.hasOwn(SLASH_RECALLS, kind);
   const SLASH_GAP = 8;

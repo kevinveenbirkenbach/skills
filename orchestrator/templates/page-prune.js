@@ -89,7 +89,7 @@
         }
         pruneSync(dom);
       }}}),
-      h("span", {class: "prune-owner", title: owner === "-" ? "No owner" : revealed(owner)}, face(owner, false)),
+      h("span", {class: "prune-owner", title: owner === "-" ? "No owner" : revealed(owner)}, ringedFace(owner, false)),
       h("code", {class: "task-id"}, row.task),
       h("span", {class: "pill prune-age", "data-tone": "neutral", title: `No register change for ${days} days`}, `${days} d`)));
   }
@@ -167,7 +167,7 @@
     const since = Math.floor(pruneNow());
     const items = Prune.items(tasks, pruneView.days, since, pruneView.dial.value());
     const label = `Prune ${tasks.length} stale tasks`;
-    const signed = await proofFor(items, label);
+    const signed = await proofFor(items, label, undefined, items.map((item) => SignItems.items.prune(item.argv, item.not_before)));
     if (signed === null) {
       return;
     }
@@ -258,7 +258,7 @@
     const {sweep} = Prune.changes(task);
     const items = [{kind: "task", id: task, argv: sweep.argv}];
     const label = `Prune ${task}`;
-    const signed = await proofFor(items, label);
+    const signed = await proofFor(items, label, undefined, [SignItems.items.task(task, sweep.argv)]);
     if (signed === null) {
       return;
     }

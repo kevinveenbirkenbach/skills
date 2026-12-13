@@ -69,20 +69,6 @@ class TestOrchestratorName(unittest.TestCase):
                 (root / name).write_text(text, encoding="utf-8")
             self.assertEqual(leftovers(root, sorted(files)), ["docs/requirements/README.md:2", "page.js:1", "unit.service:2"])
 
-    def test_the_page_and_passkey_show_orchestrator_while_the_technical_ids_stay(self):
-        templates = REPO / "orchestrator" / "templates"
-        index = (templates / "index.html.j2").read_text(encoding="utf-8")
-        self.assertIn("Orchestrator</title>", index)
-        self.assertIn("<h1>Orchestrator</h1>", index)
-        passkey = (templates / "page-passkey.js").read_text(encoding="utf-8")
-        self.assertIn('const RP_ID = "localhost";', passkey)
-        self.assertIn('rp: {id: RP_ID, name: "Orchestrator"}', passkey)
-        self.assertIn('displayName: "Orchestrator Operator"', passkey)
-        self.assertIn("image: kvb-orchestrator:local", (REPO / "orchestrator" / "compose.yml").read_text(encoding="utf-8"))
-        self.assertTrue((REPO / "orchestrator" / "kvb_orchestrator").is_dir())
-        self.assertTrue((REPO / "orchestrator" / "systemd" / "kvb-orchestrator-runner.service").is_file())
-        self.assertIn("~/.local/share/kvb-orchestrator/", passkey)
-
 
 if __name__ == "__main__":
     unittest.main()

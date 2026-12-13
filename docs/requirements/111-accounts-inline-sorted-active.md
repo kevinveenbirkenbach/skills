@@ -78,5 +78,5 @@ flowchart TD
   - [x] A single-field save through `/api/accounts` keeps the other
         fields.
 - E2E:
-  - [ ] An accounts spec edits a cell inline, checks the icons, the grey
+  - [x] An accounts spec edits a cell inline, checks the icons, the grey
         row and the order after reactivating it.

@@ -8,7 +8,7 @@ import unittest
 from hub_support import HUB
 
 MATCH = HUB / "templates" / "page-match.js"
-NAMES = ("lapsedCard", "toBack", "logStep", "backToStack", "unreleasable", "risky", "releasePlan")
+NAMES = ("lapsedCard", "acceptsRunning","DROP_KINDS", "droppable", "toBack", "logStep", "backToStack", "unreleasable", "risky", "releasePlan")
 PROBE = r"""
 const vm = require("vm");
 const sandbox = {
@@ -17,6 +17,8 @@ const sandbox = {
   refusedIds: new Map(),
   expiredWords: () => "expired 20:41, 3 minutes ago",
   drawMatch: () => {},
+  acceptGate: () => ({disabled: false, label: "Accept", hint: ""}),
+  unseenWhy: () => "",
   out: {},
 };
 vm.runInNewContext(process.argv[1], sandbox);
@@ -27,7 +29,8 @@ vm.runInNewContext(`
   const expired = card("x", {blocked: "expired", blocked_kind: "expired"});
   out.expiredAccept = unreleasable(expired, accept);
   out.expiredReject = unreleasable(expired, reject);
-  out.blocked = unreleasable(card("b", {blocked: "runs", blocked_kind: "running"}), accept);
+  out.blocked = unreleasable(card("b", {blocked: "runs in a shell", blocked_kind: "terminal"}), accept);
+  out.running = [unreleasable(card("j", {blocked: "runs", blocked_kind: "running"}), accept), unreleasable(card("j", {blocked: "runs", blocked_kind: "running"}), reject)];
   out.fine = unreleasable(card("f"), accept);
   refusedIds.set("r", "expired");
   out.refused = unreleasable(card("r"), accept);
@@ -71,7 +74,12 @@ class TestReleaseCardRepairs(unittest.TestCase):
         self.assertEqual(self.data["expiredReject"], "")
 
     def test_a_blocked_card_names_its_block(self):
-        self.assertIn("not possible now: runs", self.data["blocked"])
+        self.assertIn("not possible now: runs in a shell", self.data["blocked"])
+
+    def test_an_accept_of_a_card_whose_job_runs_releases_while_its_reject_stays_blocked(self):
+        accepted, rejected = self.data["running"]
+        self.assertEqual(accepted, "")
+        self.assertIn("not possible now: runs", rejected)
 
     def test_a_card_the_hub_refused_names_the_refusal(self):
         self.assertIn("the hub refused it: expired", self.data["refused"])
