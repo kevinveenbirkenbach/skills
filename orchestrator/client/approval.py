@@ -419,7 +419,7 @@ def review_id(text: str) -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser(prog="approval")
-    commands = parser.add_subparsers(dest="command", required=True)
+    commands = parser.add_subparsers(dest="action", required=True)
     pinning = commands.add_parser("pin")
     checking = [commands.add_parser("verify"), commands.add_parser("commit")]
     for sub in (pinning, *checking):
@@ -460,7 +460,7 @@ def main() -> int:
     steps = {"verify": verify_commit, "commit": lambda found, rules: commit_reviewed(found, rules, committing.global_config(), committing.LEDGER), "request": request_review}
     direct = {"pin": pin_credential, "withdraw": withdraw_review, "tree-commit": lambda found: commit_pinned(found, staged_diff.rules_root(), committing.global_config(), committing.LEDGER),
               "push": lambda found: pushing.push(found.worktree, found.sha, found.tree, found.url, found.branch, found.expected, found.new, pushing.PROTOCOLS, committing.global_config(), committing.LEDGER)}
-    run = direct.get(args.command) or (lambda found: steps[args.command](found, staged_diff.rules_root()))
+    run = direct.get(args.action) or (lambda found: steps[args.action](found, staged_diff.rules_root()))
     try:
         print(run(args))
     except (Refused, OSError) as error:

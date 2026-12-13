@@ -430,5 +430,20 @@ class TestReviewedPush(unittest.TestCase):
         self.assertEqual(git(self.target, "for-each-ref", "--format=%(refname) %(objectname)").split(), ["refs/heads/main", self.base])
 
 
+class TestApprovalDispatch(unittest.TestCase):
+    def test_the_tree_commit_command_line_reaches_commit_pinned_with_its_own_command_option(self):
+        encoded = base64.b64encode(ASKED.encode("utf-8")).decode("ascii")
+        argv = ["approval", "tree-commit", "--tree", "t", "--parent", "p", "--branch", "main", "--message", "bQ==", "--ask", "a", "--command", encoded,
+                "--cwd", "/", "--session", "s", "--salt", "x", "--proof", "y", "--port", str(PORT), "--dir", "/", "--approvers", "/", "--replay", "/"]
+        seen = []
+        scratch = tempfile.TemporaryDirectory(prefix="approval-dispatch-")
+        self.addCleanup(scratch.cleanup)
+        rules = rules_dir(Path(scratch.name))
+        with (mock.patch("sys.argv", argv), mock.patch.object(staged_diff, "rules_root", lambda: rules),
+              mock.patch.object(approval, "commit_pinned", lambda found, *rest: seen.append(found.command) or "committed")):
+            self.assertEqual(approval.main(), 0)
+        self.assertEqual(seen, [encoded])
+
+
 if __name__ == "__main__":
     unittest.main()
