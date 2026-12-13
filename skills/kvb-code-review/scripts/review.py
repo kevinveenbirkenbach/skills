@@ -23,7 +23,9 @@ Args:
         lenses get and listed. Refused with exit 2 inside a queue.py hold
         (review_lenses.held_job()), where the queued lenses would wait for
         the slot the hold keeps, and for a target of more than
-        review_lenses.MAX_FILES files.
+        review_lenses.MAX_FILES files, its generated gettext catalogs
+        (review_scope.domain()) counted as one: the catalogs lens checks
+        them with catalogs.py, and no other lens gets them in its file list.
     brief --repo <root> --target <spec> --lens <name>: prints the brief of
         a judging lens's subagent for the files the memory lacks.
     record --repo <root> --target <spec> --lens <name> --findings <file>
@@ -131,7 +133,7 @@ def diff_state(connection: sqlite3.Connection, lens: review_lenses.Lens, files: 
     key = review_memory.diff_key(lens.name, version, patch, context if lens.standards else "")
     record = review_store.fetched(connection, "diffs", [key]).get(key)
     held = record["value"] if kept(record, *need) else None
-    missing = sorted(files) if held is None else []
+    missing = sorted(files) if held is None or (lens.strict and held.get("skipped")) else []
     held = held or {}
     return {"lens": lens, "version": version, "key": key, "required": need[0], "missing": missing, "findings": held.get("findings", []), "skipped": held.get("skipped")}
 
@@ -186,7 +188,7 @@ def state(repo: Path, spec: str, harness: list[str], tiering: argparse.Namespace
     scope = review_scope.resolve(repo, spec)
     files = review_scope.changed(repo, scope)
     left_out = review_scope.left_out(repo, scope, files)
-    inputs = {path: blob for path, blob in files.items() if path not in left_out}
+    inputs = {path: blob for path, blob in files.items() if path not in left_out and review_scope.domain(path) is None}
     patch = review_scope.patch_id(repo, scope)
     names = review_lenses.standards(repo, list(files))
     context = review_lenses.standards_digest(repo, names)
@@ -261,11 +263,12 @@ def lens_jobs(found: dict, args: argparse.Namespace) -> tuple[list[tuple[review_
     """
     measure = shlex.split(args.measure) if args.measure else []
     held = review_tiers.queued_of(found["models"])
-    inputs = sorted(path for path in found["files"] if path not in found["left_out"])
+    catalogs = review_scope.catalogs(list(found["files"]))
+    inputs = sorted(path for path in found["files"] if path not in found["left_out"] and path not in catalogs)
     jobs, skipped = [], {}
     for item in (entry for entry in found["lenses"] if due(entry, found["files"])):
         lens = item["lens"]
-        argv = review_lenses.command(lens, args.repo, found["scope"], inputs, measure)
+        argv = review_lenses.command(lens, args.repo, found["scope"], catalogs if lens == review_lenses.CATALOGS else inputs, measure)
         if isinstance(argv, str):
             skipped[lens.name] = argv
             continue
@@ -312,8 +315,10 @@ def cmd_run(args: argparse.Namespace) -> int:
               file=sys.stderr)
         return REFUSED
     found = state(args.repo, args.target, [], args)
-    if len(found["files"]) > review_lenses.MAX_FILES:
-        print(f"review: run refused: {args.target} changes {len(found['files'])} files, over {review_lenses.MAX_FILES}; run the lenses on the part this side wrote as its own range, "
+    count = review_scope.counted(list(found["files"]))
+    if count > review_lenses.MAX_FILES:
+        print(f"review: run refused: {args.target} changes {count} files (generated catalogs count as one), over {review_lenses.MAX_FILES}; "
+              "run the lenses on the part this side wrote as its own range, "
               "or ask the operator for the waiver card (review.py question)", file=sys.stderr)
         return REFUSED
     jobs, skipped = lens_jobs(found, args)

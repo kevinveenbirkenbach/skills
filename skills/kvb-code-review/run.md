@@ -12,7 +12,13 @@ still runs in this session's memory, so a lens whose process tree passes
 pending. Binary files and files over 1 MiB stay out of the file lists the
 lenses get (`left out:` in the verdict). A target of more than 50 files is
 refused: review the part this side wrote as its own range, or ask for the
-waiver (step 7).
+waiver (step 7). Generated gettext catalogs
+(`locale/<lang>/LC_MESSAGES/<name>.po` or `.pot`) count as one file
+together and go to no other lens: the `catalogs` lens runs `msgfmt
+--check-format --check-header` on each changed one and checks that every
+catalog of its domain carries the same msgid set; a failure is a high
+finding, and without `msgfmt` the lens stays unreviewed, so the verdict
+stays pending.
 
 ## Waiver (step 7)
 
