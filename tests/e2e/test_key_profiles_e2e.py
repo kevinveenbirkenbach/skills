@@ -87,7 +87,7 @@ class TestKeyProfilesE2E(HubCase):
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
         result = data["results"][0]
         self.assertNotIn("error", result, result)
-        self.assertEqual((result["switches"], result["tab"]), ([True, True, True, False], "Steuerung"))
+        self.assertEqual((result["switches"], result["tab"]), ([True, True, True, False], "Controls"))
         self.assertEqual(result["profileChip"], {"removable": False, "marked": "true", "own": True})
         self.assertEqual((result["before"]["chips"], result["before"]["sheet"], result["before"]["github"]), (["d", "k"], "D or K", ["Shift+o"]))
         self.assertEqual((result["off"]["chips"], result["off"]["sheet"], result["off"]["github"]), (["d"], "D", ["o"]))

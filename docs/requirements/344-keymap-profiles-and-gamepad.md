@@ -11,7 +11,7 @@ As the operator, I want the Match keys on a left gaming cluster with a right-han
    requirement 343), C summary page and back (343). Existing keys stay as
    aliases.
 2. **Right mirror by finger (G1)**: I file view, O previous, P later; K
-   accept, L next, Ö reject; comma summary, period all fine, minus undo;
+   accept, L next, the O-umlaut key rejects; comma summary, period all fine, minus undo;
    Shift+K accepts every risk as Shift+D does. Both hands are always
    active, no toggle. Rejected: mirroring by position (accept would land on
    the ring finger) and a switch-on profile.
@@ -24,7 +24,7 @@ As the operator, I want the Match keys on a left gaming cluster with a right-han
    345), Guide opens navigation. On a Match card the Match map applies. An
    overlay shows the map the first time a pad connects. Rejected: pad in
    Match only, and an editor without a preset.
-4. **Settings tab "Steuerung" (G3)**: shipped profiles Standard, Left
+4. **Settings tab "Controls" (G3)**: shipped profiles Standard, Left
    cluster, Right mirror, Xbox 360, several active at once; an editor
    rebinds an action by "press a key or button" and warns on conflicts;
    JSON export and import; stored per browser and on the server as a
@@ -52,7 +52,7 @@ flowchart TD
         B3 -- "🔴 no: fix" --> B1
     end
     B3 -- "🟢 yes" --> C1
-    subgraph C["⚙️ C · Steuerung tab"]
+    subgraph C["⚙️ C · Controls tab"]
         C1["🧩 Profiles, editor, conflicts, export and import"] --> C2{"🧪 E2E in CI green?"}
         C2 -- "🔴 no: fix" --> C1
         C2 -- "🟢 yes" --> CF{"💬 Operator feedback on screenshots?"}
@@ -65,7 +65,7 @@ flowchart TD
 
 ### Keys
 
-- [ ] On a Match card K accepts, L goes next, Ö rejects, I opens file view, O goes back, P skips (unit per key).
+- [ ] On a Match card K accepts, L goes next, the O-umlaut key rejectss, I opens file view, O goes back, P skips (unit per key).
 - [ ] Y and minus undo the last verdict; period marks all fine (unit).
 - [ ] No key of the active profiles is bound to two actions in one scope (unit over the shortcuts table).
 
@@ -75,7 +75,7 @@ flowchart TD
 - [ ] D-pad right moves the focus to the nearest focusable control to the right on a page that is not Match (e2e in CI with a stubbed pad).
 - [ ] The first connect shows the map overlay once per browser (unit).
 
-### Steuerung tab
+### Controls tab
 
 - [ ] Rebinding "accept" to J makes J accept and the `?` help list J (e2e in CI).
 - [ ] Binding J to a second action in the same scope shows a conflict warning and keeps the first binding (unit).
