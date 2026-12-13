@@ -44,7 +44,7 @@
     }
   }
 
-  const harbourDecorate = (entity) => (entity.figure === HarbourModel.FIGURES.human ? ringedFace(entity.principals[0], false) : null);
+  const harbourDecorate = (entity) => (entity.figure === HarbourModel.FIGURES.human ? ringedFace(entity.principals[0], false, {px: AvatarBadge.CHIP}) : null);
 
   /**
    * @param {Object} next the camera wanted.

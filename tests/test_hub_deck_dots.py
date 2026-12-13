@@ -191,9 +191,9 @@ const made = [];
 const h = (tag, attrs, ...kids) => ({tag, attrs: attrs || {}, kids});
 const ringedFace = (agent, big, look) => {
   made.push(look);
-  return {tag: "face", getAttribute: () => null};
+  return {tag: "face", getAttribute: () => null, querySelector: () => null};
 };
-const sandbox = {h, ringedFace, revealed: (text) => text, toFront: () => null, drawMatch: () => null, MATCH_KINDS: {}, GitHubInbox: {KINDS: {}}, RELEASE: "release"};
+const sandbox = {h, ringedFace, AvatarBadge: {SIZES: {small: 26}}, revealed: (text) => text, toFront: () => null, drawMatch: () => null, MATCH_KINDS: {}, GitHubInbox: {KINDS: {}}, RELEASE: "release"};
 vm.runInNewContext(process.argv[1] + "; out = [deckToken({id: 'a', agent: 'x', ring: 'accepted', turn: -1, label: 'Accepted: t'}), deckToken({id: 'b', agent: 'y', ring: 'open', turn: 2, label: 't'})]", sandbox);
 console.log(JSON.stringify({made, out: sandbox.out.map((one) => ({ring: one.attrs["data-ring"], label: one.attrs["aria-label"]}))}));
 """
@@ -220,8 +220,17 @@ class TestStripNoVerdictDot(unittest.TestCase):
         self.assertTrue(all("rings" not in look for look in found["made"]), found)
         self.assertEqual(found["out"], [{"ring": "accepted", "label": "Accepted: t"}, {"ring": "open", "label": "t"}])
 
+    def test_strip_avatars_ask_for_the_plate_size(self):
+        found = tokens(STRIP.read_text(encoding="utf-8"))
+        self.assertEqual([look["px"] for look in found["made"]], [26, 26])
+
+    def test_negative_control_a_strip_avatar_without_the_plate_size_is_caught(self):
+        source = STRIP.read_text(encoding="utf-8").replace("{named: false, px: AvatarBadge.SIZES.small}", "{named: false}", 1)
+        self.assertNotEqual(source, STRIP.read_text(encoding="utf-8"))
+        self.assertNotIn("px", tokens(source)["made"][0])
+
     def test_negative_control_the_verdict_rings_of_the_base_bring_the_dot_back(self):
-        source = STRIP.read_text(encoding="utf-8").replace("{named: false}", "{rings: {verdict: one.ring}, named: false}", 1)
+        source = STRIP.read_text(encoding="utf-8").replace("{named: false, px", "{rings: {verdict: one.ring}, named: false, px", 1)
         found = tokens(source)
         self.assertTrue(any("rings" in look for look in found["made"]), found)
 

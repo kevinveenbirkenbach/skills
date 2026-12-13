@@ -312,7 +312,7 @@
 
   function groupsCard() {
     const name = h("input", {class: "field", type: "text", placeholder: "builders", "aria-label": "Group name", "data-history": "firewall-group"});
-    const members = checkChips("Members", knownAgents().map((key) => [key, labelOf(key), ringedFace(key, false, {named: false})]), h("p", {class: "muted"}, "No agent known yet: agents appear once they post or claim work."));
+    const members = checkChips("Members", knownAgents().map((key) => [key, labelOf(key), ringedFace(key, false, {named: false, px: AvatarBadge.CHIP})]), h("p", {class: "muted"}, "No agent known yet: agents appear once they post or claim work."));
     const form = h("form", {class: "fw-form", "aria-label": "New agent group"}, h("label", {}, "Name", name), members.node,
       h("button", {type: "submit", class: "btn soft", ...named("Add group", "Add group: name the chosen agents as one rule target")}, icon("bi-people"), "Add group"));
     form.addEventListener("submit", async (event) => {

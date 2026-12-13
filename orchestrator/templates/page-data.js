@@ -247,7 +247,7 @@
     return h("a", {class: "data-link agent-link", href: "#agents", "data-target": "agent", "data-tip": `Open ${value} in Agents`, on: {click: (event) => {
       event.stopPropagation();
       window.setTimeout(() => openAgent(key), 0);
-    }}}, ringedFace(key, false, {named: false}), h("span", {class: "agent-name"}, revealed(value)));
+    }}}, ringedFace(key, false, {named: false, px: AvatarBadge.CHIP}), h("span", {class: "agent-name"}, revealed(value)));
   }
 
   function timeNode(ts) {

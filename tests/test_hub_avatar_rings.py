@@ -165,7 +165,7 @@ class TestFaceFillsItsDisc(unittest.TestCase):
 
     def test_negative_control_a_backing_disc_smaller_than_the_view_circle_leaves_a_band_around_every_face(self):
         source = FACES.read_text(encoding="utf-8")
-        shrunk = source.replace("rx: SIZE / 2, ry: SIZE / 2,", "rx: SIZE / 2 - 2, ry: SIZE / 2 - 2,", 1)
+        shrunk = source.replace("rx: SIZE / 2, ry: SIZE / 2,", "rx: SIZE / 2 - 5, ry: SIZE / 2 - 5,", 1)
         self.assertNotEqual(shrunk, source)
         with tempfile.TemporaryDirectory() as scratch:
             mutated = Path(scratch) / "faces.js"

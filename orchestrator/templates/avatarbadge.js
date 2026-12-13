@@ -2,7 +2,9 @@ const AvatarBadge = (() => {
   "use strict";
   const SIZES = {small: 26, stamp: 40, big: 52};
   const CONTEXTS = {detail: "detail", column: "column", stamp: "stamp"};
-  const PLACES = {shield: "shield", column: "column", stamp: "stamp", overlay: "overlay", none: "none"};
+  const PLACES = {plate: "plate", stroke: "stroke", column: "column"};
+  const PLATE = {width: 1.1, height: 0.34, top: 0.82};
+  const CHIP = SIZES.small - 1;
 
   /**
    * @param {string} context a CONTEXTS value, "" for an avatar shown without one.
@@ -25,36 +27,46 @@ const AvatarBadge = (() => {
   /**
    * @param {string} context a CONTEXTS value, "" for an avatar shown without one.
    * @param {number} px the size the avatar renders at, sizeOf().
-   * @returns {string} where its rank badge goes (312), a PLACES value: its own column beside the avatar in the agent
-   * priority list; none for an avatar of SIZES.small or less, whose tooltip names the rank instead; the shield on the
-   * agent detail's avatar; the overlay at the bottom right of a stamp or of any other avatar above SIZES.small.
+   * @returns {string} where its rank goes (342), a PLACES value: its own column beside the avatar in the agent priority
+   * list; the plate under the circle for an avatar of SIZES.small or more; the stroke below the circle for a smaller
+   * one, whose tooltip names the rank.
    */
   function place(context, px) {
     if (context === CONTEXTS.column) {
       return PLACES.column;
     }
-    if (px <= SIZES.small) {
-      return PLACES.none;
-    }
-    if (context === CONTEXTS.detail) {
-      return PLACES.shield;
-    }
-    return context === CONTEXTS.stamp ? PLACES.stamp : PLACES.overlay;
+    return px >= SIZES.small ? PLACES.plate : PLACES.stroke;
   }
 
   /**
-   * @param {Element} root the element whose custom properties hand SIZES to the stylesheets, the document's root.
-   * @returns {Element} root with --avatar-small, --avatar-stamp and --avatar-big set in px through the CSSOM, which the
-   * nonce CSP allows unlike a style attribute.
+   * @param {number} diameter the circle's diameter in px.
+   * @returns {Object} {maxWidth, height, top} of its rank plate in px, to 0.01: at most PLATE.width times the diameter wide,
+   * PLATE.height times high, its top edge PLATE.top times the diameter below the circle's top, so it overlaps the
+   * circle's lower edge; centred on the circle.
+   */
+  function plate(diameter) {
+    const px = (share) => Math.round(diameter * share * 100) / 100;
+    return {maxWidth: px(PLATE.width), height: px(PLATE.height), top: px(PLATE.top)};
+  }
+
+  /**
+   * @param {Element} root the element whose custom properties hand SIZES and PLATE to the stylesheets, the document's
+   * root.
+   * @returns {Element} root with --avatar-small, --avatar-stamp and --avatar-big set in px and --plate-width,
+   * --plate-height and --plate-top set as shares of the circle's diameter, through the CSSOM, which the nonce CSP
+   * allows unlike a style attribute.
    */
   function publish(root) {
     for (const [name, px] of Object.entries(SIZES)) {
       root.style.setProperty(`--avatar-${name}`, `${px}px`);
     }
+    for (const [name, share] of Object.entries(PLATE)) {
+      root.style.setProperty(`--plate-${name}`, String(share));
+    }
     return root;
   }
 
-  return {SIZES, CONTEXTS, PLACES, sizeOf, place, publish};
+  return {SIZES, CHIP, CONTEXTS, PLACES, PLATE, sizeOf, place, plate, publish};
 })();
 if (typeof module === "object" && module.exports) {
   module.exports = AvatarBadge;
