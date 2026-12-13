@@ -244,11 +244,17 @@
    * @returns {HTMLElement} the Harbour (317): a canvas over the whole page with the yard as the hub state draws it, the
    * DOM overlay of one labelled, focusable spot per station, pier, worker, human, crate and boom above it, and the
    * filters, the search and the zoom in the page's tool bar. Coming from another screen it opens on the whole bay; the
-   * #harbour/queue view (the third mode of Tasks › Queue, decision 21) flies to the crane queue.
+   * #harbour/queue view (the third mode of Tasks › Queue, decision 21) flies to the crane queue; the #harbour/island
+   * view is the three.js island of islandScreen() (346).
    */
   function harbourScreen() {
     const entering = drawn.screen !== "harbour";
     const shown = Nav.route(window.location.hash).view;
+    if (shown === HARBOUR_ISLAND) {
+      harbourClose(true);
+      return islandScreen();
+    }
+    islandClose();
     harbourClose(false);
     if (entering) {
       harbourView.cam = null;
@@ -307,6 +313,10 @@
   }
 
   function drawHarbour() {
+    if (islandView.dom) {
+      islandDraw();
+      return;
+    }
     const view = harbourView;
     if (!view.dom || !view.dom.stage.isConnected) {
       if (view.dom && ui.screen !== "harbour") {

@@ -264,7 +264,7 @@ class Handler(Exchange):
             reads, the principals' token- and key-signed calls (318) and the review
             withdraw (245). Chosen by route and method, never by a header.
         """
-        if path in SESSION_FREE or VENDOR_ROUTE.fullmatch(path) or STATIC_ROUTE.fullmatch(path) or harbour.TILE_ROUTE.fullmatch(path):
+        if path in SESSION_FREE or VENDOR_ROUTE.fullmatch(path) or STATIC_ROUTE.fullmatch(path) or harbour.TILE_ROUTE.fullmatch(path) or harbour.POSE_ROUTE.fullmatch(path):
             return True
         if self.command == "GET":
             item = ITEM.fullmatch(path)
@@ -382,6 +382,7 @@ class Handler(Exchange):
         vendored = VENDOR_ROUTE.fullmatch(path)
         bundled = STATIC_ROUTE.fullmatch(path)
         tile = harbour.TILE_ROUTE.fullmatch(path)
+        posed = harbour.POSE_ROUTE.fullmatch(path)
         cleanup = CLEANUP_STATE.fullmatch(path)
         master = MASTER_STATE.fullmatch(path)
         office = OFFICE_STATE.fullmatch(path)
@@ -418,6 +419,8 @@ class Handler(Exchange):
             self.bundled(bundled.group(1))
         elif tile:
             self.attempt(lambda: harbour.picture(hub.templates, *tile.groups()), lambda found: self.send(HTTPStatus.OK, found[0], found[1], {"Content-Security-Policy": PLAIN_CSP, "Cache-Control": harbour.CACHE}))
+        elif posed:
+            self.attempt(lambda: harbour.pose(hub.templates, *posed.groups()), lambda found: self.send(HTTPStatus.OK, found[0], found[1], {"Content-Security-Policy": PLAIN_CSP, "Cache-Control": harbour.CACHE}))
         elif path == harbour.VIEW_ROUTE:
             self.answer(lambda: {**harbour_steer.view(harbour.view(hub.tree.get(), hub.council), hub.council, self.operator()),
                                  "releases": harbour_release.releases(hub.tree, hub.council, hub.history.rows(), hub.jobs.listed(), hub.kept / GITHUB),

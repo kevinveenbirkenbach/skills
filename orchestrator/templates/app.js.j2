@@ -228,6 +228,13 @@ const HARBOUR_SPRITES = {% include "harbour/scene/sprites.json" %};
 
 {% include "harbour/rest/bench.js" %}
 
+const HARBOUR_POSES = {% include "harbour/island/poses.json" %};
+{% include "harbour/island/figure.js" %}
+
+{% include "harbour/island/stage.js" %}
+
+{% include "harbour/island/diorama.js" %}
+
 (async () => {
   "use strict";
 {% include "page-constants.js" %}
@@ -449,6 +456,7 @@ const HARBOUR_SPRITES = {% include "harbour/scene/sprites.json" %};
 {% include "harbour/art/page.js" %}
 {% include "harbour/tour/page.js" %}
 {% include "harbour/rest/page.js" %}
+{% include "harbour/island/page.js" %}
 {% include "page-models.js" %}
 {% include "page-routing.js" %}
 {% include "page-diffmodes.js" %}

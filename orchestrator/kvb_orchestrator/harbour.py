@@ -15,7 +15,11 @@ VIEW_ROUTE = "/api/harbour"
 NAME = "[a-z0-9-]{1,48}"
 DIGEST = 12
 TILE_ROUTE = re.compile(rf"/harbour/atlas/(z[0-3])/({NAME})(\.lamps)?\.([0-9a-f]{{{DIGEST}}})\.([a-z]{{3,4}})")
+POSE_ROUTE = re.compile(rf"/harbour/poses/([0-9a-f]{{{DIGEST}}})/({NAME})\.webp")
 SPRITES = "harbour/scene/sprites.json"
+POSES = "harbour/island/poses.json"
+POSE_FOLDER = "poses"
+FX = "fx"
 ATLAS = "atlas"
 LAMPS = "lamps"
 TYPES = {"webp": "image/webp", "png": "image/png"}
@@ -68,6 +72,76 @@ def relative(level: str, name: str, lamps: bool, form: str) -> str:
         Where the picture lies inside the atlas folder.
     """
     return f"{level.lower()}/{name}{'.' + LAMPS if lamps else ''}.{form}"
+
+
+def pose_table(templates: jinja2.Environment) -> dict:
+    """Args:
+        templates: the hub's template environment, which holds poses.json.
+
+    Returns:
+        The parsed pose table of the island (346): {version, format, height,
+        figures, poses, views, fx, faces, faceless}.
+    """
+    source, _, _ = templates.loader.get_source(templates, POSES)
+    return json.loads(source)
+
+
+def pose_names(data: dict) -> set[str]:
+    """Args:
+        data: a pose_table().
+
+    Returns:
+        Every picture name the table lists: figure-pose-view for each
+        figure, pose and view, and fx-name for each overlay.
+    """
+    figures = {f"{figure}-{pose}-{view}" for figure in data["figures"] for pose in data["poses"] for view in data["views"]}
+    return figures | {f"{FX}-{name}" for name in data["fx"]}
+
+
+def pose_folder(templates: jinja2.Environment) -> Path:
+    """Args:
+        templates: the hub's template environment.
+
+    Returns:
+        The pose folder beside the templates folder: orchestrator/poses in
+        the repository and the installed hub, /app/poses in the image.
+    """
+    return Path(templates.loader.searchpath[0]).parent / POSE_FOLDER
+
+
+def pose_version(folder_path: Path) -> str:
+    """Args:
+        folder_path: a pose folder.
+
+    Returns:
+        The digest over every picture of the folder, name and bytes, in name
+        order: the version the pose table and the picture URLs carry.
+    """
+    hashed = hashlib.sha256()
+    for path in sorted(folder_path.glob("*.webp")):
+        hashed.update(path.name.encode() + b"\0" + path.read_bytes())
+    return hashed.hexdigest()[:DIGEST]
+
+
+def pose(templates: jinja2.Environment, version: str, name: str) -> tuple[str, bytes]:
+    """Args:
+        templates: the hub's template environment.
+        version: the set version the URL carries.
+        name: the picture's name.
+
+    Returns:
+        (content type, bytes) of the pose or overlay picture. A version other
+        than the table's, a name the table does not list or a picture missing
+        on disk is Missing.
+    """
+    data = pose_table(templates)
+    if version != data["version"] or name not in pose_names(data):
+        raise Missing(f"pose {name}")
+    path = pose_folder(templates) / f"{name}.{data['format']}"
+    try:
+        return TYPES[data["format"]], path.read_bytes()
+    except FileNotFoundError as gone:
+        raise Missing(f"pose {name}") from gone
 
 
 def view(tree: dict, council: Path) -> dict:
