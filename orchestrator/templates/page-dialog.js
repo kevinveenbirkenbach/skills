@@ -89,8 +89,8 @@
 
   /**
    * @param {Object} item a decision, a decision row, a decision card or a permission ask: id, options [{label, description, preview}], recommended (labels joined by PICKED), multi.
-   * @param {Object} how pick: called with the answer, one label, the toggled labels in option order joined by PICKED, or the trimmed Other text, and true for the Other text only; other: the Other field's placeholder; toggled: the Set of toggled labels of a multi decision, kept by the caller across redraws; toggle: null for a multi decision that sends its toggled options with its own Send, else the caller's Accept sends them, the dialog shows no Send and calls toggle after each toggle; chosen: the answer given so far, "" for none; locked: whether the dialog takes no answer; hint: what an answer does, shown in the titles; group: an extra class of the option list; otherSelect: optional {picked(), set(picked), typed(text)}, which replaces the Other row's Send with a Pick toggle, so the text goes out only through the caller's Accept once picked; picking it clears the toggles of a multi decision, toggling an option unpicks it.
-   * @returns {HTMLElement} the dialog an AskUserQuestion shows: numbered options with their description, the recommended ones tagged, a free-text Other row with its green Send or its Pick toggle, whose field starts one line high and grows with its text (data-grow), Send for a multi decision without toggle, and a preview pane beside them once an option has one. The keys 1 to n pick or toggle an option, n + 1 focuses Other.
+   * @param {Object} how pick: called with the answer, one label, the toggled labels in option order joined by PICKED, or the trimmed Other text, and true for the Other text only; other: the Other field's placeholder; toggled: the Set of toggled labels of a multi decision, kept by the caller across redraws; toggle: null for a multi decision that sends its toggled options with its own Send, else the caller's Accept sends them, the dialog shows no Send and calls toggle after each toggle; chosen: the answer given so far, "" for none; locked: whether the dialog takes no answer; hint: what an answer does, shown in the titles; group: an extra class of the option list; otherSelect: optional {picked(), set(picked), typed(text)}, which replaces the Other row's Send: clicking or typing in the Other field picks the row (a focus alone, such as a redraw restoring it, does not) (aria-pressed on it, painted like a picked option), so the text goes out only through the caller's Accept; picking it clears the toggles of a multi decision, toggling an option unpicks it.
+   * @returns {HTMLElement} the dialog an AskUserQuestion shows: numbered options with their description, the recommended ones tagged, a free-text Other row with its green Send or, with otherSelect, no button, whose field starts one line high and grows with its text (data-grow), Send for a multi decision without toggle, and a preview pane beside them once an option has one. The keys 1 to n pick or toggle an option, n + 1 focuses Other.
    */
   function choiceDialog(item, how) {
     const recommended = item.recommended ? item.recommended.split(PICKED) : [];
@@ -135,32 +135,35 @@
     const input = h("textarea", {class: "field", rows: 1, maxlength: OTHER_LIMIT, placeholder: how.other, "aria-label": `Other answer to ${item.id}`, disabled: how.locked, "data-skills": item.repo || "", "data-history": "other-answer", "data-expand": "", "data-grow": ""});
     input.value = typed || drafts.get(item.id) || "";
     const select = how.otherSelect;
-    const chooser = select ? h("button", {type: "button", class: "btn small option-pick", "aria-pressed": String(select.picked()), disabled: how.locked, ...named("Pick", revealed(`Pick this text, Accept sends it: ${how.hint}`))}, icon("bi-check2-circle"), "Pick") : null;
+    const other = h("form", {class: "option other", "aria-pressed": select ? String(select.picked()) : null}, input,
+      select ? null : h("button", {type: "submit", class: "btn small primary", disabled: how.locked, ...named("Send", revealed(`Send this text: ${how.hint}`))}, icon("bi-send"), "Send"));
+    const pickOther = () => {
+      if (select.picked()) {
+        return;
+      }
+      if (item.multi) {
+        how.toggled.clear();
+        buttons.forEach((button) => button.setAttribute("aria-pressed", "false"));
+      }
+      other.setAttribute("aria-pressed", "true");
+      select.set(true);
+    };
     input.addEventListener("input", () => {
       drafts.set(item.id, input.value);
       if (select) {
         select.typed(mentionWire(input).trim());
+        pickOther();
       }
     });
-    if (chooser) {
-      chooser.addEventListener("click", () => {
-        const picking = !select.picked();
-        if (picking && item.multi) {
-          how.toggled.clear();
-          buttons.forEach((button) => button.setAttribute("aria-pressed", "false"));
-        }
-        chooser.setAttribute("aria-pressed", String(picking));
-        select.set(picking);
-      });
+    if (select) {
+      input.addEventListener("click", pickOther);
       buttons.forEach((button) => button.addEventListener("click", () => {
         if (item.multi && select.picked()) {
-          chooser.setAttribute("aria-pressed", "false");
+          other.setAttribute("aria-pressed", "false");
           select.set(false);
         }
       }));
     }
-    const other = h("form", {class: "option other"}, input,
-      chooser || h("button", {type: "submit", class: "btn small primary", disabled: how.locked, ...named("Send", revealed(`Send this text: ${how.hint}`))}, icon("bi-send"), "Send"));
     other.addEventListener("submit", (event) => {
       event.preventDefault();
       if (!select && input.value.trim()) {

@@ -424,8 +424,7 @@ textarea { width: 100%; min-height: 84px; padding: 8px 10px; border: 1px solid v
 .option.other { display: flex; gap: 6px; align-items: center; cursor: default; }
 .option.other:hover { background: var(--panel); border-color: var(--line-strong); }
 .option.other .field { flex: 1; min-width: 0; }
-.option.other:has(.option-pick[aria-pressed="true"]) { background: var(--accent-soft); border-color: var(--accent); }
-.option-pick[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.option.other[aria-pressed="true"], .option.other[aria-pressed="true"]:hover { background: var(--accent-soft); border-color: var(--accent); }
 .choice { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 10px; align-items: start; }
 .choice-preview { margin: 8px 0 0; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--panel); line-height: 1.45; white-space: pre; overflow: auto; max-height: 360px; }
 .text.question { font-weight: 600; }

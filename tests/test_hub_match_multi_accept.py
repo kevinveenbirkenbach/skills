@@ -85,8 +85,8 @@ const dialog = run("matchOptions(multi)");
 const buttons = dialog.all().filter((node) => node.tag === "button" && node.has("option"));
 const other = dialog.find("other")[0];
 const field = other.kids[0];
-const chooser = other.find("option-pick")[0];
-out.dialog = {sends: dialog.find("choice-send").length, submits: other.all().filter((node) => node.attrs.type === "submit").length, pick: chooser.getAttribute("aria-pressed")};
+const chooser = other;
+out.dialog = {sends: dialog.find("choice-send").length, submits: other.all().filter((node) => node.attrs.type === "submit").length, pickButtons: dialog.find("option-pick").length, pick: chooser.getAttribute("aria-pressed")};
 [2, 0, 1, 1].forEach((index) => buttons[index].fire("click"));
 out.toggled = {...look(), pressed: buttons.map((button) => button.getAttribute("aria-pressed")), swipe: typeof run("matchSwipes(multi, false).accept"), lapsed: run("matchSwipes(multi, true).accept")};
 out.toggled.key = press("d");
@@ -95,6 +95,11 @@ run("matchSwipes(multi, false).accept()");
 out.toggled.swiped = [...calls];
 [0, 2].forEach((index) => buttons[index].fire("click"));
 out.untoggled = {...look(), key: press("d")};
+field.fire("focus");
+out.focusOnly = chooser.getAttribute("aria-pressed");
+field.fire("click");
+out.clicked = {...look(), pick: chooser.getAttribute("aria-pressed"), pressed: buttons.map((button) => button.getAttribute("aria-pressed"))};
+field.fire("focus");
 field.value = "  Keep the old one  ";
 field.fire("input");
 calls.length = 0;
@@ -102,14 +107,13 @@ other.fire("submit");
 out.typed = {...look(), submitted: [...calls], key: press("d")};
 buttons[1].fire("click");
 out.typedToggled = {...look(), key: press("d")};
-chooser.fire("click");
+field.fire("click");
 out.other = {...look(), pick: chooser.getAttribute("aria-pressed"), pressed: buttons.map((button) => button.getAttribute("aria-pressed")), key: press("d")};
 buttons[0].fire("click");
 out.unpicked = {...look(), pick: chooser.getAttribute("aria-pressed")};
 buttons[0].fire("click");
 field.value = "";
 field.fire("input");
-chooser.fire("click");
 out.emptyPicked = {...look(), key: press("d")};
 
 let sent = null;
@@ -136,11 +140,11 @@ out.single.picked = [...calls];
 const singleOther = singleDialog.find("other")[0];
 singleOther.kids[0].value = "Neither, wait";
 singleOther.kids[0].fire("input");
+out.single.pickedByTyping = singleOther.getAttribute("aria-pressed");
 calls.length = 0;
 singleButtons[0].fire("click");
 out.single.refused = [...calls];
 out.single.typed = {...look(), key: press("d")};
-singleOther.find("option-pick")[0].fire("click");
 out.single.other = {...look(), key: press("d")};
 const open = card("o", {multi: false, options: [{label: "main", description: ""}, {label: "dev", description: ""}], recommended: ""});
 sandbox.open = open;
@@ -182,8 +186,14 @@ class TestMatchMultiAccept(unittest.TestCase):
         self.assertEqual(empty["key"], {"taken": True, "calls": []})
         self.assertEqual(empty["click"], [])
 
-    def test_the_match_dialog_has_no_send_and_its_other_row_a_pick_toggle(self):
-        self.assertEqual(self.data["dialog"], {"sends": 0, "submits": 0, "pick": "false"})
+    def test_the_match_dialog_has_no_send_and_no_pick_button_its_other_row_is_the_selectable_field(self):
+        self.assertEqual(self.data["dialog"], {"sends": 0, "submits": 0, "pickButtons": 0, "pick": "false"})
+
+    def test_a_focus_alone_such_as_a_redraw_restoring_it_does_not_pick_the_other_row(self):
+        self.assertEqual(self.data["focusOnly"], "false")
+
+    def test_clicking_the_other_field_selects_and_paints_the_row_and_clears_the_toggles(self):
+        self.assertEqual(self.data["clicked"], {"disabled": True, "title": "Accept: Other is picked but empty: type an answer or unpick it · D", "pick": "true", "pressed": ["false"] * 3})
 
     def test_accept_sends_exactly_the_two_toggled_options_in_option_order(self):
         toggled = self.data["toggled"]
@@ -196,16 +206,16 @@ class TestMatchMultiAccept(unittest.TestCase):
     def test_untoggling_every_option_turns_accept_off_again(self):
         self.assertEqual(self.data["untoggled"], {"disabled": True, "title": "Pick at least one option", "key": {"taken": True, "calls": []}})
 
-    def test_typed_other_text_keeps_accept_off_until_other_is_picked_even_with_an_option_toggled(self):
+    def test_typed_other_text_is_the_answer_and_toggling_an_option_unpicks_it_so_accept_stays_off(self):
         blocked = "Accept: Text stands in Other: pick Other to send it, or clear the field first."
-        for state in ("typed", "typedToggled"):
-            with self.subTest(state=state):
-                found = self.data[state]
-                self.assertEqual((found["disabled"], found["title"], found["key"]), (True, f"{blocked} · D", {"taken": True, "calls": [["toast", blocked]]}))
-        self.assertEqual(self.data["typed"]["submitted"], [])
+        typed = self.data["typed"]
+        self.assertEqual((typed["disabled"], typed["title"], typed["submitted"]), (False, "Accept: Keep the old one (swipe right) · D", []))
+        self.assertEqual(typed["key"], {"taken": True, "calls": [["decide", "m", "accept", "Keep the old one"]]})
+        found = self.data["typedToggled"]
+        self.assertEqual((found["disabled"], found["title"], found["key"]), (True, f"{blocked} · D", {"taken": True, "calls": [["toast", blocked]]}))
         self.assertEqual(self.data["unpicked"], {"disabled": True, "title": f"{blocked} · D", "pick": "false"})
 
-    def test_picking_other_clears_the_toggles_and_accept_sends_the_trimmed_text(self):
+    def test_clicking_the_field_picks_other_again_and_accept_sends_the_trimmed_text(self):
         other = self.data["other"]
         self.assertEqual((other["disabled"], other["title"], other["pick"], other["pressed"]), (False, "Accept: Keep the old one (swipe right) · D", "true", ["false"] * 3))
         self.assertEqual(other["key"], {"taken": True, "calls": [["decide", "m", "accept", "Keep the old one"]]})
@@ -222,10 +232,9 @@ class TestMatchMultiAccept(unittest.TestCase):
         self.assertEqual((single["disabled"], single["title"], single["swipe"], single["sends"]), (False, "Accept: main (swipe right) · D", "function", 0))
         self.assertEqual(single["key"], {"taken": True, "calls": [["decide", "s", "accept", "main"]]})
         self.assertEqual(single["picked"], [["decide", "s", "accept", "dev"]])
-        blocked = "Accept: Text stands in Other: pick Other to send it, or clear the field first."
+        self.assertEqual(single["pickedByTyping"], "true")
         self.assertEqual(single["refused"], [["toast", "Pick refused"]])
-        self.assertEqual(single["typed"], {"disabled": True, "title": f"{blocked} · D", "key": {"taken": True, "calls": [["toast", blocked]]}})
-        self.assertEqual(single["other"], {"disabled": False, "title": "Accept: Neither, wait (swipe right) · D", "key": {"taken": True, "calls": [["decide", "s", "accept", "Neither, wait"]]}})
+        self.assertEqual(single["typed"], {"disabled": False, "title": "Accept: Neither, wait (swipe right) · D", "key": {"taken": True, "calls": [["decide", "s", "accept", "Neither, wait"]]}})
         self.assertEqual(self.data["open"], {"disabled": True, "title": "Accept: pick one of its options · D", "swipe": "function", "key": {"taken": True, "calls": [["toast", "Accept: pick one of its options"]]}})
 
     def test_every_choice_dialog_caller_names_its_toggle(self):

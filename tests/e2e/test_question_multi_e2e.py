@@ -42,7 +42,7 @@ MATCH = """(async () => {@HELPERS@@CAPTURE@
   }
   const options = () => all(".match-options button.option", card);
   const pick = document.querySelector("#main .match-actions .match-accept");
-  const otherPick = card.querySelector(".option.other .option-pick");
+  const otherPick = card.querySelector("form.option.other");
   const before = {...look(options(), pick), title: pick.dataset.tip, native: pick.hasAttribute("title"), sends: card.querySelectorAll(".choice-send, .option.other button[type=submit]").length, otherPick: otherPick ? otherPick.getAttribute("aria-pressed") : null};
   document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "d", bubbles: true, cancelable: true}));
   await new Promise((done) => setTimeout(done, 300));
