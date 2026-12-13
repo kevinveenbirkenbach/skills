@@ -26,7 +26,8 @@ sheet streams after a passkey; the queue cleanup removes it.
 - `--need-gb <N>` overrides learned disk need; `--cpus <N>` overrides the
   learned CPU share with N cores.
 - `--max-gb <N>` caps the job tree's RAM: past it hold ends the tree, exits
-  137 and logs `capped`; the peak is learned.
+  137 and logs `capped`; the peak is learned. `--seed-gb <N>` books N GiB
+  until then (`learning.md`).
 - A granted job, a job alone too, runs pinned to its booked cores but at
   most the band's headroom (band high less the CPU load), never above
   `load_limits.core_ceiling` (default 85 % of the cores) nor below

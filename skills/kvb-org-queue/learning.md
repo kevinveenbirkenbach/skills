@@ -52,7 +52,10 @@ signature>`, which older rows carry. A granted job keeps the footprint it
 was granted on.
 
 Until then the seeds hold: `slot_need_gb[kind]` for disk, the whole
-`budget_percent` as footprint.
+`budget_percent` as footprint. `hold --seed-gb N` books N GiB of RAM in
+place of a learned kind's share until the command's signature has
+`history.MIN_RUNS` runs of its own under that kind; a kind nothing learned
+yet still books `budget_percent`.
 The optional `slot_limits {kind: N}` is the operator's hard cap per kind.
 The optional `ram_cap_percent {kind: percent}` caps the RAM share a job of
 that kind books, its footprint and its ceiling, while the learned shares and

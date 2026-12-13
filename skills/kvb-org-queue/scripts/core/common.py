@@ -84,6 +84,7 @@ NUMBER = re.compile(r"(0|[1-9][0-9]{0,5})(\.[0-9]{1,3})?")
 HISTORY_SHOWN = 20
 HOTFIX = "hotfix/"
 FROZEN = "footprint"
+SEED = "seed_ram"
 ALIASES = "aliases"
 ADMIT = "admit"
 ADMITS = "admits"

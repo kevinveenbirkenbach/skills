@@ -19,6 +19,7 @@ from kvbq_common import (
     CODE,
     HOTFIX,
     LOG,
+    SEED,
     Stale,
     cores,
     fail,
@@ -119,7 +120,19 @@ def hold_need(args: argparse.Namespace, cfg: dict, names: tuple[str, ...]) -> fl
         fail("--need-gb must be 0 or more")
     if (refused := memcap.problem(args.max_gb)) is not None:
         fail(refused)
+    if args.seed_gb is not None and not args.seed_gb > 0:
+        fail("--seed-gb must be more than 0")
     return need
+
+
+def seeded_ram(seed_gb: float | None) -> dict[str, float]:
+    """Returns:
+        {SEED: --seed-gb as percentage points of MemTotal}, {} without it.
+    """
+    if seed_gb is None:
+        return {}
+    total = watch.meminfo_kb(watch.MEMINFO.read_text(encoding="utf-8"))["MemTotal"] * 1024
+    return {SEED: 100 * seed_gb * memcap.GB / total}
 
 
 def armed(forward: Callable[[int, object], None]) -> int:
@@ -341,7 +354,7 @@ def cmd_hold(args: argparse.Namespace) -> int:
             "child_start": None, "status": "waiting", "enqueued": time.time(), "granted": None,
             "cmd": shlex.join(args.command), "title": title, ALIASES: list(names), CLAIMS: claims_for(here, shlex.join(args.command)),
             cores.CPUS: args.cpus, history.SUBKIND: explicit or history.subkind(args.kind, shlex.join(args.command)),
-            history.REPOSITORY: repository(here), history.BRANCH: branch(here), **({hubrows.ROW: True} if row is not None else {}),
+            history.REPOSITORY: repository(here), history.BRANCH: branch(here), **({hubrows.ROW: True} if row is not None else {}), **seeded_ram(args.seed_gb),
         })
         try:
             return granted_run(holder, entry, wake, lock_fd)

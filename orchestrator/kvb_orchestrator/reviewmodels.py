@@ -6,9 +6,8 @@ from .errors import ToolError
 
 TIERS = ("small", "medium", "full")
 LENSES = ("reviewer", "standards", "legal", "skeptic", "blocker")
-SCRIPTED = ("quality", "security", "principles", "performance", "waivers")
 KEYS = {"lines", "harnesses"}
-OPTIONAL = {"queued"}
+LEGACY = {"queued"}
 LINES = (1, 100_000)
 HARNESS_LIMIT = 12
 MODELS_LIMIT = 20
@@ -28,7 +27,6 @@ DEFAULTS = {
         "codex": {"models": [], "lenses": {}},
         "gemini-cli": {"models": [], "lenses": {}},
     },
-    "queued": list(SCRIPTED),
 }
 
 
@@ -49,27 +47,21 @@ def lenses_of(raw: object, name: str, models: list[str]) -> dict:
     return out
 
 
-def queued_of(raw: object) -> list[str]:
-    if not isinstance(raw, list) or not all(isinstance(name, str) and name in SCRIPTED for name in raw) or len(set(raw)) != len(raw):
-        raise ToolError(f"review.queued must list distinct lenses of {', '.join(SCRIPTED)}")
-    return list(raw)
-
-
 def review_setting(raw: object) -> dict:
     """Args:
-        raw: {"lines", "harnesses"} of requirement 159 and, from requirement
-            257, an optional "queued": lines the size above which a push
-            review is MEDIUM; harnesses per harness name its selectable
-            models and per tier and lens the model it runs, every one of
-            them from its models; queued the script lenses review.py run
-            holds in queue.py hold, every one of them when absent.
+        raw: {"lines", "harnesses"} of requirement 159: lines the size above
+            which a push review is MEDIUM; harnesses per harness name its
+            selectable models and per tier and lens the model it runs, every
+            one of them from its models. A "queued" list that requirement
+            257 saved is dropped, so a file still holding it keeps every
+            other setting.
 
     Returns:
         The table kvb-code-review's review_tiers.table() reads from this
         file; it holds model and lens names only, never a secret.
     """
-    if not isinstance(raw, dict) or not KEYS <= set(raw) <= KEYS | OPTIONAL:
-        raise ToolError("review must hold lines and harnesses, and may hold queued")
+    if not isinstance(raw, dict) or not KEYS <= set(raw) <= KEYS | LEGACY:
+        raise ToolError("review must hold exactly lines and harnesses")
     lines = raw["lines"]
     if isinstance(lines, bool) or not isinstance(lines, int) or not LINES[0] <= lines <= LINES[1]:
         raise ToolError(f"review.lines must be a whole number from {LINES[0]} to {LINES[1]}")
@@ -82,4 +74,4 @@ def review_setting(raw: object) -> dict:
             raise ToolError(f"review.harnesses.{name} must hold exactly models and lenses")
         models = models_of(entry["models"], name)
         out[name] = {"models": models, "lenses": lenses_of(entry["lenses"], name, models)}
-    return {"lines": lines, "harnesses": out, **({"queued": queued_of(raw["queued"])} if "queued" in raw else {})}
+    return {"lines": lines, "harnesses": out}

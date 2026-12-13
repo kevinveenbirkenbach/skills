@@ -41,8 +41,13 @@ STANDARD_DIRS = ("docs/contributing/",)
 ROLE = re.compile(r"^roles/([^/]+)/")
 HEADING = re.compile(r"^#{1,6}\s+\S")
 HARNESS = "harness:"
-QUEUE_KIND = "test"
+QUEUE_KIND = "test/review"
+SEED_GB = 20
+REVIEW_HOLD = "KVB_REVIEW_HOLD"
+HELD = "held-"
+HELD_MODES = ("staged", "all", "base")
 LENS_MEMORY_GB = 30
+HOLD_MEMORY_GB = LENS_MEMORY_GB + 2
 MEMORY_POLL_SECONDS = 1
 MAX_FILES = 50
 GB = 1024**3
@@ -56,9 +61,9 @@ class Lens:
         name: the lens name findings carry.
         scope: "file" for a lens keyed per file, "diff" for one keyed by the
             whole change's patch id.
-        script: whether review.py runs it as a process; else a subagent or
-            a harness skill judges and review.py records its answer; which
-            script lenses wait in queue.py hold is review_tiers.queued_of().
+        script: whether review.py runs it as a process, inside the run's
+            one queue.py hold (hold()); else a subagent or a harness skill
+            judges and review.py records its answer.
         standards: whether its key carries the standards digest.
         strict: whether a skip or a failure leaves it unreviewed, so the
             verdict stays pending, instead of being listed as skipped.
@@ -185,14 +190,59 @@ def command(lens: Lens, repo: Path, scope: review_scope.Scope, files: list[str],
     return performance_command(scope, measure)
 
 
-def queued(argv: list[str], task: str) -> list[str]:
+def held_mode(repo: Path, scope: review_scope.Scope) -> str:
     """Returns:
-        The queue.py hold of argv without --need-gb, so the queue books the
-        disk and RAM it learned for the lens's command, and with --max-gb
-        LENS_MEMORY_GB, so the hold ends a tree past the lens cap too.
+        The review.py subcommand a run's hold runs: HELD and the mode of
+        quality_mode(), so the queue learns a staged, a whole-tree and a
+        ranged run under signatures of their own (`review.py held-staged`,
+        `held-all`, `held-base`), their peaks being far apart.
     """
-    return [sys.executable, "-I", str(QUEUE), "hold", "--kind", QUEUE_KIND, "--task", task, "--max-gb", str(LENS_MEMORY_GB), "--",
-            "timeout", str(LENS_SECONDS), *argv]
+    return HELD + quality_mode(repo, scope)[0].lstrip("-")
+
+
+def hold(argv: list[str], task: str) -> list[str]:
+    """Returns:
+        The one queue.py hold of a review run's held argv, its kind
+        QUEUE_KIND, without --need-gb, so the queue books the disk and RAM
+        it learned for that command, SEED_GB of RAM until it learned it,
+        and with --max-gb HOLD_MEMORY_GB on the whole tree, above
+        LENS_MEMORY_GB, so watched() stops a lens past its cap first and the
+        run goes on with the next lens.
+    """
+    return [sys.executable, "-I", str(QUEUE), "hold", "--kind", QUEUE_KIND, "--task", task, "--max-gb", str(HOLD_MEMORY_GB), "--seed-gb", str(SEED_GB), "--", *argv]
+
+
+def taken(command: list[str]) -> int:
+    """Returns:
+        The exit code of the hold command, run with REVIEW_HOLD naming this
+        process, which own_hold() of the held review.py checks. An interrupt
+        reaches the hold as SIGTERM, which it forwards to its tree, and is
+        raised once the hold ended, never the SIGKILL of subprocess.run that
+        would leave the held tree outside the queue's accounting.
+    """
+    with subprocess.Popen(command, env={**os.environ, REVIEW_HOLD: str(os.getpid())}) as process:
+        try:
+            return process.wait()
+        except KeyboardInterrupt:
+            process.terminate()
+            process.wait()
+            raise
+
+
+def own_hold() -> bool:
+    """Returns:
+        Whether REVIEW_HOLD names an ancestor of this process that runs
+        review.py, as taken() sets it: a hold review.py took itself, never
+        one a caller wrapped around it, whose lenses would nest holds.
+    """
+    marker = os.environ.get(REVIEW_HOLD, "")
+    if not marker.isdigit() or os.getpid() not in tree(processes(), int(marker)):
+        return False
+    try:
+        words = (PROC / marker / "cmdline").read_bytes().split(b"\0")
+    except OSError:
+        return False
+    return any(Path(os.fsdecode(word)).name == "review.py" for word in words)
 
 
 def held_job() -> str | None:
@@ -207,14 +257,6 @@ def held_job() -> str | None:
     cores = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(cores)
     return os.environ.get(cores.JOB) or None
-
-
-def in_hold(argv: list[str]) -> bool:
-    """Returns:
-        Whether argv is a queued() command, whose own timeout bounds the run
-        after the queue grants it.
-    """
-    return argv[2:4] == [str(QUEUE), "hold"]
 
 
 def processes() -> dict[int, tuple[int, int]]:
@@ -253,24 +295,19 @@ def halt(pids: list[int]) -> None:
             os.kill(pid, signal.SIGKILL)
 
 
-def stop_reason(used: int, held: bool, started: float) -> dict | None:
+def stop_reason(used: int, started: float) -> dict | None:
     if used > LENS_MEMORY_GB * GB:
         return {"capped": f"lens stopped at its memory cap of {LENS_MEMORY_GB} GB with {used / GB:.1f} GB resident"}
-    if not held and time.time() - started > LENS_SECONDS:
+    if time.time() - started > LENS_SECONDS:
         return {"problem": f"timed out after {LENS_SECONDS} seconds"}
     return None
 
 
-def watched(process: subprocess.Popen, held: bool, started: float) -> tuple[str, str, dict | None]:
-    """Args:
-        held: whether process is a queued() hold, which only its own timeout
-            bounds and which outlives its stopped lens to free its slot.
-
-    Returns:
+def watched(process: subprocess.Popen, started: float) -> tuple[str, str, dict | None]:
+    """Returns:
         The stdout and stderr of process, with None when it ended on its own,
-        else stop_reason(): its tree, below a hold only the hold's
-        descendants, is killed once it holds more than LENS_MEMORY_GB
-        resident, or outside a hold past LENS_SECONDS.
+        else stop_reason(): its tree is killed once it holds more than
+        LENS_MEMORY_GB resident or past LENS_SECONDS.
     """
     while True:
         try:
@@ -279,10 +316,9 @@ def watched(process: subprocess.Popen, held: bool, started: float) -> tuple[str,
         except subprocess.TimeoutExpired:
             table = processes()
         members = tree(table, process.pid)
-        victims = members[1:] if held else members
-        reason = stop_reason(sum(table[pid][1] for pid in members), held, started) if victims else None
+        reason = stop_reason(sum(table[pid][1] for pid in members), started) if members else None
         if reason is not None:
-            halt(victims)
+            halt(members)
             out, err = process.communicate()
             return out, err, reason
 
@@ -295,7 +331,7 @@ def run_one(repo: Path, item: tuple[Lens, list[str]]) -> tuple[str, dict]:
     except OSError as error:
         return lens.name, {"started": started, "problem": str(error)}
     with process:
-        out, err, reason = watched(process, in_hold(argv), started)
+        out, err, reason = watched(process, started)
     if reason is not None:
         return lens.name, {"started": started, **reason}
     return lens.name, {"started": started, "code": process.returncode, "stdout": out, "stderr": err[-TAIL:]}

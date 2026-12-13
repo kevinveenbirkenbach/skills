@@ -37,7 +37,7 @@ In one message:
 
 - **Scripts**: `review.py run --target <spec> --task <register task>
   [--measure "<command>"]` in the background; read `run.md` first
-  (queueing, memory cap, left-out files, 50-file limit, catalogs).
+  (its one queue hold, memory cap, left-out files, 50-file limit, catalogs).
   Generated gettext catalogs count as one reviewed unit: the `catalogs`
   lens checks their format strings, headers and msgid sets, never their
   msgstr text; translations are trusted as generated (the residual).

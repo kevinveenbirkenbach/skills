@@ -2,7 +2,7 @@
 """Queue the heavy jobs of parallel agents and grant them in a fixed order, without messages.
 
 Usage:
-    queue.py hold --kind KIND --task TASK [--need-gb N] [--max-gb N] [--hotfix SLUG] [--session ID]
+    queue.py hold --kind KIND --task TASK [--need-gb N] [--max-gb N] [--seed-gb N] [--hotfix SLUG] [--session ID]
         [--receipt LEVEL --log PATH] -- CMD...
     queue.py list [--json]
     queue.py history
@@ -98,6 +98,10 @@ Args:
             reason, sets it as the entry's reason, ends the tree like a hung
             one (stop()) and exits memcap.CAPPED_EXIT; the history row
             carries memcap.CAPPED and the peak, which learning keeps.
+        --seed-gb: the RAM in GiB the job books in place of its learned
+            kind's share until its command signature has history.MIN_RUNS
+            runs of its own under the kind (load.footprint()); an unlearned
+            kind still books budget_percent.
         --hotfix: the slug of the register row hotfix/<slug> the job proves;
             hotfix jobs go first.
         --session: the caller's session for runtimes other than Claude Code.

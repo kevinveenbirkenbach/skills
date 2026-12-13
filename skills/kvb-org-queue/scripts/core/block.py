@@ -300,6 +300,7 @@ def cli() -> argparse.ArgumentParser:
     hold.add_argument("--task", required=True)
     hold.add_argument("--need-gb", type=float)
     hold.add_argument("--max-gb", type=float)
+    hold.add_argument("--seed-gb", type=float)
     hold.add_argument("--cpus", type=int)
     hold.add_argument("--hotfix")
     hold.add_argument("--session")

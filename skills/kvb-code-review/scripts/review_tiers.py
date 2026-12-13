@@ -43,7 +43,6 @@ DEFAULTS = {
         "codex": {"models": [], "lenses": {}},
         "gemini-cli": {"models": [], "lenses": {}},
     },
-    "queued": ["quality", "security", "principles", "performance", "waivers"],
 }
 
 
@@ -119,15 +118,6 @@ def table(path: Path = TABLE) -> dict:
 def limit_of(found: dict) -> int:
     value = found.get("lines")
     return value if isinstance(value, int) and value > 0 else DEFAULTS["lines"]
-
-
-def queued_of(found: dict) -> set[str]:
-    """Returns:
-        The script lenses review.py run holds in queue.py hold: the table's
-        `queued` list, every script lens unless a hand edit names fewer.
-    """
-    listed = found.get("queued")
-    return {name for name in listed if isinstance(name, str)} if isinstance(listed, list) else set(DEFAULTS["queued"])
 
 
 def model(found: dict, runtime: str, tier: str, lens: str) -> str:

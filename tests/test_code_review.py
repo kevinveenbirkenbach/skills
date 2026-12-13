@@ -8,9 +8,11 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 import unittest
 from pathlib import Path
 
+from kvb_org_queue.support import QUEUE, Commands
 from review_support import (
     MEDIUM,
     SKILL,
@@ -208,25 +210,30 @@ class TestQualityLens(ReviewCase):
         self.assertEqual(quality[-1][2][3:5], ["--db", self.db()])
 
 
-def held_lenses(entries: list[list]) -> set[str]:
-    held = (argv[argv.index("--") + 1:] for name, _, argv in entries if name == "queue")
-    return {Path(command[command.index("-I") + 1]).stem for command in held}
+def holds(entries: list[list]) -> list[list[str]]:
+    return [argv for name, _, argv in entries if name == "queue"]
+
+
+def held_command(hold: list[str]) -> list[str]:
+    return hold[hold.index("--") + 1:]
 
 
 class TestDryRun(ReviewCase):
     with_quality = True
 
-    def test_a_dry_run_prints_every_script_lens_queued_and_starts_none(self):
+    def test_a_dry_run_prints_the_one_hold_and_every_lens_inline_and_starts_none(self):
         out = json.loads(self.ok("run", "--repo", str(self.repo), "--target", self.target, "--measure", "python3 -V", "--dry-run"))
         self.assertEqual(out["skipped"], {})
         self.assertEqual(set(out["jobs"]), {"quality", "security", "principles", "performance", "waivers"})
         lenses = script("review_lenses")
-        held = [str((self.root / "skills" / "kvb-org-queue" / "scripts" / "queue.py").resolve()), "hold", "--kind", "test", "--task", "work/review",
-                "--max-gb", str(lenses.LENS_MEMORY_GB), "--", "timeout", str(lenses.LENS_SECONDS)]
+        queue = str((self.root / "skills" / "kvb-org-queue" / "scripts" / "queue.py").resolve())
+        self.assertEqual(out["hold"][2:13], [queue, "hold", "--kind", "test/review", "--task", "work/review", "--max-gb", str(lenses.HOLD_MEMORY_GB),
+                                             "--seed-gb", str(lenses.SEED_GB), "--"])
+        self.assertNotIn("--need-gb", out["hold"])
+        self.assertEqual([Path(word).name for word in held_command(out["hold"])[2:4]], ["review.py", "held-base"])
         for name, argv in out["jobs"].items():
             with self.subTest(lens=name):
-                self.assertEqual(argv[2:13], held)
-                self.assertNotIn("--need-gb", argv)
+                self.assertNotIn(queue, argv)
         self.assertEqual([entry for entry in starts(self.root) if entry[2] != ["--version"]], [])
 
 
@@ -247,25 +254,54 @@ class TestRunInsideHold(ReviewCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertNotEqual(starts(self.root), [])
 
+    def test_a_held_run_without_review_s_own_hold_is_refused_whatever_its_marker(self):
+        lenses = script("review_lenses")
+        self.env[queue_job_variable()] = "test-43"
+        for marker in (None, "1", str(os.getpid()), "x"):
+            with self.subTest(marker=marker):
+                env = {**self.env, **({lenses.REVIEW_HOLD: marker} if marker is not None else {})}
+                done = review(self.root, env, "held-base", "--repo", str(self.repo), "--target", self.target, "--task", "work/review")
+                self.assertEqual(done.returncode, 2)
+                self.assertIn("runs only inside the queue hold review.py run takes", done.stderr)
+        self.assertEqual(starts(self.root), [])
+
+
+class TestOneHold(ReviewCase):
+    with_quality = True
+
+    def test_a_run_takes_exactly_one_hold_and_runs_every_lens_inline_inside_it_quality_included(self):
+        self.ok("run", "--repo", str(self.repo), "--target", self.target)
+        entries = starts(self.root)
+        [hold] = holds(entries)
+        self.assertEqual(hold[hold.index("--kind") + 1], "test/review")
+        self.assertEqual(Path(held_command(hold)[2]).name, "review.py")
+        ran = [name for name, _, argv in entries if name != "queue" and argv != ["--version"]]
+        self.assertEqual(set(ran), {"quality", "security", "principles"})
+        self.assertLess(min(at for name, at, _ in entries if name == "queue"), min(at for name, at, argv in entries if name in ran and argv != ["--version"]))
+        self.assertEqual({item["lens"]: item["status"] for item in self.plan()["lenses"] if item["script"] and item["lens"] != "performance"},
+                         dict.fromkeys(("quality", "security", "principles", "waivers"), "cached"))
+
+    def test_a_staged_and_a_ranged_run_hold_under_different_signatures(self):
+        (self.repo / "src" / "app.py").write_text("VALUE = 4\n", encoding="utf-8")
+        git(self.repo, "add", "src/app.py")
+        staged = json.loads(self.ok("run", "--repo", str(self.repo), "--target", "staged", "--dry-run"))["hold"]
+        ranged = json.loads(self.ok("run", "--repo", str(self.repo), "--target", self.target, "--dry-run"))["hold"]
+        self.assertEqual([held_command(staged)[3], held_command(ranged)[3]], ["held-staged", "held-base"])
+
+    def test_negative_control_an_unchanged_tree_takes_no_hold(self):
+        self.ok("run", "--repo", str(self.repo), "--target", self.target)
+        (self.root / "lens.log").unlink()
+        self.ok("run", "--repo", str(self.repo), "--target", self.target)
+        self.assertEqual(holds(starts(self.root)), [])
+
 
 class TestMemory(ReviewCase):
-    def queued_setting(self, names: list[str]) -> None:
-        table = self.root / "home" / ".local" / "state" / "kvb-orchestrator" / "settings.json"
-        table.parent.mkdir(parents=True, exist_ok=True)
-        table.write_text(json.dumps({"review": {"queued": names}}), encoding="utf-8")
-
-    def test_lenses_run_one_at_a_time_and_every_script_lens_waits_in_the_queue(self):
+    def test_lenses_run_one_at_a_time_inside_the_run_s_one_hold(self):
         self.env["REVIEW_FAKE"] = json.dumps({name: {"sleep": 1} for name in ("security", "principles")})
         self.ok("run", "--repo", str(self.repo), "--target", self.target, "--task", "work/review")
         started = {name: at for name, at, _ in starts(self.root) if name in ("security", "principles")}
         self.assertGreaterEqual(abs(started["security"] - started["principles"]), 1.0)
-        self.assertEqual(held_lenses(starts(self.root)), {"security", "principles", "waivers"})
-
-    def test_negative_control_the_old_heavy_list_runs_principles_direct(self):
-        self.queued_setting(["quality", "security", "performance"])
-        self.ok("run", "--repo", str(self.repo), "--target", self.target, "--task", "work/review")
-        self.assertEqual(held_lenses(starts(self.root)), {"security"})
-        self.assertIn("principles", [name for name, _, _ in starts(self.root)])
+        self.assertEqual(len(holds(starts(self.root))), 1)
 
     def test_a_lens_that_ended_stays_recorded_when_the_run_dies_in_a_later_lens(self):
         self.env["REVIEW_FAKE"] = json.dumps({"security": {"sleep": 0}, "principles": {"sleep": 60}})
@@ -279,7 +315,7 @@ class TestMemory(ReviewCase):
         self.assertNotEqual(self.lens("security")["status"], "run")
         self.assertEqual(self.lens("principles")["status"], "run")
 
-    def test_a_due_queued_lens_without_a_task_is_refused_before_any_lens_starts(self):
+    def test_a_due_lens_without_a_task_is_refused_before_any_lens_starts(self):
         done = review(self.root, self.env, "run", "--repo", str(self.repo), "--target", self.target, "--tier", self.tier)
         self.assertNotEqual(done.returncode, 0)
         self.assertIn("security, principles, waivers only run through queue.py hold: pass --task", done.stderr)
@@ -339,37 +375,24 @@ class LensModuleCase(unittest.TestCase):
 
 
 class TestLensTimeout(LensModuleCase):
-    WAIT = "import os, sys, time; time.sleep(2); os.execvp(sys.argv[1], sys.argv[1:])"
-    HOLD = "import os, sys, time; time.sleep(2); args = sys.argv[sys.argv.index('--') + 1:]; os.execvp(args[0], args)"
-
     def setUp(self):
         super().setUp()
         self.mod.LENS_SECONDS = 1
         self.mod.MEMORY_POLL_SECONDS = 0.1
 
-    def run_lens(self, held: bool) -> dict:
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        fake = Path(tmp.name) / "queue.py"
-        fake.write_text(self.HOLD, encoding="utf-8")
-        self.mod.QUEUE = fake
-        argv = self.mod.queued([sys.executable, "-c", "pass"], "work/t")
-        if not held:
-            argv = [sys.executable, "-c", self.WAIT, *argv[argv.index("--") + 1:]]
+    def run_lens(self, seconds: float) -> dict:
         lens = self.mod.Lens("security", "diff", True, False)
-        return self.mod.run_one(Path.cwd(), (lens, argv))[1]
+        return self.mod.run_one(Path.cwd(), (lens, [sys.executable, "-c", f"import time; time.sleep({seconds})"]))[1]
 
-    def test_the_queue_wait_does_not_count_against_a_lens_in_a_hold(self):
-        self.assertEqual(self.run_lens(held=True).get("code"), 0)
+    def test_an_inline_lens_past_its_seconds_times_out(self):
+        self.assertIn("timed out", self.run_lens(3).get("problem", ""))
 
-    def test_negative_control_the_same_wait_outside_a_hold_times_out(self):
-        self.assertIn("timed out", self.run_lens(held=False).get("problem", ""))
+    def test_negative_control_an_inline_lens_within_its_seconds_ends(self):
+        self.assertEqual(self.run_lens(0).get("code"), 0)
 
 
 class TestLensMemoryCap(LensModuleCase):
     SLEEP = "import time; time.sleep(30)"
-    HOLD = ("import pathlib, subprocess, sys; args = sys.argv[sys.argv.index('--') + 1:]; code = subprocess.run(args, check=False).returncode; "
-            "pathlib.Path(__file__).with_name('child.code').write_text(str(code)); sys.exit(128 - code if code < 0 else code)")
 
     def setUp(self):
         super().setUp()
@@ -394,21 +417,74 @@ class TestLensMemoryCap(LensModuleCase):
         self.assertEqual(result.get("code"), 0)
         self.assertNotIn("capped", result)
 
-    def test_below_a_hold_only_the_lens_is_stopped_and_the_hold_ends_itself(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        fake = Path(tmp.name) / "queue.py"
-        fake.write_text(self.HOLD, encoding="utf-8")
-        self.mod.QUEUE = fake
-        self.inflate()
-        result = self.mod.run_one(Path.cwd(), (self.lens, self.mod.queued([sys.executable, "-c", self.SLEEP], "work/t")))[1]
-        self.assertIn("memory cap", result.get("capped", ""))
-        self.assertEqual((Path(tmp.name) / "child.code").read_text(encoding="utf-8"), str(-signal.SIGKILL))
+    def test_the_hold_caps_the_tree_above_the_lens_cap(self):
+        hold = self.mod.hold(["true"], "work/review")
+        self.assertGreater(float(hold[hold.index("--max-gb") + 1]), self.mod.LENS_MEMORY_GB)
+
+    def test_a_capped_lens_lets_the_next_lens_run_to_its_end(self):
+        real = self.mod.processes
+
+        def cmdline(pid: int) -> bytes:
+            try:
+                return (self.mod.PROC / str(pid) / "cmdline").read_bytes()
+            except OSError:
+                return b""
+
+        self.mod.processes = lambda: {pid: (parent, 2 * self.mod.GB if b"sleep(30)" in cmdline(pid) else used) for pid, (parent, used) in real().items()}
+        later = self.mod.Lens("security", "diff", True, False)
+        jobs = [(self.lens, [sys.executable, "-c", self.SLEEP]), (later, [sys.executable, "-c", "import time; time.sleep(0.5)"])]
+        results = dict(self.mod.run_all(Path.cwd(), jobs))
+        self.assertIn("capped", results["quality"])
+        self.assertEqual(results["security"].get("code"), 0)
 
     def test_the_tree_holds_the_root_and_its_descendants_only(self):
         table = {1: (0, 1), 10: (1, 1), 11: (10, 1), 12: (11, 1), 20: (1, 1), 30: (5, 1)}
         self.assertEqual(self.mod.tree(table, 10), [10, 11, 12])
         self.assertEqual(self.mod.tree(table, 99), [])
+
+
+class TestHoldInterrupt(LensModuleCase):
+    def test_an_interrupt_terminates_the_hold_and_waits_for_it_never_kills_it(self):
+        calls = []
+
+        class Hold:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                return False
+
+            def wait(self):
+                calls.append("wait")
+                if calls == ["wait"]:
+                    raise KeyboardInterrupt
+                return -signal.SIGTERM
+
+            def terminate(self):
+                calls.append("terminate")
+
+            def kill(self):
+                calls.append("kill")
+
+        self.mod.subprocess = types.SimpleNamespace(Popen=Hold)
+        with self.assertRaises(KeyboardInterrupt):
+            self.mod.taken(["true"])
+        self.assertEqual(calls, ["wait", "terminate", "wait"])
+
+
+class TestHoldUnderTheQueue(Commands, LensModuleCase):
+    def setUp(self):
+        Commands.setUp(self)
+        LensModuleCase.setUp(self)
+
+    def test_the_queue_grants_the_one_hold_a_review_takes_and_runs_its_command(self):
+        argv = self.mod.hold(["true"], "work/a")
+        self.assertEqual(Path(argv[2]).resolve(), QUEUE.resolve())
+        done = self.run_queue(argv[3], "--session", "s1", *argv[4:])
+        self.assertEqual(done.returncode, 0, done.stderr)
 
 
 class TestCappedLensStaysUnreviewed(unittest.TestCase):

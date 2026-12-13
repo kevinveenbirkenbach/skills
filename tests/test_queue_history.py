@@ -201,6 +201,38 @@ class TestRowLearning(Isolated):
                 self.assertFalse(steps(command, self.queue.watch))
 
 
+class TestSeedRam(Isolated):
+    SEEDED = 40.0
+    HELD = f"{REPO}: review.py held-base"
+
+    def entry(self, seeded: bool) -> dict:
+        return {"id": "test-9", "kind": "test", "status": "waiting", "workdir": f"/nowhere/{REPO}", "cmd": "python3 review.py held-base",
+                self.queue.ALIASES: [self.HELD], **({self.queue.parts["common"].SEED: self.SEEDED} if seeded else {})}
+
+    def footprint(self, seeded: bool, rows: list[dict]) -> dict:
+        signatures, kinds = self.queue.history.learn(rows, fixtures.NOW, CFG)
+        return self.queue.parts["load"].footprint(self.entry(seeded), signatures, kinds)
+
+    def test_a_seeded_hold_books_its_seed_ram_until_its_signature_is_learned(self):
+        kind_only = runs(f"{REPO}: make test", 5, LIGHT_USE, kind="test")
+        self.assertEqual(self.footprint(True, kind_only)["ram"], self.SEEDED)
+        learned = [*kind_only, *runs(self.HELD, 5, HEAVY_USE, kind="test", start=10)]
+        self.assertEqual(self.footprint(True, learned), self.footprint(False, learned))
+        self.assertNotEqual(self.footprint(True, learned)["ram"], self.SEEDED)
+
+    def test_seed_gb_is_stored_as_its_share_of_memtotal(self):
+        meminfo = Path(os.environ["HOME"]) / "meminfo"
+        meminfo.parent.mkdir(parents=True, exist_ok=True)
+        meminfo.write_text(f"MemTotal: {100 * 1024 * 1024} kB\nMemAvailable: 1 kB\n", encoding="utf-8")
+        with mock.patch.object(self.queue.watch, "MEMINFO", meminfo):
+            self.assertEqual(self.queue.parts["holder"].seeded_ram(20.0), {self.queue.parts["common"].SEED: 20.0})
+        self.assertEqual(self.queue.parts["holder"].seeded_ram(None), {})
+
+    def test_negative_control_without_a_seed_the_unlearned_signature_books_its_kind_share(self):
+        kind_only = runs(f"{REPO}: make test", 5, LIGHT_USE, kind="test")
+        self.assertNotEqual(self.footprint(False, kind_only)["ram"], self.SEEDED)
+
+
 class TestRowHolds(unittest.TestCase):
     write_config = fixtures.Commands.write_config
     entries = fixtures.Commands.entries
