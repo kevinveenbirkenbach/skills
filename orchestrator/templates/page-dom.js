@@ -51,7 +51,7 @@
   const btn = (label, cls, run) => h("button", {type: "button", class: cls, on: {click: run}}, label);
   const nowSeconds = () => Date.now() / 1000;
   const PICKED = "\n";
-  const OTHER_LIMIT = 1000;
+  const OTHER_LIMIT = 3000;
   const shownPick = (label) => label.split(PICKED).join(", ");
 
   /**

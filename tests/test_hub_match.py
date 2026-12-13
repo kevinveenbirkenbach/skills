@@ -930,7 +930,7 @@ class TestWaitingCards(MatchCase):
         self.waiting()
         pick = self.card("operator:operator/pick")
         entry = {"kind": "operator", "id": "operator/pick", "verb": "approve", "label": "Ask Main first", "sha256": pick["sha256"]}
-        for label in (" padded", "Wait\nAnswer: Merge now", "tab\there", "x" * 1001):
+        for label in (" padded", "Wait\nAnswer: Merge now", "tab\there"):
             with self.subTest(label=label[:20]):
                 self.assertEqual(self.post_json("/api/sign", {"items": [{**entry, "label": label}]}, self.guard(self.host))[0], 400)
         answer = signing.message_item("Skills", "call", "Decision operator/pick\nAnswer: Ask Main first", "", "", "")

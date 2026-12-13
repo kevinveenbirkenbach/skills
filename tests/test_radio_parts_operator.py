@@ -12,9 +12,9 @@ from unittest import mock
 import test_operator
 import test_queue_cleanup
 from kvb_org_queue import support as fixtures
-from radio_parts_support import news, reassembled, refusing, words
+from radio_parts_support import news, reassembled, refusing, untrusted, words
 
-LONG = words(250, "w")
+LONG = words(untrusted.LIMIT // 4, "w")
 SHORT = "frees the slot"
 
 

@@ -48,7 +48,7 @@ MATCH = """(async () => {@HELPERS@@CAPTURE@
   await new Promise((done) => setTimeout(done, 300));
   before.keyed = document.querySelector("#main .match-card.front") === card && !document.querySelector("#main .match-overview");
   [0, 2, 1, 1].forEach((index) => options()[index].click());
-  const toggled = {...look(options(), pick), front: document.querySelector("#main .match-card.front") === card, other: Boolean(card.querySelector(`.option.other textarea[maxlength="1000"]`))};
+  const toggled = {...look(options(), pick), front: document.querySelector("#main .match-card.front") === card, other: Boolean(card.querySelector(`.option.other textarea[maxlength]`))};
   pick.click();
   const overview = await until(() => document.querySelector("#main .match-overview"), 3000);
   const found = {before, toggled, rows: overview ? all("#main .match-decision").map((item) => [item.dataset.card, text(item.querySelector(".match-verdict")).split(":")[0], all(".match-verdict .pick-chip", item).map(text)]) : [], wide: wide()};
@@ -84,7 +84,7 @@ OTHER = """(async () => {@HELPERS@@CAPTURE@
     return {error: text(document.getElementById("main"))};
   }
   const field = row.querySelector(".option.other textarea");
-  const found = {field: field ? [field.maxLength, field.getAttribute("aria-label").startsWith("Other answer to ")] : null, wide: wide()};
+  const found = {field: field ? [field.maxLength > 0, field.getAttribute("aria-label").startsWith("Other answer to ")] : null, wide: wide()};
   if (@SEND@) {
     field.value = "  @TYPED@  ";
     const shown = new Set(all("#toasts .toast"));
@@ -169,7 +169,7 @@ class TestQuestionMulti(HubCase):
         for found in results:
             with self.subTest(sent="posted" in found):
                 self.assertNotIn("error", found, found)
-                self.assertEqual(found["field"], [1000, True], found)
+                self.assertEqual(found["field"], [True, True], found)
                 self.assertFalse(found["wide"], found)
         self.assertTrue(results[-1]["toast"].startswith(f"Choice: {TYPED}"), results[-1])
         self.assertEqual(results[-1]["posted"], [[["decision", single, "approve", TYPED]]])

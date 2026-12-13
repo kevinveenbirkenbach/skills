@@ -12,14 +12,17 @@ from unittest import mock
 import test_estimate
 import test_flow
 import test_org_update
-from radio_parts_support import news, reassembled, refusing
+from radio_parts_support import news, reassembled, refusing, untrusted
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "orchestrator"))
 from kvb_orchestrator import skill_scripts, tasking
 
 EDGE = {"id": 1, "repo": "/r", "from": "iam", "to": "further"}
-LONG_FILES = [f"src/area{number:02d}/{'nested/' * 6}module{number:02d}.py" for number in range(20)]
+REQUESTED = untrusted.LIMIT // 16
+UPDATED = untrusted.LIMIT // 15
+CHANGED = untrusted.LIMIT // 20
+LONG_FILES = [f"src/area{number:02d}/{'nested/' * (untrusted.LIMIT // 100)}module{number:02d}.py" for number in range(20)]
 
 
 class TestEstimateParts(unittest.TestCase):
@@ -34,7 +37,7 @@ class TestEstimateParts(unittest.TestCase):
         return f"{test_estimate.estimate.LEAD} {'; '.join(f'{task} (Docs R)' for task in tasks)}", self.run_script("request")
 
     def test_a_request_over_the_radio_limit_goes_out_as_numbered_newsletter_parts_holding_every_task_once_in_order(self):
-        text, done = self.request(60)
+        text, done = self.request(REQUESTED)
         self.assertEqual(done.returncode, 0, done.stderr)
         rows = self.newsletters()
         self.assertEqual({(cls, tuple(to)) for cls, to, _ in rows}, {("newsletter", ())})
@@ -47,7 +50,7 @@ class TestEstimateParts(unittest.TestCase):
 
     def test_a_refused_part_ends_the_request_with_exit_2_and_the_radio_reason(self):
         refusal = refusing(self.root, "s9")
-        _, done = self.request(60)
+        _, done = self.request(REQUESTED)
         self.assertEqual((done.returncode, self.newsletters()), (2, []))
         self.assertIn(refusal, done.stderr)
 
@@ -62,7 +65,7 @@ class TestUpdateParts(unittest.TestCase):
 
     def changed(self, count: int) -> str:
         self._update()
-        names = [f"kvb-s{number:02d}" for number in range(count)]
+        names = [f"kvb-s{number:04d}" for number in range(count)]
         for name in names:
             target = self.repo / "skills" / name / "SKILL.md"
             target.parent.mkdir(parents=True)
@@ -74,7 +77,7 @@ class TestUpdateParts(unittest.TestCase):
         return f"Skills updated {base}..{head}: {listed}. Re-read each changed SKILL.md before its next use."
 
     def test_a_newsletter_over_the_radio_limit_goes_out_in_numbered_parts_naming_every_skill_once_in_order(self):
-        text = self.changed(60)
+        text = self.changed(UPDATED)
         sent = self._update()
         self.assertEqual(sent.returncode, 0, sent.stderr)
         rows = self._rows()
@@ -89,7 +92,7 @@ class TestUpdateParts(unittest.TestCase):
         self.assertEqual([row["text"] for row in self._rows()], [text])
 
     def test_a_refused_part_returns_1_with_the_radio_reason_and_leaves_head_unannounced(self):
-        self.changed(60)
+        self.changed(UPDATED)
         before = self._announced()
         refusal = refusing(self.root, "One")
         sent = self._update()
@@ -162,7 +165,7 @@ class TestTaskingParts(unittest.TestCase):
         return text, self.hub.tell_workers(items)
 
     def test_a_change_list_over_the_radio_limit_goes_out_in_numbered_parts_holding_every_change_once_in_order(self):
-        text, told = self.told(50)
+        text, told = self.told(CHANGED)
         self.assertEqual((told, self.hub.logged), (["Stage"], []))
         rows = news(self.council)
         self.assertEqual({(row["class"], row["from"], tuple(row["to"])) for row in rows}, {("post", "Operator", ("Stage",))})
@@ -175,7 +178,7 @@ class TestTaskingParts(unittest.TestCase):
 
     def test_a_refused_part_tells_nobody_and_logs_the_radio_reason(self):
         refusal = refusing(self.council, "Operator")
-        _, told = self.told(50)
+        _, told = self.told(CHANGED)
         self.assertEqual((told, news(self.council)), ([], []))
         self.assertEqual([(row["kind"], row["ref"]["radio"]) for row in self.hub.logged], [("run", "Stage")])
         self.assertIn(refusal, self.hub.logged[0]["text"])

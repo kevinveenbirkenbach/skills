@@ -9,7 +9,7 @@ from unittest import mock
 
 from hub_case import HubCase
 from hub_support import HOOK, HOOK_ONCE, PRESENT, Key, key
-from kvb_orchestrator import batches
+from kvb_orchestrator import batches, choosing
 
 PICK = "Execute (Recommended)"
 QUESTION = {
@@ -124,7 +124,7 @@ class TestHubQuestions(HubCase):
         self.claim("s1", "Skills session")
         signer = self.pin()
         single, multi, mcp = self.ask_question(BODY), self.ask_question(MULTI_BODY), self.decision("")
-        for decision_id, label in ((single, " padded"), (single, "x" * 1001), (single, "tab\there"), (mcp, "two\nlines"), (mcp, "padded ")):
+        for decision_id, label in ((single, " padded"), (single, "x" * (choosing.OTHER_LIMIT + 1)), (single, "tab\there"), (mcp, "two\nlines"), (mcp, "padded ")):
             with self.subTest(label=label[:20]):
                 self.assertEqual(self.approve([self.entry("decision", decision_id, label, "")], None)[0], 400)
         self.pick(single, "Keep the old one", signer)

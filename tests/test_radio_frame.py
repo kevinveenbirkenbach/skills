@@ -139,7 +139,7 @@ class TestRadioFrame(RadioCase):
         self.assertTrue(any(BARE_OPENER.search(escaped[:limit]) for limit in (199, 200)))
 
     def test_a_text_at_the_limit_is_stored_and_one_past_it_or_past_it_once_escaped_is_refused_unstored(self):
-        limit = 1000
+        limit = self.limit()
         for args in (
             ("post", "y" * (limit + 1), "--to", "Two"),
             ("send", "call", "y" * (limit + 1), "--to", "Two"),
