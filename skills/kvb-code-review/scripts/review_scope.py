@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 from dataclasses import dataclass
@@ -16,6 +17,7 @@ ROOT = "root"
 GH_SECONDS = 30
 MAX_BYTES = 1024 * 1024
 BINARY = "binary"
+CATALOG = re.compile(r"^(?P<root>(?:.*/)?)locale/[^/]+/LC_MESSAGES/(?P<name>[^/]+)\.pot?$")
 ROOT_IDENTITY = {
     "GIT_AUTHOR_NAME": "kvb-code-review",
     "GIT_AUTHOR_EMAIL": "kvb-code-review@localhost",
@@ -232,6 +234,29 @@ def left_out(repo: Path, scope: Scope, files: dict[str, str]) -> dict[str, str]:
         if path not in out and sizes.get(blob, 0) > MAX_BYTES:
             out[path] = f"{sizes[blob]} bytes, over {MAX_BYTES}"
     return out
+
+
+def domain(path: str) -> str | None:
+    """Returns:
+        The gettext domain of a generated catalog,
+        <root>locale/<lang>/LC_MESSAGES/<name>.po or .pot, as <root><name>;
+        None for any other path.
+    """
+    match = CATALOG.match(path)
+    return None if match is None else f"{match.group('root')}{match.group('name')}"
+
+
+def catalogs(paths: list[str]) -> list[str]:
+    return sorted(path for path in paths if domain(path) is not None)
+
+
+def counted(paths: list[str]) -> int:
+    """Returns:
+        The files a review run counts against its limit: every path but the
+        catalogs, which count as one unit together.
+    """
+    found = len(catalogs(paths))
+    return len(paths) - found + (1 if found else 0)
 
 
 def changed_lines(repo: Path, scope: Scope) -> int:

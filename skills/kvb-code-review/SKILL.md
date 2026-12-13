@@ -37,7 +37,10 @@ In one message:
 
 - **Scripts**: `review.py run --target <spec> --task <register task>
   [--measure "<command>"]` in the background; read `run.md` first
-  (queueing, memory cap, left-out files, 50-file limit).
+  (queueing, memory cap, left-out files, 50-file limit, catalogs).
+  Generated gettext catalogs count as one reviewed unit: the `catalogs`
+  lens checks their format strings, headers and msgid sets, never their
+  msgstr text; translations are trusted as generated (the residual).
 - **Judging lenses** (`reviewer` in SMALL, else `standards` and `legal`)
   with missing files: one subagent each, its brief exactly what
   `review.py brief --lens <name>` prints, on the model and effort it names;

@@ -28,6 +28,7 @@ CORES = QUEUE.with_name("cores.py")
 LEGAL = SKILLS / "kvb-check-legal" / "checks.md"
 TESTS = SKILL.parent / "tests.md"
 WAIVERS = SKILL.parent / "scripts" / "waivers.py"
+CATALOG_CHECK = SKILL.parent / "scripts" / "catalogs.py"
 QUALITY_DB = Path.home() / ".cache" / "quality" / "db"
 PRINCIPLE_LIMITS = ("--ccn", "10", "--nloc", "50", "--params", "5", "--min-tokens", "50")
 SEVERITIES = ("critical", "high", "medium", "low", "info")
@@ -59,12 +60,15 @@ class Lens:
             a harness skill judges and review.py records its answer; which
             script lenses wait in queue.py hold is review_tiers.queued_of().
         standards: whether its key carries the standards digest.
+        strict: whether a skip or a failure leaves it unreviewed, so the
+            verdict stays pending, instead of being listed as skipped.
     """
 
     name: str
     scope: str
     script: bool
     standards: bool
+    strict: bool = False
 
 
 SCRIPTS = (
@@ -74,26 +78,29 @@ SCRIPTS = (
     Lens("performance", "diff", True, False),
     Lens("waivers", "diff", True, False),
 )
+CATALOGS = Lens("catalogs", "diff", True, False, True)
 JUDGES = (
     Lens("standards", "file", False, True),
     Lens("legal", "file", False, False),
 )
 REVIEWER = Lens("reviewer", "file", False, True)
 LENSES = (*SCRIPTS, *JUDGES)
-SOURCES = {"security": SECURITY, "principles": PRINCIPLES, "performance": MEASURE, "waivers": WAIVERS, "standards": SKILL, "legal": LEGAL, "reviewer": SKILL}
+SOURCES = {"security": SECURITY, "principles": PRINCIPLES, "performance": MEASURE, "waivers": WAIVERS, "catalogs": CATALOG_CHECK, "standards": SKILL, "legal": LEGAL, "reviewer": SKILL}
 CHECKS = {"security": "kvb-check-security", "principles": "kvb-check-principles", "performance": "kvb-check-efficiency", "legal": "kvb-check-legal"}
 SCORE_BLOCK = ("kvb-check-break-risk", "kvb-check-confidence", "kvb-check-score")
 
 
 def every(harness: list[str], tier: str = review_tiers.FULL, paths: list[str] | None = None) -> list[Lens]:
     """Returns:
-        The lenses of the tier: the script lenses always, one reviewer for
-        standards and legal in SMALL, both judges above it, and the harness
-        lenses review_tiers.harness_lenses() keeps.
+        The lenses of the tier: the script lenses always, CATALOGS when paths
+        hold a generated catalog, one reviewer for standards and legal in
+        SMALL, both judges above it, and the harness lenses
+        review_tiers.harness_lenses() keeps.
     """
     judges = (REVIEWER,) if tier == review_tiers.SMALL else JUDGES
     kept = review_tiers.harness_lenses(tier, harness, paths or [])
-    return [*SCRIPTS, *judges, *(Lens(f"{HARNESS}{name}", "diff", False, False) for name in kept)]
+    catalogs = (CATALOGS,) if review_scope.catalogs(paths or []) else ()
+    return [*SCRIPTS, *catalogs, *judges, *(Lens(f"{HARNESS}{name}", "diff", False, False) for name in kept)]
 
 
 def file_digest(path: Path) -> str:
@@ -146,11 +153,24 @@ def performance_command(scope: review_scope.Scope, measure: list[str]) -> list[s
     return [sys.executable, "-I", str(MEASURE), "--base", scope.base, "--json", "--", *measure]
 
 
+def catalogs_command(repo: Path, scope: review_scope.Scope, files: list[str]) -> list[str] | str:
+    msgfmt = shutil.which("msgfmt")
+    if msgfmt is None:
+        return "msgfmt is not installed (gettext); the catalogs stay unreviewed and the verdict pending"
+    where = ["--staged"] if scope.head is None else ["--rev", scope.head]
+    return [sys.executable, "-I", str(CATALOG_CHECK), "--repo", str(repo), *where, "--msgfmt", msgfmt, *(item for path in files for item in ("--file", path))]
+
+
 def command(lens: Lens, repo: Path, scope: review_scope.Scope, files: list[str], measure: list[str]) -> list[str] | str:
-    """Returns:
+    """Args:
+        files: the file list a lens gets; the changed catalogs for CATALOGS.
+
+    Returns:
         The argv of a script lens for this change, or the reason it cannot
         run, which the review lists in place of its findings.
     """
+    if lens.name == CATALOGS.name:
+        return catalogs_command(repo, scope, files)
     if lens.name == "quality":
         return quality_command(repo, scope)
     if lens.name == "security":
@@ -324,7 +344,14 @@ def waiver_findings(data: list[dict]) -> tuple[list[dict], str | None]:
     return [finding("waivers", entry, "high", entry["rule"], entry["message"]) for entry in data], None
 
 
-PARSERS = {"quality": quality_findings, "security": security_findings, "principles": principle_findings, "performance": performance_findings, "waivers": waiver_findings}
+def catalog_findings(data: object) -> tuple[list[dict], str | None]:
+    if not isinstance(data, list):
+        return [], "unreadable report"
+    return [finding(CATALOGS.name, entry, "high", entry["rule"], entry["message"]) for entry in data], None
+
+
+PARSERS = {"quality": quality_findings, "security": security_findings, "principles": principle_findings, "performance": performance_findings, "waivers": waiver_findings,
+           "catalogs": catalog_findings}
 
 
 def parsed(lens: str, result: dict) -> tuple[list[dict], str | None]:
