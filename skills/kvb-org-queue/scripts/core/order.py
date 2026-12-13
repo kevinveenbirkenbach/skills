@@ -186,11 +186,13 @@ def moved_order(order: list[dict]) -> list[dict]:
 def promoted(order: list[dict], drain: str | None) -> list[dict]:
     """Returns:
         order with drain, the entry the queue drains for, moved right behind
-        the hotfixes. Entries that rank before it would otherwise keep
-        starting ahead of it, so the queue never empties for a head that
-        fits only alone while the drain holds back every entry behind it.
-        It stays in place while an entry enqueued before it shares one of
-        its claims, so a line still runs by enqueue time.
+        the hotfixes, the entries `queue.py jump` pinned and those
+        `queue.py move` placed before it, so the operator's own order still
+        wins over the drain. Entries that rank before it would otherwise
+        keep starting ahead of it, so the queue never empties for a head
+        that fits only alone while the drain holds back every entry behind
+        it. It stays in place while an entry enqueued before it shares one
+        of its claims, so a line still runs by enqueue time.
     """
     head = next((e for e in order if e["id"] == drain), None)
     if head is None or head["hotfix"]:
@@ -198,9 +200,10 @@ def promoted(order: list[dict], drain: str | None) -> list[dict]:
     mine = set(claims(head))
     if any(e is not head and set(claims(e)) & mine and (e["enqueued"], e["seq"]) < (head["enqueued"], head["seq"]) for e in order):
         return order
-    rest = [e for e in order if e is not head]
-    at = next((index for index, e in enumerate(rest) if not e["hotfix"]), len(rest))
-    return [*rest[:at], head, *rest[at:]]
+    moved = [e for e in order if e is not head and not e["hotfix"] and JUMP not in e and MOVED in e and e[MOVED]["before"] == drain]
+    rest = [e for e in order if e is not head and all(e is not m for m in moved)]
+    at = next((index for index, e in enumerate(rest) if not e["hotfix"] and JUMP not in e), len(rest))
+    return [*rest[:at], *moved, head, *rest[at:]]
 
 
 def in_lines(order: list[dict]) -> list[dict]:
