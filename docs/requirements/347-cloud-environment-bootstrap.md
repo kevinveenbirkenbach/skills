@@ -26,10 +26,14 @@ session.
    marketplace path is therefore not the cloud path; 339 decisions 3, 4, 6, 7
    and 8 bind what `make cloud` installs.
 3. **Cloud skill set**: `make cloud` installs only skills whose frontmatter
-   carries `cloud: true` into `$HOME/.claude/skills`: the portable set of 339
-   decision 3 plus the check and score skills a lane reports with. Host-bound
-   skills (queue, radio, hub, operator rows, memory, council) never reach a
-   VM.
+   carries `metadata: {cloud: true}` (inside 339's key allowlist) into
+   `$HOME/.claude/skills`: the portable set of 339 decision 3 plus the check
+   and score skills a lane reports with. Third-party skills (caveman,
+   ponytail) enter through `cloud.json`, an allowlist in this repository,
+   since their frontmatter is not ours; `cloud.json` also lists per-file
+   exclusions, and kvb-check-score ships without its host journal
+   (`journal.py`). Host-bound skills (queue, radio, hub, operator rows,
+   memory, council) never reach a VM (plan pick dbe62393, D1 and D2).
 4. **One cloud contract** (pick 783345c2): `cloud/CLAUDE.md` in this
    repository is the contract of every cloud lane: the brief is the task;
    push only the branch the brief names; tests in the VM, stacks only after
@@ -41,16 +45,17 @@ session.
    writes and checks it.
 5. **Repository part**: when the cloned repository has a Makefile target
    `agent-setup`, `make cloud` runs it after the skills (Infinito.Nexus core:
-   core requirement 074).
+   core requirement 146).
 6. **Pinned, never auto-updated** (339 decision 7): the environment names a
    signed tag. The operator records that tag in Controls › Routing (350),
    which flags a newer signed tag; the operator moves the pin.
 7. **Smoke first**: one operator-started session proves the documented ground
    and the open facts before phase A, and its record lands in this file:
    skills listed, contract loaded, setup seconds, `docker run --privileged`,
-   whether an ask rule stops an auto-mode session, a `gh api` read and a
-   workflow dispatch through `gh api`. A fact that fails returns to the
-   operator as a card.
+   whether an ask rule stops an auto-mode session, and a `gh api` read
+   without a token: the VM holds no GitHub credentials (340 decision 8), so
+   CI dispatches run from a host row (plan pick dbe62393, D5). A fact that
+   fails returns to the operator as a card.
 
 ## Approach
 
@@ -66,7 +71,7 @@ flowchart TD
     end
     P4 -- "✅ yes" --> A1
     subgraph A["🧰 A · Cloud set and contract"]
-        A1["🏷️ cloud: true frontmatter and build refusals"] --> A2["📜 cloud/CLAUDE.md contract"]
+        A1["🏷️ metadata cloud flag, cloud.json and build refusals"] --> A2["📜 cloud/CLAUDE.md contract"]
         A2 --> A3["🛠️ make cloud: skills, contract, agent-setup"]
         A3 --> A4{"🧪 Unit and integration green?"}
         A4 -- "🔴 no: fix" --> A1
@@ -88,14 +93,14 @@ flowchart TD
       output line: the skills `/skills` lists, `/root/.claude/CLAUDE.md` in
       `/context`, the setup duration, the exit code of
       `docker run --rm --privileged alpine true`, an ask-rule command stopping
-      or not, a `gh api repos/<repo>` read and a `workflow_dispatch` through
-      `gh api`.
+      or not, and a `gh api repos/<repo>` read without a token.
 
 ### Cloud skill set
 
 - [ ] `make cloud` installs exactly the skills whose frontmatter carries
-      `cloud: true`.
-- [ ] The build refuses a `cloud: true` skill that calls queue.py, radio.py,
+      `metadata: {cloud: true}` plus the third-party skills `cloud.json`
+      lists, without the files `cloud.json` excludes.
+- [ ] The build refuses a cloud skill that calls queue.py, radio.py,
       operator.py, the hub's MCP server, a hook, an MCP server, a `!` line or
       the network, naming the skill and the rule.
 - [ ] No installed file contains a path of the operator's host (`/home/`,
