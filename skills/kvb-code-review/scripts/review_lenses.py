@@ -79,6 +79,7 @@ SCRIPTS = (
     Lens("waivers", "diff", True, False),
 )
 CATALOGS = Lens("catalogs", "diff", True, False, True)
+RANGED = ("security", "waivers")
 JUDGES = (
     Lens("standards", "file", False, True),
     Lens("legal", "file", False, False),
@@ -163,7 +164,8 @@ def catalogs_command(repo: Path, scope: review_scope.Scope, files: list[str]) ->
 
 def command(lens: Lens, repo: Path, scope: review_scope.Scope, files: list[str], measure: list[str]) -> list[str] | str:
     """Args:
-        files: the file list a lens gets; the changed catalogs for CATALOGS.
+        files: the file list a lens gets; the changed catalogs for CATALOGS
+            and for the RANGED lenses, which exclude them.
 
     Returns:
         The argv of a script lens for this change, or the reason it cannot
@@ -174,11 +176,12 @@ def command(lens: Lens, repo: Path, scope: review_scope.Scope, files: list[str],
     if lens.name == "quality":
         return quality_command(repo, scope)
     if lens.name == "security":
-        return [sys.executable, "-I", str(SECURITY), "--repo", str(repo), "--base", scope.base, "--json"]
+        return [sys.executable, "-I", str(SECURITY), "--repo", str(repo), "--base", scope.base, "--json", *review_scope.excludes(files)]
     if lens.name == "principles":
         return principles_command(repo, scope, files)
     if lens.name == "waivers":
-        return [sys.executable, "-I", str(WAIVERS), "--repo", str(repo), *(["--staged"] if scope.head is None else ["--base", scope.base, "--head", scope.head]), "--json"]
+        return [sys.executable, "-I", str(WAIVERS), "--repo", str(repo), *(["--staged"] if scope.head is None else ["--base", scope.base, "--head", scope.head]), "--json",
+                *review_scope.excludes(files)]
     return performance_command(scope, measure)
 
 

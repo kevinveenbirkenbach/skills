@@ -25,7 +25,9 @@ Args:
         the slot the hold keeps, and for a target of more than
         review_lenses.MAX_FILES files, its generated gettext catalogs
         (review_scope.domain()) counted as one: the catalogs lens checks
-        them with catalogs.py, and no other lens gets them in its file list.
+        them with catalogs.py, no other lens gets them in its file list or
+        its plan's missing list, and the review_lenses.RANGED lenses, which
+        scan the whole range, take them as --exclude.
     brief --repo <root> --target <spec> --lens <name>: prints the brief of
         a judging lens's subagent for the files the memory lacks.
     record --repo <root> --target <spec> --lens <name> --findings <file>
@@ -188,7 +190,9 @@ def state(repo: Path, spec: str, harness: list[str], tiering: argparse.Namespace
     scope = review_scope.resolve(repo, spec)
     files = review_scope.changed(repo, scope)
     left_out = review_scope.left_out(repo, scope, files)
-    inputs = {path: blob for path, blob in files.items() if path not in left_out and review_scope.domain(path) is None}
+    catalogs = {path: files[path] for path in review_scope.catalogs(list(files))}
+    code = {path: blob for path, blob in files.items() if path not in catalogs}
+    inputs = {path: blob for path, blob in code.items() if path not in left_out}
     patch = review_scope.patch_id(repo, scope)
     names = review_lenses.standards(repo, list(files))
     context = review_lenses.standards_digest(repo, names)
@@ -200,7 +204,8 @@ def state(repo: Path, spec: str, harness: list[str], tiering: argparse.Namespace
              "runtime": runtime, "models": models, "order": review_tiers.ranks(models, runtime)}
     with review_store.opened() as connection:
         review_store.adopt(connection, review_scope.common_dir(repo))
-        lenses = [lens_state(connection, found, lens, inputs if lens.scope == "file" else files, patch, context) for lens in review_lenses.every(harness, tier, list(files))]
+        lenses = [lens_state(connection, found, lens, inputs if lens.scope == "file" else catalogs if lens == review_lenses.CATALOGS else code, patch, context)
+                  for lens in review_lenses.every(harness, tier, list(files))]
         findings = keyed(repo, files, left_out, [entry for item in lenses for entry in item["findings"]])
         verdicts = remembered_verdicts(connection, found, findings)
     return {**found, "lenses": lenses, "findings": findings, "verdicts": verdicts}
@@ -268,7 +273,8 @@ def lens_jobs(found: dict, args: argparse.Namespace) -> tuple[list[tuple[review_
     jobs, skipped = [], {}
     for item in (entry for entry in found["lenses"] if due(entry, found["files"])):
         lens = item["lens"]
-        argv = review_lenses.command(lens, args.repo, found["scope"], catalogs if lens == review_lenses.CATALOGS else inputs, measure)
+        given = catalogs if lens == review_lenses.CATALOGS or lens.name in review_lenses.RANGED else inputs
+        argv = review_lenses.command(lens, args.repo, found["scope"], given, measure)
         if isinstance(argv, str):
             skipped[lens.name] = argv
             continue

@@ -4,6 +4,8 @@
     --staged: scan the staged change against HEAD.
     --base <rev> [--head <rev>]: scan the change from <rev> to <head>
         (default HEAD).
+    --exclude <glob>: repeatable fnmatch glob; a changed path matching one
+        is left out of the diff.
     --json: print the findings as a JSON array.
 
 Returns:
@@ -19,6 +21,7 @@ import json
 import re
 import subprocess
 import sys
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 WAIVER = re.compile(r"(?:#|//)\s*nocheck:\s*test\.(text-presence|value-pinning)\b")
@@ -49,9 +52,24 @@ def findings(diff: str) -> list[dict]:
     ]
 
 
+def git(repo: Path, *args: str) -> str:
+    return subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True, check=True).stdout
+
+
+def excluded(repo: Path, span: list[str], globs: list[str]) -> list[str]:
+    """Returns:
+        One exclude pathspec per changed path matching a glob, so git diff
+        never reads those files.
+    """
+    if not globs:
+        return []
+    names = git(repo, "diff", "--no-renames", "-z", "--name-only", *span).split("\0")
+    return [f":(exclude,literal){name}" for name in names if name and any(fnmatchcase(name, glob) for glob in globs)]
+
+
 def diff_of(repo: Path, args: argparse.Namespace) -> str:
     span = ["--cached"] if args.staged else [args.base, args.head]
-    return subprocess.run(["git", "diff", "-U0", "--no-color", "--no-ext-diff", *span], cwd=repo, capture_output=True, text=True, check=True).stdout
+    return git(repo, "diff", "-U0", "--no-color", "--no-ext-diff", *span, "--", *excluded(repo, span, args.exclude))
 
 
 def main() -> int:
@@ -62,6 +80,7 @@ def main() -> int:
     scope.add_argument("--base")
     parser.add_argument("--head", default="HEAD")
     parser.add_argument("--json", action="store_true")
+    parser.add_argument("--exclude", action="append", default=[])
     args = parser.parse_args()
     try:
         found = findings(diff_of(args.repo, args))
