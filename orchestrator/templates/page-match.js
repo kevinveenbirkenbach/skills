@@ -981,6 +981,19 @@
    */
   const matchOpenKey = (card) => (card.kind === "commit" && card.diff_sha256 ? `${card.id}@${card.diff_sha256}` : card.id);
 
+  /**
+   * @param {Object} card a commit Match card.
+   * @returns {Object} the pending review it releases, as revealFiles() takes it: kind, id and diff_sha256 from the card
+   * itself, so diffKey() of it is matchOpenKey(card) whether or not the inbox of the state lists the review yet.
+   */
+  const revealTarget = (card) => ({kind: "review", id: card.ref, diff_sha256: card.diff_sha256});
+
+  /**
+   * @returns {string[]} matchOpenKey() of every commit card the shown Match deck lists, none while it is hidden; the
+   * clear text revealed on them stays in page memory (forgetRevealed()).
+   */
+  const matchRevealKeys = () => (matchShown() && Array.isArray(matchView.cards) ? matchView.cards.filter((card) => card.kind === "commit").map(matchOpenKey) : []);
+
   function fileBlock(card, file, index) {
     const preset = file.pr ? index === 0 : matchFold(card, file).mode === "open";
     const opened = matchView.opened.has(card.id) ? matchView.opened.get(card.id).has(file.path) : preset;
@@ -1477,7 +1490,8 @@
    * @param {Object} card a commit Match card with files.
    * @returns {Promise<boolean>} whether the operator's duties before its Grant are done; otherwise it leads to the next
    * one instead of a notice: the first file never opened (unopenedOf()) opens in place or as its focus page; masked
-   * blocks never revealed (unrevealedOf()) are revealed under one passkey and the card redraws with their clear text
+   * blocks never revealed (unrevealedOf()) are revealed from the card's own review (revealTarget()) under one passkey,
+   * not from the inbox of the state, which can lag behind the Match deck, and the card redraws with their clear text
    * where the operator stands (246, decision 6), each revealed file unseen until its clear text was drawn
    * (matchSeenView()).
    */
@@ -1494,12 +1508,7 @@
     if (!masked.length) {
       return true;
     }
-    const item = state.inbox.find((entry) => diffKey(entry) === key);
-    if (!item) {
-      toast(`${REVEAL_WORDS}: its request is gone`, masked, false);
-      return false;
-    }
-    await revealFiles(item, masked);
+    await revealFiles(revealTarget(card), masked);
     drawMatch(true);
     return false;
   }

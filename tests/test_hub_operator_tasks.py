@@ -249,10 +249,12 @@ setTimeout(() => {
     results.reveal.after = hiddenOf(inboxItem(secret, 3));
     results.reveal.signs = calls.signs;
     results.reveal.posts = calls.posts.filter((call) => call.path.endsWith("/reveal")).map((call) => [call.path, call.body.paths, call.body.proof !== null]);
-    forgetRevealed();
+    forgetRevealed([]);
     results.reveal.kept = diffView.revealed.size;
     state.inbox = state.inbox.filter((item) => item !== secret);
-    forgetRevealed();
+    forgetRevealed([diffKey(secret)]);
+    results.reveal.listed = diffView.revealed.size;
+    forgetRevealed([]);
     results.reveal.forgotten = [diffView.revealed.size, hiddenOf(inboxItem(secret, 3)).hidden];
     console.log(JSON.stringify(results));
   }, 20);
@@ -386,6 +388,9 @@ class TestOperatorPage(unittest.TestCase):
         self.assertEqual(reveal["posts"], [["/api/diffs/review/3123456789abcdef/reveal", ["conf.py", "late.py"], True]])
         self.assertEqual(reveal["after"], {"hidden": ["revealed", "revealed"], "buttons": [], "code": ["@@ -1 +1 @@", "a", "clear-token", "@@ -0,0 +1 @@", "clear-late"]})
         self.assertEqual((reveal["kept"], reveal["forgotten"]), (1, [0, [MASKED, WITHHELD]]))
+
+    def test_a_reveal_stays_while_a_shown_match_card_lists_its_review_and_the_inbox_lags(self):
+        self.assertEqual(self.data["reveal"]["listed"], 1)
 
     def test_a_commit_ask_shows_its_diff_like_a_review_and_its_command_and_files_take_feedback(self):
         ask = self.data["ask"]

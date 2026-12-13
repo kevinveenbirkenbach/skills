@@ -26,7 +26,7 @@
       const previous = state.now;
       const resumed = ui.offline;
       state = withHumans(next);
-      forgetRevealed();
+      forgetRevealed(matchRevealKeys());
       ui.offline = false;
       if (JSON.stringify(state.settings) !== settingsSig) {
         adoptSettings(state.settings);
