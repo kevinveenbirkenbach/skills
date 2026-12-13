@@ -404,13 +404,13 @@ def day_start(now: float) -> float:
 class FlowTiming:
     def spawn_lines(self) -> list[dict]:
         """Returns:
-        log.py run_lines() of the installed kvb-org-perform, the one
-        reader the routing evidence shares; [] while the router or the
-        log is missing.
+        log.py run_lines() of the installed kvb-org-perform over the hub's
+        spawn log (spawn_log()), the one reader the routing evidence
+        shares; [] while the router or the log is missing.
         """
         route = script_module(self.scripts.skills / ROUTE_SCRIPT)
         try:
-            return route.perform("log").run_lines() if route is not None else []
+            return self.spawn_log(route).run_lines() if route is not None else []
         except (OSError, ValueError, AttributeError, ImportError):
             return []
 

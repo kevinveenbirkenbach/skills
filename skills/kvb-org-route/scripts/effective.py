@@ -3,6 +3,8 @@ from __future__ import annotations
 LEVELS = ("package", "agent", "general")
 WEIGHTS = ("quality", "speed", "tokens")
 NONE = "-"
+INHERIT = "inherit"
+UNSET = "no hub model"
 
 
 def fraction(point: dict) -> dict:
@@ -31,18 +33,18 @@ def effective(matrix: dict, routing: dict | None, name: str, agent: str | None, 
         matrix: the shipped routing matrix.
         routing: the hub's routing setting (requirement 332) as routing.json
             mirrors it, None without a hub: general (point in percent, mode,
-            lanes, classes to {tier, effort, pin}), agents to {point, mode,
-            lanes, tiers, pins} and packages to {mode, lanes, tier, pin},
-            each field optional.
+            lanes, classes to {tier, effort, pin, agent, job}), agents to
+            {point, mode, lanes, tiers, pins} and packages to {mode, lanes,
+            tier, pin}, each field optional.
         name: the task class.
         agent: the spawning agent's profile name, None for none.
         package: the work package id, None for none.
 
     Returns:
         Per setting (point as fractions, mode, lanes, tiers allowed, tier,
-        effort, pin) its effective value and the level it comes from: the
-        most specific of package, agent and general; general also covers the
-        shipped matrix under the hub's general setting.
+        effort, pin, agent place) its effective value and the level it comes
+        from: the most specific of package, agent and general; general also
+        covers the shipped matrix under the hub's general setting.
     """
     routing = routing or {}
     general = routing.get("general") or {}
@@ -64,6 +66,7 @@ def effective(matrix: dict, routing: dict | None, name: str, agent: str | None, 
         "tier": first("tier", [("package", pack)], cell["tier"]),
         "effort": (cell["effort"], "general"),
         "pin": first("pin", [("package", pack), ("agent", pins)], cell.get("pin") or None),
+        "agent": (cell["agent"], "general"),
     }
 
 
@@ -86,3 +89,35 @@ def allowed_tier(base: str, tiers: list[str], allowed: list[str]) -> str:
         return base
     above = [tier for tier in tiers[tiers.index(base):] if tier in allowed]
     return above[0] if above else [tier for tier in tiers if tier in allowed][-1]
+
+
+def start_tier(tiers: list[str], tier: str, checked: bool, red: bool) -> str:
+    """Args:
+        tiers: the matrix tiers, cheapest first.
+        tier: the class's own tier.
+        checked: the class is checked (330 decision 4).
+        red: its check came back red.
+
+    Returns:
+        The tier a spawn starts on: one lower for a checked class until its
+        check comes back red, else its own.
+    """
+    return tiers[max(0, tiers.index(tier) - 1)] if checked and not red else tier
+
+
+def spawned_model(shipped: str, hub: str) -> tuple[str, str]:
+    """Args:
+        shipped: the harness adapter's model of the tier, inherit or "".
+        hub: the hub tier table's model of that tier, "" for none or
+            without a hub.
+
+    Returns:
+        The model a spawn sets and its source: inherit where the adapter
+        maps the tier to inherit (330), else the hub's, else the adapter's,
+        else inherit with source UNSET, no model set for the tier.
+    """
+    if shipped == INHERIT:
+        return INHERIT, "adapter"
+    if hub:
+        return hub, "hub"
+    return (shipped, "shipped") if shipped else (INHERIT, UNSET)

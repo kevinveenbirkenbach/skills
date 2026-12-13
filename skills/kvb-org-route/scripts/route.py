@@ -12,7 +12,7 @@ Args:
         it; --planner resolves the deep planner of a planned class; --log
         appends the spawn to the spawn log under DESCRIPTION. A where: line
         follows the mode: cloud unless the harness has no passing cloud
-        smoke test, the class stays local, no file is named, a file matches
+        smoke test, its agent place is not cloud or auto, no file is named, a file matches
         a secret rule of the hub's Rules › Routing, or leaks.py scan finds a
         secret in one. A cloud task then gets start: agent and the cloud:
         command the agent runs itself, or in operator-row mode start:
@@ -35,9 +35,9 @@ Args:
 Exit codes:
     2 unknown class, harness or pin harness, a planner for a class not
         planned, a downgrade the evidence does not hold, a hub models.json
-        or routing.json that does not parse, an operator row that could not
-        be raised, or a session URL outside claude.ai/code; without a hub the
-        shipped matrix applies.
+        without a tier table, a hub file that does not parse, an operator
+        row that could not be raised, or a session URL outside
+        claude.ai/code; without a hub the shipped matrix applies.
 """
 
 from __future__ import annotations
@@ -51,6 +51,7 @@ import re
 import shlex
 import subprocess
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from types import ModuleType
@@ -66,10 +67,9 @@ RAISED = "routing-downgrades.json"
 ROUNDS = "routing-rounds.json"
 DECISIONS = "routing.jsonl"
 REFUSED = 2
-INHERIT = "inherit"
 PLANNER = ("deep", "high")
 SESSIONS = ("CLAUDE_CODE_SESSION_ID", "CODEX_SESSION_ID")
-CLOUD, LOCAL = "cloud", "local"
+CLOUD, LOCAL, AUTO = "cloud", "local", "auto"
 AGENT_START, ROW_START = "agent", "operator-row"
 PASSED = "passed"
 SESSION_URL = re.compile(r"https://claude\.ai/code/[A-Za-z0-9_/-]{1,200}")
@@ -89,6 +89,7 @@ def perform(name: str) -> ModuleType:
 
 EVIDENCE = load(SCRIPTS, "evidence")
 EFFECTIVE = load(SCRIPTS, "effective")
+INHERIT = EFFECTIVE.INHERIT
 MIN_RUNS = EVIDENCE.MIN_RUNS
 cells, scores, choose = EVIDENCE.cells, EVIDENCE.scores, EVIDENCE.choose
 
@@ -130,19 +131,23 @@ def hub_tiers(harness: str) -> dict[str, str] | None:
         harness: the harness whose models count.
 
     Returns:
-        Hub tier to model from Controls -> Models; None without a hub.
+        Hub tier to model, the tier table of Controls -> Models that
+        models.json carries; None without a hub or for a models.json written
+        before the tier table (350), so the shipped adapter models apply.
 
     Raises:
-        LookupError: the hub's models.json exists but does not parse.
+        LookupError: the hub's models.json exists but does not parse, or
+            its tier table holds none for harness.
     """
     models = perform("models")
     path = models.council_models()
-    if not path.exists():
+    found = models.load(path) if path.exists() else {}
+    if isinstance(found, dict) and "tiers" not in found:
         return None
     try:
-        return models.tier_models(models.load(path)["resolved"], harness)
-    except (AttributeError, KeyError, TypeError) as error:
-        raise LookupError(f"{path}: no resolved table ({error})") from error
+        return dict(found["tiers"][harness])
+    except (KeyError, TypeError, ValueError) as error:
+        raise LookupError(f"{path}: no tier table for {harness} ({error}); the hub writes it at its start") from error
 
 
 def hub_routing() -> dict | None:
@@ -165,17 +170,10 @@ def hub_routing() -> dict | None:
 
 def model_of(matrix: dict, harness: str, tier: str) -> tuple[str, str]:
     """Returns:
-        The model of tier on harness and its source: inherit where the
-        adapter says so, else the hub's model, else the shipped one, else
-        inherit.
+        EFFECTIVE.spawned_model() of the adapter's and the hub's model of
+        tier on harness.
     """
-    shipped = matrix["adapters"][harness]["tiers"][tier]
-    if shipped == INHERIT:
-        return INHERIT, "adapter"
-    hub = hub_tiers(harness)
-    if hub and hub.get(matrix["hub_tiers"][tier]):
-        return hub[matrix["hub_tiers"][tier]], "hub"
-    return (shipped, "shipped") if shipped else (INHERIT, "no hub model")
+    return EFFECTIVE.spawned_model(matrix["adapters"][harness]["tiers"][tier], (hub_tiers(harness) or {}).get(matrix["hub_tiers"][tier], ""))
 
 
 def flags(adapter: dict, model: str, effort: str) -> list[str]:
@@ -183,8 +181,11 @@ def flags(adapter: dict, model: str, effort: str) -> list[str]:
     return lines if effort == INHERIT else [*lines, adapter["effort_flag"].format(effort=effort)]
 
 
-def routed_tier(matrix: dict, name: str, found: dict, ask: Ask) -> tuple[str, str]:
-    """Returns:
+def routed_tier(matrix: dict, name: str, found: dict, ask: Ask, tasks: Callable[[str], list[dict]]) -> tuple[str, str]:
+    """Args:
+        tasks: log.py tasks() of the spawn log the evidence reads.
+
+    Returns:
         The tier of an unpinned class and why: the package's own tier, the
         planner's, one escalation on red, else the evidence over the allowed
         tiers starting from the class's tier, one lower for a checked class.
@@ -196,13 +197,11 @@ def routed_tier(matrix: dict, name: str, found: dict, ask: Ask) -> tuple[str, st
     if level == "package":
         return tier, f"{tier}: set by the package"
     allowed = [item for item in tiers if item in found["tiers"][0]] or list(tiers)
-    if cell.get("checked") and not ask.red:
-        tier = tiers[max(0, tiers.index(tier) - 1)]
-    tier = EFFECTIVE.allowed_tier(tier, tiers, allowed)
+    tier = EFFECTIVE.allowed_tier(EFFECTIVE.start_tier(tiers, tier, bool(cell.get("checked")), ask.red), tiers, allowed)
     if ask.red:
         return tier, f"{tier}: one escalation on red"
     point = found["point"][0]
-    tier, why = choose(tier, cells(perform("log").tasks(name)), point, allowed)
+    tier, why = choose(tier, cells(tasks(name)), point, allowed)
     return tier, f"{why}; point q={point['quality']} s={point['speed']} t={point['tokens']}"
 
 
@@ -244,7 +243,7 @@ def resolve(matrix: dict, name: str, harness: str, ask: Ask) -> tuple[list[str],
             why += f", not {harness}"
         harness = target
     else:
-        tier, why = routed_tier(matrix, name, found, ask)
+        tier, why = routed_tier(matrix, name, found, ask, perform("log").tasks)
         model, source = model_of(matrix, harness, tier)
         why += f"; model {model} ({source})"
     if cell.get("planned") and not ask.planner:
@@ -256,7 +255,7 @@ def resolve(matrix: dict, name: str, harness: str, ask: Ask) -> tuple[list[str],
     mode, mode_why = EVIDENCE.choose_mode(found["mode"][0], found["mode"][1] == "package", ask.files, ask.busy, cells(perform("log").packages(), "mode"), found["point"][0])
     mode_line = f"mode: {mode}" + (f", lanes {found['lanes'][0]}" if mode == "parallel" else "")
     cloud = cloud_setting(matrix, routing)
-    place = placed(matrix, name, harness, ask.files, cloud["secrets"])
+    place = placed(matrix, (name, found["agent"][0]), harness, ask.files, cloud["secrets"])
     spawn = {"harness": harness, "tier": tier, "model": model, "effort": effort, "mode": mode, "place": place, "cloud": cloud}
     return [*lines, *flags(adapter, model, effort), mode_line, f"where: {place['where']}", EFFECTIVE.described(found),
             f"reason: {name} on {harness}: {why}; mode {mode_why}; where {place['where']}: {placed_why(place)}"], spawn
@@ -300,25 +299,26 @@ def secret_rule(path: str, rules: list[str]) -> str | None:
     return next((rule for rule in rules if any(rule_pattern(rule).fullmatch(text) for text in seen)), None)
 
 
-def placed(matrix: dict, name: str, harness: str, files: list[str], rules: list[str]) -> dict:
+def placed(matrix: dict, task: tuple[str, str], harness: str, files: list[str], rules: list[str]) -> dict:
     """Args:
         matrix: the routing matrix.
-        name: the task class.
+        task: the task class and its effective agent place; auto checks as
+            cloud does.
         harness: the harness the spawn runs on.
         files: the files the task needs.
         rules: the secret rules.
 
     Returns:
         {where, rule[, file]} or {where, scan, file}: local for a harness without a
-        passing cloud smoke test (rule smoke:HARNESS), a class that stays
-        local (class:NAME), no file named (no-files), a file matching a
-        secret rule (that rule and file), a secret leaks.py scan finds (its name and
-        file, never the value) or a missing scanner (no-scan); cloud
-        otherwise (default).
+        passing cloud smoke test (rule smoke:HARNESS), a class whose agent place is
+        neither cloud nor auto (class:NAME), no file named (no-files), a file matching a secret rule
+        (that rule and file), a secret leaks.py scan finds (its name and file,
+        never the value) or a missing scanner (no-scan); else cloud (default).
     """
+    name, agent = task
     if (matrix["adapters"][harness].get("cloud") or {}).get("smoke") != PASSED:
         return {"where": LOCAL, "rule": f"smoke:{harness}"}
-    if matrix["classes"][name].get("where", LOCAL) != CLOUD:
+    if agent not in (CLOUD, AUTO):
         return {"where": LOCAL, "rule": f"class:{name}"}
     if not files:
         return {"where": LOCAL, "rule": "no-files"}

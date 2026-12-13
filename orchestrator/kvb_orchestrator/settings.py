@@ -32,7 +32,7 @@ from .records import read_json
 from .reviewmodels import DEFAULTS as REVIEW_DEFAULTS
 from .reviewmodels import review_setting
 from .routing import DEFAULTS as ROUTING_DEFAULTS
-from .routing import routing_setting
+from .routing import purposes_dropped, routing_setting
 from .speechgate import ALWAYS
 from .wiplimit import DEFAULTS as WIP_DEFAULTS
 from .wiplimit import wip_setting
@@ -519,12 +519,12 @@ def notify_moved(stored: object) -> object:
 
 def migrated(stored: object) -> object:
     """Returns:
-        The stored settings in the current shape: the radio set moved to the
-        browser, and a stream saved before redirect resolution with via []:
-        it may have been saved without the passkey, so the hub never dials
-        it unsigned; re-adding it with the passkey resolves its redirects.
+        The stored settings in the current shape: the radio set moved to the browser, the models purposes
+        dropped (purposes_dropped()), a stream saved before redirect resolution with via []: it may have been
+        saved without the passkey, so the hub never dials it unsigned; re-adding it with the passkey resolves its
+        redirects.
     """
-    stored = notify_moved(radio_moved(stored))
+    stored = purposes_dropped(notify_moved(radio_moved(stored)))
     streams = stored.get("streams") if isinstance(stored, dict) else None
     if not isinstance(streams, list):
         return stored

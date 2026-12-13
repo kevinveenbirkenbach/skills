@@ -15,13 +15,7 @@ TIERS = ["fast", "balanced", "deep"]
 SPAWN_FLAGS = ("harness: ", "model: ", "effort: ", "-c ")
 QUALITY = {"quality": 1.0, "speed": 0.0, "tokens": 0.0}
 TOKENS = {"quality": 0.0, "speed": 0.0, "tokens": 1.0}
-HUB = {
-    "resolved": {
-        "lookup": {"claude-code": {"tier": "fast", "effort": "low", "model": "tiny"}, "codex": {"tier": "fast", "effort": "low", "model": "gpt-mini"}, "hermes": {"tier": "fast", "effort": "low", "model": "kvb-fast"}},
-        "review-full": {"claude-code": {"tier": "standard", "effort": "medium", "model": "mid"}},
-        "judgement": {"claude-code": {"tier": "deep", "effort": "high", "model": "opus"}, "codex": {"tier": "deep", "effort": "high", "model": "gpt-5"}},
-    }
-}
+HUB = {"tiers": {"claude-code": {"fast": "tiny", "standard": "mid", "deep": "opus"}, "codex": {"fast": "gpt-mini", "deep": "gpt-5"}, "hermes": {"fast": "kvb-fast"}}}
 
 
 def load_route():
@@ -117,7 +111,7 @@ class TestRouteCli(unittest.TestCase):
         self.assertEqual(self.flags("lookup", "openclaw"), [])
         self.assertIn("openclaw adapter unverified", self.labelled("reason", "resolve", "lookup", "--harness", "openclaw"))
 
-    def test_the_hub_fills_tiers_but_never_an_inherit(self):
+    def test_the_hub_fills_tiers_but_never_an_inherit_and_a_models_json_without_tier_table_leaves_the_shipped_models(self):
         (self.council / "models.json").write_text(json.dumps(HUB), encoding="utf-8")
         self.assertEqual(self.flags("lookup", "claude-code"), ["model: tiny", "effort: low"])
         self.assertEqual(self.flags("review-lens", "claude-code"), ["model: mid", "effort: medium"])
@@ -126,6 +120,12 @@ class TestRouteCli(unittest.TestCase):
         self.assertEqual(self.flags("lookup", "hermes"), ["model: kvb-fast"])
         (self.council / "models.json").write_text("{", encoding="utf-8")
         self.assertEqual(self.run_cli("resolve", "lookup", "--harness", "claude-code").returncode, 2)
+        (self.council / "models.json").write_text(json.dumps({"resolved": {}}), encoding="utf-8")
+        self.assertEqual(self.flags("lookup", "claude-code"), ["model: haiku", "effort: low"])
+        (self.council / "models.json").write_text(json.dumps({"tiers": {"codex": {}}}), encoding="utf-8")
+        found = self.run_cli("resolve", "lookup", "--harness", "claude-code")
+        self.assertEqual((found.returncode, found.stdout), (2, ""))
+        self.assertIn("no tier table for claude-code", found.stderr)
 
     def test_a_pin_of_another_harness_moves_the_spawn_and_says_so(self):
         found = self.lines("resolve", "review-lens", "--harness", "claude-code", "--matrix", self.matrix(review_lens="codex:gpt-5"))

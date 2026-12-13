@@ -12,27 +12,27 @@
   "classes": {
     "lookup": {
       "task": "Read-only: find files, symbols or call sites, grep, list, read and quote, pull a log line or field, summarise a text without judging it",
-      "tier": "fast", "effort": "low", "pin": null, "planned": false, "checked": false, "where": "cloud"
+      "tier": "fast", "effort": "low", "pin": null, "planned": false, "checked": false, "agent": "local"
     },
     "mechanical-edit": {
       "task": "An edit the brief fully specifies (exact old and new text, a rename, deleting listed lines) in one or two files",
-      "tier": "fast", "effort": "low", "pin": null, "planned": false, "checked": false, "where": "cloud"
+      "tier": "fast", "effort": "low", "pin": null, "planned": false, "checked": false, "agent": "local"
     },
     "review-lens": {
       "task": "A skeptic or review lens with a fixed brief: the exact diff or files, the claims to refute, a capped answer format; no edits",
-      "tier": "balanced", "effort": "medium", "pin": null, "planned": false, "checked": false, "where": "cloud"
+      "tier": "balanced", "effort": "medium", "pin": null, "planned": false, "checked": false, "agent": "cloud"
     },
     "spec-fix": {
       "task": "Make a named failing test, lint or schema check green in the files the brief names; the check decides",
-      "tier": "balanced", "effort": "medium", "pin": null, "planned": false, "checked": true, "where": "cloud"
+      "tier": "balanced", "effort": "medium", "pin": null, "planned": false, "checked": true, "agent": "cloud"
     },
     "verify": {
       "task": "Verify a requirement or a claimed fix against code and evidence, without editing",
-      "tier": "deep", "effort": "high", "pin": null, "planned": false, "checked": false, "where": "cloud"
+      "tier": "deep", "effort": "high", "pin": null, "planned": false, "checked": false, "agent": "cloud"
     },
     "judgement": {
       "task": "Everything else: root cause, a skeptic or review without a fixed brief, security or legal checks, design, new or multi-file code, writing tests, performance work",
-      "tier": "deep", "effort": "high", "pin": null, "planned": false, "checked": false, "where": "cloud"
+      "tier": "deep", "effort": "high", "pin": null, "planned": false, "checked": false, "agent": "cloud"
     }
   },
   "adapters": {

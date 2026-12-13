@@ -193,20 +193,6 @@
     return [h("td", {}, String(cell.runs)), h("td", {}, `${Math.round(cell.ok * 100)} %`), h("td", {}, tokens), h("td", {}, cell.minutes.toFixed(1))];
   }
 
-  function classRows(view, draft) {
-    return Object.entries(view.matrix.classes || {}).map(([name, shipped]) => {
-      const cell = draft.general.classes[name] || {tier: shipped.tier, effort: shipped.effort, pin: shipped.pin || null};
-      return h("tr", {"data-class": name}, h("th", {scope: "row", "data-tip": shipped.task}, name),
-        h("td", {}, routingSelect(`tier-${name}`, `${name} tier`, view.tiers, cell.tier)), h("td", {}, routingSelect(`effort-${name}`, `${name} effort`, view.efforts, cell.effort)),
-        h("td", {}, pinField(view, `pin-${name}`, `${name} pin`, cell.pin)), liveCells(view.live[name]));
-    });
-  }
-
-  function matrixTable(view, draft) {
-    const head = ["Class", "Tier", "Effort", "Pin", "Runs", "Success", "Tokens per run", "Minutes per run"].map((label) => h("th", {scope: "col"}, label));
-    return h("div", {class: "data-scroll"}, h("table", {class: "table routing-matrix", "aria-label": "Routing matrix"}, h("thead", {}, h("tr", {}, head)), h("tbody", {}, classRows(view, draft))));
-  }
-
   function inheritedText(found, key) {
     const [value, level] = found ? found[key] : [undefined, "general"];
     const shown = key === "point" && value ? RoutingMath.WEIGHTS.map((weight) => Math.round(value[weight] * 100)).join("/") : Array.isArray(value) ? value.join(",") : value;
@@ -369,12 +355,19 @@
    * @param {HTMLElement} form the Routing form.
    * @param {Object} view the /api/routing answer.
    * @param {Object} draft the routing setting being edited, whose point the triangle set.
-   * @returns {Object} the routing setting the form holds.
+   * @returns {Object} the routing setting the form holds; a work class of view.defaults keeps only the keys set
+   * (setKeys()), small among them, and is left out when it sets none; a draft class the form does not show stays.
    */
   function formRouting(form, view, draft) {
     const fields = new Map([...form.querySelectorAll("[name]")].map((field) => [field.name, field]));
     const value = (name) => fields.get(name).value.trim();
-    const classes = Object.fromEntries(Object.keys(view.matrix.classes || {}).map((name) => [name, {tier: value(`tier-${name}`), effort: value(`effort-${name}`), pin: value(`pin-${name}`) || null}]));
+    const shown = Object.entries(view.defaults).map(([name, {small, ...defaults}]) => {
+      const set = setKeys(fields, "", name, Object.keys(defaults));
+      const smallSet = small ? setKeys(fields, "small-", name, Object.keys(small)) : {};
+      return [name, Object.keys(smallSet).length ? {...set, small: smallSet} : set];
+    });
+    const classes = {...Object.fromEntries(Object.entries(draft.general.classes).filter(([name]) => !(name in view.defaults))),
+      ...Object.fromEntries(shown.filter(([, cell]) => Object.keys(cell).length))};
     return {
       general: {point: {...draft.general.point}, mode: value("routing-mode"), lanes: Number(value("routing-lanes")), classes},
       agents: Object.fromEntries(Object.keys(draft.agents).map((name) => [name, profileOf(fields, view, name)])),
@@ -554,7 +547,7 @@
 
   /**
    * @returns {HTMLElement} Rules › Routing (332): the subagent WIP limit (329), the quality, speed and tokens triangle,
-   * the matrix with tier, effort, pin and live numbers per task class, the default mode and lane cap, and the agent
+   * every work class (classRows()) with live numbers per matrix class, the default mode and lane cap, and the agent
    * profile and package overrides with the inherited values and their level, the cloud funnel's start mode and secret
    * rules, and the routing audit (341), the last blocks of the form.
    */

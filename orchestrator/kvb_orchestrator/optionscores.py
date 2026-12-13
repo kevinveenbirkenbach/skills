@@ -230,7 +230,7 @@ class OptionScoring:
         """
         configured = self.settings.get()["review"]["harnesses"]
         installed = set(self.runner_seen.harnesses)
-        fill = self.model_table()["score-fill"]
+        fill = self.model_table()[0].get("score-fill", {})
         return next(((name, fill.get(name, {}).get("model") or entry["models"][0]) for name, entry in configured.items() if name in installed and entry["models"]), None)
 
     def add_scores(self, record: dict, filled: dict[str, dict[str, dict]], source: str) -> dict:

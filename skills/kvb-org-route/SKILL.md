@@ -8,7 +8,8 @@ description: >
 A subagent runs on the caller's model and effort unless the spawn names
 others. `matrix.json` beside this file is the one table: per task class a
 tier (`fast`, `balanced`, `deep`), an effort (`low`, `medium`, `high`), an
-optional pin `harness:model` and the flags `planned` and `checked`.
+optional pin `harness:model`, the flags `planned` and `checked`, and the
+agent place `local` or `cloud`.
 
 ## Spawn
 
