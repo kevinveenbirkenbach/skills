@@ -192,6 +192,62 @@ class TestRingGeometry(unittest.TestCase):
         self.assertGreater(abs(start1 - 26), 0.5)
 
 
+def meets(name: str, value: str | None, element: dict[str, str]) -> bool:
+    """Args:
+        name: the data attribute of one selector condition, without the data- prefix.
+        value: the value the condition asks for; None or "" when it asks only that the attribute is there.
+        element: the data attributes of an .avatar-rings element, without the data- prefix.
+
+    Returns:
+        True where element carries the attribute with that value.
+    """
+    return name in element and (not value or element[name] == value)
+
+
+def matches(selector: str, element: dict[str, str]) -> bool:
+    """Args:
+        selector: one rule selector of style-agentmode.css.
+        element: the data attributes of an .avatar-rings element, without the data- prefix.
+
+    Returns:
+        True where the selector is .avatar-rings plus attribute conditions or :is() lists of them that element meets.
+    """
+    rest = selector.strip()
+    if not rest.startswith(".avatar-rings"):
+        return False
+    rest = rest[len(".avatar-rings"):]
+    condition = r'\[data-([\w-]+)(?:="(\w+)")?\]'
+    while rest:
+        plain = re.match(condition, rest)
+        group = re.match(r":is\(([^)]*)\)", rest)
+        if plain and meets(*plain.groups(), element):
+            rest = rest[plain.end():]
+        elif group and any(meets(name, value, element) for name, value in re.findall(condition, group.group(1))):
+            rest = rest[group.end():]
+        else:
+            return False
+    return True
+
+
+def resolved(style: str, ring: str, element: dict[str, str]) -> str:
+    """Args:
+        style: the text of style-agentmode.css, real or mutated.
+        ring: the custom property of one ring, such as --ring-isolation.
+        element: the data attributes of an .avatar-rings element, without the data- prefix.
+
+    Returns:
+        The value the last matching rule of the cascade gives ring on element; AssertionError where a rule sets ring
+        inside a nested block such as @media or with !important, which this reader does not resolve.
+    """
+    value = ""
+    for selectors, body in re.findall(r"([^{}]+)\{([^}]*)\}", style):
+        if ring in body and ("{" in body or "!important" in body):
+            raise AssertionError(f"{ring} is set in a nested block or with !important under {selectors.strip()}")
+        if any(matches(selector, element) for selector in re.split(r",(?![^(]*\))", selectors)) and re.search(rf"(?:^|[\s;]){ring}:", body):
+            value = re.search(rf"(?:^|[\s;]){ring}:\s*([^;]+)", body).group(1).strip()
+    return value
+
+
 def ring_colours(style: str, ring: str, attribute: str) -> dict[str, str]:
     """Args:
         style: the text of style-agentmode.css, real or mutated.
@@ -199,13 +255,12 @@ def ring_colours(style: str, ring: str, attribute: str) -> dict[str, str]:
         attribute: the data attribute that picks its colour, such as isolation.
 
     Returns:
-        {value: colour} for every value of attribute a rule of style sets ring for, "" mapping to the default of the
-        .avatar-rings rule.
+        {value: colour} with the colour an element carrying only that value of attribute resolves ring to, for every value
+        a rule of style names, "" mapping to the element without attribute.
     """
-    found = {"": re.search(rf"\.avatar-rings \{{[^}}]*{ring}: ([^;]+);", style).group(1)}
-    for selector, colour in re.findall(rf"\.avatar-rings((?::is\([^)]*\))|(?:\[data-{attribute}=\"\w+\"\]))(?:\s*)\{{ {ring}: ([^;]+); \}}", style):
-        for value in re.findall(rf"\[data-{attribute}=\"(\w+)\"\]", selector):
-            found[value] = colour
+    values = sorted(set(re.findall(rf'\[data-{attribute}="(\w+)"\]', style)))
+    found = {"": resolved(style, ring, {})}
+    found.update({value: resolved(style, ring, {attribute: value}) for value in values})
     return found
 
 
@@ -228,7 +283,8 @@ class TestRingColours(unittest.TestCase):
     def test_negative_control_a_partly_guarded_rule_dropped_from_red_falls_to_the_default(self):
         mutated = self.style.replace(':is([data-isolation="none"], [data-isolation="partly"])', '[data-isolation="none"]', 1)
         self.assertNotEqual(mutated, self.style)
-        self.assertNotIn("partly", ring_colours(mutated, "--ring-isolation", "isolation"))
+        partly, default, none = (resolved(mutated, "--ring-isolation", element) for element in ({"isolation": "partly"}, {}, {"isolation": "none"}))
+        self.assertEqual((partly == default, partly == none), (True, False))
 
     def test_ring_three_has_its_own_colour_for_every_belt_of_311(self):
         colours = ring_colours(self.style, "--ring-belt", "belt")
@@ -239,6 +295,11 @@ class TestRingColours(unittest.TestCase):
     def test_negative_control_a_belt_without_its_rule_is_caught(self):
         mutated = re.sub(r'\.avatar-rings\[data-belt="blue"\] \{[^}]*\}\n', "", self.style, count=1)
         self.assertNotIn("blue", ring_colours(mutated, "--ring-belt", "belt"))
+
+    def test_a_ring_set_in_a_media_block_or_with_important_stops_the_reader_instead_of_going_unseen(self):
+        for extra in ('@media (min-width: 1px) { .avatar-rings[data-belt="blue"] { --ring-belt: red; } }', '.avatar-rings[data-belt="blue"] { --ring-belt: red !important; }'):
+            with self.subTest(extra=extra), self.assertRaises(AssertionError):
+                ring_colours(self.style + extra, "--ring-belt", "belt")
 
 
 @unittest.skipUnless(shutil.which("node"), "no node")
