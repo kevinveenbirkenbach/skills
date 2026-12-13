@@ -185,9 +185,13 @@
     });
   }
 
-  function forgetRevealed() {
+  /**
+   * @param {string[]} listed the diffKey() of every review a shown Match card releases (matchRevealKeys()); its clear
+   * text stays while the inbox of the state lags behind the Match deck.
+   */
+  function forgetRevealed(listed) {
     const waiting = new Set(state.inbox.map(keyOf));
-    const revealing = new Set(state.inbox.map(diffKey));
+    const revealing = new Set([...state.inbox.map(diffKey), ...listed]);
     for (const key of [...diffView.revealed.keys()]) {
       if (!revealing.has(key)) {
         diffView.revealed.delete(key);
@@ -196,16 +200,34 @@
     [...diffView.drafts].filter(([, draft]) => !waiting.has(draft.ref)).forEach(([key]) => diffView.drafts.delete(key));
   }
 
+  const REQUEST_GONE = [404, 409];
+
+  /**
+   * @param {Object} item the review or ask whose sealed patches are revealed: kind, id and, for a review, the
+   * diff_sha256 its diff is drawn under (diffKey()).
+   * @param {string[]} paths the masked files to reveal.
+   * @returns {Promise<void>} settled once the clear patches are drawn, or a toast says why not: that its request is
+   * gone once the hub no longer knows the item or no longer holds it pending (404, 409).
+   */
   async function revealFiles(item, paths) {
     const route = `/api/diffs/${item.kind}/${encodeURIComponent(item.id)}/reveal`;
     const label = paths.length === 1 ? `Reveal: ${short(paths[0])}` : `Reveal ${paths.length} files`;
-    const signed = await signedProof(`${route}/sign`, {paths}, label, null, [SignItems.items.reveal(item.kind, item.id, paths)]);
+    const gone = (result) => {
+      const missing = REQUEST_GONE.includes(result.status);
+      if (missing) {
+        toast(`${label}: its request is gone`, fail(result), false);
+      }
+      return missing;
+    };
+    const signed = await signedProof(`${route}/sign`, {paths}, label, gone, [SignItems.items.reveal(item.kind, item.id, paths)]);
     if (!signed || !signed.proof) {
       return;
     }
     const result = await sendJson(route, {paths, proof: signed.proof});
     if (!result.ok || !result.data) {
-      toast(`${label}: not possible`, fail(result), false);
+      if (!gone(result)) {
+        toast(`${label}: not possible`, fail(result), false);
+      }
       return;
     }
     diffView.revealed.set(diffKey(item), new Map([...revealedOf(item), ...Object.entries(result.data.patches)]));
