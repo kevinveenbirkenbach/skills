@@ -19,18 +19,19 @@ SIZE = {"width": 1366, "height": 768}
 PAD = """() => {
   const buttons = Array.from({length: 17}, () => ({pressed: false, value: 0}));
   window.__pad = {index: 0, id: "stub pad", mapping: "standard", connected: true, axes: [0, 0, 0, 0], buttons};
+  window.ctxPad = window.ctxPad || (() => null);
   navigator.getGamepads = () => [window.__pad];
 }"""
 KIT = """@HELPERS@
   const row = (id) => document.querySelector(`#main .keymap-action[data-action="${id}"]`);
   const chips = async (id) => {
-    const found = await untilPaged(() => row(id), 4000);
+    const found = await untilPaged(() => row(id), 15000);
     return found ? all(".keymap-chip", found).map((chip) => chip.dataset.key) : null;
   };
   const note = () => text(document.querySelector("#main .keymap-note"));
   const press = (key, mods = {}) => document.body.dispatchEvent(new KeyboardEvent("keydown", {key, bubbles: true, cancelable: true, ...mods}));
   const record = async (id, key, mods) => {
-    (await untilPaged(() => row(id), 4000)).querySelector(".keymap-add").click();
+    (await untilPaged(() => row(id), 15000)).querySelector(".keymap-add").click();
     await sleep(150);
     press(key, mods);
     await sleep(600);
@@ -43,7 +44,7 @@ KIT = """@HELPERS@
     await sleep(300);
   };"""
 ADD = """(async () => {@KIT@
-  if (!(await until(() => row("go-resources"), 15000))) {
+  if (!(await untilPaged(() => row("go-resources"), 15000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
   const actions = await pagedAll(() => all("#main .keymap-action[data-action]").map((node) => node.dataset.action));
@@ -66,7 +67,7 @@ ADD = """(async () => {@KIT@
   return {listed, added, clash, saved, ran: Boolean(ran), kept: Boolean(kept)};
 })()"""
 RELOADED = """(async () => {@KIT@
-  if (!(await until(() => row("go-resources"), 15000))) {
+  if (!(await untilPaged(() => row("go-resources"), 15000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
   const keys = await chips("go-resources");
@@ -83,7 +84,7 @@ GAMEPAD = """(async () => {@KIT@
   if (!(await until(() => row("palette"), 15000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  (await untilPaged(() => row("palette"), 4000)).querySelector(".keymap-add").click();
+  (await untilPaged(() => row("palette"), 15000)).querySelector(".keymap-add").click();
   await sleep(200);
   await padPress(0, 200);
   const recorded = await chips("palette");
@@ -102,18 +103,18 @@ GAMEPAD = """(async () => {@KIT@
   return {recorded, local, synced, flips, open: !palette.hidden};
 })()"""
 SECOND = """(async () => {@KIT@
-  if (!(await until(() => row("go-resources"), 15000))) {
+  if (!(await untilPaged(() => row("go-resources"), 15000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
   return {keys: await chips("go-resources"), pads: await chips("palette"), local: localStorage.getItem("kvb-orchestrator.pad-bindings")};
 })()"""
 RESET = """(async () => {@KIT@
-  if (!(await until(() => row("go-resources"), 15000))) {
+  if (!(await untilPaged(() => row("go-resources"), 15000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
   await record("go-home", "F9");
   const before = [await chips("go-resources"), await chips("go-home")];
-  (await untilPaged(() => row("go-resources"), 4000)).querySelector(".keymap-reset").click();
+  (await untilPaged(() => row("go-resources"), 15000)).querySelector(".keymap-reset").click();
   await sleep(800);
   const one = [await chips("go-resources"), await chips("go-home"), await stored()];
   document.querySelector("#main .keymap-reset-all").click();

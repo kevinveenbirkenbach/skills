@@ -1,6 +1,8 @@
   const KEYS_PATH = "keys.bindings";
   const PAD_STORE = "kvb-orchestrator.pad-bindings";
-  const keysView = {recording: null, dom: null, pads: Keymap.padStore(stored(PAD_STORE, {})), down: new Map(), polling: false, notice: "", refusal: null};
+  const PROFILE_STORE = "kvb-orchestrator.key-profiles";
+  const TEMPLATES_PATH = "keys.templates";
+  const keysView = {recording: null, doms: [], steer: null, pads: Keymap.padStore(stored(PAD_STORE, {})), profiles: KeyProfiles.stateOf(stored(PROFILE_STORE, null)), down: new Map(), polling: false, notice: "", refusal: null};
 
   /**
    * @returns {Array<object>} every action the operator can bind (requirement 254): the shortcut table, then one per tab
@@ -10,19 +12,98 @@
     return [...Shortcuts.TABLE, ...Keymap.views(Nav.TABS, Nav.subViews, Shortcuts.TABLE)];
   }
 
+  const keyProfiles = () => keysView.profiles;
+  const keyTemplates = () => ViewStore.get(TEMPLATES_PATH) || {};
+
+  /**
+   * @param {object} state the new KeyProfiles state of this browser.
+   * @param {string} message what the Keys tab says once it is done.
+   */
+  function keyProfilesChange(state, message) {
+    keysView.profiles = state;
+    keep(PROFILE_STORE, state);
+    keysView.refusal = null;
+    keysView.notice = message;
+    keysApply();
+  }
+
+  /**
+   * @param {object} profile a listed profile; its JSON file downloads.
+   */
+  function keyProfileExport(profile) {
+    const url = URL.createObjectURL(new Blob([KeyProfiles.serialize(profile)], {type: "application/json"}));
+    const link = h("a", {href: url, download: `${profile.id}.keys.json`});
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
+
+  /**
+   * @param {Event} event the change of the import field; its file becomes a profile of this browser, switched on.
+   */
+  async function keyProfileImport(event) {
+    const file = event.target.files && event.target.files[0];
+    if (!file) {
+      return;
+    }
+    try {
+      const profile = KeyProfiles.parse(await file.text());
+      keyProfilesChange(KeyProfiles.adopt(keysView.profiles, profile), `Profile “${profile.label}” imported and switched on`);
+    } catch (error) {
+      keysView.notice = `Not imported: ${error.message}`;
+      drawKeysPanel();
+    }
+  }
+
+  /**
+   * @param {object} profile an imported profile; it is saved on the server, so every browser lists it.
+   */
+  async function keyProfileSave(profile) {
+    keysView.notice = (await ViewStore.update(TEMPLATES_PATH, (current) => KeyProfiles.template(current, profile))) ? `“${profile.label}” saved as a server template` : `Not saved: ${ViewStore.error()}`;
+    keysApply();
+  }
+
+  function drawSteer() {
+    const state = keysView.profiles;
+    const clashes = KeyProfiles.clashes(Shortcuts.all(), Shortcuts.SCOPES);
+    const shipped = (profile) => KeyProfiles.SHIPPED.some((one) => one.id === profile.id);
+    const rows = KeyProfiles.listed(state, keyTemplates()).map((profile) => h("li", {class: "keyprofile", "data-profile": profile.id, "data-server": String(Boolean(profile.server))},
+      h("label", {}, h("input", {type: "checkbox", class: "keyprofile-on", checked: state.active.includes(profile.id), on: {change: () => keyProfilesChange(KeyProfiles.toggle(keysView.profiles, profile.id), `${profile.label} ${keysView.profiles.active.includes(profile.id) ? "off" : "on"}`)}}), h("span", {}, profile.label)),
+      profile.server ? h("span", {class: "muted", "data-tip": "Saved on the server: every browser lists it"}, icon("bi-cloud")) : null,
+      shipped(profile) || profile.server ? null : h("button", {type: "button", class: "btn small ghost keyprofile-save", "aria-label": `Save ${profile.label} as a server template`, "data-tip": "Save as a server template, listed in every browser", on: {click: () => keyProfileSave(profile)}}, icon("bi-cloud-upload")),
+      h("button", {type: "button", class: "btn small ghost keyprofile-export", "aria-label": `Export ${profile.label}`, "data-tip": "Export as a JSON file", on: {click: () => keyProfileExport(profile)}}, icon("bi-download"))));
+    keysView.steer.replaceChildren(
+      h("span", {class: "keymap-note", role: "status", "aria-live": "polite"}, keysView.notice),
+      h("ul", {class: "keyprofile-list"}, rows),
+      h("label", {class: "btn small soft keyprofile-import"}, icon("bi-upload"), h("span", {}, "Import a profile"), h("input", {type: "file", accept: "application/json", hidden: true, on: {change: keyProfileImport}})),
+      clashes.length ? h("p", {class: "keymap-note keyprofile-clashes", role: "alert", "data-refused": "true"}, `Clash: ${clashes.join("; ")}`) : null);
+  }
+
+  /**
+   * @returns {HTMLElement} Settings › Steuerung (requirement 344): every profile with its switch, export and server
+   * save, the import, the clashes of the active profiles, then the editor of every action's keys.
+   */
+  function steerPane() {
+    keysView.steer = h("section", {class: "stack keyprofiles", "aria-label": "Profiles"});
+    drawSteer();
+    return h("div", {class: "stack steuerung"}, h("h3", {class: "keys-title"}, "Profiles"), keysView.steer, h("h3", {class: "keys-title"}, "Keys and buttons"), keysPanel(false));
+  }
+
   const keyBase = () => Object.fromEntries(keyActions().map((item) => [item.id, item.keys]));
   const keyLabel = (id) => (Shortcuts.entry(id) || {label: id}).label;
 
   function keysApply() {
-    Shortcuts.use(Keymap.effective(keyActions(), ViewStore.get(KEYS_PATH), keysView.pads));
+    Shortcuts.use(KeyProfiles.merge(Keymap.effective(keyActions(), ViewStore.get(KEYS_PATH), keysView.pads), KeyProfiles.active(keysView.profiles, keyTemplates())));
     keyHeader();
     for (const button of document.querySelectorAll("#tabs button[id^=\"tab-\"]")) {
       const id = button.id.slice(4);
       const label = button.getAttribute("aria-label") || id;
       FullText.tip(button, Shortcuts.hint(Shortcuts.goOf(id), label));
     }
-    if (keysView.dom && keysView.dom.isConnected) {
-      drawKeysPanel();
+    drawKeysPanel();
+    if (keysView.steer && keysView.steer.isConnected) {
+      drawSteer();
     }
   }
 
@@ -124,12 +205,20 @@
     keyBind(id, chord);
   }
 
-  function keyRow(item, store) {
+  /**
+   * @param {object} item an action as Shortcuts.all() has it, the keys of the active profiles merged in.
+   * @param {object} store keys.bindings of the view store.
+   * @param {Array<string>} own the action's keys without the profiles: only those carry a remove button; a key an
+   * active profile adds shows without one, it goes with its profile under Settings › Steuerung.
+   * @returns {HTMLElement} the action's row.
+   */
+  function keyRow(item, store, own) {
     const changed = Object.hasOwn(store, item.id) || Object.hasOwn(keysView.pads, item.id);
     const recording = keysView.recording === item.id;
-    const chips = item.keys.map((key) => h("span", {class: "keymap-chip", "data-key": key},
+    const chips = item.keys.map((key) => (own.includes(key) ? h("span", {class: "keymap-chip", "data-key": key},
       h("kbd", {}, Shortcuts.shownKey(key)),
-      h("button", {type: "button", class: "btn small ghost keymap-remove", "aria-label": `Remove ${Shortcuts.shownKey(key)} from ${item.label}`, "data-tip": `Remove ${Shortcuts.shownKey(key)}`, on: {click: () => keyRemove(item.id, key)}}, icon("bi-x"))));
+      h("button", {type: "button", class: "btn small ghost keymap-remove", "aria-label": `Remove ${Shortcuts.shownKey(key)} from ${item.label}`, "data-tip": `Remove ${Shortcuts.shownKey(key)}`, on: {click: () => keyRemove(item.id, key)}}, icon("bi-x")))
+      : h("span", {class: "keymap-chip", "data-key": key, "data-profile": "true", "data-tip": "From an active profile: switch the profile off under Settings › Steuerung"}, h("kbd", {}, Shortcuts.shownKey(key)))));
     return h("li", {class: "keymap-action", "data-action": item.id, "data-changed": String(changed)},
       h("span", {class: "keymap-label"}, item.label),
       h("span", {class: "keymap-chips"}, chips.length ? chips : h("span", {class: "muted"}, "No binding")),
@@ -137,7 +226,11 @@
       h("button", {type: "button", class: "btn small ghost keymap-reset", disabled: !changed, "aria-label": `Reset ${item.label}`, "data-tip": "Reset: the default keys again", on: {click: () => keyReset(item.id)}}, icon("bi-arrow-counterclockwise")));
   }
 
-  function drawKeysPanel() {
+  /**
+   * @param {boolean} linked whether the panel links to Settings › Steuerung, as Controls › Keys does.
+   * @returns {Array<HTMLElement>} the panel's content: the bar, the hint, the scopes with their rows, the pager.
+   */
+  function keysParts(linked) {
     const store = ViewStore.get(KEYS_PATH);
     const table = Shortcuts.all();
     const refusal = keysView.refusal;
@@ -147,34 +240,53 @@
       movable ? h("button", {type: "button", class: "btn small soft keymap-move", on: {click: keyMove}}, `Move it to “${keyLabel(refusal.id)}”`) : null,
       h("span", {class: "spacer"}),
       h("button", {type: "button", class: "btn small soft keymap-reset-all", disabled: !Object.keys(store).length && !Object.keys(keysView.pads).length, "data-tip": "Every action gets its default keys again; pad bindings of this browser go", on: {click: keyResetAll}}, icon("bi-arrow-counterclockwise"), h("span", {}, "Reset all")));
+    const own = new Map(Keymap.effective(keyActions(), store, keysView.pads).map((item) => [item.id, item.keys]));
     const {shown, pager} = pagedRows("keys", Shortcuts.SCOPES.flatMap(([scope]) => table.filter((item) => item.page === scope)), drawKeysPanel);
     const groups = Shortcuts.SCOPES.map(([scope, title]) => [scope, title, shown.filter((item) => item.page === scope)]).filter(([, , rows]) => rows.length)
-      .map(([scope, title, rows]) => h("section", {class: "keymap-scope", "data-scope": scope}, h("h3", {class: "keys-title"}, title), h("ul", {class: "keymap-actions"}, rows.map((item) => keyRow(item, store)))));
-    keysView.dom.replaceChildren(bar, h("p", {class: "muted keymap-hint"}, "Key bindings are the same in every browser; gamepad buttons stay in this browser."), ...groups, ...(pager ? [pager] : []));
+      .map(([scope, title, rows]) => h("section", {class: "keymap-scope", "data-scope": scope}, h("h3", {class: "keys-title"}, title), h("ul", {class: "keymap-actions"}, rows.map((item) => keyRow(item, store, own.get(item.id) || [])))));
+    const hint = h("p", {class: "muted keymap-hint"}, "Key bindings are the same in every browser; gamepad buttons and profiles stay in this browser. ",
+      linked ? h("button", {type: "button", class: "btn small ghost keymap-profiles", on: {click: () => settingsSheet("controls")}}, "Profiles: Settings › Steuerung") : null);
+    return [bar, hint, ...groups, ...(pager ? [pager] : [])];
+  }
+
+  function drawKeysPanel() {
+    keysView.doms = keysView.doms.filter((dom) => dom.isConnected);
+    keysView.doms.forEach((dom) => dom.replaceChildren(...keysParts(dom.dataset.linked === "true")));
   }
 
   /**
-   * @returns {HTMLElement} Controls › Keys (requirement 254): every action with its bindings, + records one more, ×
+   * @param {boolean} [linked] whether the panel links to Settings › Steuerung: true in Controls › Keys, false inside it.
+   * @returns {HTMLElement} the editor of requirement 254: every action with its bindings, + records one more, ×
    * removes one, Reset restores an action, Reset all every action.
    */
-  function keysPanel() {
-    keysView.dom = h("div", {class: "stack keymap"});
-    drawKeysPanel();
-    return keysView.dom;
+  function keysPanel(linked = true) {
+    const dom = h("div", {class: "stack keymap", "data-linked": String(linked)});
+    dom.replaceChildren(...keysParts(linked));
+    keysView.doms.push(dom);
+    return dom;
   }
 
   /**
    * @param {string} key a pad button pressed this frame: while the Keys tab records it is the new binding, else it
-   * acts like a fresh key press on the focused element.
+   * acts like a fresh key press on the focused element; one no shortcut takes goes to padFallback(). It closes the
+   * gamepad map.
    */
   function padPress(key) {
+    padMapClose();
     if (keysView.recording) {
       const id = keysView.recording;
       keysView.recording = null;
       keyBind(id, key);
       return;
     }
-    pressChord(key, {key, target: document.activeElement || document.body, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, isComposing: false, defaultPrevented: false, preventDefault: () => null});
+    const event = {key, target: document.activeElement || document.body, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, isComposing: false, defaultPrevented: false};
+    event.preventDefault = () => {
+      event.defaultPrevented = true;
+    };
+    pressChord(key, event);
+    if (!event.defaultPrevented) {
+      padFallback(key);
+    }
   }
 
   function padFrame() {
@@ -184,11 +296,17 @@
       keysView.down = new Map();
       return;
     }
+    padGreet();
     for (const pad of pads) {
+      const menu = ctxShown();
+      ctxPad(pad);
       const held = Keymap.padDown(pad);
       const pressed = Keymap.padEdges(keysView.down.get(pad.index) || [], held);
       keysView.down.set(pad.index, held);
-      pressed.forEach(padPress);
+      if (!menu && !ctxShown()) {
+        pressed.forEach(padPress);
+        padSticks(pad);
+      }
     }
     window.requestAnimationFrame(padFrame);
   }
@@ -203,6 +321,7 @@
   function keysBoot() {
     window.addEventListener("keydown", keyCatch, true);
     ViewStore.on(KEYS_PATH, keysApply);
+    ViewStore.on(TEMPLATES_PATH, keysApply);
     keysApply();
     if (typeof navigator.getGamepads === "function") {
       window.addEventListener("gamepadconnected", padPoll);

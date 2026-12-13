@@ -9,6 +9,15 @@
 .keymap-chip { display: inline-flex; align-items: center; gap: 2px; }
 .keymap-chip kbd { padding: 0 6px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--sunken); color: var(--muted); font-family: var(--mono); font-size: var(--fs-xs); white-space: nowrap; }
 .keymap-add[aria-pressed="true"] { outline: 2px solid var(--accent); }
+.keyprofile-list { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
+.settings-tabs { display: flex; gap: var(--sp-2); margin-bottom: var(--sp-2); }
+.settings-tab[aria-selected="true"] { outline: 2px solid var(--accent); }
+.keymap-chip[data-profile="true"] kbd { border-style: dashed; }
+.keyprofile { display: inline-flex; align-items: center; gap: 4px; }
+.keyprofile label { display: inline-flex; align-items: center; gap: var(--sp-2); }
+.keyprofile-import { margin-top: var(--sp-2); }
+.pad-map { position: fixed; right: var(--sp-3); bottom: var(--sp-3); z-index: 60; max-width: min(28rem, calc(100vw - 2 * var(--sp-3))); max-height: 70vh; overflow: auto; padding: var(--sp-3); border: 1px solid var(--line-strong); border-radius: 12px; background: var(--panel); box-shadow: 0 8px 28px rgb(0 0 0 / 35%); }
+.pad-map-close { position: absolute; top: var(--sp-2); right: var(--sp-2); }
 @media (max-width: 640px) {
   .keymap-action { grid-template-columns: 1fr auto auto; }
   .keymap-chips { grid-column: 1 / -1; }

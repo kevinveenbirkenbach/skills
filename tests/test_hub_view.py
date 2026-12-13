@@ -38,7 +38,7 @@ FULL = {
     "approval": {"mode": "select"},
     "funnel": {"widgets": {"tasks/match": {"show": ["ask", "hidden-cards"]}, "panel:resources-hardware": {"columns": ["email"]}}},
     "filter": {"query": "agent:Store"},
-    "keys": {"bindings": {"go-match": ["g m", "Ctrl+("], "help": []}}, "harbour": {"sound": True},
+    "keys": {"bindings": {"go-match": ["g m", "Ctrl+("], "help": []}, "templates": {"couch": {"label": "Couch", "keys": {"match-accept": ["pad:A", "k"]}}}}, "harbour": {"sound": True},
 }
 PIN ={"kind": "panel", "id": "resources-hardware", "w": 6, "h": 3}
 EMBEDDED = re.compile(r'<script nonce="[^"]+" id="view" type="application/json">(.*?)</script>')
@@ -295,7 +295,7 @@ class TestViewDocument(unittest.TestCase):
     def test_the_defaults_and_a_full_document_pass_unchanged(self):
         self.assertEqual(valid_view(copy.deepcopy(VIEW)), VIEW)
         self.assertEqual(valid_view(copy.deepcopy(FULL)), FULL)
-        self.assertEqual(VIEW, {"resources": {"hidden": [], "tokens": "interval", "panels": ["hardware", "tokens", "accounts"], "combinedHidden": [], "overview": True, "current": "hardware"}, "burn": {"overlays": []}, "home": {"pins": [], "zoom": {}, "bar": {}}, "kanban": {"hidden": [], "board": "merged"}, "legend": {"views": {}, "tiles": {}}, "approval": {"mode": "direct"}, "funnel": {"widgets": {}}, "filter": {"query": ""}, "keys": {"bindings": {}}, "harbour": {"sound": False}})
+        self.assertEqual(VIEW, {"resources": {"hidden": [], "tokens": "interval", "panels": ["hardware", "tokens", "accounts"], "combinedHidden": [], "overview": True, "current": "hardware"}, "burn": {"overlays": []}, "home": {"pins": [], "zoom": {}, "bar": {}}, "kanban": {"hidden": [], "board": "merged"}, "legend": {"views": {}, "tiles": {}}, "approval": {"mode": "direct"}, "funnel": {"widgets": {}}, "filter": {"query": ""}, "keys": {"bindings": {}, "templates": {}}, "harbour": {"sound": False}})
 
     def test_unknown_or_missing_keys_and_malformed_values_are_refused(self):
         def changed(section: str | None, key: str | None, value: object) -> dict:

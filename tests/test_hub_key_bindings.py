@@ -46,8 +46,8 @@ class TestKeyBindings(unittest.TestCase):
 
     def test_a_valid_section_passes_unchanged_and_sits_in_the_default_document(self):
         self.assertEqual(key_bindings(copy.deepcopy(VALID)), VALID)
-        self.assertEqual(VIEW["keys"], {"bindings": {}})
-        doc = {**copy.deepcopy(VIEW), "keys": {"bindings": copy.deepcopy(VALID)}}
+        self.assertEqual(VIEW["keys"], {"bindings": {}, "templates": {}})
+        doc = {**copy.deepcopy(VIEW), "keys": {"bindings": copy.deepcopy(VALID), "templates": {}}}
         self.assertEqual(valid_view(doc)["keys"]["bindings"], VALID)
 
     def test_a_malformed_section_is_refused(self):
@@ -85,7 +85,7 @@ class TestHubKeyBindings(HubCase):
                 status, answer = self.patch(change({"keys.bindings": value}, {"keys.bindings": VALID}))
                 self.assertEqual(status, 400, answer)
                 self.assertEqual(stored.read_bytes(), before)
-        self.assertEqual(self.patch(change({"keys": {"bindings": {}, "pads": {}}}, {"keys": {"bindings": VALID}}))[0], 400)
+        self.assertEqual(self.patch(change({"keys": {"bindings": {}, "pads": {}}}, {"keys": {"bindings": VALID, "templates": {}}}))[0], 400)
         self.assertEqual(value_at(self.view(), "keys.bindings"), VALID)
 
 

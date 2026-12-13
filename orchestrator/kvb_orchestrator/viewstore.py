@@ -9,7 +9,7 @@ from pathlib import Path
 
 from .errors import Conflict, ToolError
 from .fields import decode
-from .keybindings import key_bindings
+from .keybindings import key_bindings, key_templates
 from .records import read_json, write_atomic
 from .settings import flag, section
 
@@ -24,7 +24,7 @@ VIEW = {
     "approval": {"mode": "direct"},
     "funnel": {"widgets": {}},
     "filter": {"query": ""},
-    "keys": {"bindings": {}},
+    "keys": {"bindings": {}, "templates": {}},
     "harbour": {"sound": False},
 }
 APPROVAL_MODES = ("direct", "select")
@@ -286,7 +286,7 @@ def valid_view(raw: object) -> dict:
         "approval": {"mode": approval["mode"]},
         "funnel": {"widgets": {key: sections for key, sections in funnel_widgets(funnel["widgets"]).items() if ":" not in key or key in keys}},
         "filter": {"query": filter_query(shared["query"])},
-        "keys": {"bindings": key_bindings(bound["bindings"])},
+        "keys": {"bindings": key_bindings(bound["bindings"]), "templates": key_templates(bound["templates"])},
         "harbour": {"sound": flag(harbour["sound"], "harbour.sound")},
     }
 

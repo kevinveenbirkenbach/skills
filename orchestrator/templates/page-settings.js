@@ -1,4 +1,5 @@
   let redirectsTold = "";
+  const SETTINGS_TABS = [["general", "Allgemein"], ["controls", "Steuerung"]];
 
   function adoptSettings(next) {
     const before = settings.channels;
@@ -277,9 +278,19 @@
         setupButton("free", "bi-shield-slash", "Adds a CLI row: make mode-setup MODE=free")));
   }
 
-  function settingsSheet() {
+  /**
+   * @param {string|Event} [tab] the tab to show: general, or controls for Steuerung (requirement 344); anything else,
+   * such as the click event of the header button, shows general.
+   */
+  function settingsSheet(tab) {
+    const shown = SETTINGS_TABS.some(([id]) => id === tab) ? tab : "general";
+    const tabs = h("div", {class: "settings-tabs", role: "tablist", "aria-label": "Settings"}, SETTINGS_TABS.map(([id, label]) => h("button", {type: "button", role: "tab", class: "btn small ghost settings-tab", "data-tab": id, "aria-selected": String(id === shown), on: {click: () => settingsSheet(id)}}, label)));
+    if (shown === "controls") {
+      openSheet("Settings and ambience", [tabs, h("div", {role: "tabpanel", "data-tab": "controls"}, steerPane())], true);
+      return;
+    }
     const form = h("form", {class: "settings"}, ambience(), passkeySection(), agentModeSection(),
       h("div", {class: "sheet-foot"}, h("span", {class: "spacer"}), btn("Cancel", "btn ghost", closeSheet)));
     form.addEventListener("submit", (event) => event.preventDefault());
-    openSheet("Settings and ambience", [form], false);
+    openSheet("Settings and ambience", [tabs, h("div", {role: "tabpanel", "data-tab": "general"}, form)], false);
   }
