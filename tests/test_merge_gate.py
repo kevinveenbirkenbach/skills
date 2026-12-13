@@ -27,9 +27,11 @@ def post(author: str, at: str, body: str = "please fix", url: str = "https://gh/
     return {"author": {"login": author}, "url": url, "body": body, "createdAt": at, "submittedAt": at}
 
 
-def pull(contexts=(), threads=(), comments=(), reviews=()) -> dict:
+def pull(contexts=(), threads=(), comments=(), reviews=(), needed=(), merge="CLEAN") -> dict:
     return {
         "author": {"login": "kevin"},
+        "mergeStateStatus": merge,
+        "baseRef": {"refUpdateRule": {"requiredStatusCheckContexts": list(needed)}},
         "commits": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": {"nodes": list(contexts)}}}}]},
         "reviewThreads": {"nodes": list(threads)},
         "comments": {"nodes": list(comments)},
@@ -53,6 +55,25 @@ class TestOpenItems(unittest.TestCase):
                 self.assertEqual(merge_gate.open_items(pull([check]), []), [f"check lint {word} https://ci/lint"])
         status = {"__typename": "StatusContext", "context": "ci/legacy", "state": "PENDING", "targetUrl": None, "isRequired": True}
         self.assertEqual(merge_gate.open_items(pull([status]), []), ["check ci/legacy pending -"])
+
+    def test_a_required_check_that_has_not_reported_on_the_head_is_missing(self):
+        needed = ("test-unit", "test-integration", "quality/check")
+        early = pull([run("label", "IN_PROGRESS", None, required=False)], needed=needed)
+        self.assertEqual(merge_gate.open_items(early, []), ["check test-unit missing -", "check test-integration missing -", "check quality/check missing -"])
+        done = pull([run(name) for name in needed], needed=needed)
+        self.assertEqual(merge_gate.open_items(done, []), [])
+        running = pull([run("test-unit", "IN_PROGRESS", None, required=False), run("test-integration"), run("quality/check")], needed=needed)
+        self.assertEqual(merge_gate.open_items(running, []), ["check test-unit in_progress https://ci/test-unit"])
+
+    def test_a_blocked_or_unknown_merge_state_is_open_and_no_protection_needs_nothing(self):
+        for state in ("BLOCKED", "UNKNOWN"):
+            with self.subTest(state=state):
+                self.assertEqual(merge_gate.open_items(pull([run("lint")], merge=state), []), [f"merge {state.lower()} -"])
+        for state in ("CLEAN", "UNSTABLE", "HAS_HOOKS"):
+            with self.subTest(state=state):
+                self.assertEqual(merge_gate.open_items(pull([run("lint")], merge=state), []), [])
+        unprotected = dict(pull(), baseRef={"refUpdateRule": None})
+        self.assertEqual(merge_gate.open_items(unprotected, []), [])
 
     def test_an_unresolved_thread_is_named_with_its_link_and_first_line(self):
         self.assertEqual(merge_gate.open_items(pull(threads=[thread(False)]), []), ["thread coderabbitai https://gh/t1 Nit: rename"])
