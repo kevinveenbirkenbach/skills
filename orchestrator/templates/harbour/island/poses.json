@@ -1,0 +1,475 @@
+{
+  "version": "d3b19085880c",
+  "format": "webp",
+  "height": 256,
+  "figures": [
+    "robot",
+    "human"
+  ],
+  "poses": [
+    "stand",
+    "walk-a",
+    "walk-b",
+    "carry",
+    "hammer",
+    "type",
+    "wave",
+    "sleep",
+    "think",
+    "talk",
+    "push",
+    "cheer"
+  ],
+  "views": [
+    "front",
+    "side",
+    "top"
+  ],
+  "fx": [
+    "speech-bubble",
+    "thought-cloud",
+    "dream-cloud",
+    "sparkles",
+    "heart",
+    "gears",
+    "bulb",
+    "sweat",
+    "notes",
+    "dust",
+    "impact"
+  ],
+  "discs": {
+    "human-carry-front": {
+      "x": 0.4529,
+      "y": 0.1504,
+      "r": 0.1104,
+      "aspect": 0.6641
+    },
+    "human-carry-side": {
+      "x": 0.3882,
+      "y": 0.166,
+      "r": 0.1104,
+      "aspect": 0.6641
+    },
+    "human-carry-top": {
+      "x": 0.4551,
+      "y": 0.168,
+      "r": 0.1299,
+      "aspect": 1.0
+    },
+    "human-cheer-front": {
+      "x": 0.4824,
+      "y": 0.1582,
+      "r": 0.1143,
+      "aspect": 0.6641
+    },
+    "human-cheer-side": {
+      "x": 0.4029,
+      "y": 0.1719,
+      "r": 0.1162,
+      "aspect": 0.6641
+    },
+    "human-cheer-top": {
+      "x": 0.4824,
+      "y": 0.1895,
+      "r": 0.1367,
+      "aspect": 1.0
+    },
+    "human-hammer-front": {
+      "x": 0.5029,
+      "y": 0.2363,
+      "r": 0.1016,
+      "aspect": 0.6641
+    },
+    "human-hammer-side": {
+      "x": 0.5647,
+      "y": 0.334,
+      "r": 0.0908,
+      "aspect": 0.6641
+    },
+    "human-hammer-top": {
+      "x": 0.502,
+      "y": 0.2422,
+      "r": 0.1123,
+      "aspect": 1.0
+    },
+    "human-push-front": {
+      "x": 0.3301,
+      "y": 0.166,
+      "r": 0.1133,
+      "aspect": 1.0
+    },
+    "human-push-side": {
+      "x": 0.291,
+      "y": 0.2148,
+      "r": 0.1162,
+      "aspect": 1.0
+    },
+    "human-push-top": {
+      "x": 0.3535,
+      "y": 0.1797,
+      "r": 0.1143,
+      "aspect": 1.0
+    },
+    "human-sleep-front": {
+      "x": 0.5781,
+      "y": 0.1914,
+      "r": 0.1309,
+      "aspect": 1.0
+    },
+    "human-sleep-side": {
+      "x": 0.5254,
+      "y": 0.2793,
+      "r": 0.1426,
+      "aspect": 1.0
+    },
+    "human-sleep-top": {
+      "x": 0.5918,
+      "y": 0.1934,
+      "r": 0.1328,
+      "aspect": 1.0
+    },
+    "human-stand-front": {
+      "x": 0.4853,
+      "y": 0.1543,
+      "r": 0.1133,
+      "aspect": 0.6641
+    },
+    "human-stand-side": {
+      "x": 0.4941,
+      "y": 0.1582,
+      "r": 0.1104,
+      "aspect": 0.6641
+    },
+    "human-stand-top": {
+      "x": 0.4785,
+      "y": 0.166,
+      "r": 0.1289,
+      "aspect": 1.0
+    },
+    "human-talk-front": {
+      "x": 0.4588,
+      "y": 0.1504,
+      "r": 0.1143,
+      "aspect": 0.6641
+    },
+    "human-talk-side": {
+      "x": 0.4471,
+      "y": 0.1543,
+      "r": 0.1104,
+      "aspect": 0.6641
+    },
+    "human-talk-top": {
+      "x": 0.4473,
+      "y": 0.1777,
+      "r": 0.1406,
+      "aspect": 1.0
+    },
+    "human-think-front": {
+      "x": 0.4676,
+      "y": 0.1641,
+      "r": 0.1182,
+      "aspect": 0.6641
+    },
+    "human-think-side": {
+      "x": 0.4706,
+      "y": 0.1543,
+      "r": 0.1084,
+      "aspect": 0.6641
+    },
+    "human-think-top": {
+      "x": 0.4648,
+      "y": 0.1699,
+      "r": 0.1416,
+      "aspect": 1.0
+    },
+    "human-type-front": {
+      "x": 0.3118,
+      "y": 0.1719,
+      "r": 0.1113,
+      "aspect": 0.6641
+    },
+    "human-type-side": {
+      "x": 0.2588,
+      "y": 0.1504,
+      "r": 0.1143,
+      "aspect": 0.6641
+    },
+    "human-type-top": {
+      "x": 0.5859,
+      "y": 0.1816,
+      "r": 0.124,
+      "aspect": 1.0
+    },
+    "human-walk-a-front": {
+      "x": 0.4794,
+      "y": 0.1582,
+      "r": 0.1172,
+      "aspect": 0.6641
+    },
+    "human-walk-a-side": {
+      "x": 0.4765,
+      "y": 0.1641,
+      "r": 0.1133,
+      "aspect": 0.6641
+    },
+    "human-walk-a-top": {
+      "x": 0.5078,
+      "y": 0.168,
+      "r": 0.1348,
+      "aspect": 1.0
+    },
+    "human-walk-b-front": {
+      "x": 0.4912,
+      "y": 0.1602,
+      "r": 0.1162,
+      "aspect": 0.6641
+    },
+    "human-walk-b-side": {
+      "x": 0.4971,
+      "y": 0.1582,
+      "r": 0.1152,
+      "aspect": 0.6641
+    },
+    "human-walk-b-top": {
+      "x": 0.4863,
+      "y": 0.1641,
+      "r": 0.1299,
+      "aspect": 1.0
+    },
+    "human-wave-front": {
+      "x": 0.4794,
+      "y": 0.1602,
+      "r": 0.1162,
+      "aspect": 0.6641
+    },
+    "human-wave-side": {
+      "x": 0.4441,
+      "y": 0.1465,
+      "r": 0.1113,
+      "aspect": 0.6641
+    },
+    "human-wave-top": {
+      "x": 0.5117,
+      "y": 0.1836,
+      "r": 0.1445,
+      "aspect": 1.0
+    },
+    "robot-carry-front": {
+      "x": 0.4794,
+      "y": 0.3008,
+      "r": 0.1045,
+      "aspect": 0.6641
+    },
+    "robot-carry-side": {
+      "x": 0.5294,
+      "y": 0.3008,
+      "r": 0.0762,
+      "aspect": 0.6641
+    },
+    "robot-carry-top": {
+      "x": 0.498,
+      "y": 0.3359,
+      "r": 0.1143,
+      "aspect": 1.0
+    },
+    "robot-cheer-front": {
+      "x": 0.5088,
+      "y": 0.3027,
+      "r": 0.1035,
+      "aspect": 0.6641
+    },
+    "robot-cheer-side": {
+      "x": 0.5765,
+      "y": 0.293,
+      "r": 0.0723,
+      "aspect": 0.6641
+    },
+    "robot-cheer-top": {
+      "x": 0.498,
+      "y": 0.332,
+      "r": 0.1182,
+      "aspect": 1.0
+    },
+    "robot-hammer-front": {
+      "x": 0.5235,
+      "y": 0.3223,
+      "r": 0.1006,
+      "aspect": 0.6641
+    },
+    "robot-hammer-side": {
+      "x": 0.55,
+      "y": 0.373,
+      "r": 0.0723,
+      "aspect": 0.6641
+    },
+    "robot-hammer-top": {
+      "x": 0.5156,
+      "y": 0.3047,
+      "r": 0.1074,
+      "aspect": 1.0
+    },
+    "robot-push-front": {
+      "x": 0.3496,
+      "y": 0.3125,
+      "r": 0.1084,
+      "aspect": 1.0
+    },
+    "robot-push-side": {
+      "x": 0.4121,
+      "y": 0.3203,
+      "r": 0.0811,
+      "aspect": 1.0
+    },
+    "robot-push-top": {
+      "x": 0.377,
+      "y": 0.2871,
+      "r": 0.1016,
+      "aspect": 1.0
+    },
+    "robot-sleep-front": {
+      "x": 0.4473,
+      "y": 0.3398,
+      "r": 0.1201,
+      "aspect": 1.0
+    },
+    "robot-sleep-side": {
+      "x": 0.5449,
+      "y": 0.377,
+      "r": 0.0977,
+      "aspect": 1.0
+    },
+    "robot-sleep-top": {
+      "x": 0.502,
+      "y": 0.3281,
+      "r": 0.1182,
+      "aspect": 1.0
+    },
+    "robot-stand-front": {
+      "x": 0.5235,
+      "y": 0.3027,
+      "r": 0.1064,
+      "aspect": 0.6641
+    },
+    "robot-stand-side": {
+      "x": 0.6029,
+      "y": 0.3027,
+      "r": 0.0703,
+      "aspect": 0.6641
+    },
+    "robot-stand-top": {
+      "x": 0.5254,
+      "y": 0.3301,
+      "r": 0.1152,
+      "aspect": 1.0
+    },
+    "robot-talk-front": {
+      "x": 0.4618,
+      "y": 0.3066,
+      "r": 0.1055,
+      "aspect": 0.6641
+    },
+    "robot-talk-side": {
+      "x": 0.5294,
+      "y": 0.3086,
+      "r": 0.0801,
+      "aspect": 0.6641
+    },
+    "robot-talk-top": {
+      "x": 0.4629,
+      "y": 0.332,
+      "r": 0.1221,
+      "aspect": 1.0
+    },
+    "robot-think-front": {
+      "x": 0.5294,
+      "y": 0.293,
+      "r": 0.1074,
+      "aspect": 0.6641
+    },
+    "robot-think-side": {
+      "x": 0.5794,
+      "y": 0.2715,
+      "r": 0.0859,
+      "aspect": 0.6641
+    },
+    "robot-think-top": {
+      "x": 0.5156,
+      "y": 0.3301,
+      "r": 0.1221,
+      "aspect": 1.0
+    },
+    "robot-type-front": {
+      "x": 0.3559,
+      "y": 0.3105,
+      "r": 0.1016,
+      "aspect": 0.6641
+    },
+    "robot-type-side": {
+      "x": 0.4029,
+      "y": 0.3125,
+      "r": 0.0811,
+      "aspect": 0.6641
+    },
+    "robot-type-top": {
+      "x": 0.4082,
+      "y": 0.293,
+      "r": 0.1006,
+      "aspect": 1.0
+    },
+    "robot-walk-a-front": {
+      "x": 0.5147,
+      "y": 0.3086,
+      "r": 0.1084,
+      "aspect": 0.6641
+    },
+    "robot-walk-a-side": {
+      "x": 0.5941,
+      "y": 0.3145,
+      "r": 0.0889,
+      "aspect": 0.6641
+    },
+    "robot-walk-a-top": {
+      "x": 0.5195,
+      "y": 0.3242,
+      "r": 0.1152,
+      "aspect": 1.0
+    },
+    "robot-walk-b-front": {
+      "x": 0.4971,
+      "y": 0.3125,
+      "r": 0.1084,
+      "aspect": 0.6641
+    },
+    "robot-walk-b-side": {
+      "x": 0.6029,
+      "y": 0.3105,
+      "r": 0.082,
+      "aspect": 0.6641
+    },
+    "robot-walk-b-top": {
+      "x": 0.5332,
+      "y": 0.3262,
+      "r": 0.1133,
+      "aspect": 1.0
+    },
+    "robot-wave-front": {
+      "x": 0.4794,
+      "y": 0.3027,
+      "r": 0.1055,
+      "aspect": 0.6641
+    },
+    "robot-wave-side": {
+      "x": 0.5647,
+      "y": 0.2969,
+      "r": 0.0781,
+      "aspect": 0.6641
+    },
+    "robot-wave-top": {
+      "x": 0.4824,
+      "y": 0.3438,
+      "r": 0.1143,
+      "aspect": 1.0
+    }
+  }
+}

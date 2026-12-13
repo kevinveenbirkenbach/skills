@@ -50,7 +50,8 @@ const PageBar = (() => {
 
   /**
    * @param {string} page the screen that owns node.
-   * @param {Element|null} node its hidden-cards control, such as the Match "N hidden" pill.
+   * @param {Element|null} node its hidden-cards control, such as the Match "N hidden" pill, or its view controls in
+   * the header, such as the Harbour island's cameras and zoom.
    * @returns {Element|null} as tools(), for the header slot next to the page funnel.
    */
   const hidden = (page, node) => claim(HIDDEN, page, node);
