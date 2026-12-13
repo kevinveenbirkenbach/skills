@@ -165,3 +165,7 @@ skill defines the format.
 - [159 - Review Tiers and Configurable Models](159-review-tiers-and-models.md)
 - [339 - Portable Skills as a claude.ai Plugin](339-portable-skills-plugin.md)
 - [340 - Cloud Lane for Delegated Tasks](340-cloud-lane.md)
+- [347 - Cloud Environment Bootstrap](347-cloud-environment-bootstrap.md)
+- [348 - Cloud Lanes: Start, Guards and Limits](348-cloud-lanes-start-guards-limits.md)
+- [349 - Context Packs and Hand-backs](349-context-packs-and-hand-backs.md)
+- [350 - One Routing Table in Controls](350-one-routing-table-in-controls.md)
