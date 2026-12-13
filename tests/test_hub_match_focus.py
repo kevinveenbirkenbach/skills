@@ -16,7 +16,7 @@ KEYBOARD = HUB / "templates" / "page-keyboard.js"
 SHORTCUTS = HUB / "templates" / "shortcuts.js"
 BLOCKS = (
     "frontFiles", "showFile", "matchMicro", "matchKey", "marksOf", "refusedHere", "judgedOf", "openFocus", "focusGo", "matchFocusQuit", "judgeFile", "undoVerdict",
-    "turnPage", "focusMoveKey", "focusEnter", "focusToggle", "focusSummary", "onSummary", "focusReject", "summaryActs", "summaryKey", "focusSwipes", "focusDots", "focusSummaryPage",
+    "turnPage", "focusMoveKey", "focusEnter", "focusToggle", "focusSummary", "onSummary", "focusReject", "summaryActs", "summaryKey", "summaryStep", "focusSwipes", "focusDots", "focusSummaryPage",
     "focusDeck", "focusBar", "matchAct", "cardBefore", "earlierCard", "turnBack",
 )
 LINES = (
@@ -42,6 +42,7 @@ const sandbox = {
   toFront: (id) => calls.push(`front ${id}`), toBack: (id) => calls.push(`back ${id}`), drawMatch: () => calls.push("draw"), openDraft: (card, path, line) => calls.push(`draft ${path}:${line}`), undoStep: () => calls.push("undo card"),
   acceptCard: (card) => calls.push(`accept ${card.id}`), laterCard: (card) => calls.push(`later ${card.id}`), opened: [],
   markOpened: (key, path) => sandbox.opened.push(`${key} ${path}`), matchOpenKey: (card) => card.id, seenSync: () => null,
+  seenPages: [], focusSeen: (card) => sandbox.seenPages.push(card.files[sandbox.matchView.focus.page].path), unseen: [], unseenOf: () => sandbox.unseen,
   rejectCard: (card, written) => calls.push(written === undefined ? `reject ${card.id}` : `reject ${card.id} ${JSON.stringify(written)}`),
   syncAccept: (button, card) => Object.assign(button.attrs, {disabled: Boolean(card.blocked), title: "Accept (swipe right) · D"}),
   iconBtn: (name, label, cls, run, hint) => h("button", {type: "button", class: `${cls} icon-only`, title: hint || label, "aria-label": label, on: {click: run}}, h("svg", {icon: name})),
@@ -83,10 +84,12 @@ out.enterInside = press("Enter");
 out.dots = nodes(run("focusDots(card, files, matchView.focus.page)"), classed("match-dot")).map((dot) => [dot.attrs["data-verdict"], dot.attrs["aria-current"] || ""]);
 
 mv.focus.page = 0;
+sandbox.seenPages.length = 0;
 for (let step = 0; step < files.length; step += 1) {
   press("d");
 }
-out.last = {page: page(), words: text(run("focusDots(card, files, matchView.focus.page)").children[1])};
+out.judgedSeen = [...sandbox.seenPages];
+out.last ={page: page(), words: text(run("focusDots(card, files, matchView.focus.page)").children[1])};
 out.summaryD = press("d"); out.space = [false, true].map((held) => { calls.length = 0; return {taken: run(`matchKey("Space", false, ${held})`), calls: [...calls]}; });
 out.summaryA = press("a");
 out.summarySkip = press("PageDown");
@@ -183,6 +186,24 @@ mv.focus = {key: "review:7@h7", page: files.length - 1, steps: []};
 out.sLast = {key: press("s"), page: page()};
 out.summaryS = {key: press("s"), page: page()};
 out.summaryW = {key: press("w"), page: page()};
+
+mv.focus = {key: "review:7@h7", page: files.length, steps: [], dom: mv.dom};
+const fiveFine = () => run("judgedOf(card).clear(); files.slice(0, 5).forEach((file) => judgedOf(card).set(file.path, 'fine'));");
+fiveFine();
+sandbox.unseen = [{path: "src/f6.py"}];
+const tabbed = (shift, held) => {
+  calls.length = 0;
+  const taken = run(`matchKey("Tab", ${shift}, ${held})`);
+  return {taken, calls: [...calls], released: mv.focus.released ? [...mv.focus.released] : null, verdicts: verdicts()};
+};
+out.tabs = [tabbed(false, false), tabbed(true, false), tabbed(false, false), tabbed(false, true), tabbed(false, false)];
+mv.focus = {key: "review:7@h7", page: files.length, steps: [], dom: mv.dom};
+fiveFine();
+sandbox.document.activeElement = new Element("button");
+out.tabBusy = tabbed(false, false);
+sandbox.document.activeElement = body;
+mv.focus.page = 2;
+out.tabFile = tabbed(false, false);
 console.log(JSON.stringify(out));
 """
 
@@ -267,6 +288,32 @@ class TestMatchFocus(unittest.TestCase):
         self.assertEqual(self.data["summaryRight"], {"key": {"taken": True, "calls": []}, "page": 7})
         self.assertFalse(self.data["githubSummaryD"])
         self.assertEqual(self.data["swipes"], {"summary": [True, True, True], "file": [True, True, False]})
+
+    def test_a_verdict_counts_its_file_seen_on_its_own_page_so_a_key_before_the_next_frame_leaves_none_unseen(self):
+        self.assertEqual(self.data["judgedSeen"], [f"src/f{number}.py" for number in range(1, 8)])
+
+    def test_negative_control_a_verdict_that_counts_nothing_leaves_every_file_to_its_draw(self):
+        found = probed(self.source.replace("      return false;\n    }\n    focusSeen(card);\n", "      return false;\n    }\n", 1))
+        self.assertEqual(found["judgedSeen"], [])
+
+    def test_on_the_summary_tab_releases_the_seen_files_shift_tab_takes_it_back_and_a_fresh_second_tab_accepts(self):
+        fine = {f"src/f{number}.py": "fine" for number in range(1, 6)}
+        released = {"taken": True, "calls": ["draw"], "released": ["src/f7.py"], "verdicts": {**fine, "src/f7.py": "fine"}}
+        self.assertEqual(self.data["tabs"], [
+            released,
+            {"taken": True, "calls": ["draw"], "released": None, "verdicts": fine},
+            released,
+            {**released, "calls": []},
+            {**released, "calls": ["accept review:7"]},
+        ])
+        self.assertEqual(self.data["tabBusy"], {"taken": False, "calls": [], "released": None, "verdicts": fine})
+        self.assertEqual(self.data["tabFile"], {"taken": False, "calls": [], "released": None, "verdicts": fine})
+
+    def test_negative_control_a_summary_that_hands_tab_to_the_deck_releases_nothing_and_never_accepts(self):
+        step = 'if (move === "release" || move === "unrelease") {\n      return summaryStep(move, card, repeat);\n    }\n'
+        found = probed(self.source.replace(step, "", 1))
+        self.assertEqual([tab["calls"] for tab in found["tabs"]], [[]] * 5)
+        self.assertEqual([tab["released"] for tab in found["tabs"]], [None] * 5)
 
     def test_the_summary_bar_is_the_decks_row_cancel_skip_accept_in_its_places_and_its_body_holds_no_decision_button(self):
         bar = self.data["bar"]

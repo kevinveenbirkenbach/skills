@@ -302,7 +302,7 @@ class TestShortcutTable(unittest.TestCase):
         self.assertEqual(self.data["moves"]["step"], {"ArrowLeft": -1, "ArrowRight": 1})
         self.assertEqual(self.data["moves"]["zoom"], {"Enter": "focusOpen", "e": "focusToggle", "Space": "space"})
         self.assertEqual(self.data["moves"]["page"], {
-            "d": "fine", "a": "flag", "w": "cardBefore", "s": "cardAfter", "PageDown": "after", "Backspace": "undo", "Space": "accept", "ArrowLeft": "before", "ArrowRight": "after",
+            "d": "fine", "a": "flag", "w": "cardBefore", "s": "cardAfter", "PageDown": "after", "Backspace": "undo", "Space": "accept", "Tab": "release", "Shift+Tab": "unrelease", "ArrowLeft": "before", "ArrowRight": "after",
             "ArrowUp": "scrollUp", "ArrowDown": "scrollDown",
         })
 

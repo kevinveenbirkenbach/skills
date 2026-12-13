@@ -67,6 +67,8 @@ const Shortcuts = (() => {
     {id: "focus-skip", page: "focus", keys: ["PageDown"], label: "Skip the file for now: the next page, no verdict; on the summary Skip: on to the next card", kind: "page", move: "after"},
     {id: "focus-undo", page: "focus", keys: ["Backspace"], label: "Take back the last file verdict", kind: "page", move: "undo"},
     {id: "focus-accept", page: "focus", keys: ["Space"], label: "Summary: accept the card on a fresh press, a held Space does nothing; the next card opens in file mode", kind: "page", move: "accept"},
+    {id: "focus-release", page: "focus", keys: ["Tab"], label: "Summary: the first Tab releases the read files, each seen file not judged yet counts fine and Accept turns ready; the second Tab accepts the card", kind: "page", move: "release"},
+    {id: "focus-unrelease", page: "focus", keys: ["Shift+Tab"], label: "Summary: take back the first Tab, its fine verdicts and the ready Accept", kind: "page", move: "unrelease"},
     {id: "focus-before", page: "focus", keys: ["ArrowLeft"], label: "The page before, no verdict", kind: "page", move: "before"},
     {id: "focus-after", page: "focus", keys: ["ArrowRight"], label: "The page after, no verdict", kind: "page", move: "after"},
     {id: "focus-up", page: "focus", keys: ["ArrowUp"], label: "Scroll the page up", kind: "page", move: "scrollUp"},
