@@ -1664,10 +1664,12 @@
    * @param {object} card the focused card.
    * @param {number} page the page to show, a file or the summary after the last one.
    * The stream redraws and scrolls that file's head to the top; the file counts as opened only once that draw has put
-   * it on screen (focusSeen()).
+   * it on screen (focusSeen()) or a verdict judged it there (judgeFile()). Leaving the page drops the summary's first
+   * Tab (summaryStep()).
    */
   function focusGo(card, page) {
     matchView.focus.page = page;
+    matchView.focus.released = null;
     drawMatch(true);
   }
 
@@ -1692,7 +1694,8 @@
    * @param {object} card the focused card.
    * @param {string} verdict fine or flag, for the file of the open page.
    * @returns {boolean} whether a file took it: fine goes on to the next page, flag stays and opens the comment field on
-   * the whole file; the summary page takes none.
+   * the whole file; either counts the file seen on its own page (focusSeen()), since the next key can come before the
+   * frame of its draw; the summary page takes none.
    */
   function judgeFile(card, verdict) {
     const focus = matchView.focus;
@@ -1700,6 +1703,7 @@
     if (!file) {
       return false;
     }
+    focusSeen(card);
     const verdicts = judgedOf(card);
     focus.steps.push({path: file.path, before: verdicts.get(file.path) || "", page: focus.page});
     verdicts.set(file.path, verdict);
@@ -1835,21 +1839,55 @@
   }
 
   /**
-   * @param {string|undefined} move accept, reject, later or fine, as matchKey() reads the key on the summary page.
+   * @param {string|undefined} move accept, reject, later, fine, release or unrelease, as matchKey() reads the key on the
+   * summary page.
    * @param {object} card the focused card.
    * @param {boolean} repeat whether the keydown repeats a held key.
    * @returns {boolean} whether the summary page took the move (246): Space accepts on a fresh press only, A rejects, Q
-   * and PageDown skip to the next card, D (held too) stops there and leaves the card undecided; on a file page every
-   * key stays with focusMoveKey().
+   * and PageDown skip to the next card, D (held too) stops there and leaves the card undecided, Tab and Shift+Tab go to
+   * summaryStep(); on a file page every key stays with focusMoveKey().
    */
   function summaryKey(move, card, repeat) {
-    if (!onSummary(card) || !["accept", "reject", "later", "fine"].includes(move)) {
+    if (!onSummary(card) || !["accept", "reject", "later", "fine", "release", "unrelease"].includes(move)) {
       return false;
+    }
+    if (move === "release" || move === "unrelease") {
+      return summaryStep(move, card, repeat);
     }
     const run = move === "fine" || (move === "accept" && repeat) ? null : summaryActs(card)[move];
     if (run) {
       run();
     }
+    return true;
+  }
+
+  /**
+   * @param {string} move release (Tab) or unrelease (Shift+Tab).
+   * @param {object} card the focused card on its summary page.
+   * @param {boolean} repeat whether the keydown repeats a held key.
+   * @returns {boolean} always true: the first Tab releases the read files, every file seen (unseenOf()) and not judged
+   * yet counting fine, and marks Accept ready (focus.released, syncAccept()); the second, on a fresh press, accepts as
+   * Space does; Shift+Tab takes the first back, its fine verdicts included.
+   */
+  function summaryStep(move, card, repeat) {
+    const focus = matchView.focus;
+    const verdicts = judgedOf(card);
+    if (move === "release" && focus.released) {
+      const run = repeat ? null : summaryActs(card).accept;
+      if (run) {
+        run();
+      }
+      return true;
+    }
+    if (move === "unrelease") {
+      (focus.released || []).forEach((path) => verdicts.delete(path));
+      focus.released = null;
+    } else {
+      const unseen = new Set(unseenOf(card).map((file) => file.path));
+      focus.released = (card.files || []).map((file) => file.path).filter((path) => !verdicts.get(path) && !unseen.has(path));
+      focus.released.forEach((path) => verdicts.set(path, "fine"));
+    }
+    drawMatch(true);
     return true;
   }
 
@@ -1983,7 +2021,8 @@
       row.comments.length ? h("ul", {class: "match-focus-comments"}, row.comments.map((mark) => h("li", {}, revealed(markLine(mark))))) : null));
     const hint = summary.verdict === "reject" ? `A file is flagged: Cancel opens the reject with ${fileComments(summary.lines.length)}; Accept takes the card, its comments as notes.` : "No file is flagged: Accept takes the card at the release, its comments go along as notes.";
     return h("section", {class: "match-focus-summary", "aria-label": "Summary", "data-verdict": summary.verdict}, h("h3", {}, "Summary"), h("ol", {class: "match-focus-rows"}, rows),
-      h("p", {class: "muted match-focus-hint"}, hint), lapsedCard(card) ? null : h("p", {class: "match-space-hint"}, h("kbd", {}, Shortcuts.shown("focus-accept")), " accepts"));
+      h("p", {class: "muted match-focus-hint"}, hint), lapsedCard(card) ? null : h("p", {class: "match-space-hint"}, h("kbd", {}, Shortcuts.shown("focus-accept")), " accepts"),
+      lapsedCard(card) ? null : h("p", {class: "match-tab-hint"}, h("kbd", {}, Shortcuts.shown("focus-release")), " releases the read files, again accepts"));
   }
 
   /**
@@ -2123,7 +2162,8 @@
    * on to the next card and Shift+D accepts every waiting red-gate risk without releasing; micro keys go to
    * matchMicro(), PageUp and PageDown jump between file heads; the arrows never decide. Enter opens file mode and E
    * toggles it (focusToggle()); in file mode W and S step files and D and A judge them (focusMoveKey()), and on the
-   * summary page summaryKey() takes a fresh Space, A and PageDown as the deck does while D stops there. On a GitHub
+   * summary page summaryKey() takes a fresh Space, A and PageDown as the deck does while D stops there, and Tab and
+   * Shift+Tab (summaryStep()) unless a control holds the focus. On a GitHub
    * card githubKey() takes the macro keys: D approves or comments, A requests changes or closes, Q skips, O opens it
    * on GitHub, M merges, R reads, L labels; an agent card takes none of M, R, L and O.
    */
@@ -2141,7 +2181,8 @@
       const focused = matchView.dom.stack.querySelector(".match-deck .match-card.front");
       const page = MATCH_FOCUS_KEYS.pages[chord];
       const summed = MATCH_FOCUS_KEYS.skip.includes(chord) ? "later" : page === "fine" || page === "accept" ? page : MATCH_KEYS.macro[chord];
-      return Boolean(focused) && !(page === "accept" && controlFocused()) && (summaryKey(summed, matchView.front, repeat) || focusMoveKey(page, matchView.front, focused));
+      const step = page === "release" || page === "unrelease";
+      return Boolean(focused) && !((page === "accept" || step) && controlFocused()) && (summaryKey(step ? page : summed, matchView.front, repeat) || focusMoveKey(page, matchView.front, focused));
     }
     if (repeat && (move === "accept" || move === "reject")) {
       return true;
@@ -2827,7 +2868,8 @@
    * @param {object} card the front card; Accept is disabled while it is blocked, stale, waits for a pick or holds a
    * blocker mark, then reading "Accept (N blockers)" (acceptGate()), or holds a file unseen (unseenOf()), whose
    * tooltip then also names any of the other reasons (acceptHint()); the PICK_AT_LEAST_ONE tooltip names no key, since D
-   * then does nothing; on the summary page of file mode the tooltip names Space, the key that accepts there (246).
+   * then does nothing; on the summary page of file mode the tooltip names Space, the key that accepts there (246), and an
+   * open Accept carries data-ready after the first Tab (summaryStep()).
    */
   function syncAccept(button, card) {
     const hint = acceptHint(card);
@@ -2837,6 +2879,7 @@
     const held = Boolean((card.blocked && !acceptsRunning(card)) || card.stale) || needsPick(card) || gate.disabled;
     const key = onSummary(card) ? "focus-accept" : "match-accept";
     button.disabled = held || unseen.length > 0;
+    button.toggleAttribute("data-ready", !button.disabled && onSummary(card) && Boolean(matchView.focus.released));
     if (unseen.length) {
       const words = `Accept: ${unseenWords(unseen)}; open each in the detail view (E) first`;
       button.dataset.tip = Shortcuts.hint(key, revealed(held ? `${words}. ${hint}` : words));
