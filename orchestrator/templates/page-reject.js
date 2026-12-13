@@ -4,21 +4,32 @@
   /**
    * @param {Array<Object>} messages RejectSheet.request() messages to agents, all signed by one passkey assertion.
    * @returns {Promise<boolean>} whether each went out stored and signed: one POST per recipient, a broadcast through the
-   * board; nothing is sent without the passkey.
+   * board, a message over the radio limit in the numbered parts /api/messages/parts answers; nothing is sent without
+   * the passkey.
    */
   async function rejectSigned(messages) {
     const label = `${CLASSES[messages[0].class]} to ${messages.map((message) => (message.to === RejectSheet.EVERYONE ? "all" : message.to)).join(", ")}`;
-    const signed = await signedProof("/api/messages/sign", {messages}, label, undefined, await messageItems(messages));
+    const parted = [];
+    for (const message of messages) {
+      const found = await sendJson("/api/messages/parts", message);
+      if (!found.ok || !found.data) {
+        toast(`${label}: not sent`, fail(found), false);
+        return false;
+      }
+      parted.push(found.data.texts.map((text) => ({...message, text})));
+    }
+    const parts = parted.flat();
+    const signed = await signedProof("/api/messages/sign", {messages: parts}, label, undefined, await messageItems(parts));
     if (!signed) {
       return false;
     }
     const results = [];
-    for (const message of messages) {
+    for (const message of parts) {
       const all = message.to === RejectSheet.EVERYONE;
       results.push(await sendJson(all ? "/api/board/broadcast" : "/api/messages", all ? {text: message.text, class: message.class, voice: message.voice, proof: signed.proof} : {...message, proof: signed.proof}));
     }
     const failed = results.filter((result) => !result.ok || !result.data);
-    toast(failed.length ? `${label}: ${failed.length} of ${messages.length} not sent` : `${label}: sent`, failed.flatMap((result) => fail(result)), !failed.length);
+    toast(failed.length ? `${label}: ${failed.length} of ${parts.length} not sent` : `${label}: sent`, failed.flatMap((result) => fail(result)), !failed.length);
     load();
     return !failed.length;
   }

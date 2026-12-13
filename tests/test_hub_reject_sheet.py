@@ -69,7 +69,13 @@ const context = {
   toast: (title, lines, ok) => log.toasts.push([title, ok]), fail: () => ["failed"], load: () => {},
   signedProof: async (path, fields, label) => { log.signed.push({path, fields, label}); return input.cancel ? null : {proof: {payload: "p"}}; },
   messageItems: async (messages) => messages,
-  sendJson: async (path, body) => { log.sent.push({path, body}); return {ok: true, data: {jobs: ["j"], id: "m", ok: true}}; },
+  sendJson: async (path, body) => {
+    if (path === "/api/messages/parts") {
+      return {ok: true, data: {texts: [body.text]}};
+    }
+    log.sent.push({path, body});
+    return {ok: true, data: {jobs: ["j"], id: "m", ok: true}};
+  },
   proofFor: async (items) => { log.proofs.push(items.map((one) => [one.action, one.body])); return {proof: {payload: "g"}}; },
   refusedHere: () => false, droppable: () => false, pickOnly: () => false, lapsedCard: () => false, decisionOf: () => undefined, feedbackOf: () => "",
   Answers: {pair: () => null, declined: (no, text) => text}, decide: (card, verdict, feedback, label, noted) => log.decided.push(noted ? [card.id, verdict, feedback, "noted"] : [card.id, verdict, feedback]),
