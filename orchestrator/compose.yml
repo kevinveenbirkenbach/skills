@@ -13,6 +13,8 @@ services:
     read_only: true
     environment:
       TMPDIR: /scratch
+      MALLOC_ARENA_MAX: "2"
+      MALLOC_TRIM_THRESHOLD_: "131072"
       AGENTS_COUNCIL_ROOT: "${KVB_ORCHESTRATOR_COUNCIL:?written into .env by scripts/install.sh}"
       AGENTS_COUNCIL_CONFIG: "/queue-config/${KVB_ORCHESTRATOR_QUEUE_CONFIG_NAME:?written into .env by scripts/orchestrator.sh}"
       KVB_OPERATOR_SCRIPTS_REPO: /operator-scripts
