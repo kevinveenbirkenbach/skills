@@ -63,6 +63,12 @@
 .md-view blockquote { padding-left: var(--sp-2); border-left: 3px solid var(--line-strong); color: var(--muted); }
 .md-view .md-code, .md-view .md-mermaid pre { padding: 6px 8px; overflow: auto; border-radius: 8px; background: var(--sunken); }
 .md-view .md-mermaid:is([data-state="missing"], [data-state="failed"]) pre { border: 1px dashed var(--warn); }
+.md-view .md-table { max-width: 100%; overflow-x: auto; }
+.md-view .md-table table { border-collapse: collapse; }
+.md-view .md-table :is(th, td) { padding: 4px 8px; border: 1px solid var(--line); text-align: left; vertical-align: top; overflow-wrap: break-word; }
+.md-view .md-table th { background: var(--sunken); font-weight: 600; }
+.md-view .md-table .md-align-center { text-align: center; }
+.md-view .md-table .md-align-right { text-align: right; }
 .md-view .md-mermaid svg { max-width: 100%; height: auto; }
 .md-view .md-mermaid svg, body > div[id^="dmd-mermaid-"] svg { font: 16px "trebuchet ms", verdana, arial, sans-serif; }
 .file-framed { padding: var(--sp-1); }

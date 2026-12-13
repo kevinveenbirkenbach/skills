@@ -217,7 +217,21 @@
     if (block.type === "rule") {
       return h("hr", {});
     }
+    if (block.type === "table") {
+      return mdTable(block);
+    }
     return h(block.type === "quote" ? "blockquote" : "p", {}, mdInline(block.inline));
+  }
+
+  /**
+   * @param {Object} block a table block of rendering.markdown_blocks(): align, head and rows of inline runs.
+   * @returns {HTMLElement} a scrolling .md-table holding the table, each cell aligned by an md-align-* class.
+   */
+  function mdTable(block) {
+    const cell = (tag, runs, index) => h(tag, {class: block.align[index] ? `md-align-${block.align[index]}` : null}, mdInline(runs));
+    return h("div", {class: "md-table"}, h("table", {},
+      h("thead", {}, h("tr", {}, block.head.map((runs, index) => cell("th", runs, index)))),
+      h("tbody", {}, block.rows.map((row) => h("tr", {}, row.map((runs, index) => cell("td", runs, index)))))));
   }
 
   function fileMarkdown(data) {
