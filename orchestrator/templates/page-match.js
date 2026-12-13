@@ -1673,6 +1673,7 @@
 
   const HAND_SCROLL_MS = 1000;
   const FOCUS_SETTLE_MS = 120;
+  const HELD_SETTLE_MS = 1000;
 
   /**
    * Stamps a scroll the operator started (wheel, touch, a pointer on the stream, ↑ or ↓): only a scroll within
@@ -1686,13 +1687,36 @@
   /**
    * @param {object} card the focused card.
    * @param {number} page the page to turn to.
-   * Like focusGo(), but the stream redraws only once no turn followed for FOCUS_SETTLE_MS: a held D on a card of
-   * hundreds of files judged one file per full redraw of the stream and crawled; meanwhile the seen dots fill (seenSync()).
+   * Like focusGo(), but the stream redraws only once no turn followed for FOCUS_SETTLE_MS, and while the key repeats
+   * only at its release (keysWatched()) or after HELD_SETTLE_MS; meanwhile the seen dots fill (seenSync()).
    */
   function focusGoSoon(card, page) {
+    keysWatched();
     matchView.focus.page = page;
     window.clearTimeout(matchView.focusDraw);
-    matchView.focusDraw = window.setTimeout(() => drawMatch(true), FOCUS_SETTLE_MS);
+    matchView.focusDraw = window.setTimeout(focusDrawNow, matchView.keyRepeats ? HELD_SETTLE_MS : FOCUS_SETTLE_MS);
+  }
+
+  function focusDrawNow() {
+    window.clearTimeout(matchView.focusDraw);
+    matchView.focusDraw = 0;
+    drawMatch(true);
+  }
+
+  function keysWatched() {
+    if (matchView.keysWatched) {
+      return;
+    }
+    matchView.keysWatched = true;
+    window.addEventListener("keydown", (event) => {
+      matchView.keyRepeats = event.repeat;
+    }, true);
+    window.addEventListener("keyup", () => {
+      matchView.keyRepeats = false;
+      if (matchView.focusDraw) {
+        focusDrawNow();
+      }
+    }, true);
   }
 
   const focusHere = () => Boolean(matchView.focus) && matchView.focus.dom === matchView.dom && matchShown();

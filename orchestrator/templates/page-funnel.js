@@ -290,7 +290,7 @@
     shell.id = "task-filter";
     shell.querySelector("summary").setAttribute("data-shortcut", keyAttrs("task-filter", {})["data-shortcut"]);
     document.getElementById("dock-filter").append(shell);
-    new MutationObserver(markFunnels).observe(document.body, {childList: true, subtree: true});
+    Panels.watch(document.body, `[data-panel], .home-tile, ${LEGEND_PARTS}, ${FUNNEL_CHIPS}`, markFunnels);
     ViewStore.on("legend", () => {
       markFunnels();
       drawHome();

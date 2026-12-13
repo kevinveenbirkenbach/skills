@@ -350,8 +350,24 @@ const Panels = (() => {
   function decorate(root, marks) {
     const mark = () => marks.forEach(([selector, id]) => root.querySelectorAll(selector).forEach((element) => element.hasAttribute("data-panel") || element.setAttribute("data-panel", id)));
     mark();
-    new MutationObserver(mark).observe(root, {childList: true, subtree: true});
+    watch(root, marks.map(([selector]) => selector).join(", "), mark);
     return mark;
+  }
+
+  /**
+   * @param records - MutationRecords of a childList observer.
+   * @param selector - the elements a sweep looks for.
+   * @returns whether an added or removed element is or holds one of them.
+   */
+  const touched = (records, selector) => records.some((record) => [...record.addedNodes, ...record.removedNodes].some((node) => node instanceof Element && (node.matches(selector) || Boolean(node.querySelector(selector)))));
+
+  /**
+   * @param root - the element whose subtree is watched.
+   * @param selector - the elements sweep() looks for.
+   * @param sweep - run whenever such an element enters or leaves the subtree (touched()).
+   */
+  function watch(root, selector, sweep) {
+    new MutationObserver((records) => touched(records, selector) && sweep()).observe(root, {childList: true, subtree: true});
   }
 
   const closedAround = (node) => (node.parentElement ? node.parentElement.closest("details:not([open])") : null);
@@ -373,7 +389,7 @@ const Panels = (() => {
 
   return {
     MAX, SPAN, PANEL, SCENE, AREA, ID, HOSTS, AREAS, keyOf, filterKey, token, raw, digest, valid, validLayout, clean, panel, item, registered, capture, lookup, targetOf, has, add, remove, firstOfGroup,
-    place, move, resize, placeKey, moveKey, resizeKey, resizeBy, stretch, ZOOM, zoomBy, barToggle, memory, store, decorate, reveal,
+    place, move, resize, placeKey, moveKey, resizeKey, resizeBy, stretch, ZOOM, zoomBy, barToggle, memory, store, decorate, reveal, touched, watch,
   };
 })();
 if (typeof module === "object" && module.exports) {

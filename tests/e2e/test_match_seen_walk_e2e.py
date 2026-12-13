@@ -81,6 +81,7 @@ HELD = FRONT + """  key("e");
   for (let step = 1; step < files; step += 1) {
     setTimeout(() => press(true), step * @REPEAT_MS@);
   }
+  setTimeout(() => document.body.dispatchEvent(new KeyboardEvent("keyup", {key: "d", bubbles: true, cancelable: true})), files * @REPEAT_MS@);
   const done = await until(() => Number(card().dataset.page) === files, 120000);
   const elapsed = Math.round(performance.now() - start);
   await sleep(300);
@@ -90,7 +91,8 @@ HELD = FRONT + """  key("e");
   return {files, done: Boolean(done), elapsed, marks, dots, fine, after: look()};
 })()"""
 REPEAT_MS = 33
-HELD_FILES = 120
+HELD_FILES = 298
+HELD_SIZES = (12, 40, 120, 400, 800)
 AGAIN = FRONT + """  return {again: look()};
 })()"""
 PARTIAL = FRONT + """  const before = look();
@@ -142,7 +144,7 @@ class TestMatchSeenWalk(deck.ReleaseDeck):
         self.assertEqual(found["after"]["disabled"], False, found)
 
     def test_chromium_d_held_through_a_card_of_many_large_files_keeps_up_with_the_key_repeat(self):
-        diff = [{"path": f"locale/l{index:03}/LC_MESSAGES/docs.po", "status": "M", "mode": "100644", "additions": 1, "deletions": 0, "patch": matched.patch(400), "note": ""} for index in range(HELD_FILES)]
+        diff = [{"path": f"locale/l{index:03}/LC_MESSAGES/docs.po", "status": "M", "mode": "100644", "additions": 1, "deletions": 0, "patch": matched.patch(HELD_SIZES[index % len(HELD_SIZES)]), "note": ""} for index in range(HELD_FILES)]
         commit = f"review:{self.review('feat: many locale files', '/repo/.worktrees/feature/locales', 'feature/locales', 'Store', diff)}"
         step = {"width": 1366, "height": 900, "url": f"{self.base}?1366-held#tasks/match", "wait": 1500, "shot": None, "probe": deck.probe(HELD, commit=commit, repeat_ms=str(REPEAT_MS))}
         with mock.patch.object(batches, "UNDO", 0.3):
@@ -154,7 +156,7 @@ class TestMatchSeenWalk(deck.ReleaseDeck):
         self.assertTrue(found["done"], found["elapsed"])
         self.assertEqual(found["marks"], ["seen"] * files, {"elapsed": found["elapsed"], "seen": found["dots"].count("seen"), "fine": found["fine"], "errors": data["errors"][:5]})
         self.assertEqual(found["after"]["disabled"], False, found["after"]["label"])
-        self.assertLess(found["elapsed"], files * REPEAT_MS * 3, found["elapsed"])
+        self.assertLess(found["elapsed"], files * REPEAT_MS * 3 // 2, found["elapsed"])
 
     def test_chromium_under_sign_on_a_re_requested_review_shows_unchanged_files_seen_and_only_its_new_hunk_fresh(self):
         OUT.mkdir(parents=True, exist_ok=True)

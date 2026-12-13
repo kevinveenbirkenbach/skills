@@ -301,6 +301,7 @@ table.diff tr.match-mark td, table.diff tr.match-comment td { padding: 4px 10px;
 .match-focus-page .match-file > summary.diff-head { cursor: default; }
 .match-focus-body > .match-dots { position: sticky; top: calc(-1 * var(--sp-2)); z-index: 2; padding-block: var(--sp-1); background: var(--glass-card); }
 .match-focus-stream { display: grid; gap: var(--sp-3); }
+.match-focus-stream > .match-file { content-visibility: auto; contain-intrinsic-size: auto 600px; }
 .file-seen { flex: none; width: 1.2em; text-align: center; line-height: 1; cursor: default; }
 .file-seen[data-seen="seen"] { color: var(--muted); }
 .file-seen[data-seen="unseen"], .file-seen[data-seen="partial"] { color: var(--accent); }

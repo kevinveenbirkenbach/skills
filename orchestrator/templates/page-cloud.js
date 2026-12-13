@@ -304,7 +304,7 @@
   function historyWatch() {
     const sweep = () => document.querySelectorAll(HISTORY_FIELDS).forEach(historyBind);
     sweep();
-    new MutationObserver(sweep).observe(document.body, {childList: true, subtree: true});
+    Panels.watch(document.body, HISTORY_FIELDS, sweep);
   }
 
   /**
