@@ -4,7 +4,7 @@
   const MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,79}$/;
 
   /**
-   * @param {Object} saved {lines, harnesses, queued?}: the review section of the settings (requirements 159, 257); queued is kept as saved.
+   * @param {Object} saved {lines, harnesses}: the review section of the settings (requirement 159).
    * @returns {Object} {root, value}: the editor and a reader of the table it holds now.
    */
   function reviewModels(saved) {
@@ -76,5 +76,5 @@
       grid,
       h("div", {class: "review-add"}, added, add),
       note);
-    return {root, value: () => ({lines: Number(lines.value), harnesses: table.harnesses, queued: table.queued})};
+    return {root, value: () => ({lines: Number(lines.value), harnesses: table.harnesses})};
   }

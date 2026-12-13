@@ -3,13 +3,16 @@
 ## Script run (step 3)
 
 `review.py run --target <spec> --task <register task> [--measure "<command>"]`
-runs in the background (`--measure` only for runnable code); its lenses run
-one at a time, each in `queue.py hold` unless the review settings' `queued`
-list names fewer. One run per session, never inside a hold itself
-(refused); `--dry-run` prints the commands. A hold only admits: the lens
-still runs in this session's memory, so a lens whose process tree passes
-30 GB resident is killed and reported `capped`, which leaves the verdict
-pending. Binary files and files over 1 MiB stay out of the file lists the
+runs in the background (`--measure` only for runnable code). It takes one
+`queue.py hold --kind test/review` itself and runs every due lens inside
+it, one at a time, `quality` included; never wrap it in `queue.py hold`
+(refused: nested holds deadlocked for 6 h on 2026-12-05). The hold books the
+RAM the queue learned for `review.py held-staged`, `held-all` or `held-base`
+of this repository, 20 GB until it learned it, and ends the whole tree past
+32 GB (`--max-gb`). One run per session; `--dry-run` prints the hold and the
+lens commands. A lens whose own process tree passes 30 GB resident is
+killed first and reported `capped`, which leaves the verdict pending; the
+next lens still runs. Binary files and files over 1 MiB stay out of the file lists the
 lenses get (`left out:` in the verdict). A target of more than 50 files is
 refused: review the part this side wrote as its own range, or ask for the
 waiver (step 7). Generated gettext catalogs

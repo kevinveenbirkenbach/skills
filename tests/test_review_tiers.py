@@ -18,7 +18,6 @@ from stubs import STUBS
 sys.path.insert(0, str(SKILL / "scripts"))
 
 import hub_support  # noqa: F401
-import review_lenses
 import review_stamp
 import review_tiers as tiers
 from hub_case import HubCase
@@ -148,17 +147,19 @@ class TestHubSetting(unittest.TestCase):
         with self.assertRaises(ToolError):
             reviewmodels.review_setting({**reviewmodels.DEFAULTS, "lines": 0})
 
-    def test_the_default_queues_every_script_lens(self):
-        self.assertEqual(tiers.queued_of(tiers.DEFAULTS), {lens.name for lens in review_lenses.SCRIPTS})
-        self.assertEqual(set(reviewmodels.SCRIPTED), {lens.name for lens in review_lenses.SCRIPTS})
+    def test_a_queued_lens_list_saved_by_requirement_257_is_dropped(self):
+        self.assertNotIn("queued", tiers.DEFAULTS)
+        self.assertEqual(reviewmodels.review_setting({**reviewmodels.DEFAULTS, "queued": ["security"]}), reviewmodels.DEFAULTS)
 
-    def test_a_queued_list_of_script_lenses_is_kept_and_any_other_lens_refused(self):
-        given = {**reviewmodels.DEFAULTS, "queued": ["security"]}
-        self.assertEqual(reviewmodels.review_setting(given), given)
-        self.assertEqual(tiers.queued_of(tiers.merged(tiers.DEFAULTS, given)), {"security"})
-        for bad in (["standards"], ["security", "security"], "security"):
-            with self.subTest(queued=bad), self.assertRaises(ToolError):
-                reviewmodels.review_setting({**reviewmodels.DEFAULTS, "queued": bad})
+    def test_a_stored_file_with_a_queued_list_keeps_every_other_saved_setting(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "settings.json"
+            path.write_text(json.dumps({"undo": 7, "review": {**reviewmodels.DEFAULTS, "queued": ["security"]}}), encoding="utf-8")
+            held = settings.Settings(path).get()
+        self.assertEqual((held["undo"], held["review"]), (7, reviewmodels.DEFAULTS))
+
+    def test_negative_control_the_table_without_queued_is_kept(self):
+        self.assertEqual(reviewmodels.review_setting({"lines": 400, "harnesses": {}}), {"lines": 400, "harnesses": {}})
 
     def test_a_new_harness_with_its_own_models_is_kept(self):
         given = {"lines": 300, "harnesses": {"aider": {"models": ["m1", "m2"], "lenses": {"small": {"reviewer": "m1"}}}}}
@@ -307,6 +308,12 @@ class TestHubTableToBrief(HubCase):
         self.assertNotIn("sk-hand-edited", json.dumps(shown))
         self.file.write_text(json.dumps(edited), encoding="utf-8")
         self.assertEqual(self.snapshot()["settings"]["review"]["harnesses"]["codex"]["models"], ["o4-mini"])
+
+    def test_a_hand_edited_table_still_holding_a_queued_list_is_adopted_without_it(self):
+        edited = self.with_codex("o4-mini")
+        self.file.write_text(json.dumps({**edited, "review": {**edited["review"], "queued": ["security"]}}), encoding="utf-8")
+        shown = self.snapshot()["settings"]["review"]
+        self.assertEqual((shown["harnesses"]["codex"]["models"], "queued" in shown), (["o4-mini"], False))
 
     def test_a_save_built_on_a_view_older_than_a_hand_edit_is_refused_and_one_on_a_fresh_view_passes(self):
         shown = self.snapshot()["settings"]

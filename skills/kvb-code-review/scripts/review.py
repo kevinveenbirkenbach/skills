@@ -10,24 +10,28 @@ Args:
         status, the files a judging lens lacks, and every finding with the
         skeptic roles it still needs.
     run --repo <root> --target <spec> [--task <register task>]
-        [--measure <command>] [--dry-run]: runs every script lens the memory
-        lacks one at a time, the ones the queued list of the review section
-        names (default every script lens) through queue.py hold under the
-        register task --task names (refused without it while one is due),
-        records their findings and prints per lens its start time and
-        outcome as JSON; --dry-run prints each lens's command and runs none.
-        A lens whose process tree holds more than
-        review_lenses.LENS_MEMORY_GB resident is killed and reported
+        [--measure <command>] [--dry-run]: takes one queue.py hold
+        (review_lenses.hold()) under the register task --task names (refused
+        without it while a lens is due) and inside it runs every script lens
+        the memory lacks inline, one at a time, the quality lens included,
+        through `held-<mode>` (review_lenses.held_mode()), records their
+        findings and prints per lens its start time and outcome as JSON;
+        exits with the hold's exit code; without an installed queue, which
+        holds nothing, the lenses run inline without a hold; --dry-run
+        prints the hold and each lens's command and runs none. A lens whose process tree holds more
+        than review_lenses.LENS_MEMORY_GB resident is killed and reported
         `capped`, unrecorded, so the verdict stays pending; binary files and
         files over review_scope.MAX_BYTES are left out of the file lists the
         lenses get and listed. Refused with exit 2 inside a queue.py hold
-        (review_lenses.held_job()), where the queued lenses would wait for
-        the slot the hold keeps, and for a target of more than
+        (review_lenses.held_job()), whose slot would wrap the run's own
+        hold, and for a target of more than
         review_lenses.MAX_FILES files, its generated gettext catalogs
         (review_scope.domain()) counted as one: the catalogs lens checks
         them with catalogs.py, no other lens gets them in its file list or
         its plan's missing list, and the review_lenses.RANGED lenses, which
         scan the whole range, take them as --exclude.
+    held-staged|held-all|held-base: run's lenses inside the hold run took;
+        refused with exit 2 anywhere else (review_lenses.own_hold()).
     brief --repo <root> --target <spec> --lens <name>: prints the brief of
         a judging lens's subagent for the files the memory lacks.
     record --repo <root> --target <spec> --lens <name> --findings <file>
@@ -79,6 +83,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shlex
 import sqlite3
 import sys
@@ -258,16 +263,14 @@ def due(item: dict, files: dict[str, str]) -> bool:
 def lens_jobs(found: dict, args: argparse.Namespace) -> tuple[list[tuple[review_lenses.Lens, list[str]]], dict[str, str]]:
     """Returns:
         The argv of every script lens the memory lacks or skipped before,
-        the ones the review section's queued list names held in the queue
-        under the --task register task, and per lens that cannot run the
-        reason it is skipped.
+        each run inline inside the run's one hold, and per lens that cannot
+        run the reason it is skipped.
 
     Raises:
-        ValueError: a queued lens is due and --task is empty, before any lens
+        ValueError: a lens is due and --task is empty, before any lens
             starts.
     """
     measure = shlex.split(args.measure) if args.measure else []
-    held = review_tiers.queued_of(found["models"])
     catalogs = review_scope.catalogs(list(found["files"]))
     inputs = sorted(path for path in found["files"] if path not in found["left_out"] and path not in catalogs)
     jobs, skipped = [], {}
@@ -278,11 +281,20 @@ def lens_jobs(found: dict, args: argparse.Namespace) -> tuple[list[tuple[review_
         if isinstance(argv, str):
             skipped[lens.name] = argv
             continue
-        jobs.append((lens, review_lenses.queued(argv, args.task) if lens.name in held else argv))
-    waiting = [lens.name for lens, _ in jobs if lens.name in held]
-    if waiting and not args.task:
-        raise ValueError(f"{', '.join(waiting)} only run through queue.py hold: pass --task <register task>")
+        jobs.append((lens, argv))
+    if jobs and not args.task:
+        raise ValueError(f"{', '.join(lens.name for lens, _ in jobs)} only run through queue.py hold: pass --task <register task>")
     return jobs, skipped
+
+
+def held_command(found: dict, args: argparse.Namespace) -> list[str]:
+    """Returns:
+        The argv the run's one hold runs: this review.py under
+        review_lenses.held_mode() with the run's own arguments.
+    """
+    tiered = ["--tier", args.tier] if args.tier else []
+    return [sys.executable, "-I", str(Path(__file__).resolve()), review_lenses.held_mode(args.repo, found["scope"]), "--repo", str(args.repo), "--target", args.target,
+            "--task", args.task, "--measure", args.measure, "--occasion", args.occasion, "--runtime", args.runtime, *tiered]
 
 
 def ran(name: str, result: dict) -> tuple[dict, dict]:
@@ -317,7 +329,7 @@ def recorded(found: dict, skipped: dict[str, str], results: dict[str, dict]) -> 
 def cmd_run(args: argparse.Namespace) -> int:
     job = review_lenses.held_job()
     if job is not None:
-        print(f"review: run refused inside queue job {job}: its queued lenses wait for slots this hold keeps; start review.py run outside queue.py hold",
+        print(f"review: run refused inside queue job {job}: review.py run takes its own queue hold for every lens; start review.py run outside queue.py hold",
               file=sys.stderr)
         return REFUSED
     found = state(args.repo, args.target, [], args)
@@ -328,13 +340,33 @@ def cmd_run(args: argparse.Namespace) -> int:
               "or ask the operator for the waiver card (review.py question)", file=sys.stderr)
         return REFUSED
     jobs, skipped = lens_jobs(found, args)
+    held = review_lenses.hold(held_command(found, args), args.task) if jobs and review_lenses.QUEUE.is_file() else None
     if args.dry_run:
-        print(json.dumps({"jobs": {lens.name: argv for lens, argv in jobs}, "skipped": skipped}, indent=1))
+        print(json.dumps({"hold": held, "jobs": {lens.name: argv for lens, argv in jobs}, "skipped": skipped}, indent=1))
         return OK
+    if held is not None:
+        return review_lenses.taken(held)
+    return executed(found, jobs, skipped)
+
+
+def cmd_held(args: argparse.Namespace) -> int:
+    if not review_lenses.own_hold():
+        print(f"review: {args.cmd} refused: it runs only inside the queue hold review.py run takes; start review.py run", file=sys.stderr)
+        return REFUSED
+    os.environ.pop(review_lenses.REVIEW_HOLD)
+    found = state(args.repo, args.target, [], args)
+    return executed(found, *lens_jobs(found, args))
+
+
+def executed(found: dict, jobs: list[tuple[review_lenses.Lens, list[str]]], skipped: dict[str, str]) -> int:
+    """Returns:
+        OK once every job ran inline, one at a time, each lens's record
+        written as it ends and the report printed as JSON.
+    """
     with review_store.opened() as connection:
         review_store.written(connection, "diffs", recorded(found, skipped, {})[0])
     results = {}
-    for name, result in review_lenses.run_all(args.repo, jobs):
+    for name, result in review_lenses.run_all(found["repo"], jobs):
         results[name] = result
         with review_store.opened() as connection:
             review_store.written(connection, "diffs", recorded(found, {}, {name: result})[0])
@@ -483,6 +515,7 @@ def parser() -> argparse.ArgumentParser:
         ("judge", cmd_record_verdicts, ("target", "verdicts", "tiering")), ("verdict", cmd_verdict, ("target", "harness", "tiering")),
         ("stamp", cmd_stamp, ("target", "harness", "tiering")), ("status", cmd_status, ()), ("question", cmd_question, ()),
         ("waive", cmd_waive, ("message", "answer", "agent", "hub")),
+        *((f"{review_lenses.HELD}{mode}", cmd_held, ("target", "task", "measure", "tiering")) for mode in review_lenses.HELD_MODES),
     ):
         command = sub.add_parser(name)
         command.add_argument("--repo", type=repository, required=True)

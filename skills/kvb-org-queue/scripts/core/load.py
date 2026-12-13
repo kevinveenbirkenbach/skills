@@ -10,6 +10,7 @@ from kvbq_common import (
     GRANTED_MEM,
     PAGE_BYTES,
     RAMP_SECONDS,
+    SEED,
     SETTLED,
     Outside,
     cores,
@@ -45,9 +46,11 @@ def footprint(entry: dict, signatures: dict[tuple[str, str], dict], kinds: dict[
         reservation); history.ceiling of an active entry an older queue
         granted without one, so it never books less than that queue did;
         else history.footprint of its aliases on the layer layer_of() picks
-        (history.layered()), else hubrows.seeded(), its CPU share replaced by
-        the declared `cpus` of the online cores when hold got --cpus. Each
-        with the operator's RAM and CPU overrides on top (ridden()).
+        (history.layered()), else hubrows.seeded(), its RAM share replaced by
+        the SEED of hold's --seed-gb while its signature has no history.own()
+        runs under its learned kind, its CPU share replaced by the declared
+        `cpus` of the online cores when hold got --cpus. Each with the
+        operator's RAM and CPU overrides on top (ridden()).
     """
     if entry["status"] == "active":
         if FROZEN in entry:
@@ -55,6 +58,8 @@ def footprint(entry: dict, signatures: dict[tuple[str, str], dict], kinds: dict[
         return ridden(history.ceiling(entry["kind"], aliases_of(entry), signatures, kinds), entry, kinds)
     share = history.footprint(entry["kind"], aliases_of(entry), signatures, history.layered(kinds, entry["kind"], layer_of(entry, kinds)))
     share = share or hubrows.seeded(entry, aliases_of(entry), signatures, kinds, history, watch.LIGHT_KIND)
+    if share is not None and SEED in entry and history.own(signatures, entry["kind"], aliases_of(entry)) is None:
+        share = {**share, "ram": entry[SEED]}
     if not entry.get(cores.CPUS):
         return ridden(share, entry, kinds)
     return ridden({**(share or {"ram": history.seed_ram(kinds)}), "cpu": 100 * entry[cores.CPUS] / len(cores.online())}, entry, kinds)
