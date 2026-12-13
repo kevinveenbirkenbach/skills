@@ -80,7 +80,7 @@
 
   function padMapClose() {
     if (padView.overlay) {
-      padView.overlay.remove();
+      vanish(padView.overlay);
       padView.overlay = null;
     }
   }

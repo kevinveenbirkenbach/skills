@@ -66,7 +66,7 @@ const press = (key, shift = false) => {
   return [taken, [...calls]];
 };
 
-const pairs = [["k", "d"], ["l", "s"], ["ö", "a"], ["i", "e"], ["o", "w"], ["p", "q"], [",", "c"], [".", "x"], ["-", "Backspace"], ["y", "Backspace"]];
+const pairs = [["k", "d"], ["l", "s"], ["\u00f6", "a"], ["i", "e"], ["o", "w"], ["p", "q"], [",", "c"], [".", "x"], ["-", "Backspace"], ["y", "Backspace"]];
 const modes = {};
 for (const ids of [["standard"], P.DEFAULT_ACTIVE]) {
   use(ids);
@@ -248,7 +248,7 @@ class TestKeyProfiles(unittest.TestCase):
 
     def test_k_accepts_l_goes_next_o_back_p_later_i_file_view_y_and_minus_undo_on_a_card(self):
         card = self.data["modes"]["3-card"]
-        expected = {"k": "accept review:1", "ö": "reject review:1", "l": "after review:1", "o": "before", "p": "later review:1", "i": "mode", "y": "undo", "-": "undo"}
+        expected = {"k": "accept review:1", "\u00f6": "reject review:1", "l": "after review:1", "o": "before", "p": "later review:1", "i": "mode", "y": "undo", "-": "undo"}
         for key, call in expected.items():
             with self.subTest(key=key):
                 self.assertEqual(card[key]["mirror"], [True, [call]])

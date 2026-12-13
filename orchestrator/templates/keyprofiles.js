@@ -7,7 +7,7 @@ const KeyProfiles = (() => {
     {id: "left", label: "Left cluster", keys: {"match-undo": ["y"], "focus-undo": ["y"]}},
     {id: "right", label: "Right mirror", keys: {
       "match-mode": ["i"], "focus-close": ["i"], "match-card-before": ["o"], "focus-card-before": ["o"], "match-later": ["p"],
-      "match-accept": ["k"], "focus-fine": ["k"], "match-card-after": ["l"], "focus-card-after": ["l"], "match-reject": ["ö"], "focus-flag": ["ö"],
+      "match-accept": ["k"], "focus-fine": ["k"], "match-card-after": ["l"], "focus-card-after": ["l"], "match-reject": ["\u00f6"], "focus-flag": ["\u00f6"],
       "match-overview": [","], "match-select-all": ["."], "focus-select-all": ["."], "match-undo": ["-"], "focus-undo": ["-"], "match-accept-all": ["Shift+k"],
       "match-github": ["Shift+o"], "match-labels": ["Shift+l"],
     }},
@@ -141,7 +141,7 @@ const KeyProfiles = (() => {
 
   /**
    * @param {object} profile {id, label, keys}.
-   * @returns {string} the profile as the JSON file the Steuerung tab exports.
+   * @returns {string} the profile as the JSON file the Controls tab exports.
    */
   const serialize = (profile) => JSON.stringify({format: FORMAT, id: profile.id, label: profile.label, keys: profile.keys}, null, 2);
 

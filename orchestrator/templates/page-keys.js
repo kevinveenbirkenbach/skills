@@ -33,9 +33,7 @@
   function keyProfileExport(profile) {
     const url = URL.createObjectURL(new Blob([KeyProfiles.serialize(profile)], {type: "application/json"}));
     const link = h("a", {href: url, download: `${profile.id}.keys.json`});
-    document.body.append(link);
     link.click();
-    link.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 0);
   }
 
@@ -81,13 +79,13 @@
   }
 
   /**
-   * @returns {HTMLElement} Settings › Steuerung (requirement 344): every profile with its switch, export and server
+   * @returns {HTMLElement} Settings › Controls (requirement 344): every profile with its switch, export and server
    * save, the import, the clashes of the active profiles, then the editor of every action's keys.
    */
   function steerPane() {
     keysView.steer = h("section", {class: "stack keyprofiles", "aria-label": "Profiles"});
     drawSteer();
-    return h("div", {class: "stack steuerung"}, h("h3", {class: "keys-title"}, "Profiles"), keysView.steer, h("h3", {class: "keys-title"}, "Keys and buttons"), keysPanel(false));
+    return h("div", {class: "stack controls-tab"}, h("h3", {class: "keys-title"}, "Profiles"), keysView.steer, h("h3", {class: "keys-title"}, "Keys and buttons"), keysPanel(false));
   }
 
   const keyBase = () => Object.fromEntries(keyActions().map((item) => [item.id, item.keys]));
@@ -209,7 +207,7 @@
    * @param {object} item an action as Shortcuts.all() has it, the keys of the active profiles merged in.
    * @param {object} store keys.bindings of the view store.
    * @param {Array<string>} own the action's keys without the profiles: only those carry a remove button; a key an
-   * active profile adds shows without one, it goes with its profile under Settings › Steuerung.
+   * active profile adds shows without one, it goes with its profile under Settings › Controls.
    * @returns {HTMLElement} the action's row.
    */
   function keyRow(item, store, own) {
@@ -218,7 +216,7 @@
     const chips = item.keys.map((key) => (own.includes(key) ? h("span", {class: "keymap-chip", "data-key": key},
       h("kbd", {}, Shortcuts.shownKey(key)),
       h("button", {type: "button", class: "btn small ghost keymap-remove", "aria-label": `Remove ${Shortcuts.shownKey(key)} from ${item.label}`, "data-tip": `Remove ${Shortcuts.shownKey(key)}`, on: {click: () => keyRemove(item.id, key)}}, icon("bi-x")))
-      : h("span", {class: "keymap-chip", "data-key": key, "data-profile": "true", "data-tip": "From an active profile: switch the profile off under Settings › Steuerung"}, h("kbd", {}, Shortcuts.shownKey(key)))));
+      : h("span", {class: "keymap-chip", "data-key": key, "data-profile": "true", "data-tip": "From an active profile: switch the profile off under Settings › Controls"}, h("kbd", {}, Shortcuts.shownKey(key)))));
     return h("li", {class: "keymap-action", "data-action": item.id, "data-changed": String(changed)},
       h("span", {class: "keymap-label"}, item.label),
       h("span", {class: "keymap-chips"}, chips.length ? chips : h("span", {class: "muted"}, "No binding")),
@@ -227,7 +225,7 @@
   }
 
   /**
-   * @param {boolean} linked whether the panel links to Settings › Steuerung, as Controls › Keys does.
+   * @param {boolean} linked whether the panel links to Settings › Controls, as Controls › Keys does.
    * @returns {Array<HTMLElement>} the panel's content: the bar, the hint, the scopes with their rows, the pager.
    */
   function keysParts(linked) {
@@ -245,7 +243,7 @@
     const groups = Shortcuts.SCOPES.map(([scope, title]) => [scope, title, shown.filter((item) => item.page === scope)]).filter(([, , rows]) => rows.length)
       .map(([scope, title, rows]) => h("section", {class: "keymap-scope", "data-scope": scope}, h("h3", {class: "keys-title"}, title), h("ul", {class: "keymap-actions"}, rows.map((item) => keyRow(item, store, own.get(item.id) || [])))));
     const hint = h("p", {class: "muted keymap-hint"}, "Key bindings are the same in every browser; gamepad buttons and profiles stay in this browser. ",
-      linked ? h("button", {type: "button", class: "btn small ghost keymap-profiles", on: {click: () => settingsSheet("controls")}}, "Profiles: Settings › Steuerung") : null);
+      linked ? h("button", {type: "button", class: "btn small ghost keymap-profiles", on: {click: () => settingsSheet("controls")}}, "Profiles: Settings › Controls") : null);
     return [bar, hint, ...groups, ...(pager ? [pager] : [])];
   }
 
@@ -255,7 +253,7 @@
   }
 
   /**
-   * @param {boolean} [linked] whether the panel links to Settings › Steuerung: true in Controls › Keys, false inside it.
+   * @param {boolean} [linked] whether the panel links to Settings › Controls: true in Controls › Keys, false inside it.
    * @returns {HTMLElement} the editor of requirement 254: every action with its bindings, + records one more, ×
    * removes one, Reset restores an action, Reset all every action.
    */

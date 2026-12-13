@@ -1,5 +1,5 @@
   let redirectsTold = "";
-  const SETTINGS_TABS = [["general", "Allgemein"], ["controls", "Steuerung"]];
+  const SETTINGS_TABS = [["general", "General"], ["controls", "Controls"]];
 
   function adoptSettings(next) {
     const before = settings.channels;
@@ -279,7 +279,7 @@
   }
 
   /**
-   * @param {string|Event} [tab] the tab to show: general, or controls for Steuerung (requirement 344); anything else,
+   * @param {string|Event} [tab] the tab to show: general, or controls for Controls (requirement 344); anything else,
    * such as the click event of the header button, shows general.
    */
   function settingsSheet(tab) {
