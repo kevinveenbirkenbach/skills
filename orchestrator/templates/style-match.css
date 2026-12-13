@@ -262,6 +262,7 @@ table.diff tr.match-mark td, table.diff tr.match-comment td { padding: 4px 10px;
 .match-decision[data-held="true"] { border-style: dashed; border-color: var(--bad); }
 .match-decision[data-bad="true"] { border-color: var(--bad); background: color-mix(in srgb, var(--bad) 8%, transparent); }
 .match-decision-bad { color: var(--bad); }
+.match-decision[data-focused="true"] { outline: 2px solid var(--accent, currentColor); outline-offset: 1px; }
 .match-verdict-menu > summary { cursor: pointer; list-style: none; }
 .match-verdict-menu > summary::-webkit-details-marker { display: none; }
 .match-verdict-menu .menu-item { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
@@ -314,6 +315,7 @@ table.diff tr.match-mark td, table.diff tr.match-comment td { padding: 4px 10px;
 table.diff.match-file-notes { width: 100%; }
 .match-focus-summary { display: grid; gap: var(--sp-2); }
 .match-focus-summary h3 { margin: 0; }
+.match-focus-sweeps { display: flex; gap: var(--sp-1); }
 .match-focus-rows { display: grid; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
 .match-focus-row { display: grid; gap: 4px; min-width: 0; padding: 6px 10px; border: 1px solid var(--line); border-radius: 10px; }
 .match-focus-row > .row { display: flex; align-items: center; gap: 6px; min-width: 0; }

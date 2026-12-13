@@ -196,6 +196,20 @@ const byName = (node, label) => buttons(node).find((button) => button.getAttribu
   await approveOne(waiver);
   await option(waiver, "Waive").click();
   results.waiver = {...(await taken()), batchable: batchable(waiver), collectable: collectable(waiver)};
+  markCursor = () => {};
+  drawInbox = () => {};
+  state.inbox = Object.values(items).map((item) => ({...item}));
+  ui.selected.clear();
+  const zero = selectionActions(state.inbox);
+  const zeroTray = grantSplit("select", zero);
+  results.zero = {text: text(zero.grant), aria: zero.grant.getAttribute("aria-label"), disabled: zero.grant.getAttribute("disabled") !== null, tray: buttons(zeroTray).map(text)};
+  await zero.grant.click();
+  results.zero_click = [...ui.selected];
+  results.after_pick = text(selectionActions(state.inbox).grant);
+  ui.selected.clear();
+  state.inbox = [];
+  const bare = selectionActions(state.inbox);
+  results.bare = {text: text(bare.grant), disabled: bare.grant.getAttribute("disabled") !== null};
   console.log(JSON.stringify(results));
 })().catch((error) => { console.error(error && error.stack || error); process.exit(1); });
 `;
@@ -299,6 +313,17 @@ class TestGrantMode(unittest.TestCase):
         self.assertEqual(self.data["direct_press"]["title"], "Grant")
         self.assertEqual(self.data["direct"]["proofs"], [["review:r-green"]])
         self.assertEqual(self.data["direct"]["selected"], [])
+
+    def test_with_no_row_selected_the_grant_button_reads_select_and_picks_the_first_row_never_grant_0(self):
+        zero = self.data["zero"]
+        self.assertEqual((zero["text"], zero["aria"], zero["disabled"]), ("Select", "Select", False))
+        self.assertNotIn("Grant 0", " ".join(zero["tray"]))
+        self.assertNotIn("Grant selection (0)", zero["aria"])
+        self.assertEqual(len(self.data["zero_click"]), 1)
+        self.assertEqual(self.data["after_pick"], "Grant 1")
+
+    def test_with_no_row_to_select_the_button_is_disabled_and_never_reads_grant_0(self):
+        self.assertEqual(self.data["bare"], {"text": "Select", "disabled": True})
 
     def test_a_review_waiver_never_joins_a_selection_and_each_answer_signs_alone_in_select(self):
         waiver = self.data["waiver"]

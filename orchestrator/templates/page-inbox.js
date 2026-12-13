@@ -939,9 +939,13 @@
     const chosen = items.filter((item) => ui.selected.has(keyOf(item)));
     const denials = chosen.filter(deniable);
     const grantable = chosen.filter(collectable);
+    const first = grantable.length ? null : listedInbox().find((item) => pickable(item) && !ui.selected.has(keyOf(item)));
+    const grant = grantable.length
+      ? h("button", {type: "button", class: "btn small primary", ...named(`Grant selection (${grantable.length})`), disabled: ui.busy, on: {click: () => bulk(withReviews(chosen), "Grant selection", false)}}, icon("bi-check2-square"), `Grant ${grantable.length}`)
+      : h("button", {type: "button", class: "btn small primary", ...named("Select", "Select: nothing is picked yet, this picks the first request listed"), disabled: !first || ui.busy, on: {click: () => toggle(first)}}, icon("bi-check2-square"), "Select");
     return {
       chosen,
-      grant: h("button", {type: "button", class: "btn small primary", ...named(`Grant selection (${grantable.length})`), disabled: !grantable.length || ui.busy, on: {click: () => bulk(withReviews(chosen), "Grant selection", false)}}, icon("bi-check2-square"), `Grant ${grantable.length}`),
+      grant,
       deny: h("button", {type: "button", class: "menu-item danger", ...named(`Deny selection (${denials.length})`, `Deny selection (${denials.length}): each requester learns by post that it was declined, and an optional reason; one passkey signature, then ${undoWords()}`), disabled: !denials.length || ui.busy, on: {click: () => bulk(chosen, "Deny selection", true)}}, icon("bi-x-square"), `Deny ${denials.length}`),
       green: h("button", {type: "button", class: "menu-item", ...named(`Grant all green (${green.length})`), disabled: !green.length || ui.busy, on: {click: () => bulk(green, "Grant all green", false)}}, icon("bi-check2-all"), `Grant all green ${green.length}`),
     };

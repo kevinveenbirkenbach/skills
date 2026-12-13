@@ -164,7 +164,7 @@ class TestMatchFocus(HubCase):
         self.assertEqual(found["summary"]["words"], "Summary of 7 files", found)
         self.assertEqual(found["summary"]["rows"], [[path, "flag" if path == FILES[1] else "fine"] for path in FILES], found)
         self.assertEqual(found["summary"]["comments"], [f"{FILES[1]}: split this file"], found)
-        self.assertEqual(found["summary"]["bodyButtons"], 0, found)
+        self.assertEqual(found["summary"]["bodyButtons"], 2, found)
         self.assertEqual(found["summary"]["deck"], [["Cancel", "reject"], ["Skip", "later"], ["Accept (1 blocker)", "accept"]], found)
         self.assertTrue(found["summary"]["ordered"], found)
         self.assertTrue(found["summary"]["view"]["title"].startswith("Card view"), found)
