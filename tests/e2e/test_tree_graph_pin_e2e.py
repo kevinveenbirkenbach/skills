@@ -43,7 +43,7 @@ PIN = """(async () => {@HELPERS@
     const box = summary.getBoundingClientRect();
     summary.dispatchEvent(new MouseEvent("contextmenu", {bubbles: true, cancelable: true, button: 2, clientX: Math.round(box.left + 4), clientY: Math.round(box.top + 4)}));
     const menu = await until(shownMenu, 3000);
-    return menu ? all('[role="group"][data-scope="element"] [role="menuitem"]', menu).filter((node) => text(node.querySelector(".ctx-label")).endsWith("› Branch graph")) : [];
+    return menu ? all('[role="menuitem"][data-scope="element"]', menu).filter((node) => text(node.querySelector(".ctx-label")).endsWith("› Branch graph")) : [];
   };
   const before = await graphEntries();
   const labels = before.map((node) => text(node.querySelector(".ctx-label")));

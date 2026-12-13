@@ -78,7 +78,7 @@ MENU = """(async () => {@HELPERS@@HOME@@TILE@
   const open = () => pinned().querySelector(".home-title").dispatchEvent(new MouseEvent("contextmenu", {bubbles: true, cancelable: true, button: 2, clientX: box.left + 4, clientY: box.top + 4}));
   open();
   const menu = await until(() => document.querySelector(".ctx-menu:not([hidden])"), 4000);
-  const labels = menu ? all('.ctx-group[data-scope="element"] .ctx-item .ctx-label', menu).map(text) : [];
+  const labels = menu ? all('.ctx-item[data-scope="element"] .ctx-label', menu).map(text) : [];
   const item = (label) => all(".ctx-item", document.querySelector(".ctx-menu:not([hidden])")).find((node) => text(node.querySelector(".ctx-label")) === label);
   const before = zoom();
   item("Zoom out").click();

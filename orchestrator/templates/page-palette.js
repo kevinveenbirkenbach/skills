@@ -9,7 +9,7 @@
         context();
         saveSettings({...settings, space: savedSpace(), theme: id});
       }})),
-      {label: "Location and colors …", hint: "Sky: where the sun, moon and stars stand, and the custom colors", scope: "sky", run: () => skySheet()},
+      {label: "Location and colors …", hint: "Sky: where the sun, moon and stars stand, and the custom colors", scope: "sky", group: "navigate", run: () => skySheet()},
     ];
   }
 
@@ -19,22 +19,22 @@
    */
   function paletteItems() {
     return [
-      ...Nav.TABS.flatMap(([id, label]) => [{label: `View: ${label}`, hint: Nav.hashOf(id, null), key: Shortcuts.goOf(id), scope: "general", run: () => go(id, null)},
+      ...Nav.TABS.flatMap(([id, label]) => [{label: `View: ${label}`, hint: Nav.hashOf(id, null), key: Shortcuts.goOf(id), scope: "general", group: "navigate", run: () => go(id, null)},
         ...Nav.subViews(id).map((entry) => ({label: `${label}: ${entry.label}`, hint: entry.route, scope: id, run: () => openSubView(id, entry)}))]),
       ...userViews.map((view) => ({label: `Stream: ${view.name}`, hint: "saved view", scope: "stream", run: () => useSaved(view)})),
       ...agentNames().map((name) => ({label: name, hint: "Agent", face: name, scope: "agent", id: agentKey(name), run: () => openAgent(name)})),
-      {label: "Radio …", hint: "Post, Call, Newsletter, Broadcast, Pan-Pan, Security, Mayday; the gear holds tones and read aloud", key: "radio", scope: "general", run: openRadio},
+      {label: "Radio …", hint: "Post, Call, Newsletter, Broadcast, Pan-Pan, Security, Mayday; the gear holds tones and read aloud", key: "radio", scope: "general", group: "navigate", run: openRadio},
       {label: radioSet.mode === "silence" ? "Unmute radio" : "Mute radio", hint: "Silence mode, kept in this browser; MAYDAY, PAN-PAN and Sécurité still sound", key: "radio-mute", scope: "general", run: toggleMute},
-      ...ACTIONS.map(([id, label]) => ({label, hint: id === "clear-mayday" ? "Mayday" : "Day/Night", scope: "general", run: () => confirmAct(id, [])})),
-      {label: "Priority …", hint: "agent order in the hierarchy", scope: "agents", run: openAgentOrder},
-      {label: "Controls …", hint: "tools, rules, groups and schedules", scope: "rules", run: () => go("rules", null)},
-      {label: "Schedules …", hint: "switch off or retime every timer, reminder and Claude task", key: "go-schedules", scope: "rules", run: () => go("rules", "schedules")},
-      {label: "Settings …", hint: "Ambience tools and the passkey", key: "settings", scope: "general", run: settingsSheet},
+      ...ACTIONS.map(([id, label]) => ({label, hint: id === "clear-mayday" ? "Mayday" : "Day/Night", scope: "general", group: id === "resume" ? "object" : "danger", run: () => confirmAct(id, [])})),
+      {label: "Priority …", hint: "agent order in the hierarchy", scope: "agents", group: "navigate", run: openAgentOrder},
+      {label: "Controls …", hint: "tools, rules, groups and schedules", scope: "rules", group: "navigate", run: () => go("rules", null)},
+      {label: "Schedules …", hint: "switch off or retime every timer, reminder and Claude task", key: "go-schedules", scope: "rules", group: "navigate", run: () => go("rules", "schedules")},
+      {label: "Settings …", hint: "Ambience tools and the passkey", key: "settings", scope: "general", group: "navigate", run: settingsSheet},
       {label: settings.music.on ? "Music off" : "Music on", hint: "Ambience", scope: "general", run: toggleMusic},
       ...skyItems(),
       {label: "Toggle control room", hint: "Ambience", scope: "general", run: toggleLeitstand},
       {label: "Enable notifications", hint: "Ambience", scope: "general", run: askNotify},
-      {label: "Keyboard shortcuts", hint: "every key, grouped by page", key: "help", scope: "general", run: helpSheet},
+      {label: "Keyboard shortcuts", hint: "every key, grouped by page", key: "help", scope: "general", group: "navigate", run: helpSheet},
     ];
   }
 

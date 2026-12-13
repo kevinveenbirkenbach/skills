@@ -128,7 +128,9 @@ KIT = kit.FRAME + """
     if (!items) {
       return false;
     }
-    for (let step = 0; step < HarbourTour.TOURS.findIndex((tour) => tour.id === id); step += 1) {
+    const title = HarbourTour.TOURS.find((tour) => tour.id === id).title;
+    const at = items.findIndex((node) => text(node.querySelector(".ctx-label")) === title);
+    for (let step = 0; step < at; step += 1) {
       press("ArrowDown");
     }
     press("Enter");

@@ -44,6 +44,7 @@
   document.addEventListener("keydown", keyboard);
   document.addEventListener("keydown", ctxKeydown);
   document.addEventListener("contextmenu", ctxContextMenu);
+  ctxTouchBoot();
   document.addEventListener("selectionchange", feedbackButton);
   document.addEventListener("visibilitychange", refresh);
   window.addEventListener("focus", refresh);

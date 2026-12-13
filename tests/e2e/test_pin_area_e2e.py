@@ -40,7 +40,7 @@ PIN = """(async () => {@HELPERS@@TILE@
     return {error: "no context menu"};
   }
   const labelOf = (node) => text(node.querySelector(".ctx-label"));
-  const items = all('[role="group"][data-scope="element"] .ctx-item', menu).filter((node) => /^(Pin to Home|Unpin from Home) › /.test(labelOf(node)));
+  const items = all('.ctx-item[data-scope="element"]', menu).filter((node) => /^(Pin to Home|Unpin from Home) › /.test(labelOf(node)));
   const rect = (node) => {
     const found = node.getBoundingClientRect();
     return [found.left, found.top, found.width, found.height].map(Math.round);

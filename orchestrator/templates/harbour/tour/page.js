@@ -363,8 +363,8 @@
 
   /**
    * @param {Element|null} anchor what the menu hangs on and gives the focus back to: the tours button, else the stage.
-   * Opens the hub's context menu with every tour of HarbourTour.TOURS and presentation mode; arrows and Enter pick, any
-   * other key closes it.
+   * Opens the hub's context menu with every tour of HarbourTour.TOURS and presentation mode; arrows and Enter pick,
+   * typing filters, any other key closes it.
    */
   function harbourTourMenu(anchor) {
     if (!harbourTourHere()) {

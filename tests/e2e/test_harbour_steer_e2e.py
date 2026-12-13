@@ -219,7 +219,7 @@ DRAGGED = """(async () => {@HELPERS@@KIT@
     const [x, y] = centre(node);
     node.dispatchEvent(new MouseEvent("contextmenu", {clientX: x, clientY: y, button: 2, bubbles: true, cancelable: true}));
     await until(() => menuItems().length, 4000);
-    const element = all('.ctx-menu:not([hidden]) .ctx-group[data-scope="element"] [role="menuitem"]').map(labelOf);
+    const element = all('.ctx-menu:not([hidden]) [role="menuitem"][data-scope="element"]').map(labelOf);
     document.body.click();
     await until(() => !menuItems().length, 4000);
     return element;

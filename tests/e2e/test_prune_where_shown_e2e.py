@@ -56,7 +56,7 @@ PROBE = """(async () => {@HELPERS@
   const target = (await untilPaged(() => card("work/stale-b"), 4000)).querySelector(".task-id");
   target.dispatchEvent(new MouseEvent("contextmenu", {bubbles: true, cancelable: true, clientX: 40, clientY: 40}));
   await sleep(300);
-  const menu = all(".ctx-menu .ctx-group[data-scope='element'] .ctx-item").map((node) => text(node.querySelector(".ctx-label")));
+  const menu = all(".ctx-menu .ctx-item[data-scope='element']").map((node) => text(node.querySelector(".ctx-label")));
   all(".ctx-menu .ctx-item").find((node) => text(node.querySelector(".ctx-label")) === "Keep").click();
   await until(() => posted.length, 8000);
   return {before, dialog, swept, undone, menu, posted};
@@ -92,7 +92,7 @@ class TestPruneWhereShown(HubCase):
         self.assertEqual(sorted(result["dialog"]), [[task, True] for task in STALE])
         self.assertEqual(result["swept"], {"gone": True, "toast": True})
         self.assertEqual(result["undone"], {"back": True, "posted": 0})
-        self.assertEqual(result["menu"], ["Prune", "Keep", "Open task", "Copy task id", "Pin to Home › Task work/stale-b", "Pin to Home › Tasks: kanban"])
+        self.assertEqual(result["menu"], ["Keep", "Open task", "Pin to Home › Task work/stale-b", "Pin to Home › Tasks: kanban", "Copy task id", "Prune"])
         self.assertEqual(result["posted"], [[["work/stale-b", "keep work/stale-b"]]])
         self.run_runner()
         stored = json.loads((self.council / "rasci.json").read_text(encoding="utf-8"))

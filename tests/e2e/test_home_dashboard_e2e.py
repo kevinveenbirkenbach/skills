@@ -70,7 +70,7 @@ HOME = """
     const box = owner.getBoundingClientRect();
     owner.dispatchEvent(new MouseEvent("contextmenu", {bubbles: true, cancelable: true, button: 2, clientX: Math.round(box.left + 4), clientY: Math.round(box.top + 4)}));
     const menu = await until(shownMenu, 3000);
-    const items = menu ? all('[role="group"][data-scope="element"] [role="menuitem"]', menu).filter((node) => PIN_LABELS.some((label) => menuLabel(node).startsWith(`${label} › `))) : [];
+    const items = menu ? all('[role="menuitem"][data-scope="element"]', menu).filter((node) => PIN_LABELS.some((label) => menuLabel(node).startsWith(`${label} › `))) : [];
     const outlines = (node) => {
       node.dispatchEvent(new MouseEvent("mouseenter"));
       const mark = document.querySelector(".ctx-area-mark");
