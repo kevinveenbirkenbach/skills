@@ -1,18 +1,22 @@
 from __future__ import annotations
 
 import collections
+import datetime
 import re
 import threading
 import time
 from dataclasses import dataclass, field
 
 from . import agentkeys
+from .council import HUMAN, read_claims
 from .council import agent as radio_name
+from .denying import requester_of
 from .errors import RpcError, ToolError
 from .fields import LINE, decode, expect, visible
 from .hostpair import BEFORE_START, first_time
 from .messaging import EVERYONE
 from .principals import DETAIL_LIMIT
+from .skill_scripts import RADIO
 
 CALLER_HEADER = "X-Kvb-Caller"
 HEADERS = (CALLER_HEADER, *agentkeys.SIGNED_HEADERS)
@@ -357,6 +361,29 @@ class Callers:
         expect(payload, ("bindings",))
         return self.challenge_for(self.binding_items(payload)[1])
 
+    def tell_bound(self, bound: list[dict]) -> list[str]:
+        """Args:
+            bound: {agent, fingerprint} per session key the operator signed.
+
+        Returns:
+            The radio addresses that got one call per binding saying the key
+            acts under its agent name until its expiry: the claims' address
+            of that agent, else the bound name itself; a failed call is left
+            out.
+        """
+        claims = read_claims(self.council)
+        issued = {shown(row["key"]): row["issued"] for row in self.caller_desk.listed(time.time(), True)}
+        told = []
+        for row in bound:
+            if row["fingerprint"] not in issued:
+                continue
+            address = requester_of(claims, row["agent"])[1] or row["agent"]
+            until = datetime.datetime.fromtimestamp(issued[row["fingerprint"]] + CALLER_SECONDS, datetime.UTC).strftime("%Y-%m-%d %H:%M UTC")
+            text = f"bound: session key {row['fingerprint']} acts as {row['agent']} until {until}; hub tools answer now"
+            if self.scripts.run(RADIO, ["send", "call", "--to", address, "--session", HUMAN, text])["code"] == 0:
+                told.append(address)
+        return told
+
     def confirm_callers(self, body: bytes) -> dict:
         """Args:
             body: {"bindings": [{agent, fingerprint}], "proof"}: one passkey
@@ -377,6 +404,7 @@ class Callers:
         bound = [{"agent": item["agent"], "fingerprint": item["fingerprint"]} for item in items]
         self.log.add({"kind": "approval", "title": f"Sessions bound: {', '.join(row['agent'] for row in bound)}",
                       "text": "; ".join(f"{row['agent']} {row['fingerprint']}" for row in bound), "ref": {"callers": [row["fingerprint"] for row in bound]}})
+        self.tell_bound(bound)
         return {"bound": bound}
 
     def unbind_caller(self, body: bytes) -> dict:

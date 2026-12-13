@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import dataclasses
+import datetime
 import io
 import itertools
 import json
@@ -18,6 +19,7 @@ from kvb_orchestrator import callers
 from kvb_orchestrator.hostpair import BEFORE_START
 
 QUESTION = {"question": "Ship it?", "options": [{"label": "Ship", "description": ""}, {"label": "Wait", "description": ""}], "recommended": "Ship"}
+RADIO = "kvb-org-radio/scripts/radio.py"
 
 
 def line(number: int, method: str, params: dict) -> bytes:
@@ -232,6 +234,42 @@ class TestSecretAndSubagents(CallerCase):
         self.assertEqual([(row["actor"], row["fingerprint"]) for row in rows], [("Main 2.0", self.fingerprint(parent))] * 2)
         posing = self.relay(parent, "tools/call", {"name": "decision_request", "arguments": {**QUESTION, "agent": "Explore"}})
         self.assertEqual(posing["error"]["code"], callers.REFUSED)
+
+
+class TestBoundCall(CallerCase):
+    def radio_calls(self) -> list[list[str]]:
+        return [args for script, args in self.scripts.calls if script == RADIO]
+
+    def test_a_signed_binding_sends_its_agent_one_call_with_the_key_and_its_expiry(self):
+        signer = self.pin()
+        self.claim("main", "Main 2.0")
+        main = self.asking("Main 2.0")
+        self.assertEqual(self.bind(self.pending(), signer)[0], 200)
+        sent = self.radio_calls()
+        self.assertEqual(len(sent), 1, sent)
+        self.assertEqual(sent[0][:4], ["send", "call", "--to", "Main 2.0"])
+        issued = self.httpd.hub.caller_desk.keys[main.public()]["issued"]
+        until = datetime.datetime.fromtimestamp(issued + callers.CALLER_SECONDS, datetime.UTC).strftime("%Y-%m-%d %H:%M UTC")
+        self.assertEqual(sent[0][-1], f"bound: session key {self.fingerprint(main)} acts as Main 2.0 until {until}; hub tools answer now")
+
+    def test_a_name_the_claims_do_not_know_is_bound_and_called_by_that_name(self):
+        signer = self.pin()
+        stage = self.asking("Stage 2.0")
+        status, body = self.bind(self.pending(), signer)
+        self.assertEqual(status, 200, body)
+        self.assertEqual(self.httpd.hub.callers_view()["bound"][0]["agent"], "Stage 2.0")
+        self.assertEqual([call[:4] for call in self.radio_calls()], [["send", "call", "--to", "Stage 2.0"]])
+        self.assertIn("result", self.tool_via(stage, "review_list", {}))
+
+    def test_a_failed_radio_run_still_binds_and_the_binding_is_returned(self):
+        signer = self.pin()
+        self.claim("main", "Main 2.0")
+        main = self.asking("Main 2.0")
+        self.scripts.code = 1
+        status, body = self.bind(self.pending(), signer)
+        self.assertEqual((status, json.loads(body)), (200, {"bound": [{"agent": "Main 2.0", "fingerprint": self.fingerprint(main)}]}))
+        self.assertEqual(len(self.radio_calls()), 1)
+        self.assertIn("result", self.tool_via(main, "review_list", {}))
 
 
 class TestDesk(unittest.TestCase):
