@@ -174,7 +174,8 @@
    * @returns {boolean} whether it acted, so the key's default is prevented: a go entry opens its page, a route entry
    * (a sub-view of requirement 253) its hash, a Match entry goes to matchKey() while the focus is on the page or the
    * Match stack, a Resources step to resourceStepKey(), a press entry to pressKey(), a view entry to the next view of
-   * its screen, a tab entry to controlsStep(), a range entry to stepRange(), anything else to its SHORTCUT_RUNS run,
+   * its screen, a tab entry to controlsStep(), a range entry to stepRange(), a Harbour stage entry pressed by a pad
+   * (requirement 344) to padStage(), anything else to its SHORTCUT_RUNS run,
    * which returns false when it left the key alone.
    */
   function runShortcut(entry, event, chord) {
@@ -190,7 +191,7 @@
       const target = event.target;
       return (target === document.body || (target instanceof Element && Boolean(target.closest(".match-stack")))) && matchKey(chord, false, Boolean(event.repeat));
     }
-    const kinds = {step: () => resourceStepKey(chord), press: () => pressKey(entry.id), view: () => nextView(entry.view), tab: () => controlsStep(entry.move), range: () => stepRange(entry.move)};
+    const kinds = {step: () => resourceStepKey(chord), press: () => pressKey(entry.id), view: () => nextView(entry.view), tab: () => controlsStep(entry.move), range: () => stepRange(entry.move), stage: () => Keymap.isPad(chord) && padStage(entry)};
     if (Object.hasOwn(kinds, entry.kind)) {
       return kinds[entry.kind]();
     }
