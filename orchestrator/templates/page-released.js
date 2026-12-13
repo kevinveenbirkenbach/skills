@@ -48,7 +48,7 @@
       matchView.released.delete(card.id);
       drawMatch(true);
     }, `Dismiss: ${rowTitle(card)} leaves the release card`) : slot();
-    return h("li", {class: "match-decision", "data-card": card.id, "data-release": found.name},
+    return h("li", {class: "match-decision", "data-card": card.id, "data-release": found.name, "data-manual": String(found.name === "needs" || found.name === "failed"), "data-focused": String(matchView.releaseAt === card.id)},
       h("div", {class: "row"}, agentFace(card.agent || "-", false), h("span", {class: "pill match-decision-kind", "data-tone": kindTone, "data-tip": kindName}, icon(kindIcon), h("span", {class: "match-decision-kind-name"}, kindName)),
         h("strong", {class: "match-decision-title", "data-full": revealed(rowTitle(card))}, revealed(rowTitle(card))), slot(), releasePill(card, found), slot(), dismiss));
   }

@@ -16,7 +16,7 @@ KEYBOARD = HUB / "templates" / "page-keyboard.js"
 SHORTCUTS = HUB / "templates" / "shortcuts.js"
 BLOCKS = (
     "frontFiles", "showFile", "matchMicro", "matchKey", "marksOf", "refusedHere", "judgedOf", "openFocus", "focusGo", "matchFocusQuit", "judgeFile", "undoVerdict",
-    "turnPage", "focusMoveKey", "focusEnter", "focusToggle", "focusSummary", "onSummary", "focusReject", "summaryActs", "summaryKey", "summaryStep", "focusSwipes", "focusDots", "focusSummaryPage",
+    "turnPage", "overviewJump", "judgeAll", "focusMoveKey", "focusEnter", "focusToggle", "focusSummary", "onSummary", "focusReject", "summaryActs", "summaryKey", "summaryStep", "focusSwipes", "focusDots", "focusSummaryPage",
     "focusDeck", "focusBar", "matchAct", "cardBefore", "earlierCard", "turnBack",
 )
 LINES = (
@@ -39,6 +39,7 @@ const sandbox = {
   matchView: {dom: {stack: {isConnected: true, querySelector: () => sandbox.article}}, front: null, release: null, focus: null, judged: new Map(), marks: new Map(), files: {card: "", current: "", closed: []},
     order: [], ring: {ids: [], idle: new Set()}, needSkipped: new Set(), flying: false},
   article: {dataset: {card: ""}, querySelector: () => scroller, querySelectorAll: () => []},
+  focusGoSoon: (card, page) => { sandbox.matchView.focus.page = page; calls.push("draw"); }, handScrolled: () => null,
   toFront: (id) => calls.push(`front ${id}`), toBack: (id) => calls.push(`back ${id}`), drawMatch: () => calls.push("draw"), openDraft: (card, path, line) => calls.push(`draft ${path}:${line}`), undoStep: () => calls.push("undo card"),
   acceptCard: (card) => calls.push(`accept ${card.id}`), laterCard: (card) => calls.push(`later ${card.id}`), opened: [],
   markOpened: (key, path) => sandbox.opened.push(`${key} ${path}`), matchOpenKey: (card) => card.id, seenSync: () => null,
@@ -204,6 +205,32 @@ out.tabBusy = tabbed(false, false);
 sandbox.document.activeElement = body;
 mv.focus.page = 2;
 out.tabFile = tabbed(false, false);
+
+mv.focus = {key: "review:7@h7", page: 2, steps: [], dom: mv.dom};
+const jumped = (key, ...held) => ({...press(key, ...held), page: page()});
+out.overview = [jumped("c"), jumped("c"), jumped(","), jumped(","), jumped("c"), jumped(",")];
+mv.focus = {key: "review:7@h7", page: files.length, steps: [], dom: mv.dom};
+out.overviewFresh = jumped("c");
+mv.focus = null;
+out.overviewClosed = press("c");
+out.selectClosed = [press("x"), press("X", "shift")];
+
+mv.focus = {key: "review:7@h7", page: 2, steps: [], dom: mv.dom};
+sandbox.unseenOf = (shown) => shown.files.filter((file) => file.path === "src/f6.py" || !sandbox.seenPages.includes(file.path));
+sandbox.seenPages.length = 0;
+sandbox.seenPages.push(...files.filter((file) => file.path !== "src/f6.py" && file.path !== "src/f3.py").map((file) => file.path));
+run("judgedOf(card).clear(); judgedOf(card).set('src/f2.py', 'flag');");
+out.selectAll = {key: press("x"), verdicts: verdicts(), page: page(), steps: mv.focus.steps.length, unseen: run("unseenOf(card).map((file) => file.path)")};
+out.selectAllUndo = {key: press("Backspace"), verdicts: Object.keys(verdicts()).length};
+run("matchView.focus.steps.length = 0");
+out.selectNone = {key: press("X", "shift"), verdicts: verdicts(), page: page()};
+mv.focus.page = files.length;
+const sweepButtons = buttonsOf(run("focusSummaryPage(card, files)"));
+out.sweepButtons = sweepButtons.map(text);
+sweepButtons[0].attrs.on.click();
+out.sweepAll = Object.values(verdicts());
+sweepButtons[1].attrs.on.click();
+out.sweepNone = Object.values(verdicts());
 console.log(JSON.stringify(out));
 """
 
@@ -326,8 +353,8 @@ class TestMatchFocus(unittest.TestCase):
         self.assertEqual(bar["clicks"], [['reject review:7 ""'], ["later review:7"], ["accept review:7"]])
         self.assertEqual(self.data["fileBar"], ["Flag", "Back", "Next", "Fine"])
         self.assertEqual(self.data["allFine"]["rows"], [[f"src/f{number}.py", "fine"] for number in range(1, 8)])
-        self.assertEqual((self.data["allFine"]["buttons"], self.data["allFine"]["verdict"]), ([], "accept"))
-        self.assertEqual(self.data["flaggedPage"]["buttons"], [])
+        self.assertEqual((self.data["allFine"]["buttons"], self.data["allFine"]["verdict"]), (["All fine", "None"], "accept"))
+        self.assertEqual(self.data["flaggedPage"]["buttons"], ["All fine", "None"])
 
     def test_the_card_view_control_sits_left_of_the_dots_on_every_page_and_returns_to_the_card(self):
         view = self.data["cardView"]
@@ -387,7 +414,7 @@ class TestMatchFocus(unittest.TestCase):
     def test_negative_control_an_accept_inside_the_summary_body_is_found(self):
         hint = 'h("p", {class: "muted match-focus-hint"}, hint)'
         found = probed(self.source.replace(hint, 'h("div", {class: "actions"}, h("button", {type: "button", class: "btn primary match-focus-decide"}, "Accept"))', 1))
-        self.assertEqual(found["allFine"]["buttons"], ["Accept"])
+        self.assertEqual(found["allFine"]["buttons"], ["All fine", "None", "Accept"])
 
     def test_negative_control_a_summary_without_the_stop_and_the_repeat_guard_accepts_on_d_and_on_a_held_space(self):
         summed = 'const summed = MATCH_FOCUS_KEYS.skip.includes(chord) ? "later" : page === "fine" || page === "accept" ? page : MATCH_KEYS.macro[chord];'
@@ -545,6 +572,56 @@ class TestEscLayers(unittest.TestCase):
         found = esc_probed(self.source.replace(layer, "} else if (false) {", 1))
         self.assertEqual(found["menu"], ["quit focus"])
         self.assertEqual(found["context"], ["quit focus"])
+
+
+class TestMatchOverview(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.source = MATCH.read_text(encoding="utf-8")
+        cls.data = probed(cls.source)
+
+    def test_c_on_file_page_three_shows_the_summary_and_c_again_shows_page_three(self):
+        self.assertEqual([step["page"] for step in self.data["overview"]], [7, 2, 7, 2, 7, 2])
+        self.assertTrue(all(step["taken"] for step in self.data["overview"]))
+
+    def test_comma_does_the_same_as_c(self):
+        self.assertEqual([step["page"] for step in self.data["overview"][2:4]], [7, 2])
+
+    def test_c_on_a_summary_nobody_left_a_file_for_goes_to_the_last_file(self):
+        self.assertEqual(self.data["overviewFresh"]["page"], 6)
+
+    def test_c_x_and_shift_x_do_nothing_outside_file_mode(self):
+        self.assertEqual(self.data["overviewClosed"], {"taken": False, "calls": []})
+        self.assertEqual([found["taken"] for found in self.data["selectClosed"]], [False, False])
+
+    def test_x_marks_every_file_fine_and_stays_on_the_page(self):
+        found = self.data["selectAll"]
+        self.assertEqual((found["key"]["taken"], found["page"]), (True, 2))
+        self.assertEqual(found["verdicts"], {f"src/f{number}.py": "fine" for number in range(1, 8)})
+
+    def test_x_keeps_the_seen_gate_a_file_never_opened_stays_unseen(self):
+        self.assertEqual(self.data["selectAll"]["unseen"], ["src/f6.py"])
+
+    def test_backspace_takes_one_file_of_the_sweep_back(self):
+        self.assertEqual(self.data["selectAllUndo"]["verdicts"], 6)
+
+    def test_shift_x_removes_every_verdict(self):
+        self.assertEqual((self.data["selectNone"]["key"]["taken"], self.data["selectNone"]["verdicts"]), (True, {}))
+
+    def test_the_summary_page_shows_both_as_buttons_that_do_the_same(self):
+        self.assertEqual(self.data["sweepButtons"], ["All fine", "None"])
+        self.assertEqual(self.data["sweepAll"], ["fine"] * 7)
+        self.assertEqual(self.data["sweepNone"], [])
+
+    def test_negative_control_a_c_that_always_goes_to_the_summary_never_comes_back(self):
+        back = "    focusGo(card, Math.min(Math.max(focus.left === undefined ? last : focus.left, 0), last));"
+        self.assertIn(back, self.source)
+        found = probed(self.source.replace(back, "    focusGo(card, last + 1);", 1))
+        self.assertEqual([step["page"] for step in found["overview"]][:2], [7, 7])
+
+    def test_negative_control_an_x_that_stops_at_the_verdicts_leaves_files_unjudged(self):
+        found = probed(self.source.replace("      if (verdict) {\n        verdicts.set(file.path, verdict);", "      if (false) {\n        verdicts.set(file.path, verdict);", 1))
+        self.assertNotEqual(found["selectAll"]["verdicts"], {f"src/f{number}.py": "fine" for number in range(1, 8)})
 
 
 if __name__ == "__main__":

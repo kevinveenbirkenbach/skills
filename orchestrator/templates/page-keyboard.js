@@ -102,6 +102,7 @@
   }
 
   const textTarget = (target) => target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
+  const matchFocusKey = (event) => focusHere() && (event.target === document.body || (event.target instanceof Element && Boolean(event.target.closest(".match-stack"))));
   const inboxCurrent = () => (ui.screen === "inbox" ? inboxDrawn[ui.cursor] : null);
   const SHORTCUT_RUNS = {
     palette: () => (document.getElementById("palette").hidden ? openPalette() : closePalette()),
@@ -110,7 +111,7 @@
     menu: () => false,
     sky: () => skyLook(!space.look),
     feedback: () => feedbackKey(),
-    settings: () => settingsSheet(),
+    settings: (event) => (matchFocusKey(event) ? matchKey(",", false, Boolean(event.repeat)) : settingsSheet()),
     bubbles: () => toggleBubbles(),
     radio: () => openRadio(),
     "radio-mute": () => toggleMute(),

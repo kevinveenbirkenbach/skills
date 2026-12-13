@@ -87,7 +87,7 @@ MODE = """(async () => {@HELPERS@@COMMON@
   main().click();
   const kept = await storedMode("select");
   await until(() => switchState()[2] === "select", 4000);
-  return {before, kept, after: switchState(), wide: wide()};
+  return {before, kept, after: switchState(), bar: text(document.getElementById("grant-bar")), wide: wide()};
 })()"""
 COLLECT = """(async () => {@HELPERS@@COMMON@
   const posted = [];
@@ -252,8 +252,9 @@ class TestBulkGrant(base.OrchestratorE2ECase):
                 self.assertEqual(diff["ended"]["opened"], [True, True, False], diff)
                 self.assertEqual(diff["second"], {"opened": [True, True, False], "marked": [1]}, diff)
                 self.assertEqual(diff["jumped"], {"opened": [True, True, True], "marked": [2], "atTop": True}, diff)
-                selecting = ["Grant selection (0)", "0 selected", "select"]
+                selecting = ["Select", "0 selected", "select"]
                 self.assertEqual((mode["before"], mode["kept"], mode["after"]), (["Select", "0 selected", "direct"], True, selecting), mode)
+                self.assertNotIn("Grant 0", mode["bar"], mode)
                 self.assertNotIn("error", collect, collect)
                 self.assertEqual(collect["restored"], selecting, collect)
                 self.assertEqual(collect["pale"], [False, True], collect)

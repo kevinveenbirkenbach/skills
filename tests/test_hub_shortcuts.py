@@ -89,6 +89,7 @@ const context = {
   deckShown: false, matchShown: () => context.deckShown, dataDrawerOpen: () => false, closeDataDrawer: () => calls.push("close drawer"),
   resourceStepKey: () => false, resourceOverviewKey: () => false, resourceReloadKey: () => false, settingsSheet: () => calls.push("settings"), toggleBubbles: () => calls.push("bubbles"),
   toggle: () => {}, approveOne: () => {}, dialogLapsed: () => false, openItem: () => {}, notices: 0, noticeShut: () => context.notices > 0 && Boolean(calls.push(`close notice ${context.notices--}`)),
+  focusOpen: false, focusHere: () => context.focusOpen,
   focused: true, matchFocusQuit: () => { const was = context.focused; context.focused = false; return was && calls.push("quit focus") > 0; },
 };
 vm.runInNewContext(fs.readFileSync(keyboard, "utf8"), context);
@@ -121,6 +122,12 @@ out.homeE = [press("e"), press("e", {target: field})];
 context.deckShown = false;
 out.homeNoDeckE = press("e");
 context.ui.screen = "match";
+out.commaSettings = press(",");
+context.focusOpen = true;
+out.commaFocus = press(",");
+out.commaFocusInField = press(",", {target: field});
+context.focusOpen = false;
+out.matchC = press("c");
 out.matchD = press("d");
 out.matchShiftD = press("D", {shiftKey: true});
 out.matchInField = press("d", {target: field});
@@ -300,11 +307,17 @@ class TestShortcutTable(unittest.TestCase):
     def test_the_match_and_resources_handlers_read_their_moves_from_the_table(self):
         self.assertEqual(self.data["moves"]["macro"], {"d": "accept", "a": "reject", "q": "later", "Backspace": "undo", "w": "before", "s": "after", "o": "github", "m": "merge", "r": "read", "l": "labels", "Shift+d": "acceptAll"})
         self.assertEqual(self.data["moves"]["step"], {"ArrowLeft": -1, "ArrowRight": 1})
-        self.assertEqual(self.data["moves"]["zoom"], {"Enter": "focusOpen", "e": "focusToggle", "Space": "space"})
+        self.assertEqual(self.data["moves"]["zoom"], {"Enter": "focusOpen", "e": "focusToggle", "Space": "space", "c": "overview", "x": "selectAll", "Shift+x": "selectNone"})
         self.assertEqual(self.data["moves"]["page"], {
             "d": "fine", "a": "flag", "w": "cardBefore", "s": "cardAfter", "PageDown": "after", "Backspace": "undo", "Space": "accept", "Tab": "release", "Shift+Tab": "unrelease", "ArrowLeft": "before", "ArrowRight": "after",
-            "ArrowUp": "scrollUp", "ArrowDown": "scrollDown",
+            "ArrowUp": "scrollUp", "ArrowDown": "scrollDown", "c": "overview", ",": "overview", "x": "selectAll", "Shift+x": "selectNone",
         })
+
+    def test_c_and_comma_jump_to_the_summary_x_and_shift_x_judge_every_file_and_the_summary_tab_keys_stay(self):
+        entries = {entry["id"]: entry for entry in self.data["table"]}
+        self.assertEqual([entries[name]["keys"] for name in ("focus-overview", "focus-select-all", "focus-select-none")], [["c", ","], ["x"], ["Shift+x"]])
+        self.assertEqual((entries["focus-release"]["keys"], entries["focus-unrelease"]["keys"]), (["Tab"], ["Shift+Tab"]))
+        self.assertEqual((entries["focus-release"]["move"], entries["focus-unrelease"]["move"]), ("release", "unrelease"))
 
     def test_w_and_s_step_cards_in_every_match_deck_context_and_file_mode(self):
         self.assertEqual(stray_ws(self.data["table"]), [])
@@ -443,6 +456,12 @@ class TestGlobalKeyboard(unittest.TestCase):
     def test_match_keys_go_to_match_key_as_the_chord_that_found_them(self):
         self.assertEqual(self.data["matchD"], {"prevented": True, "calls": ["match d false"]})
         self.assertEqual(self.data["matchShiftD"], {"prevented": True, "calls": ["match Shift+d false"]})
+
+    def test_c_reaches_match_key_and_comma_does_in_file_mode_instead_of_settings(self):
+        self.assertEqual(self.data["matchC"], {"prevented": True, "calls": ["match c false"]})
+        self.assertEqual(self.data["commaSettings"]["calls"], ["settings"])
+        self.assertEqual(self.data["commaFocus"], {"prevented": True, "calls": ["match , false"]})
+        self.assertEqual(self.data["commaFocusInField"]["calls"], [])
 
     def test_on_home_the_match_keys_reach_a_shown_match_tile_and_the_general_keys_stay_first(self):
         self.assertEqual(self.data["homeNoDeck"], [{"prevented": False, "calls": []}] * 2)

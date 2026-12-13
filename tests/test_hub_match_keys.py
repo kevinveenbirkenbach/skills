@@ -13,7 +13,7 @@ MATCH = HUB / "templates" / "page-match.js"
 SHORTCUTS = HUB / "templates" / "shortcuts.js"
 HOLD = HUB / "templates" / "matchhold.js"
 HOLD_HINT = "✋ Needs you: S and W leave this card in front; Later puts it aside · Q"
-BLOCKS = ("frontFiles", "showFile", "matchMicro", "matchKey", "acceptRisks", "unreleasable", "releasePlan", "toFront", "toBack", "cardBefore", "earlierCard", "turnBack")
+BLOCKS = ("frontFiles", "showFile", "matchMicro", "releaseTab", "matchKey", "acceptRisks", "unreleasable", "releasePlan", "toFront", "toBack", "cardBefore", "earlierCard", "turnBack")
 LINES = ("MATCH_KEYS", "MATCH_FOCUS_KEYS", "MATCH_SCROLL_SHARE", "lapsedCard", "acceptsRunning","risky", "matchShown")
 SCREEN_GATE = "if (!move || !matchShown()) {"
 PROBE = r"""
@@ -27,7 +27,7 @@ const sandbox = {
   matchView: {dom: {stack: {isConnected: true, querySelector: () => sandbox.front}}, front: null, release: null, files: {card: "", current: "", closed: []},
     order: ["review:1", "review:2", "review:3"], ring: {ids: ["review:1", "review:2", "review:3"], idle: new Set()}, needSkipped: new Set(["review:3"]), flying: false, slot: "later", focus: null},
   front: null,
-  undoStep: () => calls.push(["undo"]), acceptCard: (card) => calls.push(["accept", card.id]), rejectCard: (card) => calls.push(["reject", card.id]),
+  handScrolled: () => null, undoStep: () => calls.push(["undo"]), acceptCard: (card) => calls.push(["accept", card.id]), rejectCard: (card) => calls.push(["reject", card.id]),
   laterCard: (card) => calls.push(["later", card.id]), drawMatch: () => calls.push(["draw"]), toast: (title) => calls.push(["toast", title]), pauseDeck: () => calls.push(["pause"]),
   MatchHold: require(process.argv[3]), notice: (spec) => calls.push(["notice", spec.title]),
 };
@@ -126,6 +126,19 @@ out.heldBefore = run("releasePlan(picked).held.length");
 out.release["Shift+d"] = press("D", true);
 out.after = run("({held: releasePlan(picked).held.length, lone: releasePlan(picked).lone.length, rest: releasePlan(picked).rest.length, verdicts: picked.map(([, decision]) => decision.verdict)})");
 out.release.again = press("D", true);
+
+const rowOf = (id) => ({dataset: {card: id}, attrs: {}, querySelector: () => ({click: () => calls.push(["main", id])}), setAttribute(name, value) { this.attrs[name] = value; }, scrollIntoView: () => {}});
+let rows = ["a", "b", "c"].map(rowOf);
+sandbox.matchView.dom.stack.querySelectorAll = () => rows;
+const walk = (key, shift) => ({...press(key, shift), at: sandbox.matchView.releaseAt, focused: rows.filter((row) => row.attrs["data-focused"] === "true").map((row) => row.dataset.card)});
+out.releaseTab = {
+  forward: [walk("Tab"), walk("Tab"), walk("Tab"), walk("Tab")].map((step) => [step.taken, step.at, step.focused, step.calls]),
+  back: [walk("Tab", true), walk("Tab", true)].map((step) => [step.taken, step.at, step.focused, step.calls]),
+  space: press("Space"),
+};
+rows = [];
+sandbox.matchView.releaseAt = "";
+out.releaseTab.none = [press("Tab"), press("Tab", true), press("Space")];
 console.log(JSON.stringify(out));
 """
 
@@ -199,6 +212,14 @@ class TestMatchKeys(unittest.TestCase):
     def test_s_leaves_a_card_alone_in_its_group_in_front_and_says_so(self):
         self.assertEqual(self.data["grouped"], {"taken": False, "calls": []})
 
+    def test_negative_control_without_the_release_branch_tab_walks_nothing_on_the_release_card(self):
+        source = MATCH.read_text(encoding="utf-8")
+        gate = 'if (matchView.release && (move === "fileClose" || move === "fileReopen" || move === "space")) {'
+        self.assertIn(gate, source)
+        broken = probe(source.replace(gate, "if (false) {", 1))
+        self.assertEqual(broken["releaseTab"]["space"], {"taken": False, "calls": []})
+        self.assertEqual(broken["releaseTab"]["forward"][0][2], [])
+
     def test_negative_control_s_as_later_stamps_the_card(self):
         source = MATCH.read_text(encoding="utf-8")
         broken = probe(source.replace("return Boolean(matchView.front) && turnBack(matchView.front);", "laterCard(matchView.front);\n      return true;", 1))
@@ -270,6 +291,16 @@ class TestMatchKeys(unittest.TestCase):
 
     def test_shift_tab_never_reopens_a_file_of_the_card_before(self):
         self.assertEqual(self.data["otherCard"], {"key": {"taken": False, "calls": []}, "open": ["two.py"]})
+
+    def test_on_the_release_card_tab_walks_the_rows_that_need_a_manual_release_wraps_and_releases_nothing(self):
+        walk = self.data["releaseTab"]
+        self.assertEqual(walk["forward"], [[True, "a", ["a"], []], [True, "b", ["b"], []], [True, "c", ["c"], []], [True, "a", ["a"], []]])
+        self.assertEqual(walk["back"], [[True, "c", ["c"], []], [True, "b", ["b"], []]])
+
+    def test_on_the_release_card_space_runs_the_main_action_of_the_row_under_the_cursor_and_no_row_leaves_the_keys_alone(self):
+        walk = self.data["releaseTab"]
+        self.assertEqual(walk["space"], {"taken": True, "calls": ["main b"]})
+        self.assertEqual(walk["none"], [{"taken": False, "calls": []}] * 3)
 
     def test_on_the_release_card_d_releases_a_and_q_return_to_the_stack_and_arrows_do_neither(self):
         release = self.data["release"]

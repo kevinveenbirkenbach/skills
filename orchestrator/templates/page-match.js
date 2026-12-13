@@ -1798,15 +1798,69 @@
   }
 
   /**
+   * @param {object} card the focused card.
+   * @returns {boolean} always true: from a file page the summary page opens and remembers the file left; from the
+   * summary the page of that file opens again, the last file when none was left.
+   */
+  function overviewJump(card) {
+    const focus = matchView.focus;
+    const last = (card.files || []).length - 1;
+    if (focus.page <= last) {
+      focus.left = focus.page;
+      focusGo(card, last + 1);
+      return true;
+    }
+    focusGo(card, Math.min(Math.max(focus.left === undefined ? last : focus.left, 0), last));
+    return true;
+  }
+
+  /**
+   * @param {object} card the focused card.
+   * @param {string} verdict fine for every file, "" for none.
+   * @returns {boolean} always true: every file of the card gets that verdict, "" removing it, each change a step
+   * Backspace takes back; the page stays. Only the file of an open page counts seen (focusSeen()), so a file never
+   * opened keeps Accept disabled.
+   */
+  function judgeAll(card, verdict) {
+    const focus = matchView.focus;
+    const verdicts = judgedOf(card);
+    if (focus.page < (card.files || []).length) {
+      focusSeen(card);
+    }
+    (card.files || []).forEach((file) => {
+      const before = verdicts.get(file.path) || "";
+      if (before === verdict) {
+        return;
+      }
+      focus.steps.push({path: file.path, before, page: focus.page});
+      if (verdict) {
+        verdicts.set(file.path, verdict);
+      } else {
+        verdicts.delete(file.path);
+      }
+    });
+    focus.released = null;
+    drawMatch(true);
+    return true;
+  }
+
+  /**
    * @param {string|undefined} move a MATCH_FOCUS_KEYS.pages move, undefined for a key focus mode leaves alone.
    * @param {object} card the focused card.
    * @param {HTMLElement} article its card element.
-   * @returns {boolean} whether the move acted: D and A judge the file of the page, PageDown and the arrows turn pages,
-   * Backspace takes back the last verdict, ↑ and ↓ scroll, W and S go to the file before or after in the stream, S
-   * after the last file to the summary, never to another card; any other Match key, the card's own Shift+D and Tab
-   * included, does nothing.
+   * @returns {boolean} whether the move acted: D and A judge the file of the page, X judges every file fine and
+   * Shift+X none, C and comma jump between the file page and the summary (overviewJump()), PageDown and the arrows
+   * turn pages, Backspace takes back the last verdict, ↑ and ↓ scroll, W and S go to the file before or after in the
+   * stream, S after the last file to the summary, never to another card; any other Match key, the card's own Shift+D
+   * and Tab included, does nothing.
    */
   function focusMoveKey(move, card, article) {
+    if (move === "overview") {
+      return overviewJump(card);
+    }
+    if (move === "selectAll" || move === "selectNone") {
+      return judgeAll(card, move === "selectAll" ? "fine" : "");
+    }
     if (move === "cardBefore" || move === "cardAfter") {
       return turnPage(card, move === "cardAfter" ? 1 : -1);
     }
@@ -2072,7 +2126,11 @@
       h("div", {class: "row"}, pill(FOCUS_VERDICTS[row.verdict][0], FOCUS_VERDICTS[row.verdict][1]), h("code", {class: "path"}, revealed(row.path))),
       row.comments.length ? h("ul", {class: "match-focus-comments"}, row.comments.map((mark) => h("li", {}, revealed(markLine(mark))))) : null));
     const hint = summary.verdict === "reject" ? `A file is flagged: Cancel opens the reject with ${fileComments(summary.lines.length)}; Accept takes the card, its comments as notes.` : "No file is flagged: Accept takes the card at the release, its comments go along as notes.";
-    return h("section", {class: "match-focus-summary", "aria-label": "Summary", "data-verdict": summary.verdict}, h("h3", {}, "Summary"), h("ol", {class: "match-focus-rows"}, rows),
+    const sweep = (cls, iconName, word, id, hint, verdict) => h("button", {type: "button", class: `btn small ghost ${cls}`, ...named(word, Shortcuts.hint(id, hint)), on: {click: () => judgeAll(card, verdict)}}, icon(iconName), h("span", {}, word));
+    const sweeps = h("div", {class: "match-focus-sweeps", role: "group", "aria-label": "Every file"},
+      sweep("match-focus-all-fine", "bi-check2-all", "All fine", "focus-select-all", "All fine: every file gets the fine verdict", "fine"),
+      sweep("match-focus-none", "bi-x-circle", "None", "focus-select-none", "None: every file loses its verdict", ""));
+    return h("section", {class: "match-focus-summary", "aria-label": "Summary", "data-verdict": summary.verdict}, h("h3", {}, "Summary"), sweeps, h("ol", {class: "match-focus-rows"}, rows),
       h("p", {class: "muted match-focus-hint"}, hint), lapsedCard(card) ? null : h("p", {class: "match-space-hint"}, h("kbd", {}, Shortcuts.shown("focus-accept")), " accepts"),
       lapsedCard(card) ? null : h("p", {class: "match-tab-hint"}, h("kbd", {}, Shortcuts.shown("focus-release")), " releases the read files, again accepts"));
   }
@@ -2204,6 +2262,33 @@
   }
 
   /**
+   * @param {string} move fileClose (Tab), fileReopen (Shift+Tab) or space on the release card.
+   * @returns {boolean} whether the key acted: Tab and Shift+Tab move the cursor (matchView.releaseAt) over the rows
+   * that still need a manual release (data-manual), the next or the previous, wrapping at either end, and release
+   * nothing; Space clicks the main button of the row under the cursor: Accept risk, the Needs you stamp or Dismiss.
+   */
+  function releaseTab(move) {
+    const rows = [...matchView.dom.stack.querySelectorAll(".match-release-card .match-decision[data-manual='true']")];
+    if (!rows.length) {
+      return false;
+    }
+    const at = rows.findIndex((row) => row.dataset.card === matchView.releaseAt);
+    if (move === "space") {
+      const button = at < 0 ? null : rows[at].querySelector(".match-accept-risk, .needs-you-stamp, .match-release-dismiss");
+      if (button) {
+        button.click();
+      }
+      return Boolean(button);
+    }
+    const step = move === "fileClose" ? 1 : -1;
+    const next = rows[(at < 0 ? (step > 0 ? 0 : rows.length - 1) : (at + step + rows.length) % rows.length)];
+    matchView.releaseAt = next.dataset.card;
+    rows.forEach((row) => row.setAttribute("data-focused", String(row === next)));
+    next.scrollIntoView({block: "nearest"});
+    return true;
+  }
+
+  /**
    * @param {string} key the key of a keydown the global handler did not take.
    * @param {boolean} shift whether Shift was held.
    * @param {boolean} repeat whether the keydown repeats a held key.
@@ -2223,7 +2308,7 @@
   function matchKey(key, shift, repeat = false) {
     const chord = `${shift ? "Shift+" : ""}${key.length === 1 ? key.toLowerCase() : key}`;
     const micro = MATCH_KEYS.micro[chord];
-    const move = micro || MATCH_KEYS.macro[chord] || MATCH_FOCUS_KEYS.open[chord];
+    const move = micro || MATCH_KEYS.macro[chord] || MATCH_FOCUS_KEYS.open[chord] || (matchView.focus ? MATCH_FOCUS_KEYS.pages[chord] : undefined);
     if (!move || !matchShown()) {
       return false;
     }
@@ -2242,6 +2327,9 @@
     }
     if (move === "focusOpen") {
       return focusEnter();
+    }
+    if (matchView.release && (move === "fileClose" || move === "fileReopen" || move === "space")) {
+      return releaseTab(move);
     }
     if (micro) {
       const article = matchView.dom.stack.querySelector(".match-deck .match-card.front");
@@ -2862,7 +2950,7 @@
     const verdict = card.withdrawn || dropped ? h("span", {class: "pill match-verdict match-verdict-size", "data-tone": tone, tabindex: "0", "aria-label": word, "data-full": what}, icon(mark), h("span", {class: "match-verdict-text"}, word)) : verdictMenu(card, decision, what);
     const slot = () => h("span", {class: "match-decision-slot", "aria-hidden": "true"});
     const flag = note ? h("span", {class: `match-decision-flag${bad ? " match-decision-bad" : ""}`, role: "img", ...named(note)}, icon(bad ? "bi-exclamation-octagon" : "bi-info-circle")) : slot();
-    return h("li", {class: "match-decision", "data-card": card.id, "data-verdict": decision.verdict, "data-withdrawn": String(Boolean(card.withdrawn)), "data-held": String(held), "data-bad": String(Boolean(bad))},
+    return h("li", {class: "match-decision", "data-card": card.id, "data-verdict": decision.verdict, "data-withdrawn": String(Boolean(card.withdrawn)), "data-held": String(held), "data-bad": String(Boolean(bad)), "data-manual": String(Boolean(held && !bad)), "data-focused": String(matchView.releaseAt === card.id)},
       h("div", {class: "row"}, agentFace(card.agent || "-", false), h("span", {class: "pill match-decision-kind", "data-tone": kindTone, title: kindName}, icon(kindIcon), h("span", {class: "match-decision-kind-name"}, kindName)), h("strong", {class: "match-decision-title", "data-full": revealed(rowTitle(card))}, revealed(rowTitle(card))), flag,
         risk && !bad ? riskButton(decision, what) : verdict, decision.verdict === "reject" && !card.withdrawn ? iconBtn("bi-pencil", "Edit feedback", "btn small ghost match-edit", () => rejectCard(card)) : slot(), back),
       note || decision.verdict === "reject" ? h("div", {class: "match-decision-more"},
