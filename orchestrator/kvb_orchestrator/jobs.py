@@ -1,13 +1,10 @@
 from __future__ import annotations
 
-import collections
-import hashlib
-import threading
 import time
 from collections.abc import Callable
 
 from .assisting import KIND as ASSIST_KIND
-from .assisting import masked
+from .assisting import shown_output
 from .errors import Conflict, Missing, ToolError
 from .fields import bounded, decode, expect, field
 from .needsyou import NEEDS_YOU, cli_of, needs_of, prompts
@@ -22,11 +19,10 @@ from .register import (
     runnable,
 )
 from .signed import agentstart, operator_signed, signing
-from .skill_scripts import OPERATOR_SCRIPT, OUTPUT_LIMIT
+from .skill_scripts import OPERATOR_SCRIPT
 
 JOB_OPEN = ("queued", "running")
 RUN_OUTPUT = 64 << 10
-SHOWN_KEPT = 8192
 CONSOLE = ("id", "status", "code", "output", "created_ts", "started", "finished")
 TASK_JOB = "task"
 GATE_JOB = "gate"
@@ -144,34 +140,6 @@ def argv_items(raw: object, item_of: Callable[[object], dict], noun: str) -> lis
             raise ToolError("items must be distinct")
         signed.append(item)
     return signed
-
-
-SHOWN: collections.OrderedDict[bytes, str] = collections.OrderedDict()
-SHOWN_LOCK = threading.Lock()
-
-
-def shown_output(output: str) -> str:
-    """Returns:
-        The output a page gets of a job: its last OUTPUT_LIMIT characters
-        after assisting.masked() replaced every credential-shaped part, so
-        no console, list or live log (requirement 280) shows one; masked
-        once per output text, which every state build shows again. SHOWN
-        keeps the last SHOWN_KEPT results by a digest of their output, never
-        the output itself: a running job's output grows on every poll, and
-        a cache keyed by the whole text held each of those copies.
-    """
-    key = hashlib.blake2b(output.encode("utf-8", "surrogatepass"), digest_size=16).digest()
-    with SHOWN_LOCK:
-        hit = SHOWN.get(key)
-        if hit is not None:
-            SHOWN.move_to_end(key)
-            return hit
-    shown = masked(output)[-OUTPUT_LIMIT:]
-    with SHOWN_LOCK:
-        SHOWN[key] = shown
-        while len(SHOWN) > SHOWN_KEPT:
-            SHOWN.popitem(last=False)
-    return shown
 
 
 def console_of(job: dict | None) -> dict | None:

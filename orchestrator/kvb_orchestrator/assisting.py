@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import collections
+import hashlib
 import json
 import re
+import threading
 import time
 
 from . import readonly
@@ -9,7 +12,9 @@ from .errors import Missing, ToolError
 from .fields import decode, expect
 from .reviewmodels import HARNESS, MODEL
 from .signed import suggester
+from .skill_scripts import OUTPUT_LIMIT
 
+SHOWN_KEPT = 8192
 KIND = "assistant"
 TASK = "work/allow-assistant"
 ASSIST_INPUT = ("ask", "harness", "model", "picks", "message", "history")
@@ -51,6 +56,34 @@ def masked(text: str) -> str:
     for pattern in SHAPED:
         text = pattern.sub(MASK, text)
     return text
+
+
+SHOWN: collections.OrderedDict[bytes, str] = collections.OrderedDict()
+SHOWN_LOCK = threading.Lock()
+
+
+def shown_output(output: str) -> str:
+    """Returns:
+        The output a page gets of a job: its last OUTPUT_LIMIT characters
+        after masked() replaced every credential-shaped part, so
+        no console, list or live log (requirement 280) shows one; masked
+        once per output text, which every state build shows again. SHOWN
+        keeps the last SHOWN_KEPT results by a digest of their output, never
+        the output itself: a running job's output grows on every poll, and
+        a cache keyed by the whole text held each of those copies.
+    """
+    key = hashlib.blake2b(output.encode("utf-8", "surrogatepass"), digest_size=16).digest()
+    with SHOWN_LOCK:
+        hit = SHOWN.get(key)
+        if hit is not None:
+            SHOWN.move_to_end(key)
+            return hit
+    shown = masked(output)[-OUTPUT_LIMIT:]
+    with SHOWN_LOCK:
+        SHOWN[key] = shown
+        while len(SHOWN) > SHOWN_KEPT:
+            SHOWN.popitem(last=False)
+    return shown
 
 
 def recent_commands(command: str, asks: list[dict]) -> list[str]:
