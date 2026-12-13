@@ -236,6 +236,7 @@ class View:
             "runner_down": runner_down(self.jobs.listed(), self.runner_seen.at, now),
             "needs_you": needs_rows(self.jobs.listed()),
             "leaks": self.leak_view(),
+            "cloud": self.cloud_view(),
             "hooks_down": hooks_down(snapshot, self.hook_seen, now),
             "agent_modes": mode_view(snapshot, self.hook_seen, now),
             "belts": self.belts_shown(entry["now"] for entry in people.values()),

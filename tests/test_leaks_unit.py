@@ -5,20 +5,25 @@ import random
 import shutil
 import string
 import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 
-from hub_support import HUB
+from hub_support import HUB, FakeScripts
 from kvb_orchestrator.errors import ToolError
 from kvb_orchestrator.leaks import (
+    LEAKS_SCRIPT,
+    NO_DETECTOR,
     NOT_NEEDED_LABEL,
     decision_refusal,
+    detector,
     job_refusal,
     refused_field,
     report_fields,
-    secret_shaped,
 )
 
 LEAKS_JS = HUB / "templates" / "leaks.js"
+secret_shaped = detector(FakeScripts.skills)
 LEAK = {"id": "a1" * 8, "script": "rotate-gh.sh", "status": "open"}
 PASSED = {"id": "b2" * 8, "task": "operator/rotate-gh", "command": "bash /opt/rotate-gh.sh --verify", "status": "done", "code": 0, "checked": True}
 CARD = {"id": "c3" * 8, "question": f"Close leak {'a1' * 8} as not needed? It was a public example.", "status": "decided", "choice": NOT_NEEDED_LABEL, "message": "d4" * 8}
@@ -56,9 +61,9 @@ class TestSecretShapes(unittest.TestCase):
             for name in ("name", "where", "when", "owner", "script"):
                 with self.subTest(case=case, field=name):
                     fields = {**REPORT, name: f"seen in {value} today"}
-                    self.assertEqual(refused_field(fields), name)
+                    self.assertEqual(refused_field(fields, secret_shaped), name)
                     with self.assertRaises(ToolError) as caught:
-                        report_fields(fields)
+                        report_fields(fields, secret_shaped)
                     self.assertTrue(str(caught.exception).startswith(f"{name} looks like a credential value"))
                     self.assertFalse(any(part in str(caught.exception) for part in (value, value[:8], value[-8:])))
 
@@ -80,13 +85,25 @@ class TestSecretShapes(unittest.TestCase):
         ):
             with self.subTest(text=text):
                 self.assertFalse(secret_shaped(text))
-        self.assertEqual(report_fields({**REPORT, "script": "skills/kvb-check-leaks/rotate.sh"})["class"], "general")
+        self.assertEqual(report_fields({**REPORT, "script": "skills/kvb-check-leaks/rotate.sh"}, secret_shaped)["class"], "general")
 
     def test_a_class_outside_general_and_project_and_an_empty_field_are_refused(self):
         for fields, word in (({**REPORT, "class": "secret"}, "class must be one of general, project"), ({**REPORT, "where": "  "}, "where must be one non-empty line")):
             with self.subTest(word=word), self.assertRaises(ToolError) as caught:
-                report_fields(fields)
+                report_fields(fields, secret_shaped)
             self.assertTrue(str(caught.exception).startswith(word))
+
+    def test_the_hub_checks_with_the_installed_skills_detector_and_refuses_every_report_without_one(self):
+        self.assertTrue(secret_shaped.__module__.startswith("kvb_orchestrator_leaks_"))
+        with tempfile.TemporaryDirectory() as empty:
+            with self.assertRaises(ToolError) as caught:
+                detector(Path(empty))
+            self.assertEqual(str(caught.exception), NO_DETECTOR)
+            stale = Path(empty) / LEAKS_SCRIPT
+            stale.parent.mkdir(parents=True)
+            stale.write_text("SHAPES = {}\n", encoding="utf-8")
+            with self.assertRaises(ToolError):
+                detector(Path(empty))
 
 
 class TestRotatedRule(unittest.TestCase):

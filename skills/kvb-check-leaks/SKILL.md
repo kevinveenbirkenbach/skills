@@ -42,6 +42,16 @@ MCP tools `credential_leak_report`, `credential_rotated` and
 - Your word, a failed job or any other card is refused. The operator can
   close a row in the tab too, signed with the passkey, by the same proofs.
 
+## Scan
+
+`leaks.py scan <path> ...` reads files and folders and prints one
+`{"file", "line", "name"}` line per real secret: a known token prefix, an
+AWS key id, a private key, a JWT, a URL carrying a login, or a random
+literal assigned to a secret-named key. It names the kind, never the value;
+code that only reads a secret (`os.environ["TOKEN"]`) is no finding. Exit 1
+when it found one. `kvb-org-route` runs it on a task's files before a cloud
+start.
+
 ## Seed
 
 `leaks.py seed --register <file>` adds Table A of a rotation register once;
@@ -50,6 +60,7 @@ claims.
 
 ## Exit codes
 
-- `0`: prepared; the hub's refusal, naming the field, is the answer of
-  `call_prepared`.
+- `0`: prepared or a clean scan; the hub's refusal, naming the field, is the
+  answer of `call_prepared`.
+- `1`: the scan found a secret.
 - `2`: usage error or a register without rows.

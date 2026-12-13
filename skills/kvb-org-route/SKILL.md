@@ -32,6 +32,13 @@ optional pin `harness:model` and the flags `planned` and `checked`.
    to check, what is ruled out, and an answer cap.
 5. Enter the spawn in the `kvb-org-rasci` register: the subagent as R and as
    `--worker "subagent <type> (<model>, <effort>)"` of the task it serves.
+6. `where: cloud` with `start: agent` means run the `cloud:` command it
+   prints yourself (an interactive terminal), then record the session with
+   `route.py session <task> --agent <subagent name> --url <claude.ai/code
+   URL>` and `--closed` once it ended. `start: operator-row <slug>` means
+   the operator starts it from that row, raised once per `--round`.
+   `where: local` spawns here as before; the reason line names the secret
+   rule or the leak scan finding that kept it.
 
 - An agent type whose definition sets its own model keeps it; pass neither.
 - Never pass a model that costs more than the caller's own.

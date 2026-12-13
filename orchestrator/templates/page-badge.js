@@ -64,6 +64,10 @@
    */
   const badgedAvatar = (who, box, big, look) => {
     const place = AvatarBadge.place(look.badge, AvatarBadge.sizeOf(look.badge, big, look.px));
+    const remote = cloudSession(who);
+    if (remote.url) {
+      return h("span", {class: "agent-avatar", "data-rank-place": place, "data-cloud": ""}, box, cloudPlate(remote.name, remote.url));
+    }
     if (place === AvatarBadge.PLACES.stroke) {
       return h("span", {class: "agent-avatar", "data-rank-place": place}, rankTip(box, who, look.parent), rankStroke(rankFor(who, look.parent || "").colour));
     }
@@ -76,6 +80,27 @@
    * assistive technology.
    */
   const rankStroke = (colour) => s("svg", {class: "rank-stroke", viewBox: "0 0 10 2", preserveAspectRatio: "none", "aria-hidden": "true", focusable: "false"}, s("rect", {width: 10, height: 2, rx: 1, fill: colour}));
+
+  /**
+   * @param {string} who an agent's name or session id, HUMAN for the operator.
+   * @returns {Object} {name, url}: the agent's current name and the claude.ai/code URL of its open cloud session (341),
+   * state.cloud by its name, session id or any name the agent held, url "" for an agent running on this host.
+   */
+  const cloudSession = (who) => {
+    const sessions = state.cloud || {};
+    const person = (state.people || {})[who] || {};
+    const keys = [who, person.now, person.name, ...(person.names || [])].filter((key) => typeof key === "string" && key);
+    return {name: person.now || person.name || who, url: keys.map((key) => sessions[key]).find(Boolean) || ""};
+  };
+
+  /**
+   * @param {string} who a remote agent's name, cloudSession()'s.
+   * @param {string} url its cloud session, cloudSession()'s.
+   * @returns {Element} the cloud marker in the place of the rank badge, a link to the session: an a.cloud-plate holding
+   * a cloud glyph.
+   */
+  const cloudPlate = (who, url) => h("a", {class: "cloud-plate", href: url, target: "_blank", rel: "noopener noreferrer", "data-cloud-session": url,
+    ...named(`${who} runs in a cloud session`, `${who} runs in a cloud session: open it on claude.ai`)}, icon("bi-cloud"));
 
   /**
    * @param {string} name the agent of a card, "-" or "" for none.
