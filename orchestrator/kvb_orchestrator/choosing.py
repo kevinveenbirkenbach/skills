@@ -16,7 +16,7 @@ CHOICE_KEYS = ("class", "to")
 RECIPIENT_LIMIT = 40
 ANSWER_CLASS = signing.CHOICE_CLASS
 PICKED = signing.PICKED
-OTHER_LIMIT = 1000
+OTHER_LIMIT = 3000
 
 
 def picks(decision: dict, label: str) -> bool:

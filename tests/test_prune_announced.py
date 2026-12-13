@@ -9,10 +9,11 @@ from hub_support import FakeScripts, runner
 from kvb_orchestrator import skill_scripts
 from kvb_orchestrator.errors import Conflict
 from radio_parts_support import reassembled
+from radio_support import UNTRUSTED, load
 from test_hub_prune import PruneCase
 
 pruning = runner.pruning
-TASKS = [f"work/t{number:03d}" for number in range(300)]
+TASKS = [f"work/t{number:03d}" for number in range(load(UNTRUSTED).LIMIT // 5)]
 
 
 class TestApplyNeedsItsAnnouncement(PruneCase):

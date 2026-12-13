@@ -5,13 +5,22 @@ import unittest
 from unittest import mock
 
 from hub_case import HubCase
-from hub_support import ASK, signing
-from kvb_orchestrator import batches, denying, skill_scripts
-
-LIMIT = 1000
+from hub_support import ASK, OPTIONS, signing
+from kvb_orchestrator import batches, choosing, denying, skill_scripts
 
 
 class TestRelayLimitsBeforeSigning(HubCase):
+    def limit(self) -> int:
+        return self.httpd.hub.radio_untrusted().LIMIT
+
+    def capped(self):
+        """Returns:
+            A patch of the radio limit down to what the hub takes as a
+            denial reason, so a reason can fill the room the denial leaves.
+        """
+        radio = self.httpd.hub.radio_untrusted()
+        return mock.patch.object(radio, "LIMIT", min(radio.LIMIT, denying.REASON_LIMIT))
+
     def sign(self, items: list[dict]) -> tuple[int, bytes]:
         status, _, body = self.post_json("/api/sign", {"items": items}, self.guard(self.host))
         return status, body
@@ -25,7 +34,7 @@ class TestRelayLimitsBeforeSigning(HubCase):
             text in the hub's relay of it.
         """
         hub = self.httpd.hub
-        return LIMIT - len(hub.relay_text({"id": hub.messages.fresh(), "text": text, "upload": None, "voice": None})) + 1
+        return self.limit() - len(hub.relay_text({"id": hub.messages.fresh(), "text": text, "upload": None, "voice": None})) + 1
 
     def denial(self, kind: str, ident: str, reason: str, to: str) -> dict:
         return {**self.entry(kind, ident, "", ""), "verb": "reject", "channel": "call", "reason": reason, "to": to}
@@ -41,15 +50,20 @@ class TestRelayLimitsBeforeSigning(HubCase):
         return ask_id, shown, self.room(denying.denial_text(denying.denied_what("ask", self.httpd.hub.asks.get(ask_id), ""), shown, "r"))
 
     def test_a_denial_the_radio_would_refuse_is_refused_before_any_signature(self):
-        ask_id, shown, room = self.asked()
+        with self.capped():
+            ask_id, shown, room = self.asked()
         for reason, status in (("r" * room, 200), ("r" * (room + 1), 400)):
-            with self.subTest(status=status):
+            with self.subTest(status=status), self.capped():
                 answer, body = self.sign([self.denial("ask", ask_id, reason, shown)])
                 self.assertEqual(answer, status, body[:300])
                 self.assertEqual(b"nothing was signed" in body, status == 400)
         self.assertEqual(self.radio(), [])
 
     def test_the_denial_text_sized_at_signing_is_relayed_after_a_reclaim_under_a_longer_name(self):
+        with self.capped():
+            self.relayed_after_a_reclaim()
+
+    def relayed_after_a_reclaim(self):
         ask_id, shown, room = self.asked()
         entry = self.denial("ask", ask_id, "r" * room, shown)
         longer = f"{shown}{'x' * 300}"
@@ -59,7 +73,7 @@ class TestRelayLimitsBeforeSigning(HubCase):
             self.assertEqual(self.httpd.hub.addressee("s1")[0], longer)
             self.settle(lambda: bool(self.radio()))
         relayed = self.radio()[0][-1]
-        self.assertEqual((len(relayed), f"(from {shown})" in relayed, longer in relayed), (LIMIT, True, False))
+        self.assertEqual((len(relayed), f"(from {shown})" in relayed, longer in relayed), (self.limit(), True, False))
 
     def test_a_rule_request_with_a_long_pattern_and_scope_is_denied_with_both_cut(self):
         self.claim("s1", "Skills session")
@@ -72,14 +86,15 @@ class TestRelayLimitsBeforeSigning(HubCase):
                 answer, body = self.sign([entry])
                 self.assertEqual(answer, status, body[:300])
 
-    def test_a_decision_answer_the_radio_would_refuse_is_refused_before_any_signature(self):
-        decision_id = self.decision("Merge now")
-        room = self.room(signing.choice_text(decision_id, self.httpd.hub.decisions.get(decision_id)["question"], "x"))
-        for label, status in (("x" * room, 200), ("x" * (room + 1), 400)):
-            with self.subTest(status=status):
+    def test_an_answer_up_to_the_other_limit_to_the_longest_shown_question_is_signed_and_an_escaped_one_over_the_radio_limit_is_not(self):
+        result = self.tool("decision_request", {"question": "q" * (2 * signing.QUESTION_SHOWN), "options": OPTIONS, "agent": "Skills", "recommended": ""})
+        self.assertFalse(result["isError"], result)
+        decision_id = result["structuredContent"]["id"]
+        cases = (("x" * choosing.OTHER_LIMIT, 200, False), ("x" * (choosing.OTHER_LIMIT + 1), 400, False), ("<" * choosing.OTHER_LIMIT, 400, True))
+        for label, status, refused in cases:
+            with self.subTest(label=f"{label[0]} x {len(label)}"):
                 answer, body = self.sign([self.entry("decision", decision_id, label, "")])
-                self.assertEqual(answer, status, body[:300])
-                self.assertEqual(b"nothing was signed" in body, status == 400)
+                self.assertEqual((answer, b"nothing was signed" in body), (status, refused), body[:300])
         self.assertEqual(self.radio(), [])
 
 

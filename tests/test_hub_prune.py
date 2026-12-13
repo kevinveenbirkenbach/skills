@@ -339,8 +339,8 @@ class TestRunnerPrune(PruneCase):
         self.assertIn("stopped work/a", output)
         self.assertIn("kept work/b: changed at ", output)
 
-    def test_one_signature_prunes_300_tasks_through_the_hub_and_the_runner(self):
-        tasks = many_tasks(300)
+    def test_one_signature_prunes_tasks_whose_announcement_needs_parts_through_the_hub_and_the_runner(self):
+        tasks = many_tasks(self.httpd.hub.radio_untrusted().LIMIT // 8)
         (self.council / "rasci.json").write_text(json.dumps({task: register_row("queued") for task in tasks}), encoding="utf-8")
         now = int(time.time())
         deadline = now + 4
