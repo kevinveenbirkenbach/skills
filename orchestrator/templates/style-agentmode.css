@@ -34,7 +34,3 @@
 .avatar-rings[data-belt="brown"] { --ring-belt: #8b5a2b; }
 .avatar-rings[data-belt="red"] { --ring-belt: #d23b3b; }
 .avatar-rings[data-belt="black"] { --ring-belt: #111; }
-.avatar-rings[data-verdict] > .avatar::after { content: ""; position: absolute; right: 6%; bottom: 6%; width: 30%; height: 30%; border-radius: 50%; border: 1px solid var(--panel); }
-.avatar-rings[data-verdict="accepted"] > .avatar::after { background: var(--ok); }
-.avatar-rings[data-verdict="rejected"] > .avatar::after { background: var(--bad); }
-.avatar-rings[data-verdict="open"] > .avatar::after { background: var(--line-strong); }

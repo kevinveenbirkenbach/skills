@@ -185,6 +185,47 @@ class TestDeckStrip(unittest.TestCase):
         self.assertNotEqual(found["tokens"][0], ["x", "accepted", False, -1])
 
 
+TOKEN_PROBE = r"""
+const vm = require("vm");
+const made = [];
+const h = (tag, attrs, ...kids) => ({tag, attrs: attrs || {}, kids});
+const ringedFace = (agent, big, look) => {
+  made.push(look);
+  return {tag: "face", getAttribute: () => null};
+};
+const sandbox = {h, ringedFace, revealed: (text) => text, toFront: () => null, drawMatch: () => null, MATCH_KINDS: {}, GitHubInbox: {KINDS: {}}, RELEASE: "release"};
+vm.runInNewContext(process.argv[1] + "; out = [deckToken({id: 'a', agent: 'x', ring: 'accepted', turn: -1, label: 'Accepted: t'}), deckToken({id: 'b', agent: 'y', ring: 'open', turn: 2, label: 't'})]", sandbox);
+console.log(JSON.stringify({made, out: sandbox.out.map((one) => ({ring: one.attrs["data-ring"], label: one.attrs["aria-label"]}))}));
+"""
+
+
+def tokens(strip: str) -> dict:
+    """Args:
+        strip: the text of page-deckstrip.js, real or mutated.
+
+    Returns:
+        The rings every agent token asked ringedFace() for, and the ring and label of the two tokens built.
+    """
+    found = re.search(r"^  function deckToken\(.*?^  }$", strip, re.MULTILINE | re.DOTALL).group(0)
+    done = subprocess.run(["node", "-e", TOKEN_PROBE, found], capture_output=True, text=True, timeout=60, check=False)
+    if done.returncode != 0:
+        raise AssertionError(done.stderr[-4000:])
+    return json.loads(done.stdout)
+
+
+@unittest.skipUnless(shutil.which("node"), "no node")
+class TestStripNoVerdictDot(unittest.TestCase):
+    def test_strip_avatars_ask_for_no_verdict_dot_and_keep_the_ring_and_the_verdict_label(self):
+        found = tokens(STRIP.read_text(encoding="utf-8"))
+        self.assertTrue(all("rings" not in look for look in found["made"]), found)
+        self.assertEqual(found["out"], [{"ring": "accepted", "label": "Accepted: t"}, {"ring": "open", "label": "t"}])
+
+    def test_negative_control_the_verdict_rings_of_the_base_bring_the_dot_back(self):
+        source = STRIP.read_text(encoding="utf-8").replace("{named: false}", "{rings: {verdict: one.ring}, named: false}", 1)
+        found = tokens(source)
+        self.assertTrue(any("rings" in look for look in found["made"]), found)
+
+
 @unittest.skipUnless(shutil.which("node"), "no node")
 class TestStripExit(unittest.TestCase):
     def test_a_token_that_left_from_the_left_half_leaves_past_the_left_edge_as_a_copy_that_goes_when_done(self):

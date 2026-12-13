@@ -3,12 +3,12 @@
   /**
    * @param {Object} one a DeckDots.strip() token.
    * @returns {HTMLElement} its button (297): the 🔑 for the release card, else the card agent's rings (ringedFace())
-   * without a badge (312, decision 6), the inner ring green for accepted, red for rejected, grey for open; its words in
-   * its own tooltip, which wins over its rings' and ends in their rank title once the rank library has drawn it. A
+   * without a badge (312, decision 6) and without a verdict dot, since left of the centre means decided and right of it
+   * open (310, decision 11), the verdict named in its label; its words in its own tooltip, which wins over its rings' and ends in their rank title once the rank library has drawn it. A
    * click brings its card to the front, a decided card's or the key's the release card, which holds every decision.
    */
   function deckToken(one) {
-    const look = one.key ? h("span", {class: "match-deck-key-face", "aria-hidden": "true"}, "🔑") : ringedFace(one.agent || "-", false, {rings: {verdict: one.ring}, named: false});
+    const look = one.key ? h("span", {class: "match-deck-key-face", "aria-hidden": "true"}, "🔑") : ringedFace(one.agent || "-", false, {named: false});
     const role = one.turn < 0 ? "match-deck-done" : one.key ? "match-deck-key" : "match-deck-dot";
     const tip = [revealed(one.label), look.getAttribute("data-tip")].filter(Boolean).join(" · ");
     return h("button", {type: "button", class: `match-deck-token ${role}`, "data-card": one.id, "data-kind": one.kind || null, "data-turn": String(one.turn), "data-ring": one.ring,
