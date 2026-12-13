@@ -104,11 +104,19 @@ def protected(pull: dict) -> list[str]:
     return [name for name in rule.get("requiredStatusCheckContexts") or [] if name]
 
 
+def required(pull: dict) -> list[tuple[str, str, str]]:
+    """Returns:
+        (name, state, link) of every check on the head commit that is marked
+        required or that the base branch's protection names.
+    """
+    names = set(protected(pull))
+    return [(name, state, link) for name, state, link, marked in contexts(pull) if marked or name in names]
+
+
 def checks(pull: dict) -> list[str]:
-    found = contexts(pull)
     names = dict.fromkeys(protected(pull))
-    reported = {name for name, _, _, _ in found}
-    failing = [f"check {name} {state.lower()} {link}" for name, state, link, required in found if (required or name in names) and state not in GREEN]
+    reported = {name for name, _, _, _ in contexts(pull)}
+    failing = [f"check {name} {state.lower()} {link}" for name, state, link in required(pull) if state not in GREEN]
     missing = [f"check {name} missing -" for name in names if name not in reported]
     state = pull.get("mergeStateStatus") or "UNKNOWN"
     return [*failing, *missing, *([f"merge {state.lower()} -"] if state in HELD else [])]
