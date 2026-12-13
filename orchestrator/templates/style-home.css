@@ -28,6 +28,7 @@ main:has(> .home) { padding-inline: calc(var(--sp-5) - var(--sp-4)); }
 .home-slot { display: flex; flex: none; align-items: center; gap: 6px; min-width: 0; font-size: var(--fs-sm); }
 .home-slot > .muted { white-space: nowrap; }
 .home-slot.kanban-bar { flex: 0 1 auto; flex-wrap: nowrap; overflow-x: auto; }
+.home-slot .legend-chips { flex-wrap: nowrap; }
 .home-tile[data-w="1"] .home-head { gap: 2px; padding-inline: 2px; }
 .home-tile[data-w="1"] .home-head .icon-only { min-width: 24px; padding-inline: 4px; }
 .home-resize { position: absolute; right: 2px; bottom: 2px; z-index: 3; cursor: nwse-resize; touch-action: none; }
