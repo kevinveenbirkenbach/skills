@@ -6,6 +6,8 @@ Args:
     --base: git commit or tree the change starts from; the empty tree scans
         every tracked file, as for a first release.
     --json: print the figures as JSON instead of the line.
+    --exclude: repeatable fnmatch glob; a changed repository path matching
+        one is never copied or scanned.
     --timeout: whole seconds, 1 to CEILING, each medusa scanner may spend on
         one file, handed to medusa as KNOB in place of any the caller set;
         default TIMEOUT.
@@ -277,11 +279,14 @@ def git(repo: Path, *args: str) -> str:
     return result.stdout.decode(errors="replace")
 
 
-def changed(root: Path, base: str) -> list[str]:
+def changed(root: Path, base: str, exclude: list[str]) -> list[str]:
+    """Args:
+        exclude: fnmatch globs; a repository path matching one is left out.
+    """
     # Trip-wire: with rename detection a moved file lists only its new path.
     listed = git(root, "diff", "--no-renames", "-z", "--name-only", base, "--")
     listed += git(root, "ls-files", "-z", "--others", "--exclude-standard")
-    return sorted({p for p in listed.split("\0") if p})
+    return sorted({p for p in listed.split("\0") if p and not any(fnmatchcase(p, glob) for glob in exclude)})
 
 
 def alias(name: str, taken: set[str]) -> str:
@@ -872,9 +877,12 @@ def remember(store: ModuleType, key: str, found: list[dict]) -> None:
 
 
 def scan(
-    medusa: str, root: Path, base: str, cache: ModuleType | None, timeout: int, deadline: int,
+    medusa: str, root: Path, paths: list[str], cache: ModuleType | None, timeout: int, deadline: int,
 ) -> tuple[int, list[dict], list[str]]:
-    """Returns:
+    """Args:
+        paths: the repository paths changed() lists.
+
+    Returns:
         the count of scanned files, their findings and the repository paths
         of the copied files medusa never takes up.
     """
@@ -883,7 +891,7 @@ def scan(
         tree, reports, home = work / "tree", work / "reports", work / "home"
         tree.mkdir()
         home.mkdir()
-        names = copy(root, changed(root, base), tree)
+        names = copy(root, paths, tree)
         if not names:
             return 0, [], []
         env = {**os.environ, "HOME": str(home), KNOB: str(timeout)}
@@ -945,6 +953,7 @@ def main() -> int:
     parser.add_argument("--repo", required=True)
     parser.add_argument("--base", required=True)
     parser.add_argument("--json", action="store_true")
+    parser.add_argument("--exclude", action="append", default=[])
     parser.add_argument("--timeout", type=seconds, default=TIMEOUT)
     parser.add_argument("--deadline", type=seconds, default=DEADLINE)
     args = parser.parse_args()
@@ -964,7 +973,7 @@ def main() -> int:
     problem = None if medusa else "medusa missing"
     if medusa:
         try:
-            scanned, every, missed = scan(medusa, root, args.base, shelf(), args.timeout, args.deadline)
+            scanned, every, missed = scan(medusa, root, changed(root, args.base, args.exclude), shelf(), args.timeout, args.deadline)
         except Unreadable as error:
             problem = f"medusa report unreadable: {error}"
         except Incomplete as error:

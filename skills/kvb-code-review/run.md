@@ -18,7 +18,9 @@ together and go to no other lens: the `catalogs` lens runs `msgfmt
 --check-format --check-header` on each changed one and checks that every
 catalog of its domain carries the same msgid set; a failure is a high
 finding, and without `msgfmt` the lens stays unreviewed, so the verdict
-stays pending.
+stays pending. `security` and `waivers` scan the whole range and get each
+catalog as `--exclude`; `quality` has no such flag, so its gitleaks pass
+still reads them and its folder-items rule still counts `locale/`.
 
 ## Waiver (step 7)
 

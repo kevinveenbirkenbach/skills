@@ -57,6 +57,18 @@ class TestWaiverLens(ReviewCase):
         git(self.repo, "rm", "--cached", "-q", "tests/test_y.py")
         self.assertEqual(subprocess.run(command, capture_output=True, text=True, check=False).returncode, 0)
 
+    def test_an_excluded_path_never_reaches_the_diff_the_lens_reads(self):
+        change(self.repo, {"locale/de/LC_MESSAGES/app.po": f"{WAIVED}\n", "tests/test_z.py": f"X = 1  {WAIVED}\n"}, "waive")
+        command = [sys.executable, "-I", str(SKILL / "scripts" / "waivers.py"), "--repo", str(self.repo), "--base", self.base, "--json"]
+
+        def flagged(*extra: str) -> list[str]:
+            done = subprocess.run([*command, *extra], capture_output=True, text=True, check=False)
+            self.assertEqual(done.returncode, 1, done.stderr)
+            return sorted(item["path"] for item in json.loads(done.stdout))
+
+        self.assertEqual(flagged(), ["locale/de/LC_MESSAGES/app.po", "tests/test_z.py"])
+        self.assertEqual(flagged("--exclude", "locale/*/LC_MESSAGES/*.po"), ["tests/test_z.py"])
+
     def test_without_an_added_waiver_the_lens_runs_and_finds_nothing(self):
         report = json.loads(self.ok("run", "--repo", str(self.repo), "--target", self.target))
         self.assertEqual(report["waivers"]["status"], "ran")

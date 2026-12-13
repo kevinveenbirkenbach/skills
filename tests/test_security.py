@@ -896,6 +896,15 @@ class TestSecurity(unittest.TestCase):
             (result.stdout, result.returncode), ("🛡️ security 100 % critical 0 (medusa: 0 findings in 1 file)\n", 0), result.stderr,
         )
 
+    def test_an_excluded_path_is_never_copied_or_scanned(self):
+        self.write("app.py", "print(1)\nx = 2  # MARK-HIGH\n")
+        self.write("locale/de/LC_MESSAGES/app.py", "y = 3  # MARK-CRITICAL\n")
+        counts = ("files", "critical", "high")
+        whole = json.loads(self.scan("--json", env=self.env).stdout)
+        self.assertEqual([whole[key] for key in counts], [2, 1, 1])
+        kept = json.loads(self.scan("--json", "--exclude", "locale/*/LC_MESSAGES/*", env=self.env).stdout)
+        self.assertEqual([kept[key] for key in counts], [1, 0, 1])
+
     def test_the_empty_tree_as_base_scans_every_tracked_file_of_a_first_release(self):
         git = {"cwd": self.repo, "capture_output": True, "text": True}
         empty = subprocess.run(["git", "hash-object", "-t", "tree", "/dev/null"], check=True, **git).stdout.strip()

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import glob
 import json
 import os
 import re
@@ -248,6 +249,15 @@ def domain(path: str) -> str | None:
 
 def catalogs(paths: list[str]) -> list[str]:
     return sorted(path for path in paths if domain(path) is not None)
+
+
+def excludes(paths: list[str]) -> list[str]:
+    """Returns:
+        The --exclude arguments that keep the catalogs of paths out of a
+        lens scanning the whole range: each catalog path glob-escaped, so
+        its fnmatch glob matches that path only.
+    """
+    return [item for path in catalogs(paths) for item in ("--exclude", glob.escape(path))]
 
 
 def counted(paths: list[str]) -> int:

@@ -8,6 +8,8 @@ from review_support import STORE, ReviewCase, change, git, script, starts, store
 HEADER = ('msgid ""\nmsgstr ""\n"Project-Id-Version: security\\n"\n"Language: {lang}\\n"\n"MIME-Version: 1.0\\n"\n'
           '"Content-Type: text/plain; charset=UTF-8\\n"\n"Content-Transfer-Encoding: 8bit\\n"\n"Plural-Forms: nplurals=2; plural=(n != 1);\\n"\n')
 IDS = ("Scan", "Alerts")
+RANGED = ("security", "waivers")
+WAIVED = "# nocheck" + ": test.text-presence -- reason"
 
 
 def catalog(lang: str, ids: tuple[str, ...] = IDS, placeholder: str = "count") -> str:
@@ -41,6 +43,10 @@ class CatalogCase(ReviewCase):
     def verdict(self):
         return self.call("verdict", "--repo", str(self.repo), "--target", self.target)
 
+    def excluded(self) -> dict[str, list[str]]:
+        jobs = json.loads(self.ok("run", "--repo", str(self.repo), "--target", self.target, "--dry-run"))["jobs"]
+        return {name: sorted(jobs[name][index + 1] for index, item in enumerate(jobs[name]) if item == "--exclude") for name in RANGED}
+
 
 class TestCatalogUnit(CatalogCase):
     def test_186_catalogs_and_three_code_files_run_as_one_unit_and_are_stamped(self):
@@ -70,6 +76,28 @@ class TestCatalogUnit(CatalogCase):
         done = self.call("run", "--repo", str(self.repo), "--target", self.target)
         self.assertEqual(done.returncode, 2)
         self.assertIn("over 50", done.stderr)
+
+
+class TestCatalogsStayInTheirLens(CatalogCase):
+    def setUp(self):
+        super().setUp()
+        self.found = catalogs(40, l007=f"{WAIVED}\n{catalog('l007')}")
+        change(self.repo, {**self.found, "src/three.py": "THREE = 3\n"}, "catalogs")
+
+    def test_only_the_catalogs_lens_lists_the_catalogs(self):
+        missing = {item["lens"]: item["missing"] for item in self.plan()["lenses"]}
+        self.assertEqual(missing.pop("catalogs"), sorted(self.found))
+        self.assertEqual({lens: [path for path in paths if path in self.found] for lens, paths in missing.items()}, {lens: [] for lens in missing})
+        self.assertIn("src/three.py", missing["security"])
+
+    def test_the_range_lenses_exclude_every_catalog_and_never_read_one(self):
+        self.assertEqual(self.excluded(), {name: sorted(self.found) for name in RANGED})
+        self.assertEqual(self.run_report()["waivers"]["findings"], 0)
+
+
+class TestRangeLensesWithoutCatalogs(CatalogCase):
+    def test_negative_control_a_change_without_catalogs_excludes_nothing(self):
+        self.assertEqual(self.excluded(), {name: [] for name in RANGED})
 
 
 class TestCatalogFindings(CatalogCase):
