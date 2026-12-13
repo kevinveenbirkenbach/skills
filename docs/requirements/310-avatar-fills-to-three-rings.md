@@ -45,10 +45,10 @@ external principals alike.
 10. **External dashed border goes** (proposal, operator may revise): the
     dashed border of external principals (`style-humans.css:214`,
     `humanagents.js:10`) repeats the green ring and is removed.
-11. **Deck verdict as a dot** (proposal, operator may revise): the Match
-    deck drew the card verdict on the inner ring (`page-match.js:1306-1310`,
-    `data-inner`); with ring 1 taken by priority the verdict becomes a small
-    dot on the token.
+11. **No verdict dot on the deck strip** (operator, supersedes the earlier
+    dot proposal): a token's place already shows its verdict, decided to the
+    left of the centre, open to the right of it. The token carries no dot;
+    its label and tooltip still name Accepted or Rejected.
 
 ## Approach
 

@@ -26,7 +26,7 @@ STRIP = """(async () => {@HELPERS@@CARD@
     const rings = token.querySelector(".avatar-rings");
     return {card: token.dataset.card, side: token.closest(".match-deck-side") ? token.closest(".match-deck-side").dataset.side : "now", ring: token.dataset.ring,
       current: token.getAttribute("aria-current") === "true", key: token.classList.contains("match-deck-key"), x: box.left + box.width / 2, width: box.width,
-      tip: token.dataset.tip || "", native: token.hasAttribute("title"), inner: rings ? getComputedStyle(rings.querySelector(".avatar"), "::after").backgroundColor : ""};
+      tip: token.dataset.tip || "", native: token.hasAttribute("title"), dot: rings ? getComputedStyle(rings.querySelector(".avatar"), "::after").content : "none", verdict: rings ? rings.hasAttribute("data-verdict") : false};
   });
   const bar = () => {
     const row = document.querySelector("#main .match-actions");
@@ -86,21 +86,6 @@ STRIP = """(async () => {@HELPERS@@CARD@
 })()"""
 
 
-def tone(color: str) -> str:
-    """Args:
-        color: a computed CSS colour, rgb(r, g, b) or rgba(r, g, b, a).
-
-    Returns:
-        green, red or grey by its dominant channel, other for any other hue.
-    """
-    red, green, blue = (int(float(part)) for part in color[color.index("(") + 1 : color.index(")")].split(",")[:3])
-    if max(red, green, blue) - min(red, green, blue) <= 40:
-        return "grey"
-    if green > red + 40 and green >= blue:
-        return "green"
-    return "red" if red > green + 40 and red > blue + 40 else "other"
-
-
 def probe(**values: object) -> str:
     found = STRIP.replace("@HELPERS@", base.HELPERS).replace("@CARD@", matched.CARD)
     for name, value in values.items():
@@ -149,7 +134,7 @@ class TestMatchDots(HubCase):
                 done = [one for one in accepted["tokens"] if one["side"] == "done"]
                 self.assertEqual([(one["card"], one["ring"]) for one in done], [(command, "accepted")], found)
                 self.assertLess(done[0]["x"], accepted["centre"], found)
-                self.assertIn("rgb", done[0]["inner"], found)
+                self.assertFalse(any(one["verdict"] or one["dot"] not in ("none", "normal") for one in accepted["tokens"]), found)
                 self.assertTrue(any(one["key"] for one in accepted["tokens"]), found)
                 self.assertFalse(accepted["digits"], found)
                 behind = found["behind"]["tokens"]
@@ -158,10 +143,8 @@ class TestMatchDots(HubCase):
                 self.assertIsNotNone(found["rejected"], found)
                 done = {one["card"]: one for one in found["rejected"]["tokens"] if one["side"] == "done"}
                 self.assertEqual((done[command]["ring"], done[f"review:{self.commit}"]["ring"]), ("accepted", "rejected"), found)
-                self.assertNotEqual(done[command]["inner"], done[f"review:{self.commit}"]["inner"], found)
                 self.assertFalse(found["rejected"]["digits"], found)
-                self.assertEqual((tone(done[command]["inner"]), tone(done[f"review:{self.commit}"]["inner"])), ("green", "red"), found)
-                self.assertEqual({tone(one["inner"]) for one in found["rejected"]["tokens"] if one["ring"] == "open" and not one["key"]}, {"grey"}, found)
+                self.assertFalse(any(one["verdict"] or one["dot"] not in ("none", "normal") for one in found["rejected"]["tokens"]), found)
                 moving, after = found["moving"], found["accepted"]
                 was = {one["card"]: one["x"] for one in moving["tokens"]}
                 shifted = {one["card"]: round(one["x"] - was[one["card"]]) for one in after["tokens"] if one["card"] in was}

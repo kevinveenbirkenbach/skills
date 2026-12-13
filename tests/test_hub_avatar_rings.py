@@ -33,7 +33,7 @@ const look = (rings) => {
 const avatar = new El("span");
 const blue = {id: "blue", label: "Blue"};
 const wrapped = R.wrap(avatar, {priority: "absolute", isolation: "sandbox", belt: blue});
-const quiet = R.wrap(new El("span"), {verdict: "accepted"}, false);
+const quiet = R.wrap(new El("span"), {}, false);
 const background = {colour: "#888888", style: "dotted"};
 const profiled = R.wrap(new El("span"), {priority: "Background", look: background, isolation: "vm"});
 const preset = R.wrap(new El("span"), {priority: "absolute", look: {colour: "#aa0000", style: "dashed"}}, false);
@@ -120,15 +120,15 @@ class TestAvatarRings(unittest.TestCase):
         self.assertEqual(self.data["belt"][2:], ["blue", "Priority: normal · Isolation: not reported · Belt: Blue"])
         self.assertEqual(self.data["none"], ["normal", "unknown", "", "Priority: normal · Isolation: not reported · Belt: not known yet"])
 
-    def test_a_deck_verdict_leads_the_tooltip(self):
-        self.assertEqual(self.data["verdict"][3], "Rejected · Priority: normal · Isolation: not reported · Belt: not known yet")
+    def test_a_verdict_no_longer_reaches_the_rings_or_their_tooltip(self):
+        self.assertEqual(self.data["verdict"][3], "Priority: normal · Isolation: not reported · Belt: not known yet")
 
     def test_wrap_keeps_the_avatar_and_names_the_three_rings_in_the_quiet_tooltip_and_aria(self):
         wrapped = self.data["wrapped"]
         tip = "Priority: absolute · Isolation: sandbox (bubblewrap) · Belt: Blue"
         self.assertEqual((wrapped["cls"], wrapped["kept"]), ("avatar-rings", True))
         self.assertEqual(wrapped["attrs"], {"data-priority": "absolute", "data-isolation": "sandbox", "data-belt": "blue", "role": "img", "aria-label": tip, "data-tip": tip})
-        self.assertEqual(self.data["quiet"]["attrs"], {"data-priority": "normal", "data-isolation": "unknown", "data-verdict": "accepted"})
+        self.assertEqual(self.data["quiet"]["attrs"], {"data-priority": "normal", "data-isolation": "unknown"})
 
     def test_an_own_profile_with_its_look_rings_in_its_colour_and_style_and_without_a_look_reads_normal(self):
         own, unknown, normal, bad = self.data["profiles"]
