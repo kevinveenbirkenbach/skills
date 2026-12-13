@@ -48,6 +48,8 @@ HOVERED = """(async () => {@HELPERS@@HOME@@LOOK@
   return {looks: @KEYS@.map(look)};
 })()"""
 FOCUSED = """(async () => {@HELPERS@@HOME@@LOOK@
+  window.focus();
+  await until(() => document.hasFocus(), 2000);
   tile(@KEYS@[1]).focus();
   await sleep(400);
   return {looks: @KEYS@.map(look)};

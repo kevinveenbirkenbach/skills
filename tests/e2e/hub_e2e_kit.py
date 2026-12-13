@@ -96,6 +96,23 @@ HELPERS = """
     }
     return null;
   };
+  const inboxTurn = (label) => document.querySelector(`#main .leaf-pager[data-pager="tasks/operator"] .leaf-pager-turn[aria-label="${label}"]:not(:disabled)`);
+  const inboxShown = async (find, ms) => {
+    const end = Date.now() + ms;
+    while (Date.now() < end) {
+      const row = find();
+      if (row && !row.hidden) {
+        return row;
+      }
+      const first = row && row.parentElement.querySelector(":scope > li:not([hidden])");
+      const turn = first && inboxTurn(Number(row.dataset.index) > Number(first.dataset.index) ? "Next page" : "Previous page");
+      if (turn) {
+        turn.click();
+      }
+      await sleep(200);
+    }
+    return null;
+  };
   const pagedAll = async (read) => {
     const found = new Map();
     const take = () => read().forEach((item) => found.set(JSON.stringify(item), item));
@@ -323,36 +340,6 @@ OVERLAP = """
     const framed = (node) => (getComputedStyle(node).display === "contents" ? framed(node.parentElement) : node);
     const outside = boxes.filter(({box}) => box.right > framed(root).getBoundingClientRect().right + 0.5).map(({node}) => called(node));
     return {found, outside};
-  };
-"""
-SPEAKING = """
-  const caption = () => {
-    const node = document.querySelector("details.radio-device-menu[open] .radio-caption");
-    return node && !node.hidden ? node : null;
-  };
-  const deviceOpen = async () => {
-    if (location.hash !== "#radio") {
-      location.hash = "#radio";
-    }
-    const menu = await until(() => document.querySelector("#page-tools details.radio-device-menu"), 8000);
-    if (menu && !menu.open) {
-      menu.querySelector(":scope > summary").click();
-      await sleep(150);
-    }
-    return menu;
-  };
-  const ring = (box) => getComputedStyle(box.querySelector(".speaker-face"), "::after").animationName;
-  const mouth = (art) => (art ? [art.classList.contains("speaking"), getComputedStyle(art.querySelector(".mouth")).animationName] : null);
-  const faces = () => ({
-    speaking: mouth(document.querySelector('details.radio-device-menu .radio-caption .avatar[data-face="s2"]')),
-    silent: mouth(document.querySelector('.avatar[data-face]:not([data-face="s2"]):has(.mouth)')),
-    keys: [...new Set(all(".avatar.speaking").map((art) => art.dataset.face))],
-  });
-  const cue = async (word) => {
-    await deviceOpen();
-    await fetch("/api/tts", {method: "POST", headers: {"X-Kvb-Orchestrator": "1", "Content-Type": "application/json"}, body: JSON.stringify({text: word, voice: ""}), cache: "no-store"});
-    const found = await until(caption, 25000);
-    return found ? {who: text(found.querySelector("strong")), line: text(found.querySelector(".caption-line")), chip: found.querySelector(".avatar").dataset.face, ring: ring(found), faces: faces()} : {error: "no caption", toasts: all("#toasts .toast").map(text)};
   };
 """
 FITS = "tall: document.documentElement.scrollHeight > window.innerHeight, wide: document.documentElement.scrollWidth > window.innerWidth + 1"

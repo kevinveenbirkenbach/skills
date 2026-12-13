@@ -15,7 +15,7 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 import hub_e2e_kit as base
 from hub_case import HubCase
 from hub_support import ASK, PAGE
-from kvb_orchestrator import batches, skill_scripts
+from kvb_orchestrator import asking, batches, skill_scripts
 
 OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "workbench-w1-shots")))
 WITHHELD = "content withheld"
@@ -89,10 +89,7 @@ OPERATOR = """(async () => {@HELPERS@@UNLABELLED@
 })()"""
 FEEDBACK = """(async () => {@HELPERS@@UNLABELLED@
   const mine = (words) => all("#main .inbox-list > li").find((li) => li.textContent.includes(words));
-  const onPage = (words) => untilPaged(() => {
-    const row = mine(words);
-    return row && !row.hidden ? row : null;
-  }, 10000);
+  const onPage = (words) => inboxShown(() => mine(words), 10000);
   const drawn = await until(() => all("#main .inbox-list > li").find((li) => li.textContent.includes("@TAG@ second") && li.querySelector(".diff-file tr.add")), 10000);
   const card = drawn ? await onPage("@TAG@ second") : null;
   if (!card) {
@@ -199,7 +196,7 @@ class TestWorkbenchOperatorTasks(HubCase):
                 self.assertFalse(result["isError"], result)
                 self.reviews[(tag, word)] = result["structuredContent"]["id"]
             for word in ("commit", "keyed"):
-                status, _, body = self.post_json("/api/asks", {**ASK, "command": f"git commit -m '{tag} {word}'", "session": "s2", "diff": diff_of(f"{tag}-{word}")}, self.local())
+                status, _, body = self.post_json("/api/asks", {**ASK, "command": f"git commit -m '{tag} {word}'", "session": "s2", "diff": diff_of(f"{tag}-{word}"), "timeout": asking.ASK_LIFETIME}, self.local())
                 self.assertEqual(status, 201, body)
             rows[f"operator/{tag}"] = {"title": f"make {tag} ship", "workdir": "/repo", "description": f"{tag} ship the build", "check": "manual", "status": "queued", "roles": {"Skills": "A"}}
         self.write_council({"rasci.json": rows})

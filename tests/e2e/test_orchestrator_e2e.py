@@ -30,6 +30,7 @@ from hub_e2e_views import (
     ACTIONS,
     CAMERA,
     INBOX_CHIP,
+    LANDS,
     PICK_3D,
     POPUP_ARTIFACT,
     POPUP_ORBIT,
@@ -289,7 +290,7 @@ class TestOrchestratorE2E(base.OrchestratorE2ECase):
         for probe, (width, _, screen, shot) in zip(data["results"], shots, strict=True):
             with self.subTest(width=width, screen=screen):
                 self.assertNotIn("error", probe)
-                self.assertEqual(probe["hash"], f"#{screen}")
+                self.assertEqual(probe["hash"], f"#{LANDS[screen]}")
                 self.assertEqual((probe["tabs"], probe["subs"]), (TABS, SUBS))
                 self.assertEqual(labelled(probe), {"unlabelled": [], "broken": []})
                 self.assertFalse(probe["wide"], "the page scrolls sideways")
