@@ -41,6 +41,7 @@ const sandbox = {
   article: {dataset: {card: ""}, querySelector: () => scroller, querySelectorAll: () => []},
   toFront: (id) => calls.push(`front ${id}`), toBack: (id) => calls.push(`back ${id}`), drawMatch: () => calls.push("draw"), openDraft: (card, path, line) => calls.push(`draft ${path}:${line}`), undoStep: () => calls.push("undo card"),
   acceptCard: (card) => calls.push(`accept ${card.id}`), laterCard: (card) => calls.push(`later ${card.id}`), opened: [],
+  focusGoSoon: (card, page) => sandbox.focusGo(card, page), handScrolled: () => null,
   markOpened: (key, path) => sandbox.opened.push(`${key} ${path}`), matchOpenKey: (card) => card.id, seenSync: () => null,
   seenPages: [], focusSeen: (card) => sandbox.seenPages.push(card.files[sandbox.matchView.focus.page].path), unseen: [], unseenOf: () => sandbox.unseen,
   rejectCard: (card, written) => calls.push(written === undefined ? `reject ${card.id}` : `reject ${card.id} ${JSON.stringify(written)}`),

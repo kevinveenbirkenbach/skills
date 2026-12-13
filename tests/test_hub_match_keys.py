@@ -28,7 +28,7 @@ const sandbox = {
     order: ["review:1", "review:2", "review:3"], ring: {ids: ["review:1", "review:2", "review:3"], idle: new Set()}, needSkipped: new Set(["review:3"]), flying: false, slot: "later", focus: null},
   front: null,
   undoStep: () => calls.push(["undo"]), acceptCard: (card) => calls.push(["accept", card.id]), rejectCard: (card) => calls.push(["reject", card.id]),
-  laterCard: (card) => calls.push(["later", card.id]), drawMatch: () => calls.push(["draw"]), toast: (title) => calls.push(["toast", title]), pauseDeck: () => calls.push(["pause"]),
+  laterCard: (card) => calls.push(["later", card.id]), drawMatch: () => calls.push(["draw"]), toast: (title) => calls.push(["toast", title]), pauseDeck: () => calls.push(["pause"]), handScrolled: () => null,
   MatchHold: require(process.argv[3]), notice: (spec) => calls.push(["notice", spec.title]),
 };
 vm.runInNewContext(process.argv[1], sandbox);
