@@ -9,7 +9,7 @@ import unittest
 from hub_support import HUB
 
 MATCH = HUB / "templates" / "page-match.js"
-NAMES = ("FOCUS_TOP", "HAND_SCROLL_MS", "cardKey", "focusedOn", "focusScroll", "followFile", "drawMatch", "streamSizes", "streamSized")
+NAMES = ("FOCUS_TOP", "HAND_SCROLL_MS", "cardKey", "focusedOn", "handScrolled", "focusScroll", "followFile", "drawMatch", "streamSizes", "streamSized")
 PROBE = r"""
 const vm = require("vm");
 const frames = [];
@@ -22,14 +22,14 @@ const body = {
   getBoundingClientRect: () => ({top: 0}),
   querySelector: (selector) => (selector === ".match-dots" ? {offsetHeight: 20} : heads.find((head) => selector.endsWith(`[data-page="${head.dataset.page}"]`)) || null),
   querySelectorAll: () => heads,
-  addEventListener: (type, listener) => body.listeners.push(listener),
+  addEventListener: (type, listener) => body.listeners.push([type, listener]),
 };
 [0, 100, 200, 2200].forEach((offset, page) => heads.push({dataset: {page: String(page)}, getBoundingClientRect: () => ({top: offset - body.scrollTop})}));
 const sandbox = {
   body, dom: {stack: {isConnected: true}},
   window: {requestAnimationFrame: (frame) => frames.push(frame)}, document: {visibilityState: "visible"}, performance,
   focusSeen: (card) => log.push(`seen ${card.id}`), handScrolled: () => null,
-  focusGo: (card, page) => { log.push(`go ${page}`); sandbox.matchView.focus.page = page; },
+  focusGo: (card, page, held) => { log.push(`go ${page}${held ? " held" : ""}`); sandbox.matchView.focus.page = page; },
   matchView: {focus: null, follow: "", dom: null, handAt: -Infinity},
 };
 vm.runInNewContext(process.argv[1], sandbox);
@@ -38,8 +38,9 @@ const run = (source) => vm.runInNewContext(source, sandbox);
 const flush = () => frames.splice(0).forEach((frame) => frame());
 const scroll = (to) => {
   body.scrollTop = to;
-  body.listeners.forEach((listener) => listener());
+  body.listeners.filter(([type]) => type === "scroll").forEach(([, listener]) => listener());
 };
+const wheel = (event) => body.listeners.filter(([type]) => type === "wheel").forEach(([, listener]) => listener(event));
 const focusOn = (page, kept = false, top = 0) => {
   body.listeners.length = 0;
   body.top = top;
@@ -98,6 +99,55 @@ Object.assign(sandbox, {before: stream(before), after: stream(after)});
 run("streamSized(streamSizes(before), after)");
 const tall = after.reduce((sum, node, page) => sum + (node.style.containIntrinsicSize ? Number(/(\d+)px/.exec(node.style.containIntrinsicSize)[1]) : page < 2 ? 600 : 300), 0);
 out.redraw = [after.map((node) => node.style.containIntrinsicSize || ""), Math.min(6368, tall - 700)];
+
+const fromTop = (ctrlKey) => {
+  body.dataset = {};
+  focusOn(0);
+  flush();
+  log.length = 0;
+  sandbox.matchView.handAt = -Infinity;
+  wheel({ctrlKey});
+  scroll(150);
+  return log.splice(0);
+};
+out.zoom = {ctrl: fromTop(true), plain: fromTop(false)};
+focusOn(0);
+flush();
+log.length = 0;
+Object.assign(sandbox.matchView, {handAt: performance.now(), focusDraw: 7});
+sandbox.matchView.focus.page = 1;
+scroll(40);
+out.waiting = [log.splice(0), sandbox.matchView.focus.page];
+sandbox.matchView.focusDraw = 0;
+
+Object.assign(sandbox, {
+  RELEASE: "release", DAY: 86400, HIDDEN_CARDS: "hidden", state: {now: 0}, githubView: {data: null}, MatchClock: {due: () => false}, matchRefresh: () => 0, fetchMatch: () => null,
+  matchOrder: (cards) => cards, githubCards: () => [], matchHidden: () => new Set(), veilsShown: () => false, veiledKeys: () => new Set(), showSplit: (cards) => ({open: cards, hidden: 0, filtered: 0}),
+  dealt: (split) => split.open, showCounts: () => ({}), waitsHidden: () => 0, releasedRows: () => [], NeedsYou: {front: (order) => order}, deckOrder: (order) => order, ReleaseStates: {cardShows: () => false},
+  needsAction: () => true, liveJob: () => null, deckSlot: () => null, paintLiveLog: () => null, matchAnswers: () => null, peeksShown: () => false, matchWide: () => false, IdleDeck: {runs: () => false, acceptGlyphs: () => ""},
+  Answers: {pair: () => null}, lapsedCard: () => false, revealed: (words) => words, pickOnly: () => false, matchAct: () => ({dataset: {}}), syncAccept: () => null, deckStrip: () => null,
+  fadeCard: (node) => node, tintCard: (node) => node, veilButton: () => null, draggable: () => null, focusSwipes: () => null, focusBar: () => null, layersOf: () => [], stripSpots: () => null, glideStrip: () => null,
+  h: () => null, keepDrafts: (root, then) => then(), keepTyping: (root, swap) => swap(), fadeSwap: (box, nodes, around) => around(box, () => null),
+});
+const front = {id: "review:7", hash: "h7", kind: "commit", files: [{path: "a"}, {path: "b"}, {path: "c"}], blocked: "", blocked_kind: ""};
+const turned = (held) => {
+  log.length = 0;
+  body.listeners.length = 0;
+  body.top = 0;
+  const left = {scrollTop: 700};
+  const before = {dataset: {card: front.id, page: "0"}, classList: {contains: () => false}, querySelector: () => left, querySelectorAll: () => pages([5700, 11300, 300])};
+  const fresh = pages([0, 0, 0]);
+  const shown = {dataset: {page: "1"}, isConnected: true, append: () => null, querySelector: (selector) => (selector === ".match-body" ? body : null), querySelectorAll: () => fresh};
+  const deck = {stack: {isConnected: true, dataset: {}, querySelector: () => before}, count: {}, answer: {}, eye: {paint: () => null}, tally: {}, peeks: {setAttribute: () => null}, decisions: {}};
+  Object.assign(sandbox.matchView, {dom: deck, cards: [front], loading: true, decisions: new Map(), order: [front.id], needSkipped: new Set(), openBefore: 0, flipped: "", sig: "", hiddenOnly: false,
+    revealed: false, lingers: 0, release: null, front, slot: "later", follow: "", focus: {key: "review:7@h7", page: 1, steps: [], dom: deck}});
+  Object.assign(sandbox, {matchCard: () => shown, held});
+  run("drawMatch(true, false, held)");
+  const swapped = body.scrollTop;
+  flush();
+  return [swapped, body.scrollTop, fresh.map((node) => node.style.containIntrinsicSize || "")];
+};
+out.turn = {held: turned(true), keyed: turned(false)};
 console.log(JSON.stringify(out));
 """
 
@@ -138,12 +188,37 @@ class TestFocusScroll(unittest.TestCase):
         found = probed("    window.requestAnimationFrame(() => {\n      if (!body.isConnected", "    focusSeen(card);\n    window.requestAnimationFrame(() => {\n      if (!body.isConnected")
         self.assertEqual(found["queued"], ["seen review:7"])
 
-    def test_the_summary_after_a_long_last_file_stays_while_a_scroll_by_hand_goes_to_the_file_it_reaches(self):
-        self.assertEqual((self.data["own"], self.data["hand"]), ([], ["go 1"]))
+    def test_the_summary_after_a_long_last_file_stays_while_a_scroll_by_hand_goes_to_the_file_it_reaches_where_it_stands(self):
+        self.assertEqual((self.data["own"], self.data["hand"]), ([], ["go 1 held"]))
 
     def test_negative_control_the_frames_own_scroll_bounces_the_summary_back_to_the_last_file(self):
         found = probed("Math.abs(body.scrollTop - placed) < 1 || ", "")
-        self.assertEqual(found["own"], ["go 2"])
+        self.assertEqual(found["own"], ["go 2 held"])
+
+    def test_negative_control_a_scroll_by_hand_turned_as_a_key_turn_jumps_to_the_head_of_the_file_it_reaches(self):
+        found = probed("focusGo(card, page, true);", "focusGo(card, page);")
+        self.assertEqual(found["hand"], ["go 1"])
+
+    def test_a_redraw_the_hand_turned_keeps_the_place_and_every_file_height_while_a_key_turn_scrolls_to_the_page_head(self):
+        self.assertEqual(self.data["turn"], {"held": [700, 700, ["auto 5700px", "auto 11300px", "auto 300px"]], "keyed": [0, 80, ["", "", ""]]})
+
+    def test_negative_control_a_redraw_blind_to_the_hand_turn_jumps_to_the_page_head_of_placeholders(self):
+        found = probed('(Boolean(held) || (before.dataset.page || "") === (shown.dataset.page || ""))', '(before.dataset.page || "") === (shown.dataset.page || "")')
+        self.assertEqual(found["turn"]["held"], [0, 80, ["", "", ""]])
+
+    def test_a_ctrl_wheel_zoom_is_no_scroll_by_hand_so_it_turns_no_page_while_a_plain_wheel_does(self):
+        self.assertEqual(self.data["zoom"], {"ctrl": [], "plain": ["go 1 held"]})
+
+    def test_negative_control_a_zoom_counted_as_a_scroll_by_hand_turns_the_page(self):
+        found = probed("    if (!(event && event.ctrlKey)) {\n      matchView.handAt = performance.now();\n    }\n", "    matchView.handAt = performance.now();\n")
+        self.assertEqual(found["zoom"]["ctrl"], ["go 1 held"])
+
+    def test_a_scroll_by_hand_leaves_a_key_turn_waiting_for_its_draw_alone(self):
+        self.assertEqual(self.data["waiting"], [[], 1])
+
+    def test_negative_control_a_scroll_by_hand_turns_the_page_of_a_pending_d_back(self):
+        found = probed("if (matchView.focusDraw || Math.abs(", "if (Math.abs(")
+        self.assertEqual(found["waiting"], [["go 0 held"], 0])
 
     def test_a_hidden_tab_scrolls_the_page_but_counts_nothing_and_a_redraw_before_the_frame_does_neither(self):
         self.assertEqual((self.data["hidden"], self.data["redrawn"]), ([80], [[], 0]))

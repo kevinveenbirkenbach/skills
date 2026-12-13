@@ -1672,62 +1672,30 @@
   /**
    * @param {object} card the focused card.
    * @param {number} page the page to show, a file or the summary after the last one.
-   * The stream redraws and scrolls that file's head to the top; the file counts as opened only once that draw has put
-   * it on screen (focusSeen()) or a verdict judged it there (judgeFile()). Leaving the page drops the summary's first
-   * Tab (summaryStep()).
+   * @param {boolean} [held] whether the operator's own scroll reached the page (focusScroll()): the stream redraws
+   * where it stands; else it scrolls that file's head to the top.
+   * The file counts as opened only once that draw has put it on screen (focusSeen()) or a verdict judged it there
+   * (judgeFile()). Leaving the page drops the summary's first Tab (summaryStep()).
    */
-  function focusGo(card, page) {
+  function focusGo(card, page, held = false) {
     matchView.focus.page = page;
     matchView.focus.released = null;
-    drawMatch(true);
+    drawMatch(true, false, held);
   }
 
   const HAND_SCROLL_MS = 1000;
-  const FOCUS_SETTLE_MS = 120;
-  const HELD_SETTLE_MS = 1000;
 
   /**
+   * @param {Event} [event] the wheel, touch or pointer event on the stream; none for ↑ or ↓.
    * Stamps a scroll the operator started (wheel, touch, a pointer on the stream, ↑ or ↓): only a scroll within
-   * HAND_SCROLL_MS of one turns the page (focusScroll()). A scroll the page made itself while a held D outran the
-   * redraw turned the page to the summary after a few files, and the rest of the held D stopped there.
+   * HAND_SCROLL_MS of one turns the page (focusScroll()). A Ctrl+wheel zooms and stamps nothing. A scroll the page made
+   * itself while a held D outran the redraw turned the page to the summary after a few files, and the rest of the held
+   * D stopped there.
    */
-  function handScrolled() {
-    matchView.handAt = performance.now();
-  }
-
-  /**
-   * @param {object} card the focused card.
-   * @param {number} page the page to turn to.
-   * Like focusGo(), but the stream redraws only once no turn followed for FOCUS_SETTLE_MS, and while the key repeats
-   * only at its release (keysWatched()) or after HELD_SETTLE_MS; meanwhile the seen dots fill (seenSync()).
-   */
-  function focusGoSoon(card, page) {
-    keysWatched();
-    matchView.focus.page = page;
-    window.clearTimeout(matchView.focusDraw);
-    matchView.focusDraw = window.setTimeout(focusDrawNow, matchView.keyRepeats ? HELD_SETTLE_MS : FOCUS_SETTLE_MS);
-  }
-
-  function focusDrawNow() {
-    window.clearTimeout(matchView.focusDraw);
-    matchView.focusDraw = 0;
-    drawMatch(true);
-  }
-
-  function keysWatched() {
-    if (matchView.keysWatched) {
-      return;
+  function handScrolled(event) {
+    if (!(event && event.ctrlKey)) {
+      matchView.handAt = performance.now();
     }
-    matchView.keysWatched = true;
-    window.addEventListener("keydown", (event) => {
-      matchView.keyRepeats = event.repeat;
-    }, true);
-    window.addEventListener("keyup", () => {
-      matchView.keyRepeats = false;
-      if (matchView.focusDraw) {
-        focusDrawNow();
-      }
-    }, true);
   }
 
   const focusHere = () => Boolean(matchView.focus) && matchView.focus.dom === matchView.dom && matchShown();
@@ -2091,8 +2059,9 @@
    * @param {boolean} kept whether body took the scroll position of the same card on the same page before the redraw.
    * In the next frame scrolls the head of the page's file, or the summary, as far up as the stream goes unless kept and,
    * while the page is visible, counts that file seen (focusSeen()); a frame that never comes, or comes after a redraw,
-   * counts nothing. Scrolling the stream by hand on to another file's head goes to that file's page (focusGo()); the
-   * scroll the frame made itself, clamped at the end of the stream, goes to none.
+   * counts nothing. Scrolling the stream by hand on to another file's head goes to that file's page where the stream
+   * stands (focusGo() held), unless a key's page turn still waits for its draw (focusGoSoon()); the scroll the frame
+   * made itself, clamped at the end of the stream, goes to none.
    */
   function focusScroll(card, body, kept) {
     const target = kept ? null : body.querySelector(`.match-focus-stream > [data-page="${matchView.focus.page}"]`);
@@ -2113,14 +2082,14 @@
         ["wheel", "touchmove", "pointerdown"].forEach((type) => body.addEventListener(type, handScrolled, {passive: true}));
       }
       body.addEventListener("scroll", () => {
-        if (Math.abs(body.scrollTop - placed) < 1 || performance.now() - matchView.handAt > HAND_SCROLL_MS) {
+        if (matchView.focusDraw || Math.abs(body.scrollTop - placed) < 1 || performance.now() - matchView.handAt > HAND_SCROLL_MS) {
           return;
         }
         const top = body.getBoundingClientRect().top + dots.offsetHeight + FOCUS_TOP;
         const heads = [...body.querySelectorAll(".match-focus-stream > [data-page]")].filter((node) => node.getBoundingClientRect().top <= top);
         const page = heads.length ? Number(heads.at(-1).dataset.page) : 0;
         if (matchView.focus && page !== matchView.focus.page) {
-          focusGo(card, page);
+          focusGo(card, page, true);
         }
       }, {passive: true});
     });
@@ -3181,8 +3150,10 @@
    * @param {boolean} [force] redraw even when nothing the deck shows changed.
    * @param {boolean} [instant] swap the deck in this frame: no vanish of the old front card and no fade (250: a filter
    * change redraws every widget at once).
+   * @param {boolean} [held] whether the operator's own scroll turned the focused card to its page (focusGo()): its
+   * stream keeps where it stands, as on a redraw of the same page.
    */
-  function drawMatch(force, instant) {
+  function drawMatch(force, instant, held) {
     const dom = matchView.dom;
     if (!dom || !dom.stack.isConnected) {
       matchView.follow = "";
@@ -3321,7 +3292,7 @@
       shown.dataset.live = "true";
       shown.querySelector(".match-body").addEventListener("click", (event) => flipLive(front, event));
     }
-    const same = Boolean(before) && before.dataset.card === front.id && (before.dataset.page || "") === (shown.dataset.page || "") && before.classList.contains("match-live") === flipped;
+    const same = Boolean(before) && before.dataset.card === front.id && (Boolean(held) || (before.dataset.page || "") === (shown.dataset.page || "")) && before.classList.contains("match-live") === flipped;
     const scrolled = same ? before.querySelector(".match-body").scrollTop : 0;
     const sizes = same && focused ? streamSizes(before) : null;
     shown.dataset.fresh = String(!before || (before.dataset.card !== front.id && before.dataset.fly !== "shuffle"));

@@ -53,6 +53,29 @@ PROBE = """(async () => {@HELPERS@
   await until(() => stack().dataset.focus === "false", 3000);
   return found;
 })()"""
+CROSS = """(async () => {@HELPERS@
+  const card = () => document.querySelector("#main .match-deck .match-card.front");
+@WALK@
+  const body = () => card().querySelector(".match-focus-body");
+  const look = () => ({page: card().dataset.page, head: Math.round(card().querySelector('.match-focus-stream > [data-page="1"]').getBoundingClientRect().top - body().getBoundingClientRect().top), view: body().clientHeight});
+  if (!(await until(() => card() && card().dataset.card === "@CARD@", 8000))) {
+    return {error: text(document.getElementById("main")).slice(0, 300)};
+  }
+  if (!(await turnTo("e", 0)) || !(await turnTo("s", 1))) {
+    return {error: `no file mode: ${JSON.stringify(card() && card().dataset)}`};
+  }
+  await sleep(400);
+  const found = {placed: look()};
+  deckKey("ArrowUp");
+  await sleep(1200);
+  found.up = look();
+  const drawn = body();
+  drawn.dispatchEvent(new WheelEvent("wheel", {deltaY: 100, bubbles: true, cancelable: true}));
+  drawn.scrollTop += found.up.head - found.placed.head + 200;
+  await sleep(1200);
+  found.down = look();
+  return found;
+})()"""
 
 
 def patch(lines: int) -> str:
@@ -120,6 +143,20 @@ class TestMatchScrollStays(HubCase):
         self.assertEqual(found["wheeled"]["page"], "1", found)
         self.assertEqual(found["after"]["page"], "1", found)
         self.assertLessEqual(abs(found["after"]["top"] - found["wheeled"]["top"]), 2, found)
+
+    def test_chromium_up_after_s_and_a_wheel_across_a_file_head_turn_the_page_where_the_stream_stands(self):
+        flow = CROSS.replace("@HELPERS@", base.HELPERS).replace("@WALK@", deck_kit.WALK).replace("@CARD@", self.front)
+        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?cross#tasks/match", "wait": 1500, "probe": flow, "shot": str(OUT / "chromium-cross.png"),
+                "media": [{"name": "prefers-reduced-motion", "value": "reduce"}]}
+        data = self.drive([step], None)
+        (OUT / "chromium-cross.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
+        self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
+        found = data["results"][0]
+        self.assertNotIn("error", found, found)
+        self.assertEqual((found["placed"]["page"], found["up"]["page"], found["down"]["page"]), ("1", "0", "1"), found)
+        self.assertGreater(found["up"]["head"], found["placed"]["head"], found)
+        self.assertLess(found["up"]["head"], found["up"]["view"], found)
+        self.assertLess(found["down"]["head"], found["placed"]["head"] - 100, found)
 
 
 if __name__ == "__main__":
