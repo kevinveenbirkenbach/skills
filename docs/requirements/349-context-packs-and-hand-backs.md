@@ -9,7 +9,8 @@ fifteen lines instead of a transcript.
 
 ## Decisions (operator-confirmed 2026-12-13; do not re-litigate)
 
-1. **One builder** (pick 0cb1168e): `brief.py` of kvb-org-swarm builds the
+1. **One builder** (pick 0cb1168e): `brief.py` of kvb-org-parallel (kvb-org-swarm
+   is its alias; plan pick dbe62393 D6) builds the
    brief from the register task (objective, key results, branch, base), the
    `route.py resolve` lines (class, model, effort, where), the files and
    claims, the caps and the curated memory rules. Rejected: prose briefs with
@@ -19,12 +20,15 @@ fifteen lines instead of a transcript.
 2. **Curated memory by tag**: a memory file declares `applies:` tags
    (repository, area, path glob); the builder takes only rules whose tags
    match the task's repository or files, at most 40 lines in total, most
-   specific first. An untagged file is never taken.
+   specific first. An untagged file is never taken. Tags grow over time:
+   `brief.py --report` lists untagged files and kvb-dream tags them; there is
+   no one-off pass over all memory files (plan pick dbe62393 D7).
 3. **Prompt only, never git**: the brief is the cloud session's prompt or the
    Agent tool's prompt; it is never committed. leaks.py scans it before any
    start, and a brief over 6 KB is refused.
 4. **Hand-back in the last commit body**: Verdict, the score block, Evidence
-   (proven, derived), Residuals, CI runs and Commands. `handback.py` reads it
+   (proven, derived), Residuals, CI runs and Commands. `handback.py` of
+   kvb-org-parallel reads it
    from the lane branch's last commit and prints at most 15 lines; the card
    step refuses a lane branch without it.
 5. **One format for local and cloud**: a local subagent gets the same brief;

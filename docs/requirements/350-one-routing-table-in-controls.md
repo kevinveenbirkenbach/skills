@@ -14,15 +14,18 @@ every cell holds its value.
    of `models.json` become one list of work classes: the names both use
    (lookup, mechanical-edit, judgement) become one row each, review-small and
    review-full become the two tiers of review-lens, and score-fill, language
-   and speech show as hub-internal, always local. Rejected: two pages with
+   and speech show as hub-internal, always local. The secret rules of 341
+   decision 4 move with Rules › Routing into this page. Rejected: two pages with
    place columns (the name overlap stays); a repositories × classes grid
    (hard to edit); a read-only file view.
 2. **Columns**: tier with the resolved model per harness, effort, agent place
    (auto, local, cloud), job place (auto, queue, vm, ci) and evidence (ok
    share, minutes, tokens from evidence.py).
 3. **Levels**: matrix, general, repository, agent, package; the repository
-   level is new. A repository row shows its visibility read from GitHub, the
-   Claude GitHub App and ruleset state, its default place and its start mode.
+   level is new. A repository row shows its visibility, the Claude GitHub App
+   and ruleset state, its default place and its start mode; the hub fetches
+   those facts from GitHub and caches them in the routing setting, so
+   `route.py` stays offline (plan pick dbe62393 D8).
    Every effective cell shows the level it comes from and, when locked, the
    rule that locks it (secret rule, missing ruleset, private repository).
 4. **auto matches needs to abilities**: a class declares what it needs

@@ -37,8 +37,10 @@ and CPU serve only the work that must stay local.
    decision 4 free.
 4. **Limits gate** (picks 95c46b9c and f25dd0bb): before every start the hub
    checks the usage gate (no new lane while the plan's 5-hour window is at or
-   above 80 % or the weekly pace runs out before its reset; data from
-   accounts.py) and the CI cap (at most 8 jobs per lane, 16 of the 20 shared
+   above 80 % or the weekly pace runs out before its reset; data: the
+   `rate_limits` (five_hour, seven_day) the hub captures from Claude Code's
+   status line JSON, plan pick dbe62393 D3; without data the gate refuses with
+   "no data") and the CI cap (at most 8 jobs per lane, 16 of the 20 shared
    runners in total). A fuse of parallel cloud sessions guards against a
    runaway loop; the operator sets it in Controls › Routing, 0 means no fuse,
    and 0 is the default. A refusal names the limit and the retry time;
@@ -53,7 +55,7 @@ and CPU serve only the work that must stay local.
    pre-tests, commits, and runs e2e in the background while it goes on. What
    does not fit goes to the repository's CI wrapper on the lane's own branch.
 6. **Core waits for the smoke** (pick d01afb99): no cloud lane on
-   Infinito.Nexus core before the card of core requirement 074 decision 1 is
+   Infinito.Nexus core before the card of core requirement 146 decision 1 is
    answered.
 7. **Results unchanged** (340 decisions 4, 9, 10): a lane's result is a
    proposal on `cloud/<topic>`; the review stamp, MEDUSA and the leak check
@@ -112,12 +114,13 @@ flowchart TD
 - [ ] Each guard refuses with its own message: private repository without
       opt-in, missing ruleset, missing App, leak finding, secret-rule file,
       branch outside `cloud/<topic>`, a branch two lanes share, a core lane
-      before the 074 card.
+      before the 146 card.
 
 ### Limits
 
 - [ ] A start is refused while the 5-hour window is at or above the
-      threshold, naming the reset time.
+      threshold, naming the reset time, and with "no data" while the hub
+      holds no captured rate limits.
 - [ ] A start is refused when it would exceed the lane's or the total CI
       cap.
 - [ ] With a fuse above 0, a start is refused while that many cloud sessions
