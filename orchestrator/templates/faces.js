@@ -1,14 +1,13 @@
 const Faces = (() => {
   "use strict";
   const SIZE = 40;
-  const VIEW = "1 1 38 38";
+  const VIEW = "4 4 32 32";
   const INK = "#282b2b";
   const PAPER = "#f6ecda";
   const LIFT = 0.9;
   const DEPTH = 0.26;
   const round = (value) => Math.round(value * 100) / 100;
   const same = (value) => value;
-  const tone = (hex, share) => `#${[1, 3, 5].map((at) => Math.round(parseInt(hex.slice(at, at + 2), 16) * (1 - share) + parseInt(INK.slice(at, at + 2), 16) * share).toString(16).padStart(2, "0")).join("")}`;
   const polar = (cx, cy, rx, ry, angle, scale) => `${round(cx + rx * scale * Math.cos(angle * Math.PI / 180))} ${round(cy + ry * scale * Math.sin(angle * Math.PI / 180))}`;
   const arc = (cx, cy, rx, ry, from, to, steps) => {
     const step = (to - from) / steps;
@@ -65,7 +64,6 @@ const Faces = (() => {
     ["ellipse", {cx: 20, cy: 21, rx: 17.4, ry: 13}],
   ];
   const COLOURS = ["#efdcbc", "#e8a97c", "#c47e5e", "#9c6b4e", "#e9bc5f", "#94c2b4", "#b9a1c6"];
-  const BACKS = COLOURS.map((colour) => tone(colour, 0.3));
   const EYES = [
     [...both(oval(14, 21.4, 2.5, 2.5, INK)), ...glints(-0.8, -0.9, 0.8)],
     [...both(oval(14, 21.4, 1.8, 3, INK)), ...glints(-0.5, -1.3, 0.6)],
@@ -137,7 +135,7 @@ const Faces = (() => {
     const [tag, plate] = SHAPES[pick.shape];
     const [mouth, lips] = MOUTHS[pick.mouth];
     const parts = [
-      ["ellipse", {cx: SIZE / 2, cy: SIZE / 2, rx: SIZE / 2, ry: SIZE / 2, fill: BACKS[pick.colour]}],
+      ["ellipse", {cx: SIZE / 2, cy: SIZE / 2, rx: SIZE / 2, ry: SIZE / 2, fill: COLOURS[pick.colour]}],
       ...raised([tag, {...plate, fill: COLOURS[pick.colour]}]),
       ...HAIR[pick.hair],
       ...EYES[pick.eyes],

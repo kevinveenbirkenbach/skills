@@ -68,6 +68,9 @@ const shown = (root) => ({
 });
 const avatars = (root) => walk(root, []).filter((item) => item.attrs && item.attrs.class === "agent-avatar").map((box) => {
   const [face, slot] = box.children;
+  if (slot.attrs.class === "rank-stroke") {
+    return {parts: [face.className || face.attrs.class, slot.attrs.class], place: box.attrs["data-rank-place"], tip: face.attrs["data-tip"] ?? null, colour: slot.children[0].attrs.fill};
+  }
   return {parts: [face.className || face.attrs.class, slot.attrs.class], count: box.children.length, place: box.attrs["data-rank-place"], agent: slot.attrs["data-agent"], role: slot.attrs.role ?? null, hidden: slot.attrs["aria-hidden"] ?? null, tip: slot.attrs["data-tip"] ?? null, label: slot.attrs["aria-label"] ?? null, svg: slot.children.map((art) => art.markup)};
 });
 const each = (pick) => Object.fromEntries(Object.entries(sandbox.views).map(([name, root]) => [name, pick(root)]));
@@ -78,20 +81,21 @@ import(pathToFileURL(library).href).then((lib) => {
 state.agent_modes = {agents: [{agent: "Stage", session: "s2", mode: "guarded", probe: "blocked", tone: "green", isolation: "sandbox"}], worst: "green"};
 queueTab.at = Infinity;
 queueTab.priority = [{agent: "Stage", mode: "flexible"}, {agent: "Docs", mode: "absolute"}];
-globalThis.pending = {big: ringedFace("Stage", true), small: agentLink("Stage")};
+globalThis.pending = {big: ringedFace("Stage", true), small: ringedFace("Stage", false, {px: AvatarBadge.SIZES.small - 1})};
 rankDrain(RankLib);
-globalThis.views = {list: agentLink("Stage"), card: agentFace("Stage"), hierarchy: holderLine({office: "line", session: "s2", agent: "Stage", now: "Stage", beat: null, work: "-"}), absolute: agentLink("Docs"), human: agentLink("Operator"), detail: ringedFace("Stage", true, {badge: AvatarBadge.CONTEXTS.detail}), quiet: ringedFace("Stage", false, {named: false}), nobody: agentLink("-")};
+globalThis.views = {list: agentLink("Stage"), card: agentFace("Stage"), hierarchy: holderLine({office: "line", session: "s2", agent: "Stage", now: "Stage", beat: null, work: "-"}), absolute: agentLink("Docs"), human: agentLink("Operator"), detail: ringedFace("Stage", true, {badge: AvatarBadge.CONTEXTS.detail}), quiet: ringedFace("Stage", false, {named: false, px: AvatarBadge.SIZES.small - 1}), nobody: agentLink("-")};
 state.people = {sx: {now: "Xnow", name: "Xnow", names: ["Old", "Xnow"]}, sy: {now: "Old", name: "Old", names: ["Old"]}};
 state.agent_order = ${JSON.stringify(RENAMED)};
-globalThis.renamed = {x: ringedFace("sx", false), y: ringedFace("sy", false)};`, sandbox);
+globalThis.renamed = {x: ringedFace("sx", false, {px: AvatarBadge.SIZES.small - 1}), y: ringedFace("sy", false, {px: AvatarBadge.SIZES.small - 1})};`, sandbox);
   const model = (agent, shape, order) => {
     const input = {claims: CLAIMS, order, agent, parent: ""};
     return {title: Rank.of(lib, input, order.length).title, svg: Rank.quiet(Rank.badge(lib, Rank.place(input), shape, order.length)).svg};
   };
-  const expected = {Stage: model("Stage", "", ORDER), Docs: model("Docs", "", ORDER), Operator: model(Rank.OPERATOR, "", ORDER), shield: model("Stage", Rank.SHAPES.detail, ORDER), Xnow: model("Xnow", "", RENAMED), Old: model("Old", "", RENAMED)};
+  const expected = {Stage: model("Stage", "", ORDER), Docs: model("Docs", "", ORDER), Operator: model(Rank.OPERATOR, "", ORDER), Xnow: model("Xnow", "", RENAMED), Old: model("Old", "", RENAMED)};
   const renamed = {x: rings(sandbox.renamed.x), y: rings(sandbox.renamed.y)};
   const pending = {big: avatars(sandbox.pending.big), small: rings(sandbox.pending.small)};
-  console.log(JSON.stringify({rings: each(rings), modes: each(shown), avatars: each(avatars), pending, renamed, expected}));
+  const colours = {Stage: Rank.place({claims: CLAIMS, order: ORDER, agent: "Stage", parent: ""}).colour};
+  console.log(JSON.stringify({rings: each(rings), modes: each(shown), avatars: each(avatars), pending, renamed, expected, colours}));
 });
 """
 FLEXIBLE = [{"priority": "flexible", "isolation": "sandbox", "belt": None, "face": ["Stage"]}]
@@ -177,14 +181,13 @@ class TestAvatarPriorityRings(unittest.TestCase):
         self.assertEqual([(ring["priority"], ring["isolation"]) for ring in self.data["rings"]["human"]], [("absolute", "unknown")])
 
     def test_the_isolation_ring_carries_its_words_in_the_tooltip_and_no_shield_badge_sits_beside_it(self):
-        ranked = self.data["expected"]["Stage"]["title"]
         for view in ("list", "card", "hierarchy"):
             with self.subTest(view=view):
-                self.assertEqual(self.data["modes"][view], {"modes": [["sandbox", f"{ranked} · {TIP}"]], "badges": 0})
+                self.assertEqual(self.data["modes"][view], {"modes": [["sandbox", TIP]], "badges": 0})
 
     def test_negative_control_a_tooltip_without_the_probe_result_is_caught(self):
         data = run_mutated('probe: mode ? mode.probe : "",', 'probe: "",')
-        self.assertEqual(data["modes"]["list"]["modes"], [["sandbox", f"{self.data['expected']['Stage']['title']} · {TIP.replace(', probe blocked', '')}"]])
+        self.assertEqual(data["modes"]["list"]["modes"], [["sandbox", TIP.replace(", probe blocked", "")]])
 
     def test_negative_control_a_bypassed_helper_leaves_every_avatar_bare(self):
         data = run_mutated("    return AvatarRings.wrap(plain, principalRings(who), look.named !== false);\n", "    return plain;\n")
@@ -193,7 +196,7 @@ class TestAvatarPriorityRings(unittest.TestCase):
                 self.assertEqual(data["rings"][view], [])
 
     def test_negative_control_a_shield_badge_beside_a_ringed_face_is_caught(self):
-        data = run_mutated('ringedFace(name, big), h("span", {class: cls || "agent-name"}', 'ringedFace(name, big), h("span", {class: "mode-badge"}), h("span", {class: cls || "agent-name"}')
+        data = run_mutated('ringedFace(name, big, look), h("span", {class: cls || "agent-name"}', 'ringedFace(name, big), h("span", {class: "mode-badge"}), h("span", {class: cls || "agent-name"}')
         self.assertEqual(data["modes"]["list"]["badges"], 1)
 
 
@@ -206,41 +209,43 @@ class TestAvatarComponent(unittest.TestCase):
     def title(self, agent: str) -> str:
         return self.data["expected"][agent]["title"]
 
-    def drawn(self, place: str, svg: str) -> list[dict]:
-        title = self.title("Stage")
-        return [{"parts": ["avatar-rings", "rank-badge-slot"], "count": 2, "place": place, "agent": "Stage", "role": "img", "hidden": None, "tip": title, "label": title, "svg": [svg]}]
+    def drawn(self, place: str, svg: str, agent: str = "Stage") -> list[dict]:
+        title = self.title(agent)
+        return [{"parts": ["avatar-rings", "rank-badge-slot"], "count": 2, "place": place, "agent": agent, "role": "img", "hidden": None, "tip": title, "label": title, "svg": [svg]}]
 
-    def test_a_small_face_wears_no_badge_and_its_tooltip_names_its_rank_ahead_of_its_rings(self):
+    def test_a_face_of_the_default_size_wears_the_plate_naming_its_rank_and_keeps_its_rings_words(self):
         for view, agent in (("list", "Stage"), ("card", "Stage"), ("hierarchy", "Stage"), ("absolute", "Docs"), ("human", "Operator")):
             with self.subTest(view=view):
                 [ring] = self.data["rings"][view]
-                self.assertEqual(self.data["avatars"][view], [])
-                self.assertTrue(ring["tip"].startswith(f"{self.title(agent)} · Priority: "), ring)
-                self.assertEqual((ring["label"], ring["role"]), (ring["tip"], "img"))
+                self.assertEqual(self.data["avatars"][view], self.drawn("plate", self.data["expected"][agent]["svg"], agent))
+                self.assertTrue(ring["tip"].startswith("Priority: "), ring)
         self.assertEqual((self.data["avatars"]["nobody"], self.data["rings"]["nobody"]), ([], []))
 
-    def test_negative_control_a_small_face_left_untipped_shows_its_rings_only(self):
-        data = run_mutated("      return rankTip(box, who, look.parent);\n", "      return box;\n")
-        self.assertEqual(data["rings"]["list"][0]["tip"], TIP)
+    def test_a_face_below_the_small_size_wears_the_stroke_in_its_rank_colour_and_its_tooltip_names_its_rank_ahead_of_its_rings(self):
+        [stroke] = self.data["avatars"]["quiet"]
+        self.assertEqual((stroke["place"], stroke["parts"], stroke["colour"]), ("stroke", ["avatar-rings", "rank-stroke"], self.data["colours"]["Stage"]))
+        self.assertEqual(stroke["tip"], self.title("Stage"))
 
-    def test_the_agent_detail_wears_the_shield(self):
-        self.assertEqual(self.data["avatars"]["detail"], self.drawn("shield", self.data["expected"]["shield"]["svg"]))
-        self.assertNotEqual(self.data["expected"]["shield"]["svg"], self.data["expected"]["Stage"]["svg"])
+    def test_negative_control_a_stroked_face_left_untipped_shows_its_rings_only(self):
+        data = run_mutated("rankTip(box, who, look.parent), rankStroke", "box, rankStroke")
+        self.assertEqual(data["avatars"]["quiet"][0]["tip"], None)
+
+    def test_the_agent_detail_wears_the_plate(self):
+        self.assertEqual(self.data["avatars"]["detail"], self.drawn("plate", self.data["expected"]["Stage"]["svg"]))
 
     def test_negative_control_a_view_bypassing_the_component_shows_no_rank(self):
-        listed = run_mutated('ringedFace(name, big), h("span", {class: cls || "agent-name"}', 'face(name, big), h("span", {class: cls || "agent-name"}')
+        listed = run_mutated('ringedFace(name, big, look), h("span", {class: cls || "agent-name"}', 'face(name, big), h("span", {class: cls || "agent-name"}')
         self.assertEqual(listed["rings"]["list"], [])
         self.assertEqual(listed["rings"]["card"], self.data["rings"]["card"])
         held = run_mutated("ringedFace(who, false), who)", "face(who, false), who)")
         self.assertEqual(held["rings"]["hierarchy"], [])
 
-    def test_a_holder_that_names_a_small_face_gets_its_rank_as_the_quiet_tooltip_only(self):
+    def test_a_holder_that_names_a_stroked_face_gets_its_rank_as_the_quiet_tooltip_only(self):
         [quiet] = self.data["rings"]["quiet"]
         self.assertEqual((quiet["tip"], quiet["label"], quiet["role"]), (self.title("Stage"), None, None))
-        self.assertEqual(self.data["avatars"]["quiet"], [])
 
     def test_a_face_built_while_the_library_loads_gets_its_rank_when_it_arrives_outside_the_document_too(self):
-        self.assertEqual(self.data["pending"]["big"], self.drawn("overlay", self.data["expected"]["Stage"]["svg"]))
+        self.assertEqual(self.data["pending"]["big"], self.drawn("plate", self.data["expected"]["Stage"]["svg"]))
         self.assertEqual(self.data["pending"]["small"][0]["tip"], f"{self.title('Stage')} · {TIP}")
 
     def test_negative_control_a_face_left_out_of_the_waiting_set_stays_without_its_rank(self):

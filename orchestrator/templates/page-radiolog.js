@@ -96,7 +96,7 @@
    */
   function senderFace(key, name) {
     const quiet = !agentOn(key, "sound") && !agentOn(key, "aloud");
-    return h("button", {type: "button", class: "radio-sender", "data-quiet": String(quiet), ...named(`Open ${name}`, `Open ${name}${quiet ? ": its sound and read aloud are off" : ""}; its own switches sit in the agent card`), on: {click: openFrom(key)}}, ringedFace(key, false));
+    return h("button", {type: "button", class: "radio-sender", "data-quiet": String(quiet), ...named(`Open ${name}`, `Open ${name}${quiet ? ": its sound and read aloud are off" : ""}; its own switches sit in the agent card`), on: {click: openFrom(key)}}, ringedFace(key, false, {px: AvatarBadge.CHIP}));
   }
 
   function patchList(list, lines) {

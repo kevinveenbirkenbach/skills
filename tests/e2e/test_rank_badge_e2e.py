@@ -56,7 +56,7 @@ BADGE = """(async () => {@HELPERS@
 })()""".replace("@HELPERS@", base.HELPERS)
 TITLE = "Level 5, Colonel, priority 1, displayed as 1 in base 36"
 VIEWS = ("#agents/hierarchy", "#tasks/list", "#tasks/match", "#stream/all")
-QUIET_VIEWS = (("#tasks/match", ".match-deck-token"), ("#radio", ".radio-sender"))
+QUIET_VIEWS = (("#radio", ".radio-sender"),)
 COLUMNS = [2, "1", "2"]
 WIDTHS = ((900, 900), (1440, 900))
 DRAWN = """
@@ -73,16 +73,12 @@ DRAWN = """
     return slot && slot.querySelector(":scope > svg") ? slot : null;
   };
   const middle = (box) => ({x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2});
-  const within = (face, slot) => {
+  const plated = (face, slot) => {
     const [top, low] = [face.getBoundingClientRect(), slot.getBoundingClientRect()];
-    const mid = middle(top);
-    return low.width > 0 && low.left >= mid.x - 1 && low.top >= mid.y - 1 && low.right <= top.right + 1 && low.bottom <= top.bottom + 1;
+    return low.width > 0 && Math.abs(middle(low).x - middle(top).x) <= 1 && low.top < top.bottom && low.top > middle(top).y && low.bottom > top.bottom;
   };
-  const overlaps = (face, slot) => {
-    const [top, low] = [face.getBoundingClientRect(), slot.getBoundingClientRect()];
-    const mid = middle(top);
-    return low.width > 0 && low.right > mid.x && low.bottom > mid.y && low.left < top.right && low.top < top.bottom;
-  };
+  const overlaps = plated;
+  const within = plated;
   const shapeOf = (slot) => (slot.querySelector(".rank-badge__body > rect") ? "rounded" : slot.querySelector(".rank-badge__body > path") ? "shield" : "");
 """
 AVATARS = """(async () => {@HELPERS@@DRAWN@
@@ -103,7 +99,7 @@ AVATARS = """(async () => {@HELPERS@@DRAWN@
     const box = face.closest(".agent-avatar");
     const slot = slotOf(face);
     const size = face.getBoundingClientRect().width;
-    return {key: face.dataset.face, size, small: size <= small + 0.5, slotted: Boolean(box && box.querySelector(":scope > .rank-badge-slot")), over: slot ? overlaps(face, slot) : false,
+    return {key: face.dataset.face, size, small: size < small - 0.5, slotted: Boolean(box && box.querySelector(":scope > .rank-badge-slot")), over: slot ? overlaps(face, slot) : false,
       rank: slot ? slot.getAttribute("data-tip") : tipOf(face).split(" · ")[0]};
   });
   return {
@@ -299,7 +295,7 @@ class TestRankBadgeViews(base.OrchestratorE2ECase):
                 self.assertGreater(found["count"], 0, found)
                 self.assertEqual((found["badged"], found["untipped"], found["off"], found["split"], found["violations"]), ([], [], [], [], []))
 
-    def test_deck_tokens_and_radio_senders_wear_no_badge_and_name_their_rank_in_the_tooltip(self):
+    def test_radio_senders_wear_no_plate_and_name_their_rank_in_the_tooltip(self):
         steps = [self.step(width, height, f"quiet-{slug(route)}", route, probe(QUIET, SCOPE=scope)) for width, height in WIDTHS for route, scope in QUIET_VIEWS]
         data = self.drive(steps, None)
         self.assertEqual(data["errors"], [])
@@ -308,7 +304,7 @@ class TestRankBadgeViews(base.OrchestratorE2ECase):
                 self.assertGreater(found["count"], 0, found)
                 self.assertEqual((found["slots"], found["untipped"]), (0, []), found)
 
-    def test_the_agent_detail_wears_the_shield_inside_the_bottom_right_quadrant_and_a_reorder_moves_the_label_after_the_signature(self):
+    def test_the_agent_detail_wears_the_plate_under_its_circle_and_a_reorder_moves_the_label_after_the_signature(self):
         steps = [self.step(width, height, "detail", "#agents/hierarchy", probe(DETAIL, CONTROL="false")) for width, height in WIDTHS]
         steps.append(self.step(*WIDTHS[0], "detail-control", "#agents/hierarchy", probe(DETAIL, CONTROL="true")))
         steps.append(self.step(*WIDTHS[0], "reorder", "#agents/hierarchy", probe(REORDER)))
@@ -318,7 +314,7 @@ class TestRankBadgeViews(base.OrchestratorE2ECase):
         *details, control, reorder = data["results"]
         for found in details:
             self.assertNotIn("error", found, found)
-            self.assertEqual((found["shape"], found["inside"]), ("shield", True), found)
+            self.assertEqual((found["shape"], found["inside"]), ("rounded", True), found)
             self.assertRegex(found["tip"], r"^Level \d+, .+, priority \d+, displayed as \w+ in base 36$")
         self.assertNotIn("error", control, control)
         self.assertFalse(control["inside"], control)

@@ -1975,7 +1975,7 @@
     const metrics = card.metrics || [];
     const score = metrics.length ? h("span", {class: "match-focus-score"}, metrics.map((metric) => h("span", {class: "match-metric", "data-metric": metric.id, title: revealed(`${metric.label}: ${metric.value}`)}, h("span", {"aria-hidden": "true"}, metric.emoji), revealed(metric.value))))
       : card.score ? h("span", {class: "pill", "data-tone": "neutral"}, revealed(card.score)) : null;
-    return h("header", {class: "match-head match-focus-head"}, agentLink(card.agent || "-", false, "match-name"), modeChip(card),
+    return h("header", {class: "match-head match-focus-head"}, agentLink(card.agent || "-", false, "match-name", {px: AvatarBadge.CHIP}), modeChip(card),
       card.branch ? placeChip("branch", "bi-git", "Branch", card.branch, card.branch) : null, score, card.github ? null : prChips(card), h("span", {class: "spacer"}),
       iconBtn("bi-x-lg", "Back to the card", "btn small ghost match-focus-close", () => matchFocusQuit(), Shortcuts.hint("focus-close", "Back to the whole card, every verdict kept")));
   }

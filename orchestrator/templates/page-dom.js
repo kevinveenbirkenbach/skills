@@ -137,9 +137,9 @@
     const self = event.currentTarget;
     openAgent(name, () => (self.isConnected ? self : null));
   };
-  const agentLink = (name, big, cls) => (isAgent(name)
-    ? h("button", {type: "button", class: "linkish agent-link", title: revealed(`Open ${name}${HumanAgents.scopeNote(people()[agentKey(name)])}`), on: {click: openFrom(name)}}, ringedFace(name, big), h("span", {class: cls || "agent-name"}, revealed(people()[name] ? nameOf(name) : name)))
-    : h("span", {class: "agent-link"}, ringedFace(name || "-", big), h("span", {class: cls || "agent-name"}, dash(name))));
+  const agentLink = (name, big, cls, look) => (isAgent(name)
+    ? h("button", {type: "button", class: "linkish agent-link", title: revealed(`Open ${name}${HumanAgents.scopeNote(people()[agentKey(name)])}`), on: {click: openFrom(name)}}, ringedFace(name, big, look), h("span", {class: cls || "agent-name"}, revealed(people()[name] ? nameOf(name) : name)))
+    : h("span", {class: "agent-link"}, ringedFace(name || "-", big, look), h("span", {class: cls || "agent-name"}, dash(name))));
   const agentFace = (name, big, look) => (isAgent(name) ? h("button", {type: "button", class: "agent-face", ...named(revealed(`Open ${people()[name] ? nameOf(name) : name}${HumanAgents.scopeNote(people()[agentKey(name)])}`)), on: {click: openFrom(name)}}, ringedFace(name, big, look)) : ringedFace(name || "-", big, look));
   const people = () => state.people || {};
   const labelOf = (key) => (people()[key] || {name: String(key).replace(/^name:/, "")}).name;
@@ -154,7 +154,7 @@
     const {shown, hidden} = Receipts.strip(row);
     const avatar = (reader) => {
       const who = people()[reader.session] ? reader.session : reader.name;
-      return h("button", {type: "button", class: "reader", "data-session": reader.session, "data-acked": String(reader.acked), ...named(readLabel(reader)), on: {click: openFrom(who)}}, ringedFace(who, false), reader.acked ? h("span", {class: "ack", "aria-hidden": "true"}, icon("bi-check2-all")) : null);
+      return h("button", {type: "button", class: "reader", "data-session": reader.session, "data-acked": String(reader.acked), ...named(readLabel(reader)), on: {click: openFrom(who)}}, ringedFace(who, false, {px: AvatarBadge.CHIP}), reader.acked ? h("span", {class: "ack", "aria-hidden": "true"}, icon("bi-check2-all")) : null);
     };
     const more = hidden.length ? h("span", {class: "readers-more", role: "img", ...named(`${hidden.length} more readers`, [...shown, ...hidden].map(readLabel).join("\n"))}, `+${hidden.length}`) : null;
     return shown.length ? h("div", {class: "readers", role: "group", "aria-label": `Read by ${shown.length + hidden.length}`}, shown.map(avatar), more) : null;

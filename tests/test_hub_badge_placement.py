@@ -23,9 +23,10 @@ AvatarBadge.publish({style: {setProperty: (key, value) => {
 }}});
 console.log(JSON.stringify({
   sizes: SIZES,
-  edge: [at("", false, SIZES.small), at("", false, SIZES.small + 1)],
+  edge: [at("", false, SIZES.small - 1), at("", false, SIZES.small)],
   column: [at(CONTEXTS.column, false), at(CONTEXTS.column, true), at(CONTEXTS.column, false, SIZES.big * 2)],
-  detail: [at(CONTEXTS.detail, true), at(CONTEXTS.detail, false, SIZES.small)],
+  detail: [at(CONTEXTS.detail, true), at(CONTEXTS.detail, false, SIZES.small - 1)],
+  plate: [AvatarBadge.plate(100), AvatarBadge.plate(40)],
   stamp: [at(CONTEXTS.stamp, false), AvatarBadge.sizeOf(CONTEXTS.stamp, false)],
   plain: [at("", true), at("", false)],
   published,
@@ -76,7 +77,11 @@ const walk = (item, found) => {
   return found;
 };
 const avatars = (root) => walk(root, []).filter((item) => item.attrs && item.attrs.class === "agent-avatar").map((box) => {
-  const slot = box.children[1];
+  const slot = box.children.find((kid) => kid.attrs && kid.attrs.class === "rank-badge-slot");
+  if (!slot) {
+    const stroke = box.children.find((kid) => kid.attrs && kid.attrs.class === "rank-stroke");
+    return {place: box.attrs["data-rank-place"], stroke: Boolean(stroke), tipped: box.children[0].attrs["data-rank-agent"] ?? null};
+  }
   return {place: box.attrs["data-rank-place"], shape: slot.attrs["data-shape"] ?? null, named: slot.attrs["data-named"] ?? null, drawn: slot.children.length};
 });
 const tips = (roots) => roots.map((root) => walk(root, []).find((item) => item.attrs && item.attrs.class === "rank-badge-slot").attrs["data-tip"]);
@@ -95,7 +100,7 @@ queueTab.priority = [{agent: "Stage", mode: "flexible"}];
 rankDrain(RankLib);
 globalThis.contexts = {
   detail: ringedFace("Stage", true, {badge: AvatarBadge.CONTEXTS.detail}), column: prioritySwitch("Stage"), stamp: stampFace("Stage", ringedFace), overlay: ringedFace("Stage", true), none: agentLink("Stage"),
-  edge: ringedFace("Stage", false, {px: AvatarBadge.SIZES.small}), above: ringedFace("Stage", false, {px: AvatarBadge.SIZES.small + 1}),
+  edge: ringedFace("Stage", false, {px: AvatarBadge.SIZES.small}), below: ringedFace("Stage", false, {px: AvatarBadge.SIZES.small - 1}),
 };
 try {
   const job = {id: "q-1", kind: "test", agent: "Stage", task: "work/a", title: "Gate", cmd: "make test", class: "feature", override: false, enqueued: 1000, start_eta_s: 60, run_s: 600, eta_source: "own", status: "active", granted: 1100, reason: ""};
@@ -109,7 +114,7 @@ globalThis.few = state.agent_order.map((name) => ringedFace(name, true));
 state.agent_order = badgeRoster(36);
 globalThis.many = state.agent_order.map((name) => ringedFace(name, true));`, sandbox);
   const contexts = Object.fromEntries(Object.entries(sandbox.contexts).map(([key, root]) => [key, {root: root.attrs.class || root.className, avatars: avatars(root)}]));
-  console.log(JSON.stringify({shapes: Rank.SHAPES, contexts, card: headed(sandbox.badgeCard), few: tips(sandbox.few), many: tips(sandbox.many)}));
+  console.log(JSON.stringify({shapes: Rank.SHAPES, places: Object.values(sandbox.AvatarBadge.PLACES), contexts, card: headed(sandbox.badgeCard), few: tips(sandbox.few), many: tips(sandbox.many)}));
 });
 """
 
@@ -180,26 +185,29 @@ class TestAvatarBadgePlace(unittest.TestCase):
     def setUpClass(cls):
         cls.data = node(PLACES, str(AVATAR_BADGE))
 
-    def test_an_avatar_of_the_small_size_has_no_badge_and_one_px_more_wears_it_over_its_bottom_right(self):
-        self.assertEqual(self.data["edge"], ["none", "overlay"])
+    def test_an_avatar_below_the_small_size_wears_the_stroke_and_the_small_size_itself_the_plate(self):
+        self.assertEqual(self.data["edge"], ["stroke", "plate"])
 
-    def test_negative_control_a_threshold_that_lets_the_small_size_through_is_caught(self):
+    def test_negative_control_a_threshold_that_drops_the_small_size_to_the_stroke_is_caught(self):
         with tempfile.TemporaryDirectory() as scratch:
             module = Path(scratch) / AVATAR_BADGE.name
-            module.write_text(mutated(AVATAR_BADGE, "    if (px <= SIZES.small) {\n", "    if (px < SIZES.small) {\n"), encoding="utf-8")
-            self.assertEqual(node(PLACES, str(module))["edge"], ["overlay", "overlay"])
+            module.write_text(mutated(AVATAR_BADGE, "px >= SIZES.small ?", "px > SIZES.small ?"), encoding="utf-8")
+            self.assertEqual(node(PLACES, str(module))["edge"], ["stroke", "stroke"])
 
     def test_the_priority_list_keeps_its_badge_column_at_any_size(self):
         self.assertEqual(self.data["column"], ["column", "column", "column"])
 
-    def test_the_detail_wears_the_shield_a_stamp_renders_at_the_stamp_size_and_a_plain_big_face_the_overlay(self):
-        self.assertEqual(self.data["detail"], ["shield", "none"])
-        self.assertEqual(self.data["stamp"], ["stamp", self.data["sizes"]["stamp"]])
-        self.assertEqual(self.data["plain"], ["overlay", "none"])
+    def test_the_detail_and_a_plain_big_face_wear_the_plate_a_small_face_the_stroke_and_a_stamp_renders_at_the_stamp_size(self):
+        self.assertEqual(self.data["detail"], ["plate", "stroke"])
+        self.assertEqual(self.data["stamp"], ["plate", self.data["sizes"]["stamp"]])
+        self.assertEqual(self.data["plain"], ["plate", "plate"])
 
-    def test_the_stylesheets_get_every_size_from_the_one_table(self):
-        self.assertEqual(set(self.data["published"]), {"--avatar-small", "--avatar-stamp", "--avatar-big"})
-        self.assertEqual(self.data["published"], {f"--avatar-{name}": f"{px}px" for name, px in self.data["sizes"].items()})
+    def test_the_plate_is_at_most_one_tenth_wider_than_the_circle_a_third_of_it_high_and_starts_at_82_percent(self):
+        self.assertEqual(self.data["plate"], [{"maxWidth": 110, "height": 34, "top": 82}, {"maxWidth": 44, "height": 13.6, "top": 32.8}])
+
+    def test_the_stylesheets_get_every_size_and_the_plate_geometry_from_the_one_table(self):
+        sizes = {f"--avatar-{name}": f"{px}px" for name, px in self.data["sizes"].items()}
+        self.assertEqual(self.data["published"], {**sizes, "--plate-width": "1.1", "--plate-height": "0.34", "--plate-top": "0.82"})
 
 
 @unittest.skipUnless(shutil.which("node"), "no node")
@@ -211,36 +219,38 @@ class TestBadgePlacement(unittest.TestCase):
     def drawn(self, place: str, shape: str, named: str | None = None) -> list[dict]:
         return [{"place": place, "shape": self.data["shapes"][shape], "named": named, "drawn": 1}]
 
-    def test_one_component_call_draws_the_shield_the_column_the_overlay_or_no_badge_by_the_views_context(self):
+    def stroked(self, place: str = "stroke") -> list[dict]:
+        return [{"place": place, "stroke": True, "tipped": "Stage"}]
+
+    def test_one_component_call_draws_the_plate_or_the_column_by_the_views_context_and_never_the_old_places(self):
         contexts = self.data["contexts"]
-        self.assertEqual(contexts["detail"]["avatars"], self.drawn("shield", "detail"))
+        self.assertEqual(contexts["detail"]["avatars"], self.drawn("plate", "avatar"))
         self.assertEqual(contexts["column"]["avatars"], self.drawn("column", "avatar", "false"))
-        self.assertEqual(contexts["overlay"]["avatars"], self.drawn("overlay", "avatar"))
-        self.assertEqual(contexts["none"]["avatars"], [])
-        self.assertNotEqual(self.data["shapes"]["detail"], self.data["shapes"]["avatar"])
+        self.assertEqual(contexts["overlay"]["avatars"], self.drawn("plate", "avatar"))
+        self.assertEqual(contexts["none"]["avatars"], self.drawn("plate", "avatar"))
+        self.assertEqual(self.data["places"], ["plate", "stroke", "column"])
 
-    def test_a_face_rendered_at_the_small_size_drops_its_badge_and_one_px_more_keeps_it(self):
+    def test_a_face_below_the_small_size_wears_the_stroke_with_the_rank_tooltip_and_the_small_size_the_plate(self):
         contexts = self.data["contexts"]
-        self.assertEqual((contexts["edge"]["avatars"], contexts["above"]["avatars"]), ([], self.drawn("overlay", "avatar")))
+        self.assertEqual((contexts["below"]["avatars"], contexts["edge"]["avatars"]), (self.stroked(), self.drawn("plate", "avatar")))
 
-    def test_negative_control_a_context_flag_ignored_loses_the_shield_and_the_column(self):
+    def test_negative_control_a_context_flag_ignored_loses_the_column(self):
         contexts = run_mutated("AvatarBadge.place(look.badge, AvatarBadge.sizeOf(look.badge, big, look.px))", 'AvatarBadge.place("", AvatarBadge.sizeOf("", big, look.px))', "page-badge.js")["contexts"]
-        self.assertNotEqual([one["place"] for one in contexts["detail"]["avatars"]], ["shield"])
-        self.assertEqual(contexts["column"]["avatars"], [])
+        self.assertNotEqual(contexts["column"]["avatars"], self.drawn("column", "avatar", "false"))
 
-    def test_the_stamp_holds_the_face_with_its_badge_in_the_stamp_place(self):
+    def test_the_stamp_holds_the_face_with_its_plate(self):
         stamp = self.data["contexts"]["stamp"]
-        self.assertEqual((stamp["root"], stamp["avatars"]), ("avatar-stamp", self.drawn("stamp", "avatar")))
+        self.assertEqual((stamp["root"], stamp["avatars"]), ("avatar-stamp", self.drawn("plate", "avatar")))
 
     def test_a_queue_card_heads_with_the_stamp(self):
         card = self.data["card"]
         self.assertNotIn("error", card, card)
-        self.assertEqual((card["face"], card["avatars"]), (["avatar-stamp"], self.drawn("stamp", "avatar")))
+        self.assertEqual((card["face"], card["avatars"]), (["avatar-stamp"], self.drawn("plate", "avatar")))
 
-    def test_negative_control_a_queue_card_with_the_plain_face_has_no_stamp_and_no_badge(self):
+    def test_negative_control_a_queue_card_with_the_plain_face_has_no_stamp(self):
         card = run_mutated("stampFace(parts.face, agentFace)", "agentFace(parts.face, false)", "queue/card.js")["card"]
         self.assertNotIn("error", card, card)
-        self.assertEqual((card["face"], card["avatars"]), (["agent-face"], []))
+        self.assertEqual(card["face"], ["agent-face"])
 
     def test_twenty_agents_show_one_character_and_a_thirty_sixth_widens_every_label_to_two_at_the_next_render(self):
         few, many = labels(self.data["few"]), labels(self.data["many"])

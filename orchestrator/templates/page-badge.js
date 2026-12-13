@@ -57,26 +57,31 @@
    * @param {Element} box its face in its rings, ringsOf()'s.
    * @param {boolean} big whether the face is the big one.
    * @param {Object} look ringedFace()'s look, its badge, px, parent and named read here.
-   * @returns {Element} the avatar with its rank badge where the view has room for it (312): a span.agent-avatar whose
-   * data-rank-place, AvatarBadge.place() of look.badge at the face's size, has the stylesheet put rankBadge() as the
-   * shield on the agent detail's face, in its own column beside the face in the agent priority list, or over the
-   * bottom right of a stamp or of any face above AvatarBadge.SIZES.small; a face of that size or less is box alone,
-   * its tooltip naming the rank (rankTip()).
+   * @returns {Element} the avatar with its rank (342): a span.agent-avatar whose data-rank-place, AvatarBadge.place() of
+   * look.badge at the face's size, has the stylesheet put rankBadge() as the plate centred under the face when it is
+   * AvatarBadge.SIZES.small or more, or in its own column beside the face in the agent priority list; a smaller face
+   * carries rankStroke() below it, its tooltip naming the rank (rankTip()).
    */
   const badgedAvatar = (who, box, big, look) => {
     const place = AvatarBadge.place(look.badge, AvatarBadge.sizeOf(look.badge, big, look.px));
-    if (place === AvatarBadge.PLACES.none) {
-      return rankTip(box, who, look.parent);
+    if (place === AvatarBadge.PLACES.stroke) {
+      return h("span", {class: "agent-avatar", "data-rank-place": place}, rankTip(box, who, look.parent), rankStroke(rankFor(who, look.parent || "").colour));
     }
-    const shape = place === AvatarBadge.PLACES.shield ? Rank.SHAPES.detail : Rank.SHAPES.avatar;
-    return h("span", {class: "agent-avatar", "data-rank-place": place}, box, rankBadge(who, shape, look.parent || "", look.named !== false));
+    return h("span", {class: "agent-avatar", "data-rank-place": place}, box, rankBadge(who, Rank.SHAPES.avatar, look.parent || "", look.named !== false));
   };
+
+  /**
+   * @param {string} colour the rank's badge fill, a rankFor() colour.
+   * @returns {SVGElement} the mini stroke below a face too small for a plate, a bar filled with colour and hidden from
+   * assistive technology.
+   */
+  const rankStroke = (colour) => s("svg", {class: "rank-stroke", viewBox: "0 0 10 2", preserveAspectRatio: "none", "aria-hidden": "true", focusable: "false"}, s("rect", {width: 10, height: 2, rx: 1, fill: colour}));
 
   /**
    * @param {string} name the agent of a card, "-" or "" for none.
    * @param {Function} draw agentFace for a face that opens the agent, ringedFace inside a holder that opens it itself.
    * @returns {HTMLElement} the card's stamp (312, decisions 5, 7 and 10): draw()'s face at AvatarBadge.SIZES.stamp with
-   * its rank badge over its bottom right, inside a span.avatar-stamp that keeps the face's room at the start of the
+   * its rank plate under it, inside a span.avatar-stamp that keeps the face's room at the start of the
    * card's head while the stylesheet sets the face's centre on the top edge of the card around it and its left edge at
    * the card's left padding.
    */

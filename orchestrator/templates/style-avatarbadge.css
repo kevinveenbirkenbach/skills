@@ -1,14 +1,13 @@
-:root { --avatar-ring-reach: .3; }
+:root { --avatar-ring-reach: .3; --plate-width: 1.1; --plate-height: .34; --plate-top: .82; }
 .agent-avatar { position: relative; display: inline-flex; flex: none; flex-direction: column; align-items: center; vertical-align: middle; }
 .rank-badge-slot { display: block; line-height: 0; }
-.rank-badge-slot > svg { display: block; width: auto; height: 100%; }
-.agent-avatar:is([data-rank-place="overlay"], [data-rank-place="stamp"], [data-rank-place="shield"]) > .rank-badge-slot { position: absolute; right: 0; bottom: 0; }
-.agent-avatar:is([data-rank-place="overlay"], [data-rank-place="stamp"]) > .rank-badge-slot { height: 40%; }
-.agent-avatar[data-rank-place="shield"] > .rank-badge-slot { width: 48%; height: 48%; }
+.rank-badge-slot > svg { display: block; width: auto; max-width: 100%; height: 100%; }
+.agent-avatar[data-rank-place="plate"] > .rank-badge-slot { position: absolute; z-index: 1; top: calc(var(--plate-top) * 100%); left: 50%; width: calc(var(--plate-width) * 100%); height: calc(var(--plate-height) * 100%); transform: translateX(-50%); display: flex; justify-content: center; }
+.agent-avatar[data-rank-place="stroke"] > .rank-stroke { position: absolute; top: calc((1 + var(--avatar-ring-reach)) * 100% + 1px); left: 50%; width: 60%; height: 2px; transform: translateX(-50%); pointer-events: none; }
 .agent-avatar[data-rank-place="column"] { display: inline-grid; grid-template-columns: auto calc(var(--avatar-small) * 1.25); align-items: center; column-gap: calc(var(--avatar-small) * var(--avatar-ring-reach) + 2px); }
 .agent-avatar[data-rank-place="column"] > .avatar-rings { grid-column: 1; }
 .agent-avatar[data-rank-place="column"] > .rank-badge-slot { grid-column: 2; justify-self: start; height: calc(var(--avatar-small) * .7); }
-.agent-avatar[data-rank-place="stamp"] .avatar, .avatar-stamp .avatar { width: var(--avatar-stamp); height: var(--avatar-stamp); }
+.avatar-stamp .avatar { width: var(--avatar-stamp); height: var(--avatar-stamp); }
 .avatar-stamp { display: block; flex: none; inline-size: var(--avatar-stamp); }
 .avatar-stamp > * { position: absolute; top: calc(var(--avatar-stamp) / -2); }
 :is(.queue-card, .match-card):has(.avatar-stamp) { position: relative; }

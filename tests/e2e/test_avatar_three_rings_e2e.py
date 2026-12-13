@@ -60,6 +60,9 @@ RINGS = """(async () => {@HELPERS@@HOME@
     svg.setAttribute("width", String(size));
     svg.setAttribute("height", String(size));
     const disc = svg.firstElementChild;
+    while (shrink && disc.nextElementSibling) {
+      disc.nextElementSibling.remove();
+    }
     for (const name of ["r", "rx", "ry"].filter((one) => shrink && disc.hasAttribute(one))) {
       disc.setAttribute(name, "12");
     }
@@ -88,7 +91,7 @@ RINGS = """(async () => {@HELPERS@@HOME@
     if (rings.querySelector(".avatar svg image")) {
       return null;
     }
-    const counted = async (shrink) => Object.fromEntries(await Promise.all([26, 52, 72].map(async (size) => [size, await surfaced(rings, size, shrink)])));
+    const counted = async (shrink) => Object.fromEntries(await Promise.all([26, 40, 52, 72].map(async (size) => [size, await surfaced(rings, size, shrink)])));
     return {kept: await counted(false), shrunk: await counted(true)};
   };
   const ringed = [...keys.map((key) => [key, tile(key).querySelector(".avatar-rings")]), ["operator", document.querySelector("#operator-avatar .avatar-rings")]];
@@ -153,7 +156,7 @@ class TestAvatarThreeRings(HubCase):
                 self.assertIn("agent:s1", rims, found["rims"])
                 for name, rim in rims.items():
                     with self.subTest(principal=name, rim="drawn"):
-                        self.assertEqual(rim["kept"], {"26": 0, "52": 0, "72": 0}, rim)
+                        self.assertEqual(rim["kept"], {"26": 0, "40": 0, "52": 0, "72": 0}, rim)
                     with self.subTest(principal=name, rim="negative control: backing disc shrunk"):
                         self.assertTrue(all(count > 0 for count in rim["shrunk"].values()), rim)
 

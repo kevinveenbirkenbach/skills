@@ -66,7 +66,7 @@ const find = (node, test, out = []) => {
   return out;
 };
 const sandbox = {
-  Receipts, RadioSet, Mentions: require(`${process.argv[3]}/mentions.js`), radioSet: RadioSet.valid({}), settings: {agents: {s2: {sound: false, aloud: false, bubbles: true}}}, Node, NS: "svg", HUMAN: "Operator", DAY: 86400, WEEKDAYS: [], revealed: String,
+  AvatarBadge: {CHIP: 25}, Receipts, RadioSet, Mentions: require(`${process.argv[3]}/mentions.js`), radioSet: RadioSet.valid({}), settings: {agents: {s2: {sound: false, aloud: false, bubbles: true}}}, Node, NS: "svg", HUMAN: "Operator", DAY: 86400, WEEKDAYS: [], revealed: String,
   document: {createElement: (tag) => new Node(tag), createElementNS: (ns, tag) => new Node(tag)},
   relative: {format: () => "ago"}, absolute: {format: (date) => `at ${date.getTime() / 1000}`},
   Faces: {of: () => ({parts: []}), SIZE: 10}, HumanAgents: require(`${process.argv[3]}/humanagents.js`), speech: {current: null}, look: {hidden: new Set()}, PRESENCE: {}, STATUS: {},
