@@ -14,6 +14,7 @@ TEMPLATES = HUB / "templates"
 PAGE_FILES = ["page-constants.js", "page-reveal.js", "page-dom.js", "page-codebox.js", "page-allow-scope.js", "page-allow.js"]
 MATCH_NAMES = ("commandBox", "signedCommand", "matchCard")
 MULTI = "make test\n  --fast"
+RAW = f"env GH_CONFIG_DIR=/tmp/gh gh api graphql {chr(0x1B)}[31m{chr(0x202E)}{chr(0x200B)}"
 PAGE = r"""const fs = require("fs");
 const given = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
 class FakeNode {
@@ -58,6 +59,7 @@ const shape = (card) => {
     box: box ? {aria: box.getAttribute("aria-label"), parts: box.children.map(label), head: head.children.map(label), label: head.children[0].textContent} : null,
     wand: wand ? {last: head.children[head.children.length - 1] === wand, inBox: walk(box).includes(wand), title: wand.getAttribute("title"), text: wand.textContent, icon: find(wand, (node) => node.tag === "use").getAttribute("href")} : null,
     texts: walk(article).flatMap((node) => node.nodes.filter((kid) => !(kid instanceof FakeNode)).map(String)).filter((text) => text.includes("Allow similar")),
+    chip: box ? find(box, classed("match-command")).textContent : null,
     wandClick: wand,
   };
 };
@@ -75,6 +77,9 @@ const shape = (card) => {
   const command = shape({...ask, kind: "command", ref: "task-1"});
   delete command.wandClick;
   out.command = command;
+  const raw = shape({...ask, raw: true, command: given.raw});
+  delete raw.wandClick;
+  out.raw = raw;
   const nodes = page.allowSentence({agents: "every agent", date: "2026-12-12", words: [{text: "make", classes: ["literal"]}], picks: ["literal"],
     data: {matched: 2, of: 5, command: "make lint", new: [{command: given.multi}, {command: "make x"}], refused: ["make y", "make z", "make w"]}});
   out.lines = nodes.filter(Boolean).filter((node) => node.tag === "ul").map((list) => [list.getAttribute("aria-label"), list.nodes.map((item) => ({
@@ -107,7 +112,8 @@ def probe(changes: dict[str, tuple[str, str]] | None = None) -> dict:
         changes: per template an (old, new) replaced once, for a negative control.
 
     Returns:
-        What PAGE found drawing an ask card, an ask card without files, a command card and the wizard's example lines.
+        What PAGE found drawing an ask card, an ask card without files, a command card, a raw ask card and the wizard's
+        example lines.
     """
 
     def read(name: str) -> str:
@@ -123,7 +129,7 @@ def probe(changes: dict[str, tuple[str, str]] | None = None) -> dict:
     with tempfile.TemporaryDirectory() as scratch:
         harness, given = Path(scratch) / "harness.js", Path(scratch) / "given.json"
         harness.write_text(PAGE, encoding="utf-8")
-        given.write_text(json.dumps({"source": source, "bases": sorted(signing.EMOJI_BASES), "multi": MULTI}), encoding="utf-8")
+        given.write_text(json.dumps({"source": source, "bases": sorted(signing.EMOJI_BASES), "multi": MULTI, "raw": RAW}), encoding="utf-8")
         done = subprocess.run(["node", str(harness), str(given)], capture_output=True, text=True, timeout=60, check=False)
     if done.returncode != 0:
         raise AssertionError(done.stderr.strip()[-3000:])
@@ -157,6 +163,12 @@ class TestCommandBox(unittest.TestCase):
         self.assertEqual((self.data["ask"]["texts"], self.data["command"]["texts"]), ([], []))
         self.assertIsNone(self.data["command"]["wand"])
         self.assertEqual(self.data["command"]["box"]["head"], ["match-command-label"])
+
+    def test_a_raw_ask_card_has_no_wand_and_shows_its_whole_command_with_every_hidden_character_escaped(self):
+        raw = self.data["raw"]
+        self.assertEqual((raw["wand"], raw["box"]["head"]), (None, ["match-command-label"]))
+        self.assertEqual(raw["chip"], "env GH_CONFIG_DIR=/tmp/gh gh api graphql ⟨U+001B⟩[31m⟨U+202E⟩⟨U+200B⟩")
+        self.assertEqual(self.data["ask"]["chip"], MULTI)
 
     def test_each_wizard_example_is_its_mark_and_a_one_line_chip_on_the_same_line(self):
         lines = dict(self.data["lines"])

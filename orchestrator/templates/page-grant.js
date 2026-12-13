@@ -122,6 +122,88 @@
     return h("div", {class: "grant-split", role: "group", "aria-label": "Selection"}, main, menu);
   }
 
+  const denyNote = () => `Every entry and every full command that gets declined; each requester learns by post that it was declined, and the reason. After the click ${undoWords()}, and one passkey signature covers the whole selection.`;
+
+  function grantNote(alone, batched) {
+    const solos = alone ? ` Each rule and each red-gate review first asks its own signature, one after the other (${alone}).` : "";
+    const rest = batched ? ` ${alone ? "Then the" : "The"} passkey signs the rest: reviews with the commit rows that verify them once (valid 2 h), every other entry once more (valid 15 min).` : "";
+    return `Every entry and every full command that gets granted.${solos}${rest} After each signature ${undoWords()}.`;
+  }
+
+  /**
+   * @param {Object[]} items the requests to list, as drawn.
+   * @param {string} label the sheet title and toast label.
+   * @param {boolean} deny whether the sheet denies instead of grants.
+   * @param {Map<string, string>} [picked] per request key the option a choice signs, in place of grantLabel().
+   */
+  function bulk(items, label, deny, picked) {
+    const blocking = deny ? {kept: items, skipped: []} : LineKinds.passing(items, (item) => lineMarksOf(keyOf(item)));
+    const skippedWords = blocking.skipped.map((item) => `${LineKinds.gated("Grant", lineMarksOf(keyOf(item)), lineSpanOf).label}: ${item.title}`);
+    const usable = blocking.kept.filter((item) => (deny ? deniable(item) : batchable(item) || (Boolean(picked) && picked.has(keyOf(item)) && !item.held && !item.waiver)));
+    const alone = deny ? [] : blocking.kept.filter(solo);
+    if (!usable.length && !alone.length) {
+      toast(`${label}: nothing to ${deny ? "deny" : "grant"}`, skippedWords, false);
+      return;
+    }
+    const labels = new Map([...usable, ...alone].map((item) => [keyOf(item), deny ? "" : picked && picked.has(keyOf(item)) ? picked.get(keyOf(item)) : grantLabel(item)]));
+    const rows = [...usable, ...alone].map((item) => h("li", {},
+      h("div", {class: "row"}, pill(ITEM_LABELS[item.kind], KIND_TONES[item.kind]), labels.get(keyOf(item)) ? h("span", {class: "muted"}, "→ ", pickChips(labels.get(keyOf(item)))) : null),
+      h("strong", {}, revealed(item.title)),
+      item.kind === "review" ? reviewFacts(item) : null,
+      item.kind === "review" && !deny ? diffBlocks(item) : null,
+      item.kind === "operator" ? h("div", {class: "command"}, commandChip(item.command, "approve", SIGNED_FIELD)) : null,
+      item.kind === "operator" ? h("span", {class: "muted"}, "in ", signedField(item.directory)) : null,
+      item.kind === "ask" ? h("div", {class: "command"}, signedField(item.tool), " ", commandChip(item.command, "approve", SIGNED_FIELD)) : null,
+      item.kind === "ask" ? h("span", {class: "muted"}, "in ", signedField(item.cwd)) : null,
+      askFacts(item)));
+    const confirm = h("button", {type: "button", class: deny ? "btn danger" : "btn primary"}, `${deny ? "Deny" : "Grant"} ${usable.length + alone.length}`);
+    const list = h("ul", {class: "mini"}, rows);
+    const diffs = new Map(usable.filter((item) => ["review", "ask"].includes(item.kind)).map((item) => [keyOf(item), renderedDiff(item)]));
+    const reason = deny ? h("textarea", {class: "field", maxlength: DENY_REASON, rows: 3, placeholder: "e.g. make the gate green first", "data-skills": "", "data-history": "deny"}) : null;
+    confirm.addEventListener("click", async () => {
+      const view = {opened: new Set(diffView.opened), revealed: revealedKeys(), rendered: new Map(usable.map((item) => [keyOf(item), item])), fields: [...list.querySelectorAll("[data-field]")].map((node) => node.textContent), diffs};
+      closeSheet();
+      for (const item of alone) {
+        if (!(await grantSolo(item))) {
+          return;
+        }
+      }
+      if (usable.length && (await submit(usable.map((item) => (deny ? denialOf(item, mentionWire(reason)) : entryOf(item, "approve", labels.get(keyOf(item))))), `${label}: ${usable.length} entries`, undefined, view))) {
+        for (const item of usable) {
+          if (deny && lineNotes(keyOf(item))) {
+            setLineMarks(keyOf(item), []);
+          } else if (!deny) {
+            await withGrantNotes(item, true);
+          }
+        }
+      }
+    });
+    const skipped = skippedWords.length ? h("div", {class: "muted bulk-skipped", role: "note", "aria-label": `Skipped: ${skippedWords.length} with blockers`}, h("p", {}, `Skipped, a blocker holds their Grant: ${skippedWords.length}`), h("ul", {class: "mini"}, skippedWords.map((words) => h("li", {}, revealed(words))))) : null;
+    openSheet(label, [h("p", {class: "muted"}, deny ? denyNote() : grantNote(alone.length, usable.length)), list, ...(deny ? [reasonChips(reason), h("label", {class: "deny-reason"}, "Reason (optional, every requester reads it)", reason)] : []),
+      h("div", {class: "actions"}, h("span", {class: "spacer"}), btn("Cancel", "btn ghost", closeSheet), deny ? null : openGate(usable, confirm, openItem), confirm), skipped], false);
+    (reason || confirm).focus();
+  }
+
+  /**
+   * @returns {object} the picked items as chosen, and the grant, deny and grant-all-green controls of the Grant menu.
+   */
+  function selectionActions(items) {
+    const green = items.filter(isGreen);
+    const chosen = items.filter((item) => ui.selected.has(keyOf(item)));
+    const denials = chosen.filter(deniable);
+    const grantable = chosen.filter(collectable);
+    const first = grantable.length ? null : listedInbox().find((item) => pickable(item) && !ui.selected.has(keyOf(item)));
+    const grant = grantable.length
+      ? h("button", {type: "button", class: "btn small primary", ...named(`Grant selection (${grantable.length})`), disabled: ui.busy, on: {click: () => bulk(withReviews(chosen), "Grant selection", false)}}, icon("bi-check2-square"), `Grant ${grantable.length}`)
+      : h("button", {type: "button", class: "btn small primary", ...named("Select", "Select: nothing is picked yet, this picks the first request listed"), disabled: !first || ui.busy, on: {click: () => toggle(first)}}, icon("bi-check2-square"), "Select");
+    return {
+      chosen,
+      grant,
+      deny: h("button", {type: "button", class: "menu-item danger", ...named(`Deny selection (${denials.length})`, `Deny selection (${denials.length}): each requester learns by post that it was declined, and an optional reason; one passkey signature, then ${undoWords()}`), disabled: !denials.length || ui.busy, on: {click: () => bulk(chosen, "Deny selection", true)}}, icon("bi-x-square"), `Deny ${denials.length}`),
+      green: h("button", {type: "button", class: "menu-item", ...named(`Grant all green (${green.length})`), disabled: !green.length || ui.busy, on: {click: () => bulk(green, "Grant all green", false)}}, icon("bi-check2-all"), `Grant all green ${green.length}`),
+    };
+  }
+
   function drawGrant() {
     if (!grantView.tray) {
       return;

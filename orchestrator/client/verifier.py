@@ -454,3 +454,17 @@ def check_approved(proof: object, item: dict, gate: str, trust: Trust, now: floa
     if rule_proof(proof) or (isinstance(payload, dict) and payload.get("kind") != "approve"):
         raise Refused("a commit runs only under an approval the operator signed for it, never under a rule")
     check(proof, item, gate, trust, now)
+
+
+def check_alone(proof: object, item: dict, gate: str, trust: Trust, now: float) -> None:
+    """Args:
+        As check() takes them, for a raw ask (signing.raw_ask()).
+
+    Raises:
+        Refused unless the approval lists that item and no other, before
+        anything is consumed; otherwise as check_approved().
+    """
+    payload = proof.get("payload") if isinstance(proof, dict) else None
+    if not isinstance(payload, dict) or payload.get("items") != [item_hash(item)]:
+        raise Refused("a raw ask runs only under an approval the operator signed for it alone")
+    check_approved(proof, item, gate, trust, now)

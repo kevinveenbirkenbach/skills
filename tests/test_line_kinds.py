@@ -16,7 +16,8 @@ KINDS = TEMPLATES / "linekinds.js"
 GATE = 'const blockers = (marks) => ofKind(marks, "blocker");'
 NO_GATE = "const blockers = () => [];"
 PARTS = {
-    TEMPLATES / "page-inbox.js": ("heldByBlockers", "approveOne", "bulk"),
+    TEMPLATES / "page-inbox.js": ("heldByBlockers", "approveOne"),
+    TEMPLATES / "page-grant.js": ("bulk",),
     TEMPLATES / "page-match.js": ("acceptsRunning", "acceptGate","risky", "releasePlan", "acceptHint", "syncAccept", "acceptCard", "unseenWords", "unseenWhy"),
 }
 KINDS_PROBE = r"""

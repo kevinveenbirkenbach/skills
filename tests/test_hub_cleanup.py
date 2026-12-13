@@ -252,7 +252,7 @@ class TestHubCleanup(HubCase):
         )
         for name, entry, kept in cases:
             with self.subTest(name=name):
-                self.assertEqual(signing.local_keeps(entry), kept)
+                self.assertEqual(tree.pruning.local_keeps(entry), kept)
 
     def test_a_branch_the_local_dry_run_keeps_offers_no_delete_and_its_dry_run_says_why_from_that_dry_run(self):
         for merged_by in ("pr#12", "patch"):
@@ -656,7 +656,7 @@ class TestInstalledPkgmgrContract(unittest.TestCase):
             self.assertIsNotNone(plan, stdout[:500])
             self.assertEqual([(entry["branch"], entry["state"], entry["merged_by"], entry["merged_into"], entry["skip"], entry["actions"]) for entry in plan], [("side", "merged-clean", "ancestor", "refs/remotes/origin/main", None, ["local-branch"])])
             self.assertIsNone(host.mismatch(plan[0], {"tip": tip, "worktree": ""}))
-            self.assertTrue(signing.token_free(plan[0], "main"))
+            self.assertTrue(tree.pruning.token_free(plan[0], "main"))
             shown = tree.branch(plan[0], str(repo), "main", plan[0], "", "")
             self.assertEqual((shown["cleanup"], shown["kept"]), (signing.cleanup_item(str(repo), "side", "", tip), ""))
             self.assertEqual(self.git(repo, "rev-parse", "refs/heads/side"), tip)

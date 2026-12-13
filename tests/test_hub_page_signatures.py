@@ -174,7 +174,12 @@ const out = cases.map(([name, args]) => {
 });
 console.log(JSON.stringify(out));
 """
-QUESTION = "Merge\tthe  hub now?\n" + "x" * 230 + " \U0001F600 done"
+DIGESTING = """
+const SignItems = require(process.argv[1]);
+const source = require("fs").readFileSync(process.argv[2], "utf8");
+const P = new Function("window", `${source}\\nreturn {canonical, textDigest};`)({location: {}});
+"""
+QUESTION ="Merge\tthe  hub now?\n" + "x" * 230 + " \U0001F600 done"
 RULE = {"kind": "ask", "tool": " Bash ", "pattern": "make test*", "scope": "/repo*", "expires": 1900000000.7, "agents": ["s1", "s2"], "syntax": "regex"}
 SUBJECT = signing.review_item("r1", "", "/w", "main", "ab" * 20, "cd" * 32)
 
@@ -259,10 +264,7 @@ class TestSignItemsParity(unittest.TestCase):
         self.assertEqual(self.built[len(CASES):], [council.agent(name) for name in AGENTS])
 
     def test_the_request_mark_is_the_hubs(self):
-        probe = """
-const SignItems = require(process.argv[1]);
-const source = require("fs").readFileSync(process.argv[2], "utf8");
-const P = new Function("window", `${source}\\nreturn {canonical, textDigest};`)({location: {}});
+        probe = DIGESTING + """
 SignItems.requestMark("make \\u00e9 \\"x\\"", {id: "j1"}, P.canonical, P.textDigest).then((mark) => console.log(JSON.stringify(mark)));
 """
         done = subprocess.run(["node", "-e", probe, str(TEMPLATES / "signitems.js"), str(TEMPLATES / "page-passkey.js")], capture_output=True, text=True, timeout=60, check=True)
@@ -270,10 +272,7 @@ SignItems.requestMark("make \\u00e9 \\"x\\"", {id: "j1"}, P.canonical, P.textDig
 
     def test_the_page_digests_a_commit_card_as_the_hub_binds_its_review(self):
         diff = [{"path": "é.py", "status": "M", "mode": "100644", "additions": 1, "deletions": 0, "patch": "+x = \"\U0001F600\"\n", "note": ""}]
-        probe = """
-const SignItems = require(process.argv[1]);
-const source = require("fs").readFileSync(process.argv[2], "utf8");
-const P = new Function("window", `${source}\\nreturn {canonical, textDigest};`)({location: {}});
+        probe = DIGESTING + """
 const [diff, sealed, files, rules, message, parent] = JSON.parse(process.argv[3]);
 P.textDigest(P.canonical(SignItems.boundReview(diff, sealed, files, rules, message, parent))).then((found) => console.log(JSON.stringify(found)));
 """
@@ -285,29 +284,24 @@ P.textDigest(P.canonical(SignItems.boundReview(diff, sealed, files, rules, messa
         self.assertNotEqual(json.loads(done.stdout), signing.bound_digest(diff, *parts[:3], "feat: other", parts[4]))
         self.assertNotEqual(json.loads(done.stdout), signing.bound_digest(diff, *parts[:4], "34" * 20))
 
-    def test_a_commit_ask_digest_binds_its_branch_and_parent_on_the_page_as_in_the_hook(self):
+    def test_an_ask_digest_binds_its_branch_parent_and_raw_flag_on_the_page_as_in_the_hook(self):
         diff = [{"path": "a.py", "status": "M", "mode": "100644", "additions": 1, "deletions": 0, "patch": "+x = 1\n", "note": ""}]
-        probe = """
-const SignItems = require(process.argv[1]);
-const source = require("fs").readFileSync(process.argv[2], "utf8");
-const P = new Function("window", `${source}\\nreturn {canonical, textDigest};`)({location: {}});
+        probe = DIGESTING + """
 const cases = JSON.parse(process.argv[3]);
-Promise.all(cases.map(([diff, sealed, files, rules, parent, branch]) => P.textDigest(P.canonical(SignItems.boundAsk(diff, sealed, files, rules, parent, branch))))).then((found) => console.log(JSON.stringify(found)));
+Promise.all(cases.map(([diff, sealed, files, rules, parent, branch, message, raw]) => P.textDigest(P.canonical(message === undefined ? SignItems.boundAsk(diff, sealed, files, rules, parent, branch) : SignItems.boundAsk(diff, sealed, files, rules, parent, branch, message, raw))))).then((found) => console.log(JSON.stringify(found)));
 """
         parts = [signing.part_digest({}, "ab" * 32), signing.part_digest({}, "ab" * 32), "cd" * 32, "12" * 20]
-        cases = [[diff, *parts, "main"], [diff, *parts, "feature/x"], [diff, *parts[:3], "34" * 20, "main"], [diff, *parts, ""]]
+        cases = [[diff, *parts, "main"], [diff, *parts, "feature/x"], [diff, *parts[:3], "34" * 20, "main"], [diff, *parts, ""], [diff, *parts, "main", "feat: é \U0001F600\n\nbody\n"], [diff, *parts, "main", "feat: other\n"],
+                 [diff, *parts, "main", "", True], [None, "", "", "", "", "", "", True]]
         done = subprocess.run(["node", "-e", probe, str(TEMPLATES / "signitems.js"), str(TEMPLATES / "page-passkey.js"), json.dumps(cases)], capture_output=True, text=True, timeout=60, check=True)
-        found = json.loads(done.stdout)
-        self.assertEqual(found, [signing.ask_digest(*case) for case in cases])
-        self.assertEqual(len(set(found)), len(cases))
+        found, named = json.loads(done.stdout), [dict(zip(("diff", "sealed_sha256", "files_sha256", "rules_sha256", "parent", "branch", "message", "raw"), [*case, "", False])) for case in cases]
+        self.assertEqual(found, [signing.raw_digest() if case["raw"] else signing.ask_digest(case["diff"], case) for case in named])
+        self.assertEqual(len(set(found)), len(cases) - 1)
         self.assertEqual(found[3], signing.bound_digest(diff, *parts[:3], "", parts[3]))
 
     def test_the_page_digests_decision_documents_as_the_hub_binds_a_pick(self):
         paths, texts = ["docs/b.md", "docs/a é.md"], ["# B\n", "# A \U0001F600\n"]
-        probe = """
-const SignItems = require(process.argv[1]);
-const source = require("fs").readFileSync(process.argv[2], "utf8");
-const P = new Function("window", `${source}\\nreturn {canonical, textDigest};`)({location: {}});
+        probe = DIGESTING + """
 const [paths, texts] = JSON.parse(process.argv[3]);
 P.textDigest(P.canonical(SignItems.documentsOf(paths, texts))).then((found) => console.log(JSON.stringify(found)));
 """

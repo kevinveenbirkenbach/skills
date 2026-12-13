@@ -20,7 +20,7 @@ SEND_SITES = {
     "page-reject.js": "text: mentionWire(words).trim(), title: card.title",
     "page-dialog.js": "how.pick(mentionWire(input).trim(), true)",
     "page-deny.js": "denyNow(item, channel, mentionWire(reason), recipient.value)",
-    "page-inbox.js": "denialOf(item, mentionWire(reason))",
+    "page-grant.js": "denialOf(item, mentionWire(reason))",
     "page-diff.js": "const comment = mentionWire(words).trim();",
 }
 PEOPLE = {

@@ -10,6 +10,7 @@ from hub_support import HUB
 DOM = HUB / "templates" / "page-dom.js"
 MATCH = HUB / "templates" / "page-match.js"
 REVEAL = HUB / "templates" / "page-reveal.js"
+SIGNITEMS = HUB / "templates" / "signitems.js"
 PROBE = r"""
 const vm = require("vm");
 const h = (tag, attrs, ...kids) => {
@@ -25,6 +26,7 @@ const sandbox = {
   handTo: (who, words) => sandbox.handed.push([who, words]),
   MATCH_KINDS: {commit: ["Commit", "neutral", "bi-git"]}, widenToggle: () => null, agentLink: (name) => name, matchAgent: (name) => name, ageWords: () => "", ScoreRing: {fromChips: () => null}, scoreRing: () => null,
   pill: () => null, prChips: () => null, placeRow: () => null, modeChip: () => null, fronted: [], toFront: (id) => sandbox.fronted.push(id), drawMatch: () => null,
+  SignItems: require(process.argv[2]),
 };
 vm.runInNewContext(process.argv[1], sandbox);
 const run = (source) => vm.runInNewContext(source, sandbox);
@@ -43,12 +45,15 @@ if (owned.tag === "span") {
 }
 const head = run('matchHead({kind: "commit", title: "fix: x", message: "fix: x\\n\\nbody\\rend", parent: "", metrics: []})');
 const message = head.kids.find((kid) => kid && kid.attrs && kid.attrs.class === "commit-message");
+const shownMessages = (card) => run(`matchHead(${JSON.stringify({kind: "ask", title: "Bash: env -C /w git commit -F m.txt", parent: "", metrics: [], ...card})})`).kids.filter((kid) => kid && kid.attrs && kid.attrs.class === "commit-message").map(text);
+const asks = {filed: shownMessages({message: "fix: filed\n\nbody\rend"}), plain: shownMessages({message: ""})};
 const why = new Map([["review:a", ["fix(store): pass", "Reveal masked code before Grant (2 masked blocks to reveal): a.sh, b.py"]], ["operator:r", ["row", "red gate: accept its risk first (Shift+D)"]]]);
 const [list, details] = run("leftOutList")(why, new Map([["review:a", "Store"]]));
 const leftOut = list.kids.map((item) => item.kids[0].kids.map(text));
 list.kids[0].kids[0].attrs.on.click();
 const leftDetails = text(details.kids[1]);
-console.log(JSON.stringify({owners, plain: [plain.tag, text(plain)], owned: shape, listed, handed: sandbox.handed, message: text(message), leftOut, fronted: sandbox.fronted, leftDetails}));
+const payloads = Object.fromEntries([["raw", true], ["plain", false]].map(([name, raw]) => [name, run(`matchPayload(${JSON.stringify({kind: "ask", raw, directory: "/w/a", warnings: []})})`).kids.map((kid) => [kid.attrs.class, text(kid)])]));
+console.log(JSON.stringify({owners, plain: [plain.tag, text(plain)], owned: shape, listed, handed: sandbox.handed, message: text(message), asks, leftOut, fronted: sandbox.fronted, leftDetails, payloads, rawWords: sandbox.SignItems.RAW_WORDS}));
 """
 
 
@@ -65,9 +70,9 @@ def probed(dom: str) -> dict:
     parts.append(re.search(r"^  function handText\(.*?^  }$", dom, re.MULTILINE | re.DOTALL).group(0))
     parts.append(re.search(r"^  function handMenu\(.*?^  }$", dom, re.MULTILINE | re.DOTALL).group(0))
     match = MATCH.read_text(encoding="utf-8")
-    parts += [re.search(rf"^  function {name}\(.*?^  }}$", match, re.MULTILINE | re.DOTALL).group(0) for name in ("matchHead", "leftOutList")]
+    parts += [re.search(rf"^  function {name}\(.*?^  }}$", match, re.MULTILINE | re.DOTALL).group(0) for name in ("matchHead", "leftOutList", "matchPayload")]
     source = "\n".join(part.replace("  const ", "var ", 1) if part.startswith("  const ") else part for part in parts)
-    done = subprocess.run(["node", "-e", PROBE, source], capture_output=True, text=True, timeout=60, check=False)
+    done = subprocess.run(["node", "-e", PROBE, source, str(SIGNITEMS)], capture_output=True, text=True, timeout=60, check=False)
     if done.returncode != 0:
         raise AssertionError(done.stderr[-4000:])
     return json.loads(done.stdout)
@@ -100,6 +105,14 @@ class TestHandOwners(unittest.TestCase):
 
     def test_a_commit_message_keeps_its_line_breaks_and_still_reveals_a_carriage_return(self):
         self.assertEqual(self.data["message"], "fix: x\n\nbody⟨U+000D⟩end")
+
+    def test_an_ask_card_shows_the_message_of_its_message_file_revealed_and_an_ask_without_one_shows_none(self):
+        self.assertEqual(self.data["asks"], {"filed": ["fix: filed\n\nbody⟨U+000D⟩end"], "plain": []})
+
+    def test_a_raw_ask_card_says_it_runs_exactly_as_typed_above_its_directory_and_a_plain_one_does_not(self):
+        words = self.data["rawWords"]
+        self.assertTrue(words)
+        self.assertEqual(self.data["payloads"], {"raw": [["match-raw", words], ["match-directory", "/w/a"]], "plain": [["match-directory", "/w/a"]]})
 
     def test_the_left_out_notice_shows_one_short_line_per_card_and_keeps_the_full_reason_under_details(self):
         self.assertEqual(self.data["leftOut"], [["Store", "fix(store): pass", "2 masked blocks to reveal"], ["-", "row", "red gate"]])

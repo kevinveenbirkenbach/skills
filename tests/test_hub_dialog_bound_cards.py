@@ -31,6 +31,7 @@ from kvb_orchestrator.triage import request_kind
 from test_hub_match import MatchCase
 
 permission_hook = importlib.import_module("permission_hook")
+sessions = importlib.import_module("sessions")
 
 KEY = signing.call_key("Bash", {"command": "make deploy"})
 OTHER = signing.call_key("Bash", {"command": "make other"})
@@ -367,7 +368,7 @@ class TestCloserToken(unittest.TestCase):
         token = permission_hook.closer_token(self.replay, "s1")
         path = permission_hook.closer_path(self.replay, "s1")
         self.assertRegex(token, r"^[A-Za-z0-9_-]{43}$")
-        self.assertEqual((path.parent, path.read_text(encoding="ascii")), (self.replay.parent / permission_hook.CLOSERS, token))
+        self.assertEqual((path.parent, path.read_text(encoding="ascii")), (self.replay.parent / sessions.CLOSERS, token))
         self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
         self.assertEqual(stat.S_IMODE(path.parent.stat().st_mode) & 0o077, 0)
         self.assertEqual(permission_hook.closer_token(self.replay, "s1"), token)
@@ -378,9 +379,9 @@ class TestCloserToken(unittest.TestCase):
         path = permission_hook.closer_path(self.replay, "s1")
         path.parent.mkdir(parents=True)
         path.write_text(TOKEN, encoding="ascii")
-        real = permission_hook.read_closer
+        real = sessions.read_closer
         reads = iter([None])
-        with mock.patch.object(permission_hook, "read_closer", side_effect=lambda found: next(reads, real(found))), mock.patch.object(permission_hook.os, "link", wraps=os.link) as link:
+        with mock.patch.object(sessions, "read_closer", side_effect=lambda found: next(reads, real(found))), mock.patch.object(sessions.os, "link", wraps=os.link) as link:
             self.assertEqual(permission_hook.closer_token(self.replay, "s1"), TOKEN)
         self.assertEqual(link.call_count, 1)
         self.assertEqual((path.read_text(encoding="ascii"), sorted(name.name for name in path.parent.iterdir())), (TOKEN, ["s1.token"]))

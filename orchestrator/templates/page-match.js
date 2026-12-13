@@ -1209,6 +1209,7 @@
       placeRow(card),
       h("h2", {class: "match-title", "data-full": card.title_full ? revealed(card.title_full) : null}, revealed(card.title)),
       card.kind === "commit" && card.message ? h("pre", {class: "commit-message", title: "The commit message approval.py commit records, bound by the review digest"}, revealedLines(card.message)) : null,
+      card.kind === "ask" && card.message ? h("pre", {class: "commit-message"}, revealedLines(card.message)) : null,
       card.kind === "commit" ? h("p", {class: "muted commit-parent", title: `The parent commit the diff is drawn against, bound by the review digest: ${card.parent || "none, first commit"}`}, card.parent ? `parent ${card.parent.slice(0, 12)}` : "first commit") : null,
       card.stale ? h("p", {class: "match-stale"}, icon("bi-exclamation-triangle"), revealed(card.stale_reason)) : null);
   }
@@ -1248,7 +1249,7 @@
       return h("section", {class: "match-payload"}, ruleRequestBody({...card, detail: card.reason}));
     }
     if (card.kind === "ask") {
-      return h("section", {class: "match-payload"}, h("p", {class: "match-directory"}, revealed(card.directory)),
+      return h("section", {class: "match-payload"}, card.raw ? h("p", {class: "match-raw", role: "note"}, SignItems.RAW_WORDS) : null, h("p", {class: "match-directory"}, revealed(card.directory)),
         card.warnings.length ? h("p", {class: "match-warnings"}, card.warnings.map((warning) => pill(warning, "bad"))) : null, card.merge ? matchPreviewLine(card.merge) : null);
     }
     if (card.kind !== "command") {
@@ -1280,19 +1281,6 @@
   }
 
   /**
-   * @param {Object} merge the runner preview of a card: kind merge or commit-tree, head, base, target, and error, the git
-   * error line that kept the diff, "" for none.
-   * @returns {HTMLElement} the line naming what the diff below shows, or its error in place of the diff.
-   */
-  function matchPreviewLine(merge) {
-    const short = (oid) => oid.slice(0, 12);
-    const tree = merge.kind === "commit-tree";
-    const words = merge.error ? `${tree ? "No commit-tree diff" : "No merge preview"}: ${merge.error}`
-      : tree ? `Commits tree ${short(merge.target)} onto parent ${short(merge.base)}` : `Brings in ${short(merge.base)} → ${short(merge.target)}, onto HEAD ${short(merge.head)}`;
-    return h("p", {class: "match-merge", "data-kind": merge.kind, "data-error": String(Boolean(merge.error))}, icon(merge.error ? "bi-exclamation-triangle" : tree ? "bi-git" : "bi-sign-merge-left"), words);
-  }
-
-  /**
    * @param {HTMLElement} article the card.
    * @param {string} id the card id; the same id always gets the same two hues and pattern, so a redraw never flickers.
    */
@@ -1320,11 +1308,11 @@
   /**
    * @param {Object} card an ask or command card of Match.
    * @returns {Array<HTMLElement>} the card's command whole and wrapped in a box labelled Command (232), on an ask card
-   * with the Allow-similar wand in its top right corner, then the divider to the file list.
+   * but a raw one with the Allow-similar wand in its top right corner, then the divider to the file list.
    */
   function commandBox(card) {
     return [h("section", {class: "match-command-box", "aria-label": "Command"},
-      h("div", {class: "match-command-head"}, h("span", {class: "match-command-label"}, "Command"), card.kind === "ask" ? allowWand(card) : null),
+      h("div", {class: "match-command-head"}, h("span", {class: "match-command-label"}, "Command"), card.kind === "ask" && !card.raw ? allowWand(card) : null),
       commandChip(signedCommand(card), "match-command approve")), h("hr", {class: "match-command-divider"})];
   }
 
@@ -2541,7 +2529,7 @@
 
   /**
    * @param {Array<Array>} picked [card, decision] pairs from decided().
-   * @returns {object} lone: risk-accepted red-gate commits, each signed on its own first; rest: every other accept and
+   * @returns {object} lone: risk-accepted red-gate commits and accepted raw asks, each signed on its own first; rest: every other accept and
    * reject, signed together with dismissals: the dropped expired cards and failed rows, dismissed in the hub without a radio message;
    * gone: withdrawn rejects, sent by radio only, a withdrawn drop needing nothing; held: red-gate commits whose risk is
    * not accepted, which block the release until each is risk-accepted or sent back to the stack; bad: rows
@@ -2578,10 +2566,11 @@
     const bad = signed.filter(([card, decision]) => unreleasable(card, decision));
     const good = signed.filter((pair) => !bad.includes(pair));
     const commitsFirst = (pairs) => [...pairs.filter(([card]) => card.kind === "commit"), ...pairs.filter(([card]) => card.kind !== "commit")];
+    const alone = ([card, decision]) => (risky(card, decision) && decision.risk) || (card.raw && decision.verdict === "accept");
     return {
       skipped,
-      lone: good.filter(([card, decision]) => risky(card, decision) && decision.risk),
-      rest: commitsFirst(good.filter(([card, decision]) => !risky(card, decision) && decision.verdict !== "drop")),
+      lone: good.filter(alone),
+      rest: commitsFirst(good.filter((pair) => !alone(pair) && !risky(...pair) && pair[1].verdict !== "drop")),
       dismissals: good.filter(([, decision]) => decision.verdict === "drop"),
       gone: picked.filter(([card, decision]) => card.withdrawn && decision.verdict !== "drop"),
       held: good.filter(([card, decision]) => risky(card, decision) && !decision.risk),

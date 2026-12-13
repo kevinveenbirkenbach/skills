@@ -10,6 +10,7 @@ const SignItems = (() => {
   const CHOICE_CLASS = "call";
   const CHOICE_REQUEST = "send me your open decisions as choices";
   const RULE_ID = /^[0-9a-f]{16}$/;
+  const RAW_WORDS = "Unverified: runs exactly as typed, the same as Yes in Claude Code's dialog";
 
   const pyStrip = (text) => text.replace(EDGES, "");
   const codePoints = (text) => Array.from(text);
@@ -185,14 +186,14 @@ const SignItems = (() => {
    * @param {Object} shown the request the page lists for its entry, from which the signed items are built.
    * @param {string} commandSha256 the page's sha256 hex of shown.command (records.digest()).
    * @param {string} filesSha256 the page's sha256 hex of the canonical boundReview() of the card, "" for no files.
-   * @returns {boolean} whether the card showed exactly that request: title, command, directory, agent, an ask's tool and
-   * the documents digest; a commit card's tree, repository (matching.py repository_of()), worktree, branch and diff,
-   * the digest of the files it showed being the one the review binds; and an operator row's command digest. A release
-   * signs nothing else.
+   * @returns {boolean} whether the card showed exactly that request: title, command, directory, agent, an ask's tool
+   * and whether it is raw, the commit message and the documents digest; a commit card's tree, repository (matching.py repository_of()),
+   * worktree, branch and diff, the digest of the files it showed being the one the review binds; and an operator row's
+   * command digest. A release signs nothing else.
    */
   function judged(card, shown, commandSha256, filesSha256) {
     const same = (card.title_full || card.title) === shown.title && card.command === shown.command && card.directory === shown.directory && (card.agent || "") === (shown.agent || "")
-      && (card.documents_sha256 || "") === (shown.documents_sha256 || "") && (card.tool || "") === (shown.tool || "");
+      && (card.documents_sha256 || "") === (shown.documents_sha256 || "") && (card.tool || "") === (shown.tool || "") && (card.message || "") === (shown.message || "") && Boolean(card.raw) === Boolean(shown.raw);
     if (card.kind === "commit") {
       const repo = shown.repo.endsWith("/.git") ? shown.repo.slice(0, -"/.git".length) : shown.repo;
       return same && card.hash === shown.tree && card.repo === repo && card.worktree === shown.worktree && card.branch === shown.branch && card.diff_sha256 === shown.diff_sha256 && filesSha256 === shown.diff_sha256;
@@ -219,9 +220,13 @@ const SignItems = (() => {
    * @param {string} rulesSha256 the ask's staged_diff.rules_digest() of the MEDUSA rules its diff was masked with.
    * @param {string} parent the parent commit the card shows, which the diff is drawn against; "" for none.
    * @param {string} branch the branch the card shows, which the granted commit lands on; "" for none.
-   * @returns {Object} what signing.ask_digest() hashes: boundReview() without message, with the branch when there is one.
+   * @param {string} [message] the commit message the card shows of a commit whose command names a -F file, which
+   * approval.py tree-commit records; "" or left out for one whose command holds its message.
+   * @param {boolean} [raw] whether the ask is a raw one, which runs exactly as typed; false or left out for any other.
+   * @returns {Object} for a raw ask {raw: true}, which signing.raw_digest() hashes, else what signing.ask_digest() hashes:
+   * boundReview() with that message, with the branch when there is one.
    */
-  const boundAsk = (diff, sealedSha256, filesSha256, rulesSha256, parent, branch) => ({...boundReview(diff, sealedSha256, filesSha256, rulesSha256, "", parent), ...(branch ? {branch} : {})});
+  const boundAsk = (diff, sealedSha256, filesSha256, rulesSha256, parent, branch, message = "", raw = false) => (raw ? {raw: true} : {...boundReview(diff, sealedSha256, filesSha256, rulesSha256, message, parent), ...(branch ? {branch} : {})});
 
   /**
    * @param {string[]} paths a decision's document paths.
@@ -241,7 +246,7 @@ const SignItems = (() => {
   const unrendered = (signed, fields) => signed.flatMap((item) => (RENDERED[item.kind] || []).map((key) => item[key]))
     .filter((value) => typeof value === "string" && value !== "" && !(Array.isArray(fields) && fields.includes(value)));
 
-  return {EVERYONE, CHOICE_REQUEST, items, rule, storedRule, ruleAsked, agent, choiceText, pyStrip, pySorted, requestMark, subject, bound, judged, boundReview, boundAsk, documentsOf, unrendered};
+  return {EVERYONE, CHOICE_REQUEST, RAW_WORDS, items, rule, storedRule, ruleAsked, agent, choiceText, pyStrip, pySorted, requestMark, subject, bound, judged, boundReview, boundAsk, documentsOf, unrendered};
 })();
 if (typeof module === "object" && module.exports) {
   module.exports = SignItems;

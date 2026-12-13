@@ -9,7 +9,7 @@ from pathlib import Path
 from .council import agent
 from .records import iso_epoch
 from .register import ENDED, status_of
-from .signed import signing
+from .signed import pruning, signing
 
 LABEL_PARTS = 3
 FLOW_LIMIT = 16
@@ -85,7 +85,7 @@ def kept_by(planned: dict | None, tip: str, upstream_of: str, stale: str) -> str
 
     Returns:
         Why the hub offers no delete: a stale dry run, or from that dry run
-        what keeps the branch (signing.local_keeps, the predicate the host
+        what keeps the branch (pruning.local_keeps, the predicate the host
         runner refuses by, then the local upstream), or that it has not
         planned this tip yet; "" when it deletes exactly the local branch at
         this tip.
@@ -94,7 +94,7 @@ def kept_by(planned: dict | None, tip: str, upstream_of: str, stale: str) -> str
         return f"pkgmgr branch cleanup --local plan stale: {stale}; use branch gc ({GC_SKILL}, pkgmgr gc)"
     if planned is None or planned.get("local_sha") != tip:
         return f"no pkgmgr branch cleanup --local dry run of {tip[:12]} yet: the tree timer writes {LOCAL_PLAN} within a minute"
-    keeps = signing.local_keeps(planned) or (f"kept: local upstream of {upstream_of}" if upstream_of else "")
+    keeps = pruning.local_keeps(planned) or (f"kept: local upstream of {upstream_of}" if upstream_of else "")
     return f"pkgmgr branch cleanup --local keeps it: {keeps}; use branch gc ({GC_SKILL}, pkgmgr gc)" if keeps else ""
 
 
@@ -175,7 +175,7 @@ def branch(item: dict, path: str, default: object, planned: dict | None, upstrea
     return {
         "held": held,
         "kept": kept,
-        "token_free": signing.token_free(planned, default) if candidate and planned is not None else False,
+        "token_free": pruning.token_free(planned, default) if candidate and planned is not None else False,
         "name": item["branch"],
         "head": head,
         "upstream": item["upstream"] or "",

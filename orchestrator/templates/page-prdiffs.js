@@ -78,3 +78,16 @@
       return h("section", {class: "match-pr-diff", "data-pr": diff.slug, "data-state": diff.state, "data-moved": String(Boolean(diff.moved))}, h("h3", {class: "match-pr-title"}, link, range), moved, body);
     });
   }
+
+  /**
+   * @param {Object} merge the runner preview of a card: kind merge or commit-tree, head, base, target, and error, the git
+   * error line that kept the diff, "" for none.
+   * @returns {HTMLElement} the line naming what the diff below shows, or its error in place of the diff.
+   */
+  function matchPreviewLine(merge) {
+    const short = (oid) => oid.slice(0, 12);
+    const tree = merge.kind === "commit-tree";
+    const words = merge.error ? `${tree ? "No commit-tree diff" : "No merge preview"}: ${merge.error}`
+      : tree ? `Commits tree ${short(merge.target)} onto parent ${short(merge.base)}` : `Brings in ${short(merge.base)} → ${short(merge.target)}, onto HEAD ${short(merge.head)}`;
+    return h("p", {class: "match-merge", "data-kind": merge.kind, "data-error": String(Boolean(merge.error))}, icon(merge.error ? "bi-exclamation-triangle" : tree ? "bi-git" : "bi-sign-merge-left"), words);
+  }

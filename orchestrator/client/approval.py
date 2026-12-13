@@ -39,7 +39,8 @@
         in place of the agent's git commit, and only that
         (permission_hook.reviewed_commit): commit_pinned() checks the
         signed ask against exactly this tree, parent and branch, takes the
-        message from the signed command and --dir as its worktree root,
+        message from the signed command, or from the -F file it names under
+        the digest that binds the message, and --dir as its worktree root,
         consumes the approval, never a rule, then writes the commit object
         of the pinned tree, as commit builds it, recorded in
         committing.LEDGER as an ask's.
@@ -249,6 +250,29 @@ def commit_reviewed(args: argparse.Namespace, rules: Path | None, config: Callab
     return f"committed {commit}: tree {item['tree']} on {item['branch']} after {parents or 'no commit'}{left}{quit_note}"
 
 
+def pinned_review(args: argparse.Namespace, parts: tuple, rules: Path | None, config: Callable[[str], str]) -> tuple[Path, str, str]:
+    """Args:
+        args: tree-commit's options (commit_pinned()).
+        parts: staged_diff.commit_parts() of the signed command.
+
+    Returns:
+        The worktree root the signed command commits in, the message it
+        names (committing.message_of()) and signing.ask_digest() of the
+        pinned tree's review against the pinned parent there, as the hook
+        built it, binding that message for a -F file; Refused when one
+        cannot be read.
+    """
+    try:
+        top = staged_diff.toplevel(parts[0])
+        diff, sealed, files = staged_diff.commit_tree_review(top, args.tree, [args.parent] if args.parent else [], rules)
+        message = committing.message_of(parts[1], parts[2], parts[3], config)
+    except (OSError, ValueError, subprocess.SubprocessError, staged_diff.DiffError) as error:
+        raise Refused(f"the pinned tree or the signed message cannot be read: {error}") from error
+    bound = {"sealed_sha256": part_digest(sealed, args.salt), "files_sha256": part_digest(files, args.salt), "rules_sha256": staged_diff.rules_digest(rules), "parent": args.parent, "branch": args.branch,
+             "message": message if parts[4] else ""}
+    return top, message, ask_digest(diff, bound)
+
+
 def commit_pinned(args: argparse.Namespace, rules: Path | None, config: Callable[[str], str], ledger: Path) -> str:
     """Args:
         args: tree-commit's options as permission_hook.reviewed_commit()
@@ -270,7 +294,10 @@ def commit_pinned(args: argparse.Namespace, rules: Path | None, config: Callable
         the hook built it, in the worktree root that command commits in,
         and consumed it in the replay store; the message is the one the
         signed command names (staged_diff.commit_parts(),
-        committing.message_of()). Refused otherwise, before anything is
+        committing.message_of()), which that digest binds too when the
+        signed command reads it from a -F file, so a file that reads
+        otherwise now than when the operator saw it refuses before the
+        approval is consumed. Refused otherwise, before anything is
         written, a replay store that cannot be written and an approvers
         file or replay store that is no trust_store() under its root
         (pinned_trust()) and a replay store other than REPLAY_ROOT /
@@ -287,14 +314,8 @@ def commit_pinned(args: argparse.Namespace, rules: Path | None, config: Callable
         raise Refused("the commit message, the command or the proof is no base64 of UTF-8 or JSON") from error
     parts = staged_diff.commit_parts(command, args.cwd)
     if parts is None:
-        raise Refused("the signed command is no git commit -m of the staged index")
-    try:
-        top = staged_diff.toplevel(parts[0])
-        diff, sealed, files = staged_diff.commit_tree_review(top, args.tree, [args.parent] if args.parent else [], rules)
-        message = committing.message_of(parts[1], parts[2], parts[3], config)
-    except (OSError, ValueError, subprocess.SubprocessError, staged_diff.DiffError) as error:
-        raise Refused(f"the pinned tree or the signed message cannot be read: {error}") from error
-    digest = ask_digest(diff, part_digest(sealed, args.salt), part_digest(files, args.salt), staged_diff.rules_digest(rules), args.parent, args.branch)
+        raise Refused("the signed command is no git commit -m or -F of the staged index, or its -F file cannot be read")
+    top, message, digest = pinned_review(args, parts, rules, config)
     item = diff_ask_item(ask_item(args.ask, SHELL, command, args.cwd, args.session), digest)
     trust = pinned_trust(Path(args.approvers), Path(args.replay), int(args.port))
     if trust.replay != REPLAY_ROOT / committing.TREE_REPLAY:

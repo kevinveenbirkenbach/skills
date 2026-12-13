@@ -30,6 +30,7 @@ DROPPED_SUFFIXES = {**{kind_name: (SEALED_SUFFIX[kind_name], FILES_SUFFIX[kind_n
 DOCUMENT_CAP = 12
 DOCUMENT_SUFFIX = ".md"
 SALT_BYTES = 32
+ASK_PARTS = ("salt", "rules_sha256", "files_sha256", "parent", "branch", "message")
 
 
 def counted(value: object) -> bool:
@@ -236,6 +237,23 @@ def branch_of(arguments: dict) -> str:
     return named
 
 
+def ask_message_of(arguments: dict) -> str:
+    """Returns:
+        The commit message a commit ask names whose command reads it from a
+        -F file (staged_diff.message_text()), at most
+        limits.COMMIT_MESSAGE_LIMIT bytes of UTF-8 with no hidden character
+        on any line, which the ask digest binds (signing.ask_digest()) and
+        its cards show; "" for one whose command holds its message.
+    """
+    named = arguments.get("message", "")
+    if not isinstance(named, str) or len(named.encode("utf-8", "surrogatepass")) > limits.COMMIT_MESSAGE_LIMIT:
+        raise ToolError(f"message must be text of at most {limits.COMMIT_MESSAGE_LIMIT} bytes of UTF-8")
+    hidden = signing.hidden_problem([{"message": line} for line in named.split("\n")], "message")
+    if hidden:
+        raise ToolError(hidden)
+    return named
+
+
 def rules_of(arguments: dict) -> str:
     """Returns:
         The rules_sha256 a review request or runner preview names, the
@@ -282,6 +300,58 @@ def part_of(arguments: dict, part: str, value: dict | None, salt: str) -> str:
     if value is not None and named is not None and named != own:
         raise ToolError(f"{part}_sha256 is not the digest of the {part} shipped")
     return named if value is None and named is not None else own
+
+
+def shipped_diff(payload: dict) -> tuple[list[dict] | None, dict[str, str], dict[str, dict]]:
+    """Args:
+        payload: the hook's ask; its diff, sealed and files are popped.
+
+    Returns:
+        The diff (valid_diff()), sealed patches (valid_sealed()) and whole
+        files (valid_files()) the ask ships; None, {} and {} for what it
+        leaves out.
+    """
+    diff = valid_diff(payload.pop("diff")) if "diff" in payload else None
+    sealed = valid_sealed(payload.pop("sealed"), diff) if "sealed" in payload else {}
+    files = valid_files(payload.pop("files"), diff) if "files" in payload else {}
+    return diff, sealed, files
+
+
+def ask_digests(payload: dict, shipped: tuple[list[dict] | None, dict[str, str], dict[str, dict]]) -> dict:
+    """Args:
+        payload: the hook's ask; its ASK_PARTS are popped.
+        shipped: shipped_diff() of the ask.
+
+    Returns:
+        For an ask with a diff its part digests (part_of(), rules_of(),
+        parent_of(), branch_of(), ask_message_of()) and as diff_sha256 the
+        signing.ask_digest() the hook bound them with; {} for an ask
+        without, ToolError when it names a part all the same.
+    """
+    diff, sealed, files = shipped
+    bound_parts = {name: payload.pop(name) for name in ASK_PARTS if name in payload}
+    if diff is None and bound_parts:
+        raise ToolError("salt, rules_sha256, files_sha256, parent, branch and message bind the parts of a shipped diff; an ask without diff names none")
+    salt = salt_of(bound_parts)
+    parts = {"sealed_sha256": part_of({}, "sealed", sealed, salt), "files_sha256": part_of(bound_parts, "files", files or None, salt), "rules_sha256": rules_of(bound_parts), "parent": parent_of(bound_parts),
+             "branch": branch_of(bound_parts), "message": ask_message_of(bound_parts)}
+    return {} if diff is None else {**parts, "diff_sha256": signing.ask_digest(diff, parts)}
+
+
+def store_shipped(folder: Path, ask_id: str, shipped: tuple[list[dict] | None, dict[str, str], dict[str, dict]]) -> None:
+    """Args:
+        folder: the hub's page folder.
+        ask_id: the id of the ask.
+        shipped: shipped_diff() of the ask; what it ships is stored under
+            the id, nothing of what it leaves out.
+    """
+    diff, sealed, files = shipped
+    if diff is not None:
+        store_diff(folder, "ask", ask_id, diff)
+    if sealed:
+        store_sealed(folder, "ask", ask_id, sealed)
+    if files:
+        store_files(folder, "ask", ask_id, files)
 
 
 def bound_part(review: dict, part: str, value: dict) -> dict:

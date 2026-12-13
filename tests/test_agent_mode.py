@@ -17,7 +17,7 @@ SCRIPTS = REPO_ROOT / "skills" / "kvb-org-organize" / "scripts"
 SPEC = importlib.util.spec_from_file_location("kvb_test_agent_mode", SCRIPTS / "agent_mode.py")
 agent_mode = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(agent_mode)
-permission_hook = importlib.import_module("permission_hook")
+sessions = importlib.import_module("sessions")
 
 HOME = Path("/home/agent")
 PROJECT = HOME / "repo"
@@ -132,7 +132,7 @@ class TestBeatCarriesTheMode(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.folder = Path(tmp.name)
-        self.hook = permission_hook
+        self.hook = sessions
         for patched in (mock.patch.dict(os.environ, {"KVB_MODE_DIR": str(self.folder)}), mock.patch.object(agent_mode, "MANAGED", self.folder / "no-managed.json")):
             patched.start()
             self.addCleanup(patched.stop)

@@ -74,7 +74,7 @@ class TestHubDeny(HubCase):
             self.settle(lambda: self.ask_status(ask_id, "0") == "denied")
         answer = json.loads(self.get(f"/api/asks/{ask_id}?wait=0")[2])
         self.assertEqual((answer["channel"], answer["reason"], answer["proof"]), ("call", "not now, run the gate first", proof))
-        self.assertEqual(permission_hook.decision(answer, subject, self.trust()), {"behavior": "deny", "message": f"{permission_hook.DENIED} Reason: not now, run the gate first"})
+        self.assertEqual(permission_hook.decision(answer, subject, self.trust(), False), {"behavior": "deny", "message": f"{permission_hook.DENIED} Reason: not now, run the gate first"})
         self.settle(lambda: self.radio() != [])
         sent = self.radio()[-1]
         self.assertEqual(sent[:5], ["send", "call", "--to", "Skills session", "--session"])
@@ -297,8 +297,8 @@ class TestHubDeny(HubCase):
         item = signing.ask_item("0123456789abcdef", "Bash", "make deploy", "/repo", "s1")
         plain = {"behavior": "deny", "message": permission_hook.DENIED}
         signed = self.answer(signer, item, "post", "run the gate")
-        self.assertEqual(permission_hook.decision(signed, item, self.trust()), {"behavior": "deny", "message": f"{permission_hook.DENIED} Reason: run the gate"})
-        long = permission_hook.decision(self.answer(signer, item, "post", "a\x1b[2Jb" + "x" * 3000), item, self.trust())["message"]
+        self.assertEqual(permission_hook.decision(signed, item, self.trust(), False), {"behavior": "deny", "message": f"{permission_hook.DENIED} Reason: run the gate"})
+        long = permission_hook.decision(self.answer(signer, item, "post", "a\x1b[2Jb" + "x" * 3000), item, self.trust(), False)["message"]
         self.assertTrue(long.startswith(f"{permission_hook.DENIED} Reason: a?[2Jb"), long[:80])
         self.assertLessEqual(len(long), len(permission_hook.DENIED) + 10 + permission_hook.REASON_LIMIT)
         fresh = self.answer(signer, item, "post", "run the gate")
@@ -315,8 +315,8 @@ class TestHubDeny(HubCase):
             ("other ask", fresh, {**item, "id": "fedcba9876543210"}),
         ):
             with self.subTest(name=name):
-                self.assertEqual(permission_hook.decision(answer, about, self.trust()), plain)
-        self.assertEqual(permission_hook.decision(signed, item, self.trust()), plain)
+                self.assertEqual(permission_hook.decision(answer, about, self.trust(), False), plain)
+        self.assertEqual(permission_hook.decision(signed, item, self.trust(), False), plain)
 
     def trust(self) -> verifier.Trust:
         return verifier.Trust(approvers=self.approvers, replay=self.replay / "hook.json", origin=self.origin)

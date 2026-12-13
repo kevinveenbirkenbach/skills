@@ -92,6 +92,22 @@ def seconds(arguments: dict, name: str, cap: float) -> float:
     return float(min(value, cap))
 
 
+def flag_of(payload: dict, name: str) -> bool:
+    """Args:
+        name: an optional flag of payload, such as bound, which the hook
+            sends when its registration also closes the session's cards, or
+            raw, which it sends for a Bash line it cannot verify
+            (permission_hook.unapprovable()).
+
+    Returns:
+        That flag, popped from payload; False when absent.
+    """
+    found = payload.pop(name, False)
+    if not isinstance(found, bool):
+        raise ToolError(f"{name} must be true or false")
+    return found
+
+
 def decode(body: bytes) -> dict:
     try:
         data = json.loads(body)

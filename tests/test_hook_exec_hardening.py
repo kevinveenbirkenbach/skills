@@ -439,7 +439,7 @@ class TestShellLinesReachingGit(Repos):
         self.assertEqual(found, {command: command not in SIGNED_LINES for command in LINES})
         self.assertIsNone(permission_hook.bound(ALLOW, self.ask(repo, "git commi\\t -am x"), None))
 
-    def test_the_round_14_lines_never_reach_the_hub_and_the_reviewed_commit_still_becomes_a_tree_commit(self):
+    def test_the_round_14_lines_are_unapprovable_and_the_reviewed_commit_still_becomes_a_tree_commit(self):
         repo = self.fresh("round14")
         stage_a(repo)
         self.assertEqual([command for command in ROUND_14 if not permission_hook.unapprovable(self.ask(repo, command))], [])
@@ -450,7 +450,7 @@ class TestShellLinesReachingGit(Repos):
         words = shlex.split(permission_hook.reviewed_commit({"tool_input": {"command": command}}, ask, pinned, grant)["updatedInput"]["command"])
         self.assertEqual((permission_hook.unapprovable(ask), words[2], words[words.index("--tree") + 1]), (False, "tree-commit", pinned["tree"]))
 
-    def test_the_round_15_lines_never_reach_the_hub_and_a_bare_remote_show_still_does(self):
+    def test_the_round_15_lines_are_unapprovable_and_a_bare_remote_show_is_not(self):
         repo = self.fresh("round15")
         self.assertEqual(([command for command in ROUND_15 if not permission_hook.unapprovable(self.ask(repo, command))], git_lines.git_grant("git remote show", str(repo))), ([], "remote"))
 

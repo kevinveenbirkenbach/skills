@@ -275,7 +275,9 @@ class Matching:
         Returns:
             Its card: kind ask, decision (a choice or a decision row) or rule;
             entry names the inbox kind a release signs, metrics the scores
-            its question, command or reason carries.
+            its question, command or reason carries, message the commit
+            message an ask's digest binds for a -F file, "" for none, raw
+            whether the ask is a raw one.
         """
         files = []
         if item["kind"] == "ask" and item["diff"]:
@@ -294,7 +296,7 @@ class Matching:
             "metrics": metric_chips("\n".join((item["title"], item["command"], item["detail"])), labels, False), "gate": "", "hash": shown, "live_hash": shown, "stale": False, "stale_reason": "",
             "files": files, "folds": diff_folds(files), "verdicts": self.seen_hunks.of(f"{item['kind']}:{item['id']}", files or []), "hunks": hunks_of(files or []), "command": item["command"], "directory": item["directory"], "reason": item["detail"], "sha256": item["sha256"], "options": item["options"],
             "recommended": item["recommended"], "multi": item["multi"], "warnings": item["warnings"], "rule": item["rule"], "dry_run": item["dry_run"], "merge": preview_line(preview),
-            "documents": item["documents"], "documents_sha256": item.get("documents_sha256", ""), "tool": item.get("tool", ""),
+            "documents": item["documents"], "documents_sha256": item.get("documents_sha256", ""), "tool": item.get("tool", ""), "message": item.get("message", ""), "raw": bool(item.get("raw")),
         }
 
     def command_card(self, row: dict, agent: str, born: float | None, roots: list[str] | None, scan: dict, labels: dict | None) -> dict:

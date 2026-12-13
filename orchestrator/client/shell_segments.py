@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import functools
 import re
+import shlex
+from pathlib import Path
 from typing import NamedTuple
 
 import hub_limits
@@ -39,6 +41,23 @@ ASSIGNED = "sets a variable before the command"
 COMPOUND = "starts a compound command"
 EVALUATED = "runs text as code"
 MOVED = "changes what the later commands of the chain run in"
+SHELL_MARKS = ("$", "`", "<", ">", "\n", "\r", ";", "&", "|")
+VERBS = ("commit", "commit-tree", "merge")
+COMMIT_LONGS = {
+    "quiet", "verbose", "file", "author", "date", "message", "reedit-message", "reuse-message", "fixup", "squash", "reset-author", "trailer", "signoff",
+    "template", "edit", "cleanup", "status", "gpg-sign", "all", "include", "interactive", "patch", "unified", "inter-hunk-context", "only", "no-verify",
+    "dry-run", "short", "branch", "ahead-behind", "porcelain", "long", "null", "amend", "no-post-rewrite", "untracked-files", "pathspec-from-file",
+    "pathspec-file-nul", "allow-empty", "allow-empty-message", "verify", "post-rewrite", "no-quiet", "no-verbose", "no-file", "no-author", "no-date",
+    "no-message", "no-reedit-message", "no-reuse-message", "no-fixup", "no-squash", "no-reset-author", "no-trailer", "no-signoff", "no-template", "no-edit",
+    "no-cleanup", "no-status", "no-gpg-sign", "no-all", "no-include", "no-interactive", "no-patch", "no-only", "no-dry-run", "no-short", "no-branch",
+    "no-ahead-behind", "no-porcelain", "no-long", "no-null", "no-amend", "no-untracked-files", "no-pathspec-from-file", "no-pathspec-file-nul", "no-allow-empty",
+    "no-allow-empty-message",
+}
+LONG_ARGS = {"message", "file", "reuse-message", "reedit-message", "template", "author", "date", "cleanup", "fixup", "squash", "trailer", "unified", "inter-hunk-context"}
+NARROWING = {"only", "include", "interactive", "patch", "pathspec-from-file", "no-all"}
+REWRITING = {"amend"}
+SHORT_ARGS = set("mFcCtuSU")
+KEPT_VARS = {"GIT_EDITOR", "GIT_SEQUENCE_EDITOR", "GIT_PAGER", "GIT_TERMINAL_PROMPT", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_AUTHOR_DATE", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "GIT_COMMITTER_DATE"}
 
 
 class Unparsed(Exception):
@@ -276,3 +295,128 @@ def parsed(command: str) -> tuple[tuple[Segment, ...], str]:
         return tuple(segments(command)), ""
     except Unparsed as error:
         return (), blocked(command, error.index, error.size, error.reason)
+
+
+def git_words(command: str, cwd: str) -> tuple[Path, list[str]] | None:
+    """Returns:
+        For a command that is one git VERBS call, optionally behind what
+        staged_diff.commit_of() passes, the directory it runs in and its
+        words from the verb on; None for any other command and for one
+        holding any of SHELL_MARKS, which a shell would expand or chain.
+    """
+    if any(mark in command for mark in SHELL_MARKS):
+        return None
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        return None
+    if any(word in {";", "&&", "||", "|", "&"} for word in words):
+        return None
+    place, words = launched(Path(cwd), words)
+    if not words or Path(words[0]).name != "git":
+        return None
+    place, rest = past_git_options(place, words[1:])
+    return (place, rest) if rest else None
+
+
+def launched(place: Path, words: list[str]) -> tuple[Path, list[str]]:
+    """Returns:
+        The directory and the words of the program a command starts, past
+        variable assignments and env with -C or --chdir; no words when an
+        assignment names a GIT_ variable outside KEPT_VARS or env takes
+        another option.
+    """
+    words = past_assignments(words)
+    if words and Path(words[0]).name == "env":
+        place, words = past_env_options(place, words[1:])
+        words = past_assignments(words)
+    return place, words
+
+
+def past_assignments(words: list[str]) -> list[str]:
+    while words and (assigned := ASSIGNMENT.match(words[0])):
+        if assigned.group(1).startswith("GIT_") and assigned.group(1) not in KEPT_VARS:
+            return []
+        words = words[1:]
+    return words
+
+
+def past_env_options(place: Path, words: list[str]) -> tuple[Path, list[str]]:
+    while words and words[0].startswith("-"):
+        if words[0] in ("-C", "--chdir") and len(words) > 1:
+            place, words = place / words[1], words[2:]
+        elif words[0].startswith("--chdir="):
+            place, words = place / words[0].partition("=")[2], words[1:]
+        else:
+            return place, []
+    return place, words
+
+
+def past_git_options(place: Path, rest: list[str]) -> tuple[Path, list[str]]:
+    while rest and rest[0] not in VERBS:
+        if rest[0] == "-C" and len(rest) > 1:
+            place, rest = place / rest[1], rest[2:]
+        elif rest[0] in ("--no-pager", "-P", "--no-optional-locks"):
+            rest = rest[1:]
+        else:
+            return place, []
+    return place, rest
+
+
+def index_only(words: list[str]) -> bool:
+    """Returns:
+        True when git commit with these words records exactly the staged
+        index on top of HEAD: every word an option() it knows or that
+        option's argument, none -a or --all, NARROWING, REWRITING, -o, -i,
+        -p, and no pathspec.
+    """
+    skip = False
+    for at, word in enumerate(words):
+        if skip:
+            skip = False
+            continue
+        if word == "--":
+            return not words[at + 1 :]
+        found = option(word)
+        if found is None or found[0]:
+            return False
+        skip = found[1]
+    return True
+
+
+def option(word: str) -> tuple[bool, bool] | None:
+    """Returns:
+        Whether a git commit option word is -a or --all and whether the next
+        word is its argument, a long option named in full or by a prefix of
+        exactly one of COMMIT_LONGS (what git 2.56 lists for git commit
+        --git-completion-helper-all); None for NARROWING, REWRITING, -o,
+        -i, -p, a pathspec and a long option it names no single one of.
+    """
+    if word.startswith("--"):
+        name = long_option(word[2:].partition("=")[0])
+        return None if name is None or name in NARROWING | REWRITING else (name == "all", name in LONG_ARGS and "=" not in word)
+    if word.startswith("-") and word != "-":
+        return cluster(word[1:])
+    return None
+
+
+def long_option(name: str) -> str | None:
+    if name in COMMIT_LONGS:
+        return name
+    found = [known for known in COMMIT_LONGS if known.startswith(name)]
+    return found[0] if len(found) == 1 else None
+
+
+def cluster(letters: str) -> tuple[bool, bool] | None:
+    """Returns:
+        Whether a short option cluster holds -a and whether the next word is
+        its argument; None when it holds -o, -i or -p.
+    """
+    everything = False
+    for at, letter in enumerate(letters):
+        if letter in "oip":
+            return None
+        everything = everything or letter == "a"
+        if letter in SHORT_ARGS:
+            return everything, at == len(letters) - 1 and letter in "mFcCtU"
+    return everything, False

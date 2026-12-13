@@ -1,27 +1,28 @@
 from __future__ import annotations
 
 import itertools
-import os
 import re
-import subprocess
 
 import hub_limits
 import shell_segments
-import staged_diff
+import staged_tree
 
 GRANTS = hub_limits.GIT_GRANTS
 GIT_TOKEN = re.compile(r"(?<![A-Za-z0-9_.-])git(?![A-Za-z0-9_.])")
+GIT_WORD = re.compile(r"(?<![\w-])git(?![\w-])")
+COMMIT_WORD = re.compile(r"(?<![\w-])commit(?![\w-])")
+QUOTING = re.compile(r"[\"'\\]")
 EXPANDING = shell_segments.SUBSTITUTIONS
 REDIRECTS = shell_segments.REDIRECTIONS
 CONTROLS = ";&|()\n"
 CLEAN_WORD = re.compile(r"[^'\"\\*?\[$`]+|'[^']*'|\"[^\"\\$`]*\"")
 BRACE_LIST = re.compile(r"\{[^}]*(?:,|\.\.)")
-FILTER_KEYS = r"^filter\..*\.(clean|smudge|process)$"
-OPERATOR_SCOPES = ("global", "system")
-CONFIG_SECONDS = 5
-GITLINK = b"160000 "
-SUBMODULE_LIMIT = 16
-SUBMODULE_DEPTH = 3
+CHDIR = ("-C", "--chdir")
+CHDIR_JOINED = "--chdir="
+ENV_FLAGS = ("-i", "--ignore-environment", "--")
+ENV_VALUED = ("-u", "--unset", "-C", "--chdir")
+ENV_JOINED = ("--unset=", "--chdir=")
+RUNNING = (*hub_limits.LAUNCHING, *hub_limits.SHELLS, "evaluators")
 
 
 def shell_commands(command: str) -> tuple[list[list[tuple[str, str]]], bool, bool] | None:
@@ -97,30 +98,56 @@ def plain_assignment(raw: str) -> bool:
     return found is not None and "[" not in found.group()
 
 
+def env_git(words: list[str]) -> list[str] | None:
+    """Returns:
+        For the decoded words of one simple command that is env with
+        exactly one -C <dir>, --chdir <dir> or --chdir=<dir> naming a
+        directory, followed directly by the git word, its words from that
+        git word on; None for any other command, a second -C included.
+    """
+    if words[:1] != ["env"] or len(words) < 3:
+        return None
+    if words[1] in CHDIR and words[2] and words[3:4] == ["git"]:
+        return words[3:]
+    return words[2:] if words[1].startswith(CHDIR_JOINED) and words[1] != CHDIR_JOINED and words[2] == "git" else None
+
+
+def command_words(words: list[tuple[str, str]]) -> list[tuple[str, str]]:
+    """Args:
+        words: (as written, decoded) of one simple command past its variable
+            assignments.
+
+    Returns:
+        Its command words: every word when the first is of
+        hub_limits.LAUNCHING, the git word of an env_git() prefix, else the
+        first word alone.
+    """
+    if words and hub_limits.named(words[0][1], *hub_limits.LAUNCHING):
+        return words
+    rest = env_git([decoded for _, decoded in words])
+    return words[:1] if rest is None else words[len(words) - len(rest) :][:1]
+
+
 def launch_plain(words: list[tuple[str, str]]) -> bool:
     """Returns:
-        Whether every command word of one simple command is a clean_word()
-        that names no word of hub_limits.SHELLS or hub_limits.BUILTINS
-        (hub_limits.named()): its first word past variable assignments
-        without a subscript, and every later word when that one is of
-        hub_limits.LAUNCHING.
+        Whether every command_words() word of one simple command, past its
+        variable assignments without a subscript, is a clean_word() that
+        names no word of hub_limits.SHELLS or hub_limits.BUILTINS
+        (hub_limits.named()).
     """
     named = list(itertools.dropwhile(lambda word: plain_assignment(word[0]), words))
-    head = named if named and hub_limits.named(named[0][1], *hub_limits.LAUNCHING) else named[:1]
-    return all(clean_word(raw) and not hub_limits.named(decoded, *hub_limits.SHELLS, *hub_limits.BUILTINS) for raw, decoded in head)
+    return all(clean_word(raw) and not hub_limits.named(decoded, *hub_limits.SHELLS, *hub_limits.BUILTINS) for raw, decoded in command_words(named))
 
 
 def plain_segment(part: shell_segments.Segment) -> bool:
     """Returns:
         launch_plain() of one segment the one parser reads, whose words hold
-        no assignment and no evaluator: its first word, and every later word
-        when that one is of hub_limits.LAUNCHING, is a clean_word() naming
-        no word of hub_limits.SHELLS, and the command bash runs (its head)
-        is none of hub_limits.BUILTINS.
+        no assignment and no evaluator: every command_words() word is a
+        clean_word() naming no word of hub_limits.SHELLS, and the command
+        bash runs (its head) is none of hub_limits.BUILTINS.
     """
     words = list(zip(part.words, part.values, strict=True))
-    head = words if hub_limits.named(part.values[0], *hub_limits.LAUNCHING) else words[:1]
-    return all(clean_word(raw) and not hub_limits.named(value, *hub_limits.SHELLS) for raw, value in head) and not hub_limits.named(part.values[part.head], *hub_limits.BUILTINS)
+    return all(clean_word(raw) and not hub_limits.named(value, *hub_limits.SHELLS) for raw, value in command_words(words)) and not hub_limits.named(part.values[part.head], *hub_limits.BUILTINS)
 
 
 def reaches_git(command: str, commands: list[list[tuple[str, str]]]) -> bool:
@@ -158,10 +185,14 @@ def granted_verb(words: list[str]) -> str | None:
     """Returns:
         For the decoded words of one simple command: GRANTS commit for git,
         GRANTS globals only, then that verb, whatever follows, which the
-        permission hook then binds or refuses; a GRANTS verbs entry whose
-        arguments fit() it and hold no refused_option(); None for any other
-        command.
+        permission hook then binds or refuses, also behind an env_git()
+        prefix; a GRANTS verbs entry whose arguments fit() it and hold no
+        refused_option(); None for any other command, a read-only verb
+        behind env included.
     """
+    rest = env_git(words)
+    if rest is not None:
+        return GRANTS["commit"] if granted_verb(rest) == GRANTS["commit"] else None
     if words[:1] != ["git"]:
         return None
     rest = list(itertools.dropwhile(lambda word: word in GRANTS["globals"], words[1:]))
@@ -232,75 +263,6 @@ def command_grant(command: str) -> str | None:
     return next(iter(verbs), "")
 
 
-def configured(directory: str, env: dict) -> bool:
-    """Returns:
-        Whether git config, run as staged_diff.SAFE in directory with env,
-        lists a FILTER_KEYS entry of a scope other than OPERATOR_SCOPES, or
-        the call fails or outlasts CONFIG_SECONDS.
-    """
-    try:
-        done = subprocess.run([*staged_diff.SAFE, "config", "--show-scope", "--includes", "--get-regexp", FILTER_KEYS], cwd=directory, capture_output=True,
-                              text=True, timeout=CONFIG_SECONDS, check=False, env=env)
-    except (OSError, subprocess.SubprocessError):
-        return True
-    if done.returncode not in (0, 1) or (done.returncode == 1 and done.stdout):
-        return True
-    return any(line.partition("\t")[0] not in OPERATOR_SCOPES for line in done.stdout.splitlines())
-
-
-def gitlinks(directory: str, env: dict) -> list[str] | None:
-    """Returns:
-        The absolute folders of the gitlinks in the index of the whole
-        repository that hold a .git entry, the submodules git status and
-        git diff enter, as git ls-files lists them without refreshing the
-        index; None when the call fails, also outside a work tree, or
-        outlasts CONFIG_SECONDS.
-    """
-    try:
-        done = subprocess.run([*staged_diff.SAFE, "ls-files", "--stage", "-z", "--", ":/"], cwd=directory, capture_output=True, timeout=CONFIG_SECONDS,
-                              check=False, env=env)
-    except (OSError, subprocess.SubprocessError):
-        return None
-    if done.returncode:
-        return None
-    paths = [record.partition(b"\t")[2].decode("utf-8", "surrogateescape") for record in done.stdout.split(b"\0") if record.startswith(GITLINK)]
-    folders = [os.path.normpath(os.path.join(directory, path)) for path in paths]
-    return [folder for folder in folders if os.path.lexists(os.path.join(folder, ".git"))]
-
-
-def reaches_filter(directory: str, env: dict, depth: int) -> bool:
-    """Args:
-        depth: how many levels of submodules below directory are checked.
-
-    Returns:
-        Whether configured() holds in directory or, through gitlinks(), in
-        a submodule down to depth levels; also when gitlinks() fails, finds
-        more than SUBMODULE_LIMIT, or finds one below depth.
-    """
-    if configured(directory, env):
-        return True
-    folders = gitlinks(directory, env)
-    if folders is None or len(folders) > SUBMODULE_LIMIT or (folders and depth == 0):
-        return True
-    return any(reaches_filter(folder, env, depth - 1) for folder in folders)
-
-
-def filtered(directory: str) -> bool:
-    """Args:
-        directory: the absolute directory the line runs in.
-
-    Returns:
-        Whether git may run a filter driver of the repository's own there,
-        or of a submodule it enters: reaches_filter() down SUBMODULE_DEPTH
-        levels, run in staged_diff.git_env() with the account's own home and
-        global config.
-    """
-    if not directory.startswith("/"):
-        return True
-    env = {**{key: value for key, value in staged_diff.git_env().items() if key != "GIT_CONFIG_GLOBAL"}, "HOME": str(staged_diff.ACCOUNT_HOME)}
-    return reaches_filter(directory, env, SUBMODULE_DEPTH)
-
-
 def git_grant(command: str, directory: str) -> str | None:
     """Args:
         command: the line the hook is asked to run.
@@ -308,10 +270,85 @@ def git_grant(command: str, directory: str) -> str | None:
 
     Returns:
         command_grant() of the line, None for a read-only git verb while
-        filtered() holds for its directory; GRANTS commit as is.
+        staged_tree.filtered() holds for its directory; GRANTS commit as is.
     """
     grant = command_grant(command)
-    return None if grant and grant != GRANTS["commit"] and filtered(directory) else grant
+    return None if grant and grant != GRANTS["commit"] and staged_tree.filtered(directory) else grant
+
+
+def commit_line(command: str) -> bool:
+    """Returns:
+        Whether the line's text, as typed or with every quote and backslash
+        dropped, holds the word git and the word commit (commit-tree is no
+        such word).
+    """
+    return any(GIT_WORD.search(text) and COMMIT_WORD.search(text) for text in (command, QUOTING.sub("", command)))
+
+
+def text_clean(word: tuple[str, str]) -> bool:
+    return clean_word(word[0]) and clean_word(word[1])
+
+
+def env_program(words: list[tuple[str, str]]) -> list[tuple[str, str]] | None:
+    """Args:
+        words: (as written, decoded) of one simple command from its env word on.
+
+    Returns:
+        Its words from the program env runs on, past ENV_FLAGS, each
+        ENV_VALUED option with its value, ENV_JOINED options and NAME=VALUE
+        words; None when another option comes first (-S splits a string into
+        the program).
+    """
+    at = 1
+    while at < len(words):
+        value = words[at][1]
+        if value in ENV_VALUED:
+            at += 2
+        elif value in ENV_FLAGS or value.startswith(ENV_JOINED) or ("=" in value and not value.startswith("-")):
+            at += 1
+        else:
+            break
+    return None if at < len(words) and words[at][1].startswith("-") else words[at:]
+
+
+def plain_name(words: list[tuple[str, str]]) -> bool:
+    """Args:
+        words: (as written, decoded) of one simple command.
+
+    Returns:
+        Whether it names the program it runs in the clear: past variable
+        assignments without a subscript and each literal env with its
+        options and assignments (env_program()), the first word is a
+        clean_word(); a first word of RUNNING runs what follows, so then
+        every later word is text_clean().
+    """
+    named = list(itertools.dropwhile(lambda word: plain_assignment(word[0]), words))
+    while named and named[0] == ("env", "env"):
+        named = env_program(named)
+        if named is None:
+            return False
+    if not named:
+        return True
+    if not clean_word(named[0][0]):
+        return False
+    return not hub_limits.named(named[0][1], *RUNNING) or all(text_clean(word) for word in named[1:])
+
+
+def raw_card(command: str) -> bool:
+    """Args:
+        command: the line a Bash call runs, never the hook's summary() of it.
+
+    Returns:
+        Whether a line the permission hook cannot verify may reach the hub
+        as a raw card, which runs it exactly as typed: as shell_commands()
+        splits it, no expansion or substitution may run, it reaches no git
+        (reaches_git(), commit_line()), so a git line never becomes a raw
+        card, and it names every program in the clear (plain_name()).
+    """
+    found = shell_commands(command)
+    if found is None or found[2] or commit_line(command) or reaches_git(command, found[0]):
+        return False
+    return all(plain_name(words) for words in filter(None, found[0]))
 
 
 def refused_line(command: str) -> bool:

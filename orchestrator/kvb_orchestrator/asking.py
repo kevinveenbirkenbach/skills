@@ -8,19 +8,12 @@ from .agentmode import reported
 from .choosing import EVERYONE, PICKED, answer_text, decision_status
 from .council import agent, read_claims
 from .diffs import (
-    branch_of,
+    ask_digests,
     drop_sealed,
-    parent_of,
-    part_of,
-    rules_of,
-    salt_of,
-    store_diff,
+    shipped_diff,
     store_files,
-    store_sealed,
-    valid_diff,
+    store_shipped,
     valid_documents,
-    valid_files,
-    valid_sealed,
 )
 from .errors import Conflict, Missing, ToolError
 from .fields import (
@@ -35,6 +28,7 @@ from .fields import (
     decode,
     expect,
     field,
+    flag_of,
     instant,
     message_text,
     seconds,
@@ -43,7 +37,6 @@ from .fields import (
 from .signed import ask_signed, scopes, signing
 
 ASK_LIFETIME = 3600
-ASK_PARTS = ("salt", "rules_sha256", "files_sha256", "parent", "branch")
 PREVIEW_LIMIT = 4000
 ASK_TEXTS = {"command": COMMAND_LIMIT, "cwd": PATH_LIMIT, "session": 200, "agent": 200}
 ANSWERS = {"allow": "allowed", "deny": "denied"}
@@ -93,18 +86,6 @@ def ran_answers(raw: object) -> dict[str, str]:
     return {question.strip(): answer.strip() for question, answer in raw.items()}
 
 
-def bound_of(payload: dict) -> bool:
-    """Returns:
-        The optional bound flag the hook sends when its registration also
-        closes the session's cards (CLOSING), popped from payload; False when
-        absent.
-    """
-    bound = payload.pop("bound", False)
-    if not isinstance(bound, bool):
-        raise ToolError("bound must be true or false")
-    return bound
-
-
 def agent_id_of(payload: dict) -> str:
     """Returns:
         The optional agent_id of the subagent whose call a registration
@@ -120,7 +101,7 @@ def agent_id_of(payload: dict) -> str:
 def closer_of(payload: dict) -> str:
     """Args:
         payload: a registration or a close report, holding the optional
-            closer, the hook's per-session token (permission_hook.closer_token()).
+            closer, the hook's per-session token (sessions.closer_token()).
 
     Returns:
         The sha256 hex digest of the closer, popped from payload, the only
@@ -214,51 +195,60 @@ def choice_of(arguments: dict) -> tuple[str, list[dict]]:
     return question, parsed
 
 
+def raw_digests(raw: bool, tool: str, diff: list[dict] | None, digests: dict) -> dict:
+    """Args:
+        raw: the raw flag of an ask (flag_of()).
+        tool: its tool.
+        diff: its shipped diff, None for none.
+        digests: diffs.ask_digests() of it.
+
+    Returns:
+        digests; for a raw ask {"diff_sha256": signing.raw_digest()}, and
+        ToolError for one that is no Bash ask without a diff.
+    """
+    if not raw:
+        return digests
+    if diff is not None or tool != "Bash":
+        raise ToolError("only a Bash ask without a diff goes raw")
+    return {"diff_sha256": signing.raw_digest()}
+
+
 class Asking:
     def ask(self, body: bytes) -> dict:
         """Args:
             body: the hook's ask: tool, ASK_TEXTS, timeout, optionally its diff,
                 sealed patches and whole files (or their files_sha256), the salt,
-                rules_sha256, parent and branch the hook bound them with into
-                the diff digest (signing.ask_digest()) its signed ask item
-                names (signing.diff_ask_item()),
+                rules_sha256, parent, branch and, for a commit whose command
+                names a -F file, the message (diffs.ask_message_of()) the hook
+                bound them with into the diff digest (signing.ask_digest())
+                its signed ask item names (signing.diff_ask_item()),
                 which the ask keeps as diff_sha256 with its part digests for
                 the page to recompute, the call's signing.call_key(), which
                 an older hook leaves out (ask_ran() closes the ask by it),
-                agent_id (agent_id_of()), repo (rule_scopes.repo_field()), bound (bound_of()) and closer
+                agent_id (agent_id_of()), repo (rule_scopes.repo_field()), bound and raw (flag_of()) and closer
                 (closer_of()), whose digest alone the ask keeps as
-                closer_digest.
+                closer_digest. A raw ask, a Bash one without a diff, keeps
+                signing.raw_digest() as diff_sha256.
         """
         payload = decode(body)
-        diff = valid_diff(payload.pop("diff")) if "diff" in payload else None
-        sealed = valid_sealed(payload.pop("sealed"), diff) if "sealed" in payload else {}
-        files = valid_files(payload.pop("files"), diff) if "files" in payload else {}
-        bound_parts = {name: payload.pop(name) for name in ASK_PARTS if name in payload}
-        if diff is None and bound_parts:
-            raise ToolError("salt, rules_sha256 and files_sha256 bind the parts of a shipped diff; an ask without diff names none")
-        salt = salt_of(bound_parts)
-        parts = {"sealed_sha256": part_of({}, "sealed", sealed, salt), "files_sha256": part_of(bound_parts, "files", files or None, salt), "rules_sha256": rules_of(bound_parts), "parent": parent_of(bound_parts),
-                 "branch": branch_of(bound_parts)}
-        digests = {} if diff is None else {**parts, "diff_sha256": signing.ask_digest(diff, parts["sealed_sha256"], parts["files_sha256"], parts["rules_sha256"], parts["parent"], parts["branch"])}
+        shipped = shipped_diff(payload)
+        digests = ask_digests(payload, shipped)
         key = field(payload, "call_key") if "call_key" in payload else ""
         payload.pop("call_key", None)
         agent_id, repo = agent_id_of(payload), scopes.repo_field(payload)
-        bound = bound_of(payload)
+        bound, raw = flag_of(payload, "bound"), flag_of(payload, "raw")
         closer = closer_of(payload)
         expect(payload, ("tool", *ASK_TEXTS, "timeout"))
         values = {name: bounded(payload, name, limit) for name, limit in ASK_TEXTS.items()}
         visible(values)
+        tool, diff = field(payload, "tool").strip(), shipped[0]
+        digests = raw_digests(raw, tool, diff, digests)
         lifetime = seconds(payload, "timeout", ASK_LIFETIME)
         created = time.time()
-        fields = {**values, "tool": field(payload, "tool").strip(), "call_key": key, "agent_id": agent_id, "bound": bound, "closer_digest": closer, "status": "pending", "decided": None, "proof": None, "diff_files": None if diff is None else len(diff), **repo, **digests}
+        fields = {**values, "tool": tool, "call_key": key, "agent_id": agent_id, "bound": bound, "raw": raw, "closer_digest": closer, "status": "pending", "decided": None, "proof": None, "diff_files": None if diff is None else len(diff), **repo, **digests}
         with self.asks.changed:
             ask_id = self.asks.fresh()
-            if diff is not None:
-                store_diff(self.reviews.pages, "ask", ask_id, diff)
-            if sealed:
-                store_sealed(self.reviews.pages, "ask", ask_id, sealed)
-            if files:
-                store_files(self.reviews.pages, "ask", ask_id, files)
+            store_shipped(self.reviews.pages, ask_id, shipped)
             record = self.asks.insert(ask_id, {**fields, "created_ts": created, "expires": created + lifetime})
         self.automate("ask", record)
         return {"id": record["id"], "status": record["status"]}
@@ -411,7 +401,7 @@ class Asking:
                 kept for the hook instead of being posted. Optionally the
                 call's signing.call_key() and subagent, the agent_type of a
                 subagent's call, by which ask_ran() closes it, agent_id
-                (agent_id_of()), bound (bound_of()) and closer (closer_of()),
+                (agent_id_of()), bound (flag_of()) and closer (closer_of()),
                 whose digest alone the decision keeps as closer_digest; an
                 older hook leaves them out.
         """
@@ -420,7 +410,7 @@ class Asking:
         subagent = bounded(payload, "subagent", ASK_TEXTS["agent"]) if "subagent" in payload else ""
         visible({"subagent": subagent})
         agent_id = agent_id_of(payload)
-        bound = bound_of(payload)
+        bound = flag_of(payload, "bound")
         closer = closer_of(payload)
         for name in ("call_key", "subagent"):
             payload.pop(name, None)
