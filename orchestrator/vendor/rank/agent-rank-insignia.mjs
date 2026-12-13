@@ -420,7 +420,6 @@ export function renderRankBadge({ level, digits, priority, shape, color, flavor,
 }
 
 export function createRankBadge(options) {
-  const template = document.createElement("template");
-  template.innerHTML = renderRankBadge(options);
-  return template.content.firstElementChild;
+  const parsed = new DOMParser().parseFromString(renderRankBadge(options), "image/svg+xml");
+  return document.importNode(parsed.documentElement, true);
 }
