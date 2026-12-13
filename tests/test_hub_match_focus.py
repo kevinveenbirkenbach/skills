@@ -40,6 +40,7 @@ const sandbox = {
     order: [], ring: {ids: [], idle: new Set()}, needSkipped: new Set(), flying: false},
   article: {dataset: {card: ""}, querySelector: () => scroller, querySelectorAll: () => []},
   toFront: (id) => calls.push(`front ${id}`), toBack: (id) => calls.push(`back ${id}`), drawMatch: () => calls.push("draw"), openDraft: (card, path, line) => calls.push(`draft ${path}:${line}`), undoStep: () => calls.push("undo card"),
+  focusGoSoon: (card, page) => { sandbox.matchView.focus.page = page; calls.push("draw"); }, handScrolled: () => null,
   acceptCard: (card) => calls.push(`accept ${card.id}`), laterCard: (card) => calls.push(`later ${card.id}`), opened: [],
   markOpened: (key, path) => sandbox.opened.push(`${key} ${path}`), matchOpenKey: (card) => card.id, seenSync: () => null,
   seenPages: [], focusSeen: (card) => sandbox.seenPages.push(card.files[sandbox.matchView.focus.page].path), unseen: [], unseenOf: () => sandbox.unseen,
