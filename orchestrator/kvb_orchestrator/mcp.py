@@ -228,6 +228,7 @@ class Mcp:
                 "Ask the operator to bind this session's key to your agent name. Until the operator signs the binding in the hub with the passkey, comparing name "
                 f"and fingerprint, every tool but this one is refused; after that every call acts under that name, at most {CALLER_SECONDS // 3600} h and never "
                 "past a hub restart, after which the stdio proxy asks again. A name another live session holds is refused and the operator is told. "
+                "Once the operator signs, the hub sends you a radio call beginning \"bound:\", and you call no other hub tool before that call arrives. "
                 "Returns the status pending, the name and the fingerprint the operator compares.",
                 {"agent": text_property("Your agent name as the radio knows it, without a session note.")},
             ),
