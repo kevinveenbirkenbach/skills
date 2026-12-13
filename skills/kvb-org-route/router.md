@@ -19,11 +19,23 @@ mode, lanes, tier and pin, then the agent profile's point, mode, lanes,
 allowed tiers and pins, then the general setting of the hub's Rules ›
 Routing (`routing.json`), then `matrix.json`.
 
+## Where
+
+A task goes to a cloud session unless one check keeps it local, in this
+order: its harness adapter has no `passed` cloud smoke test, its class's
+`where` is `local`, it names no `--files`, a file matches a secret rule
+(`matrix.json` `cloud.secrets`, overridden by the hub's Rules › Routing), or
+`kvb-check-leaks/scripts/leaks.py`'s scan finds a secret in a file. Code
+that only reads a secret stays cloud-fit. Who starts the session is the
+`cloud.start` mode: `agent` or `operator-row`. Every decision appends one
+line to `routing.jsonl` beside the hub's files, names only, which the hub's
+audit view counts and explains.
+
 ## Adapters
 
-| Harness | Tier to model | Effort | Status |
-| --- | --- | --- | --- |
-| `claude-code` | `fast` haiku, `balanced` sonnet, `deep` inherit; the hub's Controls → Models overrides fast and balanced | Agent `effort` | verified |
-| `codex` | the hub's model for the tier as `-c model=<id>`, else inherit | `-c model_reasoning_effort=<level>` (`codex exec` ignores the effort of `config.toml`) | verified |
-| `hermes` | the hub's LiteLLM alias `kvb-<tier>`, else inherit | inherit | unverified: Hermes' own model and effort config keys were not checked against its docs |
-| `openclaw` | the hub's LiteLLM alias `kvb-<tier>`, else inherit | inherit | unverified: OpenClaw's own model and effort config keys were not checked against its docs |
+| Harness | Tier to model | Effort | Status | Cloud smoke |
+| --- | --- | --- | --- | --- |
+| `claude-code` | `fast` haiku, `balanced` sonnet, `deep` inherit; the hub's Controls → Models overrides fast and balanced | Agent `effort` | verified | passed: `claude --cloud` under `script` (340) |
+| `codex` | the hub's model for the tier as `-c model=<id>`, else inherit | `-c model_reasoning_effort=<level>` (`codex exec` ignores the effort of `config.toml`) | verified | untested |
+| `hermes` | the hub's LiteLLM alias `kvb-<tier>`, else inherit | inherit | unverified: Hermes' own model and effort config keys were not checked against its docs | untested |
+| `openclaw` | the hub's LiteLLM alias `kvb-<tier>`, else inherit | inherit | unverified: OpenClaw's own model and effort config keys were not checked against its docs | untested |

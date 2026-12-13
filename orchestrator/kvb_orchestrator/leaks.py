@@ -1,14 +1,14 @@
 from __future__ import annotations
 
-import itertools
-import math
 import re
-from collections import Counter
+from collections.abc import Callable
+from pathlib import Path
 
 from .errors import Conflict, Missing, ToolError, Unsigned
 from .fields import decode, expect
 from .fields import field as id_field
 from .records import stamp
+from .skill_scripts import script_module
 
 LEAKS_FILE = "leaks.json"
 LEAK_TOOLS = ("credential_leak_report", "credential_rotated", "credential_leak_list")
@@ -25,70 +25,45 @@ CLOSE_SIGN_ROUTE = "/api/leaks/close/sign"
 LEAK_ACTIONS = {CLOSE_ROUTE: "close_leak_signed", CLOSE_SIGN_ROUTE: "sign_close_leak"}
 CLOSE_KIND = "leak-close"
 CONTROL = re.compile(r"[\x00-\x1f\x7f]")
-SHAPES = (
-    re.compile(r"(?<![A-Za-z0-9])(?:gh[opusr]_|github_pat_|glpat-|xox[abposr]-|sk-|hf_|npm_|pypi-|AIza)[A-Za-z0-9_-]{20,}"),
-    re.compile(r"(?<![A-Za-z0-9])(?:AKIA|ASIA)[0-9A-Z]{16}(?![A-Za-z0-9])"),
-    re.compile(r"-----BEGIN[ A-Z0-9]*PRIVATE KEY"),
-    re.compile(r"eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}"),
-    re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[^/\s:@]+:[^/\s@]+@"),
-)
-WORD = re.compile(r"[A-Za-z0-9+=_-]{20,}")
-HEX = re.compile(r"[0-9a-fA-F-]+")
-SWITCHES = 0.3
-ENTROPY = 3.5
+LEAKS_SCRIPT = "kvb-check-leaks/scripts/leaks.py"
+NO_DETECTOR = "not stored: the installed kvb-check-leaks skill holds no leak detector; run make install"
 
 
-def kind_of(char: str) -> str:
-    return "upper" if char.isupper() else "lower" if char.islower() else "digit" if char.isdigit() else ""
-
-
-def random_word(word: str) -> bool:
+def detector(skills: Path) -> Callable[[str], bool]:
     """Args:
-        word: a run of WORD characters, 20 or more; dots and slashes end a
-            run, so each part of a path or a host name counts on its own.
+        skills: the installed skills directory, the hub's --skills mount.
 
     Returns:
-        Whether it reads as a random token: not hex and dashes alone (a
-        digest or a session id names a thing, it unlocks nothing), at least two of upper, lower and digit,
-        the kind changing between at least SWITCHES of its neighbouring
-        letters and digits, and at least ENTROPY bits per character.
-        CamelCase and kebab-case names change kind far less often.
+        secret_shaped of the installed kvb-check-leaks leaks.py, the one
+        source of the credential value shapes the skill's scan uses too.
+
+    Raises:
+        ToolError NO_DETECTOR when the script is missing, does not load or
+        holds no secret_shaped: the hub stores no report it cannot check.
     """
-    if HEX.fullmatch(word):
-        return False
-    kinds = [kind for kind in map(kind_of, word) if kind]
-    if len(set(kinds)) < 2:
-        return False
-    switches = sum(one != two for one, two in itertools.pairwise(kinds)) / max(1, len(kinds) - 1)
-    counts = Counter(word)
-    entropy = -sum(count / len(word) * math.log2(count / len(word)) for count in counts.values())
-    return switches >= SWITCHES and entropy >= ENTROPY
+    found = getattr(script_module(skills / LEAKS_SCRIPT), "secret_shaped", None)
+    if not callable(found):
+        raise ToolError(NO_DETECTOR)
+    return found
 
 
-def secret_shaped(text: str) -> bool:
-    """Returns:
-        Whether text holds what looks like a credential value: a known token
-        prefix with its body, an AWS key id, a private key header, a JWT,
-        a URL carrying a login, or a random_word().
-    """
-    return any(shape.search(text) for shape in SHAPES) or any(random_word(word) for word in WORD.findall(text))
-
-
-def refused_field(fields: dict[str, str]) -> str | None:
+def refused_field(fields: dict[str, str], shaped: Callable[[str], bool]) -> str | None:
     """Args:
         fields: the texts of a report by field name.
+        shaped: detector()'s check of one text.
 
     Returns:
-        The name of the first field secret_shaped() matches, None when none
-        does; the caller names that field and never its text.
+        The name of the first field shaped matches, None when none does; the
+        caller names that field and never its text.
     """
-    return next((name for name, text in fields.items() if secret_shaped(text)), None)
+    return next((name for name, text in fields.items() if shaped(text)), None)
 
 
-def report_fields(arguments: dict) -> dict[str, str]:
+def report_fields(arguments: dict, shaped: Callable[[str], bool]) -> dict[str, str]:
     """Args:
         arguments: credential_leak_report's arguments: REPORTED, and SCRIPT
             optionally.
+        shaped: detector()'s check of one text.
 
     Returns:
         The stripped texts, SCRIPT "" when left out.
@@ -103,7 +78,7 @@ def report_fields(arguments: dict) -> dict[str, str]:
     wrong = [name for name, value in raw.items() if not isinstance(value, str)]
     if wrong:
         raise ToolError(f"{wrong[0]} must be text")
-    refused = refused_field(raw)
+    refused = refused_field(raw, shaped)
     if refused:
         raise ToolError(f"{refused} looks like a credential value and was not stored; name the credential and where it leaked, never the value")
     fields = {name: value.strip() for name, value in raw.items()}
@@ -199,7 +174,7 @@ class Leaks:
             added false; such a report only fills in a script the row
             lacks, it never reopens a row or replaces its script.
         """
-        fields = report_fields(arguments)
+        fields = report_fields(arguments, detector(self.scripts.skills))
         with self.leaks.changed:
             known = next((row for row in self.leaks.listed() if row["name"] == fields["name"] and row["where"] == fields["where"]), None)
             if known is not None:

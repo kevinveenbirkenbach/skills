@@ -30,6 +30,8 @@ main:has(> .data-screen) { min-height: 0; padding-bottom: 0; }
 .data-tables { flex-wrap: wrap; }
 .data-scroll { overflow: auto; max-height: calc(100vh - var(--head, 0px) - var(--dock, 0px) - 64px); }
 .data-screen .data-scroll { max-height: none; overscroll-behavior: contain; overflow-anchor: none; }
+.routing-secrets-box.data-scroll { max-height: 12rem; }
+.routing-audit-box.data-scroll { max-height: 14rem; }
 .data-grid { width: 100%; table-layout: fixed; }
 .data-grid thead th { position: sticky; top: 0; background: var(--card); z-index: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 .data-grid thead th.data-fold { padding: 4px 0; }

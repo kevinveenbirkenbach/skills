@@ -153,7 +153,7 @@ class TestHubState(HubCase):
             set(state),
             {
                 "now", "since", "until", "first", "alarm_since", "reviews", "withdrawn", "asks", "decisions", "messages", "reasons", "operator",
-                "schedules", "tasks", "task_edges", "queue_line", "queue_jobs", "flow_today", "agent_order", "radio", "claims", "grants", "mail", "night", "night_parts", "presence", "beats", "runner", "runner_down", "needs_you", "leaks", "hooks_down", "agent_modes", "belts", "deaf", "unreachable", "signing", "silence", "graph",
+                "schedules", "tasks", "task_edges", "queue_line", "queue_jobs", "flow_today", "agent_order", "radio", "claims", "grants", "mail", "night", "night_parts", "presence", "beats", "runner", "runner_down", "needs_you", "leaks", "cloud", "hooks_down", "agent_modes", "belts", "deaf", "unreachable", "signing", "silence", "graph",
                 "inbox", "lapsed", "pending", "rules", "approvers", "jobs", "views", "llm", "people", "humans", "settings", "media", "speech",
                 "badges", "tasks_cli", "kinds",
             },

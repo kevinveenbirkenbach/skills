@@ -8,6 +8,10 @@
 .agent-avatar[data-rank-place="column"] { display: inline-grid; grid-template-columns: auto calc(var(--avatar-small) * 1.25); align-items: center; column-gap: calc(var(--avatar-small) * var(--avatar-ring-reach) + 2px); }
 .agent-avatar[data-rank-place="column"] > .avatar-rings { grid-column: 1; }
 .agent-avatar[data-rank-place="column"] > .rank-badge-slot { grid-column: 2; justify-self: start; height: calc(var(--avatar-small) * .7); }
+.cloud-plate { display: inline-flex; align-items: center; justify-content: center; aspect-ratio: 1; border-radius: 30%; background: var(--panel); color: var(--accent); border: 1px solid var(--line); line-height: 0; }
+.cloud-plate > svg { width: 75%; height: 75%; }
+.agent-avatar:is([data-rank-place="overlay"], [data-rank-place="stamp"], [data-rank-place="shield"]) > .cloud-plate { position: absolute; right: 0; bottom: 0; height: 40%; }
+.agent-avatar[data-rank-place="column"] > .cloud-plate { grid-column: 2; justify-self: start; height: calc(var(--avatar-small) * .7); }
 .agent-avatar[data-rank-place="stamp"] .avatar, .avatar-stamp .avatar { width: var(--avatar-stamp); height: var(--avatar-stamp); }
 .avatar-stamp { display: block; flex: none; inline-size: var(--avatar-stamp); }
 .avatar-stamp > * { position: absolute; top: calc(var(--avatar-stamp) / -2); }

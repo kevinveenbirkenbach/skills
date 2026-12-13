@@ -68,9 +68,34 @@
     if (place === AvatarBadge.PLACES.none) {
       return rankTip(box, who, look.parent);
     }
+    const remote = cloudSession(who);
+    if (remote.url) {
+      return h("span", {class: "agent-avatar", "data-rank-place": place, "data-cloud": ""}, box, cloudPlate(remote.name, remote.url));
+    }
     const shape = place === AvatarBadge.PLACES.shield ? Rank.SHAPES.detail : Rank.SHAPES.avatar;
     return h("span", {class: "agent-avatar", "data-rank-place": place}, box, rankBadge(who, shape, look.parent || "", look.named !== false));
   };
+
+  /**
+   * @param {string} who an agent's name or session id, HUMAN for the operator.
+   * @returns {Object} {name, url}: the agent's current name and the claude.ai/code URL of its open cloud session (341),
+   * state.cloud by its name, session id or any name the agent held, url "" for an agent running on this host.
+   */
+  const cloudSession = (who) => {
+    const sessions = state.cloud || {};
+    const person = (state.people || {})[who] || {};
+    const keys = [who, person.now, person.name, ...(person.names || [])].filter((key) => typeof key === "string" && key);
+    return {name: person.now || person.name || who, url: keys.map((key) => sessions[key]).find(Boolean) || ""};
+  };
+
+  /**
+   * @param {string} who a remote agent's name, cloudSession()'s.
+   * @param {string} url its cloud session, cloudSession()'s.
+   * @returns {Element} the cloud marker in the place of the rank badge, a link to the session: an a.cloud-plate holding
+   * a cloud glyph, which the 342 plate styles as a cloud plate once it lands.
+   */
+  const cloudPlate = (who, url) => h("a", {class: "cloud-plate", href: url, target: "_blank", rel: "noopener noreferrer", "data-cloud-session": url,
+    ...named(`${who} runs in a cloud session`, `${who} runs in a cloud session: open it on claude.ai`)}, icon("bi-cloud"));
 
   /**
    * @param {string} name the agent of a card, "-" or "" for none.

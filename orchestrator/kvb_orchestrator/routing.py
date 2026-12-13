@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import re
 
+from .council import agent
 from .errors import ToolError
 from .fields import NAME_LIMIT
 from .records import write_atomic
@@ -26,7 +27,20 @@ PACKAGES_LIMIT = 500
 GENERAL = ("point", "mode", "lanes", "classes")
 AGENT_KEYS = ("point", "mode", "lanes", "tiers", "pins")
 PACKAGE_KEYS = ("mode", "lanes", "tier", "pin")
-DEFAULTS = {"general": {"point": {"quality": 50, "speed": 20, "tokens": 30}, "mode": "serial", "lanes": 4, "classes": {}}, "agents": {}, "packages": {}}
+STARTS = ("agent", "operator-row")
+CLOUD_KEYS = ("start", "secrets")
+SECRETS_LIMIT = 100
+SECRET_LIMIT = 200
+SECRET = re.compile(r"[^\x00-\x1f\x7f]+")
+SECRET_RULES = ["inventories/**", "**/vault*.yml", "**/vault*.yaml", "**/*.vault", "**/.env*", "**/*.pem", "**/*.key", "**/.git-credentials", "**/.netrc", "**/.docker/config.json",
+                "**/.aws/credentials", "**/credentials.json", "~/.ssh/**", "**/*.kdbx", "**/*.kdb"]
+DEFAULTS = {"general": {"point": {"quality": 50, "speed": 20, "tokens": 30}, "mode": "serial", "lanes": 4, "classes": {}}, "agents": {}, "packages": {},
+            "cloud": {"start": "agent", "secrets": SECRET_RULES}}
+DECISIONS = "routing.jsonl"
+DECISIONS_TAIL = 2_000_000
+AUDIT_SHOWN = 1000
+AUDIT_KEYS = ("time", "task", "harness", "class", "where", "rule", "scan", "file", "start", "row", "session")
+SESSION_URL = re.compile(r"https://claude\.ai/code/[A-Za-z0-9_/-]{1,200}")
 
 
 def point_setting(raw: object, name: str) -> dict:
@@ -123,17 +137,42 @@ def package_setting(raw: object, name: str) -> dict:
     return found
 
 
+def cloud_setting(raw: object) -> dict:
+    """Args:
+        raw: {start, secrets}: who starts a cloud session, the agent itself
+            or one operator row per swarm round, and the secret rules, globs
+            whose match keeps a task's file and so the task local (341).
+
+    Returns:
+        The setting; ToolError for another start, more than SECRETS_LIMIT
+        rules, a rule repeated, empty, longer than SECRET_LIMIT or holding a
+        control character.
+    """
+    if not isinstance(raw, dict) or set(raw) != set(CLOUD_KEYS):
+        raise ToolError(f"routing.cloud must hold exactly {', '.join(CLOUD_KEYS)}")
+    secrets = raw["secrets"]
+    if not isinstance(secrets, list) or len(secrets) > SECRETS_LIMIT or len(set(map(str, secrets))) != len(secrets):
+        raise ToolError(f"routing.cloud.secrets lists at most {SECRETS_LIMIT} distinct rules")
+    if not all(isinstance(rule, str) and len(rule) <= SECRET_LIMIT and SECRET.fullmatch(rule) and rule.strip() == rule for rule in secrets):
+        raise ToolError(f"routing.cloud.secrets takes globs of 1 to {SECRET_LIMIT} printable characters without surrounding blanks")
+    return {"start": chosen(raw["start"], STARTS, "routing.cloud.start"), "secrets": list(secrets)}
+
+
 def routing_setting(raw: object) -> dict:
     """Args:
-        raw: {general, agents, packages}: general holds the triangle point in
-            whole percent, the default mode, the lane cap and per task class
-            {tier, effort, pin}; agents maps a profile name to any of point,
-            mode, lanes, allowed tiers and pins per class; packages maps a
-            register task, queue job or card id to any of mode, lanes, tier
-            and pin. A profile or package that sets nothing is dropped.
+        raw: {general, agents, packages, cloud}: general holds the triangle
+            point in whole percent, the default mode, the lane cap and per
+            task class {tier, effort, pin}; agents maps a profile name to any
+            of point, mode, lanes, allowed tiers and pins per class; packages
+            maps a register task, queue job or card id to any of mode, lanes,
+            tier and pin; cloud is cloud_setting()'s, its default where a
+            setting saved before it names none. A profile or package that
+            sets nothing is dropped.
     """
+    if isinstance(raw, dict) and "cloud" not in raw:
+        raw = {**raw, "cloud": DEFAULTS["cloud"]}
     if not isinstance(raw, dict) or set(raw) != set(DEFAULTS):
-        raise ToolError("routing must hold exactly general, agents and packages")
+        raise ToolError("routing must hold exactly general, agents, packages and cloud")
     general = raw["general"]
     if not isinstance(general, dict) or set(general) != set(GENERAL):
         raise ToolError(f"routing.general must hold exactly {', '.join(GENERAL)}")
@@ -151,7 +190,42 @@ def routing_setting(raw: object) -> dict:
         },
         "agents": {key: found for key, value in agents.items() if (found := agent_setting(value, f"routing.agents.{key}"))},
         "packages": {key: found for key, value in packages.items() if (found := package_setting(value, f"routing.packages.{key}"))},
+        "cloud": cloud_setting(raw["cloud"]),
     }
+
+
+def routing_lines(text: str) -> list[dict]:
+    """Returns:
+        The JSON object lines of a routing.jsonl text, a broken line skipped.
+    """
+    found = []
+    for line in text.splitlines():
+        try:
+            item = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(item, dict):
+            found.append(item)
+    return found
+
+
+def audit_rows(lines: list[dict]) -> list[dict]:
+    """Returns:
+        The last AUDIT_SHOWN decision lines, each cut to AUDIT_KEYS: names,
+        never values, since route.py writes no value.
+    """
+    return [{key: line[key] for key in AUDIT_KEYS if key in line} for line in lines if line.get("kind") == "decision"][-AUDIT_SHOWN:]
+
+
+def cloud_sessions(lines: list[dict]) -> dict[str, str]:
+    """Returns:
+        Per agent, named as the hub names it (council.agent(), "Skills
+        session" is Skills), the claude.ai/code URL of its open cloud
+        session, from the newest session line naming it; a closed session or
+        another URL is dropped.
+    """
+    newest = {agent(line["agent"]): line for line in lines if line.get("kind") == "session" and isinstance(line.get("agent"), str) and agent(line["agent"])}
+    return {name: line["url"] for name, line in newest.items() if line.get("open") is True and isinstance(line.get("url"), str) and SESSION_URL.fullmatch(line["url"])}
 
 
 class RoutingMap:
@@ -180,12 +254,32 @@ class RoutingMap:
         log = route.perform("log")
         return {name: route.cells([{**task, "all": "all"} for task in log.tasks(name)], "all").get("all") for name in matrix.get("classes", {})}
 
+    def routing_decisions(self) -> list[dict]:
+        """Returns:
+            The lines of the last DECISIONS_TAIL bytes of the routing.jsonl
+            route.py writes, [] without it.
+        """
+        try:
+            with (self.council / DECISIONS).open("rb") as handle:
+                handle.seek(max(0, handle.seek(0, 2) - DECISIONS_TAIL))
+                return routing_lines(handle.read().decode("utf-8", "replace"))
+        except OSError:
+            return []
+
+    def cloud_view(self) -> dict[str, str]:
+        """Returns:
+            cloud_sessions() of routing.jsonl: per agent its open cloud
+            session's URL, which its avatar links to beside the cloud plate.
+        """
+        return cloud_sessions(self.routing_decisions())
+
     def routing_view(self) -> dict:
         """Returns:
             {setting, matrix, live, effective, harnesses, tiers, efforts,
-            modes, lanes}: what Rules › Routing draws; effective holds, per
-            agent profile and per package, each value the router resolves
-            with its level, from the installed route.py.
+            modes, lanes, starts, audit}: what Rules › Routing draws;
+            effective holds, per agent profile and per package, each value
+            the router resolves with its level, from the installed route.py;
+            audit holds audit_rows() of routing.jsonl.
         """
         setting = self.settings.get()["routing"]
         matrix = self.route_matrix()
@@ -198,4 +292,4 @@ class RoutingMap:
                 "packages": {name: route.EFFECTIVE.effective(matrix, setting, first, None, name) for name in setting["packages"]},
             }
         return {"setting": setting, "matrix": matrix, "live": self.routing_live(route, matrix), "effective": effective, "harnesses": list(HARNESSES), "tiers": list(TIERS),
-                "efforts": list(EFFORTS), "modes": list(MODES), "lanes": list(LANES)}
+                "efforts": list(EFFORTS), "modes": list(MODES), "lanes": list(LANES), "starts": list(STARTS), "audit": audit_rows(self.routing_decisions())}

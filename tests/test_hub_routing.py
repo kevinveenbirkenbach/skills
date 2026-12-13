@@ -134,6 +134,26 @@ class TestHubRouting(HubCase):
         self.assertEqual(view["effective"]["agents"]["Stage"]["mode"], ["serial", "agent"])
         self.assertEqual(view["effective"]["packages"]["t1"]["lanes"], [2, "package"])
 
+    def test_a_secret_rule_edited_in_rules_routing_changes_the_next_decision_and_the_audit_shows_both(self):
+        self.signer = self.pin()
+        work = self.council.parent / "work"
+        work.mkdir()
+        clean = work / "main.py"
+        clean.write_text("import os\n\nTOKEN = os.environ['TOKEN']\n", encoding="utf-8")
+        self.assertIn("where: cloud", self.resolve("lookup", "--harness", "claude-code", "--files", str(clean), "--package", "t1"))
+        setting = with_routing(cloud={"start": "agent", "secrets": [*routing.SECRET_RULES, "**/main.py"]})
+        status, body = self.signed_save(setting)
+        self.assertEqual(status, 200, body)
+        self.assertIn("where: local", self.resolve("lookup", "--harness", "claude-code", "--files", str(clean), "--package", "t2"))
+        audit = self.view()["audit"]
+        self.assertEqual([(line["task"], line["where"], line["rule"]) for line in audit], [("t1", "cloud", "default"), ("t2", "local", "**/main.py")])
+
+    def test_a_recorded_cloud_session_reaches_the_state_for_the_avatar(self):
+        env = {"AGENTS_COUNCIL_ROOT": str(self.council), "HOME": str(self.council.parent)}
+        done = subprocess.run([sys.executable, "-I", str(ROUTE_PY), "session", "t1", "--agent", "Scout", "--url", "https://claude.ai/code/session_01abc"], capture_output=True, text=True, env=env, check=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.snapshot()["cloud"], {"Scout": "https://claude.ai/code/session_01abc"})
+
     def test_a_refused_pin_names_why_and_saves_nothing(self):
         setting = with_routing(packages={"t1": {"pin": "vim:x"}})
         status, _, body = self.post_json("/api/settings/sign", self.changed(setting), self.guard(self.host))
