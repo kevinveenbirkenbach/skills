@@ -1,5 +1,6 @@
   const HUB_HASH = /^[0-9a-f]{64}$/;
   const REVEALED_SEEN = "revealed\n";
+  const seenPainted = new WeakMap();
 
   /**
    * @param {object} card a Match card with hunks (path to hunk hashes).
@@ -90,10 +91,21 @@
       const hashes = JSON.parse(block.dataset.hunks);
       const shown = MatchSeen.stateOf(hashes, matchView.seenHunks);
       const fresh = new Set(shown === MatchSeen.PARTIAL ? MatchSeen.fresh(hashes, matchView.seenHunks) : []);
+      const painted = `${shown} ${[...fresh]}`;
+      if (seenPainted.get(block) === painted) {
+        return;
+      }
+      seenPainted.set(block, painted);
       block.querySelectorAll(":scope > summary .file-seen").forEach((mark) => seenMark(mark, shown));
       block.querySelectorAll("tr.hunk").forEach((row, index) => row.toggleAttribute("data-fresh", fresh.has(index)));
     });
-    document.querySelectorAll("#main .match-dot[data-path]").forEach((dot) => seenMark(dot, MatchSeen.stateOf(JSON.parse(dot.dataset.hunks), matchView.seenHunks)));
+    document.querySelectorAll("#main .match-dot[data-path]").forEach((dot) => {
+      const shown = MatchSeen.stateOf(JSON.parse(dot.dataset.hunks), matchView.seenHunks);
+      if (seenPainted.get(dot) !== shown) {
+        seenPainted.set(dot, shown);
+        seenMark(dot, shown);
+      }
+    });
     syncFrontAccept();
   }
 

@@ -313,13 +313,9 @@
     }
   }
 
-  function micTouched(records) {
-    return records.some((record) => [...record.addedNodes, ...record.removedNodes].some((node) => node instanceof Element && (node.matches(MIC_NODES) || Boolean(node.querySelector(MIC_NODES)))));
-  }
-
   function micWatch() {
     micSweep();
-    new MutationObserver((records) => micTouched(records) && micSweep()).observe(document.body, {childList: true, subtree: true});
+    Panels.watch(document.body, MIC_NODES, micSweep);
     window.addEventListener("keydown", (event) => {
       if (event.key === "Escape" && mic.button && !mic.busy) {
         event.preventDefault();

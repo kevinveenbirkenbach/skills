@@ -267,5 +267,5 @@
   function slashWatch() {
     const sweep = () => document.querySelectorAll(SLASH_FIELDS).forEach(slashBind);
     sweep();
-    new MutationObserver(sweep).observe(document.body, {childList: true, subtree: true});
+    Panels.watch(document.body, SLASH_FIELDS, sweep);
   }
