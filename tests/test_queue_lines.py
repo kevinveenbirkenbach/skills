@@ -24,6 +24,15 @@ class TestLineBlockedHeads(Passes, unittest.TestCase):
         verdicts, _, order = self.run_pass([head, later], footprints=SHARES, drain="A")
         self.assertEqual(([e["id"] for e in order], verdicts), (["A", "C"], {"A": None, "C": "would reach 80 % RAM > 75 %"}))
 
+    def test_an_entry_jumped_or_moved_before_the_drained_head_stays_ahead_of_it_and_starts(self):
+        other, head = job(8, id="R", status="active", workdir="/r"), job(1, id="A", workdir="/h", enqueued=NOW - 5000)
+        later = job(2, id="C", task="work/b", workdir="/c")
+        self.assertEqual(self.decide([other, head, later], footprints=SHARES, drain="A")["C"], "drained for A")
+        for pin in ({"jump": {"ts": NOW, "at": 0}}, {"moved": {"before": "A", "ts": NOW}}):
+            with self.subTest(pin=pin):
+                verdicts, _, order = self.run_pass([other, head, {**later, **pin}], footprints=SHARES, drain="A")
+                self.assertEqual(([e["id"] for e in order], verdicts["C"]), (["C", "A"], None))
+
     def test_while_the_drain_rests_in_line_the_next_plain_entry_that_could_start_reserves_in_its_place(self):
         other, owner = job(8, id="R", status="active", workdir="/r"), job(9, id="B", status="active", workdir="/h", enqueued=NOW - 6000)
         head, big, later = job(1, id="A", workdir="/h", enqueued=NOW - 5000), job(3, id="D", workdir="/d"), job(2, id="C", task="work/b", workdir="/c")
