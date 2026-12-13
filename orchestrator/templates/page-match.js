@@ -2063,6 +2063,26 @@
     });
   }
 
+  /**
+   * @param {HTMLElement} article a focused card still in the page, before a redraw of the same page replaces it.
+   * @returns {Map<string, number>} the height each page of its stream takes now, by data-page.
+   */
+  function streamSizes(article) {
+    return new Map([...article.querySelectorAll(".match-focus-stream > [data-page]")].map((node) => [node.dataset.page, node.getBoundingClientRect().height]));
+  }
+
+  /**
+   * @param {Map<string, number>} sizes streamSizes() of the card the redraw replaced.
+   * @param {HTMLElement} article its redraw, just put in the page; each file gets its twin's height as intrinsic size.
+   */
+  function streamSized(sizes, article) {
+    article.querySelectorAll(".match-focus-stream > .match-file[data-page]").forEach((node) => {
+      if (sizes.has(node.dataset.page)) {
+        node.style.containIntrinsicSize = `auto ${sizes.get(node.dataset.page)}px`;
+      }
+    });
+  }
+
   function focusSummaryPage(card, files) {
     if (card.github) {
       return githubFocusSummary(card, files);
@@ -3206,6 +3226,7 @@
     }
     const same = Boolean(before) && before.dataset.card === front.id && (before.dataset.page || "") === (shown.dataset.page || "") && before.classList.contains("match-live") === flipped;
     const scrolled = same ? before.querySelector(".match-body").scrollTop : 0;
+    const sizes = same && focused ? streamSizes(before) : null;
     shown.dataset.fresh = String(!before || (before.dataset.card !== front.id && before.dataset.fly !== "shuffle"));
     const veil = veiled.has(cardKey(front));
     shown.dataset.veiled = String(veil);
@@ -3223,6 +3244,9 @@
     const spots = stripSpots(dom.stack);
     fadeSwap(dom.stack, [h("div", {class: "match-deck"}, layersOf(rest), shown), actions, ...(peeks && !focused ? [peeks] : [])], (root, swap) => {
       keepDrafts(root, () => keepTyping(root, swap), matchView);
+      if (sizes) {
+        streamSized(sizes, shown);
+      }
       shown.querySelector(".match-body").scrollTop = scrolled;
       glideStrip(focused ? null : peeks, spots);
       if (focused && shown.isConnected) {

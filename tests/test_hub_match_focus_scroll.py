@@ -9,7 +9,7 @@ import unittest
 from hub_support import HUB
 
 MATCH = HUB / "templates" / "page-match.js"
-NAMES = ("FOCUS_TOP", "HAND_SCROLL_MS", "cardKey", "focusedOn", "handScrolled", "focusScroll", "followFile", "drawMatch")
+NAMES = ("FOCUS_TOP", "HAND_SCROLL_MS", "cardKey", "focusedOn", "focusScroll", "followFile", "drawMatch", "streamSizes", "streamSized")
 PROBE = r"""
 const vm = require("vm");
 const frames = [];
@@ -27,10 +27,10 @@ const body = {
 [0, 100, 200, 2200].forEach((offset, page) => heads.push({dataset: {page: String(page)}, getBoundingClientRect: () => ({top: offset - body.scrollTop})}));
 const sandbox = {
   body, dom: {stack: {isConnected: true}},
-  window: {requestAnimationFrame: (frame) => frames.push(frame)}, document: {visibilityState: "visible"},
-  focusSeen: (card) => log.push(`seen ${card.id}`),
+  window: {requestAnimationFrame: (frame) => frames.push(frame)}, document: {visibilityState: "visible"}, performance,
+  focusSeen: (card) => log.push(`seen ${card.id}`), handScrolled: () => null,
   focusGo: (card, page) => { log.push(`go ${page}`); sandbox.matchView.focus.page = page; },
-  matchView: {focus: null, follow: "", dom: null, handAt: -Infinity}, performance,
+  matchView: {focus: null, follow: "", dom: null, handAt: -Infinity},
 };
 vm.runInNewContext(process.argv[1], sandbox);
 sandbox.card = {id: "review:7", hash: "h7"};
@@ -52,6 +52,7 @@ focusOn(3);
 out.queued = log.splice(0);
 flush();
 out.placed = [body.scrollTop, ...log.splice(0)];
+sandbox.matchView.handAt = performance.now();
 scroll(body.scrollTop);
 out.own = log.splice(0);
 scroll(150);
@@ -89,6 +90,14 @@ const skipped = (dom) => {
   return sandbox.matchView.follow;
 };
 out.skipped = [skipped({stack: {isConnected: false}}), skipped(null)];
+const pages = (heights) => heights.map((height, page) => ({dataset: {page: String(page)}, style: {}, getBoundingClientRect: () => ({height})}));
+const stream = (nodes) => ({querySelectorAll: (selector) => (selector.includes(".match-file") ? nodes.slice(0, -1) : nodes)});
+const before = pages([5700, 11300, 300]);
+const after = pages([0, 0, 0]);
+Object.assign(sandbox, {before: stream(before), after: stream(after)});
+run("streamSized(streamSizes(before), after)");
+const tall = after.reduce((sum, node, page) => sum + (node.style.containIntrinsicSize ? Number(/(\d+)px/.exec(node.style.containIntrinsicSize)[1]) : page < 2 ? 600 : 300), 0);
+out.redraw = [after.map((node) => node.style.containIntrinsicSize || ""), Math.min(6368, tall - 700)];
 console.log(JSON.stringify(out));
 """
 
@@ -133,7 +142,7 @@ class TestFocusScroll(unittest.TestCase):
         self.assertEqual((self.data["own"], self.data["hand"]), ([], ["go 1"]))
 
     def test_negative_control_the_frames_own_scroll_bounces_the_summary_back_to_the_last_file(self):
-        found = probed("        if (Math.abs(body.scrollTop - placed) < 1 || performance.now() - matchView.handAt > HAND_SCROLL_MS) {\n          return;\n        }\n", "")
+        found = probed("Math.abs(body.scrollTop - placed) < 1 || ", "")
         self.assertEqual(found["own"], ["go 2"])
 
     def test_a_hidden_tab_scrolls_the_page_but_counts_nothing_and_a_redraw_before_the_frame_does_neither(self):
@@ -149,6 +158,13 @@ class TestFocusScroll(unittest.TestCase):
     def test_negative_control_a_redraw_that_scrolls_again_jumps_to_the_page_head(self):
         found = probed("kept ? null : body.querySelector(", "body.querySelector(")
         self.assertEqual(found["kept"], [80, "seen review:7"])
+
+    def test_a_redrawn_stream_keeps_each_file_height_so_the_restored_place_is_not_clamped(self):
+        self.assertEqual(self.data["redraw"], [["auto 5700px", "auto 11300px", ""], 6368])
+
+    def test_negative_control_a_redrawn_stream_of_placeholders_clamps_the_place_near_the_top(self):
+        found = probed("        node.style.containIntrinsicSize = `auto ${sizes.get(node.dataset.page)}px`;\n", "")
+        self.assertEqual(found["redraw"], [["", "", ""], 800])
 
     def test_the_next_card_with_files_opens_in_file_mode_and_every_other_next_card_ends_the_mark(self):
         self.assertEqual(self.data["follow"], {
