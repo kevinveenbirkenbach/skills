@@ -30,6 +30,7 @@ const sandbox = {
   undoStep: () => calls.push(["undo"]), acceptCard: (card) => calls.push(["accept", card.id]), rejectCard: (card) => calls.push(["reject", card.id]),
   laterCard: (card) => calls.push(["later", card.id]), drawMatch: () => calls.push(["draw"]), toast: (title) => calls.push(["toast", title]), pauseDeck: () => calls.push(["pause"]),
   MatchHold: require(process.argv[3]), notice: (spec) => calls.push(["notice", spec.title]),
+  handScrolled: () => null,
 };
 vm.runInNewContext(process.argv[1], sandbox);
 const run = (source) => vm.runInNewContext(source, sandbox);
