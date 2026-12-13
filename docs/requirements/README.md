@@ -340,6 +340,7 @@ skill defines the format.
 - [334 - Queue Strategies at One Control Point](334-queue-strategies.md)
 - [335 - Queue Priority Ladder](335-queue-priority-ladder.md)
 - [336 - Image Diffs](336-image-diffs.md)
+- [337 - Measured Admission](337-measured-admission.md)
 - [338 - Hub Line Quality Debt](338-hub-line-quality-debt.md)
 - [339 - Portable Skills as a claude.ai Plugin](339-portable-skills-plugin.md)
 - [340 - Cloud Lane for Delegated Tasks](340-cloud-lane.md)
@@ -347,3 +348,4 @@ skill defines the format.
 - [348 - Cloud Lanes: Start, Guards and Limits](348-cloud-lanes-start-guards-limits.md)
 - [349 - Context Packs and Hand-backs](349-context-packs-and-hand-backs.md)
 - [350 - One Routing Table in Controls](350-one-routing-table-in-controls.md)
+- [351 - Review Runs in Plain Sight](351-review-runs-in-plain-sight.md)
