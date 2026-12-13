@@ -9,6 +9,7 @@ from unittest import mock
 
 import hub_e2e_kit as base
 from hub_case import HubCase
+from hub_e2e_radio import SPEAKING
 from kvb_orchestrator import receipts
 from kvb_orchestrator.presence import SNAPSHOT
 from kvb_orchestrator.view import RADIO_WINDOW
@@ -145,7 +146,7 @@ def columns(width: int, height: int) -> bool:
 
 
 def probe(template: str) -> str:
-    return (template.replace("@HELPERS@", base.HELPERS).replace("@PROBES@", PROBES).replace("@LOADS@", LOADS).replace("@SPEAKING@", base.SPEAKING).replace("@PARTS@", json.dumps(PARTS))
+    return (template.replace("@HELPERS@", base.HELPERS).replace("@PROBES@", PROBES).replace("@LOADS@", LOADS).replace("@SPEAKING@", SPEAKING).replace("@PARTS@", json.dumps(PARTS))
             .replace("@SIZES@", json.dumps(SIZES)).replace("@LIVE@", LIVE).replace("@SILENCE@", SILENCE).replace("@DUPS@", json.dumps(DUPS)).replace("@MAIN@", str(MAIN_SHARE)))
 
 

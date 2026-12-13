@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from hub_e2e_kit import FITS, HELPERS, OVERLAP
+from hub_e2e_kit import FITS, HELPERS, OVERLAP, SCREENS
 
+LANDS = {**{screen: screen for screen in SCREENS}, "resources": "resources/overview"}
 PROBE = """(async () => {@HELPERS@
   await screenShown(8000);
   await until(() => !(text(document.querySelector("#main .space-note")) || "").startsWith("Loading") && !all("#main .empty h2").some((title) => text(title).endsWith("…")), 8000);
