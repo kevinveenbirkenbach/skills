@@ -75,7 +75,7 @@ PROBES = """
     const edge = box(owner);
     owner.dispatchEvent(new MouseEvent("contextmenu", {bubbles: true, cancelable: true, button: 2, clientX: Math.round(edge.left + 4), clientY: Math.round(edge.top + 4)}));
     const menu = await until(() => document.querySelector(".ctx-menu:not([hidden])"), 3000);
-    const item = menu ? all('[role="group"][data-scope="element"] [role="menuitem"]', menu).find((node) => text(node.querySelector(".ctx-label")).startsWith("Pin to Home › ")) : null;
+    const item = menu ? all('[role="menuitem"][data-scope="element"]', menu).find((node) => text(node.querySelector(".ctx-label")).startsWith("Pin to Home › ")) : null;
     if (item) {
       item.click();
     } else if (menu) {

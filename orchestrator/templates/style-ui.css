@@ -320,6 +320,19 @@ svg .presence-dot { fill: var(--panel); stroke: currentColor; stroke-width: 1; }
 .ctx-item[aria-checked="false"] .ctx-check { visibility: hidden; }
 .ctx-item .ctx-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ctx-item .muted { flex: 0 1 auto; max-width: 45%; overflow: hidden; font-size: var(--fs-xs); text-overflow: ellipsis; white-space: nowrap; }
+.ctx-head { display: flex; align-items: center; gap: 6px; }
+.ctx-item .ctx-icon { flex: 0 0 auto; width: 1em; color: var(--muted); }
+.ctx-danger .ctx-head, .ctx-danger .ctx-item, .ctx-danger .ctx-item .ctx-icon, .ctx-radial .ctx-item[data-group="danger"] { color: var(--bad); }
+.ctx-danger .ctx-item:is(:hover, :focus) { background: var(--bad-soft); color: var(--bad); }
+.ctx-filter { display: flex; align-items: center; gap: 6px; padding: 4px 10px; border-bottom: 1px solid var(--line); color: var(--accent); font-family: var(--mono); font-size: var(--fs-xs); }
+.ctx-empty { padding: 6px 10px; font-size: var(--fs-xs); }
+.ctx-sub { display: grid; padding-inline-start: 18px; }
+.ctx-sub[hidden] { display: none; }
+.ctx-menu.ctx-radial { --ctx-r: 96px; display: block; width: calc(2 * var(--ctx-r) + 112px); max-width: none; height: calc(2 * var(--ctx-r) + 56px); padding: 0; overflow: visible; border-radius: 50%; }
+.ctx-radial .ctx-item { position: absolute; left: 50%; top: 50%; width: 104px; justify-content: center; padding: 6px; transform: translate(-50%, -50%) rotate(var(--ctx-turn)) translateY(calc(-1 * var(--ctx-r))) rotate(calc(-1 * var(--ctx-turn))); text-align: center; }
+.ctx-radial .ctx-item :is(.muted, .ctx-key) { display: none; }
+.ctx-radial .ctx-item .ctx-label { white-space: normal; }
+.ctx-radial .ctx-hub { position: absolute; left: 50%; top: 50%; display: grid; place-items: center; width: 40px; height: 40px; transform: translate(-50%, -50%); border-radius: 50%; background: var(--sunken); color: var(--muted); }
 .ctx-key, .keys kbd { flex: none; padding: 0 6px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--sunken); color: var(--muted); font-family: var(--mono); font-size: var(--fs-xs); white-space: nowrap; }
 .keys-search { width: 100%; margin-bottom: var(--sp-3); }
 .keys-groups { display: grid; gap: var(--sp-3); }

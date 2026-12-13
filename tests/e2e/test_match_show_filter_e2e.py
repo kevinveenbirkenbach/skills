@@ -18,7 +18,7 @@ OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-097-
 KEY = "kvb-orchestrator.match-show"
 MENU = """
   const shownMenu = () => document.querySelector(".ctx-menu:not([hidden])");
-  const showItems = () => all('[data-scope="match-show"] .ctx-item', shownMenu() || document.createElement("div"));
+  const showItems = () => all('.ctx-item[data-scope="match-show"]', shownMenu() || document.createElement("div"));
   const showRead = () => showItems().map((node) => [text(node.querySelector(".ctx-label")), text(node.querySelector(".muted")), node.getAttribute("role"), node.getAttribute("aria-checked")]);
   const showItem = (label) => showItems().find((node) => text(node.querySelector(".ctx-label")) === label);
   const rightClick = (node) => {
