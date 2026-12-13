@@ -270,7 +270,7 @@ const sandbox = {
   acceptGate: (card) => ({disabled: card.comments > 0, label: card.comments ? `Accept (${card.comments} blockers)` : "Accept"}),
 };
 vm.runInNewContext(process.argv[1], sandbox);
-const button = () => ({dataset: {}, attrs: {}, setAttribute(name, value) { this.attrs[name] = value; }});
+const button = () => ({dataset: {}, attrs: {}, setAttribute(name, value) { this.attrs[name] = value; }, toggleAttribute(name, force) { if (force) { this.attrs[name] = ""; } else { delete this.attrs[name]; } return Boolean(force); }});
 const card = (hunks, comments) => ({id: "review:1", files: [{path: "a.py"}, {path: "b.py"}], hunks, comments, blocked: "", stale: false});
 const gate = (one) => {
   const found = button();

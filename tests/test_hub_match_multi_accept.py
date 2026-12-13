@@ -40,6 +40,7 @@ class El {
   get className() { return this.attrs.class || ""; }
   has(name) { return this.className.split(" ").includes(name); }
   setAttribute(key, value) { this.attrs[key] = String(value); }
+  toggleAttribute(key, force) { if (force) { this.attrs[key] = ""; } else { delete this.attrs[key]; } return Boolean(force); }
   getAttribute(key) { return Object.hasOwn(this.attrs, key) ? this.attrs[key] : null; }
   addEventListener(name, run) { (this.listeners[name] = this.listeners[name] || []).push(run); }
   fire(name, event) { (this.listeners[name] || []).forEach((run) => run(event || {preventDefault: () => {}})); }

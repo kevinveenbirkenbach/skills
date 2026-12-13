@@ -82,7 +82,7 @@ vm.runInNewContext(`
   out.bulk = sheets.pop();
   bulk([ask("held"), ask("free")], "Deny selection", true);
   out.denyBulk = sheets.pop();
-  const button = () => ({disabled: false, attrs: {}, dataset: {}, setAttribute(key, value) { this.attrs[key] = value; }, querySelector: () => null, appendChild: (kid) => kid});
+  const button = () => ({disabled: false, attrs: {}, dataset: {}, setAttribute(key, value) { this.attrs[key] = value; }, toggleAttribute(key, force) { if (force) { this.attrs[key] = ""; } else { delete this.attrs[key]; } return Boolean(force); }, querySelector: () => null, appendChild: (kid) => kid});
   out.accept = [card("review:held"), card("review:free")].map((one) => {
     const found = button();
     syncAccept(found, one);
