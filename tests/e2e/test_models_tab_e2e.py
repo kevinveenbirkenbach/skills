@@ -16,77 +16,89 @@ import hub_e2e_kit as base
 import test_workbench_w4_e2e as w4
 from hub_case import HubCase
 from hub_support import server
+from kvb_orchestrator import routing
 
 OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-213-shots")))
 OPENED = """(async () => {@HELPERS@
   if (!(await until(() => document.getElementById("sub-rules-models"), 8000))) return {error: "no models sub-view"};
   document.getElementById("sub-rules-models").click();
-  const restage = async () => {
-    (await untilPaged(() => document.querySelector('#main select[name="tier-review-small"]'), 8000)).value = "standard";
-    document.querySelector("#main form.models-form").requestSubmit();
-  };
-"""
-PROBE = OPENED + """  const config = async () => (await (await fetch("/api/models", {credentials: "same-origin"})).json()).config.purposes["review-small"];
   const matrix = () => document.querySelector("#main .models-matrix");
   if (!(await until(matrix, 8000))) return {error: "no models matrix"};
+"""
+PROBE = OPENED + """  const config = async () => (await (await fetch("/api/models", {credentials: "same-origin"})).json()).config.tiers.litellm.deep;
   const purposes = [...matrix().querySelectorAll("tbody tr")].map((row) => row.dataset.purpose);
   const harnesses = [...matrix().querySelectorAll("thead th")].slice(3).map((cell) => cell.textContent);
-  const lookup = matrix().querySelector('tr[data-purpose="lookup"] td[data-harness="claude-code"]').textContent;
+  const cell = (purpose, harness) => matrix() && matrix().querySelector(`tr[data-purpose="${purpose}"] td[data-harness="${harness}"]`);
+  const lookup = cell("lookup", "claude-code").textContent;
+  const fields = matrix().querySelectorAll("select, input").length;
   const before = (await pagedAll(() => all("#main .models-deviation").map((node) => [node.dataset.purpose, node.dataset.source]))).length;
-  await restage();
-  const deviation = () => document.querySelector('#main .models-deviation[data-source="review lenses small.reviewer"]');
-  await untilPaged(deviation, 8000);
-  const saved = await config();
-  const adopt = deviation() && deviation().querySelector("button");
-  const enabled = Boolean(adopt && !adopt.disabled);
-  if (adopt) adopt.click();
-  await until(() => !deviation(), 8000);
-  const gone = !(await untilPaged(deviation, 1000));
-  return {purposes, harnesses, lookup, before, saved, enabled, adopted: await config(), gone, wide: document.documentElement.scrollWidth > innerWidth + 1};
+  (await untilPaged(() => document.querySelector('#main input[name="model-litellm-deep"]'), 8000)).value = "ollama/qwen3";
+  document.querySelector("#main form.models-form").requestSubmit();
+  const derived = await untilPaged(() => cell("judgement", "hermes") && cell("judgement", "hermes").textContent === "kvb-deep" && cell("judgement", "hermes"), 8000);
+  return {purposes, harnesses, lookup, fields, before, derived: Boolean(derived), saved: await config(), wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
-ADOPT = OPENED + """  const row = (purpose) => document.querySelector(`#main .models-deviation[data-purpose="${purpose}"]`);
-  const languageRow = await untilPaged(() => row("language"), 8000);
-  if (!languageRow) return {error: "no language deviation"};
-  const language = languageRow.querySelectorAll("button").length;
-  await restage();
-  const reviewRow = await untilPaged(() => row("review-small"), 8000);
-  if (!reviewRow) return {error: "no review-small deviation"};
-  return {language, review: reviewRow.querySelectorAll("button").length};
+DEVIATION = OPENED + """  const row = await untilPaged(() => document.querySelector('#main .models-deviation[data-purpose="language"]'), 8000);
+  if (!row) return {error: "no language deviation"};
+  return {buttons: row.querySelectorAll("button").length, matrixFields: matrix().querySelectorAll("select, input").length};
 })()"""
-PROBE, ADOPT = (template.replace("@HELPERS@", base.HELPERS) for template in (PROBE, ADOPT))
+ADOPT = OPENED + """  const row = await untilPaged(() => document.querySelector('#main .models-deviation[data-purpose="lookup"]'), 8000);
+  if (!row) return {error: "no lookup deviation"};
+  const stored = async () => (await (await fetch("/api/routing", {credentials: "same-origin"})).json()).setting.general.classes;
+  const before = JSON.stringify(await stored());
+  [...row.querySelectorAll("button")].find((button) => button.textContent === "Adopt").click();
+  let classes = await stored();
+  for (let tries = 0; tries < 60 && JSON.stringify(classes) === before; tries += 1) {
+    await sleep(250);
+    classes = await stored();
+  }
+  return {before: JSON.parse(before), classes};
+})()"""
+PROBE, DEVIATION, ADOPT = (template.replace("@HELPERS@", base.HELPERS) for template in (PROBE, DEVIATION, ADOPT))
 
 
 @unittest.skipUnless(shutil.which(os.environ.get("CHROMIUM", "chromium")), "no Chromium")
 class TestModelsTab(HubCase):
     drive = base.OrchestratorE2ECase.drive
+    authenticator = base.OrchestratorE2ECase.authenticator
 
     def setUp(self):
         super().setUp()
         self.base = f"http://{self.host}/"
 
-    def test_chromium_shows_the_matrix_saves_a_tier_and_adopts_the_deviation(self):
+    def test_chromium_shows_the_purposes_derived_from_the_work_classes_read_only_and_saves_the_tier_table(self):
         OUT.mkdir(parents=True, exist_ok=True)
         step = {"width": 1366, "height": 900, "url": f"{self.base}#rules", "wait": 1500, "probe": PROBE, "shot": str(OUT / "chromium-models-tab.png")}
         data = self.drive([step], None, init=w4.GUARD)
         (OUT / "chromium-models-tab.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         found = data["results"][0]
         self.assertNotIn("error", found, found)
-        self.assertEqual(found["purposes"], ["lookup", "mechanical-edit", "judgement", "review-small", "review-full", "score-fill", "language", "speech"])
+        matrix = json.loads((HERE.parents[1] / "skills" / "kvb-org-route" / "matrix.json").read_text(encoding="utf-8"))
+        self.assertEqual(found["purposes"], list(routing.work_purposes(routing.class_cells(matrix, {}))))
         self.assertEqual(found["harnesses"], ["claude-code", "codex", "hermes", "openclaw", "n8n"])
         self.assertEqual(found["lookup"], "haiku")
-        self.assertEqual(found["before"], 0)
-        self.assertEqual(found["saved"], {"tier": "standard", "effort": "low"})
-        self.assertTrue(found["enabled"], found)
-        self.assertEqual(found["adopted"], {"tier": "fast", "effort": "low"})
-        self.assertTrue(found["gone"], found)
+        self.assertEqual((found["fields"], found["before"]), (0, 0))
+        self.assertTrue(found["derived"], found)
+        self.assertEqual(found["saved"], "ollama/qwen3")
         self.assertFalse(found["wide"], found)
         mirrored = json.loads((self.council / "models.json").read_text(encoding="utf-8"))
-        self.assertEqual(mirrored["resolved"]["review-small"]["claude-code"]["model"], "haiku")
+        self.assertEqual(mirrored["resolved"]["judgement"]["hermes"]["model"], "kvb-deep")
 
-    def test_chromium_draws_no_adopt_for_the_deviating_language_row_but_one_for_a_deviating_review_row(self):
+    def test_chromium_lists_a_deviating_source_without_an_edit_action_on_the_read_only_matrix(self):
         self.httpd.hub = dataclasses.replace(self.httpd.hub, model=server.Model(url="", model="qwen3", key=""))
-        found = self.drive([{"width": 1366, "height": 900, "url": f"{self.base}#rules", "wait": 0, "probe": ADOPT}], None, init=w4.GUARD)["results"][0]
-        self.assertEqual(found, {"language": 0, "review": 1})
+        found = self.drive([{"width": 1366, "height": 900, "url": f"{self.base}#rules", "wait": 0, "probe": DEVIATION}], None, init=w4.GUARD)["results"][0]
+        self.assertEqual(found, {"buttons": 0, "matrixFields": 0})
+
+    def test_chromium_adopts_a_deviating_matrix_source_by_unsetting_the_keys_it_shares_with_the_matrix(self):
+        hub = self.httpd.hub
+        saved = hub.settings.get()
+        hub.settings.put({**saved, "routing": {**saved["routing"], "general": {**saved["routing"]["general"], "classes": {"lookup": {"tier": "balanced"}}}}}, saved)
+        hub.mirror_models()
+        data = self.drive([{"width": 1366, "height": 900, "url": f"http://localhost:{self.port}/#rules", "wait": 1500, "probe": ADOPT}], self.authenticator())
+        self.assertEqual(data["errors"], [])
+        found = data["results"][0]
+        self.assertNotIn("error", found, found)
+        self.assertEqual((found["before"], found["classes"]), ({"lookup": {"tier": "balanced"}}, {}))
+        self.assertFalse([row for row in hub.discovered() if row["purpose"] == "lookup" and row["deviates"]])
 
 
 if __name__ == "__main__":

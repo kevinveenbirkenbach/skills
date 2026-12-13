@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+from typing import TYPE_CHECKING
 
 from .council import agent
 from .errors import ToolError
@@ -10,11 +11,25 @@ from .records import write_atomic
 from .reviewmodels import MODEL
 from .skill_scripts import script_module
 
+if TYPE_CHECKING:
+    from types import ModuleType
+
 ROUTING = "routing.json"
+SPAWN_LOG = "subagent-model.jsonl"
 ROUTE_MATRIX = "kvb-org-route/matrix.json"
 ROUTE_SCRIPT = "kvb-org-route/scripts/route.py"
 TIERS = ("fast", "balanced", "deep")
+LOCAL = "local"
 EFFORTS = ("low", "medium", "high")
+AGENT_PLACES = ("auto", LOCAL, "cloud")
+JOB_PLACES = ("auto", "queue", "vm", "ci")
+JOB = "auto"
+CELL_KEYS = ("tier", "effort", "pin", "agent", "job")
+SIZE_KEYS = ("tier", "effort")
+REVIEW, SMALL = "review-lens", "small"
+REVIEW_PURPOSES = ("review-small", "review-full")
+REVIEW_SMALL = {"tier": "fast", "effort": "low"}
+INTERNAL = {"score-fill": {"tier": "fast", "effort": "low"}, "language": {"tier": "balanced", "effort": "low"}, "speech": {"tier": LOCAL, "effort": "low"}}
 MODES = ("serial", "parallel")
 HARNESSES = ("claude-code", "codex", "hermes", "openclaw")
 WEIGHTS = ("quality", "speed", "tokens")
@@ -95,10 +110,99 @@ def keyed(raw: object, name: str, pattern: re.Pattern[str], limit: int) -> dict:
     return raw
 
 
+def size_setting(raw: object, name: str, tiers: tuple[str, ...]) -> dict:
+    """Args:
+        raw: any of tier and effort.
+        name: where the values sit, named in a refusal.
+        tiers: the tiers allowed.
+
+    Returns:
+        The keys set; ToolError naming the key for another key or value.
+    """
+    if not isinstance(raw, dict) or not set(raw) <= set(SIZE_KEYS):
+        raise ToolError(f"{name} takes only {', '.join(SIZE_KEYS)}")
+    return {**({"tier": chosen(raw["tier"], tiers, f"{name}.tier")} if "tier" in raw else {}), **({"effort": chosen(raw["effort"], EFFORTS, f"{name}.effort")} if "effort" in raw else {})}
+
+
 def class_setting(raw: object, name: str) -> dict:
-    if not isinstance(raw, dict) or set(raw) != {"tier", "effort", "pin"}:
-        raise ToolError(f"{name} takes exactly tier, effort and pin")
-    return {"tier": chosen(raw["tier"], TIERS, f"{name}.tier"), "effort": chosen(raw["effort"], EFFORTS, f"{name}.effort"), "pin": pin_setting(raw["pin"], f"{name}.pin")}
+    """Args:
+        raw: the keys of one work class the operator set, every other key
+            following its default (class_cells()): any of tier, effort, pin,
+            agent place and job place; review-lens also small, any of the
+            small review's tier and effort. A class of INTERNAL runs in the
+            hub and takes only tier, local among them, and effort.
+        name: the class.
+
+    Returns:
+        The keys set, an empty small dropped; ToolError naming the key for
+        another key or a value outside TIERS, EFFORTS, AGENT_PLACES or
+        JOB_PLACES.
+    """
+    key = f"routing.general.classes.{name}"
+    if name in INTERNAL:
+        return size_setting(raw, f"{key} ({name} runs in the hub)", (*TIERS, LOCAL))
+    keys = (*CELL_KEYS, SMALL) if name == REVIEW else CELL_KEYS
+    if not isinstance(raw, dict) or not set(raw) <= set(keys):
+        raise ToolError(f"{key} takes only {', '.join(keys)}")
+    checks = {"tier": lambda value: chosen(value, TIERS, f"{key}.tier"), "effort": lambda value: chosen(value, EFFORTS, f"{key}.effort"), "pin": lambda value: pin_setting(value, f"{key}.pin"),
+              "agent": lambda value: chosen(value, AGENT_PLACES, f"{key}.agent"), "job": lambda value: chosen(value, JOB_PLACES, f"{key}.job"),
+              SMALL: lambda value: size_setting(value, f"{key}.{SMALL}", TIERS)}
+    return {field: found for field in keys if field in raw and (found := checks[field](raw[field])) != {}}
+
+
+def class_cells(matrix: dict, classes: dict) -> dict[str, dict]:
+    """Args:
+        matrix: the installed kvb-org-route matrix.
+        classes: the routing setting's work classes, the keys the operator
+            set.
+
+    Returns:
+        Per class of matrix, then of INTERNAL, its cell: tier, effort, pin,
+        agent place and job place, the matrix's or INTERNAL's under the keys
+        set (requirement 350), a class of INTERNAL placed local without pin;
+        review-lens also small, REVIEW_SMALL under the small set. A class of
+        a matrix older than 350, which names no agent place, has agent None
+        until the skills are installed again.
+    """
+    found = {}
+    for name, shipped in matrix["classes"].items():
+        saved = classes.get(name, {})
+        cell = {"tier": shipped["tier"], "effort": shipped["effort"], "pin": shipped.get("pin"), "agent": shipped.get("agent"), "job": JOB, **saved}
+        found[name] = {**cell, SMALL: {**REVIEW_SMALL, **saved.get(SMALL, {})}} if name == REVIEW else cell
+    for name, default in INTERNAL.items():
+        found[name] = {**default, **classes.get(name, {}), "pin": None, "agent": LOCAL, "job": JOB}
+    return found
+
+
+def work_purposes(cells: dict) -> dict[str, tuple[str, dict]]:
+    """Args:
+        cells: class_cells().
+
+    Returns:
+        Per purpose models.json derives, in class order, its class and the
+        cell holding its tier and effort: each class under its own name,
+        review-lens as review-small (its small cell) and review-full (its
+        own cell).
+    """
+    found: dict[str, tuple[str, dict]] = {}
+    for name, cell in cells.items():
+        found.update(dict(zip(REVIEW_PURPOSES, ((name, cell[SMALL]), (name, cell)), strict=True)) if name == REVIEW else {name: (name, cell)})
+    return found
+
+
+def purposes_dropped(stored: object) -> object:
+    """Args:
+        stored: the hub's settings as read from its file.
+
+    Returns:
+        stored without models.purposes, which requirement 350 replaced by
+        the work classes of Rules › Routing; they never fold into the
+        routing, which only a passkey-signed save changes (332).
+    """
+    models = stored.get("models") if isinstance(stored, dict) else None
+    if not isinstance(models, dict) or "purposes" not in models:
+        return stored
+    return {**stored, "models": {key: value for key, value in models.items() if key != "purposes"}}
 
 
 def agent_setting(raw: object, name: str) -> dict:
@@ -158,37 +262,51 @@ def cloud_setting(raw: object) -> dict:
     return {"start": chosen(raw["start"], STARTS, "routing.cloud.start"), "secrets": list(secrets)}
 
 
+def general_setting(raw: object) -> dict:
+    """Args:
+        raw: {point, mode, lanes, classes}: the triangle point in whole
+            percent, the default mode, the lane cap and per work class the
+            keys the operator set as class_setting() takes them, a class
+            setting none dropped (requirement 350).
+    """
+    if not isinstance(raw, dict) or set(raw) != set(GENERAL):
+        raise ToolError(f"routing.general must hold exactly {', '.join(GENERAL)}")
+    classes = keyed(raw["classes"], "routing.general.classes", CLASS, CLASSES_LIMIT)
+    return {
+        "point": point_setting(raw["point"], "routing.general.point"),
+        "mode": chosen(raw["mode"], MODES, "routing.general.mode"),
+        "lanes": lanes_setting(raw["lanes"], "routing.general.lanes"),
+        "classes": {name: found for name, value in classes.items() if (found := class_setting(value, name))},
+    }
+
+
+def agents_setting(raw: object) -> dict:
+    """Args:
+        raw: a profile name to any of point, mode, lanes, allowed tiers and
+            pins per class (agent_setting()), a profile setting none dropped.
+    """
+    if not isinstance(raw, dict) or len(raw) > AGENTS_LIMIT or not all(isinstance(key, str) and 0 < len(key) <= NAME_LIMIT for key in raw):
+        raise ToolError(f"routing.agents maps at most {AGENTS_LIMIT} profile names of 1 to {NAME_LIMIT} characters")
+    return {key: found for key, value in raw.items() if (found := agent_setting(value, f"routing.agents.{key}"))}
+
+
 def routing_setting(raw: object) -> dict:
     """Args:
-        raw: {general, agents, packages, cloud}: general holds the triangle
-            point in whole percent, the default mode, the lane cap and per
-            task class {tier, effort, pin}; agents maps a profile name to any
-            of point, mode, lanes, allowed tiers and pins per class; packages
-            maps a register task, queue job or card id to any of mode, lanes,
-            tier and pin; cloud is cloud_setting()'s, its default where a
-            setting saved before it names none. A profile or package that
-            sets nothing is dropped.
+        raw: {general, agents, packages, cloud}: general as general_setting()
+            takes it; agents as agents_setting() takes them; packages maps a
+            register task, queue job or card id to any of mode, lanes, tier
+            and pin, a package that sets nothing dropped; cloud is
+            cloud_setting()'s, its default where a setting saved before it
+            names none.
     """
     if isinstance(raw, dict) and "cloud" not in raw:
         raw = {**raw, "cloud": DEFAULTS["cloud"]}
     if not isinstance(raw, dict) or set(raw) != set(DEFAULTS):
         raise ToolError("routing must hold exactly general, agents, packages and cloud")
-    general = raw["general"]
-    if not isinstance(general, dict) or set(general) != set(GENERAL):
-        raise ToolError(f"routing.general must hold exactly {', '.join(GENERAL)}")
-    classes = keyed(general["classes"], "routing.general.classes", CLASS, CLASSES_LIMIT)
-    agents = raw["agents"]
-    if not isinstance(agents, dict) or len(agents) > AGENTS_LIMIT or not all(isinstance(key, str) and 0 < len(key) <= NAME_LIMIT for key in agents):
-        raise ToolError(f"routing.agents maps at most {AGENTS_LIMIT} profile names of 1 to {NAME_LIMIT} characters")
     packages = keyed(raw["packages"], "routing.packages", PACKAGE, PACKAGES_LIMIT)
     return {
-        "general": {
-            "point": point_setting(general["point"], "routing.general.point"),
-            "mode": chosen(general["mode"], MODES, "routing.general.mode"),
-            "lanes": lanes_setting(general["lanes"], "routing.general.lanes"),
-            "classes": {key: class_setting(value, f"routing.general.classes.{key}") for key, value in classes.items()},
-        },
-        "agents": {key: found for key, value in agents.items() if (found := agent_setting(value, f"routing.agents.{key}"))},
+        "general": general_setting(raw["general"]),
+        "agents": agents_setting(raw["agents"]),
         "packages": {key: found for key, value in packages.items() if (found := package_setting(value, f"routing.packages.{key}"))},
         "cloud": cloud_setting(raw["cloud"]),
     }
@@ -243,15 +361,28 @@ class RoutingMap:
         self.council.mkdir(parents=True, exist_ok=True)
         write_atomic(self.council / ROUTING, json.dumps(self.settings.get()["routing"], sort_keys=True).encode())
 
-    def routing_live(self, route: object, matrix: dict) -> dict:
+    def spawn_log(self, route: ModuleType) -> ModuleType:
+        """Args:
+            route: the installed route.py.
+
+        Returns:
+            Its log.py reading the spawn log in the hub's durable root
+            (kept), the folder log.py writes it to on the host (councilroot.py
+            durable), never one under the hub's own HOME.
+        """
+        log = route.perform("log")
+        log.LOG = self.kept / SPAWN_LOG
+        return log
+
+    def routing_live(self, route: ModuleType | None, matrix: dict) -> dict:
         """Returns:
             Per task class of matrix its logged runs, ok share, minutes and
-            tokens per task over every tier, None for a class without runs or
-            without an installed router.
+            tokens per task over every tier from spawn_log(), None for a
+            class without runs or without an installed router.
         """
         if route is None:
             return {name: None for name in matrix.get("classes", {})}
-        log = route.perform("log")
+        log = self.spawn_log(route)
         return {name: route.cells([{**task, "all": "all"} for task in log.tasks(name)], "all").get("all") for name in matrix.get("classes", {})}
 
     def routing_decisions(self) -> list[dict]:
@@ -275,11 +406,13 @@ class RoutingMap:
 
     def routing_view(self) -> dict:
         """Returns:
-            {setting, matrix, live, effective, harnesses, tiers, efforts,
-            modes, lanes, starts, audit}: what Rules › Routing draws;
-            effective holds, per agent profile and per package, each value
-            the router resolves with its level, from the installed route.py;
-            audit holds audit_rows() of routing.jsonl.
+            {setting, matrix, defaults, live, effective, harnesses, tiers,
+            local, efforts, places, jobs, modes, lanes, starts, audit}: what
+            Rules › Routing draws; defaults is class_cells() with nothing
+            set, every work class's cell a save leaves unset; effective
+            holds, per agent profile and per package, each value the router
+            resolves with its level, from the installed route.py; audit
+            holds audit_rows() of routing.jsonl.
         """
         setting = self.settings.get()["routing"]
         matrix = self.route_matrix()
@@ -291,5 +424,6 @@ class RoutingMap:
                 "agents": {name: route.EFFECTIVE.effective(matrix, setting, first, name, None) for name in setting["agents"]},
                 "packages": {name: route.EFFECTIVE.effective(matrix, setting, first, None, name) for name in setting["packages"]},
             }
-        return {"setting": setting, "matrix": matrix, "live": self.routing_live(route, matrix), "effective": effective, "harnesses": list(HARNESSES), "tiers": list(TIERS),
-                "efforts": list(EFFORTS), "modes": list(MODES), "lanes": list(LANES), "starts": list(STARTS), "audit": audit_rows(self.routing_decisions())}
+        return {"setting": setting, "matrix": matrix, "defaults": class_cells(matrix, {}) if first is not None else {}, "live": self.routing_live(route, matrix), "effective": effective,
+                "harnesses": list(HARNESSES), "tiers": list(TIERS), "local": LOCAL, "efforts": list(EFFORTS), "places": list(AGENT_PLACES), "jobs": list(JOB_PLACES), "modes": list(MODES),
+                "lanes": list(LANES), "starts": list(STARTS), "audit": audit_rows(self.routing_decisions())}

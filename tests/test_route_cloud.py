@@ -65,13 +65,43 @@ class CloudCase(unittest.TestCase):
         path = self.council / "routing.jsonl"
         return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
 
-    def routing(self, start: str, secrets: list[str]) -> None:
-        (self.council / "routing.json").write_text(json.dumps({"cloud": {"start": start, "secrets": secrets}}), encoding="utf-8")
+    def routing(self, start: str, secrets: list[str], classes: dict | None = None) -> None:
+        general = {"general": {"classes": classes}} if classes else {}
+        (self.council / "routing.json").write_text(json.dumps({"cloud": {"start": start, "secrets": secrets}, **general}), encoding="utf-8")
+
+
+class TestAgentPlace(CloudCase):
+    def test_lookup_and_mechanical_edit_stay_local_by_their_agent_place_and_the_longer_classes_go_to_the_cloud(self):
+        clean = self.file("a.py", READS_ENV)
+        for name in json.loads(MATRIX.read_text(encoding="utf-8"))["classes"]:
+            with self.subTest(name=name):
+                found = self.resolve(name, "claude-code", clean)
+                self.assertIn("where: local" if name in ("lookup", "mechanical-edit") else "where: cloud", found)
+                self.assertEqual(self.decisions()[-1]["rule"], f"class:{name}" if name in ("lookup", "mechanical-edit") else "default")
+
+    def test_an_agent_place_set_in_the_hub_moves_its_class_at_the_next_resolve_and_auto_checks_as_cloud_does(self):
+        clean = self.file("a.py", READS_ENV)
+        self.routing("agent", ["inventories/**"], {"judgement": {"agent": "local"}, "lookup": {"agent": "auto"}, "mechanical-edit": {"agent": "cloud"}})
+        self.assertIn("where: local", self.resolve("judgement", "claude-code", clean))
+        self.assertEqual(self.decisions()[-1]["rule"], "class:judgement")
+        for name in ("lookup", "mechanical-edit"):
+            with self.subTest(name=name):
+                self.assertIn("where: cloud", self.resolve(name, "claude-code", clean))
+                self.assertIn("where: local", self.resolve(name, "claude-code", "inventories/x.yml"))
+                self.assertEqual(self.decisions()[-1]["rule"], "inventories/**")
+
+    def test_an_agent_place_outside_cloud_and_auto_keeps_its_class_local(self):
+        clean = self.file("a.py", READS_ENV)
+        for place in ("remote", "", None, "Cloud"):
+            with self.subTest(place=place):
+                self.routing("agent", [], {"judgement": {"agent": place}})
+                self.assertIn("where: local", self.resolve("judgement", "claude-code", clean))
+                self.assertEqual(self.decisions()[-1]["rule"], "class:judgement")
 
 
 class TestSecretLine(CloudCase):
     def test_an_inventory_file_keeps_the_task_local_and_names_the_rule(self):
-        found = self.resolve("lookup", "claude-code", "inventories/x.yml", extra=("--package", "t1"))
+        found = self.resolve("judgement", "claude-code", "inventories/x.yml", extra=("--package", "t1"))
         self.assertIn("where: local", found)
         [line] = self.decisions()
         self.assertEqual((line["task"], line["where"], line["rule"], line["file"]), ("t1", "local", "inventories/**", "inventories/x.yml"))
@@ -85,7 +115,7 @@ class TestSecretLine(CloudCase):
 
     def test_a_real_token_keeps_the_task_local_by_the_findings_name_and_never_its_value(self):
         token = real_token()
-        found = self.resolve("lookup", "claude-code", self.file("app/config.py", f'HEADERS = {{"Authorization": "{token}"}}\n'))
+        found = self.resolve("judgement", "claude-code", self.file("app/config.py", f'HEADERS = {{"Authorization": "{token}"}}\n'))
         self.assertIn("where: local", found)
         [line] = self.decisions()
         self.assertEqual((line["where"], line["scan"]), ("local", "token-prefix"))
@@ -106,7 +136,7 @@ class TestSecretLine(CloudCase):
                 self.assertIsNone(route.secret_rule(path, rules))
 
     def test_a_task_without_files_stays_local_since_its_secret_line_cannot_be_checked(self):
-        done = self.run_cli("resolve", "lookup", "--harness", "claude-code")
+        done = self.run_cli("resolve", "judgement", "--harness", "claude-code")
         self.assertIn("where: local", done.stdout.splitlines())
         self.assertEqual(self.decisions()[0]["rule"], "no-files")
 
@@ -115,7 +145,7 @@ class TestRoutingLog(CloudCase):
     def test_every_decision_writes_exactly_one_line_with_time_task_harness_class_where_rule_or_scan_and_session(self):
         clean = self.file("a.py", READS_ENV)
         secret = self.file("b.py", f'TOKEN = "{real_token()}"\n')
-        self.resolve("lookup", "claude-code", clean, extra=("--log", "find callers"))
+        self.resolve("judgement", "claude-code", clean, extra=("--log", "find callers"))
         self.resolve("lookup", "codex", clean)
         self.resolve("verify", "claude-code", secret)
         self.resolve("lookup", "claude-code", "inventories/a.yml")
@@ -138,7 +168,7 @@ class TestRoutingLog(CloudCase):
 
 class TestStartModes(CloudCase):
     def test_the_default_mode_has_the_agent_start_its_own_cloud_session(self):
-        found = self.resolve("lookup", "claude-code", self.file("a.py", READS_ENV), extra=("--package", "t1"))
+        found = self.resolve("judgement", "claude-code", self.file("a.py", READS_ENV), extra=("--package", "t1"))
         self.assertIn("start: agent", found)
         command = next(line for line in found if line.startswith("cloud: "))
         self.assertIn("script -q -e -c 'claude --cloud' ", command)
@@ -158,7 +188,7 @@ class TestStartModes(CloudCase):
             for package, round_id in (("t1", "r1"), ("t2", "r1"), ("t3", "r2")):
                 out = io.StringIO()
                 with contextlib.redirect_stdout(out):
-                    self.assertEqual(route.main(["resolve", "lookup", "--harness", "claude-code", "--files", clean, "--package", package, "--round", round_id]), 0)
+                    self.assertEqual(route.main(["resolve", "judgement", "--harness", "claude-code", "--files", clean, "--package", package, "--round", round_id]), 0)
                 outputs.append(out.getvalue().splitlines())
         rows = [json.loads(line) for line in Path(f"{fake}.calls").read_text(encoding="utf-8").splitlines()]
         self.assertEqual([row[1] for row in rows], ["cloud-round-r1", "cloud-round-r2"])
@@ -171,9 +201,9 @@ class TestStartModes(CloudCase):
 
     def test_a_hub_rule_reaches_the_next_decision_without_a_restart(self):
         clean = self.file("app/main.py", READS_ENV)
-        self.assertIn("where: cloud", self.resolve("lookup", "claude-code", clean))
+        self.assertIn("where: cloud", self.resolve("judgement", "claude-code", clean))
         self.routing("agent", ["**/main.py"])
-        self.assertIn("where: local", self.resolve("lookup", "claude-code", clean))
+        self.assertIn("where: local", self.resolve("judgement", "claude-code", clean))
         self.assertEqual(self.decisions()[-1]["rule"], "**/main.py")
 
 
@@ -191,8 +221,8 @@ class TestHarnessAdapters(CloudCase):
             with self.subTest(harness=harness):
                 self.assertIn("where: local", self.resolve("lookup", harness, clean))
                 self.assertEqual(self.decisions()[-1]["rule"], f"smoke:{harness}")
-        self.assertIn("where: local", self.resolve("lookup", "claude-code", clean, extra=("--matrix", self.matrix("failed"))))
-        self.assertIn("where: cloud", self.resolve("lookup", "claude-code", clean, extra=("--matrix", self.matrix("passed"))))
+        self.assertIn("where: local", self.resolve("judgement", "claude-code", clean, extra=("--matrix", self.matrix("failed"))))
+        self.assertIn("where: cloud", self.resolve("judgement", "claude-code", clean, extra=("--matrix", self.matrix("passed"))))
 
     def test_every_adapter_declares_its_cloud_start_and_smoke_result(self):
         adapters = json.loads(MATRIX.read_text(encoding="utf-8"))["adapters"]

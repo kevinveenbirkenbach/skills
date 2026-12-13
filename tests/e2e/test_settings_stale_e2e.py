@@ -25,18 +25,18 @@ PROBE = """(async () => {@HELPERS@
     }
     return answer;
   };
-  const tierOf = async () => (await (await send("/api/models", {credentials: "same-origin"})).json()).config.purposes["review-small"].tier;
+  const tierOf = async () => (await (await send("/api/models", {credentials: "same-origin"})).json()).config.tiers.codex.standard;
   if (!(await until(() => document.getElementById("sub-rules-models"), 8000))) {
     return {error: "no models sub-view"};
   }
   document.getElementById("sub-rules-models").click();
   const form = () => document.querySelector("#main form.models-form");
-  const tier = () => form() && form().elements["tier-review-small"];
+  const tier = () => form() && form().elements["model-codex-standard"];
   if (!(await until(tier, 8000))) {
     return {error: "no models form"};
   }
   const initial = tier().value;
-  const staged = initial === "deep" ? "standard" : "deep";
+  const staged = initial === "gpt-5" ? "gpt-5-mini" : "gpt-5";
   const fast = form().elements["model-codex-fast"].value;
   tier().value = staged;
   form().elements["model-codex-fast"].value = "bad name";
@@ -70,7 +70,7 @@ class TestSettingsStale(HubCase):
         self.assertEqual(found["statuses"], [["/api/settings/sign", 400], ["/api/settings/sign", 409]], found)
         self.assertEqual(found["kept"], [found["staged"], "bad name"], found)
         self.assertEqual((found["control"], found["other"], found["dropped"], found["after"]), (found["initial"], 200, found["initial"], found["initial"]), found)
-        self.assertEqual(self.httpd.hub.settings.get()["models"]["purposes"]["review-small"]["tier"], found["initial"])
+        self.assertEqual(self.httpd.hub.settings.get()["models"]["tiers"]["codex"]["standard"], found["initial"])
 
 
 if __name__ == "__main__":

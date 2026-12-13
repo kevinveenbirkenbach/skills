@@ -17,19 +17,35 @@ always serial.
 The `effective:` line names every value with its level: a package's own
 mode, lanes, tier and pin, then the agent profile's point, mode, lanes,
 allowed tiers and pins, then the general setting of the hub's Rules ›
-Routing (`routing.json`), then `matrix.json`.
+Routing (`routing.json`), then `matrix.json`. The hub writes only the keys
+the operator set; every other key follows `matrix.json`, so a downgrade
+reaches the next spawn. Each key of a work class offers `inherit`, so a
+value equal to the matrix's stays set when picked, while Adopt on the
+Models page unsets a key it would set to the matrix's value. Purposes saved
+under Controls › Models before requirement 350 are dropped at the hub's
+next start, never folded into the signed routing (332): set a past pick
+again under Rules › Routing. The Models page shows what `route.py resolve`
+spawns per class: the tier the evidence picks, from a checked class's start
+tier, the tier of a checked class's one escalation on red, and a pin's
+model on the pin's own harness only; `route.py` moves a pinned spawn to
+that harness. The hub writes `models.json` at its start and on every save
+from the spawn log in its durable root (`councilroot.py durable`, mounted
+as `--kept`), so new evidence reaches it only then; a `models.json` written
+before its tier table leaves `route.py` on the shipped adapter models.
 
 ## Where
 
 A task goes to a cloud session unless one check keeps it local, in this
 order: its harness adapter has no `passed` cloud smoke test, its class's
-`where` is `local`, it names no `--files`, a file matches a secret rule
-(`matrix.json` `cloud.secrets`, overridden by the hub's Rules › Routing), or
-`kvb-check-leaks/scripts/leaks.py`'s scan finds a secret in a file. Code
-that only reads a secret stays cloud-fit. Who starts the session is the
-`cloud.start` mode: `agent` or `operator-row`. Every decision appends one
-line to `routing.jsonl` beside the hub's files, names only, which the hub's
-audit view counts and explains.
+agent place is neither `cloud` nor `auto` (`matrix.json` `agent`, `local`
+for lookup and mechanical-edit, overridden per work class by the hub's
+Rules › Routing; `auto` checks as `cloud` does), it names no `--files`, a file matches a
+secret rule (`matrix.json` `cloud.secrets`, overridden by the hub's Rules ›
+Routing), or `kvb-check-leaks/scripts/leaks.py`'s scan finds a secret in a
+file. Code that only reads a secret stays cloud-fit. Who starts the session
+is the `cloud.start` mode: `agent` or `operator-row`. Every decision appends
+one line to `routing.jsonl` beside the hub's files, names only, which the
+hub's audit view counts and explains.
 
 ## Adapters
 

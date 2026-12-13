@@ -13,6 +13,7 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 
 import hub_e2e_kit as base
 from hub_case import HubCase
+from kvb_orchestrator import routing
 
 OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-332-shots")))
 PROBE = """(async () => {@HELPERS@
@@ -33,7 +34,14 @@ PROBE = """(async () => {@HELPERS@
   drag("pointerup", 130.6, 105);
   const dragged = weights();
   const matrix = [...form().querySelectorAll(".routing-matrix tbody tr")].map((row) => [row.dataset.class, row.querySelectorAll("td").length]);
+  const columns = form().querySelectorAll(".routing-matrix thead th").length;
+  const lookupPlace = (await (await fetch("/api/routing", {credentials: "same-origin"})).json()).defaults.lookup.agent;
   form().querySelector('select[name="tier-lookup"]').value = "balanced";
+  form().querySelector('select[name="place-lookup"]').value = lookupPlace;
+  form().querySelector('select[name="tier-speech"]').value = "fast";
+  form().querySelector('select[name="small-effort-review-lens"]').value = "high";
+  form().querySelector('select[name="place-judgement"]').value = "local";
+  form().querySelector('select[name="job-verify"]').value = "vm";
   form().querySelector('select[name="routing-mode"]').value = "parallel";
   form().querySelector('input[name="routing-lanes"]').value = "3";
   const add = (label, name) => {
@@ -61,7 +69,7 @@ PROBE = """(async () => {@HELPERS@
   await until(() => form() && form().querySelector('tr[data-agent="Stage"]'), 8000);
   const lanes = form().querySelector('input[name="agent-lanes-Stage"]').placeholder;
   const packageMode = form().querySelector('select[name="package-mode-t1"] option[value=""]').textContent;
-  return {before, corner, dragged, matrix, kept, refused, setting, lanes, packageMode, wide: document.documentElement.scrollWidth > innerWidth + 1};
+  return {before, corner, dragged, matrix, columns, kept, refused, setting, lanes, packageMode, lookupPlace, wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()""".replace("@HELPERS@", base.HELPERS)
 
 
@@ -70,7 +78,7 @@ class TestRoutingTab(HubCase):
     drive = base.OrchestratorE2ECase.drive
     authenticator = base.OrchestratorE2ECase.authenticator
 
-    def test_chromium_drags_the_point_edits_a_cell_sets_agent_and_package_overrides_signs_and_reads_the_effective_source(self):
+    def test_chromium_drags_the_point_edits_cells_keeps_one_set_to_its_default_sets_agent_and_package_overrides_signs_and_reads_the_effective_source(self):
         OUT.mkdir(parents=True, exist_ok=True)
         step = {"width": 1366, "height": 900, "url": f"http://localhost:{self.port}/?routing#rules", "wait": 1500, "probe": PROBE, "shot": str(OUT / "chromium-routing-tab.png")}
         data = self.drive([step], self.authenticator())
@@ -82,12 +90,16 @@ class TestRoutingTab(HubCase):
         self.assertEqual(found["corner"], {"quality": 0, "speed": 100, "tokens": 0})
         self.assertEqual(sum(found["dragged"].values()), 100)
         self.assertLessEqual(max(abs(found["dragged"][key] - value) for key, value in {"quality": 50, "speed": 20, "tokens": 30}.items()), 1, found["dragged"])
-        self.assertTrue(all(cells == 7 for _, cells in found["matrix"]), found["matrix"])
+        self.assertTrue(all(cells == found["columns"] - 1 for _, cells in found["matrix"]), found["matrix"])
+        shipped = json.loads((HERE.parents[1] / "skills" / "kvb-org-route" / "matrix.json").read_text(encoding="utf-8"))["classes"]
+        self.assertEqual([name for name, _ in found["matrix"]], [name for name in [*shipped, *routing.INTERNAL] for _ in range(2 if name == routing.REVIEW else 1)])
         self.assertEqual(found["kept"], ["balanced", "parallel", found["dragged"]])
         self.assertIn("vim has no adapter", found["refused"])
         setting = found["setting"]
         self.assertEqual((setting["general"]["mode"], setting["general"]["lanes"], setting["general"]["point"]), ("parallel", 3, found["dragged"]))
-        self.assertEqual(setting["general"]["classes"]["lookup"]["tier"], "balanced")
+        self.assertEqual(found["lookupPlace"], shipped["lookup"]["agent"])
+        self.assertEqual(setting["general"]["classes"], {"lookup": {"tier": "balanced", "agent": found["lookupPlace"]}, "speech": {"tier": "fast"}, "review-lens": {"small": {"effort": "high"}},
+                                                         "judgement": {"agent": "local"}, "verify": {"job": "vm"}})
         self.assertEqual((setting["agents"], setting["packages"]), ({"Stage": {"mode": "serial"}}, {"t1": {"tier": "deep"}}))
         self.assertEqual(found["lanes"], "3 (general)")
         self.assertEqual(found["packageMode"], "inherit: parallel (general)")

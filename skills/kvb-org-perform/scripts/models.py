@@ -1,13 +1,19 @@
 #!/usr/bin/env python3
 """
 Args:
-    resolve PURPOSE --harness HARNESS [--json]: prints model, effort and
-        tier tab-separated.
+    resolve PURPOSE --harness HARNESS [--red] [--json]: prints model,
+        effort and tier tab-separated, what route.py resolve spawns; --red
+        the one escalation of a checked class whose check came back red.
+        Model inherit means the harness adapter maps the tier to inherit, a
+        spawn without model flag (330).
     render codex|litellm: prints the Codex profiles (TOML) or the LiteLLM
         model_list (JSON, valid YAML).
     --file FILE: the models file, default models.json in the council
-        directory, which the hub writes from Controls -> Models at its start
-        and on every save (requirement 213).
+        directory, which the hub writes at its start and on every save: one
+        purpose per work class of Rules › Routing, review-lens as
+        review-small and review-full, its model from the tier table of
+        Controls -> Models, which it carries as tiers for route.py
+        (requirements 213, 330, 350).
 
 Exit codes:
     2 no file, unknown purpose or harness, or no model set for the
@@ -41,8 +47,15 @@ def load(path: Path) -> dict:
         raise LookupError(f"{path}: {error}; the hub writes it at its start") from error
 
 
-def resolve(table: dict, purpose: str, harness: str) -> dict:
-    """Returns:
+def resolve(table: dict, purpose: str, harness: str, red: bool) -> dict:
+    """Args:
+        table: the resolved table of models.json.
+        purpose: the purpose.
+        harness: the harness.
+        red: take the one escalation a checked class makes once its check
+            comes back red, its entry's red; the entry itself without one.
+
+    Returns:
         {tier, model, effort} of purpose on harness.
 
     Raises:
@@ -53,32 +66,21 @@ def resolve(table: dict, purpose: str, harness: str) -> dict:
     harnesses = table[purpose]
     if harness not in harnesses:
         raise LookupError(f"unknown harness {harness!r}; known: {', '.join(harnesses)}")
-    entry = harnesses[harness]
+    entry = harnesses[harness]["red"] if red and "red" in harnesses[harness] else harnesses[harness]
     if not entry["model"]:
         raise LookupError(f"no {harness} model set for tier {entry['tier']} ({purpose}); set it under Controls -> Models")
     return entry
 
 
-def tier_models(table: dict, harness: str) -> dict[str, str]:
-    """Args:
-        table: the resolved table of models.json.
-        harness: the harness whose models count.
-
-    Returns:
-        Hub tier to the model harness runs it on, for every tier a purpose
-        sets a model for.
-    """
-    return {entry[harness]["tier"]: entry[harness]["model"] for entry in table.values() if entry.get(harness, {}).get("model")}
-
-
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="models.py", description="models.py resolve PURPOSE --harness HARNESS [--json] [--file FILE]")
+    parser = argparse.ArgumentParser(prog="models.py", description="models.py resolve PURPOSE --harness HARNESS [--red] [--json] [--file FILE]")
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--file", type=Path)
     commands = parser.add_subparsers(dest="command", required=True)
     resolving = commands.add_parser("resolve", parents=[common])
     resolving.add_argument("purpose")
     resolving.add_argument("--harness", required=True)
+    resolving.add_argument("--red", action="store_true")
     resolving.add_argument("--json", action="store_true")
     rendering = commands.add_parser("render", parents=[common])
     rendering.add_argument("target", choices=("codex", "litellm"))
@@ -88,7 +90,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "render":
             print(data["codex"] if args.target == "codex" else json.dumps({"model_list": data["litellm"]}, indent=1))
             return 0
-        entry = resolve(data["resolved"], args.purpose, args.harness)
+        entry = resolve(data["resolved"], args.purpose, args.harness, args.red)
     except LookupError as error:
         print(f"models: {error}", file=sys.stderr)
         return REFUSED
