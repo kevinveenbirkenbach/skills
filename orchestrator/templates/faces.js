@@ -1,7 +1,7 @@
 const Faces = (() => {
   "use strict";
   const SIZE = 40;
-  const VIEW = "4 4 32 32";
+  const VIEW = "2.3 2.3 35.4 35.4";
   const INK = "#282b2b";
   const PAPER = "#f6ecda";
   const LIFT = 0.9;
