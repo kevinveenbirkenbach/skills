@@ -14,6 +14,7 @@ from pathlib import Path
 
 from hub_case import HubCase
 from hub_support import GIT_ENV, HUB, ORIGIN, REPO_ROOT, key, signing, verifier
+from kvb_orchestrator.signed import pruning
 from test_hub_cleanup import INSTALLED_PKGMGR
 
 CLEANUP_SPEC = importlib.util.spec_from_file_location("kvb_orchestrator_cleanup_token_runner", HUB / "client" / "cleanup.py")
@@ -113,7 +114,7 @@ class TestHubCleanupToken(HubCase):
                  ("full local ref", {**entry, "merged_into": "refs/heads/main"}, "main", False))
         for name, candidate, default, free in cases:
             with self.subTest(name=name):
-                self.assertEqual(signing.token_free(candidate, default), free)
+                self.assertEqual(pruning.token_free(candidate, default), free)
 
     def test_without_the_token_the_dry_run_offers_the_token_free_branch_and_blocks_the_rest(self):
         kept, done = self.items(self.tree(False, None))

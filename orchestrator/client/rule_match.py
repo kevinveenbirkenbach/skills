@@ -14,6 +14,7 @@ OLD_MARKS = re.compile(r"[;&|`$<>()]")
 RUNS_INPUT = "pipes into a program that is no known filter"
 OLD_FORM = "stops a rule whose scope has the old form"
 COMMIT = "a commit ask runs only under the operator's own signature, never under a rule"
+RAW = "a raw ask runs only under the operator's own signature for it alone, never under a rule"
 
 
 def basename(word: str) -> str:
@@ -151,6 +152,17 @@ def command_problem(rules: list[dict], command: str) -> str | None:
     return None if missed is None else f"no pattern matches `{missed}`"
 
 
+def signed_only(item: dict) -> str | None:
+    """Returns:
+        Why no rule allows item when only the operator's own signature
+        decides it: RAW for a raw ask (signing.raw_ask()), COMMIT for a
+        commit ask (signing.commit_ask()); None for any other item.
+    """
+    if signing.raw_ask(item):
+        return RAW
+    return COMMIT if signing.commit_ask(item) else None
+
+
 def rules_problem(rules: list[dict], item: dict, gate: str, now: float) -> str | None:
     """Args:
         rules: checked rule payloads, one for the verdict of a single rule.
@@ -162,14 +174,16 @@ def rules_problem(rules: list[dict], item: dict, gate: str, now: float) -> str |
 
     Returns:
         None when the rules allow the item, else why not: always for a
-        commit ask (signing.commit_ask()); the first fitting_problem() while
+        raw ask (signing.raw_ask()) and a commit ask (signing.commit_ask());
+        the first fitting_problem() while
         no rule fits; then for an ask command_problem() of the fitting
         rules, for a review the gate and the branch. The hook, the hub's
         grants and counts and the dialog's own-ask check all decide through
         it (261).
     """
-    if signing.commit_ask(item):
-        return COMMIT
+    unruled = signed_only(item)
+    if unruled:
+        return unruled
     problems = [fitting_problem(rule, item, now) for rule in rules]
     fitting = [rule for rule, found in zip(rules, problems, strict=True) if found is None]
     if not fitting:

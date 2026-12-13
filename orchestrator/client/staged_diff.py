@@ -62,9 +62,11 @@ Returns:
     merge_of: (directory, target) of a single git merge of one full object
         id; merge_preview: what that merge brings in; head_of: the commit
         HEAD names.
-    commit_parts: (directory, -m paragraphs, trailers, signoff) of a
-        commit_of command with no other message source; pinned_commit: the
-        binding, tree, parent and branch the permission hook pins for it.
+    commit_parts: (directory, message paragraphs, trailers, signoff,
+        whether the message comes from a file) of a commit_of command whose
+        only message source is -m or one -F file message_text() reads;
+        pinned_commit: the binding, tree, parent and branch the permission
+        hook pins for it.
 
 Every git call runs GIT with core.fsmonitor, core.hooksPath, the attributes
 files, lazy fetching, replace refs, grafts, the system and the global config
@@ -81,7 +83,8 @@ only tree objects of the staged index. The diff itself is computed here:
 the permission hook and the runner call this outside the sandbox in a directory the agent
 chose, where a planted repository config, hook, filter, diff driver, promisor
 remote or program on PATH must start nothing, and nothing in the working tree
-is read.
+is read but a commit's -F message file that lies under one of the roots
+message_text() checks, never the working tree itself.
 """
 
 from __future__ import annotations
@@ -96,15 +99,15 @@ import json
 import os
 import pwd
 import re
-import shlex
 import stat
 import subprocess
 import tempfile
+from collections.abc import Iterator
 from pathlib import Path
 
 import hub_limits
 import sandbox_paths
-from shell_segments import ASSIGNMENT
+from shell_segments import git_words, index_only, long_option
 
 DIFF_LIMIT = hub_limits.DIFF_LIMIT
 FILE_CAP = hub_limits.FILE_CAP
@@ -131,6 +134,8 @@ LFS_POINTER = b"version https://git-lfs"
 EXTERNAL_ATTRIBUTE = re.compile(r"(?<![\w-])(?:filter|working-tree-encoding)\b")
 SECRET_CWE = re.compile(r"CWE-(?:259|321|540|798)\b")
 ACCOUNT_HOME = Path(pwd.getpwuid(os.getuid()).pw_dir)
+AGENTS_SHARED = ACCOUNT_HOME / ".local" / "state" / "agents-shared"
+COMMIT_MESSAGE_LIMIT = hub_limits.COMMIT_MESSAGE_LIMIT
 RULES_HOME = ACCOUNT_HOME / ".local" / "pipx" / "venvs" / "medusa-security" / "lib"
 RULES_TAIL = "python3*/site-packages/medusa/rules"
 CACHE = ACCOUNT_HOME / ".cache" / "kvb-orchestrator" / "secret-rules.json"
@@ -144,10 +149,9 @@ INTENT_TO_ADD = 0x20000000
 TOPLEVELS: dict[str, tuple[Path, tuple]] = {}
 TOPLEVELS_KEPT = 64
 DEBUG_LINES = 5
-SHELL_MARKS = ("$", "`", "<", ">", "\n", "\r", ";", "&", "|")
 QUIET_FLAGS = frozenset({"quiet", "no-verify", "no-edit", "gpg-sign", "no-gpg-sign", "no-amend"})
+SHORT_VALUED = {"m": "message", "F": "file", "S": ""}
 LS_FILES = ["ls-files", "-s", "-z", "--debug"]
-VERBS = ("commit", "commit-tree", "merge")
 OBJECT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 TREE_ARGS = ("-m", "-F", "-p")
 SIGNING = ("--gpg-sign", "--no-gpg-sign")
@@ -160,21 +164,6 @@ MERGE_FLAGS = frozenset({
 LAYOUT = "unexpected ls-files --debug layout"
 RECORD = re.compile(rb"[0-7]{6} (?:[0-9a-f]{40}|[0-9a-f]{64}) [0-3]\t.+", re.DOTALL)
 FLAGS_LINE = re.compile(rb"  size: [0-9]+\tflags: ([0-9a-f]+)")
-COMMIT_LONGS = {
-    "quiet", "verbose", "file", "author", "date", "message", "reedit-message", "reuse-message", "fixup", "squash", "reset-author", "trailer", "signoff",
-    "template", "edit", "cleanup", "status", "gpg-sign", "all", "include", "interactive", "patch", "unified", "inter-hunk-context", "only", "no-verify",
-    "dry-run", "short", "branch", "ahead-behind", "porcelain", "long", "null", "amend", "no-post-rewrite", "untracked-files", "pathspec-from-file",
-    "pathspec-file-nul", "allow-empty", "allow-empty-message", "verify", "post-rewrite", "no-quiet", "no-verbose", "no-file", "no-author", "no-date",
-    "no-message", "no-reedit-message", "no-reuse-message", "no-fixup", "no-squash", "no-reset-author", "no-trailer", "no-signoff", "no-template", "no-edit",
-    "no-cleanup", "no-status", "no-gpg-sign", "no-all", "no-include", "no-interactive", "no-patch", "no-only", "no-dry-run", "no-short", "no-branch",
-    "no-ahead-behind", "no-porcelain", "no-long", "no-null", "no-amend", "no-untracked-files", "no-pathspec-from-file", "no-pathspec-file-nul", "no-allow-empty",
-    "no-allow-empty-message",
-}
-LONG_ARGS = {"message", "file", "reuse-message", "reedit-message", "template", "author", "date", "cleanup", "fixup", "squash", "trailer", "unified", "inter-hunk-context"}
-NARROWING = {"only", "include", "interactive", "patch", "pathspec-from-file", "no-all"}
-REWRITING = {"amend"}
-SHORT_ARGS = set("mFcCtuSU")
-KEPT_VARS = {"GIT_EDITOR", "GIT_SEQUENCE_EDITOR", "GIT_PAGER", "GIT_TERMINAL_PROMPT", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_AUTHOR_DATE", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "GIT_COMMITTER_DATE"}
 ARMOUR =re.compile(r"-----BEGIN [A-Z0-9 ]+-----")
 ARMOUR_END = re.compile(r"-----END [A-Z0-9 ]+-----")
 HUNK = re.compile(r"@@ -([0-9]+)(?:,[0-9]+)? \+([0-9]+)(?:,[0-9]+)? @@")
@@ -937,45 +926,174 @@ def collected(cwd: Path, found_sides: tuple[dict, dict, dict[str, bytes | None]]
     return diff, sealed, files
 
 
-def commit_parts(command: str, cwd: str) -> tuple[Path, list[str], list[str], bool] | None:
+def commit_parts(command: str, cwd: str) -> tuple[Path, list[str], list[str], bool, bool] | None:
     """Returns:
-        For a commit_of() command whose words are only -m/--message, --trailer,
-        -s/--signoff and QUIET_FLAGS (-q, -n, -S), the directory, its -m
-        paragraphs, its trailers and whether it signs off, from which
-        committing.message_of() builds the message a reviewed commit
-        records; None for any other command or one without -m.
+        For a commit_of() command whose words are only -m/--message, one
+        -F/--file never beside -m (git refuses that pair), --trailer,
+        -s/--signoff and QUIET_FLAGS (-q, -n, -S): the directory, its
+        message paragraphs (the -m ones, or for -F the one text
+        message_text() reads, which git cleans up as one -m paragraph
+        without an editor), its trailers, whether it signs off and whether
+        the message comes from a file; from these committing.message_of()
+        builds the message a reviewed commit records. None for any other
+        command, one without a message, a second -F and a file
+        message_text() refuses.
     """
     found = git_words(command, cwd)
     if not found or found[1][0] != "commit" or not index_only(found[1][1:]):
         return None
-    paragraphs, trailers, signoff = [], [], False
-    words = iter(found[1][1:])
-    for word in words:
-        if word.startswith("--"):
-            name, equals, value = word[2:].partition("=")
-            name = long_option(name)
-            if name in ("message", "trailer"):
-                value = value if equals else next(words, None)
-                if value is None:
-                    return None
-                (paragraphs if name == "message" else trailers).append(value)
-            elif name == "signoff":
-                signoff = True
-            elif name not in QUIET_FLAGS:
-                return None
-            continue
-        for at, flag in enumerate(word[1:]):
-            if flag in "mS":
-                value = word[at + 2 :] or (next(words, None) if flag == "m" else "")
-                if value is None:
-                    return None
-                paragraphs += [value] if flag == "m" else []
-                break
-            if flag == "s":
-                signoff = True
-            elif flag not in "qn":
-                return None
-    return (found[0], paragraphs, trailers, signoff) if paragraphs else None
+    read = message_words(found[1][1:])
+    return None if read is None else message_parts(found[0], read)
+
+
+def message_words(words: list[str]) -> tuple[list[str], list[str], list[str], bool] | None:
+    """Args:
+        words: the words of a git commit after its verb, as index_only()
+            passes them.
+
+    Returns:
+        Its -m paragraphs, its -F files, its trailers and whether it signs
+        off, every option word read by long_words() or short_words(), which
+        take its argument from the words after it; the -S key id lands
+        under "" and counts for nothing. None when one of them refuses its
+        word.
+    """
+    read = {"message": [], "file": [], "trailer": [], "signoff": [], "": []}
+    rest = iter(words)
+    for word in rest:
+        pairs = long_words(word, rest) if word.startswith("--") else short_words(word, rest)
+        if pairs is None:
+            return None
+        for name, value in pairs:
+            read[name].append(value)
+    return read["message"], read["file"], read["trailer"], bool(read["signoff"])
+
+
+def long_words(word: str, rest: Iterator[str]) -> list[tuple[str, str | bool]] | None:
+    """Args:
+        word: a long option word of git commit.
+        rest: the words after it, the next of which is its argument when
+            the word holds no =.
+
+    Returns:
+        [(name, argument)] for message, file and trailer, named in full or
+        by a prefix long_option() expands, [("signoff", True)] for signoff
+        and [] for QUIET_FLAGS; None for any other name and a missing
+        argument.
+    """
+    name, equals, value = word[2:].partition("=")
+    name = long_option(name)
+    if name in ("message", "file", "trailer"):
+        value = value if equals else next(rest, None)
+        return None if value is None else [(name, value)]
+    if name == "signoff":
+        return [(name, True)]
+    return [] if name in QUIET_FLAGS else None
+
+
+def short_words(word: str, rest: Iterator[str]) -> list[tuple[str, str | bool]] | None:
+    """Args:
+        word: a short option cluster of git commit.
+        rest: the words after it, the next of which is the argument of a
+            -m or -F that ends the cluster.
+
+    Returns:
+        ("signoff", True) for each -s, nothing for -q and -n, and for the
+        first of SHORT_VALUED, which takes the rest of the cluster as its
+        argument, (its name, that argument); None for any other letter and
+        a missing -m or -F argument.
+    """
+    found = []
+    for at, flag in enumerate(word[1:]):
+        if flag in SHORT_VALUED:
+            value = word[at + 2 :] or (next(rest, None) if SHORT_VALUED[flag] else "")
+            return None if value is None else [*found, (SHORT_VALUED[flag], value)]
+        if flag == "s":
+            found.append(("signoff", True))
+        elif flag not in "qn":
+            return None
+    return found
+
+
+def message_parts(place: Path, read: tuple[list[str], list[str], list[str], bool]) -> tuple[Path, list[str], list[str], bool, bool] | None:
+    """Args:
+        place: the directory git commit runs in.
+        read: message_words() of its words.
+
+    Returns:
+        commit_parts() of them: the -m paragraphs as given, or the text
+        message_text() reads of one -F file named without -m; None without
+        a message, for -F beside -m, a second -F and a file message_text()
+        refuses.
+    """
+    paragraphs, files, trailers, signoff = read
+    if not files:
+        return (place, paragraphs, trailers, signoff, False) if paragraphs else None
+    text = None if paragraphs or len(files) > 1 else message_text(place, files[0])
+    return None if text is None else (place, [text], trailers, signoff, True)
+
+
+def message_text(place: Path, named: str) -> str | None:
+    """Args:
+        place: the directory git commit runs in, as git_words() gives it.
+        named: the path the command's -F or --file names, which git reads
+            against place.
+
+    Returns:
+        The file's text when named is neither "" nor "-" (standard input),
+        its os.path.realpath() lies inside sandbox_paths.CLAUDE_TEMP or
+        AGENTS_SHARED and under no path denied_roots() of toplevel() of
+        place names, and the file opened there by opened_plain() is a
+        regular file with a single link of at most COMMIT_MESSAGE_LIMIT
+        bytes of strict UTF-8; None otherwise, without opening any file
+        outside those roots.
+    """
+    if named in ("", "-") or not place.is_absolute():
+        return None
+    try:
+        real = os.path.realpath(place / named)
+        if not message_root(real, place):
+            return None
+        with os.fdopen(opened_plain(real), "rb") as file:
+            found = os.fstat(file.fileno())
+            data = file.read(COMMIT_MESSAGE_LIMIT + 1) if stat.S_ISREG(found.st_mode) and found.st_nlink == 1 else None
+        return None if data is None or len(data) > COMMIT_MESSAGE_LIMIT else data.decode("utf-8")
+    except (OSError, UnicodeDecodeError, DiffError):
+        return None
+
+
+def message_root(real: str, place: Path) -> bool:
+    """Args:
+        real: the os.path.realpath() of a -F file.
+        place: the directory git commit runs in.
+
+    Returns:
+        Whether real lies inside sandbox_paths.CLAUDE_TEMP or AGENTS_SHARED
+        and under no path denied_roots() of toplevel() of place names, which
+        are read only for a file inside one of those roots.
+    """
+    return any(real.startswith(f"{root}/") for root in (sandbox_paths.CLAUDE_TEMP, AGENTS_SHARED)) and not sandbox_paths.denied(real, denied_roots(toplevel(place)))
+
+
+def opened_plain(real: str) -> int:
+    """Args:
+        real: an absolute path os.path.realpath() returned.
+
+    Returns:
+        A read-only descriptor of the file at real, every folder on the way
+        and the file itself opened without following a link; OSError when
+        one of them is a link by then.
+    """
+    parts = Path(real).parts
+    folder = os.open(parts[0], os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        for part in parts[1:-1]:
+            inner = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=folder)
+            os.close(folder)
+            folder = inner
+        return os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY, dir_fd=folder)
+    finally:
+        os.close(folder)
 
 
 def pinned_commit(cwd: Path) -> dict:
@@ -1020,7 +1138,9 @@ def commit_of(command: str, cwd: str) -> Path | None:
         assignments, env -C and git -C; None for any other command and for a
         commit that reads the working tree or that the preview would not
         match (-a, --all, --amend, a pathspec, -o, -i, -p, --no-all, an unknown or
-        ambiguous long option, git -c, or a GIT_ variable outside KEPT_VARS).
+        ambiguous long option, git -c, or a GIT_ variable outside
+        shell_segments.KEPT_VARS), as shell_segments.git_words() and
+        shell_segments.index_only() read it.
     """
     found = git_words(command, cwd)
     return found[0] if found and found[1][0] == "commit" and index_only(found[1][1:]) else None
@@ -1061,28 +1181,6 @@ def merge_of(command: str, cwd: str) -> tuple[Path, str] | None:
     return (found[0], targets[0]) if len(targets) == 1 and OBJECT_ID.fullmatch(targets[0]) else None
 
 
-def git_words(command: str, cwd: str) -> tuple[Path, list[str]] | None:
-    """Returns:
-        For a command that is one git VERBS call, optionally behind what
-        commit_of passes, the directory it runs in and its words from the
-        verb on; None for any other command and for one holding any of
-        SHELL_MARKS, which a shell would expand or chain.
-    """
-    if any(mark in command for mark in SHELL_MARKS):
-        return None
-    try:
-        words = shlex.split(command)
-    except ValueError:
-        return None
-    if any(word in {";", "&&", "||", "|", "&"} for word in words):
-        return None
-    place, words = launched(Path(cwd), words)
-    if not words or Path(words[0]).name != "git":
-        return None
-    place, rest = past_git_options(place, words[1:])
-    return (place, rest) if rest else None
-
-
 def tree_words(words: list[str]) -> tuple[str, list[str]] | None:
     """Returns:
         The tree and the parents of git commit-tree with these words; None
@@ -1105,106 +1203,3 @@ def tree_words(words: list[str]) -> tuple[str, list[str]] | None:
     if len(trees) != 1 or not all(OBJECT_ID.fullmatch(oid) for oid in [*trees, *parents]):
         return None
     return trees[0], parents
-
-
-def launched(place: Path, words: list[str]) -> tuple[Path, list[str]]:
-    """Returns:
-        The directory and the words of the program a command starts, past
-        variable assignments and env with -C or --chdir; no words when an
-        assignment names a GIT_ variable outside KEPT_VARS or env takes
-        another option.
-    """
-    words = past_assignments(words)
-    if words and Path(words[0]).name == "env":
-        place, words = past_env_options(place, words[1:])
-        words = past_assignments(words)
-    return place, words
-
-
-def past_assignments(words: list[str]) -> list[str]:
-    while words and (assigned := ASSIGNMENT.match(words[0])):
-        if assigned.group(1).startswith("GIT_") and assigned.group(1) not in KEPT_VARS:
-            return []
-        words = words[1:]
-    return words
-
-
-def past_env_options(place: Path, words: list[str]) -> tuple[Path, list[str]]:
-    while words and words[0].startswith("-"):
-        if words[0] in ("-C", "--chdir") and len(words) > 1:
-            place, words = place / words[1], words[2:]
-        elif words[0].startswith("--chdir="):
-            place, words = place / words[0].partition("=")[2], words[1:]
-        else:
-            return place, []
-    return place, words
-
-
-def past_git_options(place: Path, rest: list[str]) -> tuple[Path, list[str]]:
-    while rest and rest[0] not in VERBS:
-        if rest[0] == "-C" and len(rest) > 1:
-            place, rest = place / rest[1], rest[2:]
-        elif rest[0] in ("--no-pager", "-P", "--no-optional-locks"):
-            rest = rest[1:]
-        else:
-            return place, []
-    return place, rest
-
-
-def index_only(words: list[str]) -> bool:
-    """Returns:
-        True when git commit with these words records exactly the staged
-        index on top of HEAD: every word an option() it knows or that
-        option's argument, none -a or --all, NARROWING, REWRITING, -o, -i,
-        -p, and no pathspec.
-    """
-    skip = False
-    for at, word in enumerate(words):
-        if skip:
-            skip = False
-            continue
-        if word == "--":
-            return not words[at + 1 :]
-        found = option(word)
-        if found is None or found[0]:
-            return False
-        skip = found[1]
-    return True
-
-
-def option(word: str) -> tuple[bool, bool] | None:
-    """Returns:
-        Whether a git commit option word is -a or --all and whether the next
-        word is its argument, a long option named in full or by a prefix of
-        exactly one of COMMIT_LONGS (what git 2.56 lists for git commit
-        --git-completion-helper-all); None for NARROWING, REWRITING, -o,
-        -i, -p, a pathspec and a long option it names no single one of.
-    """
-    if word.startswith("--"):
-        name = long_option(word[2:].partition("=")[0])
-        return None if name is None or name in NARROWING | REWRITING else (name == "all", name in LONG_ARGS and "=" not in word)
-    if word.startswith("-") and word != "-":
-        return cluster(word[1:])
-    return None
-
-
-def long_option(name: str) -> str | None:
-    if name in COMMIT_LONGS:
-        return name
-    found = [known for known in COMMIT_LONGS if known.startswith(name)]
-    return found[0] if len(found) == 1 else None
-
-
-def cluster(letters: str) -> tuple[bool, bool] | None:
-    """Returns:
-        Whether a short option cluster holds -a and whether the next word is
-        its argument; None when it holds -o, -i or -p.
-    """
-    everything = False
-    for at, letter in enumerate(letters):
-        if letter in "oip":
-            return None
-        everything = everything or letter == "a"
-        if letter in SHORT_ARGS:
-            return everything, at == len(letters) - 1 and letter in "mFcCtU"
-    return everything, False

@@ -26,26 +26,35 @@ Returns:
         error, a missing or invalid signature, a value longer than the hub
         takes or a hub that is down, so Claude Code shows its own dialog.
         The exit code is 0. An ask for a Bash git commit of exactly the
-        staged index with -m messages (staged_diff.commit_parts) pins the
-        tree its directory stages, the commit its branch names and that
-        branch (staged_diff.pinned_commit) and carries the diff of that tree
-        against that parent, with that parent and branch bound into its
-        digest (signing.ask_digest), secrets masked per the MEDUSA rules of the
-        pipx install, and the sealed clear patches of its masked files
-        apart, with the masked whole files of staged_diff.collected; none
-        when it cannot be built, without the files and then without all
-        three when the body would pass DIFF_BODY_LIMIT. An allow of such an
-        ask turns into a deny with CHANGED when the staged index differs
-        right before answering from the pinned one, and with UNBOUND when
-        either cannot be read; otherwise its updatedInput runs approval.py
+        staged index with -m messages or one -F message file
+        (staged_diff.commit_parts), also behind env with one -C
+        (git_lines.env_git), pins the tree its directory stages, the commit
+        its branch names and that branch (staged_diff.pinned_commit), for a
+        -F file also the message the commit records of the text
+        staged_diff.message_text() reads, and carries the diff of that tree
+        against that parent, with that parent, branch and -F message bound
+        into its digest (signing.ask_digest), secrets masked per the MEDUSA
+        rules of the pipx install, and the sealed clear patches of its
+        masked files apart, with the masked whole files of
+        staged_diff.collected; none when it cannot be built, without the
+        files and then without all three when the body would pass
+        DIFF_BODY_LIMIT. An allow of such an ask turns into a deny with
+        REWRITTEN when its -F file no longer yields the pinned message, with
+        CHANGED when the staged index differs right before answering from
+        the pinned one, and with UNBOUND when either cannot be read;
+        otherwise its updatedInput runs approval.py
         tree-commit of the pinned tree in place of the agent's command
         (reviewed_commit()), handing it the signed ask, so no git hook runs
         and tree-commit checks the signature itself; a signed rule never
         allows a commit ask (verifier.check_approved()). The allow of a
         read-only git call of the allow-list carries updatedInput that runs
         git_lines.hardened_line() of it (hardened()). A Bash line that
-        git_lines.git_grant() refuses is not approvable: no ask reaches the
-        hub, stderr gets WORKTREE and Claude Code shows its own
+        git_lines.git_grant() refuses (unapprovable()) goes to the hub as a
+        raw ask only when raw_card() holds, never for a git line, its
+        signed item bound by signing.raw_digest(); an allow of it only under
+        an approval that lists it alone (verifier.check_alone()) is the
+        plain ALLOW, so it runs exactly as typed. Any other such line never
+        reaches the hub: stderr gets WORKTREE and Claude Code shows its own
         dialog. An AskUserQuestion call becomes one hub decision per
         question; once a pinned passkey signed the pick of every question,
         the allow carries updatedInput with the questions and their
@@ -57,8 +66,6 @@ from __future__ import annotations
 import argparse
 import base64
 import json
-import os
-import re
 import secrets
 import shlex
 import subprocess
@@ -77,6 +84,7 @@ import passkey
 import signing
 import staged_diff
 import verifier
+from sessions import closer_path, closer_token, read_closer, session_mode
 
 POLL = 25.0
 NAME_LIMIT = 200
@@ -85,14 +93,16 @@ PATH_LIMIT = hub_limits.PATH_LIMIT
 LIMITS = {"tool": NAME_LIMIT, "command": COMMAND_LIMIT, "cwd": PATH_LIMIT, "session": NAME_LIMIT, "agent": NAME_LIMIT}
 DENIED = "The operator denied this in the Orchestrator."
 CHANGED = "staged tree changed since the preview"
+REWRITTEN = "the commit message file changed since the preview"
 UNBOUND = "the staged tree cannot be read, so the allow is not bound to it"
-WORKTREE = "the hub grants git only as a read-only call of its allow-list or a plain git commit -m of the staged index, and no line whose command word it cannot read"
+WORKTREE = "the hub grants git only as a read-only call of its allow-list or a plain git commit -m or -F of the staged index; any other git line, and a line that hides the program it runs, stays with Claude Code's dialog"
 TREE_REPLAY = committing.TREE_REPLAY
 UNSHOWN_COMMIT = "the commit ask reached the hub without its diff, so no grant binds what it records; Claude Code asks instead"
 SALT_BYTES = 32
 ALLOW = {"behavior": "allow"}
 REASON_LIMIT = 2000
 FAILURES = (OSError, ValueError, staged_diff.DiffError)
+MESSAGE_FAILURES = (signing.Refused, OSError, subprocess.SubprocessError)
 QUESTION_TOOL = "AskUserQuestion"
 SHELL = "Bash"
 SHELL_KEYS = frozenset({"command", "description", "timeout", "run_in_background"})
@@ -105,13 +115,6 @@ RAN_TIMEOUT = 2.0
 ANSWERS_LIMIT = 8
 QUESTION_LIMIT = 20_000
 ANSWER_LIMIT = 4000
-CLOSERS = "closers"
-CLOSER = re.compile(r"[A-Za-z0-9_-]{32,128}")
-CLOSER_BYTES = 32
-MODE_ROOT = f"/tmp/claude-{os.getuid()}/kvb-mode"  # nocheck: security.temp-path -- the mode files agent_mode.py STATE_ROOT writes under Claude Code's per-user sandbox root; gettempdir() differs inside and outside the sandbox
-MODES = ("guarded", "partly guarded", "free", "unknown")
-PROBES = ("blocked", "writable", "pending")
-ISOLATIONS = ("none", "sandbox", "vm")
 
 
 def summary(tool: str, tool_input: object) -> str:
@@ -146,8 +149,36 @@ def facts(hook: dict) -> dict:
     }
 
 
-def commit_parts(ask: dict) -> tuple[Path, list[str], list[str], bool] | None:
+def commit_parts(ask: dict) -> tuple[Path, list[str], list[str], bool, bool] | None:
     return staged_diff.commit_parts(ask["command"], ask["cwd"]) if ask["tool"] == SHELL and ask["cwd"] else None
+
+
+def recorded_message(parts: tuple[Path, list[str], list[str], bool, bool]) -> str:
+    """Returns:
+        The message a granted commit of these commit_parts() records
+        (committing.message_of(), signed off as the global identity).
+
+    Raises:
+        signing.Refused for an empty message; it, OSError or
+        SubprocessError when it cannot be built.
+    """
+    message = committing.message_of(parts[1], parts[2], parts[3], committing.global_config() if parts[3] else no_config)
+    if not message:
+        raise signing.Refused("the commit message is empty")
+    return message
+
+
+def filed_message(ask: dict) -> str | None:
+    """Returns:
+        recorded_message() of a commit ask whose command names a -F file
+        as that file reads now; None when it names none, the file is
+        refused (staged_diff.message_text()) or the message cannot be built.
+    """
+    parts = commit_parts(ask)
+    try:
+        return recorded_message(parts) if parts is not None and parts[4] else None
+    except MESSAGE_FAILURES:
+        return None
 
 
 def commit_target(ask: dict) -> Path | None:
@@ -157,14 +188,25 @@ def commit_target(ask: dict) -> Path | None:
 
 def unapprovable(ask: dict) -> bool:
     """Returns:
-        Whether a Bash ask never reaches the hub: git_lines.git_grant()
+        Whether the hook cannot verify a Bash ask: git_lines.git_grant()
         refuses its line in its directory, or grants the commit verb to a
-        command that is no commit_target().
+        command that is no commit_target(). Such an ask reaches the hub only
+        raw, and only when raw_card() holds.
     """
     if ask["tool"] != SHELL:
         return False
     grant = git_lines.git_grant(ask["command"], ask["cwd"])
     return grant is None or (grant == git_lines.GRANTS["commit"] and commit_target(ask) is None)
+
+
+def raw_card(hook: dict) -> bool:
+    """Returns:
+        Whether the Bash call of an unapprovable() ask may reach the hub
+        raw: git_lines.raw_card() of the command it runs, never of its
+        summary(), whose JSON hides a tab or a newline as an escape.
+    """
+    command = hook["tool_input"].get("command") if isinstance(hook.get("tool_input"), dict) else None
+    return isinstance(command, str) and git_lines.raw_card(command)
 
 
 def no_config(key: str) -> str:
@@ -177,7 +219,8 @@ def encoded_text(text: str) -> str:
 
 def reviewed_commit(hook: dict, ask: dict, pinned: dict, grant: dict) -> dict | None:
     """Args:
-        pinned: staged_diff.pinned_commit() when the ask was made.
+        pinned: commit_diff()'s pinned commit when the ask was made, with
+            the message its digest binds for a -F file.
         grant: {"ask": its id, "salt": the salt its diff digest binds,
             "proof": the signature decision() checked, "port", "approvers",
             "replay": the hook's options}.
@@ -186,21 +229,22 @@ def reviewed_commit(hook: dict, ask: dict, pinned: dict, grant: dict) -> dict | 
         The allow that runs, in place of the agent's git commit, approval.py
         tree-commit of exactly the pinned tree on the pinned parent and
         branch with the message the granted command names
-        (committing.message_of()), so no hook, config or index change after
-        the grant reaches the commit; it carries the signed ask (id, command,
+        (recorded_message()), for a -F file the pinned one, never the file
+        as it reads now, so no hook, config, index or file change after the
+        grant reaches the commit; it carries the signed ask (id, command,
         cwd, session, salt and proof), which tree-commit checks again against
         the pinned approvers with its own TREE_REPLAY store beside the hook's,
-        so no unsigned tree, parent or branch is committed. None when that
-        message cannot be built.
+        so no unsigned tree, parent, branch or message is committed. None
+        when that message cannot be built.
     """
     parts = commit_parts(ask)
     try:
         if parts is None:
             raise signing.Refused("the command names no commit message")
-        message = committing.message_of(parts[1], parts[2], parts[3], committing.global_config() if parts[3] else no_config)
+        message = pinned.get("message", "") if parts[4] else recorded_message(parts)
         if not message:
             raise signing.Refused("the commit message is empty")
-    except (signing.Refused, OSError, subprocess.SubprocessError) as error:
+    except MESSAGE_FAILURES as error:
         print(f"kvb-orchestrator: the granted commit cannot be built, Claude Code asks instead: {error}", file=sys.stderr)
         return None
     top = staged_diff.toplevel(parts[0])
@@ -225,23 +269,27 @@ def hardened(hook: dict, ask: dict) -> dict:
 def commit_diff(ask: dict, rules: Path | None) -> tuple[dict | None, dict]:
     """Returns:
         For a commit ask, what the commit records (staged_diff.pinned_commit,
-        None when it cannot be read) and {"diff": the preview of exactly that
-        tree against the pinned parent, "sealed": the clear patches of its
-        masked files, "files": its masked whole files, "parent": that
-        parent, "branch": the branch it lands on}, {} when it cannot be
-        built; None and {} for any other ask.
+        with "message", its recorded_message(), for a command naming a -F
+        file; None when either cannot be read) and {"diff": the preview of
+        exactly that tree against the pinned parent, "sealed": the clear
+        patches of its masked files, "files": its masked whole files,
+        "parent": that parent, "branch": the branch it lands on, and that
+        "message" for a -F file}, {} when it cannot be built; None and {}
+        for any other ask.
     """
-    target = commit_target(ask)
-    if target is None:
+    parts = commit_parts(ask)
+    if parts is None:
         return None, {}
+    target = parts[0]
     try:
-        pinned = staged_diff.pinned_commit(target)
-    except FAILURES as error:
+        pinned = {**staged_diff.pinned_commit(target), **({"message": recorded_message(parts)} if parts[4] else {})}
+    except (*FAILURES, *MESSAGE_FAILURES) as error:
         print(f"kvb-orchestrator: the ask goes without its diff and an allow of it turns into a deny: {error}", file=sys.stderr)
         return None, {}
     try:
         diff, sealed, files = staged_diff.commit_tree_review(target, pinned["tree"], [pinned["parent"]] if pinned["parent"] else [], rules)
-        return pinned, {"diff": diff, "sealed": sealed, "files": files, "parent": pinned["parent"], "branch": pinned["branch"]}
+        filed = {"message": pinned["message"]} if "message" in pinned else {}
+        return pinned, {"diff": diff, "sealed": sealed, "files": files, "parent": pinned["parent"], "branch": pinned["branch"], **filed}
     except FAILURES as error:
         print(f"kvb-orchestrator: the ask goes without its diff: {error}", file=sys.stderr)
         return pinned, {}
@@ -272,16 +320,20 @@ def refusal(error: urllib.error.HTTPError) -> str:
 
 def bound(chosen: dict | None, ask: dict, pinned: dict | None) -> dict | None:
     """Args:
-        pinned: staged_diff.pinned_commit() when the ask was made, None when
-            it could not be read.
+        pinned: commit_diff()'s pinned commit when the ask was made, None
+            when it could not be read.
 
     Returns:
-        chosen, or for an allow of a commit ask a deny with CHANGED when
-        what it records now differs from pinned, with UNBOUND and the error
-        when either cannot be read; None for an allow of an unapprovable ask.
+        chosen, or for an allow of a commit ask a deny with REWRITTEN when
+        its -F file no longer yields the pinned message (filed_message()),
+        with CHANGED when what it records now differs from pinned, with
+        UNBOUND and the error when either cannot be read; None for an allow
+        of an otherwise unapprovable ask.
     """
     if chosen != ALLOW:
         return chosen
+    if pinned is not None and "message" in pinned and filed_message(ask) != pinned["message"]:
+        return {"behavior": "deny", "message": REWRITTEN}
     if unapprovable(ask):
         return None
     target = commit_target(ask)
@@ -331,96 +383,6 @@ def ran_answers(hook: dict) -> dict[str, str] | None:
         if isinstance(answers, dict) and 0 < len(answers) <= ANSWERS_LIMIT and all(isinstance(question, str) and isinstance(answer, str) and len(question) <= QUESTION_LIMIT and len(answer) <= ANSWER_LIMIT for question, answer in answers.items()):
             return answers
     return None
-
-
-def closer_path(replay: Path, session: str) -> Path | None:
-    """Args:
-        replay: --replay, this hook's replay store; the closer tokens live
-            beside it in CLOSERS, outside the hub's reach.
-        session: the hook input's session_id.
-
-    Returns:
-        The file of the session's closer token, one per session id; None for
-        a session id signing.SESSION refuses, so no id names a path outside
-        CLOSERS.
-    """
-    return replay.parent / CLOSERS / f"{session}.token" if signing.SESSION.fullmatch(session) else None
-
-
-def read_closer(path: Path) -> str | None:
-    """Returns:
-        The closer token the file at path holds, None when there is none.
-
-    Raises:
-        OSError when path is a link, ValueError when it holds no CLOSER.
-    """
-    try:
-        handle = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
-    except FileNotFoundError:
-        return None
-    with os.fdopen(handle, encoding="ascii", errors="replace") as file:
-        token = file.read(256)
-    if not CLOSER.fullmatch(token):
-        raise ValueError(f"{path} holds no closer token")
-    return token
-
-
-def closer_token(replay: Path, session: str) -> str:
-    """Args:
-        replay: --replay (closer_path()).
-        session: the hook input's session_id.
-
-    Returns:
-        The session's closer token, which every registration and every
-        CLOSING report of the session sends as closer: on first use
-        secrets.token_urlsafe(CLOSER_BYTES) written to a mode 0600 file and
-        linked into place, so a file a concurrent hook linked first wins and
-        no reader sees it half written; empty for a session id closer_path()
-        refuses, whose cards only a PostToolUse closes.
-    """
-    path = closer_path(replay, session)
-    if path is None:
-        return ""
-    found = read_closer(path)
-    if found is not None:
-        return found
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    temporary = path.with_name(f".{path.name}.{secrets.token_hex(8)}")
-    handle = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-    try:
-        with os.fdopen(handle, "w", encoding="ascii") as file:
-            file.write(secrets.token_urlsafe(CLOSER_BYTES))
-        os.link(temporary, path)
-    except FileExistsError:
-        pass
-    finally:
-        temporary.unlink(missing_ok=True)
-    token = read_closer(path)
-    if token is None:
-        raise ValueError(f"{path} went away while it was made")
-    return token
-
-
-def session_mode(session: str) -> dict:
-    """Args:
-        session: the hook's session_id.
-
-    Returns:
-        {"mode": {"mode", "probe", "isolation"}} from the session's file
-        that kvb-org-organize agent_mode.py observe writes in KVB_MODE_DIR,
-        else MODE_ROOT (requirements 283, 310), isolation left out of a file
-        written before 310; {} while it is missing or holds
-        anything else, so the hub shows the session as unknown.
-    """
-    path = Path(os.environ.get("KVB_MODE_DIR") or MODE_ROOT) / f"{session}.json"
-    try:
-        seen = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    if not isinstance(seen, dict) or seen.get("mode") not in MODES or seen.get("probe") not in PROBES:
-        return {}
-    isolated = {"isolation": seen["isolation"]} if seen.get("isolation") in ISOLATIONS else {}
-    return {"mode": {"mode": seen["mode"], "probe": seen["probe"], **isolated}}
 
 
 def report_ran(base: str, hook: dict, replay: Path) -> None:
@@ -484,29 +446,43 @@ def shown_digest(shown: dict) -> str:
 
     Returns:
         The signing.ask_digest() of its diff, sealed patches and whole files
-        with the parent and branch the commit lands on; "" for none.
+        with the parent and branch the commit lands on and the message of a
+        -F file; "" for none.
     """
     if not shown:
         return ""
-    return signing.ask_digest(shown["diff"], signing.part_digest(shown.get("sealed", {}), shown["salt"]), signing.part_digest(shown.get("files", {}), shown["salt"]), shown["rules_sha256"],
-                              shown.get("parent", ""), shown.get("branch", ""))
+    sealed, files = (signing.part_digest(shown.get(name, {}), shown["salt"]) for name in ("sealed", "files"))
+    return signing.ask_digest(shown["diff"], {"sealed_sha256": sealed, "files_sha256": files, "rules_sha256": shown["rules_sha256"], "parent": shown.get("parent", ""), "branch": shown.get("branch", ""),
+                                              "message": shown.get("message", "")})
 
 
-def create(base: str, ask: dict, timeout: float, shown: dict, key: str, closers: bool, closer: str) -> tuple[str, str]:
+def called_fields(key: str, closers: bool, closer: str, raw: bool) -> dict:
     """Args:
-        shown: bound_shown() of the ask's diff, {} for none.
         key: the call's call_key_of(), sent only when not empty.
         closers: --bound, sent as bound only when set.
         closer: the session's closer_token(), sent only when not empty.
+        raw: whether the ask goes raw (unapprovable()), sent as raw only when
+            set, with no diff.
+
+    Returns:
+        The fields create() sends beside the ask.
+    """
+    return {**({"call_key": key} if key else {}), **({"bound": True} if closers else {}), **({"closer": closer} if closer else {}), **({"raw": True} if raw else {})}
+
+
+def create(base: str, ask: dict, timeout: float, shown: dict, called: dict) -> tuple[str, str]:
+    """Args:
+        shown: bound_shown() of the ask's diff, {} for none.
+        called: called_fields() of the call.
 
     Returns:
         The ask id and the signing.ask_digest() of the diff, sealed
         patches and whole files the hub got, with the parent and branch the
-        commit lands on; "" when the ask went without a diff. The hook signs
+        commit lands on and the message of a -F file, or signing.raw_digest()
+        of a raw ask; "" when the ask went without a diff. The hook signs
         nothing else for it (signing.diff_ask_item()).
     """
-    called = {**({"call_key": key} if key else {}), **({"bound": True} if closers else {}), **({"closer": closer} if closer else {})}
-    digest = shown_digest(shown)
+    digest = signing.raw_digest() if called.get("raw") else shown_digest(shown)
     data = encoded({**ask, "timeout": timeout, **called, **shown})
     if len(data) > hub_limits.DIFF_BODY_LIMIT:
         print(f"kvb-orchestrator: the ask goes without its whole files, its {len(data)} bytes pass the hub's {hub_limits.DIFF_BODY_LIMIT}", file=sys.stderr)
@@ -542,19 +518,25 @@ def denied(answer: dict, item: dict, trust: verifier.Trust) -> str:
     return f"{DENIED} Reason: {clean(reason)}"
 
 
-def decision(answer: dict, item: dict, trust: verifier.Trust) -> dict | None:
-    """Returns:
+def decision(answer: dict, item: dict, trust: verifier.Trust, raw: bool) -> dict | None:
+    """Args:
+        raw: whether the hook itself sent the ask raw (unapprovable()).
+
+    Returns:
         The deny or allow the hub's answer carries for item, an allow only
-        under a signature verifier.check_here() holds; for a commit ask
-        (signing.commit_ask()) only under an approval the operator signed
-        for it, never a rule (verifier.check_approved()); None otherwise.
+        under a signature verifier.check_here() holds; for a raw ask only
+        under an approval the operator signed for it alone
+        (verifier.check_alone()); for a commit ask (signing.commit_ask())
+        only under an approval the operator signed for it, never a rule
+        (verifier.check_approved()); None otherwise.
     """
     if answer["status"] == "denied":
         return {"behavior": "deny", "message": denied(answer, item, trust)}
     if answer["status"] != "allowed":
         return None
+    check = verifier.check_alone if raw else verifier.check_approved if signing.commit_ask(item) else verifier.check_here
     try:
-        (verifier.check_approved if signing.commit_ask(item) else verifier.check_here)(answer.get("proof"), item, "", trust, time.time())
+        check(answer.get("proof"), item, "", trust, time.time())
     except (signing.Refused, OSError) as error:
         print(f"kvb-orchestrator: not signed, Claude Code asks instead: {error}", file=sys.stderr)
         return None
@@ -666,6 +648,29 @@ def answers_of(base: str, hook: dict, questions: list[dict], timeout: float, tru
     return {"behavior": "allow", "updatedInput": {**hook["tool_input"], "answers": {question["question"]: label for _, question, _, label in picks}}}
 
 
+def granted(hook: dict, ask: dict, chosen: dict | None, pinned: dict | None, grant: dict) -> dict | None:
+    """Args:
+        chosen: bound() of the decision() of an ask the hook verified.
+        pinned: commit_diff()'s pinned commit, None for none.
+        grant: what reviewed_commit() hands tree-commit, with "digest", the
+            digest create() returned for the ask.
+
+    Returns:
+        chosen, an allow of it as it runs: reviewed_commit() of a pinned
+        commit, hardened() of any other ask; None for an allow of a commit
+        whose diff never reached the hub (UNSHOWN_COMMIT) or of an ask that
+        became unapprovable().
+    """
+    if chosen == ALLOW and not grant["digest"] and commit_target(ask) is not None:
+        print(f"kvb-orchestrator: {UNSHOWN_COMMIT}", file=sys.stderr)
+        return None
+    if chosen == ALLOW and pinned is not None:
+        return reviewed_commit(hook, ask, pinned, grant)
+    if chosen == ALLOW:
+        return None if unapprovable(ask) else hardened(hook, ask)
+    return chosen
+
+
 def arguments(argv: list[str] | None) -> argparse.Namespace:
     """Args:
         argv: the hook's command line without the program name, None for
@@ -713,14 +718,15 @@ def serve(args: argparse.Namespace, rules: Callable[[], Path | None]) -> int:
         if too_long:
             print(f"kvb-orchestrator: {', '.join(too_long)} too long to sign in full, Claude Code asks instead", file=sys.stderr)
             return 0
-        if unapprovable(ask):
+        raw = unapprovable(ask)
+        if raw and not raw_card(hook):
             print(f"kvb-orchestrator: {WORKTREE}", file=sys.stderr)
             return 0
-        masking = rules()
-        pinned, shown = commit_diff(ask, masking)
+        masking = None if raw else rules()
+        pinned, shown = (None, {}) if raw else commit_diff(ask, masking)
         salt = secrets.token_hex(SALT_BYTES)
-        ask_id, digest = create(base, ask, args.timeout, bound_shown(shown, salt, staged_diff.rules_digest(masking)), call_key_of(hook), args.bound,
-                                closer_token(args.replay, ask["session"]) if args.bound else "")
+        called = called_fields(call_key_of(hook), args.bound, closer_token(args.replay, ask["session"]) if args.bound else "", raw)
+        ask_id, digest = create(base, ask, args.timeout, bound_shown(shown, salt, staged_diff.rules_digest(masking)), called)
         answer = {"status": "pending"}
         while answer["status"] == "pending" and (left := deadline - time.monotonic()) > 0:
             answer = status(base, ask_id, min(left, POLL))
@@ -729,14 +735,8 @@ def serve(args: argparse.Namespace, rules: Callable[[], Path | None]) -> int:
         return 0
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return 0
-    chosen = bound(decision(answer, signing.diff_ask_item(signing.ask_item(ask_id, ask["tool"], ask["command"], ask["cwd"], ask["session"]), digest), trust), ask, pinned)
-    if chosen == ALLOW and not digest and commit_target(ask) is not None:
-        print(f"kvb-orchestrator: {UNSHOWN_COMMIT}", file=sys.stderr)
-        chosen = None
-    if chosen == ALLOW and pinned is not None:
-        chosen = reviewed_commit(hook, ask, pinned, {"ask": ask_id, "salt": salt, "proof": answer.get("proof"), "port": args.port, "approvers": args.approvers, "replay": args.replay})
-    elif chosen == ALLOW:
-        chosen = None if unapprovable(ask) else hardened(hook, ask)
+    decided = decision(answer, signing.diff_ask_item(signing.ask_item(ask_id, ask["tool"], ask["command"], ask["cwd"], ask["session"]), digest), trust, raw)
+    chosen = decided if raw else granted(hook, ask, bound(decided, ask, pinned), pinned, {"ask": ask_id, "digest": digest, "salt": salt, "proof": answer.get("proof"), "port": args.port, "approvers": args.approvers, "replay": args.replay})
     if chosen is not None:
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": chosen}}))
     return 0

@@ -103,6 +103,31 @@ def signed_of(items: list[dict]) -> list[dict]:
     return [entry for item in items for entry in ([item["signed"]] if item["signed"] is not None else []) + item.get("bound", [])]
 
 
+def approved_payload(proof: object, signed: list[dict], now: float) -> dict:
+    """Args:
+        proof: {"payload", "assertion"} from the page, or None.
+        signed: the executor items the approval must list, at least one.
+        now: the current time in epoch seconds.
+
+    Returns:
+        The checked approval payload of proof (signing.checked_approval());
+        ToolError unless proof carries the assertion and lists every item of
+        signed, and only that item for a raw ask (signing.raw_ask()).
+    """
+    if not isinstance(proof, dict):
+        raise ToolError("not signed: an approval of an ask, review, choice or operator command needs the passkey signature")
+    expect(proof, ("payload", "assertion"))
+    try:
+        payload = signing.checked_approval(proof["payload"], now, signing.lifetime(signed))
+    except signing.Refused as error:
+        raise ToolError(f"proof: {error}") from None
+    if not isinstance(proof["assertion"], dict) or not all(verifier.listed(proof, item) for item in signed):
+        raise ToolError("proof must carry the assertion and list every approved item")
+    if any(signing.raw_ask(item) for item in signed) and len(payload["items"]) != 1:
+        raise ToolError("a raw ask is granted only under a passkey signature that covers it alone")
+    return payload
+
+
 class Approving:
     def keys(self) -> list[dict]:
         try:
@@ -169,21 +194,14 @@ class Approving:
             The proof to relay, None when nothing needs a signature. The hub
             verifies the signature of a denial itself, since it acts on it;
             of an approval it checks the shape, and the executors verify,
-            the hub itself for a choice answer when it sends it.
+            the hub itself for a choice answer when it sends it. An approval
+            of a raw ask (signing.raw_ask()) must list that item alone.
         """
         if not signed:
             if proof is not None:
                 raise ToolError("proof must be null when no item needs a signature")
             return None
-        if not isinstance(proof, dict):
-            raise ToolError("not signed: an approval of an ask, review, choice or operator command needs the passkey signature")
-        expect(proof, ("payload", "assertion"))
-        try:
-            payload = signing.checked_approval(proof["payload"], now, signing.lifetime(signed))
-        except signing.Refused as error:
-            raise ToolError(f"proof: {error}") from None
-        if not isinstance(proof["assertion"], dict) or not all(verifier.listed(proof, item) for item in signed):
-            raise ToolError("proof must carry the assertion and list every approved item")
+        payload = approved_payload(proof, signed, now)
         for item in signed:
             if item["kind"] == "deny":
                 self.operator_proven(proof, item)
@@ -191,7 +209,7 @@ class Approving:
 
     def automate(self, kind_name: str, record: dict) -> None:
         """Args:
-            kind_name: ask, review or decision; a commit ask
+            kind_name: ask, review or decision; a commit or raw ask
                 (signing.commit_ask()) is never granted by a rule and stays
                 for the operator's own signature.
             record: the request a stored rule may grant.

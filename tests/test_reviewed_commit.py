@@ -15,7 +15,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from fixture_rules import rules_dir
+from fixture_rules import message_roots, rules_dir
 from hub_support import ORIGIN, key
 from stubs import stub
 from test_hub_operator_tasks import git, scratch_repo
@@ -82,7 +82,6 @@ class TestReviewedCommit(unittest.TestCase):
             committing.commit_tree(self.repo, self.tree, self.parent, "main", "feat: stale parent", configured({}), WHEN)
         self.assertEqual(git(self.repo, "rev-parse", "main").strip(), commit)
 
-
     def merging(self) -> str:
         """Returns:
             The tip of branch side, which main now merges with --no-commit.
@@ -133,22 +132,60 @@ class TestReviewedCommit(unittest.TestCase):
         self.signer.pin(self.approvers, ORIGIN)
         return self.root / "state" / "commits.json"
 
-    def granted(self, ask_id: str, proof_of) -> argparse.Namespace:
+    def granted(self, ask_id: str, proof_of, command: str) -> argparse.Namespace:
         """Args:
             proof_of: approved or ruled, the proof of the signed ask item.
+            command: the git commit line the ask is made of.
 
         Returns:
             The tree-commit options permission_hook.reviewed_commit() writes
-            for a commit ask of ASKED the pinned key signed with that proof.
+            for a commit ask of command the pinned key signed with that proof.
         """
-        ask = {"tool": "Bash", "command": ASKED, "cwd": str(self.repo), "session": "s1", "agent": ""}
+        ask = {"tool": "Bash", "command": command, "cwd": str(self.repo), "session": "s1", "agent": ""}
         pinned, shown = permission_hook.commit_diff(ask, None)
         salt = secrets.token_hex(32)
         digest = permission_hook.shown_digest(permission_hook.bound_shown(shown, salt, staged_diff.rules_digest(None)))
-        item = signing.diff_ask_item(signing.ask_item(ask_id, "Bash", ASKED, str(self.repo), "s1"), digest)
+        item = signing.diff_ask_item(signing.ask_item(ask_id, "Bash", command, str(self.repo), "s1"), digest)
         grant = {"ask": ask_id, "salt": salt, "proof": proof_of(item), "port": PORT, "approvers": self.approvers, "replay": self.root / "approvals" / "hook.json"}
-        words = shlex.split(permission_hook.reviewed_commit({"tool_input": {"command": ASKED}}, ask, pinned, grant)["updatedInput"]["command"])
+        words = shlex.split(permission_hook.reviewed_commit({"tool_input": {"command": command}}, ask, pinned, grant)["updatedInput"]["command"])
         return argparse.Namespace(**{name.removeprefix("--"): value for name, value in zip(words[3::2], words[4::2], strict=True)})
+
+    def test_a_message_file_commit_binds_the_message_the_hook_read_and_tree_commit_commits_exactly_it(self):
+        ledger = self.pinned_key()
+        message = message_roots(self, self.root)[0] / "msg.txt"
+        message.write_text("\nfix: filed  \n\n\nbody line\n", encoding="utf-8")
+        command = f"env -C {self.repo} git commit --no-verify -q -F {message} --trailer 'Created-with: skills'"
+        recorded = "fix: filed\n\nbody line\n\nCreated-with: skills\n"
+        ask = {"tool": "Bash", "command": command, "cwd": str(self.root), "session": "s1", "agent": ""}
+        pinned, shown = permission_hook.commit_diff(ask, None)
+        self.assertEqual((pinned["message"], shown["message"], permission_hook.unapprovable(ask)), (recorded, recorded, False))
+        unfiled = permission_hook.bound_shown({key: value for key, value in shown.items() if key != "message"}, "ab" * 32, "")
+        self.assertNotEqual(permission_hook.shown_digest(permission_hook.bound_shown(shown, "ab" * 32, "")), permission_hook.shown_digest(unfiled))
+        approval.commit_pinned(self.granted("a" * 16, self.approved, command), None, configured({}), ledger)
+        self.assertEqual(git(self.repo, "log", "-1", "--format=%B", "main"), f"{recorded}\n")
+
+    def test_a_message_file_rewritten_after_the_ask_turns_the_allow_into_a_deny_and_tree_commit_refuses_it_unconsumed(self):
+        ledger = self.pinned_key()
+        message = message_roots(self, self.root)[0] / "msg.txt"
+        message.write_text("fix: shown\n", encoding="utf-8")
+        command = f"git commit -q -F {message}"
+        ask = {"tool": "Bash", "command": command, "cwd": str(self.repo), "session": "s1", "agent": ""}
+        pinned, _ = permission_hook.commit_diff(ask, None)
+        args = self.granted("b" * 16, self.approved, command)
+        self.assertEqual(permission_hook.bound(permission_hook.ALLOW, ask, pinned), permission_hook.ALLOW)
+        for rewrite in ("fix: never shown\n", None):
+            with self.subTest(rewrite=rewrite):
+                if rewrite is None:
+                    message.unlink()
+                else:
+                    message.write_text(rewrite, encoding="utf-8")
+                self.assertEqual(permission_hook.bound(permission_hook.ALLOW, ask, pinned), {"behavior": "deny", "message": permission_hook.REWRITTEN})
+                with self.assertRaises(signing.Refused):
+                    approval.commit_pinned(args, None, configured({}), ledger)
+                self.assertEqual((git(self.repo, "rev-parse", "main").strip(), committing.recorded_commits(ledger)), (self.parent, {}))
+        message.write_text("fix: shown\n", encoding="utf-8")
+        approval.commit_pinned(args, None, configured({}), ledger)
+        self.assertEqual(git(self.repo, "log", "-1", "--format=%B", "main"), "fix: shown\n\n")
 
     def test_tree_commit_commits_only_the_tree_parent_and_branch_a_pinned_key_signed_once(self):
         ledger = self.pinned_key()
@@ -156,9 +193,9 @@ class TestReviewedCommit(unittest.TestCase):
         changes = {"tree": {"tree": git(self.repo, "rev-parse", "HEAD^{tree}").strip()}, "parent": {"parent": ""}, "branch": {"branch": "other"}, "proof": {"proof": unsigned}}
         for at, (name, change) in enumerate(changes.items()):
             with self.subTest(changed=name), self.assertRaises(signing.Refused):
-                approval.commit_pinned(argparse.Namespace(**{**vars(self.granted(f"{at:016x}", self.approved)), **change}), None, configured({}), ledger)
+                approval.commit_pinned(argparse.Namespace(**{**vars(self.granted(f"{at:016x}", self.approved, ASKED)), **change}), None, configured({}), ledger)
         self.assertEqual((git(self.repo, "rev-parse", "main").strip(), committing.recorded_commits(ledger)), (self.parent, {}))
-        args = self.granted("f" * 16, self.approved)
+        args = self.granted("f" * 16, self.approved, ASKED)
         approval.commit_pinned(args, None, configured({}), ledger)
         commit = git(self.repo, "rev-parse", "main").strip()
         self.assertEqual(committing.recorded_commits(ledger), {commit: {"tree": self.tree, "parent": self.parent, "branch": "main", "repo": committing.repository(self.repo), "source": "ask"}})
@@ -171,19 +208,19 @@ class TestReviewedCommit(unittest.TestCase):
         git(self.root, "clone", "-q", "--shared", str(self.repo), str(clone))
         swapped = base64.b64encode(b"chore: never shown\n").decode("ascii")
         for at, change in enumerate(({"message": swapped}, {"dir": str(clone)})):
-            args = self.granted(f"{at:016x}", self.approved)
+            args = self.granted(f"{at:016x}", self.approved, ASKED)
             with self.subTest(change=sorted(change)):
                 with self.assertRaisesRegex(signing.Refused, "used up"):
                     approval.commit_pinned(argparse.Namespace(**{**vars(args), **change}), None, configured({}), ledger)
                 with self.assertRaisesRegex(signing.Refused, "already used"):
                     approval.commit_pinned(args, None, configured({}), ledger)
         self.assertEqual((git(self.repo, "rev-parse", "main").strip(), git(clone, "rev-parse", "main").strip(), committing.recorded_commits(ledger)), (self.parent, self.parent, {}))
-        approval.commit_pinned(self.granted("e" * 16, self.approved), None, configured({}), ledger)
+        approval.commit_pinned(self.granted("e" * 16, self.approved, ASKED), None, configured({}), ledger)
         self.assertEqual(git(self.repo, "log", "-1", "--format=%B", "main"), "feat: asked\n\n")
 
     def test_tree_commit_consumes_the_grant_before_it_writes_and_writes_nothing_when_it_cannot(self):
         ledger = self.pinned_key()
-        args = self.granted("d" * 16, self.approved)
+        args = self.granted("d" * 16, self.approved, ASKED)
         locked = self.root / "locked"
         locked.mkdir()
         locked.chmod(0o500)
@@ -207,9 +244,9 @@ class TestReviewedCommit(unittest.TestCase):
         with self.assertRaisesRegex(signing.Refused, "does not match"):
             verifier.check(rule, commit, "", trust, time.time())
         allowed = {"status": "allowed", "proof": rule}
-        self.assertEqual((permission_hook.decision(allowed, commit, trust), permission_hook.decision(allowed, plain, trust)), (None, {"behavior": "allow"}))
+        self.assertEqual((permission_hook.decision(allowed, commit, trust, False), permission_hook.decision(allowed, plain, trust, False)), (None, {"behavior": "allow"}))
         with self.assertRaisesRegex(signing.Refused, "never under a rule"):
-            approval.commit_pinned(self.granted("c" * 16, self.ruled), None, configured({}), ledger)
+            approval.commit_pinned(self.granted("c" * 16, self.ruled, ASKED), None, configured({}), ledger)
         self.assertEqual((git(self.repo, "rev-parse", "main").strip(), committing.recorded_commits(ledger)), (self.parent, {}))
         stored = {"id": "1" * 16, "kind": "ask", "tool": "Bash", "pattern": "git commit -m *", "enabled": True, "expires": int(time.time()) + 3600, "proof": rule}
         batched = []
@@ -246,7 +283,7 @@ class TestReviewedCommit(unittest.TestCase):
 
     def test_tree_commit_refuses_approvers_or_a_replay_store_off_the_pinned_roots_and_consumes_nothing(self):
         ledger = self.pinned_key()
-        args = self.granted("9" * 16, self.approved)
+        args = self.granted("9" * 16, self.approved, ASKED)
         with mock.patch.object(approval, "REPLAY_ROOT", self.root / "approvals"):
             fresh = {"fresh replay store under the root": {"replay": str(self.root / "approvals" / "other.json")}}
             for name, change in {**self.untrusted_stores(), **fresh}.items():

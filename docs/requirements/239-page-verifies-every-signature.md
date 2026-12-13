@@ -84,12 +84,16 @@ swaps what I approve between my look and my signature.
    diff, textconv driver or signature program planted in the repository
    config never runs and no index refresh is written; the ask card shows
    that line (`hardenedLine`, `verbHardened`, "runs as ..."). The other grantable
-   form is the reviewed `git commit -m ...`, which keeps being rewritten to
-   the pinned `tree-commit`. Every hub-granted line, git or not, consists
+   form is the reviewed `git commit -m ...` or `git commit -F <file>`, also
+   behind `env` with exactly one `-C <dir>` or `--chdir` (`env_git`,
+   `envGit`), which keeps being rewritten to the pinned `tree-commit`, so
+   that `env` never runs; behind `env` no read-only verb is granted. Every
+   hub-granted line, git or not, consists
    of plain words: a `$` or backtick anywhere refuses it, inside single
    quotes too, since a builtin can still evaluate quoted text
    (`let 'x=a[$(...)]'`). A line whose command word is not plain or names
-   an interpreter (`sh`, `bash`, `eval`, `source`, `.`, `env`, `xargs`,
+   an interpreter (`sh`, `bash`, `eval`, `source`, `.`, `env` but for the
+   `env_git` prefix above, `xargs`,
    `sudo`, `ssh`, `watch`, `trap`, ...) or a shell builtin that evaluates
    or assigns from its arguments (`let`, `declare`, `typeset`, `local`,
    `export`, `readonly`, `printf`, `read`, `test`, `[`, `[[`, `unset`,
@@ -99,8 +103,28 @@ swaps what I approve between my look and my signature.
    The command words are the first word of every simple
    command past its assignments, and every later word after a launcher
    (`nice`, `time`, `timeout`, `command`, `exec`, `find`, a reserved word).
-   Everything else, unknown verbs of future git releases included, goes to
-   Claude Code's own terminal dialog. One list,
+   Everything else went to Claude Code's own terminal dialog until the
+   amendment of 2026-12-13 (pick 9b8e0d854bba1c62): a line that reaches
+   no git now goes to the hub as a raw
+   ask, a card marked unverified that shows the whole command and its
+   directory with every control, bidi and zero-width character revealed,
+   and whose Allow runs it exactly as typed, the same as Yes in the dialog
+   (a plain `{"behavior": "allow"}`, no `updatedInput`). Its signed item
+   binds the raw digest (`ask_digest` and `boundAsk` with raw), so its
+   signature fits no other ask and no other signature fits it; only an
+   approval that lists it alone grants it (`verifier.check_alone`, the
+   hub's `covered`), never a rule (`rules_problem`) or a bulk selection.
+   No git line becomes a raw card (ruling of 2026-12-13, decision
+   898bfa67): a git line the grant path does not take, whatever its verb,
+   options or directory (`env`, `-C`, `--git-dir`, `--work-tree`, a filter
+   driver of the repository), stays with the dialog, and so does any line
+   holding the words `git` and `commit` (also with quotes and backslashes
+   dropped, `git_lines.commit_line`), so a commit keeps its diff binding;
+   so does a line past the hook's length limits or one holding a character
+   the hub refuses (`signing.hidden_problem`). A line that hides the
+   program it runs stays there too; a non-git line called in the clear
+   (`bash x.sh`, `exec ls`) reaches the hub raw, and what it may run or
+   record is judged from its card (`git_lines.raw_card`). One list,
    `orchestrator/client/git-grants.json` (`hub_limits.GIT_GRANTS`), feeds
    the hook (`staged_diff.git_grant`) and the page (`gitGrant`, served in
    the `git-grants` element); the commit-maker deny-list and the alias
@@ -550,8 +574,11 @@ Each is fixed and tested with a negative control:
   `test_a_signed_rule_never_decides_a_commit_ask_in_the_hook_tree_commit_or_the_hub`,
   `test_a_review_rule_never_decides_a_review_that_approval_py_verify_or_commit_consumes`.
 - `tree-commit` binds message and worktree: it builds the message from the
-  signed command (`committing.message_of(staged_diff.commit_parts(...))`)
-  and reads the diff in that command's worktree root; a differing
+  signed command (`committing.message_of(staged_diff.commit_parts(...))`),
+  for `-F` from the file it names, whose message the ask digest binds
+  (`signing.ask_digest` message, page `SignItems.boundAsk`) and both cards
+  show, so a file rewritten after the ask is refused before the approval
+  is consumed, and reads the diff in that command's worktree root; a differing
   `--message` or `--dir` is refused after the approval is consumed, and a
   replay store that cannot be written refuses before anything is written,
   so no run writes under an unconsumed proof. Tests:
@@ -720,7 +747,18 @@ compromised hub process that serves its own JavaScript.
   `include` conditions are not evaluated beyond `git config --global
   --includes`.
 - Rewritten commit asks build the message like `git commit -m` with the
-  whitespace cleanup and `git interpret-trailers` run without config; a
+  whitespace cleanup and `git interpret-trailers` run without config, a
+  `-F` file as one `-m` paragraph. The hook reads that file outside the
+  sandbox only when its real path lies under `/tmp/claude-<uid>` or
+  `~/.local/state/agents-shared` (the worktree is no root) and under no
+  path `sandbox_paths.denied_roots` names: its `FLOOR` (`~/.ssh`,
+  `~/.gnupg`, `~/.aws`, `~/.kube`, `~/.netrc`, `~/.git-credentials`,
+  `~/.config/gcloud`, `~/.docker/config.json`, `~/.claude`, `~/.azure`,
+  `~/.okta`, `~/.vault-token`, `~/.terraformrc`,
+  `~/.terraform.d/credentials.tfrc.json`, `/proc`, `/sys`, `/dev`),
+  `/tmp/claude-<uid>/bash-edit-diff`, `/tmp/cc-daemon-<uid>` and every
+  `sandbox.filesystem.denyRead` path and `Read(...)` deny rule of the
+  managed, user and project settings (`staged_diff.message_text`); a
   repository's `trailer.*`, `commit.template` or `commit.cleanup` settings
   do not apply. Any other commit option makes the ask ungrantable here.
 - A program the command starts can still commit by design: `python3 -c`,
@@ -743,7 +781,8 @@ compromised hub process that serves its own JavaScript.
   `diff.ignoreSubmodules=dirty` would not help, a planted
   `submodule.<name>.ignore` outranks it). `gpg`, `ssh-keygen` and `gpgsm` are
   found on the agent's `PATH`. The hardening holds only for a grant the
-  hook rewrites; a line allowed in Claude Code's own dialog runs as typed.
+  hook rewrites; a line allowed in Claude Code's own dialog runs as typed,
+  and so does a raw ask the hub grants.
 - The trust-store check runs before the store is opened: a process of the
   same account can still swap a checked file between the check and the
   read, but such a process can write the pinned stores anyway. A store
@@ -762,8 +801,12 @@ compromised hub process that serves its own JavaScript.
 - The builtin list is finite like the interpreter list; a builtin off it
   that evaluates its arguments without a `$` or backtick (none known) is
   judged by the operator alone.
-- UX cost of decision 7: these common lines now go to Claude Code's own
-  terminal dialog instead of the hub: any git line with a redirect or a
+- UX cost of decision 7, eased in part by its amendment of 2026-12-13:
+  of these common lines, those `git_lines.raw_card` passes (a script or
+  interpreter called in the clear, never a git line) reach the hub as raw
+  asks, each needing its own passkey signature and never a rule or a bulk
+  selection; the rest, every git line included, still go to Claude Code's
+  own terminal dialog, where before the amendment all of them went: any git line with a redirect or a
   quote inside a word (`git status 2>/dev/null`,
   `git log --format='%h %s'`, `git log -S'a b'`), `git -C <dir> ...` and
   every other global option but `--no-pager`, every writing verb (`git

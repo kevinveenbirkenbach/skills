@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib
 import os
 import subprocess
 import tempfile
@@ -7,8 +8,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from fixture_rules import message_roots
 from test_hub_open_before_grant import QUOTED_TEXT, git_lines
+from test_hub_operator_tasks import git, scratch_repo
 
+staged_diff = importlib.import_module("staged_diff")
+staged_tree = importlib.import_module("staged_tree")
 EXPECTED = {
     "git log | head -5": "log",
     "git status && ls": "status",
@@ -41,6 +46,22 @@ EXPECTED = {
     "git log & ls": None,
     "find . -exec sh -c x \\;": None,
     "git log | nice git status": None,
+    "env -C /w/b git commit --no-verify -q -F /w/m.txt": "commit",
+    "env --chdir /w/b git commit -m x": "commit",
+    "env --chdir=/w/b git commit -m x": "commit",
+    "env -C /w/b git status": None,
+    "env -C /w/b git log | head -5": None,
+    "env -i git commit -m x": None,
+    "env FOO=1 git commit -m x": None,
+    "env -C /w/b FOO=1 git commit -m x": None,
+    "env -C /w/a -C /w/b git commit -m x": None,
+    "env git commit -m x": None,
+    "env -C '' git commit -m x": None,
+    "env --chdir= git commit -m x": None,
+    "env -C /w/b env git commit -m x": None,
+    "env -C /w/b sh -c x": None,
+    "nice env -C /w/b git commit -m x": None,
+    "env -C /w/b git commit -m x && ls": None,
 }
 
 
@@ -66,7 +87,7 @@ class TestFilterDrivers(unittest.TestCase):
         self.home.mkdir()
         self.global_config = self.home / ".gitconfig"
         environment = {"HOME": str(self.home), "XDG_CONFIG_HOME": str(self.home / ".config"), "GIT_CONFIG_GLOBAL": str(self.global_config), "GIT_CONFIG_NOSYSTEM": "1"}
-        for patcher in (mock.patch.dict(os.environ, environment), mock.patch.object(git_lines.staged_diff, "ACCOUNT_HOME", self.home)):
+        for patcher in (mock.patch.dict(os.environ, environment), mock.patch.object(staged_diff, "ACCOUNT_HOME", self.home)):
             patcher.start()
             self.addCleanup(patcher.stop)
         self.git("init", "-q", str(self.repo))
@@ -128,21 +149,91 @@ class TestFilterDrivers(unittest.TestCase):
         self.git("-C", str(nested), "config", "filter.planted.smudge", "touch planted")
         self.assertIsNone(self.grants()["git status"])
         self.git("-C", str(nested), "config", "--unset", "filter.planted.smudge")
-        with mock.patch.object(git_lines, "SUBMODULE_DEPTH", 1):
+        with mock.patch.object(staged_tree, "SUBMODULE_DEPTH", 1):
             self.assertIsNone(self.grants()["git status"])
 
     def test_more_submodules_than_the_limit_take_the_grant(self):
         for index in range(2):
             self.submodule(self.repo, f"mod{index}")
         self.assertEqual(self.grants()["git status"], "status")
-        with mock.patch.object(git_lines, "SUBMODULE_LIMIT", 1):
+        with mock.patch.object(staged_tree, "SUBMODULE_LIMIT", 1):
             self.assertIsNone(self.grants()["git status"])
 
     def test_a_gitlink_without_a_checkout_is_no_submodule_to_read(self):
         commit = "1" * 40
         self.git("-C", str(self.repo), "update-index", "--add", "--cacheinfo", f"160000,{commit},gone")
-        with mock.patch.object(git_lines, "SUBMODULE_DEPTH", 0):
+        with mock.patch.object(staged_tree, "SUBMODULE_DEPTH", 0):
             self.assertEqual(self.grants()["git status"], "status")
+
+
+class TestCommitMessageFiles(unittest.TestCase):
+    def setUp(self):
+        scratch = tempfile.TemporaryDirectory(prefix="message-file-")
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(os.path.realpath(scratch.name))
+        self.repo = scratch_repo(self.root)
+
+    def planted(self, temp: Path, shared: Path) -> dict[str, str]:
+        """Args:
+            temp: the folder sandbox_paths.CLAUDE_TEMP names (message_roots()).
+            shared: the folder staged_diff.AGENTS_SHARED names.
+
+        Returns:
+            By case, the path a git commit -F line names: a message file in
+            the worktree, in either root, outside both and in a denied
+            folder of temp; in temp a link out of the roots, a hard link to a
+            file outside them, text that is no UTF-8, a file over the limit,
+            a fifo and a missing file; "-" for standard input.
+        """
+        outside = self.root / "outside"
+        outside.mkdir()
+        files = {"worktree": self.repo / "msg.txt", "claude temp": temp / "msg.txt", "agents shared": shared / "msg.txt", "outside": outside / "msg.txt", "denied": temp / "secret" / "msg.txt"}
+        (temp / "secret").mkdir()
+        for path in files.values():
+            path.write_text("fix: filed\n", encoding="utf-8")
+        (outside / "key.txt").write_text("fix: secret\n", encoding="utf-8")
+        (temp / "escape.txt").symlink_to(outside / "msg.txt")
+        os.link(outside / "key.txt", temp / "linked.txt")
+        (temp / "latin.txt").write_bytes("fix: caf\xe9\n".encode("latin-1"))
+        (temp / "big.txt").write_text("x" * (staged_diff.COMMIT_MESSAGE_LIMIT + 1), encoding="utf-8")
+        os.mkfifo(temp / "fifo")
+        held = {"link out of the roots": "escape.txt", "hard link": "linked.txt", "not utf-8": "latin.txt", "over the limit": "big.txt", "fifo": "fifo", "missing": "gone.txt"}
+        return {**{name: str(path) for name, path in files.items()}, **{name: str(temp / file) for name, file in held.items()}, "standard input": "-"}
+
+    def test_a_message_file_is_read_only_under_the_claude_temp_root_or_agents_shared_and_never_for_lying_in_the_worktree(self):
+        temp, shared = message_roots(self, self.root)
+        named, message = self.planted(temp, shared), temp / "msg.txt"
+        with mock.patch.object(staged_diff, "denied_roots", lambda top: [str(temp / "secret")]):
+            found = {name: staged_diff.commit_parts(f"git commit -F {path}", str(self.repo)) for name, path in named.items()}
+            pairs = [staged_diff.commit_parts(line, str(self.repo)) for line in (f"git commit -m x -F {message}", f"git commit -F {message} --file={message}", f"git commit -F{message} -s")]
+        read = {"claude temp", "agents shared"}
+        self.assertEqual({name: None if parts is None else parts[1:] for name, parts in found.items()}, {name: (["fix: filed\n"], [], False, True) if name in read else None for name in named})
+        self.assertEqual([None if parts is None else parts[1:] for parts in pairs], [None, None, (["fix: filed\n"], [], True, True)])
+
+    def test_a_message_file_in_the_bash_edit_diff_folder_of_the_claude_temp_root_is_never_read(self):
+        temp, _ = message_roots(self, self.root)
+        hidden = temp / "bash-edit-diff"
+        hidden.mkdir()
+        for path in (hidden / "msg.txt", temp / "msg.txt"):
+            path.write_text("fix: filed\n", encoding="utf-8")
+        (temp / "into.txt").symlink_to(hidden / "msg.txt")
+        found = {name: staged_diff.commit_parts(f"git commit -F {temp / name}", str(self.repo)) for name in ("bash-edit-diff/msg.txt", "into.txt", "msg.txt")}
+        self.assertEqual({name: None if parts is None else parts[1] for name, parts in found.items()}, {"bash-edit-diff/msg.txt": None, "into.txt": None, "msg.txt": ["fix: filed\n"]})
+
+    def test_a_repository_whose_core_worktree_steers_its_top_to_proc_gets_no_proc_file_read(self):
+        git(self.repo, "config", "core.worktree", "/proc")
+        self.assertEqual(staged_diff.toplevel(self.repo), Path("/proc"))
+        self.assertIsNone(staged_diff.commit_parts("git commit -F /proc/self/status", str(self.repo)))
+
+    def test_a_repository_at_the_folder_holding_the_claude_temp_root_reads_no_file_beside_that_root(self):
+        temp, _ = message_roots(self, self.root)
+        git(self.root, "init", "-q")
+        daemon = self.root / "cc-daemon"
+        daemon.mkdir()
+        for path in (daemon / "msg.txt", temp / "msg.txt"):
+            path.write_text("fix: filed\n", encoding="utf-8")
+        found = {name: staged_diff.commit_parts(f"env -C {self.root} git commit -F {name}", str(self.repo)) for name in ("cc-daemon/msg.txt", "claude-temp/msg.txt")}
+        self.assertEqual({name: None if parts is None else parts[1] for name, parts in found.items()}, {"cc-daemon/msg.txt": None, "claude-temp/msg.txt": ["fix: filed\n"]})
 
 
 if __name__ == "__main__":

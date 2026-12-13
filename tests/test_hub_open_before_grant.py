@@ -36,8 +36,11 @@ ROUND_15 = (
 READ_ONLY = ("git status", "git status -sb -- a.txt", "git status --porcelain=v2 -uno","git --no-pager log --oneline -5", "git diff --cached --stat", "git log --grep am", "git branch -a", "git remote -v", "git remote show", "git stash list", "cat .gitignore")
 QUOTED_TEXT = ("cat 'a$(b)'", "echo 'a`b`'", "awk '{print $1}' f.txt")
 WORD_CLASS = ("rm notes.txt", "rm *", "rm -rf", "rm ~", "rm a[bc]", "rm ?")
-LINES = (*LINES, *ROUND_14, *ROUND_15, *READ_ONLY, *QUOTED_TEXT, *WORD_CLASS)
-SIGNED_LINES = ("git commit -m \"it's fine\" --trailer 'Created-with: x'", "make deploy ARGS='a b'", *READ_ONLY, *QUOTED_TEXT, *WORD_CLASS)
+ENV_COMMITS = ("env -C . git commit -m x", "env --chdir . git commit -q -m x", "env --chdir=. git commit -m x")
+ENV_REFUSED = ("env -C . git status", "env -i git commit -m x", "env FOO=1 git commit -m x", "env -C . FOO=1 git commit -m x", "env -C a -C b git commit -m x", "env git commit -m x",
+               "env -C . env git commit -m x", "env -C . sh -c x", "nice env -C . git commit -m x")
+LINES = (*LINES, *ROUND_14, *ROUND_15, *READ_ONLY, *QUOTED_TEXT, *WORD_CLASS, *ENV_COMMITS, *ENV_REFUSED)
+SIGNED_LINES = ("git commit -m \"it's fine\" --trailer 'Created-with: x'", "make deploy ARGS='a b'", *READ_ONLY, *QUOTED_TEXT, *WORD_CLASS, *ENV_COMMITS)
 OPENING = r"""
 (async () => {
   const LINES = @LINES@;
@@ -163,7 +166,25 @@ OPENING = r"""
     const card = all(itemCode(item, [])).filter((node) => node.getAttribute && ["ask-branch", "commit-parent"].includes(node.getAttribute("class"))).map((node) => node.textContent);
     out.branch[name] = {grant: await grant(item), card};
   }
-  out.lines = Object.fromEntries(LINES.map((command) => [command, gitGrant(command) === null]));
+  const filed = (id, message, signed) => ({...ask(id, "env -C /w/a git commit -q -F /w/a/m.txt", [source], [source]), message, diff_sha256: JSON.stringify(SignItems.boundAsk([source], "", "", "", "", "", signed))});
+  out.filed = {};
+  for (const [name, item] of Object.entries({kept: filed("a-filed", "fix: filed\n\nbody", "fix: filed\n\nbody"), swapped: filed("a-filed-swapped", "fix: shown", "fix: signed"), unshown: filed("a-filed-unshown", "", "fix: signed")})) {
+    const root = await drawn(item, {ask: "open", threshold: 400});
+    openAll(root);
+    const card = all(itemCode(item, [])).filter((node) => node.getAttribute && node.getAttribute("class") === "commit-message").map((node) => node.textContent);
+    out.filed[name] = {grant: await grant(item), card};
+  }
+  const raw = (id, command, extra) => ({...ask(id, command, null, null), raw: true, diff_sha256: JSON.stringify({raw: true}), ...extra});
+  const classed = (root, name) => all(root).filter((node) => node.getAttribute && (node.getAttribute("class") || "").split(" ").includes(name)).map((node) => node.textContent);
+  out.raw = {words: SignItems.RAW_WORDS};
+  for (const [name, item] of Object.entries({kept: raw("a-raw", `env GH_CONFIG_DIR=/tmp/gh gh api graphql ${String.fromCharCode(0x1b)}[31m${String.fromCharCode(0x202e, 0x200b)}`, {}), unbound: raw("a-raw-unbound", "exec ls", {diff_sha256: ""}),
+    edit: raw("a-raw-edit", "exec ls", {tool: "Edit"}), unflagged: raw("a-raw-unflagged", "exec ls", {raw: false})})) {
+    const root = await drawn(item, {ask: "open", threshold: 400});
+    openAll(root);
+    const code = itemCode(item, []);
+    out.raw[name] = {grant: await grant(item), note: classed(code, "ask-raw"), command: classed(code, "cmd-chip"), where: classed(code, "code-where"), bulk: [selectable(item), isGreen({...item, green: true})]};
+  }
+  out.lines =Object.fromEntries(LINES.map((command) => [command, gitGrant(command) === null]));
   out.hardened = Object.fromEntries(LINES.map((command) => [command, hardenedLine(command)]));
   out.runs = Object.fromEntries(["git status", "make deploy"].map((command) => [command, all(itemCode(ask(`a-runs-${command}`, command, null, null), [])).filter((node) => node.getAttribute && node.getAttribute("class") === "muted ask-runs").map((node) => node.textContent)]));
   out.bound = {};
@@ -237,6 +258,17 @@ class TestOpenEveryFileBeforeGrant(unittest.TestCase):
     def test_a_commit_ask_is_signed_only_under_the_branch_and_parent_its_digest_binds(self):
         self.assertEqual({name: found["grant"] for name, found in self.data["branch"].items()}, {"kept": "signed", "branch": "refused", "parent": "refused"})
         self.assertEqual({name: found["card"] for name, found in self.data["branch"].items()}, {"kept": ["onto main", f"parent {'a' * 12}"], "branch": ["onto other", f"parent {'a' * 12}"], "parent": ["onto main", f"parent {'b' * 12}"]})
+
+    def test_a_commit_ask_of_a_message_file_shows_that_message_and_is_signed_only_when_its_digest_binds_the_one_shown(self):
+        self.assertEqual(self.data["filed"], {"kept": {"grant": "signed", "card": ["fix: filed\n\nbody"]}, "swapped": {"grant": "refused", "card": ["fix: shown"]},
+                                              "unshown": {"grant": "refused", "card": []}})
+
+    def test_a_raw_ask_is_signed_only_as_a_bash_ask_bound_raw_shows_its_whole_command_escaped_and_never_joins_a_bulk_grant(self):
+        raw = self.data["raw"]
+        self.assertTrue(raw["words"])
+        self.assertEqual(raw["kept"], {"grant": "signed", "note": [raw["words"]], "command": ["env GH_CONFIG_DIR=/tmp/gh gh api graphql ⟨U+001B⟩[31m⟨U+202E⟩⟨U+200B⟩"], "where": ["in /w/a"], "bulk": [False, False]})
+        self.assertEqual({name: (raw[name]["grant"], raw[name]["note"] == [raw["words"]], raw[name]["bulk"]) for name in ("unbound", "edit", "unflagged")},
+                         {"unbound": ("refused", True, [False, False]), "edit": ("refused", True, [False, False]), "unflagged": ("refused", False, [True, True])})
 
     def test_a_mode_change_to_executable_is_drawn_and_must_be_opened(self):
         self.assertEqual(self.data["chmod"], {"first": "refused", "second": "signed"})

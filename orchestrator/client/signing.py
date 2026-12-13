@@ -94,8 +94,6 @@ SCHEDULE_SWITCHES = (["--on"], ["--off"], ["--reset"])
 TASK_FILE = re.compile(r"/[^\x00-\x1f\x7f]{1,4000}/\.claude/scheduled_tasks\.json")
 TASK_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 CRON = re.compile(r"[0-9*,/-]{1,64}(?: [0-9*,/-]{1,64}){4}")
-TOKEN_FREE_MERGE = "ancestor"
-LOCAL_DELETE = ["local-branch"]
 APPROVAL_KEYS = {"v", "kind", "items", "nonce", "expires"}
 RULE_KEYS = {"v", "kind", "id", "kinds", "tool", "pattern", "scope", "expires"}
 TARGET = "agents"
@@ -236,7 +234,8 @@ def bound_digest(diff: list[dict] | None, sealed_sha256: str, files_sha256: str,
         rules_sha256: staged_diff.rules_digest() of the MEDUSA rules the
             diff was masked with.
         message: the commit message approval.py commit records for a
-            review, "" for an ask, whose command names its own.
+            review, "" for an ask whose command holds its own
+            (ask_digest()).
         parent: the commit the diff is drawn against and the commit gets
             as its parent, "" for a branch with no commit yet or an ask
             that commits no tree of its own.
@@ -253,20 +252,36 @@ def bound_fields(diff: list[dict], sealed_sha256: str, files_sha256: str, rules_
     return {"diff": diff, "files": files_sha256, "message": message, "parent": parent, "rules": rules_sha256, "sealed": sealed_sha256}
 
 
-def ask_digest(diff: list[dict] | None, sealed_sha256: str, files_sha256: str, rules_sha256: str, parent: str, branch: str) -> str:
+def ask_digest(diff: list[dict] | None, parts: dict) -> str:
     """Args:
-        branch: the branch a commit ask's granted commit lands on, without
-            refs/heads/; "" for none.
+        diff: a commit ask's diff as bound_digest() takes it.
+        parts: sealed_sha256, files_sha256, rules_sha256 and parent as
+            bound_digest() takes them; branch, the branch a commit ask's
+            granted commit lands on, without refs/heads/, "" for none; and
+            message, the commit message approval.py tree-commit records for
+            a commit whose command names a -F file, which the command does
+            not hold, "" for one whose command holds its message, which
+            keeps its digest as it was.
 
     Returns:
         The digest a commit ask's signed item binds: bound_digest() with
-        an empty message, the canonical object holding the branch too when
+        that message, the canonical object holding the branch too when
         there is one (page SignItems.boundAsk()); "" for no diff.
     """
     if diff is None:
         return ""
-    fields = bound_fields(diff, sealed_sha256, files_sha256, rules_sha256, "", parent)
-    return hashlib.sha256(canonical({**fields, **({"branch": branch} if branch else {})})).hexdigest()
+    fields = bound_fields(diff, parts["sealed_sha256"], parts["files_sha256"], parts["rules_sha256"], parts["message"], parts["parent"])
+    return hashlib.sha256(canonical({**fields, **({"branch": parts["branch"]} if parts["branch"] else {})})).hexdigest()
+
+
+def raw_digest() -> str:
+    """Returns:
+        The digest the signed item of a raw ask binds, a Bash line the
+        permission hook cannot verify (permission_hook.unapprovable()) that
+        runs exactly as typed: the sha256 hex of the canonical {"raw": true},
+        so its signed item never equals one of any other ask.
+    """
+    return hashlib.sha256(canonical({"raw": True})).hexdigest()
 
 
 def review_digest(diff: list[dict] | None, sealed: dict, files: dict, salt: str, rules_sha256: str, message: str, parent: str) -> str:
@@ -868,65 +883,6 @@ def github_checked(item: object) -> dict:
     if problem:
         raise Refused(problem)
     return item
-
-
-def names_default(ref: object, default: object) -> bool:
-    """Args:
-        ref: a ref as pkgmgr names it, bare such as main or behind one
-            remote such as origin/main, the remote-tracking ref it compares
-            against when the remote has a HEAD; `branch cleanup --local`
-            names it in full, refs/remotes/origin/main.
-        default: the repository's default branch as the tree file names it,
-            without the remote (pkgmgr tree.py strips it).
-
-    Returns:
-        True when ref is the default branch.
-    """
-    if not isinstance(ref, str) or not isinstance(default, str) or not default:
-        return False
-    remote, _, name = ref.removeprefix("refs/remotes/").partition("/")
-    return ref == default or (bool(remote) and name == default)
-
-
-def token_free(entry: dict, default: object) -> bool:
-    """Args:
-        entry: a pkgmgr tree or gc plan item with merged_by, merged_into and
-            remotes.
-        default: the repository's default branch as the tree file names it.
-
-    Returns:
-        True for a local branch merged by ancestry into the default branch
-        (names_default) that has no remote branch: deleting it needs no
-        GitHub token.
-    """
-    return entry.get("merged_by") == TOKEN_FREE_MERGE and names_default(entry.get("merged_into"), default) and not entry.get("remotes")
-
-
-def local_keeps(entry: dict) -> str:
-    """Args:
-        entry: one item of `pkgmgr branch cleanup --local --json`, the dry
-            run of what `--apply --local` does to this branch's local tip.
-
-    Returns:
-        Why that dry run keeps the branch, in pkgmgr's words where it gives
-        them: a state other than merged-clean, its skip reason (for a tip
-        that is no ancestor of the default branch "merged by patch, tip is
-        no ancestor of refs/remotes/origin/main"), a remote branch delete,
-        or a plan without exactly the local-branch delete; "" when it
-        deletes exactly the local branch, the only case the hub offers and
-        the host runs.
-    """
-    if entry.get("state") != "merged-clean":
-        return f"state is {entry.get('state')}, not merged-clean"
-    if entry.get("skip"):
-        return str(entry["skip"])
-    actions = [str(action) for action in entry.get("actions") or []]
-    remote = [action for action in actions if action.startswith("remote-branch")]
-    if remote:
-        return f"the plan also deletes {', '.join(remote)[:200]}; a signed delete is local only"
-    if actions != LOCAL_DELETE:
-        return f"the dry run plans {', '.join(actions)[:200] or 'no delete'}, not exactly the local branch"
-    return ""
 
 
 def approval_payload(hashes: list[str], nonce: str, expires: int) -> dict:
@@ -1545,12 +1501,20 @@ def checked_syntax(payload: dict) -> None:
 
 def commit_ask(item: dict) -> bool:
     """Returns:
-        Whether item is the ask of a commit: an ask item that carries the
-        digest of the diff the permission hook bound (diff_ask_item()), which
-        only an approval the operator signed for that very item decides,
-        never a rule.
+        Whether item is an ask that carries a digest (diff_ask_item()): a
+        commit ask's of the diff the permission hook bound, or a raw ask's
+        (raw_ask()), which only an approval the operator signed for that very
+        item decides, never a rule.
     """
     return item.get("kind") == "ask" and "diff" in item
+
+
+def raw_ask(item: dict) -> bool:
+    """Returns:
+        Whether item is the signed item of a raw ask: an ask whose digest is
+        raw_digest(), which only an approval that lists it alone decides.
+    """
+    return item.get("kind") == "ask" and item.get("diff") == raw_digest()
 
 
 def load_pinned(path: Path) -> list[dict]:

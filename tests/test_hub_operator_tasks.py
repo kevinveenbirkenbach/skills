@@ -1096,7 +1096,7 @@ class TestHubOperatorTasks(HubCase):
             self.assertEqual(permission_hook.commit_diff({**commit, "tool": "Write"}, rules), (None, {}))
             self.assertEqual(permission_hook.commit_diff({**commit, "cwd": str(self.outside / "nowhere")}, rules), (None, {}))
             ask = {key: commit[key] for key in ("tool", "command", "cwd", "session", "agent")}
-            ask_id, digest = permission_hook.create(f"http://{self.host}", ask, 60, permission_hook.bound_shown(permission_hook.commit_diff(ask, rules)[1], "ab" * 32, staged_diff.rules_digest(rules)), "", False, "")
+            ask_id, digest = permission_hook.create(f"http://{self.host}", ask, 60, permission_hook.bound_shown(permission_hook.commit_diff(ask, rules)[1], "ab" * 32, staged_diff.rules_digest(rules)), {})
         item = next(item for item in self.snapshot()["inbox"] if item["id"] == ask_id)
         self.assertEqual((item["kind"], item["diff"], item["diff_sha256"]), ("ask", 4, digest))
         self.assertEqual(signed.ask_signed(self.httpd.hub.asks.get(ask_id)), signed.signing.diff_ask_item(signed.signing.ask_item(ask_id, ask["tool"], ask["command"], ask["cwd"], ask["session"]), digest))
@@ -1116,9 +1116,9 @@ class TestHubOperatorTasks(HubCase):
         self.assertEqual(diffs.valid_diff(diff), diff)
         ask = {key: ASK[key] for key in ("tool", "command", "cwd", "session", "agent")}
         self.assertGreater(len(permission_hook.encoded({**ask, "timeout": 60, "diff": diff})), hub_limits.DIFF_BODY_LIMIT)
-        ask_id, digest = permission_hook.create(f"http://{self.host}", ask, 60, permission_hook.bound_shown({"diff": diff}, "ab" * 32, ""), "", False, "")
+        ask_id, digest = permission_hook.create(f"http://{self.host}", ask, 60, permission_hook.bound_shown({"diff": diff}, "ab" * 32, ""), {})
         self.assertEqual((next(item for item in self.snapshot()["inbox"] if item["id"] == ask_id)["diff"], digest), (None, ""))
-        small, digest = permission_hook.create(f"http://{self.host}", ask, 60, permission_hook.bound_shown({"diff": [{**diff[0], "patch": "@@ -0,0 +1 @@\n+\U0001f600"}]}, "ab" * 32, ""), "", False, "")
+        small, digest = permission_hook.create(f"http://{self.host}", ask, 60, permission_hook.bound_shown({"diff": [{**diff[0], "patch": "@@ -0,0 +1 @@\n+\U0001f600"}]}, "ab" * 32, ""), {})
         self.assertEqual((next(item for item in self.snapshot()["inbox"] if item["id"] == small)["diff"], bool(digest)), (1, True))
 
     def test_approval_request_and_verify_refuse_when_no_secret_rule_loads(self):

@@ -8,6 +8,9 @@
         the client builds no diff with a longer one.
     NOTES_LIMIT: characters of review notes the hub takes; the client refuses
         longer notes instead of cutting them.
+    COMMIT_MESSAGE_LIMIT: bytes of UTF-8 text of the commit message a commit
+        ask's -F file holds (staged_diff.message_text()), the most the hook
+        reads and the hub takes as the ask's message.
     WITHHELD: the note of a diff entry that ships without its patch because
         no secret rule loads to mask it.
     MASKED: the note of a diff entry whose patch reads MASK for every secret
@@ -46,7 +49,9 @@
     GIT_GRANTS: git-grants.json, the one allow-list of shell lines that
         reach git which the hook (git_lines.git_grant()) and the page
         (page-inbox.js gitGrant(), served as the git-grants element) read,
-        and the one list of programs the rule matcher (rule_match) reads:
+        a git line off it staying with Claude Code's dialog, never a raw
+        card (git_lines.raw_card()), and the one list of programs the rule
+        matcher (rule_match) reads:
         commit, the reviewed commit verb; globals, the git options allowed
         before a verb; hardened, the options the hook puts right after the
         git word of a granted read-only call (git_lines.hardened_line(),
@@ -100,6 +105,7 @@ FILE_CAP = 5000
 PATH_LIMIT = 4096
 EPOCH_LIMIT = 10**11
 NOTES_LIMIT = 100_000
+COMMIT_MESSAGE_LIMIT = 20_000
 WITHHELD = "content withheld"
 MASKED = "masked"
 MASK = "••••"

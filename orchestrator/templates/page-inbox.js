@@ -287,16 +287,44 @@
   const grantNamed = (word, grants, ...keys) => keys.some((key) => [program(word), program(word).replace(new RegExp(grants.version), "")].some((name) => grants[key].includes(name)));
 
   /**
+   * @param {string[]} words the decoded words of one simple command.
+   * @returns {string[]|null} git_lines.env_git(): for env with exactly one -C <dir>, --chdir <dir> or --chdir=<dir>
+   * naming a directory, followed directly by the git word, its words from that git word on; null for any other command.
+   */
+  function envGit(words) {
+    if (words[0] !== "env" || words.length < 3) {
+      return null;
+    }
+    if (["-C", "--chdir"].includes(words[1]) && words[2] !== "" && words[3] === "git") {
+      return words.slice(3);
+    }
+    return words[1].startsWith("--chdir=") && words[1] !== "--chdir=" && words[2] === "git" ? words.slice(2) : null;
+  }
+
+  /**
+   * @param {Array[]} words one simple command of shellCommands() past its variable assignments.
+   * @param {Object} grants gitGrants().
+   * @returns {Array[]} git_lines.command_words(): every word when the first is of hub_limits.LAUNCHING, the git word of
+   * an envGit() prefix, else the first word alone.
+   */
+  function commandWords(words, grants) {
+    if (words.length && grantNamed(words[0][1], grants, "prefixes", "launchers")) {
+      return words;
+    }
+    const rest = envGit(words.map(([, decoded]) => decoded));
+    return rest ? words.slice(words.length - rest.length, words.length - rest.length + 1) : words.slice(0, 1);
+  }
+
+  /**
    * @param {Array[]} words one simple command of shellCommands().
    * @param {Object} grants gitGrants().
-   * @returns {boolean} git_lines.launch_plain(): its first word past assignments without a subscript, and every later
-   * word when that one is of hub_limits.LAUNCHING, is a clean word naming no word of SHELLS or BUILTINS (grantNamed()).
+   * @returns {boolean} git_lines.launch_plain(): every commandWords() word past assignments without a subscript is a
+   * clean word naming no word of SHELLS or BUILTINS (grantNamed()).
    */
   function launchPlain(words, grants) {
     const start = words.findIndex(([raw]) => { const found = ASSIGNMENT.exec(raw); return !found || found[0].includes("["); });
     const named = start < 0 ? [] : words.slice(start);
-    const head = named.length && grantNamed(named[0][1], grants, "prefixes", "launchers") ? named : named.slice(0, 1);
-    return head.every(([raw, decoded]) => cleanWord(raw) && !grantNamed(decoded, grants, "root", "interpreters", "evaluators", "setters", "builtins"));
+    return commandWords(named, grants).every(([raw, decoded]) => cleanWord(raw) && !grantNamed(decoded, grants, "root", "interpreters", "evaluators", "setters", "builtins"));
   }
 
   /**
@@ -331,10 +359,15 @@
   /**
    * @param {string[]} words the decoded words of one simple command.
    * @param {Object} grants gitGrants().
-   * @returns {string|null} git_lines.granted_verb(): the commit verb after git and its globals, or a read-only verb
-   * whose arguments fit its entry and hold no refused option; null for any other command.
+   * @returns {string|null} git_lines.granted_verb(): the commit verb after git and its globals, also behind an envGit()
+   * prefix, or a read-only verb whose arguments fit its entry and hold no refused option; null for any other command, a
+   * read-only verb behind env included.
    */
   function grantedVerb(words, grants) {
+    const behind = envGit(words);
+    if (behind) {
+      return grantedVerb(behind, grants) === grants.commit ? grants.commit : null;
+    }
     if (words[0] !== "git") {
       return null;
     }
@@ -415,12 +448,16 @@
    * no diff drawn.
    * @returns {Promise<boolean>} whether the digest the approval signs is the one of the content this page rendered: a
    * review's diff_sha256 recomputed from that diff, its part digests, its commit message and parent
-   * (SignItems.boundReview()), false with no diff drawn; an ask's the same way with its parent and branch
-   * (SignItems.boundAsk()) when the hook built a diff for it, false for a Bash ask the hook sends none of (gitGrant()
-   * null), and false for a Bash ask of the commit verb without a diff; a decision's documents_sha256 recomputed from the
-   * documents it fetched (documentsShown()), "" for none; true for every other request.
+   * (SignItems.boundReview()), false with no diff drawn; an ask's the same way with its parent, branch and the message
+   * of its -F file (SignItems.boundAsk()) when the hook built a diff for it, for a raw Bash ask its diff_sha256 being the
+   * raw one, false for any other Bash ask the hook sends none of (gitGrant() null), and false for a Bash ask of the
+   * commit verb without a diff; a decision's documents_sha256 recomputed from the documents it fetched
+   * (documentsShown()), "" for none; true for every other request.
    */
   async function contentShown(shown, diff) {
+    if (shown.kind === "ask" && shown.raw) {
+      return shown.tool === "Bash" && (await textDigest(canonical(SignItems.boundAsk([], "", "", "", "", "", "", true)))) === shown.diff_sha256;
+    }
     const shell = shown.kind === "ask" && shown.tool === "Bash";
     const grant = shell ? gitGrant(shown.command || "") : "";
     if (grant === null) {
@@ -430,7 +467,7 @@
       return Array.isArray(diff) && Boolean(shown.diff_sha256) && (await textDigest(canonical(SignItems.boundReview(diff, shown.sealed_sha256 || "", shown.files_sha256 || "", shown.rules_sha256 || "", shown.message || "", shown.parent || "")))) === shown.diff_sha256;
     }
     if (shown.kind === "ask" && shown.diff_sha256) {
-      return Array.isArray(diff) && (await textDigest(canonical(SignItems.boundAsk(diff, shown.sealed_sha256 || "", shown.files_sha256 || "", shown.rules_sha256 || "", shown.parent || "", shown.branch || "")))) === shown.diff_sha256;
+      return Array.isArray(diff) && (await textDigest(canonical(SignItems.boundAsk(diff, shown.sealed_sha256 || "", shown.files_sha256 || "", shown.rules_sha256 || "", shown.parent || "", shown.branch || "", shown.message || "")))) === shown.diff_sha256;
     }
     if (shell) {
       return grant !== gitGrants().commit;
@@ -841,18 +878,24 @@
 
   /**
    * @param {Object} item an ask the inbox or a sheet lists.
-   * @returns {HTMLElement|null} for a commit ask the hook bound a diff to, the branch the granted commit lands on and the
-   * parent the diff is drawn against, both bound by its digest (SignItems.boundAsk()); for a read-only git call, the
-   * line the hook runs in its place (hardenedLine()); null for any other ask.
+   * @returns {Array|HTMLElement|null} for a commit ask the hook bound a diff to, the commit message of its -F file when
+   * it names one, the branch the granted commit lands on and the parent the diff is drawn against, all bound by its
+   * digest (SignItems.boundAsk()); for a read-only git call, the line the hook runs in its place (hardenedLine()); for
+   * a raw ask, that it is unverified and runs exactly as typed; null for any other ask.
    */
   const askFacts = (item) => {
+    if (item.kind === "ask" && item.raw) {
+      return h("p", {class: "ask-raw", role: "note"}, SignItems.RAW_WORDS);
+    }
     const hardened = item.kind === "ask" && item.tool === "Bash" ? hardenedLine(item.command || "") : null;
     return hardened ? h("span", {class: "muted ask-runs", title: "The granted read-only git call runs with the repository's hooks, fsmonitor, external diff and textconv off and its pager and signature programs pinned"}, revealed(`runs as ${hardened}`)) : commitFacts(item);
   };
 
-  const commitFacts = (item) => (item.kind === "ask" && item.diff_sha256 ? h("span", {class: "muted ask-facts"},
-    h("span", {class: "ask-branch", title: `The branch the granted commit lands on, bound by the ask digest: ${item.branch || "none"}`}, revealed(item.branch ? `onto ${item.branch}` : "no branch")),
-    " · ", h("span", {class: "commit-parent", title: `The parent commit the diff is drawn against, bound by the ask digest: ${item.parent || "none, first commit"}`}, item.parent ? `parent ${item.parent.slice(0, 12)}` : "first commit")) : null);
+  const commitFacts = (item) => (item.kind === "ask" && item.diff_sha256 ? [
+    item.message ? h("pre", {class: "commit-message"}, revealedLines(item.message)) : null,
+    h("span", {class: "muted ask-facts"},
+      h("span", {class: "ask-branch", title: `The branch the granted commit lands on, bound by the ask digest: ${item.branch || "none"}`}, revealed(item.branch ? `onto ${item.branch}` : "no branch")),
+      " · ", h("span", {class: "commit-parent", title: `The parent commit the diff is drawn against, bound by the ask digest: ${item.parent || "none, first commit"}`}, item.parent ? `parent ${item.parent.slice(0, 12)}` : "first commit"))] : null);
 
   /**
    * @param {Object[]} items the entries to grant.
@@ -867,88 +910,6 @@
       .map((review) => [review.id, {...review, kind: "review", title: `Re-approve review ${review.id}`, held: false, sha256: ""}])).values()]
       .filter((entry) => !keys.has(keyOf(entry)));
     return [...pending, ...lapsed, ...items];
-  }
-
-  const denyNote = () => `Every entry and every full command that gets declined; each requester learns by post that it was declined, and the reason. After the click ${undoWords()}, and one passkey signature covers the whole selection.`;
-
-  function grantNote(alone, batched) {
-    const solos = alone ? ` Each rule and each red-gate review first asks its own signature, one after the other (${alone}).` : "";
-    const rest = batched ? ` ${alone ? "Then the" : "The"} passkey signs the rest: reviews with the commit rows that verify them once (valid 2 h), every other entry once more (valid 15 min).` : "";
-    return `Every entry and every full command that gets granted.${solos}${rest} After each signature ${undoWords()}.`;
-  }
-
-  /**
-   * @param {Object[]} items the requests to list, as drawn.
-   * @param {string} label the sheet title and toast label.
-   * @param {boolean} deny whether the sheet denies instead of grants.
-   * @param {Map<string, string>} [picked] per request key the option a choice signs, in place of grantLabel().
-   */
-  function bulk(items, label, deny, picked) {
-    const blocking = deny ? {kept: items, skipped: []} : LineKinds.passing(items, (item) => lineMarksOf(keyOf(item)));
-    const skippedWords = blocking.skipped.map((item) => `${LineKinds.gated("Grant", lineMarksOf(keyOf(item)), lineSpanOf).label}: ${item.title}`);
-    const usable = blocking.kept.filter((item) => (deny ? deniable(item) : batchable(item) || (Boolean(picked) && picked.has(keyOf(item)) && !item.held && !item.waiver)));
-    const alone = deny ? [] : blocking.kept.filter(solo);
-    if (!usable.length && !alone.length) {
-      toast(`${label}: nothing to ${deny ? "deny" : "grant"}`, skippedWords, false);
-      return;
-    }
-    const labels = new Map([...usable, ...alone].map((item) => [keyOf(item), deny ? "" : picked && picked.has(keyOf(item)) ? picked.get(keyOf(item)) : grantLabel(item)]));
-    const rows = [...usable, ...alone].map((item) => h("li", {},
-      h("div", {class: "row"}, pill(ITEM_LABELS[item.kind], KIND_TONES[item.kind]), labels.get(keyOf(item)) ? h("span", {class: "muted"}, "→ ", pickChips(labels.get(keyOf(item)))) : null),
-      h("strong", {}, revealed(item.title)),
-      item.kind === "review" ? reviewFacts(item) : null,
-      item.kind === "review" && !deny ? diffBlocks(item) : null,
-      item.kind === "operator" ? h("div", {class: "command"}, commandChip(item.command, "approve", SIGNED_FIELD)) : null,
-      item.kind === "operator" ? h("span", {class: "muted"}, "in ", signedField(item.directory)) : null,
-      item.kind === "ask" ? h("div", {class: "command"}, signedField(item.tool), " ", commandChip(item.command, "approve", SIGNED_FIELD)) : null,
-      item.kind === "ask" ? h("span", {class: "muted"}, "in ", signedField(item.cwd)) : null,
-      askFacts(item)));
-    const confirm = h("button", {type: "button", class: deny ? "btn danger" : "btn primary"}, `${deny ? "Deny" : "Grant"} ${usable.length + alone.length}`);
-    const list = h("ul", {class: "mini"}, rows);
-    const diffs = new Map(usable.filter((item) => ["review", "ask"].includes(item.kind)).map((item) => [keyOf(item), renderedDiff(item)]));
-    const reason = deny ? h("textarea", {class: "field", maxlength: DENY_REASON, rows: 3, placeholder: "e.g. make the gate green first", "data-skills": "", "data-history": "deny"}) : null;
-    confirm.addEventListener("click", async () => {
-      const view = {opened: new Set(diffView.opened), revealed: revealedKeys(), rendered: new Map(usable.map((item) => [keyOf(item), item])), fields: [...list.querySelectorAll("[data-field]")].map((node) => node.textContent), diffs};
-      closeSheet();
-      for (const item of alone) {
-        if (!(await grantSolo(item))) {
-          return;
-        }
-      }
-      if (usable.length && (await submit(usable.map((item) => (deny ? denialOf(item, mentionWire(reason)) : entryOf(item, "approve", labels.get(keyOf(item))))), `${label}: ${usable.length} entries`, undefined, view))) {
-        for (const item of usable) {
-          if (deny && lineNotes(keyOf(item))) {
-            setLineMarks(keyOf(item), []);
-          } else if (!deny) {
-            await withGrantNotes(item, true);
-          }
-        }
-      }
-    });
-    const skipped = skippedWords.length ? h("div", {class: "muted bulk-skipped", role: "note", "aria-label": `Skipped: ${skippedWords.length} with blockers`}, h("p", {}, `Skipped, a blocker holds their Grant: ${skippedWords.length}`), h("ul", {class: "mini"}, skippedWords.map((words) => h("li", {}, revealed(words))))) : null;
-    openSheet(label, [h("p", {class: "muted"}, deny ? denyNote() : grantNote(alone.length, usable.length)), list, ...(deny ? [reasonChips(reason), h("label", {class: "deny-reason"}, "Reason (optional, every requester reads it)", reason)] : []),
-      h("div", {class: "actions"}, h("span", {class: "spacer"}), btn("Cancel", "btn ghost", closeSheet), deny ? null : openGate(usable, confirm, openItem), confirm), skipped], false);
-    (reason || confirm).focus();
-  }
-
-  /**
-   * @returns {object} the picked items as chosen, and the grant, deny and grant-all-green controls of the Grant menu.
-   */
-  function selectionActions(items) {
-    const green = items.filter(isGreen);
-    const chosen = items.filter((item) => ui.selected.has(keyOf(item)));
-    const denials = chosen.filter(deniable);
-    const grantable = chosen.filter(collectable);
-    const first = grantable.length ? null : listedInbox().find((item) => pickable(item) && !ui.selected.has(keyOf(item)));
-    const grant = grantable.length
-      ? h("button", {type: "button", class: "btn small primary", ...named(`Grant selection (${grantable.length})`), disabled: ui.busy, on: {click: () => bulk(withReviews(chosen), "Grant selection", false)}}, icon("bi-check2-square"), `Grant ${grantable.length}`)
-      : h("button", {type: "button", class: "btn small primary", ...named("Select", "Select: nothing is picked yet, this picks the first request listed"), disabled: !first || ui.busy, on: {click: () => toggle(first)}}, icon("bi-check2-square"), "Select");
-    return {
-      chosen,
-      grant,
-      deny: h("button", {type: "button", class: "menu-item danger", ...named(`Deny selection (${denials.length})`, `Deny selection (${denials.length}): each requester learns by post that it was declined, and an optional reason; one passkey signature, then ${undoWords()}`), disabled: !denials.length || ui.busy, on: {click: () => bulk(chosen, "Deny selection", true)}}, icon("bi-x-square"), `Deny ${denials.length}`),
-      green: h("button", {type: "button", class: "menu-item", ...named(`Grant all green (${green.length})`), disabled: !green.length || ui.busy, on: {click: () => bulk(green, "Grant all green", false)}}, icon("bi-check2-all"), `Grant all green ${green.length}`),
-    };
   }
 
   async function mark(item, until, pinned) {

@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import os
 import sys
+import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "orchestrator" / "client"))
 
@@ -38,6 +40,25 @@ def rules_dir(root: Path) -> Path:
     folder.mkdir(parents=True)
     (folder / "test.yaml").write_text(RULES, encoding="utf-8")
     return root / "rules"
+
+
+def message_roots(case: unittest.TestCase, root: Path) -> tuple[Path, Path]:
+    """Args:
+        case: the running test, whose cleanup ends both patches.
+        root: a scratch directory both folders are made under.
+
+    Returns:
+        The folders sandbox_paths.CLAUDE_TEMP and staged_diff.AGENTS_SHARED
+        name for the rest of the test, the roots a commit ask's -F message
+        file is read from.
+    """
+    roots = (root / "claude-temp", root / "agents-shared")
+    for folder, (module, name) in zip(roots, ((staged_diff.sandbox_paths, "CLAUDE_TEMP"), (staged_diff, "AGENTS_SHARED")), strict=True):
+        folder.mkdir()
+        patch = mock.patch.object(module, name, folder)
+        patch.start()
+        case.addCleanup(patch.stop)
+    return roots
 
 
 def unreachable() -> Path | None:

@@ -36,6 +36,8 @@ vm.runInNewContext(`
   out.refused = unreleasable(card("r"), accept);
   const plan = releasePlan([[expired, accept], [card("f"), accept], [card("w", {withdrawn: true}), reject]]);
   out.plan = {bad: plan.bad.map(([c]) => c.id), rest: plan.rest.map(([c]) => c.id), gone: plan.gone.map(([c]) => c.id)};
+  const raws = releasePlan([[card("r1", {raw: true}), accept], [card("r2", {raw: true}), accept], [card("r3", {raw: true}), reject], [card("p"), accept]]);
+  out.raw = {lone: raws.lone.map(([c]) => c.id), rest: raws.rest.map(([c]) => c.id)};
   matchView.order = ["a", "release", "c"];
   matchView.decisions.set("a", accept);
   refusedIds.set("a", "expired");
@@ -89,6 +91,9 @@ class TestReleaseCardRepairs(unittest.TestCase):
 
     def test_the_plan_keeps_bad_rows_out_of_the_signed_batch(self):
         self.assertEqual(self.data["plan"], {"bad": ["x"], "rest": ["f"], "gone": ["w"]})
+
+    def test_each_accepted_raw_ask_is_signed_on_its_own_and_a_rejected_one_goes_with_the_batch(self):
+        self.assertEqual(self.data["raw"], {"lone": ["r1", "r2"], "rest": ["r3", "p"]})
 
     def test_back_to_the_stack_puts_the_card_last_behind_the_release_card(self):
         self.assertEqual(self.data["order"], "release,c,a")

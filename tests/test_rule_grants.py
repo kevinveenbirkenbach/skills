@@ -30,8 +30,8 @@ permission_hook = importlib.import_module("permission_hook")
 
 RELAYED = ("quoted rm option", "& in the middle", "2>&1", "builtin cd in a chain", "rm option after the operand", "docker container rm", "sink behind a launcher option",
            "program read from stdin")
-UNSENT = ("escaped push --force", "quoted sudo", "quoted shell after a pipe", "shell by its path after a pipe", "env after a pipe", "ANSI-C quote", "indexed PATH", "exec",
-          "versioned shell by its path", "run0", "getopts in a chain")
+UNSENT = ("exec", "versioned shell by its path", "run0", "getopts in a chain")
+UNSHOWN = ("escaped push --force", "quoted sudo", "quoted shell after a pipe", "shell by its path after a pipe", "env after a pipe", "ANSI-C quote", "indexed PATH")
 SRV = "/srv/skills"
 
 
@@ -182,12 +182,27 @@ class TestHubRuleGrants(HubCase):
                 self.assertEqual(behaviour, "")
                 self.assertIn(cases[command], said)
 
-    def test_the_hook_sends_no_ask_of_a_blocked_form_its_pre_filter_refuses(self):
+    def test_a_blocked_form_its_pre_filter_refuses_reaches_the_hub_raw_only_as_a_plain_call_and_a_relayed_rule_allowing_everything_grants_none(self):
+        proof = self.pin().proof(rule_of(ANY, EVERYWHERE, signing.NEVER), self.origin)
+        hidden = [self.hooked(blocked, "20") for name, blocked, _, _ in BLOCKED if name in UNSHOWN]
+        self.assertEqual(([self.behaviour(process)[0] for process in hidden], self.httpd.hub.asks.listed()), ([""] * len(UNSHOWN), []))
         commands = [blocked for name, blocked, _, _ in BLOCKED if name in UNSENT]
-        found = [self.behaviour(self.hooked(command, "4")) for command in commands]
-        self.assertEqual(len(found), len(UNSENT))
-        self.assertEqual([(behaviour, permission_hook.WORKTREE in said) for behaviour, said in found], [("", True)] * len(UNSENT))
-        self.assertEqual([row["command"] for row in self.snapshot()["asks"] if row["command"] in commands], [])
+        processes = [self.hooked(command, "20") for command in commands]
+        asks = self.asked(commands)
+        self.assertEqual([self.httpd.hub.asks.get(asks[command])["raw"] for command in commands], [True] * len(UNSENT))
+        for command in commands:
+            self.httpd.hub.asks.decide(asks[command], {"status": "allowed", "proof": proof})
+        self.assertEqual([self.behaviour(process)[0] for process in processes], [""] * len(UNSENT))
+
+    def test_a_stored_rule_grants_a_plain_ask_and_never_the_same_line_sent_raw(self):
+        self.signed_rule(self.pin(), self.draft("^make deploy$", "repo:/repo"))
+        with mock.patch.object(batches, "UNDO", 0.05):
+            raw = self.create_ask({**ASK, "raw": True})
+            plain = self.create_ask(ASK)
+            self.settle(lambda: self.ask_status(plain, "0") == "allowed")
+        self.assertEqual(self.ask_status(raw, "0"), "pending")
+        status, body = self.post("/api/rules/match", {**self.draft("^make deploy$", "repo:/repo"), "ask": raw})
+        self.assertEqual(status, 400, body)
 
     def test_a_background_call_is_signed_as_its_whole_input_which_no_rule_allows(self):
         call = {"command": "make deploy", "run_in_background": True}

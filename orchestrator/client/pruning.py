@@ -17,6 +17,67 @@ SENDER = "Operator"
 RECORDS = ("operator/", "hotfix/")
 DAYS = re.compile(r"[1-9][0-9]{0,2}")
 EPOCH = re.compile(r"[1-9][0-9]{9}")
+TOKEN_FREE_MERGE = "ancestor"
+LOCAL_DELETE = ["local-branch"]
+
+
+def names_default(ref: object, default: object) -> bool:
+    """Args:
+        ref: a ref as pkgmgr names it, bare such as main or behind one
+            remote such as origin/main, the remote-tracking ref it compares
+            against when the remote has a HEAD; `branch cleanup --local`
+            names it in full, refs/remotes/origin/main.
+        default: the repository's default branch as the tree file names it,
+            without the remote (pkgmgr tree.py strips it).
+
+    Returns:
+        True when ref is the default branch.
+    """
+    if not isinstance(ref, str) or not isinstance(default, str) or not default:
+        return False
+    remote, _, name = ref.removeprefix("refs/remotes/").partition("/")
+    return ref == default or (bool(remote) and name == default)
+
+
+def token_free(entry: dict, default: object) -> bool:
+    """Args:
+        entry: a pkgmgr tree or gc plan item with merged_by, merged_into and
+            remotes.
+        default: the repository's default branch as the tree file names it.
+
+    Returns:
+        True for a local branch merged by ancestry into the default branch
+        (names_default) that has no remote branch: deleting it needs no
+        GitHub token.
+    """
+    return entry.get("merged_by") == TOKEN_FREE_MERGE and names_default(entry.get("merged_into"), default) and not entry.get("remotes")
+
+
+def local_keeps(entry: dict) -> str:
+    """Args:
+        entry: one item of `pkgmgr branch cleanup --local --json`, the dry
+            run of what `--apply --local` does to this branch's local tip.
+
+    Returns:
+        Why that dry run keeps the branch, in pkgmgr's words where it gives
+        them: a state other than merged-clean, its skip reason (for a tip
+        that is no ancestor of the default branch "merged by patch, tip is
+        no ancestor of refs/remotes/origin/main"), a remote branch delete,
+        or a plan without exactly the local-branch delete; "" when it
+        deletes exactly the local branch, the only case the hub offers and
+        the host runs.
+    """
+    if entry.get("state") != "merged-clean":
+        return f"state is {entry.get('state')}, not merged-clean"
+    if entry.get("skip"):
+        return str(entry["skip"])
+    actions = [str(action) for action in entry.get("actions") or []]
+    remote = [action for action in actions if action.startswith("remote-branch")]
+    if remote:
+        return f"the plan also deletes {', '.join(remote)[:200]}; a signed delete is local only"
+    if actions != LOCAL_DELETE:
+        return f"the dry run plans {', '.join(actions)[:200] or 'no delete'}, not exactly the local branch"
+    return ""
 
 
 def whole(value: object) -> bool:
