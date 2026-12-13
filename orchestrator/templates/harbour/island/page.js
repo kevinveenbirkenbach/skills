@@ -133,9 +133,9 @@
         const spot = h("button", {type: "button", class: "island-spot", "data-entity": actor.id, "aria-label": actor.label, "data-tip": actor.label});
         spot.addEventListener("click", () => openAgent(actor.key, () => spot));
         islandView.spots.set(actor.id, layer.appendChild(spot));
-        const face = h("span", {class: "island-face", "data-entity": actor.id, "aria-hidden": "true"}, ringedFace(actor.key, false));
-        face.hidden = true;
-        islandView.faces.set(actor.id, layer.insertBefore(face, layer.firstChild));
+        const disc = h("span", {class: "island-face", "data-entity": actor.id, "aria-hidden": "true"}, face(actor.key, false));
+        disc.hidden = true;
+        islandView.faces.set(actor.id, layer.insertBefore(disc, layer.firstChild));
       }
     });
     [islandView.spots, islandView.faces].forEach((map) => [...map.keys()].filter((id) => !wanted.has(id)).forEach((id) => {
@@ -162,7 +162,7 @@
     }
     for (const spot of spots) {
       const node = islandView.spots.get(spot.id);
-      const face = islandView.faces.get(spot.id);
+      const disc = islandView.faces.get(spot.id);
       if (node) {
         const height = Math.max(24, spot.y - spot.top);
         node.hidden = !spot.shown;
@@ -170,12 +170,13 @@
         node.style.height = `${height.toFixed(1)}px`;
         node.style.transform = `translate(${(spot.x - height * 0.3).toFixed(1)}px, ${spot.top.toFixed(1)}px)`;
       }
-      if (face) {
-        face.hidden = !spot.face || !spot.shown;
+      if (disc) {
+        disc.hidden = !spot.face || !spot.shown;
         if (spot.face) {
-          face.style.width = `${spot.face.size.toFixed(1)}px`;
-          face.style.height = face.style.width;
-          face.style.transform = `translate(${(spot.face.x - spot.face.size / 2).toFixed(1)}px, ${(spot.face.y - spot.face.size / 2).toFixed(1)}px)`;
+          Object.assign(disc.dataset, {sprite: spot.face.sprite, px: spot.face.px.toFixed(2)});
+          disc.style.width = `${spot.face.size.toFixed(2)}px`;
+          disc.style.height = disc.style.width;
+          disc.style.transform = `translate(${(spot.face.x - spot.face.size / 2).toFixed(1)}px, ${(spot.face.y - spot.face.size / 2).toFixed(1)}px)`;
         }
       }
     }

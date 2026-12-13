@@ -69,6 +69,14 @@ out.names = [...allPoses, ...allFx].sort();
 out.url = F.url(table, "robot-stand-front");
 out.faces = {front: F.faceOf(table, "agent", "stand", "front"), side: F.faceOf(table, "agent", "walk-a", "side"), human: F.faceOf(table, "human", "sleep", "top"),
   none: F.faceOf({...table, discs: {}}, "agent", "stand", "front")};
+const spritePx = (id) => {
+  const cam = S.camera(id, 1);
+  const forward = cam.target.map((value, at) => value - cam.position[at]);
+  const length = Math.hypot(...forward);
+  const depth = [0, S.GRASS, 6.5].reduce((sum, value, at) => sum + (value - cam.position[at]) * forward[at] / length, 0);
+  return S.FIGURE_H * 300 / (depth * Math.tan((cam.fov * Math.PI) / 360));
+};
+out.scale = Object.fromEntries(["overview", "close"].map((id) => [id, {px: spritePx(id), size: F.faceSize(0.11, spritePx(id)), double: F.faceSize(0.11, 2 * spritePx(id))}]));
 out.bob = {calm: F.bob(500, 3, false, true), values: [0, 200, 400, 700, 1000, 1300].map((now) => F.bob(now, 3, false, false)), walking: F.bob(350, 3, true, false)};
 
 const radio = (source, ts) => ({source, ts, class: "post"});
@@ -106,6 +114,18 @@ def probed() -> dict:
 
 def table() -> dict:
     return json.loads(POSES.read_text(encoding="utf-8"))
+
+
+TOLERANCE = 0.15
+CLAMP_PX = 24
+
+
+def within(size: float, disc: float) -> bool:
+    """Returns:
+        Whether a face of size pixels is within TOLERANCE of the disc's
+        diameter on screen.
+    """
+    return abs(size - disc) <= TOLERANCE * disc
 
 
 def disc_of(name: str) -> list[float]:
@@ -204,6 +224,18 @@ class TestIslandFigures(unittest.TestCase):
         self.assertEqual(faces["front"], disc_of("robot-stand-front"))
         self.assertEqual(faces["side"], disc_of("robot-walk-a-side"))
         self.assertEqual(faces["human"], disc_of("human-sleep-top"))
+
+    def test_the_face_is_exactly_as_big_as_the_disc_and_scales_with_the_figure_at_every_distance(self):
+        for camera, scale in self.data["scale"].items():
+            with self.subTest(camera=camera):
+                self.assertAlmostEqual(scale["size"], 2 * 0.11 * scale["px"])
+                self.assertAlmostEqual(scale["double"], 2 * scale["size"])
+                self.assertTrue(within(scale["size"], 2 * 0.11 * scale["px"]))
+        self.assertLess(self.data["scale"]["overview"]["size"], self.data["scale"]["close"]["size"])
+
+    def test_negative_control_a_clamp_at_a_minimum_pixel_size_fails_at_the_overview_distance(self):
+        overview = self.data["scale"]["overview"]
+        self.assertFalse(within(max(CLAMP_PX, overview["size"]), 2 * 0.11 * overview["px"]))
 
     def test_negative_control_a_picture_without_a_measured_disc_gets_no_face(self):
         self.assertIsNone(self.data["faces"]["none"])

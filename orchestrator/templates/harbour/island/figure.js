@@ -113,6 +113,13 @@ const HarbourFigure = (() => {
   }
 
   /**
+   * @param {number} radius the disc radius of faceOf(), a fraction of the picture's height.
+   * @param {number} spritePx the figure's height on screen in pixels.
+   * @returns {number} the face's diameter on screen, exactly the disc's.
+   */
+  const faceSize = (radius, spritePx) => 2 * radius * spritePx;
+
+  /**
    * @param {number} nowMs the frame time.
    * @param {number} seed the figure's seedOf().
    * @param {boolean} walking a walker bobs higher and twice as fast.
@@ -159,7 +166,7 @@ const HarbourFigure = (() => {
     return [...workers, ...apprentices, ...operator, ...people, ...guests];
   }
 
-  return {WALK_MS, TALK_S, CAMERA_VIEWS, seedOf, poseOf, fxOf, viewOf, spriteOf, url, faceOf, bob, talkers, actorsOf};
+  return {WALK_MS, TALK_S, CAMERA_VIEWS, seedOf, poseOf, fxOf, viewOf, spriteOf, url, faceOf, faceSize, bob, talkers, actorsOf};
 })();
 if (typeof module === "object" && module.exports) {
   module.exports = HarbourFigure;

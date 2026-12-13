@@ -41,6 +41,9 @@ ISLAND = """(async () => {@HELPERS@
     const [x, y] = [disc.left + disc.width / 2, disc.top + disc.height / 2];
     return x < body.left || x > body.right || y < body.top || y > body.top + body.height / 2;
   }).map((face) => face.dataset.entity);
+  const sized = () => [...document.querySelectorAll("#main .island-face:not([hidden])")].map((node) => ({entity: node.dataset.entity, sprite: node.dataset.sprite,
+    want: 2 * HARBOUR_POSES.discs[node.dataset.sprite].r * Number(node.dataset.px), got: node.querySelector(".avatar").getBoundingClientRect().width}));
+  const overview = sized();
   const statuses = performance.getEntriesByType("resource").filter((entry) => entry.name.includes("/harbour/poses/")).map((entry) => entry.responseStatus);
   await sleep(600);
   const box = (node) => {
@@ -65,11 +68,15 @@ ISLAND = """(async () => {@HELPERS@
   const pictures = performance.getEntriesByType("resource").map((entry) => entry.name).filter((name) => name.includes("/harbour/poses/"));
   const ann = spot("agent:e2e-ann").getBoundingClientRect();
   const spots = [...document.querySelectorAll("#main .island-spot")].map((node) => node.dataset.entity).sort();
-  for (const key of ["-", "1"]) {
+  const press = async (key) => {
     stage().dispatchEvent(new KeyboardEvent("keydown", {key, bubbles: true, cancelable: true}));
-  }
-  await sleep(1200);
-  return {layout, bar, keyed, clicked, zoom, zoomed, pictures: pictures.length, foreign: pictures.filter((name) => new URL(name).origin !== location.origin), ann: {w: ann.width, h: ann.height}, spots, drawn, faced, statuses, misplaced};
+    await sleep(1500);
+  };
+  await press("-");
+  await press("2");
+  const close = sized();
+  await press("1");
+  return {layout, bar, keyed, clicked, zoom, zoomed, pictures: pictures.length, foreign: pictures.filter((name) => new URL(name).origin !== location.origin), ann: {w: ann.width, h: ann.height}, spots, drawn, faced, statuses, misplaced, overview, close};
 })()"""
 HOME = """(async () => {@HELPERS@
   location.hash = "#harbour/island";
@@ -113,6 +120,12 @@ class TestHarbourIsland(base.OrchestratorE2ECase):
         self.assertGreaterEqual(found["drawn"], 3, found)
         self.assertTrue(found["faced"], found)
         self.assertEqual(found["misplaced"], [], found)
+        for camera in ("overview", "close"):
+            with self.subTest(camera=camera):
+                faces = found[camera]
+                self.assertTrue(faces, found)
+                self.assertEqual([one for one in faces if abs(one["got"] - one["want"]) > 0.15 * one["want"]], [], faces)
+        self.assertLess(max(one["got"] for one in found["overview"]), min(one["got"] for one in found["close"]), found)
         self.assertEqual(found["foreign"], [], found)
         self.assertGreater(found["ann"]["w"], 0, found)
         self.assertGreater(found["ann"]["h"], 0, found)

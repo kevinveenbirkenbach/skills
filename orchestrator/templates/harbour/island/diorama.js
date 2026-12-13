@@ -355,14 +355,14 @@ const HarbourDiorama = (() => {
         held.group.position.copy(ground);
         const face = HarbourFigure.faceOf(table, actor.figure, pose, view);
         const width = Math.abs(held.body.scale.x);
+        const [foot, head] = [toScreen(anchor), toScreen(on(0, height))];
+        const spritePx = Math.hypot(head.x - foot.x, head.y - foot.y);
         let disc = null;
         if (face && held.body.visible) {
-          const across = (mirror ? -1 : 1) * (face[0] - 0.5) * width;
-          const centre = toScreen(on(across, (1 - face[1]) * height));
-          const rim = toScreen(on(across, (1 - face[1] + face[2]) * height));
-          disc = {x: centre.x, y: centre.y, size: 2 * Math.hypot(centre.x - rim.x, centre.y - rim.y)};
+          const centre = toScreen(on((mirror ? -1 : 1) * (face[0] - 0.5) * width, (1 - face[1]) * height));
+          disc = {x: centre.x, y: centre.y, size: HarbourFigure.faceSize(face[2], spritePx), sprite: name, px: spritePx};
         }
-        spots.push({id: actor.id, x: here.x, y: here.y, top: toScreen(on(0, height)).y, face: disc, shown: here.ahead, drawn: held.body.visible});
+        spots.push({id: actor.id, x: here.x, y: here.y, top: head.y, face: disc, shown: here.ahead, drawn: held.body.visible});
       }
       renderer.render(scene, eye);
       return spots;
