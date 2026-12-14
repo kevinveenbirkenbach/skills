@@ -131,6 +131,7 @@ class TestHandover(HubCase):
         with mock.patch.object(batches, "UNDO", 0.05):
             self.assertEqual(self.approve(entry, self.signed(entry, signer))[0], 202)
             self.settle(lambda: any(job["task"] == "operator/commit-x" for job in self.runner_jobs()))
+            self.settle(lambda: "operator:operator/commit-x" in self.match_cards())
         self.assertEqual(self.status(review_id), "approved")
         tasks = read_register(self.council / REGISTER)
         rows = {row["task"]: row for row in operator_rows(tasks)}
@@ -154,6 +155,7 @@ class TestHandover(HubCase):
         with mock.patch.object(batches, "UNDO", 0.05):
             self.assertEqual(self.approve(entry, self.signed(entry, signer))[0], 202)
             self.settle(lambda: any(job["task"] == "operator/commit-x" for job in self.runner_jobs()))
+            self.settle(lambda: "operator:operator/commit-x" in self.match_cards())
         card_id = "operator:operator/commit-x"
         self.assertEqual((self.match_card(card_id)["blocked_kind"], self.match_card(card_id)["blocked"].startswith("Approval expired")), (handover.HANDED, False))
         proof = self.httpd.hub.reviews.get(review_id)["proof"]
