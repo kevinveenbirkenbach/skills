@@ -2,7 +2,10 @@
 """
 Args:
     gate <owner/repo> <number> [--side <login> ...] [--json]: one GraphQL
-        query; exit 0 when every required check on the head commit is green,
+        query; exit 0 when every check on the head commit is green (a
+        skipped one passes only outside the required set), every context the
+        base branch requires (refUpdateRule) has reported on the head commit,
+        mergeStateStatus is CLEAN or HAS_HOOKS,
         every review thread is resolved, and every top-level comment and
         review body by someone outside the PR's side has a later comment or
         review from that side that links it (its URL or #anchor) or quotes
@@ -28,6 +31,8 @@ import sys
 from pathlib import Path
 
 GREEN = ("SUCCESS", "NEUTRAL")
+QUIET = ("SKIPPED",)
+MERGEABLE = ("CLEAN", "HAS_HOOKS")
 AGENT_NOTE = "🤖 Agent"
 FIRST_LINE = 120
 SEPARATORS = ("&&", "||", ";", "|")
@@ -37,6 +42,8 @@ QUERY = """query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
       author { login }
+      mergeStateStatus
+      baseRef { refUpdateRule { requiredStatusCheckContexts } }
       commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes {
         __typename
         ... on CheckRun { name status conclusion detailsUrl isRequired(pullRequestNumber: $number) }
@@ -75,25 +82,49 @@ def fetch(repo: str, number: int) -> dict:
     return pull
 
 
-def required(pull: dict) -> list[tuple[str, str, str]]:
+def contexts(pull: dict) -> list[tuple[str, str, str, bool]]:
     """Returns:
-        (name, state, link) of every required check on the head commit.
+        (name, state, link, required) of every check and status on the head commit.
     """
     commits = pull["commits"]["nodes"]
     rollup = commits[0]["commit"]["statusCheckRollup"] if commits else None
     found = []
     for node in (rollup or {}).get("contexts", {}).get("nodes", []):
-        if not node.get("isRequired"):
-            continue
         if node["__typename"] == "CheckRun":
-            found.append((node["name"], node.get("conclusion") or node.get("status") or "PENDING", node.get("detailsUrl") or "-"))
+            found.append((node["name"], node.get("conclusion") or node.get("status") or "PENDING", node.get("detailsUrl") or "-", bool(node.get("isRequired"))))
         else:
-            found.append((node["context"], node.get("state") or "PENDING", node.get("targetUrl") or "-"))
+            found.append((node["context"], node.get("state") or "PENDING", node.get("targetUrl") or "-", bool(node.get("isRequired"))))
     return found
 
 
+def protected(pull: dict) -> list[str]:
+    """Returns:
+        the status check contexts the base branch's protection requires, as
+        a non-admin sees them.
+    """
+    rule = (pull.get("baseRef") or {}).get("refUpdateRule") or {}
+    return [name for name in rule.get("requiredStatusCheckContexts") or [] if name]
+
+
+def required(pull: dict) -> list[tuple[str, str, str]]:
+    """Returns:
+        (name, state, link) of every check on the head commit that is marked
+        required or that the base branch's protection names.
+    """
+    names = set(protected(pull))
+    return [(name, state, link) for name, state, link, marked in contexts(pull) if marked or name in names]
+
+
+def failing(pull: dict) -> list[str]:
+    needed = {name for name, _, _ in required(pull)}
+    return [f"check {name} {state.lower()} {link}" for name, state, link, _ in contexts(pull) if state not in GREEN and (name in needed or state not in QUIET)]
+
+
 def checks(pull: dict) -> list[str]:
-    return [f"check {name} {state.lower()} {link}" for name, state, link in required(pull) if state not in GREEN]
+    reported = {name for name, _, _, _ in contexts(pull)}
+    missing = [f"check {name} missing -" for name in dict.fromkeys(protected(pull)) if name not in reported]
+    state = pull["mergeStateStatus"]
+    return [*failing(pull), *missing, *([f"merge {state.lower()} -"] if state not in MERGEABLE else [])]
 
 
 def threads(pull: dict) -> list[str]:
