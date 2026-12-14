@@ -213,7 +213,7 @@ class TestHubComposer(HubCase):
         self.claim("s1", "Skills session")
         signer = self.pin()
         voice = self.note(self.clip(b"\x01\x00"))
-        words = [f"word{index}" for index in range(180)]
+        words = [f"word{index}" for index in range(self.httpd.hub.radio_untrusted().LIMIT // 4)]
         for extra in ({"voice": ""}, {"voice": voice}):
             with self.subTest(voice=bool(extra["voice"])):
                 payload = {"to": "Skills", "text": " ".join(words), "upload": "", "class": "call", **extra}

@@ -355,7 +355,8 @@ class TestHubCleanup(HubCase):
     @unittest.skipUnless(INSTALLED_PKGMGR, "no pkgmgr installed")
     def test_every_volume_text_states_the_compose_down_argv_of_the_installed_pkgmgr(self):
         found = subprocess.run([str(Path(INSTALLED_PKGMGR).parent / "python"), "-I", "-c", "import pkgmgr.actions.branch.gc as gc; print(gc.__file__)"], capture_output=True, text=True, timeout=60, check=True)
-        calls = [node for node in ast.walk(ast.parse(Path(found.stdout.strip()).read_text(encoding="utf-8"))) if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "_docker" and node.args and isinstance(node.args[0], ast.List)]
+        sources = sorted(Path(found.stdout.strip()).parent.rglob("*.py"))
+        calls = [node for source in sources for node in ast.walk(ast.parse(source.read_text(encoding="utf-8"))) if isinstance(node, ast.Call) and "_docker" in (getattr(node.func, "id", None), getattr(node.func, "attr", None)) and node.args and isinstance(node.args[0], ast.List)]
         downs = [["docker", *(part.value if isinstance(part, ast.Constant) else "{project}" for part in call.args[0].elts)] for call in calls if any(isinstance(part, ast.Constant) and part.value == "down" for part in call.args[0].elts)]
         self.assertEqual(len(downs), 1, downs)
         command = " ".join(downs[0]).format(project="demo-feature-done")
