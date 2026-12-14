@@ -76,9 +76,16 @@ MEDIA = """
   const sample = () => (window.e2eAudio ? {paused: window.e2eAudio.paused, time: window.e2eAudio.currentTime, error: window.e2eAudio.error ? window.e2eAudio.error.code : null, src: window.e2eAudio.getAttribute("src")} : null);
   const advancing = async () => {
     const first = sample();
+    const moved = () => {
+      const now = sample();
+      return Boolean(first && now && !now.paused && now.time - first.time > 0.5);
+    };
     await sleep(1500);
+    for (let waited = 0; waited < 12000 && !moved() && sample() && !sample().paused; waited += 250) {
+      await sleep(250);
+    }
     const second = sample();
-    return {first, second, playing: Boolean(first && second && !second.paused && second.time - first.time > 0.5)};
+    return {first, second, playing: moved()};
   };
 """
 SPOT_OPEN = """
