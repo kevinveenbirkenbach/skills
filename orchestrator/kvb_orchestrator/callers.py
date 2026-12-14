@@ -131,7 +131,14 @@ class CallerDesk:
             self.retired.popitem(last=False)
 
     def drop_old(self, now: float) -> None:
-        for key in [key for key, record in self.keys.items() if now - record["issued"] >= CALLER_SECONDS]:
+        """Args:
+            now: the current epoch.
+
+        Returns:
+            Nothing; retires every key CALLER_SECONDS after the operator bound
+            it, and every key never bound CALLER_SECONDS after it was issued.
+        """
+        for key in [key for key, record in self.keys.items() if now - (record["issued"] if record["since"] is None else record["since"]) >= CALLER_SECONDS]:
             self.retire(key)
 
     def holder(self, name: str, but: str) -> str:

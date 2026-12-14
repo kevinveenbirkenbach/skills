@@ -94,7 +94,10 @@ name, and the audit shows who really did each call.
 10. **One secret per session, at most 24 h** (operator pick 2026-12-09,
     card 6c1ce779fbc79623 "Per session, max 24 h"): one secret per
     session, in memory on both sides, ending with the session or the hub,
-    at most 24 h; then the session binds again. Rejected: a new secret
+    at most 24 h; then the session binds again. The 24 h count from the
+    operator's binding signature; a secret never bound ends 24 h after it
+    was issued (operator 2026-12-14: "Das Session Binding immer für 24
+    Stunden"). Rejected: a new secret
     every hour with an overlap (a binding card every hour); no end while
     the session lives (a stolen secret stays good as long as the session).
 11. **Handshake only without a signature** (operator pick 2026-12-09, card

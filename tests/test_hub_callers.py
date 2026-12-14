@@ -153,12 +153,12 @@ class TestBinding(CallerCase):
 
 
 class TestLifetime(CallerCase):
-    def test_a_key_older_than_a_day_is_refused_and_the_proxy_asks_again_with_a_new_key(self):
+    def test_a_binding_older_than_a_day_is_refused_and_the_proxy_asks_again_with_a_new_key(self):
         signer = self.pin()
         main = self.asking("Main 2.0")
         self.assertEqual(self.bind(self.pending(), signer)[0], 200)
         old = main.public()
-        self.httpd.hub.caller_desk.keys[old]["issued"] = time.time() - callers.CALLER_SECONDS - 1
+        self.httpd.hub.caller_desk.keys[old]["since"] = time.time() - callers.CALLER_SECONDS - 1
         refused = self.tool_via(main, "review_list", {})
         self.assertEqual((refused["error"]["code"], refused["error"]["message"]), (callers.UNKNOWN_KEY, callers.NOT_ISSUED))
         self.assertNotEqual(main.public(), old)
@@ -167,6 +167,17 @@ class TestLifetime(CallerCase):
         self.assertEqual(self.httpd.hub.caller_desk.issue(old, time.time()), callers.RETIRED)
         self.assertEqual(self.bind(self.pending(), signer)[0], 200)
         self.assertIn("result", self.tool_via(main, "review_list", {}))
+
+    def test_a_binding_lasts_a_day_from_the_signature_whenever_the_key_was_issued(self):
+        signer = self.pin()
+        main = self.asking("Main 2.0")
+        self.httpd.hub.caller_desk.keys[main.public()]["issued"] = time.time() - callers.CALLER_SECONDS + 60
+        self.assertEqual(self.bind(self.pending(), signer)[0], 200)
+        self.httpd.hub.caller_desk.keys[main.public()]["issued"] = time.time() - callers.CALLER_SECONDS - 1
+        self.assertIn("result", self.tool_via(main, "review_list", {}))
+        stage = self.asking("Stage 2.0")
+        self.httpd.hub.caller_desk.keys[stage.public()]["issued"] = time.time() - callers.CALLER_SECONDS - 1
+        self.assertEqual(self.pending(), [])
 
     def test_after_a_hub_restart_every_old_key_is_refused_and_one_card_binds_all_again(self):
         signer = self.pin()
