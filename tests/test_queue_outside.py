@@ -107,7 +107,7 @@ class TestWindowRows(unittest.TestCase):
 
         with everywhere(self.queue, "POLL_SECONDS", 0.1), everywhere(self.queue, "measure", side_effect=measured), \
                 contextlib.redirect_stderr(io.StringIO()):
-            code, _ = self.queue.supervise({}, child, [], ("test-7", [0], self.root))
+            code, _ = self.queue.supervise({}, child, [], ("test-7", [0], self.root, None))
         rows = [json.loads(text) for text in (self.root / self.cores.HISTORY).read_text().splitlines()]
         self.assertEqual(code, 0)
         self.assertGreater(max(row["job_window"] or 0 for row in rows[:-1]), 0)

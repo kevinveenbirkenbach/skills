@@ -35,6 +35,7 @@ from kvbq_decision import keep_target
 from kvbq_load import tree_memory, tree_ticks
 from kvbq_settings import band
 from kvbq_store import log_path, store, update
+from kvbq_widen import widen
 
 
 def pause(wake: int) -> None:
@@ -68,7 +69,7 @@ def settles(peaks: list[int], away: bool) -> bool:
 
 
 def supervise(cfg: dict, child: subprocess.Popen, samples: list[dict[str, float]],
-              job: tuple[str, list[int], Path], cap: memcap.Cap | None = None) -> tuple[int, dict | None]:
+              job: tuple[str, list[int], Path, list[int] | None], cap: memcap.Cap | None = None) -> tuple[int, dict | None]:
     """
     Args:
       cfg: the config.
@@ -78,7 +79,10 @@ def supervise(cfg: dict, child: subprocess.Popen, samples: list[dict[str, float]
         (tree_memory()) for tree_usage().
       job: (its entry id, the cores it is pinned to, the root whose
         load-history.jsonl gets one cores.line() per measurement, the
-        tree's CPU over the measurement's load window among it).
+        tree's CPU over the measurement's load window among it, the online
+        cores before the holder pinned itself, with which every measurement
+        widens the tree's pin toward the max of its core span (widen()),
+        None for a fixed pin).
       cap: the hold's memcap.Cap, None for no cap.
 
     Returns:
@@ -88,7 +92,7 @@ def supervise(cfg: dict, child: subprocess.Popen, samples: list[dict[str, float]
       None) once the tree's resident bytes passed the cap and capped()
       ended it, cap.hit naming the peak.
     """
-    entry_id, pinned, root = job
+    entry_id, pinned, root, host = job
     clock = standstill.Clock(child.pid)
     code = None
     ticks, at = tree_ticks(child.pid), time.monotonic()
@@ -111,7 +115,8 @@ def supervise(cfg: dict, child: subprocess.Popen, samples: list[dict[str, float]
             if not settled and settles(peaks, away):
                 settled = True
                 update(entry_id, **{SETTLED: True})
-        spent = cores.tree_seconds(max(0, now_ticks - ticks)) / max(now - at, 1e-3) / len(cores.online()) * 100
+            pinned = widen(cfg, entry_id, child.pid, host, pinned)
+        spent = cores.tree_seconds(max(0, now_ticks - ticks)) / max(now - at, 1e-3) / max(1, len(pinned)) * 100
         cores.append(root, cores.line(entry_id, pinned, samples[-1]["cpu"], samples[-1]["mem"], *((spent, window) if code is None else (None, None))))
         ticks, at = now_ticks, now
         if code is None and clock.hung() and child.poll() is None:

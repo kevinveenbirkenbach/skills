@@ -121,10 +121,10 @@ class TestEvaluationCrash(Polls, unittest.TestCase):
         self.assertEqual([(e["id"], e["status"], e["reason"]) for e in self.entries()], [("deploy-1", "waiting", exited), ("deploy-2", "waiting", exited)])
         self.assertEqual(self.posts(), [True, False])
 
-    def broken(self, cfg: dict, entries: list[dict], entry: dict, booked: dict | None, load: float) -> list[int]:
+    def broken(self, cfg: dict, entries: list[dict], entry: dict, ahead: list[str], budget: tuple) -> tuple[list[int], str | None, int]:
         if entry["id"] == "deploy-1":
             raise TypeError("grant")
-        return self.cores(cfg, entries, entry, booked, load)
+        return self.cores(cfg, entries, entry, ahead, budget)
 
     def test_a_grant_step_that_raises_fails_that_hold_and_no_other_pass_counts_it_granted(self):
         with fixtures.everywhere(self.queue, "granted_cores", side_effect=self.broken):

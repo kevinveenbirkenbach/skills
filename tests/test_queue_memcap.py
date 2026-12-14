@@ -68,7 +68,7 @@ class TestSupervisedCap(unittest.TestCase):
               mock.patch.object(self.queue.cores, "append"),
               everywhere(self.queue, "update", side_effect=lambda entry_id, **fields: marks.append((entry_id, fields))),
               contextlib.redirect_stderr(io.StringIO()) as err):
-            result = self.queue.supervise({}, child, [], ("j1", [], Path("/nonexistent")), cap)
+            result = self.queue.supervise({}, child, [], ("j1", [], Path("/nonexistent"), None), cap)
         return result, child, marks, err.getvalue()
 
     def test_a_tree_past_max_gb_is_ended_with_137_and_its_reason_in_the_entry(self):

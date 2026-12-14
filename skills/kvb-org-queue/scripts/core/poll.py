@@ -49,29 +49,9 @@ from kvbq_learning import learned
 from kvbq_load import Live, admitted_ram, footprint, held_back, live_load, swap_held
 from kvbq_overrides import kept_overrides, steered
 from kvbq_reasons import rejoin
-from kvbq_settings import band, fresh, sizing
+from kvbq_settings import band, fresh
 from kvbq_store import drop_log, living, store
-
-
-def granted_cores(cfg: dict, entries: list[dict], entry: dict, booked: dict | None, load: float) -> list[int]:
-    """Args:
-        cfg: the config of the granting poll.
-        entries: every queue entry.
-        entry: the entry being granted.
-        booked: footprint() of it.
-        load: the host CPU load of the poll in percent, the pinned jobs'
-            cores counted whole (cores.committed()).
-
-    Returns:
-        cores.allot() of its need, at most cores.sized() of the band's
-        headroom under sizing(), so a grant without the band check, a job
-        alone included, gets no more than the band has free.
-    """
-    online = cores.online()
-    ceiling, floor = sizing(cfg)
-    room = cores.sized(len(online), load, band(cfg)["high"]["cpu"], ceiling, floor)
-    wanted = min(cores.need(entry, booked, len(online)), room)
-    return cores.allot(entries, entry["id"], wanted, online, cores.capped(len(online), ceiling, floor))
+from kvbq_widen import budget_of, claimed, retarget_tree
 
 
 @dataclass
@@ -89,6 +69,8 @@ class Outcome:
         failure: the error the pass raised, else None.
         position: the entry's place in the grant order, None after a failure.
         reason: why it waits.
+        shrunk: reclaim()'s (pid, cores until now, cores kept) of the
+            running jobs the pass shrank, retargeted once it is stored.
     """
 
     session: str
@@ -103,6 +85,7 @@ class Outcome:
     failure: BaseException | None = None
     position: int | None = None
     reason: str | None = None
+    shrunk: list[tuple[int, list[int], list[int]]] = field(default_factory=list)
 
 
 def wait(cfg: dict, entry_id: str, caught: list[int], wake: int) -> tuple[int | None, int, bool, dict | None, list[int]]:
@@ -207,6 +190,8 @@ def polled(cfg: dict, entry_id: str, seen: set[str]) -> tuple | Outcome:
             data.clear()
             data.update(view)
             keep_target(state)
+    for pid, before, kept in outcome.shrunk:
+        retarget_tree(pid, before, kept)
     return outcome
 
 
@@ -254,8 +239,12 @@ def passed(cfg: dict, view: dict, entry_id: str, sample: dict, outcome: Outcome,
     own["trace"] = steps[entry_id]
     if verdicts[entry_id] is None:
         granting.append(True)
+        ahead = list(verdicts)[:list(verdicts).index(entry_id)]
+        given, verdicts[entry_id], outcome.shrunk = claimed(cfg, view["entries"], own, ahead, budget_of(cfg, kinds))
+        if verdicts[entry_id] is not None:
+            granting.clear()
+    if verdicts[entry_id] is None:
         booked = footprint(own, signatures, kinds)
-        given = granted_cores(cfg, view["entries"], own, booked, load["cpu"])
         outcome.granted = mark_granted(view, own, labelled(verdicts, [])[entry_id], live, (booked, given))
         return state
     if halt is None:
@@ -292,7 +281,7 @@ def failed(data: dict, entry: dict, error: BaseException, outcome: Outcome, when
     """
     seen, now, granting = when
     reason = failsafe.reason(error)
-    outcome.failure, outcome.gone, outcome.granted, outcome.clean, outcome.head = error, [], None, False, None
+    outcome.failure, outcome.gone, outcome.granted, outcome.clean, outcome.head, outcome.shrunk = error, [], None, False, None, []
     outcome.sends, outcome.logs = failsafe.posted(data, error, PREFIX, SKILLS, now), failsafe.logged(error, seen, SKILLS)
     outcome.reason, outcome.position = reason, None
     with contextlib.suppress(Exception):

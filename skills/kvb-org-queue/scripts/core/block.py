@@ -24,6 +24,7 @@ from kvbq_common import (
     TITLES,
     TITLES_LOCK,
     cores,
+    corespan,
     lightgate,
     nofollow,
     priorities,
@@ -33,7 +34,14 @@ from kvbq_common import (
     watch,
 )
 from kvbq_learning import learned
-from kvbq_load import admitted_ram, footprint, load_reason, ram_share, ramping_ram
+from kvbq_load import (
+    admitted_ram,
+    footprint,
+    load_reason,
+    ram_share,
+    ramping_cpu,
+    ramping_ram,
+)
 from kvbq_settings import band, cap_problem
 from kvbq_signatures import aliases, workdir
 from kvbq_store import living, store
@@ -191,7 +199,8 @@ def admit(cfg: dict, kind: str, argv: list[str], *sample: tuple[float, float, di
 
     Returns:
         cap_problem() of cfg first; else cores.budget_reason() while a
-        pinned job runs; else load_reason() over the job's RAM share plus
+        pinned job runs, its cores.committed() plus the young jobs'
+        ramping_cpu(), as a queue grant books them; else load_reason() over the job's RAM share plus
         the live admit records (admitted_ram()) and the ramp; under the
         store lock, a grant records the share for policy.admit_seconds and
         expired records leave.
@@ -208,7 +217,8 @@ def admit(cfg: dict, kind: str, argv: list[str], *sample: tuple[float, float, di
     with store() as data:
         active = [e for e in data["entries"] if e["status"] == "active" and living(e)]
         ramp = 0.0 if calm else ramping_ram(active, now, signatures, kinds, mem, policy["ramp_seconds"])
-        reason = cores.budget_reason(cores.committed(active, busy), need, band(cfg)["high"]["cpu"]) \
+        taken = cores.committed(active, busy) + ramping_cpu(active, now, signatures, kinds, cpu, policy["ramp_seconds"])
+        reason = cores.budget_reason(taken, need, band(cfg)["high"]["cpu"]) \
             or load_reason(cfg["load_limits"], cpu, mem, share + admitted_ram(data, now) + ramp)
         granted = [{"ram": share, "expires": now + policy["admit_seconds"]}] if reason is None else []
         data[ADMITS] = [record for record in data.get(ADMITS, []) if record["expires"] > now] + granted
@@ -358,6 +368,8 @@ def cli() -> argparse.ArgumentParser:
     pinning.add_argument("--slots", type=int)
     for field in ("ram", "cpu", "disk"):
         pinning.add_argument(f"--{field}", type=float)
+    for field in corespan.FIELDS:
+        pinning.add_argument(f"--{field.replace('_', '-')}", type=int)
     pinning.add_argument("--hours", type=float)
     pinning.add_argument("--permanent", action="store_true")
     resetting = values.add_parser("reset")

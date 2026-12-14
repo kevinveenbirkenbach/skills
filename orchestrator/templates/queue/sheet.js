@@ -94,6 +94,8 @@
     const eta = h("span", {class: "queue-eta", ...(shown.tip ? {title: shown.tip} : {}), ...(shown.approx ? {"data-approx": ""} : {})}, shown.end === null ? "–" : `${shown.approx ? "≈ " : ""}${queueTime(shown.end)}`);
     const times = [["queued", "Queued at", queueTime(shown.queued)], ["since", "Running since", queueTime(shown.since)], ["eta", "ETA", eta]];
     return [...QueueTab.FIELDS.map(resource),
+      h("div", {class: "queue-tune", "data-tune": "cores"}, h("span", {class: "muted", "data-cores": ""}, QueueTab.coresText(job)),
+        ...QueueTab.CORE_FIELDS.flatMap(([field]) => queueSliders(job, field))),
       h("dl", {class: "queue-card-facts queue-sheet-times"}, times.map(([key, term, value]) => [h("dt", {}, term), h("dd", {"data-time": key}, value)])),
       h("div", {class: "queue-tune"}, queueTimeBar(job, now), active ? queueRing(job, now) : null), queueCardFoot(job)];
   }
@@ -189,7 +191,7 @@
       }}}, icon("bi-arrow-counterclockwise")) : null;
     const mark = spec.max ? Math.min(100, (spec.effective / spec.max) * 100) : 0;
     return h("span", {class: `queue-slider${staged ? " staged" : ""}`, "data-slider": spec.field},
-      h("span", {class: "queue-slider-track"}, h("input", {type: "range", min: 0, max: spec.max, step: spec.field === "slots" ? 1 : 0.5, value: shown, "aria-label": `${spec.label} of ${job.id}`,
+      h("span", {class: "queue-slider-track"}, h("input", {type: "range", min: spec.min, max: spec.max, step: spec.step, value: shown, "aria-label": `${spec.label} of ${job.id}`,
         on: {change: (event) => stage(Number(event.target.value))}}), h("span", {class: "queue-slider-mark", "--mark": `${mark}%`, "aria-hidden": "true"})),
       h("span", {class: "queue-slider-value"}, `${shown}${spec.unit ? ` ${spec.unit}` : ""}`), valueSymbol(spec.override),
       h("select", {class: "queue-scope", "aria-label": `Scope of ${spec.label}`, "data-tip": "Who the override applies to", on: {change: (event) => pick(event.target.value)}},

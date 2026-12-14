@@ -66,9 +66,10 @@ OVERRIDE_SCOPE = re.compile(r"[a-z0-9][a-z0-9_-]{0,63}(?:/[a-z0-9][a-z0-9_-]{0,3
 OVERRIDE_ID = re.compile(r"o[0-9]{1,12}")
 OVERRIDE_REPO = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,99}")
 OVERRIDE_SLOTS = re.compile(r"0|[1-9][0-9]{0,3}")
+OVERRIDE_CORES = re.compile(r"[1-9][0-9]{0,3}")
 OVERRIDE_OPTIONS = {"--repo": OVERRIDE_REPO, "--job": QUEUE_ID, "--slots": OVERRIDE_SLOTS, "--ram": QUEUE_VALUE, "--cpu": QUEUE_VALUE,
-                    "--disk": QUEUE_VALUE, "--hours": QUEUE_VALUE}
-OVERRIDE_VALUE_OPTIONS = ("--slots", "--ram", "--cpu", "--disk")
+                    "--disk": QUEUE_VALUE, "--cores-min": OVERRIDE_CORES, "--cores-max": OVERRIDE_CORES, "--hours": QUEUE_VALUE}
+OVERRIDE_VALUE_OPTIONS = ("--slots", "--ram", "--cpu", "--disk", "--cores-min", "--cores-max")
 PERMANENT = "--permanent"
 MODE = "--mode"
 START_MODES = ("absolute", "flexible")

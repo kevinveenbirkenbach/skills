@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -47,30 +48,24 @@ class TestAllot(unittest.TestCase):
 
     def test_a_grant_takes_the_lowest_budget_cores_no_active_job_holds(self):
         entries = [active("a", [0, 1, 2]), active("b", [3]), {"id": "me", "status": "waiting"}]
-        self.assertEqual(self.cores.allot(entries, "me", 4, ONLINE, BUDGET), [4, 5, 6, 7])
+        self.assertEqual(self.cores.allot(entries, "me", self.cores.Ask(1, 4, False, 0), ONLINE, BUDGET), [4, 5, 6, 7])
 
     def test_the_budget_ends_at_85_percent_of_the_cores_so_the_last_cores_stay_free(self):
         entries = [active("gate", list(range(15)))]
-        self.assertEqual(self.cores.allot(entries, "me", 8, ONLINE, BUDGET), [15, 16])
+        self.assertEqual(self.cores.allot(entries, "me", self.cores.Ask(1, 8, False, 0), ONLINE, BUDGET), [15, 16])
 
-    def test_with_every_budget_core_held_the_job_still_runs_pinned_to_its_size(self):
+    def test_with_every_budget_core_held_a_job_waits_and_a_light_one_shares_its_min(self):
         entries = [active("gate", list(range(17)))]
-        self.assertEqual(self.cores.allot(entries, "me", 2, ONLINE, BUDGET), [0, 1])
+        asks = (self.cores.Ask(2, 4, False, 0), self.cores.Ask(2, 4, True, 0))
+        self.assertEqual([self.cores.allot(entries, "me", ask, ONLINE, BUDGET) for ask in asks], [[], [0, 1]])
 
     def test_negative_control_a_waiting_entry_holds_no_core(self):
         entries = [{"id": "w", "status": "waiting", "cores": [0, 1]}]
-        self.assertEqual(self.cores.allot(entries, "me", 2, ONLINE, BUDGET), [0, 1])
+        self.assertEqual(self.cores.allot(entries, "me", self.cores.Ask(2, 2, False, 0), ONLINE, BUDGET), [0, 1])
 
     def test_the_budget_spans_the_ceiling_but_never_fewer_cores_than_the_floor(self):
         capped = self.cores.capped
         self.assertEqual([capped(20, 85, 2), capped(20, 50, 4), capped(2, 85, 2), capped(3, 100, 8)], [17, 10, 2, 3])
-
-    def test_need_is_the_declared_count_else_the_booked_share_rounded_up(self):
-        need = self.cores.need
-        self.assertEqual(
-            [need({"cpus": 6}, {"cpu": 9.0}, 20), need({}, {"cpu": 8.6}, 20), need({}, {"cpu": 71.2}, 20), need({}, None, 20)],
-            [6, 2, 15, 1],
-        )
 
 
 class TestBudget(unittest.TestCase):
@@ -78,9 +73,12 @@ class TestBudget(unittest.TestCase):
     def setUpClass(cls):
         cls.cores = _load(CORES)
 
-    def test_a_pinned_gate_counts_its_cores_whole_and_the_rest_as_measured(self):
+    def test_a_pinned_gate_counts_its_cores_as_measured_so_idle_widened_cores_leave_the_band_free(self):
         busy = {core: 20.0 for core in range(17)} | {17: 100.0, 18: 100.0, 19: 100.0}
-        self.assertEqual(self.cores.committed([active("gate", list(range(17)))], busy), 100.0)
+        self.assertEqual(self.cores.committed([active("gate", list(range(17)))], busy), 32.0)
+
+    def test_a_busy_gate_still_counts_its_cores_busy(self):
+        self.assertEqual(self.cores.committed([active("gate", list(range(17)))], dict.fromkeys(range(20), 100.0)), 100.0)
 
     def test_negative_control_without_a_pinned_job_nothing_is_committed(self):
         busy = dict.fromkeys(range(20), 100.0)
@@ -95,22 +93,6 @@ class TestBudget(unittest.TestCase):
             [reason(85.0, 5.0, 90.0), reason(0.0, 99.0, 90.0), reason(85.0, 6.0, 90.0) is None],
             [None, None, False],
         )
-
-
-class TestSized(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.cores = _load(CORES)
-
-    def test_a_grant_on_20_cores_gets_the_band_headroom_between_the_floor_and_the_ceiling(self):
-        sized = self.cores.sized
-        self.assertEqual([sized(20, load, 90.0, 85, 2) for load in (0.0, 30.0, 85.0, 23.0)], [17, 12, 2, 13])
-
-    def test_a_ceiling_of_50_and_a_floor_of_4_give_10_idle_and_4_busy(self):
-        self.assertEqual([self.cores.sized(20, load, 90.0, 50, 4) for load in (0.0, 85.0)], [10, 4])
-
-    def test_a_load_past_the_band_still_leaves_the_floor_and_no_count_passes_the_host(self):
-        self.assertEqual([self.cores.sized(20, 99.0, 90.0, 85, 2), self.cores.sized(3, 0.0, 90.0, 100, 8)], [2, 3])
 
 
 class TestEnvironment(unittest.TestCase):
@@ -166,28 +148,35 @@ class TestQueueWiring(unittest.TestCase):
     def test_negative_control_without_cpus_an_unlearned_kind_books_nothing(self):
         self.assertIsNone(self.queue.footprint(self.waiting(), {}, {}))
 
-    def granted(self, load: float, sizing: dict | None = None, cpu: float = 98.0) -> list[int]:
+    def granted(self, kind: str, others: list[dict], sizing: dict | None = None) -> tuple[list[int], str | None, int]:
         cfg = {"load_limits": {"band_low": 80, "band_high": 90, **(sizing or {})}}
-        mine = {"id": "me", "status": "waiting"}
+        mine = {"id": "me", "status": "waiting", "kind": kind, self.queue.ALIASES: ["w: x"]}
         with mock.patch.object(self.queue.cores, "online", return_value=ONLINE):
-            return self.queue.granted_cores(cfg, [mine], mine, {"cpu": cpu}, load)
+            return self.queue.granted_cores(cfg, [*others, mine], mine, [e["id"] for e in others], self.queue.budget_of(cfg, {}))
 
-    def test_a_grant_gets_the_band_headroom_of_20_cores_at_0_30_and_85_percent_load(self):
-        self.assertEqual([len(self.granted(load)) for load in (0.0, 30.0, 85.0)], [17, 12, 2])
+    def gate(self) -> dict:
+        return {"id": "g", "status": "waiting", "kind": "quality-high", self.queue.ALIASES: ["w: g"], "reason": "needs 12 free cores, 9 of the 17 budget cores are free"}
 
-    def test_a_job_alone_at_23_percent_gets_13_cores_and_not_its_98_percent_footprint(self):
-        self.assertEqual(self.granted(23.0), list(range(13)))
+    def test_a_job_behind_a_gate_waiting_on_ram_takes_cores_and_never_reclaims(self):
+        gate = {**self.gate(), "reason": "would reach 95 % RAM > target 90 %"}
+        self.assertEqual([self.granted("test", [gate]), self.granted("quality-high", [gate, active("t", list(range(10)))])],
+                         [(list(range(8)), None, 0), ([], "needs 12 free cores, 7 of the 17 budget cores are free", 0)])
 
-    def test_negative_control_the_fixed_pin_gives_the_98_percent_job_17_cores_at_30_percent(self):
-        cores = self.queue.cores
-        self.assertEqual(len(cores.allot([], "me", cores.need({}, {"cpu": 98.0}, 20), ONLINE, cores.capped(20, cores.SHARE, cores.FLOOR))), 17)
+    def test_a_job_behind_a_waiting_gate_leaves_the_gate_s_floor_free(self):
+        self.assertEqual([self.granted("test", [self.gate(), active("t", list(range(10)))]), self.granted("test", [self.gate()])],
+                         [([], "needs 1 free cores, 7 of the 17 budget cores are free, 12 kept for the floor of a job ahead", 0), ([12, 13, 14, 15, 16], None, 0)])
 
-    def test_the_ceiling_and_floor_of_the_settings_apply_at_the_grant(self):
-        sizing = {"core_ceiling": 50, "core_floor": 4}
-        self.assertEqual([len(self.granted(load, sizing)) for load in (0.0, 85.0)], [10, 4])
+    def test_the_reserve_never_takes_more_than_the_budget_less_the_job_s_own_min(self):
+        self.assertEqual(self.granted("quality-high", [self.gate()]), (list(range(5, 17)), None, 0))
 
-    def test_a_job_that_needs_fewer_cores_than_the_headroom_keeps_its_need(self):
-        self.assertEqual(len(self.granted(0.0, cpu=8.6)), 2)
+    def test_a_quality_gate_alone_on_20_cores_gets_its_max_of_16(self):
+        self.assertEqual(self.granted("quality-high", []), (list(range(16)), None, 0))
+
+    def test_a_quality_gate_with_7_budget_cores_free_waits_for_its_floor_of_12_and_lacks_5(self):
+        self.assertEqual(self.granted("quality-high", [active("t", list(range(10)))]), ([], "needs 12 free cores, 7 of the 17 budget cores are free", 5))
+
+    def test_the_ceiling_of_the_settings_clamps_the_floor_to_the_budget_so_the_gate_never_waits_forever(self):
+        self.assertEqual(self.granted("quality-high", [], {"core_ceiling": 50}), (list(range(10)), None, 0))
 
     def test_config_set_takes_a_core_ceiling_up_to_100_and_a_whole_core_floor_from_1(self):
         def problem(key: str, value: object) -> str | None:
@@ -197,9 +186,9 @@ class TestQueueWiring(unittest.TestCase):
         bad = [problem(key, value) for key, value in (("core_ceiling", 0), ("core_ceiling", 101), ("core_floor", 0), ("core_floor", 2.5), ("core_floor", True))]
         self.assertEqual([good, [reason is None for reason in bad]], [[None, None], [False] * 5])
 
-    def self_admit(self, rest: float) -> str | None:
-        data = {"entries": [active("gate", list(range(17)))]}
-        busy = {core: 30.0 for core in range(17)} | dict.fromkeys(range(17, 20), rest)
+    def self_admit(self, gate: float, granted: float, learned: float | None) -> str | None:
+        data = {"entries": [{**active("gate", list(range(17))), "kind": "quality-high", self.queue.ALIASES: ["w: g"], "granted": granted}]}
+        busy = {core: gate for core in range(17)} | dict.fromkeys(range(17, 20), 100.0)
         cfg = {"load_limits": {"cpu_percent": 95, "mem_percent": 90}}
         band = {"low": {"cpu": 80.0, "ram": 70.0}, "high": {"cpu": 90.0, "ram": 90.0}}
         with everywhere(self.queue, "store", return_value=contextlib.nullcontext(data)), \
@@ -207,14 +196,21 @@ class TestQueueWiring(unittest.TestCase):
                 everywhere(self.queue, "cap_problem", return_value=None), \
                 everywhere(self.queue, "learned", return_value=({}, {})), \
                 everywhere(self.queue, "ram_share", return_value=1.0), \
+                everywhere(self.queue, "footprint", return_value=None if learned is None else {"cpu": learned, "ram": 1.0}), \
                 everywhere(self.queue, "band", return_value=band):
             return self.queue.admit(cfg, "test-nostack", ["true"], (40.0, 10.0, busy), True)
 
-    def test_a_self_admit_waits_while_the_pinned_gate_and_the_busy_rest_fill_the_budget(self):
-        self.assertIsNotNone(self.self_admit(100.0))
+    def test_a_self_admit_waits_while_the_busy_pinned_gate_and_the_busy_rest_fill_the_budget(self):
+        self.assertIsNotNone(self.self_admit(100.0, 1.0, None))
 
-    def test_negative_control_idle_rest_cores_leave_room_beside_the_pinned_gate(self):
-        self.assertIsNone(self.self_admit(0.0))
+    def test_negative_control_an_idle_widened_pin_of_an_old_grant_leaves_room_for_a_self_admit(self):
+        self.assertIsNone(self.self_admit(0.0, 1.0, None))
+
+    def test_a_young_gate_idling_in_its_setup_still_books_its_learned_cpu_against_a_self_admit(self):
+        self.assertIsNotNone(self.self_admit(0.0, time.time(), 80.0))
+
+    def test_negative_control_a_young_unlearned_job_books_one_core_not_its_whole_pin(self):
+        self.assertIsNone(self.self_admit(0.0, time.time(), None))
 
     def test_each_core_reads_as_busy_as_its_own_jiffies_moved(self):
         watch = self.queue.watch
@@ -222,7 +218,7 @@ class TestQueueWiring(unittest.TestCase):
         self.assertEqual(watch.core_busy(before, after), {0: 90.0})
         self.assertGreaterEqual(set(watch.core_times()), os.sched_getaffinity(0))
 
-    def test_every_poll_of_a_running_job_leaves_a_load_line_naming_it(self):
+    def supervised(self, pinned: list[int]) -> tuple[int, list[dict]]:
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
@@ -230,15 +226,22 @@ class TestQueueWiring(unittest.TestCase):
         self.addCleanup(child.wait, 30)
         with everywhere(self.queue, "POLL_SECONDS", 0.2), everywhere(self.queue, "measure", return_value=SAMPLE), \
                 contextlib.redirect_stderr(io.StringIO()):
-            code, _ = self.queue.supervise({}, child, [], ("test-7", [0], root))
-        rows = [json.loads(text) for text in (root / "load-history.jsonl").read_text().splitlines()]
+            code, _ = self.queue.supervise({}, child, [], ("test-7", pinned, root, None))
+        return code, [json.loads(text) for text in (root / "load-history.jsonl").read_text().splitlines()]
+
+    def test_a_busy_one_thread_job_on_a_pin_of_two_reads_about_half_of_it(self):
+        _, rows = self.supervised([0, 1])
+        self.assertTrue(20 < max(row["job_cpu"] or 0 for row in rows) <= 60, rows)
+
+    def test_every_poll_of_a_running_job_leaves_a_load_line_naming_it(self):
+        code, rows = self.supervised([0])
         self.assertEqual(code, 0)
         self.assertEqual({(row["job"], row["cores"], row["cpu"], row["mem"]) for row in rows}, {("test-7", 1, 10.0, 20.0)})
         self.assertGreater(max(row["job_cpu"] or 0 for row in rows), 0)
         self.assertIsNone(rows[-1]["job_cpu"])
 
 
-@unittest.skipIf(len(os.sched_getaffinity(0)) < 2, "one core: the floor cannot differ from the default")
+@unittest.skipIf(len(os.sched_getaffinity(0)) < 4, "under four cores the halved budget cannot differ from the default")
 class TestGrantedJob(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -271,14 +274,18 @@ class TestGrantedJob(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         return json.loads(done.stdout)
 
-    def test_a_job_alone_past_the_band_runs_on_the_configured_floor_and_its_workers_match(self):
-        workers, xdist, job, pinned = self.seen({"core_floor": 1})
-        self.assertEqual([workers, xdist, pinned], ["1", "1", 1])
+    def budget(self, ceiling: float) -> int:
+        count = len(os.sched_getaffinity(0))
+        return min(count, max(1, 2, int(count * ceiling / 100)))
+
+    def test_a_job_alone_declaring_every_core_runs_on_the_whole_budget_past_the_band_and_its_workers_match(self):
+        workers, xdist, job, pinned = self.seen({})
+        self.assertEqual([workers, xdist, pinned], [str(self.budget(85))] * 2 + [self.budget(85)])
         self.assertRegex(job, r"^test-[0-9]+$")
 
-    def test_negative_control_without_a_floor_setting_the_default_floor_applies(self):
-        workers, _, _, pinned = self.seen({})
-        self.assertEqual([workers, pinned], ["2", 2])
+    def test_a_core_ceiling_of_50_halves_the_budget_the_job_runs_on(self):
+        workers, _, _, pinned = self.seen({"core_ceiling": 50})
+        self.assertEqual([workers, pinned], [str(self.budget(50)), self.budget(50)])
 
 
 if __name__ == "__main__":
