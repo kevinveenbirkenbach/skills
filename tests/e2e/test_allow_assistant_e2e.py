@@ -6,7 +6,7 @@ import shutil
 import sys
 import tempfile
 import threading
-import time
+import time  # nocheck: clean.clones -- stdlib imports every e2e spec needs before it puts tests/ on sys.path; no shared module can import them earlier
 import unittest
 from pathlib import Path
 
