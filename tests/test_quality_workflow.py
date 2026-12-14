@@ -1,4 +1,4 @@
-"""Parse the test workflow: Quality's reusable workflow, pinned to a release commit, gates every push and pull request."""
+"""Parse the test workflow: Quality's reusable workflow, pinned to a release commit, gates every pull request and every push to the default branch."""
 
 from __future__ import annotations
 
@@ -36,10 +36,15 @@ class TestQualityWorkflow(unittest.TestCase):
         self.text = WORKFLOW.read_text(encoding="utf-8")
         self.workflow = yaml.safe_load(self.text)
 
-    def test_runs_on_every_push_and_pull_request(self):
+    def test_every_pull_request_runs_and_a_push_runs_only_on_the_default_branch(self):
         triggers = self.workflow[True]
         self.assertIsNone(triggers["pull_request"])
-        self.assertIsNone(triggers["push"])
+        self.assertEqual(triggers["push"]["branches"], ["master"])
+
+    def test_a_newer_run_of_a_pull_request_cancels_the_older_but_a_push_run_never(self):
+        concurrency = self.workflow["concurrency"]
+        self.assertIn("github.event.pull_request.number", concurrency["group"])
+        self.assertEqual(concurrency["cancel-in-progress"], "${{ github.event_name == 'pull_request' }}")
 
     def test_the_commit_carries_its_release_tag(self):
         pinned = [m["uses"] for m in PINNED.finditer(self.text) if m["uses"].startswith(QUALITY)]
