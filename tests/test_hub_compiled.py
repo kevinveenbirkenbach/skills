@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from hub_support import HUB  # noqa: F401
+from hub_support import HUB
 from kvb_orchestrator.hub import environment
 
 
@@ -25,6 +25,9 @@ class TestCompiledTemplates(unittest.TestCase):
         second = environment(self.templates)
         with mock.patch.object(second, "compile", side_effect=AssertionError("compiled twice")):
             self.assertEqual(self.render(second), "first text")
+
+    def test_the_hub_environment_lists_the_templates_of_the_hub_folder(self):
+        self.assertIn("app.js.j2", environment(HUB / "templates").list_templates())
 
     def test_an_edited_template_compiles_again_and_renders_its_new_text(self):
         self.assertEqual(self.render(environment(self.templates)), "first text")
