@@ -1,7 +1,7 @@
 ---
 name: kvb-git-pr-merge
 description: >
-  Gate every PR merge: required checks green, threads resolved,
+  Gate every PR merge: every check green, threads resolved,
   comments answered. Run before any merge step or row.
 ---
 
@@ -12,10 +12,13 @@ may merge; the merge itself stays the operator's.
 merge_gate.py gate <owner/repo> <number> [--side <login> ...] [--json]
 ```
 
-Exit 0 only when every required check on the head commit is green (a
-skipped one is not), every context the base branch requires has reported on
-the head commit (a missing one is open), GitHub's `mergeStateStatus` is
-neither `BLOCKED` nor `UNKNOWN`, every review thread is resolved, and every top-level
+Exit 0 only when every check on the head commit is green, required or not
+(a skipped one passes only outside the required set), every context the
+base branch requires has reported on the head commit (a missing one is
+open), GitHub's `mergeStateStatus` is `CLEAN` or `HAS_HOOKS` (`UNSTABLE`,
+`DIRTY`, `BEHIND`, `BLOCKED` and `UNKNOWN` hold the merge, so an
+unprotected branch never lets a red check through), every review thread is
+resolved, and every top-level
 comment and review body from CodeRabbit, code scanning or code quality bots
 and people has a later comment or review from the PR's side (its author and
 each `--side` login) that links the item (its URL or `#anchor`) or quotes one

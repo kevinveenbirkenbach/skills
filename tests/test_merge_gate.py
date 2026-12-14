@@ -45,9 +45,14 @@ def thread(resolved: bool) -> dict:
 
 class TestOpenItems(unittest.TestCase):
     def test_all_green_and_answered_is_empty(self):
-        green = pull([run("lint"), run("optional", conclusion="FAILURE", required=False)], [thread(True)],
+        green = pull([run("lint"), run("review", conclusion="SKIPPED", required=False)], [thread(True)],
                      [post("coderabbitai", "2026-12-04T10:00:00Z"), post("kevin", "2026-12-04T11:00:00Z", "https://gh/c fixed in abc")])
         self.assertEqual(merge_gate.open_items(green, []), [])
+
+    def test_a_red_or_pending_check_outside_the_required_set_is_named(self):
+        for check, word in ((run("e2e", conclusion="FAILURE", required=False), "failure"), (run("e2e", "QUEUED", None, required=False), "queued")):
+            with self.subTest(word=word):
+                self.assertEqual(merge_gate.open_items(pull([run("lint"), check]), []), [f"check e2e {word} https://ci/e2e"])
 
     def test_a_pending_failed_or_skipped_required_check_is_named(self):
         for check, word in ((run("lint", "IN_PROGRESS", None), "in_progress"), (run("lint", conclusion="FAILURE"), "failure"), (run("lint", conclusion="SKIPPED"), "skipped")):
@@ -59,21 +64,21 @@ class TestOpenItems(unittest.TestCase):
     def test_a_required_check_that_has_not_reported_on_the_head_is_missing(self):
         needed = ("test-unit", "test-integration", "quality/check")
         early = pull([run("label", "IN_PROGRESS", None, required=False)], needed=needed)
-        self.assertEqual(merge_gate.open_items(early, []), ["check test-unit missing -", "check test-integration missing -", "check quality/check missing -"])
+        self.assertEqual(merge_gate.open_items(early, []), ["check label in_progress https://ci/label", "check test-unit missing -", "check test-integration missing -", "check quality/check missing -"])
         done = pull([run(name) for name in needed], needed=needed)
         self.assertEqual(merge_gate.open_items(done, []), [])
         running = pull([run("test-unit", "IN_PROGRESS", None, required=False), run("test-integration"), run("quality/check")], needed=needed)
         self.assertEqual(merge_gate.open_items(running, []), ["check test-unit in_progress https://ci/test-unit"])
 
-    def test_a_blocked_or_unknown_merge_state_is_open_and_no_protection_needs_nothing(self):
-        for state in ("BLOCKED", "UNKNOWN"):
+    def test_only_a_clean_merge_state_passes_also_on_an_unprotected_branch(self):
+        for state in ("BLOCKED", "UNKNOWN", "UNSTABLE", "DIRTY", "BEHIND"):
             with self.subTest(state=state):
                 self.assertEqual(merge_gate.open_items(pull([run("lint")], merge=state), []), [f"merge {state.lower()} -"])
-        for state in ("CLEAN", "UNSTABLE", "HAS_HOOKS"):
+        for state in ("CLEAN", "HAS_HOOKS"):
             with self.subTest(state=state):
                 self.assertEqual(merge_gate.open_items(pull([run("lint")], merge=state), []), [])
-        unprotected = dict(pull(), baseRef={"refUpdateRule": None})
-        self.assertEqual(merge_gate.open_items(unprotected, []), [])
+        unprotected = dict(pull([run("e2e", conclusion="FAILURE", required=False)], merge="UNSTABLE"), baseRef={"refUpdateRule": None})
+        self.assertEqual(merge_gate.open_items(unprotected, []), ["check e2e failure https://ci/e2e", "merge unstable -"])
 
     def test_an_unresolved_thread_is_named_with_its_link_and_first_line(self):
         self.assertEqual(merge_gate.open_items(pull(threads=[thread(False)]), []), ["thread coderabbitai https://gh/t1 Nit: rename"])
