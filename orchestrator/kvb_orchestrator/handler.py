@@ -53,6 +53,8 @@ from .humans import (
 )
 from .jobcancel import CANCEL_ACTIONS
 from .leaks import LEAK_ACTIONS
+from .memory import MEMORY_ROUTE
+from .memory import view as memory_view
 from .needsyou import NEEDS_ACTIONS
 from .openproject import OPENPROJECT
 from .openproject import served as openproject_served
@@ -521,6 +523,8 @@ class Handler(Exchange):
             self.answer(hub.routing_view, HTTPStatus.OK)
         elif path == CONTAINERS_ROUTE:
             self.answer(hub.containers_view, HTTPStatus.OK)
+        elif path == MEMORY_ROUTE:
+            self.answer(memory_view, HTTPStatus.OK)
         elif path in ("/api/runner/jobs", PREVIEWS_ROUTE, PR_WANTED_ROUTE, SOURCE_WANTED_ROUTE, ADMISSIONS_ROUTE):
             if self.client():
                 self.answer({"/api/runner/jobs": hub.runner_jobs, PREVIEWS_ROUTE: hub.preview_rows, PR_WANTED_ROUTE: hub.pr_wanted, SOURCE_WANTED_ROUTE: hub.details_wanted, ADMISSIONS_ROUTE: hub.admission_list}[path], HTTPStatus.OK)
