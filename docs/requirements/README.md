@@ -346,3 +346,4 @@ skill defines the format.
 - [348 - Cloud Lanes: Start, Guards and Limits](348-cloud-lanes-start-guards-limits.md)
 - [349 - Context Packs and Hand-backs](349-context-packs-and-hand-backs.md)
 - [350 - One Routing Table in Controls](350-one-routing-table-in-controls.md)
+- [352 - Cloud Placement by Size and Measured Cost](352-cloud-placement-by-size-and-measured-cost.md)
