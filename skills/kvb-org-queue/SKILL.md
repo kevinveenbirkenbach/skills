@@ -28,23 +28,11 @@ sheet streams after a passkey; the queue cleanup removes it.
 - `--max-gb <N>` caps the job tree's RAM: past it hold ends the tree, exits
   137 and logs `capped`; the peak is learned. `--seed-gb <N>` books N GiB
   until then (`learning.md`).
-- Each kind has a core span min..max (`corespan.py`: `quality-high` 12..16,
-  unlisted kinds 1..4; `queue.py overrides set <scope> --cores-min N
-  --cores-max N` per kind, subkind or `--job`), clamped to the pin budget
-  (`load_limits.core_ceiling`, default 85 % of the cores, at least
-  `core_floor`, default 2). A job starts only once its min budget cores are
-  free (a light kind shares cores instead of waiting), runs pinned to the
-  free ones up to max, never shared with another job, and widens toward max
-  while it runs as cores free up, leaving a waiting job's min free; the
-  first job in line short only of cores shrinks running jobs down toward
-  their own min, the largest surplus first (known limit: the worker counts
-  below stay at the start count, so a shrunk job runs more workers than
-  cores); with
-  `INFINITO_WORKER_CPU`, `OMP_NUM_THREADS`, `OPENBLAS_NUM_THREADS` and
-  `PYTEST_XDIST_AUTO_NUM_WORKERS` set to the start count and `KVB_QUEUE_JOB`
-  to its id; work a container daemon runs for it escapes the pin. Each poll appends its load line to
-  `<council>/load-history.jsonl`. While it runs, its cores count as fully
-  busy: no queued job or `watch.py admit` starts past the band high.
+- A job starts once its kind's min cores are free, runs pinned to up to
+  its max, widens while it runs and gives surplus back to a floor first in
+  line; read `cores.md` before changing spans, pins or worker counts. Its
+  worker variables hold the start count and `KVB_QUEUE_JOB` its id. Each
+  poll appends its load line to `<council>/load-history.jsonl`.
 - The Bash call's description becomes the job's hub title; describe it well.
 - Start hold in the job's worktree: its git toplevel is the workdir. Other
   runtimes add `--session <id>`.
