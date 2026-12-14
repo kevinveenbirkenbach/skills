@@ -106,6 +106,12 @@ class TestHubBoard(HubCase):
                 self.assertEqual(board("order", payload)[0], 400)
         self.assertEqual(len(self.scripts.calls), calls)
         self.assertEqual((self.council / "rasci.json").read_text(encoding="utf-8"), register)
+        self.write_council({"agent-order.json": {"agents": ["B session", "Gatekeeper"], "set": "2026-11-07T11:00:00+00:00"}})
+        shown = self.snapshot()["agent_order"]
+        self.assertEqual(shown, ["B session", "Gatekeeper", "A", "Skills session"])
+        self.assertEqual(board("order", {"agents": shown})[0], 200)
+        self.assertEqual(self.scripts.calls[-1], (skill_scripts.RASCI, ["agents", "order", ",".join(shown)]))
+        self.assertEqual(board("order", {"agents": ["B", "Gatekeeper"]})[0], 400)
         calls = len(self.scripts.calls)
         self.assertEqual(board("drain", signed("drain"))[0], 200)
         self.assertEqual(self.scripts.calls[calls:], [

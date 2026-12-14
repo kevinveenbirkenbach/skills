@@ -10,7 +10,7 @@ from .council import HUMAN, NEWS, agent, ordered, read_claims
 from .errors import Conflict, Missing, ToolError
 from .fields import NAME_LIMIT, ORDER_NAME, decode, expect, field, message_text, single
 from .records import epoch, iso_epoch, read_jsonl, stamp, write_atomic
-from .register import REGISTER, agent_order, read_register
+from .register import AGENT_ORDER, REGISTER, agent_order, read_register, stored_order
 from .signed import message_signed, signing
 from .skill_scripts import ESTIMATE, NIGHT, RADIO, RADIO_UNTRUSTED, RASCI, script_module
 
@@ -393,7 +393,7 @@ class Messaging:
                 raise ToolError("agents must be a non-empty list of agent names without commas")
             if len(set(names)) != len(names):
                 raise ToolError("agents must be distinct")
-            known = agent_order(read_register(self.council / REGISTER), read_claims(self.council), [])
+            known = agent_order(read_register(self.council / REGISTER), read_claims(self.council), stored_order(self.council / AGENT_ORDER))
             unknown = [name for name in names if name not in known]
             if unknown:
                 raise ToolError(f"unknown agents: {', '.join(unknown)[:300]}; the register and the council know {', '.join(known)[:600] or 'none'}")
