@@ -104,10 +104,7 @@ class TestHandover(HubCase):
         review_id = self.requested(spec(str(self.pages)), agent_session="sess-1")["structuredContent"]["id"]
         entry = [self.entry("review", review_id, "", "")]
         self.prepare(entry)
-        signer = self.pin()
-        with mock.patch.object(batches, "UNDO", 0.05):
-            self.assertEqual(self.approve(entry, self.signed(entry, signer))[0], 202)
-            self.settle(lambda: any(job["task"] == "operator/commit-x" for job in self.runner_jobs()))
+        self.hand_over(entry, self.pin())
         added = read_register(self.council / REGISTER)["operator/commit-x"]
         self.assertEqual((added["sessions"], holders(added, "A")), ({"Skills": "sess-1"}, "Skills"))
 
@@ -127,11 +124,7 @@ class TestHandover(HubCase):
         row = signing.operator_item("operator/commit-x", command, str(self.pages))
         self.assertIn(signing.item_hash(row), prepared["payload"]["items"])
         self.assertEqual(len(prepared["payload"]["items"]), 2)
-        signer = self.pin()
-        with mock.patch.object(batches, "UNDO", 0.05):
-            self.assertEqual(self.approve(entry, self.signed(entry, signer))[0], 202)
-            self.settle(lambda: any(job["task"] == "operator/commit-x" for job in self.runner_jobs()))
-            self.settle(lambda: "operator:operator/commit-x" in self.match_cards())
+        self.hand_over(entry, self.pin())
         self.assertEqual(self.status(review_id), "approved")
         tasks = read_register(self.council / REGISTER)
         rows = {row["task"]: row for row in operator_rows(tasks)}
@@ -141,6 +134,20 @@ class TestHandover(HubCase):
         cards = self.match_cards()
         self.assertEqual(cards["operator:operator/commit-x"]["blocked_kind"], handover.HANDED)
         self.assertEqual(cards["operator:operator/commit-x"]["awaits"], [])
+
+    def hand_over(self, entry: list[dict], signer: object) -> None:
+        """Args:
+            entry: the review entry the operator approves.
+            signer: the pinned passkey that signs it.
+
+        Returns:
+            Nothing, once the approval was accepted, the runner holds the row
+            operator/commit-x and its Match card is listed.
+        """
+        with mock.patch.object(batches, "UNDO", 0.05):
+            self.assertEqual(self.approve(entry, self.signed(entry, signer))[0], 202)
+            self.settle(lambda: any(job["task"] == "operator/commit-x" for job in self.runner_jobs()))
+            self.settle(lambda: "operator:operator/commit-x" in self.match_cards())
 
     def match_cards(self) -> dict:
         return {card["id"]: card for card in json.loads(self.get("/api/match")[2])["cards"]}
@@ -152,10 +159,7 @@ class TestHandover(HubCase):
         review_id = self.requested(spec(str(self.pages)))["structuredContent"]["id"]
         entry = [self.entry("review", review_id, "", "")]
         signer = self.pin()
-        with mock.patch.object(batches, "UNDO", 0.05):
-            self.assertEqual(self.approve(entry, self.signed(entry, signer))[0], 202)
-            self.settle(lambda: any(job["task"] == "operator/commit-x" for job in self.runner_jobs()))
-            self.settle(lambda: "operator:operator/commit-x" in self.match_cards())
+        self.hand_over(entry, signer)
         card_id = "operator:operator/commit-x"
         self.assertEqual((self.match_card(card_id)["blocked_kind"], self.match_card(card_id)["blocked"].startswith("Approval expired")), (handover.HANDED, False))
         proof = self.httpd.hub.reviews.get(review_id)["proof"]
