@@ -115,15 +115,16 @@ def required(pull: dict) -> list[tuple[str, str, str]]:
     return [(name, state, link) for name, state, link, marked in contexts(pull) if marked or name in names]
 
 
-def checks(pull: dict) -> list[str]:
-    names = dict.fromkeys(protected(pull))
-    found = contexts(pull)
-    reported = {name for name, _, _, _ in found}
+def failing(pull: dict) -> list[str]:
     needed = {name for name, _, _ in required(pull)}
-    failing = [f"check {name} {state.lower()} {link}" for name, state, link, _ in found if state not in GREEN and (name in needed or state not in QUIET)]
-    missing = [f"check {name} missing -" for name in names if name not in reported]
-    state = pull.get("mergeStateStatus") or "UNKNOWN"
-    return [*failing, *missing, *([f"merge {state.lower()} -"] if state not in MERGEABLE else [])]
+    return [f"check {name} {state.lower()} {link}" for name, state, link, _ in contexts(pull) if state not in GREEN and (name in needed or state not in QUIET)]
+
+
+def checks(pull: dict) -> list[str]:
+    reported = {name for name, _, _, _ in contexts(pull)}
+    missing = [f"check {name} missing -" for name in dict.fromkeys(protected(pull)) if name not in reported]
+    state = pull["mergeStateStatus"]
+    return [*failing(pull), *missing, *([f"merge {state.lower()} -"] if state not in MERGEABLE else [])]
 
 
 def threads(pull: dict) -> list[str]:
