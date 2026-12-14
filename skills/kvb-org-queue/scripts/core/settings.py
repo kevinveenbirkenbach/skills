@@ -161,7 +161,7 @@ def sizing(cfg: dict) -> tuple[float, int]:
     """Returns:
         (load_limits.core_ceiling, load_limits.core_floor), SIZING where
         unset: the most of the online cores in percent and the fewest cores
-        a grant takes (cores.sized()).
+        the pin budget spans (cores.capped()).
     """
     limits = cfg["load_limits"]
     return limits.get("core_ceiling", SIZING["core_ceiling"]), limits.get("core_floor", SIZING["core_floor"])

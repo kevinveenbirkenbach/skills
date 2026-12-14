@@ -21,7 +21,8 @@ from test_hub_queue_controls import LEARNED
 OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-265-270-shots")))
 RIDE = {"id": "o3", "scope": "test/e2e", "repository": None, "job": None, "field": "slots", "value": 3, "by": "Operator"}
 VALUES = {"cpu": {"learned": 30, "effective": 30, "override": None}, "ram": {"learned": 12.5, "effective": 12.5, "override": None},
-          "disk": {"learned": 2, "effective": 2, "override": None}, "slots": {"learned": 2, "effective": 3, "override": RIDE}}
+          "disk": {"learned": 2, "effective": 2, "override": None}, "slots": {"learned": 2, "effective": 3, "override": RIDE},
+          "cores_min": {"learned": 1, "effective": 1, "override": None}, "cores_max": {"learned": 8, "effective": 8, "override": None}}
 READ = """
   const panel = () => document.querySelector("#main .queue-tab");
   const wide = () => document.documentElement.scrollWidth > innerWidth + 1;
@@ -80,6 +81,9 @@ CARD = """(async () => {@HELPERS@@READ@
   change(card().querySelector('[data-slider="ram"] select'), "job");
   change(card().querySelector('[data-slider="ram"] input'), "20");
   change(card().querySelector('[data-slider="cpu"] input'), "40");
+  const cores = text(card().querySelector("[data-cores]"));
+  const coreRange = [card().querySelector('[data-slider="cores_max"] input').min, card().querySelector('[data-slider="cores_max"] input').max];
+  change(card().querySelector('[data-slider="cores_max"] input'), "16");
   const apply = await until(() => card().querySelector("[data-card-apply]"), 4000);
   const label = text(apply);
   change(card().querySelector(".queue-duration"), "1h");
@@ -88,7 +92,7 @@ CARD = """(async () => {@HELPERS@@READ@
   const opened = await until(() => document.querySelector("#sheet [data-open-kind]"), 4000);
   opened.click();
   const row = await until(() => document.querySelector('[data-control="test/e2e"]'), 4000);
-  return {fits, sliders, scope, label, signs, opened: Boolean(row)};
+  return {fits, sliders, scope, label, signs, cores, coreRange, opened: Boolean(row)};
 })()"""
 BATCH = """(async () => {@HELPERS@@READ@
   if (!(await open("now", () => panel().querySelector('[data-job="q-3"]')))) {
@@ -133,7 +137,8 @@ class TestQueueLayersAndControls(HubCase):
         OUT.mkdir(parents=True, exist_ok=True)
         now = time.time()
         self.script = queue_kit.install(self, now)
-        rows = [{**row, "learning": {"source": "branch", "subkind": "test/e2e", "values": VALUES}} if row["id"] == "q-3" else row for row in queue_kit.waiting_rows()]
+        learning = {"source": "branch", "subkind": "test/e2e", "values": VALUES, "cores": {"granted": None, "online": 20}}
+        rows = [{**row, "learning": learning} if row["id"] == "q-3" else row for row in queue_kit.waiting_rows()]
         self.rows(rows)
         table = [{"kind": "test/e2e", "base": "test", "runs": 3, "source": "subkind", "slots": {"learned": 2, "override": {**RIDE, "expires": now + 7200, "at": now}, "effective": 3},
                   "ram": {"learned": 12.5, "override": None, "effective": 12.5}, "cpu": {"learned": 30, "override": None, "effective": 30},
@@ -164,10 +169,12 @@ class TestQueueLayersAndControls(HubCase):
         for found in self.drive(self.steps(CARD, "queue-card"), self.authenticator())["results"]:
             self.assertNotIn("error", found, found)
             self.assertTrue(found["fits"])
-            self.assertEqual(found["sliders"], ["cpu", "ram", "disk"])
+            self.assertEqual(found["sliders"], ["cpu", "ram", "disk", "cores_min", "cores_max"])
             self.assertEqual(found["scope"], "subkind")
-            self.assertEqual(found["label"], "Apply (2)")
-            self.assertEqual(found["signs"], [[["overrides", "set", "test", "--job", "q-3", "--ram", "20", "--hours", "1"], ["overrides", "set", "test/e2e", "--cpu", "40", "--hours", "1"]]])
+            self.assertEqual([found["cores"], found["coreRange"]], ["Cores – of 20", ["1", "20"]])
+            self.assertEqual(found["label"], "Apply (3)")
+            self.assertEqual(found["signs"], [[["overrides", "set", "test", "--job", "q-3", "--ram", "20", "--hours", "1"], ["overrides", "set", "test/e2e", "--cpu", "40", "--hours", "1"],
+                                               ["overrides", "set", "test/e2e", "--cores-max", "16", "--hours", "1"]]])
             self.assertTrue(found["opened"])
 
     def test_two_selected_rows_start_now_under_one_passkey_and_leave_the_waiting_list(self):

@@ -81,13 +81,13 @@ class TestLoad(Passes, unittest.TestCase):
         undated = {k: v for k, v in gate.items() if k != "granted_cpu"}
         self.assertEqual(self.queue.live_load([undated], {}, {}, self.sample(30.0, 20.0, 0.0)), {"ram": 20 + 30, "cpu": 30 + 30})
 
-    def test_a_settled_young_job_stops_reserving_its_share(self):
+    def test_a_settled_young_job_stops_reserving_its_ram_but_keeps_booking_its_cpu(self):
         gate = {**job(1, kind="g", status="active", granted=NOW - 60), "workdir": "/w", "cmd": "g",
                 "footprint": {"ram": 40, "cpu": 30}, "granted_mem": 50, "granted_cpu": 20}
         settled = {**gate, "id": "j2", self.queue.SETTLED: True}
         self.assertEqual(self.queue.ramping_ram([gate], NOW, {}, {}, 50.0), 40)
         self.assertEqual(self.queue.ramping_ram([settled], NOW, {}, {}, 50.0), 0)
-        self.assertEqual(self.queue.live_load([settled], {}, {}, self.sample(20.0, 50.0, 0.0)), {"ram": 50, "cpu": 20})
+        self.assertEqual(self.queue.live_load([settled], {}, {}, self.sample(20.0, 50.0, 0.0)), {"ram": 50, "cpu": 50})
 
     def test_a_tree_settles_once_its_resident_peak_stood_for_the_settle_polls(self):
         settles, polls = self.queue.settles, self.queue.SETTLE_POLLS
@@ -109,7 +109,7 @@ class TestLoad(Passes, unittest.TestCase):
               everywhere(self.queue, "measure", return_value={"free_gb": 1, "mem": 1, "cpu": 1}),
               mock.patch.object(self.queue.cores, "append"),
               everywhere(self.queue, "update", side_effect=lambda entry_id, **fields: marks.append((entry_id, fields)))):
-            code, hung = self.queue.supervise({}, child, [], ("j1", [], Path("/nonexistent")))
+            code, hung = self.queue.supervise({}, child, [], ("j1", [], Path("/nonexistent"), None))
         self.assertEqual((code, hung), (0, None))
         self.assertEqual(marks, [("j1", {self.queue.SETTLED: True})])
 
@@ -140,7 +140,7 @@ class TestLoad(Passes, unittest.TestCase):
               everywhere(queue, "footprint", return_value={"ram": 30.0, "cpu": 0.0}),
               mock.patch.object(queue.cores, "append"),
               everywhere(queue, "update", side_effect=update)):
-            code, _ = queue.supervise({}, child, [], ("j1", [], Path("/nonexistent")))
+            code, _ = queue.supervise({}, child, [], ("j1", [], Path("/nonexistent"), None))
         self.assertEqual(code, 0)
         settled_at = next(index for index, (settled, _) in enumerate(polls) if settled)
         self.assertGreater(settled_at, queue.SETTLE_POLLS)

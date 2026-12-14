@@ -238,7 +238,7 @@ def run_job(holder: Holder, entry: dict, grant: tuple[int, bool, dict | None, li
     if caught:
         abandon(copier, given, logged)
         return 128 + caught[0]
-    pinned = grant[3]
+    pinned, host = grant[3], cores.online()
     child = spawn(holder, (lock_fd, entry["id"], pinned), given, copier, logged)
     if child is None:
         return 2
@@ -247,7 +247,7 @@ def run_job(holder: Holder, entry: dict, grant: tuple[int, bool, dict | None, li
         send(child, signum)
     update(entry["id"], child=child.pid, child_start=identity(child.pid), **{LOG: logged})
     try:
-        code, hung = supervise(cfg, child, samples, (entry["id"], pinned, watch.ROOT), holder.cap)
+        code, hung = supervise(cfg, child, samples, (entry["id"], pinned, watch.ROOT, host), holder.cap)
     except Exception as error:  # noqa: BLE001 # nocheck: clean.tool-pragma -- ruff's default set holds BLE001; a failed supervision must still wait for the child
         failsafe.told(error, "the job's supervision failed; the entry stays until the command ends")
         code, hung = child.wait(), None

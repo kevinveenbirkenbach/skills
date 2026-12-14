@@ -13,7 +13,7 @@ Usage:
     queue.py jump ID...
     queue.py barrier ID... [--lift]
     queue.py overrides set SCOPE [--repo R] [--job ID] [--slots N] [--ram P] [--cpu P] [--disk GB]
-        [--hours H | --permanent]
+        [--cores-min N] [--cores-max N] [--hours H | --permanent]
     queue.py overrides reset (ID... | --all)
     queue.py learned --json
     queue.py config set KEY VALUE
@@ -186,7 +186,8 @@ Args:
     overrides set SCOPE ...: set operator values for a kind or
         `<kind>/<sub>`, optionally for one repository (--repo) or one job
         (--job, which ends with the job): --slots (kind or subkind only),
-        --ram and --cpu (percent of the host), --disk (GB); for --hours (1
+        --ram and --cpu (percent of the host), --disk (GB), --cores-min and
+        --cores-max (the core span, whole cores from 1); for --hours (1
         to 168, default 24) or --permanent (override_records()). An
         override beats every learned layer; learning goes on underneath.
     overrides reset ID... | --all: drop overrides; the learned values
@@ -232,17 +233,24 @@ optional (OVERBOOK: 110), a whole percent from 100 to 150 every CPU limit
 of the band and its target is booked at (overbooked(), decision 334/10);
 load_limits.core_ceiling
 (percent of the online cores, default cores.SHARE) and core_floor (cores,
-default cores.FLOOR), optional, read at every grant: a granted job, a job
-alone too, gets its need of cores but at most the band's headroom, band_high
-less the CPU load, never above the ceiling nor below the floor (sizing(),
-cores.sized()), as its pin and as cores.WORKER_VARIABLES, with cores.JOB
-naming its entry; while a queue job runs or was granted in the pass, a job
+default cores.FLOOR), optional, read at every grant, span the budget of
+pinned cores (sizing(), cores.capped()); each kind has a core span min..max
+(corespan.SPANS, its OTHER entry for an unlisted kind; --cpus caps it; the cores_min and
+cores_max overrides beat both; clamped to the budget, so no floor waits
+forever): a job starts only once at least min budget cores are free
+(corespan.floor_reason(); a light kind then shares cores) and is pinned to
+the free ones up to max, as cores.WORKER_VARIABLES too, with cores.JOB
+naming its entry; every measurement of a running job widens its pin toward
+max with the free budget cores a waiting job's min leaves (widen()), and
+the first job in line waiting only on its min shrinks running jobs' cores
+above their own min, the largest surplus first, until it fits (reclaim());
+while a queue job runs or was granted in the pass, a job
 starts only while the live load (measured, plus what young jobs and admits
 still add, plus the pass's grants; live_load()) lies below band_low on CPU
 and RAM and, with the job's learned footprint added, stays at or below
 band_high (band_reason()), a job alone always fits; while a pinned job
-runs, the CPU load is at least cores.committed(): its held cores count as
-fully busy and the other cores as measured, one budget for the queue and
+runs, the CPU load is at least cores.committed(): every core as measured,
+a held one too, so a widened pin never inflates it, one budget for the queue and
 for self-admits (admit(), cores.budget_reason()); slot_limits {kind: N},
 optional, the operator's hard cap of concurrent jobs of a kind, a kind
 missing there has no count cap (history.slot_limits only reports what

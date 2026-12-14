@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from kvbq_common import OVERRIDES, SHARE_FIELDS, history
+from kvbq_common import OVERRIDES, SHARE_FIELDS, cores, corespan, history
 from kvbq_settings import caps
 from kvbq_signatures import aliases_of
 
@@ -95,6 +95,22 @@ def steered(kinds: dict[str, dict], records: list[dict], limits: dict) -> dict[s
         stats = kinds.get(base) or {**history.kind_stats([], limits), "light": False, "ram_cap": None, history.LAYERS: []}
         found[base] = {**stats, OVERRIDES: group}
     return found
+
+
+def core_span(records: list[dict], entry: dict, size: int) -> tuple[int, int]:
+    """Args:
+        records: live overrides, or the OVERRIDES steered() put on the
+            entry's kind.
+        entry: a queue entry.
+        size: the budget's core count (cores.capped()).
+
+    Returns:
+        corespan.span() of entry under the cores_min and cores_max
+        overrides that apply to it (override_for()).
+    """
+    found = [override_for(records, entry, field) for field in corespan.FIELDS]
+    values = tuple(None if record is None else int(record["value"]) for record in found)
+    return corespan.span(entry["kind"], entry.get(cores.CPUS), values, size)
 
 
 def slot_caps(cfg: dict, kinds: dict[str, dict]) -> dict[str, int]:

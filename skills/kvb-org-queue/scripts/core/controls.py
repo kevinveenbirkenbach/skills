@@ -21,6 +21,7 @@ from kvbq_common import (
     REPOSITORY_NAME,
     SCOPE,
     SHARE_FIELDS,
+    corespan,
     fail,
     pausing,
     priorities,
@@ -253,13 +254,15 @@ def override_records(cfg: dict, args: argparse.Namespace, entries: list[dict], n
         fail(f"no queue entry {args.job} of kind {match.group(1)}; `queue.py list` shows the ids")
     given = {field: getattr(args, field) for field in OVERRIDE_FIELDS if getattr(args, field) is not None}
     if not given:
-        fail("name at least one of --slots, --ram, --cpu and --disk")
+        fail("name at least one of --slots, --ram, --cpu, --disk, --cores-min and --cores-max")
     if "slots" in given and (args.job or args.repo):
         fail("parallel slots override the kind or subkind; --slots takes no --job or --repo")
     problem = next((field for field, value in given.items() if not (
-        isinstance(value, int) and value >= 0 if field == "slots" else 0 < value <= 100 if field in SHARE_FIELDS else value >= 0)), None)
+        isinstance(value, int) and value >= 0 if field == "slots" else isinstance(value, int) and value >= 1 if field in corespan.FIELDS
+        else 0 < value <= 100 if field in SHARE_FIELDS else value >= 0)), None)
     if problem is not None:
-        fail(f"--{problem} {given[problem]:g} is out of range: slots a whole number from 0, ram and cpu above 0 up to 100, disk from 0")
+        fail(f"--{problem.replace('_', '-')} {given[problem]:g} is out of range: slots a whole number from 0, ram and cpu above 0 up to 100, disk from 0,"
+             " cores-min and cores-max a whole number from 1")
     if args.permanent and args.hours is not None:
         fail("--permanent takes no --hours")
     hours = strategies.policy(cfg)["override_hours"] if args.hours is None else args.hours

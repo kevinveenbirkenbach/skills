@@ -25,6 +25,7 @@ from kvbq_common import (
     SYS,
     code_of,
     cores,
+    corespan,
     failsafe,
     history,
     ladders,
@@ -43,6 +44,7 @@ from kvbq_learning import durations_of, learned, limits, run_spread, timing_of
 from kvbq_load import need_of
 from kvbq_order import ladder_steps_of, mode_of
 from kvbq_overrides import (
+    core_span,
     disk_need,
     entry_repository,
     kept_overrides,
@@ -52,7 +54,7 @@ from kvbq_overrides import (
     steered,
 )
 from kvbq_reasons import silent
-from kvbq_settings import band, config, profile_knobs, rules_of
+from kvbq_settings import band, config, profile_knobs, rules_of, sizing
 from kvbq_signatures import aliases_of, key_of
 from kvbq_store import prune, store
 
@@ -375,12 +377,15 @@ def learning_of(cfg: dict, entry: dict, signatures: dict[tuple[str, str], dict],
 
     Returns:
       {source: the layer layer_of() picks or None, subkind, repository,
-      branch, values: {cpu, ram, disk, slots: {learned, override, effective}}}:
-      learned what the entry books without overrides (cpu and ram in
-      percent, disk in GB, slots the learned limit of its subkind, else
-      kind, layer), override the record of override_for() or None,
-      effective what binds (for slots the override or config cap of its
-      subkind, else kind, None while only the band binds).
+      branch, cores: {granted, online}, values: {cpu, ram, disk, slots,
+      cores_min, cores_max: {learned, override, effective}}}: learned what
+      the entry books without overrides (cpu and ram in percent, disk in
+      GB, slots the learned limit of its subkind, else kind, layer,
+      cores_min and cores_max the default core span of its kind), override
+      the record of override_for() or None, effective what binds (for slots
+      the override or config cap of its subkind, else kind, None while only
+      the band binds; for the core span core_span()); granted the cores a
+      running entry holds now, None while it waits, online the host's.
     """
     kind, sub = entry["kind"], entry.get(history.SUBKIND)
     records = kinds.get(kind, {}).get(OVERRIDES, [])
@@ -393,9 +398,14 @@ def learning_of(cfg: dict, entry: dict, signatures: dict[tuple[str, str], dict],
     values = {field: {"learned": round(learned_share[field], 2), "override": found[field], "effective": round(share[field], 2)} for field in SHARE_FIELDS}
     values["disk"] = {"learned": entry["need_gb"], "override": found["disk"], "effective": disk_need(entry, kinds)}
     values["slots"] = {"learned": None if row is None else row["limit"], "override": slot, "effective": capped.get(sub) if sub in capped else capped.get(kind)}
+    online = cores.online()
+    size = cores.capped(len(online), *sizing(cfg))
+    spans = zip(core_span([], entry, size), core_span(records, entry, size), strict=True)
+    values |= {field: {"learned": plain_value, "override": found[field], "effective": value} for field, (plain_value, value) in zip(corespan.FIELDS, spans, strict=True)}
     layer = layer_of(entry, kinds)
     return {"source": None if layer is None else layer["layer"], history.SUBKIND: sub, history.REPOSITORY: entry_repository(entry),
-            history.BRANCH: entry.get(history.BRANCH), "values": values}
+            history.BRANCH: entry.get(history.BRANCH), "values": values,
+            "cores": {"granted": len(entry.get(cores.CORES) or []) if entry["status"] == "active" else None, "online": len(online)}}
 
 
 def tab_line(fields: list[object]) -> str:

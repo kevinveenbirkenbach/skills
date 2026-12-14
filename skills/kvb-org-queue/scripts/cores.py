@@ -5,6 +5,7 @@ import math
 import os
 import time
 from pathlib import Path
+from typing import NamedTuple
 
 CORES = "cores"
 CPUS = "cpus"
@@ -34,57 +35,42 @@ def capped(count: int, ceiling: float, floor: int) -> int:
     return min(count, max(1, floor, math.floor(count * ceiling / 100)))
 
 
-def sized(count: int, load: float, high: float, ceiling: float, floor: int) -> int:
+class Ask(NamedTuple):
     """Args:
-        count: the online cores.
-        load: the host CPU load at the grant, in percent.
-        high: the band's upper CPU limit.
-        ceiling: the most a grant takes, in percent of count.
-        floor: the fewest cores a grant takes.
-
-    Returns:
-        The cores a grant may take: the band's free headroom, high less
-        load as a share of count rounded down, at least floor, at most
-        capped().
+        low: the min of the job's cores (corespan.span()).
+        high: their max.
+        light: whether its kind is light and reserves nothing.
+        reserve: the free cores left to the waiting jobs ahead of it, the
+            highest of their mins, so a job behind never starves their floor.
     """
-    room = math.floor(max(high - load, 0.0) * count / 100)
-    return min(capped(count, ceiling, floor), max(floor, room))
+
+    low: int
+    high: int
+    light: bool
+    reserve: int
 
 
-def need(entry: dict, booked: dict | None, count: int) -> int:
-    """Args:
-        entry: the granted queue entry; a declared `cpus` wins.
-        booked: the footprint the grant booked, {ram, cpu} in percent of
-            the host, or None while its kind is not learned yet.
-        count: the online cores.
-
-    Returns:
-        The cores the job may use: the declared count, else its booked CPU
-        share of count rounded up, at least 1.
-    """
-    if entry.get(CPUS):
-        return entry[CPUS]
-    return max(1, math.ceil((booked or {}).get("cpu", 0) * count / 100))
-
-
-def allot(entries: list[dict], entry_id: str, wanted: int, cores: list[int], size: int) -> list[int]:
+def allot(entries: list[dict], entry_id: str, ask: Ask, cores: list[int], size: int) -> list[int]:
     """Args:
         entries: every queue entry; active ones hold their `cores`.
         entry_id: the entry being granted.
-        wanted: need() of it, at most sized().
+        ask: what it asks for.
         cores: online().
         size: capped(), the budget's core count.
 
     Returns:
-        Up to wanted of the budget cores (the first size cores) no other
-        active entry holds, lowest first; the first wanted budget cores
-        when every budget core is held, so a granted job never runs unpinned
-        and its pin keeps its size.
+        The budget cores (the first size cores) no other active entry
+        holds, past the first ask.reserve of them, lowest first, at most
+        ask.high, once at least ask.low of them are free; [] while fewer
+        are, so the job waits; a light job then gets the first ask.low
+        budget cores, so it never waits for a core.
     """
     budget = cores[:size]
     held = {core for e in entries if e["status"] == "active" and e["id"] != entry_id for core in e.get(CORES) or ()}
-    free = [core for core in budget if core not in held]
-    return free[:wanted] or budget[:wanted]
+    free = [core for core in budget if core not in held][ask.reserve:]
+    if len(free) >= ask.low:
+        return free[:ask.high]
+    return budget[:ask.low] if ask.light else []
 
 
 def committed(entries: list[dict], busy: dict[int, float]) -> float:
@@ -94,14 +80,14 @@ def committed(entries: list[dict], busy: dict[int, float]) -> float:
 
     Returns:
         The host CPU in percent the pinned jobs and everything beside them
-        take as one budget: a core an active entry holds counts as fully
-        busy whatever its job uses right now, every other core as busy as
-        it was; 0 without a held core or a sample.
+        take as one budget: every core, a held one too, as busy as it was,
+        so the size of a pin, widened over idle cores, never inflates the
+        band; 0 without a held core or a sample.
     """
     held = {core for e in entries if e["status"] == "active" for core in e.get(CORES) or ()}
     if not held or not busy:
         return 0.0
-    return sum(100.0 if core in held else value for core, value in busy.items()) / len(busy)
+    return sum(busy.values()) / len(busy)
 
 
 def budget_reason(taken: float, need: float, high: float) -> str | None:
@@ -166,7 +152,7 @@ def line(entry_id: str, cores: list[int], cpu: float, mem: float, job_cpu: float
         cpu: host CPU busy in percent over the load window.
         mem: host RAM used in percent.
         job_cpu: the job tree's CPU since the last line, in percent of the
-            host, None on its first line.
+            cores it is pinned to now, None on its first line.
         window: the job tree's CPU over the same load window as cpu, in
             percent of the host, None on its last line.
 

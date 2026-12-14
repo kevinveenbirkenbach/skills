@@ -154,17 +154,35 @@ def ramping_ram(entries: list[dict], now: float, signatures: dict[str, dict], ki
         others. An older job counts as ramped, its RAM inside the RAM used;
         one that peaks later is bounded by the memory stage only.
     """
-    return ramping(entries, now, mem, GRANTED_MEM, lambda e: ram_share(e, signatures, kinds), ramp)
+    young = [e for e in entries if e["status"] == "active" and ramps(e, now, ramp)]
+    return ramping(young, mem, GRANTED_MEM, lambda e: ram_share(e, signatures, kinds))
 
 
 def ramping_cpu(entries: list[dict], now: float, signatures: dict[str, dict], kinds: dict[str, dict],
                 cpu: float, ramp: float = RAMP_SECONDS) -> float:
     """Returns:
-        ramping_ram() for CPU busy cpu: the young jobs' CPU shares (0 for a
-        kind not learned yet) less what CPU busy gained since the earliest
-        grant that recorded it (GRANTED_CPU).
+        ramping_ram() for CPU busy cpu over every job granted less than ramp
+        seconds ago, SETTLED or not (that is a RAM plateau, not CPU): each
+        books its learned CPU share, a kind not learned yet one core of the
+        host's, never its whole pin (granted at its max, it would hold back
+        every grant while it idles), less what CPU busy gained since the
+        earliest grant that recorded it (GRANTED_CPU).
     """
-    return ramping(entries, now, cpu, GRANTED_CPU, lambda e: (footprint(e, signatures, kinds) or {"cpu": 0.0})["cpu"], ramp)
+    host = max(1, len(watch.core_times()))
+    young = [e for e in entries if e["status"] == "active" and now - (e.get("granted") or now) < ramp]
+    return ramping(young, cpu, GRANTED_CPU, lambda e: cpu_booking(footprint(e, signatures, kinds), host))
+
+
+def cpu_booking(share: dict[str, float] | None, host: int) -> float:
+    """Args:
+        share: footprint() of a young job, None for a kind not learned yet.
+        host: the host's online cores.
+
+    Returns:
+        The CPU percent ramping_cpu() books for it: its learned share, else
+        one core of the host's.
+    """
+    return 100 / host if share is None else share["cpu"]
 
 
 def ramps(entry: dict, now: float, ramp: float = RAMP_SECONDS) -> bool:
@@ -175,9 +193,18 @@ def ramps(entry: dict, now: float, ramp: float = RAMP_SECONDS) -> bool:
     return now - (entry.get("granted") or now) < ramp and not entry.get(SETTLED)
 
 
-def ramping(entries: list[dict], now: float, measured: float, mark: str, share: Callable[[dict], float],
-            ramp: float = RAMP_SECONDS) -> float:
-    young = [e for e in entries if e["status"] == "active" and ramps(e, now, ramp)]
+def ramping(young: list[dict], measured: float, mark: str, share: Callable[[dict], float]) -> float:
+    """Args:
+        young: the active jobs that may still add load.
+        measured: the load measured now.
+        mark: the entry key of the load measured at its grant.
+        share: what a job adds once ramped.
+
+    Returns:
+        The shares of the young jobs with a mark less what measured gained
+        since the earliest mark, between 0 and those shares, plus the whole
+        share of the others.
+    """
     dated = [e for e in young if mark in e]
     gained = max(0.0, measured - min((e[mark] for e in dated), default=measured))
     ramp = max(0.0, sum(share(e) for e in dated) - gained)

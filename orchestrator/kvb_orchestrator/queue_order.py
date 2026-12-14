@@ -33,7 +33,8 @@ LEARNED_CONTROL_KEYS = {"strategy": dict, "policy": dict, "policy_bounds": dict,
 PROFILE_MODE = re.compile(r"(?![- ])[A-Za-z0-9 _-]{1,32}(?<! )")
 RING_KEYS = {"colour": str, "style": str, "width": int}
 SPREAD_KEYS = ("p85_s", "p95_s")
-VALUE_FIELDS = ("cpu", "ram", "disk", "slots")
+VALUE_FIELDS = ("cpu", "ram", "disk", "slots", "cores_min", "cores_max")
+CORE_COUNTS = ("granted", "online")
 OVERRIDE_KEYS = ("id", "scope", "repository", "job", "field", "by")
 LAYER_NAMES = ("branch", "repository", "subkind", "kind")
 ETA_SOURCES = ("own", "own-few", "kind", "all")
@@ -95,15 +96,18 @@ def learning_of(raw: object) -> dict | None:
     """Returns:
         The learning of a `queue.py list --json` row (requirement 270):
         source one of LAYER_NAMES or None, subkind a bounded text or None,
-        values {cpu, ram, disk, slots: {learned, effective: amount() or
-        None, override: override_of()}}; None for a row without one.
+        cores {granted, online: amount() or None}, values {cpu, ram, disk,
+        slots, cores_min, cores_max: {learned, effective: amount() or None,
+        override: override_of()}}; None for a row without one.
     """
     if not isinstance(raw, dict) or not isinstance(raw.get("values"), dict):
         return None
     values = {field: raw["values"].get(field) if isinstance(raw["values"].get(field), dict) else {} for field in VALUE_FIELDS}
+    counts = raw.get("cores") if isinstance(raw.get("cores"), dict) else {}
     return {
         "source": raw.get("source") if raw.get("source") in LAYER_NAMES else None,
         "subkind": bounded(raw.get("subkind")),
+        "cores": {key: amount(counts.get(key)) for key in CORE_COUNTS},
         "values": {field: {"learned": amount(value.get("learned")), "effective": amount(value.get("effective")), "override": override_of(value.get("override"))}
                    for field, value in values.items()},
     }

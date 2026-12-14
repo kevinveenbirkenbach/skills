@@ -18,7 +18,7 @@ SCRIPT = HERE / "queue.py"
 DESCRIPTION = ast.get_docstring(ast.parse(SCRIPT.read_text(encoding="utf-8"))).splitlines()[0]
 PART_NAMES = (
     "heat", "settings", "signatures", "learning", "overrides", "load", "store", "joblog", "reasons", "backfill", "order",
-    "grant", "decision", "escalation", "block", "hold", "poll", "holder", "commands", "controls", "configure",
+    "grant", "decision", "escalation", "block", "widen", "hold", "poll", "holder", "commands", "controls", "configure",
 )
 SIBLINGS = {
     "watch": SKILLS / "kvb-org-organize" / "scripts" / "watch.py",
@@ -32,6 +32,7 @@ SIBLINGS = {
     "aimd": HERE / "aimd.py",
     "titles": HERE / "titles.py",
     "cores": HERE / "cores.py",
+    "corespan": HERE / "corespan.py",
     "lightgate": HERE / "lightgate.py",
     "priority": HERE / "priority.py",
     "thermal": HERE / "thermal.py",
@@ -137,7 +138,6 @@ BARRIER = "barrier"
 HELD_BY_BARRIER = "held by barrier "
 OVERRIDES = "overrides"
 OVERRIDE_SEQ = "override_seq"
-OVERRIDE_FIELDS = ("slots", "ram", "cpu", "disk")
 SHARE_FIELDS = ("ram", "cpu")
 OVERRIDE_HOURS = (1, 168)
 SCOPE = re.compile(r"([a-z0-9][a-z0-9_-]{0,63})(?:/([a-z0-9][a-z0-9_-]{0,31}))?")
@@ -171,6 +171,8 @@ standstill = sibling("standstill")
 nofollow = sibling("nofollow")
 limit_file = sibling("limits")
 cores = sibling("cores")
+corespan = sibling("corespan")
+OVERRIDE_FIELDS = ("slots", "ram", "cpu", "disk", *corespan.FIELDS)
 lightgate = sibling("lightgate")
 aimd = sibling("aimd")
 titles = sibling("titles")

@@ -85,6 +85,9 @@ console.log(JSON.stringify({
   bare: Q.sliders({id: "x"}),
   argvs: Q.stagedArgvs(job, {ram: {value: 25, scope: "subkind"}, cpu: {value: 40, scope: "job"}, slots: {value: 4, scope: "job"}}, "4h"),
   forever: Q.stagedArgvs(job, {disk: {value: 3, scope: "kind"}}, "permanent"),
+  cores: ((cored) => ({sliders: Q.sliders(cored).slice(4).map((spec) => [spec.field, spec.min, spec.max, spec.step, spec.effective, spec.scopes]), text: [Q.coresText(cored), Q.coresText({...cored, learning: {...cored.learning, cores: {granted: null, online: 20}}}), Q.coresText({id: "x"})],
+    argvs: Q.stagedArgvs(cored, {cores_min: {value: 8, scope: "job"}, cores_max: {value: 18, scope: "subkind"}}, "1h")}))({...job, learning: {...job.learning, cores: {granted: 6, online: 20},
+    values: {...values, cores_min: {learned: 12, effective: 12, override: null}, cores_max: {learned: 16, effective: 16, override: null}}}}),
   barrierReason: Q.reason({status: "waiting", reason: "held by barrier test-3"}),
   list: Q.listValues(job).map((value) => [value.field, value.effective, Q.symbol(value.override)]),
   listNone: Q.listValues({id: "x"}),
@@ -405,6 +408,18 @@ class TestQueueTabLayers(unittest.TestCase):
         for argv in [*self.data["argvs"], *self.data["forever"]]:
             self.assertEqual(signing.queue_argv(argv), argv)
 
+    def test_the_cores_row_names_granted_of_online_and_its_min_and_max_sliders_sign_like_the_other_rows(self):
+        cores = self.data["cores"]
+        self.assertEqual(cores["sliders"], [["cores_min", 1, 20, 1, 12, ["kind", "subkind", "job"]], ["cores_max", 1, 20, 1, 16, ["kind", "subkind", "job"]]])
+        self.assertEqual(cores["text"], ["Cores 6 of 20", "Cores – of 20", "Cores –"])
+        self.assertEqual(cores["argvs"], [["overrides", "set", "test", "--job", "test-6401", "--cores-min", "8", "--hours", "1"],
+                                          ["overrides", "set", "test/e2e", "--cores-max", "18", "--hours", "1"]])
+        for argv in cores["argvs"]:
+            self.assertEqual(signing.queue_argv(argv), argv)
+
+    def test_negative_control_a_zero_core_floor_is_refused_before_it_queues(self):
+        self.assertRaises(signing.Refused, signing.queue_argv, ["overrides", "set", "test", "--cores-min", "0", "--hours", "1"])
+
 
 class TestQueueRowLayers(unittest.TestCase):
     def test_a_row_carries_its_pins_needs_and_learning_bounded_and_an_older_row_none_of_them(self):
@@ -422,6 +437,13 @@ class TestQueueRowLayers(unittest.TestCase):
         self.assertIsNone(queue_order.queue_job({**raw, "learning": {"source": "nowhere", "values": {}}})["learning"]["source"])
         older = queue_order.queue_job({"id": "test-2", "status": "waiting"})
         self.assertFalse({"jump", "barrier", "learning", "needs"} & set(older))
+
+    def test_a_row_serves_its_core_span_and_its_granted_of_online_cores_bounded(self):
+        ride = {"id": "o2", "scope": "quality-high", "repository": None, "job": "quality-high-7", "field": "cores_max", "value": 18, "expires": None, "by": "Operator", "at": 1}
+        values = {"cores_min": {"learned": 12, "effective": 12, "override": None}, "cores_max": {"learned": 16, "effective": 18, "override": ride}}
+        learning = queue_order.queue_job({"id": "quality-high-7", "learning": {"values": values, "cores": {"granted": 14, "online": "x"}}})["learning"]
+        self.assertEqual([learning["values"]["cores_min"], learning["values"]["cores_max"]["effective"], learning["values"]["cores_max"]["override"]["field"], learning["cores"]],
+                         [{"learned": 12.0, "effective": 12.0, "override": None}, 18.0, "cores_max", {"granted": 14.0, "online": None}])
 
     def test_learned_keeps_the_table_and_the_overrides_of_a_queue_that_prints_them(self):
         data = {**LEARNED, "table": [{"kind": "test"}], "overrides": [], "unknown": 1}

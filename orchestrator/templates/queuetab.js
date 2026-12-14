@@ -9,6 +9,7 @@ const QueueTab = (() => {
   const DURATIONS = [["1h", "1 h", 1], ["4h", "4 h", 4], ["24h", "24 h", 24], ["7d", "7 d", 168], ["permanent", "permanent", null]];
   const DEFAULT_DURATION = "24h";
   const FIELDS = [["cpu", "CPU", "%", 100], ["ram", "RAM", "%", 100], ["disk", "Disk", "GB", null]];
+  const CORE_FIELDS = [["cores_min", "Min cores"], ["cores_max", "Max cores"]];
   const TABLE_FIELDS = [["slots", "Slots"], ["ram", "RAM %"], ["cpu", "CPU %"]];
   const SLOT_MAX = 12;
   const SYMBOLS = {override: {icon: "bi-hand-index-thumb", label: "override"}, learned: {icon: "bi-mortarboard", label: "learned"}};
@@ -734,8 +735,9 @@ const QueueTab = (() => {
 
   /**
    * @param job - a row of state.queue_jobs.
-   * @returns the sliders of its card (270, decision 8): CPU, RAM, Disk, then the Kind's parallel slots, each
-   * {field, label, unit, max, learned, effective, override, symbol, scopes}; [] for a job without learning.
+   * @returns the sliders of its card (270, decision 8): CPU, RAM, Disk, then the Kind's parallel slots, then the min
+   * and max of its core span from 1 up to the online cores for a row with an effective span, each {field, label, unit, min, max, step, learned, effective,
+   * override, symbol, scopes}; [] for a job without learning.
    */
   function sliders(job) {
     const values = job && job.learning ? job.learning.values : null;
@@ -747,7 +749,23 @@ const QueueTab = (() => {
       const effective = value.effective ?? value.learned ?? 0;
       return {field, label, unit, max: max ?? Math.max(10, Math.ceil(effective * 2)), learned: value.learned ?? null, effective, override: value.override || null, symbol: symbol(value.override), scopes};
     };
-    return [...FIELDS.map(([field, label, unit, max]) => one(field, label, unit, max, ["kind", "subkind", "job"])), one("slots", "Slots", "", SLOT_MAX, ["kind", "subkind"])];
+    const stepped = (spec, step, min) => ({...spec, step, min});
+    const spans = CORE_FIELDS.filter(([field]) => field in values && values[field].effective !== null)
+      .map(([field, label]) => stepped(one(field, label, "cores", job.learning.cores.online, ["kind", "subkind", "job"]), 1, 1));
+    return [...FIELDS.map(([field, label, unit, max]) => stepped(one(field, label, unit, max, ["kind", "subkind", "job"]), 0.5, 0)), stepped(one("slots", "Slots", "", SLOT_MAX, ["kind", "subkind"]), 1, 0), ...spans];
+  }
+
+  /**
+   * @param job - a row of state.queue_jobs.
+   * @returns {string} the Cores row's head: the cores a running job holds of the online ones, "–" for a count queue.py
+   * sends as null; "Cores –" for a row without learning or without its cores.
+   */
+  function coresText(job) {
+    if (!job.learning || !job.learning.cores) {
+      return "Cores –";
+    }
+    const shown = (count) => (count === null ? "–" : count);
+    return `Cores ${shown(job.learning.cores.granted)} of ${shown(job.learning.cores.online)}`;
   }
 
   /**
@@ -772,7 +790,7 @@ const QueueTab = (() => {
     const time = hours === null ? ["--permanent"] : ["--hours", String(hours)];
     return Object.entries(staged || {}).map(([field, {value, scope}]) => {
       const own = scope === "job" && field !== "slots";
-      return ["overrides", "set", scopeName(job, own ? "kind" : scope), ...(own ? ["--job", job.id] : []), `--${field}`, String(value), ...time];
+      return ["overrides", "set", scopeName(job, own ? "kind" : scope), ...(own ? ["--job", job.id] : []), `--${field.replace("_", "-")}`, String(value), ...time];
     });
   }
 
@@ -993,10 +1011,10 @@ const QueueTab = (() => {
     return {cpu, ram, share: cpu === null ? null : Math.min(100, Math.round((100 * cpu) / high)), held: absolute > 0, absolute, flexible: flexible.length, text};
   }
 
-  return {SUBS, KEY, GROUPS, REASONS, ACTIONS, DURATIONS, DEFAULT_DURATION, FIELDS, TABLE_FIELDS, SYMBOLS, ETA_SOURCES, MINI, AREAS, MOTION_MS, ASK_TIMEOUT_MS, ASK_POLL_MS, CAROUSEL, CAROUSEL_KEY,
+  return {SUBS, KEY, GROUPS, REASONS, ACTIONS, DURATIONS, DEFAULT_DURATION, FIELDS, CORE_FIELDS, TABLE_FIELDS, SYMBOLS, ETA_SOURCES, MINI, AREAS, MOTION_MS, ASK_TIMEOUT_MS, ASK_POLL_MS, CAROUSEL, CAROUSEL_KEY,
     REASON_MAX, TAIL_MS, PRIORITY, PRIORITY_SCOPES, profileCycle, profileLook, sub, groups, reason, held, eta, times, bar, ring, badge, delta, bars, next, steps, deciding, why, ask, askState, askCause, moveArgv, cancelArgv,
     carousel, glide, nextLeft, edges, following, cards, mini, tip, motion, headline, details, outside, summaries, batchArgv, symbol, tooltip, expiry, trend, controlRows, overrideRows, defaultScope, sliders,
-    scopeName, stagedArgvs, listValues, priorityOf, priorityBadge, priorityRules, agentMode, priorityArgv, priorityRmArgv, agentArgv, startArgv, startIds, actRefusal, priorityPickers, priorityRoom};
+    coresText, scopeName, stagedArgvs, listValues, priorityOf, priorityBadge, priorityRules, agentMode, priorityArgv, priorityRmArgv, agentArgv, startArgv, startIds, actRefusal, priorityPickers, priorityRoom};
 })();
 if (typeof module === "object" && module.exports) {
   module.exports = QueueTab;
