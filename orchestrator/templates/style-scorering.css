@@ -6,15 +6,24 @@
 .score-ring:focus-visible { outline: 2px solid var(--accent); outline-offset: 22px; }
 .score-ring-value { position: relative; font-weight: 700; font-size: 0.8rem; }
 .score-orbit { position: absolute; inset: -18px; border-radius: 50%; opacity: 0; pointer-events: none; transition: opacity 0.6s ease; animation: score-spin 24s linear infinite; }
-.score-ring.orbiting .score-orbit { opacity: 1; pointer-events: auto; }
+.score-ring:is(.orbiting, .open) .score-orbit { opacity: 1; pointer-events: auto; }
+.score-ring:is(.held, .open) .score-orbit { animation-play-state: paused; }
 .score-point { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px; padding: 0; border: 2px solid var(--panel); border-radius: 50%;
   display: grid; place-items: center; font-size: 11px; line-height: 1; background: var(--point-tone);
   transform: rotate(calc(var(--i) / var(--n) * 1turn)) translate(40px) rotate(calc(var(--i) / var(--n) * -1turn)); }
 button.score-point { cursor: pointer; }
 button.score-point:focus-visible { outline: 2px solid var(--accent); }
-.score-detail { position: absolute; top: calc(100% + 22px); right: -18px; z-index: 5; width: max-content; max-width: min(320px, 80vw); padding: 8px 10px; border: 1px solid var(--line-strong);
-  border-radius: 8px; background: var(--panel); display: grid; gap: 4px; font-size: 0.85rem; text-align: left; }
+.score-detail { --shift: 0px; position: absolute; top: calc(100% + 36px); left: 50%; z-index: 5; width: max-content; max-width: min(320px, 80vw); padding: 8px 30px 8px 10px;
+  border: 1px solid var(--line-strong); border-radius: 8px; background: var(--panel); display: grid; gap: 4px; font-size: 0.85rem; text-align: left;
+  transform: translateX(calc(-50% + var(--shift))); }
+.score-detail[hidden] { display: none; }
+.score-detail::before { content: ""; position: absolute; top: -6px; left: calc(50% - var(--shift)); width: 10px; height: 10px; margin-left: -5px;
+  border: solid var(--line-strong); border-width: 1px 0 0 1px; background: var(--panel); transform: rotate(45deg); }
 .score-detail em { color: var(--muted); }
+.score-detail-close { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; display: grid; place-items: center;
+  background: none; color: var(--muted); cursor: pointer; }
+.score-detail-close:hover { color: inherit; background: var(--line); }
+.score-detail-close:focus-visible { outline: 2px solid var(--accent); }
 @keyframes score-spin { to { transform: rotate(1turn); } }
 :where(.calm) {
   .score-orbit { animation: none; transition: none; }
