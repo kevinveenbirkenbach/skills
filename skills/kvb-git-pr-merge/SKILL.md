@@ -13,7 +13,9 @@ merge_gate.py gate <owner/repo> <number> [--side <login> ...] [--json]
 ```
 
 Exit 0 only when every required check on the head commit is green (a
-skipped one is not), every review thread is resolved, and every top-level
+skipped one is not), every context the base branch requires has reported on
+the head commit (a missing one is open), GitHub's `mergeStateStatus` is
+neither `BLOCKED` nor `UNKNOWN`, every review thread is resolved, and every top-level
 comment and review body from CodeRabbit, code scanning or code quality bots
 and people has a later comment or review from the PR's side (its author and
 each `--side` login) that links the item (its URL or `#anchor`) or quotes one
