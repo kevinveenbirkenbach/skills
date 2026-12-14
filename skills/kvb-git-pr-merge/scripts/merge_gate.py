@@ -2,9 +2,10 @@
 """
 Args:
     gate <owner/repo> <number> [--side <login> ...] [--json]: one GraphQL
-        query; exit 0 when every required check on the head commit is green,
-        every context the base branch requires (refUpdateRule) has reported
-        on the head commit, mergeStateStatus is neither BLOCKED nor UNKNOWN,
+        query; exit 0 when every check on the head commit is green (a
+        skipped one passes only outside the required set), every context the
+        base branch requires (refUpdateRule) has reported on the head commit,
+        mergeStateStatus is CLEAN or HAS_HOOKS,
         every review thread is resolved, and every top-level comment and
         review body by someone outside the PR's side has a later comment or
         review from that side that links it (its URL or #anchor) or quotes
@@ -30,7 +31,8 @@ import sys
 from pathlib import Path
 
 GREEN = ("SUCCESS", "NEUTRAL")
-HELD = ("BLOCKED", "UNKNOWN")
+QUIET = ("SKIPPED",)
+MERGEABLE = ("CLEAN", "HAS_HOOKS")
 AGENT_NOTE = "🤖 Agent"
 FIRST_LINE = 120
 SEPARATORS = ("&&", "||", ";", "|")
@@ -113,13 +115,16 @@ def required(pull: dict) -> list[tuple[str, str, str]]:
     return [(name, state, link) for name, state, link, marked in contexts(pull) if marked or name in names]
 
 
+def failing(pull: dict) -> list[str]:
+    needed = {name for name, _, _ in required(pull)}
+    return [f"check {name} {state.lower()} {link}" for name, state, link, _ in contexts(pull) if state not in GREEN and (name in needed or state not in QUIET)]
+
+
 def checks(pull: dict) -> list[str]:
-    names = dict.fromkeys(protected(pull))
     reported = {name for name, _, _, _ in contexts(pull)}
-    failing = [f"check {name} {state.lower()} {link}" for name, state, link in required(pull) if state not in GREEN]
-    missing = [f"check {name} missing -" for name in names if name not in reported]
-    state = pull.get("mergeStateStatus") or "UNKNOWN"
-    return [*failing, *missing, *([f"merge {state.lower()} -"] if state in HELD else [])]
+    missing = [f"check {name} missing -" for name in dict.fromkeys(protected(pull)) if name not in reported]
+    state = pull["mergeStateStatus"]
+    return [*failing(pull), *missing, *([f"merge {state.lower()} -"] if state not in MERGEABLE else [])]
 
 
 def threads(pull: dict) -> list[str]:
