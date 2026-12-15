@@ -363,3 +363,4 @@ skill defines the format.
 - [375 - OpenProject Boards per Circle](375-openproject-boards-per-circle.md)
 - [376 - Match Review Keeps Its Place](376-match-review-keeps-its-place.md)
 - [377 - Script Pages on Command Cards](377-script-pages-on-command-cards.md)
+- [378 - Rules for Every Command](378-rules-for-every-command.md)
