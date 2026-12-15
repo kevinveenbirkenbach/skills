@@ -357,3 +357,7 @@ skill defines the format.
 - [360 - Agent Priority Order on Home](360-agent-priority-order-on-home.md)
 - [361 - Running Jobs on the Queue Clock](361-running-jobs-on-the-queue-clock.md)
 - [362 - Every Status and Kind in the Filter](362-every-status-and-kind-in-the-filter.md)
+- [372 - Walle as an External Colleague](372-walle-as-external-colleague.md)
+- [373 - Circles and Channels](373-circles-and-channels.md)
+- [374 - Thread Tracking Across Transports](374-thread-tracking-across-transports.md)
+- [375 - OpenProject Boards per Circle](375-openproject-boards-per-circle.md)
