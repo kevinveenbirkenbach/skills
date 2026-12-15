@@ -1,0 +1,80 @@
+# 354 - Match Full-Size Mode
+
+## User Story
+
+As the operator, I want a Match mode that fills the whole width and height
+between the top navigation and the bottom bar, with the deck and the buttons
+on side rails, so that documents and diffs get the room while the view stays
+clearly Match.
+
+## Decisions (operator-confirmed 2026-12-14; do not re-litigate)
+
+1. **Full size** (operator 2026-12-14): the card fills the full width and
+   the full height between the top navigation and the bottom bar.
+2. **Side rails** (card ab80230a): the deck avatars sit on a slim vertical
+   rail on the left (the current card's agent largest, the rail scrolls);
+   the three buttons sit on a vertical rail on the right (✓ top, ↑ middle,
+   ✕ bottom), always visible. Rejected: floating controls (a pill over the
+   document), split view (document two thirds, card one third).
+3. **One-line head** (deck dots operator-confirmed 2026-12-15): the card
+   head shrinks to one line with agent, kind and question and keeps the
+   agent's gradient; the deck dots are the avatar rail of decision 2
+   (297), which the mode keeps on the left, so the view stays recognisable
+   as Match; choice options sit as one row of chips under it; documents
+   and diffs take the rest.
+4. **Switch** (key operator-confirmed 2026-12-15): a ⛶ button in the card
+   head and Shift+F toggle the mode; F stays the comment key everywhere,
+   and Shift+F typed into a text field toggles nothing; the browser
+   remembers the mode.
+5. **Keys unchanged**: every Match key keeps working in the mode.
+6. **Design standard**: follows 306; files `page-match.js` and its
+   stylesheet.
+
+## Approach
+
+```mermaid
+flowchart TD
+    subgraph P["🧭 0 · Preparation"]
+        P1["📋 Write requirement"] --> P2{"✅ Operator approves?"}
+        P2 -- "✏️ corrections" --> P1
+    end
+    P2 -- "🤖 yes" --> A1
+    subgraph A["🛠️ A · Implementation"]
+        A1["🖥️ Full-size layout, rails, one-line head, switch"] --> A2{"🧪 Unit, E2E green?"}
+        A2 -- "🔴 no: fix" --> A1
+        A2 -- "🟢 yes" --> AF{"💬 Operator feedback with screenshots?"}
+        AF -- "✏️ changes" --> A1
+    end
+    AF -- "👍 fits" --> D1["🏁 Review, commit with operator OK, hand-over"]
+```
+
+## Acceptance Criteria
+
+### Layout
+
+- [ ] With the mode on at 1920×1080 and at 1366×768, the card spans the
+      viewport width minus the two rails and the height from the
+      navigation's bottom edge to the bottom bar's top edge (bounding
+      boxes, 2 px tolerance).
+- [ ] The left rail holds every deck avatar; the right rail holds ✓, ↑
+      and ✕ top to bottom; both stay in view while the document scrolls.
+- [ ] The head is one line high and keeps the agent's gradient; the deck
+      dots stay as the avatar rail on the left.
+
+### Switch
+
+- [ ] Shift+F and ⛶ toggle the mode, Shift+F typed into a text field does
+      not; after a reload the mode is as it was left.
+- [ ] With the mode off, the existing Match E2E specs stay green.
+
+### Tests
+
+- Unit:
+  - [ ] The stored mode toggles and reads back.
+  - [ ] Shift+F toggles the mode; typed into a text field it does not; F
+        stays the comment key.
+- Integration:
+  - [ ] n/a: browser-only state, no hub API.
+- E2E:
+  - [ ] The layout checks above at both viewport sizes, Shift+F at
+        1366×768 and 390×844, and the reload.

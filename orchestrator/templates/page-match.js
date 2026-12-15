@@ -631,13 +631,37 @@
   const peeksKey = () => (matchView.dom && matchView.dom.home ? STORE.homePeeks : STORE.peeks);
   const peeksShown = () => (peeksKey() === STORE.homePeeks ? stored(STORE.homePeeks, false) === true : stored(STORE.peeks, true) !== false);
   const matchWide = () => stored(STORE.wide, false) === true;
+  const matchFull = () => stored(STORE.full, false) === true;
 
+  /**
+   * @returns {boolean} true: the mode switched and the deck redrew.
+   */
+  function flipFull() {
+    keep(STORE.full, !matchFull());
+    drawMatch(true);
+    return true;
+  }
+
+  /**
+   * @returns {HTMLElement} ⛶, the full-size switch of a card head (354), kept in this browser, also on Shift+F: on, the
+   * card takes the whole room between the top navigation and the bottom bar, the deck dots on a rail left of it, the
+   * buttons on a rail right.
+   */
+  function fullToggle() {
+    const full = matchFull();
+    return iconBtn(full ? "bi-fullscreen-exit" : "bi-fullscreen", full ? "Normal size" : "Full size", "btn small ghost match-full-toggle", flipFull,
+      Shortcuts.hint("match-full", full ? "Normal size: the head, the deck and the buttons back around the card" : "Full size: the card fills the screen, the deck dots on a rail left, the buttons on a rail right"));
+  }
+
+  /**
+   * @returns {HTMLElement[]} the size switches of a card head: fullToggle(), then full width (035).
+   */
   function widenToggle() {
     const wide = matchWide();
-    return iconBtn(wide ? "bi-arrows-angle-contract" : "bi-arrows-angle-expand", wide ? "Normal width" : "Full width", "btn small ghost match-widen", () => {
+    return [fullToggle(), iconBtn(wide ? "bi-arrows-angle-contract" : "bi-arrows-angle-expand", wide ? "Normal width" : "Full width", "btn small ghost match-widen", () => {
       keep(STORE.wide, !matchWide());
       drawMatch(true);
-    }, wide ? "Normal width: the card back to at most 960 px" : "Full width: the card over the whole Match area");
+    }, wide ? "Normal width: the card back to at most 960 px" : "Full width: the card over the whole Match area")];
   }
 
   function marksOf(card) {
@@ -1203,11 +1227,11 @@
         scored ? scoreRing(scored.overall, scored.subs, card.title) : null),
       metrics.length ? h("ul", {class: "match-metrics", "aria-label": "Scores"}, metrics.map((metric) => h("li", {class: "match-metric", "data-metric": metric.id, title: revealed(`${metric.label}: ${metric.value}`)},
         h("span", {"aria-hidden": "true"}, metric.emoji), h("span", {class: "match-metric-label"}, metric.label), h("strong", {}, revealed(metric.value))))) : null,
-      h("div", {class: "states"}, h("span", {class: "pill match-kind", "data-tone": kindTone}, icon(kindIcon), kindName), modeChip(card), card.gate ? pill(`gate ${card.gate}`, card.gate === "pass" ? "ok" : "bad") : null,
+      h("div", {class: "states"}, h("span", {class: "pill match-kind", "data-tone": kindTone}, icon(kindIcon), h("span", {class: "match-kind-name"}, kindName)), modeChip(card), card.gate ? pill(`gate ${card.gate}`, card.gate === "pass" ? "ok" : "bad") : null,
         card.score && !metrics.length ? h("span", {class: "pill", "data-tone": "neutral"}, revealed(card.score)) : null, card.stale ? h("span", {class: "pill match-stale-pill", "data-tone": "bad"}, icon("bi-hourglass-split"), "stale") : null,
         card.handed ? h("span", {class: "pill match-handed-pill", "data-tone": "warn", title: revealed(`Handed back to ${card.handed.agent} ${new Date(card.handed.at).toLocaleString()}, no new version since: ${card.handed.reason}`)}, icon("bi-arrow-return-left"), `${card.handed.agent}, no answer`) : null, prChips(card)),
       placeRow(card),
-      h("h2", {class: "match-title", "data-full": card.title_full ? revealed(card.title_full) : null}, revealed(card.title)),
+      h("h2", {class: "match-title", "data-full": revealed(card.title_full || card.title)}, revealed(card.title)),
       card.kind === "commit" && card.message ? h("pre", {class: "commit-message", title: "The commit message approval.py commit records, bound by the review digest"}, revealedLines(card.message)) : null,
       card.kind === "ask" && card.message ? h("pre", {class: "commit-message"}, revealedLines(card.message)) : null,
       card.kind === "commit" ? h("p", {class: "muted commit-parent", title: `The parent commit the diff is drawn against, bound by the review digest: ${card.parent || "none, first commit"}`}, card.parent ? `parent ${card.parent.slice(0, 12)}` : "first commit") : null,
@@ -1995,7 +2019,7 @@
     const score = metrics.length ? h("span", {class: "match-focus-score"}, metrics.map((metric) => h("span", {class: "match-metric", "data-metric": metric.id, title: revealed(`${metric.label}: ${metric.value}`)}, h("span", {"aria-hidden": "true"}, metric.emoji), revealed(metric.value))))
       : card.score ? h("span", {class: "pill", "data-tone": "neutral"}, revealed(card.score)) : null;
     return h("header", {class: "match-head match-focus-head"}, agentLink(card.agent || "-", false, "match-name", {px: AvatarBadge.CHIP}), modeChip(card),
-      card.branch ? placeChip("branch", "bi-git", "Branch", card.branch, card.branch) : null, score, card.github ? null : prChips(card), h("span", {class: "spacer"}),
+      card.branch ? placeChip("branch", "bi-git", "Branch", card.branch, card.branch) : null, score, card.github ? null : prChips(card), h("span", {class: "spacer"}), fullToggle(),
       iconBtn("bi-x-lg", "Back to the card", "btn small ghost match-focus-close", () => matchFocusQuit(), Shortcuts.hint("focus-close", "Back to the whole card, every verdict kept")));
   }
 
@@ -2300,6 +2324,9 @@
     }
     if (move === "focusToggle") {
       return focusToggle();
+    }
+    if (move === "fullToggle") {
+      return !matchView.dom.home && flipFull();
     }
     if (matchView.focus && focusedOn(matchView.front)) {
       const focused = matchView.dom.stack.querySelector(".match-deck .match-card.front");
@@ -3231,6 +3258,7 @@
     }
     const behind = rotation.slice(1).filter((id) => id !== RELEASE).map((id) => byOpen.get(id));
     dom.stack.dataset.wide = String(matchWide());
+    dom.stack.dataset.full = String(matchFull() && !dom.home);
     dom.stack.dataset.focus = String(Boolean(matchView.focus));
     if (releasing) {
       matchView.front = null;
@@ -3247,6 +3275,7 @@
         swap();
         shown.querySelector(".match-body").scrollTop = scrolledRelease;
         glideStrip(peeksBelow, spots);
+        stripScroll(peeksBelow);
       }, instant);
       return;
     }
@@ -3306,6 +3335,7 @@
       }
       shown.querySelector(".match-body").scrollTop = scrolled;
       glideStrip(focused ? null : peeks, spots);
+      stripScroll(focused ? null : peeks);
       if (focused && shown.isConnected) {
         focusScroll(front, shown.querySelector(".match-body"), same);
       }

@@ -84,3 +84,17 @@
       ghost.animate(move.frames, {duration: move.duration, easing: "ease-in", fill: "forwards"}).finished.then(gone, gone);
     });
   }
+
+  /**
+   * @param {Element|null} strip the deck strip just drawn.
+   * In full-size mode, where the strip is the left rail (354) and every redraw draws it new at its top, scrolls the
+   * rail to the nearest edge that shows the current token whole; the page itself never scrolls.
+   */
+  function stripScroll(strip) {
+    const now = strip && strip.isConnected && strip.closest('.match-stack[data-full="true"]') ? strip.querySelector('.match-deck-token[aria-current="true"]') : null;
+    if (!now) {
+      return;
+    }
+    const [edge, box] = [strip.getBoundingClientRect(), now.getBoundingClientRect()];
+    strip.scrollTop += Math.min(0, box.top - edge.top) + Math.max(0, box.bottom - edge.bottom);
+  }
