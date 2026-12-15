@@ -350,3 +350,4 @@ skill defines the format.
 - [350 - One Routing Table in Controls](350-one-routing-table-in-controls.md)
 - [351 - Review Runs in Plain Sight](351-review-runs-in-plain-sight.md)
 - [358 - Rank Plate on the Ring Band](358-rank-plate-on-the-ring-band.md)
+- [360 - Agent Priority Order on Home](360-agent-priority-order-on-home.md)

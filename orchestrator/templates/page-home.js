@@ -190,7 +190,7 @@
   Panels.item("ancestry", (id) => `Ancestry ${id}`, "#artifacts/tree", (size, id) => homeAncestry(id));
   Panels.item("person", (id) => `Principal ${labelOf(`${HumanAgents.PREFIX}${id}`)}`, "#agents/orbit", (size, id) => personTile(id));
   Panels.panel("artifacts/tree", "Artifacts: tree", "#artifacts/tree", () => homeTree(() => h("div", {class: "repos"}, treeCards("", true).nodes)), "", null, "details.card.repo[data-item]");
-  Panels.panel("agents/order", "Agents: priority", "#agents/hierarchy?open=panel:agents/order", homeOrder, "", null, "ol.order-list > li[data-name]");
+  Panels.panel("agents/order", "Agents: priority", "#agents/hierarchy?open=panel:agents/order", () => homeOrderBox(), "", null, "ol.order-list > li[data-name]");
   Panels.panel("tasks/operator", "Tasks: Waits on Operator", "#tasks/operator", homeInbox, "", null, "ol.home-inbox > li[data-wait], li.item.entry[data-ref]");
   Panels.panel("tasks/match", "Tasks: Match", "#tasks/match", () => homeMatch(), "", [6, 8], "article.match-card.front[data-card]");
   Panels.panel("resources-accounts", "Resources: accounts", overview("resources-accounts"), () => homeAccounts(), "", [12, 5], "tr[data-account]");
@@ -209,21 +209,6 @@
   const HOME_METRICS = {hardware: "Hardware", tokens: "Tokens", combined: "Combined"};
   const homeMetricView = (view) => Boolean(view) && Object.hasOwn(HOME_METRICS, view.chart) && (view.shown === null || Array.isArray(view.shown));
   const seriesName = (id) => Panels.raw(id).slice(Panels.raw(id).indexOf(":") + 1);
-
-  /**
-   * @returns {HTMLElement} the Agents: priority widget: state.agent_order as the Agent priority page orders it, the rank
-   * only in each link's tooltip.
-   */
-  function homeOrder() {
-    const order = state.agent_order;
-    const rankedLink = (name, index) => {
-      const link = agentLink(name);
-      FullText.tip(link, `${link.getAttribute("title")} · ${AgentOrder.tip(index, order.length)}`);
-      return link;
-    };
-    return order.length ? h("ol", {class: "order-list home-order", "aria-label": "Agent priority"}, order.map((name, index) => h("li", {"data-name": name}, rankedLink(name, index))))
-      : h("p", {class: "muted"}, "No agent with an office or an open task.");
-  }
 
   /**
    * @returns {HTMLElement} the GitHub tile (124): the summary of githubSummary(), read again once the last read is
