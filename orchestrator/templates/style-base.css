@@ -346,7 +346,7 @@ input[type="datetime-local"] { padding: 3px 6px; border: 1px solid var(--line-st
 .popup-head.agent-cover { --cover-gap: 6px; display: grid; justify-items: center; gap: var(--cover-gap); margin: calc(-1 * var(--sp-4)) calc(-1 * var(--sp-4)) 0; padding: 0 var(--sp-4); text-align: center; }
 .agent-band { display: flex; justify-content: flex-end; align-items: flex-start; gap: 4px; justify-self: stretch; height: calc(var(--cover-face) * (.5 + var(--avatar-ring-reach)) + 12px); margin: 0 calc(-1 * var(--sp-4)); padding: 8px; border-radius: var(--radius) var(--radius) 0 0; background: var(--ring-belt, var(--sunken)); }
 .agent-band .agent-outputs { display: flex; gap: 4px; }
-.agent-band .btn { background: var(--glass-card); }
+.agent-band .btn { position: relative; z-index: 1; background: var(--glass-card); }
 .agent-cover-face { display: flex; margin-block: calc(var(--cover-face) / -2 - var(--cover-gap)) calc(var(--cover-face) * var(--avatar-ring-reach)); }
 .agent-cover .avatar.big { width: var(--cover-face); height: var(--cover-face); }
 .agent-name-row { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; }

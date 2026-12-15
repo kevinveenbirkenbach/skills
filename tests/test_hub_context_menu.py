@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 
 from hub_support import HUB
 
@@ -64,8 +67,9 @@ const productLimit = adopt(drawn.panel, null, []).find((element) => element.tagN
 Panels.item("task", (id) => `Task ${id}`, "#tasks/list", () => null);
 const KEYS_OF = {Stage: "s2", Docs: "s3"};
 const NAMES = {s2: "Stage", s3: "Docs"};
-const calls = {tasks: [], pins: [], feedback: [], shown: [], toasts: [], closed: 0, stale: [], priority: []};
+const calls = {tasks: [], pins: [], feedback: [], shown: [], toasts: [], closed: 0, stale: [], priority: [], rings: []};
 const context = {
+  AvatarRings: require(`${dir}/avatarrings.js`), agentRingItems: (name, ring) => [{label: `${ring} of ${name}`, hint: "the ring's own entry", run: () => calls.rings.push(`${ring} ${name}`)}],
   console, Nav, Shortcuts, Panels, Prune, Element, QueueTab, agentPriority: () => "flexible", priorityAfter: (mode) => ({absolute: "flexible", flexible: "normal", normal: "absolute"})[mode], priorityLabel: (mode) => ({absolute: "Absolute", flexible: "Flexible", normal: "Normal"})[mode] ?? mode,setAgentPriority: (name) => calls.priority.push(name), sweepTask: (id) => calls.stale.push(`prune ${id}`), keepStale: (id) => calls.stale.push(`keep ${id}`), undoWords: () => "3 s remain to undo", JSON, Math, Object, Array, String, Number, Boolean, Promise, Map, Set, Intl,
   document: {activeElement: null, currentScript: null}, window: {innerWidth: 1366, innerHeight: 768, matchMedia: () => ({matches: false})}, navigator: {},
   state: {views: {all: {label: "All"}, "fuer-dich": {label: "For you"}}, tasks: [{task: "work/feature"}], inbox: [{kind: "review", id: "r1", title: "feat: x"}], graph: {nodes: []}},
@@ -109,6 +113,12 @@ out.agentHints = agentSections[0].items.filter((item) => item.label.startsWith("
 agentSections[0].items.filter((item) => item.label.startsWith("Priority")).forEach((item) => item.run());
 out.priority = calls.priority;
 out.operator = labels(ctxSections(new Element("span", {"data-face": "Operator"})))[0][0];
+const holder = new Element("div", {"data-agent": "s2"});
+const ringHit = new Element("span", {"data-avatar-ring": "isolation", "data-ring-agent": "Stage"}, holder);
+out.ring = labels(ctxSections(ringHit));
+ctxSections(ringHit)[0].items.forEach((item) => item.run());
+out.ringRan = calls.rings;
+out.ringHolder = labels(ctxSections(holder))[0];
 ui.screen = "rules";
 out.rules = labels(ctxSections(new Element("main", {})));
 ui.screen = "audit";
@@ -172,14 +182,39 @@ vm.runInNewContext(`${source}\n${probe}`, context);
 """
 
 
+def probed(folder: Path) -> dict:
+    """Args:
+        folder: the page templates PROBE reads, TEMPLATES or a changed copy for a negative control.
+
+    Returns:
+        What PROBE finds in the context menu they build.
+    """
+    done = subprocess.run(["node", "-e", PROBE, str(folder), json.dumps(SOURCES)], capture_output=True, text=True, timeout=60, check=False)
+    if done.returncode != 0:
+        raise AssertionError(done.stderr.strip()[:1200])
+    return json.loads(done.stdout)
+
+
 class TestHubContextMenu(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        done = subprocess.run(["node", "-e", PROBE, str(TEMPLATES), json.dumps(SOURCES)], capture_output=True, text=True, timeout=60, check=False)
-        if done.returncode != 0:
-            raise AssertionError(done.stderr.strip()[:1200])
-        cls.data = json.loads(done.stdout)
+        cls.data = probed(TEMPLATES)
         cls.general = [*(f"View: {label}" for label in cls.data["tabs"]), *GENERAL_TAIL]
+
+    def test_a_ring_of_the_agent_dialog_opens_its_own_entries_alone_and_its_holder_the_agent_menu_it_had(self):
+        self.assertEqual(self.data["ring"], [["element", "Ring 2", ["isolation of Stage"]]])
+        self.assertEqual(self.data["ringRan"], ["isolation Stage"])
+        self.assertEqual(self.data["ringHolder"], self.data["agent"][0])
+
+    def test_negative_control_a_ring_menu_merged_with_the_page_entries_is_caught(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            shutil.copytree(TEMPLATES, scratch, dirs_exist_ok=True)
+            page = Path(scratch) / "page-context.js"
+            source = page.read_text(encoding="utf-8")
+            self.assertIn("    if (ring) {\n", source)
+            page.write_text(source.replace("    if (ring) {\n", "    if (ring && false) {\n", 1), encoding="utf-8")
+            merged = probed(Path(scratch))["ring"]
+        self.assertNotEqual(merged, self.data["ring"])
 
     def test_the_element_items_come_first_then_the_tab_then_the_general_ones(self):
         self.assertEqual(self.data["task"], [

@@ -161,6 +161,7 @@
   }
 
   const CTX_KINDS = [
+    {kind: "ring", id: ctxAttr("data-avatar-ring"), title: (ring) => `Ring ${AvatarRings.RINGS.indexOf(ring) + 1}`, items: (node, ring) => agentRingItems(node.getAttribute("data-ring-agent"), ring)},
     {kind: "task", id: ctxAttr("data-task"), title: (id) => `Task ${id}`, items: ctxTaskItems},
     {kind: "agent", id: ctxAgentOf, title: (key) => nameOf(key), items: ctxAgentItems},
     {kind: "branch", id: ctxAttr("data-branch"), title: (name) => `Branch ${name}`, items: ctxBranchItems},
@@ -203,10 +204,15 @@
    * @param target - the element the menu is for.
    * @returns [{scope, title, items}]: the element's own items ending in Pin to Home › each nested area under the
    * pointer, innermost first, inside Match its Show filter, then the current tab's, the Sky ones (167), then the
-   * general ones; empty sections left out.
+   * general ones; empty sections left out. A ring of the agent dialog's avatar gets its own entries alone (359), so
+   * ring 2's menu stays read-only.
    */
   function ctxSections(target) {
     const found = ctxFound(target);
+    const [ring] = found.filter((seen) => seen.node === target && seen.kind === "ring");
+    if (ring) {
+      return [{scope: "element", title: ring.entry.title(ring.id), items: ring.entry.items(ring.node, ring.id)}];
+    }
     const provided = found.flatMap((seen) => seen.entry.items(seen.node, seen.id).map((item) => ({...item, scope: seen.kind, id: seen.id})));
     const items = [...paletteItems(), ...provided];
     const own = ctxOwn(found, items);

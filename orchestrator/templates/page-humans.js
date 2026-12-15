@@ -36,16 +36,25 @@
 
   /**
    * @param {string} key an agent key or a person's key.
-   * @returns {Object|null} its state.belts entry (311) as AvatarRings' belt {id, label}, the label marked "(override)"
-   * when the operator set it and "(last known)" when it was computed while a repository's commits were unknown
-   * (partial); a person's entry under the belt key the hub hands with it (person.belt.key), so the key
-   * rule lives in the hub alone; null while none is computed, for a person without a key, and for an agent whose name
-   * reads a human's entry.
+   * @returns {Object|null} its state.belts entry (311): a person's under the belt key the hub hands with it
+   * (person.belt.key), so the key rule lives in the hub alone, an agent's under its name; null while none is
+   * computed, for a person without a key, and for an agent whose name reads a human's entry.
    */
-  const beltOf = (key) => {
+  const beltHeld = (key) => {
     const node = HumanAgents.isPerson(key) ? humanNode(key) : null;
     const held = node ? state.belts[node.person.belt.key] : state.belts[nameOf(key)];
-    if (!held || (!node && key !== HUMAN && held.pool !== "agents")) {
+    return !held || (!node && key !== HUMAN && held.pool !== "agents") ? null : held;
+  };
+
+  /**
+   * @param {string} key an agent key or a person's key.
+   * @returns {Object|null} its beltHeld() entry as AvatarRings' belt {id, label}, the label marked "(override)" when
+   * the operator set it and "(last known)" when it was computed while a repository's commits were unknown (partial);
+   * null without one.
+   */
+  const beltOf = (key) => {
+    const held = beltHeld(key);
+    if (!held) {
       return null;
     }
     const marked = held.override ? " (override)" : held.partial ? " (last known)" : "";

@@ -351,4 +351,5 @@ skill defines the format.
 - [351 - Review Runs in Plain Sight](351-review-runs-in-plain-sight.md)
 - [353 - Agent Dialog Cover Band](353-agent-dialog-cover-band.md)
 - [358 - Rank Plate on the Ring Band](358-rank-plate-on-the-ring-band.md)
+- [359 - Interactive Rings in the Agent Dialog](359-interactive-rings-in-the-agent-dialog.md)
 - [360 - Agent Priority Order on Home](360-agent-priority-order-on-home.md)

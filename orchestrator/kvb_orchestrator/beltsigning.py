@@ -1,7 +1,8 @@
 """Args:
-    The passkey-signed belt field of requirement 311 in the principal sheet:
-    the hub verifies it before it has any effect, keeps it with its proof
-    beside belts.json and lays it over the daily cache.
+    The passkey-signed belt field of requirement 311 in the principal sheet,
+    and of an agent's ring 3 in the agent dialog (359): the hub verifies it
+    before it has any effect, keeps it with its proof beside belts.json and
+    lays it over the daily cache.
 
 Returns:
     belt_key() and the BeltSigning mixin of the hub.
@@ -39,6 +40,26 @@ class BeltSigning:
         key = belt_key(record)
         held = signed.get(record["id"])
         return {"key": key, "after": self.belt_slot(record["id"]) if key else 0, "signed": held["belt"] if held and held["key"] == key else ""}
+
+    def agent_belt_views(self, names: Iterable[str]) -> dict[str, dict]:
+        """Args:
+            names: the agent names the page opens the agent dialog by.
+
+        Returns:
+            {name: {principal, key, after, signed}} for every name whose
+            agent_key() an agent's signed belt may name (359): the principal
+            and the belt key its ring 3 menu signs, the audit slot the next
+            signed belt names and the belt the operator signed, "" for none.
+        """
+        signed = self.signed_belts()
+        views = {}
+        for name in names:
+            key = belts.agent_key(name)
+            if belts.agent_problem(key) is None:
+                principal = belts.agent_principal(key)
+                held = signed.get(principal)
+                views[name] = {"principal": principal, "key": key, "after": self.belt_slot(principal), "signed": held["belt"] if held else ""}
+        return views
 
     def belt_choices(self) -> dict:
         """Returns:
@@ -97,11 +118,11 @@ class BeltSigning:
     def belt_overrides(self, records: list[dict]) -> dict[str, str]:
         """Returns:
             {belt key: belt} of every verified signed belt whose person still
-            holds the key it was signed for; a removed person, a changed
-            login and a cleared belt set nothing.
+            holds the key it was signed for, and of every agent's (359); a
+            removed person, a changed login and a cleared belt set nothing.
         """
         keys = {record["id"]: belt_key(record) for record in records}
-        return {item["key"]: item["belt"] for principal, item in self.signed_belts().items() if item["belt"] and keys.get(principal) == item["key"]}
+        return {item["key"]: item["belt"] for principal, item in self.signed_belts().items() if item["belt"] and (keys.get(principal) == item["key"] or principal == belts.agent_principal(item["key"]))}
 
     def belts_shown(self, names: Iterable[str]) -> dict[str, dict]:
         """Returns:
@@ -110,24 +131,32 @@ class BeltSigning:
         """
         return self.belt_book.shown(names, self.belt_overrides(self.person_records()))
 
-    def belt_change(self, payload: dict) -> tuple[dict, dict]:
+    def belt_change(self, payload: dict) -> tuple[dict, str]:
         """Returns:
-            (belts.belt_item(), record) for the payload: the person's belt
-            key, the belt and the audit slot it is signed into; ToolError for
-            no confirmed person, a person without a GitHub login or no belt.
+            (belts.belt_item(), name) for the payload: the belt key of the
+            person or of the agent (359) it names, the belt and the audit slot
+            it is signed into, and whose belt it is; ToolError for no
+            confirmed person, a person without a GitHub login, an agent
+            principal whose key agent_problem() refuses, or no belt.
         """
         principal = payload["principal"]
-        record = self.humans.get(principal) if isinstance(principal, str) and RECORD_ID.fullmatch(principal) else None
-        if record is None:
-            raise ToolError("principal must name a confirmed person record")
-        key = belt_key(record)
-        if not key:
-            raise ToolError(f"{record['name']} has no GitHub login, so no belt")
-        item = belts.belt_item(record["id"], key, payload["belt"], self.belt_slot(record["id"]))
+        if isinstance(principal, str) and principal.startswith(belts.AGENT_PRINCIPAL):
+            key = name = principal.removeprefix(belts.AGENT_PRINCIPAL)
+            problem = belts.agent_problem(key)
+            if problem:
+                raise ToolError(f"principal: {problem}")
+        else:
+            record = self.humans.get(principal) if isinstance(principal, str) and RECORD_ID.fullmatch(principal) else None
+            if record is None:
+                raise ToolError("principal must name a confirmed person record or an agent by its belt key")
+            key, name = belt_key(record), record["name"]
+            if not key:
+                raise ToolError(f"{name} has no GitHub login, so no belt")
+        item = belts.belt_item(principal, key, payload["belt"], self.belt_slot(principal))
         problem = belts.belt_problem(item)
         if problem:
             raise ToolError(f"belt: {problem}")
-        return item, record
+        return item, name
 
     def sign_belt(self, body: bytes) -> dict:
         payload = decode(body)
@@ -148,10 +177,11 @@ class BeltSigning:
 
     def confirm_belt(self, body: bytes) -> dict:
         """Args:
-            body: {principal, belt, proof}: the person record, the belt the
-                operator picked in the principal sheet ("" lets the score
-                decide again) and the proof over belts.belt_item(); a missing
-                proof counts as none.
+            body: {principal, belt, proof}: the person record or the agent
+                principal (359), the belt the operator picked in the principal
+                sheet or the agent's ring 3 menu ("" lets the score decide
+                again) and the proof over belts.belt_item(); a missing proof
+                counts as none.
 
         Returns:
             {principal, key, belt} once a pinned key signed exactly this item,
@@ -161,11 +191,12 @@ class BeltSigning:
         payload = {"proof": None, **decode(body)}
         expect(payload, (*BELT_FIELDS, "proof"))
         with self.belt_book.lock:
-            item, record = self.belt_change(payload)
+            item, name = self.belt_change(payload)
             try:
                 proof = self.operator_proven(payload["proof"], item)
             except ToolError as error:
                 raise Unsigned(str(error)) from None
             self.keep_belt(item, proof)
-        self.log.add({"kind": "approval", "title": f"Belt of {record['name']}: {item['belt'] or 'the score'}", "text": item["key"], "ref": {"person": item["principal"]}})
+        ref = {"agent": item["key"]} if item["principal"] == belts.agent_principal(item["key"]) else {"person": item["principal"]}
+        self.log.add({"kind": "approval", "title": f"Belt of {name}: {item['belt'] or 'the score'}", "text": item["key"], "ref": ref})
         return {"principal": item["principal"], "key": item["key"], "belt": item["belt"]}

@@ -34,3 +34,7 @@
 .avatar-rings[data-belt="brown"], .agent-band[data-belt="brown"] { --ring-belt: #8b5a2b; }
 .avatar-rings[data-belt="red"], .agent-band[data-belt="red"] { --ring-belt: #d23b3b; }
 .avatar-rings[data-belt="black"], .agent-band[data-belt="black"] { --ring-belt: #111; }
+.avatar-rings > .ring-hit { position: absolute; border-radius: 50%; cursor: context-menu; }
+.avatar-rings > .ring-hit[data-avatar-ring="priority"] { inset: -10%; }
+.avatar-rings > .ring-hit[data-avatar-ring="isolation"] { inset: -20%; }
+.avatar-rings > .ring-hit[data-avatar-ring="belt"] { inset: -30%; }
