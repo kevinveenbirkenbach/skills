@@ -361,3 +361,5 @@ skill defines the format.
 - [373 - Circles and Channels](373-circles-and-channels.md)
 - [374 - Thread Tracking Across Transports](374-thread-tracking-across-transports.md)
 - [375 - OpenProject Boards per Circle](375-openproject-boards-per-circle.md)
+- [376 - Match Review Keeps Its Place](376-match-review-keeps-its-place.md)
+- [377 - Script Pages on Command Cards](377-script-pages-on-command-cards.md)
