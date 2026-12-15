@@ -77,14 +77,16 @@ PROBE = """(async () => {@HELPERS@
 })()""".replace("@HELPERS@", HELPERS)
 INBOX_CHIP = """(async () => {@HELPERS@
   const chip = (id) => document.querySelector(`#task-filter [aria-label="Task filters"] [data-filter="${id}"]`);
+  location.hash = "#tasks/operator";
+  await until(() => document.querySelector("#main .inbox-list"), 4000);
   await openTaskMenu("task-filter", "status");
-  chip("operator").click();
-  await until(() => location.hash === "#tasks/operator" && document.querySelector("#main .inbox-list"), 4000);
+  const inbox ={hash: location.hash, items: all("#main .inbox-list > li").length, counted: Number(text(chip("waits").querySelector(".count"))), pressed: String(chip("waits").querySelector("input").checked), current: all("#tabs button[aria-current=page]:not(.tab-flyout button)").map(name)};
   await openTaskMenu("task-filter", "status");
-  const inbox ={hash: location.hash, items: all("#main .inbox-list > li").length, counted: Number(text(chip("operator").querySelector(".count"))), pressed: String(chip("operator").querySelector("input").checked), current: all("#tabs button[aria-current=page]:not(.tab-flyout button)").map(name)};
+  chip("waiting").querySelector("input").click();
+  await until(() => location.hash.startsWith("#tasks/list"), 4000);
   await openTaskMenu("task-filter", "status");
-  chip("grant").click();
-  await until(() => location.hash.startsWith("#tasks/"), 4000);
+  chip("held").querySelector("input").click();
+  await until(() => location.hash.includes("held"), 4000);
   await sleep(300);
   return {inbox, back: {hash: location.hash, rows: all("#main .task-row").map((row) => [row.dataset.task, text(row.querySelector(".pill"))])}};
 })()""".replace("@HELPERS@", HELPERS)

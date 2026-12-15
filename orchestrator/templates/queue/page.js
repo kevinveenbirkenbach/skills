@@ -78,14 +78,17 @@
 
   /**
    * @param {boolean} now whether the Now sub-tab shows.
-   * Marks the picked sub-tab and mode in the tabs row queuePanel() built once, so a pressed tab or mode keeps its node
-   * and its focus, and shows the mode switch on Now and the Row menu in Row mode only.
+   * Marks the picked sub-tab, mode and shown groups (the shared filter's Status, 362) in the tabs row queuePanel() built
+   * once, so a pressed tab, mode or switch keeps its node and its focus, and shows the mode switch on Now and the Row
+   * menu in Row mode only.
    */
   function drawQueueTabs(now) {
     const tabs = queueTab.dom.tabs;
     tabs.querySelectorAll("[data-sub]").forEach((tab) => tab.setAttribute("aria-selected", String(tab.dataset.sub === queueTab.sub)));
     tabs.querySelectorAll("button[data-mode]").forEach((mode) => mode.setAttribute("aria-pressed", String(mode.dataset.mode === queueTab.mode)));
+    tabs.querySelectorAll("button[data-show]").forEach((show) => show.setAttribute("aria-pressed", String(queueShown(show.dataset.show))));
     tabs.querySelector(".queue-modes").hidden = !now;
+    tabs.querySelector(".queue-shows").hidden = !now || queueTab.mode !== "clock";
     tabs.querySelector(".queue-menu").hidden = !now || queueTab.mode !== "row";
   }
 
@@ -97,6 +100,7 @@
     const now = queueTab.sub === "now";
     drawQueueTabs(now);
     dom.pause.replaceChildren(pauseControl());
+    placePauseMenu(dom.pause);
     dom.body.setAttribute("aria-labelledby", `queue-sub-${queueTab.sub}`);
     const nodes = queueView(queueTab.sub);
     if (dom.body.firstElementChild !== nodes[0]) {
@@ -153,7 +157,7 @@
     queueRow.motion.page = null;
     queueTab.dial = null;
     const pause = h("span", {class: "queue-pause-slot"});
-    queueTab.dom = {tabs: h("div", {class: "queue-tabs"}, queueSubTabs(), queueModes(), queueMenu(), pause), pause, jobs: h("div", {class: "queue-now"}), more: h("div", {class: "stack"}),
+    queueTab.dom = {tabs: h("div", {class: "queue-tabs"}, queueSubTabs(), queueModes(), queueShows(), queueMenu(), pause), pause, jobs: h("div", {class: "queue-now"}), more: h("div", {class: "stack"}),
       body: h("div", {class: "stack", role: "tabpanel", id: "queue-sub-panel"}), bar: h("div", {class: "apply-bar", role: "region", "aria-label": "Apply queue settings", hidden: true})};
     drawQueueTabs(queueTab.sub === "now");
     queueGlide();

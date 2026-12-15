@@ -63,8 +63,13 @@ KIT = """
     if (button && button.getAttribute("aria-pressed") !== "true") {
       button.click();
     }
+    const runningChip = await until(() => document.querySelector('#main .queue-shows [data-show="running"]'), 8000);
+    if (runningChip && runningChip.getAttribute("aria-pressed") === "true") {
+      runningChip.click();
+    }
     return until(ring, 8000);
   };
+  const chipOf = (key) => document.querySelector(`#main .queue-shows [data-show="${key}"]`);
   const enterFrames = (id, mover) => new Promise((resolve) => {
     const seen = [];
     const watch = new MutationObserver(() => {
@@ -133,6 +138,58 @@ MODES = """(async () => {@HELPERS@
   const dial = await until(() => document.querySelector(`${QUEUE_PAGE} .queue-clock-ring`), 8000);
   return {before, speeds, after: read(), dial: Boolean(dial), menu: Boolean(document.querySelector("#main .queue-menu:not([hidden])")), kept: JSON.parse(localStorage.getItem(QueueClock.KEY)),
     focus: pressed.isConnected && document.activeElement === pressed};
+})()"""
+RUNNING = """(async () => {@HELPERS@@KIT@
+  if (!(await clock())) {
+    return {error: "no dial"};
+  }
+  if (!runner || !waiter) {
+    return {error: "no queue fixture"};
+  }
+  chipOf("running").click();
+  const now = Date.now() / 1000;
+  const runners = [["r-a", 0.2], ["r-b", 0.9], ["r-c", 0.5]].map(([id, share]) => ({...runner, id, title: id, granted: now - share * 600, p85_s: 600}));
+  lens.jobs = [...runners, ...ids(15).map((id, slot) => ({...waiter, id, position: slot + 1, override: false, reason: "waits in line"}))];
+  lens.closed -= 1;
+  await until(() => items().length === 18, 8000);
+  await sleep(1200);
+  const placed = items().map((node) => ({id: node.dataset.job, angle: angleOf(node), running: node.classList.contains("is-running")}));
+  const centre = text(document.querySelector("#main .queue-clock-title"));
+  const nulls = [...document.querySelectorAll("#main .queue-clock *")].filter((node) => [...node.childNodes].some((child) => child.nodeType === 3 && child.textContent.trim() === "null"))
+    .map((node) => `${node.tagName.toLowerCase()}.${[...node.classList].join(".")}`);
+  chipOf("running").click();
+  await until(() => items().length === 15, 4000);
+  const noRunning = order();
+  chipOf("waiting").click();
+  await until(() => items().length === 0, 4000);
+  const none = order();
+  chipOf("running").click();
+  await until(() => items().length === 3, 4000);
+  const onlyRunning = order();
+  const shown = () => document.querySelector("#main .queue-shows").getClientRects().length > 0;
+  const switches = {clock: shown()};
+  document.querySelector('#main .queue-modes [data-mode="row"]').click();
+  await until(() => !shown(), 4000);
+  switches.row = shown();
+  document.querySelector('#main .queue-modes [data-mode="clock"]').click();
+  await until(shown, 4000);
+  const want = ViewStore.get("filter.query");
+  let stored = null;
+  for (let tries = 0; tries < 50 && stored !== want; tries += 1) {
+    await sleep(100);
+    stored = (await (await fetch("/api/view", {cache: "no-store"})).json()).filter.query;
+  }
+  return {placed, centre, nulls, noRunning, none, onlyRunning, kept: TaskQuery.statusTicks(stored), switches,
+    pressed: {running: chipOf("running").getAttribute("aria-pressed"), waiting: chipOf("waiting").getAttribute("aria-pressed")}};
+})()"""
+SHOWS_RELOADED = """(async () => {@HELPERS@@KIT@
+  await screenShown(8000);
+  await queuePage();
+  await until(ring, 8000);
+  await sleep(800);
+  const held = (real.queue_jobs || []).filter(QueueTab.held).map((job) => job.id);
+  return {pressed: {running: chipOf("running").getAttribute("aria-pressed"), waiting: chipOf("waiting").getAttribute("aria-pressed")}, count: items().filter((node) => node.classList.contains("is-running")).length,
+    waiting: items().filter((node) => !node.classList.contains("is-running") && !held.includes(node.dataset.job)).map((node) => node.dataset.job)};
 })()"""
 RELOADED = """(async () => {@HELPERS@
   await screenShown(8000);
@@ -323,6 +380,26 @@ class TestQueueClock(HubCase):
         (found,) = self.results("focus", [self.step("focus", FOCUS)])
         self.assertEqual(found["neighbour"], {"renamed": True, "same": True, "focused": True}, found)
         self.assertEqual(found["own"], {"renamed": True, "same": False, "focused": True}, found)
+
+    def test_chromium_puts_the_running_jobs_before_12_shows_both_switches_in_clock_mode_only_and_keeps_them_over_a_reload(self):
+        found, reloaded = self.results("running", [self.step("running", RUNNING), self.step("running-reload", SHOWS_RELOADED)])
+        placed = {one["id"]: one for one in found["placed"]}
+        self.assertEqual(len(placed), 18, found)
+        for slot in range(15):
+            with self.subTest(job=f"c-{slot}"):
+                self.assertLessEqual(off(placed[f"c-{slot}"]["angle"], slot * 20), 2, placed[f"c-{slot}"])
+                self.assertFalse(placed[f"c-{slot}"]["running"])
+        for rank, job in enumerate(("r-b", "r-c", "r-a")):
+            with self.subTest(job=job):
+                self.assertLessEqual(off(placed[job]["angle"], 360 - (rank + 1) * 20), 2, placed[job])
+                self.assertTrue(placed[job]["running"])
+        self.assertIn(found["centre"], ("r-a", "r-b", "r-c"), found)
+        self.assertEqual(found["nulls"], [], found)
+        self.assertEqual((found["noRunning"], found["none"], sorted(found["onlyRunning"])), ([f"c-{slot}" for slot in range(15)], [], ["r-a", "r-b", "r-c"]), found)
+        self.assertEqual((found["kept"], found["pressed"]), (["open", "work", "waits", "ended", "running", "held", "failed"], {"running": "true", "waiting": "false"}), found)
+        self.assertEqual(found["switches"], {"clock": True, "row": False}, found)
+        self.assertEqual(reloaded["pressed"], {"running": "true", "waiting": "false"}, reloaded)
+        self.assertTrue(reloaded["count"] >= 1 and not reloaded["waiting"], reloaded)
 
     def test_chromium_turns_the_clock_cards_in_and_out_past_12_glides_on_n_and_dots_them_above_24(self):
         (found,) = self.results("clock", [self.step("clock", CLOCK)])

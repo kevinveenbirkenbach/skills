@@ -355,3 +355,5 @@ skill defines the format.
 - [358 - Rank Plate on the Ring Band](358-rank-plate-on-the-ring-band.md)
 - [359 - Interactive Rings in the Agent Dialog](359-interactive-rings-in-the-agent-dialog.md)
 - [360 - Agent Priority Order on Home](360-agent-priority-order-on-home.md)
+- [361 - Running Jobs on the Queue Clock](361-running-jobs-on-the-queue-clock.md)
+- [362 - Every Status and Kind in the Filter](362-every-status-and-kind-in-the-filter.md)

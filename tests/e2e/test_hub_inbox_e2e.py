@@ -237,7 +237,7 @@ class TestHubInbox(base.OrchestratorE2ECase):
             with self.subTest(browser=browser, width=width):
                 self.assertNotIn("error", view)
                 self.assertEqual(view["kinds"], ["Ask", "Choice", "Operator", "Review", "Rule request"])
-                self.assertEqual(view["filter"], ["Waits on Operator", "true"])
+                self.assertEqual(view["filter"], ["Waits on you", "true"])
                 self.assertEqual(view["channels"], [[channel, label, channel in ("post", "call")] for channel, label in zip(CHOICE_CHANNELS, ["Post", "Call", "Newsletter", "Broadcast", "Pan-Pan", "Sécurité", "Mayday"], strict=True)])
                 self.assertEqual((view["fields"], view["choices"], view["multi"], view["unlabelled"], view["tall"], view["wide"]), (0, 0, ["Request choices", False, 0, "0", 0], [], False, False))
                 self.assertEqual(view["bar"], ["Tasks", view["bar"][1], ["body"]])

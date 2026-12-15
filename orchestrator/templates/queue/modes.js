@@ -21,6 +21,22 @@
   }
 
   /**
+   * @param {string} key a QueueClock.SHOWS key, a status of the shared filter.
+   * @returns {boolean} whether the shared filter's Status shows its jobs (362): the switch's aria-pressed.
+   */
+  const queueShown = (key) => TaskQuery.statusShows(TaskQuery.statusTicks(taskView.q), key);
+
+  /**
+   * @returns {HTMLElement} the group switches of the Clock mode (361), built once per queue view: Running and Waiting,
+   * each with the icon of its centre count, as toggles whose aria-pressed drawQueueTabs() sets, each with its tooltip; a
+   * switch is the Status box of its name in the one filter (362), a click ticks or unticks it there.
+   */
+  function queueShows() {
+    return h("div", {class: "segmented queue-shows", role: "group", ...named("Shown jobs")}, QueueClock.SHOWS.map((spec) => h("button", {type: "button", "data-show": spec.key,
+      "aria-pressed": String(queueShown(spec.key)), ...named(spec.label, spec.hint), on: {click: () => tickStatus(spec.key, !queueShown(spec.key))}}, icon(spec.icon), spec.label)));
+  }
+
+  /**
    * @param {Object} card a card of QueueTab.cards().
    * @param {Object} job its row of state.queue_jobs.
    * @param {number} waiting how many waiting cards the queue holds.
@@ -58,7 +74,7 @@
       h("span", {class: "queue-clock-counts"}, QueueClock.COUNTS.map((spec) => h("span", {class: "queue-clock-count", "data-count": spec.key, role: "img",
         ...named(`${spec.label}: ${found.counts[spec.key]}`)}, icon(spec.icon), String(found.counts[spec.key]))))];
     if (box.innerHTML !== h("div", {}, ...parts).innerHTML) {
-      box.replaceChildren(...parts);
+      box.replaceChildren(...parts.filter(Boolean));
     }
   }
 
@@ -75,24 +91,26 @@
   }
 
   /**
-   * @returns {HTMLElement} the Clock mode (316), the one dial of the page kept between draws: the waiting jobs share
-   * its ring by slot, slot 0 at 12 o'clock, as cards, above QueueClock.DOTS_ABOVE as dots whose card shows on hover and
-   * focus; its centre is fillCentre()'s. QueueClock.paint() moves the cards.
+   * @returns {HTMLElement} the Clock mode (316), the one dial of the page kept between draws: the jobs of the picked
+   * statuses and kinds (362) share its ring by slot (361), the waiting ones clockwise from 12 o'clock, the running ones
+   * before it, as cards, above QueueClock.DOTS_ABOVE as dots whose card shows on hover and focus; its centre is
+   * fillCentre()'s over every listed job. QueueClock.paint() moves the cards.
    */
   function queueDial() {
     const jobs = shownQueueJobs();
+    const listed = listedQueueJobs();
     const cards = QueueTab.cards(jobs);
     const waiting = cards.filter((card) => card.status === "waiting").length;
     if (!queueTab.dial) {
-      const ring = h("ol", {class: "queue-clock-ring", "aria-label": "Waiting jobs in grant order, the next at 12 o'clock"});
+      const ring = h("ol", {class: "queue-clock-ring", "aria-label": "Queue jobs: the waiting ones in grant order from 12 o'clock, the running ones before it"});
       const centre = h("div", {class: "queue-clock-centre", role: "status", "aria-label": "Running job, load and counts"});
       const arc = h("span", {class: "queue-clock-arc", "aria-hidden": "true"});
       queueTab.dial = {ring, centre, arc, box: h("div", {class: "queue-clock"}, h("span", {class: "queue-clock-noon", "aria-hidden": "true"}), arc, ring, h("div", {class: "queue-clock-hub"}, centre))};
     }
     const byId = new Map(jobs.map((job) => [job.id, job]));
-    QueueClock.paint(queueTab.dial.ring, QueueClock.layout(cards), {calm: calm.matches, make: (entry) => dialCard(entry.card, byId.get(entry.id), waiting)});
-    fillCentre(queueTab.dial.centre, cards, jobs);
-    fillArc(queueTab.dial.arc, jobs.find((job) => job.status === "active"));
+    QueueClock.paint(queueTab.dial.ring, QueueClock.layout(cards, jobs, nowSeconds()), {calm: calm.matches, make: (entry) => dialCard(entry.card, byId.get(entry.id), waiting)});
+    fillCentre(queueTab.dial.centre, QueueTab.cards(listed), listed);
+    fillArc(queueTab.dial.arc, listed.find((job) => job.status === "active"));
     return queueTab.dial.box;
   }
 

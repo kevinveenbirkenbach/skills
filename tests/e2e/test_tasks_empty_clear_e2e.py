@@ -36,14 +36,16 @@ PROBE = """(async () => {@HELPERS@
   const button = searched ? searched.querySelector("#task-empty-clear") : null;
   const label = name(button);
   await openTaskMenu("task-filter", "status");
-  document.querySelector('#task-filter input[name="task-filter"][value="ended"]').dispatchEvent(new Event("change", {bubbles: true}));
+  const ended = document.querySelector('#task-filter [aria-label="Task filters"] input[value="ended"]');
+  ended.checked = true;
+  ended.dispatchEvent(new Event("change", {bubbles: true}));
   await sleep(200);
   const filtered = text(empty() ? empty().querySelector("p") : null);
   document.getElementById("task-empty-clear").click();
   await until(() => !empty(), 8000);
   await sleep(200);
-  const checked = document.querySelector('#task-filter input[name="task-filter"]:checked');
-  return {before, note, label, filtered, after: items(), field: document.querySelector("#page-tools .task-bar input[type=search]").value, filter: checked ? checked.value : null, gone: !empty(), wide: document.documentElement.scrollWidth > innerWidth + 1};
+  const checked = [...document.querySelectorAll('#task-filter [aria-label="Task filters"] input:checked')].map((input) => input.value);
+  return {before, note, label, filtered, after: items(), field: document.querySelector("#page-tools .task-bar input[type=search]").value, filter: checked.length ? checked.join(",") : "all", gone: !empty(), wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 TASKS = ("work/alpha", "work/beta", "fix/gamma")
 

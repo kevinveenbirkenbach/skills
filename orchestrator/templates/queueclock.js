@@ -14,6 +14,11 @@ const QueueClock = (() => {
     {key: "waiting", label: "Waiting", icon: "bi-hourglass-split"},
     {key: "held", label: "Held", icon: "bi-sign-stop"},
   ];
+  const SHOW_HINTS = {
+    running: "Running: show the running jobs, counter-clockwise before 12 o'clock; the Running status of the filter",
+    waiting: "Waiting: show the waiting jobs, clockwise from 12 o'clock; the Waiting status of the filter",
+  };
+  const SHOWS = COUNTS.filter((spec) => spec.key in SHOW_HINTS).map((spec) => ({...spec, hint: SHOW_HINTS[spec.key]}));
 
   /**
    * @param value - what the browser kept for the mode switch.
@@ -35,14 +40,33 @@ const QueueClock = (() => {
    */
   const dotted = (count) => count > DOTS_ABOVE;
 
+  const finite = (value) => typeof value === "number" && Number.isFinite(value);
+
+  /**
+   * @param job - a row of state.queue_jobs.
+   * @param now - epoch seconds.
+   * @returns {number} the share of its kind's p85 run seconds a running job has used (316), -1 without a grant or a p85.
+   */
+  const used = (job, now) => (job && finite(job.granted) && finite(job.p85_s) && job.p85_s > 0 ? (now - job.granted) / job.p85_s : -1);
+
   /**
    * @param cards - QueueTab.cards() of the shown jobs: the running ones first, then the waiting ones by position.
-   * @returns {Object} {ring, dots}: ring the waiting cards in their order as {id, slot, angle, card}, slot 0 the next to
-   * run; dots dotted() of the ring.
+   * @param jobs - the shown rows of state.queue_jobs, by id the run time of each running card.
+   * @param now - epoch seconds.
+   * @returns {Object} {ring, dots}: ring the shown cards on one dial of equal slots in slot order as {id, slot, angle, card,
+   * arc}: the waiting cards clockwise from 12 o'clock in queue order, slot 0 the next to run, the running ones
+   * counter-clockwise before 12 at negative angles, the one with the highest used() share nearest 12, each with its arc();
+   * dots dotted() of the ring. The page hands in only the jobs of the picked statuses and kinds (362).
    */
-  function layout(cards) {
+  function layout(cards, jobs, now) {
+    const byId = new Map(jobs.map((job) => [job.id, job]));
     const waiting = cards.filter((card) => card.status === "waiting");
-    return {ring: waiting.map((card, slot) => ({id: card.id, slot, angle: angle(slot, waiting.length), card})), dots: dotted(waiting.length)};
+    const running = cards.filter((card) => card.status === "active").map((card, at) => ({card, at, share: used(byId.get(card.id), now)}))
+      .sort((one, other) => other.share - one.share || one.at - other.at).map((one) => one.card);
+    const count = waiting.length + running.length;
+    const ring = waiting.map((card, slot) => ({id: card.id, slot, angle: angle(slot, count), card, arc: null}));
+    running.forEach((card, rank) => ring.push({id: card.id, slot: count - 1 - rank, angle: -angle(rank + 1, count), card, arc: arc(byId.get(card.id), now)}));
+    return {ring: ring.sort((one, other) => one.slot - other.slot), dots: dotted(count)};
   }
 
   /**
@@ -61,13 +85,11 @@ const QueueClock = (() => {
    */
   const leave = (from, count) => ({from: {angle: from, opacity: 1}, to: {angle: -FULL / Math.max(1, count), opacity: 0}});
 
-  const finite = (value) => typeof value === "number" && Number.isFinite(value);
-
   /**
    * @param cards - QueueTab.cards() of the shown jobs.
    * @param jobs - the shown rows of state.queue_jobs.
    * @returns {Object} the centre of the dial: {title, load, counts}; title the headline of the first running card, "" while
-   * none runs; load the host's busy CPU in whole percent, 100 less the free cpu_percent the first row carrying one names,
+   * none runs or its headline is empty; load the host's busy CPU in whole percent, 100 less the free cpu_percent the first row carrying one names,
    * null without one; counts {running, waiting, held}: the running cards, the waiting ones nothing holds and the waiting
    * ones QueueTab.held() names held, as the Row reads their reasons.
    */
@@ -76,7 +98,7 @@ const QueueClock = (() => {
     const holds = jobs.filter(held).length;
     const free = jobs.map((job) => job.free && job.free.cpu_percent).find(finite);
     const running = cards.filter((card) => card.status === "active");
-    return {title: running.length ? running[0].headline : "", load: free === undefined ? null : Math.min(100, Math.max(0, Math.round(100 - free))),
+    return {title: running.length && running[0].headline ? String(running[0].headline) : "", load: free === undefined ? null : Math.min(100, Math.max(0, Math.round(100 - free))),
       counts: {running: running.length, waiting: waiting.length - holds, held: holds}};
   }
 
@@ -168,7 +190,10 @@ const QueueClock = (() => {
     let next = list.firstElementChild;
     for (const entry of view.ring) {
       const item = items.get(entry.id) || doc.createElement("li");
-      item.className = view.dots ? `queue-clock-item is-dot ${entry.angle < FULL / 2 ? "is-east" : "is-west"}` : "queue-clock-item";
+      const east = ((entry.angle % FULL) + FULL) % FULL < FULL / 2;
+      item.className = ["queue-clock-item", view.dots ? `is-dot ${east ? "is-east" : "is-west"}` : "", entry.card.status === "active" ? "is-running" : ""].filter(Boolean).join(" ");
+      item.style.setProperty("--arc", entry.arc ? String(entry.arc.percent) : "0");
+      item.style.setProperty("--arc-colour", entry.arc ? entry.arc.colour : "var(--ok)");
       item.dataset.job = entry.id;
       item.dataset.slot = String(entry.slot);
       item.setAttribute("aria-posinset", String(entry.slot + 1));
@@ -202,7 +227,7 @@ const QueueClock = (() => {
     }
   }
 
-  return {MODES, KEY, FULL, DOTS_ABOVE, COUNTS, TONES, mode, angle, dotted, layout, enter, leave, centre, arc, paint};
+  return {MODES, KEY, FULL, DOTS_ABOVE, COUNTS, SHOWS, TONES, mode, angle, dotted, used, layout, enter, leave, centre, arc, paint};
 })();
 if (typeof module === "object" && module.exports) {
   module.exports = QueueClock;

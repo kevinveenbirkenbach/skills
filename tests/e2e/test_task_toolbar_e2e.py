@@ -52,7 +52,7 @@ class Control(NamedTuple):
 VIEWS = ["List", "Board", "RASCI", "Gantt", "Burndown and burnup", "Dependency graph", "Repo × status", "3D"]
 FLYOUT = ("flyout:tasks",)
 CHANNELS = {"post": "Post", "call": "Call", "newsletter": "Newsletter", "broadcast": "Broadcast", "pan-pan": "Pan-Pan", "security": "Sécurité", "mayday": "Mayday"}
-STATUS_TABS = {"all": "All", "open": "Open", "work": "Open work", "operator": "Waits on Operator", "grant": "Waiting for a grant", "ended": "Ended"}
+STATUS_TABS = {"open": "Open", "work": "Open work", "waits": "Waits on you", "ended": "Ended", "running": "Running", "waiting": "Waiting", "held": "Held", "failed": "Failed"}
 INVENTORY = (
     *(Control(f"View switcher: {view}", "row 1", "Tasks tab flyout", SCREENS, FLYOUT, f'#flyout-tasks button[data-sub-view][aria-label="{view}"]') for view in VIEWS),
     Control("Filter search", "row 1", "toolbar row", TASKS, (), '#page-tools .task-bar input[aria-label="Filter tasks"]'),
@@ -82,7 +82,7 @@ INVENTORY = (
     Control("Queue line", "row 2, board", "Filter > This view", ("board",), VIEW_PANE, '#task-filter .legend-chip[data-path="kanban.hidden"][data-chip="line"]'),
     Control("Queue jobs", "row 2, board", "Filter > This view", ("board",), VIEW_PANE, '#task-filter .legend-chip[data-path="kanban.hidden"][data-chip="jobs"]'),
     Control("Queue order only", "row 2, board, while queue.py lists no JSON", "Filter > This view", ("board",), VIEW_PANE, "#kanban-queue-order", "optional"),
-    *(Control(f"Status: {label}", "status tabs", "Filter > Status, one radio group with counts", SCREENS, STATUS_PANE, f'#task-filter [aria-label="Task filters"] [data-filter="{tab}"] input[type="radio"]') for tab, label in STATUS_TABS.items()),
+    *(Control(f"Status: {label}", "status tabs", "Filter > Status, Tasks and Queue jobs checkboxes with counts", SCREENS, STATUS_PANE, f'#task-filter [aria-label="Task filters"] [data-filter="{tab}"] input[type="checkbox"]') for tab, label in STATUS_TABS.items()),
     Control("Filter chip reset", "new", "toolbar row, next to Filter", ("operator",), (), "#page-tools .task-bar #task-filter-chip button.x"),
     Control("Undo", "undo toast", "Actions > Undo, one entry per running undo window", SCREENS, ACTIONS, "#task-actions .task-undo"),
 )
@@ -189,7 +189,7 @@ FILTER_OPEN = """(async () => {@HELPERS@@SECTIONS@
   await sleep(200);
   return {
     open: menu.open, sections: all(".funnel-cat", menu).map((tab) => tab.dataset.cat), inside: inside(menu), rows: toolbarRows(),
-    radios: all('[aria-label="Task filters"] input[type="radio"]', menu).map((input) => [input.value, input.checked, text(input.closest("label").querySelector(".count"))]),
+    radios: all('[aria-label="Task filters"] input[type="checkbox"]', menu).map((input) => [input.value, input.checked, text(input.closest("label").querySelector(".count"))]),
     wide: document.documentElement.scrollWidth > innerWidth + 1,
   };
 })()"""
@@ -207,13 +207,14 @@ ACTIONS_OPEN = """(async () => {@HELPERS@@SECTIONS@
 CHIP = """(async () => {@HELPERS@@CLOSE@
   const chip = () => document.getElementById("task-filter-chip");
   const radio = (id) => document.querySelector(`#task-filter [aria-label="Task filters"] [data-filter="${id}"] input`);
+  const none = () => !all('#task-filter [aria-label="Task filters"] input').some((input) => input.checked);
   const cards = () => all("#main .kanban-card").length;
   const tokens = () => all("#page-tools .task-bar > .task-query .query-chip").map((node) => text(node.querySelector(".query-chip-word")));
   await closeAll();
   await ViewStore.set("filter.query", "");
   await sleep(300);
   await openTaskMenu("task-filter", "status");
-  const before = {chip: Boolean(chip()), all: radio("all").checked, cards: cards()};
+  const before = {chip: Boolean(chip()), all: none(), cards: cards()};
   radio("open").click();
   if (!(await until(() => chip() && text(chip()).includes("Open"), 4000))) {
     return {error: "no chip after Open", before};
@@ -237,7 +238,7 @@ CHIP = """(async () => {@HELPERS@@CLOSE@
   await openTaskMenu("task-filter", "view");
   const running = document.getElementById("kanban-running").getAttribute("aria-pressed");
   await openTaskMenu("task-filter", "status");
-  const after = {chip: Boolean(chip()), all: radio("all").checked, running, cards: cards(), tokens: tokens()};
+  const after = {chip: Boolean(chip()), all: none(), running, cards: cards(), tokens: tokens()};
   radio("open").click();
   await until(() => chip(), 4000);
   await closeAll();
@@ -364,7 +365,7 @@ class TestTaskToolbar(base.OrchestratorE2ECase):
     def check_menus(self, filtered: dict, actions: dict, width: int) -> None:
         self.assertNotIn("error", filtered, filtered)
         self.assertEqual((filtered["open"], filtered["sections"], filtered["inside"], filtered["wide"]), (True, FILTER_CATS, True, False), filtered)
-        self.assertEqual([[value, checked] for value, checked, _ in filtered["radios"]], [[tab, tab == "all"] for tab in STATUS_TABS])
+        self.assertEqual([[value, checked] for value, checked, _ in filtered["radios"]], [[tab, False] for tab in STATUS_TABS])
         self.assertTrue(all(count.isdigit() for _, _, count in filtered["radios"]), filtered)
         self.check_rows(filtered["rows"], width, filtered)
         self.assertEqual((actions["open"], actions["sections"], actions["inside"], actions["wide"]), ([True, True, False], ["Board", "Undo"], True, False), actions)

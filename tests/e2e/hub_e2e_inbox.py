@@ -179,7 +179,7 @@ CHOICE_VIEW = """(async () => {@HELPERS@@LABELS@
   }
   const box = document.getElementById("choice-request");
   const panel = await openTaskMenu("task-filter", "status");
-  const chip = document.querySelector('#task-filter [aria-label="Task filters"] [data-filter="operator"]');
+  const chip = document.querySelector('#task-filter [aria-label="Task filters"] [data-filter="waits"]');
   const filter = [text(chip).replace(/[0-9]+$/, ""), String(chip.querySelector("input").checked)];
   panel.open = false;
   const closed = all("button[data-channel]", box).filter((button) => button.checkVisibility()).length;

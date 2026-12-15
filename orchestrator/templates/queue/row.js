@@ -85,10 +85,19 @@
   }
 
   /**
-   * @returns {Object[]} the rows of state.queue_jobs the queue shows, Row and Clock alike: those the one filter hides
-   * (queueJobShown()) and those of hidden agents stay out.
+   * @returns {Object[]} the rows of state.queue_jobs the Queue page lists: those its own filter hides (queueJobShown())
+   * and those of hidden agents stay out; the clock's centre counts them.
    */
-  const shownQueueJobs = () => (state.queue_jobs || []).filter((job) => agentRowShown(job.session, job.agent) && queueJobShown(job));
+  const listedQueueJobs = () => (state.queue_jobs || []).filter((job) => agentRowShown(job.session, job.agent) && queueJobShown(job));
+
+  /**
+   * @returns {Object[]} listedQueueJobs() the shared filter's Status and Kind let through (362), Row and Clock alike, read
+   * as the Tasks views read a queue job (TaskQuery.jobRow()); nothing ticked lets every job through.
+   */
+  function shownQueueJobs() {
+    const query = TaskQuery.parse(TaskQuery.appliedQuery(taskView.q, QUEUE_QUERY.keys));
+    return listedQueueJobs().filter((job) => TaskQuery.matches(query, TaskQuery.jobRow(job), {held: () => QueueTab.held(job)}));
+  }
 
   /**
    * @param {boolean} [home] whether the strip is the Home widget's (299, decision 2): then only the cards and the pause

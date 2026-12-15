@@ -225,7 +225,7 @@ class TestHubChoices(HubCase):
         page = (HUB / "templates" / "page-tasks.js").read_text(encoding="utf-8")
         columns = re.search(r"const TASK_COLUMNS = (.*);", page).group(1)
         self.assertNotIn("choice", columns.lower())
-        self.assertIn('["operator", "Waits on Operator", "bi-person-raised-hand", null]', page)
+        self.assertIn('const INBOX_FILTER = ["operator", "Waits on Operator", "bi-person-raised-hand"];', page)
         self.assertIn('decision: "Choice"', (HUB / "templates" / "page-constants.js").read_text(encoding="utf-8"))
 
 

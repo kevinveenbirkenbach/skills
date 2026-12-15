@@ -7,7 +7,7 @@
   const TILE_SECTIONS = {"panel:stream/queue": QUEUE_WIDGET};
   const RETIRED_PICKS = ["panel:resources-accounts"];
   const funnelView = {legends: new Map()};
-  const QUERY_READS = [MATCH_QUERY, TASK_QUERY, AGENT_QUERY];
+  const QUERY_READS = [MATCH_QUERY, TASK_QUERY, QUEUE_QUERY, AGENT_QUERY];
   const NOT_USED_CAT = "not-used";
   const NOT_USED_HERE = "not used here";
   const notUsedPages = new Set();
@@ -115,13 +115,13 @@
 
   /**
    * @returns {Object[]} the Show items of the Queue page (decision 14): one per job class, then one per agent of the
-   * listed jobs, each with its count and on while its jobs show.
+   * listed jobs, each with its count and on while its jobs show; the job kinds are the Kind of the one filter (362).
    */
   function queueFilterItems() {
     const jobs = state.queue_jobs || [];
     const listed = (field, group) => [...countBy(jobs, (job) => job[field])].sort(([a], [b]) => String(a).localeCompare(String(b), "en"))
       .map(([value, total]) => ({id: ViewStore.id(field, value), label: String(value), group, count: total}));
-    return [...listed("class", "Kinds"), ...listed("agent", "Agents")];
+    return [...listed("class", "Classes"), ...listed("agent", "Agents")];
   }
 
   /**

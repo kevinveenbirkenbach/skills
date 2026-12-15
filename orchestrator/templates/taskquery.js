@@ -12,13 +12,24 @@ const TaskQuery = (() => {
   const GLOB = /[*?]/;
   const ME = "me";
   const SUBAGENT = "subagent";
+  const QUEUE_KIND = "queue";
+  const QUEUE_PREFIX = "queue/";
+  const isQueue = (row) => row.kind === QUEUE_KIND;
+  const heldIn = (row, context) => typeof context.held === "function" && context.held(row) === true;
   const STATUS_WORDS = {
-    open: (row) => !row.ended,
+    open: (row) => !isQueue(row) && !row.ended,
+    work: (row) => !isQueue(row) && row.open_work.length > 0,
+    waits: (row, context) => !isQueue(row) && typeof context.waits === "function" && context.waits(row) === true,
     ended: (row) => row.ended,
-    work: (row) => row.open_work.length > 0,
-    grant: (row) => row.kind === "queue" && row.status === "awaiting",
-    waiting: (row) => row.status === "queued" || row.status === "awaiting",
+    running: (row) => isQueue(row) && row.status === "running",
+    waiting: (row, context) => isQueue(row) && row.status === "awaiting" && !heldIn(row, context),
+    held: (row, context) => isQueue(row) && row.status === "awaiting" && heldIn(row, context),
+    failed: (row) => isQueue(row) && row.ended && row.status === "stopped",
+    grant: (row) => isQueue(row) && row.status === "awaiting",
   };
+  const STATUS_GROUPS = [["tasks", ["open", "work", "waits", "ended"]], ["queue", ["running", "waiting", "held", "failed"]]];
+  const STATUS_IDS = STATUS_GROUPS.flatMap(([, ids]) => ids);
+  const LIVE_STATUSES = ["running", "waiting", "held"];
   const FIELD = /^([A-Za-z_]+(?:\.[A-Za-z0-9_]+)?):([\s\S]*)$/;
   const registry = new Map();
   const known = (key) => KEYS.includes(key) || registry.has(key);
@@ -231,9 +242,10 @@ const TaskQuery = (() => {
    * owner (the repo's owner, whole or a glob) hold for GitHub rows only.
    * @param {Object} context {me: the operator's party name, viewer: the operator's GitHub login ("" unknown), now:
    * epoch seconds, stale(row), running(row), waits(row): whether an operator row waits as it or under it (234); a
-   * context without waits keeps no row under waits:, subagents: true while the Subagents switch (262) gives each
-   * subagent its own rows under agent:}.
-   * @returns {boolean} whether the row holds the value under the key.
+   * context without waits keeps no row under waits:, held(row): whether a waiting queue job is held (362), none
+   * without it, subagents: true while the Subagents switch (262) gives each subagent its own rows under agent:}.
+   * @returns {boolean} whether the row holds the value under the key; status: reads the Tasks statuses for tasks only,
+   * the Queue jobs statuses for queue jobs only and Ended for both (362); kind: reads a queue job's kind too.
    */
   function holds(key, given, row, context) {
     const value = given.toLowerCase();
@@ -242,8 +254,8 @@ const TaskQuery = (() => {
     const fields = {
       agent: () => (value === ME ? nameHit(ownerOf(row, context.subagents === true), lower(context.me)) || Object.hasOwn(row.roles || {}, context.me) : nameHit(ownerOf(row, context.subagents === true), value)),
       worker: () => nameHit(row.worker, value),
-      status: () => (Object.hasOwn(STATUS_WORDS, value) ? STATUS_WORDS[value](row) : lower(row.status) === value),
-      kind: () => lower(row.kind) === value,
+      status: () => (Object.hasOwn(STATUS_WORDS, value) ? STATUS_WORDS[value](row, context) : lower(row.status) === value),
+      kind: () => lower(row.kind) === value || (isQueue(row) && lower(queue.kind) === value),
       repo: () => placed([row.repo, row.worktree, row.workdir], value),
       owner: () => github && (GLOB.test(value) ? globOf(value).test(lower(row.owner)) : lower(row.owner) === value),
       author: () => github && (value === ME ? Boolean(context.viewer) && loginOf(row.worker) === loginOf(context.viewer) : loginOf(row.worker) === loginOf(value)),
@@ -420,6 +432,73 @@ const TaskQuery = (() => {
   }
 
   /**
+   * @param {Object} job a row of state.queue_jobs.
+   * @returns {Object} it as state.tasks lists a queue job (queue/<id>, kind queue, running or awaiting, not ended), so
+   * status: and kind: read the queue views' jobs as they read the Tasks views' rows (362).
+   */
+  function jobRow(job) {
+    return {task: `${QUEUE_PREFIX}${job.id}`, title: String(job.title || ""), worker: String(job.agent || "-"), kind: QUEUE_KIND, status: job.status === "active" ? "running" : "awaiting",
+      ended: false, open_work: [], roles: {}, queue: {kind: String(job.kind || ""), title: String(job.title || ""), cmd: String(job.cmd || "")}};
+  }
+
+  /**
+   * @param {string} text the search field.
+   * @returns {string[]} the Status boxes it ticks (362): the STATUS_IDS among its status: values, in STATUS_IDS order.
+   */
+  function statusTicks(text) {
+    const values = new Set(valuesOf(text, "status").map((value) => value.toLowerCase()));
+    return STATUS_IDS.filter((id) => values.has(id));
+  }
+
+  /**
+   * @param {string[]} ticked the ticked Status boxes, nothing ticked meaning all.
+   * @param {string} id a STATUS_IDS entry.
+   * @returns {boolean} whether its items show: nothing ticked, or id ticked; the clock's switches read it (362).
+   */
+  const statusShows = (ticked, id) => !ticked.length || ticked.includes(id);
+
+  /**
+   * @param {string[]} ticked the ticked Status boxes, nothing ticked meaning all.
+   * @param {string} id a STATUS_IDS entry.
+   * @param {boolean} on whether its items show after the change.
+   * @returns {string[]} the ticks after it in STATUS_IDS order: hiding from nothing ticked ticks every other status,
+   * showing from nothing ticked ticks id alone, and every status ticked is nothing ticked again.
+   */
+  function statusWith(ticked, id, on) {
+    const from = ticked.length || on ? ticked : STATUS_IDS;
+    const next = STATUS_IDS.filter((one) => (one === id ? on : from.includes(one)));
+    return next.length === STATUS_IDS.length ? [] : next;
+  }
+
+  /**
+   * @param {Object[]} rows every row of state.tasks.
+   * @param {Object[]} jobs the rows of state.queue_jobs.
+   * @param {Object} context as holds() takes it, waits and held included.
+   * @param {function} held (job) => whether a waiting row of jobs is held.
+   * @returns {Object} per STATUS_IDS entry how many items it shows: Running, Waiting and Held over the live queue jobs,
+   * every other status over rows.
+   */
+  function statusCounts(rows, jobs, context, held) {
+    const live = (id) => jobs.filter((job) => STATUS_WORDS[id](jobRow(job), {held: () => held(job)})).length;
+    return Object.fromEntries(STATUS_IDS.map((id) => [id, LIVE_STATUSES.includes(id) ? live(id) : rows.filter((row) => STATUS_WORDS[id](row, context)).length]));
+  }
+
+  const tally = (kinds) => [...kinds.reduce((found, kind) => (kind ? found.set(kind, (found.get(kind) || 0) + 1) : found), new Map())].sort(([a], [b]) => a.localeCompare(b, "en"));
+
+  /**
+   * @param {Object[]} rows every row of state.tasks.
+   * @param {Object[]} jobs the rows of state.queue_jobs.
+   * @returns {Object[]} one {value, count, group} per kind the data holds (362): group "tasks" for each kind of rows,
+   * then group "queue" for each kind of the queue jobs, a job counted once whether rows list it as queue/<id>, jobs list
+   * it, or both; each group sorted by name.
+   */
+  function kindCounts(rows, jobs) {
+    const queued = new Map(rows.filter((row) => isQueue(row) && row.queue).map((row) => [row.task, row.queue.kind]));
+    jobs.filter((job) => !queued.has(`${QUEUE_PREFIX}${job.id}`)).forEach((job) => queued.set(`${QUEUE_PREFIX}${job.id}`, job.kind));
+    return [...tally(rows.map((row) => row.kind)).map(([value, count]) => ({value, count, group: "tasks"})), ...tally([...queued.values()]).map(([value, count]) => ({value, count, group: "queue"}))];
+  }
+
+  /**
    * @param {Object[]} list the saved bookmarks, each {name, q}.
    * @param {string} name the bookmark's name.
    * @param {string} text its query.
@@ -442,7 +521,8 @@ const TaskQuery = (() => {
 
   const dropped = (list, name) => list.filter((item) => item.name !== name);
 
-  return {KEYS, STATUS_WORDS, CHECK_WORDS, WAITS_WORDS, define, registered, tokens, parse, matches, ownerOf, topLevel, appliedOf, appliedQuery, valuesOf, without, withValues, queryOf, hashWith, agentCounts, saved, renamed, dropped};
+  return {KEYS, STATUS_WORDS, STATUS_GROUPS, STATUS_IDS, CHECK_WORDS, WAITS_WORDS, define, registered, tokens, parse, matches, ownerOf, topLevel, appliedOf, appliedQuery, valuesOf, without, withValues, queryOf, hashWith,
+    agentCounts, jobRow, statusTicks, statusShows, statusWith, statusCounts, kindCounts, saved, renamed, dropped};
 })();
 if (typeof module === "object" && module.exports) {
   module.exports = TaskQuery;

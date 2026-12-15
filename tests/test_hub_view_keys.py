@@ -12,7 +12,7 @@ WHOLE = ("page-agentlife.js", "page-expiry.js", "queue/row.js", "page-stream.js"
 PIECES = {
     "page-match.js": ("SHARED_CARD_KEYS", "MATCH_QUERY", "sharedShown", "shownCard"),
     "page-tasks.js": ("shownTasks",),
-    "page-tasks-filter.js": ("TASK_QUERY",),
+    "page-tasks-filter.js": ("TASK_QUERY", "QUEUE_QUERY"),
     "page-radiolog.js": ("drawLogPart",),
     "page-funnel.js": ("QUERY_READS", "keyUnion", "viewKeys", "sectionOfHash", "tileKeys", "keysHere", "unusedTokens"),
 }
@@ -357,7 +357,7 @@ class TestViewKeys(unittest.TestCase):
         self.assertEqual(self.data["or"], {"shown": False, "unused": ["OR"], "whole": []})
 
     def test_a_home_tile_brings_the_keys_of_the_page_it_shows(self):
-        self.assertEqual(self.data["home"], {"list": [], "match": ["kind:queue"], "queue": ["kind:queue"], "bare": ["agent:Probe", "kind:queue"]})
+        self.assertEqual(self.data["home"], {"list": [], "match": ["kind:queue"], "queue": [], "bare": ["agent:Probe", "kind:queue"]})
 
     def test_negative_control_match_reading_the_whole_query_applies_keys_it_does_not_declare(self):
         found = probed((("page-match.js", f"const text = {MATCH_KEYS};", "const text = taskView.q;"),))

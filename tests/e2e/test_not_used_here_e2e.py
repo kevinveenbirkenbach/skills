@@ -147,7 +147,7 @@ class TestNotUsedHere(base.OrchestratorE2ECase):
                 self.assertIsNotNone(found["list"], found)
                 self.assertIsNone(found["list"]["tab"], found)
                 self.assertEqual({key: found["queue"][key] for key in ("all", "cut", "kept", "both")}, {"all": True, "cut": True, "kept": True, "both": True}, found)
-                self.assertEqual([chip["word"] for chip in found["queue"]["menu"]["chips"]], ["kind:queue"], found)
+                self.assertEqual([chip["word"] for chip in found["queue"]["menu"]["chips"]], [], found)
                 self.assertEqual({key: found["stream"][key] for key in ("ready", "all", "cut")}, {"ready": True, "all": True, "cut": True}, found)
                 self.assertEqual([chip["word"] for chip in found["stream"]["menu"]["chips"]], ["kind:queue"], found)
                 agents = found["agents"]

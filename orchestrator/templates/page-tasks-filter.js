@@ -1,30 +1,27 @@
-  const QUERY_PICKS = TASK_FILTERS.map(([id]) => id).filter((id) => id !== "all" && id !== "operator");
   const BOOKMARK_NAME = 120;
   const SHARED_FILTER = "filter.query";
   const TASK_QUERY = {views: () => Nav.TASK_VIEWS.map(([view]) => `tasks/${view}`).filter((section) => section !== "tasks/queue"), keys: null};
+  const QUEUE_QUERY = {views: () => ["tasks/queue"], keys: ["status", "kind"]};
   const KIND_WORDS = {task: "Task", ...Object.fromEntries(Object.entries(TASK_KINDS).map(([id, [word]]) => [id, word]))};
+
+  /**
+   * @returns {Set<string>} the queue/<id> tasks of the waiting queue jobs QueueTab.held() names held (362).
+   */
+  const heldTasks = () => new Set((state.queue_jobs || []).filter((job) => QueueTab.held(job)).map((job) => TaskQuery.jobRow(job).task));
 
   function taskQueryContext() {
     const waiting = waitsPlan();
-    return {me: HUMAN, stale: (row) => Plan.stale(row, state.now), running: (row) => taskWorking(row, Kanban.marks(row, markSources())), waits: (row) => Waits.holds(waiting, row), subagents: lifeChoice().subagents};
-  }
-
-  /**
-   * @param {string} text the search field.
-   * @returns {string} the Status radio the field ticks: its one status:open, work, grant or ended value, else "all".
-   */
-  function statusPick(text) {
-    const values = TaskQuery.valuesOf(text, "status").map((value) => value.toLowerCase());
-    return values.length === 1 && QUERY_PICKS.includes(values[0]) ? values[0] : "all";
+    const held = heldTasks();
+    return {me: HUMAN, stale: (row) => Plan.stale(row, state.now), running: (row) => taskWorking(row, Kanban.marks(row, markSources())), waits: (row) => Waits.holds(waiting, row), held: (row) => held.has(row.task),
+      subagents: lifeChoice().subagents};
   }
 
   /**
    * @param {string} text the query to take, from the field, a menu, a bookmark or the ?q= of the hash.
-   * Sets taskView.q and the Status radio it ticks, without drawing.
+   * Sets taskView.q, whose status: values tick the Status boxes, without drawing.
    */
   function adoptTaskQuery(text) {
     taskView.q = text;
-    taskView.filter = statusPick(text);
     shareTaskQuery();
     if (taskView.dom && taskView.dom.search && taskView.dom.search.value !== text) {
       taskView.dom.search.value = text;
@@ -54,6 +51,7 @@
     drawTasks();
     drawMatch(true, true);
     drawHome();
+    drawQueue();
     Funnel.paint();
   }
 
@@ -101,8 +99,9 @@
    * @param {string} key the query key the category writes.
    * @param {string} label the category's name.
    * @param {string} name the category's icon.
-   * @param {Object[]} entries each {value, label, count, face, hue}: one checkbox, face true for an agent avatar that
-   * opens the agent (053), hue the swatch of its card tint (266) or null for none.
+   * @param {Object[]} entries each {value, label, count, face, hue, group}: one checkbox, face true for an agent avatar
+   * that opens the agent (053), hue the swatch of its card tint (266) or null for none, group an optional title it is
+   * listed under, in the order the groups first appear.
    * @param {boolean} search whether the pane carries a search field over its entries.
    * @returns {Object} a category of the filter panel (156): its right pane holds All / None, then one checkbox per
    * entry with its count; every tick writes key:values into the shared filter, the ticks read it back, and a value
@@ -121,9 +120,12 @@
       all.indeterminate = shown > 0 && shown < entries.length;
       const rows = entries.map((entry, index) => h("label", {class: "check task-sub-pick", "data-find": `${entry.label} ${entry.value}`.toLowerCase(), title: revealed(`${entry.label}: ${entry.count}`)},
         boxes[index], entry.face ? agentFace(entry.value, false) : null, Number.isFinite(entry.hue) ? tintSwatch(entry.hue) : null, h("span", {class: "task-filter-word"}, revealed(entry.label)), counter(entry.count)));
+      const groups = [...new Set(entries.map((entry) => entry.group || ""))];
+      const grouped = groups.some(Boolean) ? groups.map((group) => h("div", {class: "task-sub-group", role: "group", "data-group": group, "aria-label": group || label},
+        group ? h("span", {class: "funnel-group-title"}, group) : null, rows.filter((_, index) => (entries[index].group || "") === group))) : rows;
       return [h("div", {class: "task-sub-box", "data-sub": key, role: "group", "aria-label": label},
         entries.length ? h("label", {class: "check task-sub-pick task-sub-all", title: `All or none of ${label}`}, all, h("span", {class: "task-filter-word"}, "All / None")) : h("p", {class: "muted"}, `No ${label.toLowerCase()} in the register.`),
-        rows)];
+        grouped)];
     };
     return {id: key, label, glyph: name, count: entries.filter((entry) => lowered.has(entry.value.toLowerCase())).length, search, draw};
   }
@@ -152,9 +154,15 @@
     return {...cat, draw: () => [lifeRow(), ...cat.draw()]};
   }
 
+  /**
+   * @param {Object[]} rows every agent task of the register.
+   * @returns {Object} the Kind category (362): every task kind of rows, then every queue job kind of the register and
+   * the queue (TaskQuery.kindCounts()), each with its count under its group, Tasks or Queue jobs; never a fixed list.
+   */
   function kindCat(rows) {
-    const kinds = [...countBy(rows, (row) => row.kind)].sort(([a], [b]) => a.localeCompare(b, "en"));
-    return filterCat("kind", "Kind", "bi-tags", kinds.map(([kind, count]) => ({value: kind, label: Object.hasOwn(KIND_WORDS, kind) ? KIND_WORDS[kind] : kind, count, face: false, hue: CardTint.kindHue(kind)})));
+    const kinds = TaskQuery.kindCounts(rows, state.queue_jobs || []);
+    return filterCat("kind", "Kind", "bi-tags", kinds.map((entry) => ({value: entry.value, label: entry.group === "tasks" && Object.hasOwn(KIND_WORDS, entry.value) ? KIND_WORDS[entry.value] : entry.value,
+      count: entry.count, face: false, hue: CardTint.kindHue(entry.value), group: STATUS_GROUP_NAMES[entry.group]})));
   }
 
   /**
@@ -200,12 +208,12 @@
   }
 
   /**
-   * @returns {Object} the Status category: the status tabs as one radio group with their counts, Waits on Operator
-   * checked on its own page.
+   * @returns {Object} the Status category (362): the Tasks and Queue jobs boxes of statusBoxes() with their counts, Waits
+   * on you ticked on Waits on Operator; its count is the ticked boxes.
    */
   function statusCat() {
-    const draw = () => [h("div", {class: "task-filters", role: "radiogroup", "aria-label": "Task filters"}, taskChips(state.tasks, ui.screen === "inbox"))];
-    return {id: "status", label: "Status", glyph: "bi-funnel", count: taskView.filter !== "all" ? 1 : 0, draw};
+    const draw = () => [h("div", {class: "task-filters", role: "group", "aria-label": "Task filters"}, statusBoxes(ui.screen === "inbox"))];
+    return {id: "status", label: "Status", glyph: "bi-funnel", count: TaskQuery.statusTicks(taskView.q).length, draw};
   }
 
   /**
@@ -232,7 +240,7 @@
    */
   function filterSpec(section, widgets) {
     return {section, widgets, general: generalCats, active: () => sharedActive() + lifeActive() + expiryActive(), reset: clearEverywhere, clearHint: "Clear: every filter back to its default, everywhere and on this page",
-      sig: () => JSON.stringify([taskView.q, ui.screen, state.tasks, settings.bookmarks, githubView.at, opView.at, waitingCount(), Waits.open(state.inbox).length, lifeView.choice, lifeView.all, lifeView.loud, ui.preset, lifeSig(), expiryView.hide])};
+      sig: () => JSON.stringify([taskView.q, ui.screen, state.tasks, (state.queue_jobs || []).map((job) => [job.id, job.kind, job.status, QueueTab.held(job)]), settings.bookmarks, githubView.at, opView.at, waitingCount(), Waits.open(state.inbox).length, lifeView.choice, lifeView.all, lifeView.loud, ui.preset, lifeSig(), expiryView.hide])};
   }
 
   /**
