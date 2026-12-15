@@ -344,6 +344,20 @@ class TestMergeResolution(unittest.TestCase):
         bundles = [word for word in command if word.startswith("http.sslCAInfo=")]
         self.assertEqual(bundles, [f"http.sslCAInfo={bundle}" for bundle in staged_tree.CA_BUNDLES if os.path.isfile(bundle)][:1])
 
+    def test_remote_head_sends_the_proxy_credentials_with_the_first_connect_only_when_a_proxy_is_set(self):
+        answer = subprocess.CompletedProcess([], 0, f"{'ab' * 20}\tHEAD\n".encode(), b"")
+        cleared = {key: "" for key in staged_tree.PROXY_ENV}
+        for name, proxies, expected in (("proxy", {"HTTPS_PROXY": "http://user:secret@proxy.invalid:3128"}, ["http.proxyAuthMethod=basic"]), ("no proxy", {}, [])):
+            with self.subTest(case=name), mock.patch.dict(os.environ, cleared), mock.patch.object(subprocess, "run", return_value=answer) as run:
+                for key in cleared:
+                    os.environ.pop(key)
+                os.environ.update(proxies)
+                staged_tree.remote_head(URL)
+                command = run.call_args.args[0]
+                self.assertEqual([word for word in command if word.startswith("http.proxyAuthMethod")], expected)
+                if expected:
+                    self.assertLess(command.index(expected[0]), command.index("ls-remote"))
+
     def test_an_upstream_counts_only_when_the_operators_allowlist_beside_the_ledger_names_it(self):
         commit = self.merged()
         self.approve(self.main)

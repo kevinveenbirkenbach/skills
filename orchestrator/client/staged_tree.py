@@ -210,14 +210,19 @@ def remote_head(url: str) -> str:
         repository, with no config, credential helper or terminal prompt,
         only https, TLS verified against the system CA_BUNDLES and no
         caller variable but the proxies (PROXY_ENV), so no GIT_* or SSL_*
-        trust setting reaches it; Refused for another URL and for any
-        failure, so nothing counts as reviewed on a guess.
+        trust setting reaches it; with a proxy set, its credentials go
+        with the first CONNECT (http.proxyAuthMethod=basic), which the
+        agent sandbox's proxy needs and otherwise aborts; Refused for
+        another URL and for any failure, so nothing counts as reviewed on
+        a guess.
     """
     if not UPSTREAM_URL.fullmatch(url):
         raise Refused(f"--upstream {url!r} is no https://github.com/<owner>/<repo> URL")
-    env = {**staged_diff.git_env(), **{key: os.environ[key] for key in PROXY_ENV if key in os.environ}, "GIT_TERMINAL_PROMPT": "0"}
+    proxies = {key: os.environ[key] for key in PROXY_ENV if key in os.environ}
+    env = {**staged_diff.git_env(), **proxies, "GIT_TERMINAL_PROMPT": "0"}
     trust = next((["-c", f"http.sslCAInfo={bundle}"] for bundle in CA_BUNDLES if os.path.isfile(bundle)), [])
-    command = [*staged_diff.SAFE, "-c", "protocol.allow=never", "-c", "protocol.https.allow=always", "-c", "credential.helper=", "-c", "http.sslVerify=true", *trust, "ls-remote", url, "HEAD"]
+    auth = ["-c", "http.proxyAuthMethod=basic"] if proxies else []
+    command = [*staged_diff.SAFE, "-c", "protocol.allow=never", "-c", "protocol.https.allow=always", "-c", "credential.helper=", "-c", "http.sslVerify=true", *trust, *auth, "ls-remote", url, "HEAD"]
     try:
         done = subprocess.run(command, cwd="/", capture_output=True, timeout=REMOTE_SECONDS, check=False, env=env, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.TimeoutExpired) as error:
