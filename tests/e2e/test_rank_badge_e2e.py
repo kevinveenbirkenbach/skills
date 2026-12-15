@@ -75,9 +75,10 @@ DRAWN = """
   const middle = (box) => ({x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2});
   const plated = (face, slot) => {
     const [top, low] = [face.getBoundingClientRect(), slot.getBoundingClientRect()];
-    return low.width > 0 && Math.abs(middle(low).x - middle(top).x) <= 1 && low.top < top.bottom && low.top > middle(top).y && low.bottom > top.bottom;
+    const rings = face.closest(".avatar-rings");
+    const outer = rings ? middle(top).y + parseFloat(getComputedStyle(rings, "::before").height) / 2 : top.bottom;
+    return low.width > 0 && Math.abs(middle(low).x - middle(top).x) <= 1 && Math.abs(low.top - top.bottom) <= 1 && Math.abs(low.bottom - Math.max(outer, top.bottom + 8)) <= 1;
   };
-  const overlaps = plated;
   const within = plated;
   const shapeOf = (slot) => (slot.querySelector(".rank-badge__body > rect") ? "rounded" : slot.querySelector(".rank-badge__body > path") ? "shield" : "");
 """
@@ -99,7 +100,7 @@ AVATARS = """(async () => {@HELPERS@@DRAWN@
     const box = face.closest(".agent-avatar");
     const slot = slotOf(face);
     const size = face.getBoundingClientRect().width;
-    return {key: face.dataset.face, size, small: size < small - 0.5, slotted: Boolean(box && box.querySelector(":scope > .rank-badge-slot")), over: slot ? overlaps(face, slot) : false,
+    return {key: face.dataset.face, size, small: size < small - 0.5, slotted: Boolean(box && box.querySelector(":scope > .rank-badge-slot")), over: slot ? plated(face, slot) : false,
       rank: slot ? slot.getAttribute("data-tip") : tipOf(face).split(" · ")[0]};
   });
   return {
@@ -197,7 +198,7 @@ STAMP = """(async () => {@HELPERS@@DRAWN@
       above: top.top < frame.top - 1,
       centred: Math.abs(middle(top).y - frame.top) <= 2,
       inside: top.left >= frame.left - 0.5 && top.right <= frame.right + 0.5,
-      badge: overlaps(face, slot),
+      badge: plated(face, slot),
       covers: !(title.right <= top.left || title.left >= top.right || title.bottom <= top.top || title.top >= top.bottom),
       clipped: clips(face).some((clip) => top.top - ring < clip.top - 0.5 || top.left - ring < clip.left - 0.5),
     };
