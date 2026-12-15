@@ -97,7 +97,7 @@ flowchart TD
 
 ### Scope
 
-- [ ] `route.py resolve` prints `where: local` for lookup and
+- [x] `route.py resolve` prints `where: local` for lookup and
       mechanical-edit and `where: cloud` for spec-fix, review-lens, verify and
       judgement of a public repository.
 - [ ] A private repository resolves to local until its opt-in is set.

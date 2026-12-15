@@ -53,11 +53,11 @@ flowchart TD
 
 ### Identity
 
-- [ ] After a session's title changes from `A` to `B`, `Directory.key("A")`
+- [x] After a session's title changes from `A` to `B`, `Directory.key("A")`
       and `Directory.key("B")` return the same session id.
-- [ ] When another session later takes the name `A`, `A` resolves to that
+- [x] When another session later takes the name `A`, `A` resolves to that
       session and `B` still to the first.
-- [ ] No graph node has a `name:` pseudo key for a name that any session
+- [x] No graph node has a `name:` pseudo key for a name that any session
       ever held.
 
 ### Stores

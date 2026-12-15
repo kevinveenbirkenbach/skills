@@ -70,7 +70,7 @@ flowchart TD
 
 ### Menus and tooltips
 
-- [ ] The Limits menu hides and shows each level's lines; "Matrix…" and a
+- [x] The Limits menu hides and shows each level's lines; "Matrix…" and a
       right click open the matrix.
 - [x] Each level name and line has a tooltip with its meaning and effect.
 - [x] The View menu toggles legend, queue markers, wait bands and limit

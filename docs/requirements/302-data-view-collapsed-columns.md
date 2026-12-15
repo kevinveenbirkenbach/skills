@@ -76,8 +76,8 @@ flowchart TD
 ### Tests
 
 - Unit:
-  - [ ] every table definition names 3 existing key columns;
-  - [ ] negative control: a table with 4 key columns fails the check.
+  - [x] every table definition names 3 existing key columns;
+  - [x] negative control: a table with 4 key columns fails the check.
 - Integration: n/a: the data API stays unchanged.
 - E2E:
   - [x] Chromium (`tests/e2e/test_data_tab_e2e.py`): measure key and

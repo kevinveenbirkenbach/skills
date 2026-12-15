@@ -53,11 +53,11 @@ flowchart TD
 ### Tests
 
 - Unit:
-  - [ ] `Voice.appended` for an empty field, a field without and with a
+  - [x] `Voice.appended` for an empty field, a field without and with a
         trailing space or line break, and a selection; negative control: the
         old splice at a full selection returns only the new text.
 - Integration:
   n/a: the join is pure browser code.
 - E2E:
-  - [ ] Chromium at 1366 px with a stubbed `/api/stt`: two recordings into the
+  - [x] Chromium at 1366 px with a stubbed `/api/stt`: two recordings into the
         decision card's Other field and the radio composer keep both texts.

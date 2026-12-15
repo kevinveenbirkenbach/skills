@@ -52,7 +52,7 @@ flowchart TD
 - Unit:
   - [ ] The pill's halves for (5, 5), (5, 0), (0, 5) and (0, 0).
 - Integration:
-  - [ ] The running count the page receives equals the queue's jobs in the
+  - [x] The running count the page receives equals the queue's jobs in the
         running state.
 - E2E:
   - [ ] A 5/5 fixture: the pill, the tooltip and both click targets.

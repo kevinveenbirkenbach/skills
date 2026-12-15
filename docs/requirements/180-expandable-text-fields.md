@@ -71,7 +71,7 @@ flowchart TD
 - Integration:
   - n/a: no server change.
 - E2E:
-  - [ ] The question card's Other field and the allow message line
+  - [x] The question card's Other field and the allow message line
         expand, send with Ctrl+Enter and keep their bar height, with
         screenshots at three widths; reject reasons and comments are
         multi-line fields from the start and carry no ⤢ (robot decision

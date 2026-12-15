@@ -61,6 +61,6 @@ flowchart TD
 
 ### Tests
 
-- [ ] Unit: mode score at both triangle corners; overlapping files force serial; the lane cap of the effective setting is honoured.
+- [x] Unit: mode score at both triangle corners; overlapping files force serial; the lane cap of the effective setting is honoured.
 - [ ] Integration: a package resolved `parallel` creates sidetrees through `kvb-org-parallel`; one resolved `serial` runs in the caller's tree.
-- [ ] E2E: n/a; the hub views are requirement 332.
+- [x] E2E: n/a; the hub views are requirement 332.

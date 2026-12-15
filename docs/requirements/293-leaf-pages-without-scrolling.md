@@ -46,9 +46,9 @@ flowchart TD
 
 ### No scrolling
 
-- [ ] On every leaf at 1920×1080 and 1366×768, the document and the leaf
+- [x] On every leaf at 1920×1080 and 1366×768, the document and the leaf
       frame have `scrollHeight <= clientHeight`.
-- [ ] No leaf contains an element with `overflow: auto|scroll` that
+- [x] No leaf contains an element with `overflow: auto|scroll` that
       actually overflows, except code and diff boxes.
 
 ### Paging
@@ -71,12 +71,12 @@ flowchart TD
 ### Tests
 
 - Unit:
-  - [ ] page size from height for 3 heights; pager bounds;
-  - [ ] negative control: a list fixture taller than the leaf without the
+  - [x] page size from height for 3 heights; pager bounds;
+  - [x] negative control: a list fixture taller than the leaf without the
         pager fails the overflow check.
 - Integration:
-  - [ ] hub request log: opening Home issues no request of an unopened
+  - [x] hub request log: opening Home issues no request of an unopened
         Rules leaf.
 - E2E:
-  - [ ] Chromium at 1920×1080 and 1366×768: visit every leaf, assert no
+  - [x] Chromium at 1920×1080 and 1366×768: visit every leaf, assert no
         overflow; page a long list; assert the lazy mount.

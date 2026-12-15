@@ -85,6 +85,6 @@ flowchart TD
         hook tier check, table defaults, negative control with a SMALL
         stamp accepted for a merge.
 - Integration:
-  - [ ] Settings edit to table file to review brief.
+  - [x] Settings edit to table file to review brief.
 - E2E:
   - [x] The settings table at 1920 and 390.

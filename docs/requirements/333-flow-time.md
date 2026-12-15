@@ -71,6 +71,6 @@ flowchart TD
 
 ### Tests
 
-- [ ] Unit: wait, work, flow time and efficiency per kind, a kind without start, percentiles on fixed fixtures, the filter.
-- [ ] Integration: a queue job that runs and ends produces one flow record the burn chart, the queue clock and the routing evidence read alike.
+- [x] Unit: wait, work, flow time and efficiency per kind, a kind without start, percentiles on fixed fixtures, the filter.
+- [x] Integration: a queue job that runs and ends produces one flow record the burn chart, the queue clock and the routing evidence read alike.
 - [ ] E2E: switch the burn chart to Flow and Flow time, hover a dot, read a Match age badge, the Home tile and an agent profile's median.

@@ -48,28 +48,28 @@ flowchart TD
 
 ### Dial
 
-- [ ] With 3 running and 15 waiting jobs the dial shows 18 avatars: the 15
+- [x] With 3 running and 15 waiting jobs the dial shows 18 avatars: the 15
       waiting ones clockwise from 12 in queue order, the 3 running ones
       counter-clockwise before 12.
-- [ ] The running job with the highest share of its p85 run time sits
+- [x] The running job with the highest share of its p85 run time sits
       nearest 12.
-- [ ] The centre's first line never reads "null", also for a running job
+- [x] The centre's first line never reads "null", also for a running job
       whose headline is null.
 
 ### Switches
 
-- [ ] The Running and Waiting chips hide and show their group; after a
+- [x] The Running and Waiting chips hide and show their group; after a
       reload the switches are as left.
-- [ ] The chips show in clock mode only; the row view hides them.
+- [x] The chips show in clock mode only; the row view hides them.
 
 ### Tests
 
 - Unit:
-  - [ ] Slot angles of running and waiting jobs for 0, 1 and 3 running and
+  - [x] Slot angles of running and waiting jobs for 0, 1 and 3 running and
         0, 1 and 15 waiting; the running order; the centre title for a
         null headline.
 - Integration:
   - [ ] n/a: page-only change on the queue state the hub already sends.
 - E2E:
-  - [ ] A fixture with 3 running and 15 waiting jobs: positions around 12,
+  - [x] A fixture with 3 running and 15 waiting jobs: positions around 12,
         both switches and the reload.

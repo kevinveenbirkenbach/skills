@@ -76,7 +76,7 @@ flowchart TD
 - [x] `credential_rotated` with a job id whose job ended with exit 0 and a
       passed check closes the row; with a failed job, a missing job or no
       job id it is refused.
-- [ ] The seed import yields 17 rows from Table A of the seed register,
+- [x] The seed import yields 17 rows from Table A of the seed register,
       each with its class, owner, where and when; rows the register marks
       YES stay open until a rotation job or a not-needed card closes them.
 

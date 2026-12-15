@@ -78,7 +78,7 @@ flowchart TD
 
 ### One source
 
-- [ ] Changing a class's agent place to local makes the next
+- [x] Changing a class's agent place to local makes the next
       `route.py resolve` of that class print `where: local` without a
       release.
 - [ ] `modelmap.py` and `route.py` return the same model for every class and
@@ -96,7 +96,7 @@ flowchart TD
 
 - [ ] A class that needs privileged Docker resolves to vm only while the 347
       smoke record says privileged containers run, else to ci.
-- [ ] A class whose files match a secret rule resolves to local, and its
+- [x] A class whose files match a secret rule resolves to local, and its
       cell names the rule.
 
 ### Tests

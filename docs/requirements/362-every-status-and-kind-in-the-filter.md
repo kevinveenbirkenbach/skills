@@ -50,17 +50,17 @@ flowchart TD
 
 ### Status and kind
 
-- [ ] Status shows the two groups as checkboxes; Queue jobs holds Running,
+- [x] Status shows the two groups as checkboxes; Queue jobs holds Running,
       Waiting, Held and Failed, each with its count.
-- [ ] Nothing ticked shows everything; ticking several shows their union.
-- [ ] Kind lists every kind present in the hub's data with its count,
+- [x] Nothing ticked shows everything; ticking several shows their union.
+- [x] Kind lists every kind present in the hub's data with its count,
       test/review included.
 
 ### Views
 
-- [ ] Ticking only Running makes the queue clock show only running jobs
+- [x] Ticking only Running makes the queue clock show only running jobs
       and the list and board show only running items.
-- [ ] The queue clock's switches and the filter's queue statuses change
+- [x] The queue clock's switches and the filter's queue statuses change
       together.
 
 ### Pause menu
@@ -71,7 +71,7 @@ flowchart TD
 ### Tests
 
 - Unit:
-  - [ ] The predicates of the new queue states; the kind list built from
+  - [x] The predicates of the new queue states; the kind list built from
         fixture data.
 - Integration:
   - [ ] The counts the page shows equal the hub's task and queue state.

@@ -52,29 +52,29 @@ flowchart TD
 
 ### Layout
 
-- [ ] With the mode on at 1920×1080 and at 1366×768, the card spans the
+- [x] With the mode on at 1920×1080 and at 1366×768, the card spans the
       viewport width minus the two rails and the height from the
       navigation's bottom edge to the bottom bar's top edge (bounding
       boxes, 2 px tolerance).
-- [ ] The left rail holds every deck avatar; the right rail holds ✓, ↑
+- [x] The left rail holds every deck avatar; the right rail holds ✓, ↑
       and ✕ top to bottom; both stay in view while the document scrolls.
-- [ ] The head is one line high and keeps the agent's gradient; the deck
+- [x] The head is one line high and keeps the agent's gradient; the deck
       dots stay as the avatar rail on the left.
 
 ### Switch
 
-- [ ] Shift+F and ⛶ toggle the mode, Shift+F typed into a text field does
+- [x] Shift+F and ⛶ toggle the mode, Shift+F typed into a text field does
       not; after a reload the mode is as it was left.
 - [ ] With the mode off, the existing Match E2E specs stay green.
 
 ### Tests
 
 - Unit:
-  - [ ] The stored mode toggles and reads back.
-  - [ ] Shift+F toggles the mode; typed into a text field it does not; F
+  - [x] The stored mode toggles and reads back.
+  - [x] Shift+F toggles the mode; typed into a text field it does not; F
         stays the comment key.
 - Integration:
-  - [ ] n/a: browser-only state, no hub API.
+  - [x] n/a: browser-only state, no hub API.
 - E2E:
-  - [ ] The layout checks above at both viewport sizes, Shift+F at
+  - [x] The layout checks above at both viewport sizes, Shift+F at
         1366×768 and 390×844, and the reload.

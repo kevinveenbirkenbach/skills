@@ -101,7 +101,7 @@ flowchart TD
 
 ### Tests
 
-- [ ] Unit: window sums and averages per period and row tier,
+- [x] Unit: window sums and averages per period and row tier,
       extrapolation, daily folding, `met_at`, the settings round trip.
 - [x] Integration: the hub serves `/api/rates` from fixture files.
 - [x] E2E: Chromium and Firefox at 1920, 1366 and 390: chip, persisted

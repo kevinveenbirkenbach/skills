@@ -37,8 +37,8 @@ flowchart TD
 
 ### Pulse
 
-- [ ] `grep -rn 'queue-pulse' orchestrator/templates` finds nothing.
-- [ ] Every `box-shadow` in `@keyframes lub-dub-glow` is `inset`.
+- [x] `grep -rn 'queue-pulse' orchestrator/templates` finds nothing.
+- [x] Every `box-shadow` in `@keyframes lub-dub-glow` is `inset`.
 - [ ] No keyframes applied to `.is-working` change `outline`, `transform`,
       `border-width` or an outer `box-shadow`.
 

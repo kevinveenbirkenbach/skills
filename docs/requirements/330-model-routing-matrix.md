@@ -73,10 +73,10 @@ flowchart TD
 - [x] A cell with at least 20 runs and at least 90 % `ok` on the next cheaper tier raises one downgrade decision card; 19 runs or 89 % raise none.
 - [x] A class marked `checked` starts one tier lower and escalates at most once; a class marked `planned` links planner and executor records.
 - [x] The Claude Code pre-spawn hook fills a missing `model` and `effort` of an Agent call from `route.py` and never overrides values the call sets.
-- [ ] Every skill that spawns agents names the router in one line and carries no model table; `grep` for the old table rows outside `kvb-org-route` finds nothing.
+- [x] Every skill that spawns agents names the router in one line and carries no model table; `grep` for the old table rows outside `kvb-org-route` finds nothing.
 
 ### Tests
 
-- [ ] Unit: resolve per harness, pin, fallback without hub, unknown class; score at both triangle corners; 20-run and 90 % boundaries; one escalation and no second.
-- [ ] Integration: a spawn through the hook appears in the spawn log with its resolved tier; a picked downgrade card changes the matrix.
+- [x] Unit: resolve per harness, pin, fallback without hub, unknown class; score at both triangle corners; 20-run and 90 % boundaries; one escalation and no second.
+- [x] Integration: a spawn through the hook appears in the spawn log with its resolved tier; a picked downgrade card changes the matrix.
 - [ ] E2E: n/a here; the hub views are requirement 332.

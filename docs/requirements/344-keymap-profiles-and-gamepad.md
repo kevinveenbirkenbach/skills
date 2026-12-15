@@ -65,22 +65,22 @@ flowchart TD
 
 ### Keys
 
-- [ ] On a Match card K accepts, L goes next, the O-umlaut key rejectss, I opens file view, O goes back, P skips (unit per key).
-- [ ] Y and minus undo the last verdict; period marks all fine (unit).
-- [ ] No key of the active profiles is bound to two actions in one scope (unit over the shortcuts table).
+- [x] On a Match card K accepts, L goes next, the O-umlaut key rejectss, I opens file view, O goes back, P skips (unit per key).
+- [x] Y and minus undo the last verdict; period marks all fine (unit).
+- [x] No key of the active profiles is bound to two actions in one scope (unit over the shortcuts table).
 
 ### Gamepad
 
-- [ ] A fake pad (`navigator.getGamepads` stub) pressing A on a Match card accepts it; B rejects; Y shows the summary (unit).
-- [ ] D-pad right moves the focus to the nearest focusable control to the right on a page that is not Match (e2e in CI with a stubbed pad).
-- [ ] The first connect shows the map overlay once per browser (unit).
+- [x] A fake pad (`navigator.getGamepads` stub) pressing A on a Match card accepts it; B rejects; Y shows the summary (unit).
+- [x] D-pad right moves the focus to the nearest focusable control to the right on a page that is not Match (e2e in CI with a stubbed pad).
+- [x] The first connect shows the map overlay once per browser (unit).
 
 ### Controls tab
 
 - [ ] Rebinding "accept" to J makes J accept and the `?` help list J (e2e in CI).
-- [ ] Binding J to a second action in the same scope shows a conflict warning and keeps the first binding (unit).
-- [ ] Export then import of a profile yields the same map (unit round trip).
-- [ ] A profile saved as a server template appears in a fresh browser profile (integration).
+- [x] Binding J to a second action in the same scope shows a conflict warning and keeps the first binding (unit).
+- [x] Export then import of a profile yields the same map (unit round trip).
+- [x] A profile saved as a server template appears in a fresh browser profile (integration).
 
 ### Tests
 

@@ -84,7 +84,7 @@ flowchart TD
 
 ### Tests
 
-- [ ] Unit: the parse counter, the absent fields, the ETag and fake-timer
+- [x] Unit: the parse counter, the absent fields, the ETag and fake-timer
       page probes.
 - [x] Integration: a `HubCase` state and events with and without changes.
 - [x] E2E: Chromium at three widths: Stream keeps its rows across polls,

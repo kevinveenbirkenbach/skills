@@ -74,12 +74,12 @@ flowchart TD
 ### Tests
 
 - Unit:
-  - [ ] the head renders three toggles with the right `aria-pressed` per
+  - [x] the head renders three toggles with the right `aria-pressed` per
         agent setting; negative control: with one setting off the matching
         toggle reads `false`.
 - Integration:
   - n/a: the agent settings API is unchanged.
 - E2E:
-  - [ ] Chromium at 1366 and 390 px: open an agent dialog, toggle each
+  - [x] Chromium at 1366 and 390 px: open an agent dialog, toggle each
         output, measure the scrollbar gap and the toggle's left edge;
         screenshots of the head and the composer.

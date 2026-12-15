@@ -46,12 +46,12 @@ flowchart TD
 
 ### Geometry
 
-- [ ] For avatars of 40, 64 and 96 px, the plate's top equals the face
+- [x] For avatars of 40, 64 and 96 px, the plate's top equals the face
       disc's bottom edge and its bottom equals ring 3's outer edge, within
       1 px.
-- [ ] At every plated size no pixel of the plate lies inside the face
+- [x] At every plated size no pixel of the plate lies inside the face
       disc.
-- [ ] Where the ring band is under 8 px, the plate is 8 px high with its
+- [x] Where the ring band is under 8 px, the plate is 8 px high with its
       top at the face's bottom edge.
 
 ### Tests
@@ -62,5 +62,5 @@ flowchart TD
 - Integration:
   - [ ] n/a: rendering only, no hub API.
 - E2E:
-  - [ ] Bounding boxes of face and plate on the agent list, the Match
+  - [x] Bounding boxes of face and plate on the agent list, the Match
         deck and the agent dialog.

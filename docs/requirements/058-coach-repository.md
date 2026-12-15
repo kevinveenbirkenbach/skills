@@ -76,7 +76,7 @@ flowchart TD
 
 ### Skills repository
 
-- [ ] `skills-lock.json` lists the four coach skills with `source`
+- [x] `skills-lock.json` lists the four coach skills with `source`
       `kevinveenbirkenbach/coach` and one commit; `make install` installs
       them into `~/.claude/skills`.
 - [x] `git grep -n kvb-coach` in skills finds only the lock, the installer's

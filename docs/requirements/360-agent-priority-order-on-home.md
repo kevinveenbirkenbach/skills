@@ -39,20 +39,20 @@ flowchart TD
 
 ### Widget
 
-- [ ] Dragging an agent row in the Home widget to another place marks the
+- [x] Dragging an agent row in the Home widget to another place marks the
       moved rows dashed and shows ✓ and ↺.
-- [ ] Alt+↑ and Alt+↓ on a focused row move it.
+- [x] Alt+↑ and Alt+↓ on a focused row move it.
 - [ ] ✓ signs the order once; the Agent priority page then shows the same
       order.
 - [ ] ↺ or a reload drops an unsaved order.
-- [ ] `homeOrder()` in `page-home.js` builds no list of its own.
+- [x] `homeOrder()` in `page-home.js` builds no list of its own.
 
 ### Tests
 
 - Unit:
-  - [ ] The shared list renders in the widget with drag handles and keys.
+  - [x] The shared list renders in the widget with drag handles and keys.
 - Integration:
   - [ ] An order saved from the widget is the order the hub returns.
 - E2E:
-  - [ ] Drag in the Home widget, save, and the Agent priority page shows
+  - [x] Drag in the Home widget, save, and the Agent priority page shows
         the new order.

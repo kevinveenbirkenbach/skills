@@ -51,9 +51,9 @@ flowchart TD
 
 ### Summary
 
-- [ ] On file page 3 of a card, C shows the summary page; C again shows file page 3 (unit and e2e).
-- [ ] Comma does the same as C (unit).
-- [ ] X sets every file's verdict to fine; Shift+X removes every verdict; both buttons on the summary page do the same (unit).
+- [x] On file page 3 of a card, C shows the summary page; C again shows file page 3 (unit and e2e).
+- [x] Comma does the same as C (unit).
+- [x] X sets every file's verdict to fine; Shift+X removes every verdict; both buttons on the summary page do the same (unit).
 - [ ] After X with one file never opened, Accept stays disabled and names that file (unit).
 
 ### Release card
@@ -64,7 +64,7 @@ flowchart TD
 
 ### Grant
 
-- [ ] With no row selected the Grant button is disabled or reads "Select"; its text never contains "Grant 0" (unit over page-inbox.js and page-grant.js).
+- [x] With no row selected the Grant button is disabled or reads "Select"; its text never contains "Grant 0" (unit over page-inbox.js and page-grant.js).
 
 ### Tests
 

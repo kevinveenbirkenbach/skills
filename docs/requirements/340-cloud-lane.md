@@ -94,7 +94,7 @@ flowchart TD
       (the Claude GitHub App reaches no upstream repository).
 - [ ] The cloud environment check finds no network secret and no
       credential-like environment variable.
-- [ ] `route.py resolve --harness <other than claude-code>` never prints
+- [x] `route.py resolve --harness <other than claude-code>` never prints
       `where: cloud` before that harness passed its smoke test.
 
 ### Routing and start

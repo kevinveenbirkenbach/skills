@@ -61,16 +61,16 @@ flowchart TD
 
 ### Reading
 
-- [ ] `payloads.named_paths` returns `<path>` for the operand
+- [x] `payloads.named_paths` returns `<path>` for the operand
       `--pin <path>=<sha256>` and keeps the pinned sha256 with it.
 - [ ] A command `bash <rows dir>/x.sh` with `--pin <rows dir>/x.sh=<sha>`
       yields one card file with state `ok`, its content and its sha256.
 - [ ] A script under the installed operator scripts directory is read the
       same way.
-- [ ] A script under `~/.ssh` or any other `denyRead` root yields state
+- [x] A script under `~/.ssh` or any other `denyRead` root yields state
       `refused` with the reason and no content.
 - [ ] A script outside the three roots yields state `refused`.
-- [ ] A script over 64 KiB yields state `refused` with its size.
+- [x] A script over 64 KiB yields state `refused` with its size.
 
 ### Pin check
 
@@ -79,7 +79,7 @@ flowchart TD
       from its pin".
 - [ ] A pinned script that is missing yields state `missing` and blocks
       Accept the same way.
-- [ ] Changing the script after the card was drawn changes the card's
+- [x] Changing the script after the card was drawn changes the card's
       payload hash and re-issues the card with that page partly new.
 
 ### Card
