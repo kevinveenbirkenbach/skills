@@ -20,7 +20,7 @@ FLOW = """(async () => {@HELPERS@
   const card = () => document.querySelector("#main .match-card.front");
   const badge = () => {
     const next = document.getElementById("tab-tasks").nextElementSibling;
-    return next && next.matches("a.badge") ? next : null;
+    return next && next.matches(".badge-pill") ? next.querySelector(":scope > a.badge:not(.badge-running)") : null;
   };
   if (!(await until(card, 8000))) {
     return {error: text(document.getElementById("main"))};

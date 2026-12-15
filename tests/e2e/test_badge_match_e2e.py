@@ -22,7 +22,8 @@ BADGE = """
   const tasks = () => document.getElementById("tab-tasks");
   const badge = () => {
     const next = tasks().nextElementSibling;
-    return next && next.matches("a.badge") && !next.hidden ? next : null;
+    const found = next && next.matches(".badge-pill") ? next.querySelector(":scope > a.badge:not(.badge-running)") : null;
+    return found && !found.hidden ? found : null;
   };
 """
 CLICK = """(async () => {@HELPERS@@BADGE@
