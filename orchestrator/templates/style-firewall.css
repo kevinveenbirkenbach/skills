@@ -161,7 +161,7 @@
 .queue-cards::-webkit-scrollbar-thumb { border-radius: 3px; background: var(--line-strong); }
 .queue-card { --queue-card-w: min(14rem, 85%); display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto 8px auto; align-content: start; gap: 6px; flex: 0 0 var(--queue-card-w); min-width: 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--glass-card); cursor: pointer; scroll-snap-align: start; }
 .queue-card:hover { border-color: var(--line-strong); }
-.queue-card.is-working { border-color: var(--ok); animation-name: queue-pulse; }
+.queue-card.is-working { border-color: var(--ok); }
 .queue-card[draggable="true"] { cursor: grab; }
 .queue-card-head { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; min-width: 0; }
 .queue-card-head .queue-headline { flex: 1 1 auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; overflow-wrap: normal; }
@@ -175,12 +175,8 @@
 .queue-card-line { display: flex; align-items: flex-start; gap: 6px; min-width: 0; }
 .queue-card-line .queue-reason { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--fs-2xs, 0.8em); }
 .queue-card-line [data-mini="start"] { flex: none; }
-@keyframes queue-pulse {
-  0%, 42%, 100% { box-shadow: inset 0 0 4px 1px var(--beat); }
-  10%, 30% { box-shadow: inset 0 0 12px 2px var(--beat); }
-}
 .queue-card.is-arriving { animation: queue-arrive var(--motion) cubic-bezier(.2, .7, .2, 1) both; animation-delay: var(--played, 0s); }
-.queue-card.is-working.is-arriving { animation: queue-arrive var(--motion) cubic-bezier(.2, .7, .2, 1) both, queue-pulse 1.2s ease-in-out infinite; animation-delay: var(--played, 0s); }
+.queue-card.is-working.is-arriving { animation: queue-arrive var(--motion) cubic-bezier(.2, .7, .2, 1) both, lub-dub-glow 1.2s ease-in-out infinite; animation-delay: var(--played, 0s); }
 @keyframes queue-arrive {
   from { opacity: 0; transform: translateX(3rem); filter: grayscale(1) contrast(.4); }
   to { opacity: 1; transform: none; filter: none; }

@@ -161,7 +161,7 @@ class TestTaskCardIdentity(HubCase):
                 self.assertTrue(0 <= left <= 16 and 0 <= top <= 16 and size >= 20, found)
                 self.assertEqual(set(found["tones"]) & STATE_TONES, set(), found)
                 self.assertTrue(found["title"].startswith(f"{task}: "), found)
-                self.assertEqual((found["working"], found["animation"]), (True, "lub-dub") if task in WORKING else (False, "none"), found)
+                self.assertEqual((found["working"], found["animation"]), (True, "lub-dub-glow") if task in WORKING else (False, "none"), found)
 
     def check_colours(self, read: dict) -> None:
         cards = read["cards"]

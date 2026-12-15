@@ -317,7 +317,7 @@ HELPERS = """
     }
     return menu ? menu.querySelector(".radio-device-box") : null;
   };
-  const beatsAtRest = () => document.getAnimations().filter((motion) => motion.animationName === "lub-dub").forEach((motion) => {
+  const beatsAtRest = () => document.getAnimations().filter((motion) => motion.animationName === "lub-dub-glow").forEach((motion) => {
     motion.pause();
     motion.currentTime = 0;
   });

@@ -162,11 +162,11 @@ class TestBoardRunning(HubCase):
                     self.assertEqual(label, f"{word}: {shown_text}")
                     self.assertRegex(title, rf"(?s)^{re.escape(task)}: .+, since ")
 
-    def check_board(self, read: dict, moving: bool) -> None:
+    def check_board(self, read: dict) -> None:
         self.assertNotIn("error", read, read)
         self.assertEqual(read["cards"], sorted(MARKED + UNMARKED))
         self.check_marks(read, MARKED + UNMARKED)
-        beat = "lub-dub" if moving else "lub-dub-glow"
+        beat = "lub-dub-glow"
         self.assertEqual(read["glow"], {**{task: [beat, "none"] for task in MARKED}, **{task: ["none", "none"] for task in UNMARKED}})
         self.assertEqual(read["toggle"][:3], ["Running", "false", str(len(MARKED))], read["toggle"])
         self.assertIn("every card shown", read["toggle"][3])
@@ -180,7 +180,7 @@ class TestBoardRunning(HubCase):
         for width, _ in base.WIDTHS:
             with self.subTest(width=width):
                 board, filtered, calm = next(results), next(results), next(results)
-                self.check_board(board, True)
+                self.check_board(board)
                 self.assertNotIn("error", filtered, filtered)
                 only = filtered["only"]
                 self.assertEqual(only["cards"], MARKED)
@@ -188,7 +188,7 @@ class TestBoardRunning(HubCase):
                 self.assertEqual(only["toggle"][:3], ["Running", "true", str(len(MARKED))])
                 self.assertIn("only these shown", only["toggle"][3])
                 self.assertEqual(filtered["back"]["cards"], sorted(MARKED + UNMARKED))
-                self.check_board(calm, False)
+                self.check_board(calm)
 
 
 if __name__ == "__main__":

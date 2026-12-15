@@ -394,11 +394,11 @@ class TestCardMotionCss(unittest.TestCase):
         cls.css = FIREWALL_CSS.read_text(encoding="utf-8")
 
     def test_the_running_pulse_glows_only_inside_the_card(self):
-        self.assertIn("animation-name: queue-pulse;", rule(self.css, ".queue-card.is-working"))
-        self.assertTrue(contained(keyframes(self.css, "queue-pulse")))
+        self.assertNotIn("animation-name", rule(self.css, ".queue-card.is-working"))
+        self.assertTrue(contained(keyframes(UI_CSS.read_text(encoding="utf-8"), "lub-dub-glow")))
 
-    def test_negative_control_the_global_heartbeat_spills_over_the_border(self):
-        self.assertFalse(contained(keyframes(UI_CSS.read_text(encoding="utf-8"), "lub-dub")))
+    def test_negative_control_an_outer_shadow_spills_over_the_border(self):
+        self.assertFalse(contained(keyframes("@keyframes x {\n  10% { box-shadow: 0 0 12px 3px red; }\n}", "x")))
 
     def test_a_leaving_card_fades_slides_left_and_closes_its_gap(self):
         self.assertIn("animation: queue-leave", rule(self.css, ".queue-card.is-leaving"))
@@ -417,7 +417,7 @@ class TestCardMotionCss(unittest.TestCase):
     def test_a_running_card_that_arrives_keeps_its_pulse_and_reduced_motion_stills_both_motions(self):
         both = rule(self.css, ".queue-card.is-working.is-arriving")
         self.assertIn("queue-arrive", both)
-        self.assertIn("queue-pulse", both)
+        self.assertIn("lub-dub-glow", both)
         self.assertIn(":where(.calm) { .queue-card.is-arriving, .queue-card.is-leaving { animation-name: none; } }", self.css)
 
 

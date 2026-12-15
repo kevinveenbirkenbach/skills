@@ -378,21 +378,15 @@ svg .presence-dot { fill: var(--panel); stroke: currentColor; stroke-width: 1; }
 .palette.closing[hidden], .sheet.closing[hidden] { display: grid; pointer-events: none; animation: shade-out .18s ease-in forwards; }
 .ctx-menu.closing[hidden] { display: grid; pointer-events: none; }
 @keyframes shade-out { to { background-color: transparent; } }
-.is-working { --beat: var(--ok); animation: lub-dub 1.2s ease-in-out infinite; }
+.is-working { --beat: var(--ok); animation: lub-dub-glow 1.2s ease-in-out infinite; }
 .kanban-card.is-working { --beat: var(--card-state, var(--ok)); }
 .console.is-working { --beat: var(--info); }
-@keyframes lub-dub {
-  0%, 42%, 100% { transform: scale(1); box-shadow: 0 0 0 0 transparent; }
-  10% { transform: scale(1.025); box-shadow: 0 0 10px 2px var(--beat); }
-  20% { transform: scale(1); box-shadow: 0 0 4px 0 var(--beat); }
-  30% { transform: scale(1.018); box-shadow: 0 0 12px 3px var(--beat); }
-}
 @keyframes lub-dub-glow {
-  0%, 42%, 100% { box-shadow: 0 0 4px 0 var(--beat); }
-  10%, 30% { box-shadow: 0 0 12px 3px var(--beat); }
+  0%, 42%, 100% { box-shadow: inset 0 0 4px 1px var(--beat); }
+  10%, 30% { box-shadow: inset 0 0 12px 2px var(--beat); }
 }
 /* !important: the global reduced-motion rule in index.html.j2 sets every animation-duration to 0s !important. */
-:where(.calm) { .is-working { animation-name: lub-dub-glow; animation-duration: 1.2s !important; } }
+:where(.calm) { .is-working { animation-duration: 1.2s !important; } }
 .review-grid { display: grid; gap: var(--sp-1); overflow-x: auto; }
 .review-row { display: grid; grid-template-columns: minmax(9rem, 1.4fr) repeat(3, minmax(7rem, 1fr)); gap: var(--sp-2); align-items: center; }
 .review-row .field { width: 100%; min-width: 0; }

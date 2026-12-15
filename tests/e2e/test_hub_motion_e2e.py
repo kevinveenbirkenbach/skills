@@ -275,7 +275,7 @@ class TestHubHeartbeat(HubCase):
         (OUT / "chromium-beat.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
         moving, calm = data["results"]
-        for found, name in ((moving, "lub-dub"), (calm, "lub-dub-glow")):
+        for found, name in ((moving, "lub-dub-glow"), (calm, "lub-dub-glow")):
             with self.subTest(animation=name):
                 self.assertNotIn("error", found, found)
                 self.assertEqual(found["marked"], {**dict.fromkeys(WORKING, True), **dict.fromkeys(STILL, False)}, found)
@@ -284,9 +284,9 @@ class TestHubHeartbeat(HubCase):
                 self.assertEqual(found["still"], {"transforms": 0, "shadows": 1}, found)
         self.assertEqual(moving["through"], {"active": True, "hit": True}, moving)
         self.assertEqual(calm["through"], {"active": False, "hit": True}, calm)
-        self.assertGreater(moving["beat"]["transforms"], 0, moving)
+        self.assertEqual(moving["beat"]["transforms"], 0, moving)
         self.assertEqual(calm["beat"]["transforms"], 0, calm)
-        self.assertEqual(moving["frames"], {"beat": ["box-shadow", "transform"], "glow": ["box-shadow"]}, moving)
+        self.assertEqual(moving["frames"], {"beat": None, "glow": ["box-shadow"]}, moving)
 
 
 if __name__ == "__main__":

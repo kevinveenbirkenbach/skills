@@ -62,13 +62,9 @@ OPEN = """
   };
   const inside = (rows) => rows.every((row) => row.every((one) => !one || ((one.shadow === "none" || one.shadow.includes("inset")) && one.transform === "none")));
   const heartbeat = () => {
-    const beating = document.createElement("i");
-    beating.className = "is-working";
-    document.body.append(beating);
-    const glow = getComputedStyle(beating).animationName;
-    beating.remove();
     const old = new CSSStyleSheet();
-    old.replaceSync(`#main .queue-card.is-working { animation-name: ${glow} !important; }`);
+    old.replaceSync(`@keyframes spill { 0%, 42%, 100% { transform: scale(1); box-shadow: 0 0 4px 0 var(--beat); } 10%, 30% { transform: scale(1.025); box-shadow: 0 0 12px 3px var(--beat); } }
+      #main .queue-card.is-working { animation-name: spill !important; }`);
     const sheets = document.adoptedStyleSheets;
     document.adoptedStyleSheets = [...sheets, old];
     return () => {
@@ -362,7 +358,7 @@ class TestQueueMini(HubCase):
     def test_the_running_pulse_stays_inside_the_border_and_the_global_heartbeat_would_not(self):
         found = self.drive([self.step("pulse", probe(PULSE))], None)["results"][0]
         self.assertNotIn("error", found, found)
-        self.assertEqual(found["name"], "queue-pulse")
+        self.assertEqual(found["name"], "lub-dub-glow")
         self.assertTrue(found["inside"], found)
         self.assertFalse(found["control"], found)
 
