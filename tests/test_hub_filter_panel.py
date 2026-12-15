@@ -109,12 +109,12 @@ const log = {tasks: 0, match: 0, hashes: []};
 const sandbox = {
   document, body, El, h, out: {}, log, setTimeout: () => 0, clearTimeout: () => null, URLSearchParams,
   window: {location: {hash: input.hash}, history: {replaceState: (a, b, hash) => log.hashes.push(hash)}},
-  TASK_FILTERS: [["all", "All"], ["open", "Open"], ["work", "Work"], ["operator", "Waits"]], TASK_KINDS: {queue: ["Queue"]}, HUMAN: "Operator",
+  STATUS_GROUP_NAMES: {tasks: "Tasks", queue: "Queue jobs"}, TASK_KINDS: {queue: ["Queue"]}, HUMAN: "Operator",
   Plan: {stale: () => false}, Kanban: {marks: () => []}, markSources: () => [], taskWorking: () => false,
   state: {tasks: input.tasks, inbox: [{kind: "review", agent: "lim-quality-green"}], now: 100}, settings: {bookmarks: [{name: "Mine", q: "agent:me"}]}, ui: {screen: "match"},
   taskView: {q: "", filter: "all", dom: null}, githubView: {data: null, at: 0}, opView: {at: 0},
   GitHubInbox: {SOURCES: [["agents", "Agents"], ["prs", "GitHub PRs"]], rowsOf: () => []},
-  sourceEntries: () => [], opFilterCats: () => [], taskChips: () => [h("label", {class: "check task-filter"}, "All")], waitingCount: () => 0, waitsPlan: () => ({items: [], ids: [], parent: {}}),
+  sourceEntries: () => [], opFilterCats: () => [], statusBoxes: () => [h("label", {class: "check task-filter"}, "Open")], waitingCount: () => 0, waitsPlan: () => ({items: [], ids: [], parent: {}}),
   people: () => ({}), nameOf: String, agentRank: () => -1, agentNames: () => ["Store", "Main 2.0"], agentFace: (name) => h("img", {alt: name}),
   AgentLife: {fold: () => new Map()}, agentLife: () => ({hidden: new Map(), parents: new Map(), keys: new Map()}), agentShown: () => true, lifeRow: () => h("div", {class: "agent-life"}), lifeView: {choice: {}, all: false, loud: false}, lifeSig: () => "[]",
   lifeChoice: () => ({follow: true, span: null, subagents: input.subagents === true}),
@@ -122,7 +122,7 @@ const sandbox = {
   named: (label, hint) => ({title: hint || label, "aria-label": label}), revealed: String, counter: (value) => h("span", {class: "count"}, String(value)),
   iconBtn: (name, label) => h("button", {"aria-label": label}), keyAttrs: (id, attrs) => ({...attrs, "data-shortcut": id}), icon: (name) => h("svg", {"data-icon": name}), fadeSwap: () => null,
   tintSwatch: (hue) => h("span", {class: "tint-swatch", "data-hue": String(hue)}),
-  drawTasks: () => { log.tasks += 1; }, drawMatch: () => { log.match += 1; }, drawHome: () => null, toast: () => null, saveSettings: async () => true,
+  drawTasks: () => { log.tasks += 1; }, drawMatch: () => { log.match += 1; }, drawHome: () => null, drawQueue: () => null, toast: () => null, saveSettings: async () => true,
 };
 vm.runInNewContext(`${input.code}
   const tabsOf = (button) => button.all().filter((node) => node.getAttribute("role") === "tab");

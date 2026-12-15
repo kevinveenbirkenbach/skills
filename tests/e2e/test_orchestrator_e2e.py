@@ -197,12 +197,15 @@ class TestOrchestratorE2E(base.OrchestratorE2ECase):
         self.assertEqual(by_hash["#tasks/3d"]["layouts"], ["Force", "Time"])
         self.assertTrue(by_hash["#tasks/3d"]["canvas"], by_hash["#tasks/3d"]["note"])
         self.assertRegex(by_hash["#tasks/3d"]["note"], r"^6 nodes · \d+ edges · Force$")
-        self.assertEqual(listed["taskFilters"], [["all", "true", "6"], ["open", "false", "4"], ["work", "false", "4"], ["operator", "false", "2"], ["grant", "false", "1"], ["ended", "false", "2"]])
+        filters = listed["taskFilters"]
+        self.assertEqual([entry[:2] for entry in filters], [[tab, "false"] for tab in ("open", "work", "waits", "ended", "running", "waiting", "held", "failed")])
+        self.assertEqual([entry[2] for entry in filters[:4]], ["3", "3", "2", "2"])
+        self.assertTrue(all(entry[2].isdigit() for entry in filters[4:]), filters)
         self.assertEqual(listed["taskRows"], [[task, task not in ("work/old", "operator/push")] for task in order])
         self.assertEqual(listed["flows"], ["file", "file"])
         self.assertEqual(by_hash["#tasks/board"]["columns"], [["waits", []], ["open", []], ["draft", []], ["review", []], ["changes", []], ["queued", ["work/docs", "queue/gate-3"]], ["running", ["work/feature", "work/stage"]], ["ready", []], ["done", []]])
         self.assertEqual(by_hash["#tasks/rasci"]["matrix"], [6, 6, "CIRARASRARAR"])
-        self.assertEqual([probe["taskFilters"][3][1] for probe in probes if probe["hash"] == "#tasks/operator"], ["true"] * len(WIDTHS))
+        self.assertEqual([probe["taskFilters"][2][1] for probe in probes if probe["hash"] == "#tasks/operator"], ["true"] * len(WIDTHS))
         extra = data["results"][len(probes) :]
         self.assertEqual([probe["hash"] for probe in extra[:3]], ["#agents/orbit", "#agents/chord", "#artifacts/tree"])
         actions = extra[3]
@@ -220,7 +223,7 @@ class TestOrchestratorE2E(base.OrchestratorE2ECase):
         self.assertRegex(calm["note"], r"Force · without motion \(prefers-reduced-motion\)$")
         self.assertEqual({key: value for key, value in chips["inbox"].items() if key != "counted"}, {"hash": "#tasks/operator", "items": chips["inbox"]["counted"], "pressed": "true", "current": ["Tasks"]})
         self.assertGreaterEqual(chips["inbox"]["items"], 1)
-        self.assertEqual(chips["back"], {"hash": "#tasks/list?q=status:grant", "rows": [["queue/gate-3", "Queue job"]]})
+        self.assertEqual(chips["back"], {"hash": "#tasks/list?q=status:waiting,held", "rows": [["queue/gate-3", "Queue job"]]})
 
     def test_chromium_keeps_the_3d_camera_through_two_state_refreshes_at_three_widths(self):
         steps = [{"width": width, "height": height, "url": f"{self.base}?{width}#agents/3d", "wait": 900, "probe": CAMERA, "shot": self.shot(f"{width}-agents-3d-steady-camera")} for width, height in WIDTHS]

@@ -173,7 +173,13 @@ RUNNING = """(async () => {@HELPERS@@KIT@
   switches.row = shown();
   document.querySelector('#main .queue-modes [data-mode="clock"]').click();
   await until(shown, 4000);
-  return {placed, centre, nulls, noRunning, none, onlyRunning, kept: JSON.parse(localStorage.getItem(QueueClock.SHOW_KEY)), switches,
+  const want = ViewStore.get("filter.query");
+  let stored = null;
+  for (let tries = 0; tries < 50 && stored !== want; tries += 1) {
+    await sleep(100);
+    stored = (await (await fetch("/api/view", {cache: "no-store"})).json()).filter.query;
+  }
+  return {placed, centre, nulls, noRunning, none, onlyRunning, kept: TaskQuery.statusTicks(stored), switches,
     pressed: {running: chipOf("running").getAttribute("aria-pressed"), waiting: chipOf("waiting").getAttribute("aria-pressed")}};
 })()"""
 SHOWS_RELOADED = """(async () => {@HELPERS@@KIT@
@@ -181,8 +187,9 @@ SHOWS_RELOADED = """(async () => {@HELPERS@@KIT@
   await queuePage();
   await until(ring, 8000);
   await sleep(800);
-  return {pressed: {running: chipOf("running").getAttribute("aria-pressed"), waiting: chipOf("waiting").getAttribute("aria-pressed")}, count: items().length,
-    running: items().every((node) => node.classList.contains("is-running"))};
+  const held = (real.queue_jobs || []).filter(QueueTab.held).map((job) => job.id);
+  return {pressed: {running: chipOf("running").getAttribute("aria-pressed"), waiting: chipOf("waiting").getAttribute("aria-pressed")}, count: items().filter((node) => node.classList.contains("is-running")).length,
+    waiting: items().filter((node) => !node.classList.contains("is-running") && !held.includes(node.dataset.job)).map((node) => node.dataset.job)};
 })()"""
 RELOADED = """(async () => {@HELPERS@
   await screenShown(8000);
@@ -389,10 +396,10 @@ class TestQueueClock(HubCase):
         self.assertIn(found["centre"], ("r-a", "r-b", "r-c"), found)
         self.assertEqual(found["nulls"], [], found)
         self.assertEqual((found["noRunning"], found["none"], sorted(found["onlyRunning"])), ([f"c-{slot}" for slot in range(15)], [], ["r-a", "r-b", "r-c"]), found)
-        self.assertEqual((found["kept"], found["pressed"]), ({"running": True, "waiting": False}, {"running": "true", "waiting": "false"}), found)
+        self.assertEqual((found["kept"], found["pressed"]), (["open", "work", "waits", "ended", "running", "held", "failed"], {"running": "true", "waiting": "false"}), found)
         self.assertEqual(found["switches"], {"clock": True, "row": False}, found)
         self.assertEqual(reloaded["pressed"], {"running": "true", "waiting": "false"}, reloaded)
-        self.assertTrue(reloaded["count"] >= 1 and reloaded["running"], reloaded)
+        self.assertTrue(reloaded["count"] >= 1 and not reloaded["waiting"], reloaded)
 
     def test_chromium_turns_the_clock_cards_in_and_out_past_12_glides_on_n_and_dots_them_above_24(self):
         (found,) = self.results("clock", [self.step("clock", CLOCK)])

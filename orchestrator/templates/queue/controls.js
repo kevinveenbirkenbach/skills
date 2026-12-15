@@ -220,7 +220,8 @@
   /**
    * @returns {HTMLElement} the pause control of the queue tabs row (322, decisions 8 and 15): one ⏸ or ▶ icon button
    * that signs pause or resume, and a ▾ menu with who may pause, the three pass switches and, below a divider, "Pause
-   * for…"; staged menu changes sign with one passkey.
+   * for…"; staged menu changes sign with one passkey. The menu opens as an overlay anchored to its button (362), so the
+   * tabs row stays where it was.
    */
   function pauseControl() {
     const mark = QueueControls.pauseMark(queueTab.data, nowSeconds());
@@ -244,7 +245,7 @@
     };
     const value = (key) => (Object.hasOwn(queueControls.pauseStaged, key) ? queueControls.pauseStaged[key] : settings[key]);
     const staged = Object.entries(queueControls.pauseStaged);
-    const menu = queueControls.pauseMenu ? h("div", {class: "menu queue-pause-menu", role: "menu", "aria-label": "Pause settings"},
+    const menu = queueControls.pauseMenu ? h("div", {class: "menu-box end queue-pause-menu", role: "menu", "aria-label": "Pause settings"},
       h("fieldset", {}, h("legend", {}, "Who may pause"), QueueControls.WHO.map(([id, label]) => h("label", {}, h("input", {type: "radio", name: "pause-who", value: String(id), checked: value("who") === id,
         "data-pause-who": String(id), on: {change: () => stage("who", id)}}), label))),
       h("fieldset", {}, h("legend", {}, "What passes a pause"), QueueControls.SWITCHES.map(([key, label]) => h("label", {}, h("input", {type: "checkbox", checked: value(key) === 1,
@@ -267,4 +268,23 @@
           queueControls.pauseMenu = !queueControls.pauseMenu;
           drawQueue();
         }}}, icon("bi-caret-down-fill")), menu);
+  }
+
+  /**
+   * @param {HTMLElement} slot the pause slot of the queue tabs row.
+   * Hangs the open pause menu below its control, its right edge on the control's, shifted inside the window where that
+   * would cut it off at either side.
+   */
+  function placePauseMenu(slot) {
+    const box = slot.querySelector(".queue-pause-menu");
+    if (!box) {
+      return;
+    }
+    const shown = box.getBoundingClientRect();
+    const edge = 8;
+    const left = Math.max(edge, Math.min(shown.left, window.innerWidth - edge - shown.width));
+    if (left !== shown.left) {
+      box.style.right = "auto";
+      box.style.left = `${left - slot.getBoundingClientRect().left}px`;
+    }
   }

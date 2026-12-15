@@ -61,7 +61,7 @@ sandbox.copyButton = (text) => {
 sandbox.h = (tag, attrs, ...children) => ({tag, attrs: {...attrs}, children: children.flat().filter((child) => child !== null && child !== undefined)});
 const badgeOf = (tagName) => ({tagName, attrs: {}, textContent: "", hidden: true, className: "", setAttribute(name, value) { this.attrs[name] = value; }});
 sandbox.navButtons = new Map([["tasks", {badge: badgeOf("A")}], ["agents", {badge: badgeOf("SPAN")}], ["artifacts", {badge: badgeOf("SPAN")}]]);
-vm.runInNewContext(process.argv[1], sandbox);
+vm.runInNewContext(require("fs").readFileSync(0, "utf8"), sandbox);
 vm.runInNewContext(`
   const card = (id, kind, extra) => ({id: kind + ":" + id, ref: id, kind, title: id, hash: "h-" + id, blocked: "", stale: false, agent: "Skills", ...extra});
   const cli = card("operator/swap", "command", {blocked: process_why, blocked_kind: "terminal", command: "sudo swapoff -a"});
@@ -101,7 +101,7 @@ vm.runInNewContext(`
     none: look({tasks: 3, agents: 0, artifacts: 0}, undefined),
     zero: look({tasks: 0, agents: 0, artifacts: 0}, 0),
   };
-`.replace("process_why", JSON.stringify(process.argv[2])), sandbox);
+`.replace("process_why", JSON.stringify(process.argv[1])), sandbox);
 console.log(JSON.stringify(sandbox.out));
 """
 
@@ -139,7 +139,7 @@ def probed(changes: dict[str, tuple[str, str]]) -> dict:
         raise AssertionError("page-match.js lost the Show section of the Match funnels")
     modules = "\n".join(read(name) for name in MODULES)
     script = f"var state = {{}};\n{modules}\n{extracted(match, MATCH_NAMES)}\n{registered.group(0)}\n{extracted(read('page-screens.js'), SCREEN_NAMES)}"
-    done = subprocess.run(["node", "-e", PROBE, script, WHY], capture_output=True, text=True, timeout=60, check=False)
+    done = subprocess.run(["node", "-e", PROBE, WHY], input=script, capture_output=True, text=True, timeout=60, check=False)
     if done.returncode != 0:
         raise AssertionError(done.stderr[-4000:])
     return json.loads(done.stdout)

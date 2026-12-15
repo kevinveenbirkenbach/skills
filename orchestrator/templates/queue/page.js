@@ -1,7 +1,7 @@
   const QUEUE_REFRESH = 20000;
   const QUEUE_SUB_KEYS = {now: (attrs) => keyAttrs("queue-now", attrs), settings: (attrs) => keyAttrs("queue-settings", attrs)};
   const queueTab = {data: null, priority: null, busy: false, staged: {}, dom: null, home: null, tune: null, at: 0, sub: QueueTab.sub(stored(QueueTab.KEY, null)), mode: QueueClock.mode(stored(QueueClock.KEY, null)), dial: null,
-    shows: QueueClock.shows(stored(QueueClock.SHOW_KEY, null)), selected: new Set(), cards: {}, pinned: {}, duration: QueueTab.DEFAULT_DURATION, open: null, page: null, asked: {}, askTimer: 0, dragged: null, draft: {agent: "", kind: "", subkind: "", mode: "flexible"}};
+    selected: new Set(), cards: {}, pinned: {}, duration: QueueTab.DEFAULT_DURATION, open: null, page: null, asked: {}, askTimer: 0, dragged: null, draft: {agent: "", kind: "", subkind: "", mode: "flexible"}};
   const queueRow = {carousel: QueueTab.carousel(stored(QueueTab.CAROUSEL_KEY, null)), left: 0, hover: false, focus: false, timer: 0, motion: {page: null, home: null}};
 
   async function fetchQueue() {
@@ -78,14 +78,15 @@
 
   /**
    * @param {boolean} now whether the Now sub-tab shows.
-   * Marks the picked sub-tab and mode in the tabs row queuePanel() built once, so a pressed tab or mode keeps its node
-   * and its focus, and shows the mode switch on Now and the Row menu in Row mode only.
+   * Marks the picked sub-tab, mode and shown groups (the shared filter's Status, 362) in the tabs row queuePanel() built
+   * once, so a pressed tab, mode or switch keeps its node and its focus, and shows the mode switch on Now and the Row
+   * menu in Row mode only.
    */
   function drawQueueTabs(now) {
     const tabs = queueTab.dom.tabs;
     tabs.querySelectorAll("[data-sub]").forEach((tab) => tab.setAttribute("aria-selected", String(tab.dataset.sub === queueTab.sub)));
     tabs.querySelectorAll("button[data-mode]").forEach((mode) => mode.setAttribute("aria-pressed", String(mode.dataset.mode === queueTab.mode)));
-    tabs.querySelectorAll("button[data-show]").forEach((show) => show.setAttribute("aria-pressed", String(queueTab.shows[show.dataset.show])));
+    tabs.querySelectorAll("button[data-show]").forEach((show) => show.setAttribute("aria-pressed", String(queueShown(show.dataset.show))));
     tabs.querySelector(".queue-modes").hidden = !now;
     tabs.querySelector(".queue-shows").hidden = !now || queueTab.mode !== "clock";
     tabs.querySelector(".queue-menu").hidden = !now || queueTab.mode !== "row";
@@ -99,6 +100,7 @@
     const now = queueTab.sub === "now";
     drawQueueTabs(now);
     dom.pause.replaceChildren(pauseControl());
+    placePauseMenu(dom.pause);
     dom.body.setAttribute("aria-labelledby", `queue-sub-${queueTab.sub}`);
     const nodes = queueView(queueTab.sub);
     if (dom.body.firstElementChild !== nodes[0]) {

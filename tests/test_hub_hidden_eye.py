@@ -68,7 +68,7 @@ sandbox.setTaskQuery = (text) => {
   sandbox.queries.push(text);
   sandbox.taskView.q = text;
 };
-vm.runInNewContext(process.argv[1], sandbox);
+vm.runInNewContext(require("fs").readFileSync(0, "utf8"), sandbox);
 vm.runInNewContext(`
   const card = (id, agent) => ({id, kind: id.split(":")[0], title: id, hash: "h-" + id, agent, blocked: "", stale: false});
   const deck = [card("ask:1", "Main"), card("ask:2", "Main"), card("commit:3", "Main"), card("ask:4", "Main")];
@@ -165,7 +165,7 @@ def probed(changes: dict[str, tuple[str, str]] | None = None) -> dict:
     if registered is None:
         raise AssertionError("page-match.js lost its funnel registration")
     script = f"{modules}\n{extracted(match, MATCH_NAMES)}\n{registered.group(0)}\n{extracted(read('page-frame.js', changes), FRAME_NAMES)}"
-    done = subprocess.run(["node", "-e", PROBE, script], capture_output=True, text=True, timeout=60, check=False)
+    done = subprocess.run(["node", "-e", PROBE], input=script, capture_output=True, text=True, timeout=60, check=False)
     if done.returncode != 0:
         raise AssertionError(done.stderr[-4000:])
     return json.loads(done.stdout)

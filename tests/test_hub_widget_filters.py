@@ -30,6 +30,7 @@ sandbox.document = {querySelectorAll: (selector) => (selector === "#main .home-t
 sandbox.drawTasks = () => { sandbox.draws.tasks += 1; };
 sandbox.drawMatch = (force, instant) => { sandbox.draws.match += 1; sandbox.draws.instant = instant === true; };
 sandbox.drawHome = () => { sandbox.draws.home += 1; };
+sandbox.drawQueue = () => null;
 vm.createContext(sandbox);
 vm.runInContext(process.argv[1], sandbox);
 vm.runInContext(`

@@ -14,10 +14,9 @@ const QueueClock = (() => {
     {key: "waiting", label: "Waiting", icon: "bi-hourglass-split"},
     {key: "held", label: "Held", icon: "bi-sign-stop"},
   ];
-  const SHOW_KEY = "kvb-orchestrator.queue-clock-shows";
   const SHOW_HINTS = {
-    running: "Running: show the running jobs, counter-clockwise before 12 o'clock",
-    waiting: "Waiting: show the waiting jobs, clockwise from 12 o'clock",
+    running: "Running: show the running jobs, counter-clockwise before 12 o'clock; the Running status of the filter",
+    waiting: "Waiting: show the waiting jobs, clockwise from 12 o'clock; the Waiting status of the filter",
   };
   const SHOWS = COUNTS.filter((spec) => spec.key in SHOW_HINTS).map((spec) => ({...spec, hint: SHOW_HINTS[spec.key]}));
 
@@ -27,12 +26,6 @@ const QueueClock = (() => {
    * opens a screen of its own and is never kept.
    */
   const mode = (value) => (MODES.some((entry) => entry.id === value && !entry.screen) ? value : MODES[0].id);
-
-  /**
-   * @param value - what the browser kept for the group switches of the dial (361).
-   * @returns {Object} {running, waiting}: each group shown unless value holds false for it.
-   */
-  const shows = (value) => Object.fromEntries(SHOWS.map((spec) => [spec.key, !(value && value[spec.key] === false)]));
 
   /**
    * @param slot - a card's place on the dial, 0 for the next job to run.
@@ -60,17 +53,16 @@ const QueueClock = (() => {
    * @param cards - QueueTab.cards() of the shown jobs: the running ones first, then the waiting ones by position.
    * @param jobs - the shown rows of state.queue_jobs, by id the run time of each running card.
    * @param now - epoch seconds.
-   * @param shown - shows() of the toolbar switches.
    * @returns {Object} {ring, dots}: ring the shown cards on one dial of equal slots in slot order as {id, slot, angle, card,
    * arc}: the waiting cards clockwise from 12 o'clock in queue order, slot 0 the next to run, the running ones
    * counter-clockwise before 12 at negative angles, the one with the highest used() share nearest 12, each with its arc();
-   * dots dotted() of the ring.
+   * dots dotted() of the ring. The page hands in only the jobs of the picked statuses and kinds (362).
    */
-  function layout(cards, jobs, now, shown) {
+  function layout(cards, jobs, now) {
     const byId = new Map(jobs.map((job) => [job.id, job]));
-    const waiting = shown.waiting ? cards.filter((card) => card.status === "waiting") : [];
-    const running = shown.running ? cards.filter((card) => card.status === "active").map((card, at) => ({card, at, share: used(byId.get(card.id), now)}))
-      .sort((one, other) => other.share - one.share || one.at - other.at).map((one) => one.card) : [];
+    const waiting = cards.filter((card) => card.status === "waiting");
+    const running = cards.filter((card) => card.status === "active").map((card, at) => ({card, at, share: used(byId.get(card.id), now)}))
+      .sort((one, other) => other.share - one.share || one.at - other.at).map((one) => one.card);
     const count = waiting.length + running.length;
     const ring = waiting.map((card, slot) => ({id: card.id, slot, angle: angle(slot, count), card, arc: null}));
     running.forEach((card, rank) => ring.push({id: card.id, slot: count - 1 - rank, angle: -angle(rank + 1, count), card, arc: arc(byId.get(card.id), now)}));
@@ -235,7 +227,7 @@ const QueueClock = (() => {
     }
   }
 
-  return {MODES, KEY, FULL, DOTS_ABOVE, COUNTS, SHOW_KEY, SHOWS, TONES, mode, shows, angle, dotted, used, layout, enter, leave, centre, arc, paint};
+  return {MODES, KEY, FULL, DOTS_ABOVE, COUNTS, SHOWS, TONES, mode, angle, dotted, used, layout, enter, leave, centre, arc, paint};
 })();
 if (typeof module === "object" && module.exports) {
   module.exports = QueueClock;

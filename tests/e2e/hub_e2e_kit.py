@@ -196,8 +196,7 @@ HELPERS = """
       await sleep(1500);
     }
   };
-  const toolbarRows = () => {
-    const bar = document.querySelector('#main [role="toolbar"][aria-label="Tasks"]');
+  const toolbarRows = (bar = document.querySelector('#main [role="toolbar"][aria-label="Tasks"]')) => {
     const boxes = bar ? [...bar.children].filter((node) => node.getClientRects().length).map((node) => node.getBoundingClientRect()).sort((a, b) => a.top - b.top) : [];
     let [rows, bottom] = [0, -Infinity];
     for (const box of boxes) {

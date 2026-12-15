@@ -100,7 +100,7 @@ class TestFilterSections(HubCase):
                 listed = {prefix: {item for item in queue["queue"] if item.startswith(prefix)} for prefix in ("class:", "agent:")}
                 self.assertTrue(listed["class:"] and listed["class:"] <= kinds, queue)
                 self.assertTrue(listed["agent:"] and listed["agent:"] <= agents, queue)
-                self.assertEqual([group for group in queue["groups"] if group in ("Kinds", "Agents")], ["Kinds", "Agents"], queue)
+                self.assertEqual([group for group in queue["groups"] if group in ("Classes", "Agents")], ["Classes", "Agents"], queue)
                 self.assertEqual((skips["title"], skips["cats"], skips["tip"]), (None, [], "Filter: everywhere and on this page: GitHub skip rules"), skips)
                 self.assertEqual(skips["queue"], [], skips)
                 self.assertEqual((stream["title"], stream["headings"]), ("This page: Stream", STREAM_HEADINGS), stream)

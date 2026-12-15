@@ -18,7 +18,7 @@ const job = (id, status, position, extra = {}) => ({id, kind: "test", agent: "St
 const waiting = (count) => Array.from({length: count}, (_, at) => job(`w${at + 1}`, "waiting", at + 1));
 const line = (ids) => ids.map((id, at) => job(id, "waiting", at + 1));
 const slots = (angleOf, count) => Array.from({length: count}, (_, slot) => angleOf(slot, count));
-const lay = (rows, shown = C.shows(null), now = 0) => C.layout(Q.cards(rows), rows, now, shown);
+const lay = (rows, now = 0) => C.layout(Q.cards(rows), rows, now);
 const ringAngles = (count) => lay(waiting(count)).ring.map((entry) => entry.angle);
 const actives = (count) => Array.from({length: count}, (_, at) => job(`r${at + 1}`, "active", "run"));
 const mixed = (run, wait) => lay([...actives(run), ...waiting(wait)]).ring.map((one) => [one.id, one.angle]);
@@ -209,10 +209,9 @@ console.log(JSON.stringify({
   dotsAt23: [23, 24, 25].map((count) => count > 23),
   ring: lay(state).ring.map((one) => [one.id, one.slot, one.angle]),
   mixed: Object.fromEntries([[0, 0], [1, 0], [3, 0], [0, 1], [1, 1], [3, 1], [0, 15], [1, 15], [3, 15]].map(([run, wait]) => [`${run}/${wait}`, mixed(run, wait)])),
-  byShare: lay([job("r1", "active", "run", {granted: 0, p85_s: 100}), job("r2", "active", "run", {granted: 0, p85_s: 50}), job("r3", "active", "run"), ...waiting(3)], C.shows(null), 40).ring
+  byShare: lay([job("r1", "active", "run", {granted: 0, p85_s: 100}), job("r2", "active", "run", {granted: 0, p85_s: 50}), job("r3", "active", "run"), ...waiting(3)], 40).ring
     .filter((one) => one.angle < 0).sort((one, other) => other.angle - one.angle).map((one) => [one.id, one.arc && one.arc.percent]),
-  hidden: [{running: false, waiting: true}, {running: true, waiting: false}, {running: false, waiting: false}].map((shown) => lay(state, shown).ring.map((one) => one.id)),
-  shows: [null, {running: false}, {waiting: false}, {running: "no"}].map(C.shows),
+  only: [state.filter((row) => row.status === "waiting"), state.filter((row) => row.status === "active"), []].map((rows) => lay(rows).ring.map((one) => one.id)),
   nullTitle: [C.centre([{id: "n1", status: "active", headline: null}], []).title, C.centre([{id: "n2", status: "active", headline: undefined}], []).title],
   enter: targets.map((target) => [target, C.enter(target)]),
   naiveEnter: targets.map((target) => [target, naiveEnter(target)]),
@@ -296,9 +295,8 @@ class TestQueueClock(unittest.TestCase):
     def test_the_running_job_closest_to_its_p85_sits_nearest_12_and_each_carries_its_arc(self):
         self.assertEqual(self.data["byShare"], [["r2", 80], ["r1", 40], ["r3", None]])
 
-    def test_each_switch_hides_its_group_and_only_a_kept_false_turns_a_group_off(self):
-        self.assertEqual(self.data["hidden"], [["w1", "w2", "w3", "w4"], ["a1"], []])
-        self.assertEqual(self.data["shows"], [{"running": True, "waiting": True}, {"running": False, "waiting": True}, {"running": True, "waiting": False}, {"running": True, "waiting": True}])
+    def test_the_dial_lays_out_exactly_the_jobs_the_page_hands_in(self):
+        self.assertEqual(self.data["only"], [["w1", "w2", "w3", "w4"], ["a1"], []])
 
     def test_the_centre_title_stays_empty_never_null_for_a_running_job_without_a_headline(self):
         self.assertEqual(self.data["nullTitle"], ["", ""])
