@@ -263,7 +263,7 @@ class TestMatchRelease(MatchCase):
 
     def verify_with(self, repo: Path, review: str, rules: Path) -> subprocess.CompletedProcess:
         args = argparse.Namespace(port=self.port, approvers=self.approvers, replay=self.replay / "commit.json", review=review, gate="pass", record=None)
-        return self.in_repo(repo, lambda: approval.verify_commit(args, rules))
+        return self.in_repo(repo, lambda: approval.verify_commit(args, rules, self.replay / "commits.json"))
 
     def test_released_cards_leave_the_stack_for_the_undo_window_and_an_undo_brings_them_back_unchanged(self):
         _, review = self.stack()
@@ -356,7 +356,7 @@ class TestMatchRelease(MatchCase):
         (self.httpd.hub.reviews.pages / f"{review}{diffs.DIFF_SUFFIX['review']}").write_bytes(diffs.diff_bytes(forged))
         self.assertEqual(self.get(f"/api/diffs/review/{review}")[0], 404)
         record = self.httpd.hub.reviews.get(review)
-        self.httpd.hub.reviews.change(review, {"diff_sha256": signing.bound_digest(forged, record["sealed_sha256"], record["files_sha256"], record["rules_sha256"], record["message"], record["parent"])})
+        self.httpd.hub.reviews.change(review, {"diff_sha256": signing.bound_digest(forged, record["sealed_sha256"], record["files_sha256"], record["rules_sha256"], record["message"], record["parent"], "", "")})
         self.assertEqual(self.get(f"/api/diffs/review/{review}")[0], 200)
         entries = self.decisions(review, "accept")[:1]
         with mock.patch.object(batches, "UNDO", 0.05):

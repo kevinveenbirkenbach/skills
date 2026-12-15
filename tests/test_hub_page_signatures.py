@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import shutil
@@ -273,16 +274,35 @@ SignItems.requestMark("make \\u00e9 \\"x\\"", {id: "j1"}, P.canonical, P.textDig
     def test_the_page_digests_a_commit_card_as_the_hub_binds_its_review(self):
         diff = [{"path": "é.py", "status": "M", "mode": "100644", "additions": 1, "deletions": 0, "patch": "+x = \"\U0001F600\"\n", "note": ""}]
         probe = DIGESTING + """
-const [diff, sealed, files, rules, message, parent] = JSON.parse(process.argv[3]);
-P.textDigest(P.canonical(SignItems.boundReview(diff, sealed, files, rules, message, parent))).then((found) => console.log(JSON.stringify(found)));
+const cases = JSON.parse(process.argv[3]);
+Promise.all(cases.map(([diff, sealed, files, rules, message, parent, view, upstream]) => P.textDigest(P.canonical(SignItems.boundReview(diff, sealed, files, rules, message, parent, view, upstream))))).then((found) => console.log(JSON.stringify(found)));
 """
-        parts = [signing.part_digest({"é.py": "+secret"}, "ab" * 32), signing.part_digest({}, "ab" * 32), "cd" * 32, "feat: é \U0001F600\n\nbody", "12" * 20]
-        done = subprocess.run(["node", "-e", probe, str(TEMPLATES / "signitems.js"), str(TEMPLATES / "page-passkey.js"), json.dumps([diff, *parts])], capture_output=True, text=True, timeout=60, check=True)
-        self.assertEqual(json.loads(done.stdout), signing.bound_digest(diff, *parts))
-        self.assertNotEqual(json.loads(done.stdout), signing.bound_digest(diff, parts[1], parts[0], *parts[2:]))
-        self.assertNotEqual(json.loads(done.stdout), signing.bound_digest(diff, parts[0], parts[1], "ef" * 32, *parts[3:]))
-        self.assertNotEqual(json.loads(done.stdout), signing.bound_digest(diff, *parts[:3], "feat: other", parts[4]))
-        self.assertNotEqual(json.loads(done.stdout), signing.bound_digest(diff, *parts[:4], "34" * 20))
+        parts = [signing.part_digest({"é.py": "+secret"}, "ab" * 32), signing.part_digest({}, "ab" * 32), "cd" * 32, "feat: é \U0001F600\n\nbody", f"{'12' * 20} {'56' * 20}"]
+        upstream = f"https://github.com/example-owner/example-repo {'ef' * 20}"
+        cases = [[diff, *parts, "", ""], [diff, *parts, signing.RESOLUTION, ""], [diff, *parts, signing.RESOLUTION, upstream]]
+        done = subprocess.run(["node", "-e", probe, str(TEMPLATES / "signitems.js"), str(TEMPLATES / "page-passkey.js"), json.dumps(cases)], capture_output=True, text=True, timeout=60, check=True)
+        full, resolution, counted = json.loads(done.stdout)
+        self.assertEqual((full, resolution, counted), (signing.bound_digest(diff, *parts, "", ""), signing.bound_digest(diff, *parts, signing.RESOLUTION, ""), signing.bound_digest(diff, *parts, signing.RESOLUTION, upstream)))
+        self.assertEqual(len({full, resolution, counted}), 3)
+        self.assertEqual(full, hashlib.sha256(signing.canonical({"diff": diff, "files": parts[1], "message": parts[3], "parent": parts[4], "rules": parts[2], "sealed": parts[0]})).hexdigest())
+        self.assertNotEqual(full, signing.bound_digest(diff, parts[1], parts[0], *parts[2:], "", ""))
+        self.assertNotEqual(full, signing.bound_digest(diff, parts[0], parts[1], "ef" * 32, *parts[3:], "", ""))
+        self.assertNotEqual(full, signing.bound_digest(diff, *parts[:3], "feat: other", parts[4], "", ""))
+        self.assertNotEqual(full, signing.bound_digest(diff, *parts[:4], "34" * 20, "", ""))
+
+    def test_a_commit_card_names_a_resolution_view_and_its_two_approved_parents(self):
+        probe = DIGESTING + """
+const cases = JSON.parse(process.argv[3]);
+console.log(JSON.stringify(cases.map(([parent, view, upstream]) => SignItems.viewWords(parent, view, upstream))));
+"""
+        merge = f"{'ab' * 20} {'cd' * 20}"
+        upstream = f"https://github.com/example-owner/example-repo {'ef' * 20}"
+        cases = [[merge, signing.RESOLUTION, ""], [merge, ""], ["ab" * 20, ""], [merge, signing.RESOLUTION, upstream], [merge, "", upstream]]
+        done = subprocess.run(["node", "-e", probe, str(TEMPLATES / "signitems.js"), str(TEMPLATES / "page-passkey.js"), json.dumps(cases)], capture_output=True, text=True, timeout=60, check=True)
+        resolved = f"merge resolution only: both parents approved ({'ab' * 6}, {'cd' * 6})"
+        counted = f"merge resolution only · second side counted as reviewed: in https://github.com/example-owner/example-repo default branch {'ef' * 6}"
+        self.assertEqual(json.loads(done.stdout), [resolved, "", "", counted, ""])
+        self.assertNotIn("both parents approved", counted)
 
     def test_an_ask_digest_binds_its_branch_parent_and_raw_flag_on_the_page_as_in_the_hook(self):
         diff = [{"path": "a.py", "status": "M", "mode": "100644", "additions": 1, "deletions": 0, "patch": "+x = 1\n", "note": ""}]
@@ -297,7 +317,7 @@ Promise.all(cases.map(([diff, sealed, files, rules, parent, branch, message, raw
         found, named = json.loads(done.stdout), [dict(zip(("diff", "sealed_sha256", "files_sha256", "rules_sha256", "parent", "branch", "message", "raw"), [*case, "", False])) for case in cases]
         self.assertEqual(found, [signing.raw_digest() if case["raw"] else signing.ask_digest(case["diff"], case) for case in named])
         self.assertEqual(len(set(found)), len(cases) - 1)
-        self.assertEqual(found[3], signing.bound_digest(diff, *parts[:3], "", parts[3]))
+        self.assertEqual(found[3], signing.bound_digest(diff, *parts[:3], "", parts[3], "", ""))
 
     def test_the_page_digests_decision_documents_as_the_hub_binds_a_pick(self):
         paths, texts = ["docs/b.md", "docs/a é.md"], ["# B\n", "# A \U0001F600\n"]

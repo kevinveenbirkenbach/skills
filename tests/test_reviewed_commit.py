@@ -305,7 +305,7 @@ class TestReviewedCommit(unittest.TestCase):
         salt = secrets.token_hex(32)
         with mock.patch.object(staged_diff, "CACHE", self.root / "rules-cache.json"):
             diff, sealed, files = staged_diff.commit_tree_review(self.repo, self.tree, [self.parent], masking)
-            digest = signing.review_digest(diff, sealed, files, salt, staged_diff.rules_digest(masking), REVIEWED, self.parent)
+            digest = signing.review_digest(diff, sealed, files, salt, staged_diff.rules_digest(masking), REVIEWED, self.parent, "", "")
         common = git(self.repo, "rev-parse", "--path-format=absolute", "--git-common-dir").strip()
         item = signing.review_item(review_id, common, git(self.repo, "rev-parse", "--show-toplevel").strip(), "main", self.tree, digest)
         record = self.root / "record.json"
@@ -323,15 +323,15 @@ class TestReviewedCommit(unittest.TestCase):
         return rules_dir(self.root)
 
     def test_verify_refuses_approvers_or_a_replay_store_off_the_pinned_roots_and_consumes_nothing(self):
-        self.pinned_key()
+        ledger = self.pinned_key()
         review_id, masking = "a" * 16, self.in_repo()
         record = self.reviewed_record(review_id, self.approved, masking)
         args = argparse.Namespace(port=PORT, approvers=self.approvers, replay=self.root / "approvals" / "commit.json", review=review_id, gate="pass", record=record)
         with mock.patch.object(approval, "REPLAY_ROOT", self.root / "approvals"), mock.patch.object(staged_diff, "CACHE", self.root / "rules-cache.json"):
             for name, change in self.untrusted_stores().items():
                 with self.subTest(case=name), self.assertRaisesRegex(signing.Refused, "trust store"):
-                    approval.verify_commit(argparse.Namespace(**{**vars(args), **{key: Path(value) for key, value in change.items()}}), masking)
-            self.assertTrue(approval.verify_commit(args, masking).startswith("verified: "))
+                    approval.verify_commit(argparse.Namespace(**{**vars(args), **{key: Path(value) for key, value in change.items()}}), masking, ledger)
+            self.assertTrue(approval.verify_commit(args, masking, ledger).startswith("verified: "))
 
     def test_a_review_rule_never_decides_a_review_that_approval_py_verify_or_commit_consumes(self):
         ledger = self.pinned_key()
@@ -389,7 +389,7 @@ class TestReviewedPush(unittest.TestCase):
             pushed: the branch the ledger records the commit for.
         """
         commit = committing.commit_tree(self.repo, tree, parent, self.line(parent), "feat: reviewed", config, WHEN)
-        committing.record_commit(self.ledger, commit, tree, parent, pushed, committing.repository(self.repo), "review 0123456789abcdef")
+        committing.record_commit(self.ledger, commit, tree, parent, pushed, committing.repository(self.repo), "review 0123456789abcdef", "", "")
         return commit
 
     def push(self, sha: str, branch: str, expected: str, new: bool, protocols: tuple[str, ...] = ("file",)) -> str:
@@ -461,7 +461,7 @@ class TestReviewedPush(unittest.TestCase):
         with self.assertRaisesRegex(signing.Refused, "recorded for branch main"):
             self.push(self.sha, "release", self.base, True)
         elsewhere = committing.commit_tree(self.repo, self.tree, self.base, self.line(self.base), "feat: recorded elsewhere", self.config, WHEN + 2)
-        committing.record_commit(self.ledger, elsewhere, self.tree, self.base, "main", str(self.root / "other.git"), "review 0123456789abcdef")
+        committing.record_commit(self.ledger, elsewhere, self.tree, self.base, "main", str(self.root / "other.git"), "review 0123456789abcdef", "", "")
         with self.assertRaisesRegex(signing.Refused, "other.git"):
             self.push(elsewhere, "main", self.base, False)
         self.assertEqual(git(self.target, "for-each-ref", "--format=%(refname) %(objectname)").split(), ["refs/heads/main", self.base])

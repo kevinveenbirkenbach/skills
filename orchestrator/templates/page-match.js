@@ -1222,6 +1222,7 @@
     const [kindName, kindTone, kindIcon] = MATCH_KINDS[card.kind] || [card.kind, "neutral", "bi-collection"];
     const metrics = card.metrics || [];
     const scored = card.kind === "commit" && metrics.length ? ScoreRing.fromChips(metrics) : null;
+    const counted = card.kind === "commit" && card.view === "resolution" && card.upstream ? card.upstream : "";
     return h("header", {class: "match-head"}, widenToggle(),
       h("div", {class: "match-who"}, matchAgent(card.agent || "-"), h("span", {class: "match-age"}, ageWords(card.born)),
         scored ? scoreRing(scored.overall, scored.subs, card.title) : null),
@@ -1231,10 +1232,11 @@
         card.score && !metrics.length ? h("span", {class: "pill", "data-tone": "neutral"}, revealed(card.score)) : null, card.stale ? h("span", {class: "pill match-stale-pill", "data-tone": "bad"}, icon("bi-hourglass-split"), "stale") : null,
         card.handed ? h("span", {class: "pill match-handed-pill", "data-tone": "warn", title: revealed(`Handed back to ${card.handed.agent} ${new Date(card.handed.at).toLocaleString()}, no new version since: ${card.handed.reason}`)}, icon("bi-arrow-return-left"), `${card.handed.agent}, no answer`) : null, prChips(card)),
       placeRow(card),
+      counted ? h("p", {class: "commit-upstream", "data-tone": "warn", "data-view": card.view, title: `Bound by the review digest: ${card.upstream}`}, icon("bi-exclamation-triangle"), SignItems.viewWords(card.parent || "", card.view, card.upstream)) : null,
       h("h2", {class: "match-title", "data-full": revealed(card.title_full || card.title)}, revealed(card.title)),
       card.kind === "commit" && card.message ? h("pre", {class: "commit-message", title: "The commit message approval.py commit records, bound by the review digest"}, revealedLines(card.message)) : null,
       card.kind === "ask" && card.message ? h("pre", {class: "commit-message"}, revealedLines(card.message)) : null,
-      card.kind === "commit" ? h("p", {class: "muted commit-parent", title: `The parent commit the diff is drawn against, bound by the review digest: ${card.parent || "none, first commit"}`}, card.parent ? `parent ${card.parent.slice(0, 12)}` : "first commit") : null,
+      card.kind === "commit" ? h("p", {class: "muted commit-parent", "data-view": card.view || null, title: `The parent commit the diff is drawn against, bound by the review digest: ${card.parent || "none, first commit"}`}, (counted ? `merge of ${card.parent.split(" ").slice(1).map((sha) => sha.slice(0, 12)).join(", ")} into ${card.parent.slice(0, 12)}` : SignItems.viewWords(card.parent || "", card.view || "", "")) || (card.parent ? `parent ${card.parent.slice(0, 12)}` : "first commit")) : null,
       card.stale ? h("p", {class: "match-stale"}, icon("bi-exclamation-triangle"), revealed(card.stale_reason)) : null);
   }
 

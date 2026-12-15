@@ -30,7 +30,7 @@ ALGORITHMS = {-7: "ES256", -8: "EdDSA", -257: "RS256"}
 HASH = re.compile(r"[0-9a-f]{64}")
 NONCE = re.compile(r"[0-9a-f]{32}")
 ID = re.compile(r"[0-9a-f]{16}")
-VERIFY_STEP = re.compile(r"approval\.py (?:verify|commit)(?=[^;&|]*--port (?P<port>[0-9]+))(?=[^;&|]*--review (?P<review>[0-9a-f]{16}))")
+VERIFY_STEP = re.compile(r"approval\.py (?:verify|commit|record)(?=[^;&|]*--port (?P<port>[0-9]+))(?=[^;&|]*--review (?P<review>[0-9a-f]{16}))")
 OFFICE = re.compile(r"chair|[a-z0-9][a-z0-9._-]{0,63}/[a-z0-9][a-z0-9._-]{0,63}")
 SESSION = re.compile(r"(?!-)[A-Za-z0-9_-]{1,128}")
 WORK = re.compile(r"(?=[^\x00-\x1f\x7f]*\S)[^\x00-\x1f\x7f]{1,300}")
@@ -95,6 +95,10 @@ SCHEDULE_SWITCHES = (["--on"], ["--off"], ["--reset"])
 TASK_FILE = re.compile(r"/[^\x00-\x1f\x7f]{1,4000}/\.claude/scheduled_tasks\.json")
 TASK_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 CRON = re.compile(r"[0-9*,/-]{1,64}(?: [0-9*,/-]{1,64}){4}")
+RESOLUTION = "resolution"
+VIEWS = ("", RESOLUTION)
+UPSTREAM_URL = re.compile(r"https://github\.com/[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]{1,100}")
+UPSTREAM = re.compile(rf"(?P<url>{UPSTREAM_URL.pattern}) (?P<head>[0-9a-f]{{40}}|[0-9a-f]{{64}})")
 APPROVAL_KEYS = {"v", "kind", "items", "nonce", "expires"}
 RULE_KEYS = {"v", "kind", "id", "kinds", "tool", "pattern", "scope", "expires"}
 TARGET = "agents"
@@ -226,7 +230,7 @@ def part_digest(value: dict, salt: str) -> str:
     return hashlib.sha256(canonical({"salt": salt, "value": value})).hexdigest()
 
 
-def bound_digest(diff: list[dict] | None, sealed_sha256: str, files_sha256: str, rules_sha256: str, message: str, parent: str) -> str:
+def bound_digest(diff: list[dict] | None, sealed_sha256: str, files_sha256: str, rules_sha256: str, message: str, parent: str, view: str, upstream: str) -> str:
     """Args:
         diff: a review or commit ask diff as staged_diff.tree_review() writes
             it and the hub serves it, None when it carries none.
@@ -240,17 +244,27 @@ def bound_digest(diff: list[dict] | None, sealed_sha256: str, files_sha256: str,
         parent: the commit the diff is drawn against and the commit gets
             as its parent, "" for a branch with no commit yet or an ask
             that commits no tree of its own.
+        view: what the diff is drawn against: "" for the first parent,
+            RESOLUTION for a merge of two parents the ledger holds as
+            approved, drawn against the automatic re-merge of them
+            (staged_diff.remerge_review()).
+        upstream: "<url> <head>" of the upstream default branch whose
+            ancestors that view counted as reviewed (UPSTREAM), "" for none.
 
     Returns:
         The digest the operator's signature binds: the sha256 hex of the
-        canonical {diff, sealed, files, rules, message, parent}, "" for no
+        canonical {diff, sealed, files, rules, message, parent}, with view
+        and upstream too when they are not "", so every digest signed
+        before views existed stays as it was and no resolution view digest
+        equals a full one or one that counted another upstream; "" for no
         diff.
     """
-    return "" if diff is None else hashlib.sha256(canonical(bound_fields(diff, sealed_sha256, files_sha256, rules_sha256, message, parent))).hexdigest()
+    return "" if diff is None else hashlib.sha256(canonical(bound_fields(diff, sealed_sha256, files_sha256, rules_sha256, message, parent, view, upstream))).hexdigest()
 
 
-def bound_fields(diff: list[dict], sealed_sha256: str, files_sha256: str, rules_sha256: str, message: str, parent: str) -> dict:
-    return {"diff": diff, "files": files_sha256, "message": message, "parent": parent, "rules": rules_sha256, "sealed": sealed_sha256}
+def bound_fields(diff: list[dict], sealed_sha256: str, files_sha256: str, rules_sha256: str, message: str, parent: str, view: str, upstream: str) -> dict:
+    found = {"diff": diff, "files": files_sha256, "message": message, "parent": parent, "rules": rules_sha256, "sealed": sealed_sha256}
+    return {**found, **({"view": view} if view else {}), **({"upstream": upstream} if upstream else {})}
 
 
 def ask_digest(diff: list[dict] | None, parts: dict) -> str:
@@ -271,7 +285,7 @@ def ask_digest(diff: list[dict] | None, parts: dict) -> str:
     """
     if diff is None:
         return ""
-    fields = bound_fields(diff, parts["sealed_sha256"], parts["files_sha256"], parts["rules_sha256"], parts["message"], parts["parent"])
+    fields = bound_fields(diff, parts["sealed_sha256"], parts["files_sha256"], parts["rules_sha256"], parts["message"], parts["parent"], "", "")
     return hashlib.sha256(canonical({**fields, **({"branch": parts["branch"]} if parts["branch"] else {})})).hexdigest()
 
 
@@ -285,13 +299,13 @@ def raw_digest() -> str:
     return hashlib.sha256(canonical({"raw": True})).hexdigest()
 
 
-def review_digest(diff: list[dict] | None, sealed: dict, files: dict, salt: str, rules_sha256: str, message: str, parent: str) -> str:
+def review_digest(diff: list[dict] | None, sealed: dict, files: dict, salt: str, rules_sha256: str, message: str, parent: str, view: str, upstream: str) -> str:
     """Returns:
         bound_digest() of the whole triple staged_diff.tree_review() returns,
-        the digest of the rules it masked with, the commit message and the
-        parent.
+        the digest of the rules it masked with, the commit message, the
+        parent, the view and the upstream.
     """
-    return bound_digest(diff, part_digest(sealed, salt), part_digest(files, salt), rules_sha256, message, parent)
+    return bound_digest(diff, part_digest(sealed, salt), part_digest(files, salt), rules_sha256, message, parent, view, upstream)
 
 
 def review_item(review_id: str, repo: str, worktree: str, branch: str, tree: str, diff: str) -> dict:
@@ -305,7 +319,7 @@ def review_item(review_id: str, repo: str, worktree: str, branch: str, tree: str
 
 def verified_reviews(command: str) -> list[str]:
     """Returns:
-        The review ids the approval.py verify or commit steps of an operator command
+        The review ids the approval.py verify, commit or record steps of an operator command
         check, in order and each once: a commit row whose run needs them
         approved first.
     """

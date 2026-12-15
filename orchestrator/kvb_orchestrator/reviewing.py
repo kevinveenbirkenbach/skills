@@ -31,9 +31,11 @@ from .diffs import (
     sealed_bytes,
     stored_diff,
     stored_files,
+    upstream_of,
     valid_diff,
     valid_files,
     valid_sealed,
+    view_of,
 )
 from .errors import Conflict, Missing, ToolError, Unsigned
 from .fields import MCP_WAIT_CAP, bounded, decode, expect, field, seconds, visible
@@ -54,7 +56,7 @@ REQUEST = ("repo", "worktree", "branch", "tree", "title", "page", "notes", "gate
 PART_DIGESTS = ("sealed_sha256", "files_sha256")
 UNCOMMITTABLE = ("a review without a commit message cannot be committed (approval.py commit refuses it): "
                  "send the card with approval.py request --message, see the kvb-git-diff skill")
-OPTIONAL = ("agent", "agent_session", "diff", "sealed", "files", "salt", *PART_DIGESTS, "rules_sha256", "message", "parent", "row")
+OPTIONAL = ("agent", "agent_session", "diff", "sealed", "files", "salt", *PART_DIGESTS, "rules_sha256", "message", "parent", "view", "upstream", "row")
 SIDES = ("old", "new")
 LISTED = ("id", "created", "worktree", "branch", "tree", "title")
 STATE = ("id", "status", "tree", "decided")
@@ -83,14 +85,14 @@ def found(review: dict | None, review_id: str) -> dict:
 def state_of(review: dict) -> dict:
     """Returns:
         The review's id, status, tree and decision time, its diff_sha256
-        and the salt, commit message and parent approval.py verify
+        and the salt, commit message, parent, view and upstream approval.py verify
         recomputes it with, superseded_by
         once a newer review of its worktree and branch replaced it,
         withdrawn_reason and withdrawn_by, how the withdraw was proven,
         once it was withdrawn (245), and
         channel, reason and to of a denial with a note.
     """
-    return {**{key: review[key] for key in STATE}, "diff_sha256": review.get("diff_sha256", ""), "salt": review.get("salt", ""), "message": review.get("message", ""), "parent": review.get("parent", ""), **{key: review[key] for key in SETTLED if key in review}}
+    return {**{key: review[key] for key in STATE}, "diff_sha256": review.get("diff_sha256", ""), "salt": review.get("salt", ""), "message": review.get("message", ""), "parent": review.get("parent", ""), **{key: review[key] for key in ("view", "upstream") if review.get(key)}, **{key: review[key] for key in SETTLED if key in review}}
 
 
 def token_digest(token: str) -> str:
@@ -211,8 +213,10 @@ class Reviewing:
         page = self.read_page(field(arguments, "page"))
         row = self.checked_row(arguments["row"], agent, agent_session) if "row" in arguments else None
         parent = parent_of(arguments)
-        bound = {**parts, "diff_sha256": signing.bound_digest(diff, parts["sealed_sha256"], parts["files_sha256"], parts["rules_sha256"], message, parent)}
-        extra = {"notes": notes, "message": message, "parent": parent, "gate": arguments["gate"], "score": score, "agent": agent, **({"agent_session": agent_session} if agent_session else {}), "diff_files": None if diff is None else len(diff), "salt": salt, **bound, **({"row": row} if row else {})}
+        view = view_of(arguments, diff, parent)
+        upstream = upstream_of(arguments, view)
+        bound = {**parts, "diff_sha256": signing.bound_digest(diff, parts["sealed_sha256"], parts["files_sha256"], parts["rules_sha256"], message, parent, view, upstream)}
+        extra = {"notes": notes, "message": message, "parent": parent, **({"view": view} if view else {}), **({"upstream": upstream} if upstream else {}), "gate": arguments["gate"], "score": score, "agent": agent, **({"agent_session": agent_session} if agent_session else {}), "diff_files": None if diff is None else len(diff), "salt": salt, **bound, **({"row": row} if row else {})}
         attached = {} if diff is None else {DIFF_SUFFIX["review"]: diff_bytes(diff)}
         if sealed:
             attached[SEALED_SUFFIX["review"]] = sealed_bytes(sealed)

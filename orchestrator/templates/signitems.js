@@ -208,10 +208,34 @@ const SignItems = (() => {
    * @param {string} rulesSha256 the card's staged_diff.rules_digest() of the MEDUSA rules its diff was masked with.
    * @param {string} message the commit message the card shows, which approval.py commit records; "" for an ask.
    * @param {string} parent the parent commit the card shows, which the diff is drawn against; "" for none.
+   * @param {string} view what the diff is drawn against: "" for the first parent, "resolution" for the automatic
+   * re-merge of a merge's two approved parents (signing.RESOLUTION).
+   * @param {string} upstream "<url> <head>" of the upstream default branch whose ancestors that view counted as
+   * reviewed, "" for none.
    * @returns {Object} what signing.bound_digest() hashes: its canonical JSON's sha256 is the review's or commit ask's
-   * diff_sha256.
+   * diff_sha256; the view and the upstream only when they are not "".
    */
-  const boundReview = (diff, sealedSha256, filesSha256, rulesSha256, message, parent) => ({diff, files: filesSha256, message, parent, rules: rulesSha256, sealed: sealedSha256});
+  const boundReview = (diff, sealedSha256, filesSha256, rulesSha256, message, parent, view, upstream) => ({diff, files: filesSha256, message, parent, rules: rulesSha256, sealed: sealedSha256, ...(view ? {view} : {}), ...(upstream ? {upstream} : {})});
+
+  /**
+   * @param {string} parent a review's parent: the first parent, then for a merge each merged commit, space-joined.
+   * @param {string} view the view its digest binds, "" or "resolution".
+   * @param {string} upstream the upstream its digest binds, "<url> <head>" or "".
+   * @returns {string} what a commit card says of the view: for "resolution" that the diff shows only how the merge
+   * resolved its two approved parents, naming them shortened to 12 digits, or, with an upstream, that its second side
+   * only counted as reviewed for being in that URL's default branch at that head, which the card leads with in the
+   * warning tone; "" for the first-parent view.
+   */
+  function viewWords(parent, view, upstream) {
+    if (view !== "resolution") {
+      return "";
+    }
+    if (upstream) {
+      const [url, head] = upstream.split(" ");
+      return `merge resolution only · second side counted as reviewed: in ${url} default branch ${head.slice(0, 12)}`;
+    }
+    return `merge resolution only: both parents approved (${parent.split(" ").filter(Boolean).map((sha) => sha.slice(0, 12)).join(", ")})`;
+  }
 
   /**
    * @param {Object[]} diff the diff a commit ask shows.
@@ -226,7 +250,7 @@ const SignItems = (() => {
    * @returns {Object} for a raw ask {raw: true}, which signing.raw_digest() hashes, else what signing.ask_digest() hashes:
    * boundReview() with that message, with the branch when there is one.
    */
-  const boundAsk = (diff, sealedSha256, filesSha256, rulesSha256, parent, branch, message = "", raw = false) => (raw ? {raw: true} : {...boundReview(diff, sealedSha256, filesSha256, rulesSha256, message, parent), ...(branch ? {branch} : {})});
+  const boundAsk = (diff, sealedSha256, filesSha256, rulesSha256, parent, branch, message = "", raw = false) => (raw ? {raw: true} : {...boundReview(diff, sealedSha256, filesSha256, rulesSha256, message, parent, "", ""), ...(branch ? {branch} : {})});
 
   /**
    * @param {string[]} paths a decision's document paths.
@@ -246,7 +270,7 @@ const SignItems = (() => {
   const unrendered = (signed, fields) => signed.flatMap((item) => (RENDERED[item.kind] || []).map((key) => item[key]))
     .filter((value) => typeof value === "string" && value !== "" && !(Array.isArray(fields) && fields.includes(value)));
 
-  return {EVERYONE, CHOICE_REQUEST, RAW_WORDS, items, rule, storedRule, ruleAsked, agent, choiceText, pyStrip, pySorted, requestMark, subject, bound, judged, boundReview, boundAsk, documentsOf, unrendered};
+  return {EVERYONE, CHOICE_REQUEST, RAW_WORDS, items, rule, storedRule, ruleAsked, agent, choiceText, pyStrip, pySorted, requestMark, subject, bound, judged, boundReview, boundAsk, viewWords, documentsOf, unrendered};
 })();
 if (typeof module === "object" && module.exports) {
   module.exports = SignItems;

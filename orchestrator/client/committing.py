@@ -21,8 +21,10 @@ Returns:
         The signer runs with the account's HOME and default keyring
         (signer_env(): no GNUPGHOME from the caller).
     recorded_commits(), record_commit(): the ledger of the commits
-        approval.py commit and tree-commit made, which approval.py push
-        reads.
+        approval.py commit and tree-commit made and approval.py record
+        recorded, which approval.py push reads; approved_commit() whether
+        it holds one; listed_upstream() whether the operator's allowlist
+        beside it names an upstream.
     Refused (signing.Refused) for anything that cannot be built that way.
 """
 
@@ -50,6 +52,7 @@ SSH_LITERAL = ("key::", "ssh-", "ecdsa-", "sk-")
 SIGNER_ENV = ("GPG_TTY", "SSH_AUTH_SOCK", "LANG")
 LEDGER = staged_diff.ACCOUNT_HOME / ".local" / "state" / "kvb-orchestrator-approvals" / "commits.json"
 TREE_REPLAY = "tree-commit.json"
+UPSTREAMS = "upstreams.json"
 
 
 def global_settings() -> dict[str, str]:
@@ -238,16 +241,59 @@ def recorded_commits(ledger: Path) -> dict[str, dict]:
     return data
 
 
-def record_commit(ledger: Path, commit: str, tree: str, parent: str, branch: str, repo: str, source: str) -> None:
+def listed_upstream(ledger: Path, url: str) -> None:
+    """Args:
+        ledger: the commit ledger, LEDGER outside tests; the allowlist is
+            UPSTREAMS beside it, a JSON list of exact
+            https://github.com/<owner>/<repo> URLs only an operator row
+            writes.
+
+    Raises:
+        Refused, naming the allowlist, unless it lists url exactly; a
+        missing, unreadable or malformed allowlist lists none.
+    """
+    allowlist = ledger.with_name(UPSTREAMS)
+    try:
+        listed = json.loads(allowlist.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError) as error:
+        raise Refused(f"no upstream counts as reviewed: the allowlist {allowlist} is unreadable: {error}") from error
+    if not isinstance(listed, list) or not all(isinstance(entry, str) for entry in listed):
+        raise Refused(f"no upstream counts as reviewed: the allowlist {allowlist} is no JSON list of URLs")
+    if url not in listed:
+        raise Refused(f"the upstream {url} is not in the allowlist {allowlist}")
+
+
+def approved_commit(known: dict[str, dict], commit: str, tree: str, parent: str) -> bool:
+    """Args:
+        known: recorded_commits() of the ledger.
+        commit, tree, parent: an existing commit, the tree and the parents
+            its object records.
+
+    Returns:
+        Whether the ledger holds commit as approved: an entry with exactly
+        that tree and those parents, on any branch of any repository, as
+        the commit id names the same content in every clone.
+    """
+    entry = known.get(commit, {})
+    return (entry.get("tree"), entry.get("parent")) == (tree, parent)
+
+
+def record_commit(ledger: Path, commit: str, tree: str, parent: str, branch: str, repo: str, source: str, view: str, upstream: str) -> None:
     """Args:
         ledger: as recorded_commits() takes it.
         repo: repository() of the worktree the commit was made in.
         source: what approved the commit: "review <id>" or "ask".
+        view: the view its review was signed in, signing.RESOLUTION or ""
+            for the first-parent view, which the entry leaves out, as every
+            entry written before views existed does.
+        upstream: the "<url> <head>" its review counted as reviewed, "" for
+            none, which the entry leaves out.
     """
     ledger.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     descriptor = os.open(ledger.with_name(f"{ledger.name}.lock"), os.O_RDWR | os.O_CREAT, 0o600)
     try:
         fcntl.flock(descriptor, fcntl.LOCK_EX)
-        verifier.write_private(ledger, {**recorded_commits(ledger), commit: {"tree": tree, "parent": parent, "branch": branch, "repo": repo, "source": source}})
+        entry = {"tree": tree, "parent": parent, "branch": branch, "repo": repo, "source": source, **({"view": view} if view else {}), **({"upstream": upstream} if upstream else {})}
+        verifier.write_private(ledger, {**recorded_commits(ledger), commit: entry})
     finally:
         os.close(descriptor)

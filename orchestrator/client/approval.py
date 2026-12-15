@@ -32,6 +32,12 @@
         the commit. No hook runs. Commit rows run this instead of verify
         and git commit. The new commit goes into committing.LEDGER with the
         review id.
+    record --commit <commit>: verify's options; verify the review of an
+        existing commit that request --commit asked for (its tree, parents
+        and message as its object records them, the view recomputed as
+        request drew it), then put that commit into committing.LEDGER with
+        the review id for the signed branch, so push takes it; no commit is
+        made and no ref moves.
     tree-commit --dir <dir> --tree <id> --parent <id|""> --branch <name>
         --message <base64> --ask <id> --command <base64> --cwd <dir>
         --session <id> --salt <hex> --proof <base64> --port <port>
@@ -53,13 +59,29 @@
         the global signing setup verifies, with --force-with-lease on
         --expected (absent with --new).
     request --port <port> --title <subject> --page <file> --notes <file>
-        --message <file> --gate <pass|fail> --score <line> --agent <name>:
+        (--message <file> | --commit <commit>) --gate <pass|fail> --score
+        <line> --agent <name>:
         run in the worktree; asks the operator to approve the staged tree,
+        or with --commit the existing commit's tree, parents and message,
         with the repository, worktree, branch and tree as git prints them
         here, the notes file's text and the commit message file's text
         (each refused past NOTES_LIMIT characters, an empty message too),
         and the diff of the tree git write-tree prints against the commit
-        the branch names, sent as the parent the digest binds
+        the branch names, sent as the parent the digest binds; for a merge
+        of two parents whose first parent the ledger holds as approved and
+        whose second parent's side is closed under review
+        (staged_tree.reviewed_view(), which names the first gap on stderr
+        otherwise; with --upstream <https://github.com/owner/repo> that the
+        operator's allowlist beside the ledger names
+        (committing.listed_upstream(), checked again at verify, commit and
+        record; an unlisted one counts for nothing) every
+        ancestor of the head git ls-remote reads there counts as reviewed,
+        and that URL and head go along as upstream, which the digest binds
+        and verify, commit and record check against the remote again,
+        staged_tree.upstream_holds()) the resolution view instead, the tree
+        against their automatic re-merge (staged_diff.remerge_review()), sent
+        as view, which the digest binds too and which never goes without
+        its diff, nor does a --commit review's
         (staged_diff.commit_tree_review, secrets masked per the pinned MEDUSA rules
         of the pipx install, whose rules_digest() it names) with the sealed clear
         patches of its masked files apart, and the masked whole files of
@@ -92,6 +114,8 @@ Returns:
         the reason on stderr otherwise.
     commit, tree-commit: exit code 0 and the new commit on stdout; 1 and
         the reason on stderr, the branch unchanged.
+    record: exit code 0 and the recorded commit on stdout; 1 and the reason
+        on stderr, the ledger unchanged.
     push: exit code 0 and what was pushed on stdout; 1 and the reason.
 """
 
@@ -130,7 +154,19 @@ from signing import (
     part_digest,
     review_digest,
 )
-from staged_tree import born_head, bound_parents, git, reviewed_diff, staged
+from staged_tree import (
+    born_head,
+    bound_parents,
+    commit_message,
+    committed,
+    git,
+    remote_head,
+    reviewed_diff,
+    reviewed_view,
+    staged,
+    subject,
+    upstream_holds,
+)
 from verifier import Trust, check_approved, pin
 
 SALT_BYTES = 32
@@ -213,9 +249,28 @@ def masking_rules(rules: Path | None) -> str:
     return staged_diff.rules_digest(rules)
 
 
-def verify_commit(args: argparse.Namespace, rules: Path | None) -> str:
-    item, _, _ = verified(args, rules)
+def verify_commit(args: argparse.Namespace, rules: Path | None, ledger: Path) -> str:
+    item, _, _ = verified(args, rules, ledger, "")
     return f"verified: the operator signed review {args.review}, tree {item['tree']} on {item['branch']} in {item['worktree']}"
+
+
+def record_reviewed(args: argparse.Namespace, rules: Path | None, ledger: Path) -> str:
+    """Args:
+        args: verify's options and --commit, the existing commit to record.
+        ledger: as committing.record_commit() takes it.
+
+    Returns:
+        What approval.py record did: after verified() of that commit, its
+        tree, parents and message as its object records them, the commit
+        itself goes into the ledger for the signed branch, so approval.py
+        push takes it; no commit is made and no ref moves. Refused
+        otherwise, the ledger unchanged.
+    """
+    cwd = Path.cwd()
+    commit = committed(cwd, args.commit)[0]
+    item, review, parents = verified(args, rules, ledger, commit)
+    committing.record_commit(ledger, commit, item["tree"], parents, item["branch"], committing.repository(cwd), f"review {args.review}", review.get("view", ""), review.get("upstream", ""))
+    return f"recorded {commit}: tree {item['tree']} on {item['branch']} after {parents or 'no commit'}"
 
 
 def commit_reviewed(args: argparse.Namespace, rules: Path | None, config: Callable[[str], str], ledger: Path) -> str:
@@ -232,13 +287,13 @@ def commit_reviewed(args: argparse.Namespace, rules: Path | None, config: Callab
         in the ledger; the index stays as it is and is named when it no
         longer holds the verified tree. Refused otherwise.
     """
-    item, review, parents = verified(args, rules)
+    item, review, parents = verified(args, rules, ledger, "")
     message = review.get("message", "")
     if not message.strip():
         raise Refused("the review names no commit message; request a new review with --message")
     cwd = Path.cwd()
     commit = committing.commit_tree(cwd, item["tree"], parents, item["branch"], message, config, time.time())
-    committing.record_commit(ledger, commit, item["tree"], parents, item["branch"], committing.repository(cwd), f"review {args.review}")
+    committing.record_commit(ledger, commit, item["tree"], parents, item["branch"], committing.repository(cwd), f"review {args.review}", review.get("view", ""), review.get("upstream", ""))
     quit_note = ""
     if " " in parents:
         try:
@@ -329,20 +384,41 @@ def commit_pinned(args: argparse.Namespace, rules: Path | None, config: Callable
     if not message or message != sent:
         raise Refused("--message is not the commit message the signed command names; the grant is used up")
     commit = committing.commit_tree(top, args.tree, args.parent, args.branch, message, config, time.time())
-    committing.record_commit(ledger, commit, args.tree, args.parent, args.branch, committing.repository(top), "ask")
+    committing.record_commit(ledger, commit, args.tree, args.parent, args.branch, committing.repository(top), "ask", "", "")
     return f"committed {commit}: tree {args.tree} on {args.branch} after {args.parent or 'no commit'}"
 
 
-def verified(args: argparse.Namespace, rules: Path | None) -> tuple[dict, dict, str]:
-    """Returns:
-        (item, review, parents): the signed review item of the staged tree,
-        the review as the hub or the record gives it, and bound_parents() of
-        the commit its branch named when the check began, the parents the
-        review digest binds ("" on a branch with no commit yet, which
-        update-ref then requires to stay so); the diff is drawn against the
-        first one; Refused unless a pinned key signed an
-        approval, never a rule (verifier.check_approved()), of exactly
-        this staged tree, its diff against that parent, the parent and the
+def reviewed_subject(cwd: Path, review_id: str, shown: str, commit: str) -> tuple[dict, str]:
+    """Args:
+        commit: the full id of an existing commit, "" for the staged tree.
+
+    Returns:
+        (item, parents): the review item of the commit's tree and the
+        parents its object records (committed()), or of the staged tree and
+        bound_parents() of the commit the branch names with each MERGE_HEAD
+        commit.
+    """
+    if commit:
+        _, tree, parents = committed(cwd, commit)
+        return subject(cwd, review_id, shown, tree), parents
+    return staged(cwd, review_id, shown), bound_parents(cwd, born_head(cwd))
+
+
+def verified(args: argparse.Namespace, rules: Path | None, ledger: Path, commit: str) -> tuple[dict, dict, str]:
+    """Args:
+        ledger: the commit ledger reviewed_view() reads.
+        commit: as reviewed_subject() takes it; its message must be the
+            review's.
+
+    Returns:
+        (item, review, parents): the signed review item of the staged tree
+        or the commit's, the review as the hub or the record gives it, and
+        the parents the review digest binds (reviewed_subject(); "" on a
+        branch with no commit yet, which update-ref then requires to stay
+        so); the diff is drawn as reviewed_view() of them gives it now,
+        which must be the review's view; Refused unless a pinned key signed
+        an approval, never a rule (verifier.check_approved()), of exactly
+        this tree, its diff in that view, the parents, the view and the
         commit message, checked against the pinned_trust() of --approvers
         and --replay.
     """
@@ -350,21 +426,31 @@ def verified(args: argparse.Namespace, rules: Path | None) -> tuple[dict, dict, 
     if review.get("status") != "approved":
         raise Refused(f"the review is {review.get('status')}, not approved")
     cwd = Path.cwd()
-    head = born_head(cwd)
     shown = review.get("diff_sha256", "")
-    item = staged(cwd, args.review, shown)
+    item, parents = reviewed_subject(cwd, args.review, shown, commit)
     if review.get("tree") != item["tree"]:
-        raise Refused(f"the staged tree {item['tree']} is not the reviewed tree {review.get('tree')}; stage exactly the reviewed tree here")
-    parents = bound_parents(cwd, head)
+        raise Refused(f"the {'commit' if commit else 'staged'} tree {item['tree']} is not the reviewed tree {review.get('tree')}; {'record the reviewed commit' if commit else 'stage exactly the reviewed tree here'}")
+    if commit and review.get("parent", "") != parents:
+        raise Refused(f"the commit records parents {parents or 'none'}, the review showed parents {review.get('parent') or 'none'}; request a new review")
     if review.get("parent", "") != parents:
         raise Refused(f"the branch or the merge moved to {parents or 'no commit'} since the review showed parents {review.get('parent') or 'none'}; request a new review")
+    if commit and review.get("message", "") != commit_message(cwd, commit):
+        raise Refused(f"commit {commit} records another message than the review shows; request a new review")
+    upstream = review.get("upstream", "")
+    if upstream:
+        committing.listed_upstream(ledger, upstream.partition(" ")[0])
+        upstream_holds(cwd, upstream)
+    view, gap = reviewed_view(cwd, parents, ledger, upstream)
+    if review.get("view", "") != view:
+        unproven = f", as {gap} is no commit the ledger approved with its whole side" if gap else ""
+        raise Refused(f"the review shows the {review.get('view') or 'first-parent'} view, the ledger now gives the {view or 'first-parent'} view of {parents or 'no commit'}{unproven}; request a new review")
     if not shown:
         raise Refused("the operator was shown no diff of this review; request a new review")
     rules_sha256 = masking_rules(rules)
     if staged_diff.fresh_rules(rules) != staged_diff.secret_rules(rules):
         raise Refused(f"the cached MEDUSA rules in {staged_diff.CACHE} differ from the rule files; delete the cache and verify again")
-    diff, sealed, files = reviewed_diff(cwd, item["tree"], head, rules)
-    if review_digest(diff, sealed, files, review.get("salt", ""), rules_sha256, review.get("message", ""), parents) != shown:
+    diff, sealed, files = reviewed_diff(cwd, item["tree"], parents, view, rules)
+    if review_digest(diff, sealed, files, review.get("salt", ""), rules_sha256, review.get("message", ""), parents, view, upstream) != shown:
         raise Refused(f"the staged diff of tree {item['tree']} is not the diff the operator was shown; request a new review")
     unshown = staged_diff.unshown_paths(diff)
     if unshown:
@@ -378,31 +464,66 @@ def review_body(arguments: dict) -> bytes:
     return json.dumps(call, ensure_ascii=False).encode("utf-8")
 
 
-def request_review(args: argparse.Namespace, rules: Path | None) -> str:
+def requested_message(args: argparse.Namespace, cwd: Path, commit: str) -> str:
+    """Returns:
+        The commit message a review request names: the one the existing
+        commit records, or the --message file's text, stripped; Refused
+        for both or neither.
+    """
+    if bool(commit) == bool(args.message):
+        raise Refused("name the commit message with --message, or with --commit the commit that records it, never both")
+    if commit:
+        return commit_message(cwd, commit)
+    try:
+        return args.message.read_text(encoding="utf-8").strip()
+    except OSError as error:
+        raise Refused(f"the review cannot be prepared: {error}") from error
+
+
+def request_review(args: argparse.Namespace, rules: Path | None, ledger: Path) -> str:
+    """Args:
+        args: request's options; --commit names an existing commit, whose
+            tree, parents and message the review shows instead of the
+            staged tree's, for approval.py record.
+        ledger: the commit ledger reviewed_view() reads.
+    """
     cwd = Path.cwd()
-    head = born_head(cwd)
-    item = staged(cwd, "0" * 16, "")
+    commit = committed(cwd, args.commit)[0] if args.commit else ""
+    item, parents = reviewed_subject(cwd, "0" * 16, "", commit)
+    counted = ""
+    if args.upstream:
+        try:
+            committing.listed_upstream(ledger, args.upstream)
+            counted = f"{args.upstream} {remote_head(args.upstream)}"
+        except Refused as error:
+            print(f"approval: the upstream counts for nothing: {error}", file=sys.stderr)
+    view, gap = reviewed_view(cwd, parents, ledger, counted)
+    upstream = counted if view else ""
+    if gap:
+        print(f"approval: the first-parent view, as {gap} is no commit the ledger approved with its whole side", file=sys.stderr)
     rules_sha256 = masking_rules(rules)
+    message = requested_message(args, cwd, commit)
     try:
         notes = args.notes.read_text(encoding="utf-8")
-        message = args.message.read_text(encoding="utf-8").strip()
         row = json.loads(args.row.read_text(encoding="utf-8")) if args.row else None
     except (OSError, ValueError) as error:
         raise Refused(f"the review cannot be prepared: {error}") from error
-    diff, sealed, files = reviewed_diff(cwd, item["tree"], head, rules)
+    diff, sealed, files = reviewed_diff(cwd, item["tree"], parents, view, rules)
     for name, text in (("notes", notes), ("message", message)):
         if len(text) > NOTES_LIMIT:
             raise Refused(f"the {name} hold {len(text)} characters, the hub takes at most {NOTES_LIMIT}")
     if not message:
-        raise Refused("the commit message file is empty")
+        raise Refused("the commit message is empty")
     salt = secrets.token_hex(SALT_BYTES)
     session = os.environ.get("CLAUDE_CODE_SESSION_ID")
     arguments = {key: item[key] for key in ("repo", "worktree", "branch", "tree")}
-    arguments.update(title=args.title, page=str(args.page), notes=notes, message=message, parent=bound_parents(cwd, head), gate=args.gate, score=args.score, agent=args.agent, salt=salt, rules_sha256=rules_sha256, **({"agent_session": session} if session else {}), **({"row": row} if row is not None else {}))
+    arguments.update(title=args.title, page=str(args.page), notes=notes, message=message, parent=parents, gate=args.gate, score=args.score, agent=args.agent, salt=salt, rules_sha256=rules_sha256, **({"view": view} if view else {}), **({"upstream": upstream} if upstream else {}), **({"agent_session": session} if session else {}), **({"row": row} if row is not None else {}))
     body = review_body({**arguments, "diff": diff, "sealed": sealed, "files": files})
     if len(body) > DIFF_BODY_LIMIT:
         print(f"approval: the review goes without its whole files, its {len(body)} bytes pass the hub's {DIFF_BODY_LIMIT}", file=sys.stderr)
         body = review_body({**arguments, "diff": diff, "sealed": sealed, "files_sha256": part_digest(files, salt)})
+    if len(body) > DIFF_BODY_LIMIT and (view or commit):
+        raise Refused(f"the review of {commit or 'this merge'} passes the hub's {DIFF_BODY_LIMIT} bytes even without its whole files; its diff cannot go without it, split the change")
     if len(body) > DIFF_BODY_LIMIT:
         print(f"approval: the review goes without its diff, its {len(body)} bytes pass the hub's {DIFF_BODY_LIMIT}", file=sys.stderr)
         body = review_body(arguments)
@@ -442,7 +563,8 @@ def main() -> int:
     parser = argparse.ArgumentParser(prog="approval")
     commands = parser.add_subparsers(dest="action", required=True)
     pinning = commands.add_parser("pin")
-    checking = [commands.add_parser("verify"), commands.add_parser("commit")]
+    recording = commands.add_parser("record")
+    checking = [commands.add_parser("verify"), commands.add_parser("commit"), recording]
     for sub in (pinning, *checking):
         sub.add_argument("--port", type=int, required=True)
         sub.add_argument("--approvers", type=Path, required=True)
@@ -452,13 +574,16 @@ def main() -> int:
         sub.add_argument("--review", type=review_id, required=True)
         sub.add_argument("--gate", choices=("pass", "fail"), required=True)
         sub.add_argument("--record", type=Path)
+    recording.add_argument("--commit", required=True)
     requesting = commands.add_parser("request")
     requesting.add_argument("--port", type=int, required=True)
     for name in ("--title", "--score", "--agent"):
         requesting.add_argument(name, required=True)
     requesting.add_argument("--page", type=Path, required=True)
     requesting.add_argument("--notes", type=Path, required=True)
-    requesting.add_argument("--message", type=Path, required=True)
+    requesting.add_argument("--message", type=Path)
+    requesting.add_argument("--commit")
+    requesting.add_argument("--upstream")
     requesting.add_argument("--gate", choices=("pass", "fail"), required=True)
     requesting.add_argument("--row", type=Path)
     withdrawing = commands.add_parser("withdraw", allow_abbrev=False)
@@ -478,7 +603,8 @@ def main() -> int:
     pushing_commit.add_argument("--new", action="store_true")
     pushing_commit.add_argument("--worktree", type=Path, required=True)
     args = parser.parse_args()
-    steps = {"verify": verify_commit, "commit": lambda found, rules: commit_reviewed(found, rules, committing.global_config(), committing.LEDGER), "request": request_review}
+    steps = {"verify": lambda found, rules: verify_commit(found, rules, committing.LEDGER), "commit": lambda found, rules: commit_reviewed(found, rules, committing.global_config(), committing.LEDGER),
+             "record": lambda found, rules: record_reviewed(found, rules, committing.LEDGER), "request": lambda found, rules: request_review(found, rules, committing.LEDGER)}
     direct = {"pin": pin_credential, "withdraw": withdraw_review, "tree-commit": lambda found: commit_pinned(found, staged_diff.rules_root(), committing.global_config(), committing.LEDGER),
               "push": lambda found: pushing.push(found.worktree, found.sha, found.tree, found.url, found.branch, found.expected, found.new, pushing.PROTOCOLS, committing.global_config(), committing.LEDGER)}
     run = direct.get(args.action) or (lambda found: steps[args.action](found, staged_diff.rules_root()))

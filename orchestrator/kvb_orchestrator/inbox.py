@@ -32,10 +32,10 @@ def review_fields(review: dict) -> dict:
         signs (239): repo, worktree, branch, tree, the diff digest of
         review_signed() with the part digests the page recomputes it from
         the diff it rendered (signing.bound_digest()), the file count of
-        that diff, the commit message and parent the digest binds, and the
-        handed_row() it hands over, None for none.
+        that diff, the commit message, parent, view and upstream the digest binds,
+        and the handed_row() it hands over, None for none.
     """
-    digests = {name: review.get(name, "") for name in ("diff_sha256", "sealed_sha256", "files_sha256", "rules_sha256", "message", "parent")}
+    digests = {name: review.get(name, "") for name in ("diff_sha256", "sealed_sha256", "files_sha256", "rules_sha256", "message", "parent", "view", "upstream")}
     return {"repo": review.get("repo", ""), "worktree": review["worktree"], "branch": review["branch"], "tree": review["tree"], **digests, "diff": review.get("diff_files"), "handover": handed_row(review) if review.get("row") else None}
 
 

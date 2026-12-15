@@ -257,7 +257,7 @@ SCRIPTS_DIR = "KVB_OPERATOR_SCRIPTS"
 SCRIPTS_REPO = "KVB_OPERATOR_SCRIPTS_REPO"
 SCRIPTS_CLIENT = "KVB_ORCHESTRATOR_CLIENT"
 HUB_API = Path.home() / ".local" / "share" / "kvb-orchestrator" / "client" / "hub_api.py"
-VERIFY_STEP = re.compile(r"approval\.py (?:verify|commit)(?=[^;&|]*--port (?P<port>[0-9]+))(?=[^;&|]*--review (?P<review>[0-9a-f]{16}))")
+VERIFY_STEP = re.compile(r"approval\.py (?:verify|commit|record)(?=[^;&|]*--port (?P<port>[0-9]+))(?=[^;&|]*--review (?P<review>[0-9a-f]{16}))")
 HUB_SECONDS = 5
 PORT_LIMIT = 65535
 REVIEWS_SHOWN = 5

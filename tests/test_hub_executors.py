@@ -287,7 +287,7 @@ class TestHubExecutors(HubCase):
         try:
             with mock.patch.dict(os.environ, GIT_ENV), mock.patch.object(staged_diff, "CACHE", self.outside / "rules-cache.json"):
                 os.chdir(repo)
-                return subprocess.CompletedProcess([], 0, approval.verify_commit(args, self.masking), "")
+                return subprocess.CompletedProcess([], 0, approval.verify_commit(args, self.masking, self.outside / "commits.json"), "")
         except approval.Refused as error:
             return subprocess.CompletedProcess([], 1, "", f"refused: {error}")
         finally:

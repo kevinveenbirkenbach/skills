@@ -449,7 +449,7 @@ class TestHubReviewWithdraw(HubCase):
             approval.withdraw_review(argparse.Namespace(port=self.port, review=review_id, token_file=right, reason=REASON))
         self.assertIn("409", str(refused.exception))
         checked = argparse.Namespace(port=self.port, approvers=self.approvers, replay=self.replay / "replay.json", review=review_id, gate="pass", record=None)
-        for step in (lambda: approval.verify_commit(checked, None), lambda: approval.commit_reviewed(checked, None, lambda _key: "", self.replay / "commits.json")):
+        for step in (lambda: approval.verify_commit(checked, None, self.replay / "commits.json"), lambda: approval.commit_reviewed(checked, None, lambda _key: "", self.replay / "commits.json")):
             with self.assertRaises(approval.Refused) as refused:
                 step()
             self.assertIn("withdrawn, not approved", str(refused.exception))

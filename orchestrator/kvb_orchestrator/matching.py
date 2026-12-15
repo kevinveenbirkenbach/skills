@@ -236,7 +236,7 @@ class Matching:
             "stale": bool(reason), "stale_reason": reason, "files": files, "folds": diff_folds(files), "verdicts": self.seen_hunks.of(f"review:{review['id']}", files or []), "hunks": hunks_of(files or []), "command": "", "directory": review["worktree"], "reason": "",
             "diff_error": None if preview is None else preview.get("error"), "diff_sha256": review.get("diff_sha256", ""),
             "sealed_sha256": review.get("sealed_sha256", ""), "files_sha256": review.get("files_sha256", ""), "rules_sha256": review.get("rules_sha256", ""),
-            "message": review.get("message", ""), "parent": review.get("parent", ""),
+            "message": review.get("message", ""), "parent": review.get("parent", ""), "view": review.get("view", ""), "upstream": review.get("upstream", ""),
         }
 
     def card_payload(self, row: dict, roots: list[str] | None) -> tuple[list[dict], str, dict | None]:

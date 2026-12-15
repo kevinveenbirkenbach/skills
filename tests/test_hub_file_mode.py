@@ -406,10 +406,39 @@ class TestHubFiles(HubCase):
         honest = self.tool("review_request", {**base, "diff": diff, "files": files, "files_sha256": signing.part_digest(files, salt), "rules_sha256": "cd" * 32, "message": "feat: parts", "parent": parent})
         self.assertFalse(honest["isError"], honest)
         record = self.httpd.hub.reviews.get(honest["structuredContent"]["id"])
-        self.assertEqual(record["diff_sha256"], signing.review_digest(diff, {}, files, salt, "cd" * 32, "feat: parts", parent))
-        self.assertNotEqual(record["diff_sha256"], signing.review_digest(diff, {}, files, salt, "", "feat: parts", parent))
-        self.assertNotEqual(record["diff_sha256"], signing.review_digest(diff, {}, files, salt, "cd" * 32, "feat: other", parent))
-        self.assertNotEqual(record["diff_sha256"], signing.review_digest(diff, {}, files, salt, "cd" * 32, "feat: parts", ""))
+        self.assertEqual(record["diff_sha256"], signing.review_digest(diff, {}, files, salt, "cd" * 32, "feat: parts", parent, "", ""))
+        self.assertNotEqual(record["diff_sha256"], signing.review_digest(diff, {}, files, salt, "", "feat: parts", parent, "", ""))
+        self.assertNotEqual(record["diff_sha256"], signing.review_digest(diff, {}, files, salt, "cd" * 32, "feat: other", parent, "", ""))
+        self.assertNotEqual(record["diff_sha256"], signing.review_digest(diff, {}, files, salt, "cd" * 32, "feat: parts", "", "", ""))
+
+    def test_a_resolution_view_binds_into_the_review_digest_and_takes_only_a_shipped_merge_of_two_parents(self):
+        diff = [{"path": "app.py", "status": "M", "mode": "100644", "additions": 1, "deletions": 5, "patch": "@@ -1,5 +1 @@\n-<<<<<<< a\n-x = 1\n-=======\n-x = 2\n->>>>>>> b\n+x = 3", "note": ""}]
+        salt, merge = "ab" * 32, f"{'12' * 20} {'34' * 20}"
+        base = {**self.arguments("Merge b", "", self.page("merge.html", PAGE)), "agent": "Skills", "salt": salt, "rules_sha256": "cd" * 32, "message": "Merge b"}
+        for extra in ({"diff": diff, "parent": "12" * 20, "view": signing.RESOLUTION}, {"parent": merge, "view": signing.RESOLUTION}, {"diff": diff, "parent": merge, "view": "full"}):
+            with self.subTest(extra=sorted(extra)):
+                self.assertTrue(self.tool("review_request", {**base, **extra})["isError"])
+        shown = self.tool("review_request", {**base, "diff": diff, "parent": merge, "view": signing.RESOLUTION})
+        self.assertFalse(shown["isError"], shown)
+        record = self.httpd.hub.reviews.get(shown["structuredContent"]["id"])
+        self.assertEqual((record["view"], record["diff_sha256"]), (signing.RESOLUTION, signing.review_digest(diff, {}, {}, salt, "cd" * 32, "Merge b", merge, signing.RESOLUTION, "")))
+        self.assertNotEqual(record["diff_sha256"], signing.review_digest(diff, {}, {}, salt, "cd" * 32, "Merge b", merge, "", ""))
+        self.assertTrue(diffs.bound(diff, record))
+        self.assertFalse(diffs.bound(diff, {**record, "view": ""}))
+        self.assertEqual(json.loads(self.get(f"/api/reviews/{record['id']}")[2])["view"], signing.RESOLUTION)
+        self.assertNotIn("upstream", record)
+        upstream = f"https://github.com/example-owner/example-repo {'56' * 20}"
+        resolution = {"diff": diff, "parent": merge, "view": signing.RESOLUTION}
+        for extra in ({"diff": diff, "parent": merge, "upstream": upstream}, {**resolution, "upstream": f"https://example.com/owner/repo {'56' * 20}"}, {**resolution, "upstream": "https://github.com/owner/repo"}, {**resolution, "upstream": ["https://github.com/owner/repo", "56" * 20]}):
+            with self.subTest(upstream=extra["upstream"]):
+                self.assertTrue(self.tool("review_request", {**base, **extra})["isError"])
+        counted = self.tool("review_request", {**base, **resolution, "upstream": upstream})
+        self.assertFalse(counted["isError"], counted)
+        record = self.httpd.hub.reviews.get(counted["structuredContent"]["id"])
+        self.assertEqual((record["upstream"], record["diff_sha256"]), (upstream, signing.review_digest(diff, {}, {}, salt, "cd" * 32, "Merge b", merge, signing.RESOLUTION, upstream)))
+        self.assertTrue(diffs.bound(diff, record))
+        self.assertFalse(diffs.bound(diff, {**record, "upstream": ""}))
+        self.assertEqual(json.loads(self.get(f"/api/reviews/{record['id']}")[2])["upstream"], upstream)
 
     def test_negative_control_a_review_shipping_a_withheld_file_whole_is_refused(self):
         withheld = [{"path": "conf.py", "status": "M", "mode": "100644", "additions": 1, "deletions": 0, "patch": "", "note": WITHHELD}]

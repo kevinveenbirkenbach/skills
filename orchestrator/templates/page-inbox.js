@@ -464,7 +464,7 @@
       return false;
     }
     if (shown.kind === "review") {
-      return Array.isArray(diff) && Boolean(shown.diff_sha256) && (await textDigest(canonical(SignItems.boundReview(diff, shown.sealed_sha256 || "", shown.files_sha256 || "", shown.rules_sha256 || "", shown.message || "", shown.parent || "")))) === shown.diff_sha256;
+      return Array.isArray(diff) && Boolean(shown.diff_sha256) && (await textDigest(canonical(SignItems.boundReview(diff, shown.sealed_sha256 || "", shown.files_sha256 || "", shown.rules_sha256 || "", shown.message || "", shown.parent || "", shown.view || "", shown.upstream || "")))) === shown.diff_sha256;
     }
     if (shown.kind === "ask" && shown.diff_sha256) {
       return Array.isArray(diff) && (await textDigest(canonical(SignItems.boundAsk(diff, shown.sealed_sha256 || "", shown.files_sha256 || "", shown.rules_sha256 || "", shown.parent || "", shown.branch || "", shown.message || "")))) === shown.diff_sha256;
@@ -522,7 +522,7 @@
       if (!shown || !ScriptPick.signedShown(shown, card, entry)) {
         return {other: true};
       }
-      const filesSha256 = card && Array.isArray(card.files) ? await textDigest(canonical(SignItems.boundReview(card.files, card.sealed_sha256 || "", card.files_sha256 || "", card.rules_sha256 || "", card.message || "", card.parent || ""))) : "";
+      const filesSha256 = card && Array.isArray(card.files) ? await textDigest(canonical(SignItems.boundReview(card.files, card.sealed_sha256 || "", card.files_sha256 || "", card.rules_sha256 || "", card.message || "", card.parent || "", card.view || "", card.upstream || ""))) : "";
       if (card && !(entry.kind === "dismiss" ? card.command === shown.command : SignItems.judged(card, shown, await textDigest(shown.command), filesSha256))) {
         return {other: true};
       }
@@ -852,15 +852,22 @@
   /**
    * @param {string} parents the review's parent: the commit the diff is drawn against, then for a merge each merged
    * commit, space-joined; "" for a first commit.
-   * @returns {HTMLElement} the parent chip; a merge names every merged commit, which the commit keeps as a parent.
+   * @param {string} view the view the review digest binds, "" or "resolution" (SignItems.viewWords()).
+   * @param {string} upstream the upstream the review digest binds, "<url> <head>" or "".
+   * @returns {HTMLElement} the parent chip; a merge names every merged commit, which the commit keeps as a parent, and a
+   * resolution view says that its diff shows only how the merge resolved its two approved parents.
    */
-  function commitParents(parents) {
+  function commitParents(parents, view, upstream) {
     const [first, ...merged] = parents.split(" ").filter(Boolean);
-    const title = merged.length
-      ? `A merge: the diff is drawn against the first parent ${first}; the commit also keeps ${merged.join(", ")} as parents. All are bound by the review digest`
-      : `The parent commit the diff is drawn against, bound by the review digest: ${first || "none, first commit"}`;
-    const words = !first ? "first commit" : merged.length ? `merge of ${merged.map((sha) => sha.slice(0, 12)).join(", ")} into ${first.slice(0, 12)}` : `parent ${first.slice(0, 12)}`;
-    return h("span", {class: "commit-parent", "data-merge": merged.length ? "true" : null, title}, words);
+    const resolution = upstream ? "" : SignItems.viewWords(parents, view, "");
+    const title = view === "resolution" && upstream
+      ? `A merge whose second side only counted as reviewed for being in ${upstream.split(" ")[0]} default branch at ${upstream.split(" ")[1]}: the diff is drawn against the automatic re-merge, so it shows only how the conflicts were resolved; ${parents.split(" ").join(", ")} stay its parents. View, parents and upstream are bound by the review digest`
+      : resolution ? `A merge of two hub-approved commits: the diff is drawn against their automatic re-merge, so it shows only how the conflicts were resolved; ${parents.split(" ").join(", ")} stay its parents. View and parents are bound by the review digest`
+      : merged.length
+        ? `A merge: the diff is drawn against the first parent ${first}; the commit also keeps ${merged.join(", ")} as parents. All are bound by the review digest`
+        : `The parent commit the diff is drawn against, bound by the review digest: ${first || "none, first commit"}`;
+    const words = resolution || (!first ? "first commit" : merged.length ? `merge of ${merged.map((sha) => sha.slice(0, 12)).join(", ")} into ${first.slice(0, 12)}` : `parent ${first.slice(0, 12)}`);
+    return h("span", {class: "commit-parent", "data-merge": merged.length ? "true" : null, "data-view": view || null, title}, words);
   }
 
   /**
@@ -869,9 +876,10 @@
    * commit message approval.py commit records, and the row it hands over with its whole command and directory.
    */
   const reviewFacts = (item) => [
+    ...(item.view === "resolution" && item.upstream ? [h("p", {class: "commit-upstream", "data-tone": "warn", "data-view": item.view}, SignItems.viewWords(item.parent || "", item.view, item.upstream))] : []),
     ...(item.message ? [h("pre", {class: "commit-message", title: "The commit message approval.py commit records, bound by the review digest"}, revealedLines(item.message))] : []),
     h("span", {class: "muted review-facts"}, item.repo ? [signedField(item.repo), " · "] : null, signedField(item.worktree), " · ", signedField(item.branch), " · tree ", signedField(item.tree),
-      " · ", commitParents(item.parent || ""),
+      " · ", commitParents(item.parent || "", item.view || "", item.upstream || ""),
       " · ", h("span", {class: "rules-digest", title: `MEDUSA rules the diff was masked with, bound by the review digest: ${item.rules_sha256 || "none"}`}, item.rules_sha256 ? `rules ${item.rules_sha256.slice(0, 12)}` : "no rules")),
     ...(item.handover ? [h("div", {class: "command"}, commandChip(item.handover.command, "approve", SIGNED_FIELD)), h("span", {class: "muted"}, revealed(`hands over ${item.handover.task} in `), signedField(item.handover.directory))] : []),
   ];

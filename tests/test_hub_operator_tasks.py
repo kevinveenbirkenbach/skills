@@ -996,13 +996,13 @@ class TestHubOperatorTasks(HubCase):
     def request(self, notes: Path, page: str) -> argparse.Namespace:
         message = notes.with_name("message.txt")
         message.write_text("feat: w1\n", encoding="utf-8")
-        return argparse.Namespace(port=self.port, title="feat: w1", page=Path(page), notes=notes, message=message, gate="pass", score="🎯 95 💥 3", agent="Skills", row=None)
+        return argparse.Namespace(port=self.port, title="feat: w1", page=Path(page), notes=notes, message=message, commit=None, upstream=None, gate="pass", score="🎯 95 💥 3", agent="Skills", row=None)
 
     def test_approval_request_ships_the_masked_staged_diff_with_the_review_and_the_card_reads_it(self):
         repo, rules, env = self.scratch()
         notes = self.outside / "table.txt"
         notes.write_text("🎯 95 💥 3", encoding="utf-8")
-        done = self.approved(repo, env, lambda: approval.request_review(self.request(notes, self.page("w1.html", PAGE)), rules))
+        done = self.approved(repo, env, lambda: approval.request_review(self.request(notes, self.page("w1.html", PAGE)), rules, self.outside / "commits.json"))
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(self.inbox_reviews(), [])
         answer = self.prepared(done.stdout)[0]["structuredContent"]
@@ -1030,7 +1030,7 @@ class TestHubOperatorTasks(HubCase):
         repo, rules, env = self.scratch()
         notes = self.outside / "table.txt"
         notes.write_text("🎯 95 💥 3", encoding="utf-8")
-        done = self.approved(repo, {**env, "CLAUDE_CODE_SESSION_ID": "sess-1"}, lambda: approval.request_review(self.request(notes, self.page("w1.html", PAGE)), rules))
+        done = self.approved(repo, {**env, "CLAUDE_CODE_SESSION_ID": "sess-1"}, lambda: approval.request_review(self.request(notes, self.page("w1.html", PAGE)), rules, self.outside / "commits.json"))
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(self.httpd.hub.reviews.get(self.prepared(done.stdout)[0]["structuredContent"]["id"])["agent_session"], "sess-1")
 
@@ -1038,7 +1038,7 @@ class TestHubOperatorTasks(HubCase):
         repo, rules, env = self.scratch()
         notes = self.outside / "table.txt"
         notes.write_text("🎯 95 💥 3", encoding="utf-8")
-        done = self.approved(repo, env, lambda: approval.request_review(self.request(notes, self.page("w1.html", PAGE)), rules))
+        done = self.approved(repo, env, lambda: approval.request_review(self.request(notes, self.page("w1.html", PAGE)), rules, self.outside / "commits.json"))
         self.assertEqual(done.returncode, 0, done.stderr)
         descriptor = json.loads(done.stdout)
         body = Path(descriptor["path"]).read_bytes()
@@ -1081,7 +1081,7 @@ class TestHubOperatorTasks(HubCase):
         repo, rules, env = self.scratch()
         notes = self.outside / "long.txt"
         notes.write_text("x" * (hub_limits.NOTES_LIMIT + 1), encoding="utf-8")
-        done = self.approved(repo, env, lambda: approval.request_review(self.request(notes, self.page("long.html", PAGE)), rules))
+        done = self.approved(repo, env, lambda: approval.request_review(self.request(notes, self.page("long.html", PAGE)), rules, self.outside / "commits.json"))
         self.assertEqual((done.returncode, done.stdout), (1, ""))
         self.assertIn(f"at most {hub_limits.NOTES_LIMIT}", done.stderr)
 
@@ -1127,7 +1127,7 @@ class TestHubOperatorTasks(HubCase):
         notes = self.outside / "broken.txt"
         notes.write_text("notes", encoding="utf-8")
         before = len(self.snapshot()["inbox"])
-        done = self.approved(repo, env, lambda: approval.request_review(self.request(notes, self.page("broken.html", PAGE)), rules))
+        done = self.approved(repo, env, lambda: approval.request_review(self.request(notes, self.page("broken.html", PAGE)), rules, self.outside / "commits.json"))
         self.assertEqual(done.returncode, 1, done.stdout)
         self.assertIn("no MEDUSA secret rule", done.stderr)
         self.assertNotIn("--rules", done.stderr)
@@ -1135,7 +1135,7 @@ class TestHubOperatorTasks(HubCase):
         record = self.outside / "record.json"
         record.write_text(json.dumps({"id": "0123456789abcdef", "status": "approved", "tree": git(repo, "write-tree").strip(), "parent": git(repo, "rev-parse", "HEAD").strip(), "diff_sha256": "x"}), encoding="utf-8")
         verify = argparse.Namespace(port=self.port, approvers=self.outside / "none.json", replay=self.outside / "replay.json", review="0123456789abcdef", gate="pass", record=record)
-        done = self.approved(repo, env, lambda: approval.verify_commit(verify, rules))
+        done = self.approved(repo, env, lambda: approval.verify_commit(verify, rules, self.outside / "commits.json"))
         self.assertEqual(done.returncode, 1, done.stdout)
         self.assertIn("no MEDUSA secret rule", done.stderr)
 

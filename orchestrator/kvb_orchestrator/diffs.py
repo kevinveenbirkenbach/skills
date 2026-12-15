@@ -208,7 +208,34 @@ def bound_diff(folder: Path, review: dict) -> dict:
 
 
 def bound(diff: list[dict] | None, review: dict) -> bool:
-    return diff is not None and signing.bound_digest(diff, review.get("sealed_sha256", ""), review.get("files_sha256", ""), review.get("rules_sha256", ""), review.get("message", ""), review.get("parent", "")) == review.get("diff_sha256", "")
+    return diff is not None and signing.bound_digest(diff, review.get("sealed_sha256", ""), review.get("files_sha256", ""), review.get("rules_sha256", ""), review.get("message", ""), review.get("parent", ""), review.get("view", ""), review.get("upstream", "")) == review.get("diff_sha256", "")
+
+
+def upstream_of(arguments: dict, view: str) -> str:
+    """Returns:
+        The upstream a review request names (signing.UPSTREAM: "<github
+        https URL> <head>"), "" for none; only beside a resolution view,
+        ToolError otherwise.
+    """
+    upstream = arguments.get("upstream", "")
+    if upstream and (not isinstance(upstream, str) or not signing.UPSTREAM.fullmatch(upstream) or not view):
+        raise ToolError("upstream must be '<https://github.com/owner/repo> <head commit id>' beside a resolution view")
+    return upstream
+
+
+def view_of(arguments: dict, diff: list[dict] | None, parent: str) -> str:
+    """Returns:
+        The view a review request names (signing.VIEWS), "" for none: a
+        signing.RESOLUTION view only for a shipped diff of a merge of
+        exactly two parents, which the runner preview never draws;
+        ToolError otherwise.
+    """
+    view = arguments.get("view", "")
+    if view not in signing.VIEWS:
+        raise ToolError(f"view must be one of {', '.join(map(repr, signing.VIEWS))}")
+    if view and (diff is None or len(parent.split(" ")) != 2):
+        raise ToolError("a resolution view ships its diff and names exactly two parents")
+    return view
 
 
 def parent_of(arguments: dict) -> str:

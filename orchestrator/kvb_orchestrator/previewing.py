@@ -254,7 +254,7 @@ class Previewing:
                     store_files(self.reviews.pages, "review", review_id, files)
                 if sealed:
                     store_sealed(self.reviews.pages, "review", review_id, sealed)
-                self.reviews.change(review_id, {**parts, "parent": head, "diff_sha256": signing.bound_digest(record["diff"], parts["sealed_sha256"], parts["files_sha256"], parts["rules_sha256"], review.get("message", ""), head)})
+                self.reviews.change(review_id, {**parts, "parent": head, "diff_sha256": signing.bound_digest(record["diff"], parts["sealed_sha256"], parts["files_sha256"], parts["rules_sha256"], review.get("message", ""), head, "", "")})
         self.merge_previews.remove(key)
         self.merge_previews.insert(key, record)
         return {"id": key, "head": head}

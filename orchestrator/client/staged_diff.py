@@ -12,6 +12,10 @@ Returns:
     tree_review, bound_review, commit_tree_review: (diff, sealed, files) of
         tree_diff, bound_diff and commit_tree_diff, files as collected()
         returns it.
+    remerge_review: (diff, sealed, files) of the tree against remerged()
+        of a merge's two parents instead of the first one: what git show
+        --remerge-diff shows, only how the merge resolved them, conflict
+        markers of the automatic merge on the old side.
     review_diff, tree_diff, bound_diff, commit_tree_diff: (diff, sealed).
         diff is the review
         diff of requirement 003 of the staged tree against HEAD (git diff
@@ -79,7 +83,12 @@ from raw blobs, so no repository filter, textconv, diff driver or
 head_of, commit_of, tree_of, commit_tree_of, merge_of) runs only plumbing that writes nothing (rev-parse,
 merge-base, symbolic-ref, ls-tree, ls-files, cat-file, config); approval.py
 and the permission hook's pinned_commit add git write-tree, which writes
-only tree objects of the staged index. The diff itself is computed here:
+only tree objects of the staged index; remerge_review runs git init and git
+merge-tree --write-tree only in a fresh bare repository under a temporary
+directory that reads the repository's objects through an alternates file
+(neutral()), so no repository config, attribute, merge driver or commit-graph
+applies and nothing is written to the repository; staged_tree.reviewed_view()
+walks history only in such a repository too. The diff itself is computed here:
 the permission hook and the runner call this outside the sandbox in a directory the agent
 chose, where a planted repository config, hook, filter, diff driver, promisor
 remote or program on PATH must start nothing, and nothing in the working tree
@@ -91,6 +100,7 @@ from __future__ import annotations
 
 import bisect
 import codecs
+import contextlib
 import difflib
 import fnmatch
 import hashlib
@@ -393,8 +403,15 @@ def sides(cwd: Path, tree: str | None, index: bytes | None, parents: list[str] |
         new = listed(git(top, ["ls-tree", "-r", "-z", "--full-tree", tree], None), 2)
     else:
         new = listed(index if index is not None else staged(top), 1)
-    contents: dict[str, bytes | None] = dict.fromkeys(side[path][1] for side in (old, new) for path in side if sandbox_paths.denied(os.path.join(top, path), roots))
-    return old, new, contents
+    return old, new, denied_contents(top, roots, old, new)
+
+
+def denied_contents(top: Path, roots: list[str], old: dict, new: dict) -> dict[str, bytes | None]:
+    """Returns:
+        None for the object of every side of a path under top that
+        sandbox_paths denies, so collected() never reads it.
+    """
+    return dict.fromkeys(side[path][1] for side in (old, new) for path in side if sandbox_paths.denied(os.path.join(top, path), roots))
 
 
 def denied_roots(top: Path) -> list[str]:
@@ -673,11 +690,92 @@ def commit_tree_diff(cwd: Path, tree: str, parents: list[str], rules: Path | Non
 
 
 def commit_tree_review(cwd: Path, tree: str, parents: list[str], rules: Path | None) -> tuple[list[dict], dict[str, str], dict[str, dict]]:
+    typed(toplevel(cwd), tree, parents)
+    return collected(cwd, sides(cwd, tree, None, parents), rules)
+
+
+def typed(top: Path, tree: str, parents: list[str]) -> None:
+    """Raises:
+        DiffError unless tree is a tree and every parent a commit of top's
+        repository.
+    """
     ids = [tree, *parents]
-    kinds = git(toplevel(cwd), ["cat-file", "--batch-check=%(objecttype)"], "".join(f"{oid}\n" for oid in ids).encode()).decode("ascii").split("\n")[:-1]
+    kinds = git(top, ["cat-file", "--batch-check=%(objecttype)"], "".join(f"{oid}\n" for oid in ids).encode()).decode("ascii").split("\n")[:-1]
     if kinds != ["tree", *["commit"] * len(parents)]:
         raise DiffError("git commit-tree names a tree that is no tree or a parent that is no commit here")
-    return collected(cwd, sides(cwd, tree, None, parents), rules)
+
+
+def neutral(bare: Path, top: Path) -> None:
+    """Args:
+        bare: an empty directory that becomes the bare repository.
+        top: the worktree whose repository's objects it reads.
+
+    Raises:
+        DiffError unless bare becomes a bare repository of top's object
+        format, without template, with core.commitGraph off as its only
+        config of its own, whose alternates file names the objects folder
+        of top's repository.
+    """
+    form = git(top, ["rev-parse", "--show-object-format"], None).decode("ascii").strip()
+    common = git(top, ["rev-parse", "--path-format=absolute", "--git-common-dir"], None).decode("utf-8", "surrogateescape").strip()
+    git(bare, ["init", "--bare", "-q", "--template=", f"--object-format={form}", "."], None)
+    git(bare, ["config", "core.commitGraph", "false"], None)
+    (bare / "objects" / "info").mkdir(parents=True, exist_ok=True)
+    (bare / "objects" / "info" / "alternates").write_text(f"{Path(common).resolve() / 'objects'}\n", encoding="utf-8")
+
+
+@contextlib.contextmanager
+def neutral_repo(top: Path) -> Iterator[Path]:
+    """Yields:
+        A neutral() repository of top's in a temporary directory, removed
+        when the block ends.
+    """
+    with tempfile.TemporaryDirectory(prefix="kvb-remerge-") as scratch:
+        bare = Path(scratch)
+        neutral(bare, top)
+        yield bare
+
+
+def remerged(bare: Path, parents: list[str]) -> str:
+    """Args:
+        bare: a neutral() repository.
+        parents: a merge's two parents, full object ids.
+
+    Returns:
+        The tree git merge-tree --write-tree writes there of their automatic
+        merge, every conflicted file holding its conflict markers labelled
+        with the parent ids; the same tree for the same parents on the same
+        git version, which approval.py request and verify both run on this
+        host. DiffError when merge-tree fails, not when it conflicts.
+    """
+    try:
+        done = subprocess.run([*SAFE, "merge-tree", "--write-tree", "--no-messages", *parents], cwd=bare, capture_output=True, timeout=GIT_TIMEOUT, check=False, env=git_env())
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise DiffError(f"git merge-tree failed to start: {error}") from error
+    tree = done.stdout.decode("ascii", "replace").split("\n", 1)[0]
+    if done.returncode not in (0, 1) or not OBJECT_ID.fullmatch(tree):
+        raise DiffError(f"git merge-tree of {' '.join(parents)} failed: {done.stderr.decode('utf-8', 'replace').strip()}")
+    return tree
+
+
+def remerge_review(cwd: Path, tree: str, parents: list[str], rules: Path | None) -> tuple[list[dict], dict[str, str], dict[str, dict]]:
+    """Args:
+        parents: the two parents of the merge whose tree is tree.
+
+    Returns:
+        collected() of tree against remerged() of the parents, in a
+        neutral() repository of cwd's that is gone afterwards; paths
+        sandbox_paths denies under cwd's worktree stay unread.
+    """
+    top = toplevel(cwd)
+    if len(parents) != 2:
+        raise DiffError("a resolution view takes a merge of exactly two parents")
+    typed(top, tree, parents)
+    roots = denied_roots(top)
+    with neutral_repo(top) as bare:
+        old = listed(git(bare, ["ls-tree", "-r", "-z", "--full-tree", remerged(bare, parents)], None), 2)
+        new = listed(git(bare, ["ls-tree", "-r", "-z", "--full-tree", tree], None), 2)
+        return collected(bare, (old, new, denied_contents(top, roots, old, new)), rules)
 
 
 def head_of(cwd: Path) -> str:

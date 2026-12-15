@@ -154,9 +154,12 @@ def reviewed_line(bare: Path, expected: str, sha: str, bound: tuple[str, str], c
         The first-parent commits of expected..sha, oldest first; Refused
         unless expected is an ancestor of sha and each is a hub-approved
         reviewed commit: its first parent the commit before it, all its
-        parents as the ledger records them (a reviewed merge's diff against
-        the first parent covers what the others bring), with its tree, that
-        branch and repository, and signed (verified_signature()).
+        parents as the ledger records them, with its tree, that
+        branch and repository, and signed (verified_signature()). The
+        second parent of a merge is not walked here: what it brings was
+        reviewed by the merge's own card, against its first parent, or in
+        the resolution view only when approval.py found that parent's side
+        closed under review (staged_tree.reviewed_view()).
     """
     try:
         run(bare, ["merge-base", "--is-ancestor", expected, sha], None)
@@ -169,7 +172,7 @@ def reviewed_line(bare: Path, expected: str, sha: str, bound: tuple[str, str], c
     for commit, *parents in line:
         entry = known.get(commit, {})
         if parents[:1] != [before] or entry.get("parent") != " ".join(parents) or entry.get("tree") != run(bare, ["rev-parse", "--verify", f"{commit}^{{tree}}"], None):
-            raise Refused(f"commit {commit} is no hub-approved reviewed commit on {before}; only commits approval.py commit or tree-commit recorded are pushed")
+            raise Refused(f"commit {commit} is no hub-approved reviewed commit on {before}; only commits approval.py commit, tree-commit or record recorded are pushed")
         if (entry.get("branch"), entry.get("repo")) != bound:
             raise Refused(f"commit {commit} was recorded for branch {entry.get('branch')} of {entry.get('repo') or 'no repository'}, not for {bound[0]} of {bound[1]}")
         verified_signature(bare, commit, config)
