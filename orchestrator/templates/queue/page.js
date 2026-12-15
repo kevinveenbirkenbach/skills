@@ -1,7 +1,7 @@
   const QUEUE_REFRESH = 20000;
   const QUEUE_SUB_KEYS = {now: (attrs) => keyAttrs("queue-now", attrs), settings: (attrs) => keyAttrs("queue-settings", attrs)};
   const queueTab = {data: null, priority: null, busy: false, staged: {}, dom: null, home: null, tune: null, at: 0, sub: QueueTab.sub(stored(QueueTab.KEY, null)), mode: QueueClock.mode(stored(QueueClock.KEY, null)), dial: null,
-    selected: new Set(), cards: {}, pinned: {}, duration: QueueTab.DEFAULT_DURATION, open: null, page: null, asked: {}, askTimer: 0, dragged: null, draft: {agent: "", kind: "", subkind: "", mode: "flexible"}};
+    shows: QueueClock.shows(stored(QueueClock.SHOW_KEY, null)), selected: new Set(), cards: {}, pinned: {}, duration: QueueTab.DEFAULT_DURATION, open: null, page: null, asked: {}, askTimer: 0, dragged: null, draft: {agent: "", kind: "", subkind: "", mode: "flexible"}};
   const queueRow = {carousel: QueueTab.carousel(stored(QueueTab.CAROUSEL_KEY, null)), left: 0, hover: false, focus: false, timer: 0, motion: {page: null, home: null}};
 
   async function fetchQueue() {
@@ -85,7 +85,9 @@
     const tabs = queueTab.dom.tabs;
     tabs.querySelectorAll("[data-sub]").forEach((tab) => tab.setAttribute("aria-selected", String(tab.dataset.sub === queueTab.sub)));
     tabs.querySelectorAll("button[data-mode]").forEach((mode) => mode.setAttribute("aria-pressed", String(mode.dataset.mode === queueTab.mode)));
+    tabs.querySelectorAll("button[data-show]").forEach((show) => show.setAttribute("aria-pressed", String(queueTab.shows[show.dataset.show])));
     tabs.querySelector(".queue-modes").hidden = !now;
+    tabs.querySelector(".queue-shows").hidden = !now || queueTab.mode !== "clock";
     tabs.querySelector(".queue-menu").hidden = !now || queueTab.mode !== "row";
   }
 
@@ -153,7 +155,7 @@
     queueRow.motion.page = null;
     queueTab.dial = null;
     const pause = h("span", {class: "queue-pause-slot"});
-    queueTab.dom = {tabs: h("div", {class: "queue-tabs"}, queueSubTabs(), queueModes(), queueMenu(), pause), pause, jobs: h("div", {class: "queue-now"}), more: h("div", {class: "stack"}),
+    queueTab.dom = {tabs: h("div", {class: "queue-tabs"}, queueSubTabs(), queueModes(), queueShows(), queueMenu(), pause), pause, jobs: h("div", {class: "queue-now"}), more: h("div", {class: "stack"}),
       body: h("div", {class: "stack", role: "tabpanel", id: "queue-sub-panel"}), bar: h("div", {class: "apply-bar", role: "region", "aria-label": "Apply queue settings", hidden: true})};
     drawQueueTabs(queueTab.sub === "now");
     queueGlide();

@@ -18,7 +18,10 @@ const job = (id, status, position, extra = {}) => ({id, kind: "test", agent: "St
 const waiting = (count) => Array.from({length: count}, (_, at) => job(`w${at + 1}`, "waiting", at + 1));
 const line = (ids) => ids.map((id, at) => job(id, "waiting", at + 1));
 const slots = (angleOf, count) => Array.from({length: count}, (_, slot) => angleOf(slot, count));
-const ringAngles = (count) => C.layout(Q.cards(waiting(count))).ring.map((entry) => entry.angle);
+const lay = (rows, shown = C.shows(null), now = 0) => C.layout(Q.cards(rows), rows, now, shown);
+const ringAngles = (count) => lay(waiting(count)).ring.map((entry) => entry.angle);
+const actives = (count) => Array.from({length: count}, (_, at) => job(`r${at + 1}`, "active", "run"));
+const mixed = (run, wait) => lay([...actives(run), ...waiting(wait)]).ring.map((one) => [one.id, one.angle]);
 const naiveEnter = (target) => ({from: {angle: C.FULL, opacity: 0}, to: {angle: target, opacity: 1}});
 
 const log = [];
@@ -121,7 +124,7 @@ const make = (entry) => {
   return card;
 };
 const draw = (list, rows, calm) => {
-  C.paint(list, C.layout(Q.cards(rows)), {calm, make});
+  C.paint(list, lay(rows), {calm, make});
   return list.children.map((item) => ({job: item.dataset.job, angle: Number(item.dataset.angle), opacity: Number(item.style.opacity), classes: item.className, inert: item.inert}));
 };
 const history = (id, key) => log.filter(([who, what]) => who === id && what === key).map(([, , value, flushed]) => [value, flushed]);
@@ -132,11 +135,11 @@ const running = job("a1", "active", "run", {title: "Gate of the alpha line", fre
 const dial = element("ol", "");
 const drawn = {};
 const before = flushes;
-drawn.first = draw(dial, [running, ...waiting(5)], false);
+drawn.first = draw(dial, waiting(5), false);
 drawn.firstFlushes = flushes - before;
-drawn.grown = draw(dial, [running, ...waiting(6)], false);
+drawn.grown = draw(dial, waiting(6), false);
 drawn.growLog = {w6: history("w6", "--angle"), w5: history("w5", "--angle").slice(-1)};
-drawn.shrunk = draw(dial, [running, ...waiting(6).filter((row) => row.id !== "w1")], false);
+drawn.shrunk = draw(dial, waiting(6).filter((row) => row.id !== "w1"), false);
 drawn.motion = `${Q.MOTION_MS}ms`;
 drawn.timers = timers.map(([, ms]) => ms);
 drawn.beforeTimers = ids(dial);
@@ -164,13 +167,13 @@ const entry = {emptied: emptyCount, joined: history("e3", "opacity"), fresh: his
 const ordered = element("ol", "");
 draw(ordered, line(["o1", "o2", "o3", "o4"]), false);
 const moved = line(["o3", "o1", "o4", "o2"]);
-const order = {before: ids(ordered), ring: C.layout(Q.cards(moved)).ring.map((one) => one.id)};
+const order = {before: ids(ordered), ring: lay(moved).ring.map((one) => one.id)};
 draw(ordered, moved, false);
 order.after = ids(ordered);
 order.aria = ordered.children.map((item) => [item.dataset.job, item.getAttribute("aria-posinset"), item.getAttribute("aria-setsize")]);
 const shrunk = line(["o4", "o2", "o3"]);
 draw(ordered, shrunk, false);
-order.leftRing = C.layout(Q.cards(shrunk)).ring.map((one) => one.id);
+order.leftRing = lay(shrunk).ring.map((one) => one.id);
 order.leftShown = ordered.children.filter((item) => !item.classList.contains("is-leaving")).map((item) => item.dataset.job);
 order.leaving = ordered.children.filter((item) => item.classList.contains("is-leaving")).map((item) => item.dataset.job);
 settle();
@@ -204,7 +207,13 @@ console.log(JSON.stringify({
   shifted: Object.fromEntries([1, 5, 24].map((count) => [count, slots((slot, all) => C.angle(slot + 1, all), count)])),
   dots: [23, 24, 25, 100].map(C.dotted),
   dotsAt23: [23, 24, 25].map((count) => count > 23),
-  ring: C.layout(Q.cards(state)).ring.map((one) => [one.id, one.slot, one.angle]),
+  ring: lay(state).ring.map((one) => [one.id, one.slot, one.angle]),
+  mixed: Object.fromEntries([[0, 0], [1, 0], [3, 0], [0, 1], [1, 1], [3, 1], [0, 15], [1, 15], [3, 15]].map(([run, wait]) => [`${run}/${wait}`, mixed(run, wait)])),
+  byShare: lay([job("r1", "active", "run", {granted: 0, p85_s: 100}), job("r2", "active", "run", {granted: 0, p85_s: 50}), job("r3", "active", "run"), ...waiting(3)], C.shows(null), 40).ring
+    .filter((one) => one.angle < 0).sort((one, other) => other.angle - one.angle).map((one) => [one.id, one.arc && one.arc.percent]),
+  hidden: [{running: false, waiting: true}, {running: true, waiting: false}, {running: false, waiting: false}].map((shown) => lay(state, shown).ring.map((one) => one.id)),
+  shows: [null, {running: false}, {waiting: false}, {running: "no"}].map(C.shows),
+  nullTitle: [C.centre([{id: "n1", status: "active", headline: null}], []).title, C.centre([{id: "n2", status: "active", headline: undefined}], []).title],
   enter: targets.map((target) => [target, C.enter(target)]),
   naiveEnter: targets.map((target) => [target, naiveEnter(target)]),
   leave: [C.leave(0, 5), C.leave(216, 5), C.leave(0, 1)],
@@ -231,6 +240,20 @@ def probed() -> dict:
 
 def expected(count: int) -> list[float]:
     return [slot * 360 / count for slot in range(count)]
+
+
+def around(running: int, waiting: int) -> list[list]:
+    """Args:
+        running: the running jobs r1, r2, ... none with a p85.
+        waiting: the waiting jobs w1, w2, ... in queue order.
+
+    Returns:
+        Their [id, angle] ring in slot order (361): the waiting ones clockwise
+        from 12 o'clock, the running ones counter-clockwise before it, r1
+        nearest 12.
+    """
+    count = running + waiting
+    return [[f"w{slot + 1}", slot * 360 / count] for slot in range(waiting)] + [[f"r{rank + 1}", -(rank + 1) * 360 / count] for rank in reversed(range(running))]
 
 
 def travels(motion: dict) -> float:
@@ -262,8 +285,23 @@ class TestQueueClock(unittest.TestCase):
         self.assertEqual(self.data["dots"], [False, False, True, True])
         self.assertNotEqual(self.data["dotsAt23"], self.data["dots"][:3])
 
-    def test_the_ring_holds_the_waiting_jobs_slot_0_next_to_run(self):
-        self.assertEqual(self.data["ring"], [["w1", 0, 0], ["w2", 1, 90], ["w3", 2, 180], ["w4", 3, 270]])
+    def test_the_ring_holds_the_waiting_jobs_from_12_slot_0_next_to_run_and_the_running_one_before_12(self):
+        self.assertEqual(self.data["ring"], [["w1", 0, 0], ["w2", 1, 72], ["w3", 2, 144], ["w4", 3, 216], ["a1", 4, -72]])
+
+    def test_running_and_waiting_jobs_share_one_ring_the_waiting_clockwise_from_12_the_running_before_it(self):
+        for run, wait in ((0, 0), (1, 0), (3, 0), (0, 1), (1, 1), (3, 1), (0, 15), (1, 15), (3, 15)):
+            with self.subTest(running=run, waiting=wait):
+                self.assertEqual(self.data["mixed"][f"{run}/{wait}"], around(run, wait))
+
+    def test_the_running_job_closest_to_its_p85_sits_nearest_12_and_each_carries_its_arc(self):
+        self.assertEqual(self.data["byShare"], [["r2", 80], ["r1", 40], ["r3", None]])
+
+    def test_each_switch_hides_its_group_and_only_a_kept_false_turns_a_group_off(self):
+        self.assertEqual(self.data["hidden"], [["w1", "w2", "w3", "w4"], ["a1"], []])
+        self.assertEqual(self.data["shows"], [{"running": True, "waiting": True}, {"running": False, "waiting": True}, {"running": True, "waiting": False}, {"running": True, "waiting": True}])
+
+    def test_the_centre_title_stays_empty_never_null_for_a_running_job_without_a_headline(self):
+        self.assertEqual(self.data["nullTitle"], ["", ""])
 
     def test_a_joining_card_starts_unseen_at_12_and_never_turns_more_than_half_the_dial(self):
         for target, path in self.data["enter"]:

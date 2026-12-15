@@ -237,7 +237,8 @@ button.waits-badge { border: 0; cursor: pointer; font: inherit; }
 .src-conflict code { white-space: pre-wrap; overflow-wrap: anywhere; }
 .queue-modes > a { display: inline-flex; align-items: center; padding: 4px 8px; border-radius: 8px; color: var(--muted); }
 .queue-modes > a:hover, .queue-modes > button:hover { color: var(--text); }
-.queue-modes[hidden], .queue-menu[hidden] { display: none; }
+.queue-modes[hidden], .queue-shows[hidden], .queue-menu[hidden] { display: none; }
+.queue-shows > button { display: inline-flex; align-items: center; gap: 6px; }
 body.fit .tasks-body:has(.queue-clock), body.fit .tasks-body > .queue-tab:has(.queue-clock), .queue-tab:has(.queue-clock) > [role="tabpanel"] { display: flex; flex-direction: column; }
 body.fit .tasks-body > .queue-tab:has(.queue-clock), .queue-tab:has(.queue-clock) > [role="tabpanel"] { flex: 1 0 auto; }
 .queue-now:has(> .queue-clock) { flex: 1 1 0; min-block-size: 16rem; container-type: size; }
@@ -250,6 +251,8 @@ body.fit .tasks-body > .queue-tab:has(.queue-clock), .queue-tab:has(.queue-clock
 .queue-clock-item.is-leaving { pointer-events: none; }
 .queue-clock-card { display: flex; flex-wrap: nowrap; align-items: center; gap: 4px; min-width: 0; padding: 3px 6px; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius); background: var(--glass-card); cursor: pointer; }
 .queue-clock-card:hover { border-color: var(--line-strong); }
+.queue-clock-item.is-running > .queue-clock-card { border: 2px solid transparent; background: linear-gradient(var(--panel), var(--panel)) padding-box, conic-gradient(var(--arc-colour) calc(var(--arc) * 1%), var(--line) 0) border-box; box-shadow: 0 0 12px color-mix(in srgb, var(--ok) 55%, transparent); }
+.queue-clock-item.is-dot.is-running { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
 .queue-clock-card .queue-headline { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--fs-xs, .8em); }
 .queue-clock-card > :not(.queue-headline) { flex: none; }
 .queue-clock-item.is-dot { inline-size: .75rem; block-size: .75rem; border-radius: 50%; background: var(--info); }

@@ -349,3 +349,4 @@ skill defines the format.
 - [349 - Context Packs and Hand-backs](349-context-packs-and-hand-backs.md)
 - [350 - One Routing Table in Controls](350-one-routing-table-in-controls.md)
 - [351 - Review Runs in Plain Sight](351-review-runs-in-plain-sight.md)
+- [361 - Running Jobs on the Queue Clock](361-running-jobs-on-the-queue-clock.md)
