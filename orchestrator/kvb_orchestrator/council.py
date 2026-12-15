@@ -9,6 +9,8 @@ from .records import epoch, read_json, shown
 NEWS = "news.jsonl"
 HUMAN = "Operator"
 UNASSIGNED = "Unassigned"
+PSEUDO = "name:"
+SESSION_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 SESSION = " session"
 NOTE = re.compile(r"(\S.*?)\s+\([^()]*\)")
 PARENT = re.compile(r"\bfor\s+(\S.*)$")

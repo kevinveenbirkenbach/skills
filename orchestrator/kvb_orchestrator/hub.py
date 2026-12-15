@@ -62,7 +62,7 @@ from .matching import Matching
 from .mcp import Mcp
 from .messaging import Messaging
 from .modelmap import ModelMap
-from .names import Names
+from .names import PIN_SCAN, Names
 from .needsyou import NeedsYou, PromptAnswers
 from .offices import Offices
 from .optionscores import OptionScoring
@@ -284,6 +284,31 @@ def stations(hub: Hub, stop: threading.Event) -> threading.Thread:
                 return
 
     thread = threading.Thread(target=run, name="station redirects", daemon=True)
+    thread.start()
+    return thread
+
+
+def pinning(hub: Hub, stop: threading.Event) -> threading.Thread:
+    """Args:
+        hub: the hub whose name-only store entries get their session id.
+        stop: ends the thread once set.
+
+    Returns:
+        The started daemon thread that runs pin_names() at the start and
+        every PIN_SCAN seconds (379); a failed pass is printed and the next
+        one runs as usual.
+    """
+
+    def run() -> None:
+        while True:
+            try:
+                hub.pin_names(time.time())
+            except Exception as error:  # noqa: BLE001
+                print(f"name pins: {type(error).__name__}: {error}", file=sys.stderr, flush=True)
+            if stop.wait(PIN_SCAN):
+                return
+
+    thread = threading.Thread(target=run, name="name pins", daemon=True)
     thread.start()
     return thread
 

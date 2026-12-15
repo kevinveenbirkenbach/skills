@@ -66,6 +66,7 @@ SESSION = " session"
 NOTE = re.compile(r"(\S.*?)\s+\([^()]*\)")
 PARENT = re.compile(r"\bfor\s+(\S.*)$")
 SESSION_OF = re.compile(r"session\s+[0-9a-f]{6,}(?:\s*\((.+)\))?", re.IGNORECASE)
+SESSION_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 
 
 def fail(message: str) -> None:
@@ -237,6 +238,7 @@ def track(task: str, holder: str, status: str, *, description: str | None = None
         if status in ENDED or entry.get("status") in (None, "queued", *ENDED):
             apply_status(entry, status)
         if status not in ENDED:
+            unpin(entry, holder)
             accountable = any("A" in v for p, v in roles.items() if p != holder)
             roles[holder] = letters_of(roles.get(holder, ""), "R" if accountable else "RA")
 
@@ -341,15 +343,27 @@ def check_after(tasks: dict[str, dict], task: str, after: list[str]) -> None:
             fail(f"{task}: --after {other} is no task of the register")
 
 
-def agent_order() -> list[str]:
+def order_file() -> dict:
     try:
         data = json.loads(nofollow.read_text(ROOT, AGENT_ORDER))
     except (OSError, ValueError, RecursionError):
-        return []
-    names = data.get("agents") if isinstance(data, dict) else None
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def agent_order() -> list[str]:
+    names = order_file().get("agents")
     if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
         return []
     return names
+
+
+def order_sessions() -> dict[str, str]:
+    """Returns:
+        The session id agent-order.json keeps beside each name (379).
+    """
+    sessions = order_file().get("sessions")
+    return {name: sid for name, sid in sessions.items() if isinstance(name, str) and isinstance(sid, str) and SESSION_ID.fullmatch(sid)} if isinstance(sessions, dict) else {}
 
 
 def subagent(name: str) -> bool:
@@ -472,27 +486,107 @@ def kept_order(names: list[str], stored: list[str]) -> list[str]:
     return order
 
 
-def store_order(text: str) -> int:
+def store_order(text: str, pins_text: str | None = None) -> int:
+    """Args:
+        text: the agents in their new order, comma separated.
+        pins_text: the hub's JSON object of the given names to the session
+            each now stands for (379); a pinned name counts as known, and
+            its pin replaces the one stored, so a stored name another
+            session took gives its place to that session.
+    """
     names = [name.strip() for name in text.split(",") if name.strip()]
+    given_pins = parsed_pins(pins_text, "agents order --pins") if pins_text is not None else {}
     stored = agent_order()
     known = agents_ranked(merged(include_done=False))
-    unknown = [name for name in names if name not in known and name not in stored]
+    unknown = [name for name in names if name not in known and name not in stored and name not in given_pins]
     if not names or unknown or len(set(names)) != len(names):
         fail(f"agents order needs distinct agents from `agents`; unknown: {', '.join(unknown) or '-'}")
     try:
         ROOT.mkdir(parents=True, exist_ok=True)
         with nofollow.locked(ROOT, LOCK, FILE_MODE, None):
-            kept = kept_order(names, agent_order())
-            nofollow.replace(ROOT, AGENT_ORDER, json.dumps({"agents": kept, "set": stamp()}, indent=1), FILE_MODE)
+            sessions = {**order_sessions(), **{name: sid for name, sid in given_pins.items() if name in names}}
+            given = {sessions[name] for name in names if name in sessions}
+            kept = kept_order(names, [name for name in agent_order() if name in names or sessions.get(name) not in given])
+            pins = {name: sessions[name] for name in kept if name in sessions}
+            nofollow.replace(ROOT, AGENT_ORDER, json.dumps({"agents": kept, "set": stamp(), **({"sessions": pins} if pins else {})}, indent=1), FILE_MODE)
     except OSError as error:
         fail(f"agents order cannot write {AGENT_ORDER}: {error.strerror or error}")
     print(f"agent order: {', '.join(names)}; the others follow by register rank; task --prio pins unchanged")
     return 0
 
 
+def pinnable(name: str) -> bool:
+    return bool(name) and name not in (OPERATOR, UNASSIGNED, "-") and not subagent(name)
+
+
+def parsed_pins(text: str, usage: str) -> dict[str, str]:
+    """Returns:
+        text as a JSON object of agent names to session ids; fails on any
+        other value, the operator, UNASSIGNED, "-" and subagents included.
+    """
+    try:
+        pins = json.loads(text)
+    except (ValueError, RecursionError):
+        pins = None
+    if not isinstance(pins, dict) or not all(isinstance(name, str) and pinnable(name) and isinstance(sid, str) and SESSION_ID.fullmatch(sid) for name, sid in pins.items()):
+        fail(f"{usage} needs a JSON object of agent names to session ids")
+    return pins
+
+
+def unpin(entry: dict, name: str) -> None:
+    """Drops the session id kept beside name in a row (379): an assignment
+    that sets name means its holder now, whom the hub pins anew.
+    """
+    sessions = entry.get("sessions")
+    if isinstance(sessions, dict):
+        sessions.pop(name, None)
+        if not sessions:
+            entry.pop("sessions")
+
+
+def store_pins(text: str) -> int:
+    """Args:
+        text: a JSON object of names to the session ids the hub resolved
+            them to (379).
+
+    Writes each session id beside its name once: into the sessions of
+    agent-order.json and of every open register row whose worker or party
+    is that name; an ended row keeps the name of its holder then, a name
+    that has one keeps it, and no row's change time moves.
+    """
+    pins = parsed_pins(text, "agents pin")
+    pinned = 0
+    try:
+        ROOT.mkdir(parents=True, exist_ok=True)
+        with nofollow.locked(ROOT, LOCK, FILE_MODE, None):
+            tasks = load()
+            for row in tasks.values():
+                if row.get("status") in ENDED:
+                    continue
+                own = row.get("sessions") if isinstance(row.get("sessions"), dict) else {}
+                names = [row.get("worker"), *(row.get("roles") if isinstance(row.get("roles"), dict) else {})]
+                fresh = {name: pins[name] for name in names if isinstance(name, str) and name in pins and name not in own}
+                if fresh:
+                    row["sessions"] = {**own, **fresh}
+                    pinned += len(fresh)
+            if pinned:
+                nofollow.replace(ROOT, DB, json.dumps(tasks, indent=1, sort_keys=True), FILE_MODE)
+            data, sessions = order_file(), order_sessions()
+            fresh = {name: pins[name] for name in agent_order() if name in pins and name not in sessions}
+            if fresh:
+                nofollow.replace(ROOT, AGENT_ORDER, json.dumps({**data, "sessions": {**sessions, **fresh}}, indent=1), FILE_MODE)
+                pinned += len(fresh)
+    except OSError as error:
+        fail(f"agents pin cannot write: {error.strerror or error}")
+    print(f"pinned {pinned}")
+    return 0
+
+
 def cmd_agents(args: argparse.Namespace) -> int:
     if args.action == "order":
-        return store_order(args.agents)
+        return store_order(args.agents, args.pins)
+    if args.action == "pin":
+        return store_pins(args.pins)
     for rank, (agent, tasks) in enumerate(agents_ranked(merged(include_done=False)).items(), 1):
         print(f"{rank}\t{agent}\t{len(tasks)}\t{', '.join(tasks) or '-'}")
     return 0
@@ -549,6 +643,8 @@ def cmd_set(args: argparse.Namespace) -> int:
             value = getattr(args, field)
             if value is not None:
                 entry[field] = value
+        if args.worker is not None:
+            unpin(entry, args.worker)
         if args.unpin:
             entry.pop("prio", None)
         if args.status:
@@ -585,7 +681,9 @@ def cmd_role(args: argparse.Namespace) -> int:
     if letters != "-" and not LETTERS.match(letters):
         fail("letters must be distinct ones of R, A, S, C, I, or - to clear")
     with database(args.task) as tasks:
-        roles = tasks.setdefault(args.task, fresh_row()).setdefault("roles", {})
+        entry = tasks.setdefault(args.task, fresh_row())
+        roles = entry.setdefault("roles", {})
+        unpin(entry, args.party)
         if letters == "-":
             roles.pop(args.party, None)
         else:
@@ -942,8 +1040,11 @@ def main() -> int:
     sub.add_parser("tools").set_defaults(func=cmd_tools)
     p = sub.add_parser("agents")
     p.set_defaults(func=cmd_agents)
-    order = p.add_subparsers(dest="action").add_parser("order")
-    order.add_argument("agents")
+    actions = p.add_subparsers(dest="action")
+    ordering = actions.add_parser("order")
+    ordering.add_argument("agents")
+    ordering.add_argument("--pins")
+    actions.add_parser("pin").add_argument("pins")
     p = sub.add_parser("order")
     p.add_argument("agents")
     p.set_defaults(func=cmd_order)

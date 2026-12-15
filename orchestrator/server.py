@@ -80,7 +80,7 @@ from kvb_orchestrator.engines import Engines
 from kvb_orchestrator.errors import ToolError
 from kvb_orchestrator.exchange import HubServer
 from kvb_orchestrator.handler import Handler
-from kvb_orchestrator.hub import Places, open_hub, releases, sighting, stations
+from kvb_orchestrator.hub import Places, open_hub, pinning, releases, sighting, stations
 from kvb_orchestrator.keys import key_from
 from kvb_orchestrator.language import Model
 from kvb_orchestrator.livestate import LIVE_TTL
@@ -132,6 +132,7 @@ def main() -> int:
     sighting(hub, threading.Event())
     stations(hub, threading.Event())
     releases(hub, threading.Event())
+    pinning(hub, threading.Event())
     principaldoor.opened(args.bind, args.principal_port, hub)
     print(f"{NAME}: listening on {args.bind}:{args.listen_port}, public port {args.public_port}, principal door {args.bind}:{args.principal_port}", flush=True)
     server.serve_forever()

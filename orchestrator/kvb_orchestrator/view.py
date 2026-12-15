@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import sys
 import time
 
 from .agentlife import Signs, lived, newest
@@ -41,12 +42,13 @@ from .queue_order import grant_order, live_ids
 from .receipts import inline, read_of
 from .records import epoch, iso_epoch, read_jsonl, write_atomic
 from .register import (
-    AGENT_ORDER,
     REGISTER,
-    agent_order,
+    current_order,
+    current_stored,
+    migration,
     operator_rows,
     read_register,
-    stored_order,
+    renamed,
 )
 from .reviewing import WITHDRAWN_SHOWN, review_row, withdrawn_rows
 from .rules import renewal
@@ -60,6 +62,7 @@ from .settings import (
     valid_settings,
 )
 from .signed import limits, signing, verifier
+from .skill_scripts import RASCI
 from .tasks import queue_chain, queue_line, task_edges, task_rows
 from .wakegap import unreachable
 
@@ -152,13 +155,32 @@ class View:
         moments += [iso_epoch(record["created"]) for ledger in (self.reviews, self.asks, self.decisions, self.messages) for record in ledger.listed()]
         return min([now, *(moment for moment in moments if moment is not None)])
 
+    def pin_names(self, now: float) -> None:
+        """Writes the session id beside every name-only worker, party and
+        stored agent that resolves (migration(), `rasci.py agents pin`), and
+        prints the names that resolve to no session whenever they change;
+        those stay unchanged. hub.pinning() runs it, never the state build,
+        so a read of the state writes no store.
+        """
+        claims = read_claims(self.council)
+        directory = self.directory(claims, read_jsonl(self.council / NEWS), now)
+        pins, unresolved = migration(read_register(self.council / REGISTER), self.council, directory, now)
+        if pins:
+            run = self.scripts.run(RASCI, ["agents", "pin", json.dumps(pins, sort_keys=True)])
+            if run["code"] != 0:
+                print(f"agents pin failed: {run['stderr']}", file=sys.stderr, flush=True)
+        if unresolved != self.names.unresolved:
+            self.names.unresolved = unresolved
+            print(f"names without a session, left unchanged: {', '.join(unresolved) or '-'}", file=sys.stderr, flush=True)
+
     def state(self, begin: float, end: float, now: float, steps: int) -> dict:
-        tasks = read_register(self.council / REGISTER)
+        register = read_register(self.council / REGISTER)
         news = read_jsonl(self.council / NEWS)
         history = self.history.rows()
         claims = read_claims(self.council)
         names = sessions(claims)
         directory = self.directory(claims, news, now)
+        tasks = renamed(register, directory, now)
         radio = []
         inlined = self.inlined(news, (begin, end), now)
         for row in message_rows(news, begin, end):
@@ -171,7 +193,7 @@ class View:
             read = read_of(inlined, row["ts"])
             radio.append({**row, "source": source, "targets": targets, "now": directory.now(source), **spoken, **read})
         grant_rows = [{**grant, "target": directory.key(grant["to"], grant["ts"])} for grant in grants(history, (begin, end), claims, tasks)]
-        self.watch.see(tasks, now)
+        self.watch.see(register, now)
         jobs = [{**{key: value for key, value in job.items() if key != "proof"}, "output": shown_output(job["output"])} for job in self.jobs.listed()[-JOBS_SHOWN:]]
         drawn = graph(radio, grant_rows, tasks, claims, (begin, end), directory)
         first = self.first(news, history, claims, now)
@@ -182,8 +204,8 @@ class View:
         decide, cli = self.match_open(inbox)
         queue = queue_entries(self.council, self.history.rows)
         queue_jobs = self.queue_order.get(live_ids(queue), now)
-        order = stored_order(self.council / AGENT_ORDER)
-        ordered = agent_order(tasks, claims, order)
+        order = current_stored(self.council, directory, now)
+        ordered = current_order(tasks, claims, self.council, directory, now)
         rows = task_rows(tasks, queue, self.tree.get())
         chain = grant_order(queue_chain(queue, tasks, order), queue_jobs)
         stored = self.messages.listed()

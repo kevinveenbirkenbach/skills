@@ -149,7 +149,7 @@
     const life = agentLife();
     const counted = TaskQuery.agentCounts(rows, [...agentNames(), ...waiting], context.subagents);
     const folded = AgentLife.fold(life, counted.filter((entry) => life.parents.has(life.keys.get(entry.name))).map((entry) => [entry.name, entry.count]));
-    const agents = AgentOrder.sort(counted, (entry) => agentRank(entry.name)).filter((entry) => agentShown(entry.name)).map((entry) => ({value: entry.name, label: people()[entry.name] ? nameOf(entry.name) : entry.name, count: entry.count + (folded.get(life.keys.get(entry.name)) || 0), face: true}));
+    const agents = AgentOrder.sort(counted, (entry) => agentRank(entry.name)).filter((entry) => agentShown(entry.name)).map((entry) => ({value: entry.name, label: people()[entry.name] ? nameOf(entry.name) : entry.name, count: entry.count + (folded.get(life.keys.get(entry.name)) || 0), face: Boolean(people()[agentKey(entry.name)])}));
     const cat = filterCat("agent", "Agents", "bi-people", [{value: "me", label: "Only mine", count: mine, face: false}, ...agents], true);
     return {...cat, draw: () => [lifeRow(), ...cat.draw()]};
   }

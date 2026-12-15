@@ -115,7 +115,7 @@ const sandbox = {
   taskView: {q: "", filter: "all", dom: null}, githubView: {data: null, at: 0}, opView: {at: 0},
   GitHubInbox: {SOURCES: [["agents", "Agents"], ["prs", "GitHub PRs"]], rowsOf: () => []},
   sourceEntries: () => [], opFilterCats: () => [], statusBoxes: () => [h("label", {class: "check task-filter"}, "Open")], waitingCount: () => 0, waitsPlan: () => ({items: [], ids: [], parent: {}}),
-  people: () => ({}), nameOf: String, agentRank: () => -1, agentNames: () => ["Store", "Main 2.0"], agentFace: (name) => h("img", {alt: name}),
+  people: () => ({}), nameOf: String, agentKey: String, agentRank: () => -1, agentNames: () => ["Store", "Main 2.0"], agentFace: (name) => h("img", {alt: name}),
   AgentLife: {fold: () => new Map()}, agentLife: () => ({hidden: new Map(), parents: new Map(), keys: new Map()}), agentShown: () => true, lifeRow: () => h("div", {class: "agent-life"}), lifeView: {choice: {}, all: false, loud: false}, lifeSig: () => "[]",
   lifeChoice: () => ({follow: true, span: null, subagents: input.subagents === true}),
   life: {active: 0}, lifeActive: () => sandbox.life.active, stored: () => null, keep: () => true,
