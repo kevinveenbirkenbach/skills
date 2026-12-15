@@ -56,7 +56,25 @@
   const MOVE = 2000;
   const RELAYOUT = 60000;
   const SESSION_ID = /^[A-Za-z0-9_-]{1,128}$/;
-  const STORE = {views: "kvb-orchestrator.views", status: "kvb-orchestrator.status", comments: "kvb-orchestrator.match-comments", peeks: "kvb-orchestrator.match-peeks", homePeeks: "kvb-orchestrator.match-home-peeks",wide: "kvb-orchestrator.match-wide", dropped: "kvb-orchestrator.match-dropped", handed: "kvb-orchestrator.match-handed", hiddenCards: "kvb-orchestrator.match-hidden-cards", sent: "kvb-orchestrator.radio-sent", answers: "kvb-orchestrator.answers", forgotten: "kvb-orchestrator.answers-forgotten", githubRead: "kvb-orchestrator.github-read", signedHunks: "kvb-orchestrator.signed-hunks", motion: "kvb-orchestrator.motion", motionHint: "kvb-orchestrator.motion-hint"};
+  const STORE = {
+    views: "kvb-orchestrator.views",
+    status: "kvb-orchestrator.status",
+    comments: "kvb-orchestrator.match-comments",
+    peeks: "kvb-orchestrator.match-peeks",
+    homePeeks: "kvb-orchestrator.match-home-peeks",
+    wide: "kvb-orchestrator.match-wide",
+    full: "kvb-orchestrator.match-full",
+    dropped: "kvb-orchestrator.match-dropped",
+    handed: "kvb-orchestrator.match-handed",
+    hiddenCards: "kvb-orchestrator.match-hidden-cards",
+    sent: "kvb-orchestrator.radio-sent",
+    answers: "kvb-orchestrator.answers",
+    forgotten: "kvb-orchestrator.answers-forgotten",
+    githubRead: "kvb-orchestrator.github-read",
+    signedHunks: "kvb-orchestrator.signed-hunks",
+    motion: "kvb-orchestrator.motion",
+    motionHint: "kvb-orchestrator.motion-hint",
+  };
   const PRESENCE = {
     working: ["Working", "bi-gear-fill", "info"],
     alive: ["Alive", "bi-heart-pulse-fill", "ok"],

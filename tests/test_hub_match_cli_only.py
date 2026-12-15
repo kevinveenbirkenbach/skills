@@ -16,7 +16,7 @@ MATCH_NAMES = (
     "MATCH_SHOWS", "SHOW_GROUPS", "SHOW_STATES", "showState", "SHARED_CARD_KEYS", "sharedShown", "shownCard", "waitsHidden", "matchWidget", "matchHidden", "cardKey", "decisionOf",
     "showSplit", "showCounts", "matchFunnelItems", "unreleasable",
 )
-SCREEN_NAMES = ("tasksBadgeWords", "drawStatus")
+SCREEN_NAMES = ("tasksBadgeWords", "queueRunCount", "drawTasksPill", "drawStatus")
 REGISTERED = re.compile(r"^  Funnel\.section\(MATCH_PAGE, .*\);$", re.MULTILINE)
 WHY = "Blocked in CLI: the hub runner cancelled it, as its reason says CLI ONLY; copy its command and run it with operator.py run in your terminal."
 PROBE = r"""
@@ -60,7 +60,7 @@ sandbox.copyButton = (text) => {
 };
 sandbox.h = (tag, attrs, ...children) => ({tag, attrs: {...attrs}, children: children.flat().filter((child) => child !== null && child !== undefined)});
 const badgeOf = (tagName) => ({tagName, attrs: {}, textContent: "", hidden: true, className: "", setAttribute(name, value) { this.attrs[name] = value; }});
-sandbox.navButtons = new Map([["tasks", {badge: badgeOf("A")}], ["agents", {badge: badgeOf("SPAN")}], ["artifacts", {badge: badgeOf("SPAN")}]]);
+sandbox.navButtons = new Map([["tasks", {badge: badgeOf("A"), running: badgeOf("A")}], ["agents", {badge: badgeOf("SPAN")}], ["artifacts", {badge: badgeOf("SPAN")}]]);
 vm.runInNewContext(process.argv[1], sandbox);
 vm.runInNewContext(`
   const card = (id, kind, extra) => ({id: kind + ":" + id, ref: id, kind, title: id, hash: "h-" + id, blocked: "", stale: false, agent: "Skills", ...extra});

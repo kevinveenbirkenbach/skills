@@ -8,7 +8,7 @@ PROBE = """(async () => {@HELPERS@
   await until(() => !(text(document.querySelector("#main .space-note")) || "").startsWith("Loading") && !all("#main .empty h2").some((title) => text(title).endsWith("…")), 8000);
   const badge = (button) => {
     const next = button.nextElementSibling;
-    const found = button.querySelector(".badge") || (next && next.matches("a.badge") ? next : null);
+    const found = button.querySelector(".badge") || (next && next.matches(".badge-pill") ? next.querySelector(":scope > a.badge:not(.badge-running)") : null);
     return found && !found.hidden ? text(found) : null;
   };
   const icons = all("svg.bi").filter((svg) => !svg.closest(".sprite"));

@@ -3,9 +3,10 @@
   function tabButton(id, label) {
     const own = id === "tasks";
     const badge = Object.hasOwn(state.badges, id) || id === Leaks.TAB ? h(own ? "a" : "span", {class: "badge", hidden: true, href: own ? Nav.hashOf("match", null) : null}) : null;
+    const running = own ? h("a", {class: "badge badge-running", hidden: true, href: Nav.hashOf("tasks", "queue")}) : null;
     const button = h("button", {type: "button", id: `tab-${id}`, class: "icon-only tab-button", "aria-controls": "main", ...named(label, Shortcuts.hint(Shortcuts.goOf(id), label)), on: {click: () => go(id, null)}}, icon(Nav.ICONS[id]), own ? null : badge);
-    navButtons.set(id, {button, badge});
-    return own ? [button, badge] : button;
+    navButtons.set(id, {button, badge, running});
+    return own ? [button, h("span", {class: "badge-pill"}, badge, running)] : button;
   }
 
   document.getElementById("tabs").append(...Nav.TABS.map(([id, label]) => tabGroup(id, label, tabButton(id, label))));
@@ -196,17 +197,44 @@
    */
   const tasksBadgeWords = (count, cli) => [`${count - cli} to decide`, cli ? `${cli} CLI only` : ""].filter(Boolean).join(" · ");
 
+  /**
+   * @param {Object[]|undefined} jobs the queue's jobs, state.queue_jobs.
+   * @returns {Object} {running, words} for the running half of the Tasks pill (357): running the jobs in the running
+   * state; words them and the waiting ones, as "5 queue jobs running, 19 waiting", "" while none runs.
+   */
+  const queueRunCount = (jobs) => {
+    const of = (status) => (jobs || []).filter((job) => job.status === status).length;
+    const running = of("active");
+    return {running, words: running ? `${running} queue ${running === 1 ? "job" : "jobs"} running, ${of("waiting")} waiting` : ""};
+  };
+
+  /**
+   * @param {Element} badge the card half of the Tasks pill, which opens Match; a half whose count is 0 hides (357).
+   * @param {Element} running its running half, which opens Tasks › Queue.
+   * @param {number} count the Match cards waiting on the operator.
+   * @param {number} cli how many of them are CLI only.
+   */
+  function drawTasksPill(badge, running, count, cli) {
+    const queue = queueRunCount(state.queue_jobs);
+    const words = [count ? tasksBadgeWords(count, cli) : "", queue.words].filter(Boolean).join(" · ") || tasksBadgeWords(count, cli);
+    badge.setAttribute("aria-label", `${count} open operator ${count === 1 ? "task" : "tasks"}: open Match`);
+    badge.setAttribute("data-tip", `${words}: open Match`);
+    running.textContent = `▶${queue.running}`;
+    running.hidden = queue.running === 0;
+    running.setAttribute("aria-label", `${queue.words}: open Tasks › Queue`);
+    running.setAttribute("data-tip", `${words}: open Tasks › Queue`);
+  }
+
   function drawStatus() {
     drawAgentMode();
     for (const [id, count] of Object.entries(state.badges)) {
-      const {badge} = navButtons.get(id);
+      const {badge, running} = navButtons.get(id);
       const cli = id === "tasks" ? Math.min(count, Number(state.tasks_cli) || 0) : 0;
       badge.textContent = String(count);
       badge.hidden = count === 0;
       badge.className = `badge${id === "tasks" && count > cli ? " urgent" : ""}`;
-      if (badge.tagName === "A") {
-        badge.setAttribute("aria-label", `${count} open operator ${count === 1 ? "task" : "tasks"}: open Match`);
-        badge.setAttribute("data-tip", `${tasksBadgeWords(count, cli)}: open Match`);
+      if (running) {
+        drawTasksPill(badge, running, count, cli);
       }
     }
     const banner = document.getElementById("mayday");

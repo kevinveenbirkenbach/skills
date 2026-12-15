@@ -350,6 +350,8 @@ skill defines the format.
 - [350 - One Routing Table in Controls](350-one-routing-table-in-controls.md)
 - [351 - Review Runs in Plain Sight](351-review-runs-in-plain-sight.md)
 - [353 - Agent Dialog Cover Band](353-agent-dialog-cover-band.md)
+- [354 - Match Full-Size Mode](354-match-full-size-mode.md)
+- [357 - Running Jobs in the Tasks Badge](357-running-jobs-in-the-tasks-badge.md)
 - [358 - Rank Plate on the Ring Band](358-rank-plate-on-the-ring-band.md)
 - [359 - Interactive Rings in the Agent Dialog](359-interactive-rings-in-the-agent-dialog.md)
 - [360 - Agent Priority Order on Home](360-agent-priority-order-on-home.md)

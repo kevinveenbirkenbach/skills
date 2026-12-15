@@ -22,6 +22,7 @@ const sandbox = {
   named: (label, hint) => ({title: hint || label, "aria-label": label}),
   pill: (text, tone) => ({tag: "span", attrs: {class: "pill", "data-tone": tone}, children: [text]}),
   widenToggle: () => null,
+  fullToggle: () => null,
   agentLink: () => null, AvatarBadge: {CHIP: 25},
   matchAgent: () => null,
   ageWords: () => "now",
