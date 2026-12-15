@@ -98,6 +98,8 @@ AVATARS = """(async () => {@HELPERS@@DRAWN@
     await until(() => counted().length && drawn(), 4000);
     await sleep(400);
   }
+  const unplaced = () => counted().filter((face) => face.getBoundingClientRect().width > small + 0.5 && !(slotOf(face) && overlaps(face, slotOf(face)))).length;
+  await until(() => !unplaced(), 4000);
   const faces = counted();
   const found = faces.map((face) => {
     const box = face.closest(".agent-avatar");
