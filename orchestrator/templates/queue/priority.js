@@ -100,6 +100,26 @@
 
   /**
    * @param {string} name an agent's name.
+   * @param {string} mode the profile or normal the agent dialog's menu picked (353).
+   * @returns {Promise<boolean>} whether the passkey signed it at once, a pending avatar cycle dropped; the avatar then
+   * shows mode until queue.py lists it or the last reload passed, as after a cycle.
+   */
+  async function pickAgentPriority(name, mode) {
+    const held = priorityCycle[name];
+    const from = held && !held.until ? held.signed : agentPriority(name);
+    window.clearTimeout(held ? held.timer : 0);
+    delete priorityCycle[name];
+    const argv = mode === from ? null : QueueTab.agentArgv([{agent: name, mode: from}], name, mode, priorityModes());
+    const done = argv !== null && (await signPriority(argv, `Priority ${name}: ${priorityLabel(mode)}`));
+    if (done) {
+      priorityCycle[name] = {mode, signed: mode, timer: 0, until: Date.now() + PRIORITY_RELOADS[PRIORITY_RELOADS.length - 1]};
+    }
+    drawAgentOrder();
+    return done;
+  }
+
+  /**
+   * @param {string} name an agent's name.
    * @returns {HTMLElement} the agent's avatar component (ringedFace()) in the agent order (305, decision 4), ringed with
    * principalRings(), its rank badge in its own column beside the face (312, decision 4); a click moves it one step
    * through the cycle (setAgentPriority()), the tooltip names the agent, the rings, the sandbox probe result its agent

@@ -25,12 +25,12 @@
 .avatar-rings[data-isolation="sandbox"] { --ring-isolation: #e8871e; }
 .avatar-rings[data-isolation="vm"] { --ring-isolation: #e6c229; }
 .avatar-rings[data-isolation="external"] { --ring-isolation: var(--ok); }
-.avatar-rings[data-belt="white"] { --ring-belt: #f4f4f4; }
-.avatar-rings[data-belt="yellow"] { --ring-belt: #f2c230; }
-.avatar-rings[data-belt="orange"] { --ring-belt: #e8871e; }
-.avatar-rings[data-belt="purple"] { --ring-belt: #8e44ad; }
-.avatar-rings[data-belt="blue"] { --ring-belt: #2f6fd6; }
-.avatar-rings[data-belt="green"] { --ring-belt: #2e9e4f; }
-.avatar-rings[data-belt="brown"] { --ring-belt: #8b5a2b; }
-.avatar-rings[data-belt="red"] { --ring-belt: #d23b3b; }
-.avatar-rings[data-belt="black"] { --ring-belt: #111; }
+.avatar-rings[data-belt="white"], .agent-band[data-belt="white"] { --ring-belt: #f4f4f4; }
+.avatar-rings[data-belt="yellow"], .agent-band[data-belt="yellow"] { --ring-belt: #f2c230; }
+.avatar-rings[data-belt="orange"], .agent-band[data-belt="orange"] { --ring-belt: #e8871e; }
+.avatar-rings[data-belt="purple"], .agent-band[data-belt="purple"] { --ring-belt: #8e44ad; }
+.avatar-rings[data-belt="blue"], .agent-band[data-belt="blue"] { --ring-belt: #2f6fd6; }
+.avatar-rings[data-belt="green"], .agent-band[data-belt="green"] { --ring-belt: #2e9e4f; }
+.avatar-rings[data-belt="brown"], .agent-band[data-belt="brown"] { --ring-belt: #8b5a2b; }
+.avatar-rings[data-belt="red"], .agent-band[data-belt="red"] { --ring-belt: #d23b3b; }
+.avatar-rings[data-belt="black"], .agent-band[data-belt="black"] { --ring-belt: #111; }

@@ -1,6 +1,44 @@
   const AGENT_TAB_KEY = "kvb-orchestrator.agent-tab";
   const AGENT_FOLLOW_PX = 24;
   const NIGHT_CURRENT = {day: "Resume", drain: "Drain", suspend: "Suspend"};
+  const COVER_FACE = 96;
+  const RANK_STEPS = [[-1, "bi-caret-up-fill", "Up"], [1, "bi-caret-down-fill", "Down"]];
+
+  /**
+   * @param {string[]} order the signed agent order (305), state.agent_order.
+   * @param {string} name an agent's name.
+   * @returns {string} its rank in the agent dialog's priority row (353), as "#3 of 14"; "Not ranked" while the order
+   * lacks it.
+   */
+  const rankText = (order, name) => (order.includes(name) ? `#${order.indexOf(name) + 1} of ${order.length}` : "Not ranked");
+
+  /**
+   * @param {string[]} order the signed agent order.
+   * @param {string} name an agent's name.
+   * @param {number} step -1 one rank up, 1 one rank down.
+   * @returns {string[]|null} order with name swapped with its neighbour that way; null past either end and while the
+   * order lacks it.
+   */
+  const rankMoved = (order, name, step) => {
+    const [at, to] = [order.indexOf(name), order.indexOf(name) + step];
+    if (at < 0 || to < 0 || to >= order.length) {
+      return null;
+    }
+    const next = [...order];
+    [next[at], next[to]] = [next[to], next[at]];
+    return next;
+  };
+
+  /**
+   * @param {string[]} offices the agent's offices.
+   * @param {number} room how many of them fit the dialog's office line as chips.
+   * @returns {Object} {shown, more, tip}: the offices drawn as chips, the "+N" chip's text, "" while all fit, and its
+   * tooltip, the rest (353).
+   */
+  const officeSplit = (offices, room) => {
+    const rest = offices.slice(room);
+    return {shown: offices.slice(0, room), more: rest.length ? `+${rest.length}` : "", tip: rest.join(", ")};
+  };
 
   function history(key) {
     const known = (people()[key] || {names: [nameOf(key)]}).names;
@@ -24,7 +62,10 @@
     for (const button of agentDom.nightRow.querySelectorAll(".agent-menu button")) {
       button.setAttribute("aria-current", String(button.textContent.trim() === current));
     }
-    agentDom.offices.textContent = claims.length ? `Offices: ${claims.map((claim) => claim.office).join(", ")}` : "No office";
+    const name = nameOf(ui.agent);
+    drawAgentCover(name);
+    drawAgentRank(name);
+    fitOffices(agentDom.offices, claims.map((claim) => claim.office));
     agentDom.info.replaceChildren(
       h("h3", {}, "Tasks", counter(tasks.length)),
       tasks.length ? h("ul", {class: "mini"}, tasks.map((task) => h("li", {},
@@ -47,6 +88,89 @@
         h("div", {class: "row"}, h("code", {}, claim.office), claim.beat === null ? null : h("span", {class: "muted"}, "Pulse ", when(claim.beat))),
         h("span", {}, dash(claim.work)),
         h("span", {class: "muted"}, `${dash(claim.runtime)} · since ${dash(claim.since)}`)))) : h("p", {class: "muted"}, "No claims."));
+  }
+
+  /**
+   * @param {HTMLElement} row the dialog's office line, one line wide.
+   * @param {string[]} offices the agent's offices.
+   * Draws them as chips (353), as many as fit the line; the rest give way to a "+N" chip whose tooltip lists them.
+   */
+  function fitOffices(row, offices) {
+    row.setAttribute("aria-label", offices.length ? `Offices: ${offices.join(", ")}` : "No office");
+    if (!offices.length) {
+      row.replaceChildren(h("span", {class: "muted"}, "No office"));
+      return;
+    }
+    for (let room = offices.length; room >= 0; room -= 1) {
+      const split = officeSplit(offices, room);
+      row.replaceChildren(...split.shown.map((office) => h("span", {class: "chip agent-office"}, office)),
+        ...(split.more ? [h("span", {class: "chip agent-office-more", role: "img", ...named(`${split.more} offices: ${split.tip}`, split.tip)}, split.more)] : []));
+      if (room === 0 || row.scrollWidth <= row.clientWidth) {
+        return;
+      }
+    }
+  }
+
+  /**
+   * @param {string} name an agent's name.
+   * @returns {Object} {row, rank, steps, profile}: the dialog's priority row (353): its rank in the agent order, ▲ and ▼,
+   * which move it one rank and sign the order with the passkey as the Agent priority page does (305), and its priority
+   * profile as a menu whose pick signs ring 1 of its avatar; drawAgent() fills each.
+   */
+  function agentRankRow(name) {
+    const rank = h("span", {class: "agent-rank", "data-agent-rank": ""});
+    const steps = RANK_STEPS.map(([step, glyph, word]) => iconBtn(glyph, `${word} one rank`, "btn small ghost agent-rank-step", async () => {
+      const next = rankMoved(state.agent_order, name, step);
+      if (next && (await act("order", `Priority ${name}`, {agents: next}))) {
+        drawAgent();
+        drawAgentOrder();
+      }
+    }, `${word}: move ${name} one rank ${word.toLowerCase()} in the agent order, signed with the passkey`));
+    const profile = h("details", {class: "menu agent-profile", "data-agent-profile": name},
+      h("summary", {class: "btn small agent-chip", ...named("Priority profile", `Priority profile of ${name}: ring 1 of its avatar; a pick signs it with the passkey`)}, h("span", {}), caret()),
+      h("div", {class: "menu-box agent-menu", role: "group", "aria-label": "Priority profile"}));
+    return {row: h("div", {class: "agent-rank-row"}, rank, steps, profile), rank, steps, profile};
+  }
+
+  /**
+   * @param {string} name the dialog's agent.
+   * Fills its priority row: the rank, ▲ and ▼ disabled where they cannot move it, the profile and the menu of every
+   * priority profile and Normal, the current one marked; rebuilt only when either changed, so an open menu keeps focus.
+   */
+  function drawAgentRank(name) {
+    const order = state.agent_order;
+    agentDom.rank.textContent = rankText(order, name);
+    agentDom.steps.forEach((button, at) => {
+      button.disabled = !rankMoved(order, name, RANK_STEPS[at][0]);
+    });
+    const mode = agentPriority(name);
+    const modes = priorityModes();
+    const key = JSON.stringify([mode, modes]);
+    if (agentDom.profile.dataset.drawn === key) {
+      return;
+    }
+    agentDom.profile.dataset.drawn = key;
+    agentDom.profile.querySelector("summary > span").textContent = priorityLabel(mode);
+    agentDom.profile.querySelector(".menu-box").replaceChildren(...modes.map((one) => h("button", {type: "button", class: "btn small ghost", "data-mode": one, "aria-current": String(one === mode),
+      on: {click: async () => {
+        agentDom.profile.open = false;
+        await pickAgentPriority(name, one);
+        drawAgent();
+      }}}, priorityLabel(one))));
+  }
+
+  /**
+   * @param {string} name the dialog's agent.
+   * Draws its avatar on the cover band in its belt colour (353), again only when its rings or its rank changed.
+   */
+  function drawAgentCover(name) {
+    const rings = principalRings(name);
+    agentDom.band.setAttribute("data-belt", rings.belt ? rings.belt.id : "");
+    const key = JSON.stringify([rings, rankText(state.agent_order, name)]);
+    if (agentDom.faceKey !== key) {
+      agentDom.faceKey = key;
+      agentDom.faceBox.replaceChildren(ringedFace(name, true, {badge: AvatarBadge.CONTEXTS.detail, px: COVER_FACE}));
+    }
   }
 
   function followHistory() {
@@ -154,9 +278,9 @@
     const subs = h("div", {}, h("p", {class: "muted"}, "Loading subagents …"));
     const subsCount = h("span", {});
     const log = h("div", {"aria-live": "polite"});
-    const life = h("span", {class: "muted"});
+    const life = h("span", {class: "agent-born"});
     const night = h("span", {class: "agent-state"});
-    const offices = h("p", {class: "muted agent-offices"});
+    const offices = h("div", {class: "agent-offices", role: "group"});
     const flowLine = h("p", {class: "muted agent-flow", "data-agent-flow": ""}, "Loading flow time …");
     const claimed = nightAgents().some(([sid]) => sid === key);
     const nightRow = h("details", {class: "menu agent-night", "data-agent": key},
@@ -174,9 +298,14 @@
     body.addEventListener("scroll", () => {
       ui.agentPinned = body.scrollTop + body.clientHeight >= body.scrollHeight - AGENT_FOLLOW_PX;
     });
+    const band = h("div", {class: "agent-band"}, switches, iconBtn("bi-x-lg", "Close", "btn small ghost", closePopup));
+    const faceBox = h("div", {class: "agent-cover-face"});
+    const rank = agentRankRow(name);
     openPopup(name, [
-      popupHead(ringedFace(name, true, {badge: AvatarBadge.CONTEXTS.detail}), name, h("span", {class: "muted"}, former.length ? `Agent · formerly ${former.join(", ")}` : "Agent"), " ", life),
-      h("div", {class: "agent-head"}, h("div", {class: "agent-chips"}, nightRow, switches), offices, flowLine),
+      h("div", {class: "popup-head agent-cover", "--cover-face": `${COVER_FACE}px`}, band, faceBox,
+        h("div", {class: "agent-name-row"}, h("h2", {class: "panel-title"}, name), nightRow),
+        h("p", {class: "muted agent-sub"}, former.length ? `Agent · formerly ${former.join(", ")}` : "Agent", " ", life),
+        rank.row, flowLine, offices),
       body,
       form,
     ], anchor, () => {
@@ -188,7 +317,7 @@
     });
     ui.agent = key;
     ui.agentPinned = true;
-    agentDom = {info, history: log, night, offices, body, nightRow};
+    agentDom = {info, history: log, night, offices, body, nightRow, band, faceBox, faceKey: "", rank: rank.rank, steps: rank.steps, profile: rank.profile};
     paintAgentSettings(switches);
     drawAgent();
     loadSubagents(key, subs, life, subsCount);
