@@ -105,17 +105,28 @@ REFUSED = """(async () => {@HELPERS@@CARD@@SIDE@
   const escaped = Boolean(await until(() => card() && card().dataset.focus !== "true", 3000));
   await seeFiles();
   await calm();
+  const ready = Boolean(await until(() => {
+    const accept = card() && card().closest(".match-stack").querySelector(".match-actions .match-accept");
+    return accept && !accept.disabled && accept.dataset.seen === "all";
+  }, 8000));
   await until(() => aim(@X@, @Y@), 2000);
-  return {toast: toast || null, esc: [noticed, escaped], stayed, front: front(), tally: tally(), aim: aim(@X@, @Y@)};
+  window.e2eSwipe = {toasts: fresh(), pointer: []};
+  ["pointerdown", "pointerup", "pointercancel"].forEach((type) => window.addEventListener(type, (event) => {
+    const node = card();
+    window.e2eSwipe.pointer.push([event.type, front(), String(event.target.className || ""), node ? node.dataset.e2eDrawn || (node.dataset.e2eDrawn = String(window.e2eSwipe.pointer.length)) : null]);
+  }, true));
+  return {toast: toast || null, esc: [noticed, escaped], stayed, ready, front: front(), tally: tally(), aim: aim(@X@, @Y@)};
 })()"""
 ACCEPT = """(async () => {@HELPERS@@CARD@@SIDE@
   await until(() => tally() === "2", 4000);
   const counted = tally();
+  const swipe = window.e2eSwipe || {toasts: new Set(), pointer: []};
+  const why = {pointer: swipe.pointer, toasts: all("#toasts .toast").filter((node) => !swipe.toasts.has(node)).map(text), front: front(), focus: card() ? card().dataset.focus || "" : null};
   document.querySelector("#page-tools .match-open-overview").click();
   await until(() => document.querySelector("#main .match-overview"), 4000);
   await sleep(300);
   const decisions = all("#main .match-decision").map((row) => [row.dataset.card, row.dataset.verdict]).sort();
-  return {tally: counted, decisions, wide: document.documentElement.scrollWidth > innerWidth + 1};
+  return {tally: counted, decisions, wide: document.documentElement.scrollWidth > innerWidth + 1, why};
 })()"""
 
 
@@ -195,8 +206,8 @@ class TestMatchSwipe(HubCase):
                 self.assertTrue(reject["subject"] and reject["subject"].startswith("Command · "), reject)
                 self.assertEqual({key: reject[key] for key in ("field", "front", "tally", "aim")}, {"field": True, "front": ids["STALE"], "tally": "1", "aim": True}, reject)
                 self.assertTrue(refused["toast"] and refused["toast"].startswith("Accept: refused") and "The card is stale" in refused["toast"], refused)
-                self.assertEqual({key: value for key, value in refused.items() if key != "toast"}, {"esc": [True, True], "stayed": ids["STALE"], "front": ids["COMMIT"], "tally": "1", "aim": True})
-                self.assertEqual(accept, {"tally": "2", "decisions": sorted([[ids["COMMIT"], "accept"], [ids["COMMAND"], "reject"]]), "wide": False})
+                self.assertEqual({key: value for key, value in refused.items() if key != "toast"}, {"esc": [True, True], "stayed": ids["STALE"], "ready": True, "front": ids["COMMIT"], "tally": "1", "aim": True})
+                self.assertEqual({key: value for key, value in accept.items() if key != "why"}, {"tally": "2", "decisions": sorted([[ids["COMMIT"], "accept"], [ids["COMMAND"], "reject"]]), "wide": False}, accept["why"])
 
     def test_chromium_real_mouse_swipes_send_later_reject_refuse_stale_and_accept_at_three_widths(self):
         binary = os.environ.get("CHROMIUM", "chromium")

@@ -41,6 +41,9 @@ const graph = new Proxy({}, {get(_, key) {
       return graph;
     };
   }
+  if (key === "controls") {
+    return () => ({addEventListener: () => null});
+  }
   if (key.startsWith("on")) {
     return (hook) => {
       made.hooks[key] = hook;

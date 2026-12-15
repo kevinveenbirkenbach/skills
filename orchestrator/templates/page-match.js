@@ -2836,15 +2836,16 @@
     const unseen = unseenOf(card);
     const held = Boolean((card.blocked && !acceptsRunning(card)) || card.stale) || needsPick(card) || gate.disabled;
     const key = onSummary(card) ? "focus-accept" : "match-accept";
+    const runs = button.dataset.running === "true" ? `\nRuns: ${IdleDeck.RUNNER.hint}` : "";
     button.disabled = held || unseen.length > 0;
     if (unseen.length) {
       const words = `Accept: ${unseenWords(unseen)}; open each in the detail view (E) first`;
-      button.dataset.tip = Shortcuts.hint(key, revealed(held ? `${words}. ${hint}` : words));
+      button.dataset.tip = Shortcuts.hint(key, revealed(held ? `${words}. ${hint}` : words)) + runs;
       button.setAttribute("aria-label", `${gate.label}: ${unseen.length} unseen`);
       button.dataset.seen = "partial";
       return;
     }
-    button.dataset.tip = hint === PICK_AT_LEAST_ONE ? hint : Shortcuts.hint(key, revealed(seen && seen.seen < seen.total ? `${hint}; first opens the next unseen file (${seen.seen}/${seen.total} seen)` : hint));
+    button.dataset.tip = (hint === PICK_AT_LEAST_ONE ? hint : Shortcuts.hint(key, revealed(seen && seen.seen < seen.total ? `${hint}; first opens the next unseen file (${seen.seen}/${seen.total} seen)` : hint))) + runs;
     button.setAttribute("aria-label", seen && seen.seen < seen.total ? `${gate.label}: ${seen.seen}/${seen.total} seen` : gate.label);
     if (seen) {
       button.dataset.seen = seen.seen < seen.total ? "partial" : "all";
@@ -3084,10 +3085,9 @@
     matchView.front = front;
     const running = IdleDeck.runs(deckStates.has(front.id) ? deckStates.get(front.id).state.name : "", ["running", "queued", "needs_you"].includes(front.blocked_kind) ? liveJob(front) : null);
     const acceptAct = matchAct("match-accept", IdleDeck.acceptGlyphs(running), "Accept", "", true, () => acceptCard(front), "match-accept");
-    syncAccept(acceptAct, front);
     acceptAct.dataset.running = String(running);
+    syncAccept(acceptAct, front);
     if (running) {
-      acceptAct.dataset.tip = `${acceptAct.dataset.tip}\nRuns: ${IdleDeck.RUNNER.hint}`;
       acceptAct.style.setProperty("--swap-ms", `${IdleDeck.RUNNER.period}ms`);
     }
     const declining = front.kind === "decision" && Answers.pair(front) ? `Reject: ${shownPick(Answers.pair(front).no)}, with an optional comment on what to do instead (swipe left)` : "Reject with feedback (swipe left)";

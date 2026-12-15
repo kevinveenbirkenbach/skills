@@ -28,6 +28,7 @@ SHARES = """(async () => {@HELPERS@@OPEN@
   const share = (node) => ({set: set(node, "--share"), drawn: (100 * node.getBoundingClientRect().width) / node.parentElement.getBoundingClientRect().width});
   const parts = all("#main .queue-tab .queue-time-part").map(share);
   const fill = document.querySelector("#main .queue-room-fill");
+  const room = fill ? share(fill) : null;
   card("@RUNNING@").click();
   const ring = await until(() => document.querySelector("#sheet .queue-ring"), 8000);
   const rung = ring ? {value: ring.style.getPropertyValue("--ring"), image: getComputedStyle(ring).backgroundImage} : null;
@@ -41,7 +42,7 @@ SHARES = """(async () => {@HELPERS@@OPEN@
   document.body.append(planted);
   await until(() => window.e2eRefused.length > refused.length, 4000);
   planted.remove();
-  return {parts, room: fill ? share(fill) : null, ring: rung, marks, refused, planted: window.e2eRefused.length - refused.length};
+  return {parts, room, ring: rung, marks, refused, planted: window.e2eRefused.length - refused.length};
 })()"""
 
 

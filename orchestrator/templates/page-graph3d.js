@@ -29,6 +29,17 @@
     }
   }
 
+  function follow3d() {
+    if (g3.picked) {
+      placePopup();
+    }
+  }
+
+  function tick3d() {
+    freshFit();
+    follow3d();
+  }
+
   function builtFit() {
     if (g3.fit) {
       g3.fit = false;
@@ -459,7 +470,8 @@
         .linkWidth((link) => (link.kind === "contains" || link.kind === "spawn" ? 0.6 : Math.min(0.8 + Math.log2(1 + (link.count || 1)), 4)))
         .linkDirectionalArrowLength((link) => (DEPENDENCIES.has(link.kind) ? 5 : 0)).linkDirectionalArrowRelPos(1)
         .nodeThreeObject(object3d).nodeThreeObjectExtend((node) => !node.face)
-        .onNodeClick((node) => pick3d(g3.tab, node)).onEngineTick(freshFit).onEngineStop(builtFit);
+        .onNodeClick((node) => pick3d(g3.tab, node)).onEngineTick(tick3d).onEngineStop(builtFit);
+      g3.graph.controls().addEventListener("change", follow3d);
       g3.fit = true;
       g3.graph.warmupTicks(calm.matches ? 160 : 80);
       if (calm.matches) {

@@ -14,7 +14,7 @@
   const DATA_TABLE_KEYS = {"audit/audit": ["ts", "kind", "item"], "review/records": ["section", "key", "at"], "gates/rules": ["branch", "action", "level"], "gates/parents": ["branch", "parent", "source"], "security-accepted/rows": ["date", "path", "rule"],
     "aware/commits": ["sha", "subject", "ts"], "aware/paths": ["sha", "path", "status"], "aware/tips": ["repo", "ref", "tip"], "aware/answers": ["key", "at", "value"], "flows/edges": ["source", "target", "result"], "people/people": ["id", "name", "created_ts"],
     "people/identities": ["kind", "value", "person"], "people/profile": ["key", "value", "ts"], "people/grants": ["principal", "service", "target"], "people/credentials": ["principal", "service", "state"], "jobs/rows": ["created_ts", "status", "task"], "register/rows": ["key", "status", "updated"]};
-  const dataView = {stores: [], open: "", tables: {}, table: "", q: "", filters: {}, drawer: "", wide: new Set(), problem: "", dom: null, page: null, seq: 0, loading: false, pending: 0, timer: 0, typing: 0, landing: ""};
+  const dataView = {stores: [], open: "", tables: {}, table: "", q: "", filters: {}, drawer: "", wide: new Set(), problem: "", dom: null, page: null, seq: 0, loading: false, pending: 0, timer: 0, typing: 0, landing: "", landed: ""};
 
   Funnel.section(DATA_WIDGET, {kind: "show", name: "Data", items: () => [
     {id: DATA_RAW_TIME, label: "Raw time", group: "View", switch: true, fallback: false, hint: "Raw time: epoch seconds in place of the readable local time (08:00:12 or 2 min ago, the exact time in the tooltip, a click opens the Stream at that moment)"},
@@ -71,7 +71,7 @@
     const tables = found.data.tables;
     const names = Object.keys(tables);
     const table = keep && names.includes(dataView.table) ? dataView.table : names[0] || "";
-    Object.assign(dataView, {open: name, tables, problem: "", table, filters: keep ? dataView.filters : {}, drawer: keep ? dataView.drawer : "", wide: keep ? dataView.wide : new Set(), pending: 0, seq: dataView.seq + 1});
+    Object.assign(dataView, {open: name, tables, problem: "", table, filters: keep ? dataView.filters : {}, drawer: keep ? dataView.drawer : "", landed: keep ? dataView.landed : "", wide: keep ? dataView.wide : new Set(), pending: 0, seq: dataView.seq + 1});
     const plain = !dataView.landing && !dataView.q.trim() && !Object.values(dataView.filters).some((text) => text.trim());
     dataView.page = plain && tables[table] ? tables[table] : null;
     drawData();
@@ -81,7 +81,7 @@
   }
 
   function pickTable(name) {
-    Object.assign(dataView, {table: name, filters: {}, drawer: "", wide: new Set(), pending: 0, page: null, seq: dataView.seq + 1});
+    Object.assign(dataView, {table: name, filters: {}, drawer: "", landed: "", wide: new Set(), pending: 0, page: null, seq: dataView.seq + 1});
     drawData();
     loadPage(true);
   }
@@ -132,6 +132,7 @@
       drawData();
       return;
     }
+    dataView.landed = key;
     row.classList.add("data-landed");
     row.scrollIntoView({block: "center"});
     row.focus({preventScroll: true});
@@ -290,7 +291,7 @@
 
   function dataRow(columns, key, row, at, known, switches, open) {
     const record = DataGrid.rowObject(columns, row);
-    return h("tr", {class: "data-row", tabindex: 0, "data-row": String(at), "data-key": key, "aria-expanded": String(dataView.drawer === key), on: {click: () => openRow(key), keydown: (event) => {
+    return h("tr", {class: key === dataView.landed ? "data-row data-landed" : "data-row", tabindex: 0, "data-row": String(at), "data-key": key, "aria-expanded": String(dataView.drawer === key), on: {click: () => openRow(key), keydown: (event) => {
       if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
         openRow(key);
@@ -484,7 +485,7 @@
     window.clearInterval(dataView.timer);
     const linked = DataGrid.deepLink(window.location.hash);
     if (linked) {
-      Object.assign(dataView, {open: linked.store, table: linked.table, landing: linked.key, q: "", filters: {}, drawer: "", wide: new Set(), page: null});
+      Object.assign(dataView, {open: linked.store, table: linked.table, landing: linked.key, landed: "", q: "", filters: {}, drawer: "", wide: new Set(), page: null});
     }
     const search = h("input", {class: "field", type: "search", placeholder: "Search every column", "data-no-history": "a narrowing search of one table", "aria-label": "Search the rows", value: dataView.q || null, on: {input: () => {
       dataView.q = search.value;

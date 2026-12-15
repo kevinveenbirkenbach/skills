@@ -210,6 +210,7 @@ PICK_3D = """(async () => {@HELPERS@
   await sleep(600);
   const dialog = document.getElementById("popup");
   const line = dialog.querySelector(".leader line");
+  await until(() => line.getAttribute("display") !== "none", 4000);
   const host = () => document.querySelector("#main .graph3d");
   found.opened = {
     open: dialog.open, title: text(dialog.querySelector(".popup-box .panel-title")), label: text(chip), hit: chip.dataset.hit, picked: host().dataset.picked || null,
