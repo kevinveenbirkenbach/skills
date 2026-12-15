@@ -3,8 +3,38 @@ from __future__ import annotations
 import contextlib
 import http.server
 
-from hub_e2e_kit import FITS, HELPERS, OVERLAP, SPEAKING
+from hub_e2e_kit import FITS, HELPERS, OVERLAP
 
+SPEAKING = """
+  const caption = () => {
+    const node = document.querySelector("details.radio-device-menu[open] .radio-caption");
+    return node && !node.hidden ? node : null;
+  };
+  const deviceOpen = async () => {
+    if (location.hash !== "#radio") {
+      location.hash = "#radio";
+    }
+    const menu = await until(() => document.querySelector("#page-tools details.radio-device-menu"), 8000);
+    if (menu && !menu.open) {
+      menu.querySelector(":scope > summary").click();
+      await sleep(150);
+    }
+    return menu;
+  };
+  const ring = (box) => getComputedStyle(box.querySelector(".speaker-face"), "::after").animationName;
+  const mouth = (art) => (art ? [art.classList.contains("speaking"), getComputedStyle(art.querySelector(".mouth")).animationName] : null);
+  const faces = () => ({
+    speaking: mouth(document.querySelector('details.radio-device-menu .radio-caption .avatar[data-face="s2"]')),
+    silent: mouth(document.querySelector('.avatar[data-face]:not([data-face="s2"]):has(.mouth)')),
+    keys: [...new Set(all(".avatar.speaking").map((art) => art.dataset.face))],
+  });
+  const cue = async (word) => {
+    await deviceOpen();
+    await fetch("/api/tts", {method: "POST", headers: {"X-Kvb-Orchestrator": "1", "Content-Type": "application/json"}, body: JSON.stringify({text: word, voice: ""}), cache: "no-store"});
+    const found = await until(caption, 25000);
+    return found ? {who: text(found.querySelector("strong")), line: text(found.querySelector(".caption-line")), chip: found.querySelector(".avatar").dataset.face, ring: ring(found), faces: faces()} : {error: "no caption", toasts: all("#toasts .toast").map(text)};
+  };
+"""
 CALL = """(async () => {@HELPERS@
   document.getElementById("sub-stream-funk").click();
   const someone = await until(() => document.querySelector('#main button.linkish[title^="Open "]'), 8000);
@@ -46,9 +76,16 @@ MEDIA = """
   const sample = () => (window.e2eAudio ? {paused: window.e2eAudio.paused, time: window.e2eAudio.currentTime, error: window.e2eAudio.error ? window.e2eAudio.error.code : null, src: window.e2eAudio.getAttribute("src")} : null);
   const advancing = async () => {
     const first = sample();
+    const moved = () => {
+      const now = sample();
+      return Boolean(first && now && !now.paused && now.time - first.time > 0.5);
+    };
     await sleep(1500);
+    for (let waited = 0; waited < 12000 && !moved() && sample() && !sample().paused; waited += 250) {
+      await sleep(250);
+    }
     const second = sample();
-    return {first, second, playing: Boolean(first && second && !second.paused && second.time - first.time > 0.5)};
+    return {first, second, playing: moved()};
   };
 """
 SPOT_OPEN = """

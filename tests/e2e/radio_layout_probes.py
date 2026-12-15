@@ -336,6 +336,7 @@ SPOT = """(async () => {@HELPERS@@PROBES@@SPEAKING@
     recipient.value = "";
     const point = (kind) => ptt.dispatchEvent(new PointerEvent(kind, {bubbles: true, cancelable: true, button: 0, pointerId: 7, pointerType: "mouse"}));
     point("pointerdown");
+    await until(() => text(form.querySelector(".composer-status")).startsWith("Recording"), 12000);
     await sleep(1800);
     point("pointerup");
     ptt.click();

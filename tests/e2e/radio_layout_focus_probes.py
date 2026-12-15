@@ -337,6 +337,9 @@ REPLY_HOME = """(async () => {@HELPERS@@PROBES@
   const sent = await sendFrom(tile("radio"), "reply from the Home radio");
   const questions = [];
   const clear = all("form.composer button.mayday-toggle", tile("radio")).find((button) => text(button) === "Cancel mayday" && button.getAttribute("aria-pressed") === "true");
+  if (clear) {
+    await until(() => !clear.disabled, 8000);
+  }
   const enabled = clear ? !clear.disabled : null;
   const shownBefore = new Set(all("#toasts .toast"));
   if (clear) {

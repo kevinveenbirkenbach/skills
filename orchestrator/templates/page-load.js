@@ -56,6 +56,10 @@
     } finally {
       window.clearTimeout(timer);
       loadsInFlight -= 1;
+      if (refreshQueued && !loadsInFlight) {
+        refreshQueued = false;
+        refresh();
+      }
     }
   }
 
@@ -65,11 +69,21 @@
 
   const SELECTION_HOLD = 20000;
   let selectedSince = 0;
+  let refreshQueued = false;
 
+  /**
+   * @returns {void} loads the state unless the page is busy, playing, hidden or holding a selection; a refresh asked
+   * while a load is still in flight is kept and runs when that load ends, because that load may have been read before
+   * the change the refresh was asked for.
+   */
   function refresh() {
     const selected = String(window.getSelection()).length > 0;
     selectedSince = selected ? selectedSince || Date.now() : 0;
-    if (!loadsInFlight && !ui.busy && !ui.playing && !document.hidden && (!selected || Date.now() - selectedSince >= SELECTION_HOLD)) {
+    if (loadsInFlight) {
+      refreshQueued = true;
+      return;
+    }
+    if (!ui.busy && !ui.playing && !document.hidden && (!selected || Date.now() - selectedSince >= SELECTION_HOLD)) {
       load();
     }
   }

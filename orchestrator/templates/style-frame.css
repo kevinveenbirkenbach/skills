@@ -15,6 +15,9 @@
 .dock > .page-tools { display: flex; flex: 1 1 auto; align-items: center; min-width: 0; }
 .dock > .page-tools[data-empty] { flex: 1 1 0; }
 .dock > .page-tools > .box-head { position: static; z-index: auto; flex: 1 1 auto; min-width: 0; margin: 0; padding: 0; border: 0; background: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.dock > .page-tools > .box-head > .toolbar { flex-wrap: nowrap; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.dock > .page-tools > .box-head > .toolbar > * { flex: none; }
+.dock > .page-tools > .box-head > .toolbar > .count { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tool-more > .menu-box { justify-items: start; }
 .dock > .strip { display: flex; flex: 0 1 auto; align-items: center; justify-content: flex-end; gap: var(--sp-3); min-width: 0; margin-inline-start: auto; }
 .strip-fields { display: flex; align-items: center; justify-content: flex-start; gap: var(--sp-3); min-width: 0; }

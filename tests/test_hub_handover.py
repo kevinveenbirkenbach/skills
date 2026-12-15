@@ -151,10 +151,10 @@ class TestHandover(HubCase):
         review_id = self.requested(spec(str(self.pages)))["structuredContent"]["id"]
         entry = [self.entry("review", review_id, "", "")]
         signer = self.pin()
+        card_id = "operator:operator/commit-x"
         with mock.patch.object(batches, "UNDO", 0.05):
             self.assertEqual(self.approve(entry, self.signed(entry, signer))[0], 202)
-            self.settle(lambda: any(job["task"] == "operator/commit-x" for job in self.runner_jobs()))
-        card_id = "operator:operator/commit-x"
+            self.settle(lambda: any(job["task"] == "operator/commit-x" for job in self.runner_jobs()) and card_id in self.match_cards())
         self.assertEqual((self.match_card(card_id)["blocked_kind"], self.match_card(card_id)["blocked"].startswith("Approval expired")), (handover.HANDED, False))
         proof = self.httpd.hub.reviews.get(review_id)["proof"]
         self.httpd.hub.reviews.change(review_id, {"proof": {**proof, "payload": {**proof["payload"], "expires": int(time.time()) - 1}}})
