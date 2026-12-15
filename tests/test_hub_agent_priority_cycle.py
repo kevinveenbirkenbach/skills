@@ -265,6 +265,18 @@ const navigate = async (screen) => {
   }
   await advance(${SETTLE});
   out.ownCycle = since(own).map((sign) => sign.argvs);
+  ui.order = null;
+  orderDom.seen = null;
+  state.agent_order = ["Fresh", "Other", "Third"];
+  const widget = homeOrderBox();
+  const widgetRows = () => walk(widget, []).filter((item) => item.tag === "li");
+  const widgetActions = () => walk(widget, []).filter((item) => (item.attrs["data-focus"] || "").startsWith("order:")).map((item) => item.attrs["data-focus"]);
+  out.widget = {same: homeOrderBox() === widget, rows: widgetRows().map((item) => [item.attrs["data-name"], item.attrs.draggable, typeof item.listeners.keydown]), actions: widgetActions(),
+    title: walk(widget, []).some((item) => item.attrs.id === "agent-order-title")};
+  orderDom.box = null;
+  orderDom.dragged = "Third";
+  dropAgent("Fresh");
+  out.widget.dragged = {rows: widgetRows().map((item) => item.attrs["data-name"]), moved: widgetRows().filter((item) => item.attrs["data-moved"] === true).map((item) => item.attrs["data-name"]), actions: widgetActions()};
   console.log(JSON.stringify(out));
 })();
 `;
@@ -406,6 +418,12 @@ class TestAgentPriorityList(unittest.TestCase):
 
     def test_the_unassigned_row_is_a_faint_name_without_a_priority_avatar(self):
         self.assertEqual(self.data["unassigned"], [["Stage", None, 2, True], ["Unassigned", "order-unassigned", 1, False]])
+
+    def test_the_home_widget_is_the_page_list_kept_in_one_box_with_drag_keys_save_and_reset(self):
+        widget = self.data["widget"]
+        self.assertEqual((widget["same"], widget["title"], widget["actions"]), (True, False, []))
+        self.assertEqual(widget["rows"], [[name, "true", "function"] for name in ("Fresh", "Other", "Third")])
+        self.assertEqual(widget["dragged"], {"rows": ["Third", "Fresh", "Other"], "moved": ["Third", "Fresh", "Other"], "actions": ["order:save", "order:reset"]})
 
 
 class TestAgentPriorityNegativeControls(unittest.TestCase):

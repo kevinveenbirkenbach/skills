@@ -6,6 +6,7 @@ import os
 import re
 import stat
 import threading
+from bisect import bisect_left
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
@@ -33,6 +34,8 @@ BELT_KIND = "belt"
 BELT_KEYS = ("kind", "principal", "key", "belt", "after")
 BELT_AUDIT = "principal.belt"
 GITHUB_KEY = "github:"
+AGENT_PRINCIPAL = "agent:"
+AGENT_KEY = re.compile(r"[^\x00-\x1f\x7f]{1,120}")
 
 
 def belt_of(below: int, members: int) -> str:
@@ -100,6 +103,24 @@ def human_space(key: str) -> bool:
         Whether key is one human_key() can give, which no agent may hold, whatever name its claim gives it.
     """
     return key == HUMAN or key.startswith(GITHUB_KEY)
+
+
+def agent_principal(key: str) -> str:
+    """Returns:
+        The principal a signed belt names for the agent whose belt key is key (359): AGENT_PRINCIPAL before it, which
+        no person record id can read as.
+    """
+    return f"{AGENT_PRINCIPAL}{key}"
+
+
+def agent_problem(key: object) -> str | None:
+    """Returns:
+        Why key is no agent belt key a signed belt may name, or None: one line of 1 to 120 characters that agent_key()
+        keeps as it is and that is no human key.
+    """
+    if not isinstance(key, str) or not AGENT_KEY.fullmatch(key) or agent_key(key) != key or human_space(key):
+        return "an agent's belt key is its name without a session suffix, 1 to 120 characters, never a human key"
+    return None
 
 
 def search_query(login: str) -> str:
@@ -185,6 +206,41 @@ def overridden(found: dict[str, dict], chosen: dict[str, str], pool_of: Callable
     return dict(sorted({**found, **marked}.items()))
 
 
+def scored(entry: dict) -> bool:
+    """Returns:
+        Whether a belts entry holds a score, so it was ranked in its pool; a key only an override names holds none.
+    """
+    score = entry.get("score")
+    return isinstance(score, int | float) and not isinstance(score, bool)
+
+
+def standing(found: dict[str, dict]) -> dict[str, dict]:
+    """Args:
+        found: belts by key, as belts() ranks them or belts.json holds them, each key once.
+
+    Returns:
+        {key: {"below", "members", "next", "above"}} for every scored() key (359): below the members of its pool scoring
+        lower, members the pool's size, next the belt its score earns next and above the score it must pass to earn it
+        while the others keep theirs; both None at the top of its pool and in a pool of one.
+    """
+    pools: dict[str, list[float]] = {}
+    for entry in found.values():
+        if scored(entry):
+            pools.setdefault(entry["pool"], []).append(entry["score"])
+    placed = {}
+    for key, entry in found.items():
+        if not scored(entry):
+            continue
+        scores = sorted(pools[entry["pool"]])
+        members = len(scores)
+        below = bisect_left(scores, entry["score"])
+        others = scores[:below] + scores[below + 1 :]
+        belt = belt_of(below, members)
+        rise = next((place for place in range(below + 1, members) if belt_of(place, members) != belt), None)
+        placed[key] = {"below": below, "members": members, "next": None if rise is None else belt_of(rise, members), "above": None if rise is None else others[rise - 1]}
+    return placed
+
+
 @dataclass
 class Member:
     """Args:
@@ -229,13 +285,14 @@ def belts(members: list[Member], filed: dict[str, str], now: float) -> dict[str,
 
 def belt_item(principal: str, key: str, belt: str, after: int) -> dict:
     """Args:
-        principal: the 16-hex id of a person record.
-        key: human_key() of the person's GitHub login, the key its belt is shown under.
+        principal: the 16-hex id of a person record, or agent_principal() of an agent (359).
+        key: human_key() of the person's GitHub login or the agent's belt key, the key its belt is shown under.
         belt: one of BELTS, "" to let the score decide again.
         after: the audit seq of the principal's newest belt row before this change, 0 for none.
 
     Returns:
-        The item the operator's passkey signs before the hub keeps the belt of the principal sheet.
+        The item the operator's passkey signs before the hub keeps the belt of the principal sheet or of an agent's
+        ring 3.
     """
     return {"kind": BELT_KIND, "principal": principal, "key": key, "belt": belt, "after": after}
 
@@ -246,8 +303,9 @@ def belt_problem(item: object) -> str | None:
     """
     if not isinstance(item, dict) or tuple(item) != BELT_KEYS or item["kind"] != BELT_KIND:
         return f"a belt item holds exactly {', '.join(BELT_KEYS)}"
-    if not isinstance(item["principal"], str) or not RECORD_ID.fullmatch(item["principal"]):
-        return "principal must name a confirmed person record"
+    person = isinstance(item["principal"], str) and RECORD_ID.fullmatch(item["principal"])
+    if not person and (item["principal"] != agent_principal(str(item["key"])) or agent_problem(item["key"])):
+        return "principal must name a confirmed person record or an agent by its belt key"
     if not isinstance(item["key"], str) or not item["key"]:
         return "key must be the belt key of the person"
     if not isinstance(item["belt"], str) or item["belt"] not in ("", *BELTS):
@@ -320,12 +378,15 @@ class BeltBook:
 
         Returns:
             The state's belts key: the cached belts with every signed belt laid over them, so the signed field wins
-            over belts.yml and the score, plus each name whose agent_key() holds an agent's belt under that name too;
-            a name whose agent_key() is a human key reads none.
+            over belts.yml and the score, a signed key the cache lacks in the pool its key reads as, each scored entry
+            with its standing() (359), plus each name whose agent_key() holds an agent's belt under that name too; a
+            name whose agent_key() is a human key reads none.
         """
         held = self.read()
-        found = overridden({} if held is None else held["belts"], signed, lambda _key: HUMANS)
-        named = {name: found[key] for name in names if (key := agent_key(name)) in found and found[key]["pool"] == AGENTS}
+        laid = overridden({} if held is None else held["belts"], signed, lambda key: HUMANS if human_space(key) else AGENTS)
+        placed = standing(laid)
+        found = {key: {**entry, **placed.get(key, {})} for key, entry in laid.items()}
+        named = {name: found[belt] for name in names if (belt := agent_key(name)) in found and found[belt]["pool"] == AGENTS}
         return {**named, **found}
 
     def fresh(self, now: float, overrides: str) -> bool:

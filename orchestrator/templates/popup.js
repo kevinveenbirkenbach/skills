@@ -22,7 +22,7 @@ const Popup = (() => {
     const above = anchor.top - REACH - GAP;
     const down = below >= size.height || (above < size.height && below >= above);
     const room = down ? below : above;
-    if (room < Math.min(size.height, MIN)) {
+    if (room < Math.max(Math.min(size.height, MIN), size.min ?? 0)) {
       return {left, top: clamp(anchor.top + anchor.height + REACH, GAP, view.height - size.height - GAP), height: null};
     }
     const height = Math.min(size.height, room);
@@ -31,10 +31,12 @@ const Popup = (() => {
 
   /**
    * @param anchor - the picked node's viewport box {left, top, width, height}, or null for a popup without a node.
-   * @param size - the popup's natural {width, height}.
+   * @param size - the popup's natural {width, height} and optionally min, the least height its fixed parts and the
+   * smallest scroll area need.
    * @param view - the viewport's {width, height}.
    * @returns {left, top, height, line}: the popup's corner right or left of the node, else below or above it with
-   * height capping it to the room there (null: no cap), else below and clamped into the viewport; line {x1, y1, x2,
+   * height capping it to the room there (null: no cap) while that room holds MIN and min, else below and clamped into
+   * the viewport; line {x1, y1, x2,
    * y2} runs from the node's edge to the nearest point of the popup, null without a node or when the popup covers it.
    */
   function place(anchor, size, view) {

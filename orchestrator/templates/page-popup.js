@@ -52,7 +52,9 @@
     const shape = target ? target.querySelector("circle") || target : null;
     const box = popupBox();
     box.style.maxHeight = "";
-    const at = Popup.place(shape ? shape.getBoundingClientRect() : found instanceof Element ? null : found, {width: box.offsetWidth, height: box.offsetHeight}, {width: dialog.clientWidth, height: dialog.clientHeight});
+    const give = [...box.children].map((child) => [child, getComputedStyle(child)]).filter(([, style]) => Number(style.flexShrink) > 0)
+      .reduce((sum, [child, style]) => sum + Math.max(0, child.offsetHeight - (parseFloat(style.minHeight) || 0)), 0);
+    const at = Popup.place(shape ? shape.getBoundingClientRect() : found instanceof Element ? null : found, {width: box.offsetWidth, height: box.offsetHeight, min: box.offsetHeight - give}, {width: dialog.clientWidth, height: dialog.clientHeight});
     box.style.left = `${at.left}px`;
     box.style.top = `${at.top}px`;
     box.style.maxHeight = at.height === null ? "" : `${at.height}px`;

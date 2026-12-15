@@ -63,7 +63,7 @@ STAMP = """(async () => {@HELPERS@@DRAWN@@CARD@
     size: shown.width,
     above: shown.top < frame.top - 1,
     inside: shown.left >= frame.left - 0.5 && shown.right <= frame.right + 0.5,
-    badge: slot ? overlaps(face(), slot) : false,
+    badge: slot ? plated(face(), slot) : false,
     covers: !(title.right <= shown.left || title.left >= shown.right || title.bottom <= shown.top || title.top >= shown.bottom),
     clipped: clips(face()).some((clip) => shown.top - ring < clip.top - 0.5 || shown.left - ring < clip.left - 0.5),
     wide: document.documentElement.scrollWidth > innerWidth + 1,

@@ -1,4 +1,4 @@
-  const orderDom = {box: null, slot: null, dragged: null, focus: null, seen: null, picked: null};
+  const orderDom = {box: null, home: null, slot: null, dragged: null, focus: null, seen: null, picked: null};
   const ORDER_KEYS = {ArrowUp: -1, ArrowDown: 1};
   const ORDER_UNASSIGNED = "Unassigned";
   const ORDER_VIEW = {screen: "agents", view: "hierarchy"};
@@ -155,28 +155,57 @@
     ];
   }
 
+  /**
+   * @param {HTMLElement} box the Agent priority page's section, or the Home widget's box (360), whose tile names it.
+   * @param {string|null} wanted the data-focus key a move or a save asked to keep, else the one focused in box.
+   * @param {boolean} widget whether box is the Home widget: ✓ and ↺ above the list instead of the page's head.
+   */
+  function fillOrder(box, wanted, widget) {
+    const key = wanted || focusKey(box);
+    const present = orderPresent();
+    const signed = state.agent_order;
+    const drawnItems = present.map((name, index) => (agentShown(name) || name === ORDER_UNASSIGNED ? orderItem(name, index, present.length, signed.indexOf(name) !== index) : null)).filter(Boolean);
+    const head = widget ? h("div", {class: "order-widget-actions"}, orderActions()) : h("div", {class: "inbox-head"},
+      h("h2", {class: "group-title", id: "agent-order-title", tabindex: "-1", "data-focus": "order:title"}, "Agent priority", counter(drawnItems.length),
+        h("span", {class: "order-info", role: "img", tabindex: "0", "aria-label": ORDER_INFO, "data-tip": ORDER_INFO}, icon("bi-info-circle"))),
+      h("span", {class: "spacer"}),
+      orderActions());
+    box.replaceChildren(head,
+      drawnItems.length ? h("ol", {class: "order-list", "aria-label": orderUnsaved() ? "Agent order, unsaved" : "Agent order", "data-unsaved": orderUnsaved()}, drawnItems) : h("p", {class: "muted"}, "No agent with an office or an open task."));
+    const kept = key !== null && [...box.querySelectorAll("[data-focus]")].some((element) => element.dataset.focus === key);
+    refocus(box, kept || key === null || widget ? key : "order:title");
+  }
+
+  /**
+   * @returns {HTMLElement} the Home widget Agents: priority (360): the page's list with its drag, Alt+↑/↓, ✓ and ↺ in one
+   * box kept between draws, refilled unless a row is being dragged.
+   */
+  function homeOrderBox() {
+    orderDom.home = orderDom.home || h("div", {class: "home-order"});
+    if (orderDom.dragged === null) {
+      syncOrder();
+      fillOrder(orderDom.home, null, true);
+    }
+    return orderDom.home;
+  }
+
   function drawAgentOrder() {
-    const box = orderDom.box;
-    if (!box || !box.isConnected) {
+    if (orderDom.box && !orderDom.box.isConnected) {
       orderDom.box = null;
+    }
+    const boxes = [orderDom.box, orderDom.home].filter((box) => box && box.isConnected);
+    if (!boxes.length) {
       return;
     }
     syncOrder();
     priorityRules();
-    const key = orderDom.focus || focusKey(box);
+    const wanted = orderDom.focus;
     orderDom.focus = null;
-    const present = orderPresent();
-    const signed = state.agent_order;
-    const drawnItems = present.map((name, index) => (agentShown(name) || name === ORDER_UNASSIGNED ? orderItem(name, index, present.length, signed.indexOf(name) !== index) : null)).filter(Boolean);
-    box.replaceChildren(
-      h("div", {class: "inbox-head"},
-        h("h2", {class: "group-title", id: "agent-order-title", tabindex: "-1", "data-focus": "order:title"}, "Agent priority", counter(drawnItems.length),
-          h("span", {class: "order-info", role: "img", tabindex: "0", "aria-label": ORDER_INFO, "data-tip": ORDER_INFO}, icon("bi-info-circle"))),
-        h("span", {class: "spacer"}),
-        orderActions()),
-      drawnItems.length ? h("ol", {class: "order-list", "aria-label": orderUnsaved() ? "Agent order, unsaved" : "Agent order", "data-unsaved": orderUnsaved()}, drawnItems) : h("p", {class: "muted"}, "No agent with an office or an open task."));
-    const kept = key !== null && [...box.querySelectorAll("[data-focus]")].some((element) => element.dataset.focus === key);
-    refocus(box, kept || key === null ? key : "order:title");
+    boxes.forEach((box) => fillOrder(box, wanted, box === orderDom.home));
+    const box = orderDom.box;
+    if (!box) {
+      return;
+    }
     const picked = orderDom.picked ? box.querySelector(`.order-list [data-name="${CSS.escape(orderDom.picked)}"]`) : null;
     orderDom.picked = null;
     if (picked) {

@@ -183,6 +183,7 @@ class View:
         queue = queue_entries(self.council, self.history.rows)
         queue_jobs = self.queue_order.get(live_ids(queue), now)
         order = stored_order(self.council / AGENT_ORDER)
+        ordered = agent_order(tasks, claims, order)
         rows = task_rows(tasks, queue, self.tree.get())
         chain = grant_order(queue_chain(queue, tasks, order), queue_jobs)
         stored = self.messages.listed()
@@ -224,7 +225,7 @@ class View:
             "queue_line": queue_line(chain, queue),
             "queue_jobs": queue_jobs,
             "flow_today": self.flow_today(now),
-            "agent_order": agent_order(tasks, claims, order),
+            "agent_order": ordered,
             "radio": radio,
             "claims": named_claims(claims, snapshot),
             "grants": grant_rows,
@@ -241,6 +242,7 @@ class View:
             "hooks_down": hooks_down(snapshot, self.hook_seen, now),
             "agent_modes": mode_view(snapshot, self.hook_seen, now),
             "belts": self.belts_shown(entry["now"] for entry in people.values()),
+            "agent_belts": self.agent_belt_views([*(entry["now"] for entry in people.values()), *ordered]),
             "deaf": deaf_agents(self.scripts.skills, self.council, snapshot, now),
             "unreachable": unreachable(self.council, now),
             "signing": self.signing_view(),

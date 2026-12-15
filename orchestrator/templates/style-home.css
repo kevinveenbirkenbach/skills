@@ -38,7 +38,9 @@ main:has(> .home) { padding-inline: calc(var(--sp-5) - var(--sp-4)); }
 .home-metric { display: flex; flex-direction: column; gap: var(--sp-1); height: 100%; min-height: 0; }
 .home-metric .res-plot { flex: 1; min-height: 60px; }
 .home-metric .res-plot > svg { height: 100%; max-height: none; }
-.home-metric .legend-chip, .home-order li { cursor: default; }
+.home-metric .legend-chip { cursor: default; }
+.order-widget-actions { display: flex; justify-content: flex-end; gap: var(--sp-1); }
+.order-widget-actions:empty { display: none; }
 .home-inbox { display: grid; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
 .home-inbox > li { display: grid; gap: var(--sp-1); padding: var(--sp-2); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--sunken); }
 .home-inbox .msg-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }

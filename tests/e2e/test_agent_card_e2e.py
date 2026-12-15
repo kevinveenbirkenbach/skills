@@ -40,7 +40,8 @@ RELOADED = """(async () => {@HELPERS@@OPEN@
   return {agent, switches, pressed: pressedOf()};
 })()"""
 PROBE = """(async () => {@HELPERS@@OPEN@
-  const chips = [...popup.querySelectorAll(".agent-chips > *")].map((node) => node.className);
+  const classesOf = (selector) => [...popup.querySelectorAll(selector)].map((node) => node.className);
+  const chips = {band: classesOf(".agent-band > *"), name: classesOf(".agent-name-row > *")};
   const before = pressedOf();
   for (const [index, what] of switches.entries()) {
     switchOf(what).click();
@@ -70,7 +71,7 @@ PROBE = """(async () => {@HELPERS@@OPEN@
   const inside = (node) => { const rect = node.getBoundingClientRect(); return rect.top >= frame.top - 1 && rect.bottom <= frame.bottom + 1; };
   box.scrollTop = 0;
   await sleep(200);
-  const fixed = [popup.querySelector(".popup-head"), popup.querySelector(".agent-head"), popup.querySelector(".popup-form")].every(inside);
+  const fixed = [popup.querySelector(".popup-head"), popup.querySelector(".popup-form")].every(inside);
   const stored = localStorage.getItem("kvb-orchestrator.agent-tab");
   return {agent, chips, switches, before, flipped, tabs, panes, gutter, taskGap, gap, inset, boxless, atBottom, scrolls, fixed, stored, popupScroll: popup.scrollTop,
     wide: document.documentElement.scrollWidth > innerWidth + 1};
@@ -105,7 +106,7 @@ class TestAgentCard(base.OrchestratorE2ECase):
                 found, reloaded = self.drive(steps, self.authenticator())["results"]
                 self.assertNotIn("error", found, found)
                 self.assertNotIn("error", reloaded, reloaded)
-                self.assertEqual(found["chips"], ["menu agent-night", "agent-settings agent-outputs"], found)
+                self.assertEqual(found["chips"], {"band": ["agent-settings agent-outputs", "btn small ghost icon-only"], "name": ["panel-title", "menu agent-night"]}, found)
                 self.assertEqual(found["switches"], ["sound", "aloud", "bubbles"], found)
                 self.assertEqual([now == was for now, was in zip(found["flipped"], found["before"], strict=True)], [False] * 3, found)
                 self.assertEqual((reloaded["agent"], reloaded["switches"], reloaded["pressed"]), (found["agent"], found["switches"], found["flipped"]), reloaded)

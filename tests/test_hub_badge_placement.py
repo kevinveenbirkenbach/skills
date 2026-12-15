@@ -26,7 +26,7 @@ console.log(JSON.stringify({
   edge: [at("", false, SIZES.small - 1), at("", false, SIZES.small)],
   column: [at(CONTEXTS.column, false), at(CONTEXTS.column, true), at(CONTEXTS.column, false, SIZES.big * 2)],
   detail: [at(CONTEXTS.detail, true), at(CONTEXTS.detail, false, SIZES.small - 1)],
-  plate: [AvatarBadge.plate(100), AvatarBadge.plate(40)],
+  plate: [26, 40, 64, 96].map((diameter) => ({diameter, ...AvatarBadge.plate(diameter)})),
   stamp: [at(CONTEXTS.stamp, false), AvatarBadge.sizeOf(CONTEXTS.stamp, false)],
   plain: [at("", true), at("", false)],
   published,
@@ -202,12 +202,18 @@ class TestAvatarBadgePlace(unittest.TestCase):
         self.assertEqual(self.data["stamp"], ["plate", self.data["sizes"]["stamp"]])
         self.assertEqual(self.data["plain"], ["plate", "plate"])
 
-    def test_the_plate_is_at_most_one_tenth_wider_than_the_circle_a_third_of_it_high_and_starts_at_82_percent(self):
-        self.assertEqual(self.data["plate"], [{"maxWidth": 110, "height": 34, "top": 82}, {"maxWidth": 44, "height": 13.6, "top": 32.8}])
+    def test_the_plate_is_at_most_one_tenth_wider_than_the_circle_as_high_as_the_ring_band_and_starts_at_the_face_bottom(self):
+        reach = float(re.search(r"--avatar-ring-reach:\s*([\d.]+)", (TEMPLATES / "style-avatarbadge.css").read_text(encoding="utf-8")).group(1))
+        for plate in self.data["plate"]:
+            diameter = plate["diameter"]
+            with self.subTest(diameter=diameter):
+                self.assertEqual(plate["top"], diameter)
+                self.assertEqual(plate["height"], max(8, round(diameter * reach, 2)))
+                self.assertEqual(plate["maxWidth"], round(diameter * 1.1, 2))
 
     def test_the_stylesheets_get_every_size_and_the_plate_geometry_from_the_one_table(self):
         sizes = {f"--avatar-{name}": f"{px}px" for name, px in self.data["sizes"].items()}
-        self.assertEqual(self.data["published"], {**sizes, "--plate-width": "1.1", "--plate-height": "0.34", "--plate-top": "0.82"})
+        self.assertEqual(self.data["published"], {**sizes, "--plate-width": "1.1", "--plate-height": "0.3", "--plate-top": "1", "--plate-min": "8px"})
 
 
 @unittest.skipUnless(shutil.which("node"), "no node")

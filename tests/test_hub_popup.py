@@ -34,6 +34,8 @@ console.log(JSON.stringify({
   below: P.place(node(185, 100), {width: 358, height: 300}, phone),
   above: P.place(node(185, 700), {width: 358, height: 300}, phone),
   capped: P.place(node(185, 400), {width: 358, height: 700}, phone),
+  floored: P.place(node(185, 290), {width: 358, height: 700, min: 520}, phone),
+  unfloored: P.place(node(185, 290), {width: 358, height: 700}, phone),
   covered: P.place(node(185, 180), {width: 358, height: 368}, {width: 390, height: 400}),
   centre: P.place(null, {width: 440, height: 300}, wide),
   random,
@@ -70,6 +72,10 @@ class TestPopupModule(unittest.TestCase):
 
     def test_a_popup_too_tall_for_either_side_is_capped_to_the_larger_room_and_keeps_its_leader(self):
         self.assertEqual(self.data["capped"], {"left": 16, "top": 460, "height": 368, "line": {"x1": 195, "y1": 420, "x2": 195, "y2": 460}})
+
+    def test_a_room_below_the_popups_min_height_covers_the_node_instead_of_cutting_its_form(self):
+        self.assertEqual(self.data["floored"], {"left": 16, "top": 128, "height": None, "line": None})
+        self.assertEqual(self.data["unfloored"]["height"], 478)
 
     def test_without_room_the_popup_covers_the_node_and_draws_no_leader(self):
         self.assertEqual(self.data["covered"], {"left": 16, "top": 16, "height": None, "line": None})

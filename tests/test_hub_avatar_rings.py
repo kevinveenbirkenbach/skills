@@ -293,7 +293,7 @@ class TestRingColours(unittest.TestCase):
         self.assertEqual(len({colours[name] for name in names}), len(names), colours)
 
     def test_negative_control_a_belt_without_its_rule_is_caught(self):
-        mutated = re.sub(r'\.avatar-rings\[data-belt="blue"\] \{[^}]*\}\n', "", self.style, count=1)
+        mutated = re.sub(r'\.avatar-rings\[data-belt="blue"\][^{]*\{[^}]*\}\n', "", self.style, count=1)
         self.assertNotIn("blue", ring_colours(mutated, "--ring-belt", "belt"))
 
     def test_a_ring_set_in_a_media_block_or_with_important_stops_the_reader_instead_of_going_unseen(self):

@@ -343,9 +343,20 @@ input[type="datetime-local"] { padding: 3px 6px; border: 1px solid var(--line-st
 .popup-head { display: flex; flex: none; align-items: center; gap: 12px; }
 .popup-body { flex: 0 1 auto; min-height: 7em; overflow: auto; }
 .popup-form { display: grid; flex: none; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
-.agent-head { display: grid; flex: none; gap: 6px; }
-.agent-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.agent-head .agent-offices { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.popup-head.agent-cover { --cover-gap: 6px; display: grid; justify-items: center; gap: var(--cover-gap); margin: calc(-1 * var(--sp-4)) calc(-1 * var(--sp-4)) 0; padding: 0 var(--sp-4); text-align: center; }
+.agent-band { display: flex; justify-content: flex-end; align-items: flex-start; gap: 4px; justify-self: stretch; height: calc(var(--cover-face) * (.5 + var(--avatar-ring-reach)) + 12px); margin: 0 calc(-1 * var(--sp-4)); padding: 8px; border-radius: var(--radius) var(--radius) 0 0; background: var(--ring-belt, var(--sunken)); }
+.agent-band .agent-outputs { display: flex; gap: 4px; }
+.agent-band .btn { position: relative; z-index: 1; background: var(--glass-card); }
+.agent-cover-face { display: flex; margin-block: calc(var(--cover-face) / -2 - var(--cover-gap)) calc(var(--cover-face) * var(--avatar-ring-reach)); }
+.agent-cover .avatar.big { width: var(--cover-face); height: var(--cover-face); }
+.agent-name-row { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; }
+.agent-name-row .agent-night { margin: 0; }
+.agent-sub { margin: 0; font-size: var(--fs-xs); }
+.agent-rank-row { display: flex; align-items: center; gap: 4px; }
+.agent-rank { font-weight: 650; font-variant-numeric: tabular-nums; }
+.agent-cover .agent-flow { justify-self: stretch; margin: 0; padding: 2px 8px; border-radius: 999px; background: var(--sunken); font-size: var(--fs-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-offices { display: flex; flex-wrap: nowrap; justify-content: center; justify-self: stretch; gap: 6px; min-width: 0; overflow: hidden; }
+.agent-offices > .chip { flex: none; }
 .agent-chip .agent-state { display: inline-flex; align-items: center; gap: 6px; }
 .agent-menu { min-width: 14rem; gap: 6px; }
 .agent-menu .btn { justify-content: flex-start; }

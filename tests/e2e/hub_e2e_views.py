@@ -158,7 +158,7 @@ POPUP_ORBIT = """(async () => {@HELPERS@@POPUPS@
   await sleep(400);
   const art = box.querySelector(".popup-head .avatar.big");
   const face = art ? {key: art.dataset.face, svg: Boolean(art.querySelector("svg.face-art .mouth")), text: art.textContent} : null;
-  const shown = {...opened(), ...look(pick()), sections: [...all(".agent-tab", box), ...all(".agent-fold > summary", box)].map((head) => head.firstChild.textContent), composer: Boolean(box.querySelector("form textarea")), offices: text(box.querySelector(".agent-offices")), face};
+  const shown = {...opened(), ...look(pick()), sections: [...all(".agent-tab", box), ...all(".agent-fold > summary", box)].map((head) => head.firstChild.textContent), composer: Boolean(box.querySelector("form textarea")), offices: box.querySelector(".agent-offices").getAttribute("aria-label"), face};
   const gone = await away(pick);
   click(pick());
   await sleep(300);
