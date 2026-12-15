@@ -239,8 +239,8 @@ pinned cores (sizing(), cores.capped()); each kind has a core span min..max
 cores_max overrides beat both; clamped to the budget, so no floor waits
 forever): a job starts only once at least min budget cores are free
 (corespan.floor_reason(); a light kind then shares cores) and is pinned to
-the free ones up to max, as cores.WORKER_VARIABLES too, with cores.JOB
-naming its entry; every measurement of a running job widens its pin toward
+the free ones up to max, cores.WORKER_VARIABLES holding max (ceiling()) and
+cores.JOB naming its entry; every measurement of a running job widens its pin toward
 max with the free budget cores a waiting job's min leaves (widen()), and
 the first job in line waiting only on its min shrinks running jobs' cores
 above their own min, the largest surplus first, until it fits (reclaim());

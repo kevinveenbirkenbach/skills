@@ -114,18 +114,19 @@ def pin(cores: list[int]) -> None:
     os.sched_setaffinity(0, cores)
 
 
-def environment(cores: list[int], job: str) -> dict[str, str]:
+def environment(workers: int, job: str) -> dict[str, str]:
     """Args:
-        cores: what allot() gave.
+        workers: the most cores the job may hold, the max of its span
+            clamped to the pin budget, not the cores it starts on.
         job: the granted entry's id.
 
     Returns:
         The caller's environment with every WORKER_VARIABLES entry set to
-        the core count, replacing an inherited value, so worker pools size
-        to the share and not to the host, and JOB set to job, so a command
+        workers, replacing an inherited value, so worker pools size to the
+        job's span and not to the host, and JOB set to job, so a command
         can tell it runs inside a hold.
     """
-    return {**os.environ, **dict.fromkeys(WORKER_VARIABLES, str(len(cores))), JOB: job}
+    return {**os.environ, **dict.fromkeys(WORKER_VARIABLES, str(workers)), JOB: job}
 
 
 def tree_seconds(ticks: int) -> float:
