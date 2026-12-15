@@ -33,15 +33,15 @@ SIDE = """
   const turned = (id) => until(() => front() === id && card(), 6000);
   const fresh = () => new Set(all("#toasts .toast"));
   const calm = async () => {
-    let [node, since] = [card(), Date.now()];
-    while (Date.now() - since < 1000) {
+    let [node, since, start] = [card(), Date.now(), Date.now()];
+    while (Date.now() - since < 1000 && Date.now() - start < 10000) {
       await sleep(100);
       if (card() !== node || !card() || card().dataset.focus === "true" || card().dataset.fly) {
         [node, since] = [card(), Date.now()];
       }
     }
   };
-  const toastSince =(shown, start) => until(() => all("#toasts .toast").filter((node) => !shown.has(node)).map(text).find((entry) => entry.startsWith(start)), 4000);
+  const toastSince = (shown, start) => until(() => all("#toasts .toast").filter((node) => !shown.has(node)).map(text).find((entry) => entry.startsWith(start)), 4000);
 """
 MEASURE = """(async () => {@HELPERS@@CARD@@SIDE@
   await screenShown(8000);
