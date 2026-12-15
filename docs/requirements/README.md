@@ -367,3 +367,4 @@ skill defines the format.
 - [379 - One Agent, One Row](379-one-agent-one-row.md)
 - [380 - Circle Priority](380-circle-priority.md)
 - [381 - One Inward Pulse](381-one-inward-pulse.md)
+- [382 - Match Card Layout](382-match-card-layout.md)
