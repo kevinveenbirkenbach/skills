@@ -364,3 +364,6 @@ skill defines the format.
 - [376 - Match Review Keeps Its Place](376-match-review-keeps-its-place.md)
 - [377 - Script Pages on Command Cards](377-script-pages-on-command-cards.md)
 - [378 - Rules for Every Command](378-rules-for-every-command.md)
+- [379 - One Agent, One Row](379-one-agent-one-row.md)
+- [380 - Circle Priority](380-circle-priority.md)
+- [381 - One Inward Pulse](381-one-inward-pulse.md)
