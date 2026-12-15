@@ -1,14 +1,28 @@
 from __future__ import annotations
 
+import json
 import os
 import threading
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from . import clientfacts
-from .council import HUMAN, UNASSIGNED, agent, canonical_agents, ordered
+from .council import (
+    HUMAN,
+    PSEUDO,
+    SESSION_ID,
+    UNASSIGNED,
+    agent,
+    canonical_agents,
+    ordered,
+    subagent,
+)
 from .fields import DESCRIPTION_LIMIT, OPTION_LIMIT, ORDER_NAME
 from .records import read_json, shown
 from .signed import opscripts
+
+if TYPE_CHECKING:
+    from .names import Directory
 
 REGISTER = clientfacts.REGISTER
 LABEL_LIMIT = 80
@@ -237,6 +251,150 @@ def stored_order(path: Path) -> list[str]:
     if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
         return []
     return names
+
+
+def pins_of(value: object) -> dict[str, str]:
+    """Returns:
+        The session id a store keeps beside each name (379), from its
+        sessions object; {} for any other value.
+    """
+    return {name: sid for name, sid in value.items() if isinstance(name, str) and isinstance(sid, str) and SESSION_ID.fullmatch(sid)} if isinstance(value, dict) else {}
+
+
+def stored_pins(path: Path) -> dict[str, str]:
+    data = read_json(path)
+    return pins_of(data.get("sessions") if isinstance(data, dict) else None)
+
+
+def shown_name(name: str, directory: Directory, ts: float, pinned: str = "") -> str:
+    """Args:
+        name: a stored name, free text such as "Skills session".
+        directory: the session names with their aliases.
+        ts: the moment the name is read at.
+        pinned: the session id stored beside it.
+
+    Returns:
+        The current name of the session the name resolves to once that
+        session was renamed; else the name as stored, so "Skills session"
+        stays itself while its session still goes by "Skills".
+    """
+    plain = agent(name)
+    if not plain or subagent(plain):
+        return name
+    current = directory.current(plain, ts, pinned)
+    return current if current and current != plain else name
+
+
+def renamed(tasks: dict[str, dict], directory: Directory, ts: float) -> dict[str, dict]:
+    """Returns:
+        tasks with every worker and party that resolves to a renamed
+        session, through the row's own sessions first, then the aliases,
+        under that session's current name (shown_name()). The rows are
+        copies; the register's stay untouched.
+    """
+    found = {}
+    for task, row in tasks.items():
+        pins = pins_of(row.get("sessions"))
+
+        def now(name: str, pins: dict[str, str] = pins) -> str:
+            return shown_name(name, directory, ts, pins.get(name, ""))
+
+        roles: dict[str, str] = {}
+        if isinstance(row.get("roles"), dict):
+            for party, letters in row["roles"].items():
+                if isinstance(letters, str):
+                    key = now(party)
+                    roles[key] = "".join(dict.fromkeys(roles.get(key, "") + letters))
+        worker = row.get("worker")
+        found[task] = {**row, **({"roles": roles} if "roles" in row else {}), **({"worker": now(worker)} if isinstance(worker, str) else {})}
+    return found
+
+
+def migration(tasks: dict[str, dict], council: Path, directory: Directory, ts: float) -> tuple[dict[str, str], list[str]]:
+    """Args:
+        tasks: the register as stored.
+        council: the directory of agent-order.json.
+        directory: the session names with their aliases.
+        ts: the moment the names are resolved at.
+
+    Returns:
+        (pins, unresolved): the session id of each stored agent and of each
+        worker and party of an open row that keeps none beside it yet and
+        resolves through the aliases, by its stored text, for `rasci.py
+        agents pin`; and the names that resolve to no session, which stay
+        unchanged.
+    """
+    kept = stored_pins(council / AGENT_ORDER)
+    texts = [name for name in stored_order(council / AGENT_ORDER) if name not in kept]
+    for row in tasks.values():
+        if status_of(row) in ENDED:
+            continue
+        own = pins_of(row.get("sessions"))
+        roles = row.get("roles") if isinstance(row.get("roles"), dict) else {}
+        texts += [text for text in (row.get("worker"), *roles) if isinstance(text, str) and text not in own]
+    pins, unresolved = {}, []
+    for text in dict.fromkeys(texts):
+        plain = agent(text)
+        if not plain or plain in (HUMAN, UNASSIGNED, "-") or subagent(plain):
+            continue
+        session = directory.find(plain, ts)
+        if session and not session.startswith(PSEUDO):
+            pins[text] = session
+        else:
+            unresolved.append(text)
+    return pins, sorted(unresolved)
+
+
+def current_order(tasks: dict[str, dict], claims: list[dict], council: Path, directory: Directory, ts: float) -> list[str]:
+    """Args:
+        tasks: renamed() of the register.
+        claims: every office claim.
+        council: the directory of agent-order.json.
+        directory: the session names.
+        ts: the moment the names are read at.
+
+    Returns:
+        agent_order() with every stored name and office holder under the
+        current name of its session, its pinned one first: a renamed agent
+        keeps the place of its old name and stays one entry.
+    """
+    held = [{**claim, "address": shown_name(claim["address"], directory, ts, "" if claim["session"] == "-" else claim["session"])} for claim in claims]
+    return agent_order(tasks, held, current_stored(council, directory, ts))
+
+
+def order_pins(names: list[str], tasks: dict[str, dict], claims: list[dict], council: Path, directory: Directory, ts: float) -> list[str]:
+    """Args:
+        names: the agents of a new order, as the page shows them.
+        tasks: the register as stored.
+        claims: every office claim.
+        council: the directory of agent-order.json.
+        directory: the session names with their aliases.
+        ts: the moment the names are read at.
+
+    Returns:
+        `--pins <json>` for `rasci.py agents order`: the session each name
+        now stands for where the stores do not know the name (a renamed
+        agent's new name) or keep another session beside it (an old name
+        another session took), so the order lands on the agent shown; []
+        when every name means what the stores keep.
+    """
+    raw = agent_order(tasks, claims, stored_order(council / AGENT_ORDER))
+    stored = stored_pins(council / AGENT_ORDER)
+    pins = {}
+    for name in names:
+        session = directory.find(agent(name), ts)
+        if name != UNASSIGNED and session and not session.startswith(PSEUDO) and (name not in raw or stored.get(name, session) != session):
+            pins[name] = session
+    return ["--pins", json.dumps(pins, sort_keys=True)] if pins else []
+
+
+def current_stored(council: Path, directory: Directory, ts: float) -> list[str]:
+    """Returns:
+        The stored agent order, each name under the current name of its
+        session, its pinned one first, each agent once at its first place.
+    """
+    pins = stored_pins(council / AGENT_ORDER)
+    return list(dict.fromkeys(shown_name(name, directory, ts, pins.get(name, "")) for name in stored_order(council / AGENT_ORDER)))
 
 
 def agent_order(tasks: dict[str, dict], claims: list[dict], stored: list[str]) -> list[str]:

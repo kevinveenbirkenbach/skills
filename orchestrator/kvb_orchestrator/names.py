@@ -4,18 +4,16 @@ import bisect
 import itertools
 import json
 import math
-import re
 import threading
 from pathlib import Path
 
-from .council import HUMAN, agent
+from .council import HUMAN, PSEUDO, SESSION_ID, agent
 from .events import event
 from .records import read_json, write_atomic
 from .transcripts import STREAM_AGE
 
-PSEUDO = "name:"
 TITLE_SCAN = 10.0
-SESSION_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
+PIN_SCAN = 60.0
 
 
 class Directory:
@@ -41,17 +39,44 @@ class Directory:
         own = self.by_session.get(session)
         return own[-1]["name"] if own else ""
 
+    def took(self, session: str, name: str, ts: float) -> float | None:
+        return max((entry["first_seen"] for entry in self.by_session[session] if entry["name"] == name and entry["first_seen"] <= ts), default=None)
+
     def find(self, name: str, ts: float) -> str:
+        """Returns:
+            The session the name stands for at ts: of the sessions that go
+            by it at ts the one that took it last; when none does, of the
+            sessions that took it before, the one that took it last, so an
+            old name stays an alias of its session until another session
+            takes it; else its last holder; "" for a name no session held.
+        """
         holders = self.by_name.get(name, [])
         real = [session for session in holders if not session.startswith(PSEUDO)]
-        valid = [session for session in real if self.at(session, ts) == name]
-        chosen = valid or real or holders
+        taken = [(moment, session) for session in real if (moment := self.took(session, name, ts)) is not None]
+        holding = [pair for pair in taken if self.at(pair[1], ts) == name]
+        if holding or taken:
+            return max(holding or taken)[1]
+        chosen = real or holders
         return chosen[-1] if chosen else ""
 
-    def key(self, name: str, ts: float) -> str:
+    def key(self, name: str, ts: float, pinned: str = "") -> str:
+        """Args:
+            name: a name the hub read.
+            ts: the moment it was read at.
+            pinned: the session id a store keeps beside the name; it wins
+                over the name.
+        """
         if not name or name == HUMAN:
             return name
-        return self.find(name, ts) or f"{PSEUDO}{name}"
+        return pinned or self.find(name, ts) or f"{PSEUDO}{name}"
+
+    def current(self, name: str, ts: float, pinned: str = "") -> str:
+        """Returns:
+            The name the session key() resolves to goes by now; "" for a
+            name no session ever held.
+        """
+        key = self.key(name, ts, pinned)
+        return "" if not key or key.startswith(PSEUDO) else self.now(key) or (key if key == HUMAN else "")
 
     def label(self, key: str, ts: float) -> str:
         return self.at(key, ts) or key.removeprefix(PSEUDO)
@@ -160,6 +185,7 @@ class Names:
         self.file = file
         self.lock = threading.Lock()
         self.titled = -math.inf
+        self.unresolved: list[str] = []
         data = read_json(file)
         self.data = data if isinstance(data, dict) else {}
         entries, observed = self.data.get("entries"), self.data.get("observed")
