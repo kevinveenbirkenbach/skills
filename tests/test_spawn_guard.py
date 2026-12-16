@@ -8,6 +8,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -149,6 +150,23 @@ class TestWipGate(GuardCase):
         self.assertIsNone(self.gate(agent(key="e")))
         self.assertEqual([row["agent_id"] for row in guard.ledger(self.root, "s1")["stopped"]], ["x1"])
         self.assertTrue(self.gate(message("x1"), seen(editor=22.0)).startswith("resume refused"))
+
+    def silent(self, key: str, agent_id: str, written: float) -> None:
+        folder = self.projects / "-repo" / "s1" / "subagents"
+        folder.mkdir(parents=True, exist_ok=True)
+        meta, transcript = folder / f"agent-{agent_id}.meta.json", folder / f"agent-{agent_id}.jsonl"
+        meta.write_text(json.dumps({"toolUseId": key}), encoding="utf-8")
+        transcript.write_text("{}\n", encoding="utf-8")
+        for path in (meta, transcript):
+            os.utime(path, (written, written))
+
+    def test_a_subagent_silent_past_the_idle_cap_without_a_finished_meta_leaves_the_count(self):
+        self.assertIsNone(self.gate(agent(key="a")))
+        self.assertIsNone(self.gate(agent(key="b")))
+        self.silent("a", "x1", time.time() - guard.IDLE_S - 60)
+        self.silent("b", "x2", time.time() - 60)
+        self.assertEqual([row["key"] for row in guard.ledger(self.root, "s1")["live"]], ["b"])
+        self.assertEqual([row["agent_id"] for row in guard.ledger(self.root, "s1")["stopped"]], ["x1"])
 
     def test_a_finish_older_than_the_live_row_is_the_run_before_its_resume_and_keeps_it_live(self):
         self.assertIsNone(self.gate(agent(key="a")))

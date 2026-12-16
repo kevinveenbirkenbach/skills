@@ -80,6 +80,7 @@ MB = 1e6
 SESSION = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
 FILE_MODE = 0o600
 STOPPED_KEPT = 50
+IDLE_S = 12 * 3600
 
 
 @dataclass
@@ -334,18 +335,28 @@ def projects_root() -> Path:
 
 def finished_agents(session: str) -> dict[str, tuple[str, float]]:
     """Returns:
-        {tool use id: (agent id, meta mtime)} of session's subagents whose
-        harness meta file reads finished; the harness writes it when a
-        subagent ends, also a background one whose SubagentStop never
-        reaches the hook.
+        {tool use id: (agent id, end time)} of session's subagents whose
+        harness meta file reads finished, at the meta's mtime; the harness
+        writes it when a subagent ends, also a background one whose
+        SubagentStop never reaches the hook. A subagent whose transcript
+        has not been written for IDLE_S counts as ended at its last write:
+        one that died with its editor never gets a finished meta.
     """
     found = {}
+    idle_before = time.time() - IDLE_S
     with contextlib.suppress(OSError):
         for meta in projects_root().glob(f"*/{session}/subagents/agent-*.meta.json"):
             with contextlib.suppress(OSError):
                 data = read_object(meta)
-                if data.get("finished") is True and isinstance(data.get("toolUseId"), str):
-                    found[data["toolUseId"]] = (meta.name.removeprefix("agent-").removesuffix(".meta.json"), meta.stat().st_mtime)
+                if not isinstance(data.get("toolUseId"), str):
+                    continue
+                agent_id = meta.name.removeprefix("agent-").removesuffix(".meta.json")
+                if data.get("finished") is True:
+                    found[data["toolUseId"]] = (agent_id, meta.stat().st_mtime)
+                    continue
+                written = max([meta.stat().st_mtime, *(path.stat().st_mtime for path in meta.parent.glob(f"agent-{agent_id}.jsonl"))])
+                if written < idle_before:
+                    found[data["toolUseId"]] = (agent_id, written)
     return found
 
 
