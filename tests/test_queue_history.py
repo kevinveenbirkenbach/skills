@@ -228,6 +228,13 @@ class TestSeedRam(Isolated):
             self.assertEqual(self.queue.parts["holder"].seeded_ram(20.0), {self.queue.parts["common"].SEED: 20.0})
         self.assertEqual(self.queue.parts["holder"].seeded_ram(None), {})
 
+    def test_a_seeded_hold_books_its_learned_subkind_layer_instead_of_the_seed(self):
+        reviews = [{**row, self.queue.history.SUBKIND: "test/review"} for row in runs("other: review.py held-base", 5, LIGHT_USE, kind="test")]
+        entry = {**self.entry(True), self.queue.history.SUBKIND: "test/review"}
+        signatures, kinds = self.queue.history.learn(reviews, fixtures.NOW, CFG)
+        self.assertEqual(self.queue.parts["load"].footprint(entry, signatures, kinds)["ram"], LIGHT_USE)
+        self.assertEqual(self.queue.parts["load"].footprint({**entry, self.queue.history.SUBKIND: "test/e2e"}, signatures, kinds)["ram"], self.SEEDED)
+
     def test_negative_control_without_a_seed_the_unlearned_signature_books_its_kind_share(self):
         kind_only = runs(f"{REPO}: make test", 5, LIGHT_USE, kind="test")
         self.assertNotEqual(self.footprint(False, kind_only)["ram"], self.SEEDED)
