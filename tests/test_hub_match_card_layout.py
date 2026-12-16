@@ -62,7 +62,7 @@ const out = {
   unscored: shape({...commit, metrics: commit.metrics.slice(0, 2)}),
   bare: shape({...commit, metrics: [], score: ""}),
   free: shape({kind: "decision", agent: "Skills", title: "Pick?", metrics: [], score: "fix 9"}),
-  subject: strings(sandbox.matchHead(commit)).filter((text) => text.includes("feat: layout")).length,
+  subject: [...strings(sandbox.matchHead(commit)), ...sandbox.matchLead(commit).slice(1).filter(Boolean).flatMap(strings)].filter((text) => text.includes("feat: layout")).length,
   leads: {commit: lead(commit), other: lead({...commit, message: "chore: other subject\n\nbody"}), only: lead({...commit, message: "feat: layout"})},
 };
 sandbox.full = true;
@@ -133,7 +133,6 @@ class TestMatchCardLayout(unittest.TestCase):
                 "match-bar",
                 "match-place",
                 "h2",
-                "commit-message",
                 "muted commit-parent",
                 "match-stale",
             ],

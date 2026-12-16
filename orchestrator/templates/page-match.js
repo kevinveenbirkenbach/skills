@@ -1262,7 +1262,7 @@
       matchScore(card));
     const [place, upstream, ...notes] = matchFacts(card);
     return fullSize() ? h("header", {class: "match-head"}, bar, h("aside", {class: "match-facts", "aria-label": "Facts"}, place, upstream, notes))
-      : h("header", {class: "match-head"}, bar, place, upstream, matchLead(card), notes);
+      : h("header", {class: "match-head"}, bar, place, upstream, matchLead(card)[0], notes);
   }
 
   function matchPayload(card) {
@@ -1365,7 +1365,7 @@
     const commanded = card.kind === "ask" || card.kind === "command";
     const command = commanded ? commandBox(card) : null;
     const code = command || files.length || diffs.length ? codeBox(card.id, "open", [command, list, ...diffs], commanded ? card.command : "", [], null) : list;
-    const body = h("div", {class: "match-body data-scroll"}, fullSize() ? matchLead(card) : null, card.blocked ? h("p", {class: "match-blocked"}, icon("bi-hourglass-split"), revealed(card.blocked)) : null, waitClock(card), matchPayload(card), code);
+    const body = h("div", {class: "match-body data-scroll"}, fullSize() ? matchLead(card) : matchLead(card).slice(1), card.blocked ? h("p", {class: "match-blocked"}, icon("bi-hourglass-split"), revealed(card.blocked)) : null, waitClock(card), matchPayload(card), code);
     body.addEventListener("scroll", () => openOnScroll(body, ".match-file"), {passive: true});
     const stamp = greyStamp(card);
     const needs = stamp === "needs_you" ? needsOf(card.ref) : null;
