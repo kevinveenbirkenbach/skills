@@ -19,7 +19,9 @@ Returns:
         ref still names the first parent; a symbolic refs/heads/<branch> is
         refused.
         The signer runs with the account's HOME and default keyring
-        (signer_env(): no GNUPGHOME from the caller).
+        (signer_env(): no GNUPGHOME from the caller); an OpenPGP signature
+        is verified over the exact payload before the commit is written,
+        signed again up to SIGN_ATTEMPTS times, else refused.
     recorded_commits(), record_commit(): the ledger of the commits
         approval.py commit and tree-commit made and approval.py record
         recorded, which approval.py push reads; approved_commit() whether
@@ -48,6 +50,8 @@ SIGN_TIMEOUT = 300
 TRUE = ("true", "yes", "on", "1")
 IDENT = re.compile(r"[^<>\n\0]*[^<>\n\0 ][^<>\n\0]*")
 SIGNED = "[GNUPG:] SIG_CREATED "
+VERIFIED = "[GNUPG:] GOODSIG "
+SIGN_ATTEMPTS = 2
 SSH_LITERAL = ("key::", "ssh-", "ecdsa-", "sk-")
 SIGNER_ENV = ("GPG_TTY", "SSH_AUTH_SOCK", "LANG")
 LEDGER = staged_diff.ACCOUNT_HOME / ".local" / "state" / "kvb-orchestrator-approvals" / "commits.json"
@@ -92,15 +96,30 @@ def signer_env() -> dict[str, str]:
     return {"PATH": staged_diff.TRUSTED_PATH, "HOME": str(staged_diff.ACCOUNT_HOME), **{key: os.environ[key] for key in SIGNER_ENV if key in os.environ}}
 
 
+def openpgp_run(program: str, args: list[str], payload: bytes) -> subprocess.CompletedProcess:
+    try:
+        return subprocess.run([program, *args], input=payload, capture_output=True, timeout=SIGN_TIMEOUT, check=False, env=signer_env())
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise Refused(f"{program} failed: {error}") from error
+
+
+def verified_openpgp(program: str, payload: bytes, signature: bytes) -> bool:
+    with tempfile.NamedTemporaryFile(prefix="kvb-commit-sig-", suffix=".asc") as detached:
+        detached.write(signature)
+        detached.flush()
+        done = openpgp_run(program, ["--status-fd=1", "--verify", detached.name, "-"], payload)
+    return done.returncode == 0 and f"\n{VERIFIED}" in "\n" + done.stdout.decode("utf-8", "replace")
+
+
 def signed_openpgp(payload: bytes, config: Callable[[str], str], key: str) -> bytes:
     program = config("gpg.openpgp.program") or config("gpg.program") or "gpg"
-    try:
-        done = subprocess.run([program, "--status-fd=2", "-bsau", key], input=payload, capture_output=True, timeout=SIGN_TIMEOUT, check=False, env=signer_env())
-    except (OSError, subprocess.TimeoutExpired) as error:
-        raise Refused(f"{program} did not sign: {error}") from error
-    if done.returncode != 0 or f"\n{SIGNED}" not in "\n" + done.stderr.decode("utf-8", "replace"):
-        raise Refused(f"{program} did not sign: {done.stderr.decode('utf-8', 'replace').strip()[:500]}")
-    return done.stdout
+    for _ in range(SIGN_ATTEMPTS):
+        done = openpgp_run(program, ["--status-fd=2", "-bsau", key], payload)
+        if done.returncode != 0 or f"\n{SIGNED}" not in "\n" + done.stderr.decode("utf-8", "replace"):
+            raise Refused(f"{program} did not sign: {done.stderr.decode('utf-8', 'replace').strip()[:500]}")
+        if verified_openpgp(program, payload, done.stdout):
+            return done.stdout
+    raise Refused(f"{program} made {SIGN_ATTEMPTS} signatures that do not verify over the commit; nothing was written, run the row again")
 
 
 def signed_ssh(payload: bytes, config: Callable[[str], str], key: str) -> bytes:
@@ -115,7 +134,7 @@ def signed_ssh(payload: bytes, config: Callable[[str], str], key: str) -> bytes:
         try:
             done = subprocess.run([program, "-Y", "sign", "-n", "git", "-f", str(keyfile), *(["-U"] if literal else []), str(body)], capture_output=True, timeout=SIGN_TIMEOUT, check=False, env=signer_env(), stdin=subprocess.DEVNULL)
         except (OSError, subprocess.TimeoutExpired) as error:
-            raise Refused(f"{program} did not sign: {error}") from error
+            raise Refused(f"{program} failed: {error}") from error
         signature = body.with_name("payload.sig")
         if done.returncode != 0 or not signature.is_file():
             raise Refused(f"{program} did not sign: {done.stderr.decode('utf-8', 'replace').strip()[:500]}")
