@@ -3,12 +3,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
-import sys
 import unittest
-from pathlib import Path
-
-HERE = Path(__file__).resolve().parent
-sys.path[:0] = [str(HERE.parent), str(HERE)]
 
 import hub_e2e_kit as base
 from hub_case import HubCase
