@@ -14,6 +14,7 @@ button.score-point { cursor: pointer; }
 button.score-point:focus-visible { outline: 2px solid var(--accent); }
 .score-detail { position: absolute; top: calc(100% + 22px); right: -18px; z-index: 5; width: max-content; max-width: min(320px, 80vw); padding: 8px 10px; border: 1px solid var(--line-strong);
   border-radius: 8px; background: var(--panel); display: grid; gap: 4px; font-size: 0.85rem; text-align: left; }
+.score-detail[hidden] { display: none; }
 .score-detail em { color: var(--muted); }
 @keyframes score-spin { to { transform: rotate(1turn); } }
 :where(.calm) {

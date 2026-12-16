@@ -37,7 +37,7 @@ CARD = """
     opens: Boolean(card().querySelector(".match-who .avatar").closest("button.agent-link")),
     name: text(card().querySelector(".match-name")), age: text(card().querySelector(".match-age")),
     metrics: all(".match-metric", card()).map((chip) => [chip.dataset.metric, text(chip.querySelector("strong"))]),
-    under: Boolean(card().querySelector(".match-metrics")) && card().querySelector(".match-metrics").getBoundingClientRect().top >= card().querySelector(".match-name").getBoundingClientRect().bottom - 1,
+    grouped: Boolean(card().querySelector(".match-bar > .match-score > .match-metrics")),
     place: all(".match-place .match-where", card()).map((chip) => [chip.dataset.place, text(chip), chip.title]),
     paint: [card().dataset.pattern, card().style.getPropertyValue("--card-hue"), card().style.getPropertyValue("--card-hue-2"), getComputedStyle(card().querySelector(".match-head")).backgroundImage.includes("radial-gradient")],
     files: all(".match-file", card()).map((file) => file.dataset.path), accept: card().closest(".match-stack").querySelector(".match-accept").disabled,
@@ -189,7 +189,7 @@ class TestMatchReview(HubCase):
             with self.subTest(width=width):
                 self.assertEqual((stack["card"], stack["kind"], stack["stale"], stack["face"], stack["opens"]), (f"review:{self.commit}", "commit", "false", True, True), stack)
                 self.assertEqual((stack["name"], stack["age"]), ("Skills", "3 days"), stack)
-                self.assertEqual((stack["metrics"], stack["under"]), ([["fix", "95"], ["break", "3"]], True), stack)
+                self.assertEqual((stack["metrics"], stack["grouped"]), ([["fix", "95"], ["break", "3"]], True), stack)
                 opens = "click opens in VS Code, right-click copies the path"
                 place = [["branch", "feature/match", "Branch: feature/match (click copies)"], ["repo", "repo", f"Repository: /repo ({opens})"],
                          ["worktree", ".worktrees/feature/match", f"Worktree: /repo/.worktrees/feature/match ({opens})"], ["rules", "no rules", "MEDUSA rules: none (click copies)"]]

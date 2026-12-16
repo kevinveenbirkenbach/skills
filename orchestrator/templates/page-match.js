@@ -1183,27 +1183,11 @@
     return article;
   }
 
-  function matchHead(card) {
-    const [kindName, kindTone, kindIcon] = MATCH_KINDS[card.kind] || [card.kind, "neutral", "bi-collection"];
-    const metrics = card.metrics || [];
-    const scored = card.kind === "commit" && metrics.length ? ScoreRing.fromChips(metrics) : null;
-    const counted = card.kind === "commit" && card.view === "resolution" && card.upstream ? card.upstream : "";
-    return h("header", {class: "match-head"}, widenToggle(),
-      h("div", {class: "match-who"}, matchAgent(card.agent || "-"), h("span", {class: "match-age"}, ageWords(card.born)),
-        scored ? scoreRing(scored.overall, scored.subs, card.title) : null),
-      metrics.length ? h("ul", {class: "match-metrics", "aria-label": "Scores"}, metrics.map((metric) => h("li", {class: "match-metric", "data-metric": metric.id, title: revealed(`${metric.label}: ${metric.value}`)},
-        h("span", {"aria-hidden": "true"}, metric.emoji), h("span", {class: "match-metric-label"}, metric.label), h("strong", {}, revealed(metric.value))))) : null,
-      h("div", {class: "states"}, h("span", {class: "pill match-kind", "data-tone": kindTone}, icon(kindIcon), h("span", {class: "match-kind-name"}, kindName)), modeChip(card), card.gate ? pill(`gate ${card.gate}`, card.gate === "pass" ? "ok" : "bad") : null,
-        card.score && !metrics.length ? h("span", {class: "pill", "data-tone": "neutral"}, revealed(card.score)) : null, card.stale ? h("span", {class: "pill match-stale-pill", "data-tone": "bad"}, icon("bi-hourglass-split"), "stale") : null,
-        card.handed ? h("span", {class: "pill match-handed-pill", "data-tone": "warn", title: revealed(`Handed back to ${card.handed.agent} ${new Date(card.handed.at).toLocaleString()}, no new version since: ${card.handed.reason}`)}, icon("bi-arrow-return-left"), `${card.handed.agent}, no answer`) : null, prChips(card)),
-      placeRow(card),
-      counted ? h("p", {class: "commit-upstream", "data-tone": "warn", "data-view": card.view, title: `Bound by the review digest: ${card.upstream}`}, icon("bi-exclamation-triangle"), SignItems.viewWords(card.parent || "", card.view, card.upstream)) : null,
-      h("h2", {class: "match-title", "data-full": revealed(card.title_full || card.title)}, revealed(card.title)),
-      card.kind === "commit" && card.message ? h("pre", {class: "commit-message", title: "The commit message approval.py commit records, bound by the review digest"}, revealedLines(card.message)) : null,
-      card.kind === "ask" && card.message ? h("pre", {class: "commit-message"}, revealedLines(card.message)) : null,
-      card.kind === "commit" ? h("p", {class: "muted commit-parent", "data-view": card.view || null, title: `The parent commit the diff is drawn against, bound by the review digest: ${card.parent || "none, first commit"}`}, (counted ? `merge of ${card.parent.split(" ").slice(1).map((sha) => sha.slice(0, 12)).join(", ")} into ${card.parent.slice(0, 12)}` : SignItems.viewWords(card.parent || "", card.view || "", "")) || (card.parent ? `parent ${card.parent.slice(0, 12)}` : "first commit")) : null,
-      card.stale ? h("p", {class: "match-stale"}, icon("bi-exclamation-triangle"), revealed(card.stale_reason)) : null);
-  }
+  /**
+   * @returns {boolean} whether the deck shows its front card full size (354): the stack's data-full, which drawMatch()
+   * sets before it draws the card.
+   */
+  const fullSize = () => Boolean(matchView.dom) && matchView.dom.stack.dataset.full === "true";
 
   /**
    * @param {Object} card a decision card; a multi one keeps its toggled options in cardToggles() across redraws, and
@@ -1230,6 +1214,20 @@
     };
     const otherSelect = {picked: () => other.picked, set: (picked) => { other.picked = picked; resync(); }, typed: (text) => { other.text = text; resync(); }};
     return choiceDialog({...card, id: card.ref}, {pick, toggled, toggle: card.multi ? resync : null, otherSelect, chosen: kept ? kept.label : "", locked: lapsedCard(card), hint: `picked now, sent to ${card.agent || "its agent"} at the release`, group: "match-options", other: OTHER_PROMPT});
+  }
+
+  /** @param {Object} card an agent Match card. @returns {HTMLElement} its head (382): a bar of who and age, kind and states, the score and the size switches; then the place row, the title and the facts, or at full size the facts as a column beside the body (matchLead()). */
+  function matchHead(card) {
+    const [kindName, kindTone, kindIcon] = MATCH_KINDS[card.kind] || [card.kind, "neutral", "bi-collection"];
+    const bar = h("div", {class: "match-bar"}, widenToggle(),
+      h("div", {class: "match-who"}, matchAgent(card.agent || "-"), h("span", {class: "match-age"}, ageWords(card.born))),
+      h("div", {class: "states"}, h("span", {class: "pill match-kind", "data-tone": kindTone}, icon(kindIcon), h("span", {class: "match-kind-name"}, kindName)), modeChip(card), card.gate ? pill(`gate ${card.gate}`, card.gate === "pass" ? "ok" : "bad") : null,
+        card.stale ? h("span", {class: "pill match-stale-pill", "data-tone": "bad"}, icon("bi-hourglass-split"), "stale") : null,
+        card.handed ? h("span", {class: "pill match-handed-pill", "data-tone": "warn", title: revealed(`Handed back to ${card.handed.agent} ${new Date(card.handed.at).toLocaleString()}, no new version since: ${card.handed.reason}`)}, icon("bi-arrow-return-left"), `${card.handed.agent}, no answer`) : null, prChips(card)),
+      matchScore(card));
+    const [place, upstream, ...notes] = matchFacts(card);
+    return fullSize() ? h("header", {class: "match-head"}, bar, h("aside", {class: "match-facts", "aria-label": "Facts"}, place, upstream, notes))
+      : h("header", {class: "match-head"}, bar, place, upstream, matchLead(card), notes);
   }
 
   function matchPayload(card) {
@@ -1332,7 +1330,7 @@
     const commanded = card.kind === "ask" || card.kind === "command";
     const command = commanded ? commandBox(card) : null;
     const code = command || files.length || diffs.length ? codeBox(card.id, "open", [command, list, ...diffs], commanded ? card.command : "", [], null) : list;
-    const body = h("div", {class: "match-body data-scroll"}, card.blocked ? h("p", {class: "match-blocked"}, icon("bi-hourglass-split"), revealed(card.blocked)) : null, waitClock(card), matchPayload(card), code);
+    const body = h("div", {class: "match-body data-scroll"}, fullSize() ? matchLead(card) : null, card.blocked ? h("p", {class: "match-blocked"}, icon("bi-hourglass-split"), revealed(card.blocked)) : null, waitClock(card), matchPayload(card), code);
     body.addEventListener("scroll", () => openOnScroll(body, ".match-file"), {passive: true});
     const stamp = greyStamp(card);
     const needs = stamp === "needs_you" ? needsOf(card.ref) : null;
