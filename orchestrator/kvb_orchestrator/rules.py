@@ -15,13 +15,14 @@ from .signed import (
     review_signed,
     scopes,
     signing,
+    signing_env,
     verifier,
 )
 
 RULE_KINDS = ("ask", "review", "decision")
 RULE_INPUT = ("kind", "tool", "pattern", "scope", "expires")
 OWN_ASK = "ask"
-DRAFT_OPTIONS = ("agents", signing.SYNTAX, OWN_ASK)
+DRAFT_OPTIONS = ("agents", signing.SYNTAX, signing.ENV, OWN_ASK)
 SYNTAXES = ("glob", signing.REGEX)
 EVERY_AGENT = [signing.ALL_AGENTS]
 OFFER_LIMIT = 1000
@@ -147,6 +148,27 @@ def with_syntax(fields: dict, syntax: object) -> dict:
     return {**fields, signing.SYNTAX: signing.REGEX}
 
 
+def with_env(fields: dict, env: object) -> dict:
+    """Args:
+        fields: the checked fields of rule_fields().
+        env: {name: value glob} of the variables a command the ask rule
+            allows may set behind env, signing.env_problem() None; {} for
+            none.
+
+    Returns:
+        fields, with env for a rule that names a variable only, so a rule
+        without keeps the shape of every rule signed before.
+    """
+    if env == {}:
+        return fields
+    if fields["kind"] != "ask":
+        raise ToolError("only an ask rule names variables")
+    problem = signing.env_problem(env)
+    if problem:
+        raise ToolError(f"env refused: {problem}")
+    return {**fields, signing.ENV: env}
+
+
 def target_of(kind_name: str, agents: object) -> list[str]:
     """Returns:
         agents, once signing.agents_problem() accepts it and a review rule
@@ -173,6 +195,7 @@ def signed_fields(rule: object, now: float) -> dict:
     fields = rule_fields({**{name: rule[name] for name in ("tool", "pattern", "scope", "expires")}, "kind": rule["kinds"][0]}, agents, now)
     if fields["tool"] != rule["tool"]:
         raise ToolError("tool must not carry surrounding blanks")
+    fields = with_env(fields, rule.get(signing.ENV, {}))
     return with_syntax(fields, rule[signing.SYNTAX]) if signing.SYNTAX in rule else fields
 
 
@@ -204,6 +227,7 @@ class Offers:
 class Rules:
     def rule_offer(self, fields: dict) -> dict:
         rule = signing.targeted(signing.rule_payload(self.rules.fresh(), [fields["kind"]], fields["tool"], fields["pattern"], fields["scope"], fields["expires"]), fields["agents"])
+        rule = signing_env.env_rule(rule, fields.get(signing.ENV, {}))
         if signing.SYNTAX in fields:
             rule = signing.regex_rule(rule)
         visible(rule)
@@ -261,18 +285,20 @@ class Rules:
     def draft_fields(self, body: bytes) -> dict:
         """Args:
             body: the rules form's draft: RULE_INPUT, with agents when it
-                applies to one agent or group only, and syntax, glob or
-                regex, when it names one; without, the pattern is a glob.
+                applies to one agent or group only, syntax, glob or regex,
+                when it names one (without, the pattern is a glob), and env
+                when an ask rule names variables (with_env()).
 
         Returns:
             The checked fields of rule_fields() for agents the
-            Orchestrator knows, through with_syntax().
+            Orchestrator knows, through with_env() and with_syntax().
         """
         payload = decode(body)
         named = [name for name in DRAFT_OPTIONS if isinstance(payload, dict) and name in payload]
         expect(payload, (*RULE_INPUT, *named))
         fields = rule_fields(payload, payload["agents"] if "agents" in named else EVERY_AGENT, time.time())
         self.known_agents(fields["agents"])
+        fields = with_env(fields, payload.get(signing.ENV, {}))
         checked = with_syntax(fields, payload[signing.SYNTAX]) if signing.SYNTAX in named else fields
         if OWN_ASK in named:
             self.own_ask(checked, payload[OWN_ASK])

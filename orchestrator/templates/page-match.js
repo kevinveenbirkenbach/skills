@@ -1334,11 +1334,14 @@
   /**
    * @param {Object} card an ask or command card of Match.
    * @returns {Array<HTMLElement>} the card's command whole and wrapped in a box labelled Command (232), on an ask card
-   * but a raw one with the Allow-similar wand in its top right corner, then the divider to the file list.
+   * but a raw one with the Allow like this wand in its top right corner, the variables the command sets behind env
+   * listed above it, each name with its value (378), then the divider to the file list.
    */
   function commandBox(card) {
+    const env = card.env || [];
     return [h("section", {class: "match-command-box", "aria-label": "Command"},
       h("div", {class: "match-command-head"}, h("span", {class: "match-command-label"}, "Command"), card.kind === "ask" && !card.raw ? allowWand(card) : null),
+      env.length ? h("dl", {class: "match-env", "aria-label": "Variables"}, env.map((entry) => h("div", {class: "match-env-row"}, h("dt", {}, revealed(entry.name)), h("dd", {}, revealed(entry.value))))) : null,
       commandChip(signedCommand(card), "match-command approve")), h("hr", {class: "match-command-divider"})];
   }
 

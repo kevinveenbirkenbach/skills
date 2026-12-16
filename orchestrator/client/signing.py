@@ -14,6 +14,7 @@ from pathlib import Path
 
 import hub_limits
 import rule_scopes
+from signing_env import ENV, ENV_LIMIT, ENV_NAME, ENV_VALUE_LIMIT, env_value_problem
 
 RP_ID = "localhost"
 VERSION = 1
@@ -932,6 +933,22 @@ def regex_rule(rule: dict) -> dict:
     return {**rule, SYNTAX: REGEX}
 
 
+def env_problem(env: object) -> str | None:
+    """Returns:
+        Why env is no ENV of an ask rule, or None: 1 to ENV_LIMIT variables
+        env_value_problem() accepts, each an ENV_NAME with a value glob of at
+        most ENV_VALUE_LIMIT characters that hidden_problem() accepts.
+    """
+    if not isinstance(env, dict) or not 1 <= len(env) <= ENV_LIMIT:
+        return f"env must map 1 to {ENV_LIMIT} variable names to value globs"
+    for name, value in env.items():
+        if not ENV_NAME.fullmatch(name) or not isinstance(value, str) or len(value) > ENV_VALUE_LIMIT:
+            return f"env must map names like LANG to a value glob of at most {ENV_VALUE_LIMIT} characters"
+        if problem := env_value_problem(name, value):
+            return f"{name}: {problem}"
+    return hidden_problem(list(env.values()), ENV)
+
+
 def regex_problem(pattern: object) -> str | None:
     """Returns:
         Why pattern lies outside the safe subset a regex rule takes, or
@@ -1481,9 +1498,10 @@ def checked_approval(payload: object, now: float, cap: int) -> dict:
 
 
 def checked_rule(payload: object, now: float) -> dict:
-    if not isinstance(payload, dict) or set(payload) - {TARGET, SYNTAX} != RULE_KEYS or payload["v"] != VERSION or payload["kind"] != "rule":
+    if not isinstance(payload, dict) or set(payload) - {TARGET, SYNTAX, ENV} != RULE_KEYS or payload["v"] != VERSION or payload["kind"] != "rule":
         raise Refused("the payload is no rule")
     checked_target(payload)
+    checked_env(payload)
     if not isinstance(payload["id"], str) or not ID.fullmatch(payload["id"]):
         raise Refused("the rule holds no id")
     kinds = payload["kinds"]
@@ -1498,6 +1516,20 @@ def checked_rule(payload: object, now: float) -> dict:
     if type(payload["expires"]) is not int or payload["expires"] != NEVER:
         expiry(payload["expires"], now, RULE_LIFETIME)
     return payload
+
+
+def checked_env(payload: dict) -> None:
+    """Raises:
+        Refused when the rule carries ENV on a rule other than one ask rule,
+        or one env_problem() refuses.
+    """
+    if ENV not in payload:
+        return
+    if payload["kinds"] != ["ask"]:
+        raise Refused("only an ask rule names variables")
+    problem = env_problem(payload[ENV])
+    if problem:
+        raise Refused(f"the env is refused: {problem}")
 
 
 def checked_syntax(payload: dict) -> None:

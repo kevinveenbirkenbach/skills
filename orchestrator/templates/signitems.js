@@ -53,14 +53,16 @@ const SignItems = (() => {
   const DIRECT = ["post", "call", "note"];
 
   /**
-   * @param {Object} fields a rule draft as the page sends it: kind, tool, pattern, scope, expires, and agents and
+   * @param {Object} fields a rule draft as the page sends it: kind, tool, pattern, scope, expires, and agents, env and
    * syntax when it names them.
    * @param {string} id the rule id the hub offered.
-   * @returns {Object} signing.rule_payload() through targeted() and regex_rule(), as Rules.rule_offer() writes it.
+   * @returns {Object} signing.rule_payload() through targeted(), env_rule() and regex_rule(), as Rules.rule_offer()
+   * writes it: env only when it names a variable.
    */
   function rule(fields, id) {
     const agents = Array.isArray(fields.agents) ? fields.agents : [EVERYONE];
-    const payload = {v: 1, kind: "rule", id, kinds: [fields.kind], tool: pyStrip(fields.tool), pattern: fields.pattern, scope: fields.scope, expires: Math.trunc(fields.expires), agents};
+    const base = {v: 1, kind: "rule", id, kinds: [fields.kind], tool: pyStrip(fields.tool), pattern: fields.pattern, scope: fields.scope, expires: Math.trunc(fields.expires), agents};
+    const payload = fields.env && Object.keys(fields.env).length ? {...base, env: fields.env} : base;
     return fields.syntax === "regex" ? {...payload, syntax: "regex"} : payload;
   }
 

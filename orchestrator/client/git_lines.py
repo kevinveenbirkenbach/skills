@@ -230,17 +230,22 @@ def line_grant(command: str) -> str | None:
 
 def segment_grant(part: shell_segments.Segment) -> str | None:
     """Returns:
-        command_grant() of one segment: None unless plain_segment(); "" when
-        it does not reach git; else granted_verb() of it when every word is
-        a clean_word(), None otherwise.
+        command_grant() of one segment as the program past its plain env
+        prefix (shell_segments.program()) runs: None for such a prefix on a
+        segment that reaches git, and unless plain_segment(), so for env
+        behind env too; "" when it does not reach git; else granted_verb()
+        of it when every word is a clean_word(), None otherwise.
     """
-    if not plain_segment(part):
+    run = shell_segments.program(part)
+    if run is not part and reaches_git(part.text, [list(zip(part.words, part.values, strict=True))]):
         return None
-    if not reaches_git(part.text, [list(zip(part.words, part.values, strict=True))]):
+    if not plain_segment(run):
+        return None
+    if not reaches_git(run.text, [list(zip(run.words, run.values, strict=True))]):
         return ""
-    if not all(clean_word(raw) for raw in part.words):
+    if not all(clean_word(raw) for raw in run.words):
         return None
-    return granted_verb(list(part.values))
+    return granted_verb(list(run.values))
 
 
 def command_grant(command: str) -> str | None:

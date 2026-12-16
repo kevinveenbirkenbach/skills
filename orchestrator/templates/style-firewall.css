@@ -113,6 +113,14 @@
 .allow-tab[aria-selected="true"] { border-color: var(--accent); color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .allow-adjust, .allow-experts { display: grid; gap: 8px; min-width: 0; }
 .allow-adjust > summary, .allow-experts > summary { cursor: pointer; font-weight: 600; }
+.allow-env { display: grid; gap: 6px; min-width: 0; margin: 0; padding: 6px 10px 8px; border: 1px solid var(--line); border-radius: 8px; }
+.allow-env > legend { padding: 0 4px; font-weight: 600; }
+.allow-env > p { margin: 0; font-size: var(--fs-sm); }
+.allow-env-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.allow-env-row > code { flex: none; }
+.allow-env-row > .field { flex: 1 1 auto; min-width: 0; }
+.allow-env-refused { margin: 0; padding-left: 18px; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.allow-env-chips { display: inline-flex; flex-wrap: wrap; gap: 4px; }
 .allow-globs { display: flex; flex-wrap: wrap; gap: 8px; }
 .allow-globs label { display: grid; flex: 1 1 200px; gap: 4px; min-width: 0; }
 .allow-dir { display: flex; flex: 1 1 160px; min-width: 0; }

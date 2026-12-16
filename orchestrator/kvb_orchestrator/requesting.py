@@ -7,7 +7,7 @@ from .errors import Conflict, Missing, ToolError
 from .fields import MCP_WAIT_CAP, bounded, decode, expect, field, seconds
 from .records import iso_epoch
 from .rules import EVERY_AGENT, rule_fields, rule_matches, signed_fields, subject_of
-from .signed import scopes, signing
+from .signed import scopes, signing, signing_env
 
 AGENT_CAP = 3
 TOTAL_CAP = 20
@@ -30,8 +30,8 @@ def created_of(record: dict) -> float:
 def unsigned_rule(record: dict) -> dict:
     """Args:
         record: id, kind, tool, pattern, scope and expires of a rule, with
-            agents when it applies to one agent or group only and syntax
-            regex for a regex rule.
+            agents when it applies to one agent or group only, env when it
+            names variables and syntax regex for a regex rule.
 
     Returns:
         The rule, on, with the payload it would sign as its proof, for
@@ -40,6 +40,7 @@ def unsigned_rule(record: dict) -> dict:
     payload = signing.rule_payload(record["id"], [record["kind"]], record["tool"], record["pattern"], record["scope"], int(record["expires"]))
     if "agents" in record:
         payload = signing.targeted(payload, record["agents"])
+    payload = signing_env.env_rule(payload, record.get(signing.ENV, {}))
     if record.get(signing.SYNTAX) == signing.REGEX:
         payload = signing.regex_rule(payload)
     return {**{key: record[key] for key in RULE_FIELDS}, "enabled": True, "proof": {"payload": payload, "assertion": None}}

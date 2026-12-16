@@ -26,6 +26,7 @@ hub_limits = importlib.import_module("hub_limits")
 permission_hook = importlib.import_module("permission_hook")
 staged_diff = importlib.import_module("staged_diff")
 GH_LINE = "env GH_CONFIG_DIR=/tmp/gh gh api graphql -f query='query { viewer { login } }' --jq '.data.viewer.login'"
+UNSET_LINE = "env -u GH_TOKEN gh api graphql -f query='query { viewer { login } }' --jq '.data.viewer.login'"
 DIALOG_LINES = (
     'git commit -m "$(git add -A)"', "git commit -m `id`", "git commit -m x; true", "git commit -F msg.txt", "git commit -a", "bash -c 'git commit -am x'", "git com''mit -a",
     "git ship", "git cherry-pick main", "git stash pop", "git stash", "git pull", "git merge --no-ff -m x main", "git rebase main", "git revert --no-edit HEAD", "git am x.patch",
@@ -258,7 +259,7 @@ class TestHubAsks(HubCase):
             self.assertEqual(self.finish(self.hook(self.port, "0.5", {**HOOK, "cwd": str(repo), "tool_input": {"command": command}})), (0, ""))
             return [ask["raw"] for ask in self.httpd.hub.asks.listed() if ask["command"] == command]
 
-        for command, raw in (("git status", [False]), (GH_LINE, [True]), ("exec ls", [True]), ("bash x.sh", [True])):
+        for command, raw in (("git status", [False]), (GH_LINE, [False]), (UNSET_LINE, [True]), ("exec ls", [True]), ("bash x.sh", [True])):
             with self.subTest(command=command):
                 self.assertEqual(reached(command), raw)
         git(repo, "config", "filter.planted.clean", "touch planted")
@@ -267,7 +268,7 @@ class TestHubAsks(HubCase):
     def test_a_raw_ask_runs_as_typed_only_under_a_signature_over_it_alone(self):
         self.claim("s1", "Skills session")
         signer = self.pin()
-        command = GH_LINE
+        command = UNSET_LINE
 
         def asked(proof_of: Callable[[str], dict]) -> tuple[int, str]:
             process = self.hook(self.port, "20", {**HOOK, "tool_input": {"command": command}})

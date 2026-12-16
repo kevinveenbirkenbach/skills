@@ -1,7 +1,7 @@
   const ALLOW_CLASSES = {literal: "literal", number: "any number", sha: "any sha", word: "any word", path: "any path below"};
   const ALLOW_PLACEHOLDERS = {number: "‹number›", sha: "‹sha›", word: "‹word›"};
-  const ALLOW_TITLE = "Allow similar commands…";
-  const ALLOW_WAND = "Allow similar…";
+  const ALLOW_TITLE = "Allow like this…";
+  const ALLOW_WAND = "Allow like this";
   const ALLOW_ASK = "What should be allowed?";
   const ALLOW_FORM = "readonly:";
   const ALLOW_RECOMMENDED = "recommended";
@@ -158,9 +158,36 @@
   const allowLine = (mark, command) => h("li", {class: "allow-line"}, h("span", {class: "allow-mark", "aria-hidden": "true"}, mark), commandChip(command, "allow-example"));
 
   /**
-   * @param {Object} parts {agents, where, date, words, picks, form, data}: whom the rule applies to, its scope in words
-   * as the hub words it, its last day or "" for none, the command's word rows with their picks, the chosen read-only
-   * form or null, and the suggest answer.
+   * @param {Object} env {name: value} of the variables the ask's command sets behind env, as the hub drafted them.
+   * @param {Array<Object>} refused {name, reason} of each variable the command sets that no rule may cover, which the
+   * wizard never offers.
+   * @param {Function} changed runs after a value glob edit.
+   * @returns {Object} {node, read}: under Variables one value glob field per drafted variable and each refused one with
+   * its reason, null for none (378); what reads the fields back as the rule's env.
+   */
+  function allowEnv(env, refused, changed) {
+    const rows = Object.entries(env || {}).map(([name, value]) => ({name, field: h("input", {class: "field", type: "text", value, "data-env": name, "data-history": "rule-env", "aria-label": revealed(`Value of ${name}`), on: {input: changed}})}));
+    const never = refused || [];
+    return {
+      node: rows.length || never.length ? h("fieldset", {class: "allow-env", "aria-label": "Variables"}, h("legend", {}, "Variables"),
+        h("p", {class: "muted"}, "The rule allows only these variables, each with a value its glob matches."),
+        rows.map((row) => h("label", {class: "allow-env-row"}, h("code", {}, revealed(`${row.name}=`)), row.field)),
+        never.length ? h("ul", {class: "allow-env-refused", "aria-label": "Never covered"}, never.map((entry) => h("li", {"data-refused-env": entry.name}, h("code", {}, revealed(entry.name)), revealed(`: ${entry.reason}`)))) : null) : null,
+      read: () => Object.fromEntries(rows.map((row) => [row.name, row.field.value])),
+    };
+  }
+
+  /**
+   * @param {Object} env {name: value glob} of the rule's variables.
+   * @returns {Array<HTMLElement>} one chip per variable, its value quoted, so a value holding a blank or a = never
+   * reads as a second variable.
+   */
+  const allowEnvChips = (env) => Object.entries(env).map(([name, value]) => h("span", {class: "allow-token variable", "data-env-chip": name}, revealed(`${name}=${JSON.stringify(value)}`)));
+
+  /**
+   * @param {Object} parts {agents, where, date, env, words, picks, form, data}: whom the rule applies to, its scope in
+   * words as the hub words it, its last day or "" for none, its {name: value glob} variables, the command's word rows
+   * with their picks, the chosen read-only form or null, and the suggest answer.
    * @returns {Array<HTMLElement>} the rule as a sentence (202), a read-only form's refusals, then up to two ✅ asks it
    * allows and two ❌ near misses.
    */
@@ -168,8 +195,10 @@
     const allowed = allowAllowed(parts.data).slice(0, ALLOW_EXAMPLES);
     const refused = (parts.data.refused || []).slice(0, ALLOW_EXAMPLES);
     const until = parts.date ? `until ${parts.date}` : "forever";
+    const variables = allowEnvChips(parts.env);
     return [
-      h("p", {class: "allow-sentence-line"}, revealed(`Allows ${parts.agents} ${parts.where} ${until}: `), allowTokens(parts.words, parts.picks, parts.form)),
+      h("p", {class: "allow-sentence-line"}, revealed(`Allows ${parts.agents} ${parts.where} ${until}${variables.length ? " with " : ""}`), variables.length ? h("span", {class: "allow-tokens allow-env-chips"}, variables) : null, ": ",
+        allowTokens(parts.words, parts.picks, parts.form)),
       parts.form ? h("p", {class: "muted allow-refuses"}, revealed(`Never: ${parts.form.refuses.join(", ")}.`)) : null,
       allowed.length ? h("ul", {class: "allow-allowed", "aria-label": "Allowed"}, allowed.map((command) => allowLine("✅", command))) : null,
       refused.length ? h("ul", {class: "allow-refused", "aria-label": "Refused"}, refused.map((command) => allowLine("❌", command))) : null,
@@ -319,16 +348,19 @@
   /**
    * @param {string} ask the id of the ask.
    * @param {Object} data the first answer of POST /api/rules/suggest, with the ask's tool, the scopes the hub offers
-   * and the one it drafted, words, the default picks and the read-only forms the command fits.
+   * and the one it drafted, the variables it drafted, words, the default picks and the read-only forms the command
+   * fits.
    * @param {Array<Object>} tabs allowTabs() of the ask.
    * @returns {Array<HTMLElement>} the dialog in one column (237): "What should be allowed?" with the ✨ assistant, the
-   * rule as a sentence with its ✅ and ❌ examples, the tabs, the word chips folded behind "Adjust words", the regex,
-   * tool, scope and assistant settings folded behind "For experts", then the scope chips, applies-to, the
-   * Time-bound switch, active and Sign, which stays off with its reason while the rule would not allow its own ask (261).
+   * rule as a sentence with its ✅ and ❌ examples, the tabs, the variables (allowEnv()), the word chips folded behind
+   * "Adjust words", the regex, tool, scope and assistant settings folded behind "For experts", then the scope chips,
+   * applies-to, the Time-bound switch, active and Sign, which stays off with its reason while the rule would not allow
+   * its own ask (261).
    */
   function allowWizard(ask, data, tabs) {
     const tool = h("input", {class: "field", type: "text", "aria-label": "Tool", value: data.tool, "data-history": "rule-tool"});
     const scope = allowScope(data.scopes, data.scope, () => recount());
+    const env = allowEnv(data.env, data.refused_env, () => recount());
     const target = targetSelect("Applies to", null);
     const expiry = allowExpiry(() => {
       speak();
@@ -344,11 +376,11 @@
     let ticket = 0;
     let verdict = 0;
     const pick = () => (current.form ? `${ALLOW_FORM}${current.form.id}` : rows.map((row) => row.pick()));
-    const draft = (picks) => ({ask, picks, tool: tool.value.trim(), scope: scope.read(), agents: ruleAgents("ask", target.value)});
-    const fields = () => ({kind: "ask", tool: tool.value.trim(), pattern: current.pattern, scope: scope.read(), expires: allowEnd(expiry.date(), data.never), agents: ruleAgents("ask", target.value), syntax: "regex", ask});
+    const draft = (picks) => ({ask, picks, tool: tool.value.trim(), scope: scope.read(), agents: ruleAgents("ask", target.value), env: env.read()});
+    const fields = () => ({kind: "ask", tool: tool.value.trim(), pattern: current.pattern, scope: scope.read(), expires: allowEnd(expiry.date(), data.never), agents: ruleAgents("ask", target.value), env: env.read(), syntax: "regex", ask});
     const speak = () => {
       const agents = target.selectedOptions && target.selectedOptions[0] ? target.selectedOptions[0].textContent : "every agent";
-      sentence.replaceChildren(...allowSentence({agents, where: current.data.where, date: expiry.date(), words: data.words, picks: rows.map((row) => row.pick()), form: current.form, data: current.data}));
+      sentence.replaceChildren(...allowSentence({agents, where: current.data.where, date: expiry.date(), env: env.read(), words: data.words, picks: rows.map((row) => row.pick()), form: current.form, data: current.data}));
     };
     const judge = async () => {
       verdict += 1;
@@ -451,7 +483,7 @@
     const form = h("form", {class: "rule-form allow-form", "aria-label": ALLOW_TITLE},
       describe.node, sentence, out.problem, out.live,
       buttons.length ? h("div", {class: "allow-tabs", role: "tablist", "aria-label": "Preset rules"}, buttons) : null,
-      adjust, experts, scope.node,
+      env.node, adjust, experts, scope.node,
       h("label", {}, "Applies to", target),
       expiry.node,
       h("div", {class: "allow-sign"}, reason, h("label", {class: "check"}, enabled, "active"), create));

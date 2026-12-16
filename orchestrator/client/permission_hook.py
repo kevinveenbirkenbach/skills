@@ -191,7 +191,10 @@ def unapprovable(ask: dict) -> bool:
         Whether the hook cannot verify a Bash ask: git_lines.git_grant()
         refuses its line in its directory, or grants the commit verb to a
         command that is no commit_target(). Such an ask reaches the hub only
-        raw, and only when raw_card() holds.
+        raw, and only when raw_card() holds. A segment behind a plain env
+        prefix (shell_segments.program()) is verified as the program it
+        runs, so a rule may cover it, its variables matched apart
+        (rule_match.env_allowed()).
     """
     if ask["tool"] != SHELL:
         return False
