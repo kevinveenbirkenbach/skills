@@ -1,15 +1,22 @@
   const HUB_HASH = /^[0-9a-f]{64}$/;
+  const MARKS_ROUTE = "/api/match/marks";
+  const MARKS_ASK = 5000;
   const REVEALED_SEEN = "revealed\n";
   const seenPainted = new WeakMap();
+  const cardMarks = {last: Promise.resolve(), sent: new Set(), restored: new Set()};
 
   /**
    * @param {object} card a Match card with hunks (path to hunk hashes).
    * @param {string[]} record the hunk hashes of a file the operator now has on screen, [] to only ask.
-   * Counts them seen at once and repaints; the hub hears every hash recorded since its last write and is asked for every
-   * hunk of the card in one write after the draw (seenFlush()).
+   * Counts them seen at once and repaints; the hub hears every hash not yet kept for this card and is asked for every
+   * hunk of the card in one write after the draw (seenFlush()); hashes still waiting for another card go first.
    */
   function seenSync(card, record) {
-    record.filter((hash) => !matchView.seenHunks.has(hash)).forEach((hash) => matchView.seenPending.add(hash));
+    if (matchView.seenCard && matchView.seenCard.id !== card.id && matchView.seenPending.size) {
+      window.clearTimeout(matchView.seenTimer);
+      seenFlush();
+    }
+    record.filter((hash) => !cardMarks.sent.has(`${card.id}\n${hash}`)).forEach((hash) => matchView.seenPending.add(hash));
     record.forEach((hash) => matchView.seenHunks.add(hash));
     matchView.seenCard = card;
     seenPaint();
@@ -19,12 +26,76 @@
   async function seenFlush() {
     const card = matchView.seenCard;
     const record = [...matchView.seenPending].filter((hash) => HUB_HASH.test(hash));
+    const ask = MatchSeen.allOf(card);
     Object.assign(matchView, {seenTimer: 0, seenPending: new Set()});
-    const seen = await seenAsk(record, MatchSeen.allOf(card));
-    if (seen) {
-      seen.forEach((hash) => matchView.seenHunks.add(hash));
+    const [seen, marks] = await Promise.all([seenAsk(record, ask), marksAsk(card, record, MatchSeen.SEEN, ask)]);
+    if (marks) {
+      record.forEach((hash) => cardMarks.sent.add(`${card.id}\n${hash}`));
+    }
+    [...(seen || []), ...(marks ? marks.seen : [])].forEach((hash) => matchView.seenHunks.add(hash));
+    if (seen || marks) {
       openedFrom(matchOpenKey(card), card.hunks, matchView.seenHunks);
+      if (marks) {
+        verdictsBack(card, marks.verdicts);
+      }
       seenPaint();
+    }
+  }
+
+  /**
+   * @param {object} card a Match card.
+   * @param {string[]} record hunk hashes of its files that take verdict; a page-only fingerprint is never sent.
+   * @param {string} verdict MatchSeen.SEEN, fine, flag or "" as seen.HunkMarks.mark() takes it.
+   * @param {string[]} ask hunk hashes whose marks the page wants.
+   * @returns {Promise<object|null>} the hub's marks of the card among ask, {seen, verdicts}, null when it did not answer,
+   * after a toast naming why; each call waits for the one before, so the hub takes the marks in the order they were set,
+   * and sends record and ask in parts of at most MARKS_ASK hashes (seen.OPENED_ASK).
+   */
+  function marksAsk(card, record, verdict, ask) {
+    const own = record.filter((hash) => HUB_HASH.test(hash));
+    const part = (list, index) => list.slice(index * MARKS_ASK, (index + 1) * MARKS_ASK);
+    const parts = Array.from({length: Math.max(1, Math.ceil(Math.max(own.length, ask.length) / MARKS_ASK))}, (_, index) => ({card: card.id, record: part(own, index), verdict, ask: part(ask, index)}));
+    const sent = cardMarks.last.then(() => Promise.all(parts.map((body) => sendJson(MARKS_ROUTE, body))));
+    cardMarks.last = sent;
+    return sent.then((results) => {
+      const failed = results.find((result) => !(result.ok && result.data && Array.isArray(result.data.seen) && Boolean(result.data.verdicts) && typeof result.data.verdicts === "object"));
+      if (failed) {
+        toast("Review marks not kept", fail(failed), false);
+        return null;
+      }
+      return {seen: results.flatMap((result) => result.data.seen), verdicts: Object.assign({}, ...results.map((result) => result.data.verdicts))};
+    });
+  }
+
+  /**
+   * @param {object} card a Match card.
+   * @param {string[]} paths files of it whose verdict just changed in this page (judgeFiles()).
+   * @param {string} verdict fine or flag, "" taken back; the hub keeps it on each hunk of those files.
+   */
+  function markVerdicts(card, paths, verdict) {
+    const record = (card.files || []).filter((file) => paths.includes(file.path)).flatMap((file) => MatchSeen.hashesOf(card, file) || []);
+    if (record.length) {
+      marksAsk(card, record, verdict, []);
+    }
+  }
+
+  /**
+   * @param {object} card a Match card, its marks just come from the hub.
+   * @param {Object<string, string>} verdicts the verdicts the hub keeps for it by hunk hash.
+   * Once per card and hash (cardKey()), gives each file this page has not judged the verdict all its hunks hold
+   * (MatchSeen.fileVerdicts()) and redraws its open detail view; a later answer never overrides a verdict set or taken
+   * back in this page.
+   */
+  function verdictsBack(card, verdicts) {
+    if (cardMarks.restored.has(cardKey(card))) {
+      return;
+    }
+    cardMarks.restored.add(cardKey(card));
+    const judged = judgedOf(card);
+    const found = MatchSeen.fileVerdicts(card, verdicts).filter(([path]) => !judged.has(path));
+    found.forEach(([path, verdict]) => judged.set(path, verdict));
+    if (found.length && focusedOn(card)) {
+      drawMatch(true);
     }
   }
 

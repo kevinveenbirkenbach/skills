@@ -7,13 +7,15 @@ import subprocess
 import unittest
 
 from hub_support import HUB
+from kvb_orchestrator import seen
+from kvb_orchestrator.errors import ToolError
 
 TEMPLATES = HUB / "templates"
 A = "a" * 64
 B = "b" * 64
 C = "c" * 64
 PICKS = {
-    "page-seen.js": ("HUB_HASH", "REVEALED_SEEN", "revealedPatch", "matchSeenView", "patchShown", "seenSync", "seenFlush", "focusSeen"),
+    "page-seen.js": ("HUB_HASH", "MARKS_ROUTE", "MARKS_ASK", "REVEALED_SEEN", "cardMarks", "revealedPatch", "matchSeenView", "patchShown", "seenSync", "seenFlush", "marksAsk", "verdictsBack", "focusSeen"),
     "page-match.js": ("matchOpenKey", "fileHunks", "unseenOf"),
     "page-prdiffs.js": ("prUnshown", "prWaiting"),
     "page-opened.js": ("seenStore", "seenAsk"),
@@ -26,7 +28,9 @@ const sandbox = {
   MatchSeen: require(process.argv[2]), diffView: {revealed: new Map()}, OPENED_ROUTE: "/api/opened",
   matchView: {seenHunks: new Set([process.argv[3], process.argv[4]]), seenPending: new Set(), seenTimer: 0, seenCard: null, focus: {key: "review:7@d7", page: 0, steps: []}},
   window: {setTimeout: (fn) => timers.push(fn)}, seenPaint: () => null, markOpened: () => null, openedFrom: () => null, matchFold: () => ({mode: "open"}), diffShown: () => true,
-  sendJson: async (route, body) => { sent.push(body); return {ok: true, data: {seen: [], kept: true}}; },
+  sendJson: async (route, body) => { sent.push([route, body]); return {ok: true, data: {seen: [], kept: true, verdicts: {}}}; },
+  cardKey: (card) => card.id, judgedOf: () => new Map(), focusedOn: () => false,
+  toasts: [], fail: (result) => [`${result.status} ${result.text}`], toast: (title, lines, ok) => sandbox.toasts.push([title, lines, ok]),
 };
 vm.runInNewContext(process.argv[1], sandbox);
 sandbox.card = {id: "review:7", kind: "commit", diff_sha256: "d7", files: [{path: "a.py"}, {path: "b.py"}], hunks: {"a.py": [process.argv[3]], "b.py": [process.argv[4]]}};
@@ -39,7 +43,15 @@ const unseen = () => vm.runInNewContext("unseenOf(card).map((file) => file.path)
   vm.runInNewContext(`seenSync(card, [${JSON.stringify(process.argv[5])}])`, sandbox);
   out.drawn = unseen();
   await timers[0]();
-  out.sent = sent;
+  out.sent = sent.filter(([route]) => route === sandbox.OPENED_ROUTE).map(([, body]) => body);
+  out.marked = sent.filter(([route]) => route === sandbox.MARKS_ROUTE).map(([, body]) => body);
+  sandbox.many = Array.from({length: 12001}, (_, index) => index.toString(16).padStart(64, "0"));
+  sent.length = 0;
+  out.big = await vm.runInNewContext("marksAsk(card, many, 'fine', many)", sandbox);
+  out.parts = sent.map(([, body]) => body);
+  const answer = sandbox.sendJson;
+  sandbox.sendJson = async (route, body) => (body.ask[0] === sandbox.many[5000] ? {ok: false, status: 400, text: "record must list at most 5000", data: null} : answer(route, body));
+  out.failed = [await vm.runInNewContext("marksAsk(card, many, 'fine', many)", sandbox), sandbox.toasts];
   console.log(JSON.stringify(out));
 })();
 """
@@ -97,6 +109,25 @@ class TestRevealedSeen(unittest.TestCase):
 
     def test_the_hub_hears_the_new_hash_and_asks_for_the_cards_hashes_but_never_hears_the_reveal(self):
         self.assertEqual(self.data["sent"], [{"record": [], "ask": [A, B]}, {"record": [C], "ask": [A, B]}])
+        self.assertEqual(self.data["marked"], [{"card": "review:7", "record": [C], "verdict": "seen", "ask": [A, B]}])
+
+    def test_marks_past_the_hubs_limit_go_in_parts_the_hub_takes_and_their_answers_join(self):
+        self.assertEqual([[len(body["record"]), len(body["ask"])] for body in self.data["parts"]], [[5000, 5000], [5000, 5000], [2001, 2001]])
+        for body in self.data["parts"]:
+            seen.checked(record=body["record"], ask=body["ask"])
+        self.assertEqual(self.data["big"], {"seen": [], "verdicts": {}})
+
+    def test_negative_control_unparted_marks_are_refused_by_the_hub(self):
+        found = probed({"page-seen.js": ("list.slice(index * MARKS_ASK, (index + 1) * MARKS_ASK)", "list")})
+        with self.assertRaises(ToolError):
+            seen.checked(record=found["parts"][0]["record"], ask=found["parts"][0]["ask"])
+
+    def test_a_refused_part_answers_no_marks_and_says_why(self):
+        self.assertEqual(self.data["failed"], [None, [["Review marks not kept", ["400 record must list at most 5000"], False]]])
+
+    def test_negative_control_a_refused_part_dropped_without_a_word(self):
+        found = probed({"page-seen.js": ('        toast("Review marks not kept", fail(failed), false);\n', "")})
+        self.assertEqual(found["failed"], [None, []])
 
     def test_negative_control_the_masked_hashes_count_a_revealed_file_seen_before_its_clear_text_was_drawn(self):
         found = probed({"page-match.js": ("MatchSeen.blocking(matchSeenView(card), matchView.seenHunks)", "MatchSeen.blocking(card, matchView.seenHunks)")})

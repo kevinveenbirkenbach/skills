@@ -292,8 +292,9 @@
   const fileComments = (count) => (count === 1 ? "1 file comment" : `${count} file comments`);
   const MATCH_SCROLL_SHARE = 0.25;
   const FOCUS_TOP = 8;
+  const FOCUS_SETTLE_FRAMES = 4;
   const PICK_AT_LEAST_ONE = "Pick at least one option";
-  const matchView = {cards: null, backlog: [], order: [], marks: new Map(), markSeq: 0, drafts: new Map(), typing: null, focus: null, judged: new Map(), opened: new Map(), decisions: new Map(), toggles: new Map(), others: new Map(), history: [], release: null, releasing: false, released: new Map(), releaseTick: null, lingers: 0, front: null, shown: "", drag: null, dom: null, sig: "", fetched: 0, loading: false, press: null, flying: false, openBefore: 0, epoch: 0, timer: null, shuffle: null, paused: null, slot: "later", flipped: "", liveTimer: 0, turn: 0, files: {card: "", current: "", closed: []}, counts: null, waits: 0, watched: null, hiddenOnly: false, revealed: false, needSkipped: new Set(), ring: {ids: [], idle: new Set()}, seenHunks: new Set(), seenPending: new Set(), seenCard: null, seenTimer: 0, follow: "", handAt: -Infinity};
+  const matchView = {cards: null, backlog: [], order: [], marks: new Map(), markSeq: 0, drafts: new Map(), typing: null, focus: null, judged: new Map(), opened: new Map(), decisions: new Map(), toggles: new Map(), others: new Map(), history: [], release: null, releasing: false, released: new Map(), releaseTick: null, lingers: 0, front: null, shown: "", drag: null, dom: null, sig: "", fetched: 0, loading: false, press: null, flying: false, openBefore: 0, epoch: 0, timer: null, shuffle: null, paused: null, slot: "later", flipped: "", liveTimer: 0, turn: 0, files: {card: "", current: "", closed: []}, counts: null, waits: 0, watched: null, hiddenOnly: false, revealed: false, needSkipped: new Set(), parked: new Set(), ring:{ids: [], idle: new Set()}, seenHunks: new Set(), seenPending: new Set(), seenCard: null, seenTimer: 0, follow: "", handAt: -Infinity, focusWatch: null};
   Funnel.section(MATCH_PAGE, {kind: "show", name: "Match", items: matchFunnelItems, warn: () => matchView.waits});
 
   /**
@@ -438,6 +439,13 @@
     const placed = !decided || kept.includes(RELEASE) ? kept : [...kept, RELEASE];
     return [...placed.filter((id) => !idle.has(id)), ...placed.filter((id) => idle.has(id))];
   }
+
+  /**
+   * @param {string[]} order the deck order: card ids and RELEASE.
+   * @param {Set<string>} parked the ids of the CLI-only cards D passed in the detail view (parkCard()).
+   * @returns {string[]} order with the parked cards behind every other card, each group in its order so far.
+   */
+  const parkedLast = (order, parked) => [...order.filter((id) => !parked.has(id)), ...order.filter((id) => parked.has(id))];
 
   /**
    * @param {string[]} rotation the shown deck in order: card ids and RELEASE.
@@ -1450,7 +1458,7 @@
     }
     matchView.follow = "";
     if (next && (next.files || []).length) {
-      matchView.focus = {key: cardKey(next), page: 0, steps: [], dom};
+      focusStart(next, dom);
     }
   }
 
@@ -1657,7 +1665,8 @@
 
   /**
    * @param {object} card a Match card.
-   * @returns {Map<string, string>} its file verdicts by path, fine or flag, kept across focus mode until the release.
+   * @returns {Map<string, string>} its file verdicts by path, fine or flag, kept across focus mode until the release;
+   * change them through judgeFiles() only, so the hub keeps them.
    */
   function judgedOf(card) {
     const key = cardKey(card);
@@ -1665,6 +1674,41 @@
       matchView.judged.set(key, new Map());
     }
     return matchView.judged.get(key);
+  }
+
+  /**
+   * @param {object} card a Match card.
+   * @param {string[]} paths files of it that take verdict.
+   * @param {string} verdict fine or flag, "" taking their verdict back.
+   * Sets the verdicts in judgedOf() and in the hub's marks of the card (markVerdicts()).
+   */
+  function judgeFiles(card, paths, verdict) {
+    const verdicts = judgedOf(card);
+    paths.forEach((path) => (verdict ? verdicts.set(path, verdict) : verdicts.delete(path)));
+    markVerdicts(card, paths, verdict);
+  }
+
+  /**
+   * @param {object} card a card about to show in file mode.
+   * @param {object} dom the Match screen it shows on.
+   * Opens focus mode on its first page, ending one still open (focusEnd()), and binds the stream's scroll spy
+   * (focusSpy()) and its hand stamps (handScrolled()) once to the stack, for as long as this focus lasts
+   * (matchView.focusWatch): a redraw binds none.
+   */
+  function focusStart(card, dom) {
+    focusEnd();
+    matchView.focusWatch = new AbortController();
+    const bound = {passive: true, capture: true, signal: matchView.focusWatch.signal};
+    ["wheel", "touchmove", "pointerdown"].forEach((type) => dom.stack.addEventListener(type, handScrolled, bound));
+    dom.stack.addEventListener("scroll", focusSpy, bound);
+    matchView.focus = {key: cardKey(card), page: 0, steps: [], dom, placed: null};
+  }
+
+  function focusEnd() {
+    if (matchView.focusWatch) {
+      matchView.focusWatch.abort();
+    }
+    Object.assign(matchView, {focus: null, focusWatch: null});
   }
 
   /**
@@ -1678,37 +1722,83 @@
     if (!files.length || !matchView.front || cardKey(matchView.front) !== cardKey(card)) {
       return false;
     }
-    matchView.focus = {key: cardKey(card), page: 0, steps: [], dom: matchView.dom};
+    focusStart(card, matchView.dom);
     focusGo(card, Math.min(Math.max(page, 0), files.length - 1));
     return true;
   }
 
   /**
    * @param {object} card the focused card.
-   * @param {number} page the page to show, a file or the summary after the last one.
-   * @param {boolean} [held] whether the operator's own scroll reached the page (focusScroll()): the stream redraws
-   * where it stands; else it scrolls that file's head to the top.
-   * The file counts as opened only once that draw has put it on screen (focusSeen()) or a verdict judged it there
-   * (judgeFile()). Leaving the page drops the summary's first Tab (summaryStep()).
+   * @param {number} page the page to jump to, a file or the summary after the last one: the stream redraws with that
+   * file's head under the dot row. The file counts as opened only once that draw has put it on screen (focusSeen()) or
+   * a verdict judged it there (judgeFile()).
    */
-  function focusGo(card, page, held = false) {
+  function focusGo(card, page) {
     matchView.focus.page = page;
-    matchView.focus.released = null;
-    drawMatch(true, false, held);
+    drawMatch(true);
   }
 
   const HAND_SCROLL_MS = 1000;
 
   /**
-   * @param {Event} [event] the wheel, touch or pointer event on the stream; none for ↑ or ↓.
+   * @param {Event} [event] a wheel, touch or pointer event in the stack; none for ↑ or ↓.
    * Stamps a scroll the operator started (wheel, touch, a pointer on the stream, ↑ or ↓): only a scroll within
-   * HAND_SCROLL_MS of one turns the page (focusScroll()). A Ctrl+wheel zooms and stamps nothing. A scroll the page made
-   * itself while a held D outran the redraw turned the page to the summary after a few files, and the rest of the held
-   * D stopped there.
+   * HAND_SCROLL_MS of one moves the page marker (focusSpy()). A Ctrl+wheel zooms and stamps nothing, nor does an event
+   * outside the stream or on its dot row, whose click is a jump (focusScroll()). A scroll the page made itself while a held D outran the redraw turned the page to the summary
+   * after a few files, and the rest of the held D stopped there.
    */
   function handScrolled(event) {
-    if (!(event && event.ctrlKey)) {
+    if (!event || (!event.ctrlKey && event.target instanceof Element && event.target.closest(".match-focus-body") && !event.target.closest(".match-dots"))) {
       matchView.handAt = performance.now();
+    }
+  }
+
+  /**
+   * @param {Event} event a scroll in the stack, bound once per focus (focusStart()).
+   * Moves the page marker to the file whose head passed the line under the dot row (focusMark()) and counts it seen
+   * (focusSeen()), without a redraw and without setting the scroll; only a scroll of the focused stream within
+   * HAND_SCROLL_MS of a hand stamp moves it, never the frame's own scroll (focus.placed) nor one while a key's page turn
+   * waits for its draw (focusGoSoon()).
+   */
+  function focusSpy(event) {
+    const body = event.target;
+    const focus = matchView.focus;
+    const card = matchView.front;
+    if (!focus || !focusedOn(card) || !(body instanceof Element) || !body.matches(".match-focus-body") || matchView.focusDraw || focus.placed === null
+      || Math.abs(body.scrollTop - focus.placed) < 1 || performance.now() - matchView.handAt > HAND_SCROLL_MS) {
+      return;
+    }
+    const top = body.getBoundingClientRect().top + body.querySelector(".match-dots").offsetHeight + FOCUS_TOP;
+    const heads = [...body.querySelectorAll(".match-focus-stream > [data-page]")].filter((node) => node.getBoundingClientRect().top <= top);
+    const page = heads.length ? Number(heads.at(-1).dataset.page) : 0;
+    if (page !== focus.page) {
+      focus.page = page;
+      focusMark(card, body.closest(".match-card"));
+      if (document.visibilityState === "visible") {
+        focusSeen(card);
+      }
+    }
+  }
+
+  /**
+   * @param {object} card the focused card, its page just moved by hand (focusSpy()).
+   * @param {HTMLElement} article its card element: its data-page, the current dot, the "n/N path" words and the bar
+   * under it (focusBar()) follow the page; nothing else redraws.
+   */
+  function focusMark(card, article) {
+    const files = card.files || [];
+    const page = matchView.focus.page;
+    article.dataset.page = String(page);
+    if (page < files.length) {
+      delete article.dataset.summary;
+    } else {
+      article.dataset.summary = "true";
+    }
+    article.querySelectorAll(".match-dot-row .match-dot").forEach((dot, index) => (index === page ? dot.setAttribute("aria-current", "page") : dot.removeAttribute("aria-current")));
+    article.querySelector(".match-page-words").replaceChildren(...pageWords(files, page));
+    const bar = matchView.dom.stack.querySelector(":scope > .match-actions");
+    if (bar) {
+      bar.replaceWith(focusBar(card, matchView.ring.ids.length < 2));
     }
   }
 
@@ -1721,10 +1811,10 @@
    */
   function matchFocusQuit() {
     if (!focusHere()) {
-      matchView.focus = null;
+      focusEnd();
       return false;
     }
-    matchView.focus = null;
+    focusEnd();
     drawMatch(true);
     return true;
   }
@@ -1743,9 +1833,8 @@
       return false;
     }
     focusSeen(card);
-    const verdicts = judgedOf(card);
-    focus.steps.push({path: file.path, before: verdicts.get(file.path) || "", page: focus.page});
-    verdicts.set(file.path, verdict);
+    focus.steps.push({path: file.path, before: judgedOf(card).get(file.path) || "", page: focus.page});
+    judgeFiles(card, [file.path], verdict);
     if (verdict === "flag") {
       openDraft(card, file.path, 0, null);
     } else {
@@ -1763,12 +1852,7 @@
     if (!step) {
       return false;
     }
-    const verdicts = judgedOf(card);
-    if (step.before) {
-      verdicts.set(step.path, step.before);
-    } else {
-      verdicts.delete(step.path);
-    }
+    judgeFiles(card, [step.path], step.before);
     matchView.focus.page = step.page;
     drawMatch(true);
     return true;
@@ -1818,18 +1902,9 @@
     if (focus.page < (card.files || []).length) {
       focusSeen(card);
     }
-    (card.files || []).forEach((file) => {
-      const before = verdicts.get(file.path) || "";
-      if (before === verdict) {
-        return;
-      }
-      focus.steps.push({path: file.path, before, page: focus.page});
-      if (verdict) {
-        verdicts.set(file.path, verdict);
-      } else {
-        verdicts.delete(file.path);
-      }
-    });
+    const changed = (card.files || []).map((file) => file.path).filter((path) => (verdicts.get(path) || "") !== verdict);
+    changed.forEach((path) => focus.steps.push({path, before: verdicts.get(path) || "", page: focus.page}));
+    judgeFiles(card, changed, verdict);
     focus.released = null;
     drawMatch(true);
     return true;
@@ -1958,9 +2033,10 @@
    * @param {string} move release (Tab) or unrelease (Shift+Tab).
    * @param {object} card the focused card on its summary page.
    * @param {boolean} repeat whether the keydown repeats a held key.
-   * @returns {boolean} always true: the first Tab releases the read files, every file seen (unseenOf()) and not judged
-   * yet counting fine, and marks Accept ready (focus.released, syncAccept()); the second, on a fresh press, accepts as
-   * Space does; Shift+Tab takes the first back, its fine verdicts included.
+   * @returns {boolean} always true: the first Tab releases the read files, every file went over (wentOver()) and not
+   * judged yet counting fine in the hub's marks too (judgeFiles()), and marks Accept ready (focus.released,
+   * syncAccept()) until Shift+Tab, a page change keeping both; the second, on a fresh press, accepts as Space does;
+   * Shift+Tab takes the first back, its fine verdicts included.
    */
   function summaryStep(move, card, repeat) {
     const focus = matchView.focus;
@@ -1973,14 +2049,38 @@
       return true;
     }
     if (move === "unrelease") {
-      (focus.released || []).forEach((path) => verdicts.delete(path));
+      judgeFiles(card, focus.released || [], "");
       focus.released = null;
     } else {
-      const unseen = new Set(unseenOf(card).map((file) => file.path));
-      focus.released = (card.files || []).map((file) => file.path).filter((path) => !verdicts.get(path) && !unseen.has(path));
-      focus.released.forEach((path) => verdicts.set(path, "fine"));
+      focus.released = wentOver(card).filter((path) => !verdicts.get(path));
+      judgeFiles(card, focus.released, "fine");
     }
     drawMatch(true);
+    return true;
+  }
+
+  /**
+   * @param {object} card a Match card.
+   * @returns {string[]} the paths of its files the operator went over: every hunk seen (MatchSeen.stateOf() of
+   * fileHunks()), here or as the hub's marks brought back.
+   */
+  const wentOver = (card) => (card.files || []).filter((file) => MatchSeen.stateOf(fileHunks(card, file) || [], matchView.seenHunks) === MatchSeen.SEEN).map((file) => file.path);
+
+  /**
+   * @param {object} card the focused front card, CLI-only (blocked_kind terminal).
+   * @returns {boolean} always true: D in its detail view counts the open file seen (focusSeen()), judges every file
+   * the operator went over and has not judged yet fine (wentOver()) and parks the card behind the deck (parkedLast())
+   * with its run-in-terminal stamp until its row ran; nothing is accepted and nothing runs. The next card opens in
+   * file mode, as after an accept there.
+   */
+  function parkCard(card) {
+    if (matchView.focus.page < (card.files || []).length) {
+      focusSeen(card);
+    }
+    judgeFiles(card, wentOver(card).filter((path) => !judgedOf(card).get(path)), "fine");
+    matchView.parked.add(card.id);
+    matchView.follow = card.id;
+    laterCard(card);
     return true;
   }
 
@@ -2035,15 +2135,21 @@
   function focusDots(card, files, page) {
     const verdicts = judgedOf(card);
     const dot = (index, words, verdict, file) => h("li", {}, h("button", {type: "button", class: "match-dot", "data-verdict": verdict, "data-path": fileHunks(card, file) ? file.path : null, "data-hunks": fileHunks(card, file) ? JSON.stringify(fileHunks(card, file)) : null,
-      "aria-current": index === page ? "page" : null, ...named(words), on: {click: () => turnPage(card, index - page)}}));
+      "aria-current": index === page ? "page" : null, ...named(words), on: {click: () => turnPage(card, index - matchView.focus.page)}}));
     const dots = files.map((file, index) => {
       const verdict = verdicts.get(file.path) || "";
       return dot(index, `${index + 1}/${files.length} ${revealed(file.path)}: ${FOCUS_VERDICTS[verdict][0]}`, verdict || "open", file);
     });
-    const where = page < files.length ? [h("strong", {}, `${page + 1}/${files.length}`), " ", h("code", {class: "path"}, revealed(files[page].path))] : [h("strong", {}, "Summary"), " ", h("span", {class: "muted"}, `of ${files.length} files`)];
     const back = iconBtn("bi-arrows-angle-expand", "Card view", "btn small ghost match-card-view", () => matchFocusQuit(), Shortcuts.hint("focus-close", "Card view"));
-    return h("nav", {class: "match-dots", "aria-label": "Pages"}, h("div", {class: "match-dot-line"}, back, h("ol", {class: "match-dot-row"}, dots, dot(files.length, "Summary", "summary"))), h("p", {class: "match-page-words"}, where));
+    return h("nav", {class: "match-dots", "aria-label": "Pages"}, h("div", {class: "match-dot-line"}, back, h("ol", {class: "match-dot-row"}, dots, dot(files.length, "Summary", "summary"))), h("p", {class: "match-page-words"}, pageWords(files, page)));
   }
+
+  /**
+   * @param {Array<object>} files the focused card's files.
+   * @param {number} page the open page, files.length for the summary.
+   * @returns {Array<Node|string>} the words over the stream: "4/7 path" of a file page, "Summary of 7 files" there.
+   */
+  const pageWords = (files, page) => (page < files.length ? [h("strong", {}, `${page + 1}/${files.length}`), " ", h("code", {class: "path"}, revealed(files[page].path))] : [h("strong", {}, "Summary"), " ", h("span", {class: "muted"}, `of ${files.length} files`)]);
 
   /**
    * @param {object} card the focused card.
@@ -2071,42 +2177,35 @@
    * @param {object} card the focused card, just put in the page.
    * @param {HTMLElement} body its scrolling stream.
    * @param {boolean} kept whether body took the scroll position of the same card on the same page before the redraw.
-   * In the next frame scrolls the head of the page's file, or the summary, as far up as the stream goes unless kept and,
-   * while the page is visible, counts that file seen (focusSeen()); a frame that never comes, or comes after a redraw,
-   * counts nothing. Scrolling the stream by hand on to another file's head goes to that file's page where the stream
-   * stands (focusGo() held), unless a key's page turn still waits for its draw (focusGoSoon()); the scroll the frame
-   * made itself, clamped at the end of the stream, goes to none.
+   * In the next frame scrolls the head of the page's file, or the summary, as far up as the stream goes unless kept,
+   * notes where the stream then stands (focus.placed, which focusSpy() never takes for a hand scroll) and, while the
+   * page is visible, counts that file seen (focusSeen()); a frame that never comes, or comes after a redraw, counts
+   * nothing. Up to FOCUS_SETTLE_FRAMES later frames place the head again while it still moves, until a hand scroll or a newer
+   * placement. It binds no listener: focusStart() bound the one spy of this focus.
    */
   function focusScroll(card, body, kept) {
     const target = kept ? null : body.querySelector(`.match-focus-stream > [data-page="${matchView.focus.page}"]`);
-    const dots = body.querySelector(".match-dots");
-    window.requestAnimationFrame(() => {
-      if (!body.isConnected || !focusedOn(card)) {
+    const placing = {};
+    Object.assign(matchView.focus, {placed: null, placing});
+    const place = (left) => window.requestAnimationFrame(() => {
+      const focus = matchView.focus;
+      if (!body.isConnected || !focusedOn(card) || focus.placing !== placing || (focus.placed !== null && Math.abs(body.scrollTop - focus.placed) >= 1)) {
         return;
       }
+      const was = body.scrollTop;
       if (target) {
-        body.scrollTop += target.getBoundingClientRect().top - body.getBoundingClientRect().top - dots.offsetHeight;
+        body.scrollTop += target.getBoundingClientRect().top - body.getBoundingClientRect().top - body.querySelector(".match-dots").offsetHeight;
       }
-      const placed = body.scrollTop;
-      if (document.visibilityState === "visible") {
+      const first = focus.placed === null;
+      focus.placed = body.scrollTop;
+      if (first && document.visibilityState === "visible") {
         focusSeen(card);
       }
-      if (!body.dataset.handWatched) {
-        body.dataset.handWatched = "true";
-        ["wheel", "touchmove", "pointerdown"].forEach((type) => body.addEventListener(type, handScrolled, {passive: true}));
+      if (left > 0 && Math.abs(body.scrollTop - was) >= 1) {
+        place(left - 1);
       }
-      body.addEventListener("scroll", () => {
-        if (matchView.focusDraw || Math.abs(body.scrollTop - placed) < 1 || performance.now() - matchView.handAt > HAND_SCROLL_MS) {
-          return;
-        }
-        const top = body.getBoundingClientRect().top + dots.offsetHeight + FOCUS_TOP;
-        const heads = [...body.querySelectorAll(".match-focus-stream > [data-page]")].filter((node) => node.getBoundingClientRect().top <= top);
-        const page = heads.length ? Number(heads.at(-1).dataset.page) : 0;
-        if (matchView.focus && page !== matchView.focus.page) {
-          focusGo(card, page, true);
-        }
-      }, {passive: true});
     });
+    place(FOCUS_SETTLE_FRAMES);
   }
 
   /**
@@ -2335,7 +2434,10 @@
       const page = MATCH_FOCUS_KEYS.pages[chord];
       const summed = MATCH_FOCUS_KEYS.skip.includes(chord) ? "later" : page === "fine" || page === "accept" ? page : MATCH_KEYS.macro[chord];
       const step = page === "release" || page === "unrelease";
-      return Boolean(focused) && !((page === "accept" || step) && controlFocused()) && (summaryKey(step ? page : summed, matchView.front, repeat) || focusMoveKey(page, matchView.front, focused));
+      if (focused && page === "fine" && matchView.front.blocked_kind === "terminal") {
+        return repeat || parkCard(matchView.front);
+      }
+      return Boolean(focused) &&!((page === "accept" || step) && controlFocused()) && (summaryKey(step ? page : summed, matchView.front, repeat) || focusMoveKey(page, matchView.front, focused));
     }
     if (repeat && (move === "accept" || move === "reject")) {
       return true;
@@ -3168,10 +3270,8 @@
    * @param {boolean} [force] redraw even when nothing the deck shows changed.
    * @param {boolean} [instant] swap the deck in this frame: no vanish of the old front card and no fade (250: a filter
    * change redraws every widget at once).
-   * @param {boolean} [held] whether the operator's own scroll turned the focused card to its page (focusGo()): its
-   * stream keeps where it stands, as on a redraw of the same page.
    */
-  function drawMatch(force, instant, held) {
+  function drawMatch(force, instant) {
     const dom = matchView.dom;
     if (!dom || !dom.stack.isConnected) {
       matchView.follow = "";
@@ -3211,7 +3311,9 @@
     const deckStates = new Map(released.filter((row) => row.stamp).map((row) => [row.card.id, row]));
     const needing = new Set(cards.filter((card) => card.blocked_kind === "needs_you").map((card) => card.id));
     matchView.needSkipped = new Set([...matchView.needSkipped].filter((id) => needing.has(id)));
-    matchView.order = NeedsYou.front(deckOrder(matchView.order, cards, ReleaseStates.cardShows(matchView.decisions.size, released.map((row) => row.state.name), matchView.lingers, Date.now())), needing, matchView.needSkipped);
+    const terminal = new Set(cards.filter((card) => card.blocked_kind === "terminal").map((card) => card.id));
+    matchView.parked = new Set([...matchView.parked].filter((id) => terminal.has(id)));
+    matchView.order = NeedsYou.front(parkedLast(deckOrder(matchView.order, cards, ReleaseStates.cardShows(matchView.decisions.size, released.map((row) => row.state.name), matchView.lingers, Date.now())), matchView.parked), needing, matchView.needSkipped);
     const cleared = matchView.openBefore > 0 && !waiting.length && matchView.decisions.size > 0;
     if (cleared) {
       toFront(RELEASE);
@@ -3222,7 +3324,7 @@
     const releasing = rotation[0] === RELEASE;
     matchView.shown = rotation[0] || "";
     if (matchView.focus && (releasing || matchView.focus.dom !== dom || !focusedOn(byOpen.get(rotation[0])))) {
-      matchView.focus = null;
+      focusEnd();
     }
     followFile(releasing ? undefined : byOpen.get(rotation[0]), dom);
     if (matchView.flipped && (matchView.flipped !== rotation[0] || !liveJob(byOpen.get(rotation[0])))) {
@@ -3312,7 +3414,7 @@
       shown.dataset.live = "true";
       shown.querySelector(".match-body").addEventListener("click", (event) => flipLive(front, event));
     }
-    const same = Boolean(before) && before.dataset.card === front.id && (Boolean(held) || (before.dataset.page || "") === (shown.dataset.page || "")) && before.classList.contains("match-live") === flipped;
+    const same = Boolean(before) && before.dataset.card === front.id && (before.dataset.page || "") === (shown.dataset.page || "") && before.classList.contains("match-live") === flipped;
     const scrolled = same ? before.querySelector(".match-body").scrollTop : 0;
     const sizes = same && focused ? streamSizes(before) : null;
     shown.dataset.fresh = String(!before || (before.dataset.card !== front.id && before.dataset.fly !== "shuffle"));

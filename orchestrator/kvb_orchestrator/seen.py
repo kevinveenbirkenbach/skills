@@ -21,6 +21,12 @@ VERDICTS = {"approved": SEEN, "allowed": SEEN, "rejected": REJECTED, "denied": R
 BARE_KEYS = ("sha256", "note", "mode", "status", "additions", "deletions")
 MODE_CHANGE = " => "
 HEAD_STATUSES = ("A", "D", "R")
+MARKS_FILE = "hunk-marks.json"
+MARKS_CARDS = 200
+MARKS_HASHES = 2 * OPENED_ASK
+MARKS_KEPT = 50000
+VERDICT_MARKS = ("fine", "flag")
+CARD = re.compile(r"[\x21-\x7e]{1,256}")
 
 
 def hunk_hashes(path: str, patch: str) -> list[str]:
@@ -124,6 +130,95 @@ def opened_store(file: Path) -> tuple[dict[str, dict[str, float]], int]:
     return kept, read - sum(map(len, kept.values()))
 
 
+def checked(**lists: object) -> None:
+    """Args:
+        lists: hunk hash lists by the name a ToolError names; each must hold
+            at most OPENED_ASK sha256 hex digests.
+    """
+    for name, hashes in lists.items():
+        if not isinstance(hashes, list) or len(hashes) > OPENED_ASK or not all(isinstance(value, str) and HASH.fullmatch(value) for value in hashes):
+            raise ToolError(f"{name} must list at most {OPENED_ASK} sha256 hex digests")
+
+
+class HunkMarks:
+    def __init__(self, file: Path) -> None:
+        self.file = file
+        self.lock = threading.Lock()
+        data = read_json(file)
+        self.cards: dict[str, dict] = {card: kept for card, kept in data.items() if isinstance(kept, dict) and type(kept.get("at")) in (int, float)} if isinstance(data, dict) else {}
+
+    def held(self, key: str) -> tuple[set[str], dict[str, str]]:
+        """Returns:
+            The hunk hashes went over under key (marks_key()) and the verdicts
+            its hashes hold, both empty for a key without marks.
+        """
+        own = self.cards.get(key, {})
+        seen = own.get("seen")
+        verdicts = own.get("verdicts")
+        return {value for value in seen if isinstance(value, str)} if isinstance(seen, list) else set(), {value: verdict for value, verdict in verdicts.items() if verdict in VERDICT_MARKS} if isinstance(verdicts, dict) else {}
+
+    def mark(self, operator: str, card: str, record: list[str], verdict: str, ask: list[str]) -> dict:
+        """Args:
+            operator: the principal whose marks these are (seen.OPERATOR
+                without SSO); another operator's marks never answer.
+            card: the id of the Match card the marks belong to.
+            record: hunk hashes of its files that take verdict.
+            verdict: SEEN marks them went over, one of VERDICT_MARKS sets
+                their verdict, "" takes it back; a verdict never marks a hash
+                went over, nor does taking it back unmark one.
+            ask: hunk hashes whose marks the page wants.
+
+        Returns:
+            {"seen": the hashes of ask went over on card, in the order of ask,
+            "verdicts": {hash: verdict} of ask}; a hash of another card or a
+            changed hunk is not among them. A malformed card, verdict or list,
+            or a card past MARKS_HASHES hashes of either kind, raises ToolError
+            and writes nothing. Only a change writes, the store keeping the
+            cards marked last, at most MARKS_CARDS of them holding at most
+            MARKS_KEPT hashes together.
+        """
+        if not isinstance(card, str) or not CARD.fullmatch(card):
+            raise ToolError("card must be a Match card id")
+        if verdict not in (SEEN, "", *VERDICT_MARKS):
+            raise ToolError(f"verdict must be {SEEN}, {' or '.join(VERDICT_MARKS)}, or empty")
+        checked(record=record, ask=ask)
+        key = marks_key(operator, card)
+        with self.lock:
+            seen, verdicts = self.held(key)
+            before = (set(seen), dict(verdicts))
+            if verdict == SEEN:
+                seen.update(record)
+            elif verdict:
+                verdicts.update(dict.fromkeys(record, verdict))
+            else:
+                for value in record:
+                    verdicts.pop(value, None)
+            if max(len(seen), len(verdicts)) > MARKS_HASHES:
+                raise ToolError(f"a card keeps at most {MARKS_HASHES} marked hunks of each kind")
+            if (seen, verdicts) != before:
+                fresh = {**{other: kept for other, kept in self.cards.items() if other != key}, key: {"at": time.time(), "seen": sorted(seen), "verdicts": verdicts}}
+                self.cards = newest(sorted(fresh.items(), key=lambda pair: pair[1]["at"]))
+                write_atomic(self.file, json.dumps(self.cards, sort_keys=True).encode("utf-8"))
+            return {"seen": [value for value in ask if value in seen], "verdicts": {value: verdicts[value] for value in ask if value in verdicts}}
+
+
+def marks_key(operator: str, card: str) -> str:
+    return f"{operator}\n{card}"
+
+
+def newest(ordered: list[tuple[str, dict]]) -> dict[str, dict]:
+    """Args:
+        ordered: the marked cards, oldest first.
+
+    Returns:
+        The newest of them, at most MARKS_CARDS holding at most MARKS_KEPT
+        hashes together; the newest card alone always fits (MARKS_HASHES).
+    """
+    sizes = [len(entry.get("seen") or []) + len(entry.get("verdicts") or {}) for _, entry in ordered]
+    start = next((index for index in range(len(ordered)) if len(ordered) - index <= MARKS_CARDS and sum(sizes[index:]) <= MARKS_KEPT), len(ordered) - 1)
+    return dict(ordered[start:])
+
+
 class OpenedHunks:
     def __init__(self, file: Path) -> None:
         self.file = file
@@ -145,9 +240,7 @@ class OpenedHunks:
             Only a record holding a hash the store lacks writes, one line
             appended (store()).
         """
-        for name, hashes in (("record", record), ("ask", ask)):
-            if not isinstance(hashes, list) or len(hashes) > OPENED_ASK or not all(isinstance(value, str) and HASH.fullmatch(value) for value in hashes):
-                raise ToolError(f"{name} must list at most {OPENED_ASK} sha256 hex digests")
+        checked(record=record, ask=ask)
         with self.lock:
             own = self.items.setdefault(operator, {})
             if any(value not in own for value in record):
@@ -180,6 +273,7 @@ class SeenHunks:
         self.lock = threading.Lock()
         data = read_json(file)
         self.items: dict[str, list] = data if isinstance(data, dict) else {}
+        self.marks = HunkMarks(file.with_name(MARKS_FILE))
 
     def decide(self, card: str, title: str, diff: list[dict], verdict: str) -> None:
         """Args:

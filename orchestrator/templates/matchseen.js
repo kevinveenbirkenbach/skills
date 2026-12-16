@@ -56,7 +56,18 @@ const MatchSeen = (() => {
    */
   const allOf = (card) => [...new Set(hashed(card).flatMap((file) => hashesOf(card, file)))];
 
-  return {SEEN: SEEN_STATE, UNSEEN: UNSEEN_STATE, PARTIAL: PARTIAL_STATE, MARKS, stateOf, hashesOf, blocking, fresh, allOf};
+  /**
+   * @param {object} card a Match card.
+   * @param {Object<string, string>} verdicts file verdicts the hub keeps for the card by hunk hash (seen.HunkMarks).
+   * @returns {Array<Array<string>>} [path, verdict] for each of its files whose every hunk holds the same verdict, in
+   * card order; a file with a changed hunk or hunks of mixed verdicts holds none.
+   */
+  const fileVerdicts = (card, verdicts) => hashed(card).flatMap((file) => {
+    const held = [...new Set(hashesOf(card, file).map((hash) => (Object.hasOwn(verdicts, hash) ? verdicts[hash] : "")))];
+    return held.length === 1 && held[0] ? [[file.path, held[0]]] : [];
+  });
+
+  return {SEEN: SEEN_STATE, UNSEEN: UNSEEN_STATE, PARTIAL: PARTIAL_STATE, MARKS, stateOf, hashesOf, blocking, fresh, allOf, fileVerdicts};
 })();
 if (typeof module === "object" && module.exports) {
   module.exports = MatchSeen;
