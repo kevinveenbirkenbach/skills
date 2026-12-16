@@ -39,6 +39,17 @@ class Live:
     now: float
 
 
+def seed_binds(entry: dict, layer: dict | None, signatures: dict[tuple[str, str], dict]) -> bool:
+    """Returns:
+        True for an entry with a SEED whose signature has no history.own()
+        runs under its kind and whose layer (layer_of()) is no layer of its
+        own subkind.
+    """
+    sub = entry.get(history.SUBKIND)
+    learned = layer is not None and sub is not None and layer["kind"] == sub
+    return SEED in entry and not learned and history.own(signatures, entry["kind"], aliases_of(entry)) is None
+
+
 def footprint(entry: dict, signatures: dict[tuple[str, str], dict], kinds: dict[str, dict]) -> dict[str, float] | None:
     """Returns:
         The footprint an active entry was granted on (its footprint field,
@@ -47,8 +58,9 @@ def footprint(entry: dict, signatures: dict[tuple[str, str], dict], kinds: dict[
         granted without one, so it never books less than that queue did;
         else history.footprint of its aliases on the layer layer_of() picks
         (history.layered()), else hubrows.seeded(), its RAM share replaced by
-        the SEED of hold's --seed-gb while its signature has no history.own()
-        runs under its learned kind, its CPU share replaced by the declared
+        the SEED of hold's --seed-gb while neither its signature has
+        history.own() runs under its learned kind nor layer_of() finds a
+        layer of its own subkind, its CPU share replaced by the declared
         `cpus` of the online cores when hold got --cpus. Each with the
         operator's RAM and CPU overrides on top (ridden()).
     """
@@ -56,9 +68,10 @@ def footprint(entry: dict, signatures: dict[tuple[str, str], dict], kinds: dict[
         if FROZEN in entry:
             return ridden(entry[FROZEN], entry, kinds)
         return ridden(history.ceiling(entry["kind"], aliases_of(entry), signatures, kinds), entry, kinds)
-    share = history.footprint(entry["kind"], aliases_of(entry), signatures, history.layered(kinds, entry["kind"], layer_of(entry, kinds)))
+    layer = layer_of(entry, kinds)
+    share = history.footprint(entry["kind"], aliases_of(entry), signatures, history.layered(kinds, entry["kind"], layer))
     share = share or hubrows.seeded(entry, aliases_of(entry), signatures, kinds, history, watch.LIGHT_KIND)
-    if share is not None and SEED in entry and history.own(signatures, entry["kind"], aliases_of(entry)) is None:
+    if share is not None and seed_binds(entry, layer, signatures):
         share = {**share, "ram": entry[SEED]}
     if not entry.get(cores.CPUS):
         return ridden(share, entry, kinds)
