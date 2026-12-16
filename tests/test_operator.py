@@ -386,12 +386,11 @@ class TestOperator(unittest.TestCase):
         self._add("script", self.base, "bash /opt/x/run.sh", "r", "manual")
         self.assertNotIn("terminal", self._register()["operator/script"])
 
-    def test_a_cli_only_reason_marks_the_row_terminal_even_when_its_script_hides_the_prompt(self):
+    def test_a_reason_never_marks_the_row_terminal_only_cli_or_a_prompting_command_does(self):
         self._add("hidden", self.base, "bash /opt/x/tune_disks.sh 8192", "CLI ONLY, sudo password inside the script", "manual")
-        self._add("said", self.base, "bash /opt/x/run.sh", "runs it; not CLI ONLY", "manual")
-        self._add("choice", self.base, "Pick one", "CLI ONLY wording in a decision", "decision")
+        self.assertEqual(self._out("add", "flagged", "--dir", str(self.base), "--command", "bash /opt/x/tune_disks.sh 8192", "--reason", "sudo password inside the script", "--check", "manual", "--cli"), ["added operator/flagged"])
         marked = {task: row.get("terminal", False) for task, row in self._register().items()}
-        self.assertEqual(marked, {"operator/hidden": True, "operator/said": False, "operator/choice": False})
+        self.assertEqual(marked, {"operator/hidden": False, "operator/flagged": True})
 
     def test_add_refuses_a_command_no_shell_can_run_unless_it_is_a_decision(self):
         for command in ("Edit pcs.yml: add the group", "/kvb-skill-cleanup", "deploy -p <your pass file>", "gipsn"):

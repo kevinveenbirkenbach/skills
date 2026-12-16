@@ -56,6 +56,13 @@
 .match-stamp[data-stamp="terminal"] { display: inline-flex; align-items: center; gap: 0.3em; pointer-events: auto; cursor: help; }
 .match-stamp[data-stamp="terminal"] .btn { font-size: 1rem; transform: rotate(8deg); }
 .match-stamp-note { display: block; font-size: 0.45em; letter-spacing: 0.04em; text-align: center; }
+.match-stamp[data-progress="handed"] { color: var(--info); }
+.match-stamp[data-progress="done"] { color: var(--ok); }
+.match-stamp[data-progress="failed"] { display: grid; justify-items: center; gap: 6px; max-width: 90%; color: var(--bad); pointer-events: auto; }
+.match-stamp-tail { max-width: 100%; max-height: 7.5em; margin: 0; overflow: auto; font-family: var(--mono); font-size: 0.4rem; font-weight: 400; letter-spacing: 0; text-align: start; white-space: pre-wrap; overflow-wrap: anywhere; }
+.match-stamp .match-retry { font-size: 1rem; letter-spacing: 0; }
+.match-card.front:has(.match-stamp[data-progress="failed"]) { border-color: var(--bad); }
+.match-card.front[data-fading="true"] { opacity: 0; transition: opacity 0.6s ease-out; }
 .match-wait { display: flex; align-items: center; gap: var(--sp-2); margin: 0 0 var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }
 .match-wait .wait-dial { width: 72px; flex: none; }
 .match-blocked { display: flex; align-items: center; gap: 6px; margin: 0 0 var(--sp-2); color: var(--muted); font-size: var(--fs-sm); }

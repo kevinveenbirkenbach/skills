@@ -39,8 +39,9 @@ A terminal row may run `request` too: its printed line goes to the agent
 the same way. To commit through an operator row add `--row <spec.json>`
 (`{"slug", "command", "dir", "reason"}` as `operator.py add` takes them,
 `{review}` in the command for the review id); approval adds the row and
-hands it to the runner, the card reads APPROVED · ROW WAITING until it ran,
-step 4 is its job.
+hands it to the runner, the card stays stamped APPROVED, RUNNING, DONE (or
+red with Retry), step 4 is its job. `operator.py add` refuses an
+`approval.py commit` row any other way (383).
 
 ## Withdraw
 
@@ -63,6 +64,7 @@ review then reads `withdrawn`.
 - `superseded`: a newer request for the same worktree and branch replaced
   the review.
 - A review's approval holds two hours.
-- A `kvb-org-operator` commit row chaining these steps runs only once every
-  review is approved: `operator.py run` skips it until then, and its hub
-  card offers `Approve n and run`.
+- A `kvb-org-operator` row chaining `approval.py verify` runs only once
+  every review is approved: `operator.py run` skips it until then, and its
+  hub card offers `Approve n and run`. An `approval.py commit` row comes only
+  with its card (`--row`).

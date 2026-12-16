@@ -211,7 +211,7 @@ class Reviewing:
         salt = salt_of(arguments)
         parts = {**{name: part_of(arguments, name.removesuffix("_sha256"), value, salt) for name, value in zip(PART_DIGESTS, (sealed, files), strict=True)}, "rules_sha256": rules_of(arguments)}
         page = self.read_page(field(arguments, "page"))
-        row = self.checked_row(arguments["row"], agent, agent_session) if "row" in arguments else None
+        row = self.checked_row(arguments["row"], "review", agent, agent_session) if "row" in arguments else None
         parent = parent_of(arguments)
         view = view_of(arguments, diff, parent)
         upstream = upstream_of(arguments, view)
@@ -227,16 +227,28 @@ class Reviewing:
         self.automate("review", review)
         return {"id": review["id"], "status": review["status"], "url": self.url(), "withdraw_token": token}
 
-    def checked_row(self, raw: object, agent: str, agent_session: str) -> dict:
-        """Returns:
+    def checked_row(self, raw: object, kind_name: str, agent: str, agent_session: str) -> dict:
+        """Args:
+            kind_name: the source kind (handover.SOURCES) that hands it over.
+
+        Returns:
             The row_spec() of raw once operator.py add --dry-run takes it
             (173), so a row the approval could not add fails the request.
         """
         spec = row_spec(raw)
-        done = self.scripts.run(OPERATOR_SCRIPT, add_args(spec, PLACEHOLDER, agent, agent_session, True))
+        done = self.scripts.run(OPERATOR_SCRIPT, add_args(spec, f"{kind_name}:{PLACEHOLDER}", agent, agent_session, True))
         if done["code"] != 0:
             raise ToolError(f"the row is refused: {done['stderr'].strip()[-500:]}")
         return spec
+
+    def check_bound_rows(self, options: list[dict], asker: str) -> None:
+        """Args:
+            options: the parsed options of a decision.
+            asker: the asking agent, whose rows they may bind.
+        """
+        for option in options:
+            if option.get("row"):
+                self.checked_row(option["row"], "decision", asker, "")
 
     def diff_of(self, kind_name: str, item_id: str) -> dict:
         """Returns:
@@ -344,15 +356,17 @@ class Reviewing:
     def tell_approved(self, review: dict, proof: dict | None) -> str:
         """Returns:
             The radio address that got one call naming the approved review,
-            its title, tree and the approval's expiry; empty when the
-            requesting agent is unknown or the call failed.
+            its title, tree, the approval's expiry and, for a review with a
+            row, that the hub runs that row (383); empty when the requesting
+            agent is unknown or the call failed.
         """
         address = requester_of(read_claims(self.council), review.get("agent", ""))[1]
         if not address:
             return ""
         expires = (proof or {}).get("payload", {}).get("expires")
         until = datetime.datetime.fromtimestamp(expires, datetime.UTC).strftime("%Y-%m-%d %H:%M UTC") if isinstance(expires, (int, float)) else "unknown"
-        text = f"{APPROVED}: review {review['id']} ({review['title']}), tree {review['tree']}, approval expires {until}"
+        row = f"; the hub runs its row operator/{review['row']['slug']}, its outcome reaches you, add no commit row" if review.get("row") else ""
+        text = f"{APPROVED}: review {review['id']} ({review['title']}), tree {review['tree']}, approval expires {until}{row}"
         return address if self.scripts.run(RADIO, ["send", "call", "--to", address, "--session", HUMAN, text])["code"] == 0 else ""
 
     def status(self, arguments: dict) -> dict:

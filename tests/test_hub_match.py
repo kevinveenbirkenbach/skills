@@ -135,7 +135,7 @@ class MatchCase(HubCase):
             os.chdir(here)
 
     def add(self, repo: Path) -> str:
-        args = argparse.Namespace(repo=repo, title="feat: match", score="🎯 95 💥 3", gate="pass", agent="Skills", pages=self.pages, port=self.port, message=self.message)
+        args = argparse.Namespace(repo=repo, title="feat: match", score="🎯 95 💥 3", gate="pass", agent="Skills", pages=self.pages, port=self.port, message=self.message, client=CLIENT)
         done = self.in_repo(repo, lambda: match_script.add_commit(args, MODULES, self.rules))
         self.assertEqual(done.returncode, 0, done.stderr)
         sent = self.prepared(done.stdout)[0]
@@ -174,7 +174,7 @@ class TestMatchSkill(MatchCase):
     def test_add_refuses_an_empty_stage(self):
         repo = staged_repo(self.work)
         git(repo, "commit", "-q", "-m", "all")
-        args = argparse.Namespace(repo=repo, title="feat: none", score="🎯 1", gate="pass", agent="Skills", pages=self.pages, port=self.port, message=self.message)
+        args = argparse.Namespace(repo=repo, title="feat: none", score="🎯 1", gate="pass", agent="Skills", pages=self.pages, port=self.port, message=self.message, client=CLIENT)
         done = self.in_repo(repo, lambda: match_script.add_commit(args, MODULES, self.rules))
         self.assertEqual(done.returncode, 1)
         self.assertIn("nothing staged", done.stderr)
@@ -322,9 +322,9 @@ class TestMatchRelease(MatchCase):
             self.assertEqual(self.approve(entries, self.signed(entries, signer))[0], 202)
             self.settle(lambda: self.status(review) == "approved")
         self.settle(lambda: (skill_scripts.RASCI, ["set", "operator/ship", "--status", "stopped"]) in self.scripts.calls)
-        self.settle(lambda: self.radio() != [])
-        self.assertEqual(len(self.radio()), 1, self.radio())
-        sent = self.radio()[0]
+        self.settle(lambda: len(self.radio()) == 2)
+        approved, sent = sorted(self.radio(), key=lambda args: "Denied by the operator" in args[6])
+        self.assertTrue(approved[6].startswith(f"Operator approved: review {review}"), approved)
         self.assertEqual(sent[:6], ["send", "call", "--to", "Skills session", "--session", "Operator"])
         self.assertTrue(sent[6].endswith(f"Denied by the operator: operator command make ship in {self.work} (from Skills). Reason: {TOLD}"), sent)
         done = self.verify(repo, review)

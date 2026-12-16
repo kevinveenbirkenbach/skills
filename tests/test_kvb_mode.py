@@ -216,7 +216,6 @@ class TestRunOrRow(unittest.TestCase):
                 argv = calls[0]["argv"]
                 self.assertEqual(argv[:2], ["add", "push-fix"])
                 self.assertEqual(argv[argv.index("--command") + 1], "git push origin fix")
-                self.assertTrue(argv[argv.index("--reason") + 1].startswith("CLI ONLY: "))
                 self.assertEqual(argv[-1], "--cli")
 
     def test_no_skill_script_but_the_helper_and_the_mode_scripts_reads_kvb_mode(self):

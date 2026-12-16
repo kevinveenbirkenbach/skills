@@ -151,11 +151,11 @@ class TestCliOnlyCards(unittest.TestCase):
         cls.data = probed({})
 
     def test_a_terminal_card_is_stamped_cli_with_its_why_and_a_copy_of_its_command(self):
-        self.assertEqual(self.data["stamp"], {"key": "terminal", "word": "CLI", "state": "cli", "queued": "greyed"})
+        self.assertEqual(self.data["stamp"], {"key": "terminal", "word": "NEEDS YOU IN CLI", "state": "cli", "queued": "greyed"})
         node = self.data["node"]
-        self.assertEqual((node["tag"], node["kind"], node["words"], node["icon"], node["copies"]), ("span", "terminal", ["CLI"], "bi-terminal", ["sudo swapoff -a"]))
-        self.assertEqual((node["title"], node["label"]), (WHY, f"CLI only. {WHY}"))
-        self.assertEqual(self.data["bare"], "CLI only: run it with operator.py run in your terminal")
+        self.assertEqual((node["tag"], node["kind"], node["words"], node["icon"], node["copies"]), ("span", "terminal", ["NEEDS YOU IN CLI"], "bi-terminal", ["sudo swapoff -a"]))
+        self.assertEqual((node["title"], node["label"]), (WHY, f"Needs you in the CLI. {WHY}"))
+        self.assertEqual(self.data["bare"], "Needs you in the CLI: the run waits for typed input; run it with operator.py run in your terminal")
 
     def test_a_cli_card_waits_on_the_operator_but_the_release_refuses_its_accept(self):
         self.assertEqual(self.data["needs"], [True, False, True])
@@ -187,7 +187,7 @@ class TestCliOnlyCards(unittest.TestCase):
         self.assertIn("command:operator/swap", found["cliOff"])
 
     def test_negative_control_the_old_stamp_word_fails(self):
-        found = probed({"page-match.js": ('terminal: "CLI", waiting:', 'terminal: "BLOCKED IN CLI", waiting:')})
+        found = probed({"page-match.js": ('terminal: "NEEDS YOU IN CLI", waiting:','terminal: "BLOCKED IN CLI", waiting:')})
         self.assertEqual(found["stamp"]["word"], "BLOCKED IN CLI")
         self.assertEqual(found["node"]["words"], ["BLOCKED IN CLI"])
 

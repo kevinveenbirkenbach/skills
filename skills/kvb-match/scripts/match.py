@@ -7,7 +7,10 @@
         the one git write-tree prints, its diff masked per the pinned MEDUSA
         rules as approval.py request masks it; <dir> is the folder the page
         is written to, by default the pages folder councilroot.py dir pages
-        of kvb-org-organize makes in the council root.
+        of kvb-org-organize makes in the council root. The card binds its
+        commit row (commit_row()): its one approval adds and runs approval.py
+        commit on the hub, the card stays on the deck stamped APPROVED,
+        RUNNING, DONE, and the agent hears the approval by radio (383).
     add --task <operator/slug>: takes the payload files of an open operator
         row again, so its stale card turns fresh.
     list: prints one line per card; a commit card whose worktree's staged
@@ -42,6 +45,9 @@ COUNCIL_ROOT = Path(__file__).resolve().parents[2] / "kvb-org-organize" / "scrip
 PATCH = re.compile(r'<pre id="patch">(.*)</pre>', re.DOTALL)
 REVIEW = re.compile(r"[0-9a-f]{16}")
 UNSAFE = re.compile(r"[^A-Za-z0-9._-]+")
+APPROVERS = "approvers.json"
+REPLAY = "commit.json"
+BRANCH_SHOWN = 60
 
 
 class Refused(Exception):
@@ -115,14 +121,30 @@ def add_commit(args: argparse.Namespace, client: dict, rules: Path | None) -> st
     page.write_text(f'<!doctype html><meta charset="utf-8"><title>{html.escape(args.title)}</title><pre id="patch">{html.escape(shown)}</pre>\n', encoding="utf-8")
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".txt", delete=False) as notes:
         notes.write(f"{args.score}\n")
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".json", delete=False) as row:
+        json.dump(commit_row(args, client, repo, branch, tree), row)
     try:
         os.chdir(repo)
-        request = argparse.Namespace(port=args.port, title=args.title, page=page, notes=Path(notes.name), message=args.message, commit=None, upstream=None, gate=args.gate, score=args.score, agent=args.agent, row=None)
+        request = argparse.Namespace(port=args.port, title=args.title, page=page, notes=Path(notes.name), message=args.message, commit=None, upstream=None, gate=args.gate, score=args.score, agent=args.agent, row=Path(row.name))
         return client["approval"].request_review(request, rules, client["approval"].committing.LEDGER)
     except client["approval"].Refused as error:
         raise Refused(str(error)) from error
     finally:
         os.unlink(notes.name)
+        os.unlink(row.name)
+
+
+def commit_row(args: argparse.Namespace, client: dict, repo: Path, branch: str, tree: str) -> dict:
+    """Returns:
+        The row the commit card binds (requirement 383): approval.py commit
+        of its review in the worktree, which the card's one approval adds
+        and the hub runner runs, so the agent adds no commit row of its own.
+    """
+    approval = client["approval"]
+    command = " ".join(["python3", str(args.client.resolve() / "approval.py"), "commit", "--port", str(args.port), "--approvers", str(approval.APPROVERS_ROOT / APPROVERS), "--replay",
+                          str(approval.REPLAY_ROOT / REPLAY), "--review", "{review}", "--gate", args.gate])
+    slug = f"commit-{UNSAFE.sub('-', branch).lower()[:BRANCH_SHOWN]}-{tree[:12]}"
+    return {"slug": slug, "command": command, "dir": str(repo), "reason": f"commit {args.title}"}
 
 
 def add_task(args: argparse.Namespace, client: dict) -> str:

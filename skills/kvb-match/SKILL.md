@@ -28,4 +28,8 @@ and the operator rows; this skill only adds to them and shows them.
 3. `match.py list` prints every card and marks a commit card whose staged
    tree changed as stale in the hub; `match.py show <card>` prints its patch
    or its command with the payload files.
-4. Wait for the decision as `kvb-git-diff` does, from its step 3 on.
+4. The card carries its commit: the operator's one approval adds and runs
+   `approval.py commit` on the hub, the card stays stamped APPROVED,
+   RUNNING, DONE, and a radio call tells you the approval; the row's
+   outcome reaches your session. Never add a commit row yourself:
+   `operator.py add` refuses it.

@@ -373,7 +373,7 @@ class Jobs:
         if item["id"] in self.open_jobs():
             return "already running"
         head = self.previewed_head(row["task"], row["command"]) if item.get("bound") else ""
-        job = {"task": row["task"], "command": row["command"], "directory": row["directory"], "sha256": item["sha256"], "status": "queued", "proof": proof, "head": head, **row_queue(tasks[row["task"]])}
+        job = {"task": row["task"], "command": row["command"], "directory": row["directory"], "sha256": item["sha256"], "status": "queued", "proof": proof, "head": head, **row_queue(tasks[row["task"]]), **({"source": item["handover"]} if item.get("handover") else {})}
         self.jobs.add({**job, "code": None, "output": "", "created_ts": time.time(), "started": None, "finished": None, "dismissed": False})
         return "handed to the runner"
 

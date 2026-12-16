@@ -34,6 +34,7 @@ from .fields import (
     seconds,
     visible,
 )
+from .handover import option_keys, row_of
 from .signed import ask_signed, scopes, signing
 
 ASK_LIFETIME = 3600
@@ -160,26 +161,30 @@ def decision_row(decision: dict) -> dict:
     return {key: decision[key] for key in ("id", "question", "options", "agent", "created_ts")}
 
 
-def option_of(option: object) -> dict:
+def option_of(option: object, bindable: bool) -> dict:
     """Args:
         option: {"label", "description"} and an optional "preview", a
-            multi-line mockup, snippet or table shown beside the options.
+            multi-line mockup, snippet or table shown beside the options,
+            and, where bindable, an optional "row": the handover.row_spec()
+            of the action its pick runs (383).
+        bindable: whether the decision may bind rows; a decision the
+            permission hook asks never does.
 
     Returns:
         The option with its texts stripped; "preview" only when it was given
-        and is not empty.
+        and is not empty; "row" as row_spec() takes it.
     """
     if not isinstance(option, dict):
         raise ToolError("every option must be an object with label and description")
-    expect(option, ("label", "description", *(("preview",) if "preview" in option else ())))
+    expect(option, option_keys(option, bindable))
     label = field(option, "label").strip()
     description = bounded(option, "description", DESCRIPTION_LIMIT).strip()
     preview = bounded(option, "preview", PREVIEW_LIMIT).rstrip() if "preview" in option else ""
     visible({"description": description, "preview": preview})
-    return {"label": label, "description": description, **({"preview": preview} if preview.strip() else {})}
+    return {"label": label, "description": description, **({"preview": preview} if preview.strip() else {}), **row_of(option)}
 
 
-def choice_of(arguments: dict) -> tuple[str, list[dict]]:
+def choice_of(arguments: dict, bindable: bool) -> tuple[str, list[dict]]:
     """Returns:
         The question and the options of a decision, each passed by
         option_of(), once the labels are distinct.
@@ -189,7 +194,7 @@ def choice_of(arguments: dict) -> tuple[str, list[dict]]:
     options = arguments["options"]
     if not isinstance(options, list) or not 1 <= len(options) <= OPTION_LIMIT:
         raise ToolError(f"options must be a list of 1 to {OPTION_LIMIT} objects")
-    parsed = [option_of(option) for option in options]
+    parsed = [option_of(option, bindable) for option in options]
     if len({option["label"] for option in parsed}) != len(parsed):
         raise ToolError("option labels must be distinct")
     return question, parsed
@@ -415,7 +420,7 @@ class Asking:
         for name in ("call_key", "subagent"):
             payload.pop(name, None)
         expect(payload, ("question", "options", "session", "timeout", "multi"))
-        question, parsed = choice_of(payload)
+        question, parsed = choice_of(payload, False)
         multi = payload["multi"]
         if not isinstance(multi, bool):
             raise ToolError("multi must be true or false")
@@ -455,7 +460,7 @@ class Asking:
         """
         expect(arguments, ("question", "options", "agent", "recommended", *(name for name in ("documents", "scores") if name in arguments)))
         documents = valid_documents(arguments["documents"]) if "documents" in arguments else {}
-        question, parsed = choice_of(arguments)
+        question, parsed = choice_of(arguments, True)
         parsed = self.score_options(parsed, arguments["scores"]) if "scores" in arguments else parsed
         recommended = arguments["recommended"]
         if not isinstance(recommended, str) or recommended.strip() not in ["", *(option["label"] for option in parsed)]:
@@ -463,6 +468,7 @@ class Asking:
         asker = field(arguments, "agent").strip()
         if EVERYONE in asker:
             raise ToolError(f"agent names the asking agent, never a name with {EVERYONE}")
+        self.check_bound_rows(parsed, asker)
         fields = {"question": question, "options": parsed, "agent": asker, "recommended": recommended.strip(), "documents": list(documents), "documents_sha256": signing.documents_digest(documents), **({"principal": principal} if principal else {})}
         record = self.decisions.add({**fields, "status": "pending", "choice": None, "decided": None, "created_ts": time.time()})
         self.audit.append("decision.created", asker, f"decision:{record['id']}", {"question": question, "options": [option["label"] for option in parsed], "recommended": recommended.strip()})

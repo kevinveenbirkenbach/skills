@@ -88,7 +88,7 @@
   }
 
   /**
-   * @param {Object} item a decision, a decision row, a decision card or a permission ask: id, options [{label, description, preview}], recommended (labels joined by PICKED), multi.
+   * @param {Object} item a decision, a decision row, a decision card or a permission ask: id, options [{label, description, preview, handover}] (handover: the {task, command, directory} the pick runs, 383, shown under the option), recommended (labels joined by PICKED), multi.
    * @param {Object} how pick: called with the answer, one label, the toggled labels in option order joined by PICKED, or the trimmed Other text, and true for the Other text only; other: the Other field's placeholder; toggled: the Set of toggled labels of a multi decision, kept by the caller across redraws; toggle: null for a multi decision that sends its toggled options with its own Send, else the caller's Accept sends them, the dialog shows no Send and calls toggle after each toggle; chosen: the answer given so far, "" for none; locked: whether the dialog takes no answer; hint: what an answer does, shown in the titles; group: an extra class of the option list; otherSelect: optional {picked(), set(picked), typed(text)}, which replaces the Other row's Send: clicking or typing in the Other field picks the row (a focus alone, such as a redraw restoring it, does not) (aria-pressed on it, painted like a picked option), so the text goes out only through the caller's Accept; picking it clears the toggles of a multi decision, toggling an option unpicks it.
    * @returns {HTMLElement} the dialog an AskUserQuestion shows: numbered options with their description, the recommended ones tagged, a free-text Other row with its green Send or, with otherSelect, no button, whose field starts one line high and grows with its text (data-grow), Send for a multi decision without toggle, and a preview pane beside them once an option has one. The keys 1 to n pick or toggle an option, n + 1 focuses Other.
    */
@@ -121,7 +121,8 @@
           }
         }, focus: () => show(option), mouseenter: () => show(option)},
       }, h("strong", {}, revealed(option.label)), marked && !option.label.includes("(Recommended)") ? h("em", {class: "option-tag"}, "Recommended") : null,
-      option.description ? h("span", {}, revealed(option.description)) : null);
+      option.description ? h("span", {}, revealed(option.description)) : null,
+      option.handover ? h("span", {class: "option-bound", "data-tip": "Picking it runs this command, signed with your pick under one passkey signature"}, icon("bi-terminal"), h("code", {"data-field": ""}, revealed(option.handover.task)), ": ", commandChip(option.handover.command, CHIP_APPROVE), " in ", h("code", {"data-field": ""}, revealed(option.handover.directory))) : null);
       return button;
     });
     const rows = buttons.map((button, index) => {

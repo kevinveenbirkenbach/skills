@@ -74,13 +74,12 @@
    * @param {string} label what the operator signs.
    * @param {Object} prepared the hub's offer: payload, the signed rule itself or an approval, and enables, the signed rule an approval turns on.
    * @param {Object[]} items the items the page computed and the passkey signs.
-   * @returns {string} the passkey prompt's text, with every line of ruleLines() for the rule that takes effect and the
-   * whole text of every message signed (messageLines()), each line through revealed().
+   * @returns {string} the passkey prompt's text, with every line of ruleLines() for the rule that takes effect, the whole text of every message signed (messageLines()) and the task, whole command and directory of every operator row signed (383), each line through revealed().
    */
   function promptText(label, prepared, items) {
     const rule = prepared.payload && prepared.payload.kind === "rule" ? prepared.payload : prepared.enables;
-    const messages = items.filter((item) => item.kind === "message").flatMap(messageLines);
-    return [label, ...(rule ? ruleLines(rule) : []), ...messages].map(revealed).join("\n");
+    const signed = [...items.filter((item) => item.kind === "message").flatMap(messageLines), ...items.filter((item) => item.kind === "operator").flatMap((item) => [`Runs ${item.id}: ${item.command}`, `In: ${item.directory}`])];
+    return [label, ...(rule ? ruleLines(rule) : []), ...signed].map(revealed).join("\n");
   }
 
   const targetPill = (agents) => h("span", {class: "pill", "data-tone": "neutral", "data-agents": JSON.stringify(agents === undefined ? [EVERY_AGENT] : agents), title: "Applies to"}, targetLabel(agents));

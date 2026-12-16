@@ -6,9 +6,9 @@ Args:
         (push, install, Docker, gh with write). A free agent runs argv at
         once through the queue runner, `queue.py hold --kind <kind> --task
         <task> -- argv` in --dir. Any other mode (guarded, partly guarded,
-        unknown or unset) adds the same command as a `CLI ONLY` operator
+        unknown or unset) adds the same command as a terminal operator
         row, `operator.py add <slug> --cli`, which the operator runs in a
-        terminal.
+        terminal; its card reads NEEDS YOU IN CLI.
 
 Environment:
     KVB_MODE: the session's observed mode (kvb-org-organize agent_mode.py).
@@ -37,7 +37,6 @@ FREE = "free"
 ROWED = 75
 QUEUE = "kvb-org-queue/scripts/queue.py"
 OPERATOR = "kvb-org-operator/scripts/operator.py"
-CLI_ONLY = "CLI ONLY"
 
 
 def skills_root() -> Path:
@@ -58,7 +57,7 @@ def planned(args: argparse.Namespace, command: list[str], mode: str, root: Path)
     if mode == FREE:
         return [sys.executable, str(root / QUEUE), "hold", "--kind", args.kind, "--task", args.task, "--", *command], args.dir
     row = [sys.executable, str(root / OPERATOR), "add", args.slug, "--dir", args.dir, "--command", shlex.join(command),
-           "--reason", f"{CLI_ONLY}: {args.reason}", "--check", "manual", "--cli"]
+           "--reason", args.reason, "--check", "manual", "--cli"]
     return row, args.dir
 
 

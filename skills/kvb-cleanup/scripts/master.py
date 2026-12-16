@@ -5,7 +5,7 @@ Args:
         name, size_bytes (null when unmeasured), risk (low, medium, high:
         the sheet's blue, orange, red), owner, breaks, signed (whether the
         apply needs the operator's signature), fingerprint, command, cwd,
-        operator (a sudo step that becomes a CLI ONLY operator row) and
+        operator (a sudo step that becomes a terminal operator row) and
         earliest (epoch seconds of the earliest delete, or null); plus
         warnings, generated_at, partial and pending. --out writes the JSON atomically,
         first the plan so far before each slow source (partial true, pending
@@ -224,11 +224,12 @@ def plan(pkgmgr: str | None, skills_repo: str | None, repo: str | None = None, p
 def executed(entry: dict) -> tuple[int, str]:
     """Returns:
         The exit code and the last output line of the item's command; a
-        sudo item adds a CLI ONLY operator row instead of running it.
+        sudo item adds a terminal operator row (--cli) instead of running
+        it.
     """
     if entry["operator"]:
         argv = [sys.executable, str(OPERATOR), "add", f"master-{entry['name']}", "--dir", "/", "--command", entry["command"],
-                "--reason", f"CLI ONLY: master cleanup, {entry['breaks']}", "--check", "manual", "--session", "Master cleanup", "--cli"]
+                "--reason", f"master cleanup, {entry['breaks']}", "--check", "manual", "--session", "Master cleanup", "--cli"]
         code, _, err = ran(argv)
         return code, "operator row added" if code == 0 else err.strip()[-300:]
     code, _, err = ran(entry["command"], entry["cwd"])

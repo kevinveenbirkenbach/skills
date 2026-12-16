@@ -58,19 +58,20 @@ class TestHandoverSpec(unittest.TestCase):
                 handover.row_spec(raw)
 
     def test_the_review_id_fills_the_mark_and_only_the_check_runs_dry(self):
-        added = handover.add_args(handover.row_spec(spec()), REVIEW, "Skills", "", False)
-        pinned = handover.add_args(handover.row_spec(spec()), REVIEW, "Skills", "sess-1", False)
-        checked = handover.add_args(handover.row_spec(spec()), handover.PLACEHOLDER, "", "sess-1", True)
+        added = handover.add_args(handover.row_spec(spec()), f"review:{REVIEW}", "Skills", "", False)
+        pinned = handover.add_args(handover.row_spec(spec()), f"review:{REVIEW}", "Skills", "sess-1", False)
+        checked = handover.add_args(handover.row_spec(spec()), f"review:{handover.PLACEHOLDER}", "", "sess-1", True)
         self.assertEqual(added[added.index("--command") + 1], COMMAND.replace(handover.MARK, REVIEW))
+        self.assertEqual(added[added.index("--handover") + 1], f"review:{REVIEW}")
         self.assertEqual((added[-2:], "--dry-run" in added), (["--session", "Skills"], False))
         self.assertEqual(pinned[-4:], ["--session", "Skills", "--sid", "sess-1"])
         self.assertEqual((checked[-1], "--session" in checked, "--sid" in checked), ("--dry-run", False, False))
 
     def test_the_handover_item_signs_the_row_its_review_names_for_the_review_lifetime(self):
-        item = handover.handover_item({"id": REVIEW, "row": handover.row_spec(spec())})
+        item = handover.handover_item(f"review:{REVIEW}", handover.row_spec(spec()))
         row = signing.operator_item("operator/commit-x", COMMAND.replace(handover.MARK, REVIEW), "/repo")
         tree = signing.review_item(REVIEW, "/repo/.git", "/repo", "main", "a" * 40, "")
-        self.assertEqual((item["id"], item["signed"], item["handover"]), ("operator/commit-x", row, REVIEW))
+        self.assertEqual((item["id"], item["signed"], item["handover"]), ("operator/commit-x", row, f"review:{REVIEW}"))
         self.assertEqual(signing.lifetime([tree, item["signed"]]), signing.REVIEW_LIFETIME)
 
     def test_only_a_queued_row_of_approved_reviews_reads_as_handed(self):
@@ -138,8 +139,9 @@ class TestHandover(HubCase):
         self.assertEqual((added["command"], added["directory"], added["why"]), (command, str(self.pages), "commit x after the approval"))
         self.assertEqual(holders(tasks["operator/commit-x"], "A"), "Skills")
         cards = self.match_cards()
-        self.assertEqual(cards["operator:operator/commit-x"]["blocked_kind"], handover.HANDED)
-        self.assertEqual(cards["operator:operator/commit-x"]["awaits"], [])
+        self.assertNotIn("operator:operator/commit-x", cards)
+        self.assertEqual((cards[f"review:{review_id}"]["blocked_kind"], cards[f"review:{review_id}"]["kind"], cards[f"review:{review_id}"]["ref"]), (handover.HANDED, "commit", "operator/commit-x"))
+        self.assertEqual(cards[f"review:{review_id}"]["awaits"], [])
 
     def match_cards(self) -> dict:
         return {card["id"]: card for card in json.loads(self.get("/api/match")[2])["cards"]}
@@ -154,7 +156,7 @@ class TestHandover(HubCase):
         with mock.patch.object(batches, "UNDO", 0.05):
             self.assertEqual(self.approve(entry, self.signed(entry, signer))[0], 202)
             self.settle(lambda: any(job["task"] == "operator/commit-x" for job in self.runner_jobs()))
-        card_id = "operator:operator/commit-x"
+        card_id = f"review:{review_id}"
         self.assertEqual((self.match_card(card_id)["blocked_kind"], self.match_card(card_id)["blocked"].startswith("Approval expired")), (handover.HANDED, False))
         proof = self.httpd.hub.reviews.get(review_id)["proof"]
         self.httpd.hub.reviews.change(review_id, {"proof": {**proof, "payload": {**proof["payload"], "expires": int(time.time()) - 1}}})

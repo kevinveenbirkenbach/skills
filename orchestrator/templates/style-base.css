@@ -449,6 +449,8 @@ textarea { width: 100%; min-height: 84px; padding: 8px 10px; border: 1px solid v
 .options.dialog > .option::before { counter-increment: option; content: counter(option) "."; grid-column: 1; grid-row: 1 / span 3; color: var(--muted); font-variant-numeric: tabular-nums; }
 .options.dialog[data-multi] > .option:not(.other)::before { content: counter(option) ". ☐"; }
 .options.dialog[data-multi] > .option[aria-pressed="true"]::before { content: counter(option) ". ☑"; color: var(--accent); }
+.option-bound { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; min-width: 0; color: var(--muted); font-size: var(--fs-sm); }
+.option-bound code { font-family: var(--mono); overflow-wrap: anywhere; }
 .option-tag { justify-self: start; font-style: normal; font-size: var(--fs-xs); padding: 0 7px; border: 1px solid var(--ok); border-radius: 999px; color: var(--ok); }
 .choice-send { justify-self: start; }
 @media (max-width: 720px) { .choice { grid-template-columns: 1fr; } }
