@@ -4,7 +4,6 @@ import json
 import os
 import shutil
 import sys
-import tempfile
 import unittest
 from pathlib import Path
 
@@ -13,16 +12,11 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 
 import hub_e2e_kit as base
 from hub_case import HubCase
-from hub_support import ASK
+from hub_support import ASK, CARD_READY, shots_dir
 
-OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-261-shots")))
+OUT = shots_dir("hub-261-shots")
 COMMAND = "ls -la notes.txt | head -n 5"
 PROBE = """(async () => {@HELPERS@
-  await screenShown(8000);
-  const card = () => document.querySelector('#main .match-stack .match-card.front[data-kind="ask"]');
-  if (!(await until(() => card() && card().querySelector("[data-allow-similar]"), 8000))) {
-    return {error: text(document.getElementById("main")).slice(0, 300)};
-  }
   card().querySelector("[data-allow-similar]").click();
   const form = await until(() => document.querySelector("#sheet .allow-form"), 6000);
   if (!form) {
@@ -63,7 +57,7 @@ class TestAllowChainWords(HubCase):
         OUT.mkdir(parents=True, exist_ok=True)
         self.claim("s1", "Skills")
         self.create_ask({**ASK, "command": COMMAND, "timeout": 3600})
-        probe = PROBE.replace("@HELPERS@", base.HELPERS)
+        probe = PROBE.replace("@HELPERS@", base.HELPERS + CARD_READY)
         steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?chain{width}#tasks/match", "wait": 1500, "probe": probe, "shot": str(OUT / f"chromium-{width}-allow-chain.png")} for width, height in ((1366, 900), (390, 844))]
         data = self.drive(steps, self.authenticator())
         (OUT / "chromium-allow-chain.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
