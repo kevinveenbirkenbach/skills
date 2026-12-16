@@ -7,6 +7,7 @@ import importlib.util
 import json
 import tempfile
 import unittest
+import urllib.parse
 from pathlib import Path
 from unittest import mock
 
@@ -46,9 +47,19 @@ class PrDiffCase(HubCase):
         (self.kept / "github" / prdiffs.DIFFS_FILE).write_text(json.dumps(data), encoding="utf-8")
 
     def cards(self) -> dict[str, dict]:
+        """Returns:
+            Every card /api/match lists by id, its pull requests' files with
+            the text /api/match/diff serves for it.
+        """
         status, _, body = self.get("/api/match")
         self.assertEqual(status, 200, body)
-        return {card["id"]: card for card in json.loads(body)["cards"]}
+        cards = {card["id"]: card for card in json.loads(body)["cards"]}
+        for card_id, card in cards.items():
+            if "pr_diffs" in card:
+                status, _, body = self.get(f"/api/match/diff?{urllib.parse.urlencode({'id': card_id})}")
+                self.assertEqual(status, 200, body)
+                card["pr_diffs"] = json.loads(body)["pr_diffs"]
+        return cards
 
     def wanted(self, headers: dict[str, str]) -> tuple[int, bytes]:
         status, _, body = self.call("GET", "/api/github/wanted", None, {"Host": self.host, **headers})

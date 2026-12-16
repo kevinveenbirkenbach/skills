@@ -20,6 +20,7 @@ from .jobs import (
     row_blocked_by,
     row_blocked_kind,
 )
+from .matchcards import isolated, listed_card
 from .payloads import denied_roots, payload_files, payload_hash
 from .prdiffs import wanted, with_diffs
 from .previewing import TREE, merge_hash, preview_line
@@ -184,6 +185,55 @@ class Matching:
                     store.remove(snapshot["id"])
         return {"now": now, "cards": with_diffs([headline(card) for card in cards], self.kept / GITHUB)}
 
+    def match_served(self, watched: bool) -> dict:
+        """Args:
+            watched: whether a browser asks while its tab is visible and its
+                Match deck shows, not a host script, a hidden tab or another
+                page; only such a read counts as the operator's poll
+                (match_visible()).
+
+        Returns:
+            {"cards", "bindings"}: every match_cards() card as
+            listed_card() lists it, and the agent name and fingerprint of
+            each session binding that waits for the operator's passkey,
+            which lead the deck after a hub restart, nothing more of it; no
+            clock, so an unchanged deck answers the same bytes and its ETag
+            holds.
+        """
+        if watched:
+            self.match_watch.polled = time.time()
+        bindings = [{"agent": row["agent"], "fingerprint": row["fingerprint"]} for row in self.callers_view()["pending"]]
+        return {"cards": [listed_card(card) for card in self.match_cards()["cards"]], "bindings": bindings}
+
+    def match_diff(self, card_id: str) -> dict:
+        """Returns:
+            {"id", "hash", "files", "pr_diffs"} of the listed card card_id,
+            with the text listed_card() leaves out; Missing for a card the
+            deck does not list.
+        """
+        card = next((card for card in self.match_cards()["cards"] if card["id"] == card_id), None)
+        if card is None:
+            raise Missing(card_id)
+        return {"id": card["id"], "hash": card["hash"], "files": card.get("files"), "pr_diffs": card.get("pr_diffs", [])}
+
+    def match_visible(self, arguments: dict) -> dict:
+        """Args:
+            arguments: {"id"}: a card id such as decision:<id>, or the id
+                its request returned.
+
+        Returns:
+            {"id", "listed", "operator_polled_s_ago"}: whether the deck lists
+            that card now, and how many seconds ago a browser last read
+            /api/match, None when none did since the hub started.
+        """
+        expect(arguments, ("id",))
+        wanted = arguments["id"]
+        if not isinstance(wanted, str) or not wanted:
+            raise ToolError("id must be a card id or the id its request returned")
+        listed = any(wanted in (card["id"], card["ref"]) for card in self.match_cards()["cards"])
+        polled = self.match_watch.polled
+        return {"id": wanted, "listed": listed, "operator_polled_s_ago": None if polled is None else round(time.time() - polled, 1)}
+
     def pr_wanted(self) -> dict:
         """Returns:
             {refs}: the pull requests the open Match cards name, for the
@@ -217,6 +267,7 @@ class Matching:
         free = sum(1 for row in rows if not row_blocked(row, {}))
         return reviews + free + sum(1 for item in inbox if self.waits(item)), sum(1 for row in rows if row["terminal"])
 
+    @isolated(lambda review: (f"review:{review.get('id', '')}", "commit", str(review.get("id", ""))))
     def commit_card(self, review: dict, born: float | None, labels: dict | None) -> dict:
         live = review.get("live_tree")
         reason = "the staged tree changed since it was added" if live not in (None, review["tree"]) else ""
@@ -265,6 +316,7 @@ class Matching:
             return item["check"] == "decision" and not item["settled"] and item["job"] is None and not item["answered"]
         return item["kind"] in WAITING
 
+    @isolated(lambda item: (f"{item.get('kind', '')}:{item.get('id', '')}", "decision" if item.get("kind") == "operator" else str(item.get("kind", "")), str(item.get("id", ""))))
     def waiting_card(self, item: dict, born: float | None, scan: dict, labels: dict | None) -> dict:
         """Args:
             item: an inbox item waits() keeps.
@@ -299,6 +351,7 @@ class Matching:
             "documents": item["documents"], "documents_sha256": item.get("documents_sha256", ""), "tool": item.get("tool", ""), "message": item.get("message", ""), "raw": bool(item.get("raw")),
         }
 
+    @isolated(lambda row: (f"operator:{row.get('task', '')}", "command", str(row.get("task", ""))))
     def command_card(self, row: dict, agent: str, born: float | None, roots: list[str] | None, scan: dict, labels: dict | None) -> dict:
         card_id = f"operator:{row['task']}"
         files, live, preview = self.card_payload(row, roots)

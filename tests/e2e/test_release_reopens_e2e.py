@@ -26,8 +26,12 @@ INIT = """() => {
   window.fetch = async (input, options) => {
     const url = String(input && input.url ? input.url : input);
     if (url === "/api/match" && window.e2eExtra.length) {
-      const served = await (await real(input, options)).json();
+      const served = await (await real(input, {...options, headers: {}})).json();
       return new Response(JSON.stringify({...served, cards: [...served.cards, ...window.e2eExtra]}), {headers: {"Content-Type": "application/json"}});
+    }
+    const extra = window.e2eExtra.find((one) => url === `/api/match/diff?id=${encodeURIComponent(one.id)}`);
+    if (extra) {
+      return new Response(JSON.stringify({...window.e2eDiff, id: extra.id, hash: extra.hash}), {headers: {"Content-Type": "application/json"}});
     }
     if (url === "/api/inbox/approve" && options && typeof options.body === "string") {
       window.e2eSubmits.push(JSON.parse(options.body).items.map((item) => [item.kind, item.id, item.verb]));
@@ -46,6 +50,7 @@ PROBE = """(async () => {@HELPERS@@CARD@@STEPS@
   if (!template) {
     return {error: "no commit card to copy"};
   }
+  window.e2eDiff = await (await fetch(`/api/match/diff?id=${encodeURIComponent(template.id)}`, {cache: "no-store"})).json();
   const button = () => document.querySelector("#main .match-release");
   const look = () => (button() ? {state: button().dataset.state, disabled: button().disabled, aria: button().getAttribute("aria-disabled"), label: name(button())} : null);
   const chips = () => all(".match-release-card .match-decision[data-release]").map((row) => row.dataset.release);

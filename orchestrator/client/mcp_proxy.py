@@ -84,6 +84,7 @@ NOT_SESSION = "this socket answers only processes of the agent session that star
 OUT_OF_DOOR = "this socket relays only the operator_message waiver re-read (purpose waived)"
 WINDOW = 60
 TIMEOUT = 120
+BIND_WAIT = 600
 LOOPBACK = ("127.0.0.1", "localhost", "::1")
 OPENING = {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "kvb-mcp-proxy", "version": "1"}}
 NO_LIBRARY = "the stdio proxy needs python-cryptography for its session key; run it with the hub's client-venv python"
@@ -139,12 +140,14 @@ def hub_url(text: str) -> str:
 def posted(url: str, body: bytes, headers: dict) -> tuple[int, dict, bytes]:
     """Returns:
         (status, headers by lower-case name, body) of one POST, sent
-        straight to the hub: no proxy of the environment ever sees it.
+        straight to the hub: no proxy of the environment ever sees it; the
+        answer may take BIND_WAIT seconds more, while the hub holds a call
+        of a key that waits for its binding.
     """
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     request = urllib.request.Request(url, data=body, headers=headers, method="POST")
     try:
-        with opener.open(request, timeout=TIMEOUT) as response:
+        with opener.open(request, timeout=TIMEOUT + BIND_WAIT) as response:
             return response.status, {name.lower(): value for name, value in response.getheaders()}, response.read()
     except urllib.error.HTTPError as error:
         return error.code, {name.lower(): value for name, value in error.headers.items()}, error.read()
@@ -319,6 +322,42 @@ class Proxy:
             with self.lock:
                 self.session = received["mcp-session-id"]
 
+    def again(self, stale: object, body: bytes, answer: bytes) -> bytes:
+        """Args:
+            stale: the key the hub refused as unknown.
+            body: the tools/call it signed.
+            answer: the hub's refusal.
+
+        Returns:
+            The hub's answer to body signed once more by the new key rekey()
+            made, which the hub holds until the operator signs the binding the
+            proxy asked for again (requirement 385: the call waits for it);
+            answer itself when the session never asked for a name, since an
+            unbound key is refused at once.
+        """
+        self.rekey(stale)
+        return self.post(body)[3] if self.asked else answer
+
+    def unknown(self, key: object, line: bytes, body: bytes, request: dict) -> bytes:
+        """Args:
+            key: the key the hub refused as unknown.
+            line: the message it signed.
+            body: the hub's refusal.
+            request: line parsed.
+
+        Returns:
+            The hub's answer after a tools/call other than BIND_TOOL is
+            signed again (again()), body itself otherwise; every method but
+            initialize rekeys.
+        """
+        method = request.get("method")
+        params = request.get("params")
+        if method == "tools/call" and (params.get("name") if isinstance(params, dict) else None) != BIND_TOOL:
+            return self.again(key, line, body)
+        if method != "initialize":
+            self.rekey(key)
+        return body
+
     def rekey(self, stale: object) -> None:
         """Args:
             stale: the key the hub refused; nothing happens when another
@@ -345,10 +384,9 @@ class Proxy:
             OSError when the hub is not reachable.
         """
         key, _, _, answer = self.post(body)
-        found = parsed(answer)
-        if error_code(found) == UNKNOWN_KEY:
-            self.rekey(key)
-        return found or json.loads(failure(None, answer.decode("utf-8", "replace")))
+        if error_code(parsed(answer)) == UNKNOWN_KEY:
+            answer = self.again(key, body, answer)
+        return parsed(answer) or json.loads(failure(None, answer.decode("utf-8", "replace")))
 
     def tool_call(self, name: str, arguments: dict) -> dict:
         body = {"jsonrpc": "2.0", "id": "kvb-proxy-door", "method": "tools/call", "params": {"name": name, "arguments": arguments}}
@@ -391,13 +429,13 @@ class Proxy:
             self.opening = request.get("params")
         try:
             key, _, received, body = self.post(line)
+            if error_code(parsed(body)) == UNKNOWN_KEY:
+                body = self.unknown(key, line, body, request)
         except OSError as error:
             return None if request_id is None else failure(request_id, f"the hub is not reachable: {error}")
         answer = parsed(body)
         if method == "initialize":
             self.opened(received)
-        if error_code(answer) == UNKNOWN_KEY and method != "initialize":
-            self.rekey(key)
         params = request.get("params") if isinstance(request.get("params"), dict) else {}
         arguments = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}
         result = answer.get("result")

@@ -8,8 +8,9 @@ import unittest
 from hub_support import HUB
 
 MATCH = HUB / "templates" / "page-match.js"
+FEED = HUB / "templates" / "page-match-feed.js"
 FUNCTIONS = ("handedBack", "handBack")
-CONSTANTS = ("UNOPENED_WHY", "HELD_WHY", "HANDED_HOLD_MS", "HANDED_KEPT", "cardKey", "operatorsWhy", "awaitingAgent", "cardContext")
+CONSTANTS = ("UNOPENED_WHY", "HELD_WHY", "HANDED_HOLD_MS", "HANDED_KEPT", "cardKey", "storeKey", "operatorsWhy", "awaitingAgent", "cardContext")
 PROBE = r"""
 const vm = require("vm");
 const store = {};
@@ -39,10 +40,11 @@ const run = (source) => vm.runInNewContext(source, sandbox);
   out.stamped = Object.keys(run("handedBack()")).sort();
   out.left = [sandbox.matchView.cards.length, sandbox.matchView.order.length, [...sandbox.matchView.decisions.keys()]];
   const now = Date.now();
+  const back = (card) => run("handedBack()")[run("storeKey")(card)] || null;
   out.awaiting = [
-    run("awaitingAgent")({id: "review:a", hash: "h1"}, now),
-    run("awaitingAgent")({id: "review:a", hash: "new"}, now),
-    run("awaitingAgent")({id: "review:a", hash: "h1"}, now + run("HANDED_HOLD_MS") + 1),
+    run("awaitingAgent")(back({id: "review:a", hash: "h1"}), now),
+    run("awaitingAgent")(back({id: "review:a", hash: "new"}), now),
+    run("awaitingAgent")(back({id: "review:a", hash: "h1"}), now + run("HANDED_HOLD_MS") + 1),
   ];
   console.log(JSON.stringify(out));
 })();
@@ -67,7 +69,7 @@ def probed(source: str) -> dict:
 class TestHandBack(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.source = MATCH.read_text(encoding="utf-8")
+        cls.source = MATCH.read_text(encoding="utf-8") + FEED.read_text(encoding="utf-8")
         cls.data = probed(cls.source)
 
     def test_opening_revealing_and_accepting_risk_stay_with_the_operator_the_rest_goes_back(self):
@@ -84,14 +86,14 @@ class TestHandBack(unittest.TestCase):
 
     def test_handed_cards_are_stamped_in_their_version_and_leave_deck_and_release(self):
         self.assertEqual(self.data["gone"], ["review:a", "operator:r", "review:z"])
-        self.assertEqual(self.data["stamped"], ["operator:r@h2", "review:a@h1", "review:z@h3"])
+        self.assertEqual(self.data["stamped"], ["operator:r@h2@", "review:a@h1@", "review:z@h3@"])
         self.assertEqual(self.data["left"], [0, 0, []])
 
     def test_a_new_version_or_the_end_of_the_hold_brings_the_card_back(self):
         self.assertEqual(self.data["awaiting"], [True, False, False])
 
     def test_negative_control_without_the_hold_end_a_silent_agent_hides_the_card_for_good(self):
-        mutated = self.source.replace("return Boolean(handed) && now - handed.at < HANDED_HOLD_MS;", "return Boolean(handed);", 1)
+        mutated = self.source.replace("const awaitingAgent = (handed, now) => Boolean(handed) && now - handed.at < HANDED_HOLD_MS;", "const awaitingAgent = (handed) => Boolean(handed);", 1)
         self.assertNotEqual(mutated, self.source)
         self.assertEqual(probed(mutated)["awaiting"], [True, False, True])
 

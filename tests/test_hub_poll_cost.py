@@ -33,11 +33,11 @@ const results = {};
 const timers = () => {
   const intervals = [];
   const listeners = {};
-  const calls = {sky: 0, relayout: 0, radio: 0, closed: 0};
+  const calls = {sky: 0, relayout: 0, radio: 0, closed: 0, match: 0};
   const document = {hidden: true, addEventListener: (type, fn) => { (listeners[type] = listeners[type] || []).push(fn); }};
   const context = {
     document, window: {setInterval: (fn, ms) => intervals.push([fn, ms])}, MOVE: 1, RELAYOUT: 15000, tree: {dom: null}, CLOSED_POLL: 2000,
-    poll: () => {}, follow: () => {}, fetchTree: () => {}, live: () => true, watchClosed: () => { calls.closed += 1; },
+    poll: () => {}, follow: () => {}, fetchTree: () => {}, fetchMatch: () => { calls.match += 1; }, live: () => true, watchClosed: () => { calls.closed += 1; },
     drawSky: () => { calls.sky += 1; }, relayout: () => { calls.relayout += 1; }, syncRadio: () => { calls.radio += 1; },
     waveHands: () => {}, Waits: {WAVE_MS: 1000},
   };
@@ -311,6 +311,10 @@ class TestPagePolls(unittest.TestCase):
         self.assertEqual(found["hidden"]["radio"], 3, found)
         self.assertEqual((found["shown"]["sky"], found["shown"]["relayout"], found["shown"]["radio"]), (0, 1, 4), found)
         self.assertEqual((found["after"]["sky"], found["after"]["relayout"], found["after"]["radio"]), (0, 1, 5), found)
+
+    def test_a_tab_opened_hidden_reads_no_match_deck_until_it_shows_then_reads_it_once(self):
+        found = self.data["timers"]
+        self.assertEqual((found["hidden"]["match"], found["shown"]["match"], found["after"]["match"]), (0, 1, 1), found)
 
     def test_the_closed_card_poll_runs_every_2_s_only_while_the_tab_is_shown(self):
         found = self.data["timers"]

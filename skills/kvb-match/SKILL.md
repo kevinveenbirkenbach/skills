@@ -28,4 +28,9 @@ and the operator rows; this skill only adds to them and shows them.
 3. `match.py list` prints every card and marks a commit card whose staged
    tree changed as stale in the hub; `match.py show <card>` prints its patch
    or its command with the payload files.
-4. Wait for the decision as `kvb-git-diff` does, from its step 3 on.
+4. Check that the operator can see it: `match.py visible <id>` waits 30 s,
+   then prints whether Match lists the card and `radio`. Radio the operator
+   only when `radio` is `true` (listed, but no browser read Match for 60 s);
+   `listed: false` means the card never arrived: send it again. Never ask
+   the operator whether a card arrived.
+5. Wait for the decision as `kvb-git-diff` does, from its step 3 on.

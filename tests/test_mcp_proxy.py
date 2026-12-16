@@ -55,7 +55,7 @@ class TestWire(unittest.TestCase):
     def test_the_proxy_signs_exactly_what_the_hub_checks(self):
         self.assertEqual((mcp_proxy.CALLER_HEADER, mcp_proxy.BIND_TOOL, mcp_proxy.UNKNOWN_KEY, mcp_proxy.STARTING), (callers.CALLER_HEADER, callers.BIND_TOOL, callers.UNKNOWN_KEY, callers.STARTING))
         self.assertEqual((mcp_proxy.TIME_HEADER, mcp_proxy.NONCE_HEADER, mcp_proxy.SIGNATURE_HEADER), agentkeys.SIGNED_HEADERS)
-        self.assertEqual(mcp_proxy.WINDOW, hostkey.WINDOW)
+        self.assertEqual((mcp_proxy.WINDOW, mcp_proxy.BIND_WAIT), (hostkey.WINDOW, callers.BIND_WAIT))
         key = mcp_proxy.generated()
         body = line("ping", {})
         headers = mcp_proxy.signed_headers(key, "POST", "/mcp", body, 1_000_000.0)
@@ -94,21 +94,31 @@ class TestRelay(unittest.TestCase):
         self.assertEqual((mcp_proxy.SESSION_HEADER in hub.sent[0][1], hub.sent[1][1][mcp_proxy.SESSION_HEADER]), (False, "s1"))
         self.assertEqual(set(hub.keys()), {proxy.public()})
 
-    def test_an_unknown_key_answer_rekeys_and_asks_again_for_the_name_the_session_asked_before(self):
-        hub = FakeHub([reply({"result": {}}, "s1"), bound(), refused(callers.UNKNOWN_KEY), reply({"result": {}}, "s2"), bound()])
+    def test_an_unknown_key_answer_rekeys_asks_again_for_the_name_and_sends_the_call_once_more_with_the_new_key(self):
+        hub = FakeHub([reply({"result": {}}, "s1"), bound(), refused(callers.UNKNOWN_KEY), reply({"result": {}}, "s2"), bound(), bound('{"reviews": []}')])
         proxy = mcp_proxy.Proxy(URL, send=hub)
         proxy.relay(line("initialize", {"protocolVersion": "2025-06-18", "clientInfo": {"name": "claude-code"}}))
         proxy.relay(line("tools/call", {"name": callers.BIND_TOOL, "arguments": {"agent": "Main 2.0"}}, 2))
         old = proxy.public()
-        answer = json.loads(proxy.relay(line("tools/call", {"name": "review_list", "arguments": {}}, 3)))
-        self.assertEqual(answer["error"]["code"], callers.UNKNOWN_KEY)
-        self.assertEqual(hub.methods(), [("initialize", None), ("tools/call", callers.BIND_TOOL), ("tools/call", "review_list"), ("initialize", None), ("tools/call", callers.BIND_TOOL)])
+        call = line("tools/call", {"name": "review_list", "arguments": {}}, 3)
+        answer = json.loads(proxy.relay(call))
+        self.assertEqual(answer["result"]["content"][0]["text"], '{"reviews": []}')
+        self.assertEqual(hub.methods(), [("initialize", None), ("tools/call", callers.BIND_TOOL), ("tools/call", "review_list"), ("initialize", None), ("tools/call", callers.BIND_TOOL), ("tools/call", "review_list")])
         self.assertEqual(json.loads(hub.sent[3][0])["params"]["clientInfo"], {"name": "claude-code"})
         self.assertEqual(json.loads(hub.sent[4][0])["params"]["arguments"], {"agent": "Main 2.0"})
+        self.assertEqual((hub.sent[2][0], hub.sent[5][0]), (call, call))
         self.assertEqual(hub.keys()[:3], [old] * 3)
-        self.assertEqual(hub.keys()[3:], [proxy.public()] * 2)
+        self.assertEqual(hub.keys()[3:], [proxy.public()] * 3)
         self.assertNotEqual(proxy.public(), old)
         self.assertEqual(proxy.session, "s2")
+
+    def test_a_prepared_call_refused_as_unknown_is_sent_once_more_after_the_new_binding_ask(self):
+        hub = FakeHub([bound(), refused(callers.UNKNOWN_KEY), reply({"result": {}}), bound(), bound('{"id": "abc"}')])
+        proxy = mcp_proxy.Proxy(URL, send=hub)
+        proxy.relay(line("tools/call", {"name": callers.BIND_TOOL, "arguments": {"agent": "Main 2.0"}}))
+        answer = proxy.exchange(line("tools/call", {"name": "review_request", "arguments": {}}, 2))
+        self.assertEqual(answer["result"]["content"][0]["text"], '{"id": "abc"}')
+        self.assertEqual(hub.methods()[-3:], [("initialize", None), ("tools/call", callers.BIND_TOOL), ("tools/call", "review_request")])
 
     def test_negative_control_a_refused_binding_request_is_never_asked_again(self):
         hub = FakeHub([reply({"result": {"content": [], "isError": True}}), refused(callers.UNKNOWN_KEY), reply({"result": {}})])

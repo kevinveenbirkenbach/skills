@@ -5,9 +5,12 @@ import datetime
 import re
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from . import agentkeys
+from .callerwait import BIND_WAIT, condition_wait, enlist, hold, unbound_waited, verdict
+from .callerwait import cancel as cancel_wait
 from .council import HUMAN, read_claims
 from .council import agent as radio_name
 from .denying import requester_of
@@ -27,6 +30,7 @@ CALLER_ACTIONS = {BIND_SIGN: "sign_callers", BIND_ROUTE: "confirm_callers", UNBI
 CALLER_KIND = "caller"
 BIND_TOOL = "caller_bind"
 HANDSHAKE = ("initialize", "ping", "tools/list")
+CANCELLED = "notifications/cancelled"
 SELF_NAMING = {"operator_message": "to", "decision_request": "agent", "review_request": "agent", "review_withdraw": "agent", "rule_request": "agent", "principal_bind": "agent"}
 CALLER_SECONDS = 86400
 KEYS_LIMIT = 256
@@ -116,6 +120,14 @@ class CallerDesk:
         alarms: the (name, holder, asker) fingerprints the operator was told
             of, each once.
         started: the whole second the hub started in.
+        bind_wait: seconds a call of a key that asks for a name waits for the
+            operator's signature (await_bound()).
+        clock: the epoch seconds the wait reads.
+        pause: what waits on changed for at most the given seconds.
+        waiters: the tickets of the calls waiting now, oldest first
+            ({key, request, name, gone}; gone says why one stops, "" while it waits).
+        changed: notified, under lock, whenever a key binds, leaves the desk
+            or makes room, and whenever a ticket ends.
     """
 
     lock: threading.Lock = field(default_factory=threading.Lock)
@@ -123,12 +135,54 @@ class CallerDesk:
     retired: collections.OrderedDict = field(default_factory=collections.OrderedDict)
     alarms: set = field(default_factory=set)
     started: int = field(default_factory=lambda: int(time.time()))
+    bind_wait: float = BIND_WAIT
+    clock: Callable[[], float] = field(default_factory=lambda: time.time)
+    pause: Callable[[threading.Condition, float], None] = field(default_factory=lambda: condition_wait)
+    waiters: list = field(default_factory=list)
+    changed: threading.Condition = field(init=False)
+
+    def __post_init__(self) -> None:
+        self.changed = threading.Condition(self.lock)
 
     def retire(self, key: str) -> None:
         self.keys.pop(key, None)
         self.retired[key] = True
         while len(self.retired) > RETIRED_LIMIT:
             self.retired.popitem(last=False)
+
+    def await_bound(self, key: str, request: object = None, alive: Callable[[], bool] | None = None) -> tuple[str, str]:
+        """Args:
+            key: the session key of the call.
+            request: its JSON-RPC id, which a notifications/cancelled of the
+                same key names to end the wait (cancel()).
+            alive: whether the caller still holds its connection, asked every
+                ALIVE_EVERY seconds and once more after the binding; None
+                for a caller that cannot hang up.
+
+        Returns:
+            (the name key is bound to, "" when the call must not run; why
+            not, "" when it asked for no name): a key asking for a name waits
+            until the operator signs that binding, the key leaves the desk,
+            bind_wait seconds pass, its caller hangs up or cancels, or a newer
+            call takes its place (callerwait.enlist()). Waiting binds nothing:
+            only confirm_callers() does, after the passkey.
+        """
+        with self.changed:
+            record = self.keys.get(key)
+            if record is None or record["agent"] or not record["asked"]:
+                return (record["agent"] if record else ""), ""
+            asked, deadline = record["asked"], self.clock() + self.bind_wait
+            ticket = enlist(self, key, request, alike(asked), asked)
+            return verdict(hold(self, ticket, deadline, alive), ticket, alive, unbound_waited(shown(key), asked))
+
+    def cancel(self, key: str, request: object) -> None:
+        """Args:
+            key: the session key a signed notifications/cancelled came with.
+            request: the id it cancels; only a waiting call of that key and id
+                ends, as never run.
+        """
+        with self.changed:
+            cancel_wait(self, key, request)
 
     def drop_old(self, now: float) -> None:
         """Args:
@@ -138,8 +192,11 @@ class CallerDesk:
             Nothing; retires every key CALLER_SECONDS after the operator bound
             it, and every key never bound CALLER_SECONDS after it was issued.
         """
-        for key in [key for key, record in self.keys.items() if now - (record["issued"] if record["since"] is None else record["since"]) >= CALLER_SECONDS]:
+        old = [key for key, record in self.keys.items() if now - (record["issued"] if record["since"] is None else record["since"]) >= CALLER_SECONDS]
+        for key in old:
             self.retire(key)
+        if old:
+            self.changed.notify_all()
 
     def holder(self, name: str, but: str) -> str:
         return next((key for key, record in self.keys.items() if key != but and record["agent"] and alike(record["agent"]) == alike(name)), "")
@@ -160,6 +217,7 @@ class CallerDesk:
                 if spare is None:
                     return FULL
                 self.retire(spare)
+                self.changed.notify_all()
             self.keys[key] = {"issued": now, "agent": "", "since": None, "asked": "", "asked_at": None, "seen": {}}
             return ""
 
@@ -220,6 +278,7 @@ class CallerDesk:
                     return TAKEN.format(name)
             for key, name in wanted:
                 self.keys[key].update({"agent": name, "since": now, "asked": "", "asked_at": None})
+            self.changed.notify_all()
             return ""
 
     def unbind(self, fingerprint: str) -> list[dict]:
@@ -227,6 +286,7 @@ class CallerDesk:
             gone = [{"key": key, "agent": record["agent"] or record["asked"]} for key, record in self.keys.items() if shown(key) == fingerprint]
             for row in gone:
                 self.retire(row["key"])
+            self.changed.notify_all()
         return gone
 
     def alarm(self, name: str, holder: str, asker: str) -> bool:
@@ -237,10 +297,10 @@ class CallerDesk:
 
 
 class Callers:
-    def mcp_caller(self, request: tuple[str, str, dict] | None, body: bytes, method: str) -> dict:
+    def mcp_caller(self, request: tuple[str, str, dict, object] | None, body: bytes, method: str) -> dict:
         """Args:
             request: (HTTP method, target, HEADERS by name each the list
-                received), None for a message no HTTP request carried.
+                received, the alive check rpc_session() keeps), None for a message no HTTP request carried.
             body: the exact bytes received; the signature covers them.
             method: the JSON-RPC method.
 
@@ -252,7 +312,7 @@ class Callers:
             in agent ("" before the operator signed it). An initialize signed
             by a new key issues that key.
         """
-        http_method, target, headers = request if request is not None else ("", "", {})
+        http_method, target, headers, _ = request if request is not None else ("", "", {}, None)
         if all(headers.get(name) is None for name in HEADERS):
             return {"state": UNSIGNED, "key": "", "fingerprint": "", "agent": "", "reason": "", "code": 0}
         key = agentkeys.single(headers, CALLER_HEADER)
@@ -279,7 +339,12 @@ class Callers:
             The params the call runs with: unsigned, only HANDSHAKE methods and
             the binding request pass, signed by an unbound key also
             BIND_TOOL, and a bound key every tool with its SELF_NAMING
-            argument set to the bound name. RpcError REFUSED for any other.
+            argument set to the bound name. A key that asked for a name waits
+            for the operator's signature (CallerDesk.await_bound()) and then
+            runs as that bound name, which caller["agent"] takes, unless its
+            caller["alive"] hung up or its caller["request"] was cancelled
+            meanwhile. RpcError REFUSED for any other, and for a call that may
+            not run after the wait.
         """
         if method != "tools/call":
             return params
@@ -289,7 +354,9 @@ class Callers:
         if caller["state"] != SIGNED:
             raise RpcError(REFUSED, UNSIGNED_CALL)
         if not caller["agent"]:
-            raise RpcError(REFUSED, UNBOUND_CALL)
+            caller["agent"], why = self.caller_desk.await_bound(caller["key"], caller.get("request"), caller.get("alive"))
+            if not caller["agent"]:
+                raise RpcError(REFUSED, why or UNBOUND_CALL)
         arguments = {} if params.get("arguments") is None else params.get("arguments")
         return {**params, "arguments": named(name, arguments, caller["agent"])} if isinstance(arguments, dict) else params
 

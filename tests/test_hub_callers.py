@@ -7,7 +7,9 @@ import io
 import itertools
 import json
 import os
+import socket
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -15,7 +17,8 @@ from unittest import mock
 from cryptography.hazmat.primitives import serialization
 from hub_case import HubCase, mcp_proxy
 from hub_support import key, server
-from kvb_orchestrator import callers
+from kvb_orchestrator import callers, callerwait
+from kvb_orchestrator.handler import Handler
 from kvb_orchestrator.hostpair import BEFORE_START
 
 QUESTION = {"question": "Ship it?", "options": [{"label": "Ship", "description": ""}, {"label": "Wait", "description": ""}], "recommended": "Ship"}
@@ -31,6 +34,7 @@ class CallerCase(HubCase):
         super().setUp()
         self.numbers = itertools.count(100)
         self.answers: list[bytes] = []
+        self.httpd.hub.caller_desk.bind_wait = 0
 
     def proxy(self) -> mcp_proxy.Proxy:
         """Returns:
@@ -78,8 +82,11 @@ class CallerCase(HubCase):
         rows = [json.loads(row["payload"]) for row in self.httpd.hub.audit.rows() if row["kind"] == "approval"]
         return [row for row in rows if row.get("title", "").startswith("Security:")]
 
-    def restarted(self) -> None:
-        self.httpd.hub = dataclasses.replace(self.httpd.hub, caller_desk=callers.CallerDesk(started=int(time.time()) - mcp_proxy.WINDOW - 1))
+    def restarted(self, bind_wait: float) -> None:
+        self.httpd.hub = dataclasses.replace(self.httpd.hub, caller_desk=callers.CallerDesk(started=int(time.time()) - mcp_proxy.WINDOW - 1, bind_wait=bind_wait))
+
+    def unbound(self, proxy: mcp_proxy.Proxy, name: str) -> str:
+        return callerwait.unbound_waited(self.fingerprint(proxy), name)
 
 
 class TestBinding(CallerCase):
@@ -93,7 +100,7 @@ class TestBinding(CallerCase):
         self.assertEqual(self.bind(rows, key(-7, "stranger"))[0], 400)
         self.assertEqual(self.bind(rows, signer, rows[:1])[0], 400)
         self.assertEqual(self.post_json(callers.BIND_SIGN, {"bindings": [{**rows[0], "agent": "Stage 2.0"}]}, self.guard(self.host))[0], 400)
-        self.assertEqual(self.tool_via(main, "review_list", {})["error"]["message"], callers.UNBOUND_CALL)
+        self.assertEqual(self.tool_via(main, "review_list", {})["error"]["message"], self.unbound(main, "Main 2.0"))
         self.assertEqual(self.httpd.hub.callers_view()["bound"], [])
         status, body = self.bind(rows, signer)
         self.assertEqual(status, 200, body)
@@ -146,7 +153,7 @@ class TestBinding(CallerCase):
         status, _, body = self.post_json(callers.UNBIND_ROUTE, {"fingerprint": self.fingerprint(main)}, self.guard(self.host))
         self.assertEqual((status, json.loads(body)), (200, {"unbound": ["Main 2.0"]}))
         refused = self.tool_via(main, "review_list", {})
-        self.assertEqual(refused["error"]["code"], callers.UNKNOWN_KEY)
+        self.assertEqual((refused["error"]["code"], refused["error"]["message"]), (callers.REFUSED, self.unbound(main, "Main 2.0")))
         self.assertNotEqual(main.public(), old)
         self.assertEqual(self.pending(), [{"agent": "Main 2.0", "fingerprint": self.fingerprint(main)}])
         self.assertEqual(self.httpd.hub.caller_desk.issue(old, time.time()), callers.RETIRED)
@@ -160,10 +167,10 @@ class TestLifetime(CallerCase):
         old = main.public()
         self.httpd.hub.caller_desk.keys[old]["since"] = time.time() - callers.CALLER_SECONDS - 1
         refused = self.tool_via(main, "review_list", {})
-        self.assertEqual((refused["error"]["code"], refused["error"]["message"]), (callers.UNKNOWN_KEY, callers.NOT_ISSUED))
+        self.assertEqual((refused["error"]["code"], refused["error"]["message"]), (callers.REFUSED, self.unbound(main, "Main 2.0")))
         self.assertNotEqual(main.public(), old)
         self.assertEqual(self.pending(), [{"agent": "Main 2.0", "fingerprint": self.fingerprint(main)}])
-        self.assertEqual(self.tool_via(main, "review_list", {})["error"]["message"], callers.UNBOUND_CALL)
+        self.assertEqual(self.tool_via(main, "review_list", {})["error"]["message"], self.unbound(main, "Main 2.0"))
         self.assertEqual(self.httpd.hub.caller_desk.issue(old, time.time()), callers.RETIRED)
         self.assertEqual(self.bind(self.pending(), signer)[0], 200)
         self.assertIn("result", self.tool_via(main, "review_list", {}))
@@ -184,10 +191,10 @@ class TestLifetime(CallerCase):
         main, stage = self.asking("Main 2.0"), self.asking("Stage 2.0")
         self.assertEqual(self.bind(self.pending(), signer)[0], 200)
         before = {main.public(), stage.public()}
-        self.restarted()
+        self.restarted(bind_wait=0)
         for proxy in (main, stage):
             with self.subTest(agent=proxy.asked):
-                self.assertEqual(self.tool_via(proxy, "review_list", {})["error"]["code"], callers.UNKNOWN_KEY)
+                self.assertEqual(self.tool_via(proxy, "review_list", {})["error"]["message"], self.unbound(proxy, proxy.asked))
         self.assertTrue(before.isdisjoint({main.public(), stage.public()}))
         rows = self.pending()
         self.assertEqual(sorted(row["agent"] for row in rows), ["Main 2.0", "Stage 2.0"])
@@ -201,6 +208,56 @@ class TestLifetime(CallerCase):
         status, _, answer = self.call("POST", "/mcp", body, {"Host": self.host, "Content-Type": "application/json", **mcp_proxy.signed_headers(signer, "POST", "/mcp", body, time.time())})
         self.assertEqual((status, json.loads(answer)["error"]["code"], json.loads(answer)["error"]["message"]), (200, callers.STARTING, BEFORE_START))
         self.assertEqual(self.httpd.hub.caller_desk.keys, {})
+
+
+class TestRestartWait(CallerCase):
+    def test_a_decision_request_sent_before_the_rebind_returns_its_card_once_the_operator_signs(self):
+        signer = self.pin()
+        main = self.asking("Main 2.0")
+        self.assertEqual(self.bind(self.pending(), signer)[0], 200)
+        old = main.public()
+        self.restarted(bind_wait=20)
+        answered: list[dict] = []
+        sending = threading.Thread(target=lambda: answered.append(self.tool_via(main, "decision_request", QUESTION)), daemon=True)
+        sending.start()
+        self.settle(lambda: main.public() != old and self.pending() == [{"agent": "Main 2.0", "fingerprint": self.fingerprint(main)}])
+        self.assertEqual((answered, self.httpd.hub.decisions.listed()), ([], []))
+        self.assertEqual(self.bind(self.pending(), signer)[0], 200)
+        sending.join(20)
+        made = answered[0]["result"]["structuredContent"]["id"]
+        self.assertEqual(self.httpd.hub.decisions.get(made)["agent"], "Main 2.0")
+        self.assertTrue(self.httpd.hub.match_visible({"id": made})["listed"])
+
+    def test_a_call_its_runtime_cancels_during_the_wait_never_runs_and_leaves_no_card(self):
+        signer = self.pin()
+        main = self.asking("Main 2.0")
+        self.assertEqual(self.bind(self.pending(), signer)[0], 200)
+        old = main.public()
+        self.restarted(bind_wait=20)
+        answered: list[dict] = []
+        sent = line(7, "tools/call", {"name": "decision_request", "arguments": QUESTION})
+        sending = threading.Thread(target=lambda: answered.append(json.loads(main.relay(sent))), daemon=True)
+        sending.start()
+        self.settle(lambda: main.public() != old and len(self.httpd.hub.caller_desk.waiters) == 1)
+
+        def cancel(request: int) -> None:
+            self.assertIsNone(main.relay(json.dumps({"jsonrpc": "2.0", "method": callers.CANCELLED, "params": {"requestId": request}}).encode()))
+
+        cancel(8)
+        self.assertEqual((len(self.httpd.hub.caller_desk.waiters), answered), (1, []))
+        cancel(7)
+        sending.join(20)
+        self.assertEqual(answered[0]["error"]["message"], callerwait.LEFT)
+        self.assertEqual(self.bind(self.pending(), signer)[0], 200)
+        self.assertEqual(self.httpd.hub.decisions.listed(), [])
+
+    def test_the_handler_sees_a_client_that_hung_up(self):
+        held, client = socket.socketpair()
+        self.addCleanup(held.close)
+        handler = type("Held", (), {"connection": held})()
+        self.assertTrue(Handler.connected(handler))
+        client.close()
+        self.assertFalse(Handler.connected(handler))
 
 
 class TestSecretAndSubagents(CallerCase):
