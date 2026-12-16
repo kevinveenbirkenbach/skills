@@ -2901,9 +2901,7 @@
   }
 
   function backToStack(card) {
-    logStep(card.id);
-    matchView.decisions.delete(card.id);
-    refusedIds.delete(card.ref);
+    withdrawVerdict(card);
     toBack(card.id);
     drawMatch(true);
   }
@@ -2967,7 +2965,7 @@
     const slot = () => h("span", {class: "match-decision-slot", "aria-hidden": "true"});
     const flag = note ? h("span", {class: `match-decision-flag${bad ? " match-decision-bad" : ""}`, role: "img", ...named(note)}, icon(bad ? "bi-exclamation-octagon" : "bi-info-circle")) : slot();
     return h("li", {class: "match-decision", "data-card": card.id, "data-verdict": decision.verdict, "data-withdrawn": String(Boolean(card.withdrawn)), "data-held": String(held), "data-bad": String(Boolean(bad)), "data-manual": String(Boolean(held && !bad)), "data-focused": String(matchView.releaseAt === card.id)},
-      h("div", {class: "row"}, agentFace(card.agent || "-", false), h("span", {class: "pill match-decision-kind", "data-tone": kindTone, title: kindName}, icon(kindIcon), h("span", {class: "match-decision-kind-name"}, kindName)), h("strong", {class: "match-decision-title", "data-full": revealed(rowTitle(card))}, revealed(rowTitle(card))), flag,
+      h("div", {class: "row"}, agentFace(card.agent || "-", false), h("span", {class: "pill match-decision-kind", "data-tone": kindTone, title: kindName}, icon(kindIcon), h("span", {class: "match-decision-kind-name"}, kindName)), h("strong", {class: "match-decision-title", "data-full": revealed(rowTitle(card))}, h("button", {type: "button", class: "match-decision-open", "aria-label": `${rowTitle(card)}: reopen this card in the deck`, on: {click: () => reopenCard(card)}}, revealed(rowTitle(card)))), flag,
         risk && !bad ? riskButton(decision, what) : verdict, decision.verdict === "reject" && !card.withdrawn ? iconBtn("bi-pencil", "Edit feedback", "btn small ghost match-edit", () => rejectCard(card)) : slot(), back),
       note || decision.verdict === "reject" ? h("div", {class: "match-decision-more"},
         note ? h("p", {class: `muted match-decision-note${bad ? " match-decision-bad" : ""}`}, revealed(note)) : null,

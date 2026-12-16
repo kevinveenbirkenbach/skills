@@ -277,6 +277,9 @@ table.diff tr.match-mark td, table.diff tr.match-comment td { padding: 4px 10px;
 .match-decision > .row { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; min-width: 0; }
 .match-decision > .row > * { justify-self: start; }
 .match-decision > .row > .match-decision-title { justify-self: stretch; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.match-decision-open { display: block; max-width: 100%; margin: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.match-decision-open:hover { text-decoration: underline; }
+.match-decision-open:focus-visible { outline: 2px solid var(--accent, currentColor); outline-offset: 2px; }
 .match-decision-slot { width: 0; }
 .match-verdict-size { display: inline-flex; align-items: center; gap: 4px; width: 11rem; min-width: 0; justify-content: flex-start; white-space: nowrap; overflow: hidden; }
 .match-verdict-text { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: start; }
