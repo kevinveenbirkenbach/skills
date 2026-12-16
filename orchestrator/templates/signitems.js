@@ -172,13 +172,15 @@ const SignItems = (() => {
    * @param {Object} shown the request the page lists for an approved entry.
    * @param {Object} entry that entry.
    * @returns {Object[]} what the approval signs beside the subject: the Match payload binding of an operator row and
-   * the row a review hands over (handover.handover_item()).
+   * the row a review or the picked option of a decision hands over (handover.handover_item(), 383).
    */
   function bound(shown, entry) {
     if (shown.kind === "operator" && typeof entry.payload === "string") {
       return [items.match(`operator:${shown.id}`, entry.payload)];
     }
-    return shown.kind === "review" && shown.handover ? [items.operator(shown.handover.task, shown.handover.command, shown.handover.directory)] : [];
+    const picked = shown.kind === "decision" && entry.verb === "approve" ? (shown.options || []).find((option) => option.label === entry.label) : null;
+    const handover = shown.kind === "review" ? shown.handover : picked ? picked.handover : null;
+    return handover ? [items.operator(handover.task, handover.command, handover.directory)] : [];
   }
 
   /**

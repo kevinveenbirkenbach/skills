@@ -11,7 +11,15 @@ from .errors import Conflict, Missing, ToolError, Unsigned
 from .fields import decode, expect, field
 from .foldreasons import diff_folds, payload_folds
 from .github import GITHUB
-from .handover import APPROVAL_EXPIRED, handed_kind, lapsed_kind, lapsed_words
+from .handover import (
+    APPROVAL_EXPIRED,
+    done_recently,
+    handed_kind,
+    lapsed_kind,
+    lapsed_words,
+    latest_handed,
+)
+from .inbox import decision_item, item_base
 from .jobs import (
     blocked_kinds,
     cli_fields,
@@ -24,6 +32,7 @@ from .matchcards import isolated, listed_card
 from .payloads import denied_roots, payload_files, payload_hash
 from .prdiffs import wanted, with_diffs
 from .previewing import TREE, merge_hash, preview_line
+from .progresscards import Backdrop, done_card, handover_of, progress_card
 from .records import digest, iso_epoch, linked_status, read_jsonl
 from .register import REGISTER, adder, operator_rows, read_register
 from .scores import metric_chips, score_labels
@@ -161,6 +170,8 @@ class Matching:
         verified = {review_id for row in rows for review_id in signing.verified_reviews(row["command"])}
         approved = {review_id for review_id in verified if (review := self.reviews.get(review_id)) is not None and review["status"] == "approved"}
         expired = {review_id for review_id in approved if linked_status(self.reviews.get(review_id), now) == EXPIRED}
+        handed = latest_handed(self.jobs.listed())
+        backdrop = Backdrop(names, claims, scan, labels)
         for row in rows:
             if f"operator:{row['task']}" in releasing or self.row_hidden(hidden, row, consoles):
                 continue
@@ -168,8 +179,10 @@ class Matching:
             lapsed = [review_id for review_id in signing.verified_reviews(row["command"]) if review_id in expired]
             kind = lapsed_kind(handed_kind(row, row_blocked_kind(row, kinds), approved), lapsed)
             why = lapsed_words(lapsed) if kind == APPROVAL_EXPIRED else row_blocked(row, blocked)
-            cards.append({**self.command_card(row, owner, born_of(owner, names, claims), roots, scan, labels), "to": requester_of(claims, owner)[0], "blocked": why, "blocked_kind": kind, "blocked_by": row_blocked_by(row, marks, hub), "cli_since": cli_fields(row["task"], marks, hub).get("cli_since"), "not_before": row["not_before"] if row["waits"] else None,
-                          "awaits": [review_id for review_id in signing.verified_reviews(row["command"]) if review_id not in approved]})
+            card = {**self.command_card(row, owner, born_of(owner, names, claims), roots, scan, labels), "to": requester_of(claims, owner)[0], "blocked": why, "blocked_kind": kind, "blocked_by": row_blocked_by(row, marks, hub), "cli_since": cli_fields(row["task"], marks, hub).get("cli_since"), "not_before": row["not_before"] if row["waits"] else None,
+                    "awaits": [review_id for review_id in signing.verified_reviews(row["command"]) if review_id not in approved]}
+            cards.append(self.handed_card(card, handed.get(row["task"]), backdrop))
+        cards += self.done_cards(handed, rows, now, backdrop)
         directory = self.directory(claims, read_jsonl(self.council / NEWS), now)
         items = self.inbox(now, tasks, directory)
         cards += [self.waiting_card(item, born_of(item["agent"], names, claims), scan, labels) for item in items if self.waits(item)]
@@ -244,11 +257,52 @@ class Matching:
     def match_closed(self) -> dict:
         """Returns:
             {"closed"}: how many asks, decisions and reviews left pending
+            and hub jobs moved, so an approved card's stamp walks (383),
             since the hub started, read from the ledgers' counters without
             building a card or the state; a page that sees it move fetches
             Match and the state at once instead of at its next interval.
         """
-        return {"closed": self.asks.moves + self.decisions.moves + self.reviews.moves}
+        return {"closed": self.asks.moves + self.decisions.moves + self.reviews.moves + self.jobs.moves}
+
+    def handed_card(self, card: dict, job: dict | None, backdrop: Backdrop) -> dict:
+        """Returns:
+            card as progress_card() fronts it under the job a handover
+            queued for its row; card itself for a row with no such job.
+        """
+        if job is None:
+            return card
+        return progress_card(card, job, self.source_face(job["source"], backdrop))
+
+    def done_cards(self, handed: dict[str, dict], rows: list[dict], now: float, backdrop: Backdrop) -> list[dict]:
+        """Args:
+            handed: latest_handed().
+            rows: the open command rows, whose own cards stand.
+
+        Returns:
+            The done_card() of every handover job that ended done and closed
+            its row, while done_recently(), for a source whose record stays.
+        """
+        shown = {row["task"] for row in rows}
+        faced = [(job, self.source_face(job["source"], backdrop)) for task, job in handed.items() if task not in shown and done_recently(job, now)]
+        return [done_card(job, face) for job, face in faced if face is not None]
+
+    def source_face(self, source: str, backdrop: Backdrop) -> dict | None:
+        """Args:
+            source: the card id of a handover job (handover.SOURCES).
+            backdrop: what the cards of the page are built against.
+
+        Returns:
+            The card that review or decision showed when it was approved,
+            None once its record is gone.
+        """
+        kind_name, _, source_id = source.partition(":")
+        if kind_name == "review" and (review := self.reviews.get(source_id)) is not None:
+            agent = review.get("agent", "")
+            return {**self.commit_card(review, born_of(agent, backdrop.names, backdrop.claims), backdrop.labels), "to": requester_of(backdrop.claims, agent)[0], "review_repo": review.get("repo", "")}
+        if kind_name == "decision" and (decision := self.decisions.get(source_id)) is not None:
+            item = {**decision_item(item_base(), decision), "to": requester_of(backdrop.claims, decision["agent"])[0]}
+            return self.waiting_card(item, born_of(decision["agent"], backdrop.names, backdrop.claims), backdrop.scan, backdrop.labels)
+        return None
 
     def match_open(self, inbox: list[dict]) -> tuple[int, int]:
         """Returns:
@@ -288,6 +342,7 @@ class Matching:
             "diff_error": None if preview is None else preview.get("error"), "diff_sha256": review.get("diff_sha256", ""),
             "sealed_sha256": review.get("sealed_sha256", ""), "files_sha256": review.get("files_sha256", ""), "rules_sha256": review.get("rules_sha256", ""),
             "message": review.get("message", ""), "parent": review.get("parent", ""), "view": review.get("view", ""), "upstream": review.get("upstream", ""),
+            "handover": handover_of(review),
         }
 
     def card_payload(self, row: dict, roots: list[str] | None) -> tuple[list[dict], str, dict | None]:

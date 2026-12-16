@@ -28,7 +28,7 @@ PROBE = """(async () => {@HELPERS@@CARD@@STEPS@
   }
   await sleep(300);
   key("d");
-  const handed = await until(() => document.querySelector('#main .match-card[data-card="operator:operator/@SLUG@"] .match-stamp'), 20000);
+  const handed = await until(() => document.querySelector('#main .match-card[data-card="review:@REVIEW@"] .match-stamp'), 20000);
   await sleep(500);
   const fits = Boolean(handed) && handed.getBoundingClientRect().width <= handed.closest(".match-card").getBoundingClientRect().width;
   return {stamp: handed ? [handed.dataset.stamp, text(handed)] : null, fits, wide: document.documentElement.scrollWidth > innerWidth + 1};
@@ -48,7 +48,7 @@ class TestRowHandover(HubCase):
         self.scripts.run = Scripts(REPO_ROOT / "skills", self.council, home).run
         self.base = f"http://localhost:{self.port}/"
 
-    def test_chromium_an_approved_commit_card_hands_its_row_and_reads_approved_row_waiting(self):
+    def test_chromium_an_approved_commit_card_hands_its_row_and_stays_greyed_approved(self):
         for width, height in ((1920, 1080), (390, 844)):
             with self.subTest(width=width):
                 slug = f"commit-{width}"
@@ -57,11 +57,11 @@ class TestRowHandover(HubCase):
                 result = self.tool("review_request", arguments)
                 self.assertFalse(result["isError"], result)
                 step = {"width": width, "height": height, "url": f"{self.base}?{width}-handover#tasks/match", "wait": 1500,
-                        "probe": deck.probe(PROBE, slug=slug), "shot": str(OUT / f"chromium-{width}-handover.png")}
+                        "probe": deck.probe(PROBE, review=result["structuredContent"]["id"]), "shot": str(OUT / f"chromium-{width}-handover.png")}
                 with mock.patch.object(batches, "UNDO", 0.3):
                     found = self.drive([step], self.authenticator(), init=deck.INIT)["results"][0]
                 self.assertNotIn("error", found, found)
-                self.assertEqual(found["stamp"], ["handed", "APPROVED · ROW WAITING"], found)
+                self.assertEqual(found["stamp"], ["handed", "APPROVED"], found)
                 self.assertTrue(found["fits"], found)
                 self.assertFalse(found["wide"], found)
 

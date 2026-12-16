@@ -22,7 +22,7 @@
   const RELEASE_TICK = 2000;
   const RELEASE_KEPT = 1500;
   const RELEASE_FADE = 4000;
-  const MATCH_STAMPS = {running: "RUNNING", queued: "QUEUED", stale: "STALE", expired: "EXPIRED", claude: "IN CLAUDE", terminal: "CLI", waiting: "WAITING", missed: "WINDOW MISSED", failed: "FAILED", handed: "APPROVED · ROW WAITING", approval_expired: "APPROVAL EXPIRED", needs_you: "✋ NEEDS YOU", blocked: "BLOCKED"};
+  const MATCH_STAMPS = {running: "RUNNING", queued: "QUEUED", stale: "STALE", expired: "EXPIRED", claude: "IN CLAUDE", terminal: "NEEDS YOU IN CLI", waiting: "WAITING", missed: "WINDOW MISSED", failed: "FAILED", handed: "APPROVED", done: "DONE", approval_expired: "APPROVAL EXPIRED", needs_you: "✋ NEEDS YOU", blocked: "BLOCKED"};
   const lapsedCard = (card) => card.blocked_kind === "expired" || card.blocked_kind === "claude";
   const acceptsRunning = (card) => card.blocked_kind === "running" && card.blocked_by !== "cli";
   const DROP_KINDS = ["expired", "failed"];
@@ -86,32 +86,21 @@
     return Object.hasOwn(MATCH_STAMPS, card.blocked_kind) ? card.blocked_kind : "blocked";
   }
 
-  /**
-   * @param {object} card a card as /api/match serves it.
-   * @param {string} stamp its greyStamp().
-   * @returns {?Element} the note "in CLI · N min" under a RUNNING or QUEUED stamp that a CLI mark set (blocked_by "cli",
-   * its age from cli_since, 263), else null.
-   */
-  const cliNote = (card, stamp) => {
-    const found = stamp === "running" || stamp === "queued" ? CliStamp.of({...card, cli_state: stamp}, nowSeconds()) : null;
-    return found ? h("small", {class: "match-stamp-note", title: found.label}, found.note) : null;
-  };
-
-  const CLI_HINT = "CLI only: run it with operator.py run in your terminal";
+  const CLI_HINT = "Needs you in the CLI: the run waits for typed input; run it with operator.py run in your terminal";
 
   /**
-   * @param {object} card a CLI only card, greyStamp() terminal.
-   * @returns {Element} its stamp: the terminal symbol and the word CLI, in its tooltip why it waits in the CLI (its
+   * @param {object} card a CLI card, greyStamp() terminal: a run that waits for typed input.
+   * @returns {Element} its stamp: the terminal symbol and NEEDS YOU IN CLI, in its tooltip why it waits in the CLI (its
    * blocked words, which carry the row's cli_why) and how to run it, and a copy button for its command.
    */
   const cliStamp = (card) => {
     const why = card.blocked || CLI_HINT;
-    return h("span", {class: "match-stamp", "data-stamp": "terminal", role: "note", "aria-label": `CLI only. ${why}`, "data-tip": why}, icon("bi-terminal"), MATCH_STAMPS.terminal, card.command ? copyButton(card.command) : null);
+    return h("span", {class: "match-stamp", "data-stamp": "terminal", role: "note", "aria-label": `Needs you in the CLI. ${why}`, "data-tip": why}, icon("bi-terminal"), MATCH_STAMPS.terminal, card.command ? copyButton(card.command) : null);
   };
 
   const MATCH_SHOWS = [...Object.entries(MATCH_KINDS).map(([kind, [word]]) => [kind, word]), ["expired", "Expired"], ["stale", "Stale"], ["failed", "Failed"], ["waiting", "Waiting"], ["greyed", "Greyed"], ["cli", "CLI only"], ...GitHubInbox.SOURCES];
   const SHOW_GROUPS = [["Source", GitHubInbox.SOURCES.map(([key]) => key)], ["Kind", Object.keys(MATCH_KINDS)], ["State", ["expired", "stale", "failed", "waiting", "greyed", "cli"]]];
-  const SHOW_STATES = {stale: "stale", expired: "expired", claude: "expired", running: "greyed", queued: "greyed", terminal: "cli", blocked: "greyed", failed: "failed", waiting: "waiting", missed: "waiting", handed: "waiting", approval_expired: "expired"};
+  const SHOW_STATES = {stale: "stale", expired: "expired", claude: "expired", running: "greyed", queued: "greyed", terminal: "cli", blocked: "greyed", failed: "failed", waiting: "waiting", missed: "waiting", handed: "waiting", done: "greyed", approval_expired: "expired"};
   const showState = (card) => SHOW_STATES[greyStamp(card)] || "";
   const SHARED_CARD_KEYS = ["agent", "repo"];
   const MATCH_QUERY = {views: () => ["match"], keys: SHARED_CARD_KEYS};
@@ -1343,7 +1332,7 @@
     const stamp = greyStamp(card);
     const needs = stamp === "needs_you" ? needsOf(card.ref) : null;
     const article = h("article", {class: "card match-card front", "data-card": card.id, "data-kind": card.kind, "data-stale": String(Boolean(card.stale)), ...(card.blocked ? {"data-blocked": "", title: card.blocked} : {}), "aria-label": `${card.kind} card of ${card.agent || "an agent"}`},
-      matchHead(card), body, needs ? needsStamp(needs, "match-stamp") : stamp === "terminal" ? cliStamp(card) : stamp ? h("span", {class: "match-stamp", "data-stamp": stamp, ...(lapsedCard(card) ? {title: expiredWords(card), on: {mouseenter: (event) => {
+      matchHead(card), body, needs ? needsStamp(needs, "match-stamp") : stamp === "terminal" ? cliStamp(card) : card.progress && stamp ? progressStamp(card, stamp) : stamp ? h("span", {class: "match-stamp", "data-stamp": stamp, ...(lapsedCard(card) ? {title: expiredWords(card), on: {mouseenter: (event) => {
         event.currentTarget.title = expiredWords(card);
       }}} : {"aria-hidden": "true"})}, MATCH_STAMPS[stamp], cliNote(card, stamp)) : null);
     paint(article, card.id);
@@ -2952,14 +2941,17 @@
    * @param {object} decision its decision.
    * @returns {string} what the release does with it, for the verdict's tooltip (176): the verdict with the full pick or
    * the rejection feedback, then the commit subject and tree, or the command its release signs (signedCommand()), and
-   * the directory.
+   * the directory; for an accept that hands a row over (383), that row's task, whole command and directory.
    */
   function releasedWhat(card, decision) {
     const verdict = decision.verdict === "reject" ? `Reject, feedback: ${decision.feedback || "no feedback text"}`
       : decision.verdict === "drop" ? `${dropWords(card)}: dismissed, no message goes out`
         : decision.label ? `Accept: ${decision.label}` : "Accept";
     const subject = card.kind === "commit" ? [`Commit: ${card.title}`, `Tree: ${card.hash}`] : card.command ? [`Command: ${signedCommand(card)}`] : [card.title];
-    return [verdict, ...subject, card.directory ? `Directory: ${card.directory}` : ""].filter(Boolean).join("\n");
+    const picked = decision.label ? (card.options || []).find((option) => option.label === decision.label) : null;
+    const handed = decision.verdict === "reject" || decision.verdict === "drop" ? null : card.handover || (picked ? picked.handover : null);
+    const runs = handed ? [`Then runs ${handed.task}: ${handed.command}`, `In: ${handed.directory}`] : [];
+    return [verdict, ...subject, card.directory ? `Directory: ${card.directory}` : "", ...runs].filter(Boolean).join("\n");
   }
 
   const rowTitle = (card) => (card.kind === "command" ? signedCommand(card) : card.title);

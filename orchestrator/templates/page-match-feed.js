@@ -126,8 +126,10 @@
   async function listedCards(served, epoch) {
     const now = Date.now();
     const [dropped, handed] = [droppedKeys(now), handedBack()];
-    const settled = await Promise.allSettled(served.map((card) => deckCard(card, dropped, handed, now)));
-    const cards = settled.map((one, index) => (one.status === "fulfilled" ? one.value : brokenCard(served[index], one.reason)));
+    const kept = ProgressStamp.kept(served, progressSeen, now);
+    fadeDone(ProgressStamp.next(kept, progressSeen, now));
+    const settled = await Promise.allSettled(kept.map((card) => deckCard(card, dropped, handed, now)));
+    const cards = settled.map((one, index) => (one.status === "fulfilled" ? one.value : brokenCard(kept[index], one.reason)));
     if (epoch === matchView.epoch) {
       matchView.backlog = cards.filter((card) => backlogWhy(card) && card.agent && !card.parked);
     }

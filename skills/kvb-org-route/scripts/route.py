@@ -405,7 +405,7 @@ def started(matrix: dict, spawn: dict, task: str, ask: Ask) -> tuple[list[str], 
     raised = raised_keys(ROUNDS)
     if slug not in raised:
         argv = [sys.executable, str(OPERATOR), "add", slug, "--dir", os.getcwd(), "--command", command, "--check", "manual", "--cli",
-                "--reason", f"CLI ONLY: cloud session for swarm round {rounds} ({spawn['harness']})"]
+                "--reason", f"cloud session for swarm round {rounds} ({spawn['harness']}): needs your login in the CLI"]
         done = subprocess.run(argv, capture_output=True, text=True, check=False)
         if done.returncode:
             raise LookupError(f"the operator row {slug} failed: {(done.stderr.strip().splitlines() or ['no output'])[0]}")

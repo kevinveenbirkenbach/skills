@@ -19,7 +19,8 @@ Args:
         [--recommended <label>] [--session <id>] [--sid <id>] [--cli]
         [--not-before <ISO time> | --in <N>{s,m,h,d}] [--not-after <ISO time>]
         [--after-check <kind>:<arg>] [--after <slug>]
-        [--pin <abs path>=<sha256> ...] [--kind <queue kind>]: record a command, or update
+        [--pin <abs path>=<sha256> ...] [--kind <queue kind>]
+        [--handover review:<id>|decision:<id>]: record a command, or update
         the row of that slug, as queued with Operator R and the adder A, its
         session id under `sessions`. --sid names that session id where
         --session names the adder by its agent name, as the Orchestrator
@@ -53,7 +54,14 @@ Args:
         watch config's slot_need_gb names and no light kind; a row without
         --kind that is not light is refused with the reason, never guessed.
         A decision or terminal row, which the hub runner never runs, needs
-        no --kind.
+        no --kind. A command running approval.py commit is refused unless
+        --handover names review:<id> of the one review its --review flags
+        name: the marker the Orchestrator passes when an approved commit
+        card hands its row over (requirement 383); --handover names the
+        card a row comes from, review or decision; such an add, its
+        --dry-run too, never replaces an open row of the slug with another
+        command or directory, nor a failed one added without a handover,
+        whoever added it, and never joins a twin row.
     add <slug> --script <name> [--param KEY=VALUE ...] [--reason "<why>"]
         [--dir <abs dir>] [--check <kind>]: instead of --command, a script
         of the operator scripts folder (requirement 307): the installed
@@ -267,7 +275,6 @@ GRANT_SECONDS = 600
 TERMINAL = "the terminal the operator ran operator.py run in"
 DRAIN_SECONDS = 0.2
 INTERRUPTED = 130
-CLI_ONLY = re.compile(r"\s*CLI ONLY\b")
 PROMPTED = re.compile(
     r"(?<![\w.-])(?:sudo|gpg2?|ssh-keygen)(?![\w./-])"
     r"|(?<![\w.-])(?<!/etc/)passwd(?![\w./-])"
@@ -324,6 +331,8 @@ def module(name: str, path: Path) -> ModuleType:
 
 
 HUBROWS = module("kvb_operator_hubrows", QUEUE.with_name("hubrows.py"))
+HANDING = module("kvb_operator_handing", PINS.with_name("handing.py"))
+stopped_failed = HANDING.stopped_failed
 
 
 def task_of(rasci: ModuleType, slug: str) -> str:
@@ -775,6 +784,48 @@ def covering(command: str) -> str | None:
     return None
 
 
+def refuse(words: str | None, subject: str) -> None:
+    if words:
+        fail(f"{subject} {words}")
+
+
+def checked_words(args: argparse.Namespace) -> tuple[str, str]:
+    """Args:
+        args: the add arguments, its --dir and --check already checked.
+
+    Returns:
+        The stripped command and the one-line reason of the row; ends the
+        run for an empty or unprintable text and a session id of no shape.
+    """
+    command = args.command.strip()
+    reason = " ".join(args.reason.split())
+    if not command or not reason:
+        fail("--command and --reason must not be empty")
+    if args.sid is not None and not NAME.fullmatch(args.sid):
+        fail(f"--sid {visible(args.sid, '')!r} is no session id")
+    if not command.isprintable():
+        fail(f"--command {visible(command, '')!r} holds a control character; record one line")
+    return command, reason
+
+
+def checked_runnable(command: str, args: argparse.Namespace, scripted: dict | None) -> None:
+    """Args:
+        command: the row's command.
+        args: the add arguments.
+        scripted: the script row of --script, None for --command.
+
+    Returns:
+        Nothing; ends the run for a pipeline or command that cannot run,
+        and for an approval.py commit no handover marker names.
+    """
+    if not (args.check == "decision" or scripted):
+        refuse(pipeline_problem(command), f"--command {command!r}")
+        refused = unrunnable(command, args.dir)
+        if refused:
+            fail(f"--command {command!r} {refused}; write the real command, or ask the step as --check decision with {OPTION_FLOOR} to {OPTION_LIMIT} --option answers")
+    refuse(HANDING.commit_refusal(command, args.handover), f"--command {command!r}")
+
+
 def cmd_add(rasci: ModuleType, args: argparse.Namespace) -> int:
     task = task_of(rasci, args.slug)
     scripted = None if args.script is None else script_row(args.script, args.param or [])
@@ -795,29 +846,18 @@ def cmd_add(rasci: ModuleType, args: argparse.Namespace) -> int:
     for error in (path_problem(args.dir, "--dir"), problem(args.check)):
         if error:
             fail(error)
-    command = args.command.strip()
-    reason = " ".join(args.reason.split())
-    if not command or not reason:
-        fail("--command and --reason must not be empty")
-    if args.sid is not None and not NAME.fullmatch(args.sid):
-        fail(f"--sid {visible(args.sid, '')!r} is no session id")
-    if not command.isprintable():
-        fail(f"--command {visible(command, '')!r} holds a control character; record one line")
-    piped = None if args.check == "decision" or scripted else pipeline_problem(command)
-    if piped:
-        fail(f"--command {command!r} {piped}")
-    refused = None if args.check == "decision" or scripted else unrunnable(command, args.dir)
-    if refused:
-        fail(f"--command {command!r} {refused}; write the real command, or ask the step as --check decision with {OPTION_FLOOR} to {OPTION_LIMIT} --option answers")
+    command, reason = checked_words(args)
+    checked_runnable(command, args, scripted)
     pinned = [] if scripted else pins_of(command, args.pin or [], args.check, args.dir)
     if pinned:
         command = module("kvb_operator_pins", PINS).wrapped(command, pinned, str(Path(shutil.which("python3") or sys.executable).resolve()))
     options = choices(args.option, args.recommended, args.check)
-    terminal = scripted is None and args.check != "decision" and (args.cli or needs_terminal(command) or CLI_ONLY.match(args.reason) is not None)
+    terminal = scripted is None and args.check != "decision" and (args.cli or needs_terminal(command))
     kind = None if scripted else queue_kind_of(command, args.dir, args.kind, args.check == "decision" or terminal)
     now = time.time()
     gate = gate_of(args, now)
     if args.dry_run:
+        refuse(HANDING.foreign_refusal(rasci.load().get(task), command, args.dir, args.handover, CLOSED), task)
         print(f"valid {task}")
         return 0
     council = module("council", rasci.COUNCIL)
@@ -830,7 +870,8 @@ def cmd_add(rasci: ModuleType, args: argparse.Namespace) -> int:
             if after not in tasks or after == task:
                 fail(f"--after {args.after!r} names no other operator row")
             gate["after"] = after
-        twin = None if gate else twin_of(tasks, task, args.dir, command, sid)
+        refuse(HANDING.foreign_refusal(tasks.get(task), command, args.dir, args.handover, CLOSED), task)
+        twin = twin_of(tasks, task, args.dir, command, sid) if HANDING.joinable(gate, args.handover) else None
         if twin is not None:
             join(rasci, tasks[twin], party, sid)
             print(f"joined {twin}: it holds the same command in the same directory")
@@ -840,8 +881,9 @@ def cmd_add(rasci: ModuleType, args: argparse.Namespace) -> int:
         entry = tasks.setdefault(task, {})
         entry.setdefault("seq", seq)
         entry.update(title=command, workdir=args.dir, description=reason, check=args.check)
-        for name in ("cancelled", "failed", "code", "options", "recommended", "terminal", "cli_why", "gate", "waits", "missed", "released", "pins", "queue_kind", "script", "params", "script_installed"):
+        for name in ("cancelled", "failed", "code", "options", "recommended", "terminal", "cli_why", "gate", "waits", "missed", "released", "pins", "queue_kind", "script", "params", "script_installed", "handover"):
             entry.pop(name, None)
+        entry.update(HANDING.marker(args.handover))
         if scripted:
             entry.update(script=scripted["script"], params=scripted["params"])
         if pinned:
@@ -921,10 +963,6 @@ def open_rows(rasci: ModuleType, caller: str | None) -> list[dict]:
         }
         for task in order
     ]
-
-
-def stopped_failed(row: dict) -> bool:
-    return row.get("status") == "stopped" and isinstance(row.get("failed"), dict)
 
 
 def failure_of(task: str, row: dict) -> str:
@@ -1810,25 +1848,17 @@ def main() -> int:
     sub = parser.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("add")
     p.add_argument("slug")
-    for flag in ("--dir", "--reason", "--check"):
+    for flag in ("--dir", "--reason", "--check", "--recommended", "--session", "--sid", "--not-before", "--not-after", "--after-check", "--after", "--kind", "--handover"):
         p.add_argument(flag)
     chosen = p.add_mutually_exclusive_group(required=True)
     chosen.add_argument("--command")
     chosen.add_argument("--script")
     p.add_argument("--param", action="append")
     p.add_argument("--option", action="append")
-    p.add_argument("--recommended")
-    p.add_argument("--session")
-    p.add_argument("--sid")
     p.add_argument("--cli", action="store_true")
-    p.add_argument("--not-before")
     p.add_argument("--in", dest="within")
-    p.add_argument("--not-after")
-    p.add_argument("--after-check")
-    p.add_argument("--after")
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--pin", action="append")
-    p.add_argument("--kind")
     p.set_defaults(func=cmd_add)
     p = sub.add_parser("release")
     p.set_defaults(func=cmd_release)

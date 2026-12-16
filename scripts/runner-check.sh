@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Outputs:
 #   "done" or "todo" per one-time root step of the rootless runner (requirements 282 and 284), in order: user,
-#   subids, linger, daemon, unit, code, policy, groups, council; for each missing one its CLI ONLY operator row (the
+#   subids, linger, daemon, unit, code, policy, groups, council; for each missing one its NEEDS YOU IN CLI operator row (the
 #   step script of scripts/runner-root copied to /root, checked against the sha256 it has now and run); last the row
 #   that lets kvb-runner read one repository (repo.sh, run as the operator). Changes nothing.
 # Exit codes:
@@ -23,7 +23,7 @@ row() {
 	local script="${STEPS}/$1" pinned="/root/kvb-runner-$1" sha
 	shift
 	sha="$(sha256sum "${script}" | cut -d' ' -f1)"
-	printf '      row (CLI ONLY): sudo install -m 0700 %q %q && echo %q | sudo sha256sum -c - && sudo bash %q' "${script}" "${pinned}" "${sha}  ${pinned}" "${pinned}"
+	printf '      row (NEEDS YOU IN CLI): sudo install -m 0700 %q %q && echo %q | sudo sha256sum -c - && sudo bash %q' "${script}" "${pinned}" "${sha}  ${pinned}" "${pinned}"
 	printf ' %q' "$@"
 	printf '\n'
 }
@@ -137,6 +137,6 @@ fi
 
 repo_sha="$(sha256sum "${STEPS}/repo.sh" | cut -d' ' -f1)"
 printf 'info  repos: each repository a Docker job names needs read access for %s, once, as %s:\n' "${RUNNER}" "${OPERATOR_USER}"
-printf "      row (CLI ONLY): f=\$(mktemp) && cp %q \"\$f\" && echo \"%s  \$f\" | sha256sum -c - && bash \"\$f\" <git dir>; rm -f \"\$f\"\n" "${STEPS}/repo.sh" "${repo_sha}"
+printf "      row (NEEDS YOU IN CLI): f=\$(mktemp) && cp %q \"\$f\" && echo \"%s  \$f\" | sha256sum -c - && bash \"\$f\" <git dir>; rm -f \"\$f\"\n" "${STEPS}/repo.sh" "${repo_sha}"
 
 exit "${MISSING}"

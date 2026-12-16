@@ -9,7 +9,7 @@ from .council import read_claims
 from .denying import requester_of
 from .errors import ToolError
 from .fields import decode, expect
-from .handover import handed_row
+from .handover import handed_row, shown_options
 from .jobs import cli_fields, cli_marks, console_of, row_blocked
 from .names import Directory
 from .records import digest, iso_epoch, linked_status
@@ -36,7 +36,7 @@ def review_fields(review: dict) -> dict:
         and the handed_row() it hands over, None for none.
     """
     digests = {name: review.get(name, "") for name in ("diff_sha256", "sealed_sha256", "files_sha256", "rules_sha256", "message", "parent", "view", "upstream")}
-    return {"repo": review.get("repo", ""), "worktree": review["worktree"], "branch": review["branch"], "tree": review["tree"], **digests, "diff": review.get("diff_files"), "handover": handed_row(review) if review.get("row") else None}
+    return {"repo": review.get("repo", ""), "worktree": review["worktree"], "branch": review["branch"], "tree": review["tree"], **digests, "diff": review.get("diff_files"), "handover": handed_row(review["row"], review["id"]) if review.get("row") else None}
 
 
 def lapsed_item(item: dict, record: dict) -> dict:
@@ -81,7 +81,7 @@ def decision_item(base: dict, decision: dict) -> dict:
     """
     recommended = decision.get("recommended", "")
     waiver = decision["question"].startswith(WAIVER_QUESTION)
-    fields = {"title": decision["question"], "agent": decision["agent"], "green": recommended != "" and not waiver, "options": decision["options"], "recommended": recommended, "multi": bool(decision.get("multi")), "waiver": waiver,
+    fields = {"title": decision["question"], "agent": decision["agent"], "green": recommended != "" and not waiver and not any(option.get("row") for option in decision["options"]), "options": shown_options(decision["id"], decision["options"]), "recommended": recommended, "multi": bool(decision.get("multi")), "waiver": waiver,
               "documents": decision.get("documents", []), "documents_sha256": decision.get("documents_sha256", "")}
     return {**base, "kind": "decision", "id": decision["id"], "ts": decision["created_ts"], **fields}
 

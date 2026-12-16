@@ -26,7 +26,7 @@ class TestRunnerCheck(unittest.TestCase):
             with self.subTest(step=name):
                 row = lines[at + 1]
                 digest = hashlib.sha256((STEPS / SCRIPTS[name]).read_bytes()).hexdigest()
-                self.assertTrue(row.startswith("      row (CLI ONLY): sudo install -m 0700 "), row)
+                self.assertTrue(row.startswith("      row (NEEDS YOU IN CLI): sudo install -m 0700 "), row)
                 self.assertIn(digest, row)
                 self.assertIn(f"sudo bash /root/kvb-runner-{SCRIPTS[name]}", row)
         repo_digest = hashlib.sha256((STEPS / "repo.sh").read_bytes()).hexdigest()

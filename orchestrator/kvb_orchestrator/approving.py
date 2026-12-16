@@ -27,7 +27,7 @@ from .fields import decode, expect, field, visible
 from .firewall import settings_request
 from .gating import gate_request
 from .githubacting import github_request
-from .handover import add_args, handover_item
+from .handing import withheld
 from .mastercleanup import master_request
 from .offices import office_request
 from .passkeyswitch import UNSIGNED
@@ -48,7 +48,6 @@ from .signed import (
     signing,
     verifier,
 )
-from .skill_scripts import OPERATOR_SCRIPT
 from .sourceediting import source_request
 from .tasking import task_request
 from .triage import DISMISS_VERB, dismiss_entry, dismiss_request
@@ -211,13 +210,14 @@ class Approving:
         """Args:
             kind_name: ask, review or decision; a commit or raw ask
                 (signing.commit_ask()) is never granted by a rule and stays
-                for the operator's own signature.
+                for the operator's own signature, nor is a decision with an
+                option that binds a row (383).
             record: the request a stored rule may grant.
         """
+        if withheld(kind_name, record):
+            return
         now = time.time()
         subject = subject_of(kind_name, record, self.deciders(kind_name, record))
-        if kind_name == "ask" and signing.commit_ask(subject["item"]):
-            return
         stored = self.rules.listed()
         rule = next((rule for rule in stored if rule_matches(rule, kind_name, subject, now)), None)
         chosen = [rule] if rule is not None else covering_rules(stored, subject, now) if kind_name == "ask" else []
@@ -252,6 +252,21 @@ class Approving:
             ref = {"kind": item["kind"], "id": item["id"], "verb": item["verb"], "source": batch["source"], "outcome": outcome}
             self.log.add({"kind": "approval", "title": f"{verb} {item['kind']}: {item['title']}{label}", "text": f"{outcome} ({batch['source']})", "ref": ref})
 
+    def settle_review(self, item: dict, proof: dict | None) -> tuple[dict | None, bool]:
+        """Returns:
+            (record, changed) of the review item settles; an approval that
+            changed it is told to the requesting agent (tell_approved()).
+        """
+        approve = item["verb"] == "approve"
+        record = self.reviews.get(item["id"])
+        if approve and record is not None and linked_status(record, time.time()) == "expired":
+            record, changed = self.reviews.transition(item["id"], "approved", {"proof": proof, "decided": stamp()})
+        else:
+            record, changed = self.reviews.decide(item["id"], {"status": "approved" if approve else "rejected", "proof": proof})
+        if changed and record["status"] == "approved":
+            self.tell_approved(record, proof)
+        return record, changed
+
     def settle_item(self, item: dict, proof: dict | None) -> str:
         approve = item["verb"] == "approve"
         if item["note"] is not None:
@@ -270,11 +285,7 @@ class Approving:
                 return "expired"
             record, changed = self.asks.decide(item["id"], {"status": "allowed" if approve else "denied", "proof": proof})
         elif item["kind"] == "review":
-            record = self.reviews.get(item["id"])
-            if approve and record is not None and linked_status(record, time.time()) == "expired":
-                record, changed = self.reviews.transition(item["id"], "approved", {"proof": proof, "decided": stamp()})
-            else:
-                record, changed = self.reviews.decide(item["id"], {"status": "approved" if approve else "rejected", "proof": proof})
+            record, changed = self.settle_review(item, proof)
         elif item["signed"] is not None:
             return self.answer_choice(item, proof)
         else:
@@ -284,20 +295,6 @@ class Approving:
         if changed and record["status"] in VERDICTS:
             self.remember_hunks(item["kind"], item["id"], item["title"], VERDICTS[record["status"]])
         return record["status"] if changed else f"already {record['status']}"
-
-    def hand_over(self, item: dict, proof: dict | None) -> str:
-        """Returns:
-            The outcome of a handover_item() (173): its review must be
-            approved by now, then operator.py add creates the row under the
-            requesting agent and the runner gets it with the same proof.
-        """
-        review = self.reviews.get(item["handover"])
-        if review is None or review["status"] != "approved":
-            return "refused: its review is not approved"
-        done = self.scripts.run(OPERATOR_SCRIPT, add_args(review["row"], review["id"], review.get("agent", ""), review.get("agent_session", ""), False))
-        if done["code"] != 0:
-            return f"failed: operator.py add: {done['stderr'].strip()[-300:]}"
-        return self.queue_job(item, proof)
 
     def requester(self, raw: dict, who: str) -> str:
         """Returns:
@@ -402,7 +399,7 @@ class Approving:
             raise ToolError("items must be distinct")
         if len(items) > 1 and any(item["kind"] == "review" and item["verb"] == "approve" and item["gate"] != "pass" for item in items):
             raise ToolError("a review whose gate is not green is approved only on its own")
-        handed = [handover_item(record) for item in items if item["kind"] == "review" and item["verb"] == "approve" and (record := self.reviews.get(item["id"])) and record.get("row")]
+        handed = self.handed_items(items)
         keys += [(item["kind"], item["id"]) for item in handed]
         if len(set(keys)) != len(keys):
             raise ToolError("a handed-over row is approved with its review only")

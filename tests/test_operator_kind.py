@@ -24,9 +24,10 @@ class TestQueueKind(unittest.TestCase):
         return json.loads((self.root / "rasci.json").read_text(encoding="utf-8"))[f"operator/{slug}"].get("queue_kind")
 
     def test_approval_request_commit_and_verify_of_the_installed_client_run_light_whatever_kind_names(self):
-        for step, flags in (("request", ()), ("commit", ("--kind", "operator")), ("verify", ("--kind", "operator"))):
+        review = "0123456789abcdef"
+        for step, tail, flags in (("request", "", ()), ("commit", f" --review {review}", ("--kind", "operator", "--handover", f"review:{review}")), ("verify", "", ("--kind", "operator"))):
             with self.subTest(step=step):
-                self.assertEqual(self.kind(step, f"python3 {INSTALLED} {step} --port 8737", *flags), "test-nostack")
+                self.assertEqual(self.kind(step, f"python3 {INSTALLED} {step} --port 8737{tail}", *flags), "test-nostack")
 
     def test_an_install_row_another_approval_call_the_shipped_or_a_copied_script_and_another_interpreter_keep_the_kind_they_name(self):
         copy = Path(self.tmp.name) / "approval.py"

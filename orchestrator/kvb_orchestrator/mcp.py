@@ -66,6 +66,11 @@ OPTION = {
         "label": text_property("Button text, one line."),
         "description": text_property("What choosing it means; may be empty."),
         "preview": text_property("Optional multi-line mockup, snippet, diff or table shown in monospace beside the options while this option is focused; only for options that need a visual comparison."),
+        "row": {"type": "object", "additionalProperties": False, "required": ["slug", "command", "dir", "reason"],
+                "description": "Optional: the action this option runs once picked, an operator row as operator.py add takes it; the card shows its command and directory, the pick signs it "
+                               "with the choice under one passkey signature and the hub adds and runs it, so no second row is needed. A commit row is never bound here: it goes with its review.",
+                "properties": {"slug": text_property("The row's slug."), "command": text_property("The one-line command."), "dir": text_property("Its absolute directory."),
+                               "reason": text_property("Why it runs."), "check": text_property("Optional done check, manual by default.")}},
     },
     "required": ["label", "description"],
     "additionalProperties": False,

@@ -13,9 +13,9 @@ NAMES = (
     "droppedKeys", "backlogWhy", "handedBack", "awaitingAgent", "matchCycle", "reachWords", "paintReach", "drawMatch",
     "bareFiles", "matchDiff", "BUILD_FAILED", "brokenCard",
 )
-ALL_SETTLED = """    const settled = await Promise.allSettled(served.map((card) => deckCard(card, dropped, handed, now)));
-    const cards = settled.map((one, index) => (one.status === "fulfilled" ? one.value : brokenCard(served[index], one.reason)));"""
-ALL_OR_NOTHING = "    const cards = await Promise.all(served.map((card) => deckCard(card, dropped, handed, now)));"
+ALL_SETTLED = """    const settled = await Promise.allSettled(kept.map((card) => deckCard(card, dropped, handed, now)));
+    const cards = settled.map((one, index) => (one.status === "fulfilled" ? one.value : brokenCard(kept[index], one.reason)));"""
+ALL_OR_NOTHING = "    const cards = await Promise.all(kept.map((card) => deckCard(card, dropped, handed, now)));"
 DAY_MS = 24 * 60 * 60 * 1000
 PROBE = r"""
 const vm = require("vm");
@@ -27,6 +27,7 @@ const sandbox = {
   document: {hidden: false, querySelectorAll: () => []}, clock: {format: (date) => `${date.getTime()}`}, matchShown: () => false, matchRefresh: () => 5, paintBindings: () => null,
   prJoined: (card) => card, placeOf: () => "", signedSeen: async () => ({hunks: {}, whole: new Set()}), h: (tag, attrs, ...children) => ({tag, children}),
   emptyState: (title, text) => ({tag: "empty", children: [title, text]}), fadeSwap: (box, nodes) => sandbox.swaps.push(nodes),
+  ProgressStamp: {kept: (cards) => cards, next: () => null}, progressSeen: new Map(), fadeDone: () => null,
 };
 sandbox.window = sandbox;
 sandbox.setTimeout = (run, ms) => timers.push({run, ms});

@@ -33,4 +33,8 @@ and the operator rows; this skill only adds to them and shows them.
    only when `radio` is `true` (listed, but no browser read Match for 60 s);
    `listed: false` means the card never arrived: send it again. Never ask
    the operator whether a card arrived.
-5. Wait for the decision as `kvb-git-diff` does, from its step 3 on.
+5. The card carries its commit: the operator's one approval adds and runs
+   `approval.py commit` on the hub, the card stays stamped APPROVED,
+   RUNNING, DONE, and a radio call tells you the approval; the row's
+   outcome reaches your session. Never add a commit row yourself:
+   `operator.py add` refuses it.
