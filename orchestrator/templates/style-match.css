@@ -368,6 +368,20 @@ table.diff.match-file-notes { width: 100%; }
 .match-card.front:has(> .match-veil) > .match-head { padding-inline: 44px; }
 .match-veil:hover, .match-veil:focus-visible { color: var(--text); border-color: var(--line-strong); }
 .match-veil[data-veiled="true"] { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+.match-card.front > .match-head:has(> .match-bar) { justify-items: stretch; padding-inline: var(--sp-3) 44px; text-align: start; }
+.match-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; min-width: 0; }
+.match-bar > :is(.match-full-toggle, .match-widen) { position: static; flex: none; order: 1; }
+.match-bar > .match-who { display: flex; flex: 0 1 auto; align-items: center; gap: 8px; padding: 1px 10px; border-radius: 999px; background: color-mix(in srgb, var(--panel) 80%, transparent); }
+.match-bar .avatar-stamp { inline-size: 0; }
+.match-bar > .match-who > .agent-link { flex-direction: row; align-items: center; gap: 6px; }
+.match-bar > .states { flex: 0 1 auto; min-width: 0; margin-inline: auto; }
+.match-score { display: flex; flex: 0 1 auto; align-items: center; gap: 6px; min-width: 0; }
+.match-score > .score-ring { margin: 0; }
+.match-score .match-metric { padding: 2px 8px; }
+.match-score .match-metric-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.match-head:has(> .match-bar) .match-place { justify-content: flex-start; }
+.match-place > .match-audit { margin-inline-start: auto; }
+.match-head:has(> .match-bar) > .match-title { justify-self: start; }
 .match-card.front[data-veiled="true"] > :not(.match-veil, .match-stamp) { opacity: 0.6; }
 .match-deck[data-shuffle] > .match-card.front, .match-deck[data-shuffle] > .match-layer[data-depth="1"] { transition: transform 1s ease-in-out, opacity 1s ease-in-out, filter 1s ease-in-out; }
 .match-deck[data-shuffle="glide"] > .match-card.front { transform: translateY(18px) scale(0.94); opacity: 0.15; }
@@ -392,29 +406,32 @@ body.fit:has(.graph.tasks.match > .match-stack[data-full="true"]) :is(.shell, ma
 .match-stack[data-full="true"] > :is(.match-actions, .gh-act-rows) { grid-area: 1 / 3; }
 .match-stack[data-full="true"] .match-card.front { border-radius: 14px; }
 .match-stack[data-full="true"] .match-card.front:has(.avatar-stamp) { overflow: hidden auto; }
-.match-stack[data-full="true"] .match-card.front > .match-head { --avatar-stamp: 28px; display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-start; gap: var(--sp-2); min-width: 0; padding: 10px var(--sp-3); text-align: start; }
+.match-stack[data-full="true"] .match-card.front > .match-head { --avatar-stamp: 28px; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: var(--sp-2); min-width: 0; padding: 10px var(--sp-3); text-align: start; }
 .match-stack[data-full="true"] .match-card.front:has(> .match-veil) > .match-head { padding-inline-end: 48px; }
 .match-stack[data-full="true"] .match-head > :not(button) { min-width: 0; }
-.match-stack[data-full="true"] .match-head > :is(.match-widen, .match-metrics, .match-place, .commit-message, .commit-parent, .match-stale, .match-release-hint) { display: none; }
+.match-stack[data-full="true"] .match-widen { display: none; }
 .match-stack[data-full="true"] .match-head:not(.match-focus-head) > .match-full-toggle { position: static; flex: none; order: 1; }
 .match-stack[data-full="true"] .match-head > .match-who { display: flex; flex: 0 1 auto; align-items: center; max-width: 30%; }
-.match-stack[data-full="true"] .match-who > :not(.agent-link) { display: none; }
+.match-stack[data-full="true"] .match-head > .match-who > :not(.agent-link) { display: none; }
 .match-stack[data-full="true"] .match-who > .agent-link { flex-direction: row; align-items: center; gap: 6px; }
 .match-stack[data-full="true"] .match-head .avatar-stamp { inline-size: auto; margin-inline: calc(var(--avatar-stamp) * var(--avatar-ring-reach)); }
 .match-stack[data-full="true"] .match-head .avatar-stamp > * { position: relative; top: auto; left: auto; }
 .match-stack[data-full="true"] .match-head .match-name { font-size: var(--fs-md); }
 .match-stack[data-full="true"] .match-head > .states { flex: 0 1 auto; flex-wrap: nowrap; max-width: 35%; overflow: hidden; }
 .match-stack[data-full="true"] .match-head > .match-title { flex: 1 1 0; overflow: hidden; font-size: var(--fs-md); text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
-.match-stack[data-full="true"] .match-payload { display: flex; flex-direction: column; gap: 4px; }
-.match-stack[data-full="true"] .match-payload > :is(.match-options, .choice) { order: -1; position: sticky; top: calc(-1 * var(--sp-2)); z-index: 2; margin: 0; padding-block: 6px; background: var(--glass-card); }
-.match-stack[data-full="true"] .choice { grid-template-columns: minmax(0, 1fr); }
-.match-stack[data-full="true"] .options.match-options { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; min-width: 0; margin: 0; }
-.match-stack[data-full="true"] .match-options .option-row { display: contents; }
-.match-stack[data-full="true"] .match-options .option-row > :not(.option) { display: none; }
-.match-stack[data-full="true"] .match-options button.option { display: inline-flex; flex: 0 1 auto; align-items: center; gap: 4px; min-width: 0; padding: 3px 12px; border-radius: 999px; white-space: nowrap; }
-.match-stack[data-full="true"] .match-options button.option > strong { overflow: hidden; text-overflow: ellipsis; }
-.match-stack[data-full="true"] .match-options button.option > :not(strong) { display: none; }
-.match-stack[data-full="true"] .match-options .option.other { flex: 1 1 12rem; min-width: 8rem; padding: 2px 8px; border-radius: 999px; }
+.match-stack[data-full="true"] .match-card.front:has(> .match-head > .match-facts) { grid-template: "bar bar" auto "body facts" minmax(0, 1fr) / minmax(0, 1fr) minmax(16rem, 26rem); }
+.match-stack[data-full="true"] .match-card.front > .match-head:has(> .match-facts) { display: contents; }
+.match-stack[data-full="true"] .match-head:has(> .match-facts)::before { content: none; }
+.match-stack[data-full="true"] .match-head > :is(.match-bar, .match-facts) { touch-action: pan-y; }
+.match-stack[data-full="true"] .match-head > .match-bar { grid-area: bar; padding: 10px 48px 10px var(--sp-3); border-bottom: 1px solid var(--line); }
+.match-stack[data-full="true"] .match-head > .match-facts { grid-area: facts; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--sp-2); min-width: 0; min-height: 0; padding: var(--sp-2) var(--sp-3); overflow: auto; border-left: 1px solid var(--line); }
+.match-stack[data-full="true"] .match-card.front > .match-body { grid-area: body; }
+.match-stack[data-full="true"] .match-body > .match-title { margin-bottom: var(--sp-2); }
+.match-stack[data-full="true"] .match-body > .commit-message { max-height: none; margin-bottom: var(--sp-2); overflow: visible; }
+@container match-area (max-width: 1100px) { /* nocheck: coding.parse-incomplete -- tree-sitter-css lacks the named @container rule */
+  .match-stack[data-full="true"] .match-card.front:has(> .match-head > .match-facts) { grid-template: "bar" auto "facts" auto "body" minmax(0, 1fr) / minmax(0, 1fr); }
+  .match-stack[data-full="true"] .match-head > .match-facts { max-height: 35vh; border-bottom: 1px solid var(--line); border-left: 0; }
+}
 .match-stack[data-full="true"] .match-actions { --act: 56px; flex-direction: column-reverse; justify-content: center; gap: var(--sp-3); width: auto; height: 100%; padding: var(--sp-2) var(--sp-1); }
 .match-stack[data-full="true"] > .gh-act-rows { display: flex; flex-direction: column; justify-content: center; }
 .match-stack[data-full="true"] > .gh-act-rows > .match-actions { height: auto; }

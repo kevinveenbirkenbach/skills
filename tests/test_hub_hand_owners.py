@@ -9,6 +9,7 @@ from hub_support import HUB
 
 DOM = HUB / "templates" / "page-dom.js"
 MATCH = HUB / "templates" / "page-match.js"
+LAYOUT = HUB / "templates" / "matchlayout.js"
 REVEAL = HUB / "templates" / "page-reveal.js"
 SIGNITEMS = HUB / "templates" / "signitems.js"
 PROBE = r"""
@@ -25,7 +26,7 @@ const sandbox = {
   named: (label) => ({"aria-label": label}), icon: () => null, caret: () => null, agentNames: () => ["Store", "Main 2.0", "Cosmos"], placeMenuBox: () => null,
   handTo: (who, words) => sandbox.handed.push([who, words]),
   MATCH_KINDS: {commit: ["Commit", "neutral", "bi-git"]}, widenToggle: () => null, agentLink: (name) => name, matchAgent: (name) => name, ageWords: () => "", ScoreRing: {fromChips: () => null}, scoreRing: () => null,
-  pill: () => null, prChips: () => null, placeRow: () => null, modeChip: () => null, fronted: [], toFront: (id) => sandbox.fronted.push(id), drawMatch: () => null,
+  pill: () => null, prChips: () => null, placeRow: () => null, modeChip: () => null, fullSize: () => false, fronted: [], toFront: (id) => sandbox.fronted.push(id), drawMatch: () => null,
   SignItems: require(process.argv[2]),
 };
 vm.runInNewContext(process.argv[1], sandbox);
@@ -69,8 +70,8 @@ def probed(dom: str) -> dict:
     parts.append("var handContexts = [() => context];")
     parts.append(re.search(r"^  function handText\(.*?^  }$", dom, re.MULTILINE | re.DOTALL).group(0))
     parts.append(re.search(r"^  function handMenu\(.*?^  }$", dom, re.MULTILINE | re.DOTALL).group(0))
-    match = MATCH.read_text(encoding="utf-8")
-    parts += [re.search(rf"^  function {name}\(.*?^  }}$", match, re.MULTILINE | re.DOTALL).group(0) for name in ("matchHead", "leftOutList", "matchPayload")]
+    match = MATCH.read_text(encoding="utf-8") + "\n" + LAYOUT.read_text(encoding="utf-8")
+    parts += [re.search(rf"^  function {name}\(.*?^  }}$", match, re.MULTILINE | re.DOTALL).group(0) for name in ("matchScore", "matchLead", "matchFacts", "matchHead", "leftOutList", "matchPayload")]
     source = "\n".join(part.replace("  const ", "var ", 1) if part.startswith("  const ") else part for part in parts)
     done = subprocess.run(["node", "-e", PROBE, source, str(SIGNITEMS)], capture_output=True, text=True, timeout=60, check=False)
     if done.returncode != 0:
@@ -103,8 +104,8 @@ class TestHandOwners(unittest.TestCase):
     def test_without_owners_the_menu_stays_hand_to_an_agent(self):
         self.assertEqual(self.data["plain"], ["details", "Hand to an agent"])
 
-    def test_a_commit_message_keeps_its_line_breaks_and_still_reveals_a_carriage_return(self):
-        self.assertEqual(self.data["message"], "fix: x\n\nbody⟨U+000D⟩end")
+    def test_a_commit_message_body_keeps_its_line_breaks_and_still_reveals_a_carriage_return(self):
+        self.assertEqual(self.data["message"], "body⟨U+000D⟩end")
 
     def test_an_ask_card_shows_the_message_of_its_message_file_revealed_and_an_ask_without_one_shows_none(self):
         self.assertEqual(self.data["asks"], {"filed": ["fix: filed\n\nbody⟨U+000D⟩end"], "plain": []})

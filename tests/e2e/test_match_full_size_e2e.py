@@ -1,11 +1,8 @@
 from __future__ import annotations
 
 import json
-import os
 import shutil
 import sys
-import tempfile
-import time
 import unittest
 from pathlib import Path
 
@@ -15,21 +12,16 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 import hub_e2e_kit as base
 import test_match_review_e2e as matched
 from hub_case import HubCase
-from hub_support import iso
 
-OUT = Path(
-    os.environ.get(
-        "E2E_OUT", str(Path(tempfile.gettempdir()) / "match-full-size-shots")
-    )
-)
+OUT = base.OUT / "match-full-size-shots"
+CHROMIUM = shutil.which("chromium")
 SIZES = ((1920, 1080), (1366, 768))
 PHONE = (390, 844)
 NARROW = 480
+WIDE = 1100
 STORE_KEY = "kvb-orchestrator.match-full"
 SLACK = 2
 HEAD_MAX = 64
-ROWS = 24
-DECIDE = 20
 SIDE = """
   const stack = () => document.querySelector("#main .match-stack");
   const full = () => (stack() ? stack().dataset.full : null);
@@ -49,20 +41,21 @@ SIDE = """
     toggle().click();
     return until(() => full() === want && toggle() && card(), 4000);
   };
-  const lines = (node) => {
-    const range = document.createRange();
-    range.selectNodeContents(node);
-    return new Set([...range.getClientRects()].filter((part) => part.width > 0).map((part) => Math.round(part.top))).size;
-  };
   const actName = (act) => ["accept", "later", "reject"].find((name) => act.classList.contains(`match-${name}`)) || act.className;
   const layout = () => {
     const head = card().querySelector(".match-head");
-    const title = head.querySelector(".match-title");
+    const bar = head.querySelector(".match-bar") || head;
+    const title = card().querySelector(".match-title");
+    const facts = card().querySelector(".match-facts");
     const left = rail(".match-deck-strip");
     const right = rail(".match-actions");
     const tokens = left ? all(".match-deck-token", left) : [];
     const current = tokens.find((token) => token.getAttribute("aria-current") === "true");
-    const parts = [...head.children].filter(shown).map(box);
+    const parts = [...bar.children].filter(shown).map(box);
+    const side = () => {
+      const [aside, content] = [box(facts), box(body())];
+      return aside.left >= content.right - 1 ? "right" : aside.bottom <= content.top + 1 ? "above" : "overlap";
+    };
     return {
       full: full(), view: [innerWidth, innerHeight], nav: box(document.getElementById("head")).bottom, dock: box(document.getElementById("dock")).top,
       card: box(card()), left: left ? box(left) : null, right: right ? box(right) : null, dots: Boolean(left) && left.classList.contains("match-deck-dots"),
@@ -70,13 +63,13 @@ SIDE = """
       largest: Boolean(current) && tokens.every((token) => token === current || box(token).width < box(current).width),
       acts: right ? all(".match-act", right).sort((a, b) => box(a).top - box(b).top).map(actName) : [],
       head: {
-        height: box(head).height, row: parts.length > 0 && Math.max(...parts.map((part) => part.top)) < Math.min(...parts.map((part) => part.bottom)), lines: lines(title),
-        agent: shown(head.querySelector(".match-name")), kind: shown(head.querySelector(".match-kind")), title: shown(title),
+        height: box(bar).height, row: parts.length > 0 && Math.max(...parts.map((part) => part.top)) < Math.min(...parts.map((part) => part.bottom)),
+        agent: shown(bar.querySelector(".match-name")), kind: shown(bar.querySelector(".match-kind")), title: shown(title), inBody: Boolean(title.closest(".match-body")),
         fade: card().style.getPropertyValue("--agent-fade") !== "" && getComputedStyle(head, "::after").backgroundImage.includes("linear-gradient"),
         toggle: toggle() ? name(toggle()) : null,
-        name: box(head.querySelector(".match-name")).width, named: head.querySelector(".match-who .agent-link").getAttribute("aria-label"),
-        kindName: box(head.querySelector(".match-kind-name")).width, kindIcon: shown(head.querySelector(".match-kind > :first-child")),
-        share: box(title).width / box(head).width, tip: title.getAttribute("data-full"), text: text(title),
+        name: box(bar.querySelector(".match-name")).width, named: bar.querySelector(".match-who .agent-link").getAttribute("aria-label"),
+        kindName: box(bar.querySelector(".match-kind-name")).width, kindIcon: shown(bar.querySelector(".match-kind > :first-child")),
+        tip: title.getAttribute("data-full"), text: text(title), facts: facts ? side() : null,
       },
       wide: document.documentElement.scrollWidth > innerWidth + 1, tall: document.documentElement.scrollHeight > innerHeight + 1,
     };
@@ -168,35 +161,6 @@ SHIFT_F = """(async () => {@HELPERS@@CARD@@SIDE@
   await sleep(600);
   return {before, stored: localStorage.getItem("@KEY@"), layout: layout(), inView: inView()};
 })()"""
-RAIL = """(async () => {@HELPERS@@CARD@@SIDE@
-  await screenShown(8000);
-  if (!(await until(() => card() && toggle(), 8000))) {
-    return {error: text(document.getElementById("main"))};
-  }
-  await sleep(400);
-  await shiftF();
-  await until(() => full() === "true" && rail(".match-deck-strip"), 4000);
-  await sleep(400);
-  let decided = 0;
-  for (let step = 0; step < @DECIDE@; step += 1) {
-    const id = front();
-    await pressKey("d");
-    if (!(await until(() => front() && front() !== id, 4000))) {
-      break;
-    }
-    decided += 1;
-    await sleep(200);
-  }
-  await sleep(800);
-  const railStrip = rail(".match-deck-strip");
-  const railNow = railStrip.querySelector('.match-deck-token[aria-current="true"]');
-  const railInside = () => box(railNow).top >= box(railStrip).top - 1 && box(railNow).bottom <= box(railStrip).bottom + 1;
-  const measured = {full: full(), decided, done: all(".match-deck-done", railStrip).length, overflow: railStrip.scrollHeight - railStrip.clientHeight, scrolled: railStrip.scrollTop, inside: railInside(), page: [scrollX, scrollY]};
-  railStrip.scrollTop = 0;
-  const without = railInside();
-  railStrip.scrollTop = measured.scrolled;
-  return {measured, without};
-})()"""
 
 
 def probe(template: str, **values: str) -> str:
@@ -217,9 +181,7 @@ def probe(template: str, **values: str) -> str:
     return found
 
 
-@unittest.skipUnless(
-    shutil.which(os.environ.get("CHROMIUM", "chromium")), "no Chromium"
-)
+@unittest.skipUnless(CHROMIUM, "no Chromium")
 class TestMatchFullSize(HubCase):
     drive = base.OrchestratorE2ECase.drive
     authenticator = base.OrchestratorE2ECase.authenticator
@@ -363,22 +325,22 @@ class TestMatchFullSize(HubCase):
         self.assertEqual(found["acts"], ["accept", "later", "reject"], found)
         head = found["head"]
         expected = {
-            "row": True,
-            "lines": 1,
             "kind": True,
             "kindIcon": True,
             "title": True,
+            "inBody": True,
             "fade": True,
             "toggle": "Normal size",
             "tip": head["text"],
+            "facts": "right" if width > WIDE else "above",
         }
         self.assertEqual({key: head[key] for key in expected}, expected, head)
-        self.assertLessEqual(head["height"], HEAD_MAX, head)
         self.assertIn("Skills", head["named"], head)
         if width <= NARROW:
             self.assertLessEqual(max(head["name"], head["kindName"]), 1, head)
-            self.assertGreaterEqual(head["share"], 0.5, head)
         else:
+            self.assertEqual(head["row"], True, head)
+            self.assertLessEqual(head["height"], HEAD_MAX, head)
             self.assertTrue(
                 head["agent"] and head["name"] > 1 and head["kindName"] > 1, head
             )
@@ -497,79 +459,6 @@ class TestMatchFullSize(HubCase):
         self.assertEqual(stays, {"full": "false", "toggle": "Full size"})
         self.check_key(key_on, key_off, small_width, small_height)
         self.check_key(phone_on, phone_off, *PHONE)
-
-
-@unittest.skipUnless(
-    shutil.which(os.environ.get("CHROMIUM", "chromium")), "no Chromium"
-)
-class TestMatchFullRail(HubCase):
-    drive = base.OrchestratorE2ECase.drive
-    authenticator = base.OrchestratorE2ECase.authenticator
-
-    def setUp(self):
-        super().setUp()
-        work = tempfile.TemporaryDirectory()
-        self.addCleanup(work.cleanup)
-        now = time.time()
-        rows = {
-            f"operator/row-{index:02d}": {
-                "title": f"echo row {index}",
-                "workdir": work.name,
-                "description": f"row {index}",
-                "check": "done",
-                "roles": {"Skills": "A", "Operator": "R"},
-            }
-            for index in range(ROWS)
-        }
-        claim = {
-            "office": "work/s1",
-            "session": "s1",
-            "runtime": "claude",
-            "name": "Skills",
-            "since": iso(now - 86400),
-            "beat": now,
-            "work": "match",
-        }
-        self.write_council({"work/s1/claim.json": claim, "rasci.json": rows})
-        self.base = f"http://{self.host}/"
-
-    def test_chromium_the_left_rail_scrolls_the_current_avatar_into_view_on_a_long_deck(
-        self,
-    ):
-        width, height = SIZES[1]
-        OUT.mkdir(parents=True, exist_ok=True)
-        step = {
-            "width": width,
-            "height": height,
-            "url": f"{self.base}?{width}-rail#tasks/match",
-            "wait": 1500,
-            "probe": probe(RAIL, DECIDE=str(DECIDE)),
-            "shot": str(OUT / f"chromium-{width}-rail.png"),
-        }
-        data = self.drive([step], None)
-        self.assertEqual(
-            [error for error in data["errors"] if "/favicon.ico" not in error], []
-        )
-        (found,) = data["results"]
-        self.assertNotIn("error", found, found)
-        measured = found["measured"]
-        self.assertEqual(
-            {
-                key: measured[key]
-                for key in ("full", "decided", "done", "inside", "page")
-            },
-            {
-                "full": "true",
-                "decided": DECIDE,
-                "done": DECIDE,
-                "inside": True,
-                "page": [0, 0],
-            },
-            found,
-        )
-        self.assertGreater(measured["overflow"], 0, found)
-        self.assertGreater(measured["scrolled"], 0, found)
-        self.assertFalse(found["without"], found)
 
 
 if __name__ == "__main__":

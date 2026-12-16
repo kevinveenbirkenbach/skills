@@ -208,9 +208,7 @@ STEER_FIXTURE = """
 NAME_LINK = "deliberate: a name link reads as the agent or task name it opens"
 CMD_CHIP = "deliberate: the command chip of 215 shows the command itself, whole on hover and click"
 DIFF_HEAD = "deliberate: a diff head names its file and line counts, a click folds the file"
-MATCH_HEAD = "deliberate: the Match card head stacks the big face over the one-line .match-name and the age"
 ALLOWED: tuple[tuple[str, str, str, str], ...] = (
-    ("name-wraps", "tasks-match", "article.card.match-card div.match-who", MATCH_HEAD),
     ("no-tooltip", "rules-schedules", "section.card code.cmd-chip \"systemctl --user start kvb-sched\"", CMD_CHIP),
     ("no-tooltip", "stream-all", "li.entry.k-ask code.cmd-chip.approve \"make deploy\"", CMD_CHIP),
     ("no-tooltip", "stream-all", "li.entry.k-review summary.diff-head \"M app.py +# -#\"", DIFF_HEAD),

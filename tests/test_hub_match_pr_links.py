@@ -11,7 +11,7 @@ import unittest
 from hub_support import HUB
 
 TEMPLATES = HUB / "templates"
-MATCH_NAMES = ("MATCH_KINDS", "prChips", "matchHead", "focusHead")
+MATCH_NAMES = ("MATCH_KINDS", "prChips", "matchScore", "matchLead", "matchFacts", "matchHead", "focusHead")
 HOME = "/home/x/Repositories/github.com/infinito-nexus/gui"
 PROBE = r"""
 const vm = require("vm");
@@ -30,6 +30,7 @@ const sandbox = {
   placeChip: () => null,
   iconBtn: () => null,
   modeChip: () => null,
+  fullSize: () => false,
   Shortcuts: {hint: (id, text) => text},
   h: (tag, attrs, ...children) => ({tag, attrs: {...attrs}, children: children.flat(Infinity).filter((child) => child !== null && child !== undefined && child !== false)}),
 };
@@ -116,7 +117,7 @@ def probed(changes: dict[str, tuple[str, str]]) -> dict:
             text = text.replace(old, new, 1)
         return text
 
-    script = f"{read('signitems.js')}\n{read('prlinks.js')}\n{extracted(read('page-match.js'), MATCH_NAMES)}"
+    script = f"{read('signitems.js')}\n{read('prlinks.js')}\n{extracted(read('page-match.js') + chr(10) + read('matchlayout.js'), MATCH_NAMES)}"
     done = subprocess.run(["node", "-e", PROBE, script, CASES], capture_output=True, text=True, timeout=60, check=False)
     if done.returncode != 0:
         raise AssertionError(done.stderr[-4000:])
