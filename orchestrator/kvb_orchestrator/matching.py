@@ -434,6 +434,22 @@ class Matching:
             raise Unsigned("the seen store keeps marks under single sign-on only; without it they stay in the page")
         return {"seen": [], "kept": False}
 
+    def match_marks(self, body: bytes, operator: str) -> dict:
+        """Args:
+            body: {"card", "record", "verdict", "ask"}: the went-over marks
+                and file verdicts of the Match detail view as
+                seen.HunkMarks.mark() takes them, kept with or without
+                single sign-on.
+            operator: the signed-in operator's principal, seen.OPERATOR
+                without single sign-on.
+
+        Returns:
+            What HunkMarks.mark() returns.
+        """
+        payload = decode(body)
+        expect(payload, ("card", "record", "verdict", "ask"))
+        return self.seen_hunks.marks.mark(operator, payload["card"], payload["record"], payload["verdict"], payload["ask"])
+
     def match_snapshot(self, body: bytes) -> dict:
         """Args:
             body: {"task"}: an open operator row whose card takes its payload

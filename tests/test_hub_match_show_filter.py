@@ -18,7 +18,7 @@ MATCH_NAMES = (
 DECK_NAMES = (
     "MATCH_KINDS", "MATCH_STAMPS", "MATCH_PAGE", "HIDDEN_CARDS", "lapsedCard", "DROP_KINDS", "droppable", "needsAction", "greyStamp", "MATCH_SHOWS", "SHOW_STATES", "showState",
     "SHARED_CARD_KEYS", "sharedShown", "shownCard", "waitsHidden", "matchWidget", "matchHidden", "veilsShown", "veiledKeys", "hiddenKeys", "cardKey", "decisionOf", "showSplit", "showCounts", "dealt",
-    "toFront", "deckOrder", "reachWords", "paintReach", "drawMatch",
+    "toFront", "deckOrder", "parkedLast", "reachWords", "paintReach", "drawMatch",
 )
 PARKED_DECK = '[card("d1", "decision", {parked: "dropped"}), card("d2", "decision", {parked: "handed"})]'
 EMPTY_BRANCH = "    if (!rotation.length) {\n      matchView.front = null;\n      const empty = split.hidden ? emptyState("
@@ -230,7 +230,7 @@ vm.runInNewContext(`
   const deck = __DECK__;
   ViewStore.start({funnel: {widgets: {"tasks/match": {show: ["commit", "ask"]}}}});
   const dom = {stack: {isConnected: true, querySelector: () => null}, count: {textContent: ""}, eye: {paint: (...args) => { eye = args; }}, tally: {textContent: ""}, peeks: {setAttribute: () => null}, decisions: {hidden: false}, reach: {hidden: true, textContent: ""}};
-  Object.assign(matchView, {dom, cards: deck, loading: true, order: deck.map((one) => one.id), needSkipped: new Set(), openBefore: 0, focus: null, flipped: "", sig: "", hiddenOnly: false, revealed: false, lingers: 0, release: null, front: null});
+  Object.assign(matchView, {dom, cards: deck, loading: true, order: deck.map((one) => one.id), needSkipped: new Set(), parked: new Set(), openBefore: 0, focus: null, flipped: "", sig: "", hiddenOnly: false, revealed: false, lingers: 0, release: null, front: null});
   drawMatch(true, true);
 `, sandbox);
 const flat = (item) => (item && typeof item === "object" ? [item, ...(item.children || []).flatMap(flat)] : []);

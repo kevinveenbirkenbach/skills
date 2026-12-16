@@ -82,11 +82,20 @@ const vm = require("vm");
 const MatchSeen = require(process.argv[2]);
 const on = process.argv[3] === "on";
 const stored = new Set();
+const marks = new Map();
 const page = () => {
   const sandbox = {
     MatchSeen, OPENED_ROUTE: "/api/match/opened", window: {setTimeout: () => 1}, seenPaint: () => null, openedFrom: () => null, matchOpenKey: (card) => card.id,
-    matchView: {seenHunks: new Set(), seenPending: new Set(), seenCard: null, seenTimer: 0}, records: [],
+    cardKey: (card) => card.id, judgedOf: () => new Map(), focusedOn: () => false, toast: () => null, fail: () => [],
+    matchView: {seenHunks: new Set(), seenPending: new Set(), seenCard: null, seenTimer: 0}, records: [], marked: [],
     sendJson: async (route, body) => {
+      if (route === sandbox.MARKS_ROUTE) {
+        sandbox.marked.push(body.record.length);
+        const own = marks.get(body.card) || new Set();
+        body.record.forEach((hash) => own.add(hash));
+        marks.set(body.card, own);
+        return {ok: true, status: 200, data: {seen: body.ask.filter((hash) => own.has(hash)), verdicts: {}}};
+      }
       sandbox.records.push(body.record.length);
       if (!on && body.record.length) {
         return {ok: false, status: 403, data: null};
@@ -103,13 +112,14 @@ const blocking = (sandbox) => MatchSeen.blocking(card, sandbox.matchView.seenHun
 (async () => {
   const first = page();
   first.seenSync(card, card.hunks["a.py"]);
+  const instant = blocking(first);
   await first.seenFlush();
   first.seenSync(card, card.hunks["b.py"]);
   await first.seenFlush();
   const reloaded = page();
   reloaded.matchView.seenCard = card;
   await reloaded.seenFlush();
-  console.log(JSON.stringify({first: blocking(first), sent: first.records, reloaded: blocking(reloaded)}));
+  console.log(JSON.stringify({instant, first: blocking(first), sent: first.records, marked: first.marked, reloaded: blocking(reloaded)}));
 })();
 """
 
@@ -126,8 +136,8 @@ def signed(sign_on: str, seen_source: str = "", opened_source: str = "") -> dict
     """
     seen_text = seen_source or SEEN.read_text(encoding="utf-8")
     opened_text = opened_source or OPENED.read_text(encoding="utf-8")
-    parts = [re.search(rf"^  const {name} = .*;$", text, re.MULTILINE).group(0).replace("const ", "var ", 1) for name, text in (("HUB_HASH", seen_text), ("seenStore", opened_text))]
-    parts += [re.search(rf"^  (?:async )?function {name}\(.*?^  }}$", text, re.MULTILINE | re.DOTALL).group(0) for name, text in (("seenSync", seen_text), ("seenFlush", seen_text), ("seenAsk", opened_text))]
+    parts = [re.search(rf"^  const {name} = .*;$", text, re.MULTILINE).group(0).replace("const ", "var ", 1) for name, text in (("HUB_HASH", seen_text), ("MARKS_ROUTE", seen_text), ("MARKS_ASK", seen_text), ("cardMarks", seen_text), ("seenStore", opened_text))]
+    parts += [re.search(rf"^  (?:async )?function {name}\(.*?^  }}$", text, re.MULTILINE | re.DOTALL).group(0) for name, text in (("seenSync", seen_text), ("seenFlush", seen_text), ("marksAsk", seen_text), ("verdictsBack", seen_text), ("seenAsk", opened_text))]
     done = subprocess.run(["node", "-e", SIGN_ON_PROBE, "\n".join(parts), str(HUB / "templates" / "matchseen.js"), sign_on], capture_output=True, text=True, timeout=60, check=False)
     if done.returncode != 0:
         raise AssertionError(done.stderr.strip()[-2000:])
@@ -192,17 +202,23 @@ class TestOpenedThroughTheSeenStore(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("node"), "no node")
 class TestSeenBySignOn(unittest.TestCase):
-    def test_without_sign_on_the_page_gates_on_what_it_opened_sends_no_record_and_a_reload_starts_unseen(self):
-        self.assertEqual(signed("off"), {"first": ["c.py"], "sent": [0, 0], "reloaded": ["a.py", "b.py", "c.py"]})
+    def test_without_sign_on_the_page_sends_no_opened_record_yet_the_cards_marks_keep_what_it_opened_across_a_reload(self):
+        self.assertEqual(signed("off"), {"instant": ["b.py", "c.py"], "first": ["c.py"], "sent": [0, 0], "marked": [1, 1], "reloaded": ["c.py"]})
 
     def test_under_sign_on_the_page_records_once_the_hub_keeps_marks_and_a_reload_keeps_them(self):
-        self.assertEqual(signed("on"), {"first": ["c.py"], "sent": [0, 1, 1], "reloaded": ["c.py"]})
+        self.assertEqual(signed("on"), {"instant": ["b.py", "c.py"], "first": ["c.py"], "sent": [0, 1, 1], "marked": [1, 1], "reloaded": ["c.py"]})
+
+    def test_negative_control_a_page_without_the_cards_marks_starts_unseen_after_a_reload_without_sign_on(self):
+        source = SEEN.read_text(encoding="utf-8")
+        mutated = source.replace("marksAsk(card, record, MatchSeen.SEEN, ask)", "null", 1)
+        self.assertNotEqual(mutated, source)
+        self.assertEqual(signed("off", seen_source=mutated)["reloaded"], ["a.py", "b.py", "c.py"])
 
     def test_negative_control_a_page_that_counts_only_what_the_hub_stored_keeps_the_opened_files_unseen(self):
         source = SEEN.read_text(encoding="utf-8")
         mutated = source.replace("    record.forEach((hash) => matchView.seenHunks.add(hash));\n", "", 1)
         self.assertNotEqual(mutated, source)
-        self.assertEqual(signed("off", seen_source=mutated)["first"], ["a.py", "b.py", "c.py"])
+        self.assertEqual(signed("off", seen_source=mutated)["instant"], ["a.py", "b.py", "c.py"])
 
     def test_negative_control_a_page_that_writes_whatever_the_hub_keeps_sends_refused_records(self):
         source = OPENED.read_text(encoding="utf-8")

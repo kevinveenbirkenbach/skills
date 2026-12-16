@@ -63,7 +63,8 @@ const sandbox = {
   refusedHere: () => false, acceptGate: () => ({disabled: false, hint: ""}), lapsedCard: () => false, expiredWords: () => "", needsPick: () => false, pickOnly: () => false, matchSeenView: (card) => card,
   toast: (title) => log.toasts.push(title), decide: (card, verdict) => log.decided.push(verdict),
   seenSync: (card, record) => log.synced.push(record), markOpened: (key, path) => log.marked.push(path), drawMatch: () => { log.draws += 1; },
-  matchView: {front: null, focus: null, seenHunks: new Set(["x"]), dom: null},
+  AbortController, focusSpy: () => null, handScrolled: () => null,
+  matchView: {front: null, focus: null, seenHunks: new Set(["x"]), dom: {stack: {addEventListener: () => null}}},
 };
 vm.runInNewContext(process.argv[1], sandbox);
 vm.runInNewContext(`
@@ -141,7 +142,7 @@ def accepted(match: str) -> dict:
         card holds the front and two of the card's three files are unseen; under waiting, what Accept showed and did for
         a front card whose own file is seen and whose pull request diff is loading.
     """
-    names = ("acceptCard", "acceptBlock", "openFocus", "focusGo", "menuEntry", "unseenOf", "unseenWords", "unseenWhy", "cardKey", "UNOPENED_WHY")
+    names = ("acceptCard", "acceptBlock", "focusStart", "focusEnd", "openFocus", "focusGo", "menuEntry", "unseenOf", "unseenWords", "unseenWhy", "cardKey", "UNOPENED_WHY")
     return node(ACCEPT_PROBE, "\n".join(picked(match, names) + picked(PRDIFFS.read_text(encoding="utf-8"), ("prWaiting",))), str(MATCHSEEN))
 
 

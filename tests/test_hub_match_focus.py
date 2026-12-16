@@ -15,13 +15,13 @@ MATCH = HUB / "templates" / "page-match.js"
 KEYBOARD = HUB / "templates" / "page-keyboard.js"
 SHORTCUTS = HUB / "templates" / "shortcuts.js"
 BLOCKS = (
-    "frontFiles", "showFile", "matchMicro", "matchKey", "marksOf", "refusedHere", "judgedOf", "openFocus", "focusGo", "matchFocusQuit", "judgeFile", "undoVerdict",
+    "frontFiles", "showFile", "matchMicro", "matchKey", "marksOf", "refusedHere", "judgedOf", "judgeFiles", "focusStart", "focusEnd", "openFocus", "focusGo", "matchFocusQuit", "judgeFile", "undoVerdict", "parkCard",
     "turnPage", "overviewJump", "judgeAll", "focusMoveKey", "focusEnter", "focusToggle", "focusSummary", "onSummary", "focusReject", "summaryActs", "summaryKey", "summaryStep", "focusSwipes", "focusDots", "focusSummaryPage",
     "focusDeck", "focusBar", "matchAct", "cardBefore", "earlierCard", "turnBack",
 )
 LINES = (
     "MATCH_KEYS", "MATCH_FOCUS_KEYS", "FOCUS_BUSY", "FOCUS_VERDICTS", "fileComments", "MATCH_SCROLL_SHARE", "lapsedCard", "acceptsRunning","DROP_KINDS", "droppable", "cardKey", "lineWhere", "markLine",
-    "focusedOn", "matchShown", "fileHunks", "focusHere", "controlFocused",
+    "focusedOn", "matchShown", "fileHunks", "focusHere", "controlFocused", "pageWords",
 )
 PROBE = r"""
 const vm = require("vm");
@@ -35,9 +35,10 @@ const scroller = {clientHeight: 400, scrollBy: (options) => calls.push(`scroll $
 const h = (tag, attrs, ...children) => ({tag, attrs: attrs || {}, children: children.flat(Infinity).filter((child) => child !== null && child !== undefined && child !== false)});
 const sandbox = {
   Shortcuts: require(process.argv[2]), MatchSeen: require(process.argv[3]), MatchHold: require(process.argv[4]), notice: (spec) => calls.push(`notice ${spec.title}`), matchSeenView: (card) => card, Element, ui: {screen: "match"}, calm: {matches: true}, FEEDBACK_LIMIT: 2000, h,
-  document: {activeElement: body, body},
-  matchView: {dom: {stack: {isConnected: true, querySelector: () => sandbox.article}}, front: null, release: null, focus: null, judged: new Map(), marks: new Map(), files: {card: "", current: "", closed: []},
-    order: [], ring: {ids: [], idle: new Set()}, needSkipped: new Set(), flying: false},
+  document: {activeElement: body, body}, AbortController, focusSpy: () => null, marked: [], markVerdicts: (card, paths, verdict) => sandbox.marked.push([card.id, paths, verdict]),
+  wentOver: (card) => card.files.map((file) => file.path).filter((path) => !sandbox.unseen.some((file) => file.path === path)),
+  matchView: {dom: {stack: {isConnected: true, querySelector: () => sandbox.article, addEventListener: () => null}}, front: null, release: null, focus: null, judged: new Map(), marks: new Map(), files: {card: "", current: "", closed: []},
+    order: [], ring: {ids: [], idle: new Set()}, needSkipped: new Set(), parked: new Set(), flying: false},
   article: {dataset: {card: ""}, querySelector: () => scroller, querySelectorAll: () => []},
   toFront: (id) => calls.push(`front ${id}`), toBack: (id) => calls.push(`back ${id}`), drawMatch: () => calls.push("draw"), openDraft: (card, path, line) => calls.push(`draft ${path}:${line}`), undoStep: () => calls.push("undo card"),
   acceptCard: (card) => calls.push(`accept ${card.id}`), laterCard: (card) => calls.push(`later ${card.id}`), opened: [],
@@ -78,6 +79,7 @@ press("ArrowLeft");
 out.edge = {key: press("ArrowLeft"), page: page()};
 out.pageDown = {key: press("PageDown"), page: page(), verdicts: verdicts()};
 out.backspace = {key: press("Backspace"), page: page(), verdicts: verdicts()};
+out.marked = sandbox.marked.splice(0);
 out.shiftD = press("D", "shift");
 out.tab = press("Tab");
 out.down = press("ArrowDown");
@@ -231,6 +233,16 @@ sweepButtons[0].attrs.on.click();
 out.sweepAll = Object.values(verdicts());
 sweepButtons[1].attrs.on.click();
 out.sweepNone = Object.values(verdicts());
+
+const cli = {id: "operator:cli", hash: "c1", kind: "command", files: files.slice(0, 3), blocked: "run it in your terminal", blocked_kind: "terminal"};
+mv.front = cli;
+mv.focus = {key: "operator:cli@c1", page: 1, steps: [], dom: mv.dom};
+sandbox.unseen = [{path: "src/f3.py"}];
+sandbox.seenPages.length = 0;
+sandbox.marked.length = 0;
+calls.length = 0;
+const heldD = [run('matchKey("d", false, true)'), [...calls], [...mv.parked]];
+out.park = {held: heldD, key: press("d"), parked: [...mv.parked], follow: mv.follow, marked: [...sandbox.marked], seen: [...sandbox.seenPages], verdicts: Object.fromEntries(run("judgedOf(matchView.front)"))};
 console.log(JSON.stringify(out));
 """
 
@@ -294,6 +306,21 @@ class TestMatchFocus(unittest.TestCase):
     def test_page_down_skips_a_file_and_backspace_takes_back_the_last_verdict(self):
         self.assertEqual(self.data["pageDown"], {"key": {"taken": True, "calls": ["draw"]}, "page": 1, "verdicts": {"src/f1.py": "fine", "src/f2.py": "flag"}})
         self.assertEqual(self.data["backspace"], {"key": {"taken": True, "calls": ["draw"]}, "page": 1, "verdicts": {"src/f1.py": "fine"}})
+
+    def test_every_verdict_and_its_take_back_goes_to_the_hubs_marks(self):
+        self.assertEqual(self.data["marked"], [["review:7", ["src/f1.py"], "fine"], ["review:7", ["src/f2.py"], "flag"], ["review:7", ["src/f2.py"], ""]])
+
+    def test_d_in_the_detail_view_of_a_cli_only_card_judges_the_files_went_over_fine_and_parks_it_without_an_accept(self):
+        self.assertEqual(self.data["park"], {
+            "held": [True, [], []], "key": {"taken": True, "calls": ["later operator:cli"]}, "parked": ["operator:cli"], "follow": "operator:cli",
+            "marked": [["operator:cli", ["src/f1.py", "src/f2.py"], "fine"]], "seen": ["src/f2.py"], "verdicts": {"src/f1.py": "fine", "src/f2.py": "fine"},
+        })
+
+    def test_negative_control_without_the_cli_only_branch_d_only_judges_the_page_and_turns_it(self):
+        branch = '      if (focused && page === "fine" && matchView.front.blocked_kind === "terminal") {\n        return repeat || parkCard(matchView.front);\n      }\n'
+        self.assertIn(branch, self.source)
+        found = probed(self.source.replace(branch, "", 1))["park"]
+        self.assertEqual((found["key"]["calls"], found["parked"], found["verdicts"]), (["draw"], [], {"src/f2.py": "fine", "src/f3.py": "fine"}))
 
     def test_inside_focus_no_key_acts_on_the_card(self):
         for key in ("shiftD", "tab", "enterInside"):
@@ -620,7 +647,9 @@ class TestMatchOverview(unittest.TestCase):
         self.assertEqual([step["page"] for step in found["overview"]][:2], [7, 7])
 
     def test_negative_control_an_x_that_stops_at_the_verdicts_leaves_files_unjudged(self):
-        found = probed(self.source.replace("      if (verdict) {\n        verdicts.set(file.path, verdict);", "      if (false) {\n        verdicts.set(file.path, verdict);", 1))
+        sweep = "    judgeFiles(card, changed, verdict);\n    focus.released = null;"
+        self.assertIn(sweep, self.source)
+        found = probed(self.source.replace(sweep, "    focus.released = null;", 1))
         self.assertNotEqual(found["selectAll"]["verdicts"], {f"src/f{number}.py": "fine" for number in range(1, 8)})
 
 
