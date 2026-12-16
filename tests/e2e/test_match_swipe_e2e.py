@@ -199,15 +199,21 @@ class TestMatchSwipe(HubCase):
         for width, _ in base.WIDTHS:
             start, later, reject, refused, accept = (next(results) for _ in range(5))
             with self.subTest(width=width):
-                self.assertNotIn("error", start, start)
-                self.assertEqual(start, {"front": ids["COMMIT"], "aim": True, "tally": "0"})
-                self.assertEqual(later, {"front": ids["COMMAND"], "tally": "0", "aim": True})
-                self.assertEqual(reject["title"], "Reject", reject)
-                self.assertTrue(reject["subject"] and reject["subject"].startswith("Command · "), reject)
-                self.assertEqual({key: reject[key] for key in ("field", "front", "tally", "aim")}, {"field": True, "front": ids["STALE"], "tally": "1", "aim": True}, reject)
-                self.assertTrue(refused["toast"] and refused["toast"].startswith("Accept: refused") and "The card is stale" in refused["toast"], refused)
-                self.assertEqual({key: value for key, value in refused.items() if key != "toast"}, {"esc": [True, True], "stayed": ids["STALE"], "ready": True, "front": ids["COMMIT"], "tally": "1", "aim": True})
-                self.assertEqual({key: value for key, value in accept.items() if key != "why"}, {"tally": "2", "decisions": sorted([[ids["COMMIT"], "accept"], [ids["COMMAND"], "reject"]]), "wide": False}, accept["why"])
+                self.check_moves(ids, start, later, reject)
+                self.check_decisions(ids, refused, accept)
+
+    def check_moves(self, ids: dict[str, str], start: dict, later: dict, reject: dict) -> None:
+        self.assertNotIn("error", start, start)
+        self.assertEqual(start, {"front": ids["COMMIT"], "aim": True, "tally": "0"})
+        self.assertEqual(later, {"front": ids["COMMAND"], "tally": "0", "aim": True})
+        self.assertEqual(reject["title"], "Reject", reject)
+        self.assertTrue(reject["subject"] and reject["subject"].startswith("Command · "), reject)
+        self.assertEqual({key: reject[key] for key in ("field", "front", "tally", "aim")}, {"field": True, "front": ids["STALE"], "tally": "1", "aim": True}, reject)
+
+    def check_decisions(self, ids: dict[str, str], refused: dict, accept: dict) -> None:
+        self.assertTrue(refused["toast"] and refused["toast"].startswith("Accept: refused") and "The card is stale" in refused["toast"], refused)
+        self.assertEqual({key: value for key, value in refused.items() if key != "toast"}, {"esc": [True, True], "stayed": ids["STALE"], "ready": True, "front": ids["COMMIT"], "tally": "1", "aim": True})
+        self.assertEqual({key: value for key, value in accept.items() if key != "why"}, {"tally": "2", "decisions": sorted([[ids["COMMIT"], "accept"], [ids["COMMAND"], "reject"]]), "wide": False}, accept["why"])
 
     def test_chromium_real_mouse_swipes_send_later_reject_refuse_stale_and_accept_at_three_widths(self):
         binary = os.environ.get("CHROMIUM", "chromium")
