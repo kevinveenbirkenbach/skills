@@ -9,7 +9,7 @@
 .audit-broken-mark { color: var(--bad); }
 .audit-payload { margin: 8px 0 0; max-height: 360px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 .audit-warn { color: var(--bad); margin: 0; }
-.data-screen { display: grid; grid-template-columns: minmax(180px, 240px) minmax(0, 1fr); gap: 12px; height: calc(100dvh - var(--head) - var(--dock) - 2 * var(--main-top, 24px)); min-height: 240px; padding: 12px; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--card); }
+.data-screen { display: grid; grid-template-columns: minmax(180px, 240px) minmax(0, 1fr); gap: 12px; height: calc(100dvh - var(--head) - var(--dock) - 2 * var(--main-top, 24px)); min-height: 240px; padding: 12px; overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
 .data-stores { display: grid; align-content: start; gap: 4px; min-height: 0; overflow: auto; }
 .data-main { position: relative; display: flex; flex-direction: column; gap: 8px; min-width: 0; min-height: 0; }
 .data-main > .data-scroll { flex: 1 1 0; min-height: 0; }
@@ -17,7 +17,7 @@ main:has(> .data-screen) { min-height: 0; padding-bottom: 0; }
 .shell:has(> main > .data-screen) { padding-bottom: 0; }
 .data-pill { position: absolute; top: 3.6em; left: 50%; z-index: 2; transform: translateX(-50%); }
 .data-pill[hidden], .data-tables[hidden], .audit-more[hidden] { display: none; }
-.data-link { display: inline-flex; align-items: center; gap: 4px; margin-right: 6px; }
+.data-link { display: inline-flex; align-items: center; gap: 4px; margin-right: 6px; color: var(--accent); }
 .data-gone { color: var(--muted); opacity: .7; }
 .data-chips { display: inline-flex; gap: 4px; }
 .data-time { font-variant-numeric: tabular-nums; }
@@ -33,7 +33,7 @@ main:has(> .data-screen) { min-height: 0; padding-bottom: 0; }
 .routing-secrets-box.data-scroll { max-height: 12rem; }
 .routing-audit-box.data-scroll { max-height: 14rem; }
 .data-grid { width: 100%; table-layout: fixed; }
-.data-grid thead th { position: sticky; top: 0; background: var(--card); z-index: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.data-grid thead th { position: sticky; top: 0; background: var(--panel); z-index: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 .data-grid thead th.data-fold { padding: 4px 0; }
 .data-col { max-width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .data-fold .data-col { writing-mode: vertical-rl; transform: rotate(180deg); max-height: 8em; width: 100%; color: var(--muted); font-size: var(--fs-sm); }
@@ -44,11 +44,11 @@ main:has(> .data-screen) { min-height: 0; padding-bottom: 0; }
 .data-row[aria-expanded="true"] { background: var(--line); }
 .data-filter-menu { position: relative; }
 .data-filter-menu > summary { list-style: none; display: inline-flex; align-items: center; gap: 4px; }
-.data-filter-list { position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 5; display: grid; gap: 6px; width: min(320px, 80vw); max-height: 50vh; padding: 8px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--card); box-shadow: var(--shadow-lift); }
+.data-filter-list { position: absolute; bottom: calc(100% + 6px); left: 0; z-index: 5; display: grid; gap: 6px; width: min(320px, 80vw); max-height: 50vh; padding: 8px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); box-shadow: var(--shadow-lift); }
 .data-filter-row { display: grid; grid-template-columns: minmax(0, 8em) minmax(0, 1fr); align-items: center; gap: 6px; }
 .data-filter-row .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .data-filter { width: 100%; min-width: 0; }
-.data-drawer { position: absolute; top: 0; right: 0; bottom: 0; z-index: 3; width: min(420px, 100%); padding: 10px 12px; overflow: auto; border-left: 1px solid var(--line); border-radius: 8px; background: var(--card); box-shadow: var(--shadow-lift); }
+.data-drawer { position: absolute; top: 0; right: 0; bottom: 0; z-index: 3; width: min(420px, 100%); padding: 10px 12px; overflow: auto; border-left: 1px solid var(--line); border-radius: 8px; background: var(--panel); box-shadow: var(--shadow-lift); }
 .data-drawer-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .data-fields { display: grid; grid-template-columns: minmax(0, max-content) minmax(0, 1fr); gap: 4px 12px; margin: 0; }
 .data-fields dt { color: var(--muted); overflow-wrap: anywhere; }

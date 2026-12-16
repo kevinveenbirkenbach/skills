@@ -107,6 +107,34 @@ STREAM = """(async () => {@HELPERS@
     rows: all("#main .audit-list .audit-row").length, nulls: /\\bnull\\b/.test(document.body.innerText),
   };
 })()"""
+SURFACES = """(async () => {@HELPERS@
+  const tokens = Ambience.THEMES["@MODE@"];
+  for (const [name, value] of Object.entries(tokens)) {
+    document.documentElement.style.setProperty(`--${name}`, value);
+  }
+  (await until(() => document.getElementById("tab-data"), 10000)).click();
+  (await until(() => all("#main .data-store").find((node) => node.dataset.store === "audit"), 10000)).click();
+  (await until(() => document.querySelector("#main .data-row"), 5000)).click();
+  await until(() => document.querySelector("#main .data-drawer:not([hidden])"), 5000);
+  const menu = document.querySelector("#page-tools details.data-filter-menu");
+  menu.open = true;
+  const paint = (selector) => {
+    const node = document.querySelector(selector);
+    return node ? getComputedStyle(node).backgroundColor : "missing";
+  };
+  const tone = (value) => {
+    const probe = document.createElement("i");
+    probe.style.color = value;
+    document.body.append(probe);
+    const color = getComputedStyle(probe).color;
+    probe.remove();
+    return color;
+  };
+  const link = document.querySelector("#main a.data-link");
+  const found = {panel: tone(tokens.panel), accent: tone(tokens.accent), link: link ? getComputedStyle(link).color : "missing", screen: paint("#main .data-screen"), head: paint("#main .data-grid thead th"), drawer: paint("#main .data-drawer:not([hidden])"), filters: paint("#page-tools .data-filter-list")};
+  menu.open = false;
+  return found;
+})()"""
 
 
 @unittest.skipUnless(shutil.which(os.environ.get("CHROMIUM", "chromium")), "no Chromium")
@@ -156,6 +184,14 @@ class TestDataTab(base.OrchestratorE2ECase):
         self.assertFalse(stream["audit"])
         self.assertGreater(stream["rows"], 0)
         self.assertFalse(stream["nulls"], stream)
+
+    def test_chromium_the_data_surfaces_are_solid_in_the_panel_colour_and_links_take_the_accent_in_both_modes(self):
+        steps = [{"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?{mode}#home", "wait": 1500, "probe": SURFACES.replace("@HELPERS@", base.HELPERS).replace("@MODE@", mode), "shot": self.shot(f"chromium-data-surfaces-{mode}")} for mode in ("light", "dark")]
+        for mode, found in zip(("light", "dark"), self.drive(steps, None)["results"]):
+            with self.subTest(mode=mode):
+                self.assertNotIn("error", found, found)
+                self.assertEqual({key: found[key] for key in ("screen", "head", "drawer", "filters")}, dict.fromkeys(("screen", "head", "drawer", "filters"), found["panel"]), found)
+                self.assertEqual(found["link"], found["accent"], found)
 
 
 if __name__ == "__main__":
