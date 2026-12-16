@@ -6,6 +6,7 @@ import time
 from .agentlife import Signs, lived, newest
 from .agentmode import mode_view
 from .asking import ask_row, decision_row
+from .assisting import shown_output
 from .choosing import decision_status
 from .council import (
     MAYDAY_ACTIVE,
@@ -29,7 +30,7 @@ from .graph import graph
 from .handedits import based
 from .harbour_mail import mail_rows
 from .hookhealth import hooks_down
-from .jobs import JOB_OPEN, queue_waits, shown_output
+from .jobs import JOB_OPEN, queue_waits
 from .listenbeat import deaf_agents
 from .messaging import message_row
 from .needsyou import needs_rows

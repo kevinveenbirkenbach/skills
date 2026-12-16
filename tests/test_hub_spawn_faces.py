@@ -14,7 +14,7 @@ from hub_support import FACES, HUB, template_files
 ANCESTRY = HUB / "templates" / "ancestry.js"
 SPAWN = HUB / "templates" / "page-spawn.js"
 PAGE = HUB / "templates" / "page-ancestry.js"
-GRAPH3D = HUB / "templates" / "page-graph3d.js"
+GRAPH3D = HUB / "templates" / "graph3d" / "page.js"
 [DOM] = [path for _, path in template_files(HUB / "templates", ".js") if "\n  const nodeFace = " in path.read_text(encoding="utf-8")]
 AGENTS = HUB / "templates" / "humanagents.js"
 CONSTANTS = HUB / "templates" / "page-constants.js"

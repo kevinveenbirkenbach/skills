@@ -30,11 +30,21 @@ def post(author: str, at: str, body: str = "please fix", url: str = "https://gh/
 def pull(contexts=(), threads=(), comments=(), reviews=()) -> dict:
     return {
         "author": {"login": "kevin"},
+        "mergeStateStatus": "CLEAN",
+        "baseRef": {"refUpdateRule": {"requiredStatusCheckContexts": []}},
         "commits": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": {"nodes": list(contexts)}}}}]},
         "reviewThreads": {"nodes": list(threads)},
         "comments": {"nodes": list(comments)},
         "reviews": {"nodes": list(reviews)},
     }
+
+
+def protected(contexts: list[dict], needed: tuple[str, ...]) -> dict:
+    return dict(pull(contexts), baseRef={"refUpdateRule": {"requiredStatusCheckContexts": list(needed)}})
+
+
+def merging(state: str, contexts: list[dict]) -> dict:
+    return dict(pull(contexts), mergeStateStatus=state)
 
 
 def thread(resolved: bool) -> dict:
@@ -43,9 +53,14 @@ def thread(resolved: bool) -> dict:
 
 class TestOpenItems(unittest.TestCase):
     def test_all_green_and_answered_is_empty(self):
-        green = pull([run("lint"), run("optional", conclusion="FAILURE", required=False)], [thread(True)],
+        green = pull([run("lint"), run("review", conclusion="SKIPPED", required=False)], [thread(True)],
                      [post("coderabbitai", "2026-12-04T10:00:00Z"), post("kevin", "2026-12-04T11:00:00Z", "https://gh/c fixed in abc")])
         self.assertEqual(merge_gate.open_items(green, []), [])
+
+    def test_a_red_or_pending_check_outside_the_required_set_is_named(self):
+        for check, word in ((run("e2e", conclusion="FAILURE", required=False), "failure"), (run("e2e", "QUEUED", None, required=False), "queued")):
+            with self.subTest(word=word):
+                self.assertEqual(merge_gate.open_items(pull([run("lint"), check]), []), [f"check e2e {word} https://ci/e2e"])
 
     def test_a_pending_failed_or_skipped_required_check_is_named(self):
         for check, word in ((run("lint", "IN_PROGRESS", None), "in_progress"), (run("lint", conclusion="FAILURE"), "failure"), (run("lint", conclusion="SKIPPED"), "skipped")):
@@ -53,6 +68,25 @@ class TestOpenItems(unittest.TestCase):
                 self.assertEqual(merge_gate.open_items(pull([check]), []), [f"check lint {word} https://ci/lint"])
         status = {"__typename": "StatusContext", "context": "ci/legacy", "state": "PENDING", "targetUrl": None, "isRequired": True}
         self.assertEqual(merge_gate.open_items(pull([status]), []), ["check ci/legacy pending -"])
+
+    def test_a_required_check_that_has_not_reported_on_the_head_is_missing(self):
+        needed = ("test-unit", "test-integration", "quality/check")
+        early = protected([run("label", "IN_PROGRESS", None, required=False)], needed)
+        self.assertEqual(merge_gate.open_items(early, []), ["check label in_progress https://ci/label", "check test-unit missing -", "check test-integration missing -", "check quality/check missing -"])
+        done = protected([run(name) for name in needed], needed)
+        self.assertEqual(merge_gate.open_items(done, []), [])
+        running = protected([run("test-unit", "IN_PROGRESS", None, required=False), run("test-integration"), run("quality/check")], needed)
+        self.assertEqual(merge_gate.open_items(running, []), ["check test-unit in_progress https://ci/test-unit"])
+
+    def test_only_a_clean_merge_state_passes_also_on_an_unprotected_branch(self):
+        for state in ("BLOCKED", "UNKNOWN", "UNSTABLE", "DIRTY", "BEHIND"):
+            with self.subTest(state=state):
+                self.assertEqual(merge_gate.open_items(merging(state, [run("lint")]), []), [f"merge {state.lower()} -"])
+        for state in ("CLEAN", "HAS_HOOKS"):
+            with self.subTest(state=state):
+                self.assertEqual(merge_gate.open_items(merging(state, [run("lint")]), []), [])
+        unprotected = dict(merging("UNSTABLE", [run("e2e", conclusion="FAILURE", required=False)]), baseRef={"refUpdateRule": None})
+        self.assertEqual(merge_gate.open_items(unprotected, []), ["check e2e failure https://ci/e2e", "merge unstable -"])
 
     def test_an_unresolved_thread_is_named_with_its_link_and_first_line(self):
         self.assertEqual(merge_gate.open_items(pull(threads=[thread(False)]), []), ["thread coderabbitai https://gh/t1 Nit: rename"])

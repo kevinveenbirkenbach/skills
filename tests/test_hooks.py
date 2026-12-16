@@ -248,7 +248,7 @@ class TestMergeGateHook(unittest.TestCase):
 
     def answering(self, resolved: bool) -> None:
         thread = {"isResolved": resolved, "comments": {"nodes": [{"author": {"login": "coderabbitai"}, "url": "https://gh/t1", "body": "rename it"}]}}
-        pull = {"author": {"login": "kevin"}, "commits": {"nodes": []}, "reviewThreads": {"nodes": [thread]}, "comments": {"nodes": []}, "reviews": {"nodes": []}}
+        pull = {"author": {"login": "kevin"}, "mergeStateStatus": "CLEAN", "baseRef": None, "commits": {"nodes": []}, "reviewThreads": {"nodes": [thread]}, "comments": {"nodes": []}, "reviews": {"nodes": []}}
         self.answer.write_text(json.dumps({"data": {"repository": {"pullRequest": pull}}}), encoding="utf-8")
 
     def dispatch(self, command: str) -> subprocess.CompletedProcess:

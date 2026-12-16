@@ -6,7 +6,8 @@ import unittest
 
 from hub_support import HUB
 
-GRAPH3D = HUB / "templates" / "page-graph3d.js"
+GRAPH3D = HUB / "templates" / "graph3d"
+PARTS = ("page.js", "sprites.js")
 PROBE = r"""
 const vm = require("vm");
 const frames = [];
@@ -40,6 +41,9 @@ const graph = new Proxy({}, {get(_, key) {
       made.fits.push({applied: made.pending === null && made.rendered, depth: Math.max(...made.data.nodes.map((node) => node.z))});
       return graph;
     };
+  }
+  if (key === "controls") {
+    return () => ({addEventListener: () => null});
   }
   if (key.startsWith("on")) {
     return (hook) => {
@@ -85,6 +89,10 @@ const settle = () => {
 """
 
 
+def graph3d_source() -> str:
+    return "\n".join((GRAPH3D / part).read_text(encoding="utf-8") for part in PARTS)
+
+
 def probed(source: str) -> dict:
     done = subprocess.run(["node", "-e", PROBE, source], capture_output=True, text=True, timeout=60, check=False)
     if done.returncode != 0:
@@ -93,7 +101,7 @@ def probed(source: str) -> dict:
 
 
 def broken(old: str, new: str) -> list[bool]:
-    source = GRAPH3D.read_text(encoding="utf-8")
+    source = graph3d_source()
     if old not in source:
         raise AssertionError(f"{old!r} not found in {GRAPH3D}")
     return [fit["applied"] for fit in probed(source.replace(old, new))["fits"]]
@@ -101,7 +109,7 @@ def broken(old: str, new: str) -> list[bool]:
 
 class TestGraph3dFit(unittest.TestCase):
     def test_a_layout_switch_fits_the_camera_once_the_graph_drew_the_new_layout(self):
-        data = probed(GRAPH3D.read_text(encoding="utf-8"))
+        data = probed(graph3d_source())
         self.assertEqual(data["fits"], [{"applied": True, "depth": data["depth"] / 2}])
 
     def test_negative_control_a_fit_on_the_next_frame_after_the_switch_sees_the_old_layout(self):

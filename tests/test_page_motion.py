@@ -31,7 +31,7 @@ ALLOWED = (
     ("page-mic.js", "area.remove();", "the expanded textarea gives way to its one-line field in the same spot, so a fade would show both"),
     ("page-slash.js", "slash.box.remove();", "the slash list closes and reopens with each keystroke; a fading copy would stack under the next list"),
     ("page-tree.js", "tree.dom.removeAll.replaceChildren();", "the delete-all slot empties in the frame the list turns into the unreadable notice, so no button outlives its tree"),
-    ("page-data.js", "drawer.replaceChildren();", "hidden: the row drawer is hidden on the line before it empties"),
+    ("data/page.js", "drawer.replaceChildren();", "hidden: the row drawer is hidden on the line before it empties"),
     ("page-context.js", "ctxMenu.mark.remove();", "the pin area outline follows the pointer between menu rows; a fading copy would mark two areas at once"),
     ("page-tabflyout.js", "rows.slice(depth + 1).forEach((row) => row.remove());", "deeper flyout rows give way to the picked branch's row in the same spot, so a fade would show both"),
     ("queueclock.js", "item.remove();", "reduced motion: a done dial card leaves at once, without the turn past 12 o'clock"),

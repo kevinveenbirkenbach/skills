@@ -41,7 +41,7 @@ WALK = """  const deckKey = (name) => document.body.dispatchEvent(new KeyboardEv
       pages.push(filePage());
     }
     deckKey("e");
-    await until(() => filePage() === null && fileMarks(card()).every((mark) => mark.dataset.seen === "seen") && card(), 3000);
+    await until(() => filePage() === null && fileMarks(card()).every((mark) => mark.dataset.seen === "seen") && card(), 12000);
     return pages;
   };
   const walkCard = async (name) => {

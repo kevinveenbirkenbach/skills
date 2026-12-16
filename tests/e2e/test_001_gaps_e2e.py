@@ -14,6 +14,7 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 
 import hub_e2e_kit as base
 from hub_case import HubCase
+from hub_e2e_views import LANDS
 from hub_support import ASK, iso
 from kvb_orchestrator import skill_scripts
 
@@ -22,7 +23,6 @@ BANNER = "MAYDAY · Docs: disk full"
 LOCKED = "kept for the audit"
 VIEWED = ("agents", "artifacts", "tasks")
 SCREENS = list(dict.fromkeys([*base.SCREENS, *(f"tasks/{view}" for view, _ in base.NAV_TASK_VIEWS), "stream/audit", *(tab for tab, _ in base.NAV_TABS if tab not in VIEWED)]))
-LANDS = {"resources": "resources/overview"}
 INIT = """() => {
   window.consoleErrors = [];
   const original = console.error.bind(console);

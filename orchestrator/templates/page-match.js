@@ -293,7 +293,7 @@
   const MATCH_SCROLL_SHARE = 0.25;
   const FOCUS_TOP = 8;
   const PICK_AT_LEAST_ONE = "Pick at least one option";
-  const matchView = {cards: null, backlog: [], order: [], marks: new Map(), markSeq: 0, drafts: new Map(), typing: null, focus: null, judged: new Map(), opened: new Map(), decisions: new Map(), toggles: new Map(), others: new Map(), history: [], release: null, releasing: false, released: new Map(), releaseTick: null, lingers: 0, front: null, shown: "", drag: null, dom: null, sig: "", fetched: 0, loading: false, press: null, flying: false, openBefore: 0, epoch: 0, timer: null, shuffle: null, paused: null, slot: "later", flipped: "", liveTimer: 0, turn: 0, files: {card: "", current: "", closed: []}, counts: null, waits: 0, watched: null, hiddenOnly: false, revealed: false, needSkipped: new Set(), ring: {ids: [], idle: new Set()}, seenHunks: new Set(), seenPending: new Set(), seenCard: null, seenTimer: 0, follow: ""};
+  const matchView = {cards: null, backlog: [], order: [], marks: new Map(), markSeq: 0, drafts: new Map(), typing: null, focus: null, judged: new Map(), opened: new Map(), decisions: new Map(), toggles: new Map(), others: new Map(), history: [], release: null, releasing: false, released: new Map(), releaseTick: null, lingers: 0, front: null, shown: "", drag: null, dom: null, sig: "", fetched: 0, loading: false, press: null, flying: false, openBefore: 0, epoch: 0, timer: null, shuffle: null, paused: null, slot: "later", flipped: "", liveTimer: 0, turn: 0, files: {card: "", current: "", closed: []}, counts: null, waits: 0, watched: null, hiddenOnly: false, revealed: false, needSkipped: new Set(), ring: {ids: [], idle: new Set()}, seenHunks: new Set(), seenPending: new Set(), seenCard: null, seenTimer: 0, follow: "", handAt: -Infinity};
   Funnel.section(MATCH_PAGE, {kind: "show", name: "Match", items: matchFunnelItems, warn: () => matchView.waits});
 
   /**
@@ -1671,6 +1671,30 @@
     drawMatch(true);
   }
 
+  const HAND_SCROLL_MS = 1000;
+  const FOCUS_SETTLE_MS = 120;
+
+  /**
+   * Stamps a scroll the operator started (wheel, touch, a pointer on the stream, ↑ or ↓): only a scroll within
+   * HAND_SCROLL_MS of one turns the page (focusScroll()). A scroll the page made itself while a held D outran the
+   * redraw turned the page to the summary after a few files, and the rest of the held D stopped there.
+   */
+  function handScrolled() {
+    matchView.handAt = performance.now();
+  }
+
+  /**
+   * @param {object} card the focused card.
+   * @param {number} page the page to turn to.
+   * Like focusGo(), but the stream redraws only once no turn followed for FOCUS_SETTLE_MS: a held D on a card of
+   * hundreds of files judged one file per full redraw of the stream and crawled; meanwhile the seen dots fill (seenSync()).
+   */
+  function focusGoSoon(card, page) {
+    matchView.focus.page = page;
+    window.clearTimeout(matchView.focusDraw);
+    matchView.focusDraw = window.setTimeout(() => drawMatch(true), FOCUS_SETTLE_MS);
+  }
+
   const focusHere = () => Boolean(matchView.focus) && matchView.focus.dom === matchView.dom && matchShown();
 
   /**
@@ -1691,8 +1715,9 @@
   /**
    * @param {object} card the focused card.
    * @param {string} verdict fine or flag, for the file of the open page.
-   * @returns {boolean} whether a file took it: fine goes on to the next page, flag stays and opens the comment field on
-   * the whole file; the summary page takes none.
+   * @returns {boolean} whether a file took it: fine counts the file seen at once (focusSeen()), since a fast D lands
+   * before the frame that would count it, then goes on to the next page; flag stays and opens the comment field on the
+   * whole file; the summary page takes none.
    */
   function judgeFile(card, verdict) {
     const focus = matchView.focus;
@@ -1706,7 +1731,8 @@
     if (verdict === "flag") {
       openDraft(card, file.path, 0, null);
     } else {
-      focusGo(card, focus.page + 1);
+      focusSeen(card);
+      focusGoSoon(card, focus.page + 1);
     }
     return true;
   }
@@ -1959,8 +1985,12 @@
       if (document.visibilityState === "visible") {
         focusSeen(card);
       }
+      if (!body.dataset.handWatched) {
+        body.dataset.handWatched = "true";
+        ["wheel", "touchmove", "pointerdown"].forEach((type) => body.addEventListener(type, handScrolled, {passive: true}));
+      }
       body.addEventListener("scroll", () => {
-        if (Math.abs(body.scrollTop - placed) < 1) {
+        if (Math.abs(body.scrollTop - placed) < 1 || performance.now() - matchView.handAt > HAND_SCROLL_MS) {
           return;
         }
         const top = body.getBoundingClientRect().top + dots.offsetHeight + FOCUS_TOP;
@@ -2071,6 +2101,7 @@
   function matchMicro(move, article) {
     const body = article.querySelector(".match-body");
     if (move === "scrollUp" || move === "scrollDown") {
+      handScrolled();
       body.scrollBy({top: (move === "scrollUp" ? -1 : 1) * Math.round(body.clientHeight * MATCH_SCROLL_SHARE), behavior: calm.matches ? "auto" : "smooth"});
       return true;
     }
@@ -2836,15 +2867,16 @@
     const unseen = unseenOf(card);
     const held = Boolean((card.blocked && !acceptsRunning(card)) || card.stale) || needsPick(card) || gate.disabled;
     const key = onSummary(card) ? "focus-accept" : "match-accept";
+    const runs = button.dataset.running === "true" ? `\nRuns: ${IdleDeck.RUNNER.hint}` : "";
     button.disabled = held || unseen.length > 0;
     if (unseen.length) {
       const words = `Accept: ${unseenWords(unseen)}; open each in the detail view (E) first`;
-      button.dataset.tip = Shortcuts.hint(key, revealed(held ? `${words}. ${hint}` : words));
+      button.dataset.tip = Shortcuts.hint(key, revealed(held ? `${words}. ${hint}` : words)) + runs;
       button.setAttribute("aria-label", `${gate.label}: ${unseen.length} unseen`);
       button.dataset.seen = "partial";
       return;
     }
-    button.dataset.tip = hint === PICK_AT_LEAST_ONE ? hint : Shortcuts.hint(key, revealed(seen && seen.seen < seen.total ? `${hint}; first opens the next unseen file (${seen.seen}/${seen.total} seen)` : hint));
+    button.dataset.tip = (hint === PICK_AT_LEAST_ONE ? hint : Shortcuts.hint(key, revealed(seen && seen.seen < seen.total ? `${hint}; first opens the next unseen file (${seen.seen}/${seen.total} seen)` : hint))) + runs;
     button.setAttribute("aria-label", seen && seen.seen < seen.total ? `${gate.label}: ${seen.seen}/${seen.total} seen` : gate.label);
     if (seen) {
       button.dataset.seen = seen.seen < seen.total ? "partial" : "all";
@@ -3084,10 +3116,9 @@
     matchView.front = front;
     const running = IdleDeck.runs(deckStates.has(front.id) ? deckStates.get(front.id).state.name : "", ["running", "queued", "needs_you"].includes(front.blocked_kind) ? liveJob(front) : null);
     const acceptAct = matchAct("match-accept", IdleDeck.acceptGlyphs(running), "Accept", "", true, () => acceptCard(front), "match-accept");
-    syncAccept(acceptAct, front);
     acceptAct.dataset.running = String(running);
+    syncAccept(acceptAct, front);
     if (running) {
-      acceptAct.dataset.tip = `${acceptAct.dataset.tip}\nRuns: ${IdleDeck.RUNNER.hint}`;
       acceptAct.style.setProperty("--swap-ms", `${IdleDeck.RUNNER.period}ms`);
     }
     const declining = front.kind === "decision" && Answers.pair(front) ? `Reject: ${shownPick(Answers.pair(front).no)}, with an optional comment on what to do instead (swipe left)` : "Reject with feedback (swipe left)";

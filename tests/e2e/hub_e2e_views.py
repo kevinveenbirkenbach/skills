@@ -1,7 +1,8 @@
 from __future__ import annotations
 
-from hub_e2e_kit import FITS, HELPERS, OVERLAP
+from hub_e2e_kit import FITS, HELPERS, OVERLAP, SCREENS
 
+LANDS = {**{screen: screen for screen in SCREENS}, "resources": "resources/overview"}
 PROBE = """(async () => {@HELPERS@
   await screenShown(8000);
   await until(() => !(text(document.querySelector("#main .space-note")) || "").startsWith("Loading") && !all("#main .empty h2").some((title) => text(title).endsWith("…")), 8000);
@@ -209,6 +210,7 @@ PICK_3D = """(async () => {@HELPERS@
   await sleep(600);
   const dialog = document.getElementById("popup");
   const line = dialog.querySelector(".leader line");
+  await until(() => line.getAttribute("display") !== "none", 4000);
   const host = () => document.querySelector("#main .graph3d");
   found.opened = {
     open: dialog.open, title: text(dialog.querySelector(".popup-box .panel-title")), label: text(chip), hit: chip.dataset.hit, picked: host().dataset.picked || null,
