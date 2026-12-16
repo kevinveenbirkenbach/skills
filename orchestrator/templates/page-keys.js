@@ -243,7 +243,7 @@
     const groups = Shortcuts.SCOPES.map(([scope, title]) => [scope, title, shown.filter((item) => item.page === scope)]).filter(([, , rows]) => rows.length)
       .map(([scope, title, rows]) => h("section", {class: "keymap-scope", "data-scope": scope}, h("h3", {class: "keys-title"}, title), h("ul", {class: "keymap-actions"}, rows.map((item) => keyRow(item, store, own.get(item.id) || [])))));
     const hint = h("p", {class: "muted keymap-hint"}, "Key bindings are the same in every browser; gamepad buttons and profiles stay in this browser. ",
-      linked ? h("button", {type: "button", class: "btn small ghost keymap-profiles", on: {click: () => settingsSheet("controls")}}, "Profiles: Settings › Controls") : null);
+      linked ? h("button", {type: "button", class: "btn small ghost keymap-profiles", "data-tip": "Open Settings › Controls to switch shortcut profiles on or off", on: {click: () => settingsSheet("controls")}}, "Profiles: Settings › Controls") : null);
     return [bar, hint, ...groups, ...(pager ? [pager] : [])];
   }
 
