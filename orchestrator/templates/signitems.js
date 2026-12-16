@@ -190,19 +190,24 @@ const SignItems = (() => {
    * @param {Object} shown the request the page lists for its entry, from which the signed items are built.
    * @param {string} commandSha256 the page's sha256 hex of shown.command (records.digest()).
    * @param {string} filesSha256 the page's sha256 hex of the canonical boundReview() of the card, "" for no files.
-   * @returns {boolean} whether the card showed exactly that request: title, command, directory, agent, an ask's tool
-   * and whether it is raw, the commit message and the documents digest; a commit card's tree, repository (matching.py repository_of()),
-   * worktree, branch and diff, the digest of the files it showed being the one the review binds; and an operator row's
-   * command digest. A release signs nothing else.
+   * @returns {boolean} whether the card showed exactly that request: for an operator row what its signature binds, the
+   * command, its digest and the directory, plus the agent of a decision row whose answer names it, whatever face the
+   * card wears (a handed row shows its approved review or decision, 383); else title, command, directory, agent, an
+   * ask's tool and whether it is raw, the commit message and the documents digest, and a commit card's tree, repository
+   * (matching.py repository_of()), worktree, branch and diff, the digest of the files it showed being the one the
+   * review binds. A release signs nothing else.
    */
   function judged(card, shown, commandSha256, filesSha256) {
+    if (shown.kind === "operator") {
+      return card.command === shown.command && card.directory === shown.directory && card.sha256 === commandSha256 && (shown.check !== "decision" || (card.agent || "") === (shown.agent || ""));
+    }
     const same = (card.title_full || card.title) === shown.title && card.command === shown.command && card.directory === shown.directory && (card.agent || "") === (shown.agent || "")
       && (card.documents_sha256 || "") === (shown.documents_sha256 || "") && (card.tool || "") === (shown.tool || "") && (card.message || "") === (shown.message || "") && Boolean(card.raw) === Boolean(shown.raw);
     if (card.kind === "commit") {
       const repo = shown.repo.endsWith("/.git") ? shown.repo.slice(0, -"/.git".length) : shown.repo;
       return same && card.hash === shown.tree && card.repo === repo && card.worktree === shown.worktree && card.branch === shown.branch && card.diff_sha256 === shown.diff_sha256 && filesSha256 === shown.diff_sha256;
     }
-    return same && (shown.kind !== "operator" || card.sha256 === commandSha256);
+    return same;
   }
 
   /**
