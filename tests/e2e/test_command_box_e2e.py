@@ -39,7 +39,7 @@ PROBE = """(async () => {@HELPERS@
   const found = {
     label: text(head.querySelector(".match-command-label")), aria: box.getAttribute("aria-label"), title: wand.title, wandText: text(wand),
     corner: corner.right <= outer.right + 1 && corner.right >= outer.right - 40 && corner.top <= outer.top + 24,
-    textButtons: all("button", card()).filter((node) => /Allow similar/.test(text(node))).length,
+    textButtons: all("button", card()).filter((node) => /Allow like this/.test(text(node))).length,
     after, between: divider.tagName === "HR" && divider.getBoundingClientRect().top >= outer.bottom - 1 && divider.nextElementSibling.getBoundingClientRect().top >= divider.getBoundingClientRect().bottom - 1,
   };
   wand.click();
@@ -79,7 +79,7 @@ class TestCommandBox(HubCase):
         for (width, _), found in zip(((1366, 900), (390, 844)), data["results"], strict=True):
             with self.subTest(width=width):
                 self.assertNotIn("error", found, found)
-                self.assertEqual((found["label"], found["aria"], found["title"], found["wandText"], found["corner"], found["textButtons"]), ("Command", "Command", "Allow similar…", "", True, 0), found)
+                self.assertEqual((found["label"], found["aria"], found["title"], found["wandText"], found["corner"], found["textButtons"]), ("Command", "Command", "Allow like this", "", True, 0), found)
                 self.assertEqual(found["after"][:2], ["match-command-box", "match-command-divider"], found)
                 self.assertTrue(found["between"], found)
                 self.assertTrue(found["lines"], found)

@@ -114,3 +114,23 @@
     draggable(article, matchView.release, () => false);
     return {card: article, actions: h("div", {class: "match-actions"}, cancel, matchAct("match-skip", "bi-arrow-up", "Skip", skipHint, !skip, skip, "match-later"), release)};
   }
+
+  /**
+   * @param {object} card a decided card.
+   * Logs the step for Backspace and withdraws that one card's verdict.
+   */
+  function withdrawVerdict(card) {
+    logStep(card.id);
+    matchView.decisions.delete(card.id);
+    refusedIds.delete(card.ref);
+  }
+
+  /**
+   * @param {object} card a decided card of the release overview.
+   * Withdraws its verdict and makes it the front card; every other verdict and the rest of the order stay.
+   */
+  function reopenCard(card) {
+    withdrawVerdict(card);
+    toFront(card.id);
+    drawMatch(true);
+  }

@@ -11,6 +11,37 @@ from hub_support import HUB
 TEMPLATES = HUB / "templates"
 MATCH = (TEMPLATES / "page-match.js", TEMPLATES / "page-released.js")
 NAMES = ("MATCH_KINDS", "menuEntry", "verdictMenu", "overviewRow", "releasePill", "releasedRow", "releaseChip")
+REOPEN_NAMES = (
+    "toFront",
+    "toBack",
+    "logStep",
+    "withdrawVerdict",
+    "backToStack",
+    "reopenCard",
+)
+REOPEN_PROBE = r"""
+const vm = require("vm");
+const sandbox = {
+  out: {},
+  matchView: {order: ["a", "b", "release", "c", "d"], shown: "", history: [], decisions: new Map([["a", {verdict: "accept"}], ["b", {verdict: "reject"}], ["c", {verdict: "accept"}]])},
+  refusedIds: new Set(["ref-b", "ref-c"]),
+  draws: 0,
+  drawMatch: () => { sandbox.draws += 1; },
+};
+vm.runInNewContext(process.argv[1], sandbox);
+vm.runInNewContext(`
+  const snap = () => ({order: [...matchView.order], decisions: [...matchView.decisions].map(([id, one]) => [id, one.verdict]), refused: [...refusedIds], steps: matchView.history.length, draws: draws});
+  out.start = snap();
+  reopenCard({id: "b", ref: "ref-b"});
+  out.reopened = snap();
+  undoLast = () => { const step = matchView.history.pop(); matchView.order = step.order; matchView.decisions.set(step.id, step.decision); };
+  undoLast();
+  out.undone = snap();
+  backToStack({id: "b", ref: "ref-b"});
+  out.stacked = snap();
+`, sandbox);
+console.log(JSON.stringify(sandbox.out));
+"""
 PROBE = r"""
 const vm = require("vm");
 const ReleaseStates = require(process.argv[2]);
@@ -84,9 +115,9 @@ console.log(JSON.stringify(sandbox.out));
 """
 
 
-def extracted(source: str) -> str:
+def extracted(source: str, names: tuple) -> str:
     parts = []
-    for name in NAMES:
+    for name in names:
         found = re.search(rf"^  const {name} = [^\n]*;$", source, re.MULTILINE) or re.search(rf"^  (?:function {name}\(|const {name} = ).*?^  }};?$", source, re.MULTILINE | re.DOTALL)
         if found is None:
             raise AssertionError(f"{name} not found in {MATCH}")
@@ -95,10 +126,56 @@ def extracted(source: str) -> str:
 
 
 def probe(source: str) -> dict:
-    done = subprocess.run(["node", "-e", PROBE, extracted(source), str(TEMPLATES / "releasestates.js")], capture_output=True, text=True, timeout=60, check=False)
+    done = subprocess.run(["node", "-e", PROBE, extracted(source, NAMES), str(TEMPLATES / "releasestates.js")], capture_output=True, text=True, timeout=60, check=False)
     if done.returncode != 0:
         raise AssertionError(done.stderr[-4000:])
     return json.loads(done.stdout)
+
+
+def reopen_probe(source: str) -> dict:
+    done = subprocess.run(
+        ["node", "-e", REOPEN_PROBE, extracted(source, REOPEN_NAMES)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    if done.returncode != 0:
+        raise AssertionError(done.stderr[-4000:])
+    return json.loads(done.stdout)
+
+
+@unittest.skipUnless(shutil.which("node"), "no node")
+class TestReleaseReopen(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.found = reopen_probe(
+            "\n".join(path.read_text(encoding="utf-8") for path in MATCH)
+        )
+
+    def test_a_reopen_withdraws_only_that_verdict(self):
+        after = self.found["reopened"]
+        self.assertEqual(after["decisions"], [["a", "accept"], ["c", "accept"]], after)
+        self.assertEqual(after["refused"], ["ref-c"], after)
+
+    def test_a_reopen_puts_the_card_first_and_leaves_the_rest_in_order(self):
+        self.assertEqual(
+            self.found["reopened"]["order"],
+            ["b", "a", "release", "c", "d"],
+            self.found["reopened"],
+        )
+
+    def test_a_reopen_redraws_once_and_logs_one_step_that_backspace_restores(self):
+        after, undone = self.found["reopened"], self.found["undone"]
+        self.assertEqual((after["draws"], after["steps"]), (1, 1), after)
+        self.assertEqual(
+            (undone["order"], sorted(undone["decisions"])),
+            (self.found["start"]["order"], sorted(self.found["start"]["decisions"])),
+            undone,
+        )
+
+    def test_back_to_the_stack_still_sends_the_card_last(self):
+        self.assertEqual(self.found["stacked"]["order"][-1], "b", self.found["stacked"])
 
 
 @unittest.skipUnless(shutil.which("node"), "no node")

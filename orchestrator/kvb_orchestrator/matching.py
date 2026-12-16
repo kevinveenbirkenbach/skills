@@ -38,11 +38,12 @@ from .register import REGISTER, adder, operator_rows, read_register
 from .scores import metric_chips, score_labels
 from .scriptpicks import choices
 from .seen import hunks_of
-from .signed import signing
+from .signed import segments, signing
 from .tree import inside
 
 OPERATOR = "operator/"
 WAITING = ("ask", "decision", "rule")
+SHELL = "Bash"
 EXPIRED = "expired"
 EXPIRED_REASONS = {
     "ask": f"{LAPSED.capitalize()}: its tool call went back to the terminal, only Reject is left",
@@ -136,6 +137,19 @@ def place_of(directory: str, scan: dict) -> tuple[str, str, str]:
     """
     found = [(repo["path"], branch["name"], tree["path"]) for repo in scan.get("repos", []) for branch in repo["branches"] for tree in branch["worktrees"] if tree["path"] and inside(directory, tree["path"])]
     return max(found, key=lambda place: len(place[2])) if found else ("", "", directory)
+
+
+def env_chips(item: dict) -> list[dict]:
+    """Args:
+        item: an inbox item waits() keeps.
+
+    Returns:
+        The {name, value} of each variable a Bash ask's plain env prefixes
+        set, [] for any other item.
+    """
+    if item["kind"] != "ask" or item.get("tool") != SHELL:
+        return []
+    return [{"name": name, "value": value} for name, value in segments.settings(item["command"])]
 
 
 class Matching:
@@ -384,7 +398,10 @@ class Matching:
             entry names the inbox kind a release signs, metrics the scores
             its question, command or reason carries, message the commit
             message an ask's digest binds for a -F file, "" for none, raw
-            whether the ask is a raw one.
+            whether the ask is a raw one, env the {name, value} of each
+            variable a Bash ask's plain env prefixes set
+            (shell_segments.settings()), which the card lists above the
+            command.
         """
         files = []
         if item["kind"] == "ask" and item["diff"]:
@@ -404,6 +421,7 @@ class Matching:
             "files": files, "folds": diff_folds(files), "verdicts": self.seen_hunks.of(f"{item['kind']}:{item['id']}", files or []), "hunks": hunks_of(files or []), "command": item["command"], "directory": item["directory"], "reason": item["detail"], "sha256": item["sha256"], "options": item["options"],
             "recommended": item["recommended"], "multi": item["multi"], "warnings": item["warnings"], "rule": item["rule"], "dry_run": item["dry_run"], "merge": preview_line(preview),
             "documents": item["documents"], "documents_sha256": item.get("documents_sha256", ""), "tool": item.get("tool", ""), "message": item.get("message", ""), "raw": bool(item.get("raw")),
+            "env": env_chips(item),
         }
 
     @isolated(lambda row: (f"operator:{row.get('task', '')}", "command", str(row.get("task", ""))))

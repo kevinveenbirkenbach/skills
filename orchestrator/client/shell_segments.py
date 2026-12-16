@@ -27,6 +27,9 @@ STATEFUL = frozenset((*hub_limits.GIT_GRANTS["setters"], *hub_limits.GIT_GRANTS[
 ASSIGNING = {"printf": "-v"}
 RESERVED = frozenset({"!", "[[", "]]", "case", "coproc", "do", "done", "elif", "else", "esac", "fi", "for", "function", "if", "in", "select", "then", "time", "until", "while"})
 ASSIGNMENT = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)(?:\[[^\]]*\])?\+?=")
+ENV = "env"
+ENV_SETTING = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)=")
+EXPANDS = "*?[~"
 CACHE = 1024
 CONTROL = "is a line break or a control character"
 UNBALANCED = "opens a quote that never closes"
@@ -295,6 +298,76 @@ def parsed(command: str) -> tuple[tuple[Segment, ...], str]:
         return tuple(segments(command)), ""
     except Unparsed as error:
         return (), blocked(command, error.index, error.size, error.reason)
+
+
+def setting_name(part: Segment, at: int, names: list[str]) -> str | None:
+    """Args:
+        part: the segment.
+        at: the index of a word of it holding an =.
+        names: the variable names the words before it set.
+
+    Returns:
+        The variable the word sets when it is an ENV_SETTING of a name not in
+        names and without EXPANDS as written; None for any other word.
+    """
+    found = ENV_SETTING.match(part.values[at])
+    if found is None or found[1] in names or any(char in part.words[at] for char in EXPANDS):
+        return None
+    return found[1]
+
+
+def env_count(part: Segment) -> int:
+    """Returns:
+        How many words open the segment as a plain env prefix: the word env
+        as written and run as the command, then one or more ENV_SETTING
+        words of distinct names with none of EXPANDS as written, which bash
+        would glob or tilde-expand, then a program word that is no option
+        and holds no =, which env would read as one more setting; 0 for any
+        other segment, an env with an option among them.
+    """
+    if part.head or part.words[0] != ENV:
+        return 0
+    names = []
+    for at, value in enumerate(part.values[1:], 1):
+        if "=" not in value:
+            return at if names and not value.startswith("-") else 0
+        name = setting_name(part, at, names)
+        if name is None:
+            return 0
+        names.append(name)
+    return 0
+
+
+def program(part: Segment) -> Segment:
+    """Returns:
+        The segment past its env_count() words: the program env runs with
+        its text as written from that program word on; the segment itself
+        when it opens with no plain env prefix.
+    """
+    count = env_count(part)
+    if not count:
+        return part
+    text = part.text
+    for word in part.words[:count]:
+        text = text[len(word):].lstrip(BLANKS)
+    values = part.values[count:]
+    return Segment(text, values, part.piped, part.end, part.words[count:], head(values))
+
+
+def environment(part: Segment) -> dict[str, str]:
+    """Returns:
+        {name: value} of what the segment's plain env prefix sets
+        (env_count()), {} for none.
+    """
+    return dict(value.split("=", 1) for value in part.values[1:env_count(part)])
+
+
+def settings(command: str) -> list[tuple[str, str]]:
+    """Returns:
+        The (name, value) pairs the plain env prefixes of the command's
+        segments set, in order; none when parsed() refuses it.
+    """
+    return [pair for part in parsed(command)[0] for pair in environment(part).items()]
 
 
 def git_words(command: str, cwd: str) -> tuple[Path, list[str]] | None:

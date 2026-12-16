@@ -37,7 +37,7 @@ WIZARD = """(async () => {@HELPERS@
   const found = {command: text(card().querySelector(".match-command")), tooltip: card().querySelector("[data-allow-similar]") ? card().querySelector("[data-allow-similar]").title : null};
   found.prevented = !card().querySelector(".match-title").dispatchEvent(new MouseEvent("contextmenu", {bubbles: true, cancelable: true, button: 2, clientX: box.left + 8, clientY: box.top + 4}));
   await until(shownMenu, 3000);
-  const item = all(".ctx-item", shownMenu() || document.createElement("div")).find((node) => text(node.querySelector(".ctx-label")) === "Allow similar commands…");
+  const item = all(".ctx-item", shownMenu() || document.createElement("div")).find((node) => text(node.querySelector(".ctx-label")) === "Allow like this…");
   found.item = Boolean(item);
   if (!item) {
     return found;
@@ -147,9 +147,9 @@ class TestRulesRegexWizard(HubCase):
                 self.assertEqual((found["spills"], found["wide"]), ([], False), found)
         self.assertNotIn("error", wizard, wizard)
         self.assertTrue(wizard["prevented"] and wizard["item"], wizard)
-        self.assertEqual(wizard["tooltip"], "Allow similar…")
+        self.assertEqual(wizard["tooltip"], "Allow like this")
         self.assertIn(wizard["command"], (GRAPHQL, VARIANT))
-        self.assertEqual({key: wizard["prefill"][key] for key in ("sheet", "tool", "scope", "words")}, {"sheet": "Allow similar commands…", "tool": "Bash", "scope": "repo:/repo", "words": wizard["command"]}, wizard)
+        self.assertEqual({key: wizard["prefill"][key] for key in ("sheet", "tool", "scope", "words")}, {"sheet": "Allow like this…", "tool": "Bash", "scope": "repo:/repo", "words": wizard["command"]}, wizard)
         self.assertTrue(wizard["prefill"]["regex"].startswith("^gh api graphql -f query='query"), wizard)
         tabs = wizard["tabs"]
         self.assertTrue(1 <= len(tabs) <= 3, tabs)

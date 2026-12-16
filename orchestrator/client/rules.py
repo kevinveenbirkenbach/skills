@@ -8,9 +8,11 @@
         word's own directory, or below <directory> with path:<directory>,
         never below / alone or a directory with a . or .. part. A word
         without --pick keeps the class default_picks() gives it, the same
-        the hub's Allow similar commands wizard starts with; a program word,
+        the hub's Allow like this wizard starts with; a program word,
         and every word of a program whose operands are code, stays literal;
-        n counts the words from 1.
+        n counts the words from 1. The regex covers each segment past its
+        plain env prefix; the variables that prefix sets go into the rule's
+        env (draft_env()), not into the regex.
 
 Returns:
     suggest: exit code 0 and the regex on stdout; 1 and the reason on stderr
@@ -40,8 +42,8 @@ ANY = {"number": "[0-9]+", "sha": "[0-9a-f]{7,40}", "word": hub_limits.WORD}
 QUOTES = {"'": "'[^']*'", '"': r'"[^"\\]*"'}
 SEGMENTS = r"(?:/[\w@%+=:,-][\w.@%+=:,-]*)+"
 NOTHING = "(?!)"
+TWO_VALUES = "the command sets it to two values, and a rule names one value glob per variable"
 PICK = re.compile(r"(?P<index>[1-9][0-9]{0,3})=(?P<pick>.+)", re.DOTALL)
-
 
 def literal(text: str) -> str:
     """Returns:
@@ -79,10 +81,30 @@ def drafted(command: str) -> list[tuple[str, frozenset[int]]]:
     """Returns:
         The texts a draft covers one alternative each, with their kept()
         positions: the segments of the command as shell_segments.parsed()
-        reads it, or the whole command when it refuses it.
+        reads it, each past its plain env prefix (shell_segments.program()),
+        whose variables the draft names apart (draft_env()), or the whole
+        command when it refuses it.
     """
     parts, refused = shell_segments.parsed(command)
-    return [(command, kept(command, None))] if refused else [(part.text, kept(part.text, part)) for part in parts]
+    return [(command, kept(command, None))] if refused else [(run.text, kept(run.text, run)) for run in map(shell_segments.program, parts)]
+
+
+def draft_env(command: str) -> tuple[dict[str, str], list[dict]]:
+    """Returns:
+        ({name: value} of each variable the command's plain env prefixes set
+        (shell_segments.settings()) set to one value throughout that
+        signing.env_value_problem() accepts, which holds no glob character
+        (shell_segments.env_count()) and so is the rule's exact glob;
+        [{"name", "reason"}] of every other variable it sets, which the
+        draft leaves out, so its rule does not allow the command).
+    """
+    values: dict[str, set[str]] = {}
+    for name, value in shell_segments.settings(command):
+        values.setdefault(name, set()).add(value)
+    reasons = {name: TWO_VALUES if len(found) > 1 else signing.env_value_problem(name, next(iter(found))) for name, found in values.items()}
+    env = {name: next(iter(values[name])) for name, reason in reasons.items() if not reason}
+    refused = [{"name": name, "reason": reason} for name, reason in reasons.items() if reason]
+    return env, refused
 
 
 def segment_words(command: str) -> list[tuple[list[str], frozenset[int]]]:

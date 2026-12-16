@@ -8,7 +8,8 @@ import unittest
 from hub_support import HUB
 
 MATCH = HUB / "templates" / "page-match.js"
-NAMES = ("lapsedCard", "acceptsRunning","DROP_KINDS", "droppable", "toBack", "logStep", "backToStack", "unreleasable", "risky", "releasePlan")
+RELEASED = HUB / "templates" / "page-released.js"
+NAMES = ("lapsedCard", "acceptsRunning","DROP_KINDS", "droppable", "toBack", "logStep", "withdrawVerdict", "backToStack", "unreleasable", "risky", "releasePlan")
 PROBE = r"""
 const vm = require("vm");
 const sandbox = {
@@ -51,12 +52,12 @@ console.log(JSON.stringify(sandbox.out));
 
 
 def extracted() -> str:
-    source = MATCH.read_text(encoding="utf-8")
+    source = "\n".join(path.read_text(encoding="utf-8") for path in (MATCH, RELEASED))
     parts = []
     for name in NAMES:
         found = re.search(rf"^  const {name} = [^\n]*;$", source, re.MULTILINE) or re.search(rf"^  (?:function {name}\(|const {name} = ).*?^  }};?$", source, re.MULTILINE | re.DOTALL)
         if found is None:
-            raise AssertionError(f"{name} not found in {MATCH}")
+            raise AssertionError(f"{name} not found in {MATCH} or {RELEASED}")
         parts.append(found.group(0).replace(f"const {name} = ", f"var {name} = "))
     return "\n".join(parts)
 

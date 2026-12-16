@@ -102,7 +102,7 @@
     const renewal = rule.renewal;
     const hint = `Allows none of the last ${rule.of} asks`;
     const resign = async () => {
-      if (await createRule({kind: "ask", tool: rule.tool, pattern: rule.pattern, scope: renewal.scope, expires: renewal.expires, agents: rule.agents, syntax: rule.syntax || "glob"}, rule.enabled)) {
+      if (await createRule({kind: "ask", tool: rule.tool, pattern: rule.pattern, scope: renewal.scope, expires: renewal.expires, agents: rule.agents, env: rule.env || {}, syntax: rule.syntax || "glob"}, rule.enabled)) {
         await changeRule(rule, "delete");
       }
     };
@@ -114,8 +114,8 @@
 
   /**
    * @param {Object} rule a stored rule of state.rules.
-   * @returns {HTMLLIElement} the row: switch, tool for an ask rule, pattern, directory, applies-to, expiry chip, match
-   * count, deadRule() and delete.
+   * @returns {HTMLLIElement} the row: switch, tool for an ask rule, the variables it allows, pattern, directory,
+   * applies-to, expiry chip, match count, deadRule() and delete.
    */
   function hubRuleRow(rule) {
     const remove = () => {
@@ -125,6 +125,7 @@
     };
     return h("li", {class: "hub-rule", "data-rule": rule.id, "data-kind": rule.kind, "data-on": String(rule.enabled)},
       ruleSwitch(rule), rule.kind === "ask" ? h("code", {class: "hub-rule-tool", title: "Tool"}, revealed(rule.tool)) : null,
+      Object.entries(rule.env || {}).map(([name, value]) => h("code", {class: "hub-rule-env", "aria-label": "Variable"}, revealed(`${name}=${JSON.stringify(value)}`))),
       commandChip(rule.pattern, "hub-rule-pattern"), rule.syntax === "regex" ? pill("regex", "neutral") : null, h("code", {class: "hub-rule-scope", title: "Directory"}, revealed(rule.scope)),
       targetPill(rule.agents), rule.signed ? null : pill("unsigned: has no effect", "warn"), clashPill(rule), expiryChip(rule),
       h("span", {class: "hub-rule-count", "data-matched": rule.matched, title: "Counted with the matcher that applies the rule, on or off, expired or not"}, matchWords(rule, rule.kind)), deadRule(rule),
