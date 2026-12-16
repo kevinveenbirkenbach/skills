@@ -6,8 +6,8 @@
     branch: the remote branch, without refs/heads/.
     expected: the full id of the commit the remote branch names now, the
         lease; for a new branch, a commit the remote advertises as the head
-        of one of its refs/heads/ branches or as its HEAD, which the pushed
-        line starts from.
+        of one of its refs/heads/ branches or as its HEAD, or an ancestor of
+        the commit its HEAD names, which the pushed line starts from.
     new: True when the remote branch does not exist yet; the lease then
         expects it absent.
     protocols: the transports the push may use, PROTOCOLS outside tests.
@@ -27,8 +27,9 @@ Returns:
         --force-with-lease on expected. Only when the remote, read with git
         ls-remote from that bare repository, advertises expected as the
         branch's head (with new: the branch is absent and expected is the
-        head of another advertised branch or HEAD, so the remote holds its whole
-        history), expected is an ancestor of sha, every commit of
+        head of another advertised branch or HEAD, or an ancestor of the
+        HEAD commit fetched into that bare repository, so the remote holds
+        its whole history), expected is an ancestor of sha, every commit of
         expected..sha has exactly one parent, the one before it, approval.py
         recorded it with that tree and parent, for this branch and the
         worktree's repository (committing.recorded_commits(),
@@ -126,21 +127,48 @@ def advertised(bare: Path, url: str, protocols: tuple[str, ...]) -> dict[str, st
     return {ref: oid for oid, _, ref in (line.partition("\t") for line in listed.splitlines())}
 
 
-def leased(found: dict[str, str], branch: str, expected: str, new: bool) -> None:
+def default_holds(bare: Path, url: str, protocols: tuple[str, ...], head: str, expected: str) -> bool:
+    """Args:
+        head: the commit the remote's HEAD names in advertised(), "" for none.
+
+    Returns:
+        Whether expected is an ancestor of head, after head is fetched from
+        url into the neutral bare repository; Refused when the fetched HEAD
+        is no longer head.
+    """
+    if not head:
+        return False
+    run(bare, [*pushed_config(protocols), "fetch", "--no-tags", "-q", url, "HEAD"], None)
+    if run(bare, ["rev-parse", "--verify", "FETCH_HEAD^{commit}"], None) != head:
+        raise Refused("the remote's HEAD moved while it was read; run the row again")
+    try:
+        run(bare, ["merge-base", "--is-ancestor", expected, head], None)
+    except Refused:
+        return False
+    return True
+
+
+def branch_heads(found: dict[str, str]) -> set[str]:
+    return {oid for name, oid in found.items() if name == "HEAD" or name.startswith("refs/heads/")}
+
+
+def leased(found: dict[str, str], branch: str, expected: str, new: bool, held: Callable[[str], bool]) -> None:
     """Args:
         found: advertised() of the remote.
+        held: default_holds() bound to the push, called with the remote's HEAD.
 
     Raises:
         Refused unless the remote's branch names expected, or with new the
         branch is absent and expected is what another refs/heads/ branch
-        or the remote's HEAD names; a pull request, merge request or tag
-        ref is no branch the remote's own history holds.
+        or the remote's HEAD names, or an ancestor of the remote's HEAD; a
+        pull request, merge request or tag ref is no branch the remote's
+        own history holds.
     """
     ref = f"refs/heads/{branch}"
     if new and ref in found:
         raise Refused(f"the remote already has {ref} at {found[ref]}; push without --new and name that head as --expected")
-    if new and expected not in {oid for name, oid in found.items() if name == "HEAD" or name.startswith("refs/heads/")}:
-        raise Refused(f"--expected {expected} is no head the remote advertises for a branch; a new branch starts from a commit a remote branch holds")
+    if new and expected not in branch_heads(found) and not held(found.get("HEAD", "")):
+        raise Refused(f"--expected {expected} is no head the remote advertises for a branch and no ancestor of its HEAD; a new branch starts from a commit the remote's history holds")
     if not new and found.get(ref) != expected:
         raise Refused(f"the remote's {ref} names {found.get(ref) or 'nothing'}, not --expected {expected}")
 
@@ -196,7 +224,7 @@ def push(worktree: Path, sha: str, tree: str, url: str, branch: str, expected: s
         run(bare, ["check-ref-format", f"refs/heads/{branch}"], None)
         if run(bare, ["rev-parse", "--verify", f"{sha}^{{tree}}"], None) != tree:
             raise Refused(f"commit {sha} does not record the gated tree {tree}")
-        leased(advertised(bare, url, protocols), branch, expected, new)
+        leased(advertised(bare, url, protocols), branch, expected, new, lambda head: default_holds(bare, url, protocols, head, expected))
         line = reviewed_line(bare, expected, sha, (branch, repo), config, ledger)
         lease = f"--force-with-lease=refs/heads/{branch}:{'' if new else expected}"
         run(bare, [*pushed_config(protocols), "push", "--no-verify", lease, url, f"{sha}:refs/heads/{branch}"], None)

@@ -435,6 +435,7 @@ class TestReviewedPush(unittest.TestCase):
         self.assertEqual(git(self.target, "for-each-ref", "--format=%(refname) %(objectname)").split(), ["refs/heads/main", self.base])
 
     def test_a_new_branch_starts_only_from_a_head_the_remote_advertises_so_no_unreviewed_parent_rides_along(self):
+        git(self.target, "symbolic-ref", "HEAD", "refs/heads/main")
         unreviewed = git(self.repo, "commit-tree", self.tree, "-p", self.base, "-m", "unreviewed, never on the remote").strip()
         on_unreviewed = self.reviewed(self.tree, unreviewed, self.config, "feature")
         with self.assertRaisesRegex(signing.Refused, "no head the remote advertises"):
@@ -445,7 +446,15 @@ class TestReviewedPush(unittest.TestCase):
         self.push(started, "feature", self.base, True)
         self.assertEqual(git(self.target, "rev-parse", "refs/heads/feature").strip(), started)
 
+    def test_a_new_branch_starts_from_an_older_commit_of_the_remote_default_branch_after_it_moved_on(self):
+        git(self.target, "symbolic-ref", "HEAD", "refs/heads/main")
+        self.push(self.sha, "main", self.base, False)
+        started = self.reviewed(self.tree, self.base, self.config, "feature")
+        self.push(started, "feature", self.base, True)
+        self.assertEqual(git(self.target, "rev-parse", "refs/heads/feature").strip(), started)
+
     def test_a_new_branch_never_starts_from_a_pull_request_merge_request_or_tag_ref(self):
+        git(self.target, "symbolic-ref", "HEAD", "refs/heads/main")
         unreviewed = git(self.repo, "commit-tree", self.tree, "-p", self.base, "-m", "fork pull request, never reviewed").strip()
         git(self.repo, "update-ref", "refs/heads/fork", unreviewed)
         git(self.target, "fetch", "-q", str(self.repo), *(f"refs/heads/fork:{ref}" for ref in ("refs/pull/7/head", "refs/merge-requests/7/head", "refs/tags/v9")))
