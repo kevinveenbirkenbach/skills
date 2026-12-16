@@ -122,11 +122,11 @@ a.match-where { text-decoration: none; cursor: pointer; }
 .match-audit { cursor: pointer; }
 .match-backlog { margin: 8px 0 0; color: var(--warn); }
 .match-unreachable, .match-diff-failed { color: var(--bad); font-weight: 600; }
-.match-bindings { display: grid; gap: var(--sp-2); width: min(100%, 960px); margin: 0 auto var(--sp-2); padding: var(--sp-2) var(--sp-3); border: 2px solid var(--warn); border-radius: 12px; }
-.match-bindings[hidden] { display: none; }
-.match-home > .graph.match:has(> .match-bindings:not([hidden])) { grid-template-rows: auto minmax(0, 1fr); }
-.match-bindings h3, .match-bindings p { margin: 0; }
-.match-bindings .match-sign-all { justify-self: start; }
+.match-bind { display: grid; gap: var(--sp-2); justify-items: center; text-align: center; }
+.match-bind p { margin: 0; }
+.match-bind-key { max-width: 100%; padding: var(--sp-2) var(--sp-3); border: 2px solid var(--warn); border-radius: 12px; font-family: var(--mono); font-size: clamp(1.1rem, 4.2vw, 1.75rem); font-weight: 700; letter-spacing: 0.04em; line-height: 1.5; overflow-wrap: anywhere; }
+.match-bind-others { display: grid; gap: 4px; max-width: 100%; margin: 0; padding: 0; list-style: none; }
+.match-bind-others code { font-family: var(--mono); font-weight: 700; overflow-wrap: anywhere; }
 .match-loading { display: grid; place-items: center; min-height: 160px; }
 .match-pr-link { max-width: 100%; min-width: 0; text-decoration: none; }
 .match-pr-link::before { content: none; }

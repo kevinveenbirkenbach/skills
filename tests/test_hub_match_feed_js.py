@@ -11,8 +11,10 @@ TEMPLATES = HUB / "templates"
 NAMES = (
     "MATCH_TIMEOUT", "DROP_KEEP_MS", "HANDED_HOLD_MS", "fetchMatch", "noteArrivals", "listedKey", "textless", "withText", "deckCard", "listedCards", "cardKey", "storeKey",
     "droppedKeys", "backlogWhy", "handedBack", "awaitingAgent", "matchCycle", "reachWords", "paintReach", "drawMatch",
-    "bareFiles", "matchDiff", "BUILD_FAILED", "brokenCard",
+    "bareFiles", "matchDiff", "BUILD_FAILED", "brokenCard", "bindCards",
 )
+BIND_LEADS = "const cards = [...bindCards(matchFeed.served.bindings), ...(await listedCards(matchFeed.served.cards, epoch))];"
+NO_BINDS = "const cards = await listedCards(matchFeed.served.cards, epoch);"
 ALL_SETTLED = """    const settled = await Promise.allSettled(served.map((card) => deckCard(card, dropped, handed, now)));
     const cards = settled.map((one, index) => (one.status === "fulfilled" ? one.value : brokenCard(served[index], one.reason)));"""
 ALL_OR_NOTHING = "    const cards = await Promise.all(served.map((card) => deckCard(card, dropped, handed, now)));"
@@ -24,7 +26,7 @@ const sandbox = {
   AbortController, TypeError, console, STORE: {dropped: "dropped", handed: "handed"}, storage: {}, swaps: [], sent: [], answers: [], refreshes: 0, now: 1e12,
   matchView: {cards: null, loading: false, epoch: 0, fetched: 0, backlog: [], timer: null, turn: 0, dom: {stack: {isConnected: true}, reach: {hidden: true, textContent: ""}}},
   matchFeed: {served: null, etag: "", unreachable: 0, diffs: new Map(), loads: new Set(), failed: new Map(), ids: null}, settings: {match: {refresh: 5}},
-  document: {hidden: false, querySelectorAll: () => []}, clock: {format: (date) => `${date.getTime()}`}, matchShown: () => false, matchRefresh: () => 5, paintBindings: () => null,
+  document: {hidden: false, querySelectorAll: () => []}, clock: {format: (date) => `${date.getTime()}`}, matchShown: () => false, matchRefresh: () => 5,
   prJoined: (card) => card, placeOf: () => "", signedSeen: async () => ({hunks: {}, whole: new Set()}), h: (tag, attrs, ...children) => ({tag, children}),
   emptyState: (title, text) => ({tag: "empty", children: [title, text]}), fadeSwap: (box, nodes) => sandbox.swaps.push(nodes),
 };
@@ -131,6 +133,15 @@ vm.runInNewContext(require("fs").readFileSync(0, "utf8"), sandbox);
   sandbox.answers.push([200, {cards: [card("review:ok"), card("review:boom", {files: [{path: "boom.py", patch: "@@"}]})], bindings: []}, '"t3"']);
   await sandbox.fetchMatch();
   out.broken = {cards: Object.fromEntries((sandbox.matchView.cards || []).map((one) => [one.id, [one.hash, one.blocked_kind || ""]])), unreachable: sandbox.matchFeed.unreachable};
+
+  const waiting = [{agent: "Main 2.0", fingerprint: "aaaa 1111"}, {agent: "Stage 2.0", fingerprint: "bbbb 2222"}];
+  sandbox.answers.push([200, {cards: [card("review:after")], bindings: waiting}, '"t4"']);
+  await sandbox.fetchMatch();
+  const binds = () => sandbox.matchView.cards.filter((one) => one.kind === "bind");
+  out.binds = {order: sandbox.matchView.cards.map((one) => one.kind), shown: binds().map((one) => [one.agent, one.fingerprint, one.waiting]), keys: binds().map(sandbox.storeKey)};
+  sandbox.answers.push([200, {cards: [card("review:after")], bindings: [waiting[1], {agent: "Main 2.0", fingerprint: "cccc 3333"}]}, '"t5"']);
+  await sandbox.fetchMatch();
+  out.binds.again = binds().map(sandbox.storeKey);
   console.log(JSON.stringify(out));
 })().catch((error) => {
   console.error(error.stack);
@@ -160,7 +171,7 @@ def probed(old: str = "", new: str = "") -> dict:
     Returns:
         What PROBE found over fetchMatch() and its helpers.
     """
-    match = "\n".join((TEMPLATES / name).read_text(encoding="utf-8") for name in ("page-match.js", "page-match-feed.js"))
+    match = "\n".join((TEMPLATES / name).read_text(encoding="utf-8") for name in ("page-match.js", "page-match-feed.js", "matchbind.js"))
     if old:
         if old not in match:
             raise AssertionError(f"page-match.js lost {old!r}")
@@ -239,6 +250,21 @@ class TestMatchFeed(unittest.TestCase):
         found = probed(ALL_SETTLED, ALL_OR_NOTHING)
         self.assertNotEqual(found["broken"]["unreachable"], 0)
         self.assertNotIn("review:ok", found["broken"]["cards"])
+
+    def test_each_waiting_session_is_its_own_bind_card_ahead_of_the_listed_cards_and_counts_every_waiting_one(self):
+        found = self.data["binds"]
+        self.assertEqual(found["order"], ["bind", "bind", "commit"])
+        self.assertEqual(found["shown"], [["Main 2.0", "aaaa 1111", 2], ["Stage 2.0", "bbbb 2222", 2]])
+
+    def test_a_session_that_asks_again_with_a_new_key_is_a_new_card_no_store_of_the_old_one_holds(self):
+        found = self.data["binds"]
+        self.assertEqual(found["again"][0], found["keys"][1])
+        self.assertNotIn(found["again"][1], found["keys"])
+        self.assertIn("cccc 3333", found["again"][1])
+
+    def test_negative_control_without_the_bind_cards_no_waiting_session_reaches_the_deck(self):
+        found = probed(BIND_LEADS, NO_BINDS)
+        self.assertEqual(found["binds"]["order"], ["commit"])
 
     def test_negative_control_a_refused_diff_without_the_failed_mark_leaves_the_card_loading(self):
         found = probed("matchFeed.failed.set(card.id, ", "(() => null)(")

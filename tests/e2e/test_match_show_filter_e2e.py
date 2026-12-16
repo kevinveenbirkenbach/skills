@@ -132,7 +132,7 @@ class TestMatchShowFilter(deck.ReleaseDeck):
         self.assertNotIn("error", second, second)
         self.assertEqual((first["head"], first["asks"], first["prevented"]), (["none", ""], 1, True), first)
         menu = first["menu"]
-        self.assertEqual([row[0] for row in menu], ["Commit", "Command", "Ask", "Decision", "Rule", "Expired", "Stale", "Failed", "Waiting", "Greyed", "CLI only", "Agents", "GitHub PRs", "GitHub issues", "Show all"], first)
+        self.assertEqual([row[0] for row in menu], ["Commit", "Command", "Ask", "Decision", "Rule", "Bind", "Expired", "Stale", "Failed", "Waiting", "Greyed", "CLI only", "Agents", "GitHub PRs", "GitHub issues", "Show all"], first)
         kinds = menu[:-1]
         self.assertEqual([row[2] for row in menu], ["menuitemcheckbox"] * len(kinds) + ["menuitem"], first)
         self.assertEqual([row[3] for row in kinds], ["true"] * len(kinds), first)

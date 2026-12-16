@@ -1,7 +1,7 @@
   const MATCH_PEEKS = 2;
   const LONG_PRESS = 550;
   const PRESS_SLOP = 10;
-  const MATCH_KINDS = {commit: ["Commit", "info", "bi-git"], command: ["Command", "warn", "bi-terminal"], ask: ["Ask", "warn", "bi-shield-lock"], decision: ["Decision", "info", "bi-signpost-split"], rule: ["Rule", "neutral", "bi-shield-check"]};
+  const MATCH_KINDS = {commit: ["Commit", "info", "bi-git"], command: ["Command", "warn", "bi-terminal"], ask: ["Ask", "warn", "bi-shield-lock"], decision: ["Decision", "info", "bi-signpost-split"], rule: ["Rule", "neutral", "bi-shield-check"], bind: ["Bind", "warn", "bi-fingerprint"]};
   const MATCH_VERDICTS = {accept: ["Accept", "ok", "bi-check-lg"], reject: ["Reject", "bad", "bi-x-lg"], drop: ["Drop (expired)", "neutral", "bi-trash"]};
   const SWIPE_SHARE = 0.25;
   const SWIPE_UP = 80;
@@ -1121,7 +1121,7 @@
       card.repo ? placeChip("repo", "bi-folder2", "Repository", card.repo, card.repo.split("/").filter(Boolean).pop() || card.repo) : null,
       card.worktree ? placeChip("worktree", "bi-diagram-2", "Worktree", card.worktree, worktreeWords(card.worktree, card.repo)) : null,
       card.kind === "commit" ? placeChip("rules", "bi-shield-lock", "MEDUSA rules", card.rules_sha256 || "none", card.rules_sha256 ? `rules ${card.rules_sha256.slice(0, 12)}` : "no rules") : null,
-      h("button", {type: "button", class: "chip match-audit", ...named("Audit", `Audit: the audit database rows of ${card.id}`), on: {click: (event) => {
+      card.kind === "bind" ? null : h("button", {type: "button", class: "chip match-audit", ...named("Audit", `Audit: the audit database rows of ${card.id}`), on: {click: (event) => {
         event.stopPropagation();
         audit.q = card.id;
         go(AUDIT_VIEW[0], null);
@@ -1189,7 +1189,7 @@
     const scored = card.kind === "commit" && metrics.length ? ScoreRing.fromChips(metrics) : null;
     const counted = card.kind === "commit" && card.view === "resolution" && card.upstream ? card.upstream : "";
     return h("header", {class: "match-head"}, widenToggle(),
-      h("div", {class: "match-who"}, matchAgent(card.agent || "-"), h("span", {class: "match-age"}, ageWords(card.born)),
+      h("div", {class: "match-who"}, matchAgent(card.agent || "-"), card.kind === "bind" ? null : h("span", {class: "match-age"}, ageWords(card.born)),
         scored ? scoreRing(scored.overall, scored.subs, card.title) : null),
       metrics.length ? h("ul", {class: "match-metrics", "aria-label": "Scores"}, metrics.map((metric) => h("li", {class: "match-metric", "data-metric": metric.id, title: revealed(`${metric.label}: ${metric.value}`)},
         h("span", {"aria-hidden": "true"}, metric.emoji), h("span", {class: "match-metric-label"}, metric.label), h("strong", {}, revealed(metric.value))))) : null,
@@ -1244,7 +1244,7 @@
         card.warnings.length ? h("p", {class: "match-warnings"}, card.warnings.map((warning) => pill(warning, "bad"))) : null, card.merge ? matchPreviewLine(card.merge) : null);
     }
     if (card.kind !== "command") {
-      return null;
+      return card.kind === "bind" ? bindPayload(card) : null;
     }
     return h("section", {class: "match-payload"},
       h("p", {class: "match-directory"}, revealed(card.directory)),
@@ -1328,7 +1328,7 @@
     const none = card.kind === "commit" ? (card.diff_error ? `No diff shipped with this stage. ${card.diff_error}` : "No diff shipped with this stage.") : previewed || (card.kind === "ask" ? "Its tool call changes no file." : "Its command names no file.");
     const own = files.filter((file) => !file.pr);
     const diffs = prDiffSections(card);
-    const list = own.length ? h("ol", {class: "match-files", "aria-label": `Files: ${own.length}`}, own.map((file, index) => fileBlock(card, file, index))) : card.kind === "decision" || card.kind === "rule" || diffs.length ? null : matchDiffState(card, none);
+    const list = own.length ? h("ol", {class: "match-files", "aria-label": `Files: ${own.length}`}, own.map((file, index) => fileBlock(card, file, index))) : ["decision", "rule", "bind"].includes(card.kind) || diffs.length ? null : matchDiffState(card, none);
     const commanded = card.kind === "ask" || card.kind === "command";
     const command = commanded ? commandBox(card) : null;
     const code = command || files.length || diffs.length ? codeBox(card.id, "open", [command, list, ...diffs], commanded ? card.command : "", [], null) : list;
@@ -1493,7 +1493,7 @@
   }
 
   async function acceptCard(card) {
-    if (refusedHere(card, "Accept")) {
+    if ((card.kind === "bind" && boundHere(card, "accept")) || refusedHere(card, "Accept")) {
       return;
     }
     const gate = acceptGate(card);
@@ -1541,7 +1541,7 @@
    * comments, on the summary page of focus mode also a "path: flagged" line per flagged file without one.
    */
   function rejectCard(card, written = feedbackOf(card)) {
-    if (refusedHere(card, "Reject")) {
+    if ((card.kind === "bind" && boundHere(card, "reject")) || refusedHere(card, "Reject")) {
       return;
     }
     if (droppable(card)) {
@@ -2993,7 +2993,7 @@
       return "Accept: opens its row, where the passkey signs exactly this rule";
     }
     if (card.kind !== "decision") {
-      return "Accept (swipe right)";
+      return card.kind === "bind" ? bindAcceptHint(card) : "Accept (swipe right)";
     }
     if (needsPick(card)) {
       return otherBlock(card) || (card.multi ? PICK_AT_LEAST_ONE : "Accept: pick one of its options");
@@ -3111,9 +3111,7 @@
     const eye = hiddenEye("match", {reveal: revealHidden, only: showHiddenOnly});
     const hidden = eye.root;
     const reach = h("span", {class: "match-unreachable", role: "status", hidden: true});
-    const binds = h("section", {class: "match-bindings", "aria-label": "Agent sessions that wait for your passkey", hidden: true});
-    matchView.dom = {stack, count, answer, decisions, tally, peeks, hidden, eye, reach, binds};
-    paintBindings();
+    matchView.dom = {stack, count, answer, decisions, tally, peeks, hidden, eye, reach};
     matchView.sig = "";
     if (matchView.drag) {
       matchView.drag.end();
@@ -3124,7 +3122,7 @@
     const actions = taskMenu("task-actions", "Actions", "Actions: the decisions so far and the row of next cards", "bi-lightning", [taskSection("Match", h("div", {class: "task-menu-tools"}, decisions, peeks))], true);
     const bar = boxHead("Tasks", "task-toolbar task-bar match-bar", matchButton(), actions, count, answer, reach, PageBar.hidden("match", hidden), filterButton(MATCH_PAGE, false, () => null));
     fetchMatch();
-    return h("div", {class: "graph tasks match", "data-panel": "tasks/match", "aria-label": "Match"}, PageBar.tools("match", bar), binds, stack);
+    return h("div", {class: "graph tasks match", "data-panel": "tasks/match", "aria-label": "Match"}, PageBar.tools("match", bar), stack);
   }
 
   /**
@@ -3197,7 +3195,8 @@
     const deckStates = new Map(released.filter((row) => row.stamp).map((row) => [row.card.id, row]));
     const needing = new Set(cards.filter((card) => card.blocked_kind === "needs_you").map((card) => card.id));
     matchView.needSkipped = new Set([...matchView.needSkipped].filter((id) => needing.has(id)));
-    matchView.order = NeedsYou.front(deckOrder(matchView.order, cards, ReleaseStates.cardShows(matchView.decisions.size, released.map((row) => row.state.name), matchView.lingers, Date.now())), needing, matchView.needSkipped);
+    const binds = new Set(cards.filter((card) => card.kind === "bind").map((card) => card.id));
+    matchView.order = NeedsYou.front(NeedsYou.front(deckOrder(matchView.order, cards, ReleaseStates.cardShows(matchView.decisions.size, released.map((row) => row.state.name), matchView.lingers, Date.now())), needing, matchView.needSkipped), binds, new Set());
     const cleared = matchView.openBefore > 0 && !waiting.length && matchView.decisions.size > 0;
     if (cleared) {
       toFront(RELEASE);
@@ -3293,7 +3292,7 @@
       acceptAct.dataset.tip = `${acceptAct.dataset.tip}\nRuns: ${IdleDeck.RUNNER.hint}`;
       acceptAct.style.setProperty("--swap-ms", `${IdleDeck.RUNNER.period}ms`);
     }
-    const declining = front.kind === "decision" && Answers.pair(front) ? `Reject: ${shownPick(Answers.pair(front).no)}, with an optional comment on what to do instead (swipe left)` : "Reject with feedback (swipe left)";
+    const declining = front.kind === "decision" && Answers.pair(front) ? `Reject: ${shownPick(Answers.pair(front).no)}, with an optional comment on what to do instead (swipe left)` : front.kind === "bind" ? BIND_REJECT_HINT : "Reject with feedback (swipe left)";
     const lapsed = lapsedCard(front);
     const lapseHint = front.blocked_kind === "claude" ? "Reject: its dialog is open in Claude, answer it there; a reject here sends your feedback to its agent by radio (swipe left)" : "Reject: it expired before you decided; it leaves the deck at once, without feedback or a message, and the release dismisses it for every browser (swipe left; S undoes)";
     const failed = front.blocked_kind === "failed";
