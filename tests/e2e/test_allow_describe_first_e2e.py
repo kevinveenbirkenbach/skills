@@ -3,30 +3,17 @@ from __future__ import annotations
 import json
 import os
 import shutil
-import sys
-import tempfile
-import threading
-import time
 import unittest
-from pathlib import Path
-
-HERE = Path(__file__).resolve().parent
-sys.path[:0] = [str(HERE.parent), str(HERE)]
 
 import hub_e2e_kit as base
 from hub_case import HubCase
-from hub_support import ASK
+from hub_support import ASK, CARD_READY, AssistantRunner, shots_dir
 
-OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-237-shots")))
+OUT = shots_dir("hub-237-shots")
 COMMAND = "gh api -X GET search/code -f q=foo+repo:x/y"
 OTHERS = ("gh api -X GET repos/x/y/pulls", "gh api -X POST repos/x/y/issues -f title=t", "gh api --method PATCH repos/x/y -f name=z")
-REPLY = {"result": '{"picks": "readonly:gh-api-get", "reason": "Allows every read-only GitHub API call."}', "usage": {"input_tokens": 280, "output_tokens": 30}}
+RESULT = '{"picks": "readonly:gh-api-get", "reason": "Allows every read-only GitHub API call."}'
 PROBE = """(async () => {@HELPERS@
-  await screenShown(8000);
-  const card = () => document.querySelector('#main .match-stack .match-card.front[data-kind="ask"]');
-  if (!(await until(() => card() && card().querySelector("[data-allow-similar]"), 8000))) {
-    return {error: text(document.getElementById("main")).slice(0, 300)};
-  }
   const commandOf = () => (card() ? text(card().querySelector(".match-command")) : null);
   for (let tries = 0; tries < 8 && !(commandOf() || "").includes("@COMMAND@"); tries += 1) {
     const id = card().dataset.card;
@@ -73,33 +60,17 @@ PROBE = """(async () => {@HELPERS@
 
 
 @unittest.skipUnless(shutil.which(os.environ.get("CHROMIUM", "chromium")), "no Chromium")
-class TestAllowDescribeFirst(HubCase):
+class TestAllowDescribeFirst(AssistantRunner, HubCase):
+    result = RESULT
     drive = base.OrchestratorE2ECase.drive
     authenticator = base.OrchestratorE2ECase.authenticator
 
-    def runner(self, method: str, path: str, payload: object | None = None) -> dict:
-        _, _, body = self.call(method, path, None if payload is None else json.dumps(payload).encode(), {**self.local(), "Content-Type": "application/json"})
-        return json.loads(body) if body else {}
-
-    def fake_runner(self, stop: threading.Event) -> None:
-        while not stop.is_set():
-            for job in self.runner("GET", "/api/runner/jobs").get("jobs", []):
-                if job.get("kind") == "assistant":
-                    self.runner("POST", f"/api/runner/{job['id']}/claim", {})
-                    self.runner("POST", f"/api/runner/{job['id']}/report", {"output": json.dumps(REPLY), "code": 0, "refused": False})
-            time.sleep(0.3)
-
     def test_chromium_puts_read_only_first_shows_the_examples_and_use_this_fills_the_rule_without_signing(self):
-        OUT.mkdir(parents=True, exist_ok=True)
         self.claim("s1", "Skills")
         for command in (*OTHERS, COMMAND):
             self.create_ask({**ASK, "command": command, "timeout": 3600})
-        self.runner("POST", "/api/runner/harnesses", {"installed": ["claude-code"]})
-        stop = threading.Event()
-        worker = threading.Thread(target=self.fake_runner, args=(stop,), daemon=True)
-        worker.start()
-        self.addCleanup(stop.set)
-        probe = PROBE.replace("@HELPERS@", base.HELPERS).replace("@COMMAND@", COMMAND)
+        self.start_assistant()
+        probe = PROBE.replace("@HELPERS@", base.HELPERS + CARD_READY).replace("@COMMAND@", COMMAND)
         widths = ((1366, 900), (390, 844))
         steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?describe{width}#tasks/match", "wait": 1500, "probe": probe, "shot": str(OUT / f"chromium-{width}-allow-describe.png")} for width, height in widths]
         data = self.drive(steps, self.authenticator())
