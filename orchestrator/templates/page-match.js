@@ -10,6 +10,7 @@
   const CONFETTI = 28;
   const CONFETTI_GONE = 9000;
   const DROPS_KEPT = 200;
+  const DROP_KEEP_MS = 7 * 24 * 60 * 60 * 1000;
   const PATTERNS = ["dots", "stripes", "waves", "grid", "rings"];
   const RELEASE = "release";
   const UNOPENED_WHY = "open its files first";
@@ -160,9 +161,14 @@
 
   /**
    * @param {object} card a Match card.
-   * Hides it in this browser when shown, shows it again when hidden; the newest HIDDEN_KEPT keys are kept.
+   * Hides it in this browser when shown, shows it again when hidden, a parked one for good (unpark()); the newest
+   * HIDDEN_KEPT keys are kept.
    */
   function toggleVeil(card) {
+    if (card.parked) {
+      unpark(card);
+      return;
+    }
     const key = cardKey(card);
     const veiled = veiledKeys();
     const kept = [...veiled].filter((one) => one !== key);
@@ -296,49 +302,6 @@
   const matchView = {cards: null, backlog: [], order: [], marks: new Map(), markSeq: 0, drafts: new Map(), typing: null, focus: null, judged: new Map(), opened: new Map(), decisions: new Map(), toggles: new Map(), others: new Map(), history: [], release: null, releasing: false, released: new Map(), releaseTick: null, lingers: 0, front: null, shown: "", drag: null, dom: null, sig: "", fetched: 0, loading: false, press: null, flying: false, openBefore: 0, epoch: 0, timer: null, shuffle: null, paused: null, slot: "later", flipped: "", liveTimer: 0, turn: 0, files: {card: "", current: "", closed: []}, counts: null, waits: 0, watched: null, hiddenOnly: false, revealed: false, needSkipped: new Set(), ring: {ids: [], idle: new Set()}, seenHunks: new Set(), seenPending: new Set(), seenCard: null, seenTimer: 0, follow: "", handAt: -Infinity};
   Funnel.section(MATCH_PAGE, {kind: "show", name: "Match", items: matchFunnelItems, warn: () => matchView.waits});
 
-  /**
-   * @returns {Promise<void>} settled when this read ends, at once while another runs; a response requested before
-   * the last release (matchView.epoch) still lists the released cards, so it is dropped and read again.
-   */
-  async function fetchMatch() {
-    if (matchView.loading) {
-      return;
-    }
-    matchView.loading = true;
-    matchView.fetched = Date.now();
-    const epoch = matchView.epoch;
-    try {
-      const response = await fetch("/api/match", {cache: "no-store"});
-      if (response.ok) {
-        const data = await response.json();
-        const dropped = new Set(droppedKeys());
-        const now = Date.now();
-        const handed = handedBack();
-        const fresh = (Array.isArray(data.cards) ? data.cards : []).filter((card) => !dropped.has(cardKey(card)) && !awaitingAgent(card, now));
-        if (epoch === matchView.epoch) {
-          matchView.backlog = fresh.filter((card) => backlogWhy(card) && card.agent);
-        }
-        const listed = fresh.filter((card) => !(backlogWhy(card) && card.agent)).map((card) => ({...prJoined(card), handed: handed[cardKey(card)] || null}));
-        const cards = await Promise.all(listed.map(async (card) => {
-          const signed = Array.isArray(card.files) ? await signedSeen(placeOf(card), card.files.filter((file) => !file.pr)) : {hunks: {}, whole: new Set()};
-          return {...card, seen: signed.hunks, whole: signed.whole};
-        }));
-        if (epoch === matchView.epoch) {
-          matchView.cards = cards;
-        }
-      }
-    } catch {
-      matchView.cards = matchView.cards || [];
-    } finally {
-      matchView.loading = false;
-    }
-    if (epoch !== matchView.epoch) {
-      await fetchMatch();
-      return;
-    }
-    drawMatch();
-    matchCycle();
-  }
 
   const matchRefresh = () => MatchClock.bounded(settings.match.refresh);
   const matchShown = () => Boolean(matchView.dom && matchView.dom.stack.isConnected);
@@ -354,22 +317,24 @@
     glass.title = `Refresh: Match fetches the cards every ${seconds} s; a click fetches now, a right-click sets the interval`;
   }
 
+  /**
+   * @returns {void} arms the next read at the Match refresh, also while another page is open (385), so the Tasks badge
+   * learns of a new card at once; the hourglasses turn only while the deck shows. A hidden tab arms none, so no
+   * background tab makes the hub build the deck; startTimers() reads again once the tab shows.
+   */
   function matchCycle() {
     window.clearTimeout(matchView.timer);
-    matchView.timer = null;
-    if (!matchShown()) {
+    if (document.hidden) {
       return;
     }
-    matchView.turn += 1;
-    document.querySelectorAll(".match-glass").forEach((glass) => {
-      glassLook(glass);
-      glass.replaceChildren(glassFace());
-    });
-    matchView.timer = window.setTimeout(() => {
-      if (matchShown()) {
-        fetchMatch();
-      }
-    }, MatchClock.wait(Date.now(), matchView.fetched, matchRefresh()));
+    if (matchShown()) {
+      matchView.turn += 1;
+      document.querySelectorAll(".match-glass").forEach((glass) => {
+        glassLook(glass);
+        glass.replaceChildren(glassFace());
+      });
+    }
+    matchView.timer = window.setTimeout(fetchMatch, MatchClock.wait(Date.now(), matchView.fetched, matchRefresh()));
   }
 
   function refreshDial() {
@@ -2576,9 +2541,14 @@
     };
   }
 
-  const droppedKeys = () => {
+  /**
+   * @param {number} [now] the current time in ms.
+   * @returns {Map<string, number>} storeKey() to when this browser dropped that card, for every drop younger than
+   * DROP_KEEP_MS; an older drop, or a stored value of another shape, hides nothing.
+   */
+  const droppedKeys = (now) => {
     const kept = stored(STORE.dropped, []);
-    return Array.isArray(kept) ? kept.filter((key) => typeof key === "string") : [];
+    return new Map((Array.isArray(kept) ? kept : []).filter((drop) => drop && typeof drop.key === "string" && Number.isFinite(drop.at) && now - drop.at < DROP_KEEP_MS).map((drop) => [drop.key, drop.at]));
   };
 
   /**
@@ -2596,14 +2566,28 @@
 
   /**
    * @param {Array<Array>} bad the unreleasable [card, decision] pairs: their decisions go, their cards leave the deck
-   * in this browser for good, the last DROPS_KEPT dropped cards remembered.
+   * in this browser for DROP_KEEP_MS into the hidden eye, the last DROPS_KEPT dropped cards remembered.
    */
   function dropUnreleasable(bad) {
-    const keys = bad.map(([card]) => cardKey(card));
+    const at = Date.now();
+    const keys = bad.map(([card]) => storeKey(card));
     leaveDeck(bad);
-    keep(STORE.dropped, [...keys, ...droppedKeys().filter((key) => !keys.includes(key))].slice(0, DROPS_KEPT));
+    keep(STORE.dropped, [...keys.map((key) => ({key, at})), ...[...droppedKeys(at)].filter(([key]) => !keys.includes(key)).map(([key, when]) => ({key, at: when}))].slice(0, DROPS_KEPT));
     matchView.history = [];
     toast(`Dropped ${decisionWords(bad.length)}`, bad.map(([card]) => rowTitle(card)), true);
+    drawMatch(true);
+  }
+
+  /**
+   * @param {object} card a parked card: this browser forgets its drop or hand-back, and it is back in the deck.
+   */
+  function unpark(card) {
+    const key = storeKey(card);
+    const handed = handedBack();
+    delete handed[key];
+    keep(STORE.dropped, [...droppedKeys(Date.now())].filter(([one]) => one !== key).map(([one, at]) => ({key: one, at})));
+    keep(STORE.handed, handed);
+    matchView.cards = matchView.cards.map((one) => (one.id === card.id ? {...one, parked: ""} : one));
     drawMatch(true);
   }
 
@@ -2627,7 +2611,7 @@
   };
 
   /**
-   * @returns {Object} cardKey() to {agent, at, reason} of each card a release handed back to its agent in this browser.
+   * @returns {Object} storeKey() to {agent, at, reason} of each card a release handed back to its agent in this browser.
    */
   function handedBack() {
     const kept = stored(STORE.handed, {});
@@ -2635,15 +2619,12 @@
   }
 
   /**
-   * @param {Object} card a Match card.
+   * @param {?Object} handed handedBack() of a card's storeKey(), null for none.
    * @param {number} now the current time in ms.
-   * @returns {boolean} whether it waits on its agent: handed back in this exact version (cardKey()) less than
-   * HANDED_HOLD_MS ago, so the deck and the release skip it; a new version or the hold's end brings it back.
+   * @returns {boolean} whether the card waits on its agent: handed back in this exact version less than HANDED_HOLD_MS
+   * ago, so it is parked in the hidden eye; a new version or the hold's end brings it back.
    */
-  const awaitingAgent = (card, now) => {
-    const handed = handedBack()[cardKey(card)];
-    return Boolean(handed) && now - handed.at < HANDED_HOLD_MS;
-  };
+  const awaitingAgent = (handed, now) => Boolean(handed) && now - handed.at < HANDED_HOLD_MS;
 
   /**
    * @param {Array<Array>} back [card id, [title, reason]] of the left-out cards their agents must clear.
@@ -2666,7 +2647,7 @@
     const handed = handedBack();
     const at = Date.now();
     back.forEach(([id, [, reason]]) => {
-      handed[cardKey(cards.get(id))] = {agent: agents.get(id), at, reason};
+      handed[storeKey(cards.get(id))] = {agent: agents.get(id), at, reason};
       matchView.decisions.delete(id);
     });
     keep(STORE.handed, Object.fromEntries(Object.entries(handed).sort((a, b) => b[1].at - a[1].at).slice(0, HANDED_KEPT)));
@@ -3113,6 +3094,7 @@
     }).reverse();
   }
 
+
   function matchScreen() {
     const stack = h("div", {class: "match-stack"});
     const count = h("span", {class: "muted"});
@@ -3128,7 +3110,10 @@
     }}}, icon("bi-collection"));
     const eye = hiddenEye("match", {reveal: revealHidden, only: showHiddenOnly});
     const hidden = eye.root;
-    matchView.dom = {stack, count, answer, decisions, tally, peeks, hidden, eye};
+    const reach = h("span", {class: "match-unreachable", role: "status", hidden: true});
+    const binds = h("section", {class: "match-bindings", "aria-label": "Agent sessions that wait for your passkey", hidden: true});
+    matchView.dom = {stack, count, answer, decisions, tally, peeks, hidden, eye, reach, binds};
+    paintBindings();
     matchView.sig = "";
     if (matchView.drag) {
       matchView.drag.end();
@@ -3137,9 +3122,9 @@
       matchView.watched = ViewStore.on(Funnel.PATH, () => drawMatch(true));
     }
     const actions = taskMenu("task-actions", "Actions", "Actions: the decisions so far and the row of next cards", "bi-lightning", [taskSection("Match", h("div", {class: "task-menu-tools"}, decisions, peeks))], true);
-    const bar = boxHead("Tasks", "task-toolbar task-bar match-bar", matchButton(), actions, count, answer, PageBar.hidden("match", hidden), filterButton(MATCH_PAGE, false, () => null));
+    const bar = boxHead("Tasks", "task-toolbar task-bar match-bar", matchButton(), actions, count, answer, reach, PageBar.hidden("match", hidden), filterButton(MATCH_PAGE, false, () => null));
     fetchMatch();
-    return h("div", {class: "graph tasks match", "data-panel": "tasks/match", "aria-label": "Match"}, PageBar.tools("match", bar), stack);
+    return h("div", {class: "graph tasks match", "data-panel": "tasks/match", "aria-label": "Match"}, PageBar.tools("match", bar), binds, stack);
   }
 
   /**
@@ -3158,7 +3143,7 @@
     host.querySelector(".task-toolbar").remove();
     matchView.dom.home = true;
     matchView.dom.peeks.setAttribute("aria-pressed", String(peeksShown()));
-    homeView.heads.set("tasks/match", h("div", {role: "toolbar", "aria-label": "Match"}, matchView.dom.count, matchView.dom.answer, matchView.dom.hidden, matchView.dom.decisions, matchView.dom.peeks));
+    homeView.heads.set("tasks/match", h("div", {role: "toolbar", "aria-label": "Match"}, matchView.dom.count, matchView.dom.answer, matchView.dom.reach, matchView.dom.hidden, matchView.dom.decisions, matchView.dom.peeks));
     homeView.hosts.set("tasks/match", host);
     window.setTimeout(() => drawMatch(true), 0);
     return host;
@@ -3180,8 +3165,9 @@
     if (!matchView.loading && MatchClock.due(Date.now(), matchView.fetched, matchRefresh())) {
       fetchMatch();
     }
+    paintReach(dom);
     if (matchView.cards === null) {
-      fadeSwap(dom.stack, [h("p", {class: "muted"}, "Loading cards …")]);
+      fadeSwap(dom.stack, [matchFeed.unreachable ? emptyState(reachWords(), "Match asks again at its refresh; the cards show once the hub answers.") : h("p", {class: "muted"}, "Loading cards …")]);
       return;
     }
     const cards = matchOrder([...matchView.cards, ...githubCards()]);
@@ -3198,7 +3184,7 @@
     });
     const filter = matchHidden();
     const revealing = veilsShown();
-    const veiled = veiledKeys();
+    const veiled = hiddenKeys(cards);
     const split = showSplit(cards, filter, revealing ? null : veiled);
     matchView.hiddenOnly = matchView.hiddenOnly && split.hidden > 0;
     matchView.revealed = matchView.revealed && split.hidden > 0;
@@ -3252,13 +3238,14 @@
     matchView.release = null;
     if (!rotation.length) {
       matchView.front = null;
-      const empty = emptyState("No card waits", "Nothing waits on the operator.");
+      const empty = split.hidden ? emptyState("No card shows", "Every waiting card is hidden; the eye above shows them.") : emptyState("No card waits", "Nothing waits on the operator.");
       empty.classList.add("match-empty");
       empty.querySelector(".empty-mark").replaceWith(matchGlass());
       fadeSwap(dom.stack, [h("div", {class: "match-deck"}, empty)], null, instant);
       return;
     }
     const behind = rotation.slice(1).filter((id) => id !== RELEASE).map((id) => byOpen.get(id));
+    behind.slice(0, DIFFS_AHEAD).filter((card) => card && card.unshipped && !matchFeed.failed.has(card.id)).forEach(matchDiff);
     dom.stack.dataset.wide = String(matchWide());
     dom.stack.dataset.full = String(matchFull() && !dom.home);
     dom.stack.dataset.focus = String(Boolean(matchView.focus));
@@ -3283,7 +3270,18 @@
     }
     const front = byOpen.get(rotation[0]);
     const rest = behind;
-    if (front.hunks && (!matchView.front || matchView.front.id !== front.id || matchView.front.hash !== front.hash)) {
+    if (front.unshipped) {
+      const failed = matchFeed.failed.get(front.id);
+      matchView.front = null;
+      if (!failed) {
+        matchDiff(front);
+      }
+      const words = failed ? `The diff of ${front.title} did not load: ${failed}. Match asks again at its refresh.` : `Loading the diff of ${front.title} …`;
+      fadeSwap(dom.stack, [h("div", {class: "match-deck"}, layersOf(rest), h("div", {class: "match-loading", "data-card": front.id, "data-failed": failed ? "true" : null, role: failed ? "alert" : "status"},
+        h("p", {class: failed ? "match-diff-failed" : "muted"}, words)))], null, instant);
+      return;
+    }
+    if (front.hunks &&(!matchView.front || matchView.front.id !== front.id || matchView.front.hash !== front.hash)) {
       seenSync(front, []);
     }
     matchView.front = front;

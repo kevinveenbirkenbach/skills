@@ -15,7 +15,7 @@ from kvb_orchestrator.requesting import AGENT_CAP
 from kvb_orchestrator.rules import rule_matches, subject_of
 
 TOOLS = {"review_request", "review_status", "review_wait", "review_list", "review_withdraw", "decision_request", "decision_wait", "rule_request", "rule_request_wait", "operator_message",
-         "principal_bind", "principal_act", "principal_status", "principal_unbind", "caller_bind", *LEAK_TOOLS}
+         "match_visible", "principal_bind", "principal_act", "principal_status", "principal_unbind", "caller_bind", *LEAK_TOOLS}
 
 
 class TestHubMcp(HubCase):
@@ -205,6 +205,7 @@ class TestCallerIdentity(HubCase):
             self.assertNotIn(mcp_proxy.public_text(key), dumped)
 
     def test_an_unbound_key_gets_the_handshake_and_the_binding_request_only(self):
+        self.httpd.hub.caller_desk.bind_wait = 0
         signer = mcp_proxy.generated()
         body = self.message("initialize", {"protocolVersion": "2025-06-18"})
         opened, received = self.send(body, mcp_proxy.signed_headers(signer, "POST", "/mcp", body, time.time()))

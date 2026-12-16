@@ -2,10 +2,18 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Callable
 from http import HTTPStatus
 
 from . import NAME
-from .callers import BIND_TOOL, CALLER_SECONDS, REFUSED, REFUSED_STATE, SIGNED
+from .callers import (
+    BIND_TOOL,
+    CALLER_SECONDS,
+    CANCELLED,
+    REFUSED,
+    REFUSED_STATE,
+    SIGNED,
+)
 from .choosing import CHOICE_REQUEST
 from .diffs import DOCUMENT_CAP
 from .errors import RpcError, ToolError
@@ -42,20 +50,42 @@ def own_name(what: str) -> dict[str, str]:
     return text_property(f"Optional: {what}. The hub uses the agent name this session's key is bound to and refuses any other name.")
 
 
+def visible_tool() -> dict:
+    return tool(
+        "match_visible",
+        "Check, about 30 s after sending a card, whether the operator can see it: listed is whether Match lists it now, operator_polled_s_ago how many seconds ago "
+        "the operator's browser last read Match (null when none did since the hub started). Radio the operator only when listed is true and "
+        "operator_polled_s_ago is null or above 60; when listed is false, the card was never added or is answered already.",
+        {"id": text_property("The id the request returned (decision_request, review_request), or a card id such as decision:<id>.")},
+    )
+
+
+OPTION = {
+    "type": "object",
+    "properties": {
+        "label": text_property("Button text, one line."),
+        "description": text_property("What choosing it means; may be empty."),
+        "preview": text_property("Optional multi-line mockup, snippet, diff or table shown in monospace beside the options while this option is focused; only for options that need a visual comparison."),
+    },
+    "required": ["label", "description"],
+    "additionalProperties": False,
+}
+
+
+def hangs_up(request: tuple | None) -> Callable[[], bool] | None:
+    """Args:
+        request: what rpc_session() got.
+
+    Returns:
+        Its alive check, None for a message no HTTP request carried.
+    """
+    return None if request is None else request[3]
+
+
 class Mcp:
     def tools(self) -> list[dict]:
         review_id = text_property("Review id that review_request returned.")
         wait = {"type": "number", "minimum": 0, "description": f"Seconds to wait, capped at {MCP_WAIT_CAP}; on status pending call again."}
-        option = {
-            "type": "object",
-            "properties": {
-                "label": text_property("Button text, one line."),
-                "description": text_property("What choosing it means; may be empty."),
-                "preview": text_property("Optional multi-line mockup, snippet, diff or table shown in monospace beside the options while this option is focused; only for options that need a visual comparison."),
-            },
-            "required": ["label", "description"],
-            "additionalProperties": False,
-        }
         return [
             tool(
                 "review_request",
@@ -104,7 +134,7 @@ class Mcp:
                 f'"{CHOICE_REQUEST}", send each open decision of kvb-think-choice through this tool. Returns the decision id and the hub URL.',
                 {
                     "question": text_property("The question, plain text."),
-                    "options": {"type": "array", "minItems": 1, "maxItems": OPTION_LIMIT, "items": option, "description": "The choices, at least one."},
+                    "options": {"type": "array", "minItems": 1, "maxItems": OPTION_LIMIT, "items": OPTION, "description": "The choices, at least one."},
                     "agent": own_name("your agent name, shown with the question; the operator's signed answer is a post to it"),
                     "recommended": text_property("The label of the option you recommend, or an empty string."),
                     "documents": {"type": "array", "maxItems": DOCUMENT_CAP, "description": "Optional: the Markdown documents the decision is about, such as requirements up for approval; "
@@ -202,6 +232,7 @@ class Mcp:
                 },
                 optional=("job", "decision"),
             ),
+            visible_tool(),
             tool("credential_leak_list", "List the rows of the Leaked credentials tab: id, name, class, owner, where, when, script, status (open, rotated, not-needed) and the job or card that closed it; never a value.", {}),
             tool(
                 "operator_message",
@@ -271,6 +302,7 @@ class Mcp:
             "credential_leak_report": self.credential_leak_report,
             "credential_rotated": self.credential_rotated,
             "credential_leak_list": self.credential_leak_list,
+            "match_visible": self.match_visible,
         }
         name = params.get("name")
         arguments = params.get("arguments")
@@ -297,12 +329,30 @@ class Mcp:
             raise RpcError(-32601, f"method not found: {method}")
         return methods[method](params)
 
-    def rpc_session(self, body: bytes, session: str, request: tuple[str, str, dict] | None = None) -> tuple[HTTPStatus, dict | None, str]:
+    def cancel_notified(self, message: dict, request: tuple | None, body: bytes) -> None:
+        """Args:
+            message: a JSON-RPC message without an id or without a method.
+            request: what rpc_session() got.
+            body: the exact bytes received; the signature covers them.
+
+        Returns:
+            Nothing; a signed notifications/cancelled ends the waiting call of
+            its key and requestId (CallerDesk.cancel()).
+        """
+        if message.get("method") == CANCELLED and isinstance(message.get("params"), dict):
+            cancelling = self.mcp_caller(request, body, CANCELLED)
+            if cancelling["state"] == SIGNED:
+                self.caller_desk.cancel(cancelling["key"], message["params"].get("requestId"))
+
+    def rpc_session(self, body: bytes, session: str, request: tuple[str, str, dict, Callable[[], bool] | None] | None = None) -> tuple[HTTPStatus, dict | None, str]:
         """Args:
             body: one JSON-RPC message.
             session: the Mcp-Session-Id the client sent, "" for none.
-            request: (HTTP method, target, callers.HEADERS by name) of the
-                request that carried body; None reads as unsigned.
+            request: (HTTP method, target, callers.HEADERS by name, alive) of
+                the request that carried body; None reads as unsigned. alive
+                says whether the HTTP client still waits for the answer,
+                which a call held for its binding asks before it runs; None
+                for one that cannot hang up.
 
         Returns:
             (status, reply, opened): opened is the fresh session id an
@@ -318,13 +368,14 @@ class Mcp:
         if not isinstance(message, dict) or message.get("jsonrpc") != "2.0":
             return HTTPStatus.BAD_REQUEST, rpc_error(None, -32600, "invalid request"), ""
         if "method" not in message or "id" not in message:
+            self.cancel_notified(message, request, body)
             return HTTPStatus.ACCEPTED, None, ""
         request_id, method, params = message["id"], message["method"], message.get("params")
         if params is None:
             params = {}
         if isinstance(request_id, bool) or not isinstance(request_id, str | int) or not isinstance(method, str):
             return HTTPStatus.BAD_REQUEST, rpc_error(None, -32600, "invalid request"), ""
-        caller = self.mcp_caller(request, body, method)
+        caller = {**self.mcp_caller(request, body, method), "request": request_id, "alive": hangs_up(request)}
         if caller["state"] == REFUSED_STATE:
             self.caller_audit(caller, method, params, "refused", caller["reason"])
             return HTTPStatus.OK, rpc_error(request_id, caller["code"], caller["reason"]), ""

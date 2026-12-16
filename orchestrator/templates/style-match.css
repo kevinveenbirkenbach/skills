@@ -121,6 +121,13 @@ a.match-where { text-decoration: none; cursor: pointer; }
 .file-opened { flex: none; font-size: 1.05em; line-height: 1; cursor: default; }
 .match-audit { cursor: pointer; }
 .match-backlog { margin: 8px 0 0; color: var(--warn); }
+.match-unreachable, .match-diff-failed { color: var(--bad); font-weight: 600; }
+.match-bindings { display: grid; gap: var(--sp-2); width: min(100%, 960px); margin: 0 auto var(--sp-2); padding: var(--sp-2) var(--sp-3); border: 2px solid var(--warn); border-radius: 12px; }
+.match-bindings[hidden] { display: none; }
+.match-home > .graph.match:has(> .match-bindings:not([hidden])) { grid-template-rows: auto minmax(0, 1fr); }
+.match-bindings h3, .match-bindings p { margin: 0; }
+.match-bindings .match-sign-all { justify-self: start; }
+.match-loading { display: grid; place-items: center; min-height: 160px; }
 .match-pr-link { max-width: 100%; min-width: 0; text-decoration: none; }
 .match-pr-link::before { content: none; }
 .match-pr-link span { overflow: hidden; font-family: var(--mono); text-overflow: ellipsis; white-space: nowrap; }

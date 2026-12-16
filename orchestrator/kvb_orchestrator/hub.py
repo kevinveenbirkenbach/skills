@@ -58,6 +58,7 @@ from .limiting import Limiting
 from .livestate import LiveState
 from .machine import Machine
 from .mastercleanup import MASTER_DIR, MasterCleaning
+from .matchcards import MatchWatch
 from .matching import Matching
 from .mcp import Mcp
 from .messaging import Messaging
@@ -232,6 +233,7 @@ class Hub(Mcp, Callers, Reviewing, Revealing, Asking, Messaging, Choosing, Appro
     host_desk: HostDesk = field(default_factory=HostDesk)
     access_desk: AccessDesk = field(default_factory=AccessDesk)
     caller_desk: CallerDesk = field(default_factory=CallerDesk)
+    match_watch: MatchWatch = field(default_factory=MatchWatch)
     sso_desk: SsoDesk = field(default_factory=SsoDesk)
     enrol_desk: EnrolDesk = field(default_factory=EnrolDesk)
     prompt_answers: PromptAnswers = field(default_factory=PromptAnswers)

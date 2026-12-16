@@ -34,7 +34,7 @@ from .containers import CONTAINERS_POST, CONTAINERS_ROUTE
 from .diffs import DIFF_BODY_LIMIT
 from .engines import INPUT_LIMIT, STT_LIMIT
 from .errors import ToolError, Unsigned
-from .exchange import PLAIN_CSP, Exchange
+from .exchange import MATCH_READS, PLAIN_CSP, Exchange
 from .externalagents import EXTERNAL_ACTIONS, EXTERNAL_READS
 from .fields import single
 from .flowing import FLOW_ACTIONS, FLOWS_ROUTE
@@ -82,7 +82,6 @@ ITEM = re.compile(r"/api/(asks|decisions)/([0-9a-f]{16})(?:/(allow|deny))?")
 ENTRY = re.compile(r"/api/stream/([0-9]{1,12})")
 BOARD = re.compile(r"/api/board/([a-z-]{1,32})")
 UPLOADS = "/api/uploads"
-MATCH_ROUTE = "/api/match"
 CLOSED_ROUTE = "/api/match/closed"
 PREVIEWS_ROUTE = "/api/runner/previews"
 RESTART_ROUTE = "/api/runner/restart"
@@ -191,7 +190,7 @@ OPENED_ROUTE = "/api/match/opened"
 JOB_LOG_POSTS = {"/api/queue/logs": "job_logs", "/api/queue/log/sign": "sign_job_log", "/api/queue/log/open": "open_job_log", "/api/queue/log/read": "read_job_log", "/api/queue/log/close": "close_job_log", "/api/queue/log/tail": "tail_job_log"}
 QUIET_POSTS = ("/api/queue/logs", "/api/queue/log/read", "/api/queue/log/tail")
 SESSION_FREE = (sso.LOGIN_ROUTE, sso.CALLBACK_ROUTE, CALLBACK_ROUTE, "/mcp")
-CLIENT_GETS = (MATCH_ROUTE, HOST_ROUTE, JOBS_ROUTE, PRINCIPAL_JOBS, *CLIENT_READS, "/api/runner/jobs", PREVIEWS_ROUTE, PR_WANTED_ROUTE, SOURCE_WANTED_ROUTE, ADMISSIONS_ROUTE)
+CLIENT_GETS = (*MATCH_READS, HOST_ROUTE, JOBS_ROUTE, PRINCIPAL_JOBS, *CLIENT_READS, "/api/runner/jobs", PREVIEWS_ROUTE, PR_WANTED_ROUTE, SOURCE_WANTED_ROUTE, ADMISSIONS_ROUTE)
 CLIENT_POSTS = (*HOOK_POSTS, *LOCAL_POSTS, STATUS_ROUTE, PRINCIPAL_REPORT, HOST_OFFER, PREVIEWS_ROUTE, RESTART_ROUTE, SOURCE_DETAILS_ROUTE, HARNESSES_ROUTE, CONTAINERS_POST)
 COOKIE_VALUE = re.compile(r"[A-Za-z0-9_-]{16,128}")
 ACTION_POSTS = (*JOB_LOG_POSTS, ACCOUNTS_ROUTE, *ACCOUNTS_IMPORT, ACCOUNT_PIN_ROUTE, ACCOUNT_PIN_SIGN_ROUTE, SCHEDULES_ROUTE, LIMITS_SIGN_ROUTE, MACHINE_ROUTE, MACHINE_SIGN_ROUTE, OPENED_ROUTE, "/api/rules", "/api/nl", SETTINGS_ROUTE, TTS_ROUTE, STT_ROUTE, SIGN_ROUTE, RULE_SIGN_ROUTE, RULE_MATCH_ROUTE, RULE_SUGGEST_ROUTE, RULE_ASSIST_ROUTE, CLEANUP_ROUTE, MASTER_ROUTE, MASTER_PLAN_ROUTE, OFFICES_ROUTE, TASKS_ROUTE, VOICE_ROUTE, MESSAGE_SIGN_ROUTE, MESSAGE_PARTS_ROUTE, SETTINGS_SIGN_ROUTE, CHOICES_ROUTE, CHOICES_SIGN_ROUTE, GATES_ROUTE, QUEUE_ROUTE, GITHUB_ACTIONS_ROUTE, SOURCE_ACTIONS_ROUTE, SOURCE_WANT_ROUTE, PRUNE_ROUTE, DISMISS_ROUTE, TOKEN_ROUTE, CONNECT_ROUTE, *FIREWALL_POSTS, *NEEDS_ACTIONS, *CANCEL_ACTIONS, *LEAK_ACTIONS, *START_ACTIONS, *harbour_steer.ROUTES.values())
@@ -455,8 +454,8 @@ class Handler(Exchange):
             self.answer(hub.machine_view, HTTPStatus.OK)
         elif path == "/api/skills":
             self.answer(lambda: served(hub.tree.file.with_name(SKILLS_INDEX)), HTTPStatus.OK)
-        elif path == MATCH_ROUTE:
-            self.answer(hub.match_cards, HTTPStatus.OK)
+        elif path in MATCH_READS:
+            self.match_read(path)
         elif path == CLOSED_ROUTE:
             self.answer(hub.match_closed, HTTPStatus.OK)
         elif path == ACCOUNTS_ROUTE:
@@ -865,7 +864,7 @@ class Handler(Exchange):
 
     def mcp(self, body: bytes) -> None:
         signed = {name: self.headers.get_all(name) for name in callers.HEADERS}
-        status, reply, opened = self.server.hub.rpc_session(body, self.headers.get("Mcp-Session-Id") or "", (self.command, self.path, signed))
+        status, reply, opened = self.server.hub.rpc_session(body, self.headers.get("Mcp-Session-Id") or "", (self.command, self.path, signed, self.connected))
         if reply is not None:
             self.send(status, "application/json", json.dumps(reply).encode(), {"Content-Security-Policy": PLAIN_CSP, **({"Mcp-Session-Id": opened} if opened else {})})
             return

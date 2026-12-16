@@ -2,9 +2,10 @@
     const moving = () => relayout(MOVE);
     const liveSky = () => live() && drawSky();
     const whileShown = (task) => () => document.hidden || task();
-    document.addEventListener("visibilitychange", () => document.hidden || [moving, syncRadio].forEach((task) => task()));
+    document.addEventListener("visibilitychange", () => document.hidden || [moving, syncRadio, fetchMatch].forEach((task) => task()));
     window.setInterval(poll, 10000);
     window.setInterval(follow, 3000);
+    whileShown(fetchMatch)();
     whileShown(watchClosed)();
     window.setInterval(whileShown(watchClosed), CLOSED_POLL);
     window.setInterval(whileShown(moving), RELAYOUT);

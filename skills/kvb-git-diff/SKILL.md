@@ -39,8 +39,11 @@ lifetime: `${CLAUDE_SKILL_DIR}/reference.md`; commit table:
    the signature binds and step 4 commits verbatim. Terminal and `--row`
    requests: `reference.md`.
 
-3. Call `review_wait` with its `id` and `timeout_seconds` 50 (the hub's cap)
-   until it leaves `pending`.
+3. About 30 s after sending, call `match_visible(id)`: radio the operator
+   only when `listed` is true and `operator_polled_s_ago` is null or above
+   60, and never ask whether the card arrived. Then call `review_wait` with
+   its `id` and `timeout_seconds` 50 (the hub's cap) until it leaves
+   `pending`.
 4. `approved`: verify and commit in the worktree in one step:
 
    ```bash

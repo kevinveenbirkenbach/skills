@@ -24,6 +24,7 @@ from hub_support import (
     OPTIONS,
     REPO_ROOT,
     key,
+    listed_with_diff,
     signing,
 )
 from kvb_orchestrator import batches, diffs, ledger, payloads, scores, skill_scripts
@@ -143,9 +144,7 @@ class MatchCase(HubCase):
         return sent["structuredContent"]["id"]
 
     def cards(self) -> list[dict]:
-        status, _, body = self.get("/api/match")
-        self.assertEqual(status, 200, body)
-        return json.loads(body)["cards"]
+        return listed_with_diff(self)
 
     def card(self, card_id: str) -> dict:
         return next(card for card in self.cards() if card["id"] == card_id)

@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.parse
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -318,3 +319,22 @@ def zero_led(label: int) -> Key:
                 if signer.cose()[label][0] == 0:
                     return signer
     raise AssertionError(f"no P-256 key with a zero-led coordinate {label} in {ZERO_LED_TRIES} tries")
+
+
+def listed_with_diff(case: object) -> list[dict]:
+    """Args:
+        case: the HubCase asking the hub.
+
+    Returns:
+        Every card /api/match lists, each with the text /api/match/diff
+        serves for it, as the deck holds a card once shown.
+    """
+    status, _, body = case.get("/api/match")
+    case.assertEqual(status, 200, body)
+    cards = []
+    for card in json.loads(body)["cards"]:
+        status, _, shown = case.get(f"/api/match/diff?{urllib.parse.urlencode({'id': card['id']})}")
+        case.assertEqual(status, 200, shown)
+        loaded = json.loads(shown)
+        cards.append({**card, "files": loaded["files"], **({"pr_diffs": loaded["pr_diffs"]} if "pr_diffs" in card else {})})
+    return cards

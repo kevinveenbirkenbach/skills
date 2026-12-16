@@ -96,7 +96,7 @@ SECOND = """(async () => {@HELPERS@@CARD@@STEPS@@MENU@
   await sleep(300);
   const glass = empty ? empty.querySelector("button.match-glass") : null;
   found.empty = empty ? {glass: Boolean(glass), running: glass ? glass.getAnimations({subtree: true}).length > 0 : false, lines: all("#main .match-show-all, #main .match-hidden-badge, #main .match-all-hidden").length,
-    said: /hidden|show all/i.test(`${text(empty)} ${empty.title || ""}`), head: hiddenHead(), stored: JSON.stringify((ViewStore.get("funnel.widgets")["tasks/match"] || {}).show || [])} : null;
+    said: /show all|[0-9]+ (cards? )?hidden/i.test(`${text(empty)} ${empty.title || ""}`), head: hiddenHead(), stored: JSON.stringify((ViewStore.get("funnel.widgets")["tasks/match"] || {}).show || [])} : null;
   Funnel.open(Funnel.VIEW_CAT);
   const showAll = await until(() => funnel() && funnel().open && funnel().querySelector(".funnel-all"), 3000);
   found.menuShowAll = Boolean(showAll);
@@ -122,7 +122,7 @@ class TestMatchShowFilter(deck.ReleaseDeck):
         probe = deck.probe(template.replace("@MENU@", MENU), key=KEY)
         return {"width": 1366, "height": 900, "url": f"{self.base}?{name}#tasks/match", "wait": 1500, "probe": probe, "shot": str(OUT / f"chromium-{name}.png")}
 
-    def test_chromium_hides_a_kind_remembers_it_across_a_reload_draws_no_hidden_line_on_the_empty_deck_and_the_menus_show_all_restores_it(self):
+    def test_chromium_hides_a_kind_remembers_it_across_a_reload_draws_no_count_or_show_all_on_the_empty_deck_and_the_menus_show_all_restores_it(self):
         OUT.mkdir(parents=True, exist_ok=True)
         data = self.drive([self.step("show-first", FIRST), self.step("show-reload", SECOND)], None, init=deck.INIT)
         (OUT / "chromium-show.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

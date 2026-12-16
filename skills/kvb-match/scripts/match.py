@@ -14,6 +14,10 @@
         tree changed is reported to the hub, which marks it stale.
     show <card>: prints a commit card's patch, or a command card's command,
         directory, reason and payload files.
+    visible <card|id> [--wait <s>]: after <s> seconds (30 by default) prints
+        whether Match lists the card, how long ago the operator's browser
+        last read Match, and radio: true only when the card is listed but no
+        browser read Match for 60 s; run it after every card you send.
     --port <port>: the hub's port, 8737 by default.
     --client <dir>: the hub's client folder, by default
         ~/.local/share/kvb-orchestrator/client.
@@ -33,10 +37,14 @@ import os
 import re
 import sys
 import tempfile
+import time
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
 PORT = 8737
+SETTLE = 30
+POLL_STALE = 60
 CLIENT = Path.home() / ".local" / "share" / "kvb-orchestrator" / "client"
 COUNCIL_ROOT = Path(__file__).resolve().parents[2] / "kvb-org-organize" / "scripts" / "councilroot.py"
 PATCH = re.compile(r'<pre id="patch">(.*)</pre>', re.DOTALL)
@@ -160,6 +168,7 @@ def show_card(args: argparse.Namespace, client: dict) -> str:
     card = next((card for card in cards(client, args.port) if card["id"] == wanted), None)
     if card is None:
         raise Refused(f"no card {wanted}")
+    card = {**card, **hub(client, args.port, f"/api/match/diff?{urllib.parse.urlencode({'id': wanted})}", None)}
     if card["kind"] == "commit":
         found = PATCH.search(page_text(client, args.port, card["ref"]))
         if found:
@@ -170,6 +179,21 @@ def show_card(args: argparse.Namespace, client: dict) -> str:
         lines.append(f"--- {entry['path']} ({entry['state']}{': ' + entry['reason'] if entry['reason'] else ''})")
         lines.append(entry["content"].rstrip("\n"))
     return "\n".join(lines) + "\n"
+
+
+def visible_card(args: argparse.Namespace, client: dict) -> str:
+    """Returns:
+        One JSON line, after args.wait seconds: the hub's match_visible
+        answer for args.card plus radio, true only when Match lists the card
+        but no browser read Match for POLL_STALE seconds, the one case that
+        is worth a radio call to the operator.
+    """
+    time.sleep(args.wait)
+    found = hub(client, args.port, f"/api/match/visible?{urllib.parse.urlencode({'id': args.card})}", None)
+    if not isinstance(found, dict):
+        raise Refused("the Orchestrator answered no visibility")
+    polled = found.get("operator_polled_s_ago")
+    return json.dumps({**found, "radio": bool(found.get("listed")) and (polled is None or polled > POLL_STALE)})
 
 
 def parser() -> argparse.ArgumentParser:
@@ -187,7 +211,10 @@ def parser() -> argparse.ArgumentParser:
     commands.add_parser("list")
     showing = commands.add_parser("show")
     showing.add_argument("card")
-    for sub in (adding, commands.choices["list"], showing):
+    seeing = commands.add_parser("visible")
+    seeing.add_argument("card")
+    seeing.add_argument("--wait", type=float, default=SETTLE)  # nocheck: clean.default-value -- the documented 30 s settle time of the visible command, which every card send runs without a flag
+    for sub in (adding, commands.choices["list"], showing, seeing):
         sub.add_argument("--port", type=int, default=PORT)
         sub.add_argument("--client", type=Path, default=CLIENT)
     return found
@@ -200,7 +227,7 @@ def main() -> int:
         return 1
     try:
         client = client_modules(args.client)
-        run = {"list": list_cards, "show": show_card}.get(args.command) or (add_task if args.task else lambda found, modules: add_commit(found, modules, modules["staged_diff"].rules_root()))
+        run = {"list": list_cards, "show": show_card, "visible": visible_card}.get(args.command) or (add_task if args.task else lambda found, modules: add_commit(found, modules, modules["staged_diff"].rules_root()))
         output = run(args, client)
     except (Refused, OSError) as error:
         print(f"refused: {error}", file=sys.stderr)

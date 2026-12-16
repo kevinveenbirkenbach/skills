@@ -17,10 +17,12 @@ MATCH_NAMES = (
 )
 DECK_NAMES = (
     "MATCH_KINDS", "MATCH_STAMPS", "MATCH_PAGE", "HIDDEN_CARDS", "lapsedCard", "DROP_KINDS", "droppable", "needsAction", "greyStamp", "MATCH_SHOWS", "SHOW_STATES", "showState",
-    "SHARED_CARD_KEYS", "sharedShown", "shownCard", "waitsHidden", "matchWidget", "matchHidden", "veilsShown", "veiledKeys", "cardKey", "decisionOf", "showSplit", "showCounts", "dealt",
-    "toFront", "deckOrder", "drawMatch",
+    "SHARED_CARD_KEYS", "sharedShown", "shownCard", "waitsHidden", "matchWidget", "matchHidden", "veilsShown", "veiledKeys", "hiddenKeys", "cardKey", "decisionOf", "showSplit", "showCounts", "dealt",
+    "toFront", "deckOrder", "reachWords", "paintReach", "drawMatch",
 )
-EMPTY_BRANCH = "    if (!rotation.length) {\n      matchView.front = null;\n      const empty = emptyState("
+PARKED_DECK = '[card("d1", "decision", {parked: "dropped"}), card("d2", "decision", {parked: "handed"})]'
+EMPTY_BRANCH = "    if (!rotation.length) {\n      matchView.front = null;\n      const empty = split.hidden ? emptyState("
+HIDDEN_DECK = '[card("c1", "commit"), card("a1", "ask"), card("a2", "ask", {blocked: "expired", blocked_kind: "expired"})]'
 SHOW_ALL_BRANCH = (
     "    if (!rotation.length && split.hidden) {\n"
     '      fadeSwap(dom.stack, [h("div", {class: "match-deck"}, h("button", {class: "match-hidden-badge match-show-all", ...named(`Show all ${split.hidden}`, `${split.hidden} cards hidden by your filter`)}, String(split.hidden)))], null, instant);\n'
@@ -204,7 +206,7 @@ EMPTY_PROBE = r"""
 const vm = require("vm");
 const node = (tag, attrs, children) => ({tag, attrs: {...attrs}, children: children.flat().filter((child) => child !== null && child !== undefined)});
 const sandbox = {
-  RELEASE: "release", DAY: 86400, STORE: {hiddenCards: "kvb-orchestrator.match-hidden-cards"}, storage: {}, swaps: [], eye: null,
+  RELEASE: "release", DAY: 86400, STORE: {hiddenCards: "kvb-orchestrator.match-hidden-cards"}, storage: {}, swaps: [], eye: null, matchFeed: {unreachable: 0}, clock: {format: () => "10:00"},
   document: {getElementById: () => ({textContent: JSON.stringify({funnel: {widgets: {}}})})}, setTimeout: () => 0, clearTimeout: () => null,
   matchView: {decisions: new Map()}, taskView: {q: ""}, taskQueryContext: () => ({me: "Operator", stale: () => false, running: () => false}),
   agentRowShown: () => true, state: {now: 0}, githubView: {data: null}, MatchClock: {due: () => false}, matchRefresh: () => 0,
@@ -225,9 +227,9 @@ sandbox.stored = (key, fallback) => (Object.hasOwn(sandbox.storage, key) ? JSON.
 vm.runInNewContext(require("fs").readFileSync(0, "utf8"), sandbox);
 vm.runInNewContext(`
   const card = (id, kind, extra) => ({id: kind + ":" + id, ref: id, kind, title: id, hash: "h-" + id, blocked: "", stale: false, ...extra});
-  const deck = [card("c1", "commit"), card("a1", "ask"), card("a2", "ask", {blocked: "expired", blocked_kind: "expired"})];
+  const deck = __DECK__;
   ViewStore.start({funnel: {widgets: {"tasks/match": {show: ["commit", "ask"]}}}});
-  const dom = {stack: {isConnected: true, querySelector: () => null}, count: {textContent: ""}, eye: {paint: (...args) => { eye = args; }}, tally: {textContent: ""}, peeks: {setAttribute: () => null}, decisions: {hidden: false}};
+  const dom = {stack: {isConnected: true, querySelector: () => null}, count: {textContent: ""}, eye: {paint: (...args) => { eye = args; }}, tally: {textContent: ""}, peeks: {setAttribute: () => null}, decisions: {hidden: false}, reach: {hidden: true, textContent: ""}};
   Object.assign(matchView, {dom, cards: deck, loading: true, order: deck.map((one) => one.id), needSkipped: new Set(), openBefore: 0, focus: null, flipped: "", sig: "", hiddenOnly: false, revealed: false, lingers: 0, release: null, front: null});
   drawMatch(true, true);
 `, sandbox);
@@ -241,22 +243,23 @@ console.log(JSON.stringify({
 """
 
 
-def empty_deck(old: str = "", new: str = "") -> dict:
+def empty_deck(old: str, new: str, deck: str) -> dict:
     """Args:
         old: text of page-match.js to replace once, a negative control; empty for the file as it is.
         new: its replacement.
+        deck: the JavaScript array of cards the probe deals; by default three cards the Show filter hides.
 
     Returns:
-        What drawMatch() swapped into the deck with every card hidden by the Show filter: the head's count, the hidden
-        eye's paint arguments, the words and the labels, titles and classes of the swapped nodes.
+        What drawMatch() swapped into the deck: the head's count, the hidden eye's paint arguments, the words and the
+        labels, titles and classes of the swapped nodes.
     """
-    match = (TEMPLATES / "page-match.js").read_text(encoding="utf-8")
+    match = "\n".join((TEMPLATES / name).read_text(encoding="utf-8") for name in ("page-match.js", "page-match-feed.js"))
     if old:
         if old not in match:
             raise AssertionError(f"page-match.js lost {old!r}")
         match = match.replace(old, new, 1)
     modules = "\n".join((TEMPLATES / name).read_text(encoding="utf-8") for name in MODULES)
-    done = subprocess.run(["node", "-e", EMPTY_PROBE], input=f"{modules}\n{extracted(match, DECK_NAMES)}", capture_output=True, text=True, timeout=60, check=False)
+    done = subprocess.run(["node", "-e", EMPTY_PROBE.replace("__DECK__", deck)], input=f"{modules}\n{extracted(match, DECK_NAMES)}", capture_output=True, text=True, timeout=60, check=False)
     if done.returncode != 0:
         raise AssertionError(done.stderr[-4000:])
     return json.loads(done.stdout)
@@ -361,15 +364,33 @@ class TestMatchSourceFilter(unittest.TestCase):
 class TestMatchEmptyDeck(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.data = empty_deck()
+        cls.data = empty_deck("", "", HIDDEN_DECK)
 
-    def test_with_every_card_hidden_the_deck_shows_the_bare_empty_state_and_no_hidden_or_show_all_line(self):
+    def test_with_every_card_hidden_the_deck_says_no_card_shows_and_points_at_the_eye_without_count_or_show_all(self):
         self.assertEqual((self.data["count"], self.data["eye"], self.data["swaps"]), ("0 cards wait", [0, False, 3, False], 1))
-        self.assertEqual(self.data["words"], ["No card waits", "Nothing waits on the operator."])
+        self.assertEqual(self.data["words"], ["No card shows", "Every waiting card is hidden; the eye above shows them."])
         self.assertEqual(self.data["labels"], ["match-deck", "empty match-empty", "Refresh", "match-glass large"])
 
+    def test_a_deck_without_any_card_says_nothing_waits(self):
+        found = empty_deck("", "", "[]")
+        self.assertEqual((found["count"], found["eye"]), ("0 cards wait", [0, False, 0, False]))
+        self.assertEqual(found["words"], ["No card waits", "Nothing waits on the operator."])
+
+    def test_negative_control_the_old_text_claims_nothing_waits_while_cards_are_hidden(self):
+        found = empty_deck('split.hidden ? emptyState("No card shows", "Every waiting card is hidden; the eye above shows them.") : ', "", HIDDEN_DECK)
+        self.assertEqual(found["words"], ["No card waits", "Nothing waits on the operator."])
+
+    def test_cards_this_browser_dropped_or_handed_back_count_in_the_hidden_eye_and_never_read_as_nothing_waits(self):
+        found = empty_deck("", "", PARKED_DECK)
+        self.assertEqual((found["count"], found["eye"]), ("0 cards wait", [2, False, 0, False]))
+        self.assertEqual(found["words"], ["No card shows", "Every waiting card is hidden; the eye above shows them."])
+
+    def test_negative_control_without_the_parked_cards_in_the_eye_they_vanish_silently(self):
+        found = empty_deck("const cards = matchOrder([...matchView.cards, ...githubCards()]);", "const cards = matchOrder([...matchView.cards, ...githubCards()]).filter((card) => !card.parked);", PARKED_DECK)
+        self.assertEqual((found["eye"], found["words"]), ([0, False, 0, False], ["No card waits", "Nothing waits on the operator."]))
+
     def test_negative_control_a_show_all_branch_in_the_empty_deck_is_caught(self):
-        found = empty_deck(EMPTY_BRANCH, SHOW_ALL_BRANCH + EMPTY_BRANCH)
+        found = empty_deck(EMPTY_BRANCH, SHOW_ALL_BRANCH + EMPTY_BRANCH, HIDDEN_DECK)
         self.assertEqual(found["words"], ["3"])
         self.assertIn("Show all 3", found["labels"])
         self.assertIn("3 cards hidden by your filter", found["labels"])

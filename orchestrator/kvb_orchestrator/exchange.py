@@ -3,6 +3,8 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import select
+import socket
 from collections.abc import Callable
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -18,9 +20,15 @@ from .errors import (
     Unavailable,
     Unsigned,
 )
+from .fields import single
 from .hub import Hub
 
 GUARD = "X-Kvb-Orchestrator"
+MATCH_ROUTE = "/api/match"
+MATCH_DIFF_ROUTE = "/api/match/diff"
+MATCH_VISIBLE_ROUTE = "/api/match/visible"
+MATCH_READS = (MATCH_ROUTE, MATCH_DIFF_ROUTE, MATCH_VISIBLE_ROUTE)
+WATCHED_HEADER = "X-Kvb-Watched"
 PLAIN_CSP = "default-src 'none'; frame-ancestors 'none'"
 LENGTH = re.compile(r"[0-9]{1,9}")
 QUERY_FIELDS = 32
@@ -119,6 +127,9 @@ class Exchange(BaseHTTPRequestHandler):
             self.send_text(HTTPStatus.BAD_GATEWAY, str(error))
         except OSError as error:
             self.send_text(HTTPStatus.INTERNAL_SERVER_ERROR, f"storage failed: {error.strerror}")
+        except Exception as error:  # noqa: BLE001 # nocheck: clean.tool-pragma -- ruff's default set holds BLE001; an unforeseen handler error answers a typed 500 instead of a dropped connection
+            self.log_error("%s failed: %s", urlsplit(self.path).path, type(error).__name__)
+            self.send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": "internal", "type": type(error).__name__})
         else:
             deliver(result)
 
@@ -143,6 +154,31 @@ class Exchange(BaseHTTPRequestHandler):
 
     def client(self) -> bool:
         return self.headers.get_all(GUARD) == ["1"] and self.headers.get_all("Origin") is None
+
+    def match_read(self, path: str) -> None:
+        """Args:
+            path: one of MATCH_READS: the deck, a card's diff text, or whether
+                the operator can see a card.
+        """
+        hub = self.server.hub
+        if path == MATCH_ROUTE:
+            self.attempt(lambda: hub.match_served(not self.client() and self.headers.get(WATCHED_HEADER) == "1"), self.send_tagged)
+        elif path == MATCH_DIFF_ROUTE:
+            self.answer(lambda: hub.match_diff(single(self.query(), "id") or ""), HTTPStatus.OK)
+        else:
+            self.answer(lambda: hub.match_visible({"id": single(self.query(), "id") or ""}), HTTPStatus.OK)
+
+    def connected(self) -> bool:
+        """Returns:
+            Whether the client still holds this request's connection: once its
+            body is read, a socket that turns readable with nothing to read
+            was closed by the client.
+        """
+        try:
+            readable, _, _ = select.select([self.connection], [], [], 0)
+            return not readable or self.connection.recv(1, socket.MSG_PEEK) != b""
+        except OSError:
+            return False
 
     def body_length(self, limit: int) -> int | None:
         length = self.headers.get("Content-Length")
