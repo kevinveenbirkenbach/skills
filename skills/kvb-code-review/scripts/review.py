@@ -4,7 +4,7 @@
 Args:
     target --repo <root>: prints the recommended target: staged, pr <n>,
         branch <default>, range <a>..<b>, range root..HEAD before a first
-        push, or range for the operator to name.
+        push, range for the operator to name, or merge <sha> (remerge.py).
     plan --repo <root> --target <spec> [--harness <name>]...: prints as JSON
         what the memory holds and what still has to run: per lens its
         status, the files a judging lens lacks, and every finding with the

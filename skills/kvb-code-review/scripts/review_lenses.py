@@ -140,6 +140,8 @@ def quality_mode(repo: Path, scope: review_scope.Scope) -> list[str]:
 
 
 def quality_command(repo: Path, scope: review_scope.Scope) -> list[str] | str:
+    if scope.kind == review_scope.MERGE:
+        return "quality checks from the merge base with HEAD, never a remerge diff, so a merge target leaves it out"
     binary = shutil.which("quality")
     if binary is None:
         return "quality is not installed; quality 003 brings it with kvb-quality-review"
