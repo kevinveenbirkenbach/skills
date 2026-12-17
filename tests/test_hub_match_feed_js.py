@@ -11,7 +11,7 @@ TEMPLATES = HUB / "templates"
 NAMES = (
     "MATCH_TIMEOUT", "DROP_KEEP_MS", "HANDED_HOLD_MS", "fetchMatch", "noteArrivals", "listedKey", "textless", "withText", "deckCard", "listedCards", "cardKey", "storeKey",
     "droppedKeys", "backlogWhy", "handedBack", "awaitingAgent", "matchCycle", "reachWords", "paintReach", "drawMatch",
-    "bareFiles", "matchDiff", "BUILD_FAILED", "brokenCard",
+    "bareFiles", "matchDiff", "BUILD_FAILED", "brokenCard", "passable",
 )
 ALL_SETTLED = """    const settled = await Promise.allSettled(served.map((card) => deckCard(card, dropped, handed, now)));
     const cards = settled.map((one, index) => (one.status === "fulfilled" ? one.value : brokenCard(served[index], one.reason)));"""
@@ -25,7 +25,7 @@ const sandbox = {
   matchView: {cards: null, loading: false, epoch: 0, fetched: 0, backlog: [], timer: null, turn: 0, dom: {stack: {isConnected: true}, reach: {hidden: true, textContent: ""}}},
   matchFeed: {served: null, etag: "", unreachable: 0, diffs: new Map(), loads: new Set(), failed: new Map(), ids: null}, settings: {match: {refresh: 5}},
   document: {hidden: false, querySelectorAll: () => []}, clock: {format: (date) => `${date.getTime()}`}, matchShown: () => false, matchRefresh: () => 5, paintBindings: () => null,
-  prJoined: (card) => card, placeOf: () => "", signedSeen: async () => ({hunks: {}, whole: new Set()}), h: (tag, attrs, ...children) => ({tag, children}),
+  prJoined: (card) => card, patchesMissing: () => [], MISSING_WORDS: "", placeOf: () => "", signedSeen: async () => ({hunks: {}, whole: new Set()}), h: (tag, attrs, ...children) => ({tag, children}),
   emptyState: (title, text) => ({tag: "empty", children: [title, text]}), fadeSwap: (box, nodes) => sandbox.swaps.push(nodes),
 };
 sandbox.window = sandbox;
