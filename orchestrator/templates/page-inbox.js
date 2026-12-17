@@ -501,7 +501,7 @@
    * says, when an approved review ships no diff at all (unshipped: no diff_sha256 and none drawn), ships a text file
    * without its patch (missing, patchesMissing()), the diff mode draws
    * its patches as Files only (undrawn, patchesUndrawn()), a file with a patch was never opened (unopened,
-   * unopenedOf()) or masked code was never revealed (unrevealed, unrevealedOf()); {other: true} when an entry has no card and no drawn request, a card or sheet showed something else
+   * unopenedOf()) or masked code was never revealed (unrevealed, unrevealedOf()); {other: true, why}, why naming the check and for a card the first differing field (never a value), when an entry has no card and no drawn request, a card or sheet showed something else
    * than would be signed, or an approved review or decision's digest is not the one of the content the view drew.
    */
   async function inboxSigned(entries, view) {
@@ -519,19 +519,18 @@
       }
       const card = cards.get(key);
       const shown = rendered.get(key) || (card ? listed.get(key) : undefined);
-      if (!shown || !ScriptPick.signedShown(shown, card, entry)) {
-        return {other: true};
-      }
       const filesSha256 = card && Array.isArray(card.files) ? await textDigest(canonical(SignItems.boundReview(card.files, card.sealed_sha256 || "", card.files_sha256 || "", card.rules_sha256 || "", card.message || "", card.parent || "", card.view || "", card.upstream || ""))) : "";
-      if (card && !(entry.kind === "dismiss" ? card.command === shown.command : SignItems.judged(card, shown, await textDigest(shown.command), filesSha256))) {
-        return {other: true};
+      const differing = !shown || !card ? "" : entry.kind === "dismiss" ? (card.command === shown.command ? "" : "command") : SignItems.differs(card, shown, await textDigest(shown.command), filesSha256);
+      const why = !shown ? "nothing shown for the entry" : !ScriptPick.signedShown(shown, card, entry) ? "picked script params not in the card" : differing && `card differs in ${differing}`;
+      if (why) {
+        return {other: true, why};
       }
       const drawn = card ? card.files : view && view.diffs ? view.diffs.get(key) : undefined;
       if (entry.verb === "approve" && shown.kind === "review" && !shown.diff_sha256 && !Array.isArray(drawn)) {
         return {refused: "unshipped", words: UNSHIPPED_WORDS};
       }
       if (entry.verb === "approve" && !(await contentShown(shown, drawn))) {
-        return {other: true};
+        return {other: true, why: "content digest differs from the drawn content"};
       }
       if (entry.verb === "approve" && shown.kind === "review") {
         if (patchesMissing(drawn).length) {
@@ -567,7 +566,7 @@
       }
     }
     if (view && Array.isArray(view.fields) && SignItems.unrendered(items, view.fields).length) {
-      return {other: true};
+      return {other: true, why: "a signed field is not shown whole"};
     }
     return {entries: sent, items, diffs};
   }
@@ -575,7 +574,7 @@
   async function sendBatch(shownEntries, label, keys, names, view) {
     const computed = await inboxSigned(shownEntries, view);
     if (computed.gone || computed.other || computed.refused) {
-      toast(`${label}: not signed`, [computed.gone ? `A request is no longer listed here: ${GONE_NOTICE}` : computed.refused ? computed.words : SIGNED_ELSE], false);
+      toast(`${label}: not signed`, [computed.gone ? `A request is no longer listed here: ${GONE_NOTICE}` : computed.refused ? computed.words : `${SIGNED_ELSE} (${computed.why})`], false);
       await load();
       return false;
     }

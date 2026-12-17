@@ -2808,7 +2808,7 @@
         vanished.push(pair);
         continue;
       }
-      const reason = found.refused ? found.words : found.other ? SIGNED_ELSE : "";
+      const reason = found.refused ? found.words : found.other ? `${SIGNED_ELSE} (${found.why})` : "";
       if (reason) {
         why.set(pair[0].id, [pair[0].title, reason]);
       }

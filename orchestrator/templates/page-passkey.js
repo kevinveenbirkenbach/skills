@@ -18,7 +18,7 @@
     }
     const challenge = await challengeOf(prepared.payload);
     if (challenge === null || challenge !== prepared.challenge) {
-      toast(`${label}: not signed`, [SIGNED_ELSE], false);
+      toast(`${label}: not signed`, [`${SIGNED_ELSE} (${challenge === null ? "payload cannot be canonicalised" : "challenge differs"})`], false);
       return null;
     }
     const prompt = notice({title: "Passkey signs", lines: [promptText(label, prepared, items)], tone: "wait", into: document.body, cls: "passkey-prompt", attrs: {id: "passkey-prompt", "aria-live": "polite"}, hint: "Close: hides this hint; the passkey dialog stays open"});
@@ -98,20 +98,41 @@
   /**
    * @param {Object} payload the approval payload the hub asks the passkey to sign.
    * @param {Array<Object>|null} items the items this page showed and means to sign.
-   * @returns {Promise<boolean>} whether the payload lists exactly their hashes, sorted and once each, as
-   * client/signing.py approval_payload() writes them; a payload of any other kind or any other list is refused.
+   * @returns {Promise<string>} "" when the payload lists exactly their hashes, sorted and once each, as
+   * client/signing.py approval_payload() writes them; else the reason it is refused (a payload of any other kind or any
+   * other list is refused): the item kinds the page computed whose hash the payload lacks ("page adds") and how many
+   * hashes the payload lists that no page item has ("hub adds"; a hash names no kind). Never a value.
    */
-  async function asksExactly(payload, items) {
-    if (!Array.isArray(items) || !items.length || !payload || payload.kind !== "approve" || !Array.isArray(payload.items)) {
-      return false;
+  async function askedWhy(payload, items) {
+    if (!Array.isArray(items) || !items.length) {
+      return "the page computed no items";
+    }
+    if (!payload || payload.kind !== "approve" || !Array.isArray(payload.items)) {
+      return "payload is not an approval";
     }
     let hashes;
+    let own;
     try {
-      hashes = [...new Set(await Promise.all(items.map(itemHash)))].sort();
+      own = await Promise.all(items.map(itemHash));
+      hashes = [...new Set(own)].sort();
     } catch {
-      return false;
+      return "a page item cannot be hashed";
     }
-    return payload.items.length === hashes.length && payload.items.every((hash, index) => hash === hashes[index]);
+    if (payload.items.length === hashes.length && payload.items.every((hash, index) => hash === hashes[index])) {
+      return "";
+    }
+    const pageAdds = [...new Set(items.filter((item, index) => !payload.items.includes(own[index])).map((item) => item.kind))];
+    const hubAdds = payload.items.filter((hash) => !hashes.includes(hash)).length;
+    return `page adds [${pageAdds.join(", ")}]; hub adds ${hubAdds} hash(es)`;
+  }
+
+  /**
+   * @param {Object} payload as askedWhy() takes it.
+   * @param {Array<Object>|null} items as askedWhy() takes it.
+   * @returns {Promise<boolean>} whether askedWhy() finds nothing to refuse.
+   */
+  async function asksExactly(payload, items) {
+    return (await askedWhy(payload, items)) === "";
   }
 
   /**
@@ -185,8 +206,9 @@
       return {proof: null};
     }
     const items = Array.isArray(expected) ? expected : expected.answerBound(result.data);
-    if (!(await asksExactly(result.data.payload, items))) {
-      toast(`${named}: not signed`, [SIGNED_ELSE], false);
+    const refusal = await askedWhy(result.data.payload, items);
+    if (refusal) {
+      toast(`${named}: not signed`, [`${SIGNED_ELSE} (${refusal})`], false);
       return null;
     }
     const signed = await assertion(result.data, named, items);
