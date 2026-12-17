@@ -45,7 +45,7 @@ vm.runInNewContext(`
   });
   var deck = {dataset: marked({}), getBoundingClientRect: () => log.push([clock.now, "layout", deck.dataset.shuffle])};
   var front = {dataset: marked({})};
-  var matchView = {order: [], decisions: new Map(), front: null, shuffle: null, flying: false, drag: null, press: null,
+  var matchView = {order: [], decisions: new Map(), front: null, shuffle: null, flying: false, drag: null, press: null, parked: new Set(),
     dom: {stack: {querySelector: (selector) => (selector === ".match-deck" ? deck : selector === ".match-card.front" ? front : null)}}};
   var cards = [];
   var fronts = [];
@@ -78,7 +78,7 @@ vm.runInNewContext(`
     calm.matches = reduced;
     log = [];
     fronts = [];
-    Object.assign(matchView, {order: [], decisions: new Map(), front: null, shuffle: null, flying: false, drag: null, press: null});
+    Object.assign(matchView, {order: [], decisions: new Map(), front: null, shuffle: null, flying: false, drag: null, press: null, parked: new Set()});
     cards = deckCards;
     drawMatch();
   };

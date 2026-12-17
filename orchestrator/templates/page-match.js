@@ -404,10 +404,11 @@
   /**
    * @param {string[]} rotation the shown deck in order: card ids and RELEASE.
    * @param {Map<string, object>} byOpen the shown undecided cards by id.
-   * @returns {boolean} whether the deck idles: two or more cards, no release card and none that needs action.
+   * @returns {boolean} whether the deck idles: two or more unparked cards, no release card, none that needs action.
    */
   function idleDeck(rotation, byOpen) {
-    return rotation.length > 1 && rotation.every((id) => id !== RELEASE && !needsAction(byOpen.get(id)));
+    const moving = rotation.filter((id) => !matchView.parked.has(id));
+    return moving.length > 1 && moving.every((id) => id !== RELEASE && !needsAction(byOpen.get(id)));
   }
 
   /**
