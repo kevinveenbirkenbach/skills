@@ -100,12 +100,15 @@ def stamp(repo: Path, scope: review_scope.Scope, verdict: str, versions: dict[st
 
     Returns:
         The stamped tree; Refused when the tracked tree is dirty, the review
-        is pending, or its target is not everything the push sends.
+        is pending, or its target is not everything the push sends: the
+        range from review_scope.push_base(), or a MERGE scope at HEAD,
+        which remerge.scope() resolves only once every parent is
+        pushed or stamped clean.
     """
     if review_scope.dirty(repo):
         raise Refused("the tracked tree is dirty; commit or drop the changes first")
     head = review_scope.commit(repo, "HEAD")
-    base = review_scope.push_base(repo)
+    base = scope.base if scope.kind == review_scope.MERGE else review_scope.push_base(repo)
     if scope.head != head or base is None or scope.base != base:
         raise Refused(f"the target must be everything the push sends: range {base or '<upstream>'}..HEAD, not {scope.spec}")
     if verdict == PENDING:

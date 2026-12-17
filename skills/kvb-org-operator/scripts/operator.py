@@ -1019,7 +1019,6 @@ def runnable(row: dict) -> bool:
 def in_hub(minutes: int) -> str:
     return module("kvb_operator_climark", CLIMARK).hub_words(minutes)
 
-
 def visible(text: str, keep: str) -> str:
     return "".join(c if c.isprintable() or c in keep else c.encode("unicode_escape").decode() for c in text)
 
@@ -1546,12 +1545,7 @@ def cmd_granted(rasci: ModuleType, args: argparse.Namespace) -> int:
     if answer != "y":
         print(f"not run {name}")
         return NOT_RUN
-    cli = module("kvb_operator_climark", CLIMARK)
-    cli.marked(rasci, row, "running", os.getpid())
-    try:
-        return subprocess.run(args.argv, cwd=row["directory"], check=False).returncode
-    finally:
-        cli.unmarked(rasci, os.getpid())
+    return module("kvb_operator_climark", CLIMARK).run_marked(rasci, row, args.argv, NOT_RUN)
 
 
 def lapsed(review: dict, now: float) -> bool:
@@ -1672,12 +1666,10 @@ def cmd_run(rasci: ModuleType, args: argparse.Namespace) -> int:
         if broken:
             print(failure(rasci, row, broken, ""))
             continue
-        hub = cli.hub_minutes(rasci.load().get(row["task"]) or {})
-        if hub is not None:
-            print(f"skipped {name}: {in_hub(hub)}")
-            continue
         argv = held(row, shell) if answer == "h" else [shell, "-ic", row["command"]]
-        cli.marked(rasci, row, "queued" if answer == "h" else "running", os.getpid())
+        if not cli.marked(rasci, row, "queued" if answer == "h" else "running", os.getpid()):
+            print(f"skipped {name}: it runs in the hub or another terminal, or is no longer open as shown")
+            continue
         try:
             code = execute(argv, row["directory"], as_operator() if answer == "h" else None)
         except OSError as error:

@@ -9,7 +9,11 @@ Args:
         0700, into a fresh 0700 directory, runs argv with every word equal
         to a pinned path replaced by that copy, removes the directory and
         exits with the command's code; a file changed after the check never
-        runs.
+        runs. One run of a set of pinned paths at a time: while one runs, a
+        second start refuses with exit RUNNING, naming the holder's pid and
+        start on stderr, and runs nothing; the lock is a flock on
+        ~/.local/state/kvb-pins/<sha256 of the paths>.lock, which the
+        kernel drops when the holder ends, killed or not.
 """
 
 from __future__ import annotations
@@ -19,6 +23,7 @@ import sys
 
 sys.path.sort(key=lambda entry: os.path.realpath(entry) == os.path.dirname(os.path.realpath(__file__)))
 
+import fcntl
 import hashlib
 import re
 import shlex
@@ -26,10 +31,13 @@ import shutil
 import stat
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve()
 REFUSED = 126
+RUNNING = 75
+LOCKS = Path(".local") / "state" / "kvb-pins"
 DIGEST = re.compile(r"[0-9a-f]{64}")
 OPERATORS = frozenset("();<>|&")
 SCRIPT_SUFFIXES = (".sh", ".bash", ".py", ".js", ".mjs")
@@ -37,6 +45,35 @@ SCRIPT_SUFFIXES = (".sh", ".bash", ".py", ".js", ".mjs")
 
 class Refused(Exception):
     pass
+
+
+class Running(Exception):
+    pass
+
+
+def locked(pins: list[tuple[str, str]]) -> int:
+    """Returns:
+        An open descriptor holding the exclusive flock of the pinned paths,
+        with this pid and the start written into its file.
+
+    Raises:
+        Running: another process holds that lock; the message names its pid
+            and start.
+    """
+    folder = Path.home() / LOCKS
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    key = hashlib.sha256("\n".join(sorted(path for path, _ in pins)).encode()).hexdigest()
+    handle = os.open(folder / f"{key}.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        holder = os.pread(handle, 200, 0).decode(errors="replace").strip()
+        os.close(handle)
+        names = ", ".join(Path(path).name for path, _ in pins)
+        raise Running(f"{names} already runs ({holder}); not started a second time") from None
+    os.ftruncate(handle, 0)
+    os.pwrite(handle, f"pid {os.getpid()} since {time.strftime('%Y-%m-%d %H:%M:%S %Z')}".encode(), 0)
+    return handle
 
 
 def spec_of(text: str) -> tuple[str, str]:
@@ -159,6 +196,7 @@ def run(pins: list[tuple[str, str]], argv: list[str]) -> int:
         if path not in named:
             raise Refused(f"pinned file {path} is no word of the command")
         contents.append((path, read_pinned(path, digest)))
+    lock = locked(pins)
     private = tempfile.mkdtemp(prefix="kvb-pinned-")
     try:
         copies = {}
@@ -173,6 +211,7 @@ def run(pins: list[tuple[str, str]], argv: list[str]) -> int:
         return subprocess.run([copies.get(word, word) for word in argv], check=False).returncode
     finally:
         shutil.rmtree(private, ignore_errors=True)
+        os.close(lock)
 
 
 def parsed(argv: list[str]) -> tuple[list[tuple[str, str]], list[str]]:
@@ -193,6 +232,9 @@ def main(argv: list[str]) -> int:
     except Refused as refusal:
         print(f"pins: {refusal}; nothing ran", file=sys.stderr)
         return REFUSED
+    except Running as running:
+        print(f"pins: {running}", file=sys.stderr)
+        return RUNNING
 
 
 if __name__ == "__main__":

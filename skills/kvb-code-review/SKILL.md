@@ -20,6 +20,9 @@ the four targets, the detected one first and marked `(Recommended)`:
 4. **Commit range** (`range <a>..<b>`; `range <upstream>..HEAD` is what a
    push sends; `range root..HEAD` the whole history of a first push).
 
+No option: `merge <sha>` reviews only the remerge diff of the merge at HEAD,
+refused unless both parents are pushed or stamped clean.
+
 ## Step 2: plan from memory
 
 `review.py plan --target <spec> --harness <name> ... --occasion <o>

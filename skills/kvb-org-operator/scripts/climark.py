@@ -59,6 +59,7 @@ import argparse
 import datetime
 import importlib.util
 import json
+import subprocess
 import time
 from pathlib import Path
 from types import ModuleType
@@ -169,6 +170,22 @@ def hub_words(minutes: int) -> str:
     return f"running in the hub since {minutes} min"
 
 
+def cli_minutes(entry: dict, now: float | None = None) -> int | None:
+    """Args:
+        entry: a register row.
+        now: epoch seconds, the clock when None.
+
+    Returns:
+        The minutes since a terminal started the row while its live CLI
+        mark says running, None without one; a queued mark waits in
+        queue.py hold and its granted step marks it running.
+    """
+    found = mark_of(entry)
+    if found is None or source_of(found) != CLI or found.get("state") != "running" or not live(found):
+        return None
+    return minutes_since(found.get("started"), now)
+
+
 def stamped(rasci: ModuleType, entry: dict, state: str, pid: int, source: str = CLI) -> None:
     entry[FIELD] = {"state": state, "pid": pid, "started": rasci.stamp(), "host": here(), "source": source}
 
@@ -199,17 +216,37 @@ def marked(rasci: ModuleType, row: dict, state: str, pid: int) -> bool:
 
     Returns:
         Whether the row, still open with that command and directory, now
-        carries the mark, replacing any but a live HUB mark, which keeps
-        the row.
+        carries the mark, replacing any but a live HUB mark or another
+        process's live running CLI mark, which keep the row.
     """
     with rasci.database() as tasks:
         entry = tasks.get(row["task"])
         if not entry or entry.get("status") in rasci.ENDED or (entry.get("title"), entry.get("workdir")) != (row["command"], row["directory"]):
             return False
-        if hub_minutes(entry) is not None:
+        if hub_minutes(entry) is not None or (cli_minutes(entry) is not None and not ours(entry, pid)):
             return False
         stamped(rasci, entry, state, pid)
     return True
+
+
+def run_marked(rasci: ModuleType, row: dict, argv: list[str], refused: int) -> int:
+    """Args:
+        row: as marked() takes it.
+        argv: the command to run in the row's directory.
+        refused: the exit code when marked() keeps the row.
+
+    Returns:
+        argv's exit code, run under this process's running mark, which goes
+        whatever the outcome; refused, with one line on stderr naming the
+        row, when the hub or another terminal runs it.
+    """
+    if not marked(rasci, row, "running", os.getpid()):
+        print(f"operator: {row['task']} runs in the hub or another terminal; nothing ran", file=sys.stderr)
+        return refused
+    try:
+        return subprocess.run(argv, cwd=row["directory"], check=False).returncode
+    finally:
+        unmarked(rasci, os.getpid())
 
 
 def unmarked(rasci: ModuleType, pid: int) -> int:

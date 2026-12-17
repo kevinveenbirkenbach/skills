@@ -44,9 +44,9 @@ if (owned.tag === "span") {
   listed = menu.kids[1].kids.map((kid) => [kid.attrs["data-agent"], kid.attrs.class]);
   menu.kids[1].kids[0].attrs.on.click();
 }
-const head = run('matchHead({kind: "commit", title: "fix: x", message: "fix: x\\n\\nbody\\rend", parent: "", metrics: []})');
-const message = head.kids.find((kid) => kid && kid.attrs && kid.attrs.class === "commit-message");
-const shownMessages = (card) => run(`matchHead(${JSON.stringify({kind: "ask", title: "Bash: env -C /w git commit -F m.txt", parent: "", metrics: [], ...card})})`).kids.filter((kid) => kid && kid.attrs && kid.attrs.class === "commit-message").map(text);
+const lead = run('matchLead({kind: "commit", title: "fix: x", message: "fix: x\\n\\nbody\\rend", parent: "", metrics: []})');
+const message = lead.find((kid) => kid && kid.attrs && kid.attrs.class === "commit-message");
+const shownMessages = (card) => run(`matchLead(${JSON.stringify({kind: "ask", title: "Bash: env -C /w git commit -F m.txt", parent: "", metrics: [], ...card})})`).filter((kid) => kid && kid.attrs && kid.attrs.class === "commit-message").map(text);
 const asks = {filed: shownMessages({message: "fix: filed\n\nbody\rend"}), plain: shownMessages({message: ""})};
 const why = new Map([["review:a", ["fix(store): pass", "Reveal masked code before Grant (2 masked blocks to reveal): a.sh, b.py"]], ["operator:r", ["row", "red gate: accept its risk first (Shift+D)"]]]);
 const [list, details] = run("leftOutList")(why, new Map([["review:a", "Store"]]));

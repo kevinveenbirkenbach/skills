@@ -14,6 +14,7 @@ STAGED = "staged"
 PULL = "pr"
 BRANCH = "branch"
 RANGE = "range"
+MERGE = "merge"
 ROOT = "root"
 GH_SECONDS = 30
 MAX_BYTES = 1024 * 1024
@@ -36,8 +37,9 @@ class ScopeError(Exception):
 @dataclass(frozen=True)
 class Scope:
     """Args:
-        kind: STAGED, PULL, BRANCH or RANGE.
-        base: the commit the change starts from; HEAD for STAGED.
+        kind: STAGED, PULL, BRANCH, RANGE or MERGE.
+        base: the commit the change starts from; HEAD for STAGED, the
+            re-merge of the merge's parents for MERGE (remerge.py).
         head: the last commit of the change; None for STAGED, whose change
             is the index.
         spec: the target as the operator picked it.
@@ -77,8 +79,16 @@ def root_base(repo: Path) -> str:
         fixed identity and date, unsigned, so every run in a repository
         writes the same object and a stamp's base matches the push's.
     """
-    empty = git_bytes(repo, ["mktree"], b"").decode().strip()
-    done = subprocess.run(["git", "commit-tree", "--no-gpg-sign", "-m", "empty root", empty], cwd=repo, capture_output=True, text=True, check=False, env={**os.environ, **ROOT_IDENTITY})
+    return fixed_commit(repo, git_bytes(repo, ["mktree"], b"").decode().strip(), [], "empty root")
+
+
+def fixed_commit(repo: Path, tree: str, parents: list[str], message: str) -> str:
+    """Returns:
+        The unsigned commit of tree on parents under ROOT_IDENTITY, the same
+        object on every run for the same arguments.
+    """
+    argv = ["git", "commit-tree", "--no-gpg-sign", *(item for parent in parents for item in ("-p", parent)), "-m", message, tree]
+    done = subprocess.run(argv, cwd=repo, capture_output=True, text=True, check=False, env={**os.environ, **ROOT_IDENTITY})
     if done.returncode != 0:
         raise ScopeError(f"git commit-tree: {done.stderr.strip() or done.returncode}")
     return done.stdout.strip()
@@ -149,7 +159,7 @@ def detect(repo: Path) -> str:
 
 
 def unknown(spec: str) -> ScopeError:
-    return ScopeError(f"target must be staged, pr <n>, branch <name>, range <a>..<b> or range root..<b>, not {spec!r}")
+    return ScopeError(f"target must be staged, pr <n>, branch <name>, range <a>..<b>, range root..<b> or merge <sha>, not {spec!r}")
 
 
 def named(repo: Path, kind: str, value: str, spec: str) -> Scope:
@@ -171,6 +181,11 @@ def resolve(repo: Path, spec: str) -> Scope:
     parts = spec.split()
     if parts == [STAGED]:
         return Scope(STAGED, commit(repo, "HEAD"), None, spec)
+    if len(parts) == 2 and parts[0] == MERGE:
+        # Exception: imported here, as remerge needs review_stamp, which imports this module.
+        import remerge
+
+        return remerge.scope(repo, parts[1], spec)
     if len(parts) == 2:
         return named(repo, parts[0], parts[1], spec)
     raise unknown(spec)

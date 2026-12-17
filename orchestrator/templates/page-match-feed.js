@@ -89,6 +89,17 @@
   }
 
   /**
+   * @param {object} card a deck card as withText() makes it.
+   * @returns {object} the card marked stale when it is a commit whose loaded diff holds a file the release always
+   * refuses to grant (patchesMissing()): Accept is then refused up front with that reason on the card, instead of a
+   * grant its agent can never fix, and Reject still closes it; any other card unchanged.
+   */
+  function passable(card) {
+    const missing = card.kind === "commit" && Array.isArray(card.files) && !card.unshipped && !card.stale ? patchesMissing(card.files.filter((file) => !file.pr)) : [];
+    return missing.length ? {...card, stale: true, stale_reason: `${MISSING_WORDS}: ${missing.length} of its files ship no patch, so Accept can never pass; reject it`} : card;
+  }
+
+  /**
    * @param {object} card a card as /api/match lists it.
    * @param {Map<string, number>} dropped droppedKeys().
    * @param {Object} handed handedBack().
@@ -100,7 +111,7 @@
   async function deckCard(card, dropped, handed, now) {
     const back = handed[storeKey(card)] || null;
     const parked = dropped.has(storeKey(card)) ? "dropped" : awaitingAgent(back, now) ? "handed" : "";
-    const joined = {...prJoined(withText(card)), handed: back, parked};
+    const joined = {...passable(prJoined(withText(card))), handed: back, parked};
     const signed = Array.isArray(joined.files) && !joined.unshipped ? await signedSeen(placeOf(joined), joined.files.filter((file) => !file.pr)) : {hunks: {}, whole: new Set()};
     return {...joined, seen: signed.hunks, whole: signed.whole};
   }

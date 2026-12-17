@@ -81,7 +81,7 @@
 .match-card.front { --agent-fade: color-mix(in srgb, var(--muted) 45%, transparent); --fade-h: calc(var(--card-h, 704px) / 8); --head-face: clamp(32px, calc(var(--fade-h) * 2 - 2 * var(--sp-2)), 72px); }
 .match-card.front > .match-head::after { content: ""; position: absolute; inset: 0 0 auto; z-index: -1; height: min(var(--fade-h), 100%); background: linear-gradient(180deg, var(--agent-fade), color-mix(in srgb, var(--agent-fade) 40%, transparent) 30%, transparent); pointer-events: none; border-radius: inherit; }
 .match-card.front > .match-head:has(> .match-who) { padding-top: max(var(--sp-2), calc(var(--fade-h) - var(--head-face) / 2)); }
-.match-card.front:has(.avatar-stamp) { overflow: visible; }
+.match-card.front:has(.avatar-stamp) { overflow: visible; grid-template-rows: minmax(0, auto) minmax(4rem, 1fr); }
 .match-card.front:has(.avatar-stamp) > .match-head { padding-top: calc(var(--avatar-stamp) * (.5 + var(--avatar-ring-reach)) + var(--sp-1)); border-top-left-radius: inherit; border-top-right-radius: inherit; }
 .match-head .avatar-stamp > * { left: var(--sp-3); }
 .match-card[data-stale="true"] { --bar: linear-gradient(var(--bad), var(--bad)); }
@@ -144,6 +144,7 @@ a.match-where { text-decoration: none; cursor: pointer; }
 .commit-upstream { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--warn); font-weight: 600; }
 .match-stale { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--bad); font-size: var(--fs-sm); }
 .match-body { min-height: 0; overflow: auto; padding: var(--sp-2) var(--sp-3) var(--sp-3); overscroll-behavior: contain; overflow-anchor: none; }
+.match-body > .commit-message { max-height: none; margin-bottom: var(--sp-2); overflow: visible; }
 .match-payload { display: grid; gap: 4px; margin-bottom: var(--sp-2); }
 .match-command { margin: 0; padding: 8px 10px; border-radius: 10px; background: var(--sunken); }
 .match-command-box { display: grid; gap: 4px; min-width: 0; padding: 6px 10px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }

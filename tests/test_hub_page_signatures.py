@@ -554,7 +554,7 @@ const bound = async (diff) => digest(canonical(SignItems.boundReview(diff, "cd".
   const askListed = state.inbox[0];
   const askCard = {kind: "ask", title: askListed.title, command: askListed.command, directory: askListed.directory, agent: askListed.agent, tool: askListed.tool};
   const askJudged = async (card) => outcome(await inbox.inboxSigned(askEntry, {cards: new Map([["ask:a1", card]])}));
-  swap.askCard = {same: await askJudged(askCard), tool: await askJudged({...askCard, tool: "Write"})};
+  swap.askCard = {same: await askJudged(askCard), tool: await askJudged({...askCard, tool: "Write"}), why: [(await inbox.inboxSigned(askEntry, {cards: new Map([["ask:a1", {...askCard, tool: "Write"}]])})).why, (await inbox.inboxSigned(askEntry, {...inbox.viewOf([askX]), fields: [askX.tool, askX.cwd]})).why, (await inbox.inboxSigned(askEntry)).why]};
   swap.askSheet = {
     whole: outcome(await inbox.inboxSigned(askEntry, {...inbox.viewOf([askX]), fields: [askX.tool, askX.command, askX.cwd]})),
     noCommand: outcome(await inbox.inboxSigned(askEntry, {...inbox.viewOf([askX]), fields: [askX.tool, askX.cwd]})),
@@ -699,8 +699,8 @@ class TestRenderedSigns(unittest.TestCase):
     def test_a_review_grant_whose_text_file_ships_no_patch_is_refused_and_a_binary_one_is_not(self):
         self.assertEqual(self.data["swap"]["missing"], {"overLimit": "missing", "unnoted": "missing", "binary": "signed", "script": "missing", "runnable": "missing", "modeOnly": "signed"})
 
-    def test_a_match_ask_card_naming_another_tool_than_listed_is_refused(self):
-        self.assertEqual(self.data["swap"]["askCard"], {"same": "signed", "tool": "other"})
+    def test_a_match_ask_card_naming_another_tool_than_listed_is_refused_naming_the_check_never_a_value(self):
+        self.assertEqual(self.data["swap"]["askCard"], {"same": "signed", "tool": "other", "why": ["card differs in tool", "a signed field is not shown whole", "nothing shown for the entry"]})
 
     def test_a_grant_sheet_signs_an_ask_only_when_it_rendered_its_tool_command_and_cwd(self):
         self.assertEqual(self.data["swap"]["askSheet"], {"whole": "signed", "noCommand": "other"})
