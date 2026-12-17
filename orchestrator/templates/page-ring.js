@@ -58,7 +58,7 @@
           return;
         }
         detail.dataset.metric = sub.metric;
-        detail.replaceChildren(h("button", {type: "button", class: "score-detail-close", "aria-label": "Close", title: "Close", on: {click: close}}, icon("bi-x")),
+        detail.replaceChildren(h("button", {type: "button", class: "score-detail-close", "aria-label": "Close", "data-tip": "Close", on: {click: close}}, icon("bi-x")),
           h("strong", {}, `${sub.emoji} ${sub.label} ${Math.round(sub.value)}`), h("span", {}, sub.reason), h("em", {}, sub.source || ""));
         detail.hidden = false;
         node.classList.add("open");
