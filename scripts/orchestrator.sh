@@ -77,7 +77,7 @@ RESOURCES_UNIT="${NAME}-resources"
 TOKENS_UNIT="${NAME}-tokens"
 GITHUB_UNIT="${NAME}-github"
 OPENPROJECT_UNIT="${NAME}-openproject"
-MATRIX_UNIT="${NAME}-matrix"
+MATRIX_UNIT="${NAME}-matrix" CHANNELS_UNIT="${NAME}-channels"
 AVATARS_UNIT="${NAME}-avatars" BELTS_UNIT="${NAME}-belts"
 CONNECTIONS_UNIT="${NAME}-connections"
 FLOWS_UNIT="${NAME}-flows"
@@ -234,7 +234,7 @@ install_hub() {
 	cp -L --remove-destination --preserve=mode,timestamps "${REPO_ROOT}/orchestrator/client/legacy.py" "${HUB}/client/legacy.py"
 	# Python loads a cached .pyc whose header matches the source mtime and size, and cp -a keeps the mtime: one planted in the sandbox-writable tree would run on the host
 	find -H "${HUB}" \( -name __pycache__ -o -name '*.py[co]' \) -prune -exec rm -rf {} +
-	chmod +x "${HUB}/client/permission_hook.py" "${HUB}/client/runner.py" "${HUB}/client/runner-row" "${HUB}/client/runner-admit" "${HUB}/client/askpass.sh" "${HUB}/client/approval.py" "${HUB}/client/cleanup.py" "${HUB}/client/offices.py" "${HUB}/client/sessions.py" "${HUB}/client/resources.py" "${HUB}/client/github.py" "${HUB}/client/openproject.py" "${HUB}/client/matrix.py" "${HUB}/client/avatars.py" "${HUB}/client/belts.py" "${HUB}/client/connections.py" "${HUB}/client/settings_writer.py" "${HUB}/client/skills_index.py" "${HUB}/client/connect.py"
+	chmod +x "${HUB}/client/permission_hook.py" "${HUB}/client/runner.py" "${HUB}/client/runner-row" "${HUB}/client/runner-admit" "${HUB}/client/askpass.sh" "${HUB}/client/approval.py" "${HUB}/client/cleanup.py" "${HUB}/client/offices.py" "${HUB}/client/sessions.py" "${HUB}/client/resources.py" "${HUB}/client/github.py" "${HUB}/client/openproject.py" "${HUB}/client/matrix.py" "${HUB}/client/channels.py" "${HUB}/client/avatars.py" "${HUB}/client/belts.py" "${HUB}/client/connections.py" "${HUB}/client/settings_writer.py" "${HUB}/client/skills_index.py" "${HUB}/client/connect.py"
 	bash "${REPO_ROOT}/scripts/client-venv.sh" "${HUB}" || warn "skills: building ${HUB}/client-venv failed; the connections service cannot start until an install builds it."
 	python3 -c 'import json, sys; open(sys.argv[1], "w", encoding="utf-8").write(json.dumps({"repo": sys.argv[2]}) + "\n")' "${STATE}/source.json" "${REPO_ROOT}"
 	log "skills: the PermissionRequest hook client is ${HUB}/client/permission_hook.py"
@@ -363,11 +363,11 @@ people_timers() {
 		warn "skills: no systemd user session; Matrix messages wait and people show generated faces."
 		return 0
 	fi
-	cp -f "${HUB}/systemd/${MATRIX_UNIT}.service" "${HUB}/systemd/${MATRIX_UNIT}.timer" "${HUB}/systemd/${AVATARS_UNIT}.service" "${HUB}/systemd/${AVATARS_UNIT}.timer" "${HUB}/systemd/${BELTS_UNIT}.service" "${HUB}/systemd/${BELTS_UNIT}.timer" "${HUB}/systemd/${CONNECTIONS_UNIT}.service" "${HUB}/systemd/${CONNECTIONS_UNIT}.timer" "${UNITS}/"
+	cp -f "${HUB}/systemd/${MATRIX_UNIT}.service" "${HUB}/systemd/${MATRIX_UNIT}.timer" "${HUB}/systemd/${CHANNELS_UNIT}.service" "${HUB}/systemd/${CHANNELS_UNIT}.timer" "${HUB}/systemd/${AVATARS_UNIT}.service" "${HUB}/systemd/${AVATARS_UNIT}.timer" "${HUB}/systemd/${BELTS_UNIT}.service" "${HUB}/systemd/${BELTS_UNIT}.timer" "${HUB}/systemd/${CONNECTIONS_UNIT}.service" "${HUB}/systemd/${CONNECTIONS_UNIT}.timer" "${UNITS}/"
 	systemctl --user daemon-reload
-	systemctl --user enable --now "${MATRIX_UNIT}.timer" "${AVATARS_UNIT}.timer" "${BELTS_UNIT}.timer" "${CONNECTIONS_UNIT}.timer"
-	systemctl --user restart "${MATRIX_UNIT}.timer" "${AVATARS_UNIT}.timer" "${BELTS_UNIT}.timer" "${CONNECTIONS_UNIT}.timer"
-	log "skills: ${MATRIX_UNIT}.timer sends signed Matrix messages and syncs replies every 30 seconds with the keyring token (secret-tool lookup service kvb-orchestrator account matrix); ${AVATARS_UNIT}.timer keeps the pictures of the operator and the people in ${KEPT}/people; ${BELTS_UNIT}.timer recomputes the belts once a day from public GitHub figures and the agents' own records into ${STATE}/belts.json; ${CONNECTIONS_UNIT}.timer stores the account popup's credentials in the Secret Service and reports the connections every 60 seconds"
+	systemctl --user enable --now "${MATRIX_UNIT}.timer" "${CHANNELS_UNIT}.timer" "${AVATARS_UNIT}.timer" "${BELTS_UNIT}.timer" "${CONNECTIONS_UNIT}.timer"
+	systemctl --user restart "${MATRIX_UNIT}.timer" "${CHANNELS_UNIT}.timer" "${AVATARS_UNIT}.timer" "${BELTS_UNIT}.timer" "${CONNECTIONS_UNIT}.timer"
+	log "skills: ${MATRIX_UNIT}.timer sends signed Matrix messages and syncs replies every 30 seconds with the keyring token (secret-tool lookup service kvb-orchestrator account matrix); ${CHANNELS_UNIT}.timer relays the external identities ~/.config/kvb-orchestrator/channels.json maps between their Matrix rooms and the radio every 30 seconds with the same token; ${AVATARS_UNIT}.timer keeps the pictures of the operator and the people in ${KEPT}/people; ${BELTS_UNIT}.timer recomputes the belts once a day from public GitHub figures and the agents' own records into ${STATE}/belts.json; ${CONNECTIONS_UNIT}.timer stores the account popup's credentials in the Secret Service and reports the connections every 60 seconds"
 }
 
 openproject_timer() {
@@ -475,7 +475,7 @@ stop_all() {
 	fi
 	if has_systemd; then
 		if ((DRAINED)); then local units=(); else arm_runner; local units=("${RUNNER}"); fi
-		systemctl --user stop "${units[@]}" "${OFFICES_UNIT}.path" "${OFFICES_UNIT}.service" "${RESOURCES_UNIT}.timer" "${RESOURCES_UNIT}.service" "${TOKENS_UNIT}.timer" "${TOKENS_UNIT}.service" "${GITHUB_UNIT}.timer" "${GITHUB_UNIT}.service" "${OPENPROJECT_UNIT}.timer" "${OPENPROJECT_UNIT}.service" "${MATRIX_UNIT}.timer" "${MATRIX_UNIT}.service" "${AVATARS_UNIT}.timer" "${AVATARS_UNIT}.service" "${BELTS_UNIT}.timer" "${BELTS_UNIT}.service" "${CONNECTIONS_UNIT}.timer" "${CONNECTIONS_UNIT}.service" "${FLOWS_UNIT}.timer" "${FLOWS_UNIT}.path" "${FLOWS_UNIT}.service" &>/dev/null || return 0
+		systemctl --user stop "${units[@]}" "${OFFICES_UNIT}.path" "${OFFICES_UNIT}.service" "${RESOURCES_UNIT}.timer" "${RESOURCES_UNIT}.service" "${TOKENS_UNIT}.timer" "${TOKENS_UNIT}.service" "${GITHUB_UNIT}.timer" "${GITHUB_UNIT}.service" "${OPENPROJECT_UNIT}.timer" "${OPENPROJECT_UNIT}.service" "${MATRIX_UNIT}.timer" "${MATRIX_UNIT}.service" "${CHANNELS_UNIT}.timer" "${CHANNELS_UNIT}.service" "${AVATARS_UNIT}.timer" "${AVATARS_UNIT}.service" "${BELTS_UNIT}.timer" "${BELTS_UNIT}.service" "${CONNECTIONS_UNIT}.timer" "${CONNECTIONS_UNIT}.service" "${FLOWS_UNIT}.timer" "${FLOWS_UNIT}.path" "${FLOWS_UNIT}.service" &>/dev/null || return 0
 	fi
 }
 
@@ -484,7 +484,7 @@ start_all() {
 		docker compose --file "${HUB}/compose.yml" start || warn "skills: starting the Orchestrator failed"
 	fi
 	if has_systemd; then
-		for unit in "${OFFICES_UNIT}.path" "${RESOURCES_UNIT}.timer" "${TOKENS_UNIT}.timer" "${GITHUB_UNIT}.timer" "${OPENPROJECT_UNIT}.timer" "${MATRIX_UNIT}.timer" "${AVATARS_UNIT}.timer" "${BELTS_UNIT}.timer" "${CONNECTIONS_UNIT}.timer" "${FLOWS_UNIT}.timer" "${FLOWS_UNIT}.path" "${RUNNER}"; do
+		for unit in "${OFFICES_UNIT}.path" "${RESOURCES_UNIT}.timer" "${TOKENS_UNIT}.timer" "${GITHUB_UNIT}.timer" "${OPENPROJECT_UNIT}.timer" "${MATRIX_UNIT}.timer" "${CHANNELS_UNIT}.timer" "${AVATARS_UNIT}.timer" "${BELTS_UNIT}.timer" "${CONNECTIONS_UNIT}.timer" "${FLOWS_UNIT}.timer" "${FLOWS_UNIT}.path" "${RUNNER}"; do
 			if [[ "$(systemctl --user is-enabled "${unit}" 2>/dev/null || true)" == "enabled" ]]; then systemctl --user start "${unit}" || true; fi
 		done
 	fi
