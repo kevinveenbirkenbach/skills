@@ -225,7 +225,7 @@ def probed(source: str, shortcuts: Path = SHORTCUTS) -> dict:
 class TestMatchFocus(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.source = MATCH.read_text(encoding="utf-8")
+        cls.source = MATCH.read_text(encoding="utf-8") + (HUB / "templates" / "matchsummary.js").read_text(encoding="utf-8")
         cls.data = probed(cls.source)
 
     def test_enter_opens_focus_mode_on_page_one_of_seven(self):

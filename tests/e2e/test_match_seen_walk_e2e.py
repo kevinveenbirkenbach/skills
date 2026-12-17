@@ -105,6 +105,19 @@ LATER = "\n@@ -20,2 +21,3 @@\n line 20\n+added later\n line 21"
 
 @unittest.skipUnless(shutil.which(os.environ.get("CHROMIUM", "chromium")), "no Chromium")
 class TestMatchSeenWalk(deck.ReleaseDeck):
+    def walk_one(self, step):
+        """Args:
+            step: the one browser step to drive.
+
+        Returns:
+            The driven data and its first probe result, asserted error-free.
+        """
+        with mock.patch.object(batches, "UNDO", 0.3):
+            data = self.drive([step], self.authenticator(), init=deck.INIT)
+        found = data["results"][0]
+        self.assertNotIn("error", found, found)
+        return data, found
+
     def test_chromium_w_and_s_step_files_in_one_stream_accept_opens_once_every_file_was_seen_and_without_sign_on_a_reload_starts_unseen(self):
         OUT.mkdir(parents=True, exist_ok=True)
         commit = f"review:{self.commit}"
@@ -133,10 +146,7 @@ class TestMatchSeenWalk(deck.ReleaseDeck):
     def test_chromium_d_pressed_back_to_back_through_every_file_counts_each_file_seen_and_opens_accept(self):
         commit = f"review:{self.commit}"
         step = {"width": 1366, "height": 900, "url": f"{self.base}?1366-dash#tasks/match", "wait": 1500, "shot": None, "probe": deck.probe(DASH, commit=commit)}
-        with mock.patch.object(batches, "UNDO", 0.3):
-            data = self.drive([step], self.authenticator(), init=deck.INIT)
-        found = data["results"][0]
-        self.assertNotIn("error", found, found)
+        data, found = self.walk_one(step)
         self.assertGreater(found["files"], 1, found)
         self.assertEqual((found["marks"], found["summary"]), (["seen"] * found["files"], found["files"]), found)
         self.assertEqual(found["after"]["disabled"], False, found)
@@ -145,10 +155,7 @@ class TestMatchSeenWalk(deck.ReleaseDeck):
         diff = [{"path": f"locale/l{index:03}/LC_MESSAGES/docs.po", "status": "M", "mode": "100644", "additions": 1, "deletions": 0, "patch": matched.patch(400), "note": ""} for index in range(HELD_FILES)]
         commit = f"review:{self.review('feat: many locale files', '/repo/.worktrees/feature/locales', 'feature/locales', 'Store', diff)}"
         step = {"width": 1366, "height": 900, "url": f"{self.base}?1366-held#tasks/match", "wait": 1500, "shot": None, "probe": deck.probe(HELD, commit=commit, repeat_ms=str(REPEAT_MS))}
-        with mock.patch.object(batches, "UNDO", 0.3):
-            data = self.drive([step], self.authenticator(), init=deck.INIT)
-        found = data["results"][0]
-        self.assertNotIn("error", found, found)
+        data, found = self.walk_one(step)
         files = found["files"]
         self.assertEqual(files, HELD_FILES, {key: found[key] for key in ("files", "done", "elapsed")})
         self.assertTrue(found["done"], found["elapsed"])

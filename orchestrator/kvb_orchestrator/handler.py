@@ -16,7 +16,6 @@ from . import (
     harbour,
     harbour_release,
     harbour_steer,
-    oidc,
     principalcalls,
     sso,
 )
@@ -33,7 +32,7 @@ from .connections import (
 from .containers import CONTAINERS_POST, CONTAINERS_ROUTE
 from .diffs import DIFF_BODY_LIMIT
 from .engines import INPUT_LIMIT, STT_LIMIT
-from .errors import ToolError, Unsigned
+from .errors import Unsigned
 from .exchange import PLAIN_CSP, Exchange
 from .externalagents import EXTERNAL_ACTIONS, EXTERNAL_READS
 from .fields import single
@@ -67,6 +66,7 @@ from .reviewing import WITHDRAW_ROUTE
 from .scores import scored
 from .seen import OPERATOR
 from .skillindex import SKILLS_INDEX, served
+from .ssoserving import SsoServing
 from .usage import usage_view
 from .wiplimit import WIP_ROUTE
 
@@ -194,9 +194,41 @@ CLIENT_GETS = (MATCH_ROUTE, HOST_ROUTE, JOBS_ROUTE, PRINCIPAL_JOBS, *CLIENT_READ
 CLIENT_POSTS = (*HOOK_POSTS, *LOCAL_POSTS, STATUS_ROUTE, PRINCIPAL_REPORT, HOST_OFFER, PREVIEWS_ROUTE, RESTART_ROUTE, SOURCE_DETAILS_ROUTE, HARNESSES_ROUTE, CONTAINERS_POST)
 COOKIE_VALUE = re.compile(r"[A-Za-z0-9_-]{16,128}")
 ACTION_POSTS = (*JOB_LOG_POSTS, ACCOUNTS_ROUTE, *ACCOUNTS_IMPORT, ACCOUNT_PIN_ROUTE, ACCOUNT_PIN_SIGN_ROUTE, SCHEDULES_ROUTE, LIMITS_SIGN_ROUTE, MACHINE_ROUTE, MACHINE_SIGN_ROUTE, OPENED_ROUTE, "/api/rules", "/api/nl", SETTINGS_ROUTE, TTS_ROUTE, STT_ROUTE, SIGN_ROUTE, RULE_SIGN_ROUTE, RULE_MATCH_ROUTE, RULE_SUGGEST_ROUTE, RULE_ASSIST_ROUTE, CLEANUP_ROUTE, MASTER_ROUTE, MASTER_PLAN_ROUTE, OFFICES_ROUTE, TASKS_ROUTE, VOICE_ROUTE, MESSAGE_SIGN_ROUTE, SETTINGS_SIGN_ROUTE, CHOICES_ROUTE, CHOICES_SIGN_ROUTE, GATES_ROUTE, QUEUE_ROUTE, GITHUB_ACTIONS_ROUTE, SOURCE_ACTIONS_ROUTE, SOURCE_WANT_ROUTE, PRUNE_ROUTE, DISMISS_ROUTE, TOKEN_ROUTE, CONNECT_ROUTE, *FIREWALL_POSTS, *NEEDS_ACTIONS, *CANCEL_ACTIONS, *LEAK_ACTIONS, *START_ACTIONS, *harbour_steer.ROUTES.values())
+HUB_READS = {
+    "/api/tree": "repositories",
+    QUEUE_ROUTE: "queue_view",
+    LIMITS_ROUTE: "limits_view",
+    MACHINE_ROUTE: "machine_view",
+    MATCH_ROUTE: "match_cards",
+    CLOSED_ROUTE: "match_closed",
+    MASTER_ROUTE: "master_view",
+    HUMANS_ROUTE: "humans_page",
+    FLOWS_ROUTE: "flows_view",
+    WIP_ROUTE: "wip_view",
+    CONNECTIONS_ROUTE: "connections_view",
+    HOST_ROUTE: "host_view",
+    SOURCES_ROUTE: "source_view",
+    RULE_ASSIST_ROUTE: "assist_choices",
+    MODELS_ROUTE: "models_view",
+    ROUTING_ROUTE: "routing_view",
+    CONTAINERS_ROUTE: "containers_view",
+    **EXTERNAL_READS,
+}
+QUERY_READS = {"/api/stream": "stream", FLOW_ROUTE: "flow_view", "/api/subagents": "subagents", AUDIT_ROUTE: "audit_page", FILE_AUDIT_ROUTE: "file_audit", DATA_ROUTE: "data_view"}
+GATED_READS = {
+    JOBS_ROUTE: ("connect_jobs", "the connections client calls", True),
+    PRINCIPAL_JOBS: ("principal_jobs", "the connections client calls", True),
+    **{path: ("human_wanted" if path == HUMANS_WANTED else "matrix_jobs", "the host clients call", False) for path in CLIENT_READS},
+    "/api/runner/jobs": ("runner_jobs", "the runner calls", False),
+    PREVIEWS_ROUTE: ("preview_rows", "the runner calls", False),
+    PR_WANTED_ROUTE: ("pr_wanted", "the runner calls", False),
+    SOURCE_WANTED_ROUTE: ("details_wanted", "the runner calls", False),
+    ADMISSIONS_ROUTE: ("admission_list", "the runner calls", False),
+}
+GROUP_READS = ((CLEANUP_STATE, "cleanup_state"), (MASTER_STATE, "master_state"), (OFFICE_STATE, "office_state"), (PROOF_ROUTE, "review_proof"), (RULE_ASSIST_JOB, "assist_reply"))
 
 
-class Handler(Exchange):
+class Handler(SsoServing, Exchange):
     def speak(self, body: bytes) -> None:
         headers = {"Content-Security-Policy": PLAIN_CSP}
         hub = self.server.hub
@@ -320,52 +352,9 @@ class Handler(Exchange):
             raise Unsigned(f"sign in first: {sso.LOGIN_ROUTE}")
         return session["principal"]
 
-    def see_other(self, location: str, cookie: str) -> None:
-        self.send_response(HTTPStatus.FOUND)
-        for name, value in {"Location": location, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer", "Content-Length": "0", **({"Set-Cookie": cookie} if cookie else {})}.items():
-            self.send_header(name, value)
-        self.end_headers()
-
     def sso_page(self, status: HTTPStatus, title: str, message: str, onward: str, cookie: str) -> None:
         headers = {"Content-Security-Policy": sso.PAGE_CSP, "X-Frame-Options": "DENY", **({"Set-Cookie": cookie} if cookie else {})}
         self.send(status, "text/html; charset=utf-8", sso.sso_page(title, message, onward), headers)
-
-    def sso_login(self, host: str) -> None:
-        """Args:
-            host: the Host the browser named; the login starts on
-                localhost:<port> only, where the callback lands, so the
-                flow cookie goes along.
-        """
-        local = f"localhost:{self.server.hub.public_port}"
-        if host != local:
-            self.see_other(f"http://{local}{sso.LOGIN_ROUTE}", "")
-            return
-        try:
-            authorize, binding = self.server.hub.sso_start(self.cookie(sso.SESSION_COOKIE), time.time())
-        except oidc.Refused as refusal:
-            self.sso_page(HTTPStatus.SERVICE_UNAVAILABLE, "Sign-in not possible", str(refusal), "", "")
-            return
-        self.see_other(authorize, sso.flow_cookie(binding))
-
-    def sso_callback(self) -> None:
-        hub = self.server.hub
-        try:
-            token, cookie, record = hub.sso_finish(self.query(), self.cookie(sso.FLOW_COOKIE), time.time())
-        except (oidc.Refused, ToolError) as refusal:
-            self.sso_page(HTTPStatus.FORBIDDEN, "Not signed in", str(refusal), sso.LOGIN_ROUTE, "")
-            return
-        nonce = secrets.token_urlsafe(18)
-        headers = {"Content-Security-Policy": sso.SIGNED_IN_CSP.format(nonce), "X-Frame-Options": "DENY", **({"Set-Cookie": sso.session_cookie(cookie, sso.ABSOLUTE_SECONDS)} if cookie else {})}
-        self.send(HTTPStatus.OK, "text/html; charset=utf-8", sso.signed_in_page(record["name"], token, nonce), headers)
-
-    def sso_logout(self, _body: bytes) -> None:
-        hub = self.server.hub
-        payload = hub.sso_logout(hub.sso_session(self.token(), self.cookie(sso.SESSION_COOKIE), time.time()))
-        self.send(HTTPStatus.OK, "application/json", json.dumps(payload).encode(), {"Content-Security-Policy": PLAIN_CSP, "Set-Cookie": sso.session_cookie("", 0)})
-
-    def sso_status(self) -> None:
-        hub = self.server.hub
-        self.answer(lambda: hub.sso_view(hub.sso_session(self.token(), self.cookie(sso.SESSION_COOKIE), time.time())), HTTPStatus.OK)
 
     def replay_voice(self, note_id: str) -> None:
         headers = {"Content-Security-Policy": PLAIN_CSP}
@@ -373,173 +362,149 @@ class Handler(Exchange):
 
     def do_GET(self) -> None:
         path = urlsplit(self.path).path
-        hub = self.server.hub
-        route = ROUTE.fullmatch(path)
-        item = ITEM.fullmatch(path)
-        entry = ENTRY.fullmatch(path)
-        proof = PROOF_ROUTE.fullmatch(path)
-        vendored = VENDOR_ROUTE.fullmatch(path)
-        bundled = STATIC_ROUTE.fullmatch(path)
-        tile = harbour.TILE_ROUTE.fullmatch(path)
-        cleanup = CLEANUP_STATE.fullmatch(path)
-        master = MASTER_STATE.fullmatch(path)
-        office = OFFICE_STATE.fullmatch(path)
-        voice = VOICE_ITEM.fullmatch(path)
-        diff = DIFF_ROUTE.fullmatch(path)
-        whole = FILE_ROUTE.fullmatch(path)
-        firewall = self.firewall_reader(path)
         host = self.host()
         if host is None:
             self.send_text(HTTPStatus.FORBIDDEN, "forbidden host")
-        elif not self.admitted(path):
             return
-        elif path == sso.LOGIN_ROUTE:
-            self.sso_login(host)
-        elif path == sso.CALLBACK_ROUTE:
-            self.sso_callback()
-        elif path == sso.SSO_ROUTE:
-            self.sso_status()
-        elif path == "/":
-            self.index()
-        elif path == ENCODER_ROUTE:
-            self.encoder()
-        elif firewall:
-            self.answer(firewall, HTTPStatus.OK)
-        elif diff:
-            self.answer(lambda: hub.diff_of(diff.group(1), diff.group(2)), HTTPStatus.OK)
-        elif whole and whole.group(3):
-            self.frame(whole.group(1), whole.group(2))
-        elif whole:
-            self.answer(lambda: hub.file_of(whole.group(1), whole.group(2), self.query()), HTTPStatus.OK)
-        elif vendored and vendored.group(1) in VENDOR:
-            self.vendored(*VENDOR[vendored.group(1)])
-        elif bundled:
-            self.bundled(bundled.group(1))
-        elif tile:
-            self.attempt(lambda: harbour.picture(hub.templates, *tile.groups()), lambda found: self.send(HTTPStatus.OK, found[0], found[1], {"Content-Security-Policy": PLAIN_CSP, "Cache-Control": harbour.CACHE}))
-        elif path == harbour.VIEW_ROUTE:
-            self.answer(lambda: {**harbour_steer.view(harbour.view(hub.tree.get(), hub.council), hub.council, self.operator()),
-                                 "releases": harbour_release.releases(hub.tree, hub.council, hub.history.rows(), hub.jobs.listed(), hub.kept / GITHUB),
-                                 "cpu": harbour_release.cpu_band(hub.speech_gate.state(), hub.limits_view)}, HTTPStatus.OK)
-        elif voice and voice.group(2):
-            self.replay_voice(voice.group(1))
-        elif voice:
-            self.answer(lambda: hub.voice_notes.get(voice.group(1)), HTTPStatus.OK)
-        elif cleanup:
-            self.answer(lambda: hub.cleanup_state(cleanup.group(1)), HTTPStatus.OK)
-        elif master:
-            self.answer(lambda: hub.master_state(master.group(1)), HTTPStatus.OK)
-        elif path == MASTER_ROUTE:
-            self.answer(hub.master_view, HTTPStatus.OK)
-        elif office:
-            self.answer(lambda: hub.office_state(office.group(1)), HTTPStatus.OK)
-        elif proof:
-            self.answer(lambda: hub.review_proof(proof.group(1)), HTTPStatus.OK)
-        elif path == "/api/state":
-            self.attempt(lambda: hub.window(self.query()), lambda body: self.send_body(HTTPStatus.OK, body))
-        elif path == "/api/stream":
-            self.answer(lambda: hub.stream(self.query()), HTTPStatus.OK)
-        elif path == "/api/events":
-            self.attempt(lambda: hub.events(self.query()), self.send_tagged)
-        elif path == "/api/tree":
-            self.answer(hub.repositories, HTTPStatus.OK)
-        elif path == QUEUE_ROUTE:
-            self.answer(hub.queue_view, HTTPStatus.OK)
-        elif path == LIMITS_ROUTE:
-            self.answer(hub.limits_view, HTTPStatus.OK)
-        elif path == MACHINE_ROUTE:
-            self.answer(hub.machine_view, HTTPStatus.OK)
-        elif path == "/api/skills":
-            self.answer(lambda: served(hub.tree.file.with_name(SKILLS_INDEX)), HTTPStatus.OK)
-        elif path == MATCH_ROUTE:
-            self.answer(hub.match_cards, HTTPStatus.OK)
-        elif path == CLOSED_ROUTE:
-            self.answer(hub.match_closed, HTTPStatus.OK)
-        elif path == ACCOUNTS_ROUTE:
-            self.answer(lambda: hub.accounts.view(time.time()), HTTPStatus.OK)
-        elif path == ACCOUNTS_EXPORT:
-            self.export_accounts()
-        elif path == HUMANS_ROUTE:
-            self.answer(hub.humans_page, HTTPStatus.OK)
-        elif path == FLOWS_ROUTE:
-            self.answer(hub.flows_view, HTTPStatus.OK)
-        elif path == FLOW_ROUTE:
-            self.answer(lambda: hub.flow_view(self.query()), HTTPStatus.OK)
-        elif path == WIP_ROUTE:
-            self.answer(hub.wip_view, HTTPStatus.OK)
-        elif AVATAR_ROUTE.fullmatch(path):
-            self.avatar(AVATAR_ROUTE.fullmatch(path).group(1))
-        elif path == CONNECTIONS_ROUTE:
-            self.answer(hub.connections_view, HTTPStatus.OK)
-        elif path == CALLBACK_ROUTE:
-            self.oauth_callback()
-        elif path in EXTERNAL_READS:
-            self.answer(getattr(hub, EXTERNAL_READS[path]), HTTPStatus.OK)
-        elif path == HOST_ROUTE:
-            self.answer(hub.host_view, HTTPStatus.OK)
-        elif path in (JOBS_ROUTE, PRINCIPAL_JOBS):
-            if self.client():
-                self.host_signed(b"", hub.connect_jobs if path == JOBS_ROUTE else hub.principal_jobs)
-            else:
-                self.send_text(HTTPStatus.FORBIDDEN, "forbidden: the connections client calls with the X-Kvb-Orchestrator header and no origin only")
-        elif path in CLIENT_READS:
-            if self.client():
-                self.answer(hub.human_wanted if path == HUMANS_WANTED else hub.matrix_jobs, HTTPStatus.OK)
-            else:
-                self.send_text(HTTPStatus.FORBIDDEN, "forbidden: the host clients call with the X-Kvb-Orchestrator header and no origin only")
-        elif path == GITHUB_ROUTE:
-            self.answer(lambda: {**github_served(hub.kept / GITHUB, hub.settings.get()["github"]["mig"]), "actions": hub.github_actions()}, HTTPStatus.OK)
-        elif path == OPENPROJECT_ROUTE:
-            self.answer(lambda: openproject_served(hub.kept / OPENPROJECT), HTTPStatus.OK)
-        elif path == SOURCES_ROUTE:
-            self.answer(hub.source_view, HTTPStatus.OK)
-        elif path == GITHUB_HISTORY_ROUTE:
-            self.answer(lambda: history_served(hub.kept / GITHUB, hub.span(self.query(), time.time())), HTTPStatus.OK)
-        elif path == "/api/resources":
-            self.answer(lambda: sampled(hub.kept / RESOURCES, hub.span(self.query(), time.time())), HTTPStatus.OK)
-        elif path == USAGE_ROUTE:
-            self.answer(lambda: usage_view(hub.kept / RESOURCES, self.query(), time.time()), HTTPStatus.OK)
-        elif path == "/api/scores":
-            self.answer(lambda: scored(hub.council, hub.scripts.skills, hub.span(self.query(), time.time())), HTTPStatus.OK)
-        elif path == "/api/rates":
-            self.answer(lambda: rated(hub.council, hub.kept, (now := time.time()), hub.span(self.query(), now)), HTTPStatus.OK)
-        elif path == VIEW_ROUTE:
-            self.answer(hub.view_store.get, HTTPStatus.OK)
-        elif path == "/api/subagents":
-            self.answer(lambda: hub.subagents(self.query()), HTTPStatus.OK)
-        elif path == RULE_ASSIST_ROUTE:
-            self.answer(hub.assist_choices, HTTPStatus.OK)
-        elif assisted := RULE_ASSIST_JOB.fullmatch(path):
-            self.answer(lambda: hub.assist_reply(assisted.group(1)), HTTPStatus.OK)
-        elif path == AUDIT_ROUTE:
-            self.answer(lambda: hub.audit_page(self.query()), HTTPStatus.OK)
-        elif path == FILE_AUDIT_ROUTE:
-            self.answer(lambda: hub.file_audit(self.query()), HTTPStatus.OK)
-        elif path == DATA_ROUTE:
-            self.answer(lambda: hub.data_view(self.query()), HTTPStatus.OK)
-        elif path == MODELS_ROUTE:
-            self.answer(hub.models_view, HTTPStatus.OK)
-        elif path == ROUTING_ROUTE:
-            self.answer(hub.routing_view, HTTPStatus.OK)
-        elif path == CONTAINERS_ROUTE:
-            self.answer(hub.containers_view, HTTPStatus.OK)
-        elif path == MEMORY_ROUTE:
-            self.answer(memory_view, HTTPStatus.OK)
-        elif path in ("/api/runner/jobs", PREVIEWS_ROUTE, PR_WANTED_ROUTE, SOURCE_WANTED_ROUTE, ADMISSIONS_ROUTE):
-            if self.client():
-                self.answer({"/api/runner/jobs": hub.runner_jobs, PREVIEWS_ROUTE: hub.preview_rows, PR_WANTED_ROUTE: hub.pr_wanted, SOURCE_WANTED_ROUTE: hub.details_wanted, ADMISSIONS_ROUTE: hub.admission_list}[path], HTTPStatus.OK)
-            else:
-                self.send_text(HTTPStatus.FORBIDDEN, "forbidden: the runner calls with the X-Kvb-Orchestrator header and no origin only")
-        elif entry:
-            self.answer(lambda: hub.entry(int(entry.group(1))), HTTPStatus.OK)
-        elif item and item.group(3) is None:
-            self.answer(lambda: (hub.ask_wait if item.group(1) == "asks" else hub.question_wait)(item.group(2), self.query()), HTTPStatus.OK)
-        elif route and route.group(2) in STORED:
-            self.stored(route.group(1), route.group(2))
-        elif route or item or path in ("/mcp", sso.LOGOUT_ROUTE) or path in POSTS or path in ACTION_POSTS or BOARD.fullmatch(path) or self.posted(path):
+        if not self.admitted(path):
+            return
+        found = self.reader(path, host)
+        if found is not None:
+            found()
+        elif self.other_method(path):
             self.not_allowed()
         else:
             self.send_text(HTTPStatus.NOT_FOUND, "not found")
+
+    def other_method(self, path: str) -> bool:
+        """Returns:
+            Whether the path answers another method than GET.
+        """
+        known = (*POSTS, *ACTION_POSTS, "/mcp", sso.LOGOUT_ROUTE)
+        return path in known or any(pattern.fullmatch(path) for pattern in (ROUTE, ITEM, BOARD)) or self.posted(path)
+
+    def replying(self, run: Callable[[], object]) -> Callable[[], None]:
+        return lambda: self.answer(run, HTTPStatus.OK)
+
+    def reader(self, path: str, host: str) -> Callable[[], None] | None:
+        """Args:
+            path: the request path, past admitted().
+            host: the Host the browser named.
+
+        Returns:
+            What answers the GET of the path, None when no read route owns it.
+        """
+        hub = self.server.hub
+        firewall = self.firewall_reader(path)
+        special = self.special_reads(hub, host)
+        if path in HUB_READS:
+            return self.replying(getattr(hub, HUB_READS[path]))
+        if path in QUERY_READS:
+            return self.replying(lambda: getattr(hub, QUERY_READS[path])(self.query()))
+        if path in GATED_READS:
+            return lambda: self.gated(path)
+        if path in special:
+            return special[path]
+        if firewall:
+            return self.replying(firewall)
+        return self.pattern_reader(path, hub)
+
+    def special_reads(self, hub: object, host: str) -> dict[str, Callable[[], None]]:
+        return {
+            sso.LOGIN_ROUTE: lambda: self.sso_login(host),
+            sso.CALLBACK_ROUTE: self.sso_callback,
+            sso.SSO_ROUTE: self.sso_status,
+            "/": self.index,
+            ENCODER_ROUTE: self.encoder,
+            harbour.VIEW_ROUTE: self.replying(self.harbour_view),
+            "/api/state": lambda: self.attempt(lambda: hub.window(self.query()), lambda body: self.send_body(HTTPStatus.OK, body)),
+            "/api/events": lambda: self.attempt(lambda: hub.events(self.query()), self.send_tagged),
+            "/api/skills": self.replying(lambda: served(hub.tree.file.with_name(SKILLS_INDEX))),
+            ACCOUNTS_ROUTE: self.replying(lambda: hub.accounts.view(time.time())),
+            ACCOUNTS_EXPORT: self.export_accounts,
+            CALLBACK_ROUTE: self.oauth_callback,
+            GITHUB_ROUTE: self.replying(lambda: {**github_served(hub.kept / GITHUB, hub.settings.get()["github"]["mig"]), "actions": hub.github_actions()}),
+            OPENPROJECT_ROUTE: self.replying(lambda: openproject_served(hub.kept / OPENPROJECT)),
+            GITHUB_HISTORY_ROUTE: self.replying(lambda: history_served(hub.kept / GITHUB, self.spanned(hub))),
+            "/api/resources": self.replying(lambda: sampled(hub.kept / RESOURCES, self.spanned(hub))),
+            USAGE_ROUTE: self.replying(lambda: usage_view(hub.kept / RESOURCES, self.query(), time.time())),
+            "/api/scores": self.replying(lambda: scored(hub.council, hub.scripts.skills, self.spanned(hub))),
+            "/api/rates": self.replying(lambda: rated(hub.council, hub.kept, (now := time.time()), hub.span(self.query(), now))),
+            VIEW_ROUTE: self.replying(lambda: hub.view_store.get()),
+            MEMORY_ROUTE: self.replying(memory_view),
+        }
+
+    def pattern_reader(self, path: str, hub: object) -> Callable[[], None] | None:
+        for pattern, method in GROUP_READS:
+            found = pattern.fullmatch(path)
+            if found:
+                return self.replying(lambda: getattr(hub, method)(found.group(1)))
+        for pattern, build in ((FILE_ROUTE, self.file_read), (VENDOR_ROUTE, self.vendor_read), (VOICE_ITEM, self.voice_read), (ITEM, self.item_read), (ROUTE, self.stored_read)):
+            found = pattern.fullmatch(path)
+            read = build(found) if found else None
+            if read:
+                return read
+        return self.fixed_pattern(path, hub)
+
+    def fixed_pattern(self, path: str, hub: object) -> Callable[[], None] | None:
+        diff = DIFF_ROUTE.fullmatch(path)
+        bundled = STATIC_ROUTE.fullmatch(path)
+        tile = harbour.TILE_ROUTE.fullmatch(path)
+        avatar = AVATAR_ROUTE.fullmatch(path)
+        entry = ENTRY.fullmatch(path)
+        if diff:
+            return self.replying(lambda: hub.diff_of(diff.group(1), diff.group(2)))
+        if bundled:
+            return lambda: self.bundled(bundled.group(1))
+        if tile:
+            return lambda: self.tile(tile.groups())
+        if avatar:
+            return lambda: self.avatar(avatar.group(1))
+        return self.replying(lambda: hub.entry(int(entry.group(1)))) if entry else None
+
+    def file_read(self, found: re.Match) -> Callable[[], None]:
+        hub = self.server.hub
+        if found.group(3):
+            return lambda: self.frame(found.group(1), found.group(2))
+        return self.replying(lambda: hub.file_of(found.group(1), found.group(2), self.query()))
+
+    def vendor_read(self, found: re.Match) -> Callable[[], None] | None:
+        return (lambda: self.vendored(*VENDOR[found.group(1)])) if found.group(1) in VENDOR else None
+
+    def voice_read(self, found: re.Match) -> Callable[[], None]:
+        if found.group(2):
+            return lambda: self.replay_voice(found.group(1))
+        return self.replying(lambda: self.server.hub.voice_notes.get(found.group(1)))
+
+    def item_read(self, found: re.Match) -> Callable[[], None] | None:
+        hub = self.server.hub
+        wait = hub.ask_wait if found.group(1) == "asks" else hub.question_wait
+        return self.replying(lambda: wait(found.group(2), self.query())) if found.group(3) is None else None
+
+    def stored_read(self, found: re.Match) -> Callable[[], None] | None:
+        return (lambda: self.stored(found.group(1), found.group(2))) if found.group(2) in STORED else None
+
+    def gated(self, path: str) -> None:
+        method, who, signed = GATED_READS[path]
+        run = getattr(self.server.hub, method)
+        if not self.client():
+            self.send_text(HTTPStatus.FORBIDDEN, f"forbidden: {who} with the X-Kvb-Orchestrator header and no origin only")
+        elif signed:
+            self.host_signed(b"", run)
+        else:
+            self.answer(run, HTTPStatus.OK)
+
+    def spanned(self, hub: object) -> object:
+        return hub.span(self.query(), time.time())
+
+    def harbour_view(self) -> dict:
+        hub = self.server.hub
+        view = harbour_steer.view(harbour.view(hub.tree.get(), hub.council), hub.council, self.operator())
+        releases = harbour_release.releases(hub.tree, hub.council, hub.history.rows(), hub.jobs.listed(), hub.kept / GITHUB)
+        return {**view, "releases": releases, "cpu": harbour_release.cpu_band(hub.speech_gate.state(), hub.limits_view)}
+
+    def tile(self, groups: tuple) -> None:
+        self.attempt(lambda: harbour.picture(self.server.hub.templates, *groups), lambda found: self.send(HTTPStatus.OK, found[0], found[1], {"Content-Security-Policy": PLAIN_CSP, "Cache-Control": harbour.CACHE}))
 
     def action(self, path: str) -> Callable[[bytes], None] | None:
         hub = self.server.hub
