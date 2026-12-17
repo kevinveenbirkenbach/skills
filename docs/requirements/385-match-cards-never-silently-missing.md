@@ -35,6 +35,17 @@ waits" while cards wait, and no agent has to ask whether I saw its card.
    `{listed, operator_polled_s_ago}`; `kvb-match`, decision and review
    flows call it 30 s after sending and radio the operator only when the
    card is listed but the operator view has not polled for 60 s.
+6. **Bind requests are Match cards** (operator 2026-12-16, pick
+   c8c2f1f9f2f61735, refines decision 4): every session that waits for
+   the passkey is its own card of kind Bind on the deck, ahead of the
+   other cards, with the agent's avatar and name and the key's
+   fingerprint large enough to compare. Accept signs every waiting
+   session with one passkey (the card says how many); Reject unbinds that
+   one key, and its agent asks again with a new key. A session that asks
+   again later gets a new card of its own. No banner or section above the
+   deck. Rejected: a banner above the deck (breaks the card design); one
+   card listing all sessions (one card, one agent); Accept signing only
+   its own session (one passkey tap per agent after a restart).
 
 ## Approach
 
@@ -113,6 +124,15 @@ flowchart TD
       (integration).
 - [ ] The binding cards lead the deck after a restart and one "Sign all"
       binds every known fingerprint (E2E).
+- [ ] Each waiting session shows as one Match card of kind Bind ahead of
+      the other cards, with avatar, name and fingerprint, and no
+      `.match-bindings` section exists (E2E at 1366x768 and 390x844).
+- [ ] Accept on one Bind card signs every waiting session with one
+      passkey assertion and every Bind card leaves the deck (E2E).
+- [ ] Reject on a Bind card posts `/api/callers/unbind` with its
+      fingerprint and only that card leaves (E2E).
+- [ ] A session that asks again after a signing shows a new Bind card
+      (E2E).
 - [ ] A call still unbound after 10 minutes fails with a clear error
       naming the missing binding (unit with a fake clock).
 
