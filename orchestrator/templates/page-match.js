@@ -168,7 +168,8 @@
   /**
    * @param {object} card the front card.
    * @param {boolean} veiled whether its eye hid it; it only shows while the funnel switch "Show hidden cards" is on.
-   * @returns {HTMLElement} the eye at its top right corner: open to hide the card, crossed to show it again.
+   * @returns {HTMLElement} the eye, which drawMatch() puts between the size button and Audit in the head's tool group
+   * (393): open to hide the card, crossed to show it again.
    */
   function veilButton(card, veiled) {
     const label = veiled ? "Unhide card" : "Hide card";
@@ -593,38 +594,19 @@
 
   const peeksKey = () => (matchView.dom && matchView.dom.home ? STORE.homePeeks : STORE.peeks);
   const peeksShown = () => (peeksKey() === STORE.homePeeks ? stored(STORE.homePeeks, false) === true : stored(STORE.peeks, true) !== false);
-  const matchWide = () => stored(STORE.wide, false) === true;
-  const matchFull = () => stored(STORE.full, false) === true;
+  const matchHome = () => Boolean(matchView.dom && matchView.dom.home);
+  const sizeMode = () => MatchSize.modeOf(stored(STORE.wide, false) === true, stored(STORE.full, false) === true, matchHome());
 
   /**
-   * @returns {boolean} true: the mode switched and the deck redrew.
+   * @returns {boolean} true: the size moved on one step of MatchSize.next() (393 decision 3), both flags were kept in
+   * this browser and the deck redrew.
    */
-  function flipFull() {
-    keep(STORE.full, !matchFull());
+  function cycleSize() {
+    const flags = MatchSize.flags(MatchSize.next(sizeMode(), matchHome()));
+    keep(STORE.wide, flags.wide);
+    keep(STORE.full, flags.full);
     drawMatch(true);
     return true;
-  }
-
-  /**
-   * @returns {HTMLElement} ⛶, the full-size switch of a card head (354), kept in this browser, also on Shift+F: on, the
-   * card takes the whole room between the top navigation and the bottom bar, the deck dots on a rail left of it, the
-   * buttons on a rail right.
-   */
-  function fullToggle() {
-    const full = matchFull();
-    return iconBtn(full ? "bi-fullscreen-exit" : "bi-fullscreen", full ? "Normal size" : "Full size", "btn small ghost match-full-toggle", flipFull,
-      Shortcuts.hint("match-full", full ? "Normal size: the head, the deck and the buttons back around the card" : "Full size: the card fills the screen, the deck dots on a rail left, the buttons on a rail right"));
-  }
-
-  /**
-   * @returns {HTMLElement[]} the size switches of a card head: fullToggle(), then full width (035).
-   */
-  function widenToggle() {
-    const wide = matchWide();
-    return [fullToggle(), iconBtn(wide ? "bi-arrows-angle-contract" : "bi-arrows-angle-expand", wide ? "Normal width" : "Full width", "btn small ghost match-widen", () => {
-      keep(STORE.wide, !matchWide());
-      drawMatch(true);
-    }, wide ? "Normal width: the card back to at most 960 px" : "Full width: the card over the whole Match area")];
   }
 
   function marksOf(card) {
@@ -1119,11 +1101,6 @@
       card.repo ? placeChip("repo", "bi-folder2", "Repository", card.repo, card.repo.split("/").filter(Boolean).pop() || card.repo) : null,
       card.worktree ? placeChip("worktree", "bi-diagram-2", "Worktree", card.worktree, worktreeWords(card.worktree, card.repo)) : null,
       card.kind === "commit" ? placeChip("rules", "bi-shield-lock", "MEDUSA rules", card.rules_sha256 || "none", card.rules_sha256 ? `rules ${card.rules_sha256.slice(0, 12)}` : "no rules") : null,
-      card.kind === "bind" ? null : h("button", {type: "button", class: "chip match-audit", ...named("Audit", `Audit: the audit database rows of ${card.id}`), on: {click: (event) => {
-        event.stopPropagation();
-        audit.q = card.id;
-        go(AUDIT_VIEW[0], null);
-      }}}, "🧾 Audit"),
     ].filter(Boolean);
     return chips.length ? h("div", {class: "match-place", "aria-label": "Place"}, chips) : null;
   }
@@ -1140,9 +1117,9 @@
 
   /**
    * @param {string} name the card's agent, "-" for none.
-   * @returns {HTMLElement} the head's agent (294): its stamp (stampFace(), 312), the 40 px avatar in its three rings
-   * (310) with its rank badge over its bottom right, half outside the card's top-left edge, and its name on one line;
-   * for an agent a button that opens it, so the face is ringedFace() and holds no button of its own.
+   * @returns {HTMLElement} the head's agent (294): its stamp (stampFace(), 312), the avatar in its three rings (310)
+   * with its rank badge over its bottom right, 32 px inside the head bar (393), and its name on one line; for an agent
+   * a button that opens it, so the face is ringedFace() and holds no button of its own.
    */
   function matchAgent(name) {
     const avatar = stampFace(name, ringedFace);
@@ -1214,16 +1191,16 @@
     return choiceDialog({...card, id: card.ref}, {pick, toggled, toggle: card.multi ? resync : null, otherSelect, chosen: kept ? kept.label : "", locked: lapsedCard(card), hint: `picked now, sent to ${card.agent || "its agent"} at the release`, group: "match-options", other: OTHER_PROMPT});
   }
 
-  /** @param {Object} card an agent Match card. @returns {HTMLElement} its head (382): a bar of who and age, kind and states, the score and the size switches; then the place row, the title and the facts, or at full size the facts as a column beside the body (matchLead()). */
+  /** @param {Object} card an agent Match card. @returns {HTMLElement} its head (382, 393): a bar of who and age, kind and states with the score, and the tool group (matchTools()); then the place row, the title and the facts, or at full size the facts as a column beside the body (matchLead()). */
   function matchHead(card) {
     const [kindName, kindTone, kindIcon] = MATCH_KINDS[card.kind] || [card.kind, "neutral", "bi-collection"];
     const risk = MatchRisk.riskOf(card);
-    const bar = h("div", {class: "match-bar"}, widenToggle(),
+    const bar = h("div", {class: "match-bar"},
       h("div", {class: "match-who"}, matchAgent(card.agent || "-"), card.kind === "bind" ? null : h("span", {class: "match-age"}, ageWords(card.born))),
       h("div", {class: "states"}, risk ? h("span", {class: "pill match-risk-label", "data-risk": risk}, MatchRisk.labelOf(risk)) : null, h("span", {class: "pill match-kind", "data-tone": kindTone}, icon(kindIcon), h("span", {class: "match-kind-name"}, kindName)), modeChip(card), card.gate ? pill(`gate ${card.gate}`, card.gate === "pass" ? "ok" : "bad") : null,
         card.stale ? h("span", {class: "pill match-stale-pill", "data-tone": "bad"}, icon("bi-hourglass-split"), "stale") : null,
         card.handed ? h("span", {class: "pill match-handed-pill", "data-tone": "warn", title: revealed(`Handed back to ${card.handed.agent} ${new Date(card.handed.at).toLocaleString()}, no new version since: ${card.handed.reason}`)}, icon("bi-arrow-return-left"), `${card.handed.agent}, no answer`) : null, prChips(card)),
-      matchScore(card));
+      matchScore(card), matchTools(card));
     const [place, upstream, ...notes] = matchFacts(card);
     return fullSize() ? h("header", {class: "match-head"}, bar, h("aside", {class: "match-facts", "aria-label": "Facts"}, place, upstream, notes))
       : h("header", {class: "match-head"}, bar, place, upstream, matchLead(card)[0], notes);
@@ -2125,7 +2102,7 @@
     const score = metrics.length ? h("span", {class: "match-focus-score"}, metrics.map((metric) => h("span", {class: "match-metric", "data-metric": metric.id, title: revealed(`${metric.label}: ${metric.value}`)}, h("span", {"aria-hidden": "true"}, metric.emoji), revealed(metric.value))))
       : card.score ? h("span", {class: "pill", "data-tone": "neutral"}, revealed(card.score)) : null;
     return h("header", {class: "match-head match-focus-head"}, agentLink(card.agent || "-", false, "match-name", {px: AvatarBadge.CHIP}), modeChip(card),
-      card.branch ? placeChip("branch", "bi-git", "Branch", card.branch, card.branch) : null, score, card.github ? null : prChips(card), h("span", {class: "spacer"}), fullToggle(),
+      card.branch ? placeChip("branch", "bi-git", "Branch", card.branch, card.branch) : null, score, card.github ? null : prChips(card), h("span", {class: "spacer"}), matchTools(null),
       iconBtn("bi-x-lg", "Back to the card", "btn small ghost match-focus-close", () => matchFocusQuit(), Shortcuts.hint("focus-close", "Back to the whole card, every verdict kept")));
   }
 
@@ -2430,8 +2407,8 @@
     if (move === "focusToggle") {
       return focusToggle();
     }
-    if (move === "fullToggle") {
-      return !matchView.dom.home && flipFull();
+    if (move === "sizeCycle") {
+      return !matchView.dom.home && cycleSize();
     }
     if (matchView.focus && focusedOn(matchView.front)) {
       const focused = matchView.dom.stack.querySelector(".match-deck .match-card.front");
@@ -3390,8 +3367,9 @@
     }
     const behind = rotation.slice(1).filter((id) => id !== RELEASE).map((id) => byOpen.get(id));
     behind.slice(0, DIFFS_AHEAD).filter((card) => card && card.unshipped && !matchFeed.failed.has(card.id)).forEach(matchDiff);
-    dom.stack.dataset.wide = String(matchWide());
-    dom.stack.dataset.full = String(matchFull() && !dom.home);
+    const size = sizeMode();
+    dom.stack.dataset.wide = String(size !== "normal");
+    dom.stack.dataset.full = String(size === "full");
     dom.stack.dataset.focus = String(Boolean(matchView.focus));
     if (releasing) {
       matchView.front = null;
@@ -3460,7 +3438,10 @@
     shown.dataset.fresh = String(!before || (before.dataset.card !== front.id && before.dataset.fly !== "shuffle"));
     const veil = veiled.has(cardKey(front));
     shown.dataset.veiled = String(veil);
-    if (!flipped) {
+    const tools = flipped ? null : shown.querySelector(".match-head .match-tools");
+    if (tools) {
+      tools.firstElementChild.after(veilButton(front, veil));
+    } else if (!flipped) {
       shown.append(veilButton(front, veil));
     }
     if (focused) {

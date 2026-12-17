@@ -42,10 +42,10 @@ WS = """(async () => {@HELPERS@@HOME_KIT@@CARD@@STEPS@@PRESS@
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
   await sleep(700);
-  const widen = () => (card() ? card().querySelector(".match-widen") : null);
+  const widen = () => (card() ? card().querySelector(".match-size") : null);
   if (@WIDEN@) {
     widen().click();
-    await until(() => widen() && name(widen()) === "Normal width", 3000);
+    await until(() => widen() && name(widen()) === "Size: Wide", 3000);
     await sleep(300);
   }
   const first = front();
@@ -141,7 +141,7 @@ class TestMatchWsKeys(deck.ReleaseDeck):
 
     def test_chromium_s_moves_on_and_w_steps_back_in_the_widened_match_view(self):
         found = self.ws(widget=False, widen=True)
-        self.assertEqual((found["widened"], found["tally"]), ("Normal width", "0"), found)
+        self.assertEqual((found["widened"], found["tally"]), ("Size: Wide", "0"), found)
         self.assertGreater(found["cardWidth"], 960, found)
 
     def test_chromium_s_and_w_move_the_cards_of_the_home_match_tile(self):

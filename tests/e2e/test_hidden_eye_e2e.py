@@ -16,7 +16,7 @@ import test_match_release_card_e2e as deck
 OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-221-hidden-eye-shots")))
 EYE = """(async () => {@HELPERS@@CARD@@STEPS@
   const front = () => document.querySelector("#main .match-deck > .match-card.front");
-  const veil = () => front() && front().querySelector(":scope > .match-veil");
+  const veil = () => front() && front().querySelector(":scope > .match-head .match-tools > .match-veil");
   const eye = () => document.querySelector('#page-hidden .hidden-eye[data-page="match"]');
   const reset = () => eye().querySelector(".hidden-eye-reset");
   const count = () => eye().querySelector(".hidden-eye-count");

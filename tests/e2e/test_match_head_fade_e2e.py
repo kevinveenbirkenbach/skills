@@ -16,6 +16,7 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 import hub_e2e_kit as base
 import test_match_review_e2e as matched
 import test_queue_mini_e2e as mini
+import test_rank_badge_e2e as rank
 from hub_case import HubCase
 from kvb_orchestrator.presence import BUSY
 
@@ -75,7 +76,7 @@ HEAD = """(async () => {@HELPERS@@CARD@
 })()"""
 
 
-STAMP = """(async () => {@HELPERS@@CARD@
+STAMP = """(async () => {@HELPERS@@DRAWN@@CARD@
   await screenShown(8000);
   const face = () => (card() ? card().querySelector(":scope > .match-head .avatar-stamp .avatar[data-face]") : null);
   const slot = () => (face() ? face().closest(".agent-avatar").querySelector(":scope > .rank-badge-slot") : null);
@@ -84,24 +85,23 @@ STAMP = """(async () => {@HELPERS@@CARD@
   }
   const held = [card(), face(), slot(), card().querySelector(".match-title")];
   if (@CONTROL@) {
-    all("#main .match-head .avatar-stamp").forEach((node) => node.classList.remove("avatar-stamp"));
+    all("#main .match-head .avatar-stamp > *").forEach((node) => Object.assign(node.style, {position: "absolute", top: "calc(var(--avatar-stamp) / -2)"}));
   }
   await sleep(400);
   const [frame, top, badge, title] = held.map((node) => node.getBoundingClientRect());
-  const mid = {x: (top.left + top.right) / 2, y: (top.top + top.bottom) / 2};
   return {
-    stamp: parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--avatar-stamp")),
+    stamp: parseFloat(getComputedStyle(card().querySelector(".match-head > .match-bar")).getPropertyValue("--avatar-stamp")),
     size: top.width,
     above: top.top < frame.top - 1,
     inside: top.left >= frame.left - 0.5 && top.right <= frame.right + 0.5,
-    badge: badge.width > 0 && badge.right > mid.x && badge.bottom > mid.y && badge.left < top.right && badge.top < top.bottom,
+    badge: badge.width > 0 && plated(face(), slot()),
     covers: !(title.right <= top.left || title.left >= top.right || title.bottom <= top.top || title.top >= top.bottom),
   };
 })()"""
 
 
 def probe(control: bool = False, source: str = HEAD) -> str:
-    return source.replace("@HELPERS@", base.HELPERS).replace("@CARD@", matched.CARD).replace("@CONTROL@", json.dumps(control))
+    return source.replace("@HELPERS@", base.HELPERS).replace("@DRAWN@", rank.DRAWN).replace("@CARD@", matched.CARD).replace("@CONTROL@", json.dumps(control))
 
 
 def luminance(rgb: list[float]) -> float:
@@ -158,7 +158,7 @@ class TestMatchHeadFade(HubCase):
             status, _, body = self.post_json("/api/asks/ran", {"event": "Stop", "session": sid, "mode": {"mode": mode, "probe": check}}, self.local())
             self.assertEqual(status, 200, body)
 
-    def test_chromium_the_head_fade_covers_an_eighth_the_avatar_stamps_the_top_edge_and_the_isolation_shows_as_ring(self):
+    def test_chromium_the_head_fade_covers_an_eighth_the_avatar_sits_on_the_fade_and_the_isolation_shows_as_ring(self):
         OUT.mkdir(parents=True, exist_ok=True)
         shots = [OUT / f"chromium-{width}x{height}-head.png" for width, height in SIZES] + [OUT / "chromium-control-head.png"]
         steps = [{"width": width, "height": height, "url": f"{self.base}?{width}x{height}-head#tasks/match", "wait": 1500, "probe": probe(), "shot": str(shot)} for (width, height), shot in zip(SIZES, shots, strict=False)]
@@ -180,7 +180,7 @@ class TestMatchHeadFade(HubCase):
                     heights.add(head["height"])
                     self.assertLessEqual(abs(head["fade"] / head["height"] - 0.125), 0.01, head)
                     self.assertIn("linear-gradient", head["fadeImage"], head)
-                    self.assertLessEqual(abs(head["centre"]), 2, head)
+                    self.assertTrue(0 < head["centre"] < head["fade"], head)
                     self.assertEqual((head["badges"], head["native"], head["oneLine"], head["nameOver"]), (0, False, True, True), head)
                     self.assertIn("Isolation: ", head["tip"], head)
                     modes[head["isolation"]] = head["inner"]
@@ -191,7 +191,7 @@ class TestMatchHeadFade(HubCase):
         with self.subTest(case="negative control: a ground the colour of the ink"):
             self.assertLess(max(behind_contrast(shots[-1], data["results"][-1])), 1.5, data["results"][-1])
 
-    def test_chromium_the_match_stamp_is_40_px_half_above_the_top_edge_inside_the_card_with_its_badge_bottom_right_and_the_title_clear(self):
+    def test_chromium_the_match_stamp_is_32_px_inside_the_head_bar_with_its_badge_bottom_right_and_the_title_clear(self):
         OUT.mkdir(parents=True, exist_ok=True)
         runs = [(width, height, control) for width, height in ((900, 900), (1440, 900)) for control in (False, True)]
         steps = [{"width": width, "height": height, "url": f"{self.base}?{width}-stamp-{control}#tasks/match", "wait": 1500, "probe": probe(control, STAMP),
@@ -202,11 +202,11 @@ class TestMatchHeadFade(HubCase):
             with self.subTest(width=width, control=control):
                 self.assertNotIn("error", found, found)
                 if control:
-                    self.assertFalse(found["above"], found)
+                    self.assertTrue(found["above"], found)
                     continue
                 self.assertAlmostEqual(found["size"], found["stamp"], delta=0.5)
-                self.assertAlmostEqual(found["stamp"], 40, delta=0.5)
-                self.assertEqual((found["above"], found["inside"], found["badge"], found["covers"]), (True, True, True, False), found)
+                self.assertAlmostEqual(found["stamp"], 32, delta=0.5)
+                self.assertEqual((found["above"], found["inside"], found["badge"], found["covers"]), (False, True, True, False), found)
 
 
 if __name__ == "__main__":

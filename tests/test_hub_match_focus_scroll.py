@@ -216,7 +216,7 @@ Object.assign(sandbox, {
   matchOrder: (cards) => cards, githubCards: () => [], matchHidden: () => new Set(), veilsShown: () => false, veiledKeys: () => new Set(), hiddenKeys: () => new Set(),
   DIFFS_AHEAD: 5, matchFeed: {unreachable: 0, failed: new Map()}, matchDiff: () => null, showSplit: (cards) => ({open: cards, hidden: 0, filtered: 0}),
   dealt: (split) => split.open, showCounts: () => ({}), waitsHidden: () => 0, releasedRows: () => [], NeedsYou: {front: (order) => order}, deckOrder: (order) => order, ReleaseStates: {cardShows: () => false},
-  needsAction: () => true, liveJob: () => null, deckSlot: () => null, paintLiveLog: () => null, matchAnswers: () => null, peeksShown: () => false, matchWide: () => false, matchFull: () => false, IdleDeck: {runs: () => false, acceptGlyphs: () => ""},
+  needsAction: () => true, liveJob: () => null, deckSlot: () => null, paintLiveLog: () => null, matchAnswers: () => null, peeksShown: () => false, sizeMode: () => "normal", IdleDeck: {runs: () => false, acceptGlyphs: () => ""},
   Answers: {pair: () => null}, lapsedCard: () => false, pickOnly: () => false, matchAct: () => ({dataset: {}}), syncAccept: () => null, deckStrip: () => null,
   fadeCard: (node) => node, tintCard: (node) => node, veilButton: () => null, draggable: () => null, focusSwipes: () => null, layersOf: () => [], stripSpots: () => null, glideStrip: () => null, stripScroll: () => null,
   keepDrafts: (root, then) => then(), keepTyping: (root, swap) => swap(), fadeSwap: (box, nodes, around) => around(box, () => null),

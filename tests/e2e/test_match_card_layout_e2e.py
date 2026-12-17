@@ -62,7 +62,14 @@ COMMIT_FIELDS = {
 DECISION_FIELDS = {"name", "age", "kind", "title", "options"}
 LAYOUT = """
   const full = () => document.querySelector("#main .match-stack").dataset.full;
-  const toggle = () => card() && card().querySelector(".match-full-toggle");
+  const toggle = () => card() && card().querySelector(".match-size");
+  const sized = async (want, id) => {
+    for (let click = 0; click < 3 && full() !== want; click += 1) {
+      const before = toggle().dataset.mode;
+      toggle().click();
+      await until(() => card() && card().dataset.card === id && toggle() && toggle().dataset.mode !== before, 4000);
+    }
+  };
   const box = (node) => node.getBoundingClientRect();
   const shown = (node) => Boolean(node) && node.getClientRects().length > 0 && getComputedStyle(node).visibility !== "hidden";
   const label = (node) => [node.classList[0] || node.tagName, node.dataset.place || node.dataset.metric || ""].filter(Boolean).join(":");
@@ -82,8 +89,8 @@ LAYOUT = """
     const facts = front.querySelector(".match-facts");
     const message = front.querySelector(".commit-message");
     const groups = [".match-who", ".states", ".match-score"].map((selector) => bar.querySelector(`:scope > ${selector}`)).filter(Boolean);
-    const leaves = [...groups.flatMap((group) => (group.matches(".states") ? [...group.children] : [group])), ...[...bar.children].filter((node) => node.matches("button")), ...bar.querySelectorAll(".score-detail")];
-    const parts = (full() === "true" ? [...leaves, facts, body()] : [...leaves, ...(place ? [...place.children] : []), ...[...head.children].filter((node) => !node.matches(".match-bar, .match-place")), front.querySelector(".match-veil")]).filter(shown);
+    const leaves = [...groups.flatMap((group) => (group.matches(".states") ? [...group.children] : [group])), ...bar.querySelectorAll(":scope > .match-tools > *"), ...bar.querySelectorAll(".score-detail")];
+    const parts = (full() === "true" ? [...leaves, facts, body()] : [...leaves, ...(place ? [...place.children] : []), ...[...head.children].filter((node) => !node.matches(".match-bar, .match-place"))]).filter(shown);
     const overlaps = [];
     parts.forEach((one, index) => parts.slice(index + 1).forEach((other) => {
       if (!one.contains(other) && !other.contains(one) && hit(box(one), box(other))) {
@@ -98,7 +105,7 @@ LAYOUT = """
       row: Boolean(score) && [states, score].every((part) => part.top < who.bottom && part.bottom > who.top) && who.right <= states.left && states.right <= score.left,
       placeOrder: place ? [...place.children].map((chip) => chip.dataset.place || chip.classList[1]) : [],
       placeUnder: Boolean(place) && full() !== "true" && box(place).top >= Math.max(...groups.map((group) => box(group).bottom)) - 1,
-      auditRight: Boolean(place) && Math.abs(box(place.lastElementChild).right - Math.max(...[...place.children].map((chip) => box(chip).right))) < 1,
+      tools: [...bar.querySelectorAll(":scope > .match-tools > *")].map((node) => node.classList[node.classList.length - 1]),
       ring: (front.querySelector(".score-ring") || {dataset: {}}).dataset.overall ?? null, dashes: all(".score-ring-value", front).filter((node) => text(node) === "–").length,
       choices: all(".match-options .option:not(.other)", front).map((option) => ({cut: option.scrollWidth > option.clientWidth + 1 || [...option.children].some((part) => part.scrollWidth > part.clientWidth + 1), described: all("span", option).filter(shown).map(text).join(" ")})),
       inner: message ? message.scrollHeight - message.clientHeight : null,
@@ -113,10 +120,7 @@ SHOW = """(async () => {@HELPERS@@CARD@@LAYOUT@
   if (!(await pick("@ID@"))) {
     return {error: text(document.getElementById("main")).slice(0, 400)};
   }
-  if (full() !== "@FULL@") {
-    toggle().click();
-    await until(() => full() === "@FULL@" && card() && card().dataset.card === "@ID@" && toggle(), 4000);
-  }
+  await sized("@FULL@", "@ID@");
   await sleep(700);
   return measure();
 })()"""
@@ -133,10 +137,7 @@ SPILL = """(async () => {@HELPERS@@CARD@@LAYOUT@
   if (!(await pick("@ID@"))) {
     return {error: text(document.getElementById("main")).slice(0, 400)};
   }
-  if (full() !== "@FULL@") {
-    toggle().click();
-    await until(() => full() === "@FULL@" && card() && card().dataset.card === "@ID@" && toggle(), 4000);
-  }
+  await sized("@FULL@", "@ID@");
   await sleep(700);
   const front = card();
   const edge = box(front).right;
@@ -343,14 +344,14 @@ class TestMatchCardLayout(HubCase):
             )
 
     def check_normal(self, result: dict, kind: str, width: int) -> None:
-        self.assertTrue(result["placeUnder"], result)
+        self.assertEqual(result["placeUnder"], kind == "commit", result)
         if kind == "commit":
             self.assertEqual(
-                result["placeOrder"],
-                ["branch", "repo", "worktree", "rules", "match-audit"],
-                result,
+                result["placeOrder"], ["branch", "repo", "worktree", "rules"], result
             )
-            self.assertTrue(result["auditRight"], result)
+            self.assertEqual(
+                result["tools"], ["match-size", "match-veil", "match-audit"], result
+            )
             if width > WIDE:
                 self.assertTrue(result["row"], result)
 

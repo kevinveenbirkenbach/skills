@@ -30,7 +30,7 @@ SIDE = """
     await sleep(60);
   };
   const front = () => (card() ? card().dataset.card : null);
-  const toggle = () => (card() ? card().querySelector(".match-full-toggle") : null);
+  const toggle = () => (card() ? card().querySelector(".match-size") : null);
   const rail = (selector) => document.querySelector(`#main .match-stack > ${selector}`);
   const box = (node) => {
     const found = node.getBoundingClientRect();
@@ -38,7 +38,11 @@ SIDE = """
   };
   const shown = (node) => Boolean(node) && node.getClientRects().length > 0 && getComputedStyle(node).visibility !== "hidden";
   const flip = async (want) => {
-    toggle().click();
+    for (let click = 0; click < 3 && full() !== want; click += 1) {
+      const before = toggle().dataset.mode;
+      toggle().click();
+      await until(() => toggle() && toggle().dataset.mode !== before && card(), 4000);
+    }
     return until(() => full() === want && toggle() && card(), 4000);
   };
   const actName = (act) => ["accept", "later", "reject"].find((name) => act.classList.contains(`match-${name}`)) || act.className;
@@ -128,7 +132,7 @@ KEYS = """(async () => {@HELPERS@@CARD@@SIDE@
   await until(() => card() && card().dataset.focus === "true", 3000);
   await sleep(600);
   const bar = rail(".match-actions.match-focus-bar");
-  steps.file = [card().dataset.focus, full(), Boolean(bar) && Math.abs(box(bar).left - box(card()).right) <= 2, Boolean(card().querySelector(".match-focus-head .match-full-toggle"))];
+  steps.file = [card().dataset.focus, full(), Boolean(bar) && Math.abs(box(bar).left - box(card()).right) <= 2, Boolean(card().querySelector(".match-focus-head .match-size"))];
   return steps;
 })()"""
 BACK = """(async () => {@HELPERS@@CARD@@SIDE@
@@ -156,8 +160,11 @@ SHIFT_F = """(async () => {@HELPERS@@CARD@@SIDE@
   }
   await sleep(400);
   const before = full();
-  await shiftF();
-  await until(() => full() !== before && toggle(), 4000);
+  for (let press = 0; press < 3 && full() === before; press += 1) {
+    const mode = toggle().dataset.mode;
+    await shiftF();
+    await until(() => toggle() && toggle().dataset.mode !== mode, 4000);
+  }
   await sleep(600);
   return {before, stored: localStorage.getItem("@KEY@"), layout: layout(), inView: inView()};
 })()"""
@@ -330,8 +337,8 @@ class TestMatchFullSize(HubCase):
             "title": True,
             "inBody": True,
             "fade": True,
-            "toggle": "Normal size",
-            "tip": head["text"],
+            "toggle": "Size: Full",
+            "tip": None,
             "facts": "right" if width > WIDE else "above",
         }
         self.assertEqual({key: head[key] for key in expected}, expected, head)
@@ -385,7 +392,7 @@ class TestMatchFullSize(HubCase):
                 off["layout"]["head"]["toggle"],
                 off["layout"]["wide"],
             ),
-            ("true", "false", "false", "Full size", False),
+            ("true", "false", "false", "Size: Normal", False),
             off,
         )
 
@@ -419,11 +426,11 @@ class TestMatchFullSize(HubCase):
         self.assertNotIn("error", turned, turned)
         self.assertEqual(
             (turned["before"]["full"], turned["before"]["toggle"]),
-            ("false", "Full size"),
+            ("false", "Size: Normal"),
             turned,
         )
         self.assertTrue(
-            turned["before"]["tip"].startswith("Full size: ")
+            turned["before"]["tip"].startswith("Size: Normal, ")
             and turned["before"]["tip"].endswith(" · Shift+F"),
             turned,
         )
@@ -450,13 +457,13 @@ class TestMatchFullSize(HubCase):
                 "full": "false",
                 "width": off["width"],
                 "under": True,
-                "toggle": "Full size",
+                "toggle": "Size: Normal",
                 "wide": False,
             },
             off,
         )
         self.assertLessEqual(off["width"], 961, off)
-        self.assertEqual(stays, {"full": "false", "toggle": "Full size"})
+        self.assertEqual(stays, {"full": "false", "toggle": "Size: Normal"})
         self.check_key(key_on, key_off, small_width, small_height)
         self.check_key(phone_on, phone_off, *PHONE)
 

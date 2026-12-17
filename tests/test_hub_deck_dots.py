@@ -43,8 +43,9 @@ const vm = require("vm");
 const appended = [];
 const removed = [];
 const animated = [];
-const rect = (left, top, width) => ({left, top, width, right: left + width, height: width});
-const token = (card, left) => ({dataset: {card}, getBoundingClientRect: () => rect(left, 4, 20), getAttribute: () => null, animate: (frames) => animated.push([card, frames])});
+const rect = (left, top, width) => ({left, top, width, right: left + width, height: width, bottom: top + width});
+const side ={getBoundingClientRect: () => ({left: 10, right: 410, top: 0, bottom: 30, width: 400, height: 30})};
+const token = (card, left, top = 4) => ({dataset: {card}, closest: () => side, getBoundingClientRect: () => rect(left, top, 20), getAttribute: () => null, animate: (frames) => animated.push([card, frames])});
 const ghostOf = (card) => ({card, attrs: {}, classes: [], style: {}, tabIndex: 0,
   classList: {add(name) { this.owner.classes.push(name); }}, removeAttribute(name) { this.attrs[name] = null; }, setAttribute(name, value) { this.attrs[name] = value; },
   animate(frames) { this.frames = frames; return {finished: Promise.resolve()}; }, remove() { removed.push(this.card); }});
@@ -53,7 +54,7 @@ const node = (card) => ({cloneNode: () => {
   ghost.classList.owner = ghost;
   return ghost;
 }});
-const strip = {isConnected: true, animate: () => null, getBoundingClientRect: () => rect(10, 0, 400), querySelectorAll: () => [token("b", 150), token("c", 300)], append: (ghost) => appended.push(ghost)};
+const strip = {isConnected: true, animate: () => null, getBoundingClientRect: () => rect(10, 0, 400), querySelectorAll: () => [token("b", 150), token("c", 300), token("a", 60, 60)], append: (ghost) => appended.push(ghost)};
 const spot = (card, left) => [card, {x: left + 10, current: false, box: rect(left, 4, 20), node: node(card)}];
 const was = new Map([spot("a", 40), spot("b", 180), spot("c", 330), spot("d", 360)]);
 const sandbox = {DeckDots: require(process.argv[2]), calm: {matches: false}, strip, was, vanish: (el) => el.remove()};
@@ -71,9 +72,10 @@ def ghosts(strip: str) -> dict:
         strip: the text of page-deckstrip.js, real or mutated.
 
     Returns:
-        What glideStrip() did with a strip whose token a left from the left half and d from the right half.
+        What glideStrip() did with a strip whose token d left from the right half and whose token a, from the left
+        half, now sits on the side's hidden wrapped row (393).
     """
-    found = re.search(r"^  function glideStrip\(.*?^  }$", strip, re.MULTILINE | re.DOTALL).group(0)
+    found = "\n".join(re.search(rf"^  function {name}\(.*?^  }}$", strip, re.MULTILINE | re.DOTALL).group(0) for name in ("stripShown", "glideStrip"))
     done = subprocess.run(["node", "-e", GHOST_PROBE, found, str(MODULE)], capture_output=True, text=True, timeout=60, check=False)
     if done.returncode != 0:
         raise AssertionError(done.stderr[-4000:])
@@ -237,13 +239,20 @@ class TestStripNoVerdictDot(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("node"), "no node")
 class TestStripExit(unittest.TestCase):
-    def test_a_token_that_left_from_the_left_half_leaves_past_the_left_edge_as_a_copy_that_goes_when_done(self):
+    def test_a_token_wrapped_out_of_view_from_the_left_half_leaves_past_the_left_edge_as_a_copy_and_never_slides(self):
         found = ghosts(STRIP.read_text(encoding="utf-8"))
         self.assertEqual([(ghost["card"], ghost["left"], ghost["top"], ghost["hidden"]) for ghost in found["ghosts"]], [("a", "30px", "4px", "true")])
         self.assertIn("match-deck-ghost", found["ghosts"][0]["classes"])
         self.assertEqual(found["ghosts"][0]["frames"], found["exit"])
         self.assertEqual(found["removed"], ["a"])
         self.assertEqual(found["slid"], ["b", "c"])
+
+    def test_negative_control_without_the_shown_check_a_wrapped_token_slides_on_its_hidden_row(self):
+        source = STRIP.read_text(encoding="utf-8")
+        shown = '[...strip.querySelectorAll(".match-deck-token")].filter(stripShown).forEach'
+        self.assertIn(shown, source)
+        found = ghosts(source.replace(shown, 'strip.querySelectorAll(".match-deck-token").forEach', 1))
+        self.assertEqual((found["ghosts"], found["slid"]), ([], ["b", "c", "a"]))
 
     def test_negative_control_without_the_exit_a_leaving_token_just_vanishes(self):
         source = STRIP.read_text(encoding="utf-8")

@@ -26,6 +26,8 @@ RAIL = """(async () => {@HELPERS@@CARD@@SIDE@
   }
   await sleep(400);
   await shiftF();
+  await until(() => toggle() && toggle().dataset.mode === "wide", 4000);
+  await shiftF();
   await until(() => full() === "true" && rail(".match-deck-strip"), 4000);
   await sleep(400);
   let decided = 0;

@@ -21,6 +21,11 @@ progress without losing the Accept button.
    requirement keeps it as a regression criterion.
 4. **Files**: `orchestrator/templates/page-match.js`, `idledeck.js`,
    `style-match.css`.
+5. **Superseded by 393** (operator 2026-12-17): while a job runs, Accept
+   no longer crossfades ✓ and the runner. It steps between a standing and
+   a walking person, about 0.7 s per pose, without ✓; decision 2 holds
+   only for the shape and the click. See
+   [393](393-match-detail-view-and-head-bar.md).
 
 ## Approach
 

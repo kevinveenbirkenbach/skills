@@ -34,6 +34,12 @@ clearly Match.
    diff (the file dot strip, the file path line, each file header) span
    the full width of the card between the rails. A head that ends at
    half width, or a diff that starts beside an empty column, is a bug.
+8. **Superseded in part by 393** (operator 2026-12-17): the ⛶ toggle of
+   decision 4 is now one size button that cycles Normal, Wide and Full,
+   also on Shift+F. Choice options are no longer a row of chips under the
+   head (decision 3), but the same stacked list as at normal size, and the
+   question shows in full and wraps. See
+   [393](393-match-detail-view-and-head-bar.md).
 
 ## Approach
 

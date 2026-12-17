@@ -24,8 +24,10 @@
    * @param {Object[]} deal the dealt undecided cards in deck order.
    * @param {string[]} rotation the shown deck from the front on.
    * @returns {HTMLElement|null} the deck strip under the buttons (297), replacing the dot row of 244: the current
-   * token big in the centre, the decided cards to its left, the coming ones and the 🔑 token to its right, no digits,
-   * the counts in its tooltip; null with no card or while the next cards are hidden.
+   * token big in the centre, the decided cards to its left, the newest first in the DOM so that it sits nearest the
+   * centre, the coming ones and the 🔑 token to its right, no digits, the counts in its tooltip; a side wraps the
+   * tokens that do not fit whole onto a hidden row (393 decision 5); null with no card or while the next cards are
+   * hidden.
    */
   function deckStrip(deal, rotation) {
     if (!rotation.length || !peeksShown()) {
@@ -37,15 +39,29 @@
     const risky = (one) => ({...one, risk: risks.has(one.id) ? risks.get(one.id) : ""});
     const side = (name, tokens) => h("ol", {class: "match-deck-side", "data-side": name}, tokens.map((one) => h("li", {}, deckToken(risky(one)))));
     return h("nav", {class: "match-dots match-deck-dots match-deck-strip", "aria-label": `Deck: ${found.tip}`, "data-tip": found.tip},
-      side("done", found.done), h("div", {class: "match-deck-now"}, found.current ? deckToken(risky(found.current)) : null), side("coming", found.coming));
+      side("done", [...found.done].reverse()), h("div", {class: "match-deck-now"}, found.current ? deckToken(risky(found.current)) : null), side("coming", found.coming));
+  }
+
+  /**
+   * @param {Element} token a deck strip token.
+   * @returns {boolean} whether it shows whole inside its side, which wraps a token that does not fit onto a row
+   * outside its box (393 decision 5); the current token always shows.
+   */
+  function stripShown(token) {
+    const side = token.closest(".match-deck-side");
+    if (!side) {
+      return true;
+    }
+    const [box, edge] = [token.getBoundingClientRect(), side.getBoundingClientRect()];
+    return box.top >= edge.top - 1 && box.bottom <= edge.bottom + 1 && box.left >= edge.left - 1 && box.right <= edge.right + 1;
   }
 
   /**
    * @param {Element} root the Match stack before a redraw.
-   * @returns {Map<string, Object>} {x, current, box, node} of every deck strip token by its data-card: its centre x,
-   * whether it is the current one, its client rect and the token itself.
+   * @returns {Map<string, Object>} {x, current, box, node} of every shown deck strip token (stripShown()) by its
+   * data-card: its centre x, whether it is the current one, its client rect and the token itself.
    */
-  const stripSpots = (root) => new Map([...root.querySelectorAll(".match-deck-strip .match-deck-token:not(.match-deck-ghost)")].map((token) => {
+  const stripSpots = (root) => new Map([...root.querySelectorAll(".match-deck-strip .match-deck-token:not(.match-deck-ghost)")].filter(stripShown).map((token) => {
     const box = token.getBoundingClientRect();
     return [token.dataset.card, {x: box.left + box.width / 2, current: token.getAttribute("aria-current") === "true", box, node: token}];
   }));
@@ -53,10 +69,10 @@
   /**
    * @param {Element|null} strip the deck strip just drawn.
    * @param {Map<string, Object>} was stripSpots() before the redraw.
-   * Glides each token from its old place (DeckDots.glide()): the strip moves left as the deck moves on, a skipped card
-   * leaves at the left edge and comes in from the right behind the 🔑; a token that left the strip from the left half,
-   * the leftmost decided one past DeckDots.SIDE among them, leaves past the left edge as a copy (DeckDots.exit());
-   * nothing moves under reduced motion.
+   * Glides each shown token from its old place (DeckDots.glide()): the strip moves left as the deck moves on, a skipped
+   * card leaves at the left edge and comes in from the right behind the 🔑; a token that left the strip or its shown
+   * row from the left half, the oldest decided one that no longer fits among them, leaves past the left edge as a copy
+   * (DeckDots.exit()); nothing moves under reduced motion.
    */
   function glideStrip(strip, was) {
     if (!strip || !strip.isConnected || !was.size || calm.matches || typeof strip.animate !== "function") {
@@ -64,7 +80,7 @@
     }
     const edge = strip.getBoundingClientRect();
     const kept = new Set();
-    strip.querySelectorAll(".match-deck-token").forEach((token) => {
+    [...strip.querySelectorAll(".match-deck-token")].filter(stripShown).forEach((token) => {
       kept.add(token.dataset.card);
       const box = token.getBoundingClientRect();
       const move = DeckDots.glide(was.get(token.dataset.card), {x: box.left + box.width / 2, current: token.getAttribute("aria-current") === "true"}, edge.left, edge.right);

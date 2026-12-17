@@ -22,7 +22,7 @@ HIDE = """(async () => {@HELPERS@@CARD@@STEPS@
   const ids = () => [...root().querySelectorAll(".match-deck > .match-card.front, .match-deck-dot")].map((node) => node.dataset.card);
   const eyeHost = () => (paged ? document.getElementById("page-hidden") : document.querySelector('.home-tile[data-pin="panel:tasks/match"]'));
   const tally = () => text(eyeHost().querySelector('.hidden-eye[data-page="match"] .hidden-eye-count')) || "0";
-  const eye = () => front() && front().querySelector(":scope > .match-veil");
+  const eye = () => front() && front().querySelector(":scope > .match-head .match-tools > .match-veil");
   const shell = () => document.querySelector('details.funnel[data-funnel="page"]');
   const switchItem = () => (Funnel.open(Funnel.VIEW_CAT) ? shell().querySelector('[data-funnel-widget="tasks/match"][data-funnel-item="hidden-cards"]') : null);
   if (!(await until(() => eye(), 10000))) {
@@ -30,7 +30,8 @@ HIDE = """(async () => {@HELPERS@@CARD@@STEPS@
   }
   const box = eye().getBoundingClientRect();
   const face = front().getBoundingClientRect();
-  const corner = box.right <= face.right + 0.5 && face.right - box.right < 24 && box.top - face.top < 24;
+  const tools = [...eye().parentElement.children];
+  const corner = box.right <= face.right + 0.5 && box.top >= face.top - 0.5 && tools.indexOf(eye()) === 1 && tools[0].classList.contains("match-size");
   const id = front().dataset.card;
   const before = {head: tally(), glyph: eye().querySelector("use").getAttribute("href")};
   eye().click();

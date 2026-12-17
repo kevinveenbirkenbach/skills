@@ -260,14 +260,17 @@ class TestAcceptWhileRunning(unittest.TestCase):
         self.assertEqual(self.data["glyphs"][0], ["bi-check-lg"])
         self.assertEqual(self.data["idle"]["icons"], [["bi-check-lg", "bi"]])
 
-    def test_a_running_job_keeps_accept_and_adds_the_runner_to_crossfade_every_three_seconds(self):
+    def test_a_running_job_keeps_accept_and_walks_standing_and_walking_without_the_check(self):
         running = self.data["running"]
         self.assertEqual((running["cls"], running["aria"]), ("match-act match-accept", "Accept"))
-        self.assertEqual(running["icons"], [["bi-check-lg", "bi"], ["bi-person-walking", "bi match-act-alt"]])
-        self.assertEqual(self.data["period"], 3000)
+        self.assertEqual(running["icons"], [["bi-person-walking", "bi"], ["bi-person-standing", "bi match-act-alt"]])
+        self.assertNotIn("bi-check-lg", self.data["glyphs"][1])
+
+    def test_each_pose_lasts_between_six_and_eight_tenths_of_a_second(self):
+        self.assertTrue(1200 <= self.data["period"] <= 1600, self.data["period"])
 
     def test_running_job_and_pending_passkey_keep_accept_and_only_the_passkey_holds_release(self):
-        check, both = ["bi-check-lg"], ["bi-check-lg", "bi-person-walking"]
+        check, both = ["bi-check-lg"], ["bi-person-walking", "bi-person-standing"]
         self.assertEqual([(one["running"], one["pending"], one["accept"], one["release"]) for one in self.data["table"]], [
             (False, False, ["Accept", check], ["release", False]),
             (True, False, ["Accept", both], ["release", False]),
@@ -279,15 +282,16 @@ class TestAcceptWhileRunning(unittest.TestCase):
         for found in (self.data["idle"], self.data["running"]):
             self.assertEqual((found["words"], found["title"], found["tip"]), (1, None, "Accept (swipe right) · D"))
 
-    def test_negative_control_a_runner_that_replaces_accept_fails_the_shape_check(self):
+    def test_negative_control_the_check_and_runner_before_393_fail_the_running_glyphs(self):
         source = (TEMPLATES / "idledeck.js").read_text(encoding="utf-8")
-        glyphs = 'const acceptGlyphs = (running) => (running ? ["bi-check-lg", RUNNER.glyph] : ["bi-check-lg"]);'
+        glyphs = "const acceptGlyphs = (running) => (running ? [RUNNER.glyph, RUNNER.pose] : [\"bi-check-lg\"]);"
         self.assertIn(glyphs, source)
         with tempfile.TemporaryDirectory() as scratch:
             mutated = Path(scratch) / "idledeck.js"
-            mutated.write_text(source.replace(glyphs, 'const acceptGlyphs = (running) => (running ? [RUNNER.glyph] : ["bi-check-lg"]);', 1), encoding="utf-8")
+            mutated.write_text(source.replace(glyphs, 'const acceptGlyphs = (running) => (running ? ["bi-check-lg", RUNNER.glyph] : ["bi-check-lg"]);', 1), encoding="utf-8")
             found = accept_probe(mutated)
-        self.assertNotEqual(found["running"]["icons"][0], ["bi-check-lg", "bi"])
+        self.assertIn("bi-check-lg", found["glyphs"][1])
+        self.assertNotEqual(found["running"]["icons"][0], ["bi-person-walking", "bi"])
 
     def test_negative_control_a_pending_passkey_counted_as_running_shows_the_runner_on_accept(self):
         source = (TEMPLATES / "idledeck.js").read_text(encoding="utf-8")
@@ -297,7 +301,7 @@ class TestAcceptWhileRunning(unittest.TestCase):
             mutated = Path(scratch) / "idledeck.js"
             mutated.write_text(source.replace(rows, 'const RUNNING_ROWS = new Set(["runs", "needs", "key"]);', 1), encoding="utf-8")
             found = accept_probe(mutated)
-        self.assertEqual(found["table"][2]["accept"], ["Accept", ["bi-check-lg", "bi-person-walking"]])
+        self.assertEqual(found["table"][2]["accept"], ["Accept", ["bi-person-walking", "bi-person-standing"]])
 
     def test_negative_control_ignoring_the_job_misses_a_running_job_without_a_released_row(self):
         source = (TEMPLATES / "idledeck.js").read_text(encoding="utf-8")

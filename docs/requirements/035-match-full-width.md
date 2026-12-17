@@ -16,6 +16,12 @@ can read long diffs and commands without scrolling sideways.
 4. **No gain, no button**: where the Match area is at most 960 px wide the
    button is hidden.
 5. **Timing**: as 032.
+6. **Superseded in part by 393** (operator 2026-12-17): the ⤢ and ⤡
+   toggle is now the Wide step of one size button that cycles Normal,
+   Wide and Full. That button always shows, because it also reaches Full
+   where the Match area is narrow (decision 4 no longer holds); in a Home
+   widget it cycles Normal and Wide only. See
+   [393](393-match-detail-view-and-head-bar.md).
 
 ## Approach
 
