@@ -15,9 +15,9 @@ MATCH = HUB / "templates" / "page-match.js"
 KEYBOARD = HUB / "templates" / "page-keyboard.js"
 SHORTCUTS = HUB / "templates" / "shortcuts.js"
 BLOCKS = (
-    "frontFiles", "showFile", "matchMicro", "matchKey", "marksOf", "refusedHere", "judgedOf", "judgeFiles", "focusStart", "focusEnd", "openFocus", "focusGo", "matchFocusQuit", "judgeFile", "undoVerdict", "parkCard",
+    "frontFiles", "showFile", "matchMicro", "matchKey", "sudoKey", "marksOf", "refusedHere", "judgedOf", "judgeFiles", "focusStart", "focusEnd", "openFocus", "focusGo", "matchFocusQuit", "judgeFile", "undoVerdict", "parkCard",
     "turnPage", "overviewJump", "judgeAll", "focusMoveKey", "focusEnter", "focusToggle", "focusSummary", "onSummary", "focusReject", "summaryActs", "summaryKey", "summaryStep", "focusSwipes", "focusDots", "focusSummaryPage",
-    "focusDeck", "focusBar", "matchAct", "cardBefore", "earlierCard", "turnBack",
+    "focusDeck", "sudoHold", "focusBar", "matchAct", "cardBefore", "earlierCard", "turnBack",
 )
 LINES = (
     "MATCH_KEYS", "MATCH_FOCUS_KEYS", "FOCUS_BUSY", "FOCUS_VERDICTS", "fileComments", "MATCH_SCROLL_SHARE", "lapsedCard", "acceptsRunning","DROP_KINDS", "droppable", "cardKey", "lineWhere", "markLine",
@@ -34,7 +34,7 @@ const body = new Element("");
 const scroller = {clientHeight: 400, scrollBy: (options) => calls.push(`scroll ${options.top}`), getBoundingClientRect: () => ({top: 0})};
 const h = (tag, attrs, ...children) => ({tag, attrs: attrs || {}, children: children.flat(Infinity).filter((child) => child !== null && child !== undefined && child !== false)});
 const sandbox = {
-  Shortcuts: require(process.argv[2]), MatchSeen: require(process.argv[3]), MatchHold: require(process.argv[4]), notice: (spec) => calls.push(`notice ${spec.title}`), matchSeenView: (card) => card, Element, ui: {screen: "match"}, calm: {matches: true}, FEEDBACK_LIMIT: 2000, h,
+  Shortcuts: require(process.argv[2]), MatchRisk: {riskOf: () => ""}, MatchSeen: require(process.argv[3]), MatchHold: require(process.argv[4]), notice: (spec) => calls.push(`notice ${spec.title}`), matchSeenView: (card) => card, Element, ui: {screen: "match"}, calm: {matches: true}, FEEDBACK_LIMIT: 2000, h,
   document: {activeElement: body, body}, AbortController, focusSpy: () => null, marked: [], markVerdicts: (card, paths, verdict) => sandbox.marked.push([card.id, paths, verdict]),
   wentOver: (card) => card.files.map((file) => file.path).filter((path) => !sandbox.unseen.some((file) => file.path === path)),
   matchView: {dom: {stack: {isConnected: true, querySelector: () => sandbox.article, addEventListener: () => null}}, front: null, release: null, focus: null, judged: new Map(), marks: new Map(), files: {card: "", current: "", closed: []},

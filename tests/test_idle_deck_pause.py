@@ -38,7 +38,7 @@ vm.runInNewContext(`
     const props = {};
     return {tag, attrs: attrs || {}, kids: kids.flat(), props, style: {setProperty: (name, value) => { props[name] = value; }}};
   };
-  var matchView = {order: [], decisions: new Map(), front: null, shown: "", shuffle: null, paused: null, slot: "later", flying: false, drag: null, press: null};
+  var matchView = {order: [], decisions: new Map(), front: null, shown: "", shuffle: null, paused: null, slot: "later", flying: false, drag: null, press: null, parked: new Set()};
   var deck = [];
   var drawMatch = () => {
     const cards = matchOrder(deck);
@@ -63,7 +63,7 @@ vm.runInNewContext(`
     timers.clear();
     clock.now = 1000;
     calm.matches = false;
-    Object.assign(matchView, {order: [], decisions: new Map(), front: null, shown: "", shuffle: null, paused: null, slot: "later", flying: false, drag: null, press: null});
+    Object.assign(matchView, {order: [], decisions: new Map(), front: null, shown: "", shuffle: null, paused: null, slot: "later", flying: false, drag: null, press: null, parked: new Set()});
     deck = cards;
   };
   var top = () => (matchView.front ? matchView.front.id : "release");

@@ -357,3 +357,4 @@ skill defines the format.
 - [360 - Agent Priority Order on Home](360-agent-priority-order-on-home.md)
 - [361 - Running Jobs on the Queue Clock](361-running-jobs-on-the-queue-clock.md)
 - [362 - Every Status and Kind in the Filter](362-every-status-and-kind-in-the-filter.md)
+- [392 - Match Card Risk Tints](392-match-card-risk-tints.md)

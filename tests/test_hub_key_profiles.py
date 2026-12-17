@@ -12,7 +12,7 @@ from hub_support import HUB
 TEMPLATES = HUB / "templates"
 MODULES = ("shortcuts.js", "keymap.js", "keyprofiles.js", "nav.js", "padmap.js")
 PICKS = {
-    "page-match.js": ("matchKey", "MATCH_KEYS", "MATCH_FOCUS_KEYS"),
+    "page-match.js": ("matchKey", "sudoKey", "MATCH_KEYS", "MATCH_FOCUS_KEYS"),
     "page-keyboard.js": ("keyLead", "KEY_LEAD_MS", "textTarget", "keyScope", "shortcutHere", "runShortcut", "pressChord"),
     "page-keys.js": ("padPress", "padFrame", "keyRow"),
     "page-pad.js": ("PAD_SEEN", "padView", "padGreet"),
@@ -40,7 +40,7 @@ const rec = (name) => (...args) => {
 const card = {id: "review:1", kind: "review"};
 const store = new Map();
 const sandbox = {
-  Shortcuts: S, Keymap: K, KeyProfiles: P, PadMap: M, calls, ui: {screen: "match", views: {}},
+  Shortcuts: S, Keymap: K, KeyProfiles: P, PadMap: M, MatchRisk: {riskOf: () => ""}, calls, ui: {screen: "match", views: {}},
   matchView: {focus: null, front: card, release: null, slot: "later", needSkipped: new Set(), dom: {stack: {querySelector: () => ({})}}},
   matchShown: () => true, focusToggle: rec("mode"), focusEnter: rec("focus"), undoStep: rec("undo"), earlierCard: rec("before"), turnBack: rec("after"),
   acceptCard: rec("accept"), rejectCard: rec("reject"), laterCard: rec("later"), pauseDeck: rec("pause"), githubKey: rec("github"), matchMicro: rec("micro"),

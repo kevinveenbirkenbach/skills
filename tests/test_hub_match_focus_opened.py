@@ -58,7 +58,7 @@ ACCEPT_PROBE = r"""
 const vm = require("vm");
 const log = {toasts: [], decided: [], synced: [], marked: [], draws: 0};
 const sandbox = {
-  MatchSeen: require(process.argv[2]), log,
+  MatchSeen: require(process.argv[2]), MatchRisk: {riskOf: () => ""}, log,
   h: (tag, attrs, ...children) => ({tag, attrs, children}), icon: () => null, revealed: (text) => text,
   refusedHere: () => false, acceptGate: () => ({disabled: false, hint: ""}), lapsedCard: () => false, expiredWords: () => "", needsPick: () => false, pickOnly: () => false, matchSeenView: (card) => card,
   toast: (title) => log.toasts.push(title), decide: (card, verdict) => log.decided.push(verdict),
