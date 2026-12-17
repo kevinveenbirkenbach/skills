@@ -50,7 +50,7 @@ class Element {
 class HTMLElement extends Element {}
 const body = new HTMLElement("BODY", false);
 const sandbox = {
-  Shortcuts: require(process.argv[2]), Element, HTMLElement, draws: 0, comments: 0,
+  Shortcuts: require(process.argv[2]), MatchRisk: {riskOf: () => ""}, Element, HTMLElement, draws: 0, comments: 0,
   window: {localStorage: {getItem: (key) => (kept.has(key) ? kept.get(key) : null), setItem: (key, value) => kept.set(key, String(value))}},
   document: {body, getElementById: () => ({hidden: true})},
   ui: {screen: "match", views: {}},
@@ -203,6 +203,7 @@ def keyed(old: str = "", new: str = "") -> dict:
             "matchFull",
             "flipFull",
             "matchKey",
+            "sudoKey",
         ),
     )
     return run(

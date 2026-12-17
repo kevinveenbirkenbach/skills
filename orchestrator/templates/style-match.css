@@ -484,3 +484,18 @@ body.fit:has(.graph.tasks.match > .match-stack[data-full="true"]) :is(.shell, ma
   .match-stack[data-full="true"] .match-head :is(.match-name, .match-kind-name) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .match-stack[data-full="true"] .match-head > .states > :not(:first-child) { display: none; }
 }
+.match-card.front[data-risk="bind"], .match-deck-token[data-risk="bind"], .match-risk-label[data-risk="bind"] { --risk: var(--warn); }
+.match-card.front[data-risk="sudo"], .match-deck-token[data-risk="sudo"], .match-risk-label[data-risk="sudo"], .match-accept[data-risk="sudo"] { --risk: var(--bad); }
+.match-card.front[data-risk] { border: 2px solid var(--risk); border-top-width: 0; background: color-mix(in srgb, var(--risk) 16%, var(--glass-card)); color: var(--text); }
+.match-card.front[data-risk]:not([data-leaning]) { box-shadow: inset 0 0 12px 2px color-mix(in srgb, var(--risk) 70%, transparent), 0 14px 34px -16px rgb(0 0 0 / 0.45); }
+.match-risk-label { border: 1px solid var(--risk); background: color-mix(in srgb, var(--risk) 20%, var(--panel)); color: var(--text); }
+.match-deck-token[data-risk] { box-shadow: 0 0 0 3px var(--risk); }
+.match-sudo-word { padding: 0 3px; border-radius: 3px; border-bottom: 2px solid var(--bad); background: color-mix(in srgb, var(--bad) 30%, var(--panel)); color: var(--text); font-weight: 700; }
+@property --hold { syntax: "<number>"; inherits: false; initial-value: 0; }
+.match-accept[data-risk="sudo"] .match-act-face { position: relative; }
+.match-accept[data-risk="sudo"] .match-act-face::after { content: ""; position: absolute; inset: -8px; border-radius: 50%; pointer-events: none; background: conic-gradient(var(--risk) calc(var(--hold) * 1turn), color-mix(in srgb, var(--risk) 28%, transparent) 0); mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px)); }
+.match-accept[data-holding="true"] .match-act-face::after { animation: match-hold-fill var(--hold-ms, 1s) linear forwards; }
+@keyframes match-hold-fill { to { --hold: 1; } }
+@media (max-width: 760px) {
+  .match-stack[data-full="true"] .match-head > .states > .match-risk-label { display: inline-flex; }
+}

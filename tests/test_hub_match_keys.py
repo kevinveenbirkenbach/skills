@@ -13,7 +13,7 @@ MATCH = HUB / "templates" / "page-match.js"
 SHORTCUTS = HUB / "templates" / "shortcuts.js"
 HOLD = HUB / "templates" / "matchhold.js"
 HOLD_HINT = "✋ Needs you: S and W leave this card in front; Later puts it aside · Q"
-BLOCKS = ("frontFiles", "showFile", "matchMicro", "matchKey", "acceptRisks", "unreleasable", "releasePlan", "toFront", "toBack", "cardBefore", "earlierCard", "turnBack")
+BLOCKS = ("frontFiles", "showFile", "matchMicro", "matchKey", "sudoKey", "acceptRisks", "unreleasable", "releasePlan", "toFront", "toBack", "cardBefore", "earlierCard", "turnBack")
 LINES = ("MATCH_KEYS", "MATCH_FOCUS_KEYS", "MATCH_SCROLL_SHARE", "lapsedCard", "acceptsRunning","risky", "matchShown")
 SCREEN_GATE = "if (!move || !matchShown()) {"
 PROBE = r"""
@@ -23,7 +23,7 @@ const body = {clientHeight: 400, scrollBy: (options) => calls.push(["scroll", op
 const file = (path, open, top = 0) => ({open, dataset: {path}, scrollIntoView: () => calls.push(["into", path]), getBoundingClientRect: () => ({top})});
 const article = (id, files) => ({dataset: {card: id}, querySelector: () => body, querySelectorAll: () => files});
 const sandbox = {
-  Shortcuts: require(process.argv[2]), calls, ui: {screen: "match"}, calm: {matches: true}, refusedIds: new Map(), expiredWords: () => "expired", acceptGate: () => ({disabled: false, label: "Accept", hint: ""}), unseenWhy: () => "",
+  Shortcuts: require(process.argv[2]), MatchRisk: {riskOf: () => ""}, calls, ui: {screen: "match"}, calm: {matches: true}, refusedIds: new Map(), expiredWords: () => "expired", acceptGate: () => ({disabled: false, label: "Accept", hint: ""}), unseenWhy: () => "",
   matchView: {dom: {stack: {isConnected: true, querySelector: () => sandbox.front}}, front: null, release: null, files: {card: "", current: "", closed: []},
     order: ["review:1", "review:2", "review:3"], ring: {ids: ["review:1", "review:2", "review:3"], idle: new Set()}, needSkipped: new Set(["review:3"]), flying: false, slot: "later", focus: null},
   front: null,

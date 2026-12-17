@@ -39,6 +39,7 @@ from .scores import metric_chips, score_labels
 from .scriptpicks import choices
 from .seen import hunks_of
 from .signed import segments, signing
+from .sudoflag import runs_sudo
 from .tree import inside
 
 OPERATOR = "operator/"
@@ -443,6 +444,7 @@ class Matching:
             "title": row["command"], "score": "", "metrics": metric_chips(f"{row['command']}\n{row['why']}", labels, False), "gate": "", "hash": snapshot["hash"], "live_hash": live, "stale": stale,
             "stale_reason": moved if stale else "", "files": snapshot["files"], "folds": (diff_folds if snapshot.get("previewed") else payload_folds)(snapshot["files"]), "hunks": hunks_of(snapshot["files"]), "command": row["command"], "directory": row["directory"],
             "reason": row["why"], "sha256": digest(row["command"]), "merge": merge, "script": row["script"], "params": row["params"], "choices": choices(row),
+            "root": runs_sudo(row["command"]),
         }
 
     def live_payload(self, row: dict) -> str:

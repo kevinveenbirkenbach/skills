@@ -13,7 +13,7 @@
     const role = one.turn < 0 ? "match-deck-done" : one.key ? "match-deck-key" : "match-deck-dot";
     const tipped = look.getAttribute("data-tip") ? look : look.querySelector("[data-tip]");
     const tip = [revealed(one.label), tipped && tipped.getAttribute("data-tip")].filter(Boolean).join(" · ");
-    return h("button", {type: "button", class: `match-deck-token ${role}`, "data-card": one.id, "data-kind": one.kind || null, "data-turn": String(one.turn), "data-ring": one.ring,
+    return h("button", {type: "button", class: `match-deck-token ${role}`, "data-card": one.id, "data-kind": one.kind || null, "data-risk": one.risk || null, "data-turn": String(one.turn), "data-ring": one.ring,
       ...(one.blocked ? {"data-blocked": ""} : {}), ...(one.current ? {"aria-current": "true"} : {}), "aria-label": revealed(one.label), "data-tip": tip, on: {click: () => {
         toFront(one.turn < 0 ? RELEASE : one.id);
         drawMatch(true);
@@ -33,9 +33,11 @@
     }
     const done = [...matchView.decisions.values()].map((decision) => ({card: decision.card, verdict: decision.verdict}));
     const found = DeckDots.strip(deal, rotation, done, deckKind, RELEASE, matchView.decisions.size);
-    const side = (name, tokens) => h("ol", {class: "match-deck-side", "data-side": name}, tokens.map((one) => h("li", {}, deckToken(one))));
+    const risks = new Map([...deal, ...done.map((decision) => decision.card)].map((card) => [card.id, MatchRisk.riskOf(card)]));
+    const risky = (one) => ({...one, risk: risks.has(one.id) ? risks.get(one.id) : ""});
+    const side = (name, tokens) => h("ol", {class: "match-deck-side", "data-side": name}, tokens.map((one) => h("li", {}, deckToken(risky(one)))));
     return h("nav", {class: "match-dots match-deck-dots match-deck-strip", "aria-label": `Deck: ${found.tip}`, "data-tip": found.tip},
-      side("done", found.done), h("div", {class: "match-deck-now"}, found.current ? deckToken(found.current) : null), side("coming", found.coming));
+      side("done", found.done), h("div", {class: "match-deck-now"}, found.current ? deckToken(risky(found.current)) : null), side("coming", found.coming));
   }
 
   /**

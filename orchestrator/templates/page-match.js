@@ -1216,9 +1216,10 @@
   /** @param {Object} card an agent Match card. @returns {HTMLElement} its head (382): a bar of who and age, kind and states, the score and the size switches; then the place row, the title and the facts, or at full size the facts as a column beside the body (matchLead()). */
   function matchHead(card) {
     const [kindName, kindTone, kindIcon] = MATCH_KINDS[card.kind] || [card.kind, "neutral", "bi-collection"];
+    const risk = MatchRisk.riskOf(card);
     const bar = h("div", {class: "match-bar"}, widenToggle(),
       h("div", {class: "match-who"}, matchAgent(card.agent || "-"), card.kind === "bind" ? null : h("span", {class: "match-age"}, ageWords(card.born))),
-      h("div", {class: "states"}, h("span", {class: "pill match-kind", "data-tone": kindTone}, icon(kindIcon), h("span", {class: "match-kind-name"}, kindName)), modeChip(card), card.gate ? pill(`gate ${card.gate}`, card.gate === "pass" ? "ok" : "bad") : null,
+      h("div", {class: "states"}, risk ? h("span", {class: "pill match-risk-label", "data-risk": risk}, MatchRisk.labelOf(risk)) : null, h("span", {class: "pill match-kind", "data-tone": kindTone}, icon(kindIcon), h("span", {class: "match-kind-name"}, kindName)), modeChip(card), card.gate ? pill(`gate ${card.gate}`, card.gate === "pass" ? "ok" : "bad") : null,
         card.stale ? h("span", {class: "pill match-stale-pill", "data-tone": "bad"}, icon("bi-hourglass-split"), "stale") : null,
         card.handed ? h("span", {class: "pill match-handed-pill", "data-tone": "warn", title: revealed(`Handed back to ${card.handed.agent} ${new Date(card.handed.at).toLocaleString()}, no new version since: ${card.handed.reason}`)}, icon("bi-arrow-return-left"), `${card.handed.agent}, no answer`) : null, prChips(card)),
       matchScore(card));
@@ -1334,11 +1335,14 @@
     body.addEventListener("scroll", () => openOnScroll(body, ".match-file"), {passive: true});
     const stamp = greyStamp(card);
     const needs = stamp === "needs_you" ? needsOf(card.ref) : null;
-    const article = h("article", {class: "card match-card front", "data-card": card.id, "data-kind": card.kind, "data-stale": String(Boolean(card.stale)), ...(card.blocked ? {"data-blocked": "", title: card.blocked} : {}), "aria-label": `${card.kind} card of ${card.agent || "an agent"}`},
+    const article = h("article", {class: "card match-card front", "data-card": card.id, "data-kind": card.kind, "data-risk": MatchRisk.riskOf(card) || null, "data-stale": String(Boolean(card.stale)), ...(card.blocked ? {"data-blocked": "", title: card.blocked} : {}), "aria-label": `${card.kind} card of ${card.agent || "an agent"}`},
       matchHead(card), body, needs ? needsStamp(needs, "match-stamp") : stamp === "terminal" ? cliStamp(card) : card.progress && stamp ? progressStamp(card, stamp) : stamp ? h("span", {class: "match-stamp", "data-stamp": stamp, ...(lapsedCard(card) ? {title: expiredWords(card), on: {mouseenter: (event) => {
         event.currentTarget.title = expiredWords(card);
       }}} : {"aria-hidden": "true"})}, MATCH_STAMPS[stamp], cliNote(card, stamp)) : null);
     paint(article, card.id);
+    if (MatchRisk.riskOf(card) === "sudo") {
+      MatchRisk.watchWords(article);
+    }
     markable(article, ".match-file tr[data-line]", (row) => openDraft(card, row.closest(".match-file").dataset.path, Number(row.dataset.line), null));
     window.setTimeout(() => openOnScroll(body, ".match-file"), 0);
     return article;
@@ -1490,7 +1494,51 @@
     return false;
   }
 
+  /**
+   * @param {object} card the front card.
+   * @returns {Function} what a completed 1 s hold on its Accept runs (392 decision 7): it arms the card, which the
+   * accept then spends.
+   */
+  const heldAccept = (card) => () => {
+    MatchRisk.arm(card.id);
+    acceptCard(card);
+  };
+
+  /**
+   * @param {HTMLElement} button the Accept button of the front card.
+   * @param {object} card that card.
+   * @returns {HTMLElement} the button, a hold button on a sudo card.
+   */
+  function sudoHold(button, card) {
+    if (MatchRisk.riskOf(card) === "sudo") {
+      MatchRisk.holdable(button, heldAccept(card));
+    }
+    return button;
+  }
+
+  /**
+   * @param {boolean} repeat whether the keydown repeats a held key.
+   * @returns {boolean} whether the accept key was taken as the hold of a sudo front card in the deck: a fresh press
+   * starts the hold on its Accept button, which its fill ring shows, a repeat only keeps it; the key's release ends
+   * it (MatchRisk). False for every other card, which accepts on a normal press.
+   */
+  function sudoKey(repeat) {
+    const card = matchView.front;
+    const button = matchView.dom ? matchView.dom.stack.querySelector(".match-actions .match-accept") : null;
+    if (matchView.release || !card || card.github || MatchRisk.riskOf(card) !== "sudo" || lapsedCard(card) || !button || button.disabled) {
+      return false;
+    }
+    if (!repeat) {
+      MatchRisk.begin(button, heldAccept(card));
+    }
+    return true;
+  }
+
   async function acceptCard(card) {
+    if (MatchRisk.riskOf(card) === "sudo" && !MatchRisk.consume(card.id)) {
+      toast("Accept: hold it", ["This card runs sudo as root: hold Accept, or its key, for 1 s."], false);
+      return;
+    }
     if ((card.kind === "bind" && boundHere(card, "accept")) || refusedHere(card, "Accept")) {
       return;
     }
@@ -2214,7 +2262,7 @@
     const cancelHint = refused ? `Cancel: not possible now. ${card.blocked}` : lines ? `Cancel: reject the card, its feedback opens with ${fileComments(lines)} (swipe left)` : "Cancel: reject the card with feedback (swipe left)";
     const cancel = matchAct("match-reject", "bi-x-lg", "Cancel", revealed(cancelHint), refused, acts.reject, "match-reject");
     const skip = matchAct("match-later", "bi-arrow-up", "Skip", "Skip: on to the next card, this one to the back (swipe up)", alone, acts.later, "match-later");
-    const accept = matchAct("match-accept", "bi-check-lg", "Accept", "", true, () => acceptCard(card), "match-accept");
+    const accept = sudoHold(matchAct("match-accept", "bi-check-lg", "Accept", "", true, () => acceptCard(card), "match-accept"), card);
     syncAccept(accept, card);
     return h("div", {class: "match-actions match-focus-deck", role: "toolbar", "aria-label": "Card actions"}, cancel, skip, accept);
   }
@@ -2231,7 +2279,7 @@
     summary.dataset.page = String(files.length);
     const body = h("div", {class: "match-body match-focus-body data-scroll"}, focusDots(card, files, page),
       h("div", {class: "match-files match-focus-page match-focus-stream"}, files.map((file, index) => focusPage(card, file, index)), summary));
-    const article = h("article", {class: "card match-card front", "data-card": card.id, "data-kind": card.kind, "data-focus": "true", "data-page": String(page), "data-summary": page < files.length ? null : "true", "data-stale": String(Boolean(card.stale)), ...(card.blocked ? {"data-blocked": "", title: card.blocked} : {}), "aria-label": `Focus mode: ${card.kind} card of ${card.agent || "an agent"}`},
+    const article = h("article", {class: "card match-card front", "data-card": card.id, "data-kind": card.kind, "data-risk": MatchRisk.riskOf(card) || null, "data-focus": "true", "data-page": String(page), "data-summary": page < files.length ? null : "true", "data-stale": String(Boolean(card.stale)), ...(card.blocked ? {"data-blocked": "", title: card.blocked} : {}), "aria-label": `Focus mode: ${card.kind} card of ${card.agent || "an agent"}`},
       focusHead(card), body);
     article.style.setProperty("--agent-hue", String(Faces.hash(card.agent) % 360));
     paint(article, card.id);
@@ -2393,6 +2441,9 @@
         return repeat || parkCard(matchView.front);
       }
       return Boolean(focused) &&!((page === "accept" || step) && controlFocused()) && (summaryKey(step ? page : summed, matchView.front, repeat) || focusMoveKey(page, matchView.front, focused));
+    }
+    if (move === "accept" && sudoKey(repeat)) {
+      return true;
     }
     if (repeat && (move === "accept" || move === "reject")) {
       return true;
@@ -3378,7 +3429,7 @@
     }
     matchView.front = front;
     const running = IdleDeck.runs(deckStates.has(front.id) ? deckStates.get(front.id).state.name : "", ["running", "queued", "needs_you"].includes(front.blocked_kind) ? liveJob(front) : null);
-    const acceptAct = matchAct("match-accept", IdleDeck.acceptGlyphs(running), "Accept", "", true, () => acceptCard(front), "match-accept");
+    const acceptAct = sudoHold(matchAct("match-accept", IdleDeck.acceptGlyphs(running), "Accept", "", true, () => acceptCard(front), "match-accept"), front);
     syncAccept(acceptAct, front);
     acceptAct.dataset.running = String(running);
     if (running) {
