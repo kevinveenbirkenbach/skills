@@ -16,6 +16,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = REPO_ROOT / "skills" / "kvb-org-operator" / "scripts"
 OPERATOR = SCRIPTS / "operator.py"
 PINS = SCRIPTS / "pins.py"
+CLIMARK = SCRIPTS / "climark.py"
 WATCH = REPO_ROOT / "skills" / "kvb-org-organize" / "scripts" / "watch.py"
 
 
@@ -142,6 +143,20 @@ class TestOperatorPins(Pinned):
         ran = self.operator("run", stdin="y\n")
         self.assertEqual(self.shown()["status"], "done", ran.stdout + ran.stderr)
         self.assertNotEqual(Path(self.record.read_text(encoding="utf-8").strip()), self.script)
+
+    def test_run_skips_a_row_another_terminal_runs_and_runs_nothing(self):
+        command = shlex.join(["sh", str(self.script), str(self.record)])
+        self.assertEqual(self.add(command, f"{self.script}={sha(self.script)}").returncode, 0)
+        holder = subprocess.Popen(["sleep", "30"])
+        self.addCleanup(holder.wait)
+        self.addCleanup(holder.kill)
+        marked = subprocess.run([sys.executable, str(CLIMARK), "mark", "--directory", str(self.base), "--pid", str(holder.pid)],
+                                input=self.shown()["command"], env=self.env, capture_output=True, text=True, check=False)
+        self.assertEqual(marked.returncode, 0, marked.stderr)
+        ran = self.operator("run", stdin="y\n")
+        self.assertIn("it runs in the hub or another terminal", ran.stdout)
+        self.assertFalse(self.record.exists())
+        self.assertNotEqual(self.shown()["status"], "done")
 
     def test_add_refuses_a_pin_that_does_not_hold_or_a_command_it_cannot_wrap(self):
         command = shlex.join(["sh", str(self.script), str(self.record)])
