@@ -103,7 +103,7 @@
     const skipHint = open ? `Skip: on to the next card, the release card to the back (A, swipe left); Backspace undoes the last step` : "Skip: no other card waits";
     const cancel = matchAct("match-drop", "bi-x-lg", "Cancel", revealed(bad ? `Cancel: drop the ${bad === 1 ? "row" : `${bad} rows`} that cannot be released, and their cards leave the deck.\n${badWhy}` : "Cancel: no row is blocked, nothing to drop."), !bad, () => dropUnreleasable(plan.bad));
     const article = h("article", {class: "card match-card front match-release-card match-overview", "data-card": "release", "aria-label": "Release card: the decisions"},
-      h("header", {class: "match-head"}, widenToggle(), h("h2", {class: "match-title"}, icon("bi-key"), "Release"),
+      h("header", {class: "match-head"}, matchTools(null), h("h2", {class: "match-title"}, icon("bi-key"), "Release"),
         h("p", {class: "muted match-release-hint"}, [count ? "D or a right swipe releases" : "", held ? "Shift+D accepts every waiting risk" : "", open ? "A, Q or a left swipe skips to the next card" : "", "Backspace undoes the last step."].filter(Boolean).join("; "))),
       h("div", {class: "match-body data-scroll"},
         h("p", {class: "muted"}, "Nothing has run yet. Accepted commits get the operator's signature for their exact tree, accepted commands run once as jobs under Waits on Operator, accepted asks are granted, every picked option and every rejection goes to its agent by radio call, every dropped expired card or failed row is dismissed in the hub for every browser without a message."),

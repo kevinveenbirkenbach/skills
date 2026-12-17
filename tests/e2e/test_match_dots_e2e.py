@@ -37,7 +37,10 @@ STRIP = """(async () => {@HELPERS@@CARD@
   };
   const look = () => {
     const box = strip().getBoundingClientRect();
-    return {front: card().dataset.card, tokens: tokens(), centre: box.left + box.width / 2, left: box.left, right: box.right, top: box.top, digits: /[0-9]/.test(strip().textContent),
+    const area = document.querySelector("#main .graph.tasks.match");
+    const room = area.getBoundingClientRect();
+    const pad = getComputedStyle(area);
+    return {area: [room.left + parseFloat(pad.paddingLeft), room.right - parseFloat(pad.paddingRight)], front: card().dataset.card, tokens: tokens(), centre: box.left + box.width / 2, left: box.left, right: box.right, top: box.top, digits: /[0-9]/.test(strip().textContent),
       tip: strip().dataset.tip || "", wide: strip().scrollWidth > strip().clientWidth + 1 || document.documentElement.scrollWidth > innerWidth + 1, bar: bar()};
   };
   const before = look();
@@ -152,8 +155,8 @@ class TestMatchDots(HubCase):
                 self.assertTrue(all(step < -1 for step in shifted.values()), shifted)
                 for shown in (found["before"], found["rejected"]):
                     bar = shown["bar"]
-                    self.assertLessEqual(abs(shown["left"] - bar["left"]), 1, shown)
-                    self.assertLessEqual(abs(shown["right"] - bar["right"]), 1, shown)
+                    self.assertLessEqual(abs(shown["left"] - shown["area"][0]), 1, shown)
+                    self.assertLessEqual(abs(shown["right"] - shown["area"][1]), 1, shown)
                     self.assertTrue(-1 <= shown["top"] - bar["bottom"] <= 8, shown)
                     self.assertLessEqual(abs((bar["first"] + bar["last"]) / 2 - (bar["left"] + bar["right"]) / 2), 2, shown)
                     self.assertLessEqual(max(bar["gaps"]) - min(bar["gaps"]), 1, shown)

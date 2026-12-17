@@ -14,7 +14,7 @@ DIALOG = HUB / "templates" / "page-dialog.js"
 INBOX = HUB / "templates" / "page-inbox.js"
 SHORTCUTS = HUB / "templates" / "shortcuts.js"
 ANSWERS = HUB / "templates" / "answers.js"
-BLOCKS = ("decisionOf", "cardToggles", "cardOther", "otherBlock", "matchOptions", "refusedHere", "acceptCard", "matchKey", "acceptHint", "syncAccept", "matchSwipes")
+BLOCKS = ("decisionOf", "cardToggles", "cardOther", "otherBlock", "matchOptions", "refusedHere", "acceptCard", "matchKey", "sudoKey", "acceptHint", "syncAccept", "matchSwipes")
 LINES = ("lapsedCard", "acceptsRunning","MATCH_KEYS", "matchShown", "PICK_AT_LEAST_ONE", "cardKey", "OTHER_FIRST", "otherAnswer", "toggledLabels", "pickOnly", "needsPick", "acceptLabel")
 PROBE = r"""
 const vm = require("vm");
@@ -52,7 +52,7 @@ const h = (tag, attrs, ...kids) => new El(tag, attrs, kids.flat(Infinity).filter
 const calls = [];
 const accept = h("button", {class: "match-act match-accept"});
 const sandbox = {
-  h, Shortcuts: require(process.argv[2]), Answers: require(process.argv[3]), calls, PICKED: "\n", OTHER_LIMIT: 1000,
+  h, MatchRisk: {riskOf: () => ""}, Shortcuts: require(process.argv[2]), Answers: require(process.argv[3]), calls, PICKED: "\n", OTHER_LIMIT: 1000,
   shownPick: (label) => label.split("\n").join(", "), revealed: String, revealedLines: String, icon: () => null,
   named: (label, hint) => ({title: hint || label, "aria-label": label}), mentionWire: (field) => field.value,
   ui: {screen: "match"}, refusedIds: new Map(), acceptGate: () => ({disabled: false, label: "Accept", hint: ""}),

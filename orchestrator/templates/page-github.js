@@ -371,7 +371,7 @@
     const list = files.length ? h("ol", {class: "match-files", "aria-label": `Files: ${files.length}`}, files.map((file, index) => fileBlock(card, file, index)))
       : h("p", {class: "muted"}, card.kind === "pr" ? "GitHub listed no changed file." : "An issue has no files.");
     const where = card.branch ? `${card.repo} · ${card.branch} → ${card.base}` : card.repo;
-    const head = h("header", {class: "match-head"}, widenToggle(),
+    const head = h("header", {class: "match-head"}, matchTools(null),
       h("div", {class: "match-who"}, h("span", {class: "agent-link"}, face(card.agent || "-", true), h("span", {class: "match-name"}, revealed(githubAuthor(card.agent)))), h("span", {class: "match-age"}, ageWords(card.born))),
       h("div", {class: "states"}, githubPills(card)),
       h("p", {class: "match-place gh-where"}, h("code", {}, revealed(card.task)), h("span", {class: "muted"}, revealed(where))),

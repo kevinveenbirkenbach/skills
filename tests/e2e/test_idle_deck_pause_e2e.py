@@ -118,11 +118,12 @@ ACCEPT = """(async () => {@HELPERS@
     round: getComputedStyle(face).borderTopLeftRadius, square: Math.abs(box.width - box.height) <= 1, disabled: accept().disabled, tip: accept().dataset.tip || "",
     words: all("#main .match-actions .match-act").map((node) => text(node).replace(text(node.querySelector(".match-pause-glyph")) || "", "").trim()).filter(Boolean), native: all("#main .match-actions .match-act").filter((node) => node.hasAttribute("title")).length,
     stamps: all("#main .match-release-stamp").length, wide: document.documentElement.scrollWidth > innerWidth + 1};
-  const fading = () => icons().map((node) => Number(getComputedStyle(node).opacity));
-  const mid = await until(() => fading().length === 2 && fading().every((value) => value > 0.15 && value < 0.85), 4000);
+  document.documentElement.classList.add("calm");
+  await sleep(300);
+  found.calm = icons().map((node) => [node.querySelector("use").getAttribute("href"), Number(getComputedStyle(node).opacity), getComputedStyle(node).animationName]);
+  document.documentElement.classList.remove("calm");
   const frontId = () => document.querySelector("#main .match-card.front").dataset.card;
   const clicked = frontId();
-  found.midFade = mid ? fading() : null;
   accept().click();
   found.accepted = {moved: Boolean(await until(() => frontId() !== clicked, 3000)), tally: text(document.querySelector("#page-tools .match-tally"))};
   return found;
@@ -227,16 +228,16 @@ class TestIdleDeckPause(HubCase):
             self.assertEqual(found["stillPaused"], ["play", True], found)
         self.assertEqual({self.httpd.hub.jobs.get(job_id)["status"] for job_id in self.jobs.values()}, {"running"})
 
-    def test_chromium_a_running_card_keeps_round_accept_which_crossfades_the_check_and_the_runner_every_three_seconds(self):
+    def test_chromium_a_running_card_keeps_round_accept_which_steps_between_a_walking_and_a_standing_person(self):
         for found in self.run_steps("accept", ACCEPT):
             self.assertEqual(found["running"], "true", found)
-            self.assertEqual(found["glyphs"], ["#bi-check-lg", "#bi-person-walking"], found)
+            self.assertEqual(found["glyphs"], ["#bi-person-walking", "#bi-person-standing"], found)
             self.assertEqual((found["round"], found["square"], found["disabled"]), ("50%", True, False), found)
             self.assertIn("its job runs", found["tip"])
             self.assertEqual((found["words"], found["native"]), ([], 0), found)
-            self.assertIn(flips(found["samples"]), (4, 5), found)
-            self.assertTrue(any(0.15 < pair[0] < 0.85 and 0.15 < pair[1] < 0.85 for pair in found["samples"]), found)
-            self.assertIsNotNone(found["midFade"], found)
+            self.assertTrue(8 <= flips(found["samples"]) <= 12, found)
+            self.assertTrue(all(sorted(pair) == [0, 1] for pair in found["samples"]), found)
+            self.assertEqual(found["calm"], [["#bi-person-walking", 1, "none"], ["#bi-person-standing", 0, "none"]], found)
             self.assertEqual(found["accepted"], {"moved": True, "tally": "1"}, found)
 
     def finish_jobs(self) -> None:

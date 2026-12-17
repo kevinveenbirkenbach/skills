@@ -35,6 +35,10 @@ so that I can read every badge and no badge crowds a small avatar.
 10. **Stamp geometry** (proposal, operator may revise): the avatar's
     centre sits on the card's top edge, its left edge at the card's left
     padding, so half its height lies outside.
+11. **Match head superseded by 393** (operator 2026-12-17): on Match
+    cards the stamp avatar sits at 32 px inside the head bar and no longer
+    hangs over the card's top-left edge (decisions 5, 7 and 10 still hold
+    for Queue cards). See [393](393-match-detail-view-and-head-bar.md).
 
 ## Approach
 

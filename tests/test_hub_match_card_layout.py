@@ -15,16 +15,18 @@ NAMES = (
     "matchScore",
     "matchLead",
     "matchFacts",
+    "sizeButton",
+    "matchTools",
     "matchHead",
 )
 PROBE = r"""
 const vm = require("vm");
 const h = (tag, attrs, ...kids) => ({tag, attrs: {...attrs}, kids: kids.flat(Infinity).filter((kid) => kid !== null && kid !== undefined && kid !== false)});
 const sandbox = {
-  full: false, rings: [],
+  full: false, rings: [], MatchRisk: {riskOf: () => ""},
   revealed: (text) => text, revealedLines: (text) => text, icon: () => null, named: (label, hint) => ({title: hint || label, "aria-label": label}),
   pill: (text, tone) => h("span", {class: "pill", "data-tone": tone}, text), modeChip: () => h("span", {class: "pill match-mode"}), prChips: () => [],
-  widenToggle: () => [h("button", {class: "match-full-toggle"}), h("button", {class: "match-widen"})],
+  sizeMode: () => "normal", matchHome: () => false, cycleSize: () => true, MatchSize: require(process.argv[4]), Shortcuts: {hint: (id, text) => text},
   matchAgent: (name) => h("button", {class: "agent-link match-agent"}, name), ageWords: () => "3 days",
   placeChip: (place) => h("button", {class: "match-where", "data-place": place}), worktreeWords: (worktree) => worktree, audit: {}, go: () => null, AUDIT_VIEW: ["audit"],
   ScoreRing: require(process.argv[2]), SignItems: require(process.argv[3]), h,
@@ -46,7 +48,7 @@ const shape = (card) => {
   const place = flat(head).find(has("match-place"));
   return {
     head: head.kids.map((kid) => kid.tag === "h2" ? "h2" : cls(kid)),
-    bar: bar.kids.map(cls), who: bar.kids.find(has("match-who")).kids.map(cls),
+    bar: bar.kids.map(cls), who: bar.kids.find(has("match-who")).kids.map(cls), tools: bar.kids.find(has("match-tools")).kids.map(cls),
     score: score ? score.kids.map((kid) => [cls(kid), flat(kid).filter(has("match-metric")).map((chip) => chip.attrs["data-metric"])]) : null,
     place: place ? place.kids.map((chip) => chip.attrs["data-place"] || cls(chip)) : null,
     dash: strings(head).filter((text) => ["-", "–"].includes(text.trim())).length,
@@ -62,8 +64,10 @@ const out = {
   unscored: shape({...commit, metrics: commit.metrics.slice(0, 2)}),
   bare: shape({...commit, metrics: [], score: ""}),
   free: shape({kind: "decision", agent: "Skills", title: "Pick?", metrics: [], score: "fix 9"}),
+  bind: shape({kind: "bind", id: "bind:1", agent: "Skills", title: "Bind?", metrics: []}),
   subject: [...strings(sandbox.matchHead(commit)), ...sandbox.matchLead(commit).slice(1).filter(Boolean).flatMap(strings)].filter((text) => text.includes("feat: layout")).length,
-  leads: {commit: lead(commit), other: lead({...commit, message: "chore: other subject\n\nbody"}), only: lead({...commit, message: "feat: layout"})},
+  leads: {commit: lead(commit), other: lead({...commit, message: "chore: other subject\n\nbody"}), only: lead({...commit, message: "feat: layout"}),
+    cut: lead({kind: "decision", title: "Which of the three head bar layouts …", title_full: "Which of the three head bar layouts should the Match card use from now on?"})},
 };
 sandbox.full = true;
 out.full = shape(commit);
@@ -94,6 +98,7 @@ def probed(old: str = "", new: str = "") -> dict:
             extracted(source, NAMES),
             str(TEMPLATES / "scorering.js"),
             str(TEMPLATES / "signitems.js"),
+            str(TEMPLATES / "sizecycle.js"),
         ],
         capture_output=True,
         text=True,
@@ -111,22 +116,30 @@ class TestMatchCardLayout(unittest.TestCase):
     def setUpClass(cls):
         cls.data = probed()
 
-    def test_row_one_holds_who_then_kind_and_states_then_the_score_group(self):
-        ringed = self.data["ringed"]
-        self.assertEqual(
-            ringed["bar"],
-            ["match-full-toggle", "match-widen", "match-who", "states", "match-score"],
-        )
-        self.assertEqual(ringed["who"], ["agent-link match-agent", "match-age"])
-        self.assertEqual(ringed["head"][:2], ["match-bar", "match-place"])
-
-    def test_row_two_holds_branch_repository_worktree_rules_then_audit_and_the_title_follows(
+    def test_row_one_holds_who_then_kind_and_states_then_the_score_group_then_the_tools(
         self,
     ):
         ringed = self.data["ringed"]
         self.assertEqual(
-            ringed["place"], ["branch", "repo", "worktree", "rules", "chip match-audit"]
+            ringed["bar"], ["match-who", "states", "match-score", "match-tools"]
         )
+        self.assertEqual(ringed["who"], ["agent-link match-agent", "match-age"])
+        self.assertEqual(ringed["head"][:2], ["match-bar", "match-place"])
+
+    def test_the_tool_group_holds_the_size_button_then_audit_and_a_bind_card_has_no_audit(
+        self,
+    ):
+        self.assertEqual(
+            self.data["ringed"]["tools"],
+            ["btn small ghost match-size", "btn small ghost icon-only match-audit"],
+        )
+        self.assertEqual(self.data["bind"]["tools"], ["btn small ghost match-size"])
+
+    def test_row_two_holds_branch_repository_worktree_rules_and_the_title_follows(
+        self,
+    ):
+        ringed = self.data["ringed"]
+        self.assertEqual(ringed["place"], ["branch", "repo", "worktree", "rules"])
         self.assertEqual(
             ringed["head"],
             [
@@ -153,8 +166,7 @@ class TestMatchCardLayout(unittest.TestCase):
         )
         self.assertIsNone(self.data["bare"]["score"])
         self.assertEqual(
-            self.data["bare"]["bar"],
-            ["match-full-toggle", "match-widen", "match-who", "states"],
+            self.data["bare"]["bar"], ["match-who", "states", "match-tools"]
         )
         self.assertEqual(
             [self.data[key]["dash"] for key in ("ringed", "unscored", "bare")],
@@ -173,6 +185,25 @@ class TestMatchCardLayout(unittest.TestCase):
         )
         self.assertEqual(leads["other"][1], ["pre", "chore: other subject\n\nbody"])
         self.assertEqual(leads["only"], [["h2", "feat: layout"]])
+
+    def test_the_title_shows_the_full_question_not_the_hub_cut(self):
+        self.assertEqual(
+            self.data["leads"]["cut"],
+            [
+                [
+                    "h2",
+                    "Which of the three head bar layouts should the Match card use from now on?",
+                ]
+            ],
+        )
+
+    def test_negative_control_the_cut_title_hides_the_end_of_the_question(self):
+        found = probed(
+            "revealed(card.title_full || card.title)),", "revealed(card.title)),"
+        )
+        self.assertEqual(
+            found["leads"]["cut"], [["h2", "Which of the three head bar layouts …"]]
+        )
 
     def test_full_size_keeps_the_bar_in_the_head_and_moves_every_fact_into_its_column(
         self,

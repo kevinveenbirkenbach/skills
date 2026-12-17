@@ -34,7 +34,7 @@ const IdleDeck = (() => {
     return Math.min(1, Math.max(0, (at - since) / span));
   }
 
-  const RUNNER = {glyph: "bi-person-walking", period: 3000, hint: "its job runs"};
+  const RUNNER = {glyph: "bi-person-walking", pose: "bi-person-standing", period: 1400, hint: "its job runs"};
   const RUNNING_ROWS = new Set(["runs", "needs"]);
   const RUNNING_JOBS = new Set(["queued", "running"]);
 
@@ -48,10 +48,11 @@ const IdleDeck = (() => {
 
   /**
    * @param {boolean} running runs() of the shown card.
-   * @returns {string[]} the icons on Accept's face (295): ✓ alone, or ✓ and the running figure, which the stylesheet
-   * crossfades every RUNNER.period ms; Accept itself stays in its slot either way.
+   * @returns {string[]} the icons on Accept's face (295, 393 decision 6): ✓ alone, or while a job runs the walking
+   * and the standing person and no ✓, which the stylesheet swaps in steps, each pose half of RUNNER.period ms, and
+   * under reduced motion holds on the walking one; Accept itself stays in its slot either way.
    */
-  const acceptGlyphs = (running) => (running ? ["bi-check-lg", RUNNER.glyph] : ["bi-check-lg"]);
+  const acceptGlyphs = (running) => (running ? [RUNNER.glyph, RUNNER.pose] : ["bi-check-lg"]);
 
   return {SLOTS, RUNNER, slot, fill, runs, acceptGlyphs};
 })();

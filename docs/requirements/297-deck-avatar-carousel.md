@@ -24,6 +24,12 @@ numbers.
    requirement 139.
 7. **Files**: `orchestrator/templates/deckdots.js`, `page-match.js`,
    `faces.js`, `style-match.css`.
+8. **Superseded in part by 393** (operator 2026-12-17, screenshot of cut
+   tokens): the strip spans the full width of the Match page, not only
+   the deck's width, and never shows a token cut at its edges; a token
+   that does not fit whole is left out, the newest decided and the next
+   coming ones stay nearest the centre. See
+   [393](393-match-detail-view-and-head-bar.md).
 
 ## Approach
 

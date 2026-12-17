@@ -307,7 +307,7 @@ class TestShortcutTable(unittest.TestCase):
     def test_the_match_and_resources_handlers_read_their_moves_from_the_table(self):
         self.assertEqual(self.data["moves"]["macro"], {"d": "accept", "a": "reject", "q": "later", "Backspace": "undo", "w": "before", "s": "after", "o": "github", "m": "merge", "r": "read", "l": "labels", "Shift+d": "acceptAll"})
         self.assertEqual(self.data["moves"]["step"], {"ArrowLeft": -1, "ArrowRight": 1})
-        self.assertEqual(self.data["moves"]["zoom"], {"Enter": "focusOpen", "e": "focusToggle", "Shift+f": "fullToggle", "Space": "space", "c": "overview", "x": "selectAll", "Shift+x": "selectNone"})
+        self.assertEqual(self.data["moves"]["zoom"], {"Enter": "focusOpen", "e": "focusToggle", "Shift+f": "sizeCycle", "Space": "space", "c": "overview", "x": "selectAll", "Shift+x": "selectNone"})
         self.assertEqual(self.data["moves"]["page"], {
             "d": "fine", "a": "flag", "w": "cardBefore", "s": "cardAfter", "PageDown": "after", "Backspace": "undo", "Space": "accept", "Tab": "release", "Shift+Tab": "unrelease", "ArrowLeft": "before", "ArrowRight": "after",
             "ArrowUp": "scrollUp", "ArrowDown": "scrollDown", "c": "overview", ",": "overview", "x": "selectAll", "Shift+x": "selectNone",

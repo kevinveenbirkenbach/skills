@@ -9,7 +9,7 @@ import unittest
 from hub_support import HUB
 
 MATCH = HUB / "templates" / "page-match.js"
-NAMES = ("FOCUS_TOP", "FOCUS_SETTLE_FRAMES", "HAND_SCROLL_MS", "cardKey", "focusedOn", "focusStart", "focusEnd", "handScrolled", "focusSpy", "focusMark", "pageWords", "focusScroll", "followFile", "parkedLast", "drawMatch", "streamSizes", "streamSized")
+NAMES = ("FOCUS_TOP", "FOCUS_SETTLE_FRAMES", "HAND_SCROLL_MS", "cardKey", "focusedOn", "focusStart", "focusEnd", "handScrolled", "focusSpy", "focusMark", "pageWords", "focusScroll", "followFile", "parkedLast", "sudoHold", "drawMatch", "streamSizes", "streamSized")
 PROBE = r"""
 const vm = require("vm");
 const frames = [];
@@ -50,7 +50,7 @@ const stack = {
 const shift = {by: 0};
 [0, 100, 200, 2200].forEach((offset, page) => heads.push({dataset: {page: String(page)}, getBoundingClientRect: () => ({top: offset + (page ? shift.by : 0) - body.scrollTop})}));
 const sandbox = {
-  body, Element, AbortController, dom: {stack},
+  body, Element, AbortController, dom: {stack}, MatchRisk: {riskOf: () => ""},
   window: {requestAnimationFrame: (frame) => frames.push(frame)}, document: {visibilityState: "visible"}, performance,
   focusSeen: (card) => log.push(`seen ${card.id}`), handScrolled: () => null, paintReach: () => null,
   focusGo: (card, page, held) => { log.push(`go ${page}${held ? " held" : ""}`); sandbox.matchView.focus.page = page; },
@@ -216,7 +216,7 @@ Object.assign(sandbox, {
   matchOrder: (cards) => cards, githubCards: () => [], matchHidden: () => new Set(), veilsShown: () => false, veiledKeys: () => new Set(), hiddenKeys: () => new Set(),
   DIFFS_AHEAD: 5, matchFeed: {unreachable: 0, failed: new Map()}, matchDiff: () => null, showSplit: (cards) => ({open: cards, hidden: 0, filtered: 0}),
   dealt: (split) => split.open, showCounts: () => ({}), waitsHidden: () => 0, releasedRows: () => [], NeedsYou: {front: (order) => order}, deckOrder: (order) => order, ReleaseStates: {cardShows: () => false},
-  needsAction: () => true, liveJob: () => null, deckSlot: () => null, paintLiveLog: () => null, matchAnswers: () => null, peeksShown: () => false, matchWide: () => false, matchFull: () => false, IdleDeck: {runs: () => false, acceptGlyphs: () => ""},
+  needsAction: () => true, liveJob: () => null, deckSlot: () => null, paintLiveLog: () => null, matchAnswers: () => null, peeksShown: () => false, sizeMode: () => "normal", IdleDeck: {runs: () => false, acceptGlyphs: () => ""},
   Answers: {pair: () => null}, lapsedCard: () => false, pickOnly: () => false, matchAct: () => ({dataset: {}}), syncAccept: () => null, deckStrip: () => null,
   fadeCard: (node) => node, tintCard: (node) => node, veilButton: () => null, draggable: () => null, focusSwipes: () => null, layersOf: () => [], stripSpots: () => null, glideStrip: () => null, stripScroll: () => null,
   keepDrafts: (root, then) => then(), keepTyping: (root, swap) => swap(), fadeSwap: (box, nodes, around) => around(box, () => null),

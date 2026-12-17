@@ -18,7 +18,7 @@ from hub_case import HubCase
 
 OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-035-036-shots")))
 DECK = """
-  const widen = () => card() && card().querySelector(".match-widen");
+  const widen = () => card() && card().querySelector(".match-size");
   const shown = (node) => Boolean(node && node.getClientRects().length);
   const area = () => {
     const box = document.querySelector("#main .graph.match");
@@ -51,8 +51,12 @@ DECK = """
     return {accept, reject: sheet && closed, kept: card().dataset.card === id, later: await later()};
   };
   const flip = async (wide) => {
-    widen().click();
-    await until(() => document.querySelector("#main .match-stack").dataset.wide === String(wide), 4000);
+    const stack = () => document.querySelector("#main .match-stack");
+    for (let click = 0; click < 3 && (stack().dataset.wide !== String(wide) || stack().dataset.full === "true"); click += 1) {
+      const before = widen().dataset.mode;
+      widen().click();
+      await until(() => widen() && widen().dataset.mode !== before, 4000);
+    }
     await sleep(200);
   };
   const drag = (moves) => {
@@ -62,10 +66,10 @@ DECK = """
     const at = ([dx, dy]) => ({bubbles: true, cancelable: true, pointerId: 7, pointerType: "touch", isPrimary: true, button: 0, clientX: x + dx, clientY: y + dy});
     head.dispatchEvent(new PointerEvent("pointerdown", at([0, 0])));
     const leans = moves.map((move) => {
-      window.dispatchEvent(new PointerEvent("pointermove", at(move)));
+      head.dispatchEvent(new PointerEvent("pointermove", at(move)));
       return card().dataset.leaning || "";
     });
-    window.dispatchEvent(new PointerEvent("pointerup", at(moves[moves.length - 1])));
+    head.dispatchEvent(new PointerEvent("pointerup", at(moves[moves.length - 1])));
     return leans;
   };
   const swipes = async () => {
@@ -187,11 +191,11 @@ class TestMatchPile(HubCase):
             pile = next(results)
             with self.subTest(width=width, step="wide"):
                 self.assertNotIn("error", wide, wide)
-                self.assertEqual(wide["before"]["button"], width > 640, wide)
+                self.assertTrue(wide["before"]["button"], wide)
                 self.assertLessEqual(wide["before"]["width"], 960, wide)
                 if width > 640:
                     self.assertLessEqual(abs(wide["wide"]["width"] - wide["wide"]["area"]), 2, wide)
-                    self.assertEqual((wide["wide"]["label"], wide["wide"]["keys"], wide["wide"]["after"]), ("Normal width", KEYS, wide["wide"]["width"]), wide)
+                    self.assertEqual((wide["wide"]["label"], wide["wide"]["keys"], wide["wide"]["after"]), ("Size: Wide", KEYS, wide["wide"]["width"]), wide)
                     self.assertEqual(wide["wide"]["swipes"], {"leans": ["accept", "reject", "later", ""], "stayed": True, "moved": True}, wide)
             if kept:
                 with self.subTest(width=width, step="kept"):
@@ -199,7 +203,7 @@ class TestMatchPile(HubCase):
                     self.assertEqual(kept["kept"]["wide"], "true", kept)
                     self.assertLessEqual(abs(kept["kept"]["width"] - kept["kept"]["area"]), 2, kept)
                     self.assertLessEqual(kept["narrow"]["width"], 960, kept)
-                    self.assertEqual((kept["narrow"]["label"], kept["narrow"]["keys"], kept["narrow"]["after"]), ("Full width", KEYS, kept["narrow"]["width"]), kept)
+                    self.assertEqual((kept["narrow"]["label"], kept["narrow"]["keys"], kept["narrow"]["after"]), ("Size: Normal", KEYS, kept["narrow"]["width"]), kept)
                     self.assertEqual(kept["narrow"]["swipes"], {"leans": ["accept", "reject", "later", ""], "stayed": True, "moved": True}, kept)
             with self.subTest(width=width, step="pile"):
                 self.assertNotIn("error", pile, pile)

@@ -358,3 +358,4 @@ skill defines the format.
 - [361 - Running Jobs on the Queue Clock](361-running-jobs-on-the-queue-clock.md)
 - [362 - Every Status and Kind in the Filter](362-every-status-and-kind-in-the-filter.md)
 - [392 - Match Card Risk Tints](392-match-card-risk-tints.md)
+- [393 - Match Detail View and Head Bar](393-match-detail-view-and-head-bar.md)

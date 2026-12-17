@@ -17,12 +17,12 @@ PROBE = r"""
 const vm = require("vm");
 const sandbox = {
   out: {},
+  MatchRisk: {riskOf: () => ""},
   revealed: (text) => text,
   icon: (name) => ({tag: "svg", attrs: {name}, children: []}),
   named: (label, hint) => ({title: hint || label, "aria-label": label}),
   pill: (text, tone) => ({tag: "span", attrs: {class: "pill", "data-tone": tone}, children: [text]}),
-  widenToggle: () => null,
-  fullToggle: () => null,
+  matchTools: () => null,
   agentLink: () => null, AvatarBadge: {CHIP: 25},
   matchAgent: () => null,
   ageWords: () => "now",

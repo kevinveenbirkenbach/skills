@@ -25,7 +25,7 @@ const sandbox = {
   h, handed: [], context: ["- card: review:9", "- row: operator/x"], document: {getElementById: () => ({textContent: "[]"})},
   named: (label) => ({"aria-label": label}), icon: () => null, caret: () => null, agentNames: () => ["Store", "Main 2.0", "Cosmos"], placeMenuBox: () => null,
   handTo: (who, words) => sandbox.handed.push([who, words]),
-  MATCH_KINDS: {commit: ["Commit", "neutral", "bi-git"]}, widenToggle: () => null, agentLink: (name) => name, matchAgent: (name) => name, ageWords: () => "", ScoreRing: {fromChips: () => null}, scoreRing: () => null,
+  MATCH_KINDS: {commit: ["Commit", "neutral", "bi-git"]}, matchTools: () => null, agentLink: (name) => name, matchAgent: (name) => name, ageWords: () => "", ScoreRing: {fromChips: () => null}, scoreRing: () => null,
   pill: () => null, prChips: () => null, placeRow: () => null, modeChip: () => null, fullSize: () => false, fronted: [], toFront: (id) => sandbox.fronted.push(id), drawMatch: () => null,
   SignItems: require(process.argv[2]),
 };
