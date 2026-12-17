@@ -435,10 +435,9 @@ class Handler(SsoServing, Exchange):
         }
 
     def pattern_reader(self, path: str, hub: object) -> Callable[[], None] | None:
-        for pattern, method in GROUP_READS:
-            found = pattern.fullmatch(path)
-            if found:
-                return self.replying(lambda: getattr(hub, method)(found.group(1)))
+        group = next(((method, found.group(1)) for pattern, method in GROUP_READS if (found := pattern.fullmatch(path))), None)
+        if group:
+            return self.replying(lambda: getattr(hub, group[0])(group[1]))
         for pattern, build in ((FILE_ROUTE, self.file_read), (VENDOR_ROUTE, self.vendor_read), (VOICE_ITEM, self.voice_read), (ITEM, self.item_read), (ROUTE, self.stored_read)):
             found = pattern.fullmatch(path)
             read = build(found) if found else None

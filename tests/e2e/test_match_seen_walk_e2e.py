@@ -146,7 +146,7 @@ class TestMatchSeenWalk(deck.ReleaseDeck):
     def test_chromium_d_pressed_back_to_back_through_every_file_counts_each_file_seen_and_opens_accept(self):
         commit = f"review:{self.commit}"
         step = {"width": 1366, "height": 900, "url": f"{self.base}?1366-dash#tasks/match", "wait": 1500, "shot": None, "probe": deck.probe(DASH, commit=commit)}
-        data, found = self.walk_one(step)
+        _, found = self.walk_one(step)
         self.assertGreater(found["files"], 1, found)
         self.assertEqual((found["marks"], found["summary"]), (["seen"] * found["files"], found["files"]), found)
         self.assertEqual(found["after"]["disabled"], False, found)
