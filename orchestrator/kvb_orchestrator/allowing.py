@@ -110,8 +110,7 @@ def draft_of(ask: dict, payload: dict, roots: list[dict], drafted_env: dict) -> 
     default = next((entry["scope"] for entry in roots if entry["kind"] == scopes.DEFAULT), ask["cwd"])
     tool = ask["tool"] if payload["tool"] is None else payload["tool"]
     scope = default if payload["scope"] is None else payload["scope"]
-    env = payload[signing.ENV] if signing.ENV in payload else drafted_env
-    return {"tool": tool, "scope": scope, "env": env}
+    return {"tool": tool, "scope": scope, "env": {signing.ENV: drafted_env, **payload}[signing.ENV]}
 
 
 class Allowing:
