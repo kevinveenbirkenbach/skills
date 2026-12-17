@@ -454,6 +454,16 @@ body.fit:has(.graph.tasks.match > .match-stack[data-full="true"]) :is(.shell, ma
   .match-stack[data-full="true"] .match-card.front:has(> .match-head > .match-facts) { grid-template: "bar" auto "facts" auto "body" minmax(0, 1fr) / minmax(0, 1fr); }
   .match-stack[data-full="true"] .match-head > .match-facts { max-height: 35vh; border-bottom: 1px solid var(--line); border-left: 0; }
 }
+.match-stack[data-full="true"] .match-payload { display: flex; flex-direction: column; gap: 4px; }
+.match-stack[data-full="true"] .match-payload > :is(.match-options, .choice) { order: -1; position: sticky; top: calc(-1 * var(--sp-2)); z-index: 2; margin: 0; padding-block: 6px; background: var(--glass-card); }
+.match-stack[data-full="true"] .choice { grid-template-columns: minmax(0, 1fr); }
+.match-stack[data-full="true"] .options.match-options { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; min-width: 0; margin: 0; }
+.match-stack[data-full="true"] .match-options .option-row { display: contents; }
+.match-stack[data-full="true"] .match-options .option-row > :not(.option) { display: none; }
+.match-stack[data-full="true"] .match-options button.option { display: inline-flex; flex: 0 1 auto; align-items: center; gap: 4px; min-width: 0; padding: 3px 12px; border-radius: 999px; white-space: nowrap; }
+.match-stack[data-full="true"] .match-options button.option > strong { overflow: hidden; text-overflow: ellipsis; }
+.match-stack[data-full="true"] .match-options button.option > :not(strong) { display: none; }
+.match-stack[data-full="true"] .match-options .option.other { flex: 1 1 12rem; min-width: 8rem; margin-inline-end: 0; }
 .match-stack[data-full="true"] .match-actions { --act: 56px; flex-direction: column-reverse; justify-content: center; gap: var(--sp-3); width: auto; height: 100%; padding: var(--sp-2) var(--sp-1); }
 .match-stack[data-full="true"] > .gh-act-rows { display: flex; flex-direction: column; justify-content: center; }
 .match-stack[data-full="true"] > .gh-act-rows > .match-actions { height: auto; }

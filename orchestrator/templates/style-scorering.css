@@ -1,7 +1,9 @@
-.option-row { display: flex; align-items: center; gap: 12px; }
+:root { --ring-size: 44px; --ring-margin: 18px; --ring-gap: 12px; }
+.option-row { display: flex; align-items: center; gap: var(--ring-gap); }
 .option-row > .option { flex: 1 1 auto; min-width: 0; }
-.score-ring { position: relative; flex: none; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; cursor: default;
-  background: conic-gradient(var(--ring-tone) calc(var(--ring-fill) * 1%), var(--line) 0); margin: 18px; }
+.options:has(> .option-row) > .option { margin-inline-end: calc(var(--ring-size) + 2 * var(--ring-margin) + var(--ring-gap)); }
+.score-ring { position: relative; flex: none; width: var(--ring-size); height: var(--ring-size); border-radius: 50%; display: grid; place-items: center; cursor: default;
+  background: conic-gradient(var(--ring-tone) calc(var(--ring-fill) * 1%), var(--line) 0); margin: var(--ring-margin); }
 .score-ring::before { content: ""; position: absolute; inset: 5px; border-radius: 50%; background: var(--panel); }
 .score-ring:focus-visible { outline: 2px solid var(--accent); outline-offset: 22px; }
 .score-ring-value { position: relative; font-weight: 700; font-size: 0.8rem; }

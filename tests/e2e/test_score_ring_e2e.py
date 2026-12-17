@@ -24,6 +24,16 @@ PROBE = """(async () => {@HELPERS@
     return {error: text(document.getElementById("main")).slice(0, 400)};
   }
   ring.scrollIntoView({block: "center"});
+  const other = card.querySelector(".option.other");
+  const edges = (node) => {
+    const box = node.getBoundingClientRect();
+    return [Math.round(box.left), Math.round(box.right)];
+  };
+  const layout = {
+    closedShown: [...card.querySelectorAll(".score-detail[hidden]")].filter((node) => getComputedStyle(node).display !== "none").length,
+    edges: [card.querySelector(".option-row > .option"), card.querySelector(".options > button.option"), other].filter(Boolean).map(edges),
+    number: getComputedStyle(other, "::before").content, frame: getComputedStyle(other).borderTopWidth,
+  };
   const orbit = ring.querySelector(".score-orbit");
   const opacity = () => Number(getComputedStyle(orbit).opacity);
   const before = opacity();
@@ -43,7 +53,7 @@ PROBE = """(async () => {@HELPERS@
   await sleep(3200);
   return {
     overall: ring.dataset.overall, label: ring.getAttribute("aria-label"), tone: ring.style.getPropertyValue("--ring-tone").trim(),
-    before, shown, turning: turnA !== turnB, points, opened, lingering, faded: opacity(), wide: document.documentElement.scrollWidth > innerWidth + 1,
+    layout, before, shown, turning: turnA !== turnB, points, opened, lingering, faded: opacity(), wide: document.documentElement.scrollWidth > innerWidth + 1,
   };
 })()"""
 
@@ -81,6 +91,9 @@ class TestScoreRing(base.OrchestratorE2ECase):
                 self.assertGreater(found["lingering"], 0.5)
                 self.assertEqual(found["faded"], 0)
                 self.assertFalse(found["wide"], found)
+                self.assertEqual(found["layout"]["closedShown"], 0, found["layout"])
+                self.assertEqual(len(set(map(tuple, found["layout"]["edges"]))), 1, found["layout"])
+                self.assertEqual((found["layout"]["number"], found["layout"]["frame"]), ("none", "0px"), found["layout"])
 
 
 if __name__ == "__main__":
