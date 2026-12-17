@@ -9,7 +9,7 @@ import unittest
 from hub_support import HUB
 
 MATCH = HUB / "templates" / "page-match.js"
-NAMES = ("FOCUS_TOP", "FOCUS_SETTLE_FRAMES", "HAND_SCROLL_MS", "cardKey", "focusedOn", "focusStart", "focusEnd", "handScrolled", "focusSpy", "focusMark", "pageWords", "focusScroll", "followFile", "parkedLast", "drawMatch", "streamSizes", "streamSized")
+NAMES = ("FOCUS_TOP", "FOCUS_SETTLE_FRAMES", "HAND_SCROLL_MS", "cardKey", "focusedOn", "focusStart", "focusEnd", "handScrolled", "focusSpy", "focusMark", "pageWords", "focusScroll", "followFile", "parkedLast", "sudoHold", "drawMatch", "streamSizes", "streamSized")
 PROBE = r"""
 const vm = require("vm");
 const frames = [];
@@ -50,7 +50,7 @@ const stack = {
 const shift = {by: 0};
 [0, 100, 200, 2200].forEach((offset, page) => heads.push({dataset: {page: String(page)}, getBoundingClientRect: () => ({top: offset + (page ? shift.by : 0) - body.scrollTop})}));
 const sandbox = {
-  body, Element, AbortController, dom: {stack},
+  body, Element, AbortController, dom: {stack}, MatchRisk: {riskOf: () => ""},
   window: {requestAnimationFrame: (frame) => frames.push(frame)}, document: {visibilityState: "visible"}, performance,
   focusSeen: (card) => log.push(`seen ${card.id}`), handScrolled: () => null, paintReach: () => null,
   focusGo: (card, page, held) => { log.push(`go ${page}${held ? " held" : ""}`); sandbox.matchView.focus.page = page; },

@@ -17,6 +17,7 @@ PROBE = r"""
 const vm = require("vm");
 const sandbox = {
   out: {},
+  MatchRisk: {riskOf: () => ""},
   revealed: (text) => text,
   icon: (name) => ({tag: "svg", attrs: {name}, children: []}),
   named: (label, hint) => ({title: hint || label, "aria-label": label}),

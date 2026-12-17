@@ -21,7 +21,7 @@ PROBE = r"""
 const vm = require("vm");
 const h = (tag, attrs, ...kids) => ({tag, attrs: {...attrs}, kids: kids.flat(Infinity).filter((kid) => kid !== null && kid !== undefined && kid !== false)});
 const sandbox = {
-  full: false, rings: [],
+  full: false, rings: [], MatchRisk: {riskOf: () => ""},
   revealed: (text) => text, revealedLines: (text) => text, icon: () => null, named: (label, hint) => ({title: hint || label, "aria-label": label}),
   pill: (text, tone) => h("span", {class: "pill", "data-tone": tone}, text), modeChip: () => h("span", {class: "pill match-mode"}), prChips: () => [],
   widenToggle: () => [h("button", {class: "match-full-toggle"}), h("button", {class: "match-widen"})],
