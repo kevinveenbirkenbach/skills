@@ -153,7 +153,7 @@ class TestOrchestratorMigration(unittest.TestCase):
         self.assertEqual(settings.stat().st_mode & 0o777, 0o640)
         self.assertIn(f"{OLD}/client", (self.home / ".claude" / f"settings.json.before-{NEW}-migration").read_text(encoding="utf-8"))
         proxy = [str(share / NEW / "client-venv" / "bin" / "python"), str(share / NEW / "client" / "mcp_proxy.py"), "http://127.0.0.1:8737/mcp"]
-        self.assertEqual((first["images"], first["mcp"], first["enabled"]), ([f"{NEW}:local"], {NEW: proxy}, [f"{NEW}-avatars.timer", f"{NEW}-belts.timer", f"{NEW}-connections.timer", f"{NEW}-firewall.path", f"{NEW}-firewall.timer", f"{NEW}-flows.path", f"{NEW}-flows.timer", f"{NEW}-github.timer", f"{NEW}-master-apply.path", f"{NEW}-master.path", f"{NEW}-master.timer", f"{NEW}-matrix.timer", f"{NEW}-offices.path", f"{NEW}-openproject.timer", f"{NEW}-resources.timer", f"{NEW}-runner.service", f"{NEW}-sessions.timer", f"{NEW}-tokens.timer"]))
+        self.assertEqual((first["images"], first["mcp"], first["enabled"]), ([f"{NEW}:local"], {NEW: proxy}, [f"{NEW}-avatars.timer", f"{NEW}-belts.timer", f"{NEW}-channels.timer", f"{NEW}-connections.timer", f"{NEW}-firewall.path", f"{NEW}-firewall.timer", f"{NEW}-flows.path", f"{NEW}-flows.timer", f"{NEW}-github.timer", f"{NEW}-master-apply.path", f"{NEW}-master.path", f"{NEW}-master.timer", f"{NEW}-matrix.timer", f"{NEW}-offices.path", f"{NEW}-openproject.timer", f"{NEW}-resources.timer", f"{NEW}-runner.service", f"{NEW}-sessions.timer", f"{NEW}-tokens.timer"]))
         self.assertIn(["docker", "compose", "--file", str(share / OLD / "compose.yml"), "down", "--remove-orphans"], first["calls"])
 
         before = snapshot(self.home)

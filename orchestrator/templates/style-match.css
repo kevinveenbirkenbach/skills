@@ -448,7 +448,7 @@ body.fit:has(.graph.tasks.match > .match-stack[data-full="true"]) :is(.shell, ma
 .match-stack[data-full="true"] .match-head > :is(.match-bar, .match-facts) { touch-action: pan-y; }
 .match-stack[data-full="true"] .match-head > .match-bar { grid-area: bar; padding: 10px 48px 10px var(--sp-3); border-bottom: 1px solid var(--line); }
 .match-stack[data-full="true"] .match-head > .match-facts { grid-area: facts; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--sp-2); min-width: 0; min-height: 0; padding: var(--sp-2) var(--sp-3); overflow: auto; border-left: 1px solid var(--line); }
-.match-stack[data-full="true"] .match-card.front > .match-body { grid-area: body; }
+.match-stack[data-full="true"] .match-card.front:has(> .match-head > .match-facts) > .match-body { grid-area: body; }
 .match-stack[data-full="true"] .match-body > .match-title { margin-bottom: var(--sp-2); }
 .match-stack[data-full="true"] .match-body > .commit-message { max-height: none; margin-bottom: var(--sp-2); overflow: visible; }
 @container match-area (max-width: 1100px) { /* nocheck: coding.parse-incomplete -- tree-sitter-css lacks the named @container rule */
