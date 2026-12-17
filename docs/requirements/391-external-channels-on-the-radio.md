@@ -11,8 +11,8 @@ and without ever being able to sign or approve anything.
 
 ## Decisions (operator-confirmed 2026-12-17; do not re-litigate)
 
-1. **A channel service beside the Matrix client** (pick 4820dfb3, "als
-   channel für externe, genauso wie matrix etc. mappbar für externe";
+1. **A channel service beside the Matrix client** (pick 4820dfb3: as a
+   channel for external people, mappable for them just like Matrix;
    corrected by pick df33ccab, verified msg 35403379, after the code
    showed that the runner polls no source): `orchestrator/client/channels.py`
    runs on the host through `kvb-orchestrator-channels.timer`, like the
