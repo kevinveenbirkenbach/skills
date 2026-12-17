@@ -49,7 +49,7 @@ const h = (tag, attrs, ...kids) => ({tag, attrs: attrs || {}, kids: kids.flat(In
 const blocker = {id: 1, path: "a.py", from: 3, until: 3, line: 3, comment: "fix it", kind: "blocker"};
 const later = {id: 2, path: "a.py", from: 4, until: 4, line: 4, comment: "later", kind: "followup"};
 const sandbox = {
-  LineKinds, h, out: {}, submitted: [], toasts: [], sheets: [], decided: [],
+  LineKinds, h, MatchRisk: {riskOf: () => ""}, out: {}, submitted: [], toasts: [], sheets: [], decided: [],
   lines: new Map([["ask:held", [blocker, later]], ["ask:free", [later]]]),
   lineMarksOf: (ref) => sandbox.lines.get(ref) || [],
   keyOf: (item) => `${item.kind}:${item.id}`,
