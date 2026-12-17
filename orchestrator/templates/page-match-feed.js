@@ -29,7 +29,7 @@
         matchFeed.served = {cards: Array.isArray(data.cards) ? data.cards : [], bindings: Array.isArray(data.bindings) ? data.bindings : []};
         matchFeed.etag = response.headers.get("ETag") || "";
       }
-      const cards = await listedCards(matchFeed.served.cards, epoch);
+      const cards = [...bindCards(matchFeed.served.bindings), ...(await listedCards(matchFeed.served.cards, epoch))];
       matchFeed.unreachable = 0;
       matchFeed.failed.clear();
       if (epoch === matchView.epoch) {
@@ -47,7 +47,6 @@
       return;
     }
     drawMatch();
-    paintBindings();
     matchCycle();
   }
 
@@ -199,31 +198,6 @@
   function paintReach(dom) {
     dom.reach.hidden = !matchFeed.unreachable;
     dom.reach.textContent = matchFeed.unreachable ? reachWords() : "";
-  }
-
-  /**
-   * @returns {void} draws the binding card that leads the deck while agent sessions wait for the operator's passkey, as
-   * after a hub restart (385): each agent name with its session key's fingerprint, and one Sign all that binds every one
-   * with one passkey assertion over their caller items, as the Agent sessions sheet does; their calls wait meanwhile.
-   */
-  function paintBindings() {
-    const binds = matchView.dom ? matchView.dom.binds : null;
-    const rows = (matchFeed.served ? matchFeed.served.bindings : []).map((row) => ({agent: row.agent, fingerprint: row.fingerprint}));
-    if (!binds || binds.dataset.rows === JSON.stringify(rows)) {
-      return;
-    }
-    binds.dataset.rows = JSON.stringify(rows);
-    binds.hidden = !rows.length;
-    const sign = btn(`Sign all (${rows.length})`, "btn small primary match-sign-all", async () => {
-      sign.disabled = true;
-      if (await principalSigned("/api/callers/bind/sign", "/api/callers/bind", {bindings: rows}, {bindings: rows}, `Bind ${rows.map((row) => row.agent).join(", ")}`, rows.map((row) => ({kind: "caller", ...row})))) {
-        fetchMatch();
-      }
-      sign.disabled = false;
-    });
-    binds.replaceChildren(...(rows.length ? [h("h3", {}, rows.length === 1 ? "1 agent session waits for your passkey" : `${rows.length} agent sessions wait for your passkey`),
-      h("ul", {class: "mini"}, rows.map((row) => h("li", {"data-caller": row.fingerprint}, `${row.agent} · key `, h("code", {}, row.fingerprint)))),
-      h("p", {class: "muted"}, "Their calls wait until you sign: compare each name and key with what the agent shows."), sign] : []));
   }
 
   /**

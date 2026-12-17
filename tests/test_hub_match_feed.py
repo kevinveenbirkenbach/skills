@@ -113,13 +113,29 @@ class TestSelfCheck(FeedCase):
         self.call("GET", "/api/match", None, {"Host": self.host, "X-Kvb-Watched": "0"})
         self.assertIsNone(self.visible(UNKNOWN)["operator_polled_s_ago"])
 
-    def test_the_deck_gets_only_the_name_and_fingerprint_of_a_waiting_binding(self):
+    def asking(self, name: str) -> str:
+        """Returns:
+            The grouped fingerprint of a new session key that asked the hub
+            to bind it to name.
+        """
         signer = mcp_proxy.generated()
-        for method, params in (("initialize", {}), ("tools/call", {"name": callers.BIND_TOOL, "arguments": {"agent": "Main 2.0"}})):
+        for method, params in (("initialize", {}), ("tools/call", {"name": callers.BIND_TOOL, "arguments": {"agent": name}})):
             body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": params}).encode()
             self.call("POST", "/mcp", body, {"Host": self.host, "Content-Type": "application/json", **mcp_proxy.signed_headers(signer, "POST", "/mcp", body, time.time())})
+        return callers.shown(mcp_proxy.public_text(signer))
+
+    def test_the_deck_gets_only_the_name_and_fingerprint_of_a_waiting_binding(self):
+        fingerprint = self.asking("Main 2.0")
         _, _, body = self.get("/api/match")
-        self.assertEqual(json.loads(body)["bindings"], [{"agent": "Main 2.0", "fingerprint": callers.shown(mcp_proxy.public_text(signer))}])
+        self.assertEqual(json.loads(body)["bindings"], [{"agent": "Main 2.0", "fingerprint": fingerprint}])
+
+    def test_each_session_that_waits_for_the_passkey_counts_on_the_tasks_badge_until_its_key_is_unbound(self):
+        before = self.snapshot()["badges"]["tasks"]
+        fingerprints = [self.asking(name) for name in ("Main 2.0", "Stage 2.0")]
+        self.assertEqual(self.snapshot()["badges"]["tasks"], before + 2)
+        status, _, body = self.post_json(callers.UNBIND_ROUTE, {"fingerprint": fingerprints[0]}, self.guard(self.host))
+        self.assertEqual(status, 200, body)
+        self.assertEqual(self.snapshot()["badges"]["tasks"], before + 1)
 
     def test_the_kvb_match_check_waits_then_asks_for_a_radio_only_while_a_listed_card_sees_no_browser(self):
         decision = self.tool("decision_request", QUESTION)["structuredContent"]["id"]

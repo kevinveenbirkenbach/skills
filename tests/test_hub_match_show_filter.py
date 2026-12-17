@@ -274,13 +274,13 @@ class TestMatchShowFilter(unittest.TestCase):
         self.assertEqual(self.data["before"], [])
 
     def test_every_card_counts_once_for_its_kind_once_for_its_state_and_once_for_its_source(self):
-        self.assertEqual(self.data["counts"], {"commit": 2, "command": 1, "ask": 3, "decision": 1, "rule": 1, "expired": 2, "stale": 1, "failed": 0, "waiting": 0, "greyed": 3, "cli": 0, "agents": 8, "prs": 0, "issues": 0})
+        self.assertEqual(self.data["counts"], {"commit": 2, "command": 1, "ask": 3, "decision": 1, "rule": 1, "bind": 0, "expired": 2, "stale": 1, "failed": 0, "waiting": 0, "greyed": 3, "cli": 0, "agents": 8, "prs": 0, "issues": 0})
         self.assertEqual(self.data["states"], ["", "stale", "greyed", "", "expired", "expired", "greyed", "greyed"])
         self.assertEqual(self.data["extraStates"], ["failed", "waiting", "waiting", "waiting"])
 
-    def test_the_menu_lists_fourteen_ticked_checkboxes_with_their_counts_then_show_all(self):
+    def test_the_menu_lists_fifteen_ticked_checkboxes_with_their_counts_then_show_all(self):
         self.assertEqual(self.data["items"], [
-            ["Commit", "2", True], ["Command", "1", True], ["Ask", "3", True], ["Decision", "1", True], ["Rule", "1", True],
+            ["Commit", "2", True], ["Command", "1", True], ["Ask", "3", True], ["Decision", "1", True], ["Rule", "1", True], ["Bind", "0", True],
             ["Expired", "2", True], ["Stale", "1", True], ["Failed", "0", True], ["Waiting", "0", True], ["Greyed", "3", True], ["CLI only", "0", True], ["Agents", "8", True], ["GitHub PRs", "0", True], ["GitHub issues", "0", True],
             ["Show all", "every kind and state", None],
         ])
@@ -289,7 +289,7 @@ class TestMatchShowFilter(unittest.TestCase):
         found = self.data["askOff"]
         self.assertEqual(found["stored"], ["ask"])
         self.assertEqual(found["draws"], 1)
-        self.assertEqual(found["checked"], [True, True, False, True, True, True, True, True, True, True, True, True, True, True, None])
+        self.assertEqual(found["checked"], [True, True, False, True, True, True, True, True, True, True, True, True, True, True, True, None])
 
     def test_a_hidden_kind_leaves_the_deck_and_the_head_counts_it(self):
         self.assertEqual(self.data["askSplit"], {"shown": ["commit:c1", "commit:c2", "command:m1", "decision:d1", "rule:r1"], "hidden": 3})
@@ -320,12 +320,12 @@ class TestMatchShowFilter(unittest.TestCase):
         self.assertEqual(self.data["counted"], 2)
 
     def test_the_show_section_follows_the_element_items_only_inside_match(self):
-        self.assertEqual(self.data["sections"]["inside"], [["match-show", "Show", 15]])
+        self.assertEqual(self.data["sections"]["inside"], [["match-show", "Show", 16]])
         self.assertEqual(self.data["sections"]["outside"], [])
 
     def test_a_show_checkbox_is_a_menuitemcheckbox_and_keeps_the_menu_open(self):
-        self.assertEqual(self.data["nodes"][:14], [["menuitemcheckbox", "true"]] * 2 + [["menuitemcheckbox", "false"]] + [["menuitemcheckbox", "true"]] * 11)
-        self.assertEqual(self.data["nodes"][14], ["menuitem", None])
+        self.assertEqual(self.data["nodes"][:15], [["menuitemcheckbox", "true"]] * 2 + [["menuitemcheckbox", "false"]] + [["menuitemcheckbox", "true"]] * 12)
+        self.assertEqual(self.data["nodes"][15], ["menuitem", None])
         self.assertEqual(self.data["ticked"], {"closes": 0, "commit": "false", "ask": "false", "stored": ["ask", "commit"]})
         self.assertEqual(self.data["closedOnShowAll"], 1)
 
@@ -349,7 +349,7 @@ class TestMatchSourceFilter(unittest.TestCase):
     def test_the_funnel_show_section_groups_source_kind_and_state_items_on_while_shown(self):
         self.assertEqual([title for title, _ in self.data["panel"]], ["Source", "Kind", "State", "Cards"])
         self.assertEqual(self.data["panel"][0][1], [["agents", "true"], ["prs", "false"], ["issues", "true"]])
-        self.assertEqual([key for key, _ in self.data["panel"][1][1]], ["commit", "command", "ask", "decision", "rule"])
+        self.assertEqual([key for key, _ in self.data["panel"][1][1]], ["commit", "command", "ask", "decision", "rule", "bind"])
         self.assertEqual(self.data["panel"][3][1], [["hidden-cards", "false"]])
 
     def test_negative_control_without_the_source_term_unticked_prs_stay_in_the_deck(self):

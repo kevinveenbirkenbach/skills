@@ -323,17 +323,19 @@ class Matching:
             How many cards match_cards() lists that wait on the operator, by
             its filters without building them, as (decide, cli): decide the
             cards that can be decided, pending reviews, open command rows
-            without a row_blocked() reason and the inbox items waits() keeps;
-            cli the command cards of terminal rows (CLI only), which
-            row_blocked() keeps out of decide. No row held by a release and
-            none dismissed counts.
+            without a row_blocked() reason, the inbox items waits() keeps
+            and the sessions that wait for the passkey, each a Bind card
+            (385 decision 6); cli the command cards of terminal rows (CLI
+            only), which row_blocked() keeps out of decide. No row held by a
+            release and none dismissed counts.
         """
         hidden = self.hidden_refs()
         consoles = self.consoles()
         reviews = sum(1 for review in self.reviews.pending() if not self.batches.holds("review", review["id"]) and not self.review_hidden(hidden, review["id"]))
         rows = [row for row in self.open_rows() if not self.batches.holds("operator", row["task"]) and not self.row_hidden(hidden, row, consoles)]
         free = sum(1 for row in rows if not row_blocked(row, {}))
-        return reviews + free + sum(1 for item in inbox if self.waits(item)), sum(1 for row in rows if row["terminal"])
+        binds = len(self.callers_view()["pending"])
+        return reviews + free + binds + sum(1 for item in inbox if self.waits(item)), sum(1 for row in rows if row["terminal"])
 
     @isolated(lambda review: (f"review:{review.get('id', '')}", "commit", str(review.get("id", ""))))
     def commit_card(self, review: dict, born: float | None, labels: dict | None) -> dict:

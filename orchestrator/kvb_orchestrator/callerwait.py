@@ -13,7 +13,7 @@ LEFT = "the caller hung up or cancelled while this call waited for its binding; 
 
 def unbound_waited(fingerprint: str, name: str) -> str:
     return (f"no binding signed within {BIND_WAIT // 60} minutes: session key {fingerprint} asks to act as {name}; "
-            "the operator signs it on Match (Sign all) or under Agent sessions, then call again")
+            "the operator accepts its Bind card on Match or signs it under Agent sessions, then call again")
 
 
 def condition_wait(condition: threading.Condition, seconds: float) -> None:

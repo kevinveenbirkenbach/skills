@@ -83,16 +83,14 @@ DIFF = """(async () => {@HELPERS@
     diffs: shown, front: card ? card.dataset.card : null, body: card ? text(card).slice(0, 2000) : ""};
 })()"""
 SIGN = """(async () => {@HELPERS@
-  const binds = () => document.querySelector("#main .match-bindings");
-  const rows = () => (binds() && !binds().hidden ? all("[data-caller]", binds()).map(text) : []);
-  if (!(await until(() => rows().length === 2, 10000))) {
+  const front = () => document.querySelector("#main .match-deck > .match-card.front");
+  const binds = () => [...new Set(all("#main .match-deck > .match-card.front, #main .match-deck-dot").map((node) => node.dataset.card))].filter((id) => id && id.startsWith("bind:")).sort();
+  if (!(await until(() => binds().length === 2 && front() && front().querySelector(".match-bind-signs"), 10000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  const stack = document.querySelector("#main .match-stack");
-  const found = {rows: rows(), leads: Boolean(binds().compareDocumentPosition(stack) & Node.DOCUMENT_POSITION_FOLLOWING), button: text(binds().querySelector(".match-sign-all"))};
-  window.e2eBefore = true;
-  binds().querySelector(".match-sign-all").click();
-  found.gone = Boolean(await until(() => binds().hidden, 20000));
+  const found = {rows: binds(), leads: front().dataset.kind === "bind", waiting: front().querySelector(".match-bind-signs").dataset.waiting, banner: Boolean(document.querySelector(".match-bindings"))};
+  document.querySelector("#main .match-actions .match-accept").click();
+  found.gone = Boolean(await until(() => !binds().length, 20000));
   const cards = () => [...new Set(all("#main .match-deck > .match-card.front, #main .match-deck-dot").map((node) => node.dataset.card))].filter((id) => id && id.startsWith("decision:"));
   found.cards = (await until(() => cards().length === 2 && cards(), 20000)) || cards();
   found.toasts = all("#toasts .toast").map(text);
@@ -212,9 +210,8 @@ class TestMatchNeverMissing(HubCase):
         answers[name] = self.relayed(proxy, "decision_request", {"question": f"{name} after the restart?", "options": OPTIONS, "recommended": "Merge now"})
 
     def assert_signed(self, found: dict, proxies: dict[str, mcp_proxy.Proxy], answers: dict[str, dict]) -> None:
-        for name, proxy in proxies.items():
-            self.assertTrue(any(name in row and callers.shown(proxy.public()) in row for row in found["rows"]), found)
-        self.assertEqual((found["leads"], found["button"], found["gone"]), (True, "Sign all (2)", True), found)
+        self.assertEqual(found["rows"], sorted(f"bind:{callers.shown(proxy.public()).replace(' ', '')}" for proxy in proxies.values()), found)
+        self.assertEqual((found["leads"], found["waiting"], found["banner"], found["gone"]), (True, "2", False, True), found)
         made = {name: answer["result"]["structuredContent"]["id"] for name, answer in answers.items()}
         self.assertEqual({name: self.httpd.hub.decisions.get(made_id)["agent"] for name, made_id in made.items()}, {name: name for name in proxies})
         self.assertEqual(sorted(found["cards"]), sorted(f"decision:{made_id}" for made_id in made.values()), found)
