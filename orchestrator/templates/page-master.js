@@ -22,7 +22,7 @@
   const MASTER_LOOKS = ["neutral", "relevant", "danger"];
   const MASTER_SOURCES = {disk: "Disk", ram: "RAM", swap: "Swap"};
   const MASTER_CLICK = "click opens the master cleanup";
-  const master = {view: null, ticks: new Set(), seen: new Set(), opened: new Map(), problem: "", dom: null, asking: false, timer: 0};
+  const master = {view: null, ticks: new Set(), seen: new Set(), opened: new Map(), problem: "", dom: null, asking: false, asked: 0, timer: 0};
 
   /**
    * @param {Object} raw the hub's storage level (274): {level, red, source, value, band, limit}; any field may be missing.
@@ -127,7 +127,11 @@
   const masterPlanning = () => master.asking || Boolean(master.view && master.view.planning);
 
   async function fetchMaster(request) {
+    const asked = master.asked;
     const found = await masterSource(request);
+    if (!request && (master.asking || master.asked !== asked)) {
+      return;
+    }
     if (found.view) {
       master.view = found.view;
       seedMaster(found.view.items);
@@ -380,6 +384,7 @@
     const plan = h("button", {type: "button", class: "btn ghost icon-only", ...named("Plan", "Plan: run every owner's dry run now; opening this sheet never does")}, icon("bi-arrow-clockwise"));
     plan.addEventListener("click", () => {
       master.asking = true;
+      master.asked += 1;
       drawMasterList();
       fetchMaster(true);
     });
