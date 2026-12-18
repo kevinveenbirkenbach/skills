@@ -4,7 +4,7 @@
   /**
    * @param {object} card a Match card with hunks (path to hunk hashes).
    * @param {string[]} record the hunk hashes of a file the operator now has on screen, [] to only ask.
-   * Counts them seen at once and repaints; the hub hears every hash recorded since its last write and is asked for every
+   * Counts them seen at once and repaints in the next frame (seenPaint()); the hub hears every hash recorded since its last write and is asked for every
    * hunk of the card in one write after the draw (seenFlush()).
    */
   function seenSync(card, record) {
@@ -85,13 +85,32 @@
     }
   }
 
+  /**
+   * Repaints the seen marks once in the next frame (seenRepaint()), however many seenSync() calls came before it: a held
+   * D on a card of many large files repainted every mark of the stream on each key repeat and fell behind the repeat.
+   */
   function seenPaint() {
+    matchView.seenFrame = matchView.seenFrame || window.requestAnimationFrame(seenRepaint);
+  }
+
+  /**
+   * Paints each seen mark, focus dot and fresh hunk row whose MatchSeen state changed, then the front card's Accept; a
+   * block whose state stays whole or unseen keeps its rows untouched, since only a partly new one marks fresh rows.
+   */
+  function seenRepaint() {
+    matchView.seenFrame = 0;
     document.querySelectorAll("#main .match-file[data-hunks]").forEach((block) => {
       const hashes = JSON.parse(block.dataset.hunks);
       const shown = MatchSeen.stateOf(hashes, matchView.seenHunks);
-      const fresh = new Set(shown === MatchSeen.PARTIAL ? MatchSeen.fresh(hashes, matchView.seenHunks) : []);
-      block.querySelectorAll(":scope > summary .file-seen").forEach((mark) => seenMark(mark, shown));
-      block.querySelectorAll("tr.hunk").forEach((row, index) => row.toggleAttribute("data-fresh", fresh.has(index)));
+      const mark = block.querySelector(":scope > summary .file-seen");
+      const was = mark ? mark.dataset.seen : MatchSeen.PARTIAL;
+      if (mark) {
+        seenMark(mark, shown);
+      }
+      if (shown === MatchSeen.PARTIAL || was === MatchSeen.PARTIAL) {
+        const fresh = new Set(shown === MatchSeen.PARTIAL ? MatchSeen.fresh(hashes, matchView.seenHunks) : []);
+        block.querySelectorAll("tr.hunk").forEach((row, index) => row.toggleAttribute("data-fresh", fresh.has(index)));
+      }
     });
     document.querySelectorAll("#main .match-dot[data-path]").forEach((dot) => seenMark(dot, MatchSeen.stateOf(JSON.parse(dot.dataset.hunks), matchView.seenHunks)));
     syncFrontAccept();
@@ -99,9 +118,13 @@
 
   /**
    * @param {HTMLElement} node a file's seen mark (.file-seen) or its focus dot (.match-dot).
-   * @param {string} shown its MatchSeen state; the mark takes its glyph and words, the dot its words after its own label.
+   * @param {string} shown its MatchSeen state; the mark takes its glyph and words, the dot its words after its own label,
+   * a node already in that state stays untouched.
    */
   function seenMark(node, shown) {
+    if (node.dataset.seen === shown) {
+      return;
+    }
     const [glyph, words] = MatchSeen.MARKS[shown];
     node.dataset.seen = shown;
     if (node.classList.contains("file-seen")) {
