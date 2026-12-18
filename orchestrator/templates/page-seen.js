@@ -85,18 +85,10 @@
     }
   }
 
-  /**
-   * Repaints the seen marks once in the next frame (seenRepaint()), however many seenSync() calls came before it: a held
-   * D on a card of many large files repainted every mark of the stream on each key repeat and fell behind the repeat.
-   */
   function seenPaint() {
     matchView.seenFrame = matchView.seenFrame || window.requestAnimationFrame(seenRepaint);
   }
 
-  /**
-   * Paints each seen mark, focus dot and fresh hunk row whose MatchSeen state changed, then the front card's Accept; a
-   * block whose state stays whole or unseen keeps its rows untouched, since only a partly new one marks fresh rows.
-   */
   function seenRepaint() {
     matchView.seenFrame = 0;
     document.querySelectorAll("#main .match-file[data-hunks]").forEach((block) => {
