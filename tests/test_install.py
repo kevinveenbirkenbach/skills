@@ -31,7 +31,7 @@ LIVE_MEMORY = {
 SHIPPED = ORGANIZE / "config.default.json"
 DEFAULT = json.loads(SHIPPED.read_text(encoding="utf-8"))
 ROW_MEMORY = DEFAULT["memory_limits"]
-HOME_TOOLS = ("bash", "cp", "dirname", "find", "install", "ln", "mkdir", "python3", "rm")
+HOME_TOOLS = ("bash", "cp", "dirname", "find", "install", "ln", "mkdir", "mktemp", "python3", "rm")
 COUNCIL_PARTS = (
     "scripts/orchestrator.sh", "scripts/tokeneconomizer.sh", "plugins-lock.json",
     "skills/kvb-org-organize/scripts/councilroot.py", "skills/kvb-org-organize/scripts/nofollow.py",

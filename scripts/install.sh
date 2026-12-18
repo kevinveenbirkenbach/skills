@@ -212,11 +212,15 @@ if [[ "${TARGET}" == "${HOME}" ]]; then
 	if ! graph_latest="$(curl -fsSL --proto '=https' https://api.github.com/repos/DeusData/codebase-memory-mcp/releases/latest 2>/dev/null | python3 -c 'import json, sys; print(json.load(sys.stdin)["tag_name"].removeprefix("v"))' 2>/dev/null)"; then
 		graph_latest=""
 	fi
+	graph_installer_commit="297cc707df4ec53f54e3abfe4e73713f545602a4"
+	graph_installer_sha256="7fa626742d095953814fd3aa97fdb6fb8ea0543af91ed16efd49a294e4735f52"
+	graph_installer="$(mktemp)"
 	if [[ -n "${graph_have}" && "${graph_have}" == "${graph_latest}" ]]; then
 		log "skills: codebase-memory-mcp ${graph_have} is the latest release; skipped its download and reinstall"
-	elif log "skills: installing or updating the codebase-memory-mcp code graph for every detected agent" && ! curl -fsSL --proto '=https' https://raw.githubusercontent.com/DeusData/codebase-memory-mcp/main/install.sh | bash; then
-		warn "skills: the codebase-memory-mcp installer failed; the code graph keeps its previous setup."
+	elif log "skills: installing or updating the codebase-memory-mcp code graph for every detected agent" && ! { curl -fsSL --proto '=https' -o "${graph_installer}" "https://raw.githubusercontent.com/DeusData/codebase-memory-mcp/${graph_installer_commit}/install.sh" && echo "${graph_installer_sha256}  ${graph_installer}" | sha256sum -c --quiet - && bash "${graph_installer}"; }; then
+		warn "skills: the codebase-memory-mcp installer failed or does not match its pinned sha256; the code graph keeps its previous setup."
 	fi
+	rm -f "${graph_installer}"
 	if command -v node &>/dev/null; then
 		node "${REPO_ROOT}/scripts/graph-hooks.js" "${HOME}/.claude/settings.json" || warn "skills: the codebase-memory-mcp hooks keep the installer's matchers."
 	fi
@@ -269,13 +273,13 @@ if [[ "${TARGET}" == "${HOME}" ]]; then
 	else
 		warn "skills: the lizard install failed; principles.py fails on every change it would read."
 	fi
-	jscpd_pin="jscpd@5.4.2"
+	jscpd_tools="${HOME}/.local/share/kvb-skills-tools"
 	if command -v jscpd &>/dev/null; then
 		log "skills: jscpd is installed"
 	elif ! command -v npm &>/dev/null; then
-		warn "skills: npm not found; install jscpd with 'npm install --global --prefix ~/.local ${jscpd_pin}'. Until then principles.py fails on every change."
-	elif npm install --global --prefix "${HOME}/.local" "${jscpd_pin}"; then
-		log "skills: installed ${jscpd_pin} into ~/.local/bin for the principles.py clone hits"
+		warn "skills: npm not found; install jscpd with 'npm ci --prefix ${jscpd_tools}' from a copy of ${REPO_ROOT}/tools and link ${jscpd_tools}/node_modules/.bin/jscpd into PATH. Until then principles.py fails on every change."
+	elif mkdir -p "${jscpd_tools}" "${HOME}/.local/bin" && cp -f "${REPO_ROOT}/tools/package.json" "${REPO_ROOT}/tools/package-lock.json" "${jscpd_tools}/" && npm ci --ignore-scripts --prefix "${jscpd_tools}" && ln -sf "${jscpd_tools}/node_modules/.bin/jscpd" "${HOME}/.local/bin/jscpd"; then
+		log "skills: installed the lockfile-pinned jscpd into ~/.local/bin for the principles.py clone hits"
 	else
 		warn "skills: the jscpd install failed; principles.py fails on every change."
 	fi
