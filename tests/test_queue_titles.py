@@ -156,6 +156,7 @@ class TestHookAndHold(unittest.TestCase):
         self.env = {
             "PATH": os.environ["PATH"], "HOME": str(home), "GIT_CEILING_DIRECTORIES": str(self.base.parent),
             "AGENTS_COUNCIL_ROOT": str(self.root), "AGENTS_COUNCIL_CONFIG": str(self.config), "CLAUDE_PROJECT_DIR": str(self.base / "project"),
+            "KVB_QUEUE_SYS": str(self.base / "cool-sys"),
         }
         self.store = self.root / "queue-titles.json"
         self.held = ["--kind", "test", "--task", "work/a", "--", "cat", str(self.root / "queue.json")]

@@ -36,6 +36,7 @@ class Scratch(unittest.TestCase):
             "CLAUDE_CODE_SESSION_ID": "s1",
             "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_CEILING_DIRECTORIES": str(self.base.parent),
+            "KVB_QUEUE_SYS": str(self.base / "cool-sys"),
         }
         self.repo = self.base / "repo"
         self.repo.mkdir()

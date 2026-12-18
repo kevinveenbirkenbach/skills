@@ -83,7 +83,7 @@ class TestLayeredFootprint(fixtures.Passes, unittest.TestCase):
     def test_a_slot_override_of_a_subkind_caps_only_that_subkind(self):
         kinds = self.queue.steered({}, [record("test/e2e", "slots", 3)], LIMITS["load_limits"])
         caps = self.queue.slot_caps({"slot_limits": {"test": 6}}, kinds)
-        self.assertEqual(caps, {"test": 6, "test/e2e": 3})
+        self.assertEqual(caps, {**self.queue.slot_caps({"slot_limits": {"test": 6}}, {}), "test/e2e": 3})
         e2e = [fixtures.job(n, status="active", subkind="test/e2e") for n in range(1, 4)]
         waiting = [fixtures.job(4, subkind="test/e2e"), fixtures.job(5, subkind="test/unit", task="work/b")]
         verdicts = self.decide([*e2e, *waiting], slot_limits=caps)

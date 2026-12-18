@@ -22,5 +22,5 @@ Read `${CLAUDE_SKILL_DIR}/reference.md` for steps and anchors,
 `${CLAUDE_SKILL_DIR}/../kvb-check-confidence/chain.md` before reporting.
 
 An operator-named threshold gates the work: get the cheapest evidence
-closing the gap, re-measure; report a miss only when that evidence is out
+closing the gap, re-measure; report a miss only when it is out
 of reach, naming it.

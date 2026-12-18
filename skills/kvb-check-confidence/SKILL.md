@@ -8,7 +8,7 @@ description: >
 ---
 
 Before the closing `kvb-check-score` block, invoke `kvb-check-break-risk`
-and report its number, never your own.
+and report its number, not yours.
 
 1. **Fix confidence** and **break risk**, two percentages.
 2. **Score**: for a commit `block.py` (step 2 of
@@ -20,4 +20,4 @@ and report its number, never your own.
 
 Read `${CLAUDE_SKILL_DIR}/chain.md` before every report.
 
-Objective: the `kvb-skill-tune` skill's **Objective** section.
+Objective: `kvb-skill-tune`'s **Objective** section.
