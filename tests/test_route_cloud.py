@@ -9,6 +9,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -22,8 +23,9 @@ FAKE_OPERATOR = "import json, sys\nsys.path.pop(0)\nopen(sys.argv[0] + '.calls',
 READS_ENV = 'import os\n\n\ndef token() -> str:\n    return os.environ["TOKEN"]\n'
 LOG_KEYS = {"kind", "time", "task", "harness", "class", "where", "session"}
 FORK, REPO = "https://github.com/me/demo.git", "me/demo"
-BRANCH = ("--branch", "cloud/t1")
+BRANCH = ("--branch", "cloud/t1", "--ci-jobs", "2")
 ROW = "operator-row"
+CONFIRMED = {"ruleset": True, "app": True, "card146": True}
 SECRETS = json.loads(MATRIX.read_text(encoding="utf-8"))["cloud"]["secrets"]
 GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.org", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.org", "GIT_CONFIG_NOSYSTEM": "1",
            "GIT_CONFIG_GLOBAL": os.devnull}
@@ -55,9 +57,19 @@ class CloudCase(unittest.TestCase):
         self.operator.write_text(FAKE_OPERATOR, encoding="utf-8")
         self.route = load(ROUTE_PY, "kvb_test_route_cloud")
         self.route.OPERATOR = self.operator
+        asking = mock.patch.object(self.route.PLACE.VISIBILITY, "asked", return_value=None)
+        self.asked = asking.start()
+        self.addCleanup(asking.stop)
+        self.limits(five=10, week=10, running=0)
         self.git("init", "-q", "-b", "main")
         self.git("remote", "add", "origin", FORK)
         self.routing(ROW, SECRETS)
+
+    def limits(self, five: float, week: float, running: int) -> None:
+        now = time.time()
+        rates = {"five_hour": {"used_percentage": five, "resets_at": now + 3600}, "seven_day": {"used_percentage": week, "resets_at": now + 3 * 86400}}
+        (self.council / "rate-limits.json").write_text(json.dumps(rates), encoding="utf-8")
+        (self.council / "ci-runners.json").write_text(json.dumps({"running": running}), encoding="utf-8")
 
     def env(self) -> dict:
         return {"AGENTS_COUNCIL_ROOT": str(self.council), "SUBAGENT_MODEL_LOG": str(self.log), "HOME": str(self.base), "CLAUDE_CODE_SESSION_ID": "s1"}
@@ -98,7 +110,7 @@ class CloudCase(unittest.TestCase):
 
     def routing(self, start: str, secrets: list[str], classes: dict | None = None) -> None:
         general = {"general": {"classes": classes}} if classes else {}
-        (self.council / "routing.json").write_text(json.dumps({"cloud": {"start": start, "repos": [REPO], "secrets": secrets}, **general}), encoding="utf-8")
+        (self.council / "routing.json").write_text(json.dumps({"cloud": {"start": start, "repos": [REPO], "confirmed": {REPO: CONFIRMED}, "secrets": secrets}, **general}), encoding="utf-8")
 
     def rows(self) -> list[list[str]]:
         calls = Path(f"{self.operator}.calls")
@@ -178,8 +190,8 @@ class TestPlace(CloudCase):
     def place(self, harness: str, files: list[str], branch: str | None, *setting: str | list[str]) -> dict:
         start, repos = setting
         matrix = json.loads(MATRIX.read_text(encoding="utf-8"))
-        cloud = {"start": start, "repos": repos, "secrets": SECRETS}
-        return self.route.place(matrix, ("judgement", "cloud"), harness, self.route.Ask(files=files, branch=branch), cloud)
+        cloud = {"start": start, "repos": repos, "confirmed": {REPO: CONFIRMED}, "secrets": SECRETS, "hub": self.council}
+        return self.route.place(matrix, ("judgement", "cloud"), harness, self.route.Ask(files=files, branch=branch, jobs=2), cloud)
 
     def test_a_clean_pushed_file_of_an_opted_in_repository_with_a_cloud_branch_on_a_smoked_harness_goes_to_the_cloud(self):
         clean = self.ready("a.py", READS_ENV)
@@ -216,7 +228,7 @@ class TestPlace(CloudCase):
 
 class TestStartModes(CloudCase):
     def test_the_default_start_raises_one_operator_row_per_swarm_round_running_the_adapters_argv(self):
-        (self.council / "routing.json").write_text(json.dumps({"cloud": {"repos": [REPO]}}), encoding="utf-8")
+        (self.council / "routing.json").write_text(json.dumps({"cloud": {"repos": [REPO], "confirmed": {REPO: CONFIRMED}}}), encoding="utf-8")
         clean = self.ready("a.py", READS_ENV)
         outputs = [self.resolve("judgement", "claude-code", clean, extra=("--package", package, "--round", round_id, *BRANCH)) for package, round_id in (("t1", "r1"), ("t2", "r1"), ("t3", "r2"))]
         rows = self.rows()

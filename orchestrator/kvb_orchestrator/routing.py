@@ -44,7 +44,8 @@ AGENT_KEYS = ("point", "mode", "lanes", "tiers", "pins")
 PACKAGE_KEYS = ("mode", "lanes", "tier", "pin")
 STARTS = ("operator-row", "hub")
 RETIRED_START = "agent"
-CLOUD_KEYS = ("start", "repos", "secrets")
+CLOUD_KEYS = ("start", "repos", "confirmed", "secrets")
+CONFIRMS = ("ruleset", "app", "card146")
 REPOS_LIMIT = 100
 REPO = re.compile(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}")
 SECRETS_LIMIT = 100
@@ -53,7 +54,7 @@ SECRET = re.compile(r"[^\x00-\x1f\x7f]+")
 SECRET_RULES = ["inventories/**", "**/vault*.yml", "**/vault*.yaml", "**/*.vault", "**/.env*", "**/*.pem", "**/*.key", "**/.git-credentials", "**/.netrc", "**/.docker/config.json",
                 "**/.aws/**", "**/credentials.json", "~/.ssh/**", "**/*.kdbx", "**/*.kdb"]
 DEFAULTS = {"general": {"point": {"quality": 50, "speed": 20, "tokens": 30}, "mode": "serial", "lanes": 4, "classes": {}}, "agents": {}, "packages": {},
-            "cloud": {"start": STARTS[0], "repos": [], "secrets": SECRET_RULES}}
+            "cloud": {"start": STARTS[0], "repos": [], "confirmed": {}, "secrets": SECRET_RULES}}
 DECISIONS = "routing.jsonl"
 DECISIONS_TAIL = 2_000_000
 AUDIT_SHOWN = 1000
@@ -246,7 +247,10 @@ def package_setting(raw: object, name: str) -> dict:
 
 def cloud_setting(raw: object) -> dict:
     """Args:
-        raw: {start, repos, secrets}: who starts a cloud session, one
+        raw: {start, repos, confirmed, secrets}: confirmed holds the
+            operator's ruleset, GitHub App and card 146 confirmations per
+            repository (none in a setting saved before them); who starts a
+            cloud session, one
             operator row per swarm round or the hub (348 decision 2; agent,
             saved before, reads as operator-row), the repositories opted in
             to the cloud as owner/name (348 decision 1), none in a setting
@@ -259,13 +263,36 @@ def cloud_setting(raw: object) -> dict:
         SECRETS_LIMIT rules, a rule repeated, empty, longer than
         SECRET_LIMIT or holding a control character.
     """
-    if isinstance(raw, dict) and "repos" not in raw:
-        raw = {**raw, "repos": []}
+    if isinstance(raw, dict):
+        raw = {"repos": [], "confirmed": {}, **raw}
     if not isinstance(raw, dict) or set(raw) != set(CLOUD_KEYS):
         raise ToolError(f"routing.cloud must hold exactly {', '.join(CLOUD_KEYS)}")
-    repos, secrets = cloud_repos(raw["repos"]), cloud_secrets(raw["secrets"])
+    repos, confirmed, secrets = cloud_repos(raw["repos"]), cloud_confirmed(raw["confirmed"]), cloud_secrets(raw["secrets"])
     start = STARTS[0] if raw["start"] == RETIRED_START else raw["start"]
-    return {"start": chosen(start, STARTS, "routing.cloud.start"), "repos": repos, "secrets": secrets}
+    return {"start": chosen(start, STARTS, "routing.cloud.start"), "repos": repos, "confirmed": confirmed, "secrets": secrets}
+
+
+def cloud_confirmed(confirmed: object) -> dict[str, dict[str, bool]]:
+    """Returns:
+        The operator's confirmations per repository, owner/name to {ruleset,
+        app, card146} booleans (348 decision 3); ToolError for more than
+        REPOS_LIMIT repositories, a name not owner/name, or a map holding
+        anything but booleans of those keys; card146 matters for
+        infinito-nexus/core only.
+    """
+    if not isinstance(confirmed, dict) or len(confirmed) > REPOS_LIMIT or not repo_names(confirmed):
+        raise ToolError(f"routing.cloud.confirmed maps at most {REPOS_LIMIT} repositories as owner/name")
+    if not all(confirms_ok(one) for one in confirmed.values()):
+        raise ToolError(f"routing.cloud.confirmed holds per repository only {', '.join(CONFIRMS)}, each true or false")
+    return {repo: {key: one[key] for key in CONFIRMS if key in one} for repo, one in confirmed.items()}
+
+
+def confirms_ok(one: object) -> bool:
+    return isinstance(one, dict) and set(one) <= set(CONFIRMS) and all(isinstance(value, bool) for value in one.values())
+
+
+def repo_names(names: object) -> bool:
+    return all(isinstance(name, str) and REPO.fullmatch(name) for name in names)
 
 
 def cloud_repos(repos: object) -> list[str]:
@@ -273,7 +300,7 @@ def cloud_repos(repos: object) -> list[str]:
         The repositories as owner/name; ToolError for more than REPOS_LIMIT,
         one repeated or not owner/name.
     """
-    if not isinstance(repos, list) or len(repos) > REPOS_LIMIT or not all(isinstance(repo, str) and REPO.fullmatch(repo) for repo in repos) or len(set(repos)) != len(repos):
+    if not isinstance(repos, list) or len(repos) > REPOS_LIMIT or not repo_names(repos) or len(set(repos)) != len(repos):
         raise ToolError(f"routing.cloud.repos lists at most {REPOS_LIMIT} distinct repositories as owner/name")
     return list(repos)
 

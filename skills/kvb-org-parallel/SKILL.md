@@ -25,8 +25,8 @@ sidetree or leaves as a proposal.
 1. **Brief.** As few agents as the stakes need, one concern each, on the
    model `kvb-org-route` resolves, entered in the `kvb-org-rasci`
    register as R with `--worker "subagent <type> (<model>)"`.
-   `${CLAUDE_SKILL_DIR}/scripts/brief.py <task>` prints the brief, alike for
-   local and cloud lanes: the goal, the exact base commit, the exact files and
+   `${CLAUDE_SKILL_DIR}/scripts/brief.py <task> --harness <harness> ...` prints the brief, alike for
+   local and cloud lanes: the goal, the `route.py resolve` lines (model, effort, where), the exact base commit, the exact files and
    the claims to prove or refute, the evidence expected back, the
    `applies:`-tagged memory rules, the hand-back as answer, a 60-minute time
    cap for its interim state, and the limits:

@@ -3,7 +3,7 @@
 Args:
     resolve CLASS --harness HARNESS [--agent NAME] [--package ID] [--files
         PATH ...] [--busy PATH ...] [--red] [--planner] [--log DESCRIPTION]
-        [--round ROUND] [--branch cloud/TOPIC]:
+        [--round ROUND] [--branch cloud/TOPIC] [--ci-jobs N]:
         prints the spawn parameters of CLASS for HARNESS, one per line: the
         harness when a pin moves the spawn to another one, the model flag
         (none when the tier maps to inherit), the effort flag (none for
@@ -109,6 +109,8 @@ class Ask:
         round: the swarm round an operator-row start raises its one row for.
         branch: the cloud/<topic> branch a cloud session pushes its result
             to, one per lane (348 decision 3).
+        jobs: the CI jobs the lane starts, which the CI cap counts (348
+            decision 4).
     """
 
     agent: str | None = None
@@ -119,6 +121,7 @@ class Ask:
     planner: bool = False
     round: str | None = None
     branch: str | None = None
+    jobs: int | None = None
 
 
 def load_matrix(path: Path) -> dict:
@@ -261,7 +264,7 @@ def resolve(matrix: dict, name: str, harness: str, ask: Ask) -> tuple[list[str],
     mode, mode_why = EVIDENCE.choose_mode(found["mode"][0], found["mode"][1] == "package", ask.files, ask.busy, cells(perform("log").packages(), "mode"), found["point"][0])
     mode_line = f"mode: {mode}" + (f", lanes {found['lanes'][0]}" if mode == "parallel" else "")
     cloud = cloud_setting(matrix, routing)
-    spot = place(matrix, (name, found["agent"][0]), harness, ask, cloud)
+    spot = place(matrix, (name, found["agent"][0]), harness, ask, {**cloud, "hub": hub_file(ROUTING).parent})
     spawn = {"harness": harness, "tier": tier, "model": model, "effort": effort, "mode": mode, "place": spot, "cloud": cloud}
     return [*lines, *flags(adapter, model, effort), mode_line, f"where: {spot['where']}", EFFECTIVE.described(found),
             f"reason: {name} on {harness}: {why}; mode {mode_why}; where {spot['where']}: {placed_why(spot)}"], spawn
@@ -477,7 +480,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "downgrades":
             print("\n".join(downgrades(matrix, args.dir if args.card else None)))
             return 0
-        ask = Ask(args.agent, args.package, args.files, args.busy, args.red, args.planner, args.round, args.branch)
+        ask = Ask(args.agent, args.package, args.files, args.busy, args.red, args.planner, args.round, args.branch, args.ci_jobs)
         lines, spawn = resolve(matrix, args.task_class, args.harness, ask)
         task = args.package or args.log or args.task_class
         start_lines, start = started(matrix, spawn, task, ask) if spawn["place"]["where"] == CLOUD else ([], {})

@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
 """
 Args:
-    TASK --class CLASS --repo NAME --commit SHA --files PATH ... --claims
+    TASK --class CLASS --harness HARNESS --repo NAME --commit SHA --files PATH ... --claims
         TEXT ... --memory DIR ...: prints the brief of the kvb-org-rasci
         register task TASK, the one prompt of a lane, local or cloud, on any
-        harness: task-class CLASS (route.py resolve's class), the task's
+        harness: task-class CLASS and the route.py resolve lines for it on
+        HARNESS (model, effort, mode, where; the spawn's own resolve()), the task's
         objective, key results, branch and base at the exact commit SHA, the
         files of repository NAME it may change, relative to the repository
         root, the claims to prove or refute, the limits, the memory rules of
         the folders DIR that apply, and handback.py's template. The same
-        register state and arguments give the same brief; nothing is written.
+        register state and arguments give the same brief; nothing is written
+        but the repository visibility cache of the hub.
     --report --memory DIR ...: prints each memory file of DIR without an
         applies: tag, for kvb-dream to tag.
     applies: one frontmatter line of a memory file (a Markdown file with
@@ -63,12 +65,14 @@ LIMITS = (
 def load(path: Path) -> ModuleType:
     spec = importlib.util.spec_from_file_location(f"kvb_brief_{path.stem}", path)
     module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
 
 
 HANDBACK = load(SCRIPTS / "handback.py")
 LEAKS = load(SKILLS / "kvb-check-leaks" / "scripts" / "leaks.py")
+ROUTE = load(SKILLS / "kvb-org-route" / "scripts" / "route.py")
 
 
 class Usage(Exception):
@@ -205,6 +209,24 @@ def registered(task: str) -> dict:
     return row
 
 
+def routed(args: argparse.Namespace, row: dict) -> list[str]:
+    """Returns:
+        The lines route.py resolve prints for the task's class on
+        args.harness with the task's files and branch (the harness line, the
+        model and effort flags, the mode and the where line), from the same
+        resolve() the spawn uses, so the brief and the spawn cannot differ.
+
+    Raises:
+        Usage: route.py cannot resolve the class or harness.
+    """
+    ask = ROUTE.Ask(package=args.task, files=args.files, branch=row["branch"])
+    try:
+        lines, _ = ROUTE.resolve(ROUTE.load_matrix(ROUTE.MATRIX), args.task_class, args.harness, ask)
+    except LookupError as error:
+        raise Usage(f"route.py resolve {args.task_class} --harness {args.harness}: {error}") from error
+    return lines[:-2]
+
+
 def framed(args: argparse.Namespace, row: dict) -> tuple[list[tuple[str, list[str]]], list[tuple[str, list[str]]]]:
     """Returns:
         The parts before the memory part and the hand-back part after it.
@@ -212,7 +234,7 @@ def framed(args: argparse.Namespace, row: dict) -> tuple[list[tuple[str, list[st
     branch, marks = row["branch"], {True: "x", False: " "}
     limits = (line.format(branch=branch, minutes=TIME_CAP_MINUTES, lines=HANDBACK.LINES) for line in LIMITS)
     head = [
-        ("the task", [f"task-class: {args.task_class}", f"Task {args.task} in {args.repo}: {row['objective']}", f"Branch {branch} from {row['base']} at exactly {args.commit}."]),
+        ("the task", [f"task-class: {args.task_class}", *routed(args, row), f"Task {args.task} in {args.repo}: {row['objective']}", f"Branch {branch} from {row['base']} at exactly {args.commit}."]),
         ("the key results", ["Key results:", *(f"- [{marks[bool(kr.get('met'))]}] {kr['text']}" for kr in row["key_results"])]),
         ("the files", ["Files, the only ones you may change:", *(f"- {path}" for path in args.files)]),
         ("the claims", ["Claims to prove or refute:", *(f"- {claim}" for claim in args.claims)]),
@@ -249,6 +271,7 @@ def parsed(argv: list[str]) -> argparse.Namespace:
     mode.add_argument("task", nargs="?")
     mode.add_argument("--report", action="store_true")
     parser.add_argument("--class", dest="task_class")
+    parser.add_argument("--harness")
     parser.add_argument("--repo")
     parser.add_argument("--commit")
     parser.add_argument("--files", nargs="+")
@@ -257,8 +280,8 @@ def parsed(argv: list[str]) -> argparse.Namespace:
     args = parser.parse_args(argv)
     if args.task is None:
         return args
-    if None in (args.task_class, args.repo, args.commit, args.files, args.claims):
-        parser.error("a brief needs --class, --repo, --commit, --files and --claims")
+    if None in (args.task_class, args.harness, args.repo, args.commit, args.files, args.claims):
+        parser.error("a brief needs --class, --harness, --repo, --commit, --files and --claims")
     if not COMMIT.fullmatch(args.commit):
         parser.error("--commit takes the exact base commit, 7 to 40 lowercase hex digits")
     outside = [path for path in args.files if path.startswith("~") or PurePosixPath(path).is_absolute() or ".." in PurePosixPath(path).parts]

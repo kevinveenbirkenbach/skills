@@ -86,23 +86,28 @@ flowchart TD
 
 ### Guards
 
-- [ ] A cloud row for infinito-nexus/core refuses while the operator has
+- [x] A cloud row for infinito-nexus/core refuses while the operator has
       not confirmed the `main` ruleset.
+      Evidence: refs.py:128 confirm_refusal (confirmed.ruleset per repository, hub setting,
+      routing.py:275); tests/test_route_cloud_gates.py:61, tests/test_routing_cloud_confirmed.py:17.
 - [ ] A cloud row refuses when the session would start from a bundle upload
       instead of a GitHub clone.
 - [ ] A cloud row refuses a repository whose push target is not the fork
       (the Claude GitHub App reaches no upstream repository).
 - [ ] The cloud environment check finds no network secret and no
       credential-like environment variable.
-- [ ] `route.py resolve --harness <other than claude-code>` never prints
+- [x] `route.py resolve --harness <other than claude-code>` never prints
       `where: cloud` before that harness passed its smoke test.
+      Evidence: place.py unsuited() smoke check; tests/test_route_cloud.py:270.
 
 ### Routing and start
 
-- [ ] `matrix.json` of kvb-org-route carries `where` per task class;
+- [x] `matrix.json` of kvb-org-route carries `where` per task class;
       `route.py resolve` prints a `where:` line.
-- [ ] One script starts `claude --cloud` under `script`, writes the log to
+      Evidence: matrix.json agent places, route.py where: line; tests/test_route_cloud.py:121.
+- [x] One script starts `claude --cloud` under `script`, writes the log to
       a named file and prints the session id and URL from it.
+      Evidence: cloud_round.sh start under script and URL grep; tests/test_cloud_round.py:54.
 - [ ] The cloud brief names the `cloud/<topic>` branch and forbids pushes
       to other branches, merges and tags.
 - [ ] The hub settings show the cloud session cap, default 3; a change

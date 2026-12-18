@@ -3,10 +3,14 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 GIT = ["git", "--no-pager", "--no-optional-locks", "--literal-pathspecs", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null"]
 GITHUB = re.compile(r"github\.com[:/]([A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}?)(?:\.git)?/?$")
+CONFIRMS = ("ruleset", "app")
+CORE = "infinito-nexus/core"
+CORE_CONFIRMS = (*CONFIRMS, "card146")
 REMOTE_URL = re.compile(r"remote\.(.+)\.url")
 
 
@@ -42,23 +46,27 @@ def holders(top: Path) -> set[str]:
     return found
 
 
-def refused(files: list[str], repos: list[str]) -> dict | None:
+def refused(files: list[str], cloud: dict, is_public: Callable[[str], bool]) -> dict | None:
     """Args:
         files: the files of a cloud task, absolute or relative to the
             working folder, at least one; a folder counts with every file
             below it.
-        repos: the repositories opted in to the cloud, owner/name.
+        cloud: the cloud setting, whose repos (opted in, owner/name) and
+            confirmed (the operator's confirmations per repository) count.
+        is_public: whether a repository is public, owner/name in lower case.
 
     Returns:
         None when every file is tracked and clean in the repository of the
-        first one and a remote-tracking ref of an opted-in GitHub repository
-        contains its HEAD; else the first check that fails, in this order:
-        {rule: untracked, file} for a file that repository does not track or
-        git cannot list (the first file then), {rule: dirty, file} for one
-        with uncommitted changes, {rule:
-        unpushed} while no GitHub remote-tracking ref contains HEAD, {rule:
-        opt-in:OWNER/NAME} naming the first repository holding HEAD while
-        none of them is opted in.
+        first one, a remote-tracking ref of a public or opted-in GitHub
+        repository contains its HEAD and that repository is confirmed; else
+        the first check that fails, in this order: {rule: untracked, file}
+        for a file that repository does not track or git cannot list (the
+        first file then), {rule: dirty, file} for one with uncommitted
+        changes, {rule: unpushed} while no GitHub remote-tracking ref
+        contains HEAD, {rule: opt-in:OWNER/NAME} naming the first repository
+        holding HEAD while none of them is public or opted in, {rule:
+        confirm:KEY:OWNER/NAME} for the first confirmation (ruleset, app,
+        card146) of the usable repository that is not true.
     """
     paths = [Path(path).expanduser().resolve() for path in files]
     shown = git(paths[0] if paths[0].is_dir() else paths[0].parent, "rev-parse", "--show-toplevel")
@@ -66,7 +74,7 @@ def refused(files: list[str], repos: list[str]) -> dict | None:
         return {"rule": "untracked", "file": files[0]}
     top = Path(shown.strip())
     inside = [path.relative_to(top).as_posix() if path.is_relative_to(top) else None for path in paths]
-    return file_refusal(top, files, inside) or repo_refusal(top, repos)
+    return file_refusal(top, files, inside) or repo_refusal(top, cloud, is_public)
 
 
 def file_refusal(top: Path, files: list[str], inside: list[str | None]) -> dict | None:
@@ -100,15 +108,33 @@ def one_refusal(given: str, path: str | None, tracked: set[str], changed: set[st
     return {"rule": "dirty", "file": given} if covered(path, changed) else None
 
 
-def repo_refusal(top: Path, repos: list[str]) -> dict | None:
-    """Returns:
-        {rule: unpushed} while no GitHub remote-tracking ref contains HEAD,
-        {rule: opt-in:OWNER/NAME} while none of the repositories holding it
-        is in repos, else None.
+def repo_refusal(top: Path, cloud: dict, is_public: Callable[[str], bool]) -> dict | None:
+    """Args:
+        top: the repository root of the first file.
+        cloud: refused()'s cloud setting.
+        is_public: refused()'s visibility check.
+
+    Returns:
+        refused()'s unpushed, opt-in or confirm refusal, None when none holds.
     """
     found = holders(top)
     if not found:
         return {"rule": "unpushed"}
-    if not found & {repo.lower() for repo in repos}:
+    opted = {repo.lower() for repo in cloud["repos"]}
+    usable = sorted(repo for repo in found if repo in opted or is_public(repo))
+    if not usable:
         return {"rule": f"opt-in:{min(found)}"}
-    return None
+    return confirm_refusal(usable[0], cloud["confirmed"])
+
+
+def confirm_refusal(repo: str, confirmed: dict) -> dict | None:
+    """Returns:
+        {rule: confirm:KEY:OWNER/NAME} for the first of CONFIRMS (CORE_CONFIRMS
+        for infinito-nexus/core, which also waits on card 146) that the
+        operator has not confirmed true for repo (names in lower case), None
+        when all are.
+    """
+    given = {name.lower(): one for name, one in confirmed.items()}.get(repo, {})
+    keys = CORE_CONFIRMS if repo == CORE else CONFIRMS
+    missing = next((key for key in keys if given.get(key) is not True), None)
+    return {"rule": f"confirm:{missing}:{repo}"} if missing else None

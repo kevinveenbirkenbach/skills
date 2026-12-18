@@ -3,7 +3,9 @@
   const RoutingAudit = (() => {
     const RANGES = {"1h": 3600, "24h": 86400, "7d": 604800, all: Infinity};
     const FIXED = {"no-files": "no file was named, so the secret line could not be checked", "no-scan": "leaks.py was not found, so no scan ran", default: "no secret rule matched and the leak scan found nothing",
-      branch: "no cloud/<topic> branch was named for the result", unpushed: "no GitHub remote-tracking ref holds HEAD"};
+      branch: "no cloud/<topic> branch was named for the result", unpushed: "no GitHub remote-tracking ref holds HEAD", "usage:no-data": "no usage data was captured from the status line",
+      "usage:five_hour": "the 5-hour usage window is at its limit", "usage:seven_day": "the weekly usage pace runs out before its reset", "ci:no-jobs": "the lane named no CI job count",
+      "ci:no-data": "the CI ledger holds no runner count", "ci:lane-cap": "the lane asks for more CI jobs than one lane may", "ci:total-cap": "the CI runners left do not hold the lane's jobs"};
     const FILED = {untracked: "is not tracked by git", dirty: "has uncommitted changes"};
 
     /**
@@ -65,7 +67,7 @@
         return `${where}: the leak scan found ${line.scan} in ${fileOf(line)}.`;
       }
       if (FIXED[rule]) {
-        return `${where}: ${FIXED[rule]}.`;
+        return `${where}: ${FIXED[rule]}${line.retry ? `, retry after ${line.retry}` : ""}.`;
       }
       if (FILED[rule]) {
         return `${where}: ${fileOf(line)} ${FILED[rule]}.`;
@@ -75,6 +77,10 @@
       }
       if (rule.startsWith("start:")) {
         return `${where}: the harness has no ${rule.slice(6)} start.`;
+      }
+      if (rule.startsWith("confirm:")) {
+        const [, key, repo] = rule.split(":");
+        return `${where}: ${repo} lacks the operator confirmation ${key}.`;
       }
       if (rule.startsWith("opt-in:")) {
         return `${where}: ${rule.slice(7)} is not opted in to the cloud.`;

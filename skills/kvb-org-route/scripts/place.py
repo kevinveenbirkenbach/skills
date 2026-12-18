@@ -23,6 +23,8 @@ def load(folder: Path, name: str) -> ModuleType:
 
 
 REFS = load(SCRIPTS, "refs")
+VISIBILITY = load(SCRIPTS, "visibility")
+LIMITS = load(SCRIPTS, "limits")
 
 
 def cloud_setting(matrix: dict, routing: dict | None) -> dict:
@@ -72,8 +74,8 @@ def place(matrix: dict, task: tuple[str, str], harness: str, ask: object, cloud:
             cloud does.
         harness: the harness the spawn runs on.
         ask: the spawn's Ask, whose files and branch count.
-        cloud: cloud_setting(), whose start, opted-in repos and secret rules
-            count.
+        cloud: cloud_setting() plus hub, the hub folder: start, opted-in and
+            confirmed repos and secret rules count.
 
     Returns:
         {where, rule[, file]} or {where, scan, file}: cloud (rule default)
@@ -85,7 +87,9 @@ def place(matrix: dict, task: tuple[str, str], harness: str, ask: object, cloud:
         rule (that rule and file), leaks.py scan finds a secret (its name
         and file, never the value) or is missing (no-scan), no --branch
         cloud/<topic> takes the result (branch), refs.py refused() fails
-        (untracked or dirty with the file, unpushed, opt-in:OWNER/NAME). The
+        (untracked or dirty with the file, unpushed, opt-in:OWNER/NAME,
+        confirm:KEY:OWNER/NAME), limits.py refusal() fails (usage:*, ci:*,
+        with retry for a usage window). The
         secret checks come before the git ones, so no reason line asks to
         commit or push a file that holds a secret.
     """
@@ -94,8 +98,8 @@ def place(matrix: dict, task: tuple[str, str], harness: str, ask: object, cloud:
         return {"where": LOCAL, **kept}
     if not BRANCH.fullmatch(ask.branch or ""):
         return {"where": LOCAL, "rule": "branch"}
-    refused = REFS.refused(ask.files, cloud["repos"])
-    return {"where": LOCAL, **refused} if refused else {"where": CLOUD, "rule": "default"}
+    kept = REFS.refused(ask.files, cloud, lambda repo: VISIBILITY.public(repo, cloud["hub"] / VISIBILITY.FILE)) or LIMITS.refusal(cloud["hub"], ask.jobs)
+    return {"where": LOCAL, **kept} if kept else {"where": CLOUD, "rule": "default"}
 
 
 def unsuited(matrix: dict, task: tuple[str, str], harness: str, ask: object, cloud: dict) -> dict | None:

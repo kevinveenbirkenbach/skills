@@ -8,6 +8,7 @@
   "cloud": {
     "start": "operator-row",
     "repos": [],
+    "confirmed": {},
     "secrets": ["inventories/**", "**/vault*.yml", "**/vault*.yaml", "**/*.vault", "**/.env*", "**/*.pem", "**/*.key", "**/.git-credentials", "**/.netrc", "**/.docker/config.json", "**/.aws/**","**/credentials.json", "~/.ssh/**", "**/*.kdbx", "**/*.kdb"]
   },
   "classes": {

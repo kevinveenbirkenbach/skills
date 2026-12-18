@@ -294,7 +294,7 @@ class TestHubRouting(HubCase):
         clean = work / "main.py"
         clean.write_text("import os\n\nTOKEN = os.environ['TOKEN']\n", encoding="utf-8")
         self.assertIn("where: local", self.resolve("judgement", "--harness", "claude-code", "--files", str(clean), "--package", "t1"))
-        setting = with_routing(cloud={"start": "operator-row", "repos": [], "secrets": [*routing.SECRET_RULES, "**/main.py"]})
+        setting = with_routing(cloud={"start": "operator-row", "repos": [], "confirmed": {}, "secrets": [*routing.SECRET_RULES, "**/main.py"]})
         status, body = self.signed_save(setting)
         self.assertEqual(status, 200, body)
         self.assertIn("where: local", self.resolve("judgement", "--harness", "claude-code", "--files", str(clean), "--package", "t2"))

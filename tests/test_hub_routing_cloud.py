@@ -86,11 +86,11 @@ class TestCloudSetting(unittest.TestCase):
 
     def test_a_start_saved_as_agent_reads_as_operator_row_and_a_cloud_saved_without_repos_opts_none_in(self):
         kept = routing.routing_setting({**copy.deepcopy(routing.DEFAULTS), "cloud": {"start": "agent", "secrets": ["a"]}})
-        self.assertEqual(kept["cloud"], {"start": "operator-row", "repos": [], "secrets": ["a"]})
+        self.assertEqual(kept["cloud"], {"start": "operator-row", "repos": [], "confirmed": {}, "secrets": ["a"]})
 
     def test_an_edited_rule_list_is_kept_and_a_bad_one_refused(self):
         kept = routing.routing_setting({**copy.deepcopy(routing.DEFAULTS), "cloud": {"start": "hub", "repos": ["me/demo"], "secrets": ["**/*.py", "~/.ssh/**"]}})
-        self.assertEqual(kept["cloud"], {"start": "hub", "repos": ["me/demo"], "secrets": ["**/*.py", "~/.ssh/**"]})
+        self.assertEqual(kept["cloud"], {"start": "hub", "repos": ["me/demo"], "confirmed": {}, "secrets": ["**/*.py", "~/.ssh/**"]})
         row = "operator-row"
         for bad in ({"start": "robot", "secrets": []}, {"start": row, "secrets": ["a", "a"]}, {"start": row, "secrets": [""]}, {"start": row, "secrets": ["a\nb"]},
                     {"start": row, "secrets": [" a"]}, {"start": row, "secrets": ["x" * 201]}, {"start": row}, {"start": row, "secrets": ["a"] + [f"r{index}" for index in range(100)]},

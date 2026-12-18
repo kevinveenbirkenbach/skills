@@ -13,6 +13,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = REPO_ROOT / "skills" / "kvb-org-parallel" / "scripts"
 BRIEF_PY = SCRIPTS / "brief.py"
 HANDBACK_PY = SCRIPTS / "handback.py"
+ROUTE_PY = REPO_ROOT / "skills" / "kvb-org-route" / "scripts" / "route.py"
 RASCI_PY = REPO_ROOT / "skills" / "kvb-org-rasci" / "scripts" / "rasci.py"
 TASK = "work/brief-lane"
 REPO = "kevinveenbirkenbach/skills"
@@ -66,7 +67,7 @@ class BriefCase(unittest.TestCase):
         return subprocess.run([sys.executable, "-I", str(BRIEF_PY), *argv], capture_output=True, text=True, encoding="utf-8", env=self.env(place), cwd=place, check=False)
 
     def brief(self, place: Path, *claims: str) -> subprocess.CompletedProcess:
-        return self.run_brief(place, TASK, "--class", "judgement", "--repo", REPO, "--commit", "fd7837f", "--files", *FILES, "--claims", *claims, "--memory", str(place / "memory"))
+        return self.run_brief(place, TASK, "--class", "judgement", "--harness", "claude-code", "--repo", REPO, "--commit", "fd7837f", "--files", *FILES, "--claims", *claims, "--memory", str(place / "memory"))
 
     def memory_part(self, out: str) -> list[str]:
         lines = out.splitlines()
@@ -178,7 +179,7 @@ class TestUsage(BriefCase):
         }
         for reason, (task, commit, path) in cases.items():
             with self.subTest(reason=reason):
-                done = self.run_brief(self.host, task, "--class", "judgement", "--repo", REPO, "--commit", commit, "--files", path, "--claims", "c", "--memory", memory)
+                done = self.run_brief(self.host, task, "--class", "judgement", "--harness", "claude-code", "--repo", REPO, "--commit", commit, "--files", path, "--claims", "c", "--memory", memory)
                 self.assertEqual((done.returncode, done.stdout), (2, ""))
                 self.assertIn(reason, done.stderr)
 
