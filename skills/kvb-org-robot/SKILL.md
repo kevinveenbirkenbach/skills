@@ -44,5 +44,8 @@ Operate as an autonomous robot: given a goal, reach it without hand-holding.
   rather than guessing; uncertainty is never a reason to stop.
 - Sustain the loop across long, multi-step work: the run is finished only when
   the whole goal is verifiably met.
+- Waiting is a background `wait.py` (`kvb-ci-observe`) or `kvb-ci-tend` call,
+  never a fixed-interval `/loop`, cron prompt or ScheduleWakeup poll;
+  ScheduleWakeup only as a fallback of 1800 s or more.
 - Status for peers goes to the radio of the `kvb-org-organize` Peer protocol;
   never wait on a reply to a message that asks nothing.
