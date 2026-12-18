@@ -6,19 +6,20 @@ As the operator, I want every model the galaxy needs (citadel buildings with the
 
 This document comes first in time: 394 decision 8 makes it the gate of every sibling (394 to 406 and 408). It produces files and a ledger, no Harbour code.
 
-## Decisions (operator-confirmed 2026-12-17; do not re-litigate)
+## Decisions (operator-confirmed 2026-12-17, amended 2026-12-18; do not re-litigate)
 
 1. **Assets before code** (binding operator rule, 2026-12-17): the asset generation comes before any Harbour implementation. Implementation of 394 to 406 and 408 starts only after the graphics of this plan exist on disk, are reviewed, and Higgsfield is connected to the session again. Rejected: placeholder boxes first, because code written against stand-ins was rebuilt in the 346 line once the art arrived.
-2. **Budget** (pick 55d9c70f, verified 2026-12-17 20:52): a generous cap of 800 credits for the 3D set, reserve included. The balance stands at 1538.13 credits after the last batch of the ledger (`BUDGET.md` in the art working folder `.state/harbour-art/`), so at least 738.13 remain. The earlier Harbour art (style previews, the 2D asset set, the pose sprites of 346, the island angles and the three ship models) cost about 330 credits in all and is not part of this cap. Rejected: the recommended 450 credits, because interiors, the three building states and the figure variants would have been cut; a lean set below that, because the citadel would stay the only place with detail.
+2. **Budget** (pick 55d9c70f, verified 2026-12-17 20:52; raised by pick 78ee3375, 2026-12-18): a generous cap of 1000 credits for the 3D set, reserve included. The first cap was 800; the operator raised it to 1000 while the figure clips were bought, to be spent without asking again. The balance stood at 1538.13 credits after the last batch of the ledger before this plan (`BUDGET.md` in the art working folder `.state/harbour-art/`) and must stay at or above 525 credits after the plan's last batch. The earlier Harbour art (style previews, the 2D asset set, the pose sprites of 346, the island angles and the three ship models) cost about 330 credits in all and is not part of this cap. Rejected: the recommended 450 credits, because interiors, the three building states and the figure variants would have been cut; a lean set below that, because the citadel would stay the only place with detail.
 3. **Pictures and image-to-3D only**: the plan buys still pictures and 3D models made from pictures. No video is generated, for any purpose.
 4. **Style C in space**: paper cut in 3D, as the style guide defines the look (`docs/harbour-art/STYLE.md`): layered paper planes with bright cut edges, made for toon shading, coloured from the 14-colour dusk palette, lamps as their own meshes so they can glow at night. No sky, no text, no letters, no logos and no signal colour in any asset; rings, flags, beams, plates and faces are drawn at run time.
 5. **Pipeline per model**: one source picture in three-quarter view, or the existing angle pictures where they exist, then image-to-3D, then processing. The three ship models of the ledger were made this way (a source picture at 1 credit and a model at 3 credits each). Processing scales the model to metres with its origin on the ground, names its lamp meshes `lamp-*` and its run-time meshes `signal-*`, `face`, `plate` and `badge`, reduces it to the triangle budget of its class (408) and writes it as GLB under `orchestrator/models/` with one entry in `orchestrator/models/models.json` (name, digest, triangles, size in metres, source job ids).
 6. **Figures**: the rigged figures are made by Higgsfield's multi-image-to-3D from the existing pose sheets (front, side and top of each pose, `poses3d/` of the art folder), rigged, with the clips idle, walk, sit, work and wave, and five further clips (carry, hammer, talk, cheer, sleep) for the states the pose table already knows.
 7. **Probe first**: the first item of every row is generated alone. Its price and its quality decide whether the row continues as planned, shrinks, or changes its recipe; prices in the table are estimates until then.
-8. **Ledger discipline**: before every batch the price is quoted and the balance read; after it the balance is read again and the batch is written to the ledger with items, settings, credits each, credits and the running total of this plan. The plan's ledger section and its job files are committed as `docs/harbour-art/BUDGET.md` and `docs/harbour-art/models-jobs.json`, beside the style guide, so the ledger tests run in the gate; the raw takes stay in the art working folder. Generation stops when the running total reaches 800. Rejected takes stay listed with their reason in the job file.
-9. **Operator sees every batch**: each batch goes to the operator as one review card with its pictures or model renders before the next batch of that row starts.
+8. **Ledger discipline**: before every batch the price is quoted and the balance read; after it the balance is read again and the batch is written to the ledger with items, settings, credits each, credits and the running total of this plan. The plan's ledger section and its job files are committed as `docs/harbour-art/BUDGET.md` and `docs/harbour-art/models-jobs.json`, beside the style guide, so the ledger tests run in the gate; the raw takes stay in the art working folder. Generation stops when the running total reaches 1000. Rejected takes stay listed with their reason in the job file.
+9. **Operator sees the set** (pick 78ee3375, 2026-12-18, replacing one review card per batch): the agent judges each batch from contact sheets and Blender renders and lists every rejected take with its reason; the operator accepts the whole set on one closing card (afd3284d, "Accept, update doc, start phase C"), whose id and answer every batch without a card of its own carries in the job file.
 10. **Reuse before buying**: the cargo ship, the cloud ship and the cutter of the ledger's "Ships 3D" batch are used as they are; the thirteen station angle sets and the pose sheets are the sources of rows 2 and 9 and are not generated again.
 11. **Served like the poses**: models are served under a route that carries their digest and are cached like the pose pictures (`pose()` and `POSE_ROUTE` in `orchestrator/kvb_orchestrator/harbour.py`); a name the manifest does not list is not served.
+12. **Lane choices** (2026-12-18, recorded with the closing card afd3284d): the robot of the probe mesh is the journeyman, and the four robot tiers (apprentice, journeyman, master, architect) differ by their headgear (402 decision 3). The cargo ship of the ledger is the deploy ship and the cloud ship the guest ship; the cutter stays the hero cutter of 402. The rigging service's clip library has no typing clip, so the work clip is `Collect_Object`. The apprentice is rigged at 1.55 m, the other figures at 1.7 m. The red-white barrier post and the two red pennants of the customs-gate exterior come from the 2026-12-16 angle pictures; processing paints them out by a material swap instead of a new take.
 
 ## Credit Table
 
@@ -38,8 +39,8 @@ This document comes first in time: 394 decision 8 makes it the gate of every sib
 | 12 | Stations: server, cluster, storage, small node | 4 models | 8 | 32 |
 | 13 | Bodies and backdrop: surface plate, moon plate, sun corona layers, three starfield silhouettes | 6 pictures | 2 | 12 |
 | Sum | Planned, rows 1 to 13 | 141 items | n/a | 720 |
-| Reserve | 10 % of the cap | n/a | n/a | 80 |
-| Cap | Planned plus reserve | n/a | n/a | 800 |
+| Reserve | Cap minus planned (pick 78ee3375) | n/a | n/a | 280 |
+| Cap | Planned plus reserve | n/a | n/a | 1000 |
 
 The reserve pays retakes beyond a row's own share and a probe that came out dearer than estimated; a row may draw on it only with a ledger line that names the reason.
 
@@ -62,7 +63,7 @@ flowchart TD
     AF -- "👍 fits" --> B1
     subgraph B["🏭 B · Batches"]
         B1["💳 Quote, read balance, generate one batch"] --> B2["📒 Ledger line, balance read again"]
-        B2 --> B3{"🛑 Running total below 800?"}
+        B2 --> B3{"🛑 Running total below 1000?"}
         B3 -- "🟢 yes" --> BF{"💬 Operator reviews the batch card?"}
         BF -- "✏️ retake from the row or the reserve" --> B1
         BF -- "👍 next batch" --> B1
@@ -82,13 +83,13 @@ flowchart TD
 
 ### Ledger
 
-- [ ] `docs/harbour-art/BUDGET.md` has a section for this plan whose rows sum to its running total, and the running total is at or below 800 (a ledger test adds the credits column).
+- [ ] `docs/harbour-art/BUDGET.md` has a section for this plan whose rows sum to its running total, and the running total is at or below 1000 (a ledger test adds the credits column).
 - [ ] Every batch row names its items, settings, credits each and credits, and the section ends with a balance read (ledger test over the columns).
-- [ ] The balance read after the last batch is at or above 738.13 credits (the ledger's last balance line).
+- [ ] The balance read after the last batch is at or above 525 credits (the ledger's last balance line).
 - [ ] No row of the section names a video model or a video job (ledger test over the settings column against the list of picture and 3D models used).
 - [ ] Every draw on the reserve has a ledger line with a reason (ledger test: a reserve row without a reason fails).
 - [ ] Each of the rows 2 to 13 has a probe line dated before its other batches (ledger test over the order).
-- [ ] Every batch has the id of its review card and that card's answer in `docs/harbour-art/models-jobs.json` (test over the job file).
+- [ ] Every batch has the id of its review card and that card's answer in `docs/harbour-art/models-jobs.json`, or the closing card afd3284d and its answer where pick 78ee3375 replaced the batch's card (test over the job file).
 
 ### Models
 
@@ -97,7 +98,7 @@ flowchart TD
 - [ ] Every figure model measures between 1.5 and 1.9 units from sole to crown (asset test, shared with 394).
 - [ ] Every model's triangle count is at or below the budget of its class in 408 (asset test).
 - [ ] Every model with a lamp has at least one mesh named `lamp-*`, and no model has a mesh material brighter than the lamp colours outside those meshes (asset test over mesh names and material values).
-- [ ] No texture of any model contains a glyph: the review card of each batch carries the operator's tick on "no text, no logo" (the card's answer in the job file).
+- [ ] No texture of any model contains a glyph: the review card of each batch, or the closing card afd3284d, carries the operator's tick on "no text, no logo" (the card's answer in the job file).
 - [ ] Each figure file carries the ten clips idle, walk, sit, work, wave, carry, hammer, talk, cheer and sleep by name (asset test over the animation names).
 - [ ] Each of the six town buildings exists in the three states finished, construction site and damaged (asset test over the manifest names).
 - [ ] The model route serves a listed model with its digest in the URL and answers 404 for another digest and for an unlisted name (integration).

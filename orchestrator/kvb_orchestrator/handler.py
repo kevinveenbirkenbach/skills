@@ -260,12 +260,12 @@ class Handler(Exchange):
             sign-in routes, the OpenProject callback a cross-site redirect reaches
             without the Strict cookie, the vendored public libraries the sandboxed
             Gibberlink encoder loads from an opaque origin, the page's static bundles
-            that hold code and no data, the Harbour's atlas tiles that hold art and no
-            data (317), MCP, the hooks, the host-signed routes, the runner, the client
+            that hold code and no data, the Harbour's atlas tiles, poses and galaxy
+            models that hold art and no data (317, 346, 407), MCP, the hooks, the host-signed routes, the runner, the client
             reads, the principals' token- and key-signed calls (318) and the review
             withdraw (245). Chosen by route and method, never by a header.
         """
-        if path in SESSION_FREE or VENDOR_ROUTE.fullmatch(path) or STATIC_ROUTE.fullmatch(path) or harbour.TILE_ROUTE.fullmatch(path) or harbour.POSE_ROUTE.fullmatch(path):
+        if path in SESSION_FREE or VENDOR_ROUTE.fullmatch(path) or STATIC_ROUTE.fullmatch(path) or any(route.fullmatch(path) for route in (harbour.TILE_ROUTE, harbour.POSE_ROUTE, harbour.MODEL_ROUTE)):
             return True
         if self.command == "GET":
             item = ITEM.fullmatch(path)
@@ -384,6 +384,7 @@ class Handler(Exchange):
         bundled = STATIC_ROUTE.fullmatch(path)
         tile = harbour.TILE_ROUTE.fullmatch(path)
         posed = harbour.POSE_ROUTE.fullmatch(path)
+        modelled = harbour.MODEL_ROUTE.fullmatch(path)
         cleanup = CLEANUP_STATE.fullmatch(path)
         master = MASTER_STATE.fullmatch(path)
         office = OFFICE_STATE.fullmatch(path)
@@ -422,6 +423,8 @@ class Handler(Exchange):
             self.attempt(lambda: harbour.picture(hub.templates, *tile.groups()), lambda found: self.send(HTTPStatus.OK, found[0], found[1], {"Content-Security-Policy": PLAIN_CSP, "Cache-Control": harbour.CACHE}))
         elif posed:
             self.attempt(lambda: harbour.pose(hub.templates, *posed.groups()), lambda found: self.send(HTTPStatus.OK, found[0], found[1], {"Content-Security-Policy": PLAIN_CSP, "Cache-Control": harbour.CACHE}))
+        elif modelled:
+            self.attempt(lambda: harbour.model(hub.templates, *modelled.groups()), lambda found: self.send(HTTPStatus.OK, found[0], found[1], {"Content-Security-Policy": PLAIN_CSP, "Cache-Control": harbour.CACHE}))
         elif path == harbour.VIEW_ROUTE:
             self.answer(lambda: {**harbour_steer.view(harbour.view(hub.tree.get(), hub.council), hub.council, self.operator()),
                                  "releases": harbour_release.releases(hub.tree, hub.council, hub.history.rows(), hub.jobs.listed(), hub.kept / GITHUB),

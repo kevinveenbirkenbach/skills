@@ -63,6 +63,7 @@ COPY client/hub_limits.py client/git-grants.json client/rule_scopes.py client/sh
 COPY templates /app/templates
 COPY atlas /app/atlas
 COPY poses /app/poses
+COPY models /app/models
 COPY vendor /app/vendor
 RUN python3 -I /app/vendor/fetch.py --check
 
