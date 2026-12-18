@@ -1,5 +1,7 @@
 ---
 name: kvb-think-dialectic
+metadata:
+  cloud: true
 description: >
   Thesis, independent skeptic antithesis, synthesis, iterated to ~99%
   confidence. Trigger for any uncertain root cause, design or costly

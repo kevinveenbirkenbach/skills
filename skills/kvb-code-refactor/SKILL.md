@@ -1,5 +1,7 @@
 ---
 name: kvb-code-refactor
+metadata:
+  cloud: true
 description: >
   Refactor every uncommitted file to project standards without changing
   behaviour. Trigger on clean up, tidy or polish requests.

@@ -1,5 +1,7 @@
 ---
 name: kvb-check-principles
+metadata:
+  cloud: true
 description: >
   Find violated principles (SPOT, DRY, KISS, SRP, coupling) in a path or
   diff. Trigger on "sei skeptisch", "review the architecture".

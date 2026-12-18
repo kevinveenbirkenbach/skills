@@ -20,7 +20,8 @@ agent place `local` or `cloud`.
 3. Run `${CLAUDE_SKILL_DIR}/scripts/route.py resolve <class> --harness
    <claude-code|codex|hermes|openclaw> --agent <you> --package <task id>
    --files <paths> --busy <paths of running packages> --log
-   "<description>"` and set exactly the model and effort lines it prints; a
+   "<description>" [--branch cloud/<topic>]` and set exactly the model and
+   effort lines it prints; a
    missing line means set none (`inherit`). A `harness:` line means the pin
    moves the spawn to that harness. A class marked `checked` starts one tier
    lower; when its check comes back red, resolve again with `--red` for the
@@ -33,13 +34,15 @@ agent place `local` or `cloud`.
    to check, what is ruled out, and an answer cap.
 5. Enter the spawn in the `kvb-org-rasci` register: the subagent as R and as
    `--worker "subagent <type> (<model>, <effort>)"` of the task it serves.
-6. `where: cloud` with `start: agent` means run the `cloud:` command it
-   prints yourself (an interactive terminal), then record the session with
-   `route.py session <task> --agent <subagent name> --url <claude.ai/code
-   URL>` and `--closed` once it ended. `start: operator-row <slug>` means
-   the operator starts it from that row, raised once per `--round`.
-   `where: local` spawns here as before; the reason line names the secret
-   rule or the leak scan finding that kept it.
+6. `where: cloud` needs `--branch cloud/<topic>`, one per lane, and files
+   tracked, clean and pushed to an opted-in GitHub repository. Never start
+   a cloud session yourself: the sandbox hides the Claude login.
+   `start: operator-row <slug>` means the operator starts it from that row,
+   raised once per `--round`; `start: hub` means the hub starts it. Record
+   its URL with `route.py session <task> --harness <harness> --agent
+   <subagent name> --url <URL>` and `--closed` once it ended. `where:
+   local` spawns here as before; the reason line names the first check that
+   kept it.
 
 - An agent type whose definition sets its own model keeps it; pass neither.
 - Never pass a model that costs more than the caller's own.

@@ -1,5 +1,7 @@
 ---
 name: kvb-check-break-risk
+metadata:
+  cloud: true
 description: >
   Derive break risk from measurement for every `kvb-check-confidence`
   report; also on "what could this break?" or a named threshold.

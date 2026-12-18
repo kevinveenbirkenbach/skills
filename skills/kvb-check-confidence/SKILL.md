@@ -1,5 +1,7 @@
 ---
 name: kvb-check-confidence
+metadata:
+  cloud: true
 description: >
   Report calibrated fix confidence and break risk unprompted when staging,
   declaring a fix or bundle ready, or summarizing shippable work.

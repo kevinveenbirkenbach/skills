@@ -1,5 +1,7 @@
 ---
 name: kvb-code-clean
+metadata:
+  cloud: true
 description: >
   Purge comments, forbid defaults, check SPOT, DRY, SRP, coupling. Run
   AUTOMATICALLY while coding and before every commit or stage request.

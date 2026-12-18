@@ -1,0 +1,4 @@
+{
+  "third_party": ["caveman", "ponytail"],
+  "exclude": ["kvb-check-score/scripts/journal.py"]
+}

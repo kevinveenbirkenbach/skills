@@ -6,8 +6,9 @@
   "efforts": ["low", "medium", "high"],
   "hub_tiers": {"fast": "fast", "balanced": "standard", "deep": "deep"},
   "cloud": {
-    "start": "agent",
-    "secrets": ["inventories/**", "**/vault*.yml", "**/vault*.yaml", "**/*.vault", "**/.env*", "**/*.pem", "**/*.key", "**/.git-credentials", "**/.netrc", "**/.docker/config.json", "**/.aws/credentials", "**/credentials.json", "~/.ssh/**", "**/*.kdbx", "**/*.kdb"]
+    "start": "operator-row",
+    "repos": [],
+    "secrets": ["inventories/**", "**/vault*.yml", "**/vault*.yaml", "**/*.vault", "**/.env*", "**/*.pem", "**/*.key", "**/.git-credentials", "**/.netrc", "**/.docker/config.json", "**/.aws/**","**/credentials.json", "~/.ssh/**", "**/*.kdbx", "**/*.kdb"]
   },
   "classes": {
     "lookup": {
@@ -42,7 +43,12 @@
       "efforts": {"low": "low", "medium": "medium", "high": "high"},
       "model_flag": "model: {model}",
       "effort_flag": "effort: {effort}",
-      "cloud": {"start": "script -q -e -c 'claude --cloud' {log}", "smoke": "passed"}
+      "cloud": {
+        "smoke": "passed",
+        "starts": {"operator-cli": ["script", "-q", "-e", "-c", "claude --cloud", "{log}"], "hub": null},
+        "session": "https://claude\\.ai/code/[A-Za-z0-9_/-]{1,200}",
+        "result": "branch"
+      }
     },
     "codex": {
       "verified": true,
@@ -50,7 +56,7 @@
       "efforts": {"low": "low", "medium": "medium", "high": "high"},
       "model_flag": "-c model={model}",
       "effort_flag": "-c model_reasoning_effort={effort}",
-      "cloud": {"start": "", "smoke": "untested"}
+      "cloud": null
     },
     "hermes": {
       "verified": false,
@@ -58,7 +64,7 @@
       "efforts": {"low": "inherit", "medium": "inherit", "high": "inherit"},
       "model_flag": "model: {model}",
       "effort_flag": "effort: {effort}",
-      "cloud": {"start": "", "smoke": "untested"}
+      "cloud": null
     },
     "openclaw": {
       "verified": false,
@@ -66,7 +72,7 @@
       "efforts": {"low": "inherit", "medium": "inherit", "high": "inherit"},
       "model_flag": "model: {model}",
       "effort_flag": "effort: {effort}",
-      "cloud": {"start": "", "smoke": "untested"}
+      "cloud": null
     }
   }
 }

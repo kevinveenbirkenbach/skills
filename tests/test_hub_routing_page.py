@@ -11,7 +11,7 @@ PROBE = r"""
 const fs = require("fs");
 const vm = require("vm");
 const context = vm.createContext({Object, Math, Array, Number, String, JSON});
-vm.runInContext(fs.readFileSync(process.argv[1], "utf8") + "\nthis.RoutingMath = RoutingMath; this.pinProblem = pinProblem;", context);
+vm.runInContext(fs.readFileSync(process.argv[2], "utf8") + fs.readFileSync(process.argv[1], "utf8") + "\nthis.RoutingMath = RoutingMath; this.pinProblem = pinProblem;", context);
 const math = context.RoutingMath;
 const drags = [];
 for (let x = -40; x <= 280; x += 7) {
@@ -35,7 +35,7 @@ console.log(JSON.stringify({
 class TestRoutingTriangle(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        done = subprocess.run(["node", "-e", PROBE, str(PAGE)], capture_output=True, text=True, timeout=60, check=False)
+        done = subprocess.run(["node", "-e", PROBE, str(PAGE), str(PAGE.with_name("routingmath.js"))], capture_output=True, text=True, timeout=60, check=False)
         if done.returncode != 0:
             raise AssertionError(done.stderr[-2000:])
         cls.data = json.loads(done.stdout)

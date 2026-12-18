@@ -123,6 +123,7 @@ class TestSubagentModelLog(unittest.TestCase):
             (call, "pending: " + json.dumps({**line, "extra": 1}), "s1"),
             (call, "pending: " + json.dumps({**line, "completed": "yes"}), "s1"),
             ("/x/skills/kvb-org-perform/scripts/log.py followup --description d", stdout, "s1"),
+            ("/x/skills/kvb-org-route/scripts/route.py resolve lookup --harness codex --log d", stdout, "s1"),
         ):
             self._persist(command, output, session)
         self.assertFalse(self.log.exists())

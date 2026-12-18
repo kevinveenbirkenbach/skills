@@ -1,5 +1,7 @@
 ---
 name: kvb-think-gaps
+metadata:
+  cloud: true
 description: >
   Find and rank missing work; picks go to kvb-create-requirement. Trigger
   on "was fehlt noch" or what to build next.

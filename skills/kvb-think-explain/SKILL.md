@@ -1,5 +1,7 @@
 ---
 name: kvb-think-explain
+metadata:
+  cloud: true
 description: >
   Explain on request what code does, how a mechanism works or why
   components interact.

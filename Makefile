@@ -1,6 +1,6 @@
 space := $(subst ,, )
 
-.PHONY: install project security lint vendor unit test e2e check update budget orchestrator-install orchestrator-check orchestrator-pin orchestrator-runner orchestrator-hook runner-check operator-scripts-install watch-check mode-setup mode-check
+.PHONY: install project cloud security lint vendor unit test e2e check update budget orchestrator-install orchestrator-check orchestrator-pin orchestrator-runner orchestrator-hook runner-check operator-scripts-install watch-check mode-setup mode-check
 
 # Install the skills globally into $HOME (.agents/skills + .claude/skills).
 install:
@@ -10,6 +10,13 @@ install:
 project:
 	@test -n "$(TARGET)" || { echo "usage: make project TARGET=/path/to/repo"; exit 2; }
 	@TARGET="$(TARGET)" bash scripts/install.sh
+
+# Param: REPO the lane checkout the cloud setup line (cloud/setup.sh) passes as "$PWD"; its Makefile's agent-setup target runs after the skills.
+cloud:
+	@test -n "$(REPO)" || { echo "usage: make cloud REPO=/path/to/checkout"; exit 2; }
+	@npx --yes skills experimental_install
+	@python3 -I cloud/install.py --skills skills --third .agents/skills --config cloud/cloud.json --contract cloud/CLAUDE.md --home "$(HOME)"
+	@if grep -qE '^agent-setup[[:space:]]*:([^=]|$$)' "$(REPO)/Makefile" 2>/dev/null; then $(MAKE) --no-print-directory -C "$(REPO)" agent-setup; else echo "cloud: $(REPO)/Makefile has no agent-setup target; skipped"; fi
 
 # Param: BASE the git ref the MEDUSA scan compares the working tree with (default HEAD: the uncommitted change).
 SECURITY = python3 skills/kvb-check-security/scripts/security.py --repo . --base $(or $(BASE),HEAD)

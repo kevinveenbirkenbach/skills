@@ -30,6 +30,7 @@ console.log(JSON.stringify({
   rules: lines.map(audit.ruleOf),
   index: lines.map((line) => audit.ruleIndex(line, ["**/.env*", "inventories/**"])),
   why: lines.map(audit.explain),
+  placed: JSON.parse(process.argv[3]).map(audit.explain),
 }));
 """
 PLATE_PROBE = r"""
@@ -56,6 +57,8 @@ LINES = [
     {"time": "2026-12-13T11:40:00+00:00", "task": "t3", "harness": "claude-code", "class": "verify", "where": "local", "scan": "token-prefix", "file": "app/config.py"},
     {"time": "2026-12-10T11:00:00+00:00", "task": "t4", "harness": "codex", "class": "lookup", "where": "local", "rule": "smoke:codex"},
 ]
+PLACED = [{"where": "local", "rule": "start:hub"}, {"where": "local", "rule": "branch"}, {"where": "local", "rule": "untracked", "file": "a.py"}, {"where": "local", "rule": "dirty", "file": "a.py"},
+          {"where": "local", "rule": "unpushed"}, {"where": "local", "rule": "opt-in:me/demo"}]
 
 
 def node(source: str, *args: str) -> dict:
@@ -73,19 +76,26 @@ def node(source: str, *args: str) -> dict:
 
 
 class TestCloudSetting(unittest.TestCase):
-    def test_the_default_is_secrets_only_with_the_agent_starting_and_matches_the_shipped_matrix(self):
+    def test_the_default_starts_by_operator_row_opts_no_repository_in_and_matches_the_shipped_matrix(self):
         self.assertEqual(routing.DEFAULTS["cloud"], json.loads(MATRIX.read_text(encoding="utf-8"))["cloud"])
-        self.assertEqual(routing.DEFAULTS["cloud"]["start"], "agent")
+        self.assertEqual((routing.DEFAULTS["cloud"]["start"], routing.DEFAULTS["cloud"]["repos"], routing.STARTS), ("operator-row", [], ("operator-row", "hub")))
 
     def test_a_setting_saved_before_the_cloud_funnel_reads_with_its_default(self):
         old = {key: value for key, value in copy.deepcopy(routing.DEFAULTS).items() if key != "cloud"}
         self.assertEqual(routing.routing_setting(old)["cloud"], routing.DEFAULTS["cloud"])
 
+    def test_a_start_saved_as_agent_reads_as_operator_row_and_a_cloud_saved_without_repos_opts_none_in(self):
+        kept = routing.routing_setting({**copy.deepcopy(routing.DEFAULTS), "cloud": {"start": "agent", "secrets": ["a"]}})
+        self.assertEqual(kept["cloud"], {"start": "operator-row", "repos": [], "secrets": ["a"]})
+
     def test_an_edited_rule_list_is_kept_and_a_bad_one_refused(self):
-        kept = routing.routing_setting({**copy.deepcopy(routing.DEFAULTS), "cloud": {"start": "operator-row", "secrets": ["**/*.py", "~/.ssh/**"]}})
-        self.assertEqual(kept["cloud"], {"start": "operator-row", "secrets": ["**/*.py", "~/.ssh/**"]})
-        for bad in ({"start": "robot", "secrets": []}, {"start": "agent", "secrets": ["a", "a"]}, {"start": "agent", "secrets": [""]}, {"start": "agent", "secrets": ["a\nb"]},
-                    {"start": "agent", "secrets": [" a"]}, {"start": "agent", "secrets": ["x" * 201]}, {"start": "agent"}, {"start": "agent", "secrets": ["a"] + [f"r{index}" for index in range(100)]}):
+        kept = routing.routing_setting({**copy.deepcopy(routing.DEFAULTS), "cloud": {"start": "hub", "repos": ["me/demo"], "secrets": ["**/*.py", "~/.ssh/**"]}})
+        self.assertEqual(kept["cloud"], {"start": "hub", "repos": ["me/demo"], "secrets": ["**/*.py", "~/.ssh/**"]})
+        row = "operator-row"
+        for bad in ({"start": "robot", "secrets": []}, {"start": row, "secrets": ["a", "a"]}, {"start": row, "secrets": [""]}, {"start": row, "secrets": ["a\nb"]},
+                    {"start": row, "secrets": [" a"]}, {"start": row, "secrets": ["x" * 201]}, {"start": row}, {"start": row, "secrets": ["a"] + [f"r{index}" for index in range(100)]},
+                    {"start": row, "repos": ["demo"], "secrets": []}, {"start": row, "repos": ["me/demo", "me/demo"], "secrets": []}, {"start": row, "repos": "me/demo", "secrets": []},
+                    {"start": row, "repos": [f"me/r{index}" for index in range(101)], "secrets": []}):
             with self.subTest(bad=bad), self.assertRaises(ToolError):
                 routing.routing_setting({**copy.deepcopy(routing.DEFAULTS), "cloud": bad})
 
@@ -106,7 +116,7 @@ class TestRoutingLines(unittest.TestCase):
 class TestAuditView(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.data = node(AUDIT_PROBE, str(TEMPLATES / "page-routing.js"), json.dumps(LINES))
+        cls.data = node(AUDIT_PROBE, str(TEMPLATES / "routingaudit.js"), json.dumps(LINES), json.dumps(PLACED))
 
     def test_a_range_keeps_its_lines_and_all_keeps_every_line(self):
         self.assertEqual((self.data["day"], self.data["all"]), (["t1", "t2", "t3"], ["t1", "t2", "t3", "t4"]))
@@ -119,6 +129,11 @@ class TestAuditView(unittest.TestCase):
         self.assertEqual(self.data["index"], [1, -1, -1, -1])
         self.assertEqual(self.data["why"], ["Local: inventories/x.yml matches the secret rule inventories/**.", "Cloud: no secret rule matched and the leak scan found nothing.",
                                             "Local: the leak scan found token-prefix in app/config.py.", "Local: codex has no passing cloud smoke test."])
+
+    def test_each_git_branch_and_start_check_of_the_router_is_explained_by_its_own_reason(self):
+        self.assertEqual(self.data["placed"], ["Local: the harness has no hub start.", "Local: no cloud/<topic> branch was named for the result.",
+                                               "Local: a.py is not tracked by git.", "Local: a.py has uncommitted changes.",
+                                               "Local: no GitHub remote-tracking ref holds HEAD.", "Local: me/demo is not opted in to the cloud."])
 
 
 @unittest.skipUnless(shutil.which("node"), "no node")

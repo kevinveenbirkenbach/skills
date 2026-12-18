@@ -1,117 +1,7 @@
-  const RoutingMath = (() => {
-    const WEIGHTS = ["quality", "speed", "tokens"];
-    const CORNERS = {quality: [120, 14], speed: [14, 196], tokens: [226, 196]};
-
-    /**
-     * @param {Object} fractions quality, speed and tokens, each 0 or more.
-     * @returns {Object} the same weights in whole percent summing to 100, by largest remainder.
-     */
-    function rounded(fractions) {
-      const total = WEIGHTS.reduce((sum, key) => sum + Math.max(0, fractions[key]), 0) || 1;
-      const exact = WEIGHTS.map((key) => (Math.max(0, fractions[key]) / total) * 100);
-      const whole = exact.map(Math.floor);
-      const order = exact.map((value, at) => [value - whole[at], at]).sort((one, two) => two[0] - one[0] || one[1] - two[1]);
-      for (let left = 100 - whole.reduce((sum, value) => sum + value, 0), at = 0; left > 0; left -= 1, at += 1) {
-        whole[order[at % 3][1]] += 1;
-      }
-      return Object.fromEntries(WEIGHTS.map((key, at) => [key, whole[at]]));
-    }
-
-    /**
-     * @param {number} x the pointer's x in the triangle's viewBox.
-     * @param {number} y the pointer's y in the triangle's viewBox.
-     * @returns {Object} the weights in whole percent of the nearest point inside the triangle, summing to 100.
-     */
-    function weightsAt(x, y) {
-      const [[ax, ay], [bx, by], [cx, cy]] = WEIGHTS.map((key) => CORNERS[key]);
-      const area = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy);
-      const quality = ((by - cy) * (x - cx) + (cx - bx) * (y - cy)) / area;
-      const speed = ((cy - ay) * (x - cx) + (ax - cx) * (y - cy)) / area;
-      return rounded({quality, speed, tokens: 1 - quality - speed});
-    }
-
-    /**
-     * @param {Object} point the weights in whole percent.
-     * @returns {number[]} the point's place in the triangle's viewBox.
-     */
-    function place(point) {
-      return [0, 1].map((axis) => WEIGHTS.reduce((sum, key) => sum + (point[key] / 100) * CORNERS[key][axis], 0));
-    }
-
-    return {WEIGHTS, CORNERS, rounded, weightsAt, place};
-  })();
-
   const routing = {view: null, problem: "", dom: null, panel: [], range: "24h", revealCloud: () => null};
-  const ROUTING_NONE = "-";
   const ROUTING_PANEL = "rules/routing";
   const ROUTING_FORM = "rules/routing/form";
   const ADJUST_TRIES = 4;
-
-  const RoutingAudit = (() => {
-    const RANGES = {"1h": 3600, "24h": 86400, "7d": 604800, all: Infinity};
-    const FIXED = {"no-files": "no file was named, so the secret line could not be checked", "no-scan": "leaks.py was not found, so no scan ran", default: "no secret rule matched and the leak scan found nothing"};
-
-    /**
-     * @param {Object} line a routing.jsonl decision line.
-     * @returns {string} what decided it: "scan " and the finding's name, else the rule route.py named.
-     */
-    function ruleOf(line) {
-      return line.scan ? `scan ${line.scan}` : line.rule || ROUTING_NONE;
-    }
-
-    /**
-     * @param {Object[]} lines decision lines.
-     * @param {string} range a RANGES key.
-     * @param {number} now the time in seconds.
-     * @returns {Object[]} the lines decided within range up to now, a line without a readable time only in "all".
-     */
-    function within(lines, range, now) {
-      const since = now - RANGES[range];
-      return lines.filter((line) => range === "all" || Date.parse(line.time) / 1000 >= since);
-    }
-
-    /**
-     * @param {Object[]} lines decision lines.
-     * @returns {Object} {where, rules}: per where and per ruleOf() the number of lines.
-     */
-    function counts(lines) {
-      const tally = (key) => lines.reduce((found, line) => ({...found, [key(line)]: (found[key(line)] || 0) + 1}), {});
-      return {where: tally((line) => line.where || ROUTING_NONE), rules: tally(ruleOf)};
-    }
-
-    /**
-     * @param {Object} line a decision line.
-     * @param {string[]} secrets the secret rules of the routing setting.
-     * @returns {number} the place in secrets of the rule that kept line local, -1 for a scan or another rule.
-     */
-    function ruleIndex(line, secrets) {
-      return line.scan ? -1 : secrets.indexOf(line.rule);
-    }
-
-    /**
-     * @param {Object} line a decision line.
-     * @returns {string} why it went where it went, naming the rule or the finding and never a value.
-     */
-    function explain(line) {
-      const where = line.where === "cloud" ? "Cloud" : "Local";
-      const rule = line.rule || "";
-      if (line.scan) {
-        return `${where}: the leak scan found ${line.scan} in ${line.file || "a needed file"}.`;
-      }
-      if (FIXED[rule]) {
-        return `${where}: ${FIXED[rule]}.`;
-      }
-      if (rule.startsWith("smoke:")) {
-        return `${where}: ${rule.slice(6)} has no passing cloud smoke test.`;
-      }
-      if (rule.startsWith("class:")) {
-        return `${where}: the class ${rule.slice(6)} stays local.`;
-      }
-      return `${where}: ${line.file || "a needed file"} matches the secret rule ${rule}.`;
-    }
-
-    return {RANGES, ruleOf, within, counts, ruleIndex, explain};
-  })();
 
   async function fetchRouting() {
     const found = await getJson("/api/routing");
@@ -372,7 +262,7 @@
       general: {point: {...draft.general.point}, mode: value("routing-mode"), lanes: Number(value("routing-lanes")), classes},
       agents: Object.fromEntries(Object.keys(draft.agents).map((name) => [name, profileOf(fields, view, name)])),
       packages: Object.fromEntries(Object.keys(draft.packages).map((id) => [id, packageOf(fields, id)])),
-      cloud: {start: value("cloud-start"), secrets: draft.cloud.secrets.map((_, at) => value(`secret-rule-${at}`)).filter(Boolean)},
+      cloud: {start: value("cloud-start"), repos: [...draft.cloud.repos], secrets: draft.cloud.secrets.map((_, at) => value(`secret-rule-${at}`)).filter(Boolean)},
     };
   }
 
@@ -380,8 +270,9 @@
    * @param {Object} view the /api/routing answer.
    * @param {Object} draft the routing setting being edited.
    * @param {Function} redraw takes a change of the setting the form holds and draws the form again.
-   * @returns {HTMLElement} the cloud funnel (341): who starts a cloud session, the agent or one operator row per swarm
-   * round, and the editable secret rules whose match keeps a task local, saved with the routing.
+   * @returns {HTMLElement} the cloud funnel (341): who starts a cloud session, one operator row per swarm round or the
+   * hub (348), and the editable secret rules whose match keeps a task local, saved with the routing and its opted-in
+   * repositories.
    */
   function cloudFields(view, draft, redraw) {
     const rules = draft.cloud.secrets.map((rule, at) => h("li", {"data-secret-rule": rule},

@@ -42,15 +42,18 @@ PACKAGES_LIMIT = 500
 GENERAL = ("point", "mode", "lanes", "classes")
 AGENT_KEYS = ("point", "mode", "lanes", "tiers", "pins")
 PACKAGE_KEYS = ("mode", "lanes", "tier", "pin")
-STARTS = ("agent", "operator-row")
-CLOUD_KEYS = ("start", "secrets")
+STARTS = ("operator-row", "hub")
+RETIRED_START = "agent"
+CLOUD_KEYS = ("start", "repos", "secrets")
+REPOS_LIMIT = 100
+REPO = re.compile(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}")
 SECRETS_LIMIT = 100
 SECRET_LIMIT = 200
 SECRET = re.compile(r"[^\x00-\x1f\x7f]+")
 SECRET_RULES = ["inventories/**", "**/vault*.yml", "**/vault*.yaml", "**/*.vault", "**/.env*", "**/*.pem", "**/*.key", "**/.git-credentials", "**/.netrc", "**/.docker/config.json",
-                "**/.aws/credentials", "**/credentials.json", "~/.ssh/**", "**/*.kdbx", "**/*.kdb"]
+                "**/.aws/**", "**/credentials.json", "~/.ssh/**", "**/*.kdbx", "**/*.kdb"]
 DEFAULTS = {"general": {"point": {"quality": 50, "speed": 20, "tokens": 30}, "mode": "serial", "lanes": 4, "classes": {}}, "agents": {}, "packages": {},
-            "cloud": {"start": "agent", "secrets": SECRET_RULES}}
+            "cloud": {"start": STARTS[0], "repos": [], "secrets": SECRET_RULES}}
 DECISIONS = "routing.jsonl"
 DECISIONS_TAIL = 2_000_000
 AUDIT_SHOWN = 1000
@@ -243,23 +246,49 @@ def package_setting(raw: object, name: str) -> dict:
 
 def cloud_setting(raw: object) -> dict:
     """Args:
-        raw: {start, secrets}: who starts a cloud session, the agent itself
-            or one operator row per swarm round, and the secret rules, globs
-            whose match keeps a task's file and so the task local (341).
+        raw: {start, repos, secrets}: who starts a cloud session, one
+            operator row per swarm round or the hub (348 decision 2; agent,
+            saved before, reads as operator-row), the repositories opted in
+            to the cloud as owner/name (348 decision 1), none in a setting
+            saved before them, and the secret rules, globs whose match keeps
+            a task's file and so the task local (341).
 
     Returns:
-        The setting; ToolError for another start, more than SECRETS_LIMIT
-        rules, a rule repeated, empty, longer than SECRET_LIMIT or holding a
-        control character.
+        The setting; ToolError for another start, more than REPOS_LIMIT
+        repositories, one repeated or not owner/name, more than
+        SECRETS_LIMIT rules, a rule repeated, empty, longer than
+        SECRET_LIMIT or holding a control character.
     """
+    if isinstance(raw, dict) and "repos" not in raw:
+        raw = {**raw, "repos": []}
     if not isinstance(raw, dict) or set(raw) != set(CLOUD_KEYS):
         raise ToolError(f"routing.cloud must hold exactly {', '.join(CLOUD_KEYS)}")
-    secrets = raw["secrets"]
+    repos, secrets = cloud_repos(raw["repos"]), cloud_secrets(raw["secrets"])
+    start = STARTS[0] if raw["start"] == RETIRED_START else raw["start"]
+    return {"start": chosen(start, STARTS, "routing.cloud.start"), "repos": repos, "secrets": secrets}
+
+
+def cloud_repos(repos: object) -> list[str]:
+    """Returns:
+        The repositories as owner/name; ToolError for more than REPOS_LIMIT,
+        one repeated or not owner/name.
+    """
+    if not isinstance(repos, list) or len(repos) > REPOS_LIMIT or not all(isinstance(repo, str) and REPO.fullmatch(repo) for repo in repos) or len(set(repos)) != len(repos):
+        raise ToolError(f"routing.cloud.repos lists at most {REPOS_LIMIT} distinct repositories as owner/name")
+    return list(repos)
+
+
+def cloud_secrets(secrets: object) -> list[str]:
+    """Returns:
+        The secret rules; ToolError for more than SECRETS_LIMIT, one
+        repeated, empty, longer than SECRET_LIMIT or holding a control
+        character.
+    """
     if not isinstance(secrets, list) or len(secrets) > SECRETS_LIMIT or len(set(map(str, secrets))) != len(secrets):
         raise ToolError(f"routing.cloud.secrets lists at most {SECRETS_LIMIT} distinct rules")
     if not all(isinstance(rule, str) and len(rule) <= SECRET_LIMIT and SECRET.fullmatch(rule) and rule.strip() == rule for rule in secrets):
         raise ToolError(f"routing.cloud.secrets takes globs of 1 to {SECRET_LIMIT} printable characters without surrounding blanks")
-    return {"start": chosen(raw["start"], STARTS, "routing.cloud.start"), "secrets": list(secrets)}
+    return list(secrets)
 
 
 def general_setting(raw: object) -> dict:

@@ -2,7 +2,8 @@
 """
 Args:
     resolve CLASS --harness HARNESS [--agent NAME] [--package ID] [--files
-        PATH ...] [--busy PATH ...] [--red] [--planner] [--log DESCRIPTION]:
+        PATH ...] [--busy PATH ...] [--red] [--planner] [--log DESCRIPTION]
+        [--round ROUND] [--branch cloud/TOPIC]:
         prints the spawn parameters of CLASS for HARNESS, one per line: the
         harness when a pin moves the spawn to another one, the model flag
         (none when the tier maps to inherit), the effort flag (none for
@@ -10,19 +11,22 @@ Args:
         level (package, agent, general) and one reason line. --files names
         the package's files, --busy those of the packages running beside
         it; --planner resolves the deep planner of a planned class; --log
-        appends the spawn to the spawn log under DESCRIPTION. A where: line
-        follows the mode: cloud unless the harness has no passing cloud
-        smoke test, its agent place is not cloud or auto, no file is named, a file matches
-        a secret rule of the hub's Rules › Routing, or leaks.py scan finds a
-        secret in one. A cloud task then gets start: agent and the cloud:
-        command the agent runs itself, or in operator-row mode start:
-        operator-row with the one row raised per --round ROUND (default the
-        task). Each decision appends one line to routing.jsonl beside the
-        hub's files: time, task, harness, class, where, the rule or the scan
-        finding's name and file, never a value, and the session.
-    session TASK --agent NAME --url URL [--closed]: records the cloud
-        session of TASK run by NAME in routing.jsonl, which the hub shows as
-        the cloud plate and link on NAME's avatar; --closed ends it.
+        appends the spawn to the spawn log under DESCRIPTION, or prints it
+        as log.py's pending: line while that log is read-only, and leaves a
+        local spawn on claude-code to log.py's Agent hook. A where: line
+        follows the mode: cloud only when every check of place() holds,
+        else local naming the first that fails. A cloud task then gets
+        start: operator-row with the one row per --round ROUND (default the
+        task) that runs the adapter's operator-cli argv, or start: hub,
+        which the hub starts (348 stage 2). Each decision appends one line
+        to routing.jsonl beside the hub's files: time, task, harness, class,
+        where, the rule or the scan finding's name and file, never a value,
+        and the session.
+    session TASK --harness HARNESS --agent NAME --url URL [--closed]:
+        records the cloud session of TASK run by NAME in routing.jsonl,
+        which the hub shows as the cloud plate and link on NAME's avatar;
+        URL must match the session pattern of HARNESS's adapter; --closed
+        ends it.
     classes: prints class, tier, effort, flags and task per line.
     downgrades [--card --dir REPO]: prints one line per class whose next
         cheaper tier holds 20 tasks at 90 % ok; --card raises one decision
@@ -36,13 +40,13 @@ Exit codes:
     2 unknown class, harness or pin harness, a planner for a class not
         planned, a downgrade the evidence does not hold, a hub models.json
         without a tier table, a hub file that does not parse, an operator
-        row that could not be raised, or a session URL outside
-        claude.ai/code; without a hub the shipped matrix applies.
+        row that could not be raised, or a session URL its harness adapter
+        has no session pattern for or whose pattern it does not match;
+        without a hub the shipped matrix applies.
 """
 
 from __future__ import annotations
 
-import argparse
 import datetime
 import importlib.util
 import json
@@ -61,7 +65,6 @@ MATRIX = SCRIPTS.parent / "matrix.json"
 MATRIX_IN_REPO = Path("skills") / "kvb-org-route" / "matrix.json"
 PERFORM = SCRIPTS.parents[1] / "kvb-org-perform" / "scripts"
 OPERATOR = SCRIPTS.parents[1] / "kvb-org-operator" / "scripts" / "operator.py"
-LEAKS = SCRIPTS.parents[1] / "kvb-check-leaks" / "scripts"
 ROUTING = "routing.json"
 RAISED = "routing-downgrades.json"
 ROUNDS = "routing-rounds.json"
@@ -69,10 +72,6 @@ DECISIONS = "routing.jsonl"
 REFUSED = 2
 PLANNER = ("deep", "high")
 SESSIONS = ("CLAUDE_CODE_SESSION_ID", "CODEX_SESSION_ID")
-CLOUD, LOCAL, AUTO = "cloud", "local", "auto"
-AGENT_START, ROW_START = "agent", "operator-row"
-PASSED = "passed"
-SESSION_URL = re.compile(r"https://claude\.ai/code/[A-Za-z0-9_/-]{1,200}")
 UNSAFE = re.compile(r"[^A-Za-z0-9._-]+")
 
 
@@ -89,6 +88,10 @@ def perform(name: str) -> ModuleType:
 
 EVIDENCE = load(SCRIPTS, "evidence")
 EFFECTIVE = load(SCRIPTS, "effective")
+CLI = load(SCRIPTS, "cli")
+PLACE = load(SCRIPTS, "place")
+CLOUD, LOCAL, ROW_START, HUB_START, STARTS = PLACE.CLOUD, PLACE.LOCAL, PLACE.ROW_START, PLACE.HUB_START, PLACE.STARTS
+cloud_setting, place, placed_why, secret_rule, rule_pattern = PLACE.cloud_setting, PLACE.place, PLACE.placed_why, PLACE.secret_rule, PLACE.rule_pattern
 INHERIT = EFFECTIVE.INHERIT
 MIN_RUNS = EVIDENCE.MIN_RUNS
 cells, scores, choose = EVIDENCE.cells, EVIDENCE.scores, EVIDENCE.choose
@@ -104,6 +107,8 @@ class Ask:
         red: the checked class came back red on its start tier.
         planner: resolve the planner of a planned class.
         round: the swarm round an operator-row start raises its one row for.
+        branch: the cloud/<topic> branch a cloud session pushes its result
+            to, one per lane (348 decision 3).
     """
 
     agent: str | None = None
@@ -113,6 +118,7 @@ class Ask:
     red: bool = False
     planner: bool = False
     round: str | None = None
+    branch: str | None = None
 
 
 def load_matrix(path: Path) -> dict:
@@ -214,7 +220,7 @@ def resolve(matrix: dict, name: str, harness: str, ask: Ask) -> tuple[list[str],
 
     Returns:
         The lines resolve prints and the spawn {harness, tier, model, effort,
-        mode, place, cloud} they describe: place is placed()'s, cloud the
+        mode, place, cloud} they describe: place is place()'s, cloud the
         effective cloud_setting().
 
     Raises:
@@ -255,87 +261,10 @@ def resolve(matrix: dict, name: str, harness: str, ask: Ask) -> tuple[list[str],
     mode, mode_why = EVIDENCE.choose_mode(found["mode"][0], found["mode"][1] == "package", ask.files, ask.busy, cells(perform("log").packages(), "mode"), found["point"][0])
     mode_line = f"mode: {mode}" + (f", lanes {found['lanes'][0]}" if mode == "parallel" else "")
     cloud = cloud_setting(matrix, routing)
-    place = placed(matrix, (name, found["agent"][0]), harness, ask.files, cloud["secrets"])
-    spawn = {"harness": harness, "tier": tier, "model": model, "effort": effort, "mode": mode, "place": place, "cloud": cloud}
-    return [*lines, *flags(adapter, model, effort), mode_line, f"where: {place['where']}", EFFECTIVE.described(found),
-            f"reason: {name} on {harness}: {why}; mode {mode_why}; where {place['where']}: {placed_why(place)}"], spawn
-
-
-def cloud_setting(matrix: dict, routing: dict | None) -> dict:
-    """Returns:
-        {start, secrets}: the hub's cloud setting of Rules › Routing where it
-        sets one, else the matrix's.
-    """
-    return {**matrix["cloud"], **((routing or {}).get("cloud") or {})}
-
-
-def rule_pattern(rule: str) -> re.Pattern[str]:
-    """Args:
-        rule: a secret rule, a glob in which ** spans folders and * and ?
-            stay inside one; a rule starting with ~/ or / is anchored at the
-            home or root folder, any other matches at any depth.
-
-    Returns:
-        The pattern a path's full text must match.
-    """
-    anchored = rule.startswith(("~/", "/"))
-    text = os.path.expanduser(rule) if anchored else rule
-    parts, at = [], 0
-    while at < len(text):
-        step = next((item for item in (("**/", "(?:.*/)?"), ("**", ".*"), ("*", "[^/]*"), ("?", "[^/]")) if text.startswith(item[0], at)), None)
-        parts.append(step[1] if step else re.escape(text[at]))
-        at += len(step[0]) if step else 1
-    body = "".join(parts)
-    return re.compile(body if anchored else f"(?:.*/)?{body}")
-
-
-def secret_rule(path: str, rules: list[str]) -> str | None:
-    """Returns:
-        The first rule of rules that path matches, as given or resolved, None
-        when none does.
-    """
-    given = path.removeprefix("./")
-    seen = (given, str(Path(path).expanduser().resolve()))
-    return next((rule for rule in rules if any(rule_pattern(rule).fullmatch(text) for text in seen)), None)
-
-
-def placed(matrix: dict, task: tuple[str, str], harness: str, files: list[str], rules: list[str]) -> dict:
-    """Args:
-        matrix: the routing matrix.
-        task: the task class and its effective agent place; auto checks as
-            cloud does.
-        harness: the harness the spawn runs on.
-        files: the files the task needs.
-        rules: the secret rules.
-
-    Returns:
-        {where, rule[, file]} or {where, scan, file}: local for a harness without a
-        passing cloud smoke test (rule smoke:HARNESS), a class whose agent place is
-        neither cloud nor auto (class:NAME), no file named (no-files), a file matching a secret rule
-        (that rule and file), a secret leaks.py scan finds (its name and file,
-        never the value) or a missing scanner (no-scan); else cloud (default).
-    """
-    name, agent = task
-    if (matrix["adapters"][harness].get("cloud") or {}).get("smoke") != PASSED:
-        return {"where": LOCAL, "rule": f"smoke:{harness}"}
-    if agent not in (CLOUD, AUTO):
-        return {"where": LOCAL, "rule": f"class:{name}"}
-    if not files:
-        return {"where": LOCAL, "rule": "no-files"}
-    matched = next(((rule, path) for path in files if (rule := secret_rule(path, rules))), None)
-    if matched:
-        return {"where": LOCAL, "rule": matched[0], "file": matched[1]}
-    try:
-        found = load(LEAKS, "leaks").findings([Path(path).expanduser() for path in files])
-    except (OSError, ImportError, AttributeError):
-        return {"where": LOCAL, "rule": "no-scan"}
-    if found:
-        return {"where": LOCAL, "scan": found[0]["name"], "file": found[0]["file"]}
-    return {"where": CLOUD, "rule": "default"}
-
-
-def placed_why(place: dict) -> str:
-    return f"scan {place['scan']} in {place['file']}" if "scan" in place else f"rule {place['rule']}"
+    spot = place(matrix, (name, found["agent"][0]), harness, ask, cloud)
+    spawn = {"harness": harness, "tier": tier, "model": model, "effort": effort, "mode": mode, "place": spot, "cloud": cloud}
+    return [*lines, *flags(adapter, model, effort), mode_line, f"where: {spot['where']}", EFFECTIVE.described(found),
+            f"reason: {name} on {harness}: {why}; mode {mode_why}; where {spot['where']}: {placed_why(spot)}"], spawn
 
 
 def session_id() -> str:
@@ -388,18 +317,20 @@ def started(matrix: dict, spawn: dict, task: str, ask: Ask) -> tuple[list[str], 
         ask: the spawn's ask, whose round names the swarm round.
 
     Returns:
-        The start lines and what the decision line records of them: in agent
-        mode start: agent and the cloud: command the agent runs itself; in
-        operator-row mode start: operator-row with the row's slug, the row
-        raised once per round.
+        The start lines and what the decision line records of them: in hub
+        mode start: hub, which the hub starts through the adapter's routine
+        (348 stage 2); in operator-row mode start: operator-row with the
+        slug of the row that runs the adapter's operator-cli argv, raised
+        once per round.
 
     Raises:
         LookupError: the operator row could not be raised.
     """
+    if spawn["cloud"]["start"] == HUB_START:
+        return [f"start: {HUB_START}"], {"start": HUB_START}
     log = hub_file(f"cloud-{UNSAFE.sub('-', task)[:80]}.log")
-    command = matrix["adapters"][spawn["harness"]]["cloud"]["start"].format(log=shlex.quote(str(log)))
-    if spawn["cloud"]["start"] != ROW_START:
-        return [f"start: {AGENT_START}", f"cloud: {command}"], {"start": AGENT_START}
+    argv = matrix["adapters"][spawn["harness"]]["cloud"]["starts"][STARTS[ROW_START]]
+    command = shlex.join(item.format(log=log) for item in argv)
     rounds = ask.round or task
     slug = f"cloud-round-{UNSAFE.sub('-', rounds)[:80]}"
     raised = raised_keys(ROUNDS)
@@ -423,27 +354,40 @@ def decided(name: str, task: str, spawn: dict, start: dict) -> None:
     appended({"kind": "decision", "time": now_iso(), "task": task, "harness": spawn["harness"], "class": name, **spawn["place"], **start, "session": session_id()})
 
 
-def session(task: str, agent: str, url: str, closed: bool) -> None:
-    """Raises:
-        LookupError: url is not a claude.ai/code session.
+def session(matrix: dict, args: object) -> None:
+    """Args:
+        matrix: the routing matrix.
+        args: the session command's harness, task, agent, url and closed.
+
+    Raises:
+        LookupError: harness has no adapter, its adapter no cloud entry, or
+            url does not match that entry's session pattern.
     """
-    if not SESSION_URL.fullmatch(url):
-        raise LookupError("the session URL must be a https://claude.ai/code/ session")
-    appended({"kind": "session", "time": now_iso(), "task": task, "agent": agent, "url": url, "open": not closed, "session": session_id()})
+    harness, url = args.harness, args.url
+    if harness not in matrix["adapters"]:
+        raise LookupError(f"unknown harness {harness!r}; known: {', '.join(matrix['adapters'])}")
+    cloud = matrix["adapters"][harness].get("cloud")
+    if not cloud:
+        raise LookupError(f"the {harness} adapter has no cloud entry, so it has no session to record")
+    if not re.fullmatch(cloud["session"], url):
+        raise LookupError(f"the session URL must match the {harness} adapter's session pattern {cloud['session']}")
+    appended({"kind": "session", "time": now_iso(), "task": args.task, "agent": args.agent, "url": url, "open": not args.closed, "session": session_id()})
 
 
 def logged(name: str, description: str, spawn: dict) -> None:
     """Args:
         name: the task class.
         description: the spawn's description, which later run lines name.
-        spawn: resolve()'s spawn.
+        spawn: resolve()'s spawn; a local one on claude-code is left to
+            log.py's Agent hook, which logs it, so it counts once. While the
+            sandbox keeps the log read-only, log.py record() prints the line
+            as pending:, which its persist hook appends.
     """
+    log = perform("log")
+    if (spawn["harness"], spawn["place"]["where"]) == (log.HARNESS, LOCAL):
+        return
     shown = {key: spawn[key] for key in ("harness", "tier", "model", "effort", "mode")}
-    line = {"kind": "spawn", "time": now_iso(), "session": session_id(), "description": description, "subagent_type": "", "task_class": name, **shown, "where": spawn["place"]["where"]}
-    try:
-        perform("log").append(line)
-    except OSError as error:
-        print(f"route: the spawn was not logged: {error}", file=sys.stderr)
+    log.record({"kind": "spawn", "time": now_iso(), "session": session_id(), "description": description, "subagent_type": "", "task_class": name, **shown, "where": spawn["place"]["where"]})
 
 
 def downgraded_text(text: str, name: str, old: str, new: str) -> str:
@@ -516,39 +460,10 @@ def downgrades(matrix: dict, repo: Path | None) -> list[str]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="route.py", description="route.py resolve CLASS --harness HARNESS [--agent NAME] [--package ID] [--files ...] [--busy ...] [--red] [--planner] [--log D] [--round R]")
-    common = argparse.ArgumentParser(add_help=False)
-    common.add_argument("--matrix", type=Path, default=MATRIX)
-    commands = parser.add_subparsers(dest="command", required=True)
-    resolving = commands.add_parser("resolve", parents=[common])
-    resolving.add_argument("task_class")
-    resolving.add_argument("--harness", required=True)
-    resolving.add_argument("--agent")
-    resolving.add_argument("--package")
-    resolving.add_argument("--files", nargs="*", default=[])
-    resolving.add_argument("--busy", nargs="*", default=[])
-    resolving.add_argument("--red", action="store_true")
-    resolving.add_argument("--planner", action="store_true")
-    resolving.add_argument("--log")
-    resolving.add_argument("--round")
-    recording = commands.add_parser("session")
-    recording.add_argument("task")
-    recording.add_argument("--agent", required=True)
-    recording.add_argument("--url", required=True)
-    recording.add_argument("--closed", action="store_true")
-    commands.add_parser("classes", parents=[common])
-    proposing = commands.add_parser("downgrades", parents=[common])
-    proposing.add_argument("--card", action="store_true")
-    proposing.add_argument("--dir", type=Path)
-    moving = commands.add_parser("downgrade", parents=[common])
-    moving.add_argument("task_class")
-    moving.add_argument("tier")
-    args = parser.parse_args(argv)
-    if args.command == "downgrades" and args.card and args.dir is None:
-        parser.error("--card needs --dir, the skills repository whose matrix a picked card changes")
+    args = CLI.parsed(argv, MATRIX)
     try:
         if args.command == "session":
-            session(args.task, args.agent, args.url, args.closed)
+            session(load_matrix(args.matrix), args)
             return 0
         if args.command == "downgrade":
             print(downgrade(args.matrix, args.task_class, args.tier))
@@ -562,7 +477,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "downgrades":
             print("\n".join(downgrades(matrix, args.dir if args.card else None)))
             return 0
-        ask = Ask(args.agent, args.package, args.files, args.busy, args.red, args.planner, args.round)
+        ask = Ask(args.agent, args.package, args.files, args.busy, args.red, args.planner, args.round, args.branch)
         lines, spawn = resolve(matrix, args.task_class, args.harness, ask)
         task = args.package or args.log or args.task_class
         start_lines, start = started(matrix, spawn, task, ask) if spawn["place"]["where"] == CLOUD else ([], {})
