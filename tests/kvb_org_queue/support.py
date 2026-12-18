@@ -155,7 +155,7 @@ class Commands:
         self.config = self.base / "config.json"
         self.proc = self.base / "proc"
         self.proc.mkdir()
-        (self.proc / "meminfo").write_text("MemTotal: 16000000 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n", encoding="utf-8")
+        (self.proc / "meminfo").write_text("MemTotal: 16000000 kB\nMemAvailable: 12000000 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n", encoding="utf-8")
         quiet = {"KVB_PROC_ROOT": str(self.proc), "KVB_CGROUP_ROOT": str(self.base / "cgroup")}
         self.enterContext(mock.patch.dict(os.environ, {"AGENTS_COUNCIL_ROOT": str(self.root), "AGENTS_COUNCIL_CONFIG": str(self.config), **quiet}))
         self.cfg = {

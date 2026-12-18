@@ -18,7 +18,7 @@ GB = 1e9
 
 def meminfo(used_percent: float) -> str:
     total = 1_000_000
-    return f"MemTotal: 16000000 kB\nSwapTotal: {total} kB\nSwapFree: {int(total * (100 - used_percent) / 100)} kB\n"
+    return f"MemTotal: 16000000 kB\nMemAvailable: 12000000 kB\nSwapTotal: {total} kB\nSwapFree: {int(total * (100 - used_percent) / 100)} kB\n"
 
 
 class ProcCase(unittest.TestCase):

@@ -55,6 +55,8 @@ Environment:
         ../config.default.json, cleanup and preflight exit 2.
     PATH: filtered to the directories hookpath.py trusts before any command
         runs, the config's commands included.
+    KVB_PROC_ROOT: the proc root of meminfo, pressure/memory and vmstat;
+        /proc unless set, as spawnguard.py reads it.
 
 Config keys, all required: disk, thresholds_gb {warn, stop, critical},
 projection_minutes, interval_seconds, cache_interval_seconds, heavy_commands,
@@ -181,9 +183,10 @@ MEMORY_SETTLE = 2
 CLEANUP_LOCK = "cleanup.lock"
 LOCK_TTL = 1800
 GB = 1e9
-MEMINFO = Path("/proc/meminfo")
-PRESSURE = Path("/proc/pressure/memory")
-VMSTAT = Path("/proc/vmstat")
+PROC = Path(os.environ.get("KVB_PROC_ROOT") or "/proc")
+MEMINFO = PROC / "meminfo"
+PRESSURE = PROC / "pressure" / "memory"
+VMSTAT = PROC / "vmstat"
 SWAP_OUT = ROOT / "swap-out.json"
 SWAP_SPAN = (5, 900)
 CPU_READINGS = ROOT / "cpu-readings.json"

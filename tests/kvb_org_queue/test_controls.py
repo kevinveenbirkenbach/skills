@@ -5,7 +5,6 @@ import os
 import signal
 import time
 import unittest
-from pathlib import Path
 
 from kvb_org_queue.support import (
     QUEUE,
@@ -106,7 +105,7 @@ class TestControls(Commands, unittest.TestCase):
         me, mine = os.getpid(), queue.identity(os.getpid())
         now = time.time()
         self.write_store([{**stored(1, "waiting", (me, mine), (None, None)), "code": queue.CODE, "need_gb": 2.5}])
-        total = queue.watch.meminfo_kb(Path("/proc/meminfo").read_text(encoding="utf-8"))["MemTotal"] * 1024
+        total = queue.watch.meminfo_kb((self.proc / "meminfo").read_text(encoding="utf-8"))["MemTotal"] * 1024
         rows = json.loads(self.run_queue("list", "--json").stdout)
         self.assertEqual(rows[0]["needs"], {"cpu_percent": 100, "ram_bytes": round(75 / 100 * total), "disk_bytes": 2_500_000_000})
         self.assertIsNone(rows[0]["free"]["cpu_percent"])
