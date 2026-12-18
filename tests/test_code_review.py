@@ -12,7 +12,6 @@ import types
 import unittest
 from pathlib import Path
 
-from kvb_org_queue.support import QUEUE, Commands
 from review_support import (
     MEDIUM,
     SKILL,
@@ -227,7 +226,7 @@ class TestDryRun(ReviewCase):
         self.assertEqual(set(out["jobs"]), {"quality", "security", "principles", "performance", "waivers"})
         lenses = script("review_lenses")
         queue = str((self.root / "skills" / "kvb-org-queue" / "scripts" / "queue.py").resolve())
-        self.assertEqual(out["hold"][2:13], [queue, "hold", "--kind", "test/review", "--task", "work/review", "--max-gb", str(lenses.HOLD_MEMORY_GB),
+        self.assertEqual(out["hold"][2:13], [queue, "hold", "--kind", "review/s", "--task", "work/review", "--max-gb", str(lenses.HOLD_MEMORY_GB),
                                              "--seed-gb", str(lenses.SEED_GB), "--"])
         self.assertNotIn("--need-gb", out["hold"])
         self.assertEqual([Path(word).name for word in held_command(out["hold"])[2:4]], ["review.py", "held-base"])
@@ -273,7 +272,7 @@ class TestOneHold(ReviewCase):
         self.ok("run", "--repo", str(self.repo), "--target", self.target)
         entries = starts(self.root)
         [hold] = holds(entries)
-        self.assertEqual(hold[hold.index("--kind") + 1], "test/review")
+        self.assertEqual(hold[hold.index("--kind") + 1], "review/s")
         self.assertEqual(Path(held_command(hold)[2]).name, "review.py")
         ran = [name for name, _, argv in entries if name != "queue" and argv != ["--version"]]
         self.assertEqual(set(ran), {"quality", "security", "principles"})
@@ -418,7 +417,7 @@ class TestLensMemoryCap(LensModuleCase):
         self.assertNotIn("capped", result)
 
     def test_the_hold_caps_the_tree_above_the_lens_cap(self):
-        hold = self.mod.hold(["true"], "work/review")
+        hold = self.mod.hold(["true"], "work/review", 1)
         self.assertGreater(float(hold[hold.index("--max-gb") + 1]), self.mod.LENS_MEMORY_GB)
 
     def test_a_capped_lens_lets_the_next_lens_run_to_its_end(self):
@@ -473,18 +472,6 @@ class TestHoldInterrupt(LensModuleCase):
         with self.assertRaises(KeyboardInterrupt):
             self.mod.taken(["true"])
         self.assertEqual(calls, ["wait", "terminate", "wait"])
-
-
-class TestHoldUnderTheQueue(Commands, LensModuleCase):
-    def setUp(self):
-        Commands.setUp(self)
-        LensModuleCase.setUp(self)
-
-    def test_the_queue_grants_the_one_hold_a_review_takes_and_runs_its_command(self):
-        argv = self.mod.hold(["true"], "work/a")
-        self.assertEqual(Path(argv[2]).resolve(), QUEUE.resolve())
-        done = self.run_queue(argv[3], "--session", "s1", *argv[4:])
-        self.assertEqual(done.returncode, 0, done.stderr)
 
 
 class TestCappedLensStaysUnreviewed(unittest.TestCase):

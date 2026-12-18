@@ -75,15 +75,15 @@ class TestBudget(unittest.TestCase):
 
     def test_a_pinned_gate_counts_its_cores_as_measured_so_idle_widened_cores_leave_the_band_free(self):
         busy = {core: 20.0 for core in range(17)} | {17: 100.0, 18: 100.0, 19: 100.0}
-        self.assertEqual(self.cores.committed([active("gate", list(range(17)))], busy), 32.0)
+        self.assertEqual(self.cores.committed([active("gate", list(range(17)))], busy, {"gate": None}), 32.0)
 
     def test_a_busy_gate_still_counts_its_cores_busy(self):
-        self.assertEqual(self.cores.committed([active("gate", list(range(17)))], dict.fromkeys(range(20), 100.0)), 100.0)
+        self.assertEqual(self.cores.committed([active("gate", list(range(17)))], dict.fromkeys(range(20), 100.0), {"gate": None}), 100.0)
 
     def test_negative_control_without_a_pinned_job_nothing_is_committed(self):
         busy = dict.fromkeys(range(20), 100.0)
         self.assertEqual(
-            [self.cores.committed([{"id": "w", "status": "waiting", "cores": [0]}], busy), self.cores.committed([active("g", [0])], {})],
+            [self.cores.committed([{"id": "w", "status": "waiting", "cores": [0]}], busy, {"w": None}), self.cores.committed([active("g", [0])], {}, {"g": None})],
             [0.0, 0.0],
         )
 
@@ -261,6 +261,7 @@ class TestGrantedJob(unittest.TestCase):
         self.env = {
             "PATH": os.environ["PATH"], "HOME": str(home), "GIT_CEILING_DIRECTORIES": str(self.base.parent),
             "AGENTS_COUNCIL_ROOT": str(root), "AGENTS_COUNCIL_CONFIG": str(self.config), "CLAUDE_PROJECT_DIR": str(self.base / "project"),
+            "KVB_QUEUE_SYS": str(self.base / "no-sys"),
         }
 
     def seen(self, sizing: dict) -> list:

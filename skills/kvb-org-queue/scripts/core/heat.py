@@ -2,7 +2,19 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from kvbq_common import HEAT, HELD_NICE, NO_SENSOR, TEMP_CAPS, thermal
+from kvbq_common import (
+    FULL,
+    HEAT,
+    HELD_NICE,
+    NO_SENSOR,
+    NONE,
+    SMALL,
+    STEP_HYSTERESIS,
+    STEP_LIGHT_SPAN,
+    TEMP_CAPS,
+    THERMAL,
+    thermal,
+)
 
 
 def heat(cfg: dict) -> dict[str, int]:
@@ -51,14 +63,66 @@ def thermal_state(cfg: dict, sys_root: Path) -> dict:
     return {"temp_c": reading, "temp_cap_c": heat(cfg)["temp_cap_c"], "note": NO_SENSOR if reading is None else None}
 
 
-def thermal_reason(hot: tuple[float, int] | None) -> str | None:
+def thermal_step(temp: float, cap: int, prior: str) -> str:
     """Args:
-        hot: package_heat() of the pass, None for no thermal gate.
+        temp: the package temperature in °C.
+        cap: load_limits.temp_cap_c, the hard bound.
+        prior: the step of the previous pass (FULL, SMALL or NONE).
 
     Returns:
-        `package <t> °C reaches the cap <cap> °C` while the package is at or
-        above the cap, else None.
+        NONE from cap °C, SMALL from STEP_LIGHT_SPAN °C under it, else
+        FULL; a step already reached lasts until the temperature is
+        STEP_HYSTERESIS °C under its bound, so NONE leaves above cap less
+        the hysteresis and SMALL above cap less the span and the
+        hysteresis (requirement 337, decision 5).
     """
-    if hot is None or hot[0] < hot[1]:
+    light = cap - STEP_LIGHT_SPAN
+    if temp >= cap or prior == NONE and temp > cap - STEP_HYSTERESIS:
+        return NONE
+    if temp >= light or prior in (SMALL, NONE) and temp > light - STEP_HYSTERESIS:
+        return SMALL
+    return FULL
+
+
+def heat_step(view: dict, hot: tuple[float, int] | None) -> str | None:
+    """Args:
+        view: the store data of the pass; THERMAL keeps the step between
+            polls, and goes with the sensor.
+        hot: package_heat() of the pass.
+
+    Returns:
+        thermal_step() of hot over the stored step, stored; None for no
+        thermal gate.
+    """
+    if hot is None:
+        view.pop(THERMAL, None)
         return None
-    return f"package {hot[0]:.0f} °C reaches the cap {hot[1]} °C"
+    if THERMAL not in view:
+        view[THERMAL] = FULL
+    view[THERMAL] = thermal_step(hot[0], hot[1], view[THERMAL])
+    return view[THERMAL]
+
+
+def thermal_reason(hot: tuple[float, int] | None, step: str | None, light: bool) -> str | None:
+    """Args:
+        hot: package_heat() of the pass, None for no thermal gate.
+        step: heat_step() of the pass; None counts the step the
+            temperature alone gives.
+        light: whether the entry's kind is light.
+
+    Returns:
+        While the step is NONE a reason that nothing starts (`package <t>
+        °C reaches the cap <cap> °C`, or the cooling it waits for), while
+        it is SMALL one that only light kinds start; else None.
+    """
+    if hot is None:
+        return None
+    temp, cap = hot
+    found = thermal_step(temp, cap, FULL) if step is None else step
+    if found == NONE:
+        if temp >= cap:
+            return f"package {temp:.0f} °C reaches the cap {cap} °C"
+        return f"package {temp:.0f} °C stays held until it cools to {cap - STEP_HYSTERESIS} °C (cap {cap} °C)"
+    if found == SMALL and not light:
+        return f"package {temp:.0f} °C is past the light step {cap - STEP_LIGHT_SPAN} °C: only light kinds start"
+    return None

@@ -41,7 +41,9 @@ STANDARD_DIRS = ("docs/contributing/",)
 ROLE = re.compile(r"^roles/([^/]+)/")
 HEADING = re.compile(r"^#{1,6}\s+\S")
 HARNESS = "harness:"
-QUEUE_KIND = "test/review"
+QUEUE_KIND = "review"
+SIZE_BUCKETS = ((20, "s"), (150, "m"))
+LARGEST_BUCKET = "l"
 SEED_GB = 20
 REVIEW_HOLD = "KVB_REVIEW_HOLD"
 HELD = "held-"
@@ -202,16 +204,29 @@ def held_mode(repo: Path, scope: review_scope.Scope) -> str:
     return HELD + quality_mode(repo, scope)[0].lstrip("-")
 
 
-def hold(argv: list[str], task: str) -> list[str]:
+def size_bucket(files: int) -> str:
     """Returns:
+        The subkind a run of that many changed files names (requirement 337,
+        decision 4): `S` up to 20 files, `M` up to 150, `L` above.
+    """
+    return next((name for limit, name in SIZE_BUCKETS if files <= limit), LARGEST_BUCKET)
+
+
+def hold(argv: list[str], task: str, files: int) -> list[str]:
+    """Args:
+        argv: the held argv.
+        task: the register task.
+        files: the run's changed files (review_scope.counted()).
+
+    Returns:
         The one queue.py hold of a review run's held argv, its kind
-        QUEUE_KIND, without --need-gb, so the queue books the disk and RAM
+        QUEUE_KIND and its subkind the size_bucket() of files, without --need-gb, so the queue books the disk and RAM
         it learned for that command, SEED_GB of RAM until it learned it,
         and with --max-gb HOLD_MEMORY_GB on the whole tree, above
         LENS_MEMORY_GB, so watched() stops a lens past its cap first and the
         run goes on with the next lens.
     """
-    return [sys.executable, "-I", str(QUEUE), "hold", "--kind", QUEUE_KIND, "--task", task, "--max-gb", str(HOLD_MEMORY_GB), "--seed-gb", str(SEED_GB), "--", *argv]
+    return [sys.executable, "-I", str(QUEUE), "hold", "--kind", f"{QUEUE_KIND}/{size_bucket(files)}", "--task", task, "--max-gb", str(HOLD_MEMORY_GB), "--seed-gb", str(SEED_GB), "--", *argv]
 
 
 def taken(command: list[str]) -> int:

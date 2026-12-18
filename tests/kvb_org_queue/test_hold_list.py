@@ -332,7 +332,7 @@ class TestHoldList(Commands, unittest.TestCase):
         good = dict(self.cfg)
         new = {**self.cfg, "slot_limits": {"test": 2, "deploy": 2}}
         partial = {key: value for key, value in self.cfg.items() if key != "budget_percent"}
-        for loaded, expected in ((new, new), (None, good), (partial, good), ([], good)):
+        for loaded, expected in ((new, queue.defaulted(new)), (None, good), (partial, good), ([], good)):
             with self.subTest(loaded=loaded), mock.patch.object(queue.watch, "load_config", return_value=loaded):
                 self.assertEqual(queue.fresh(good), expected)
         for error in (ValueError("half-saved"), OSError("gone")):
@@ -344,7 +344,7 @@ class TestHoldList(Commands, unittest.TestCase):
         good = {**self.cfg, "ram_cap_percent": {"test": 30}}
         capped = {**self.cfg, "ram_cap_percent": {"test": 30, "quality-high": 100}}
         with mock.patch.object(queue.watch, "load_config", return_value=capped):
-            self.assertEqual(queue.fresh(good), capped)
+            self.assertEqual(queue.fresh(good), queue.defaulted(capped))
         for caps in ({"test": 0}, {"test": 101}, {"test": "30"}, {"test": True}, {"test": float("nan")}, [30]):
             with self.subTest(caps=caps), mock.patch.object(queue.watch, "load_config", return_value={**self.cfg, "ram_cap_percent": caps}):
                 self.assertEqual(queue.fresh(good), good)
@@ -422,6 +422,7 @@ class TestHoldList(Commands, unittest.TestCase):
             "| --- | --- | --- | --- | --- | --- |\n"
             "| build | 0 | - | - | 1 | seed |\n"
             "| deploy | 5 | 10.0 | 20.0 | 5 | learned |\n"
+            "| review | 0 | - | - | 1 | seed |\n"
             "| test | 2 | - | - | 0 | capped by config |\n"
         ))
 

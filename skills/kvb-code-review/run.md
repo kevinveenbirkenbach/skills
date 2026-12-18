@@ -4,7 +4,7 @@
 
 `review.py run --target <spec> --task <register task> [--measure "<command>"]`
 runs in the background (`--measure` only for runnable code). It takes one
-`queue.py hold --kind test/review` itself and runs every due lens inside
+`queue.py hold --kind review/<s|m|l>` (changed files up to 20, 150, more) itself and runs every due lens inside
 it, one at a time, `quality` included; never wrap it in `queue.py hold`
 (refused: nested holds deadlocked for 6 h on 2026-12-05). The hold books the
 RAM the queue learned for `review.py held-staged`, `held-all` or `held-base`

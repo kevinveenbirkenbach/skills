@@ -17,7 +17,10 @@
   largest surplus first, and starts in the same pass. Every tick moves each
   thread of the job's tree that is outside its stored pin onto it; a
   narrower pin a subprocess set stays.
-- **Load.** Held cores count at their measured busy share; a job granted
+- **Load.** Held cores count at the larger of their measured busy share
+  and the job's learned share per core (the `cpu_share` of its signature),
+  or at the measurement alone while the signature has fewer than
+  `MIN_RUNS` rows; a job granted
   less than `ramp_seconds` ago books its learned CPU (an unlearned kind one
   core) on top, for queue grants and `watch.py admit` alike.
 - **Known limit.** `INFINITO_WORKER_CPU`, `OMP_NUM_THREADS`,

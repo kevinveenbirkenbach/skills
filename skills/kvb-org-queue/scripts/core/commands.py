@@ -23,6 +23,7 @@ from kvbq_common import (
     SHARE_FIELDS,
     STALL,
     SYS,
+    THERMAL,
     code_of,
     cores,
     corespan,
@@ -116,7 +117,8 @@ def ranked(cfg: dict, free: float, now: float, steps: dict[str, list[str]], aim:
             signatures, kinds = learned(cfg, now)
             kinds = steered(kinds, kept_overrides(data, now), cfg["load_limits"])
             poll = Poll(free_gb=free, now=now, signatures=signatures, kinds=kinds, loaded={}, load=None, drain=data.get(DRAIN),
-                        target=aim, memory=None, granted=data.get(GRANTED), hot=package_heat(cfg, SYS), pause=found["halt"])
+                        target=aim, memory=None, granted=data.get(GRANTED), hot=package_heat(cfg, SYS), pause=found["halt"],
+                        step=data.get(THERMAL))
             verdicts, _, polled = decide(cfg, entries, poll, trace=steps)
             found.update(ladder=ladder_steps_of(cfg, polled), register=rasci.merged(False))
         except (Exception, SystemExit) as error:  # noqa: BLE001 # nocheck: clean.tool-pragma -- ruff's default set holds BLE001; a failed ranking falls back to arrival order

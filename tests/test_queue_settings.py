@@ -29,8 +29,8 @@ class TestQueueSettings(unittest.TestCase):
             "priority_profiles", "ram_cap_percent", "signatures", "slot_limits", "strategy", "swap", "table", "thermal",
         ])
         self.assertEqual((shown["budget_percent"], shown["ram_cap_percent"], shown["slot_limits"]), (self.cfg["budget_percent"], {"test": 20}, self.cfg["slot_limits"]))
-        self.assertEqual(shown["load_limits"], {**self.cfg["load_limits"], "temp_cap_c": 85, "held_nice": 1})
-        self.assertEqual(sorted(shown["kinds"]), ["deploy", "test"])
+        self.assertEqual(shown["load_limits"], {**self.cfg["load_limits"], "temp_cap_c": 90, "held_nice": 1})
+        self.assertEqual(sorted(shown["kinds"]), ["deploy", "review", "test"])
         self.assertEqual({key: shown["kinds"]["test"][key] for key in ("runs", "ram_cap", "slot_limit", "slot_source")}, {"runs": 15, "ram_cap": 20, "slot_limit": 1, "slot_source": "capped by config"})
         self.assertEqual(sorted((row["kind"], row["signature"], row["runs"]) for row in shown["signatures"]), [("deploy", "make deploy", 15), ("test", "make test", 15)])
         self.assertEqual([row["id"] for row in shown["history"]], [f"r{n}" for n in range(20, 0, -1)])
@@ -39,7 +39,7 @@ class TestQueueSettings(unittest.TestCase):
     def test_learned_json_lists_a_configured_kind_without_rows_with_runs_0(self):
         shown = self.learned()
         self.assertEqual(shown["history"], [])
-        self.assertEqual({kind: (stats["runs"], stats["ram_share"], stats["slot_source"]) for kind, stats in shown["kinds"].items()}, {"deploy": (0, None, "seed"), "test": (0, None, "seed")})
+        self.assertEqual({kind: (stats["runs"], stats["ram_share"], stats["slot_source"]) for kind, stats in shown["kinds"].items()}, {"deploy": (0, None, "seed"), "review": (0, None, "seed"), "test": (0, None, "seed")})
 
     def test_a_good_value_changes_only_its_key_and_keeps_unknown_keys_and_the_mode(self):
         self.cfg["operator_note"] = {"kept": [1, 2]}

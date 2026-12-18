@@ -14,7 +14,8 @@ from kvb_org_queue import support as fixtures
 THERMAL = fixtures.REPO_ROOT / "skills" / "kvb-org-queue" / "scripts" / "thermal.py"
 LIMITS = fixtures.REPO_ROOT / "skills" / "kvb-org-organize" / "scripts" / "limits.py"
 BALANCED = {"cpu": (70, 80, 95, 99), "ram": (75, 82, 94, 97), "swap": (20, 60, 90, 97), "disk": (70, 85, 95, 98), "psi": (1, 10, 30, 60)}
-HOT = "package 86 °C reaches the cap 85 °C"
+HOT = "package 91 °C reaches the cap 90 °C"
+PAST_LIGHT = "package {} °C is past the light step 80 °C: only light kinds start"
 HOT_OFF = "no coretemp sensor: thermal gate off"
 SHARES = {"j1": {"ram": 1, "cpu": 10}, "j2": {"ram": 1, "cpu": 10}}
 
@@ -51,19 +52,47 @@ class TestSensor(unittest.TestCase):
 
 
 class TestThermalGate(fixtures.Passes, unittest.TestCase):
-    def test_a_hot_package_holds_a_job_beside_a_running_one_and_a_cool_one_starts_it(self):
-        running = [fixtures.job(1, status="active"), fixtures.job(2)]
-        self.assertEqual(self.decide(running, footprints=SHARES, hot=(86.0, 85))["j2"], HOT)
-        self.assertIsNone(self.decide(running, footprints=SHARES, hot=(84.0, 85))["j2"])
-        self.assertIsNone(self.decide(running, footprints=SHARES, hot=None)["j2"])
+    def verdict(self, entries: list[dict], hot: tuple[float, int] | None, step: str | None = None, **overrides: object) -> str | None:
+        return self.decide(entries, footprints=SHARES, hot=hot, step=step, **overrides)["j2"]
 
-    def test_a_light_kind_a_job_alone_and_a_start_now_still_start_when_hot(self):
-        light = [fixtures.job(1, status="active"), fixtures.job(2, kind="lint")]
-        self.assertIsNone(self.decide(light, footprints=SHARES, light={"lint"}, hot=(95.0, 85))["j2"])
-        self.assertEqual(self.decide(light, footprints=SHARES, hot=(95.0, 85))["j2"], "package 95 °C reaches the cap 85 °C")
-        self.assertIsNone(self.decide([fixtures.job(2)], footprints=SHARES, hot=(95.0, 85))["j2"])
+    def test_past_the_light_step_only_a_light_kind_starts_and_a_cool_package_starts_every_job(self):
+        running = [fixtures.job(1, status="active"), fixtures.job(2)]
+        self.assertEqual(self.verdict(running, (86.0, 90)), PAST_LIGHT.format(86))
+        self.assertIsNone(self.verdict(running, (79.0, 90)))
+        self.assertIsNone(self.verdict(running, None))
+        lint = [fixtures.job(1, status="active"), fixtures.job(2, kind="lint")]
+        self.assertIsNone(self.verdict(lint, (86.0, 90), light={"lint"}))
+        self.assertEqual(self.verdict(lint, (86.0, 90)), PAST_LIGHT.format(86))
+
+    def test_at_the_cap_nothing_starts_not_even_a_job_alone_or_a_light_kind_but_a_start_now_does(self):
+        lint = [fixtures.job(1, status="active"), fixtures.job(2, kind="lint")]
+        self.assertEqual(self.verdict(lint, (91.0, 90), light={"lint"}), HOT)
+        self.assertEqual(self.verdict([fixtures.job(2)], (91.0, 90)), HOT)
         started = [fixtures.job(1, status="active"), fixtures.job(2, override={"ts": fixtures.NOW - 30})]
-        self.assertIsNone(self.decide(started, footprints=SHARES, hot=(95.0, 85))["j2"])
+        self.assertIsNone(self.verdict(started, (95.0, 90)))
+
+    def test_the_sequence_84_91_86_85_holds_until_the_package_is_5_degrees_under_the_cap(self):
+        view: dict = {}
+        light = {"lint"}
+        small, big = [fixtures.job(1, status="active"), fixtures.job(2, kind="lint")], [fixtures.job(1, status="active"), fixtures.job(2)]
+        seen = []
+        for temp in (84.0, 91.0, 86.0, 85.0):
+            step = self.queue.heat_step(view, (temp, 90))
+            seen.append((temp, self.verdict(small, (temp, 90), step, light=light), self.verdict(big, (temp, 90), step, light=light)))
+        held = "package 86 °C stays held until it cools to 85 °C (cap 90 °C)"
+        self.assertEqual(seen, [(84.0, None, PAST_LIGHT.format(84)), (91.0, HOT, HOT), (86.0, held, held), (85.0, None, PAST_LIGHT.format(85))])
+
+    def test_negative_control_without_the_stored_step_86_degrees_after_91_would_only_hold_non_light_jobs(self):
+        small = [fixtures.job(1, status="active"), fixtures.job(2, kind="lint")]
+        self.assertIsNone(self.verdict(small, (86.0, 90), None, light={"lint"}))
+
+    def test_the_step_is_kept_in_the_store_between_polls_and_leaves_with_the_sensor(self):
+        view: dict = {}
+        self.assertEqual([self.queue.heat_step(view, (t, 90)) for t in (70.0, 84.0, 91.0, 86.0, 85.0, 76.0, 75.0)],
+                         ["full", "small", "none", "none", "small", "small", "full"])
+        self.assertEqual(view[self.queue.THERMAL], "full")
+        self.assertIsNone(self.queue.heat_step(view, None))
+        self.assertNotIn(self.queue.THERMAL, view)
 
     def test_a_missing_sensor_turns_the_gate_off_with_one_line_over_three_passes_and_the_thermal_state_names_it(self):
         cfg = {"load_limits": {"temp_cap_c": 80}}
@@ -76,7 +105,7 @@ class TestThermalGate(fixtures.Passes, unittest.TestCase):
                 with contextlib.redirect_stderr(err):
                     seen[name] = ([queue.package_heat(cfg, root) for _ in range(3)], err.getvalue())
             self.assertEqual(seen, {"none": ([None] * 3, f"queue: {HOT_OFF}\n"), "sensed": ([(88.0, 80)] * 3, "")})
-            self.assertEqual(self.queue.package_heat({"load_limits": {}}, Path(tmp)), (88.0, 85))
+            self.assertEqual(self.queue.package_heat({"load_limits": {}}, Path(tmp)), (88.0, 90))
             self.assertEqual(self.queue.thermal_state(cfg, Path(tmp)), {"temp_c": 88.0, "temp_cap_c": 80, "note": None})
 
 
@@ -95,10 +124,10 @@ class TestHoldStderr(unittest.TestCase):
         spoken = self.hold(sys.executable, "-c", "import sys; sys.stderr.write('own\\n')")
         self.assertEqual((spoken.returncode, spoken.stderr), (0, f"queue: {HOT_OFF}\nown\n"))
         learned = self.run_queue("learned", "--json")
-        self.assertEqual(json.loads(learned.stdout)["thermal"], {"temp_c": None, "temp_cap_c": 85, "note": HOT_OFF})
+        self.assertEqual(json.loads(learned.stdout)["thermal"], {"temp_c": None, "temp_cap_c": 90, "note": HOT_OFF})
         hwmon(self.base / "sys", 2, "coretemp", "61000")
         self.env["KVB_QUEUE_SYS"] = str(self.base / "sys")
-        self.assertEqual(json.loads(self.run_queue("learned", "--json").stdout)["thermal"], {"temp_c": 61.0, "temp_cap_c": 85, "note": None})
+        self.assertEqual(json.loads(self.run_queue("learned", "--json").stdout)["thermal"], {"temp_c": 61.0, "temp_cap_c": 90, "note": None})
         sensed = self.hold("true")
         self.assertEqual((sensed.returncode, sensed.stderr), (0, ""))
 
@@ -136,8 +165,8 @@ class TestThermalConfig(unittest.TestCase):
         self.assertIsNotNone(self.limits.problem({**valid, "temp": {"lower": 80, "upper": 85, "stop": 90, "mayday": 95}}))
 
     def test_the_effective_heat_settings_fill_in_the_defaults(self):
-        self.assertEqual(self.queue.heat({"load_limits": {}}), {"temp_cap_c": 85, "held_nice": 1})
-        self.assertEqual(self.queue.heat({"load_limits": {"held_nice": 0}}), {"temp_cap_c": 85, "held_nice": 0})
+        self.assertEqual(self.queue.heat({"load_limits": {}}), {"temp_cap_c": 90, "held_nice": 1})
+        self.assertEqual(self.queue.heat({"load_limits": {"held_nice": 0}}), {"temp_cap_c": 90, "held_nice": 0})
 
 
 if __name__ == "__main__":

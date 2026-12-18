@@ -11,13 +11,11 @@ from kvbq_common import (
     IN_LINE,
     JUMP,
     MOVED,
-    OVERRIDE,
     Outside,
     failsafe,
     history,
     priorities,
 )
-from kvbq_heat import thermal_reason
 from kvbq_order import priority
 from kvbq_reasons import (
     Pass,
@@ -33,6 +31,7 @@ from kvbq_reasons import (
     hotfix_ahead,
     last_slot,
     loaded_exclusive,
+    machine_reason,
     plus,
     settle_reason,
     silent,
@@ -289,7 +288,7 @@ def behind(ledger: Ledger, entry: dict, kept: list[str]) -> tuple[str, str] | No
 def first_reason(ledger: Ledger, turn: Turn) -> tuple[str | None, str | None]:
     """Returns:
         (blocking() of the turn's line, disk, host, slot, exclusive room,
-        band, heat, settle window, floor and live load or its
+        band, settle window, heat (machine_reason()), floor and live load or its
         failsafe.UNGRANTED mark, the trace step: the lead's when one leads,
         else that reason).
     """
@@ -297,7 +296,8 @@ def first_reason(ledger: Ledger, turn: Turn) -> tuple[str | None, str | None]:
     need = entry["need_gb"]
     reason = blocking(
         lead and lead[0], disk_reason(view.stage, need),
-        host_reason(view.memory, view.silenced) or turn.slot or turn.alone or (crowd_reason(ledger, turn) if turn.taken else None),
+        host_reason(view.memory, view.silenced, view.memory_why) or turn.slot or turn.alone
+        or machine_reason(view, entry, turn.share["ram"]) or (crowd_reason(ledger, turn) if turn.taken else None),
         None if ledger.available - need >= view.floor else floor_reason(need, view.floor),
         view.loaded.get(entry["id"]) or entry.get(failsafe.UNGRANTED),
     )
@@ -307,13 +307,11 @@ def first_reason(ledger: Ledger, turn: Turn) -> tuple[str | None, str | None]:
 def crowd_reason(ledger: Ledger, turn: Turn) -> str | None:
     """Returns:
         band_reason() of the load (banded() for the drain head), else
-        thermal_reason() for an entry of no light kind and no OVERRIDE, else
         settle_reason().
     """
     view, entry = ledger.view, turn.entry
     used = banded(ledger.used, entry["id"] == ledger.drain, ledger.counts, view.light)
-    heated = None if entry["kind"] in view.light or OVERRIDE in entry else thermal_reason(view.hot)
-    return band_reason(used, turn.share, view.band) or heated or settle_reason(view.settle, view.now)
+    return band_reason(used, turn.share, view.band) or settle_reason(view.settle, view.now)
 
 
 def kept_out(ledger: Ledger, turn: Turn, reason: str | None, step: str | None) -> tuple[str | None, str | None]:

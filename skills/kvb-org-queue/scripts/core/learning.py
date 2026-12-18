@@ -4,7 +4,7 @@ import json
 import statistics
 from pathlib import Path
 
-from kvbq_common import DURATIONS, HISTORIES, LEARNED, ROWS, history
+from kvbq_common import DURATIONS, HISTORIES, LEARNED, ROWS, history, memcap
 from kvbq_settings import caps
 from kvbq_signatures import key_of
 
@@ -34,6 +34,14 @@ def history_rows() -> list[dict]:
     return ROWS[key]
 
 
+def learnable(rows: list[dict]) -> list[dict]:
+    """Returns:
+        rows without the tree-only runs lacking their tree's RAM share
+        (memcap.untreed()), what learned() teaches history.learn().
+    """
+    return [row for row in rows if not memcap.untreed(row)]
+
+
 def learned(cfg: dict, now: float) -> tuple[dict[str, dict], dict[str, dict]]:
     """Returns:
         history.learn over HISTORIES, computed once per process while both
@@ -43,7 +51,7 @@ def learned(cfg: dict, now: float) -> tuple[dict[str, dict], dict[str, dict]]:
     key = json.dumps([marks(HISTORIES), cfg.get("light_kinds"), cfg.get(history.RAM_CAP), cfg.get("load_limits"), cfg.get(history.WINDOW_KEY)], sort_keys=True)
     if key not in LEARNED:
         LEARNED.clear()
-        LEARNED[key] = history.learn(history_rows(), now, cfg)
+        LEARNED[key] = history.learn(learnable(history_rows()), now, cfg)
     return LEARNED[key]
 
 

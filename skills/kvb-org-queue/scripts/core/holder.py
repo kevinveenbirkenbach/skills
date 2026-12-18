@@ -19,6 +19,8 @@ from kvbq_common import (
     CODE,
     HOTFIX,
     LOG,
+    REVIEW_FLOOR,
+    REVIEW_KIND,
     SEED,
     Stale,
     cores,
@@ -50,8 +52,17 @@ from kvbq_learning import learned
 from kvbq_overrides import layer_of
 from kvbq_poll import wait
 from kvbq_settings import config, fresh
-from kvbq_signatures import aliases, claims_for, niced, repository, workdir
-from kvbq_store import drop_log, enqueue, hand_over, holding, identity, leave, update
+from kvbq_signatures import aliases, claims_for, niced, origin, repository, workdir
+from kvbq_store import (
+    drop_log,
+    enqueue,
+    hand_over,
+    holding,
+    identity,
+    leave,
+    read_store,
+    update,
+)
 
 
 def check_hold(args: argparse.Namespace, cfg: dict, row: str | None, names: tuple[str, ...]) -> None:
@@ -325,10 +336,42 @@ def branch(path: str) -> str | None:
     return name if head.returncode == 0 and name and name != "HEAD" else None
 
 
+def inside_review() -> bool:
+    """Returns:
+        Whether this process runs inside a granted review job: the job id
+        cores.environment() put in KVB_QUEUE_JOB names an active entry of
+        the review kind in the store.
+    """
+    job = os.environ.get(cores.JOB)
+    return job is not None and any(
+        e["id"] == job and e["status"] == "active" and e["kind"] == REVIEW_KIND for e in read_store()["entries"]
+    )
+
+
+def passed_through(command: list[str]) -> int:
+    """Args:
+        command: a lens hold's command, started inside a granted review.
+
+    Returns:
+        Its exit code, 128+N for signal N, without an entry of its own: the
+        review run already holds the slot and the RAM the lens uses, so a
+        second hold would wait behind its parent (requirement 337,
+        decision 3).
+    """
+    try:
+        code = subprocess.call(command)
+    except OSError as error:
+        print(f"queue: cannot start {command[0]}: {error.strerror}", file=sys.stderr)
+        return 2
+    return code if code >= 0 else 128 - code
+
+
 def cmd_hold(args: argparse.Namespace) -> int:
     title = title_of(sys.argv[2:])
     cfg = config()
     args.kind, explicit = split_kind(args.kind)
+    if args.kind == REVIEW_KIND and inside_review():
+        return passed_through(args.command)
     here = workdir()
     row = hubrows.command(args.command)
     names = aliases(here, args.command, os.getcwd()) if row is None else signing.row_aliases(repository(here), row, watch, history)
@@ -337,7 +380,7 @@ def cmd_hold(args: argparse.Namespace) -> int:
     need = hold_need(args, cfg, names)
     council = sibling("council")
     session, _ = council.caller(args.session)
-    holder = Holder(args=args, cfg=cfg, here=here, names=names, gates=gates, out=out, caught=[], running=[], cap=memcap.Cap(args.max_gb))
+    holder = Holder(args=args, cfg=cfg, here=here, names=names, gates=gates, out=out, caught=[], running=[], cap=memcap.Cap(args.max_gb, REVIEW_FLOOR if args.kind == REVIEW_KIND else None))
 
     def forward(signum: int, _frame: object) -> None:
         if holder.running:
@@ -354,7 +397,7 @@ def cmd_hold(args: argparse.Namespace) -> int:
             "child_start": None, "status": "waiting", "enqueued": time.time(), "granted": None,
             "cmd": shlex.join(args.command), "title": title, ALIASES: list(names), CLAIMS: claims_for(here, shlex.join(args.command)),
             cores.CPUS: args.cpus, history.SUBKIND: explicit or history.subkind(args.kind, shlex.join(args.command)),
-            history.REPOSITORY: repository(here), history.BRANCH: branch(here), **({hubrows.ROW: True} if row is not None else {}), **seeded_ram(args.seed_gb),
+            history.REPOSITORY: (origin if args.kind == REVIEW_KIND else repository)(here), history.BRANCH: branch(here), **({hubrows.ROW: True} if row is not None else {}), **seeded_ram(args.seed_gb),
         })
         try:
             return granted_run(holder, entry, wake, lock_fd)

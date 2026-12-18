@@ -15,6 +15,8 @@ from kvbq_common import (
     OVERBOOK,
     OVERBOOK_KEY,
     OVERBOOKS,
+    REVIEW_KIND,
+    REVIEW_NEED_GB,
     SIZING,
     SLOT_LIMITS,
     STRATEGY,
@@ -42,14 +44,25 @@ def config() -> dict:
     return cfg
 
 
+def defaulted(cfg: dict) -> dict:
+    """Returns:
+        cfg with slot_need_gb.review at REVIEW_NEED_GB where the config
+        names none, so the review kind needs no operator edit
+        (requirement 337).
+    """
+    need = cfg.get("slot_need_gb")
+    return cfg if not isinstance(need, dict) else {**cfg, "slot_need_gb": {REVIEW_KIND: REVIEW_NEED_GB, **need}}
+
+
 def ported(cfg: dict) -> dict:
     """Returns:
-        cfg with priority_agents ported into priority_rules
+        cfg defaulted(), with priority_agents ported into priority_rules
         (priorities.migrated()). The config file still holding
         priority_agents is rewritten so once, atomically in its mode
         (write_config()); a link or a file that cannot be read or written
         stays as it is.
     """
+    cfg = defaulted(cfg)
     if priorities.LEGACY not in cfg:
         return cfg
     with contextlib.suppress(*watch.UNUSABLE):

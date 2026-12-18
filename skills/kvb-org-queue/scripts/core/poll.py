@@ -43,10 +43,18 @@ from kvbq_common import (
 )
 from kvbq_decision import Poll, aimed, decide, keep_target, labelled, latched
 from kvbq_escalation import DiskState, act, cleaned, cleanup_outcome, stall_logs
-from kvbq_heat import package_heat
+from kvbq_heat import heat_step, package_heat
 from kvbq_hold import pause
 from kvbq_learning import learned
-from kvbq_load import Live, admitted_ram, footprint, held_back, live_load, swap_held
+from kvbq_load import (
+    Live,
+    admitted_ram,
+    core_shares,
+    footprint,
+    held_back,
+    live_load,
+    swap_held,
+)
 from kvbq_overrides import kept_overrides, steered
 from kvbq_reasons import rejoin
 from kvbq_settings import band, fresh
@@ -218,7 +226,7 @@ def passed(cfg: dict, view: dict, entry_id: str, sample: dict, outcome: Outcome,
     own.pop(failsafe.UNGRANTED, None)
     view[SAMPLE] = {"cpu": cpu, "mem": mem, "at": now}
     kinds = steered(kinds, kept_overrides(view, now), cfg["load_limits"])
-    taken = cores.committed(view["entries"], sample["busy"])
+    taken = cores.committed(view["entries"], sample["busy"], core_shares(view["entries"], signatures, len(sample["busy"])))
     live = Live(cpu=cpu, mem=mem, admitted=admitted_ram(view, now), now=now)
     loaded = swap_held(held_back(cfg, view["entries"], signatures, kinds, replace(live, cpu=max(cpu, taken))), view["entries"],
                        sample["swapped"], signatures, kinds)
@@ -229,9 +237,10 @@ def passed(cfg: dict, view: dict, entry_id: str, sample: dict, outcome: Outcome,
     if pausing.expired(view, now):
         view.pop(pausing.KEY)
     halt = pausing.record(view, now)
+    hot = package_heat(cfg, SYS)
     poll = Poll(free_gb=free, now=now, signatures=signatures, kinds=kinds, loaded=loaded, load=load, drain=view.get(DRAIN),
-                target=aimd.target(state, band(cfg)), memory=sample["pressure"], granted=view.get(GRANTED), hot=package_heat(cfg, SYS),
-                pause=halt)
+                target=aimd.target(state, band(cfg)), memory=sample["pressure"], granted=view.get(GRANTED), hot=hot,
+                pause=halt, step=heat_step(view, hot))
     steps: dict[str, list[str]] = {}
     verdicts, drain, order = decide(cfg, view["entries"], poll, trace=steps)
     view[DRAIN] = latched(view, drain, now)

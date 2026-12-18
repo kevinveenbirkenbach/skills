@@ -51,10 +51,19 @@ As the operator, I want the queue to admit jobs, reviews and agents by what they
 4. **Review slots as a queue kind**: kind `review` with its own slot
    count (2, decision 3) replaces the radio convention; script lenses started
    inside a granted review pass through without a second hold, so the
-   deadlock of 12-05 (`review.py` inside `queue.py hold`) cannot recur.
-5. **Thermal steps**: below 80 C full admission, 80-90 C only kinds whose
-   learned share is under one core, at 90 C none; 5 C hysteresis
-   downward.
+   deadlock of 12-05 (`review.py` inside `queue.py hold`) cannot recur;
+   the pass-through applies to holds of kind `review` only (pick bf322ec6).
+   The queue defaults `slot_need_gb.review` itself, and an unlearned review
+   kind books its `--seed-gb` instead of `budget_percent.ram` (pick
+   42cfb6c9). The size buckets are the subkinds `review/s`, `review/m` and
+   `review/l`, as subkind names are lower case (pick bf322ec6).
+5. **Thermal steps** (operator pick de01c55d, 2026-12-18):
+   `load_limits.temp_cap_c` is the hard bound, default 90 C, and nothing
+   new is admitted at or above it (a Start now override still starts); from
+   10 C under the cap (80 C by default) only light kinds are admitted;
+   below that full admission. The step is kept in the store between polls,
+   with 5 C hysteresis downward: the hard bound lifts above cap-5 C, the
+   light step above cap-15 C.
 6. **Overbook**: `cpu_overbook_percent` stays as a ceiling on the
    learned booking, not on declared cores.
 
@@ -88,26 +97,26 @@ flowchart TD
 
 ### Booking
 
-- [ ] With one active job holding 8 cores whose signature learned a 20 % share per core and measured busy 15 %, `cores.committed()` returns the learned value, not 100 % per held core (unit).
-- [ ] A signature with fewer than `MIN_RUNS` rows books its held cores whole (unit).
-- [ ] Replaying the 12-12 14:2x sample (loadavg 7.6 of 20, the active entries of that time) admits the job the band refused then (unit with the recorded sample).
+- [x] With one active job holding 8 cores whose signature learned a 20 % share per core and measured busy 15 %, `cores.committed()` returns the learned value, not 100 % per held core (unit).
+- [x] A signature with fewer than `MIN_RUNS` rows books its held cores at the measurement alone, as today (operator pick 59ec5ed3; unit).
+- [ ] Replaying the 12-12 14:2x sample (loadavg 7.6 of 20, the active entries of that time) admits the job the band refused then (unit with the recorded sample). Open: the recorded sample is not in the repository.
 
 ### Guards
 
-- [ ] A PSI, `MemAvailable` or swap-out value over its limit holds the next job with that reason in `queue.py status` (unit per guard).
-- [ ] Two entries ready in the same settle window are admitted one after the other, the second only after a fresh sample (unit with a fake clock).
-- [ ] Package temperature 84 C admits a job with a learned share under one core and holds one above; 91 C holds both; falling to 86 C keeps the hold until 85 C (unit).
+- [x] A PSI, `MemAvailable` or swap-out value over its limit holds the next job with that reason in `queue.py status` (unit per guard).
+- [x] Two entries ready in the same settle window are admitted one after the other, the second only after a fresh sample (unit with a fake clock).
+- [x] With the cap at 90 C, package temperature 84 C admits a light kind and holds any other; 91 C holds both; falling to 86 C keeps the hold until 85 C (unit, `tests/test_queue_thermal.py`).
 
 ### Review kind
 
-- [ ] `queue.py hold --kind review` grants at most two at a time; a third waits with reason `review slots 2/2` (unit).
-- [ ] A lens hold started inside a granted review passes through at once and never waits behind its parent (unit; negative control: without the pass-through the test deadlocks within its timeout).
-- [ ] A review run whose booking would leave `MemAvailable` under 20 % of host RAM waits with reason `review RAM floor 20 %` (unit with a fake sample).
-- [ ] A running review lens is stopped when `MemAvailable` falls under 20 %, and its history row carries `capped` and its peak (unit).
-- [ ] A review row without a tree measurement leaves the review kind's learned RAM unchanged (unit; negative control: today's `used()` takes the host-wide rise).
-- [ ] A review run in a new sidetree of a repository books that repository's pooled layer, not `MIN_SHARE_PERCENT` (unit).
-- [ ] `review.py` passes the size bucket of its changed files; after three L runs an L run books their weighted share times the margin, and an S run without history books the next wider layer (unit).
-- [ ] A deploy or Docker job without a tree measurement still learns from the host-wide rise (unit; negative control for the review-only rule).
+- [x] `queue.py hold --kind review` grants at most two at a time; a third waits with reason `review slots 2/2` (unit).
+- [x] A lens hold started inside a granted review passes through at once and never waits behind its parent (unit; negative control: without the pass-through the test deadlocks within its timeout).
+- [x] A review run whose booking would leave `MemAvailable` under 20 % of host RAM waits with reason `review RAM floor 20 %` (unit with a fake sample).
+- [x] A running review lens is stopped when `MemAvailable` falls under 20 %, and its history row carries `capped` and its peak (unit).
+- [x] A review row without a tree measurement leaves the review kind's learned RAM unchanged (unit; negative control: today's `used()` takes the host-wide rise).
+- [x] A review run in a new sidetree of a repository books that repository's pooled layer, not `MIN_SHARE_PERCENT` (unit).
+- [x] `review.py` passes the size bucket of its changed files; after three L runs an L run books their weighted share times the margin, and an S run without history books the next wider layer; an unlearned review kind books its `--seed-gb`, and the queue defaults `slot_need_gb.review` (unit; subkinds `review/s`, `review/m`, `review/l`).
+- [x] A deploy or Docker job without a tree measurement still learns from the host-wide rise (unit; negative control for the review-only rule).
 
 ### Tests
 

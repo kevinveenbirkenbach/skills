@@ -20,6 +20,7 @@ from kvbq_common import (
     hubrows,
     ladders,
     limit_file,
+    memcap,
     nofollow,
     pausing,
     priorities,
@@ -177,6 +178,8 @@ class Poll:
         memory: the watch memory sample of the pass; None samples it.
         granted: epoch seconds of the last grant (GRANTED), None for none.
         hot: package_heat() of the pass, None for no thermal gate.
+        step: heat_step() of the pass, None where only the temperature
+            counts (list).
         pause: pausing.record() of the store, None while the queue runs;
             every waiting entry pausing.passes() does not let through waits
             with pausing.reason() (requirement 322).
@@ -194,6 +197,7 @@ class Poll:
     granted: float | None
     hot: tuple[float, int] | None = None
     pause: dict | None = None
+    step: str | None = None
 
 
 def footprints_of(cfg: dict, entries: list[dict], poll: Poll) -> dict[str, dict[str, float]]:
@@ -204,16 +208,30 @@ def booked(entries: list[dict], footprints: dict[str, dict[str, float]]) -> dict
     return {r: sum(footprints[e["id"]][r] for e in entries if e["status"] == "active") for r in history.RESOURCES}
 
 
+def stop_why(sample: dict[str, float | None], cfg: dict, stage_now: str) -> str | None:
+    """Returns:
+        memcap.breach() of the stop bound while the memory stage is
+        stop, else None; psi_some counts under the limits file.
+    """
+    if stage_now != "stop":
+        return None
+    pressures = (*watch.PRESSURES["stop"], *(("psi_some",) if limit_file.KEY in cfg else ()))
+    return memcap.breach(sample, cfg["memory_limits"]["stop"], pressures)
+
+
 def pass_of(cfg: dict, poll: Poll, footprints: dict[str, dict[str, float]], load: dict[str, float]) -> Pass:
     now, free_gb = poll.now, poll.free_gb
+    sample = watch.memory() if poll.memory is None else poll.memory
+    stage_now = watch.memory_stage(sample, cfg)
     return Pass(
         free_gb=free_gb, floor=cfg["thresholds_gb"]["stop"], stage=stage(cfg, free_gb, now),
-        memory=watch.memory_stage(watch.memory() if poll.memory is None else poll.memory, cfg), silenced=silenced(now),
+        memory=stage_now, silenced=silenced(now),
+        memory_why=stop_why(sample, cfg, stage_now), available=sample["available"],
         slot_limits=slot_caps(cfg, poll.kinds), footprints=footprints,
         band=overbooked(band(cfg) | ({} if poll.target is None else {"target": poll.target}), overbook(cfg)),
         load=load, ranks=register_ranks(), agents=agent_ranks(), loaded=poll.loaded,
         exclusive=set(cfg.get("exclusive_kinds", [])), light=hubrows.light_kinds(cfg), drain=poll.drain, now=now,
-        settle=(cfg["load_limits"]["sample_seconds"], poll.granted), rules=rules_of(cfg), order=order_rule(cfg), hot=poll.hot,
+        settle=(cfg["load_limits"]["sample_seconds"], poll.granted), rules=rules_of(cfg), order=order_rule(cfg), hot=poll.hot, step=poll.step,
         profiles=profile_knobs(cfg), ladder=ladders.soft(cfg), backfill=strategies.backfill(cfg),
         drain_after=strategies.policy(cfg)["drain_after_minutes"] * 60, paused=pause_gate(cfg, poll.pause),
     )

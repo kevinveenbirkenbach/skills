@@ -1,6 +1,14 @@
 from __future__ import annotations
 
-from kvbq_common import OVERRIDES, SHARE_FIELDS, cores, corespan, history
+from kvbq_common import (
+    OVERRIDES,
+    REVIEW_KIND,
+    REVIEW_SLOTS,
+    SHARE_FIELDS,
+    cores,
+    corespan,
+    history,
+)
 from kvbq_settings import caps
 from kvbq_signatures import aliases_of
 
@@ -117,10 +125,11 @@ def slot_caps(cfg: dict, kinds: dict[str, dict]) -> dict[str, int]:
     """Returns:
         slot_limits of the config with every slot override of a kind or
         subkind in place of its cap: parallel slots always override the
-        kind or subkind (requirement 270, decision 8).
+        kind or subkind (requirement 270, decision 8); the review kind
+        defaults to REVIEW_SLOTS slots (requirement 337, decision 3).
     """
     ridden_caps = {r["scope"]: r["value"] for stats in kinds.values() for r in stats.get(OVERRIDES, []) if r["field"] == "slots"}
-    return {**caps(cfg), **ridden_caps}
+    return {REVIEW_KIND: REVIEW_SLOTS, **caps(cfg), **ridden_caps}
 
 
 def disk_need(entry: dict, kinds: dict[str, dict]) -> float:

@@ -43,6 +43,22 @@ def repository(path: str) -> str:
     return os.path.basename(os.path.dirname(common.stdout.strip()))
 
 
+@functools.cache
+def origin(path: str) -> str:
+    """Returns:
+        The name of the repository path was cloned from: the last component
+        of its remote.origin.url without a `.git` suffix, so every sidetree
+        of one repository shares it; repository() of path without an
+        origin (requirement 337, decision 4).
+    """
+    try:
+        url = subprocess.run(["git", "config", "--get", "remote.origin.url"], cwd=path, capture_output=True, text=True, check=False)
+    except OSError:
+        return repository(path)
+    name = os.path.basename(url.stdout.strip().rstrip("/").replace(":", "/")).removesuffix(".git")
+    return name if url.returncode == 0 and name else repository(path)
+
+
 def aliases(workdir: str, argv: list[str], cwd: str | None) -> tuple[str, ...]:
     """Args:
         workdir: the hold's workdir, which names the repository.

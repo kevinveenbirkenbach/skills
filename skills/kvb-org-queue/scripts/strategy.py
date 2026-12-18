@@ -22,7 +22,7 @@ BALANCED = {
     "strategy.backfill": 1,
     "load_limits.band_low": 70,
     "load_limits.band_high": 90,
-    "load_limits.temp_cap_c": 85,
+    "load_limits.temp_cap_c": 90,
     "load_limits.held_nice": 1,
     "load_limits.cpu_overbook_percent": 110,
 }

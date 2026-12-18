@@ -10,6 +10,7 @@ from kvbq_common import (
     GRANTED_MEM,
     PAGE_BYTES,
     RAMP_SECONDS,
+    REVIEW_KIND,
     SEED,
     SETTLED,
     Outside,
@@ -81,10 +82,17 @@ def footprint(entry: dict, signatures: dict[tuple[str, str], dict], kinds: dict[
 def need_of(cfg: dict, entry: dict, signatures: dict[tuple[str, str], dict], kinds: dict[str, dict]) -> dict[str, float]:
     """Returns:
         footprint() of entry, else budget_percent of the config, the share
-        booked for a kind not learned yet, under the overrides (ridden()).
+        booked for a kind not learned yet, its RAM the SEED of hold's
+        --seed-gb for an unlearned review kind (requirement 337), under the
+        overrides (ridden()).
     """
     share = footprint(entry, signatures, kinds)
-    return ridden(dict(cfg["budget_percent"]), entry, kinds) if share is None else share
+    if share is not None:
+        return share
+    unlearned = dict(cfg["budget_percent"])
+    if entry["kind"] == REVIEW_KIND and SEED in entry:
+        unlearned["ram"] = entry[SEED]
+    return ridden(unlearned, entry, kinds)
 
 
 def held_back(cfg: dict, entries: list[dict], signatures: dict[str, dict], kinds: dict[str, dict], live: Live) -> dict[str, str]:
@@ -196,6 +204,29 @@ def cpu_booking(share: dict[str, float] | None, host: int) -> float:
         one core of the host's.
     """
     return 100 / host if share is None else share["cpu"]
+
+
+def core_shares(entries: list[dict], signatures: dict[tuple[str, str], dict], host: int) -> dict[str, float | None]:
+    """Args:
+        entries: every queue entry; active ones hold their cores.
+        signatures: the signature map of history.learn().
+        host: the host's online cores.
+
+    Returns:
+        {active entry id: the cpu_share its signature learned
+        (history.learned_value(), percent of the host) per held core, in
+        percent of one core and at most 100; None while the signature has
+        fewer than history.MIN_RUNS rows or the entry holds no core}, the
+        input of cores.committed().
+    """
+    found: dict[str, float | None] = {}
+    for entry in entries:
+        if entry["status"] != "active":
+            continue
+        share = history.learned_value(signatures, entry["kind"], aliases_of(entry), "cpu_share")
+        held = len(entry.get(cores.CORES) or ())
+        found[entry["id"]] = None if share is None or not held else min(100.0, share * host / held)
+    return found
 
 
 def ramps(entry: dict, now: float, ramp: float = RAMP_SECONDS) -> bool:

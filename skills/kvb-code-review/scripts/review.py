@@ -340,7 +340,7 @@ def cmd_run(args: argparse.Namespace) -> int:
               "or ask the operator for the waiver card (review.py question)", file=sys.stderr)
         return REFUSED
     jobs, skipped = lens_jobs(found, args)
-    held = review_lenses.hold(held_command(found, args), args.task) if jobs and review_lenses.QUEUE.is_file() else None
+    held = review_lenses.hold(held_command(found, args), args.task, count) if jobs and review_lenses.QUEUE.is_file() else None
     if args.dry_run:
         print(json.dumps({"hold": held, "jobs": {lens.name: argv for lens, argv in jobs}, "skipped": skipped}, indent=1))
         return OK

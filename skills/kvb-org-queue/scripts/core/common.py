@@ -148,12 +148,19 @@ OPERATOR = "Operator"
 CALL_SHOWN = 200
 NICE = ("nice", "-n", "10")
 IONICE = ("ionice", "-c3")
-HEAT = {"temp_cap_c": 85, "held_nice": 1}
+HEAT = {"temp_cap_c": 90, "held_nice": 1}
 TEMP_CAPS = (60, 100)
 HELD_NICE = (0, 1)
 SYS_ENV = "KVB_QUEUE_SYS"
 SYS = Path(os.environ.get(SYS_ENV) or "/sys")
 NO_SENSOR = "no coretemp sensor: thermal gate off"
+FULL, SMALL, NONE = "full", "small", "none"
+STEP_LIGHT_SPAN, STEP_HYSTERESIS = 10, 5
+THERMAL = "thermal_step"
+REVIEW_NEED_GB = 0
+REVIEW_KIND = "review"
+REVIEW_SLOTS = 2
+REVIEW_FLOOR = 20.0
 
 
 @functools.cache

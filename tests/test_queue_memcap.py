@@ -31,7 +31,7 @@ class TestCap(unittest.TestCase):
         cls.memcap = _load(MEMCAP)
 
     def test_the_first_poll_past_the_cap_hits_once_and_names_the_peak(self):
-        cap = self.memcap.Cap(2)
+        cap = self.memcap.Cap(2, None)
         self.assertFalse(cap.over(2 * self.memcap.GB))
         self.assertIsNone(cap.reason())
         self.assertTrue(cap.over(3 * self.memcap.GB))
@@ -41,7 +41,7 @@ class TestCap(unittest.TestCase):
         self.assertIn("capped: the job's process tree held 3.0 GB resident, over --max-gb 2", cap.reason())
 
     def test_negative_control_a_hold_without_max_gb_never_caps(self):
-        cap = self.memcap.Cap(None)
+        cap = self.memcap.Cap(None, None)
         self.assertFalse(cap.over(10**15))
         self.assertIsNone(cap.hit)
 
@@ -60,7 +60,7 @@ class TestSupervisedCap(unittest.TestCase):
         child = subprocess.Popen(["sleep", "3"], start_new_session=True)
         self.addCleanup(child.wait)
         marks: list = []
-        cap = self.queue.memcap.Cap(cap_gb)
+        cap = self.queue.memcap.Cap(cap_gb, None)
         with (everywhere(self.queue, "POLL_SECONDS", 0.2),
               mock.patch.object(self.queue.standstill, "KILL_GRACE_SECONDS", 0.5),
               everywhere(self.queue, "measure", return_value=SAMPLE),
@@ -94,7 +94,7 @@ class TestSupervisedCap(unittest.TestCase):
         root = Path(tmp.name)
         (root / "logs").mkdir()
         (root / "logs" / "test-1-5.log").write_text("output\n", encoding="utf-8")
-        cap = self.queue.memcap.Cap(1)
+        cap = self.queue.memcap.Cap(1, None)
         cap.over(2 * self.queue.memcap.GB)
         with mock.patch.object(self.queue.watch, "ROOT", root), everywhere(self.queue, "LOGS", root / "logs"):
             self.queue.log_capped("test-1-5", cap)
@@ -108,7 +108,7 @@ class TestSupervisedCap(unittest.TestCase):
         (root / "logs").mkdir()
         (root / "logs" / "test-1-5.log").write_text("output\n", encoding="utf-8")
         with mock.patch.object(self.queue.watch, "ROOT", root), everywhere(self.queue, "LOGS", root / "logs"):
-            self.queue.log_capped("test-1-5", self.queue.memcap.Cap(1))
+            self.queue.log_capped("test-1-5", self.queue.memcap.Cap(1, None))
         self.assertEqual((root / "logs" / "test-1-5.log").read_text(encoding="utf-8"), "output\n")
 
     def test_hold_takes_max_gb(self):

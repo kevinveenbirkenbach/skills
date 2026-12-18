@@ -9,12 +9,15 @@ from kvbq_common import (
     DRAIN_AFTER_SECONDS,
     FIFO,
     OVERRIDE,
+    REVIEW_FLOOR,
+    REVIEW_KIND,
     Disk,
     Outside,
     failsafe,
     history,
     hubrows,
 )
+from kvbq_heat import thermal_reason
 from kvbq_signatures import claims
 
 
@@ -64,10 +67,11 @@ class Pass:
       order: order_rule() of the config, how equal priority lines up
         (ordered()).
       hot: package_heat() of the pass (requirement 308), None for no
-        thermal gate. Beside the band, while a queue job runs or was
-        granted in the pass, an entry of no light kind and without a Start
-        now (OVERRIDE) waits with thermal_reason() while the package sits at
-        or above the cap; a job alone and an override still start.
+        thermal gate; step: heat_step() of it (requirement 337). An entry
+        without a Start now (OVERRIDE) waits with thermal_reason() while the
+        step is NONE (the package at the cap, until it is down the
+        hysteresis) and, unless its kind is light, while it is SMALL; a
+        job alone waits too, an override still starts.
       relayed: the relay that reserves in place of a resting drain, picked after a first decision without one.
       profiles: {profile name: knobs} (profile_knobs()), the presets when
         None (requirement 285 decision 11): a mode's admit past_band starts
@@ -86,6 +90,10 @@ class Pass:
       paused: (entry) -> the pause reason it waits with, None when it
         passes (requirement 322); a held entry reserves, drains and blocks
         nothing. None while the queue runs.
+      memory_why: memcap.breach() of the stop bound that holds the
+        memory stage, None while it does not; host_reason() names it.
+      available: MemAvailable in percent of the host's RAM (watch.memory()),
+        None for no review RAM floor (review_reason()).
     """
 
     free_gb: float
@@ -114,6 +122,9 @@ class Pass:
     backfill: bool = True
     drain_after: float = DRAIN_AFTER_SECONDS
     paused: Callable[[dict], str | None] | None = None
+    memory_why: str | None = None
+    available: float | None = None
+    step: str | None = None
 
 
 def holders(active: list[dict]) -> dict[str, str]:
@@ -185,7 +196,7 @@ def override_reason(entry: dict, available: float, view: Pass) -> str | None:
     if entry["id"] in view.loaded:
         return f"override held by the live guard load_limits: {view.loaded[entry['id']]}"
     need, floor = entry["need_gb"], view.floor
-    reason = host_reason(view.memory, view.silenced) or disk_reason(view.stage, need) or (None if available - need >= floor else floor_reason(need, floor))
+    reason = host_reason(view.memory, view.silenced, view.memory_why) or disk_reason(view.stage, need) or (None if available - need >= floor else floor_reason(need, floor))
     return None if reason is None else f"override held by {reason}"
 
 
@@ -401,16 +412,48 @@ def disk_reason(stage: str, need: float) -> str | None:
     return None
 
 
-def host_reason(memory: str, silenced: bool) -> str | None:
+def host_reason(memory: str, silenced: bool, why: str | None) -> str | None:
     if memory == "stop":
-        return "memory stage stop"
+        return "memory stage stop" if why is None else f"memory stage stop: {why}"
     if silenced:
         return "radio silence"
     return None
 
 
+def machine_reason(view: Pass, entry: dict, ram: float) -> str | None:
+    """Args:
+        view: the pass.
+        entry: the waiting entry.
+        ram: its RAM footprint in percent of the host's.
+
+    Returns:
+        review_reason() of the entry, else thermal_reason() for an entry
+        without OVERRIDE, a job alone included (requirement 337).
+    """
+    if (reason := review_reason(entry["kind"], view.available, ram)) is not None or OVERRIDE in entry:
+        return reason
+    return thermal_reason(view.hot, view.step, entry["kind"] in view.light)
+
+
+def review_reason(kind: str, available: float | None, booking: float) -> str | None:
+    """Args:
+        kind: the entry's kind.
+        available: Pass.available.
+        booking: the entry's RAM footprint in percent of the host's RAM.
+
+    Returns:
+        `review RAM floor 20 %` for a review run whose booking would leave
+        MemAvailable under REVIEW_FLOOR percent of the host's RAM, else None.
+    """
+    if kind != REVIEW_KIND or available is None or available - booking >= REVIEW_FLOOR:
+        return None
+    return f"review RAM floor {REVIEW_FLOOR:g} %"
+
+
 def slot_reason(kind: str, slot_limits: dict[str, int], counts: Counter) -> str | None:
     if kind in slot_limits and counts[kind] >= slot_limits[kind]:
+        if kind == REVIEW_KIND:
+            return f"review slots {counts[kind]}/{slot_limits[kind]}"
         return f"all {slot_limits[kind]} {kind} slots taken"
     return None
 

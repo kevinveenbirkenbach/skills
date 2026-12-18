@@ -110,7 +110,7 @@ def supervise(cfg: dict, child: subprocess.Popen, samples: list[dict[str, float]
             peaks.append(held)
             away = away or handed
             samples[-1] = {**samples[-1], TREE_RSS: held, TREE_TICKS: now_ticks, TREE_AWAY: away}
-            if cap is not None and cap.over(held):
+            if cap is not None and breached(cap, held):
                 return capped(entry_id, child, cap), None
             if not settled and settles(peaks, away):
                 settled = True
@@ -124,6 +124,18 @@ def supervise(cfg: dict, child: subprocess.Popen, samples: list[dict[str, float]
             print(f"queue: {standstill.told(probe)}; ending the tree", file=sys.stderr, flush=True)
             return stop(child), probe
     return code, None
+
+
+def breached(cap: memcap.Cap, held: int) -> bool:
+    """Args:
+        cap: the hold's memcap.Cap.
+        held: the tree's resident bytes at this poll.
+
+    Returns:
+        Whether the tree passed the cap or, for a cap with a floor,
+        MemAvailable fell under it (memcap.Cap.starved()).
+    """
+    return cap.over(held) or cap.starved(None if cap.floor is None else watch.memory()["available"])
 
 
 def capped(entry_id: str, child: subprocess.Popen, cap: memcap.Cap) -> int:

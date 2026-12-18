@@ -73,21 +73,36 @@ def allot(entries: list[dict], entry_id: str, ask: Ask, cores: list[int], size: 
     return budget[:ask.low] if ask.light else []
 
 
-def committed(entries: list[dict], busy: dict[int, float]) -> float:
+def committed(entries: list[dict], busy: dict[int, float], learned: dict[str, float | None]) -> float:
     """Args:
         entries: every queue entry; active ones hold their `cores`.
         busy: {core: busy percent} over the load window (watch.core_busy()).
+        learned: {entry id: the job's learned share per held core in
+            percent of one core (load.core_shares()), None while its
+            signature has fewer than history.MIN_RUNS rows, booked at the
+            measurement alone}; it holds every active entry's id.
 
     Returns:
         The host CPU in percent the pinned jobs and everything beside them
-        take as one budget: every core, a held one too, as busy as it was,
-        so the size of a pin, widened over idle cores, never inflates the
-        band; 0 without a held core or a sample.
+        take as one budget: every core as busy as it was, a held core of an
+        active entry at the larger of that and the entry's learned share
+        per core, at the measurement alone while its signature is
+        unlearned; so the size of a pin, widened over idle cores, never
+        inflates a job; 0 without a held core or a sample.
     """
-    held = {core for e in entries if e["status"] == "active" for core in e.get(CORES) or ()}
+    held = held_cores(entries)
     if not held or not busy:
         return 0.0
-    return sum(busy.values()) / len(busy)
+    own = {core: learned[held[core]] for core in busy if core in held and learned[held[core]] is not None}
+    booked = {core: max(busy[core], own[core]) if core in own else busy[core] for core in busy}
+    return sum(booked.values()) / len(booked)
+
+
+def held_cores(entries: list[dict]) -> dict[int, str]:
+    """Returns:
+        {core: entry id} of every core an active entry holds.
+    """
+    return {core: e["id"] for e in entries if e["status"] == "active" for core in e.get(CORES) or ()}
 
 
 def budget_reason(taken: float, need: float, high: float) -> str | None:

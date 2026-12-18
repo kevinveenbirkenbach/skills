@@ -222,11 +222,12 @@ job whose kind is not learned yet (history.footprint); load_limits.band_low
 and band_high, optional (BAND: 70 and 90), percentages above 0 with band_low
 below band_high; load_limits.light_nice, optional (lightgate.NICE), the nice
 level 1 to 19 of a light run between them (gate); load_limits.temp_cap_c,
-optional (HEAT: 85), whole °C from 60 to 100: while a queue job runs or was
-granted in the pass, a job of no light kind and without a Start now waits
-while the CPU package (thermal.package_temp(), the coretemp hwmon found by
-name, under KVB_QUEUE_SYS where set, else /sys) is at or above it, no
-sensor turning that gate off (requirement 308);
+optional (HEAT: 90), whole °C from 60 to 100, the hard bound: a job without a
+Start now waits while the CPU package (thermal.package_temp(), the coretemp
+hwmon found by name, under KVB_QUEUE_SYS where set, else /sys) is at or
+above it, until it is 5 °C under it; from 10 °C under it only light kinds
+start, until it is 15 °C under it (heat_step(), the step kept in the store
+between polls), no sensor turning that gate off (requirements 308, 337);
 load_limits.held_nice, optional (HEAT: 1), 1 runs held jobs under nice and
 ionice (niced()), 0 runs them plain; load_limits.cpu_overbook_percent,
 optional (OVERBOOK: 110), a whole percent from 100 to 150 every CPU limit

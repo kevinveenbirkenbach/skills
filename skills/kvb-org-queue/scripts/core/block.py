@@ -36,6 +36,7 @@ from kvbq_common import (
 from kvbq_learning import learned
 from kvbq_load import (
     admitted_ram,
+    core_shares,
     footprint,
     load_reason,
     ram_share,
@@ -217,7 +218,7 @@ def admit(cfg: dict, kind: str, argv: list[str], *sample: tuple[float, float, di
     with store() as data:
         active = [e for e in data["entries"] if e["status"] == "active" and living(e)]
         ramp = 0.0 if calm else ramping_ram(active, now, signatures, kinds, mem, policy["ramp_seconds"])
-        taken = cores.committed(active, busy) + ramping_cpu(active, now, signatures, kinds, cpu, policy["ramp_seconds"])
+        taken = cores.committed(active, busy, core_shares(active, signatures, len(busy))) + ramping_cpu(active, now, signatures, kinds, cpu, policy["ramp_seconds"])
         reason = cores.budget_reason(taken, need, band(cfg)["high"]["cpu"]) \
             or load_reason(cfg["load_limits"], cpu, mem, share + admitted_ram(data, now) + ramp)
         granted = [{"ram": share, "expires": now + policy["admit_seconds"]}] if reason is None else []
