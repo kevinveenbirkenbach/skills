@@ -115,7 +115,7 @@ class Pass:
     settle: tuple[float, float | None] | None = None
     rules: list[dict] | None = None
     order: str = FIFO
-    hot: tuple[float, int] | None = None
+    hot: tuple[float, int, int] | None = None
     relayed: str | None = None
     profiles: dict[str, dict] | None = None
     ladder: list[dict] | None = None

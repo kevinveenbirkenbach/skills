@@ -269,7 +269,7 @@ class TestQueueTab(unittest.TestCase):
 
     def test_the_settings_group_as_load_band_slots_and_disk_with_the_rare_ones_under_advanced(self):
         self.assertEqual(self.data["groups"], [
-            ["band", "Load band", True, ["load_limits.band_low", "load_limits.band_high", "budget_percent.cpu", "budget_percent.ram"], ["load_limits.cpu_percent", "load_limits.mem_percent", "load_limits.sample_seconds", "load_limits.light_nice", "load_limits.core_ceiling", "load_limits.core_floor", "load_limits.temp_cap_c", "load_limits.held_nice", "load_limits.cpu_overbook_percent"], []],
+            ["band", "Load band", True, ["load_limits.band_low", "load_limits.band_high", "budget_percent.cpu", "budget_percent.ram"], ["load_limits.cpu_percent", "load_limits.mem_percent", "load_limits.sample_seconds", "load_limits.light_nice", "load_limits.core_ceiling", "load_limits.core_floor", "load_limits.temp_cap_c", "load_limits.held_nice", "load_limits.light_span_c", "load_limits.cpu_overbook_percent"], []],
             ["order", "Order", True, ["strategy.backfill"], [], []],
             ["times", "Times and logs", True, [], ["policy.drain_after_minutes", "policy.idle_minutes", "policy.ramp_seconds", "policy.admit_seconds", "policy.log_cap_mb", "policy.log_age_hours", "policy.override_hours"], []],
             ["pause", "Pause", True, ["pause.who", "pause.start_now", "pause.light", "pause.card_rows"], [], []],
@@ -277,7 +277,7 @@ class TestQueueTab(unittest.TestCase):
             ["disk", "Disk", True, [], [], [{"kind": "test", "signature": "make test", "need_gb": 2}]],
         ])
         self.assertTrue(self.data["meanings"])
-        self.assertEqual(self.data["bare"], [["band", 4, 9], ["order", 1, 0], ["times", 0, 7], ["pause", 4, 0], ["slots", 0, 0], ["disk", 0, 0]])
+        self.assertEqual(self.data["bare"], [["band", 4, 10], ["order", 1, 0], ["times", 0, 7], ["pause", 4, 0], ["slots", 0, 0], ["disk", 0, 0]])
 
     def test_every_grouped_key_is_one_the_signed_contract_takes_and_every_fixed_key_shows_once(self):
         keys = [key for group in self.data["groups"] for key in [*group[3], *group[4]]]

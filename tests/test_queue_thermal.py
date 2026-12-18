@@ -57,19 +57,19 @@ class TestThermalGate(fixtures.Passes, unittest.TestCase):
 
     def test_past_the_light_step_only_a_light_kind_starts_and_a_cool_package_starts_every_job(self):
         running = [fixtures.job(1, status="active"), fixtures.job(2)]
-        self.assertEqual(self.verdict(running, (86.0, 90)), PAST_LIGHT.format(86))
-        self.assertIsNone(self.verdict(running, (79.0, 90)))
+        self.assertEqual(self.verdict(running, (86.0, 90, 10)), PAST_LIGHT.format(86))
+        self.assertIsNone(self.verdict(running, (79.0, 90, 10)))
         self.assertIsNone(self.verdict(running, None))
         lint = [fixtures.job(1, status="active"), fixtures.job(2, kind="lint")]
-        self.assertIsNone(self.verdict(lint, (86.0, 90), light={"lint"}))
-        self.assertEqual(self.verdict(lint, (86.0, 90)), PAST_LIGHT.format(86))
+        self.assertIsNone(self.verdict(lint, (86.0, 90, 10), light={"lint"}))
+        self.assertEqual(self.verdict(lint, (86.0, 90, 10)), PAST_LIGHT.format(86))
 
     def test_at_the_cap_nothing_starts_not_even_a_job_alone_or_a_light_kind_but_a_start_now_does(self):
         lint = [fixtures.job(1, status="active"), fixtures.job(2, kind="lint")]
-        self.assertEqual(self.verdict(lint, (91.0, 90), light={"lint"}), HOT)
-        self.assertEqual(self.verdict([fixtures.job(2)], (91.0, 90)), HOT)
+        self.assertEqual(self.verdict(lint, (91.0, 90, 10), light={"lint"}), HOT)
+        self.assertEqual(self.verdict([fixtures.job(2)], (91.0, 90, 10)), HOT)
         started = [fixtures.job(1, status="active"), fixtures.job(2, override={"ts": fixtures.NOW - 30})]
-        self.assertIsNone(self.verdict(started, (95.0, 90)))
+        self.assertIsNone(self.verdict(started, (95.0, 90, 10)))
 
     def test_the_sequence_84_91_86_85_holds_until_the_package_is_5_degrees_under_the_cap(self):
         view: dict = {}
@@ -77,8 +77,8 @@ class TestThermalGate(fixtures.Passes, unittest.TestCase):
         small, big = [fixtures.job(1, status="active"), fixtures.job(2, kind="lint")], [fixtures.job(1, status="active"), fixtures.job(2)]
         seen = []
         for temp in (84.0, 91.0, 86.0, 85.0):
-            step = self.queue.heat_step(view, (temp, 90))
-            seen.append((temp, self.verdict(small, (temp, 90), step, light=light), self.verdict(big, (temp, 90), step, light=light)))
+            step = self.queue.heat_step(view, (temp, 90, 10))
+            seen.append((temp, self.verdict(small, (temp, 90, 10), step, light=light), self.verdict(big, (temp, 90, 10), step, light=light)))
         held = "package 86 °C stays held until it cools to 85 °C (cap 90 °C)"
         self.assertEqual(seen, [(84.0, None, PAST_LIGHT.format(84)), (91.0, HOT, HOT), (86.0, held, held), (85.0, None, PAST_LIGHT.format(85))])
 
@@ -87,18 +87,37 @@ class TestThermalGate(fixtures.Passes, unittest.TestCase):
         big = [fixtures.job(1, status="active"), fixtures.job(2)]
         seen = []
         for temp in (84.0, 76.0, 75.0):
-            step = self.queue.heat_step(view, (temp, 90))
-            seen.append(self.verdict(big, (temp, 90), step))
+            step = self.queue.heat_step(view, (temp, 90, 10))
+            seen.append(self.verdict(big, (temp, 90, 10), step))
         kept = "package 76 °C stays on the light step until it cools to 75 °C (light step 80 °C): only light kinds start"
         self.assertEqual(seen, [PAST_LIGHT.format(84), kept, None])
 
+    def test_a_span_of_5_starts_the_light_step_at_85_and_keeps_it_until_80(self):
+        view: dict = {}
+        big = [fixtures.job(1, status="active"), fixtures.job(2)]
+        seen = []
+        for temp in (84.0, 85.0, 81.0, 80.0):
+            step = self.queue.heat_step(view, (temp, 90, 5))
+            seen.append(self.verdict(big, (temp, 90, 5), step))
+        past = "package 85 °C is past the light step 85 °C: only light kinds start"
+        kept = "package 81 °C stays on the light step until it cools to 80 °C (light step 85 °C): only light kinds start"
+        self.assertEqual(seen, [None, past, kept, None])
+
+    def test_a_span_of_0_leaves_only_the_cap(self):
+        self.assertEqual([self.queue.thermal_step(t, 90, 0, self.queue.FULL) for t in (89.0, 90.0)], [self.queue.FULL, self.queue.NONE])
+
+    def test_the_span_comes_from_the_config(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            hwmon(Path(tmp), 4, "coretemp", "86000")
+            self.assertEqual(self.queue.package_heat({"load_limits": {"light_span_c": 5}}, Path(tmp)), (86.0, 90, 5))
+
     def test_negative_control_without_the_stored_step_86_degrees_after_91_would_only_hold_non_light_jobs(self):
         small = [fixtures.job(1, status="active"), fixtures.job(2, kind="lint")]
-        self.assertIsNone(self.verdict(small, (86.0, 90), None, light={"lint"}))
+        self.assertIsNone(self.verdict(small, (86.0, 90, 10), None, light={"lint"}))
 
     def test_the_step_is_kept_in_the_store_between_polls_and_leaves_with_the_sensor(self):
         view: dict = {}
-        self.assertEqual([self.queue.heat_step(view, (t, 90)) for t in (70.0, 84.0, 91.0, 86.0, 85.0, 76.0, 75.0)],
+        self.assertEqual([self.queue.heat_step(view, (t, 90, 10)) for t in (70.0, 84.0, 91.0, 86.0, 85.0, 76.0, 75.0)],
                          ["full", "small", "none", "none", "small", "small", "full"])
         self.assertEqual(view[self.queue.THERMAL], "full")
         self.assertIsNone(self.queue.heat_step(view, None))
@@ -114,8 +133,8 @@ class TestThermalGate(fixtures.Passes, unittest.TestCase):
                 queue, err = fixtures._load(fixtures.QUEUE), io.StringIO()
                 with contextlib.redirect_stderr(err):
                     seen[name] = ([queue.package_heat(cfg, root) for _ in range(3)], err.getvalue())
-            self.assertEqual(seen, {"none": ([None] * 3, f"queue: {HOT_OFF}\n"), "sensed": ([(88.0, 80)] * 3, "")})
-            self.assertEqual(self.queue.package_heat({"load_limits": {}}, Path(tmp)), (88.0, 90))
+            self.assertEqual(seen, {"none": ([None] * 3, f"queue: {HOT_OFF}\n"), "sensed": ([(88.0, 80, 10)] * 3, "")})
+            self.assertEqual(self.queue.package_heat({"load_limits": {}}, Path(tmp)), (88.0, 90, 10))
             self.assertEqual(self.queue.thermal_state(cfg, Path(tmp)), {"temp_c": 88.0, "temp_cap_c": 80, "note": None})
 
 
@@ -169,14 +188,22 @@ class TestThermalConfig(unittest.TestCase):
         self.assertIn("load_limits.held_nice is 1", self.changed("load_limits.held_nice", "2"))
         self.assertIn("must lie above 0", self.changed("load_limits.sample_seconds", "0"))
 
+    def test_the_light_span_takes_a_whole_degree_from_0_to_30(self):
+        self.assertEqual(self.changed("load_limits.light_span_c", "5")["light_span_c"], 5)
+        self.assertEqual(self.changed("load_limits.light_span_c", "0")["light_span_c"], 0)
+        for text in ("31", "5.5"):
+            with self.subTest(text=text):
+                self.assertIn("load_limits.light_span_c is a whole °C from 0 to 30", self.changed("load_limits.light_span_c", text))
+        self.assertIn("no plain decimal number", self.changed("load_limits.light_span_c", "-1"))
+
     def test_the_cap_never_lives_in_limits_json(self):
         valid = {metric: dict(zip(self.limits.LEVELS, row, strict=True)) for metric, row in BALANCED.items()}
         self.assertIsNone(self.limits.problem(valid))
         self.assertIsNotNone(self.limits.problem({**valid, "temp": {"lower": 80, "upper": 85, "stop": 90, "mayday": 95}}))
 
     def test_the_effective_heat_settings_fill_in_the_defaults(self):
-        self.assertEqual(self.queue.heat({"load_limits": {}}), {"temp_cap_c": 90, "held_nice": 1})
-        self.assertEqual(self.queue.heat({"load_limits": {"held_nice": 0}}), {"temp_cap_c": 90, "held_nice": 0})
+        self.assertEqual(self.queue.heat({"load_limits": {}}), {"temp_cap_c": 90, "held_nice": 1, "light_span_c": 10})
+        self.assertEqual(self.queue.heat({"load_limits": {"held_nice": 0}}), {"temp_cap_c": 90, "held_nice": 0, "light_span_c": 10})
 
 
 if __name__ == "__main__":

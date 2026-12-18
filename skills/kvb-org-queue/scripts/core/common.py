@@ -71,7 +71,7 @@ OVERRIDE = "override"
 Footprints = dict[str, dict[str, float]]
 SETTINGS = {
     "budget_percent": ("ram", "cpu"),
-    "load_limits": ("cpu_percent", "mem_percent", "sample_seconds", "band_low", "band_high", "light_nice", "core_ceiling", "core_floor", "temp_cap_c", "held_nice", "cpu_overbook_percent"),
+    "load_limits": ("cpu_percent", "mem_percent", "sample_seconds", "band_low", "band_high", "light_nice", "core_ceiling", "core_floor", "temp_cap_c", "held_nice", "light_span_c", "cpu_overbook_percent"),
 }
 BOOKED_RAM = "booked_ram"
 OVERBOOK_KEY = "cpu_overbook_percent"
@@ -148,14 +148,15 @@ OPERATOR = "Operator"
 CALL_SHOWN = 200
 NICE = ("nice", "-n", "10")
 IONICE = ("ionice", "-c3")
-HEAT = {"temp_cap_c": 90, "held_nice": 1}
+HEAT = {"temp_cap_c": 90, "held_nice": 1, "light_span_c": 10}
 TEMP_CAPS = (60, 100)
+LIGHT_SPANS = (0, 30)
 HELD_NICE = (0, 1)
 SYS_ENV = "KVB_QUEUE_SYS"
 SYS = Path(os.environ.get(SYS_ENV) or "/sys")
 NO_SENSOR = "no coretemp sensor: thermal gate off"
 FULL, SMALL, NONE = "full", "small", "none"
-STEP_LIGHT_SPAN, STEP_HYSTERESIS = 10, 5
+STEP_HYSTERESIS = 5
 THERMAL = "thermal_step"
 REVIEW_NEED_GB = 0
 REVIEW_KIND = "review"

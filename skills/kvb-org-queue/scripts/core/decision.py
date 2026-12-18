@@ -195,7 +195,7 @@ class Poll:
     target: dict[str, float] | None
     memory: dict[str, float | None] | None
     granted: float | None
-    hot: tuple[float, int] | None = None
+    hot: tuple[float, int, int] | None = None
     pause: dict | None = None
     step: str | None = None
 
