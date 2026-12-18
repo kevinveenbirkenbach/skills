@@ -355,7 +355,7 @@ class TestMigrate(Home):
         self.assertEqual((done.returncode, done.stdout), (0, f"nothing to move from {self.base / 'gone'}\n"))
 
 
-TOOLS = ("bash", "python3", "dirname", "rm", "find", "mkdir", "install", "grep", "sed", "ln", "cat", "id")
+TOOLS = ("bash", "python3", "dirname", "rm", "find", "mkdir", "mktemp", "install", "grep", "sed", "ln", "cat", "id")
 
 
 class Settings(Home):
