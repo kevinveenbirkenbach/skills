@@ -16,9 +16,13 @@ NAME = "[a-z0-9-]{1,48}"
 DIGEST = 12
 TILE_ROUTE = re.compile(rf"/harbour/atlas/(z[0-3])/({NAME})(\.lamps)?\.([0-9a-f]{{{DIGEST}}})\.([a-z]{{3,4}})")
 POSE_ROUTE = re.compile(rf"/harbour/poses/([0-9a-f]{{{DIGEST}}})/({NAME})\.webp")
+MODEL_ROUTE = re.compile(rf"/harbour/models/([0-9a-f]{{{DIGEST}}})/({NAME})\.glb")
 SPRITES = "harbour/scene/sprites.json"
 POSES = "harbour/island/poses.json"
 POSE_FOLDER = "poses"
+MODEL_FOLDER = "models"
+MODELS = "models.json"
+GLB = "model/gltf-binary"
 FX = "fx"
 ATLAS = "atlas"
 LAMPS = "lamps"
@@ -142,6 +146,43 @@ def pose(templates: jinja2.Environment, version: str, name: str) -> tuple[str, b
         return TYPES[data["format"]], path.read_bytes()
     except FileNotFoundError as gone:
         raise Missing(f"pose {name}") from gone
+
+
+def model_folder(templates: jinja2.Environment) -> Path:
+    """Args:
+        templates: the hub's template environment.
+
+    Returns:
+        The model folder beside the templates folder: orchestrator/models in
+        the repository and the installed hub, /app/models in the image.
+    """
+    return Path(templates.loader.searchpath[0]).parent / MODEL_FOLDER
+
+
+def model(templates: jinja2.Environment, hashed: str, name: str) -> tuple[str, bytes]:
+    """Args:
+        templates: the hub's template environment.
+        hashed: the model digest the URL carries.
+        name: the model's name.
+
+    Returns:
+        (content type, bytes) of a galaxy model (407 decision 11). A name the
+        manifest models.json does not list, another digest, or a file
+        missing on disk or no longer carrying that digest is Missing.
+    """
+    folder_path = model_folder(templates)
+    data = read_json(folder_path / MODELS)
+    listed = data.get("models", []) if isinstance(data, dict) else []
+    entry = next((one for one in listed if isinstance(one, dict) and one.get("name") == name), None)
+    if entry is None or entry.get("digest") != hashed:
+        raise Missing(f"model {name}")
+    try:
+        body = (folder_path / f"{entry['name']}.glb").read_bytes()
+    except FileNotFoundError as gone:
+        raise Missing(f"model {name}") from gone
+    if digest(body) != hashed:
+        raise Missing(f"model {name}")
+    return GLB, body
 
 
 def view(tree: dict, council: Path) -> dict:
