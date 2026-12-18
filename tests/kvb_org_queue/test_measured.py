@@ -121,11 +121,11 @@ class TestThermalSteps(Measured, unittest.TestCase):
                 (77, small, small), (75, small, full), (60, none, full)]
         for temp, prior, expected in path:
             with self.subTest(temp=temp, prior=prior):
-                self.assertEqual(self.queue.thermal_step(temp, 90, prior), expected)
+                self.assertEqual(self.queue.thermal_step(temp, 90, 10, prior), expected)
 
     def test_the_steps_move_with_the_cap(self):
-        self.assertEqual(self.queue.thermal_step(75, 80, self.queue.FULL), self.queue.SMALL)
-        self.assertEqual(self.queue.thermal_step(65, 80, self.queue.FULL), self.queue.FULL)
+        self.assertEqual(self.queue.thermal_step(75, 80, 10, self.queue.FULL), self.queue.SMALL)
+        self.assertEqual(self.queue.thermal_step(65, 80, 10, self.queue.FULL), self.queue.FULL)
 
 
 class TestReviewDefaults(Measured, unittest.TestCase):

@@ -63,7 +63,10 @@ As the operator, I want the queue to admit jobs, reviews and agents by what they
    10 C under the cap (80 C by default) only light kinds are admitted;
    below that full admission. The step is kept in the store between polls,
    with 5 C hysteresis downward: the hard bound lifts above cap-5 C, the
-   light step above cap-15 C.
+   light step above cap-15 C. Since operator pick a3f4f02a (2026-12-18)
+   the span is `load_limits.light_span_c` (whole C, 0 to 30, default 10;
+   0 drops the light step); the operator's value 5 puts the light step at
+   85 C under the 90 C cap.
 6. **Overbook**: `cpu_overbook_percent` stays as a ceiling on the
    learned booking, not on declared cores.
 
