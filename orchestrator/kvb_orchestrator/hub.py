@@ -340,6 +340,57 @@ def releases(hub: Hub, stop: threading.Event) -> threading.Thread:
     return thread
 
 
+def ledgers(state: Path) -> dict:
+    return {
+        "groups": Ledger(state / "groups.json"),
+        "rule_sets": Ledger(state / "rule-sets.json"),
+        "view_store": ViewStore(state / "view.json"),
+        "match_snapshots": Ledger(state / "match.json"),
+        "merge_previews": Ledger(state / "previews.json"),
+        "rules": Ledger(state / "rules.json"),
+        "jobs": Ledger(state / "jobs.json"),
+        "marks": Marks(state / "marks.json"),
+        "seen_hunks": SeenHunks(state / "seen-hunks.json"),
+        "opened_hunks": OpenedHunks(state / "opened-hunks.json"),
+        "belt_book": BeltBook(state / "belts.json"),
+        "names": Names(state / "names.json"),
+        "receipt_names": ReceiptNames(state / NAMES),
+        "receipt_reads": ReceiptReads(state / READS),
+        "decisions": Ledger(state / "decisions.json"),
+        "answers": Ledger(state / "answers.json"),
+        "rule_requests": Ledger(state / "rule-requests.json"),
+        "dismissals": Ledger(state / "dismissals.json"),
+        "humans": People(state / PEOPLE_DB, state / "humans.json"),
+        "matrix": Ledger(state / "matrix.json"),
+        "leaks": Ledger(state / LEAKS_FILE),
+        "replay": state / "replay" / "messages.json",
+    }
+
+
+def spools(state: Path, places: Places) -> dict:
+    return {
+        "spool": Spool(places.cleanup).ready(),
+        "office_spool": Spool(places.offices).ready(),
+        "firewall_spool": Spool(state / "firewall").ready(),
+        "flow_spool": Spool(state / FLOWS_SPOOL).ready(),
+        "flows": Flows(state / FLOWS_DB),
+        "master_spool": Spool(state / MASTER_DIR).ready(),
+    }
+
+
+def trackers(state: Path, places: Places, live_ttl: float) -> dict:
+    return {
+        "live_state": LiveState(live_ttl),
+        "offers": Offers(),
+        "watch": Watch(),
+        "tree": Tree(file=places.tree_file, heartbeat=state / TREE_HEARTBEAT, lock=threading.Lock(), cached=None, stamp=None),
+        "agent_sessions": state / SNAPSHOT,
+        "runner_markers": state / RUNNER_JOBS,
+        "runner_seen": RunnerSeen(),
+        "hook_seen": HookSeen(since=time.time(), at={}),
+    }
+
+
 def open_hub(council: Path, pages: Path, public_port: int, state: Path, host_state: Path, transcripts: Path, scripts: Runner, templates: Path, places: Places, model: Model, engines: Engines, approvers: Path, redirects: Redirects, live_ttl: float) -> Hub:
     uploads = state / "uploads"
     uploads.mkdir(exist_ok=True)
@@ -350,50 +401,24 @@ def open_hub(council: Path, pages: Path, public_port: int, state: Path, host_sta
     audit = Audit(state / AUDIT_DB)
     pages_env = environment(templates)
     hub = Hub(
+        **ledgers(state),
+        **spools(state, places),
+        **trackers(state, places, live_ttl),
         speech_gate=CpuGate(samples=places.kept / RESOURCES / SAMPLES, threshold=lambda: settings.get()["speech"]["threshold"], clock=time.time),
         vendor=places.vendor,
         icons=sheet(places.vendor, templates),
         bundles=built(pages_env),
-        spool=Spool(places.cleanup).ready(),
-        office_spool=Spool(places.offices).ready(),
-        firewall_spool=Spool(state / "firewall").ready(),
-        flow_spool=Spool(state / FLOWS_SPOOL).ready(),
-        flows=Flows(state / FLOWS_DB),
-        master_spool=Spool(state / MASTER_DIR).ready(),
-        groups=Ledger(state / "groups.json"),
-        rule_sets=Ledger(state / "rule-sets.json"),
         touched=Touched(reviews.stored),
         approvers=approvers,
         speech=speech,
         voice_notes=VoiceNotes(state / "voice", host_state / "voice", speech, lambda: {message["voice"] for message in messages.listed() if message.get("voice")}),
-        replay=state / "replay" / "messages.json",
-        view_store=ViewStore(state / "view.json"),
         accounts=Accounts(state, places.kept, council),
         schedule_settings=Schedules(council),
-        match_snapshots=Ledger(state / "match.json"),
-        merge_previews=Ledger(state / "previews.json"),
-        live_state=LiveState(live_ttl),
-        rules=Ledger(state / "rules.json"),
-        offers=Offers(),
-        jobs=Ledger(state / "jobs.json"),
-        marks=Marks(state / "marks.json"),
-        seen_hunks=SeenHunks(state / "seen-hunks.json"),
-        opened_hunks=OpenedHunks(state / "opened-hunks.json"),
-        belt_book=BeltBook(state / "belts.json"),
         log=Log(state / "log.jsonl", audit),
         audit=audit,
         batches=Pending(lambda: settings.undo()),
-        names=Names(state / "names.json"),
-        receipt_names=ReceiptNames(state / NAMES),
-        receipt_reads=ReceiptReads(state / READS),
         settings=settings,
         redirects=redirects,
-        watch=Watch(),
-        tree=Tree(file=places.tree_file, heartbeat=state / TREE_HEARTBEAT, lock=threading.Lock(), cached=None, stamp=None),
-        agent_sessions=state / SNAPSHOT,
-        runner_markers=state / RUNNER_JOBS,
-        runner_seen=RunnerSeen(),
-        hook_seen=HookSeen(since=time.time(), at={}),
         model=model,
         timers=places.timers,
         kept=places.kept,
@@ -404,14 +429,7 @@ def open_hub(council: Path, pages: Path, public_port: int, state: Path, host_sta
         public_port=public_port,
         reviews=reviews,
         asks=Sealed(state / "asks.json", reviews.pages, "ask"),
-        decisions=Ledger(state / "decisions.json"),
-        answers=Ledger(state / "answers.json"),
         messages=messages,
-        rule_requests=Ledger(state / "rule-requests.json"),
-        dismissals=Ledger(state / "dismissals.json"),
-        humans=People(state / PEOPLE_DB, state / "humans.json"),
-        matrix=Ledger(state / "matrix.json"),
-        leaks=Ledger(state / LEAKS_FILE),
         uploads=uploads,
         host_state=host_state,
         transcripts=Transcripts(transcripts),
@@ -419,6 +437,7 @@ def open_hub(council: Path, pages: Path, public_port: int, state: Path, host_sta
         templates=pages_env,
     )
     hub.sweep_sealed()
+    hub.mirror_never()
     hub.mirror_models()
     hub.access_records()
     return hub

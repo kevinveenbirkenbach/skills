@@ -29,8 +29,8 @@
    * @param {Object} next the settings this save sends.
    * @param {Object} saved the saved settings the page shows.
    * @returns {Array<Object>} the items view.signed_changes() builds for this save: the station origins with the new
-   * urls, the speech threshold, the desktop popups, the SSO settings, the routing setting and the subagent WIP limit,
-   * each only when it changed.
+   * urls, the speech threshold, the desktop popups, the SSO settings, the routing setting, the subagent WIP limit and
+   * the never-diff list (diffs.never), each only when it changed.
    */
   function savedChanges(next, saved) {
     const differs = (one, two) => {
@@ -57,6 +57,7 @@
       ...(differs(next.sso, saved.sso) ? [SignItems.items.sso(next.sso)] : []),
       ...(differs(next.routing, saved.routing) ? [SignItems.items.routing(next.routing)] : []),
       ...(differs(next.wip, saved.wip) ? [SignItems.items.wip(next.wip)] : []),
+      ...(differs((next.diffs || {}).never, (saved.diffs || {}).never) ? [SignItems.items.never(next.diffs.never)] : []),
     ];
   }
 

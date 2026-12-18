@@ -19,10 +19,12 @@
         must lie under APPROVERS_ROOT and --replay under REPLAY_ROOT, owned by
         this account, writable by nobody else, with no symlink on the way
         (trust_store()), as for commit and tree-commit; a review that
-        showed no diff, or whose diff ships a text file without its patch
-        (staged_diff.unshown_paths), is refused, and so is every verify and
-        request where no MEDUSA secret rule loads (masking_rules). The
-        digest also binds the review's commit message.
+        showed no diff is refused, and so is every verify and request
+        where no MEDUSA secret rule loads (masking_rules). A diff whose
+        files ship no patch (staged_diff.unshown_paths, opaque ones) passes:
+        the card named each of them and why before Accept, and the tree
+        and the digest bind them as shown. The digest also binds the
+        review's commit message.
     commit: verify's options; verify, then record the commit itself
         (committing.commit_tree): the commit object of the verified tree on
         the signed parent, with the review's signed commit message, built
@@ -368,9 +370,6 @@ def verified(args: argparse.Namespace, rules: Path | None, ledger: Path, commit:
     diff, sealed, files = reviewed_diff(cwd, item["tree"], parents, view, rules)
     if review_digest(diff, sealed, files, review.get("salt", ""), rules_sha256, review.get("message", ""), parents, view, upstream) != shown:
         raise Refused(f"the staged diff of tree {item['tree']} is not the diff the operator was shown; request a new review")
-    unshown = staged_diff.unshown_paths(diff)
-    if unshown:
-        raise Refused(f"Diff too large to review: split the commit; {len(unshown)} files shipped no patch, first {unshown[0]}")
     check_approved(review.get("proof"), item, args.gate, pinned_trust(args.approvers, args.replay, args.port), time.time())
     return item, review, parents
 

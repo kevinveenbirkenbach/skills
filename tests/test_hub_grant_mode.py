@@ -7,7 +7,7 @@ import unittest
 from hub_support import HUB
 
 TEMPLATES = HUB / "templates"
-MODULES = ["signitems.js", "scriptpick.js", "page-constants.js", "answers.js", "page-reveal.js", "page-dom.js", "page-dialog.js", "page-diff.js", "page-opened.js", "page-codebox.js", "filemode.js", "page-filemode.js", "page-expiry.js", "page-inbox.js", "page-grant.js"]
+MODULES = ["signitems.js", "scriptpick.js", "page-constants.js", "answers.js", "page-reveal.js", "page-dom.js", "page-dialog.js", "unshown.js", "page-diff.js", "page-opened.js", "page-codebox.js", "filemode.js", "page-filemode.js", "page-expiry.js", "page-inbox.js", "page-grant.js"]
 PROBE = r"""
 const fs = require("fs");
 const vm = require("vm");

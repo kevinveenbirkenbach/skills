@@ -7,7 +7,7 @@ import unittest
 from hub_support import HUB
 
 TEMPLATES = HUB / "templates"
-MODULES = ["signitems.js", "scriptpick.js", "linekinds.js", "page-constants.js", "page-reveal.js", "page-dom.js", "page-dialog.js", "page-api.js", "page-passkey.js", "page-diff.js", "page-opened.js", "page-codebox.js", "page-deny.js", "page-inbox.js", "page-grant.js", "page-console.js", "page-rule-request.js", "page-load.js"]
+MODULES = ["signitems.js", "scriptpick.js", "linekinds.js", "page-constants.js", "page-reveal.js", "page-dom.js", "page-dialog.js", "page-api.js", "page-passkey.js", "unshown.js", "page-diff.js", "page-opened.js", "page-codebox.js", "page-deny.js", "page-inbox.js", "page-grant.js", "page-console.js", "page-rule-request.js", "page-load.js"]
 GONE = "operator/gui-agentbox-merge-push"
 NOTICE = "already done or removed elsewhere"
 PROBE = r"""

@@ -498,8 +498,7 @@
    * sha256 of the subject this page shows (approving.shown_subject()); the items approving.signed_of(released()) builds
    * for them, computed from the requests the view drew; and [worktree, files] of every approved review diff they bind.
    * {gone: true} when an entry names a request the page does not list; {refused, words}, the reason and what the toast
-   * says, when an approved review ships no diff at all (unshipped: no diff_sha256 and none drawn), ships a text file
-   * without its patch (missing, patchesMissing()), the diff mode draws
+   * says, when an approved review ships no diff at all (unshipped: no diff_sha256 and none drawn), the diff mode draws
    * its patches as Files only (undrawn, patchesUndrawn()), a file with a patch was never opened (unopened,
    * unopenedOf()) or masked code was never revealed (unrevealed, unrevealedOf()); {other: true, why}, why naming the check and for a card the first differing field (never a value), when an entry has no card and no drawn request, a card or sheet showed something else
    * than would be signed, or an approved review or decision's digest is not the one of the content the view drew.
@@ -533,9 +532,6 @@
         return {other: true, why: "content digest differs from the drawn content"};
       }
       if (entry.verb === "approve" && shown.kind === "review") {
-        if (patchesMissing(drawn).length) {
-          return {refused: "missing", words: `${MISSING_WORDS}: ${patchesMissing(drawn).join(", ")} ships no patch.`};
-        }
         if (patchesUndrawn(card || shown, drawn)) {
           return {refused: "undrawn", words: `${FILES_ONLY_WORDS}: Controls → Diffs draws its patches as Files only.`};
         }

@@ -2,11 +2,13 @@ from __future__ import annotations
 
 import importlib
 import json
+import os
 import shutil
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from hub_case import HubCase
 from hub_support import HUB
@@ -14,6 +16,8 @@ from kvb_orchestrator import diffmodes
 from kvb_orchestrator.errors import ToolError
 
 staged_diff = importlib.import_module("staged_diff")
+hub_limits = importlib.import_module("hub_limits")
+signing = importlib.import_module("signing")
 MODULE = HUB / "templates" / "diffmodes.js"
 PROBE = """
 const M = require(process.argv[1]);
@@ -36,6 +40,7 @@ BINARY_NOTES = json.dumps([staged_diff.binary_note(10, "a" * 64, status) for sta
 
 
 PAGE_DIFF = HUB / "templates" / "page-diff.js"
+UNSHOWN = HUB / "templates" / "unshown.js"
 SCROLL = r"""
 const source = require("fs").readFileSync(process.argv[1], "utf8");
 const stub = new Proxy(function () {}, {get: (target, key) => (key === Symbol.toPrimitive ? () => "" : key === Symbol.iterator ? [][Symbol.iterator].bind([]) : stub), apply: () => stub, construct: () => stub});
@@ -62,7 +67,7 @@ def probed(source: str) -> dict:
 
 def scrolled(source: str) -> dict:
     module = Path(tempfile.mkdtemp()) / "page-diff.js"
-    module.write_text(source, encoding="utf-8")
+    module.write_text(UNSHOWN.read_text(encoding="utf-8") + source, encoding="utf-8")
     return json.loads(subprocess.run(["node", "-e", SCROLL, str(module)], capture_output=True, text=True, check=True).stdout)
 
 
@@ -121,14 +126,26 @@ class TestScrollKeepsTheFold(unittest.TestCase):
 
 class TestSetting(unittest.TestCase):
     def test_the_defaults_are_new_for_every_kind_and_400_lines_and_a_saved_override_still_holds(self):
-        self.assertEqual(diffmodes.DEFAULTS, {"commit": "new", "commit-tree": "new", "review": "new", "ask": "new", "command": "new", "threshold": 400})
+        self.assertEqual(diffmodes.DEFAULTS, {"commit": "new", "commit-tree": "new", "review": "new", "ask": "new", "command": "new", "threshold": 400, "never": list(hub_limits.NEVER_DIFF)})
         self.assertEqual(diffmodes.diffs_setting(dict(diffmodes.DEFAULTS)), diffmodes.DEFAULTS)
-        saved = {**dict.fromkeys(diffmodes.KINDS, "risk"), "commit": "files", "threshold": 120}
+        saved = {**dict.fromkeys(diffmodes.KINDS, "risk"), "commit": "files", "threshold": 120, "never": ["*.glb"]}
         self.assertEqual(diffmodes.diffs_setting(saved), saved)
 
-    def test_an_unknown_kind_mode_or_threshold_is_refused(self):
+    def test_a_setting_saved_before_the_never_diff_list_takes_the_default_list(self):
+        saved = {**dict.fromkeys(diffmodes.KINDS, "risk"), "threshold": 120}
+        self.assertEqual(diffmodes.diffs_setting(saved), {**saved, "never": list(hub_limits.NEVER_DIFF)})
+
+    def test_the_default_never_diff_list_holds_binary_kinds_only(self):
+        kinds = {glob.removeprefix("*.") for glob in hub_limits.NEVER_DIFF}
+        self.assertTrue({*hub_limits.OPAQUE, "glb"} <= kinds)
+        self.assertFalse(kinds & {"lock", "json", "toml", "yml", "yaml", "py", "js", "sh", "txt", "md", "zip", "tar", "gz", "jar", "whl", "wasm", "gltf", "svg"})
+        self.assertTrue(all(glob.startswith("*.") and glob.count("*") == 1 for glob in hub_limits.NEVER_DIFF))
+
+    def test_an_unknown_kind_mode_threshold_or_never_list_is_refused(self):
         for raw in ({**diffmodes.DEFAULTS, "merge": "open"}, {**diffmodes.DEFAULTS, "ask": "hidden"}, {**diffmodes.DEFAULTS, "threshold": 0},
-                    {**diffmodes.DEFAULTS, "threshold": True}, {**diffmodes.DEFAULTS, "threshold": 4.5}, [], {"commit": "open"}):
+                    {**diffmodes.DEFAULTS, "threshold": True}, {**diffmodes.DEFAULTS, "threshold": 4.5}, [], {"commit": "open"},
+                    {**diffmodes.DEFAULTS, "never": "*.glb"}, {**diffmodes.DEFAULTS, "never": ["*.glb", "*.glb"]}, {**diffmodes.DEFAULTS, "never": [""]},
+                    {**diffmodes.DEFAULTS, "never": ["a\nb"]}, {**diffmodes.DEFAULTS, "never": [3]}, {**diffmodes.DEFAULTS, "never": [f"*.{n}" for n in range(201)]}):
             with self.subTest(raw=raw), self.assertRaises(ToolError):
                 diffmodes.diffs_setting(raw)
 
@@ -144,6 +161,45 @@ class TestHubDiffs(HubCase):
         self.assertEqual(self.snapshot()["settings"]["diffs"], {**diffmodes.DEFAULTS, "commit": "files", "threshold": 120})
         self.assertEqual(self.save({**diffmodes.DEFAULTS, "commit": "hidden"}), 400)
         self.assertEqual(self.snapshot()["settings"]["diffs"]["commit"], "files")
+
+    def never_proof(self, never: list[str]) -> dict:
+        """Args:
+            never: the never-diff list the passkey signs a save of.
+
+        Returns:
+            The pinned passkey's proof over the items /api/settings/sign
+            asks for that save, exactly signing.never_item(never).
+        """
+        payload = {**self.snapshot()["settings"], "diffs": {**diffmodes.DEFAULTS, "never": never}}
+        status, _, body = self.post_json("/api/settings/sign", payload, self.guard(self.host))
+        self.assertEqual(status, 200, body)
+        request = json.loads(body)["payload"]
+        self.assertEqual(request["items"], [signing.item_hash(signing.never_item(never))])
+        return self.signer.proof(request, self.origin)
+
+    def save_signed(self, never: list[str], proof: dict | None) -> tuple[int, bytes]:
+        current = self.snapshot()["settings"]
+        status, _, body = self.post_json("/api/settings", {**current, "diffs": {**diffmodes.DEFAULTS, "never": never}, "proof": proof}, self.guard(self.host))
+        return status, body
+
+    def test_the_never_diff_list_starts_at_its_defaults_and_a_change_needs_the_passkey_over_exactly_the_new_list(self):
+        mirrored = self.council / hub_limits.NEVER_FILE
+        defaults = list(hub_limits.NEVER_DIFF)
+        self.assertEqual((self.snapshot()["settings"]["diffs"]["never"], json.loads(mirrored.read_text(encoding="utf-8"))), (defaults, defaults))
+        edited = ["*.glb", "assets/models/*"]
+        self.assertEqual(self.save_signed(edited, None), (400, b"not signed: no signature\n"))
+        self.signer = self.pin()
+        status, _ = self.save_signed(edited, self.never_proof(["*.glb"]))
+        self.assertEqual(status, 400)
+        self.assertEqual((self.snapshot()["settings"]["diffs"]["never"], json.loads(mirrored.read_text(encoding="utf-8"))), (defaults, defaults))
+        status, body = self.save_signed(edited, self.never_proof(edited))
+        self.assertEqual(status, 200, body)
+        self.assertEqual((self.snapshot()["settings"]["diffs"]["never"], json.loads(mirrored.read_text(encoding="utf-8"))), (edited, edited))
+        with mock.patch.dict(os.environ, {"AGENTS_COUNCIL_ROOT": str(self.council)}):
+            self.assertEqual(staged_diff.never_globs(), tuple(edited))
+        self.assertEqual(self.save({**diffmodes.DEFAULTS, "never": edited, "commit": "files"}), 200)
+        self.assertEqual(self.save({**diffmodes.DEFAULTS, "never": ["*.glb", "*.glb"]}), 400)
+        self.assertEqual(json.loads(mirrored.read_text(encoding="utf-8")), edited)
 
 
 if __name__ == "__main__":

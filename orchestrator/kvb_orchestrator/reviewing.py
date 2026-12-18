@@ -203,7 +203,7 @@ class Reviewing:
         score = " ".join(bounded(arguments, "score", SCORE_LIMIT).split())
         agent = declared_agent(arguments)
         agent_session = field(arguments, "agent_session") if "agent_session" in arguments else ""
-        diff = valid_diff(arguments["diff"]) if "diff" in arguments else None
+        diff = valid_diff(arguments["diff"], self.settings.get()["diffs"]["never"]) if "diff" in arguments else None
         sealed = valid_sealed(arguments["sealed"], diff) if "sealed" in arguments else None
         files = valid_files(arguments["files"], diff) if "files" in arguments else None
         if diff is None and any(name in arguments for name in PART_DIGESTS):

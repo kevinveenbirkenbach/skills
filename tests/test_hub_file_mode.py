@@ -28,6 +28,7 @@ from test_hub_operator_tasks import (
 )
 
 staged_diff = importlib.import_module("staged_diff")
+diffmask = importlib.import_module("diffmask")
 sandbox_paths = importlib.import_module("sandbox_paths")
 hub_limits = importlib.import_module("hub_limits")
 TEMPLATES = HUB / "templates"
@@ -92,9 +93,9 @@ def per_side(texts: list[str | None], patterns: list) -> list[str | None]:
 
 
 def after_last_separator(line: str, spans: list[tuple[int, int]]) -> set[str]:
-    pieces = [line[begin:end] for begin, end in staged_diff.merged(spans)]
-    found = {candidate for piece in pieces for candidate in (piece.strip(), staged_diff.VALUE_SEPARATOR.split(piece)[-1].strip().strip(staged_diff.VALUE_QUOTES))}
-    return {value for value in found if len(value) >= staged_diff.VALUE_FLOOR}
+    pieces = [line[begin:end] for begin, end in diffmask.merged(spans)]
+    found = {candidate for piece in pieces for candidate in (piece.strip(), diffmask.VALUE_SEPARATOR.split(piece)[-1].strip().strip(diffmask.VALUE_QUOTES))}
+    return {value for value in found if len(value) >= diffmask.VALUE_FLOOR}
 
 
 def quoted_leaks() -> dict[str, bool]:
@@ -262,7 +263,7 @@ class TestStagedFiles(unittest.TestCase):
         self.assertEqual(files["gone.txt"], {"old": "bye", "new": None})
         self.assertEqual(files["app.py"], {"old": "keep = 1\nold = 2", "new": f"keep = 1\nnew = 3\n{MASK_TEXT}\nprint(1)"})
         self.assertNotIn("plain-example", json.dumps(files))
-        self.assertEqual(diffs.valid_files(files, diffs.valid_diff(diff)), files)
+        self.assertEqual(diffs.valid_files(files, diffs.valid_diff(diff, diffs.limits.NEVER_DIFF)), files)
         self.assertEqual(sealed["app.py"].count(SECRET), 1)
 
     def test_negative_control_a_secret_outside_the_hunk_stays_masked_in_the_whole_file(self):

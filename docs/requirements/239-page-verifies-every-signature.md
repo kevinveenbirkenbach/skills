@@ -326,14 +326,19 @@ Each is fixed and tested with a negative control:
   `test_passkey_off_signs_only_the_switch_on_the_page_showed`.
 - Dropped patches: `staged_diff` gives every text file that ships no patch
   a note (over the diff limit, a text side over the blob limit, denied
-  path; `hub_limits.UNSHOWN`) and the page shows it. A review grant is
-  refused while such a file is listed ("Diff too large to review: split
-  the commit", `patchesMissing`), and `approval.py verify` refuses the same
-  case (`unshown_paths`). A masked file whose patch is dropped past the diff
-  limit gets the same note. A submodule ships the `Subproject commit <id>`
-  lines git diff shows, drawn and signed like any patch. Tests:
-  `test_a_review_grant_whose_text_file_ships_no_patch_is_refused_and_a_binary_one_is_not`,
-  `test_a_review_whose_text_file_shipped_no_patch_is_refused_at_commit`,
+  path; `hub_limits.UNSHOWN`) and the page shows it. Since operator order
+  6fe3e683 (2026-12-18) such a file no longer blocks Accept: the commit
+  card names every file that shows no patch and why (on the never-diff list
+  of Controls › Diffs, over the diff limit) before Accept, and the grant
+  and `approval.py verify` pass, bound by the reviewed tree and the shown
+  diff's digest. A file on the never-diff list ships as status B with its
+  size and sha256 only, never its bytes. A masked file whose patch is
+  dropped past the diff limit gets the same note. A submodule ships the
+  `Subproject commit <id>` lines git diff shows, drawn and signed like any
+  patch. Tests:
+  `test_a_review_grant_signs_whatever_files_ship_no_patch_since_the_tree_binds_them`,
+  `test_a_review_whose_text_file_shipped_no_patch_verifies_bound_by_the_reviewed_tree`,
+  `test_accept_passes_with_files_that_ship_no_patch_bound_by_the_reviewed_tree`,
   `test_a_side_over_the_blob_limit_or_under_a_denied_path_ships_a_note_and_counts_as_unshown`,
   `test_past_the_cap_the_rest_is_listed_by_stat_only_and_counts_as_unshown_a_masked_file_included`,
   `test_a_submodule_bump_ships_the_subproject_lines_git_diff_shows`.

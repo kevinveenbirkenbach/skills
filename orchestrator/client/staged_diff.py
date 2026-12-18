@@ -26,10 +26,11 @@ Returns:
         when it changed. patch holds the unified hunks; a gitlink side reads
         "Subproject commit <id>" as git diff shows it, and every other side
         reads as escaped() text. patch is empty for an opaque file (status
-        B): every side of it is opaque(), its extension in
-        hub_limits.OPAQUE with matching magic bytes in its first
-        BINARY_PROBE bytes (read streamed over BLOB_LIMIT), a NUL or a byte
-        that is no UTF-8 among them, mode 100644 and no "#!" prefix; its
+        B): every side of it is opaque(), its path on the never-diff list
+        (never_globs()), for an extension of hub_limits.OPAQUE with
+        matching magic bytes in its first BINARY_PROBE bytes (read
+        streamed over BLOB_LIMIT), a NUL or a byte that is no UTF-8 among
+        them, mode 100644 and no "#!" prefix; its
         note is binary_note() of its new side, its old one when deleted,
         with its A, D or M. patch is empty with an UNSHOWN note for a side
         over BLOB_LIMIT bytes that is not opaque (counted 0/0), a path
@@ -98,13 +99,11 @@ message_text() checks, never the working tree itself.
 
 from __future__ import annotations
 
-import bisect
 import codecs
 import contextlib
 import difflib
 import fnmatch
 import hashlib
-import itertools
 import json
 import os
 import pwd
@@ -117,6 +116,18 @@ from pathlib import Path
 
 import hub_limits
 import sandbox_paths
+from diffmask import (
+    Patterns,
+    hit_spans,
+    mask_of,
+    masked,
+    masked_patch,
+    merged,
+    secret_values,
+    text_lines,
+    value_spans,
+    values_index,
+)
 from shell_segments import git_words, index_only, long_option
 
 DIFF_LIMIT = hub_limits.DIFF_LIMIT
@@ -133,11 +144,8 @@ SEALED_LIMIT = hub_limits.SEALED_LIMIT
 FILES_LIMIT = hub_limits.FILES_LIMIT
 BLOB_LIMIT = 2 << 20
 BINARY_PROBE = 8000
+NEVER_BYTES = 64 << 10
 CONTEXT = 3
-VALUE_FLOOR = 6
-VALUE_SEPARATOR = re.compile(r"[=:]")
-VALUE_QUOTES = "\"'` \t"
-VALUE_QUOTED = re.compile(r'"([^"]*)"|\'([^\']*)\'|`([^`]*)`')
 GIT_TIMEOUT = 30
 GITLINK = "160000"
 LFS_POINTER = b"version https://git-lfs"
@@ -174,13 +182,8 @@ MERGE_FLAGS = frozenset({
 LAYOUT = "unexpected ls-files --debug layout"
 RECORD = re.compile(rb"[0-7]{6} (?:[0-9a-f]{40}|[0-9a-f]{64}) [0-3]\t.+", re.DOTALL)
 FLAGS_LINE = re.compile(rb"  size: [0-9]+\tflags: ([0-9a-f]+)")
-ARMOUR =re.compile(r"-----BEGIN [A-Z0-9 ]+-----")
-ARMOUR_END = re.compile(r"-----END [A-Z0-9 ]+-----")
-HUNK = re.compile(r"@@ -([0-9]+)(?:,[0-9]+)? \+([0-9]+)(?:,[0-9]+)? @@")
 CONTROL = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f⟨⟩\udc80-\udcff]")
-Patterns = list[re.Pattern]
 Rules = list[tuple[tuple[str, ...], Patterns]]
-Spans = list[list[tuple[int, int]]]
 
 
 class DiffError(Exception):
@@ -282,10 +285,52 @@ def escaped(data: bytes) -> str:
     return CONTROL.sub(lambda hit: f"⟨U+{ord(hit[0]):04X}⟩" if ord(hit[0]) < 0xDC00 else f"⟨0x{ord(hit[0]) - 0xDC00:02X}⟩", data.decode("utf-8", "surrogateescape"))
 
 
-def opaque(path: str, side: tuple[str, str], head: bytes) -> bool:
-    kinds = hub_limits.OPAQUE.get(hub_limits.extension(path), ())
-    magic = any(all(head[at : at + len(magic)] == magic for at, magic in kind) for kind in kinds)
-    return side[0] == hub_limits.OPAQUE_MODE and not head.startswith(b"#!") and magic and not textual(head)
+def opaque(path: str, side: tuple[str, str], head: bytes, never: tuple[str, ...]) -> bool:
+    """Args:
+        path: the path as the diff shows it.
+        never: the never-diff list in force (never_globs()).
+
+    Returns:
+        Whether the side ships opaque: mode OPAQUE_MODE, no "#!" prefix,
+        a head that is not textual(), a path never lists and, for a kind of
+        hub_limits.OPAQUE, its magic bytes.
+    """
+    kinds = hub_limits.OPAQUE.get(hub_limits.extension(path))
+    magic = kinds is None or any(all(head[at : at + len(magic)] == magic for at, magic in kind) for kind in kinds)
+    return side[0] == hub_limits.OPAQUE_MODE and not head.startswith(b"#!") and magic and not textual(head) and hub_limits.never_listed(path, never)
+
+
+def council_root() -> Path:
+    """Returns:
+        The council root as councilroot.py root() resolves it: an absolute
+        AGENTS_COUNCIL_ROOT, else agents-shared under an absolute
+        XDG_STATE_HOME, else AGENTS_SHARED.
+    """
+    explicit, state = os.environ.get("AGENTS_COUNCIL_ROOT", ""), os.environ.get("XDG_STATE_HOME", "")
+    return Path(explicit) if os.path.isabs(explicit) else Path(state) / AGENTS_SHARED.name if os.path.isabs(state) else AGENTS_SHARED
+
+
+def never_globs() -> tuple[str, ...]:
+    """Returns:
+        The never-diff list the hub mirrors into hub_limits.NEVER_FILE of
+        council_root(); hub_limits.NEVER_DIFF while that file is missing, a
+        link, no regular file, over NEVER_BYTES or no never-diff list
+        (hub_limits.never_problem()). Peers can write the council, so the
+        hub checks every opaque entry against its own list and approval.py
+        recomputes the diff under the list it reads then: a planted list
+        only fails a request or a grant, it never hides a patch.
+    """
+    try:
+        handle = os.open(council_root() / hub_limits.NEVER_FILE, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return hub_limits.NEVER_DIFF
+    with os.fdopen(handle, "rb") as file:
+        raw = file.read(NEVER_BYTES + 1) if stat.S_ISREG(os.fstat(handle).st_mode) else b""
+    try:
+        found = json.loads(raw) if 0 < len(raw) <= NEVER_BYTES else None
+    except ValueError:
+        return hub_limits.NEVER_DIFF
+    return tuple(found) if hub_limits.never_problem(found) is None else hub_limits.NEVER_DIFF
 
 
 def textual(head: bytes) -> bool:
@@ -445,11 +490,6 @@ def parent_tree(top: Path, parents: list[str]) -> dict[str, tuple[str, str]]:
     return listed(git(top, ["ls-tree", "-r", "-z", "--full-tree", parents[0]], None), 2) if parents else {}
 
 
-def text_lines(text: str) -> list[str]:
-    lines = text.split("\n")
-    return lines[:-1] if lines[-1] == "" else lines
-
-
 def rules_digest(root: Path | None) -> str:
     """Returns:
         The sha256 hex of the canonical [path, sha256 of its bytes] of every
@@ -552,90 +592,6 @@ def rule_patterns(path: str, rules: Rules) -> Patterns:
 
 def any_pattern(rules: Rules | None) -> bool:
     return bool(rules) and any(patterns for _, patterns in rules)
-
-
-def armour_lines(lines: list[str]) -> set[int]:
-    """Returns:
-        The numbers (from 0) of every line from an ARMOUR line through its
-        ARMOUR_END line, through the last line when no end follows.
-    """
-    found, inside = set(), False
-    for number, line in enumerate(lines):
-        inside = inside or ARMOUR.search(line) is not None
-        if inside:
-            found.add(number)
-            inside = ARMOUR_END.search(line) is None
-    return found
-
-
-def hit_spans(text: str, patterns: Patterns) -> Spans:
-    """Returns:
-        Per line of text (text_lines), the [start, end) columns that a match
-        of a pattern covers, the whole line inside an armour block.
-    """
-    lines = text_lines(text)
-    spans: Spans = [[] for _ in lines]
-    starts = list(itertools.accumulate((len(line) + 1 for line in lines), initial=0))
-    for number in armour_lines(lines):
-        spans[number].append((0, len(lines[number])))
-    for pattern in patterns:
-        for match in pattern.finditer(text):
-            for number in range(bisect.bisect_right(starts, match.start()) - 1, len(lines)):
-                if starts[number] >= match.end():
-                    break
-                begin, end = max(match.start(), starts[number]) - starts[number], min(match.end(), starts[number] + len(lines[number])) - starts[number]
-                if end > begin:
-                    spans[number].append((begin, end))
-    return spans
-
-
-def merged(spans: list[tuple[int, int]]) -> list[tuple[int, int]]:
-    found: list[tuple[int, int]] = []
-    for begin, end in sorted(spans):
-        if found and begin <= found[-1][1]:
-            found[-1] = (found[-1][0], max(found[-1][1], end))
-        else:
-            found.append((begin, end))
-    return found
-
-
-def mask_of(clear: str) -> str:
-    return MASK if hub_limits.TOKEN.fullmatch(clear) else hub_limits.MASK_TEXT
-
-
-def masked(line: str, spans: list[tuple[int, int]]) -> str:
-    parts, at = [], 0
-    for begin, end in merged(spans):
-        parts += [line[at:begin], mask_of(line[begin:end])]
-        at = end
-    return "".join([*parts, line[at:]])
-
-
-def masked_patch(lines: list[str], old: Spans, new: Spans) -> list[str]:
-    """Args:
-        lines: unified diff lines from the first hunk header on.
-        old, new: hit_spans() of the old and the new text.
-
-    Returns:
-        The lines with every span of their old or new line masked; a
-        context line takes the spans of both sides.
-    """
-    found, before, after = [], 0, 0
-    for line in lines:
-        hunk = HUNK.match(line)
-        if hunk:
-            before, after = int(hunk.group(1)) - 1, int(hunk.group(2)) - 1
-            found.append(line)
-            continue
-        sign, spans = line[:1], []
-        if sign in " -":
-            spans += old[before]
-            before += 1
-        if sign in " +":
-            spans += new[after]
-            after += 1
-        found.append(sign + masked(line[1:], spans) if spans else line)
-    return found
 
 
 def entry(head: dict, before: bytes | None, after: bytes | None, rules: Rules | None, unread: str) -> tuple[dict, list[str], list[str] | None]:
@@ -827,11 +783,14 @@ def shown_path(path: str) -> str:
     return shown
 
 
-def path_entry(path: str, pair: tuple[tuple[str, str] | None, tuple[str, str] | None], contents: dict[str, bytes | None], oversize: dict[str, tuple[bytes, int, str]], rules: Rules | None) -> tuple[dict, list[str], list[str] | None]:
+def path_entry(path: str, pair: tuple[tuple[str, str] | None, tuple[str, str] | None], contents: dict[str, bytes | None], oversize: dict[str, tuple[bytes, int, str]], policy: tuple[Rules | None, tuple[str, ...]]) -> tuple[dict, list[str], list[str] | None]:
     """Args:
         pair: the path's old and new side, None where it does not exist.
         oversize: streamed() of each blob over BLOB_LIMIT (fetched()).
+        policy: (secret_rules(), never_globs()): the rules entry() masks
+            with and the never-diff list opaque() reads.
     """
+    rules, never = policy
     before, after = pair
     status = "A" if before is None else "D" if after is None else "M"
     modes = list(dict.fromkeys(side[0] for side in pair if side is not None))
@@ -839,7 +798,7 @@ def path_entry(path: str, pair: tuple[tuple[str, str] | None, tuple[str, str] | 
     if any(side is not None and side[1] in contents and contents[side[1]] is None for side in pair):
         return entry(head, None, None, rules, DENIED)
     heads = {side[1]: oversize[side[1]][0] if side[1] in oversize else content_of(side, contents) for side in pair if side is not None}
-    if all(side is None or opaque(path, side, heads[side[1]]) for side in pair):
+    if all(side is None or opaque(head["path"], side, heads[side[1]], never) for side in pair):
         oid = (before if status == "D" else after)[1]
         size, digest = oversize[oid][1:] if oid in oversize else (len(heads[oid]), hashlib.sha256(heads[oid]).hexdigest())
         return {**head, "status": "B", "additions": 0, "deletions": 0, "note": binary_note(size, digest, status)}, [], None
@@ -875,52 +834,6 @@ def unshown_paths(diff: list[dict]) -> list[str]:
 
 def encoded_size(text: str) -> int:
     return len(json.dumps(text, ensure_ascii=False).encode("utf-8"))
-
-
-def secret_values(line: str, spans: list[tuple[int, int]]) -> set[str]:
-    """Returns:
-        Per merged span of line: its text, the contents of every quoted
-        string in it and, for a key=value or key: value match, the text
-        after the first separator without quotes; each at least VALUE_FLOOR
-        characters long, so a one-letter value never blanks a whole file.
-    """
-    found: set[str] = set()
-    for piece in (line[begin:end] for begin, end in merged(spans)):
-        found |= {piece.strip(), VALUE_SEPARATOR.split(piece, maxsplit=1)[-1].strip().strip(VALUE_QUOTES)}
-        found |= {quoted for groups in VALUE_QUOTED.findall(piece) for quoted in groups}
-    return {value for value in found if len(value) >= VALUE_FLOOR}
-
-
-def values_index(values: set[str]) -> tuple[frozenset[str], dict[str, list[int]], frozenset[str]]:
-    """Returns:
-        (values, lengths, prefixes), built once for a whole file pair: the
-        distinct value lengths, longest first, under each first VALUE_FLOOR
-        characters, and those prefixes.
-
-    A regex alternation or a startswith() per value is no index here: both
-    try every value at each position, 10 s for 5000 values sharing a prefix
-    over 175 KB; a set lookup per distinct length is not.
-    """
-    lengths: dict[str, set[int]] = {}
-    for value in values:
-        lengths.setdefault(value[:VALUE_FLOOR], set()).add(len(value))
-    return frozenset(values), {prefix: sorted(found, reverse=True) for prefix, found in lengths.items()}, frozenset(lengths)
-
-
-def value_spans(line: str, index: tuple[frozenset[str], dict[str, list[int]], frozenset[str]]) -> list[tuple[int, int]]:
-    """Returns:
-        The span of the longest value of values_index() starting at each
-        position of line, overlapping ones included.
-    """
-    values, lengths, prefixes = index
-    found: list[tuple[int, int]] = []
-    for at in range(len(line) - VALUE_FLOOR + 1):
-        prefix = line[at:at + VALUE_FLOOR]
-        if prefix in prefixes:
-            size = next((size for size in lengths[prefix] if line[at:at + size] in values), 0)
-            if size:
-                found.append((at, at + size))
-    return found
 
 
 def masked_texts(texts: list[str | None], patterns: Patterns) -> list[str | None]:
@@ -993,10 +906,11 @@ def collected(cwd: Path, found_sides: tuple[dict, dict, dict[str, bytes | None]]
         shown_path(path)
     oversize = fetched(cwd, old, new, changed, contents)
     secrets = secret_rules(rules)
+    never = never_globs()
     diff, sealed, spent, kept, full = [], {}, 0, 0, False
     files, filled = {}, 0
     for path in changed:
-        found, lines, clear = path_entry(path, (old.get(path), new.get(path)), contents, oversize, secrets)
+        found, lines, clear = path_entry(path, (old.get(path), new.get(path)), contents, oversize, (secrets, never))
         if external(path, new.get(path), contents, lines):
             found, lines, clear = {**found, "note": hub_limits.EXTERNAL}, [], None
         elif new.get(path) is not None and new[path][0] == GITLINK and not found["note"]:
