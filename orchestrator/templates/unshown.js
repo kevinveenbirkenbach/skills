@@ -21,7 +21,7 @@ const Unshown = (() => {
    * text file with an empty patch and an UNSHOWN note, its words after UNSHOWN_NOTE (too large, denied, external), or
    * changed lines without a hidden note, which a reveal shows, LEFT_WORDS (staged_diff.unshown_paths()).
    */
-  const unshownOf = (diff, never, hidden) => diff.flatMap((file) => {
+  const filesUnshown = (diff, never, hidden) => diff.flatMap((file) => {
     const note = String(file.note || "");
     if (file.status === "B") {
       return [{path: file.path, why: neverListed(file.path, never) ? NEVER_WORDS : BINARY_WORDS}];
@@ -36,7 +36,7 @@ const Unshown = (() => {
   });
 
   /**
-   * @param {Object[]} unshown unshownOf() of a diff.
+   * @param {Object[]} unshown filesUnshown() of a diff.
    * @returns {string} how many files ship no patch and why, grouped by why with their paths, "" for none.
    */
   const unshownWords = (unshown) => {
@@ -46,7 +46,7 @@ const Unshown = (() => {
     return unshown.length ? `${unshown.length} ${unshown.length === 1 ? "file shows" : "files show"} no patch, bound by the reviewed tree: ${parts.join("; ")}` : "";
   };
 
-  return {UNSHOWN_NOTE, NEVER_WORDS, BINARY_WORDS, LEFT_WORDS, neverListed, unshownOf, unshownWords};
+  return {UNSHOWN_NOTE, NEVER_WORDS, BINARY_WORDS, LEFT_WORDS, neverListed, unshownOf: filesUnshown, unshownWords};
 })();
 
 if (typeof module === "object" && module.exports) module.exports = Unshown;

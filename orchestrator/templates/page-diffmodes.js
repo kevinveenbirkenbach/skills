@@ -52,7 +52,7 @@
    * signs it bound by the reviewed tree. A change saves the list to the hub, which mirrors it to the diff builders.
    */
   function neverRow(diffs) {
-    const never = h("textarea", {class: "field never-diff", rows: "6", spellcheck: "false", ...named("Never diff", "One glob per line, e.g. *.glb or assets/models/*: a binary file it matches never shows a patch, only its size and sha256; a file that reads as text, or a listed kind without its magic bytes, always shows")});
+    const never = h("textarea", {class: "field never-diff", rows: "6", spellcheck: "false", "data-no-history": "a settings list is edited in place, never recalled", ...named("Never diff", "One glob per line, e.g. *.glb or assets/models/*: a binary file it matches never shows a patch, only its size and sha256; a file that reads as text, or a listed kind without its magic bytes, always shows")});
     never.value = (diffs.never || []).join("\n");
     never.addEventListener("change", () => {
       const globs = [...new Set(never.value.split("\n").map((line) => line.trim()).filter(Boolean))];
