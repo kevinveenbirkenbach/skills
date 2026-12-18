@@ -8,7 +8,7 @@ import unittest
 
 from hub_support import HUB
 
-DIFF = "\n".join(str(HUB / "templates" / name) for name in ("page-diff.js", "page-opened.js"))
+DIFF = "\n".join(str(HUB / "templates" / name) for name in ("unshown.js", "page-diff.js", "page-opened.js"))
 PROBE = r"""
 const fs = require("fs");
 const source = process.argv[1].split("\n").map((path) => fs.readFileSync(path, "utf8")).join("\n");

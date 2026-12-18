@@ -10,7 +10,7 @@ from pathlib import Path
 from hub_support import HUB
 
 TEMPLATES = HUB / "templates"
-SOURCES = ["page-constants.js", "page-diff.js", "page-palette.js", "page-context.js"]
+SOURCES = ["page-constants.js", "unshown.js", "page-diff.js", "page-palette.js", "page-context.js"]
 GENERAL_TAIL = ["Radio …", "Mute radio", "Cancel mayday", "Drain", "Suspend", "Resume", "Settings …", "Music on", "Toggle control room", "Enable notifications", "Keyboard shortcuts"]
 SKY = ["Look at the sky", "Colors: Sky (follows the light outside)", "Colors: Always light", "Colors: Always dark", "Colors: Custom colors", "Location and colors …"]
 AGENTS_TAB = ["Agents: Orbit", "Agents: Chord", "Agents: Swimlane", "Agents: Tree", "Agents: 3D", "Agents: Hierarchy", "Priority …"]

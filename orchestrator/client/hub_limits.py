@@ -23,8 +23,9 @@
         DIFF_LIMIT, a text side over the blob limit, a path the sandbox
         denies, or EXTERNAL: a Git LFS pointer, a .lfsconfig, or a
         .gitattributes change adding a filter= or working-tree-encoding
-        line, whose committed bytes are not what checkout writes; a grant
-        of such a diff is refused, split the commit.
+        line, whose committed bytes are not what checkout writes; the card
+        names every such file and why before Accept, and the reviewed tree
+        binds its bytes.
     GITLINK_NOTE: the note of a submodule entry whose new side is a commit
         id: its patch names that commit, whose code the review never shows.
     BINARY_CHANGES: per git status of an opaque file the word its note
@@ -37,9 +38,30 @@
         tuple of (offset, bytes) that must all match. Only a side of mode
         100644 without a "#!" prefix and with a NUL or a byte that is no
         UTF-8 in its probe counts; every other file is text. Archives and
-        databases are not listed: their members would sign unseen.
+        databases are not listed: their members would sign unseen. A kind
+        of OPAQUE ships opaque only while the never-diff list in force
+        lists it too.
     extension: the lowercased extension of a path's file name, "" without
         one, the key OPAQUE is looked up by.
+    NEVER_DIFF: the default never-diff list, the globs of the files that
+        ship opaque (status B, size and sha256, never a patch, never their
+        bytes) under the same mode, "#!" and probe checks as OPAQUE, a kind
+        of OPAQUE only with its magic bytes: one glob per kind of OPAQUE
+        (images, 3D models, fonts, audio, video, pdf), so every default
+        kind is magic-checked; never an archive, a lockfile or any text, so
+        a supply-chain change always shows. The operator edits the list in
+        Controls › Diffs (settings diffs.never); the hub mirrors it into
+        NEVER_FILE of the council for the diff builders. A glob the
+        operator adds for a kind without magic bytes rests on the probe
+        check alone.
+    NEVER_FILE: the council file holding the never-diff list in force.
+    NEVER_CAP: the most globs the never-diff list holds.
+    NEVER_GLOB: the regex every glob of it matches: 1 to 200 characters
+        without a control character.
+    never_problem: why a value is no never-diff list, None for one.
+    never_listed: whether a glob of a never-diff list matches the whole
+        path, case-insensitively, * standing for any run of characters,
+        / included, and ? for one; page-diff.js neverListed() matches alike.
     SEALED_LIMIT: bytes of JSON-encoded clear patch text of the masked and
         withheld files one request carries apart from its diff, for a
         signed reveal.
@@ -130,6 +152,7 @@ BINARY_CHANGES = {"A": "added", "D": "deleted", "M": "changed"}
 BINARY = re.compile(rf"binary (?:{'|'.join(BINARY_CHANGES.values())}), [0-9]+ bytes, sha256 [0-9a-f]{{64}}")
 OPAQUE_MODE = "100644"
 JPEG = (((0, b"\xff\xd8\xff"),),)
+TIFF = (((0, b"II*\x00"),), ((0, b"MM\x00*"),))
 OPAQUE = {
     "png": (((0, b"\x89PNG\r\n\x1a\n"),),),
     "jpg": JPEG,
@@ -148,12 +171,46 @@ OPAQUE = {
     "ogg": (((0, b"OggS"),),),
     "wav": (((0, b"RIFF"), (8, b"WAVE")),),
     "webm": (((0, b"\x1a\x45\xdf\xa3"),),),
+    "glb": (((0, b"glTF"),),),
+    "fbx": (((0, b"Kaydara FBX Binary"),),),
+    "blend": (((0, b"BLENDER"),),),
+    "usdc": (((0, b"PXR-USDC"),),),
+    "ktx2": (((0, b"\xabKTX 20\xbb"),),),
+    "exr": (((0, b"\x76\x2f\x31\x01"),),),
+    "tif": TIFF,
+    "tiff": TIFF,
+    "psd": (((0, b"8BPS"),),),
+    "avif": (((4, b"ftypavi"),),),
+    "heic": (((4, b"ftypheic"),), ((4, b"ftypmif1"),)),
+    "flac": (((0, b"fLaC"),),),
+    "m4a": (((4, b"ftyp"),),),
+    "opus": (((0, b"OggS"),),),
+    "mov": (((4, b"ftyp"),), ((4, b"moov"),)),
+    "m4v": (((4, b"ftyp"),),),
+    "mkv": (((0, b"\x1a\x45\xdf\xa3"),),),
+    "avi": (((0, b"RIFF"), (8, b"AVI ")),),
 }
+NEVER_DIFF = tuple(f"*.{kind}" for kind in OPAQUE)
+NEVER_FILE = "never-diff.json"
+NEVER_CAP = 200
+NEVER_GLOB = re.compile(r"[^\x00-\x1f\x7f]{1,200}")
 
 
 def extension(path: str) -> str:
     name = path.rsplit("/", 1)[-1]
     return name.rsplit(".", 1)[-1].lower() if "." in name.lstrip(".") else ""
+
+
+def never_problem(value: object) -> str | None:
+    if not isinstance(value, list) or len(value) > NEVER_CAP:
+        return f"the never-diff list must be a list of at most {NEVER_CAP} globs"
+    if not all(isinstance(glob, str) and NEVER_GLOB.fullmatch(glob) for glob in value) or len(set(value)) != len(value):
+        return "every never-diff glob must be distinct, 1 to 200 characters without a control character"
+    return None
+
+
+def never_listed(path: str, globs: list[str] | tuple[str, ...]) -> bool:
+    return any(re.fullmatch("".join(".*" if char == "*" else "." if char == "?" else re.escape(char) for char in glob), path, re.IGNORECASE | re.DOTALL) for glob in globs)
 
 
 def named(word: str, *keys: str) -> bool:

@@ -37,7 +37,11 @@ def counted(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
-def diff_entry(entry: object) -> dict:
+def diff_entry(entry: object, never: list[str]) -> dict:
+    """Args:
+        never: the never-diff list in force (settings diffs.never); only a
+            path it lists may ship as binary.
+    """
     if not isinstance(entry, dict) or set(entry) != set(DIFF_KEYS):
         raise ToolError(f"every diff entry must be an object with exactly {', '.join(DIFF_KEYS)}")
     path, patch, mode = entry["path"], entry["patch"], entry["mode"]
@@ -48,16 +52,19 @@ def diff_entry(entry: object) -> dict:
     if not counted(entry["additions"]) or not counted(entry["deletions"]) or not isinstance(patch, str) or (entry["status"] == "B" and patch):
         raise ToolError("additions and deletions must be counts, patch text, empty for a binary file")
     note = entry["note"]
-    if entry["status"] == "B" and (mode != limits.OPAQUE_MODE or limits.extension(path) not in limits.OPAQUE):
-        raise ToolError(f"only a file of mode {limits.OPAQUE_MODE} named as one of {', '.join(limits.OPAQUE)} may ship as binary")
+    if entry["status"] == "B" and (mode != limits.OPAQUE_MODE or not limits.never_listed(path, never)):
+        raise ToolError(f"only a file of mode {limits.OPAQUE_MODE} on the never-diff list of Controls › Diffs may ship as binary")
     binary = entry["status"] == "B" and isinstance(note, str) and limits.BINARY.fullmatch(note)
     if not (binary or note in NOTES) or (note in (limits.WITHHELD, *limits.UNSHOWN) and patch):
         raise ToolError(f"note must be empty, {limits.MASKED!r}, {limits.WITHHELD!r}, {limits.GITLINK_NOTE!r}, one of {limits.UNSHOWN!r}, all but the masked and the gitlink with an empty patch, or a binary file's size and sha256")
     return {key: entry[key] for key in DIFF_KEYS}
 
 
-def valid_diff(value: object) -> list[dict]:
-    """Returns:
+def valid_diff(value: object, never: list[str]) -> list[dict]:
+    """Args:
+        never: as diff_entry() takes it.
+
+    Returns:
         The review diff of requirement 003, checked: at most FILE_CAP
         entries, each path once, and at most DIFF_LIMIT bytes of
         JSON-encoded patch text in all, the bound the requesting script
@@ -65,7 +72,7 @@ def valid_diff(value: object) -> list[dict]:
     """
     if not isinstance(value, list) or len(value) > FILE_CAP:
         raise ToolError(f"diff must be a list of at most {FILE_CAP} files")
-    entries = [diff_entry(entry) for entry in value]
+    entries = [diff_entry(entry, never) for entry in value]
     if len({entry["path"] for entry in entries}) != len(entries):
         raise ToolError("a diff must list each path once")
     if sum(len(json.dumps(entry["patch"], ensure_ascii=False).encode("utf-8")) for entry in entries) > DIFF_LIMIT:
@@ -329,16 +336,17 @@ def part_of(arguments: dict, part: str, value: dict | None, salt: str) -> str:
     return named if value is None and named is not None else own
 
 
-def shipped_diff(payload: dict) -> tuple[list[dict] | None, dict[str, str], dict[str, dict]]:
+def shipped_diff(payload: dict, never: list[str]) -> tuple[list[dict] | None, dict[str, str], dict[str, dict]]:
     """Args:
         payload: the hook's ask; its diff, sealed and files are popped.
+        never: as diff_entry() takes it.
 
     Returns:
         The diff (valid_diff()), sealed patches (valid_sealed()) and whole
         files (valid_files()) the ask ships; None, {} and {} for what it
         leaves out.
     """
-    diff = valid_diff(payload.pop("diff")) if "diff" in payload else None
+    diff = valid_diff(payload.pop("diff"), never) if "diff" in payload else None
     sealed = valid_sealed(payload.pop("sealed"), diff) if "sealed" in payload else {}
     files = valid_files(payload.pop("files"), diff) if "files" in payload else {}
     return diff, sealed, files

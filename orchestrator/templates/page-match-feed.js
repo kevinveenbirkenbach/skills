@@ -89,13 +89,12 @@
 
   /**
    * @param {object} card a deck card as withText() makes it.
-   * @returns {object} the card marked stale when it is a commit whose loaded diff holds a file the release always
-   * refuses to grant (patchesMissing()): Accept is then refused up front with that reason on the card, instead of a
-   * grant its agent can never fix, and Reject still closes it; any other card unchanged.
+   * @returns {object} a commit card with a loaded diff carrying unshown, the unshownWords() of its files that ship no
+   * patch (unshownOf()), which the card shows before Accept and Accept signs all the same; any other card unchanged.
    */
-  function passable(card) {
-    const missing = card.kind === "commit" && Array.isArray(card.files) && !card.unshipped && !card.stale ? patchesMissing(card.files.filter((file) => !file.pr)) : [];
-    return missing.length ? {...card, stale: true, stale_reason: `${MISSING_WORDS}: ${missing.length} of its files ship no patch, so Accept can never pass; reject it`} : card;
+  function withUnshown(card) {
+    const unshown = card.kind === "commit" && Array.isArray(card.files) && !card.unshipped ? unshownOf(card.files.filter((file) => !file.pr)) : [];
+    return unshown.length ? {...card, unshown: unshownWords(unshown)} : card;
   }
 
   /**
@@ -110,7 +109,7 @@
   async function deckCard(card, dropped, handed, now) {
     const back = handed[storeKey(card)] || null;
     const parked = dropped.has(storeKey(card)) ? "dropped" : awaitingAgent(back, now) ? "handed" : "";
-    const joined = {...passable(prJoined(withText(card))), handed: back, parked};
+    const joined = {...withUnshown(prJoined(withText(card))), handed: back, parked};
     const signed = Array.isArray(joined.files) && !joined.unshipped ? await signedSeen(placeOf(joined), joined.files.filter((file) => !file.pr)) : {hunks: {}, whole: new Set()};
     return {...joined, seen: signed.hunks, whole: signed.whole};
   }

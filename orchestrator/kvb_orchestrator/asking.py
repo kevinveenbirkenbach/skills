@@ -236,7 +236,7 @@ class Asking:
                 signing.raw_digest() as diff_sha256.
         """
         payload = decode(body)
-        shipped = shipped_diff(payload)
+        shipped = shipped_diff(payload, self.settings.get()["diffs"]["never"])
         digests = ask_digests(payload, shipped)
         key = field(payload, "call_key") if "call_key" in payload else ""
         payload.pop("call_key", None)

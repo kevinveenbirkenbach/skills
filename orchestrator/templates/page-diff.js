@@ -485,20 +485,8 @@
     keep(STORE.signedHunks, [...kept, ...fresh].slice(-SIGNED_HUNKS_KEPT));
   }
 
-  const UNSHOWN_NOTE = "patch not shown";
-  const MISSING_WORDS = "Diff too large to review: split the commit";
-
-  const OPAQUE_KINDS = new Set(["png", "jpg", "jpeg", "gif", "webp", "ico", "bmp", "pdf", "woff", "woff2", "ttf", "otf", "mp3", "mp4", "ogg", "wav", "webm"]);
-
-  /**
-   * @param {Object} file a drawn diff file.
-   * @returns {boolean} whether it may ship as opaque (hub_limits.OPAQUE): status B, mode 100644 and an extension of
-   * the fixed list; any other binary file is a file whose patch is missing.
-   */
-  const opaqueFile = (file) => {
-    const name = String(file.path || "").split("/").pop();
-    return file.status === "B" && file.mode === "100644" && name.replace(/^\.+/, "").includes(".") && OPAQUE_KINDS.has(name.split(".").pop().toLowerCase());
-  };
+  const {unshownWords, unshownOf: unshownIn} = typeof Unshown === "object" ? Unshown : require("./unshown.js");
+  const unshownOf = (diff) => unshownIn(diff, (settings.diffs && settings.diffs.never) || [], HIDDEN_NOTES);
 
   /**
    * @param {Object} file a drawn diff file.
@@ -507,14 +495,6 @@
   const turnsExecutable = (file) => /=> 100755$/.test(String(file.mode || ""));
 
   const mustOpen = (file) => Boolean(file.patch) || turnsExecutable(file);
-
-  /**
-   * @param {Object[]} diff the drawn diff files of a grant.
-   * @returns {string[]} the paths of its files that ship no patch to read (staged_diff.unshown_paths()): a status B file
-   * that is no opaqueFile(), and a text file with an empty patch and an UNSHOWN note or changed lines without a hidden
-   * note, which a reveal shows.
-   */
-  const patchesMissing = (diff) => diff.filter((file) => (file.status === "B" ? !opaqueFile(file) : !file.patch && (String(file.note || "").startsWith(UNSHOWN_NOTE) || (!HIDDEN_NOTES.has(file.note) && (file.additions || 0) + (file.deletions || 0) > 0)))).map((file) => file.path);
 
   /**
    * @param {Object} item the review or Match card a grant signs.

@@ -302,9 +302,11 @@ class View:
             proof is kept beside the settings (sso_config()); and the
             routing setting when it differs, since it picks the model, effort
             and mode of every spawn (332), and the subagent WIP limit when it
-            differs, since it caps every session's spawns (329). The hub
-            dials no url before it is signed, and resolves its redirect
-            targets only after the signature.
+            differs, since it caps every session's spawns (329), and the
+            never-diff list (diffs.never) when it differs, since the files
+            it lists show no patch on any card; the other diffs keys go
+            unsigned. The hub dials no url before it is signed, and resolves
+            its redirect targets only after the signature.
         """
         urls = sorted({stream["url"] for stream in settings["streams"]} - {stream["url"] for stream in saved["streams"]})
         threshold = settings["speech"]["threshold"]
@@ -313,7 +315,8 @@ class View:
         sso = [signing.sso_item(settings["sso"])] if settings["sso"] != saved["sso"] else []
         routing = [signing.routing_item(settings["routing"])] if settings["routing"] != saved["routing"] else []
         wip = [signing.wip_item(settings["wip"])] if settings["wip"] != saved["wip"] else []
-        return streams + speech + ([signing.popups_item(settings["popups"])] if settings["popups"] != saved["popups"] else []) + sso + routing + wip
+        never = [signing.never_item(settings["diffs"]["never"])] if settings["diffs"]["never"] != saved["diffs"]["never"] else []
+        return streams + speech + ([signing.popups_item(settings["popups"])] if settings["popups"] != saved["popups"] else []) + sso + routing + wip + never
 
     def resolved(self, settings: dict, saved: dict) -> tuple[dict, list[str]]:
         """Args:
@@ -399,8 +402,13 @@ class View:
         self.council.mkdir(parents=True, exist_ok=True)
         write_atomic(self.council / NOTIFY, json.dumps(stored["popups"], sort_keys=True).encode())
         write_atomic(self.council / FEEDBACK, json.dumps(stored["feedback"], sort_keys=True).encode())
+        self.mirror_never()
         self.mirror_models()
         return {"settings": stored, "problems": problems}
+
+    def mirror_never(self) -> None:
+        self.council.mkdir(parents=True, exist_ok=True)
+        write_atomic(self.council / limits.NEVER_FILE, json.dumps(self.settings.get()["diffs"]["never"]).encode())
 
     def render(self, nonce: str) -> tuple[str, str]:
         """Args:

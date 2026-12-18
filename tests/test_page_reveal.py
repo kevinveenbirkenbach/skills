@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib
 import json
 import shutil
 import subprocess
@@ -9,8 +10,9 @@ from pathlib import Path
 
 from hub_support import QUEUE_PAGES, signing
 
+glyphs = importlib.import_module("glyphs")
 TEMPLATES = Path(__file__).resolve().parent.parent / "orchestrator" / "templates"
-MODULES = ["page-constants.js", "glossary.js", "answers.js", "ancestry.js", "page-reveal.js", "page-dom.js", "page-face.js", "page-dialog.js", "page-diff.js", "page-codebox.js", "page-rule-request.js", "page-inbox.js", "page-grant.js", "page-leafpager.js", "page-firewall.js", "page-rules.js", "page-review.js", "page-cleanup.js", "page-offices.js", "page-ancestry.js", "page-tasks-prio.js", "kanban.js", "queuetab.js", "queueclock.js", *QUEUE_PAGES, "page-tasks.js"]
+MODULES = ["page-constants.js", "glossary.js", "answers.js", "ancestry.js", "page-reveal.js", "page-dom.js", "page-face.js", "page-dialog.js", "unshown.js", "page-diff.js", "page-codebox.js", "page-rule-request.js", "page-inbox.js", "page-grant.js", "page-leafpager.js", "page-firewall.js", "page-rules.js", "page-review.js", "page-cleanup.js", "page-offices.js", "page-ancestry.js", "page-tasks-prio.js", "kanban.js", "queuetab.js", "queueclock.js", *QUEUE_PAGES, "page-tasks.js"]
 RLO, ZWSP, LRI, SEPARATOR, CARRIAGE = chr(0x202E), chr(0x200B), chr(0x2066), chr(0x2028), chr(0x0D)
 FILLER, NBSP, CGJ, VS15, VS16 = chr(0x3164), chr(0xA0), chr(0x34F), chr(0xFE0E), chr(0xFE0F)
 HIDDEN = (RLO, ZWSP, LRI, SEPARATOR, CARRIAGE, FILLER, NBSP, CGJ, VS16)
@@ -115,7 +117,7 @@ class TestPageReveal(unittest.TestCase):
                 self.assertEqual("⟨U+" in page, not accepted)
 
     def test_the_variation_table_names_its_source_and_holds_no_ascii_base(self):
-        table = json.loads(signing.EMOJI_TABLE.read_text(encoding="utf-8"))
+        table = json.loads(glyphs.EMOJI_TABLE.read_text(encoding="utf-8"))
         self.assertEqual(sorted(table), ["bases", "source", "unicode"])
         self.assertEqual(table["source"], f"https://www.unicode.org/Public/{table['unicode']}/ucd/emoji/emoji-variation-sequences.txt")
         self.assertEqual(min(signing.EMOJI_BASES), 0xA9)
@@ -128,12 +130,12 @@ class TestPageReveal(unittest.TestCase):
                 with self.subTest(name=name):
                     path.write_text(json.dumps({"bases": bases}), encoding="utf-8")
                     with self.assertRaises(ValueError):
-                        signing.variation_table(path)
+                        glyphs.variation_table(path)
             path.write_text(json.dumps({"bases": ["23F1", "1F6E1"]}), encoding="utf-8")
-            self.assertEqual(signing.variation_table(path), {0x23F1, 0x1F6E1})
+            self.assertEqual(glyphs.variation_table(path), {0x23F1, 0x1F6E1})
             path.unlink()
             with self.assertRaises(OSError):
-                signing.variation_table(path)
+                glyphs.variation_table(path)
 
     def test_a_review_cleanup_office_ancestry_and_task_preview_show_every_look_alike_character_as_a_marker(self):
         review = {"id": "r1", "title": f"feat: x{RLO}", "notes": f"score{NBSP}90\nline{CGJ}", "created_ts": 1_800_000_000, "worktree": "/repo/.worktrees/x", "branch": f"main{FILLER}", "tree": "a" * 40, "gate": "pass", "score": f"🎯{VS16} 90", "status": "pending"}

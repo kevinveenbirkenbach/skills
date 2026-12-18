@@ -94,13 +94,13 @@ class TestHunksOf(unittest.TestCase):
     def test_a_diff_listing_one_path_twice_is_refused_by_valid_diff_and_hunks_of(self):
         twice = diff(("app.py", patch("-old\n+new")), ("app.py", patch(SECRET_LINE)))
         with self.assertRaises(ToolError):
-            diffs.valid_diff(twice)
+            diffs.valid_diff(twice, diffs.limits.NEVER_DIFF)
         with self.assertRaises(ToolError):
             hunks_of(twice)
 
     def test_negative_control_the_same_patches_under_two_paths_pass_both(self):
         apart = diff(("app.py", patch("-old\n+new")), ("lib.py", patch(SECRET_LINE)))
-        self.assertEqual(diffs.valid_diff(apart), apart)
+        self.assertEqual(diffs.valid_diff(apart, diffs.limits.NEVER_DIFF), apart)
         self.assertEqual(hunks_of(apart), {"app.py": hunk_hashes("app.py", patch("-old\n+new")), "lib.py": hunk_hashes("lib.py", patch(SECRET_LINE))})
 
     def test_negative_control_one_changed_line_changes_only_its_hunk(self):

@@ -35,7 +35,7 @@ def server_entries() -> dict[str, dict]:
         "empty": entry("empty.txt", status="A", patch="", additions=0, deletions=0),
         "executable": entry("run.sh", mode="100644 => 100755", patch="", additions=0, deletions=0),
     })
-    return {name: diffs.diff_entry(value) for name, value in found.items()}
+    return {name: diffs.diff_entry(value, diffs.limits.NEVER_DIFF) for name, value in found.items()}
 
 
 def payload_entries() -> dict[str, dict]:

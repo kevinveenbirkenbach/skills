@@ -202,7 +202,7 @@ class Previewing:
         if "error" in payload:
             record["error"] = bounded(payload, "error", ERROR_LIMIT)
         else:
-            record.update(base=object_id(payload, "base", False), target=object_id(payload, "target", False), diff=valid_diff(payload["diff"]))
+            record.update(base=object_id(payload, "base", False), target=object_id(payload, "target", False), diff=valid_diff(payload["diff"], self.settings.get()["diffs"]["never"]))
         key = ask_card(ask["id"])
         self.merge_previews.remove(key)
         self.merge_previews.insert(key, record)
@@ -242,7 +242,7 @@ class Previewing:
         if "error" in payload:
             record["error"] = bounded(payload, "error", ERROR_LIMIT)
         else:
-            record["diff"] = valid_diff(payload["diff"])
+            record["diff"] = valid_diff(payload["diff"], self.settings.get()["diffs"]["never"])
             files = valid_files(payload["files"], record["diff"]) if "files" in payload else None
             sealed = valid_sealed(payload["sealed"], record["diff"]) if "sealed" in payload else None
             salt = review.get("salt", "")
@@ -291,7 +291,7 @@ class Previewing:
         if "error" in payload:
             record["error"] = bounded(payload, "error", ERROR_LIMIT)
         else:
-            record.update(base=object_id(payload, "base", False), target=object_id(payload, "target", False), diff=valid_diff(payload["diff"]))
+            record.update(base=object_id(payload, "base", False), target=object_id(payload, "target", False), diff=valid_diff(payload["diff"], self.settings.get()["diffs"]["never"]))
         self.merge_previews.remove(card_id(task))
         self.merge_previews.insert(card_id(task), record)
         return {"id": card_id(task), "head": record["head"]}

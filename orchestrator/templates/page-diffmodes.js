@@ -42,11 +42,28 @@
       }
     });
     diffsTab.dom.replaceChildren(...DiffModes.KINDS.map(([kind, label, glyph]) => diffKindRow(kind, label, glyph, diffs)),
-      h("label", {class: "diff-kind"}, h("span", {class: "diff-kind-name"}, icon("bi-rulers"), "Fold above"), threshold));
+      h("label", {class: "diff-kind"}, h("span", {class: "diff-kind-name"}, icon("bi-rulers"), "Fold above"), threshold), neverRow(diffs));
   }
 
   /**
-   * @returns {HTMLElement} the Diffs tab of Controls (requirements 182 and 231): per card kind when its diff shows.
+   * @param {object} diffs the current settings.diffs.
+   * @returns {HTMLElement} the never-diff list: one glob per line (* any run of characters, ? one, matched against the
+   * whole path, case-insensitively); a binary file it lists never shows a patch, only its size and sha256, and Accept
+   * signs it bound by the reviewed tree. A change saves the list to the hub, which mirrors it to the diff builders.
+   */
+  function neverRow(diffs) {
+    const never = h("textarea", {class: "field never-diff", rows: "6", spellcheck: "false", ...named("Never diff", "One glob per line, e.g. *.glb or assets/models/*: a binary file it matches never shows a patch, only its size and sha256; a file that reads as text, or a listed kind without its magic bytes, always shows")});
+    never.value = (diffs.never || []).join("\n");
+    never.addEventListener("change", () => {
+      const globs = [...new Set(never.value.split("\n").map((line) => line.trim()).filter(Boolean))];
+      saveDiffs({...diffs, never: globs}, `Never diff: ${globs.length} globs`);
+    });
+    return h("label", {class: "diff-kind never-diff-row"}, h("span", {class: "diff-kind-name"}, icon("bi-eye-slash"), "Never diff"), never);
+  }
+
+  /**
+   * @returns {HTMLElement} the Diffs tab of Controls (requirements 182 and 231): per card kind when its diff shows, the
+   * fold threshold and the never-diff list.
    */
   function diffsPanel() {
     diffsTab.dom = h("div", {class: "stack diff-kinds"});
