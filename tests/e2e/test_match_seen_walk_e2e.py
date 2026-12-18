@@ -71,7 +71,9 @@ DASH = FRONT + """  key("e");
   const marks = all(".match-focus-stream .file-seen", card()).map((mark) => mark.dataset.seen);
   return {files, marks, summary: Number(card().dataset.page), after: look()};
 })()"""
-HELD = FRONT + """  key("e");
+HELD = FRONT + """  const drawStart = performance.now();
+  key("e");
+  const drawMs = Math.round(performance.now() - drawStart);
   await until(() => card() && card().dataset.focus === "true", 8000);
   await sleep(700);
   const files = all(".match-focus-stream > .match-file", card()).length;
@@ -87,10 +89,13 @@ HELD = FRONT + """  key("e");
   const marks = all(".match-focus-stream .file-seen", card()).map((mark) => mark.dataset.seen);
   const dots = all(".match-dot", card()).map((dot) => dot.dataset.seen || "");
   const fine = (card().textContent.match(/Fine/g) || []).length;
-  return {files, done: Boolean(done), elapsed, marks, dots, fine, after: look()};
+  return {files, done: Boolean(done), elapsed, drawMs, marks, dots, fine, after: look()};
 })()"""
 REPEAT_MS = 33
 HELD_FILES = 120
+SETTLE_MS = 120
+POLL_MS = 200
+REDRAWS = 8
 AGAIN = FRONT + """  return {again: look()};
 })()"""
 PARTIAL = FRONT + """  const before = look();
@@ -161,7 +166,7 @@ class TestMatchSeenWalk(deck.ReleaseDeck):
         self.assertTrue(found["done"], found["elapsed"])
         self.assertEqual(found["marks"], ["seen"] * files, {"elapsed": found["elapsed"], "seen": found["dots"].count("seen"), "fine": found["fine"], "errors": data["errors"][:5]})
         self.assertEqual(found["after"]["disabled"], False, found["after"]["label"])
-        self.assertLess(found["elapsed"], files * REPEAT_MS * 3, found["elapsed"])
+        self.assertLess(found["elapsed"], files * REPEAT_MS + SETTLE_MS + POLL_MS + REDRAWS * found["drawMs"], {key: found[key] for key in ("elapsed", "drawMs")})
 
     def test_chromium_under_sign_on_a_re_requested_review_shows_unchanged_files_seen_and_only_its_new_hunk_fresh(self):
         OUT.mkdir(parents=True, exist_ok=True)
