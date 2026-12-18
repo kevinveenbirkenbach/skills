@@ -1,9 +1,9 @@
 {
   "package": "@kevinveenbirkenbach/rank",
-  "commit": "83295763ec22a82b72c807949abb13ebbcadf4d4",
+  "commit": "c96052ae422fe4bd4ad3f302b3faf426c0ebcba3",
   "source": "https://github.com/kevinveenbirkenbach/rank",
   "files": {
-    "agent-rank-insignia.mjs": "f4af5c575f7fbc2b4cf346d71feb0bfe066078a55779514c3beca2b476d59858",
+    "agent-rank-insignia.mjs": "aecb10f1dbfe80b40995258b6fc143955450fd310d961c3aa19ff2bea585494d",
     "agent-rank-insignia.css": "847c908a39146e6610e9431ad9602b7a1f4974340a31aed78bcb82eb25b0e974"
   },
   "license": "MIT"

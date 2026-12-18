@@ -19,7 +19,7 @@ SLUG = "operator/merge-o-r-5"
 def pull(resolved: bool) -> dict:
     check = {"__typename": "CheckRun", "name": "lint", "status": "COMPLETED", "conclusion": "SUCCESS", "detailsUrl": "https://ci/lint", "isRequired": True}
     thread = {"id": "T1", "isResolved": resolved, "comments": {"nodes": [{"author": {"login": "coderabbitai"}, "url": "https://gh/t1", "body": "rename"}]}}
-    return {"author": {"login": "kevin"}, "commits": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": {"nodes": [check]}}}}]},
+    return {"author": {"login": "kevin"}, "mergeStateStatus": "CLEAN", "baseRef": None, "commits": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": {"nodes": [check]}}}}]},
             "reviewThreads": {"nodes": [thread]}, "comments": {"nodes": []}, "reviews": {"nodes": []}}
 
 

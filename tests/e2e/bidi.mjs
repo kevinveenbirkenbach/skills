@@ -10,7 +10,7 @@ import {connect, readPlan} from "./driver.mjs";
 // Prints {results, errors}: one probe value per step and every JavaScript error the page logged.
 const {binary, plan} = readPlan();
 const profile = mkdtempSync(join(tmpdir(), "bidi-"));
-writeFileSync(join(profile, "user.js"), ['user_pref("media.navigator.streams.fake", true);', 'user_pref("media.navigator.permission.disabled", true);', 'user_pref("media.volume_scale", "0.0");', 'user_pref("webgl.force-enabled", true);', ""].join("\n"));
+writeFileSync(join(profile, "user.js"), ['user_pref("media.navigator.streams.fake", true);', 'user_pref("media.navigator.permission.disabled", true);', 'user_pref("media.volume_scale", "0.0");', 'user_pref("webgl.force-enabled", true);', 'user_pref("dom.disable_window_flip", false);', ""].join("\n"));
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const KEYS = {Enter: "", Tab: "", ArrowLeft: "", ArrowRight: ""};
 const port = await new Promise((resolve) => {

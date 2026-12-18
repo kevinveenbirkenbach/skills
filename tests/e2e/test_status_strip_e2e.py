@@ -98,7 +98,7 @@ CROWDED = """(async () => {@HELPERS@@DOCK@
   await settled();
   const strip = document.getElementById("strip");
   if (!(await until(() => strip.hasAttribute("data-crowded"), 8000))) {
-    return {error: "the strip never went crowded", tools: Math.round(document.getElementById("page-tools").getBoundingClientRect().width)};
+    return {error: "the strip never went crowded", tools: Math.round(document.getElementById("page-tools").getBoundingClientRect().width), sky: text(document.getElementById("sky-note"))};
   }
   const live = document.getElementById("updated");
   const look = getComputedStyle(live);
@@ -116,6 +116,16 @@ SWEEP = """(async () => {@HELPERS@@DOCK@
   const strip = document.getElementById("strip");
   return {...dockState(), crowded: strip.hasAttribute("data-crowded"), dot: document.getElementById("strip-dot").getClientRects().length > 0, bare: bare(),
     tools: all("#page-tools details.tool-more:not([hidden]) > .menu-box > *").length, metrics: all("#rates > .strip-pop[data-fold]").length, wide: document.documentElement.scrollWidth > innerWidth + 1};
+})()"""
+MOON_UP = """(async () => {@HELPERS@
+  if (!(await until(() => typeof Ambience === "object", 8000))) {
+    return {error: "no Ambience"};
+  }
+  const soon = Date.now() + 60000;
+  const altitude = (longitude) => Ambience.moon(soon, @LATITUDE@, longitude).alt;
+  const longitudes = Array.from({length: 72}, (_, at) => at * 5 - 180);
+  const longitude = longitudes.reduce((best, other) => (altitude(other) > altitude(best) ? other : best));
+  return {longitude, altitude: altitude(longitude)};
 })()"""
 SWEEP_WIDTHS = (640, 660, 700, 900, 1366, 1920)
 SWEEP_ROUTES = ("#agents/3d", "#tasks/list", "#stream/all", "#tasks/match")
@@ -172,6 +182,12 @@ class TestStatusStrip(HubCase):
                 self.assertFalse(found["wide"], found)
 
     def test_chromium_a_crowded_strip_at_660_on_the_3d_agents_shows_the_live_dot_and_keeps_the_live_field_announced(self):
+        settings = self.httpd.hub.settings
+        held = settings.get()
+        moon = {"width": 660, "height": 900, "url": f"{self.page_url}?moon#home", "wait": 500, "probe": MOON_UP.replace("@HELPERS@", base.HELPERS).replace("@LATITUDE@", json.dumps(held["latitude"]))}
+        (risen,) = self.drive([moon], None)["results"]
+        self.assertGreater(risen["altitude"], 20, risen)
+        settings.put({**held, "longitude": risen["longitude"]}, held)
         steps = [{"width": 660, "height": 900, "url": f"{self.page_url}?crowded#agents/3d", "wait": 1500, "probe": dock_probe(CROWDED), "shot": str(OUT / "chromium-660-crowded-strip.png")}]
         found = self.drive(steps, None)["results"][0]
         self.assertNotIn("error", found, found)

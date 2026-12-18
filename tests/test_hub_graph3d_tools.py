@@ -7,7 +7,7 @@ import unittest
 
 from hub_support import HUB
 
-GRAPH3D = HUB / "templates" / "page-graph3d.js"
+GRAPH3D = HUB / "templates" / "graph3d" / "page.js"
 PROBE = r"""
 const fs = require("fs");
 const vm = require("vm");

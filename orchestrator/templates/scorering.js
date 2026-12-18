@@ -1,6 +1,7 @@
 const ScoreRing = (() => {
   "use strict";
   const FADE_MS = 3000;
+  const EDGE_PX = 8;
   const METRICS = {
     fix: ["🎯", "Fix", true], break: ["💥", "Break", false], security: ["🛡️", "Security", true], tokens: ["💸", "Tokens", null], speed: ["⏱️", "Speed", null],
     coverage: ["📉", "Coverage", true], legal: ["⚖️", "Legal", true],
@@ -55,7 +56,7 @@ const ScoreRing = (() => {
     return {overall: total && Number.isFinite(number(total)) ? number(total) : null, subs};
   }
 
-  return {FADE_MS, METRICS, tone, goodness, subsOf, fromChips};
+  return {FADE_MS, EDGE_PX, METRICS, tone, goodness, subsOf, fromChips};
 })();
 if (typeof module === "object" && module.exports) {
   module.exports = ScoreRing;

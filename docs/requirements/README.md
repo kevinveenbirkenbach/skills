@@ -340,4 +340,6 @@ skill defines the format.
 - [334 - Queue Strategies at One Control Point](334-queue-strategies.md)
 - [335 - Queue Priority Ladder](335-queue-priority-ladder.md)
 - [336 - Image Diffs](336-image-diffs.md)
+- [337 - Measured Admission](337-measured-admission.md)
 - [338 - Hub Line Quality Debt](338-hub-line-quality-debt.md)
+- [351 - Review Runs in Plain Sight](351-review-runs-in-plain-sight.md)

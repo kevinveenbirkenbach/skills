@@ -31,7 +31,7 @@ class Element {
 }
 const calls = [];
 const body = new Element("");
-const scroller = {clientHeight: 400, scrollBy: (options) => calls.push(`scroll ${options.top}`), getBoundingClientRect: () => ({top: 0})};
+const scroller = {clientHeight: 400, dataset: {}, scrollBy: (options) => calls.push(`scroll ${options.top}`), getBoundingClientRect: () => ({top: 0})};
 const h = (tag, attrs, ...children) => ({tag, attrs: attrs || {}, children: children.flat(Infinity).filter((child) => child !== null && child !== undefined && child !== false)});
 const sandbox = {
   Shortcuts: require(process.argv[2]), MatchSeen: require(process.argv[3]), MatchHold: require(process.argv[4]), notice: (spec) => calls.push(`notice ${spec.title}`), matchSeenView: (card) => card, Element, ui: {screen: "match"}, calm: {matches: true}, FEEDBACK_LIMIT: 2000, h,
@@ -41,7 +41,7 @@ const sandbox = {
   article: {dataset: {card: ""}, querySelector: () => scroller, querySelectorAll: () => []},
   toFront: (id) => calls.push(`front ${id}`), toBack: (id) => calls.push(`back ${id}`), drawMatch: () => calls.push("draw"), openDraft: (card, path, line) => calls.push(`draft ${path}:${line}`), undoStep: () => calls.push("undo card"),
   acceptCard: (card) => calls.push(`accept ${card.id}`), laterCard: (card) => calls.push(`later ${card.id}`), opened: [],
-  markOpened: (key, path) => sandbox.opened.push(`${key} ${path}`), matchOpenKey: (card) => card.id, seenSync: () => null,
+  markOpened: (key, path) => sandbox.opened.push(`${key} ${path}`), matchOpenKey: (card) => card.id, seenSync: () => null, focusSeen: () => null, handScrolled: () => null, focusGoSoon: (card, page) => sandbox.focusGo(card, page),
   rejectCard: (card, written) => calls.push(written === undefined ? `reject ${card.id}` : `reject ${card.id} ${JSON.stringify(written)}`),
   syncAccept: (button, card) => Object.assign(button.attrs, {disabled: Boolean(card.blocked), title: "Accept (swipe right) · D"}),
   iconBtn: (name, label, cls, run, hint) => h("button", {type: "button", class: `${cls} icon-only`, title: hint || label, "aria-label": label, on: {click: run}}, h("svg", {icon: name})),
@@ -225,7 +225,7 @@ def probed(source: str, shortcuts: Path = SHORTCUTS) -> dict:
 class TestMatchFocus(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.source = MATCH.read_text(encoding="utf-8")
+        cls.source = MATCH.read_text(encoding="utf-8") + (HUB / "templates" / "matchsummary.js").read_text(encoding="utf-8")
         cls.data = probed(cls.source)
 
     def test_enter_opens_focus_mode_on_page_one_of_seven(self):

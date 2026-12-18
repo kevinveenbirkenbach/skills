@@ -60,6 +60,42 @@ STREAM = FRONT + """  const before = look();
   await sleep(700);
   return {before, files, open, pages, back, marks, after: look()};
 })()"""
+DASH = FRONT + """  key("e");
+  await until(() => card() && card().dataset.focus === "true", 3000);
+  await sleep(700);
+  const files = all(".match-focus-stream > .match-file", card()).length;
+  for (let step = 0; step < files; step += 1) {
+    key("d");
+  }
+  await sleep(900);
+  const marks = all(".match-focus-stream .file-seen", card()).map((mark) => mark.dataset.seen);
+  return {files, marks, summary: Number(card().dataset.page), after: look()};
+})()"""
+HELD = FRONT + """  const drawStart = performance.now();
+  key("e");
+  const drawMs = Math.round(performance.now() - drawStart);
+  await until(() => card() && card().dataset.focus === "true", 8000);
+  await sleep(700);
+  const files = all(".match-focus-stream > .match-file", card()).length;
+  const press = (repeat) => document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "d", repeat, bubbles: true, cancelable: true}));
+  const start = performance.now();
+  press(false);
+  for (let step = 1; step < files; step += 1) {
+    setTimeout(() => press(true), step * @REPEAT_MS@);
+  }
+  const done = await until(() => Number(card().dataset.page) === files, 120000);
+  const elapsed = Math.round(performance.now() - start);
+  await sleep(300);
+  const marks = all(".match-focus-stream .file-seen", card()).map((mark) => mark.dataset.seen);
+  const dots = all(".match-dot", card()).map((dot) => dot.dataset.seen || "");
+  const fine = (card().textContent.match(/Fine/g) || []).length;
+  return {files, done: Boolean(done), elapsed, drawMs, marks, dots, fine, after: look()};
+})()"""
+REPEAT_MS = 33
+HELD_FILES = 120
+SETTLE_MS = 120
+POLL_MS = 200
+REDRAWS = 8
 AGAIN = FRONT + """  return {again: look()};
 })()"""
 PARTIAL = FRONT + """  const before = look();
@@ -74,6 +110,19 @@ LATER = "\n@@ -20,2 +21,3 @@\n line 20\n+added later\n line 21"
 
 @unittest.skipUnless(shutil.which(os.environ.get("CHROMIUM", "chromium")), "no Chromium")
 class TestMatchSeenWalk(deck.ReleaseDeck):
+    def walk_one(self, step):
+        """Args:
+            step: the one browser step to drive.
+
+        Returns:
+            The driven data and its first probe result, asserted error-free.
+        """
+        with mock.patch.object(batches, "UNDO", 0.3):
+            data = self.drive([step], self.authenticator(), init=deck.INIT)
+        found = data["results"][0]
+        self.assertNotIn("error", found, found)
+        return data, found
+
     def test_chromium_w_and_s_step_files_in_one_stream_accept_opens_once_every_file_was_seen_and_without_sign_on_a_reload_starts_unseen(self):
         OUT.mkdir(parents=True, exist_ok=True)
         commit = f"review:{self.commit}"
@@ -98,6 +147,26 @@ class TestMatchSeenWalk(deck.ReleaseDeck):
         self.assertNotIn("error", again, again)
         self.assertEqual((again["again"]["disabled"], again["again"]["marks"]), (True, ["unseen"] * files), again)
         self.assertFalse(self.httpd.hub.opened_hunks.file.exists())
+
+    def test_chromium_d_pressed_back_to_back_through_every_file_counts_each_file_seen_and_opens_accept(self):
+        commit = f"review:{self.commit}"
+        step = {"width": 1366, "height": 900, "url": f"{self.base}?1366-dash#tasks/match", "wait": 1500, "shot": None, "probe": deck.probe(DASH, commit=commit)}
+        _, found = self.walk_one(step)
+        self.assertGreater(found["files"], 1, found)
+        self.assertEqual((found["marks"], found["summary"]), (["seen"] * found["files"], found["files"]), found)
+        self.assertEqual(found["after"]["disabled"], False, found)
+
+    def test_chromium_d_held_through_a_card_of_many_large_files_keeps_up_with_the_key_repeat(self):
+        diff = [{"path": f"locale/l{index:03}/LC_MESSAGES/docs.po", "status": "M", "mode": "100644", "additions": 1, "deletions": 0, "patch": matched.patch(400), "note": ""} for index in range(HELD_FILES)]
+        commit = f"review:{self.review('feat: many locale files', '/repo/.worktrees/feature/locales', 'feature/locales', 'Store', diff)}"
+        step = {"width": 1366, "height": 900, "url": f"{self.base}?1366-held#tasks/match", "wait": 1500, "shot": None, "probe": deck.probe(HELD, commit=commit, repeat_ms=str(REPEAT_MS))}
+        data, found = self.walk_one(step)
+        files = found["files"]
+        self.assertEqual(files, HELD_FILES, {key: found[key] for key in ("files", "done", "elapsed")})
+        self.assertTrue(found["done"], found["elapsed"])
+        self.assertEqual(found["marks"], ["seen"] * files, {"elapsed": found["elapsed"], "seen": found["dots"].count("seen"), "fine": found["fine"], "errors": data["errors"][:5]})
+        self.assertEqual(found["after"]["disabled"], False, found["after"]["label"])
+        self.assertLess(found["elapsed"], files * REPEAT_MS + SETTLE_MS + POLL_MS + REDRAWS * found["drawMs"], {key: found[key] for key in ("elapsed", "drawMs")})
 
     def test_chromium_under_sign_on_a_re_requested_review_shows_unchanged_files_seen_and_only_its_new_hunk_fresh(self):
         OUT.mkdir(parents=True, exist_ok=True)

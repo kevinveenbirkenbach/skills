@@ -19,7 +19,7 @@ PAGES = {
     "page-resources.js": {"resources"},
     "page-machine.js": {"resources"},
     "page-firewall.js": {"rules"},
-    "page-data.js": {"data"},
+    "data/page.js": {"data"},
     "page-leaks.js": {"leaks"},
     "page-harbour.js": {"harbour"},
     "queue/page.js": {"tasks"},

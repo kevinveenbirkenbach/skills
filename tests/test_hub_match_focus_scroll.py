@@ -9,14 +9,14 @@ import unittest
 from hub_support import HUB
 
 MATCH = HUB / "templates" / "page-match.js"
-NAMES = ("FOCUS_TOP", "cardKey", "focusedOn", "focusScroll", "followFile", "drawMatch")
+NAMES = ("FOCUS_TOP", "HAND_SCROLL_MS", "cardKey", "focusedOn", "focusScroll", "followFile", "drawMatch")
 PROBE = r"""
 const vm = require("vm");
 const frames = [];
 const log = [];
 const heads = [];
 const body = {
-  isConnected: true, top: 0, listeners: [],
+  isConnected: true, top: 0, listeners: [], dataset: {},
   get scrollTop() { return this.top; },
   set scrollTop(value) { this.top = Math.max(0, Math.min(1900, value)); },
   getBoundingClientRect: () => ({top: 0}),
@@ -27,10 +27,10 @@ const body = {
 [0, 100, 200, 2200].forEach((offset, page) => heads.push({dataset: {page: String(page)}, getBoundingClientRect: () => ({top: offset - body.scrollTop})}));
 const sandbox = {
   body, dom: {stack: {isConnected: true}},
-  window: {requestAnimationFrame: (frame) => frames.push(frame)}, document: {visibilityState: "visible"},
-  focusSeen: (card) => log.push(`seen ${card.id}`),
+  window: {requestAnimationFrame: (frame) => frames.push(frame)}, document: {visibilityState: "visible"}, performance: {now: () => 0},
+  focusSeen: (card) => log.push(`seen ${card.id}`), handScrolled: () => null,
   focusGo: (card, page) => { log.push(`go ${page}`); sandbox.matchView.focus.page = page; },
-  matchView: {focus: null, follow: "", dom: null},
+  matchView: {focus: null, follow: "", dom: null, handAt: 0},
 };
 vm.runInNewContext(process.argv[1], sandbox);
 sandbox.card = {id: "review:7", hash: "h7"};
@@ -133,7 +133,7 @@ class TestFocusScroll(unittest.TestCase):
         self.assertEqual((self.data["own"], self.data["hand"]), ([], ["go 1"]))
 
     def test_negative_control_the_frames_own_scroll_bounces_the_summary_back_to_the_last_file(self):
-        found = probed("        if (Math.abs(body.scrollTop - placed) < 1) {\n          return;\n        }\n", "")
+        found = probed("        if (Math.abs(body.scrollTop - placed) < 1 || performance.now() - matchView.handAt > HAND_SCROLL_MS) {\n          return;\n        }\n", "")
         self.assertEqual(found["own"], ["go 2"])
 
     def test_a_hidden_tab_scrolls_the_page_but_counts_nothing_and_a_redraw_before_the_frame_does_neither(self):

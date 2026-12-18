@@ -117,7 +117,7 @@ const context = vm.createContext({
     return url in answers ? {ok: true, data: answers[url], text: ""} : {ok: false, data: null, text: `no ${url}`};
   },
 });
-vm.runInContext(`${fs.readFileSync(`${dir}/page-data.js`, "utf8")}\nthis.dataScreen = dataScreen;\nthis.dataView = dataView;\nthis.declared = {keys: DATA_KEYS, tables: DATA_TABLE_KEYS};`, context);
+vm.runInContext(`${["page", "cells"].map((part) => fs.readFileSync(`${dir}/data/${part}.js`, "utf8")).join("\n")}\nthis.dataScreen = dataScreen;\nthis.dataView = dataView;\nthis.declared = {keys: DATA_KEYS, tables: DATA_TABLE_KEYS};`, context);
 const settle = async () => {
   for (let round = 0; round < 10; round += 1) {
     await new Promise((resolve) => setImmediate(resolve));

@@ -15,6 +15,7 @@ import ssl
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
@@ -318,3 +319,49 @@ def zero_led(label: int) -> Key:
                 if signer.cose()[label][0] == 0:
                     return signer
     raise AssertionError(f"no P-256 key with a zero-led coordinate {label} in {ZERO_LED_TRIES} tries")
+
+
+CARD_READY = """
+  await screenShown(8000);
+  const card = () => document.querySelector('#main .match-stack .match-card.front[data-kind="ask"]');
+  if (!(await until(() => card() && card().querySelector("[data-allow-similar]"), 8000))) {
+    return {error: text(document.getElementById("main")).slice(0, 300)};
+  }"""
+
+
+def shots_dir(name: str) -> Path:
+    """Args:
+        name: folder below the temp dir that holds the screenshots unless E2E_OUT names one.
+
+    Returns:
+        The screenshot directory, created.
+    """
+    out = Path(os.environ["E2E_OUT"]) if "E2E_OUT" in os.environ else Path(tempfile.gettempdir()) / name
+    out.mkdir(parents=True, exist_ok=True)
+    return out
+
+
+class AssistantRunner:
+    """Args:
+        result: the JSON text every assistant job of the HubCase reports as its result.
+    """
+
+    result: str
+
+    def runner(self, method: str, path: str, payload: object | None = None) -> dict:
+        _, _, body = self.call(method, path, None if payload is None else json.dumps(payload).encode(), {**self.local(), "Content-Type": "application/json"})
+        return json.loads(body) if body else {}
+
+    def fake_runner(self, stop: threading.Event) -> None:
+        while not stop.is_set():
+            for job in self.runner("GET", "/api/runner/jobs").get("jobs", []):
+                if job.get("kind") == "assistant":
+                    self.runner("POST", f"/api/runner/{job['id']}/claim", {})
+                    self.runner("POST", f"/api/runner/{job['id']}/report", {"output": json.dumps({"result": self.result, "usage": {"input_tokens": 280, "output_tokens": 30}}), "code": 0, "refused": False})
+            time.sleep(0.3)
+
+    def start_assistant(self) -> None:
+        self.runner("POST", "/api/runner/harnesses", {"installed": ["claude-code"]})
+        stop = threading.Event()
+        threading.Thread(target=self.fake_runner, args=(stop,), daemon=True).start()
+        self.addCleanup(stop.set)

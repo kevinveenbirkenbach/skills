@@ -56,6 +56,7 @@ KEYS = """(async () => {@HELPERS@@HOME@@TILE@
   if (!(await until(() => pinned() && body().dataset.zoom, 8000))) {
     return {error: text(document.getElementById("main"))};
   }
+  await until(() => pinned().querySelector(".home-head .kanban-bar"), 8000);
   await sleep(600);
   const head = pinned().querySelector(".home-head").getBoundingClientRect().height;
   const three = await key("+", 3);

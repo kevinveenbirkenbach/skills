@@ -16,7 +16,7 @@ from unittest import mock
 
 from hub_case import HubCase, approval
 from hub_support import APPROVAL, PAGE
-from kvb_orchestrator import assisting, jobs, ledger, previewing, reviewing
+from kvb_orchestrator import assisting, ledger, previewing, reviewing
 from kvb_orchestrator.errors import ToolError, Unsigned
 from kvb_orchestrator.fields import REASON_LIMIT
 
@@ -151,7 +151,7 @@ class TestHubReviewWithdraw(HubCase):
         result = self.tool("review_request", {**self.arguments(title, "", self.page("bundle.html", PAGE)), "agent": "Skills"})
         self.assertFalse(result["isError"], result)
         answer = result["structuredContent"]
-        return answer["withdraw_token"], jobs.shown_output(f"{json.dumps(answer)}\n")
+        return answer["withdraw_token"], assisting.shown_output(f"{json.dumps(answer)}\n")
 
     def test_the_token_stands_readable_in_the_row_console_below_the_run_the_console_masks(self):
         token, shown = self.console_line("feat: console")

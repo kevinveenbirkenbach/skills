@@ -5,16 +5,13 @@
   const DATA_DEBOUNCE = 250;
   const DATA_TOP = 4;
   const DATA_END = 120;
-  const DATA_LAND_TRIES = 24;
-  const DATA_LAND_STEP = 250;
-  const DATA_LANDED = 2400;
   const DATA_LEAST = 240;
   const DATA_KEYS = 3;
   const DATA_FOLD = 24;
   const DATA_TABLE_KEYS = {"audit/audit": ["ts", "kind", "item"], "review/records": ["section", "key", "at"], "gates/rules": ["branch", "action", "level"], "gates/parents": ["branch", "parent", "source"], "security-accepted/rows": ["date", "path", "rule"],
     "aware/commits": ["sha", "subject", "ts"], "aware/paths": ["sha", "path", "status"], "aware/tips": ["repo", "ref", "tip"], "aware/answers": ["key", "at", "value"], "flows/edges": ["source", "target", "result"], "people/people": ["id", "name", "created_ts"],
     "people/identities": ["kind", "value", "person"], "people/profile": ["key", "value", "ts"], "people/grants": ["principal", "service", "target"], "people/credentials": ["principal", "service", "state"], "jobs/rows": ["created_ts", "status", "task"], "register/rows": ["key", "status", "updated"]};
-  const dataView = {stores: [], open: "", tables: {}, table: "", q: "", filters: {}, drawer: "", wide: new Set(), problem: "", dom: null, page: null, seq: 0, loading: false, pending: 0, timer: 0, typing: 0, landing: ""};
+  const dataView = {stores: [], open: "", tables: {}, table: "", q: "", filters: {}, drawer: "", wide: new Set(), problem: "", dom: null, page: null, seq: 0, loading: false, pending: 0, timer: 0, typing: 0, landing: "", landed: ""};
 
   Funnel.section(DATA_WIDGET, {kind: "show", name: "Data", items: () => [
     {id: DATA_RAW_TIME, label: "Raw time", group: "View", switch: true, fallback: false, hint: "Raw time: epoch seconds in place of the readable local time (08:00:12 or 2 min ago, the exact time in the tooltip, a click opens the Stream at that moment)"},
@@ -71,7 +68,7 @@
     const tables = found.data.tables;
     const names = Object.keys(tables);
     const table = keep && names.includes(dataView.table) ? dataView.table : names[0] || "";
-    Object.assign(dataView, {open: name, tables, problem: "", table, filters: keep ? dataView.filters : {}, drawer: keep ? dataView.drawer : "", wide: keep ? dataView.wide : new Set(), pending: 0, seq: dataView.seq + 1});
+    Object.assign(dataView, {open: name, tables, problem: "", table, filters: keep ? dataView.filters : {}, drawer: keep ? dataView.drawer : "", landed: keep ? dataView.landed : "", wide: keep ? dataView.wide : new Set(), pending: 0, seq: dataView.seq + 1});
     const plain = !dataView.landing && !dataView.q.trim() && !Object.values(dataView.filters).some((text) => text.trim());
     dataView.page = plain && tables[table] ? tables[table] : null;
     drawData();
@@ -81,7 +78,7 @@
   }
 
   function pickTable(name) {
-    Object.assign(dataView, {table: name, filters: {}, drawer: "", wide: new Set(), pending: 0, page: null, seq: dataView.seq + 1});
+    Object.assign(dataView, {table: name, filters: {}, drawer: "", landed: "", wide: new Set(), pending: 0, page: null, seq: dataView.seq + 1});
     drawData();
     loadPage(true);
   }
@@ -132,6 +129,7 @@
       drawData();
       return;
     }
+    dataView.landed = key;
     row.classList.add("data-landed");
     row.scrollIntoView({block: "center"});
     row.focus({preventScroll: true});
@@ -200,79 +198,6 @@
       icon("bi-database"), h("span", {class: "data-store-name"}, store.name), h("span", {class: "muted data-store-meta"}, meta), store.problem ? h("span", {class: "audit-warn", role: "note"}, `Cannot read: ${store.problem}`) : null);
   }
 
-  function knownTargets() {
-    const inbox = state.inbox || [];
-    return {
-      cards: new Set(inbox.map((item) => `${item.kind}:${item.id}`)),
-      operator: new Set(inbox.filter((item) => item.kind === "operator").map((item) => item.id)),
-      queue: new Set((state.queue_jobs || []).map((job) => job.id)),
-    };
-  }
-
-  function landOn(selector, tries) {
-    const node = document.querySelector(`#main ${selector}`);
-    if (!node) {
-      if (tries > 0) {
-        window.setTimeout(() => landOn(selector, tries - 1), DATA_LAND_STEP);
-      }
-      return;
-    }
-    if (node.tagName === "DETAILS") {
-      node.open = true;
-    }
-    node.scrollIntoView({block: "center"});
-    node.classList.add("data-landed");
-    window.setTimeout(() => node.classList.remove("data-landed"), DATA_LANDED);
-  }
-
-  function targetNode(found, known) {
-    const place = DataLinks.resolve(found, known);
-    if (!place.live) {
-      return h("span", {class: "data-link data-gone", "data-target": found.kind, "data-tip": `${found.label}: gone`}, revealed(found.label));
-    }
-    return h("a", {class: "data-link", href: place.hash, "data-target": found.kind, "data-tip": `Open ${found.label}`, on: {click: (event) => {
-      event.stopPropagation();
-      if (found.kind === "card" || found.kind === "decision" || found.kind === "file") {
-        toFront(found.key);
-      }
-      window.setTimeout(() => landOn(place.land, DATA_LAND_TRIES), 0);
-    }}}, icon("bi-box-arrow-up-right"), revealed(found.label));
-  }
-
-  function actorNode(value) {
-    const key = DataLinks.actorAgent(value, (who) => (people()[agentKey(who)] ? agentKey(who) : null));
-    if (!key) {
-      return revealed(DataGrid.shown(value));
-    }
-    return h("a", {class: "data-link agent-link", href: "#agents", "data-target": "agent", "data-tip": `Open ${value} in Agents`, on: {click: (event) => {
-      event.stopPropagation();
-      window.setTimeout(() => openAgent(key), 0);
-    }}}, ringedFace(key, false, {named: false}), h("span", {class: "agent-name"}, revealed(value)));
-  }
-
-  function timeNode(ts) {
-    return h("button", {type: "button", class: "linkish data-time", "data-ts": ts, "data-tip": `${stampOf(ts).toLocaleString("en-GB")}: open the Stream at that moment`, on: {click: (event) => {
-      event.stopPropagation();
-      setWindow(ts - 3600, ts + 60);
-      go("stream", null);
-    }}}, icon("bi-clock"), DataGrid.clock(ts, nowSeconds()));
-  }
-
-  function cellNode(column, value, record, known, switches) {
-    if (column === "actor") {
-      return actorNode(value);
-    }
-    if (switches.time && DataGrid.isTime(column, value)) {
-      return timeNode(value);
-    }
-    const targets = DataLinks.targetsOf(column, value, record);
-    const chips = switches.chips ? DataGrid.chips(value) : null;
-    const body = chips ? h("span", {class: "data-chips"}, chips.map(([name, text]) => h("span", {class: "chip data-chip", "data-field": name}, revealed(text))))
-      : revealed(DataGrid.shown(value));
-    const whole = !chips && targets.some((found) => found.label === DataGrid.shown(value).trim());
-    return targets.length ? [targets.map((found) => targetNode(found, known)), whole ? null : body] : body;
-  }
-
   /**
    * @param {string} key the row to show in the drawer; the open row or "" closes it.
    */
@@ -290,24 +215,13 @@
 
   function dataRow(columns, key, row, at, known, switches, open) {
     const record = DataGrid.rowObject(columns, row);
-    return h("tr", {class: "data-row", tabindex: 0, "data-row": String(at), "data-key": key, "aria-expanded": String(dataView.drawer === key), on: {click: () => openRow(key), keydown: (event) => {
+    return h("tr", {class: key === dataView.landed ? "data-row data-landed" : "data-row", tabindex: 0, "data-row": String(at), "data-key": key, "aria-expanded": String(dataView.drawer === key), on: {click: () => openRow(key), keydown: (event) => {
       if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
         openRow(key);
       }
     }}}, row.map((value, index) => (open(columns[index]) ? h("td", {class: "data-cell", "data-tip": DataGrid.shown(value) || null}, cellNode(columns[index], value, record, known, switches))
       : h("td", {class: "data-cell data-folded"}))));
-  }
-
-  function fieldNode(column, value, record, known, switches) {
-    if (value === null || value === undefined) {
-      return h("span", {class: "muted"}, "–");
-    }
-    const parsed = record[column];
-    if (parsed && typeof parsed === "object" && !(switches.chips && DataGrid.chips(value))) {
-      return [DataLinks.targetsOf(column, value, record).map((found) => targetNode(found, known)), h("pre", {class: "data-field-json"}, revealed(JSON.stringify(parsed, null, 2)))];
-    }
-    return cellNode(column, value, record, known, switches);
   }
 
   function drawDrawer() {
@@ -484,7 +398,7 @@
     window.clearInterval(dataView.timer);
     const linked = DataGrid.deepLink(window.location.hash);
     if (linked) {
-      Object.assign(dataView, {open: linked.store, table: linked.table, landing: linked.key, q: "", filters: {}, drawer: "", wide: new Set(), page: null});
+      Object.assign(dataView, {open: linked.store, table: linked.table, landing: linked.key, landed: "", q: "", filters: {}, drawer: "", wide: new Set(), page: null});
     }
     const search = h("input", {class: "field", type: "search", placeholder: "Search every column", "data-no-history": "a narrowing search of one table", "aria-label": "Search the rows", value: dataView.q || null, on: {input: () => {
       dataView.q = search.value;

@@ -19,7 +19,7 @@ SCREEN_GATE = "if (!move || !matchShown()) {"
 PROBE = r"""
 const vm = require("vm");
 const calls = [];
-const body = {clientHeight: 400, scrollBy: (options) => calls.push(["scroll", options.top]), getBoundingClientRect: () => ({top: 0})};
+const body = {clientHeight: 400, dataset: {}, scrollBy: (options) => calls.push(["scroll", options.top]), getBoundingClientRect: () => ({top: 0})};
 const file = (path, open, top = 0) => ({open, dataset: {path}, scrollIntoView: () => calls.push(["into", path]), getBoundingClientRect: () => ({top})});
 const article = (id, files) => ({dataset: {card: id}, querySelector: () => body, querySelectorAll: () => files});
 const sandbox = {
@@ -28,7 +28,7 @@ const sandbox = {
     order: ["review:1", "review:2", "review:3"], ring: {ids: ["review:1", "review:2", "review:3"], idle: new Set()}, needSkipped: new Set(["review:3"]), flying: false, slot: "later", focus: null},
   front: null,
   undoStep: () => calls.push(["undo"]), acceptCard: (card) => calls.push(["accept", card.id]), rejectCard: (card) => calls.push(["reject", card.id]),
-  laterCard: (card) => calls.push(["later", card.id]), drawMatch: () => calls.push(["draw"]), toast: (title) => calls.push(["toast", title]), pauseDeck: () => calls.push(["pause"]),
+  laterCard: (card) => calls.push(["later", card.id]), drawMatch: () => calls.push(["draw"]), toast: (title) => calls.push(["toast", title]), pauseDeck: () => calls.push(["pause"]), handScrolled: () => null,
   MatchHold: require(process.argv[3]), notice: (spec) => calls.push(["notice", spec.title]),
 };
 vm.runInNewContext(process.argv[1], sandbox);
