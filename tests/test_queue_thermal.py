@@ -82,6 +82,16 @@ class TestThermalGate(fixtures.Passes, unittest.TestCase):
         held = "package 86 °C stays held until it cools to 85 °C (cap 90 °C)"
         self.assertEqual(seen, [(84.0, None, PAST_LIGHT.format(84)), (91.0, HOT, HOT), (86.0, held, held), (85.0, None, PAST_LIGHT.format(85))])
 
+    def test_under_the_light_step_the_kept_step_names_the_cooling_it_waits_for_not_a_passed_step(self):
+        view: dict = {}
+        big = [fixtures.job(1, status="active"), fixtures.job(2)]
+        seen = []
+        for temp in (84.0, 76.0, 75.0):
+            step = self.queue.heat_step(view, (temp, 90))
+            seen.append(self.verdict(big, (temp, 90), step))
+        kept = "package 76 °C stays on the light step until it cools to 75 °C (light step 80 °C): only light kinds start"
+        self.assertEqual(seen, [PAST_LIGHT.format(84), kept, None])
+
     def test_negative_control_without_the_stored_step_86_degrees_after_91_would_only_hold_non_light_jobs(self):
         small = [fixtures.job(1, status="active"), fixtures.job(2, kind="lint")]
         self.assertIsNone(self.verdict(small, (86.0, 90), None, light={"lint"}))

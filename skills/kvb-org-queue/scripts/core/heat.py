@@ -124,5 +124,8 @@ def thermal_reason(hot: tuple[float, int] | None, step: str | None, light: bool)
             return f"package {temp:.0f} °C reaches the cap {cap} °C"
         return f"package {temp:.0f} °C stays held until it cools to {cap - STEP_HYSTERESIS} °C (cap {cap} °C)"
     if found == SMALL and not light:
-        return f"package {temp:.0f} °C is past the light step {cap - STEP_LIGHT_SPAN} °C: only light kinds start"
+        step_at = cap - STEP_LIGHT_SPAN
+        if temp >= step_at:
+            return f"package {temp:.0f} °C is past the light step {step_at} °C: only light kinds start"
+        return f"package {temp:.0f} °C stays on the light step until it cools to {step_at - STEP_HYSTERESIS} °C (light step {step_at} °C): only light kinds start"
     return None
