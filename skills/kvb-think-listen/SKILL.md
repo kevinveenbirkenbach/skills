@@ -1,5 +1,7 @@
 ---
 name: kvb-think-listen
+metadata:
+  cloud: true
 description: >
   Pin down requirements by questions, reflect the task back. Trigger on
   unclear scope or an operator-only fact.

@@ -206,8 +206,8 @@ class TestHubRouting(HubCase):
         clean = self.council.parent / "work" / "a.py"
         clean.parent.mkdir()
         clean.write_text("import os\n", encoding="utf-8")
-        self.assertIn("where: local", self.resolve("verify", "--harness", "claude-code", "--files", str(clean)))
-        self.assertIn("where: cloud", self.resolve("judgement", "--harness", "claude-code", "--files", str(clean)))
+        self.assertTrue(self.resolve("verify", "--harness", "claude-code", "--files", str(clean))[-1].endswith("where local: rule class:verify"))
+        self.assertTrue(self.resolve("judgement", "--harness", "claude-code", "--files", str(clean))[-1].endswith("where local: rule branch"))
         self.assertEqual((self.models_model("review-small", "claude-code"), self.models_model("language", "claude-code"), self.models_model("language", "hermes")), ("inherit", "opus", "kvb-deep"))
         status, _, body = self.get("/api/models")
         self.assertEqual(json.loads(body)["resolved"], json.loads((self.council / "models.json").read_text(encoding="utf-8"))["resolved"])
@@ -293,17 +293,18 @@ class TestHubRouting(HubCase):
         work.mkdir()
         clean = work / "main.py"
         clean.write_text("import os\n\nTOKEN = os.environ['TOKEN']\n", encoding="utf-8")
-        self.assertIn("where: cloud", self.resolve("judgement", "--harness", "claude-code", "--files", str(clean), "--package", "t1"))
-        setting = with_routing(cloud={"start": "agent", "secrets": [*routing.SECRET_RULES, "**/main.py"]})
+        self.assertIn("where: local", self.resolve("judgement", "--harness", "claude-code", "--files", str(clean), "--package", "t1"))
+        setting = with_routing(cloud={"start": "operator-row", "repos": [], "confirmed": {}, "secrets": [*routing.SECRET_RULES, "**/main.py"]})
         status, body = self.signed_save(setting)
         self.assertEqual(status, 200, body)
         self.assertIn("where: local", self.resolve("judgement", "--harness", "claude-code", "--files", str(clean), "--package", "t2"))
         audit = self.view()["audit"]
-        self.assertEqual([(line["task"], line["where"], line["rule"]) for line in audit], [("t1", "cloud", "default"), ("t2", "local", "**/main.py")])
+        self.assertEqual([(line["task"], line["where"], line["rule"]) for line in audit], [("t1", "local", "branch"), ("t2", "local", "**/main.py")])
 
     def test_a_recorded_cloud_session_reaches_the_state_for_the_avatar(self):
         env = {"AGENTS_COUNCIL_ROOT": str(self.council), "HOME": str(self.council.parent)}
-        done = subprocess.run([sys.executable, "-I", str(ROUTE_PY), "session", "t1", "--agent", "Scout", "--url", "https://claude.ai/code/session_01abc"], capture_output=True, text=True, env=env, check=False)
+        done = subprocess.run([sys.executable, "-I", str(ROUTE_PY), "session", "t1", "--harness", "claude-code", "--agent", "Scout", "--url", "https://claude.ai/code/session_01abc"],
+                              capture_output=True, text=True, env=env, check=False)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(self.snapshot()["cloud"], {"Scout": "https://claude.ai/code/session_01abc"})
 

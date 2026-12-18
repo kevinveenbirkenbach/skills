@@ -97,32 +97,44 @@ flowchart TD
 
 ### Scope
 
-- [ ] `route.py resolve` prints `where: local` for lookup and
+- [x] `route.py resolve` prints `where: local` for lookup and
       mechanical-edit and `where: cloud` for spec-fix, review-lens, verify and
       judgement of a public repository.
-- [ ] A private repository resolves to local until its opt-in is set.
+      Evidence: matrix.json agent places, place.py:70; tests/test_route_cloud.py:121,
+      tests/test_route_cloud_gates.py:25.
+- [x] A private repository resolves to local until its opt-in is set.
+      Evidence: refs.py:109 repo_refusal, visibility.py:55 public (gh api, fails closed);
+      tests/test_route_cloud_gates.py:25, 30, 37, 49.
 
 ### Stage 1 start
 
 - [ ] `cloud_round.sh` starts one `claude --cloud` per pinned brief under
       `script` and records each lane's session id and URL in the register.
-- [ ] `cloud_round.sh` exits non-zero before any start when a brief's sha256
+- [x] `cloud_round.sh` exits non-zero before any start when a brief's sha256
       differs from its pin.
+      Evidence: cloud_round.sh pin check; tests/test_cloud_round.py:80.
 
 ### Guards
 
-- [ ] Each guard refuses with its own message: private repository without
+- [x] Each guard refuses with its own message: private repository without
       opt-in, missing ruleset, missing App, leak finding, secret-rule file,
       branch outside `cloud/<topic>`, a branch two lanes share, a core lane
       before the 146 card.
+      Evidence: place.py:70 place, refs.py confirm_refusal (ruleset and app for every repository,
+      card146 for infinito-nexus/core only; operator pick d167bc7f); tests/test_route_cloud_gates.py (core and non-core card146 tests),
+      tests/test_route_cloud.py:150, 163, 200, tests/test_cloud_round.py:80, 99.
 
 ### Limits
 
-- [ ] A start is refused while the 5-hour window is at or above the
+- [x] A start is refused while the 5-hour window is at or above the
       threshold, naming the reset time, and with "no data" while the hub
       holds no captured rate limits.
-- [ ] A start is refused when it would exceed the lane's or the total CI
+      Evidence: limits.py:45 usage_refusal reads the hub's rate-limits.json (the
+      captured status line rate_limits); tests/test_route_cloud_gates.py:76, 86.
+      The two files have no writer yet; the writers are open as a separate requirement (operator pick 74f215ab).
+- [x] A start is refused when it would exceed the lane's or the total CI
       cap.
+      Evidence: limits.py:70 ci_refusal; tests/test_route_cloud_gates.py:90, 97.
 - [ ] With a fuse above 0, a start is refused while that many cloud sessions
       run; running lanes are not stopped.
 - [ ] With the fuse at 0, the default, no session count refuses a start.

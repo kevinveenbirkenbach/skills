@@ -66,25 +66,37 @@ flowchart TD
 
 ### Context pack
 
-- [ ] `brief.py <task>` builds a brief from the register task and
+- [x] `brief.py <task>` builds a brief from the register task and
       `route.py resolve`; the same task and register state give the same
       brief.
-- [ ] A memory rule whose `applies:` tags match neither the task's
+      Evidence: brief.py:211 routed() calls route.py resolve(); tests/test_brief_route.py:15, 25;
+      tests/test_brief.py:157.
+- [x] A memory rule whose `applies:` tags match neither the task's
       repository nor its files is not in the brief.
-- [ ] An untagged memory file is never taken, and `brief.py --report` lists
+      Evidence: tests/test_brief.py:82.
+- [x] An untagged memory file is never taken, and `brief.py --report` lists
       it.
-- [ ] The memory part of a brief never exceeds 40 lines.
-- [ ] A brief over 6 KB is refused with its size.
-- [ ] A brief with a leaks.py finding is refused before any start.
+      Evidence: tests/test_brief.py:93.
+- [x] The memory part of a brief never exceeds 40 lines.
+      Evidence: tests/test_brief.py:107.
+- [x] A brief over 6 KB is refused with its size.
+      Evidence: tests/test_brief.py:129.
+- [x] A brief with a leaks.py finding is refused before any start.
+      Evidence: tests/test_brief.py:142.
 
 ### Hand-back
 
-- [ ] `handback.py <branch>` prints at most 15 lines from the hand-back block
+- [x] `handback.py <branch>` prints at most 15 lines from the hand-back block
       of the branch's last commit.
-- [ ] `handback.py` exits non-zero and names the missing field when the block
+      Evidence: tests/test_handback.py:67, 105.
+- [x] `handback.py` exits non-zero and names the missing field when the block
       or one of its fields is missing.
-- [ ] The card step refuses a lane branch whose last commit has no hand-back
+      Evidence: tests/test_handback.py:86, 93.
+- [x] The card step refuses a lane branch whose last commit has no hand-back
       block.
+      Evidence: handbackgate.py:27 required, approval.py:506 (request_review refuses before the
+      card exists; it checks the message the commit will carry as its body);
+      tests/test_handback_gate.py:37, 72.
 
 ### Tests
 

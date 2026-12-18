@@ -5,6 +5,9 @@
   paths: ["orchestrator/kvb_orchestrator", "orchestrator/templates", "tests", "tests/e2e"]
   reason: these folders grow with every hub requirement; regrouping them into subfolders is planned as its own requirement once the open pushes have landed (operator decision bb68458a, 2026-12-17)
 - rule: clean.folder-items
+  paths: ["orchestrator/client"]
+  reason: the folder grows with every hub requirement and is regrouped by the planned requirement (operator decision fef7e6ef, 2026-12-18)
+- rule: clean.folder-items
   paths: ["."]
   reason: the repository root holds the files tools and forges expect there by name (licence, changelog, lock files, lint and ignore configs, this file); nothing in it is a module that a subfolder could take (operator decision bb68458a, 2026-12-17)
 - rule: coding.implicit-namespace

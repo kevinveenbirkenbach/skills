@@ -234,10 +234,10 @@ class TestRouteCli(unittest.TestCase):
         return str(path)
 
     def test_resolve_with_log_appends_one_spawn_line_with_class_tier_model_effort_and_mode(self):
-        self.lines("resolve", "lookup", "--harness", "claude-code", "--log", "find the callers")
+        self.lines("resolve", "lookup", "--harness", "codex", "--log", "find the callers")
         [line] = [json.loads(text) for text in self.log.read_text(encoding="utf-8").splitlines()]
         self.assertEqual({key: line[key] for key in ("kind", "description", "task_class", "harness", "tier", "model", "effort", "mode")},
-                         {"kind": "spawn", "description": "find the callers", "task_class": "lookup", "harness": "claude-code", "tier": "fast", "model": "haiku", "effort": "low", "mode": "serial"})
+                         {"kind": "spawn", "description": "find the callers", "task_class": "lookup", "harness": "codex", "tier": "fast", "model": "inherit", "effort": "low", "mode": "serial"})
 
 
 class TestDowngrades(unittest.TestCase):

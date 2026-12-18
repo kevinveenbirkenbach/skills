@@ -1,5 +1,7 @@
 ---
 name: kvb-check-score
+metadata:
+  cloud: true
 description: >
   Score fix, break, tokens, velocity and security; run wherever confidence is reported.
 ---

@@ -35,23 +35,33 @@ before its tier table leaves `route.py` on the shipped adapter models.
 
 ## Where
 
-A task goes to a cloud session unless one check keeps it local, in this
-order: its harness adapter has no `passed` cloud smoke test, its class's
-agent place is neither `cloud` nor `auto` (`matrix.json` `agent`, `local`
-for lookup and mechanical-edit, overridden per work class by the hub's
-Rules › Routing; `auto` checks as `cloud` does), it names no `--files`, a file matches a
-secret rule (`matrix.json` `cloud.secrets`, overridden by the hub's Rules ›
-Routing), or `kvb-check-leaks/scripts/leaks.py`'s scan finds a secret in a
-file. Code that only reads a secret stays cloud-fit. Who starts the session
-is the `cloud.start` mode: `agent` or `operator-row`. Every decision appends
-one line to `routing.jsonl` beside the hub's files, names only, which the
-hub's audit view counts and explains.
+A task goes to a cloud session only when every check holds; the reason line
+names the first that fails, in this order: its harness adapter has a cloud
+entry whose smoke test `passed` and a start for the `cloud.start` mode
+(`smoke:`, `start:`), its class's agent place is `cloud` or `auto`
+(`matrix.json` `agent`, `local` for lookup and mechanical-edit, overridden
+per work class by the hub's Rules › Routing; `auto` checks as `cloud` does),
+it names `--files`, no file matches a secret rule (`matrix.json`
+`cloud.secrets`, overridden by the hub's Rules › Routing), and
+`kvb-check-leaks/scripts/leaks.py`'s scan finds no secret in one; then
+`--branch cloud/<topic>` names the result branch (`branch`), and
+`scripts/refs.py` finds, offline, every file tracked and clean
+(`untracked`, `dirty`) and HEAD in a remote-tracking ref of a GitHub
+repository (`unpushed`) on the hub's opted-in list `cloud.repos`
+(`opt-in:<owner/name>`). The secret checks come first, so no reason line
+asks to commit a secret. Code that only reads a secret stays cloud-fit. The
+`cloud.start` mode is `operator-row` (348 stage 1: one row per round runs
+the adapter's `operator-cli` argv) or `hub` (stage 2: the adapter's
+routine, none yet); a sandboxed agent never starts a session, so an `agent`
+start saved before reads as `operator-row`. Every decision appends one line
+to `routing.jsonl` beside the hub's files, names only, which the hub's audit
+view counts and explains.
 
 ## Adapters
 
-| Harness | Tier to model | Effort | Status | Cloud smoke |
+| Harness | Tier to model | Effort | Status | Cloud |
 | --- | --- | --- | --- | --- |
-| `claude-code` | `fast` haiku, `balanced` sonnet, `deep` inherit; the hub's Controls → Models overrides fast and balanced | Agent `effort` | verified | passed: `claude --cloud` under `script` (340) |
-| `codex` | the hub's model for the tier as `-c model=<id>`, else inherit | `-c model_reasoning_effort=<level>` (`codex exec` ignores the effort of `config.toml`) | verified | untested |
-| `hermes` | the hub's LiteLLM alias `kvb-<tier>`, else inherit | inherit | unverified: Hermes' own model and effort config keys were not checked against its docs | untested |
-| `openclaw` | the hub's LiteLLM alias `kvb-<tier>`, else inherit | inherit | unverified: OpenClaw's own model and effort config keys were not checked against its docs | untested |
+| `claude-code` | `fast` haiku, `balanced` sonnet, `deep` inherit; the hub's Controls → Models overrides fast and balanced | Agent `effort` | verified | smoke passed: `claude --cloud` under `script` (340); `operator-cli` argv, no hub routine, session `claude.ai/code`, result a branch |
+| `codex` | the hub's model for the tier as `-c model=<id>`, else inherit | `-c model_reasoning_effort=<level>` (`codex exec` ignores the effort of `config.toml`) | verified | none: resolves local (340 decision 11) |
+| `hermes` | the hub's LiteLLM alias `kvb-<tier>`, else inherit | inherit | unverified: Hermes' own model and effort config keys were not checked against its docs | none: resolves local |
+| `openclaw` | the hub's LiteLLM alias `kvb-<tier>`, else inherit | inherit | unverified: OpenClaw's own model and effort config keys were not checked against its docs | none: resolves local |

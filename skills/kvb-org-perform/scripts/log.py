@@ -24,9 +24,10 @@ Usage:
     log.py package --package ID --mode serial|parallel --minutes M --tokens N|unknown --conflicts N --reruns N
                       one finished work package, which the mode score reads
     log.py persist    hook (PostToolUse on Bash through hooks.py post-bash):
-                      append the one line a sandboxed
-                      feedback or followup printed as `pending: <json>`, only
-                      when the command was that bare call and the line is
+                      append the one line a sandboxed feedback, followup,
+                      run, package or kvb-org-route's `route.py resolve
+                      --log` printed as `pending: <json>`, only when the
+                      command was that bare call and the line is
                       well-formed and from the hook's own session
     log.py report     runs, rated runs and same-result rate per task class,
                       model and effort; a row qualifies at >= 90 % over >= 20
@@ -50,7 +51,6 @@ import importlib.util
 import json
 import os
 import re
-import shlex
 import sys
 import time
 from pathlib import Path
@@ -60,12 +60,16 @@ ORGANIZE = Path(__file__).resolve().parents[2] / "kvb-org-organize" / "scripts"
 ROUTE = Path(__file__).resolve().parents[2] / "kvb-org-route" / "scripts" / "route.py"
 
 
-def organize(name: str) -> ModuleType:
-    spec = importlib.util.spec_from_file_location(f"kvb_perform_{name}", ORGANIZE / f"{name}.py")
+def loaded(folder: Path, name: str) -> ModuleType:
+    spec = importlib.util.spec_from_file_location(f"kvb_perform_{name}", folder / f"{name}.py")
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
+
+
+def organize(name: str) -> ModuleType:
+    return loaded(ORGANIZE, name)
 
 
 nofollow = organize("nofollow")
@@ -73,20 +77,10 @@ LOG = Path(os.environ.get("SUBAGENT_MODEL_LOG") or organize("councilroot").durab
 PROC = Path(os.environ.get("SUBAGENT_MODEL_PROC") or "/proc")
 BLOCK = 2
 TASK_CLASS = re.compile(r"^task-class:\s*(\S+)", re.MULTILINE)
-PENDING = "pending: "
-SCRIPT = "kvb-org-perform/scripts/log.py"
-CONTROL = re.compile(r"^[();<>|&]+$")
-KEYS = {
-    "feedback": {"kind", "time", "session", "description", "completed", "tests", "redo"},
-    "followup": {"kind", "time", "session", "description", "text"},
-    "run": {"kind", "time", "session", "description", "task", "task_class", "tier", "model", "effort", "mode", "minutes", "tokens", "outcome", "planner"},
-    "package": {"kind", "time", "session", "package", "mode", "minutes", "tokens", "conflicts", "reruns"},
-}
 QUALIFY_RUNS = 20
 QUALIFY_RATE = 0.9
-UNKNOWN = "unknown"
-OUTCOMES = ("ok", "rework", "failed", "escalated")
-MODES = ("serial", "parallel")
+PERSIST = loaded(Path(__file__).resolve().parent, "persist")
+PENDING, UNKNOWN, OUTCOMES, MODES = PERSIST.PENDING, PERSIST.UNKNOWN, PERSIST.OUTCOMES, PERSIST.MODES
 HARNESS = "claude-code"
 FILLED_TYPES = ("general-purpose",)
 INHERIT = "inherit"
@@ -256,61 +250,10 @@ def rated(kind: str, args: argparse.Namespace, **fields: object) -> dict:
     return {"kind": kind, "time": now(), "session": session, "description": args.description, **fields}
 
 
-def invoked_kind(command: str) -> str | None:
-    if "$(" in command or "`" in command:
-        return None
-    lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
-    lexer.whitespace_split = True
-    try:
-        tokens = list(lexer)
-    except ValueError:
-        return None
-    if any(CONTROL.match(token) for token in tokens):
-        return None
-    if tokens[:1] in (["python3"], ["python"]):
-        tokens = tokens[1:]
-    if len(tokens) < 2 or not tokens[0].endswith(SCRIPT) or tokens[1] not in KEYS:
-        return None
-    return tokens[1]
-
-
-def measured(line: dict) -> bool:
-    minutes, tokens = line["minutes"], line["tokens"]
-    return isinstance(minutes, int | float) and not isinstance(minutes, bool) and minutes >= 0 and (tokens == UNKNOWN or (isinstance(tokens, int) and not isinstance(tokens, bool) and tokens >= 0))
-
-
-def well_formed(line: object, kind: str, session: str) -> bool:
-    if not isinstance(line, dict) or set(line) != KEYS[kind] or line["kind"] != kind or line["session"] != session or not isinstance(line["time"], str):
-        return False
-    if kind == "package":
-        counts = all(isinstance(line[key], int) and not isinstance(line[key], bool) and line[key] >= 0 for key in ("conflicts", "reruns"))
-        return isinstance(line["package"], str) and line["mode"] in MODES and measured(line) and counts
-    if not isinstance(line["description"], str):
-        return False
-    if kind == "feedback":
-        return isinstance(line["completed"], bool) and isinstance(line["redo"], bool) and line["tests"] in ("pass", "fail", "none")
-    if kind == "run":
-        texts = all(isinstance(line[key], str) for key in ("task", "task_class", "tier", "model", "effort", "mode", "planner"))
-        return texts and line["outcome"] in OUTCOMES and measured(line)
-    return isinstance(line["text"], str)
-
-
 def cmd_persist() -> int:
-    payload = json.load(sys.stdin)
-    kind = invoked_kind((payload.get("tool_input") or {}).get("command", ""))
-    if not kind:
-        return 0
-    response = payload.get("tool_response")
-    stdout = response.get("stdout", "") if isinstance(response, dict) else str(response or "")
-    pending = [text[len(PENDING):] for text in stdout.splitlines() if text.startswith(PENDING)]
-    if len(pending) != 1:
-        return 0
-    try:
-        line = json.loads(pending[0])
-    except json.JSONDecodeError:
-        return 0
-    if well_formed(line, kind, payload.get("session_id", "")):
-        append(line)
+    found = PERSIST.pending_line(json.load(sys.stdin))
+    if found:
+        append(found[0])
     return 0
 
 

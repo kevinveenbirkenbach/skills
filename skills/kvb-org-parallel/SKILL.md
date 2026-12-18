@@ -24,11 +24,12 @@ sidetree or leaves as a proposal.
 
 1. **Brief.** As few agents as the stakes need, one concern each, on the
    model `kvb-org-route` resolves, entered in the `kvb-org-rasci`
-   register as R with `--worker "subagent <type> (<model>)"`. The brief names
-   the goal, the exact base commit, the exact files and the claims to prove or
-   refute, the scope that may change, the evidence expected back, an answer
-   cap (default 15 lines: verdict, evidence, residuals), a time cap (default
-   60 minutes) for its interim state, and the limits:
+   register as R with `--worker "subagent <type> (<model>)"`.
+   `${CLAUDE_SKILL_DIR}/scripts/brief.py <task> --harness <harness> ...` prints the brief, alike for
+   local and cloud lanes: the goal, the `route.py resolve` lines (model, effort, where), the exact base commit, the exact files and
+   the claims to prove or refute, the evidence expected back, the
+   `applies:`-tagged memory rules, the hand-back as answer, a 60-minute time
+   cap for its interim state, and the limits:
    - no pushes; read-only probes on shared live systems;
    - code explored through the codebase-memory-mcp graph first
      (`search_graph`, `trace_path`, `get_architecture`, `detect_changes`; the
@@ -47,8 +48,10 @@ sidetree or leaves as a proposal.
 3. **Evidence.** Targeted tests, a test for the new behaviour, and a negative
    control: the test fails without the change. Numbers come from the same
    source before and after.
-4. **Self-assessment.** The agent reports its `kvb-check-score` block with
-   residuals and commits on its branch. Its parent marks proven key
+4. **Self-assessment.** The agent commits on its branch, ending its answer
+   and last commit body with the hand-back;
+   `${CLAUDE_SKILL_DIR}/scripts/handback.py <branch>` (`--message <file>`)
+   checks it. Its parent marks proven key
    results met in the `kvb-org-rasci` register with
    `--artifact worktree:<path>`.
 5. **Independent review.** Before any merge, run the `kvb-think-dialectic`
