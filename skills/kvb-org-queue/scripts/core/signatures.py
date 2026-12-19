@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import functools
+import itertools
 import os
 import re
 import shlex
@@ -27,6 +28,13 @@ from kvbq_common import (
     signing,
     watch,
 )
+
+DEPLOY_TARGET = "deploy_target"
+TARGET_HOST = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,252}")
+LIMIT_FLAGS = ("-l", "--limit")
+LIMIT_JOINED = re.compile(r"(?:--limit=|-l)(.+)")
+SHELLS = frozenset({"sh", "bash", "dash", "zsh"})
+SCRIPT_FLAG = re.compile(r"-[A-Za-z]*c[A-Za-z]*")
 
 
 @functools.cache
@@ -131,6 +139,52 @@ def claims_for(path: str, command: str) -> list[str]:
         another worktree's stack.
     """
     return claims_of(path) if STACK_COMMAND.search(command) else [path]
+
+
+def inline_script(words: list[str]) -> str | None:
+    shell = next((at for at, word in enumerate(words) if os.path.basename(word) in SHELLS), None)
+    options = list(itertools.takewhile(lambda word: word.startswith("-"), words[shell + 1:])) if shell is not None else []
+    flag = next((at for at, word in enumerate(options) if SCRIPT_FLAG.fullmatch(word)), None)
+    script = None if flag is None else shell + flag + 2
+    return None if script is None else words[script] if script < len(words) else ""
+
+
+def deploy_target(argv: list[str]) -> str | None:
+    """Args:
+        argv: the job's command, its innermost inline shell script (bash
+            -lc '...') read in its place.
+
+    Returns:
+        The value of its first -l or --limit option, given as the next word
+        or joined, when that is one TARGET_HOST: the host the hub's galaxy
+        lights for the job once it is a history row (406 decision 9); None
+        for none, a pattern or a script that does not split. The hub's
+        galaxy/stations.py target_of() reads a running job's command alike.
+    """
+    words, script = argv, inline_script(argv)
+    while script is not None:
+        try:
+            words = shlex.split(script)
+        except ValueError:
+            return None
+        script = inline_script(words)
+    found = limit_value(words)
+    return found if found is not None and TARGET_HOST.fullmatch(found) else None
+
+
+def target_field(argv: list[str]) -> dict:
+    found = deploy_target(argv)
+    return {} if found is None else {DEPLOY_TARGET: found}
+
+
+def limit_value(words: list[str]) -> str | None:
+    for at, word in enumerate(words):
+        if word in LIMIT_FLAGS:
+            return words[at + 1] if at + 1 < len(words) else None
+        joined = LIMIT_JOINED.fullmatch(word)
+        if joined:
+            return joined.group(1)
+    return None
 
 
 def slot_of(path: str) -> list[str]:

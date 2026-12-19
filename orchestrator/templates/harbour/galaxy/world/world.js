@@ -8,6 +8,8 @@ const HarbourGalaxyWorld = (() => {
   const SAIL_OF = {green: "green", success: "green", amber: "amber", pending: "amber", running: "amber", queued: "amber", red: "red", failure: "red", failed: "red", error: "red"};
   const SAIL_UNKNOWN = "amber";
   const FLAGS = ["approved", "changes-requested", "review-pending", "draft"];
+  const WAITING = "target-unknown";
+  const LAMPS = ["green", "amber", "red", "dark"];
   const SHIP_KINDS = ["pull-request", "deploy"];
   const CI_WORDS = {green: "CI green", red: "CI red", amber: "CI running"};
   const BOUND = 2.2;
@@ -32,6 +34,27 @@ const HarbourGalaxyWorld = (() => {
   const along = (from, to, share) => from.map((value, at) => value + (to[at] - value) * share);
 
   /**
+   * @param {Object} ship a feed ship.
+   * @returns {boolean} whether it is a deploy whose target the hub cannot read (flag WAITING, to null), which waits at
+   * its planet (406 decision 9).
+   */
+  const waiting = (ship) => ship.kind === "deploy" && ship.to === null && ship.flag === WAITING;
+
+  /**
+   * @param {Object} ship a feed ship.
+   * @param {Object} from the body its lane starts at.
+   * @param {Object} to the body its lane ends at.
+   * @returns {string} its label: the deploy's planet and station, or its planet with target unknown while waiting(), or
+   * the pull request's number.
+   */
+  function labelOf(ship, from, to) {
+    if (waiting(ship)) {
+      return `deploy ${from.label}, target unknown`;
+    }
+    return ship.kind === "deploy" ? `deploy ${from.label} to ${to.label}` : `pull request ${tail(ship.id)}`;
+  }
+
+  /**
    * @param {string[]} states the checks' states in the order the feed lists them.
    * @returns {Object} {sails, more}: sails the signals green, amber and red of the first SAILS checks in their order,
    * a state SAIL_OF does not know amber, more the worst signal of the checks beyond them (red over amber over green),
@@ -50,10 +73,11 @@ const HarbourGalaxyWorld = (() => {
    * @returns {Object|null} the drawn ship {id, kind, label, name, from, to, pos, sails, more, flag, lantern, fading}:
    * a pull request stands at its finished share between its moon and its planet, docked when merged and back at its
    * moon fading when closed; a deploy travels its elapsed share from its planet to its station and waits outside it
-   * with a red lantern when failed; null for a queue job or a lane whose ends are not in the world.
+   * with a red lantern when failed, one whose target the hub cannot read (flag WAITING, to null) waits at its planet
+   * (406 decision 9); null for a queue job or a lane whose ends are not in the world.
    */
   function shipOf(ship, bodies) {
-    const [from, to] = [bodies.get(ship.from), bodies.get(ship.to)];
+    const [from, to] = [bodies.get(ship.from), bodies.get(waiting(ship) ? ship.from : ship.to)];
     if (!SHIP_KINDS.includes(ship.kind) || !from || !to) {
       return null;
     }
@@ -62,7 +86,7 @@ const HarbourGalaxyWorld = (() => {
     const share = ship.merged === true ? 1 : ship.closed === true ? 0 : failed ? Math.min(progress, DEPLOY_WAIT) : progress;
     const {sails, more} = sailsOf(ship.sails);
     const flag = FLAGS.includes(ship.flag) ? ship.flag : null;
-    const label = ship.kind === "deploy" ? `deploy ${from.label} to ${to.label}` : `pull request ${tail(ship.id)}`;
+    const label = labelOf(ship, from, to);
     return {id: ship.id, kind: "ship", type: ship.kind, label, name: `${KINDS.ship} ${label}${flag ? ` · ${flag.replace("-", " ")}` : ""}`, from: from.id, to: to.id,
       pos: along(from.pos, to.pos, share), sails, more, flag, lantern: failed ? "red" : null, fading: ship.closed === true};
   }
@@ -122,7 +146,7 @@ const HarbourGalaxyWorld = (() => {
       const sun = bodies.get(station.sun);
       const label = station.id.replace(/^host:/, "");
       const type = text(station.type) ? station.type : "server";
-      const health = O.ring(station.health);
+      const health = LAMPS.includes(station.health) ? station.health : null;
       return keep({id: station.id, kind: "station", sun: station.sun, label, type, health, radius: O.STATION.size, pos: sun && sun.kind === "sun" ? O.stationAt(sun.pos, station.orbit) : null,
         name: `${KINDS.station} ${label} · ${type} · health ${health === null ? "unknown" : health}`}, station);
     }).filter(Boolean);
