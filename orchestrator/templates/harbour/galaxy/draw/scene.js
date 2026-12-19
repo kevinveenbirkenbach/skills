@@ -3,7 +3,7 @@ const HarbourGalaxyScene = (() => {
   const DEPTH = {galaxy: [1, 12000], surface: [0.2, 900]};
   const LIGHT = {sun: 0xffe2b8, power: 2.4, sky: 0xe29a60, ground: 0x233c48, fill: 1.1, at: [60, 120, 40]};
   const CITADEL_MODEL = "citadel-island-base";
-  const STATION_MODELS = {server: "station-server", cluster: "station-cluster", storage: "station-storage", "small-node": "station-small-node"};
+  const STATION_MODELS = {server: "station-server", cluster: "station-cluster", storage: "station-storage", node: "station-small-node"};
   const SHADOWED = ["map", "soft"];
 
   /**

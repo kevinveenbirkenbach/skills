@@ -166,7 +166,7 @@
       galaxyLand(body);
     } else {
       galaxyLeave();
-      galaxyFly(C.focus(view.cam, body.pos, body.kind === "sun" ? C.LEVELS.sunDistance : C.LEVELS.planetDistance), null);
+      galaxyFly(C.focus(view.cam, body.pos, body.kind === "sun" ? C.LEVELS.sunDistance : C.LEVELS.planetDistance), body.kind === "station" ? () => galaxyDockOpen(body) : null);
     }
   }
 

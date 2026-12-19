@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import functools
-import re
-import shlex
 import statistics
 from collections import Counter
 from pathlib import Path
@@ -10,10 +8,11 @@ from typing import TYPE_CHECKING
 
 from ..crons import OUTCOME, queue_entries
 from ..github import GITHUB_FILE, VERSION
-from ..harbour_release import DEPLOYS, GITHUB_HOST, homes, mine
+from ..harbour_release import GITHUB_HOST, homes, mine
 from ..records import epoch, read_json
 from ..signed import client_module
 from . import facts
+from .deploys import deploying, planet_at, target_of
 
 if TYPE_CHECKING:
     from .world import Sources
@@ -30,9 +29,6 @@ REVIEWS = {"APPROVED": "approved", "CHANGES_REQUESTED": "changes-requested"}
 DRAFT = "draft"
 WAITS = "review-pending"
 GONE = {"merged": 1.0, "closed": 0.0}
-LIMIT_FLAGS = ("-l", "--limit")
-LIMIT_JOINED = re.compile(r"(?:--limit=|-l)(.+)")
-HOST = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
 STATION = "host:"
 ACTIVE = "active"
 RUNNING = "running"
@@ -180,46 +176,9 @@ def pull_ships(names: list[str], moons: set[str], forge: dict, sample: dict, now
     return [ship for name in names if name.lower().startswith(GITHUB_HOST) for ship in planet_ships(name, forge, sample, now) if ship["from"] in moons]
 
 
-def limit_of(words: list[str]) -> str | None:
-    """Returns:
-        The value of the first -l or --limit option of a command's words,
-        given as its next word or joined to it; None without one.
-    """
-    for index, word in enumerate(words):
-        if word in LIMIT_FLAGS:
-            return words[index + 1] if index + 1 < len(words) else None
-        joined = LIMIT_JOINED.fullmatch(word)
-        if joined:
-            return joined.group(1)
-    return None
-
-
-def target_of(cmd: object) -> str | None:
-    """Returns:
-        The host a deploy command names by its own host argument (406
-        decision 9), its limit_of() when that is one host name; None for a
-        command without one or naming a pattern, a list or a group
-        expression.
-    """
-    try:
-        words = shlex.split(cmd) if isinstance(cmd, str) else []
-    except ValueError:
-        return None
-    found = limit_of(words)
-    return found if found is not None and HOST.fullmatch(found) else None
-
-
 def span_of(row: dict) -> float | None:
     start, end = epoch(row.get("start")), epoch(row.get("end"))
     return end - start if start is not None and end is not None and end > start else None
-
-
-def deploying(row: dict) -> bool:
-    """Returns:
-        Whether row, a queue entry or history row, is of a deploy kind.
-    """
-    kind = row.get("kind")
-    return isinstance(kind, str) and kind.startswith(DEPLOYS)
 
 
 def expected(history: list[dict], places: list[str]) -> float | None:
@@ -230,15 +189,6 @@ def expected(history: list[dict], places: list[str]) -> float | None:
     """
     spans = [span for row in history if deploying(row) and row.get("exit") == 0 and mine(row.get("workdir"), places) and (span := span_of(row)) is not None]
     return statistics.median(spans) if spans else None
-
-
-def planet_at(workdir: object, places: dict[str, list[str]]) -> str | None:
-    """Returns:
-        The planet one of whose homes holds workdir, the deepest home
-        winning; None for a workdir outside every planet.
-    """
-    found = [(len(place), name) for name, kept in places.items() for place in kept if mine(workdir, [place])]
-    return max(found)[1] if found else None
 
 
 def run_state(entry: dict) -> str | None:
