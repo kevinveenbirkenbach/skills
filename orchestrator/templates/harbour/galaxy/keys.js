@@ -5,29 +5,15 @@ const HarbourGalaxyKeys = (() => {
   const EVERY = "every";
   const MODES = ["strategy"];
   const TYPING = "input, select, textarea, [contenteditable]";
-  const entry = (id, keys, mode, move, label) => ({id, page: PAGE, keys, label, kind: KIND, mode, move});
-  const ENTRIES = [
-    entry("galaxy-forward", ["w", "ArrowUp"], "strategy", "forward", "Galaxy: pan forward along the view"),
-    entry("galaxy-back", ["s", "ArrowDown"], "strategy", "back", "Galaxy: pan back"),
-    entry("galaxy-left", ["a", "ArrowLeft"], "strategy", "left", "Galaxy: pan left"),
-    entry("galaxy-right", ["d", "ArrowRight"], "strategy", "right", "Galaxy: pan right"),
-    entry("galaxy-rotate-left", ["q"], "strategy", "rotate-left", "Galaxy: rotate left about the point looked at"),
-    entry("galaxy-rotate-right", ["e"], "strategy", "rotate-right", "Galaxy: rotate right about the point looked at"),
-    entry("galaxy-zoom-in", ["+", "="], "strategy", "in", "Galaxy: zoom in"),
-    entry("galaxy-zoom-out", ["-"], "strategy", "out", "Galaxy: zoom out"),
-    entry("galaxy-home", ["h", "Home"], EVERY, "home", "Galaxy: fly to the citadel"),
-    entry("galaxy-toggle", ["v"], EVERY, "toggle", "Galaxy: the pseudo-3D map or the full 3D galaxy"),
-  ];
 
   /**
-   * @param {Object[]} bound the shortcut table in force with the operator's own bindings (Shortcuts.all()), [] when
-   * none is loaded.
-   * @returns {Object[]} ENTRIES, each with the keys of the bound entry of the same id where the operator bound one, so
-   * a rebinding moves the action to the new key and off the default (395 decision 11).
+   * @param {Object[]} bound the shortcut table in force with the operator's own bindings (Shortcuts.all()), the one
+   * source of the galaxy's keys (395 decision 13).
+   * @returns {Object[]} its Harbour entries of kind galaxy, so a rebinding moves the action to the new key and off the
+   * default (395 decision 11); none for a table that is not a list.
    */
   function effective(bound) {
-    const own = new Map((Array.isArray(bound) ? bound : []).filter((item) => item && item.page === PAGE && Array.isArray(item.keys)).map((item) => [item.id, item.keys]));
-    return ENTRIES.map((item) => (own.has(item.id) ? {...item, keys: [...own.get(item.id)]} : item));
+    return (Array.isArray(bound) ? bound : []).filter((item) => item && item.page === PAGE && item.kind === KIND && Array.isArray(item.keys));
   }
 
   /**
@@ -54,7 +40,7 @@ const HarbourGalaxyKeys = (() => {
     return typeof found === "string" ? found : null;
   }
 
-  return {PAGE, KIND, EVERY, MODES, ENTRIES, effective, moves, moveOf};
+  return {PAGE, KIND, EVERY, MODES, effective, moves, moveOf};
 })();
 if (typeof module === "object" && module.exports) {
   module.exports = HarbourGalaxyKeys;

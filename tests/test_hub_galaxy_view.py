@@ -46,7 +46,7 @@ FEED = {
     "read_at": 1797540000,
 }
 PROBE = r"""
-const [orreryPath, worldPath, cameraPath, keysPath, feedText] = process.argv.slice(1);
+const [orreryPath, worldPath, cameraPath, keysPath, feedText, shortcutsPath] = process.argv.slice(1);
 global.HarbourGalaxyOrrery = require(orreryPath);
 const O = global.HarbourGalaxyOrrery;
 const W = require(worldPath);
@@ -97,9 +97,9 @@ out.citadel = [world.citadel.pos, W.build({}).citadel.pos];
 const size = {w: 1200, h: 800};
 const bounds = world.bounds;
 const start = {target: [120, -40], distance: 260, yaw: 0.7, pitch: 0.9};
-const entries = K.effective([]);
+const entries = K.effective(require(shortcutsPath).TABLE);
 const chord = (event) => event.key;
-out.keys = Object.fromEntries(["w", "a", "s", "d", "ArrowUp", "ArrowLeft", "ArrowDown", "ArrowRight"].map((key) => {
+out.keys =Object.fromEntries(["w", "a", "s", "d", "ArrowUp", "ArrowLeft", "ArrowDown", "ArrowRight"].map((key) => {
   const move = K.moveOf({key}, entries, "strategy", chord);
   const [along, across] = C.PANS[move];
   const moved = C.pan(start, along, across);
@@ -163,7 +163,7 @@ def node_probe(probe: str, *argv: str) -> dict:
 @functools.cache
 def probed() -> dict:
     sources = [GALAXY / name for name in ("world/orrery.js", "world/world.js", "camera.js", "keys.js")]
-    return node_probe(PROBE, *map(str, sources), json.dumps(FEED))
+    return node_probe(PROBE, *map(str, sources), json.dumps(FEED), str(GALAXY.parent.parent / "shortcuts.js"))
 
 
 def flat(point: list[float]) -> tuple[float, float]:

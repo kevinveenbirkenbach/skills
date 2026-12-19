@@ -13,7 +13,7 @@ from ..register import REGISTER, read_register
 from ..resources import RESOURCES, SAMPLES, rows_between
 from ..tasks import worktrees
 from ..tree import Tree
-from . import facts, orbits, sites
+from . import facts, orbits, ships, sites
 
 VIEW_ROUTE = "/api/galaxy"
 SURFACE_ROUTE = "/api/galaxy/surface"
@@ -236,10 +236,10 @@ def view(sources: Sources, now: float) -> dict:
         The whole galaxy in one answer (394 decision 5): the own hub as the
         one galaxy, a sun per host and owner, a planet per repository of the
         pkgmgr tree, a moon per branch row, each with its stored orbit
-        (orbits.orbits(), orbits None in its error state), and hud heat,
-        sources.heat() (408 decision 9); stations, ships, heroes and the
-        rest of hud stay empty until 406, 395, 402 and 404 fill them. Reads
-        only: the orbit store is the one file it writes.
+        (orbits.orbits(), orbits None in its error state), the ships of
+        ships.ships_of() and hud heat, sources.heat() (408 decision 9);
+        stations, heroes and the rest of hud stay empty until 406, 402 and
+        404 fill them. Reads only: the orbit store is the one file it writes.
     """
     tree = sources.tree.get()
     context = context_of(sources, tree, now)
@@ -251,7 +251,7 @@ def view(sources: Sources, now: float) -> dict:
     store = orbits.orbits(sources.council, wanted)
     return {
         "galaxy": dict(GALAXY), "galaxies": [dict(GALAXY)], "suns": orbited(suns, "suns", None, store), "planets": orbited(planets, "planets", "sun", store),
-        "moons": orbited(moons, "moons", "planet", store), "stations": [], "ships": [], "heroes": [], "hud": {"heat": sources.heat()}, "orbits": "ok" if store is not None else None, "read_at": int(now),
+        "moons": orbited(moons, "moons", "planet", store), "stations": [], "ships": ships.ships_of(repos_of(tree), moons, context.forge, sources, now), "heroes": [], "hud": {"heat": sources.heat()}, "orbits": "ok" if store is not None else None, "read_at": int(now),
     }
 
 

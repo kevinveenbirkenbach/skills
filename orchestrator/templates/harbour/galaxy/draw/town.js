@@ -75,6 +75,27 @@ const HarbourGalaxyTown = (() => {
   }
 
   /**
+   * @param {Object} paper the surface's kit.
+   * @param {Object[]} pieces the parts of a citadel thing of HarbourGalaxyCitadel, each {shape, size, at, paper|signal,
+   * alpha, flip, name}: a box, pane, ball, rod, disc or cone of size [w, h, d] at [x, y, z] in its holder.
+   * @returns {Object[]} their meshes, a signal piece unlit in its run-time colour, any other in its palette paper.
+   */
+  function cut(paper, pieces) {
+    const P = HarbourGalaxyPaper;
+    const {THREE} = paper;
+    const shapes = {box: ([w, h, d]) => new THREE.BoxGeometry(w, h, d), pane: ([w, h]) => new THREE.PlaneGeometry(w, h), ball: ([w]) => new THREE.SphereGeometry(w / 2, 10, 8),
+      rod: ([w, h]) => new THREE.CylinderGeometry(w / 2, w / 2, h, 10), disc: ([w, h]) => new THREE.CylinderGeometry(w / 2, w / 2, h, 16),
+      cone: ([w, h]) => new THREE.ConeGeometry(w / 2, h, 16, 1, true)};
+    return pieces.map((piece) => {
+      const mesh = new THREE.Mesh(P.held(paper, shapes[piece.shape](piece.size)), P.lit(paper, piece.signal, piece.alpha || P.OPAQUE) || P.toon(paper, P.PALETTE[piece.paper]));
+      mesh.position.set(...piece.at);
+      mesh.rotation.x = piece.shape === "disc" ? Math.PI / 2 : Number(Boolean(piece.flip)) * Math.PI;
+      mesh.name = piece.name;
+      return mesh;
+    });
+  }
+
+  /**
    * @param {Object} model a loaded model.
    * @param {Object} paper the surface's kit.
    * @param {string|null} signal the building's signal.
@@ -110,11 +131,11 @@ const HarbourGalaxyTown = (() => {
     const asked = [];
     let drawn = null;
 
-    const plate = () => {
+    const plate = (size) => {
       const base = new THREE.Group();
       let y = 0;
       PLATE_LAYERS.forEach(([share, height, paperName]) => {
-        const radius = HarbourGalaxySurface.PLATE.radius * share;
+        const radius = size * share;
         const layer = new THREE.Mesh(P.held(paper, new THREE.CylinderGeometry(radius, radius * 1.01, height, 48)), P.toon(paper, P.PALETTE[paperName]));
         layer.position.y = y - height / 2;
         y -= height * 0.6;
@@ -130,9 +151,13 @@ const HarbourGalaxyTown = (() => {
       holder.rotation.y = spec.turn;
       holder.add(...parts);
       group.add(holder);
-      placed.push({id: spec.id, kind: spec.kind, name: spec.name, pos: [spec.pos[0], SPOT_LIFT, spec.pos[1]]});
-      asked.push(spec.model);
-      P.swap(holder, models.load(spec.model), (copy) => paint(copy, paper, signal));
+      if (spec.spot !== false) {
+        placed.push({id: spec.id, kind: spec.kind, name: spec.name, pos: [spec.pos[0], SPOT_LIFT, spec.pos[1]]});
+      }
+      if (spec.model) {
+        asked.push(spec.model);
+        P.swap(holder, models.load(spec.model), (copy) => paint(copy, paper, signal));
+      }
     };
 
     function clear() {
@@ -142,7 +167,8 @@ const HarbourGalaxyTown = (() => {
     }
 
     /**
-     * @param {Object} town HarbourGalaxySurface.town() of the body stood on.
+     * @param {Object} town HarbourGalaxySurface.town() of the body stood on, or HarbourGalaxyCitadel.drawn() of the
+     * citadel, whose things carry their own pieces.
      */
     function draw(town) {
       const sig = JSON.stringify(town);
@@ -151,8 +177,8 @@ const HarbourGalaxyTown = (() => {
       }
       drawn = sig;
       clear();
-      group.add(plate());
-      town.buildings.forEach((spec) => place(spec, spec.beam || null, [standIn(paper, spec), ...extras(paper, spec)]));
+      group.add(plate(town.plate.radius));
+      town.buildings.forEach((spec) => place(spec, spec.beam || null, spec.pieces ? cut(paper, spec.pieces) : [standIn(paper, spec), ...extras(paper, spec)]));
       town.sites.forEach((spec) => {
         const plot = new THREE.Mesh(P.held(paper, new THREE.BoxGeometry(...SITE.plot)), P.toon(paper, P.PALETTE.darkWood));
         plot.position.y = SITE.plot[1] / 2;

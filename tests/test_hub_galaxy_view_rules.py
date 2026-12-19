@@ -9,10 +9,11 @@ from test_hub_galaxy_view import GALAXY, SKILLS, node_probe
 
 ORDER = {"planet": SKILLS, "title": "Galaxy view", "intent": "Draw the galaxy."}
 PROBE = r"""
-const [readsPath, tiersPath, keysPath, surfacePath, orderPath] = process.argv.slice(1);
+const [readsPath, tiersPath, keysPath, surfacePath, orderPath, shortcutsPath] = process.argv.slice(1);
 const R = require(readsPath);
 const T = require(tiersPath);
 const K = require(keysPath);
+const H = require(shortcutsPath);
 const S = require(surfacePath);
 const D = require(orderPath);
 const SKILLS = "github.com/kevinveenbirkenbach/skills";
@@ -80,26 +81,27 @@ out.prime = {offer: T.primeOffer(names.iris, ["Intel Iris Xe", "NVIDIA GeForce R
 out.release = {standing: T.releaseDue(null, 1e9), early: T.releaseDue(0, 59999), due: T.releaseDue(0, 60000)};
 
 const chord = (event) => event.key;
-const entries = K.effective([]);
+const entries = K.effective(H.TABLE);
 const field = {closest: (selector) => (selector.includes("textarea") ? {} : null)};
 const free = {closest: () => null};
-const clashes = (list) => K.MODES.flatMap((mode) => {
-  const chords = list.filter((item) => item.mode === mode || item.mode === K.EVERY).flatMap((item) => item.keys);
-  return chords.filter((key, index) => chords.indexOf(key) !== index).map((key) => `${mode}: ${key}`);
-});
+const harbour = (table) => H.problems(table).filter((line) => line.startsWith("harbour:") || line.includes("mode"));
+const swapped = (id, change) => H.TABLE.map((item) => (item.id === id ? {...item, ...change} : item));
 out.keys = {
-  clashes: clashes(entries),
-  planted: clashes(entries.map((item) => (item.id === "galaxy-home" ? {...item, keys: ["w"]} : item))),
+  clashes: harbour(H.TABLE),
+  planted: harbour(swapped("galaxy-home", {keys: ["w"]})),
+  outside: harbour(H.TABLE.map(({mode, ...item}) => (item.id === "galaxy-home" || mode === undefined ? item : {...item, mode}))),
+  orbit: harbour(swapped("galaxy-home", {mode: "orbit"})),
+  sky: H.find("harbour", "h").id,
   defaults: Object.fromEntries(["q", "e", "+", "=", "-", "h", "Home", "v"].map((key) => [key, K.moveOf({key, target: free}, entries, "strategy", chord)])),
   rebound: (() => {
-    const own = K.effective([{id: "galaxy-rotate-left", page: "harbour", keys: ["z"]}, {id: "galaxy-rotate-right", page: "board", keys: ["x"]}]);
+    const own = K.effective(swapped("galaxy-rotate-left", {keys: ["z"]}));
     return {q: K.moveOf({key: "q"}, own, "strategy", chord), z: K.moveOf({key: "z"}, own, "strategy", chord), e: K.moveOf({key: "e"}, own, "strategy", chord), x: K.moveOf({key: "x"}, own, "strategy", chord)};
   })(),
   typing: K.moveOf({key: "w", target: field}, entries, "strategy", chord),
   ctrl: K.moveOf({key: "w", ctrlKey: true}, entries, "strategy", chord),
   alt: K.moveOf({key: "h", altKey: true}, entries, "strategy", chord),
   unknown: K.moveOf({key: "x"}, entries, "strategy", chord),
-  ids: K.ENTRIES.map((item) => item.id),
+  ids: entries.map((item) => item.id),
 };
 
 const planet = (id, extra) => ({id, kind: "planet", ring: null, sites: 0, ...extra});
@@ -171,7 +173,7 @@ process.stdout.write(JSON.stringify(out));
 
 @functools.cache
 def probed() -> dict:
-    return node_probe(PROBE, *(str(GALAXY / name) for name in ("reads.js", "tiers.js", "keys.js", "world/surface.js", "world/order.js")))
+    return node_probe(PROBE, *(str(GALAXY / name) for name in ("reads.js", "tiers.js", "keys.js", "world/surface.js", "world/order.js")), str(GALAXY.parent.parent / "shortcuts.js"))
 
 
 @unittest.skipUnless(shutil.which("node"), "no node")
@@ -278,11 +280,18 @@ class TestGalaxyKeys(unittest.TestCase):
     def setUpClass(cls):
         cls.keys = probed()["keys"]
 
-    def test_no_two_galaxy_actions_share_a_key(self):
+    def test_no_two_entries_of_the_harbour_scope_answer_one_chord_in_one_mode(self):
         self.assertEqual(self.keys["clashes"], [])
 
-    def test_negative_control_a_planted_clash_is_found(self):
-        self.assertEqual(self.keys["planted"], ["strategy: w"])
+    def test_negative_control_two_entries_sharing_a_chord_in_one_mode_clash(self):
+        self.assertEqual(self.keys["planted"], ["harbour: w taken by galaxy-forward, galaxy-home"])
+
+    def test_negative_control_an_override_of_a_general_key_outside_a_mode_clashes(self):
+        self.assertEqual(self.keys["outside"], ["harbour: h taken by sky, galaxy-home"])
+        self.assertEqual(self.keys["orbit"], ["galaxy-home: unknown mode orbit", "harbour: h taken by sky, galaxy-home"])
+
+    def test_outside_the_galaxy_stage_h_still_looks_at_the_sky(self):
+        self.assertEqual(self.keys["sky"], "sky")
 
     def test_rotate_zoom_home_and_toggle_keys_act(self):
         self.assertEqual(self.keys["defaults"], {"q": "rotate-left", "e": "rotate-right", "+": "in", "=": "in", "-": "out", "h": "home", "Home": "home", "v": "toggle"})

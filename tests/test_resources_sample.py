@@ -88,8 +88,8 @@ def host_sys(root: Path) -> Path:
     return root
 
 
-NO_PRESSURE = {"psi_some": None, "psi_full": None, "swap_out_mb_min": None, "temp_c": None, "throttle_pct": None, "clock_mhz": None, "clock_max_mhz": None, "throughput_pct": None}
-SAMPLED = ["clock_max_mhz", "clock_mhz", "cpu", "disks", "epp", "epp_choices", "epp_script", "gpus", "load", "psi_full", "psi_some", "queue", "ram", "swap", "swap_out_mb_min", "t", "temp_c", "throttle_pct", "throughput_pct"]
+NO_PRESSURE = {"psi_some": None, "psi_full": None, "swap_out_mb_min": None, "temp_c": None, "throttle_pct": None, "clock_mhz": None, "clock_max_mhz": None, "throughput_pct": None, "cores": None, "swap_total": None}
+SAMPLED = ["clock_max_mhz", "clock_mhz", "cores", "cpu", "disks", "epp", "epp_choices", "epp_script", "gpus", "load", "psi_full", "psi_some", "queue", "ram", "swap", "swap_out_mb_min", "swap_total", "t", "temp_c", "throttle_pct", "throughput_pct"]
 
 
 def row(t: int, cpu: float, used: int, waiting: int, gpu: dict) -> dict:
