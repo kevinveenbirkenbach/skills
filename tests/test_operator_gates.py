@@ -15,6 +15,8 @@ class TestGates(unittest.TestCase):
     _add = base.TestOperator._add
     _register = base.TestOperator._register
     _messages = base.TestOperator._messages
+    _git = base.TestOperator._git
+    _repo = base.TestOperator._repo
     def _ran(self) -> object:
         self.env["SHELL"] = "/bin/sh"
         return self._run("run")
@@ -71,6 +73,15 @@ class TestGates(unittest.TestCase):
         lock.unlink()
         self.assertEqual(self._listed(), {"operator/after-lock": ""})
         self.assertIn("released", self._register()["operator/after-lock"])
+
+    def test_a_push_without_an_upstream_meets_its_pushed_check_through_the_remote_branch(self):
+        repo, bare = self._repo("plain", upstream=False), self.base / "plain.git"
+        self._git(self.base, "init", "-q", "--bare", str(bare))
+        self._git(repo, "remote", "add", "origin", str(bare))
+        self._gated("after-push", "--after-check", f"pushed:{repo}")
+        self.assertEqual(self._listed(), {"operator/after-push": f"Waits for pushed:{repo}"})
+        self._git(repo, "push", "-q", "origin", "main")
+        self.assertEqual(self._listed(), {"operator/after-push": ""})
 
     def test_a_row_gate_waits_until_the_other_row_is_done(self):
         self._add("first", self.base, "true", "r", "manual")

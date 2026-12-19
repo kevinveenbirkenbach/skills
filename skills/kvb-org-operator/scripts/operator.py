@@ -79,8 +79,8 @@ Args:
         --command naming a manifest script's file fails and names the
         script.
         Kinds, never a shell command:
-            pushed:<repo dir>  `git rev-list --count @{u}..HEAD` is 0 there;
-                no upstream counts as open.
+            pushed:<repo dir>  `git rev-list --count @{u}..HEAD` is 0 there, or
+                origin/<branch>..HEAD without an upstream; neither counts as open.
             installed:<source dir>=<installed dir>  both trees hold the same
                 files with the same bytes, __pycache__ ignored.
             binary:<name>  the name is on PATH.
@@ -403,14 +403,14 @@ def git_env() -> dict[str, str]:
 
 
 def ahead(repo: str) -> int | None:
+    def git(*args: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run([*GIT, *args], cwd=repo, env=git_env(), capture_output=True, text=True, check=False)
     try:
-        result = subprocess.run(
-            [*GIT, "rev-list", "--count", "@{u}..HEAD"],
-            cwd=repo, env=git_env(), capture_output=True, text=True, check=False,
-        )
+        for base in ("@{u}", "refs/remotes/origin/" + git("symbolic-ref", "--short", "HEAD").stdout.strip()):
+            if (result := git("rev-list", "--count", f"{base}..HEAD")).returncode == 0:
+                return int(result.stdout)
     except OSError:
         return None
-    return int(result.stdout) if result.returncode == 0 else None
 
 
 def digests(root: str) -> dict[str, bytes] | None:
