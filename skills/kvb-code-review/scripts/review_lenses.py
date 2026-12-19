@@ -28,6 +28,7 @@ CORES = QUEUE.with_name("cores.py")
 LEGAL = SKILLS / "kvb-check-legal" / "checks.md"
 TESTS = SKILL.parent / "tests.md"
 WAIVERS = SKILL.parent / "scripts" / "waivers.py"
+WATCH = SKILLS / "kvb-org-organize" / "scripts" / "watch.py"
 CATALOG_CHECK = SKILL.parent / "scripts" / "catalogs.py"
 QUALITY_DB = Path.home() / ".cache" / "quality" / "db"
 PRINCIPLE_LIMITS = ("--ccn", "10", "--nloc", "50", "--params", "5", "--min-tokens", "50")
@@ -115,7 +116,18 @@ def file_digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()[:16] if path.is_file() else "absent"
 
 
+def accepted_digest() -> str:
+    if not WATCH.is_file():
+        return "absent"
+    spec = importlib.util.spec_from_file_location("kvb_review_watch", WATCH)
+    council = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(council)
+    return file_digest(council.ACCEPTED) + file_digest(council.KEPT_ACCEPTED)
+
+
 def version(lens: Lens) -> str:
+    if lens.name == "security":
+        return file_digest(SECURITY) + accepted_digest()
     if lens.name == "quality":
         binary = shutil.which("quality")
         if binary is None:
