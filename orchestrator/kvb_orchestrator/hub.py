@@ -64,6 +64,7 @@ from .matching import Matching
 from .mcp import Mcp
 from .messaging import Messaging
 from .modelmap import ModelMap
+from .nameholds import NAME_HOLDS, NameHolds
 from .names import PIN_SCAN, Names
 from .needsyou import NeedsYou, PromptAnswers
 from .offices import Offices
@@ -388,6 +389,7 @@ def trackers(state: Path, places: Places, live_ttl: float) -> dict:
         "runner_markers": state / RUNNER_JOBS,
         "runner_seen": RunnerSeen(),
         "hook_seen": HookSeen(since=time.time(), at={}),
+        "caller_desk": CallerDesk(holds=NameHolds(state / NAME_HOLDS)),
     }
 
 

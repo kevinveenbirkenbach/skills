@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import collections
-import datetime
 import re
 import threading
 import time
@@ -11,15 +10,26 @@ from dataclasses import dataclass, field
 from . import agentkeys
 from .callerwait import BIND_WAIT, condition_wait, enlist, hold, unbound_waited, verdict
 from .callerwait import cancel as cancel_wait
-from .council import HUMAN, read_claims
 from .council import agent as radio_name
-from .denying import requester_of
 from .errors import RpcError, ToolError
 from .fields import LINE, decode, expect, visible
 from .hostpair import BEFORE_START, first_time
 from .messaging import EVERYONE
+from .nameholds import NameHolds
 from .principals import DETAIL_LIMIT
-from .skill_scripts import RADIO
+from .rebinding import (
+    ALONE,
+    CALLER_SECONDS,
+    Rebinding,
+    alike,
+    batch_alone,
+    bound_line,
+    caller_item,
+    proven_alone,
+    replacing,
+    shown,
+    signed_asks,
+)
 
 CALLER_HEADER = "X-Kvb-Caller"
 HEADERS = (CALLER_HEADER, *agentkeys.SIGNED_HEADERS)
@@ -27,12 +37,10 @@ BIND_SIGN = "/api/callers/bind/sign"
 BIND_ROUTE = "/api/callers/bind"
 UNBIND_ROUTE = "/api/callers/unbind"
 CALLER_ACTIONS = {BIND_SIGN: "sign_callers", BIND_ROUTE: "confirm_callers", UNBIND_ROUTE: "unbind_caller"}
-CALLER_KIND = "caller"
 BIND_TOOL = "caller_bind"
 HANDSHAKE = ("initialize", "ping", "tools/list")
 CANCELLED = "notifications/cancelled"
 SELF_NAMING = {"operator_message": "to", "decision_request": "agent", "review_request": "agent", "review_withdraw": "agent", "rule_request": "agent", "principal_bind": "agent"}
-CALLER_SECONDS = 86400
 KEYS_LIMIT = 256
 RETIRED_LIMIT = 4096
 SEEN_LIMIT = 1024
@@ -40,6 +48,7 @@ BINDINGS_LIMIT = 64
 UNKNOWN_KEY = -32001
 REFUSED = -32003
 STARTING = -32004
+NAME_HELD = -32005
 CALL_AUDIT = "mcp.call"
 BIND_AUDIT = "caller.bind"
 SIGNED, UNSIGNED, REFUSED_STATE = "signed", "unsigned", "refused"
@@ -47,37 +56,19 @@ AGENT = re.compile(LINE.format(200))
 NOT_ISSUED = ("the hub holds no live session key like this one (never issued, older than 24 h, unbound, or from before a hub restart): "
               "the stdio proxy starts over with a new key and asks for a new binding")
 RETIRED = "this session key expired or was unbound and is never taken again: the stdio proxy starts over with a new key"
+REPLACED = (f"the operator handed the name {{0}} to another session with the passkey, so this session key is never taken again: do not ask "
+            f"for a name unless the operator tells you to, then call {BIND_TOOL}; the stdio proxy asks for none by itself")
+KEPT = (f"the operator kept the name {{0}} with the session that holds it, so this session key is never taken again: do not ask "
+        f"for a name unless the operator tells you to, then call {BIND_TOOL}; the stdio proxy asks for none by itself")
 FULL = f"the hub holds {KEYS_LIMIT} bound session keys: the operator unbinds stale ones in the hub first"
 UNSIGNED_CALL = ("unsigned: this MCP call carries no session signature, so only initialize, ping and tools/list are answered; "
                  "register the hub's MCP server as the stdio proxy (make orchestrator-install) and restart this session")
 UNBOUND_CALL = f"this session is bound to no agent name yet: call {BIND_TOOL} with your agent name and wait until the operator signs it in the hub"
 BOUND_ONCE = "this session is bound to {0} already; a session key binds once"
-TAKEN = "{0} is bound to another live session; the operator was told and decides in the hub"
-BAD_NAME = "agent must be your agent name as the radio knows it: one line of 1 to 200 characters, without * and without a session note"
+BAD_NAME ="agent must be your agent name as the radio knows it: one line of 1 to 200 characters, without * and without a session note"
 MISMATCH = "{0} names {1!r}, but this session is bound to {2!r}: leave {0} out or name your bound name; nothing changed"
 STALE = "a binding shown is no longer pending as shown: reload the hub and sign again"
 TWICE = "two of the bindings name one agent: sign one of them"
-
-
-def alike(name: str) -> str:
-    return radio_name(name).casefold()
-
-
-def shown(key: str) -> str:
-    """Returns:
-        The grouped 128-bit fingerprint of a session key the desk holds, what
-        the binding card and every audit row name; never the key itself.
-    """
-    return agentkeys.fingerprint(agentkeys.raw_key(key) or b"")
-
-
-def caller_item(key: str, name: str) -> dict:
-    """Returns:
-        The item the operator's passkey signs to bind one session key to one
-        agent name: the name and the key's 128-bit fingerprint, both of which
-        the binding card shows, so the page rebuilds the item it signs.
-    """
-    return {"kind": CALLER_KIND, "agent": name, "fingerprint": shown(key)}
 
 
 def refused(reason: str, code: int, fingerprint: str) -> dict:
@@ -112,11 +103,14 @@ class CallerDesk:
         keys: per session key the hub issued (the stdio proxy's Ed25519 public
             key, 43 base64url characters), oldest first, at most KEYS_LIMIT:
             issued, agent (the name the operator bound it to, "" before),
-            since, asked (the name it asks for, "" for none), asked_at and the
-            nonces of its signed calls. In memory only: a restart of the hub
-            ends every key.
+            since, asked (the name it asks for, "" for none), asked_at and
+            the nonces of its signed calls. In memory only: a restart of the
+            hub ends every key.
         retired: the keys that expired or were unbound, never issued again,
             at most RETIRED_LIMIT.
+        holds: why the calls of a key whose name went to or stayed with
+            another session the operator signed are refused (REPLACED, KEPT;
+            409), kept across restarts until its binding would have ended.
         alarms: the (name, holder, asker) fingerprints the operator was told
             of, each once.
         started: the whole second the hub started in.
@@ -133,6 +127,7 @@ class CallerDesk:
     lock: threading.Lock = field(default_factory=threading.Lock)
     keys: collections.OrderedDict = field(default_factory=collections.OrderedDict)
     retired: collections.OrderedDict = field(default_factory=collections.OrderedDict)
+    holds: NameHolds = field(default_factory=NameHolds)
     alarms: set = field(default_factory=set)
     started: int = field(default_factory=lambda: int(time.time()))
     bind_wait: float = BIND_WAIT
@@ -208,7 +203,7 @@ class CallerDesk:
         """
         with self.lock:
             self.drop_old(now)
-            if key in self.retired:
+            if key in self.retired or self.holds.why(key, now):
                 return RETIRED
             if key in self.keys:
                 return ""
@@ -227,6 +222,19 @@ class CallerDesk:
             record = self.keys.get(key)
             return {name: value for name, value in record.items() if name != "seen"} if record else None
 
+    def gone(self, key: str) -> tuple[str, int]:
+        """Returns:
+            (why a key the desk does not hold is refused, the JSON-RPC code):
+            NAME_HELD with the reason retired keeps, which the stdio proxy
+            never answers by asking for a name itself (409); UNKNOWN_KEY for
+            any other key, which it replaces with a new one.
+        """
+        why = self.holds.why(key, self.clock())
+        if why:
+            return why, NAME_HELD
+        with self.lock:
+            return (RETIRED if key in self.retired else NOT_ISSUED), UNKNOWN_KEY
+
     def fresh(self, key: str, nonce: str, now: float) -> str | None:
         with self.lock:
             record = self.keys.get(key)
@@ -234,8 +242,10 @@ class CallerDesk:
 
     def ask(self, key: str, name: str, now: float) -> tuple[str, str]:
         """Returns:
-            (why the key may not ask for name, "" once it asks; the key
-            holding a name alike() name, "" for none).
+            (why the key may not ask for name, "" once it asks; the live key
+            holding a name alike() name, "" for none): an ask for a held name
+            is a rebind (409), which only a signature over both fingerprints
+            retires (bind()).
         """
         with self.lock:
             self.drop_old(now)
@@ -244,47 +254,64 @@ class CallerDesk:
                 return NOT_ISSUED, ""
             if record["agent"]:
                 return BOUND_ONCE.format(record["agent"]), ""
-            held = self.holder(name, key)
-            if held:
-                return TAKEN.format(name), held
-            record["asked"], record["asked_at"] = name, now
-            return "", ""
+            record.update({"asked": name, "asked_at": now})
+            return "", self.holder(name, key)
 
     def listed(self, now: float, bound: bool) -> list[dict]:
-        with self.lock:
-            self.drop_old(now)
-            rows = [{"key": key, **{name: value for name, value in record.items() if name != "seen"}} for key, record in self.keys.items()]
-        return [row for row in rows if bool(row["agent"]) == bound and (bound or row["asked"])]
-
-    def bind(self, wanted: list[tuple[str, str]], now: float) -> str:
-        """Args:
-            wanted: (key, name) pairs, each a pending ask the operator signed.
-
-        Returns:
-            Why none is bound, "" once all are: each key still asks for
-            exactly that name, no two pairs and no other live key share a
-            name alike() it.
+        """Returns:
+            The bound keys or the pending asks, each without its nonces; an
+            ask's replaces is the live key holding a name alike() it now, ""
+            for none, so a rebind whose holder left lists as a plain binding.
         """
         with self.lock:
             self.drop_old(now)
-            folded = [alike(name) for _, name in wanted]
+            rows = [{"key": key, **{name: value for name, value in record.items() if name != "seen"}, "replaces": self.holder(record["asked"], key) if record["asked"] else ""}
+                    for key, record in self.keys.items()]
+        return [row for row in rows if bool(row["agent"]) == bound and (bound or row["asked"])]
+
+    def bind(self, wanted: list[tuple[str, str, str]], now: float) -> str:
+        """Args:
+            wanted: (key, name, replaced) triples, each a pending ask the
+                operator signed; replaced is the bound key a rebind retires,
+                "" for a plain binding.
+
+        Returns:
+            Why none is bound, "" once all are: each key still asks for
+            exactly that name and replaced still holds it (STALE otherwise,
+            also once it left), and no two triples share a name alike() it.
+            Each replaced key is retired under the same hold of the lock that
+            binds its successor, so no moment shows two keys or none holding
+            the name, and its calls are refused as REPLACED.
+        """
+        with self.lock:
+            self.drop_old(now)
+            folded = [alike(name) for _, name, _ in wanted]
             if len(set(folded)) != len(folded):
                 return TWICE
-            for key, name in wanted:
+            for key, name, replaced in wanted:
                 record = self.keys.get(key)
-                if record is None or record["agent"] or record["asked"] != name:
+                if record is None or record["agent"] or record["asked"] != name or self.holder(name, key) != replaced:
                     return STALE
-                if self.holder(name, key):
-                    return TAKEN.format(name)
-            for key, name in wanted:
+            for key, name, replaced in wanted:
+                if replaced:
+                    self.holds.hold(replaced, REPLACED.format(name), self.keys[replaced]["since"] + CALLER_SECONDS, now)
+                    self.retire(replaced)
                 self.keys[key].update({"agent": name, "since": now, "asked": "", "asked_at": None})
             self.changed.notify_all()
             return ""
 
     def unbind(self, fingerprint: str) -> list[dict]:
+        """Returns:
+            {key, agent} per key of that fingerprint, each retired; one that
+            asked for a name another live key holds is refused as KEPT, so
+            its proxy asks for no name by itself.
+        """
         with self.lock:
-            gone = [{"key": key, "agent": record["agent"] or record["asked"]} for key, record in self.keys.items() if shown(key) == fingerprint]
+            gone = [{"key": key, "agent": record["agent"] or record["asked"], "kept": self.holder(record["asked"], key) if record["asked"] else "",
+                     "until": record["issued"] + CALLER_SECONDS} for key, record in self.keys.items() if shown(key) == fingerprint]
             for row in gone:
+                if row["kept"]:
+                    self.holds.hold(row["key"], KEPT.format(row["agent"]), row["until"], self.clock())
                 self.retire(row["key"])
             self.changed.notify_all()
         return gone
@@ -296,7 +323,7 @@ class CallerDesk:
         return not seen
 
 
-class Callers:
+class Callers(Rebinding):
     def mcp_caller(self, request: tuple[str, str, dict, object] | None, body: bytes, method: str) -> dict:
         """Args:
             request: (HTTP method, target, HEADERS by name each the list
@@ -324,11 +351,11 @@ class Callers:
         if problem:
             return refused(problem, STARTING if problem == BEFORE_START else REFUSED, fingerprint)
         issued = self.caller_desk.issue(key, now) if method == "initialize" else ""
-        if issued:
-            return refused(issued, UNKNOWN_KEY if issued == RETIRED else REFUSED, fingerprint)
+        if issued and issued != RETIRED:
+            return refused(issued, REFUSED, fingerprint)
         record = self.caller_desk.held(key, now)
         if record is None:
-            return refused(NOT_ISSUED, UNKNOWN_KEY, fingerprint)
+            return refused(*self.caller_desk.gone(key), fingerprint)
         taken = self.caller_desk.fresh(key, nonce, now)
         if taken:
             return refused(taken, REFUSED, fingerprint)
@@ -381,9 +408,10 @@ class Callers:
             caller: mcp_caller() of the call.
 
         Returns:
-            {status: pending, agent, fingerprint, url}: the operator compares
-            name and fingerprint and signs the binding in the hub; a name a
-            live session holds is refused and the operator told once.
+            {status: pending, agent, fingerprint, url}, for a name a live
+            session holds also replaces, that session's fingerprint: the
+            operator compares them and signs the binding in the hub, which
+            retires that session's key (409), and is told of it once.
         """
         if caller is None or caller["state"] != SIGNED:
             raise ToolError(UNSIGNED_CALL)
@@ -397,87 +425,58 @@ class Callers:
             self.caller_conflict(name, shown(holder), caller["fingerprint"])
         if problem:
             raise ToolError(problem)
-        self.audit.append(BIND_AUDIT, name, f"caller:{caller['fingerprint']}", {"fingerprint": caller["fingerprint"], "outcome": "pending"})
-        return {"status": "pending", "agent": name, "fingerprint": caller["fingerprint"], "url": self.url()}
+        self.audit.append(BIND_AUDIT, name, f"caller:{caller['fingerprint']}", {"fingerprint": caller["fingerprint"], **replacing(holder), "outcome": "pending"})
+        return {"status": "pending", "agent": name, "fingerprint": caller["fingerprint"], **replacing(holder), "url": self.url()}
 
-    def caller_conflict(self, name: str, holder: str, asker: str) -> None:
-        if self.caller_desk.alarm(name, holder, asker):
-            self.log.add({"kind": "approval", "title": f"Security: a second session asked for the name {name}",
-                          "text": f"{name} is bound to session key {holder}; session key {asker} asked for the same name and was refused. "
-                                  f"If you started no second {name}, unbind both in the hub.",
-                          "ref": {"agent": name, "holder": holder, "asker": asker}})
-
-    def callers_view(self) -> dict:
+    def binding_items(self, payload: dict) -> tuple[list[tuple[str, str, str]], list[dict]]:
         """Returns:
-            {pending, bound}: per session key its agent name, fingerprint and
-            times; never a key.
+            (key, name, replaced) per binding the page showed and its
+            caller_item(); ToolError for a list that no longer shows the
+            pending asks as they stand, or that signs a rebind or a contested
+            ask beside any other binding, since neither rides along a batch
+            (batch_alone(), 409).
         """
-        now = time.time()
-        pending = [{"agent": row["asked"], "fingerprint": shown(row["key"]), "asked": row["asked_at"], "issued": row["issued"]} for row in self.caller_desk.listed(now, False)]
-        bound = [{"agent": row["agent"], "fingerprint": shown(row["key"]), "since": row["since"], "until": row["issued"] + CALLER_SECONDS} for row in self.caller_desk.listed(now, True)]
-        return {"pending": pending, "bound": bound}
-
-    def binding_items(self, payload: dict) -> tuple[list[tuple[str, str]], list[dict]]:
         rows = payload["bindings"]
         if not isinstance(rows, list) or not 1 <= len(rows) <= BINDINGS_LIMIT:
             raise ToolError(f"bindings must list 1 to {BINDINGS_LIMIT} pending bindings as shown")
-        pending = {shown(row["key"]): row for row in self.caller_desk.listed(time.time(), False)}
-        wanted = []
-        for row in rows:
-            found = pending.get(row.get("fingerprint")) if isinstance(row, dict) and set(row) == {"agent", "fingerprint"} and isinstance(row.get("fingerprint"), str) else None
-            if found is None or found["asked"] != row["agent"]:
-                raise ToolError(STALE)
-            wanted.append((found["key"], found["asked"]))
-        return wanted, [caller_item(key, name) for key, name in wanted]
+        asks = self.caller_desk.listed(time.time(), False)
+        wanted = signed_asks(rows, asks)
+        if wanted is None:
+            raise ToolError(STALE)
+        if batch_alone(wanted, asks):
+            raise ToolError(ALONE)
+        if len({alike(name) for _, name, _ in wanted}) != len(wanted):
+            raise ToolError(TWICE)
+        return wanted, [caller_item(*ask) for ask in wanted]
 
     def sign_callers(self, body: bytes) -> dict:
         payload = decode(body)
         expect(payload, ("bindings",))
         return self.challenge_for(self.binding_items(payload)[1])
 
-    def tell_bound(self, bound: list[dict]) -> list[str]:
-        """Args:
-            bound: {agent, fingerprint} per session key the operator signed.
-
-        Returns:
-            The radio addresses that got one call per binding saying the key
-            acts under its agent name until its expiry: the claims' address
-            of that agent, else the bound name itself; a failed call is left
-            out.
-        """
-        claims = read_claims(self.council)
-        issued = {shown(row["key"]): row["issued"] for row in self.caller_desk.listed(time.time(), True)}
-        told = []
-        for row in bound:
-            if row["fingerprint"] not in issued:
-                continue
-            address = requester_of(claims, row["agent"])[1] or row["agent"]
-            until = datetime.datetime.fromtimestamp(issued[row["fingerprint"]] + CALLER_SECONDS, datetime.UTC).strftime("%Y-%m-%d %H:%M UTC")
-            text = f"bound: session key {row['fingerprint']} acts as {row['agent']} until {until}; hub tools answer now"
-            if self.scripts.run(RADIO, ["send", "call", "--to", address, "--session", HUMAN, text])["code"] == 0:
-                told.append(address)
-        return told
-
     def confirm_callers(self, body: bytes) -> dict:
         """Args:
-            body: {"bindings": [{agent, fingerprint}], "proof"}: one passkey
-                assertion over caller_item() of every binding shown.
+            body: {"bindings": [{agent, fingerprint, and replaces per
+                rebind}], "proof"}: one passkey assertion over caller_item()
+                of every binding shown.
 
         Returns:
-            {bound: [{agent, fingerprint}]}: every session key named acts
-            under its name from now on, or none does.
+            {bound: the bindings as signed}: every session key named acts
+            under its name from now on and every key a rebind replaces is
+            retired, or nothing changes.
         """
         payload = decode(body)
         expect(payload, ("bindings", "proof"))
         wanted, items = self.binding_items(payload)
         for item in items:
             self.operator_proven(payload["proof"], item)
+        proven_alone(wanted, payload["proof"])
         problem = self.caller_desk.bind(wanted, time.time())
         if problem:
             raise ToolError(f"bind: {problem}")
-        bound = [{"agent": item["agent"], "fingerprint": item["fingerprint"]} for item in items]
+        bound = [{name: value for name, value in item.items() if name != "kind"} for item in items]
         self.log.add({"kind": "approval", "title": f"Sessions bound: {', '.join(row['agent'] for row in bound)}",
-                      "text": "; ".join(f"{row['agent']} {row['fingerprint']}" for row in bound), "ref": {"callers": [row["fingerprint"] for row in bound]}})
+                      "text": "; ".join(bound_line(row) for row in bound), "ref": {"callers": [row["fingerprint"] for row in bound]}})
         self.tell_bound(bound)
         return {"bound": bound}
 

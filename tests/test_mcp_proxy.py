@@ -53,7 +53,8 @@ def line(method: str, params: dict, number: int | None = 1) -> bytes:
 
 class TestWire(unittest.TestCase):
     def test_the_proxy_signs_exactly_what_the_hub_checks(self):
-        self.assertEqual((mcp_proxy.CALLER_HEADER, mcp_proxy.BIND_TOOL, mcp_proxy.UNKNOWN_KEY, mcp_proxy.STARTING), (callers.CALLER_HEADER, callers.BIND_TOOL, callers.UNKNOWN_KEY, callers.STARTING))
+        self.assertEqual((mcp_proxy.CALLER_HEADER, mcp_proxy.BIND_TOOL, mcp_proxy.UNKNOWN_KEY, mcp_proxy.STARTING, mcp_proxy.NAME_HELD),
+                         (callers.CALLER_HEADER, callers.BIND_TOOL, callers.UNKNOWN_KEY, callers.STARTING, callers.NAME_HELD))
         self.assertEqual((mcp_proxy.TIME_HEADER, mcp_proxy.NONCE_HEADER, mcp_proxy.SIGNATURE_HEADER), agentkeys.SIGNED_HEADERS)
         self.assertEqual((mcp_proxy.WINDOW, mcp_proxy.BIND_WAIT), (hostkey.WINDOW, callers.BIND_WAIT))
         key = mcp_proxy.generated()
@@ -119,6 +120,41 @@ class TestRelay(unittest.TestCase):
         answer = proxy.exchange(line("tools/call", {"name": "review_request", "arguments": {}}, 2))
         self.assertEqual(answer["result"]["content"][0]["text"], '{"id": "abc"}')
         self.assertEqual(hub.methods()[-3:], [("initialize", None), ("tools/call", callers.BIND_TOOL), ("tools/call", "review_request")])
+
+    def test_a_name_held_answer_asks_for_no_name_and_only_the_sessions_own_binding_call_starts_over_with_a_new_key(self):
+        hub = FakeHub([bound(), refused(callers.NAME_HELD), refused(callers.NAME_HELD), refused(callers.NAME_HELD), reply({"result": {}}), bound()])
+        proxy = mcp_proxy.Proxy(URL, send=hub)
+        asking = line("tools/call", {"name": callers.BIND_TOOL, "arguments": {"agent": "Main 2.0"}})
+        proxy.relay(asking)
+        old = proxy.public()
+        refusal = json.loads(proxy.relay(line("tools/call", {"name": "review_list", "arguments": {}}, 2)))
+        self.assertEqual((refusal["error"]["code"], proxy.public(), proxy.asked), (callers.NAME_HELD, old, ""))
+        self.assertEqual(proxy.exchange(line("tools/call", {"name": "review_request", "arguments": {}}, 3))["error"]["code"], callers.NAME_HELD)
+        self.assertEqual((proxy.public(), proxy.asked), (old, ""))
+        self.assertIn("result", json.loads(proxy.relay(asking)))
+        self.assertEqual(hub.methods(), [("tools/call", callers.BIND_TOOL), ("tools/call", "review_list"), ("tools/call", "review_request"),
+                                         ("tools/call", callers.BIND_TOOL), ("initialize", None), ("tools/call", callers.BIND_TOOL)])
+        self.assertEqual(hub.keys()[:4], [old] * 4)
+        self.assertEqual(hub.keys()[4:], [proxy.public()] * 2)
+        self.assertNotEqual(proxy.public(), old)
+        self.assertEqual((hub.sent[3][0], hub.sent[5][0], proxy.asked), (asking, asking, "Main 2.0"))
+
+    def test_a_name_held_answer_to_ping_or_tools_list_asks_for_no_name_and_keeps_the_key(self):
+        for method in ("ping", "tools/list"):
+            hub = FakeHub([bound(), refused(callers.NAME_HELD)])
+            proxy = mcp_proxy.Proxy(URL, send=hub)
+            proxy.relay(line("tools/call", {"name": callers.BIND_TOOL, "arguments": {"agent": "Main 2.0"}}))
+            old = proxy.public()
+            answer = json.loads(proxy.relay(line(method, {}, 2)))
+            self.assertEqual((method, answer["error"]["code"], proxy.public(), proxy.asked, len(hub.sent)), (method, callers.NAME_HELD, old, "", 2))
+
+    def test_a_name_held_answer_to_the_doors_call_forgets_the_name_and_keeps_the_key(self):
+        hub = FakeHub([bound(), refused(callers.NAME_HELD)])
+        proxy = mcp_proxy.Proxy(URL, send=hub)
+        proxy.relay(line("tools/call", {"name": callers.BIND_TOOL, "arguments": {"agent": "Main 2.0"}}))
+        old = proxy.public()
+        answer = proxy.tool_call("review_list", {})
+        self.assertEqual((answer["error"]["code"], proxy.public(), proxy.asked, len(hub.sent)), (callers.NAME_HELD, old, "", 2))
 
     def test_negative_control_a_refused_binding_request_is_never_asked_again(self):
         hub = FakeHub([reply({"result": {"content": [], "isError": True}}), refused(callers.UNKNOWN_KEY), reply({"result": {}})])
