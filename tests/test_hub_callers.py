@@ -20,6 +20,7 @@ from hub_support import key, server
 from kvb_orchestrator import callers, callerwait
 from kvb_orchestrator.handler import Handler
 from kvb_orchestrator.hostpair import BEFORE_START
+from kvb_orchestrator.nameholds import NAME_HOLDS, NameHolds
 
 QUESTION = {"question": "Ship it?", "options": [{"label": "Ship", "description": ""}, {"label": "Wait", "description": ""}], "recommended": "Ship"}
 RADIO = "kvb-org-radio/scripts/radio.py"
@@ -63,7 +64,10 @@ class CallerCase(HubCase):
         return proxy
 
     def pending(self) -> list[dict]:
-        return [{"agent": row["agent"], "fingerprint": row["fingerprint"]} for row in self.httpd.hub.callers_view()["pending"]]
+        return [{name: row[name] for name in ("agent", "fingerprint", "replaces") if name in row} for row in self.httpd.hub.callers_view()["pending"]]
+
+    def radio_calls(self) -> list[list[str]]:
+        return [args for script, args in self.scripts.calls if script == RADIO]
 
     def bind(self, rows: list[dict], signer: object, signed_rows: list[dict] | None = None) -> tuple[int, bytes]:
         """Args:
@@ -83,7 +87,7 @@ class CallerCase(HubCase):
         return [row for row in rows if row.get("title", "").startswith("Security:")]
 
     def restarted(self, bind_wait: float) -> None:
-        self.httpd.hub = dataclasses.replace(self.httpd.hub, caller_desk=callers.CallerDesk(started=int(time.time()) - mcp_proxy.WINDOW - 1, bind_wait=bind_wait))
+        self.httpd.hub = dataclasses.replace(self.httpd.hub, caller_desk=callers.CallerDesk(started=int(time.time()) - mcp_proxy.WINDOW - 1, bind_wait=bind_wait, holds=NameHolds(self.state / NAME_HOLDS)))
 
     def unbound(self, proxy: mcp_proxy.Proxy, name: str) -> str:
         return callerwait.unbound_waited(self.fingerprint(proxy), name)
@@ -115,28 +119,30 @@ class TestBinding(CallerCase):
         self.asking("Main 2.0")
         self.asking("main 2.0")
         rows = self.pending()
-        self.assertEqual(self.bind(rows, signer)[0], 400)
+        self.assertEqual(self.post_json(callers.BIND_SIGN, {"bindings": rows}, self.guard(self.host))[0], 400)
         self.assertEqual(self.httpd.hub.callers_view()["bound"], [])
         self.assertEqual(self.bind(rows[:1], signer)[0], 200)
-        self.assertEqual(self.bind(rows[1:], signer)[0], 400)
+        self.assertEqual(self.post_json(callers.BIND_SIGN, {"bindings": rows[1:]}, self.guard(self.host))[0], 400)
+        self.assertEqual(self.pending(), [{**rows[1], "replaces": rows[0]["fingerprint"]}])
         self.assertEqual([row["agent"] for row in self.httpd.hub.callers_view()["bound"]], ["Main 2.0"])
 
-    def test_a_second_session_asking_for_a_held_name_is_refused_and_the_operator_told_once(self):
+    def test_a_second_session_asking_for_a_held_name_asks_to_replace_that_key_and_the_operator_is_told_once(self):
         signer = self.pin()
         main = self.asking("Main 2.0")
         self.assertEqual(self.bind(self.pending(), signer)[0], 200)
-        impostor = self.proxy()
-        self.relay(impostor, "initialize", {})
+        second = self.proxy()
+        self.relay(second, "initialize", {})
         for name in ("Main 2.0", "Main 2.0", "MAIN 2.0"):
             with self.subTest(name=name):
-                refused = self.tool_via(impostor, callers.BIND_TOOL, {"agent": name})["result"]
-                self.assertTrue(refused["isError"])
-                self.assertEqual(refused["content"][0]["text"], callers.TAKEN.format(name))
+                asked = self.tool_via(second, callers.BIND_TOOL, {"agent": name})["result"]
+                self.assertFalse(asked["isError"], asked)
+                self.assertEqual(asked["structuredContent"]["replaces"], self.fingerprint(main))
         told = self.security()
         self.assertEqual(len(told), 1, told)
         self.assertIn(self.fingerprint(main), told[0]["text"])
-        self.assertIn(self.fingerprint(impostor), told[0]["text"])
-        self.assertEqual(self.pending(), [])
+        self.assertIn(self.fingerprint(second), told[0]["text"])
+        self.assertEqual(self.pending(), [{"agent": "MAIN 2.0", "fingerprint": self.fingerprint(second), "replaces": self.fingerprint(main)}])
+        self.assertIn("result", self.tool_via(main, "review_list", {}))
 
     def test_a_bound_session_binds_once(self):
         signer = self.pin()
@@ -305,9 +311,6 @@ class TestSecretAndSubagents(CallerCase):
 
 
 class TestBoundCall(CallerCase):
-    def radio_calls(self) -> list[list[str]]:
-        return [args for script, args in self.scripts.calls if script == RADIO]
-
     def test_a_signed_binding_sends_its_agent_one_call_with_the_key_and_its_expiry(self):
         signer = self.pin()
         self.claim("main", "Main 2.0")
@@ -348,7 +351,7 @@ class TestDesk(unittest.TestCase):
         desk = callers.CallerDesk()
         first, *rest = self.keys(callers.KEYS_LIMIT + 1)
         self.assertEqual(desk.issue(first, 1.0), "")
-        self.assertEqual((desk.ask(first, "Main 2.0", 1.0), desk.bind([(first, "Main 2.0")], 1.0)), (("", ""), ""))
+        self.assertEqual((desk.ask(first, "Main 2.0", 1.0), desk.bind([(first, "Main 2.0", "")], 1.0)), (("", ""), ""))
         for held in rest[:-1]:
             self.assertEqual(desk.issue(held, 1.0), "")
         self.assertEqual(desk.issue(rest[-1], 1.0), "")
@@ -361,7 +364,7 @@ class TestDesk(unittest.TestCase):
         for number, held_key in enumerate(held[:-1]):
             desk.issue(held_key, 1.0)
             desk.ask(held_key, f"Agent {number}", 1.0)
-            self.assertEqual(desk.bind([(held_key, f"Agent {number}")], 1.0), "")
+            self.assertEqual(desk.bind([(held_key, f"Agent {number}", "")], 1.0), "")
         self.assertEqual(desk.issue(held[-1], 1.0), callers.FULL)
 
     def test_the_name_check_folds_case_and_the_session_note(self):
@@ -370,10 +373,10 @@ class TestDesk(unittest.TestCase):
         for held in (main, other):
             desk.issue(held, 1.0)
         desk.ask(main, "Main 2.0", 1.0)
-        self.assertEqual(desk.bind([(main, "Main 2.0")], 1.0), "")
+        self.assertEqual(desk.bind([(main, "Main 2.0", "")], 1.0), "")
         for name in ("main 2.0", "Main 2.0 session"):
             with self.subTest(name=name):
-                self.assertEqual(desk.ask(other, name, 1.0), (callers.TAKEN.format(name), main))
+                self.assertEqual(desk.ask(other, name, 1.0), ("", main))
 
     def test_the_mismatch_check_refuses_every_self_naming_argument_but_the_bound_name(self):
         for tool, name_field in callers.SELF_NAMING.items():

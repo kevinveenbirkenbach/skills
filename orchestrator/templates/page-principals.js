@@ -133,9 +133,10 @@
   }
 
   /**
-   * @returns {Element} the folded sheet of the agent sessions (325): every binding that waits, with the agent name and
-   * the session key's fingerprint, which one passkey assertion binds together, and every bound session with Unbind;
-   * the hub never shows a key.
+   * @returns {Element} the folded sheet of the agent sessions (325): every binding that waits, with the agent name, the
+   * session key's fingerprint and for a rebind the fingerprint of the bound key it replaces (409); one passkey assertion
+   * binds the plain ones together, while each rebind and each contested ask has its own, since neither rides along a batch; and every bound
+   * session with Unbind; the hub never shows a key.
    */
   function callerSheet() {
     const box = h("div", {class: "caller-bindings", "aria-live": "polite"}, h("p", {class: "muted"}, "Reading agent sessions …"));
@@ -146,13 +147,14 @@
         box.replaceChildren(h("p", {class: "muted"}, principalsDom.error), btn("Retry", "btn small soft", redraw));
         return;
       }
-      const rows = view.pending.map((row) => ({agent: row.agent, fingerprint: row.fingerprint}));
-      const expected = rows.map((row) => ({kind: "caller", ...row}));
-      const bindAll = rows.length ? btn(`Bind ${rows.length} with passkey`, "btn small primary", async () => {
-        if (await principalSigned("/api/callers/bind/sign", "/api/callers/bind", {bindings: rows}, {bindings: rows}, `Bind ${rows.map((row) => row.agent).join(", ")}`, expected)) {
+      const plain = view.pending.filter((raw) => !signsAlone(raw)).map(bindRow);
+      const signed = async (signs) => {
+        if (await signBindings(signs)) {
           await redraw();
         }
-      }) : null;
+      };
+      const bindAll = plain.length ? btn(`Bind ${plain.length} with passkey`, "btn small primary", () => signed(plain)) : null;
+      const alone = (raw) => btn(raw.replaces ? "Rebind with passkey" : "Bind this one with passkey", "btn small primary", () => signed([bindRow(raw)]));
       const unbind = (row) => iconBtn("bi-link-45deg", "Unbind", "btn small ghost", async () => {
         const result = await sendJson("/api/callers/unbind", {fingerprint: row.fingerprint});
         toast(result.ok ? `${row.agent} unbound` : "Unbind failed", result.ok ? [] : fail(result), result.ok);
@@ -160,8 +162,9 @@
       }, `Unbind ${row.agent}: its key is never taken again; no passkey needed, it only takes rights away`);
       box.replaceChildren(
         h("h3", {}, "Waiting for your passkey"),
-        h("ul", {class: "mini caller-pending"}, rows.length ? rows.map((row) => h("li", {class: "row", "data-caller": row.fingerprint},
-          h("span", {}, `${row.agent} · key `, h("code", {}, row.fingerprint)))) : h("li", {class: "muted"}, "No session waits for a binding.")),
+        h("ul", {class: "mini caller-pending"}, view.pending.length ? view.pending.map((raw) => h("li", {class: "row", "data-caller": raw.fingerprint},
+          h("span", {}, `${raw.agent} · key `, h("code", {}, raw.fingerprint), raw.replaces ? [" ", replacedKey(raw.replaces)] : null, raw.contested ? ` · ${askedAgo(raw.contested)}` : null),
+          signsAlone(raw) ? [h("span", {class: "spacer"}), alone(raw)] : null)) : h("li", {class: "muted"}, "No session waits for a binding.")),
         bindAll,
         h("h3", {}, "Bound"),
         h("ul", {class: "mini caller-bound"}, view.bound.length ? view.bound.map((row) => h("li", {class: "row", "data-caller": row.fingerprint},

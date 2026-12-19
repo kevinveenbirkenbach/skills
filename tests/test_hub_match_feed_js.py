@@ -11,7 +11,7 @@ TEMPLATES = HUB / "templates"
 NAMES = (
     "MATCH_TIMEOUT", "DROP_KEEP_MS", "HANDED_HOLD_MS", "fetchMatch", "noteArrivals", "listedKey", "textless", "withText", "deckCard", "listedCards", "cardKey", "storeKey",
     "droppedKeys", "backlogWhy", "handedBack", "awaitingAgent", "matchCycle", "reachWords", "paintReach", "drawMatch",
-    "bareFiles", "matchDiff", "BUILD_FAILED", "brokenCard", "withUnshown", "bindCards",
+    "bareFiles", "matchDiff", "BUILD_FAILED", "brokenCard", "withUnshown", "bindRow", "bindKey", "signsAlone", "bindCards",
 )
 BIND_LEADS = "const cards = [...bindCards(matchFeed.served.bindings), ...(await listedCards(matchFeed.served.cards, epoch))];"
 NO_BINDS = "const cards = await listedCards(matchFeed.served.cards, epoch);"

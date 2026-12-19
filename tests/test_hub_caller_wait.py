@@ -108,6 +108,35 @@ class TestCallerWait(unittest.TestCase):
         self.assertEqual(ended[old], ("", callerwait.SUPERSEDED.format("main 2.0")))
         self.assertEqual([ticket["key"] for ticket in desk.waiters], [new])
 
+    def held_name(self, desk: callers.CallerDesk) -> str:
+        [old] = self.keys(1)
+        desk.issue(old, time.time())
+        desk.ask(old, "Main 2.0", time.time())
+        self.assertEqual(desk.bind([(old, "Main 2.0", "")], time.time()), "")
+        return old
+
+    def test_a_call_asking_for_a_bound_name_runs_once_its_own_rebind_is_signed_and_the_replaced_key_is_told_so(self):
+        desk = callers.CallerDesk(bind_wait=30)
+        old = self.held_name(desk)
+        [new], ended = self.threads(desk, ["Main 2.0"])
+        self.assertEqual(desk.bind([(new, "Main 2.0", "")], time.time()), callers.STALE)
+        self.assertEqual(([ticket["key"] for ticket in desk.waiters], ended), ([new], {}))
+        self.assertEqual(desk.bind([(new, "Main 2.0", old)], time.time()), "")
+        self.ended(ended, [new])
+        self.assertEqual((ended[new], desk.gone(old)), (("Main 2.0", ""), (callers.REPLACED.format("Main 2.0"), callers.NAME_HELD)))
+
+    def test_a_call_waiting_on_a_rebind_whose_holder_was_unbound_waits_on_and_one_plain_binding_runs_it(self):
+        desk = callers.CallerDesk(bind_wait=30)
+        old = self.held_name(desk)
+        [new], ended = self.threads(desk, ["Main 2.0"])
+        self.assertEqual([row["key"] for row in desk.unbind(callers.shown(old))], [old])
+        self.assertEqual([(row["key"], row["replaces"]) for row in desk.listed(time.time(), False)], [(new, "")])
+        self.assertEqual(desk.bind([(new, "Main 2.0", old)], time.time()), callers.STALE)
+        self.assertEqual(([ticket["key"] for ticket in desk.waiters], ended), ([new], {}))
+        self.assertEqual(desk.bind([(new, "Main 2.0", "")], time.time()), "")
+        self.ended(ended, [new])
+        self.assertEqual((ended[new], desk.gone(old)), (("Main 2.0", ""), (callers.RETIRED, callers.UNKNOWN_KEY)))
+
     def test_junk_names_past_the_cap_crowd_out_the_oldest_wait_never_a_newer_real_one(self):
         desk = callers.CallerDesk(bind_wait=30)
         junk, ended = self.threads(desk, [f"Junk {number}" for number in range(callerwait.WAITERS_LIMIT)])
@@ -116,7 +145,7 @@ class TestCallerWait(unittest.TestCase):
         self.assertEqual((ended.get(junk[0]), real_ended), (("", callerwait.CROWDED), {}))
         self.assertEqual(len(desk.waiters), callerwait.WAITERS_LIMIT)
         self.assertIn(real, [ticket["key"] for ticket in desk.waiters])
-        self.assertEqual(desk.bind([(real, "Main 2.0")], time.time()), "")
+        self.assertEqual(desk.bind([(real, "Main 2.0", "")], time.time()), "")
         self.ended(real_ended, [real])
         self.assertEqual(real_ended[real], ("Main 2.0", ""))
 

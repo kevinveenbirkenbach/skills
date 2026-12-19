@@ -3415,7 +3415,7 @@
       acceptAct.dataset.tip = `${acceptAct.dataset.tip}\nRuns: ${IdleDeck.RUNNER.hint}`;
       acceptAct.style.setProperty("--swap-ms", `${IdleDeck.RUNNER.period}ms`);
     }
-    const declining = front.kind === "decision" && Answers.pair(front) ? `Reject: ${shownPick(Answers.pair(front).no)}, with an optional comment on what to do instead (swipe left)` : front.kind === "bind" ? BIND_REJECT_HINT : "Reject with feedback (swipe left)";
+    const declining = front.kind === "decision" && Answers.pair(front) ? `Reject: ${shownPick(Answers.pair(front).no)}, with an optional comment on what to do instead (swipe left)` : front.kind === "bind" ? bindRejectHint(front) : "Reject with feedback (swipe left)";
     const lapsed = lapsedCard(front);
     const lapseHint = front.blocked_kind === "claude" ? "Reject: its dialog is open in Claude, answer it there; a reject here sends your feedback to its agent by radio (swipe left)" : "Reject: it expired before you decided; it leaves the deck at once, without feedback or a message, and the release dismisses it for every browser (swipe left; S undoes)";
     const failed = front.blocked_kind === "failed";

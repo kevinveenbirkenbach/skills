@@ -222,15 +222,15 @@ class Matching:
 
         Returns:
             {"cards", "bindings"}: every match_cards() card as
-            listed_card() lists it, and the agent name and fingerprint of
-            each session binding that waits for the operator's passkey,
-            which lead the deck after a hub restart, nothing more of it; no
+            listed_card() lists it, and the agent name, fingerprint and per
+            rebind replaces, per contested ask contested, of each binding that waits for the
+            passkey, which lead the deck after a hub restart, nothing more; no
             clock, so an unchanged deck answers the same bytes and its ETag
             holds.
         """
         if watched:
             self.match_watch.polled = time.time()
-        bindings = [{"agent": row["agent"], "fingerprint": row["fingerprint"]} for row in self.callers_view()["pending"]]
+        bindings = [{name: row[name] for name in ("agent", "fingerprint", "replaces", "contested") if name in row} for row in self.callers_view()["pending"]]
         return {"cards": [listed_card(card) for card in self.match_cards()["cards"]], "bindings": bindings}
 
     def match_diff(self, card_id: str) -> dict:
