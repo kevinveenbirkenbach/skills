@@ -18,3 +18,18 @@ def stub(name: str, target: Path) -> Path:
     shutil.copyfile(STUBS / name, target)
     target.chmod(0o755)
     return target
+
+
+def cool_sys(base: Path) -> Path:
+    """Args:
+        base: directory that receives cool-sys/, a /sys stand-in for KVB_QUEUE_SYS.
+
+    Returns:
+        base/cool-sys, whose one coretemp sensor reads 40 °C, so a queue under
+        test never waits on the host's real package temperature.
+    """
+    sensor = base / "cool-sys" / "class" / "hwmon" / "hwmon0"
+    sensor.mkdir(parents=True, exist_ok=True)
+    (sensor / "name").write_text("coretemp\n", encoding="utf-8")
+    (sensor / "temp1_input").write_text("40000\n", encoding="utf-8")
+    return base / "cool-sys"

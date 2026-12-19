@@ -15,7 +15,7 @@ from hub_case import HubCase
 from hub_support import LOGIN_SHELL_STUB, OPERATOR, REPO_ROOT, runner
 from kvb_orchestrator.jobs import blocked_reasons, queue_waits, row_queue, runner_job
 from kvb_orchestrator.tasks import queue_row
-from stubs import STUBS, stub
+from stubs import STUBS, cool_sys, stub
 from test_hub_queue_overlay import NEW_QUEUE, fake_queue
 from test_hub_runner_restart import FakeHub
 
@@ -184,7 +184,8 @@ class TestQueueStore(unittest.TestCase):
             "heavy_commands": ["^make compose-deploy"], "never_block": ["^make compose-down"], "light_kinds": ["test-nostack"], "exclusive_kinds": ["test"],
         }), encoding="utf-8")
         (self.root / "rasci.json").write_text(json.dumps({task: {"roles": {}, "status": "queued"} for task in ("operator/push", "operator/lint")}), encoding="utf-8")
-        env = {"PATH": os.environ["PATH"], "HOME": str(home), "AGENTS_COUNCIL_ROOT": str(self.root), "AGENTS_COUNCIL_CONFIG": str(config), "GIT_CEILING_DIRECTORIES": str(self.base.parent)}
+        env = {"PATH": os.environ["PATH"], "HOME": str(home), "AGENTS_COUNCIL_ROOT": str(self.root), "AGENTS_COUNCIL_CONFIG": str(config), "GIT_CEILING_DIRECTORIES": str(self.base.parent),
+               "KVB_QUEUE_SYS": str(cool_sys(self.base))}
         self.enterContext(mock.patch.dict(os.environ, env, clear=True))
         self.host = runner.Host(shell=str(stub(LOGIN_SHELL_STUB, self.base / "shell")), operator=None, council=self.root, markers=self.base / runner.MARKERS, session=dict, queue=QUEUE)
 

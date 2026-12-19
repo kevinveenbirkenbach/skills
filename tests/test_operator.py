@@ -22,7 +22,7 @@ import unittest
 from pathlib import Path
 
 from radio_support import unframed
-from stubs import stub
+from stubs import cool_sys, stub
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 OPERATOR = REPO_ROOT / "skills" / "kvb-org-operator" / "scripts" / "operator.py"
@@ -861,7 +861,7 @@ class TestOperator(unittest.TestCase):
             "load_limits": {"cpu_percent": 101, "mem_percent": 101, "sample_seconds": 0.1},
             "budget_percent": {"ram": 75, "cpu": 100}, "memory_limits": {"warn": open_memory, "stop": open_memory},
         }), encoding="utf-8")
-        self.env["AGENTS_COUNCIL_CONFIG"] = str(config)
+        self.env.update(AGENTS_COUNCIL_CONFIG=str(config), KVB_QUEUE_SYS=str(cool_sys(self.base)))
 
     def test_run_offers_the_queue_for_a_heavy_command_and_asks_again_on_the_grant(self):
         self._queue_config({"operator": 0})

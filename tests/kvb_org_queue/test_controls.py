@@ -94,7 +94,7 @@ class TestControls(Commands, unittest.TestCase):
         wake, other = os.pipe()
         self.addCleanup(os.close, wake)
         self.addCleanup(os.close, other)
-        with everywhere(queue, "code_of", return_value=None):
+        with everywhere(queue, "code_of", return_value=None), everywhere(queue, "SYS", self.base / "cool-sys", create=True):
             granted = queue.wait(queue.config(), "test-1", [], wake)
         self.assertIsNone(granted[0])
         entry = next(e for e in self.entries() if e["id"] == "test-1")
