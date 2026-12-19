@@ -24,4 +24,4 @@ bump=$8
 message=$9
 printf '%s  %s\n' "$digest" "$cut" | "$checker" --check --strict --status
 "$python" -I "$cut" verify --repo "$repo" --tree "$tree"
-"$pkgmgr" release "$bump" -m "$message"
+"$pkgmgr" release "$bump" --no-publish -m "$message"

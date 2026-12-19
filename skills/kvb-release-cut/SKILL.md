@@ -66,9 +66,11 @@ attest writes its `security.py accept` command with the verdict's reason to
    installed `cut.py` (`~/.agents/skills`, never a worktree) against the
    sha256 it shows, runs its `verify` of the attested tree, which fetches
    the upstream, so a commit, a change or an upstream commit after the
-   audit stops it, then `pkgmgr release <bump> -m $'...'` with the message
-   inline, each program by absolute path. Install the skills first, then
-   run that line.
+   audit stops it, then `pkgmgr release <bump> --no-publish -m $'...'`
+   with the message inline, each program by absolute path. Install the
+   skills first, then run that line. The row never uploads a package: the
+   repository's CI publishes from the tag, and a repository without such a
+   job publishes in its own operator row.
 
 ## 4. Hand over
 

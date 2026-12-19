@@ -36,7 +36,7 @@ class TestRow(Fixture):
         self.assertTrue(command.endswith(" $'Fixed:\\n\\n- App: prints two'"))
         self.assertTrue(command.isprintable())
         self.assertEqual(self.run_row(command), 0)
-        self.assertEqual(self.releases(), [["minor", "-m", "Fixed:\n\n- App: prints two"]])
+        self.assertEqual(self.releases(), [["minor", "--no-publish", "-m", "Fixed:\n\n- App: prints two"]])
 
     def test_the_row_names_the_slug_dir_tree_and_message_digest(self):
         self.respond(self.attestation(), 0)
