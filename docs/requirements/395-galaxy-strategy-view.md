@@ -20,6 +20,7 @@ The world itself is defined in 394. This document draws its two upper zoom level
 10. **Reaching things**: one labelled, focusable DOM spot lies over every sun, planet, moon, station and ship, as the map and the island already do for their entities, so Tab walks the level and a screen reader reads it. A click selects, a right-click opens the grouped context menu (345) with the entries of 399, 400 and 401.
 11. **Keys and pad**: every key above is an entry of kind stage in the Harbour scope of the shortcut table, so the operator's own bindings and the pad profiles of 344 apply, as `keyOf()` in `orchestrator/templates/harbour/ui/input.js` resolves them today. Q and E rotate only in the strategy view; on foot E inspects (398). While a Match overlay is open, the world takes no key (399).
 12. **Assets before code**: nothing of this view is implemented before the models of 407 exist and Higgsfield is connected (394 decision 8).
+13. **One key table with modes** (2026-12-19): the galaxy's keys are entries of the hub shortcut table (`orchestrator/templates/shortcuts.js`) with the modes of the table below, the map's stage keys carry the mode map, and `harbour/galaxy/keys.js` reads that table as its one source, so the key remap page shows both. One clash check over the whole Harbour scope counts two entries as a clash when their modes share one; an entry with a mode wins over a hub-wide entry of the same key inside its mode only, so H flies to the citadel while the galaxy has focus and looks at the sky everywhere else. Rejected: Home alone for the citadel, because decision 1 names H; moving the sky off H, because the sky key is hub-wide.
 
 ## Default Keys of the Galaxy
 
@@ -89,7 +90,7 @@ flowchart TD
 - [x] Q and E rotate the camera about its target by the same angle in opposite directions; the target does not move (unit).
 - [x] Home and H end with the citadel in the centre of the stage from any start (unit on the flight's end state).
 - [x] The camera never leaves the galaxy's bounding sphere and never dips below the orbit plane (unit over extreme inputs).
-- [ ] No two entries of the Harbour scope share a default chord within one mode of the key table (unit over the shortcut table).
+- [x] No two entries of the Harbour scope share a default chord within one mode of the key table (unit over the shortcut table).
 - [x] Rebinding "rotate left" in the keymap rotates on the new key and no longer on Q (unit over the binding lookup).
 
 ### Levels
