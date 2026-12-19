@@ -99,7 +99,7 @@ flowchart TD
   - [x] settles() and ramps() cases, negative control: the ramp share stays
         without the settle mark.
 - Integration:
-  - [ ] two real holds of a steady 50 MB child: the second starts within
+  - [x] two real holds of a steady 50 MB child: the second starts within
         two polls after the first settles.
 - E2E:
   n/a: no page changes; the queue view shows the new figures through the

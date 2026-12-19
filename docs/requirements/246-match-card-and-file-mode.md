@@ -112,7 +112,7 @@ flowchart TD
 ### Tests
 
 - Unit:
-  - [ ] key maps per mode (E, W, S, A, D, Space, Backspace) and the
+  - [x] key maps per mode (E, W, S, A, D, Space, Backspace) and the
         repeat guard; negative control: with the guard removed a held
         Space accepts two cards.
 - Integration:
