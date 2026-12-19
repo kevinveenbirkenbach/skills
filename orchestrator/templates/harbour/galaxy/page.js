@@ -69,8 +69,8 @@
   /**
    * @returns {HTMLElement} the Harbour galaxy (394, 395): a three.js paper-cut galaxy over the whole page with the
    * citadel at its core, one labelled, focusable spot per sun, planet, moon, station and ship of the shown level, the
-   * quality menu in the top bar and the citadel and map in the tool bar. The screen carries data-level (z0, z1, z2),
-   * data-sun, data-planet, data-quality and data-ready.
+   * quality menu in the top bar and the citadel and map in the tool bar. The screen carries data-level (z0 to z3),
+   * data-sun, data-planet, data-building, data-quality and data-ready.
    */
   function galaxyScreen() {
     galaxyClose();
@@ -280,6 +280,7 @@
       } else {
         galaxyApply();
       }
+      galaxyCitadelSigns();
       galaxyHanded();
     } else if (view.surface && request.url === HarbourGalaxyReads.surface(view.surface.id).url) {
       view.towns.set(view.surface.id, answer.data);
@@ -292,18 +293,23 @@
   function galaxyTown() {
     const view = galaxyView;
     const body = view.world.bodies.get(view.surface.id) || view.surface.body;
-    view.surface.town = HarbourGalaxySurface.town(view.towns.get(view.surface.id) || null, body);
+    view.surface.town = body.kind === "citadel" ? HarbourGalaxyCitadel.drawn(galaxyCitadelInput(), view.surface.inside)
+      : HarbourGalaxySurface.town(view.towns.get(view.surface.id) || null, body);
     view.scene.land(view.surface.town);
     galaxyResize();
   }
 
   function galaxyLevel() {
     const view = galaxyView;
-    const next = view.surface ? {level: "z2", sun: view.sun}
+    const inside = view.surface ? view.surface.inside || "" : "";
+    const next = view.surface ? {level: inside ? "z3" : "z2", sun: view.sun}
       : HarbourGalaxyCamera.levelOf(view.cam, (point, reach) => HarbourGalaxyWorld.nearest(view.world, point, "sun", reach), HarbourGalaxyOrrery.extent());
     if (next.level !== view.level || next.sun !== view.sun) {
       Object.assign(view, next);
       Object.assign(view.dom.screen.dataset, {level: next.level, sun: next.sun || ""});
+    }
+    if (view.dom.screen.dataset.building !== inside) {
+      view.dom.screen.dataset.building = inside;
     }
   }
 
@@ -416,6 +422,8 @@
   function galaxyDraw() {
     if (!galaxyOn()) {
       galaxyClose();
+    } else {
+      galaxyCitadelSigns();
     }
   }
 

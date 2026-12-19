@@ -148,7 +148,7 @@
 
   /**
    * @param {string} id a body or ship of the world.
-   * @param {boolean} deeper whether to go one level in: a planet lands; a sun always opens its system.
+   * @param {boolean} deeper whether to go one level in: a planet or the citadel lands; a sun always opens its system.
    * Selects the object, marks it as the focus the map keeps (395 decision 8) and flies to it.
    */
   function galaxySelect(id, deeper) {
@@ -160,9 +160,9 @@
     }
     view.focus = id;
     view.dom.screen.dataset.focus = id;
-    if (body.kind === "citadel") {
+    if (body.kind === "citadel" && !deeper) {
       galaxyHome();
-    } else if (body.kind === "planet" && deeper) {
+    } else if ((body.kind === "planet" || body.kind === "citadel") && deeper) {
       galaxyLand(body);
     } else {
       galaxyLeave();
@@ -187,7 +187,7 @@
       view.dom.screen.dataset.planet = body.id;
       view.leftAt = null;
       galaxyTown();
-      view.cam = C.clampTo(C.landing(HarbourGalaxySurface.LANDING, view.surface.town.town), C.LIMITS.surface, GALAXY_SURFACE_BOUNDS);
+      view.cam = C.clampTo(C.landing(view.surface.town.landing, view.surface.town.town), C.LIMITS.surface, GALAXY_SURFACE_BOUNDS);
       view.changed = true;
       galaxyLevel();
       const request = HarbourGalaxyReads.surface(body.id);
@@ -240,7 +240,9 @@
 
   function galaxyOut() {
     const view = galaxyView;
-    if (view.surface) {
+    if (view.surface && view.surface.inside) {
+      galaxyExit();
+    } else if (view.surface) {
       galaxyLeave();
     } else if (view.level === "z1") {
       galaxyFly({...view.cam, distance: HarbourGalaxyCamera.LEVELS.z1 * GALAXY_LEVEL_OUT}, null);
@@ -262,7 +264,7 @@
     if (event.shiftKey) {
       galaxyOut();
     } else if (spot) {
-      galaxySelect(spot.dataset.id, true);
+      galaxySpot(spot.dataset.id, true);
     } else if (!view.surface) {
       const at = galaxyLocal(event);
       const ground = HarbourGalaxyCamera.groundAt(view.cam, at.x, at.y, galaxySize());
@@ -275,7 +277,7 @@
   function galaxySpotClick(event) {
     const spot = event.target.closest(".galaxy-spot");
     if (spot && !galaxyView.order) {
-      galaxySelect(spot.dataset.id, false);
+      galaxySpot(spot.dataset.id, false);
     }
   }
 

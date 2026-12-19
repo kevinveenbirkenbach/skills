@@ -68,8 +68,29 @@ def job_of(workdir: str | None, workspaces: Path) -> str:
     return found[0] if found and docker_workspace.JOB.fullmatch(found[0]) else ""
 
 
+def listing(docker: str, env: dict[str, str]) -> list[str]:
+    """Returns:
+        One `docker ps --all` JSON line per container of the daemon, every
+        one of them, [] when the daemon does not answer.
+    """
+    return [line for line in read([docker, "ps", "--all", "--no-trunc", "--format", "{{json .}}"], env).splitlines() if line.strip()]
+
+
 def sample(docker: str, workspaces: Path, env: dict[str, str]) -> list[dict]:
     """Args:
+        docker: the docker client program.
+        workspaces: the runner's workspace root.
+        env: the client's environment, DOCKER_HOST the rootless socket.
+
+    Returns:
+        kept() of listing().
+    """
+    return kept(listing(docker, env), docker, workspaces, env)
+
+
+def kept(lines: list[str], docker: str, workspaces: Path, env: dict[str, str]) -> list[dict]:
+    """Args:
+        lines: listing()'s lines.
         docker: the docker client program.
         workspaces: the runner's workspace root.
         env: the client's environment, DOCKER_HOST the rootless socket.
@@ -81,7 +102,7 @@ def sample(docker: str, workspaces: Path, env: dict[str, str]) -> list[dict]:
         container no job started.
     """
     found = []
-    for line in read([docker, "ps", "--all", "--no-trunc", "--format", "{{json .}}"], env).splitlines()[:CONTAINER_LIMIT]:
+    for line in lines[:CONTAINER_LIMIT]:
         try:
             row = json.loads(line)
         except ValueError:
@@ -99,4 +120,5 @@ def sample(docker: str, workspaces: Path, env: dict[str, str]) -> list[dict]:
 
 
 def post(base: str, call: Callable[[str, str, dict | None], dict], docker: str, workspaces: Path, env: dict[str, str]) -> None:
-    call(base, ROUTE, {"containers": sample(docker, workspaces, env)})
+    lines = listing(docker, env)
+    call(base, ROUTE, {"containers": kept(lines, docker, workspaces, env), "reported": len(lines)})
