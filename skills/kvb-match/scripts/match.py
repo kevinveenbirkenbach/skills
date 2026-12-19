@@ -133,7 +133,7 @@ def add_commit(args: argparse.Namespace, client: dict, rules: Path | None) -> st
         json.dump(commit_row(args, client, repo, branch, tree), row)
     try:
         os.chdir(repo)
-        request = argparse.Namespace(port=args.port, title=args.title, page=page, notes=Path(notes.name), message=args.message, commit=None, upstream=None, gate=args.gate, score=args.score, agent=args.agent, row=Path(row.name))
+        request = argparse.Namespace(port=args.port, title=args.title, page=page, notes=Path(notes.name), message=args.message, commit=None, upstream=None, upstream_branch=None, gate=args.gate, score=args.score, agent=args.agent, row=Path(row.name))
         return client["approval"].request_review(request, rules, client["approval"].committing.LEDGER)
     except client["approval"].Refused as error:
         raise Refused(str(error)) from error

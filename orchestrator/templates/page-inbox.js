@@ -848,7 +848,7 @@
    * @param {string} parents the review's parent: the commit the diff is drawn against, then for a merge each merged
    * commit, space-joined; "" for a first commit.
    * @param {string} view the view the review digest binds, "" or "resolution" (SignItems.viewWords()).
-   * @param {string} upstream the upstream the review digest binds, "<url> <head>" or "".
+   * @param {string} upstream the upstream the review digest binds, "<url> <head>", "<url> <branch> <head>" or "".
    * @returns {HTMLElement} the parent chip; a merge names every merged commit, which the commit keeps as a parent, and a
    * resolution view says that its diff shows only how the merge resolved its two approved parents.
    */
@@ -856,7 +856,7 @@
     const [first, ...merged] = parents.split(" ").filter(Boolean);
     const resolution = upstream ? "" : SignItems.viewWords(parents, view, "");
     const title = view === "resolution" && upstream
-      ? `A merge whose second side only counted as reviewed for being in ${upstream.split(" ")[0]} default branch at ${upstream.split(" ")[1]}: the diff is drawn against the automatic re-merge, so it shows only how the conflicts were resolved; ${parents.split(" ").join(", ")} stay its parents. View, parents and upstream are bound by the review digest`
+      ? `A merge whose second side only counted as reviewed for being in ${SignItems.trustWords(upstream, 64)}: the diff is drawn against the automatic re-merge, so it shows only how the conflicts were resolved; ${parents.split(" ").join(", ")} stay its parents. View, parents and upstream are bound by the review digest`
       : resolution ? `A merge of two hub-approved commits: the diff is drawn against their automatic re-merge, so it shows only how the conflicts were resolved; ${parents.split(" ").join(", ")} stay its parents. View and parents are bound by the review digest`
       : merged.length
         ? `A merge: the diff is drawn against the first parent ${first}; the commit also keeps ${merged.join(", ")} as parents. All are bound by the review digest`

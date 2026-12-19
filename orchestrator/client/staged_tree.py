@@ -7,7 +7,14 @@ from typing import NamedTuple
 
 import committing
 import staged_diff
-from signing import RESOLUTION, UPSTREAM_URL, Refused, review_item
+from signing import (
+    RESOLUTION,
+    UPSTREAM,
+    UPSTREAM_BRANCH,
+    UPSTREAM_URL,
+    Refused,
+    review_item,
+)
 
 PROXY_ENV = ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy")
 CA_BUNDLES = ("/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt", "/etc/ssl/cert.pem")
@@ -150,8 +157,8 @@ def reviewed_view(cwd: Path, parents: str, ledger: Path, upstream: str) -> tuple
     """Args:
         parents: the parents the review binds (bound_parents(), committed()).
         ledger: committing.LEDGER outside tests.
-        upstream: "<url> <head>" (signing.UPSTREAM) whose head's ancestors
-            count as reviewed, "" for none.
+        upstream: the signing.UPSTREAM whose head's ancestors count as
+            reviewed, "" for none.
 
     Returns:
         (view, gap): signing.RESOLUTION and "" for a merge of exactly two
@@ -170,7 +177,7 @@ def reviewed_view(cwd: Path, parents: str, ledger: Path, upstream: str) -> tuple
     try:
         with staged_diff.neutral_repo(staged_diff.toplevel(cwd)) as bare:
             if head and exit_code(bare, ["rev-parse", "--verify", "--quiet", f"{head}^{{commit}}"]):
-                raise Refused(f"the upstream head {head} is not here; fetch {upstream.partition(' ')[0]} first")
+                raise Refused(f"the upstream head {head} is not here; fetch {upstream.rpartition(' ')[0]} first")
             history = History(bare, committing.recorded_commits(ledger), head)
             seen: set[tuple[str, str]] = set()
             first = walked(bare, ["-n", "1", merged[0]])[0]
@@ -199,57 +206,144 @@ def upstreamed(history: History, commit: str) -> bool:
     return bool(history.head) and exit_code(history.bare, ["merge-base", "--is-ancestor", commit, history.head]) == 0
 
 
-def remote_head(url: str) -> str:
+def remote_head(url: str, branch: str) -> str:
     """Args:
         url: the --upstream URL, an https://github.com/<owner>/<repo>
             (signing.UPSTREAM_URL), never a remote of the worktree.
+        branch: the --upstream-branch (signing.UPSTREAM_BRANCH) whose head
+            is read, "" for the remote's default HEAD.
 
     Returns:
-        The commit the remote's HEAD names, the one line whose ref is
-        exactly HEAD, as git ls-remote <url> HEAD reads it outside any
-        repository, with no config, credential helper or terminal prompt,
-        only https, TLS verified against the system CA_BUNDLES and no
-        caller variable but the proxies (PROXY_ENV), so no GIT_* or SSL_*
-        trust setting reaches it; with a proxy set, its credentials go
-        with the first CONNECT (http.proxyAuthMethod=basic), which the
-        agent sandbox's proxy needs and otherwise aborts; Refused for
-        another URL and for any failure, so nothing counts as reviewed on
-        a guess.
+        The commit the remote names for refs/heads/<branch>, for HEAD
+        without a branch: the one line whose ref is exactly that, as
+        ls_remote() reads it, so a longer ref ending in it never counts;
+        Refused for another URL or branch, for no such line or two, and for
+        any failure, so nothing counts as reviewed on a guess.
     """
     if not UPSTREAM_URL.fullmatch(url):
         raise Refused(f"--upstream {url!r} is no https://github.com/<owner>/<repo> URL")
+    if branch and not UPSTREAM_BRANCH.fullmatch(branch):
+        raise Refused(f"--upstream-branch {branch!r} is no branch name of letters, digits and ._/+-")
+    ref = f"refs/heads/{branch}" if branch else "HEAD"
+    done = ls_remote(url, ref)
+    heads = [line.split("\t")[0] for line in done.stdout.decode("ascii", "replace").splitlines() if line.split("\t")[1:] == [ref]]
+    if done.returncode != 0 or len(heads) != 1 or not staged_diff.OBJECT_ID.fullmatch(heads[0]):
+        raise Refused(f"git ls-remote {url} {ref} gave no single head: {done.stderr.decode('utf-8', 'replace').strip()[:300]}")
+    return heads[0]
+
+
+def ls_remote(url: str, ref: str) -> subprocess.CompletedProcess:
+    """Returns:
+        git ls-remote <url> <ref> as it ran outside any repository, with no
+        config, credential helper or terminal prompt, only https, TLS
+        verified against the system CA_BUNDLES and no caller variable but
+        the proxies (PROXY_ENV), so no GIT_* or SSL_* trust setting reaches
+        it; with a proxy set, its credentials go with the first CONNECT
+        (http.proxyAuthMethod=basic), which the agent sandbox's proxy needs
+        and otherwise aborts; Refused when it does not start or outlasts
+        REMOTE_SECONDS.
+    """
     proxies = {key: os.environ[key] for key in PROXY_ENV if key in os.environ}
     env = {**staged_diff.git_env(), **proxies, "GIT_TERMINAL_PROMPT": "0"}
     trust = next((["-c", f"http.sslCAInfo={bundle}"] for bundle in CA_BUNDLES if os.path.isfile(bundle)), [])
     auth = ["-c", "http.proxyAuthMethod=basic"] if proxies else []
-    command = [*staged_diff.SAFE, "-c", "protocol.allow=never", "-c", "protocol.https.allow=always", "-c", "credential.helper=", "-c", "http.sslVerify=true", *trust, *auth, "ls-remote", url, "HEAD"]
+    command = [*staged_diff.SAFE, "-c", "protocol.allow=never", "-c", "protocol.https.allow=always", "-c", "credential.helper=", "-c", "http.sslVerify=true", *trust, *auth, "ls-remote", url, ref]
     try:
-        done = subprocess.run(command, cwd="/", capture_output=True, timeout=REMOTE_SECONDS, check=False, env=env, stdin=subprocess.DEVNULL)
+        return subprocess.run(command, cwd="/", capture_output=True, timeout=REMOTE_SECONDS, check=False, env=env, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise Refused(f"git ls-remote {url} failed: {error}") from error
-    heads = [line.split("\t")[0] for line in done.stdout.decode("ascii", "replace").splitlines() if line.split("\t")[1:] == ["HEAD"]]
-    if done.returncode != 0 or len(heads) != 1 or not staged_diff.OBJECT_ID.fullmatch(heads[0]):
-        raise Refused(f"git ls-remote {url} HEAD gave no head: {done.stderr.decode('utf-8', 'replace').strip()[:300]}")
+
+
+def counted_upstream(cwd: Path, ledger: Path, url: str, branch: str) -> str:
+    """Args:
+        ledger: committing.LEDGER outside tests, beside the allowlist
+            committing.upstream_entries() reads.
+        url, branch: --upstream and --upstream-branch, branch "" for the
+            remote's default HEAD.
+
+    Returns:
+        The signing.UPSTREAM a review binds: url and the head remote_head()
+        reads for its default HEAD, or url, branch and the one head the
+        allowlist binds to them, while upstream_holds(); Refused unless the
+        allowlist lists url, or one "<url> <branch> <head>" entry.
+    """
+    if not branch:
+        committing.listed_upstream(ledger, url)
+        return f"{url} {remote_head(url, '')}"
+    upstream = f"{url} {branch} {bound_head(ledger, url, branch)}"
+    upstream_holds(cwd, ledger, upstream)
+    return upstream
+
+
+def bound_head(ledger: Path, url: str, branch: str) -> str:
+    """Returns:
+        The head of the one "<url> <branch> <head>" entry the allowlist
+        holds for url and branch; Refused for none or more than one.
+    """
+    heads = [entry.rpartition(" ")[2] for entry in committing.upstream_entries(ledger) if entry.rpartition(" ")[0] == f"{url} {branch}" and UPSTREAM.fullmatch(entry)]
+    if len(heads) != 1:
+        raise Refused(f"the allowlist binds {len(heads)} heads to {url} {branch}, not one '<url> <branch> <head>' entry")
     return heads[0]
 
 
-def upstream_holds(cwd: Path, upstream: str) -> None:
+def gap_reason(cwd: Path, parents: str, gap: str, upstream: str) -> str:
     """Args:
-        upstream: the "<url> <head>" a review binds.
+        parents: the merge's parents reviewed_view() walked.
+        gap: the commit reviewed_view() named, "" for none.
+        upstream: the signing.UPSTREAM it counted, "" for none.
+
+    Returns:
+        Why the review shows the first-parent view, "" without a gap; it
+        asks to raise the allowlist entry only for a branch upstream and a
+        gap that is no ancestor of the first parent, where that helps.
+    """
+    if not gap:
+        return ""
+    found = UPSTREAM.fullmatch(upstream)
+    below = f" and is no ancestor of {found['head']} in {upstream.rpartition(' ')[0]}" if found else ""
+    if found and found["branch"] and not ancestor(cwd, gap, parents.split()[0]):
+        below += "; raise its allowlist entry to a head that holds it"
+    return f"the first-parent view, as {gap} is no commit the ledger approved with its whole side{below}"
+
+
+def ancestor(cwd: Path, commit: str, of: str) -> bool:
+    """Returns:
+        Whether commit is of or one of its ancestors, as a
+        staged_diff.neutral_repo() reads them; Refused when it cannot tell.
+    """
+    try:
+        with staged_diff.neutral_repo(staged_diff.toplevel(cwd)) as bare:
+            return exit_code(bare, ["merge-base", "--is-ancestor", commit, of]) == 0
+    except (OSError, staged_diff.DiffError) as error:
+        raise Refused(f"whether {commit} is below {of} cannot be read: {error}") from error
+
+
+def upstream_holds(cwd: Path, ledger: Path, upstream: str) -> None:
+    """Args:
+        upstream: the signing.UPSTREAM a review binds.
 
     Raises:
-        Refused unless remote_head() of url is still head, or a commit here
-        that head is an ancestor of, as a staged_diff.neutral_repo() reads
-        them.
+        Refused unless the allowlist still lists its URL, or for a branch
+        binds exactly its head (bound_head()), and remote_head() of its
+        URL and branch still names its head, or a commit here that head is
+        an ancestor of, as a staged_diff.neutral_repo() reads them; for any
+        other upstream too.
     """
-    url, _, head = upstream.partition(" ")
-    now = remote_head(url)
+    found = UPSTREAM.fullmatch(upstream)
+    if found is None:
+        raise Refused(f"the review binds the upstream {upstream!r}, which is no '<url> [<branch>] <head>'")
+    head, source = found["head"], upstream.rpartition(" ")[0]
+    if not found["branch"]:
+        committing.listed_upstream(ledger, found["url"])
+    elif bound_head(ledger, found["url"], found["branch"]) != head:
+        raise Refused(f"the allowlist binds another head than the reviewed {head} to {source}; request a new review")
+    now =remote_head(found["url"], found["branch"] or "")
     if now == head:
         return
     try:
         with staged_diff.neutral_repo(staged_diff.toplevel(cwd)) as bare:
             if exit_code(bare, ["rev-parse", "--verify", "--quiet", f"{now}^{{commit}}"]):
-                raise Refused(f"the upstream head moved to {now}, which is not here; fetch {url} first")
+                raise Refused(f"the upstream head moved to {now}, which is not here; fetch {source} first")
             if exit_code(bare, ["merge-base", "--is-ancestor", head, now]):
                 raise Refused(f"the upstream head moved to {now}, which does not descend from the reviewed {head}; request a new review")
     except (OSError, staged_diff.DiffError) as error:
@@ -301,9 +395,10 @@ def unreviewed(history: History, first: str, second: str, seen: set[tuple[str, s
     Returns:
         The first commit of git rev-list --first-parent second --not the
         merge bases of first and second, newest first, that gap_of() finds
-        uncovered, or what gap_of() names below it; the walk ends at the
-        first commit upstreamed() counts as reviewed, with every commit
-        below it; "" when there is none.
+        uncovered, or what gap_of() names below it; with an upstream head
+        the oldest such one instead, the first past that head; the walk
+        ends at the first commit upstreamed() counts as reviewed, with
+        every commit below it; "" when there is none.
     """
     if (first, second) in seen:
         return ""
@@ -312,13 +407,14 @@ def unreviewed(history: History, first: str, second: str, seen: set[tuple[str, s
         bases = staged_diff.git(history.bare, ["merge-base", "--all", first, second], None).decode("ascii").split()
     except staged_diff.DiffError:
         bases = []
+    found = ""
     for fact in walked(history.bare, ["--first-parent", second, "--not", *bases]):
         if upstreamed(history, fact[0]):
-            return ""
-        gap = gap_of(history, fact, seen)
-        if gap:
-            return gap
-    return ""
+            return found
+        found = gap_of(history, fact, seen) or found
+        if found and not history.head:
+            return found
+    return found
 
 
 def born_head(cwd: Path) -> str:

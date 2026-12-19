@@ -374,3 +374,4 @@ skill defines the format.
 - [406 - Host Stations](406-host-stations.md)
 - [407 - Galaxy Asset Plan](407-galaxy-asset-plan.md)
 - [408 - Galaxy Performance Tiers](408-galaxy-performance-tiers.md)
+- [412 - Merge Cards Show the Resolution for Pushed Lines](412-merge-cards-show-the-resolution-for-pushed-lines.md)

@@ -96,7 +96,7 @@ const views = (card) => {
     class: node.attrs.class, tone: node.attrs["data-tone"] || null, words: node.children.filter((child) => typeof child === "string").join(""), lead: nodes.indexOf(node) < title,
   }));
 };
-out.views = {approved: views({}), counted: views({upstream: "https://github.com/o/r @HEAD@"})};
+out.views = {approved: views({}), counted: views({upstream: "https://github.com/o/r @HEAD@"}), branched: views({upstream: "https://github.com/o/r feature/iam @HEAD@"}), "named default": views({upstream: "https://github.com/o/r default @HEAD@"})};
 """.replace("@HOME@", HOME).replace("@P1@", "ab" * 20).replace("@P2@", "cd" * 20).replace("@HEAD@", "ef" * 20)
 
 
@@ -191,6 +191,14 @@ class TestMatchPrLinks(unittest.TestCase):
         self.assertEqual(self.data["views"]["approved"], [{"class": "muted commit-parent", "tone": None, "words": merge, "lead": False}])
         self.assertEqual(self.data["views"]["counted"], [{"class": "commit-upstream", "tone": "warn", "words": counted, "lead": True},
                                                      {"class": "muted commit-parent", "tone": None, "words": f"merge of {'cd' * 6} into {'ab' * 6}", "lead": False}])
+
+    def test_a_card_whose_side_counted_through_an_upstream_branch_leads_with_its_url_branch_and_head(self):
+        branched = f"merge resolution only · second side counted as reviewed: in https://github.com/o/r refs/heads/feature/iam {'ef' * 6}"
+        self.assertEqual(self.data["views"]["branched"][0], {"class": "commit-upstream", "tone": "warn", "words": branched, "lead": True})
+
+    def test_a_branch_named_default_never_reads_like_the_default_branch(self):
+        named = f"merge resolution only · second side counted as reviewed: in https://github.com/o/r refs/heads/default {'ef' * 6}"
+        self.assertEqual(self.data["views"]["named default"][0]["words"], named)
 
     def test_negative_control_a_stubbed_parser_shows_no_chip(self):
         found = probed({"prlinks.js": ("    return found;\n  }\n\n  return {LIMIT, refs};", "    return [];\n  }\n\n  return {LIMIT, refs};")})

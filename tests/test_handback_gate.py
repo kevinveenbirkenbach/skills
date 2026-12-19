@@ -58,7 +58,7 @@ class TestRequestRefusesBeforeTheCardExists(HubCase):
         notes, text = self.outside / "table.txt", self.outside / "message.txt"
         notes.write_text("95 3", encoding="utf-8")
         text.write_text(message, encoding="utf-8")
-        args = argparse.Namespace(port=self.port, title="feat: lane", page=Path(self.page("w1.html", PAGE)), notes=notes, message=text, commit=None, upstream=None, gate="pass", score="95 3", agent="Skills", row=None)
+        args = argparse.Namespace(port=self.port, title="feat: lane", page=Path(self.page("w1.html", PAGE)), notes=notes, message=text, commit=None, upstream=None, upstream_branch=None, gate="pass", score="95 3", agent="Skills", row=None)
         here = os.getcwd()
         try:
             with mock.patch.dict(os.environ, env), mock.patch.object(staged_diff, "CACHE", self.outside / "cache.json"):

@@ -260,16 +260,18 @@ def recorded_commits(ledger: Path) -> dict[str, dict]:
     return data
 
 
-def listed_upstream(ledger: Path, url: str) -> None:
+def upstream_entries(ledger: Path) -> list[str]:
     """Args:
         ledger: the commit ledger, LEDGER outside tests; the allowlist is
-            UPSTREAMS beside it, a JSON list of exact
-            https://github.com/<owner>/<repo> URLs only an operator row
-            writes.
+            UPSTREAMS beside it, a JSON list only an operator row writes,
+            whose entries are exact texts: an
+            https://github.com/<owner>/<repo> URL counts its default HEAD,
+            "<url> <branch> <head>" the ancestors of that head on that
+            branch, never another branch or a later head.
 
-    Raises:
-        Refused, naming the allowlist, unless it lists url exactly; a
-        missing, unreadable or malformed allowlist lists none.
+    Returns:
+        The entries; Refused, naming the allowlist, for a missing,
+        unreadable or malformed one, which lists none.
     """
     allowlist = ledger.with_name(UPSTREAMS)
     try:
@@ -277,9 +279,20 @@ def listed_upstream(ledger: Path, url: str) -> None:
     except (OSError, ValueError, RecursionError) as error:
         raise Refused(f"no upstream counts as reviewed: the allowlist {allowlist} is unreadable: {error}") from error
     if not isinstance(listed, list) or not all(isinstance(entry, str) for entry in listed):
-        raise Refused(f"no upstream counts as reviewed: the allowlist {allowlist} is no JSON list of URLs")
-    if url not in listed:
-        raise Refused(f"the upstream {url} is not in the allowlist {allowlist}")
+        raise Refused(f"no upstream counts as reviewed: the allowlist {allowlist} is no JSON list of texts")
+    return listed
+
+
+def listed_upstream(ledger: Path, source: str) -> None:
+    """Args:
+        source: "<url>" or "<url> <branch> <head>" of an upstream.
+
+    Raises:
+        Refused, naming the allowlist, unless upstream_entries() lists
+        source exactly.
+    """
+    if source not in upstream_entries(ledger):
+        raise Refused(f"the upstream {source} is not in the allowlist {ledger.with_name(UPSTREAMS)}")
 
 
 def approved_commit(known: dict[str, dict], commit: str, tree: str, parent: str) -> bool:
@@ -305,8 +318,8 @@ def record_commit(ledger: Path, commit: str, tree: str, parent: str, branch: str
         view: the view its review was signed in, signing.RESOLUTION or ""
             for the first-parent view, which the entry leaves out, as every
             entry written before views existed does.
-        upstream: the "<url> <head>" its review counted as reviewed, "" for
-            none, which the entry leaves out.
+        upstream: the signing.UPSTREAM its review counted as reviewed, ""
+            for none, which the entry leaves out.
     """
     ledger.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     descriptor = os.open(ledger.with_name(f"{ledger.name}.lock"), os.O_RDWR | os.O_CREAT, 0o600)
