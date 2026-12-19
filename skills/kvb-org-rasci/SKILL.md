@@ -12,7 +12,7 @@ itself (holder as R and A, `running`, start, workdir, branch); its release
 sets `done` and the end, or `stopped` while a key result is still open.
 
 ```bash
-rasci.py set <task> --title <t> --objective <o> --description <d> --prio <n> --status queued|running|blocked|done|stopped --worker "<agent | subagent <type> (<model>)>" --workdir <dir> --branch <b> --base <upstream branch> --artifact <kind>:<ref> --tool <script or command> --after <task> [--start <iso>] [--end <iso>] [--drop-artifact <a>] [--drop-tool <t>] [--drop-after <task>]
+rasci.py set <task> --title <t> --objective <o> --description <d> --prio <n> --status queued|running|blocked|done|stopped --worker "<agent | subagent <type> (<model>)>" --workdir <dir> --branch <b> --base <upstream branch> --artifact <kind>:<ref> --tool <script or command> --after <task> [--start <iso>] [--end <iso>] [--drop-artifact <a>] [--drop-tool <t>] [--drop-after <task>] [--kind <kind>] [--for-repo <host>/<owner>/<repository>]
 rasci.py kr <task> add "<measurable result>" | met <n> | open <n> | rm <n>
 rasci.py role <task> "<party>" <letters>
 rasci.py get <task>
@@ -63,6 +63,8 @@ published). `done` is refused while one is open; a task ended short of them is
 - Read `priority.md` before explaining a rank or setting `--prio`.
 - `--after <task>` records that a task follows another (a Gantt arrow);
   an unknown task and a cycle are refused.
+- A signed hub build order sets `--kind requirement` and `--for-repo`; it
+  starts no agent.
 - Write only your own rows.
 - Until a hub prune's Sécurité deadline, `keep` (or any change) holds a
   listed task open; the rest end `stopped`.

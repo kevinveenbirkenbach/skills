@@ -239,7 +239,7 @@ const HARBOUR_POSES = {% include "harbour/island/poses.json" %};
 
 {% include "harbour/island/stage.js" %}
 
-{% include "harbour/island/diorama.js" %}
+{% include "harbour/island/diorama.js" %}{% include "harbour/galaxy/bundle/modules.js.j2" %}
 
 (async () => {
   "use strict";
@@ -466,7 +466,7 @@ const HARBOUR_POSES = {% include "harbour/island/poses.json" %};
 {% include "harbour/art/page.js" %}
 {% include "harbour/tour/page.js" %}
 {% include "harbour/rest/page.js" %}
-{% include "harbour/island/page.js" %}
+{% include "harbour/island/page.js" %}{% include "harbour/galaxy/bundle/page.js.j2" %}
 {% include "page-models.js" %}
 {% include "routingmath.js" %}{% include "routingaudit.js" %}{% include "page-routing.js" %}
 {% include "page-diffmodes.js" %}

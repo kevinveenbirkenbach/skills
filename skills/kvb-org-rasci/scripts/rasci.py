@@ -53,7 +53,7 @@ STATUSES = ("queued", "running", "blocked", "done", "stopped")
 ENDED = ("done", "stopped")
 FIELDS = (
     "title", "objective", "description", "prio", "status", "worker", "start", "end", "workdir",
-    "branch", "base",
+    "branch", "base", "kind", "repo",
 )
 TEXT_FIELDS = ("title", "objective", "description", "worker", "workdir", "branch", "base")
 LIST_FIELDS = {"tools": "tool", "after": "after", "refs": "ref"}
@@ -103,6 +103,7 @@ def script(name: str, path: Path) -> ModuleType:
 
 
 nofollow = script("kvb_rasci_nofollow", ORGANIZE / "nofollow.py")
+setoptions = script("kvb_rasci_setoptions", Path(__file__).resolve().parent / "core" / "setoptions.py")
 ROOT = script("kvb_rasci_councilroot", ORGANIZE / "councilroot.py").root()
 DB = ROOT / "rasci.json"
 ARCHIVE = ROOT / "rasci-archive.json"
@@ -639,7 +640,7 @@ def cmd_set(args: argparse.Namespace) -> int:
         entry = tasks.setdefault(args.task, fresh_row())
         if args.status == "done" and open_results(entry):
             fail(f"{args.task}: {open_results(entry)} key result(s) open; mark them met or set stopped")
-        for field in (*TEXT_FIELDS, "prio"):
+        for field in (*TEXT_FIELDS, "prio", "kind", "repo"):
             value = getattr(args, field)
             if value is not None:
                 entry[field] = value
@@ -984,17 +985,7 @@ def cmd_show(args: argparse.Namespace) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="cmd", required=True)
-    p = sub.add_parser("set")
-    p.add_argument("task")
-    for field in (*TEXT_FIELDS, "start", "end"):
-        p.add_argument(f"--{field}")
-    p.add_argument("--prio", type=int)
-    p.add_argument("--unpin", action="store_true")
-    for flag in (*LIST_FIELDS.values(), "artifact"):
-        p.add_argument(f"--{flag}", action="append", default=[])
-        p.add_argument(f"--drop-{flag}", action="append", default=[])
-    p.add_argument("--status", choices=STATUSES)
-    p.set_defaults(func=cmd_set)
+    setoptions.set_parser(sub.add_parser("set"), TEXT_FIELDS, (*LIST_FIELDS.values(), "artifact"), STATUSES).set_defaults(func=cmd_set)
     p = sub.add_parser("estimate")
     p.add_argument("task")
     p.add_argument("party")

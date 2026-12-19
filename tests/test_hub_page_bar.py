@@ -23,6 +23,7 @@ PAGES = {
     "page-leaks.js": {"leaks"},
     "page-harbour.js": {"harbour"},
     "harbour/island/page.js": {"harbour"},
+    "harbour/galaxy/page.js": {"harbour"},
     "queue/page.js": {"tasks"},
 }
 PROBE = """

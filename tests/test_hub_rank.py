@@ -11,7 +11,7 @@ from pathlib import Path
 
 from hub_case import HubCase
 from hub_support import HUB
-from kvb_orchestrator import exchange, handler
+from kvb_orchestrator import exchange, vendorfiles
 
 FOLDER = HUB / "vendor" / "rank"
 LIBRARY = FOLDER / "agent-rank-insignia.mjs"
@@ -128,7 +128,7 @@ class TestRankPin(unittest.TestCase):
 
 class TestRankRoute(HubCase):
     def test_the_hub_serves_the_library_as_a_script_and_its_stylesheet_as_css(self):
-        for name, kind in (("agent-rank-insignia.mjs", handler.SCRIPT_TYPE), ("agent-rank-insignia.css", handler.STYLE_TYPE)):
+        for name, kind in (("agent-rank-insignia.mjs", vendorfiles.SCRIPT_TYPE), ("agent-rank-insignia.css", vendorfiles.STYLE_TYPE)):
             with self.subTest(name=name):
                 status, headers, body = self.get(f"/vendor/{name}")
                 self.assertEqual((status, headers["content-type"], headers["content-security-policy"]), (200, kind, exchange.PLAIN_CSP))

@@ -18,6 +18,7 @@ from hub_support import HUB, hostkey
 from kvb_orchestrator import bundles
 from kvb_orchestrator.hub import environment
 from test_hub_sso import SUBJECT, SsoCase, Tab
+from test_page_scope import expanded
 
 TEMPLATES = HUB / "templates"
 INCLUDE = re.compile(r'\{% include "([^"]+)" %\}')
@@ -195,16 +196,16 @@ def node_on(probe: str, body: bytes, *args: str) -> dict:
 
 
 def parts(templates: Path, source: str) -> list[str]:
-    return INCLUDE.findall((templates / source).read_text(encoding="utf-8"))
+    return INCLUDE.findall(expanded(templates, source))
 
 
 def outside_parts(templates: Path, source: str) -> str:
     """Returns:
-        The text of the bundle's source template outside its include tags
-        and Jinja comments, whitespace removed: the wrapper it adds around
-        the parts.
+        The text of the bundle's source template, its nested templates
+        expanded, outside its include tags and Jinja comments, whitespace
+        removed: the wrapper it adds around the parts.
     """
-    return re.sub(r"\s", "", JINJA.sub("", (templates / source).read_text(encoding="utf-8")))
+    return re.sub(r"\s", "", JINJA.sub("", expanded(templates, source)))
 
 
 def islands(scenario: str) -> dict:

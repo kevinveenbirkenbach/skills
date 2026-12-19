@@ -14,7 +14,7 @@ DECIDED = {
     "agents": ["orbit", "chord", "swimlane", "tree", "3d", "hierarchy"],
     "tasks": ["list", "board", "rasci", "gantt", "burn", "graph", "repos", "3d", "queue"],
     "artifacts": ["orbit", "chord", "swimlane", "tree", "3d"],
-    "harbour": ["bay", "island", "queue"],
+    "harbour": ["bay", "galaxy", "island", "queue"],
     "resources": ["overview", "machine"],
 }
 RULE_SECTIONS = ["signed", "skips", "dialogs", "settings", "patterns", "groups", "limits", "sets", "routing"]

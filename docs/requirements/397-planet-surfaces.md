@@ -23,7 +23,7 @@ The world model is 394, the flight down from the sun system 395. Walking on the 
 3. **Underground folder town**: the key U opens the town beneath the surface: one district per top-level folder of the repository, in it one building per direct subfolder plus one for the district's own files, and the building's height is the number of tracked files beneath it, in storeys on a logarithmic scale. A district draws at most 40 buildings; the rest stand as one block labelled with their count. U again returns to the surface at the same spot. Rejected: the folder town on the surface, because it would bury the six buildings that are the same everywhere.
 4. **Moons**: a moon carries a workshop and the commits its branch is ahead of the default branch as small houses, the newest nearest the workshop, at most 50 houses and then a number. The commits it is behind show as empty plots along the bridge. A moon has no other building.
 5. **A plate, not a globe**: a surface is a round paper-cut plate like the island, walkable at one unit per metre (394 decision 6), with the planet's curve drawn as cut layers on the horizon. Rejected: a walkable sphere, because every building and path would need curved placement for no gain in reading.
-6. **Surface detail on landing**: the galaxy feed carries nothing of the town. Landing reads `/api/galaxy/surface?planet=<id>` once and then in the Harbour's 15 s cycle while the operator stays (394 decision 5). A new server module `orchestrator/kvb_orchestrator/galaxy_surface.py` builds the answer from the checkout the pkgmgr tree names for the repository and from the hub's kept forge data.
+6. **Surface detail on landing**: the galaxy feed carries nothing of the town. Landing reads `/api/galaxy/surface?planet=<id>` once and then in the Harbour's 15 s cycle while the operator stays (394 decision 5). A new server module `orchestrator/kvb_orchestrator/galaxy/surface.py` builds the answer from the checkout the pkgmgr tree names for the repository and from the hub's kept forge data.
 7. **What the reader may read**: only files tracked by git inside that checkout, never through a link that leaves it. Of file contents it serves the README and the requirement documents' titles and checkbox counts; every other file is a name and a count. README text is untrusted data and is rendered as text, never as markup that runs.
 8. **A planet without a checkout**: a repository known to the forge and not cloned shows its town from the forge's facts alone; the README tower, the library and the underground are shuttered and labelled "no checkout".
 9. **Landing place**: zooming in on a planet past the Z2 threshold lands at the quay of the release harbour, facing the town. Leaving upward returns to Z1 with the planet in focus.
@@ -39,7 +39,7 @@ flowchart TD
     end
     P2 -- "🤖 yes" --> A1
     subgraph A["📖 A · Surface reader"]
-        A1["🗂️ galaxy_surface.py: README, requirements, tags, folders"] --> A2["🔒 Tracked files only, text untrusted"]
+        A1["🗂️ galaxy/surface.py: README, requirements, tags, folders"] --> A2["🔒 Tracked files only, text untrusted"]
         A2 --> A3{"🧪 Unit and integration green?"}
         A3 -- "🔴 no: fix" --> A1
     end

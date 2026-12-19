@@ -40,6 +40,7 @@ from .flowing import Flowing
 from .flows import FLOWS_DB, FLOWS_SPOOL, Flows
 from .flowtime import FlowTiming
 from .following import Following
+from .galaxy.checkouts import Checkouts
 from .gating import Gating
 from .githubacting import GithubActing
 from .handing import Handing
@@ -228,6 +229,7 @@ class Hub(Mcp, Callers, Reviewing, Revealing, Asking, Messaging, Choosing, Appro
     leaks: Ledger
     log_grants: LogGrants = field(default_factory=LogGrants)
     source_details: SourceDetails = field(default_factory=SourceDetails)
+    galaxy_checkouts: Checkouts = field(default_factory=Checkouts)
     connects: ConnectQueue = field(default_factory=ConnectQueue)
     principal_desk: PrincipalDesk = field(default_factory=PrincipalDesk)
     switch: SigningState = field(default_factory=SigningState)

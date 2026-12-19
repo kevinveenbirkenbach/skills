@@ -113,6 +113,7 @@ const SignItems = (() => {
     jobCancel: (job) => ({kind: "job-cancel", job}),
     leakClose: (leak, kind, ref) => ({kind: "leak-close", leak, job: kind === "job" ? ref : "", decision: kind === "decision" ? ref : ""}),
     board: (action, agents) => (agents.length ? {kind: "board", action, agents: pySorted(agents)} : {kind: "board", action}),
+    order: (planet, title, intent) => ({kind: "build-order", planet, title, intent}),
     message,
     choiceRequest: (to, cls) => message(pyStrip(to), cls, CHOICE_REQUEST, "", "", ""),
     streams: (origins, urls) => ({kind: "streams", origins, urls}),

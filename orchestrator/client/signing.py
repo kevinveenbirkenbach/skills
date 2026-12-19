@@ -136,7 +136,7 @@ ENTRY = re.compile(r"(?=[^\x00-\x1f\x7f\ud800-\udfff]*\S)[^\x00-\x1f\x7f\ud800-\
 SETTINGS_PATH = re.compile(r"/[^\x00-\x1f\x7f\ud800-\udfff]{0,4095}")
 SURROGATE = re.compile(r"[\ud800-\udfff]")
 PRESENTATION = (chr(0xFE0E), chr(0xFE0F))
-FREE_TEXT = ("command", "text", "reason", "question", "description", "preview", "body")
+FREE_TEXT = ("command", "text", "reason", "question", "description", "preview", "body", "intent")
 GITHUB_KIND = "github"
 GITHUB_KEYS = ("kind", "action", "repo", "number", "target", "head", "body", "comments", "labels")
 GITHUB_ACTIONS = {"approve": ("pr",), "request_changes": ("pr",), "merge": ("pr",), "comment": ("pr", "issue"), "close": ("pr", "issue"), "reopen": ("pr", "issue"), "label_add": ("pr", "issue"), "label_remove": ("pr", "issue")}
