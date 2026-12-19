@@ -106,6 +106,18 @@
     go("harbour", "bay");
   }
 
+  /**
+   * @param {Object|null} THREE the three.js module, null when it did not load.
+   * @returns {string} why the Harbour opens the map before WebGL starts (395 decision 8): reduced motion unless V asked
+   * for the galaxy, or a missing three.js; "" when the galaxy starts.
+   */
+  function galaxyRefusal(THREE) {
+    if (calm.matches && galaxyView.pending === null) {
+      return "Reduced motion is on: V opens the galaxy on request, with jumps for flights and no idle animation.";
+    }
+    return THREE ? "" : "three.js did not load.";
+  }
+
   async function galaxyStart() {
     const view = galaxyView;
     view.three = view.three || import(ISLAND_THREE).catch(() => null);
@@ -113,8 +125,9 @@
     if (!galaxyOn() || view.scene) {
       return;
     }
-    if (!THREE) {
-      galaxyFallback("three.js did not load.");
+    const refused = galaxyRefusal(THREE);
+    if (refused) {
+      galaxyFallback(refused);
       return;
     }
     try {

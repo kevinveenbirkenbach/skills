@@ -83,39 +83,39 @@ flowchart TD
 
 ### Camera
 
-- [ ] W, A, S, D and the four arrow keys each move the camera target along the ground plane in the direction of the view; the height above the plane stays the same (unit over the eight keys).
-- [ ] The pointer within 12 px of a stage edge pans toward that edge; leaving the stage stops the pan (unit with a fake pointer).
-- [ ] The wheel zooms about the point under the pointer: that point's screen position moves less than 2 px per step (unit).
-- [ ] Q and E rotate the camera about its target by the same angle in opposite directions; the target does not move (unit).
-- [ ] Home and H end with the citadel in the centre of the stage from any start (unit on the flight's end state).
-- [ ] The camera never leaves the galaxy's bounding sphere and never dips below the orbit plane (unit over extreme inputs).
+- [x] W, A, S, D and the four arrow keys each move the camera target along the ground plane in the direction of the view; the height above the plane stays the same (unit over the eight keys).
+- [x] The pointer within 12 px of a stage edge pans toward that edge; leaving the stage stops the pan (unit with a fake pointer).
+- [x] The wheel zooms about the point under the pointer: that point's screen position moves less than 2 px per step (unit).
+- [x] Q and E rotate the camera about its target by the same angle in opposite directions; the target does not move (unit).
+- [x] Home and H end with the citadel in the centre of the stage from any start (unit on the flight's end state).
+- [x] The camera never leaves the galaxy's bounding sphere and never dips below the orbit plane (unit over extreme inputs).
 - [ ] No two entries of the Harbour scope share a default chord within one mode of the key table (unit over the shortcut table).
-- [ ] Rebinding "rotate left" in the keymap rotates on the new key and no longer on Q (unit over the binding lookup).
+- [x] Rebinding "rotate left" in the keymap rotates on the new key and no longer on Q (unit over the binding lookup).
 
 ### Levels
 
 - [ ] At Z0 every sun of `/api/galaxy` has exactly one spot; at Z1 every planet, moon and station of the shown sun has one (e2e count against the feed fixture).
 - [ ] Zooming in on a sun past the threshold sets `data-level="z1"` and `data-sun` to its id on the screen element; zooming out past it sets `data-level="z0"` (e2e).
 - [ ] A double-click on a sun flies one level in, with Shift one level out (e2e).
-- [ ] Two reads of the same feed place every body at the same world position, to 1e-6 (unit).
-- [ ] Over 60 s of frames a planet's world position changes by 0 units; only its rotation changes (unit over the frame function).
+- [x] Two reads of the same feed place every body at the same world position, to 1e-6 (unit).
+- [x] Over 60 s of frames a planet's world position changes by 0 units; only its rotation changes (unit over the frame function).
 
 ### Bodies
 
-- [ ] The planet with the largest size of the fixture has the largest radius and the one with size `null` the documented minimum (unit).
-- [ ] Activity 0 yields glow step 0 and the fixture's maximum step 4 (unit over five activities).
-- [ ] CI `green`, `red`, `pending` and `null` yield a green ring, a red ring, an amber ring and no ring (unit).
-- [ ] A moon with distance 0 sits on the innermost moon orbit; a distance above the clamp sits on the outermost and carries the true number in its label (unit).
-- [ ] No model file under `orchestrator/models/` contains a signal colour as a baked texture region: the ring and flag meshes are named `signal-*` and coloured at run time (asset test over the mesh names).
+- [x] The planet with the largest size of the fixture has the largest radius and the one with size `null` the documented minimum (unit).
+- [x] Activity 0 yields glow step 0 and the fixture's maximum step 4 (unit over five activities).
+- [x] CI `green`, `red`, `pending` and `null` yield a green ring, a red ring, an amber ring and no ring (unit).
+- [x] A moon with distance 0 sits on the innermost moon orbit; a distance above the clamp sits on the outermost and carries the true number in its label (unit).
+- [x] No model file under `orchestrator/models/` contains a signal colour as a baked texture region: the ring and flag meshes are named `signal-*` and coloured at run time (asset test over the mesh names).
 
 ### Ships
 
-- [ ] A pull request with three checks in the states success, failure and running shows three sails, green, red and amber in the checks' order (unit).
-- [ ] A pull request with 20 checks shows 12 sails and one "more" sail in the worst state of the other eight (unit).
-- [ ] The flag shows approved, changes requested, review pending and draft as four distinct flags (unit over the four states).
-- [ ] A ship with two of four checks finished stands at half its lane; a merged one stands at the planet (unit).
-- [ ] A running deploy job with a known target shows one ship between its planet and that station; a failed one shows the red lantern (unit).
-- [ ] A queue job is never drawn as a travelling ship at Z1: it appears only at the citadel shipyard (unit over the ship list).
+- [x] A pull request with three checks in the states success, failure and running shows three sails, green, red and amber in the checks' order (unit).
+- [x] A pull request with 20 checks shows 12 sails and one "more" sail in the worst state of the other eight (unit).
+- [x] The flag shows approved, changes requested, review pending and draft as four distinct flags (unit over the four states).
+- [x] A ship with two of four checks finished stands at half its lane; a merged one stands at the planet (unit).
+- [x] A running deploy job with a known target shows one ship between its planet and that station; a failed one shows the red lantern (unit).
+- [x] A queue job is never drawn as a travelling ship at Z1: it appears only at the citadel shipyard (unit over the ship list).
 
 ### Toggle and fallback
 
@@ -129,7 +129,7 @@ flowchart TD
 ### Tests
 
 - Unit:
-  - [ ] Camera moves and limits, level thresholds, body encodings, ship sails, flags and positions, focus mapping between map and galaxy.
+  - [x] Camera moves and limits, level thresholds, body encodings, ship sails, flags and positions, focus mapping between map and galaxy.
 - Integration:
   - [ ] The page model built from a recorded `/api/galaxy` answer of the real hub equals the stored expectation.
 - E2E:
