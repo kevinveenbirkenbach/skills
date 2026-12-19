@@ -1,8 +1,8 @@
 {
   "quality": {
     "repository": "https://github.com/infinito-nexus/quality",
-    "tag": "main",
-    "commit": "a1ac6dba64bd17be0436151e8e1edd0a50784a31"
+    "tag": "v1.6.0",
+    "commit": "735e833003e85de93fc8b56f59aca99b0c9248e5"
   },
   "upstream": "c1c8a8c1471069fb0e188eeaff69b8e8db6564a8",
   "interpreter": {
@@ -16,9 +16,9 @@
   "package": {
     "root": "~/.local/share/kvb-quality/venv/lib/python3.14/site-packages",
     "files": {
-      "quality/__init__.py": "57ddcb860566826ea421fc7418fe9e3dbffd1ae0ff5cd2cff5f2961ae9b9716b",
+      "quality/__init__.py": "cc4031421ba9ea544d8e7132e0cd240ff6416b7d7d073a362bde9b11490c2667",
       "quality/agent/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-      "quality/agent/ledger.py": "2c0818e1b56d337696cc458cbe2eaa3dec073c35c14d7559ed151893e4c6594d",
+      "quality/agent/ledger.py": "2ed0dd8c7f22e283829cfe0e81792f84ce475f86b543c54b72e4c065e3c65b61",
       "quality/agent/nofollow.py": "5ffb58383c43bc2db6d670a83e50e5008a7704490d2718f54ec45baab2f1b3bf",
       "quality/agent/state.py": "ef0ccfaee71f4654141b7da9e1f90a9a420d6cc601fb161bed86f47345b11e1c"
     }
@@ -29,16 +29,18 @@
   "files": {
     "kvb-quality-audit/lock.json": "d40aad80844683782c9162257f1d6736da0193b3c9cc856ee788a5578d08afb5",
     "kvb-quality-audit/scripts/__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    "kvb-quality-audit/scripts/audit.py": "a3708986f7255a3c48f6b90a66c5f5a497a80f07eed6f022cac130ee7b9632e2",
-    "kvb-quality-audit/scripts/scope.py": "0ff5816b60fd3dcfcd22161c41d35efbd9fbbaa23a717cab16ed218f7efd7beb",
-    "kvb-quality-security/scripts/launch.py": "6c94154ef3beaed5a7502912ac091adb4e79b9b8f61d0d65274a637c201d2e41",
-    "kvb-quality-security/scripts/ledger.py": "a7e1ca1d18da2dbbe555dd76fc2744530df20de3a59e348cdd21d4f004b9db27",
+    "kvb-quality-audit/scripts/audit.py": "14e0308986272640e0e9794ceac7b0dafef8e2011157c9b02ce3e0bc19f9a04e",
+    "kvb-quality-audit/scripts/docscope.py": "a19e0fd7ccfb33b09738476706e56fa12137f07a47ccd4b5ae4f70b9037aeed7",
+    "kvb-quality-audit/scripts/rundir.py": "cdc1d4e6f8656de58e69a284d54a4f1339def3946e52723f306a92e441d2d6b5",
+    "kvb-quality-audit/scripts/scope.py": "a34e3cb5a634da66e0d8ec4c17158f8c50c81e38c1661994365135f070cb7a8e",
+    "kvb-quality-security/scripts/launch.py": "feb9cf23b79a6d0f34b11ea154c43e3a3e729d369826fa0daf0a65a0da14b57b",
+    "kvb-quality-security/scripts/ledger.py": "8789983603a1413084ccb41560aff6d733a69ebd4e75ef138a29c1d5bda480f0",
     "kvb-quality-security/scripts/rulebook.py": "11171a5f785242c06c4f7e8fbb35e2b7f29987b4245f139e2d27c7aceaa128b8",
-    "kvb-quality-security/scripts/security.py": "0d21756f7c572a736ef6958564142505231b82665bd662456b36c078aaa4e0f7",
-    "kvb-quality-security/scripts/shelf.py": "51693e68e9b53b77e9ecd26b608bd71a57fec67569ff0f15fb3cc055b65f67c1",
+    "kvb-quality-security/scripts/security.py": "29c940f269192d87993e508e84b959c6c3bcc3c2191cade46c50b6cc4ae06724",
+    "kvb-quality-security/scripts/shelf.py": "9d2fa4ec3bb58bd20427a3472e7eaf76a4222e5df45f18aa71a6af6c42f5c715",
     "kvb-quality-security/scripts/staging.py": "7b288ee0582b204ad4b82bba93a610da546185060092fd6af93098283deb63a1",
     "kvb-quality-security/scripts/sweep.py": "5fbe72a82ca8a5a405e22d631b73a5d4241369e55ce3079f64ca12b0ec82fb7e",
-    "kvb-quality-security/scripts/verdict.py": "3d5acf8c840cb83939b33d2b41b7dd0a4f1c38df58efc85c4e475fd8e5fa8872"
+    "kvb-quality-security/scripts/verdict.py": "566b9182448d87e5887c3bcdabf9d72437b3885356e585dfb60c138e05de0902"
   },
   "pkgmgr": {
     "fix": "fix/release-cwd",
