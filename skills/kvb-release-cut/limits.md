@@ -16,3 +16,6 @@
 - The interpreter and node digests and the quality package root in
   `pin.json` are host-specific; a null digest refuses until it is pinned.
 - The row's `$'...'` message needs bash or zsh as the operator's shell.
+- The row never uploads a package (`--no-publish`): the repository's CI
+  publishes from the tag, and a repository without such a job publishes in
+  its own operator row.

@@ -68,9 +68,7 @@ attest writes its `security.py accept` command with the verdict's reason to
    the upstream, so a commit, a change or an upstream commit after the
    audit stops it, then `pkgmgr release <bump> --no-publish -m $'...'`
    with the message inline, each program by absolute path. Install the
-   skills first, then run that line. The row never uploads a package: the
-   repository's CI publishes from the tag, and a repository without such a
-   job publishes in its own operator row.
+   skills first, then run that line.
 
 ## 4. Hand over
 
