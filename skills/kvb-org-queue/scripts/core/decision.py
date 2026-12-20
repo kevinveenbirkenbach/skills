@@ -28,6 +28,7 @@ from kvbq_common import (
     watch,
 )
 from kvbq_grant import judge, opened, unpolled
+from kvbq_heat import Heat
 from kvbq_load import need_of
 from kvbq_order import (
     after_waits,
@@ -177,7 +178,7 @@ class Poll:
             high.
         memory: the watch memory sample of the pass; None samples it.
         granted: epoch seconds of the last grant (GRANTED), None for none.
-        hot: package_heat() of the pass, None for no thermal gate.
+        hot: pass_heat() of the pass, None for no thermal gate.
         step: heat_step() of the pass, None where only the temperature
             counts (list).
         pause: pausing.record() of the store, None while the queue runs;
@@ -195,7 +196,7 @@ class Poll:
     target: dict[str, float] | None
     memory: dict[str, float | None] | None
     granted: float | None
-    hot: tuple[float, int, int] | None = None
+    hot: Heat | tuple[float, int, int] | None = None
     pause: dict | None = None
     step: str | None = None
 

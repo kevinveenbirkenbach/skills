@@ -101,12 +101,27 @@ class TestPanelMath(unittest.TestCase):
         self.assertIsNone(machine.bands_of(None))
         self.assertIsNone(machine.bands_of({"cpu": {"lower": "70", "upper": 80}}))
 
-    def test_only_the_two_heat_keys_pass_as_panel_config(self):
-        self.assertEqual(machine.heat_argv("load_limits.temp_cap_c", "80"), ["config", "set", "load_limits.temp_cap_c", "80"])
-        with self.assertRaises(machine.ToolError):
-            machine.heat_argv("load_limits.band_low", "10")
-        with self.assertRaises(machine.ToolError):
-            machine.heat_argv("load_limits.held_nice", 0)
+    def test_only_held_nice_and_the_thermal_values_pass_as_panel_config(self):
+        for key in ("load_limits.thermal.hold.upper.median", "load_limits.thermal.polls", "load_limits.held_nice"):
+            with self.subTest(key=key):
+                self.assertEqual(machine.heat_argv(key, "1"), ["config", "set", key, "1"])
+        for key, value in (("load_limits.band_low", "10"), ("load_limits.held_nice", 0), ("load_limits.temp_cap_c", "80"), ("load_limits.thermal.bounds.temp_c", "80")):
+            with self.subTest(key=key), self.assertRaises(machine.ToolError):
+                machine.heat_argv(key, value)
+
+    def test_the_thermal_values_of_a_save_go_in_one_config_set_and_nothing_else_joins_them(self):
+        pair = ["load_limits.thermal.hold.upper.package", "88", "load_limits.thermal.hold.lower.package", "83"]
+        items = machine.heat_items({"load_limits.held_nice": "0", **dict(zip(pair[::2], pair[1::2], strict=True))})
+        self.assertEqual([item["argv"] for item in items], [["config", "set", *pair], ["config", "set", "load_limits.held_nice", "0"]])
+        for argv in (["config", "set", *pair[:2], "load_limits.held_nice", "1"], ["config", "set", *pair, "load_limits.thermal.polls"], ["config", "set", *pair[:2], "load_limits.band_low", "60"]):
+            with self.subTest(argv=argv), self.assertRaises(machine.signing.Refused):
+                machine.signing.queue_argv(argv)
+
+    def test_the_panel_takes_the_core_readings_and_the_steps_from_the_thermal_gate_of_learned(self):
+        gate = {"reading": {"package": 61.0, "min": 50.0, "median": 57.0, "max": 88.0}, "values": {}, "step": "full", "reason": None,
+                "steps": {"hold": {"upper": {"median": 90}, "lower": {"median": 85}}}, "polls": 3, "legacy": False, "fallback": False, "bounds": {"polls": [1, 10]}, "note": None}
+        self.assertEqual(machine.thermal_view({"thermal_gate": gate}), {"temp_min_c": 50.0, "temp_median_c": 57.0, "temp_max_c": 88.0, "thermal": {key: gate[key] for key in machine.GATE}})
+        self.assertEqual(machine.thermal_view({}), {"temp_min_c": None, "temp_median_c": None, "temp_max_c": None, "thermal": None})
 
 
 class Runs:
@@ -160,25 +175,31 @@ class TestEppCard(unittest.TestCase):
 PROBE = """
 const Panel = require(process.argv[1]);
 const Nav = require(process.argv[2]);
-const data = {temp_c: 94, throttle_pct: 58, cpu: 40, temp_cap_c: 85, held_nice: 1, epp: "balance_performance",
+const steps = {hold: {upper: {package: 85, median: 90, max: 99}, lower: {package: 80, median: 85, max: 94}}, light: {upper: {median: 82, max: 96}, lower: {median: 77, max: 91}}};
+const data = {temp_c: 94, temp_median_c: 57.4, temp_max_c: 88, throttle_pct: 58, cpu: 40, held_nice: 1, epp: "balance_performance",
+  thermal: {steps, polls: 3, bounds: {temp_c: [35, 104], polls: [2, 9]}, legacy: false, step: "none", reason: "core max 99 °C reaches the hold step 99 °C"},
   bands: {cpu: {lower: 70, upper: 80}, ram: {lower: 75, upper: 82}},
   limits: {cpu: {lower: 70, upper: 80, stop: 95, mayday: 99}, ram: {lower: 75, upper: 82, stop: 94, mayday: 97}, psi: {lower: 1, upper: 10, stop: 30, mayday: 60}}};
 const now = Panel.initial(data);
-const cooler = Panel.reading(Panel.GAUGES[0], {...data, temp_c: 80});
+const cooler = Panel.reading(Panel.GAUGES[0], {...data, temp_c: 80, thermal: {...data.thermal, step: "full"}});
 const moved = {...now, cpu: Panel.moved(now.cpu, "lower", 85, Panel.top(data, "cpu"))};
+const raised = Panel.thermalSet(Panel.thermalSet(moved, data, ["hold", "upper", "median"], "95"), data, ["hold", "lower", "median"], "91");
+const lowered = Panel.thermalSet(Panel.thermalSet(now, data, ["hold", "lower", "max"], "92"), data, ["hold", "upper", "max"], "93");
+const refused = [["hold", "lower", "median", "90"], ["hold", "upper", "max", "105"], ["light", "upper", "max", "90.5"], ["polls", "10"], ["polls", "1"],
+  ["polls", "4"], ["light", "lower", "median", "36"]].map((path) => Panel.thermalSet(now, data, path.slice(0, -1), path[path.length - 1]) === null);
 const ceiling = [Panel.top(data, "cpu"), Panel.top(data, "ram"), Panel.top({...data, limits: {cpu: {stop: {value: 4, unit: "cores"}}}}, "cpu"), Panel.top({...data, limits: null}, "cpu"),
   Panel.moved(now.cpu, "upper", 100, Panel.top(data, "cpu")), Panel.moved(now.cpu, "lower", 100, Panel.top(data, "cpu")),
   Panel.top({...data, limits: {cpu: {stop: {value: 7, unit: "cores"}}}, stops: {cpu: 87.5, ram: null}}, "cpu")];
 const ordered = Panel.changes(data, {...now, cpu: ceiling[4], ram: Panel.moved(now.ram, "upper", 100, Panel.top(data, "ram"))}).limits;
-const change = Panel.changes(data, {...moved, cap: 80, nice: false, epp: "power"});
+const change = Panel.changes(data, {...raised, nice: false, epp: "power"});
 const polled = {...data, temp_c: 95};
 console.log(JSON.stringify({
-  ceiling, ordered,
-  rebuild: [Panel.rebuild(null, data, null), Panel.rebuild(data, polled, {...now, cap: 80}), Panel.rebuild(data, polled, moved), Panel.rebuild(data, polled, now), Panel.rebuild(data, data, now)],
+  ceiling, ordered, refused, lowered: Object.keys(Panel.changes(data, lowered).config), cores: [Panel.cores(data), Panel.cores({temp_max_c: 70}), Panel.cores({}), Panel.cores({...data, thermal: {...data.thermal, fallback: true}}) === Panel.FALLBACK],
+  rebuild: [Panel.rebuild(null, data, null), Panel.rebuild(data, polled, {...now, polls: 4}), Panel.rebuild(data, polled, moved), Panel.rebuild(data, polled, now), Panel.rebuild(data, data, now)],
   hot: Panel.reading(Panel.GAUGES[0], data), cooler: [cooler.hot, cooler.cap], none: Panel.reading(Panel.GAUGES[1], {}),
   unchanged: Panel.changes(data, Panel.initial(data)), moved: moved.cpu, change,
   signed: Panel.signed(change, true), tighter: Panel.signed(change, false),
-  tips: [...[...Panel.GAUGES, ...Panel.BANDS, Panel.CAP, Panel.NICE, Panel.EPP].map((spec) => spec.tip), Panel.EPP.missing],
+  tips: [...[...Panel.GAUGES, ...Panel.BANDS, Panel.THERMAL, Panel.NICE, Panel.EPP].map((spec) => spec.tip), Panel.EPP.missing],
   routes: [Nav.route("#resources", 0), Nav.route("#resources/machine", 0)], leaves: Nav.leaves("resources"), problems: Nav.subViewProblems(),
 }));
 """
@@ -191,17 +212,23 @@ class TestPanelProbe(unittest.TestCase):
         done = subprocess.run(["node", "-e", PROBE, str(PANEL), str(NAV)], capture_output=True, text=True, timeout=60, check=True)
         cls.data = json.loads(done.stdout)
 
-    def test_the_temperature_gauge_marks_the_cap_and_turns_hot_at_it(self):
+    def test_the_temperature_gauge_marks_the_hold_step_turns_hot_while_it_holds_and_shows_the_core_median_and_max(self):
         self.assertEqual(self.data["hot"], {"value": 94, "share": 94 / 110, "text": "94 °C", "hot": True, "cap": 85 / 110})
         self.assertEqual(self.data["cooler"], [False, 85 / 110])
         self.assertEqual((self.data["none"]["text"], self.data["none"]["cap"]), ("–", None))
+        self.assertEqual(self.data["cores"], ["median 57 · max 88 °C", "max 70 °C", "", True])
 
     def test_save_shows_only_after_a_change_and_carries_every_changed_value(self):
         self.assertIsNone(self.data["unchanged"])
         self.assertEqual(self.data["moved"], {"lower": 79, "upper": 80})
         change = self.data["change"]
         self.assertEqual((change["limits"]["cpu"], change["limits"]["psi"]), ({"lower": 79, "upper": 80, "stop": 95, "mayday": 99}, {"lower": 1, "upper": 10, "stop": 30, "mayday": 60}))
-        self.assertEqual((change["config"], change["epp"]), ({"load_limits.temp_cap_c": "80", "load_limits.held_nice": "0"}, "power"))
+        self.assertEqual((change["config"], change["epp"]), ({"load_limits.thermal.hold.upper.median": "95", "load_limits.thermal.hold.lower.median": "91", "load_limits.held_nice": "0"}, "power"))
+
+    def test_a_step_value_stays_whole_inside_the_bounds_the_feed_carries_and_under_its_upper(self):
+        self.assertEqual(self.data["refused"], [True, True, True, True, True, False, False])
+        self.assertEqual(list(self.data["change"]["config"])[:2], ["load_limits.thermal.hold.upper.median", "load_limits.thermal.hold.lower.median"])
+        self.assertEqual(self.data["lowered"], ["load_limits.thermal.hold.lower.max", "load_limits.thermal.hold.upper.max"])
 
     def test_an_upper_thumb_stops_one_below_the_stop_level_and_a_lower_one_one_below_the_upper_so_a_save_keeps_the_order(self):
         self.assertEqual(self.data["ceiling"], [94, 93, 100, 100, {"lower": 70, "upper": 94}, {"lower": 79, "upper": 80}, 87])
@@ -212,8 +239,9 @@ class TestPanelProbe(unittest.TestCase):
     def test_a_poll_rebuilds_the_controls_only_while_nothing_is_staged(self):
         self.assertEqual(self.data["rebuild"], [True, False, False, True, False])
 
-    def test_one_passkey_covers_a_looser_band_and_every_config_change(self):
-        queue = [{"kind": "queue", "argv": ["config", "set", "load_limits.temp_cap_c", "80"]}, {"kind": "queue", "argv": ["config", "set", "load_limits.held_nice", "0"]}]
+    def test_one_passkey_covers_a_looser_band_and_every_config_change_the_thermal_values_in_one_config_set(self):
+        together = ["load_limits.thermal.hold.upper.median", "95", "load_limits.thermal.hold.lower.median", "91"]
+        queue = [{"kind": "queue", "argv": ["config", "set", *together]}, {"kind": "queue", "argv": ["config", "set", "load_limits.held_nice", "0"]}]
         self.assertEqual(self.data["signed"], [{"kind": "limits", "limits": self.data["change"]["limits"]}, *queue])
         self.assertEqual(self.data["tighter"], queue)
 

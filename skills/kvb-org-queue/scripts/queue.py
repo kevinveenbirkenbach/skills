@@ -193,8 +193,10 @@ Args:
     overrides reset ID... | --all: drop overrides; the learned values
         apply at the next poll.
     learned --json: print what learnings() lists, writing nothing.
-    config set KEY VALUE: set one setting of the config file (SETTINGS,
-        KIND_SETTINGS) to the number VALUE, or strategy.order to one of
+    config set KEY VALUE [KEY VALUE ...]: set one setting of the config
+        file (SETTINGS, KIND_SETTINGS) or one or more load_limits.thermal
+        values at once (config_change()) to the number VALUE, or
+        strategy.order to one of
         ORDER_RULES (fifo, the default, lifo, shortest, fair, wsjf,
         smallest_ram), after the config check
         (config_problem(), bound_problem()), rewriting the file atomically
@@ -221,17 +223,24 @@ Config keys: budget_percent {ram, cpu}, required: the footprint booked for a
 job whose kind is not learned yet (history.footprint); load_limits.band_low
 and band_high, optional (BAND: 70 and 90), percentages above 0 with band_low
 below band_high; load_limits.light_nice, optional (lightgate.NICE), the nice
-level 1 to 19 of a light run between them (gate); load_limits.temp_cap_c,
-optional (HEAT: 90), whole °C from 60 to 100, the hard bound: a job without a
-Start now waits while the CPU package (thermal.package_temp(), the coretemp
-hwmon found by name, under KVB_QUEUE_SYS where set, else /sys) is at or
-above it, until it is 5 °C under it; from load_limits.light_span_c °C under
-it only light kinds start, until it is 5 °C further under (heat_step(), the
-step kept in the store between polls), no sensor turning that gate off
-(requirements 308, 337); load_limits.held_nice, optional (HEAT: 1), 1 runs
-held jobs under nice and ionice (niced()), 0 runs them plain;
-load_limits.light_span_c, optional (HEAT: 10), whole °C from 0 to 30, 0
-without a light step; load_limits.cpu_overbook_percent,
+level 1 to 19 of a light run between them (gate); load_limits.thermal,
+optional, laid value by value over the steps of ../thermal.json, which holds
+every thermal value and the bounds config set checks it against: polls, the
+readings whose median each metric is, and the steps hold (a job without a
+Start now waits) and light (only light kinds start), each an upper and a
+lower {metric: whole °C} map over package, min, median and max (the coretemp
+hwmon found by name under KVB_QUEUE_SYS where set, else /sys:
+thermal.readings()); a step starts once a value reaches its upper and lasts
+until every value is at or under its lower, each metric with both or
+neither, each lower below its upper, no light upper over its hold upper
+(heat_step(), the step and one reading per poll interval kept in the
+store), missing core inputs leaving the package to decide, no sensor
+turning that gate off (requirements 308, 337, 410); without it,
+load_limits.temp_cap_c and light_span_c, legacy, build package-only steps
+with polls 1 (gate_of()), the first thermal config set turns them into
+those steps (migrated()), and config set refuses both while it is set;
+load_limits.held_nice, optional (thermal.json), 1 runs held jobs under nice
+and ionice (niced()), 0 runs them plain; load_limits.cpu_overbook_percent,
 optional (OVERBOOK: 110), a whole percent from 100 to 150 every CPU limit
 of the band and its target is booked at (overbooked(), decision 334/10);
 load_limits.core_ceiling

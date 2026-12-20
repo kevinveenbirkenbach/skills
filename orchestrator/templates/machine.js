@@ -3,7 +3,7 @@ const MachinePanel = (() => {
   const PERCENT = 100;
   const GAUGES = [
     {id: "temp", key: "temp_c", name: "CPU temperature", icon: "bi-thermometer-half", unit: "°C", per: 1, digits: 0, max: 110, scale: null, chart: true, home: true,
-      tip: "CPU temperature: the hottest coretemp package sensor, /sys/class/hwmon/*/temp1_input, in °C"},
+      tip: "CPU temperature: the hottest coretemp package sensor, /sys/class/hwmon/*/temp1_input, in °C; beside it the median and max of its Core N inputs, which the queue's thermal gate reads"},
     {id: "throttle", key: "throttle_pct", name: "Throttled", icon: "bi-fire", unit: "%", per: 1, digits: 0, max: PERCENT, scale: null, chart: false, home: true,
       tip: "Throttled: share of the last 15 minutes the package was throttled, from /sys/devices/system/cpu/cpu0/thermal_throttle/package_throttle_total_time_ms, in %"},
     {id: "load", key: "cpu", name: "CPU load", icon: "bi-cpu", unit: "%", per: 1, digits: 0, max: PERCENT, scale: null, chart: false, home: true,
@@ -13,7 +13,7 @@ const MachinePanel = (() => {
     {id: "throughput", key: "throughput_pct", name: "Throughput", icon: "bi-lightning-charge", unit: "%", per: 1, digits: 0, max: PERCENT, scale: null, chart: true, home: false,
       tip: "Throughput: each online core's busy share since the last sample (/proc/stat) times its clock (cpufreq/scaling_cur_freq) over the sum of their cpufreq/cpuinfo_max_freq, in %"},
   ];
-  const CAP_MARK = "the dashed line marks the cap";
+  const CAP_MARK = "the dashed line marks the package upper of the queue's hold step, the cap of a config that still sets one; it turns red while the hold step holds";
   const OWN_SCALE = "the dash-dotted line shows it as a share of its own full scale, which the idle and saturated bands of CPU, RAM and swap do not judge:";
   const LINE = "machine";
   const BANDS = [
@@ -21,8 +21,14 @@ const MachinePanel = (() => {
     {metric: "ram", name: "RAM band", icon: "bi-memory", tip: "RAM band: below the lower % the queue grants more jobs, above the upper % none; saved to limits.json"},
   ];
   const EDGES = ["lower", "upper"];
-  const CAP = {key: "load_limits.temp_cap_c", min: 60, max: 100, step: 1, fallback: 85, name: "Temperature cap", icon: "bi-thermometer-high",
-    tip: "Temperature cap: while the CPU package sits at or above it, no further heavy job starts beside a running one; queue config load_limits.temp_cap_c, °C"};
+  const THERMAL = {key: "load_limits.thermal", name: "Thermal steps", icon: "bi-thermometer-high",
+    tip: "Thermal steps: hold (no job starts) and light (only light kinds start) each start once a value reaches its upper and end once every value is at or under its lower, each value the median of the last polls readings; queue config load_limits.thermal, °C, within the bounds of thermal.json"};
+  const STEPS = ["hold", "light"];
+  const SIDES = ["upper", "lower"];
+  const METRICS = ["package", "min", "median", "max"];
+  const CORES = ["median", "max"];
+  const FALLBACK = "core inputs missing: package decides";
+  const POLLS = "polls";
   const NICE = {key: "load_limits.held_nice", name: "Jobs nachrangig", icon: "bi-arrow-down-circle",
     tip: "Jobs nachrangig: queue jobs run under nice 10 and idle ionice and yield to your sessions; queue config load_limits.held_nice"};
   const EPP = {name: "Energy preference", icon: "bi-battery-half", tip: "Energy preference: energy_performance_preference of the CPU, set as root by the set_epp script (requirement 307)",
@@ -47,19 +53,44 @@ const MachinePanel = (() => {
   }
 
   /**
+   * @param {Object} data the /api/machine answer.
+   * @returns {number|null} the package upper of the queue's hold step in °C, the cap of a config that still sets one,
+   * null without one.
+   */
+  function holdMark(data) {
+    const hold = data.thermal && data.thermal.steps ? data.thermal.steps.hold : null;
+    const mark = hold && hold.upper ? hold.upper.package : null;
+    return finite(mark) ? mark : null;
+  }
+
+  /**
    * @param {Object} gauge an entry of GAUGES.
    * @param {Object} data the /api/machine answer.
    * @returns {Object} {value, share, text, hot, cap}: the reading or null, its share of full() from 0 to 1 (0 without
    * a reading or a full scale), its text in the gauge's unit (the reading over per, with digits decimals; "–" without
-   * one), hot whether it reaches the cap (temperature only), cap the cap's share or null.
+   * one), hot whether the queue's hold step holds (temperature only), cap the share of holdMark() or null.
    */
   function reading(gauge, data) {
     const value = finite(data[gauge.key]) ? data[gauge.key] : null;
     const top = full(gauge, data);
-    const cap = gauge.id === "temp" && finite(data.temp_cap_c) && top !== null ? data.temp_cap_c : null;
+    const mark = gauge.id === "temp" && top !== null ? holdMark(data) : null;
     const share = value === null || top === null ? 0 : Math.min(1, Math.max(0, value / top));
-    return {value, share, text: value === null ? "–" : `${(value / gauge.per).toFixed(gauge.digits)} ${gauge.unit}`, hot: cap !== null && value !== null && value >= cap,
-      cap: cap === null ? null : Math.min(1, cap / top)};
+    return {value, share, text: value === null ? "–" : `${(value / gauge.per).toFixed(gauge.digits)} ${gauge.unit}`,
+      hot: gauge.id === "temp" && Boolean(data.thermal) && data.thermal.step === "none", cap: mark === null ? null : Math.min(1, mark / top)};
+  }
+
+  /**
+   * @param {Object} data the /api/machine answer.
+   * @returns {string} "median <m> · max <x> °C", the CORES readings of the queue's thermal gate the temperature gauge
+   * shows beside the package, each whole; FALLBACK while core inputs are missing and the package decides; "" without
+   * either.
+   */
+  function cores(data) {
+    if (data.thermal && data.thermal.fallback) {
+      return FALLBACK;
+    }
+    const shown = CORES.filter((name) => finite(data[`temp_${name}_c`])).map((name) => `${name} ${Math.round(data[`temp_${name}_c`])}`);
+    return shown.length ? `${shown.join(" · ")} °C` : "";
   }
 
   /**
@@ -87,12 +118,65 @@ const MachinePanel = (() => {
   /**
    * @param {Object} data the /api/machine answer.
    * @returns {Object} the values the controls start from: cpu and ram {lower, upper} (null without limits in force),
-   * cap the temperature cap (CAP.fallback without one), nice true unless held_nice is 0, epp the current preference.
+   * steps a copy of the queue's thermal steps {hold, light} of {upper, lower} {metric: °C} maps and polls (both null
+   * without a thermal gate in the feed), nice true unless held_nice is 0, epp the current preference.
    */
   function initial(data) {
     const bands = data.bands || {};
-    return {cpu: bands.cpu || null, ram: bands.ram || null, cap: finite(data.temp_cap_c) ? data.temp_cap_c : CAP.fallback,
-      nice: data.held_nice !== 0, epp: data.epp || null};
+    const gate = data.thermal && data.thermal.steps ? data.thermal : null;
+    const steps = gate ? Object.fromEntries(STEPS.map((step) => [step, Object.fromEntries(SIDES.map((side) => [side, {...gate.steps[step][side]}]))])) : null;
+    return {cpu: bands.cpu || null, ram: bands.ram || null, steps, polls: gate ? gate.polls : null, nice: data.held_nice !== 0, epp: data.epp || null};
+  }
+
+  /**
+   * @param {Object} data the /api/machine answer.
+   * @param {string} name "temp_c" for a step value, POLLS for polls.
+   * @returns {number[]|null} [low, high] of that bound the feed carries from thermal.json, null without it.
+   */
+  function bound(data, name) {
+    const found = data.thermal && data.thermal.bounds ? data.thermal.bounds[name] : null;
+    return Array.isArray(found) && found.length === 2 && found.every(finite) ? found : null;
+  }
+
+  /**
+   * @param {Object} now the controls' values in initial() shape.
+   * @param {Object} data the /api/machine answer whose bounds hold every value.
+   * @param {string[]} path [step, side, metric] of a step value or [POLLS].
+   * @param {string} text the input's value.
+   * @returns {Object|null} now with that value, null for text that is no whole number inside its bound() or for a
+   * lower at or over the upper of its step and metric.
+   */
+  function thermalSet(now, data, path, text) {
+    const value = Number(text);
+    const range = bound(data, path[0] === POLLS ? POLLS : "temp_c");
+    if (!now.steps || range === null || String(text).trim() === "" || !Number.isInteger(value) || value < range[0] || value > range[1]) {
+      return null;
+    }
+    if (path[0] === POLLS) {
+      return {...now, polls: value};
+    }
+    const [step, side, metric] = path;
+    const sides = {...now.steps[step], [side]: {...now.steps[step][side], [metric]: value}};
+    const [upper, lower] = [sides.upper[metric], sides.lower[metric]];
+    return finite(upper) && finite(lower) && lower >= upper ? null : {...now, steps: {...now.steps, [step]: sides}};
+  }
+
+  /**
+   * @param {Object} before initial() of the data.
+   * @param {Object} now the controls' values in initial() shape.
+   * @returns {Object} {`load_limits.thermal.<step>.<side>.<metric>` or `load_limits.thermal.polls`: plain number text}
+   * of every value now changed, raised uppers first, then the lowers, then lowered uppers and polls; signed() sends them
+   * in one `config set`, which the queue checks as a whole.
+   */
+  function thermalConfig(before, now) {
+    if (!now.steps || !before.steps) {
+      return {};
+    }
+    const moved = STEPS.flatMap((step) => SIDES.flatMap((side) => METRICS.filter((metric) => finite(now.steps[step][side][metric]) && now.steps[step][side][metric] !== before.steps[step][side][metric])
+      .map((metric) => ({path: [step, side, metric], from: before.steps[step][side][metric], to: now.steps[step][side][metric]}))));
+    const rank = (one) => (one.path[1] === "lower" ? 1 : !finite(one.from) || one.to > one.from ? 0 : 2);
+    const ordered = [...moved].sort((a, b) => rank(a) - rank(b)).map((one) => [`${THERMAL.key}.${one.path.join(".")}`, String(one.to)]);
+    return Object.fromEntries([...ordered, ...(finite(now.polls) && now.polls !== before.polls ? [[`${THERMAL.key}.${POLLS}`, String(now.polls)]] : [])]);
   }
 
   /**
@@ -171,13 +255,13 @@ const MachinePanel = (() => {
    * @returns {Object|null} {limits, base, config, epp} of the save, null while nothing changed: limits the whole limits
    * object with the moved bands (null when no band moved), base the data.base of the limits.json it was built on,
    * which the hub refuses with 409 once another save replaced the file (null without limits), config {key: plain
-   * number text} of the changed cap and toggle, epp the new preference or null.
+   * number text} of the changed step values and polls (thermalConfig()) and toggle, epp the new preference or null.
    */
   function changes(data, now) {
     const before = initial(data);
     const moved = new Set(BANDS.filter(({metric}) => now[metric] && before[metric] && (now[metric].lower !== before[metric].lower || now[metric].upper !== before[metric].upper)).map(({metric}) => metric));
     const limits = moved.size && data.limits ? Object.fromEntries(Object.entries(data.limits).map(([metric, levels]) => [metric, moved.has(metric) ? {...levels, lower: now[metric].lower, upper: now[metric].upper} : levels])) : null;
-    const config = {...(now.cap !== before.cap ? {[CAP.key]: String(now.cap)} : {}), ...(now.nice !== before.nice ? {[NICE.key]: now.nice ? "1" : "0"} : {})};
+    const config = {...thermalConfig(before, now), ...(now.nice !== before.nice ? {[NICE.key]: now.nice ? "1" : "0"} : {})};
     const epp = now.epp && now.epp !== before.epp ? now.epp : null;
     return limits || Object.keys(config).length || epp ? {limits, base: limits ? data.base : null, config, epp} : null;
   }
@@ -185,12 +269,12 @@ const MachinePanel = (() => {
   /**
    * @param {Object} data the /api/machine answer now was staged against.
    * @param {Object} now the controls' values in initial() shape.
-   * @returns {Object} the staged values a limits conflict leaves alone: cap, nice and epp where now moved them from
-   * data, never a band.
+   * @returns {Object} the staged values a limits conflict leaves alone: steps, polls, nice and epp where now moved
+   * them from data, never a band.
    */
   function unbanded(data, now) {
     const before = initial(data);
-    return Object.fromEntries(["cap", "nice", "epp"].filter((key) => now[key] !== before[key]).map((key) => [key, now[key]]));
+    return Object.fromEntries(["steps", POLLS, "nice", "epp"].filter((key) => JSON.stringify(now[key]) !== JSON.stringify(before[key])).map((key) => [key, now[key]]));
   }
 
   /**
@@ -209,14 +293,18 @@ const MachinePanel = (() => {
    * @param {Object} change changes() of a save.
    * @param {boolean} looser whether the new limits loosen those in force (Limits.loosened()).
    * @returns {Object[]} the items the hub signs for it, in its order: the limits item for a looser band, then one queue
-   * `config set` item per config key.
+   * `config set` item of every THERMAL value together, which the queue checks as one change, then one per other key.
    */
   function signed(change, looser) {
+    const entries = Object.entries(change.config);
+    const thermal = entries.filter(([key]) => key.startsWith(`${THERMAL.key}.`)).flat();
     return [...(change.limits && looser ? [{kind: "limits", limits: change.limits}] : []),
-      ...Object.entries(change.config).map(([key, value]) => ({kind: "queue", argv: ["config", "set", key, value]}))];
+      ...(thermal.length ? [{kind: "queue", argv: ["config", "set", ...thermal]}] : []),
+      ...entries.filter(([key]) => !key.startsWith(`${THERMAL.key}.`)).map(([key, value]) => ({kind: "queue", argv: ["config", "set", key, value]}))];
   }
 
-  return {PERCENT, GAUGES, CAP_MARK, BANDS, EDGES, CAP, NICE, EPP, full, reading, lines, initial, top, bounds, moved, keyed, pointed, nearest, changes, unbanded, rebuild, signed};
+  return {PERCENT, GAUGES, CAP_MARK, BANDS, EDGES, THERMAL, STEPS, SIDES, METRICS, FALLBACK, POLLS, NICE, EPP, full, holdMark, reading, cores, lines, initial, bound, thermalSet,
+    thermalConfig, top, bounds, moved, keyed, pointed, nearest, changes, unbanded, rebuild, signed};
 })();
 if (typeof module === "object" && module.exports) {
   module.exports = MachinePanel;

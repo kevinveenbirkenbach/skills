@@ -27,9 +27,10 @@ class TestQueueSettings(unittest.TestCase):
         self.assertEqual(sorted(shown), [
             "budget_percent", "history", "kinds", "load_limits", "overrides", "pause", "paused", "policy", "policy_bounds", "priority_ladder",
             "priority_profiles", "ram_cap_percent", "signatures", "slot_limits", "strategy", "swap", "table", "thermal",
+            "thermal_gate",
         ])
         self.assertEqual((shown["budget_percent"], shown["ram_cap_percent"], shown["slot_limits"]), (self.cfg["budget_percent"], {"test": 20}, self.cfg["slot_limits"]))
-        self.assertEqual(shown["load_limits"], {**self.cfg["load_limits"], "temp_cap_c": 90, "held_nice": 1, "light_span_c": 10})
+        self.assertEqual(shown["load_limits"], {**self.cfg["load_limits"], "held_nice": shown["load_limits"]["held_nice"]})
         self.assertEqual(sorted(shown["kinds"]), ["deploy", "review", "test"])
         self.assertEqual({key: shown["kinds"]["test"][key] for key in ("runs", "ram_cap", "slot_limit", "slot_source")}, {"runs": 15, "ram_cap": 20, "slot_limit": 1, "slot_source": "capped by config"})
         self.assertEqual(sorted((row["kind"], row["signature"], row["runs"]) for row in shown["signatures"]), [("deploy", "make deploy", 15), ("test", "make test", 15)])

@@ -380,6 +380,7 @@ def cli() -> argparse.ArgumentParser:
     setter = sub.add_parser("config").add_subparsers(dest="action", required=True).add_parser("set")
     setter.add_argument("key")
     setter.add_argument("value")
+    setter.add_argument("more", nargs="*")
     sub.add_parser("block")
     sub.add_parser("gate")
     return parser

@@ -10,10 +10,12 @@ from hub_case import HubCase
 from kvb_orchestrator import machine
 from test_hub_machine_controls import (
     BALANCED,
-    CAP,
     CHANGE,
     CHOICES,
     EPP,
+    HELD,
+    MACHINE,
+    PATH,
     PROFILES,
     page,
 )
@@ -25,7 +27,8 @@ class TestLeavesReachTheHub(HubCase):
     def setUp(self):
         super().setUp()
         script = queue_fake.install(self, time.time())
-        (script.parent / "learned.json").write_text(json.dumps({**LEARNED, "load_limits": {**LEARNED["load_limits"], "temp_cap_c": 85, "held_nice": 1}}), encoding="utf-8")
+        gate = {**MACHINE["thermal"], "reading": {"package": 72.0, "min": 50.0, "median": 55.0, "max": 80.0}}
+        (script.parent / "learned.json").write_text(json.dumps({**LEARNED, "load_limits": {**LEARNED["load_limits"], "held_nice": 1}, "thermal_gate": gate}), encoding="utf-8")
         self.httpd.hub.queue_order.stale()
         self.write_council({"limits.json": BALANCED})
         folder = self.kept / "resources"
@@ -74,7 +77,7 @@ class TestLeavesReachTheHub(HubCase):
         status, body = self.send(sent["path"], {**sent["body"], "proof": signer.proof(json.loads(body)["payload"], self.origin)})
         self.assertEqual(status, 200, body)
         self.assertEqual(self.stored(), CHANGE["limits"])
-        self.assertEqual([job["argv"] for job in queue_fake.queue_jobs(self)], [["config", "set", "load_limits.temp_cap_c", str(CAP)]])
+        self.assertEqual([job["argv"] for job in queue_fake.queue_jobs(self)], [["config", "set", f"load_limits.thermal.{PATH}", str(HELD)]])
         self.assertEqual(self.epp_rows(), [["add", "machine-epp", "--script", "set_epp", "--param", f"epp={EPP}", "--reason", machine.EPP_REASON, "--session", "Machine panel"]])
 
     def test_a_band_save_signed_before_a_profile_save_is_refused_and_the_profile_stays_in_force(self):

@@ -19,6 +19,7 @@ from kvbq_common import (
     OVERRIDE,
     OVERRIDE_FIELDS,
     OVERRIDES,
+    READINGS,
     SAMPLE,
     SHARE_FIELDS,
     STALL,
@@ -40,7 +41,7 @@ from kvbq_common import (
     watch,
 )
 from kvbq_decision import Poll, decide, labelled, stored_target
-from kvbq_heat import package_heat
+from kvbq_heat import gate_heat, heat_line, shipped
 from kvbq_learning import durations_of, learned, limits, run_spread, timing_of
 from kvbq_load import need_of
 from kvbq_order import ladder_steps_of, mode_of
@@ -86,7 +87,7 @@ def cmd_list(args: argparse.Namespace) -> int:
     if (swapping := swapgate.headline(swapgate.read(watch.ROOT, cfg, now))) is not None:
         print(swapping)
     shown = "-" if outside is None else f"{outside} %"
-    print_rows(rows, f"{targets(cfg, aim)}; strategy {strategies.label(cfg)}; outside {shown}", now,
+    print_rows(rows, f"{targets(cfg, aim)}; strategy {strategies.label(cfg, shipped())}{found['heat']}; outside {shown}", now,
                failsafe.banner(found["failed"], found["arrival"]))
     return 0
 
@@ -101,13 +102,14 @@ def ranked(cfg: dict, free: float, now: float, steps: dict[str, list[str]], aim:
 
     Returns:
         {entries, verdicts (labelled()), signatures, kinds, register, ladder
-        (ladder_steps_of()), failed, arrival, halt, sample} of one pass under
-        the store lock over the pruned entries, the quarantine sounded; a
-        pass that raises falls back to arrival order (failsafe.unranked()),
-        failed naming its error.
+        (ladder_steps_of()), failed, arrival, halt, sample, heat (heat_line()
+        of the values the next poll decides on)} of one pass under the store
+        lock over the pruned entries, the quarantine sounded; a pass that
+        raises falls back to arrival order (failsafe.unranked()), failed
+        naming its error.
     """
     rasci = sibling("rasci")
-    found = {"failed": None, "arrival": False}
+    found = {"failed": None, "arrival": False, "heat": ""}
     with store() as data:
         sibling("quarantine").sound(data, now, ALIASES)
         entries = list(data["entries"])
@@ -116,9 +118,10 @@ def ranked(cfg: dict, free: float, now: float, steps: dict[str, list[str]], aim:
             data["entries"] = entries = prune(entries)
             signatures, kinds = learned(cfg, now)
             kinds = steered(kinds, kept_overrides(data, now), cfg["load_limits"])
+            hot, _ = gate_heat(cfg, data.get(READINGS, []), SYS, now)
+            found["heat"] = heat_line(hot, data.get(THERMAL))
             poll = Poll(free_gb=free, now=now, signatures=signatures, kinds=kinds, loaded={}, load=None, drain=data.get(DRAIN),
-                        target=aim, memory=None, granted=data.get(GRANTED), hot=package_heat(cfg, SYS), pause=found["halt"],
-                        step=data.get(THERMAL))
+                        target=aim, memory=None, granted=data.get(GRANTED), hot=hot, pause=found["halt"], step=data.get(THERMAL))
             verdicts, _, polled = decide(cfg, entries, poll, trace=steps)
             found.update(ladder=ladder_steps_of(cfg, polled), register=rasci.merged(False))
         except (Exception, SystemExit) as error:  # noqa: BLE001 # nocheck: clean.tool-pragma -- ruff's default set holds BLE001; a failed ranking falls back to arrival order

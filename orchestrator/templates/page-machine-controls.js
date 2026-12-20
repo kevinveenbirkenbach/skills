@@ -1,4 +1,4 @@
-  const MACHINE_SCOPES = {queue: {parts: ["bands", "cap", "nice"], title: "Machine band", tip: "the band, the temperature cap and Jobs nachrangig"},
+  const MACHINE_SCOPES = {queue: {parts: ["bands", "thermal", "nice"], title: "Machine band", tip: "the band, the thermal steps and Jobs nachrangig"},
     energy: {parts: ["epp"], title: "Energy", tip: "the energy preference"}};
 
   /**
@@ -94,21 +94,49 @@
       h("span", {class: "mach-name"}, icon(band.icon), h("span", {class: "mach-label"}, band.name)), text, track)};
   }
 
-  function machineCap() {
-    const cap = MachinePanel.CAP;
-    const text = h("span", {class: "mach-value"});
-    const input = h("input", {type: "range", class: "mach-range", min: String(cap.min), max: String(cap.max), step: String(cap.step), ...named(cap.name, cap.tip), "data-tip": cap.tip,
-      on: {input: (event) => {
-        machineView.now.cap = Number(event.target.value);
-        text.textContent = `${machineView.now.cap} °C`;
+  /**
+   * @returns {Object} {root, set}: the thermal steps of 410 decision 7, one whole-°C input per step, side and metric
+   * under a head row of the metrics and one for polls, each named by its aria-label; an input MachinePanel.thermalSet()
+   * refuses stays unstaged and is marked aria-invalid. set(data, now) shows now in place, each input bounded by the
+   * thermal.json bounds data carries and empty for a metric its map lacks; without steps in data every input is
+   * disabled.
+   */
+  function machineThermal() {
+    const spec = MachinePanel.THERMAL;
+    const fields = [];
+    const field = (path, label) => {
+      const words = `${label}: ${spec.tip}`;
+      const input = h("input", {type: "number", class: "mach-num", step: "1", "data-path": path.join("."), ...named(label, words), "data-tip": words, on: {input: (event) => {
+        const next = MachinePanel.thermalSet(machineView.now, machineView.data, path, event.target.value);
+        input.setAttribute("aria-invalid", String(next === null));
+        if (next !== null) {
+          machineView.now = next;
+        }
         machineStaged();
       }}});
-    const set = (value) => {
-      input.value = String(value);
-      text.textContent = `${value} °C`;
+      fields.push({path, input});
+      return input;
     };
-    return {set, root: h("div", {class: "mach-control", "data-control": "cap", ...named(cap.name, cap.tip), "data-tip": cap.tip},
-      h("span", {class: "mach-name"}, icon(cap.icon), h("span", {class: "mach-label"}, cap.name)), text, input)};
+    const cell = (words) => h("span", {class: "mach-cell"}, words);
+    const rows = MachinePanel.STEPS.flatMap((step) => MachinePanel.SIDES.flatMap((side) => [cell(`${step} ${side}`),
+      ...MachinePanel.METRICS.map((metric) => field([step, side, metric], `${step} ${side} ${metric}`))]));
+    const grid = h("div", {class: "mach-grid"}, cell("°C"), ...MachinePanel.METRICS.map(cell), ...rows, cell(MachinePanel.POLLS), field([MachinePanel.POLLS], MachinePanel.POLLS));
+    const set = (data, now) => {
+      for (const {path, input} of fields) {
+        const polls = path[0] === MachinePanel.POLLS;
+        const range = MachinePanel.bound(data, polls ? MachinePanel.POLLS : "temp_c");
+        const value = !now.steps ? null : polls ? now.polls : now.steps[path[0]][path[1]][path[2]];
+        input.value = typeof value === "number" ? String(value) : "";
+        input.disabled = !now.steps;
+        input.setAttribute("aria-invalid", "false");
+        if (range) {
+          input.setAttribute("min", String(range[0]));
+          input.setAttribute("max", String(range[1]));
+        }
+      }
+    };
+    return {set, root: h("div", {class: "mach-control mach-thermal", "data-control": "thermal", ...named(spec.name, spec.tip), "data-tip": spec.tip},
+      h("span", {class: "mach-name"}, icon(spec.icon), h("span", {class: "mach-label"}, spec.name)), grid)};
   }
 
   function machineNice() {
@@ -158,7 +186,7 @@
 
   /**
    * @param {string} scope a MACHINE_SCOPES key.
-   * @returns {Object} the controls of that scope: {bands?, cap?, nice?, epp?}, each built once.
+   * @returns {Object} the controls of that scope: {bands?, thermal?, nice?, epp?}, each built once.
    */
   function machineParts(scope) {
     const wanted = MACHINE_SCOPES[scope].parts;
@@ -166,15 +194,16 @@
       machineView.now[band.metric] = next;
       machineStaged();
     }));
-    const makers = {bands, cap: machineCap, nice: machineNice, epp: machineEpp};
+    const makers = {bands, thermal: machineThermal, nice: machineNice, epp: machineEpp};
     return Object.fromEntries(wanted.map((part) => [part, makers[part]()]));
   }
 
   /**
    * @param {Object} data the /api/machine answer.
-   * Shows data in the machine controls in view, Tasks › Queue › Controls (band, cap, Jobs nachrangig; 334 decision 3)
-   * or Controls › Machine (energy preference), while MachinePanel.rebuild() allows it: built on the first draw, set in
-   * place on every later one, so a poll neither moves a staged value nor takes the focus or a held thumb.
+   * Shows data in the machine controls in view, Tasks › Queue › Controls (band, thermal steps, Jobs nachrangig; 334
+   * decision 3, 410 decision 7) or Controls › Machine (energy preference), while MachinePanel.rebuild() allows it:
+   * built on the first draw, set in place on every later one, so a poll neither moves a staged value nor takes the
+   * focus or a held thumb.
    */
   function drawMachineControls(data) {
     const dom = machineView.steer;
@@ -186,12 +215,12 @@
     machineView.kept = {};
     if (!dom.parts) {
       dom.parts = machineParts(dom.scope);
-      dom.controls.replaceChildren(...[...(dom.parts.bands || []), dom.parts.cap, dom.parts.nice, dom.parts.epp].filter(Boolean).map((part) => part.root));
+      dom.controls.replaceChildren(...[...(dom.parts.bands || []), dom.parts.thermal, dom.parts.nice, dom.parts.epp].filter(Boolean).map((part) => part.root));
     }
     const now = machineView.now;
     const parts = dom.parts;
     (parts.bands || []).forEach((part, index) => part.set(now[MachinePanel.BANDS[index].metric], MachinePanel.top(data, MachinePanel.BANDS[index].metric)));
-    [["cap", () => parts.cap.set(now.cap)], ["nice", () => parts.nice.set(now.nice)], ["epp", () => parts.epp.set(data, now.epp)]].forEach(([part, set]) => parts[part] && set());
+    [["thermal", () => parts.thermal.set(data, now)], ["nice", () => parts.nice.set(now.nice)], ["epp", () => parts.epp.set(data, now.epp)]].forEach(([part, set]) => parts[part] && set());
     machineStaged();
   }
 
@@ -199,7 +228,7 @@
    * @param {Object} data a fresh /api/machine answer.
    * @returns {Object} the data the panel keeps: data, unless the controls stage a change against the data they were
    * built from, which then stays and takes only data's gauge readings; after machineStale() data itself, the bands
-   * re-based on it and the staged cap, toggle and preference carried over (MachinePanel.unbanded()).
+   * re-based on it and the staged steps, polls, toggle and preference carried over (MachinePanel.unbanded()).
    */
   function machineAdopted(data) {
     const view = machineView;
@@ -218,7 +247,7 @@
   /**
    * @param {Object} result a refused /api/machine/sign or /api/machine answer.
    * @returns {boolean} whether it was the 409 of bands built on limits another save has replaced: the toast names it
-   * and the next fetch re-bases the bands on the limits in force, keeping the staged cap, toggle and preference.
+   * and the next fetch re-bases the bands on the limits in force, keeping the staged steps, polls, toggle and preference.
    */
   function machineStale(result) {
     return limitsReplaced(result, "Machine", () => {
@@ -260,8 +289,8 @@
 
   /**
    * @param {string} [scope] a MACHINE_SCOPES key: "energy" for the Controls › Machine leaf (313, the energy preference
-   * alone since 334 decision 3), "queue" for Tasks › Queue › Controls (one dual-thumb slider per band, the temperature
-   * cap and "Jobs nachrangig").
+   * alone since 334 decision 3), "queue" for Tasks › Queue › Controls (one dual-thumb slider per band, the thermal
+   * steps and polls of 410 decision 7 and "Jobs nachrangig").
    * @returns {Element} the panel with its controls and one Save, hidden until a value changed; the queue panel is kept
    * while it stays the one in view, so a queue redraw keeps its staged values.
    */

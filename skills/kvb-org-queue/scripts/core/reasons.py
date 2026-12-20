@@ -17,7 +17,7 @@ from kvbq_common import (
     history,
     hubrows,
 )
-from kvbq_heat import thermal_reason
+from kvbq_heat import Heat, thermal_reason
 from kvbq_signatures import claims
 
 
@@ -66,11 +66,11 @@ class Pass:
         under them (requirement 285), None for none.
       order: order_rule() of the config, how equal priority lines up
         (ordered()).
-      hot: package_heat() of the pass (requirement 308), None for no
+      hot: pass_heat() of the pass (requirements 308, 410), None for no
         thermal gate; step: heat_step() of it (requirement 337). An entry
         without a Start now (OVERRIDE) waits with thermal_reason() while the
-        step is NONE (the package at the cap, until it is down the
-        hysteresis) and, unless its kind is light, while it is SMALL; a
+        step is NONE (a value at its hold upper, until every value is at or
+        under its lower) and, unless its kind is light, while it is SMALL; a
         job alone waits too, an override still starts.
       relayed: the relay that reserves in place of a resting drain, picked after a first decision without one.
       profiles: {profile name: knobs} (profile_knobs()), the presets when
@@ -115,7 +115,7 @@ class Pass:
     settle: tuple[float, float | None] | None = None
     rules: list[dict] | None = None
     order: str = FIFO
-    hot: tuple[float, int, int] | None = None
+    hot: Heat | tuple[float, int, int] | None = None
     relayed: str | None = None
     profiles: dict[str, dict] | None = None
     ladder: list[dict] | None = None

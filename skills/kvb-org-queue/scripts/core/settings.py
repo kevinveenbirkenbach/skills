@@ -30,7 +30,25 @@ from kvbq_common import (
     strategies,
     watch,
 )
-from kvbq_heat import heat_problem
+from kvbq_heat import (
+    BOUNDS,
+    KEY,
+    LEGACY_KEYS,
+    MAPS,
+    METRICS,
+    PACKAGE,
+    POLLS,
+    SIDED,
+    SIDES,
+    STEPS,
+    TEMP,
+    gate_of,
+    heat,
+    kept_steps,
+    limits_of,
+    shipped,
+    within,
+)
 
 
 def config() -> dict:
@@ -228,3 +246,148 @@ def fresh(cfg: dict) -> dict:
 
 def caps(cfg: dict) -> dict[str, int]:
     return cfg.get(SLOT_LIMITS, {})
+
+
+def heat_problem(cfg: dict) -> str | None:
+    """Returns:
+        Why load_limits.temp_cap_c, held_nice or light_span_c is no whole
+        number inside its bound of thermal.json, or thermal_problem() of
+        load_limits.thermal; None when all fit or are unset.
+    """
+    ship, found = shipped(), heat(cfg)
+    bounds = ship[BOUNDS]
+    if not within(found["temp_cap_c"], bounds["temp_cap_c"]):
+        return f"load_limits.temp_cap_c is a whole °C from {bounds['temp_cap_c'][0]} to {bounds['temp_cap_c'][1]}"
+    if not within(found["held_nice"], bounds["held_nice"]):
+        return "load_limits.held_nice is 1 (held jobs yield) or 0 (they do not)"
+    if not within(found["light_span_c"], bounds["light_span_c"]):
+        return f"load_limits.light_span_c is a whole °C from {bounds['light_span_c'][0]} to {bounds['light_span_c'][1]} under the cap"
+    return thermal_problem(limits_of(cfg).get(KEY), ship)
+
+
+def thermal_problem(given: object, ship: dict) -> str | None:
+    """Args:
+        given: load_limits.thermal of the config, None while unset.
+        ship: shipped().
+
+    Returns:
+        Why given is no map of polls and the hold and light steps, names a
+        bound or an unknown setting (key_problem()), holds a value outside
+        its bound (value_problem()), or, laid over thermal.json's steps,
+        holds steps that cannot work (steps_problem()); None when it fits
+        or is unset.
+    """
+    if given is None:
+        return None
+    if not isinstance(given, dict):
+        return f"load_limits.{KEY} is no {{{POLLS}, hold, light}} map"
+    bounds = {**ship[BOUNDS], PACKAGE: package_bound(ship)}
+    problems = (part_problem([name], value, bounds) for name, value in given.items())
+    return next((problem for problem in problems if problem is not None), None) or steps_problem(kept_steps(strategies.laid(ship[KEY], given)))
+
+
+def package_bound(ship: dict) -> list[int]:
+    """Returns:
+        The bound of a package value: temp_c, its low end widened to the
+        lowest light lower the legacy keys allow (lowest cap, widest span,
+        hysteresis), so every legacy gate stays settable once migrated().
+    """
+    bounds = ship[BOUNDS]
+    floor = bounds["temp_cap_c"][0] - bounds["light_span_c"][1] - ship["legacy"]["hysteresis_c"]
+    return [min(bounds[TEMP][0], floor), bounds[TEMP][1]]
+
+
+def setting(path: list[str]) -> str:
+    return ".".join(["load_limits", KEY, *path])
+
+
+def key_problem(path: list[str]) -> str | None:
+    """Args:
+        path: the names under load_limits.thermal.
+
+    Returns:
+        Why path names no setting: a bound, which only thermal.json holds,
+        an unknown metric, or no step, side or polls; None for polls, a
+        step, a side of one or a metric of a side.
+    """
+    if path[0] == BOUNDS:
+        return f"{setting(path)} is a bound: the bounds stand in thermal.json and no config sets one"
+    if path == [POLLS] or path in MAPS:
+        return None
+    if len(path) != len(SIDED[0]) + 1 or path[:-1] not in SIDED:
+        shapes = ["|".join(STEPS), "|".join(SIDES), "|".join(METRICS)]
+        return f"{setting(path)} is no thermal setting; one of {setting([POLLS])} and {setting([f'<{shape}>' for shape in shapes])}"
+    return None if path[-1] in METRICS else f"{setting(path)}: {path[-1]} is no metric; one of {', '.join(METRICS)}"
+
+
+def value_problem(path: list[str], value: object, bounds: dict) -> str | None:
+    """Returns:
+        Why value does not fit path: polls a whole number inside the polls
+        bound, a step or side a map, a metric a whole °C inside the temp_c
+        bound (the package one inside package_bound()) or None, which
+        switches it off (migrated()); None when it fits.
+    """
+    if path == [POLLS]:
+        return None if within(value, bounds[POLLS]) else f"{setting(path)} is a whole number of polls from {bounds[POLLS][0]} to {bounds[POLLS][1]}"
+    if path in MAPS:
+        return None if isinstance(value, dict) else f"{setting(path)} is no map"
+    bound = bounds[PACKAGE if path[-1] == PACKAGE else TEMP]
+    return None if value is None or within(value, bound) else f"{setting(path)} is a whole °C from {bound[0]} to {bound[1]}"
+
+
+def part_problem(path: list[str], value: object, bounds: dict) -> str | None:
+    problem = key_problem(path) or value_problem(path, value, bounds)
+    if problem is not None or not isinstance(value, dict):
+        return problem
+    problems = (part_problem([*path, name], inner, bounds) for name, inner in value.items())
+    return next((found for found in problems if found is not None), None)
+
+
+def steps_problem(steps: dict) -> str | None:
+    """Returns:
+        Why a step has no metric left, which would leave it no way to
+        start, else the first pair_problem() of steps over every step and
+        metric; None while every one fits.
+    """
+    empty = [step for step in STEPS if not steps[step][SIDES[0]] and not steps[step][SIDES[1]]]
+    if empty:
+        return f"{setting([empty[0]])} has no metric left: keep at least one upper and lower in it"
+    problems = (pair_problem(steps, step, metric) for step in STEPS for metric in METRICS)
+    return next((problem for problem in problems if problem is not None), None)
+
+
+def pair_problem(steps: dict, step: str, metric: str) -> str | None:
+    """Returns:
+        Why metric cannot work in step: an upper without a lower or the
+        other way round, which flips the step on every poll; a lower at or
+        over its upper (decision 3); a light upper over the hold upper,
+        which leaves the light step no room; None when it fits.
+    """
+    upper, lower, hold = steps[step]["upper"], steps[step]["lower"], steps[STEPS[0]]["upper"]
+    if (metric in upper) != (metric in lower):
+        given, missing = SIDES if metric in upper else SIDES[::-1]
+        both = " ".join(f"{setting([step, side, metric])} <°C>" for side in SIDES)
+        return f"{setting([step, given, metric])} has no {missing}, so the step would flip on every poll: set both in one `config set {both}`"
+    if metric in upper and lower[metric] >= upper[metric]:
+        return f"{setting([step, 'lower', metric])} {lower[metric]} °C lies not below its upper {upper[metric]} °C"
+    if step == STEPS[1] and metric in upper and metric in hold and upper[metric] > hold[metric]:
+        return f"{setting([step, 'upper', metric])} {upper[metric]} °C lies over the hold upper {hold[metric]} °C"
+    return None
+
+
+def migrated(cfg: dict) -> dict:
+    """Returns:
+        cfg while it sets load_limits.thermal or neither old key; else cfg
+        with load_limits.temp_cap_c and light_span_c replaced by the
+        load_limits.thermal of the same gate: their package steps with
+        polls 1 and every core metric switched off (None), so the first
+        change of a thermal value changes nothing else (requirement 410
+        decision 6).
+    """
+    gate = gate_of(cfg)
+    if not gate.legacy:
+        return cfg
+    off = dict.fromkeys(METRICS[1:])
+    thermal = {POLLS: 1, **{step: {side: {**off, **gate.steps[step][side]} for side in SIDES} for step in STEPS}}
+    kept = {key: value for key, value in limits_of(cfg).items() if key not in LEGACY_KEYS}
+    return {**cfg, "load_limits": {**kept, KEY: thermal}}

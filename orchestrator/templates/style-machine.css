@@ -24,4 +24,10 @@
 .mach-thumb:focus-visible { box-shadow: 0 0 0 3px var(--accent-soft); }
 .mach-band[aria-disabled="true"] .mach-thumb { cursor: default; }
 .mach-toggle { justify-self: end; }
+.mach-cores { grid-column: 1 / -1; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mach-thermal { grid-column: 1 / -1; }
+.mach-grid { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr) repeat(4, minmax(0, 4.5em)); align-items: center; gap: 4px 6px; min-width: 0; }
+.mach-cell { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.mach-num { width: 100%; min-width: 0; box-sizing: border-box; font-variant-numeric: tabular-nums; }
+.mach-num[aria-invalid="true"] { border-color: var(--bad); }
 @media (prefers-reduced-motion: reduce) { .mach-fill { transition: none; } }

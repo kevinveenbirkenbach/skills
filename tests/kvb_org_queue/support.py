@@ -14,6 +14,8 @@ from collections.abc import Callable
 from pathlib import Path
 from unittest import mock
 
+from stubs import cool_sys
+
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MULTILINE_COMMANDS = json.loads((REPO_ROOT / "tests" / "fixtures" / "queue" / "multiline-commands.json").read_text(encoding="utf-8"))
 QUEUE = REPO_ROOT / "skills" / "kvb-org-queue" / "scripts" / "queue.py"
@@ -176,10 +178,7 @@ class Commands:
             "work/done": {"roles": {}, "status": "done"},
             "hotfix/fix-1": {"roles": {}, "status": "running", "stage": "pr"},
         }), encoding="utf-8")
-        sensor = self.base / "cool-sys" / "class" / "hwmon" / "hwmon0"
-        sensor.mkdir(parents=True)
-        (sensor / "name").write_text("coretemp\n", encoding="utf-8")
-        (sensor / "temp1_input").write_text("40000\n", encoding="utf-8")
+        cool_sys(self.base)
         self.env = {"PATH": os.environ["PATH"], "HOME": str(home), "GIT_CEILING_DIRECTORIES": str(self.base.parent), "AGENTS_COUNCIL_ROOT": str(self.root),
                     "AGENTS_COUNCIL_CONFIG": str(self.config), "CLAUDE_PROJECT_DIR": str(self.base / "project"), "KVB_QUEUE_SYS": str(self.base / "cool-sys"), **quiet}
 
