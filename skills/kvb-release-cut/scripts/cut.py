@@ -7,7 +7,7 @@ Args:
         first-parent line of HEAD (or of --range's start, whose end must be
         HEAD; or, with --first and no such tag, the empty tree) to HEAD,
         profile, budget and the upstream commit of pin.json; a range that
-        changes no file is refused.
+        changes no file or a root no pkgmgr repository holds is refused.
     pinned --quality DIR:
         checks the installed kvb-quality-audit and kvb-quality-security in
         the skills directory DIR, the quality package, the interpreter and
@@ -44,6 +44,7 @@ Exit codes:
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -85,7 +86,6 @@ REASON_CHARS = 200
 PKGMGR_SECONDS = 60
 SHARED_WRITE = 0o022
 PRIVATE = 0o700
-VERSION = re.compile(r"^(?:Installed \((?:Python env|Nix profile)\):\s+)?(\d+)\.(\d+)\.(\d+)\b", re.MULTILINE)
 SLUG = re.compile(r"[^a-z0-9._-]+")
 TREE = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
 ANSI_C = str.maketrans({"\\": "\\\\", "'": "\\x27", "!": "\\x21", "\n": "\\n", "\t": "\\t"})
@@ -613,23 +613,21 @@ def absolute_program(name: str) -> Path:
     return Path(found).resolve()
 
 
-def pkgmgr_version(program: Path) -> tuple[int, ...] | None:
-    """
-    Returns:
-        The lowest version `pkgmgr version` reports outside a repository,
-        None when it reports none: the runner may start either install.
-    """
-    try:
-        result = subprocess.run([str(program), "version"], cwd="/", capture_output=True, text=True, check=False, timeout=PKGMGR_SECONDS)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    found = [tuple(int(part) for part in match) for match in VERSION.findall(result.stdout)]
-    return min(found) if found else None
+def probe():
+    spec = importlib.util.spec_from_file_location("kvb_release_cut_probe", SCRIPT.with_name("probe.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def configured(root: str, pkgmgr: Path) -> None:
+    if reason := probe().unconfigured(Path(root), pkgmgr, PKGMGR_SECONDS):
+        raise Refused(reason)
 
 
 def guarded(program: Path, pin: dict) -> None:
     needed = tuple(int(part) for part in pin["pkgmgr"]["minimum"].split("."))
-    found = pkgmgr_version(program)
+    found = probe().version(program, PKGMGR_SECONDS)
     if found is None or found < needed:
         shown = "no version" if found is None else ".".join(str(part) for part in found)
         raise Refused(f"{program} reports {shown}; the release needs {pin['pkgmgr']['minimum']} or later, with {pin['pkgmgr']['fix']}")
@@ -717,6 +715,7 @@ def message_of(path: str) -> str:
 def run(args: argparse.Namespace, pin: dict) -> dict:
     request = requested(args, pin)
     if args.command == "request":
+        configured(request["root"], absolute_program("pkgmgr"))
         return {"state": GREEN, "reason": "request derived", "request": request}
     command = "attest" if args.command == "attest" else "prepare"
     result = {**judged(audited(Path(args.quality), pin, audit_argv(command, args, request)), request), "request": request}
@@ -725,6 +724,7 @@ def run(args: argparse.Namespace, pin: dict) -> dict:
     message = message_of(args.message)
     pkgmgr = absolute_program(args.pkgmgr)
     guarded(pkgmgr, pin)
+    configured(request["root"], pkgmgr)
     return {**result, "row": release_row(request, result, args.bump, message, pkgmgr)}
 
 
