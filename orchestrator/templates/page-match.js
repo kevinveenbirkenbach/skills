@@ -897,7 +897,7 @@
       const folded = matchFold(card, file).reason;
       const digest = cardFolds(card, file).digest;
       const reason = foldMark(folded, hunkVerdicts(card, file), digest, file.path);
-      return h("summary", {class: "diff-head"}, openedMark(card, file), h("span", {class: "letter", "data-tone": tone}, file.status), pathCode(card.worktree || card.directory, file.path, revealed(file.path)),
+      return h("summary", {class: "diff-head"}, openedMark(card, file), h("span", {class: "letter", "data-tone": tone}, file.status), pathCode(card.worktree || card.directory, file.path, revealed(file.from ? `${file.from} → ${file.path}` : file.path)),
         file.mode && file.mode !== "100644" ? h("code", {class: "mode", title: `mode: ${file.mode}`}, file.mode) : null, h("span", {class: "spacer"}),
         file.note ? h("span", {class: "note", title: file.note}, icon(file.status === "B" ? "bi-file-earmark-binary" : "bi-eye-slash"), file.note) : null, riskMark(file), reason, digest && !reason ? fileAuditLink(file.path, digest) : null, marks, stat);
     }

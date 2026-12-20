@@ -17,6 +17,8 @@ FILE_CAP = limits.FILE_CAP
 PATH_LIMIT = limits.PATH_LIMIT
 STATUSES = ("A", "M", "D", "R", "B")
 DIFF_KEYS = ("path", "status", "mode", "additions", "deletions", "patch", "note")
+MOVED = "from"
+MOVED_STATUSES = ("R", "B")
 HIDDEN = (limits.WITHHELD, limits.MASKED)
 NOTES = ("", *HIDDEN, *limits.UNSHOWN, limits.GITLINK_NOTE)
 MODE = re.compile(r"[0-7]{6}(?: => [0-7]{6})?")
@@ -42,8 +44,8 @@ def diff_entry(entry: object, never: list[str]) -> dict:
         never: the never-diff list in force (settings diffs.never); only a
             path it lists may ship as binary.
     """
-    if not isinstance(entry, dict) or set(entry) != set(DIFF_KEYS):
-        raise ToolError(f"every diff entry must be an object with exactly {', '.join(DIFF_KEYS)}")
+    if not isinstance(entry, dict) or set(entry) - {MOVED} != set(DIFF_KEYS):
+        raise ToolError(f"every diff entry must be an object with exactly {', '.join(DIFF_KEYS)}, a moved one with {MOVED} too")
     path, patch, mode = entry["path"], entry["patch"], entry["mode"]
     if not isinstance(path, str) or not 0 < len(path) <= PATH_LIMIT or entry["status"] not in STATUSES:
         raise ToolError(f"a diff path must be 1 to {PATH_LIMIT} characters and its status one of {', '.join(STATUSES)}")
@@ -57,7 +59,24 @@ def diff_entry(entry: object, never: list[str]) -> dict:
     binary = entry["status"] == "B" and isinstance(note, str) and limits.BINARY.fullmatch(note)
     if not (binary or note in NOTES) or (note in (limits.WITHHELD, *limits.UNSHOWN) and patch):
         raise ToolError(f"note must be empty, {limits.MASKED!r}, {limits.WITHHELD!r}, {limits.GITLINK_NOTE!r}, one of {limits.UNSHOWN!r}, all but the masked and the gitlink with an empty patch, or a binary file's size and sha256")
-    return {key: entry[key] for key in DIFF_KEYS}
+    return {**{key: entry[key] for key in DIFF_KEYS}, **moved_from(entry)}
+
+
+def moved_from(entry: dict) -> dict:
+    """Returns:
+        {MOVED: the path a renamed entry (status R) or a moved binary one
+        came from}, {} for an entry without; ToolError for an R entry
+        without it, or one that names its own path or stands beside
+        another status.
+    """
+    if MOVED not in entry:
+        if entry["status"] == "R":
+            raise ToolError(f"a renamed entry names the path it moved {MOVED}")
+        return {}
+    old = entry[MOVED]
+    if entry["status"] not in MOVED_STATUSES or not isinstance(old, str) or not 0 < len(old) <= PATH_LIMIT or old == entry["path"]:
+        raise ToolError(f"{MOVED} must be a path of 1 to {PATH_LIMIT} characters other than the entry's own, beside status {' or '.join(MOVED_STATUSES)}")
+    return {MOVED: old}
 
 
 def valid_diff(value: object, never: list[str]) -> list[dict]:
@@ -73,8 +92,9 @@ def valid_diff(value: object, never: list[str]) -> list[dict]:
     if not isinstance(value, list) or len(value) > FILE_CAP:
         raise ToolError(f"diff must be a list of at most {FILE_CAP} files")
     entries = [diff_entry(entry, never) for entry in value]
-    if len({entry["path"] for entry in entries}) != len(entries):
-        raise ToolError("a diff must list each path once")
+    paths = [entry[key] for entry in entries for key in ("path", MOVED) if key in entry]
+    if len(set(paths)) != len(paths):
+        raise ToolError(f"a diff must list each path once, a moved entry's {MOVED} path too")
     if sum(len(json.dumps(entry["patch"], ensure_ascii=False).encode("utf-8")) for entry in entries) > DIFF_LIMIT:
         raise ToolError(f"the patches of a diff must stay within {DIFF_LIMIT} bytes")
     return entries

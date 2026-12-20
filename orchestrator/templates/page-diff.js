@@ -743,7 +743,7 @@
     const fold = reasonedFold(DiffModes.fold(settings.diffs, DiffModes.kindOf(item), file, whole || Diffs.allSeen(file.patch, signed)), closed.reason, whole);
     const verdicts = clear === undefined ? verdictsOf(key, file.path) : undefined;
     const mode = fold.mode;
-    const head = [h("span", {class: "letter", "data-tone": tone}, file.status), pathCode(item.directory, file.path, revealed(file.path)),
+    const head = [h("span", {class: "letter", "data-tone": tone}, file.status), pathCode(item.directory, file.path, revealed(file.from ? `${file.from} → ${file.path}` : file.path)),
       file.mode && file.mode !== "100644" ? h("code", {class: "mode", title: `mode: ${file.mode}`}, file.mode) : null, h("span", {class: "spacer"}),
       file.note ? h("span", {class: "note", title: file.note}, icon(file.status === "B" ? "bi-file-earmark-binary" : "bi-eye-slash"), file.note) : null,
       hidden ? revealButton(item, [file.path], "Reveal") : null,
