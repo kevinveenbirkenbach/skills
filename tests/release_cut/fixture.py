@@ -49,7 +49,15 @@ print(json.dumps(response["document"]))
 sys.exit(response["exit"])
 """
 FAKE_PKGMGR = """#!{python}
-import json, pathlib, sys
+import json, os, pathlib, sys
+if sys.argv[1:] == ["release", "--list"]:
+    cwd = pathlib.Path(os.getcwd())
+    roots = [pathlib.Path(line) for line in pathlib.Path(__file__).with_name("configured.txt").read_text().splitlines()]
+    if any(cwd == root or root in cwd.parents for root in roots):
+        print("  - repo")
+        sys.exit(0)
+    print("[pkgmgr] release: the current directory " + str(cwd) + " matches no configured repository; nothing was released.", file=sys.stderr)
+    sys.exit(1)
 if sys.argv[1:2] == ["release"]:
     with pathlib.Path(__file__).with_name("releases.jsonl").open("a") as releases:
         releases.write(json.dumps(sys.argv[2:]) + "\\n")
@@ -105,7 +113,7 @@ class Fixture(unittest.TestCase):
 
     def make_repo(self) -> None:
         self.env = {
-            "PATH": os.environ["PATH"],
+            "PATH": f"{self.tmp / 'bin'}{os.pathsep}{os.environ['PATH']}",
             "HOME": str(self.tmp),
             "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_AUTHOR_NAME": "Test",
@@ -135,7 +143,7 @@ class Fixture(unittest.TestCase):
     def install_skill(self) -> None:
         skill = self.tmp / ".agents" / "skills" / "kvb-release-cut"
         (skill / "scripts").mkdir(parents=True)
-        for script in (CUT, *CUT.parent.glob("*.sh")):
+        for script in (*CUT.parent.glob("*.py"), *CUT.parent.glob("*.sh")):
             shutil.copy(script, skill / "scripts" / script.name)
         self.cut = skill / "scripts" / "cut.py"
         self.pin_file = skill / "pin.json"
@@ -162,6 +170,7 @@ class Fixture(unittest.TestCase):
         self.pkgmgr.write_text(FAKE_PKGMGR.format(python=sys.executable), encoding="utf-8")
         self.pkgmgr.chmod(0o755)
         self.pkgmgr_reports(self.minimum)
+        self.pkgmgr_manages(self.repo)
 
     def install(self, root: Path, files: dict) -> None:
         for name, text in files.items():
@@ -189,6 +198,9 @@ class Fixture(unittest.TestCase):
 
     def pkgmgr_reports(self, version: str) -> None:
         self.pkgmgr.with_name("version.txt").write_text(version, encoding="utf-8")
+
+    def pkgmgr_manages(self, *roots: Path) -> None:
+        self.pkgmgr.with_name("configured.txt").write_text("".join(f"{root}\n" for root in roots), encoding="utf-8")
 
     def attestation(self, **changes) -> dict:
         document = {

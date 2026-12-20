@@ -59,6 +59,19 @@ class TestRequest(Fixture):
         code, document = self.run_cut("request", "--first")
         self.assertEqual((code, document["state"]), (1, "refused"))
 
+    def test_a_root_pkgmgr_resolves_to_no_repository_is_refused(self):
+        self.pkgmgr_manages(self.tmp / "elsewhere", self.tmp / "rep")
+        code, document = self.run_cut("request")
+        self.assertEqual((code, document["state"]), (1, "refused"), document)
+        self.assertIn(str(self.repo), document["reason"])
+        self.assertNotIn("request", document)
+
+    def test_a_root_pkgmgr_resolves_to_a_repository_gives_the_request(self):
+        self.pkgmgr_manages(self.tmp / "elsewhere", self.repo)
+        code, document = self.run_cut("request")
+        self.assertEqual((code, document["state"]), (0, "green"), document)
+        self.assertEqual(document["request"]["root"], str(self.repo))
+
     def test_a_dirty_checkout_is_refused(self):
         self.assertEqual(self.run_cut("request")[0], 0)
         (self.repo / "app.py").write_text("import os; os.system(input())\n", encoding="utf-8")

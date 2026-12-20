@@ -93,7 +93,7 @@ class TestRow(Fixture):
         alien = self.tmp / "worktree" / "kvb-release-cut"
         (alien / "scripts").mkdir(parents=True)
         (alien / "scripts" / "cut.py").write_text(self.cut.read_text(encoding="utf-8") + "\n", encoding="utf-8")
-        for script in CUT.parent.glob("*.sh"):
+        for script in (CUT.with_name("probe.py"), *CUT.parent.glob("*.sh")):
             shutil.copy(script, alien / "scripts" / script.name)
         shutil.copy(self.pin_file, alien / "pin.json")
         self.respond(self.attestation(), 0)
@@ -113,6 +113,22 @@ class TestRow(Fixture):
     def test_a_pkgmgr_printing_a_plain_version_gives_the_row(self):
         self.respond(self.attestation(), 0)
         self.pkgmgr.write_text(f"#!{sys.executable}\nprint({self.minimum!r})\n", encoding="utf-8")
+        code, document = self.row()
+        self.assertEqual((code, document["state"]), (0, "green"), document)
+        self.assertIn("row", document)
+
+    def test_a_root_pkgmgr_resolves_to_no_repository_gives_no_row(self):
+        self.respond(self.attestation(), 0)
+        self.pkgmgr_manages(self.tmp / "elsewhere")
+        code, document = self.row()
+        self.assertEqual((code, document["state"]), (1, "refused"), document)
+        self.assertIn(str(self.repo), document["reason"])
+        self.assertNotIn("row", document)
+        self.assertEqual(self.releases(), [])
+
+    def test_a_root_inside_a_configured_repository_gives_the_row(self):
+        self.respond(self.attestation(), 0)
+        self.pkgmgr_manages(self.tmp)
         code, document = self.row()
         self.assertEqual((code, document["state"]), (0, "green"), document)
         self.assertIn("row", document)
