@@ -86,6 +86,20 @@ class TestLightPolls(FeedCase):
         self.assertIn("+new = 3", loaded["files"][0]["patch"])
         self.assertEqual(self.get(f"/api/match/diff?id=review:{UNKNOWN}")[0], 404)
 
+    def test_a_diff_read_reuses_the_deck_of_the_last_list_read_and_builds_anew_once_it_is_old_or_lacks_the_card(self):
+        review = self.staged("one")
+        hub = self.httpd.hub
+        [card] = [card for card in self.listed()[2] if card["id"] == f"review:{review}"]
+        with mock.patch.object(type(hub), "match_cards", autospec=True, side_effect=type(hub).match_cards) as builds:
+            self.assertEqual(hub.match_diff(card["id"])["hash"], card["hash"])
+            reused = builds.call_count
+            later = self.staged("two")
+            hub.match_diff(f"review:{later}")
+            fresh = builds.call_count
+            hub.match_watch.served_at -= matchcards.DECK_REUSE + 1
+            hub.match_diff(f"review:{review}")
+        self.assertEqual((reused, fresh, builds.call_count), (0, 1, 2))
+
 
 class TestSelfCheck(FeedCase):
     def test_match_visible_answers_listed_for_a_pending_card_and_not_for_an_unknown_id(self):
