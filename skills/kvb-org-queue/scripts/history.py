@@ -507,9 +507,10 @@ def own(signatures: dict[tuple[str, str], dict], kind: str, aliases: tuple[str, 
     return stats if stats is not None and stats["runs"] >= MIN_RUNS else None
 
 
-def wider(signatures: dict[tuple[str, str], dict], aliases: tuple[str, ...]) -> list[dict]:
-    found = [signatures.get((ANY_KIND, name)) for name in aliases]
-    return [stats for stats in found if stats is not None and stats["runs"] >= MIN_RUNS]
+def wider(signatures: dict[tuple[str, str], dict], aliases: tuple[str, ...], kind: str) -> list[dict]:
+    found = [(name, signatures.get((ANY_KIND, name))) for name in aliases]
+    return [{**stats, "margin": booked_margin("ram", signatures[(kind, name)]) if (kind, name) in signatures else MARGIN[0]}
+            for name, stats in found if stats is not None and stats["runs"] >= MIN_RUNS]
 
 
 def footprint(kind: str, aliases: tuple[str, ...], signatures: dict[tuple[str, str], dict],
@@ -526,17 +527,15 @@ def footprint(kind: str, aliases: tuple[str, ...], signatures: dict[tuple[str, s
     Returns:
       {ram, cpu}: the signature's share under kind once MIN_RUNS rows exist
       there, each share times its margin (largest()), for a kind not light
-      at least booked_before(); else the
-      largest of the kind's share and each alias's share over every kind,
-      so a shape without runs of its own never books less than its kind or
-      the runs it was learned from; at least MIN_SHARE_PERCENT; RAM at most
-      the kind's ram_cap (capped()). None while the kind is not learned yet.
+      at least booked_before(); else the largest of the kind's share and
+      each alias's over every kind at its kind's margin (wider()); at least
+      MIN_SHARE_PERCENT, RAM at most the kind's ram_cap (capped()); None for a kind not learned yet.
     """
     if kind not in kinds or kinds[kind]["ram_share"] is None:
         return None
     mine = own(signatures, kind, aliases)
     if mine is None:
-        sources = [kinds[kind], *wider(signatures, aliases)]
+        sources = [kinds[kind], *wider(signatures, aliases, kind)]
     else:
         sources = [mine] if kinds[kind]["light"] else [mine, booked_before(kind, aliases, signatures, kinds)]
     return capped(kinds[kind], largest(sources))
@@ -545,10 +544,10 @@ def footprint(kind: str, aliases: tuple[str, ...], signatures: dict[tuple[str, s
 def booked_before(kind: str, aliases: tuple[str, ...], signatures: dict[tuple[str, str], dict],
                   kinds: dict[str, dict]) -> dict:
     """Returns:
-        The stats a queue before the per-kind learning booked the job on:
-        its last alias over every kind once learned, else its kind's.
+        The share a queue before the per-kind learning booked the job on:
+        its last alias over every kind once learned (wider()), else its kind's.
     """
-    pooled = wider(signatures, aliases[-1:])
+    pooled = wider(signatures, aliases[-1:], kind)
     return pooled[0] if pooled else kinds[kind]
 
 
@@ -556,14 +555,15 @@ def ceiling(kind: str, aliases: tuple[str, ...], signatures: dict[tuple[str, str
             kinds: dict[str, dict]) -> dict[str, float] | None:
     """Returns:
         The largest of every share footprint() can pick for the job: its
-        signature under kind once learned, its kind's and each alias's over
-        every kind, which holds booked_before(); RAM at most the kind's
-        ram_cap (capped()); None while the kind is not learned yet.
+        signature under kind once learned, its kind's, each alias's over every
+        kind at its kind's and at its pooled margin (what an older queue
+        booked), holding booked_before(); RAM at most the kind's ram_cap
+        (capped()); None while the kind is not learned yet.
     """
     if kind not in kinds or kinds[kind]["ram_share"] is None:
         return None
-    mine = own(signatures, kind, aliases)
-    return capped(kinds[kind], largest([kinds[kind], *wider(signatures, aliases), *([mine] if mine is not None else [])]))
+    pools = [*wider(signatures, aliases, kind), *wider(signatures, aliases, ANY_KIND), *filter(None, [own(signatures, kind, aliases)])]
+    return capped(kinds[kind], largest([kinds[kind], *pools]))
 
 
 def largest(sources: list[dict]) -> dict[str, float]:
@@ -605,7 +605,7 @@ def learned_value(signatures: dict[tuple[str, str], dict], kind: str, aliases: t
         else the largest field of the aliases over every kind, else None.
     """
     mine = own(signatures, kind, aliases)
-    return mine[field] if mine is not None else max((s[field] for s in wider(signatures, aliases)), default=None)
+    return mine[field] if mine is not None else max((s[field] for s in wider(signatures, aliases, kind)), default=None)
 
 
 def seed_ram(kinds: dict[str, dict]) -> float:
@@ -627,13 +627,13 @@ def need_gb(signatures: dict[tuple[str, str], dict], kinds: dict[str, dict], kin
         None while nothing is learned (slot_need_gb).
     """
     learned = learned_value(signatures, kind, aliases, "need_gb")
-    pooled = [] if kind in kinds and kinds[kind]["light"] else wider(signatures, aliases[-1:])
+    pooled = [] if kind in kinds and kinds[kind]["light"] else wider(signatures, aliases[-1:], kind)
     if pooled:
         return max(learned, pooled[0]["need_gb"]) if learned is not None else pooled[0]["need_gb"]
     if learned is not None:
         return learned
     tool = tool_of(aliases[0]) if aliases else None
-    found = wider(signatures, (tool,)) if tool else []
+    found = wider(signatures, (tool,), kind) if tool else []
     return found[0]["need_gb"] if found else None
 
 

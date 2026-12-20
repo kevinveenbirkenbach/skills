@@ -241,14 +241,20 @@ const SignItems = (() => {
 
   /**
    * @param {string} parent a review's parent: the first parent, then for a merge each merged commit, space-joined.
-   * @param {string} view the view its digest binds, "" or "resolution".
+   * @param {string} view the view its digest binds, "", "resolution" or "upstream".
    * @param {string} upstream the upstream its digest binds, "<url> <head>" or "".
    * @returns {string} what a commit card says of the view: for "resolution" that the diff shows only how the merge
    * resolved its two approved parents, naming them shortened to 12 digits, or, with an upstream, that its second side
-   * only counted as reviewed for being in that URL's default branch at that head, which the card leads with in the
-   * warning tone; "" for the first-parent view.
+   * only counted as reviewed for being in that URL's default branch at that head; for "upstream" that the diff is drawn
+   * against the merged commit verified in that branch, so all it hides is that commit; the card leads with either in
+   * the warning tone; "" for the first-parent view.
    */
   function viewWords(parent, view, upstream) {
+    if (view === "upstream") {
+      const [url, head] = upstream.split(" ");
+      const merged = parent.split(" ")[1] || "";
+      return `diff against ${merged.slice(0, 12)}, verified in ${url} default branch ${head.slice(0, 12)}: everything not shown is that commit`;
+    }
     if (view !== "resolution") {
       return "";
     }

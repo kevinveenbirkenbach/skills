@@ -28,6 +28,16 @@ From the last 30 days, once 5 runs exist:
 - per signature, the margin starts at 1.0, grows by the overshoot ratio
   after a run that took more than its grant booked (`predicted` on the
   row) and shrinks by 0.05 after one that took less, always 1.0 to 2.0;
+  a job books the margin of its own kind's runs only, so a test run never
+  raises a review's; while a waiting job's RAM at its full margin never
+  fits under the live guard even with the queue empty (each active job
+  counted at the larger of its booking and its resident size), its RAM
+  margin steps down to 1.0 over `policy.drain_after_minutes`, never below
+  its p95; the eased margin only lets it past the band and the live
+  guard, the review RAM floor and the swap line keep its full one, its
+  grant books the full one, and the marks go once it fits, runs or
+  rejoins after silence; its
+  reason then ends in `never fits even with the queue empty`;
 - per run, one that used less than its booking on RAM and CPU steps the
   AIMD target up by 2 points, at most to the band's upper limit; pressure
   still drops it at once, and the memory stage, the disk floor and the live

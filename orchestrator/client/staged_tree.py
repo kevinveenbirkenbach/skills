@@ -7,7 +7,7 @@ from typing import NamedTuple
 
 import committing
 import staged_diff
-from signing import RESOLUTION, UPSTREAM_URL, Refused, review_item
+from signing import RESOLUTION, UPSTREAM_URL, UPSTREAM_VIEW, Refused, review_item
 
 PROXY_ENV = ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy")
 CA_BUNDLES = ("/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt", "/etc/ssl/cert.pem")
@@ -157,11 +157,14 @@ def reviewed_view(cwd: Path, parents: str, ledger: Path, upstream: str) -> tuple
         (view, gap): signing.RESOLUTION and "" for a merge of exactly two
         parents whose first parent is covered (gap_of()) and whose second
         parent's side is closed under review (unreviewed()), walked in a
-        staged_diff.neutral_repo() without commit-graph; else "" and the
-        first commit that is not, "" too for a commit that is no merge of
-        two parents, whose diff is drawn against its first parent. Refused
-        when the history cannot be read or the upstream head is no commit
-        here.
+        staged_diff.neutral_repo() without commit-graph; else
+        signing.UPSTREAM_VIEW and "" when the second parent itself is an
+        ancestor of the upstream head (upstreamed()), the diff then drawn
+        against it, so everything it does not show is that upstream
+        commit; else "" and the first commit that is not covered, "" too
+        for a commit that is no merge of two parents, whose diff is drawn
+        against its first parent. Refused when the history cannot be read
+        or the upstream head is no commit here.
     """
     merged = parents.split()
     if len(merged) != 2:
@@ -176,6 +179,8 @@ def reviewed_view(cwd: Path, parents: str, ledger: Path, upstream: str) -> tuple
             first = walked(bare, ["-n", "1", merged[0]])[0]
             gap = "" if upstreamed(history, first[0]) else gap_of(history, first, seen)
             gap = gap or unreviewed(history, merged[0], merged[1], seen)
+            if gap and upstreamed(history, merged[1]):
+                return UPSTREAM_VIEW, ""
     except (OSError, IndexError, staged_diff.DiffError) as error:
         raise Refused(f"the history of {parents} cannot be read: {error}") from error
     return ("", gap) if gap else (RESOLUTION, "")
@@ -355,12 +360,14 @@ def reviewed_diff(cwd: Path, tree: str, parents: str, view: str, rules: Path | N
 
     Returns:
         staged_diff.remerge_review() of tree for RESOLUTION, else
-        staged_diff.commit_tree_review() against the first parent;
-        Refused when it cannot be read.
+        staged_diff.commit_tree_review() against the second parent for
+        UPSTREAM_VIEW and against the first parent otherwise; Refused when
+        it cannot be read.
     """
     try:
         if view == RESOLUTION:
             return staged_diff.remerge_review(cwd, tree, parents.split(), rules)
-        return staged_diff.commit_tree_review(cwd, tree, parents.split()[:1], rules)
+        against = parents.split()[1:2] if view == UPSTREAM_VIEW else parents.split()[:1]
+        return staged_diff.commit_tree_review(cwd, tree, against, rules)
     except (OSError, ValueError, staged_diff.DiffError) as error:
         raise Refused(f"the staged diff cannot be read: {error}") from error

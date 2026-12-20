@@ -39,6 +39,7 @@ from kvbq_common import (
     sibling,
     strategies,
     swapgate,
+    unmark,
     watch,
 )
 from kvbq_decision import Poll, aimed, decide, keep_target, labelled, latched
@@ -50,6 +51,7 @@ from kvbq_load import (
     Live,
     admitted_ram,
     core_shares,
+    ease_margins,
     footprint,
     held_back,
     live_load,
@@ -215,6 +217,11 @@ def passed(cfg: dict, view: dict, entry_id: str, sample: dict, outcome: Outcome,
 
     Returns:
         The AIMD state of this poll (aimed()), kept once the pass is stored.
+        The eased margin (ease_margins()) decides only whether the entry
+        starts: a grant drops EASED_MARKS and books, as
+        FROZEN and as the history row's PREDICTED, the footprint at the
+        full learned margin, the booking margin() measures every run of
+        the signature against.
     """
     now = sample["now"]
     cpu, mem, free = sample["cpu"], sample["mem"], sample["free"]
@@ -228,9 +235,10 @@ def passed(cfg: dict, view: dict, entry_id: str, sample: dict, outcome: Outcome,
     kinds = steered(kinds, kept_overrides(view, now), cfg["load_limits"])
     taken = cores.committed(view["entries"], sample["busy"], core_shares(view["entries"], signatures, len(sample["busy"])))
     live = Live(cpu=cpu, mem=mem, admitted=admitted_ram(view, now), now=now)
+    policy = strategies.policy(cfg)
+    ease_margins(cfg, view["entries"], (signatures, kinds), live, policy["drain_after_minutes"] * 60)
     loaded = swap_held(held_back(cfg, view["entries"], signatures, kinds, replace(live, cpu=max(cpu, taken))), view["entries"],
                        sample["swapped"], signatures, kinds)
-    policy = strategies.policy(cfg)
     load = live_load(view["entries"], signatures, kinds, live, policy["ramp_seconds"])
     load["cpu"] = max(load["cpu"], taken)
     state = aimed(cfg, {"cpu": cpu, "ram": mem}, sample["pressure"], now)
@@ -253,8 +261,8 @@ def passed(cfg: dict, view: dict, entry_id: str, sample: dict, outcome: Outcome,
         if verdicts[entry_id] is not None:
             granting.clear()
     if verdicts[entry_id] is None:
-        booked = footprint(own, signatures, kinds)
-        outcome.granted = mark_granted(view, own, labelled(verdicts, [])[entry_id], live, (booked, given))
+        unmark(own)
+        outcome.granted = mark_granted(view, own, labelled(verdicts, [])[entry_id], live, (footprint(own, signatures, kinds), given))
         return state
     if halt is None:
         disk = DiskState(cfg["thresholds_gb"]["stop"], free, functools.partial(cleanup_outcome, now), now)

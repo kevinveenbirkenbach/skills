@@ -39,7 +39,7 @@ class TestHoldList(Commands, unittest.TestCase):
         self.write_config()
         self.blocked_hold("true")
         reason = self.run_queue("list").stdout.splitlines()[1].split("\t")[-1]
-        self.assertRegex(reason, r"^RAM \d+ % used \+ \d+ % still to come reach the limit 0 %$")
+        self.assertRegex(reason, r"^RAM \d+ % used \+ \d+ % still to come reach the limit 0 %; never fits even with the queue empty$")
 
     def install_host_skills(self) -> Path:
         skills = self.base / "home" / ".agents" / "skills"
