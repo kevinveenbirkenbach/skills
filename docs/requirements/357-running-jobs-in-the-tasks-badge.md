@@ -41,16 +41,16 @@ flowchart TD
 
 - [ ] With 5 waiting cards and 5 running jobs, the Tasks icon shows one
       pill "5 │ ▶5", blue left and green right.
-- [ ] With 0 running jobs only the blue half shows; with 0 cards only the
+- [x] With 0 running jobs only the blue half shows; with 0 cards only the
       green half; with both 0 no badge.
-- [ ] The tooltip names the cards, the running and the waiting jobs.
+- [x] The tooltip names the cards, the running and the waiting jobs.
 - [ ] A click on the green half opens Tasks › Queue, on the blue half
       Match.
 
 ### Tests
 
 - Unit:
-  - [ ] The pill's halves for (5, 5), (5, 0), (0, 5) and (0, 0).
+  - [x] The pill's halves for (5, 5), (5, 0), (0, 5) and (0, 0).
 - Integration:
   - [ ] The running count the page receives equals the queue's jobs in the
         running state.

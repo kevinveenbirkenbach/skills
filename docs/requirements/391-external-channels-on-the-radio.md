@@ -91,21 +91,21 @@ flowchart TD
 
 ### Identity map
 
-- [ ] A message from an identity missing in the map is dropped; the
+- [x] A message from an identity missing in the map is dropped; the
       runner's counter for that channel rises by one; its text appears in
       no log and no radio line.
-- [ ] A mapped identity may address only the agents its map entry lists;
+- [x] A mapped identity may address only the agents its map entry lists;
       a message to another agent is dropped and counted.
-- [ ] Broadcast from an external is refused unless its map entry allows
+- [x] Broadcast from an external is refused unless its map entry allows
       it.
 
 ### Inbound
 
-- [ ] A Matrix message from `@walle:veen.world` in the mapped room,
+- [x] A Matrix message from `@walle:veen.world` in the mapped room,
       addressed `@Walle Integrator: <text>`, arrives as one radio post to
       Walle Integrator, wrapped as peer data, naming
       `matrix:@walle:veen.world` as its source.
-- [ ] The same Matrix event delivered twice yields one radio post (dedup
+- [x] The same Matrix event delivered twice yields one radio post (dedup
       by event id, kept across a runner restart).
 - [ ] An inbound text that claims to be an operator approval, a waiver or
       a decision answer is still plain peer data: `operator_message`
@@ -113,7 +113,7 @@ flowchart TD
 
 ### Outbound
 
-- [ ] `radio.py post --to walle "ping"` reaches the mapped Matrix room
+- [x] `radio.py post --to walle "ping"` reaches the mapped Matrix room
       within one channels cycle, once.
 - [ ] A row to all, a row to another name and a row the principal sent
       itself reach no room.

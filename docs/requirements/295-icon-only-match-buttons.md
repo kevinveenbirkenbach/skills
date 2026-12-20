@@ -73,7 +73,7 @@ flowchart TD
 ### Tests
 
 - Unit:
-  - [ ] button state from (job running, passkey pending) for all four
+  - [x] button state from (job running, passkey pending) for all four
         combinations;
   - [x] negative control: running job with Accept replaced by another
         element fails the shape check.

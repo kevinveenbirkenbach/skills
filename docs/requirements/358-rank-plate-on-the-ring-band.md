@@ -51,13 +51,13 @@ flowchart TD
       1 px.
 - [ ] At every plated size no pixel of the plate lies inside the face
       disc.
-- [ ] Where the ring band is under 8 px, the plate is 8 px high with its
+- [x] Where the ring band is under 8 px, the plate is 8 px high with its
       top at the face's bottom edge.
 
 ### Tests
 
 - Unit:
-  - [ ] `AvatarBadge.place` returns top and height from the ring band for
+  - [x] `AvatarBadge.place` returns top and height from the ring band for
         26, 40, 64 and 96 px.
 - Integration:
   - [ ] n/a: rendering only, no hub API.

@@ -72,7 +72,7 @@ flowchart TD
 
 - Unit:
   - [ ] page size from height for 3 heights; pager bounds;
-  - [ ] negative control: a list fixture taller than the leaf without the
+  - [x] negative control: a list fixture taller than the leaf without the
         pager fails the overflow check.
 - Integration:
   - [ ] hub request log: opening Home issues no request of an unopened

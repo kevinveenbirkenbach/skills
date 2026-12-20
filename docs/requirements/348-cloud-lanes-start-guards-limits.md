@@ -158,7 +158,7 @@ flowchart TD
   - [ ] Scope resolution per class and visibility, each guard, each limit
         including the fuse at 0 and above 0, the switch.
 - Integration:
-  - [ ] `cloud_round.sh` with a stubbed `claude` records two lanes and
+  - [x] `cloud_round.sh` with a stubbed `claude` records two lanes and
         refuses a changed brief.
 - E2E:
   - [ ] One real round of two docs-only lanes returns two `cloud/<topic>`

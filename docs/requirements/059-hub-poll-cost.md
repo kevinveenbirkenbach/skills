@@ -72,7 +72,7 @@ flowchart TD
 ### Server
 
 - [x] Two `/api/state` calls on an unchanged `rasci.json` parse it once.
-- [ ] The state holds no `register` key and no radio row holds `speech`.
+- [x] The state holds no `register` key and no radio row holds `speech`.
 - [x] Two polls within the TTL share one build and one encoding.
 - [x] `/api/events` with the current ETag answers 304 without a body.
 
@@ -84,7 +84,7 @@ flowchart TD
 
 ### Tests
 
-- [ ] Unit: the parse counter, the absent fields, the ETag and fake-timer
+- [x] Unit: the parse counter, the absent fields, the ETag and fake-timer
       page probes.
 - [x] Integration: a `HubCase` state and events with and without changes.
 - [x] E2E: Chromium at three widths: Stream keeps its rows across polls,

@@ -58,7 +58,7 @@ flowchart TD
 
 - [ ] Hovering ring 1, 2 and 3 in the agent dialog shows the matching
       tooltip with meaning, value and standing as in decision 1.
-- [ ] A ring with an overridden belt says so in its tooltip.
+- [x] A ring with an overridden belt says so in its tooltip.
 
 ### Menus
 
@@ -74,10 +74,10 @@ flowchart TD
 ### Tests
 
 - Unit:
-  - [ ] Tooltip text per ring from fixture priority, isolation and belt
+  - [x] Tooltip text per ring from fixture priority, isolation and belt
         data; which ring a point of the avatar hits.
 - Integration:
-  - [ ] A belt override sent through the hub API is what ring 3 reads
+  - [x] A belt override sent through the hub API is what ring 3 reads
         back.
 - E2E:
   - [ ] In the agent dialog: three tooltips, the ring 1 menu changes the
