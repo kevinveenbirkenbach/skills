@@ -100,39 +100,39 @@ flowchart TD
 
 ### Belts
 
-- [ ] The belt list in code holds exactly the nine names of decision 1 in
+- [x] The belt list in code holds exactly the nine names of decision 1 in
       that order (unit test).
-- [ ] A fixture of nine members with distinct scores in one pool gives
+- [x] A fixture of nine members with distinct scores in one pool gives
       each of them a different belt, lowest White, highest Black.
-- [ ] A human and an agent with the same raw score are ranked in separate
+- [x] A human and an agent with the same raw score are ranked in separate
       pools (unit test with two pools).
-- [ ] A principal whose last event is 31 days old is not active and gets
+- [x] A principal whose last event is 31 days old is not active and gets
       no computed belt; one at 29 days is active.
 
 ### Scores
 
-- [ ] Human fixture of the real contributor (11 foreign merged PRs, 40 own
+- [x] Human fixture of the real contributor (11 foreign merged PRs, 40 own
       merged PRs, R foreign reviews, M active months) scores
       `33 + 20 + 2R + M`.
-- [ ] The built GitHub query string holds `author:<login>`,
+- [x] The built GitHub query string holds `author:<login>`,
       `type:pr` and `is:merged` and no `repo:` or `org:` qualifier.
-- [ ] A merged PR in a repository owned by the login counts × 0.5; one
+- [x] A merged PR in a repository owned by the login counts × 0.5; one
       owned by anyone else × 3.
-- [ ] An agent fixture with three commits carrying its co-author trailer
+- [x] An agent fixture with three commits carrying its co-author trailer
       and one without counts three commits.
-- [ ] Bots (`humans.py` `BOTS`) get no belt.
+- [x] Bots (`humans.py` `BOTS`) get no belt.
 
 ### Cache and determinism
 
-- [ ] `belts.json` holds `computed_at` and one entry per principal; a
+- [x] `belts.json` holds `computed_at` and one entry per principal; a
       second run within 24 h (fake clock) makes no network request.
-- [ ] Two runs over the same fixture write byte-identical `belts.json`.
+- [x] Two runs over the same fixture write byte-identical `belts.json`.
 
 ### Overrides
 
-- [ ] `belts.yml` with `github:alice: Black` shows Alice as Black whatever
+- [x] `belts.yml` with `github:alice: Black` shows Alice as Black whatever
       her score; an unknown belt name is refused with a reason.
-- [ ] The principal sheet's belt field saves only with a passkey
+- [x] The principal sheet's belt field saves only with a passkey
       signature; an unsigned post is refused (HTTP 403).
 - [ ] An overridden belt's tooltip ends in `(override)` and the principal
       sheet shows the override icon.

@@ -80,15 +80,15 @@ flowchart TD
 
 ### Switch
 
-- [ ] Shift+F and ⛶ toggle the mode, Shift+F typed into a text field does
+- [x] Shift+F and ⛶ toggle the mode, Shift+F typed into a text field does
       not; after a reload the mode is as it was left.
 - [ ] With the mode off, the existing Match E2E specs stay green.
 
 ### Tests
 
 - Unit:
-  - [ ] The stored mode toggles and reads back.
-  - [ ] Shift+F toggles the mode; typed into a text field it does not; F
+  - [x] The stored mode toggles and reads back.
+  - [x] Shift+F toggles the mode; typed into a text field it does not; F
         stays the comment key.
 - Integration:
   - [ ] n/a: browser-only state, no hub API.

@@ -36,5 +36,5 @@ flowchart TD
 ### Tests
 
 - [x] Unit: both cases in `tests/test_code_review.py`, each failing on the old code.
-- [ ] Integration: a stamp made before upstream moved still verifies after it moved.
+- [x] Integration: a stamp made before upstream moved still verifies after it moved.
 - [x] E2E: n/a: no hub page involved.

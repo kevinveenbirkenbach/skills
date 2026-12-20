@@ -77,6 +77,6 @@ flowchart TD
 
 ### Tests
 
-- [ ] Unit: resolve per harness, pin, fallback without hub, unknown class; score at both triangle corners; 20-run and 90 % boundaries; one escalation and no second.
-- [ ] Integration: a spawn through the hook appears in the spawn log with its resolved tier; a picked downgrade card changes the matrix.
+- [x] Unit: resolve per harness, pin, fallback without hub, unknown class; score at both triangle corners; 20-run and 90 % boundaries; one escalation and no second.
+- [x] Integration: a spawn through the hook appears in the spawn log with its resolved tier; a picked downgrade card changes the matrix.
 - [ ] E2E: n/a here; the hub views are requirement 332.

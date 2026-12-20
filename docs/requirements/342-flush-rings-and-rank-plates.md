@@ -82,7 +82,7 @@ flowchart TD
 
 ### Plates
 
-- [ ] `AvatarBadge.place` returns `plate` for 26 px and above outside the priority list, `stroke` below 26 px, `column` in the priority list (unit test per case).
+- [x] `AvatarBadge.place` returns `plate` for 26 px and above outside the priority list, `stroke` below 26 px, `column` in the priority list (unit test per case).
 - [ ] The plate's horizontal centre equals the circle's centre within 1 px and its top lies inside the circle's lower edge (e2e bounding boxes).
 - [ ] The plate shows the rank insignia and the rank number only (DOM text equals the number).
 - [ ] Every view in the survey table shows its new placement (e2e per view).

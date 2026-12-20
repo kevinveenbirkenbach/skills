@@ -101,7 +101,7 @@ flowchart TD
 
 ### Question
 
-- [ ] A card whose hub title is cut shows its `title_full` as the title,
+- [x] A card whose hub title is cut shows its `title_full` as the title,
       and a card without one shows its `title`.
 - [ ] At 1920×1080 in Normal and in Full, a decision card with a
       question of 200 characters shows it whole: the title's scroll width
@@ -121,13 +121,13 @@ flowchart TD
 
 ### Size button
 
-- [ ] A fresh browser shows Normal; three clicks show Wide, Full and
+- [x] A fresh browser shows Normal; three clicks show Wide, Full and
       Normal and store both flags each time.
-- [ ] Shift+F moves one step like a click; typed into a text field it
+- [x] Shift+F moves one step like a click; typed into a text field it
       does nothing; the Home tile cycles Normal and Wide only.
-- [ ] The icon shows the current mode and one of three dots is filled;
+- [x] The icon shows the current mode and one of three dots is filled;
       the tooltip names the current mode, the next one and Shift+F.
-- [ ] A browser that kept full size, with or without wide, reads Full.
+- [x] A browser that kept full size, with or without wide, reads Full.
 
 ### Head bar
 
@@ -146,12 +146,12 @@ flowchart TD
       strip and inside its side.
 - [ ] The newest decided token is the one nearest the current token, and
       the current token is centred within 2 px.
-- [ ] A decided token wrapped out of view leaves past the left edge and
+- [x] A decided token wrapped out of view leaves past the left edge and
       never slides.
 
 ### Running Accept
 
-- [ ] While a job runs, Accept's icons are the walking and the standing
+- [x] While a job runs, Accept's icons are the walking and the standing
       person and never ✓; exactly one shows at a time, and it switches
       between 8 and 12 times in 7 s.
 - [ ] Under reduced motion the walking person shows still.
@@ -159,14 +159,14 @@ flowchart TD
 ### Tests
 
 - Unit:
-  - [ ] The size cycle, the stored flags, the button's icon, dots and
+  - [x] The size cycle, the stored flags, the button's icon, dots and
         tooltip, Shift+F and the Home tile
         (`tests/test_hub_match_full_size.py`).
-  - [ ] The head bar order, the tool group and the full title
+  - [x] The head bar order, the tool group and the full title
         (`tests/test_hub_match_card_layout.py`).
-  - [ ] The running glyphs without ✓ and the pose period
+  - [x] The running glyphs without ✓ and the pose period
         (`tests/test_idle_deck_pause.py`).
-  - [ ] A token wrapped out of view leaves as a copy
+  - [x] A token wrapped out of view leaves as a copy
         (`tests/test_hub_deck_dots.py`).
 - Integration:
   - [ ] n/a: page-only change, the hub already serves `title_full`.

@@ -61,7 +61,7 @@ flowchart TD
       (`UNIQUE (kind, folded)`), whatever the case of the value.
 - [x] The person records of the former `humans.json` move into the database
       once, and the file is renamed with `.imported`.
-- [ ] The audit store behaves as before: `tests/test_audit_store.py` and
+- [x] The audit store behaves as before: `tests/test_audit_store.py` and
       `tests/test_hub_audit.py` stay green.
 
 ### Mapping

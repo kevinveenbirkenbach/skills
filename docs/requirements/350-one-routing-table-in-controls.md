@@ -78,10 +78,10 @@ flowchart TD
 
 ### One source
 
-- [ ] Changing a class's agent place to local makes the next
+- [x] Changing a class's agent place to local makes the next
       `route.py resolve` of that class print `where: local` without a
       release.
-- [ ] `modelmap.py` and `route.py` return the same model for every class and
+- [x] `modelmap.py` and `route.py` return the same model for every class and
       harness.
 - [ ] `models.json` has no editor of its own; its purposes are derived from
       the routing setting.
@@ -90,7 +90,7 @@ flowchart TD
 
 - [ ] A repository row shows its visibility as GitHub reports it, the App and
       ruleset state and its default place.
-- [ ] A private repository resolves to local until the operator opts it in.
+- [x] A private repository resolves to local until the operator opts it in.
 
 ### auto
 
@@ -105,7 +105,7 @@ flowchart TD
   - [ ] The class and purpose merge, the level order, needs against
         abilities, the lock reasons.
 - Integration:
-  - [ ] A routing setting saved through the hub API is what `route.py` and
+  - [x] A routing setting saved through the hub API is what `route.py` and
         `modelmap.py` read.
 - E2E:
   - [ ] In the hub, editing a cell and reloading keeps the value, and

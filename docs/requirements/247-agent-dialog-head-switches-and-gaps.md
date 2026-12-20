@@ -74,7 +74,7 @@ flowchart TD
 ### Tests
 
 - Unit:
-  - [ ] the head renders three toggles with the right `aria-pressed` per
+  - [x] the head renders three toggles with the right `aria-pressed` per
         agent setting; negative control: with one setting off the matching
         toggle reads `false`.
 - Integration:

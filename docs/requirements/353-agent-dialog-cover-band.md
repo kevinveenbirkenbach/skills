@@ -63,7 +63,7 @@ flowchart TD
 
 ### Priority
 
-- [ ] ▲ moves the agent one rank up in the signed agent order and ▼ one
+- [x] ▲ moves the agent one rank up in the signed agent order and ▼ one
       down; the rank text shows the new rank once the passkey signed.
 - [ ] The profile menu lists every priority profile and Normal; a pick
       changes ring 1 of the avatar once signed.
@@ -71,9 +71,9 @@ flowchart TD
 ### Tests
 
 - Unit:
-  - [ ] The rank text and the "+N" overflow for 0, 1 and 5 hidden offices.
+  - [x] The rank text and the "+N" overflow for 0, 1 and 5 hidden offices.
 - Integration:
-  - [ ] A ▲ sent through the hub API changes the order the page reads.
+  - [x] A ▲ sent through the hub API changes the order the page reads.
 - E2E:
   - [ ] An opened agent dialog: band colour, avatar position, actions in
         the band, ▲ changes the rank.

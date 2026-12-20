@@ -73,13 +73,13 @@ flowchart TD
 
 ### Hub flag
 
-- [ ] A command card whose command contains the word `sudo` carries
+- [x] A command card whose command contains the word `sudo` carries
       `root: true`.
-- [ ] A command card whose command runs `pins.py run --pin <path> <sha>`
+- [x] A command card whose command runs `pins.py run --pin <path> <sha>`
       on a file containing `sudo` carries `root: true`.
-- [ ] A pinned file that is missing, or whose sha256 differs from the pin,
+- [x] A pinned file that is missing, or whose sha256 differs from the pin,
       also yields `root: true`.
-- [ ] A command card without `sudo` in its command or pinned file carries
+- [x] A command card without `sudo` in its command or pinned file carries
       `root: false`, and a word such as `pseudo` does not count.
 
 ### Card tints
@@ -106,10 +106,10 @@ flowchart TD
 ### Tests
 
 - Unit:
-  - [ ] The flag for a plain command, a sudo command, a pinned file with
+  - [x] The flag for a plain command, a sudo command, a pinned file with
         and without sudo, a missing file, a changed hash and `pseudo`.
 - Integration:
-  - [ ] The Match feed carries `root` on command cards from operator rows.
+  - [x] The Match feed carries `root` on command cards from operator rows.
 - E2E:
   - [ ] A bind card, a sudo command card and a plain command card show
         their tints, edges, glows, labels and rail rings at both

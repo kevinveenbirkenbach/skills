@@ -130,7 +130,7 @@ flowchart TD
         ruleset, fork and bundle refusals, session id parsing from a
         recorded `claude --cloud` log.
 - Integration:
-  - [ ] A stubbed `claude` records the `script` wrapper and the brief.
+  - [x] A stubbed `claude` records the `script` wrapper and the brief.
 - E2E:
   - [ ] One real docs-only cloud task returns as `cloud/<topic>` and lands
         through the local review stamp.

@@ -98,6 +98,6 @@ flowchart TD
 
 ### Tests
 
-- [ ] Unit: each matcher, the score formula, the cache hit, with negative controls.
-- [ ] Integration: a fixture repository with three branches, a worktree and a stubbed `gh`.
+- [x] Unit: each matcher, the score formula, the cache hit, with negative controls.
+- [x] Integration: a fixture repository with three branches, a worktree and a stubbed `gh`.
 - [x] E2E: n/a: no hub page; the hub shows the fields through the score block of the Quality requirement.
