@@ -118,15 +118,15 @@ Args:
         config gets no preview. c asks for a
         reason (empty: back to the question), sets the row as shown stopped
         with it and sends it as a message; a row changed since it was shown
-        is not cancelled. y runs the command in its directory,
-        its stderr passed through to the terminal and never kept, then
+        is not cancelled. y runs the command in its directory, its output
+        passed through to the terminal (failtail.py execute()), then
         sets the row done when its check passes (manual: when the command
         exits 0), else keeps it open, with a message either way. A command
         that exits non-zero or cannot start leaves the
         queue the same way: the row is set stopped with the exit and where
-        its output stays (TERMINAL) under `failed`, sent as a message with
-        the request to queue the corrected command under the same slug; no
-        output line leaves the operator's view. Exit 130 or a
+        its output stays (failtail.py kept(): its masked last 60 lines in
+        operator-logs/<slug>.log) under `failed`, sent as a message with
+        the request to queue the corrected command under the same slug. Exit 130 or a
         signal is the operator's interrupt: the row stays open, no message.
         While a command runs, or waits in queue.py hold, the row carries the
         climark.py mark running or queued with this process id, so the
@@ -272,8 +272,6 @@ REVIEWS_SHOWN = 5
 HOLD_SESSION = "Operator"
 NOT_RUN = 75
 GRANT_SECONDS = 600
-TERMINAL = "the terminal the operator ran operator.py run in"
-DRAIN_SECONDS = 0.2
 INTERRUPTED = 130
 PROMPTED = re.compile(
     r"(?<![\w.-])(?:sudo|gpg2?|ssh-keygen|cryptroot-unlock)(?![\w./-])"
@@ -332,6 +330,7 @@ def module(name: str, path: Path) -> ModuleType:
 
 HUBROWS = module("kvb_operator_hubrows", QUEUE.with_name("hubrows.py"))
 HANDING = module("kvb_operator_handing", PINS.with_name("handing.py"))
+TAIL = module("kvb_operator_failtail", PINS.with_name("failtail.py"))
 stopped_failed = HANDING.stopped_failed
 
 
@@ -1420,54 +1419,6 @@ def cancel(rasci: ModuleType, row: dict, reason: str, noted: bool = False) -> st
     return f"cancelled {name}; " + told(agents, text, "the reason" if visible(reason, "") in text else "the code", channel)
 
 
-def chunk_of(source: int) -> bytes | None:
-    """Returns:
-        What the non-blocking pipe holds now, b"" at its end, None while it
-        is open and empty.
-    """
-    try:
-        return os.read(source, 4096)
-    except BlockingIOError:
-        return None
-    except OSError:
-        return b""
-
-
-def execute(argv: list[str], directory: str, env: dict[str, str] | None) -> int:
-    """Args:
-        env: the command's environment, None for this script's own.
-
-    Returns:
-        The exit code; nothing the command wrote is kept. Stdin and stdout
-        stay the terminal's; stderr reaches the
-        terminal as it comes, through a pipe, so tools that look for a
-        terminal there print no progress or colors. Reading ends once the
-        command exited and the pipe is empty, even while a process it left
-        behind keeps the pipe open; an interrupt of this script kills it.
-
-    Raises:
-        OSError: the command did not start.
-    """
-    child = subprocess.Popen(argv, cwd=directory, env=env, stderr=subprocess.PIPE)
-    with child:
-        source = child.stderr.fileno()
-        os.set_blocking(source, False)
-        try:
-            while True:
-                exited = child.poll() is not None
-                select.select([source], [], [], 0 if exited else DRAIN_SECONDS)
-                chunk = chunk_of(source)
-                if chunk:
-                    with contextlib.suppress(OSError):
-                        os.write(sys.stderr.fileno(), chunk)
-                elif chunk == b"" or exited:
-                    break
-        except BaseException:
-            child.kill()
-            raise
-    return child.wait()
-
-
 def failure(rasci: ModuleType, row: dict, why: str, where: str) -> str:
     """Args:
         where: where the command's output stays with the operator, "" when
@@ -1477,7 +1428,7 @@ def failure(rasci: ModuleType, row: dict, why: str, where: str) -> str:
         What happened: the row as shown set stopped with why and where
         under `failed`, and slug, why and where called to every agent
         holding A on it with the request to queue the corrected command;
-        no output line leaves the operator's view.
+        no output line goes into the message.
     """
     name = visible(row["task"], "")
     code = feedback().code_of(why)
@@ -1671,7 +1622,7 @@ def cmd_run(rasci: ModuleType, args: argparse.Namespace) -> int:
             print(f"skipped {name}: it runs in the hub or another terminal, or is no longer open as shown")
             continue
         try:
-            code = execute(argv, row["directory"], as_operator() if answer == "h" else None)
+            code, output = TAIL.execute(argv, row["directory"], as_operator() if answer == "h" else None)
         except OSError as error:
             print(failure(rasci, row, f"no start ({errno.errorcode.get(error.errno) or type(error).__name__})", ""))
             continue
@@ -1682,7 +1633,7 @@ def cmd_run(rasci: ModuleType, args: argparse.Namespace) -> int:
         elif code == INTERRUPTED or code < 0:
             print(f"interrupted {name}: exit {code}; the row stays open")
         elif code != 0:
-            print(failure(rasci, row, f"exit {code}", TERMINAL))
+            print(failure(rasci, row, f"exit {code}", TAIL.kept(row["task"], output)))
         else:
             print(succeeded(rasci, row, False, holds(row)))
     return 0

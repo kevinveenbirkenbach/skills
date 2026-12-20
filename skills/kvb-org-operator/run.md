@@ -26,10 +26,15 @@ check passed (<check>)"), or `done` ("... marked done by <name>").
   queue the same way. The row is set `stopped` with the exit, or `no
   start` and the errno name, under `failed` and sent with the request to
   queue the corrected command.
-  No output line leaves the operator's view: `failed.where` and the call
-  name where it stays, the terminal of `run` or the hub job's console.
-  The stderr passes through to the terminal while the command runs; stdin
-  and stdout stay the terminal's, so prompts keep working.
+  No output line goes into the call: `failed.where` and the call name
+  where it stays. For `run` that is
+  `~/.local/state/agents-shared/operator-logs/<slug>.log` (mode 0600):
+  the last 60 lines, secrets masked with the kvb-check-leaks patterns and
+  the value of any password, secret, token, key or credential key; a run
+  that exits 0 keeps nothing. For the hub it is the job's console.
+  Stdout and stderr pass through to the terminal while the command runs,
+  stdout through a pseudo-terminal when `run` has one; stdin stays the
+  terminal's, so prompts keep working.
 - **Interrupt**: exit 130 or a signal is the operator's own abort; the row
   stays open and nothing is sent.
 - **Queue**: a heavy command can be held in `queue.py`; on the grant `run`
