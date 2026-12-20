@@ -43,21 +43,21 @@ flowchart TD
 
 ### Binding desk
 
-- [ ] `caller_bind` for a name another live key holds answers `pending` with `replaces` set to that key's fingerprint and raises no error (unit on `Callers.caller_bind`).
-- [ ] `callers_view()` lists the pending rebind with agent, fingerprint and replaces (unit).
-- [ ] Confirming the rebind binds the new key and retires the old one in one `CallerDesk.bind()` call; the old key's next call is refused as retired (unit).
-- [ ] A passkey proof over a plain binding item does not confirm a rebind of the same key and name (unit).
-- [ ] A rebind whose replaced key was unbound before the signature fails as stale and binds nothing (unit).
-- [ ] A key that already holds a name gets `BOUND_ONCE` when it asks for another (unit).
+- [x] `caller_bind` for a name another live key holds answers `pending` with `replaces` set to that key's fingerprint and raises no error (unit on `Callers.caller_bind`).
+- [x] `callers_view()` lists the pending rebind with agent, fingerprint and replaces (unit).
+- [x] Confirming the rebind binds the new key and retires the old one in one `CallerDesk.bind()` call; the old key's next call is refused as retired (unit).
+- [x] A passkey proof over a plain binding item does not confirm a rebind of the same key and name (unit).
+- [x] A rebind whose replaced key was unbound before the signature fails as stale and binds nothing (unit).
+- [x] A key that already holds a name gets `BOUND_ONCE` when it asks for another (unit).
 
 ### Cards and calls
 
-- [ ] The `bound:` call of a rebind names every open review and decision card of that agent name with id and title (integration).
-- [ ] A plain bind's `bound:` call is unchanged (integration).
+- [x] The `bound:` call of a rebind names every open review and decision card of that agent name with id and title (integration).
+- [x] A plain bind's `bound:` call is unchanged (integration).
 
 ### Hub page
 
-- [ ] The Bind card of a rebind shows `replaces <fingerprint>` beside the new fingerprint, and one passkey signature completes it (e2e).
+- [x] The Bind card of a rebind shows `replaces <fingerprint>` beside the new fingerprint, and one passkey signature completes it (e2e).
 
 ### Tests
 
