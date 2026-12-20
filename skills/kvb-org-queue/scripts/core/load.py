@@ -6,8 +6,12 @@ from dataclasses import dataclass
 from kvbq_common import (
     ADMITS,
     FROZEN,
+    FULL_RAM,
     GRANTED_CPU,
     GRANTED_MEM,
+    MARGIN_LEFT,
+    NEVER_FITS,
+    OUTSIDE_SINCE,
     PAGE_BYTES,
     RAMP_SECONDS,
     REVIEW_KIND,
@@ -19,6 +23,7 @@ from kvbq_common import (
     hubrows,
     standstill,
     swapgate,
+    unmark,
     watch,
 )
 from kvbq_overrides import layer_of, ridden
@@ -63,14 +68,19 @@ def footprint(entry: dict, signatures: dict[tuple[str, str], dict], kinds: dict[
         history.own() runs under its learned kind nor layer_of() finds a
         layer of its own subkind, its CPU share replaced by the declared
         `cpus` of the online cores when hold got --cpus. Each with the
-        operator's RAM and CPU overrides on top (ridden()).
+        operator's RAM and CPU overrides on top (ridden()). A waiting
+        entry with MARGIN_LEFT books its RAM at the eased margins (eased()),
+        its CPU at the full ones.
     """
     if entry["status"] == "active":
         if FROZEN in entry:
             return ridden(entry[FROZEN], entry, kinds)
         return ridden(history.ceiling(entry["kind"], aliases_of(entry), signatures, kinds), entry, kinds)
     layer = layer_of(entry, kinds)
-    share = history.footprint(entry["kind"], aliases_of(entry), signatures, history.layered(kinds, entry["kind"], layer))
+    stats = history.layered(kinds, entry["kind"], layer)
+    share = history.footprint(entry["kind"], aliases_of(entry), signatures, stats)
+    if share is not None and MARGIN_LEFT in entry:
+        share = {**share, "ram": history.footprint(entry["kind"], aliases_of(entry), eased(signatures, entry), stats)["ram"]}
     share = share or hubrows.seeded(entry, aliases_of(entry), signatures, kinds, history, watch.LIGHT_KIND)
     if share is not None and seed_binds(entry, layer, signatures):
         share = {**share, "ram": entry[SEED]}
@@ -98,9 +108,10 @@ def need_of(cfg: dict, entry: dict, signatures: dict[tuple[str, str], dict], kin
 def held_back(cfg: dict, entries: list[dict], signatures: dict[str, dict], kinds: dict[str, dict], live: Live) -> dict[str, str]:
     """Returns:
         {waiting entry id: load_reason()} for the waiting entries the host
-        load keeps out, an Outside reason when the load would keep the entry
-        out alone with every queue job gone: CPU less the active jobs' CPU
-        shares, RAM less the ramped ones' RAM shares.
+        load keeps out, an Outside reason (`<reason>; NEVER_FITS`) when the
+        load would keep the entry out alone with every queue job gone: CPU
+        less the active jobs' CPU shares, RAM less the ramped ones' RAM
+        shares.
     """
     busy, ramped = queue_shares([e for e in entries if e["status"] == "active"], signatures, kinds, live.now)
     loaded = {}
@@ -109,8 +120,60 @@ def held_back(cfg: dict, entries: list[dict], signatures: dict[str, dict], kinds
             pending = pending_ram(entries, entry["id"], signatures, kinds, live)
             if (reason := load_reason(cfg["load_limits"], live.cpu, live.mem, pending)) is not None:
                 alone = load_reason(cfg["load_limits"], live.cpu - busy, live.mem - ramped, ram_share(entry, signatures, kinds))
-                loaded[entry["id"]] = reason if alone is None else Outside(reason)
+                loaded[entry["id"]] = reason if alone is None else Outside(f"{reason}; {NEVER_FITS}")
     return loaded
+
+
+def ease_margins(cfg: dict, entries: list[dict], learned: tuple[dict, dict], live: Live, after: float) -> None:
+    """Args:
+        cfg: the config; load_limits.mem_percent bounds the RAM.
+        entries: the queue's entries, changed in place: a waiting one whose
+            RAM share at its full margin never fits even with every queue
+            job gone (RAM used less queue_ram()) gets OUTSIDE_SINCE, when
+            that began, MARGIN_LEFT, falling from 1 to 0 over after seconds,
+            and FULL_RAM, that share, which the review floor and the swap
+            line keep booking; every other one loses all three.
+        learned: (signatures, kinds) of history.learn().
+        live: the poll's sample.
+        after: policy.drain_after_minutes in seconds.
+    """
+    signatures, kinds = learned
+    held = queue_ram([e for e in entries if e["status"] == "active"], signatures, kinds)
+    for entry in entries:
+        full = ram_share({k: v for k, v in entry.items() if k != MARGIN_LEFT}, signatures, kinds)
+        if entry["status"] != "waiting" or load_reason(cfg["load_limits"], 0, live.mem - held, full) is None:
+            unmark(entry)
+            continue
+        since = entry.setdefault(OUTSIDE_SINCE, live.now)
+        entry[MARGIN_LEFT] = min(1.0, max(0.0, 1 - (live.now - since) / after))
+        entry[FULL_RAM] = full
+
+
+def queue_ram(active: list[dict], signatures: dict[tuple[str, str], dict], kinds: dict[str, dict]) -> float:
+    """Returns:
+        the RAM the active jobs hold, in percent of the host's: per job the
+        larger of its booked share and its tree's resident size
+        (tree_memory()), so a job still ramping or past its booking counts
+        as queue load, never as load from outside.
+    """
+    total = watch.meminfo_kb(watch.MEMINFO.read_text(encoding="utf-8"))["MemTotal"] * 1024
+    return sum(max(ram_share(e, signatures, kinds), 100 * tree_memory(e.get("child") or e.get("pid"))[0] / total) for e in active)
+
+
+def eased(signatures: dict[tuple[str, str], dict], entry: dict) -> dict[tuple[str, str], dict]:
+    """Args:
+        signatures: the signature map of history.learn().
+        entry: a waiting entry with MARGIN_LEFT.
+
+    Returns:
+        signatures with the margin of each alias of entry under its kind,
+        the only margins history.footprint() books it with, keeping the
+        MARGIN_LEFT part (within 0 and 1) of what lies above
+        history.MARGIN[0], so its p95 stays booked.
+    """
+    low, left = history.MARGIN[0], min(1.0, max(0.0, entry[MARGIN_LEFT]))
+    keys = [(entry["kind"], name) for name in aliases_of(entry) if (entry["kind"], name) in signatures]
+    return {**signatures, **{key: {**signatures[key], "margin": low + (history.booked_margin("ram", signatures[key]) - low) * left} for key in keys}}
 
 
 def queue_shares(active: list[dict], signatures: dict[str, dict], kinds: dict[str, dict], now: float) -> tuple[float, float]:
@@ -129,10 +192,11 @@ def swap_held(loaded: dict[str, str], entries: list[dict], reading: swapgate.Rea
         loaded with swapgate.held() for each waiting entry it does not name
         yet (requirement 327): an Outside reason where the line holds with
         every queue job gone; an entry's cost is its learned RAM share of
-        MemTotal, a granted job's resident size its child's tree_memory().
+        MemTotal at its full margin (FULL_RAM while eased), a granted job's
+        resident size its child's tree_memory().
     """
     total = watch.meminfo_kb(watch.MEMINFO.read_text(encoding="utf-8"))["MemTotal"] * 1024
-    found = swapgate.held(entries, reading, lambda e: ram_share(e, signatures, kinds) / 100 * total / swapgate.GB,
+    found = swapgate.held(entries, reading, lambda e: unease(e, signatures, kinds) / 100 * total / swapgate.GB,
                           lambda e: tree_memory(e.get("child") or e["pid"])[0])
     return {**{entry_id: Outside(text) if alone else text for entry_id, (text, alone) in found.items()}, **loaded}
 
@@ -160,6 +224,14 @@ def load_reason(limits: dict, cpu: float, mem: float, ram_share: float) -> str |
 def ram_share(entry: dict, signatures: dict[str, dict], kinds: dict[str, dict]) -> float:
     share = footprint(entry, signatures, kinds)
     return history.seed_ram(kinds) if share is None else share["ram"]
+
+
+def unease(entry: dict, signatures: dict[str, dict], kinds: dict[str, dict]) -> float:
+    """Returns:
+        the RAM share of entry at its full margin: FULL_RAM while
+        ease_margins() eases it, else ram_share().
+    """
+    return entry[FULL_RAM] if FULL_RAM in entry else ram_share(entry, signatures, kinds)
 
 
 def ramping_ram(entries: list[dict], now: float, signatures: dict[str, dict], kinds: dict[str, dict],

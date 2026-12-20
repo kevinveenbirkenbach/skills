@@ -98,6 +98,11 @@ TREE_RSS = "tree_rss"
 TREE_TICKS = "tree_ticks"
 TREE_AWAY = "tree_away"
 FITS_SINCE = "fits_since"
+OUTSIDE_SINCE = "outside_since"
+MARGIN_LEFT = "margin_left"
+FULL_RAM = "full_ram"
+EASED_MARKS = (OUTSIDE_SINCE, MARGIN_LEFT, FULL_RAM)
+NEVER_FITS = "never fits even with the queue empty"
 MINUTES = "minutes"
 CLAIMS = "claims"
 DRAIN = "drain"
@@ -270,3 +275,11 @@ class Outside(str):
 def fail(message: str) -> NoReturn:
     print(f"queue: {message}", file=sys.stderr)
     sys.exit(2)
+
+
+def unmark(entry: dict) -> None:
+    """Args:
+        entry: a queue entry, its EASED_MARKS dropped in place.
+    """
+    for mark in EASED_MARKS:
+        entry.pop(mark, None)

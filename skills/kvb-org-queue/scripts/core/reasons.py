@@ -8,6 +8,7 @@ from kvbq_common import (
     CLAIM_SECONDS,
     DRAIN_AFTER_SECONDS,
     FIFO,
+    FULL_RAM,
     OVERRIDE,
     REVIEW_FLOOR,
     REVIEW_KIND,
@@ -16,6 +17,7 @@ from kvbq_common import (
     failsafe,
     history,
     hubrows,
+    unmark,
 )
 from kvbq_heat import thermal_reason
 from kvbq_signatures import claims
@@ -299,9 +301,17 @@ def silent(entry: dict, now: float) -> bool:
 
 
 def rejoin(data: dict, entry: dict, now: float) -> None:
+    """Args:
+        data: the store data; its seq numbers a silent entry anew.
+        entry: re-enqueued at the end when silent, its EASED_MARKS dropped
+            so its margin eases anew (ease_margins()); marked polled at now
+            either way.
+        now: epoch seconds.
+    """
     if silent(entry, now):
         data["seq"] += 1
         entry.update(seq=data["seq"], enqueued=now)
+        unmark(entry)
     entry["polled"] = now
 
 
@@ -427,10 +437,12 @@ def machine_reason(view: Pass, entry: dict, ram: float) -> str | None:
         ram: its RAM footprint in percent of the host's.
 
     Returns:
-        review_reason() of the entry, else thermal_reason() for an entry
-        without OVERRIDE, a job alone included (requirement 337).
+        review_reason() of the entry, at FULL_RAM while its margin eases,
+        else thermal_reason() for an entry without OVERRIDE, a job alone
+        included (requirement 337).
     """
-    if (reason := review_reason(entry["kind"], view.available, ram)) is not None or OVERRIDE in entry:
+    full = entry.get(FULL_RAM, ram)  # nocheck: clean.default-value -- absent: not eased
+    if (reason := review_reason(entry["kind"], view.available, full)) is not None or OVERRIDE in entry:
         return reason
     return thermal_reason(view.hot, view.step, entry["kind"] in view.light)
 
