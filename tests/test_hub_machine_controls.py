@@ -16,19 +16,19 @@ BALANCED = PROFILES["balanced"]
 CHOICES = ["default", "performance", "balance_performance", "balance_power", "power"]
 MACHINE = {
     "t": 1_800_000_000, "temp_c": 72.0, "throttle_pct": 4.0, "cpu": 35.0, "load": None, "clock_mhz": 3449.0, "clock_max_mhz": 4600.0, "throughput_pct": 37.4,
-    "epp": "balance_performance", "epp_choices": CHOICES, "epp_ready": True, "temp_cap_c": 85, "held_nice": 1,
+    "epp": "balance_performance", "epp_choices": CHOICES, "epp_ready": True, "temp_median_c": 55.0, "temp_max_c": 80.0, "held_nice": 1, "thermal": {"polls": 3, "bounds": {"temp_c": [40, 105], "polls": [1, 10]}, "legacy": False, "step": "full", "reason": None, "steps": {"hold": {"upper": {"median": 90, "max": 99}, "lower": {"median": 85, "max": 94}}, "light": {"upper": {"median": 82, "max": 96}, "lower": {"median": 77, "max": 91}}}},
     "bands": {metric: {"lower": BALANCED[metric]["lower"], "upper": BALANCED[metric]["upper"]} for metric in ("cpu", "ram")},
     "stops": {metric: BALANCED[metric]["stop"] for metric in ("cpu", "ram")}, "limits": BALANCED, "base": "limits-base",
 }
 FRESH = {**MACHINE, "base": "after", "temp_c": MACHINE["temp_c"] + 2, "bands": {**MACHINE["bands"], "cpu": {"lower": 60, "upper": 75}}}
 LIMITS_VIEW = {"limits": BALANCED, "base": MACHINE["base"], "why": None, "unverified": [], "target": None, "totals": None, "profiles": PROFILES}
 STEPS = ["ArrowUp", "ArrowUp"]
-CAP = 80
+PATH, HELD = "hold.upper.median", 88
 EPP = "power"
 UPPER = min(BALANCED["cpu"]["upper"] + len(STEPS), BALANCED["cpu"]["stop"] - 1)
 LOWERED = BALANCED["cpu"]["upper"] - 1
-CHANGE = {"limits": {**BALANCED, "cpu": {**BALANCED["cpu"], "upper": UPPER}}, "base": MACHINE["base"], "config": {"load_limits.temp_cap_c": str(CAP)}, "epp": EPP}
-KEPT = {"limits": None, "base": None, "config": {"load_limits.temp_cap_c": str(CAP)}, "epp": EPP}
+CHANGE = {"limits": {**BALANCED, "cpu": {**BALANCED["cpu"], "upper": UPPER}}, "base": MACHINE["base"], "config": {f"load_limits.thermal.{PATH}": str(HELD)}, "epp": EPP}
+KEPT = {"limits": None, "base": None, "config": {f"load_limits.thermal.{PATH}": str(HELD)}, "epp": EPP}
 TARGET = {"cpu": 84, "ram": 80.5}
 PAGE_PROBE = DOM_STUB + r"""
 const fs = require("fs");
@@ -117,7 +117,7 @@ const out = {};
     steering: shown.filter((one) => ["input", "select", "textarea"].includes(one.tag) || one.attrs.role === "slider" || classes(one).some((name) => name.includes("save"))).map((one) => one.tag),
     link: [linked("queue").tag, linked("queue").attrs.href, linked("queue").attrs["aria-label"]],
     energy: [linked("energy").attrs.href, linked("energy").attrs["aria-label"]],
-    gauges: view.dom.gauges.map((gauge) => [gauge.gauge.id, gauge.root.attrs["aria-valuetext"], gauge.value.textContent, gauge.root.attrs["aria-valuemax"]]),
+    gauges: view.dom.gauges.map((gauge) => [gauge.gauge.id, gauge.root.attrs["aria-valuetext"], gauge.value.textContent, gauge.root.attrs["aria-valuemax"]]), cores: view.dom.gauges.map((gauge) => (gauge.cores ? gauge.cores.textContent : null)),
   };
   context.drawMachineGauges(view.dom.gauges, {...given.machine, clock_max_mhz: null, throughput_pct: null});
   const lacking = (name) => view.dom.gauges.filter((gauge) => !Object.hasOwn(gauge.root.attrs, name)).map((gauge) => gauge.gauge.id);
@@ -134,7 +134,7 @@ const out = {};
     panel: [panel.tag, panel.attrs["aria-label"], Object.hasOwn(panel.attrs, "data-panel")],
     controls: steer.controls.children.map((one) => one.attrs["data-control"]),
     thumbs: parts().filter((one) => one.attrs.role === "slider").map((one) => one.attrs["aria-label"]),
-    inputs: parts().filter((one) => ["input", "select"].includes(one.tag)).map((one) => (one.tag === "input" ? one.attrs.type : one.tag)),
+    inputs: parts().filter((one) => ["input", "select"].includes(one.tag)).map((one) => (one.tag === "input" ? one.attrs.type : one.tag)), steps: parts().filter((one) => one.attrs["data-path"]).map((one) => [one.attrs["data-path"], one.value, one.attrs.min, one.attrs.max, one.disabled]),
     hidden: steer.save.hidden,
   };
   const upper = () => parts().find((one) => one.attrs["data-edge"] === "upper" && one.parent.attrs["data-band"] === "cpu");
@@ -150,7 +150,7 @@ const out = {};
   given.keys.forEach((key) => cpu.all().find((one) => one.attrs["data-edge"] === "upper").fire("keydown", {key}));
   const staged = steer.save.hidden;
   view.now.epp = given.epp;
-  parts().find((one) => one.tag === "input" && one.attrs.type === "range").fire("input", {target: {value: String(given.cap)}});
+  parts().find((one) => one.attrs["data-path"] === given.path).fire("input", {target: {value: String(given.held)}});
   steer.save.click();
   await tick(6);
   out.save = {staged, signed: calls.signed.splice(0), sent: calls.sent.splice(0), after: steer.save.hidden};
@@ -258,7 +258,7 @@ const out = {};
     restart(given.machine);
     view.now.epp = given.epp;
     upper().fire("keydown", {key: "ArrowDown"});
-    parts().find((one) => one.tag === "input" && one.attrs.type === "range").fire("input", {target: {value: String(given.cap)}});
+    parts().find((one) => one.attrs["data-path"] === given.path).fire("input", {target: {value: String(given.held)}});
     context.toast = (title, lines) => toasts.push(lines);
     context.fetch = () => { asked += 1; return asked === 1 ? older.promise : Promise.resolve(answered(given.fresh)); };
     const polled = context.fetchMachine();
@@ -276,7 +276,7 @@ const out = {};
     await polled;
     await tick(6);
     const now = view.now;
-    return {toasts: [...toasts], asked, base: view.data.base, upper: now.cpu.upper, cap: now.cap, epp: now.epp, change: context.MachinePanel.changes(view.data, now), hidden: steer.save.hidden};
+    return {toasts: [...toasts], asked, base: view.data.base, upper: now.cpu.upper, held: now.steps.hold.upper.median, epp: now.epp, change: context.MachinePanel.changes(view.data, now), hidden: steer.save.hidden};
   };
   out.conflict = {sign: await conflict("sign", stale), save: await conflict("save", stale), refused: await conflict("save", {ok: false, status: 400, data: null}), saved: await conflict("save", {ok: true, data: given.fresh})};
 
@@ -316,11 +316,11 @@ def page(machine_view: dict, limits_view: dict, cancel: bool) -> dict:
 
     Returns:
         What the page did in node: the slider probes, the Resources and Home leaves, the machine panel of Controls ›
-        Queue after STEPS on the CPU upper thumb, CAP and EPP and a press on Save, the Controls › Machine leaf after an
+        Queue after STEPS on the CPU upper thumb, HELD at PATH and EPP and a press on Save, the Controls › Machine leaf after an
         EPP pick and Save, and the Limits leaf after a press on the profile in force and on Max, each with the sign and
         save requests it sent.
     """
-    given = {"machine": machine_view, "limits": limits_view, "cancel": cancel, "keys": STEPS, "cap": CAP, "epp": EPP, "inForce": "balanced", "profile": "max", "reason": limiting.STALE, "fresh": FRESH, "target": TARGET}
+    given = {"machine": machine_view, "limits": limits_view, "cancel": cancel, "keys": STEPS, "path": PATH, "held": HELD, "epp": EPP, "inForce": "balanced", "profile": "max", "reason": limiting.STALE, "fresh": FRESH, "target": TARGET}
     done = subprocess.run(["node", "-e", PAGE_PROBE, str(TEMPLATES), json.dumps(given)], capture_output=True, text=True, timeout=60, check=False)
     if done.returncode != 0:
         raise AssertionError(done.stderr[-2000:])
@@ -384,7 +384,7 @@ class TestMachineLeaves(unittest.TestCase):
         cls.data = page(MACHINE, LIMITS_VIEW, False)
         cls.canceled = page(MACHINE, LIMITS_VIEW, True)
 
-    def test_resources_machine_shows_the_gauges_links_band_and_cap_to_controls_queue_energy_to_controls_machine_and_no_control(self):
+    def test_resources_machine_shows_the_gauges_links_band_and_steps_to_controls_queue_energy_to_controls_machine_and_no_control(self):
         resources = self.data["resources"]
         self.assertEqual(resources["steering"], [])
         self.assertEqual(resources["link"], ["a", "#tasks/queue", "Controls › Queue"])
@@ -396,12 +396,12 @@ class TestMachineLeaves(unittest.TestCase):
         self.assertEqual([gauge_id for gauge_id, (spoken, shown, _) in gauges.items() if spoken != shown], [])
         self.assertEqual(gauges["clock"][1:], ["3.4 GHz", str(int(MACHINE["clock_max_mhz"]))])
 
-    def test_negative_control_the_queue_panel_holds_band_cap_and_nachrangig_resources_lacks_and_no_energy_preference(self):
+    def test_negative_control_the_queue_panel_holds_band_steps_and_nachrangig_resources_lacks_and_no_energy_preference(self):
         leaf = self.data["leaf"]
         self.assertEqual(leaf["panel"], ["section", "Machine band", False])
-        self.assertEqual(leaf["controls"], ["cpu", "ram", "cap", "nice"])
+        self.assertEqual(leaf["controls"], ["cpu", "ram", "thermal", "nice"])
         self.assertEqual(leaf["thumbs"], ["CPU band lower", "CPU band upper", "RAM band lower", "RAM band upper"])
-        self.assertEqual(leaf["inputs"], ["range", "checkbox"])
+        self.assertEqual(leaf["inputs"], ["number"] * len(leaf["steps"]) + ["checkbox"])
         self.assertTrue(leaf["hidden"])
 
     def test_controls_machine_holds_the_energy_preference_alone_and_signs_it_without_a_band(self):
@@ -424,18 +424,18 @@ class TestMachineLeaves(unittest.TestCase):
     def test_negative_control_a_fetch_with_nothing_staged_takes_the_new_bands_and_their_base(self):
         self.assertEqual(self.data["freeze"]["idle"], {"base": FRESH["base"], "temp": FRESH["temp_c"], "upper": FRESH["bands"]["cpu"]["upper"], "hidden": True})
 
-    def test_a_409_at_sign_or_at_save_re_bases_the_bands_on_data_fetched_after_it_and_keeps_cap_and_preference_staged(self):
-        rebased = {"toasts": [[limiting.STALE]], "asked": 2, "base": FRESH["base"], "upper": FRESH["bands"]["cpu"]["upper"], "cap": CAP, "epp": EPP, "change": KEPT, "hidden": False}
+    def test_a_409_at_sign_or_at_save_re_bases_the_bands_on_data_fetched_after_it_and_keeps_steps_and_preference_staged(self):
+        rebased = {"toasts": [[limiting.STALE]], "asked": 2, "base": FRESH["base"], "upper": FRESH["bands"]["cpu"]["upper"], "held": HELD, "epp": EPP, "change": KEPT, "hidden": False}
         self.assertEqual(self.data["conflict"]["sign"], rebased)
         self.assertEqual(self.data["conflict"]["save"], rebased)
 
     def test_negative_control_another_refused_machine_save_keeps_every_staged_value_on_the_old_base(self):
         change = {**KEPT, "limits": {**BALANCED, "cpu": {**BALANCED["cpu"], "upper": LOWERED}}, "base": MACHINE["base"]}
-        kept = {"toasts": [["400"]], "asked": 1, "base": MACHINE["base"], "upper": LOWERED, "cap": CAP, "epp": EPP, "change": change, "hidden": False}
+        kept = {"toasts": [["400"]], "asked": 1, "base": MACHINE["base"], "upper": LOWERED, "held": HELD, "epp": EPP, "change": change, "hidden": False}
         self.assertEqual(self.data["conflict"]["refused"], kept)
 
     def test_a_poll_in_flight_across_a_machine_save_never_brings_back_the_values_before_it(self):
-        saved = {"toasts": [["Saved"]], "asked": 1, "base": FRESH["base"], "upper": FRESH["bands"]["cpu"]["upper"], "cap": FRESH["temp_cap_c"], "epp": FRESH["epp"], "change": None, "hidden": True}
+        saved = {"toasts": [["Saved"]], "asked": 1, "base": FRESH["base"], "upper": FRESH["bands"]["cpu"]["upper"], "held": FRESH["thermal"]["steps"]["hold"]["upper"]["median"], "epp": FRESH["epp"], "change": None, "hidden": True}
         self.assertEqual(self.data["conflict"]["saved"], saved)
 
     def test_a_gauge_without_a_reading_or_a_full_scale_drops_that_aria_value_instead_of_an_empty_one(self):
@@ -447,7 +447,7 @@ class TestMachineLeaves(unittest.TestCase):
     def test_one_save_signs_every_change_once_and_sends_it_with_that_proof(self):
         save = self.data["save"]
         self.assertFalse(save["staged"])
-        items = [{"kind": "limits", "limits": CHANGE["limits"]}, {"kind": "queue", "argv": ["config", "set", "load_limits.temp_cap_c", str(CAP)]}]
+        items = [{"kind": "limits", "limits": CHANGE["limits"]}, {"kind": "queue", "argv": ["config", "set", f"load_limits.thermal.{PATH}", str(HELD)]}]
         self.assertEqual(save["signed"], [{"path": "/api/machine/sign", "payload": CHANGE, "label": "Machine", "items": items}])
         self.assertEqual(save["sent"], [{"path": "/api/machine", "body": {**CHANGE, "proof": "page-proof"}}])
         self.assertTrue(save["after"])

@@ -51,9 +51,10 @@ SIBLINGS = {
 TOOLS = {"gates": SKILLS / "kvb-check-gate" / "scripts" / "gates.py", "untrusted": SKILLS / "kvb-org-radio" / "scripts" / "untrusted.py"}
 HOST_SKILLS = Path.home() / ".agents" / "skills"
 EXE = os.path.realpath(sys.executable)
+THERMAL_FILE = HERE.parent / "thermal.json"
 CODE_FILES = tuple(
     path.relative_to(SKILLS)
-    for path in (SCRIPT, *(HERE / "core" / f"{name}.py" for name in ("common", *PART_NAMES)), *SIBLINGS.values())
+    for path in (SCRIPT, *(HERE / "core" / f"{name}.py" for name in ("common", *PART_NAMES)), *SIBLINGS.values(), THERMAL_FILE)
 )
 POLL_SECONDS = 20
 CLAIM_SECONDS = 3 * POLL_SECONDS
@@ -153,16 +154,12 @@ OPERATOR = "Operator"
 CALL_SHOWN = 200
 NICE = ("nice", "-n", "10")
 IONICE = ("ionice", "-c3")
-HEAT = {"temp_cap_c": 90, "held_nice": 1, "light_span_c": 10}
-TEMP_CAPS = (60, 100)
-LIGHT_SPANS = (0, 30)
-HELD_NICE = (0, 1)
 SYS_ENV = "KVB_QUEUE_SYS"
 SYS = Path(os.environ.get(SYS_ENV) or "/sys")
 NO_SENSOR = "no coretemp sensor: thermal gate off"
 FULL, SMALL, NONE = "full", "small", "none"
-STEP_HYSTERESIS = 5
 THERMAL = "thermal_step"
+READINGS = "thermal_readings"
 REVIEW_NEED_GB = 0
 REVIEW_KIND = "review"
 REVIEW_SLOTS = 2

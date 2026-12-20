@@ -1,9 +1,10 @@
 """Returns:
     The Machine panel of requirement 308: the host sampler's temperature,
     throttle share, load, clock and throughput (requirement 314) and energy
-    preference, the queue's temperature cap
-    and held-job niceness, the CPU and RAM band, and one signed save of all
-    of them, which Controls › Machine makes (requirement 313).
+    preference, the queue's core temperatures, thermal steps and polls
+    (requirement 410) and held-job niceness, the CPU and RAM band, and one
+    signed save of all of them, which Controls › Machine makes (requirement
+    313).
 """
 
 from __future__ import annotations
@@ -21,7 +22,9 @@ from .skill_scripts import OPERATOR_SCRIPT
 
 WINDOW = 15 * 60
 INTERVAL = 60
-HEAT_KEYS = ("load_limits.temp_cap_c", "load_limits.held_nice")
+HEAT_KEYS = ("load_limits.held_nice", *(f"load_limits.{name}" for name in signing.QUEUE_SETTINGS["load_limits"] if name.startswith("thermal.")))
+CORES = ("min", "median", "max")
+GATE = ("steps", "polls", "bounds", "legacy", "fallback", "step", "reason")
 BANDED = ("cpu", "ram")
 EPP_SCRIPT = "set_epp"
 EPP_ROW = "machine-epp"
@@ -74,8 +77,39 @@ def bands_of(limits: object) -> dict | None:
 
 def heat_argv(key: object, value: object) -> list[str]:
     if key not in HEAT_KEYS or not isinstance(value, str):
-        raise ToolError(f"{key} is no Machine panel setting; one of {', '.join(HEAT_KEYS)}")
+        raise ToolError(f"{key} is no Machine panel setting; load_limits.held_nice or a load_limits.thermal value")
     return signing.queue_argv(["config", "set", key, value])
+
+
+def heat_items(config: dict) -> list[dict]:
+    """Returns:
+        The queue items of config {HEAT_KEYS key: plain number text}: one
+        `config set` of every load_limits.thermal value together, which
+        queue.py checks as one change (requirement 410), then one per
+        other key.
+    """
+    single = [heat_argv(key, value) for key, value in config.items()]
+    thermal = [part for argv in single if argv[2].startswith("load_limits.thermal.") for part in argv[2:]]
+    together = [signing.queue_item(signing.queue_argv(["config", "set", *thermal]))] if thermal else []
+    return together + [signing.queue_item(argv) for argv in single if not argv[2].startswith("load_limits.thermal.")]
+
+
+def thermal_view(learned: dict) -> dict:
+    """Args:
+        learned: what `queue.py learned --json` printed, {} without it.
+
+    Returns:
+        {temp_min_c, temp_median_c, temp_max_c, thermal}: the core readings
+        of its thermal_gate (None each without one) and its steps, polls,
+        thermal.json bounds, legacy and fallback flags, step and reason (None without a
+        thermal_gate), which the panel's inputs start from and stay within
+        (requirement 410 decision 7).
+    """
+    gate = learned.get("thermal_gate")
+    gate = gate if isinstance(gate, dict) else {}
+    reading = gate.get("reading") if isinstance(gate.get("reading"), dict) else {}
+    cores = {f"temp_{name}_c": number(reading.get(name)) for name in CORES}
+    return {**cores, "thermal": {key: gate.get(key) for key in GATE} if isinstance(gate.get("steps"), dict) else None}
 
 
 def epp_script(row: dict) -> tuple[bool, list[str]]:
@@ -102,12 +136,12 @@ class Machine:
     def machine_view(self) -> dict:
         """Returns:
             {t, temp_c, throttle_pct, cpu, load, clock_mhz, clock_max_mhz,
-            throughput_pct, epp, epp_choices, temp_cap_c, held_nice, bands,
-            stops, limits, base, epp_ready}: the newest samples.jsonl row's
-            readings, clock_mhz, clock_max_mhz (the clock gauge's full scale)
-            and throughput_pct those of requirement 314, throttle_pct as
-            throttle_mean() over the last 15 minutes, the effective
-            temp_cap_c and held_nice
+            throughput_pct, epp, epp_choices, temp_min_c, temp_median_c,
+            temp_max_c, thermal, held_nice, bands, stops, limits, base,
+            epp_ready}: the newest samples.jsonl row's readings, clock_mhz,
+            clock_max_mhz (the clock gauge's full scale) and throughput_pct
+            those of requirement 314, throttle_pct as throttle_mean() over
+            the last 15 minutes, thermal_view() and the effective held_nice
             `queue.py learned --json` prints (None without it), the CPU and
             RAM band of the limits in force (bands_of()), the stop level of
             each as a percent of its current total (storage_bands(), None
@@ -132,7 +166,7 @@ class Machine:
             "t": row.get("t"), "temp_c": number(row.get("temp_c")), "throttle_pct": throttle_mean(rows, now), "cpu": number(row.get("cpu")), "load": number(row.get("load")),
             "clock_mhz": number(row.get("clock_mhz")), "clock_max_mhz": number(row.get("clock_max_mhz")), "throughput_pct": number(row.get("throughput_pct")),
             "epp": row.get("epp") if isinstance(row.get("epp"), str) else None, "epp_choices": choices,
-            "temp_cap_c": number(heat.get("temp_cap_c")), "held_nice": number(heat.get("held_nice")),
+            **thermal_view(learned), "held_nice": number(heat.get("held_nice")),
             "bands": bands_of(held), "stops": {metric: number(resolved[metric]["stop"]) if resolved else None for metric in BANDED}, "limits": held, "base": view["base"], "epp_ready": ready,
         }
 
@@ -152,7 +186,7 @@ class Machine:
         config = payload["config"]
         if not isinstance(config, dict):
             raise ToolError("config is no {key: value} object")
-        queue = [signing.queue_item(heat_argv(key, value)) for key, value in config.items()]
+        queue = heat_items(config)
         epp = payload["epp"]
         ready, choices = self.epp_state() if epp is not None else (False, [])
         if epp is not None and not ready:

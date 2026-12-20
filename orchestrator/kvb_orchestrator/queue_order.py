@@ -29,7 +29,7 @@ RESOURCES = ("cpu_percent", "ram_bytes", "disk_bytes")
 LEARNED_ARGS = ("learned", "--json")
 LEARNED_KEYS = {"kinds": dict, "signatures": list, "budget_percent": dict, "ram_cap_percent": dict, "load_limits": dict, "slot_limits": dict, "history": list}
 LEARNED_LAYER_KEYS = {"table": list, "overrides": list}
-LEARNED_CONTROL_KEYS = {"strategy": dict, "policy": dict, "policy_bounds": dict, "priority_profiles": list, "priority_ladder": list, "pause": dict, "paused": dict, "swap": dict}
+LEARNED_CONTROL_KEYS = {"strategy": dict, "policy": dict, "policy_bounds": dict, "priority_profiles": list, "priority_ladder": list, "pause": dict, "paused": dict, "swap": dict, "thermal_gate": dict}
 PROFILE_MODE = re.compile(r"(?![- ])[A-Za-z0-9 _-]{1,32}(?<! )")
 RING_KEYS = {"colour": str, "style": str, "width": int}
 SPREAD_KEYS = ("p85_s", "p95_s")
@@ -325,9 +325,9 @@ def learned_of(stdout: str | None) -> dict | None:
         What `queue.py learned --json` printed when it is an object holding
         every key of LEARNED_KEYS with its type, else None; with each key
         of LEARNED_LAYER_KEYS (requirement 270) and LEARNED_CONTROL_KEYS
-        (the strategy, policy, profiles, ladder, pause and swap of 334, 285,
-        335, 322 and 327) it holds with its type; paused is None while the
-        queue runs.
+        (the strategy, policy, profiles, ladder, pause, swap and thermal gate
+        of 334, 285, 335, 322, 327 and 410) it holds with its type; paused is
+        None while the queue runs.
     """
     data = None if stdout is None else parsed(stdout)
     if not isinstance(data, dict) or not all(isinstance(data.get(key), kind) for key, kind in LEARNED_KEYS.items()):

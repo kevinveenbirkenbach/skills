@@ -375,3 +375,5 @@ skill defines the format.
 - [407 - Galaxy Asset Plan](407-galaxy-asset-plan.md)
 - [408 - Galaxy Performance Tiers](408-galaxy-performance-tiers.md)
 - [409 - Rebind on a Name Conflict](409-rebind-on-a-name-conflict.md)
+- [410 - Queue Thermal Gate on Core Statistics](410-queue-thermal-core-statistics.md)
+- [411 - Thermal Track Over Time](411-thermal-track-over-time.md)

@@ -153,10 +153,10 @@ class TestHoldStderr(unittest.TestCase):
         spoken = self.hold(sys.executable, "-c", "import sys; sys.stderr.write('own\\n')")
         self.assertEqual((spoken.returncode, spoken.stderr), (0, f"queue: {HOT_OFF}\nown\n"))
         learned = self.run_queue("learned", "--json")
-        self.assertEqual(json.loads(learned.stdout)["thermal"], {"temp_c": None, "temp_cap_c": 90, "note": HOT_OFF})
+        self.assertEqual(json.loads(learned.stdout)["thermal"], {"temp_c": None, "note": HOT_OFF})
         hwmon(self.base / "sys", 2, "coretemp", "61000")
         self.env["KVB_QUEUE_SYS"] = str(self.base / "sys")
-        self.assertEqual(json.loads(self.run_queue("learned", "--json").stdout)["thermal"], {"temp_c": 61.0, "temp_cap_c": 90, "note": None})
+        self.assertEqual(json.loads(self.run_queue("learned", "--json").stdout)["thermal"], {"temp_c": 61.0, "note": None})
         sensed = self.hold("true")
         self.assertEqual((sensed.returncode, sensed.stderr), (0, ""))
 

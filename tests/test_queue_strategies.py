@@ -11,6 +11,9 @@ NOW, HOUR = fixtures.NOW, fixtures.HOUR
 STRATEGY = fixtures.REPO_ROOT / "skills" / "kvb-org-queue" / "scripts" / "strategy.py"
 LADDER = fixtures.REPO_ROOT / "skills" / "kvb-org-queue" / "scripts" / "ladder.py"
 TODAY = "jump,move,hotfix,profile,rank,agent,order"
+SHIP = {"thermal": {"polls": 2, "hold": {"upper": {"max": 95}, "lower": {"max": 90}}, "light": {"upper": {"max": 85}, "lower": {"max": 80}}},
+        "held_nice": 1, "legacy": {"temp_cap_c": 90, "light_span_c": 10, "hysteresis_c": 5},
+        "presets": {"cool": {"thermal": {"polls": 2, "hold": {"upper": {"max": 85}, "lower": {"max": 80}}, "light": {"upper": {"max": 75}, "lower": {"max": 70}}}}}}
 
 
 class TestStrategies(unittest.TestCase):
@@ -19,24 +22,25 @@ class TestStrategies(unittest.TestCase):
         cls.strategy = fixtures._load(STRATEGY)
 
     def test_the_five_strategies_ship_every_value_and_balanced_is_todays(self):
-        self.assertEqual(set(self.strategy.PRESETS), {"balanced", "throughput", "fair", "hotfix", "cool"})
-        for name, preset in self.strategy.PRESETS.items():
+        presets = self.strategy.presets(SHIP)
+        self.assertEqual(set(presets), {"balanced", "throughput", "fair", "hotfix", "cool"})
+        for name, preset in presets.items():
             with self.subTest(strategy=name):
                 self.assertEqual(set(preset), set(self.strategy.PRESET_KEYS))
-        self.assertEqual(self.strategy.label({}), "Balanced")
-        self.assertEqual(self.strategy.PRESETS["throughput"]["strategy.order"], "shortest")
-        self.assertEqual(self.strategy.PRESETS["cool"]["load_limits.temp_cap_c"], 80)
-        self.assertEqual(self.strategy.PRESETS["hotfix"]["strategy.backfill"], 0)
+        self.assertEqual(self.strategy.label({}, SHIP), "Balanced")
+        self.assertEqual(presets["throughput"]["strategy.order"], "shortest")
+        self.assertEqual((presets["cool"]["load_limits.thermal"], presets["fair"]["load_limits.thermal"]), (SHIP["presets"]["cool"]["thermal"], SHIP["thermal"]))
+        self.assertEqual(presets["hotfix"]["strategy.backfill"], 0)
 
     def test_setting_one_value_after_a_strategy_reports_custom_and_picking_it_again_resets_every_value(self):
-        picked = self.strategy.applied({"load_limits": {"cpu_percent": 90}}, "throughput")
-        self.assertEqual(self.strategy.label(picked), "Throughput")
+        picked = self.strategy.applied({"load_limits": {"cpu_percent": 90}}, "throughput", SHIP)
+        self.assertEqual(self.strategy.label(picked, SHIP), "Throughput")
         self.assertEqual(picked["load_limits"]["cpu_percent"], 90)
         changed = {**picked, "load_limits": {**picked["load_limits"], "band_high": 91}}
-        self.assertEqual(self.strategy.label(changed), "Custom (from Throughput)")
-        self.assertEqual(self.strategy.changed_keys(changed), ["load_limits.band_high"])
-        again = self.strategy.applied(changed, "throughput")
-        self.assertEqual(self.strategy.label(again), "Throughput")
+        self.assertEqual(self.strategy.label(changed, SHIP), "Custom (from Throughput)")
+        self.assertEqual(self.strategy.changed_keys(changed, SHIP), ["load_limits.band_high"])
+        again = self.strategy.applied(changed, "throughput", SHIP)
+        self.assertEqual(self.strategy.label(again, SHIP), "Throughput")
         self.assertEqual(again["load_limits"]["band_high"], 95)
 
     def test_every_policy_value_is_a_bounded_key_and_an_out_of_bounds_value_names_its_bound(self):

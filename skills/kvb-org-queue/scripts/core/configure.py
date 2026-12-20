@@ -6,7 +6,6 @@ import os
 import time
 
 from kvbq_common import (
-    HEAT,
     HISTORY_SHOWN,
     KIND_SETTINGS,
     NUMBER,
@@ -30,13 +29,24 @@ from kvbq_common import (
     swapgate,
     watch,
 )
-from kvbq_heat import heat, thermal_state
+from kvbq_heat import (
+    HEAT_KEYS,
+    KEY,
+    LEGACY_KEYS,
+    MAPS,
+    gate_state,
+    in_force,
+    shipped,
+    thermal_state,
+)
 from kvbq_learning import history_rows, learned, limits
 from kvbq_overrides import live_overrides, steered
 from kvbq_settings import (
     caps,
     config,
     config_problem,
+    key_problem,
+    migrated,
     order_rule,
     rules_of,
     write_config,
@@ -56,8 +66,8 @@ def learnings(cfg: dict, signatures: dict[tuple[str, str], dict], kinds: dict[st
         and ram_cap, runs 0 for a kind without rows), slot_limit and
         slot_source (history.slot_limits())}; signatures: one object per
         learned kind and signature with its values; budget_percent,
-        ram_cap_percent, load_limits (with heat() filled in) and
-        slot_limits of the config; thermal: thermal_state(); history:
+        ram_cap_percent, load_limits (in_force()) and slot_limits of the
+        config; thermal: thermal_state(); history:
         the last HISTORY_SHOWN rows by end; table: control_rows(), one row
         per kind and subkind; overrides: every override in force (the
         OVERRIDES steered() put on kinds), each with the learned value of
@@ -80,7 +90,7 @@ def learnings(cfg: dict, signatures: dict[tuple[str, str], dict], kinds: dict[st
             {"kind": kind, "signature": name, **stats}
             for (kind, name), stats in sorted(signatures.items(), key=lambda item: item[0][::-1]) if kind != history.ANY_KIND
         ],
-        "budget_percent": cfg["budget_percent"], history.RAM_CAP: ram_caps, "load_limits": {**cfg["load_limits"], **heat(cfg)}, SLOT_LIMITS: caps(cfg), "thermal": thermal_state(cfg, SYS),
+        "budget_percent": cfg["budget_percent"], history.RAM_CAP: ram_caps, "load_limits": in_force(cfg), SLOT_LIMITS: caps(cfg), "thermal": thermal_state(cfg, SYS),
         "history": sorted(rows, key=lambda row: row["end"])[-HISTORY_SHOWN:],
     }
 
@@ -140,12 +150,15 @@ def controls_of(cfg: dict, data: dict, now: float) -> dict:
         {name: value} and policy_bounds {name: [low, high]} (requirement
         334), priority_profiles with their sentence and preset flag (285
         decision 11), priority_ladder (ladders.shown(), 335), pause, the
-        pausing.settings(), paused, the record in force or None (322), and
-        swap, swapgate.summary() of this reading (327 decision 5).
+        pausing.settings(), paused, the record in force or None (322),
+        swap, swapgate.summary() of this reading (327 decision 5), and
+        thermal_gate, gate_state() of the store (410 decision 7).
     """
+    ship = shipped()
     return {
-        STRATEGY: {"name": strategies.name_of(cfg), "label": strategies.label(cfg), "changed": strategies.changed_keys(cfg),
-                   ORDER: order_rule(cfg), strategies.BACKFILL: int(strategies.backfill(cfg)), "presets": strategies.PRESETS},
+        "thermal_gate": gate_state(cfg, data, SYS, now),
+        STRATEGY: {"name": strategies.name_of(cfg), "label": strategies.label(cfg, ship), "changed": strategies.changed_keys(cfg, ship),
+                   ORDER: order_rule(cfg), strategies.BACKFILL: int(strategies.backfill(cfg)), "presets": strategies.presets(ship)},
         strategies.POLICY_KEY: strategies.policy(cfg),
         "policy_bounds": {name: [low, high] for name, (_, low, high) in strategies.POLICY.items()},
         priorities.PROFILES: [{**p, "sentence": priorities.sentence(p), "preset": p["name"] in priorities.PRESET_NAMES}
@@ -198,7 +211,7 @@ def bound_problem(key: str, value: float) -> str | None:
     if key == f"load_limits.{lightgate.NICE_KEY}":
         levels = lightgate.NICE_LEVELS
         return None if isinstance(value, int) and value in levels else f"{key} takes a whole nice level from {levels[0]} to {levels[-1]}"
-    if key in (f"load_limits.{name}" for name in (*HEAT, OVERBOOK_KEY)) or key.partition(".")[0] in (STRATEGY, strategies.POLICY_KEY, pausing.KEY):
+    if key in (f"load_limits.{name}" for name in (*HEAT_KEYS, OVERBOOK_KEY)) or key.partition(".")[0] in (STRATEGY, strategies.POLICY_KEY, pausing.KEY):
         return None
     if value <= 0:
         return f"{key} must lie above 0"
@@ -213,7 +226,7 @@ def changed_config(cfg: dict, key: str, text: str) -> dict:
             (strategies.applied(), requirement 334); priority_ladder
             (ladders.parsed(), requirement 335).
         text: the new value, a plain decimal number, for strategy.order one
-            of ORDER_RULES, for strategy one of strategies.PRESETS, for
+            of ORDER_RULES, for strategy one of strategies.PRESET_NAMES, for
             priority_ladder the soft steps in order.
 
     Returns:
@@ -225,9 +238,9 @@ def changed_config(cfg: dict, key: str, text: str) -> dict:
     if key.partition(".")[0] == pausing.KEY and os.environ.get("CLAUDE_CODE_SESSION_ID"):
         fail(f"{key} is the operator's setting: only a signed hub change through the runner sets it")
     if key == STRATEGY:
-        if text not in strategies.PRESETS:
-            fail(f"{key} is one of {', '.join(strategies.PRESETS)}")
-        return checked_change(strategies.applied(cfg, text))
+        if text not in strategies.PRESET_NAMES:
+            fail(f"{key} is one of {', '.join(strategies.PRESET_NAMES)}")
+        return checked_change(strategies.applied(cfg, text, shipped()))
     if key == ladders.KEY:
         ladder = ladders.parsed(text)
         if isinstance(ladder, str):
@@ -257,11 +270,72 @@ def checked_change(changed: dict) -> dict:
     return changed
 
 
+def config_change(cfg: dict, pairs: list[tuple[str, str]]) -> dict:
+    """Args:
+        cfg: the config file's content.
+        pairs: (key, new value) of one `config set`: one key as for
+            changed_config(), or one or more settings under
+            load_limits.thermal (thermal_change()).
+
+    Returns:
+        thermal_change() for keys under load_limits.thermal, else
+        changed_config(); fail() on several keys that are not all thermal
+        values, and on load_limits.temp_cap_c or light_span_c while the
+        config sets load_limits.thermal, which replaced them (requirement
+        410 decision 6).
+    """
+    thermal = [key.startswith(f"load_limits.{KEY}.") for key, _ in pairs]
+    if all(thermal):
+        return thermal_change(cfg, pairs)
+    if len(pairs) > 1:
+        fail(f"only load_limits.{KEY} values change together in one config set; set the others one at a time")
+    key, text = pairs[0]
+    if key in {f"load_limits.{name}" for name in LEGACY_KEYS} and KEY in cfg.get("load_limits", {}):
+        fail(f"{key} gives way to load_limits.{KEY}, which this config sets: change the upper and lower values of its hold and light steps instead")
+    return changed_config(cfg, key, text)
+
+
+def placed(tree: dict, path: list[str], value: float) -> dict:
+    """Returns:
+        A copy of tree with value at path, every map on the way copied or
+        made.
+    """
+    head, *rest = path
+    return {**tree, head: placed(tree.get(head, {}), rest, value) if rest else value}
+
+
+def thermal_change(cfg: dict, pairs: list[tuple[str, str]]) -> dict:
+    """Returns:
+        migrated() cfg with each plain decimal number text at its key,
+        load_limits.thermal.polls or load_limits.thermal.<step>.<side>.<metric>,
+        all at once and then the config check, which names the bound, the
+        upper a lower must stay below or the side a metric lacks; fail() on
+        a bound, an unknown setting, a map or no number, the reason named
+        (key_problem()).
+    """
+    base = migrated(cfg)
+    limits = base.get("load_limits", {})
+    thermal = limits.get(KEY, {})
+    for key, text in pairs:
+        path = key.split(".")[2:]
+        problem = key_problem(path)
+        if problem is not None:
+            fail(problem)
+        if path in MAPS:
+            fail(f"{key} is a map; set one of its values")
+        if not NUMBER.fullmatch(text):
+            fail(f"{text!r} is no plain decimal number")
+        thermal = placed(thermal, path, float(text) if "." in text else int(text))
+    return checked_change({**base, "load_limits": {**limits, KEY: thermal}})
+
+
 def cmd_config(args: argparse.Namespace) -> int:
-    cfg = stored_config()
-    changed = changed_config(cfg, args.key, args.value)
+    if len(args.more) % 2:
+        fail("config set takes a value after every key")
+    pairs = [(args.key, args.value), *zip(args.more[::2], args.more[1::2], strict=True)]
+    changed = config_change(stored_config(), pairs)
     write_config(changed)
-    print(f"config {args.key} = {args.value}; strategy {strategies.label(changed)}")
+    print(f"config {', '.join(f'{key} = {value}' for key, value in pairs)}; strategy {strategies.label(changed, shipped())}")
     return 0
 
 

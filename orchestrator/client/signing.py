@@ -82,7 +82,7 @@ PRIORITY_SCOPES = {"--agent": PRIORITY_AGENT, "--kind": QUEUE_KIND, "--subkind":
 PRIORITY_VERBS = {"set": True, "rm": False}
 PROFILE_KNOBS = {"--order": re.compile(r"leads|keeps_rank"), "--admit": re.compile(r"past_band|reserve|queue"), "--others": re.compile(r"beside|alone"),
                  "--colour": re.compile(r"#[0-9a-f]{6}"), "--style": re.compile(r"solid|dashed|dotted"), "--width": re.compile(r"[1-4]")}
-QUEUE_SETTINGS = {"budget_percent": ("ram", "cpu"), "load_limits": ("cpu_percent", "mem_percent", "sample_seconds", "band_low", "band_high", "light_nice", "core_ceiling", "core_floor", "temp_cap_c", "held_nice", "light_span_c", "cpu_overbook_percent"),
+QUEUE_SETTINGS = {"budget_percent": ("ram", "cpu"), "load_limits": ("cpu_percent", "mem_percent", "sample_seconds", "band_low", "band_high", "light_nice", "core_ceiling", "core_floor", "held_nice", "cpu_overbook_percent", "thermal.polls", *(f"thermal.{step}.{side}.{metric}" for step in ("hold", "light") for side in ("upper", "lower") for metric in ("package", "min", "median", "max"))),
                   "strategy": ("backfill",), "policy": ("drain_after_minutes", "idle_minutes", "ramp_seconds", "admit_seconds", "log_cap_mb", "log_age_hours", "override_hours"),
                   "pause": ("who", "start_now", "light", "card_rows"), "slot_limits": None, "ram_cap_percent": None}
 QUEUE_WORDS = {"strategy": re.compile(r"balanced|throughput|fair|hotfix|cool"), "strategy.order": re.compile(r"fifo|lifo|shortest|fair|wsjf|smallest_ram"),
@@ -692,28 +692,21 @@ def started_ids(argv: list[str]) -> list[str]:
 
 def queue_argv(argv: object) -> list[str]:
     """Args:
-        argv: the queue.py arguments: `override`, `jump` or `barrier` with
-            1 to QUEUE_IDS different ids QUEUE_ID matches (a barrier
-            optionally ending in --lift, an override in MODE with one of
-            START_MODES, requirement 285); `priority set|rm`
-            (priority_rule()); `move <id> --before <id>` with two
-            different such ids (requirement 249); `cancel <id> --operator
-            --reason <text>` with such an id and a reason of 1 to 300
-            characters, none a control, line separator or bidirectional
-            override, that starts with neither a dash nor a space and ends
-            without a space; `overrides set <scope> ...` (override_set());
-            `overrides reset --all` or `overrides reset` with 1 to
-            QUEUE_IDS different ids OVERRIDE_ID matches; or
-            `config set <key> <value>` with a key of QUEUE_SETTINGS
-            (`<section>.<name>`, a kind QUEUE_KIND matches for a section
-            mapped to None) and a value QUEUE_VALUE matches, or a key of
-            QUEUE_WORDS with a value its pattern matches (334, 335);
-            `priority profile ...` (profile_change(), 285); `pause`,
-            `pause --for <hours>` (QUEUE_VALUE) or `resume` (322).
+        argv: the queue.py arguments: `override`, `jump` or `barrier` with 1 to QUEUE_IDS different ids QUEUE_ID
+            matches (a barrier optionally ending in --lift, an override in MODE with one of START_MODES, requirement
+            285); `priority set|rm` (priority_rule()); `move <id> --before <id>` with two different such ids
+            (requirement 249); `cancel <id> --operator --reason <text>` with such an id and a reason of 1 to 300
+            characters, none a control, line separator or bidirectional override, that starts with neither a dash nor
+            a space and ends without a space; `overrides set <scope> ...` (override_set()); `overrides reset --all` or
+            `overrides reset` with 1 to QUEUE_IDS different ids OVERRIDE_ID matches; or `config set <key> <value>`
+            with a key of QUEUE_SETTINGS (`<section>.<name>`, a kind QUEUE_KIND matches for a section mapped to None)
+            and a value QUEUE_VALUE matches, several such pairs all of load_limits.thermal (410), or a key of
+            QUEUE_WORDS with a value its pattern matches (334, 335); `priority profile ...` (profile_change(), 285);
+            `pause`, `pause --for <hours>` (QUEUE_VALUE) or `resume` (322).
 
     Returns:
-        argv, the hub and the runner check it the same way; queue.py checks
-        the values against the config and the queue itself.
+        argv, the hub and the runner check it the same way; queue.py checks the values against the config and the
+        queue itself.
 
     Raises:
         Refused for every other argv.
@@ -747,13 +740,25 @@ def queue_argv(argv: object) -> list[str]:
         return argv
     if len(argv) == 5 and argv[0] == "cancel" and argv[2:4] == ["--operator", "--reason"] and QUEUE_ID.fullmatch(argv[1]) and re.fullmatch(r"(?![- ])[^\x00-\x1f\x7f-\x9f\N{LINE SEPARATOR}\N{PARAGRAPH SEPARATOR}\N{LEFT-TO-RIGHT EMBEDDING}-\N{RIGHT-TO-LEFT OVERRIDE}\N{LEFT-TO-RIGHT ISOLATE}-\N{POP DIRECTIONAL ISOLATE}]{1,300}(?<! )", argv[4]):
         return argv
-    if len(argv) != 4 or argv[:2] != ["config", "set"] or not QUEUE_VALUE.fullmatch(argv[3]):
-        raise Refused("the argv is no queue.py override|jump|barrier <id>..., move <id> --before <id>, cancel <id> --operator --reason <text>, overrides set|reset, priority set|rm or config set <key> <value> with a plain number")
-    section, _, name = argv[2].partition(".")
-    names = QUEUE_SETTINGS.get(section, ())
-    if not (QUEUE_KIND.fullmatch(name) if names is None else name in names):
-        raise Refused(f"{argv[2]} is no queue setting the hub may change")
+    refused = config_refusal(argv)
+    if refused is not None:
+        raise Refused(refused)
     return argv
+
+
+def config_refusal(argv: list[str]) -> str | None:
+    """Returns:
+        Why argv is no `config set` queue_argv() takes, None when it is one.
+    """
+    if len(argv) < 4 or len(argv) % 2 or argv[:2] != ["config", "set"] or not all(QUEUE_VALUE.fullmatch(value) for value in argv[3::2]):
+        return "the argv is no queue.py override|jump|barrier <id>..., move <id> --before <id>, cancel <id> --operator --reason <text>, overrides set|reset, priority set|rm or config set <key> <value> with a plain number"
+    return next((f"{key} is no queue setting the hub may change{' with others' * (len(argv) > 4)}" for key in argv[2::2] if not settable(key, len(argv) > 4)), None)
+
+
+def settable(key: str, together: bool) -> bool:
+    section, _, name = key.partition(".")
+    names = QUEUE_SETTINGS.get(section, ())
+    return bool(QUEUE_KIND.fullmatch(name) if names is None else name in names) and (not together or key.startswith("load_limits.thermal."))
 
 
 def schedule_item(argv: list[str]) -> dict:
@@ -775,18 +780,14 @@ def task_file(path: str) -> bool:
 
 def schedule_argv(argv: object) -> list[str]:
     """Args:
-        argv: the schedules.py arguments of one foreign row: `timer <unit>`
-            (a user timer SCHEDULE_UNIT matches, never a kvb-orchestrator-
-            one) with exactly one of `--on`, `--off`, `--reset`,
-            `--calendar <expr>` (SCHEDULE_CALENDAR) or `--at <HH:MM> ...`
-            (1 to SCHEDULE_TIMES distinct times), or `cron <file> <id>`
-            (an absolute .claude/scheduled_tasks.json, a TASK_ID) with
-            `--cron <5 fields>` (CRON) or `--remove`.
+        argv: the schedules.py arguments of one foreign row: `timer <unit>` (a user timer SCHEDULE_UNIT matches,
+            never a kvb-orchestrator- one) with exactly one of `--on`, `--off`, `--reset`, `--calendar <expr>`
+            (SCHEDULE_CALENDAR) or `--at <HH:MM> ...` (1 to SCHEDULE_TIMES distinct times), or `cron <file> <id>` (an
+            absolute .claude/scheduled_tasks.json, a TASK_ID) with `--cron <5 fields>` (CRON) or `--remove`.
 
     Returns:
-        argv, the hub and the runner check it the same way; schedules.py
-        validates the calendar with systemd-analyze and accepts only the
-        task files it lists itself.
+        argv, the hub and the runner check it the same way; schedules.py validates the calendar with systemd-analyze
+        and accepts only the task files it lists itself.
 
     Raises:
         Refused for every other argv.

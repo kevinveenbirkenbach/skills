@@ -3,18 +3,20 @@
 
   /**
    * @param {Object} gauge an entry of MachinePanel.GAUGES.
-   * @returns {Object} {gauge, root, value, fill, cap}: one gauge with its icon and one-line name, the tooltip naming the
-   * source file and unit, and for the temperature the cap marker; cap the dashed cap marker, null but for the
-   * temperature.
+   * @returns {Object} {gauge, root, value, fill, cap, cores}: one gauge with its icon and one-line name, the tooltip
+   * naming the source file and unit, and for the temperature the hold marker and the core median and max beside the
+   * package (MachinePanel.cores(), requirement 410 decision 7); cap and cores null but for the temperature.
    */
   function machineGauge(gauge) {
     const value = h("span", {class: "mach-value"}, "–");
     const fill = h("span", {class: "mach-fill"});
-    const cap = gauge.id === "temp" ? h("span", {class: "mach-cap", "aria-hidden": "true", hidden: true}) : null;
+    const temp = gauge.id === "temp";
+    const cap = temp ? h("span", {class: "mach-cap", "aria-hidden": "true", hidden: true}) : null;
+    const cores = temp ? h("span", {class: "mach-cores"}) : null;
     const tip = cap ? `${gauge.tip}; ${MachinePanel.CAP_MARK}` : gauge.tip;
     const root = h("div", {class: `mach-gauge mach-${gauge.id}`, "data-gauge": gauge.id, role: "meter", "aria-valuemin": "0", ...named(gauge.name, tip), "data-tip": tip},
-      h("span", {class: "mach-name"}, icon(gauge.icon), h("span", {class: "mach-label"}, gauge.name)), value, h("span", {class: "mach-track"}, fill, cap));
-    return {gauge, root, value, fill, cap};
+      h("span", {class: "mach-name"}, icon(gauge.icon), h("span", {class: "mach-label"}, gauge.name)), value, h("span", {class: "mach-track"}, fill, cap), cores);
+    return {gauge, root, value, fill, cap, cores};
   }
 
   /**
@@ -41,6 +43,9 @@
       if (dom.cap) {
         dom.cap.hidden = found.cap === null;
         dom.cap.style.left = `${Math.round((found.cap || 0) * MachinePanel.PERCENT)}%`;
+      }
+      if (dom.cores) {
+        dom.cores.textContent = MachinePanel.cores(data);
       }
     }
   }
@@ -89,9 +94,9 @@
 
   /**
    * @returns {Element} the Resources › Machine leaf (requirements 308, 313, 314): the live gauges alone, temperature,
-   * throttle, load, clock and throughput, a link to Controls › Queue, where the band, the cap and "Jobs nachrangig"
-   * are steered (334 decision 3), and one to Controls › Machine for the energy preference; Resources shows, Controls
-   * steers.
+   * throttle, load, clock and throughput, a link to Controls › Queue, where the band, the thermal steps and "Jobs
+   * nachrangig" are steered (334 decision 3, 410 decision 7), and one to Controls › Machine for the energy preference;
+   * Resources shows, Controls steers.
    */
   function machineScreen() {
     const gauges = MachinePanel.GAUGES.map(machineGauge);
@@ -99,7 +104,7 @@
       queueTab.sub = QueueTab.sub("settings");
       keep(QueueTab.KEY, queueTab.sub);
     };
-    const steer = h("a", {class: "btn small soft icon-only mach-steer", "data-steer": "queue", href: Nav.hashOf("tasks", "queue"), on: {click: toQueue}, ...named("Controls › Queue", "Controls › Queue: the band, the temperature cap and Jobs nachrangig are steered there")}, icon("bi-sliders2"));
+    const steer = h("a", {class: "btn small soft icon-only mach-steer", "data-steer": "queue", href: Nav.hashOf("tasks", "queue"), on: {click: toQueue}, ...named("Controls › Queue", "Controls › Queue: the band, the thermal steps and Jobs nachrangig are steered there")}, icon("bi-sliders2"));
     const energy = h("a", {class: "btn small soft icon-only mach-steer", "data-steer": "energy", href: Nav.hashOf("rules", "machine"), ...named("Controls › Machine", "Controls › Machine: the energy preference is steered there")}, icon("bi-lightning-charge"));
     const panel = h("section", {class: "card mach-panel", "data-panel": "resources/machine", "aria-label": "Machine"}, h("div", {class: "mach-gauges"}, gauges.map((gauge) => gauge.root)));
     machineView.dom = {gauges, panel};

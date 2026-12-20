@@ -44,7 +44,7 @@ from kvbq_common import (
 )
 from kvbq_decision import Poll, aimed, decide, keep_target, labelled, latched
 from kvbq_escalation import DiskState, act, cleaned, cleanup_outcome, stall_logs
-from kvbq_heat import heat_step, package_heat
+from kvbq_heat import heat_step, pass_heat
 from kvbq_hold import pause
 from kvbq_learning import learned
 from kvbq_load import (
@@ -245,7 +245,7 @@ def passed(cfg: dict, view: dict, entry_id: str, sample: dict, outcome: Outcome,
     if pausing.expired(view, now):
         view.pop(pausing.KEY)
     halt = pausing.record(view, now)
-    hot = package_heat(cfg, SYS)
+    hot = pass_heat(cfg, view, SYS, now)
     poll = Poll(free_gb=free, now=now, signatures=signatures, kinds=kinds, loaded=loaded, load=load, drain=view.get(DRAIN),
                 target=aimd.target(state, band(cfg)), memory=sample["pressure"], granted=view.get(GRANTED), hot=hot,
                 pause=halt, step=heat_step(view, hot))
