@@ -8,6 +8,7 @@ const SignItems = (() => {
   const EVERYONE = "*";
   const QUESTION_SHOWN = 200;
   const CHOICE_CLASS = "call";
+  const PICKED = "\n";
   const CHOICE_REQUEST = "send me your open decisions as choices";
   const RULE_ID = /^[0-9a-f]{16}$/;
   const RAW_WORDS = "Unverified: runs exactly as typed, the same as Yes in Claude Code's dialog";
@@ -172,18 +173,31 @@ const SignItems = (() => {
   }
 
   /**
+   * @param {Object} decision a decision, its inbox item or Match card: options and multi.
+   * @param {string} label the answer: one label, the PICKED-joined labels of a multi decision, or Other text.
+   * @returns {Object[]} the options the answer picks, in option order, as multichoice.picked_labels() reads it; none
+   * for Other text.
+   */
+  function pickedOptions(decision, label) {
+    const options = decision.options || [];
+    const parts = decision.multi ? label.split(PICKED) : [label];
+    const ordered = options.filter((option) => parts.includes(option.label));
+    return ordered.length === parts.length && ordered.every((option, index) => option.label === parts[index]) ? ordered : [];
+  }
+
+  /**
    * @param {Object} shown the request the page lists for an approved entry.
    * @param {Object} entry that entry.
    * @returns {Object[]} what the approval signs beside the subject: the Match payload binding of an operator row and
-   * the row a review or the picked option of a decision hands over (handover.handover_item(), 383).
+   * the row a review or every picked option of a decision hands over, in option order (handover.handover_item(), 383).
    */
   function bound(shown, entry) {
     if (shown.kind === "operator" && typeof entry.payload === "string") {
       return [items.match(`operator:${shown.id}`, entry.payload)];
     }
-    const picked = shown.kind === "decision" && entry.verb === "approve" ? (shown.options || []).find((option) => option.label === entry.label) : null;
-    const handover = shown.kind === "review" ? shown.handover : picked ? picked.handover : null;
-    return handover ? [items.operator(handover.task, handover.command, handover.directory)] : [];
+    const picked = shown.kind === "decision" && entry.verb === "approve" ? pickedOptions(shown, entry.label) : [];
+    const handed = shown.kind === "review" ? [shown.handover] : picked.map((option) => option.handover);
+    return handed.filter(Boolean).map((handover) => items.operator(handover.task, handover.command, handover.directory));
   }
 
   /**
@@ -298,7 +312,7 @@ const SignItems = (() => {
   const unrendered = (signed, fields) => signed.flatMap((item) => (RENDERED[item.kind] || []).map((key) => item[key]))
     .filter((value) => typeof value === "string" && value !== "" && !(Array.isArray(fields) && fields.includes(value)));
 
-  return {EVERYONE, CHOICE_REQUEST, RAW_WORDS, items, rule, storedRule, ruleAsked, agent, choiceText, pyStrip, pySorted, requestMark, subject, bound, judged, differs, boundReview, boundAsk, viewWords, documentsOf, unrendered};
+  return {EVERYONE, CHOICE_REQUEST, RAW_WORDS, items, rule, storedRule, ruleAsked, agent, choiceText, pyStrip, pySorted, requestMark, subject, bound, pickedOptions, judged, differs, boundReview, boundAsk, viewWords, documentsOf, unrendered};
 })();
 if (typeof module === "object" && module.exports) {
   module.exports = SignItems;

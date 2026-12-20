@@ -15,6 +15,15 @@ HANDED_KINDS = ("queued", HANDED, "running", "needs_you", "failed", APPROVAL_EXP
 ROW_FACE = ("ref", "command", "directory", "sha256", "blocked", "blocked_by", "cli_since", "not_before", "awaits", "stale", "stale_reason")
 
 
+def faced_id(face: dict, task: str) -> str:
+    """Returns:
+        The id of the approved card that fronts the handed row task: the
+        face's own; for a multi decision, which hands over a row per picked
+        option (414), the face's id and task joined by ":", one card each.
+    """
+    return f"{face['id']}:{task}" if face.get("multi") else face["id"]
+
+
 def progress_card(card: dict, job: dict, face: dict | None) -> dict:
     """Args:
         card: the command card of a row a handover added (383).
@@ -37,7 +46,7 @@ def progress_card(card: dict, job: dict, face: dict | None) -> dict:
     progress = progress_of(job)
     kind = HANDED if card["blocked_kind"] == "queued" else card["blocked_kind"]
     blocked = f"Failed: exit {progress['code']}; fix the cause, then Retry under a new passkey signature, or dismiss it" if kind == "failed" else card["blocked"]
-    return {**face, **{key: card[key] for key in ROW_FACE}, "entry": "operator", "blocked": blocked, "blocked_kind": kind, "progress": progress}
+    return {**face, **{key: card[key] for key in ROW_FACE}, "id": faced_id(face, job["task"]), "entry": "operator", "blocked": blocked, "blocked_kind": kind, "progress": progress}
 
 
 def done_card(job: dict, face: dict) -> dict:
@@ -48,7 +57,7 @@ def done_card(job: dict, face: dict) -> dict:
     """
     progress = progress_of(job)
     row = {"ref": job["task"], "command": job["command"], "directory": job["directory"], "sha256": digest(job["command"]), "blocked_by": "", "cli_since": None, "not_before": None, "awaits": [], "stale": False, "stale_reason": ""}
-    return {**face, **row, "entry": "operator", "blocked": f"Done: {progress['result']}", "blocked_kind": DONE, "progress": progress}
+    return {**face, **row, "id": faced_id(face, job["task"]), "entry": "operator", "blocked": f"Done: {progress['result']}", "blocked_kind": DONE, "progress": progress}
 
 
 def handover_of(review: dict) -> dict | None:

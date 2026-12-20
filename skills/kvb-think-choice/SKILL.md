@@ -45,7 +45,10 @@ Merge duplicates and drop items a command can settle (those go to
   through the MCP tool `decision_request` (question, options, your agent
   name, the recommended label; an option that needs a visual comparison
   carries a `preview`); it shows as a choice card under "Waits on
-  Operator". About 30 s after sending, call `match_visible(id)`: radio the
+  Operator". Send independent yes/no items of one kind as one card with
+  `multi: true`: the operator ticks several under one signature, the pick
+  and `recommended` are labels in option order, one per line, and every
+  ticked option's `row` runs. About 30 s after sending, call `match_visible(id)`: radio the
   operator only when `listed` is true and `operator_polled_s_ago` is null
   or above 60, send it again when `listed` is false, and never ask whether
   the card arrived. `decision_wait` returns the pick with `message` and

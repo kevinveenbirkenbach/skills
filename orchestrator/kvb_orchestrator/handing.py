@@ -5,18 +5,21 @@ import time
 from .choosing import decision_status
 from .errors import Conflict, ToolError
 from .fields import decode, expect, field
-from .handover import SOURCES, add_args, bound_row, handover_item, latest_handed
+from .handover import SOURCES, add_args, handover_item, latest_handed
+from .multichoice import bound_rows
 from .records import stamp
 from .signed import ask_signed, review_signed, signing
 from .skill_scripts import OPERATOR_SCRIPT
 
 
-def retry_source(raw: object) -> str:
+def retry_source(raw: object) -> tuple[str, str]:
     """Args:
-        raw: the page's {"card"}: the approved card whose handed row failed.
+        raw: the page's {"card"}: the approved card whose handed row failed,
+            for a multi decision its progresscards.faced_id().
 
     Returns:
-        The card id "<kind>:<id>" of a SOURCES kind.
+        (the card id "<kind>:<id>" of a SOURCES kind, the row task the card
+        id names after it, "" for none).
 
     Raises:
         ToolError for a card of no SOURCES kind.
@@ -27,7 +30,16 @@ def retry_source(raw: object) -> str:
     kind, _, ident = raw["card"].partition(":") if isinstance(raw["card"], str) else ("", "", "")
     if kind not in SOURCES:
         raise ToolError(f"card must be a {' or '.join(SOURCES)} card")
-    return f"{kind}:{field({'id': ident}, 'id')}"
+    ident, _, task = ident.partition(":")
+    return f"{kind}:{field({'id': ident}, 'id')}", task
+
+
+def failed_job(job: dict | None, source: str) -> bool:
+    """Returns:
+        Whether job, a row's latest handover job, failed after source handed
+        the row over.
+    """
+    return job is not None and job["source"] == source and job["status"] == "failed"
 
 
 def withheld(kind_name: str, record: dict) -> bool:
@@ -54,10 +66,11 @@ class Handing:
 
     def handed_decisions(self, items: list[dict]) -> list[dict]:
         """Returns:
-            The handover_item() of every approved decision with an option
-            that binds a row.
+            The handover_item() of the row of every picked option that binds
+            one, of every approved decision, in option order (bound_rows()).
         """
-        return [handover_item(f"decision:{item['id']}", spec) for item in items if item["kind"] == "decision" and item["verb"] == "approve" and item["note"] is None and (spec := bound_row(self.decisions.get(item["id"]), item["label"]))]
+        picked = [item for item in items if item["kind"] == "decision" and item["verb"] == "approve" and item["note"] is None]
+        return [handover_item(f"decision:{item['id']}", spec) for item in picked for spec in bound_rows(self.decisions.get(item["id"]), item["label"])]
 
     def handed_items(self, items: list[dict]) -> list[dict]:
         """Returns:
@@ -77,33 +90,34 @@ class Handing:
             the runner gets it with the same proof.
         """
         kind_name = item["handover"].partition(":")[0]
-        record, spec = self.handed_source(item["handover"])
-        if spec is None or handover_item(item["handover"], spec)["signed"] != item["signed"]:
+        record, specs = self.handed_source(item["handover"])
+        spec = next((spec for spec in specs if handover_item(item["handover"], spec)["signed"] == item["signed"]), None)
+        if spec is None:
             return f"refused: its {kind_name} is not approved with this row"
         done = self.scripts.run(OPERATOR_SCRIPT, add_args(spec, item["handover"], record.get("agent", ""), record.get("agent_session", ""), False))
         if done["code"] != 0:
             return f"failed: operator.py add: {done['stderr'].strip()[-300:]}"
         return self.queue_job(item, proof)
 
-    def handed_source(self, source: str) -> tuple[dict | None, dict | None]:
+    def handed_source(self, source: str) -> tuple[dict | None, list[dict]]:
         """Args:
             source: a card id of SOURCES.
 
         Returns:
-            (record, row_spec()) of an approved review with a row or of a
-            decision the operator decided with a bound option; (record or
-            None, None) for any other.
+            (record, row_spec() list): the row of an approved review, or the
+            rows of the options a decided decision picked (bound_rows());
+            (record or None, []) for any other.
         """
         kind_name, _, source_id = source.partition(":")
         if kind_name == "review":
             review = self.reviews.get(source_id)
-            return review, review["row"] if review is not None and review["status"] == "approved" and review.get("row") else None
+            return review, [review["row"]] if review is not None and review["status"] == "approved" and review.get("row") else []
         if kind_name != "decision":
-            return None, None
+            return None, []
         decision = self.decisions.get(source_id)
         if decision is None or decision.get("hooked") or decision_status(decision, time.time()) != "decided" or not isinstance(decision.get("choice"), str):
-            return decision, None
-        return decision, bound_row(decision, decision["choice"])
+            return decision, []
+        return decision, bound_rows(decision, decision["choice"])
 
     def retried(self, raw: object) -> tuple[dict, list[dict], dict]:
         """Args:
@@ -113,21 +127,23 @@ class Handing:
         Returns:
             (handover_item(), the items a Retry signs: the review again for
             a commit card, as approval.py commit consumed its first
-            approval, and the row; the failed job).
+            approval, and the row; the failed job), of a multi decision for
+            the row its card id names, else its first picked row that failed.
 
         Raises:
-            ToolError for a card of no SOURCES kind; Conflict while its row
-            did not fail or runs.
+            ToolError for a card of no SOURCES kind; Conflict while no row of
+            it failed or each failed one runs.
         """
-        source = retry_source(raw)
-        record, spec = self.handed_source(source)
-        if spec is None:
+        source, task = retry_source(raw)
+        record, specs = self.handed_source(source)
+        if not specs:
             raise Conflict({"id": source, "status": "not approved"})
-        item = handover_item(source, spec)
-        job = latest_handed(self.jobs.listed()).get(item["id"])
-        if job is None or job["source"] != source or job["status"] != "failed" or item["id"] in self.open_jobs():
+        handed, running = latest_handed(self.jobs.listed()), self.open_jobs()
+        items = [item for item in (handover_item(source, spec) for spec in specs) if task in ("", item["id"]) and item["id"] not in running]
+        item = next((item for item in items if failed_job(handed.get(item["id"]), source)), None)
+        if item is None:
             raise Conflict({"id": source, "status": "not failed"})
-        return item, ([review_signed(record)] if source.startswith("review:") else []) + [item["signed"]], job
+        return item, ([review_signed(record)] if source.startswith("review:") else []) + [item["signed"]], handed[item["id"]]
 
     def sign_retry(self, body: bytes) -> dict:
         """Returns:

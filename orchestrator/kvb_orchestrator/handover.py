@@ -111,14 +111,6 @@ def handover_item(source: str, spec: dict) -> dict:
             "signed": signed, "note": None, "handover": source}
 
 
-def bound_row(decision: dict, label: str) -> dict | None:
-    """Returns:
-        The row_spec() the option label of the decision binds, None for an
-        option without one or an answer that is no single option.
-    """
-    return next((option["row"] for option in decision["options"] if option["label"] == label and option.get("row")), None)
-
-
 def shown_options(decision_id: str, options: list[dict]) -> list[dict]:
     """Returns:
         The options of a decision as the page shows and signs them: a bound
