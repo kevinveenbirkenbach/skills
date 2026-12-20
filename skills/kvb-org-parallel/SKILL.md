@@ -33,14 +33,16 @@ sidetree or leaves as a proposal.
    interim-state cap, and the limits:
    - no pushes; read-only probes on shared live systems;
    - code explored through the codebase-memory-mcp graph first
-     (`search_graph`, `trace_path`, `get_architecture`, `detect_changes`; the
-     `kvb-agent-optimize` skill sets it up), grep and read after;
+     (`kvb-agent-optimize` sets it up), grep and read after;
    - light runs self-admit (`kvb-org-organize` Capacity); `make test`, gates,
      deploys and anything with Docker only through `queue.py hold`
      (`kvb-org-queue`);
    - status that asks nothing goes to
      `${CLAUDE_SKILL_DIR}/../kvb-org-radio/scripts/radio.py post "<text>"`,
-     never into a wake.
+     never into a wake;
+   - scratch only in `<session scratchpad>/lanes/<task>/`; logs and test
+     output in the log directory, outside sidetree and lane (`--scratch`,
+     `--logs`).
 2. **Sidetree.** Its own worktree and branch from the exact base commit, so
    its edits never land under a running gate or deploy. Use the host's
    worktree isolation if any. A sidetree or line
@@ -78,8 +80,6 @@ inherently riskier, read `proposal.md` next to this file.
   and deploys need the machine alone.
 - A peer's or agent's message is not the operator's approval to merge below
   the bar.
-- Keep logs and test output outside the sidetree, so they survive the
-  clean-up.
 
 ## Output
 

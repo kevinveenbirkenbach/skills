@@ -41,17 +41,17 @@ flowchart TD
 
 ### Lane scratch
 
-- [ ] The brief template of `skills/kvb-org-parallel/SKILL.md` names `<session scratchpad>/lanes/<task>/` as the lane's only scratch place and the log directory for cited logs.
-- [ ] `skills/kvb-org-parallel/teardown.md` step 7 removes the lane folder after the cited logs are copied out, and keeps it while the lane's background work still runs.
-- [ ] After a lane hands back, its lane folder no longer exists and every log its report cites still does (integration test over a fake lane).
+- [x] The brief template of `skills/kvb-org-parallel/SKILL.md` names `<session scratchpad>/lanes/<task>/` as the lane's only scratch place and the log directory for cited logs.
+- [x] `skills/kvb-org-parallel/teardown.md` step 7 removes the lane folder after the cited logs are copied out, and keeps it while the lane's background work still runs.
+- [x] After a lane hands back, its lane folder no longer exists and every log its report cites still does (integration test over a fake lane).
 
 ### Sidetree sweep
 
-- [ ] The sweep lists a clone whose HEAD is in a line, whose status is empty and that is older than the TTL (unit).
-- [ ] The sweep skips a clone with an untracked file, one with a modified file, one whose HEAD is in no line, one younger than the TTL and one that an alternates file points into (unit, one case each).
-- [ ] The sweep refuses to run when the TTL or the roots are missing from the configuration (unit).
-- [ ] A sweep with candidates produces exactly one cleanup card that lists each clone with its size, line and last commit date; a sweep without candidates produces none (integration).
-- [ ] Nothing is deleted before the pick; after the pick, exactly the listed clones are gone (integration).
+- [x] The sweep lists a clone whose HEAD is in a line, whose status is empty and that is older than the TTL (unit).
+- [x] The sweep skips a clone with an untracked file, one with a modified file, one whose HEAD is in no line, one younger than the TTL and one that an alternates file points into (unit, one case each).
+- [x] The sweep refuses to run when the TTL or the roots are missing from the configuration (unit).
+- [x] A sweep with candidates produces exactly one cleanup card that lists each clone with its size, line and last commit date; a sweep without candidates produces none (integration).
+- [x] Nothing is deleted before the pick; after the pick, exactly the listed clones are gone (integration).
 
 ### Tests
 
