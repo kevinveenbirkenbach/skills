@@ -641,19 +641,19 @@ class TestOperator(unittest.TestCase):
         self.assertIn("fine", result.stdout)
         self.assertIn("err-81", result.stderr)
         self.assertIn(f"failed operator/break: exit 3; listed as FAILED until added again or dismissed, the error went to One queued as a call; {self.WAKE}", result.stdout)
-        listed = json.loads("\n".join(self._out("list", "--json")))
+        listed, log = json.loads("\n".join(self._out("list", "--json"))), self.home / ".local/state/agents-shared/operator-logs/break.log"
         self.assertEqual([(row["task"], row["failed"]) for row in listed], [("operator/break", True)])
-        self.assertIn("FAILED with exit 3; output: the terminal the operator ran operator.py run in; add it again with operator.py add break, or operator.py dismiss break", listed[0]["waits"])
+        self.assertIn(f"FAILED with exit 3; output: {log}; add it again with operator.py add break, or operator.py dismiss break", listed[0]["waits"])
         again = self._feed("")
         self.assertIn("failed operator/break: FAILED with exit 3", again.stdout)
         self.assertIn("operator: nothing to run", again.stdout)
         entry = self._register()["operator/break"]
-        self.assertEqual((entry["status"], entry["failed"]), ("stopped", {"why": "exit 3", "where": "the terminal the operator ran operator.py run in"}))
+        self.assertEqual((entry["status"], entry["failed"]), ("stopped", {"why": "exit 3", "where": str(log)}))
         post = json.loads((self.root / "news.jsonl").read_text(encoding="utf-8"))
         self.assertEqual((post["class"], post["from"], post["to"], post["to_sessions"]), ("call", "Operator", ["One"], ["s1"]))
         self.assertEqual(post["text"], (
             f"Operator ran operator/break ({command} in {work}); it failed with exit 3 and stays listed as FAILED. "
-            "Its output stays with the operator: the terminal the operator ran operator.py run in. "
+            f"Its output stays with the operator: {log}. "
             "Find the cause, then queue the corrected command with operator.py add break, or drop the step with operator.py dismiss break."
         ))
         self._add("break", work, "true", "r", "manual")
@@ -1021,9 +1021,9 @@ class TestOperator(unittest.TestCase):
         self.assertEqual(still, f"Operator ran operator/open; exit 0, but absent:{stale} does not pass yet; the row stays open")
         self.assertEqual(done, "Operator ran operator/go: done, exit 0")
         self.assertEqual(dropped, f"Operator cancelled operator/drop (true in {work}): wrong repo")
-        self.assertEqual(self._register()["operator/break"]["failed"], {"why": "exit 3", "where": "the terminal the operator ran operator.py run in"})
+        self.assertEqual(self._register()["operator/break"]["failed"], {"why": "exit 3", "where": str(log := self.home / ".local/state/agents-shared/operator-logs/break.log")})
         self.assertTrue(broke.startswith("Operator ran operator/break ("), broke)
-        self.assertIn("; it failed with exit 3 and stays listed as FAILED. Its output stays with the operator: the terminal ", broke)
+        self.assertIn(f"; it failed with exit 3 and stays listed as FAILED. Its output stays with the operator: {log}. ", broke)
         for text in (still, done, dropped, broke):
             for output in ("out-56", "out-42", "out-72", "err-81"):
                 with self.subTest(text=text[:30], output=output):
