@@ -21,6 +21,7 @@ from .fields import MCP_WAIT_CAP, OPTION_LIMIT, REASON_LIMIT
 from .leaks import CLASSES as LEAK_CLASSES
 from .leaks import NOT_NEEDED_LABEL
 from .messaging import PURPOSES
+from .multichoice import PICK_PROPERTIES
 from .optionscores import METRICS
 from .requesting import AGENT_CAP
 from .reviewing import GATES, TOKEN_BYTES
@@ -141,7 +142,7 @@ class Mcp:
                     "question": text_property("The question, plain text."),
                     "options": {"type": "array", "minItems": 1, "maxItems": OPTION_LIMIT, "items": OPTION, "description": "The choices, at least one."},
                     "agent": own_name("your agent name, shown with the question; the operator's signed answer is a post to it"),
-                    "recommended": text_property("The label of the option you recommend, or an empty string."),
+                    **PICK_PROPERTIES,
                     "documents": {"type": "array", "maxItems": DOCUMENT_CAP, "description": "Optional: the Markdown documents the decision is about, such as requirements up for approval; "
                                   "the card shows each rendered, Mermaid included.", "items": {"type": "object", "additionalProperties": False, "required": ["path", "text"],
                                   "properties": {"path": text_property("The repository-relative .md path."), "text": text_property("The file's whole text.")}}},
@@ -150,7 +151,7 @@ class Mcp:
                                "additionalProperties": {"type": "object", "additionalProperties": {"type": "object", "required": ["value", "reason"], "additionalProperties": False,
                                                                                                       "properties": {"value": {"type": "number", "minimum": 0, "maximum": 100}, "reason": text_property("One sentence.")}}}},
                 },
-                optional=("agent", "documents", "scores"),
+                optional=("agent", "documents", "scores", "multi"),
             ),
             tool(
                 "decision_wait",

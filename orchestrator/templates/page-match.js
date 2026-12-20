@@ -2973,16 +2973,16 @@
    * @param {object} decision its decision.
    * @returns {string} what the release does with it, for the verdict's tooltip (176): the verdict with the full pick or
    * the rejection feedback, then the commit subject and tree, or the command its release signs (signedCommand()), and
-   * the directory; for an accept that hands a row over (383), that row's task, whole command and directory.
+   * the directory; for an accept that hands rows over (383, 414), each row's task, whole command and directory.
    */
   function releasedWhat(card, decision) {
     const verdict = decision.verdict === "reject" ? `Reject, feedback: ${decision.feedback || "no feedback text"}`
       : decision.verdict === "drop" ? `${dropWords(card)}: dismissed, no message goes out`
         : decision.label ? `Accept: ${decision.label}` : "Accept";
     const subject = card.kind === "commit" ? [`Commit: ${card.title}`, `Tree: ${card.hash}`] : card.command ? [`Command: ${signedCommand(card)}`] : [card.title];
-    const picked = decision.label ? (card.options || []).find((option) => option.label === decision.label) : null;
-    const handed = decision.verdict === "reject" || decision.verdict === "drop" ? null : card.handover || (picked ? picked.handover : null);
-    const runs = handed ? [`Then runs ${handed.task}: ${handed.command}`, `In: ${handed.directory}`] : [];
+    const parts = card.multi ? (decision.label || "").split(PICKED) : [decision.label];
+    const handed = decision.verdict === "reject" || decision.verdict === "drop" ? [] : card.handover ? [card.handover] : (card.options || []).filter((option) => option.handover && parts.includes(option.label)).map((option) => option.handover);
+    const runs = handed.flatMap((row) => [`Then runs ${row.task}: ${row.command}`, `In: ${row.directory}`]);
     return [verdict, ...subject, card.directory ? `Directory: ${card.directory}` : "", ...runs].filter(Boolean).join("\n");
   }
 

@@ -53,32 +53,32 @@ flowchart TD
 
 ### Hub
 
-- [ ] `decision_request` accepts an optional boolean `multi`; a non-boolean
+- [x] `decision_request` accepts an optional boolean `multi`; a non-boolean
       is refused with "multi must be true or false".
-- [ ] Without `multi` a card behaves exactly as before (existing
+- [x] Without `multi` a card behaves exactly as before (existing
       decision_request tests pass unchanged).
-- [ ] A multi card's `recommended` accepts a `PICKED`-joined list of option
+- [x] A multi card's `recommended` accepts a `PICKED`-joined list of option
       labels in option order and refuses any other list.
-- [ ] A signed pick of labels A and C on a multi card with bound rows on A,
+- [x] A signed pick of labels A and C on a multi card with bound rows on A,
       B and C hands over exactly the rows of A and C, in that order, under
       the one pick signature; B's row is never added.
-- [ ] `decision_wait` returns `choice` as the `PICKED`-joined list and
+- [x] `decision_wait` returns `choice` as the `PICKED`-joined list and
       `answer` naming every picked label.
-- [ ] `operator_message` verifies the multi answer text byte for byte.
-- [ ] The MCP tool schema of `decision_request` lists `multi` with its
+- [x] `operator_message` verifies the multi answer text byte for byte.
+- [x] The MCP tool schema of `decision_request` lists `multi` with its
       description.
 
 ### Card
 
-- [ ] An agent's multi card renders one checkbox per option plus Other;
+- [x] An agent's multi card renders one checkbox per option plus Other;
       the sign button stays disabled until at least one box is ticked or
       Other holds text.
-- [ ] Each bound row's command and directory show beside its checkbox, as
+- [x] Each bound row's command and directory show beside its checkbox, as
       on a single-choice card.
 
 ### Skills
 
-- [ ] `kvb-think-choice` step 3 (Orchestrator) tells agents to send
+- [x] `kvb-think-choice` step 3 (Orchestrator) tells agents to send
       independent yes/no items of one kind as one `multi: true` card.
 
 ### Tests

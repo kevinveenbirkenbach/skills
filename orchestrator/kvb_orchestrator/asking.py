@@ -35,6 +35,7 @@ from .fields import (
     visible,
 )
 from .handover import option_keys, row_of
+from .multichoice import distinct_rows, multi_of, recommended_of
 from .signed import ask_signed, scopes, signing
 
 ASK_LIFETIME = 3600
@@ -421,9 +422,7 @@ class Asking:
             payload.pop(name, None)
         expect(payload, ("question", "options", "session", "timeout", "multi"))
         question, parsed = choice_of(payload, False)
-        multi = payload["multi"]
-        if not isinstance(multi, bool):
-            raise ToolError("multi must be true or false")
+        multi = multi_of(payload)
         session = bounded(payload, "session", ASK_TEXTS["session"]).strip()
         if not session:
             raise ToolError("session must not be empty")
@@ -454,24 +453,26 @@ class Asking:
 
     def decision_request(self, arguments: dict, principal: str) -> dict:
         """Args:
-            arguments: question, options, agent and recommended; documents,
-                optional, the Markdown files the operator reads on the card (valid_documents(), 210).
+            arguments: question, options, agent and recommended (recommended_of()); documents,
+                optional, the Markdown files the operator reads on the card (valid_documents(), 210);
+                multi, optional (multi_of(), 414), for a card that takes several options as one pick.
             principal: the id of the asking principal (318), "" for an agent.
         """
-        expect(arguments, ("question", "options", "agent", "recommended", *(name for name in ("documents", "scores") if name in arguments)))
+        expect(arguments, ("question", "options", "agent", "recommended", *(name for name in ("documents", "scores", "multi") if name in arguments)))
+        multi = multi_of(arguments)
         documents = valid_documents(arguments["documents"]) if "documents" in arguments else {}
         question, parsed = choice_of(arguments, True)
         parsed = self.score_options(parsed, arguments["scores"]) if "scores" in arguments else parsed
-        recommended = arguments["recommended"]
-        if not isinstance(recommended, str) or recommended.strip() not in ["", *(option["label"] for option in parsed)]:
-            raise ToolError("recommended must be one of the option labels or an empty string")
+        recommended = recommended_of(arguments["recommended"], parsed, multi)
         asker = field(arguments, "agent").strip()
         if EVERYONE in asker:
             raise ToolError(f"agent names the asking agent, never a name with {EVERYONE}")
+        distinct_rows(parsed, multi)
         self.check_bound_rows(parsed, asker)
-        fields = {"question": question, "options": parsed, "agent": asker, "recommended": recommended.strip(), "documents": list(documents), "documents_sha256": signing.documents_digest(documents), **({"principal": principal} if principal else {})}
+        fields = {"question": question, "options": parsed, "agent": asker, "recommended": recommended, "documents": list(documents), "documents_sha256": signing.documents_digest(documents),
+                  **({"multi": True} if multi else {}), **({"principal": principal} if principal else {})}
         record = self.decisions.add({**fields, "status": "pending", "choice": None, "decided": None, "created_ts": time.time()})
-        self.audit.append("decision.created", asker, f"decision:{record['id']}", {"question": question, "options": [option["label"] for option in parsed], "recommended": recommended.strip()})
+        self.audit.append("decision.created", asker, f"decision:{record['id']}", {"question": question, "options": [option["label"] for option in parsed], "recommended": recommended})
         if "scores" in arguments:
             self.record_scores(record["id"], asker, {option["label"]: {metric: {key: entry[key] for key in ("value", "reason")} for metric, entry in option["scores"].items()} for option in parsed if option.get("scores")}, "agent")
             fill = self.queue_fill(record)
