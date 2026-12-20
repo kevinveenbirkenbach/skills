@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 import committing
+import provenance
 import staged_diff
 from signing import RESOLUTION, UPSTREAM_URL, UPSTREAM_VIEW, Refused, review_item
 
@@ -361,13 +362,17 @@ def reviewed_diff(cwd: Path, tree: str, parents: str, view: str, rules: Path | N
     Returns:
         staged_diff.remerge_review() of tree for RESOLUTION, else
         staged_diff.commit_tree_review() against the second parent for
-        UPSTREAM_VIEW and against the first parent otherwise; Refused when
-        it cannot be read.
+        UPSTREAM_VIEW and against the first parent otherwise, each entry
+        marked with its provenance.reviewed_marks(); Refused when it cannot
+        be read.
     """
     try:
         if view == RESOLUTION:
-            return staged_diff.remerge_review(cwd, tree, parents.split(), rules)
-        against = parents.split()[1:2] if view == UPSTREAM_VIEW else parents.split()[:1]
-        return staged_diff.commit_tree_review(cwd, tree, against, rules)
+            diff, sealed, files = staged_diff.remerge_review(cwd, tree, parents.split(), rules)
+            against = []
+        else:
+            against = parents.split()[1:2] if view == UPSTREAM_VIEW else parents.split()[:1]
+            diff, sealed, files = staged_diff.commit_tree_review(cwd, tree, against, rules)
+        return provenance.marked(diff, provenance.reviewed_marks(cwd, tree, parents.split(), against)), sealed, files
     except (OSError, ValueError, staged_diff.DiffError) as error:
         raise Refused(f"the staged diff cannot be read: {error}") from error

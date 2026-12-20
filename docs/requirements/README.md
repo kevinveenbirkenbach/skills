@@ -379,3 +379,4 @@ skill defines the format.
 - [411 - Thermal Track Over Time](411-thermal-track-over-time.md)
 - [413 - Lane Scratch Dies at Hand-back, Merged Sidetrees Get Swept](413-lane-scratch-and-sidetree-sweep.md)
 - [414 - Multi-select decision cards](414-multi-select-decision-cards.md)
+- [416 - Bulk accept of commit cards in Select mode](416-bulk-accept-select-mode.md)

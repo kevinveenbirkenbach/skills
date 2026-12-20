@@ -1197,7 +1197,7 @@
     const risk = MatchRisk.riskOf(card);
     const bar = h("div", {class: "match-bar"},
       h("div", {class: "match-who"}, matchAgent(card.agent || "-"), card.kind === "bind" ? null : h("span", {class: "match-age"}, ageWords(card.born))),
-      h("div", {class: "states"}, risk ? h("span", {class: "pill match-risk-label", "data-risk": risk}, MatchRisk.labelOf(risk)) : null, h("span", {class: "pill match-kind", "data-tone": kindTone}, icon(kindIcon), h("span", {class: "match-kind-name"}, kindName)), modeChip(card), card.gate ? pill(`gate ${card.gate}`, card.gate === "pass" ? "ok" : "bad") : null,
+      h("div", {class: "states"}, typeof bulkBox === "function" ? bulkBox(card) : null, risk ? h("span", {class: "pill match-risk-label", "data-risk": risk}, MatchRisk.labelOf(risk)) : null, h("span", {class: "pill match-kind", "data-tone": kindTone}, icon(kindIcon), h("span", {class: "match-kind-name"}, kindName)), modeChip(card), card.gate ? pill(`gate ${card.gate}`, card.gate === "pass" ? "ok" : "bad") : null,
         card.stale ? h("span", {class: "pill match-stale-pill", "data-tone": "bad"}, icon("bi-hourglass-split"), "stale") : null,
         card.handed ? h("span", {class: "pill match-handed-pill", "data-tone": "warn", title: revealed(`Handed back to ${card.handed.agent} ${new Date(card.handed.at).toLocaleString()}, no new version since: ${card.handed.reason}`)}, icon("bi-arrow-return-left"), `${card.handed.agent}, no answer`) : null, prChips(card)),
       matchScore(card), matchTools(card));
@@ -3242,7 +3242,7 @@
       matchView.watched = ViewStore.on(Funnel.PATH, () => drawMatch(true));
     }
     const actions = taskMenu("task-actions", "Actions", "Actions: the decisions so far and the row of next cards", "bi-lightning", [taskSection("Match", h("div", {class: "task-menu-tools"}, decisions, peeks))], true);
-    const bar = boxHead("Tasks", "task-toolbar task-bar match-bar", matchButton(), actions, count, answer, reach, PageBar.hidden("match", hidden), filterButton(MATCH_PAGE, false, () => null));
+    const bar = boxHead("Tasks", "task-toolbar task-bar match-bar", matchButton(), actions, typeof bulkBar === "function" ? bulkBar() : null, count, answer, reach, PageBar.hidden("match", hidden), filterButton(MATCH_PAGE, false, () => null));
     fetchMatch();
     return h("div", {class: "graph tasks match", "data-panel": "tasks/match", "aria-label": "Match"}, PageBar.tools("match", bar), stack);
   }

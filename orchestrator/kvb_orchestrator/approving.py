@@ -102,6 +102,18 @@ def signed_of(items: list[dict]) -> list[dict]:
     return [entry for item in items for entry in ([item["signed"]] if item["signed"] is not None else []) + item.get("bound", [])]
 
 
+def distinct(keys: list[tuple[str, str]], words: str) -> list[tuple[str, str]]:
+    if len(set(keys)) != len(keys):
+        raise ToolError(words)
+    return keys
+
+
+def green_or_bulk(items: list[dict]) -> None:
+    approved = [item for item in items if item["kind"] == "review" and item["verb"] == "approve"]
+    if len(items) > 1 and len(approved) < len(items) and any(item["gate"] != "pass" for item in approved):
+        raise ToolError("a review whose gate is not green is approved only on its own or in a bulk accept of commit cards")
+
+
 def approved_payload(proof: object, signed: list[dict], now: float) -> dict:
     """Args:
         proof: {"payload", "assertion"} from the page, or None.
@@ -394,15 +406,10 @@ class Approving:
             raise ToolError(f"items must be a list of 1 to {BATCH_LIMIT} objects")
         tasks = read_register(self.council / REGISTER)
         items = [self.item_of(entry, tasks) for entry in raw]
-        keys = [(item["kind"], item["id"]) for item in items]
-        if len(set(keys)) != len(keys):
-            raise ToolError("items must be distinct")
-        if len(items) > 1 and any(item["kind"] == "review" and item["verb"] == "approve" and item["gate"] != "pass" for item in items):
-            raise ToolError("a review whose gate is not green is approved only on its own")
+        keys = distinct([(item["kind"], item["id"]) for item in items], "items must be distinct")
+        green_or_bulk(items)
         handed = self.handed_items(items)
-        keys += [(item["kind"], item["id"]) for item in handed]
-        if len(set(keys)) != len(keys):
-            raise ToolError("a handed-over row is approved with its review only")
+        keys = distinct(keys + [(item["kind"], item["id"]) for item in handed], "a handed-over row is approved with its review only")
         if any(self.batches.holds(kind_name, item_id) for kind_name, item_id in keys):
             raise Conflict({"status": "held"})
         return items + handed
