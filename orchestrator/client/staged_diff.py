@@ -909,7 +909,7 @@ def collected(cwd: Path, found_sides: tuple[dict, dict, dict[str, bytes | None]]
     shown_sources = {path: shown_path(source) for path, source in sources.items()}
     oversize = fetched(cwd, old, new, [*changed, *moved.values()], contents)
     secrets, never = secret_rules(rules), never_globs()
-    diff, sealed, spent, kept, full, files, filled = [], {}, 0, 0, False, {}, 0
+    diff, sealed, spent, kept, full, files, filled = [], {}, encoded_size("") * len(changed), 0, False, {}, 0
     for path in changed:
         pair = (old.get(sources[path]), new.get(path))
         found, lines, clear = path_entry(path, pair, contents, oversize, (secrets, never))
@@ -924,7 +924,7 @@ def collected(cwd: Path, found_sides: tuple[dict, dict, dict[str, bytes | None]]
             files[found["path"]] = texts
             filled += size
         patch = "\n".join(lines)
-        size = encoded_size(patch)
+        size = encoded_size(patch) - encoded_size("")
         full = full or spent + size > DIFF_LIMIT
         patch, spent = ("", spent) if full else (patch, spent + size)
         if lines and not patch:
