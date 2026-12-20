@@ -127,12 +127,12 @@ flowchart TD
 ### Tests
 
 - Unit:
-  - [ ] a matcher table covers every criterion of the Matcher group, with
+  - [x] a matcher table covers every criterion of the Matcher group, with
         negative controls for each blocked form.
   - [ ] the scope chips map to the expected globs for a repo root, a
         `.state/` clone and a `.worktrees/` checkout.
 - Integration:
-  - [ ] `POST /api/rules/suggest` for the gh graphql ask returns
+  - [x] `POST /api/rules/suggest` for the gh graphql ask returns
         `matched` ≥ 1 and leaves the ask out of `refused`.
 - E2E:
   - [ ] Chromium at 1366 and 390 px: sign a Repo rule for the gh graphql

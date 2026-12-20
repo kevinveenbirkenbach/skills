@@ -114,11 +114,11 @@ flowchart TD
 ### Tests
 
 - Unit:
-  - [ ] token digest stored, token check, reason validation, the pending
+  - [x] token digest stored, token check, reason validation, the pending
         only transition; negative control: without the token check a
         wrong token withdraws.
 - Integration:
-  - [ ] hub API: request, withdraw, 403, 409 after approval, commit
+  - [x] hub API: request, withdraw, 403, 409 after approval, commit
         refused after withdraw, `review_wait` returns `withdrawn`.
 - E2E:
   - [ ] Chromium at 1366 and 390 px: a pending card in the Match deck,

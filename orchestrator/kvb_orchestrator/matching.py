@@ -231,15 +231,15 @@ class Matching:
         if watched:
             self.match_watch.polled = time.time()
         bindings = [{name: row[name] for name in ("agent", "fingerprint", "replaces", "contested") if name in row} for row in self.callers_view()["pending"]]
-        return {"cards": [listed_card(card) for card in self.match_cards()["cards"]], "bindings": bindings}
+        return {"cards": [listed_card(card) for card in self.match_watch.serve(self.match_cards()["cards"])], "bindings": bindings}
 
     def match_diff(self, card_id: str) -> dict:
         """Returns:
             {"id", "hash", "files", "pr_diffs"} of the listed card card_id,
-            with the text listed_card() leaves out; Missing for a card the
-            deck does not list.
+            with the text listed_card() leaves out, from MatchWatch.recent()
+            else a new build; Missing for a card the deck does not list.
         """
-        card = next((card for card in self.match_cards()["cards"] if card["id"] == card_id), None)
+        card = self.match_watch.recent(card_id) or next((card for card in self.match_cards()["cards"] if card["id"] == card_id), None)
         if card is None:
             raise Missing(card_id)
         return {"id": card["id"], "hash": card["hash"], "files": card.get("files"), "pr_diffs": card.get("pr_diffs", [])}

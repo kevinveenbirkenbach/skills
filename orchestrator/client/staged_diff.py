@@ -19,10 +19,10 @@ Returns:
     review_diff, tree_diff, bound_diff, commit_tree_diff: (diff, sealed).
         diff is the review
         diff of requirement 003 of the staged tree against HEAD (git diff
-        --cached), one {path, status, mode, additions, deletions, patch,
-        note} per changed path, sorted by path, status A, M, D or B
-        (binary); path is the file name with bytes that are no UTF-8
-        written as backslash escapes; mode the git file mode, "old => new"
+        --cached), one {path, status, mode, additions, deletions, patch, note}
+        per changed path, sorted by path, status A, M, D, R or B (binary),
+        an R or B one that renames.pairs() finds moved with from, its old
+        path; path is the file name with bytes that are no UTF-8 written as backslash escapes; mode the git file mode, "old => new"
         when it changed. patch holds the unified hunks; a gitlink side reads
         "Subproject commit <id>" as git diff shows it, and every other side
         reads as escaped() text. patch is empty for an opaque file (status
@@ -103,6 +103,7 @@ import codecs
 import contextlib
 import difflib
 import fnmatch
+import functools
 import hashlib
 import json
 import os
@@ -115,6 +116,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import hub_limits
+import renames
 import sandbox_paths
 from diffmask import (
     Patterns,
@@ -899,34 +901,32 @@ def collected(cwd: Path, found_sides: tuple[dict, dict, dict[str, bytes | None]]
         text stays within FILES_LIMIT bytes.
     """
     old, new, contents = found_sides
-    changed = sorted(path for path in {*old, *new} if old.get(path) != new.get(path))
+    moved = renames.pairs(found_sides, (functools.partial(git, cwd), DiffError), FILE_CAP)
+    changed = sorted(path for path in {*old, *new} - {*moved.values()} if old.get(path) != new.get(path))
     if len(changed) > FILE_CAP:
         raise DiffError(f"{len(changed)} paths changed, a preview lists at most {FILE_CAP}")
+    sources = {**dict(zip(changed, changed, strict=True)), **moved}
+    shown_sources = {path: shown_path(source) for path, source in sources.items()}
+    oversize = fetched(cwd, old, new, [*changed, *moved.values()], contents)
+    secrets, never = secret_rules(rules), never_globs()
+    diff, sealed, spent, kept, full, files, filled = [], {}, encoded_size("") * len(changed), 0, False, {}, 0
     for path in changed:
-        shown_path(path)
-    oversize = fetched(cwd, old, new, changed, contents)
-    secrets = secret_rules(rules)
-    never = never_globs()
-    diff, sealed, spent, kept, full = [], {}, 0, 0, False
-    files, filled = {}, 0
-    for path in changed:
-        found, lines, clear = path_entry(path, (old.get(path), new.get(path)), contents, oversize, (secrets, never))
+        pair = (old.get(sources[path]), new.get(path))
+        found, lines, clear = path_entry(path, pair, contents, oversize, (secrets, never))
+        found = renames.moved(found, shown_sources[path])
         if external(path, new.get(path), contents, lines):
             found, lines, clear = {**found, "note": hub_limits.EXTERNAL}, [], None
         elif new.get(path) is not None and new[path][0] == GITLINK and not found["note"]:
             found = {**found, "note": hub_limits.GITLINK_NOTE}
-        texts = whole(found, (old.get(path), new.get(path)), contents, secrets)
+        texts = whole(found, pair, contents, secrets)
         size = 0 if texts is None else sum(encoded_size(text) for text in texts.values() if text is not None)
         if texts is not None and filled + size <= FILES_LIMIT:
             files[found["path"]] = texts
             filled += size
         patch = "\n".join(lines)
-        size = encoded_size(patch)
+        size = encoded_size(patch) - encoded_size("")
         full = full or spent + size > DIFF_LIMIT
-        if full:
-            patch = ""
-        else:
-            spent += size
+        patch, spent = ("", spent) if full else (patch, spent + size)
         if lines and not patch:
             found = {**found, "note": OVER_DIFF}
         elif clear is not None and kept + encoded_size("\n".join(clear)) <= SEALED_LIMIT:

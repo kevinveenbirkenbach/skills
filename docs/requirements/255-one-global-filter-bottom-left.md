@@ -82,7 +82,7 @@ flowchart TD
 ### Tests
 
 - Unit:
-  - [ ] each view's key set applies known keys and reports unknown ones;
+  - [x] each view's key set applies known keys and reports unknown ones;
         negative control: without the per-view key set an unknown key
         hides everything.
 - Integration:

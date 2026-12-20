@@ -34,6 +34,7 @@ console.log(JSON.stringify({
     .flatMap((one) => [false, true].map((seen) => M.fold({...risk, commit: own}, "commit", one, seen)))),
   kinds: [{kind: "commit"}, {kind: "commit", merge: {kind: "commit-tree"}}, {kind: "ask"}, {kind: "command"}, {kind: "review"}, {kind: "decision"}].map(M.kindOf),
   binary: JSON.parse(process.argv[2]).map((note) => M.risky({path: "logo.png", status: "B", note})),
+  moved: [".github/workflows/ci.yml", "docs/a.md"].map((from) => M.risky({path: "docs/b.yml", from, status: "R", note: ""})),
 }));
 """
 BINARY_NOTES = json.dumps([staged_diff.binary_note(10, "a" * 64, status) for status in ("A", "D", "M")])
@@ -106,6 +107,12 @@ class TestModeResolution(unittest.TestCase):
         mutated = source.replace(' || (file.status === "B" && BINARY_DELETION.test(String(file.note || "")))', "", 1)
         self.assertNotEqual(mutated, source)
         self.assertEqual(probed(mutated)["binary"], [False, False, False])
+
+    def test_a_file_moved_away_from_a_risky_path_is_risky(self):
+        source = MODULE.read_text(encoding="utf-8")
+        mutated = source.replace("[file.path, file.from]", "[file.path]", 1)
+        self.assertNotEqual(mutated, source)
+        self.assertEqual((probed(source)["moved"], probed(mutated)["moved"]), ([True, False], [False, False]))
 
     def test_each_card_maps_to_its_kind_and_an_unknown_one_to_review(self):
         self.assertEqual(probed(MODULE.read_text(encoding="utf-8"))["kinds"], ["commit", "commit-tree", "ask", "command", "review", "review"])

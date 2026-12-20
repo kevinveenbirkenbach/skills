@@ -53,7 +53,7 @@ flowchart TD
 ### Tests
 
 - Unit:
-  - [ ] `Voice.appended` for an empty field, a field without and with a
+  - [x] `Voice.appended` for an empty field, a field without and with a
         trailing space or line break, and a selection; negative control: the
         old splice at a full selection returns only the new text.
 - Integration:

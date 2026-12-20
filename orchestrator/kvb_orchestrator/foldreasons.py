@@ -83,10 +83,11 @@ def payload_reason(entry: dict) -> str:
 def file_digest(entry: dict) -> str:
     """Returns:
         The sha256 a diff entry's audit rows are kept under: over its path,
-        status, mode, patch and note, so the same change on any card finds
-        the same rows.
+        status, mode, patch and note, and a moved one's from, so the same
+        change on any card finds the same rows.
     """
-    return hashlib.sha256(json.dumps([entry["path"], entry["status"], entry["mode"], entry["patch"], entry["note"]], ensure_ascii=False).encode("utf-8")).hexdigest()
+    moved = [entry["from"]] if "from" in entry else []
+    return hashlib.sha256(json.dumps([entry["path"], entry["status"], entry["mode"], entry["patch"], entry["note"], *moved], ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
 def file_item(digest: str) -> str:

@@ -15,7 +15,7 @@
     if (!Array.isArray(found)) {
       return found === "loading" ? found : null;
     }
-    return found.map((file) => ({path: file.path, old: null, status: BOUND_STATUS[file.status] || "", section: "", tags: [file.note, turnsExecutable(file) ? `mode ${file.mode}` : ""].filter(Boolean), added: file.additions, removed: file.deletions, detail: "", seen: DiffModes.risky(file) ? undefined : seenOf(key, file.path), verdicts: verdictsOf(key, file.path), key,
+    return found.map((file) => ({path: file.path, old: file.from || null, status: BOUND_STATUS[file.status] || "", section: "", tags: [file.note, turnsExecutable(file) ? `mode ${file.mode}` : ""].filter(Boolean), added: file.additions, removed: file.deletions, detail: "", seen: DiffModes.risky(file) ? undefined : seenOf(key, file.path), verdicts: verdictsOf(key, file.path), key,
       lines: file.patch ? Diffs.rows(file.patch).map((row) => ({kind: row.kind, old: row.old, new: row.new, text: revealed(row.text)})) : []}));
   }
 

@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import functools
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
 SHOWN_ONLY = ("patch", "content")
 BUILD_FAILED = "build_failed"
+DECK_REUSE = 30.0
 
 
 @dataclass
@@ -13,9 +15,29 @@ class MatchWatch:
     """Args:
         polled: when a browser last read /api/match, in epoch seconds; None
             before the first read since the hub started.
+        served: the cards the last /api/match read built, which the diff
+            reads of its cards reuse for DECK_REUSE seconds instead of
+            building the whole deck once per card.
+        served_at: when served was built, in monotonic seconds.
     """
 
     polled: float | None = None
+    served: list[dict] | None = None
+    served_at: float = 0.0
+
+    def serve(self, cards: list[dict]) -> list[dict]:
+        self.served, self.served_at = cards, time.monotonic()
+        return cards
+
+    def recent(self, card_id: str) -> dict | None:
+        """Returns:
+            The card card_id of served while it is at most DECK_REUSE
+            seconds old, else None; the browser keeps its text only while
+            its hash and files are those of the card it listed.
+        """
+        if self.served is None or time.monotonic() - self.served_at > DECK_REUSE:
+            return None
+        return next((card for card in self.served if card["id"] == card_id), None)
 
 
 def error_card(card_id: str, kind: str, ref: str, error: Exception) -> dict:

@@ -70,7 +70,7 @@ flowchart TD
 ### Tests
 
 - Unit:
-  - [ ] a tile resolves to its page's filter key; negative control: with
+  - [x] a tile resolves to its page's filter key; negative control: with
         the old tile key the page picks do not apply.
 - Integration:
   - n/a: no API change.

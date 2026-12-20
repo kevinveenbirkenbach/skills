@@ -30,11 +30,11 @@ const DiffModes = (() => {
   const BINARY_DELETION = /^binary deleted, /;
 
   /**
-   * @param {object} file a diff file: path, status and note.
-   * @returns {boolean} true for a deletion, a binary one (BINARY_DELETION) included, or a path of RISKY.
+   * @param {object} file a diff file: path, status and note, from for a moved one.
+   * @returns {boolean} true for a deletion, a binary one (BINARY_DELETION) included, or a path or from of RISKY.
    */
   function risky(file) {
-    return file.status === "D" || (file.status === "B" && BINARY_DELETION.test(String(file.note || ""))) || RISKY.some((pattern) => pattern.test(String(file.path || "")));
+    return file.status === "D" || (file.status === "B" && BINARY_DELETION.test(String(file.note || ""))) || RISKY.some((pattern) => [file.path, file.from].some((path) => path && pattern.test(String(path))));
   }
 
   /**
