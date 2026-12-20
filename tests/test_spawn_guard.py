@@ -168,6 +168,14 @@ class TestWipGate(GuardCase):
         self.assertEqual([row["key"] for row in guard.ledger(self.root, "s1")["live"]], ["b"])
         self.assertEqual([row["agent_id"] for row in guard.ledger(self.root, "s1")["stopped"]], ["x1"])
 
+    def test_a_spawn_refused_after_the_guard_leaves_the_count_once_a_later_spawn_started(self):
+        self.assertIsNone(guard.gate(agent(key="refused"), self.root, LINES, seen(), 900.0))
+        self.assertIsNone(self.gate(agent(key="ran")))
+        self.assertEqual(len(guard.ledger(self.root, "s1")["live"]), 2)
+        self.silent("ran", "x1", time.time())
+        self.assertEqual([row["key"] for row in guard.ledger(self.root, "s1")["live"]], ["ran"])
+        self.assertEqual(guard.ledger(self.root, "s1")["stopped"], [])
+
     def test_a_finish_older_than_the_live_row_is_the_run_before_its_resume_and_keeps_it_live(self):
         self.assertIsNone(self.gate(agent(key="a")))
         self.finish("a", "x1", at=500.0)

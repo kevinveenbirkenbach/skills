@@ -333,16 +333,11 @@ def projects_root() -> Path:
     return Path(os.environ.get("KVB_PROJECTS_DIR") or Path.home() / ".claude" / "projects")
 
 
-def finished_agents(session: str) -> dict[str, tuple[str, float]]:
+def finished_agents(session: str) -> tuple[dict[str, tuple[str, float]], set[str]]:
     """Returns:
-        {tool use id: (agent id, end time)} of session's subagents whose
-        harness meta file reads finished, at the meta's mtime; the harness
-        writes it when a subagent ends, also a background one whose
-        SubagentStop never reaches the hook. A subagent whose transcript
-        has not been written for IDLE_S counts as ended at its last write:
-        one that died with its editor never gets a finished meta.
+        ({tool use id: (agent id, end time)} of subagents whose meta reads finished (at its mtime) or whose transcript stayed unwritten for IDLE_S (at its last write: one that died with its editor), every meta's tool use id)
     """
-    found = {}
+    found, started = {}, set()
     idle_before = time.time() - IDLE_S
     with contextlib.suppress(OSError):
         for meta in projects_root().glob(f"*/{session}/subagents/agent-*.meta.json"):
@@ -350,6 +345,7 @@ def finished_agents(session: str) -> dict[str, tuple[str, float]]:
                 data = read_object(meta)
                 if not isinstance(data.get("toolUseId"), str):
                     continue
+                started.add(data["toolUseId"])
                 agent_id = meta.name.removeprefix("agent-").removesuffix(".meta.json")
                 if data.get("finished") is True:
                     found[data["toolUseId"]] = (agent_id, meta.stat().st_mtime)
@@ -357,16 +353,20 @@ def finished_agents(session: str) -> dict[str, tuple[str, float]]:
                 written = max([meta.stat().st_mtime, *(path.stat().st_mtime for path in meta.parent.glob(f"agent-{agent_id}.jsonl"))])
                 if written < idle_before:
                     found[data["toolUseId"]] = (agent_id, written)
-    return found
+    return found, started
+
+
+def without_never_started(data: dict, started: set[str]) -> dict:
+    latest = max([row["at"] for row in data["live"] + data["stopped"] if row.get("key") in started and number(row.get("at"))], default=-1.0)
+    return {**data, "live": [row for row in data["live"] if not (row.get("how") == "spawn" and row.get("key") not in started and number(row.get("at")) and row["at"] < latest)]}
 
 
 def retire_finished(session: str, data: dict) -> dict:
     """Returns:
-        data with every live row whose subagent finished after the row's
-        own start moved to stopped under its agent id, so a resume still
-        finds it; a finish older than the row is the run before a resume.
+        data with every live row whose subagent finished after the row's start moved to stopped under its agent id (a finish older than the row is the run before a resume), and without the spawn rows a hook refused after gate() booked them: no meta while a later spawn has one.
     """
-    done = finished_agents(session) if data["live"] else {}
+    done, started = finished_agents(session) if data["live"] else ({}, set())
+    data = without_never_started(data, started)
     over = [row for row in data["live"] if row.get("key") in done and done[row["key"]][1] >= (row["at"] if number(row.get("at")) else 0.0)]
     if not over:
         return data
@@ -376,9 +376,7 @@ def retire_finished(session: str, data: dict) -> dict:
 
 def ledger(root: Path, session: str) -> dict:
     """Returns:
-        {live, stopped} of session's ledger: live the subagents spawned or
-        resumed and neither stopped nor finished since, stopped the ones a
-        resume may wake; empty lists while it is missing or unreadable.
+        {live, stopped} of session's ledger: live the subagents spawned or resumed and neither stopped nor finished since, stopped the ones a resume may wake; empty lists while it is missing or unreadable.
     """
     path = session_file(root, session)
     data = {} if path is None else read_object(path)
