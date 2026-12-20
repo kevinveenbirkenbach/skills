@@ -50,6 +50,8 @@ class TestQueueSettings(unittest.TestCase):
             ("budget_percent.cpu", "180", ("budget_percent", "cpu"), 180),
             ("ram_cap_percent.test", "35.5", ("ram_cap_percent", "test"), 35.5),
             ("slot_limits.deploy", "3", ("slot_limits", "deploy"), 3),
+            ("ram_cap_percent.review", "30", ("ram_cap_percent", "review"), 30),
+            ("slot_limits.review", "2", ("slot_limits", "review"), 2),
             ("load_limits.cpu_percent", "95", ("load_limits", "cpu_percent"), 95),
             ("load_limits.band_low", "70", ("load_limits", "band_low"), 70),
         ):

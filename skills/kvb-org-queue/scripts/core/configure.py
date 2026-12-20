@@ -14,6 +14,7 @@ from kvbq_common import (
     OVERBOOK_KEY,
     OVERRIDES,
     PERCENT_KEYS,
+    REVIEW_KIND,
     SETTINGS,
     SLOT_LIMITS,
     STRATEGY,
@@ -195,7 +196,7 @@ def stored_config() -> dict:
 
 def setting_keys(cfg: dict) -> list[str]:
     return [*(f"{section}.{name}" for section, names in SETTINGS.items() for name in names),
-            *(f"{section}.{kind}" for section in KIND_SETTINGS for kind in cfg["slot_need_gb"]),
+            *(f"{section}.{kind}" for section in KIND_SETTINGS for kind in {REVIEW_KIND: None, **cfg["slot_need_gb"]}),
             f"{STRATEGY}.{strategies.BACKFILL}", *strategies.POLICY_KEYS, *(f"{pausing.KEY}.{name}" for name in pausing.SETTINGS)]
 
 
