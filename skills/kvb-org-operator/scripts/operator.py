@@ -276,8 +276,8 @@ TERMINAL = "the terminal the operator ran operator.py run in"
 DRAIN_SECONDS = 0.2
 INTERRUPTED = 130
 PROMPTED = re.compile(
-    r"(?<![\w.-])(?:sudo|gpg2?|ssh-keygen)(?![\w./-])"
-    r"|(?<![\w.-])(?<!/etc/)passwd(?![\w./-])"
+    r"(?<![\w.-])(?:sudo|gpg2?|ssh-keygen|cryptroot-unlock)(?![\w./-])"
+    r"|(?<![\w.-])(?<!/etc/)passwd(?![\w./-])|(?<![\w.-])ssh(?:\s+-[A-Za-z]+(?:\s+[^\s-]\S*)?)*\s+-[A-Za-z]*t[A-Za-z]*(?![\w-])"
     r"|(?<![\w.-])gh\s+auth\s+(?:login|refresh)(?![\w-])"
     r"|(?<![\w.-])git\s+credential(?![\w.-])"
     r"|(?<![\w-])(?:--ask-become-pass|-[A-Za-z]*K[A-Za-z]*)(?![\w-])"
@@ -852,7 +852,7 @@ def cmd_add(rasci: ModuleType, args: argparse.Namespace) -> int:
     if pinned:
         command = module("kvb_operator_pins", PINS).wrapped(command, pinned, str(Path(shutil.which("python3") or sys.executable).resolve()))
     options = choices(args.option, args.recommended, args.check)
-    terminal = scripted is None and args.check != "decision" and (args.cli or needs_terminal(command))
+    terminal = scripted is None and args.check != "decision" and (args.cli or needs_terminal(command, *module("kvb_operator_pins", PINS).pinned_texts(pinned)))
     kind = None if scripted else queue_kind_of(command, args.dir, args.kind, args.check == "decision" or terminal)
     now = time.time()
     gate = gate_of(args, now)
@@ -1174,8 +1174,8 @@ def timed(prompt: str) -> str | None:
     return line.decode(errors="replace")
 
 
-def needs_terminal(command: str) -> bool:
-    return PROMPTED.search(command) is not None
+def needs_terminal(*texts: str) -> bool:
+    return any(PROMPTED.search(text) is not None for text in texts)
 
 
 def heavy_row(watch: ModuleType, cfg: dict | None, row: dict) -> bool:

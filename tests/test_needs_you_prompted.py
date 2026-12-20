@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import importlib.util
 import json
 import os
@@ -19,8 +20,9 @@ BEFORE_277 = re.compile(r"(?<![\w.-])(?:sudo|gpg2?)(?![\w./-])|(?<![\w-])(?:--as
 PROMPTING = (
     "gh auth login", "gh auth refresh --hostname github.com", "ssh-keygen -t ed25519", "passwd", "/usr/bin/passwd kevin", "git credential fill",
     "ansible-playbook site.yml -K", "ansible-playbook site.yml --ask-become-pass", "sudo make install", "gpg --sign notes.txt",
+    "ssh -t root@192.0.2.1 cryptroot-unlock", "ssh -o BatchMode=no -tt host", "cryptroot-unlock",
 )
-LOOK_ALIKES = ("gh auth status", "grep root /etc/passwd", "git config credential.helper store")
+LOOK_ALIKES = ("gh auth status", "grep root /etc/passwd", "git config credential.helper store", "ssh host uptime", "ssh-add -l")
 
 
 class TestPrompted(unittest.TestCase):
@@ -69,6 +71,19 @@ class TestOperatorRows(unittest.TestCase):
         self.add("view", "gh pr view 1")
         self.assertIs(self.row("token").get("terminal"), True)
         self.assertNotIn("terminal", self.row("view"))
+
+    def pinned(self, slug: str, body: str) -> None:
+        script = self.base / f"{slug}.sh"
+        script.write_text(body, encoding="utf-8")
+        digest = hashlib.sha256(script.read_bytes()).hexdigest()
+        done = self.operator("add", slug, "--dir", str(self.base), "--command", f"bash {script}", "--pin", f"{script}={digest}", "--reason", "r", "--check", "manual", "--kind", "operator")
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+    def test_a_pinned_script_that_prompts_makes_a_terminal_row_and_a_quiet_one_does_not(self):
+        self.pinned("unlock", "#!/bin/bash\nssh -t root@192.0.2.1 cryptroot-unlock\n")
+        self.pinned("quiet", "#!/bin/bash\necho done\n")
+        self.assertIs(self.row("unlock").get("terminal"), True)
+        self.assertNotIn("terminal", self.row("quiet"))
 
     def test_cli_hands_the_open_row_to_the_terminal_with_why_and_a_new_add_clears_it(self):
         self.add("push", "gh pr view 1")

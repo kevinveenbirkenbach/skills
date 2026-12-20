@@ -113,6 +113,17 @@ def read_pinned(path: str, digest: str) -> bytes:
     return data
 
 
+def pinned_texts(pins: list[tuple[str, str]]) -> list[str]:
+    """Args:
+        pins: (path, sha256) pairs, as operator.py add checked them.
+
+    Returns:
+        The text of each pinned file, read_pinned() once more, undecodable
+        bytes replaced, for scans such as needs_terminal().
+    """
+    return [read_pinned(path, digest).decode(errors="replace") for path, digest in pins]
+
+
 def simple(command: str) -> bool:
     """Returns:
         Whether command is one simple shell command, with no operator a

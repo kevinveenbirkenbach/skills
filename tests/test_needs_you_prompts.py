@@ -54,6 +54,12 @@ class TestClassify(unittest.TestCase):
             with self.subTest(plain=plain):
                 self.assertIsNone(prompts.classify(plain))
 
+    def test_ssh_without_a_terminal_is_a_terminal_prompt_and_a_disk_unlock_a_secret(self):
+        warning = "Pseudo-terminal will not be allocated because stdin is not a terminal.\r\n"
+        self.assertEqual(prompts.classify([warning])["kind"], prompts.TERMINAL)
+        self.assertEqual(prompts.classify([warning, "Please unlock disk sda3_crypt: "])["kind"], prompts.SECRET)
+        self.assertIn(prompts.TERMINAL, prompts.KINDS)
+
     def test_a_line_after_the_prompt_ends_it(self):
         self.assertIsNone(prompts.classify([*DEVICE, "✓ Authentication complete.\n"]))
 
