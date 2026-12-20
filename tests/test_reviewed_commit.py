@@ -485,7 +485,7 @@ class TestApprovalDispatch(unittest.TestCase):
         scratch = tempfile.TemporaryDirectory(prefix="approval-dispatch-")
         self.addCleanup(scratch.cleanup)
         rules = rules_dir(Path(scratch.name))
-        with (mock.patch("sys.argv", argv), mock.patch.object(staged_diff, "rules_root", lambda: rules),
+        with (mock.patch("sys.argv", argv), mock.patch.object(staged_diff, "rules_root", lambda: rules), mock.patch.object(committing, "global_config", lambda: configured({})),
               mock.patch.object(approval, "commit_pinned", lambda found, *rest: seen.append(found.command) or "committed")):
             self.assertEqual(approval.main(), 0)
         self.assertEqual(seen, [encoded])

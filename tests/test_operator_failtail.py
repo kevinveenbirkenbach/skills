@@ -14,7 +14,8 @@ OPERATOR = REPO_ROOT / "skills" / "kvb-org-operator" / "scripts" / "operator.py"
 LONG_CALLS = {outcome: {"channel": "call", "content": "full"} for outcome in ("success", "failure", "cancel")}
 FAKE_TOKEN = "gh" + "p_" + "Ab1Cd2" * 6
 TOKEN_ECHO = 't=Ab1Cd2; echo "gh""p_$t$t$t$t$t$t"'
-JOB_CONTROL = "sh: "
+SHELL = "/bin/sh"
+JOB_CONTROL = (f"{Path(SHELL).name}: ", f"{SHELL}: ")
 
 
 class TestFailTail(unittest.TestCase):
@@ -31,7 +32,7 @@ class TestFailTail(unittest.TestCase):
         (sessions / "s1.json").write_text(json.dumps({"sessionId": "s1", "name": "One"}), encoding="utf-8")
         self.root.mkdir()
         (self.root / "feedback.json").write_text(json.dumps(LONG_CALLS), encoding="utf-8")
-        self.env = {"PATH": "/usr/bin:/bin", "HOME": str(self.home), "AGENTS_COUNCIL_ROOT": str(self.root), "CLAUDE_CODE_SESSION_ID": "s1", "SHELL": "/bin/sh"}
+        self.env = {"PATH": "/usr/bin:/bin", "HOME": str(self.home), "AGENTS_COUNCIL_ROOT": str(self.root), "CLAUDE_CODE_SESSION_ID": "s1", "SHELL": SHELL}
         self.logs = self.home / ".local" / "state" / "agents-shared" / "operator-logs"
 
     def _operator(self, *args: str, answers: str) -> subprocess.CompletedProcess:
@@ -47,7 +48,8 @@ class TestFailTail(unittest.TestCase):
     def _kept(self, slug: str) -> list[str]:
         """Returns:
             The lines of the slug's log but the job-control warnings `sh -i`
-            prints when its stdin is no terminal, as in these runs.
+            prints when its stdin is no terminal, as in these runs: bash
+            starts them with `sh: `, dash with `/bin/sh: `.
         """
         lines = (self.logs / f"{slug}.log").read_text(encoding="utf-8").splitlines()
         return [line for line in lines if not line.startswith(JOB_CONTROL)]
