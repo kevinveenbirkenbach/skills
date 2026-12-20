@@ -428,6 +428,92 @@ class TestSecurity(unittest.TestCase):
         result = self.scan(env=self.env)
         self.assertEqual(result.stdout, "🛡️ security 100 % critical 0 (medusa: 0 findings, 2 accepted in 1 file)\n")
 
+    def roles(self) -> None:
+        self.write("roles/one/old.py", "x = 1  # MARK-CRITICAL\n")
+        self.write("roles/one/gone.py", "y = 2  # MARK-HIGH\n")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "roles")
+
+    def mv(self, old: str, new: str) -> None:
+        (self.repo / new).parent.mkdir(parents=True, exist_ok=True)
+        self.git("mv", old, new)
+
+    def accepted_gone(self) -> None:
+        self.roles()
+        sha1 = hashlib.sha1(b"y = 2  # MARK-HIGH").hexdigest()
+        row = self.accept("--rule", "FAKE-HIGH", "--path", "roles/one/gone.py", "--sha1", sha1, "--reason", "fixture")
+        self.assertEqual(row.returncode, 0, row.stderr)
+
+    def outcome(self) -> tuple[list[str], list[str], list[str]]:
+        found = json.loads(self.scan("--json", env=self.env).stdout)
+        return sorted(f["path"] for f in found["findings"]), sorted(a["path"] for a in found["accepted"]), found["carried_accepts"]
+
+    def test_every_rename_is_scanned_at_its_new_path_even_an_exact_one(self):
+        self.roles()
+        self.mv("roles/one/old.py", "roles/two/old.py")
+        self.mv("roles/one/gone.py", ".github/workflows/gone.py")
+        found = json.loads(self.scan("--json", env=self.env).stdout)
+        self.assertEqual(
+            (found["files"], sorted((f["path"], f["severity"]) for f in found["findings"])),
+            (2, [(".github/workflows/gone.py", "high"), ("roles/two/old.py", "critical")]),
+        )
+
+    def test_an_accept_carries_over_an_exact_rename_and_is_listed(self):
+        self.accepted_gone()
+        self.mv("roles/one/gone.py", "roles/two/gone.py")
+        result = self.scan(env=self.env)
+        line = "🛡️ security 100 % critical 0 (medusa: 0 findings, 1 accepted in 1 file; accepts carried: roles/one/gone.py -> roles/two/gone.py)\n"
+        self.assertEqual((result.stdout, result.returncode), (line, 0))
+        self.assertEqual(self.outcome(), ([], ["roles/two/gone.py"], ["roles/one/gone.py -> roles/two/gone.py"]))
+
+    def test_an_accept_never_carries_over_an_edited_move(self):
+        self.accepted_gone()
+        self.mv("roles/one/gone.py", "roles/two/gone.py")
+        self.write("roles/two/gone.py", "y = 2  # MARK-HIGH\nz = 3\n")
+        self.assertEqual(self.outcome(), (["roles/two/gone.py"], [], []))
+
+    def test_an_accept_never_carries_to_another_file_name(self):
+        self.accepted_gone()
+        self.mv("roles/one/gone.py", "roles/one/conftest.py")
+        self.assertEqual(self.outcome(), (["roles/one/conftest.py"], [], []))
+
+    def test_an_accept_never_carries_to_another_top_folder(self):
+        self.accepted_gone()
+        self.mv("roles/one/gone.py", ".github/gone.py")
+        self.assertEqual(self.outcome(), ([".github/gone.py"], [], []))
+
+    def test_an_accept_never_carries_over_a_rename_that_turns_executable(self):
+        self.accepted_gone()
+        self.mv("roles/one/gone.py", "roles/two/gone.py")
+        (self.repo / "roles/two/gone.py").chmod(0o755)
+        self.git("add", "roles/two/gone.py")
+        self.assertEqual(self.outcome(), (["roles/two/gone.py"], [], []))
+
+    def test_an_accept_never_carries_over_a_rename_an_ident_filter_hides(self):
+        self.write("roles/one/id.py", 'v = "$Id$"\ny = 2  # MARK-HIGH\n')
+        self.git("add", "-A")
+        self.git("commit", "-qm", "ident")
+        sha1 = hashlib.sha1(b"y = 2  # MARK-HIGH").hexdigest()
+        row = self.accept("--rule", "FAKE-HIGH", "--path", "roles/one/id.py", "--sha1", sha1, "--reason", "fixture")
+        self.assertEqual(row.returncode, 0, row.stderr)
+        self.mv("roles/one/id.py", "roles/two/id.py")
+        self.write(".gitattributes", "roles/two/id.py ident\n")
+        self.write("roles/two/id.py", 'v = "$Id: "; run(); "$"\ny = 2  # MARK-HIGH\n')
+        self.assertEqual(self.outcome(), (["roles/two/id.py"], [], []))
+
+    def test_an_accept_never_carries_to_a_twin_the_diff_does_not_pair_as_the_rename(self):
+        self.accepted_gone()
+        text = "y = 2  # MARK-HIGH\n"
+        (self.repo / "roles/one/gone.py").unlink()
+        self.write("roles/a/gone.py", text)
+        self.write("roles/b/gone.py", text)
+        self.git("add", "-A")
+        findings, accepted, carried = self.outcome()
+        self.assertEqual(len(carried), 1)
+        source, target = carried[0].split(" -> ")
+        twin = ({"roles/a/gone.py", "roles/b/gone.py"} - {target}).pop()
+        self.assertEqual((source, findings, accepted), ("roles/one/gone.py", [twin], [target]))
+
     def test_a_waived_rule_word_inside_a_longer_word_scores_100_without_an_accept_row(self):
         env = {**self.env, "FAKE_MEDUSA_RULES": MEDUSA_RULES}
         self.write("app.py", 'text = raw.decode(errors="replace")\nvalue = x if y else code()\n')

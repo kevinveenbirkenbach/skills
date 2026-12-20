@@ -24,7 +24,7 @@ Args:
 
 Scan:
     The regular files `git diff <ref>` names plus untracked ones, symlinks left
-    out, copied to a temporary tree and scanned once with
+    out and every rename at its new path, copied to a temporary tree and scanned once with
     `medusa scan <tree> --format json -o <dir> --no-cache --workers <w>`, w
     host_workers() also for fewer files, pinned with every process it forks
     to shared_cpus() (confined()), HOME pointing into the temporary
@@ -95,9 +95,16 @@ Accepted:
     a scan reads both. A finding with that rule, path, text and context is
     accepted and leaves the score; a row without context accepts it only while no
     other finding of the scan shares its rule, path and text, so one acceptance
-    never hides an identical line elsewhere. An edit of the line, its
-    neighbourhood or the file brings it back. A row without rule, path and sha1
-    is a usage error.
+    never hides an identical line elsewhere. A row on the old path of an exact
+    rename covers the same finding on its new path and is listed as carried:
+    a file `git diff -M <ref>` pairs as the new path of a rename that keeps
+    its file name, its top folder and its exclude result, whose raw bytes
+    hash, without any .gitattributes filter, to the old path's blob id, both
+    regular files of the same mode. An edited move, a changed mode, name or
+    top folder, and a file of the same content the diff does not pair as that
+    rename need their own row. An edit of the line, its neighbourhood or the
+    file brings it back. A row
+    without rule, path and sha1 is a usage error.
 
 Waived:
     A finding of a WAIVED rule whose line holds the rule's word only inside
@@ -106,14 +113,16 @@ Waived:
     not the word at all (another pattern of the rule hit), still counts.
 
 Output:
-    `🛡️ security <n> % critical <c> (medusa: <k> findings, <a> accepted in <m> files: <severity> <path>:<line>, ...; not covered: <path>, ...)`,
+    `🛡️ security <n> % critical <c> (medusa: <k> findings, <a> accepted in <m> files: <severity> <path>:<line>, ...; not covered: <path>, ...; accepts carried: <old> -> <new>, ...)`,
     c the critical findings, the --critical of score.py,
     `, <a> accepted` only when a is above 0, m the files scanned, the first 5
     locations by severity and `+<rest> more`, the first 5 files not covered
-    and `+<rest> more` only when there are any.
+    and the first 5 exact renames whose old path's row covers a finding, each
+    with `+<rest> more`, only when there are any.
     n = 100 - 50 * critical - 25 * high - 10 * medium - 2 * low, at least 0. Matched
     values are never printed. --json adds the counts per severity, every location
-    with its rule and sha1, the accepted ones and every file not covered.
+    with its rule and sha1, the accepted ones, every file not covered and each
+    such rename as `<old> -> <new>` in carried_accepts.
 
 Exit codes:
     0 security 100, 1 a critical finding, 2 usage error, 3 under 100 without a
@@ -289,6 +298,55 @@ def changed(root: Path, base: str, exclude: list[str]) -> list[str]:
     return sorted({p for p in listed.split("\0") if p and not any(fnmatchcase(p, glob) for glob in exclude)})
 
 
+def alike(old: str, new: str, exclude: list[str]) -> bool:
+    """Returns:
+        whether an accept may follow a rename: the same file name, the same
+        top folder and the same result under exclude.
+    """
+    before, after = PurePosixPath(old), PurePosixPath(new)
+    excluded = [any(fnmatchcase(path, glob) for glob in exclude) for path in (old, new)]
+    return before.name == after.name and before.parts[0] == after.parts[0] and excluded[0] == excluded[1]
+
+
+def raw_blob(path: Path) -> str:
+    """Returns:
+        the SHA-1 blob id of the file's bytes as they lie on disk, without the
+        clean, ident or eol filters `git hash-object` would apply.
+    """
+    data = path.read_bytes()
+    return hashlib.sha1(b"blob %d\0" % len(data) + data).hexdigest()
+
+
+def renamed(root: Path, base: str, exclude: list[str]) -> dict[str, str]:
+    """Args:
+        exclude: fnmatch globs as changed() takes them.
+
+    Returns:
+        the new path of every exact rename `git diff -M <base>` detects that
+        alike() admits, mapped to its old path: old and new a regular file of
+        the same mode and the new file's raw_blob() the old file's blob id.
+    """
+    fields = iter(git(root, "diff", "-z", "--raw", "--no-abbrev", "-M", base, "--").split("\0"))
+    moved = {}
+    for head in fields:
+        if not head.startswith(":"):
+            continue
+        old_mode, new_mode, old_blob, _, status = head[1:].split()
+        paths = (next(fields), next(fields)) if status[0] in "RC" else (next(fields),)
+        if status[0] == "R" and alike(paths[0], paths[1], exclude) and unchanged(root / paths[1], (old_mode, new_mode), old_blob):
+            moved[paths[1]] = paths[0]
+    return moved
+
+
+def unchanged(target: Path, modes: tuple[str, str], old_blob: str) -> bool:
+    """Returns:
+        whether target is a regular file of the old regular file's mode whose
+        raw_blob() is old_blob.
+    """
+    regular = modes[0] == modes[1] and modes[0].startswith("100")
+    return regular and target.is_file() and not target.is_symlink() and raw_blob(target) == old_blob
+
+
 def alias(name: str, taken: set[str]) -> str:
     """Returns:
         the tree path of name, whose suffix medusa skips: its file name with
@@ -407,9 +465,26 @@ def accepted(listings: tuple[Path, ...]) -> set[tuple[str, str, str, str | None]
     return entries
 
 
-def covered(finding: dict, reviewed: set[tuple[str, str, str, str | None]], shared: Counter) -> bool:
+def covered(
+    finding: dict, reviewed: set[tuple[str, str, str, str | None]], shared: Counter, moved: dict[str, str],
+) -> bool:
+    """Args:
+        moved: renamed() new path to old path; a row on the old path covers the new one.
+    """
     key = (finding["rule"], finding["path"], finding["sha1"])
-    return (*key, finding["context"]) in reviewed or (shared[key] == 1 and (*key, None) in reviewed)
+    paths = {key[1], moved[key[1]]} if key[1] in moved else {key[1]}
+    return any(
+        (key[0], path, key[2], finding["context"]) in reviewed or (shared[key] == 1 and (key[0], path, key[2], None) in reviewed)
+        for path in paths
+    )
+
+
+def carries(passed: list[dict], reviewed: set[tuple[str, str, str, str | None]], shared: Counter, moved: dict[str, str]) -> list[str]:
+    """Returns:
+        each rename of moved, as `<old> -> <new>`, whose old path's row alone
+        covers a finding of passed.
+    """
+    return sorted({f"{moved[f['path']]} -> {f['path']}" for f in passed if not covered(f, reviewed, shared, {})})
 
 
 def accept(argv: list[str]) -> int:
@@ -969,11 +1044,12 @@ def main() -> int:
 
     council = watch()
     reviewed = accepted((council.ACCEPTED, council.KEPT_ACCEPTED))
+    moved, paths = renamed(root, args.base, args.exclude), changed(root, args.base, args.exclude)
     medusa = shutil.which("medusa")
     problem = None if medusa else "medusa missing"
     if medusa:
         try:
-            scanned, every, missed = scan(medusa, root, changed(root, args.base, args.exclude), shelf(), args.timeout, args.deadline)
+            scanned, every, missed = scan(medusa, root, paths, shelf(), args.timeout, args.deadline)
         except Unreadable as error:
             problem = f"medusa report unreadable: {error}"
         except Incomplete as error:
@@ -988,19 +1064,21 @@ def main() -> int:
         return 4
 
     shared = Counter((f["rule"], f["path"], f["sha1"]) for f in every)
-    passed = [f for f in every if covered(f, reviewed, shared)]
+    passed = [f for f in every if covered(f, reviewed, shared, moved)]
     found = [f for f in every if f not in passed]
+    carried = carries(passed, reviewed, shared, moved)
     counts = {severity: sum(f["severity"] == severity for f in found) for severity in WEIGHTS}
     value = max(0, SAFE - sum(WEIGHTS[s] * n for s, n in counts.items()))
     if args.json:
         print(json.dumps({
             "security": value, "files": scanned, **counts, "findings": found, "accepted": passed, "not_covered": missed,
+            "carried_accepts": carried,
         }))
     else:
         places = [f"{f['severity']} {f['path']}:{f['line'] if f['line'] is not None else '?'}" for f in found]
         detail = f": {shown(places)}" if places else ""
         waived = f", {len(passed)} accepted" if passed else ""
-        rest = f"; not covered: {shown(missed)}" if missed else ""
+        rest = "".join(f"; {label}: {shown(items)}" for label, items in (("not covered", missed), ("accepts carried", carried)) if items)
         print(
             f"🛡️ security {value} % critical {counts['critical']} (medusa: {plural(len(found), 'finding')}{waived} "
             f"in {plural(scanned, 'file')}{detail}{rest})"
