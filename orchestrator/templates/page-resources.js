@@ -1,5 +1,5 @@
   const RESOURCE = {left: 46, right: 10, wide: 50, top: 6, bottom: 6, axis: 18, poll: 5000, stale: 60, tones: 6, glyph: 6.5, shown: 100, lane: 13};
-  const RESOURCE_PANELS = [["hardware", "bi-cpu", "Hardware: disks, CPU, RAM, swap, GPU, VRAM, CPU temperature, clock and throughput"], ["tokens", "bi-coin", "Tokens per agent"], ["combined", "bi-layers", "Hardware, tokens and burnup"]];
+  const RESOURCE_PANELS = [["hardware", "bi-cpu", "Hardware: disks, CPU, RAM, swap, GPU, VRAM, CPU temperature, clock and throughput"], ["tokens", "bi-coin", "Tokens per agent"], ["combined", "bi-layers", "Hardware, tokens and burnup"], ["thermal", "bi-thermometer-half", "Thermal track: package and core temperatures, the queue's step limits, its step and the fan stage, with their starts over the range"]];
   const HARDWARE_TONES = {shades: 3, host: {CPU: "res-cpu", RAM: "res-ram", Swap: "res-swap"}, metric: {CPU: "cpu", RAM: "ram", Swap: "swap"}};
   const RESOURCE_ZONES = {idle: "Idle: below 30 %", saturated: "Saturated: above 90 %"};
   const RESOURCE_MARKS = {
@@ -10,7 +10,7 @@
     unknown: ["#bi-question-circle", (mark) => revealed(`${mark.name} unknown: ${mark.causes.length ? mark.causes.join("; ") : "no reading"}`), 0],
   };
   const RESOURCE_BURN = {done: "Done", scope: "Scope"};
-  const RESOURCE_PICKS = [["hardware", "Hardware"], ["tokens", "Tokens"], ["combined", "Combined"], ["accounts", "Accounts"], ["usage", "Usage"], ["github", "GitHub"]];
+  const RESOURCE_PICKS = [["hardware", "Hardware"], ["tokens", "Tokens"], ["combined", "Combined"], ["thermal", "Thermal"], ["accounts", "Accounts"], ["usage", "Usage"], ["github", "GitHub"]];
   const RESOURCE_ORDER = RESOURCE_PICKS.map(([kind]) => kind);
   const RESOURCE_SHOW = [
     ["legend", "Legend", "the series chips above each chart; a chip still switches its series on and off"],
@@ -460,8 +460,8 @@
     return {svg: frame.svg, series: RESOURCE_SERIES.combined(parts), path: "resources.combinedHidden"};
   }
 
-  const RESOURCE_CHARTS = {hardware: hardwareChart, tokens: tokensChart, combined: combinedChart};
-  const RESOURCE_SERIES = {hardware: (parts) => parts.hardware, tokens: (parts) => parts.agents.list, combined: (parts) => [...parts.hardware, ...parts.agents.list, ...parts.burn]};
+  const RESOURCE_CHARTS = {hardware: hardwareChart, tokens: tokensChart, combined: combinedChart, thermal: (...args) => thermalChart(...args)};
+  const RESOURCE_SERIES = {hardware: (parts) => parts.hardware, tokens: (parts) => parts.agents.list, combined: (parts) => [...parts.hardware, ...parts.agents.list, ...parts.burn], thermal: (parts) => thermalSeries(parts.samples)};
   const resourceSmall = (size) => size.width < RESOURCE.left + RESOURCE.wide + 10 || size.height < RESOURCE.axis + 10;
 
   /**
@@ -522,7 +522,7 @@
     return {
       hardware: hardwareSeries(data.samples),
       agents: agentSeries(data.tokens),
-      tokens: data.tokens,
+      tokens: data.tokens, samples: data.samples, thermal: data.thermal,
       mode: view.tokens,
       hidden: new Set(view.hidden),
       combinedHidden: new Set(view.combinedHidden),

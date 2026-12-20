@@ -33,7 +33,7 @@ FUNNEL_WIDGETS = 128
 FILTER_QUERY = 2000
 LEGEND_PANELS = (
     "agents/orbit", "agents/chord", "agents/swimlane", "artifacts/orbit", "artifacts/chord", "artifacts/swimlane",
-    "tasks/board", "tasks/rasci", "tasks/gantt", "tasks/burn", "resources-hardware", "resources-tokens", "resources-combined",
+    "tasks/board", "tasks/rasci", "tasks/gantt", "tasks/burn", "resources-hardware", "resources-tokens", "resources-combined", "resources-thermal",
 )
 PIN_KEY = re.compile(r"[A-Za-z0-9:_./-]{1,32}:[A-Za-z0-9:_./-]{1,200}")
 VIEW_PATH = re.compile(r"[A-Za-z]{1,32}(?:\.[A-Za-z]{1,32})?")
@@ -48,7 +48,7 @@ SPAN = (1, 12)
 ZOOM = (50, 200, 10)
 METRIC = "metric"
 CHARTS = ("hardware", "tokens", "combined")
-PANELS = (*CHARTS, "accounts", "usage", "github")
+PANELS = (*CHARTS, "thermal", "accounts", "usage", "github")
 SHOWN_LIMIT = 100
 FNV_PRIME = 0x01000193
 FNV_SEEDS = (0x811C9DC5, 0x01000193)

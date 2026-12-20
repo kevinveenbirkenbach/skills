@@ -223,6 +223,19 @@ svg .res-target text { fill: var(--muted); font-size: var(--fs-2xs); }
 .res-vram2 { --c: color-mix(in srgb, var(--bad) 55%, var(--panel)); }
 .res-burn.k-done { --c: var(--ok); }
 .res-burn.k-scope { --c: var(--text); }
+.res-therm.k-package, .res-limit-step.k-max { --c: color-mix(in srgb, var(--bad) 50%, var(--warn)); }
+.res-therm.k-min, .res-limit-step.k-min { --c: var(--info); }
+.res-therm.k-median, .res-limit-step.k-median { --c: var(--violet); }
+.res-therm.k-max { --c: var(--bad); }
+svg .res-limit-step { fill: none; stroke: var(--c); stroke-width: 1; opacity: 0.7; }
+svg .res-limit-step.light { stroke-dasharray: 6 3; }
+svg .res-limit-step.lower { stroke-dasharray: 1 3; }
+svg .res-band.step { fill: var(--warn-soft); }
+svg .res-band.step.k-hold { fill: var(--bad-soft); }
+svg .res-band.fan { fill: var(--teal); opacity: 0.5; }
+.res-thermal-wrap { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.res-thermal-table td, .res-thermal-table th { padding: 1px 8px; font-variant-numeric: tabular-nums; text-align: left; }
+.res-thermal-table [data-metric] + [data-metric]::before { content: " · "; }
 .res-github .gh-plot { min-height: 140px; }
 .gh-summary { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .gh-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr)); gap: 6px; }

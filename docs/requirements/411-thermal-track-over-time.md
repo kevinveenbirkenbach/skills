@@ -52,12 +52,12 @@ flowchart TD
 
 - [x] A step that starts and ends between two rows raises its start count, its seconds and the count of the metric that started it (unit over the queue's poll with a fake clock).
 - [x] The counters survive a queue restart, since they live in the store (unit).
-- [ ] A range's starts per step equal the counter difference between its first and last row, and a counter reset restarts the difference instead of going negative (unit).
+- [x] A range's starts per step equal the counter difference between its first and last row, and a counter reset restarts the difference instead of going negative (unit).
 
 ### View
 
-- [ ] The Resources view draws the four temperature series, the step lines of both steps' upper and lower values, and the step and stage bands for a stub feed (e2e).
-- [ ] For a stub feed with two hold starts by `median` and one by `max`, the range table shows 3 hold starts, 2 by median, 1 by max and the hold's time share (e2e).
+- [x] The Resources view draws the four temperature series, the step lines of both steps' upper and lower values, and the step and stage bands for a stub feed (e2e).
+- [x] For a stub feed with two hold starts by `median` and one by `max`, the range table shows 3 hold starts, 2 by median, 1 by max and the hold's time share (e2e).
 
 ### Tests
 

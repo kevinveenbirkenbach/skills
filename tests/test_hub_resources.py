@@ -478,7 +478,7 @@ def chips(entries: list[list[str]], path: str, hidden: set[str]) -> list[list[st
 class TestResourcesPage(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        sources = [str(HUB / "templates" / name) for name in ("view-store.js", "legend-chips.js", "github.js", "page-github.js", "page-resources.js", *QUEUE_PAGES, "page-limits.js", "page-limits-leaf.js", "page-accounts.js", "page-account-cells.js", "page-account-calendar.js", "page-usage.js", "page-account-bar.js")]
+        sources = [str(HUB / "templates" / name) for name in ("view-store.js", "legend-chips.js", "github.js", "page-github.js", "page-resources.js", "thermaltrack.js", *QUEUE_PAGES, "page-limits.js", "page-limits-leaf.js", "page-accounts.js", "page-account-cells.js", "page-account-calendar.js", "page-usage.js", "page-account-bar.js")]
         done = subprocess.run(["node", "-e", PAGE_PROBE, str(MODULE), str(PLAN), *sources, str(T)], capture_output=True, text=True, timeout=60, check=False)
         if done.returncode != 0:
             raise AssertionError(done.stderr[-2000:])
@@ -487,8 +487,8 @@ class TestResourcesPage(unittest.TestCase):
     def test_normal_mode_draws_exactly_a_hardware_and_a_tokens_chart_on_one_time_axis(self):
         found = self.found["normal"]
         self.assertEqual(found["count"], "8")
-        self.assertEqual(found["panels"], [["resources-hardware", False], ["resources-tokens", False], ["resources-combined", True], ["resources-accounts", False], ["resources-usage", True], ["resources-github", True]])
-        self.assertEqual(found["picks"], [["hardware", True, False], ["tokens", True, False], ["combined", False, False], ["accounts", True, False], ["usage", False, False], ["github", False, False]])
+        self.assertEqual(found["panels"], [["resources-hardware", False], ["resources-tokens", False], ["resources-combined", True], ["resources-thermal", True], ["resources-accounts", False], ["resources-usage", True], ["resources-github", True]])
+        self.assertEqual(found["picks"], [["hardware", True, False], ["tokens", True, False], ["combined", False, False], ["thermal", False, False], ["accounts", True, False], ["usage", False, False], ["github", False, False]])
         self.assertIn("No account yet", found["accounts"])
         axis = [str(T - 600), str(T + 6000)]
         self.assertEqual(found["charts"], [["hardware", *axis], ["tokens", *axis]])
@@ -500,7 +500,7 @@ class TestResourcesPage(unittest.TestCase):
         self.assertEqual(found["bars"], [["Stage", T, False], ["Skills", T, False], ["Stage", T + 3600, False]])
         self.assertEqual(found["chips"], chips(HARDWARE_CHIPS + AGENT_CHIPS, "resources.hidden", set()))
         self.assertEqual(found["switches"], [["tokens", "false"]])
-        names = [("Hardware: disks, CPU, RAM, swap, GPU, VRAM, CPU temperature, clock and throughput", "bi-cpu"), ("Tokens per agent", "bi-coin"), ("Hardware, tokens and burnup", "bi-layers"), ("Accounts", "bi-person-badge"), ("Usage", "bi-pie-chart"), ("GitHub", "bi-github")]
+        names = [("Hardware: disks, CPU, RAM, swap, GPU, VRAM, CPU temperature, clock and throughput", "bi-cpu"), ("Tokens per agent", "bi-coin"), ("Hardware, tokens and burnup", "bi-layers"), ("Thermal track: package and core temperatures, the queue's step limits, its step and the fan stage, with their starts over the range", "bi-thermometer-half"), ("Accounts", "bi-person-badge"), ("Usage", "bi-pie-chart"), ("GitHub", "bi-github")]
         self.assertEqual(found["titles"], [[name, name, icon] for name, icon in names])
 
     def test_blocked_and_hung_marks_sit_in_lanes_of_their_own_and_name_head_wait_reason_and_ids(self):
@@ -544,7 +544,7 @@ class TestResourcesPage(unittest.TestCase):
 
     def test_the_panels_menu_shows_the_combined_chart_with_every_series_switched_on_instead_of_both(self):
         found = self.found["combined"]
-        self.assertEqual(found["panels"], [["resources-hardware", True], ["resources-tokens", True], ["resources-combined", False], ["resources-accounts", False], ["resources-usage", True], ["resources-github", True]])
+        self.assertEqual(found["panels"], [["resources-hardware", True], ["resources-tokens", True], ["resources-combined", False], ["resources-thermal", True], ["resources-accounts", False], ["resources-usage", True], ["resources-github", True]])
         self.assertEqual(found["charts"], [["combined", str(T - 600), str(T + 6000)]])
         self.assertEqual(found["lines"], LINES)
         self.assertEqual(found["sums"], [["Stage", [0, 10, 510]], ["Skills", [0, 375, 375]]])
@@ -554,12 +554,12 @@ class TestResourcesPage(unittest.TestCase):
         self.assertAlmostEqual(done_last, 200 / 3)
         burn = [["burn:done", "Done 67 %"], ["burn:scope", "Scope 100 %"]]
         self.assertEqual(found["chips"], chips(HARDWARE_CHIPS + AGENT_CHIPS + burn, "resources.combinedHidden", set()))
-        self.assertEqual(found["picks"], [["hardware", False, False], ["tokens", False, False], ["combined", True, False], ["accounts", True, False], ["usage", False, False], ["github", False, False]])
+        self.assertEqual(found["picks"], [["hardware", False, False], ["tokens", False, False], ["combined", True, False], ["thermal", False, False], ["accounts", True, False], ["usage", False, False], ["github", False, False]])
 
     def test_the_last_checked_panel_cannot_be_switched_off(self):
         found = self.found["last"]
-        self.assertEqual(found["panels"], [["resources-hardware", True], ["resources-tokens", True], ["resources-combined", False], ["resources-accounts", True], ["resources-usage", True], ["resources-github", True]])
-        self.assertEqual(found["picks"], [["hardware", False, False], ["tokens", False, False], ["combined", True, True], ["accounts", False, False], ["usage", False, False], ["github", False, False]])
+        self.assertEqual(found["panels"], [["resources-hardware", True], ["resources-tokens", True], ["resources-combined", False], ["resources-thermal", True], ["resources-accounts", True], ["resources-usage", True], ["resources-github", True]])
+        self.assertEqual(found["picks"], [["hardware", False, False], ["tokens", False, False], ["combined", True, True], ["thermal", False, False], ["accounts", False, False], ["usage", False, False], ["github", False, False]])
 
     def test_each_combined_series_is_deselectable_and_every_switch_is_stored_in_one_patch(self):
         found = self.found["deselected"]
@@ -641,7 +641,7 @@ class TestHubResources(HubCase):
         self.write("tokens.jsonl", tokens)
         status, body = self.fetch(f"from={T + 60}&to={T + 120}")
         self.assertEqual(status, 200, body)
-        self.assertEqual(json.loads(body), {"since": T + 60, "until": T + 120, "samples": samples[1:3], "tokens": []})
+        self.assertEqual(json.loads(body), {"since": T + 60, "until": T + 120, "samples": samples[1:3], "tokens": [], "thermal": {"span": samples[2]["t"] - samples[1]["t"], "steps": {}, "fan": {}}})
         status, body = self.fetch(f"from={T - 1800}&to={T + 3600}")
         self.assertEqual(json.loads(body)["tokens"], tokens)
         self.assertEqual(json.loads(body)["samples"], samples)

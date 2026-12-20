@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from .records import epoch, parse_line, read_regular
+from .thermalrange import summary
 
 RESOURCES = "resources"
 SAMPLES = "samples.jsonl"
@@ -40,9 +41,11 @@ def sampled(folder: Path, span: tuple[float, float]) -> dict:
         span: (begin, end) of the page's time window in epoch seconds.
 
     Returns:
-        {"since", "until", "samples", "tokens"}: the rows of samples.jsonl
-        within the span and those of tokens.jsonl whose hour overlaps it, as
-        the host unit wrote them; the hub reads nothing of the host itself.
+        {"since", "until", "samples", "tokens", "thermal"}: the rows of
+        samples.jsonl within the span, those of tokens.jsonl whose hour
+        overlaps it, as the host unit wrote them, and the thermal range table
+        of the samples; the hub reads nothing of the host itself.
     """
     begin, end = span
-    return {"since": begin, "until": end, "samples": rows_between(folder / SAMPLES, begin, end, 0), "tokens": rows_between(folder / TOKENS, begin, end, HOUR)}
+    samples = rows_between(folder / SAMPLES, begin, end, 0)
+    return {"since": begin, "until": end, "samples": samples, "tokens": rows_between(folder / TOKENS, begin, end, HOUR), "thermal": summary(samples)}

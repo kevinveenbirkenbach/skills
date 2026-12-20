@@ -232,7 +232,7 @@ class TestResourcesAccounts(HubCase):
 
     def check(self, data: dict, browser: str) -> None:
         results = iter(data["results"])
-        shown = [["resources-hardware", False], ["resources-tokens", False], ["resources-combined", True]]
+        shown = [["resources-hardware", False], ["resources-tokens", False], ["resources-combined", True], ["resources-thermal", True]]
         for width, _ in base.WIDTHS:
             add, remove = next(results), next(results)
             with self.subTest(browser=browser, width=width):
