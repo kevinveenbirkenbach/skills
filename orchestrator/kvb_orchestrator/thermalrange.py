@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+import itertools
+
 COUNTS = "thermal_counts"
 FAN = "fan_stage"
 
@@ -20,7 +22,7 @@ def grown(values: list[float]) -> float:
         How far a cumulative counter grew over values; a value below its
         predecessor is a reset, so the counter restarts from zero there.
     """
-    return sum(now - before if now >= before else now for before, now in zip(values, values[1:], strict=False))
+    return sum(now - before if now >= before else now for before, now in itertools.pairwise(values))
 
 
 def counted(rows: list[dict], path: tuple[str, ...]) -> float:
