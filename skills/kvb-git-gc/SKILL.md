@@ -27,3 +27,21 @@ steps of the `kvb-git-branch-cleanup` skill
 - **Apply**: `pkgmgr gc --apply --json --branch <name or path>`, one
   `--branch` per picked item, `| tee <logs>/gc-apply-<N>.json`, handed to the
   operator from an agent sandbox.
+
+## Sidetree clones
+
+Clones (`git clone --shared`) are no worktrees, so `pkgmgr gc` misses them.
+`${CLAUDE_SKILL_DIR}/scripts/sweep.py` proposes those that may go: HEAD in a
+line, `git status --porcelain` empty (untracked files included), no
+`objects/info/alternates` file under the roots pointing into it, last commit
+older than the TTL. Its `--config <file>` is a JSON object with `ttl_days`,
+`roots` and `lines`; without one of them it refuses, there is no default.
+
+- `sweep.py scan --config <file>` lists the candidates and why each other
+  clone stays.
+- `sweep.py card --config <file>` adds one decision card listing each clone
+  with its size, line and last commit date; no candidate, no card. Nothing is
+  deleted before the pick.
+- On the pick, run the card's command, `sweep.py delete --config <file>
+  <path> ...`: it rescans and removes exactly those clones, or none when one
+  no longer qualifies.

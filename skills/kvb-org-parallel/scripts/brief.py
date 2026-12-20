@@ -60,6 +60,7 @@ LIMITS = (
     "Evidence: targeted tests, a test for the new behaviour and a negative control that fails without the change; before and after numbers from one source.",
     "Time cap {minutes} minutes for an interim state; answer cap {lines} lines: the hand-back below.",
 )
+SCRATCH = ("Copies, mutants and negative controls only in ", "/, which the parent removes after your hand-back; logs your report cites go to ", ", never into it.")
 
 
 def load(path: Path) -> ModuleType:
@@ -71,6 +72,7 @@ def load(path: Path) -> ModuleType:
 
 
 HANDBACK = load(SCRIPTS / "handback.py")
+LANES = load(SCRIPTS / "lanes.py")
 LEAKS = load(SKILLS / "kvb-check-leaks" / "scripts" / "leaks.py")
 ROUTE = load(SKILLS / "kvb-org-route" / "scripts" / "route.py")
 
@@ -232,7 +234,9 @@ def framed(args: argparse.Namespace, row: dict) -> tuple[list[tuple[str, list[st
         The parts before the memory part and the hand-back part after it.
     """
     branch, marks = row["branch"], {True: "x", False: " "}
-    limits = (line.format(branch=branch, minutes=TIME_CAP_MINUTES, lines=HANDBACK.LINES) for line in LIMITS)
+    limits = [line.format(branch=branch, minutes=TIME_CAP_MINUTES, lines=HANDBACK.LINES) for line in LIMITS]
+    if args.scratch:
+        limits.append("".join((SCRATCH[0], str(LANES.lane_dir(args.scratch, args.task)), SCRATCH[1], str(args.logs), SCRATCH[2])))
     head = [
         ("the task", [f"task-class: {args.task_class}", *routed(args, row), f"Task {args.task} in {args.repo}: {row['objective']}", f"Branch {branch} from {row['base']} at exactly {args.commit}."]),
         ("the key results", ["Key results:", *(f"- [{marks[bool(kr.get('met'))]}] {kr['text']}" for kr in row["key_results"])]),
@@ -265,6 +269,21 @@ def brief(args: argparse.Namespace) -> list[str]:
     return [line for _, lines in sections for line in lines]
 
 
+def scratch_problem(args: argparse.Namespace) -> str | None:
+    """Returns:
+        Why --scratch and --logs do not fit the brief of args.task; None when
+        both are absolute or both absent, as for a cloud lane.
+    """
+    given = [path for path in (args.scratch, args.logs) if path is not None]
+    if len(given) == 1 or not all(path.is_absolute() for path in given):
+        return "a local lane's brief takes --scratch and --logs together, both absolute"
+    try:
+        LANES.slug(args.task)
+    except LANES.Usage as error:
+        return str(error) if given else None
+    return None
+
+
 def parsed(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="brief.py", description="Print the brief of a lane, local or cloud (requirement 349).")
     mode = parser.add_mutually_exclusive_group(required=True)
@@ -277,11 +296,16 @@ def parsed(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--files", nargs="+")
     parser.add_argument("--claims", nargs="+")
     parser.add_argument("--memory", nargs="+", type=Path, required=True)
+    parser.add_argument("--scratch", type=Path)
+    parser.add_argument("--logs", type=Path)
     args = parser.parse_args(argv)
     if args.task is None:
         return args
     if None in (args.task_class, args.harness, args.repo, args.commit, args.files, args.claims):
         parser.error("a brief needs --class, --harness, --repo, --commit, --files and --claims")
+    problem = scratch_problem(args)
+    if problem:
+        parser.error(problem)
     if not COMMIT.fullmatch(args.commit):
         parser.error("--commit takes the exact base commit, 7 to 40 lowercase hex digits")
     outside = [path for path in args.files if path.startswith("~") or PurePosixPath(path).is_absolute() or ".." in PurePosixPath(path).parts]
