@@ -29,9 +29,8 @@ hash-object -t tree /dev/null`); the audit steps add `--out <out>
 ## 1. Request and pin
 
 1. `cut.py request` derives the release on its own: tree, range, profile,
-   budget and the pinned upstream. A checkout with changes, a range that
-   changes no file or a root `pkgmgr release --list` matches to no
-   configured repository (a fresh clone in /tmp) stops here.
+   budget and the pinned upstream. A dirty checkout, an empty range or a
+   root pkgmgr does not manage stops here.
 2. `cut.py pinned --quality <quality>` checks the install, the `quality`
    package files, the interpreter and `node` that `pin.json` names by
    absolute path and sha256; a refusal names the differing file. The audit
