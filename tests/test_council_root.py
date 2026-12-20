@@ -708,7 +708,7 @@ class TestHostWriters(Home):
     def test_the_subagent_log_lies_in_the_host_root_and_never_follows_a_link(self):
         payload = json.dumps({"session_id": "s1", "tool_input": {"description": "d", "prompt": "task-class: judgement"}})
         state = self.base / "xdg"
-        env = {"PATH": os.environ["PATH"], "HOME": str(self.home), "XDG_STATE_HOME": str(state)}
+        env = {"PATH": os.environ["PATH"], "HOME": str(self.home), "XDG_STATE_HOME": str(state), "KVB_CGROUP_ROOT": str(self.base / "no-cgroup")}
         spawn = subprocess.run([sys.executable, str(LOG), "spawn"], input=payload, env=env, capture_output=True, text=True, check=False)
         self.assertEqual(spawn.returncode, 0, spawn.stderr)
         log = state / "agents-council" / "subagent-model.jsonl"
