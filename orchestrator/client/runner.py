@@ -201,7 +201,7 @@ LINES = 200
 CHUNK = 4096
 PARK_SECONDS = 900.0
 ANSWERS = frozenset({"y", "n", ""})
-SECRET_CLI = "it asked for a password or passphrase, which the hub never takes"
+SECRET_CLI, TERMINAL_CLI = "it asked for a password or passphrase, which the hub never takes", "it needs a terminal, which the hub has none of: run it with operator.py run"
 PARKED_CLI = "it waited {minutes} min in the hub for your input"
 PREVIEWS = "/api/runner/previews"
 HARNESSES = "/api/runner/harnesses"
@@ -1443,15 +1443,15 @@ class Waiting:
             (needs_you, cli): the prompt as the hub shows it, with until, the
             epoch second a parked job goes to the CLI, None while none waits;
             and why the job must be cancelled and handed to the CLI now: a
-            password or passphrase at once (SECRET_CLI), any other prompt
-            after park.seconds without input (PARKED_CLI), else None. The
-            first prompt parks the job, its end unparks it.
+            password or passphrase (SECRET_CLI) or a missing terminal
+            (TERMINAL_CLI) at once, any other prompt after park.seconds
+            without input (PARKED_CLI), else None. The first prompt parks the job, its end unparks it.
         """
         if found is None:
             self.hold(False)
             return None, None
-        if found["kind"] == prompts.SECRET:
-            return found, SECRET_CLI
+        if found["kind"] in (prompts.SECRET, prompts.TERMINAL):
+            return found, SECRET_CLI if found["kind"] == prompts.SECRET else TERMINAL_CLI
         if self.since is None:
             self.since = time.monotonic()
             self.park.hold(True)

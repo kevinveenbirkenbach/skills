@@ -12,6 +12,7 @@ from kvb_orchestrator.skill_scripts import OPERATOR_SCRIPT
 DEVICE_JOB = "printf '! First copy your one-time code: ABCD-1234\\nOpen this URL to continue in your web browser: https://github.com/login/device\\n'; sleep 30"
 CONFIRM_JOB = "printf 'Continue? [y/N] '; read answer; echo \"got $answer\""
 SECRET_JOB = "printf 'Password:\\nleaked-%s\\n' after; sleep 30"
+TTY_JOB = "printf 'Pseudo-terminal will not be allocated because stdin is not a terminal.\\n' >&2; sleep 30"
 PARK = 3.0
 CONFIRM = {"kind": "confirm", "prompt": "Continue? [y/N]", "code": None, "url": None, "enter": False, "until": None}
 
@@ -149,3 +150,13 @@ class TestNeedsYouRunner(Answering):
         self.assertEqual((ended["output"], ended["cli"], ended["needs_you"]["kind"]), ("Password:\n", runner.SECRET_CLI, "secret"))
         self.assertNotIn("leaked-after", json.dumps(self.httpd.hub.jobs.listed()))
         self.assertEqual([args[-1] for args in self.cli_calls()], [f"--why={runner.SECRET_CLI}"])
+
+    def test_a_job_without_the_terminal_it_needs_is_cancelled_for_the_cli_at_once(self):
+        rows = runner.Rows(2)
+        self.addCleanup(rows.join)
+        tty = self.queued("unlock", TTY_JOB)
+        self.cycle(rows)
+        self.settle(lambda: self.job(tty)["status"] == "failed")
+        ended = self.job(tty)
+        self.assertEqual((ended["cli"], ended["needs_you"]["kind"]), (runner.TERMINAL_CLI, "terminal"))
+        self.assertEqual([args[-1] for args in self.cli_calls()], [f"--why={runner.TERMINAL_CLI}"])

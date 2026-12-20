@@ -1,7 +1,7 @@
 const NeedsYou = (() => {
   "use strict";
   const STAMP = {name: "needs", symbol: "✋", label: "Needs you", tone: "warn"};
-  const ASKS = {device: "a browser or device login", confirm: "a yes or no answer", enter: "Enter", secret: "a password"};
+  const ASKS = {device: "a browser or device login", confirm: "a yes or no answer", enter: "Enter", secret: "a password", terminal: "a terminal"};
   const ANSWERS = {confirm: [["yes", "Yes"], ["no", "No"]], enter: [["enter", "Press Enter"]]};
 
   /**
@@ -46,7 +46,7 @@ const NeedsYou = (() => {
    * @param {Object} row a byTask() row.
    * @returns {Object} what its sheet holds (277, decision 3): {title, prompt, code, url, enter, answers, cli}: a device
    * prompt's code and safe URL (safeUrl()), enter when its Open also sends Enter; [answer, label] pairs for a confirm
-   * (Yes, No) or enter prompt; cli true for a secret, which never goes through the hub.
+   * (Yes, No) or enter prompt; cli true for a secret or a missing terminal, which never go through the hub.
    */
   function sheet(row) {
     const device = row.kind === "device";
@@ -57,7 +57,7 @@ const NeedsYou = (() => {
       url: device && row.url ? safeUrl(row.url) : null,
       enter: device && row.enter === true,
       answers: ANSWERS[row.kind] || [],
-      cli: row.kind === "secret",
+      cli: row.kind === "secret" || row.kind === "terminal",
     };
   }
 
