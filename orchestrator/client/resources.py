@@ -109,6 +109,7 @@ from pathlib import Path
 import cpuclock
 import opscripts
 import queue_live
+import thermaltrack
 import usage_tags as tags
 from usage_tags import COUNTS, DAY, HOUR, NAMES, add, token_rows
 
@@ -126,7 +127,7 @@ NVIDIA = "0x10de"
 DISPLAY = "0x03"
 NVIDIA_QUERY = "pci.bus_id,utilization.gpu,memory.used,memory.total"
 UNREAD = {"util": None, "vram_used": None, "vram_total": None}
-HOST_DIGITS = (("cpu", 1), ("ram", 1), ("swap", 1), ("load", 2), ("psi_some", 2), ("psi_full", 2), ("swap_out_mb_min", 1), ("temp_c", 1), ("throttle_pct", 1), ("clock_mhz", 1), ("clock_max_mhz", 1), ("throughput_pct", 1))
+HOST_DIGITS = (("cpu", 1), ("ram", 1), ("swap", 1), ("load", 2), ("psi_some", 2), ("psi_full", 2), ("swap_out_mb_min", 1), ("temp_c", 1), ("temp_min_c", 1), ("temp_median_c", 1), ("temp_max_c", 1),("throttle_pct", 1), ("clock_mhz", 1), ("clock_max_mhz", 1), ("throughput_pct", 1))
 CPU0 = Path("devices") / "system" / "cpu" / "cpu0"
 THROTTLE = CPU0 / "thermal_throttle" / "package_throttle_total_time_ms"
 EPP = CPU0 / "cpufreq" / "energy_performance_preference"
@@ -690,14 +691,12 @@ def queue_mean(rows: list[dict]) -> dict:
 
 def mean_row(start: int, width: int, rows: list[dict]) -> dict:
     """Returns:
-        The mean of rows in the bucket of width seconds at start, each row
-        weighted by weight(): per mount and per GPU the mean of the rows that
-        list it, a GPU asleep in every row stays asleep; span the seconds the
-        rows sampled together, width the bucket's.
+        The mean of rows in the bucket of width seconds at start, each row weighted by weight(): per mount and per GPU the mean of the rows that
+        list it, a GPU asleep in every row stays asleep; the last row's thermaltrack.last() fields; span the seconds the rows sampled, width the bucket's.
     """
     host = {key: average([(weight(row), row.get(key)) for row in rows], digits) for key, digits in HOST_DIGITS}
     gpu_rows = [gpu_mean(name, readings) for name, readings in grouped(listed(rows, "gpus"), "name").items()]
-    return {"t": start, "disks": disk_means(rows), **host, "gpus": gpu_rows, "queue": queue_mean(rows), "span": sum(weight(row) for row in rows), "width": width}
+    return {"t": start, "disks": disk_means(rows), **host, "gpus": gpu_rows, "queue": queue_mean(rows), **thermaltrack.last(rows), "span": sum(weight(row) for row in rows), "width": width}
 
 
 def folded(start: int, width: int, rows: list[dict]) -> dict:
@@ -1107,11 +1106,12 @@ def main() -> int:
     sampling.add_argument("--proc", type=Path, required=True)
     sampling.add_argument("--sys", type=Path, required=True)
     sampling.add_argument("--queue", type=Path, required=True)
+    sampling.add_argument("--fan-state", type=Path, required=True)
     counting.add_argument("--transcripts", type=Path, required=True)
     args = parser.parse_args()
     args.state.mkdir(parents=True, exist_ok=True)
     if args.command == "sample":
-        row = sample(args.proc, args.sys, functools.partial(queue_state, args.council, args.queue, command), command, attempt, args.state, sensor(args.queue), opscripts.INSTALLED)
+        row = {**sample(args.proc, args.sys, functools.partial(queue_state, args.council, args.queue, command), command, attempt, args.state, sensor(args.queue), opscripts.INSTALLED), **thermaltrack.track(args.sys, args.council, args.queue, args.fan_state)}
         record(args.state, row, row["t"])
     else:
         count_tokens(args.transcripts, args.council, args.state, time.time(), BUDGET)

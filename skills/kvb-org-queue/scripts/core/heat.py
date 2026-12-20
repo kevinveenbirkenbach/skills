@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from kvbq_common import (
+    COUNTS,
     FULL,
     NO_SENSOR,
     NONE,
@@ -15,6 +16,7 @@ from kvbq_common import (
     SMALL,
     THERMAL,
     THERMAL_FILE,
+    THERMAL_LIMITS,
     fail,
     strategies,
     thermal,
@@ -26,6 +28,8 @@ LEGACY_KEYS = ("temp_cap_c", "light_span_c")
 METRICS = ("package", "min", "median", "max")
 PACKAGE = METRICS[0]
 STEPS = ("hold", "light")
+RANKED = (FULL, SMALL, NONE)
+NAMED = {SMALL: STEPS[1], NONE: STEPS[0]}
 SIDES = ("upper", "lower")
 BOUNDS = "bounds"
 POLLS = "polls"
@@ -301,11 +305,42 @@ def thermal_step(temp: float, cap: int, span: int, prior: str) -> str:
     return step_of({"package": temp}, legacy_steps(cap, span, shipped()), prior)
 
 
-def heat_step(view: dict, hot: Heat | tuple[float, int, int] | None) -> str | None:
+def bump(table: dict, key: str, amount: float) -> None:
+    table[key] = round(table[key] + amount, 1) if key in table else round(amount, 1)
+
+
+def counted(view: dict, prior: str, found: Heat, now: float) -> None:
+    """Args:
+        view: the store data of the pass; COUNTS keeps {at, starts, seconds,
+            by} across passes and restarts (requirement 411 decision 3),
+            THERMAL_LIMITS the steps in force for the host sampler.
+        prior: the step before this pass.
+        found: the Heat this pass decided on; view[THERMAL] is its step.
+        now: the pass's epoch seconds.
+    """
+    if COUNTS not in view:
+        view[COUNTS] = {"starts": {}, "seconds": {}, "by": {}}
+    counts = view[COUNTS]
+    if prior in NAMED and AT in counts:
+        bump(counts["seconds"], NAMED[prior], max(0.0, now - counts[AT]))
+    step = view[THERMAL]
+    if RANKED.index(step) > RANKED.index(prior):
+        name = NAMED[step]
+        bump(counts["starts"], name, 1)
+        if name not in counts["by"]:
+            counts["by"][name] = {}
+        for metric in reaching(found.values, found.gate.steps[name]["upper"]):
+            bump(counts["by"][name], metric, 1)
+    counts[AT] = now
+    view[THERMAL_LIMITS] = found.gate.steps
+
+
+def heat_step(view: dict, hot: Heat | tuple[float, int, int] | None, now: float | None = None) -> str | None:
     """Args:
         view: the store data of the pass; THERMAL keeps the step between
             polls, and goes with the sensor.
         hot: pass_heat() of the pass, or package_heat()'s tuple.
+        now: the poll's epoch seconds; given, counted() records the pass.
 
     Returns:
         step_of() of hot over the stored step, stored; None for no thermal
@@ -317,7 +352,10 @@ def heat_step(view: dict, hot: Heat | tuple[float, int, int] | None) -> str | No
     found = as_heat(hot)
     if THERMAL not in view:
         view[THERMAL] = FULL
-    view[THERMAL] = step_of(found.values, found.gate.steps, view[THERMAL])
+    prior = view[THERMAL]
+    view[THERMAL] = step_of(found.values, found.gate.steps, prior)
+    if now is not None:
+        counted(view, prior, found, now)
     return view[THERMAL]
 
 

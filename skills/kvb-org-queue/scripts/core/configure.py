@@ -18,6 +18,7 @@ from kvbq_common import (
     SLOT_LIMITS,
     STRATEGY,
     SYS,
+    THERMAL_LIMITS,
     fail,
     history,
     hubrows,
@@ -34,6 +35,7 @@ from kvbq_heat import (
     KEY,
     LEGACY_KEYS,
     MAPS,
+    gate_of,
     gate_state,
     in_force,
     shipped,
@@ -51,7 +53,7 @@ from kvbq_settings import (
     rules_of,
     write_config,
 )
-from kvbq_store import read_store
+from kvbq_store import read_store, store
 
 
 def learnings(cfg: dict, signatures: dict[tuple[str, str], dict], kinds: dict[str, dict], rows: list[dict]) -> dict:
@@ -335,6 +337,8 @@ def cmd_config(args: argparse.Namespace) -> int:
     pairs = [(args.key, args.value), *zip(args.more[::2], args.more[1::2], strict=True)]
     changed = config_change(stored_config(), pairs)
     write_config(changed)
+    with store() as data:
+        data[THERMAL_LIMITS] = gate_of(changed).steps
     print(f"config {', '.join(f'{key} = {value}' for key, value in pairs)}; strategy {strategies.label(changed, shipped())}")
     return 0
 

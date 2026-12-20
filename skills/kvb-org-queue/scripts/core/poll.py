@@ -248,7 +248,7 @@ def passed(cfg: dict, view: dict, entry_id: str, sample: dict, outcome: Outcome,
     hot = pass_heat(cfg, view, SYS, now)
     poll = Poll(free_gb=free, now=now, signatures=signatures, kinds=kinds, loaded=loaded, load=load, drain=view.get(DRAIN),
                 target=aimd.target(state, band(cfg)), memory=sample["pressure"], granted=view.get(GRANTED), hot=hot,
-                pause=halt, step=heat_step(view, hot))
+                pause=halt, step=heat_step(view, hot, now))
     steps: dict[str, list[str]] = {}
     verdicts, drain, order = decide(cfg, view["entries"], poll, trace=steps)
     view[DRAIN] = latched(view, drain, now)

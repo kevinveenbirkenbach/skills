@@ -46,12 +46,12 @@ flowchart TD
 
 - [ ] `resources.py sample` over a fixture `/sys` with six core inputs writes a row with `temp_c`, `temp_min_c`, `temp_median_c`, `temp_max_c`, `thermal_step` and `thermal_limits` (integration).
 - [ ] After a threshold change through `queue.py config set`, the next row carries the new `thermal_limits` (integration).
-- [ ] A fixture fan state file adds `fan_stage` and `fan_limits` to the row; without it the row has neither and the sampler logs nothing (unit).
+- [x] A fixture fan state file adds `fan_stage` and `fan_limits` to the row; without it the row has neither and the sampler logs nothing (unit).
 
 ### Counters
 
-- [ ] A step that starts and ends between two rows raises its start count, its seconds and the count of the metric that started it (unit over the queue's poll with a fake clock).
-- [ ] The counters survive a queue restart, since they live in the store (unit).
+- [x] A step that starts and ends between two rows raises its start count, its seconds and the count of the metric that started it (unit over the queue's poll with a fake clock).
+- [x] The counters survive a queue restart, since they live in the store (unit).
 - [ ] A range's starts per step equal the counter difference between its first and last row, and a counter reset restarts the difference instead of going negative (unit).
 
 ### View

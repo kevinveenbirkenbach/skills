@@ -88,8 +88,10 @@ def host_sys(root: Path) -> Path:
     return root
 
 
-NO_PRESSURE = {"psi_some": None, "psi_full": None, "swap_out_mb_min": None, "temp_c": None, "throttle_pct": None, "clock_mhz": None, "clock_max_mhz": None, "throughput_pct": None}
+NO_PRESSURE = {"psi_some": None, "psi_full": None, "swap_out_mb_min": None, "temp_c": None, "temp_min_c": None, "temp_median_c": None, "temp_max_c": None, "throttle_pct": None,
+               "clock_mhz": None, "clock_max_mhz": None, "throughput_pct": None}
 SAMPLED = ["clock_max_mhz", "clock_mhz", "cpu", "disks", "epp", "epp_choices", "epp_script", "gpus", "load", "psi_full", "psi_some", "queue", "ram", "swap", "swap_out_mb_min", "t", "temp_c", "throttle_pct", "throughput_pct"]
+TRACKED = ["temp_max_c", "temp_median_c", "temp_min_c", "thermal_counts", "thermal_limits", "thermal_step"]
 
 
 def row(t: int, cpu: float, used: int, waiting: int, gpu: dict) -> dict:
@@ -444,7 +446,7 @@ class TestSamplerInScratchHome(unittest.TestCase):
         self.resources = self.home / ".local" / "state" / "agents-council" / "resources"
 
     def sample(self) -> None:
-        argv = [sys.executable, str(SCRIPT), "sample", "--state", str(self.resources), "--council", str(self.council), "--proc", str(self.proc), "--sys", str(self.sys), "--queue", str(self.queue)]
+        argv = [sys.executable, str(SCRIPT), "sample", "--state", str(self.resources), "--council", str(self.council), "--proc", str(self.proc), "--sys", str(self.sys), "--queue", str(self.queue), "--fan-state", str(self.council / "no-fan.json")]
         done = subprocess.run(argv, env=self.env, capture_output=True, text=True, timeout=60, check=False)
         self.assertEqual(done.returncode, 0, done.stderr)
 
@@ -457,7 +459,7 @@ class TestSamplerInScratchHome(unittest.TestCase):
         self.assertEqual(len(rows), 2)
         for found in rows:
             with self.subTest(t=found["t"]):
-                self.assertEqual(sorted(found), SAMPLED)
+                self.assertEqual(sorted(found), sorted(SAMPLED + TRACKED))
                 self.assertEqual(found["disks"], DISKS)
                 self.assertEqual(found["gpus"], [{"name": AWAKE, "util": 37.0, "vram_used": 2048 * MIB, "vram_total": 8188 * MIB}, {"name": ASLEEP, "asleep": True}])
                 self.assertEqual(found["queue"], {"waiting": 1, "active": 2, "head": HEAD, "hung": ["test-1001"], "jobs": JOBS})

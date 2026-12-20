@@ -213,7 +213,7 @@ class TestSamplerRun(unittest.TestCase):
 
     def sample(self, sys_root: Path, cores: dict[int, tuple[int, int]]) -> None:
         (self.proc / "stat").write_text(stat(cores), encoding="utf-8")
-        argv = [sys.executable, str(CLIENT), "sample", "--state", str(self.resources), "--council", str(self.council), "--proc", str(self.proc), "--sys", str(sys_root), "--queue", str(self.queue)]
+        argv = [sys.executable, str(CLIENT), "sample", "--state", str(self.resources), "--council", str(self.council), "--proc", str(self.proc), "--sys", str(sys_root), "--queue", str(self.queue), "--fan-state", str(self.council / "no-fan.json")]
         done = subprocess.run(argv, env={**os.environ, "HOME": str(self.home), "PATH": str(self.path)}, capture_output=True, text=True, timeout=60, check=False)
         self.assertEqual(done.returncode, 0, done.stderr)
 
