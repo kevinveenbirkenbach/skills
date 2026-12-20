@@ -44,8 +44,8 @@ flowchart TD
 
 ### Rows
 
-- [ ] `resources.py sample` over a fixture `/sys` with six core inputs writes a row with `temp_c`, `temp_min_c`, `temp_median_c`, `temp_max_c`, `thermal_step` and `thermal_limits` (integration).
-- [ ] After a threshold change through `queue.py config set`, the next row carries the new `thermal_limits` (integration).
+- [x] `resources.py sample` over a fixture `/sys` with six core inputs writes a row with `temp_c`, `temp_min_c`, `temp_median_c`, `temp_max_c`, `thermal_step` and `thermal_limits` (integration).
+- [x] After a threshold change through `queue.py config set`, the next row carries the new `thermal_limits` (integration).
 - [x] A fixture fan state file adds `fan_stage` and `fan_limits` to the row; without it the row has neither and the sampler logs nothing (unit).
 
 ### Counters

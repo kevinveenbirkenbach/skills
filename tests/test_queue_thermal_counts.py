@@ -4,6 +4,7 @@ import json
 import unittest
 
 import test_queue_thermal_safety as safety
+import thermaltrack
 from kvb_org_queue import support as fixtures
 from test_queue_thermal_cores import OwnThermal, coretemp, gated
 
@@ -65,3 +66,5 @@ class TestConfigSetLimits(fixtures.Commands, unittest.TestCase):
         stored = json.loads((self.root / "queue.json").read_text(encoding="utf-8"))
         self.assertEqual(stored["thermal_limits"]["hold"]["upper"]["package"], 88)
         self.assertEqual(stored["thermal_limits"]["hold"]["lower"]["package"], 83)
+        row = thermaltrack.track(self.root / "sys", self.root, fixtures.QUEUE, self.root / "no-fan.json")
+        self.assertEqual(row["thermal_limits"], stored["thermal_limits"])
