@@ -17,6 +17,8 @@ FILE_CAP = limits.FILE_CAP
 PATH_LIMIT = limits.PATH_LIMIT
 STATUSES = ("A", "M", "D", "R", "B")
 DIFF_KEYS = ("path", "status", "mode", "additions", "deletions", "patch", "note")
+PROVENANCE = "provenance"
+PROVENANCES = ("parent", "moved")
 HIDDEN = (limits.WITHHELD, limits.MASKED)
 NOTES = ("", *HIDDEN, *limits.UNSHOWN, limits.GITLINK_NOTE)
 MODE = re.compile(r"[0-7]{6}(?: => [0-7]{6})?")
@@ -37,27 +39,55 @@ def counted(value: object) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 
-def diff_entry(entry: object, never: list[str]) -> dict:
-    """Args:
-        never: the never-diff list in force (settings diffs.never); only a
-            path it lists may ship as binary.
+def entry_shape(entry: object) -> dict:
+    """Returns:
+        entry when it is an object with exactly DIFF_KEYS, and PROVENANCE
+        beside them only as one of PROVENANCES.
     """
-    if not isinstance(entry, dict) or set(entry) != set(DIFF_KEYS):
-        raise ToolError(f"every diff entry must be an object with exactly {', '.join(DIFF_KEYS)}")
-    path, patch, mode = entry["path"], entry["patch"], entry["mode"]
+    if not isinstance(entry, dict) or set(entry) - {PROVENANCE} != set(DIFF_KEYS) or (PROVENANCE in entry and entry[PROVENANCE] not in PROVENANCES):
+        raise ToolError(f"every diff entry must be an object with exactly {', '.join(DIFF_KEYS)}, and {PROVENANCE} one of {', '.join(PROVENANCES)} when it has one")
+    return entry
+
+
+def entry_place(entry: dict) -> None:
+    path, mode = entry["path"], entry["mode"]
     if not isinstance(path, str) or not 0 < len(path) <= PATH_LIMIT or entry["status"] not in STATUSES:
         raise ToolError(f"a diff path must be 1 to {PATH_LIMIT} characters and its status one of {', '.join(STATUSES)}")
     if not isinstance(mode, str) or not MODE.fullmatch(mode):
         raise ToolError("mode must be a git file mode, or old => new for a changed one")
-    if not counted(entry["additions"]) or not counted(entry["deletions"]) or not isinstance(patch, str) or (entry["status"] == "B" and patch):
+
+
+def entry_counts(entry: dict) -> None:
+    if not counted(entry["additions"]) or not counted(entry["deletions"]) or not isinstance(entry["patch"], str) or (entry["status"] == "B" and entry["patch"]):
         raise ToolError("additions and deletions must be counts, patch text, empty for a binary file")
-    note = entry["note"]
-    if entry["status"] == "B" and (mode != limits.OPAQUE_MODE or not limits.never_listed(path, never)):
+
+
+def entry_note(entry: dict, never: list[str]) -> None:
+    """Args:
+        never: as diff_entry() takes it.
+    """
+    note, binary_status = entry["note"], entry["status"] == "B"
+    if binary_status and (entry["mode"] != limits.OPAQUE_MODE or not limits.never_listed(entry["path"], never)):
         raise ToolError(f"only a file of mode {limits.OPAQUE_MODE} on the never-diff list of Controls › Diffs may ship as binary")
-    binary = entry["status"] == "B" and isinstance(note, str) and limits.BINARY.fullmatch(note)
-    if not (binary or note in NOTES) or (note in (limits.WITHHELD, *limits.UNSHOWN) and patch):
+    binary = binary_status and isinstance(note, str) and limits.BINARY.fullmatch(note)
+    if not (binary or note in NOTES) or (note in (limits.WITHHELD, *limits.UNSHOWN) and entry["patch"]):
         raise ToolError(f"note must be empty, {limits.MASKED!r}, {limits.WITHHELD!r}, {limits.GITLINK_NOTE!r}, one of {limits.UNSHOWN!r}, all but the masked and the gitlink with an empty patch, or a binary file's size and sha256")
-    return {key: entry[key] for key in DIFF_KEYS}
+
+
+def diff_entry(entry: object, never: list[str]) -> dict:
+    """Args:
+        never: the never-diff list in force (settings diffs.never); only a
+            path it lists may ship as binary.
+
+    Returns:
+        The entry's DIFF_KEYS, and its PROVENANCE when it carries one of
+        PROVENANCES.
+    """
+    checked = entry_shape(entry)
+    entry_place(checked)
+    entry_counts(checked)
+    entry_note(checked, never)
+    return {key: checked[key] for key in (*DIFF_KEYS, PROVENANCE) if key in checked}
 
 
 def valid_diff(value: object, never: list[str]) -> list[dict]:

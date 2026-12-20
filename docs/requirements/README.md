@@ -378,3 +378,4 @@ skill defines the format.
 - [410 - Queue Thermal Gate on Core Statistics](410-queue-thermal-core-statistics.md)
 - [411 - Thermal Track Over Time](411-thermal-track-over-time.md)
 - [414 - Multi-select decision cards](414-multi-select-decision-cards.md)
+- [416 - Bulk accept of commit cards in Select mode](416-bulk-accept-select-mode.md)
