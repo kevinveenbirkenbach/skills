@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Args:
     add --repo <worktree> --title <subject> --score <line> --gate <pass|fail>
-        --agent <name> --message <file> [--pages <dir>]: adds the staged
+        --agent <name> --message <file> [--pages <dir>]
+        [--upstream <https://github.com/owner/repo>]: adds the staged
         change of the worktree as a commit card: a review of the hub queue
         whose page holds the patch git diff --cached prints and whose tree is
         the one git write-tree prints, its diff masked per the pinned MEDUSA
@@ -11,6 +12,9 @@
         commit row (commit_row()): its one approval adds and runs approval.py
         commit on the hub, the card stays on the deck stamped APPROVED,
         RUNNING, DONE, and the agent hears the approval by radio (383).
+        --upstream goes to approval.py request as its --upstream: for a merge
+        it names the allowlisted remote whose head's ancestors count as
+        reviewed.
     add --task <operator/slug>: takes the payload files of an open operator
         row again, so its stale card turns fresh.
     list: prints one line per card; a commit card whose worktree's staged
@@ -133,7 +137,7 @@ def add_commit(args: argparse.Namespace, client: dict, rules: Path | None) -> st
         json.dump(commit_row(args, client, repo, branch, tree), row)
     try:
         os.chdir(repo)
-        request = argparse.Namespace(port=args.port, title=args.title, page=page, notes=Path(notes.name), message=args.message, commit=None, upstream=None, gate=args.gate, score=args.score, agent=args.agent, row=Path(row.name))
+        request = argparse.Namespace(port=args.port, title=args.title, page=page, notes=Path(notes.name), message=args.message, commit=None, upstream=args.upstream, gate=args.gate, score=args.score, agent=args.agent, row=Path(row.name))
         return client["approval"].request_review(request, rules, client["approval"].committing.LEDGER)
     except client["approval"].Refused as error:
         raise Refused(str(error)) from error
@@ -230,6 +234,7 @@ def parser() -> argparse.ArgumentParser:
     adding.add_argument("--gate", choices=("pass", "fail"))
     adding.add_argument("--pages", type=Path)
     adding.add_argument("--message", type=Path)
+    adding.add_argument("--upstream")
     commands.add_parser("list")
     showing = commands.add_parser("show")
     showing.add_argument("card")

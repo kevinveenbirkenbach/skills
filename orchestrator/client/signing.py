@@ -97,7 +97,8 @@ TASK_FILE = re.compile(r"/[^\x00-\x1f\x7f]{1,4000}/\.claude/scheduled_tasks\.jso
 TASK_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
 CRON = re.compile(r"[0-9*,/-]{1,64}(?: [0-9*,/-]{1,64}){4}")
 RESOLUTION = "resolution"
-VIEWS = ("", RESOLUTION)
+UPSTREAM_VIEW = "upstream"
+VIEWS = ("", RESOLUTION, UPSTREAM_VIEW)
 UPSTREAM_URL = re.compile(r"https://github\.com/[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]{1,100}")
 UPSTREAM = re.compile(rf"(?P<url>{UPSTREAM_URL.pattern}) (?P<head>[0-9a-f]{{40}}|[0-9a-f]{{64}})")
 APPROVAL_KEYS = {"v", "kind", "items", "nonce", "expires"}
@@ -243,7 +244,9 @@ def bound_digest(diff: list[dict] | None, sealed_sha256: str, files_sha256: str,
         view: what the diff is drawn against: "" for the first parent,
             RESOLUTION for a merge of two parents the ledger holds as
             approved, drawn against the automatic re-merge of them
-            (staged_diff.remerge_review()).
+            (staged_diff.remerge_review()); UPSTREAM_VIEW for a merge whose
+            second parent is an ancestor of the upstream head while its
+            first side is not approved, drawn against that second parent.
         upstream: "<url> <head>" of the upstream default branch whose
             ancestors that view counted as reviewed (UPSTREAM), "" for none.
 

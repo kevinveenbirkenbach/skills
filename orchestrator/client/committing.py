@@ -302,9 +302,10 @@ def record_commit(ledger: Path, commit: str, tree: str, parent: str, branch: str
         ledger: as recorded_commits() takes it.
         repo: repository() of the worktree the commit was made in.
         source: what approved the commit: "review <id>" or "ask".
-        view: the view its review was signed in, signing.RESOLUTION or ""
-            for the first-parent view, which the entry leaves out, as every
-            entry written before views existed does.
+        view: the view its review was signed in, signing.RESOLUTION,
+            signing.UPSTREAM_VIEW or "" for the first-parent view, which
+            the entry leaves out, as every entry written before views
+            existed does.
         upstream: the "<url> <head>" its review counted as reviewed, "" for
             none, which the entry leaves out.
     """

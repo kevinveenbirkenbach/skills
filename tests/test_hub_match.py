@@ -135,7 +135,7 @@ class MatchCase(HubCase):
             os.chdir(here)
 
     def add(self, repo: Path) -> str:
-        args = argparse.Namespace(repo=repo, title="feat: match", score="🎯 95 💥 3", gate="pass", agent="Skills", pages=self.pages, port=self.port, message=self.message, client=CLIENT)
+        args = argparse.Namespace(repo=repo, title="feat: match", score="🎯 95 💥 3", gate="pass", agent="Skills", pages=self.pages, port=self.port, message=self.message, client=CLIENT, upstream=None)
         done = self.in_repo(repo, lambda: match_script.add_commit(args, MODULES, self.rules))
         self.assertEqual(done.returncode, 0, done.stderr)
         sent = self.prepared(done.stdout)[0]
@@ -172,11 +172,20 @@ class TestMatchSkill(MatchCase):
     def test_add_refuses_an_empty_stage(self):
         repo = staged_repo(self.work)
         git(repo, "commit", "-q", "-m", "all")
-        args = argparse.Namespace(repo=repo, title="feat: none", score="🎯 1", gate="pass", agent="Skills", pages=self.pages, port=self.port, message=self.message, client=CLIENT)
+        args = argparse.Namespace(repo=repo, title="feat: none", score="🎯 1", gate="pass", agent="Skills", pages=self.pages, port=self.port, message=self.message, client=CLIENT, upstream=None)
         done = self.in_repo(repo, lambda: match_script.add_commit(args, MODULES, self.rules))
         self.assertEqual(done.returncode, 1)
         self.assertIn("nothing staged", done.stderr)
         self.assertEqual(self.cards(), [])
+
+    def test_add_hands_its_upstream_to_the_review_request(self):
+        repo = staged_repo(self.work)
+        upstream = "https://github.com/infinito-nexus/core"
+        args = argparse.Namespace(repo=repo, title="feat: merge", score="🎯 1", gate="pass", agent="Skills", pages=self.pages, port=self.port, message=self.message, client=CLIENT, upstream=upstream)
+        with mock.patch.object(MODULES["approval"], "request_review", return_value="sent") as requested:
+            done = self.in_repo(repo, lambda: match_script.add_commit(args, MODULES, self.rules))
+        self.assertEqual((done.returncode, requested.call_args.args[0].upstream), (0, upstream))
+        self.assertEqual(match_script.parser().parse_args(["add", "--repo", str(repo), "--upstream", upstream]).upstream, upstream)
 
     def test_a_changed_stage_turns_the_card_stale_and_adding_it_again_supersedes_the_old_card(self):
         repo = staged_repo(self.work)

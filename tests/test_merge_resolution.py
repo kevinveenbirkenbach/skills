@@ -16,6 +16,7 @@ from unittest import mock
 
 from fixture_rules import rules_dir
 from hub_support import GIT_ENV, ORIGIN, key
+from kvb_orchestrator import diffs
 from test_hub_operator_tasks import git
 
 approval = importlib.import_module("approval")
@@ -260,7 +261,7 @@ class TestMergeResolution(unittest.TestCase):
     def test_an_upstream_ancestor_needs_no_ledger_entry_and_a_forged_remote_ref_counts_for_nothing(self):
         later = self.commit_tree([self.side], "later.txt", "later\n")
         both = self.commit_tree([self.main, self.side], "both.txt", "both\n")
-        self.assertEqual(staged_tree.reviewed_view(self.repo, self.parents, self.ledger, f"{URL} {later}"), ("", self.main))
+        self.assertEqual(staged_tree.reviewed_view(self.repo, self.parents, self.ledger, f"{URL} {later}"), (signing.UPSTREAM_VIEW, ""))
         self.assertEqual(staged_tree.reviewed_view(self.repo, self.parents, self.ledger, f"{URL} {both}"), (signing.RESOLUTION, ""))
         self.approve(self.main)
         self.assertEqual(self.view_of(self.side), ("", self.side))
@@ -275,6 +276,25 @@ class TestMergeResolution(unittest.TestCase):
         self.assertEqual(("view" in forged, "upstream" in forged, sorted(entry["path"] for entry in forged["diff"])), (False, False, ["conf.txt", "side.txt"]))
         honest = self.requested(commit, URL, self.side)
         self.assertEqual((honest["view"], honest["upstream"], [entry["path"] for entry in honest["diff"]]), (signing.RESOLUTION, f"{URL} {self.side}", ["conf.txt"]))
+
+    def test_an_unapproved_first_side_merging_an_upstream_commit_is_drawn_against_that_commit_and_commits(self):
+        later = self.commit_tree([self.side], "later.txt", "later\n")
+        upstream = f"{URL} {later}"
+        self.assertEqual(staged_tree.reviewed_view(self.repo, self.parents, self.ledger, ""), ("", self.main))
+        self.assertEqual(staged_tree.reviewed_view(self.repo, self.parents, self.ledger, upstream), (signing.UPSTREAM_VIEW, ""))
+        self.assertEqual(staged_tree.reviewed_view(self.repo, f"{self.main} {later}", self.ledger, f"{URL} {self.side}"), ("", self.main))
+        self.assertEqual(sorted(self.paths(signing.UPSTREAM_VIEW)), sorted(git(self.repo, "diff", "--name-only", self.side, self.tree).split()))
+        self.assertNotEqual(self.paths(signing.UPSTREAM_VIEW), self.paths(""))
+        record = self.card("b" * 16, {"view": signing.UPSTREAM_VIEW, "upstream": upstream}, signing.UPSTREAM_VIEW)
+        forged = self.card("c" * 16, {"view": signing.UPSTREAM_VIEW, "upstream": f"{URL} {self.main}"}, signing.UPSTREAM_VIEW)
+        with mock.patch.object(staged_tree, "remote_head", lambda url: self.main), self.assertRaises(signing.Refused):
+            approval.commit_reviewed(self.args("c" * 16, forged, ""), self.masking, config, self.ledger)
+        self.assertEqual(git(self.repo, "rev-parse", "main").strip(), self.main)
+        with mock.patch.object(staged_tree, "remote_head", lambda url: later):
+            done = approval.commit_reviewed(self.args("b" * 16, record, ""), self.masking, config, self.ledger)
+        commit = git(self.repo, "rev-parse", "main").strip()
+        self.assertTrue(done.startswith(f"committed {commit}"), done)
+        self.assertEqual(committing.recorded_commits(self.ledger)[commit]["view"], signing.UPSTREAM_VIEW)
 
     def test_a_bound_upstream_holds_while_the_remote_head_descends_from_it_and_fails_closed_otherwise(self):
         commit = self.merged()
@@ -407,7 +427,8 @@ class TestMergeResolution(unittest.TestCase):
         self.assertEqual(self.view_of(above, f"{URL} {upstream}"), ("", resolved))
         newer = self.commit_tree([upstream], "newer.txt", "newer\n")
         self.assertEqual(staged_tree.reviewed_view(self.repo, f"{own} {upstream}", self.ledger, f"{URL} {newer}"), (signing.RESOLUTION, ""))
-        self.assertEqual(staged_tree.reviewed_view(self.repo, f"{resolved} {newer}", self.ledger, f"{URL} {newer}"), ("", resolved))
+        self.assertEqual(staged_tree.reviewed_view(self.repo, f"{resolved} {newer}", self.ledger, f"{URL} {newer}"), (signing.UPSTREAM_VIEW, ""))
+        self.assertEqual(staged_tree.reviewed_view(self.repo, f"{resolved} {newer}", self.ledger, f"{URL} {upstream}"), ("", resolved))
         self.approved_in(signing.RESOLUTION, resolved)
         self.assertEqual(staged_tree.reviewed_view(self.repo, f"{resolved} {newer}", self.ledger, f"{URL} {newer}"), (signing.RESOLUTION, ""))
         self.assertEqual(self.view_of(above, f"{URL} {upstream}"), (signing.RESOLUTION, ""))
@@ -415,6 +436,15 @@ class TestMergeResolution(unittest.TestCase):
     def clean_merge(self, first: str, second: str) -> str:
         tree = git(self.repo, "merge-tree", "--write-tree", first, second).split()[0]
         return git(self.repo, "commit-tree", tree, "-p", first, "-p", second, "-m", "clean").strip()
+
+
+class TestUpstreamViewRequest(unittest.TestCase):
+    def test_the_hub_takes_an_upstream_view_only_with_the_upstream_it_was_verified_in(self):
+        named = f"{URL} {'1' * 40}"
+        self.assertEqual(diffs.upstream_of({"upstream": named}, signing.UPSTREAM_VIEW), named)
+        with self.assertRaisesRegex(diffs.ToolError, "names the upstream"):
+            diffs.upstream_of({}, signing.UPSTREAM_VIEW)
+        self.assertEqual(diffs.upstream_of({}, signing.RESOLUTION), "")
 
 
 if __name__ == "__main__":

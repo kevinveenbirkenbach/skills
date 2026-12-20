@@ -298,11 +298,12 @@ console.log(JSON.stringify(cases.map(([parent, view, upstream]) => SignItems.vie
 """
         merge = f"{'ab' * 20} {'cd' * 20}"
         upstream = f"https://github.com/example-owner/example-repo {'ef' * 20}"
-        cases = [[merge, signing.RESOLUTION, ""], [merge, ""], ["ab" * 20, ""], [merge, signing.RESOLUTION, upstream], [merge, "", upstream]]
+        cases = [[merge, signing.RESOLUTION, ""], [merge, ""], ["ab" * 20, ""], [merge, signing.RESOLUTION, upstream], [merge, "", upstream], [merge, signing.UPSTREAM_VIEW, upstream]]
         done = subprocess.run(["node", "-e", probe, str(TEMPLATES / "signitems.js"), str(TEMPLATES / "page-passkey.js"), json.dumps(cases)], capture_output=True, text=True, timeout=60, check=True)
         resolved = f"merge resolution only: both parents approved ({'ab' * 6}, {'cd' * 6})"
         counted = f"merge resolution only · second side counted as reviewed: in https://github.com/example-owner/example-repo default branch {'ef' * 6}"
-        self.assertEqual(json.loads(done.stdout), [resolved, "", "", counted, ""])
+        against = f"diff against {'cd' * 6}, verified in https://github.com/example-owner/example-repo default branch {'ef' * 6}: everything not shown is that commit"
+        self.assertEqual(json.loads(done.stdout), [resolved, "", "", counted, "", against])
         self.assertNotIn("both parents approved", counted)
 
     def test_an_ask_digest_binds_its_branch_parent_and_raw_flag_on_the_page_as_in_the_hook(self):
