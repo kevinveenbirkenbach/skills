@@ -102,6 +102,7 @@ flowchart LR
   agent --> agent_drain[kvb-agent-drain]
   agent --> agent_suspend[kvb-agent-suspend]
   agent --> agent_resume[kvb-agent-resume]
+  agent --> agent_memory[kvb-agent-memory]
   skill --> skill_tune[kvb-skill-tune]
   skill --> skill_auto[kvb-skill-auto]
   skill --> skill_essence[kvb-skill-essence]
