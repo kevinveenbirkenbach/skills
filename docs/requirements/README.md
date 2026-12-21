@@ -349,6 +349,7 @@ skill defines the format.
 - [349 - Context Packs and Hand-backs](349-context-packs-and-hand-backs.md)
 - [350 - One Routing Table in Controls](350-one-routing-table-in-controls.md)
 - [351 - Review Runs in Plain Sight](351-review-runs-in-plain-sight.md)
+- [352 - Cloud Placement by Size and Measured Cost](352-cloud-placement-by-size-and-measured-cost.md)
 - [353 - Agent Dialog Cover Band](353-agent-dialog-cover-band.md)
 - [354 - Match Full-Size Mode](354-match-full-size-mode.md)
 - [357 - Running Jobs in the Tasks Badge](357-running-jobs-in-the-tasks-badge.md)
