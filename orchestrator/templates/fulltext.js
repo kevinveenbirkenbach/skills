@@ -408,7 +408,7 @@ const FullText = (() => {
     document.addEventListener("pointercancel", () => window.clearTimeout(view.press));
     document.addEventListener("focusin", (event) => {
       const found = find(event.target);
-      if (found && found.node !== view.quiet && (view.keyed || fullOf(found.node))) {
+      if (found && found.node !== view.quiet && !(view.tap && open() && found.node === view.anchor) && (view.keyed || fullOf(found.node))) {
         show(found);
       }
     });

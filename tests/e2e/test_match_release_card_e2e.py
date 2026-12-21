@@ -33,6 +33,11 @@ INIT = """() => {
     if (url === "/api/inbox/approve" && options && typeof options.body === "string") {
       window.e2eSubmits.push(JSON.parse(options.body).items.map((item) => [item.kind, item.id, item.verb]));
     }
+    const diff = /^\/api\/match\/diff\?id=(.+)$/.exec(url);
+    const asked = diff && window.e2eMatch ? window.e2eMatch.find((one) => one.id === decodeURIComponent(diff[1]) && one.e2eTwin) : null;
+    if (asked) {
+      return real(`/api/match/diff?id=${encodeURIComponent(asked.e2eTwin)}`, options).then(async (response) => new Response(JSON.stringify({...(await response.json()), hash: asked.hash}), {headers: {"Content-Type": "application/json"}}));
+    }
     return real(input, options);
   };
 }"""
@@ -102,7 +107,7 @@ CARD040 = """(async () => {@HELPERS@@CARD@@STEPS@
   document.querySelector("#page-tools .match-open-overview").click();
   found.again = Boolean(await until(releasing, 4000));
   const cards = await served();
-  window.e2eMatch = [...cards, {...cards.find((one) => one.id === "@COMMIT@"), id: "review:e2e-new", ref: "e2e-new", hash: "e2e", title: "e2e: arrived meanwhile"}];
+  window.e2eMatch = [...cards, {...cards.find((one) => one.id === "@COMMIT@"), e2eTwin: "@COMMIT@", id: "review:e2e-new", ref: "e2e-new", hash: "e2e", title: "e2e: arrived meanwhile"}];
   found.arrived = Boolean(await until(() => document.querySelector('#main .match-layer[data-card="review:e2e-new"]'), 10000));
   found.stays = releasing();
   window.e2eMatch = null;

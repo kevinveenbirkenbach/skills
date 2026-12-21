@@ -192,7 +192,7 @@ class TestHubRadio(base.OrchestratorE2ECase):
         self.assertEqual(data["errors"], [])
         result = data["results"][0]
         self.assertNotIn("error", result)
-        self.assertRegex(result["toast"] or "", r"^Call to \S+: sent in \d+ parts", result["toast"])
+        self.assertRegex(result["toast"] or "", r"^Call to \S+: sent in \d+ parts", result)
         sent = [args[-1].split("] ", 1)[1] for script, args in self.scripts.calls if script.endswith("radio.py") and args[:2] == ["send", "call"]]
         self.assertGreater(len(sent), 1, sent)
         self.assertEqual([part.split(" ", 1)[0] for part in sent], [f"({number}/{len(sent)})" for number in range(1, len(sent) + 1)])

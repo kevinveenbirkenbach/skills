@@ -14,7 +14,7 @@
 .match-deck-side { display: flex; flex-wrap: wrap; align-items: center; align-content: flex-start; gap: var(--token) calc(var(--token) * 0.4); min-width: 0; max-height: calc(var(--token) * 1.6); margin: 0; padding: calc(var(--token) * 0.3); overflow: hidden; list-style: none; }
 .match-deck-side[data-side="done"] { flex-direction: row-reverse; }
 .match-deck-side > li { display: flex; flex: none; }
-.match-deck-now { position: relative; display: grid; place-items: center; padding: calc(var(--token) * 0.45) calc(var(--token) * 0.5) calc(var(--token) * 0.35); }
+.match-deck-now { position: relative; display: grid; place-items: center; padding: calc(var(--token) * 0.45) calc(var(--token) * 0.5) calc(var(--token) * 0.6); }
 .match-deck-now::before { content: ""; position: absolute; top: 0; left: 50%; border: calc(var(--token) * 0.2) solid transparent; border-top-color: var(--accent); transform: translateX(-50%); }
 .match-deck-token { display: grid; place-items: center; width: var(--token); height: var(--token); padding: 0; border: 0; border-radius: 50%; background: none; color: inherit; cursor: pointer; }
 .match-deck-token > .agent-avatar, .match-deck-token .avatar-rings, .match-deck-token .avatar { width: 100%; height: 100%; }

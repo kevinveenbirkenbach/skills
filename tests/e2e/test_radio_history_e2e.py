@@ -112,7 +112,7 @@ class TestRadioHistory(base.OrchestratorE2ECase):
     def setUp(self):
         super().setUp()
         OUT.mkdir(parents=True, exist_ok=True)
-        self.claim("s1", "Stage 2.0")
+        self.claim("s9", "Stage 2.0")
         self.local = f"http://localhost:{self.port}/"
         self.relay_news()
 

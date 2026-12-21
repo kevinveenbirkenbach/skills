@@ -48,7 +48,8 @@ OPERATOR = """(async () => {@HELPERS@@UNLABELLED@
   const mine = (words) => all("#main .inbox-list > li").find((li) => li.textContent.includes(words));
   const cards = ["@TAG@ review", "@TAG@ ship", "@TAG@ commit"].map(mine);
   const tasks = document.getElementById("tab-tasks");
-  const badge = tasks.nextElementSibling;
+  const pill = tasks.nextElementSibling;
+  const badge = pill && pill.classList.contains("badge-pill") ? pill.querySelector("a.badge") : pill;
   const review = cards[0];
   const files = all(".diff-file", review).map((file) => ({
     path: file.dataset.path, status: file.dataset.status, open: file.querySelector("details") ? file.querySelector("details").open : null,
@@ -116,9 +117,8 @@ FEEDBACK = """(async () => {@HELPERS@@UNLABELLED@
   navigator.credentials.get = @SIGNS@ ? navigator.credentials.get.bind(navigator.credentials) : () => Promise.reject(new DOMException("The operator canceled.", "NotAllowedError"));
   const rows = all(".diff-file[data-path='src/app.py'] tr[data-line]", card);
   const box = select(rows[1].querySelector("td.code"), rows[2].querySelector("td.code"));
-  await sleep(300);
-  const floating = document.querySelector(".feedback-float");
-  const nearby = Boolean(floating && !floating.hidden);
+  const floating = await until(() => document.querySelector(".feedback-float:not([hidden])"), 4000);
+  const nearby = Boolean(floating);
   rows[1].querySelector("td.code").dispatchEvent(new MouseEvent("contextmenu", {bubbles: true, cancelable: true, clientX: box.left + 4, clientY: box.top + 4}));
   await sleep(200);
   const context = document.querySelector(".ctx-menu:not([hidden])");
@@ -247,7 +247,7 @@ class TestWorkbenchOperatorTasks(HubCase):
                 denial = [["ask", "reject", "call", "/repo:1: key f note"]]
                 grant = [["review", "approve", "", ""]]
                 notes = f"Granted: feat: {tag} second. Notes:\nsrc/app.py:2: right-click note"
-                expected = [["/api/sign", None, denial], ["/api/inbox/approve", None, denial], ["/api/sign", None, grant], ["/api/inbox/approve", None, grant], ["/api/messages/sign", notes, []], ["/api/messages", notes, []]]
+                expected = [["/api/sign", None, denial], ["/api/inbox/approve", None, denial], ["/api/sign", None, grant], ["/api/inbox/approve", None, grant], ["/api/messages/parts", notes, []], ["/api/messages/sign", notes, []], ["/api/messages", notes, []]]
                 self.assertEqual(feedback["posted"], expected if signs else [["/api/sign", None, denial], ["/api/sign", None, grant]])
                 if not signs:
                     self.assertEqual(feedback["kept"], {"review": ["Feedbacksrc/app.py:2right-click note"], "ask": ["Blocker/repo:1key f note"]})

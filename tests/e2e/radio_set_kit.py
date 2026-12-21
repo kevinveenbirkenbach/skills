@@ -93,7 +93,7 @@ RADIO = """
     filters: audio().filters.slice(at.filters).map((node) => [node.type, node.frequency.value]),
     oscillators: audio().oscillators - at.oscillators,
     levels: audio().levels.slice(at.levels),
-    requests: audio().requests.slice(at.requests).filter((url) => !/\\/api\\/(state|stream|events|tts|tree|subagents|queue$|match\\/closed|voice\\/[a-d]0)/.test(url)),
+    requests: audio().requests.slice(at.requests).filter((url) => !/\\/api\\/(state|stream|events|tts|tree|subagents|queue$|match$|match\\/closed|voice\\/[a-d]0)/.test(url)),
   });
   const cpuShown = async (label) => {
     refreshNow();

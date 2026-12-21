@@ -107,7 +107,7 @@ LATER = "\n@@ -20,2 +21,3 @@\n line 20\n+added later\n line 21"
 
 @unittest.skipUnless(shutil.which(os.environ.get("CHROMIUM", "chromium")), "no Chromium")
 class TestMatchSeenWalk(deck.ReleaseDeck):
-    def test_chromium_w_and_s_step_files_in_one_stream_accept_opens_once_every_file_was_seen_and_without_sign_on_a_reload_starts_unseen(self):
+    def test_chromium_w_and_s_step_files_in_one_stream_accept_opens_once_every_file_was_seen_and_a_reload_keeps_them_seen_from_the_hub(self):
         OUT.mkdir(parents=True, exist_ok=True)
         commit = f"review:{self.commit}"
         steps = [{"width": 1366, "height": 900, "url": f"{self.base}?1366-{name}#tasks/match", "wait": 1500, "shot": str(OUT / f"chromium-1366-{name}.png"),
@@ -129,7 +129,7 @@ class TestMatchSeenWalk(deck.ReleaseDeck):
         self.assertEqual(found["marks"], ["seen"] * files, found)
         self.assertEqual((found["after"]["disabled"], found["after"]["front"], found["after"]["marks"]), (False, commit, ["seen"] * files), found)
         self.assertNotIn("error", again, again)
-        self.assertEqual((again["again"]["disabled"], again["again"]["marks"]), (True, ["unseen"] * files), again)
+        self.assertEqual((again["again"]["disabled"], again["again"]["marks"]), (False, ["seen"] * files), again)
         self.assertFalse(self.httpd.hub.opened_hunks.file.exists())
 
     def test_chromium_d_pressed_back_to_back_through_every_file_counts_each_file_seen_and_opens_accept(self):

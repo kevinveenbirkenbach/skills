@@ -274,7 +274,7 @@ svg .presence-dot { fill: var(--panel); stroke: currentColor; stroke-width: 1; }
 .radio-row .reader + .reader, .radio-row .reader + .readers-more { margin-inline-start: -7px; }
 .radio-row .reader .avatar { width: 20px; height: 20px; box-shadow: 0 0 0 1.5px var(--panel); }
 .radio-row .reader .ack { top: 10px; }
-.radio-row .readers-more { position: relative; line-height: 18px; box-shadow: 0 0 0 1.5px var(--panel); }
+.radio-row .agent-avatar[data-rank-place="stroke"] > .rank-stroke { margin-top: -3px; }.radio-row .readers-more { position: relative; line-height: 18px; box-shadow: 0 0 0 1.5px var(--panel); }
 .radio-row .readers-fold { display: none; }
 .radio-full { margin: 0; padding: var(--sp-2) var(--sp-3); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--sunken); white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-sm); }
 .popup-readers { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }

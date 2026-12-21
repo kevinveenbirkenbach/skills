@@ -130,11 +130,13 @@ POPUPS = """
   tint.remove();
   const tall = () => document.documentElement.scrollHeight > innerHeight;
   const look = (node) => ({picked: node.classList.contains("picked"), size: Math.round(node.querySelector("circle").getBoundingClientRect().width), red: getComputedStyle(node.querySelector("circle")).fill === red});
-  const opened = () => {
+  const opened = (node) => {
     const rect = box.getBoundingClientRect();
+    const spot = node.querySelector("circle").getBoundingClientRect();
+    const covers = spot.left < rect.right && spot.right > rect.left && spot.top < rect.bottom && spot.bottom > rect.top;
     const ends = line.getAttribute("display") === "none" ? null : ["x1", "y1", "x2", "y2"].map((key) => Number(line.getAttribute(key)));
     return {
-      open: dialog.open, fade: [dialog.classList.contains("fade"), getComputedStyle(dialog).animationName], title: text(box.querySelector(".panel-title")), opacity: Number(getComputedStyle(box).opacity), line: ends,
+      open: dialog.open, fade: [dialog.classList.contains("fade"), getComputedStyle(dialog).animationName], title: text(box.querySelector(".panel-title")), opacity: Number(getComputedStyle(box).opacity), line: ends, covers,
       onBox: Boolean(ends) && (Math.abs(ends[2] - rect.left) < 1 || Math.abs(ends[2] - rect.right) < 1 || Math.abs(ends[3] - rect.top) < 1 || Math.abs(ends[3] - rect.bottom) < 1),
       inside: rect.left >= 0 && rect.top >= 0 && rect.right <= innerWidth && rect.bottom <= innerHeight,
       tall: tall(), wide: document.documentElement.scrollWidth > innerWidth + 1, panel: all("#drawer, .drawer, #main aside, #main .panel, #main .graph-body").length,
@@ -160,7 +162,7 @@ POPUP_ORBIT = """(async () => {@HELPERS@@POPUPS@
   await sleep(400);
   const art = box.querySelector(".popup-head .avatar.big");
   const face = art ? {key: art.dataset.face, svg: Boolean(art.querySelector("svg.face-art .mouth")), text: art.textContent} : null;
-  const shown = {...opened(), ...look(pick()), sections: [...all(".agent-tab", box), ...all(".agent-fold > summary", box)].map((head) => head.firstChild.textContent), composer: Boolean(box.querySelector("form textarea")), offices: box.querySelector(".agent-offices").getAttribute("aria-label"), face};
+  const shown = {...opened(pick()), ...look(pick()), sections: [...all(".agent-tab", box), ...all(".agent-fold > summary", box)].map((head) => head.firstChild.textContent), composer: Boolean(box.querySelector("form textarea")), offices: box.querySelector(".agent-offices").getAttribute("aria-label"), face};
   const gone = await away(pick);
   click(pick());
   await sleep(300);
@@ -183,7 +185,7 @@ POPUP_ARTIFACT = """(async () => {@HELPERS@@POPUPS@
   const flat = !tall();
   click(pick());
   await sleep(400);
-  const shown = {...opened(), ...look(pick()), label: first.getAttribute("aria-label").split(",")[0]};
+  const shown = {...opened(pick()), ...look(pick()), label: first.getAttribute("aria-label").split(",")[0]};
   const gone = await away(pick);
   click(pick());
   await sleep(400);

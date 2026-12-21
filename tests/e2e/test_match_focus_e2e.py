@@ -179,6 +179,7 @@ class TestMatchFocus(HubCase):
         for width, height in ((1366, 768), (390, 844)):
             with self.subTest(width=width):
                 step = {"width": width, "height": height, "url": f"http://localhost:{self.port}/?focus{width}#tasks/match", "wait": 1500, "probe": flow, "shot": str(OUT / f"chromium-focus-{width}.png")}
+                self.httpd.hub.seen_hunks.marks.cards.clear()
                 data = self.drive([step], None)
                 (OUT / f"chromium-focus-{width}.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
                 self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])

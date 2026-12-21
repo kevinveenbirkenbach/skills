@@ -57,10 +57,10 @@ FLOW = """(async () => {@HELPERS@
     const box = head.getBoundingClientRect();
     const at = (x) => ({bubbles: true, cancelable: true, pointerId: 9, pointerType: "touch", isPrimary: true, button: 0, clientX: x, clientY: box.top + 20});
     head.dispatchEvent(new PointerEvent("pointerdown", at(box.left + box.width / 2)));
-    window.dispatchEvent(new PointerEvent("pointermove", at(box.left + box.width * (0.5 + share / 2))));
+    document.dispatchEvent(new PointerEvent("pointermove", at(box.left + box.width * (0.5 + share / 2))));
     const leaned = card().dataset.leaning || "";
     const start = performance.now();
-    window.dispatchEvent(new PointerEvent("pointerup", at(box.left + box.width * (0.5 + share))));
+    document.dispatchEvent(new PointerEvent("pointerup", at(box.left + box.width * (0.5 + share))));
     return {leaned, start};
   };
   const right = await swipe(0.45);
@@ -129,6 +129,7 @@ class TestMatchExpired(HubCase):
         steps = [self.step(width, height, False) for width, height in base.WIDTHS] + [self.step(1366, 768, True)]
         with mock.patch.object(batches, "UNDO", 0.3):
             data = self.drive(steps, self.authenticator())
+            (OUT / "chromium-expired.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
             self.settle(lambda: self.httpd.hub.dismissals.listed() != [])
         again = self.drive([self.again()], None)
         (OUT / "chromium-expired.json").write_text(json.dumps({"release": data, "again": again}, indent=1), encoding="utf-8")

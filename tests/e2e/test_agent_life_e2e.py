@@ -24,9 +24,19 @@ WEEK = """
   const week = async () => {
     const span = () => (document.getElementById("rates").dataset.window || "").split(" · ")[0];
     await until(() => span(), 8000);
+    const here = location.hash;
+    const onMatch = here.startsWith("#tasks/match");
+    if (onMatch) {
+      location.hash = "#home";
+      await screenShown(8000);
+    }
     for (let step = 0; step < 4 && span() !== "7 d"; step += 1) {
       document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "p", bubbles: true, cancelable: true}));
       await sleep(600);
+    }
+    if (onMatch) {
+      location.hash = here;
+      await screenShown(8000);
     }
     await sleep(1900);
     return span() === "7 d";

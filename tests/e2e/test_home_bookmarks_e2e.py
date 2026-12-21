@@ -207,8 +207,8 @@ LONG = """(async () => {@HELPERS@@HOME@@KIT@
   const keys = {};
   for (const [key, find] of Object.entries(longRows)) {
     keys[key] = pinKey(find());
-    const before = await menuPinOf(find());
-    pressed[key] = before ? [before[1].startsWith("Pin to Home: Artifact "), await pinOwner(find())] : null;
+    const before = await menuPinOf(find(), /Artifact/);
+    pressed[key] = before ? [before[1].startsWith("Pin to Home: Artifact "), await pinOwner(find(), /Artifact/)] : null;
   }
   await go("home");
   await settled();
@@ -385,7 +385,7 @@ class TestHomeBookmarks(HubCase):
                 loaded = next(results)
                 self.assertTrue(loaded["drawn"], loaded)
                 found = next(results)
-                self.assertEqual((found["charts"], found["stars"]), ([True] * 6, 0), found)
+                self.assertEqual((found["charts"], found["stars"]), ([True] * 7, 0), found)
                 self.assertEqual(found["tree"], [True], found)
                 self.assertTrue(found["rows"]["repo"] and all(found["rows"]["repo"]), found)
                 self.assertTrue(found["rows"]["branch"] and all(found["rows"]["branch"]), found)

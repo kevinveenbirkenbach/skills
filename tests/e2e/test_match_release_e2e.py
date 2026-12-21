@@ -57,9 +57,9 @@ FLOW = """(async () => {@HELPERS@
     const [x, y] = [box.left + box.width / 2, box.top + 20];
     const at = (cx, cy) => ({bubbles: true, cancelable: true, pointerId: 11, pointerType: "touch", isPrimary: true, button: 0, clientX: cx, clientY: cy});
     head.dispatchEvent(new PointerEvent("pointerdown", at(x, y)));
-    window.dispatchEvent(new PointerEvent("pointermove", at(x + dx / 2, y + dy / 2)));
+    document.dispatchEvent(new PointerEvent("pointermove", at(x + dx / 2, y + dy / 2)));
     const leaning = card().dataset.leaning || "";
-    window.dispatchEvent(new PointerEvent("pointerup", at(x + dx, y + dy)));
+    document.dispatchEvent(new PointerEvent("pointerup", at(x + dx, y + dy)));
     await sleep(250);
     return leaning;
   };
@@ -196,9 +196,9 @@ class TestMatchRelease(HubCase):
     def run_flow(self, browser: str, driver: str, binary: str, signs: bool) -> dict:
         with mock.patch.object(batches, "UNDO", 0.3):
             data = self.drive(self.steps(browser, signs), self.authenticator() if signs else None, driver, binary)
+            (OUT / f"{browser}-release.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
             if signs:
                 self.settle(lambda: self.status(self.rejected) == "rejected" and self.status(self.accepted) == "approved")
-        (OUT / f"{browser}-release.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "(style-src-elem)" not in error and "/favicon.ico" not in error], [])
         self.assertEqual(len(data["results"]), len(base.WIDTHS), data)
         for found in data["results"]:
@@ -226,9 +226,10 @@ class TestMatchRelease(HubCase):
         self.assertEqual((stored["channel"], stored["reason"], stored["to"]), ("call", f"{FIRST}:3: rename it also add a test", "Skills"))
         self.assertIsNotNone(self.httpd.hub.reviews.get(self.accepted)["proof"])
         self.assertEqual([(job["task"], job["status"]) for job in self.httpd.hub.jobs.listed()], [("operator/ship", "queued")])
-        self.settle(lambda: self.radio() != [])
-        self.assertEqual(self.radio()[-1][:4], ["send", "call", "--to", "Skills session"])
-        self.assertTrue(self.radio()[-1][-1].endswith(f"Reason: {FIRST}:3: rename it also add a test"), self.radio()[-1])
+        reason = f"Reason: {FIRST}:3: rename it also add a test"
+        self.settle(lambda: any(call[-1].endswith(reason) for call in self.radio()))
+        rejects = [call for call in self.radio() if call[-1].endswith(reason)]
+        self.assertEqual([call[:4] for call in rejects], [["send", "call", "--to", "Skills session"]], self.radio())
 
     @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_swipes_three_cards_and_releases_nothing_unsigned(self):

@@ -67,7 +67,7 @@ class TestMatchCliOnly(HubCase):
             with self.subTest(width=width):
                 self.assertNotIn("error", found, found)
                 looked = found["looked"]
-                self.assertEqual((looked["card"], looked["kind"], looked["stamp"], looked["greyed"], looked["copy"], looked["accept"]), ("operator:operator/swap", "terminal", "CLI", True, True, True), found)
+                self.assertEqual((looked["card"], looked["kind"], looked["stamp"], looked["greyed"], looked["copy"], looked["accept"]), ("operator:operator/swap", "terminal", "NEEDS YOU IN CLI", True, True, True), found)
                 self.assertIn("its reason says CLI ONLY", looked["title"], found)
                 self.assertIn("operator.py run in your terminal", looked["title"], found)
                 self.assertEqual(looked["badge"], ["1", "0 to decide · 1 CLI only: open Match", "badge"], found)

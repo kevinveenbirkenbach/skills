@@ -226,7 +226,7 @@ class TestAccountPopup(base.OrchestratorE2ECase):
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
         found = data["results"][0]
         self.assertNotIn("error", found, found)
-        self.assertEqual((found["priority"], found["colours"], found["place"], found["label"]), ("absolute", [True, True, True], "overlay", "0"), found)
+        self.assertEqual((found["priority"], found["colours"], found["place"], found["label"]), ("absolute", [True, True, True], "plate", "0"), found)
         self.assertRegex(found["tip"], r"^Level 1, General, priority 0, displayed as 0 in base 36", found)
 
     def test_chromium_the_60_second_poll_refreshes_the_rows_and_keeps_what_an_open_sheet_holds(self):

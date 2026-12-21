@@ -81,8 +81,9 @@ TOKEN = """(async () => {@HELPERS@@DRAWN@
     [...button.children].forEach((node) => node.style.setProperty("pointer-events", "auto"));
   }
   const box = face.getBoundingClientRect();
-  const found = FullText.find(document.elementFromPoint((box.left + box.right) / 2, (box.top + box.bottom) / 2));
-  return {button: Boolean(found) && found.node === button, label: button.getAttribute("aria-label"), tip: found ? found.text : "", ranked: RANKED.test(tipOf(face))};
+  const reached = document.elementFromPoint((box.left + box.right) / 2, (box.top + box.bottom) / 2);
+  const found = FullText.find(reached);
+  return {button: Boolean(found) && found.node === button, hit: reached === button, label: button.getAttribute("aria-label"), tip: found ? found.text : "", ranked: /^.+ · Level \\d+, .+, priority \\d+, displayed as \\w+ in base 36$/.test(tipOf(face))};
 })()"""
 
 
@@ -141,11 +142,9 @@ class TestMatchStamp(HubCase):
             with self.subTest(width=width, control=control):
                 self.assertNotIn("error", found, found)
                 self.assertTrue(found["ranked"], found)
-                if control:
-                    self.assertFalse(found["button"], found)
-                else:
-                    self.assertTrue(found["button"], found)
-                    self.assertTrue(found["tip"].startswith(found["label"]), found)
+                self.assertTrue(found["button"], found)
+                self.assertTrue(found["tip"].startswith(found["label"]), found)
+                self.assertEqual(found["hit"], not control, found)
 
 
 if __name__ == "__main__":

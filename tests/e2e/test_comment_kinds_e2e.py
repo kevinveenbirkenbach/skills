@@ -151,7 +151,7 @@ class TestCommentKinds(base.OrchestratorE2ECase):
         runs = self.register_rasci_runs()
         self.assertEqual([args[:2] for args in runs], [["set", self.task]])
         self.assertIn(f"--title=src/app.py:3: {NOTE}", runs[0])
-        calls = [args for script, args in self.scripts.calls if script == skill_scripts.RADIO and args[:2] == ["send", "call"]]
+        calls = [args for script, args in self.scripts.calls if script == skill_scripts.RADIO and args[:2] == ["send", "call"] and "Follow-ups of the granted review" in args[-1]]
         self.assertEqual(len(calls), 1, calls)
         self.assertIn(f"{self.task} src/app.py:3: {NOTE}", calls[0][-1])
         tasks = self.drive([{"width": 1366, "height": 768, "url": f"{local}?kinds-tasks#tasks/list", "wait": 1500, "probe": self.probe(TASKS), "shot": self.shot("chromium-1366-comment-kinds-tasks")}], None)

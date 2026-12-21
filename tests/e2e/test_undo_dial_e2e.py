@@ -111,7 +111,7 @@ class TestUndoDial(deck.ReleaseDeck):
         self.assertEqual(texts["keys"], [["ArrowRight", "11"], ["PageUp", "16"], ["End", "60"], ["ArrowRight", "60"], ["PageDown", "55"], ["Home", "0"], ["ArrowLeft", "0"]], texts)
         self.assertEqual(texts["zero"], {"text": "0 seconds: takes effect at once", "readout": "0:00"}, texts)
         self.assertEqual((texts["focused"], texts["inside"], texts["wide"]), (True, True, False), texts)
-        self.assertTrue(released["title"].endswith(f"after each signature {WORDS}. · D"), released)
+        self.assertTrue(released["title"].endswith(f"after each signature {WORDS}. · D or K"), released)
 
     def test_chromium_with_zero_saved_a_release_applies_at_once_without_an_undo_toast(self):
         payload = {**self.snapshot()["settings"], "undo": 0, "proof": None}

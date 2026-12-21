@@ -75,17 +75,12 @@ REJECT = """(async () => {@HELPERS@@CARD@@STEPS@
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
   await sleep(300);
+  const button = document.querySelector("#main .match-reject");
+  const tip = button ? button.dataset.tip || "" : "";
+  const disabled = button ? button.disabled : null;
   key("a");
-  const field = await until(() => document.querySelector(".match-feedback"), 4000);
-  if (!field) {
-    return {error: "no feedback field"};
-  }
-  field.value = "worktree gone";
-  document.querySelector(".match-feedback-reject").click();
-  const released = await release();
-  window.dispatchEvent(new Event("focus"));
-  await sleep(2500);
-  return {released, calls: window.e2eCalls, toasts: words(), served: await served(), deck: all("#main .match-deck-dot").map((dot) => dot.dataset.card)};
+  await sleep(600);
+  return {disabled, tip, field: Boolean(document.querySelector(".match-feedback")), calls: window.e2eCalls, served: await served()};
 })()"""
 
 
@@ -120,7 +115,7 @@ class TestGoneWorktree(HubCase):
         shutil.rmtree(worktree)
         return result["structuredContent"]["id"]
 
-    def test_chromium_a_review_that_can_never_pass_refuses_accept_and_its_reject_closes_it(self):
+    def test_chromium_a_review_with_unshown_patches_accepts_and_then_refuses_a_reject_while_its_row_is_queued(self):
         review = self.requested(self.state / "funnel" / "store-release")
         card = f"review:{review}"
         at = {"width": 1366, "height": 900, "wait": 1500}
@@ -132,10 +127,12 @@ class TestGoneWorktree(HubCase):
         accepted, rejected = data["results"]
         self.assertNotIn("error", accepted, accepted)
         self.assertNotIn("error", rejected, rejected)
-        self.assertEqual((accepted["released"], accepted["calls"]), (False, []), accepted)
-        self.assertEqual([call[:2] for call in rejected["calls"]], [["/api/sign", 200], ["/api/inbox/approve", 202]], rejected)
-        self.settle(lambda: self.status(review) == "rejected")
-        self.assertNotIn(card, rejected["served"], rejected)
+        self.assertEqual((accepted["refused"], accepted["released"]), ([], True), accepted)
+        self.assertEqual(accepted["calls"], [["/api/sign", 200, [["review", "approve"]]], ["/api/inbox/approve", 202, [["review", "approve"]]]], accepted)
+        self.assertEqual((accepted["toasts"], accepted["front"], accepted["stale"]), ([], card, "false"), accepted)
+        self.assertEqual((rejected["disabled"], rejected["field"], rejected["calls"]), (True, False, []), rejected)
+        self.assertTrue(rejected["tip"].startswith("Reject: not possible now"), rejected)
+        self.assertEqual(self.status(review), "approved")
 
 
 if __name__ == "__main__":

@@ -64,7 +64,7 @@ HOME = """
       await sleep(100);
     }
   };
-  const pinItem = async (owner) => {
+  const pinItem = async (owner, want) => {
     await closeMenu();
     owner.scrollIntoView({block: "center"});
     const box = owner.getBoundingClientRect();
@@ -78,10 +78,11 @@ HOME = """
       node.dispatchEvent(new MouseEvent("mouseleave"));
       return Boolean(seen) && ["left", "top", "width", "height"].every((side) => Math.abs(seen[side] - box[side]) < 2);
     };
-    return items.find(outlines) || items[0] || null;
+    const wanted = want ? items.filter((node) => want.test(menuLabel(node))) : items;
+    return wanted.find(outlines) || wanted[0] || null;
   };
-  const menuPinOf = async (owner) => {
-    const item = await pinItem(owner);
+  const menuPinOf = async (owner, want) => {
+    const item = await pinItem(owner, want);
     const state = item ? [String(menuLabel(item).startsWith(PIN_LABELS[1])), menuLabel(item).replace(" › ", ": ")] : null;
     await closeMenu();
     return state;
@@ -90,9 +91,9 @@ HOME = """
     const owner = await until(() => document.querySelector(selector), 8000);
     return owner ? menuPinOf(owner) : null;
   };
-  const pinOwner = async (owner) => {
+  const pinOwner = async (owner, want) => {
     const target = Panels.targetOf(owner);
-    const item = await pinItem(owner);
+    const item = await pinItem(owner, want);
     if (!item) {
       await closeMenu();
       return null;

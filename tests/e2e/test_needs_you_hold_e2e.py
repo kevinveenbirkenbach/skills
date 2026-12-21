@@ -19,7 +19,7 @@ from test_hub_queue_overlay import NEW_QUEUE, fake_queue
 
 OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-246-needs-you-hold-shots")))
 CARD = "operator:operator/push"
-HINT = "✋ Needs you: S and W leave this card in front; Later puts it aside · Q"
+HINT = "✋ Needs you: S and W leave this card in front; Later puts it aside · Q or P"
 HOLD = """(async () => {@HELPERS@
   await screenShown(8000);
   const front = () => document.querySelector("#main .match-card.front");

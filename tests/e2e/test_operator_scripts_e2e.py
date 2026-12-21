@@ -67,7 +67,10 @@ PICK = """(async () => {@HELPERS@
   select().dispatchEvent(new Event("change", {bubbles: true}));
   await until(() => front() && command().endsWith("epp=performance"), 4000);
   const after = {chosen: select().value, command: command()};
-  document.querySelector("#main .match-actions .match-accept").click();
+  const hold = document.querySelector("#main .match-actions .match-accept");
+  hold.dispatchEvent(new PointerEvent("pointerdown", {button: 0, bubbles: true}));
+  await sleep(1400);
+  hold.dispatchEvent(new PointerEvent("pointerup", {button: 0, bubbles: true}));
   const token = await until(() => document.querySelector("#main .match-deck-key"), 6000);
   if (token) {
     token.click();

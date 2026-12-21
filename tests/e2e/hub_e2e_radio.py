@@ -49,7 +49,7 @@ CALL = """(async () => {@HELPERS@
   const read = all("#main .entry .pill").filter((pill) => text(pill) === "Read").length;
   return {to: text(someone), receipt: entry ? entry.querySelector('.reader[data-acked="true"]').title : null, read, sent: all("#main .entry").filter((row) => row.textContent.includes("E2E call ping")).length};
 })()""".replace("@HELPERS@", HELPERS)
-LONG_WORDS = [f"long{index}" for index in range(200)]
+LONG_WORDS = [f"long{index}" for index in range(900)]
 LONG_CALL = """(async () => {@HELPERS@
   document.getElementById("sub-stream-funk").click();
   const someone = await until(() => document.querySelector('#main button.linkish[title^="Open "]'), 8000);
@@ -293,6 +293,7 @@ PTT_CLICK = """(async () => {@HELPERS@@SPOT_OPEN@@PTT_KIT@
     ptt.click();
   });
   const sent = await until(() => toasts().find((toast) => !before.has(toast) && toast.startsWith("Call to")), 20000);
+  await until(() => field.value === "", 5000);
   return {sent, left: field.value, voices: window.__ptt.voice.length - voices};
 })()""".replace("@HELPERS@", HELPERS).replace("@SPOT_OPEN@", SPOT_OPEN).replace("@PTT_KIT@", PTT_KIT)
 PTT_CANCEL = """(async () => {@HELPERS@@SPOT_OPEN@@PTT_KIT@

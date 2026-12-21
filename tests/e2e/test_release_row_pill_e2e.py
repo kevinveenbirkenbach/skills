@@ -36,7 +36,7 @@ PROBE = """(async () => {@HELPERS@@CARD@@STEPS@
   if (!(await until(() => chips().length && !chips().includes("key"), 20000))) {
     return {error: `the key never answered: ${chips().join(",")}`};
   }
-  window.e2eMatch = [...(await served()), {...command, id: "operator:e2e-new", ref: "e2e-new", hash: "e2e", title: "e2e: arrived after the release"}];
+  window.e2eMatch = [...(await served()), {...command, e2eTwin: command.id, id: "operator:e2e-new", ref: "e2e-new", hash: "e2e", title: "e2e: arrived after the release"}];
   if (!(await until(() => !releasing() && document.querySelector('#main [data-card="operator:e2e-new"]'), 15000)) || !(await decideAll())) {
     return {error: `the new card never came back to the release card: ${text(document.getElementById("main")).slice(0, 300)}`};
   }

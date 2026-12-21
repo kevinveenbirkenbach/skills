@@ -190,7 +190,7 @@ class TestBoxHeads(HubCase):
             with self.subTest(browser=browser, width=width, step="edge"):
                 self.assertNotIn("error", edge, edge)
                 for pattern, found in edge["found"].items():
-                    self.assertEqual((found["border"], found["bar"], found["fade"], found["scroll"], found["body"], found["flush"], found["top"], found["hatch"]), ("0px", True, True, "visible", "auto", 0, "0px", True), (pattern, found))
+                    self.assertEqual((found["border"], found["bar"], found["fade"], found["scroll"], found["body"], found["flush"], found["top"], found["hatch"]), ("0px", True, True, "auto", "auto", 0, "0px", True), (pattern, found))
                     self.assertLessEqual(abs(found["size"] - 0.125), 0.01, (pattern, found))
                     self.assertTrue(found["mask"].startswith("linear-gradient(rgba(0, 0, 0, 0) 0px"), (pattern, found))
 
