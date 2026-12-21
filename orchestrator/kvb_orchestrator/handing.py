@@ -57,6 +57,36 @@ def withheld(kind_name: str, record: dict) -> bool:
     return kind_name == "ask" and signing.commit_ask(ask_signed(record))
 
 
+def settle_rank(item: dict) -> int:
+    """Returns:
+        Where apply() settles item: a review first, then the row its
+        approval hands over, then every other item, then the other operator
+        rows; a handed commit row thus queues while its signature is fresh,
+        never behind slow decision answers, and no row's job starts before
+        the reviews its verify steps check are decided.
+    """
+    if item["kind"] == "review":
+        return 0
+    if item["kind"] != "operator":
+        return 2
+    return 1 if str(item.get("handover", "")).startswith("review:") else 3
+
+
+def rehanded(item: dict, handed: list[dict]) -> bool:
+    """Args:
+        item: a checked inbox item.
+        handed: the handover_item() list of the same batch.
+
+    Returns:
+        Whether item approves exactly the row a re-approved review hands
+        over again (Re-approve and run of a lapsed commit row): an operator
+        row without label or payload binding whose signed item equals that
+        handover's, which then adds and runs it; a row whose signed item
+        differs stays and is refused as a second approval of the row.
+    """
+    return item["kind"] == "operator" and item["verb"] == "approve" and not item["label"] and not item.get("bound") and any(each["id"] == item["id"] and each["signed"] == item["signed"] for each in handed)
+
+
 class Handing:
     def handed_reviews(self, items: list[dict]) -> list[dict]:
         """Returns:

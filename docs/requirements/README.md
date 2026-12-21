@@ -397,3 +397,4 @@ skill defines the format.
 - [414 - Multi-select decision cards](414-multi-select-decision-cards.md)
 - [416 - Bulk accept of commit cards in Select mode](416-bulk-accept-select-mode.md)
 - [417 - Review RAM per Lens Set](417-review-ram-per-lens-set.md)
+- [419 - Approvals Survive a Hub Restart](419-approvals-survive-a-hub-restart.md)

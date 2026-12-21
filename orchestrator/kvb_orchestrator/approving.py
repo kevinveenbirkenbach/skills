@@ -28,7 +28,7 @@ from .fields import decode, expect, field, visible
 from .firewall import settings_request
 from .gating import gate_request
 from .githubacting import github_request
-from .handing import withheld
+from .handing import rehanded, settle_rank, withheld
 from .mastercleanup import master_request
 from .offices import office_request
 from .passkeyswitch import UNSIGNED
@@ -247,15 +247,13 @@ class Approving:
     def apply(self, batch: dict) -> None:
         """Args:
             batch: its dismissals of a Match release first, through
-                apply_dismissals(), then the rest settled item by item;
-                operator rows after every other item, so a commit row's job
-                never starts before the reviews its verify steps check are
-                decided.
+                apply_dismissals(), then the rest settled item by item in
+                settle_rank() order.
         """
         dismissed = [item for item in batch["items"] if item["verb"] == DISMISS_VERB]
         if dismissed:
             self.apply_dismissals({**batch, "items": dismissed})
-        for item in sorted((item for item in batch["items"] if item["verb"] != DISMISS_VERB), key=lambda item: item["kind"] == "operator"):
+        for item in sorted((item for item in batch["items"] if item["verb"] != DISMISS_VERB), key=settle_rank):
             try:
                 outcome = self.settle_item(item, batch["proof"] if item["signed"] is not None else None)
             except (OSError, ToolError) as error:
@@ -410,7 +408,8 @@ class Approving:
         keys = distinct([(item["kind"], item["id"]) for item in items], "items must be distinct")
         green_or_bulk(items)
         handed = self.handed_items(items)
-        keys = distinct(keys + [(item["kind"], item["id"]) for item in handed], "a handed-over row is approved with its review only")
+        items = [item for item in items if not rehanded(item, handed)]
+        keys = distinct([(item["kind"], item["id"]) for item in items + handed], "a handed-over row is approved with its review only")
         if any(self.batches.holds(kind_name, item_id) for kind_name, item_id in keys):
             raise Conflict({"status": "held"})
         return items + handed
