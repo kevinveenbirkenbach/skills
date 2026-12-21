@@ -21,7 +21,7 @@ class TestContainerView(HubCase):
         return json.loads(body)
 
     def test_the_runners_sample_is_served_read_only_and_only_the_runner_posts_it(self):
-        self.assertEqual(self.view(), {"at": None, "containers": []})
+        self.assertEqual(self.view(), {"at": None, "containers": [], "reported": 0})
         self.assertEqual(self.post_json(CONTAINERS_POST, {"containers": SAMPLE}, self.guard(self.host))[0], 403)
         status, _, body = self.post_json(CONTAINERS_POST, {"containers": SAMPLE}, self.client())
         self.assertEqual((status, json.loads(body)), (200, {"kept": 2}))

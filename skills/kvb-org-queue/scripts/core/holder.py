@@ -52,7 +52,15 @@ from kvbq_learning import learned
 from kvbq_overrides import layer_of
 from kvbq_poll import wait
 from kvbq_settings import config, fresh
-from kvbq_signatures import aliases, claims_for, niced, origin, repository, workdir
+from kvbq_signatures import (
+    aliases,
+    claims_for,
+    niced,
+    origin,
+    repository,
+    target_field,
+    workdir,
+)
 from kvbq_store import (
     drop_log,
     enqueue,
@@ -400,6 +408,7 @@ def cmd_hold(args: argparse.Namespace) -> int:
             "cmd": shlex.join(args.command), "title": title, ALIASES: list(names), CLAIMS: claims_for(here, shlex.join(args.command)),
             cores.CPUS: args.cpus, history.SUBKIND: explicit or history.subkind(args.kind, shlex.join(args.command)),
             history.REPOSITORY: (origin if args.kind == REVIEW_KIND else repository)(here), history.BRANCH: branch(here), **({hubrows.ROW: True} if row is not None else {}), **seeded_ram(args.seed_gb),
+            **target_field(args.command),
         })
         try:
             return granted_run(holder, entry, wake, lock_fd)

@@ -19,6 +19,8 @@ from .fields import decode, expect
 CONTAINERS_POST = "/api/runner/containers"
 CONTAINERS_ROUTE = "/api/containers"
 CONTAINER_LIMIT = 24
+REPORTED_LIMIT = 100000
+REPORTED = "reported"
 LOG_LINES = 40
 LINE_LIMIT = 240
 TEXT_LIMITS = {"id": 12, "name": 128, "image": 256, "state": 32, "status": 128}
@@ -34,10 +36,13 @@ class ContainerBoard:
     Args:
         containers: its containers as checked().
         at: epoch seconds of the post, None before the first.
+        reported: how many containers the daemon listed, the kept ones and
+            those beyond CONTAINER_LIMIT.
     """
 
     containers: list[dict] = field(default_factory=list)
     at: float | None = None
+    reported: int = 0
     lock: threading.Lock = field(default_factory=threading.Lock)
 
 
@@ -66,30 +71,51 @@ def checked(entry: object) -> dict:
     return {**texts, "job": entry["job"], "logs": list(logs)}
 
 
+def reported_of(payload: dict, kept: int) -> int:
+    """Returns:
+        The daemon's whole container count the runner reported, from kept
+        to REPORTED_LIMIT; kept when a runner from before 396 sends none.
+
+    Raises:
+        ToolError for any other value.
+    """
+    if REPORTED not in payload:
+        return kept
+    value = payload[REPORTED]
+    if not isinstance(value, int) or isinstance(value, bool) or not kept <= value <= REPORTED_LIMIT:
+        raise ToolError(f"reported must be a count from the kept containers to {REPORTED_LIMIT}")
+    return value
+
+
 class Containers:
     def record_containers(self, body: bytes) -> dict:
         """Args:
-            body: {"containers": [...]} from the rootless runner, at most
-                CONTAINER_LIMIT, each as checked() takes it.
+            body: {"containers": [...], "reported": n} from the rootless
+                runner: at most CONTAINER_LIMIT containers, each as checked()
+                takes it, and how many the daemon listed (reported_of()).
 
         Returns:
             {"kept": n} once the sample replaced the one before.
         """
         payload = decode(body)
-        expect(payload, ("containers",))
+        expect(payload, ("containers", *[key for key in (REPORTED,) if key in payload]))
         listed = payload["containers"]
         if not isinstance(listed, list) or len(listed) > CONTAINER_LIMIT:
             raise ToolError(f"containers must be a list of at most {CONTAINER_LIMIT}")
         kept = [checked(entry) for entry in listed]
+        reported = reported_of(payload, len(kept))
         with self.container_board.lock:
             self.container_board.containers = kept
             self.container_board.at = time.time()
+            self.container_board.reported = reported
         return {"kept": len(kept)}
 
     def containers_view(self) -> dict:
         """Returns:
-            {"at", "containers"}: the last sample, read-only; at None while
-            the rootless runner has posted none.
+            {"at", "containers", "reported"}: the last sample, read-only, and
+            how many containers the daemon listed; at None while the rootless
+            runner has posted none.
         """
         with self.container_board.lock:
-            return {"at": self.container_board.at, "containers": [dict(entry, logs=list(entry["logs"])) for entry in self.container_board.containers]}
+            board = self.container_board
+            return {"at": board.at, "containers": [dict(entry, logs=list(entry["logs"])) for entry in board.containers], REPORTED: board.reported}

@@ -23,6 +23,7 @@ npm-debug.log*
 
 # Fetched and sha256-checked by orchestrator/vendor/fetch.py (make vendor), too big for a hub-reviewed commit
 orchestrator/vendor/mermaid/mermaid.min.js
+orchestrator/vendor/three/addons/
 
 # Editor / OS
 .DS_Store

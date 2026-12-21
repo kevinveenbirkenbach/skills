@@ -21,6 +21,23 @@ from kvb_orchestrator import council, engines, exchange, handler, phrasing
 ROW = f"; the operator row {engines.MODEL_ROW} installs it"
 
 
+def closed_folders(steps: list[str]) -> dict[str, int]:
+    """Args:
+        steps: the Dockerfile's instructions, one line each.
+
+    Returns:
+        Each folder an ADD or COPY creates without the search bit, keyed to that step's index: the target of a
+        directory copy, else the target's parent.
+    """
+    closed: dict[str, int] = {}
+    for number, step in enumerate(steps):
+        found = re.fullmatch(r"(?:ADD|COPY) .*--chmod=([0-7]{3,4}) (.+) (/\S+)", step)
+        if found and not int(found[1], 8) & 0o111:
+            target = PurePosixPath(found[3])
+            closed[str(target if any((HUB / source).is_dir() for source in found[2].split()) else target.parent)] = number
+    return closed
+
+
 class TestHubSpeech(HubCase):
     def test_voices_come_from_the_models_and_stick_to_their_session(self):
         speech = self.httpd.hub.speech
@@ -245,15 +262,12 @@ class TestSpeechImage(unittest.TestCase):
     def test_every_directory_a_chmod_without_search_bit_creates_is_opened_again(self):
         text = (HUB / "Dockerfile").read_text(encoding="utf-8").replace("\\\n", " ")
         steps = [" ".join(step.split()) for step in text.splitlines() if step.strip() and not step.lstrip().startswith("#")]
-        closed: dict[str, int] = {}
-        for number, step in enumerate(steps):
-            found = re.fullmatch(r"(?:ADD|COPY) .*--chmod=([0-7]{3,4}) .* (/\S+)", step)
-            if found and not int(found[1], 8) & 0o111:
-                closed[str(PurePosixPath(found[2]).parent)] = number
-        self.assertEqual(sorted(closed), ["/opt/voices", "/opt/whisper"])
+        closed = closed_folders(steps)
+        self.assertTrue(closed, "no ADD or COPY step sets a mode without the search bit")
         for folder, number in closed.items():
             with self.subTest(folder=folder):
-                self.assertTrue(any(step.startswith("RUN chmod 0755 ") and folder in step.split()[3:] for step in steps[number + 1 :]), steps[number])
+                opened = (f"RUN find {folder} -type d -exec chmod 0755 {{}} +",)
+                self.assertTrue(any(step.startswith(opened) or step.startswith("RUN chmod 0755 ") and folder in step.split()[3:] for step in steps[number + 1 :]), steps[number])
 
 
 class TestPhraseology(unittest.TestCase):

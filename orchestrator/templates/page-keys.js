@@ -64,7 +64,7 @@
 
   function drawSteer() {
     const state = keysView.profiles;
-    const clashes = KeyProfiles.clashes(Shortcuts.all(), Shortcuts.SCOPES);
+    const clashes = KeyProfiles.clashes(Shortcuts.all(), Shortcuts.SCOPES, Shortcuts.overlaps);
     const shipped = (profile) => KeyProfiles.SHIPPED.some((one) => one.id === profile.id);
     const rows = KeyProfiles.listed(state, keyTemplates()).map((profile) => h("li", {class: "keyprofile", "data-profile": profile.id, "data-server": String(Boolean(profile.server))},
       h("label", {}, h("input", {type: "checkbox", class: "keyprofile-on", checked: state.active.includes(profile.id), on: {change: () => keyProfilesChange(KeyProfiles.toggle(keysView.profiles, profile.id), `${profile.label} ${keysView.profiles.active.includes(profile.id) ? "off" : "on"}`)}}), h("span", {}, profile.label)),

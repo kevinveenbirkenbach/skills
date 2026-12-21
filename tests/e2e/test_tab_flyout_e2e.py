@@ -31,6 +31,7 @@ RULE_ROW = ("rules/signed", "rules/skips", "rules/dialogs", "rules/settings", "r
 CONTROLS = "rules"
 BRANCH, BRANCH_LABEL = "rules", "Rules"
 SAMPLE_ROWS = {CONTROLS: CONTROL_ROW, "resources": ("overview", "machine")}
+GALAXY_LOW ='() => window.localStorage.setItem("kvb-orchestrator.galaxy-quality", JSON.stringify("low"))'
 OPEN = """(async () => {@HELPERS@
   const group = await until(() => document.querySelector('.tab-group[data-flyout="@TAB@"]'), 8000);
   if (!group) {
@@ -241,7 +242,7 @@ class TestTabFlyout(HubCase):
                 ]
             if touch:
                 steps.append({"width": width, "height": height, "url": None, "wait": 0, "probe": probe(TAP, "stream", touch), "shot": None})
-        data = self.drive(steps, None)
+        data = self.drive(steps, None, init=GALAXY_LOW)
         (OUT / "chromium-253.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
         results = iter(data["results"])

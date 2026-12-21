@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Args:
     sample: append one row to <state>/samples.jsonl: {t, disks: [{mount,
-        used, total}], cpu, ram, swap, load, gpus: [{name, util, vram_used,
+        used, total}], cpu, ram, swap, swap_total, load, gpus: [{name, util, vram_used,
         vram_total} | {name, asleep: true}], queue: {waiting, active, head,
         hung, jobs}, psi_some, psi_full, swap_out_mb_min, temp_c,
-        throttle_pct, clock_mhz, clock_max_mhz, throughput_pct, epp,
+        throttle_pct, clock_mhz, clock_max_mhz, throughput_pct, cores, epp,
         epp_choices, epp_script}; t in epoch seconds, used,
         total and vram in bytes, cpu, ram, swap and util in percent, load the
         1-minute load average, a GPU named by its PCI address. head is {id,
@@ -22,7 +22,7 @@
         after a counter reset. temp_c is the CPU package temperature in °C
         the thermal.py beside --queue reads (the coretemp hwmon found by its
         name, requirement 308), throttle_pct throttle_since(), clock_mhz,
-        clock_max_mhz and throughput_pct cpuclock.clock_since() (314), epp and
+        clock_max_mhz, throughput_pct and cores cpuclock.clock_since() (314, 396), swap_total the SwapTotal of /proc/meminfo in KiB, epp and
         epp_choices epp_of(), epp_script epp_script() of the operator
         scripts install; each None where its file is missing, every
         file read world-readable, so the unit needs no root. An NVIDIA GPU
@@ -127,7 +127,7 @@ NVIDIA = "0x10de"
 DISPLAY = "0x03"
 NVIDIA_QUERY = "pci.bus_id,utilization.gpu,memory.used,memory.total"
 UNREAD = {"util": None, "vram_used": None, "vram_total": None}
-HOST_DIGITS = (("cpu", 1), ("ram", 1), ("swap", 1), ("load", 2), ("psi_some", 2), ("psi_full", 2), ("swap_out_mb_min", 1), ("temp_c", 1), ("temp_min_c", 1), ("temp_median_c", 1), ("temp_max_c", 1),("throttle_pct", 1), ("clock_mhz", 1), ("clock_max_mhz", 1), ("throughput_pct", 1))
+HOST_DIGITS = (("cpu", 1), ("ram", 1), ("swap", 1), ("load", 2), ("psi_some", 2), ("psi_full", 2), ("swap_out_mb_min", 1), ("temp_c", 1), ("temp_min_c", 1), ("temp_median_c", 1), ("temp_max_c", 1), ("throttle_pct", 1), ("clock_mhz", 1), ("clock_max_mhz", 1), ("throughput_pct", 1), ("swap_total", 0))
 CPU0 = Path("devices") / "system" / "cpu" / "cpu0"
 THROTTLE = CPU0 / "thermal_throttle" / "package_throttle_total_time_ms"
 EPP = CPU0 / "cpufreq" / "energy_performance_preference"
@@ -585,14 +585,14 @@ def sample(proc: Path, sys_root: Path, queued: Callable[[], dict], run: Callable
     t = int(time.time())
     temp = heat(sys_root)
     epp, choices = epp_of(sys_root)
-    ram, swap = memory(parse_meminfo(read_text(proc / "meminfo")))
+    ram, swap = memory(meminfo := parse_meminfo(read_text(proc / "meminfo")))
     pressure = read_text(proc / "pressure" / "memory")
     return {
         "t": t,
         "disks": parse_df(run(["df", "-P", "-k", "-l"]) or ""),
         "cpu": cpu_since(proc, state, t),
         "ram": ram,
-        "swap": swap,
+        "swap": swap, "swap_total": meminfo.get("SwapTotal"),
         "load": parse_loadavg(read_text(proc / "loadavg")),
         "gpus": gpus(sys_root, probe),
         "queue": queued(),
@@ -691,12 +691,15 @@ def queue_mean(rows: list[dict]) -> dict:
 
 def mean_row(start: int, width: int, rows: list[dict]) -> dict:
     """Returns:
-        The mean of rows in the bucket of width seconds at start, each row weighted by weight(): per mount and per GPU the mean of the rows that
-        list it, a GPU asleep in every row stays asleep; the last row's thermaltrack.last() fields; span the seconds the rows sampled, width the bucket's.
+        The mean of rows in the bucket of width seconds at start, each row
+        weighted by weight(): per mount and per GPU the mean of the rows that
+        list it, a GPU asleep in every row stays asleep, cores None as no mean
+        keeps a core; the last row's thermaltrack.last() fields; span the
+        seconds the rows sampled together, width the bucket's.
     """
     host = {key: average([(weight(row), row.get(key)) for row in rows], digits) for key, digits in HOST_DIGITS}
     gpu_rows = [gpu_mean(name, readings) for name, readings in grouped(listed(rows, "gpus"), "name").items()]
-    return {"t": start, "disks": disk_means(rows), **host, "gpus": gpu_rows, "queue": queue_mean(rows), **thermaltrack.last(rows), "span": sum(weight(row) for row in rows), "width": width}
+    return {"t": start, "disks": disk_means(rows), **host, "cores": None, "gpus": gpu_rows, "queue": queue_mean(rows), **thermaltrack.last(rows), "span": sum(weight(row) for row in rows), "width": width}
 
 
 def folded(start: int, width: int, rows: list[dict]) -> dict:
