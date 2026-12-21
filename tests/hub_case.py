@@ -80,7 +80,7 @@ class HubCase(unittest.TestCase):
             path.mkdir()
         self.masking = rules_dir(base / "masking")
         stub(LOGIN_SHELL_STUB, self.shell)
-        for patch in (mock.patch.object(server.Handler, "log_message"), mock.patch.object(approval, "APPROVERS_ROOT", self.approvers.parent), mock.patch.object(approval, "REPLAY_ROOT", self.replay)):
+        for patch in (mock.patch.object(server.Handler, "log_message"), mock.patch.object(approval, "APPROVERS_ROOT", self.approvers.parent), mock.patch.object(approval, "REPLAY_ROOT", self.replay), mock.patch("kvb_orchestrator.council.CLAIMS_TTL", 0)):
             patch.start()
             self.addCleanup(patch.stop)
         self.ids = itertools.count(1)
