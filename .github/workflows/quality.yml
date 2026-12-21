@@ -4,10 +4,12 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
 
 jobs:
   quality:
+    if: github.event.pull_request.draft != true
     uses: infinito-nexus/quality/.github/workflows/quality.yml@51ac36ccacec8a8dc13fcf3c348d53ba7dfabf55 # v1.5.0

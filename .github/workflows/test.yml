@@ -3,6 +3,7 @@ name: 🧪 Test
 on:
   push:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
@@ -10,6 +11,7 @@ permissions:
 jobs:
   test:
     name: 🧪 Lock + lint
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     steps:
       - name: ⬇️ Checkout
