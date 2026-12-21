@@ -98,7 +98,7 @@ flowchart TD
 - Unit:
   - [x] resolve, the `fast` pick and refusals over fixed files.
 - Integration:
-  - [ ] discovery over fixture sources; Codex and LiteLLM rendering.
+  - [x] discovery over fixture sources; Codex and LiteLLM rendering.
 - E2E:
   - [x] Chromium: the tab shows the matrix, saves a change, adopts a
         deviation.

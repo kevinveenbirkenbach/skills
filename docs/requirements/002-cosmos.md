@@ -92,7 +92,7 @@ flowchart TD
 
 ### Repository
 
-- [ ] `github.com/kevinveenbirkenbach/cosmos` holds an MIT `LICENSE`.
+- [x] `github.com/kevinveenbirkenbach/cosmos` holds an MIT `LICENSE`.
 - [ ] `pkgmgr list` does not list cosmos.
 - [ ] The repository is a role named `web-app-cst-cosmos`: `README.md`,
       `meta/` (main, info, services, license), `tasks/main.yml`, and the
@@ -105,22 +105,22 @@ flowchart TD
 
 - [ ] `<cosmos-ambience>` takes `latitude`, `longitude` and `mode`
       (`full` or `colors`), and follows `prefers-reduced-motion`.
-- [ ] It sets `--cosmos-sky-top`, `--cosmos-sky-bottom`, `--cosmos-stage` and
+- [x] It sets `--cosmos-sky-top`, `--cosmos-sky-bottom`, `--cosmos-stage` and
       `--cosmos-text` and updates them at least once a minute.
-- [ ] Text against sky keeps a contrast of at least 4.5:1 at every minute of a
+- [x] Text against sky keeps a contrast of at least 4.5:1 at every minute of a
       day at 0° N 0° W and at 52.5° N 13.4° E (unit test).
-- [ ] Sun and moon positions match published reference values within 1° for
+- [x] Sun and moon positions match published reference values within 1° for
       at least six fixed dates (unit test).
-- [ ] No cosmos file draws the agent graph, plays music or holds radio
+- [x] No cosmos file draws the agent graph, plays music or holds radio
       stream code.
 
 ### Globe menu
 
 - [ ] A globe of at most 48 px shows a public-domain Earth texture with the
       live day and night line, turned to the Earth's current rotation.
-- [ ] A click, Enter or Space opens the control panel and Esc closes it.
+- [x] A click, Enter or Space opens the control panel and Esc closes it.
 - [ ] While the panel is closed only the globe is visible.
-- [ ] Every control is a Bootstrap Icon with `title` and `aria-label`.
+- [x] Every control is a Bootstrap Icon with `title` and `aria-label`.
 
 ### Orchestrator
 
@@ -139,10 +139,10 @@ flowchart TD
 ### Tests
 
 - **Unit**
-  - [ ] Astronomy against reference values.
-  - [ ] Palette contrast over a day.
-  - [ ] Attribute parsing.
-  - [ ] Globe orientation at fixed times.
+  - [x] Astronomy against reference values.
+  - [x] Palette contrast over a day.
+  - [x] Attribute parsing.
+  - [x] Globe orientation at fixed times.
 - **Integration**
   - [ ] Core's `make roles-pull` places cosmos and its role lints pass.
   - [ ] The orchestrator serves the pinned cosmos under its CSP.

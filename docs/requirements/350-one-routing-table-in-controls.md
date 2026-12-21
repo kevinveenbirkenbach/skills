@@ -96,7 +96,7 @@ flowchart TD
 
 - [ ] A class that needs privileged Docker resolves to vm only while the 347
       smoke record says privileged containers run, else to ci.
-- [ ] A class whose files match a secret rule resolves to local, and its
+- [x] A class whose files match a secret rule resolves to local, and its
       cell names the rule.
 
 ### Tests

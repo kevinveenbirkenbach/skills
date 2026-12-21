@@ -51,21 +51,21 @@ flowchart TD
 
 ### Head
 
-- [ ] The agent dialog shows a band in the agent's belt colour across its
+- [x] The agent dialog shows a band in the agent's belt colour across its
       top; the avatar's centre lies on the band's lower edge and no part of
       the avatar leaves the dialog's box.
-- [ ] Below the avatar, top to bottom: name with status and day, subtitle
+- [x] Below the avatar, top to bottom: name with status and day, subtitle
       with former names and birth date, priority row, flow strip, office
       chips, tabs.
-- [ ] 🔔, 📣, 💬 and ✕ sit inside the band at its right end.
-- [ ] Offices that do not fit one line end in a "+N" chip whose tooltip
+- [x] 🔔, 📣, 💬 and ✕ sit inside the band at its right end.
+- [x] Offices that do not fit one line end in a "+N" chip whose tooltip
       lists the rest.
 
 ### Priority
 
 - [x] ▲ moves the agent one rank up in the signed agent order and ▼ one
       down; the rank text shows the new rank once the passkey signed.
-- [ ] The profile menu lists every priority profile and Normal; a pick
+- [x] The profile menu lists every priority profile and Normal; a pick
       changes ring 1 of the avatar once signed.
 
 ### Tests
@@ -75,5 +75,5 @@ flowchart TD
 - Integration:
   - [x] A ▲ sent through the hub API changes the order the page reads.
 - E2E:
-  - [ ] An opened agent dialog: band colour, avatar position, actions in
+  - [x] An opened agent dialog: band colour, avatar position, actions in
         the band, ▲ changes the rank.

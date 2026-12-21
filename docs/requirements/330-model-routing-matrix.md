@@ -73,7 +73,7 @@ flowchart TD
 - [x] A cell with at least 20 runs and at least 90 % `ok` on the next cheaper tier raises one downgrade decision card; 19 runs or 89 % raise none.
 - [x] A class marked `checked` starts one tier lower and escalates at most once; a class marked `planned` links planner and executor records.
 - [x] The Claude Code pre-spawn hook fills a missing `model` and `effort` of an Agent call from `route.py` and never overrides values the call sets.
-- [ ] Every skill that spawns agents names the router in one line and carries no model table; `grep` for the old table rows outside `kvb-org-route` finds nothing.
+- [x] Every skill that spawns agents names the router in one line and carries no model table; `grep` for the old table rows outside `kvb-org-route` finds nothing.
 
 ### Tests
 

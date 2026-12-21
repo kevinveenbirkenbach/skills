@@ -134,7 +134,7 @@ flowchart TD
       her score; an unknown belt name is refused with a reason.
 - [x] The principal sheet's belt field saves only with a passkey
       signature; an unsigned post is refused (HTTP 403).
-- [ ] An overridden belt's tooltip ends in `(override)` and the principal
+- [x] An overridden belt's tooltip ends in `(override)` and the principal
       sheet shows the override icon.
 
 ### Tests

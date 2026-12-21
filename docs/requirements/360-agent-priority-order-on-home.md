@@ -39,9 +39,9 @@ flowchart TD
 
 ### Widget
 
-- [ ] Dragging an agent row in the Home widget to another place marks the
+- [x] Dragging an agent row in the Home widget to another place marks the
       moved rows dashed and shows ✓ and ↺.
-- [ ] Alt+↑ and Alt+↓ on a focused row move it.
+- [x] Alt+↑ and Alt+↓ on a focused row move it.
 - [x] ✓ signs the order once; the Agent priority page then shows the same
       order.
 - [x] ↺ or a reload drops an unsaved order.
@@ -54,5 +54,5 @@ flowchart TD
 - Integration:
   - [ ] An order saved from the widget is the order the hub returns.
 - E2E:
-  - [ ] Drag in the Home widget, save, and the Agent priority page shows
+  - [x] Drag in the Home widget, save, and the Agent priority page shows
         the new order.

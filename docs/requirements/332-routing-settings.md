@@ -59,4 +59,4 @@ flowchart TD
 
 - [x] Unit: precedence package over agent over general for point, mode, tier and pin; weights sum to 1 after any drag; refused pin.
 - [x] Integration: a saved setting at each level reaches `route.py resolve`; a signature check rejects an unsigned change.
-- [ ] E2E: drag the point, edit a matrix cell, set an agent override and a package override, and read the effective value with its source in the hub.
+- [x] E2E: drag the point, edit a matrix cell, set an agent override and a package override, and read the effective value with its source in the hub.

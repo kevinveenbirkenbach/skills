@@ -40,4 +40,4 @@ flowchart TD
 
 - [x] Unit: a branch with and without rules, the lights per row.
 - [x] Integration: n/a: covered by the page render test.
-- [ ] E2E: the computer-inventory card from the operator's screenshot fits one screen height.
+- [x] E2E: the computer-inventory card from the operator's screenshot fits one screen height.
