@@ -51,6 +51,7 @@ from kvbq_load import (
     Live,
     admitted_ram,
     core_shares,
+    damped,
     ease_margins,
     footprint,
     held_back,
@@ -237,8 +238,8 @@ def passed(cfg: dict, view: dict, entry_id: str, sample: dict, outcome: Outcome,
     live = Live(cpu=cpu, mem=mem, admitted=admitted_ram(view, now), now=now)
     policy = strategies.policy(cfg)
     ease_margins(cfg, view["entries"], (signatures, kinds), live, policy["drain_after_minutes"] * 60)
-    loaded = swap_held(held_back(cfg, view["entries"], signatures, kinds, replace(live, cpu=max(cpu, taken))), view["entries"],
-                       sample["swapped"], signatures, kinds)
+    loaded = damped(swap_held(held_back(cfg, view["entries"], signatures, kinds, replace(live, cpu=max(cpu, taken))), view["entries"],
+                              sample["swapped"], signatures, kinds), view["entries"], now)
     load = live_load(view["entries"], signatures, kinds, live, policy["ramp_seconds"])
     load["cpu"] = max(load["cpu"], taken)
     state = aimed(cfg, {"cpu": cpu, "ram": mem}, sample["pressure"], now)

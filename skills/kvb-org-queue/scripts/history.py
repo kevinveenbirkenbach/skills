@@ -57,7 +57,6 @@ HUNG = "hung"
 PREDICTED = "predicted"
 MARGIN = (1.0, 2.0)
 CPU_MARGIN = 1.2
-MARGIN_SHRINK = 0.05
 SHARE_SOURCES = {"ram": "mem", "cpu": "cpu"}
 TREE_RSS = "tree_rss_max"
 TREE_CPU_S = "tree_cpu_s"
@@ -288,18 +287,17 @@ def command_stats(rows: list[dict]) -> dict:
 def margin(rows: list[dict]) -> float:
     """Returns:
         The factor a command's learned shares are booked with, replayed
-        over its rows by end: from MARGIN[0], a row whose share (used())
-        passed what its grant booked (PREDICTED) on a resource
-        multiplies it by the largest such ratio, any other row with
-        PREDICTED lowers it by MARGIN_SHRINK; always within MARGIN. Rows
-        without PREDICTED leave it as it is.
+        over its rows by end: from MARGIN[0], each row with PREDICTED
+        multiplies it by the largest ratio of its share (used()) to what
+        its grant booked (ratios()), so an overshoot grows it and an
+        undershoot shrinks it alike (requirement 417); always within
+        MARGIN. Rows without PREDICTED leave it as it is.
     """
     value = MARGIN[0]
     for row in sorted(rows, key=lambda r: r["end"]):
         found = ratios(row)
         if found:
-            worst = max(found)
-            value = min(MARGIN[1], max(MARGIN[0], value * worst if worst > 1 else value - MARGIN_SHRINK))
+            value = min(MARGIN[1], max(MARGIN[0], value * max(found)))
     return value
 
 
