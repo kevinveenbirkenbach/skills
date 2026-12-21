@@ -63,6 +63,7 @@ from kvbq_store import (
     read_store,
     update,
 )
+from kvbq_widen import ceiling
 
 
 def check_hold(args: argparse.Namespace, cfg: dict, row: str | None, names: tuple[str, ...]) -> None:
@@ -197,12 +198,13 @@ def abandon(copier: object, given: list[int | None], logged: str | None) -> None
         drop_log({LOG: logged})
 
 
-def spawn(holder: Holder, place: tuple[int, str, list[int]], given: list[int | None], copier: object,
+def spawn(holder: Holder, place: tuple[int, str, list[int], int], given: list[int | None], copier: object,
           logged: str | None) -> subprocess.Popen | None:
     """Args:
         holder: the hold.
         place: (the hold's lock, which the command keeps, the entry id, the
-            cores granted_cores() gave it, pinned with cores.pin()).
+            cores granted_cores() gave it, pinned with cores.pin(), the
+            worker count of cores.environment(), ceiling() of the entry).
         given: the descriptors the command writes to.
         copier: the copier of outlet() or None.
         logged: the job log's name, else None.
@@ -213,13 +215,13 @@ def spawn(holder: Holder, place: tuple[int, str, list[int]], given: list[int | N
         cannot start, its log dropped. The copier's copies of given close
         either way.
     """
-    lock_fd, entry_id, pinned = place
+    lock_fd, entry_id, pinned, workers = place
     command = holder.args.command
     try:
         cores.pin(pinned)
         return subprocess.Popen(
             niced(command, heat(holder.cfg)["held_nice"]), start_new_session=True, pass_fds=(lock_fd,), stdout=given[0], stderr=given[1],
-            env=cores.environment(pinned, entry_id),
+            env=cores.environment(workers, entry_id),
         )
     except OSError as error:
         if logged is not None:
@@ -250,7 +252,7 @@ def run_job(holder: Holder, entry: dict, grant: tuple[int, bool, dict | None, li
         abandon(copier, given, logged)
         return 128 + caught[0]
     pinned, host = grant[3], cores.online()
-    child = spawn(holder, (lock_fd, entry["id"], pinned), given, copier, logged)
+    child = spawn(holder, (lock_fd, entry["id"], pinned, ceiling(cfg, entry, host)), given, copier, logged)
     if child is None:
         return 2
     holder.running.append(child)
