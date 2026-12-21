@@ -24,7 +24,8 @@
   less than `ramp_seconds` ago books its learned CPU (an unlearned kind one
   core) on top, for queue grants and `watch.py admit` alike.
 - **Known limit.** `INFINITO_WORKER_CPU`, `OMP_NUM_THREADS`,
-  `OPENBLAS_NUM_THREADS` and `PYTEST_XDIST_AUTO_NUM_WORKERS` keep the start
-  count, so a widened job does not start more workers and a shrunk one runs
-  more workers than cores. Work a container daemon runs for the job escapes
-  the pin.
+  `OPENBLAS_NUM_THREADS` and `PYTEST_XDIST_AUTO_NUM_WORKERS` hold the span
+  max, so worker pools size to the most cores the job may hold: below it,
+  started on its min or shrunk, a job time-slices its workers on its pin
+  and spreads as each tick widens it. Work a container daemon runs for the
+  job escapes the pin.

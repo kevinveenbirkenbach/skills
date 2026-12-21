@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import contextlib
 import importlib.util
 import io
@@ -100,9 +101,9 @@ class TestEnvironment(unittest.TestCase):
     def setUpClass(cls):
         cls.cores = _load(CORES)
 
-    def test_worker_pools_size_to_the_granted_cores_even_when_the_caller_exported_more(self):
+    def test_worker_pools_size_to_the_given_count_even_when_the_caller_exported_more(self):
         with mock.patch.dict(os.environ, {"INFINITO_WORKER_CPU": "19", "KEEP": "me"}):
-            seen = self.cores.environment([4, 5, 6], "test-9")
+            seen = self.cores.environment(3, "test-9")
         self.assertEqual(
             [seen["INFINITO_WORKER_CPU"], seen["OMP_NUM_THREADS"], seen["OPENBLAS_NUM_THREADS"], seen["PYTEST_XDIST_AUTO_NUM_WORKERS"], seen["KEEP"]],
             ["3", "3", "3", "3", "me"],
@@ -110,7 +111,45 @@ class TestEnvironment(unittest.TestCase):
 
     def test_the_job_variable_names_the_granted_entry(self):
         with mock.patch.dict(os.environ, {self.cores.JOB: "stale-1"}):
-            self.assertEqual(self.cores.environment([0], "test-9")[self.cores.JOB], "test-9")
+            self.assertEqual(self.cores.environment(1, "test-9")[self.cores.JOB], "test-9")
+
+
+class TestStartedWorkers(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.queue = _load(QUEUE)
+
+    def started(self, sizing: dict, cpus: int | None, records: list[dict]) -> tuple[list[str], list[int]]:
+        """Args:
+            sizing: load_limits of the hold's config beside held_nice 0.
+            cpus: the entry's --cpus, None without one.
+            records: the overrides in the store.
+
+        Returns:
+            (the WORKER_VARIABLES values the command starts with, the cores
+            the holder pins) of a test job run_job() starts on core 4 of
+            ONLINE.
+        """
+        entry = {"id": "test-9", "kind": "test", "status": "active", "cpus": cpus, "cores": [4], self.queue.ALIASES: ["w: x"]}
+        holder = self.queue.Holder(args=argparse.Namespace(command=["true"]), cfg={"load_limits": {"held_nice": 0, **sizing}}, here=".", names=(),
+                                   gates=None, out=None, caught=[], running=[], cap=self.queue.memcap.Cap(None, None))
+        stubs = {"measure": SAMPLE, "channels_of": ([None, None], None, None), "supervise": (0, None), "update": None, "kept_row": None,
+                 "read_store": {"entries": [entry], "overrides": records}}
+        with contextlib.ExitStack() as stack:
+            for name, value in stubs.items():
+                stack.enter_context(everywhere(self.queue, name, return_value=value))
+            stack.enter_context(everywhere(self.queue, "fresh", side_effect=lambda cfg: cfg))
+            stack.enter_context(mock.patch.object(self.queue.cores, "online", return_value=ONLINE))
+            pin = stack.enter_context(mock.patch.object(self.queue.cores, "pin"))
+            popen = stack.enter_context(mock.patch.object(subprocess, "Popen"))
+            popen.return_value.pid = os.getpid()
+            self.queue.run_job(holder, entry, (0, False, None, [4]), -1)
+        return [popen.call_args.kwargs["env"][name] for name in self.queue.cores.WORKER_VARIABLES], pin.call_args.args[0]
+
+    def test_a_job_granted_1_core_of_its_1_to_8_span_sizes_its_workers_to_the_span_max_and_stays_pinned_to_that_core(self):
+        override = {"id": "o-1", "scope": "test", "repository": None, "job": "test-9", "field": "cores_max", "value": 6, "expires": None}
+        seen = [self.started({}, None, []), self.started({"core_ceiling": 25}, None, []), self.started({}, 3, []), self.started({}, 3, [override])]
+        self.assertEqual(seen, [(["8"] * 4, [4]), (["5"] * 4, [4]), (["3"] * 4, [4]), (["6"] * 4, [4])])
 
 
 class TestPin(unittest.TestCase):

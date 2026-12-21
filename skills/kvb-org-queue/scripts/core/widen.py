@@ -146,6 +146,21 @@ def widening(cfg: dict, data: dict, entry_id: str, host: list[int]) -> tuple[dic
     return own, held, corespan.widened(held, others, core_span(records, own, size)[1], host[:size], reserve_of(cfg, data["entries"], records, size))
 
 
+def ceiling(cfg: dict, entry: dict, host: list[int]) -> int:
+    """Args:
+        cfg: the config.
+        entry: the granted entry.
+        host: the online cores before the holder pinned itself.
+
+    Returns:
+        The max of its core_span() under the live overrides of the store and
+        the pin budget of host: the most cores widen() gives it.
+    """
+    data = read_store()
+    records = live_overrides(data.get(OVERRIDES), time.time(), {e["id"] for e in data["entries"]})
+    return core_span(records, entry, cores.capped(len(host), *sizing(cfg)))[1]
+
+
 def retarget_tree(pid: int, previous: list[int], given: list[int]) -> None:
     processes = standstill.table()
     corespan.retarget([p.pid for p in standstill.tree(processes, pid)] if processes and pid in processes else [pid], previous, given)
