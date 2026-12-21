@@ -9,6 +9,7 @@ from .choosing import (
     answer_signed,
     answered,
     decision_status,
+    hub_answers,
     picks,
     row_answer_signed,
 )
@@ -476,14 +477,17 @@ class Approving:
         """Args:
             body: {"items", "proof"}: the entries released() takes and the
                 one passkey assertion over their signed items; the hub
-                verifies a dismissal's signature itself, since it acts on it.
+                verifies the signature of every item it acts on itself (a
+                dismissal, a choice answer, a row answer) here, on receipt,
+                so a batch the hub settles late keeps a signature that was
+                valid when the operator sent it.
         """
         payload = decode(body)
         expect(payload, ("items", "proof"))
         items = self.released(payload["items"])
         proof = self.covered(payload["proof"], signed_of(items), time.time())
         for item in items:
-            if item["verb"] == DISMISS_VERB:
+            if item["verb"] == DISMISS_VERB or hub_answers(item):
                 self.operator_proven(proof, item["signed"])
         return self.batches.add(items, "operator", proof, self.apply)
 
