@@ -271,13 +271,14 @@ def bound(diff: list[dict] | None, review: dict) -> bool:
 def upstream_of(arguments: dict, view: str) -> str:
     """Returns:
         The upstream a review request names (signing.UPSTREAM: "<github
-        https URL> <head>"), "" for none; only beside a resolution or
-        upstream view and never missing beside a signing.UPSTREAM_VIEW,
-        ToolError otherwise.
+        https URL> <head>", or "<github https URL> <branch> <head>" for a
+        branch other than its default HEAD), "" for none; only beside a
+        resolution or upstream view and never missing beside a
+        signing.UPSTREAM_VIEW, ToolError otherwise.
     """
     upstream = arguments.get("upstream", "")
     if upstream and (not isinstance(upstream, str) or not signing.UPSTREAM.fullmatch(upstream) or not view):
-        raise ToolError("upstream must be '<https://github.com/owner/repo> <head commit id>' beside a resolution or upstream view")
+        raise ToolError("upstream must be '<https://github.com/owner/repo> [<branch>] <head commit id>' beside a resolution or upstream view")
     if view == signing.UPSTREAM_VIEW and not upstream:
         raise ToolError("an upstream view names the upstream its second parent is in")
     return upstream

@@ -63,7 +63,7 @@ class TestHubOperatorTasks(HubCase):
     def request(self, notes: Path, page: str) -> argparse.Namespace:
         message = notes.with_name("message.txt")
         message.write_text("feat: w1\n", encoding="utf-8")
-        return argparse.Namespace(port=self.port, title="feat: w1", page=Path(page), notes=notes, message=message, commit=None, upstream=None, gate="pass", score="🎯 95 💥 3", agent="Skills", row=None)
+        return argparse.Namespace(port=self.port, title="feat: w1", page=Path(page), notes=notes, message=message, commit=None, upstream=None, upstream_branch=None, gate="pass", score="🎯 95 💥 3", agent="Skills", row=None)
 
     def test_approval_request_ships_the_masked_staged_diff_with_the_review_and_the_card_reads_it(self):
         repo, rules, env = self.scratch()
