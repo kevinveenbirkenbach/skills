@@ -102,7 +102,7 @@ class TestRepoManifest(unittest.TestCase):
     def test_the_repo_manifest_lists_the_migrated_scripts_with_matching_sha256(self):
         files = opscripts.tree(REPO_ROOT)
         scripts = opscripts.load(files[opscripts.MANIFEST])
-        self.assertLessEqual({"swap_relief", "set_epp", "slow_diag", "fetch_job_log"}, set(scripts))
+        self.assertLessEqual({"swap_relief", "set_epp", "set_inotify", "slow_diag", "fetch_job_log"}, set(scripts))
         self.assertLessEqual({script.file for script in scripts.values()}, set(files))
 
     def test_tree_refuses_a_script_with_one_changed_byte(self):
@@ -513,7 +513,7 @@ class TestOperatorAdd(unittest.TestCase):
     def test_unknown_scripts_bad_params_and_covered_free_commands_fail(self):
         unknown = self.add("x", "--script", "nothing")
         self.assertEqual(unknown.returncode, 2)
-        self.assertIn("known: fetch_job_log, install, set_epp, slow_diag, swap_relief", unknown.stderr)
+        self.assertIn("known: fetch_job_log, install, set_epp, set_inotify, slow_diag, swap_relief", unknown.stderr)
         self.assertEqual(self.add("x", "--script", "set_epp", "--param", "epp=turbo").returncode, 2)
         self.assertEqual(self.add("x", "--script", "set_epp", "--param", "epp=power", "--param", "epp=power").returncode, 2)
         covered = self.add("x", "--dir", "/", "--command", "sudo bash /home/op/.local/state/agents-shared/tools/swap_relief.sh 1024", "--reason", "r", "--check", "manual")

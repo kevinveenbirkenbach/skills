@@ -90,7 +90,7 @@ def host_sys(root: Path) -> Path:
 
 NO_PRESSURE = {"psi_some": None, "psi_full": None, "swap_out_mb_min": None, "temp_c": None, "temp_min_c": None, "temp_median_c": None, "temp_max_c": None, "throttle_pct": None,
                "clock_mhz": None, "clock_max_mhz": None, "throughput_pct": None, "cores": None, "swap_total": None}
-SAMPLED = ["clock_max_mhz", "clock_mhz", "cores", "cpu", "disks", "epp", "epp_choices", "epp_script", "gpus", "load", "psi_full", "psi_some", "queue", "ram", "swap", "swap_out_mb_min", "swap_total", "t", "temp_c", "throttle_pct", "throughput_pct"]
+SAMPLED = ["clock_max_mhz", "clock_mhz", "cores", "cpu", "disks", "epp", "epp_choices", "epp_script", "gpus", "inotify_holders", "inotify_instances", "inotify_instances_max", "inotify_watches", "inotify_watches_max", "load", "psi_full", "psi_some", "queue", "ram", "swap", "swap_out_mb_min", "swap_total", "t", "temp_c", "throttle_pct", "throughput_pct"]
 TRACKED = ["temp_max_c", "temp_median_c", "temp_min_c", "thermal_counts", "thermal_limits", "thermal_step"]
 
 

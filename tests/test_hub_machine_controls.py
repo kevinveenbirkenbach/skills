@@ -27,8 +27,8 @@ PATH, HELD = "hold.upper.median", 88
 EPP = "power"
 UPPER = min(BALANCED["cpu"]["upper"] + len(STEPS), BALANCED["cpu"]["stop"] - 1)
 LOWERED = BALANCED["cpu"]["upper"] - 1
-CHANGE = {"limits": {**BALANCED, "cpu": {**BALANCED["cpu"], "upper": UPPER}}, "base": MACHINE["base"], "config": {f"load_limits.thermal.{PATH}": str(HELD)}, "epp": EPP}
-KEPT = {"limits": None, "base": None, "config": {f"load_limits.thermal.{PATH}": str(HELD)}, "epp": EPP}
+CHANGE = {"limits": {**BALANCED, "cpu": {**BALANCED["cpu"], "upper": UPPER}}, "base": MACHINE["base"], "config": {f"load_limits.thermal.{PATH}": str(HELD)}, "epp": EPP, "inotify": None}
+KEPT = {"limits": None, "base": None, "config": {f"load_limits.thermal.{PATH}": str(HELD)}, "epp": EPP, "inotify": None}
 TARGET = {"cpu": 84, "ram": 80.5}
 PAGE_PROBE = DOM_STUB + r"""
 const fs = require("fs");
@@ -406,7 +406,7 @@ class TestMachineLeaves(unittest.TestCase):
 
     def test_controls_machine_holds_the_energy_preference_alone_and_signs_it_without_a_band(self):
         energy = self.data["energy"]
-        self.assertEqual((energy["panel"], energy["controls"], energy["steering"]), (["Energy", "energy"], ["epp"], 0))
+        self.assertEqual((energy["panel"], energy["controls"], energy["steering"]), (["Machine", "energy"], ["epp", "inotify"], 0))
         self.assertEqual((energy["before"], energy["shownSave"]), (True, True))
         self.assertEqual(energy["signed"], [["/api/machine/sign", EPP, None]])
 

@@ -5,7 +5,7 @@
         vram_total} | {name, asleep: true}], queue: {waiting, active, head,
         hung, jobs}, psi_some, psi_full, swap_out_mb_min, temp_c,
         throttle_pct, clock_mhz, clock_max_mhz, throughput_pct, cores, epp,
-        epp_choices, epp_script}; t in epoch seconds, used,
+        epp_choices, epp_script, inotify_*}; t in epoch seconds, used,
         total and vram in bytes, cpu, ram, swap and util in percent, load the
         1-minute load average, a GPU named by its PCI address. head is {id,
         kind, waited_s, reason} of the first waiting row of one `queue.py
@@ -24,7 +24,7 @@
         name, requirement 308), throttle_pct throttle_since(), clock_mhz,
         clock_max_mhz, throughput_pct and cores cpuclock.clock_since() (314, 396), swap_total the SwapTotal of /proc/meminfo in KiB, epp and
         epp_choices epp_of(), epp_script epp_script() of the operator
-        scripts install; each None where its file is missing, every
+        scripts install, inotify_* inotify_usage.usage() of this user (418); each None where its file is missing, every
         file read world-readable, so the unit needs no root. An NVIDIA GPU
         whose PCI runtime_status is not active is recorded asleep, and
         nvidia-smi is not run for it; an awake one nvidia-smi gives no
@@ -107,6 +107,7 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import cpuclock
+import inotify_usage
 import opscripts
 import queue_live
 import thermaltrack
@@ -596,15 +597,13 @@ def sample(proc: Path, sys_root: Path, queued: Callable[[], dict], run: Callable
         "load": parse_loadavg(read_text(proc / "loadavg")),
         "gpus": gpus(sys_root, probe),
         "queue": queued(),
-        "psi_some": psi_avg10(pressure, "some"),
-        "psi_full": psi_avg10(pressure, "full"),
+        "psi_some": psi_avg10(pressure, "some"), "psi_full": psi_avg10(pressure, "full"),
         "swap_out_mb_min": swap_out_since(proc, state, t),
         "temp_c": None if temp is None else round(temp, 1),
         "throttle_pct": throttle_since(sys_root, state, t),
         **cpuclock.clock_since(proc, sys_root, state, t, BUCKET, (read_text, read_json, replace)),
-        "epp": epp,
-        "epp_choices": choices,
-        "epp_script": epp_script(scripts),
+        "epp": epp, "epp_choices": choices,
+        "epp_script": epp_script(scripts), **inotify_usage.usage(proc, os.getuid()),
     }
 
 
