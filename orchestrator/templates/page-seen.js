@@ -3,13 +3,15 @@
   const MARKS_ASK = 5000;
   const REVEALED_SEEN = "revealed\n";
   const seenPainted = new WeakMap();
-  const cardMarks = {last: Promise.resolve(), sent: new Set(), restored: new Set()};
+  const SEEN_FLUSH_MS = 1000;
+  const cardMarks = {last: Promise.resolve(), sent: new Set(), restored: new Set(), asked: new Set()};
 
   /**
    * @param {object} card a Match card with hunks (path to hunk hashes).
    * @param {string[]} record the hunk hashes of a file the operator now has on screen, [] to only ask.
-   * Counts them seen at once and repaints; the hub hears every hash not yet kept for this card and is asked for every
-   * hunk of the card in one write after the draw (seenFlush()); hashes still waiting for another card go first.
+   * Counts them seen at once and repaints; the hub hears every hash not yet kept for this card in one write
+   * (seenFlush()): right after the draw while the card was never asked (cardMarks.asked, by cardKey()), else at most once
+   * per SEEN_FLUSH_MS; hashes still waiting for another card go first, at once.
    */
   function seenSync(card, record) {
     if (matchView.seenCard && matchView.seenCard.id !== card.id && matchView.seenPending.size) {
@@ -20,17 +22,25 @@
     record.forEach((hash) => matchView.seenHunks.add(hash));
     matchView.seenCard = card;
     seenPaint();
-    matchView.seenTimer = matchView.seenTimer || window.setTimeout(seenFlush, 0);
+    const asked = cardMarks.asked.has(cardKey(card));
+    if (!matchView.seenTimer && (matchView.seenPending.size || !asked)) {
+      matchView.seenTimer = window.setTimeout(seenFlush, asked ? SEEN_FLUSH_MS : 0);
+    }
   }
 
   async function seenFlush() {
     const card = matchView.seenCard;
+    const key = cardKey(card);
     const record = [...matchView.seenPending].filter((hash) => HUB_HASH.test(hash));
-    const ask = MatchSeen.allOf(card);
+    const ask = cardMarks.asked.has(key) ? [] : MatchSeen.allOf(card);
+    cardMarks.asked.add(key);
     Object.assign(matchView, {seenTimer: 0, seenPending: new Set()});
     const [seen, marks] = await Promise.all([seenAsk(record, ask), marksAsk(card, record, MatchSeen.SEEN, ask)]);
     if (marks) {
       record.forEach((hash) => cardMarks.sent.add(`${card.id}\n${hash}`));
+    }
+    if (!seen || !marks) {
+      cardMarks.asked.delete(key);
     }
     [...(seen || []), ...(marks ? marks.seen : [])].forEach((hash) => matchView.seenHunks.add(hash));
     if (seen || marks) {

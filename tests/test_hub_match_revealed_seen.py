@@ -15,7 +15,7 @@ A = "a" * 64
 B = "b" * 64
 C = "c" * 64
 PICKS = {
-    "page-seen.js": ("HUB_HASH", "MARKS_ROUTE", "MARKS_ASK", "REVEALED_SEEN", "cardMarks", "revealedPatch", "matchSeenView", "patchShown", "seenSync", "seenFlush", "marksAsk", "verdictsBack", "focusSeen"),
+    "page-seen.js": ("HUB_HASH", "MARKS_ROUTE", "MARKS_ASK", "REVEALED_SEEN", "SEEN_FLUSH_MS", "cardMarks", "revealedPatch", "matchSeenView", "patchShown", "seenSync", "seenFlush", "marksAsk", "verdictsBack", "focusSeen"),
     "page-match.js": ("matchOpenKey", "fileHunks", "unseenOf"),
     "page-prdiffs.js": ("prUnshown", "prWaiting"),
     "page-opened.js": ("seenStore", "seenAsk"),

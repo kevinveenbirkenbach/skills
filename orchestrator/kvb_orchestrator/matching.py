@@ -46,6 +46,7 @@ OPERATOR = "operator/"
 WAITING = ("ask", "decision", "rule")
 SHELL = "Bash"
 EXPIRED = "expired"
+DECK = "match"
 EXPIRED_REASONS = {
     "ask": f"{LAPSED.capitalize()}: its tool call went back to the terminal, only Reject is left",
     "decision": f"{LAPSED.capitalize()}: its agent stopped waiting for the answer, only Reject is left",
@@ -226,12 +227,11 @@ class Matching:
             rebind replaces, per contested ask contested, of each binding that waits for the
             passkey, which lead the deck after a hub restart, nothing more; no
             clock, so an unchanged deck answers the same bytes and its ETag
-            holds.
+            holds; built once per live_state generation and ttl (DECK key).
         """
         if watched:
             self.match_watch.polled = time.time()
-        bindings = [{name: row[name] for name in ("agent", "fingerprint", "replaces", "contested") if name in row} for row in self.callers_view()["pending"]]
-        return {"cards": [listed_card(card) for card in self.match_watch.serve(self.match_cards()["cards"])], "bindings": bindings}
+        return self.live_state.shared(DECK, lambda: {"cards": [listed_card(card) for card in self.match_watch.serve(self.match_cards()["cards"])], "bindings": [{name: row[name] for name in ("agent", "fingerprint", "replaces", "contested") if name in row} for row in self.callers_view()["pending"]]})
 
     def match_diff(self, card_id: str) -> dict:
         """Returns:
