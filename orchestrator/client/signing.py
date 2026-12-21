@@ -100,7 +100,8 @@ RESOLUTION = "resolution"
 UPSTREAM_VIEW = "upstream"
 VIEWS = ("", RESOLUTION, UPSTREAM_VIEW)
 UPSTREAM_URL = re.compile(r"https://github\.com/[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]{1,100}")
-UPSTREAM = re.compile(rf"(?P<url>{UPSTREAM_URL.pattern}) (?P<head>[0-9a-f]{{40}}|[0-9a-f]{{64}})")
+UPSTREAM_BRANCH = re.compile(r"(?![-/.]|refs/|HEAD(?: |$)|[^ ]*(?:\.\.|//|/\.|\.lock/|\.lock(?: |$)))[A-Za-z0-9._/+-]{1,200}(?<![/.])")
+UPSTREAM = re.compile(rf"(?P<url>{UPSTREAM_URL.pattern}) (?:(?P<branch>{UPSTREAM_BRANCH.pattern}) )?(?P<head>[0-9a-f]{{40}}|[0-9a-f]{{64}})")
 APPROVAL_KEYS = {"v", "kind", "items", "nonce", "expires"}
 RULE_KEYS = {"v", "kind", "id", "kinds", "tool", "pattern", "scope", "expires"}
 TARGET = "agents"
@@ -247,8 +248,8 @@ def bound_digest(diff: list[dict] | None, sealed_sha256: str, files_sha256: str,
             (staged_diff.remerge_review()); UPSTREAM_VIEW for a merge whose
             second parent is an ancestor of the upstream head while its
             first side is not approved, drawn against that second parent.
-        upstream: "<url> <head>" of the upstream default branch whose
-            ancestors that view counted as reviewed (UPSTREAM), "" for none.
+        upstream: the UPSTREAM whose head's ancestors that view counted
+            as reviewed, "" for none.
 
     Returns:
         The digest the operator's signature binds: the sha256 hex of the

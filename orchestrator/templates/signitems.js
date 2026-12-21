@@ -246,8 +246,8 @@ const SignItems = (() => {
    * @param {string} parent the parent commit the card shows, which the diff is drawn against; "" for none.
    * @param {string} view what the diff is drawn against: "" for the first parent, "resolution" for the automatic
    * re-merge of a merge's two approved parents (signing.RESOLUTION).
-   * @param {string} upstream "<url> <head>" of the upstream default branch whose ancestors that view counted as
-   * reviewed, "" for none.
+   * @param {string} upstream "<url> <head>" of the upstream default branch, or "<url> <branch> <head>" of a branch of
+   * it, whose ancestors that view counted as reviewed (signing.UPSTREAM), "" for none.
    * @returns {Object} what signing.bound_digest() hashes: its canonical JSON's sha256 is the review's or commit ask's
    * diff_sha256; the view and the upstream only when they are not "".
    */
@@ -256,27 +256,37 @@ const SignItems = (() => {
   /**
    * @param {string} parent a review's parent: the first parent, then for a merge each merged commit, space-joined.
    * @param {string} view the view its digest binds, "", "resolution" or "upstream".
-   * @param {string} upstream the upstream its digest binds, "<url> <head>" or "".
+   * @param {string} upstream the upstream its digest binds, "<url> <head>", "<url> <branch> <head>" or "".
    * @returns {string} what a commit card says of the view: for "resolution" that the diff shows only how the merge
    * resolved its two approved parents, naming them shortened to 12 digits, or, with an upstream, that its second side
-   * only counted as reviewed for being in that URL's default branch at that head; for "upstream" that the diff is drawn
-   * against the merged commit verified in that branch, so all it hides is that commit; the card leads with either in
-   * the warning tone; "" for the first-parent view.
+   * only counted as reviewed for being in that place (trustWords(), head shortened to 12 digits); for "upstream" that
+   * the diff is drawn against the merged commit verified in that place, so all it hides is that commit; the card leads
+   * with either in the warning tone; "" for the first-parent view.
    */
   function viewWords(parent, view, upstream) {
     if (view === "upstream") {
-      const [url, head] = upstream.split(" ");
       const merged = parent.split(" ")[1] || "";
-      return `diff against ${merged.slice(0, 12)}, verified in ${url} default branch ${head.slice(0, 12)}: everything not shown is that commit`;
+      return `diff against ${merged.slice(0, 12)}, verified in ${trustWords(upstream, 12)}: everything not shown is that commit`;
     }
     if (view !== "resolution") {
       return "";
     }
     if (upstream) {
-      const [url, head] = upstream.split(" ");
-      return `merge resolution only · second side counted as reviewed: in ${url} default branch ${head.slice(0, 12)}`;
+      return `merge resolution only · second side counted as reviewed: in ${trustWords(upstream, 12)}`;
     }
     return `merge resolution only: both parents approved (${parent.split(" ").filter(Boolean).map((sha) => sha.slice(0, 12)).join(", ")})`;
+  }
+
+  /**
+   * @param {string} upstream the upstream a review digest binds, "<url> <head>" or "<url> <branch> <head>".
+   * @param {number} digits how many digits of the head to name.
+   * @returns {string} where the merged-in side counted as reviewed: the URL, then "default branch" or the branch's
+   * full ref "refs/heads/<branch>", which no branch name can spell as "default branch", then the head cut to digits.
+   */
+  function trustWords(upstream, digits) {
+    const [url, ...rest] = upstream.split(" ");
+    const head = rest.pop().slice(0, digits);
+    return rest.length ? `${url} refs/heads/${rest.join(" ")} ${head}` : `${url} default branch ${head}`;
   }
 
   /**
@@ -312,7 +322,7 @@ const SignItems = (() => {
   const unrendered = (signed, fields) => signed.flatMap((item) => (RENDERED[item.kind] || []).map((key) => item[key]))
     .filter((value) => typeof value === "string" && value !== "" && !(Array.isArray(fields) && fields.includes(value)));
 
-  return {EVERYONE, CHOICE_REQUEST, RAW_WORDS, items, rule, storedRule, ruleAsked, agent, choiceText, pyStrip, pySorted, requestMark, subject, bound, pickedOptions, judged, differs, boundReview, boundAsk, viewWords, documentsOf, unrendered};
+  return {EVERYONE, CHOICE_REQUEST, RAW_WORDS, items, rule, storedRule, ruleAsked, agent, choiceText, pyStrip, pySorted, requestMark, subject, bound, pickedOptions, judged, differs, boundReview, boundAsk, viewWords, trustWords, documentsOf, unrendered};
 })();
 if (typeof module === "object" && module.exports) {
   module.exports = SignItems;

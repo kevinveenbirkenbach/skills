@@ -73,12 +73,14 @@
         of two parents whose first parent the ledger holds as approved and
         whose second parent's side is closed under review
         (staged_tree.reviewed_view(), which names the first gap on stderr
-        otherwise; with --upstream <https://github.com/owner/repo> that the
-        operator's allowlist beside the ledger names
-        (committing.listed_upstream(), checked again at verify, commit and
-        record; an unlisted one counts for nothing) every
+        and in the notes otherwise; with --upstream
+        <https://github.com/owner/repo> that the operator's allowlist beside
+        the ledger names (committing.upstream_entries(), checked again at
+        verify, commit and record; an unlisted one counts for nothing) every
         ancestor of the head git ls-remote reads there counts as reviewed,
-        and that URL and head go along as upstream, which the digest binds
+        with --upstream-branch <branch> every ancestor of the head its one
+        "<url> <branch> <head>" entry binds, while the branch holds it,
+        and URL, branch and head go along as upstream, which the digest binds
         and verify, commit and record check against the remote again,
         staged_tree.upstream_holds()) the resolution view instead, the tree
         against their automatic re-merge (staged_diff.remerge_review()), sent
@@ -153,8 +155,9 @@ from staged_tree import (
     bound_parents,
     commit_message,
     committed,
+    counted_upstream,
+    gap_reason,
     git,
-    remote_head,
     reviewed_diff,
     reviewed_view,
     staged,
@@ -356,8 +359,7 @@ def verified(args: argparse.Namespace, rules: Path | None, ledger: Path, commit:
         raise Refused(f"commit {commit} records another message than the review shows; request a new review")
     upstream = review.get("upstream", "")
     if upstream:
-        committing.listed_upstream(ledger, upstream.partition(" ")[0])
-        upstream_holds(cwd, upstream)
+        upstream_holds(cwd, ledger, upstream)
     view, gap = reviewed_view(cwd, parents, ledger, upstream)
     if review.get("view", "") != view:
         unproven = f", as {gap} is no commit the ledger approved with its whole side" if gap else ""
@@ -374,6 +376,23 @@ def verified(args: argparse.Namespace, rules: Path | None, ledger: Path, commit:
     return item, review, parents
 
 
+def requested_upstream(args: argparse.Namespace, cwd: Path, ledger: Path) -> str:
+    """Returns:
+        counted_upstream() of --upstream and --upstream-branch; "" without
+        --upstream or when it counts for nothing, as stderr says. Refused
+        for an --upstream-branch without --upstream.
+    """
+    if not args.upstream:
+        if args.upstream_branch:
+            raise Refused("--upstream-branch names a branch of --upstream, which is missing")
+        return ""
+    try:
+        return counted_upstream(cwd, ledger, args.upstream, args.upstream_branch or "")
+    except Refused as error:
+        print(f"approval: the upstream counts for nothing: {error}", file=sys.stderr)
+        return ""
+
+
 def request_review(args: argparse.Namespace, rules: Path | None, ledger: Path) -> str:
     """Args:
         args: request's options; --commit names an existing commit, whose
@@ -384,21 +403,16 @@ def request_review(args: argparse.Namespace, rules: Path | None, ledger: Path) -
     cwd = Path.cwd()
     commit = committed(cwd, args.commit)[0] if args.commit else ""
     item, parents = reviewed_subject(cwd, "0" * 16, "", commit)
-    counted = ""
-    if args.upstream:
-        try:
-            committing.listed_upstream(ledger, args.upstream)
-            counted = f"{args.upstream} {remote_head(args.upstream)}"
-        except Refused as error:
-            print(f"approval: the upstream counts for nothing: {error}", file=sys.stderr)
+    counted = requested_upstream(args, cwd, ledger)
     view, gap = reviewed_view(cwd, parents, ledger, counted)
     upstream = counted if view else ""
-    if gap:
-        print(f"approval: the first-parent view, as {gap} is no commit the ledger approved with its whole side", file=sys.stderr)
+    reason = gap_reason(cwd, parents, gap, counted)
+    if reason:
+        print(f"approval: {reason}", file=sys.stderr)
     rules_sha256 = masking_rules(rules)
     message = handbackgate.required(item["branch"], requested_message(args, cwd, commit))
     try:
-        notes = args.notes.read_text(encoding="utf-8")
+        notes = "\n\n".join(filter(None, (args.notes.read_text(encoding="utf-8"), reason)))
         row = json.loads(args.row.read_text(encoding="utf-8")) if args.row else None
     except (OSError, ValueError) as error:
         raise Refused(f"the review cannot be prepared: {error}") from error
@@ -447,8 +461,8 @@ def main() -> int:
     requesting.add_argument("--page", type=Path, required=True)
     requesting.add_argument("--notes", type=Path, required=True)
     requesting.add_argument("--message", type=Path)
-    requesting.add_argument("--commit")
-    requesting.add_argument("--upstream")
+    for name in ("--commit", "--upstream", "--upstream-branch"):
+        requesting.add_argument(name)
     requesting.add_argument("--gate", choices=("pass", "fail"), required=True)
     requesting.add_argument("--row", type=Path)
     withdrawing = commands.add_parser("withdraw", allow_abbrev=False)
