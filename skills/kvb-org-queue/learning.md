@@ -24,10 +24,13 @@ From the last 30 days, once 5 runs exist:
 - per job, the footprint is its signature's share over the runs of its
   kind, the p95 of the peak RAM and CPU taken times its margin; until 5
   exist there, the largest of its kind's share and what its signature and
-  the command's older signature learned over every kind;
-- per signature, the margin starts at 1.0, grows by the overshoot ratio
-  after a run that took more than its grant booked (`predicted` on the
-  row) and shrinks by 0.05 after one that took less, always 1.0 to 2.0;
+  the command's older signature learned over every kind; a review learns
+  from the runs of its own subkind (`review/<size bucket>`) only, once 5
+  of its signature exist there (requirement 417);
+- per signature, the margin starts at 1.0 and after each run is multiplied
+  by the ratio of what it took to what its grant booked (`predicted` on
+  the row), so it grows by an overshoot and shrinks by an undershoot
+  alike, always 1.0 to 2.0;
   a job books the margin of its own kind's runs only, so a test run never
   raises a review's; while a waiting job's RAM at its full margin never
   fits under the live guard even with the queue empty (each active job
@@ -37,7 +40,10 @@ From the last 30 days, once 5 runs exist:
   guard, the review RAM floor and the swap line keep its full one, its
   grant books the full one, and the marks go once it fits, runs or
   rejoins after silence; its
-  reason then ends in `never fits even with the queue empty`;
+  reason then ends in `never fits even with the queue empty`, and for 5
+  minutes after the last such pass a plain load reason of the same job
+  keeps that ending (`... never fits even with the queue empty 30 s
+  ago`), so the queue never drains for a head flipping between the two;
 - per run, one that used less than its booking on RAM and CPU steps the
   AIMD target up by 2 points, at most to the band's upper limit; pressure
   still drops it at once, and the memory stage, the disk floor and the live
@@ -53,7 +59,8 @@ until the head has waited an hour since the queue first drained for it.
 A job of a kind outside `light_kinds` never books less than the queue before
 the per-kind learning: at least the share its older signature learned over
 every kind, else its kind's, and at least that signature's disk need once
-learned. Only light kinds learn lower.
+learned. Only light kinds learn lower, and a review whose subkind learned
+its signature, which books that subkind's share alone.
 
 A pytest or unittest signature counts what the run names and its xdist
 workers (`pytest files=1`, `pytest paths=2 workers=auto`), so one test file

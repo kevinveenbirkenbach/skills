@@ -4,7 +4,15 @@ import json
 import statistics
 from pathlib import Path
 
-from kvbq_common import DURATIONS, HISTORIES, LEARNED, ROWS, history, memcap
+from kvbq_common import (
+    DURATIONS,
+    HISTORIES,
+    LEARNED,
+    REVIEW_KIND,
+    ROWS,
+    history,
+    memcap,
+)
 from kvbq_settings import caps
 from kvbq_signatures import key_of
 
@@ -44,15 +52,34 @@ def learnable(rows: list[dict]) -> list[dict]:
 
 def learned(cfg: dict, now: float) -> tuple[dict[str, dict], dict[str, dict]]:
     """Returns:
-        history.learn over HISTORIES, computed once per process while both
-        files keep their inode, mtime and size and cfg its learning keys; a
-        row that leaves the window meanwhile counts until the next change.
+        history.learn over HISTORIES, its signatures joined by
+        subkinded(), computed once per process while both files keep their
+        inode, mtime and size and cfg its learning keys; a row that leaves
+        the window meanwhile counts until the next change.
     """
     key = json.dumps([marks(HISTORIES), cfg.get("light_kinds"), cfg.get(history.RAM_CAP), cfg.get("load_limits"), cfg.get(history.WINDOW_KEY)], sort_keys=True)
     if key not in LEARNED:
         LEARNED.clear()
-        LEARNED[key] = history.learn(learnable(history_rows()), now, cfg)
+        rows = learnable(history_rows())
+        signatures, kinds = history.learn(rows, now, cfg)
+        LEARNED[key] = {**signatures, **subkinded(rows, now, cfg)}, kinds
     return LEARNED[key]
+
+
+def subkinded(rows: list[dict], now: float, cfg: dict) -> dict[tuple[str, str], dict]:
+    """Args:
+        rows: the learnable history rows.
+        now: epoch seconds.
+        cfg: the config, as history.learn() takes it.
+
+    Returns:
+        {(subkind, signature): stats} of history.learn() over the review
+        rows naming a history.SUBKIND (`review/<size bucket>`), each counted
+        under its subkind as its kind, so a review learns its footprint and
+        margin from the runs of its own subkind only (requirement 417).
+    """
+    named = [{**row, "kind": row[history.SUBKIND]} for row in rows if row["kind"] == REVIEW_KIND and row.get(history.SUBKIND)]
+    return {key: stats for key, stats in history.learn(named, now, cfg)[0].items() if key[0] != history.ANY_KIND}
 
 
 def durations_of(now: float) -> dict:

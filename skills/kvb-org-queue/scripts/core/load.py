@@ -5,12 +5,14 @@ from dataclasses import dataclass
 
 from kvbq_common import (
     ADMITS,
+    DAMP_SECONDS,
     FROZEN,
     FULL_RAM,
     GRANTED_CPU,
     GRANTED_MEM,
     MARGIN_LEFT,
     NEVER_FITS,
+    NEVER_FITS_AT,
     OUTSIDE_SINCE,
     PAGE_BYTES,
     RAMP_SECONDS,
@@ -70,7 +72,8 @@ def footprint(entry: dict, signatures: dict[tuple[str, str], dict], kinds: dict[
         `cpus` of the online cores when hold got --cpus. Each with the
         operator's RAM and CPU overrides on top (ridden()). A waiting
         entry with MARGIN_LEFT books its RAM at the eased margins (eased()),
-        its CPU at the full ones.
+        its CPU at the full ones. A waiting review learns from its own
+        subkind's runs once they suffice (narrowed()).
     """
     if entry["status"] == "active":
         if FROZEN in entry:
@@ -78,6 +81,7 @@ def footprint(entry: dict, signatures: dict[tuple[str, str], dict], kinds: dict[
         return ridden(history.ceiling(entry["kind"], aliases_of(entry), signatures, kinds), entry, kinds)
     layer = layer_of(entry, kinds)
     stats = history.layered(kinds, entry["kind"], layer)
+    signatures = narrowed(signatures, entry)
     share = history.footprint(entry["kind"], aliases_of(entry), signatures, stats)
     if share is not None and MARGIN_LEFT in entry:
         share = {**share, "ram": history.footprint(entry["kind"], aliases_of(entry), eased(signatures, entry), stats)["ram"]}
@@ -87,6 +91,22 @@ def footprint(entry: dict, signatures: dict[tuple[str, str], dict], kinds: dict[
     if not entry.get(cores.CPUS):
         return ridden(share, entry, kinds)
     return ridden({**(share or {"ram": history.seed_ram(kinds)}), "cpu": 100 * entry[cores.CPUS] / len(cores.online())}, entry, kinds)
+
+
+def narrowed(signatures: dict[tuple[str, str], dict], entry: dict) -> dict[tuple[str, str], dict]:
+    """Returns:
+        signatures with the stats of a review entry's history.SUBKIND
+        (learning.subkinded()) in place of its kind's and the pooled ones
+        of every alias, once that subkind holds history.MIN_RUNS runs of
+        its signature (history.own()), so runs of another size bucket
+        neither raise its p95 nor its margin (requirement 417); signatures
+        itself for any other entry.
+    """
+    sub = entry.get(history.SUBKIND)
+    mine = history.own(signatures, sub, aliases_of(entry)) if entry["kind"] == REVIEW_KIND and sub else None
+    if mine is None:
+        return signatures
+    return {**signatures, **{(kind, name): mine for name in aliases_of(entry) for kind in (entry["kind"], history.ANY_KIND)}}
 
 
 def need_of(cfg: dict, entry: dict, signatures: dict[tuple[str, str], dict], kinds: dict[str, dict]) -> dict[str, float]:
@@ -199,6 +219,31 @@ def swap_held(loaded: dict[str, str], entries: list[dict], reading: swapgate.Rea
     found = swapgate.held(entries, reading, lambda e: unease(e, signatures, kinds) / 100 * total / swapgate.GB,
                           lambda e: tree_memory(e.get("child") or e["pid"])[0])
     return {**{entry_id: Outside(text) if alone else text for entry_id, (text, alone) in found.items()}, **loaded}
+
+
+def damped(loaded: dict[str, str], entries: list[dict], now: float) -> dict[str, str]:
+    """Args:
+        loaded: swap_held() of the pass.
+        entries: the queue's entries; a waiting one loaded holds with an
+            Outside reason gets NEVER_FITS_AT, now, in place.
+        now: epoch seconds.
+
+    Returns:
+        loaded with the plain reason of each waiting entry that was Outside
+        less than DAMP_SECONDS ago kept Outside (`<reason>; NEVER_FITS <n> s
+        ago`): a head flipping between the two is never drained for
+        (startable()), so the jobs behind it pass it.
+    """
+    kept = dict(loaded)
+    for entry in entries:
+        reason = loaded.get(entry["id"])
+        if entry["status"] != "waiting" or reason is None:
+            continue
+        if isinstance(reason, Outside):
+            entry[NEVER_FITS_AT] = now
+        elif NEVER_FITS_AT in entry and now - entry[NEVER_FITS_AT] < DAMP_SECONDS:
+            kept[entry["id"]] = Outside(f"{reason}; {NEVER_FITS} {now - entry[NEVER_FITS_AT]:.0f} s ago")
+    return kept
 
 
 def load_reason(limits: dict, cpu: float, mem: float, ram_share: float) -> str | None:
