@@ -47,4 +47,4 @@ flowchart TD
 
 - [x] Unit: the new bound-card test fails without the fix.
 - [x] Integration: `tests/test_hook_exec_hardening.py` covers the SubagentStop hook shape.
-- [ ] E2E: a subagent's denied call leaves no IN CLAUDE card after the subagent ends.
+- [x] E2E: a subagent's denied call leaves no IN CLAUDE card after the subagent ends.

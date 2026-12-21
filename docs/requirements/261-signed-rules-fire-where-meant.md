@@ -129,13 +129,13 @@ flowchart TD
 - Unit:
   - [x] a matcher table covers every criterion of the Matcher group, with
         negative controls for each blocked form.
-  - [ ] the scope chips map to the expected globs for a repo root, a
+  - [x] the scope chips map to the expected globs for a repo root, a
         `.state/` clone and a `.worktrees/` checkout.
 - Integration:
   - [x] `POST /api/rules/suggest` for the gh graphql ask returns
         `matched` ≥ 1 and leaves the ask out of `refused`.
 - E2E:
-  - [ ] Chromium at 1366 and 390 px: sign a Repo rule for the gh graphql
+  - [x] Chromium at 1366 and 390 px: sign a Repo rule for the gh graphql
         ask; a second ask of the same shape from another worktree is
         allowed without a card; a draft for `echo x > f` keeps Sign
         disabled with its reason; screenshots.

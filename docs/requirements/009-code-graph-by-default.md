@@ -165,7 +165,7 @@ flowchart TD
 - [ ] Fresh clone: a session started in a new `git clone` of skills finds the
       clone in `list_projects` with more than 0 nodes, with no
       `index_repository` call in its transcript and no new operator row.
-- [ ] Second session: a second session in the same clone adds no
+- [x] Second session: a second session in the same clone adds no
       `autoindex` line for it to `cbm-daemon.log`, `list_projects` still
       holds exactly one entry for that root, and `index_status` reports
       `watch.watched: true`.

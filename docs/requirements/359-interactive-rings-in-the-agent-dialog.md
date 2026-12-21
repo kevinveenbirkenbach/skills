@@ -56,19 +56,19 @@ flowchart TD
 
 ### Tooltips
 
-- [ ] Hovering ring 1, 2 and 3 in the agent dialog shows the matching
+- [x] Hovering ring 1, 2 and 3 in the agent dialog shows the matching
       tooltip with meaning, value and standing as in decision 1.
 - [x] A ring with an overridden belt says so in its tooltip.
 
 ### Menus
 
-- [ ] Right-click on ring 1 lists the profiles, Normal, "Rank up" and
+- [x] Right-click on ring 1 lists the profiles, Normal, "Rank up" and
       "Rank down"; a pick changes the ring or the rank once signed.
-- [ ] Right-click on ring 3 sets or clears the belt override through the
+- [x] Right-click on ring 3 sets or clears the belt override through the
       signed belt field; ring 3 then shows the overridden belt.
-- [ ] Right-click on ring 2 shows the measured isolation and the next
+- [x] Right-click on ring 2 shows the measured isolation and the next
       level up, with no changing entry.
-- [ ] A right-click on an avatar outside the agent dialog opens the same
+- [x] A right-click on an avatar outside the agent dialog opens the same
       menu as before this change.
 
 ### Tests
@@ -80,6 +80,6 @@ flowchart TD
   - [x] A belt override sent through the hub API is what ring 3 reads
         back.
 - E2E:
-  - [ ] In the agent dialog: three tooltips, the ring 1 menu changes the
+  - [x] In the agent dialog: three tooltips, the ring 1 menu changes the
         profile, the ring 3 menu sets and clears an override, ring 2 has
         no changing entry.

@@ -68,4 +68,4 @@ flowchart TD
 
 - [x] Unit: drop, filter, dismissal and its negative controls.
 - [x] Integration: Stop hook reminder against a register with one failed row of the session and one of another session (`test_operator.py::test_the_stop_hook_names_only_the_session_own_failed_rows`).
-- [ ] E2E: a FAILED card in Match is dropped with Reject and is gone after the release and a reload.
+- [x] E2E: a FAILED card in Match is dropped with Reject and is gone after the release and a reload.

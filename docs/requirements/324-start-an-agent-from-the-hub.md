@@ -202,7 +202,7 @@ flowchart TD
 
 ### Harbour
 
-- [ ] "New workbench" sends the same signed item as the Row-mode "Start
+- [x] "New workbench" sends the same signed item as the Row-mode "Start
       agent" for the same task (integration test compares both payloads).
 - [x] `SEAMS.workbench` and its "not sent" toast are gone.
 

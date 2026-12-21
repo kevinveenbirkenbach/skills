@@ -103,6 +103,6 @@ flowchart TD
 - Integration:
   - n/a: no server change; the hub's 409 stays the backstop.
 - E2E:
-  - [ ] `tests/e2e/test_match_release_repairs_e2e.py`: expired accepted Ask
+  - [x] `tests/e2e/test_match_release_repairs_e2e.py`: expired accepted Ask
         row red, Release greyed, Cancel drops it, verdict menu, Back to the
         stack order.

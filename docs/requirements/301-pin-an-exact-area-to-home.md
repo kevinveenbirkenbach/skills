@@ -68,7 +68,7 @@ flowchart TD
   - [x] negative control: an element without a pinnable mark is never
         listed.
 - Integration:
-  - [ ] the existing Home pin store (`homePins()`, `Panels` in
+  - [x] the existing Home pin store (`homePins()`, `Panels` in
         `panels.js`) round-trips an area pin next to today's panel and
         metric pins.
 - E2E:

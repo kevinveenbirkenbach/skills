@@ -75,6 +75,6 @@ flowchart TD
 - Integration:
   - n/a: no API change.
 - E2E:
-  - [ ] Chromium at 1366 px: every widget equals its page; queue widget
+  - [x] Chromium at 1366 px: every widget equals its page; queue widget
         shows only the row; a filter change updates the widgets;
         screenshots of the dock.

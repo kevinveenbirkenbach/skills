@@ -88,6 +88,6 @@ flowchart TD
 - [x] Unit: the helper builds the one-line frame and the footer frame and
       keeps the button state.
 - [x] Integration: n/a: no server change.
-- [ ] E2E: the scans and geometry probes on Stream, Match, radio, agent
+- [x] E2E: the scans and geometry probes on Stream, Match, radio, agent
       page, Controls and the command line at 1920, 1366 and 390;
       screenshots.

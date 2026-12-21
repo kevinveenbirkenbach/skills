@@ -42,7 +42,7 @@ flowchart TD
 
 ### Layout
 
-- [ ] At 1920 and 1366 px the toolbar is one row; at a 390 px wide viewport
+- [x] At 1920 and 1366 px the toolbar is one row; at a 390 px wide viewport
       the task toolbar takes at most two rows, and the browser spec's check
       accepts at most two, no longer one to three (operator pick
       2026-12-09).
@@ -57,6 +57,6 @@ flowchart TD
 - Integration:
   - n/a: no server change.
 - E2E:
-  - [ ] `tests/e2e/test_task_toolbar_e2e.py`: one row, at most two rows at
+  - [x] `tests/e2e/test_task_toolbar_e2e.py`: one row, at most two rows at
         390 px (operator pick 2026-12-09), every inventoried control
         reachable, filter chip, screenshots at 1920, 1366 and 390.
