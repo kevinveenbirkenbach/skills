@@ -58,28 +58,28 @@ flowchart TD
 
 ### Host reader
 
-- [ ] An inventory fixture with three hosts in two groups yields three stations with their groups and applications (unit).
-- [ ] A fixture inventory carrying a vaulted value and a plain password variable yields an answer in which neither the vault text nor the password occurs (unit: the count of both markers in the serialised answer is zero).
-- [ ] An inventory file that is not valid YAML yields no station from that file and one entry in `hosts_errors` naming the file, never its content (unit).
-- [ ] A host present in both sources is one station carrying hardware from the computer inventory and applications from the deploy inventory (unit).
-- [ ] The host the hub runs on is absent from `stations` (unit with the host name fixture).
-- [ ] Without the signed setting naming the sources, `stations` is empty and the feed says `hosts: "not configured"` (integration).
+- [x] An inventory fixture with three hosts in two groups yields three stations with their groups and applications (unit).
+- [x] A fixture inventory carrying a vaulted value and a plain password variable yields an answer in which neither the vault text nor the password occurs (unit: the count of both markers in the serialised answer is zero).
+- [x] An inventory file that is not valid YAML yields no station from that file and one entry in `hosts_errors` naming the file, never its content (unit).
+- [x] A host present in both sources is one station carrying hardware from the computer inventory and applications from the deploy inventory (unit).
+- [x] The host the hub runs on is absent from `stations` (unit with the host name fixture).
+- [x] Without the signed setting naming the sources, `stations` is empty and the feed says `hosts: "not configured"` (integration).
 
 ### Stations
 
-- [ ] Every station of the feed has `sun` set to the sun of the inventory that lists it and a slot on the inner orbit (unit).
-- [ ] A swarm manager, a backup target, a single-board machine and a plain host yield the four types cluster, storage, node and server (unit over four fixtures).
-- [ ] Removing a host from the fixture leaves every other station's `orbit` unchanged (unit).
+- [x] Every station of the feed has `sun` set to the sun of the inventory that lists it and a slot on the inner orbit (unit).
+- [x] A swarm manager, a backup target, a single-board machine and a plain host yield the four types cluster, storage, node and server (unit over four fixtures).
+- [x] Removing a host from the fixture leaves every other station's `orbit` unchanged (unit).
 - [ ] A running deploy job naming a known host shows one ship between its planet and that station (unit, shared with 395).
-- [ ] A deploy job whose target cannot be read shows a waiting ship labelled "target unknown" (unit).
+- [x] A deploy job whose target cannot be read shows a waiting ship labelled "target unknown" (unit).
 
 ### Docking
 
 - [ ] A station's deck lists one bay per application of the host and the plaque's CPU, RAM and disk lines from the inventory (e2e against the fixture).
-- [ ] The lamp is green, red, amber and dark for a last deploy that succeeded, failed, is running and is not recorded (unit over four cases).
-- [ ] A bay whose application has a probe result shows that result and its age; one without shows "no probe" (unit).
-- [ ] The log desk lists the deploy jobs to this host from the queue history, newest first (integration).
-- [ ] Opening a log from the desk goes through the queue's signed log opening: without the proof the read route answers its refusal (integration).
+- [x] The lamp is green, red, amber and dark for a last deploy that succeeded, failed, is running and is not recorded (unit over four cases).
+- [ ] A bay whose application has a probe result shows that result and its age; one without shows "no probe" (unit). Open: the host client that writes `hosts-health.json` is not built, so only the reader passes, against a fixture.
+- [x] The log desk lists the deploy jobs to this host from the queue history, newest first (integration).
+- [x] Opening a log from the desk goes through the queue's signed log opening: without the proof the read route answers its refusal (integration).
 - [ ] "Deploy to this station" opens a Match card of an operator row naming that host and sends nothing before the signature (e2e over the request log).
 - [ ] "Restart" on a bay opens a card naming host and application (e2e).
 - [ ] The Harbour page opens no connection to any host of the inventory: its network log shows requests to the hub only (e2e).
@@ -87,8 +87,8 @@ flowchart TD
 ### Tests
 
 - Unit:
-  - [ ] Inventory parsing with names only, merge of the two sources, types, slots, lamp states, target reading.
+  - [x] Inventory parsing with names only, merge of the two sources, types, slots, lamp states, target reading.
 - Integration:
-  - [ ] `stations` in the feed from fixture inventories; the unconfigured case; log desk against queue history; signed log opening.
+  - [x] `stations` in the feed from fixture inventories; the unconfigured case; log desk against queue history; signed log opening.
 - E2E:
   - [ ] In CI: a station at Z1, docking, bays and plaque, deploy and restart cards, the network log.

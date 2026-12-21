@@ -34,6 +34,7 @@ from kvbq_common import (
 from kvbq_decision import keep_target
 from kvbq_load import tree_memory, tree_ticks
 from kvbq_settings import band
+from kvbq_signatures import DEPLOY_TARGET
 from kvbq_store import log_path, store, update
 from kvbq_widen import widen
 
@@ -205,11 +206,11 @@ def finished(entry: dict, name: str, hung: dict | None, overridden: bool, booked
         with standstill's report when hold ended it, OVERRIDE true when
         `queue.py override` started it, history.PREDICTED the footprint
         booked, the margin's prediction, when the grant booked a learned
-        one, and the entry's subkind, repository and branch where it names
-        them, the keys of its learning layers (history.layer_keys()), and
+        one, and the entry's subkind, repository, branch and DEPLOY_TARGET
+        (signatures.deploy_target()) where it names them, the keys of its learning layers (history.layer_keys()), and
         its enqueue time and agent name, the flow record of requirement 333.
     """
-    named = {key: entry[key] for key in (history.SUBKIND, history.REPOSITORY, history.BRANCH, "enqueued", "name") if entry.get(key)}
+    named = {key: entry[key] for key in (history.SUBKIND, history.REPOSITORY, history.BRANCH, "enqueued", "name", DEPLOY_TARGET) if entry.get(key)}
     return {"id": f"{entry['id']}-{time.time_ns()}", "kind": entry["kind"], "signature": name, "workdir": entry["workdir"], **named,
             **({} if hung is None else {history.HUNG: hung}), **({OVERRIDE: True} if overridden else {}),
             **({history.PREDICTED: booked} if isinstance(booked, dict) else {})}

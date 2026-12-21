@@ -45,6 +45,10 @@ class Trust(NamedTuple):
     origin: str
 
 
+class Replayed(Refused):
+    pass
+
+
 def pinned(path: Path) -> list[dict]:
     entries = load_pinned(path)
     if not entries:
@@ -293,7 +297,7 @@ def consume(store: Path, key: str, expires: int, credential: str, count: int, no
             raise Refused(f"the host clock lies {int(newest - now)} s behind the replay store's newest use; set the clock right before signing again")
         used = {name: until for name, until in state["used"].items() if isinstance(until, int | float) and until + REPLAY_MARGIN > now}
         if key in used:
-            raise Refused("this signature was already used for this item")
+            raise Replayed("this signature was already used for this item")
         seen, mark = live_seen(state.get("seen"), now), {"credential": credential, "count": count, "until": expires}
         last = state["counts"].get(credential)
         fresh = last is None or count > last["count"] or (count == last["count"] and (count == 0 or nonce == last["nonce"]))

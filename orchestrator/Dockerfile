@@ -64,8 +64,9 @@ COPY templates /app/templates
 COPY atlas /app/atlas
 COPY poses /app/poses
 COPY models /app/models
-COPY vendor /app/vendor
-RUN python3 -I /app/vendor/fetch.py --check
+# fetch.py wrote its files 0600 before 2026-12-19, and COPY keeps that mode under root, which the non-root hub cannot read
+COPY --chmod=0644 vendor /app/vendor
+RUN find /app/vendor -type d -exec chmod 0755 {} + && python3 -I /app/vendor/fetch.py --check
 
 USER 65534:65534
 HEALTHCHECK CMD ["python3", "-c", "import socket; socket.create_connection(('127.0.0.1', 8080), 2).close()"]

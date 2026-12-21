@@ -116,13 +116,23 @@ const Shortcuts = (() => {
     {id: "queue-discard", page: "queue", keys: ["x"], label: "Controls: discard the staged settings and overrides", kind: "press"},
     {id: "harbour-tours", page: "harbour", keys: ["t"], label: "Guided tours: the menu of the four tours", kind: "harbour", move: "tours"},
     {id: "harbour-present", page: "harbour", keys: ["Shift+v"], label: "Presentation mode on or off: controls hidden, larger labels, the legend", kind: "harbour", move: "present"},
-    {id: "harbour-zoom-in", page: "harbour", keys: ["+", "="], label: "Picture focused: zoom in", kind: "stage", move: "in"},
-    {id: "harbour-zoom-out", page: "harbour", keys: ["-"], label: "Picture focused: zoom out", kind: "stage", move: "out"},
-    {id: "harbour-fit", page: "harbour", keys: ["0"], label: "Picture focused: the whole bay", kind: "stage", move: "fit"},
-    {id: "harbour-left", page: "harbour", keys: ["ArrowLeft"], label: "Picture focused: move left", kind: "stage", move: "left"},
-    {id: "harbour-right", page: "harbour", keys: ["ArrowRight"], label: "Picture focused: move right", kind: "stage", move: "right"},
-    {id: "harbour-up", page: "harbour", keys: ["ArrowUp"], label: "Picture focused: move up", kind: "stage", move: "up"},
-    {id: "harbour-down", page: "harbour", keys: ["ArrowDown"], label: "Picture focused: move down", kind: "stage", move: "down"},
+    {id: "harbour-zoom-in", page: "harbour", keys: ["+", "="], label: "Picture focused: zoom in", kind: "stage", mode: "map", move: "in"},
+    {id: "harbour-zoom-out", page: "harbour", keys: ["-"], label: "Picture focused: zoom out", kind: "stage", mode: "map", move: "out"},
+    {id: "harbour-fit", page: "harbour", keys: ["0"], label: "Picture focused: the whole bay", kind: "stage", mode: "map", move: "fit"},
+    {id: "harbour-left", page: "harbour", keys: ["ArrowLeft"], label: "Picture focused: move left", kind: "stage", mode: "map", move: "left"},
+    {id: "harbour-right", page: "harbour", keys: ["ArrowRight"], label: "Picture focused: move right", kind: "stage", mode: "map", move: "right"},
+    {id: "harbour-up", page: "harbour", keys: ["ArrowUp"], label: "Picture focused: move up", kind: "stage", mode: "map", move: "up"},
+    {id: "harbour-down", page: "harbour", keys: ["ArrowDown"], label: "Picture focused: move down", kind: "stage", mode: "map", move: "down"},
+    {id: "galaxy-forward", page: "harbour", keys: ["w", "ArrowUp"], label: "Galaxy: pan forward along the view", kind: "galaxy", mode: "strategy", move: "forward"},
+    {id: "galaxy-back", page: "harbour", keys: ["s", "ArrowDown"], label: "Galaxy: pan back", kind: "galaxy", mode: "strategy", move: "back"},
+    {id: "galaxy-left", page: "harbour", keys: ["a", "ArrowLeft"], label: "Galaxy: pan left", kind: "galaxy", mode: "strategy", move: "left"},
+    {id: "galaxy-right", page: "harbour", keys: ["d", "ArrowRight"], label: "Galaxy: pan right", kind: "galaxy", mode: "strategy", move: "right"},
+    {id: "galaxy-rotate-left", page: "harbour", keys: ["q"], label: "Galaxy: rotate left about the point looked at", kind: "galaxy", mode: "strategy", move: "rotate-left"},
+    {id: "galaxy-rotate-right", page: "harbour", keys: ["e"], label: "Galaxy: rotate right about the point looked at", kind: "galaxy", mode: "strategy", move: "rotate-right"},
+    {id: "galaxy-zoom-in", page: "harbour", keys: ["+", "="], label: "Galaxy: zoom in", kind: "galaxy", mode: "strategy", move: "in"},
+    {id: "galaxy-zoom-out", page: "harbour", keys: ["-"], label: "Galaxy: zoom out", kind: "galaxy", mode: "strategy", move: "out"},
+    {id: "galaxy-home", page: "harbour", keys: ["h", "Home"], label: "Galaxy, every mode: fly to the citadel; while the galaxy has focus H wins over Look at the sky", kind: "galaxy", mode: "every", move: "home"},
+    {id: "galaxy-toggle", page: "harbour", keys: ["v"], label: "Galaxy, every mode: the pseudo-3D map or the full 3D galaxy", kind: "galaxy", mode: "every", move: "toggle"},
     {id: "tour-next", page: "tour", keys: ["ArrowRight", "PageDown"], label: "Next step of the tour; after the last one the tour ends", kind: "tour", move: "next"},
     {id: "tour-back", page: "tour", keys: ["ArrowLeft", "PageUp"], label: "The step before", kind: "tour", move: "back"},
     {id: "tour-pause", page: "tour", keys: ["Space"], label: "Pause or play the tour", kind: "tour", move: "pause"},
@@ -177,6 +187,24 @@ const Shortcuts = (() => {
   const NAMED = {ArrowUp: "↑", ArrowDown: "↓", ArrowLeft: "←", ArrowRight: "→", Escape: "Esc", ContextMenu: "Menu key", PageUp: "PgUp", PageDown: "PgDn", Enter: "Enter", Tab: "Tab", Space: "Space", Home: "Home", End: "End", F10: "F10", Delete: "Del", Backspace: "⌫"};
   const SHIFTED = /^(?:Ctrl\+)?(?:Alt\+)?(?:Shift\+)?/;
   const page = (scope) => SCOPES.find(([id]) => id === scope) || null;
+  const GENERAL = "general";
+  const MODES = {map: ["map"], strategy: ["strategy"], every: ["strategy"]};
+  const modesOf = (item) => (Object.hasOwn(MODES, item.mode) ? MODES[item.mode] : null);
+
+  /**
+   * @param {object} item an entry.
+   * @param {object} other another entry taking the same key where item acts.
+   * @returns {boolean} whether both answer that key at once: entries with modes only when their MODES share one, an
+   * entry without a mode always, except a page entry with a mode over a general one, which wins inside its mode and
+   * leaves the key to the general entry outside it (395 decision 13).
+   */
+  function overlaps(item, other) {
+    const [mine, theirs] = [modesOf(item), modesOf(other)];
+    if (mine && theirs) {
+      return mine.some((mode) => theirs.includes(mode));
+    }
+    return !((mine && other.page === GENERAL) || (theirs && item.page === GENERAL));
+  }
   const PAD_KEY = /^pad:[A-Za-z0-9-]{1,16}$/;
   const bound = {table: TABLE};
   const entry = (id) => bound.table.find((item) => item.id === id) || null;
@@ -250,10 +278,12 @@ const Shortcuts = (() => {
    * @param {string} scope a page scope, such as scopeOf(ui.screen, ui.views[ui.screen]).
    * @param {string} key a chord or a sequence.
    * @returns {object|null} the entry the key runs there: the page's own first, then its screen's for a view scope, then
-   * the general one.
+   * the general one; an entry with a mode only where none without one answers, since its focused stage runs it inside
+   * its mode (395 decision 13).
    */
   function find(scope, key) {
-    return chain(scope).map((one) => bound.table.find((item) => item.page === one && item.keys.includes(key))).find(Boolean) || null;
+    const answers = chain(scope).flatMap((one) => bound.table.filter((item) => item.page === one && item.keys.includes(key)));
+    return answers.find((item) => !modesOf(item)) || answers[0] || null;
   }
 
   /**
@@ -316,9 +346,9 @@ const Shortcuts = (() => {
 
   /**
    * @param {Array<object>} table entries of the shape of TABLE.
-   * @returns {Array<string>} every flaw: an unknown scope, a duplicate id, a key not written as chordOf() writes it,
-   * and two entries taking one key on one page, where a page also holds the general entries and a sequence lead
-   * such as "g" may not be a key of its own.
+   * @returns {Array<string>} every flaw: an unknown scope or mode, a duplicate id, a key not written as chordOf()
+   * writes it, and two entries of one page answering one key at once (overlaps()), where a page also holds the general
+   * entries and a sequence lead such as "g" may not be a key of its own.
    */
   function problems(table) {
     const found = [];
@@ -326,18 +356,22 @@ const Shortcuts = (() => {
       if (!page(item.page)) {
         found.push(`${item.id}: unknown page ${item.page}`);
       }
+      if (Object.hasOwn(item, "mode") && !modesOf(item)) {
+        found.push(`${item.id}: unknown mode ${item.mode}`);
+      }
       if (table.findIndex((other) => other.id === item.id) !== index) {
         found.push(`${item.id}: duplicate id`);
       }
       item.keys.filter((key) => !canonical(key)).forEach((key) => found.push(`${item.id}: key ${key} is not a chord`));
     });
     for (const [scope, , isPage] of SCOPES) {
-      const active = table.filter((item) => item.page === scope || (isPage && item.page === "general"));
+      const active = table.filter((item) => item.page === scope || (isPage && item.page === GENERAL));
       const owners = new Map();
-      active.forEach((item) => item.keys.forEach((key) => owners.set(key, [...(owners.get(key) || []), item.id])));
-      for (const [key, ids] of owners) {
-        if (ids.length > 1) {
-          found.push(`${scope}: ${key} taken by ${ids.join(", ")}`);
+      active.forEach((item) => item.keys.forEach((key) => owners.set(key, [...(owners.get(key) || []), item])));
+      for (const [key, items] of owners) {
+        const taken = items.filter((item) => items.some((other) => other !== item && overlaps(item, other)));
+        if (taken.length) {
+          found.push(`${scope}: ${key} taken by ${taken.map((item) => item.id).join(", ")}`);
         }
         if (!key.includes(" ") && [...owners.keys()].some((other) => other.includes(" ") && leadOf(other) === key)) {
           found.push(`${scope}: ${key} is also the lead of a sequence`);
@@ -370,7 +404,7 @@ const Shortcuts = (() => {
 
   const all = () => bound.table;
 
-  return {SCOPES, TABLE, GESTURES, chordOf, shownKey, shown, hint, entry, scopeOf, find, leads, moves, goOf, rangeStep, problems, sheet, use, all};
+  return {SCOPES, TABLE, GESTURES, MODES, overlaps, chordOf, shownKey, shown, hint, entry, scopeOf, find, leads, moves, goOf, rangeStep, problems, sheet, use, all};
 })();
 if (typeof module === "object" && module.exports) {
   module.exports = Shortcuts;

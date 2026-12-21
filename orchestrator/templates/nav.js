@@ -29,7 +29,7 @@ const Nav = (() => {
     artifacts: iconed(VIEWS),
     tasks: iconed(TASK_VIEWS),
     resources: RESOURCE_VIEWS,
-    harbour: [["bay", "Bay", ICONS.harbour], ["island", "Island", "bi-globe-americas"], [HARBOUR_QUEUE, "Crane queue", ICONS.queue]],
+    harbour: [["bay", "Bay", ICONS.harbour], ["galaxy", "Galaxy", "bi-stars"], ["island", "Island", "bi-globe-americas"], [HARBOUR_QUEUE, "Crane queue", ICONS.queue]],
   };
   const MAX_DEPTH = 4;
   const SEP = "/";
