@@ -1,6 +1,6 @@
   const BULK_OVER = "kvb-orchestrator.match-bulk-over";
   const BULK_HINT = "Accept selected: a sheet lists what each selected commit card carries, then one passkey signature accepts them all without their seen walk";
-  const bulkView = {picked: new Set(), watched: false, slot: null};
+  const bulkView = {picked: new Set(), watched: false, slot: null, approval: ""};
 
   const bulkOver = () => BulkSheet.threshold(stored(BULK_OVER, undefined));
   const bulkOn = () => grantMode() === GRANT_SELECT;
@@ -10,7 +10,13 @@
   function bulkWatch() {
     if (!bulkView.watched) {
       bulkView.watched = true;
-      ViewStore.on("approval", () => {
+      bulkView.approval = JSON.stringify(ViewStore.get("approval"));
+      ViewStore.on("approval", (approval) => {
+        const next = JSON.stringify(approval);
+        if (next === bulkView.approval) {
+          return;
+        }
+        bulkView.approval = next;
         bulkPaint();
         drawMatch(true);
       });

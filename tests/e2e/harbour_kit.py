@@ -123,4 +123,26 @@ KIT = FRAME + """
   const centre = () => [stage().clientWidth / 2, stage().clientHeight / 2];
   const entity = (id) => window.harbourSeen.entities.find((one) => one.id === id) || null;
   const kindOf = (node) => (entity(node.dataset.entity) || {kind: null}).kind;
+  const within = (node) => {
+    const box = node.getBoundingClientRect();
+    const frame = stage().getBoundingClientRect();
+    return box.left >= frame.left - 1 && box.right <= frame.right + 1 && box.top >= frame.top - 1 && box.bottom <= frame.bottom + 1;
+  };
 """
+RACED = """(async () => {@HELPERS@@KIT@
+  const middle = (id) => [entity(id).box.x + entity(id).box.w / 2, entity(id).box.y + entity(id).box.h / 2];
+  const near = spotOf("agent:e2e-cid");
+  near.focus();
+  await sleep(100);
+  await settled();
+  const before = Boolean(await until(() => within(near), 4000));
+  const [nx, ny] = middle("agent:e2e-cid");
+  const reach = (id) => Math.hypot(middle(id)[0] - nx, middle(id)[1] - ny);
+  const far = spots().map((node) => node.dataset.entity).filter(entity).reduce((best, id) => (reach(id) > reach(best) ? id : best));
+  spotOf(far).focus();
+  near.focus();
+  await sleep(100);
+  await settled();
+  const inside = Boolean(await until(() => within(near), 4000));
+  return {far, before, inside, focus: screen().dataset.focus};
+})()"""

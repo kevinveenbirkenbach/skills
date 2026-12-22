@@ -1,6 +1,7 @@
 """Requirement 293 decision 4 read off the hub's own request log: opening Home issues no request that a Controls leaf
 makes of its own once it opens, and Home holds no Controls leaf node. Each window of the log opens and closes with a
-request of the test's own, sent once no request of the page is in flight."""
+request of the test's own, sent once no request of the page is in flight. The page's polls stay off: every interval and
+the Match read that every page arms by timeout, so a poll never counts as a request of the window it lands in."""
 
 from __future__ import annotations
 
@@ -22,7 +23,7 @@ PLANT = "/e2e-planted"
 HOME = "home"
 CONTROL = "control"
 LEAF = "leaf-"
-INIT = "() => {\n  window.setInterval = () => 0;\n  (" + TRACK + ")();\n}"
+INIT = "() => {\n  window.setInterval = () => 0;\n  const arm = window.setTimeout;\n  window.setTimeout = (task, ...rest) => (task && task.name === \"fetchMatch\" ? 0 : arm(task, ...rest));\n  (" + TRACK + ")();\n}"
 OPEN = """(async () => {@HELPERS@@IDLE@
   const edge = (prefix, name) => fetch(`${prefix}${name}`, {cache: "no-store"}).catch(() => null);
   const settled = [await idle()];

@@ -1,6 +1,6 @@
 main:has(> .harbour-screen) { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 .harbour-screen { display: flex; flex: 1; flex-direction: column; min-height: 0; }
-.harbour-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; border-radius: var(--radius-sm); background: var(--bg); touch-action: none; cursor: grab; }
+.harbour-stage { position: relative; flex: 1; min-height: 0; overflow: clip; border-radius: var(--radius-sm); background: var(--bg); touch-action: none; cursor: grab; }
 .harbour-stage:active { cursor: grabbing; }
 .harbour-stage:fullscreen { border-radius: 0; }
 .harbour-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }

@@ -209,12 +209,7 @@ WALKED = """(async () => {@HELPERS@@KIT@
     return {spot};
   }
   const style = getComputedStyle(node);
-  const within = () => {
-    const box = node.getBoundingClientRect();
-    const frame = stage().getBoundingClientRect();
-    return box.left >= frame.left - 1 && box.right <= frame.right + 1 && box.top >= frame.top - 1 && box.bottom <= frame.bottom + 1;
-  };
-  const inside = Boolean(await until(within, 4000));
+  const inside = Boolean(await until(() => within(node), 4000));
   const words = node.querySelector(".harbour-tag-text");
   return {spot, id: node.dataset.entity, label: node.getAttribute("aria-label"), ring: node.matches(":focus-visible"), outline: [style.outlineStyle, parseFloat(style.outlineWidth)],
     tag: Boolean(words && words.checkVisibility() && text(words)), focus: screen().dataset.focus, walk: window.harbourWalk, inside};
@@ -432,9 +427,11 @@ class TestHarbourMap(base.OrchestratorE2ECase):
         (known,) = self.results("order", [self.step("order", FOCUS)])
         to_worker, to_crate = known["kinds"].index("worker"), known["kinds"].index("crate")
         self.assertTrue(WALK <= to_worker < to_crate, known["kinds"])
-        steps = [self.step("focus", FOCUS), *(tab(str(at), 1) for at in range(WALK)), tab("worker", to_worker + 1 - WALK), tab("crate", to_crate - to_worker)]
-        start, *results = self.results("walk", steps)
+        raced = {"width": 1366, "height": 768, "wait": 0, "probe": probe(kit.RACED), "shot": str(OUT / "chromium-walk-raced.png")}
+        steps = [self.step("focus", FOCUS), *(tab(str(at), 1) for at in range(WALK)), tab("worker", to_worker + 1 - WALK), tab("crate", to_crate - to_worker), raced]
+        start, *results, race = self.results("walk", steps)
         stations, (worker, crate) = results[:WALK], results[WALK:]
+        self.assertEqual((race["before"], race["inside"], race["focus"]), (True, True, "agent:e2e-cid"), race)
         self.assertTrue(start["focused"], start)
         self.assertTrue(start["reachable"], start)
         self.assertEqual(start["spots"], start["entities"])

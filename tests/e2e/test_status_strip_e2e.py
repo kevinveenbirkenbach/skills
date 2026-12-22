@@ -94,28 +94,18 @@ DOCK = """
   };
   const settled = () => until(() => !all("#rates .rate-value").some((node) => text(node) === "…"), 15000);
 """
-CROWDED = """(async () => {@HELPERS@@DOCK@
-  await settled();
-  const strip = document.getElementById("strip");
-  if (!(await until(() => strip.hasAttribute("data-crowded"), 8000))) {
-    return {error: "the strip never went crowded", tools: Math.round(document.getElementById("page-tools").getBoundingClientRect().width)};
-  }
-  const live = document.getElementById("updated");
-  const look = getComputedStyle(live);
-  return {
-    dot: document.getElementById("strip-dot").getClientRects().length > 0, live: text(live), polite: live.getAttribute("aria-live"),
-    rendered: look.display !== "none" && look.visibility === "visible" && live.checkVisibility(), hidden: all("#strip-fields > :not(#updated)").filter((node) => node.getClientRects().length).length,
-    focusable: all("#strip-fields :is(button, summary, a, input)").filter((node) => node.getClientRects().length).length, wide: document.documentElement.scrollWidth > innerWidth + 1,
-    justified: Object.values(bare()).some(Boolean),
-  };
-})()"""
 SWEEP = """(async () => {@HELPERS@@DOCK@
   await screenShown(8000);
   await settled();
   await sleep(900);
   const strip = document.getElementById("strip");
+  const live = document.getElementById("updated");
+  const look = getComputedStyle(live);
   return {...dockState(), crowded: strip.hasAttribute("data-crowded"), dot: document.getElementById("strip-dot").getClientRects().length > 0, bare: bare(),
-    tools: all("#page-tools details.tool-more:not([hidden]) > .menu-box > *").length, metrics: all("#rates > .strip-pop[data-fold]").length, wide: document.documentElement.scrollWidth > innerWidth + 1};
+    tools: all("#page-tools details.tool-more:not([hidden]) > .menu-box > *").length, metrics: all("#rates > .strip-pop[data-fold]").length, wide: document.documentElement.scrollWidth > innerWidth + 1,
+    live: {text: text(live), polite: live.getAttribute("aria-live"), rendered: look.display !== "none" && look.visibility === "visible" && live.checkVisibility()},
+    shown: all("#strip-fields > :not(#updated)").filter((node) => node.getClientRects().length).length,
+    focusable: all("#strip-fields :is(button, summary, a, input)").filter((node) => node.getClientRects().length).length};
 })()"""
 SWEEP_WIDTHS = (640, 660, 700, 900, 1366, 1920)
 SWEEP_ROUTES = ("#agents/3d", "#tasks/list", "#stream/all", "#tasks/match")
@@ -171,13 +161,7 @@ class TestStatusStrip(HubCase):
                 self.assertEqual(found["details"], {"hash": "#resources/overview", "card": True, "chart": True, "visible": True, "stats": ["window", "average", "peak"], "peak": "95 %", "sheet": False}, found["details"])
                 self.assertFalse(found["wide"], found)
 
-    def test_chromium_a_crowded_strip_at_660_on_the_3d_agents_shows_the_live_dot_and_keeps_the_live_field_announced(self):
-        steps = [{"width": 660, "height": 900, "url": f"{self.page_url}?crowded#agents/3d", "wait": 1500, "probe": dock_probe(CROWDED), "shot": str(OUT / "chromium-660-crowded-strip.png")}]
-        found = self.drive(steps, None)["results"][0]
-        self.assertNotIn("error", found, found)
-        self.assertEqual(found, {"dot": True, "live": "Live", "polite": "polite", "rendered": True, "hidden": 0, "focusable": 0, "wide": False, "justified": True})
-
-    def test_chromium_from_640_to_1920_the_tools_keep_one_row_no_strip_field_overlaps_and_the_strip_crowds_only_where_it_must(self):
+    def test_chromium_from_640_to_1920_the_tools_keep_one_row_no_strip_field_overlaps_and_a_strip_crowds_only_where_it_must_with_the_live_field_announced(self):
         steps = [{"width": width, "height": 900, "url": f"{self.page_url}?dock-{width}{route}", "wait": 1500, "probe": dock_probe(SWEEP), "shot": str(OUT / f"chromium-{width}-dock-{route[1:].replace('/', '-')}.png")}
                  for width in SWEEP_WIDTHS for route in SWEEP_ROUTES]
         data = self.drive(steps, None)
@@ -188,7 +172,8 @@ class TestStatusStrip(HubCase):
                 self.assertEqual((found["wraps"], found["overlaps"], found["spill"], found["squeezed"], found["wide"]), (False, 0, False, False, False), found)
                 self.assertEqual(found["crowded"], any(found["bare"].values()), found)
                 if found["crowded"]:
-                    self.assertTrue(found["dot"], found)
+                    self.assertEqual((found["dot"], found["live"], found["shown"], found["focusable"]), (True, {"text": "Live", "polite": "polite", "rendered": True}, 0, 0), found)
+        self.assertTrue(any(found["crowded"] for found in data["results"]), data["results"])
 
 
 if __name__ == "__main__":
