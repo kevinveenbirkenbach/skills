@@ -42,7 +42,8 @@ FLOW = """(async () => {@HELPERS@
     if (!(await until(foot, 8000))) {
       return {error: text(document.getElementById("main")).slice(0, 300)};
     }
-    const body = await untilPaged(() => document.querySelector('#main .feed > li[data-ref="@LONG@"] .code-body'), 8000);
+    const whole = await wholeEntry(await untilPaged(() => document.querySelector('#main .feed > li[data-ref="@LONG@"]'), 8000));
+    const body = whole ? whole.querySelector(".code-body") : null;
     if (!body) {
       return {error: "no code box for the long ask"};
     }
@@ -72,7 +73,7 @@ FLOW = """(async () => {@HELPERS@
     const closed = !foot().open;
     foot().querySelector("summary").click();
     await until(() => foot().open && all(".stale-list > li", foot()).length, 3000);
-    const rows = all(".stale-list > li", foot()).map((li) => [li.dataset.ref, li.dataset.request]).sort();
+    const rows = (await pagedAll(() => all(".stale-list > li", foot()).map((li) => [li.dataset.ref, li.dataset.request]))).sort();
     foot().querySelector(".triage-all").click();
     const button = await enabled("#main details.stale-footer .triage-delete");
     const label = text(button);

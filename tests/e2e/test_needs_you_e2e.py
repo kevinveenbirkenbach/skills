@@ -68,6 +68,7 @@ WAITS = """(async () => {@HELPERS@
 })()"""
 STREAM = """(async () => {@HELPERS@
   await screenShown(8000);
+  await wholeEntry(await untilPaged(() => document.querySelector("#main .feed li.k-operator"), 15000));
   if (!(await until(() => document.querySelector("#main .feed li.k-operator .needs-you-stamp"), 15000))) {
     return {error: text(document.getElementById("main")).slice(0, 400)};
   }

@@ -202,6 +202,10 @@ HELPERS = """
     return until(whole, 5000);
   };
   const rowHint = (row) => row.dataset.hint || row.getAttribute("title") || row.dataset.fullTitle || "";
+  const rowBlocked = (row) => {
+    const part = row ? row.querySelector(":scope > .row-head > .row-kind, :scope > .msg-meta") : null;
+    return part ? part.getAttribute("data-tip") || "" : "";
+  };
   const rowView = async (view) => {
     const button = await until(() => document.querySelector(`#page-tools .row-switch [data-view="${view}"]`), 8000);
     if (button && button.getAttribute("aria-pressed") !== "true") {

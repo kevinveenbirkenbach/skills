@@ -49,12 +49,12 @@ STREAM = """(async () => {@HELPERS@@KIT@
   const reviewOf = () => all("#main .feed > li.k-review").find((li) => !li.classList.contains("waiting") && text(li).includes("@REVIEW_TITLE@"));
   await until(() => rowOf() || reviewOf() || document.querySelector("#main .leaf-pager"), 8000);
   await sleep(1500);
-  const row = await untilPaged(rowOf, 8000);
+  const row = await wholeEntry(await untilPaged(rowOf, 8000));
   if (!row) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
   const ask = await toggle(row.querySelector(".code-box"));
-  const review = await untilPaged(reviewOf, 8000);
+  const review = await wholeEntry(await untilPaged(reviewOf, 8000));
   if (!review) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }

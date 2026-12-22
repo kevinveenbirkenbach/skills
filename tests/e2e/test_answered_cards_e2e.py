@@ -26,7 +26,7 @@ PROBE = """(async () => {@HELPERS@
   const seen = (li) => ({answered: li.hasAttribute("data-answered"), grey: getComputedStyle(li).filter, options: all(".options button.option", li).length, pills: all(".msg-meta .pill", li).map(text), actions: all(".line-actions button", li).length});
   const found = {};
   for (const [key, task] of [["picked", "operator/picked"], ["open", "operator/open"]]) {
-    const row = await untilPaged(() => rowOf(task), 10000);
+    const row = await wholeEntry(await untilPaged(() => rowOf(task), 10000));
     if (!row) {
       return {error: text(document.getElementById("main"))};
     }
@@ -46,7 +46,7 @@ OUTCOMES = """(async () => {@HELPERS@
   const seen = (li) => ({pills: all(".msg-meta .pill", li).map(text), reason: text(li.querySelector(".text.reason")), waiting: li.classList.contains("waiting")});
   const found = {};
   for (const [key, ref] of Object.entries(ids)) {
-    const row = await untilPaged(() => rowOf(ref), 10000);
+    const row = await wholeEntry(await untilPaged(() => rowOf(ref), 10000));
     if (!row) {
       return {error: text(document.getElementById("main")).slice(0, 300)};
     }
@@ -71,7 +71,8 @@ RUNNING = """(async () => {@HELPERS@
   await screenShown(8000);
   const row = () => all("#main .feed > li.k-operator").find((li) => (li.dataset.item || "").endsWith("/operator:operator/live"));
   const out = () => (row() ? row().querySelector(".console .console-out") : null);
-  if (!(await untilPaged(() => out() && out().textContent.includes("line 1"), 15000))) {
+  await wholeEntry(await untilPaged(row, 15000));
+  if (!(await until(() => out() && out().textContent.includes("line 1"), 15000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
   const watched = async () => {

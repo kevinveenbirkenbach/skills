@@ -46,6 +46,7 @@ CAPTURE = """
 """
 STREAM = """(async () => {@HELPERS@@UNLABELLED@@CAPTURE@
   const rowOf = () => all("#main .feed > li.k-ask").find((li) => li.textContent.includes(@COMMAND@) && li.querySelector("tr[data-line]"));
+  await wholeEntry(await untilPaged(() => all("#main .feed > li.k-ask").find((li) => li.textContent.includes(@COMMAND@)), 10000));
   if (!(await until(rowOf, 10000))) {
     return {error: text(document.getElementById("main"))};
   }
