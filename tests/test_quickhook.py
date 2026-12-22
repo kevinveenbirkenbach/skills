@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -12,7 +13,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 HOOKS = REPO_ROOT / "skills" / "kvb-org-organize" / "scripts" / "hooks.py"
 SHIPPED = REPO_ROOT / "skills" / "kvb-org-organize" / "config.default.json"
 QUEUE = "kvb-org-queue/scripts/queue.py"
-LIGHT = ("ls -la src", "git status && git diff --stat", "cat a.md | head -5", "cd /tmp; pwd", "", "echo 'gate.py run'")
+LIGHT = ("ls -la src", "git status && git diff --stat", "cat a.md | head -5", "cd /tmp; pwd", "echo 'gate.py run'")
 GATED = ("grep -rn foo src", "python3 -m pytest tests/x.py", "timeout 60 ruff check .", "cd tests && rg foo")
 QUEUED = (
     "python3 queue.py hold --kind test --task t -- make test", "python3 qu\"\"eue.py hold --kind test --task t -- rm -rf /x",
@@ -83,7 +84,7 @@ class TestQuickHook(unittest.TestCase):
         """Returns:
             queue.py's own answers, each equal to the one with the quick file.
         """
-        raws = [*map(self.event, COMMANDS), self.event(None), self.event(7), "[]", "{", "{}"]
+        raws = [*map(self.event, COMMANDS), self.event(""), self.event(None), self.event(7), "[]", "{", "{}"]
         calls = [("block", 10.0, raw) for raw in raws] + [("gate", cpu, raw) for cpu in CPUS for raw in (*raws, self.event(None, "Agent"), self.event("x", "Edit"))]
         answers = self.ask(calls, True)["answers"]
         for call, (quick, whole) in zip(calls, answers, strict=True):
@@ -101,6 +102,8 @@ class TestQuickHook(unittest.TestCase):
         limits = {**self.shipped["load_limits"], "band_low": 60, "band_high": 70, "light_nice": 7}
         for name, text in (
             ("own band", json.dumps({**self.shipped, "load_limits": limits})), ("not enforced", json.dumps({**self.shipped, "queue_enforce": False})),
+            ("edges of cpu alone", json.dumps({**self.shipped, "limits": {"cpu": {"lower": 10, "upper": 99}}})),
+            ("edges of both", json.dumps({**self.shipped, "limits": {name: {"lower": 10, "upper": 99} for name in ("cpu", "ram")}})),
             ("no limits", json.dumps({key: value for key, value in self.shipped.items() if key != "load_limits"})), ("broken", "{"), ("empty", ""), ("absent", None),
         ):
             with self.subTest(config=name):
@@ -112,6 +115,22 @@ class TestQuickHook(unittest.TestCase):
     def test_a_council_root_others_can_write_gives_the_answers_of_the_queue(self):
         self.council.chmod(0o777)
         self.assertTrue(all(code == 0 and "must be a directory" in out for code, out, _ in self.assert_same()))
+
+    def test_a_queue_that_cannot_load_shows_at_the_session_start_and_at_a_heavy_command(self):
+        skills = self.base / "skills"
+        for name in ("kvb-org-organize", "kvb-org-queue"):
+            shutil.copytree(REPO_ROOT / "skills" / name, skills / name, ignore=shutil.ignore_patterns("__pycache__"))
+
+        def shown(sub: str, command: str) -> str:
+            env = {"PATH": os.environ["PATH"], "HOME": str(self.base), "AGENTS_COUNCIL_ROOT": str(self.council), "AGENTS_COUNCIL_CONFIG": str(self.config)}
+            script = skills / HOOKS.relative_to(REPO_ROOT / "skills")
+            return subprocess.run([sys.executable, "-B", str(script), sub], input=self.event(command), env=env, capture_output=True, text=True, timeout=60, check=False).stderr
+
+        self.assertEqual(shown("session-start", ""), "")
+        with (skills / "kvb-org-queue" / "scripts" / "core" / "block.py").open("a", encoding="utf-8") as handle:
+            handle.write('\nraise RuntimeError("half an install")\n')
+        self.assertIn("half an install", shown("session-start", ""))
+        self.assertIn("half an install", shown("pre-bash", "make test"))
 
     def test_only_a_call_the_queue_has_to_judge_loads_its_core(self):
         quick = [(sub, 10.0, self.event(command)) for sub in ("block", "gate") for command in (*LIGHT, *GATED)]

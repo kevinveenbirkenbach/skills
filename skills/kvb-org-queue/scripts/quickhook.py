@@ -22,6 +22,7 @@ WATCH = HERE.parents[1] / "kvb-org-organize" / "scripts" / "watch.py"
 LIGHTGATE = HERE / "lightgate.py"
 QUEUE = "queue.py"
 GATE = r"gate\.py"
+RESOURCES = ("ram", "cpu")
 BAND = {"low": ("lower", "band_low", 70), "high": ("upper", "band_high", 90)}
 
 
@@ -45,10 +46,12 @@ def passes(event: dict, watch: ModuleType) -> bool:
         Whether core/block.py cmd_block() lets event pass without a word: its
         command names no queue.py in any word, and watch.heavy() finds it light
         with GATE as one more heavy pattern and without the exemption of
-        queue.py hold, so whatever the core calls heavy is heavy here too.
+        queue.py hold, so whatever the core calls heavy is heavy here too. An
+        event without a command goes to queue.py: hooks.py sends one at each
+        session start to load the core, so a broken core shows.
     """
-    command = (event.get("tool_input") or {}).get("command") or ""
-    if any(QUEUE in text for text in (command, *(word for part in watch.segments(command) for word in part))):
+    command = (event.get("tool_input") or {}).get("command")
+    if not command or any(QUEUE in text for text in (command, *(word for part in watch.segments(command) for word in part))):
         return False
     cfg, warning = watch.settled_config()
     if warning is not None:
@@ -64,13 +67,12 @@ def band(cfg: dict, key: str) -> dict[str, dict[str, float]]:
         key: the key limits.applied() keeps those limits under.
 
     Returns:
-        The CPU edges of core/settings.py band(), all lightgate.settings()
-        reads.
+        What core/settings.py band() returns or raises for cfg.
     """
     held = cfg.get(key)
     if held is not None:
-        return {edge: {"cpu": held["cpu"][limit]} for edge, (limit, _, _) in BAND.items()}
-    return {edge: {"cpu": cfg["load_limits"].get(name, unset)} for edge, (_, name, unset) in BAND.items()}
+        return {edge: {name: held[name][limit] for name in RESOURCES} for edge, (limit, _, _) in BAND.items()}
+    return {edge: dict.fromkeys(RESOURCES, cfg["load_limits"].get(name, unset)) for edge, (_, name, unset) in BAND.items()}
 
 
 def gate(event: dict, watch: ModuleType) -> dict | None:

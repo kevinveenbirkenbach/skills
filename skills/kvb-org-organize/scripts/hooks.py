@@ -4,13 +4,15 @@
 pre-bash       radio.py block, watch.py block, queue.py block, queue.py gate, graph.py hook, review_hook.py, body.py hook, merge_gate.py hook, branch_rule.py hook, agent_mode.py observe
 post-bash      watch.py watch, log.py persist
 pre-agent      queue.py gate
-session-start  agent_mode.py session-start, reboot_check.py hook
+session-start  agent_mode.py session-start, reboot_check.py hook, queue.py block
 
 Every handler reads the same hook event; exit 2 of any handler blocks with the
 stderr of each handler that exited 2, otherwise their JSON answers merge. A
 script runs its module code once per call, however many handlers it serves.
 A handler of QUICK first asks its quick file, which answers the calls it can
-settle alone the same way and leaves every other one to the handler.
+settle alone the same way and leaves every other one to the handler. queue.py
+at the session start has no command to judge: it loads the queue once, so a
+queue that cannot load shows there and not only at the next heavy command.
 """
 
 from __future__ import annotations
@@ -48,6 +50,7 @@ HANDLERS = {
     "session-start": (
         ("kvb-org-organize/scripts/agent_mode.py", "session-start"),
         ("kvb-org-rasci/scripts/reboot_check.py", "hook"),
+        ("kvb-org-queue/scripts/queue.py", "block"),
     ),
 }
 QUICK = {"kvb-org-queue/scripts/queue.py": "kvb-org-queue/scripts/quickhook.py"}
