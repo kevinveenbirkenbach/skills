@@ -248,7 +248,7 @@ flowchart TD
         absolutes share the band, flexible backfill;
   - [x] negative control: with every rule `normal`, the order is the plain
         rank order;
-  - [ ] profile resolution, sentence generation and presets reset
+  - [x] profile resolution, sentence generation and presets reset
         (decision 11; written in tests/test_queue_profiles.py, not run).
 - Integration:
   - [x] fake queue with an absolute Skills job, a flexible Main job and two

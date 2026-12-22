@@ -228,7 +228,7 @@ flowchart TD
 
 ### F2 Motion
 
-- [ ] A sprite moves only on a state event; with a frozen state for 60 s no
+- [x] A sprite moves only on a state event; with a frozen state for 60 s no
       sprite position changes (E2E samples).
 - [x] Each radio class draws its carrier from the shared icon and colour
       table; the Radio page and the Harbour read the same table (unit test).
@@ -244,7 +244,7 @@ flowchart TD
 
 ### F3 Steering and building
 
-- [ ] Dragging a crate onto a worker, within the crane queue, placing a boom
+- [x] Dragging a crate onto a worker, within the crane queue, placing a boom
       and pulling the lever send the same signed requests as their Row-mode
       twins (integration test against `queue.py`).
 - [x] The build menu's new pier creates a signed operator row for the new
@@ -272,7 +272,7 @@ flowchart TD
 
 - [x] Each of the four tours runs end to end on fixture state with its
       captions.
-- [ ] The presentation mode hides every control, enlarges labels and shows
+- [x] The presentation mode hides every control, enlarges labels and shows
       the legend; one key toggles it.
 
 ### Tests
