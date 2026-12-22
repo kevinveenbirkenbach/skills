@@ -8,6 +8,15 @@
       stage: root.dataset.cosmosStage || "", minutes: HarbourTint.minutesOf(new Date()), mode: root.dataset.mode};
   }
 
+  function galaxyTown() {
+    const view = galaxyView;
+    const body = view.world.bodies.get(view.surface.id) || view.surface.body;
+    view.surface.town = body.kind === "citadel" ? HarbourGalaxyCitadel.drawn(galaxyCitadelInput(), view.surface.inside)
+      : HarbourGalaxySurface.town(view.towns.get(view.surface.id) || null, body);
+    view.scene.land(view.surface.town);
+    galaxyResize();
+  }
+
   function galaxyCitadelSigns() {
     const view = galaxyView;
     if (!view.scene || !view.surface || view.surface.id !== HarbourGalaxyCitadel.ID) {

@@ -31,7 +31,7 @@ const HarbourGalaxyScene = (() => {
    * @param {Function} read (name) => a CSS custom property of the page, for the run-time signal colours.
    * @param {Object} models {load, release} over HarbourGalaxyLoader of 407: load(name) a Promise of the model of that
    * name or of null, release(name) hands one load of it back.
-   * @returns {Object} the galaxy scene {renderer, name, sync(world, tier), land(town), leave(), frame({cam, now, calm}),
+   * @returns {Object} the galaxy scene {renderer, name, sync(world, tier), phases(world, tier), land(town), leave(), frame({cam, now, calm}),
    * resize(width, height, dpr, tier), release(), spots(), info(), dispose()}. Creating it throws where WebGL is missing,
    * which the page turns into the map and one notice (395 decision 8).
    */
@@ -60,6 +60,7 @@ const HarbourGalaxyScene = (() => {
     const held = new Map();
     let sig = "";
     let surface = false;
+    let run = 0;
 
     const place = (group, pos) => {
       group.position.set(pos[0], pos[1], pos[2]);
@@ -83,45 +84,97 @@ const HarbourGalaxyScene = (() => {
     /**
      * @param {Object} world HarbourGalaxyWorld.build()'s world.
      * @param {Object} tier the effective tier of HarbourGalaxyTiers.TIERS.
-     * Builds the galaxy anew when the drawn facts or the tier's cut edges changed: the citadel at the core, every sun,
-     * planet, moon and station at its place with orbit lines about the suns, and the ships on their lanes.
+     * @returns {Iterator<string>} the build of the galaxy as one unit of work per yielded step name; a build the scene
+     * is left or superseded in stops at its next step. A finished build hands back only the models it no longer asks
+     * for, so an unchanged model set is neither fetched nor parsed again.
      */
-    function sync(world, tier) {
+    function* work(world, tier) {
+      galaxy.children.slice().forEach((child) => galaxy.remove(child));
+      held.clear();
+      const before = asked.splice(0);
+      let built = false;
+      const old = paper;
+      try {
+        paper = P.kit(THREE);
+        P.signals(paper, read);
+        const citadel = place(new THREE.Group(), world.citadel.pos);
+        citadel.add(P.citadel(paper));
+        P.swap(citadel, load(CITADEL_MODEL), fitted(2 * HarbourGalaxyOrrery.CITADEL.radius));
+        held.set(world.citadel.id, {group: citadel, body: world.citadel});
+        yield "Citadel";
+        for (const [label, bodies] of [["Suns", world.suns], ["Planets", world.planets], ["Moons", world.moons]]) {
+          bodies.forEach((body) => held.set(body.id, {group: place(edged(P.body(paper, body), tier), body.pos), body}));
+          yield label;
+        }
+        world.planets.forEach((planet) => {
+          const sun = world.bodies.get(planet.sun);
+          galaxy.add(P.orbit(paper, sun.pos, Math.hypot(planet.pos[0] - sun.pos[0], planet.pos[2] - sun.pos[2])));
+        });
+        yield "Orbit lines";
+        world.stations.forEach((station) => {
+          const group = place(new THREE.Group(), station.pos);
+          group.add(P.station(paper, station));
+          P.swap(group, load(STATION_MODELS[station.type] || STATION_MODELS.server), fitted(2 * station.radius));
+          held.set(station.id, {group, body: station});
+        });
+        yield "Stations";
+        world.ships.forEach((ship) => {
+          const group = place(P.ship(paper, ship), ship.pos);
+          const to = world.bodies.get(ship.to);
+          group.lookAt(to.pos[0], to.pos[1], to.pos[2]);
+          group.rotateY(Math.PI / 2);
+        });
+        yield "Ships";
+        built = true;
+      } finally {
+        const dropped = before.filter((name) => !asked.includes(name));
+        if (built) {
+          dropped.forEach(models.release);
+        } else {
+          asked.push(...dropped);
+        }
+        if (old) {
+          P.dispose(old);
+        }
+      }
+    }
+
+    /**
+     * @param {Object} world HarbourGalaxyWorld.build()'s world.
+     * @param {Object} tier the effective tier of HarbourGalaxyTiers.TIERS.
+     * @returns {Iterator<string>} the build of sync() one step at a time: the citadel at the core, every sun, planet,
+     * moon and station at its place with orbit lines about the suns, and the ships on their lanes. It yields nothing
+     * when the drawn facts and the tier's cut edges are unchanged, and stops at its next step once another build began
+     * or the scene was disposed.
+     */
+    function* phases(world, tier) {
       const next = signature(world, tier);
       if (next === sig) {
         return;
       }
       sig = next;
-      galaxy.children.slice().forEach((child) => galaxy.remove(child));
-      held.clear();
-      asked.splice(0).forEach(models.release);
-      const old = paper;
-      paper = P.kit(THREE);
-      P.signals(paper, read);
-      const citadel = place(new THREE.Group(), world.citadel.pos);
-      citadel.add(P.citadel(paper));
-      P.swap(citadel, load(CITADEL_MODEL), fitted(2 * HarbourGalaxyOrrery.CITADEL.radius));
-      held.set(world.citadel.id, {group: citadel, body: world.citadel});
-      [...world.suns, ...world.planets, ...world.moons].forEach((body) => held.set(body.id, {group: place(edged(P.body(paper, body), tier), body.pos), body}));
-      world.planets.forEach((planet) => {
-        const sun = world.bodies.get(planet.sun);
-        galaxy.add(P.orbit(paper, sun.pos, Math.hypot(planet.pos[0] - sun.pos[0], planet.pos[2] - sun.pos[2])));
-      });
-      world.stations.forEach((station) => {
-        const group = place(new THREE.Group(), station.pos);
-        group.add(P.station(paper, station));
-        P.swap(group, load(STATION_MODELS[station.type] || STATION_MODELS.server), fitted(2 * station.radius));
-        held.set(station.id, {group, body: station});
-      });
-      world.ships.forEach((ship) => {
-        const group = place(P.ship(paper, ship), ship.pos);
-        const to = world.bodies.get(ship.to);
-        group.lookAt(to.pos[0], to.pos[1], to.pos[2]);
-        group.rotateY(Math.PI / 2);
-      });
-      if (old) {
-        P.dispose(old);
+      run += 1;
+      const mine = run;
+      const steps = work(world, tier);
+      try {
+        for (let item = steps.next(); !item.done; item = steps.next()) {
+          yield item.value;
+          if (run !== mine) {
+            return;
+          }
+        }
+      } finally {
+        steps.return();
       }
+    }
+
+    /**
+     * @param {Object} world HarbourGalaxyWorld.build()'s world.
+     * @param {Object} tier the effective tier of HarbourGalaxyTiers.TIERS.
+     * Builds the galaxy anew in one go when the drawn facts or the tier's cut edges changed.
+     */
+    function sync(world, tier) {
+      Array.from(phases(world, tier));
     }
 
     /**
@@ -189,13 +242,15 @@ const HarbourGalaxyScene = (() => {
     const info = () => ({triangles: renderer.info.render.triangles, geometries: renderer.info.memory.geometries, calls: renderer.info.render.calls});
 
     function dispose() {
+      run += 1;
       town.dispose();
       asked.splice(0).forEach(models.release);
       [paper, sky].filter(Boolean).forEach(P.dispose);
       renderer.dispose();
+      renderer.forceContextLoss();
     }
 
-    return {renderer, name: rendererName(renderer), sync, land, leave, frame, resize, release: () => town.dispose(), spots: () => town.spots(), info, dispose};
+    return {renderer, name: rendererName(renderer), sync, phases, land, leave, frame, resize, release: () => town.dispose(), spots: () => town.spots(), info, dispose};
   }
 
   return {DEPTH, CITADEL_MODEL, STATION_MODELS, rendererName, signature, create};

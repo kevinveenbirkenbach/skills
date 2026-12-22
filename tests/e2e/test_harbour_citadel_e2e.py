@@ -95,7 +95,7 @@ OPENS = """(async () => {@HELPERS@@WALK@
     }
     spot(spec.id).click();
     const page = HarbourGalaxyCitadel.opens(spec.id);
-    const moved = page ? await until(() => location.hash !== "#harbour/galaxy" && location.hash, 8000)
+    const moved = page ? await until(() => location.hash !== "#harbour/galaxy" && !screen() && location.hash, 8000)
       : await until(() => screen().dataset.level === "z3" && screen().dataset.building, 8000);
     opened.push({id: spec.id, page, moved});
   }

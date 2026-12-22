@@ -18,7 +18,6 @@ const HarbourGalaxyTiers = (() => {
   const STEP_DOWN = {windowMs: 5000, over: 1.25};
   const HEAT = {margin: 5, fps: 30};
   const IDLE_MS = 10000;
-  const QUIET_TIERS = ["low", "medium"];
   const RELEASE_MS = 60000;
 
   const finite = (value) => typeof value === "number" && Number.isFinite(value);
@@ -118,15 +117,14 @@ const HarbourGalaxyTiers = (() => {
   }
 
   /**
-   * @param {string} tier the effective tier.
    * @param {number} now the frame's time, milliseconds.
    * @param {number} still when the last input or change came.
    * @param {boolean} changed whether the feed or the view changed since the last frame.
    * @param {boolean} moving whether a flight, a pan or an animation is under way.
-   * @returns {boolean} whether to draw: low and medium draw only on change once nothing moved and no input came for
-   * IDLE_MS (408 decision 10); high and ultra always.
+   * @returns {boolean} whether to draw: every tier draws only on change once nothing moved and no input came for
+   * IDLE_MS (408 decision 10).
    */
-  const draws = (tier, now, still, changed, moving) => changed || moving || !QUIET_TIERS.includes(tier) || now - still < IDLE_MS;
+  const draws = (now, still, changed, moving) => changed || moving || now - still < IDLE_MS;
 
   /**
    * @param {string|null} renderer the renderer's name.

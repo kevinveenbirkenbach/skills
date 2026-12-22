@@ -163,12 +163,14 @@ const HarbourGalaxyTown = (() => {
     function clear() {
       group.children.slice().forEach((child) => group.remove(child));
       placed.length = 0;
-      asked.splice(0).forEach(models.release);
+      paper.geometries.forEach((geometry) => geometry.dispose());
+      paper.geometries.clear();
     }
 
     /**
      * @param {Object} town HarbourGalaxySurface.town() of the body stood on, or HarbourGalaxyCitadel.drawn() of the
-     * citadel, whose things carry their own pieces.
+     * citadel, whose things carry their own pieces. A redraw frees the geometry of the town before and hands back only
+     * the models the new town no longer asks for.
      */
     function draw(town) {
       const sig = JSON.stringify(town);
@@ -176,6 +178,7 @@ const HarbourGalaxyTown = (() => {
         return;
       }
       drawn = sig;
+      const before = asked.splice(0);
       clear();
       group.add(plate(town.plate.radius));
       town.buildings.forEach((spec) => place(spec, spec.beam || null, spec.pieces ? cut(paper, spec.pieces) : [standIn(paper, spec), ...extras(paper, spec)]));
@@ -191,10 +194,12 @@ const HarbourGalaxyTown = (() => {
         }
         place({...spec, turn: 0}, spec.beam, [plot, ...(beam ? [beam] : [])]);
       });
+      before.filter((name) => !asked.includes(name)).forEach(models.release);
     }
 
     function dispose() {
       clear();
+      asked.splice(0).forEach(models.release);
       P.dispose(paper);
       drawn = null;
     }
