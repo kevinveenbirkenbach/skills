@@ -4,15 +4,11 @@
 pre-bash       radio.py block, watch.py block, queue.py block, queue.py gate, graph.py hook, review_hook.py, body.py hook, merge_gate.py hook, branch_rule.py hook, agent_mode.py observe
 post-bash      watch.py watch, log.py persist
 pre-agent      queue.py gate
-session-start  agent_mode.py session-start, reboot_check.py hook, quickhook.py load
+session-start  agent_mode.py session-start, reboot_check.py hook
 
 Every handler reads the same hook event; exit 2 of any handler blocks with the
 stderr of each handler that exited 2, otherwise their JSON answers merge. A
 script runs its module code once per call, however many handlers it serves.
-A handler of QUICK first asks its quick file, which answers the calls it can
-settle alone the same way and leaves every other one to the handler. At the
-session start quickhook.py loads the queue and judges nothing, so a queue that
-cannot load shows there and not only at the next heavy command.
 """
 
 from __future__ import annotations
@@ -50,10 +46,8 @@ HANDLERS = {
     "session-start": (
         ("kvb-org-organize/scripts/agent_mode.py", "session-start"),
         ("kvb-org-rasci/scripts/reboot_check.py", "hook"),
-        ("kvb-org-queue/scripts/quickhook.py", "load"),
     ),
 }
-QUICK = {"kvb-org-queue/scripts/queue.py": "kvb-org-queue/scripts/quickhook.py"}
 MODULES: dict[Path, ModuleType] = {}
 RANK = {"allow": 0, "ask": 1, "deny": 2}
 JOINED = ("additionalContext", "systemMessage")
@@ -76,23 +70,6 @@ def imported(path: Path) -> ModuleType:
     return module
 
 
-def quickly(script: str, sub: str, raw: str) -> str | None:
-    """Returns:
-        What the QUICK file of script prints for a call it settles with exit
-        0; None when script itself has to answer: without such a file, when
-        that file leaves the call to script, and on any error in it.
-    """
-    path = SKILLS / QUICK[script] if script in QUICK else None
-    if path is None or not path.is_file():
-        return None
-    out = io.StringIO()
-    try:
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
-            return out.getvalue() if (MODULES.get(path) or imported(path)).settled(sub, raw) else None
-    except (Exception, SystemExit):  # noqa: BLE001
-        return None
-
-
 def handle(script: str, sub: str, raw: str) -> tuple[int, str, str]:
     """Args:
         script: the handler's path below SKILLS.
@@ -106,8 +83,6 @@ def handle(script: str, sub: str, raw: str) -> tuple[int, str, str]:
     path = SKILLS / script
     if not path.is_file():
         return 0, "", ""
-    if (answer := quickly(script, sub, raw)) is not None:
-        return 0, answer, ""
     out, err = io.StringIO(), io.StringIO()
     sys.argv, sys.stdin = [str(path), sub], io.StringIO(raw)
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
