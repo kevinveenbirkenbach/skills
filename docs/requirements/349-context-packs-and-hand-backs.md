@@ -104,7 +104,7 @@ flowchart TD
   - [ ] Tag matching, the 40-line and 6 KB caps, the leak stop, hand-back
         parsing with each field missing once.
 - Integration:
-  - [ ] A brief drives a stubbed lane that commits with a hand-back block,
+  - [x] A brief drives a stubbed lane that commits with a hand-back block,
         and `handback.py` reads it back.
 - E2E:
   - [ ] One real cloud lane started from a `brief.py` brief returns a branch
