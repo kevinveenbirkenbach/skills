@@ -32,11 +32,13 @@
   /**
    * @param {Object} row a row of the audit log.
    * @returns {Object} the row as a row of rowBox(): the actor stands where the Stream shows the agent, the item is
-   * its one line and the whole entry holds its payload.
+   * its one line and the whole entry holds its payload. An actor that is an agent opens that agent, in the whole
+   * entry by the keyboard too.
    */
   function auditRow(row) {
     const broken = audit.broken === row.seq;
     const tone = broken ? "bad" : "neutral";
+    const actor = (look) => (people()[agentKey(row.actor)] ? agentLink(row.actor, false, null, look) : h("span", {class: "agent-link audit-actor"}, revealed(row.actor)));
     const flaw = () => (broken ? h("span", {class: "audit-broken-mark", role: "img", ...named("Chain broken here", `Row ${row.seq} does not match the chain: it or the row before it was altered`)}, icon("bi-exclamation-octagon")) : null);
     const whole = () => {
       let payload = row.payload;
@@ -46,11 +48,11 @@
         payload = row.payload;
       }
       return [h("div", {class: "audit-meta row-meta"}, icon("bi-journal-text"), h("span", {class: "audit-when"}, stampOf(row.ts).toLocaleString()), pill(row.kind, tone),
-        h("span", {class: "audit-actor"}, revealed(row.actor)), h("code", {class: "audit-item"}, revealed(row.item)), flaw()),
+        actor(), h("code", {class: "audit-item"}, revealed(row.item)), flaw()),
       h("pre", {class: "audit-payload", "aria-label": `Payload of row ${row.seq}`}, revealedLines(payload))];
     };
     return {key: String(row.seq), ts: row.ts, who: row.actor, to: "", stamp: broken ? "broken" : "", text: revealed(row.item), waiting: false, alarm: broken,
-      sig: () => JSON.stringify([row, broken]), sender: () => (people()[agentKey(row.actor)] ? agentLink(row.actor, false, null, {px: ROW_FACE}) : h("span", {class: "agent-link audit-actor"}, revealed(row.actor))),
+      sig: () => JSON.stringify([row, broken]), sender: () => actor({px: ROW_FACE}),
       tag: () => [pill(row.kind, tone), flaw()], whole, attrs: {class: `audit-row row-stacked${broken ? " broken" : ""}`, "data-seq": String(row.seq), "data-kind": row.kind}, dress: (node) => node};
   }
 
