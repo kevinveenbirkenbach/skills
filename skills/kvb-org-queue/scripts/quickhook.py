@@ -1,0 +1,106 @@
+"""Answer queue.py's block and gate hooks without loading the queue wherever that gives the same answer.
+
+hooks.py asks settled() before it runs queue.py. Both hooks run before every
+Bash call, and almost none of those calls holds a job or is heavy. watch.py and
+lightgate.py alone tell which ones do not. Every doubt (an error, an unusable
+config, a refused council root) goes to queue.py, which then answers and prints
+as if this file were not there.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import importlib.util
+import io
+import json
+import sys
+from pathlib import Path
+from types import ModuleType
+
+HERE = Path(__file__).resolve().parent
+WATCH = HERE.parents[1] / "kvb-org-organize" / "scripts" / "watch.py"
+LIGHTGATE = HERE / "lightgate.py"
+QUEUE = "queue.py"
+GATE = r"gate\.py"
+BAND = {"low": ("lower", "band_low", 70), "high": ("upper", "band_high", 90)}
+
+
+def script(path: Path) -> ModuleType:
+    """Returns:
+        The module this process already runs from path, as hooks.py does
+        watch.py before it, else path loaded now.
+    """
+    for module in list(sys.modules.values()):
+        if getattr(module, "__file__", None) == str(path):
+            return module
+    spec = importlib.util.spec_from_file_location(f"kvb_quickhook_{path.stem}", path)
+    loaded = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = loaded
+    spec.loader.exec_module(loaded)
+    return loaded
+
+
+def passes(event: dict, watch: ModuleType) -> bool:
+    """Returns:
+        Whether core/block.py cmd_block() lets event pass without a word: its
+        command names no queue.py in any word, and watch.heavy() finds it light
+        with GATE as one more heavy pattern and without the exemption of
+        queue.py hold, so whatever the core calls heavy is heavy here too.
+    """
+    command = (event.get("tool_input") or {}).get("command") or ""
+    if any(QUEUE in text for text in (command, *(word for part in watch.segments(command) for word in part))):
+        return False
+    cfg, warning = watch.settled_config()
+    if warning is not None:
+        return False
+    if cfg is None or cfg.get("queue_enforce") is not True:
+        return True
+    return not watch.heavy(command, {**cfg, "heavy_commands": [*cfg["heavy_commands"], GATE]}, tuple(cfg["never_block"]), watch.payload_cwd(event))
+
+
+def band(cfg: dict, key: str) -> dict[str, dict[str, float]]:
+    """Args:
+        cfg: the config under the limits file in force.
+        key: the key limits.applied() keeps those limits under.
+
+    Returns:
+        The CPU edges of core/settings.py band(), all lightgate.settings()
+        reads.
+    """
+    held = cfg.get(key)
+    if held is not None:
+        return {edge: {"cpu": held["cpu"][limit]} for edge, (limit, _, _) in BAND.items()}
+    return {edge: {"cpu": cfg["load_limits"].get(name, unset)} for edge, (_, name, unset) in BAND.items()}
+
+
+def gate(event: dict, watch: ModuleType) -> dict | None:
+    """Returns:
+        The answer of core/block.py cmd_gate() to event.
+    """
+    lightgate = script(LIGHTGATE)
+    cfg, _ = watch.settled_config()
+    held = lightgate.settings(cfg, lambda given: band(given, watch.limit_file.KEY))
+    return lightgate.answer(event, held, lambda: watch.quick_cpu(held.window), watch)
+
+
+def settled(sub: str, raw: str) -> bool:
+    """Args:
+        sub: block or gate.
+        raw: the hook event.
+
+    Returns:
+        Whether the hook is done with exit 0, a gate answer printed; False
+        and any error leave the event to queue.py.
+    """
+    watch = script(WATCH)
+    with contextlib.redirect_stdout(io.StringIO()):
+        refused = watch.guard_root(hook=True)
+    if refused is not None:
+        return False
+    event = json.loads(raw)
+    if sub == "block":
+        return passes(event, watch)
+    reply = gate(event, watch)
+    if reply is not None:
+        print(json.dumps(reply))
+    return True

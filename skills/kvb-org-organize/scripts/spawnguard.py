@@ -39,7 +39,6 @@ import re
 import subprocess
 import sys
 import time
-import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
@@ -158,6 +157,9 @@ def hub_wip(port: int | None = None) -> tuple[dict, str]:
         cannot be reached or answers no valid setting (329 decision 5: fail
         closed).
     """
+    # Trap: at module level this loads the whole HTTP and TLS stack into every queue.py call.
+    import urllib.request
+
     port = port or int(os.environ.get("KVB_ORCHESTRATOR_PORT") or 8737)
     request = urllib.request.Request(f"http://127.0.0.1:{port}{WIP_ROUTE}", headers={"X-Kvb-Orchestrator": "1"})
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
