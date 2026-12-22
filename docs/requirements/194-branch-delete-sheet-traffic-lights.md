@@ -69,5 +69,5 @@ flowchart TD
 ### Tests
 
 - [x] Unit: the light of every state of each column and the worst tone (`test_hub_branch_lights.py`).
-- [ ] Integration: a tree fixture with one row per colour renders the sheet with the matching lights and signs only the deletable rows.
+- [x] Integration: a tree fixture with one row per colour renders the sheet with the matching lights and signs only the deletable rows.
 - [ ] E2E: the sheet with 20 branches fits the viewport and a red row's Delete is impossible.
