@@ -349,6 +349,8 @@ class QueueOrder:
     dirty: bool = False
     learned_lock: threading.Lock = field(default_factory=threading.Lock)
     learned_read: tuple[Path, float, dict] | None = None
+    learned_refresh: threading.Thread | None = None
+    order_refresh: threading.Thread | None = None
 
     def stale(self) -> None:
         self.dirty = True
@@ -369,16 +371,40 @@ class QueueOrder:
             prints none; the hub never writes the queue config, the host
             runner does (`queue.py config set`, `queue.py priority set`).
             One pair of runs serves every caller for LEARNED_SECONDS, until
-            stale() or another script; callers meeting a run wait for it.
+            stale() or another script; then callers meeting a run wait for
+            it. Past LEARNED_SECONDS every caller gets the view read before
+            at once while one background pair of runs reads the next.
         """
+        read = self.learned_read
+        if read is not None and read[0] == self.script:
+            if not 0 <= now - read[1] < LEARNED_SECONDS and self.learned_lock.acquire(blocking=False):
+                self.learned_refresh = threading.Thread(target=self.learned_again, args=(read, now), daemon=True)
+                self.learned_refresh.start()
+            return read[2]
         with self.learned_lock:
             read = self.learned_read
             if read is not None and read[0] == self.script and 0 <= now - read[1] < LEARNED_SECONDS:
                 return read[2]
-            view = {"learned": learned_of(queue_output(self.script, LEARNED_ARGS, self.home, self.council, LEARNED_LIMIT)),
-                    "priority": rules_of(queue_output(self.script, PRIORITY_ARGS, self.home, self.council, ORDER_LIMIT))}
+            view = self.learned_view(self.script)
             self.learned_read = (self.script, now, view)
             return view
+
+    def learned_view(self, script: Path) -> dict:
+        return {"learned": learned_of(queue_output(script, LEARNED_ARGS, self.home, self.council, LEARNED_LIMIT)),
+                "priority": rules_of(queue_output(script, PRIORITY_ARGS, self.home, self.council, ORDER_LIMIT))}
+
+    def learned_again(self, read: tuple[Path, float, dict], now: float) -> None:
+        """Args:
+            read: the learned_read this run replaces; a stale() or another
+                run that replaced it meanwhile keeps its own.
+            now: the epoch seconds the run is stamped with.
+        """
+        try:
+            view = self.learned_view(read[0])
+            if self.learned_read is read:
+                self.learned_read = (read[0], now, view)
+        finally:
+            self.learned_lock.release()
 
     def get(self, live: frozenset[str], now: float) -> list[dict] | None:
         """Args:
@@ -390,12 +416,18 @@ class QueueOrder:
             `queue.py list --json` run, run again once ORDER_SECONDS passed,
             the live ids changed or stale() dropped the rows; while another
             request runs it, the rows
-            read before. None while the installed queue.py lists no JSON,
+            read before. Past ORDER_SECONDS or for other live ids the rows
+            read before come at once while a background run reads the next;
+            only the first read and the one after stale() wait for their run.
+            None while the installed queue.py lists no JSON,
             fails or overruns ORDER_TIMEOUT, so the board keeps the hub's own
             order and the page says why.
         """
         if not live:
             return []
+        if self.live is not None and not self.dirty:
+            self.revalidate(live, now)
+            return self.cached
         if not self.lock.acquire(blocking=False):
             return self.cached
         try:
@@ -403,5 +435,24 @@ class QueueOrder:
                 self.dirty = False
                 self.cached, self.live, self.at = self.run(), live, now
             return self.cached
+        finally:
+            self.lock.release()
+
+    def revalidate(self, live: frozenset[str], now: float) -> None:
+        """Args:
+            live: live_ids() of the queue entries the hub reads.
+            now: epoch seconds.
+        """
+        if (live != self.live or now - self.at >= ORDER_SECONDS) and self.lock.acquire(blocking=False):
+            self.order_refresh = threading.Thread(target=self.get_again, args=(live, now), daemon=True)
+            self.order_refresh.start()
+
+    def get_again(self, live: frozenset[str], now: float) -> None:
+        """Args:
+            live: the live ids the run reads for.
+            now: the epoch seconds the run is stamped with.
+        """
+        try:
+            self.cached, self.live, self.at = self.run(), live, now
         finally:
             self.lock.release()
