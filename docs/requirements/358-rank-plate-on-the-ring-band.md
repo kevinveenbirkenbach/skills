@@ -62,5 +62,5 @@ flowchart TD
 - Integration:
   - [ ] n/a: rendering only, no hub API.
 - E2E:
-  - [ ] Bounding boxes of face and plate on the agent list, the Match
+  - [x] Bounding boxes of face and plate on the agent list, the Match
         deck and the agent dialog.

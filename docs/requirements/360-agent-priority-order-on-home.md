@@ -52,7 +52,7 @@ flowchart TD
 - Unit:
   - [x] The shared list renders in the widget with drag handles and keys.
 - Integration:
-  - [ ] An order saved from the widget is the order the hub returns.
+  - [x] An order saved from the widget is the order the hub returns.
 - E2E:
-  - [ ] Drag in the Home widget, save, and the Agent priority page shows
+  - [x] Drag in the Home widget, save, and the Agent priority page shows
         the new order.

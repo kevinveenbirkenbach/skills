@@ -57,7 +57,7 @@ flowchart TD
 - [ ] Below the avatar, top to bottom: name with status and day, subtitle
       with former names and birth date, priority row, flow strip, office
       chips, tabs.
-- [ ] 🔔, 📣, 💬 and ✕ sit inside the band at its right end.
+- [x] 🔔, 📣, 💬 and ✕ sit inside the band at its right end.
 - [ ] Offices that do not fit one line end in a "+N" chip whose tooltip
       lists the rest.
 
@@ -75,5 +75,5 @@ flowchart TD
 - Integration:
   - [x] A ▲ sent through the hub API changes the order the page reads.
 - E2E:
-  - [ ] An opened agent dialog: band colour, avatar position, actions in
+  - [x] An opened agent dialog: band colour, avatar position, actions in
         the band, ▲ changes the rank.
