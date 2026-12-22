@@ -403,6 +403,18 @@
 
   /**
    * @param {Object} box a box of rows.
+   * @param {Object} marked {who, keys} of a mark that is picked or let go.
+   * Makes the next draw of the Timeline keep the lane of that mark on its page of lanes, if the page shows it now:
+   * the entries of a mark take room from the lanes and give it back, so the lanes are paged anew whenever a mark is
+   * picked or let go. A lane on another page stays there, so a page the operator turned to is not undone.
+   */
+  function rowLaneHeld(box, marked) {
+    const shown = [...box.body.querySelectorAll("[data-lane]")].some((lane) => lane.dataset.lane === marked.who);
+    box.carried = shown ? marked.keys.find((key) => box.byKey.has(key)) || "" : "";
+  }
+
+  /**
+   * @param {Object} box a box of rows.
    * @param {Element} from the stop of a plain list that holds the focus.
    * @param {number} by 1 for Right, -1 for Left.
    * @param {Function} go (stop) => whether it took the focus.
@@ -439,6 +451,7 @@
       box.group = box.group === stop.dataset.group ? null : stop.dataset.group;
     } else if (stop.dataset.mark !== undefined) {
       const marked = {who: stop.dataset.who, keys: stop.dataset.mark.split("\u0001")};
+      rowLaneHeld(box, marked);
       box.marked = box.marked && box.marked.who === marked.who && box.marked.keys.join() === marked.keys.join() ? null : marked;
       roomRewind(`${box.words.pager}/marked`);
     } else if (box.frame.view === "split") {
@@ -547,6 +560,9 @@
       const shut = box.open && box.open === row ? "open" : box.marked && (stop.closest('[data-stops="marked"]') || stop.getAttribute("aria-pressed") === "true") ? "marked" : "";
       if (shut) {
         event.preventDefault();
+        if (shut === "marked") {
+          rowLaneHeld(box, box.marked);
+        }
         box[shut] = shut === "open" ? "" : null;
         box.reveal = shut === "open" ? row : "";
         box.redraw();

@@ -43,6 +43,7 @@ STATE = """(async () => {@HELPERS@
 })()"""
 FIRST = "#main .rows-box [data-stop]"
 PANEL = '#main [data-stops="marked"] [data-stop]'
+CROSS = '#main .rows-marked button[aria-label="Close the entries of the mark"]'
 NEXT = '#main .rows-foot .leaf-pager-turn[aria-label="Next page"]'
 PLAN = (
     ("start", {}),
@@ -79,11 +80,15 @@ PLAN = (
     ("first", {"keys": ["Home"]}),
     ("along", {"keys": ["ArrowRight"]}),
     ("lane", {"keys": ["ArrowDown"]}),
+    ("low", {"keys": ["PageDown"]}),
     ("mark", {"keys": ["Enter"]}),
     ("listed", {"tabTo": PANEL}),
     ("entry", {"keys": ["Enter"]}),
     ("closed", {"keys": ["Escape"]}),
     ("gone", {"keys": ["Escape"]}),
+    ("again", {"keys": ["Enter"]}),
+    ("cross", {"tabTo": CROSS}),
+    ("crossed", {"keys": ["Enter"]}),
     ("wrap", {"keys": ["v"]}),
     ("reverse", {"keys": ["Shift+v"]}),
     ("pager", {"tabTo": NEXT}),
@@ -182,6 +187,12 @@ class TestRowsKeyboard(base.OrchestratorE2ECase):
             self.assertEqual(seen("entry", "open"), ([found["listed"]["row"]],), found["entry"])
             self.assertEqual(seen("closed", "open", "panel"), ([], found["mark"]["panel"]), found["closed"])
             self.assertEqual(seen("gone", "panel", "group", "onStop"), (0, "main", True), found["gone"])
+        with self.subTest(page=name, part="Timeline: the lane of a mark stays on the page when its entries open and close"):
+            self.assertEqual(seen("mark", "lane", "stop"), seen("low", "lane", "stop"), found["mark"])
+            self.assertEqual(seen("gone", "lane", "stop"), seen("low", "lane", "stop"), found["gone"])
+            self.assertEqual(found["again"]["panel"], found["mark"]["panel"], found["again"])
+            self.assertEqual(found["cross"]["label"], "Close the entries of the mark", found["cross"])
+            self.assertEqual(seen("crossed", "panel", "lane", "stop", "onStop"), (0, *seen("low", "lane", "stop"), True), found["crossed"])
         with self.subTest(page=name, part="the pager and the switch take the keyboard"):
             self.assertEqual(found["pager"]["label"], "Next page", found["pager"])
             self.assertNotEqual(found["turn"]["page"], found["pager"]["page"], found["turn"])

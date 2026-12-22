@@ -78,6 +78,7 @@
       const listed = rowPage(box, [list], `${box.words.pager}/marked`, rows, "line");
       head.replaceChildren(h("span", {class: "row-who"}, rows[0].sender()), h("span", {class: "muted"}, rowCount(rows.length)),
         iconBtn("bi-x-lg", "Close the entries of the mark", "btn small ghost", () => {
+          rowLaneHeld(box, box.marked);
           box.marked = null;
           box.redraw();
           box.body.querySelector('[data-stops="main"] [tabindex="0"]').focus({preventScroll: true});
