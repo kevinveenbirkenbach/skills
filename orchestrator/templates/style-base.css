@@ -54,7 +54,7 @@ h1 { margin: 0; font-size: var(--fs-lg); font-weight: 680; letter-spacing: -.01e
 .badge[hidden] { display: none; }
 .badge.urgent { background: var(--accent); color: var(--on-accent); }
 .tab-group > .badge-pill { display: inline-flex; margin-inline: calc(var(--sp-2) - var(--sp-3) - 2px) var(--sp-3); }
-.badge-pill > a.badge { text-decoration: none; }
+.badge-pill > a.badge { min-width: 24px; line-height: 24px; text-decoration: none; }
 .badge.badge-running { background: var(--ok); color: var(--on-accent); }
 .badge-pill > .badge:not([hidden]) + .badge-running { border-start-start-radius: 0; border-end-start-radius: 0; }
 .badge-pill > .badge:has(+ .badge-running:not([hidden])) { border-start-end-radius: 0; border-end-end-radius: 0; }

@@ -24,6 +24,7 @@ RING_AA = 3
 TARGET = 24
 SKY_VIEWS = ("#tasks/operator", "#tasks/list", "#tasks/board", "#tasks/rasci", "#tasks/gantt", "#tasks/burn", "#rules/keys")
 FILLED_VIEWS = ("#home", "#radio", "#rules/rules", "#tasks/operator")
+TARGET_VIEWS = ("#home", "#tasks/operator", "#tasks/board")
 LOOK = r"""
   const paint = document.createElement("canvas").getContext("2d", {willReadFrequently: true});
   paint.canvas.width = paint.canvas.height = 1;
@@ -152,6 +153,29 @@ HOVERED = """(async () => {@HELPERS@@LOOK@
     })).filter(Boolean),
   };
 })()"""
+TARGETS = """(async () => {@HELPERS@@LOOK@
+  await ready();
+  // WCAG 2.5.8: a target is @TARGET@ px in both directions, or a @TARGET@ px circle on its centre touches no other target
+  // and no other small target's circle; a link in a sentence and a native checkbox or radio keep their own size.
+  const controls = all('a[href], button, summary, select, input:not([type="hidden"]), textarea, [role="button"], [role="tab"], [tabindex]:not([tabindex="-1"])').filter((node) => seen(node) && !off(node))
+    .filter((node) => !(node.matches("a") && getComputedStyle(node).display === "inline" && node.parentElement.textContent.trim() !== text(node)))
+    .filter((node) => !(node.matches('input[type="checkbox"], input[type="radio"]') && getComputedStyle(node).appearance !== "none"));
+  const boxes = controls.map((node) => ({node, box: node.getBoundingClientRect()})).filter(({box}) => box.width > 0 && box.height > 0 && box.bottom > 0 && box.top < innerHeight && box.right > 0 && box.left < innerWidth);
+  const small = ({box}) => box.width < @TARGET@ - 0.5 || box.height < @TARGET@ - 0.5;
+  const centre = ({box}) => [box.left + box.width / 2, box.top + box.height / 2];
+  const reach = (one, other) => {
+    const [x, y] = centre(one);
+    if (small(other)) {
+      const [ox, oy] = centre(other);
+      return Math.hypot(x - ox, y - oy) < @TARGET@;
+    }
+    const dx = Math.max(other.box.left - x, 0, x - other.box.right);
+    const dy = Math.max(other.box.top - y, 0, y - other.box.bottom);
+    return Math.hypot(dx, dy) < @TARGET@ / 2;
+  };
+  return boxes.filter(small).filter((one) => boxes.some((other) => other !== one && !one.node.contains(other.node) && !other.node.contains(one.node) && reach(one, other)))
+    .map(({node, box}) => `${pathOf(node)} "${name(node).slice(0, 24)}" ${Math.round(box.width)}x${Math.round(box.height)}`);
+})()"""
 
 
 def probe(source: str) -> str:
@@ -211,3 +235,9 @@ class TestUxReview(base.OrchestratorE2ECase):
             found = self.walk(f"hover-{theme}", ("#home",), DESK, HOVERED, hover=spot)["#home"]
             with self.subTest(theme=theme, view="banner button under the pointer"):
                 self.assertEqual(found, {"hovered": 1, "weak": []})
+
+    def test_small_controls_keep_room_to_hit(self):
+        for size in (DESK, PHONE):
+            for view, found in self.walk(f"targets-{size[0]}", TARGET_VIEWS, size, TARGETS).items():
+                with self.subTest(width=size[0], view=view):
+                    self.assertEqual(found, [])
