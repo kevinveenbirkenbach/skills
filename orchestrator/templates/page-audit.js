@@ -95,7 +95,7 @@
       }, 250);
     }}});
     const box = rowBox("audit", {label: "Audit rows", list: "audit-list", pager: "audit", who: "Actor", empty: () => h("p", {class: "muted rows-none"}, "No audit rows match.")}, () => drawAudit(true));
-    const views = rowSwitch(box, ["audit-view", "audit-view-back"]);
+    const views = rowSwitch(box, (attrs) => keyAttrs("audit-view", attrs), (attrs) => keyAttrs("audit-view-back", attrs));
     audit.dom = {kind, actor, box, warn: h("p", {class: "audit-warn", role: "alert", hidden: true}),
       more: h("button", {type: "button", class: "btn small icon-only audit-more", hidden: true, "aria-label": "Older rows", "data-tip": "Older rows: load the next page", on: {click: () => fetchAudit(true)}}, icon("bi-clock-history"))};
     window.setTimeout(refetch, 0);

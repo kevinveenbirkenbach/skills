@@ -44,7 +44,7 @@
     const name = slim ? ROW_LANE_NAME_SLIM : ROW_LANE_NAME;
     const axis = rowPart(box, box.body, "axis", () => h("div", {class: "rows-axis", "aria-hidden": "true"}));
     const lanes = rowList(box, box.body, "main", "rows-lanes");
-    const panel = rowPart(box, box.body, "marked", () => h("section", {class: "rows-marked", "aria-label": "Entries of the mark"}));
+    const panel = rowPart(box, box.body, "panel", () => h("section", {class: "rows-marked", "aria-label": "Entries of the mark"}));
     tinted(box.body, "--rows-name", String(name));
     const [from, to] = how.range;
     const ticks = slim ? 3 : ROW_TICKS;

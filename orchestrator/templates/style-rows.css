@@ -6,7 +6,7 @@ main:has(> .rows-screen) { display: flex; flex-direction: column; padding-bottom
 .rows-screen-list { display: flex; flex: 1; flex-direction: column; gap: var(--sp-2); min-height: 0; }
 .rows-box { --rows-line: 32px; display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; min-height: 0; }
 .rows-body { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
-.rows-list { flex: 1 1 0; min-width: 0; min-height: 0; margin: 0; padding: 0; overflow: hidden; list-style: none; }
+.rows-body .rows-list { display: block; flex: 1 1 0; min-width: 0; min-height: 0; margin: 0; padding: 0; overflow: hidden; list-style: none; }
 .rows-list > [data-tall] { max-height: var(--room); overflow-y: auto; }
 .rows-foot { display: flex; flex: none; align-items: center; gap: var(--sp-3); box-sizing: border-box; height: 40px; padding: 0 var(--sp-3); border-top: 1px solid var(--line); }
 .rows-note { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 0; font-size: var(--fs-sm); white-space: nowrap; }
@@ -53,7 +53,7 @@ main:has(> .rows-screen) { display: flex; flex-direction: column; padding-bottom
 
 .rows-box[data-frame="cards"] > .rows-body, .rows-box[data-frame="columns"] > .rows-body { padding: var(--sp-2); }
 .rows-cards { display: grid; flex: 1; grid-template-columns: repeat(var(--rows-across), minmax(0, 1fr)); gap: var(--sp-2); min-height: 0; }
-.rows-cards > .rows-list { display: grid; gap: var(--sp-2); align-content: start; }
+.rows-body .rows-cards > .rows-list { display: grid; gap: var(--sp-2); align-content: start; }
 .rows-cards .row-card { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: var(--sp-2); padding: var(--sp-2) var(--sp-3); border: 1px solid var(--line); border-radius: var(--radius-sm); cursor: auto; }
 .rows-cards .row-card.audit-row { grid-template-columns: minmax(0, 1fr); }
 .rows-cards .row-card.audit-row > * { grid-column: 1; margin: 0; }

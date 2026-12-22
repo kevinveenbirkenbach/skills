@@ -175,17 +175,29 @@
 
   /**
    * @param {Object} entry a stream entry.
-   * @returns {Object} {attrs, parts, waiting, alarm, blocked, item}: the attributes of its element, parts(), which
-   * draws the whole entry with every action it has, whether it waits for the operator, whether it is an alarm, why
-   * it is blocked ("" when it is not) and its waiting inbox item, or null.
+   * @returns {boolean} whether it waits for the operator: a waiting entry that is not answered yet.
+   */
+  const entryWaits = (entry) => Boolean(entry.waiting && !(entry.kind === "operator" && entry.ref.answered));
+  const entryAlarm = (entry) => entry.kind === "radio" && (entry.part === "mayday" || entry.part === "pan-pan");
+
+  /**
+   * @param {Object} entry a stream entry.
+   * @returns {Object|null} the inbox item it waits with, null for an entry that does not wait.
+   */
+  const entryItem = (entry) => (entryWaits(entry) ? inboxOf(entry) : null);
+
+  /**
+   * @param {Object} entry a stream entry.
+   * @returns {Object} {attrs, parts, blocked, item}: the attributes of its element, parts(), which draws the whole
+   * entry with every action it has, why it is blocked ("" when it is not) and its waiting inbox item, or null.
    */
   function entryLook(entry) {
     const answered = entry.kind === "operator" && entry.ref.answered;
-    const item = entry.waiting && !answered ? inboxOf(entry) : null;
-    const alarm = entry.kind === "radio" && (entry.part === "mayday" || entry.part === "pan-pan");
+    const item = entryItem(entry);
+    const alarm = entryAlarm(entry);
     const blocked = (item && item.blocked) || (entry.kind === "operator" && entry.ref.blocked) || (entry.ref && entry.ref.status === "claude" ? IN_CLAUDE_HINT : "") || "";
     const ledger = entry.kind === "radio" && entry.text ? RadioSet.ledgerOf(entry, state.messages, HUMAN) : null;
-    const attrs = {class: `entry k-${entry.kind}${entry.waiting && !answered ? " waiting" : ""}${alarm ? " alarm" : ""}`, "data-ref": item ? keyOf(item) : null, "data-item": `message:${entry.ts}/${entry.id}`, "data-to": item && item.to ? item.to : null, "data-sent": ledger ? ledger.id : null,
+    const attrs = {class: `entry k-${entry.kind}${entryWaits(entry) ? " waiting" : ""}${alarm ? " alarm" : ""}`, "data-ref": item ? keyOf(item) : null, "data-item": `message:${entry.ts}/${entry.id}`, "data-to": item && item.to ? item.to : null, "data-sent": ledger ? ledger.id : null,
       "data-blocked": blocked ? "" : null, "data-answered": answered ? "" : null};
     const parts = () => {
       const code = streamCode(entry, item);
@@ -202,7 +214,7 @@
           item ? feedbackList(keyOf(item)) : null,
           item && !code ? h("div", {class: "line-actions"}, actionsFor(item)) : null)];
     };
-    return {attrs, parts, waiting: Boolean(entry.waiting && !answered), alarm, blocked, item};
+    return {attrs, parts, blocked, item};
   }
 
   /**
@@ -222,7 +234,11 @@
    */
   function eventRow(entry) {
     const look = entryLook(entry);
-    return h("li", {...look.attrs, title: look.blocked || null}, look.parts());
+    const row = h("li", look.attrs, look.parts());
+    if (look.blocked) {
+      FullText.tip(row, look.blocked);
+    }
+    return row;
   }
 
   const STREAM_LINE = 400;
@@ -248,24 +264,27 @@
     const seen = () => look || (look = entryLook(entry));
     const radio = entry.kind === "radio" && entry.agent;
     const ref = entry.ref || {};
-    return {key: `${entry.ts}/${entry.id}`, ts: entry.ts, who: entry.agent || (entry.session ? entry.session.slice(0, 8) : ""), to: radio ? (ref.to.length ? ref.to.join(", ") : "all") : "",
-      stamp: `${entry.waiting ? 1 : 0}${ref.status || ""}${ref.answered || ""}${ref.choice || ""}${ref.gate || ""}`, text: entryLine(entry),
-      sig: () => JSON.stringify([entry, seen().item && withoutOutput(seen().item)]),
+    return {key: `${entry.ts}/${entry.id}`, ts: entry.ts, who: entry.agent || (entry.session ? entry.session.slice(0, 8) : ""),
+      get to() {
+        return radio ? (ref.to.length ? ref.to.join(", ") : "all") : "";
+      },
+      get text() {
+        return entryLine(entry);
+      },
+      stamp: `${entry.waiting ? 1 : 0}${ref.status || ""}${ref.answered || ""}${ref.choice || ""}${ref.gate || ""}`, waiting: entryWaits(entry), alarm: entryAlarm(entry),
+      sig: () => {
+        const item = entryItem(entry);
+        return JSON.stringify([entry, item && withoutOutput(item)]);
+      },
       sender: () => entrySender(entry) || h("span", {class: "agent-link"}, "–"), tag: () => kindPill(entry), whole: () => seen().parts(),
-      get waiting() {
-        return seen().waiting;
-      },
-      get alarm() {
-        return seen().alarm;
-      },
       get attrs() {
         return seen().attrs;
       },
       dress: (node, tipped) => {
         if (seen().blocked) {
-          tipped.title = seen().blocked;
+          FullText.tip(tipped, seen().blocked);
         }
-        return paintTint(node, CardTint.tintOf(streamTintLook(entry)), tipped);
+        return paintTint(node, CardTint.tintOf(streamTintLook(entry)), seen().blocked ? null : tipped);
       }};
   }
 
@@ -404,7 +423,7 @@
     const saved = h("div", {class: "chips", role: "group", "aria-label": "Saved views"});
     const focus = h("div", {class: "chips"});
     const box = rowBox(filter.view || STREAM_CUSTOM, {label: "Stream entries", list: "feed", pager: "stream", who: "Agent", empty: streamEmpty}, () => drawStream("paged"));
-    const views = rowSwitch(box, ["stream-view", "stream-view-back"]);
+    const views = rowSwitch(box, (attrs) => keyAttrs("stream-view", attrs), (attrs) => keyAttrs("stream-view-back", attrs));
     const list = h("div", {class: "rows-screen-list", "data-panel": "stream"}, box.root);
     const options = h("div", {class: "stack stream-filters", role: "group", "aria-label": "Stream filters"}, focus,
       h("h3", {}, "Kinds"), kinds, h("h3", {}, "Transcript parts"), parts, h("h3", {}, "Saved views"), saved, h("h3", {}, "Custom time range"), customRange());

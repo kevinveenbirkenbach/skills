@@ -385,7 +385,7 @@
     }
     Object.assign(kept, {width, height});
     if (!spec.count || height <= 0) {
-      spec.boxes.forEach((box) => box.replaceChildren());
+      spec.boxes.forEach((box) => syncRows(box, []));
       kept.first = 0;
       return {first: 0, last: 0, page: 0, pages: 1, pager: null, open: () => null};
     }

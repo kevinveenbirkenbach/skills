@@ -33,39 +33,40 @@
     const box = {name, words, redraw, body, foot, root: null, rows: [], byKey: new Map(), view: "", frame: null, open: "", picked: "", group: null, marked: null,
       at: {}, reveal: "", drawn: "", nodes: new Map(), used: new Map(), shown: [], paged: null};
     box.root = h("div", {class: "rows-box card flush", "data-rows": name, role: "region", "aria-label": words.label}, body, foot);
-    body.addEventListener("click", (event) => rowClick(box, event));
-    body.addEventListener("keydown", (event) => rowKey(box, event));
-    body.addEventListener("focusin", (event) => rowFocused(box, event));
+    box.root.addEventListener("click", (event) => rowClick(box, event));
+    box.root.addEventListener("keydown", (event) => rowKey(box, event));
+    box.root.addEventListener("focusin", (event) => rowFocused(box, event));
     return box;
   }
 
   /**
    * @param {Object} box a box of rows.
-   * @param {string[]} keys the Shortcuts.TABLE ids of the keys that step to the next and to the previous view.
+   * @param {Function} onward (attrs) => the attributes of the button that the key of the next view presses, as
+   * keyAttrs() of the page's Shortcuts.TABLE entry gives them.
+   * @param {Function} back the same for the key of the previous view.
    * @returns {Object} {node, fill}: one group of icon buttons, one per view, the shown one pressed; fill() sets it to
-   * the view of the box's name, as after the page gave the box another name. The button of the next and of the
-   * previous view carry the two keys, so pressKey() finds them.
+   * the view of the box's name, as after the page gave the box another name.
    */
-  function rowSwitch(box, keys) {
+  function rowSwitch(box, onward, back) {
     const node = h("div", {class: "segmented row-switch", role: "group", "aria-label": "View"});
-    const pick = (id) => {
+    const pick = (id) => fadeTransition(() => {
       const focused = node.contains(document.activeElement);
       ViewStore.update("rows.views", (views) => ({...views, [box.name]: id}));
       if (focused) {
         node.querySelector(`[data-view="${id}"]`).focus();
       }
-    };
+    }, box.root);
     const fill = () => {
       const view = rowView(box.name);
       node.replaceChildren(...RowViews.VIEWS.map(([id, label, glyph]) => {
-        const key = id === RowViews.step(view, 1) ? keys[0] : id === RowViews.step(view, -1) ? keys[1] : "";
-        return h("button", {type: "button", class: "icon-only", "data-view": id, "aria-pressed": String(id === view), ...(key ? keyAttrs(key, named(label)) : named(label)), on: {click: () => pick(id)}}, icon(glyph));
+        const keyed = id === RowViews.step(view, 1) ? onward : id === RowViews.step(view, -1) ? back : (attrs) => attrs;
+        return h("button", {type: "button", class: "icon-only", "data-view": id, "aria-pressed": String(id === view), ...keyed(named(label)), on: {click: () => pick(id)}}, icon(glyph));
       }));
     };
-    if (rowListeners.has(keys[0])) {
-      rowListeners.get(keys[0])();
+    if (rowListeners.has(box.words.pager)) {
+      rowListeners.get(box.words.pager)();
     }
-    rowListeners.set(keys[0], ViewStore.on("rows.views", () => {
+    rowListeners.set(box.words.pager, ViewStore.on("rows.views", () => {
       if (node.isConnected) {
         fill();
         box.redraw();
@@ -192,9 +193,10 @@
       return false;
     }
     if (!box.frame || box.frame.view !== frame) {
+      const body = h("div", {class: "rows-body"});
+      box.body.replaceWith(body);
+      box.body = body;
       box.frame = {view: frame, parts: new Map()};
-      box.body.replaceChildren();
-      box.body.className = "rows-body";
       box.nodes = new Map();
       [box.picked, box.open] = frame === "split" ? [box.open || box.picked, ""] : [box.picked, box.open];
     }
