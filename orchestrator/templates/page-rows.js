@@ -34,7 +34,7 @@
     const body = h("div", {class: "rows-body"});
     const foot = h("div", {class: "rows-foot"});
     const box = {name, words, redraw, body, foot, hint: h("span", {class: "rows-hint muted"}), root: null, rows: [], byKey: new Map(), view: "", frame: null, open: "", picked: "", group: null, marked: null,
-      at: {}, reveal: "", carried: "", drawn: "", named: name, rewound: false, nodes: new Map(), used: new Map(), shown: [], paged: null};
+      at: {}, reveal: "", carried: "", drawn: "", named: name, rewound: false, settling: false, nodes: new Map(), used: new Map(), shown: [], paged: null};
     box.root = h("div", {class: "rows-box card flush", "data-rows": name, role: "region", "aria-label": words.label}, body, foot);
     box.root.addEventListener("click", (event) => rowClick(box, event));
     box.root.addEventListener("keydown", (event) => rowKey(box, event));
@@ -331,10 +331,18 @@
     const holds = (node) => node.dataset.row === row.key || node.dataset.group === row.who || (node.dataset.mark !== undefined && node.dataset.mark.split("\u0001").includes(row.key));
     const again = stops.find((node) => node.dataset.stop === lost.id) || (row && stops.find(holds)) || stops.find((node) => node.getAttribute("tabindex") === "0");
     if (again) {
+      box.settling = true;
       again.focus({preventScroll: true});
+      box.settling = false;
     }
   }
 
+  /**
+   * @param {Object} box a box of rows.
+   * @param {FocusEvent} event a focusin inside it.
+   * Makes the focused stop the tab stop of its group. In List and content the focus picks its row, unless the box
+   * itself moved the focus there after a draw (rowStops()): what the right side shows only changes by the operator.
+   */
   function rowFocused(box, event) {
     const stop = event.target.closest("[data-stop]");
     if (stop && stop === event.target) {
@@ -342,7 +350,7 @@
       box.at[group.dataset.stops] = stop.dataset.stop;
       group.querySelectorAll('[data-stop][tabindex="0"]').forEach((node) => node.setAttribute("tabindex", "-1"));
       stop.setAttribute("tabindex", "0");
-      if (box.frame && box.frame.view === "split" && stop.dataset.row && box.picked !== stop.dataset.row) {
+      if (!box.settling && box.frame && box.frame.view === "split" && stop.dataset.row && box.picked !== stop.dataset.row) {
         box.picked = stop.dataset.row;
         box.redraw();
       }

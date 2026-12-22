@@ -1,0 +1,196 @@
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import sys
+import time
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE.parent), str(HERE)]
+
+import hub_e2e_kit as base
+import hub_e2e_rows as rows
+from hub_support import ASK
+
+LONG = "\n".join(f"echo line {number}" for number in range(1, 201))
+TWO_LINES = "echo ok # only a note\nrm -rf ./data"
+SPOKEN = "status \u202edlrow\u202c\u200b ok"
+LEAVES_IN = 20
+AUDITS = 250
+FIRST = "#main .rows-box [data-stop]"
+GROWN = """(async () => {@HELPERS@@ROWS@
+  await streamShowsAll();
+  const rowOf = () => document.querySelector('#main li.entry[data-ref="@LONG@"]');
+  const line = await untilPaged(rowOf, 12000);
+  if (!line) {
+    return {error: text(document.getElementById("main")).slice(0, 300)};
+  }
+  const row = await wholeEntry(line);
+  const list = row.closest(".rows-list");
+  const frame = () => list.getBoundingClientRect();
+  const before = {tall: row.hasAttribute("data-tall"), cut: row.getBoundingClientRect().bottom > frame().bottom + 1, rows: all("[data-row]", list).length};
+  row.querySelector(".code-box .code-eye").click();
+  const grown = await until(() => (rowOf() && rowOf().hasAttribute("data-tall") ? rowOf() : null), 5000);
+  await sleep(400);
+  if (!grown) {
+    const now = rowOf();
+    return {error: `the opened box did not page anew: ${now ? `${Math.round(now.getBoundingClientRect().bottom)} > ${Math.round(frame().bottom)}` : "the entry left the page"}`};
+  }
+  const edge = grown.getBoundingClientRect();
+  grown.scrollTop = grown.scrollHeight;
+  await sleep(300);
+  const actions = all("button", grown.querySelector(".code-foot")).filter((node) => !node.classList.contains("code-eye"));
+  const last = actions[actions.length - 1];
+  const spot = last.getBoundingClientRect();
+  const hit = document.elementFromPoint(spot.left + spot.width / 2, spot.top + spot.height / 2);
+  return {before, rows: all("[data-row]", list).length, inside: edge.bottom <= frame().bottom + 1 && edge.top >= frame().top - 1, scrolls: grown.scrollHeight > grown.clientHeight + 1,
+    actions: actions.map(name), reach: spot.top >= frame().top - 1 && spot.bottom <= frame().bottom + 1, hit: Boolean(hit) && last.contains(hit),
+    page: document.scrollingElement.scrollHeight > innerHeight + 1, main: document.getElementById("main").scrollHeight > document.getElementById("main").clientHeight + 1, gap: boxEdges().gap};
+})()"""
+LINES = """(async () => {@HELPERS@@ROWS@
+  await streamShowsAll();
+  const line = await untilPaged(() => document.querySelector('#main li.entry[data-ref="@HIDDEN@"]'), 12000);
+  if (!line) {
+    return {error: text(document.getElementById("main")).slice(0, 300)};
+  }
+  const chip = line.querySelector(":scope > .row-head > .row-text > .cmd-chip");
+  const command = {chip: Boolean(chip), shown: chip ? chip.textContent : "", tab: chip ? chip.getAttribute("tabindex") : null, lines: chip ? chip.getClientRects().length : 0};
+  const said = await untilPaged(() => all("#main li.entry.k-radio").find((node) => text(node).includes("status")), 12000);
+  return {command, radio: said ? text(said.querySelector(":scope > .row-head > .row-text")) : null};
+})()"""
+TABBED = """(async () => {@HELPERS@
+  const now = document.activeElement;
+  return {body: Boolean(now) && Boolean(now.closest(".rows-body")), where: now ? `${now.tagName}.${now.className}` : ""};
+})()"""
+SWITCHED = """(async () => {@HELPERS@
+  await until(() => document.querySelector('#main .rows-box[data-view="cards"]'), 5000);
+  await sleep(1200);
+  const now = document.activeElement;
+  return {view: document.querySelector("#main .rows-box").dataset.view, focused: now ? now.dataset.view || `${now.tagName}.${now.className}` : ""};
+})()"""
+OLDER = """(async () => {@HELPERS@
+  const span = () => text(document.querySelector("#main .rows-foot .rows-span")) || "";
+  const loaded = await until(() => span().endsWith("of 200"), 8000);
+  await sleep(300);
+  const now = document.activeElement;
+  return {loaded: Boolean(loaded), span: span(), focused: Boolean(now) && now.classList.contains("audit-more"), where: now ? `${now.tagName}.${now.className}` : ""};
+})()"""
+SEARCHED = """(async () => {@HELPERS@@ROWS@
+  const at = () => text(document.querySelector("#main .rows-foot .leaf-pager-at")) || "";
+  const span = () => text(document.querySelector("#main .rows-foot .rows-span")) || "";
+  for (const page of [2, 3]) {
+    turnOf(footPager(), "Next page").click();
+    await until(() => at().startsWith(`${page}/`), 4000);
+  }
+  const turned = at();
+  const search = document.querySelector('input[aria-label="Search the audit log"]');
+  search.value = "item-1";
+  search.dispatchEvent(new Event("input", {bubbles: true}));
+  const found = await until(() => !span().endsWith("of 200") && span(), 8000);
+  await sleep(300);
+  return {turned, found: Boolean(found), span: span(), at: at(), first: text(document.querySelector("#main li.audit-row .row-text"))};
+})()"""
+LEFT = """(async () => {@HELPERS@
+  await streamShowsAll();
+  await rowView("split");
+  const pane = () => document.querySelector("#main .rows-pane");
+  const line = await untilPaged(() => all("#main .rows-list li.entry.k-radio").find((node) => text(node).includes("status")), 12000);
+  if (!line || !pane()) {
+    return {error: text(document.getElementById("main")).slice(0, 300)};
+  }
+  const key = line.dataset.row;
+  line.querySelector(":scope > .row-head").click();
+  const shown = await until(() => all(".row-pane", pane()).find((node) => node.dataset.row === key), 5000);
+  const picked = {shown: Boolean(shown), current: all('#main .rows-list [aria-current="true"]').map((node) => node.dataset.row), focused: document.activeElement === line};
+  const left = await until(() => !all("#main [data-row]").some((node) => node.dataset.row === key), 70000);
+  await sleep(900);
+  const gone = {left: Boolean(left), entries: all(".row-pane", pane()).length, actions: all("button", pane()).length, says: text(pane()), current: all('#main .rows-list [aria-current="true"]').length,
+    listed: all("#main .rows-list li.entry").length, waiting: all("#main .rows-list li.entry.waiting").length};
+  const next = document.querySelector("#main .rows-list li.entry");
+  next.querySelector(":scope > .row-head").click();
+  const again = await until(() => pane().querySelector(".row-pane"), 5000);
+  return {key, picked, gone, again: again ? again.dataset.row : null, clicked: next.dataset.row};
+})()"""
+
+
+@unittest.skipUnless(shutil.which(os.environ.get("CHROMIUM", "chromium")), "no Chromium")
+class TestRowsEntry(base.OrchestratorE2ECase):
+    def setUp(self):
+        super().setUp()
+        self.now = time.time()
+        said = {"ts": self.now - 5, "from": "Stage", "to": [], "text": SPOKEN, "class": "newsletter", "v": 2}
+        self.write_council({"news.jsonl": self.jsonl([*rows.radio_rows(60, self.now, 30), said])})
+        self.long = f"ask:{self.create_ask({**ASK, 'command': LONG, 'timeout': 3600})}"
+        self.hidden = f"ask:{self.create_ask({**ASK, 'command': TWO_LINES, 'timeout': 3600})}"
+
+    def driven(self, label: str, steps: list[dict]) -> list[dict]:
+        fill = {"@HELPERS@": base.HELPERS, "@ROWS@": rows.ROWS_JS, "@LONG@": self.long, "@HIDDEN@": self.hidden}
+        for at, step in enumerate(steps):
+            for mark, value in fill.items():
+                step["probe"] = step["probe"].replace(mark, value)
+            step["shot"] = self.shot(f"{step['width']}-rows-{label}-{at}")
+        data = self.drive(steps, None)
+        (base.OUT / f"chromium-rows-{label}.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
+        self.assertEqual(data["errors"], [], data)
+        for found in data["results"]:
+            self.assertNotIn("error", found, found)
+        return data["results"]
+
+    def opened(self, name: str, label: str, width: int, height: int) -> dict:
+        return {"width": width, "height": height, "url": f"http://localhost:{self.port}/?{label}{rows.PAGES[name][0]}", "wait": 1500}
+
+    def test_chromium_an_entry_that_grows_is_paged_anew_and_scrolls_inside_itself_with_its_actions_in_reach(self):
+        (found,) = self.driven("grown", [{**self.opened("stream", "grown", 1920, 1080), "probe": GROWN}])
+        self.assertEqual((found["before"]["tall"], found["before"]["cut"]), (False, False), found)
+        self.assertEqual((found["inside"], found["scrolls"], found["reach"], found["hit"]), (True, True, True, True), found)
+        self.assertGreaterEqual(len(found["actions"]), 2, found)
+        self.assertEqual((found["page"], found["main"]), (False, False), found)
+        self.assertLessEqual(abs(found["gap"]), 16, found)
+        self.assertLess(found["rows"], found["before"]["rows"], found)
+
+    def test_chromium_the_line_of_a_command_is_one_chip_and_no_line_hides_a_character(self):
+        (found,) = self.driven("lines", [{**self.opened("stream", "lines", 1366, 768), "probe": LINES}])
+        command = found["command"]
+        self.assertEqual((command["chip"], command["tab"], command["lines"]), (True, "-1", 1), found)
+        self.assertIn("⏎", command["shown"], found)
+        self.assertIn("rm -rf ./data", command["shown"], found)
+        self.assertFalse(set(found["radio"]) & {"\u202e", "\u202c", "\u200b"}, found)
+        self.assertIn("status", found["radio"], found)
+
+    def test_chromium_a_list_is_one_tab_stop_and_the_switch_and_the_foot_keep_the_focus(self):
+        cards = '#page-tools .row-switch [data-view="cards"]'
+        tabbed, switched = self.driven("tabs", [
+            {**self.opened("stream", "tabs", 1366, 768), "tabTo": FIRST, "keys": ["Tab"], "probe": TABBED},
+            {"width": 1366, "height": 768, "url": None, "wait": 200, "tabTo": cards, "keys": ["Enter"], "probe": SWITCHED}])
+        self.assertFalse(tabbed["body"], tabbed)
+        self.assertEqual((switched["view"], switched["focused"]), ("cards", "cards"), switched)
+        audit = self.httpd.hub.audit
+        for at in range(AUDITS):
+            audit.append(rows.AUDIT_KINDS[at % 3], rows.AGENTS[at % len(rows.AGENTS)], f"item-{at}", {"n": at})
+        older, searched = self.driven("foot", [
+            {**self.opened("audit", "foot", 1366, 768), "tabTo": "#main .audit-more", "keys": ["Enter"], "probe": OLDER},
+            {"width": 1366, "height": 768, "url": None, "wait": 200, "probe": SEARCHED}])
+        self.assertEqual((older["loaded"], older["focused"]), (True, True), older)
+        self.assertTrue(searched["turned"].startswith("3/"), searched)
+        self.assertTrue(searched["found"], searched)
+        self.assertTrue(searched["at"].startswith("1/"), searched)
+        self.assertIn("item-1", searched["first"], searched)
+
+    def test_chromium_a_picked_entry_that_leaves_empties_the_content_and_no_other_takes_its_place(self):
+        due = time.time() + LEAVES_IN
+        without = self.jsonl(rows.radio_rows(60, self.now, 30))
+        self.beside(lambda: time.time() > due and self.write_council({"news.jsonl": without}))
+        (found,) = self.driven("left", [{**self.opened("stream", "left", 1366, 768), "probe": LEFT}])
+        picked, gone = found["picked"], found["gone"]
+        self.assertEqual((picked["shown"], picked["current"], picked["focused"]), (True, [found["key"]], True), found)
+        self.assertGreater(gone["waiting"], 0, found)
+        self.assertEqual((gone["left"], gone["entries"], gone["actions"], gone["current"]), (True, 0, 0, 0), found)
+        self.assertIn("no longer listed", gone["says"], found)
+        self.assertEqual(found["again"], found["clicked"], found)
+
+
+if __name__ == "__main__":
+    unittest.main()

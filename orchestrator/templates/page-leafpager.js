@@ -329,14 +329,17 @@
    * @param {Object} kept a list's leafRooms entry.
    * @param {Map<Element, string>} shown the entries in its boxes and the id each one is measured under.
    * Redraws the list once a shown entry takes another height than its page was packed with, as after a code box in it
-   * opens or a field in it grows, so the page ends where the height ends again and nothing of the entry is cut off.
+   * opens or a field in it grows, so the page ends where the height ends again and nothing of the entry is cut off;
+   * the page that then holds that entry shows.
    */
   function watchRows(kept, shown) {
     if (!kept.sizes) {
       kept.sizes = new ResizeObserver(() => {
         window.cancelAnimationFrame(kept.sized);
         kept.sized = window.requestAnimationFrame(() => {
-          if ([...kept.shown].some(([node, id]) => node.isConnected && Math.abs(node.getBoundingClientRect().height - kept.heights.get(id)) > ROOM_FIT)) {
+          const grown = [...kept.shown].find(([node, id]) => node.isConnected && Math.abs(node.getBoundingClientRect().height - kept.heights.get(id)) > ROOM_FIT);
+          if (grown) {
+            [, kept.grown] = grown;
             kept.redraw();
           }
         });
@@ -429,7 +432,7 @@
    * (watchRows()).
    */
   function roomPage(spec) {
-    const kept = leafRooms[spec.key] || (leafRooms[spec.key] = {first: 0, turned: false, heights: new Map(), width: 0, height: 0, box: null, watch: null, frame: 0, sizes: null, sized: 0, shown: new Map(), redraw: spec.redraw});
+    const kept = leafRooms[spec.key] || (leafRooms[spec.key] = {first: 0, turned: false, heights: new Map(), width: 0, height: 0, box: null, watch: null, frame: 0, sizes: null, sized: 0, shown: new Map(), grown: null, redraw: spec.redraw});
     kept.redraw = spec.redraw;
     const [lead] = spec.boxes;
     const across = spec.boxes.length;
@@ -450,8 +453,9 @@
       const live = new Set(ids);
       [...kept.heights.keys()].filter((id) => !live.has(id)).forEach((id) => kept.heights.delete(id));
     }
-    const anchor = Math.min(spec.show >= 0 && !kept.turned ? spec.show : kept.first, spec.count - 1);
-    kept.turned = false;
+    const grown = kept.grown === null ? -1 : ids.indexOf(kept.grown);
+    const anchor = Math.min(grown >= 0 ? grown : spec.show >= 0 && !kept.turned ? spec.show : kept.first, spec.count - 1);
+    [kept.turned, kept.grown] = [false, null];
     spec.boxes.forEach((box) => box.style.setProperty("--room", `${height}px`));
     const tall = (node) => {
       node.toggleAttribute("data-tall", node.scrollHeight > height + 1);
