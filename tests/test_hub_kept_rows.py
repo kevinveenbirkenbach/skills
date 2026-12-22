@@ -141,12 +141,53 @@ class TestReadRows(unittest.TestCase):
             self.assertEqual(records.read_rows(self.file), [{"n": 2}])
         self.assertEqual(alive, [None])
 
+    def test_two_threads_that_miss_the_same_file_parse_it_once_and_share_its_rows(self):
+        self.file.write_text('{"n": 1}\n', encoding="utf-8")
+        look, missed, found = records.Held.held, threading.Event(), []
+        second = threading.Thread(target=lambda: found.append(records.read_rows(self.file)))
+
+        def looked(*args: object) -> object:
+            held = look(*args)
+            if threading.current_thread() is second and held is None:
+                missed.set()
+            return held
+
+        def parse(line: str) -> dict | None:
+            if threading.current_thread() is not second:
+                second.start()
+                self.assertTrue(missed.wait(10))
+            return self.parsed(line)
+
+        with mock.patch.object(records.Held, "held", looked), mock.patch.object(records, "parse_line", parse):
+            first = records.read_rows(self.file)
+            second.join(10)
+        self.assertEqual((first, self.parsed.calls), ([{"n": 1}], 1))
+        self.assertIs(found[0], first)
+
+    def test_a_parse_holds_up_no_reader_of_another_file(self):
+        other = self.file.with_name("other.jsonl")
+        self.file.write_text('{"n": 1}\n', encoding="utf-8")
+        other.write_text('{"n": 2}\n', encoding="utf-8")
+        found = []
+
+        def parse(line: str) -> dict | None:
+            if '"n": 1' in line:
+                reader = threading.Thread(target=lambda: found.append(records.read_rows(other)), daemon=True)
+                reader.start()
+                reader.join(10)
+            return json.loads(line)
+
+        with mock.patch.object(records, "parse_line", parse):
+            records.read_rows(self.file)
+            self.assertEqual(found, [[{"n": 2}]])
+
     def test_only_the_last_files_are_held(self):
         for number in range(records.HELD_FILES + 1):
             file = self.file.with_name(f"{number}.jsonl")
             file.write_text("{}\n", encoding="utf-8")
             records.read_rows(file)
         self.assertLessEqual(len(records.held_rows.found), records.HELD_FILES)
+        self.assertEqual(len(records.held_rows.turns), 0)
 
 
 class TestDerived(unittest.TestCase):

@@ -11,6 +11,7 @@ import threading
 from collections.abc import Callable
 from pathlib import Path
 from typing import Generic, TypeVar
+from weakref import WeakValueDictionary
 
 from .clientload import limits
 
@@ -138,6 +139,12 @@ class Held(Generic[Found]):  # noqa: UP046 - host clients run Python 3.11
     def __init__(self) -> None:
         self.lock = threading.Lock()
         self.found: dict[Path, tuple[bytes, Found]] = {}
+        self.turns: WeakValueDictionary[Path, threading.Lock] = WeakValueDictionary()
+
+    def held(self, path: Path, data: bytes) -> tuple[bytes, Found] | None:
+        with self.lock:
+            held = self.found.get(path)
+        return held if held is not None and held[0] == data else None
 
     def parsed(self, path: Path, data: bytes, parse: Callable[[bytes], Found]) -> Found:
         """Args:
@@ -148,21 +155,27 @@ class Held(Generic[Found]):  # noqa: UP046 - host clients run Python 3.11
                 nothing is kept.
 
         Returns:
-            parse(data), shared between callers and read only.
+            parse(data), shared between callers and read only. Threads that
+            miss the same path take turns, so the second finds what the first
+            parsed.
         """
-        with self.lock:
-            held = self.found.get(path)
-        if held is not None and held[0] == data:
-            return held[1]
-        # Trap: while held stays set, the old rows live on beside the new ones the parse makes.
-        del held
+        held = self.held(path, data)
+        if held is None:
+            with self.lock:
+                turn = self.turns.setdefault(path, threading.Lock())
+            with turn:
+                held = self.held(path, data) or self.renewed(path, data, parse)
+        return held[1]
+
+    def renewed(self, path: Path, data: bytes, parse: Callable[[bytes], Found]) -> tuple[bytes, Found]:
+        # Trap: dropped only after the parse, the old rows would live on beside the new ones it makes.
         self.drop(path)
-        value = parse(data)
+        held = (data, parse(data))
         with self.lock:
-            self.found[path] = (data, value)
+            self.found[path] = held
             while len(self.found) > HELD_FILES:
                 self.found.pop(next(iter(self.found)))
-        return value
+        return held
 
     def drop(self, path: Path) -> None:
         with self.lock:
