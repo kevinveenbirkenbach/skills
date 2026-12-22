@@ -42,6 +42,10 @@ OPERATOR = SKILLS / "kvb-org-operator" / "scripts" / "operator.py"
 HOME = Path.home()
 SKILL_ROOTS = (HOME / ".claude" / "skills", HOME / ".agents" / "skills", HOME / ".codex" / "skills")
 TIMEOUT = 900
+UNIT_TIMEOUT = 900
+HEADROOM = 120
+LEGACY_SECONDS = 60
+TIMED_OUT = 124
 QUEUE_WINDOW = 900
 SCRATCH = "/tmp/"  # nocheck: security.temp-path -- a cache under the system /tmp is scratch and needs no signature; gettempdir() would follow TMPDIR and sign those caches
 LOW, MEDIUM, HIGH = "low", "medium", "high"
@@ -58,9 +62,19 @@ SUDO_ROWS = (
 
 
 def ran(argv: list[str], cwd: str | None = None) -> tuple[int, str, str]:
+    return ran_until(argv, cwd, TIMEOUT)
+
+
+def ran_until(words: list[str], cwd: str | None, timeout: float) -> tuple[int, str, str]:
+    """Returns:
+        (exit code, stdout, stderr); TIMED_OUT once timeout seconds pass,
+        127 when words cannot start.
+    """
     try:
-        done = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, timeout=TIMEOUT, check=False)
-    except (OSError, subprocess.TimeoutExpired) as error:
+        done = subprocess.run(words, cwd=cwd, capture_output=True, text=True, timeout=timeout, check=False)
+    except subprocess.TimeoutExpired as error:
+        return TIMED_OUT, "", str(error)
+    except OSError as error:
         return 127, "", str(error)
     return done.returncode, done.stdout, done.stderr
 
@@ -91,17 +105,37 @@ def item(area: str, name: str, risk: str, owner: str, breaks: str, command: list
     return entry
 
 
-def pkgmgr_items(pkgmgr: str, repo: str | None) -> tuple[list[dict], list[str]]:
+def pkgmgr_plan(pkgmgr: str, scope: list[str], repo: str | None, timeout: float) -> tuple[dict | None, str]:
+    """Args:
+        pkgmgr: the pkgmgr executable.
+        scope: ["--all"], or [] for repo alone.
+        repo: the one repository planned, None for every managed one.
+        timeout: the seconds pkgmgr may plan.
+
+    Returns:
+        (pkgmgr's gc plan, ""), or (None, the warning why there is none:
+        pkgmgr too slow for timeout, or failed).
+    """
+    code, out, err = ran_until([pkgmgr, "gc", *scope, "--risk", HIGH, "--json"], repo or str(HOME), timeout)
+    if code == TIMED_OUT:
+        return None, f"pkgmgr gc --risk high is too slow: no plan within {int(timeout)} s, so the plan holds no pkgmgr items"
+    try:
+        return json.loads(out), ""
+    except ValueError:
+        return None, f"pkgmgr gc --risk high failed ({code}): {err.strip()[-300:]}"
+
+
+def pkgmgr_items(pkgmgr: str, repo: str | None, timeout: float) -> tuple[list[dict], list[str]]:
     """Args:
         pkgmgr: the pkgmgr executable.
         repo: plan only this repository; None plans every managed one.
+        timeout: the seconds pkgmgr may plan; past them the plan goes on
+            without its items and warns that pkgmgr is too slow.
     """
     scope = [] if repo else ["--all"]
-    code, out, err = ran([pkgmgr, "gc", *scope, "--risk", HIGH, "--json"], repo or str(HOME))
-    try:
-        plan = json.loads(out)
-    except ValueError:
-        return [], [f"pkgmgr gc --risk high failed ({code}): {err.strip()[-300:]}"]
+    plan, failed = pkgmgr_plan(pkgmgr, scope, repo, timeout)
+    if plan is None:
+        return [], [failed]
     items, git_low, rest, rest_size = [], [], [], 0
     for entry in plan.get("items", []):
         kind, name, risk, where = entry["kind"], entry["name"], entry["risk"], entry.get("repo") or repo or str(HOME)
@@ -170,7 +204,7 @@ def legacy_items(skills_repo: str | None) -> tuple[list[dict], list[str]]:
     roots = [root for root in SKILL_ROOTS if root.is_dir()]
     if not skills_repo or not roots or not LEGACY.is_file():
         return [], []
-    code, out, err = ran([sys.executable, str(LEGACY), "--skills-repo", skills_repo, *[part for root in roots for part in ("--root", str(root))], "--json"])
+    code, out, err = ran_until([sys.executable, str(LEGACY), "--skills-repo", skills_repo, *[part for root in roots for part in ("--root", str(root))], "--json"], None, LEGACY_SECONDS)
     try:
         rows = json.loads(out)
     except ValueError:
@@ -203,11 +237,17 @@ def plan(pkgmgr: str | None, skills_repo: str | None, repo: str | None = None, p
             sheet shows the fast items while pkgmgr plans (requirement 224).
 
     Returns:
-        The whole plan, partial false and pending empty.
+        The whole plan, partial false and pending empty, within
+        UNIT_TIMEOUT - HEADROOM + LEGACY_SECONDS seconds: pkgmgr gets what
+        is left of UNIT_TIMEOUT - HEADROOM when it starts.
     """
-    now = time.time()
+    now, started = time.time(), time.monotonic()
     items, warnings = [*queue_items(now), *cache_items(), *sudo_items()], []
-    slow = (("pkgmgr", lambda: pkgmgr_items(pkgmgr, repo) if pkgmgr else ([], ["no pkgmgr: repository items skipped"])), ("skills", lambda: legacy_items(skills_repo)))
+
+    def left() -> float:
+        return max(1.0, started + UNIT_TIMEOUT - HEADROOM - time.monotonic())
+
+    slow = (("pkgmgr", lambda: pkgmgr_items(pkgmgr, repo, left()) if pkgmgr else ([], ["no pkgmgr: repository items skipped"])), ("skills", lambda: legacy_items(skills_repo)))
 
     def shaped(pending: list[str]) -> dict:
         return {"generated_at": now, "items": list(items), "warnings": list(warnings), "partial": bool(pending), "pending": pending}
