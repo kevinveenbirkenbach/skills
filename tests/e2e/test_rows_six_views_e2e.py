@@ -16,7 +16,7 @@ import hub_e2e_rows as rows
 EDGE = 16
 LEAD = 48
 LOOK = """(async () => {@HELPERS@@ROWS@
-  if (!(await until(() => all("#main @ROW@").length > 1, 12000))) {
+  if (!(await until(() => all("#main .rows-box [data-stop]").length > 1, 12000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
   const found = {};
@@ -25,8 +25,9 @@ LOOK = """(async () => {@HELPERS@@ROWS@
       return {error: `no view ${view}`};
     }
     await sleep(700);
+    await rewound(footPager);
     found[view] = {...boxEdges(), frame: rowsBox().dataset.frame, pressed: all("#page-tools .row-switch [aria-pressed=true]").map((node) => node.dataset.view), stops: all("#main [data-stop]").length,
-      marked: all("#main .row-wait").length};
+      marked: all("#main .row-wait, #main .rows-mark.waiting").length};
     if (@KEYS@) {
       found[view].keys = [...await viewKeys(view)].sort();
     }
@@ -42,8 +43,8 @@ class TestRowsSixViews(base.OrchestratorE2ECase):
         rows.seed_rows(self, 150, 150)
 
     def looked(self, name: str, sizes: tuple[tuple[int, int], ...], keys: bool) -> list[tuple[int, int, dict]]:
-        route, row = rows.PAGES[name]
-        probe = LOOK.replace("@HELPERS@", base.HELPERS).replace("@ROWS@", rows.ROWS_JS).replace("@ROW@", row).replace("@VIEWS@", json.dumps(rows.VIEWS)).replace("@KEYS@", json.dumps(keys))
+        route, _ = rows.PAGES[name]
+        probe = LOOK.replace("@HELPERS@", base.HELPERS).replace("@ROWS@", rows.ROWS_JS).replace("@VIEWS@", json.dumps(rows.VIEWS)).replace("@KEYS@", json.dumps(keys))
         steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?six{width}{route}", "wait": 1500, "probe": probe, "shot": self.shot(f"{width}-rows-six-{name}")} for width, height in sizes]
         data = self.drive(steps, None)
         (base.OUT / f"chromium-rows-six-{name}.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

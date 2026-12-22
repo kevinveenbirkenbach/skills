@@ -4,7 +4,7 @@
    * @returns {Element} the row as a card with the whole entry.
    */
   function rowCard(box, row) {
-    const node = h("li", rowStop(row, "row-card", false), row.whole());
+    const node = h("li", rowStop(row, "row-card", false), row.whole(), rowCorner(row));
     return row.dress(node, node.firstElementChild);
   }
 

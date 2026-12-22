@@ -5,7 +5,7 @@
    */
   function rowPane(box, row) {
     const {"data-item": item, ...attrs} = row.attrs;
-    const node = h("article", {...attrs, class: `${attrs.class} row-pane`, "data-shown": item === undefined ? row.key : item}, row.whole());
+    const node = h("article", {...attrs, class: `${attrs.class} row-pane`, "data-shown": item === undefined ? row.key : item}, row.whole(), rowCorner(row));
     return row.dress(node, node.firstElementChild);
   }
 

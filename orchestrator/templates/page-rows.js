@@ -98,6 +98,7 @@
   }
 
   const rowWaits = (row) => h("span", {class: "row-flag"}, row.waiting ? h("span", {class: "row-wait", role: "img", ...named("Waits for you")}, icon("bi-hourglass-split")) : null);
+  const rowCorner = (row) => (row.waiting ? h("span", {class: "row-flag row-corner"}, rowWaits(row).firstChild) : null);
   const rowRoute = (row) => h("span", {class: "row-who"}, row.sender(), row.to ? [icon("bi-arrow-right"), h("span", {class: "row-to"}, row.to)] : null);
   const rowStop = (row, cls, open) => ({...row.attrs, class: `${row.attrs.class} ${cls} row-stop${open ? " open" : ""}`, "data-row": row.key, "data-stop": `row:${row.key}`, tabindex: "-1"});
 

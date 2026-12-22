@@ -44,11 +44,14 @@ def seed_rows(case, entries: int, audits: int) -> None:
 ROWS_JS = """
   const rowsBox = () => document.querySelector("#main .rows-box");
   const turnOf = (pager, label) => (pager ? pager.querySelector(`.leaf-pager-turn[aria-label="${label}"]:not(:disabled)`) : null);
-  const walked = async (pagerOf, read) => {
+  const rewound = async (pagerOf) => {
     for (let left = 600; left > 0 && turnOf(pagerOf(), "Previous page"); left -= 1) {
       turnOf(pagerOf(), "Previous page").click();
       await sleep(20);
     }
+  };
+  const walked = async (pagerOf, read) => {
+    await rewound(pagerOf);
     const found = new Set(read());
     for (let left = 600; left > 0 && turnOf(pagerOf(), "Next page"); left -= 1) {
       turnOf(pagerOf(), "Next page").click();
@@ -64,9 +67,9 @@ ROWS_JS = """
     const found = new Set();
     for (const name of names) {
       const head = () => all("#main [data-group]").find((node) => node.dataset.group === name);
-      await walked(footPager, () => []);
+      await rewound(footPager);
       for (let left = 600; left > 0 && !head(); left -= 1) {
-        turnOf(footPager(), "Previous page").click();
+        turnOf(footPager(), "Next page").click();
         await sleep(20);
       }
       if (head().getAttribute("aria-expanded") !== "true") {
@@ -86,11 +89,7 @@ ROWS_JS = """
         (await walked(() => column().querySelector(".leaf-pager"), () => shownKeys(column()))).forEach((key) => found.add(key));
       }
     };
-    await walked(footPager, () => []);
-    for (let left = 600; left > 0 && turnOf(footPager(), "Previous page"); left -= 1) {
-      turnOf(footPager(), "Previous page").click();
-      await sleep(20);
-    }
+    await rewound(footPager);
     await take();
     for (let left = 600; left > 0 && turnOf(footPager(), "Next page"); left -= 1) {
       turnOf(footPager(), "Next page").click();
