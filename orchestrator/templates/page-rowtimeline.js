@@ -39,7 +39,8 @@
    * @param {Object} box a box of rows.
    * @param {Object} how drawRowBox()'s how, of which range is [from, to] in seconds.
    * @returns {Object} roomPage() of Timeline: one lane per agent or actor over the range, the one with the newest
-   * entry first; the entries of the picked mark stand as lines under the lanes.
+   * entry first; the entries of the picked mark stand as lines under the lanes. Those lines take room from the lanes,
+   * so the page of lanes holds the lane with the focus, whose mark was picked.
    */
   function rowTimelineView(box, how) {
     const groups = RowViews.groups(box.rows);
@@ -65,7 +66,9 @@
     const made = new Map();
     const lane = (group) => made.get(group.who) || made.set(group.who, rowLane(box, group, how.range, width)).get(group.who);
     const carried = box.byKey.get(box.carried);
-    const paged = roomPage({key: `${box.words.pager}/lanes`, boxes: [lanes], count: groups.length, gap: 0, redraw: box.redraw, show: carried ? groups.findIndex((group) => group.who === carried.who) : -1,
+    const held = lanes.contains(document.activeElement) ? document.activeElement.closest("[data-lane]") : null;
+    const wanted = held ? held.dataset.lane : carried ? carried.who : null;
+    const paged = roomPage({key: `${box.words.pager}/lanes`, boxes: [lanes], count: groups.length, gap: 0, redraw: box.redraw, show: wanted === null ? -1 : groups.findIndex((group) => group.who === wanted),
       idOf: (at) => `lane:${groups[at].who}`, node: (at) => lane(groups[at])});
     if (rows.length) {
       const head = rowPart(box, panel, "marked-head", () => h("header", {class: "rows-marked-head"}));
