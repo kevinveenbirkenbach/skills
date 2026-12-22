@@ -8,7 +8,7 @@ from .assisting import shown_output
 from .errors import Conflict, Missing, ToolError
 from .fields import bounded, decode, expect, field
 from .needsyou import NEEDS_YOU, cli_of, needs_of, prompts
-from .records import iso_epoch
+from .records import derived, iso_epoch
 from .register import (
     OPERATOR,
     REGISTER,
@@ -161,7 +161,7 @@ def minutes_since(ts: float | None, now: float) -> int:
 
 def blocked_reasons(jobs: list[dict], now: float, waits: dict[str, dict] | None = None) -> dict[str, str]:
     """Args:
-        jobs: every hub job record.
+        jobs: the hub job records, at least every open one.
         waits: queue_waits() of the queue, none when omitted.
 
     Returns:
@@ -242,7 +242,7 @@ def cli_reasons(marks: dict[str, dict], now: float) -> dict[str, str]:
 
 def blocked_kinds(jobs: list[dict], marks: dict[str, dict]) -> dict[str, str]:
     """Args:
-        jobs: every hub job record.
+        jobs: the hub job records, at least every open one.
         marks: cli_marks() of the register.
 
     Returns:
@@ -326,9 +326,32 @@ def row_blocked(row: dict, reasons: dict[str, str]) -> str:
     return "" if row["check"] == "decision" or runnable(row) else UNRUNNABLE
 
 
+def still_open(jobs: list[dict]) -> list[dict]:
+    return [job for job in jobs if job["status"] in JOB_OPEN]
+
+
+def open_of(jobs: list[dict]) -> list[dict]:
+    """Returns:
+        The queued and running ones of jobs, kept with them (derived()).
+    """
+    return derived(jobs, still_open)
+
+
+def open_tasks(jobs: list[dict]) -> set[str]:
+    return {job["task"] for job in open_of(jobs)}
+
+
+def consoles_of(jobs: list[dict]) -> dict[str, dict]:
+    latest: dict[str, dict] = {}
+    for job in sorted(jobs, key=lambda job: job["created_ts"]):
+        latest[job["task"]] = job
+    # Trip-wire: jobs queued before the inbox console carry no dismissed key and must not flood the inbox after an upgrade.
+    return {task: job for task, job in latest.items() if job.get("dismissed") is False}
+
+
 class Jobs:
     def hub_jobs(self) -> set[str]:
-        return {job["task"] for job in self.jobs.copied(lambda job: job["status"] in JOB_OPEN)}
+        return open_tasks(self.jobs.rows())
 
     def cli_rows(self) -> dict[str, dict]:
         return cli_marks(read_register(self.council / REGISTER))
@@ -341,14 +364,13 @@ class Jobs:
         return self.hub_jobs() | set(self.cli_rows())
 
     def blocked_rows(self, now: float) -> dict[str, str]:
-        return {**cli_reasons(self.cli_rows(), now), **blocked_reasons(self.jobs.listed(), now, self.row_waits(now))}
+        return self.blocked_of(self.jobs.rows(), now)
+
+    def blocked_of(self, jobs: list[dict], now: float) -> dict[str, str]:
+        return {**cli_reasons(self.cli_rows(), now), **blocked_reasons(open_of(jobs), now, self.row_waits(jobs, now))}
 
     def consoles(self) -> dict[str, dict]:
-        latest: dict[str, dict] = {}
-        for job in sorted(self.jobs.listed(), key=lambda job: job["created_ts"]):
-            latest[job["task"]] = job
-        # Trip-wire: jobs queued before the inbox console carry no dismissed key and must not flood the inbox after an upgrade.
-        return {task: job for task, job in latest.items() if job.get("dismissed") is False}
+        return {task: dict(job) for task, job in derived(self.jobs.rows(), consoles_of).items()}
 
     def dismiss(self, body: bytes) -> dict:
         payload = decode(body)

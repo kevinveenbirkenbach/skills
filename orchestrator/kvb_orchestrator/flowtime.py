@@ -472,7 +472,7 @@ class FlowTiming:
         begin = day_start(now)
         done = [
             measured(one)
-            for one in queue_records(self.history.rows(), [])
-            if one["done"] is not None and one["done"] >= begin
+            for one in queue_records([row for row in self.history.rows() if (epoch(row.get("end")) or 0) >= begin], [])
+            if one["done"] is not None
         ]
         return summary(done).get("queue")

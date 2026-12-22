@@ -7,7 +7,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from .diffs import drop_sealed
-from .records import read_json, stamp, write_atomic
+from .records import Rows, derived, fixed, read_json, stamp, write_atomic
 
 
 def unused(items: dict[str, dict]) -> str:
@@ -17,15 +17,22 @@ def unused(items: dict[str, dict]) -> str:
     return item_id
 
 
+def still_pending(records: list[dict]) -> list[dict]:
+    return [record for record in records if record.get("status") == "pending"]
+
+
 class Ledger:
     def __init__(self, file: Path) -> None:
         self.file = file
         self.changed = threading.Condition()
         self.items: dict[str, dict] = {}
-        self.order: tuple[dict[str, dict] | None, list[str]] = (None, [])
+        self.order: tuple[dict[str, dict] | None, Rows] = (None, Rows([]))
         self.moves = 0
         if file.is_file():
-            self.items = json.loads(file.read_text(encoding="utf-8"))
+            self.hold(json.loads(file.read_text(encoding="utf-8")))
+
+    def hold(self, items: dict[str, dict]) -> None:
+        self.items = {item_id: fixed(record) for item_id, record in items.items()}
 
     def fresh(self) -> str:
         with self.changed:
@@ -50,7 +57,7 @@ class Ledger:
 
     def write(self, items: dict[str, dict]) -> None:
         write_atomic(self.file, json.dumps(items, indent=1, sort_keys=True).encode("utf-8"))
-        self.items = items
+        self.hold(items)
 
     def insert(self, item_id: str, fields: dict) -> dict:
         with self.changed:
@@ -78,28 +85,36 @@ class Ledger:
             record = self.items.get(item_id)
             return None if record is None else dict(record)
 
+    def rows(self) -> Rows:
+        """Returns:
+            The stored records themselves, fixed(), oldest created first,
+            then by id. A write replaces a record and never changes it in
+            place, so the rows stay as they are, and they are sorted once per
+            items mapping, which every write and note replaces.
+        """
+        with self.changed:
+            if self.order[0] is not self.items:
+                self.order = (self.items, Rows(sorted(self.items.values(), key=lambda record: (record["created"], record["id"]))))
+            return self.order[1]
+
     def listed(self) -> list[dict]:
         """Returns:
-            A copy of every record, oldest created first, then by id; the
-            order is sorted once per items mapping, which every write and
-            note replaces.
+            A copy of every record in rows() order; what is nested in it
+            stays fixed().
         """
         return self.copied(lambda _record: True)
 
     def pending(self) -> list[dict]:
-        return self.copied(lambda record: record.get("status") == "pending")
+        return [dict(record) for record in derived(self.rows(), still_pending)]
 
     def copied(self, wanted: Callable[[dict], bool]) -> list[dict]:
         """Args:
             wanted: picks a stored record; only picked records are copied.
 
         Returns:
-            A copy of each picked record in listed() order.
+            A copy of each picked record in rows() order.
         """
-        with self.changed:
-            if self.order[0] is not self.items:
-                self.order = (self.items, sorted(self.items, key=lambda item_id: (self.items[item_id]["created"], self.items[item_id]["id"])))
-            return [dict(record) for record in map(self.items.__getitem__, self.order[1]) if wanted(record)]
+        return [dict(record) for record in self.rows() if wanted(record)]
 
     def transition(self, item_id: str, before: str, changes: dict) -> tuple[dict | None, bool]:
         with self.changed:
@@ -156,7 +171,7 @@ class Ledger:
             record = self.items.get(item_id)
             if record is None:
                 return None
-            self.items = {**self.items, item_id: {**record, **changes}}
+            self.hold({**self.items, item_id: {**record, **changes}})
             return dict(self.items[item_id])
 
     def keep(self, wanted: Callable[[dict], bool]) -> None:

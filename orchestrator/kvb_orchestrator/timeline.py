@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 import time
 
 from .asking import dialog_state
@@ -13,13 +14,23 @@ from .github import GITHUB, events_served
 from .jobs import row_blocked
 from .names import Directory
 from .receipts import read_of
-from .records import iso_epoch, read_jsonl
+from .records import iso_epoch, read_rows
 from .register import REGISTER, operator_rows, read_register
 from .signed import signing
 from .transcripts import STREAM_CUT, STREAM_KINDS, matches
 
 STREAM_LIMIT = 2000
 EVENT_LIMIT = 3000
+WARNED_KEPT = 4096
+
+
+@functools.lru_cache(maxsize=WARNED_KEPT)
+def warned(command: str) -> tuple[str, ...]:
+    """Returns:
+        signing.warnings() of command, which its text alone decides, so a
+        kept answer never goes stale.
+    """
+    return tuple(signing.warnings(command))
 
 
 class Timeline:
@@ -65,18 +76,18 @@ class Timeline:
             ref = {"to": row["to"], "class": row["class"], "targets": [directory.key(name, row["ts"]) for name in row["to"]], **read}
             rows.append(event({"id": f"radio:{row['ts']}:{index}", "ts": row["ts"], "kind": "radio", "part": row["class"], **who, "title": title, "text": row["text"], "waiting": alarm, "ref": ref,
                                "from": row["from"], "principal": bool(row.get("principal"))}))
-        for review in self.reviews.listed():
+        for review in self.reviews.rows():
             created = iso_epoch(review["created"]) or now
             if created <= end and (review["status"] == "pending" or created >= begin):
                 ref = {key: review.get(key, "") for key in ("id", "status", "gate", "score", "branch", "worktree", "tree", "files", "withdrawn_reason", "withdrawn_by")}
                 rows.append(event({"id": f"review:{review['id']}", "ts": created, "kind": "review", "title": review["title"], "text": review["notes"][:STREAM_CUT], "waiting": review["status"] == "pending", "ref": ref}))
-        for ask in self.asks.listed():
+        for ask in self.asks.rows():
             status = dialog_state(ask, now)
             if ask["created_ts"] <= end and (status == "pending" or ask["created_ts"] >= begin):
-                ref = {"id": ask["id"], "status": status, "cwd": ask["cwd"], "tool": ask["tool"], "warnings": signing.warnings(ask["command"]), "reason": ask.get("reason", "")}
+                ref = {"id": ask["id"], "status": status, "cwd": ask["cwd"], "tool": ask["tool"], "warnings": list(warned(ask["command"])), "reason": ask.get("reason", "")}
                 who = {"agent": directory.at(ask["session"], ask["created_ts"]), "now": directory.now(ask["session"]), "session": ask["session"]}
                 rows.append(event({"id": f"ask:{ask['id']}", "ts": ask["created_ts"], "kind": "ask", **who, "title": ask["tool"], "text": ask["command"], "waiting": status == "pending", "ref": ref}))
-        for decision in self.decisions.listed():
+        for decision in self.decisions.rows():
             status = dialog_state(decision, now)
             if decision["created_ts"] <= end and (status == "pending" or decision["created_ts"] >= begin):
                 ref = {**{key: decision.get(key, "") for key in ("id", "choice", "recommended", "options")}, "status": status}
@@ -106,7 +117,7 @@ class Timeline:
         after = whole(query, "after") or 0
         self.transcripts.refresh()
         claims = read_claims(self.council)
-        news = read_jsonl(self.council / NEWS)
+        news = read_rows(self.council / NEWS)
         directory = self.directory(claims, news, now)
         filters["aliases"] = directory.aliases(filters["agent"]) if filters["agent"] else set()
         tasks = read_register(self.council / REGISTER)

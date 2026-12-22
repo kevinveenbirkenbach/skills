@@ -10,9 +10,16 @@ from .denying import requester_of
 from .errors import ToolError
 from .fields import decode, expect
 from .handover import handed_row, shown_options
-from .jobs import cli_fields, cli_marks, console_of, row_blocked
+from .jobs import (
+    cli_fields,
+    cli_marks,
+    console_of,
+    consoles_of,
+    open_tasks,
+    row_blocked,
+)
 from .names import Directory
-from .records import digest, iso_epoch, linked_status
+from .records import derived, digest, iso_epoch, linked_status
 from .register import adder, operator_rows, runnable
 from .signed import signing
 from .skill_scripts import task_pattern
@@ -88,6 +95,13 @@ def decision_item(base: dict, decision: dict) -> dict:
 
 class Inbox:
     def inbox(self, now: float, tasks: dict[str, dict], directory: Directory) -> list[dict]:
+        return self.inbox_of(self.jobs.rows(), now, tasks, directory)
+
+    def inbox_of(self, jobs: list[dict], now: float, tasks: dict[str, dict], directory: Directory) -> list[dict]:
+        """Args:
+            jobs: one read of the hub jobs, the only one the items show, so
+                they fit whatever else the caller builds from it.
+        """
         claims = read_claims(self.council)
         base = item_base()
         items = []
@@ -99,10 +113,10 @@ class Inbox:
             items.append({**base, "kind": "review", "id": review["id"], "ts": created, **fields, **review_fields(review)})
         items += [self.inbox_ask(base, ask, claims, directory) for ask in self.asks.pending() if ask["expires"] > now]
         items += [decision_item(base, decision) for decision in self.decisions.pending() if decision_status(decision, now) == "pending"]
-        held = self.open_jobs()
-        reasons = self.blocked_rows(now)
-        marks, hub = cli_marks(tasks), self.hub_jobs()
-        consoles = self.consoles()
+        marks, hub = cli_marks(tasks), open_tasks(jobs)
+        held = hub | set(self.cli_rows())
+        reasons = self.blocked_of(jobs, now)
+        consoles = derived(jobs, consoles_of)
         pattern = task_pattern(self.scripts.skills)
         rows = [row for row in operator_rows(tasks) if pattern is not None and pattern.fullmatch(row["task"])]
         for row in rows:

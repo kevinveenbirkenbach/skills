@@ -17,7 +17,7 @@ from .names import PSEUDO
 from .people import EXTERNAL, OPERATOR_ROLE
 from .presence import fresh_snapshot
 from .principals import PRINCIPALS_ROUTE
-from .records import read_json, read_jsonl, write_atomic
+from .records import read_json, read_rows, write_atomic
 from .register import REGISTER, read_register
 from .signed import signing
 from .skill_scripts import RADIO_ACL, RASCI, script_module
@@ -308,7 +308,7 @@ class ExternalAgents:
         """
         operators = [person["name"] for person in self.person_records() if OPERATOR_ROLE in person["roles"]]
         registered = [entry["name"] for entry in self.names.listed() if not entry["session"].startswith(PSEUDO)]
-        senders = [row.get("from") for row in read_jsonl(self.council / NEWS) if row.get("principal") != principal]
+        senders = [row.get("from") for row in read_rows(self.council / NEWS) if row.get("principal") != principal]
         return [*self.known_names(principal, self.live_claims(acl), False), *operators, *registered, *senders]
 
     def access_change(self, payload: dict) -> dict:

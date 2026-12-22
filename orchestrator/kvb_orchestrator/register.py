@@ -18,7 +18,7 @@ from .council import (
     subagent,
 )
 from .fields import DESCRIPTION_LIMIT, OPTION_LIMIT, ORDER_NAME
-from .records import read_json, shown
+from .records import fixed, read_json, shown
 from .signed import opscripts
 
 if TYPE_CHECKING:
@@ -40,7 +40,7 @@ def read_register(path: Path) -> dict[str, dict]:
     """Returns:
         The task rows of the register, parsed again only when its inode, size
         or mtime changed; a fresh top-level dict per call whose rows are
-        shared between callers and read only.
+        shared between callers and fixed().
     """
     try:
         info = os.lstat(path)
@@ -52,7 +52,7 @@ def read_register(path: Path) -> dict[str, dict]:
         if found is not None and found[0] == stamp:
             return dict(found[1])
     data = read_json(path)
-    rows = {task: row for task, row in data.items() if isinstance(row, dict)} if isinstance(data, dict) else {}
+    rows = {task: fixed(row) for task, row in data.items() if isinstance(row, dict)} if isinstance(data, dict) else {}
     with parsed_lock:
         parsed.pop(path, None)
         parsed[path] = (stamp, rows)
@@ -293,11 +293,15 @@ def renamed(tasks: dict[str, dict], directory: Directory, ts: float) -> dict[str
         copies; the register's stay untouched.
     """
     found = {}
+    names: dict[tuple[str, str], str] = {}
     for task, row in tasks.items():
         pins = pins_of(row.get("sessions"))
 
         def now(name: str, pins: dict[str, str] = pins) -> str:
-            return shown_name(name, directory, ts, pins.get(name, ""))
+            key = (name, pins.get(name, ""))
+            if key not in names:
+                names[key] = shown_name(name, directory, ts, key[1])
+            return names[key]
 
         roles: dict[str, str] = {}
         if isinstance(row.get("roles"), dict):

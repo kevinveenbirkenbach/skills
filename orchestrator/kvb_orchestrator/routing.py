@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 from .council import agent
 from .errors import ToolError
 from .fields import NAME_LIMIT
-from .records import write_atomic
+from .records import Held, Rows, write_atomic
 from .reviewmodels import MODEL
 from .skill_scripts import script_module
 
@@ -402,6 +402,9 @@ def cloud_sessions(lines: list[dict]) -> dict[str, str]:
     return {name: line["url"] for name, line in newest.items() if line.get("open") is True and isinstance(line.get("url"), str) and SESSION_URL.fullmatch(line["url"])}
 
 
+held_decisions: Held[Rows] = Held()
+
+
 class RoutingMap:
     def route_matrix(self) -> dict:
         """Returns:
@@ -441,17 +444,20 @@ class RoutingMap:
         log = self.spawn_log(route)
         return {name: route.cells([{**task, "all": "all"} for task in log.tasks(name)], "all").get("all") for name in matrix.get("classes", {})}
 
-    def routing_decisions(self) -> list[dict]:
+    def routing_decisions(self) -> Rows:
         """Returns:
             The lines of the last DECISIONS_TAIL bytes of the routing.jsonl
-            route.py writes, [] without it.
+            route.py writes, [] without it, shared between callers.
         """
+        path = self.council / DECISIONS
         try:
-            with (self.council / DECISIONS).open("rb") as handle:
+            with path.open("rb") as handle:
                 handle.seek(max(0, handle.seek(0, 2) - DECISIONS_TAIL))
-                return routing_lines(handle.read().decode("utf-8", "replace"))
+                tail = handle.read()
         except OSError:
-            return []
+            held_decisions.drop(path)
+            return Rows([])
+        return held_decisions.parsed(path, tail, lambda data: Rows(routing_lines(data.decode("utf-8", "replace"))))
 
     def cloud_view(self) -> dict[str, str]:
         """Returns:
