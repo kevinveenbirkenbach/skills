@@ -292,6 +292,7 @@
         block.dataset.state = "drawn";
         block.dataset.mode = mode;
         block.removeAttribute("data-tip");
+        MermaidPopup.arm(block);
       })
       .catch((error) => {
         block.dataset.state = "failed";
