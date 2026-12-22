@@ -72,7 +72,7 @@ ROWS_JS = """
         turnOf(footPager(), "Next page").click();
         await sleep(20);
       }
-      if (head().getAttribute("aria-expanded") !== "true") {
+      if (head().querySelector(":scope > .row-head").getAttribute("aria-expanded") !== "true") {
         head().click();
         await sleep(40);
       }
@@ -116,6 +116,9 @@ ROWS_JS = """
   const boxEdges = () => {
     const [dock, box] = [document.getElementById("dock").getBoundingClientRect(), rowsBox().getBoundingClientRect()];
     return {gap: dock.top - box.bottom, top: box.top - document.querySelector(".head").getBoundingClientRect().bottom, scrolls: scrollers(), wide: document.documentElement.scrollWidth > innerWidth + 1,
-      inside: all("#main [data-stop]").every((node) => node.getBoundingClientRect().bottom <= box.bottom + 1 && node.getBoundingClientRect().top >= box.top - 1)};
+      inside: all("#main [data-stop]").every((node) => {
+        const [mine, list] = [node.getBoundingClientRect(), (node.closest(".rows-list") || rowsBox()).getBoundingClientRect()];
+        return node.hasAttribute("data-tall") || (mine.bottom <= list.bottom + 1 && mine.top >= list.top - 1);
+      })};
   };
 """

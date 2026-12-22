@@ -16,7 +16,8 @@
    * A row, as a page hands it to a box of rows: key names it for good; stamp is a short text that changes whenever
    * the row would draw otherwise, and sig() the whole of what it draws; ts is its time in seconds; who names the
    * agent or actor it belongs to and sender() draws that one with a small face; to names the recipient, "" for none;
-   * tag() draws its kind; text is its one line; waiting marks a row that waits for the operator, alarm an alarm;
+   * tag() draws its kind; text is its one line, a text or nodes, of which a command is a command chip; waiting marks a
+   * row that waits for the operator, alarm an alarm;
    * attrs are the attributes of its element, class included, with the class row-stacked for a whole entry whose
    * parts stand under each other, its head being a row-meta; whole() draws the whole entry with every action it
    * has; dress(node, tipped) paints the element, puts what blocks it on tipped and names its tint in data-hint, a
@@ -33,7 +34,7 @@
     const body = h("div", {class: "rows-body"});
     const foot = h("div", {class: "rows-foot"});
     const box = {name, words, redraw, body, foot, hint: h("span", {class: "rows-hint muted"}), root: null, rows: [], byKey: new Map(), view: "", frame: null, open: "", picked: "", group: null, marked: null,
-      at: {}, reveal: "", carried: "", drawn: "", nodes: new Map(), used: new Map(), shown: [], paged: null};
+      at: {}, reveal: "", carried: "", drawn: "", named: name, rewound: false, nodes: new Map(), used: new Map(), shown: [], paged: null};
     box.root = h("div", {class: "rows-box card flush", "data-rows": name, role: "region", "aria-label": words.label}, body, foot);
     box.root.addEventListener("click", (event) => rowClick(box, event));
     box.root.addEventListener("keydown", (event) => rowKey(box, event));
@@ -46,11 +47,34 @@
    * @param {Object} box a box of rows.
    * @param {Event} event a pointerover or focusin inside the box, or a pointerleave or focusout of it.
    * Writes the hint of the row under the pointer or the focus into the foot. A tooltip beside a row of the last line
-   * would open over the pager, so this hint never is one.
+   * would open over the pager, so this hint never is one. It stays while the pointer rests in the foot, where a hint
+   * the foot cuts shows whole and can be copied (data-full).
    */
   function rowHinted(box, event) {
-    const held = event.type === "pointerleave" || event.type === "focusout" ? null : event.target.closest("[data-hint]");
-    box.hint.textContent = held && box.body.contains(held) ? held.dataset.hint : "";
+    const left = event.type === "pointerleave" || event.type === "focusout";
+    if (!left && box.foot.contains(event.target)) {
+      return;
+    }
+    const held = left ? null : event.target.closest("[data-hint]");
+    const hint = held && box.body.contains(held) ? held.dataset.hint : "";
+    box.hint.textContent = hint;
+    box.hint.toggleAttribute("data-full", Boolean(hint));
+    if (hint) {
+      box.hint.dataset.full = hint;
+    }
+  }
+
+  /**
+   * @param {Object} box a box of rows.
+   * Makes its next draw start anew, as after the page asked for another set of rows: every list on its first page,
+   * and a pick that is gone gives way to the first row.
+   */
+  function rowRewind(box) {
+    Object.keys(leafRooms).filter((key) => key === box.words.pager || key.startsWith(`${box.words.pager}/`)).forEach(roomRewind);
+    box.rewound = true;
+    if (box.frame) {
+      box.frame.page = 0;
+    }
   }
 
   /**
@@ -59,29 +83,29 @@
    * keyAttrs() of the page's Shortcuts.TABLE entry gives them.
    * @param {Function} back the same for the key of the previous view.
    * @returns {Object} {node, fill}: one group of icon buttons, one per view, the shown one pressed; fill() sets it to
-   * the view of the box's name, as after the page gave the box another name.
+   * the view of the box's name, as after the page gave the box another name, and keeps the focus on its button.
    */
   function rowSwitch(box, onward, back) {
     const node = h("div", {class: "segmented row-switch", role: "group", "aria-label": "View"});
-    const pick = (id) => fadeTransition(() => {
-      const focused = node.contains(document.activeElement);
-      ViewStore.update("rows.views", (views) => ({...views, [box.name]: id}));
-      if (focused) {
-        node.querySelector(`[data-view="${id}"]`).focus();
-      }
-    }, box.root);
+    const pick = (id) => fadeTransition(() => ViewStore.update("rows.views", (views) => ({...views, [box.name]: id})), box.root);
+    let filled = "";
     const fill = () => {
       const view = rowView(box.name);
+      const held = node.contains(document.activeElement) ? document.activeElement.dataset.view : "";
+      filled = `${box.name}/${view}`;
       node.replaceChildren(...RowViews.VIEWS.map(([id, label, glyph]) => {
         const keyed = id === RowViews.step(view, 1) ? onward : id === RowViews.step(view, -1) ? back : (attrs) => attrs;
         return h("button", {type: "button", class: "icon-only", "data-view": id, "aria-pressed": String(id === view), ...keyed(named(label)), on: {click: () => pick(id)}}, icon(glyph));
       }));
+      if (held) {
+        node.querySelector(`[data-view="${held}"]`).focus({preventScroll: true});
+      }
     };
     if (rowListeners.has(box.words.pager)) {
       rowListeners.get(box.words.pager)();
     }
     rowListeners.set(box.words.pager, ViewStore.on("rows.views", () => {
-      if (node.isConnected) {
+      if (node.isConnected && filled !== `${box.name}/${rowView(box.name)}`) {
         fill();
         box.redraw();
       }
@@ -115,6 +139,25 @@
   const rowCorner = (row) => (row.waiting ? h("span", {class: "row-flag row-corner"}, rowWaits(row).firstChild) : null);
   const rowRoute = (row) => h("span", {class: "row-who"}, row.sender(), row.to ? [icon("bi-arrow-right"), h("span", {class: "row-to"}, row.to)] : null);
   const rowStop = (row, cls, open) => ({...row.attrs, class: `${row.attrs.class} ${cls} row-stop${open ? " open" : ""}`, "data-row": row.key, "data-stop": `row:${row.key}`, tabindex: "-1"});
+  const rowCount = (count) => `${count} ${count === 1 ? "entry" : "entries"}`;
+
+  /**
+   * @param {Element} node a part of a stop that the open entry repeats: its head, the head of a column, a lane's name.
+   * @returns {Element} the part with its controls out of the tab order, so a list keeps one tab stop; the pointer
+   * still reaches them, and the open entry offers them to the keyboard.
+   */
+  function rowQuiet(node) {
+    node.querySelectorAll(`${ROW_CONTROLS}, [tabindex]`).forEach((inner) => inner.setAttribute("tabindex", "-1"));
+    return node;
+  }
+
+  /**
+   * @param {boolean|null} open whether the stop shows what its head stands for, null for a head that opens nothing.
+   * @param {...Node} parts what the head holds.
+   * @returns {Element} the head of a stop, its one line. A list item cannot say that it is open, so the head is the
+   * button that says it (rowQuiet()).
+   */
+  const rowHead = (open, ...parts) => rowQuiet(h("div", {class: "row-head", role: "button", "aria-expanded": open === null ? null : String(open)}, parts));
 
   /**
    * @param {Object} box a box of rows.
@@ -125,8 +168,8 @@
   function rowLine(box, row) {
     const open = box.open === row.key;
     const tag = h("span", {class: "row-kind"}, row.tag());
-    const node = h("li", {...rowStop(row, "row-line", open), "aria-expanded": String(open)},
-      h("div", {class: "row-head"}, rowWaits(row), when(row.ts), rowRoute(row), tag, h("span", {class: "row-text"}, row.text)),
+    const node = h("li", rowStop(row, "row-line", open),
+      rowHead(box.frame.view === "split" ? null : open, rowWaits(row), when(row.ts), rowRoute(row), tag, h("span", {class: "row-text"}, row.text)),
       open ? h("div", {class: "row-whole"}, row.whole()) : null);
     return row.dress(node, tag);
   }
@@ -204,6 +247,10 @@
     const frame = rowFrame(box, view);
     box.rows = rows;
     box.byKey = new Map(rows.map((row) => [row.key, row]));
+    if (box.rewound || box.named !== box.name) {
+      [box.rewound, box.named] = [false, box.name];
+      box.picked = box.byKey.has(box.picked) ? box.picked : "";
+    }
     if (how.polled && rowDrawn(box, frame, how) === box.drawn) {
       return false;
     }
@@ -217,7 +264,7 @@
       box.frame = {view: frame, parts: new Map()};
       box.nodes = new Map();
       box.carried = lost ? lost.row : "";
-      [box.picked, box.open] = frame === "split" ? [box.carried || box.open || box.picked, ""] : [box.picked, box.open];
+      [box.picked, box.open] = frame === "split" ? [[box.carried, box.open, box.picked].find((key) => box.byKey.has(key)) || "", ""] : [box.picked, box.open];
     }
     box.view = view;
     box.root.dataset.view = view;
@@ -233,18 +280,16 @@
       box.body.replaceChildren(box.words.empty());
     }
     const draws = {lines: rowLinesView, split: rowSplitView, cards: rowCardsView, grouped: rowGroupedView, columns: rowColumnsView, timeline: rowTimelineView};
+    const tall = () => [...box.body.querySelectorAll("[data-tall]")];
+    const tops = tall().filter((node) => node.scrollTop).map((node) => [node.dataset.row, node.scrollTop]);
     keepTyping(box.body, () => keepScroll(box.body, () => {
       box.paged = empty ? null : draws[frame](box, how);
     }));
+    tops.forEach(([key, top]) => tall().filter((node) => node.dataset.row === key).forEach((node) => Object.assign(node, {scrollTop: top})));
     box.nodes = box.used;
     [box.reveal, box.carried] = ["", ""];
-    const turned = box.foot.contains(document.activeElement) ? document.activeElement.getAttribute("aria-label") : "";
     const span = box.paged && box.paged.last && frame !== "grouped" && frame !== "timeline" ? `${box.paged.first + 1}–${box.paged.last} of ${rows.length}` : "";
-    box.foot.replaceChildren(h("span", {class: "rows-note muted"}, how.note, span ? h("span", {class: "rows-span"}, span) : null), box.hint, ...(box.paged && box.paged.pager ? [box.paged.pager] : []));
-    if (turned) {
-      const turns = [...box.foot.querySelectorAll(".leaf-pager-turn:not(:disabled)")];
-      (turns.find((node) => node.getAttribute("aria-label") === turned) || turns[0] || box.body.querySelector('[tabindex="0"]') || box.root).focus({preventScroll: true});
-    }
+    footFilled(box.foot, () => [h("span", {class: "rows-note muted"}, how.note, span ? h("span", {class: "rows-span"}, span) : null), box.hint, ...(box.paged && box.paged.pager ? [box.paged.pager] : [])], box.body.querySelector('[tabindex="0"]'));
     rowStops(box, lost);
     box.drawn = rowDrawn(box, frame, how);
     return true;
@@ -317,6 +362,7 @@
     } else if (stop.dataset.mark !== undefined) {
       const marked = {who: stop.dataset.who, keys: stop.dataset.mark.split("\u0001")};
       box.marked = box.marked && box.marked.who === marked.who && box.marked.keys.join() === marked.keys.join() ? null : marked;
+      roomRewind(`${box.words.pager}/marked`);
     } else if (box.frame.view === "split") {
       box.picked = stop.dataset.row;
     } else if (!stop.classList.contains("row-card")) {

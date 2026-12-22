@@ -19,6 +19,9 @@
     }
     audit.rows = more ? [...audit.rows, ...found.data.rows] : found.data.rows;
     Object.assign(audit, {broken: found.data.broken, kinds: found.data.kinds, actors: found.data.actors, next: found.data.next});
+    if (!more) {
+      rowRewind(audit.dom.box);
+    }
     drawAudit();
   }
 

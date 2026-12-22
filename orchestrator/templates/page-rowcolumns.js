@@ -7,9 +7,9 @@
   function rowBrick(box, row) {
     const open = box.open === row.key;
     const tag = h("span", {class: "row-kind"}, row.tag());
-    const node = h("li", {...rowStop(row, "row-brick", open), "aria-expanded": String(open)},
-      h("div", {class: "row-head"}, rowWaits(row), when(row.ts), tag, row.to ? h("span", {class: "row-who"}, icon("bi-arrow-right"), h("span", {class: "row-to"}, row.to)) : null),
-      open ? h("div", {class: "row-whole"}, row.whole()) : h("p", {class: "row-text"}, row.text));
+    const node = h("li", rowStop(row, "row-brick", open),
+      rowHead(open, rowWaits(row), when(row.ts), tag, row.to ? h("span", {class: "row-who"}, icon("bi-arrow-right"), h("span", {class: "row-to"}, row.to)) : null),
+      open ? h("div", {class: "row-whole"}, row.whole()) : rowQuiet(h("p", {class: "row-text"}, row.text)));
     return row.dress(node, tag);
   }
 
@@ -25,7 +25,7 @@
     const across = RowViews.across(host.getBoundingClientRect().width, ROW_COLUMN_LEAST, ROW_GAP);
     const pages = Math.ceil(groups.length / across);
     const held = box.body.contains(document.activeElement) ? document.activeElement.closest("[data-row]") : null;
-    const wanted = box.byKey.get(box.reveal || (held ? held.dataset.row : ""));
+    const wanted = box.byKey.get(box.reveal || (held ? held.dataset.row : box.carried));
     if (wanted && !box.frame.turned) {
       box.frame.page = Math.floor(groups.findIndex((group) => group.who === wanted.who) / across);
     }
@@ -38,22 +38,16 @@
     const sections = shown.map((group) => {
       if (!kept.has(group.who)) {
         const [head, list, foot] = [h("header", {class: "rows-column-head"}), h("ol", {class: `${box.words.list} rows-list`}), h("div", {class: "rows-column-foot"})];
-        kept.set(group.who, {head, list, foot, section: h("section", {class: "rows-column", "data-who": group.who, "data-lane": group.who, "aria-label": `${box.words.who} ${group.who || "–"}`}, head, list, foot)});
+        kept.set(group.who, {head, list, foot, section: h("section", {class: "rows-column", "data-who": group.who, "data-lane": group.who, "aria-label": `${box.words.who} ${revealed(group.who || "–")}`}, head, list, foot)});
       }
       return kept.get(group.who).section;
     });
     syncRows(host, sections);
     shown.forEach((group) => {
       const {head, list, foot} = kept.get(group.who);
-      const count = `${group.rows.length} ${group.rows.length === 1 ? "entry" : "entries"}`;
-      head.replaceChildren(h("span", {class: "row-who"}, group.rows[0].sender()), h("span", {class: "count", ...named(count)}, String(group.rows.length)));
-      const turned = foot.contains(document.activeElement) ? document.activeElement.getAttribute("aria-label") : "";
-      const paged = rowPage(box, [list], `${box.words.pager}/${group.who}`, group.rows, "brick");
-      foot.replaceChildren(...(paged.pager ? [paged.pager] : []));
-      if (turned) {
-        const turns = [...foot.querySelectorAll(".leaf-pager-turn:not(:disabled)")];
-        (turns.find((node) => node.getAttribute("aria-label") === turned) || turns[0] || box.root).focus({preventScroll: true});
-      }
+      head.replaceChildren(rowQuiet(h("span", {class: "row-who"}, group.rows[0].sender())), h("span", {class: "count", ...named(rowCount(group.rows.length))}, String(group.rows.length)));
+      const paged = rowPage(box, [list], `${box.words.pager}/column/${group.who}`, group.rows, "brick");
+      footFilled(foot, () => (paged.pager ? [paged.pager] : []), list.querySelector("[data-stop]"));
     });
     const open = (at) => {
       box.frame.page = at;

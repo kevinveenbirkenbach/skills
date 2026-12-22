@@ -17,7 +17,7 @@ from hub_support import iso
 
 CALM = [{"name": "prefers-reduced-motion", "value": "reduce"}]
 NEWS = "the gate is green again"
-NEWS_IN = 40
+NEWS_IN = 60
 JUMP = 2
 MANY = 5000
 RADIO = 2600
@@ -142,10 +142,10 @@ class TestRowsSteady(base.OrchestratorE2ECase):
         return found
 
     def test_chromium_a_poll_without_news_rebuilds_no_row_and_news_leaves_the_focus_on_its_entry(self):
-        news = {"ts": self.now + NEWS_IN, "from": "Stage", "to": [], "text": NEWS, "class": "newsletter", "v": 2}
-        self.write_council({"news.jsonl": self.jsonl([*rows.radio_rows(150, self.now, 72), news])})
         for at in range(150):
             self.httpd.hub.audit.append(rows.AUDIT_KINDS[at % 3], rows.AGENTS[at % len(rows.AGENTS)], f"item-{at}", {"n": at})
+        news = {"ts": time.time() + NEWS_IN, "from": "Stage", "to": [], "text": NEWS, "class": "newsletter", "v": 2}
+        self.write_council({"news.jsonl": self.jsonl([*rows.radio_rows(150, self.now, 72), news])})
         for name, events, wait in (("stream", 2, True), ("audit", 0, False)):
             probe = POLLED.replace("@NEWS@", json.dumps(NEWS)).replace("@EVENTS@", str(events)).replace("@WAIT@", json.dumps(wait))
             found = self.driven(name, "polled", probe, {"tabTo": FIRST, "keys": ["ArrowDown", "ArrowDown"]})

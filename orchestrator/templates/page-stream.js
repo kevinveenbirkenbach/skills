@@ -244,20 +244,36 @@
   const STREAM_LINE = 400;
 
   /**
-   * @param {Object} entry a stream entry.
-   * @returns {string} what its one line says: the command of an ask, the headline of a review, a decision or a job,
-   * else its text, with line breaks as spaces and cut after STREAM_LINE characters.
+   * @param {...string} texts parts of a line.
+   * @returns {string} them as one line: joined, line breaks as spaces, cut after STREAM_LINE characters with an
+   * ellipsis, and every character that hides or reorders text made visible (revealed()).
    */
-  function entryLine(entry) {
-    const titled = entry.kind === "radio" || entry.kind === "transcript" ? "" : entry.title;
-    return [titled, entry.kind === "review" || entry.kind === "decision" ? "" : entry.text === "-" ? "" : entry.text].filter(Boolean).join(" · ").replace(/\s+/g, " ").trim().slice(0, STREAM_LINE);
+  function entryWords(...texts) {
+    const line = texts.filter((text) => text && text !== "-").join(" · ").replace(/\s+/g, " ").trim();
+    return revealed(line.length > STREAM_LINE ? `${line.slice(0, STREAM_LINE)}…` : line);
   }
 
   /**
    * @param {Object} entry a stream entry.
-   * @returns {Object} the entry as a row of rowBox(): its key, its look and what the views draw of it. The hint of
-   * its tint and of why it is blocked sits on the kind, not on the whole row, so it opens beside the kind and stays
-   * off the pager under the last row.
+   * @returns {Array<Node|string>} what its one line says: the headline of a review, a decision or a job, else its
+   * text. The command of an ask or of an operator row is a command chip there too (215), on one line beside its tool
+   * or its reason; the open entry shows a waiting one whole, in its approval form, where alone it can be approved.
+   */
+  function entryLine(entry) {
+    if (entry.kind === "ask") {
+      return [h("span", {}, entryWords(entry.title)), commandChip(entry.text)];
+    }
+    if (entry.kind === "operator" && entry.ref.check !== "decision") {
+      return [commandChip(entry.title), h("span", {}, entryWords(entry.text))];
+    }
+    return [entryWords(entry.kind === "radio" || entry.kind === "transcript" ? "" : entry.title, entry.kind === "review" || entry.kind === "decision" ? "" : entry.text)];
+  }
+
+  /**
+   * @param {Object} entry a stream entry.
+   * @returns {Object} the entry as a row of rowBox(): its key, its look and what the views draw of it. Why it is
+   * blocked is a hint on its kind; the name of its tint is the row's data-hint, which the foot of the box shows.
+   * sig() holds ui.busy for a waiting entry, whose buttons are switched off while something is sent.
    */
   function entryRow(entry) {
     let look = null;
@@ -274,7 +290,7 @@
       stamp: `${entry.waiting ? 1 : 0}${ref.status || ""}${ref.answered || ""}${ref.choice || ""}${ref.gate || ""}`, waiting: entryWaits(entry), alarm: entryAlarm(entry),
       sig: () => {
         const item = entryItem(entry);
-        return JSON.stringify([entry, item && withoutOutput(item)]);
+        return JSON.stringify([entry, item && withoutOutput(item), item ? ui.busy : null]);
       },
       sender: () => entrySender(entry) || h("span", {class: "agent-link"}, "–"), tag: () => kindPill(entry), whole: () => seen().parts(),
       get attrs() {
@@ -343,8 +359,8 @@
     const row = (item) => made.get(keyOf(item)) || made.set(keyOf(item), h("li", {class: `entry k-${item.kind}`, "data-ref": keyOf(item), "data-request": item.request},
       h("div", {class: "msg-meta"}, when(item.ts), pill(ITEM_LABELS[item.kind], KIND_TONES[item.kind]), pill(item.request, REQUEST_TONES[item.request]), item.agent ? agentLink(item.agent) : null),
       h("p", {class: "text stale-title"}, revealed(item.title)))).get(keyOf(item));
-    const paged = roomPage({key: "stream/stale", boxes: [foot.querySelector(".stale-list")], count: items.length, gap: ROW_GAP, show: -1, redraw: () => drawStale(items), idOf: (at) => keyOf(items[at]), node: (at) => row(items[at])});
-    foot.querySelector(".stale-foot").replaceChildren(...(paged.pager ? [paged.pager] : []));
+    const paged = roomPage({key: "stale-requests", boxes: [foot.querySelector(".stale-list")], count: items.length, gap: ROW_GAP, show: -1, redraw: () => drawStale(items), idOf: (at) => keyOf(items[at]), node: (at) => row(items[at])});
+    footFilled(foot.querySelector(".stale-foot"), () => (paged.pager ? [paged.pager] : []), foot.querySelector("summary"));
   }
 
   /**

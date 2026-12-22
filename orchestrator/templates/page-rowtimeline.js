@@ -1,7 +1,9 @@
   const ROW_MARK = 22;
   const ROW_LANE_NAME = 176;
   const ROW_LANE_NAME_SLIM = 76;
+  const ROW_LANE_SLIM_UNDER = 900;
   const ROW_TICKS = 5;
+  const ROW_TICKS_SLIM = 3;
 
   /**
    * @param {number} ts a time in seconds.
@@ -16,20 +18,21 @@
    * @param {number[]} range [from, to] in seconds.
    * @param {number} width the pixels the lane's track has.
    * @returns {Element} the lane of that agent or actor: who it is and one mark per entry over the range; marks that
-   * would overlap are one mark with their number (RowViews.marks()), and a mark opens its entries.
+   * would overlap are one mark with their number (RowViews.marks()), and a mark opens its entries. A mark that waits
+   * has a ring and one with an alarm is square, and its name says both, so neither hangs on the colour alone.
    */
   function rowLane(box, group, range, width) {
     const marked = box.marked && box.marked.who === group.who ? box.marked.keys.join("\u0001") : "";
     const marks = RowViews.marks(group.rows.map((row) => row.ts), range, width, ROW_MARK).map((mark) => {
       const rows = mark.at.map((at) => group.rows[at]);
       const keys = rows.map((row) => row.key).join("\u0001");
-      const waits = rows.some((row) => row.waiting);
+      const [waits, alarm] = [rows.some((row) => row.waiting), rows.some((row) => row.alarm)];
       const [first, last] = [rows[0].ts, rows[rows.length - 1].ts];
-      const label = `${rows.length} ${rows.length === 1 ? "entry" : "entries"} of ${group.who || "–"}, ${absolute.format(stampOf(first))}${last === first ? "" : ` to ${absolute.format(stampOf(last))}`}${waits ? ", waits for you" : ""}`;
-      return h("button", {type: "button", class: `rows-mark row-stop${waits ? " waiting" : ""}${rows.some((row) => row.alarm) ? " alarm" : ""}`, "data-stop": `mark:${group.who}:${rows[0].key}`, "data-who": group.who, "data-mark": keys,
+      const label = `${rowCount(rows.length)} of ${revealed(group.who || "–")}, ${absolute.format(stampOf(first))}${last === first ? "" : ` to ${absolute.format(stampOf(last))}`}${waits ? ", waits for you" : ""}${alarm ? ", alarm" : ""}`;
+      return h("button", {type: "button", class: `rows-mark row-stop${waits ? " waiting" : ""}${alarm ? " alarm" : ""}`, "data-stop": `mark:${group.who}:${rows[0].key}`, "data-who": group.who, "data-mark": keys,
         "data-count": String(rows.length), "aria-pressed": String(keys === marked), tabindex: "-1", "--x": mark.x, ...named(label)}, rows.length > 1 ? String(rows.length) : null);
     });
-    return h("li", {class: "rows-lane", "data-who": group.who, "data-lane": group.who}, h("div", {class: "rows-lane-who row-who"}, group.rows[0].sender()), h("div", {class: "rows-track"}, marks));
+    return h("li", {class: "rows-lane", "data-who": group.who, "data-lane": group.who}, rowQuiet(h("div", {class: "rows-lane-who row-who"}, group.rows[0].sender())), h("div", {class: "rows-track"}, marks));
   }
 
   /**
@@ -40,14 +43,15 @@
    */
   function rowTimelineView(box, how) {
     const groups = RowViews.groups(box.rows);
-    const slim = box.root.getBoundingClientRect().width < ROW_SPLIT_LEAST;
+    const slim = box.root.getBoundingClientRect().width < ROW_LANE_SLIM_UNDER;
     const name = slim ? ROW_LANE_NAME_SLIM : ROW_LANE_NAME;
     const axis = rowPart(box, box.body, "axis", () => h("div", {class: "rows-axis", "aria-hidden": "true"}));
     const lanes = rowList(box, box.body, "main", "rows-lanes");
     const panel = rowPart(box, box.body, "panel", () => h("section", {class: "rows-marked", "aria-label": "Entries of the mark"}));
     tinted(box.body, "--rows-name", String(name));
+    tinted(box.body, "--rows-mark", String(ROW_MARK));
     const [from, to] = how.range;
-    const ticks = slim ? 3 : ROW_TICKS;
+    const ticks = slim ? ROW_TICKS_SLIM : ROW_TICKS;
     axis.replaceChildren(...Array.from({length: ticks}, (_, at) => h("span", {}, rowTick(from + ((to - from) * at) / (ticks - 1), to - from))));
     const rows = box.marked ? box.marked.keys.map((key) => box.byKey.get(key)).filter(Boolean) : [];
     if (!rows.length) {
@@ -60,18 +64,21 @@
     const width = Math.max(lanes.getBoundingClientRect().width - name, ROW_MARK);
     const made = new Map();
     const lane = (group) => made.get(group.who) || made.set(group.who, rowLane(box, group, how.range, width)).get(group.who);
-    const paged = roomPage({key: box.words.pager, boxes: [lanes], count: groups.length, gap: 0, redraw: box.redraw, show: -1, idOf: (at) => `lane:${groups[at].who}`, node: (at) => lane(groups[at])});
+    const carried = box.byKey.get(box.carried);
+    const paged = roomPage({key: `${box.words.pager}/lanes`, boxes: [lanes], count: groups.length, gap: 0, redraw: box.redraw, show: carried ? groups.findIndex((group) => group.who === carried.who) : -1,
+      idOf: (at) => `lane:${groups[at].who}`, node: (at) => lane(groups[at])});
     if (rows.length) {
       const head = rowPart(box, panel, "marked-head", () => h("header", {class: "rows-marked-head"}));
       const list = rowList(box, panel, "marked", box.words.list);
       const foot = rowPart(box, panel, "marked-foot", () => h("div", {class: "rows-column-foot"}));
       const listed = rowPage(box, [list], `${box.words.pager}/marked`, rows, "line");
-      head.replaceChildren(h("span", {class: "row-who"}, rows[0].sender()), h("span", {class: "muted"}, `${rows.length} ${rows.length === 1 ? "entry" : "entries"}`),
+      head.replaceChildren(h("span", {class: "row-who"}, rows[0].sender()), h("span", {class: "muted"}, rowCount(rows.length)),
         iconBtn("bi-x-lg", "Close the entries of the mark", "btn small ghost", () => {
           box.marked = null;
           box.redraw();
+          box.body.querySelector('[data-stops="main"] [tabindex="0"]').focus({preventScroll: true});
         }));
-      foot.replaceChildren(...(listed.pager ? [listed.pager] : []));
+      footFilled(foot, () => (listed.pager ? [listed.pager] : []), list.querySelector("[data-stop]"));
     }
     return paged;
   }
