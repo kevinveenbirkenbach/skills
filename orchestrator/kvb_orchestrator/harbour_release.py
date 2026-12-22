@@ -172,21 +172,44 @@ def changelog_of(register: dict[str, dict], places: list[str], started: dict[str
     return sorted(when for task, row in rows if (when := ran_at(task, row, started)) is not None)
 
 
-def runs(history: list[dict], places: list[str], kinds: tuple[str, ...]) -> list[list]:
+Run = tuple[int, str, float, bool]
+
+
+def prefixes(path: str) -> set[str]:
+    return {path, *(path[:at] for at, char in enumerate(path) if char == "/")}
+
+
+def ended(history: list[dict]) -> list[tuple[set[str], list[Run]]]:
     """Returns:
-        [end, ok] of every queue history run of a kind starting with one of
-        kinds in one of places that ended, by end; ok for exit 0.
+        Per workdir of the queue history its prefixes(), the folders
+        inside() finds it in, and its runs that ended, each (row index,
+        kind, end, ok); ok for exit 0.
     """
-    found = ([when, row.get("exit") == 0] for row in history if mine(row.get("workdir"), places) and str(row.get("kind", "")).startswith(kinds) and (when := epoch(row.get("end"))) is not None)
-    return sorted(found, key=lambda run: run[0])
+    found: dict[str, list[Run]] = {}
+    for at, row in enumerate(history):
+        workdir, when = row.get("workdir"), epoch(row.get("end"))
+        if isinstance(workdir, str) and when is not None:
+            found.setdefault(workdir, []).append((at, str(row.get("kind", "")), when, row.get("exit") == 0))
+    return [(prefixes(workdir), rows) for workdir, rows in found.items()]
 
 
-def release_of(repo: dict, entry: object, register: dict[str, dict], history: list[dict], started: dict[str, float], barge: int | None) -> dict | None:
+def runs(ran: list[Run], kinds: tuple[str, ...]) -> list[list]:
+    """Args:
+        ran: a repository's runs of ended().
+
+    Returns:
+        [end, ok] of each run of a kind starting with one of kinds, by end,
+        in history order on equal ends.
+    """
+    return [[when, ok] for _, kind, when, ok in sorted(ran, key=lambda run: (run[2], run[0])) if kind.startswith(kinds)]
+
+
+def release_of(repo: dict, entry: object, register: dict[str, dict], history: list[tuple[set[str], list[Run]]], started: dict[str, float], barge: int | None) -> dict | None:
     """Args:
         repo: one repository of the pkgmgr tree.
         entry: its facts_of(), None when the sampler did not answer for it.
         register: the register's task rows.
-        history: the queue history rows.
+        history: ended() of the queue history rows.
         started: first_starts() of the runner jobs.
         barge: its open Dependabot pull requests of bots(), None unknown.
 
@@ -201,7 +224,9 @@ def release_of(repo: dict, entry: object, register: dict[str, dict], history: li
     if read is None:
         return None
     places = homes(repo)
-    return {"merged": read["merged"], "changelog": changelog_of(register, places, started), "gates": runs(history, places, GATES), "deploys": runs(history, places, DEPLOYS),
+    folders = {place.rstrip("/") for place in places}
+    ran = [run for paths, rows in history if not paths.isdisjoint(folders) for run in rows]
+    return {"merged": read["merged"], "changelog": changelog_of(register, places, started), "gates": runs(ran, GATES), "deploys": runs(ran, DEPLOYS),
             "ci": ci_of(entry), "tags": read["tags"], "dependabot": barge}
 
 
@@ -224,6 +249,7 @@ def releases(tree: Tree, council: Path, history: list[dict], jobs: list[dict], g
     barges = bots(github, now)
     register = read_register(council / REGISTER)
     started = first_starts(jobs)
+    ran = ended(history)
     found = {}
     for repo in tree.get().get("repos", []):
         name = repo.get("name") if isinstance(repo, dict) else None
@@ -231,7 +257,7 @@ def releases(tree: Tree, council: Path, history: list[dict], jobs: list[dict], g
             continue
         barge = None if barges is None else barges.get(name.lower().removeprefix(GITHUB_HOST), 0)
         try:
-            found[name] = release_of(repo, facts_of(name, rows), register, history, started, barge)
+            found[name] = release_of(repo, facts_of(name, rows), register, ran, started, barge)
         except Exception:  # noqa: BLE001 # nocheck: clean.tool-pragma -- ruff's default set holds BLE001; one unreadable release shows as unknown, the others still load
             found[name] = None
     return found
