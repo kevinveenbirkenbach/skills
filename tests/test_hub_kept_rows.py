@@ -17,6 +17,7 @@ from kvb_orchestrator import (
     receipts,
     records,
     register,
+    timeline,
     view,
 )
 from kvb_orchestrator.names import Directory
@@ -259,6 +260,19 @@ class TestStatePasses(HubCase):
             hub.match_cards()
             hub.state(now - 60, now, now, 0)
         self.assertEqual(copied, [])
+
+    def test_the_event_stream_copies_no_ledger_and_checks_each_command_once(self):
+        commands = [f"rm -rf build-{number} && sudo reboot" for number in range(3)]
+        for command in (*commands, commands[0]):
+            self.create_ask({**ASK, "command": command})
+        hub, checked = self.httpd.hub, Counted(timeline.signing.warnings)
+        timeline.warned.cache_clear()
+        with mock.patch.object(timeline.signing, "warnings", checked), mock.patch.object(ledger.Ledger, "copied", side_effect=AssertionError("a whole ledger was copied")) as copied:
+            first = [row for row in hub.events({})["events"] if row["kind"] == "ask"]
+            self.assertEqual([row for row in hub.events({})["events"] if row["kind"] == "ask"], first)
+        self.assertEqual((len(first), checked.calls, copied.call_count), (4, 3, 0))
+        self.assertEqual([row["ref"]["warnings"] for row in first], [timeline.signing.warnings(row["text"]) for row in first])
+        self.assertTrue(all(row["ref"]["warnings"] for row in first))
 
     def test_readers_at_the_same_time_get_the_same_rows(self):
         self.create_ask(ASK)
