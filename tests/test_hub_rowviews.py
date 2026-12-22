@@ -76,7 +76,7 @@ class TestRowViews(unittest.TestCase):
         self.assertEqual([mark["at"] for mark in same], [[0, 1, 2]])
         for marks, count in ((apart, 3), (close, 5), (edge, 2), (same, 3)):
             self.assertEqual(sorted(at for mark in marks for at in mark["at"]), list(range(count)))
-            self.assertTrue(all(two["x"] - one["x"] >= 22 for one, two in zip(marks, marks[1:], strict=False)), marks)
+            self.assertTrue(all(two["x"] - one["x"] >= 22 for one, two in itertools.pairwise(marks)), marks)
 
 
 if __name__ == "__main__":
