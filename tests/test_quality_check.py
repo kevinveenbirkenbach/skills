@@ -64,6 +64,15 @@ class TestQualityCheck(unittest.TestCase):
         self.assertEqual((result.returncode, result.stdout, result.stderr), (1, finding + "\n", ""))
         self.assertEqual(self._seen()["argv"], ["check", "--base", "origin/main", "--json"])
 
+    def test_quality_gets_the_worker_count_of_the_queue_hold_it_runs_in_and_none_outside_one(self):
+        self._stub(self.binary, 0, "quality: 0 finding(s)", 0o755)
+        job, workers, plain = {"KVB_QUEUE_JOB": "test-1"}, {"INFINITO_WORKER_CPU": "4"}, self.env
+        for held, threads in (({}, []), (job, []), (workers, []), ({**job, **workers}, ["--threads", "4"])):
+            with self.subTest(held=held):
+                self.env = {**plain, **held}
+                self.assertEqual(self._run("--repo", str(self.repo), "--staged").returncode, 0)
+                self.assertEqual(self._seen()["argv"], ["check", "--staged", *threads])
+
     def test_missing_binary_fails(self):
         result = self._run("--repo", str(self.repo), "--staged")
         self.assertEqual(result.returncode, 2)

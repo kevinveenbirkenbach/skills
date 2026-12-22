@@ -11,6 +11,10 @@ peak minus the load at the grant only where they are missing (older rows, a
 tree that hands work to docker, podman or ssh), since other agents' load
 inflates that delta (requirement 267).
 
+The job that just ended learns for all and leaves `queue-learned.json`
+beside the queue; a waiting job reads that lesson, at most a minute behind,
+and no pass ever learns under the queue's lock (requirement 429).
+
 From the last 30 days, once 5 runs exist:
 
 - per job, the disk need is p90 disk taken plus 1 GB over the runs of its
@@ -25,12 +29,15 @@ From the last 30 days, once 5 runs exist:
   kind, the p95 of the peak RAM and CPU taken times its margin; until 5
   exist there, the largest of its kind's share and what its signature and
   the command's older signature learned over every kind; a review learns
-  from the runs of its own subkind (`review/<size bucket>`) only, once 5
-  of its signature exist there (requirement 417);
-- per signature, the margin starts at 1.0 and after each run is multiplied
-  by the ratio of what it took to what its grant booked (`predicted` on
-  the row), so it grows by an overshoot and shrinks by an undershoot
-  alike, always 1.0 to 2.0;
+  from the runs of its own subkind (`review/<size bucket>`, with `-quality`
+  behind it when the scan runs) only, once 5 of its signature exist there
+  (requirement 417), and never books more RAM than its `--max-gb`; a run
+  the RAM floor stopped teaches nothing (requirement 428);
+- per signature and resource, the margin starts at 1.0 and after each run is
+  multiplied by the ratio of what it took of that resource to what its grant
+  booked (`predicted` on the row), so it grows by an overshoot and shrinks
+  by an undershoot alike, always 1.0 to 2.0, and a CPU overshoot never
+  raises the RAM one (requirement 428);
   a job books the margin of its own kind's runs only, so a test run never
   raises a review's; while a waiting job's RAM at its full margin never
   fits under the live guard even with the queue empty (each active job
@@ -39,7 +46,7 @@ From the last 30 days, once 5 runs exist:
   its p95; the eased margin only lets it past the band and the live
   guard, the review RAM floor and the swap line keep its full one, its
   grant books the full one, and the marks go once it fits, runs or
-  rejoins after silence; its
+  polls again after silence; its
   reason then ends in `never fits even with the queue empty`, and for 5
   minutes after the last such pass a plain load reason of the same job
   keeps that ending (`... never fits even with the queue empty 30 s

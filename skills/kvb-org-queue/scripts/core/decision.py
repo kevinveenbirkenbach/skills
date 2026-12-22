@@ -85,11 +85,12 @@ def evaluate(entries: list[dict], view: Pass, *,
       slots of the entries after it, whoever holds it. A blocked entry
       reserves nothing, so a later entry that fits starts past it
       (backfill), except the head: drain, or before it a blocked hotfix
-      that is the first blocked entry not unstartable() or an exclusive entry that only
+      that is the first blocked entry a running job's end can help or an exclusive entry that only
       running jobs of other kinds keep out (alone_reason()). Behind the
       head every later entry, light ones too, starts only when it takes
       nothing the head still lacks: the load plus the head's footprint
-      plus its own stays at or below the band's high, the disk after both
+      plus its own stays at or below the band's high, for a review head at
+      or below what the review RAM floor allows (reserved()), the disk after both
       needs above floor, the last capped slot of its kind included (takes();
       beside a head that is exclusive or waits for an exclusive job only
       light jobs count, the load less the footprints of the other running
@@ -118,12 +119,14 @@ def evaluate(entries: list[dict], view: Pass, *,
       later entries of other claims: its slot, its exclusive room and its
       band room (held_for()).
       An entry that could not start with no queue job running (its disk
-      need cuts into floor, its kind is capped at 0 slots, or load holds it that no
-      queue job causes: an Outside reason, or no queue job active) is no
-      head; one with an Outside reason holds no line either. A waiting
+      need cuts into floor, its kind is capped at 0 slots, load holds it that no
+      queue job causes: an Outside reason, or no queue job active, or the
+      review RAM floor holds it even with their RAM given back (floored()),
+      for the drain by more than LATCH_SLACK)
+      is no head and holds nobody back; one with an Outside reason holds no line either. A waiting
       entry whose holder has not polled for CLAIM_SECONDS reserves nothing
-      and comes last. An entry passes a waiting entry of its line that never
-      could start (unstartable()) and takes its place in that line. An entry
+      and comes last. An entry passes a waiting entry of its line whose need, cap or
+      floor no job's end changes (startable()) and takes its place in that line. An entry
       resting() in line, a hotfix too, reserves, drains and holds back
       nothing until its line frees; while the drain rests, the first
       blocked entry of the order that could start and does not rest

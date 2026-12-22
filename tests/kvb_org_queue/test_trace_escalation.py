@@ -252,11 +252,7 @@ class TestNiced(unittest.TestCase):
             self.assertEqual(self.queue.niced(["make", "test"], 1), ["nice", "-n", "10", "make", "test"])
 
 
-class TestEscalation(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.queue = _load(QUEUE)
-
+class TestEscalation(Passes, unittest.TestCase):
     def climb(self, stall: dict, grant: float, minutes: list[float], **flags: bool) -> tuple[dict, list]:
         steps = []
         for minute in minutes:
@@ -315,6 +311,15 @@ class TestEscalation(unittest.TestCase):
         other = job(2, kind="test", need_gb=60)
         self.assertTrue(self.queue.stalled(data, [other], {"j2": self.queue.Disk("60 GB would cut into the 15 GB floor")},
                                            self.queue.DiskState(15.0, 40.0, idle, now))[1])
+
+    def test_a_head_that_waits_for_disk_running_jobs_booked_starts_no_cleanup_and_one_the_floor_holds_does(self):
+        running = job(1, kind="deploy", status="active", need_gb=50, granted=NOW)
+        for need, reason, clean in ((45, "45 GB fit once running jobs give back 50 GB of 100 GB free", False), (95, "95 GB would cut into the 10 GB floor", True)):
+            with self.subTest(need=need):
+                head = job(2, task="work/b", workdir="/b", need_gb=need)
+                verdicts, _, _ = self.run_pass([running, head])
+                self.assertEqual(verdicts, {"j2": reason})
+                self.assertEqual(self.queue.stalled({"entries": [running, head], "granted_at": NOW}, [head], verdicts, self.queue.DiskState(10.0, 100.0, idle, NOW))[:2], ([], clean))
 
     def test_the_cleanup_runs_once_per_head_when_disk_alone_blocks_it(self):
         state, clean = self.queue.cleanup_due({}, "j1", True, NOW)

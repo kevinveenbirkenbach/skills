@@ -399,3 +399,5 @@ skill defines the format.
 - [417 - Review RAM per Lens Set](417-review-ram-per-lens-set.md)
 - [419 - Approvals Survive a Hub Restart](419-approvals-survive-a-hub-restart.md)
 - [420 - Expired Approval Declines to the Agent](420-expired-approval-declines-to-the-agent.md)
+- [428 - Reviews Book What They Take](428-reviews-book-what-they-take.md)
+- [429 - The Queue Learns Outside Its Lock](429-the-queue-learns-outside-its-lock.md)

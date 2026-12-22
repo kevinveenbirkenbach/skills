@@ -123,7 +123,7 @@ class Passes:
     def run_pass(self, entries: list[dict], **overrides: object) -> tuple[dict, str | None, list[dict]]:
         footprints = {e["id"]: {"ram": 0, "cpu": 0} for e in entries} | overrides.pop("footprints", {})
         load = {r: sum(footprints[e["id"]][r] for e in entries if e["status"] == "active") for r in ("ram", "cpu")}
-        fields = {**BASE, "footprints": footprints, "load": load, **overrides}
+        fields = {**BASE, "order": self.queue.order_rule({}), "footprints": footprints, "load": load, **overrides}
         trace = {"trace": fields.pop("trace")} if "trace" in fields else {}
         return self.queue.evaluate(entries, self.queue.Pass(**fields), **trace)
 
@@ -131,7 +131,7 @@ class Passes:
         return self.run_pass(entries, **overrides)[0]
 
     def sample(self, cpu: float, mem: float, admitted: float) -> object:
-        return self.queue.Live(cpu=cpu, mem=mem, admitted=admitted, now=NOW)
+        return self.queue.Live(cpu=cpu, mem=mem, admitted=admitted, now=NOW, ramp=self.queue.RAMP_SECONDS)
 
 
 def scratch(case: object) -> Path:
@@ -179,7 +179,7 @@ class Commands:
             "hotfix/fix-1": {"roles": {}, "status": "running", "stage": "pr"},
         }), encoding="utf-8")
         cool_sys(self.base)
-        self.env = {"PATH": os.environ["PATH"], "HOME": str(home), "GIT_CEILING_DIRECTORIES": str(self.base.parent), "AGENTS_COUNCIL_ROOT": str(self.root),
+        self.env = {"PATH": os.getenv("PATH"), "HOME": str(home), "GIT_CEILING_DIRECTORIES": str(self.base.parent), "AGENTS_COUNCIL_ROOT": str(self.root),
                     "AGENTS_COUNCIL_CONFIG": str(self.config), "CLAUDE_PROJECT_DIR": str(self.base / "project"), "KVB_QUEUE_SYS": str(self.base / "cool-sys"), **quiet}
 
     def write_config(self) -> None:

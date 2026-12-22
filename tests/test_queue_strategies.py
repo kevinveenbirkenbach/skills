@@ -63,8 +63,9 @@ class TestCpuMargin(unittest.TestCase):
     def test_a_learned_margin_books_ram_up_to_its_value_and_cpu_at_most_the_cpu_margin(self):
         history = fixtures._load(fixtures.HISTORY)
         self.assertEqual(history.booked_margin("ram", {"margin": 2.0}), 2.0)
-        self.assertEqual(history.booked_margin("cpu", {"margin": 2.0}), history.CPU_MARGIN)
-        self.assertEqual(history.booked_margin("cpu", {"margin": 1.1}), 1.1)
+        self.assertEqual(history.booked_margin("cpu", {"cpu_margin": 2.0}), history.CPU_MARGIN)
+        self.assertEqual(history.booked_margin("cpu", {"cpu_margin": 1.1}), 1.1)
+        self.assertEqual(history.booked_margin("cpu", {"margin": 2.0}), 1.0)
 
 
 class TestStrictRank(fixtures.Passes, unittest.TestCase):

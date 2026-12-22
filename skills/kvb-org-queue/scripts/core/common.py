@@ -87,12 +87,15 @@ HISTORY_SHOWN = 20
 HOTFIX = "hotfix/"
 FROZEN = "footprint"
 SEED = "seed_ram"
+CAP_RAM = "cap_ram"
 ALIASES = "aliases"
 ADMIT = "admit"
 ADMITS = "admits"
 ADMIT_SECONDS = 120
 GRANTED_MEM = "granted_mem"
 SETTLED = "settled"
+HELD_RAM = "held_ram"
+HELD_STEP = 1.0
 SETTLE_POLLS = 3
 PAGE_BYTES = os.sysconf("SC_PAGE_SIZE")
 TREE_RSS = "tree_rss"
@@ -168,6 +171,7 @@ REVIEW_NEED_GB = 0
 REVIEW_KIND = "review"
 REVIEW_SLOTS = 2
 REVIEW_FLOOR = 20.0
+LATCH_SLACK = 3.0
 
 
 @functools.cache
@@ -208,6 +212,10 @@ TITLES = watch.ROOT / titles.NAME
 TITLES_LOCK = watch.ROOT / titles.LOCK
 TITLE_WAIT = 0.5
 TARGET = watch.ROOT / aimd.NAME
+LESSON = watch.ROOT / "queue-learned.json"
+LESSON_LOCK = watch.ROOT / "queue-learned.lock"
+LESSON_WAIT = 30.0
+LESSON_LAG = 60.0
 LOCK = watch.ROOT / "queue.lock"
 HOLDS = watch.ROOT / "holds"
 TAG = re.compile(r"\d+-\d+")
@@ -228,7 +236,7 @@ PRE_SPLIT = "pre-split"
 HISTORIES = (watch.HISTORY, watch.KEPT_HISTORY)
 KIND_SETTINGS = (SLOT_LIMITS, history.RAM_CAP)
 SIZING = {"core_ceiling": cores.SHARE, "core_floor": cores.FLOOR}
-LEARNED: dict[str, tuple[dict, dict]] = {}
+LEARNED: dict[tuple[str, str], tuple[dict, dict]] = {}
 DURATIONS: dict[str, dict] = {}
 ROWS: dict[str, list[dict]] = {}
 

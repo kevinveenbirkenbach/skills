@@ -58,11 +58,11 @@ QUALITY_FINDING = {"rule": "clean.file-lines", "severity": "medium", "summary": 
 class TestQualityMessages(unittest.TestCase):
 
     def test_a_quality_finding_shows_its_summary_as_the_message(self):
-        found, problem = script("review_lenses").quality_findings({"findings": [QUALITY_FINDING]})
+        found, problem = script("parsers").quality_findings({"findings": [QUALITY_FINDING]})
         self.assertEqual((problem, found[0]["message"], found[0]["rule"]), (None, "412 lines, the limit is 400", "clean.file-lines"))
 
     def test_a_message_field_still_wins_over_the_summary(self):
-        found, _ = script("review_lenses").quality_findings({"findings": [{**QUALITY_FINDING, "message": "explicit"}]})
+        found, _ = script("parsers").quality_findings({"findings": [{**QUALITY_FINDING, "message": "explicit"}]})
         self.assertEqual(found[0]["message"], "explicit")
 
     def test_negative_control_reading_only_message_leaves_the_summary_out(self):
@@ -226,7 +226,7 @@ class TestDryRun(ReviewCase):
         self.assertEqual(set(out["jobs"]), {"quality", "security", "principles", "performance", "waivers"})
         lenses = script("review_lenses")
         queue = str((self.root / "skills" / "kvb-org-queue" / "scripts" / "queue.py").resolve())
-        self.assertEqual(out["hold"][2:13], [queue, "hold", "--kind", "review/s", "--task", "work/review", "--max-gb", str(lenses.HOLD_MEMORY_GB),
+        self.assertEqual(out["hold"][2:13], [queue, "hold", "--kind", "review/s-quality", "--task", "work/review", "--max-gb", str(lenses.HOLD_MEMORY_GB),
                                              "--seed-gb", str(lenses.SEED_GB), "--"])
         self.assertNotIn("--need-gb", out["hold"])
         self.assertEqual([Path(word).name for word in held_command(out["hold"])[2:4]], ["review.py", "held-base"])
@@ -272,7 +272,7 @@ class TestOneHold(ReviewCase):
         self.ok("run", "--repo", str(self.repo), "--target", self.target)
         entries = starts(self.root)
         [hold] = holds(entries)
-        self.assertEqual(hold[hold.index("--kind") + 1], "review/s")
+        self.assertEqual(hold[hold.index("--kind") + 1], "review/s-quality")
         self.assertEqual(Path(held_command(hold)[2]).name, "review.py")
         ran = [name for name, _, argv in entries if name != "queue" and argv != ["--version"]]
         self.assertEqual(set(ran), {"quality", "security", "principles"})
@@ -417,7 +417,7 @@ class TestLensMemoryCap(LensModuleCase):
         self.assertNotIn("capped", result)
 
     def test_the_hold_caps_the_tree_above_the_lens_cap(self):
-        hold = self.mod.hold(["true"], "work/review", 1)
+        hold = self.mod.hold(["true"], "work/review", 1, [])
         self.assertGreater(float(hold[hold.index("--max-gb") + 1]), self.mod.LENS_MEMORY_GB)
 
     def test_a_capped_lens_lets_the_next_lens_run_to_its_end(self):
@@ -444,11 +444,11 @@ class TestLensMemoryCap(LensModuleCase):
 
 class TestHoldInterrupt(LensModuleCase):
     def test_an_interrupt_terminates_the_hold_and_waits_for_it_never_kills_it(self):
-        calls = []
+        calls, folders = [], []
 
         class Hold:
             def __init__(self, *args, **kwargs):
-                pass
+                folders.append(kwargs["cwd"])
 
             def __enter__(self):
                 return self
@@ -470,8 +470,8 @@ class TestHoldInterrupt(LensModuleCase):
 
         self.mod.subprocess = types.SimpleNamespace(Popen=Hold)
         with self.assertRaises(KeyboardInterrupt):
-            self.mod.taken(["true"])
-        self.assertEqual(calls, ["wait", "terminate", "wait"])
+            self.mod.taken(["true"], Path("/the/repository"))
+        self.assertEqual((calls, folders), (["wait", "terminate", "wait"], [Path("/the/repository")]))
 
 
 class TestCappedLensStaysUnreviewed(unittest.TestCase):

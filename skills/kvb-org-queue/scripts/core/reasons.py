@@ -7,10 +7,7 @@ from dataclasses import dataclass
 from kvbq_common import (
     CLAIM_SECONDS,
     DRAIN_AFTER_SECONDS,
-    FIFO,
-    FULL_RAM,
     OVERRIDE,
-    REVIEW_FLOOR,
     REVIEW_KIND,
     Disk,
     Outside,
@@ -19,7 +16,7 @@ from kvbq_common import (
     hubrows,
     unmark,
 )
-from kvbq_heat import Heat, thermal_reason
+from kvbq_heat import Heat
 from kvbq_signatures import claims
 
 
@@ -59,6 +56,8 @@ class Pass:
       light: kinds allowed beside an exclusive one (light_kinds).
       drain: the entry the previous pass drained for (DRAIN), else None.
       now: epoch seconds.
+      order: order_rule() of the config, how equal priority lines up
+        (ordered()).
       settle: (window seconds, the last grant's epoch seconds or None):
         while a queue job runs or was granted in the pass and the window
         since the last grant is open, every entry that would start waits
@@ -66,8 +65,6 @@ class Pass:
         checks no window.
       rules: the config's priority_rules; each entry's mode is mode_of()
         under them (requirement 285), None for none.
-      order: order_rule() of the config, how equal priority lines up
-        (ordered()).
       hot: pass_heat() of the pass (requirements 308, 410), None for no
         thermal gate; step: heat_step() of it (requirement 337). An entry
         without a Start now (OVERRIDE) waits with thermal_reason() while the
@@ -114,9 +111,9 @@ class Pass:
     light: set[str]
     drain: str | None
     now: float
+    order: str
     settle: tuple[float, float | None] | None = None
     rules: list[dict] | None = None
-    order: str = FIFO
     hot: Heat | tuple[float, int, int] | None = None
     relayed: str | None = None
     profiles: dict[str, dict] | None = None
@@ -197,8 +194,9 @@ def override_reason(entry: dict, available: float, view: Pass) -> str | None:
         return f"override held by {entry[failsafe.UNGRANTED]}"
     if entry["id"] in view.loaded:
         return f"override held by the live guard load_limits: {view.loaded[entry['id']]}"
-    need, floor = entry["need_gb"], view.floor
-    reason = host_reason(view.memory, view.silenced, view.memory_why) or disk_reason(view.stage, need) or (None if available - need >= floor else floor_reason(need, floor))
+    need = entry["need_gb"]
+    room = room_reason(need, view.floor, view.free_gb, available)
+    reason = host_reason(view.memory, view.silenced, view.memory_why) or disk_reason(view.stage, need) or (room and f"the disk: {room}")
     return None if reason is None else f"override held by {reason}"
 
 
@@ -290,27 +288,30 @@ def drained(order: list[dict], verdicts: dict[str, str | None], drain: str | Non
         waits, else the head of the order at once while it is blocked, so
         the order alone decides who goes next, never the time waited
         (decision 334/11); an entry behind the head waits for the head, not
-        for capacity, and is never drained for; None when there is none.
+        for capacity, and is never drained for. The head is the first entry
+        this pass starts or that is in could: one no job's end lets start
+        holds no place, else it would turn the draining off for everyone
+        behind it (requirement 428). None when there is none.
     """
-    head = order[0]["id"] if order and verdicts[order[0]["id"]] is not None else None
-    return next((e for e in [drain, head] if e in could), None)
+    if drain in could:
+        return drain
+    head = next((e["id"] for e in order if verdicts[e["id"]] is None or e["id"] in could), None)
+    return None if head is None or verdicts[head] is None else head
 
 
 def silent(entry: dict, now: float) -> bool:
     return entry["status"] == "waiting" and now - entry.get("polled", now) > CLAIM_SECONDS
 
 
-def rejoin(data: dict, entry: dict, now: float) -> None:
+def rejoin(entry: dict, now: float) -> None:
     """Args:
-        data: the store data; its seq numbers a silent entry anew.
-        entry: re-enqueued at the end when silent, its EASED_MARKS dropped
-            so its margin eases anew (ease_margins()); marked polled at now
-            either way.
+        entry: marked polled at now. A silent one keeps its place in line,
+            since a late poll is the host's or the queue's delay and no
+            choice of its holder; only its EASED_MARKS go, so its margin
+            eases anew (ease_margins()).
         now: epoch seconds.
     """
     if silent(entry, now):
-        data["seq"] += 1
-        entry.update(seq=data["seq"], enqueued=now)
         unmark(entry)
     entry["polled"] = now
 
@@ -414,6 +415,39 @@ def floor_reason(need: float, floor: float) -> str:
     return f"{need:g} GB would cut into the {floor:g} GB floor"
 
 
+def room_reason(need: float, floor: float, free: float, left: float) -> str | None:
+    """Args:
+        need: the entry's disk need in GB.
+        floor: GB every grant must leave free.
+        free: free disk in GB.
+        left: free less the need of the active and granted jobs.
+
+    Returns:
+        None while need leaves floor of left; floor_reason() when it cuts
+        into floor of free itself; else that need fits once running jobs
+        give back the disk they booked, at most all of free, which an
+        override may book more than once: it waits for them, and no operator
+        has to clean up (blocking()).
+    """
+    if left - need >= floor:
+        return None
+    return floor_reason(need, floor) if free - need < floor else f"{need:g} GB fit once running jobs give back {min(free - left, free):g} GB of {free:.0f} GB free"
+
+
+def disk_room(view: Pass, need: float, left: float) -> tuple[str | None, str | None]:
+    """Args:
+        view: the pass.
+        need: the entry's disk need in GB.
+        left: as room_reason() takes it.
+
+    Returns:
+        room_reason() as (why the free disk itself is too small, why what
+        running jobs booked of it is), each None while it is not.
+    """
+    why = room_reason(need, view.floor, view.free_gb, left)
+    return (why, None) if view.free_gb - need < view.floor else (None, why)
+
+
 def disk_reason(stage: str, need: float) -> str | None:
     if stage in ("stop", "critical"):
         return f"disk stage {stage}"
@@ -428,38 +462,6 @@ def host_reason(memory: str, silenced: bool, why: str | None) -> str | None:
     if silenced:
         return "radio silence"
     return None
-
-
-def machine_reason(view: Pass, entry: dict, ram: float) -> str | None:
-    """Args:
-        view: the pass.
-        entry: the waiting entry.
-        ram: its RAM footprint in percent of the host's.
-
-    Returns:
-        review_reason() of the entry, at FULL_RAM while its margin eases,
-        else thermal_reason() for an entry without OVERRIDE, a job alone
-        included (requirement 337).
-    """
-    full = entry.get(FULL_RAM, ram)  # nocheck: clean.default-value -- absent: not eased
-    if (reason := review_reason(entry["kind"], view.available, full)) is not None or OVERRIDE in entry:
-        return reason
-    return thermal_reason(view.hot, view.step, entry["kind"] in view.light)
-
-
-def review_reason(kind: str, available: float | None, booking: float) -> str | None:
-    """Args:
-        kind: the entry's kind.
-        available: Pass.available.
-        booking: the entry's RAM footprint in percent of the host's RAM.
-
-    Returns:
-        `review RAM floor 20 %` for a review run whose booking would leave
-        MemAvailable under REVIEW_FLOOR percent of the host's RAM, else None.
-    """
-    if kind != REVIEW_KIND or available is None or available - booking >= REVIEW_FLOOR:
-        return None
-    return f"review RAM floor {REVIEW_FLOOR:g} %"
 
 
 def slot_reason(kind: str, slot_limits: dict[str, int], counts: Counter) -> str | None:

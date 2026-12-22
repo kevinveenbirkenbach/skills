@@ -11,6 +11,10 @@ Args:
         $HOME/.nix-profile/bin/quality, where `nix profile install
         github:infinito-nexus/quality/<release-tag>` puts it (Quality
         requirement 001 decision 19). PATH is never searched.
+    KVB_QUEUE_JOB, INFINITO_WORKER_CPU: environment, set by the queue for a
+        command it holds: there quality gets --threads with that worker
+        count, as it sizes semgrep by the host's cores and held 24 GB on a
+        job's four cores where 6 do (requirement 428).
 
 Output:
     quality's own report on stdout and stderr, unchanged; on a failure one
@@ -33,6 +37,7 @@ from pathlib import Path
 INSTALLED = Path(".nix-profile") / "bin" / "quality"
 INSTALL = "nix profile install github:infinito-nexus/quality/<release-tag>"
 PASSED = frozenset({0, 1})
+JOB, WORKERS = "KVB_QUEUE_JOB", "INFINITO_WORKER_CPU"
 
 
 class Failure(Exception):
@@ -53,11 +58,19 @@ def binary() -> Path:
     return path
 
 
+def threads() -> list[str]:
+    """Returns:
+        quality's --threads with WORKERS inside a queue hold (JOB), [] outside
+        one, where quality sizes itself by the host's memory and cores.
+    """
+    return ["--threads", os.environ[WORKERS]] if os.environ.get(JOB) and os.environ.get(WORKERS) else []
+
+
 def check(repo: Path, mode: list[str], as_json: bool) -> int:
     if not repo.is_dir():
         raise Failure(f"{repo} is not a directory")
     path = binary()
-    command = [str(path), "check", *mode, *(["--json"] if as_json else [])]
+    command = [str(path), "check", *mode, *(["--json"] if as_json else []), *threads()]
     try:
         result = subprocess.run(command, cwd=repo, check=False)
     except OSError as error:

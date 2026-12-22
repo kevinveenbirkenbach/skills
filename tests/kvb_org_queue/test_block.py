@@ -374,6 +374,21 @@ class TestBlockHook(Commands, unittest.TestCase):
         self.assertEqual(self.bash("ls"), 0)
         self.assertEqual(self.bash("echo it's"), 0)
 
+    def test_block_lets_a_hold_print_its_help_and_still_checks_every_other_hold(self):
+        user = Path(self.env["HOME"]) / ".claude"
+        user.mkdir()
+        (user / "settings.json").write_text(json.dumps({"permissions": {"deny": ["Bash(git push *)"]}}), encoding="utf-8")
+        hold = "python3 /x/queue.py hold "
+        push = hold + "--kind deploy --task work/a -- git push origin main"
+        bare = hold + "--kind deploy --task work/a git push origin main"
+        dropped = (bare + " ${x:+ --help }", bare + " ${x:+ -h }", bare + " # --help", hold + "--help ${x:+ -- }")
+        for command, code in (
+            (hold + "--help", 0), (hold + "-h", 0), (hold + "--kind deploy --task work/a", 2), (push + " --help", 2), (hold + "--help; " + push, 2),
+            *((command, 2) for command in dropped),
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(self.bash(command), code)
+
     def test_hold_creates_no_lock_in_a_planted_holds_directory(self):
         victims = self.base / "victims"
         victims.mkdir()

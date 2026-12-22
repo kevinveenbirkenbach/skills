@@ -92,6 +92,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+import parsers
 import review_lenses
 import review_memory
 import review_scope
@@ -260,7 +261,7 @@ def due(item: dict, files: dict[str, str]) -> bool:
     return bool(item["lens"].script and files and (item["missing"] or item["skipped"] is not None))
 
 
-def lens_jobs(found: dict, args: argparse.Namespace) -> tuple[list[tuple[review_lenses.Lens, list[str]]], dict[str, str]]:
+def lens_jobs(found: dict, args: argparse.Namespace) -> tuple[list[review_lenses.Job], dict[str, str]]:
     """Returns:
         The argv of every script lens the memory lacks or skipped before,
         each run inline inside the run's one hold, and per lens that cannot
@@ -298,7 +299,7 @@ def held_command(found: dict, args: argparse.Namespace) -> list[str]:
 
 
 def ran(name: str, result: dict) -> tuple[dict, dict]:
-    findings, problem = review_lenses.parsed(name, result)
+    findings, problem = parsers.parsed(name, result)
     if problem:
         return {"skipped": f"failed: {problem}"}, {"status": "failed", "started": result["started"], "findings": 0, "reason": problem}
     return {"findings": findings}, {"status": "ran", "started": result["started"], "findings": len(findings)}
@@ -329,8 +330,7 @@ def recorded(found: dict, skipped: dict[str, str], results: dict[str, dict]) -> 
 def cmd_run(args: argparse.Namespace) -> int:
     job = review_lenses.held_job()
     if job is not None:
-        print(f"review: run refused inside queue job {job}: review.py run takes its own queue hold for every lens; start review.py run outside queue.py hold",
-              file=sys.stderr)
+        print(f"review: run refused inside queue job {job}: review.py run takes its own queue hold for every lens; start review.py run outside queue.py hold", file=sys.stderr)
         return REFUSED
     found = state(args.repo, args.target, [], args)
     count = review_scope.counted(list(found["files"]))
@@ -340,12 +340,12 @@ def cmd_run(args: argparse.Namespace) -> int:
               "or ask the operator for the waiver card (review.py question)", file=sys.stderr)
         return REFUSED
     jobs, skipped = lens_jobs(found, args)
-    held = review_lenses.hold(held_command(found, args), args.task, count) if jobs and review_lenses.QUEUE.is_file() else None
+    held = review_lenses.hold(held_command(found, args), args.task, count, [lens.name for lens, _ in jobs]) if jobs and review_lenses.QUEUE.is_file() else None
     if args.dry_run:
         print(json.dumps({"hold": held, "jobs": {lens.name: argv for lens, argv in jobs}, "skipped": skipped}, indent=1))
         return OK
     if held is not None:
-        return review_lenses.taken(held)
+        return review_lenses.taken(held, args.repo)
     return executed(found, jobs, skipped)
 
 
@@ -358,7 +358,7 @@ def cmd_held(args: argparse.Namespace) -> int:
     return executed(found, *lens_jobs(found, args))
 
 
-def executed(found: dict, jobs: list[tuple[review_lenses.Lens, list[str]]], skipped: dict[str, str]) -> int:
+def executed(found: dict, jobs: list[review_lenses.Job], skipped: dict[str, str]) -> int:
     """Returns:
         OK once every job ran inline, one at a time, each lens's record
         written as it ends and the report printed as JSON.
@@ -395,7 +395,7 @@ def cmd_record(args: argparse.Namespace) -> int:
     item = item_of(found, args.lens)
     if item["lens"].script:
         raise ValueError(f"{args.lens} is a script lens: review.py run records it")
-    entries = [{**review_lenses.finding(args.lens, entry, str(entry.get("severity", "")).lower(), str(entry.get("rule") or ""), str(entry.get("message") or "")), "evidence": str(entry.get("evidence") or "")}
+    entries = [{**parsers.finding(args.lens, entry, str(entry.get("severity", "")).lower(), str(entry.get("rule") or ""), str(entry.get("message") or "")), "evidence": str(entry.get("evidence") or "")}
                for entry in loaded(args.findings)]
     with review_store.opened() as connection:
         if item["lens"].scope == "file":

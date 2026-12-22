@@ -42,7 +42,14 @@ from kvbq_common import (
 )
 from kvbq_decision import Poll, decide, labelled, stored_target
 from kvbq_heat import gate_heat, heat_line, shipped
-from kvbq_learning import durations_of, learned, limits, run_spread, timing_of
+from kvbq_learning import (
+    durations_of,
+    learned,
+    limits,
+    run_spread,
+    taught,
+    timing_of,
+)
 from kvbq_load import need_of
 from kvbq_order import ladder_steps_of, mode_of
 from kvbq_overrides import (
@@ -110,13 +117,14 @@ def ranked(cfg: dict, free: float, now: float, steps: dict[str, list[str]], aim:
     """
     rasci = sibling("rasci")
     found = {"failed": None, "arrival": False, "heat": ""}
+    maps = failsafe.attempted(lambda: learned(cfg, now, 0))
     with store() as data:
         sibling("quarantine").sound(data, now, ALIASES)
         entries = list(data["entries"])
         found["halt"] = pausing.record(data, now)
         try:
             data["entries"] = entries = prune(entries)
-            signatures, kinds = learned(cfg, now)
+            signatures, kinds = maps()
             kinds = steered(kinds, kept_overrides(data, now), cfg["load_limits"])
             hot, _ = gate_heat(cfg, data.get(READINGS, []), SYS, now)
             found["heat"] = heat_line(hot, data.get(THERMAL))
@@ -419,6 +427,6 @@ def tab_line(fields: list[object]) -> str:
 
 def cmd_history(_: argparse.Namespace) -> int:
     cfg = config()
-    signatures, kinds = learned(cfg, time.time())
+    signatures, kinds = taught(cfg, time.time())
     print(sibling("tables").report(signatures, kinds, limits(cfg, kinds, []), history), end="")
     return 0

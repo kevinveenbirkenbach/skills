@@ -4,8 +4,12 @@ import contextlib
 import os
 import sys
 import traceback
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
+from typing import NoReturn, TypeVar
 
+Found = TypeVar("Found")
 REASON = "queue evaluation failed: "
 POSTED = "evaluation_posts"
 FAILED = "evaluation_failed"
@@ -14,6 +18,26 @@ FORGET_SECONDS = 86400.0
 TEXT_LIMIT = 300
 LABEL = "posted the evaluation failure"
 UNRANKED = "; positions follow arrival, not the grant order"
+
+
+def attempted(read: Callable[[], Found]) -> Callable[[], Found]:
+    """Args:
+        read: what a pass needs and may raise, read before the store lock.
+
+    Returns:
+        A callable that gives what read() returned or raises what it
+        raised, so the pass under the lock waits for nothing and its own
+        failsafe still meets the error.
+    """
+    try:
+        found = read()
+    except (Exception, SystemExit) as error:  # noqa: BLE001 # nocheck: clean.tool-pragma -- ruff's default set holds BLE001; the pass raises it again
+        return partial(again, error)
+    return lambda: found
+
+
+def again(error: BaseException) -> NoReturn:
+    raise error
 
 
 def named(error: BaseException) -> str:

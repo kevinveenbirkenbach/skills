@@ -41,10 +41,8 @@ class TestReviewRamPerSubkind(Passes, unittest.TestCase):
         self.assertEqual(self.queue.footprint(self.review("review/m"), signatures, kinds)["ram"], HEAVY * 2)
 
     def test_the_queue_learns_the_subkind_stats_beside_the_signature_ones(self):
-        self.queue.LEARNED.clear()
-        self.addCleanup(self.queue.LEARNED.clear)
         with everywhere(self.queue, "history_rows", return_value=bimodal()):
-            signatures, _ = self.queue.learned(LIMITS, NOW)
+            signatures, _ = self.queue.taught(LIMITS, NOW)
         self.assertEqual(signatures[("review/s", SIGNATURE)]["runs"], 5)
         self.assertEqual(signatures[("review", SIGNATURE)]["runs"], 10)
 

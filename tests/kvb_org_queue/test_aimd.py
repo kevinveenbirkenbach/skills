@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import unittest
 
 from kvb_org_queue import support as fixtures
@@ -131,7 +132,7 @@ class TestLearnedSizes(unittest.TestCase):
         return self.history.learn(rows, NOW, {"load_limits": {"mem_percent": 80, "cpu_percent": 90}})
 
     def test_the_margin_grows_by_the_overshoot_shrinks_by_the_undershoot_and_stays_between_1_and_2(self):
-        margin, booked = self.history.margin, {"ram": 10, "cpu": 100}
+        margin, booked = functools.partial(self.history.margin, resource="ram"), {"ram": 10, "cpu": 100}
         self.assertEqual(margin([peak(1, 12, 30, predicted=booked)]), 1.2)
         self.assertAlmostEqual(margin([peak(1, 18, 30, predicted=booked), peak(2, 7.5, 30, predicted=booked)]), 1.35)
         self.assertAlmostEqual(margin([peak(2, 7.5, 30, predicted=booked), peak(1, 18, 30, predicted=booked)]), 1.35)
@@ -147,7 +148,7 @@ class TestLearnedSizes(unittest.TestCase):
         plain = [peak(n, ram, 30) for n, ram in enumerate(shares)]
         signatures, kinds = self.learn(plain)
         self.assertEqual(self.history.footprint("test", ("make test",), signatures, kinds), {"ram": 15, "cpu": 30})
-        predicted = [{"ram": 10, "cpu": 100}] * 4 + [{"ram": 15, "cpu": 100}]
+        predicted = [{"ram": 10, "cpu": 20}] * 4 + [{"ram": 15, "cpu": 20}]
         taught = [{**row, "predicted": booked} for row, booked in zip(plain, predicted)]
         signatures, kinds = self.learn(taught)
         self.assertAlmostEqual(signatures["test", "make test"]["margin"], 1.5)
@@ -155,7 +156,7 @@ class TestLearnedSizes(unittest.TestCase):
         self.assertAlmostEqual(share["ram"], 22.5)
         self.assertAlmostEqual(share["cpu"], 36.0)
         running, waiting = fixtures.job(1, status="active"), fixtures.job(2, task="work/b", workdir="/b")
-        rules = {**fixtures.BASE, "band": {**BAND, "target": {"ram": 70.0, "cpu": 90.0}}, "load": {"ram": 50.0, "cpu": 20.0}}
+        rules = {**fixtures.BASE, "order": self.queue.order_rule({}), "band": {**BAND, "target": {"ram": 70.0, "cpu": 90.0}}, "load": {"ram": 50.0, "cpu": 20.0}}
         verdicts = self.queue.evaluate([running, waiting], self.queue.Pass(**{**rules, "footprints": {"j1": {"ram": 0, "cpu": 0}, "j2": share}}))[0]
         self.assertEqual(verdicts, {"j2": "would reach 72 % RAM > target 70.0 %"})
         verdicts = self.queue.evaluate([running, waiting], self.queue.Pass(**{**rules, "footprints": {"j1": {"ram": 0, "cpu": 0}, "j2": {"ram": 15, "cpu": 30}}}))[0]

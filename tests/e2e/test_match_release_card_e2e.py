@@ -19,7 +19,7 @@ from hub_case import HubCase
 from kvb_orchestrator import batches
 
 OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-040-shots")))
-INIT = """() => {
+INIT = r"""() => {
   window.e2eViolations = [];
   document.addEventListener("securitypolicyviolation", (event) => window.e2eViolations.push(`${event.violatedDirective} ${event.blockedURI}`));
   const real = window.fetch.bind(window);

@@ -21,14 +21,15 @@ class TestBackfill(Passes, unittest.TestCase):
         verdicts, drain, _ = self.run_pass(queue(set(), list(range(1, 9))), free_gb=47.0, **rules)
         self.assertEqual(self.queue.labelled(verdicts, []), {
             "j1926": "65 GB would cut into the 15 GB floor", "j1": "backfilled", "j2": "backfilled",
-            "j3": "20 GB would cut into the 15 GB floor", "j4": "15 GB would cut into the 15 GB floor", "j5": "backfilled",
-            "j6": "18 GB would cut into the 15 GB floor", "j7": "14 GB would cut into the 15 GB floor",
-            "j8": "11 GB would cut into the 15 GB floor",
+            "j3": "20 GB fit once running jobs give back 21 GB of 47 GB free", "j4": "15 GB fit once running jobs give back 21 GB of 47 GB free", "j5": "backfilled",
+            "j6": "18 GB fit once running jobs give back 31 GB of 47 GB free", "j7": "14 GB fit once running jobs give back 31 GB of 47 GB free",
+            "j8": "11 GB fit once running jobs give back 31 GB of 47 GB free",
         })
         self.assertIsNone(drain)
         verdicts, drain, order = self.run_pass(queue({1, 2, 5}, [3, 4, 6, 7, 8]), free_gb=47.0, **rules)
         self.assertNotIn(None, verdicts.values())
-        self.assertIsNone(drain, "47 GB free never holds 65 GB above the floor, so draining would only idle the host")
+        self.assertEqual((verdicts["j1926"], verdicts["j8"]), ("65 GB would cut into the 15 GB floor", "11 GB fit once running jobs give back 31 GB of 47 GB free"))
+        self.assertEqual(drain, "j3", "47 GB free never holds 65 GB above the floor, so the queue drains for the next job that could start")
         self.assertEqual(self.queue.stalled({"entries": queue({1, 2, 5}, [])}, order, verdicts, self.queue.DiskState(15.0, 47.0, lambda: (False, []), NOW))[:2], ([], True))
         verdicts, drain, _ = self.run_pass(queue({1, 2, 5}, [3, 4, 6, 7, 8]), free_gb=85.0, **rules)
         self.assertEqual((verdicts["j3"], verdicts["j4"], drain), (None, None, "j1926"))
@@ -38,7 +39,7 @@ class TestBackfill(Passes, unittest.TestCase):
         backfill = self.decide(queue({2, 3, 4, 5}, [6, 7, 8]), free_gb=85.0, **rules)
         drained = self.decide(queue({2, 3, 4, 5}, [6, 7, 8]), free_gb=85.0, drain="j1926", **rules)
         self.assertEqual((backfill["j8"], drained["j8"]), (None, "reserved for j1926"))
-        self.assertEqual(drained["j6"], "18 GB would cut into the 15 GB floor")
+        self.assertEqual(drained["j6"], "18 GB fit once running jobs give back 57 GB of 85 GB free")
         verdicts, _, order = self.run_pass(queue(set(), [6, 7, 8]), free_gb=85.0, drain="j1926", **rules)
         self.assertEqual((order[0]["id"], verdicts["j1926"]), ("j1926", None))
 
@@ -47,7 +48,7 @@ class TestBackfill(Passes, unittest.TestCase):
         disk, older = job(13, status="active", workdir="/z", need_gb=10), job(1, workdir="/core", need_gb=25)
         younger, other, last = job(2, task="work/b", workdir="/core"), job(3, task="work/b", workdir="/x"), job(4, task="work/c", workdir="/core")
         self.assertEqual(self.decide([disk, older, younger, other, last], free_gb=40.0), {
-            "j1": "25 GB would cut into the 10 GB floor", "j2": "waits in line behind j1", "j3": None,
+            "j1": "25 GB fit once running jobs give back 10 GB of 40 GB free", "j2": "waits in line behind j1", "j3": None,
             "j4": "waits in line behind j1",
         })
         self.assertEqual(self.decide([{**older, "need_gb": 50}, younger, other, last], free_gb=40.0), {
@@ -66,7 +67,7 @@ class TestBackfill(Passes, unittest.TestCase):
         light = job(3, kind="test-nostack", task="work/c", need_gb=0, workdir="/l")
         hotfix, small, disk = job(1, need_gb=15, hotfix="main-red"), job(2, task="work/b", workdir="/s"), job(8, status="active", need_gb=20, workdir="/d")
         self.assertEqual(self.decide([disk, hotfix, small, light], **rules), {
-            "j1": "15 GB would cut into the 10 GB floor", "j2": "waits behind hotfix j1", "j3": None,
+            "j1": "15 GB fit once running jobs give back 20 GB of 40 GB free", "j2": "waits behind hotfix j1", "j3": None,
         })
         self.assertEqual(self.decide([{**hotfix, "need_gb": 50}, small, light], **rules),
                          {"j1": "50 GB would cut into the 10 GB floor", "j2": None, "j3": None})
@@ -83,7 +84,7 @@ class TestBackfill(Passes, unittest.TestCase):
         normal = {**hotfix, "hotfix": None, "need_gb": 50}
         self.assertEqual(self.decide([normal, small, light], **rules), {"j1": "50 GB would cut into the 10 GB floor", "j2": None, "j3": None})
 
-    def test_a_drain_starts_once_its_head_is_blocked_and_ends_when_its_head_leaves_or_cannot_fit_the_disk(self):
+    def test_a_drain_starts_once_its_head_is_blocked_and_moves_on_when_its_head_leaves_or_cannot_fit_the_disk(self):
         running = job(9, need_gb=40, status="active", workdir="/r")
         big, small = job(1, need_gb=50), job(2, task="work/b", need_gb=25, workdir="/s")
         late, light = job(3, task="work/c", need_gb=5, workdir="/t"), job(4, kind="test-nostack", task="work/c", need_gb=0, workdir="/l")
@@ -92,15 +93,16 @@ class TestBackfill(Passes, unittest.TestCase):
         self.assertIsNone(self.run_pass([running, {**late, "task": "work/a"}, small], **rules)[1])
         self.assertEqual(self.run_pass([running, big, small], **rules)[1], "j1")
         self.assertEqual(self.decide([running, big, small, late, light], drain="j1", **rules), {
-            "j1": "50 GB would cut into the 10 GB floor", "j2": "25 GB would cut into the 10 GB floor",
+            "j1": "50 GB fit once running jobs give back 40 GB of 70 GB free", "j2": "25 GB fit once running jobs give back 40 GB of 70 GB free",
             "j3": "reserved for j1", "j4": None,
         })
         self.assertEqual(self.run_pass([running, big, small, late], drain="j1", **rules)[1], "j1")
         self.assertEqual(self.decide([big, small, late], drain="j1", **rules), {
-            "j1": None, "j2": "25 GB would cut into the 10 GB floor", "j3": None,
+            "j1": None, "j2": "25 GB fit once running jobs give back 50 GB of 70 GB free", "j3": None,
         })
         self.assertEqual(self.run_pass([running, small, late], drain="j1", **rules)[1], "j2")
-        self.assertIsNone(self.run_pass([running, big, small], drain="j1", **{**rules, "free_gb": 55.0})[1])
+        self.assertEqual(self.run_pass([running, big, small], drain="j1", **{**rules, "free_gb": 55.0})[1], "j2")
+        self.assertIsNone(self.run_pass([running, big], drain="j1", **{**rules, "free_gb": 55.0})[1])
         deploying, head = job(9, kind="deploy", need_gb=0, status="active", workdir="/r"), job(1, kind="deploy", need_gb=20)
         fits, wide = job(3, task="work/c", need_gb=5, workdir="/t"), job(5, task="work/c", need_gb=45, workdir="/u")
         slots = {**rules, "slot_limits": {"test": 5, "deploy": 1}}
