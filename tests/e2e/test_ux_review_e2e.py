@@ -232,6 +232,20 @@ FOCUS = """(async () => {@HELPERS@@LOOK@
   document.activeElement.blur();
   return [...new Set(found)];
 })()"""
+DOTS = """(async () => {@HELPERS@@LOOK@
+  await ready();
+  // WCAG 1.4.11: what makes a page dot a control, its fill or else its outline, stands out from what it lies on.
+  const dots = all("#main .leaf-pager-dot").filter(seen);
+  return {
+    dots: dots.length,
+    weak: dots.map((node) => {
+      const style = getComputedStyle(node);
+      const fill = rgba(style.backgroundColor);
+      const [low] = range(fill[3] >= 0.999 ? fill : rgba(style.borderTopColor), backdrop(node.parentElement));
+      return low < @RING@ ? `${pathOf(node)} ${low.toFixed(2)}` : null;
+    }).filter(Boolean),
+  };
+})()"""
 
 
 def probe(source: str) -> str:
@@ -298,6 +312,13 @@ class TestUxReview(base.OrchestratorE2ECase):
                 with self.subTest(width=size[0], view=view):
                     self.assertEqual(found, [])
 
+    def test_page_dots_show_on_what_they_lie_on(self):
+        for theme in THEMES:
+            self.theme(theme)
+            found = self.walk(f"dots-{theme}", ("#tasks/board",), DESK, DOTS)["#tasks/board"]
+            with self.subTest(theme=theme):
+                self.assertGreaterEqual(found["dots"], 2, found)
+                self.assertEqual(found["weak"], [], found)
 
     def test_focus_ring_shows_on_panel_banner_and_sky(self):
         for theme in THEMES:
