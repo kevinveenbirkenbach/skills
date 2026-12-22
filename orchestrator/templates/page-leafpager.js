@@ -296,6 +296,7 @@
 
   const ROOM_TRIES = 8;
   const ROOM_FIT = 0.5;
+  const ROOM_SAMPLE = 12;
   const leafRooms = {};
 
   /**
@@ -369,8 +370,9 @@
    * redraw(): draws the list anew by calling roomPage() again, once a page turns or the first box changes its size.
    * @returns {Object} {first, last, page, pages, pager, open}: [first, last) are the entries in the boxes, pager the
    * ◀ n/m ▶ of roomPager() or null while one page holds every entry, and open(index) turns to that page. An entry not
-   * measured yet counts as the median of the measured ones, so n/m is exact for entries of one height and an estimate
-   * that settles while pages of different heights are seen. Each box gets --room, its height, and an entry taller
+   * measured yet counts as the median of the measured ones, of which the first draw takes ROOM_SAMPLE spread over the
+   * list, so n/m is exact for entries of one height and an estimate that settles while pages of different heights are
+   * seen. Each box gets --room, its height, and an entry taller
    * than it data-tall, so a style sheet lets that one scroll inside the page it fills.
    */
   function roomPage(spec) {
@@ -402,9 +404,11 @@
       return node.getBoundingClientRect().height;
     };
     if (!kept.heights.size) {
-      const sample = spec.node(anchor);
-      syncRows(lead, [sample]);
-      kept.heights.set(ids[anchor], tall(sample));
+      const stride = Math.max(1, Math.floor(spec.count / ROOM_SAMPLE));
+      const picks = [...new Set([anchor, ...Array.from({length: Math.min(ROOM_SAMPLE, spec.count)}, (_, at) => at * stride)])];
+      const sample = picks.map((at) => spec.node(at));
+      syncRows(lead, sample);
+      sample.forEach((node, at) => kept.heights.set(ids[picks[at]], tall(node)));
     }
     let [chunks, page] = [[[0, 0]], 0];
     for (let tries = 0; tries < ROOM_TRIES; tries += 1) {

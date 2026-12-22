@@ -392,7 +392,7 @@
     const {box, views} = stream.dom;
     const name = filter.view || STREAM_CUSTOM;
     if (box.name !== name) {
-      Object.assign(box, {name, open: "", picked: "", group: null, marked: null, drawn: ""});
+      Object.assign(box, {name, drawn: ""});
       box.root.dataset.rows = name;
       views.fill();
     }

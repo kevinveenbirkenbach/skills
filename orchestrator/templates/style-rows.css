@@ -96,4 +96,6 @@ main:has(> .rows-screen) { display: flex; flex-direction: column; padding-bottom
   .row-line > .row-head .agent-name { display: none; }
   .row-whole, .rows-pane > .row-pane, .rows-cards .row-card { grid-template-columns: minmax(0, 1fr); padding-inline: var(--sp-2); }
   .rows-foot { padding: 0 var(--sp-2); }
+  .box-head > .row-switch { order: -1; }
+  .row-switch > button { min-inline-size: 28px; padding-inline: 4px; }
 }
