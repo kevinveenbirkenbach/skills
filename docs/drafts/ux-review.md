@@ -232,6 +232,10 @@ function are named.
   `page-match.js`).
 - Match on the phone: the card shows the head of the diff and no changed
   line.
+- Under 4.5:1 on every sky, so no matter of the plate: the legend chips of
+  the burn chart (2.3:1 to 2.7:1 in both themes) and, in the light theme,
+  the pills "running" and "WSJF" of the list and the letter R of RASCI
+  (4.2:1 to 4.3:1).
 
 ## Part 2: Every Picture
 
