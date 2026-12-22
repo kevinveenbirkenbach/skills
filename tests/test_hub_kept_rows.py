@@ -386,23 +386,20 @@ class TestStatePasses(HubCase):
             council.grants(rows, (now - 3600, now), [], {})
         self.assertEqual(asked.calls, 1)
 
-    def test_readers_at_the_same_time_sort_the_rows_once(self):
+    def test_rows_are_sorted_under_the_lock_of_the_ledger(self):
         self.create_ask(ASK)
-        asks, sorts, entered = self.httpd.hub.asks, [], threading.Event()
+        asks, entered = self.httpd.hub.asks, []
         asks.order = (None, records.Rows([]))
 
-        def slow(*args: object, **named: object) -> list[dict]:
-            sorts.append(threading.get_ident())
-            entered.wait(0.2)
+        def watched(*args: object, **named: object) -> list[dict]:
+            other = threading.Thread(target=lambda: entered.append(asks.changed.acquire(blocking=False)))
+            other.start()
+            other.join()
             return sorted(*args, **named)
 
-        with mock.patch.object(ledger, "sorted", slow, create=True):
-            threads = [threading.Thread(target=asks.rows) for _ in range(4)]
-            for thread in threads:
-                thread.start()
-            for thread in threads:
-                thread.join()
-        self.assertEqual(len(sorts), 1)
+        with mock.patch.object(ledger, "sorted", watched, create=True):
+            self.assertEqual([row["command"] for row in asks.rows()], [ASK["command"]])
+        self.assertEqual(entered, [False])
 
 
 if __name__ == "__main__":
