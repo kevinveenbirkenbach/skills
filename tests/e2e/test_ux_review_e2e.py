@@ -108,6 +108,12 @@ LOOK = r"""
     const size = parseFloat(style.fontSize);
     return {ink: [...colour.slice(0, 3), colour[3] * faded(node)], need: size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700) ? @LARGE@ : @TEXT@};
   };
+  // The outer shadows of a style: how far each spreads, blurs and shifts, and its tone.
+  const shadows = (style) => (style.boxShadow === "none" ? [] : style.boxShadow.split(/,(?![^(]*\))/)).map((part) => part.trim()).filter((part) => !part.includes("inset")).map((part) => {
+    const lengths = (part.replace(/(rgba?|color|oklab|oklch|lab|hsl)a?\([^)]*\)/, "").match(/-?[\d.]+px/g) || []).map(parseFloat);
+    const tone = part.match(/(rgba?|color|oklab|oklch|lab|hsl)a?\([^)]*\)/);
+    return {spread: lengths[3] || 0, blur: lengths[2] || 0, away: Math.hypot(lengths[0] || 0, lengths[1] || 0), tone: tone ? rgba(tone[0]) : [0, 0, 0, 0]};
+  });
   const ready = async () => {
     await screenShown(8000);
     await sleep(700);
@@ -206,11 +212,7 @@ FOCUS = """(async () => {@HELPERS@@LOOK@
     const reach = offset + width;
     const ring = {left: box.left - reach, top: box.top - reach, right: box.right + reach, bottom: box.bottom + reach};
     // A solid second ring outside the outline is what the outline is seen against; else the backdrop around or inside the box.
-    const halo = style.boxShadow.split(/,(?![^(]*\\))/).map((part) => part.trim()).filter((part) => !part.includes("inset")).map((part) => {
-      const lengths = (part.replace(/(rgba?|color|oklab|oklch|lab|hsl)a?\\([^)]*\\)/, "").match(/-?[\\d.]+px/g) || []).map(parseFloat);
-      const tone = part.match(/(rgba?|color|oklab|oklch|lab|hsl)a?\\([^)]*\\)/);
-      return {spread: lengths[3] || 0, blur: lengths[2] || 0, away: Math.hypot(lengths[0] || 0, lengths[1] || 0), tone: tone ? rgba(tone[0]) : [0, 0, 0, 0]};
-    }).find((one) => one.blur === 0 && one.away === 0 && one.spread >= reach + 1 && one.tone[3] >= 0.999);
+    const halo = shadows(style).find((one) => one.blur === 0 && one.away === 0 && one.spread >= reach + 1 && one.tone[3] >= 0.999);
     const low = reach <= 0 ? range(colour, backdrop(host))[0] : halo ? ratio(colour, halo.tone) : range(colour, backdrop(host.parentElement))[0];
     const cut = [];
     for (let up = host.parentElement; up && up !== document.documentElement; up = up.parentElement) {
@@ -231,6 +233,30 @@ FOCUS = """(async () => {@HELPERS@@LOOK@
   }
   document.activeElement.blur();
   return [...new Set(found)];
+})()"""
+PROSE = """(async () => {@HELPERS@@LOOK@
+  await ready();
+  // A list item as the Markdown view builds it, so narrow that its link stands below a line of its own text.
+  const link = Object.assign(document.createElement("a"), {href: "#home", textContent: "the linked words"});
+  const item = document.createElement("li");
+  item.append("Words that fill the first line of this item and wrap before ", link, ".");
+  const view = Object.assign(document.createElement("div"), {className: "md-view"});
+  view.style.width = "220px";
+  view.append(document.createElement("ul"));
+  view.firstChild.append(item);
+  document.getElementById("main").prepend(view);
+  link.focus({preventScroll: true});
+  await sleep(300);
+  const style = getComputedStyle(link);
+  // A solid shadow paints its spread around every line box of the link, over the words that stand there.
+  const spread = Math.max(0, ...shadows(style).filter((one) => one.tone[3] >= 0.5).map((one) => one.spread));
+  const words = document.createRange();
+  words.selectNodeContents(item.firstChild);
+  const lines = [...words.getClientRects()];
+  const covered = spread ? lines.filter((line) => [...link.getClientRects()].some((box) => line.bottom > box.top - spread + 0.5 && line.top < box.bottom + spread - 0.5 && line.right > box.left - spread + 0.5 && line.left < box.right + spread - 0.5)) : [];
+  const found = {focused: document.activeElement === link && link.matches(":focus-visible"), ring: style.outlineStyle !== "none" && parseFloat(style.outlineWidth) >= 1.5, lines: lines.length, covered: covered.length};
+  view.remove();
+  return found;
 })()"""
 DOTS = """(async () => {@HELPERS@@LOOK@
   await ready();
@@ -327,3 +353,9 @@ class TestUxReview(base.OrchestratorE2ECase):
                 for view, found in self.walk(f"focus-{theme}-{size[0]}", FOCUS_VIEWS, size, FOCUS, ["Tab"]).items():
                     with self.subTest(theme=theme, width=size[0], view=view):
                         self.assertEqual(found, [])
+
+    def test_focused_link_leaves_the_words_around_it(self):
+        found = self.walk("prose", ("#home",), DESK, PROSE, ["Tab"])["#home"]
+        self.assertTrue(found["focused"] and found["ring"], found)
+        self.assertGreaterEqual(found["lines"], 2, found)
+        self.assertEqual(found["covered"], 0, found)

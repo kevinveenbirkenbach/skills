@@ -28,9 +28,10 @@ code, pre { font-family: var(--mono); font-size: var(--fs-sm); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; box-shadow: 0 0 0 6px var(--bg); }
 /* A control that fills a clipping box draws its ring inside itself; outside it would be cut. */
 .radio-pick:focus-visible, details.card > summary:focus-visible, summary.diff-head:focus-visible { outline-offset: -2px; box-shadow: none; }
-/* A link in a sentence draws the ring alone: the band would cover the lines above and below it. So does a control
-   that shows its focus in its own way: the band alone would frame it without marking it. */
-p a:focus-visible, .match-act:focus-visible, .ctx-item:focus-visible { box-shadow: none; }
+/* A link in running text, in a paragraph or anywhere in a rendered Markdown file, draws the ring alone: the band
+   would cover the words beside it and the lines above and below. So does a control that shows its focus in its own
+   way: the band alone would frame it without marking it. */
+:is(p, .md-view) a:focus-visible, .match-act:focus-visible, .ctx-item:focus-visible { box-shadow: none; }
 .top, .dock, .popup-box, .sheet-box, .palette-box, .notice, .sky-panel, .menu-box { -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); transition: background-color .8s var(--ease), border-color .8s var(--ease); }
 ::view-transition-old(root), ::view-transition-new(root), ::view-transition-group(list-swap), ::view-transition-old(list-swap), ::view-transition-new(list-swap) { animation-duration: .22s; animation-timing-function: var(--ease); }
 .swap-scope { view-transition-name: none; }
