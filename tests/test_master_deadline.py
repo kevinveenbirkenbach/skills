@@ -18,7 +18,7 @@ HANG = 5
 
 
 def isolated():
-    return mock.patch.multiple(master, queue_items=mock.Mock(return_value=[]), cache_items=mock.Mock(return_value=[]), sudo_items=mock.Mock(return_value=[]), legacy_items=mock.Mock(return_value=([], [])))
+    return mock.patch.multiple(master, queue_items=mock.Mock(return_value=[]), cache_items=mock.Mock(return_value=[]), sudo_items=mock.Mock(return_value=[]), call_items=mock.Mock(return_value=[]), swap_items=mock.Mock(return_value=([], [])), legacy_items=mock.Mock(return_value=([], [])))
 
 
 class TestPlanDeadline(unittest.TestCase):

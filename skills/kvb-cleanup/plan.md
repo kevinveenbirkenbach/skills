@@ -22,6 +22,11 @@ bans.
   (`kvb-org-artefacts`, `--ended` for candidates).
 - **Queue**: `${CLAUDE_SKILL_DIR}/../kvb-org-queue-cleanup/scripts/cleanup.py
   request`; go on meanwhile.
+- **Memory**: `free -m`. Used swap is offered as the `swap_relief` operator
+  script only while available RAM exceeds used swap plus 4096 MB; below
+  that the plan warns, and freeing RAM (closing the largest memory users)
+  comes first. Prepared hub calls (`kvb-call-*.json`) older than one day
+  are a low-risk item.
 - **Live use**: `fuser` (exit 1 or 123: free), `lsof`, `ps -o
   pid,etime,comm`; never full command lines or environments (credentials).
   Sandboxed, an empty result proves nothing.

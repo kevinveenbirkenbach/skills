@@ -5,8 +5,8 @@ Args:
         name, size_bytes (null when unmeasured), risk (low, medium, high:
         the sheet's blue, orange, red), owner, breaks, signed (whether the
         apply needs the operator's signature), fingerprint, command, cwd,
-        operator (a sudo step that becomes a terminal operator row) and
-        earliest (epoch seconds of the earliest delete, or null); plus
+        operator (a sudo step that becomes a terminal operator row), script
+        (an operator script row such as swap relief) and earliest (epoch seconds of the earliest delete, or null); plus
         warnings, generated_at, partial and pending. --out writes the JSON atomically,
         first the plan so far before each slow source (partial true, pending
         the sources still running), then the whole plan. --repo plans
@@ -59,6 +59,13 @@ SUDO_ROWS = (
     ("coredumps", "sudo find /var/lib/systemd/coredump -type f -delete", LOW, "the stored core dumps; a crash analysis needs a new one"),
     ("flatpak", "flatpak uninstall --unused -y", MEDIUM, "runtimes no installed app uses"),
 )
+MEMINFO = Path("/proc/meminfo")
+SWAP_SCRIPT = "swap_relief"
+SWAP_HEADROOM_MB = 4096
+CALL_GLOB = "kvb-call-*.json"
+CALL_AGE_MINUTES = 1440
+CALL_OLDER = f"+{CALL_AGE_MINUTES}"
+SWAP_KEYS = ("SwapTotal", "SwapFree", "MemAvailable")
 
 
 def ran(argv: list[str], cwd: str | None = None) -> tuple[int, str, str]:
@@ -94,13 +101,15 @@ def item(area: str, name: str, risk: str, owner: str, breaks: str, command: list
         owner: the skill whose tool deletes it.
         breaks: what is lost when the pick was wrong.
         command: the argv that deletes it, or the shell line of an operator row.
-        facts: size_bytes, cwd, signed, operator, earliest, state; state
+        facts: size_bytes, cwd, signed, operator, earliest, script (command
+            is an operator script's name and KEY=VALUE params), state; state
             enters the fingerprint, size does not.
     """
     key = f"{area}\x00{name}"
     state = facts.get("state", "")
     entry = {"id": hashlib.sha256(key.encode()).hexdigest()[:16], "area": area, "name": name, "risk": risk, "owner": owner, "breaks": breaks, "command": command,
-             "size_bytes": facts.get("size_bytes"), "cwd": facts.get("cwd", str(HOME)), "signed": facts.get("signed", True), "operator": facts.get("operator", False), "earliest": facts.get("earliest")}
+             "size_bytes": facts.get("size_bytes"), "cwd": facts.get("cwd", str(HOME)), "signed": facts.get("signed", True), "operator": facts.get("operator", False), "earliest": facts.get("earliest"),
+             "script": facts.get("script", False)}
     entry["fingerprint"] = hashlib.sha256(json.dumps([key, risk, command, state], sort_keys=True).encode()).hexdigest()
     return entry
 
@@ -230,6 +239,57 @@ def sudo_items() -> list[dict]:
     return found
 
 
+def meminfo(path: Path) -> dict[str, int]:
+    """Args:
+        path: the meminfo file, MEMINFO on the machine.
+
+    Returns:
+        Each /proc/meminfo field in bytes; empty when the file is unreadable.
+    """
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return {}
+    return {key: int(value.split()[0]) << 10 for key, _, value in (line.partition(":") for line in lines) if value.split() and value.split()[0].isdigit()}
+
+
+def swap_items(info: dict[str, int]) -> tuple[list[dict], list[str]]:
+    """Args:
+        info: meminfo() fields.
+
+    Returns:
+        The swap relief item when RAM can take back all used swap plus
+        SWAP_HEADROOM_MB, else a warning naming both sizes; nothing without
+        used swap; a warning when info lacks one of SWAP_KEYS.
+    """
+    missing = [key for key in SWAP_KEYS if key not in info]
+    if missing:
+        return [], [f"{MEMINFO} lacks {', '.join(missing)}: swap relief not planned"]
+    used = info["SwapTotal"] - info["SwapFree"]
+    if used <= 0:
+        return [], []
+    available, headroom = info["MemAvailable"], SWAP_HEADROOM_MB << 20
+    if available < used + headroom:
+        return [], [f"swap holds {used >> 20} MB but RAM has {available >> 20} MB available, less than swap plus {SWAP_HEADROOM_MB} MB headroom: no swap relief offered; close memory users first"]
+    return [item("memory", "swap", MEDIUM, "kvb-cleanup", f"{used >> 20} MB of swap pulled back into RAM and swappiness 10; the machine stalls briefly while swapoff runs",
+                 [SWAP_SCRIPT, f"headroom_mb={SWAP_HEADROOM_MB}"], size_bytes=used, operator=True, script=True)], []
+
+
+def call_items() -> list[dict]:
+    """Returns:
+        One item per temp folder holding prepared hub calls older than
+        CALL_AGE_MINUTES; the hub reads a call within seconds of its writing.
+    """
+    found, cutoff = [], time.time() - CALL_AGE_MINUTES * 60
+    for folder in dict.fromkeys((Path(tempfile.gettempdir()), Path(SCRATCH) / f"claude-{os.getuid()}")):
+        stale = [path.stat().st_size for path in folder.glob(CALL_GLOB) if path.is_file() and path.stat().st_mtime < cutoff]
+        if stale:
+            found.append(item("scratch", f"prepared calls {folder}", LOW, "kvb-cleanup", f"{len(stale)} prepared hub calls older than one day; an agent re-prepares a call it still needs",
+                              ["find", str(folder), "-maxdepth", "1", "-type", "f", "-name", CALL_GLOB, "-mmin", CALL_OLDER, "-delete"],
+                              size_bytes=sum(stale), signed=not str(folder).startswith(SCRATCH)))
+    return found
+
+
 def plan(pkgmgr: str | None, skills_repo: str | None, repo: str | None = None, progress: Callable[[dict], None] | None = None) -> dict:
     """Args:
         progress: called with the plan so far before each slow source runs,
@@ -242,7 +302,8 @@ def plan(pkgmgr: str | None, skills_repo: str | None, repo: str | None = None, p
         is left of UNIT_TIMEOUT - HEADROOM when it starts.
     """
     now, started = time.time(), time.monotonic()
-    items, warnings = [*queue_items(now), *cache_items(), *sudo_items()], []
+    swap, warnings = swap_items(meminfo(MEMINFO))
+    items = [*queue_items(now), *cache_items(), *call_items(), *sudo_items(), *swap]
 
     def left() -> float:
         return max(1.0, started + UNIT_TIMEOUT - HEADROOM - time.monotonic())
@@ -265,8 +326,14 @@ def executed(entry: dict) -> tuple[int, str]:
     """Returns:
         The exit code and the last output line of the item's command; a
         sudo item adds a terminal operator row (--cli) instead of running
-        it.
+        it, an operator script item a hub row of that script.
     """
+    if entry.get("script"):
+        name, *params = entry["command"]
+        argv = [sys.executable, str(OPERATOR), "add", f"master-{entry['name']}", "--script", name, *[part for param in params for part in ("--param", param)],
+                "--reason", f"master cleanup, {entry['breaks']}", "--session", "Master cleanup"]
+        code, _, err = ran(argv)
+        return code, "operator row added" if code == 0 else err.strip()[-300:]
     if entry["operator"]:
         argv = [sys.executable, str(OPERATOR), "add", f"master-{entry['name']}", "--dir", "/", "--command", entry["command"],
                 "--reason", f"master cleanup, {entry['breaks']}", "--check", "manual", "--session", "Master cleanup", "--cli"]
