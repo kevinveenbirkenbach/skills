@@ -176,10 +176,12 @@
    * @param {...Element} holders the parts of a stop that hold what names it: its head, and the text of a brick.
    * @returns {Object} the attribute that names the stop by its line alone: whether it waits, when, who, to whom, its
    * kind, its count and its text. Without it an item of a tree is named by all it holds, the whole entry of an open
-   * stop and the rings of every face included.
+   * stop and the rings of every face included. A part that holds another one leaves the naming to that one: the
+   * sender without a face is its own name, the operator's holds a face and a name.
    */
   function rowNamed(...holders) {
-    const parts = holders.flatMap((holder) => (holder.matches(ROW_NAMES) ? [holder] : [...holder.querySelectorAll(ROW_NAMES)]));
+    const found = holders.flatMap((holder) => (holder.matches(ROW_NAMES) ? [holder] : [...holder.querySelectorAll(ROW_NAMES)]));
+    const parts = found.filter((part) => !found.some((other) => other !== part && part.contains(other)));
     parts.forEach((part) => {
       rowIds.last += 1;
       part.id = `row-name-${rowIds.last}`;

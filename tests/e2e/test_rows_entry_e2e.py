@@ -20,6 +20,7 @@ TWO_LINES = "echo ok # only a note\nrm -rf ./data"
 SPOKEN = "status \u202edlrow\u202c\u200b ok"
 LEAVES_IN = 20
 AUDITS = 250
+OPERATOR = "a word from the one who watches"
 ACTOR = "Somebody with a name that runs on and on past every column"
 FIRST = "#main .rows-box [data-stop]"
 GROWN = """(async () => {@HELPERS@@ROWS@
@@ -62,7 +63,12 @@ LINES = """(async () => {@HELPERS@@ROWS@
   const said = await untilPaged(() => all("#main li.entry.k-radio").find((node) => text(node).includes("status")), 12000);
   const strokes = all("#main .row-head .rank-stroke").map((stroke) => [stroke.getBoundingClientRect(), stroke.closest(".row-head").getBoundingClientRect(), stroke.closest(".avatar, .agent-avatar").getBoundingClientRect()]);
   const stroke = {count: strokes.length, inside: strokes.every(([mark, head]) => mark.height > 0 && mark.bottom <= head.bottom - 1), below: strokes.every(([mark, , face]) => mark.top >= face.bottom - 0.5)};
-  return {command, stroke, radio: said ? text(said.querySelector(":scope > .row-head > .row-text")) : null};
+  const own = await untilPaged(() => all("#main li.entry.k-radio").find((node) => text(node).includes("@OPERATOR@")), 12000);
+  const who = own ? own.querySelector(":scope > .row-head > .row-who > .agent-link") : null;
+  const [face, word] = who ? [who.querySelector(".avatar").getBoundingClientRect(), who.querySelector(".agent-name").getBoundingClientRect()] : [];
+  const parts = own ? own.getAttribute("aria-labelledby").split(" ").map((id) => text(document.getElementById(id))) : [];
+  const operator = who ? {tag: who.tagName, gap: word.left - face.right, named: parts.filter((part) => part.includes("Operator")).length, rings: all('[role="img"]', who).length} : null;
+  return {command, stroke, operator, radio: said ? text(said.querySelector(":scope > .row-head > .row-text")) : null};
 })()"""
 TABBED = """(async () => {@HELPERS@
   const now = document.activeElement;
@@ -143,12 +149,13 @@ class TestRowsEntry(base.OrchestratorE2ECase):
         super().setUp()
         self.now = time.time()
         said = {"ts": self.now - 5, "from": "Stage", "to": [], "text": SPOKEN, "class": "newsletter", "v": 2}
-        self.write_council({"news.jsonl": self.jsonl([*rows.radio_rows(60, self.now, 30), said])})
+        asked = {"ts": self.now - 4, "from": "Operator", "to": [], "text": OPERATOR, "class": "newsletter", "v": 2}
+        self.write_council({"news.jsonl": self.jsonl([*rows.radio_rows(60, self.now, 30), said, asked])})
         self.long = f"ask:{self.create_ask({**ASK, 'command': LONG, 'timeout': 3600})}"
         self.hidden = f"ask:{self.create_ask({**ASK, 'command': TWO_LINES, 'timeout': 3600})}"
 
     def driven(self, label: str, steps: list[dict]) -> list[dict]:
-        fill = {"@HELPERS@": base.HELPERS, "@ROWS@": rows.ROWS_JS, "@LONG@": self.long, "@HIDDEN@": self.hidden}
+        fill = {"@HELPERS@": base.HELPERS, "@ROWS@": rows.ROWS_JS, "@LONG@": self.long, "@HIDDEN@": self.hidden, "@OPERATOR@": OPERATOR}
         for at, step in enumerate(steps):
             for mark, value in fill.items():
                 step["probe"] = step["probe"].replace(mark, value)
@@ -182,6 +189,12 @@ class TestRowsEntry(base.OrchestratorE2ECase):
         self.assertIn("status", found["radio"], found)
         self.assertGreater(found["stroke"]["count"], 0, found)
         self.assertEqual((found["stroke"]["inside"], found["stroke"]["below"]), (True, True), found)
+
+    def test_chromium_the_operator_keeps_the_room_between_face_and_name_and_is_named_once(self):
+        (found,) = self.driven("operator", [{**self.opened("stream", "operator", 1366, 768), "probe": LINES}])
+        operator = found["operator"]
+        self.assertEqual((operator["tag"], operator["named"]), ("SPAN", 1), found)
+        self.assertGreaterEqual(operator["gap"], 5, found)
 
     def test_chromium_a_list_is_one_tab_stop_and_the_switch_and_the_foot_keep_the_focus(self):
         cards = '#page-tools .row-switch [data-view="cards"]'

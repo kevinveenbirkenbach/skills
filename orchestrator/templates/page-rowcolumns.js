@@ -2,14 +2,14 @@
    * @param {Object} box a box of rows.
    * @param {Object} row one of its rows.
    * @returns {Element} the row as a brick of a column: time, kind and recipient over its text; the open brick holds
-   * the whole entry.
+   * the whole entry and keeps its text, hidden, as a part of its name.
    */
   function rowBrick(box, row) {
     const open = box.open === row.key;
     const tag = h("span", {class: "row-kind"}, row.tag());
     const head = rowHead(rowWaits(row), when(row.ts), tag, row.to ? h("span", {class: "row-who"}, icon("bi-arrow-right"), h("span", {class: "row-to"}, row.to)) : null);
-    const under = open ? h("div", {class: "row-whole"}, row.whole()) : rowQuiet(h("p", {class: "row-text"}, row.text));
-    const node = h("li", {...rowStop(row, "row-brick", open), ...rowFold(open, 1), ...rowNamed(head, ...(open ? [] : [under]))}, head, under);
+    const said = rowQuiet(h("p", {class: "row-text", hidden: open ? true : null}, row.text));
+    const node = h("li", {...rowStop(row, "row-brick", open), ...rowFold(open, 1), ...rowNamed(head, said)}, head, said, open ? h("div", {class: "row-whole"}, row.whole()) : null);
     return row.dress(node, tag);
   }
 
