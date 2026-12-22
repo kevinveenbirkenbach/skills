@@ -115,31 +115,45 @@ LOOK = r"""
     return {spread: lengths[3] || 0, blur: lengths[2] || 0, away: Math.hypot(lengths[0] || 0, lengths[1] || 0), tone: tone ? rgba(tone[0]) : [0, 0, 0, 0]};
   });
   const ready = async () => {
-    await screenShown(8000);
+    const shown = await screenShown(8000);
     await sleep(700);
+    return Boolean(shown);
   };
 """
 SKY = """(async () => {@HELPERS@@LOOK@
-  await ready();
-  // Text fails here when the sky decides: it reads on one sky and falls under its contrast on another.
-  return worded(document.getElementById("main")).map((node) => {
+  const shown = await ready();
+  // Text stands bare when nothing but the outermost plate lies between it and the sky.
+  const bare = (node) => {
+    let fills = 0;
+    for (let up = node; up && up.id !== "main"; up = up.parentElement) {
+      const style = getComputedStyle(up);
+      fills += rgba(style.backgroundColor)[3] > 0 || style.backgroundImage !== "none" ? 1 : 0;
+    }
+    return fills <= 1;
+  };
+  // A legend entry that is switched off is struck through and dimmed on purpose.
+  const texts = worded(document.getElementById("main")).filter((node) => !node.closest('[aria-pressed="false"]'));
+  // Text fails when the sky decides, reading on one sky and not on another, and bare text also when it reads on none.
+  const weak = texts.map((node) => {
     const {ink, need} = inkOf(node);
     const [low, high] = range(ink, backdrop(node));
-    return low < need && high >= need ? `${pathOf(node)} "${text(node).slice(0, 24)}" ${low.toFixed(2)}` : null;
+    return low < need && (high >= need || bare(node)) ? `${pathOf(node)} "${text(node).slice(0, 24)}" ${low.toFixed(2)}` : null;
   }).filter(Boolean);
+  return {shown, measured: texts.length, weak};
 })()"""
 FILLED = """(async () => {@HELPERS@@LOOK@
-  await ready();
+  const shown = await ready();
   // Buttons, badges and the alarm banner that paint their own opaque colour: their words against that colour.
   const filled = all('button, summary, a, .badge, .banner .text').filter((node) => seen(node) && !off(node) && text(node)).filter((node) => {
     const own = rgba(getComputedStyle(node.matches(".banner .text") ? node.closest(".banner") : node).backgroundColor);
     return own[3] >= 0.999;
   });
-  return filled.flatMap((holder) => worded(holder).filter((node) => node === holder || !rgba(getComputedStyle(node).backgroundColor)[3]).map((node) => {
+  const weak = filled.flatMap((holder) => worded(holder).filter((node) => node === holder || !rgba(getComputedStyle(node).backgroundColor)[3]).map((node) => {
     const {ink, need} = inkOf(node);
     const [low] = range(ink, backdrop(node));
     return low < need ? `${pathOf(node)} "${text(node).slice(0, 24)}" ${low.toFixed(2)}` : null;
   })).filter(Boolean);
+  return {shown, measured: filled.length, weak};
 })()"""
 SPOT = """(async () => {@HELPERS@@LOOK@
   await ready();
@@ -161,7 +175,7 @@ HOVERED = """(async () => {@HELPERS@@LOOK@
   };
 })()"""
 TARGETS = """(async () => {@HELPERS@@LOOK@
-  await ready();
+  const shown = await ready();
   // WCAG 2.5.8: a target is @TARGET@ px in both directions, or a @TARGET@ px circle on its centre touches no other target
   // and no other small target's circle; a link in a sentence and a native checkbox or radio keep their own size.
   const controls = all('a[href], button, summary, select, input:not([type="hidden"]), textarea, [role="button"], [role="tab"], [tabindex]:not([tabindex="-1"])').filter((node) => seen(node) && !off(node))
@@ -180,11 +194,12 @@ TARGETS = """(async () => {@HELPERS@@LOOK@
     const dy = Math.max(other.box.top - y, 0, y - other.box.bottom);
     return Math.hypot(dx, dy) < @TARGET@ / 2;
   };
-  return boxes.filter(small).filter((one) => boxes.some((other) => other !== one && !one.node.contains(other.node) && !other.node.contains(one.node) && reach(one, other)))
+  const weak = boxes.filter(small).filter((one) => boxes.some((other) => other !== one && !one.node.contains(other.node) && !other.node.contains(one.node) && reach(one, other)))
     .map(({node, box}) => `${pathOf(node)} "${name(node).slice(0, 24)}" ${Math.round(box.width)}x${Math.round(box.height)}`);
+  return {shown, measured: boxes.length, weak};
 })()"""
 FOCUS = """(async () => {@HELPERS@@LOOK@
-  await ready();
+  const shown = await ready();
   // The ring of each focused control: its colour against what lies around it, and whether a clipping ancestor cuts it.
   const controls = all('#head a[href], #head button, #head summary, #main a[href], #main button, #main summary, #main select, #main input:not([type="hidden"]), #main textarea, #main [tabindex="0"], .dock button, .dock summary, .dock input')
     .filter((node) => seen(node) && !off(node)).filter((node) => {
@@ -192,11 +207,13 @@ FOCUS = """(async () => {@HELPERS@@LOOK@
       return box.width > 0 && box.bottom > 0 && box.top < innerHeight && box.right > 0 && box.left < innerWidth;
     });
   const found = [];
+  let measured = 0;
   for (const node of controls) {
     node.focus({preventScroll: true});
     if (document.activeElement !== node || !node.matches(":focus-visible")) {
       continue;
     }
+    measured += 1;
     // The ring may be drawn by the control or, for a field in a frame or a face in a button, by a box around or inside it.
     const hosts = [node, ...all("*", node), ...[node.parentElement, node.parentElement && node.parentElement.parentElement].filter(Boolean)];
     const rings = hosts.map((host) => ({host, style: getComputedStyle(host)})).filter(({style}) => style.outlineStyle !== "none" && parseFloat(style.outlineWidth) >= 1.5 && rgba(style.outlineColor)[3] > 0.5);
@@ -232,7 +249,7 @@ FOCUS = """(async () => {@HELPERS@@LOOK@
     }
   }
   document.activeElement.blur();
-  return [...new Set(found)];
+  return {shown, measured, weak: [...new Set(found)]};
 })()"""
 PROSE = """(async () => {@HELPERS@@LOOK@
   await ready();
@@ -313,20 +330,31 @@ class TestUxReview(base.OrchestratorE2ECase):
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
         return dict(zip(views, data["results"], strict=True))
 
+    def sound(self, found: dict[str, object]) -> None:
+        """
+        Args:
+            found: what a probe saw on one view: whether the screen came up, how much it measured and what failed.
+
+        A check that measured nothing proves nothing, so the screen has to be up and at least one thing measured.
+        """
+        self.assertTrue(found["shown"], found)
+        self.assertGreaterEqual(found["measured"], 1, found)
+        self.assertEqual(found["weak"], [], found)
+
     def test_text_keeps_its_contrast_on_every_sky(self):
         for theme in THEMES:
             self.theme(theme)
             for size in (DESK, PHONE):
                 for view, found in self.walk(f"sky-{theme}-{size[0]}", SKY_VIEWS, size, SKY).items():
                     with self.subTest(theme=theme, width=size[0], view=view):
-                        self.assertEqual(found, [])
+                        self.sound(found)
 
     def test_filled_controls_keep_their_words_readable(self):
         for theme in THEMES:
             self.theme(theme)
             for view, found in self.walk(f"filled-{theme}", FILLED_VIEWS, DESK, FILLED).items():
                 with self.subTest(theme=theme, view=view):
-                    self.assertEqual(found, [])
+                    self.sound(found)
             spot = self.walk(f"spot-{theme}", ("#home",), DESK, SPOT)["#home"]
             found = self.walk(f"hover-{theme}", ("#home",), DESK, HOVERED, hover=spot)["#home"]
             with self.subTest(theme=theme, view="banner button under the pointer"):
@@ -336,7 +364,7 @@ class TestUxReview(base.OrchestratorE2ECase):
         for size in (DESK, PHONE):
             for view, found in self.walk(f"targets-{size[0]}", TARGET_VIEWS, size, TARGETS).items():
                 with self.subTest(width=size[0], view=view):
-                    self.assertEqual(found, [])
+                    self.sound(found)
 
     def test_page_dots_show_on_what_they_lie_on(self):
         for theme in THEMES:
@@ -352,7 +380,7 @@ class TestUxReview(base.OrchestratorE2ECase):
             for size in (DESK, PHONE):
                 for view, found in self.walk(f"focus-{theme}-{size[0]}", FOCUS_VIEWS, size, FOCUS, ["Tab"]).items():
                     with self.subTest(theme=theme, width=size[0], view=view):
-                        self.assertEqual(found, [])
+                        self.sound(found)
 
     def test_focused_link_leaves_the_words_around_it(self):
         found = self.walk("prose", ("#home",), DESK, PROSE, ["Tab"])["#home"]
