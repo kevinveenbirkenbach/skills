@@ -31,7 +31,7 @@
     const body = h("div", {class: "rows-body"});
     const foot = h("div", {class: "rows-foot"});
     const box = {name, words, redraw, body, foot, root: null, rows: [], byKey: new Map(), view: "", frame: null, open: "", picked: "", group: null, marked: null,
-      at: {}, reveal: "", drawn: "", nodes: new Map(), used: new Map(), shown: [], paged: null};
+      at: {}, reveal: "", carried: "", drawn: "", nodes: new Map(), used: new Map(), shown: [], paged: null};
     box.root = h("div", {class: "rows-box card flush", "data-rows": name, role: "region", "aria-label": words.label}, body, foot);
     box.root.addEventListener("click", (event) => rowClick(box, event));
     box.root.addEventListener("keydown", (event) => rowKey(box, event));
@@ -149,7 +149,7 @@
    */
   function rowShown(box, rows) {
     const held = box.body.contains(document.activeElement) ? document.activeElement.closest("[data-row]") : null;
-    const key = box.reveal || (held ? held.dataset.row : "");
+    const key = box.reveal || (held ? held.dataset.row : box.carried);
     return key ? rows.findIndex((row) => row.key === key) : -1;
   }
 
@@ -193,20 +193,21 @@
     if (how.polled && rowDrawn(box, frame, how) === box.drawn) {
       return false;
     }
+    const held = box.body.contains(document.activeElement) ? document.activeElement : null;
+    const stop = held ? held.closest("[data-stop]") : null;
+    const lost = stop ? {id: stop.dataset.stop, row: stop.dataset.row || "", group: stop.closest("[data-stops]").dataset.stops, inner: held !== stop} : null;
     if (!box.frame || box.frame.view !== frame) {
       const body = h("div", {class: "rows-body"});
       box.body.replaceWith(body);
       box.body = body;
       box.frame = {view: frame, parts: new Map()};
       box.nodes = new Map();
-      [box.picked, box.open] = frame === "split" ? [box.open || box.picked, ""] : [box.picked, box.open];
+      box.carried = lost ? lost.row : "";
+      [box.picked, box.open] = frame === "split" ? [box.carried || box.open || box.picked, ""] : [box.picked, box.open];
     }
     box.view = view;
     box.root.dataset.view = view;
     box.root.dataset.frame = frame;
-    const held = box.body.contains(document.activeElement) ? document.activeElement : null;
-    const stop = held ? held.closest("[data-stop]") : null;
-    const lost = stop ? {id: stop.dataset.stop, group: stop.closest("[data-stops]").dataset.stops, inner: held !== stop} : null;
     [box.used, box.shown] = [new Map(), []];
     if (how.fresh) {
       box.nodes = new Map();
@@ -222,7 +223,7 @@
       box.paged = empty ? null : draws[frame](box, how);
     }));
     box.nodes = box.used;
-    box.reveal = "";
+    [box.reveal, box.carried] = ["", ""];
     const turned = box.foot.contains(document.activeElement) ? document.activeElement.getAttribute("aria-label") : "";
     const span = box.paged && box.paged.last && frame !== "grouped" && frame !== "timeline" ? `${box.paged.first + 1}–${box.paged.last} of ${rows.length}` : "";
     box.foot.replaceChildren(h("span", {class: "rows-note muted"}, how.note, span ? h("span", {class: "rows-span"}, span) : null), ...(box.paged && box.paged.pager ? [box.paged.pager] : []));
@@ -249,10 +250,12 @@
 
   /**
    * @param {Object} box a box of rows.
-   * @param {Object|null} lost {id, group, inner}: the stop that held the focus before the draw, the group of stops it
-   * stood in and whether the focus was on a control inside it; null when the focus was elsewhere.
+   * @param {Object|null} lost {id, row, group, inner}: the stop that held the focus before the draw, the key of its
+   * row or "", the group of stops it stood in and whether the focus was on a control inside it; null when the focus
+   * was elsewhere.
    * Gives every group of stops one tab stop, the one the group last had, else its first; and gives the focus back to
-   * the stop that held it, or to the nearest one left when that stop is gone.
+   * the stop that held it; when that stop is gone, to the stop that holds its row in the new view (the row, its
+   * group or its mark), else to the group's tab stop.
    */
   function rowStops(box, lost) {
     box.body.querySelectorAll("[data-stops]").forEach((group) => {
@@ -265,7 +268,9 @@
     }
     const group = box.body.querySelector(`[data-stops="${CSS.escape(lost.group)}"]`) || box.body.querySelector("[data-stops]");
     const stops = group ? [...group.querySelectorAll("[data-stop]")] : [];
-    const again = stops.find((node) => node.dataset.stop === lost.id) || stops.find((node) => node.getAttribute("tabindex") === "0");
+    const row = box.byKey.get(lost.row);
+    const holds = (node) => node.dataset.row === row.key || node.dataset.group === row.who || (node.dataset.mark !== undefined && node.dataset.mark.split("\u0001").includes(row.key));
+    const again = stops.find((node) => node.dataset.stop === lost.id) || (row && stops.find(holds)) || stops.find((node) => node.getAttribute("tabindex") === "0");
     if (again) {
       again.focus({preventScroll: true});
     }
@@ -336,7 +341,7 @@
     const stops = [...group.querySelectorAll("[data-stop]")];
     const laneOf = (node) => {
       const lane = node.closest("[data-lane]");
-      return lane && group.contains(lane) ? lane.dataset.lane : "";
+      return lane && group.contains(lane) ? lane.dataset.lane : null;
     };
     const lanes = [...new Set(stops.map(laneOf))];
     const own = stops.filter((node) => laneOf(node) === laneOf(from));
@@ -375,7 +380,7 @@
       const near = (list) => [...list].sort((one, two) => Math.abs(one.getBoundingClientRect().left - left) - Math.abs(two.getBoundingClientRect().left - left))[0];
       return along ? go(near(beside(by))) || turn(by) : go(own[own.indexOf(from) + by]);
     }
-    if (laneOf(from) === "") {
+    if (laneOf(from) === null) {
       return (along && go(stops[stops.indexOf(from) + by])) || turn(by);
     }
     if (along) {
@@ -401,7 +406,7 @@
         return;
       }
       const row = stop.dataset.row;
-      const shut = box.open && box.open === row ? "open" : box.marked && stop.closest('[data-stops="marked"]') ? "marked" : "";
+      const shut = box.open && box.open === row ? "open" : box.marked && (stop.closest('[data-stops="marked"]') || stop.getAttribute("aria-pressed") === "true") ? "marked" : "";
       if (shut) {
         event.preventDefault();
         box[shut] = shut === "open" ? "" : null;

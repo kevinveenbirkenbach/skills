@@ -54,6 +54,9 @@
       box.marked = null;
     }
     panel.hidden = !rows.length;
+    if (!rows.length && box.frame.parts.has("marked")) {
+      syncRows(box.frame.parts.get("marked"), []);
+    }
     const width = Math.max(lanes.getBoundingClientRect().width - name, ROW_MARK);
     const made = new Map();
     const lane = (group) => made.get(group.who) || made.set(group.who, rowLane(box, group, how.range, width)).get(group.who);
