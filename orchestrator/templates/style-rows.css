@@ -37,6 +37,9 @@ main:has(> .rows-screen) { display: flex; flex-direction: column; padding-bottom
 .row-line > .row-head > .row-kind { flex: 0 0 7.5em; }
 .row-who > .bi { flex: none; color: var(--muted); }
 .row-who .agent-link { flex: 0 1 auto; gap: 6px; min-width: 0; }
+.row-who > span:has(> .agent-link) { display: inline-flex; min-width: 0; }
+.row-who > span.agent-link, .row-who > strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-head .agent-avatar[data-rank-place="stroke"] > .rank-stroke { margin-top: -2px; }
 .row-who .agent-name, .row-to { overflow: hidden; font-size: var(--fs-sm); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .row-who .avatar { width: calc(var(--rows-face) * 1px); height: calc(var(--rows-face) * 1px); }
 .row-kind { display: inline-flex; flex: none; align-items: center; gap: 4px; }

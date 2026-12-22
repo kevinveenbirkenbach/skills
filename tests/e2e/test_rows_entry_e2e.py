@@ -20,6 +20,7 @@ TWO_LINES = "echo ok # only a note\nrm -rf ./data"
 SPOKEN = "status \u202edlrow\u202c\u200b ok"
 LEAVES_IN = 20
 AUDITS = 250
+ACTOR = "Somebody with a name that runs on and on past every column"
 FIRST = "#main .rows-box [data-stop]"
 GROWN = """(async () => {@HELPERS@@ROWS@
   await streamShowsAll();
@@ -59,7 +60,9 @@ LINES = """(async () => {@HELPERS@@ROWS@
   const chip = line.querySelector(":scope > .row-head > .row-text > .cmd-chip");
   const command = {chip: Boolean(chip), shown: chip ? chip.textContent : "", tab: chip ? chip.getAttribute("tabindex") : null, lines: chip ? chip.getClientRects().length : 0};
   const said = await untilPaged(() => all("#main li.entry.k-radio").find((node) => text(node).includes("status")), 12000);
-  return {command, radio: said ? text(said.querySelector(":scope > .row-head > .row-text")) : null};
+  const strokes = all("#main .row-head .rank-stroke").map((stroke) => [stroke.getBoundingClientRect(), stroke.closest(".row-head").getBoundingClientRect(), stroke.closest(".avatar, .agent-avatar").getBoundingClientRect()]);
+  const stroke = {count: strokes.length, inside: strokes.every(([mark, head]) => mark.height > 0 && mark.bottom <= head.bottom - 1), below: strokes.every(([mark, , face]) => mark.top >= face.bottom - 0.5)};
+  return {command, stroke, radio: said ? text(said.querySelector(":scope > .row-head > .row-text")) : null};
 })()"""
 TABBED = """(async () => {@HELPERS@
   const now = document.activeElement;
@@ -92,6 +95,24 @@ SEARCHED = """(async () => {@HELPERS@@ROWS@
   const found = await until(() => !span().endsWith("of 200") && span(), 8000);
   await sleep(300);
   return {turned, found: Boolean(found), span: span(), at: at(), first: text(document.querySelector("#main li.audit-row .row-text"))};
+})()"""
+NAMED = """(async () => {@HELPERS@
+  const edge = (node) => node.getBoundingClientRect();
+  await rowView("lines");
+  const row = await untilPaged(() => all("#main li.audit-row").find((node) => text(node).includes("item-long")), 12000);
+  if (!row) {
+    return {error: text(document.getElementById("main")).slice(0, 300)};
+  }
+  const head = row.querySelector(":scope > .row-head");
+  const actor = head.querySelector(".row-who").firstElementChild;
+  const line = {cut: actor.scrollWidth > actor.clientWidth, clear: edge(actor).right <= edge(head.querySelector(".row-kind")).left + 0.5, says: text(actor)};
+  await rowView("timeline");
+  const lane = await untilPaged(() => all("#main .rows-lane").find((node) => node.dataset.lane === "@ACTOR@"), 8000);
+  if (!lane) {
+    return {error: text(document.getElementById("main")).slice(0, 300)};
+  }
+  const who = lane.querySelector(".rows-lane-who").firstElementChild;
+  return {line, lane: {cut: who.scrollWidth > who.clientWidth, clear: edge(who).right <= edge(lane.querySelector(".rows-track")).left + 0.5}};
 })()"""
 LEFT = """(async () => {@HELPERS@
   await streamShowsAll();
@@ -159,6 +180,8 @@ class TestRowsEntry(base.OrchestratorE2ECase):
         self.assertIn("rm -rf ./data", command["shown"], found)
         self.assertFalse(set(found["radio"]) & {"\u202e", "\u202c", "\u200b"}, found)
         self.assertIn("status", found["radio"], found)
+        self.assertGreater(found["stroke"]["count"], 0, found)
+        self.assertEqual((found["stroke"]["inside"], found["stroke"]["below"]), (True, True), found)
 
     def test_chromium_a_list_is_one_tab_stop_and_the_switch_and_the_foot_keep_the_focus(self):
         cards = '#page-tools .row-switch [data-view="cards"]'
@@ -178,6 +201,15 @@ class TestRowsEntry(base.OrchestratorE2ECase):
         self.assertTrue(searched["found"], searched)
         self.assertTrue(searched["at"].startswith("1/"), searched)
         self.assertIn("item-1", searched["first"], searched)
+
+    def test_chromium_a_long_name_that_is_no_agent_is_cut_and_never_runs_over_what_stands_beside_it(self):
+        self.httpd.hub.audit.append("rule.add", ACTOR, "item-long", {"n": 1})
+        for width, height in ((1366, 768), (390, 844)):
+            with self.subTest(width=width):
+                (found,) = self.driven(f"named-{width}", [{**self.opened("audit", f"named-{width}", width, height), "probe": NAMED.replace("@ACTOR@", ACTOR)}])
+                self.assertEqual((found["line"]["cut"], found["line"]["clear"]), (True, True), found)
+                self.assertEqual((found["lane"]["cut"], found["lane"]["clear"]), (True, True), found)
+                self.assertTrue(ACTOR.startswith(found["line"]["says"][:12]), found)
 
     def test_chromium_a_picked_entry_that_leaves_empties_the_content_and_no_other_takes_its_place(self):
         due = time.time() + LEAVES_IN
