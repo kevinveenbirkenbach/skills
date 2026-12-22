@@ -10,6 +10,7 @@ main:has(> .rows-screen) { display: flex; flex-direction: column; padding-bottom
 .rows-list > [data-tall] { max-height: var(--room); overflow-y: auto; }
 .rows-foot { display: flex; flex: none; align-items: center; gap: var(--sp-3); box-sizing: border-box; height: 40px; padding: 0 var(--sp-3); border-top: 1px solid var(--line); }
 .rows-note { display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 0; font-size: var(--fs-sm); white-space: nowrap; }
+.rows-hint { flex: 1 1 0; min-width: 0; overflow: hidden; font-size: var(--fs-xs); text-overflow: ellipsis; white-space: nowrap; }
 .rows-foot > .leaf-pager { margin-left: auto; }
 .rows-empty > .rows-body { justify-content: center; }
 .rows-none { margin: 0; padding: var(--sp-3) var(--sp-4); }

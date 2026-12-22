@@ -77,7 +77,7 @@ STREAM = """(async () => {@HELPERS@
   await until(() => rows().length, 8000);
   await sleep(500);
   const tinted = rows().filter((row) => row.dataset.tint);
-  return {rows: rows().length, tinted: tinted.length, tips: tinted.map((row) => row.title), image: tinted.length ? getComputedStyle(tinted[0]).backgroundImage : "",
+  return {rows: rows().length, tinted: tinted.length, tips: tinted.map(rowHint), image: tinted.length ? getComputedStyle(tinted[0]).backgroundImage : "",
     wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 BOARD = """(async () => {@HELPERS@

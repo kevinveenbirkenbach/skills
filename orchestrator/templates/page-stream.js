@@ -284,7 +284,9 @@
         if (seen().blocked) {
           FullText.tip(tipped, seen().blocked);
         }
-        return paintTint(node, CardTint.tintOf(streamTintLook(entry)), seen().blocked ? null : tipped);
+        const tint = CardTint.tintOf(streamTintLook(entry));
+        node.dataset.hint = revealed(tint.tip);
+        return paintTint(node, tint, null);
       }};
   }
 

@@ -18,7 +18,8 @@
    * agent or actor it belongs to and sender() draws that one with a small face; to names the recipient, "" for none;
    * tag() draws its kind; text is its one line; waiting marks a row that waits for the operator, alarm an alarm;
    * attrs are the attributes of its element, class included; whole() draws the whole entry with every action it
-   * has; dress(node, tipped) paints the element and puts its hint on tipped.
+   * has; dress(node, tipped) paints the element, puts what blocks it on tipped and names its tint in data-hint, a
+   * text the foot of the box shows while the pointer or the focus is on the row (rowHinted()).
    *
    * @param {string} name the box, and the key of its view in ViewStore rows.views.
    * @param {Object} words {label, list, pager, who, empty}: the name of the box for a screen reader, the class of its
@@ -30,13 +31,25 @@
   function rowBox(name, words, redraw) {
     const body = h("div", {class: "rows-body"});
     const foot = h("div", {class: "rows-foot"});
-    const box = {name, words, redraw, body, foot, root: null, rows: [], byKey: new Map(), view: "", frame: null, open: "", picked: "", group: null, marked: null,
+    const box = {name, words, redraw, body, foot, hint: h("span", {class: "rows-hint muted"}), root: null, rows: [], byKey: new Map(), view: "", frame: null, open: "", picked: "", group: null, marked: null,
       at: {}, reveal: "", carried: "", drawn: "", nodes: new Map(), used: new Map(), shown: [], paged: null};
     box.root = h("div", {class: "rows-box card flush", "data-rows": name, role: "region", "aria-label": words.label}, body, foot);
     box.root.addEventListener("click", (event) => rowClick(box, event));
     box.root.addEventListener("keydown", (event) => rowKey(box, event));
     box.root.addEventListener("focusin", (event) => rowFocused(box, event));
+    ["pointerover", "focusin", "pointerleave", "focusout"].forEach((name) => box.root.addEventListener(name, (event) => rowHinted(box, event)));
     return box;
+  }
+
+  /**
+   * @param {Object} box a box of rows.
+   * @param {Event} event a pointerover or focusin inside the box, or a pointerleave or focusout of it.
+   * Writes the hint of the row under the pointer or the focus into the foot. A tooltip beside a row of the last line
+   * would open over the pager, so this hint never is one.
+   */
+  function rowHinted(box, event) {
+    const held = event.type === "pointerleave" || event.type === "focusout" ? null : event.target.closest("[data-hint]");
+    box.hint.textContent = held && box.body.contains(held) ? held.dataset.hint : "";
   }
 
   /**
@@ -226,7 +239,7 @@
     [box.reveal, box.carried] = ["", ""];
     const turned = box.foot.contains(document.activeElement) ? document.activeElement.getAttribute("aria-label") : "";
     const span = box.paged && box.paged.last && frame !== "grouped" && frame !== "timeline" ? `${box.paged.first + 1}–${box.paged.last} of ${rows.length}` : "";
-    box.foot.replaceChildren(h("span", {class: "rows-note muted"}, how.note, span ? h("span", {class: "rows-span"}, span) : null), ...(box.paged && box.paged.pager ? [box.paged.pager] : []));
+    box.foot.replaceChildren(h("span", {class: "rows-note muted"}, how.note, span ? h("span", {class: "rows-span"}, span) : null), box.hint, ...(box.paged && box.paged.pager ? [box.paged.pager] : []));
     if (turned) {
       const turns = [...box.foot.querySelectorAll(".leaf-pager-turn:not(:disabled)")];
       (turns.find((node) => node.getAttribute("aria-label") === turned) || turns[0] || box.body.querySelector('[tabindex="0"]') || box.root).focus({preventScroll: true});
