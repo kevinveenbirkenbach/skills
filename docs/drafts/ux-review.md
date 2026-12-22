@@ -25,8 +25,9 @@ function are named.
 
 - **Who is stuck where:** the operator in front of a commit card whose green
   button is faded and does not answer. The reason stands only in the tooltip
-  and in the name for screen readers, as 321 asks. 244 also decided a
-  visible counter "n/m seen" under the button; no picture shows it.
+  and in the name for screen readers, as 321 asks. 244 decided a visible
+  counter "n/m seen" under the button; no picture shows it. 295 later let
+  every Match button show only its icon, which may be why it went.
 - **What changes:** the counter of 244 is back under the faded button
   (`syncAccept()` in `page-match.js`). The dock, today "5 cards wait", also
   says how many cards are accepted and wait for the release (`drawMatch()`
@@ -259,7 +260,7 @@ the fixes.
 | rules | 390 | good: one column, the last tile reached by scrolling | [walk-2](shots/walk-2-match-rules-radio.webp) |
 | radio | 1920 | fixed 6: white on the green and red buttons was 2.2:1 to 2.5:1 | [walk-2](shots/walk-2-match-rules-radio.webp) |
 | radio | 1366 | fixed 6: as at 1920 | [walk-2](shots/walk-2-match-rules-radio.webp) |
-| radio | 390 | fixed 2; the rows cut the message as 004 asks, see Part 3 | [walk-2](shots/walk-2-match-rules-radio.webp) |
+| radio | 390 | fixed 6; the rows cut the message as 004 asks, see Part 3 | [walk-2](shots/walk-2-match-rules-radio.webp) |
 | agents-orbit | 1920 | good: five agents, small labels | [walk-3](shots/walk-3-agents-orbit-chord-swimlane.webp) |
 | agents-orbit | 1366 | open s: labels about 6 px | [walk-3](shots/walk-3-agents-orbit-chord-swimlane.webp) |
 | agents-orbit | 390 | open s: labels unreadable | [walk-3](shots/walk-3-agents-orbit-chord-swimlane.webp) |
@@ -325,8 +326,8 @@ named once, because the review met them.
 
 - **Symbols over words, explanations in the tooltip (306, 292, 295):** a
   faded button cannot say why it is faded. The reason lives where a phone has
-  no hover and a keyboard user sees it only on focus. Item 1 stays inside the
-  decisions with the counter of 244.
+  no hover and a keyboard user sees it only on focus. Item 1 asks for the
+  counter of 244, which 295 may have removed; see the open questions.
 - **Seen means opened in the detail view (321):** every commit costs three
   actions (E, E, Accept), however small its diff and however much of it the
   card shows.
@@ -343,8 +344,8 @@ named once, because the review met them.
 - **One line for a radio row and for a banner (004):** on a phone a history
   row has no room left for the message ("MAYD…", "rotate …"), and the alarm
   banner reads "MAYDAY · Docs: d…" while its button keeps its whole label.
-  The text is one tap away. Letting the banner grow would also push the
-  page down, so this review changes neither.
+  The message of a row is one tap away, the text of the banner a long
+  press. This review changes neither.
 - **Leaf pages without scrolling (293):** on the phone the Stream turns into
   14 pages of one entry.
 - **Quiet tooltip glass (291):** a tooltip over a bright part of the page
@@ -365,5 +366,5 @@ named once, because the review met them.
 3. Shall a failed row count on the Tasks tab?
 4. Do the breathing presence dots stop under reduced motion? Not measured
    here.
-5. Shall the visible counter of 244 come back, or did a later decision
-   remove it on purpose?
+5. Shall the visible counter of 244 come back, or did 295 (every Match
+   button shows only its icon) remove it on purpose?

@@ -26,14 +26,16 @@ buttons and the tokens take their size from the width alone (`--act` and
    smaller of today's width-based size and a size from the height of the
    window. On a window of 900 px or more nothing changes, so the big
    buttons of 297 stay where there is room for them.
-   - Rejected: scrolling inside the card (hides the diff again); full size
+   - Rejected: relying on the scrolling inside the card alone (085 keeps
+     it; the first look still shows no diff); full size
      (354) as the default on short screens (the same key would mean two
      things).
 2. **Lower bounds:** a button never falls under 48 px, a token never under
    24 px.
-3. **A lower head on a short window:** the head of the card, 168 px of
-   258 px today, is its largest part. The operator picks what moves: the
-   chips into one line, or the description behind the title.
+3. **A lower head on a short window:** on a commit card the head takes
+   168 px of 258 px and is its largest part. The operator picks what moves
+   there: the chips into one line, or the description behind the title. A
+   question card has neither; it gains from decision 1 alone.
 4. **What stays:** the fixed card height and the anchored buttons (085), the
    size button with Normal, Wide and Full (393), the icon-only buttons
    (295), the rule that a file is seen once it was opened in the detail view
@@ -65,7 +67,8 @@ flowchart TD
 - [ ] At 1366×768 and normal size, with one alarm banner showing, a commit
       card with one file of three changed lines shows the file head and all
       three diff rows: each row's box lies inside the card's box.
-- [ ] At 1366×768 a question with three options shows every option whole.
+- [ ] At 1366×768 a question with three options shows at least two
+      options whole (today: one), and the third at least in part.
 - [ ] At 1920×1080 the card, the buttons and the tokens measure what they
       measure today, within 1 px.
 - [ ] At 1366×768 and at 1024×600 a button is at least 48 px and a token at
