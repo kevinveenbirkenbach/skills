@@ -1,12 +1,16 @@
 from __future__ import annotations
 
+import contextlib
 import json
 import mmap
 import os
+import sqlite3
 import tempfile
 import threading
 import time
 import unittest
+import weakref
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from unittest import mock
 
@@ -14,11 +18,16 @@ from hub_case import HubCase
 from hub_support import ASK
 from kvb_orchestrator import (
     agentlife,
+    council,
+    flowtime,
+    jobs,
     ledger,
+    presence,
     receipts,
     records,
     register,
     routing,
+    sources,
     timeline,
     view,
 )
@@ -107,6 +116,14 @@ class TestReadRows(unittest.TestCase):
             self.assertEqual(self.read()[0], [{"n": 1}])
         self.assertEqual(self.read()[0], [{"n": 1}, {"n": 2}])
 
+    def test_the_old_rows_are_gone_before_the_new_ones_are_parsed(self):
+        self.file.write_text('{"n": 1}\n', encoding="utf-8")
+        old, alive = weakref.ref(records.read_rows(self.file)), []
+        self.file.write_text('{"n": 2}\n', encoding="utf-8")
+        with mock.patch.object(records, "parse_line", lambda line: alive.append(old()) or json.loads(line)):
+            self.assertEqual(records.read_rows(self.file), [{"n": 2}])
+        self.assertEqual(alive, [None])
+
     def test_only_the_last_files_are_held(self):
         for number in range(records.HELD_FILES + 1):
             file = self.file.with_name(f"{number}.jsonl")
@@ -116,14 +133,18 @@ class TestReadRows(unittest.TestCase):
 
 
 class TestDerived(unittest.TestCase):
-    def test_a_result_is_kept_for_the_same_rows_and_the_same_other_objects_alone(self):
-        rows, count, other = records.Rows([{"n": 1}]), Counted(len), object()
-        self.assertEqual([records.derived(rows, "count", count, other) for _ in range(3)], [1, 1, 1])
+    def test_a_result_is_kept_per_function_for_the_same_rows_and_the_same_other_objects_alone(self):
+        def both(rows: list[dict], other: object) -> tuple[int, object]:
+            return len(rows), other
+
+        rows, count, other = records.Rows([{"n": 1}]), Counted(both), object()
+        self.assertEqual([records.derived(rows, count, other) for _ in range(3)], [(1, other)] * 3)
         self.assertEqual(count.calls, 1)
-        records.derived(rows, "count", count, object())
-        records.derived(records.Rows(rows), "count", count, other)
-        records.derived(list(rows), "count", count, other)
-        records.derived(list(rows), "count", count, other)
+        changed = object()
+        self.assertEqual(records.derived(rows, count, changed), (1, changed))
+        self.assertEqual(records.derived(rows, len), 1)
+        for others in (records.Rows([*rows, {}]), [*rows, {}], [*rows, {}]):
+            self.assertEqual(records.derived(others, count, changed), (2, changed))
         self.assertEqual(count.calls, 5)
 
 
@@ -214,6 +235,8 @@ class TestStatePasses(HubCase):
             self.assertEqual(inline.calls, 1)
             self.httpd.hub.state(now - 5 * view.RADIO_WINDOW, now - 3 * view.RADIO_WINDOW, now, 0)
             self.assertEqual(inline.calls, 3)
+            self.assertEqual(self.httpd.hub.inlined_twice(records.Rows([]), (now - 60, now), now), ({}, {}))
+            self.assertEqual(inline.calls, 4)
 
     def test_one_reader_pass_over_two_windows_answers_like_a_pass_over_each(self):
         now = time.time()
@@ -262,16 +285,28 @@ class TestStatePasses(HubCase):
         receipts.readers_and_acks(radio, news, (91.0, 100.0), {}, Directory([]), {})
         self.assertEqual(radio.kind.calls, 10)
 
-    def test_the_newest_row_of_a_kind_is_found_without_a_table_scan(self):
+    def test_the_newest_row_of_a_kind_is_searched_by_its_kind_not_row_by_row(self):
         audit = self.httpd.hub.audit
         audit.extend("ask", "hub", [("a", {}), ("b", {})])
         audit.append("job", "hub", "c", {})
         newest = audit.rows()[-1]["seq"]
         self.assertEqual((audit.last_seq("job"), audit.last_seq("ask"), audit.last_seq("job", newest), audit.last_seq("none")), (newest, newest - 1, 0, 0))
+        asked: list[str] = []
+        whole = audit.reading
+
+        @contextlib.contextmanager
+        def traced() -> Iterator[sqlite3.Connection]:
+            with whole() as db:
+                db.set_trace_callback(asked.append)
+                yield db
+                db.set_trace_callback(None)
+
+        with mock.patch.object(audit, "reading", traced):
+            audit.last_seq("job")
         with audit.reading() as db:
-            plan = " ".join(row["detail"] for row in db.execute("EXPLAIN QUERY PLAN SELECT MAX(seq) FROM audit WHERE kind = 'ask' AND seq < 9"))
-        self.assertIn("SEARCH", plan)
-        self.assertNotIn("SCAN", plan)
+            plans = [row["detail"] for query in asked if query.startswith("SELECT") for row in db.execute(f"EXPLAIN QUERY PLAN {query}")]
+        self.assertEqual(len(plans), 1, asked)
+        self.assertRegex(plans[0], r"^SEARCH .*\(kind=")
 
     def test_the_state_and_the_deck_copy_no_ledger_that_grows_with_every_day(self):
         self.request("feat: one", "")
@@ -305,15 +340,69 @@ class TestStatePasses(HubCase):
         self.assertEqual([row["ref"]["warnings"] for row in first], [timeline.signing.warnings(row["text"]) for row in first])
         self.assertTrue(all(row["ref"]["warnings"] for row in first))
 
-    def test_readers_at_the_same_time_get_the_same_rows(self):
+    def test_a_second_state_deck_and_stream_compute_nothing_from_unchanged_rows_again(self):
+        now = time.time()
+        self.write_council({"news.jsonl": self.jsonl([
+            {"ts": now - 50, "from": "One", "to": ["Two"], "class": "call", "text": "x"}, {"ts": now - 40, "from": "Two", "to": [], "class": "receipt", "call": now - 50, "text": "y"},
+        ])})
         self.create_ask(ASK)
-        found: list[object] = []
-        threads = [threading.Thread(target=lambda: found.append(self.httpd.hub.asks.rows())) for _ in range(8)]
-        for thread in threads:
-            thread.start()
-        for thread in threads:
-            thread.join()
-        self.assertTrue(all(rows is found[0] for rows in found))
+        hub, computed = self.httpd.hub, []
+        plain = {
+            council: ("with_ts",), presence: ("answered_calls", "named_calls"), receipts: ("answers", "shared_ts"), sources: ("first_named",), view: ("first_ts", "first_created"),
+            agentlife: ("of_news", "of_asks", "of_decisions", "of_reviews"), jobs: ("still_open", "consoles_of"), ledger: ("still_pending",),
+        }
+
+        def noted(name: str, function: Callable[..., object]) -> Callable[..., object]:
+            def call(*args: object) -> object:
+                computed.append(name)
+                return function(*args)
+            return call
+
+        with contextlib.ExitStack() as patches:
+            for module, names in plain.items():
+                for name in names:
+                    patches.enter_context(mock.patch.object(module, name, noted(name, getattr(module, name))))
+
+            def reads() -> list[str]:
+                computed.clear()
+                hub.state(now - 60, time.time(), time.time(), 0)
+                hub.match_cards()
+                hub.events({})
+                return sorted(set(computed))
+
+            self.assertEqual(reads(), sorted(name for names in plain.values() for name in names))
+            self.assertEqual(reads(), [])
+            self.grown([{"ts": now, "from": "One", "to": [], "text": "z"}])
+            self.assertEqual(reads(), sorted(["with_ts", "answered_calls", "named_calls", "answers", "shared_ts", "first_named", "first_ts", "of_news"]))
+
+    def test_only_the_queue_rows_of_today_are_timed_and_only_starts_in_the_window_look_for_an_agent(self):
+        now = time.time()
+        rows = [{"id": f"q{age}", "kind": "test", "start": now - age - 1, "end": now - age, "enqueued": now - age - 2, "workdir": "/x"} for age in (0, 3 * 86400, 5 * 86400)]
+        self.write_council({"queue-history.jsonl": self.jsonl(rows)})
+        with mock.patch.object(flowtime, "record", Counted(flowtime.record)) as timed:
+            self.httpd.hub.flow_today(now)
+        self.assertEqual(timed.calls, 1)
+        with mock.patch.object(council, "home", Counted(council.home)) as asked:
+            council.grants(rows, (now - 3600, now), [], {})
+        self.assertEqual(asked.calls, 1)
+
+    def test_readers_at_the_same_time_sort_the_rows_once(self):
+        self.create_ask(ASK)
+        asks, sorts, entered = self.httpd.hub.asks, [], threading.Event()
+        asks.order = (None, records.Rows([]))
+
+        def slow(*args: object, **named: object) -> list[dict]:
+            sorts.append(threading.get_ident())
+            entered.wait(0.2)
+            return sorted(*args, **named)
+
+        with mock.patch.object(ledger, "sorted", slow, create=True):
+            threads = [threading.Thread(target=asks.rows) for _ in range(4)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+        self.assertEqual(len(sorts), 1)
 
 
 if __name__ == "__main__":

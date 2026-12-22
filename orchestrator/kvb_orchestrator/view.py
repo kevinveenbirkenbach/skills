@@ -97,6 +97,10 @@ def badges(cards: int, claims: list[dict], jobs: list[dict], now: float) -> dict
     }
 
 
+def first_ts(rows: list[dict]) -> float | None:
+    return min((ts for ts, _ in timed(rows)), default=None)
+
+
 def first_created(records: list[dict]) -> float | None:
     return min((moment for record in records if (moment := iso_epoch(record["created"])) is not None), default=None)
 
@@ -148,13 +152,16 @@ class View:
         self.sweep_sealed()
         return self.state(begin, end, now, TRACK_STEPS if sampled else 0)
 
+    def readers(self, news: list[dict], window: tuple[float, float], now: float) -> dict[float, dict]:
+        return inline(self.scripts.skills, self.council, self.receipt_names, self.receipt_reads, self.agent_sessions, news, window, now)
+
     def inlined(self, news: list[dict], window: tuple[float, float], now: float) -> dict[float, dict]:
         """Returns:
             inline() of the rows; empty when it fails, so the state builds
             without readers.
         """
         try:
-            return inline(self.scripts.skills, self.council, self.receipt_names, self.receipt_reads, self.agent_sessions, news, window, now)
+            return self.readers(news, window, now)
         except Exception:  # noqa: BLE001
             return {}
 
@@ -162,17 +169,22 @@ class View:
         """Returns:
             inlined() of window and of the last RADIO_WINDOW before now, from
             one pass over both while they meet, as they do on every page but
-            one that looks further back.
+            one that looks further back. When that pass fails each window
+            gets its own, so a row only one of them holds fails that one.
         """
         day = (now - RADIO_WINDOW, now)
-        both = self.inlined(news, (min(window[0], day[0]), now), now) if day[0] <= window[1] <= now else {}
-        # Trap: {} also stands for an error, which a row outside one window must not bring into that window.
-        return (within(both, window), within(both, day)) if both else (self.inlined(news, window, now), self.inlined(news, day, now))
+        if window[1] < day[0]:
+            return self.inlined(news, window, now), self.inlined(news, day, now)
+        try:
+            both = self.readers(news, (min(window[0], day[0]), max(window[1], now)), now)
+        except Exception:  # noqa: BLE001
+            return self.inlined(news, window, now), self.inlined(news, day, now)
+        return within(both, window), within(both, day)
 
     def first(self, news: list[dict], history: list[dict], claims: list[dict], now: float) -> float:
-        moments = [derived(news, "first", lambda rows: min((ts for ts, _ in timed(rows)), default=None))] + [epoch(row.get("start")) for row in history]
+        moments = [derived(news, first_ts)] + [epoch(row.get("start")) for row in history]
         moments += [iso_epoch(claim["since"]) for claim in claims] + [self.transcripts.first()]
-        moments += [derived(ledger.rows(), "first", first_created) for ledger in (self.reviews, self.asks, self.decisions, self.messages)]
+        moments += [derived(ledger.rows(), first_created) for ledger in (self.reviews, self.asks, self.decisions, self.messages)]
         return min([now, *(moment for moment in moments if moment is not None)])
 
     def pin_names(self, now: float) -> None:

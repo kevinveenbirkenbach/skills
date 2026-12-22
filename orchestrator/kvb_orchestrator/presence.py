@@ -89,10 +89,10 @@ def unanswered(news: list[dict], now: float) -> list[tuple[str, float]]:
         receipt: one per session id in `to_sessions`, answered by any
         receipt of that call; else one per name in `to`.
     """
-    receipts = derived(news, "answered_calls", answered_calls)
+    receipts = derived(news, answered_calls)
     answered = {call for _, call in receipts}
     late = []
-    for ts, row in derived(news, "named_calls", named_calls):
+    for ts, row in derived(news, named_calls):
         if now - ts < UNANSWERED:
             continue
         sessions = [sid for sid in row["to_sessions"] if isinstance(sid, str)] if isinstance(row.get("to_sessions"), list) else []

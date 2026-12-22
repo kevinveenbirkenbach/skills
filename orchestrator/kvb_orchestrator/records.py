@@ -107,24 +107,26 @@ class Rows(list):
 
     def __init__(self, rows: list[dict]) -> None:
         super().__init__(rows)
-        self.known: dict[str, tuple[tuple[object, ...], object]] = {}
+        self.known: dict[Callable[..., object], tuple[tuple[object, ...], object]] = {}
 
 
-def derived[Found](rows: list[dict], name: str, compute: Callable[[list[dict]], Found], *read: object) -> Found:
+def derived[Found](rows: list[dict], compute: Callable[..., Found], *read: object) -> Found:
     """Args:
-        rows: Rows keep the last result of each name as long as they live;
+        rows: Rows keep the last result of each compute as long as they live;
             any other list computes it anew.
-        name: names compute, one name per function.
-        compute: a function of rows and read alone; its result is shared and
-            read only like the rows.
-        read: the other objects compute reads, none ever changed in place:
-            the kept result counts only while each is the very same object.
+        compute: a function of its arguments alone, defined once in a module,
+            as it is the key of its result.
+        read: what compute takes after rows, none ever changed in place: the
+            kept result counts only while each is the very same object.
+
+    Returns:
+        compute(rows, *read), shared between callers and read only.
     """
     if not isinstance(rows, Rows):
-        return compute(rows)
-    held = rows.known.get(name)
+        return compute(rows, *read)
+    held = rows.known.get(compute)
     if held is None or len(held[0]) != len(read) or any(old is not new for old, new in zip(held[0], read, strict=True)):
-        held = rows.known[name] = (read, compute(rows))
+        held = rows.known[compute] = (read, compute(rows, *read))
     return held[1]
 
 
@@ -150,6 +152,8 @@ class Held[Found]:
             held = self.found.get(path)
         if held is not None and held[0] == data:
             return held[1]
+        # Trap: while held stays set, the old rows live on beside the new ones the parse makes.
+        del held
         self.drop(path)
         value = parse(data)
         with self.lock:
@@ -168,7 +172,8 @@ held_rows: Held[Rows] = Held()
 
 def read_rows(path: Path) -> Rows:
     """Returns:
-        The rows of read_jsonl(path), parsed once per change of its bytes.
+        The rows of read_jsonl(path), parsed once per change of its bytes,
+        shared between callers and read only.
     """
     try:
         return held_rows.parsed(path, read_bytes(path, None), lambda data: Rows(parse_lines(data.decode("utf-8"))))

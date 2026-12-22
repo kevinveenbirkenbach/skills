@@ -161,7 +161,7 @@ def minutes_since(ts: float | None, now: float) -> int:
 
 def blocked_reasons(jobs: list[dict], now: float, waits: dict[str, dict] | None = None) -> dict[str, str]:
     """Args:
-        jobs: every hub job record.
+        jobs: the hub job records, at least every open one.
         waits: queue_waits() of the queue, none when omitted.
 
     Returns:
@@ -242,7 +242,7 @@ def cli_reasons(marks: dict[str, dict], now: float) -> dict[str, str]:
 
 def blocked_kinds(jobs: list[dict], marks: dict[str, dict]) -> dict[str, str]:
     """Args:
-        jobs: every hub job record.
+        jobs: the hub job records, at least every open one.
         marks: cli_marks() of the register.
 
     Returns:
@@ -326,11 +326,16 @@ def row_blocked(row: dict, reasons: dict[str, str]) -> str:
     return "" if row["check"] == "decision" or runnable(row) else UNRUNNABLE
 
 
+def still_open(jobs: list[dict]) -> list[dict]:
+    return [job for job in jobs if job["status"] in JOB_OPEN]
+
+
 def open_of(jobs: list[dict]) -> list[dict]:
     """Returns:
-        The queued and running ones of jobs.
+        The queued and running ones of jobs, shared between callers and read
+        only (derived()).
     """
-    return derived(jobs, "open", lambda jobs: [job for job in jobs if job["status"] in JOB_OPEN])
+    return derived(jobs, still_open)
 
 
 def consoles_of(jobs: list[dict]) -> dict[str, dict]:
@@ -359,7 +364,7 @@ class Jobs:
         return {**cli_reasons(self.cli_rows(), now), **blocked_reasons(open_of(self.jobs.rows()), now, self.row_waits(now))}
 
     def consoles(self) -> dict[str, dict]:
-        return {task: dict(job) for task, job in derived(self.jobs.rows(), "consoles", consoles_of).items()}
+        return {task: dict(job) for task, job in derived(self.jobs.rows(), consoles_of).items()}
 
     def dismiss(self, body: bytes) -> dict:
         payload = decode(body)

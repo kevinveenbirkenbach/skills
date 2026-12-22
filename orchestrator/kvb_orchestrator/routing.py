@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 from .council import agent
 from .errors import ToolError
 from .fields import NAME_LIMIT
-from .records import Held, Rows, derived, write_atomic
+from .records import Held, Rows, write_atomic
 from .reviewmodels import MODEL
 from .skill_scripts import script_module
 
@@ -447,7 +447,8 @@ class RoutingMap:
     def routing_decisions(self) -> Rows:
         """Returns:
             The lines of the last DECISIONS_TAIL bytes of the routing.jsonl
-            route.py writes, [] without it.
+            route.py writes, [] without it, shared between callers and read
+            only.
         """
         path = self.council / DECISIONS
         try:
@@ -464,7 +465,7 @@ class RoutingMap:
             cloud_sessions() of routing.jsonl: per agent its open cloud
             session's URL, which its avatar links to beside the cloud plate.
         """
-        return derived(self.routing_decisions(), "cloud", cloud_sessions)
+        return cloud_sessions(self.routing_decisions())
 
     def routing_view(self) -> dict:
         """Returns:

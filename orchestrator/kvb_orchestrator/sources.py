@@ -48,7 +48,7 @@ class Sources:
         sightings += [(claim["session"], claim["agent"], iso_epoch(claim["since"]), "claim") for claim in claims if claim["agent"] and claim["session"] != "-"]
         self.names.observe(sorted(sightings, key=lambda sighting: (sighting[2] is None, sighting[2] or 0.0)), now)
         known = self.names.directory().by_name
-        self.names.observe([(f"{PSEUDO}{name}", name, ts, "radio") for name, ts in derived(news, "first_named", first_named).items() if name not in known], now)
+        self.names.observe([(f"{PSEUDO}{name}", name, ts, "radio") for name, ts in derived(news, first_named).items() if name not in known], now)
         self.watch_names()
         return self.names.directory()
 

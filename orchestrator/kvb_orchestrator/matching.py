@@ -34,7 +34,7 @@ from .payloads import denied_roots, payload_files, payload_hash
 from .prdiffs import wanted, with_diffs
 from .previewing import TREE, merge_hash, preview_line
 from .progresscards import Backdrop, done_card, handover_of, progress_card
-from .records import derived, digest, iso_epoch, linked_status, read_rows
+from .records import digest, iso_epoch, linked_status, read_rows
 from .register import REGISTER, adder, operator_rows, read_register
 from .scores import metric_chips, score_labels
 from .scriptpicks import choices
@@ -186,7 +186,7 @@ class Matching:
         verified = {review_id for row in rows for review_id in signing.verified_reviews(row["command"])}
         approved = {review_id for review_id in verified if (review := self.reviews.get(review_id)) is not None and review["status"] == "approved"}
         expired = {review_id for review_id in approved if linked_status(self.reviews.get(review_id), now) == EXPIRED}
-        handed = {task: dict(job) for task, job in derived(self.jobs.rows(), "handed", latest_handed).items()}
+        handed = {task: dict(job) for task, job in latest_handed(self.jobs.rows()).items()}
         backdrop = Backdrop(names, claims, scan, labels)
         for row in rows:
             if f"operator:{row['task']}" in releasing or self.row_hidden(hidden, row, consoles):

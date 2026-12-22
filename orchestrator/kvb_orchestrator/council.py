@@ -131,11 +131,16 @@ def radio_row(row: dict, ts: float) -> dict:
     return {"ts": ts, "from": agent(row.get("from")), "to": names, "class": kind(row, names), "text": shown(row.get("text")), **({"principal": True} if row.get("principal") else {})}
 
 
+def with_ts(rows: list[dict]) -> list[tuple[float, dict]]:
+    return [(ts, row) for row in rows if (ts := epoch(row.get("ts"))) is not None]
+
+
 def timed(rows: list[dict]) -> list[tuple[float, dict]]:
     """Returns:
-        (epoch seconds, row) of each row with a valid ts, in row order.
+        (epoch seconds, row) of each row with a valid ts, in row order,
+        shared between callers and read only (derived()).
     """
-    return derived(rows, "timed", lambda rows: [(ts, row) for row in rows if (ts := epoch(row.get("ts"))) is not None])
+    return derived(rows, with_ts)
 
 
 def radio_rows(rows: list[dict], begin: float, end: float) -> list[dict]:

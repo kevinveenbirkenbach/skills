@@ -297,10 +297,17 @@ def answers(news: list[dict]) -> list[tuple[float, float, str, dict]]:
     return [(call, ts, row["from"], row) for ts, row in timed(news) if (call := epoch(row.get("call"))) is not None and isinstance(row.get("from"), str)]
 
 
+def shared_ts(news: list[dict]) -> set[float]:
+    """Returns:
+        The ts more than one row carries.
+    """
+    return {ts for ts, count in Counter(ts for ts, _ in timed(news)).items() if count > 1}
+
+
 def acknowledged(radio: ModuleType, news: list[dict], sessions: set[str], directory: Directory) -> dict[float, dict[str, float]]:
     found: dict[float, dict[str, float]] = {}
     first: dict[str, float] = {}
-    for call, ts, sender, row in derived(news, "answers", answers):
+    for call, ts, sender, row in derived(news, answers):
         if radio.kind(row) != RECEIPT:
             continue
         for owner in owners(directory, sender, ts, sessions, first):
@@ -348,7 +355,7 @@ def readers_and_acks(radio: ModuleType, news: list[dict], window: tuple[float, f
         replace nor lend its readers and acks.
     """
     begin, end = window
-    shared = derived(news, "shared", lambda rows: {ts for ts, count in Counter(ts for ts, _ in timed(rows)).items() if count > 1})
+    shared = derived(news, shared_ts)
     acks = acknowledged(radio, news, set(marks), directory)
     reach = {sid: max(radio.NEVER if prompt is None else prompt, radio.NEVER, *state.values()) for sid, (prompt, state) in marks.items()}
     found = {}

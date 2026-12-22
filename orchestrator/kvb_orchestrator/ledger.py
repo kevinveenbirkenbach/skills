@@ -17,6 +17,10 @@ def unused(items: dict[str, dict]) -> str:
     return item_id
 
 
+def still_pending(records: list[dict]) -> list[dict]:
+    return [record for record in records if record.get("status") == "pending"]
+
+
 class Ledger:
     def __init__(self, file: Path) -> None:
         self.file = file
@@ -98,7 +102,7 @@ class Ledger:
         return self.copied(lambda _record: True)
 
     def pending(self) -> list[dict]:
-        return [dict(record) for record in derived(self.rows(), "pending", lambda rows: [record for record in rows if record.get("status") == "pending"])]
+        return [dict(record) for record in derived(self.rows(), still_pending)]
 
     def copied(self, wanted: Callable[[dict], bool]) -> list[dict]:
         """Args:

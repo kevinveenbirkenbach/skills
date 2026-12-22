@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 from typing import NamedTuple
 
 from .council import agent
@@ -43,13 +43,26 @@ class Signs(NamedTuple):
             latest() of the news, asks, decisions and reviews, each kept with
             its rows (derived()) until they or directory change.
         """
-        def kept(rows: list[dict], signs: Callable[[dict], tuple[object, object, float | None]]) -> dict[str, float]:
-            return derived(rows, "signs", lambda rows: latest(map(signs, rows), directory), directory)
+        yield derived(self.news, of_news, directory)
+        yield derived(self.asks, of_asks, directory)
+        yield derived(self.decisions, of_decisions, directory)
+        yield derived(self.reviews, of_reviews, directory)
 
-        yield kept(self.news, lambda row: (None, row.get("from"), epoch(row.get("ts"))))
-        yield kept(self.asks, lambda record: (record.get("session"), None, epoch(record.get("created_ts"))))
-        yield kept(self.decisions, lambda record: (None, record.get("agent"), epoch(record.get("created_ts"))))
-        yield kept(self.reviews, lambda record: (record.get("agent_session"), record.get("agent"), iso_epoch(record.get("created"))))
+
+def of_news(rows: list[dict], directory: Directory) -> dict[str, float]:
+    return latest(((None, row.get("from"), epoch(row.get("ts"))) for row in rows), directory)
+
+
+def of_asks(records: list[dict], directory: Directory) -> dict[str, float]:
+    return latest(((record.get("session"), None, epoch(record.get("created_ts"))) for record in records), directory)
+
+
+def of_decisions(records: list[dict], directory: Directory) -> dict[str, float]:
+    return latest(((None, record.get("agent"), epoch(record.get("created_ts"))) for record in records), directory)
+
+
+def of_reviews(records: list[dict], directory: Directory) -> dict[str, float]:
+    return latest(((record.get("agent_session"), record.get("agent"), iso_epoch(record.get("created"))) for record in records), directory)
 
 
 def latest(signs: Iterable[tuple[object, object, float | None]], directory: Directory) -> dict[str, float]:
