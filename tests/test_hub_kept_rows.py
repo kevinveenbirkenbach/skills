@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 import contextlib
+import copy
 import json
 import mmap
 import os
@@ -20,6 +21,7 @@ from unittest import mock
 from hub_case import HubCase
 from hub_support import ASK
 from kvb_orchestrator import (
+    accounts,
     agentlife,
     council,
     flowtime,
@@ -35,6 +37,7 @@ from kvb_orchestrator import (
     view,
 )
 from kvb_orchestrator.names import Directory
+from kvb_orchestrator.needsyou import NEEDS_YOU
 
 ORCHESTRATOR = Path(records.__file__).resolve().parents[1]
 HOST_PYTHON = (3, 11)
@@ -51,6 +54,23 @@ class Counted:
     def __call__(self, *args: object, **named: object) -> object:
         self.calls += 1
         return self.function(*args, **named)
+
+
+def spoil(value: object) -> None:
+    """Tries to change value and every dict, list and set in it, as a careless caller would."""
+    if isinstance(value, dict):
+        within, changes = list(value.values()), (lambda: value.update(spoiled=True), lambda: value.pop(next(iter(value))), value.clear)
+    elif isinstance(value, list):
+        within, changes = list(value), (lambda: value.append("spoiled"), value.reverse, value.clear)
+    elif isinstance(value, set):
+        within, changes = [], (lambda: value.add("spoiled"), value.clear)
+    else:
+        within, changes = list(value) if isinstance(value, tuple) else [], ()
+    for item in within:
+        spoil(item)
+    for change in changes:
+        with contextlib.suppress(TypeError, StopIteration):
+            change()
 
 
 class TestHostPython(unittest.TestCase):
@@ -189,6 +209,16 @@ class TestReadRows(unittest.TestCase):
         self.assertLessEqual(len(records.held_rows.found), records.HELD_FILES)
         self.assertEqual(len(records.held_rows.turns), 0)
 
+    def test_a_caller_that_changes_a_row_or_the_list_changes_nothing_for_the_next_one(self):
+        line = {"n": 1, "to": ["One"], "ref": {"ids": [1, {"deep": []}]}}
+        self.file.write_text(json.dumps(line) + "\n", encoding="utf-8")
+        spoil(records.read_rows(self.file))
+        self.assertEqual(self.read(), ([line], 0))
+        for own in (copy.deepcopy(records.read_rows(self.file)), [copy.deepcopy(row) for row in records.read_rows(self.file)]):
+            own[0]["ref"]["ids"][1]["deep"].append(2)
+            own.append({})
+        self.assertEqual(self.read(), ([line], 0))
+
 
 class TestDerived(unittest.TestCase):
     def test_a_result_is_kept_per_function_for_the_same_rows_and_the_same_other_objects_alone(self):
@@ -241,6 +271,25 @@ class TestLedgerRows(unittest.TestCase):
         for listing in (self.ledger.listed, self.ledger.pending):
             listing()[0]["n"] = 2
             self.assertEqual(self.ledger.rows()[0]["n"], 1)
+
+
+    def test_a_reader_that_changes_what_it_got_changes_nothing_for_the_next_one(self):
+        fields = {"status": "pending", "options": [{"id": "a", "rows": []}], "ref": {"ids": [1]}}
+        item_id = self.ledger.add(fields)["id"]
+        fields["options"][0]["rows"].append("spoiled")
+        reads = {
+            "rows": lambda store: store.rows(), "listed": lambda store: store.listed(), "pending": lambda store: store.pending(),
+            "copied": lambda store: store.copied(lambda _record: True), "get": lambda store: store.get(item_id), "wait": lambda store: store.wait(item_id, 0),
+            "note": lambda store: store.note(item_id, {"seen": [1]}), "change": lambda store: store.change(item_id, {"seen": [1]}),
+        }
+        stored = self.ledger.change(item_id, {"seen": [1]})
+        self.assertEqual(stored["options"], [{"id": "a", "rows": []}])
+        before = copy.deepcopy(stored)
+        for store in (self.ledger, ledger.Ledger(self.ledger.file), accounts.AccountLedger(self.ledger.file)):
+            for name, read in reads.items():
+                with self.subTest(read=name, ledger=type(store).__name__):
+                    spoil(read(store))
+                    self.assertEqual((store.rows(), store.get(item_id)), ([before], before))
 
 
 class TestStatePasses(HubCase):
@@ -432,6 +481,43 @@ class TestStatePasses(HubCase):
             self.assertEqual(reads(), [])
             self.grown([{"ts": now, "from": "One", "to": [], "text": "z"}])
             self.assertEqual(reads(), sorted(["with_ts", "answered_calls", "named_calls", "answers", "shared_ts", "first_named", "first_ts", "of_news"]))
+
+    def test_nothing_a_state_deck_or_stream_keeps_can_be_changed_by_a_caller(self):
+        now = time.time()
+        self.write_council({
+            "news.jsonl": self.jsonl([
+                {"ts": now - 50, "from": "One", "to": ["Two"], "to_sessions": ["s2"], "class": "call", "text": "x"},
+                {"ts": now - 40, "from": "Two", "to": [], "class": "receipt", "call": now - 50, "text": "y"}, {"ts": now - 40, "from": "Two", "to": [], "text": "z"},
+            ]),
+            routing.DECISIONS: self.jsonl([{"name": "One", "open": True, "url": "https://claude.ai/code/session_1", "why": ["a"]}]),
+            "rasci.json": {"operator/one": {"title": "make one", "workdir": "/repo", "check": "done", "roles": {"Operator": "R"}}},
+        })
+        self.create_ask(ASK)
+        self.request("feat: one", "")
+        hub = self.httpd.hub
+        hub.jobs.add(self.running_job("operator/one"))
+        hub.decisions.add({"status": "pending", "agent": "One", "question": "?", "options": [], "created_ts": now})
+
+        def kept() -> dict[str, object]:
+            hub.state(now - 60, now, now, 0)
+            hub.match_cards()
+            hub.events({})
+            stores = {"news": records.read_rows(self.council / "news.jsonl"), "routing": hub.routing_decisions(), **{name: getattr(hub, name).rows() for name in ("jobs", "reviews", "asks", "decisions", "messages")}}
+            computed = {f"{name}.{compute.__name__}": rows.known[compute][1] for name, rows in stores.items() for compute in rows.known}
+            return {**stores, **computed, "register": register.read_register(self.council / "rasci.json"), "consoles": hub.consoles(), "warned": timeline.warned("sudo reboot")}
+
+        first = kept()
+        empty = {name for name, value in first.items() if not value}
+        self.assertLessEqual({"news", "routing", "jobs", "reviews", "asks", "decisions", "register", "consoles", "warned", "news.with_ts", "news.named_calls", "news.answered_calls", "news.answers", "news.shared_ts", "news.first_named", "news.of_news", "jobs.still_open", "jobs.consoles_of", "asks.of_asks", "decisions.of_decisions", "reviews.of_reviews", "asks.first_created"}, set(first) - empty)
+        before = copy.deepcopy(first)
+        for name, value in first.items():
+            with self.subTest(kept=name):
+                spoil(value)
+                self.assertEqual(kept()[name], before[name])
+
+    def running_job(self, task: str) -> dict:
+        return {"kind": "operator", "task": task, "status": "running", "command": "gh auth login", "directory": "/repo", "output": "", "code": None, "created_ts": time.time(), "started": time.time(),
+                "finished": None, "dismissed": False, NEEDS_YOU: {"kind": "confirm", "prompt": "Go on?", "code": "", "url": "", "enter": False, "until": None}}
 
     def test_only_the_queue_rows_of_today_are_timed_and_only_starts_in_the_window_look_for_an_agent(self):
         now = time.time()

@@ -18,7 +18,7 @@ from .council import (
     subagent,
 )
 from .fields import DESCRIPTION_LIMIT, OPTION_LIMIT, ORDER_NAME
-from .records import read_json, shown
+from .records import fixed, read_json, shown
 from .signed import opscripts
 
 if TYPE_CHECKING:
@@ -40,7 +40,7 @@ def read_register(path: Path) -> dict[str, dict]:
     """Returns:
         The task rows of the register, parsed again only when its inode, size
         or mtime changed; a fresh top-level dict per call whose rows are
-        shared between callers and read only.
+        shared between callers and fixed().
     """
     try:
         info = os.lstat(path)
@@ -52,7 +52,7 @@ def read_register(path: Path) -> dict[str, dict]:
         if found is not None and found[0] == stamp:
             return dict(found[1])
     data = read_json(path)
-    rows = {task: row for task, row in data.items() if isinstance(row, dict)} if isinstance(data, dict) else {}
+    rows = {task: fixed(row) for task, row in data.items() if isinstance(row, dict)} if isinstance(data, dict) else {}
     with parsed_lock:
         parsed.pop(path, None)
         parsed[path] = (stamp, rows)

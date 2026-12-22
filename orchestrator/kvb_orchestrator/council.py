@@ -137,8 +137,8 @@ def with_ts(rows: list[dict]) -> list[tuple[float, dict]]:
 
 def timed(rows: list[dict]) -> list[tuple[float, dict]]:
     """Returns:
-        (epoch seconds, row) of each row with a valid ts, in row order,
-        shared between callers and read only (derived()).
+        (epoch seconds, row) of each row with a valid ts, in row order, kept
+        with rows (derived()).
     """
     return derived(rows, with_ts)
 

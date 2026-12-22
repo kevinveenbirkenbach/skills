@@ -447,8 +447,7 @@ class RoutingMap:
     def routing_decisions(self) -> Rows:
         """Returns:
             The lines of the last DECISIONS_TAIL bytes of the routing.jsonl
-            route.py writes, [] without it, shared between callers and read
-            only.
+            route.py writes, [] without it, shared between callers.
         """
         path = self.council / DECISIONS
         try:

@@ -7,7 +7,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from .diffs import drop_sealed
-from .records import Rows, derived, read_json, stamp, write_atomic
+from .records import Rows, derived, fixed, read_json, stamp, write_atomic
 
 
 def unused(items: dict[str, dict]) -> str:
@@ -29,7 +29,10 @@ class Ledger:
         self.order: tuple[dict[str, dict] | None, Rows] = (None, Rows([]))
         self.moves = 0
         if file.is_file():
-            self.items = json.loads(file.read_text(encoding="utf-8"))
+            self.hold(json.loads(file.read_text(encoding="utf-8")))
+
+    def hold(self, items: dict[str, dict]) -> None:
+        self.items = {item_id: fixed(record) for item_id, record in items.items()}
 
     def fresh(self) -> str:
         with self.changed:
@@ -54,7 +57,7 @@ class Ledger:
 
     def write(self, items: dict[str, dict]) -> None:
         write_atomic(self.file, json.dumps(items, indent=1, sort_keys=True).encode("utf-8"))
-        self.items = items
+        self.hold(items)
 
     def insert(self, item_id: str, fields: dict) -> dict:
         with self.changed:
@@ -84,9 +87,8 @@ class Ledger:
 
     def rows(self) -> Rows:
         """Returns:
-            The stored records themselves, oldest created first, then by id:
-            for a reader that changes none of them and hands none to a caller
-            that may. A write replaces a record and never changes it in
+            The stored records themselves, fixed(), oldest created first,
+            then by id. A write replaces a record and never changes it in
             place, so the rows stay as they are, and they are sorted once per
             items mapping, which every write and note replaces.
         """
@@ -97,7 +99,8 @@ class Ledger:
 
     def listed(self) -> list[dict]:
         """Returns:
-            A copy of every record in rows() order.
+            A copy of every record in rows() order; what is nested in it
+            stays fixed().
         """
         return self.copied(lambda _record: True)
 
@@ -168,7 +171,7 @@ class Ledger:
             record = self.items.get(item_id)
             if record is None:
                 return None
-            self.items = {**self.items, item_id: {**record, **changes}}
+            self.hold({**self.items, item_id: {**record, **changes}})
             return dict(self.items[item_id])
 
     def keep(self, wanted: Callable[[dict], bool]) -> None:

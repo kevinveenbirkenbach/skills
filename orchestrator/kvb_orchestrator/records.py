@@ -8,9 +8,9 @@ import os
 import stat
 import tempfile
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
-from typing import Generic, TypeVar
+from typing import Generic, NoReturn, TypeVar
 from weakref import WeakValueDictionary
 
 from .clientload import limits
@@ -94,8 +94,12 @@ def parse_line(line: str) -> dict | None:
     return row if isinstance(row, dict) else None
 
 
+def rows_in(text: str) -> Iterator[dict]:
+    return (row for row in map(parse_line, text.splitlines()) if row is not None)
+
+
 def parse_lines(text: str) -> list[dict]:
-    return [row for row in map(parse_line, text.splitlines()) if row is not None]
+    return list(rows_in(text))
 
 
 def read_jsonl(path: Path) -> list[dict]:
@@ -105,11 +109,54 @@ def read_jsonl(path: Path) -> list[dict]:
         return []
 
 
-class Rows(list):
-    """Records shared between callers and read only, with what was computed from them alone."""
+def refused(_kept: object, *_args: object, **_named: object) -> NoReturn:
+    raise TypeError("a kept row is read only: change a copy of it")
 
-    def __init__(self, rows: list[dict]) -> None:
-        super().__init__(rows)
+
+class FixedDict(dict):
+    """A dict of fixed() values no caller can change; dict(), copy and deepcopy give one that can."""
+
+    __slots__ = ()
+    __setitem__ = __delitem__ = __ior__ = clear = pop = popitem = setdefault = update = refused
+
+    def __reduce_ex__(self, _protocol: object) -> tuple[type, tuple[dict]]:
+        return dict, (dict(self),)
+
+
+class FixedList(list):
+    """A list of fixed() values no caller can change; list(), copy and deepcopy give one that can."""
+
+    __slots__ = ()
+    __setitem__ = __delitem__ = __iadd__ = __imul__ = append = clear = extend = insert = pop = remove = reverse = sort = refused
+
+    def __reduce_ex__(self, _protocol: object) -> tuple[type, tuple[list]]:
+        return list, (list(self),)
+
+
+SETTLED = (str, int, float, type(None), FixedDict, FixedList)
+
+
+def fixed(value: object) -> object:
+    """Returns:
+        An equal value no caller can change, down to its last dict, list and
+        set; value itself when it is that already.
+    """
+    if isinstance(value, SETTLED):
+        return value
+    if isinstance(value, dict):
+        return FixedDict({key: fixed(item) for key, item in value.items()})
+    if isinstance(value, list):
+        return FixedList(map(fixed, value))
+    if isinstance(value, tuple):
+        return tuple(map(fixed, value))
+    return frozenset(value) if isinstance(value, set) else value
+
+
+class Rows(FixedList):
+    """fixed() records shared between callers, with what was computed from them alone."""
+
+    def __init__(self, rows: Iterable[dict]) -> None:
+        super().__init__(map(fixed, rows))
         self.known: dict[Callable[..., object], tuple[tuple[object, ...], object]] = {}
 
 
@@ -123,13 +170,14 @@ def derived(rows: list[dict], compute: Callable[..., Found], *read: object) -> F
             kept result counts only while each is the very same object.
 
     Returns:
-        compute(rows, *read), shared between callers and read only.
+        compute(rows, *read); from Rows it is shared between callers and
+        fixed().
     """
     if not isinstance(rows, Rows):
         return compute(rows, *read)
     held = rows.known.get(compute)
     if held is None or len(held[0]) != len(read) or any(old is not new for old, new in zip(held[0], read, strict=True)):
-        held = rows.known[compute] = (read, compute(rows, *read))
+        held = rows.known[compute] = (read, fixed(compute(rows, *read)))
     return held[1]
 
 
@@ -155,9 +203,8 @@ class Held(Generic[Found]):  # noqa: UP046 - host clients run Python 3.11
                 nothing is kept.
 
         Returns:
-            parse(data), shared between callers and read only. Threads that
-            miss the same path take turns, so the second finds what the first
-            parsed.
+            parse(data), shared between callers. Threads that miss the same
+            path take turns, so the second finds what the first parsed.
         """
         held = self.held(path, data)
         if held is None:
@@ -187,11 +234,11 @@ held_rows: Held[Rows] = Held()
 
 def read_rows(path: Path) -> Rows:
     """Returns:
-        The rows of read_jsonl(path), parsed once per change of its bytes,
-        shared between callers and read only.
+        The rows of read_jsonl(path), parsed once per change of its bytes and
+        shared between callers.
     """
     try:
-        return held_rows.parsed(path, read_bytes(path, None), lambda data: Rows(parse_lines(data.decode("utf-8"))))
+        return held_rows.parsed(path, read_bytes(path, None), lambda data: Rows(rows_in(data.decode("utf-8"))))
     except (OSError, ValueError):
         held_rows.drop(path)
         return Rows([])
