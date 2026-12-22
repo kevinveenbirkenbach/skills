@@ -538,28 +538,28 @@ def judged(entry: dict, kind: str, words: str, now: float) -> bool:
 def release(rasci: ModuleType) -> list[str]:
     """Returns:
         The tasks this pass released, each announced by one radio post in untrusted.parts() to Operator and the row's adders,
-        a refused part ending it on stderr. The checks run outside the register lock; a row whose gate changed meanwhile waits.
+        a refused part ending it on stderr. Checks run outside the register lock, which no gated row means no pass takes; a row whose gate changed meanwhile waits.
     """
-    now = time.time()
-    rows = {task: row for task, row in rasci.merged(include_done=True).items() if task.startswith(PREFIX)}
+    now, rows = time.time(), {task: row for task, row in rasci.merged(include_done=True).items() if task.startswith(PREFIX)}
     gated = {task: gate_state(row, rows, now) for task, row in rows.items() if row.get("status") in OPEN and row.get("gate")}
-    freed = []
+    if not gated:
+        return []
     with rasci.database() as tasks:
-        for task, (kind, words) in gated.items():
-            entry = tasks.get(task)
-            if entry and entry.get("gate") == rows[task].get("gate") and entry.get("status") in OPEN and judged(entry, kind, words, now):
-                freed.append((task, dict(entry)))
+        freed = [(task, dict(entry)) for task, state in gated.items() if (entry := tasks.get(task)) and entry.get("status") in OPEN
+                 and entry.get("gate") == rows[task].get("gate") and judged(entry, *state, now)]
     for task, entry in freed:
-        holders = accountable(rasci, entry)
-        text = f"{task} released: its gates opened, `{entry.get('title')}` may run now"
-        sender = next((sid for _, sid in holders if sid), HOLD_SESSION)
-        targets = [f"--to={name}" for name in [rasci.OPERATOR, *(party for party, _ in holders)]]
-        for part in module("kvb_operator_untrusted", RADIO.with_name("untrusted.py")).parts(text):
-            posted = subprocess.run([sys.executable, str(RADIO), "post", *targets, f"--session={sender}", part], capture_output=True, text=True, env=as_operator(), check=False)
-            if posted.returncode != 0:
-                print(f"operator: the release post of {visible(task, '')} failed: {visible(posted.stderr.strip(), '')}", file=sys.stderr)
-                break
+        announce(rasci, task, entry)
     return [task for task, _ in freed]
+
+
+def announce(rasci: ModuleType, task: str, entry: dict) -> None:
+    holders = accountable(rasci, entry)
+    sender, targets = next((sid for _, sid in holders if sid), HOLD_SESSION), [f"--to={name}" for name in [rasci.OPERATOR, *(party for party, _ in holders)]]
+    for part in module("kvb_operator_untrusted", RADIO.with_name("untrusted.py")).parts(f"{task} released: its gates opened, `{entry.get('title')}` may run now"):
+        posted = subprocess.run([sys.executable, str(RADIO), "post", *targets, f"--session={sender}", part], capture_output=True, text=True, env=as_operator(), check=False)
+        if posted.returncode != 0:
+            print(f"operator: the release post of {visible(task, '')} failed: {visible(posted.stderr.strip(), '')}", file=sys.stderr)
+            break
 
 
 def cmd_release(rasci: ModuleType, args: argparse.Namespace) -> int:

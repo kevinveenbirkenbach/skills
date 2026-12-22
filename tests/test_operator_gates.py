@@ -100,6 +100,14 @@ class TestGates(unittest.TestCase):
         self.assertNotIn("released", entry)
         self.assertEqual(self._ran().returncode, 1)
 
+    def test_a_release_pass_that_frees_nothing_leaves_the_register_file_as_it_was(self):
+        register = self.root / "rasci.json"
+        for add in (lambda: self._add("plain", self.base, "true", "r", "manual"), lambda: self._gated("now", "--not-before", "2020-01-01T00:00Z")):
+            add()
+            before = (register.stat().st_ino, register.stat().st_mtime_ns)
+            self.assertEqual(self._out("release"), [])
+            self.assertEqual((register.stat().st_ino, register.stat().st_mtime_ns), before)
+
     def test_malformed_gates_are_refused_at_add(self):
         for gate, words in (
             (("--in", "5x"), "--in '5x' needs a number and a unit"),

@@ -39,6 +39,7 @@ from kvbq_order import (
     promoted,
     register_ranks,
     register_scores,
+    remembered,
 )
 from kvbq_overrides import disk_need, slot_caps
 from kvbq_reasons import Pass, drained, forced, overridden, silent
@@ -261,14 +262,15 @@ def decide(cfg: dict, entries: list[dict], poll: Poll, *,
     """
     footprints = footprints_of(cfg, entries, poll)
     load = booked(entries, footprints) if poll.load is None else poll.load
-    waits = after_waits(entries, rules_of(cfg), profile_knobs(cfg))
     steps = {} if trace is None else trace
-    scores = register_scores() if order_rule(cfg) == WSJF else {}
-    signatures, kinds = poll.signatures, poll.kinds
-    timed = [{**e, MINUTES: history.learned_value(signatures, e["kind"], aliases_of(e), "minutes"), "need_gb": disk_need(e, kinds),
-              WSJF: scores.get(e["task"]), BOOKED_RAM: footprints[e["id"]]["ram"]}
-             for e in entries if e["id"] not in waits]
-    verdicts, drain, order = evaluate(timed, pass_of(cfg, poll, footprints, load), trace=steps)
+    with remembered():
+        waits = after_waits(entries, rules_of(cfg), profile_knobs(cfg))
+        scores = register_scores() if order_rule(cfg) == WSJF else {}
+        signatures, kinds = poll.signatures, poll.kinds
+        timed = [{**e, MINUTES: history.learned_value(signatures, e["kind"], aliases_of(e), "minutes"), "need_gb": disk_need(e, kinds),
+                  WSJF: scores.get(e["task"]), BOOKED_RAM: footprints[e["id"]]["ram"]}
+                 for e in entries if e["id"] not in waits]
+        verdicts, drain, order = evaluate(timed, pass_of(cfg, poll, footprints, load), trace=steps)
     steps.update({entry_id: [reason] for entry_id, reason in waits.items()})
     return verdicts | waits, drain, order
 

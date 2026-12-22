@@ -38,8 +38,34 @@ def history_rows() -> list[dict]:
     key = json.dumps(marks(HISTORIES))
     if key not in ROWS:
         ROWS.clear()
-        ROWS[key] = history.read(HISTORIES)
+        ROWS[key] = history.read(unshadowed(HISTORIES))
     return ROWS[key]
+
+
+def unshadowed(paths: tuple[Path, ...]) -> tuple[Path, ...]:
+    """Args:
+        paths: history files, the first one of each id winning in
+            history.read().
+
+    Returns:
+        paths without each file whose bytes end on a line break and open the
+        bytes of an earlier one, as the KEPT mirror of a fully mirrored
+        history does: every line of it is a line of that earlier file, so
+        history.read() takes no row from it; a file that cannot be read
+        stays for history.read() to judge.
+    """
+    kept, seen = [], []
+    for path in paths:
+        try:
+            data = path.read_bytes()
+        except OSError:
+            kept.append(path)
+            continue
+        if data[-1:] in (b"", b"\n") and any(earlier.startswith(data) for earlier in seen):
+            continue
+        kept.append(path)
+        seen.append(data)
+    return tuple(kept)
 
 
 def learnable(rows: list[dict]) -> list[dict]:

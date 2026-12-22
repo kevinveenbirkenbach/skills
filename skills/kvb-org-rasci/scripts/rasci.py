@@ -104,6 +104,7 @@ def script(name: str, path: Path) -> ModuleType:
 
 nofollow = script("kvb_rasci_nofollow", ORGANIZE / "nofollow.py")
 setoptions = script("kvb_rasci_setoptions", Path(__file__).resolve().parent / "core" / "setoptions.py")
+registerfile = script("kvb_rasci_registerfile", Path(__file__).resolve().parent / "core" / "registerfile.py")
 ROOT = script("kvb_rasci_councilroot", ORGANIZE / "councilroot.py").root()
 DB = ROOT / "rasci.json"
 ARCHIVE = ROOT / "rasci-archive.json"
@@ -155,33 +156,31 @@ def database(revive: str | None = None) -> Iterator[dict[str, dict]]:
             held.enter_context(nofollow.locked(ROOT, LOCK, FILE_MODE, None))
         except OSError as error:
             fail(f"cannot lock {LOCK}: {error.strerror}")
-        tasks = load()
-        archive = load(ARCHIVE)
+        tasks, archive = load(), load(ARCHIVE)
+        stored = set(tasks) if DB.exists() else None
         if revive in archive and revive not in tasks:
             tasks[revive] = archive[revive]
         before = {task: json.dumps(row, sort_keys=True) for task, row in tasks.items()}
         yield tasks
         now = stamp()
-        for task, row in tasks.items():
-            if before.get(task) != json.dumps(row, sort_keys=True):
-                row["updated"] = now
-        store(tasks, archive, revive if revive in archive and revive not in tasks else None, now)
+        changed = registerfile.stamped(tasks, before, now) or set(tasks) != stored
+        store(tasks, archive, revive if revive in archive and revive not in tasks else None, now, changed)
 
 
-def store(tasks: dict[str, dict], archive: dict[str, dict], removed: str | None, now: str) -> None:
+def store(tasks: dict[str, dict], archive: dict[str, dict], removed: str | None, now: str, changed: bool) -> None:
     """Args:
         tasks: the register after the command.
         archive: the archive as loaded.
         removed: an archived task the command removed, None when none.
         now: the stamp of the write.
+        changed: False keeps the register file unless a row aged out.
     """
     moment = datetime.datetime.fromisoformat(now)
     old = {task: row for task, row in tasks.items() if aged(row, moment)}
     if old or removed:
-        kept = {task: row for task, row in archive.items() if task != removed}
-        nofollow.replace(ROOT, ARCHIVE, json.dumps({**kept, **old}, indent=1, sort_keys=True), FILE_MODE)
-    live = {task: row for task, row in tasks.items() if task not in old}
-    nofollow.replace(ROOT, DB, json.dumps(live, indent=1, sort_keys=True), FILE_MODE)
+        nofollow.replace(ROOT, ARCHIVE, json.dumps({**registerfile.without(archive, (removed,)), **old}, indent=1, sort_keys=True), FILE_MODE)
+    if old or changed:
+        nofollow.replace(ROOT, DB, json.dumps(registerfile.without(tasks, old), indent=1, sort_keys=True), FILE_MODE)
 
 
 def open_results(entry: dict) -> int:
