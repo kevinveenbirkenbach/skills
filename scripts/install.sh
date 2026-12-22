@@ -168,6 +168,10 @@ if command -v node &>/dev/null; then
 	node "${REPO_ROOT}/scripts/enable-plugins.js" "${settings}"
 	if [[ "${TARGET}" -ef "${HOME}" ]]; then
 		node "${REPO_ROOT}/scripts/council-deny.js" "${HOME}/.claude/settings.json"
+		while IFS= read -r project; do
+			log "skills: refreshing the hooks of ${project}"
+			node "${REPO_ROOT}/scripts/enable-plugins.js" "${project}"
+		done < <(node "${REPO_ROOT}/scripts/hook-set.js" projects "${HOME}/.claude.json")
 	fi
 else
 	warn "skills: node not found; skipped auto-enabling caveman/ponytail plugins."

@@ -528,7 +528,7 @@ class TestRadio(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("listener renewal", lines[0])
         patcher = (REPO_ROOT / "scripts" / "hook-set.js").read_text(encoding="utf-8")
-        timeout = int(re.search(r'"listen", \{ asyncRewake: true, timeout: (\d+) \}', patcher)[1])
+        timeout = int(re.search(r"LISTEN = \{ asyncRewake: true, timeout: (\d+) \}", patcher)[1])
         spec = importlib.util.spec_from_file_location("radio_for_renew", RADIO)
         radio = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(radio)

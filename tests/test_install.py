@@ -212,6 +212,22 @@ class TestInstall(unittest.TestCase):
         done = subprocess.run(command, env=env, capture_output=True, text=True, check=False)
         return done, read_lines(root / "systemctl.log"), read_lines(root / "cbm.log")
 
+    @unittest.skipUnless(shutil.which("node"), "node not installed")
+    def test_the_home_install_refreshes_the_hooks_of_each_project_that_runs_ours(self):
+        ours = {"hooks": {"Stop": [{"hooks": [{"type": "command", "command": 'python3 "/s/kvb-org-radio/scripts/radio.py" mailbox'}]}]}}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            home, scripts = root / "home", root / "repo" / "scripts"
+            projects = {"projects": {str(home / "ours"): {}, str(home / "other"): {}}}
+            command, env = home_tree(root, True, planted={".claude.json": json.dumps(projects), "ours/.claude/settings.local.json": json.dumps(ours), "other/.claude/settings.local.json": "{}"})
+            shutil.copy(REPO_ROOT / "scripts" / "hook-set.js", scripts / "hook-set.js")
+            (scripts / "enable-plugins.js").write_text('require("fs").appendFileSync(`${process.env.HOME}/patched.log`, `${process.argv[2]}\\n`);', encoding="utf-8")
+            (scripts / "council-deny.js").write_text("", encoding="utf-8")
+            (root / "bin" / "node").symlink_to(shutil.which("node"))
+            done = subprocess.run(command, env=env, capture_output=True, text=True, check=False)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.assertEqual(read_lines(home / "patched.log"), [str(home / folder / "settings.local.json") for folder in (".claude", "ours/.claude")])
+
     def test_the_home_install_moves_an_old_review_store_into_the_shared_one_before_copying(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

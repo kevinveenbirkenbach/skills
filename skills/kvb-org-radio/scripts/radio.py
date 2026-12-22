@@ -59,19 +59,19 @@ Args:
         untrusted.wake_line(); an entry taken WAKE_RETRY seconds ago is due
         again, up to WAKE_TRIES takes, and the addressee's receipt of the
         call removes it. Entries leave the list after WINDOW.
-    listen: Stop hook with asyncRewake; polls every POLL_SECONDS until a
-        radio row reaches this session, prints it to stderr and exits 2.
-        Every poll renews the mtime of radio-listen/<session>.pid as its
-        heartbeat (kvb-org-organize listeners.py judges it, never the pid);
-        a pid file that vanished or names a listener without heartbeat is
-        rewritten, and it exits 0 only once the file names another listener
-        with a heartbeat or its session ended. After LISTEN_RENEW seconds,
-        before the hook timeout of enable-plugins.js kills it, it exits 2
-        with a renewal line, so the turn it wakes ends and the next Stop
-        starts a fresh listener. Its start, every pid file renewal, every
-        error and its exit with the reason are appended to
-        radio-listen/<session>.log; LISTEN_RETRIES errors in a row exit 2
-        naming the error.
+    listen: Stop hook, and SessionStart hook of a resumed session, with
+        asyncRewake; polls every POLL_SECONDS until a radio row reaches this
+        session, prints it to stderr and exits 2. Every poll renews the mtime
+        of radio-listen/<session>.pid as its heartbeat (kvb-org-organize
+        listeners.py judges it, never the pid); a pid file that vanished or
+        names a listener without heartbeat is rewritten, and it exits 0 only
+        once the file names another listener with a heartbeat or its session
+        ended. After LISTEN_RENEW seconds, before the hook timeout of
+        enable-plugins.js kills it, it exits 2 with a renewal line, so the
+        turn it wakes ends and the next Stop starts a fresh listener. Its
+        start, every pid file renewal, every error and its exit with the
+        reason are appended to radio-listen/<session>.log; LISTEN_RETRIES
+        errors in a row exit 2 naming the error.
     block: PreToolUse hook; while a mayday holds, exits 2 for Edit, Write,
         MultiEdit, NotebookEdit and every Bash command but a plain call of
         this radio.py by absolute or ~/ path and a command a never_block or
