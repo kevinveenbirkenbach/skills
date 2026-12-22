@@ -7,15 +7,12 @@ import json
 import os
 import stat
 import tempfile
-import threading
-from collections.abc import Callable
 from pathlib import Path
 
 from .clientload import limits
 
 READ_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
 JSON_LIMIT = 1 << 24
-HELD_FILES = 8
 
 
 def stamp() -> str:
@@ -90,81 +87,6 @@ def read_jsonl(path: Path) -> list[dict]:
     except (OSError, ValueError):
         return []
     return [row for row in map(parse_line, lines) if row is not None]
-
-
-class Rows(list):
-    """Records shared between callers and read only, with what was computed from them alone."""
-
-    def __init__(self, rows: list[dict]) -> None:
-        super().__init__(rows)
-        self.known: dict[str, tuple[tuple[object, ...], object]] = {}
-
-
-def derived[Found](rows: list[dict], name: str, compute: Callable[[list[dict]], Found], *read: object) -> Found:
-    """Args:
-        rows: Rows keep the last result of each name as long as they live;
-            any other list computes it anew.
-        name: names compute, one name per function.
-        compute: a function of rows and read alone; its result is shared and
-            read only like the rows.
-        read: the other objects compute reads, none ever changed in place:
-            the kept result counts only while each is the very same object.
-    """
-    if not isinstance(rows, Rows):
-        return compute(rows)
-    held = rows.known.get(name)
-    if held is None or len(held[0]) != len(read) or any(old is not new for old, new in zip(held[0], read, strict=True)):
-        held = rows.known[name] = (read, compute(rows))
-    return held[1]
-
-
-class Held[Found]:
-    """What was read from each of the last HELD_FILES files, read again once a file changed."""
-
-    def __init__(self) -> None:
-        self.lock = threading.Lock()
-        self.found: dict[Path, tuple[tuple[int, ...], Found]] = {}
-
-    def read(self, path: Path, info: os.stat_result, read: Callable[[], Found]) -> Found:
-        """Args:
-            path: the file.
-            info: its stat, taken before read, so a file that changes while
-                read runs is read again by the next call.
-            read: reads and parses it; what it raises is raised and nothing
-                is kept, so the next call tries again.
-
-        Returns:
-            What read returned for the device, inode, size, mtime and ctime
-            of info, shared between callers and read only.
-        """
-        stamped = (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
-        with self.lock:
-            held = self.found.get(path)
-        if held is not None and held[0] == stamped:
-            return held[1]
-        value = read()
-        with self.lock:
-            self.found.pop(path, None)
-            self.found[path] = (stamped, value)
-            while len(self.found) > HELD_FILES:
-                self.found.pop(next(iter(self.found)))
-        return value
-
-
-held_rows: Held[Rows] = Held()
-
-
-def read_rows(path: Path) -> Rows:
-    """Returns:
-        The rows of read_jsonl(path), parsed once per change of the file.
-    """
-    def parsed() -> Rows:
-        return Rows([row for row in map(parse_line, read_regular(path, None).splitlines()) if row is not None])
-
-    try:
-        return held_rows.read(path, os.lstat(path), parsed)
-    except (OSError, ValueError):
-        return Rows([])
 
 
 def epoch(value: object) -> float | None:

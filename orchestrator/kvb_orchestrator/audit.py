@@ -24,7 +24,6 @@ SCHEMA = (
      "item TEXT NOT NULL, payload TEXT NOT NULL, prev TEXT NOT NULL, hash TEXT NOT NULL)"),
     "CREATE TRIGGER IF NOT EXISTS audit_no_update BEFORE UPDATE ON audit BEGIN SELECT RAISE(ABORT, 'audit rows are append-only'); END",
     "CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit BEGIN SELECT RAISE(ABORT, 'audit rows are append-only'); END",
-    "CREATE INDEX IF NOT EXISTS audit_kind ON audit (kind)",
 )
 COLUMNS = ("seq", "ts", "kind", "actor", "item", "payload", "prev", "hash")
 SHA256 = re.compile(r"[0-9a-f]{64}")

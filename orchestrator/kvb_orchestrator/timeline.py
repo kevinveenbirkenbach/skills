@@ -13,7 +13,7 @@ from .github import GITHUB, events_served
 from .jobs import row_blocked
 from .names import Directory
 from .receipts import read_of
-from .records import iso_epoch, read_rows
+from .records import iso_epoch, read_jsonl
 from .register import REGISTER, operator_rows, read_register
 from .signed import signing
 from .transcripts import STREAM_CUT, STREAM_KINDS, matches
@@ -106,7 +106,7 @@ class Timeline:
         after = whole(query, "after") or 0
         self.transcripts.refresh()
         claims = read_claims(self.council)
-        news = read_rows(self.council / NEWS)
+        news = read_jsonl(self.council / NEWS)
         directory = self.directory(claims, news, now)
         filters["aliases"] = directory.aliases(filters["agent"]) if filters["agent"] else set()
         tasks = read_register(self.council / REGISTER)

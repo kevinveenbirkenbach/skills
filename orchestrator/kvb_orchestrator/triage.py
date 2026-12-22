@@ -8,7 +8,7 @@ from .errors import Conflict, Missing, ToolError
 from .fields import decode, expect
 from .jobs import JOB_OPEN, console_of
 from .previewing import card_id, merge_hash, review_card
-from .records import digest, read_rows, shown
+from .records import digest, read_jsonl, shown
 from .register import OPERATOR, REGISTER, failed_row, read_register
 from .signed import signing
 from .skill_scripts import OPERATOR_SCRIPT
@@ -128,7 +128,7 @@ class Triage:
         """
         now = time.time()
         claims = read_claims(self.council)
-        directory = self.directory(claims, read_rows(self.council / NEWS), now)
+        directory = self.directory(claims, read_jsonl(self.council / NEWS), now)
         items = self.inbox(now, read_register(self.council / REGISTER), directory) + self.lapsed_items(now, directory)
         return {f"{item['kind']}:{item['id']}": item for item in items}
 

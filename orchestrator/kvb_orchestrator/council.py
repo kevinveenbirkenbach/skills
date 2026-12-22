@@ -4,7 +4,7 @@ import re
 from collections.abc import Iterable
 from pathlib import Path
 
-from .records import derived, epoch, read_json, shown
+from .records import epoch, read_json, shown
 
 NEWS = "news.jsonl"
 HUMAN = "Operator"
@@ -131,15 +131,8 @@ def radio_row(row: dict, ts: float) -> dict:
     return {"ts": ts, "from": agent(row.get("from")), "to": names, "class": kind(row, names), "text": shown(row.get("text")), **({"principal": True} if row.get("principal") else {})}
 
 
-def timed(rows: list[dict]) -> list[tuple[float, dict]]:
-    """Returns:
-        (epoch seconds, row) of each row with a valid ts, in row order.
-    """
-    return derived(rows, "timed", lambda rows: [(ts, row) for row in rows if (ts := epoch(row.get("ts"))) is not None])
-
-
 def radio_rows(rows: list[dict], begin: float, end: float) -> list[dict]:
-    found = [radio_row(row, ts) for ts, row in timed(rows) if begin <= ts <= end]
+    found = [radio_row(row, ts) for row in rows if (ts := epoch(row.get("ts"))) is not None and begin <= ts <= end]
     return sorted(found, key=lambda row: row["ts"])[-RADIO_LIMIT:]
 
 
@@ -220,7 +213,8 @@ def grants(rows: list[dict], window: tuple[float, float], claims: list[dict], ta
     found = []
     for row in rows:
         start = epoch(row.get("start"))
-        if start is not None and begin <= start <= end and (holder := home(row.get("workdir"), homes)):
+        holder = home(row.get("workdir"), homes)
+        if start is not None and begin <= start <= end and holder:
             found.append({"ts": start, "to": holder, "kind": shown(row.get("kind")), "id": shown(row.get("id"))})
     return found[-GRANT_LIMIT:]
 

@@ -293,15 +293,11 @@ def renamed(tasks: dict[str, dict], directory: Directory, ts: float) -> dict[str
         copies; the register's stay untouched.
     """
     found = {}
-    names: dict[tuple[str, str], str] = {}
     for task, row in tasks.items():
         pins = pins_of(row.get("sessions"))
 
         def now(name: str, pins: dict[str, str] = pins) -> str:
-            key = (name, pins.get(name, ""))
-            if key not in names:
-                names[key] = shown_name(name, directory, ts, key[1])
-            return names[key]
+            return shown_name(name, directory, ts, pins.get(name, ""))
 
         roles: dict[str, str] = {}
         if isinstance(row.get("roles"), dict):
