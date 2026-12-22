@@ -4,5 +4,5 @@
    * click or Enter opens the whole entry in place and Escape closes it (rowLine()).
    */
   function rowLinesView(box) {
-    return rowPage(box, [rowList(box, box.body, "main", box.words.list)], box.words.pager, box.rows, "line");
+    return rowPage(box, [rowList(box, box.body, "main", box.words.list, true)], box.words.pager, box.rows, "line");
   }

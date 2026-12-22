@@ -31,8 +31,8 @@ STATE = """(async () => {@HELPERS@
   return {view: box.dataset.view, frame: box.dataset.frame, stop: stop ? stop.dataset.stop : null, onStop: Boolean(stop) && stop === held, inside: Boolean(stop) && stop !== held,
     at: stops.indexOf(stop), last: stops.length - 1, group: group ? group.dataset.stops : null, lane: lane ? lane.dataset.lane : null, row: stop ? stop.dataset.row || null : null,
     waits: stops.map((node, at) => (node.querySelector(".row-wait") ? at : -1)).filter((at) => at >= 0).slice(0, 3),
-    open: all("#main [data-row] > .row-head[aria-expanded=true]").map((node) => node.parentElement.dataset.row), whole: all("#main .row-whole").length, pane: pane ? pane.dataset.row : null,
-    folded: all("#main [data-group] > .row-head[aria-expanded=true]").map((node) => node.parentElement.dataset.group), listed: all("#main .rows-box [data-row]").length,
+    open: all("#main [data-row][aria-expanded=true]").map((node) => node.dataset.row), whole: all("#main .row-whole").length, pane: pane ? pane.dataset.row : null,
+    folded: all("#main [data-group][aria-expanded=true]").map((node) => node.dataset.group), listed: all("#main .rows-box [data-row]").length,
     panel: panel.length, count: pressed ? Number(pressed.dataset.count) : null, page: pager ? text(pager) : null, label: held ? held.getAttribute("aria-label") : null,
     pressed: all("#page-tools .row-switch [aria-pressed=true]").map((node) => node.dataset.view), tabs: all("#main .rows-body [data-stops]").map((node) => all('[data-stop][tabindex="0"]', node).length)};
 })()"""

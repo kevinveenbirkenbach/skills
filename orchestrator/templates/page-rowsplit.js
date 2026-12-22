@@ -17,7 +17,7 @@
    */
   function rowSplitView(box) {
     box.body.classList.add("rows-split");
-    const list = rowList(box, box.body, "main", box.words.list);
+    const list = rowList(box, box.body, "main", box.words.list, false);
     const pane = rowPart(box, box.body, "pane", () => h("div", {class: "rows-pane data-scroll", role: "region", "aria-label": "Picked entry"}));
     const paged = rowPage(box, [list], box.words.pager, box.rows, "line");
     if (!box.picked) {

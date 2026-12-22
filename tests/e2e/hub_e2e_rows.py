@@ -72,7 +72,7 @@ ROWS_JS = """
         turnOf(footPager(), "Next page").click();
         await sleep(20);
       }
-      if (head().querySelector(":scope > .row-head").getAttribute("aria-expanded") !== "true") {
+      if (head().getAttribute("aria-expanded") !== "true") {
         head().click();
         await sleep(40);
       }

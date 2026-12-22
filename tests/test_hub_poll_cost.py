@@ -134,7 +134,7 @@ const streamDraws = async () => {
     stream: {key: null, events: [entry("radio:1", "a")], entries: [], last: 0, sessions: {}, busy: false, again: false, dom: null, error: "", tag: ""},
     state: {inbox: []}, ui: {screen: "stream", preset: 0, offline: false, asOf: null},
     live: () => true, nowSeconds: () => 200, activeWaiting: () => false, emptyState: () => new Box(), agentRowShown: () => true, lifeSig: () => "[]", lifeLine: () => null,
-    keepTyping: (_, fn) => fn(), keepScroll: (_, fn) => fn(), h: () => new Box(), repaintConsoles: () => {}, stored: () => null, syncRows: () => {}, footFilled: (foot, fill) => fill(), withoutOutput: (item) => item,
+    keepTyping: (_, fn) => fn(), keepScroll: (_, fn) => fn(), h: () => new Box(), repaintConsoles: () => {}, stored: () => null, syncRows: () => {}, footFilled: (foot, fill) => fill(), tinted: () => {}, withoutOutput: (item) => item,
     rowLinesView: view, rowSplitView: view, rowCardsView: view, rowGroupedView: view, rowColumnsView: view, rowTimelineView: view,
     windowKey: () => "w", windowQuery: () => "from=0", filterQuery: () => "kinds=radio",
     fetch: async (url, options) => { requests.push(options.headers["If-None-Match"] || ""); return answer; },

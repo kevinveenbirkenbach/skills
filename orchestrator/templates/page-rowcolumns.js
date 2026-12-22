@@ -7,8 +7,8 @@
   function rowBrick(box, row) {
     const open = box.open === row.key;
     const tag = h("span", {class: "row-kind"}, row.tag());
-    const node = h("li", rowStop(row, "row-brick", open),
-      rowHead(open, rowWaits(row), when(row.ts), tag, row.to ? h("span", {class: "row-who"}, icon("bi-arrow-right"), h("span", {class: "row-to"}, row.to)) : null),
+    const node = h("li", {...rowStop(row, "row-brick", open), ...rowFold(open, 1)},
+      rowHead(rowWaits(row), when(row.ts), tag, row.to ? h("span", {class: "row-who"}, icon("bi-arrow-right"), h("span", {class: "row-to"}, row.to)) : null),
       open ? h("div", {class: "row-whole"}, row.whole()) : rowQuiet(h("p", {class: "row-text"}, row.text)));
     return row.dress(node, tag);
   }
@@ -37,8 +37,9 @@
     const shown = groups.slice(page * across, (page + 1) * across);
     const sections = shown.map((group) => {
       if (!kept.has(group.who)) {
-        const [head, list, foot] = [h("header", {class: "rows-column-head"}), h("ol", {class: `${box.words.list} rows-list`}), h("div", {class: "rows-column-foot"})];
-        kept.set(group.who, {head, list, foot, section: h("section", {class: "rows-column", "data-who": group.who, "data-lane": group.who, "aria-label": `${box.words.who} ${revealed(group.who || "–")}`}, head, list, foot)});
+        const name = `${box.words.who} ${revealed(group.who || "–")}`;
+        const [head, list, foot] = [h("header", {class: "rows-column-head"}), h("ol", {class: `${box.words.list} rows-list`, ...rowTree(name)}), h("div", {class: "rows-column-foot"})];
+        kept.set(group.who, {head, list, foot, section: h("section", {class: "rows-column", "data-who": group.who, "data-lane": group.who, "aria-label": name}, head, list, foot)});
       }
       return kept.get(group.who).section;
     });

@@ -155,12 +155,19 @@
   }
 
   /**
-   * @param {boolean|null} open whether the stop shows what its head stands for, null for a head that opens nothing.
-   * @param {...Node} parts what the head holds.
-   * @returns {Element} the head of a stop, its one line. A list item cannot say that it is open, so the head is the
-   * button that says it (rowQuiet()).
+   * @param {...Node} parts what the head of a stop holds.
+   * @returns {Element} the head, its one line (rowQuiet()).
    */
-  const rowHead = (open, ...parts) => rowQuiet(h("div", {class: "row-head", role: "button", "aria-expanded": open === null ? null : String(open)}, parts));
+  const rowHead = (...parts) => rowQuiet(h("div", {class: "row-head"}, parts));
+
+  /**
+   * @param {boolean} open whether the stop shows what it holds.
+   * @param {number} level 1, or 2 for a stop listed under another one.
+   * @returns {Object} the attributes of a stop that opens and closes. A list item cannot say that it is open, so the
+   * stop is an item of a tree, and rowTree() names its list as one.
+   */
+  const rowFold = (open, level) => ({role: "treeitem", "aria-expanded": String(open), "aria-level": String(level)});
+  const rowTree = (label) => ({role: "tree", "aria-label": label});
 
   /**
    * @param {Object} box a box of rows.
@@ -171,8 +178,8 @@
   function rowLine(box, row) {
     const open = box.open === row.key;
     const tag = h("span", {class: "row-kind"}, row.tag());
-    const node = h("li", rowStop(row, "row-line", open),
-      rowHead(box.frame.view === "split" ? null : open, rowWaits(row), when(row.ts), rowRoute(row), tag, h("span", {class: "row-text"}, row.text)),
+    const node = h("li", {...rowStop(row, "row-line", open), ...(box.frame.view === "split" ? {} : rowFold(open, box.frame.view === "grouped" ? 2 : 1))},
+      rowHead(rowWaits(row), when(row.ts), rowRoute(row), tag, h("span", {class: "row-text"}, row.text)),
       open ? h("div", {class: "row-whole"}, row.whole()) : null);
     return row.dress(node, tag);
   }
@@ -197,9 +204,10 @@
    * @param {Element} host the element that holds the list.
    * @param {string} id the list among the parts of the box's frame, and the name of its group of stops.
    * @param {string} cls the classes of the list besides rows-list.
+   * @param {boolean} folds whether its stops open and close (rowFold()).
    * @returns {Element} the list of that id inside host (rowPart()).
    */
-  const rowList = (box, host, id, cls) => rowPart(box, host, id, () => h("ol", {class: `${cls} rows-list`, "data-stops": id}));
+  const rowList = (box, host, id, cls, folds) => rowPart(box, host, id, () => h("ol", {class: `${cls} rows-list`, "data-stops": id, ...(folds ? rowTree(box.words.label) : {})}));
 
   /**
    * @param {Object} box a box of rows.

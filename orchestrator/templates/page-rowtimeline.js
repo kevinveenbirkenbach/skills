@@ -46,7 +46,7 @@
     const slim = box.root.getBoundingClientRect().width < ROW_LANE_SLIM_UNDER;
     const name = slim ? ROW_LANE_NAME_SLIM : ROW_LANE_NAME;
     const axis = rowPart(box, box.body, "axis", () => h("div", {class: "rows-axis", "aria-hidden": "true"}));
-    const lanes = rowList(box, box.body, "main", "rows-lanes");
+    const lanes = rowList(box, box.body, "main", "rows-lanes", false);
     const panel = rowPart(box, box.body, "panel", () => h("section", {class: "rows-marked", "aria-label": "Entries of the mark"}));
     tinted(box.body, "--rows-name", String(name));
     tinted(box.body, "--rows-mark", String(ROW_MARK));
@@ -69,7 +69,7 @@
       idOf: (at) => `lane:${groups[at].who}`, node: (at) => lane(groups[at])});
     if (rows.length) {
       const head = rowPart(box, panel, "marked-head", () => h("header", {class: "rows-marked-head"}));
-      const list = rowList(box, panel, "marked", box.words.list);
+      const list = rowList(box, panel, "marked", box.words.list, true);
       const foot = rowPart(box, panel, "marked-foot", () => h("div", {class: "rows-column-foot"}));
       const listed = rowPage(box, [list], `${box.words.pager}/marked`, rows, "line");
       head.replaceChildren(h("span", {class: "row-who"}, rows[0].sender()), h("span", {class: "muted"}, rowCount(rows.length)),
