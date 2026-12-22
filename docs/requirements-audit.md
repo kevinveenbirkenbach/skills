@@ -7,9 +7,9 @@ reader tried to refute it, and that the box is ticked in its requirement. Every 
 "host" needs a live host, an install, a person, a real account or another repository. Line numbers are those of the
 base commit. "read, not run" marks browser tests, which this audit read but did not start.
 
-A first reader called 123 boxes met. A second reader, who had not seen the first one's reasons, refuted 27 of them and
-left 96. For 60 of the 96, spread over 29 requirements, the cited code was broken in a scratch copy and the cited unit
-test then failed. The other 36 rest on browser tests, which were read line by line.
+A first reader called 123 boxes met. A second reader, whose only task was to refute those verdicts, reopened 27 of them
+and left 96. For 60 of the 96, spread over 29 requirements, the cited code was broken in a scratch copy and the cited
+unit test then failed. The other 36 rest on browser tests, which were read line by line.
 
 | Verdict | Boxes |
 | --- | --- |
