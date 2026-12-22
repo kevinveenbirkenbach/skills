@@ -153,36 +153,66 @@ class TestQuickHook(unittest.TestCase):
             shutil.copytree(REPO_ROOT / "skills" / name, skills / name, ignore=shutil.ignore_patterns("__pycache__"))
         return skills
 
-    def hooked(self, skills: Path, sub: str, command: str) -> tuple[int, str]:
+    def hooked(self, skills: Path, sub: str, command: str) -> tuple[int, str, str]:
         env = {"PATH": os.environ["PATH"], "HOME": str(self.base), "AGENTS_COUNCIL_ROOT": str(self.council), "AGENTS_COUNCIL_CONFIG": str(self.config)}
         script = skills / HOOKS.relative_to(REPO_ROOT / "skills")
         done = subprocess.run([sys.executable, "-B", str(script), sub], input=self.event(command), env=env, capture_output=True, text=True, timeout=60, check=False)
-        return done.returncode, done.stderr
+        return done.returncode, done.stdout, done.stderr
 
-    def test_a_queue_that_cannot_load_shows_at_the_session_start_and_at_a_heavy_command(self):
+    def test_a_queue_that_cannot_load_shows_and_leaves_the_other_answers_of_the_session_start(self):
         skills = self.copied()
-        self.assertEqual(self.hooked(skills, "session-start", ""), (0, ""))
-        with (skills / "kvb-org-queue" / "scripts" / "core" / "block.py").open("a", encoding="utf-8") as handle:
-            handle.write('\nraise RuntimeError("half an install")\n')
-        self.assertIn("half an install", self.hooked(skills, "session-start", "")[1])
-        self.assertIn("half an install", self.hooked(skills, "pre-bash", "make test")[1])
+        other = skills / "kvb-org-rasci" / "scripts" / "reboot_check.py"
+        other.parent.mkdir(parents=True)
+        other.write_text("def main():\n    print('{\"systemMessage\": \"the host booted\"}')\n    return 0\n", encoding="utf-8")
+        started = {"systemMessage": "the host booted"}
+        code, answer, shown = self.hooked(skills, "session-start", "")
+        self.assertEqual((code, json.loads(answer), shown), (0, started, ""))
+        for broken in ("core/holder.py", "history.py", "../../kvb-org-organize/scripts/watch.py"):
+            with self.subTest(broken=broken):
+                file = skills / "kvb-org-queue" / "scripts" / broken
+                whole = file.read_text(encoding="utf-8")
+                file.write_text(f'{whole}\nraise RuntimeError("half an install")\n', encoding="utf-8")
+                code, answer, shown = self.hooked(skills, "session-start", "")
+                self.assertEqual((code, json.loads(answer)), (0, started))
+                self.assertIn("half an install", shown)
+                self.assertIn("half an install", self.hooked(skills, "pre-bash", "make test")[2])
+                file.write_text(whole, encoding="utf-8")
+
+    def test_a_session_start_judges_nothing_whatever_the_config_and_the_root(self):
+        skills = self.copied()
+        for name, text, mode in (("broken config", "{", 0o700), ("no config", None, 0o700), ("open root", "{}", 0o777)):
+            with self.subTest(case=name):
+                self.config.unlink(missing_ok=True)
+                if text is not None:
+                    self.config.write_text(text, encoding="utf-8")
+                self.council.chmod(mode)
+                before = sorted(self.council.iterdir())
+                self.assertEqual((self.hooked(skills, "session-start", ""), sorted(self.council.iterdir())), ((0, "", ""), before))
 
     def test_a_new_rule_of_the_queue_holds_for_a_light_command_too(self):
         skills = self.copied()
-        self.assertEqual(self.hooked(skills, "pre-bash", "ls"), (0, ""))
-        with (skills / "kvb-org-queue" / "scripts" / "core" / "block.py").open("a", encoding="utf-8") as handle:
-            handle.write('\n\ndef enforce_answer(raw, payload):\n    print("a new rule", file=sys.stderr)\n    return 2\n')
-        self.assertEqual(self.hooked(skills, "pre-bash", "ls"), (2, "a new rule\n"))
+        self.assertEqual(self.hooked(skills, "pre-bash", "ls"), (0, "", ""))
+        core = skills / "kvb-org-queue" / "scripts" / "core"
+        for name, rule in (
+            ("block", 'def enforce_answer(raw, payload):\n    print("heavy jobs", file=sys.stderr)\n    return 2'),
+            ("common", 'GATE = re.compile(r"\\bls\\b")'), ("settings", 'raise RuntimeError("heavy jobs")'),
+        ):
+            with self.subTest(file=name):
+                file = core / f"{name}.py"
+                whole = file.read_text(encoding="utf-8")
+                file.write_text(f"{whole}\n\n{rule}\n", encoding="utf-8")
+                self.assertIn("heavy jobs", self.hooked(skills, "pre-bash", "ls")[2])
+                file.write_text(whole, encoding="utf-8")
 
     def test_a_quick_file_that_ends_the_process_leaves_every_call_to_the_queue(self):
         skills = self.copied()
         quick = skills / "kvb-org-queue" / "scripts" / "quickhook.py"
-        code, refused = self.hooked(skills, "pre-bash", "make test")
+        code, _, refused = self.hooked(skills, "pre-bash", "make test")
         self.assertEqual(code, 2)
         for text in ("raise SystemExit(0)\n", "def settled(sub, raw):\n    raise SystemExit(0)\n", "def settled(\n", ""):
             with self.subTest(quick=text):
                 quick.write_text(text, encoding="utf-8")
-                self.assertEqual(self.hooked(skills, "pre-bash", "make test"), (2, refused))
+                self.assertEqual(self.hooked(skills, "pre-bash", "make test"), (2, "", refused))
 
     def test_a_watch_cut_off_half_way_refuses_light_commands_as_the_queue_does(self):
         skills = self.copied()

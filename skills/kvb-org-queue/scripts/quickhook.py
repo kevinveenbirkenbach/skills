@@ -21,10 +21,10 @@ from types import ModuleType
 HERE = Path(__file__).resolve().parent
 WATCH = HERE.parents[1] / "kvb-org-organize" / "scripts" / "watch.py"
 LIGHTGATE = HERE / "lightgate.py"
-RULES = HERE / "core" / "block.py"
-# Trap: passes() and gate() repeat the rules of exactly this core/block.py. Any other one makes every call go to queue.py:
-# carry its new rules over here with a case in tests/test_quickhook.py, then enter its sha256.
-JUDGED = "dbd2983c136ce459eb2fba6611eef3126c301332a1112963b0fe1047d436f1cf"
+RULES = [HERE / "core" / f"{name}.py" for name in ("block", "common", "settings")]
+# Trap: this file repeats the rules of exactly these RULES. Any others make every call go to queue.py: carry a new rule over
+# here with a case in tests/test_quickhook.py, then enter the sha256 of the files in this order.
+JUDGED = "2e2301e3f882b028ad8a7c5dcd741e54f9a162bb62fef72a3d9eecbc48d42b1e"
 QUEUE = "queue.py"
 GATE = r"gate\.py"
 RESOURCES = ("ram", "cpu")
@@ -52,8 +52,7 @@ def passes(event: dict, watch: ModuleType) -> bool:
         command names no queue.py in any word, and watch.heavy() finds it light
         with GATE as one more heavy pattern and without the exemption of
         queue.py hold, so whatever the core calls heavy is heavy here too. An
-        event without a command goes to queue.py: hooks.py sends one at each
-        session start to load the core, so a broken core shows.
+        event without a command goes to queue.py.
     """
     command = (event.get("tool_input") or {}).get("command")
     if not command or any(QUEUE in text for text in (command, *(word for part in watch.segments(command) for word in part))):
@@ -99,7 +98,7 @@ def settled(sub: str, raw: str) -> bool:
         Whether the hook is done with exit 0, a gate answer printed; False
         and any error leave the event to queue.py.
     """
-    if hashlib.sha256(RULES.read_bytes()).hexdigest() != JUDGED:
+    if hashlib.sha256(b"".join(path.read_bytes() for path in RULES)).hexdigest() != JUDGED:
         return False
     watch = script(WATCH)
     # Trap: a watch.py cut off half way still loads; the queue refuses every command on it, so its last function must be there.
@@ -116,3 +115,13 @@ def settled(sub: str, raw: str) -> bool:
     if reply is not None:
         print(json.dumps(reply))
     return True
+
+
+def main() -> int:
+    """Loads queue.py with its whole core and judges nothing.
+
+    hooks.py calls it at each session start: a queue that cannot load shows
+    its error there, as most commands no longer load it.
+    """
+    script(HERE / QUEUE)
+    return 0
