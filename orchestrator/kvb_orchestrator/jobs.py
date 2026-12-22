@@ -332,10 +332,13 @@ def still_open(jobs: list[dict]) -> list[dict]:
 
 def open_of(jobs: list[dict]) -> list[dict]:
     """Returns:
-        The queued and running ones of jobs, shared between callers and read
-        only (derived()).
+        The queued and running ones of jobs, kept with them (derived()).
     """
     return derived(jobs, still_open)
+
+
+def open_tasks(jobs: list[dict]) -> set[str]:
+    return {job["task"] for job in open_of(jobs)}
 
 
 def consoles_of(jobs: list[dict]) -> dict[str, dict]:
@@ -348,7 +351,7 @@ def consoles_of(jobs: list[dict]) -> dict[str, dict]:
 
 class Jobs:
     def hub_jobs(self) -> set[str]:
-        return {job["task"] for job in open_of(self.jobs.rows())}
+        return open_tasks(self.jobs.rows())
 
     def cli_rows(self) -> dict[str, dict]:
         return cli_marks(read_register(self.council / REGISTER))
@@ -361,7 +364,10 @@ class Jobs:
         return self.hub_jobs() | set(self.cli_rows())
 
     def blocked_rows(self, now: float) -> dict[str, str]:
-        return {**cli_reasons(self.cli_rows(), now), **blocked_reasons(open_of(self.jobs.rows()), now, self.row_waits(now))}
+        return self.blocked_of(self.jobs.rows(), now)
+
+    def blocked_of(self, jobs: list[dict], now: float) -> dict[str, str]:
+        return {**cli_reasons(self.cli_rows(), now), **blocked_reasons(open_of(jobs), now, self.row_waits(jobs, now))}
 
     def consoles(self) -> dict[str, dict]:
         return {task: dict(job) for task, job in derived(self.jobs.rows(), consoles_of).items()}

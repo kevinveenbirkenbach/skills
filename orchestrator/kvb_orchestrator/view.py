@@ -110,14 +110,17 @@ def within(inlined: dict[float, dict], window: tuple[float, float]) -> dict[floa
 
 
 class View:
-    def row_waits(self, now: float) -> dict[str, dict]:
-        """Returns:
+    def row_waits(self, jobs: list[dict], now: float) -> dict[str, dict]:
+        """Args:
+            jobs: the hub job records.
+
+        Returns:
             queue_waits() of the live queue entries in queue.py's order, read
             through queue_order (cached, ORDER_SECONDS), which the row view
             shows as the queue position of a running hub row (requirement
             279); none while no hub job runs, so no queue is read then.
         """
-        if not any(job["status"] == "running" for job in open_of(self.jobs.rows())):
+        if not any(job["status"] == "running" for job in open_of(jobs)):
             return {}
         return queue_waits(self.queue_order.get(live_ids(queue_entries(self.council, self.history.rows)), now))
 
@@ -226,15 +229,11 @@ class View:
             radio.append({**row, "source": source, "targets": targets, "now": directory.now(source), **spoken, **read})
         grant_rows = [{**grant, "target": directory.key(grant["to"], grant["ts"])} for grant in grants(history, (begin, end), claims, tasks)]
         self.watch.see(register, now)
-        every_job = self.jobs.rows()
-        jobs = [{**{key: value for key, value in job.items() if key != "proof"}, "output": shown_output(job["output"])} for job in every_job[-JOBS_SHOWN:]]
         drawn = graph(radio, grant_rows, tasks, claims, (begin, end), directory)
         first = self.first(news, history, claims, now)
         drawn["track"] = track(drawn["nodes"], radio, tasks, claims, (min(max(begin, first), end), end), directory, steps)
         people = {node["id"]: {"name": node["label"], "now": directory.now(node["id"]) or node["label"], "names": node["names"]} for node in drawn["nodes"] if node["kind"] != "subagent"}
         settings = self.settings.get()
-        inbox = self.inbox(now, tasks, directory)
-        decide, cli = self.match_open(inbox)
         queue = queue_entries(self.council, self.history.rows)
         queue_jobs = self.queue_order.get(live_ids(queue), now)
         order = current_stored(self.council, directory, now)
@@ -245,6 +244,10 @@ class View:
         snapshot = read_snapshot(self.agent_sessions, now)
         signs = Signs(beats(snapshot, claims), news, self.asks.rows(), self.decisions.rows(), self.reviews.rows(), queue, self.watch.listed())
         drawn["nodes"] = lived(drawn["nodes"], newest(signs, directory), directory, end)
+        # Trap: one read for the whole answer, so no prompt shows beside a later state of its job, and the last step, so it is no older than it must be.
+        jobs = self.jobs.rows()
+        inbox = self.inbox_of(jobs, now, tasks, directory)
+        decide, cli = self.match_open(inbox)
         return {
             "settings": settings,
             "schedules": self.schedule_settings.view(),
@@ -254,12 +257,12 @@ class View:
             "humans": self.human_view(),
             "inbox": inbox,
             "lapsed": self.lapsed_items(now, directory),
-            "badges": badges(decide + cli, claims, every_job, now),
+            "badges": badges(decide + cli, claims, jobs, now),
             "tasks_cli": cli,
             "pending": self.batches.listed(),
             "rules": self.rule_rows(now),
             "approvers": self.keys(),
-            "jobs": jobs,
+            "jobs": [{**{key: value for key, value in job.items() if key != "proof"}, "output": shown_output(job["output"])} for job in jobs[-JOBS_SHOWN:]],
             "views": VIEWS,
             "kinds": dict(KINDS),
             "llm": self.model.enabled(),
@@ -289,9 +292,9 @@ class View:
             "night_parts": night_parts(self.council),
             "presence": presence(snapshot, night_parts(self.council), night_mode(self.council), claims, news, now),
             "beats": beats(snapshot, claims),
-            "runner": running_jobs(self.runner_markers, every_job),
-            "runner_down": runner_down(open_of(every_job), self.runner_seen.at, now),
-            "needs_you": needs_rows(open_of(every_job)),
+            "runner": running_jobs(self.runner_markers, jobs),
+            "runner_down": runner_down(open_of(jobs), self.runner_seen.at, now),
+            "needs_you": needs_rows(open_of(jobs)),
             "leaks": self.leak_view(),
             "cloud": self.cloud_view(),
             "hooks_down": hooks_down(snapshot, self.hook_seen, now),

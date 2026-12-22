@@ -519,6 +519,51 @@ class TestStatePasses(HubCase):
         return {"kind": "operator", "task": task, "status": "running", "command": "gh auth login", "directory": "/repo", "output": "", "code": None, "created_ts": time.time(), "started": time.time(),
                 "finished": None, "dismissed": False, NEEDS_YOU: {"kind": "confirm", "prompt": "Go on?", "code": "", "url": "", "enter": False, "until": None}}
 
+    def asking_job(self) -> tuple[str, Callable[[], tuple[object, ...]]]:
+        """Returns:
+            The id of a running job that waits for the operator, and a read of
+            one state as (its status in the inbox, in the job list, its
+            prompts, its runner rows).
+        """
+        hub, now = self.httpd.hub, time.time()
+        self.write_council({"rasci.json": {"operator/one": {"title": "make one", "workdir": "/repo", "check": "done", "roles": {"Operator": "R"}}}})
+        job = hub.jobs.add(self.running_job("operator/one"))
+        hub.runner_markers.mkdir(parents=True, exist_ok=True)
+        (hub.runner_markers / "one.json").write_text(json.dumps({"pid": 1, "job": job["id"], "task": job["task"], "started": now}), encoding="utf-8")
+
+        def told() -> tuple[object, ...]:
+            state = hub.state(now - 60, now, now, 0)
+            shown = [item["job"]["status"] for item in state["inbox"] if item["id"] == job["task"]]
+            return shown, [row["status"] for row in state["jobs"]], [row["job"] for row in state["needs_you"]], [row["job"] for row in state["runner"]]
+
+        return job["id"], told
+
+    def test_one_state_tells_one_moment_of_a_job_in_the_inbox_its_prompt_and_its_runner(self):
+        job_id, told = self.asking_job()
+        jobs = self.httpd.hub.jobs
+        whole = jobs.rows
+
+        def moving() -> list[dict]:
+            rows = whole()
+            jobs.transition(job_id, "running", {"status": "done", "code": 0})
+            return rows
+
+        with mock.patch.object(jobs, "rows", moving):
+            self.assertEqual(told(), (["running"], ["running"], [job_id], [job_id]))
+        self.assertEqual(told(), (["done"], ["done"], [], []))
+
+    def test_a_job_that_ends_while_a_state_is_built_shows_as_ended_in_it(self):
+        job_id, told = self.asking_job()
+        hub = self.httpd.hub
+        whole = hub.queue_order.get
+
+        def slow(*args: object) -> object:
+            hub.jobs.transition(job_id, "running", {"status": "done", "code": 0})
+            return whole(*args)
+
+        with mock.patch.object(hub.queue_order, "get", slow):
+            self.assertEqual(told(), (["done"], ["done"], [], []))
+
     def test_only_the_queue_rows_of_today_are_timed_and_only_starts_in_the_window_look_for_an_agent(self):
         now = time.time()
         rows = [{"id": f"q{age}", "kind": "test", "start": now - age - 1, "end": now - age, "enqueued": now - age - 2, "workdir": "/x"} for age in (0, 3 * 86400, 5 * 86400)]
