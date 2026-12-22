@@ -17,7 +17,8 @@
    * the row would draw otherwise, and sig() the whole of what it draws; ts is its time in seconds; who names the
    * agent or actor it belongs to and sender() draws that one with a small face; to names the recipient, "" for none;
    * tag() draws its kind; text is its one line; waiting marks a row that waits for the operator, alarm an alarm;
-   * attrs are the attributes of its element, class included; whole() draws the whole entry with every action it
+   * attrs are the attributes of its element, class included, with the class row-stacked for a whole entry whose
+   * parts stand under each other, its head being a row-meta; whole() draws the whole entry with every action it
    * has; dress(node, tipped) paints the element, puts what blocks it on tipped and names its tint in data-hint, a
    * text the foot of the box shows while the pointer or the focus is on the row (rowHinted()).
    *

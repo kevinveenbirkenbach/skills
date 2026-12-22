@@ -42,13 +42,13 @@
       } catch {
         payload = row.payload;
       }
-      return [h("div", {class: "audit-meta"}, icon("bi-journal-text"), h("span", {class: "audit-when"}, stampOf(row.ts).toLocaleString()), pill(row.kind, tone),
+      return [h("div", {class: "audit-meta row-meta"}, icon("bi-journal-text"), h("span", {class: "audit-when"}, stampOf(row.ts).toLocaleString()), pill(row.kind, tone),
         h("span", {class: "audit-actor"}, revealed(row.actor)), h("code", {class: "audit-item"}, revealed(row.item)), flaw()),
       h("pre", {class: "audit-payload", "aria-label": `Payload of row ${row.seq}`}, revealedLines(payload))];
     };
     return {key: String(row.seq), ts: row.ts, who: row.actor, to: "", stamp: broken ? "broken" : "", text: revealed(row.item), waiting: false, alarm: broken,
       sig: () => JSON.stringify([row, broken]), sender: () => (people()[agentKey(row.actor)] ? agentLink(row.actor) : h("span", {class: "agent-link audit-actor"}, revealed(row.actor))),
-      tag: () => [pill(row.kind, tone), flaw()], whole, attrs: {class: `audit-row${broken ? " broken" : ""}`, "data-seq": String(row.seq), "data-kind": row.kind}, dress: (node) => node};
+      tag: () => [pill(row.kind, tone), flaw()], whole, attrs: {class: `audit-row row-stacked${broken ? " broken" : ""}`, "data-seq": String(row.seq), "data-kind": row.kind}, dress: (node) => node};
   }
 
   /**
