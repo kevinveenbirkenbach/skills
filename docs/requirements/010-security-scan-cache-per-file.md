@@ -151,7 +151,7 @@ flowchart TD
 - [ ] The existing accepted-findings tests in `tests/test_security.py` pass
       unchanged, and `test_hit_accepts_like_scan`: a hit with an accepted
       finding leaves the score as a fresh scan does.
-- [ ] `test_hit_output_identical`: output line, `--json` and exit code of a
+- [x] `test_hit_output_identical`: output line, `--json` and exit code of a
       hit equal those of a fresh scan of the same diff.
 
 ### Speed and scope
