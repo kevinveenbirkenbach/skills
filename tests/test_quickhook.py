@@ -43,7 +43,7 @@ for sub, cpu, raw in asked["calls"]:
         quick, hooks.QUICK = hooks.QUICK, {}
         answers[-1].append(hooks.handle(asked["queue"], sub, raw))
         hooks.QUICK = quick
-json.dump({"answers": answers, "loaded": [name for name in sys.modules if name.startswith("kvbq_")]}, stdout)
+json.dump({"answers": answers, "loaded": [name for name in sys.modules if name.startswith(("kvbq_", "urllib.request"))]}, stdout)
 """
 
 
@@ -69,7 +69,8 @@ class TestQuickHook(unittest.TestCase):
 
         Returns:
             {"answers": per call hooks.handle() with the quick file and, when
-            whole, without it; "loaded": the core modules loaded by then}.
+            whole, without it; "loaded": the core modules and the HTTP
+            stack loaded by then}.
         """
         env = {
             "PATH": os.environ["PATH"], "HOME": str(self.base), "CLAUDE_PROJECT_DIR": str(self.base),
@@ -100,17 +101,44 @@ class TestQuickHook(unittest.TestCase):
 
     def test_a_changed_absent_or_broken_config_gives_the_answers_of_the_queue(self):
         limits = {**self.shipped["load_limits"], "band_low": 60, "band_high": 70, "light_nice": 7}
+        unset = {key: value for key, value in self.shipped["load_limits"].items() if key not in ("band_low", "band_high")}
         for name, text in (
             ("own band", json.dumps({**self.shipped, "load_limits": limits})), ("not enforced", json.dumps({**self.shipped, "queue_enforce": False})),
             ("edges of cpu alone", json.dumps({**self.shipped, "limits": {"cpu": {"lower": 10, "upper": 99}}})),
             ("edges of both", json.dumps({**self.shipped, "limits": {name: {"lower": 10, "upper": 99} for name in ("cpu", "ram")}})),
             ("no limits", json.dumps({key: value for key, value in self.shipped.items() if key != "load_limits"})), ("broken", "{"), ("empty", ""), ("absent", None),
+            ("default edges", json.dumps({**self.shipped, "load_limits": unset})),
+            ("one own edge", json.dumps({**self.shipped, "load_limits": {**unset, "band_low": 60}})),
+            ("an exempt heavy command", json.dumps({**self.shipped, "never_block": [*self.shipped["never_block"], "make test"]})),
         ):
             with self.subTest(config=name):
                 self.config.unlink(missing_ok=True)
                 if text is not None:
                     self.config.write_text(text, encoding="utf-8")
                 self.assert_same()
+
+    def test_the_limits_file_gives_the_answers_of_the_queue_and_its_edges_count(self):
+        others = {"ram": (70, 85, 92, 97), "swap": (20, 60, 90, 97), "disk": (70, 85, 95, 98), "psi": (1, 10, 30, 60)}
+        for name, edges, given, denied in (
+            ("early", (5, 60, 70, 99), others, [65.0, 75.0, 85.0, 95.0]), ("late", (70, 86, 98, 99), others, [95.0]),
+            ("refused, so the config counts", (5, 60, 70, 99), {}, [95.0]),
+        ):
+            with self.subTest(limits=name):
+                held = {metric: dict(zip(("lower", "upper", "stop", "mayday"), levels, strict=True)) for metric, levels in {"cpu": edges, **given}.items()}
+                (self.council / "limits.json").write_text(json.dumps(held), encoding="utf-8")
+                self.assert_same()
+                answers = self.ask([("gate", cpu, self.event(None, "Agent")) for cpu in CPUS], False)["answers"]
+                self.assertEqual([cpu for cpu, [(_, out, _)] in zip(CPUS, answers, strict=True) if "deny" in out], denied)
+                for kept in self.council.glob("limits*"):
+                    kept.unlink()
+
+    def test_a_deny_or_ask_rule_for_a_held_command_gives_the_answers_of_the_queue(self):
+        rules = self.base / ".claude" / "settings.json"
+        rules.parent.mkdir()
+        rules.write_text(json.dumps({"permissions": {"deny": ["Bash(rm:*)", "Bash(ls:*)"], "ask": ["Bash(make:*)"]}}), encoding="utf-8")
+        answers = self.assert_same()
+        self.assertTrue(any("deny rule" in err for _, _, err in answers))
+        self.assertTrue(any("ask rule" in out for _, out, _ in answers))
 
     def test_a_council_root_others_can_write_gives_the_answers_of_the_queue(self):
         self.council.chmod(0o777)
@@ -139,6 +167,13 @@ class TestQuickHook(unittest.TestCase):
         self.assertIn("half an install", self.hooked(skills, "session-start", "")[1])
         self.assertIn("half an install", self.hooked(skills, "pre-bash", "make test")[1])
 
+    def test_a_new_rule_of_the_queue_holds_for_a_light_command_too(self):
+        skills = self.copied()
+        self.assertEqual(self.hooked(skills, "pre-bash", "ls"), (0, ""))
+        with (skills / "kvb-org-queue" / "scripts" / "core" / "block.py").open("a", encoding="utf-8") as handle:
+            handle.write('\n\ndef enforce_answer(raw, payload):\n    print("a new rule", file=sys.stderr)\n    return 2\n')
+        self.assertEqual(self.hooked(skills, "pre-bash", "ls"), (2, "a new rule\n"))
+
     def test_a_quick_file_that_ends_the_process_leaves_every_call_to_the_queue(self):
         skills = self.copied()
         quick = skills / "kvb-org-queue" / "scripts" / "quickhook.py"
@@ -165,7 +200,9 @@ class TestQuickHook(unittest.TestCase):
         self.assertEqual(self.ask([*quick, ("gate", 95.0, self.event(None, "Agent"))], False)["loaded"], [])
         for command in (*QUEUED, *HEAVY):
             with self.subTest(command=command):
-                self.assertIn("kvbq_block", self.ask([("block", 10.0, self.event(command))], False)["loaded"])
+                loaded = self.ask([("block", 10.0, self.event(command))], False)["loaded"]
+                self.assertIn("kvbq_block", loaded)
+                self.assertNotIn("urllib.request", loaded)
 
 
 if __name__ == "__main__":

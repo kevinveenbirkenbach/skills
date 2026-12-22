@@ -10,6 +10,7 @@ as if this file were not there.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import importlib.util
 import io
 import json
@@ -20,6 +21,10 @@ from types import ModuleType
 HERE = Path(__file__).resolve().parent
 WATCH = HERE.parents[1] / "kvb-org-organize" / "scripts" / "watch.py"
 LIGHTGATE = HERE / "lightgate.py"
+RULES = HERE / "core" / "block.py"
+# Trap: passes() and gate() repeat the rules of exactly this core/block.py. Any other one makes every call go to queue.py:
+# carry its new rules over here with a case in tests/test_quickhook.py, then enter its sha256.
+JUDGED = "dbd2983c136ce459eb2fba6611eef3126c301332a1112963b0fe1047d436f1cf"
 QUEUE = "queue.py"
 GATE = r"gate\.py"
 RESOURCES = ("ram", "cpu")
@@ -94,6 +99,8 @@ def settled(sub: str, raw: str) -> bool:
         Whether the hook is done with exit 0, a gate answer printed; False
         and any error leave the event to queue.py.
     """
+    if hashlib.sha256(RULES.read_bytes()).hexdigest() != JUDGED:
+        return False
     watch = script(WATCH)
     # Trap: a watch.py cut off half way still loads; the queue refuses every command on it, so its last function must be there.
     if not hasattr(watch, "cli"):
