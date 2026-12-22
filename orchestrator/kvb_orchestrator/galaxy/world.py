@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from http import HTTPStatus
 from pathlib import Path
 
-from .. import harbour_release, machine
+from .. import harbour_release, machine, timing
 from ..github import GITHUB
 from ..harbour_steer import building
 from ..register import REGISTER, read_register
@@ -241,22 +241,30 @@ def view(sources: Sources, now: float) -> dict:
         stations, heroes and the rest of hud stay empty until 406, 402 and
         404 fill them. Reads only: the orbit store is the one file it writes.
     """
-    tree = sources.tree.get()
-    context = context_of(sources, tree, now)
-    found = [planet_of(name, repo, context) for name, repo in repos_of(tree).items()]
+    with timing.phase("repos"):
+        tree = sources.tree.get()
+    with timing.phase("context"):
+        context = context_of(sources, tree, now)
+    with timing.phase("planets"):
+        found = [planet_of(name, repo, context) for name, repo in repos_of(tree).items()]
     planets = [planet for planet, _ in found]
     moons = [moon for _, listed in found for moon in listed]
     suns = [sun_of(sun_id, context.forge) for sun_id in sorted({planet["sun"] for planet in planets})]
     wanted = {"suns": {HOME: [sun["id"] for sun in suns]}, "planets": by_parent(planets, "sun"), "moons": by_parent(moons, "planet"), "stations": {}}
-    store = orbits.orbits(sources.council, wanted)
+    with timing.phase("orbits"):
+        store = orbits.orbits(sources.council, wanted)
+    with timing.phase("ships"):
+        sailing = ships.ships_of(repos_of(tree), moons, context.forge, sources, now)
     return {
         "galaxy": dict(GALAXY), "galaxies": [dict(GALAXY)], "suns": orbited(suns, "suns", None, store), "planets": orbited(planets, "planets", "sun", store),
-        "moons": orbited(moons, "moons", "planet", store), "stations": [], "ships": ships.ships_of(repos_of(tree), moons, context.forge, sources, now), "heroes": [], "hud": {"heat": sources.heat()}, "orbits": "ok" if store is not None else None, "read_at": int(now),
+        "moons": orbited(moons, "moons", "planet", store), "stations": [], "ships": sailing, "heroes": [], "hud": {"heat": sources.heat()}, "orbits": "ok" if store is not None else None, "read_at": int(now),
     }
 
 
 def read(handler: object) -> dict:
-    return view(sources_of(handler.server.hub), time.time())
+    with timing.phase("sources"):
+        sources = sources_of(handler.server.hub)
+    return view(sources, time.time())
 
 
 def refused(handler: object, _path: str, _body: bytes) -> None:

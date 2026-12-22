@@ -1,5 +1,5 @@
 {# Jinja drops each file's last newline and trim_blocks the one after the tag: the blank lines keep consecutive modules on separate lines #}
-{% include "session.js" %}
+{% include "loadbar/bar.js" %}{% include "session.js" %}{% include "loadbar/view.js" %}
 {% include "ambience.js" %}
 
 {% include "islands.js" %}
@@ -337,7 +337,7 @@ const HARBOUR_POSES = {% include "harbour/island/poses.json" %};
 
 {% include "page-kanban.js" %}
 
-{% include "page-waits.js" %}
+{% include "page-waits.js" %}{% include "loadbar/slow.js" %}
 
 {% include "page-tasks-views.js" %}
 

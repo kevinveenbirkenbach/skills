@@ -4,6 +4,7 @@ import math
 import threading
 import time
 
+from .. import timing
 from ..errors import Missing, ToolError
 from ..fields import decode, expect
 from . import facts, world
@@ -128,7 +129,10 @@ def record(hub: object, body: bytes) -> dict:
     planet, found = payload["planet"], payload["facts"]
     if not isinstance(planet, str) or (found is not None and not fits(found, FACTS)):
         raise ToolError(SHAPE)
-    if planet not in world.repos_of(hub.tree.get()):
+    with timing.phase("repos"):
+        known = world.repos_of(hub.tree.get())
+    if planet not in known:
         raise Missing(planet)
-    hub.galaxy_checkouts.record(planet, found, time.time())
+    with timing.phase("record"):
+        hub.galaxy_checkouts.record(planet, found, time.time())
     return {"recorded": planet}

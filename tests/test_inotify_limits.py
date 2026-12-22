@@ -198,7 +198,7 @@ const calls = {signed: [], sent: []};
 const context = vm.createContext({
   console, JSON, Math, Object, Array, String, Number, Boolean, Promise, Map, Set, Date,
   Nav: require(`${dir}/nav.js`), MachinePanel: require(`${dir}/machine.js`), h, s: h, icon, named, document: doc, ui: {offline: false},
-  window: {setInterval: () => 1, setTimeout: () => 0, addEventListener: () => {}}, PageBar: {tools: (screen, node) => node},
+  window: {setInterval: () => 1, setTimeout: () => 0, addEventListener: () => {}}, PageBar: {tools: (screen, node) => node}, SlowRequests: {section: () => null},
   boxHead: (label, cls, ...kids) => h("div", {"aria-label": label}, ...kids), homeFetch: () => null, keep: () => {}, toast: () => {}, fail: () => [],
   fetch: async () => ({ok: false}), Limits: {loosened: () => []}, limitsReplaced: () => false,
   signedProof: async (path, payload) => { calls.signed.push({path, payload}); return {proof: "page-proof"}; },

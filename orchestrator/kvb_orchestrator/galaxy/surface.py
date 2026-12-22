@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 import time
 
+from .. import timing
 from ..errors import Missing, ToolError
 from ..fields import single
 from . import facts, sites, world
@@ -178,6 +179,9 @@ def read(handler: object) -> dict:
     """
     hub = handler.server.hub
     now = time.time()
-    found = surface(world.sources_of(hub), handler.query(), now)
+    with timing.phase("sources"):
+        sources = world.sources_of(hub)
+    with timing.phase("surface"):
+        found = surface(sources, handler.query(), now)
     hub.galaxy_checkouts.want(found["planet"], now)
     return found
