@@ -373,7 +373,7 @@ class HubCase(unittest.TestCase):
         self.fail("the condition did not settle")
 
     def drained(self) -> None:
-        self.settle(lambda: not self.httpd.hub.batches.listed())
+        self.settle(lambda: not self.httpd.hub.batches.batches)
 
     def approve(self, items: list[dict], proof: dict | None) -> tuple[int, dict, bytes]:
         return self.post_json("/api/inbox/approve", {"items": items, "proof": proof}, self.guard(self.host))
