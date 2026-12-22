@@ -173,29 +173,100 @@
       commanded ? text : "", item ? actionsFor(item) : [], late ? drawStream : null);
   }
 
-  function eventRow(entry) {
+  /**
+   * @param {Object} entry a stream entry.
+   * @returns {Object} {attrs, parts, waiting, alarm, blocked, item}: the attributes of its element, parts(), which
+   * draws the whole entry with every action it has, whether it waits for the operator, whether it is an alarm, why
+   * it is blocked ("" when it is not) and its waiting inbox item, or null.
+   */
+  function entryLook(entry) {
     const answered = entry.kind === "operator" && entry.ref.answered;
     const item = entry.waiting && !answered ? inboxOf(entry) : null;
-    const code = streamCode(entry, item);
-    const choice = item ? choiceOf(item, () => {}) : null;
     const alarm = entry.kind === "radio" && (entry.part === "mayday" || entry.part === "pan-pan");
-    const renamed = entry.now && entry.now !== entry.agent ? h("span", {title: `now: ${entry.now}`}, agentLink(entry.agent)) : agentLink(entry.agent);
-    const who = entry.agent ? renamed : entry.session ? h("strong", {title: entry.session}, entry.session.slice(0, 8)) : null;
-    const headline = entry.kind === "transcript" || entry.kind === "ask" || entry.kind === "operator" ? null : h("span", {class: "headline"}, Receipts.headline(entry));
     const blocked = (item && item.blocked) || (entry.kind === "operator" && entry.ref.blocked) || (entry.ref && entry.ref.status === "claude" ? IN_CLAUDE_HINT : "") || "";
     const ledger = entry.kind === "radio" && entry.text ? RadioSet.ledgerOf(entry, state.messages, HUMAN) : null;
-    return h("li", {class: `entry k-${entry.kind}${entry.waiting && !answered ? " waiting" : ""}${alarm ? " alarm" : ""}`, "data-ref": item ? keyOf(item) : null, "data-item": `message:${entry.ts}/${entry.id}`, "data-to": item && item.to ? item.to : null, "data-sent": ledger ? ledger.id : null,
-      "data-blocked": blocked ? "" : null, "data-answered": answered ? "" : null, title: blocked || null},
-      h("div", {class: "msg-meta"}, when(entry.ts), kindPill(entry), extras(entry), entry.kind === "operator" ? needsStampFor(entry.ref.task) : null),
-      h("div", {},
-        h("div", {class: "route"}, who, entry.sub ? h("button", {type: "button", class: "linkish muted", on: {click: () => focusSub(entry.session, entry.sub)}}, `› Subagent ${entry.sub.slice(0, 12)}`) : null, entry.kind === "ask" ? h("strong", {}, entry.title) : null, headline),
-        entry.kind === "decision" && choice ? choice : [body(entry), choice],
-        entry.kind === "radio" ? readerRow(entry.ref) : null,
-        blocked ? h("p", {class: "item-blocked"}, icon("bi-slash-circle"), blocked) : null,
-        code,
-        item && item.job ? consoleOf(item.job) : null,
-        item ? feedbackList(keyOf(item)) : null,
-        item && !code ? h("div", {class: "line-actions"}, actionsFor(item)) : null));
+    const attrs = {class: `entry k-${entry.kind}${entry.waiting && !answered ? " waiting" : ""}${alarm ? " alarm" : ""}`, "data-ref": item ? keyOf(item) : null, "data-item": `message:${entry.ts}/${entry.id}`, "data-to": item && item.to ? item.to : null, "data-sent": ledger ? ledger.id : null,
+      "data-blocked": blocked ? "" : null, "data-answered": answered ? "" : null};
+    const parts = () => {
+      const code = streamCode(entry, item);
+      const choice = item ? choiceOf(item, () => {}) : null;
+      const headline = entry.kind === "transcript" || entry.kind === "ask" || entry.kind === "operator" ? null : h("span", {class: "headline"}, Receipts.headline(entry));
+      return [h("div", {class: "msg-meta"}, when(entry.ts), kindPill(entry), extras(entry), entry.kind === "operator" ? needsStampFor(entry.ref.task) : null),
+        h("div", {},
+          h("div", {class: "route"}, entrySender(entry), entry.sub ? h("button", {type: "button", class: "linkish muted", on: {click: () => focusSub(entry.session, entry.sub)}}, `› Subagent ${entry.sub.slice(0, 12)}`) : null, entry.kind === "ask" ? h("strong", {}, entry.title) : null, headline),
+          entry.kind === "decision" && choice ? choice : [body(entry), choice],
+          entry.kind === "radio" ? readerRow(entry.ref) : null,
+          blocked ? h("p", {class: "item-blocked"}, icon("bi-slash-circle"), blocked) : null,
+          code,
+          item && item.job ? consoleOf(item.job) : null,
+          item ? feedbackList(keyOf(item)) : null,
+          item && !code ? h("div", {class: "line-actions"}, actionsFor(item)) : null)];
+    };
+    return {attrs, parts, waiting: Boolean(entry.waiting && !answered), alarm, blocked, item};
+  }
+
+  /**
+   * @param {Object} entry a stream entry.
+   * @returns {Node|null} who it is of: the agent with its face, under its name of that time, else the start of its
+   * session id; null without either.
+   */
+  function entrySender(entry) {
+    const renamed = entry.now && entry.now !== entry.agent ? h("span", {title: `now: ${entry.now}`}, agentLink(entry.agent)) : agentLink(entry.agent);
+    return entry.agent ? renamed : entry.session ? h("strong", {title: entry.session}, entry.session.slice(0, 8)) : null;
+  }
+
+  /**
+   * @param {Object} entry a stream entry.
+   * @returns {HTMLElement} the whole entry as a row of a feed, as Home's tiles list it; the hint of why it is blocked
+   * sits on the row.
+   */
+  function eventRow(entry) {
+    const look = entryLook(entry);
+    return h("li", {...look.attrs, title: look.blocked || null}, look.parts());
+  }
+
+  const STREAM_LINE = 400;
+
+  /**
+   * @param {Object} entry a stream entry.
+   * @returns {string} what its one line says: the command of an ask, the headline of a review, a decision or a job,
+   * else its text, with line breaks as spaces and cut after STREAM_LINE characters.
+   */
+  function entryLine(entry) {
+    const titled = entry.kind === "radio" || entry.kind === "transcript" ? "" : entry.title;
+    return [titled, entry.kind === "review" || entry.kind === "decision" ? "" : entry.text === "-" ? "" : entry.text].filter(Boolean).join(" · ").replace(/\s+/g, " ").trim().slice(0, STREAM_LINE);
+  }
+
+  /**
+   * @param {Object} entry a stream entry.
+   * @returns {Object} the entry as a row of rowBox(): its key, its look and what the views draw of it. The hint of
+   * its tint and of why it is blocked sits on the kind, not on the whole row, so it opens beside the kind and stays
+   * off the pager under the last row.
+   */
+  function entryRow(entry) {
+    let look = null;
+    const seen = () => look || (look = entryLook(entry));
+    const radio = entry.kind === "radio" && entry.agent;
+    const ref = entry.ref || {};
+    return {key: `${entry.ts}/${entry.id}`, ts: entry.ts, who: entry.agent || (entry.session ? entry.session.slice(0, 8) : ""), to: radio ? (ref.to.length ? ref.to.join(", ") : "all") : "",
+      stamp: `${entry.waiting ? 1 : 0}${ref.status || ""}${ref.answered || ""}${ref.choice || ""}${ref.gate || ""}`, text: entryLine(entry),
+      sig: () => JSON.stringify([entry, seen().item && withoutOutput(seen().item)]),
+      sender: () => entrySender(entry) || h("span", {class: "agent-link"}, "–"), tag: () => kindPill(entry), whole: () => seen().parts(),
+      get waiting() {
+        return seen().waiting;
+      },
+      get alarm() {
+        return seen().alarm;
+      },
+      get attrs() {
+        return seen().attrs;
+      },
+      dress: (node, tipped) => {
+        if (seen().blocked) {
+          tipped.title = seen().blocked;
+        }
+        return paintTint(node, CardTint.tintOf(streamTintLook(entry)), tipped);
+      }};
   }
 
   const BEHIND_FOOTER = ["expired", "stale"];
@@ -222,20 +293,37 @@
   /**
    * @param {Object[]} items staleRequests().
    * @returns {HTMLElement|null} one collapsed line naming how many stale requests wait and the count per kind; opened it
-   * lists them in place with select all and Delete N. Null without any.
+   * takes its share of the height and lists them in place, page by page (drawStale()), with select all and Delete N.
+   * Null without any.
    */
   function staleFooter(items) {
     if (!items.length) {
       return null;
     }
     const words = BEHIND_FOOTER.map((kind) => [kind, items.filter((item) => item.request === kind).length]).filter(([, count]) => count).map(([kind, count]) => `${count} ${kind}`).join(" · ");
-    const row = (item) => h("li", {class: `entry k-${item.kind}`, "data-ref": keyOf(item), "data-request": item.request},
-      h("div", {class: "msg-meta"}, when(item.ts), pill(ITEM_LABELS[item.kind], KIND_TONES[item.kind]), pill(item.request, REQUEST_TONES[item.request]), item.agent ? agentLink(item.agent) : null),
-      h("p", {class: "text stale-title"}, revealed(item.title)));
     return h("details", {class: "card stale-footer", "data-key": "stale-footer", open: triage.footer, on: {toggle: (event) => {
       triage.footer = event.currentTarget.open;
+      drawStale(items);
     }}}, h("summary", {title: `Expired and stale requests: ${words}; open to select and delete them`}, `${items.length} stale ${items.length === 1 ? "request" : "requests"}`, h("span", {class: "muted"}, ` · ${words}`)),
-    triagePicker(TRIAGE_FOOTER, items), h("ol", {class: "stale-list"}, items.map(row)));
+    triagePicker(TRIAGE_FOOTER, items), h("ol", {class: "stale-list"}), h("div", {class: "stale-foot"}));
+  }
+
+  /**
+   * @param {Object[]} items the stale requests the open footer of the Stream lists.
+   * Fills the footer's list with as many of them as its height holds and its foot with their pager (roomPage()).
+   */
+  function drawStale(items) {
+    const foot = stream.dom && stream.dom.footer;
+    if (!foot || !foot.open || !foot.isConnected) {
+      return;
+    }
+    const made = stream.dom.stale && stream.dom.stale.foot === foot ? stream.dom.stale.rows : new Map();
+    stream.dom.stale = {foot, rows: made};
+    const row = (item) => made.get(keyOf(item)) || made.set(keyOf(item), h("li", {class: `entry k-${item.kind}`, "data-ref": keyOf(item), "data-request": item.request},
+      h("div", {class: "msg-meta"}, when(item.ts), pill(ITEM_LABELS[item.kind], KIND_TONES[item.kind]), pill(item.request, REQUEST_TONES[item.request]), item.agent ? agentLink(item.agent) : null),
+      h("p", {class: "text stale-title"}, revealed(item.title)))).get(keyOf(item));
+    const paged = roomPage({key: "stream/stale", boxes: [foot.querySelector(".stale-list")], count: items.length, gap: ROW_GAP, show: -1, redraw: () => drawStale(items), idOf: (at) => keyOf(items[at]), node: (at) => row(items[at])});
+    foot.querySelector(".stale-foot").replaceChildren(...(paged.pager ? [paged.pager] : []));
   }
 
   /**
@@ -251,52 +339,56 @@
     return [...stream.events, ...stream.entries.filter((entry) => entry.ts >= floor)].filter((entry) => !streamHides(entry, behind, told) && agentRowShown(entry.session, entry.agent) && expiryShown(entry.ref)).sort((a, b) => b.ts - a.ts || (a.id < b.id ? 1 : -1));
   }
 
+  const STREAM_TICKS = 240;
+  const STREAM_CUSTOM = "custom";
+
   /**
-   * @param {boolean|string} [polled] true from a poll: the rows stay when the shown entries, their inbox items, the
-   * stale requests and the error are unchanged; "paged" from the leaf pager (a page turn or the leaf fit): the
-   * list swaps at once, so the fit measures the new page, and a row whose entry and inbox item are unchanged stays the
-   * same element, its console repainted in place; any other call redraws them.
+   * @param {Object[]} rows the rows the Stream shows, the newest first.
+   * @returns {number[]} [from, to] in seconds, the time they span: the picked range up to now or to the moment looked
+   * back at, without a range from the oldest row on. A live end moves in steps of one STREAM_TICKS part of the
+   * range, at least a minute, so a poll without news leaves the span as it is.
+   */
+  function streamRange(rows) {
+    const step = Math.max(60, ui.preset / STREAM_TICKS);
+    const to = ui.asOf === null ? Math.ceil(nowSeconds() / step) * step : ui.asOf;
+    return [ui.preset > 0 ? to - ui.preset : Math.min(to - step, rows.length ? rows[rows.length - 1].ts : to), to];
+  }
+
+  const streamEmpty = () => (stream.error ? emptyState("Stream not readable", stream.error)
+    : emptyState(stream.busy ? "Loading …" : "No entries", activeWaiting() ? "Nothing is waiting for you right now." : "Nothing in the chosen time range and filter."));
+
+  /**
+   * @param {boolean|string} [polled] true from a poll: every row stays while the entries, their inbox items, the
+   * view, the stale requests and the error are unchanged; "paged" from the box itself (a page turn, a pick, another
+   * size); any other call redraws. A row whose entry and inbox item are unchanged stays the same element either
+   * way, its console repainted in place.
    */
   function drawStream(polled) {
     if (!stream.dom || ui.screen !== "stream") {
       return;
     }
     const backlog = staleRequests();
-    const rows = streamRows(backlog);
+    const rows = stream.error ? [] : streamRows(backlog);
     const footer = backlog.filter(expiryShown);
-    const kept = rows.slice(0, FEED_LIMIT);
-    const {shown, pager} = pagedRows("stream", kept, () => drawStream("paged"));
+    const {box, views} = stream.dom;
+    const name = filter.view || STREAM_CUSTOM;
+    if (box.name !== name) {
+      Object.assign(box, {name, open: "", picked: "", group: null, marked: null, drawn: ""});
+      box.root.dataset.rows = name;
+      views.fill();
+    }
     stream.dom.count.textContent = `${rows.length} entries${live() ? " · following live" : ""}`;
-    const footing = footer.length ? [footer.map((item) => [item.kind, item.id, item.request, item.title, item.ts]), triage.footer, triage.picked.get(TRIAGE_FOOTER) || [], ui.busy] : null;
-    const items = shown.map((entry) => (entry.waiting ? inboxOf(entry) : null));
-    const drawn = JSON.stringify([shown, items.map((item) => item && withoutOutput(item)), rows.length, stream.error, rows.length ? null : [stream.busy, activeWaiting()], footing, lifeSig()]);
-    if (polled === true && drawn === stream.dom.drawn) {
-      repaintConsoles(state.inbox);
-      return;
+    const footing = footer.length ? JSON.stringify([footer.map((item) => [item.kind, item.id, item.request, item.title, item.ts]), triage.picked.get(TRIAGE_FOOTER) || [], ui.busy]) : "";
+    if (footing !== stream.dom.footing || (polled !== true && polled !== "paged")) {
+      stream.dom.footing = footing;
+      stream.dom.footer = staleFooter(footer);
+      syncRows(stream.dom.list, [box.root, ...(stream.dom.footer ? [stream.dom.footer] : [])]);
     }
-    stream.dom.drawn = drawn;
-    if (stream.error) {
-      fadeSwap(stream.dom.list, [emptyState("Stream not readable", stream.error)]);
-      return;
+    if (stream.dom.footer) {
+      drawStale(footer);
     }
-    const paged = polled === "paged";
-    const base = JSON.stringify([rows.length, footing, lifeSig()]);
-    const sigs = shown.map((entry, at) => JSON.stringify([entry, items[at] && withoutOutput(items[at])]));
-    const cache = paged && stream.dom.rows && stream.dom.rows.base === base ? stream.dom.rows.nodes : new Map();
-    const keyOfEntry = (entry) => `${entry.ts}/${entry.id}`;
-    const nodes = shown.map((entry, at) => {
-      const was = cache.get(keyOfEntry(entry));
-      return was && was.sig === sigs[at] ? was.node : tintEntry(eventRow(entry), entry);
-    });
-    stream.dom.rows = {base, nodes: new Map(shown.map((entry, at) => [keyOfEntry(entry), {sig: sigs[at], node: nodes[at]}]))};
-    fadeSwap(stream.dom.list, [rows.length
-      ? h("div", {class: "card flush"}, h("ol", {class: "feed"}, nodes), pager,
-        rows.length > kept.length ? h("p", {class: "footnote"}, `${rows.length - kept.length} older entries hidden; narrow down with a filter or the time range.`) : null)
-      : emptyState(stream.busy ? "Loading …" : "No entries", activeWaiting() ? "Nothing is waiting for you right now." : "Nothing in the chosen time range and filter."), staleFooter(footer)],
-    (root, swap) => keepTyping(root, () => keepScroll(root, swap)), paged);
-    if (paged) {
-      repaintConsoles(state.inbox);
-    }
+    drawRowBox(box, rows.map(entryRow), {polled: polled === true, fresh: polled !== true && polled !== "paged", range: streamRange(rows), note: null, mark: JSON.stringify([stream.error, rows.length ? null : [stream.busy, activeWaiting()], lifeSig()])});
+    repaintConsoles(state.inbox);
   }
 
   function streamScreen() {
@@ -311,16 +403,18 @@
     const parts = h("div", {class: "chips", role: "group", "aria-label": "Transcript parts"});
     const saved = h("div", {class: "chips", role: "group", "aria-label": "Saved views"});
     const focus = h("div", {class: "chips"});
-    const list = h("div", {"data-panel": "stream"});
+    const box = rowBox(filter.view || STREAM_CUSTOM, {label: "Stream entries", list: "feed", pager: "stream", who: "Agent", empty: streamEmpty}, () => drawStream("paged"));
+    const views = rowSwitch(box, ["stream-view", "stream-view-back"]);
+    const list = h("div", {class: "rows-screen-list", "data-panel": "stream"}, box.root);
     const options = h("div", {class: "stack stream-filters", role: "group", "aria-label": "Stream filters"}, focus,
       h("h3", {}, "Kinds"), kinds, h("h3", {}, "Transcript parts"), parts, h("h3", {}, "Saved views"), saved, h("h3", {}, "Custom time range"), customRange());
-    stream.dom = {search, count, kinds, parts, saved, focus, list, options};
+    stream.dom = {search, count, kinds, parts, saved, focus, list, options, box, views, footer: null, footing: ""};
     window.setTimeout(() => {
       drawFilters();
       drawStream();
       fetchEvents();
     }, 0);
-    return h("div", {}, PageBar.tools("stream", boxHead("Stream", "filters stream-head", search, count)), list);
+    return h("div", {class: "rows-screen"}, PageBar.tools("stream", boxHead("Stream", "filters stream-head", search, count, views.node)), list);
   }
 
   /**

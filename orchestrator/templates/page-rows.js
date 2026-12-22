@@ -1,0 +1,424 @@
+  const ROW_SPLIT_LEAST = 900;
+  const ROW_CARD_LEAST = 420;
+  const ROW_COLUMN_LEAST = 260;
+  const ROW_GAP = 8;
+  const ROW_CONTROLS = "a, button, input, select, textarea, summary, label, [contenteditable]";
+  const rowListeners = new Map();
+
+  /**
+   * @param {string} name a box of rows.
+   * @returns {string} the view it shows, as ViewStore rows.views keeps it per box; a value outside RowViews.VIEWS,
+   * or none, reads as Lines.
+   */
+  const rowView = (name) => RowViews.viewOf(ViewStore.get("rows.views")[name]);
+
+  /**
+   * A row, as a page hands it to a box of rows: key names it for good; stamp is a short text that changes whenever
+   * the row would draw otherwise, and sig() the whole of what it draws; ts is its time in seconds; who names the
+   * agent or actor it belongs to and sender() draws that one with a small face; to names the recipient, "" for none;
+   * tag() draws its kind; text is its one line; waiting marks a row that waits for the operator, alarm an alarm;
+   * attrs are the attributes of its element, class included; whole() draws the whole entry with every action it
+   * has; dress(node, tipped) paints the element and puts its hint on tipped.
+   *
+   * @param {string} name the box, and the key of its view in ViewStore rows.views.
+   * @param {Object} words {label, list, pager, who, empty}: the name of the box for a screen reader, the class of its
+   * lists (feed), the key of its pager, the word for who a row belongs to (Agent, Actor) and empty(), which draws
+   * what the box says without rows.
+   * @param {Function} redraw draws the page's rows anew by calling drawRowBox() again.
+   * @returns {Object} the box: root is its element, which fills the height its parent gives it.
+   */
+  function rowBox(name, words, redraw) {
+    const body = h("div", {class: "rows-body"});
+    const foot = h("div", {class: "rows-foot"});
+    const box = {name, words, redraw, body, foot, root: null, rows: [], byKey: new Map(), view: "", frame: null, open: "", picked: "", group: null, marked: null,
+      at: {}, reveal: "", drawn: "", nodes: new Map(), used: new Map(), shown: [], paged: null};
+    box.root = h("div", {class: "rows-box card flush", "data-rows": name, role: "region", "aria-label": words.label}, body, foot);
+    body.addEventListener("click", (event) => rowClick(box, event));
+    body.addEventListener("keydown", (event) => rowKey(box, event));
+    body.addEventListener("focusin", (event) => rowFocused(box, event));
+    return box;
+  }
+
+  /**
+   * @param {Object} box a box of rows.
+   * @param {string[]} keys the Shortcuts.TABLE ids of the keys that step to the next and to the previous view.
+   * @returns {Object} {node, fill}: one group of icon buttons, one per view, the shown one pressed; fill() sets it to
+   * the view of the box's name, as after the page gave the box another name. The button of the next and of the
+   * previous view carry the two keys, so pressKey() finds them.
+   */
+  function rowSwitch(box, keys) {
+    const node = h("div", {class: "segmented row-switch", role: "group", "aria-label": "View"});
+    const pick = (id) => {
+      const focused = node.contains(document.activeElement);
+      ViewStore.update("rows.views", (views) => ({...views, [box.name]: id}));
+      if (focused) {
+        node.querySelector(`[data-view="${id}"]`).focus();
+      }
+    };
+    const fill = () => {
+      const view = rowView(box.name);
+      node.replaceChildren(...RowViews.VIEWS.map(([id, label, glyph]) => {
+        const key = id === RowViews.step(view, 1) ? keys[0] : id === RowViews.step(view, -1) ? keys[1] : "";
+        return h("button", {type: "button", class: "icon-only", "data-view": id, "aria-pressed": String(id === view), ...(key ? keyAttrs(key, named(label)) : named(label)), on: {click: () => pick(id)}}, icon(glyph));
+      }));
+    };
+    if (rowListeners.has(keys[0])) {
+      rowListeners.get(keys[0])();
+    }
+    rowListeners.set(keys[0], ViewStore.on("rows.views", () => {
+      if (node.isConnected) {
+        fill();
+        box.redraw();
+      }
+    }));
+    fill();
+    return {node, fill};
+  }
+
+  /**
+   * @param {Object} box a box of rows.
+   * @param {Object} row one of its rows.
+   * @param {string} form how the row shows: line, card, brick or pane.
+   * @param {Function} build () => its element in that form.
+   * @returns {Element} the element of the last draw while the row and whether it is open are unchanged, so a redraw
+   * keeps what was typed and focused inside it; else a new one.
+   */
+  function rowNode(box, row, form, build) {
+    const id = `${form}:${row.key}`;
+    if (box.used.has(id)) {
+      return box.used.get(id).node;
+    }
+    const sig = `${box.open === row.key}|${row.sig()}`;
+    const was = box.nodes.get(id);
+    const node = was && was.sig === sig ? was.node : build();
+    box.used.set(id, {sig, node});
+    box.shown.push(row.key);
+    return node;
+  }
+
+  const rowWaits = (row) => h("span", {class: "row-flag"}, row.waiting ? h("span", {class: "row-wait", role: "img", ...named("Waits for you")}, icon("bi-hourglass-split")) : null);
+  const rowRoute = (row) => h("span", {class: "row-who"}, row.sender(), row.to ? [icon("bi-arrow-right"), h("span", {class: "row-to"}, row.to)] : null);
+  const rowStop = (row, cls, open) => ({...row.attrs, class: `${row.attrs.class} ${cls} row-stop${open ? " open" : ""}`, "data-row": row.key, "data-stop": `row:${row.key}`, tabindex: "-1"});
+
+  /**
+   * @param {Object} box a box of rows.
+   * @param {Object} row one of its rows.
+   * @returns {Element} the row on one line: time, small face, sender → recipient, kind and its text, cut where the
+   * line ends; the open row holds the whole entry under the line.
+   */
+  function rowLine(box, row) {
+    const open = box.open === row.key;
+    const tag = h("span", {class: "row-kind"}, row.tag());
+    const node = h("li", {...rowStop(row, "row-line", open), "aria-expanded": String(open)},
+      h("div", {class: "row-head"}, rowWaits(row), when(row.ts), rowRoute(row), tag, h("span", {class: "row-text"}, row.text)),
+      open ? h("div", {class: "row-whole"}, row.whole()) : null);
+    return row.dress(node, tag);
+  }
+
+  /**
+   * @param {Object} box a box of rows.
+   * @param {Element} host the element that holds the part.
+   * @param {string} id the part among the parts of the box's frame.
+   * @param {Function} make () => its element.
+   * @returns {Element} the part of that id inside host, made once per frame, so what it holds survives a redraw.
+   */
+  function rowPart(box, host, id, make) {
+    if (!box.frame.parts.has(id)) {
+      box.frame.parts.set(id, make());
+      host.append(box.frame.parts.get(id));
+    }
+    return box.frame.parts.get(id);
+  }
+
+  /**
+   * @param {Object} box a box of rows.
+   * @param {Element} host the element that holds the list.
+   * @param {string} id the list among the parts of the box's frame, and the name of its group of stops.
+   * @param {string} cls the classes of the list besides rows-list.
+   * @returns {Element} the list of that id inside host (rowPart()).
+   */
+  const rowList = (box, host, id, cls) => rowPart(box, host, id, () => h("ol", {class: `${cls} rows-list`, "data-stops": id}));
+
+  /**
+   * @param {Object} box a box of rows.
+   * @param {Object[]} rows the rows a list shows.
+   * @returns {number} the index of the row the shown page must hold, -1 for none: the row box.reveal names, else the
+   * row that holds the focus.
+   */
+  function rowShown(box, rows) {
+    const held = box.body.contains(document.activeElement) ? document.activeElement.closest("[data-row]") : null;
+    const key = box.reveal || (held ? held.dataset.row : "");
+    return key ? rows.findIndex((row) => row.key === key) : -1;
+  }
+
+  /**
+   * @param {Object} box a box of rows.
+   * @param {Element[]} lists the lists to fill, the first from top to bottom, then the next.
+   * @param {string} key the pager key of the lists.
+   * @param {Object[]} rows their rows.
+   * @param {string} form line, card or brick.
+   * @returns {Object} roomPage() of the rows in that form.
+   */
+  function rowPage(box, lists, key, rows, form) {
+    const build = {line: rowLine, card: rowCard, brick: rowBrick}[form];
+    return roomPage({key, boxes: lists, count: rows.length, gap: form === "card" ? ROW_GAP : 0, show: rowShown(box, rows), redraw: box.redraw,
+      idOf: (at) => `${form}:${rows[at].key}${box.open === rows[at].key ? "+" : ""}`, node: (at) => rowNode(box, rows[at], form, () => build(box, rows[at]))});
+  }
+
+  /**
+   * @param {Object} box a box of rows.
+   * @param {string} view the view to draw, one of RowViews.VIEWS.
+   * @returns {string} the frame that view takes at this width: List and content under ROW_SPLIT_LEAST pixels is
+   * Lines.
+   */
+  const rowFrame = (box, view) => (view === "split" && box.root.getBoundingClientRect().width < ROW_SPLIT_LEAST ? "lines" : view);
+
+  /**
+   * @param {Object} box a box of rows.
+   * @param {Object[]} rows its rows, the newest first.
+   * @param {Object} how {polled, fresh, range, note, mark}: polled is true for a draw after a poll, which leaves every
+   * element alone while no row, no view and no state of the box changed; fresh is true for a draw that builds every
+   * row anew, as after something a row shows beyond its own data arrived, such as a loaded diff; range is [from, to]
+   * in seconds, the time the rows span; note is a node for the left of the foot, or null; mark is a text that changes
+   * whenever the note does.
+   * @returns {boolean} whether the box drew.
+   */
+  function drawRowBox(box, rows, how) {
+    const view = rowView(box.name);
+    const frame = rowFrame(box, view);
+    box.rows = rows;
+    box.byKey = new Map(rows.map((row) => [row.key, row]));
+    if (how.polled && rowDrawn(box, frame, how) === box.drawn) {
+      return false;
+    }
+    if (!box.frame || box.frame.view !== frame) {
+      box.frame = {view: frame, parts: new Map()};
+      box.body.replaceChildren();
+      box.body.className = "rows-body";
+      box.nodes = new Map();
+      [box.picked, box.open] = frame === "split" ? [box.open || box.picked, ""] : [box.picked, box.open];
+    }
+    box.view = view;
+    box.root.dataset.view = view;
+    box.root.dataset.frame = frame;
+    const held = box.body.contains(document.activeElement) ? document.activeElement : null;
+    const stop = held ? held.closest("[data-stop]") : null;
+    const lost = stop ? {id: stop.dataset.stop, group: stop.closest("[data-stops]").dataset.stops, inner: held !== stop} : null;
+    [box.used, box.shown] = [new Map(), []];
+    if (how.fresh) {
+      box.nodes = new Map();
+    }
+    const empty = !rows.length;
+    box.root.classList.toggle("rows-empty", empty);
+    if (empty) {
+      box.frame = null;
+      box.body.replaceChildren(box.words.empty());
+    }
+    const draws = {lines: rowLinesView, split: rowSplitView, cards: rowCardsView, grouped: rowGroupedView, columns: rowColumnsView, timeline: rowTimelineView};
+    keepTyping(box.body, () => keepScroll(box.body, () => {
+      box.paged = empty ? null : draws[frame](box, how);
+    }));
+    box.nodes = box.used;
+    box.reveal = "";
+    const turned = box.foot.contains(document.activeElement) ? document.activeElement.getAttribute("aria-label") : "";
+    const span = box.paged && box.paged.last && frame !== "grouped" && frame !== "timeline" ? `${box.paged.first + 1}–${box.paged.last} of ${rows.length}` : "";
+    box.foot.replaceChildren(h("span", {class: "rows-note muted"}, how.note, span ? h("span", {class: "rows-span"}, span) : null), ...(box.paged && box.paged.pager ? [box.paged.pager] : []));
+    if (turned) {
+      const turns = [...box.foot.querySelectorAll(".leaf-pager-turn:not(:disabled)")];
+      (turns.find((node) => node.getAttribute("aria-label") === turned) || turns[0] || box.body.querySelector('[tabindex="0"]') || box.root).focus({preventScroll: true});
+    }
+    rowStops(box, lost);
+    box.drawn = rowDrawn(box, frame, how);
+    return true;
+  }
+
+  /**
+   * @param {Object} box a box of rows.
+   * @param {string} frame the frame it draws.
+   * @param {Object} how drawRowBox()'s how.
+   * @returns {string} a text that changes whenever a draw would show something else: the frame, the name and the
+   * state of the box, the range, the key and stamp of every row and the whole of every row shown.
+   */
+  function rowDrawn(box, frame, how) {
+    const shown = box.shown.map((key) => (box.byKey.has(key) ? box.byKey.get(key).sig() : "")).join("\u0001");
+    return [frame, box.name, box.open, box.picked, box.group, JSON.stringify(box.marked), how.range.map(Math.round).join("-"), how.mark, box.rows.map((row) => `${row.key}:${row.stamp}`).join("|"), shown].join("\u0002");
+  }
+
+  /**
+   * @param {Object} box a box of rows.
+   * @param {Object|null} lost {id, group, inner}: the stop that held the focus before the draw, the group of stops it
+   * stood in and whether the focus was on a control inside it; null when the focus was elsewhere.
+   * Gives every group of stops one tab stop, the one the group last had, else its first; and gives the focus back to
+   * the stop that held it, or to the nearest one left when that stop is gone.
+   */
+  function rowStops(box, lost) {
+    box.body.querySelectorAll("[data-stops]").forEach((group) => {
+      const stops = [...group.querySelectorAll("[data-stop]")];
+      const kept = stops.find((node) => node.dataset.stop === box.at[group.dataset.stops]) || stops[0];
+      stops.forEach((node) => node.setAttribute("tabindex", node === kept ? "0" : "-1"));
+    });
+    if (!lost || box.body.contains(document.activeElement)) {
+      return;
+    }
+    const group = box.body.querySelector(`[data-stops="${CSS.escape(lost.group)}"]`) || box.body.querySelector("[data-stops]");
+    const stops = group ? [...group.querySelectorAll("[data-stop]")] : [];
+    const again = stops.find((node) => node.dataset.stop === lost.id) || stops.find((node) => node.getAttribute("tabindex") === "0");
+    if (again) {
+      again.focus({preventScroll: true});
+    }
+  }
+
+  function rowFocused(box, event) {
+    const stop = event.target.closest("[data-stop]");
+    if (stop && stop === event.target) {
+      const group = stop.closest("[data-stops]");
+      box.at[group.dataset.stops] = stop.dataset.stop;
+      group.querySelectorAll('[data-stop][tabindex="0"]').forEach((node) => node.setAttribute("tabindex", "-1"));
+      stop.setAttribute("tabindex", "0");
+      if (box.frame && box.frame.view === "split" && stop.dataset.row && box.picked !== stop.dataset.row) {
+        box.picked = stop.dataset.row;
+        box.redraw();
+      }
+    }
+  }
+
+  /**
+   * @param {Object} box a box of rows.
+   * @param {Element} stop a stop of the box: a row, a group or a mark.
+   * Does what a click or Enter on it means: a row opens or closes in place, or shows on the right in List and
+   * content; a group lists or folds its rows; a mark lists the entries it stands for.
+   */
+  function rowAct(box, stop) {
+    box.at[stop.closest("[data-stops]").dataset.stops] = stop.dataset.stop;
+    if (stop.dataset.group !== undefined) {
+      box.group = box.group === stop.dataset.group ? null : stop.dataset.group;
+    } else if (stop.dataset.mark !== undefined) {
+      const marked = {who: stop.dataset.who, keys: stop.dataset.mark.split("\u0001")};
+      box.marked = box.marked && box.marked.who === marked.who && box.marked.keys.join() === marked.keys.join() ? null : marked;
+    } else if (box.frame.view === "split") {
+      box.picked = stop.dataset.row;
+    } else if (!stop.classList.contains("row-card")) {
+      box.open = box.open === stop.dataset.row ? "" : stop.dataset.row;
+      box.reveal = stop.dataset.row;
+    }
+    box.redraw();
+    const again = [...box.body.querySelectorAll("[data-stop]")].find((node) => node.dataset.stop === stop.dataset.stop);
+    if (again) {
+      again.focus({preventScroll: true});
+    }
+  }
+
+  function rowClick(box, event) {
+    const stop = event.target.closest("[data-stop]");
+    const control = event.target.closest(ROW_CONTROLS);
+    const picked = window.getSelection();
+    if (!stop || (control && control !== stop && stop.contains(control)) || event.target.closest(".row-whole") || (!picked.isCollapsed && stop.contains(picked.anchorNode))) {
+      return;
+    }
+    rowAct(box, stop);
+  }
+
+  /**
+   * @param {Object} box a box of rows.
+   * @param {Element} from the stop that holds the focus.
+   * @param {string} key an arrow key, Home, End, PageUp or PageDown.
+   * @returns {boolean} whether the key moved. In a plain list up and down step through the stops and turn the page at
+   * its ends, left and right turn it. Where stops stand in lanes (the columns of Cards and Columns), up and down step
+   * along the lane, then turn its own pager or go on in the lane beside it, and left and right reach the lane
+   * beside. On the Timeline left and right step along the marks of a lane, up and down reach the nearest mark of the
+   * lane above or below. Home and End reach the ends of the lane, PageUp and PageDown turn the page.
+   */
+  function rowMove(box, from, key) {
+    const group = from.closest("[data-stops]");
+    const stops = [...group.querySelectorAll("[data-stop]")];
+    const laneOf = (node) => {
+      const lane = node.closest("[data-lane]");
+      return lane && group.contains(lane) ? lane.dataset.lane : "";
+    };
+    const lanes = [...new Set(stops.map(laneOf))];
+    const own = stops.filter((node) => laneOf(node) === laneOf(from));
+    const beside = (by) => stops.filter((node) => laneOf(node) === lanes[lanes.indexOf(laneOf(from)) + by]);
+    const paged = group.dataset.stops === "main" ? box.paged : null;
+    const go = (next) => {
+      if (next) {
+        next.focus({preventScroll: true});
+      }
+      return Boolean(next);
+    };
+    const ends = (list, by) => (by > 0 ? list[0] : list[list.length - 1]);
+    const turn = (by) => {
+      if (!paged || paged.page + by < 0 || paged.page + by >= paged.pages) {
+        return false;
+      }
+      paged.open(paged.page + by);
+      return go(ends([...box.body.querySelectorAll('[data-stops="main"] [data-stop]')], by));
+    };
+    const laneTurn = (by) => {
+      const lane = from.closest(".rows-column");
+      const button = lane ? lane.querySelector(`.leaf-pager-turn[aria-label="${by > 0 ? "Next page" : "Previous page"}"]:not(:disabled)`) : null;
+      if (!button) {
+        return false;
+      }
+      button.click();
+      return go(ends([...lane.querySelectorAll("[data-stop]")], by));
+    };
+    const by = {ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1}[key];
+    const along = key === "ArrowDown" || key === "ArrowUp";
+    if (!by) {
+      return {Home: () => go(own[0]), End: () => go(own[own.length - 1]), PageDown: () => turn(1), PageUp: () => turn(-1)}[key]();
+    }
+    if (box.frame.view === "timeline" && paged) {
+      const left = from.getBoundingClientRect().left;
+      const near = (list) => [...list].sort((one, two) => Math.abs(one.getBoundingClientRect().left - left) - Math.abs(two.getBoundingClientRect().left - left))[0];
+      return along ? go(near(beside(by))) || turn(by) : go(own[own.indexOf(from) + by]);
+    }
+    if (laneOf(from) === "") {
+      return (along && go(stops[stops.indexOf(from) + by])) || turn(by);
+    }
+    if (along) {
+      return go(own[own.indexOf(from) + by]) || laneTurn(by) || (box.frame.view === "cards" && go(ends(beside(by), by))) || (box.frame.view === "cards" && turn(by));
+    }
+    const next = beside(by);
+    return go(next[Math.min(own.indexOf(from), next.length - 1)]) || turn(by);
+  }
+
+  /**
+   * @param {Object} box a box of rows.
+   * @param {KeyboardEvent} event a keydown inside it.
+   * The keyboard alone does what the pointer does: the arrows, Home, End, PageUp and PageDown move (rowMove()), Enter
+   * and Space act on the stop (rowAct()), and Escape closes the open row from anywhere inside it and gives it the focus.
+   */
+  function rowKey(box, event) {
+    const stop = event.target.closest("[data-stop]");
+    if (!stop || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) {
+      return;
+    }
+    if (event.key === "Escape") {
+      if (event.target.closest("input, textarea, select, [contenteditable], details[open]")) {
+        return;
+      }
+      const row = stop.dataset.row;
+      const shut = box.open && box.open === row ? "open" : box.marked && stop.closest('[data-stops="marked"]') ? "marked" : "";
+      if (shut) {
+        event.preventDefault();
+        box[shut] = shut === "open" ? "" : null;
+        box.reveal = shut === "open" ? row : "";
+        box.redraw();
+        const again = shut === "open" ? [...box.body.querySelectorAll("[data-row]")].find((node) => node.dataset.row === row) : box.body.querySelector('[data-stops="main"] [tabindex="0"]');
+        if (again) {
+          again.focus({preventScroll: true});
+        }
+      }
+      return;
+    }
+    if (event.target !== stop) {
+      return;
+    }
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      rowAct(box, stop);
+    } else if (["ArrowDown", "ArrowUp", "ArrowLeft", "ArrowRight", "Home", "End", "PageDown", "PageUp"].includes(event.key) && !event.shiftKey) {
+      rowMove(box, stop, event.key);
+      event.preventDefault();
+    }
+  }
