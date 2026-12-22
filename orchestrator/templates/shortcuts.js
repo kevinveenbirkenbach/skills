@@ -68,7 +68,7 @@ const Shortcuts = (() => {
     {id: "focus-select-all", page: "focus", keys: ["x"], label: "Every file fine, a file never opened keeps Accept disabled", kind: "page", move: "selectAll"},
     {id: "focus-select-none", page: "focus", keys: ["Shift+x"], label: "Every verdict removed", kind: "page", move: "selectNone"},
     {id: "focus-fine", page: "focus", keys: ["d"], label: "The file is fine: on to the next file (swipe right); on the summary D, held too, stops and decides nothing", kind: "page", move: "fine"},
-    {id: "focus-flag", page: "focus", keys: ["a"], label: "Flag the file and open its comment field (swipe left); on the summary Cancel: reject the card", kind: "page", move: "flag"},
+    {id: "focus-flag", page: "focus", keys: ["a"], label: "Flag the file and open its comment field, or go on to the next file when it holds a comment (swipe left); on the summary Cancel: reject the card", kind: "page", move: "flag"},
     {id: "focus-card-before", page: "focus", keys: ["w"], label: "The file before in the stream, no verdict; never another card", kind: "page", move: "cardBefore"},
     {id: "focus-card-after", page: "focus", keys: ["s"], label: "The next file in the stream, after the last the summary, no verdict; never another card", kind: "page", move: "cardAfter"},
     {id: "focus-skip", page: "focus", keys: ["PageDown"], label: "Skip the file for now: the next page, no verdict; on the summary Skip: on to the next card", kind: "page", move: "after"},

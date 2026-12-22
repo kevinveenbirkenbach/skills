@@ -327,8 +327,8 @@ table.diff tr.match-mark td, table.diff tr.match-comment td { padding: 4px 10px;
 .file-seen { flex: none; width: 1.2em; text-align: center; line-height: 1; cursor: default; }
 .file-seen[data-seen="seen"] { color: var(--muted); }
 .file-seen[data-seen="unseen"], .file-seen[data-seen="partial"] { color: var(--accent); }
-.match-dot[data-seen="unseen"] { border-color: var(--accent); }
-.match-dot[data-seen="partial"] { border-color: var(--accent); border-style: dashed; }
+.match-dot[data-seen="unseen"] { border-color: var(--accent); background: var(--accent); }
+.match-dot[data-seen="partial"] { border-color: var(--accent); border-style: dashed; background: color-mix(in srgb, var(--accent) 50%, var(--panel)); }
 .match-file tr.hunk[data-fresh] > td { box-shadow: inset 3px 0 var(--accent); }
 .match-focus-open { margin-left: 4px; }
 table.diff.match-file-notes { width: 100%; }

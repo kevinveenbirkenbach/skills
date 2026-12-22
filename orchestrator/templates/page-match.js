@@ -1803,9 +1803,10 @@
   /**
    * @param {object} card the focused card.
    * @param {string} verdict fine or flag, for the file of the open page.
-   * @returns {boolean} whether a file took it: fine goes on to the next page, flag stays and opens the comment field on
-   * the whole file; either counts the file seen on its own page (focusSeen()), since the next key can come before the
-   * frame of its draw; the summary page takes none.
+   * @returns {boolean} whether a file took it: fine, and flag on a file that already holds a comment, go on to the next
+   * page; flag on a file without one stays and opens the comment field on the whole file; either counts the file seen
+   * on its own page (focusSeen()), since the next key can come before the frame of its draw; the summary page takes
+   * none.
    */
   function judgeFile(card, verdict) {
     const focus = matchView.focus;
@@ -1816,7 +1817,7 @@
     focusSeen(card);
     focus.steps.push({path: file.path, before: judgedOf(card).get(file.path) || "", page: focus.page});
     judgeFiles(card, [file.path], verdict);
-    if (verdict === "flag") {
+    if (verdict === "flag" && !marksOf(card).some((mark) => mark.path === file.path)) {
       openDraft(card, file.path, 0, null);
     } else {
       focusGoSoon(card, focus.page + 1);
@@ -2279,7 +2280,7 @@
     const filed = page < (card.files || []).length;
     const bar = (cls, iconName, word, id, hint, disabled, run) => h("button", {type: "button", class: `btn small ${cls}`, disabled, ...named(word, Shortcuts.hint(id, hint)), on: {click: run}}, icon(iconName), h("span", {}, word));
     return h("div", {class: "match-actions match-focus-bar", role: "toolbar", "aria-label": "File actions"},
-      bar("ghost match-focus-flag", "bi-flag", "Flag", "focus-flag", "Flag: the file needs work, its comment field opens (swipe left)", !filed, () => judgeFile(card, "flag")),
+      bar("ghost match-focus-flag", "bi-flag", "Flag", "focus-flag", "Flag: the file needs work, its comment field opens, or the next file when it holds a comment (swipe left)", !filed, () => judgeFile(card, "flag")),
       bar("ghost match-focus-before", "bi-chevron-left", "Back", "focus-before", "Back: the page before, no verdict", page === 0, () => turnPage(card, -1)),
       bar("ghost match-focus-after", "bi-chevron-right", "Next", "focus-after", "Next: the page after, no verdict", !filed, () => turnPage(card, 1)),
       bar("soft match-focus-fine", "bi-check-lg", "Fine", "focus-fine", "Fine: the file is good, on to the next file (swipe right)", !filed, () => judgeFile(card, "fine")));
