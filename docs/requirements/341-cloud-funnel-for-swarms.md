@@ -83,7 +83,7 @@ flowchart TD
 ### Routing log and audit
 
 - [x] Every `route.py` decision writes exactly one `routing.jsonl` line with time, task, harness, class, where, rule or scan, session (unit).
-- [ ] The audit view shows counts per `where` and per rule for a chosen range and links each line to its rule (e2e in CI).
+- [x] The audit view shows counts per `where` and per rule for a chosen range and links each line to its rule (e2e in CI).
 
 ### Start and harnesses
 
@@ -92,7 +92,7 @@ flowchart TD
 
 ### Display
 
-- [ ] A remote agent's avatar shows the cloud plate and a link to its session (e2e in CI).
+- [x] A remote agent's avatar shows the cloud plate and a link to its session (e2e in CI).
 - [ ] The Harbour shows a ship to the cloud island per running cloud task (Harbour requirement 346, its e2e).
 
 ### Tests

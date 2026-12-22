@@ -93,7 +93,7 @@ flowchart TD
 ### Sky and island
 
 - [ ] The Harbour page loads Cosmos v0.6.4 and no longer loads page-sky.js (static asset test).
-- [ ] The scene fills the viewport between the top bar's bottom edge and the dock's top edge within 1 px (e2e bounding boxes).
+- [x] The scene fills the viewport between the top bar's bottom edge and the dock's top edge within 1 px (e2e bounding boxes).
 - [ ] Keys 1, 2, 3 and the top-bar buttons switch between three distinct camera matrices (unit).
 - [ ] Weather "rain" from a stubbed Open-Meteo answer shows the rain layer (unit).
 

@@ -72,7 +72,7 @@ flowchart TD
 ### Gamepad
 
 - [x] A fake pad (`navigator.getGamepads` stub) pressing A on a Match card accepts it; B rejects; Y shows the summary (unit).
-- [ ] D-pad right moves the focus to the nearest focusable control to the right on a page that is not Match (e2e in CI with a stubbed pad).
+- [x] D-pad right moves the focus to the nearest focusable control to the right on a page that is not Match (e2e in CI with a stubbed pad).
 - [x] The first connect shows the map overlay once per browser (unit).
 
 ### Controls tab

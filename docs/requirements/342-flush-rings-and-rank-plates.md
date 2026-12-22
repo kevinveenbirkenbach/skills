@@ -77,8 +77,8 @@ flowchart TD
 
 ### Rings
 
-- [ ] At 26, 40 and 52 px the face pixels reach the inner ring with no background-coloured pixel row between them (pixel probe on a rendered avatar).
-- [ ] The three ring bands touch each other with no gap (same probe).
+- [x] At 26, 40 and 52 px the face pixels reach the inner ring with no background-coloured pixel row between them (pixel probe on a rendered avatar).
+- [x] The three ring bands touch each other with no gap (same probe).
 
 ### Plates
 
@@ -86,7 +86,7 @@ flowchart TD
 - [ ] The plate's horizontal centre equals the circle's centre within 1 px and its top lies inside the circle's lower edge (e2e bounding boxes).
 - [ ] The plate shows the rank insignia and the rank number only (DOM text equals the number).
 - [ ] Every view in the survey table shows its new placement (e2e per view).
-- [ ] The deck strip avatars carry no verdict dot and do carry a plate (e2e).
+- [x] The deck strip avatars carry no verdict dot and do carry a plate (e2e).
 
 ### Tests
 
