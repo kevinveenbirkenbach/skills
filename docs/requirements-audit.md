@@ -82,8 +82,11 @@ touches several files or adds a script, large adds a part that does not exist ye
 - `tests/test_hub_one_confirmation.py`, `OneConfirmationCase.released()`: it waits until the job is listed, not until the
   batch has ended, so `test_an_approved_card_stays_greyed_tells_its_agent_and_no_command_card_appears` fails about once in
   ten runs at the base. With `self.drained()` after `self.settle(check)` it passed 75 of 75 runs, without it 27 of 30.
-- `tests/test_orchestrator_migration.py`: the limit of 120 seconds for one `orchestrator.sh install` ran out in two runs
-  of the whole suite with five workers on four cores. Alone, the file passes.
+- `tests/test_radio.py`, `test_listener_yields_to_a_newer_one`: `write_text("0")` empties the pid file before it fills
+  it, and a listener that reads it in between writes its own pid back and never ends. Under load it failed 5 of 120 runs
+  at the base; with the file put in place by a rename it passed 200 of 200.
+- `tests/test_orchestrator_migration.py`: the limit of 120 seconds for one `orchestrator.sh install` ran out in three of
+  four runs of the whole suite with three to five workers on four cores. Alone, these tests pass.
 
 ### Ticked boxes that do not hold as worded today
 
