@@ -1,5 +1,5 @@
   const BULK_OVER = "kvb-orchestrator.match-bulk-over";
-  const BULK_HINT = "Accept selected: a sheet lists what each selected commit card carries, then one passkey signature accepts them all without their seen walk";
+  const BULK_HINT = "Accept selected commit cards: a sheet lists what each selected commit card carries, then one passkey signature accepts them all without their seen walk";
   const bulkView = {picked: new Set(), watched: false, slot: null};
 
   const bulkOver = () => BulkSheet.threshold(stored(BULK_OVER, undefined));
@@ -36,7 +36,7 @@
       drawMatch(true);
     }}});
     box.checked = bulkView.picked.has(card.id);
-    return h("label", {class: "pill match-bulk-pick", "data-tip": "Select: this commit card joins Accept selected"}, box, "Select");
+    return h("label", {class: "pill match-bulk-pick", "data-tip": "Select: this commit card joins Accept selected commit cards"}, box, "Select");
   }
 
   /**
@@ -54,7 +54,7 @@
       return;
     }
     const count = bulkChosen().length;
-    bulkView.slot.replaceChildren(...(bulkOn() ? [h("button", {type: "button", class: "btn small primary match-bulk-accept", ...named(`Accept selected (${count})`, BULK_HINT), on: {click: bulkSheet}}, icon("bi-check2-all"), `Accept selected ${count}`)] : []));
+    bulkView.slot.replaceChildren(...(bulkOn() ? [h("button", {type: "button", class: "btn small primary match-bulk-accept", ...named(`Accept selected commit cards (${count})`, BULK_HINT), on: {click: bulkSheet}}, icon("bi-check2-all"), `Accept selected commit cards (${count})`)] : []));
   }
 
   /**

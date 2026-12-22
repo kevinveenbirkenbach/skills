@@ -23,9 +23,8 @@
 .match-size-dots > i { width: 4px; height: 4px; border: 1px solid currentColor; border-radius: 50%; }
 .match-size-dots > i[data-on="true"] { background: currentColor; }
 .options.dialog.match-options { gap: 8px; }
-.options.dialog.match-options .option:not(.other) { position: relative; grid-template-columns: 26px minmax(0, 1fr); column-gap: 10px; align-items: start; width: 100%; padding: 10px 40px 10px 12px; border-radius: 10px; white-space: normal; }
+.options.dialog.match-options .option:not(.other) { position: relative; grid-template-columns: 3.4em minmax(0, 1fr); column-gap: 10px; align-items: start; width: 100%; padding: 10px 40px 10px 12px; border-radius: 10px; white-space: normal; }
 .options.dialog.match-options .option:not(.other) > * { grid-column: 2; }
-.options.dialog.match-options .option:not(.other)::before { content: counter(option); counter-increment: option; display: grid; place-items: center; grid-column: 1; grid-row: 1 / span 4; width: 26px; height: 26px; border-radius: 50%; background: var(--sunken); color: var(--text); font-size: var(--fs-sm); font-weight: 700; }
 .options.dialog.match-options .option > strong { overflow-wrap: anywhere; }
 .options.dialog.match-options .option.recommended:not([aria-pressed="true"]) { border-color: var(--line-strong); box-shadow: none; }
 .options.dialog.match-options .option.recommended > strong::after { content: " ★"; color: var(--warn); }

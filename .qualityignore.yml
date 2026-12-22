@@ -13,3 +13,6 @@
 - rule: coding.implicit-namespace
   paths: ["tests/*.py", "tests/e2e/*.py"]
   reason: pytest collects the top-level test modules in rootdir mode with conftest.py on sys.path; an __init__.py would switch them to package imports; the move into packages comes with the planned tests regrouping (operator decision bb68458a, 2026-12-17)
+- rule: clean.file-lines
+  paths: ["orchestrator/templates/page-match.js"]
+  reason: the Match page was already far above the size limit before requirement 420 added its expired-decline control; splitting it into modules is its own task (operator decision 46669b3d, 2026-12-22)

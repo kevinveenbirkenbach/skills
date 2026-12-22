@@ -188,6 +188,8 @@ table.diff tr.match-mark td, table.diff tr.match-comment td { padding: 4px 10px;
 .match-accept[data-seen="partial"] { --tone: color-mix(in srgb, var(--ok) 50%, #c8d6cc); }
 .match-accept[data-ready] { --tone: color-mix(in srgb, var(--ok) 82%, white); }
 .match-accept[data-ready] .match-act-face { outline: 3px solid color-mix(in srgb, var(--ok) 45%, transparent); outline-offset: 3px; }
+.match-accept[data-count] { position: relative; }
+.match-accept[data-count]::after { content: attr(data-count); position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--ok); color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; pointer-events: none; }
 .match-release[data-state="key"] { --tone: var(--warn); }
 .match-release[data-state="released"] { --tone: color-mix(in srgb, var(--ok) 55%, white); }
 .match-release-state[role="status"] { cursor: default; }

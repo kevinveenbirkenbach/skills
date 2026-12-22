@@ -3154,6 +3154,22 @@
     } else {
       delete button.dataset.seen;
     }
+    countAccept(button, card);
+  }
+
+  /**
+   * @param {HTMLElement} button the deck's Accept button.
+   * @param {object} card the front card; for a multi decision the button carries the number of toggled options as
+   * data-count, drawn as a badge, and its aria-label names it ("Accept 2 options"); every other card drops both.
+   */
+  function countAccept(button, card) {
+    if (card.kind !== "decision" || !card.multi) {
+      delete button.dataset.count;
+      return;
+    }
+    const count = cardToggles(card).size;
+    button.dataset.count = String(count);
+    button.setAttribute("aria-label", `Accept ${count} ${count === 1 ? "option" : "options"}`);
   }
 
   /**
