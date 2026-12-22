@@ -23,6 +23,7 @@ LARGE_AA = 3
 RING_AA = 3
 TARGET = 24
 SKY_VIEWS = ("#tasks/operator", "#tasks/list", "#tasks/board", "#tasks/rasci", "#tasks/gantt", "#tasks/burn", "#rules/keys")
+FILLED_VIEWS = ("#home", "#radio", "#rules/rules", "#tasks/operator")
 LOOK = r"""
   const paint = document.createElement("canvas").getContext("2d", {willReadFrequently: true});
   paint.canvas.width = paint.canvas.height = 1;
@@ -119,6 +120,38 @@ SKY = """(async () => {@HELPERS@@LOOK@
     return low < need && high >= need ? `${pathOf(node)} "${text(node).slice(0, 24)}" ${low.toFixed(2)}` : null;
   }).filter(Boolean);
 })()"""
+FILLED = """(async () => {@HELPERS@@LOOK@
+  await ready();
+  // Buttons, badges and the alarm banner that paint their own opaque colour: their words against that colour.
+  const filled = all('button, summary, a, .badge, .banner .text').filter((node) => seen(node) && !off(node) && text(node)).filter((node) => {
+    const own = rgba(getComputedStyle(node.matches(".banner .text") ? node.closest(".banner") : node).backgroundColor);
+    return own[3] >= 0.999;
+  });
+  return filled.flatMap((holder) => worded(holder).filter((node) => node === holder || !rgba(getComputedStyle(node).backgroundColor)[3]).map((node) => {
+    const {ink, need} = inkOf(node);
+    const [low] = range(ink, backdrop(node));
+    return low < need ? `${pathOf(node)} "${text(node).slice(0, 24)}" ${low.toFixed(2)}` : null;
+  })).filter(Boolean);
+})()"""
+SPOT = """(async () => {@HELPERS@@LOOK@
+  await ready();
+  // Where the pointer has to go: the middle of the first button of a banner.
+  const box = all(".banner .btn").filter(seen)[0].getBoundingClientRect();
+  return [Math.round(box.left + box.width / 2), Math.round(box.top + box.height / 2)];
+})()"""
+HOVERED = """(async () => {@HELPERS@@LOOK@
+  await ready();
+  // The banner button under the pointer: its words against the fill it takes there.
+  const under = all(".banner .btn").filter((node) => node.matches(":hover"));
+  return {
+    hovered: under.length,
+    weak: under.flatMap((holder) => worded(holder).map((node) => {
+      const {ink, need} = inkOf(node);
+      const [low] = range(ink, backdrop(node));
+      return low < need ? `${pathOf(node)} "${text(node).slice(0, 24)}" ${low.toFixed(2)}` : null;
+    })).filter(Boolean),
+  };
+})()"""
 
 
 def probe(source: str) -> str:
@@ -167,3 +200,14 @@ class TestUxReview(base.OrchestratorE2ECase):
                 for view, found in self.walk(f"sky-{theme}-{size[0]}", SKY_VIEWS, size, SKY).items():
                     with self.subTest(theme=theme, width=size[0], view=view):
                         self.assertEqual(found, [])
+
+    def test_filled_controls_keep_their_words_readable(self):
+        for theme in THEMES:
+            self.theme(theme)
+            for view, found in self.walk(f"filled-{theme}", FILLED_VIEWS, DESK, FILLED).items():
+                with self.subTest(theme=theme, view=view):
+                    self.assertEqual(found, [])
+            spot = self.walk(f"spot-{theme}", ("#home",), DESK, SPOT)["#home"]
+            found = self.walk(f"hover-{theme}", ("#home",), DESK, HOVERED, hover=spot)["#home"]
+            with self.subTest(theme=theme, view="banner button under the pointer"):
+                self.assertEqual(found, {"hovered": 1, "weak": []})
