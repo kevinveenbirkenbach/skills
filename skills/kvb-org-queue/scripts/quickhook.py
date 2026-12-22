@@ -95,6 +95,9 @@ def settled(sub: str, raw: str) -> bool:
         and any error leave the event to queue.py.
     """
     watch = script(WATCH)
+    # Trap: a watch.py cut off half way still loads; the queue refuses every command on it, so its last function must be there.
+    if not hasattr(watch, "cli"):
+        return False
     with contextlib.redirect_stdout(io.StringIO()):
         refused = watch.guard_root(hook=True)
     if refused is not None:

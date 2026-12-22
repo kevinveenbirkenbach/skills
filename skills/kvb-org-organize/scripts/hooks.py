@@ -89,7 +89,7 @@ def quickly(script: str, sub: str, raw: str) -> str | None:
     try:
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
             return out.getvalue() if (MODULES.get(path) or imported(path)).settled(sub, raw) else None
-    except Exception:  # noqa: BLE001
+    except (Exception, SystemExit):  # noqa: BLE001
         return None
 
 

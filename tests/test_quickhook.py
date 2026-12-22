@@ -116,21 +116,49 @@ class TestQuickHook(unittest.TestCase):
         self.council.chmod(0o777)
         self.assertTrue(all(code == 0 and "must be a directory" in out for code, out, _ in self.assert_same()))
 
-    def test_a_queue_that_cannot_load_shows_at_the_session_start_and_at_a_heavy_command(self):
+    def copied(self) -> Path:
+        """Returns:
+            A skills folder of the hooks and the queue alone, to break.
+        """
         skills = self.base / "skills"
         for name in ("kvb-org-organize", "kvb-org-queue"):
             shutil.copytree(REPO_ROOT / "skills" / name, skills / name, ignore=shutil.ignore_patterns("__pycache__"))
+        return skills
 
-        def shown(sub: str, command: str) -> str:
-            env = {"PATH": os.environ["PATH"], "HOME": str(self.base), "AGENTS_COUNCIL_ROOT": str(self.council), "AGENTS_COUNCIL_CONFIG": str(self.config)}
-            script = skills / HOOKS.relative_to(REPO_ROOT / "skills")
-            return subprocess.run([sys.executable, "-B", str(script), sub], input=self.event(command), env=env, capture_output=True, text=True, timeout=60, check=False).stderr
+    def hooked(self, skills: Path, sub: str, command: str) -> tuple[int, str]:
+        env = {"PATH": os.environ["PATH"], "HOME": str(self.base), "AGENTS_COUNCIL_ROOT": str(self.council), "AGENTS_COUNCIL_CONFIG": str(self.config)}
+        script = skills / HOOKS.relative_to(REPO_ROOT / "skills")
+        done = subprocess.run([sys.executable, "-B", str(script), sub], input=self.event(command), env=env, capture_output=True, text=True, timeout=60, check=False)
+        return done.returncode, done.stderr
 
-        self.assertEqual(shown("session-start", ""), "")
+    def test_a_queue_that_cannot_load_shows_at_the_session_start_and_at_a_heavy_command(self):
+        skills = self.copied()
+        self.assertEqual(self.hooked(skills, "session-start", ""), (0, ""))
         with (skills / "kvb-org-queue" / "scripts" / "core" / "block.py").open("a", encoding="utf-8") as handle:
             handle.write('\nraise RuntimeError("half an install")\n')
-        self.assertIn("half an install", shown("session-start", ""))
-        self.assertIn("half an install", shown("pre-bash", "make test"))
+        self.assertIn("half an install", self.hooked(skills, "session-start", "")[1])
+        self.assertIn("half an install", self.hooked(skills, "pre-bash", "make test")[1])
+
+    def test_a_quick_file_that_ends_the_process_leaves_every_call_to_the_queue(self):
+        skills = self.copied()
+        quick = skills / "kvb-org-queue" / "scripts" / "quickhook.py"
+        code, refused = self.hooked(skills, "pre-bash", "make test")
+        self.assertEqual(code, 2)
+        for text in ("raise SystemExit(0)\n", "def settled(sub, raw):\n    raise SystemExit(0)\n", "def settled(\n", ""):
+            with self.subTest(quick=text):
+                quick.write_text(text, encoding="utf-8")
+                self.assertEqual(self.hooked(skills, "pre-bash", "make test"), (2, refused))
+
+    def test_a_watch_cut_off_half_way_refuses_light_commands_as_the_queue_does(self):
+        skills = self.copied()
+        watch = skills / "kvb-org-organize" / "scripts" / "watch.py"
+        lines = watch.read_text(encoding="utf-8").splitlines(keepends=True)
+        heavy = next(number for number, line in enumerate(lines) if line.startswith("def heavy("))
+        cut = next(number for number, line in enumerate(lines) if number > heavy and line.startswith("def "))
+        watch.write_text("".join(lines[:cut]), encoding="utf-8")
+        with_quick = self.hooked(skills, "pre-bash", "ls")
+        (skills / "kvb-org-queue" / "scripts" / "quickhook.py").unlink()
+        self.assertEqual((with_quick[0], self.hooked(skills, "pre-bash", "ls")[0]), (2, 2))
 
     def test_only_a_call_the_queue_has_to_judge_loads_its_core(self):
         quick = [(sub, 10.0, self.event(command)) for sub in ("block", "gate") for command in (*LIGHT, *GATED)]
