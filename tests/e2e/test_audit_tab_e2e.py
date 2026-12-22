@@ -26,10 +26,8 @@ AUDIT = """(async () => {@HELPERS@
   select.dispatchEvent(new Event("change"));
   await until(() => all("#main .audit-row").every((row) => row.dataset.kind === "score.set"), 5000);
   const filtered = rows();
-  const opened = document.querySelector("#main .audit-row summary");
-  opened.click();
-  await sleep(200);
-  return {first, warn, filtered, payload: text(document.querySelector("#main .audit-row details[open] .audit-payload")), wide: document.documentElement.scrollWidth > innerWidth + 1};
+  const opened = await wholeEntry(document.querySelector("#main .audit-row"));
+  return {first, warn, filtered, payload: text(opened ? opened.querySelector(".audit-payload") : null), wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 DATA = """(async () => {@HELPERS@
   const stores = await until(() => all("#main .data-store").length ? all("#main .data-store") : null, 10000);

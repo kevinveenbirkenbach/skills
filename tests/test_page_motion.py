@@ -34,6 +34,7 @@ ALLOWED = (
     ("page-data.js", "drawer.replaceChildren();", "hidden: the row drawer is hidden on the line before it empties"),
     ("page-context.js", "ctxMenu.mark.remove();", "the pin area outline follows the pointer between menu rows; a fading copy would mark two areas at once"),
     ("page-tabflyout.js", "rows.slice(depth + 1).forEach((row) => row.remove());", "deeper flyout rows give way to the picked branch's row in the same spot, so a fade would show both"),
+    ("page-leafpager.js", "[...parent.children].filter((child) => !kept.has(child)).forEach((child) => child.remove());", "the entries of a turned page give way to the next page's in the same spot while roomPage() measures them, so a fade would show both"),
     ("queueclock.js", "item.remove();", "reduced motion: a done dial card leaves at once, without the turn past 12 o'clock"),
     ("queueclock.js", "list.ownerDocument.defaultView.setTimeout(() => item.remove(), MOTION_MS);", "a done dial card already turns past 12 o'clock and fades through its own transition for MOTION_MS"),
 )

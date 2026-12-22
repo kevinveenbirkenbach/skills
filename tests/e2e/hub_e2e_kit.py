@@ -189,6 +189,25 @@ HELPERS = """
   const boardTasks = async () => [...new Set((await boardPages(() => all("#main .kanban-card").map((node) => node.dataset.task))).flat())].sort();
   const text = (node) => (node ? node.textContent.trim() : null);
   const name = (node) => (node ? node.getAttribute("aria-label") || text(node) : null);
+  const wholeEntry = async (row) => {
+    if (!row || row.dataset.row === undefined) {
+      return row || null;
+    }
+    const key = row.dataset.row;
+    const whole = () => all("#main [data-row]").find((node) => node.dataset.row === key && (node.matches(".row-card, .row-pane") || node.querySelector(":scope > .row-whole"))) || null;
+    if (!whole()) {
+      const line = all("#main [data-row]").find((node) => node.dataset.row === key);
+      (line.querySelector(":scope > .row-head") || line).click();
+    }
+    return until(whole, 5000);
+  };
+  const rowView = async (view) => {
+    const button = await until(() => document.querySelector(`#page-tools .row-switch [data-view="${view}"]`), 8000);
+    if (button && button.getAttribute("aria-pressed") !== "true") {
+      button.click();
+    }
+    return until(() => document.querySelector(`#main .rows-box[data-view="${view}"]`), 8000);
+  };
   const streamShowsAll = async () => {
     const chip = await until(() => all("#main .chip").find((node) => text(node) === "only waiting"), 8000);
     if (chip && chip.getAttribute("aria-pressed") === "true") {

@@ -111,23 +111,38 @@ const music = () => {
 };
 
 const streamDraws = async () => {
-  const list = new El();
+  class Box extends El {
+    constructor() { super(); Object.assign(this, {dataset: {}, classList: {toggle: () => null}}); }
+    addEventListener() {}
+    getBoundingClientRect() { return {width: 1200, height: 800}; }
+    contains() { return false; }
+    querySelectorAll() { return []; }
+    replaceWith() {}
+  }
   const requests = [];
   let answer = null;
+  let built = 0;
   const entry = (id, text) => ({id, ts: 100, kind: "radio", waiting: false, text});
+  const view = (box) => {
+    built += 1;
+    box.rows.forEach((row) => box.shown.push(row.key));
+    return {first: 0, last: box.rows.length, page: 0, pages: 1, pager: null, open: () => null};
+  };
   const context = {
-    El, STREAM_KEEP: 2000, STREAM_WAIT: 20, AbortSignal,
-    stream: {key: null, events: [entry("radio:1", "a")], entries: [], last: 0, sessions: {}, busy: false, again: false, dom: {count: new El(), list}, error: "", tag: ""},
-    state: {inbox: []}, ui: {screen: "stream", preset: 0, offline: false}, FEED_LIMIT: 400, pagedRows: (key, rows) => ({shown: rows, pager: null}),
-    live: () => true, nowSeconds: () => 200, activeWaiting: () => false, emptyState: () => new El(), agentRowShown: () => true, lifeSig: () => "[]", lifeLine: () => null,
-    keepTyping: (_, fn) => fn(), keepScroll: (_, fn) => fn(), h: () => new El(), tintEntry: (row) => row, repaintConsoles: () => {}, stored: () => null,
-    fadeSwap: (box, nodes, around) => (around ? around(box, () => box.replaceChildren(...nodes)) : box.replaceChildren(...nodes)),
+    El, STREAM_KEEP: 2000, STREAM_WAIT: 20, AbortSignal, RowViews: require(`${dir}/rowviews.js`), ViewStore: {get: () => ({})}, filter: {view: "all"}, document: {activeElement: null},
+    stream: {key: null, events: [entry("radio:1", "a")], entries: [], last: 0, sessions: {}, busy: false, again: false, dom: null, error: "", tag: ""},
+    state: {inbox: []}, ui: {screen: "stream", preset: 0, offline: false, asOf: null},
+    live: () => true, nowSeconds: () => 200, activeWaiting: () => false, emptyState: () => new Box(), agentRowShown: () => true, lifeSig: () => "[]", lifeLine: () => null,
+    keepTyping: (_, fn) => fn(), keepScroll: (_, fn) => fn(), h: () => new Box(), repaintConsoles: () => {}, stored: () => null, syncRows: () => {}, withoutOutput: (item) => item,
+    rowLinesView: view, rowSplitView: view, rowCardsView: view, rowGroupedView: view, rowColumnsView: view, rowTimelineView: view,
     windowKey: () => "w", windowQuery: () => "from=0", filterQuery: () => "kinds=radio",
     fetch: async (url, options) => { requests.push(options.headers["If-None-Match"] || ""); return answer; },
   };
-  vm.runInNewContext(`${read("expiry.js")}\n${read("page-expiry.js")}\n${read("page-stream.js")}\neventRow = () => new El();`, context);
+  vm.runInNewContext(`${read("expiry.js")}\n${read("page-expiry.js")}\n${read("page-rows.js")}\n${read("page-stream.js")}
+    stream.dom = {count: new El(), list: new El(), views: {fill: () => null}, footer: null, footing: "",
+      box: rowBox("all", {label: "Stream entries", list: "feed", pager: "stream", who: "Agent", empty: streamEmpty}, () => drawStream("paged"))};`, context);
   const draws = [];
-  const note = (name) => draws.push([name, list.replaced]);
+  const note = (name) => draws.push([name, built]);
   context.drawStream(true);
   note("first");
   context.drawStream(true);
