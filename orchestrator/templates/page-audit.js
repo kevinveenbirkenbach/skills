@@ -50,7 +50,7 @@
       h("pre", {class: "audit-payload", "aria-label": `Payload of row ${row.seq}`}, revealedLines(payload))];
     };
     return {key: String(row.seq), ts: row.ts, who: row.actor, to: "", stamp: broken ? "broken" : "", text: revealed(row.item), waiting: false, alarm: broken,
-      sig: () => JSON.stringify([row, broken]), sender: () => (people()[agentKey(row.actor)] ? agentLink(row.actor) : h("span", {class: "agent-link audit-actor"}, revealed(row.actor))),
+      sig: () => JSON.stringify([row, broken]), sender: () => (people()[agentKey(row.actor)] ? agentLink(row.actor, false, null, {px: ROW_FACE}) : h("span", {class: "agent-link audit-actor"}, revealed(row.actor))),
       tag: () => [pill(row.kind, tone), flaw()], whole, attrs: {class: `audit-row row-stacked${broken ? " broken" : ""}`, "data-seq": String(row.seq), "data-kind": row.kind}, dress: (node) => node};
   }
 

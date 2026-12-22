@@ -219,11 +219,13 @@
 
   /**
    * @param {Object} entry a stream entry.
+   * @param {Object} [look] ringedFace()'s look, as for a face of another size than the usual one.
    * @returns {Node|null} who it is of: the agent with its face, under its name of that time, else the start of its
    * session id; null without either.
    */
-  function entrySender(entry) {
-    const renamed = entry.now && entry.now !== entry.agent ? h("span", {title: `now: ${entry.now}`}, agentLink(entry.agent)) : agentLink(entry.agent);
+  function entrySender(entry, look) {
+    const link = agentLink(entry.agent, false, null, look);
+    const renamed = entry.now && entry.now !== entry.agent ? h("span", {title: `now: ${entry.now}`}, link) : link;
     return entry.agent ? renamed : entry.session ? h("strong", {title: entry.session}, entry.session.slice(0, 8)) : null;
   }
 
@@ -292,7 +294,7 @@
         const item = entryItem(entry);
         return JSON.stringify([entry, item && withoutOutput(item), item ? ui.busy : null]);
       },
-      sender: () => entrySender(entry) || h("span", {class: "agent-link"}, "–"), tag: () => kindPill(entry), whole: () => seen().parts(),
+      sender: () => entrySender(entry, {px: ROW_FACE}) || h("span", {class: "agent-link"}, "–"), tag: () => kindPill(entry), whole: () => seen().parts(),
       get attrs() {
         return seen().attrs;
       },

@@ -2,6 +2,7 @@
   const ROW_CARD_LEAST = 420;
   const ROW_COLUMN_LEAST = 260;
   const ROW_GAP = 8;
+  const ROW_FACE = 16;
   const ROW_CONTROLS = "a, button, input, select, textarea, summary, label, [contenteditable]";
   const rowListeners = new Map();
 
@@ -15,7 +16,8 @@
   /**
    * A row, as a page hands it to a box of rows: key names it for good; stamp is a short text that changes whenever
    * the row would draw otherwise, and sig() the whole of what it draws; ts is its time in seconds; who names the
-   * agent or actor it belongs to and sender() draws that one with a small face; to names the recipient, "" for none;
+   * agent or actor it belongs to and sender() draws that one with a face of ROW_FACE pixels, which the hub's avatar
+   * then draws without a badge (look.px of ringedFace()); to names the recipient, "" for none;
    * tag() draws its kind; text is its one line, a text or nodes, of which a command is a command chip; waiting marks a
    * row that waits for the operator, alarm an alarm;
    * attrs are the attributes of its element, class included, with the class row-stacked for a whole entry whose
@@ -36,6 +38,7 @@
     const box = {name, words, redraw, body, foot, hint: h("span", {class: "rows-hint muted"}), root: null, rows: [], byKey: new Map(), view: "", frame: null, open: "", picked: "", group: null, marked: null,
       at: {}, reveal: "", carried: "", drawn: "", named: name, rewound: false, settling: false, nodes: new Map(), used: new Map(), shown: [], paged: null};
     box.root = h("div", {class: "rows-box card flush", "data-rows": name, role: "region", "aria-label": words.label}, body, foot);
+    tinted(box.root, "--rows-face", String(ROW_FACE));
     box.root.addEventListener("click", (event) => rowClick(box, event));
     box.root.addEventListener("keydown", (event) => rowKey(box, event));
     box.root.addEventListener("focusin", (event) => rowFocused(box, event));
