@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import mmap
 import os
 import tempfile
 import threading
@@ -17,6 +18,7 @@ from kvb_orchestrator import (
     receipts,
     records,
     register,
+    routing,
     timeline,
     view,
 )
@@ -66,29 +68,42 @@ class TestReadRows(unittest.TestCase):
         other.replace(self.file)
         self.assertEqual(self.read(), ([{"n": 9}], 1))
 
-    def test_a_failed_read_is_empty_and_is_tried_again(self):
+    def test_a_change_that_leaves_the_size_and_the_times_shows_at_the_next_read(self):
+        self.file.write_text('{"n": 1}\n', encoding="utf-8")
+        with self.file.open("r+b") as handle, mmap.mmap(handle.fileno(), 0) as mapped:
+            mapped[6:7] = b"2"
+            self.assertEqual(self.read()[0], [{"n": 2}])
+            mapped[6:7] = b"3"
+            self.assertEqual(self.read(), ([{"n": 3}], 1))
+
+    def test_a_failed_read_is_empty_keeps_nothing_and_is_tried_again(self):
         self.assertEqual(self.read(), ([], 0))
-        self.file.write_bytes(b"\xff\n")
-        self.assertEqual(self.read(), ([], 0))
-        with mock.patch.object(records, "read_regular", side_effect=OSError("busy")):
-            self.file.write_text('{"n": 1}\n', encoding="utf-8")
+        self.file.write_text('{"n": 1}\n', encoding="utf-8")
+        with mock.patch.object(records, "read_bytes", side_effect=OSError("busy")):
             self.assertEqual(self.read(), ([], 0))
         self.assertEqual(self.read(), ([{"n": 1}], 1))
+        self.file.write_bytes(b"\xff\n")
+        self.assertEqual((self.read(), self.file in records.held_rows.found), (([], 0), False))
+        self.file.write_text('{"n": 1}\n', encoding="utf-8")
+        self.assertEqual((self.read(), self.file in records.held_rows.found), (([{"n": 1}], 1), True))
+        self.file.unlink()
+        self.assertEqual((self.read(), self.file in records.held_rows.found), (([], 0), False))
+        self.file.write_text('{"n": 1}\n', encoding="utf-8")
         linked = self.file.with_name("linked")
         linked.symlink_to(self.file)
         self.assertEqual(list(records.read_rows(linked)), records.read_jsonl(linked))
 
     def test_a_file_that_grows_while_it_is_read_is_read_again(self):
         self.file.write_text('{"n": 1}\n', encoding="utf-8")
-        whole = records.read_regular
+        whole = records.read_bytes
 
-        def slow(path: Path, limit: int | None) -> str:
-            text = whole(path, limit)
+        def slow(path: Path, limit: int | None) -> bytes:
+            data = whole(path, limit)
             with path.open("a", encoding="utf-8") as handle:
                 handle.write('{"n": 2}\n')
-            return text
+            return data
 
-        with mock.patch.object(records, "read_regular", slow):
+        with mock.patch.object(records, "read_bytes", slow):
             self.assertEqual(self.read()[0], [{"n": 1}])
         self.assertEqual(self.read()[0], [{"n": 1}, {"n": 2}])
 
@@ -170,6 +185,22 @@ class TestStatePasses(HubCase):
             self.assertEqual(reads(), (50, 0))
             self.grown([{"ts": now, "from": "New", "to": [], "text": "y"}])
             self.assertEqual(reads(), (51, 51))
+
+    def test_the_routing_log_is_parsed_once_per_change_and_is_empty_without_it(self):
+        def session(name: str, is_open: bool) -> str:
+            return json.dumps({"kind": "session", "agent": name, "open": is_open, "url": "https://claude.ai/code/session_01abc"}) + "\n"
+
+        log = self.council / routing.DECISIONS
+        log.write_text(session("One", True), encoding="utf-8")
+        hub, parsed = self.httpd.hub, Counted(routing.routing_lines)
+        with mock.patch.object(routing, "routing_lines", parsed):
+            self.assertEqual([list(hub.cloud_view()) for _ in range(3)], [["One"]] * 3)
+            self.assertEqual(parsed.calls, 1)
+            with log.open("a", encoding="utf-8") as handle:
+                handle.write(session("Two", True) + session("One", False))
+            self.assertEqual((list(hub.cloud_view()), len(hub.routing_decisions()), parsed.calls), (["Two"], 3, 2))
+            log.unlink()
+            self.assertEqual((hub.cloud_view(), hub.routing_decisions(), log in routing.held_decisions.found), ({}, [], False))
 
     def test_a_state_asks_each_name_once_and_each_reader_window_once(self):
         now = time.time()

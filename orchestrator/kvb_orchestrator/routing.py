@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 from typing import TYPE_CHECKING
 
@@ -451,16 +450,14 @@ class RoutingMap:
             route.py writes, [] without it.
         """
         path = self.council / DECISIONS
-
-        def tail() -> Rows:
-            handle.seek(max(0, handle.seek(0, 2) - DECISIONS_TAIL))
-            return Rows(routing_lines(handle.read().decode("utf-8", "replace")))
-
         try:
             with path.open("rb") as handle:
-                return held_decisions.read(path, os.fstat(handle.fileno()), tail)
+                handle.seek(max(0, handle.seek(0, 2) - DECISIONS_TAIL))
+                tail = handle.read()
         except OSError:
+            held_decisions.drop(path)
             return Rows([])
+        return held_decisions.parsed(path, tail, lambda data: Rows(routing_lines(data.decode("utf-8", "replace"))))
 
     def cloud_view(self) -> dict[str, str]:
         """Returns:

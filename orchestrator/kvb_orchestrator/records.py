@@ -47,14 +47,14 @@ def write_atomic(path: Path, data: bytes) -> None:
     os.replace(handle.name, path)
 
 
-def read_regular(path: Path, limit: int | None) -> str:
+def read_bytes(path: Path, limit: int | None) -> bytes:
     """Args:
         path: the file; a link, FIFO or other non-regular file raises OSError
             without blocking.
         limit: the most bytes to accept, more raise OSError; None for any size.
 
     Returns:
-        The file's text, UTF-8 decoded.
+        The file's bytes.
     """
     fd = os.open(path, READ_FLAGS)
     try:
@@ -66,7 +66,14 @@ def read_regular(path: Path, limit: int | None) -> str:
         os.close(fd)
     if limit is not None and len(data) > limit:
         raise OSError(errno.EFBIG, f"larger than {limit} bytes", str(path))
-    return data.decode("utf-8")
+    return data
+
+
+def read_regular(path: Path, limit: int | None) -> str:
+    """Returns:
+        The text of read_bytes(), UTF-8 decoded.
+    """
+    return read_bytes(path, limit).decode("utf-8")
 
 
 def read_json(path: Path) -> object:
@@ -84,12 +91,15 @@ def parse_line(line: str) -> dict | None:
     return row if isinstance(row, dict) else None
 
 
+def parse_lines(text: str) -> list[dict]:
+    return [row for row in map(parse_line, text.splitlines()) if row is not None]
+
+
 def read_jsonl(path: Path) -> list[dict]:
     try:
-        lines = read_regular(path, None).splitlines()
+        return parse_lines(read_regular(path, None))
     except (OSError, ValueError):
         return []
-    return [row for row in map(parse_line, lines) if row is not None]
 
 
 class Rows(list):
@@ -119,36 +129,38 @@ def derived[Found](rows: list[dict], name: str, compute: Callable[[list[dict]], 
 
 
 class Held[Found]:
-    """What was read from each of the last HELD_FILES files, read again once a file changed."""
+    """What was parsed from the last HELD_FILES files, each kept only while its file holds the very same bytes."""
 
     def __init__(self) -> None:
         self.lock = threading.Lock()
-        self.found: dict[Path, tuple[tuple[int, ...], Found]] = {}
+        self.found: dict[Path, tuple[bytes, Found]] = {}
 
-    def read(self, path: Path, info: os.stat_result, read: Callable[[], Found]) -> Found:
+    def parsed(self, path: Path, data: bytes, parse: Callable[[bytes], Found]) -> Found:
         """Args:
             path: the file.
-            info: its stat, taken before read, so a file that changes while
-                read runs is read again by the next call.
-            read: reads and parses it; what it raises is raised and nothing
-                is kept, so the next call tries again.
+            data: its bytes, read by this call: no stat tells every change,
+                one through a shared memory mapping leaves all its times.
+            parse: a function of data alone; what it raises is raised and
+                nothing is kept.
 
         Returns:
-            What read returned for the device, inode, size, mtime and ctime
-            of info, shared between callers and read only.
+            parse(data), shared between callers and read only.
         """
-        stamped = (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
         with self.lock:
             held = self.found.get(path)
-        if held is not None and held[0] == stamped:
+        if held is not None and held[0] == data:
             return held[1]
-        value = read()
+        self.drop(path)
+        value = parse(data)
         with self.lock:
-            self.found.pop(path, None)
-            self.found[path] = (stamped, value)
+            self.found[path] = (data, value)
             while len(self.found) > HELD_FILES:
                 self.found.pop(next(iter(self.found)))
         return value
+
+    def drop(self, path: Path) -> None:
+        with self.lock:
+            self.found.pop(path, None)
 
 
 held_rows: Held[Rows] = Held()
@@ -156,14 +168,12 @@ held_rows: Held[Rows] = Held()
 
 def read_rows(path: Path) -> Rows:
     """Returns:
-        The rows of read_jsonl(path), parsed once per change of the file.
+        The rows of read_jsonl(path), parsed once per change of its bytes.
     """
-    def parsed() -> Rows:
-        return Rows([row for row in map(parse_line, read_regular(path, None).splitlines()) if row is not None])
-
     try:
-        return held_rows.read(path, os.lstat(path), parsed)
+        return held_rows.parsed(path, read_bytes(path, None), lambda data: Rows(parse_lines(data.decode("utf-8"))))
     except (OSError, ValueError):
+        held_rows.drop(path)
         return Rows([])
 
 
