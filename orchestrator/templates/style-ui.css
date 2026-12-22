@@ -99,7 +99,8 @@ svg .presence-dot { fill: var(--panel); stroke: currentColor; stroke-width: 1; }
 .composer .composer-foot .ptt-split { display: contents; }
 .composer .composer-foot .ptt-menu { display: flex; align-self: stretch; }
 .composer .composer-foot :is(button, summary) { display: inline-flex; align-self: stretch; align-items: center; justify-content: center; gap: 6px; min-width: 0; min-height: 0; height: auto; margin: 0; padding: 0 12px; border: 0; border-radius: 0; box-shadow: none; white-space: nowrap; list-style: none; transform: none; transition: background-color 150ms ease, color 150ms ease; }
-.composer .composer-foot :is(button, summary):focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.composer .composer-foot :is(button, summary):focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; box-shadow: none; }
+.composer .composer-foot :is(.btn.primary, .mayday-toggle[aria-pressed="true"]):focus-visible { outline-color: var(--on-accent); }
 .composer .composer-foot > .mayday-toggle, .composer .composer-foot .ptt { flex: 1 1 auto; }
 .composer .composer-foot > .mic-attach { border-end-start-radius: calc(var(--composer-radius) - var(--composer-edge)); }
 .composer .composer-foot > .mayday-toggle { border-end-end-radius: calc(var(--composer-radius) - var(--composer-edge)); }

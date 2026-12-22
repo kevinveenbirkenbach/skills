@@ -24,7 +24,12 @@ body { min-height: 100vh; margin: 0; background: transparent; color: var(--text)
 .sky { position: fixed; inset: 0; z-index: -1; display: block; width: 100vw; height: 100vh; pointer-events: none; }
 button, input, select { font: inherit; color: inherit; }
 code, pre { font-family: var(--mono); font-size: var(--fs-sm); }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 22%, transparent); }
+/* The ring lies between two bands of the page tone, so it shows on a panel, on the alarm banner and on any sky. */
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; box-shadow: 0 0 0 6px var(--bg); }
+/* A control that fills a clipping box draws its ring inside itself; outside it would be cut. */
+.radio-pick:focus-visible, details.card > summary:focus-visible, summary.diff-head:focus-visible { outline-offset: -2px; box-shadow: none; }
+/* A link in a sentence draws the ring alone: the band would cover the lines above and below it. */
+p a:focus-visible { box-shadow: none; }
 .top, .dock, .popup-box, .sheet-box, .palette-box, .notice, .sky-panel, .menu-box { -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); transition: background-color .8s var(--ease), border-color .8s var(--ease); }
 ::view-transition-old(root), ::view-transition-new(root), ::view-transition-group(list-swap), ::view-transition-old(list-swap), ::view-transition-new(list-swap) { animation-duration: .22s; animation-timing-function: var(--ease); }
 .swap-scope { view-transition-name: none; }

@@ -25,6 +25,7 @@ TARGET = 24
 SKY_VIEWS = ("#tasks/operator", "#tasks/list", "#tasks/board", "#tasks/rasci", "#tasks/gantt", "#tasks/burn", "#rules/keys")
 FILLED_VIEWS = ("#home", "#radio", "#rules/rules", "#tasks/operator")
 TARGET_VIEWS = ("#home", "#tasks/operator", "#tasks/board")
+FOCUS_VIEWS = ("#home", "#tasks/operator", "#tasks/board", "#tasks/burn", "#rules/keys", "#radio", "#artifacts/tree")
 LOOK = r"""
   const paint = document.createElement("canvas").getContext("2d", {willReadFrequently: true});
   paint.canvas.width = paint.canvas.height = 1;
@@ -176,6 +177,61 @@ TARGETS = """(async () => {@HELPERS@@LOOK@
   return boxes.filter(small).filter((one) => boxes.some((other) => other !== one && !one.node.contains(other.node) && !other.node.contains(one.node) && reach(one, other)))
     .map(({node, box}) => `${pathOf(node)} "${name(node).slice(0, 24)}" ${Math.round(box.width)}x${Math.round(box.height)}`);
 })()"""
+FOCUS = """(async () => {@HELPERS@@LOOK@
+  await ready();
+  // The ring of each focused control: its colour against what lies around it, and whether a clipping ancestor cuts it.
+  const controls = all('#head a[href], #head button, #head summary, #main a[href], #main button, #main summary, #main select, #main input:not([type="hidden"]), #main textarea, #main [tabindex="0"], .dock button, .dock summary, .dock input')
+    .filter((node) => seen(node) && !off(node)).filter((node) => {
+      const box = node.getBoundingClientRect();
+      return box.width > 0 && box.bottom > 0 && box.top < innerHeight && box.right > 0 && box.left < innerWidth;
+    });
+  const found = [];
+  for (const node of controls) {
+    node.focus({preventScroll: true});
+    if (document.activeElement !== node || !node.matches(":focus-visible")) {
+      continue;
+    }
+    // The ring may be drawn by the control or, for a field in a frame or a face in a button, by a box around or inside it.
+    const hosts = [node, ...all("*", node), ...[node.parentElement, node.parentElement && node.parentElement.parentElement].filter(Boolean)];
+    const rings = hosts.map((host) => ({host, style: getComputedStyle(host)})).filter(({style}) => style.outlineStyle !== "none" && parseFloat(style.outlineWidth) >= 1.5 && rgba(style.outlineColor)[3] > 0.5);
+    if (!rings.length) {
+      found.push(`${pathOf(node)} "${name(node).slice(0, 20)}" no ring`);
+      continue;
+    }
+    const {host, style} = rings[0];
+    const colour = rgba(style.outlineColor);
+    const width = parseFloat(style.outlineWidth);
+    const offset = parseFloat(style.outlineOffset);
+    const box = host.getBoundingClientRect();
+    const reach = offset + width;
+    const ring = {left: box.left - reach, top: box.top - reach, right: box.right + reach, bottom: box.bottom + reach};
+    // A solid second ring outside the outline is what the outline is seen against; else the backdrop around or inside the box.
+    const halo = style.boxShadow.split(/,(?![^(]*\\))/).map((part) => part.trim()).filter((part) => !part.includes("inset")).map((part) => {
+      const lengths = (part.replace(/(rgba?|color|oklab|oklch|lab|hsl)a?\\([^)]*\\)/, "").match(/-?[\\d.]+px/g) || []).map(parseFloat);
+      const tone = part.match(/(rgba?|color|oklab|oklch|lab|hsl)a?\\([^)]*\\)/);
+      return {spread: lengths[3] || 0, blur: lengths[2] || 0, away: Math.hypot(lengths[0] || 0, lengths[1] || 0), tone: tone ? rgba(tone[0]) : [0, 0, 0, 0]};
+    }).find((one) => one.blur === 0 && one.away === 0 && one.spread >= reach + 1 && one.tone[3] >= 0.999);
+    const low = reach <= 0 ? range(colour, backdrop(host))[0] : halo ? ratio(colour, halo.tone) : range(colour, backdrop(host.parentElement))[0];
+    const cut = [];
+    for (let up = host.parentElement; up && up !== document.documentElement; up = up.parentElement) {
+      const flow = getComputedStyle(up);
+      if (flow.overflowX === "visible" && flow.overflowY === "visible") {
+        continue;
+      }
+      const clip = up.getBoundingClientRect();
+      const sides = [flow.overflowX !== "visible" && ring.left < clip.left - 0.5, flow.overflowY !== "visible" && ring.top < clip.top - 0.5, flow.overflowX !== "visible" && ring.right > clip.right + 0.5, flow.overflowY !== "visible" && ring.bottom > clip.bottom + 0.5];
+      const inside = box.left >= clip.left - 0.5 && box.top >= clip.top - 0.5 && box.right <= clip.right + 0.5 && box.bottom <= clip.bottom + 0.5;
+      if (inside && sides.some(Boolean)) {
+        cut.push(tagOf(up));
+      }
+    }
+    if (low < @RING@ || cut.length) {
+      found.push(`${pathOf(node)} "${name(node).slice(0, 20)}" ${low.toFixed(2)}${cut.length ? ` cut by ${cut[0]}` : ""}`);
+    }
+  }
+  document.activeElement.blur();
+  return [...new Set(found)];
+})()"""
 
 
 def probe(source: str) -> str:
@@ -241,3 +297,12 @@ class TestUxReview(base.OrchestratorE2ECase):
             for view, found in self.walk(f"targets-{size[0]}", TARGET_VIEWS, size, TARGETS).items():
                 with self.subTest(width=size[0], view=view):
                     self.assertEqual(found, [])
+
+
+    def test_focus_ring_shows_on_panel_banner_and_sky(self):
+        for theme in THEMES:
+            self.theme(theme)
+            for size in (DESK, PHONE):
+                for view, found in self.walk(f"focus-{theme}-{size[0]}", FOCUS_VIEWS, size, FOCUS, ["Tab"]).items():
+                    with self.subTest(theme=theme, width=size[0], view=view):
+                        self.assertEqual(found, [])
