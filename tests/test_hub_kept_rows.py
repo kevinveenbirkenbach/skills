@@ -209,6 +209,18 @@ class TestReadRows(unittest.TestCase):
         self.assertLessEqual(len(records.held_rows.found), records.HELD_FILES)
         self.assertEqual(len(records.held_rows.turns), 0)
 
+    def test_a_row_nested_deeper_than_calls_may_go_is_read_and_locked_to_its_last_level(self):
+        depth = 3 * sys.getrecursionlimit()
+        self.file.write_text('{"n": 1}\n{"ref": ' + "[" * depth + "]" * depth + "}\n", encoding="utf-8")
+        rows = records.read_rows(self.file)
+        self.assertEqual((len(rows), rows[0]), (len(records.read_jsonl(self.file)), {"n": 1}))
+        level, levels = rows[1]["ref"], 1
+        while level:
+            level, levels = level[0], levels + 1
+        self.assertEqual(levels, depth)
+        with self.assertRaises(TypeError):
+            level.append("spoiled")
+
     def test_a_caller_that_changes_a_row_or_the_list_changes_nothing_for_the_next_one(self):
         line = {"n": 1, "to": ["One"], "ref": {"ids": [1, {"deep": []}]}}
         self.file.write_text(json.dumps(line) + "\n", encoding="utf-8")

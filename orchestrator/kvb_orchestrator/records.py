@@ -143,13 +143,24 @@ def fixed(value: object) -> object:
     """
     if isinstance(value, SETTLED):
         return value
-    if isinstance(value, dict):
-        return FixedDict({key: fixed(item) for key, item in value.items()})
-    if isinstance(value, list):
-        return FixedList(map(fixed, value))
-    if isinstance(value, tuple):
-        return tuple(map(fixed, value))
-    return frozenset(value) if isinstance(value, set) else value
+    whole = [value]
+    open_levels: list[dict | list] = [whole]
+    # Trap: no recursion here, JSON may nest deeper than Python calls may.
+    while open_levels:
+        level = open_levels.pop()
+        put = dict.__setitem__ if isinstance(level, dict) else list.__setitem__
+        for key, item in level.items() if isinstance(level, dict) else enumerate(level):
+            if isinstance(item, SETTLED):
+                continue
+            if isinstance(item, dict | list):
+                locked = FixedDict(item) if isinstance(item, dict) else FixedList(item)
+                open_levels.append(locked)
+            elif isinstance(item, tuple):
+                locked = tuple(map(fixed, item))
+            else:
+                locked = frozenset(item) if isinstance(item, set) else item
+            put(level, key, locked)
+    return whole[0]
 
 
 class Rows(FixedList):
