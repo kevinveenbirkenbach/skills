@@ -293,3 +293,147 @@
       window.setTimeout(fitSoon, REPAGE_MS);
     }
   }
+
+  const ROOM_TRIES = 8;
+  const ROOM_FIT = 0.5;
+  const leafRooms = {};
+
+  /**
+   * @param {Object} kept a list's leafRooms entry.
+   * @param {Element} box the element the list fills.
+   * Redraws the list once the box takes another size than its last draw saw, as after a window resize, a banner in
+   * the top bar or a foot that opens; a size the draw already saw redraws nothing.
+   */
+  function watchRoom(kept, box) {
+    if (kept.box === box) {
+      return;
+    }
+    if (kept.watch) {
+      kept.watch.disconnect();
+    }
+    kept.box = box;
+    kept.watch = new ResizeObserver(() => {
+      window.cancelAnimationFrame(kept.frame);
+      kept.frame = window.requestAnimationFrame(() => {
+        const {width, height} = box.getBoundingClientRect();
+        if (box.isConnected && (Math.abs(width - kept.width) > ROOM_FIT || Math.abs(height - kept.height) > ROOM_FIT)) {
+          kept.redraw();
+        }
+      });
+    });
+    kept.watch.observe(box);
+  }
+
+  /**
+   * @param {string} key the paged list.
+   * @param {number} page the shown page's index.
+   * @param {number} pages how many pages the list takes.
+   * @param {Function} open (index) => turns to that page.
+   * @returns {Element} the ◀ n/m ▶ pager of pagedRows().
+   */
+  function roomPager(key, page, pages, open) {
+    const turn = (step, label, glyph, off) => h("button", {type: "button", class: "btn small ghost leaf-pager-turn", "aria-label": label, "data-tip": label, disabled: off, on: {click: () => open(page + step)}}, glyph);
+    return h("div", {class: "leaf-pager", role: "group", "aria-label": "Pages", "data-pager": key},
+      turn(-1, "Previous page", "◀", page === 0), h("span", {class: "leaf-pager-at", "aria-live": "polite"}, `${page + 1}/${pages}`), turn(1, "Next page", "▶", page === pages - 1));
+  }
+
+  /**
+   * @param {Element} parent a list.
+   * @param {Element[]} nodes the children it shall hold, in order.
+   * Removes and inserts only what differs, so an entry that stays keeps its focus, its caret and its scroll offset.
+   */
+  function syncRows(parent, nodes) {
+    const kept = new Set(nodes);
+    [...parent.children].filter((child) => !kept.has(child)).forEach((child) => child.remove());
+    nodes.forEach((node, at) => {
+      if (parent.children[at] !== node) {
+        parent.insertBefore(node, parent.children[at] || null);
+      }
+    });
+  }
+
+  /**
+   * A list paged by the height it has (293): a page ends where the room left under its last entry is smaller than
+   * the next entry needs (RowViews.pack()), and the boxes hold only the entries of the shown page.
+   * @param {Object} spec
+   * key: the list whose page survives redraws.
+   * boxes: its elements in the page, one per column of entries and all of one size, each sized by its style sheet
+   * and without padding or border; the entries fill the first from top to bottom, then the next.
+   * count: how many entries the list has.
+   * idOf(index): a text naming the entry and every state that changes its height, such as its key and whether it is
+   * open; a measured height is kept under it.
+   * node(index): the element of that entry.
+   * gap: the pixels between two entries of a box, as the style sheet sets them.
+   * show: the index of an entry the shown page must hold, -1 to stay on the page that holds the first entry shown
+   * before; a page the pager just turned to wins over it once.
+   * redraw(): draws the list anew by calling roomPage() again, once a page turns or the first box changes its size.
+   * @returns {Object} {first, last, page, pages, pager, open}: [first, last) are the entries in the boxes, pager the
+   * ◀ n/m ▶ of roomPager() or null while one page holds every entry, and open(index) turns to that page. An entry not
+   * measured yet counts as the median of the measured ones, so n/m is exact for entries of one height and an estimate
+   * that settles while pages of different heights are seen. Each box gets --room, its height, and an entry taller
+   * than it data-tall, so a style sheet lets that one scroll inside the page it fills.
+   */
+  function roomPage(spec) {
+    const kept = leafRooms[spec.key] || (leafRooms[spec.key] = {first: 0, turned: false, heights: new Map(), width: 0, height: 0, box: null, watch: null, frame: 0, redraw: spec.redraw});
+    kept.redraw = spec.redraw;
+    const [lead] = spec.boxes;
+    const across = spec.boxes.length;
+    watchRoom(kept, lead);
+    const {width, height} = lead.getBoundingClientRect();
+    if (Math.abs(width - kept.width) > ROOM_FIT) {
+      kept.heights.clear();
+    }
+    Object.assign(kept, {width, height});
+    if (!spec.count || height <= 0) {
+      spec.boxes.forEach((box) => box.replaceChildren());
+      kept.first = 0;
+      return {first: 0, last: 0, page: 0, pages: 1, pager: null, open: () => null};
+    }
+    const ids = Array.from({length: spec.count}, (_, at) => spec.idOf(at));
+    if (kept.heights.size > 2 * spec.count + 64) {
+      const live = new Set(ids);
+      [...kept.heights.keys()].filter((id) => !live.has(id)).forEach((id) => kept.heights.delete(id));
+    }
+    const anchor = Math.min(spec.show >= 0 && !kept.turned ? spec.show : kept.first, spec.count - 1);
+    kept.turned = false;
+    spec.boxes.forEach((box) => box.style.setProperty("--room", `${height}px`));
+    const tall = (node) => {
+      node.toggleAttribute("data-tall", node.scrollHeight > height + 1);
+      return node.getBoundingClientRect().height;
+    };
+    if (!kept.heights.size) {
+      const sample = spec.node(anchor);
+      syncRows(lead, [sample]);
+      kept.heights.set(ids[anchor], tall(sample));
+    }
+    let [chunks, page] = [[[0, 0]], 0];
+    for (let tries = 0; tries < ROOM_TRIES; tries += 1) {
+      const usual = RowViews.median([...kept.heights.values()]);
+      chunks = RowViews.pack(ids.map((id) => (kept.heights.has(id) ? kept.heights.get(id) : usual)), height, spec.gap);
+      page = Math.floor(RowViews.pageOf(chunks, anchor) / across);
+      const filled = spec.boxes.map((box, at) => {
+        const [first, last] = chunks[page * across + at] || [0, 0];
+        const nodes = Array.from({length: last - first}, (_, row) => spec.node(first + row));
+        syncRows(box, nodes);
+        return [first, nodes];
+      });
+      const moved = filled.flatMap(([first, nodes]) => nodes.filter((node, at) => {
+        const found = tall(node);
+        const same = kept.heights.has(ids[first + at]) && Math.abs(kept.heights.get(ids[first + at]) - found) <= ROOM_FIT;
+        kept.heights.set(ids[first + at], found);
+        return !same;
+      }));
+      if (!moved.length) {
+        break;
+      }
+    }
+    const pages = Math.ceil(chunks.length / across);
+    const [first, last] = [chunks[page * across][0], chunks[Math.min(chunks.length, (page + 1) * across) - 1][1]];
+    kept.first = first;
+    const open = (at) => {
+      kept.first = chunks[Math.min(Math.max(at, 0), pages - 1) * across][0];
+      kept.turned = true;
+      kept.redraw();
+    };
+    return {first, last, page, pages, pager: pages > 1 ? roomPager(spec.key, page, pages, open) : null, open};
+  }
