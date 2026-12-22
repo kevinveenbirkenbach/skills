@@ -2,8 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .council import HUMAN, MODES, agent
-from .records import epoch, read_json
+from .council import HUMAN, MODES, agent, timed
+from .records import derived, epoch, read_json
 
 STATES = ("sleeping", "suspending", "alive", "working", "dead", "unreachable")
 STALE = 15 * 60
@@ -69,18 +69,31 @@ def beats(sessions: dict[str, dict], claims: list[dict]) -> dict[str, float]:
     return found
 
 
+def answered_calls(news: list[dict]) -> set[tuple[str, float]]:
+    """Returns:
+        (sender, call time) of every receipt.
+    """
+    return {(agent(row.get("from")), round(epoch(row.get("call")) or 0, 3)) for row in news if row.get("class") == "receipt"}
+
+
+def named_calls(news: list[dict]) -> list[tuple[float, dict]]:
+    """Returns:
+        (ts, row) of every call with a valid ts and a list of callees.
+    """
+    return [(ts, row) for ts, row in timed(news) if row.get("class") == "call" and isinstance(row.get("to"), list)]
+
+
 def unanswered(news: list[dict], now: float) -> list[tuple[str, float]]:
     """Returns:
         (callee, call time) of every call older than UNANSWERED without a
         receipt: one per session id in `to_sessions`, answered by any
         receipt of that call; else one per name in `to`.
     """
-    receipts = {(agent(row.get("from")), round(epoch(row.get("call")) or 0, 3)) for row in news if row.get("class") == "receipt"}
+    receipts = derived(news, "answered_calls", answered_calls)
     answered = {call for _, call in receipts}
     late = []
-    for row in news:
-        ts = epoch(row.get("ts"))
-        if row.get("class") != "call" or ts is None or now - ts < UNANSWERED or not isinstance(row.get("to"), list):
+    for ts, row in derived(news, "named_calls", named_calls):
+        if now - ts < UNANSWERED:
             continue
         sessions = [sid for sid in row["to_sessions"] if isinstance(sid, str)] if isinstance(row.get("to_sessions"), list) else []
         if sessions:

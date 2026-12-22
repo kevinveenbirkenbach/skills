@@ -12,9 +12,14 @@ from unittest import mock
 from hub_case import HubCase
 from hub_support import ASK
 from kvb_orchestrator import (
+    agentlife,
     ledger,
+    receipts,
     records,
+    register,
+    view,
 )
+from kvb_orchestrator.names import Directory
 
 
 class Counted:
@@ -164,6 +169,77 @@ class TestStatePasses(HubCase):
             self.assertEqual(reads(), (50, 0))
             self.grown([{"ts": now, "from": "New", "to": [], "text": "y"}])
             self.assertEqual(reads(), (51, 51))
+
+    def test_a_state_asks_each_name_once_and_each_reader_window_once(self):
+        now = time.time()
+        rows = {f"work/t{number}": {"requirement": f"r{number}", "worker": "Same Worker", "status": "open"} for number in range(40)}
+        self.write_council({"rasci.json": json.dumps(rows), "news.jsonl": self.jsonl([{"ts": now - 5, "from": "One", "to": [], "text": "x"}])})
+        shown, inline = Counted(register.shown_name), Counted(view.inline)
+        with mock.patch.object(register, "shown_name", shown), mock.patch.object(view, "inline", inline):
+            register.renamed(rows, Directory([]), now)
+            self.assertLessEqual(shown.calls, 2)
+            self.httpd.hub.state(now - view.RADIO_WINDOW, now, now, 0)
+            self.assertEqual(inline.calls, 1)
+            self.httpd.hub.state(now - 5 * view.RADIO_WINDOW, now - 3 * view.RADIO_WINDOW, now, 0)
+            self.assertEqual(inline.calls, 3)
+
+    def test_one_reader_pass_over_two_windows_answers_like_a_pass_over_each(self):
+        now = time.time()
+        day = view.RADIO_WINDOW
+        news = records.Rows([{"ts": now - age, "from": "One", "to": [], "class": "broadcast", "text": str(age)} for age in (5 * day, 2 * day, day + 1, day - 1, 3600, 5)])
+        hub = self.httpd.hub
+        for window in ((now - day, now), (now - 3 * day, now), (now - 3600, now - 60), (now - 6 * day, now - day), (now - 6 * day, now - 3 * day)):
+            with self.subTest(window=window):
+                self.assertEqual(hub.inlined_twice(news, window, now), (hub.inlined(news, window, now), hub.inlined(news, (now - day, now), now)))
+
+    def test_an_error_in_one_reader_window_leaves_the_other_whole(self):
+        now = time.time()
+        day = view.RADIO_WINDOW
+
+        def failing(*args: object) -> dict[float, dict]:
+            begin, end = args[-2]
+            if begin <= now - 7200 <= end:
+                raise ValueError("a row nobody can read")
+            return {now - 60: {"readers": [], "acks": []}}
+
+        with mock.patch.object(view, "inline", failing):
+            self.assertEqual(self.httpd.hub.inlined_twice(records.Rows([]), (now - 3600, now), now), ({now - 60: {"readers": [], "acks": []}}, {}))
+            self.assertEqual(self.httpd.hub.inlined_twice(records.Rows([]), (now - day, now), now), ({}, {}))
+
+    def test_signs_of_life_are_read_again_only_for_changed_records_or_names(self):
+        epochs = Counted(agentlife.epoch)
+        news = records.Rows([{"from": "Radio", "ts": float(number)} for number in range(1, 30)])
+        empty = [records.Rows([]) for _ in range(3)]
+        names = Directory([])
+
+        def newest(rows: list[dict], directory: Directory) -> dict[str, float]:
+            return agentlife.newest(agentlife.Signs({}, rows, *empty, queue=[], changes=[]), directory)
+
+        with mock.patch.object(agentlife, "epoch", epochs):
+            first = newest(news, names)
+            self.assertEqual((list(first.values()), epochs.calls), ([29.0], 29))
+            self.assertEqual((newest(news, names), epochs.calls), (first, 29))
+            newest(news, Directory([]))
+            self.assertEqual(epochs.calls, 58)
+            self.assertEqual(list(newest(records.Rows([*news, {"from": "Radio", "ts": 99.0}]), names).values()), [99.0])
+
+    def test_only_rows_in_the_window_are_asked_for_their_class(self):
+        radio = mock.Mock(NEVER=0.0)
+        radio.kind = Counted(lambda row: row["class"])
+        news = records.Rows([{"ts": float(number), "from": "One", "to": [], "class": "broadcast"} for number in range(1, 101)])
+        receipts.readers_and_acks(radio, news, (91.0, 100.0), {}, Directory([]), {})
+        self.assertEqual(radio.kind.calls, 10)
+
+    def test_the_newest_row_of_a_kind_is_found_without_a_table_scan(self):
+        audit = self.httpd.hub.audit
+        audit.extend("ask", "hub", [("a", {}), ("b", {})])
+        audit.append("job", "hub", "c", {})
+        newest = audit.rows()[-1]["seq"]
+        self.assertEqual((audit.last_seq("job"), audit.last_seq("ask"), audit.last_seq("job", newest), audit.last_seq("none")), (newest, newest - 1, 0, 0))
+        with audit.reading() as db:
+            plan = " ".join(row["detail"] for row in db.execute("EXPLAIN QUERY PLAN SELECT MAX(seq) FROM audit WHERE kind = 'ask' AND seq < 9"))
+        self.assertIn("SEARCH", plan)
+        self.assertNotIn("SCAN", plan)
 
     def test_the_state_and_the_deck_copy_no_ledger_that_grows_with_every_day(self):
         self.request("feat: one", "")

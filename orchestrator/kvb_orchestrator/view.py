@@ -20,6 +20,7 @@ from .council import (
     read_claims,
     sessions,
     silence_of,
+    timed,
 )
 from .crons import queue_entries
 from .denying import recent_reasons
@@ -40,7 +41,7 @@ from .phrasing import phrase_parts
 from .presence import beats, presence, read_snapshot
 from .queue_order import grant_order, live_ids
 from .receipts import inline, read_of
-from .records import epoch, iso_epoch, read_rows, write_atomic
+from .records import derived, epoch, iso_epoch, read_rows, write_atomic
 from .register import (
     REGISTER,
     current_order,
@@ -96,6 +97,14 @@ def badges(cards: int, claims: list[dict], jobs: list[dict], now: float) -> dict
     }
 
 
+def first_created(records: list[dict]) -> float | None:
+    return min((moment for record in records if (moment := iso_epoch(record["created"])) is not None), default=None)
+
+
+def within(inlined: dict[float, dict], window: tuple[float, float]) -> dict[float, dict]:
+    return {ts: entry for ts, entry in inlined.items() if window[0] <= ts <= window[1]}
+
+
 class View:
     def row_waits(self, now: float) -> dict[str, dict]:
         """Returns:
@@ -149,10 +158,21 @@ class View:
         except Exception:  # noqa: BLE001
             return {}
 
+    def inlined_twice(self, news: list[dict], window: tuple[float, float], now: float) -> tuple[dict[float, dict], dict[float, dict]]:
+        """Returns:
+            inlined() of window and of the last RADIO_WINDOW before now, from
+            one pass over both while they meet, as they do on every page but
+            one that looks further back.
+        """
+        day = (now - RADIO_WINDOW, now)
+        both = self.inlined(news, (min(window[0], day[0]), now), now) if day[0] <= window[1] <= now else {}
+        # Trap: {} also stands for an error, which a row outside one window must not bring into that window.
+        return (within(both, window), within(both, day)) if both else (self.inlined(news, window, now), self.inlined(news, day, now))
+
     def first(self, news: list[dict], history: list[dict], claims: list[dict], now: float) -> float:
-        moments = [epoch(row.get("ts")) for row in news] + [epoch(row.get("start")) for row in history]
+        moments = [derived(news, "first", lambda rows: min((ts for ts, _ in timed(rows)), default=None))] + [epoch(row.get("start")) for row in history]
         moments += [iso_epoch(claim["since"]) for claim in claims] + [self.transcripts.first()]
-        moments += [iso_epoch(record["created"]) for ledger in (self.reviews, self.asks, self.decisions, self.messages) for record in ledger.rows()]
+        moments += [derived(ledger.rows(), "first", first_created) for ledger in (self.reviews, self.asks, self.decisions, self.messages)]
         return min([now, *(moment for moment in moments if moment is not None)])
 
     def pin_names(self, now: float) -> None:
@@ -182,7 +202,7 @@ class View:
         directory = self.directory(claims, news, now)
         tasks = renamed(register, directory, now)
         radio = []
-        inlined = self.inlined(news, (begin, end), now)
+        inlined, daily = self.inlined_twice(news, (begin, end), now)
         for row in message_rows(news, begin, end):
             source = directory.key(row["from"], row["ts"])
             targets = [directory.key(name, row["ts"]) for name in row["to"]]
@@ -252,7 +272,7 @@ class View:
             "radio": radio,
             "claims": named_claims(claims, snapshot),
             "grants": grant_rows,
-            "mail": mail_rows(message_rows(news, now - RADIO_WINDOW, now), self.inlined(news, (now - RADIO_WINDOW, now), now), directory),
+            "mail": mail_rows(message_rows(news, now - RADIO_WINDOW, now), daily, directory),
             "night": night_mode(self.council),
             "night_parts": night_parts(self.council),
             "presence": presence(snapshot, night_parts(self.council), night_mode(self.council), claims, news, now),
