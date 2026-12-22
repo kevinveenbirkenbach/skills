@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from typing import TYPE_CHECKING
 
 from .council import agent
 from .errors import ToolError
 from .fields import NAME_LIMIT
-from .records import write_atomic
+from .records import Held, Rows, derived, write_atomic
 from .reviewmodels import MODEL
 from .skill_scripts import script_module
 
@@ -402,6 +403,9 @@ def cloud_sessions(lines: list[dict]) -> dict[str, str]:
     return {name: line["url"] for name, line in newest.items() if line.get("open") is True and isinstance(line.get("url"), str) and SESSION_URL.fullmatch(line["url"])}
 
 
+held_decisions: Held[Rows] = Held()
+
+
 class RoutingMap:
     def route_matrix(self) -> dict:
         """Returns:
@@ -441,24 +445,29 @@ class RoutingMap:
         log = self.spawn_log(route)
         return {name: route.cells([{**task, "all": "all"} for task in log.tasks(name)], "all").get("all") for name in matrix.get("classes", {})}
 
-    def routing_decisions(self) -> list[dict]:
+    def routing_decisions(self) -> Rows:
         """Returns:
             The lines of the last DECISIONS_TAIL bytes of the routing.jsonl
             route.py writes, [] without it.
         """
+        path = self.council / DECISIONS
+
+        def tail() -> Rows:
+            handle.seek(max(0, handle.seek(0, 2) - DECISIONS_TAIL))
+            return Rows(routing_lines(handle.read().decode("utf-8", "replace")))
+
         try:
-            with (self.council / DECISIONS).open("rb") as handle:
-                handle.seek(max(0, handle.seek(0, 2) - DECISIONS_TAIL))
-                return routing_lines(handle.read().decode("utf-8", "replace"))
+            with path.open("rb") as handle:
+                return held_decisions.read(path, os.fstat(handle.fileno()), tail)
         except OSError:
-            return []
+            return Rows([])
 
     def cloud_view(self) -> dict[str, str]:
         """Returns:
             cloud_sessions() of routing.jsonl: per agent its open cloud
             session's URL, which its avatar links to beside the cloud plate.
         """
-        return cloud_sessions(self.routing_decisions())
+        return derived(self.routing_decisions(), "cloud", cloud_sessions)
 
     def routing_view(self) -> dict:
         """Returns:

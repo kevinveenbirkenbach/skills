@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from typing import NamedTuple
 
 from .council import agent
 from .names import Directory
-from .records import epoch, iso_epoch
+from .records import derived, epoch, iso_epoch
 
 SUBAGENT = "subagent"
 
@@ -32,16 +32,43 @@ class Signs(NamedTuple):
 
     def named(self) -> Iterable[tuple[str, float | None]]:
         yield from self.beats.items()
-        yield from ((agent(row.get("from")), epoch(row.get("ts"))) for row in self.news)
-        yield from ((agent(record.get("agent")), epoch(record.get("created_ts"))) for record in self.decisions)
-        yield from ((agent(record.get("agent")), iso_epoch(record.get("created"))) for record in self.reviews if not record.get("agent_session"))
         yield from ((agent(entry.get("name")), created) for entry, created in self.queue if not entry.get("session"))
         yield from ((agent(row.get("agent")), epoch(row.get("ts"))) for row in self.changes)
 
     def sessions(self) -> Iterable[tuple[str, float | None]]:
-        yield from ((record.get("session"), epoch(record.get("created_ts"))) for record in self.asks)
-        yield from ((record.get("agent_session"), iso_epoch(record.get("created"))) for record in self.reviews if record.get("agent_session"))
         yield from ((entry.get("session"), created) for entry, created in self.queue if entry.get("session"))
+
+    def stored(self, directory: Directory) -> Iterable[dict[str, float]]:
+        """Returns:
+            latest() of the news, asks, decisions and reviews, each kept with
+            its rows (derived()) until they or directory change.
+        """
+        def kept(rows: list[dict], signs: Callable[[dict], tuple[object, object, float | None]]) -> dict[str, float]:
+            return derived(rows, "signs", lambda rows: latest(map(signs, rows), directory), directory)
+
+        yield kept(self.news, lambda row: (None, row.get("from"), epoch(row.get("ts"))))
+        yield kept(self.asks, lambda record: (record.get("session"), None, epoch(record.get("created_ts"))))
+        yield kept(self.decisions, lambda record: (None, record.get("agent"), epoch(record.get("created_ts"))))
+        yield kept(self.reviews, lambda record: (record.get("agent_session"), record.get("agent"), iso_epoch(record.get("created"))))
+
+
+def latest(signs: Iterable[tuple[object, object, float | None]], directory: Directory) -> dict[str, float]:
+    """Args:
+        signs: (session, agent name, ts) each; the name counts only without a
+            session.
+
+    Returns:
+        The newest ts per node key, as newest() keys it.
+    """
+    found: dict[str, float] = {}
+    for session, name, ts in signs:
+        if ts is None:
+            continue
+        plain = "" if session else agent(name)
+        key = session or (directory.key(plain, ts) if plain else "")
+        if isinstance(key, str) and key:
+            found[key] = max(ts, found.get(key, ts))
+    return found
 
 
 def newest(signs: Signs, directory: Directory) -> dict[str, float]:
@@ -61,6 +88,9 @@ def newest(signs: Signs, directory: Directory) -> dict[str, float]:
             see(directory.key(name, ts), ts)
     for session, ts in signs.sessions():
         see(session, ts)
+    for kept in signs.stored(directory):
+        for key, ts in kept.items():
+            see(key, ts)
     return found
 
 

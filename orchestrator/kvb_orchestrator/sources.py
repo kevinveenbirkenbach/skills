@@ -3,15 +3,28 @@ from __future__ import annotations
 import time
 
 from .artifacts import enrich
-from .council import HUMAN, agent, read_claims
+from .council import HUMAN, agent, read_claims, timed
 from .crons import cron_state, queue_rows, timer_rows
 from .errors import ToolError
 from .fields import single
 from .lifetimes import edge_times, lifetime, session_gone, subagent_rows
 from .names import PSEUDO, SESSION_ID, Directory, title_sightings
-from .records import epoch, iso_epoch
+from .records import derived, iso_epoch
 from .register import REGISTER, read_register
 from .tree import assign
+
+
+def first_named(news: list[dict]) -> dict[str, float]:
+    """Returns:
+        Per sender other than HUMAN the ts of its first row with a valid one,
+        in row order.
+    """
+    found: dict[str, float] = {}
+    for ts, row in timed(news):
+        name = agent(row.get("from"))
+        if name and name != HUMAN:
+            found.setdefault(name, ts)
+    return found
 
 
 class Sources:
@@ -34,14 +47,8 @@ class Sources:
         sightings = title_sightings(self.transcripts.root, claimed, now) if self.names.due(now) else []
         sightings += [(claim["session"], claim["agent"], iso_epoch(claim["since"]), "claim") for claim in claims if claim["agent"] and claim["session"] != "-"]
         self.names.observe(sorted(sightings, key=lambda sighting: (sighting[2] is None, sighting[2] or 0.0)), now)
-        known = set(self.names.directory().by_name)
-        radio = []
-        for row in news:
-            name, ts = agent(row.get("from")), epoch(row.get("ts"))
-            if name and name != HUMAN and name not in known and ts is not None:
-                radio.append((f"{PSEUDO}{name}", name, ts, "radio"))
-                known.add(name)
-        self.names.observe(radio, now)
+        known = self.names.directory().by_name
+        self.names.observe([(f"{PSEUDO}{name}", name, ts, "radio") for name, ts in derived(news, "first_named", first_named).items() if name not in known], now)
         self.watch_names()
         return self.names.directory()
 

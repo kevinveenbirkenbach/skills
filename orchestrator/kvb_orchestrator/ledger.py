@@ -7,7 +7,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from .diffs import drop_sealed
-from .records import read_json, stamp, write_atomic
+from .records import Rows, derived, read_json, stamp, write_atomic
 
 
 def unused(items: dict[str, dict]) -> str:
@@ -22,7 +22,7 @@ class Ledger:
         self.file = file
         self.changed = threading.Condition()
         self.items: dict[str, dict] = {}
-        self.order: tuple[dict[str, dict] | None, list[str]] = (None, [])
+        self.order: tuple[dict[str, dict] | None, Rows] = (None, Rows([]))
         self.moves = 0
         if file.is_file():
             self.items = json.loads(file.read_text(encoding="utf-8"))
@@ -78,28 +78,36 @@ class Ledger:
             record = self.items.get(item_id)
             return None if record is None else dict(record)
 
+    def rows(self) -> Rows:
+        """Returns:
+            The stored records themselves, oldest created first, then by id:
+            for a reader that changes none of them and hands none to a caller
+            that may. A write replaces a record and never changes it in
+            place, so the rows stay as they are, and they are sorted once per
+            items mapping, which every write and note replaces.
+        """
+        with self.changed:
+            if self.order[0] is not self.items:
+                self.order = (self.items, Rows(sorted(self.items.values(), key=lambda record: (record["created"], record["id"]))))
+            return self.order[1]
+
     def listed(self) -> list[dict]:
         """Returns:
-            A copy of every record, oldest created first, then by id; the
-            order is sorted once per items mapping, which every write and
-            note replaces.
+            A copy of every record in rows() order.
         """
         return self.copied(lambda _record: True)
 
     def pending(self) -> list[dict]:
-        return self.copied(lambda record: record.get("status") == "pending")
+        return [dict(record) for record in derived(self.rows(), "pending", lambda rows: [record for record in rows if record.get("status") == "pending"])]
 
     def copied(self, wanted: Callable[[dict], bool]) -> list[dict]:
         """Args:
             wanted: picks a stored record; only picked records are copied.
 
         Returns:
-            A copy of each picked record in listed() order.
+            A copy of each picked record in rows() order.
         """
-        with self.changed:
-            if self.order[0] is not self.items:
-                self.order = (self.items, sorted(self.items, key=lambda item_id: (self.items[item_id]["created"], self.items[item_id]["id"])))
-            return [dict(record) for record in map(self.items.__getitem__, self.order[1]) if wanted(record)]
+        return [dict(record) for record in self.rows() if wanted(record)]
 
     def transition(self, item_id: str, before: str, changes: dict) -> tuple[dict | None, bool]:
         with self.changed:
