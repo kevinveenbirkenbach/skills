@@ -125,10 +125,10 @@ LEFT = """(async () => {@HELPERS@
   const key = line.dataset.row;
   line.querySelector(":scope > .row-head").click();
   const shown = await until(() => all(".row-pane", pane()).find((node) => node.dataset.row === key), 5000);
-  const picked = {shown: Boolean(shown), current: all('#main .rows-list [aria-current="true"]').map((node) => node.dataset.row), focused: document.activeElement === line};
+  const picked = {shown: Boolean(shown), current: all('#main .rows-list [aria-selected="true"]').map((node) => node.dataset.row), focused: document.activeElement === line};
   const left = await until(() => !all("#main [data-row]").some((node) => node.dataset.row === key), 70000);
   await sleep(900);
-  const gone = {left: Boolean(left), entries: all(".row-pane", pane()).length, actions: all("button", pane()).length, says: text(pane()), current: all('#main .rows-list [aria-current="true"]').length,
+  const gone = {left: Boolean(left), entries: all(".row-pane", pane()).length, actions: all("button", pane()).length, says: text(pane()), current: all('#main .rows-list [aria-selected="true"]').length,
     listed: all("#main .rows-list li.entry").length, waiting: all("#main .rows-list li.entry.waiting").length};
   const next = document.querySelector("#main .rows-list li.entry");
   next.querySelector(":scope > .row-head").click();

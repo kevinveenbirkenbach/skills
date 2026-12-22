@@ -17,7 +17,7 @@
    */
   function rowSplitView(box) {
     box.body.classList.add("rows-split");
-    const list = rowList(box, box.body, "main", box.words.list, false);
+    const list = rowList(box, box.body, "main", box.words.list, box.words.label);
     const pane = rowPart(box, box.body, "pane", () => h("div", {class: "rows-pane data-scroll", role: "region", "aria-label": "Picked entry"}));
     const paged = rowPage(box, [list], box.words.pager, box.rows, "line");
     if (!box.picked) {
@@ -26,6 +26,6 @@
     const row = box.byKey.get(box.picked);
     const gone = () => rowPart(box, pane, "gone", () => h("p", {class: "muted rows-none"}, "This entry is no longer listed. Pick a line to read another one."));
     keepScroll(pane, () => syncRows(pane, [row ? rowNode(box, row, "pane", () => rowPane(box, row)) : gone()]));
-    [...list.children].forEach((node) => (node.dataset.row === box.picked ? node.setAttribute("aria-current", "true") : node.removeAttribute("aria-current")));
+    [...list.children].forEach((node) => node.setAttribute("aria-selected", String(node.dataset.row === box.picked)));
     return paged;
   }

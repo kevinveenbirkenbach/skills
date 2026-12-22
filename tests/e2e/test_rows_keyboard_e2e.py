@@ -28,12 +28,17 @@ STATE = """(async () => {@HELPERS@
   const stops = group ? all("[data-stop]", group) : [];
   const panel = all('#main [data-stops="marked"] [data-stop]');
   const pressed = document.querySelector('#main .rows-mark[aria-pressed="true"]');
+  const named = stop && stop.getAttribute("aria-labelledby") ? stop.getAttribute("aria-labelledby").split(" ").map((id) => document.getElementById(id)) : [];
+  const head = stop ? stop.querySelector(":scope > .row-head") : null;
   return {view: box.dataset.view, frame: box.dataset.frame, stop: stop ? stop.dataset.stop : null, onStop: Boolean(stop) && stop === held, inside: Boolean(stop) && stop !== held,
     at: stops.indexOf(stop), last: stops.length - 1, group: group ? group.dataset.stops : null, lane: lane ? lane.dataset.lane : null, row: stop ? stop.dataset.row || null : null,
     waits: stops.map((node, at) => (node.querySelector(".row-wait") ? at : -1)).filter((at) => at >= 0).slice(0, 3),
     open: all("#main [data-row][aria-expanded=true]").map((node) => node.dataset.row), whole: all("#main .row-whole").length, pane: pane ? pane.dataset.row : null,
     folded: all("#main [data-group][aria-expanded=true]").map((node) => node.dataset.group), listed: all("#main .rows-box [data-row]").length,
     panel: panel.length, count: pressed ? Number(pressed.dataset.count) : null, page: pager ? text(pager) : null, label: held ? held.getAttribute("aria-label") : null,
+    role: stop ? [stop.getAttribute("role"), stop.parentElement.getAttribute("role"), stop.getAttribute("aria-level"), stop.getAttribute("aria-selected")] : null,
+    place: stop ? [Number(stop.getAttribute("aria-posinset")), Number(stop.getAttribute("aria-setsize"))] : null,
+    named: {parts: named.length, head: named.every((node) => Boolean(node) && Boolean(head) && head.contains(node)), says: named.map((node) => (node ? node.getAttribute("aria-label") || text(node) : "")).join(" ")},
     pressed: all("#page-tools .row-switch [aria-pressed=true]").map((node) => node.dataset.view), tabs: all("#main .rows-body [data-stops]").map((node) => all('[data-stop][tabindex="0"]', node).length)};
 })()"""
 FIRST = "#main .rows-box [data-stop]"
@@ -46,6 +51,8 @@ PLAN = (
     ("open", {"keys": ["Enter"]}),
     ("shut", {"keys": ["Escape"]}),
     ("home", {"keys": ["Home"]}),
+    ("spread", {"keys": ["ArrowRight"]}),
+    ("fold", {"keys": ["ArrowLeft"]}),
     ("whole", {"keys": ["Enter"]}),
     ("into", {"keys": ["Tab"]}),
     ("out", {"keys": ["Escape"]}),
@@ -53,7 +60,7 @@ PLAN = (
     ("over", {"keys": ["ArrowDown"]}),
     ("back", {"keys": ["PageUp"]}),
     ("on", {"keys": ["PageDown"]}),
-    ("left", {"keys": ["ArrowLeft", "Home"]}),
+    ("left", {"keys": ["PageUp", "Home"]}),
     ("split", {"keys": ["v"]}),
     ("pick", {"keys": ["ArrowDown"]}),
     ("cards", {"keys": ["v"]}),
@@ -64,6 +71,7 @@ PLAN = (
     ("member", {"keys": ["ArrowDown"]}),
     ("read", {"keys": ["Enter"]}),
     ("unread", {"keys": ["Escape"]}),
+    ("parent", {"keys": ["ArrowLeft"]}),
     ("columns", {"keys": ["v"]}),
     ("column", {"keys": ["ArrowRight", "ArrowRight"]}),
     ("brick", {"keys": ["ArrowDown"]}),
@@ -115,6 +123,17 @@ class TestRowsKeyboard(base.OrchestratorE2ECase):
             self.assertEqual(seen("shut", "open", "whole", "stop", "onStop"), ([], 0, found["down"]["stop"], True), found["shut"])
             self.assertEqual(seen("home", "at"), (0,), found["home"])
             self.assertEqual(seen("whole", "open"), ([found["home"]["row"]],), found["whole"])
+        with self.subTest(page=name, part="Lines: a tree whose items say where they stand and are named by their line"):
+            self.assertEqual(found["home"]["role"], ["treeitem", "tree", "1", None], found["home"])
+            self.assertEqual(seen("spread", "open", "stop", "onStop"), ([found["home"]["row"]], found["home"]["stop"], True), found["spread"])
+            self.assertEqual(seen("fold", "open", "stop", "onStop"), ([], found["home"]["stop"], True), found["fold"])
+            self.assertEqual(found["home"]["place"][0], 1, found["home"])
+            self.assertGreater(found["home"]["place"][1], found["home"]["listed"], found["home"])
+            self.assertEqual(found["over"]["place"], [found["end"]["place"][0] + 1, found["home"]["place"][1]], found["over"])
+            for label in ("home", "spread"):
+                self.assertGreaterEqual(found[label]["named"]["parts"], 3, found[label])
+                self.assertTrue(found[label]["named"]["head"], found[label])
+            self.assertEqual(found["spread"]["named"]["says"], found["home"]["named"]["says"], found["spread"])
         if name == "stream":
             with self.subTest(page=name, part="the actions of a waiting entry"):
                 self.assertEqual(found["row"]["waits"][:1], [0], found["row"])
@@ -134,6 +153,7 @@ class TestRowsKeyboard(base.OrchestratorE2ECase):
                 self.assertTrue(found[label]["onStop"], found[label])
         with self.subTest(page=name, part="List and content"):
             self.assertEqual(found["split"]["pane"], found["split"]["row"], found["split"])
+            self.assertEqual(found["split"]["role"], ["treeitem", "tree", "1", "true"], found["split"])
             self.assertEqual(seen("pick", "at", "pane"), (found["split"]["at"] + 1, found["pick"]["row"]), found["pick"])
         with self.subTest(page=name, part="Cards"):
             self.assertEqual(seen("card", "at", "lane"), (found["cards"]["at"] + 1, found["cards"]["lane"]), found["card"])
@@ -146,6 +166,9 @@ class TestRowsKeyboard(base.OrchestratorE2ECase):
             self.assertIsNotNone(found["member"]["row"], found["member"])
             self.assertEqual(seen("read", "open", "whole"), ([found["member"]["row"]], 1), found["read"])
             self.assertEqual(seen("unread", "open", "stop", "onStop"), ([], found["member"]["stop"], True), found["unread"])
+            self.assertEqual(found["member"]["role"][:3], ["treeitem", "tree", "2"], found["member"])
+            self.assertEqual(seen("parent", "stop", "onStop"), (f"group:{found['unfold']['folded'][0]}", True), found["parent"])
+            self.assertEqual(found["parent"]["role"][:3], ["treeitem", "tree", "1"], found["parent"])
         with self.subTest(page=name, part="Columns"):
             self.assertNotEqual(found["column"]["lane"], found["columns"]["lane"], found["column"])
             self.assertEqual(seen("brick", "lane", "at"), (found["column"]["lane"], found["column"]["at"] + 1), found["brick"])

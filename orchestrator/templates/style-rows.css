@@ -57,7 +57,7 @@ main:has(> .rows-screen) { display: flex; flex-direction: column; padding-bottom
 
 .rows-split { flex-direction: row; }
 .rows-split > .rows-list { flex: 0 0 44%; border-right: 1px solid var(--line); }
-.rows-split > .rows-list > [aria-current="true"] { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.rows-split > .rows-list > [aria-selected="true"] { background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .rows-pane { flex: 1; min-width: 0; min-height: 0; overflow: auto; }
 .rows-pane > .row-pane { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: var(--sp-3); padding: var(--sp-3) var(--sp-4); border: 0; }
 .rows-pane > .row-pane:hover { background: none; }

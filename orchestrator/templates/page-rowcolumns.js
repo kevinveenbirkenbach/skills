@@ -7,9 +7,9 @@
   function rowBrick(box, row) {
     const open = box.open === row.key;
     const tag = h("span", {class: "row-kind"}, row.tag());
-    const node = h("li", {...rowStop(row, "row-brick", open), ...rowFold(open, 1)},
-      rowHead(rowWaits(row), when(row.ts), tag, row.to ? h("span", {class: "row-who"}, icon("bi-arrow-right"), h("span", {class: "row-to"}, row.to)) : null),
-      open ? h("div", {class: "row-whole"}, row.whole()) : rowQuiet(h("p", {class: "row-text"}, row.text)));
+    const head = rowHead(rowWaits(row), when(row.ts), tag, row.to ? h("span", {class: "row-who"}, icon("bi-arrow-right"), h("span", {class: "row-to"}, row.to)) : null);
+    const under = open ? h("div", {class: "row-whole"}, row.whole()) : rowQuiet(h("p", {class: "row-text"}, row.text));
+    const node = h("li", {...rowStop(row, "row-brick", open), ...rowFold(open, 1), ...rowNamed(head, ...(open ? [] : [under]))}, head, under);
     return row.dress(node, tag);
   }
 

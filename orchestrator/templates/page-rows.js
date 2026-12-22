@@ -3,6 +3,8 @@
   const ROW_COLUMN_LEAST = 260;
   const ROW_GAP = 8;
   const ROW_FACE = 16;
+  const ROW_NAMES = ".row-wait, time, .agent-name, .row-who > span.agent-link, .row-who > strong, .row-to, .row-kind, .count, .row-text";
+  const rowIds = {last: 0};
   const ROW_CONTROLS = "a, button, input, select, textarea, summary, label, [contenteditable]";
   const rowListeners = new Map();
 
@@ -161,13 +163,44 @@
   const rowHead = (...parts) => rowQuiet(h("div", {class: "row-head"}, parts));
 
   /**
-   * @param {boolean} open whether the stop shows what it holds.
+   * @param {boolean|null} open whether the stop shows what it holds, null for a stop that opens nothing in place.
    * @param {number} level 1, or 2 for a stop listed under another one.
-   * @returns {Object} the attributes of a stop that opens and closes. A list item cannot say that it is open, so the
-   * stop is an item of a tree, and rowTree() names its list as one.
+   * @returns {Object} the attributes of a stop that opens in place or is picked. A list item cannot say either, so
+   * the stop is an item of a tree, and rowTree() names its list as one. Right opens such a stop and Left closes it
+   * (rowFolded()), as a tree promises.
    */
-  const rowFold = (open, level) => ({role: "treeitem", "aria-expanded": String(open), "aria-level": String(level)});
+  const rowFold = (open, level) => ({role: "treeitem", "aria-level": String(level), ...(open === null ? {} : {"aria-expanded": String(open)})});
   const rowTree = (label) => ({role: "tree", "aria-label": label});
+
+  /**
+   * @param {...Element} holders the parts of a stop that hold what names it: its head, and the text of a brick.
+   * @returns {Object} the attribute that names the stop by its line alone: whether it waits, when, who, to whom, its
+   * kind, its count and its text. Without it an item of a tree is named by all it holds, the whole entry of an open
+   * stop and the rings of every face included.
+   */
+  function rowNamed(...holders) {
+    const parts = holders.flatMap((holder) => (holder.matches(ROW_NAMES) ? [holder] : [...holder.querySelectorAll(ROW_NAMES)]));
+    parts.forEach((part) => {
+      rowIds.last += 1;
+      part.id = `row-name-${rowIds.last}`;
+    });
+    return {"aria-labelledby": parts.map((part) => part.id).join(" ")};
+  }
+
+  /**
+   * @param {Element} node a stop.
+   * @param {number} at its index among the stops of its level, from 0.
+   * @param {number} of how many stops that level holds.
+   * @returns {Element} the stop, which says where it stands if it is an item of a tree: a page holds only some of
+   * the items, so the document alone would count them per page.
+   */
+  function rowPlaced(node, at, of) {
+    if (node.getAttribute("role") === "treeitem") {
+      node.setAttribute("aria-posinset", String(at + 1));
+      node.setAttribute("aria-setsize", String(of));
+    }
+    return node;
+  }
 
   /**
    * @param {Object} box a box of rows.
@@ -178,9 +211,9 @@
   function rowLine(box, row) {
     const open = box.open === row.key;
     const tag = h("span", {class: "row-kind"}, row.tag());
-    const node = h("li", {...rowStop(row, "row-line", open), ...(box.frame.view === "split" ? {} : rowFold(open, box.frame.view === "grouped" ? 2 : 1))},
-      rowHead(rowWaits(row), when(row.ts), rowRoute(row), tag, h("span", {class: "row-text"}, row.text)),
-      open ? h("div", {class: "row-whole"}, row.whole()) : null);
+    const head = rowHead(rowWaits(row), when(row.ts), rowRoute(row), tag, h("span", {class: "row-text"}, row.text));
+    const node = h("li", {...rowStop(row, "row-line", open), ...rowFold(box.frame.view === "split" ? null : open, box.frame.view === "grouped" ? 2 : 1), ...rowNamed(head)},
+      head, open ? h("div", {class: "row-whole"}, row.whole()) : null);
     return row.dress(node, tag);
   }
 
@@ -204,10 +237,10 @@
    * @param {Element} host the element that holds the list.
    * @param {string} id the list among the parts of the box's frame, and the name of its group of stops.
    * @param {string} cls the classes of the list besides rows-list.
-   * @param {boolean} folds whether its stops open and close (rowFold()).
+   * @param {string|null} tree the name of the list as a tree, whose stops are rowFold() items; null for a plain list.
    * @returns {Element} the list of that id inside host (rowPart()).
    */
-  const rowList = (box, host, id, cls, folds) => rowPart(box, host, id, () => h("ol", {class: `${cls} rows-list`, "data-stops": id, ...(folds ? rowTree(box.words.label) : {})}));
+  const rowList = (box, host, id, cls, tree) => rowPart(box, host, id, () => h("ol", {class: `${cls} rows-list`, "data-stops": id, ...(tree === null ? {} : rowTree(tree))}));
 
   /**
    * @param {Object} box a box of rows.
@@ -232,7 +265,7 @@
   function rowPage(box, lists, key, rows, form) {
     const build = {line: rowLine, card: rowCard, brick: rowBrick}[form];
     return roomPage({key, boxes: lists, count: rows.length, gap: form === "card" ? ROW_GAP : 0, show: rowShown(box, rows), redraw: box.redraw,
-      idOf: (at) => `${form}:${rows[at].key}${box.open === rows[at].key ? "+" : ""}`, node: (at) => rowNode(box, rows[at], form, () => build(box, rows[at]))});
+      idOf: (at) => `${form}:${rows[at].key}${box.open === rows[at].key ? "+" : ""}`, node: (at) => rowPlaced(rowNode(box, rows[at], form, () => build(box, rows[at])), at, rows.length)});
   }
 
   /**
@@ -370,6 +403,32 @@
 
   /**
    * @param {Object} box a box of rows.
+   * @param {Element} from the stop of a plain list that holds the focus.
+   * @param {number} by 1 for Right, -1 for Left.
+   * @param {Function} go (stop) => whether it took the focus.
+   * @returns {boolean} whether the key did something, as in a tree: Right opens a closed stop; Left closes an open
+   * one, and on a row listed under a group it reaches that group, on the page that holds it.
+   */
+  function rowFolded(box, from, by, go) {
+    const open = from.getAttribute("aria-expanded");
+    if (open === (by > 0 ? "false" : "true")) {
+      rowAct(box, from);
+      return true;
+    }
+    if (by > 0 || from.getAttribute("aria-level") !== "2") {
+      return false;
+    }
+    const head = () => [...box.body.querySelectorAll("[data-group]")].find((node) => node.dataset.group === box.group);
+    if (!head()) {
+      box.carried = from.dataset.row;
+      from.blur();
+      box.redraw();
+    }
+    return go(head());
+  }
+
+  /**
+   * @param {Object} box a box of rows.
    * @param {Element} stop a stop of the box: a row, a group or a mark.
    * Does what a click or Enter on it means: a row opens or closes in place, or shows on the right in List and
    * content; a group lists or folds its rows; a mark lists the entries it stands for.
@@ -410,7 +469,7 @@
    * @param {Element} from the stop that holds the focus.
    * @param {string} key an arrow key, Home, End, PageUp or PageDown.
    * @returns {boolean} whether the key moved. In a plain list up and down step through the stops and turn the page at
-   * its ends, left and right turn it. Where stops stand in lanes (the columns of Cards and Columns), up and down step
+   * its ends, right opens a stop and left closes it (rowFolded()). Where stops stand in lanes (the columns of Cards and Columns), up and down step
    * along the lane, then turn its own pager or go on in the lane beside it, and left and right reach the lane
    * beside. On the Timeline left and right step along the marks of a lane, up and down reach the nearest mark of the
    * lane above or below. Home and End reach the ends of the lane, PageUp and PageDown turn the page.
@@ -460,7 +519,7 @@
       return along ? go(near(beside(by))) || turn(by) : go(own[own.indexOf(from) + by]);
     }
     if (laneOf(from) === null) {
-      return (along && go(stops[stops.indexOf(from) + by])) || turn(by);
+      return along ? go(stops[stops.indexOf(from) + by]) || turn(by) : rowFolded(box, from, by, go);
     }
     if (along) {
       return go(own[own.indexOf(from) + by]) || laneTurn(by) || (box.frame.view === "cards" && go(ends(beside(by), by))) || (box.frame.view === "cards" && turn(by));
