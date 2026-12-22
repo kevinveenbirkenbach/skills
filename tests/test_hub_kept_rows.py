@@ -1,10 +1,13 @@
 from __future__ import annotations
 
+import ast
 import contextlib
 import json
 import mmap
 import os
 import sqlite3
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -33,6 +36,10 @@ from kvb_orchestrator import (
 )
 from kvb_orchestrator.names import Directory
 
+ORCHESTRATOR = Path(records.__file__).resolve().parents[1]
+HOST_PYTHON = (3, 11)
+HOST_CLIENTS = ("avatars", "belts", "beltsforge")
+
 
 class Counted:
     """A function that counts its calls."""
@@ -44,6 +51,16 @@ class Counted:
     def __call__(self, *args: object, **named: object) -> object:
         self.calls += 1
         return self.function(*args, **named)
+
+
+class TestHostPython(unittest.TestCase):
+    def test_every_hub_module_a_host_client_imports_is_valid_for_the_oldest_host_python(self):
+        code = f"import sys; sys.path[:0] = {[str(ORCHESTRATOR), str(ORCHESTRATOR / 'client')]!r}; import {', '.join(HOST_CLIENTS)}; print(*(module.__file__ for name, module in sys.modules.items() if name.startswith('kvb_orchestrator.')), sep='\\n')"
+        found = subprocess.run([sys.executable, "-B", "-c", code], capture_output=True, text=True, check=True).stdout.split("\n")[:-1]
+        self.assertIn(records.__file__, found)
+        for file in found:
+            with self.subTest(file=Path(file).name):
+                ast.parse(Path(file).read_text(encoding="utf-8"), feature_version=HOST_PYTHON)
 
 
 class TestReadRows(unittest.TestCase):

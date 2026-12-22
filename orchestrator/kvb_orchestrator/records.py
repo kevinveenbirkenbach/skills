@@ -10,12 +10,14 @@ import tempfile
 import threading
 from collections.abc import Callable
 from pathlib import Path
+from typing import Generic, TypeVar
 
 from .clientload import limits
 
 READ_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
 JSON_LIMIT = 1 << 24
 HELD_FILES = 8
+Found = TypeVar("Found")
 
 
 def stamp() -> str:
@@ -110,7 +112,7 @@ class Rows(list):
         self.known: dict[Callable[..., object], tuple[tuple[object, ...], object]] = {}
 
 
-def derived[Found](rows: list[dict], compute: Callable[..., Found], *read: object) -> Found:
+def derived(rows: list[dict], compute: Callable[..., Found], *read: object) -> Found:  # noqa: UP047 - host clients run Python 3.11
     """Args:
         rows: Rows keep the last result of each compute as long as they live;
             any other list computes it anew.
@@ -130,7 +132,7 @@ def derived[Found](rows: list[dict], compute: Callable[..., Found], *read: objec
     return held[1]
 
 
-class Held[Found]:
+class Held(Generic[Found]):  # noqa: UP046 - host clients run Python 3.11
     """What was parsed from the last HELD_FILES files, each kept only while its file holds the very same bytes."""
 
     def __init__(self) -> None:
