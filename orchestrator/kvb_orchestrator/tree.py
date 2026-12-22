@@ -257,6 +257,15 @@ def inside(path: str, folder: str) -> bool:
     return path == folder or path.startswith(f"{folder.rstrip('/')}/")
 
 
+def prefixes(path: str) -> set[str]:
+    """Returns:
+        path and every folder above it, without a trailing slash: path lies
+        inside() a folder when the folder, stripped of trailing slashes, is
+        one of them.
+    """
+    return {path, *(path[:at] for at, char in enumerate(path) if char == "/")}
+
+
 def owns(row: dict, path: str, name: str) -> bool:
     workdir = row.get("workdir")
     if isinstance(workdir, str):

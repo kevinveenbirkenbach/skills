@@ -11,7 +11,7 @@ from .jobs import CLI_FIELD
 from .machine import bands_of
 from .records import epoch, iso_epoch, read_json
 from .register import OPERATOR, REGISTER, read_register, status_of
-from .tree import Tree, inside
+from .tree import Tree, inside, prefixes
 
 FRESH_SECONDS = 1800
 CI_STATES = ("green", "red", "pending")
@@ -173,10 +173,6 @@ def changelog_of(register: dict[str, dict], places: list[str], started: dict[str
 
 
 Run = tuple[int, str, float, bool]
-
-
-def prefixes(path: str) -> set[str]:
-    return {path, *(path[:at] for at, char in enumerate(path) if char == "/")}
 
 
 def ended(history: list[dict]) -> list[tuple[set[str], list[Run]]]:
