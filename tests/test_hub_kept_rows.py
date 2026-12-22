@@ -1,14 +1,18 @@
 from __future__ import annotations
 
+import json
 import os
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from hub_case import HubCase
+from hub_support import ASK
 from kvb_orchestrator import (
+    ledger,
     records,
 )
 
@@ -90,6 +94,55 @@ class TestReadRows(unittest.TestCase):
         self.assertLessEqual(len(records.held_rows.found), records.HELD_FILES)
 
 
+class TestDerived(unittest.TestCase):
+    def test_a_result_is_kept_for_the_same_rows_and_the_same_other_objects_alone(self):
+        rows, count, other = records.Rows([{"n": 1}]), Counted(len), object()
+        self.assertEqual([records.derived(rows, "count", count, other) for _ in range(3)], [1, 1, 1])
+        self.assertEqual(count.calls, 1)
+        records.derived(rows, "count", count, object())
+        records.derived(records.Rows(rows), "count", count, other)
+        records.derived(list(rows), "count", count, other)
+        records.derived(list(rows), "count", count, other)
+        self.assertEqual(count.calls, 5)
+
+
+class TestLedgerRows(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.ledger = ledger.Ledger(Path(tmp.name) / "asks.json")
+
+    def test_rows_stand_until_a_change_and_every_change_shows_in_the_next_ones(self):
+        first = self.ledger.add({"status": "pending", "n": 1})["id"]
+        second = self.ledger.add({"status": "pending", "n": 2})["id"]
+        changes = {
+            "note": lambda: self.ledger.note(first, {"n": 3}),
+            "change": lambda: self.ledger.change(first, {"n": 4}),
+            "decide": lambda: self.ledger.decide(first, {"status": "approved"}),
+            "once": lambda: self.ledger.once(second, "marks", "a", 1),
+            "add": lambda: self.ledger.add({"status": "pending", "n": 5}),
+            "batch": lambda: self.ledger.batch(lambda _rows: None, {second: {"n": 6}}, [{"status": "pending"}]),
+            "remove": lambda: self.ledger.remove(first),
+            "keep": lambda: self.ledger.keep(lambda record: record["id"] == second),
+        }
+        for name, change in changes.items():
+            with self.subTest(change=name):
+                before = self.ledger.rows()
+                self.assertIs(self.ledger.rows(), before)
+                old = json.dumps(before)
+                change()
+                self.assertEqual(json.dumps(before), old)
+                self.assertEqual({row["id"]: row for row in self.ledger.rows()}, self.ledger.items)
+                self.assertEqual(self.ledger.rows(), self.ledger.listed())
+                self.assertEqual(self.ledger.pending(), [row for row in self.ledger.listed() if row["status"] == "pending"])
+
+    def test_a_listed_record_is_a_copy_its_reader_may_change(self):
+        self.ledger.add({"status": "pending", "n": 1})
+        for listing in (self.ledger.listed, self.ledger.pending):
+            listing()[0]["n"] = 2
+            self.assertEqual(self.ledger.rows()[0]["n"], 1)
+
+
 class TestStatePasses(HubCase):
     def grown(self, rows: list[dict]) -> None:
         with (self.council / "news.jsonl").open("a", encoding="utf-8") as handle:
@@ -111,6 +164,36 @@ class TestStatePasses(HubCase):
             self.assertEqual(reads(), (50, 0))
             self.grown([{"ts": now, "from": "New", "to": [], "text": "y"}])
             self.assertEqual(reads(), (51, 51))
+
+    def test_the_state_and_the_deck_copy_no_ledger_that_grows_with_every_day(self):
+        self.request("feat: one", "")
+        self.create_ask(ASK)
+        hub = self.httpd.hub
+        grown = {id(getattr(hub, name)): name for name in ("jobs", "reviews", "asks", "decisions", "messages")}
+        copied: list[str] = []
+        whole = ledger.Ledger.copied
+
+        def counted(store: ledger.Ledger, wanted: object) -> list[dict]:
+            if id(store) in grown:
+                copied.append(grown[id(store)])
+            return whole(store, wanted)
+
+        now = time.time()
+        with mock.patch.object(ledger.Ledger, "copied", counted):
+            hub.match_cards()
+            hub.state(now - 60, now, now, 0)
+        self.assertEqual(copied, [])
+
+    def test_readers_at_the_same_time_get_the_same_rows(self):
+        self.create_ask(ASK)
+        found: list[object] = []
+        threads = [threading.Thread(target=lambda: found.append(self.httpd.hub.asks.rows())) for _ in range(8)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertTrue(all(rows is found[0] for rows in found))
+
 
 if __name__ == "__main__":
     unittest.main()

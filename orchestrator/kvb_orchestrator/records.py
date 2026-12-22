@@ -92,6 +92,32 @@ def read_jsonl(path: Path) -> list[dict]:
     return [row for row in map(parse_line, lines) if row is not None]
 
 
+class Rows(list):
+    """Records shared between callers and read only, with what was computed from them alone."""
+
+    def __init__(self, rows: list[dict]) -> None:
+        super().__init__(rows)
+        self.known: dict[str, tuple[tuple[object, ...], object]] = {}
+
+
+def derived[Found](rows: list[dict], name: str, compute: Callable[[list[dict]], Found], *read: object) -> Found:
+    """Args:
+        rows: Rows keep the last result of each name as long as they live;
+            any other list computes it anew.
+        name: names compute, one name per function.
+        compute: a function of rows and read alone; its result is shared and
+            read only like the rows.
+        read: the other objects compute reads, none ever changed in place:
+            the kept result counts only while each is the very same object.
+    """
+    if not isinstance(rows, Rows):
+        return compute(rows)
+    held = rows.known.get(name)
+    if held is None or len(held[0]) != len(read) or any(old is not new for old, new in zip(held[0], read, strict=True)):
+        held = rows.known[name] = (read, compute(rows))
+    return held[1]
+
+
 class Held[Found]:
     """What was read from each of the last HELD_FILES files, read again once a file changed."""
 
@@ -125,20 +151,20 @@ class Held[Found]:
         return value
 
 
-held_rows: Held[list[dict]] = Held()
+held_rows: Held[Rows] = Held()
 
 
-def read_rows(path: Path) -> list[dict]:
+def read_rows(path: Path) -> Rows:
     """Returns:
         The rows of read_jsonl(path), parsed once per change of the file.
     """
-    def parsed() -> list[dict]:
-        return [row for row in map(parse_line, read_regular(path, None).splitlines()) if row is not None]
+    def parsed() -> Rows:
+        return Rows([row for row in map(parse_line, read_regular(path, None).splitlines()) if row is not None])
 
     try:
         return held_rows.read(path, os.lstat(path), parsed)
     except (OSError, ValueError):
-        return []
+        return Rows([])
 
 
 def epoch(value: object) -> float | None:

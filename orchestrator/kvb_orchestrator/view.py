@@ -31,7 +31,7 @@ from .graph import graph
 from .handedits import based
 from .harbour_mail import mail_rows
 from .hookhealth import hooks_down
-from .jobs import JOB_OPEN, queue_waits
+from .jobs import open_of, queue_waits
 from .listenbeat import deaf_agents
 from .messaging import message_row
 from .needsyou import needs_rows
@@ -92,7 +92,7 @@ def badges(cards: int, claims: list[dict], jobs: list[dict], now: float) -> dict
     return {
         "tasks": cards,
         "agents": len({claim["agent"] for claim in claims if claim["beat"] is not None and claim["beat"] >= now - ACTIVE}),
-        "artifacts": sum(1 for job in jobs if job["status"] in JOB_OPEN),
+        "artifacts": len(open_of(jobs)),
     }
 
 
@@ -104,7 +104,7 @@ class View:
             shows as the queue position of a running hub row (requirement
             279); none while no hub job runs, so no queue is read then.
         """
-        if not any(job["status"] == "running" for job in self.jobs.listed()):
+        if not any(job["status"] == "running" for job in open_of(self.jobs.rows())):
             return {}
         return queue_waits(self.queue_order.get(live_ids(queue_entries(self.council, self.history.rows)), now))
 
@@ -152,7 +152,7 @@ class View:
     def first(self, news: list[dict], history: list[dict], claims: list[dict], now: float) -> float:
         moments = [epoch(row.get("ts")) for row in news] + [epoch(row.get("start")) for row in history]
         moments += [iso_epoch(claim["since"]) for claim in claims] + [self.transcripts.first()]
-        moments += [iso_epoch(record["created"]) for ledger in (self.reviews, self.asks, self.decisions, self.messages) for record in ledger.listed()]
+        moments += [iso_epoch(record["created"]) for ledger in (self.reviews, self.asks, self.decisions, self.messages) for record in ledger.rows()]
         return min([now, *(moment for moment in moments if moment is not None)])
 
     def pin_names(self, now: float) -> None:
@@ -194,7 +194,8 @@ class View:
             radio.append({**row, "source": source, "targets": targets, "now": directory.now(source), **spoken, **read})
         grant_rows = [{**grant, "target": directory.key(grant["to"], grant["ts"])} for grant in grants(history, (begin, end), claims, tasks)]
         self.watch.see(register, now)
-        jobs = [{**{key: value for key, value in job.items() if key != "proof"}, "output": shown_output(job["output"])} for job in self.jobs.listed()[-JOBS_SHOWN:]]
+        every_job = self.jobs.rows()
+        jobs = [{**{key: value for key, value in job.items() if key != "proof"}, "output": shown_output(job["output"])} for job in every_job[-JOBS_SHOWN:]]
         drawn = graph(radio, grant_rows, tasks, claims, (begin, end), directory)
         first = self.first(news, history, claims, now)
         drawn["track"] = track(drawn["nodes"], radio, tasks, claims, (min(max(begin, first), end), end), directory, steps)
@@ -208,9 +209,9 @@ class View:
         ordered = current_order(tasks, claims, self.council, directory, now)
         rows = task_rows(tasks, queue, self.tree.get())
         chain = grant_order(queue_chain(queue, tasks, order), queue_jobs)
-        stored = self.messages.listed()
+        stored = self.messages.rows()
         snapshot = read_snapshot(self.agent_sessions, now)
-        signs = Signs(beats(snapshot, claims), news, self.asks.listed(), self.decisions.listed(), self.reviews.listed(), queue, self.watch.listed())
+        signs = Signs(beats(snapshot, claims), news, self.asks.rows(), self.decisions.rows(), self.reviews.rows(), queue, self.watch.listed())
         drawn["nodes"] = lived(drawn["nodes"], newest(signs, directory), directory, end)
         return {
             "settings": settings,
@@ -221,7 +222,7 @@ class View:
             "humans": self.human_view(),
             "inbox": inbox,
             "lapsed": self.lapsed_items(now, directory),
-            "badges": badges(decide + cli, claims, self.jobs.listed(), now),
+            "badges": badges(decide + cli, claims, every_job, now),
             "tasks_cli": cli,
             "pending": self.batches.listed(),
             "rules": self.rule_rows(now),
@@ -236,7 +237,7 @@ class View:
             "first": first,
             "alarm_since": end - MAYDAY_ACTIVE,
             "reviews": [row for row in map(review_row, self.reviews.pending()) if row["created_ts"] <= end],
-            "withdrawn": withdrawn_rows(self.reviews.listed(), end - WITHDRAWN_SHOWN, end),
+            "withdrawn": withdrawn_rows(self.reviews.rows(), end - WITHDRAWN_SHOWN, end),
             "asks": [ask_row(ask, names) for ask in self.asks.pending() if ask["expires"] > now and ask["created_ts"] <= end],
             "decisions": [decision_row(decision) for decision in self.decisions.pending() if decision_status(decision, now) == "pending" and decision["created_ts"] <= end],
             "messages": [{**message_row(message), **read_of(inlined, epoch(message.get("relay_ts")))} for message in stored if begin <= message["created_ts"] <= end],
@@ -256,9 +257,9 @@ class View:
             "night_parts": night_parts(self.council),
             "presence": presence(snapshot, night_parts(self.council), night_mode(self.council), claims, news, now),
             "beats": beats(snapshot, claims),
-            "runner": running_jobs(self.runner_markers, self.jobs.listed()),
-            "runner_down": runner_down(self.jobs.listed(), self.runner_seen.at, now),
-            "needs_you": needs_rows(self.jobs.listed()),
+            "runner": running_jobs(self.runner_markers, every_job),
+            "runner_down": runner_down(open_of(every_job), self.runner_seen.at, now),
+            "needs_you": needs_rows(open_of(every_job)),
             "leaks": self.leak_view(),
             "cloud": self.cloud_view(),
             "hooks_down": hooks_down(snapshot, self.hook_seen, now),
