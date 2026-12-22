@@ -74,6 +74,7 @@ main:has(> .rows-screen) { display: flex; flex-direction: column; padding-bottom
 .row-brick > .row-head > .row-who { max-width: none; }
 .rows-list > .row-brick { padding-bottom: 6px; }
 .row-brick > .row-text { display: -webkit-box; margin: 0 var(--sp-2); overflow: hidden; overflow-wrap: anywhere; white-space: normal; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+.row-brick > .row-text > * { margin-inline-end: var(--sp-2); vertical-align: middle; }
 .row-brick > .row-whole { grid-template-columns: minmax(0, 1fr); padding: var(--sp-1) var(--sp-2) var(--sp-2); }
 
 .rows-axis { display: flex; flex: none; justify-content: space-between; padding: var(--sp-1) 0 var(--sp-1) calc(var(--rows-name) * 1px); border-bottom: 1px solid var(--line); color: var(--muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
