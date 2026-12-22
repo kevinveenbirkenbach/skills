@@ -40,7 +40,7 @@ from .phrasing import phrase_parts
 from .presence import beats, presence, read_snapshot
 from .queue_order import grant_order, live_ids
 from .receipts import inline, read_of
-from .records import epoch, iso_epoch, read_jsonl, write_atomic
+from .records import epoch, iso_epoch, read_rows, write_atomic
 from .register import (
     REGISTER,
     current_order,
@@ -163,7 +163,7 @@ class View:
         so a read of the state writes no store.
         """
         claims = read_claims(self.council)
-        directory = self.directory(claims, read_jsonl(self.council / NEWS), now)
+        directory = self.directory(claims, read_rows(self.council / NEWS), now)
         pins, unresolved = migration(read_register(self.council / REGISTER), self.council, directory, now)
         if pins:
             run = self.scripts.run(RASCI, ["agents", "pin", json.dumps(pins, sort_keys=True)])
@@ -175,7 +175,7 @@ class View:
 
     def state(self, begin: float, end: float, now: float, steps: int) -> dict:
         register = read_register(self.council / REGISTER)
-        news = read_jsonl(self.council / NEWS)
+        news = read_rows(self.council / NEWS)
         history = self.history.rows()
         claims = read_claims(self.council)
         names = sessions(claims)

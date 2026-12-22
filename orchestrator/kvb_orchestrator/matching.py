@@ -33,7 +33,7 @@ from .payloads import denied_roots, payload_files, payload_hash
 from .prdiffs import wanted, with_diffs
 from .previewing import TREE, merge_hash, preview_line
 from .progresscards import Backdrop, done_card, handover_of, progress_card
-from .records import digest, iso_epoch, linked_status, read_jsonl
+from .records import digest, iso_epoch, linked_status, read_rows
 from .register import REGISTER, adder, operator_rows, read_register
 from .scores import metric_chips, score_labels
 from .scriptpicks import choices
@@ -198,7 +198,7 @@ class Matching:
                     "awaits": [review_id for review_id in signing.verified_reviews(row["command"]) if review_id not in approved]}
             cards.append(self.handed_card(card, handed.get(row["task"]), backdrop))
         cards += self.done_cards(handed, rows, now, backdrop)
-        directory = self.directory(claims, read_jsonl(self.council / NEWS), now)
+        directory = self.directory(claims, read_rows(self.council / NEWS), now)
         items = self.inbox(now, tasks, directory)
         cards += [self.waiting_card(item, born_of(item["agent"], names, claims), scan, labels) for item in items if self.waits(item)]
         cards += [lapsed_card(self.waiting_card(item, born_of(item["agent"], names, claims), scan, labels), item) for item in self.lapsed_items(now, directory) if self.waits(item)]

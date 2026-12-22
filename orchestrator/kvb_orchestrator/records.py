@@ -7,12 +7,15 @@ import json
 import os
 import stat
 import tempfile
+import threading
+from collections.abc import Callable
 from pathlib import Path
 
 from .clientload import limits
 
 READ_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
 JSON_LIMIT = 1 << 24
+HELD_FILES = 8
 
 
 def stamp() -> str:
@@ -87,6 +90,55 @@ def read_jsonl(path: Path) -> list[dict]:
     except (OSError, ValueError):
         return []
     return [row for row in map(parse_line, lines) if row is not None]
+
+
+class Held[Found]:
+    """What was read from each of the last HELD_FILES files, read again once a file changed."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.found: dict[Path, tuple[tuple[int, ...], Found]] = {}
+
+    def read(self, path: Path, info: os.stat_result, read: Callable[[], Found]) -> Found:
+        """Args:
+            path: the file.
+            info: its stat, taken before read, so a file that changes while
+                read runs is read again by the next call.
+            read: reads and parses it; what it raises is raised and nothing
+                is kept, so the next call tries again.
+
+        Returns:
+            What read returned for the device, inode, size, mtime and ctime
+            of info, shared between callers and read only.
+        """
+        stamped = (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+        with self.lock:
+            held = self.found.get(path)
+        if held is not None and held[0] == stamped:
+            return held[1]
+        value = read()
+        with self.lock:
+            self.found.pop(path, None)
+            self.found[path] = (stamped, value)
+            while len(self.found) > HELD_FILES:
+                self.found.pop(next(iter(self.found)))
+        return value
+
+
+held_rows: Held[list[dict]] = Held()
+
+
+def read_rows(path: Path) -> list[dict]:
+    """Returns:
+        The rows of read_jsonl(path), parsed once per change of the file.
+    """
+    def parsed() -> list[dict]:
+        return [row for row in map(parse_line, read_regular(path, None).splitlines()) if row is not None]
+
+    try:
+        return held_rows.read(path, os.lstat(path), parsed)
+    except (OSError, ValueError):
+        return []
 
 
 def epoch(value: object) -> float | None:

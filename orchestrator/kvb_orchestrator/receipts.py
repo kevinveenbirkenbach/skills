@@ -16,7 +16,7 @@ from types import ModuleType
 from .council import NEWS, RECEIPT
 from .names import PSEUDO, SESSION_ID, Directory, Names
 from .presence import fresh_snapshot, read_snapshot
-from .records import epoch, read_json, read_jsonl, read_regular, write_atomic
+from .records import epoch, read_json, read_regular, read_rows, write_atomic
 from .skill_scripts import RADIO, script_module
 
 SEEN = "radio-seen"
@@ -403,7 +403,7 @@ def sighting_pass(skills: Path, council: Path, store: ReceiptNames, reads: Recei
     if radio is None:
         reads.see(set(), now, now - window, False)
         return
-    found = readers_and_acks(radio, read_jsonl(council / NEWS), (now - window, now), read_marks(council, now), directory, {})
+    found = readers_and_acks(radio, read_rows(council / NEWS), (now - window, now), read_marks(council, now), directory, {})
     reads.see({(entry["session"], ts) for ts, row in found.items() for entry in row["readers"]}, now, now - window, sessions is not None)
 
 
