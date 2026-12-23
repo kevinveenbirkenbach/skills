@@ -8,7 +8,8 @@ answers; it fills in `{owner}`, `{repo}` and `{branch}` itself.
 
 1. **Target**: the pull request of the branch that the task or `cloud-agent
    open` gave this session, whatever number somebody names. If `git branch
-   --show-current` prints another branch, switch first:
+   --show-current` prints another branch, first
+   `git fetch origin <branch>:<branch>; git switch <branch>`:
 
    ```bash
    gh api -X GET 'repos/{owner}/{repo}/pulls' -f state=open -F 'head={owner}:{branch}' \

@@ -11,7 +11,7 @@ the shell would run their backticks.
 1. **Find it** from the branch this session works on, never from a number
    somebody names. `git branch --show-current` must print the branch the
    session was given, by its task or by `cloud-agent open`; on another one,
-   switch first:
+   first `git fetch origin <branch>:<branch>; git switch <branch>`:
 
    ```bash
    gh api -X GET 'repos/{owner}/{repo}/pulls' -f state=open -F 'head={owner}:{branch}' \

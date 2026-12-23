@@ -2,7 +2,8 @@
 
 The steps of `SKILL.md` hold, with these differences. `git branch
 --show-current` must print the branch this session was given, by its task or
-by `cloud-agent open`; on another one, switch first. Its pull request:
+by `cloud-agent open`. On another one, first
+`git fetch origin <branch>:<branch>; git switch <branch>`. Its pull request:
 
 ```bash
 gh api -X GET 'repos/{owner}/{repo}/pulls' -f state=open -F 'head={owner}:{branch}' --jq '.[] | "\(.number) \(.title)"'
