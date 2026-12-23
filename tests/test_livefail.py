@@ -49,16 +49,20 @@ WAITS = """
         while not (HERE / "go").exists():
             time.sleep(0.01)
 """
-FAILURES = {
+FAILURES = collections.Counter([
     ("test_made.py::test_fails", "call", "assert 1 == 2"),
     ("test_made.py::test_setup_fails", "setup", "RuntimeError: no database"),
-    ("test_made.py::TestParts::test_parts (part='nut')", "call", "AssertionError: 'nut' != 'bolt'"),
-}
+    ("test_made.py::TestParts::test_parts (part=nut)", "call", "AssertionError: 'nut' != 'bolt'"),
+])
 XDIST = unittest.skipUnless(importlib.util.find_spec("xdist"), "needs pytest-xdist")
 
 
 def random_text(length: int) -> str:
     return "".join("aB3dE5gH7jK9mN1pQ2rS4tU6"[index * 7 % 24] for index in range(length))
+
+
+def pieces_of(value: str, text: str) -> list[str]:
+    return [value[at:at + 8] for at in range(len(value) - 7) if value[at:at + 8] in text]
 
 
 def load():
@@ -68,8 +72,9 @@ def load():
     return module
 
 
-def named(rows: list[dict]) -> set[tuple[str, str, str]]:
-    return {(row["test"], row["phase"], row["error"].splitlines()[0]) for row in rows}
+def named(rows: list[dict]) -> collections.Counter:
+    # Trip-wire: pytest 9.1 quotes a subtest's parameter twice on its way through pytest-xdist.
+    return collections.Counter((re.sub("[\"']", "", row["test"]), row["phase"], row["error"].splitlines()[0]) for row in rows)
 
 
 @unittest.skipUnless(importlib.util.find_spec("pytest"), "needs pytest")
@@ -136,6 +141,26 @@ class TestLiveFile(LivefailCase):
         self.assertEqual({row["all"] for row in rows}, {5})
 
     @XDIST
+    def test_a_test_another_worker_still_runs_is_not_done(self):
+        self.made("""
+            import pathlib, time
+
+            HERE = pathlib.Path(__file__).parent
+
+            def test_waits():
+                (HERE / "started").touch()
+                while not (HERE.parent / "live.jsonl").stat().st_size:
+                    time.sleep(0.01)
+
+            def test_fails():
+                while not (HERE / "started").exists():
+                    time.sleep(0.01)
+                assert False
+        """)
+        self.run_made("-p", "livefail", "-n", "2", env=self.loaded(self.live))
+        self.assertEqual([(row["done"], row["all"]) for row in self.rows()], [(1, 2)])
+
+    @XDIST
     def test_a_worker_that_dies_is_one_failure_of_the_test_it_ran(self):
         self.made("import os\ndef test_dies():\n    os._exit(3)\ndef test_passes():\n    pass\n")
         self.run_made("-p", "livefail", "-n", "2", env=self.loaded(self.live))
@@ -165,11 +190,16 @@ class TestLiveFile(LivefailCase):
                 with subtests.test("first", size=1):
                     assert False
                 raise KeyError("more")
+
+            def test_parts_only(subtests):
+                with subtests.test("only", size=2):
+                    assert False
         """)
         self.run_made("-p", "livefail", env=self.loaded(self.live))
         self.assertEqual([(row["test"].partition("::")[2], row["phase"]) for row in self.rows()], [
             ("test_twice", "call"), ("test_twice", "teardown"), ("test_mended", "call"),
             ("test_parts_and_more [first] (size=1)", "call"), ("test_parts_and_more", "call"),
+            ("test_parts_only [only] (size=2)", "call"),
         ])
 
 
@@ -222,7 +252,7 @@ class TestError(LivefailCase):
         return self.rows()
 
     def test_a_long_error_keeps_its_message_and_its_last_lines(self):
-        for width in (10, 90, 5000):
+        for width in (10, 150, 5000):
             with self.subTest(width=width):
                 self.live.unlink(missing_ok=True)
                 [row] = self.errors(f"def test_long():\n    raise ValueError('broken\\n' + '\\n'.join(str(n) + ' ' + 'x' * {width} for n in range(40)))\n")
@@ -279,28 +309,41 @@ class TestError(LivefailCase):
         self.run_made("-p", "livefail", env=self.loaded(self.live))
         rows = self.rows()
         self.assertEqual(len(rows), 1 + 4 * len(secrets))
+        hidden = {**secrets, "login": secrets["login"][len("https://bot:"):].partition("@")[0],
+                  "pem": "".join(secrets["pem"].splitlines(keepends=True)[1:-1])}
         for row in rows:
-            for name, value in secrets.items():
-                hidden = value.partition("bot:")[2].partition("@")[0] if name == "login" else value.partition("KEY-----\n")[2].partition("\n---")[0] or value
-                pieces = {hidden[at:at + 8] for at in range(len(hidden) - 7)}
-                text = row["test"] + row["error"]
+            for name, value in hidden.items():
                 with self.subTest(test=row["test"], secret=name):
-                    self.assertEqual([piece for piece in pieces if piece in text], [])
+                    self.assertEqual(pieces_of(value, row["test"] + row["error"]), [])
+
+    def test_a_value_given_to_a_secret_name_is_replaced(self):
+        [row] = self.errors("def test_config():\n    raise ValueError(\"password = 'plain-words-one-after-another'\")\n")
+        self.assertEqual(row["error"].splitlines()[0], "ValueError: password = '[masked]'")
+        self.assertEqual(pieces_of("plain-words-one-after-another", row["error"]), [])
+
+    def test_a_secret_the_window_cuts_through_leaves_no_piece(self):
+        module = load()
+        value = "ghp_" + random_text(36)
+        for before in range(module.WINDOW - len(value), module.WINDOW):
+            pad = "a b" * module.WINDOW
+            with self.subTest(before=before):
+                self.assertEqual(pieces_of(value, module.masked(pad[:before] + " " + value + " " + pad, module.leaks(), end=False)), [])
+                self.assertEqual(pieces_of(value, module.masked(pad + " " + value + " " + pad[:before], module.leaks(), end=True)), [])
 
 
 class TestJobEnvironment(LivefailCase):
     def test_every_pytest_of_a_job_writes_and_no_program_of_it_meets_the_queue_script(self):
         self.made(MADE)
         job = f"{sys.executable} -c 'import queue; print(queue.__file__)' && {sys.executable} -m pytest -q; {sys.executable} -m pytest -q -k test_fails"
-        for given in ({}, {"PYTHONPATH": str(self.folder), "PYTEST_ADDOPTS": "-p no:cacheprovider"}):
-            with self.subTest(given=given):
-                self.live.unlink(missing_ok=True)
-                env = load().environment({**self.plain, **given}, self.live)
-                run = subprocess.run(["sh", "-c", job], cwd=self.folder, env=env, capture_output=True, text=True, check=False, timeout=DEADLINE)
-                self.assertEqual(run.stdout.splitlines()[0], queue.__file__, run.stderr)
-                again = ("test_made.py::test_fails", 1)
-                tests = collections.Counter(row["test"] for row in self.rows())
-                self.assertEqual(tests, collections.Counter([test for test, _, _ in FAILURES]) + collections.Counter(dict([again])))
+        run = subprocess.run(["sh", "-c", job], cwd=self.folder, env=load().environment(self.plain, self.live), capture_output=True, text=True, check=False, timeout=DEADLINE)
+        self.assertEqual(run.stdout.splitlines()[0], queue.__file__, run.stderr)
+        self.assertEqual(named(self.rows()), FAILURES + collections.Counter(failure for failure in FAILURES if "test_fails" in failure[0]))
+
+    def test_what_the_job_already_sets_stays(self):
+        given = {"PYTHONPATH": "/a:/b", "PYTEST_ADDOPTS": "-q", "OTHER": "kept"}
+        self.assertEqual(load().environment(given, self.live), {
+            "PYTHONPATH": f"/a:/b:{self.live.parent / 'livefail'}", "PYTEST_ADDOPTS": "-q -p livefail", "OTHER": "kept", "KVB_LIVEFAIL": str(self.live),
+        })
 
     def test_a_link_whose_file_is_gone_is_made_anew(self):
         link = self.live.parent / "livefail" / "livefail.py"

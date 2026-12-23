@@ -8,7 +8,8 @@ Environment:
     KVB_LIVEFAIL: the file every failure or error in setup, call or teardown
         is appended to, one JSON line each: {"at": UTC time, "done": tests
         reported so far by all workers, "all": tests of the run, "test": its
-        id, a subtest's with its parameters, "phase", "error"}. Made with
+        id, a subtest's with its parameters, "phase": as pytest names it, so
+        `???` for a test whose pytest-xdist worker died, "error"}. Made with
         mode 0600 at the start of the run. A file that cannot be written
         gives one warning in pytest's output, never another exit code.
         Without the variable nothing is written.
@@ -140,7 +141,7 @@ class Recorder:
         self.session = session
         try:
             self.patterns = leaks()
-            self.file = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_CLOEXEC, 0o600)
+            self.file = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
         except Exception as error:  # noqa: BLE001 # nocheck: clean.tool-pragma -- ruff's default set holds BLE001; a raising hook would end the whole test run
             self.warn(error)
 
