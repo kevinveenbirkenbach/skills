@@ -291,9 +291,10 @@ class TestCloudRange(CloudCase):
         self.commit("new.py", "b = 1\n")
         self.ended(self.scan(), 0, "clean")
         with self.subTest("the base was reset since the last fetch"):
-            self.git("--git-dir", str(self.home / "owner" / "name.git"), "branch", "-qf", "line", "main")
+            remote = ("--git-dir", str(self.home / "owner" / "name.git"))
+            self.git(*remote, "branch", "-qf", "line", self.git(*remote, "commit-tree", "-p", "main", "-m", "only there", "main^{tree}"))
             self.assertIn("critical 1", self.ended(self.scan(), 1, "open"))
-            self.git("push", "-q", "origin", "line")
+            self.git("push", "-qf", "origin", "line")
         with self.subTest("a second pull request goes to another base"):
             (self.bin / "pulls-owner-name").write_text("x\nline\nx\nmain\n", encoding="utf-8")
             result = self.scan()
@@ -308,9 +309,9 @@ class TestCloudRange(CloudCase):
             (self.bin / "homes").write_text("owner/name\nup/name\n", encoding="utf-8")
             self.assertIn("base line and main, pull requests to the repository it was forked from unknown)", self.scan().stdout)
             (self.bin / "pulls-owner-name").write_text("", encoding="utf-8")
-            parent, planted = self.home / "owner" / "name.git", f"main\u3000--upload-pack=touch${{IFS}}{self.home}/planted;false"
-            self.git("--git-dir", str(parent), "branch", planted, "main")
-            for where, base, code in ((parent, "main", 1), (parent, planted, 4), (planted[5:], "main", 4)):
+            planted = f"main\u3000--upload-pack=touch${{IFS}}{self.home}/planted;false"
+            self.git(*remote, "branch", planted, "main")
+            for where, base, code in ((remote[1], "main", 1), (remote[1], planted, 4), (planted[5:], "main", 4)):
                 (self.bin / "pulls-up-name").write_text(f"{where}\n{base}\n", encoding="utf-8")
                 self.ended(self.scan(), code, "open")
             self.assertFalse((self.home / "planted").exists())
@@ -326,8 +327,7 @@ class TestCloudRange(CloudCase):
             (self.bin / "pulls-owner-name").write_text(pulls, encoding="utf-8")
             self.assertEqual(self.ended(self.scan(), 4, "open"), f"no number: {reason}")
         self.program("gh", "#!/bin/sh\necho 'not you' >&2\nexit 1\n")
-        note = self.ended(self.scan(), 4, "open")
-        self.assertEqual((note, self.private()[1]["stuck"]["detail"]), ("no number: GitHub did not say which pull request this branch has", "not you"))
+        self.assertEqual((self.ended(self.scan(), 4, "open"), self.private()[1]["stuck"]["detail"]), ("no number: GitHub did not say which pull request this branch has", "not you"))
 
     def test_the_command_for_a_missing_history_brings_it(self):
         self.commit("app.py", f"key = '{KEY}'\n")
@@ -368,7 +368,7 @@ class TestCloudRange(CloudCase):
         self.git("add", "app.py")
         self.write("app.py", "print(1)\n")
         result = self.scan()
-        self.assertEqual(("critical 1," in self.ended(result, 1, "open"), "git add the fix" in result.stdout), (True, True))
+        self.assertEqual(("critical 1," in self.ended(result, 1, "open"), "git add the fix" in result.stdout, "commit the fix" in result.stdout), (True, True, False))
 
     def test_a_finding_in_both_versions_counts_once(self):
         gap, low = "\n" * 9, "a = 1  # MARK-LOW\n"
