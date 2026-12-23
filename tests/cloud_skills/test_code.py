@@ -15,7 +15,8 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 NAMES = ("kvb-create-plan", "kvb-code-scope-guard", "kvb-code-test", "kvb-code-tune", "kvb-code-transcend")
 FENCE = re.compile(r"^( *)```bash\n(.*?)^\1```$", re.MULTILINE | re.DOTALL)
 CALL = re.compile(r"`(cloud-agent [^`]+)`")
-BESIDE = re.compile(r"`(?:\$\{CLAUDE_SKILL_DIR\}/)?([a-z-]+\.md)`|\$\{CLAUDE_SKILL_DIR\}/(scripts/\w+\.py)")
+HERE = "<folder of this page>"
+BESIDE = re.compile(r"`(?:\$\{CLAUDE_SKILL_DIR\}/)?([a-z-]+\.md)`|" + HERE + r"/(scripts/\w+\.py)")
 RESULT = re.compile(r"^(\S+): exit (\d+), \d+ s\n((?:  .*\n)*)", re.MULTILINE)
 SPREAD = re.compile(r"fastest (\S+) median (\S+) slowest (\S+)\n")
 IDENTITY = {f"GIT_{role}_{key}": value for role in ("AUTHOR", "COMMITTER") for key, value in (("NAME", "t"), ("EMAIL", "t@example.com"))}
@@ -149,10 +150,11 @@ class Session(unittest.TestCase):
             names: the variables the page tells the agent to set.
         """
         script, = (block for block in blocks(self.skills / skill / "cloud.md") if part in block)
+        script = script.replace(HERE, str(self.skills / skill))
         for placeholder, value in filled.items():
             self.assertIn(placeholder, script)
             script = script.replace(placeholder, str(value))
-        return self.bash(script, {"CLAUDE_SKILL_DIR": str(self.skills / skill), **{key: str(value) for key, value in names.items()}})
+        return self.bash(script, {key: str(value) for key, value in names.items()})
 
 
 class TestPages(Session):
@@ -185,10 +187,10 @@ class TestPlan(Session):
         ]))
 
     def read(self) -> subprocess.CompletedProcess:
-        return self.follow("kvb-create-plan", "description.py read", {"<file>": self.plan})
+        return self.follow("kvb-create-plan", 'description.py" read', {"<file>": self.plan})
 
     def write(self) -> subprocess.CompletedProcess:
-        return self.follow("kvb-create-plan", "description.py write", {"<file>": self.plan})
+        return self.follow("kvb-create-plan", 'description.py" write', {"<file>": self.plan})
 
     def bodies(self) -> dict[int, str]:
         return {pull["number"]: pull["body"] for pull in json.loads(self.pulls.read_text(encoding="utf-8"))}

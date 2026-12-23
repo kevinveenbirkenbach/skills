@@ -24,7 +24,7 @@ A log of the CI or of another machine says where to look; it is never a
 nothing else runs, no subagent either:
 
 ```bash
-python3 ${CLAUDE_SKILL_DIR}/scripts/measure.py --runs 5 --log "<file outside the repository>" -- <command>
+python3 "<folder of this page>/scripts/measure.py" --runs 5 --log "<file outside the repository>" -- <command>
 ```
 
 A command with a cache or a stamp clears it first, `bash -c 'rm -f <stamp>;
