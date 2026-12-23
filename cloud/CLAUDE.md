@@ -15,7 +15,7 @@ result is a proposal: the operator reviews your branch on their own host.
 - Push only the `cloud/<topic>` branch the brief names. Never push another
   branch, merge, tag or delete a branch.
 - For that branch you may open one pull request, as a draft. Never approve it
-  or mark it ready.
+  or mark it ready. GitHub answers `gh api` in this VM, not `gh pr`.
 - The body of your last commit ends with the hand-back block of the brief, as
   one paragraph of at most 15 lines that `handback.py` reads: the line
   `Hand-back:` and one `<label>: <value>` line per field, a line without a
@@ -38,7 +38,7 @@ Commands: <the commands that produced the evidence>
   free RAM and disk against what it needs. When e2e fits, run the pre-tests,
   commit, then run e2e in the background while you go on.
 - What does not fit runs through the repository's CI wrapper on your branch.
-  This VM holds no GitHub token: a CI dispatch you need goes into the CI runs
+  Never dispatch one yourself: the CI dispatch you need goes into the CI runs
   line for the operator.
 
 ## Limits
