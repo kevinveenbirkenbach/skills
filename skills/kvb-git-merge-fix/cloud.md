@@ -1,15 +1,16 @@
 # In a cloud session
 
-The steps of `SKILL.md` hold, with these differences. First ask for the pull
-request of the branch that is checked out:
+The steps of `SKILL.md` hold, with these differences. First compare `git branch
+--show-current` with the branch this session was given, by its task or by
+`cloud-agent open`. On any other one, the default branch above all, commit and
+push nothing. Then ask for its pull request:
 
 ```bash
 gh api -X GET 'repos/{owner}/{repo}/pulls' -f state=open -F 'head={owner}:{branch}' --jq '.[] | "\(.number) \(.title)"'
 ```
 
-Its one line says that the branch is the session's own, the only one you push;
-"Never push" in the rules there holds for every other one. No line: the wrong
-branch is checked out, or the session's draft pull request is not open yet,
+This branch is the only one you push; "Never push" in the rules there holds for
+every other one. No line: the session's draft pull request is not open yet,
 which `cloud-agent open` does. Do that first, and commit and push nothing
 before.
 

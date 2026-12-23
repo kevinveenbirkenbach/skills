@@ -9,15 +9,17 @@ file you write with your file tool, as `--why="$(cat <file>)"`: between quotes
 the shell would run their backticks.
 
 1. **Find it** from the branch this session works on, never from a number
-   somebody names:
+   somebody names. `git branch --show-current` must be the branch the session
+   was given, by its task or by `cloud-agent open`; on any other one write
+   nothing:
 
    ```bash
    gh api -X GET 'repos/{owner}/{repo}/pulls' -f state=open -F 'head={owner}:{branch}' \
      --jq '.[] | "\(.number) draft=\(.draft) base=\(.base.ref) \(.title)"'
    ```
 
-   Its one line is your pull request. No line means the wrong branch is
-   checked out, or `cloud-agent open` has not run yet: do that first.
+   Its one line is your pull request. No line means `cloud-agent open` has not
+   run yet: do that first.
 2. **Push**: commit what belongs to the work, name what does not, `git push
    origin HEAD`, and compare
    `git ls-remote origin "$(git branch --show-current)"` with

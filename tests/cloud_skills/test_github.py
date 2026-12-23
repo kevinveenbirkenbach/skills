@@ -177,12 +177,12 @@ class TestBody(CloudCase):
                 self.assertIn("kvb-quality-score" if laptop else "--score takes", done.stderr)
                 self.assertFalse(self.out.exists())
 
-
     def test_a_text_that_would_close_an_issue_the_change_does_not_solve_is_refused(self):
         for text, stray in (
             ("Reported as: crash after closes #1", "#1"), ("does not yet fix: #13", "#13"), ("see fixes other/repo#12", "other/repo#12"),
             ("Resolved https://github.com/me/demo/issues/5", "https://github.com/me/demo/issues/5"), ("fixes <https://github.com/o/r/issues/5>", "https://github.com/o/r/issues/5"),
             ("the key `` ` `` fixes #13 in `` ` `` mode", "#13"), ("a \\` fixes #13 \\` b", "#13"), ("_Fixes #13_", "#13"), ("**Fixes** \\#13", "#13"), ("fixes [#13](x)", "#13"), ("Closes GH-13", "GH-13"),
+            ("runs `make\ntest` fixes #13 `now`", "#13"), ("- a ` b\n- fixes #13 ` c", "#13"), ("a ` b\n\nfixes #13 ` c", "#13"), ("runs `make\ntest` and `fixes #13`", ""),
             ("this fixes #12", ""), ("fixes `#1`, not #2", ""), ("the words `fixes #1` stand there", ""), ("the words ``fix ` closes #1`` stand there", ""),
         ):
             with self.subTest(text=text):
@@ -274,13 +274,13 @@ class TestHotfix(CloudCase):
             (("--line", "make: *** Error 2", "--term", "limit = int", "--base", "main"), 0, "change limit = int"),
             (("--line", "make: *** Error 2", "--term", "a.py", "--base", "main"), 0, "file src/a.py"),
             (("--line", "KeyError: 'maxxsize(kb)'", "--base", "main"), 3, "0 of 1 newer commits"),
+            (("--line", "ERROR conftest.py:3: 'maxxsize(kb)'", "--base", "main"), 2, "more than 3 files are called conftest.py"),
+            (("--line", "ERROR conftest.py:3: boom", "--term", "conftest.py", "--base", "main"), 0, "file d/conftest.py"),
+            (("--line", "E  'foo\n' != 'maxxsize(kb)'", "--term", "maxysize\n\n", "--base", "main"), 3, "terms: maxysize, maxxsize(kb)\n"),
             (("--line", "AssertionError: nothing of this repository", "--base", "main"), 2, "--term"),
             (("--line", "make: *** Error 2", "--base", "main"), 2, "--term"),
             (("--line", self.LINE, "--base", "nowhere"), 2, "nowhere"),
         ):
-            (("--line", "ERROR conftest.py:3: 'maxxsize(kb)'", "--base", "main"), 2, "more than 3 files are called conftest.py"),
-            (("--line", "ERROR conftest.py:3: boom", "--term", "conftest.py", "--base", "main"), 0, "file d/conftest.py"),
-            (("--line", "E  'foo\n' != 'maxxsize(kb)'", "--term", "maxysize\n\n", "--base", "main"), 3, "terms: maxysize, maxxsize(kb)\n"),
             with self.subTest(args=args):
                 done = self.repairs(*args)
                 self.assertEqual(done.returncode, code, done.stderr)
@@ -436,13 +436,6 @@ class TestAware(CloudCase):
         self.follow(self.run_script("kvb-git-merge-fix/scripts/aware.py", "score"))
         self.assertIn("Branch: 0 % (twin: - on origin/twin)", self.run_script("kvb-git-merge-fix/scripts/aware.py", "score").stdout)
 
-    def test_a_shallow_clone_is_no_score_of_100(self):
-        shallow = self.root / "shallow"
-        self.git(self.root, "clone", "-q", "--depth", "1", f"file://{self.origin}", str(shallow))
-        self.repo = shallow
-        (shallow / "new.txt").write_text("a\n", encoding="utf-8")
-        self.git(shallow, "add", "-A")
-        self.follow(self.run_script("kvb-git-merge-fix/scripts/aware.py", "score", "--offline"))
     def test_without_the_laptops_folder_a_place_for_the_index_is_asked_for_and_offline_says_what_it_leaves_out(self):
         (self.repo / "deploy.sh").write_text(DEPLOY, encoding="utf-8")
         self.git(self.repo, "add", "-A")
@@ -455,6 +448,13 @@ class TestAware(CloudCase):
             self.assertEqual((done.returncode, done.stdout, len(done.stderr.splitlines())), (2, "", 1), done.stderr)
             self.assertIn("AWARE_DB=<file", done.stderr)
 
+    def test_a_shallow_clone_is_no_score_of_100(self):
+        shallow = self.root / "shallow"
+        self.git(self.root, "clone", "-q", "--depth", "1", f"file://{self.origin}", str(shallow))
+        self.repo = shallow
+        (shallow / "new.txt").write_text("a\n", encoding="utf-8")
+        self.git(shallow, "add", "-A")
+        self.follow(self.run_script("kvb-git-merge-fix/scripts/aware.py", "score", "--offline"))
         self.assertEqual(self.run_script("kvb-git-merge-fix/scripts/aware.py", "score", "--offline").returncode, 0)
 
 
