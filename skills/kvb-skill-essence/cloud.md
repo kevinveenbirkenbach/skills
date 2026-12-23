@@ -17,10 +17,9 @@ nobody ticks a scope. This file replaces steps 1 and 4.
   other rule stays.
 - **Write, measure, test, prove, commit, push**: one commit per skill on
   your branch, measured with `skills/kvb-check-efficiency/scripts/tokens.py`,
-  tests run directly, proven by a fresh subagent that gets the
-  shorter text and still does the right thing, as **Change** in
-  `kvb-skill-tune/cloud.md` says (beside this folder, else below `skills/` of
-  the repository).
+  tests run directly, proven by a fresh subagent that gets the shorter text
+  and still does the right thing, as **Change** in `kvb-skill-tune/cloud.md`
+  says (beside this folder, else below `skills/` of the repository).
 - **Check yourself** before the proof: list every rule, trigger, exit code
   and command of the old text (`git show <base>:<file>`) and find each in the
   new one; what is missing was cut on purpose, with a reason, or comes back.
