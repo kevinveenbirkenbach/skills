@@ -1,11 +1,17 @@
 ---
 name: kvb-check-security
+metadata:
+  cloud: true
 description: >
   MEDUSA scan of a repository, worktree or secret stores:
   vetting repos, leaked secrets in chat or shell history. Defensive only.
 ---
 
 MEDUSA is a defensive AI-first security scanner (40,000+ patterns: CVEs, prompt injection, MCP tool poisoning, leaked secrets).
+
+**In a cloud session** (`CLAUDE_CODE_REMOTE=true`) follow
+`${CLAUDE_SKILL_DIR}/cloud.md` in place of everything below: other range, no
+`accept`, and what is found stays out of every public text.
 
 ## Setup
 
