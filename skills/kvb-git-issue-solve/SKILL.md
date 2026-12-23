@@ -10,7 +10,7 @@ description: >
 Every issue gets its own sidetree, its own evidence and its own pull
 request, so a red one blocks nothing else.
 
-In a cloud session (`CLAUDE_CODE_REMOTE=true`) read `cloud.md` next to this file first: it replaces the procedure below.
+In a cloud session (`CLAUDE_CODE_REMOTE=true`) read `cloud.md` next to this file first: it replaces this page, except where it points back to it.
 
 ## Procedure
 
