@@ -169,6 +169,11 @@ def agent_logs() -> Path:
     return module.logs_dir(module.root(), module.session_agent())
 
 
+def announce(repo: str, run_id: str) -> None:
+    if cloud():
+        load(REST).announce(argparse.Namespace(kind="run", repo=repo, ref=run_id))
+
+
 def refused(missing: list[str]) -> int:
     """Args:
         missing: `<conclusion>\\t<job>\\t<reason>` per job without a log.
@@ -206,8 +211,7 @@ def main() -> int:
     out.mkdir(parents=True, exist_ok=True)
     print(f"run={args.run_id} repo={repo} head={data['head_sha'][:10]} status={data['status']} "
           f"jobs={len(jobs)} {behind(data['head_sha'])}")
-    if cloud():
-        load(REST).announce(argparse.Namespace(kind="run", repo=repo, ref=args.run_id))
+    announce(repo, args.run_id)
     running = [j["name"] for j in jobs if j["status"] != "completed"]
     if running:
         print(f"running ({len(running)}, not fetched): {', '.join(running)}")
