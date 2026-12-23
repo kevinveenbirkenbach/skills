@@ -1,6 +1,6 @@
-"""Exercise kvb-code-clean in a cloud session: --base of the three scripts.
+"""Exercise kvb-code-clean in a cloud session: --base of the three scripts, clean_cloud.py and load_quality_db.sh.
 
-lizard() and jscpd() stand in for the tools of those names: _stand_in() puts an executable on PATH that calls them.
+lizard(), jscpd() and quality() stand in for the tools of those names: _stand_in() puts an executable on PATH that calls them.
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ from pathlib import Path
 TESTS = Path(__file__).resolve().parent
 SKILLS = TESTS.parent / "skills"
 SCRIPTS = SKILLS / "kvb-code-clean" / "scripts"
+CLEAN = SCRIPTS / "clean_cloud.py"
 COMMENTS, DEFAULTS = SCRIPTS / "comments.py", SCRIPTS / "defaults.py"
 PRINCIPLES = SKILLS / "kvb-check-principles" / "scripts" / "principles.py"
 LIMITS = ("--ccn", "10", "--nloc", "50", "--params", "5", "--min-tokens", "50")
@@ -33,8 +34,15 @@ LONG = "def report(rows):\n    lines = []\n" + "".join(f"    lines.append(rows[{
 BLOCK = "".join(f"    total_{n} = rows[{n}]['price'] * rows[{n}]['count'] + rows[{n}]['shipping']\n" for n in range(9))
 INVOICE = f"def invoice(rows):\n{BLOCK}    return total_0 + total_8\n"
 COPY = INVOICE.replace("invoice", "quote")
+UNSAFE = "def load(text):\n    return eval(text)\n"
 OLD = COMMENT + "\n\n" + DEFAULT
 EVERY = OLD + "\n\n" + LONG
+REPAIRED = {
+    "cart.py": "def count(items):\n    return sum(items)\n",
+    "client.py": "def connect(host, timeout):\n    return host, timeout\n",
+    "quote.py": "from invoice import invoice\n\n\ndef quote(rows):\n    return invoice(rows)\n",
+    "report.py": "def report(rows):\n    return list(rows)\n",
+}
 
 
 def lizard(args: list[str]) -> int:
@@ -64,6 +72,32 @@ def jscpd(args: list[str]) -> int:
     return 0
 
 
+def quality(args: list[str]) -> int:
+    """Args:
+        args: check --base SHA --json.
+        QUALITY_FAILS: environment; what to print on stderr before exit 2.
+        QUALITY_PRINTS: environment; what to print in place of the report.
+    """
+    for name, stream, code in (("QUALITY_FAILS", sys.stderr, 2), ("QUALITY_PRINTS", sys.stdout, 0)):
+        if name in os.environ:
+            print(os.environ[name], file=stream)
+            return code
+
+    def git(*words: str) -> list[str]:
+        return subprocess.run(["git", *words], capture_output=True, text=True, check=True).stdout.splitlines()
+
+    base = args[args.index("--base") + 1]
+    fixed = {"rule": "security.eval", "severity": "high", "summary": "eval", "value": None, "commit": None}
+    hits = [
+        {**fixed, "path": path, "line": line}
+        for path in git("diff", "--name-only", "--diff-filter=d", base, "HEAD")
+        for line, text in enumerate(git("show", f"HEAD:{path}"), 1)
+        if "eval(" in text
+    ]
+    print(json.dumps({"findings": hits, "notes": [], "unchecked": []}))
+    return 1 if hits else 0
+
+
 class CloudCase(unittest.TestCase):
     """An upstream with a branch main and a clone of it on the branch topic."""
 
@@ -88,6 +122,8 @@ class CloudCase(unittest.TestCase):
             self._stand_in(name, self.bin / name)
         (self.bin / "ruff").write_text(f"#!{sys.executable}\nprint('[]')\n", encoding="utf-8")
         (self.bin / "ruff").chmod(0o755)
+        self.quality = self.tmp / ".nix-profile" / "bin" / "quality"
+        self._stand_in("quality", self.quality)
 
     def _stand_in(self, name: str, target: Path) -> None:
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -161,7 +197,7 @@ class TestBase(CloudCase):
         self._git("add", "a.py")
         self._write({"b.py": EVERY, "c.py": EVERY})
         before = self._state()
-        for script in (COMMENTS, DEFAULTS, PRINCIPLES):
+        for script in (COMMENTS, DEFAULTS, PRINCIPLES, CLEAN):
             with self.subTest(script=script.name):
                 self.assertEqual(self._run(script, "--base", "origin/main").returncode, 1)
                 self.assertEqual(self._state(), before)
@@ -169,7 +205,7 @@ class TestBase(CloudCase):
     def test_a_shallow_clone_names_the_command_that_fetches_the_merge_base(self):
         self._commit({"cart.py": COMMENT})
         self._commit({"client.py": DEFAULT})
-        for scripts, flags in (((COMMENTS, DEFAULTS, PRINCIPLES), ()), ((COMMENTS,), ("--no-single-branch",))):
+        for scripts, flags in (((COMMENTS, DEFAULTS, PRINCIPLES, CLEAN), ()), ((COMMENTS,), ("--no-single-branch",))):
             shallow = self.tmp / f"shallow{len(flags)}"
             self._git("clone", "-q", "--depth", "1", "--branch", "topic", *flags, f"file://{self.repo}", str(shallow), cwd=self.tmp)
             for script in scripts:
@@ -196,6 +232,110 @@ class TestBase(CloudCase):
                 self.assertEqual(self._run(script, "--staged", "--base", "main").returncode, 2)
 
 
+class TestCleanCloud(CloudCase):
+    def _clean(self) -> tuple[int, dict[str, str], dict[str, list[str]], str]:
+        """Returns:
+            The exit code, the table as step to hits, the detail lines per
+            step, and the last line.
+        """
+        done = self._run(CLEAN, "--base", "origin/main")
+        self.assertEqual(done.stderr, "")
+        lines = done.stdout.splitlines()
+        rows = [[cell.strip() for cell in line.strip("|").split("|")] for line in lines if line.startswith("|")]
+        self.assertEqual(rows[0], ["step", "hits", "tool", "seconds"])
+        for row in rows[2:]:
+            self.assertGreaterEqual(float(row[3]), 0)
+        details: dict[str, list[str]] = {}
+        for step, _, rest in (line.partition("\t") for line in lines if "\t" in line):
+            details.setdefault(step, []).append(rest)
+        return done.returncode, {row[0]: row[1] for row in rows[2:]}, details, lines[-1]
+
+    def _three_commits(self) -> None:
+        self._commit({"cart.py": COMMENT})
+        self._commit({"client.py": DEFAULT, "quote.py": COPY})
+        self._commit({"report.py": LONG})
+
+    def test_every_violation_of_a_branch_is_named_and_its_repair_is_clean(self):
+        self._three_commits()
+        code, steps, details, last = self._clean()
+        self.assertEqual((code, steps), (1, {"comments": "1", "defaults": "1", "principles": "2", "quality": "0"}))
+        places = {step: [line.split("\t")[0] for line in lines] for step, lines in details.items()}
+        self.assertEqual(places, {"comments": ["cart.py:2"], "defaults": ["client.py:1"], "principles": ["quote.py:2", "report.py:1"]})
+        self.assertEqual(shlex.split(last), ["cloud-agent", "skill", "kvb-code-clean", "open", "comments 1, defaults 1, principles 2, quality 0"])
+        self._write(REPAIRED)
+        code, steps, details, last = self._clean()
+        self.assertEqual((code, set(steps.values()), details), (0, {"0"}, {}))
+        self.assertEqual(shlex.split(last), ["cloud-agent", "skill", "kvb-code-clean", "clean", "comments 0, defaults 0, principles 0, quality 0"])
+
+    def test_quality_judges_uncommitted_and_untracked_work_too(self):
+        self._write({".gitignore": "kept.py\n", "kept.py": "x = 1\n"})
+        self._git("add", "--force", ".gitignore", "kept.py")
+        self._git("commit", "-q", "-m", "a tracked file the ignore rules name")
+        self._commit({"edited.py": "x = 1\n"})
+        self._write({"edited.py": UNSAFE, "untracked.py": UNSAFE, "kept.py": UNSAFE})
+        code, steps, details, _ = self._clean()
+        self.assertEqual((code, steps["quality"]), (1, "3"))
+        self.assertEqual([line.split("\t")[0] for line in details["quality"]], ["edited.py:2", "kept.py:2", "untracked.py:2"])
+
+    def test_uncommitted_work_in_a_repository_that_signs_and_hooks_every_commit(self):
+        hook = self.repo / ".git" / "hooks" / "pre-commit"
+        hook.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+        hook.chmod(0o755)
+        for key, value in (("commit.gpgSign", "true"), ("gpg.program", "/bin/false"), ("core.hooksPath", str(hook.parent))):
+            self._git("config", "--global", key, value)
+        self._write({"edited.py": UNSAFE})
+        self.assertEqual(self._clean()[1]["quality"], "1")
+
+    def test_a_missing_tool_opens_its_step_and_the_others_run(self):
+        self._three_commits()
+        for tool in ("jscpd", "lizard"):
+            with self.subTest(tool=tool):
+                (self.bin / tool).unlink()
+                code, steps, details, last = self._clean()
+                self.assertEqual((code, steps), (2, {"comments": "1", "defaults": "1", "principles": "open", "quality": "0"}))
+                command = shlex.split(details["principles"][-1].removeprefix("run: "))
+                self.assertEqual((command[-1], "&&" in command), (tool, False))
+                self.assertEqual(shlex.split(last)[3:], ["open", "comments 1, defaults 1, principles open, quality 0"])
+                self._stand_in(tool, self.bin / tool)
+
+    def test_a_quality_that_cannot_judge_opens_its_step_with_the_command_that_helps(self):
+        self._commit(REPAIRED)
+        database = "quality: error: no vulnerability database at /x: run `quality db update` (automatic update failed)"
+        cases = (
+            ({"QUALITY_FAILS": database}, ["bash", str(SCRIPTS / "load_quality_db.sh")]),
+            ({"QUALITY_FAILS": "quality: error: missing tool: gitleaks"}, [str(self.quality), "doctor"]),
+            ({"QUALITY_PRINTS": "no report"}, [str(self.quality), "doctor"]),
+        )
+        kept = dict(self.env)
+        for extra, command in cases:
+            with self.subTest(extra=extra):
+                self.env = {**kept, **extra}
+                code, steps, details, last = self._clean()
+                self.assertEqual((code, steps), (2, {"comments": "0", "defaults": "0", "principles": "0", "quality": "open"}))
+                self.assertEqual(shlex.split(details["quality"][-1].removeprefix("run: ")), command)
+                self.assertEqual(shlex.split(last)[3], "open")
+        self.assertIn(f"open: {database}", self._failing(kept, database))
+
+    def _failing(self, env: dict[str, str], said: str) -> list[str]:
+        self.env = {**env, "QUALITY_FAILS": said}
+        return self._clean()[2]["quality"]
+
+    def test_a_missing_quality_opens_its_step_with_an_install(self):
+        self._commit(REPAIRED)
+        self.quality.unlink()
+        code, steps, details, _ = self._clean()
+        self.assertEqual((code, steps["quality"], steps["principles"]), (2, "open", "0"))
+        self.assertEqual(shlex.split(details["quality"][-1].removeprefix("run: "))[:3], ["nix", "profile", "install"])
+
+    def test_a_file_a_step_cannot_parse_opens_that_step_alone(self):
+        self._commit({"broken.py": "def (:\n", "cart.sh": "x=1\n"})
+        code, steps, details, _ = self._clean()
+        self.assertEqual((code, steps["comments"], steps["defaults"], steps["quality"]), (2, "open", "open", "0"))
+        self.assertTrue(any("broken.py" in line for line in details["comments"]))
+        rerun = shlex.split(details["comments"][-1].removeprefix("run: "))
+        self.assertEqual(subprocess.run(rerun, env=self.env, capture_output=True, check=False).returncode, 2)
+
+
 class TestRealTools(CloudCase):
     @unittest.skipUnless(all(REAL.values()), "ruff, lizard or jscpd not installed")
     def test_the_real_tools_name_the_copied_block_and_the_long_function(self):
@@ -206,6 +346,37 @@ class TestRealTools(CloudCase):
         self._commit({"quote.py": COPY})
         self._write({"report.py": LONG})
         self.assertEqual(self._places(PRINCIPLES, "--base", "origin/main"), ["quote.py:1", "report.py:1"])
+
+
+class TestLoadQualityDatabase(CloudCase):
+    def setUp(self):
+        super().setUp()
+        source = self.tmp / "source"
+        (source / "rules").mkdir(parents=True)
+        self._git("init", "-q", "-b", "main", cwd=source)
+        rules = "db_repository: ghcr.io/aquasecurity/trivy-db:2\njava_db_repository: ghcr.io/aquasecurity/trivy-java-db:1\n"
+        self._commit({"rules/tools.yml": rules}, cwd=source)
+        self._git("tag", "v9.9.9", cwd=source)
+        self.log = self.tmp / "tools.yml"
+        self.env.update({
+            "PATH": "/usr/bin:/bin", "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": f"url.file://{source}.insteadOf",
+            "GIT_CONFIG_VALUE_0": "https://github.com/infinito-nexus/quality",
+        })
+
+    def _load(self, version: str) -> int:
+        self.quality.write_text(f'#!/bin/sh\n[ "$1" = --version ] && echo "quality {version}" && exit 0\ncp "$4/tools.yml" {shlex.quote(str(self.log))}\n', encoding="utf-8")
+        command = ["bash", str(SCRIPTS / "load_quality_db.sh")]
+        return subprocess.run(command, env=self.env, capture_output=True, check=False).returncode
+
+    def test_quality_loads_from_the_mirror_with_the_rules_of_its_own_version(self):
+        self.assertEqual(self._load("9.9.9"), 0)
+        registries = {line.split(": ")[1].split("/")[0] for line in self.log.read_text(encoding="utf-8").splitlines()}
+        self.assertEqual(registries, {"mirror.gcr.io"})
+        self.assertEqual(list(self.tmp.glob("tmp.*")), [])
+
+    def test_a_version_without_rules_fails_before_quality_loads_anything(self):
+        self.assertNotEqual(self._load("0.0.1"), 0)
+        self.assertFalse(self.log.exists())
 
 
 if __name__ == "__main__":
