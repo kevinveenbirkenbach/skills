@@ -13,6 +13,7 @@ HYPHEN = re.compile(r"(\d\S*)\s+-\s+(\d\S*)")
 RELEASED = re.compile(r"v?(?:\d+!)?(\d+(?:\.\d+)*)(.*)")
 FINAL = re.compile(r"(?:[.-]?post.*|\+.*)?")
 PARTS = 6
+LONGEST = 1000
 INSIDE = ("", "=", "==", "===", "^", "~", "~=")
 NEVER = (1 << 62,)
 
@@ -79,6 +80,8 @@ def terms(asked: str, registry: str) -> list[list[Term]]:
     Raises:
         ValueError: a part of the range is in no form known here.
     """
+    if len(asked) > LONGEST:
+        raise ValueError(f"the range has more than {LONGEST} characters")
     ways = []
     for way in re.split(r"\|\|?", HYPHEN.sub(r">=\1 <=\2", asked)):
         if TERM.sub("", way).strip(" ,"):

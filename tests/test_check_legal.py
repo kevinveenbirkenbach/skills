@@ -402,6 +402,8 @@ class TestLockfiles(unittest.TestCase):
         cases = {("npm", "<=1"): "1.10.0", ("npm", "1 - 2"): "2.5.0", ("crates", "<=2"): "2.5.0", ("pypi", "<=2"): "2.0.0", ("npm", "^1.0.0-alpha.1"): "1.0.0-alpha.10"}
         self.assertEqual({(home, asked): legal_ranges.ends(early if "alpha" in asked else some, asked, home)[0] for home, asked in cases}, cases)
         self.assertEqual(legal_ranges.ends(["1.0a1", "1.0a1.dev2", "1.0.dev5"], ">=0.1", "pypi"), ("1.0a1", "1.0.dev5"))
+        with self.assertRaises(ValueError):
+            legal_ranges.ends(some, "^1" + " " * 3000, "npm")
         fits = {("npm", ">5.0.0-beta.3", "5.0.0-beta.25"): True, ("pypi", "!=1.0b1", "1.0"): True, ("npm", "^1.0.0", "1.0.0-" + "9" * 5000): True, ("npm", "^2.0.0", "1.0.38"): False, ("crates", "0.17.0", "0.18.0"): False}
         self.assertEqual({(home, asked, version): legal_ranges.lets_in(asked, version, home) for home, asked, version in fits}, fits)
         self.assertEqual([legal_ranges.ends(some, ">1", home)[1] for home in ("npm", "pypi")], ["2.0.0", "1.10.0"])
