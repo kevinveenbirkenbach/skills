@@ -11,7 +11,7 @@ Closing an issue is outward-facing: nothing is closed or edited before the
 operator confirms the list, and every closed issue names the pull request or
 commit that fixed it.
 
-In a cloud session (`CLAUDE_CODE_REMOTE=true`) read `cloud.md` next to this file first: it replaces the steps below.
+In a cloud session (`CLAUDE_CODE_REMOTE=true`) read `cloud.md` next to this file first: it replaces this page, except where it points back to it.
 
 ## Step 1: candidates
 

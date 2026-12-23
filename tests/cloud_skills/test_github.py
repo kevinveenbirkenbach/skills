@@ -190,6 +190,10 @@ class TestIssues(CloudCase):
         self.assertEqual(json.loads(done.stdout), [{"repo": "", "issue": 7, "closing": True, "sources": [f"commit {'f' * 10}"]}])
         self.assertIn("120 of 300 commits", done.stderr)
 
+    def test_a_long_word_in_a_body_does_not_hold_it_up(self):
+        self.forge({"repos/me/demo/pulls/5": pull(5, body="a" * 200_000 + " #7"), "repos/me/demo/pulls/5/commits": []})
+        self.assertEqual(self.run_script("kvb-git-issue-close/scripts/issues.py", "--repo", "me/demo", "--pull", "5").stdout, "-\t7\tmention\tbody\n")
+
     def test_a_silent_github_ends_in_exit_2_with_its_reason(self):
         done = self.run_script("kvb-git-issue-close/scripts/issues.py", "--repo", "me/demo", "--pull", "6")
         self.assertEqual((done.returncode, done.stdout), (2, ""))
@@ -199,11 +203,18 @@ class TestIssues(CloudCase):
         rows = [{"number": number, **({"pull_request": {}} if number == 1 else {})} for number in range(1, 132)]
         self.forge({"repos/me/demo/issues": rows})
         self.commit(self.seed, {}, "docs: see #1")
+        forged = self.commit(self.seed, {}, "docs: words\n\n\x1e0123456789abcdef\x1fFixes #130")
         self.git(self.seed, "push", "-q", "origin", "main")
         args = ("--repo", "me/demo", "--git-dir", str(self.repo), "--ref", "origin/main", "--open", "--json")
         self.follow(self.run_script("kvb-git-issue-close/scripts/done.py", *args))
         done = self.run_script("kvb-git-issue-close/scripts/done.py", *args)
-        self.assertEqual(json.loads(done.stdout), [{"issue": 131, "closing": True, "commits": [self.old[:10]]}], done.stderr)
+        self.assertEqual(json.loads(done.stdout), [{"issue": 130, "closing": True, "commits": [forged[:10]]}, {"issue": 131, "closing": True, "commits": [self.old[:10]]}], done.stderr)
+
+    def test_an_answer_that_is_no_json_is_named_as_that(self):
+        self.forge({"repos/me/demo/pulls/5": "<html>"})
+        done = self.run_script("kvb-git-issue-close/scripts/issues.py", "--repo", "me/demo", "--pull", "5")
+        self.assertEqual((done.returncode, done.stdout), (2, ""))
+        self.assertIn("answered no JSON", done.stderr)
 
 
 class TestHotfix(CloudCase):

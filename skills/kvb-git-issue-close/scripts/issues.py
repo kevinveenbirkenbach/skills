@@ -24,7 +24,7 @@ import subprocess
 import sys
 
 KEYWORD = r"(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)"
-REF = r"(?:(?P<repo>[\w.-]+/[\w.-]+)#|https://github\.com/(?P<url>[\w.-]+/[\w.-]+)/issues/|(?<![\w/])#)(?P<num>[1-9]\d*)"
+REF = r"(?:(?<![\w.-])(?P<repo>[\w.-]+/[\w.-]+)#|https://github\.com/(?P<url>[\w.-]+/[\w.-]+)/issues/|(?<![\w/])#)(?P<num>[1-9]\d*)"
 PATTERN = re.compile(rf"(?P<kw>\b{KEYWORD}\b:?\s+)?{REF}", re.IGNORECASE)
 BRANCH = re.compile(r"[/-](\d+)$")
 PAGE = 100
@@ -42,7 +42,10 @@ def rest(path: str) -> dict | list:
         fail(f"gh cannot start: {error}")
     if done.returncode != 0:
         fail(f"gh api {path}: {done.stderr.strip()[-300:]}")
-    return json.loads(done.stdout)
+    try:
+        return json.loads(done.stdout)
+    except ValueError:
+        fail(f"gh api {path} answered no JSON: {done.stdout[:100]!r}")
 
 
 def pages(path: str) -> list[dict]:

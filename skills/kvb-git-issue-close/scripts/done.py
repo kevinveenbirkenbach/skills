@@ -34,8 +34,8 @@ from issues import PATTERN, fail, pages
 
 def references(log: str, own: str, open_issues: set[int]) -> dict[int, dict]:
     found: dict[int, dict] = {}
-    for record in filter(None, log.split("\x1e")):
-        sha, _, message = record.strip("\n").partition("\x1f")
+    for record in filter(None, log.split("\0")):
+        sha, _, message = record.partition("\n")
         for match in PATTERN.finditer(message):
             repo = match.group("repo") or match.group("url") or ""
             number = int(match.group("num"))
@@ -53,6 +53,14 @@ def shallow(git_dir: str) -> bool:
     return asked.stdout.strip() == "true"
 
 
+def opened(args: argparse.Namespace) -> set[int]:
+    try:
+        rows = pages(f"repos/{args.repo}/issues?state=open") if args.open else json.load(sys.stdin)
+        return {int(row["number"]) for row in rows if not (args.open and "pull_request" in row)}
+    except (ValueError, TypeError, KeyError):
+        fail("stdin is not the JSON of gh issue list --json number")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--repo", required=True)
@@ -63,16 +71,13 @@ def main() -> int:
     args = parser.parse_args()
     if os.environ.get("CLAUDE_CODE_REMOTE") == "true" and shallow(args.git_dir):
         fail("this clone is shallow, older fixes are missing: git fetch --unshallow origin")
-    try:
-        issues = [row for row in pages(f"repos/{args.repo}/issues?state=open") if "pull_request" not in row] if args.open else json.load(sys.stdin)
-        open_issues = {int(issue["number"]) for issue in issues}
-    except (ValueError, TypeError, KeyError):
-        fail("stdin is not the JSON of gh issue list --json number")
+    open_issues = opened(args)
     log = subprocess.run(
-        ["git", "log", "--format=%H%x1f%B%x1e", args.ref],
+        ["git", "log", "-z", "--format=%H%n%B", args.ref],
         cwd=args.git_dir,
         capture_output=True,
         text=True,
+        errors="replace",
         check=False,
     )
     if log.returncode != 0:
