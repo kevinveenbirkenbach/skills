@@ -30,6 +30,8 @@ you noted.
 - **Leave out and ask** what needs a new framework, dependency or language, or
   fits no rule here, in one question:
   `cloud-agent ask --way "left it out" "<one plain sentence on all of them>"`.
+  Without that command the sentence goes into the description of the pull
+  request.
 
 ## Step 4: write and commit
 

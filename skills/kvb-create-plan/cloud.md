@@ -18,7 +18,8 @@ that is not installed: do its step by hand.
   a backtick, a `$` or a double quote. Only what the owner alone decides gets
   `--operator` with one word: `money`, `access` (rights, passwords), `delete`
   (what others made), `public-name` (public under the owner's name) or `risk`
-  (legal, security).
+  (legal, security). On a machine without `cloud-agent` the question and the
+  way taken go into the description of the pull request.
 
 - **Step 3, no code graph.** Without its tools read with grep and `git log`.
 - **Step 6, the pull request is the register** and the todo list. It outlives

@@ -63,6 +63,7 @@ host, an address, a login or a path.
 ## Fix mode
 
 What `fix.md` leaves to the operator stays undone, and the target stays red:
-`cloud-agent ask --way "left it red" "<the fix in one plain sentence>"`. A
-green fix is a commit on your own branch; uncommitted work is gone with the
-machine.
+`cloud-agent ask --way "left it red" "<the fix in one plain sentence>"`.
+Without that command the sentence goes into the description of the pull
+request. A green fix is a commit on your own branch; uncommitted work is gone
+with the machine.

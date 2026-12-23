@@ -54,6 +54,8 @@ it still does not, the round gained nothing. The "after" of a round is the
 - **A proposal**: a new dependency or language, a change of the CI or less
   coverage stays undone:
   `cloud-agent ask --way "left it out" "<one plain sentence, with numbers>"`.
+  Without that command the sentence goes into the description of the pull
+  request.
 - **Out of reach**: a deploy, a live system or a CI runner has no number here.
   Name it as not measured, never estimate one.
 
