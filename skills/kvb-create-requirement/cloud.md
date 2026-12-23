@@ -81,8 +81,9 @@ What its lines ask of you:
 - `warning:` GitHub did not answer. Run it once more; when it warns again,
   take the number and name the doubt in the result.
 
-When the documents carry a number in a form the script does not see, count by
-hand and name that in the result.
+Count by hand and name that in the result when the documents carry a number in
+a form the script does not see, or when `number:` lies far beyond them because
+a file that is no requirement sets it, such as `2026-roadmap.md`.
 
 ## 4. Write it
 
@@ -108,11 +109,13 @@ another document with your number:
 
 - It stands on a branch or in a pull request with a lower number than yours,
   or you have no pull request: rename your file, title and index line to the
-  number it prints now, push and look again.
+  number it prints now, push and look again. After the third time keep the
+  number and name the doubt in the result.
 - Only pull requests with a higher number hold it: go on, they move. Look once
   more before the last commit of your task and rename if the line still stands.
 
-Without that line your number stands, although `number:` counts on.
+Without that line your number stands, although `number:` counts on. With a
+`warning:` the missing line proves nothing: part 3 says what to do then.
 
 ## 5. The end
 
