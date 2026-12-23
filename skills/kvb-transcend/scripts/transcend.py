@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 """Find scripts, tests and skills worth carrying over, and remember every decision.
 
+Args:
+    scan: --session-dir is always scanned; --peers-root adds the peers'
+        scratchpads, --home with --skills-repo the agent homes. A source left
+        out is not scanned.
+
 Exit codes:
     0 done, 2 usage error.
 """
@@ -126,17 +131,28 @@ def load_state(path: Path) -> dict[str, dict]:
         fail(f"{path} is not valid JSON")
 
 
-def cmd_scan(args: argparse.Namespace) -> int:
-    session = Path(args.session_dir).resolve()
-    home = Path(args.home)
-    names = session_names(home)
-    candidates = scratch_candidates(session, "own", "self")
-    for scratch in sorted(Path(args.peers_root).glob("*/*/scratchpad")):
+def peer_candidates(root: Path, session: Path, names: dict[str, str]) -> list[dict]:
+    found = []
+    for scratch in sorted(root.glob("*/*/scratchpad")):
         if scratch.resolve() == session:
             continue
         sid = scratch.parent.name
-        candidates += scratch_candidates(scratch, "peer", names.get(sid, sid))
-    candidates += home_candidates(home, Path(args.skills_repo))
+        found += scratch_candidates(scratch, "peer", names.get(sid, sid))
+    return found
+
+
+def cmd_scan(args: argparse.Namespace) -> int:
+    if args.home and not args.skills_repo:
+        fail("--home needs --skills-repo, which tells what is already shipped")
+    session = Path(args.session_dir).resolve()
+    if not (session.is_dir() or args.peers_root or args.home):
+        fail(f"{session} is not a directory and no other source is given")
+    candidates = scratch_candidates(session, "own", "self")
+    if args.peers_root:
+        names = session_names(Path(args.home)) if args.home else {}
+        candidates += peer_candidates(Path(args.peers_root), session, names)
+    if args.home:
+        candidates += home_candidates(Path(args.home), Path(args.skills_repo))
 
     state = load_state(Path(args.state))
     offered = []
@@ -180,10 +196,10 @@ def main() -> int:
     sub = parser.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("scan")
     p.add_argument("--state", required=True)
-    p.add_argument("--skills-repo", required=True)
     p.add_argument("--session-dir", required=True)
-    p.add_argument("--peers-root", required=True)
-    p.add_argument("--home", required=True)
+    p.add_argument("--peers-root")
+    p.add_argument("--home")
+    p.add_argument("--skills-repo")
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_scan)
     p = sub.add_parser("mark")

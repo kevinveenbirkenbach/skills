@@ -1,5 +1,7 @@
 ---
 name: kvb-skill-transcend
+metadata:
+  cloud: true
 description: >
   Carry the session's skill use and own scripts into the skills repo.
 ---
@@ -8,6 +10,9 @@ What an agent improvised in one session (a scratchpad helper script, a
 command sequence run five times, a skill it worked around) goes into the
 operator's skills repository for the next agent. Nothing changes before the
 operator confirms.
+
+In a cloud session (`CLAUDE_CODE_REMOTE=true`) read
+`${CLAUDE_SKILL_DIR}/cloud.md` first.
 
 ## Step 1: inventory
 
@@ -53,7 +58,7 @@ or diff.
   `kvb-code-clean` skill does.
 - A carried script gets a unit test in the repository's `tests/` with a
   negative control, run as a light run (`kvb-org-organize` Capacity);
-  `make test` runs through `queue.py hold` (`kvb-org-queue`).
+  `make test` runs through `hold` of `kvb-org-queue`.
 - `transcend.py mark` every offered candidate with its verdict.
 - Leave the result uncommitted; committing is the `kvb-git-commit-next`
   skill's job.

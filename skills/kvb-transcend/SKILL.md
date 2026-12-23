@@ -1,5 +1,7 @@
 ---
 name: kvb-transcend
+metadata:
+  cloud: true
 description: >
   Run both transcend skills in one pass.
 ---
@@ -14,6 +16,9 @@ transcend.py scan --state <skills repo>/.state/transcend.json \
   --peers-root /tmp/claude-<uid> --home ~ [--json]
 transcend.py mark --state <same> <path> carried|dropped|later
 ```
+
+In a cloud session (`CLAUDE_CODE_REMOTE=true`) read
+`${CLAUDE_SKILL_DIR}/cloud.md` first.
 
 `${CLAUDE_SKILL_DIR}/scripts/transcend.py` scans three sources: the own
 scratchpad, every peer session's scratchpad, and the agent homes
