@@ -29,7 +29,8 @@ round of questions. This file replaces **Questions** and the last paragraph.
 4. **Measure the pass**: `python3
    skills/kvb-check-efficiency/scripts/tokens.py --repo . --base <base>
    --transcripts "$(mktemp -d)"`, `wc -m` for a changed AGENTS.md, which it
-   does not count, then once the tests and lints the changed files have. Over
+   does not count, and for every changed file in a repository without this
+   script, then once the tests and lints the changed files have. Over
    100 %: name the change that costs and what it buys, or revert it.
 5. **Ask** for the whole pass at most five times, the choices the owner may
    most want otherwise first: one `cloud-agent ask` each, as **Take, then
