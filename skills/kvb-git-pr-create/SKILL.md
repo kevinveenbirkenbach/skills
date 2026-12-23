@@ -9,6 +9,8 @@ Opening a pull request is outward-facing and needs the branch on the remote,
 which only the operator pushes. Nothing is created before the operator
 confirms it.
 
+In a cloud session (`CLAUDE_CODE_REMOTE=true`) read `cloud.md` next to this file first: it replaces the procedure below.
+
 ## Procedure
 
 1. **Check**: the branch is committed and clean, branched from the default

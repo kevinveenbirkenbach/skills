@@ -8,6 +8,8 @@ description: >
 Every issue gets its own sidetree, its own evidence and its own pull
 request, so a red one blocks nothing else.
 
+In a cloud session (`CLAUDE_CODE_REMOTE=true`) read `cloud.md` next to this file first: it replaces the procedure below.
+
 ## Procedure
 
 1. **Candidates**: the issues named, else `gh issue list --state open`. Drop

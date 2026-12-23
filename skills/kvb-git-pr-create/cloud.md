@@ -1,0 +1,42 @@
+# In a cloud session
+
+`cloud-agent open` made the draft pull request already. This skill writes its
+title, body and labels. It never opens a second one, never marks it ready and
+never merges or closes it. `gh pr` is refused here, `gh api` answers; it fills
+in `{owner}`, `{repo}` and `{branch}` itself.
+
+1. **Find it** from the branch this session works on, never from a number
+   somebody names:
+
+   ```bash
+   gh api 'repos/{owner}/{repo}/pulls?state=open&head={owner}:{branch}' \
+     --jq '.[] | "\(.number) draft=\(.draft) base=\(.base.ref) \(.title)"'
+   ```
+
+   Its one line is your pull request. No line means the wrong branch is
+   checked out, or `cloud-agent open` has not run yet: do that first.
+2. **Push**: commit everything, `git push origin HEAD`, and compare
+   `git ls-remote origin "$(git branch --show-current)"` with
+   `git rev-parse HEAD`.
+3. **Assess** with the `kvb-check-confidence` skill; where it is missing, give
+   fix confidence and break risk yourself, each with its strongest proof.
+4. **Body**: read what stands there first with `gh api
+   repos/{owner}/{repo}/pulls/<n> --jq .body`. Every `Closes #<n>` line in it
+   that still holds goes along as `--closes <n>`, everything else worth keeping
+   as `--open` or `--proven`. Then render as step 4 of `SKILL.md` says. Without
+   Quality in the session the table shows the `--score` values as you give
+   them and says so. An issue number goes into `--closes` only when this change
+   solves it whole, shown by a test that failed before.
+5. **Write** title (Conventional Commits) and body:
+
+   ```bash
+   gh api -X PATCH "repos/{owner}/{repo}/pulls/<n>" -f title='<title>' -F body=@<file> \
+     --jq '"\(.html_url) draft=\(.draft) \(.title)"'
+   ```
+
+6. **Label** with the `kvb-git-pr-label` skill, by its `cloud.md`.
+
+Nobody confirms here. It stays a draft whatever the bar says; residuals stand
+under "Open points". A doubt, such as a tokens or velocity value over 100 %,
+goes on with the way that can be undone and is written down:
+`cloud-agent ask --way "<way taken>" "<question>"`.

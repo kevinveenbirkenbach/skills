@@ -18,6 +18,8 @@ holds; the emoji is part of the GitHub label name:
   `gate.py status` of the `kvb-check-gate` skill prints `gate: green` with
   the PR's exact head checked out.
 
+In a cloud session (`CLAUDE_CODE_REMOTE=true`) read `cloud.md` next to this file first: it replaces the procedure below.
+
 ## Procedure
 
 1. Target: the pull request named, else the current branch's (`gh pr view

@@ -5,6 +5,9 @@ description: >
   upstream before every deploy, merge or gate; match failures first.
 ---
 
+In a cloud session (`CLAUDE_CODE_REMOTE=true`) `cloud.md` next to this file
+replaces this page.
+
 `${CLAUDE_SKILL_DIR}/scripts/hotfix.py` keeps each hotfix as a task
 `hotfix/<slug>` of the `kvb-org-rasci` register, the author as R and A;
 recording it merged radios a `security` item (`kvb-org-radio`), never post it

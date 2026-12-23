@@ -1,0 +1,37 @@
+# In a cloud session
+
+The steps of `SKILL.md` hold, with these differences. The branch checked out
+is the session's own; nothing is pushed to another one.
+
+- **Input**: the fix the task describes. Does it describe none, write
+  `cloud-agent ask --way "nothing brought over" "Which fix shall I bring
+  over?"` and end.
+- **Step 1**: changes that are not committed are your own here: commit them
+  first, never stash or discard them.
+- **Step 2**: a cloud clone is shallow and often holds one branch, so a fix
+  that is there would look missing. Fetch the full history of all branches:
+
+  ```bash
+  git fetch --unshallow --tags origin '+refs/heads/*:refs/remotes/origin/*'
+  ```
+
+  git refuses `--unshallow` on a whole clone; leave it out then. `find_fix.py`
+  exits 2 and names the command as long as something is missing.
+- **Step 3**: without the codebase-memory-mcp graph find symbols and paths with
+  grep.
+- **Step 5**: nobody picks. Take the candidate whose diff does what the
+  description says and which applies with the fewest foreign changes, prefer
+  one commit to a whole branch, and leave the table in the report. Two that
+  fit equally well: take the smaller one and write the choice down with
+  `cloud-agent ask --way "<sha> taken" "<question>"`. None fits: bring nothing
+  over.
+- **Step 6**: no card and no approval call here. `git cherry-pick -x <sha>` on
+  your own branch, then the trailers of the task, if it names some, by
+  `git commit --amend --no-edit --trailer "<trailer>"`. The commit is yours to
+  amend only until it is pushed.
+- **Step 7**: run the tests of the files that came over, since nobody else
+  will: once with the fix, and once at the commit before it, where the
+  described failure must show. A test that cannot run here is named as not
+  run. Then `git push origin HEAD`.
+- `aware.py` reads the open pull requests with `gh api` here, and names a
+  repository that does not answer.
