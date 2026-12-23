@@ -5,11 +5,17 @@ without `--repo`. What differs:
 
 - The line `yours` or `not yours` says whose branch the run is of; what that
   means stands in `cloud.md` of the `kvb-ci-observe` skill.
-- Exit 1 with `log not readable`: GitHub refused that log. The cause of that
-  job is open, not "no failure".
+- Exit 1 with `log not readable`: GitHub refused that log, so the cause of that
+  job is open, not "no failure". With `call again` only the time ran out: run
+  it once more, what was read is kept.
 - `behind` counts your checkout, so it says something only about a run of your
-  own branch. `behind=unknown`: the clone is shallow, run
-  `git fetch --unshallow origin`, then the script again.
+  own branch. `behind=unknown`: the run's commit is not here. Fetch it and call
+  the script again; a shallow clone needs `git fetch --unshallow origin` too:
+
+  ```bash
+  git fetch origin "$(gh api repos/<owner>/<repo>/actions/runs/<RUN_ID> --jq .head_sha)"
+  ```
+
 - A cluster line is only the last error of its jobs, shortened. Read the saved
   log for the others: a test suite or a linter fails with many.
 - The runs of a branch, newest first. The last green one next to the red one

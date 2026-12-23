@@ -6,7 +6,7 @@ file holds:
 
 - **Looks, not a watch.** `poll <target>` looks once, `wait <target>
   --interval 60 --timeout 540` until something is new; `<target>` is the id
-  `add` prints. `wait` cuts longer times to a look every four minutes and ends
+  `add` prints. `wait` cuts longer times to a look every few minutes and ends
   after nine; raise the time limit of your shell tool above that or run it in
   the background. Exit 0 means nothing new so far: call it again while a check
   is going, else go on with your work. A look without news costs nothing. Asked
@@ -45,8 +45,9 @@ file holds:
   `cloud-agent` command the question goes into your answer.
 - `--rules` needs the `kvb-git-hotfix` skill beside this one.
 
-**Done for now** is: a last `poll` without news, the newest run of your own
-commit named green, every line acked, every refused target named as open. A
+**Done for now** is: the last look before your acks named the newest run of your
+own commit green, every line is acked, a last `poll` has no news, and every
+refused target is named as open. A
 branch, an issue list, alerts, comments or a log never end by themselves; say
 until when you looked.
 
@@ -59,8 +60,8 @@ gh api "repos/<owner>/<repo>/pulls?state=open&head=<owner>:<branch>" --jq '.[].n
 
 ## `wait.py`
 
-It keeps what it saw last, so the next call with the same probes also reports
-what changed between the two. `log:` prints a count; read the matching lines
+It keeps what it saw last, so the next call with the same words also reports
+what changed between the two; name files and folders by their full path. `log:` prints a count; read the matching lines
 yourself. `queue:` and `row:` need a store this session may not have; it then
 says so and exits 3: a queued command ran at once, read its exit code. Nobody
 else fetches here: run `git fetch origin <branch>` before each look at a
