@@ -15,18 +15,24 @@ python3 <skill folder>/scripts/legal_scope.py --repo . --base origin/<branch the
 ```
 
 The script finds marks, addresses and packages. It names what it does not see,
-and of that you answer for your own work: whatever you copied from elsewhere
-gets its source written beside it in the file, then commit and run again. New
-personal data, a foreign brand name, a new container image or CI action is a
-row of its own.
+and of that you answer for your own work, by what you know and your own diff:
+whatever you copied from elsewhere gets its source written beside it in the
+file, then commit and run again. New personal data, a foreign brand name, a new
+container image or CI action is a row of its own.
 
-- **One line, `nothing licence-relevant`**, and nothing of the above: the check
-  is done. Read no other file. Your report is that line and the last line of
-  step 5.
+- **One line, `nothing licence-relevant`, on the first run**, and nothing of the
+  above: the check is done, and no other file has to be read. Your report is
+  that line, and your next command is
+
+  ```bash
+  cloud-agent skill kvb-check-legal not-needed 'nothing in scope in <n> changed files'
+  ```
+
 - **Exit 2**: do what the message says and run it again. If it fails again, or
   ends in any other way, the result is `open` with that message.
 - **Tables**: judge these rows and your own, nothing else. A manifest row is
-  judged with its packages. `--json` prints every row in full.
+  judged with its packages; without a lockfile these are only the ones it
+  names. `--json` prints every row in full.
 
 A row that says `not read` is not clean. Try once to read the licence in the
 package's own repository, through `raw.githubusercontent.com` at the tag of
@@ -46,25 +52,33 @@ a blocker". Apply the seven checks and grade each row blocker, finding or note.
 
 ## 3. Try what you call free
 
-Two judgements can hide a blocker: that foreign material may stay without a
-fitting licence ("trivial", "our own in spite of the mark", "only a test", "an
-exception applies"), and that nothing was taken over from a `source` row. Give
-all of them together to one fresh subagent, a reader that has not seen your
-reasons, with the rows, the files and the project's licence. It tries to refute
-each one with evidence. What it refutes is a blocker or finding again. Without
-a way to start such a reader these rows stay open.
+Three judgements can hide a blocker:
+
+- foreign material may stay without a fitting licence ("trivial", "our own in
+  spite of the mark", "only a test", "an exception applies"),
+- nothing was taken over from a `source` row,
+- a replacement is your own although you wrote it after reading the original.
+
+If you made none of them, go on with step 4. Else give all of them together to
+one fresh subagent, a reader that has not seen your reasons, with the rows, the
+files, the original and the project's licence. It tries to refute each one with
+evidence. What it refutes is a blocker or finding again. Without a way to start
+such a reader these rows stay open.
 
 ## 4. A blocker does not wait
 
 1. Take the way that can be undone: leave the foreign part out, or take
-   another package, and commit that. Never change the project's licence, and
-   never accept or permit anything in the owner's name.
-2. A commit you have not pushed yet is rewritten without the part. A pushed one
-   stays as it is: name it, so that it is squashed away before the merge.
-3. Write the question down and go on, in one sentence without legal advice:
+   another package, and commit that; step 3 tries what you write in its place.
+   Never change the project's licence, and never accept or permit anything in
+   the owner's name.
+2. A commit you have not pushed yet is rewritten without the part. A pushed one,
+   which `git branch -r --contains <sha>` finds in a branch, stays as it is:
+   name it, so that it is squashed away before the merge.
+3. Write the question down and go on, also when no commit holds the part any
+   more, in one sentence without legal advice:
 
    ```bash
-   cloud-agent ask --operator risk --way '<what you did; commit <sha> still holds the part>' '<what was found and what the owner may decide>'
+   cloud-agent ask --operator risk --way '<what you did, and which pushed commit still holds the part>' '<what was found and what the owner may decide>'
    ```
 
    Both texts are your own words in single quotes. A file name, package name or
@@ -72,29 +86,30 @@ a way to start such a reader these rows stay open.
    any other is described, since the shell would run what is in it.
 
 If the task cannot do without the foreign part, leave it in and ask in the same
-way. Fix a finding where the fix is yours to make: a notice you dropped, a font
-the project can serve itself.
+way. Fix a finding by points 1 and 2 where the fix is yours to make: a notice
+you dropped, a font the project can serve itself.
 
 After any such commit run the script again: the verdict is about the new
 `HEAD`, and what you brought in is judged too.
 
 ## 5. End with the verdict
 
-- `clean`: every row is judged, and no blocker and no finding stays in the
-  files or in a pushed commit.
-- `open`: a blocker, a finding, or a row nobody could read or try stays.
+- `clean`: every row is judged, no blocker and no finding stays in the files,
+  and no pushed commit still holds a file or code that was a blocker.
+- `open`: one of these stays, or a row nobody could read or try.
 - `not-needed`: only when the first run found nothing in scope and you have no
   row of your own.
 
-The report is the first line and the table of "Output" in `checks.md`, with
-what you left out or fixed marked so, and then this line in place of its
-verdict. The score block follows with `kvb-check-confidence`, not here.
+The report is the first line and the table of "Output" in `checks.md`, a row in
+order being a note, with what you left out or fixed marked so. It ends with
+this line in place of the verdict there; the score block follows with
+`kvb-check-confidence`, not here.
 
 ```bash
 cloud-agent skill kvb-check-legal clean|open|not-needed '<counts or reason>'
 ```
 
 Run it as your next command; it writes the verdict below the pull request.
-Counts name the rows of the last run and what went before: `3 rows: 3 notes;
-1 blocker left out`. Where `cloud-agent` is missing or refuses, the line and
-your questions stand in your answer instead.
+Counts name the table lines of the last run and what went before: `3 rows: 3
+notes; 1 blocker left out`. Where `cloud-agent` is missing or refuses, the line
+and your questions stand in your answer instead.

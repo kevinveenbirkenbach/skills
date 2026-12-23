@@ -163,7 +163,7 @@ def yarn_need(block: str, name: str, asked: str, version: str) -> Need:
 
 
 def unknown(block: str) -> ValueError:
-    return ValueError(f"an entry has a form this script does not know: {block.strip().splitlines()[0]}")
+    return ValueError(f"an entry has an unknown form: {block.strip().splitlines()[0]}")
 
 
 def pnpm_lock(text: str) -> Iterator[Need]:
@@ -419,10 +419,10 @@ def needs(form: Format, text: str) -> list[Need]:
     try:
         found = list(dict.fromkeys(form.read(text)))
     except (KeyError, TypeError, AttributeError, IndexError, RecursionError) as error:
-        raise ValueError(f"an entry has a form this script does not know: {error!r}") from error
+        raise ValueError(f"an entry has an unknown form: {error!r}") from error
     for need in found:
         if not all(isinstance(part, str) for part in need) or (form.lock == need.registry and not need.version):
-            raise ValueError(f"an entry has a form this script does not know: {need.name}")
+            raise ValueError(f"an entry has an unknown form: {need.name}")
     return found
 
 

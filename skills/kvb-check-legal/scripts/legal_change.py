@@ -44,7 +44,7 @@ def fed(repo: Path, given: bytes, *args: str) -> bytes:
     Raises:
         Refused: git failed, with its last line.
     """
-    done = subprocess.run([*GIT, "-C", str(repo), *args], input=given, capture_output=True, check=False)
+    done = subprocess.run([*GIT, "-C", str(repo), *args], capture_output=True, check=False, input=given)
     if done.returncode:
         said = done.stderr.decode(errors="replace").strip().splitlines()
         raise Refused(said[-1] if said else f"git {args[0]} ended with {done.returncode}")

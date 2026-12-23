@@ -249,7 +249,8 @@ class TestPackages(LegalCase):
         report = self.report()
         self.assertEqual({(row["licence"], bool(row["not_read"])) for row in report["packages"]}, {("", True)})
         self.assertLess(len(self.server.asked), 30)
-        self.assertIn("60 not read", self.run_scope()[1])
+        lines = self.run_scope()[1].splitlines()
+        self.assertEqual(("60 not read" in lines[0], sum("`not read: " in line for line in lines) > 0), (True, True))
 
     def test_an_answer_without_a_licence_or_an_unknown_version_is_never_clean(self):
         self.server.held = {"/bare/1.0.0": {"version": "1.0.0"}, "/odd/1.0.0": ["no", "description"], "/half/1.0.0": {"license": "MIT"}, "/down/1.0.0": 500}
@@ -306,7 +307,9 @@ class TestPackages(LegalCase):
         }
         self.commit(texts)
         self.assertEqual({row["path"]: bool(row["unread"]) for row in self.report()["rows"]}, dict.fromkeys(texts, True))
-        self.assertIn("5 not read", self.run_scope()[1])
+        lines = self.run_scope()[1].splitlines()
+        self.assertIn("5 not read", lines[0])
+        self.assertEqual({line.split(" | ")[2].strip("`") for line in lines if "`not read: " in line}, set(texts))
 
     def test_a_lockfile_that_stays_but_cannot_be_read_says_so_and_so_does_an_old_version(self):
         self.on_main({"package-lock.json": "{ broken", "requirements.txt": "a==1.0\n", "web/package.json": "{ broken"})
@@ -380,10 +383,10 @@ class TestFiles(LegalCase):
             ("copyright", "removed", "prompt.sh", 1), ("licence text", "removed", "prompt.sh", 2),
         })
 
-    def test_a_changed_licence_field_is_named(self):
+    def test_a_changed_licence_field_and_a_new_host_in_a_manifest_are_named(self):
         self.on_main({"package.json": '{\n  "name": "x",\n  "license": "MIT"\n}\n'})
-        self.commit({"package.json": '{\n  "name": "x",\n  "license": "GPL-3.0"\n}\n'})
-        self.assertEqual([row["detail"] for row in self.report()["rows"]], ['no new or raised packages; its licence field goes from "MIT" to "GPL-3.0"'])
+        self.commit({"package.json": '{\n  "name": "x",\n  "license": "GPL-3.0",\n  "registry": "https://elsewhere.org/npm"\n}\n'})
+        self.assertEqual([(row["kind"], row["detail"]) for row in self.report()["rows"]], [("manifest", 'no new or raised packages; its licence field goes from "MIT" to "GPL-3.0"'), ("address", "the code holds elsewhere.org")])
 
     def test_a_new_web_font_is_listed_as_a_file_as_an_address_and_embedded(self):
         self.commit({
