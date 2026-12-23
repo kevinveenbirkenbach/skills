@@ -1,11 +1,8 @@
-"""Run every command the planning and code skills give a cloud agent, for real, in an empty HOME beside stand-ins."""
-
 from __future__ import annotations
 
 import json
 import os
 import re
-import shlex
 import shutil
 import subprocess
 import sys
@@ -23,44 +20,52 @@ SIDE_FILE = re.compile(r"`(?:\$\{CLAUDE_SKILL_DIR\}/)?([a-z-]+\.md)`")
 RESULT = re.compile(r"^(\S+): exit (\d+), \d+ s$", re.MULTILINE)
 IDENTITY = {f"GIT_{role}_{key}": value for role in ("AUTHOR", "COMMITTER") for key, value in (("NAME", "t"), ("EMAIL", "t@example.com"))}
 
+# Two habits of the real gh and GitHub that a stand-in must share: only -F fills in {owner}, and a head without a branch name lists every pull request.
 GH = """
 import argparse, json, pathlib, subprocess, sys
-from urllib.parse import parse_qs, urlsplit
 parser = argparse.ArgumentParser()
 parser.add_argument("word", choices=["api"])
 parser.add_argument("path")
 parser.add_argument("--method", default="GET")
 parser.add_argument("--jq", required=True)
-parser.add_argument("-F", dest="field")
+parser.add_argument("-f", dest="raw", action="append", default=[])
+parser.add_argument("-F", dest="typed", action="append", default=[])
 args = parser.parse_args()
 store = pathlib.Path(__file__).with_name("pulls.json")
 pulls = json.loads(store.read_text())
-url = urlsplit(args.path.format(owner="me", repo="thing"))
-folder, _, number = url.path.partition("/pulls")
-if folder != "repos/me/thing":
+fields = dict(field.split("=", 1) for field in args.raw + [field.replace("{owner}", "me") for field in args.typed])
+path = args.path.format(owner="me", repo="thing")
+folder, _, number = path.partition("/pulls")
+if folder != "repos/me/thing" or path == store.with_name("refused").read_text():
+    print('{"message": "Not Found"}')
     sys.exit("HTTP 404")
 if number:
     answer = next(pull for pull in pulls if number == f"/{pull['number']}")
 else:
-    answer = [pull for pull in pulls if parse_qs(url.query)["head"] == [f"me:{pull['branch']}"]]
+    branch = fields["head"].partition(":")[2]
+    answer = [pull for pull in pulls if not branch or fields["head"] == f"me:{pull['branch']}"]
 if args.method == "PATCH":
-    answer["body"] = pathlib.Path(args.field.removeprefix("body=@")).read_text()
+    answer["body"] = pathlib.Path(fields["body"].removeprefix("@")).read_text()
     store.write_text(json.dumps(pulls))
 sys.exit(subprocess.run(["jq", "-r", args.jq], input=json.dumps(answer), text=True).returncode)
 """
 
 CLOUD_AGENT = """
 import argparse, json, pathlib
+def text(value):
+    if not 0 < len(value) <= 500:
+        raise argparse.ArgumentTypeError("1 to 500 characters")
+    return value
 parser = argparse.ArgumentParser()
 words = parser.add_subparsers(dest="word", required=True)
 words.add_parser("read")
 ask = words.add_parser("ask")
-ask.add_argument("--way", required=True)
+ask.add_argument("--way", type=text, required=True)
 ask.add_argument("--operator", choices=["money", "access", "delete", "public-name", "risk"])
-ask.add_argument("question")
+ask.add_argument("question", type=text)
 answer = words.add_parser("answer")
 answer.add_argument("message")
-answer.add_argument("text")
+answer.add_argument("text", type=text)
 with pathlib.Path(__file__).with_name("asked.jsonl").open("a") as asked:
     asked.write(json.dumps(vars(parser.parse_args())) + "\\n")
 """
@@ -69,9 +74,10 @@ LIST = """
 test-red:
 	@echo start red >> journal; sleep 0.2; echo the daemon is away; echo end red >> journal; exit 1
 test-skipped:
-	@echo start skipped >> journal; echo 'linter not installed - left out'; echo end skipped >> journal
+	@echo start skipped >> journal; printf 'linter not installed\\000 - left out\\n'; echo end skipped >> journal
 test-green:
 	@echo start green >> journal; echo all is well; echo end green >> journal
+test-stale: journal
 """
 
 
@@ -89,8 +95,6 @@ def written(path: Path, text: str) -> Path:
 
 
 class Session(unittest.TestCase):
-    """A clone on a work branch, an empty HOME and the stand-ins: all a cloud agent has."""
-
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -147,16 +151,19 @@ class TestInstalled(Session):
 
 
 class TestQuestions(Session):
-    def test_every_skill_has_a_question_that_waits_for_nobody_and_cloud_agent_takes_each_call(self):
+    def test_cloud_agent_takes_every_call_of_every_skill_as_written_and_holds_a_question_with_its_way_afterwards(self):
+        asked = self.bin / "asked.jsonl"
         for name in NAMES:
             pages = [page.read_text(encoding="utf-8") for page in (SKILLS / name).glob("*.md")]
             calls = [block for block in blocks(name) if block.startswith("cloud-agent ")]
-            calls += [" ".join(call.split()) for page in pages for call in CALL.findall(FENCE.sub("", page))]
+            calls += [call for page in pages for call in CALL.findall(FENCE.sub("", page))]
             with self.subTest(skill=name):
-                self.assertTrue([call for call in calls if call.startswith("cloud-agent ask ")], "nothing tells the agent where its question goes")
+                asked.unlink(missing_ok=True)
                 for call in calls:
-                    done = self.bash(shlex.join(shlex.split(call)))
+                    done = self.bash(call)
                     self.assertEqual(done.returncode, 0, f"{call}\n{done.stderr}")
+                held = [json.loads(line) for line in asked.read_text(encoding="utf-8").splitlines()]
+                self.assertTrue([entry for entry in held if entry["word"] == "ask" and entry["way"] and entry["question"]])
 
 
 @unittest.skipUnless(shutil.which("jq"), "jq missing")
@@ -169,13 +176,14 @@ class TestPlan(Session):
             {"number": 4, "branch": "cloud/other", "body": "of another agent", "html_url": "u4"},
             {"number": 7, "branch": "cloud/work", "body": "What the owner asked for.", "html_url": "u7"},
         ]))
+        self.refused = written(self.bin / "refused", "")
 
     def bodies(self) -> dict[int, str]:
         return {pull["number"]: pull["body"] for pull in json.loads(self.pulls.read_text(encoding="utf-8"))}
 
     def test_the_plan_lands_in_the_description_of_the_own_pull_request_beside_what_stood_there(self):
         done = self.bash(self.read, plan=self.plan)
-        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual((done.returncode, done.stdout), (0, "7\n"), done.stderr)
         self.assertEqual(self.plan.read_text(encoding="utf-8"), "What the owner asked for.\n")
         with self.plan.open("a", encoding="utf-8") as plan:
             plan.write("\n## Plan\n\n- [ ] 1. Outcome.\n")
@@ -183,15 +191,36 @@ class TestPlan(Session):
         self.assertEqual((done.returncode, done.stdout), (0, "u7\n"), done.stderr)
         self.assertEqual(self.bodies(), {4: "of another agent", 7: "What the owner asked for.\n\n## Plan\n\n- [ ] 1. Outcome.\n"})
 
-    def test_a_branch_without_a_pull_request_says_so_and_leaves_the_plan_file_alone(self):
-        self.git(self.clone, "switch", "--quiet", "--create", "cloud/new")
-        written(self.plan, "the plan so far\n")
-        done = self.bash(self.read, plan=self.plan)
+    def test_what_somebody_wrote_in_between_is_not_overwritten(self):
+        self.bash(self.read, plan=self.plan)
+        written(self.pulls, self.pulls.read_text(encoding="utf-8").replace("What the owner asked for.", "What the owner asked for. And this."))
+        before = self.bodies()
+        written(self.plan, "the plan\n")
+        done = self.bash(self.write, plan=self.plan, number=7)
         self.assertNotEqual(done.returncode, 0)
-        self.assertIn("no open pull request", done.stderr)
-        self.assertEqual(self.plan.read_text(encoding="utf-8"), "the plan so far\n")
+        self.assertIn("differ", done.stdout + done.stderr)
+        self.assertEqual(self.bodies(), before)
+
+    def test_without_a_pull_request_of_its_own_the_read_says_why_and_leaves_the_plan_file_alone(self):
+        written(self.plan, "the plan so far\n")
+        for state, args, reason in (("new branch", ("--create", "cloud/new"), "no open pull request"), ("no branch", ("--detach",), "no branch is checked out")):
+            with self.subTest(state=state):
+                self.git(self.clone, "switch", "--quiet", *args)
+                done = self.bash(self.read, plan=self.plan)
+                self.assertNotEqual(done.returncode, 0)
+                self.assertIn(reason, done.stderr)
+                self.assertEqual(self.plan.read_text(encoding="utf-8"), "the plan so far\n")
+
+    def test_an_answer_that_is_an_error_never_becomes_the_plan(self):
+        written(self.plan, "the plan so far\n")
+        for path in ("repos/me/thing/pulls", "repos/me/thing/pulls/7"):
+            with self.subTest(refused=path):
+                written(self.refused, path)
+                self.assertNotEqual(self.bash(self.read, plan=self.plan).returncode, 0)
+                self.assertEqual(self.plan.read_text(encoding="utf-8"), "the plan so far\n")
 
     def test_a_forgotten_variable_stops_the_write_before_github_hears_of_it(self):
+        self.bash(self.read, plan=self.plan)
         before = self.bodies()
         for names in ({"plan": written(self.plan, "x\n")}, {"number": 7}):
             with self.subTest(given=sorted(names)):
@@ -216,15 +245,15 @@ class TestTargets(Session):
 
     def test_the_whole_list_runs_one_after_the_other_past_a_red_target_and_shows_why_something_did_not_run(self):
         written(self.clone / "Makefile", LIST)
-        done = self.bash(blocks("kvb-code-test")[1], targets="test-red test-skipped test-green", logs=self.scratch)
+        names, logs = ("test-red", "test-skipped", "test-green", "test-stale"), self.scratch / "logs"
+        done = self.bash(blocks("kvb-code-test")[1], targets=" ".join(names), logs=logs)
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual([(target, code != "0") for target, code in RESULT.findall(done.stdout)], [("test-red", True), ("test-skipped", False), ("test-green", False)])
+        self.assertEqual([(target, code != "0") for target, code in RESULT.findall(done.stdout)], [(name, name == "test-red") for name in names])
         journal = (self.clone / "journal").read_text(encoding="utf-8").splitlines()
         self.assertEqual(journal, [f"{when} {name}" for name in ("red", "skipped", "green") for when in ("start", "end")])
         self.assertIn("the daemon is away", done.stdout)
         self.assertNotIn("all is well", done.stdout)
-        named = {name for name in ("test-red", "test-skipped", "test-green") if f"{self.scratch / name}.log:" in done.stdout}
-        self.assertEqual(named, {"test-skipped"})
+        self.assertEqual({name for name in names if f"{logs / name}.log:" in done.stdout}, {"test-skipped", "test-stale"})
 
 
 class TestNumbers(Session):
@@ -243,6 +272,18 @@ class TestNumbers(Session):
         fastest, median, slowest = map(float, done.stdout.split())
         self.assertTrue(0.1 <= fastest < 0.4 <= median < 0.8 <= slowest, done.stdout)
 
+    def test_three_runs_of_a_long_command_show_their_median_too(self):
+        pauses = written(self.base / "pauses", "0.4\n0.8\n0.1\n")
+        done = self.bash(self.measure.replace("1 2 3 4 5", "1 2 3"), command=f"sleep $(head -n 1 {pauses}); sed -i 1d {pauses}", numbers=self.numbers)
+        fastest, median, slowest = map(float, done.stdout.split())
+        self.assertTrue(0.1 <= fastest < 0.4 <= median < 0.8 <= slowest, done.stdout)
+
+    def test_a_forgotten_command_is_named_and_measures_nothing(self):
+        done = self.bash(self.measure, numbers=self.numbers)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertEqual(done.stdout, "")
+        self.assertRegex(done.stderr, "command: .*(null|not set)")
+
     def test_a_command_that_fails_gives_no_number_but_its_log(self):
         done = self.bash(self.measure, command="echo broken input; exit 3", numbers=self.numbers)
         self.assertNotEqual(done.returncode, 0)
@@ -256,7 +297,7 @@ class TestScratch(Session):
         first, second = self.base / "one", self.base / "two"
         kept = [written(first / "test_cause.py", "1\n"), written(first / "deep" / "probe.sh", "1\n"), written(second / "bench", "1\n")]
         kept[2].chmod(0o755)
-        for name in ("notes.md", ".git/hooks/pre.py", "node_modules/a/index.js", "__pycache__/a.py"):
+        for name in ("notes.md", ".git/hooks/pre.py", "node_modules/a/index.js", "__pycache__/a.py", "venv/lib/site-packages/a.py"):
             written(first / name, "1\n")
         written(second / "dump.py", "x" * 1_100_000)
         written(self.clone / "helper.py", "1\n")
