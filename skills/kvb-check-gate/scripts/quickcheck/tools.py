@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
 import shutil
 import subprocess
 import sys
 from pathlib import Path, PurePosixPath
 from posixpath import basename
 
+from quickcheck.documents import SKILL_WORDS
 from quickcheck.staged import CODE_CLEAN, Finding, NotChecked, Staged
 
 QUALITY_CHECK = CODE_CLEAN / "quality_check.py"
@@ -24,15 +26,15 @@ RUFF = PYTHON | {".ipynb"}
 RUFF_FILES = frozenset({"ruff.toml", ".ruff.toml"})
 MARKDOWN = frozenset({".md", ".markdown"})
 MARKDOWNLINT_FILES = re.compile(r"\.markdownlint(?:-cli2)?\.(?:jsonc?|ya?ml|cjs|mjs)")
-MARKDOWNLINT_ROW = re.compile(r"(?P<path>.+?):(?P<line>\d+)(?::\d+)? (?:error |warning )?(?P<message>\S+/\S+ .+)")
-GLOB_SIGNS = re.compile(r"^-|[^\w./ -]", re.ASCII)
+MARKDOWNLINT_ROW = re.compile(r"(?P<path>.+?):(?P<line>\d+)(?::\d+)? (?:(?P<severity>error|warning) )?(?P<message>\S+/\S+ .+)")
+GLOB_SIGNS = re.compile(r"^-|[^\w./ -]+", re.ASCII)
 SHELL = frozenset({".sh", ".bash", ".ksh", ".dash"})
-SHELL_LINE = re.compile(rb"#!\s*\S*?/?(?:env\s+(?:-\S+\s+)*)?(?:\S*/)?(?:ba|da|k)?sh\b")
+SHELL_LINE = re.compile(rb"#!\s*(?:\S*/)?(?:env\s+(?:-\S+\s+)*)?(?:\S*/)?(?:ba|da|k)?sh\b")
 CODE = PYTHON | SHELL | {
     ".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".vue", ".svelte", ".java", ".kt", ".scala", ".go", ".rs", ".swift",
     ".c", ".h", ".cc", ".cpp", ".hpp", ".cs", ".rb", ".php", ".lua", ".pl", ".dart", ".sql", ".css", ".scss",
 }
-CLONE_TOKENS = "50"
+CLONE_LIMITS = ("--min-tokens", "50", "--max-size", "100mb", "--no-gitignore")
 BUDGET = "scripts/budget.py"
 BUDGET_OVER = re.compile(r"(?P<what>.*\bover \d+): (?P<name>\S+)")
 BUDGET_TOTAL = re.compile(r"total (?P<words>\d+)/(?P<limit>\d+) words")
@@ -110,9 +112,12 @@ def clones(staged: Staged) -> list[Finding]:
     paths = staged.added.keys() & set(staged.suffixed(CODE))
     if not paths:
         return []
+    for path in staged.tracked:
+        if basename(path) == ".ignore":
+            (staged.tree / path).unlink(missing_ok=True)
     output = staged.tree.parent / "jscpd"
-    own = [] if ".jscpd.json" in staged.regular else ["--min-tokens", CLONE_TOKENS, "--no-gitignore"]
-    run("jscpd", ["jscpd", *own, "--reporters", "json", "--output", str(output), "--absolute", "--silent", str(staged.tree)], staged.tree, {0: False, 1: True})
+    limits = () if ".jscpd.json" in staged.tracked else CLONE_LIMITS
+    run("jscpd", ["jscpd", *limits, "--reporters", "json", "--output", str(output), "--absolute", "--silent", str(staged.tree)], staged.tree, {0: False, 1: True})
     try:
         text = (output / "jscpd-report.json").read_text(encoding="utf-8")
     except OSError as error:
@@ -129,20 +134,22 @@ def clones(staged: Staged) -> list[Finding]:
     return found
 
 
-def has_ruff_settings(staged: Staged) -> bool:
-    names = {path: basename(path) for path in staged.regular}
-    return any(name in RUFF_FILES or (name == "pyproject.toml" and "[tool.ruff" in staged.text(path)) for path, name in names.items())
+def is_ruff_settings(staged: Staged, path: str) -> bool:
+    if basename(path) == "pyproject.toml":
+        return (staged.tree / path).is_file() and "[tool.ruff" in staged.text(path)
+    return basename(path) in RUFF_FILES
 
 
 def ruff_finding(path: str, row: dict) -> Finding:
     code = "syntax" if row["code"] is None else row["code"]
-    repair = f"ruff check --fix {path}" if row["fix"] else f"ruff rule {code} explains it"
+    repair = f"ruff check --fix {shlex.quote(path)}" if row["fix"] else f"ruff rule {code} explains it"
     return Finding(path, row["location"]["row"], "ruff", f"{code} {row['message']}", repair)
 
 
 def ruff(staged: Staged) -> list[Finding]:
-    paths = staged.suffixed(RUFF)
-    if not paths or not has_ruff_settings(staged):
+    settings = [path for path in staged.tracked if is_ruff_settings(staged, path)]
+    paths = [path for path in staged.suffixed(RUFF) if staged.governed(path, settings)]
+    if not paths:
         return []
     out, _, has_findings = run("ruff", ["ruff", "check", "--no-cache", "--force-exclude", "--output-format", "json", "--", *paths], staged.tree, {0: False, 1: True})
     tree = staged.tree.resolve()
@@ -157,7 +164,7 @@ def shellcheck(staged: Staged) -> list[Finding]:
     ]
     if not paths:
         return []
-    out, _, has_findings = run("shellcheck", ["shellcheck", "--format=json1", "--", *paths], staged.tree, {0: False, 1: True})
+    out, _, has_findings = run("shellcheck", ["shellcheck", "--format=json1", "--external-sources", "--", *paths], staged.tree, {0: False, 1: True})
     found = [
         Finding(row["file"], row["line"], "shellcheck", f"SC{row['code']} {row['message']}", f"https://www.shellcheck.net/wiki/SC{row['code']}")
         for row in report("shellcheck", out)["comments"]
@@ -167,18 +174,25 @@ def shellcheck(staged: Staged) -> list[Finding]:
 
 def markdownlint(staged: Staged) -> list[Finding]:
     """Args:
-        staged: each path goes in as a pattern with `?` for every sign a
+        staged: each path goes in as a pattern with `*` for the signs a
             pattern could read otherwise, because markdownlint-cli2 lints a
             literal `:path` even where the ignores of the repository name it.
     """
-    paths = staged.suffixed(MARKDOWN)
-    if not paths or not any(MARKDOWNLINT_FILES.fullmatch(basename(path)) for path in staged.regular):
+    settings = [path for path in staged.tracked if MARKDOWNLINT_FILES.fullmatch(basename(path))]
+    paths = [path for path in staged.suffixed(MARKDOWN) if staged.governed(path, settings)]
+    if not paths:
         return []
     tool = "markdownlint-cli2"
-    _, err, has_findings = run(tool, [tool, "--no-globs", *(GLOB_SIGNS.sub("?", path) for path in paths)], staged.tree, {0: False, 1: True})
-    rows = filter(None, (MARKDOWNLINT_ROW.fullmatch(line.strip()) for line in err.splitlines()))
-    found = [Finding(row["path"], int(row["line"]), "markdownlint", row["message"], f"markdownlint-cli2 --fix {row['path']}, or by hand") for row in rows]
-    return [finding for finding in answered(tool, found, has_findings) if finding.file in paths]
+    _, err, has_findings = run(tool, [tool, "--no-globs", *(GLOB_SIGNS.sub("*", path) for path in paths)], staged.tree, {0: False, 1: True})
+    if not has_findings:
+        return []
+    rows = [row for line in err.splitlines() if (row := MARKDOWNLINT_ROW.fullmatch(line.strip())) and row["severity"] != "warning"]
+    if not rows or any(row["path"] not in staged.tracked for row in rows):
+        raise failed(tool, "reports findings that could not be read")
+    return [
+        Finding(row["path"], int(row["line"]), "markdownlint", row["message"], f"markdownlint-cli2 --fix {shlex.quote(row['path'])}, or by hand")
+        for row in rows if row["path"] in paths
+    ]
 
 
 def over_budget(output: str) -> list[tuple[str, str]]:
@@ -221,5 +235,5 @@ def budget(staged: Staged) -> list[Finding]:
         return []
     return [
         Finding(path if path in staged.regular else skills[0], 1, "budget", row, f"shorten it until python3 {BUDGET} --repo . --top 5 ends with 0")
-        for path, row in over_budget(budget_report(staged.tree)) if not (row.startswith("SKILL.md over") and path in staged.status)
+        for path, row in over_budget(budget_report(staged.tree)) if not (row.startswith(f"SKILL.md over {SKILL_WORDS}:") and path in staged.status)
     ]

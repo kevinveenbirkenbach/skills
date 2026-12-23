@@ -3,22 +3,24 @@ from __future__ import annotations
 import importlib.util
 import json
 import re
+import shlex
 import sys
-import tomllib
 from collections.abc import Callable
 from pathlib import PurePosixPath
 from posixpath import basename, dirname
+from types import ModuleType
 
 from quickcheck.staged import Finding, NotChecked, Staged
 
-MARKER = re.compile(r"(?:<{7}|={7}|>{7})(?: .*)?\r?$")
-MARKER_WIDTH = 7
-PROSE = frozenset({".md", ".markdown", ".rst", ".txt", ".adoc"})
+MARKER = re.compile(r"(?:(?:<{7}|\|{7}|>{7})(?: .*)?|={7})\r?$")
+SHORT_TITLE = re.compile(r"[A-Z][\w -]{0,6}")
+MARKDOWN = frozenset({".md", ".markdown"})
 STRING = r'"(?:\\.|[^"\\\n])*"'
 JSON_COMMENT = re.compile(rf"({STRING})|//[^\n]*|/\*.*?\*/", re.DOTALL)
 JSON_COMMA = re.compile(rf"({STRING})|,(?=\s*[}}\]])")
-COMMENTED_JSON = re.compile(r"(?:^|/)(?:[^/]+\.jsonc|[jt]sconfig[^/]*\.json|devcontainer\.json|\.eslintrc\.json|\.vscode/[^/]+\.json)$")
+COMMENTED_JSON = re.compile(r"(?:^|/)(?:[^/]+\.jsonc|\.markdownlint[^/]*\.json|[jt]sconfig[^/]*\.json|devcontainer\.json|\.eslintrc\.json|\.vscode/[^/]+\.json)$")
 TEMPLATED = re.compile(r"\{\{|\{%")
+LFS_POINTER = b"version https://git-lfs.github.com/spec/"
 TOML_LINE = re.compile(r"\(at line (\d+), column \d+\)")
 PACKAGE_RULE = "coding.implicit-namespace"
 IGNORE_FILE = ".qualityignore.yml"
@@ -31,17 +33,21 @@ class Unreadable(Exception):
         self.line, self.reason = line, reason
 
 
-def yaml_reader(reason: str):
+def yaml_reader(reason: str) -> ModuleType:
     if importlib.util.find_spec("yaml") is None:
         raise NotChecked("PyYAML", reason, YAML_INSTALL)
-    import yaml
+    return importlib.import_module("yaml")
 
-    return yaml
+
+def is_template(path: str, text: str) -> bool:
+    return ("templates" in PurePosixPath(path).parts or "{{" in path) and bool(TEMPLATED.search(text))
 
 
 def is_underline(above: str, path: str) -> bool:
     title = above.strip().strip("\"'")
-    return bool(title) and (PurePosixPath(path).suffix.lower() in PROSE or len(title) <= MARKER_WIDTH)
+    if PurePosixPath(path).suffix.lower() in MARKDOWN:
+        return bool(title)
+    return bool(SHORT_TITLE.fullmatch(title))
 
 
 def markers(path: str, text: str, added: set[int]) -> list[int]:
@@ -54,7 +60,7 @@ def markers(path: str, text: str, added: set[int]) -> list[int]:
 
 def conflicts(staged: Staged) -> list[Finding]:
     found = [
-        Finding(path, 1, "conflict", "the merge of this file is not resolved", f"resolve it, then git add {path}")
+        Finding(path, 1, "conflict", "the merge of this file is not resolved", f"resolve it, then git add {shlex.quote(path)}")
         for path in staged.unmerged
     ]
     for path in staged.readable():
@@ -69,6 +75,8 @@ def broken(staged: Staged, check: str, paths: list[str], parse: Callable[[bytes]
     found = []
     for path in paths:
         raw = staged.raw(path)
+        if raw.startswith(LFS_POINTER) or is_template(path, raw.decode("utf-8", "replace")):
+            continue
         try:
             parse(raw)
         except UnicodeDecodeError as error:
@@ -85,7 +93,7 @@ def keep_strings(match: re.Match[str]) -> str:
 
 def load_json(text: str) -> None:
     try:
-        json.loads(text)
+        json.loads(text, parse_int=str, parse_float=str)
     except json.JSONDecodeError as error:
         raise Unreadable(error.lineno, error.msg) from error
 
@@ -99,15 +107,6 @@ def parse_commented_json(raw: bytes) -> None:
     load_json(JSON_COMMA.sub(keep_strings, JSON_COMMENT.sub(keep_strings, text)))
 
 
-def parse_toml(raw: bytes) -> None:
-    text = raw.decode("utf-8")
-    try:
-        tomllib.loads(text)
-    except tomllib.TOMLDecodeError as error:
-        place = TOML_LINE.search(str(error))
-        raise Unreadable(int(place[1]) if place else text.count("\n") + 1, str(error)) from error
-
-
 def json_syntax(staged: Staged) -> list[Finding]:
     paths = staged.suffixed({".json", ".jsonc"})
     commented = [path for path in paths if COMMENTED_JSON.search(path)]
@@ -116,14 +115,26 @@ def json_syntax(staged: Staged) -> list[Finding]:
 
 
 def toml_syntax(staged: Staged) -> list[Finding]:
-    return broken(staged, "toml", staged.suffixed({".toml"}), parse_toml)
+    paths = staged.suffixed({".toml"})
+    if not paths:
+        return []
+    if importlib.util.find_spec("tomllib") is None:
+        raise NotChecked("tomllib", f"not part of Python {sys.version_info.major}.{sys.version_info.minor}", "run quickcheck.py with Python 3.11 or newer")
+    tomllib = importlib.import_module("tomllib")
+
+    def parse(raw: bytes) -> None:
+        text = raw.decode("utf-8")
+        try:
+            tomllib.loads(text)
+        except tomllib.TOMLDecodeError as error:
+            place = TOML_LINE.search(str(error))
+            raise Unreadable(int(place[1]) if place else text.count("\n") + 1, str(error)) from error
+
+    return broken(staged, "toml", paths, parse)
 
 
 def yaml_syntax(staged: Staged) -> list[Finding]:
-    paths = [
-        path for path in staged.suffixed({".yml", ".yaml"})
-        if "templates" not in PurePosixPath(path).parts or not TEMPLATED.search(staged.text(path))
-    ]
+    paths = staged.suffixed({".yml", ".yaml"})
     if not paths:
         return []
     yaml = yaml_reader("not installed, so no staged YAML file was read")
@@ -185,6 +196,6 @@ def packages(staged: Staged) -> list[Finding]:
         if not any(pattern.match(path) for pattern in exceptions):
             first.setdefault(dirname(path), path)
     return [
-        Finding(path, 1, "package", f"{folder} holds Python files and no __init__.py", f"add an empty {folder}/__init__.py and stage it")
+        Finding(path, 1, "package", f"{folder} holds Python files and no __init__.py", f"add an empty {shlex.quote(folder)}/__init__.py and stage it")
         for folder, path in first.items()
     ]

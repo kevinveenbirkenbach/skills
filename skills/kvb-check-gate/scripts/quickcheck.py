@@ -11,8 +11,8 @@ Args:
 Checks:
     quality: quality check --staged.
     jscpd: a block a staged line is part of, repeated anywhere in the index.
-    ruff, markdownlint-cli2: with the settings of the repository; without
-        such a settings file the check is left out.
+    ruff, markdownlint-cli2: with the settings of the repository; a file
+        without such a settings file in its folder or above is left out.
     shellcheck: shell files by suffix or #! line.
     package: a new Python file in a folder without __init__.py, except the
         paths .qualityignore.yml lists under coding.implicit-namespace.
@@ -23,7 +23,8 @@ Checks:
     requirement: a new docs/requirements/<number>-<name>.md without its line
         in the README.md beside it, or with a number already taken.
     skill-words: a SKILL.md over 600 words.
-    budget: scripts/budget.py of the repository over the staged skills.
+    budget: scripts/budget.py of the repository, run as it is staged, over
+        the staged skills.
     conflict: merge conflict markers on added lines, and unmerged paths.
     Every other check judges a staged file whole, as the later checks do.
 
@@ -76,12 +77,15 @@ def look(repo: Path, end: float) -> tuple[int, list[staged.Finding], list[runner
     with tempfile.TemporaryDirectory(prefix="quickcheck-") as scratch:
         tree = Path(scratch).resolve() / "tree"
         tree.mkdir()
-        index = staged.read(repo, tree)
+        try:
+            index = staged.read(repo, tree, end)
+        except staged.NotChecked as error:
+            return 0, [], [runner.Unchecked(error.tool, error.reason, error.install)]
         return len(index.status), *runner.run_all(runner.CHECKS, index, AT_ONCE, end)
 
 
 def shown(text: str) -> str:
-    return " ".join(text.split())
+    return "".join(sign if sign.isprintable() else "?" for sign in " ".join(text.split()))
 
 
 def main() -> int:
@@ -89,7 +93,9 @@ def main() -> int:
     parser.add_argument("--repo", required=True)
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(128 + signal.SIGTERM))
+    sys.stdout.reconfigure(errors="backslashreplace")
+    for ending in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(ending, lambda number, _: sys.exit(128 + number))
     started = time.monotonic()
     repo = Path(args.repo)
     if not repo.is_dir():
@@ -107,7 +113,7 @@ def main() -> int:
         print(json.dumps({"verdict": verdict, "files": files, "seconds": seconds, **rows}, indent=1))
         return code
     for entry in findings:
-        print("\t".join([f"{entry.file}:{entry.line}", entry.check, shown(entry.message), shown(entry.repair)]))
+        print("\t".join([f"{shown(entry.file)}:{entry.line}", entry.check, shown(entry.message), shown(entry.repair)]))
     for entry in unchecked:
         print("\t".join(["not checked", entry.tool, shown(entry.reason), entry.install]))
     print(f"{files} staged files in {seconds} s")

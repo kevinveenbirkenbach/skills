@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Collection
+from collections.abc import Callable, Collection
+from html import unescape
+from pathlib import PurePosixPath
 from posixpath import basename, dirname, join, normpath
 from urllib.parse import unquote
 
@@ -9,17 +11,18 @@ from quickcheck.staged import Finding, Staged
 
 SKILL_WORDS = 600
 MARKDOWN = frozenset({".md", ".markdown"})
-FENCE = re.compile(r"^[ \t]*(?:[-*+>] *|\d+[.)] *)*(`{3,}|~{3,})")
+FENCE = re.compile(r"^[ \t]*(?:[-*+>] *|\d+[.)] *)*(`{3,}(?![^\n]*`)|~{3,})")
 MASKED = re.compile(r"<!--.*?-->|(?<!`)(`+)(?!`)(?:(?!\n\s*\n).)+?(?<!`)\1(?!`)", re.DOTALL)
 TARGET = r"<[^<>\n]*>|[^\s()<>]+(?:\([^\s()]*\)[^\s()<>]*)*"
 LINK = re.compile(
     rf"""\]\(\s*(?P<inline>{TARGET})(?:\s+(?:"[^"]*"|'[^']*'|\([^()]*\)))?\s*\)"""
-    rf"""|^ {{0,3}}\[(?!\^)[^\]\n]+\]:[ \t]*(?P<reference>{TARGET})(?=[ \t]*(?:["'(][^\n]*)?$)"""
+    rf"""|^ {{0,3}}\[(?!\^)[^\]\n]+\]:[ \t]*(?P<reference>{TARGET})(?=[ \t]*(?:["'(][^\n]*)?\r?$)"""
     r"""|<(?:a|img|source)\b[^>]*?\s(?:href|src)=["'](?P<html>[^"'\n]+)["']""",
     re.MULTILINE,
 )
 ELSEWHERE = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:|[/#?]")
 PLACEHOLDER = re.compile(r"[{}$*…]|\.\.\.")
+ESCAPED = re.compile(r"\\([!-/:-@\[-`{-~])")
 REQUIREMENTS = "docs/requirements"
 REQUIREMENT = re.compile(rf"{REQUIREMENTS}/\d+-[^/]+\.md")
 HEADING = re.compile(r"^# +(.+?) *$", re.MULTILINE)
@@ -58,7 +61,7 @@ def relative_links(path: str, text: str) -> list[tuple[int, str, str]]:
         written = match[match.lastgroup].strip("<>")
         if ELSEWHERE.match(written) or PLACEHOLDER.search(written):
             continue
-        target = normpath(join(dirname(path), unquote(re.split(r"[#?]", written)[0])))
+        target = normpath(join(dirname(path), unquote(re.split(r"[#?]", unescape(ESCAPED.sub(r"\1", written)))[0])))
         if target != ".." and not target.startswith("../"):
             found.append((shown.count("\n", 0, match.start(match.lastgroup)) + 1, written, target))
     return found
@@ -72,14 +75,14 @@ def folders(paths: frozenset[str]) -> set[str]:
     return known
 
 
-def dead_links(staged: Staged, path: str, known: Collection[str], lost: Collection[str]) -> list[Finding]:
-    fresh = path in staged.new()
+def dead_links(staged: Staged, path: str, exists: Callable[[str], bool], lost: Collection[str]) -> list[Finding]:
+    fresh = path in staged.status and staged.status[path] == "A"
     added = staged.added.get(path, set())
     found = []
     for line, written, target in relative_links(path, staged.text(path)):
         if target in lost:
             found.append(Finding(path, line, "link", f"{written} leads nowhere, this change deletes {target}", "point the link to the new place or remove it"))
-        elif target not in known and (fresh or line in added):
+        elif (fresh or line in added) and not exists(target):
             found.append(Finding(path, line, "link", f"{written} leads nowhere", f"{target} is not in the repository: correct the path or stage the file"))
     return found
 
@@ -89,7 +92,8 @@ def links(staged: Staged) -> list[Finding]:
         Every relative link that leads nowhere because of the change: it
         stands on an added line or in a new or moved file, or a staged
         deletion took its target away, in whatever Markdown file it stands.
-        A link that was dead before stays unnamed.
+        A link that was dead before stays unnamed, and what lies in a
+        submodule or behind a linked folder is taken as there.
     """
     gone = staged.gone()
     paths = [path for path in staged.regular if path.lower().endswith(tuple(MARKDOWN))] if gone else staged.suffixed(MARKDOWN)
@@ -97,7 +101,12 @@ def links(staged: Staged) -> list[Finding]:
         return []
     known = staged.tracked | folders(staged.tracked)
     lost = {*gone, *folders(frozenset(gone))} - known
-    return [finding for path in paths for finding in dead_links(staged, path, known, lost)]
+    unseen = staged.tracked - staged.regular
+
+    def exists(target: str) -> bool:
+        return target in known or not unseen.isdisjoint(map(str, PurePosixPath(target).parents))
+
+    return [finding for path in paths for finding in dead_links(staged, path, exists, lost)]
 
 
 def unlisted(staged: Staged, new: list[str]) -> list[Finding]:
