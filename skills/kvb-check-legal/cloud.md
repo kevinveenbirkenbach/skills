@@ -62,7 +62,8 @@ Three judgements can hide a blocker:
 
 If you made none of them, go on with step 4. Else give all of them together to
 one fresh subagent, a reader that has not seen your reasons, with the rows, the
-files, the original and the project's licence. It tries to refute each one with
+files, the original and the project's licence. A second run of your command line
+tool that can only read serves as well. It tries to refute each one with
 evidence. What it refutes is a blocker or finding again. Without a way to start
 such a reader these rows stay open; code you left out then gets no replacement
 of your own.
