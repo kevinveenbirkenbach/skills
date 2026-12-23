@@ -4,7 +4,9 @@
 Args:
     --repo: git repository whose working tree holds the change.
     --base: git commit or tree the change starts from; the empty tree scans
-        every tracked file, as for a first release.
+        every tracked file, as for a first release. Without it a cloud session
+        (CLAUDE_CODE_REMOTE=true) runs security_cloud.py instead; there no list
+        of accepted findings exists and accept is refused.
     --json: print the figures as JSON instead of the line.
     --exclude: repeatable fnmatch glob; a changed repository path matching
         one is never copied or scanned.
@@ -211,6 +213,7 @@ LOCATE = (
     "print(*(spec.submodule_search_locations or []) if spec else [], sep='\\n')\n"
 )
 WATCH = Path(__file__).resolve().parents[2] / "kvb-org-organize" / "scripts" / "watch.py"
+CLOUD = Path(__file__).resolve().with_name("security_cloud.py")
 HAND = (
     "review trust boundaries, secrets and injection in the diff by hand, "
     "then pass --security '~<n>' to kvb-check-score"
@@ -440,13 +443,23 @@ def source_line(tree: Path, path: str, line: int | None) -> str | None:
     return rows[line - 1] if line is not None and 1 <= line <= len(rows) else None
 
 
+def in_cloud() -> bool:
+    return os.environ.get("CLAUDE_CODE_REMOTE") == "true"
+
+
+def imported(name: str, path: Path) -> ModuleType:
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def watch():
+    if in_cloud():
+        return imported("kvb_security_cloud", CLOUD).NO_LAPTOP
     if not WATCH.is_file():
         fail(f"{WATCH} is missing; its council paths hold the accepted findings")
-    spec = importlib.util.spec_from_file_location("kvb_security_watch", WATCH)
-    loaded = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(loaded)
-    return loaded
+    return imported("kvb_security_watch", WATCH)
 
 
 def accepted(listings: tuple[Path, ...]) -> set[tuple[str, str, str, str | None]]:
@@ -488,6 +501,8 @@ def carries(passed: list[dict], reviewed: set[tuple[str, str, str, str | None]],
 
 
 def accept(argv: list[str]) -> int:
+    if in_cloud():
+        fail("accepting is the owner's decision; list what you judged with `security.py false-alarm`, see cloud.md")
     parser = argparse.ArgumentParser(prog="security.py accept", description="Record a reviewed false positive.")
     for flag in ("--repo", "--path", "--sha1", "--reason"):
         parser.add_argument(flag, required=True)
@@ -1024,6 +1039,8 @@ def seconds(text: str) -> int:
 
 
 def main() -> int:
+    if in_cloud() and not any(word.startswith("--base") for word in sys.argv[1:]):
+        return imported("kvb_security_cloud", CLOUD).main(sys.argv[1:])
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--repo", required=True)
     parser.add_argument("--base", required=True)
