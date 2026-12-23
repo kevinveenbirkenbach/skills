@@ -165,6 +165,10 @@ class TestBody(CloudCase):
         event = json.dumps({"tool_input": {"command": f"gh pr create --body-file {self.out}"}, "cwd": str(self.repo)})
         self.assertEqual(self.run_script("kvb-git-pr-create/scripts/body.py", "hook", stdin=event).returncode, 0)
 
+    def test_a_value_whose_name_has_a_hyphen_is_given_too(self):
+        self.assertEqual(self.render(f"{SCORE} --branch-match 'origin/x:a.py'").returncode, 0)
+        self.assertIn("| branch-match | origin/x:a.py |", self.out.read_text(encoding="utf-8"))
+
     def test_the_laptop_still_refuses_without_quality_and_a_value_without_its_name_is_refused_everywhere(self):
         for score, laptop in ((SCORE, True), ("--fix 95 --break", False), ("95 2", False), ("", False), ("--fix=95 --break=2", False), ("--fix --break", False), ("--fix 95 --tokens don't", False)):
             with self.subTest(score=score, laptop=laptop):

@@ -54,7 +54,7 @@ SEPARATORS = {"&&", "||", ";", "|", "&"}
 BODY_FILE = ("--body-file", "-F")
 INLINE = ("--body", "-b")
 REFUSED = 2
-CODE = re.compile(r"(?<![\\`])(`+)(?!`)[^\n]*?(?<!`)\1(?!`)")
+CODE = tuple(re.compile(rf"(?<![\\`])(`+)(?!`){inside}*?(?<!`)\1(?!`)") for inside in (r"[^\n]", r"(?:[^\n]|\n(?!\s*\n))"))
 MARKS = str.maketrans("", "", "*_~[<\\")
 CLOSING = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b:?\s+((?:https://github\.com/)?[\w./-]{0,200}?(?:#|/issues/|\bGH-)(\d+))", re.IGNORECASE)
 PR_CALL = re.compile(r"\bgh\s+pr\s+(create|edit)\b")
@@ -107,7 +107,7 @@ def as_given(score: str) -> str:
         pairs = list(zip(words[::2], words[1::2], strict=True))
     except ValueError as error:
         raise LookupError(f"--score takes `--name value` pairs: {error}") from error
-    if not pairs or not all(re.fullmatch(r"--\w+", name) and not value.startswith("--") for name, value in pairs):
+    if not pairs or not all(re.fullmatch(r"--\w[\w-]*", name) and not value.startswith("--") for name, value in pairs):
         raise LookupError("--score takes `--name value` pairs")
     rows = "\n".join(f"| {name[2:]} | {value} |" for name, value in pairs)
     return f"As the agent gave them; Quality, which computes score and gate, is not in this cloud session.\n\n| Value | Given |\n| --- | --- |\n{rows}"
@@ -119,10 +119,12 @@ def cloud() -> bool:
 
 def strays(text: str, closes: list[int]) -> list[str]:
     """Returns:
-        What GitHub would close on the merge of text beyond closes; code
-        marks keep a number from closing, other markdown does not.
+        What GitHub would close on the merge of text beyond closes. Code
+        marks keep a number from closing, other markdown does not; which
+        marks pair across a line break depends on the block, so a number
+        counts as code only when both readings say so.
     """
-    found = (match.groups() for match in CLOSING.finditer(CODE.sub("", text).translate(MARKS)))
+    found = (match.groups() for code in CODE for match in CLOSING.finditer(code.sub("", text).translate(MARKS)))
     return sorted({whole for whole, number in found if whole != f"#{number}" or int(number) not in closes})
 
 
@@ -162,7 +164,7 @@ def render(args: argparse.Namespace) -> int:
     own = "\n".join((args.what, args.why, table, *args.proven, *args.derived, *args.open, *args.footer))
     beyond = strays(own, args.closes) if cloud() else []
     if beyond:
-        print(f"body: the merge would also close {', '.join(beyond)}; put the number in code marks, or name it with --closes when this change solves it", file=sys.stderr)
+        print(f"body: the merge would also close {', '.join(beyond)}; put the number in code marks on one line, or name it with --closes when this change solves it", file=sys.stderr)
         return REFUSED
     args.out.write_text(seal(text.rstrip("\n") + "\n"), encoding="utf-8")
     print(f"body: wrote {args.out}")
