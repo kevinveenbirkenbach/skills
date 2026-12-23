@@ -15,7 +15,7 @@ from unittest import mock
 from hub_case import HubCase
 from hub_support import REPO_ROOT, iso
 from kvb_orchestrator import hub, names
-from kvb_orchestrator.graph import graph
+from kvb_orchestrator.graph import Scene, graph
 from kvb_orchestrator.names import PSEUDO, Directory
 from kvb_orchestrator.register import (
     AGENT_ORDER,
@@ -124,7 +124,7 @@ class TestStores(unittest.TestCase):
 
     def test_no_graph_node_keeps_a_pseudo_key_for_a_held_name(self):
         directory = Directory(RENAMED)
-        drawn = graph([], [], renamed(self.REGISTER, directory, 25.0), [], (0.0, 25.0), directory)
+        drawn = graph(Scene([], [], renamed(self.REGISTER, directory, 25.0), [], (0.0, 25.0), directory))
         ids = [node["id"] for node in drawn["nodes"]]
         self.assertIn("s1", ids)
         self.assertFalse([key for key in ids if key in (f"{PSEUDO}WALL-E", f"{PSEUDO}Walle Integrator")])

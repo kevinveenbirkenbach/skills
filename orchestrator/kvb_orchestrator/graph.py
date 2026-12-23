@@ -153,16 +153,12 @@ def node(place: Place, scene: Scene, tasks: list[dict]) -> dict:
     }
 
 
-def graph(*read: "*tuple[list[dict], list[dict], dict[str, dict], list[dict], tuple[float, float], Directory]") -> dict:
-    """Args:
-        read: the fields of Scene in their order, by position only.
-
-    Returns:
+def graph(scene: Scene) -> dict:
+    """Returns:
         nodes: the operator, the chair, every other agent by its label and
             the subagents; edges: the edges() between them; layout: their
             affinity().
     """
-    scene = Scene(*read)
     end, directory = scene.span[1], scene.directory
     workers = {task: agent(row.get("worker")) for task, row in sorted(scene.tasks.items()) if status_of(row) not in ENDED}
     chair = chair_of(scene.claims, directory, end)

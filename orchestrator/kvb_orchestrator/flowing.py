@@ -5,7 +5,7 @@ import time
 
 from .errors import Conflict, ToolError
 from .fields import decode, expect
-from .flows import KIND, RESULTS, Refused, item, item_problem, refusal
+from .flows import KIND, RESULTS, NewEdge, Refused, item, item_problem, refusal
 from .signed import signing
 
 FLOWS_ROUTE = "/api/flows"
@@ -65,7 +65,7 @@ class Flowing:
         proof = self.operator_proven(payload["proof"], change)
         try:
             if change["action"] == "add":
-                edge = self.flows.add(change["repo"], change["from"], change["to"], "operator", proof, time.time())
+                edge = self.flows.add(NewEdge(repo=change["repo"], source=change["from"], target=change["to"], added_by="operator", proof=proof, now=time.time()))
             elif change["action"] == "remove":
                 edge = self.flows.remove(change["repo"], change["from"], change["to"])
             else:

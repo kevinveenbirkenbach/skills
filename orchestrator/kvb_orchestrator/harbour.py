@@ -232,10 +232,11 @@ def art_level(entry: dict, level: str) -> str | None:
     return next((key for key in entry.get("art", {}) if key.lower() == level), None)
 
 
-def picture(templates: jinja2.Environment, *fields: "*tuple[str, str, str | None, str, str]") -> tuple[str, bytes]:
+def picture(templates: jinja2.Environment, tile: Tile) -> tuple[str, bytes]:
     """Args:
         templates: the hub's template environment.
-        fields: the fields of Tile in their order, by position only, as TILE_ROUTE groups them.
+        tile: the picture asked for, its fields in the order TILE_ROUTE
+            groups them.
 
     Returns:
         (content type, bytes) of the atlas picture (317 F4). Name, level and
@@ -243,7 +244,6 @@ def picture(templates: jinja2.Environment, *fields: "*tuple[str, str, str | None
         or level the table lacks, a layer the sprite has none of, another
         hash, another file type or a picture missing on disk is Missing.
     """
-    tile = Tile(*fields)
     data = table(templates)
     form = data["art"]["format"]
     entry = next((one for one in data["sprites"] if one["name"] == tile.name), None)

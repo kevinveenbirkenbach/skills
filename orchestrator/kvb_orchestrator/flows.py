@@ -218,17 +218,12 @@ class Flows(Database):
     def find(self, repo: str, source: str, target: str) -> dict | None:
         return next((edge for edge in self.listed() if (edge["repo"], edge["from"], edge["to"]) == (repo, source, target)), None)
 
-    # Exception: quoted, as Python 3.10 cannot parse the star and flow.py of kvb-git-flow loads this file on the host.
-    def add(self, *fields: "*tuple[str, str, str, str, dict | None, float]") -> dict:
-        """Args:
-            fields: the fields of NewEdge in their order, by position only.
-
-        Returns:
+    def add(self, edge: NewEdge) -> dict:
+        """Returns:
             The stored edge; Refused with refusal()'s reason, decided under
             an immediate transaction so no other writer adds a closing edge
             meanwhile.
         """
-        edge = NewEdge(*fields)
         with self.transaction() as db:
             db.execute("BEGIN IMMEDIATE")
             edges = [edge_of(row) for row in db.execute(f"SELECT {COLUMNS} FROM edges")]
@@ -257,11 +252,7 @@ class Flows(Database):
         with self.transaction() as db:
             db.execute("UPDATE edges SET mirrored = 1 WHERE id = ?", (edge_id,))
 
-    def record(self, *fields: "*tuple[int, str, str, list[str], int | None, str | None, float]") -> None:
-        """Args:
-            fields: the fields of Run in their order, by position only.
-        """
-        run = Run(*fields)
+    def record(self, run: Run) -> None:
         if run.result not in RESULTS:
             raise Refused(f"result must be one of {', '.join(RESULTS)}")
         with self.transaction() as db:

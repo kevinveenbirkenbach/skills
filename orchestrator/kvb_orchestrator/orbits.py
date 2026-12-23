@@ -166,15 +166,11 @@ def affinity(nodes: list[dict], contacts: Contacts, end: float, key_of: Callable
     return {"orbit": orbit_of(order, bonds), "order": order}
 
 
-def track(*read: "*tuple[list[dict], list[dict], dict[str, dict], list[dict], tuple[float, float], Directory, int]") -> list[dict]:
-    """Args:
-        read: the fields of Sampling in their order, by position only.
-
-    Returns:
+def track(found: Sampling) -> list[dict]:
+    """Returns:
         steps + 1 samples {ts, orbit}, evenly spaced over span, each orbit the
         affinity() layout of the radio heard up to its moment.
     """
-    found = Sampling(*read)
     if found.steps <= 0:
         return []
     start, end = found.span

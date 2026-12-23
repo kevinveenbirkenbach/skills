@@ -356,7 +356,7 @@ def apply(flows: ModuleType, edges_store: object, host: Host, now: float) -> dic
                 edges_store.mirror_done(edge["id"])
             else:
                 notices.append(f"mirror of edge {edge['id']}: {problem}")
-        edges_store.record(edge["id"], done["result"], done["reason"], done["files"], done["behind"], done["heads"], now)
+        edges_store.record(flows.Run(edge=edge["id"], result=done["result"], reason=done["reason"], files=done["files"], behind=done["behind"], heads=done["heads"], now=now))
         report.append({key: edge[key] for key in ("id", "repo", "from", "to")} | {key: done[key] for key in ("result", "reason", "files", "behind")})
     return {"edges": report, "hooks": hooks, "notices": notices}
 
@@ -437,7 +437,7 @@ def cmd_add(args: argparse.Namespace) -> int:
     flows, edges = store(args)
     repo = main_worktree(args.repo.resolve())
     try:
-        edge = edges.add(str(repo), args.source, args.target, caller(args), None, time.time())
+        edge = edges.add(flows.NewEdge(repo=str(repo), source=args.source, target=args.target, added_by=caller(args), proof=None, now=time.time()))
     except flows.Refused as error:
         raise Refusal(str(error)) from None
     notes = [f"branch {name} does not exist yet; apply waits until it does" for name in (args.source, args.target) if tip(repo, name) is None]

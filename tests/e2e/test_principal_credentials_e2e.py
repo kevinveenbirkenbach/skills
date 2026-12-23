@@ -14,6 +14,7 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 
 import hub_e2e_kit as base
 from hub_case import mcp_proxy
+from kvb_orchestrator import people
 
 OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-227-shots")))
 ROOM = "!alpha:matrix.example"
@@ -63,7 +64,7 @@ class TestPrincipalCredentials(base.OrchestratorE2ECase):
         OUT.mkdir(parents=True, exist_ok=True)
         hub = self.httpd.hub
         self.alice = hub.humans.add({"name": "Alice", "github": "alice", "openproject": "", "matrix": "", "proof": None, "created_ts": time.time(), "scope": "internal", "roles": ["agent"]})["id"]
-        hub.humans.keep_credential(self.alice, "matrix", "https://matrix.example", "stored", "", time.time())
+        hub.humans.keep_credential(people.CredentialState(self.alice, "matrix", "https://matrix.example", "stored", "", time.time()))
         self.session = hub.principal_desk.open_session(time.time(), mcp_proxy.public_text(self.mcp_signer("Skills")))
         bind = hub.principal_desk.ask(self.session, "Skills", self.alice, time.time())
         hub.principal_desk.bind(bind["id"], time.time())

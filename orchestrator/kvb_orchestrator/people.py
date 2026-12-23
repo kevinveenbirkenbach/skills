@@ -315,11 +315,7 @@ class People(Database):
         found = [row for row in self.credentials(principal) if row["service"] == service]
         return found[0] if found else None
 
-    def keep_credential(self, *told: "*tuple[str, str, str, str, str, float]") -> None:
-        """Args:
-            told: the fields of CredentialState in their order, by position only.
-        """
-        kept = CredentialState(*told)
+    def keep_credential(self, kept: CredentialState) -> None:
         with self.transaction() as db:
             db.execute("INSERT INTO credentials (principal, service, url, state, reason, ts) VALUES (?, ?, ?, ?, ?, ?) "
                        "ON CONFLICT(principal, service) DO UPDATE SET url = excluded.url, state = excluded.state, reason = excluded.reason, ts = excluded.ts",

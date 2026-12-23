@@ -27,7 +27,7 @@ from .engines import pitch_of, sound_of
 from .errors import ToolError
 from .events import KINDS, VIEWS
 from .fields import decode, instant, single
-from .graph import graph
+from .graph import Scene, graph
 from .handedits import based
 from .harbour_mail import mail_rows
 from .hookhealth import hooks_down
@@ -35,9 +35,9 @@ from .jobs import JOB_OPEN, queue_waits
 from .listenbeat import deaf_agents
 from .messaging import message_row
 from .needsyou import needs_rows
-from .orbits import TRACK_STEPS, track
+from .orbits import TRACK_STEPS, Sampling, track
 from .phrasing import phrase_parts
-from .presence import beats, presence, read_snapshot
+from .presence import Reading, beats, presence, read_snapshot
 from .queue_order import grant_order, live_ids
 from .receipts import inline, read_of
 from .records import epoch, iso_epoch, read_jsonl, write_atomic
@@ -195,9 +195,9 @@ class View:
         grant_rows = [{**grant, "target": directory.key(grant["to"], grant["ts"])} for grant in grants(history, (begin, end), claims, tasks)]
         self.watch.see(register, now)
         jobs = [{**{key: value for key, value in job.items() if key != "proof"}, "output": shown_output(job["output"])} for job in self.jobs.listed()[-JOBS_SHOWN:]]
-        drawn = graph(radio, grant_rows, tasks, claims, (begin, end), directory)
+        drawn = graph(Scene(radio=radio, grant_rows=grant_rows, tasks=tasks, claims=claims, span=(begin, end), directory=directory))
         first = self.first(news, history, claims, now)
-        drawn["track"] = track(drawn["nodes"], radio, tasks, claims, (min(max(begin, first), end), end), directory, steps)
+        drawn["track"] = track(Sampling(nodes=drawn["nodes"], radio=radio, tasks=tasks, claims=claims, span=(min(max(begin, first), end), end), directory=directory, steps=steps))
         people = {node["id"]: {"name": node["label"], "now": directory.now(node["id"]) or node["label"], "names": node["names"]} for node in drawn["nodes"] if node["kind"] != "subagent"}
         settings = self.settings.get()
         inbox = self.inbox(now, tasks, directory)
@@ -254,7 +254,7 @@ class View:
             "mail": mail_rows(message_rows(news, now - RADIO_WINDOW, now), self.inlined(news, (now - RADIO_WINDOW, now), now), directory),
             "night": night_mode(self.council),
             "night_parts": night_parts(self.council),
-            "presence": presence(snapshot, night_parts(self.council), night_mode(self.council), claims, news, now),
+            "presence": presence(Reading(sessions=snapshot, parts=night_parts(self.council), mode=night_mode(self.council), claims=claims, news=news, now=now)),
             "beats": beats(snapshot, claims),
             "runner": running_jobs(self.runner_markers, self.jobs.listed()),
             "runner_down": runner_down(self.jobs.listed(), self.runner_seen.at, now),

@@ -159,14 +159,10 @@ def session_state(sid: str, read: Reading, offices: list[dict], late: list[tuple
     return "working" if busy else "alive"
 
 
-def presence(*fields: "*tuple[dict[str, dict], dict[str, str], str, list[dict], list[dict], float]") -> dict[str, str]:
-    """Args:
-        fields: the fields of Reading in their order, by position only.
-
-    Returns:
+def presence(read: Reading) -> dict[str, str]:
+    """Returns:
         One of STATES per session id (decision 61).
     """
-    read = Reading(*fields)
     late = unanswered(read.news, read.now)
     held: dict[str, list[dict]] = {}
     for claim in read.claims:
