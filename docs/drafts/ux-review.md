@@ -43,9 +43,9 @@ function are named.
   Headings, hints, legends, pagers and the whole burn chart stood directly on
   the sky. The sky follows the sun, so muted text measured 1.1:1 at dusk and
   was fine at night.
-- **What changes:** done here for Operator, List, Board, RASCI, Gantt, Burn
-  and the key sheet: they lie on a plate like the chart panels
-  (`style-tasks.css`). Still open: the bar of the Match detail view and the
+- **What changes:** done here for Operator, List, Board, RASCI, Gantt, Burn,
+  the dependency graph, the GitHub lists and timelines and the key sheet:
+  they lie on a plate like the chart panels (`style-tasks.css`). Still open: the bar of the Match detail view and the
   Match deck, which stand on the sky too (`style-match.css`).
 - **What it is good for:** the same view reads the same at every hour.
 - **Size:** S, done. Picture: [fix-sky-plate-burn](shots/fix-sky-plate-burn.webp),
