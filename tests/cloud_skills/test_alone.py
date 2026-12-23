@@ -304,11 +304,11 @@ class TestCoordinate(RepositoryCase):
         self.pulls = [self.pull(1, "cloud/mine", "o/r", self.head)]
         self.answers = {"repos/o/r/pulls": self.pulls, "repos/o/r/pulls/1/files": [{"filename": "a.py"}], "repos/o/r/issues/1/comments": [], "repos/o/r": {"full_name": "o/r"}}
 
-    def pull(self, number: int, branch: str, home: str, commit: str = "0" * 40) -> dict:
+    def pull(self, number: int, branch: str, home: str, commit: str) -> dict:
         return {"number": number, "base": {"ref": "main"}, "head": {"ref": branch, "sha": commit, "repo": {"full_name": home}}}
 
     def other(self, number: int, branch: str, files: list[dict]) -> None:
-        self.pulls.append(self.pull(number, branch, "o/r"))
+        self.pulls.append(self.pull(number, branch, "o/r", "0" * 40))
         self.answers[f"repos/o/r/pulls/{number}/files"] = files
 
     def overlap(self, *args: str) -> subprocess.CompletedProcess:
@@ -362,7 +362,7 @@ class TestCoordinate(RepositoryCase):
         self.pulls[0]["number"] = 9
         self.answers.update({"repos/o/r/pulls/9/files": [{"filename": "a.py"}], "repos/o/r/issues/9/comments": []})
         for number, branch in ((2, "cloud/same"), (3, "cloud/mine")):
-            self.pulls.append(self.pull(number, branch, "stranger/r"))
+            self.pulls.append(self.pull(number, branch, "stranger/r", "0" * 40))
             self.answers[f"repos/o/r/pulls/{number}/files"] = [{"filename": "a.py"}]
         self.pulls.append({"number": 4, "head": {"ref": "cloud/gone", "repo": None}})
         self.other(5, "cloud/real", [{"filename": "a.py"}])
@@ -373,7 +373,7 @@ class TestCoordinate(RepositoryCase):
         self.other(2, "cloud/same", [{"filename": "a.py"}])
         self.answers.update({path.replace("o/r", "up/r"): answer for path, answer in self.answers.items()})
         self.answers.update({"repos/up/old": {"full_name": "up/r"}, "repos/up/r/pulls/3/files": [{"filename": "a.py"}]})
-        self.pulls.append(self.pull(3, "cloud/upstream", "up/r"))
+        self.pulls.append(self.pull(3, "cloud/upstream", "up/r", "0" * 40))
         self.assertEqual(self.named("--repo", "up/old", "--tell"), ["2", "3"])
         self.assertEqual(self.posts()[0][0], "repos/up/r/issues/1/comments")
         self.assertEqual(self.overlap("--repo", "up/r.git").returncode, 2)
