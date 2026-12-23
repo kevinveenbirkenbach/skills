@@ -304,9 +304,13 @@ class TestCleanCloud(CloudCase):
     def test_a_quality_that_cannot_judge_opens_its_step_with_the_command_that_helps(self):
         self._commit(REPAIRED)
         database = "quality: error: no vulnerability database at /x: run `quality db update` (automatic update failed)"
+        no_trivy = "quality: error: no vulnerability database at /x: (automatic update failed: missing tool: trivy)"
         cases = (
             ({"QUALITY_FAILS": database}, ["bash", str(SCRIPTS / "load_quality_db.sh")]),
-            ({"QUALITY_FAILS": "quality: error: missing tool: gitleaks"}, [str(self.quality), "doctor"]),
+            ({"QUALITY_FAILS": "quality: error: missing tool: gitleaks"}, ["nix", "profile", "install"]),
+            ({"QUALITY_FAILS": no_trivy}, ["nix", "profile", "install"]),
+            ({"QUALITY_FAILS": "quality: error: no merge base: shallow clone, fetch full history"}, ["git", "fetch", "--unshallow"]),
+            ({"QUALITY_FAILS": "quality: error: unreadable rules"}, [str(self.quality), "doctor"]),
             ({"QUALITY_PRINTS": "no report"}, [str(self.quality), "doctor"]),
         )
         kept = dict(self.env)
@@ -315,7 +319,7 @@ class TestCleanCloud(CloudCase):
                 self.env = {**kept, **extra}
                 code, steps, details, last = self._clean()
                 self.assertEqual((code, steps), (2, {"comments": "0", "defaults": "0", "principles": "0", "quality": "open"}))
-                self.assertEqual(shlex.split(details["quality"][-1].removeprefix("run: ")), command)
+                self.assertEqual(shlex.split(details["quality"][-1].removeprefix("run: "))[: len(command)], command)
                 self.assertEqual(shlex.split(last)[3], "open")
         self.assertIn(f"open: {database}", self._failing(kept, database))
 
@@ -354,32 +358,34 @@ class TestRealTools(CloudCase):
 class TestLoadQualityDatabase(CloudCase):
     def setUp(self):
         super().setUp()
-        source = self.tmp / "source"
-        (source / "rules").mkdir(parents=True)
-        self._git("init", "-q", "-b", "main", cwd=source)
-        rules = "db_repository: ghcr.io/aquasecurity/trivy-db:2\njava_db_repository: ghcr.io/aquasecurity/trivy-java-db:1\n"
-        self._commit({"rules/tools.yml": rules}, cwd=source)
-        self._git("tag", "v9.9.9", cwd=source)
+        installed = self.tmp / "store"
+        self.rules = installed / "lib" / "python3.99" / "site-packages" / "quality" / "rules"
+        self.rules.mkdir(parents=True)
+        sources = "db_repository: ghcr.io/aquasecurity/trivy-db:2\njava_db_repository: ghcr.io/aquasecurity/trivy-java-db:1\n"
+        (self.rules / "tools.yml").write_text(sources, encoding="utf-8")
+        (self.rules / "tools.yml").chmod(0o444)
         self.log = self.tmp / "tools.yml"
-        self.env.update({
-            "PATH": "/usr/bin:/bin", "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": f"url.file://{source}.insteadOf",
-            "GIT_CONFIG_VALUE_0": "https://github.com/infinito-nexus/quality",
-        })
+        (installed / "bin").mkdir()
+        self.quality.rename(installed / "bin" / "quality")
+        (installed / "bin" / "quality").write_text(f'#!/bin/sh\ncp "$4/tools.yml" {shlex.quote(str(self.log))}\n', encoding="utf-8")
+        self.quality.symlink_to(installed / "bin" / "quality")
+        self.env["PATH"] = "/usr/bin:/bin"
 
-    def _load(self, version: str) -> int:
-        self.quality.write_text(f'#!/bin/sh\n[ "$1" = --version ] && echo "quality {version}" && exit 0\ncp "$4/tools.yml" {shlex.quote(str(self.log))}\n', encoding="utf-8")
+    def _load(self) -> int:
         command = ["bash", str(SCRIPTS / "load_quality_db.sh")]
         return subprocess.run(command, env=self.env, capture_output=True, check=False).returncode
 
-    def test_quality_loads_from_the_mirror_with_the_rules_of_its_own_version(self):
-        self.assertEqual(self._load("9.9.9"), 0)
+    def test_quality_loads_from_the_mirror_with_the_rules_it_was_installed_with(self):
+        self.assertEqual(self._load(), 0)
         registries = {line.split(": ")[1].split("/")[0] for line in self.log.read_text(encoding="utf-8").splitlines()}
         self.assertEqual(registries, {"mirror.gcr.io"})
         self.assertEqual(list(self.tmp.glob("tmp.*")), [])
 
-    def test_a_version_without_rules_fails_before_quality_loads_anything(self):
-        self.assertNotEqual(self._load("0.0.1"), 0)
+    def test_a_quality_without_its_rules_fails_before_it_loads_anything(self):
+        shutil.rmtree(self.rules)
+        self.assertNotEqual(self._load(), 0)
         self.assertFalse(self.log.exists())
+        self.assertEqual(list(self.tmp.glob("tmp.*")), [])
 
 
 if __name__ == "__main__":

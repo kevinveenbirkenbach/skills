@@ -57,6 +57,11 @@ INSTALL = {
 }
 INSTALL_QUALITY = "nix profile install 'git+https://github.com/infinito-nexus/quality?ref=refs/tags/v1.7.0&shallow=1'"
 LOAD_DATABASE = f"bash {shlex.quote(str(SCRIPTS / 'load_quality_db.sh'))}"
+QUALITY_HELP = (
+    ("missing tool", INSTALL_QUALITY),
+    ("shallow clone", "git fetch --unshallow"),
+    ("vulnerability database", LOAD_DATABASE),
+)
 AUTHOR = ("-c", "user.name=clean_cloud", "-c", "user.email=clean_cloud@localhost")
 RAN = frozenset({0, 1})
 
@@ -132,7 +137,7 @@ def quality_advice(problem: str) -> str:
         binary = quality_check.binary()
     except quality_check.Failure:
         return INSTALL_QUALITY
-    return LOAD_DATABASE if "vulnerability database" in problem else f"{shlex.quote(str(binary))} doctor"
+    return next((command for said, command in QUALITY_HELP if said in problem), f"{shlex.quote(str(binary))} doctor")
 
 
 @contextmanager
