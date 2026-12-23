@@ -24,8 +24,12 @@ TREE = re.compile(r"/git/trees/([^?/]+)\?recursive=1")
 RUN = subprocess.run
 
 
-def pull(number: int, base: str, *names: str) -> dict:
-    return {"number": number, "base": base, "names": list(names)}
+def pull(number: int, base: str, *held: str) -> dict:
+    """Args:
+        base: the branch it goes to.
+        held: every path its head commit holds; the base may have moved on.
+    """
+    return {"number": number, "base": base, "held": list(held)}
 
 
 def answers(path: str) -> None:
@@ -67,7 +71,7 @@ class GitHub:
             return [{"number": one["number"], "base": {"ref": one["base"]}, "head": {"sha": f"sha{one['number']}"}} for one in self.pulls[size * (number - 1): size * number]]
         if tree := TREE.fullmatch(path):
             ref, _, folder = unquote(tree[1]).partition(":")
-            heads = {f"sha{one['number']}": self.branches[one["base"]] + one["names"] for one in self.pulls}
+            heads = {f"sha{one['number']}": one["held"] for one in self.pulls}
             held = [name.removeprefix(f"{folder}/") for name in {**self.branches, **heads}[ref] if name.startswith(f"{folder}/")]
             return {"tree": [{"path": name} for name in held]} if held else None
         return {"default_branch": "main"} if path == "" else None
@@ -108,7 +112,7 @@ class NumberCase(unittest.TestCase):
 class TestOpenPullRequests(NumberCase):
     def test_two_open_pull_requests_that_both_add_one_leave_the_number_behind_both(self):
         base = self.holds(f"{FOLDER}/README.md", f"{FOLDER}/001-a.md", f"{FOLDER}/002-b.md")
-        github = GitHub({"main": base}, [pull(8, "main", f"{FOLDER}/003-c.md"), pull(7, "main", f"{FOLDER}/003-d.md"), pull(6, "main", "README.md")], answers)
+        github = GitHub({"main": base}, [pull(8, "main", *base, f"{FOLDER}/003-c.md"), pull(7, "main", *base, f"{FOLDER}/003-d.md"), pull(6, "main", *base, "README.md")], answers)
         code, said, err = self.run_with(github)
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(said, {"number": "004", "branches read": "main", "pull requests read": "#8, #7, #6", "#8": "003", "#7": "003", "folder": FOLDER})
@@ -122,7 +126,7 @@ class TestOpenPullRequests(NumberCase):
         base = self.holds(f"{FOLDER}/001-a.md")
         merged = GitHub({"main": [*base, f"{FOLDER}/002-merged.md"]}, [], answers)
         self.assertEqual(self.number(merged), "003")
-        released = GitHub({"main": base, "release/v2": [*base, f"{FOLDER}/006-released.md"]}, [pull(3, "release/v2")], answers)
+        released = GitHub({"main": base, "release/v2": [*base, f"{FOLDER}/006-released.md"]}, [pull(3, "release/v2", *base)], answers)
         self.assertEqual(self.number(released), "007")
 
     def test_a_pull_request_without_the_folder_adds_nothing(self):
@@ -135,6 +139,10 @@ class TestTheProjectsNaming(NumberCase):
     def test_a_gap_stays_a_gap(self):
         base = self.holds(f"{FOLDER}/001-a.md", f"{FOLDER}/002-b.md", f"{FOLDER}/005-e.md")
         self.assertEqual(self.number(GitHub({"main": base}, [], answers)), "006")
+
+    def test_the_index_of_a_folder_is_no_document(self):
+        base = self.holds(f"{FOLDER}/README.md", f"{FOLDER}/area/index.md", f"{FOLDER}/1-a.md")
+        self.assertEqual(self.number(GitHub({"main": base}, [], answers)), "2")
 
     def test_prefix_and_width_follow_the_documents(self):
         for last, expected in (("REQ-0099-a.md", "REQ-0100"), ("099-a.md", "100"), ("9-a.md", "10"), ("req_7.md", "req_8"), ("areas/ui/012-a.md", "013")):
