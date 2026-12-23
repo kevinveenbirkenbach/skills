@@ -42,7 +42,7 @@ Nothing here has the owner's yes. Each point can be changed without touching a d
 
 ### Skyline and weather
 
-- **P14 The hub loads one fixed block of tiles**, the tile of the place and its neighbours up to 25 km away (9 tiles below 50° latitude, 25 above), whole, in the order of the rows, once. Tiles never change, so they are kept under `/state/sky/` until the place changes or the switch goes off. Reason: Amazon then learns the middle tile, a square of about 25 km, and nothing finer from the pattern. Rejected: passing on what the browser asks for (the pattern narrows the place); the proxy of the horizon role (it refuses a page on localhost).
+- **P14 The hub loads one fixed block of tiles**, the tile of the place and its neighbours in every direction, whole, in the order of the rows, once: 3 × 3 tiles where a tile is at least 25 km wide, else 5 × 5. That always holds the 4 to 16 tiles `horizon.js` asks for. Tiles never change, so they are kept under `/state/sky/` until the place changes or the switch goes off. Reason: Amazon then learns the middle tile, a square of 17 to 33 km depending on the latitude, and nothing finer from the pattern. Rejected: passing on what the browser asks for (the pattern narrows the place); the proxy of the horizon role (it refuses a page on localhost).
 - **P15 A secret in the path guards both routes.** `horizon.js` and `weather.mjs` ask without cookies, so the session cannot guard them. The hub makes a random word at every start and puts it into `tiles="/sky/<word>"` and `source="/sky/<word>"`; only a page behind the session gets it. Rejected: open routes (any page in the browser could probe the place); a query (both libraries build the address themselves).
 - **P16 The hub names the cell.** It rounds the place to 0.1° once and hands this cell to `<weather-layer>`. Reason: Python and JavaScript round 47.65 differently, and a second rounding would ask for a neighbour that is refused.
 - **P17 Weather moves only where it is cheap**: `full` with a graphics card, `still` without one and with reduced motion. Reason: see Numbers. Rejected: full rain everywhere.
@@ -86,7 +86,7 @@ The map of the horizon repository is no slice here: it waits for the next cosmos
 
 | To whom | When | What | What it tells |
 | --- | --- | --- | --- |
-| Amazon S3, `s3.amazonaws.com`, bucket `elevation-tiles-prod` | once, when the skyline is turned on or the place changes; a failed tile again after 15 minutes at the earliest | the address of the host and 9 or 25 tile numbers in a fixed block | that somebody at this address looks at a square of about 25 km |
+| Amazon S3, `s3.amazonaws.com`, bucket `elevation-tiles-prod` | once, when the skyline is turned on or the place changes; a failed tile again after 15 minutes at the earliest | the address of the host and 9 or 25 tile numbers in a fixed block | that somebody at this address looks at a square of 17 to 33 km |
 | Open-Meteo, `api.open-meteo.com` | at most every 15 minutes while a page is open | the address of the host and one cell of 0.1° | an area of about 11 km, 7 km from west to east at 50° latitude |
 
 Both see the address of the host, which often tells the town by itself. The requests carry a plain name (`User-Agent: hub`), no cookie, no version, no referrer. The browser asks nobody but the hub.
@@ -217,6 +217,7 @@ flowchart TD
 - [ ] `Esc` closes an open card, menu or tour of the harbour first.
 - [ ] Top bar, dock, alarm banners and notices stay visible and usable in the large view; the hidden cards take no focus.
 - [ ] The harbour reaches all four edges of the window behind the bars, at 390, 1366 and 1920 px.
+- [ ] At 390 px the top bar keeps its height with the new button; the controls of the island move into the dock, because they burst the bar today (tried).
 - [ ] Everything of 317 that could be clicked, dragged and steered on the page still can: its e2e tests stay green.
 - [ ] With reduced motion the island draws on a change only: at most 5 % of a core at rest without a graphics card.
 
