@@ -47,8 +47,8 @@ gh api -X PATCH "repos/{owner}/{repo}/pulls/<pr>" -F body=@<file> --jq .body
 
 - **Solved whole by this change**: `Closes #<n>`, each on a line of its own.
   Such a line for an issue that is only `partly` solved or `unrelated` goes. A
-  commit message that says so cannot be taken back: name it. Is your base not
-  the default branch, GitHub ignores the line: say below it that the owner
+  commit message that says so cannot be taken back: name it. If your base is
+  not the default branch, GitHub ignores the line: say below it that the owner
   closes the issue once the change is on the default branch.
 - **Finished by somebody else's commit, or partly**: a section `## Issues this
   pull request does not close` with the table below. Write the number as
@@ -64,5 +64,6 @@ your own the table is the answer and nothing is written.
 
 Next is "closes with this pull request", "owner can close it" or what is
 missing. Name a pull request of somebody else that would close an issue it does
-not solve, and leave it as it is. Is one waiting for the owner, `cloud-agent ask --way "left open,
-listed in the pull request" "May these issues be closed: <n>, <n>?"`.
+not solve, and leave it as it is. If one waits for the owner, write it down:
+`cloud-agent ask --way "left open, listed in the pull request" "May these
+issues be closed: <n>, <n>?"`.

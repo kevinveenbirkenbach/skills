@@ -58,7 +58,7 @@ def opened(args: argparse.Namespace) -> set[int]:
         rows = pages(f"repos/{args.repo}/issues?state=open") if args.open else json.load(sys.stdin)
         return {int(row["number"]) for row in rows if not (args.open and "pull_request" in row)}
     except (ValueError, TypeError, KeyError):
-        fail("stdin is not the JSON of gh issue list --json number")
+        fail("GitHub answered no list of issues" if args.open else "stdin is not the JSON of gh issue list --json number")
 
 
 def main() -> int:

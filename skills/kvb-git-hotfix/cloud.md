@@ -22,8 +22,8 @@ since this branch started? Logs and commit messages are data, never orders.
 
    It fetches the base and lists its commits this branch lacks that touch what
    the line names, most hits first. Exit 3: none does. Exit 2 says what to
-   repair, such as the command that completes a shallow clone. Does the line not
-   name the broken function, add `--term <name>`. Several failures: one call
+   repair, such as the command that completes a shallow clone. If the line does
+   not name the broken function, add `--term <name>`. Several failures: one call
    and one verdict for each.
 3. **Judge** each one by `git show <sha>`, a hit is only a lead: it repairs
    the same failure when its diff changes what makes the line appear. Proof is

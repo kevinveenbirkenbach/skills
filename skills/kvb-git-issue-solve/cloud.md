@@ -21,7 +21,7 @@ through a file you write with your file tool, as `git commit -F <file>` or
 ## 1. Which issue
 
 The one the task names, and only that one; further ones it names stand in the
-report as not begun. Does it name none, propose three and end:
+report as not begun. If it names none, propose three and end:
 
 ```bash
 gh api 'repos/{owner}/{repo}/issues?state=open&per_page=100&page=1' \
@@ -64,9 +64,9 @@ git log FETCH_HEAD -E --grep '(#|/issues/)<n>([^0-9]|$)'
 
 ## 3. Solve it
 
-1. Reproduce it with a test that fails for the reason the issue names. Does
-   it not fail, say so and change nothing on a guess. Fails only a part of
-   it, repair that part and name the rest.
+1. Reproduce it with a test that fails for the reason the issue names. If it
+   does not fail, say so and change nothing on a guess. If only a part of it
+   fails, repair that part and name the rest.
 2. Repair the cause with the smallest change, on the branch that is checked
    out. No second worktree, no claim and no register entry: nobody else works
    in this container.
@@ -79,8 +79,8 @@ git log FETCH_HEAD -E --grep '(#|/issues/)<n>([^0-9]|$)'
 5. Commit and `git push origin HEAD`; never to another branch.
 
 A choice only the owner can make takes the way that can be undone, and
-`cloud-agent ask --way "<way taken>" "<question>"` writes it down. Does your
-runtime refuse a step, such as the push, do not try it in another form: leave
+`cloud-agent ask --way "<way taken>" "<question>"` writes it down. If your
+runtime refuses a step, such as the push, do not try it in another form: leave
 the work in the checkout, write it down the same way with what is left to do,
 and end with the report.
 

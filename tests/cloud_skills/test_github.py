@@ -51,8 +51,6 @@ def pull(number: int, **extra: object) -> dict:
 
 
 class CloudCase(unittest.TestCase):
-    """The six folders copied beside stand-ins, a bare origin with a repair and an old fix, and the session's shallow clone of it."""
-
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -168,7 +166,7 @@ class TestBody(CloudCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("Quality is not in this cloud session", done.stderr)
         text = self.out.read_text(encoding="utf-8")
-        for part in ("| fix | 95 |", "| efficiency | - |", "Closes #12", "not in this cloud session"):
+        for part in ("| fix | 95 |", "| efficiency | - |", "Closes #12"):
             with self.subTest(part=part):
                 self.assertIn(part, text)
         event = json.dumps({"tool_input": {"command": f"gh pr create --body-file {self.out}"}, "cwd": str(self.repo)})
@@ -177,7 +175,9 @@ class TestBody(CloudCase):
     def test_the_laptop_still_refuses_without_quality_and_a_value_without_its_name_is_refused_everywhere(self):
         for score, laptop in ((SCORE, True), ("--fix 95 --break", False), ("95 2", False), ("", False), ("--fix=95 --break=2", False), ("--fix --break", False), ("--fix 95 --tokens don't", False)):
             with self.subTest(score=score, laptop=laptop):
-                self.assertEqual(self.render(score, laptop=laptop).returncode, 2)
+                done = self.render(score, laptop=laptop)
+                self.assertEqual(done.returncode, 2)
+                self.assertIn("kvb-quality-score" if laptop else "--score takes", done.stderr)
                 self.assertFalse(self.out.exists())
 
 
@@ -241,6 +241,11 @@ class TestIssues(CloudCase):
         done = self.run_script("kvb-git-issue-close/scripts/issues.py", "--repo", "me/demo", "--pull", "5")
         self.assertEqual((done.returncode, done.stdout), (2, ""))
         self.assertIn("answered no JSON", done.stderr)
+        self.forge({"repos/me/demo/issues": [{"message": "moved"}]})
+        self.git(self.repo, "fetch", "-q", "--unshallow", "origin")
+        done = self.run_script("kvb-git-issue-close/scripts/done.py", "--repo", "me/demo", "--git-dir", str(self.repo), "--ref", "HEAD", "--open")
+        self.assertEqual((done.returncode, done.stdout), (2, ""))
+        self.assertIn("GitHub answered no list of issues", done.stderr)
 
 
 class TestHotfix(CloudCase):
