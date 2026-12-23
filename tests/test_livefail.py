@@ -269,6 +269,17 @@ class TestTheRunStaysAsItIs(LivefailCase):
                 self.assertIn(str(path), warnings[0])
                 self.assertEqual((code, out.splitlines()[-1], err), (end[0], end[1].splitlines()[-1], end[2]))
 
+    def test_a_file_that_is_there_becomes_private_and_a_link_is_left_alone(self):
+        self.made(MADE)
+        self.live.touch(0o644)
+        link = self.folder.parent / "link.jsonl"
+        link.symlink_to(self.folder / "test_made.py")
+        self.run_made("-p", "livefail", env=self.loaded(self.live))
+        self.assertEqual((self.live.stat().st_mode & 0o777, named(self.rows())), (0o600, FAILURES))
+        before = (self.folder / "test_made.py").read_bytes()
+        self.assertIn("livefail: cannot write to ", self.run_made("-p", "livefail", env=self.loaded(link)).stdout)
+        self.assertEqual((self.folder / "test_made.py").read_bytes(), before)
+
     def test_a_pytest_a_test_starts_writes_nothing_and_finds_the_standard_library(self):
         inner = "def test_inner():\n    import queue\n    assert queue.__file__ == {!r}\n    assert False, 'inner'\n"
         self.made(f"""
@@ -370,18 +381,106 @@ class TestError(LivefailCase):
         self.assertEqual(row["test"], "test_made.py::TestHubAQrOfSha256X509V3::test_p256_es256_v3_x509_a1[[masked]]")
 
     def test_a_value_given_to_a_secret_name_is_replaced(self):
-        [row] = self.errors("def test_config():\n    raise ValueError(\"password = 'plain-words-one-after-another'\")\n")
-        self.assertEqual(row["error"].splitlines()[0], "ValueError: password = '[masked]'")
-        self.assertEqual(pieces_of("plain-words-one-after-another", row["error"]), [])
+        for value in ("plain-words-one-after-another", "plain-words-before-" + "sk-" + "a" * 24):
+            with self.subTest(value=value):
+                self.live.unlink(missing_ok=True)
+                [row] = self.errors(f"def test_config():\n    raise ValueError(\"password = '{value}'\")\n")
+                self.assertEqual(row["error"].splitlines()[0], "ValueError: password = '[masked]'")
+                self.assertEqual(pieces_of(value, row["error"]), [])
 
     def test_a_secret_the_window_cuts_through_leaves_no_piece(self):
         module = load()
-        value = "ghp_" + random_text(36)
-        for before in range(module.WINDOW - len(value), module.WINDOW):
-            pad = "a b" * module.WINDOW
-            with self.subTest(before=before):
-                self.assertEqual(pieces_of(value, module.masked(pad[:before] + " " + value + " " + pad, module.leaks(), end=False)), [])
-                self.assertEqual(pieces_of(value, module.masked(pad + " " + value + " " + pad[:before], module.leaks(), end=True)), [])
+        password = "plain-words-one-after-another"
+        for value, text in ((random_text(36), "ghp_" + random_text(36)), (password, f"password = '{password}'")):
+            for before in range(module.WINDOW - len(text) - 2, module.WINDOW):
+                pad = "a b" * module.WINDOW
+                with self.subTest(text=text[:8], before=before):
+                    self.assertEqual(pieces_of(value, module.masked(f"{pad[:before]} {text} {pad}", module.leaks(), end=False)), [])
+                    self.assertEqual(pieces_of(value, module.masked(f"{pad}\n{text}\n{pad[:before]}", module.leaks(), end=True)), [])
+
+    def test_no_piece_of_a_secret_stays_where_its_text_is_cut_skipped_wrapped_or_escaped(self):
+        self.made("""
+            import unittest
+            import pytest
+
+            PASSWORD, OTHER = "correct-horse-" + "battery-staple", "some-words-in-a-row-of-words"
+            RANDOM = "eRqhqWJYAXeRpz" + "ds3mOjAqnJ"
+            KEY_ID = "AK" + "IA" + "Q7RZ" * 4
+            HEAD = "-----BEGIN RSA " + "PRIVATE KEY-----\\n"
+            WORDS = "the job of the night cannot reach the store " * 30
+            FORMS = ["postgresql://service_account_production_eu:%s@db.example.org/app", 'password = "%s"']
+            form = pytest.mark.parametrize("form", FORMS, ids=["login", "name"])
+            equal = unittest.TestCase().assertEqual
+
+            @form
+            def test_skipped(form):
+                text = WORDS[:50] + form + WORDS[:70]
+                assert text % PASSWORD == text % OTHER
+
+            def test_skipped_header():
+                assert HEAD + PASSWORD == HEAD + OTHER
+
+            @form
+            @pytest.mark.parametrize("before", range(0, 60, 5))
+            def test_cut_by_unittest(form, before):
+                equal(WORDS[:before] + " " + form % PASSWORD + " and gave up", "ok")
+
+            @form
+            @pytest.mark.parametrize("before", range(520, 640, 9))
+            def test_cut_by_pytest(form, before):
+                assert WORDS[:before] + " " + form % PASSWORD + " and gave up " + WORDS[:300] == "ok"
+
+            @form
+            @pytest.mark.parametrize("before", range(0, 76, 7))
+            def test_wrapped(form, before):
+                equal([(WORDS[:before] + " " + form % PASSWORD).encode()], [])
+
+            @form
+            @pytest.mark.parametrize("before", range(0, 76, 7))
+            def test_wrapped_beside_another(form, before):
+                equal([(WORDS[:before] + " " + form % word).encode() for word in (PASSWORD, "a")], [(WORDS[:before] + " " + form % word).encode() for word in (OTHER, "b")])
+
+            @pytest.mark.parametrize("before", range(0, 76, 7))
+            def test_wrapped_behind_its_name(before):
+                equal([WORDS[:before] + " " + FORMS[1] % PASSWORD + " " + WORDS[:80]], [])
+
+            @pytest.mark.parametrize("text", [
+                "%r" % ("start\\n" + KEY_ID + "\\n"), "%r" % ("start\\t" + KEY_ID), "\\x1b[31m" + KEY_ID + "\\x1b[0m", "%r" % ("\\x1b[31m" + KEY_ID),
+                "bad config: %r" % str({"password": PASSWORD, "note": "it's"}),
+            ], ids=["newline", "tab", "colour", "printed colour", "quote"])
+            def test_escaped(text):
+                raise RuntimeError(text)
+
+            @pytest.mark.parametrize("host, key", [("production-database-main", RANDOM)])
+            def test_joined(host, key):
+                assert False
+        """)
+        secrets = ("correct-horse-" + "battery-staple", "eRqhqWJYAXeRpz" + "ds3mOjAqnJ", "Q7RZ" * 4)
+        for options in ([], ["-vvv", "-l", "--color=yes"], ["--tb=line"]):
+            self.live.unlink(missing_ok=True)
+            self.run_made("-p", "livefail", *options, env=self.loaded(self.live))
+            rows = self.rows()
+            self.assertEqual(len(rows), 2 + 1 + 2 * 12 + 2 * 14 + 2 * 11 + 2 * 11 + 11 + 5 + 1)
+            for row in rows:
+                with self.subTest(test=row["test"], options=options):
+                    self.assertEqual([piece for value in secrets for piece in pieces_of(value, row["test"] + row["error"])], [], row["error"])
+
+    def test_names_below_each_other_stay_apart_and_a_wrapped_text_becomes_one(self):
+        text = "some words of a text that pprint wraps after eighty characters, and not one word earlier"
+        [names, words] = self.errors(f"""
+            import unittest
+
+            WORDS = {text!r}
+
+            class TestDiff(unittest.TestCase):
+                def test_names(self):
+                    self.assertEqual({{"bolt", "nut"}}, set())
+
+                def test_words(self):
+                    self.assertEqual([WORDS, 1], [WORDS, 2])
+        """)
+        self.assertRegex(names["error"], r"E +'(bolt|nut)'\nE +'(bolt|nut)'\n")
+        self.assertRegex(words["error"], f"\nE .*{text}")
 
 
 class TestJobEnvironment(LivefailCase):
@@ -432,13 +531,21 @@ class TestJobEnvironment(LivefailCase):
             env = load().environment(self.plain, Path(self.live.name))
         self.assertEqual((env["KVB_LIVEFAIL"], env["PYTHONPATH"].split(os.pathsep)[-1]), (str(self.live), str(self.live.parent / "livefail")))
 
-    def test_a_folder_that_refuses_the_link_leaves_the_job_as_it_was(self):
+    def test_a_folder_that_refuses_the_link_or_is_open_to_others_leaves_the_job_as_it_was(self):
         self.made("")
-        told = io.StringIO()
-        with contextlib.redirect_stderr(told):
-            env = load().environment(self.plain, self.folder / "test_made.py" / "live.jsonl")
-        self.assertEqual(env, self.plain)
-        self.assertEqual(len(told.getvalue().splitlines()), 1)
+        for name in ("open", "linked", "inner"):
+            (self.folder / name).mkdir()
+        (self.folder / "open" / "livefail").mkdir()
+        (self.folder / "open" / "livefail").chmod(0o777)
+        (self.folder / "linked" / "livefail").symlink_to(self.folder / "inner")
+        (self.folder / "inner" / "livefail").mkdir(0o700)
+        (self.folder / "inner" / "livefail" / "livefail-1.dist-info").mkdir()
+        (self.folder / "inner" / "livefail" / "livefail-1.dist-info").chmod(0o770)
+        for place in ("test_made.py", "open", "linked", "inner"):
+            told = io.StringIO()
+            with self.subTest(place=place), contextlib.redirect_stderr(told):
+                self.assertEqual(load().environment(self.plain, self.folder / place / "live.jsonl"), self.plain)
+                self.assertEqual(len(told.getvalue().splitlines()), 1)
 
 
 class TestShow(LivefailCase):
