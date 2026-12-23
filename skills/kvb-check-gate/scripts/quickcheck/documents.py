@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import re
-from collections import defaultdict
-from posixpath import dirname, join, normpath
+from collections.abc import Collection
+from posixpath import basename, dirname, join, normpath
 from urllib.parse import unquote
 
 from quickcheck.staged import Finding, Staged
@@ -21,7 +21,7 @@ LINK = re.compile(
 ELSEWHERE = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:|[/#?]")
 PLACEHOLDER = re.compile(r"[{}$*…]|\.\.\.")
 REQUIREMENTS = "docs/requirements"
-REQUIREMENT = re.compile(rf"{REQUIREMENTS}/((\d+)-[^/]+\.md)")
+REQUIREMENT = re.compile(rf"{REQUIREMENTS}/\d+-[^/]+\.md")
 HEADING = re.compile(r"^# +(.+?) *$", re.MULTILINE)
 
 
@@ -72,6 +72,18 @@ def folders(paths: frozenset[str]) -> set[str]:
     return known
 
 
+def dead_links(staged: Staged, path: str, known: Collection[str], lost: Collection[str]) -> list[Finding]:
+    fresh = path in staged.new()
+    added = staged.added.get(path, set())
+    found = []
+    for line, written, target in relative_links(path, staged.text(path)):
+        if target in lost:
+            found.append(Finding(path, line, "link", f"{written} leads nowhere, this change deletes {target}", "point the link to the new place or remove it"))
+        elif target not in known and (fresh or line in added):
+            found.append(Finding(path, line, "link", f"{written} leads nowhere", f"{target} is not in the repository: correct the path or stage the file"))
+    return found
+
+
 def links(staged: Staged) -> list[Finding]:
     """Returns:
         Every relative link that leads nowhere because of the change: it
@@ -85,50 +97,47 @@ def links(staged: Staged) -> list[Finding]:
         return []
     known = staged.tracked | folders(staged.tracked)
     lost = {*gone, *folders(frozenset(gone))} - known
-    new = set(staged.new())
+    return [finding for path in paths for finding in dead_links(staged, path, known, lost)]
+
+
+def unlisted(staged: Staged, new: list[str]) -> list[Finding]:
+    index = f"{REQUIREMENTS}/README.md"
+    if index not in staged.regular:
+        return []
+    listed = {target for _, _, target in relative_links(index, staged.text(index))}
     found = []
-    for path in paths:
-        added = staged.added.get(path, set())
-        for line, written, target in relative_links(path, staged.text(path)):
-            if target in lost:
-                found.append(Finding(path, line, "link", f"{written} leads nowhere, this change deletes {target}", "point the link to the new place or remove it"))
-            elif target not in known and (path in new or line in added):
-                found.append(Finding(path, line, "link", f"{written} leads nowhere", f"{target} is not in the repository: correct the path or stage the file"))
+    for path in new:
+        if path not in listed:
+            title = HEADING.search(staged.text(path))
+            line = f"- [{title[1] if title else basename(path)}]({basename(path)})"
+            found.append(Finding(path, 1, "requirement", f"{index} has no line for it", f"add `{line}` to {index}"))
+    return found
+
+
+def number(path: str) -> int:
+    return int(basename(path).split("-")[0])
+
+
+def taken_numbers(staged: Staged, new: list[str]) -> list[Finding]:
+    every = sorted((path for path in staged.tracked if REQUIREMENT.fullmatch(path)), key=lambda path: (path in new, path))
+    found = []
+    for path in new:
+        owner = next(other for other in every if number(other) == number(path))
+        if owner != path:
+            free = max(map(number, every)) + 1
+            found.append(Finding(path, 1, "requirement", f"number {number(path)} is taken by {owner}", f"rename it to the next free number, {free}"))
     return found
 
 
 def requirements(staged: Staged) -> list[Finding]:
-    """Returns:
-        Each new requirement document missing in the README.md beside it, and
-        each whose number another one already has.
-    """
-    numbers = defaultdict(list)
-    for path in sorted(staged.tracked):
-        if match := REQUIREMENT.fullmatch(path):
-            numbers[int(match[2])].append(path)
-    index = f"{REQUIREMENTS}/README.md"
-    listed = {target for _, _, target in relative_links(index, staged.text(index))} if index in staged.regular else None
-    new = staged.new()
-    found = []
-    for path in new:
-        match = REQUIREMENT.fullmatch(path)
-        if match is None:
-            continue
-        if listed is not None and path not in listed:
-            title = HEADING.search(staged.text(path))
-            line = f"- [{title[1] if title else match[1]}]({match[1]})"
-            found.append(Finding(path, 1, "requirement", f"{index} has no line for it", f"add `{line}` to {index}"))
-        others = [other for other in numbers[int(match[2])] if other != path]
-        taken = [other for other in others if other not in new] or [other for other in others if other < path]
-        if taken:
-            found.append(Finding(path, 1, "requirement", f"number {match[2]} is taken by {taken[0]}", f"rename it to the next free number, {max(numbers) + 1}"))
-    return found
+    new = [path for path in staged.new() if REQUIREMENT.fullmatch(path)]
+    return unlisted(staged, new) + taken_numbers(staged, new)
 
 
 def skill_words(staged: Staged) -> list[Finding]:
     found = []
     for path in staged.files():
-        if path.rsplit("/", 1)[-1] != "SKILL.md":
+        if basename(path) != "SKILL.md":
             continue
         text = staged.text(path)
         words = list(re.finditer(r"\S+", text))

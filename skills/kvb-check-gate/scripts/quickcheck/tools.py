@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path, PurePosixPath
+from posixpath import basename
 
 from quickcheck.staged import CODE_CLEAN, Finding, NotChecked, Staged
 
@@ -72,6 +73,10 @@ def answered(tool: str, found: list[Finding], has_findings: bool) -> list[Findin
     return found
 
 
+def line_of(entry: dict) -> int:
+    return 1 if entry.get("line") is None else entry["line"]
+
+
 def quality(staged: Staged) -> list[Finding]:
     if not staged.status:
         return []
@@ -82,13 +87,13 @@ def quality(staged: Staged) -> list[Finding]:
     if result.returncode == 0:
         return []
     if result.returncode != 1:
-        *said, verdict = result.stderr.strip().splitlines() or [f"exited {result.returncode}"]
-        raise failed("quality", "; ".join([verdict.removeprefix("quality_check: ").split("; ")[0], *said[-1:]]))
+        *said, verdict = ["", *result.stderr.strip().splitlines()]
+        raise failed("quality", " ".join([verdict.removeprefix("quality_check: ").split("; ")[0], *said[-1:]]))
     data = report("quality", result.stdout)
     found = [
         Finding(
-            str(entry["path"]), entry.get("line") or 1, "quality",
-            f"{entry.get('rule')} [{entry.get('severity')}] {entry.get('message') or entry.get('summary')}",
+            entry["path"], line_of(entry), "quality",
+            f"{entry['rule']} [{entry['severity']}] {entry.get('message') or entry.get('summary')}",
             "repair it, or except it with its reason in .qualityignore.yml",
         )
         for entry in data["findings"]
@@ -124,22 +129,24 @@ def clones(staged: Staged) -> list[Finding]:
     return found
 
 
+def has_ruff_settings(staged: Staged) -> bool:
+    names = {path: basename(path) for path in staged.regular}
+    return any(name in RUFF_FILES or (name == "pyproject.toml" and "[tool.ruff" in staged.text(path)) for path, name in names.items())
+
+
+def ruff_finding(path: str, row: dict) -> Finding:
+    code = "syntax" if row["code"] is None else row["code"]
+    repair = f"ruff check --fix {path}" if row["fix"] else f"ruff rule {code} explains it"
+    return Finding(path, row["location"]["row"], "ruff", f"{code} {row['message']}", repair)
+
+
 def ruff(staged: Staged) -> list[Finding]:
     paths = staged.suffixed(RUFF)
-    settings = any(
-        name in RUFF_FILES or (name == "pyproject.toml" and "[tool.ruff" in staged.text(path))
-        for path in staged.regular if (name := PurePosixPath(path).name) in RUFF_FILES or name == "pyproject.toml"
-    )
-    if not paths or not settings:
+    if not paths or not has_ruff_settings(staged):
         return []
     out, _, has_findings = run("ruff", ["ruff", "check", "--no-cache", "--force-exclude", "--output-format", "json", "--", *paths], staged.tree, {0: False, 1: True})
     tree = staged.tree.resolve()
-    found = []
-    for row in report("ruff", out):
-        path = Path(row["filename"]).resolve().relative_to(tree).as_posix()
-        code = row["code"] or "syntax"
-        repair = f"ruff check --fix {path}" if row["fix"] else f"ruff rule {code} explains it"
-        found.append(Finding(path, row["location"]["row"], "ruff", f"{code} {row['message']}", repair))
+    found = [ruff_finding(Path(row["filename"]).resolve().relative_to(tree).as_posix(), row) for row in report("ruff", out)]
     return answered("ruff", found, has_findings)
 
 
@@ -165,15 +172,43 @@ def markdownlint(staged: Staged) -> list[Finding]:
             literal `:path` even where the ignores of the repository name it.
     """
     paths = staged.suffixed(MARKDOWN)
-    if not paths or not any(MARKDOWNLINT_FILES.fullmatch(PurePosixPath(path).name) for path in staged.regular):
+    if not paths or not any(MARKDOWNLINT_FILES.fullmatch(basename(path)) for path in staged.regular):
         return []
     tool = "markdownlint-cli2"
     _, err, has_findings = run(tool, [tool, "--no-globs", *(GLOB_SIGNS.sub("?", path) for path in paths)], staged.tree, {0: False, 1: True})
-    rows = [row for line in err.splitlines() if (row := MARKDOWNLINT_ROW.fullmatch(line.strip()))]
-    if rows and not any(row["path"] in paths for row in rows):
-        return []
-    found = [Finding(row["path"], int(row["line"]), "markdownlint", row["message"], f"markdownlint-cli2 --fix {row['path']}, or by hand") for row in rows if row["path"] in paths]
-    return answered(tool, found, has_findings)
+    rows = filter(None, (MARKDOWNLINT_ROW.fullmatch(line.strip()) for line in err.splitlines()))
+    found = [Finding(row["path"], int(row["line"]), "markdownlint", row["message"], f"markdownlint-cli2 --fix {row['path']}, or by hand") for row in rows]
+    return [finding for finding in answered(tool, found, has_findings) if finding.file in paths]
+
+
+def over_budget(output: str) -> list[tuple[str, str]]:
+    """Returns:
+        Per line of scripts/budget.py that names something over its limit the
+        SKILL.md it is about, empty for the whole listing, and the line.
+    """
+    rows = []
+    for row in output.splitlines():
+        total = BUDGET_TOTAL.match(row)
+        over = BUDGET_OVER.match(row)
+        if over:
+            rows.append((f"skills/{over['name']}/SKILL.md", row))
+        elif total and int(total["words"]) > int(total["limit"]):
+            rows.append(("", row))
+    return rows
+
+
+def budget_report(tree: Path) -> str:
+    """Returns:
+        What scripts/budget.py prints about the skills over their limits,
+        empty when it ends with 0.
+    """
+    command = [sys.executable, BUDGET, "--repo", ".", "--top", "0"]
+    result = subprocess.run(command, cwd=tree, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
+    if result.returncode == 0:
+        return ""
+    if result.returncode != 1 or not over_budget(result.stdout):
+        raise NotChecked(BUDGET, f"exited {result.returncode}: {result.stderr.strip()[-REASON_CHARS:]}", f"run python3 {BUDGET} by hand")
+    return result.stdout
 
 
 def budget(staged: Staged) -> list[Finding]:
@@ -181,26 +216,10 @@ def budget(staged: Staged) -> list[Finding]:
         What scripts/budget.py of the repository says about the staged skills;
         skill_words() names a staged SKILL.md over its own limit.
     """
-    skills = [path for path in staged.files() if path.rsplit("/", 1)[-1] == "SKILL.md"]
+    skills = [path for path in staged.files() if basename(path) == "SKILL.md"]
     if not skills or BUDGET not in staged.regular:
         return []
-    command = [sys.executable, BUDGET, "--repo", ".", "--top", "0"]
-    result = subprocess.run(command, cwd=staged.tree, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
-    if result.returncode == 0:
-        return []
-    if result.returncode != 1:
-        raise NotChecked(BUDGET, f"exited {result.returncode}: {result.stderr.strip()[-REASON_CHARS:]}", f"run python3 {BUDGET} by hand")
-    found, known = [], False
-    for row in result.stdout.splitlines():
-        total = BUDGET_TOTAL.match(row)
-        over = BUDGET_OVER.match(row)
-        if not over and not (total and int(total["words"]) > int(total["limit"])):
-            continue
-        known = True
-        named = f"skills/{over['name']}/SKILL.md" if over else ""
-        path = named if named in staged.regular else skills[0]
-        if not (over and over["what"].startswith("SKILL.md") and path in staged.status):
-            found.append(Finding(path, 1, "budget", row, f"shorten it until python3 {BUDGET} --repo . --top 5 ends with 0"))
-    if not known:
-        raise NotChecked(BUDGET, f"exited 1: {result.stderr.strip()[-REASON_CHARS:]}", f"run python3 {BUDGET} by hand")
-    return found
+    return [
+        Finding(path if path in staged.regular else skills[0], 1, "budget", row, f"shorten it until python3 {BUDGET} --repo . --top 5 ends with 0")
+        for path, row in over_budget(budget_report(staged.tree)) if not (row.startswith("SKILL.md over") and path in staged.status)
+    ]

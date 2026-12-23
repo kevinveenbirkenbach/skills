@@ -5,9 +5,9 @@ import json
 import re
 import sys
 import tomllib
-from collections import defaultdict
 from collections.abc import Callable
 from pathlib import PurePosixPath
+from posixpath import basename, dirname
 
 from quickcheck.staged import Finding, NotChecked, Staged
 
@@ -44,30 +44,33 @@ def is_underline(above: str, path: str) -> bool:
     return bool(title) and (PurePosixPath(path).suffix.lower() in PROSE or len(title) <= MARKER_WIDTH)
 
 
+def markers(path: str, text: str, added: set[int]) -> list[int]:
+    lines = ["", *text.split("\n")]
+    marks = [line for line in sorted(added) if line < len(lines) and MARKER.match(lines[line])]
+    if all(lines[line].startswith("=") for line in marks):
+        return [line for line in marks if not is_underline(lines[line - 1], path)]
+    return marks
+
+
 def conflicts(staged: Staged) -> list[Finding]:
     found = [
         Finding(path, 1, "conflict", "the merge of this file is not resolved", f"resolve it, then git add {path}")
         for path in staged.unmerged
     ]
     for path in staged.readable():
-        if path not in staged.added:
-            continue
-        lines = ["", *staged.text(path).split("\n")]
-        marks = [line for line in sorted(staged.added[path]) if line < len(lines) and MARKER.match(lines[line])]
-        if all(lines[line].startswith("=") for line in marks):
-            marks = [line for line in marks if not is_underline(lines[line - 1], path)]
+        marks = markers(path, staged.text(path), staged.added.get(path, set()))
         if marks:
             shown = ", ".join(map(str, marks))
             found.append(Finding(path, marks[0], "conflict", f"merge conflict markers left on line {shown}", "keep the right side and delete the marker lines"))
     return found
 
 
-def broken(staged: Staged, check: str, paths: list[str], parse: Callable[[str, bytes], None]) -> list[Finding]:
+def broken(staged: Staged, check: str, paths: list[str], parse: Callable[[bytes], None]) -> list[Finding]:
     found = []
     for path in paths:
         raw = staged.raw(path)
         try:
-            parse(path, raw)
+            parse(raw)
         except UnicodeDecodeError as error:
             found.append(Finding(path, raw.count(b"\n", 0, error.start) + 1, check, f"no {error.encoding} text: {error.reason}", "save the file as UTF-8"))
         except Unreadable as error:
@@ -80,17 +83,23 @@ def keep_strings(match: re.Match[str]) -> str:
     return match[1] or re.sub(r"[^\n]", " ", match[0])
 
 
-def parse_json(path: str, raw: bytes) -> None:
-    text = raw.decode(json.detect_encoding(raw))
-    if COMMENTED_JSON.search(path):
-        text = JSON_COMMA.sub(keep_strings, JSON_COMMENT.sub(keep_strings, text))
+def load_json(text: str) -> None:
     try:
         json.loads(text)
     except json.JSONDecodeError as error:
         raise Unreadable(error.lineno, error.msg) from error
 
 
-def parse_toml(path: str, raw: bytes) -> None:
+def parse_json(raw: bytes) -> None:
+    load_json(raw.decode(json.detect_encoding(raw)))
+
+
+def parse_commented_json(raw: bytes) -> None:
+    text = raw.decode(json.detect_encoding(raw))
+    load_json(JSON_COMMA.sub(keep_strings, JSON_COMMENT.sub(keep_strings, text)))
+
+
+def parse_toml(raw: bytes) -> None:
     text = raw.decode("utf-8")
     try:
         tomllib.loads(text)
@@ -100,7 +109,10 @@ def parse_toml(path: str, raw: bytes) -> None:
 
 
 def json_syntax(staged: Staged) -> list[Finding]:
-    return broken(staged, "json", staged.suffixed({".json", ".jsonc"}), parse_json)
+    paths = staged.suffixed({".json", ".jsonc"})
+    commented = [path for path in paths if COMMENTED_JSON.search(path)]
+    plain = [path for path in paths if path not in commented]
+    return broken(staged, "json", plain, parse_json) + broken(staged, "json", commented, parse_commented_json)
 
 
 def toml_syntax(staged: Staged) -> list[Finding]:
@@ -117,7 +129,7 @@ def yaml_syntax(staged: Staged) -> list[Finding]:
     yaml = yaml_reader("not installed, so no staged YAML file was read")
     loader = yaml.CSafeLoader if yaml.__with_libyaml__ else yaml.SafeLoader
 
-    def parse(path: str, raw: bytes) -> None:
+    def parse(raw: bytes) -> None:
         try:
             for _ in yaml.compose_all(raw, Loader=loader):
                 pass
@@ -152,26 +164,27 @@ def package_exceptions(staged: Staged) -> list[re.Pattern[str]]:
     return [re.compile(rf"{glob_regex(pattern.removesuffix('/'))}(?:/[^/]*)?$") for pattern in patterns]
 
 
-def packages(staged: Staged) -> list[Finding]:
+def modules(staged: Staged) -> list[str]:
     """Returns:
-        One finding per folder where the change adds a Python file, or takes
-        the __init__.py away, and leaves a package without one. A file with a
-        #! line is a script and a file in the top folder no package, as in
-        Quality's PACKAGE_RULE.
+        The Python files the change adds and those of a folder whose
+        __init__.py it takes away; a file with a #! line is a script and a
+        file in the top folder no package, as in Quality's PACKAGE_RULE.
     """
-    opened = {str(PurePosixPath(path).parent) for path in staged.gone() if PurePosixPath(path).name == "__init__.py"}
-    new = set(staged.new())
-    folders = defaultdict(list)
-    for path in sorted(staged.regular):
-        folder = str(PurePosixPath(path).parent)
-        if path.endswith(".py") and folder != "." and (path in new or folder in opened) and f"{folder}/__init__.py" not in staged.tracked:
-            folders[folder].append(path)
-    if not folders:
+    opened = {dirname(path) for path in staged.gone() if basename(path) == "__init__.py"}
+    paths = {*staged.new(), *(path for path in staged.regular if dirname(path) in opened)}
+    return sorted(path for path in paths if path.endswith(".py") and dirname(path) and not staged.raw(path).startswith(b"#!"))
+
+
+def packages(staged: Staged) -> list[Finding]:
+    bare = [path for path in modules(staged) if f"{dirname(path)}/__init__.py" not in staged.tracked]
+    if not bare:
         return []
     exceptions = package_exceptions(staged)
-    found = []
-    for folder, paths in folders.items():
-        left = [path for path in paths if not staged.raw(path).startswith(b"#!") and not any(pattern.match(path) for pattern in exceptions)]
-        if left:
-            found.append(Finding(left[0], 1, "package", f"{folder} holds Python files and no __init__.py", f"add an empty {folder}/__init__.py and stage it"))
-    return found
+    first: dict[str, str] = {}
+    for path in bare:
+        if not any(pattern.match(path) for pattern in exceptions):
+            first.setdefault(dirname(path), path)
+    return [
+        Finding(path, 1, "package", f"{folder} holds Python files and no __init__.py", f"add an empty {folder}/__init__.py and stage it")
+        for folder, path in first.items()
+    ]
