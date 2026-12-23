@@ -5,7 +5,7 @@ description: Run disjoint work in sidetrees until 90/5, else propose. Trigger wh
 
 # Parallel
 
-Cloud session: read `cloud.md` first.
+`CLAUDE_CODE_REMOTE=true`: read `cloud.md` first.
 
 The mode choice comes from `kvb-org-route` (`route.py resolve` prints
 `mode: serial|parallel`); overlapping or undeclared files force serial.

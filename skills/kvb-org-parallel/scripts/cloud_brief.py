@@ -1,12 +1,15 @@
 """
 Args:
     TASK --class CLASS --objective TEXT --results TEXT ... --files PATH ...
-        --claims TEXT ... --scratch DIR [--busy PATH ...] [--caller MODEL]:
+        --claims TEXT ... --busy [PATH ...] --caller MODEL --scratch DIR
+        [--red]:
         what brief.py takes in a cloud session, which has no register and no
         memory: prints the brief of the subagent that works lane TASK in its
         worktree <DIR>/trees/<slug> on branch lane/<slug>. DIR is absolute;
         the files are relative to the repository root; --busy names the files
-        of the lanes that run already, --caller the model that spawns.
+        of the lanes that run already, nothing for the first one, --caller
+        the model that spawns; --red moves a lane that came back red one tier
+        up.
 
 Exit codes:
     0 printed, 1 refused: a lane whose files a running one touches, more than
@@ -101,8 +104,8 @@ def routed(args: argparse.Namespace) -> list[str]:
     if not ROUTE.is_file():
         print("brief: kvb-org-route is not installed: spawn on your own model and compare the files of the lanes yourself", file=sys.stderr)
         return []
-    argv = [sys.executable, "-I", str(ROUTE), "resolve", args.task_class, "--harness", "claude-code", "--files", *args.files, "--busy", *args.busy]
-    done = subprocess.run([*argv, *(["--caller", args.caller] if args.caller else [])], capture_output=True, text=True, check=False)
+    argv = [sys.executable, "-I", str(ROUTE), "resolve", args.task_class, "--harness", "claude-code", "--caller", args.caller, "--files", *args.files, "--busy", *args.busy, *(["--red"] if args.red else [])]
+    done = subprocess.run(argv, capture_output=True, text=True, check=False)
     lines = done.stdout.splitlines()
     if done.returncode or "mode: serial" in lines:
         raise Refused(f"no lane beside the running ones: {(done.stderr.strip() or lines[-1]).splitlines()[-1]}")
@@ -144,16 +147,17 @@ def parsed(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--objective", required=True)
     for flag in ("--results", "--files", "--claims"):
         parser.add_argument(flag, nargs="+", required=True)
-    parser.add_argument("--busy", nargs="*", default=[])
-    parser.add_argument("--caller")
+    parser.add_argument("--busy", nargs="*", required=True)
+    parser.add_argument("--caller", required=True)
+    parser.add_argument("--red", action="store_true")
     parser.add_argument("--scratch", type=Path, required=True)
     args = parser.parse_args(argv)
     if not args.scratch.is_absolute():
         parser.error("--scratch takes an absolute folder")
     args.scratch = args.scratch.resolve()
-    outside = [path for path in args.files if path.startswith("~") or PurePosixPath(path).is_absolute() or ".." in PurePosixPath(path).parts]
+    outside = [path for path in args.files + args.busy if path.startswith("~") or PurePosixPath(path).is_absolute() or ".." in PurePosixPath(path).parts]
     if outside:
-        parser.error(f"--files takes paths relative to the repository root, not {', '.join(outside)}")
+        parser.error(f"--files and --busy take paths relative to the repository root, not {', '.join(outside)}")
     return args
 
 

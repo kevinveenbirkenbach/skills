@@ -192,24 +192,31 @@ class TestParallel(RepositoryCase):
         self.git("worktree", "add", "--quiet", "-b", f"lane/{name}", str(tree), "HEAD")
         return tree
 
-    def asked(self, task: str, *more: str) -> tuple:
-        return (self.BRIEF, task, "--class", "judgement", "--caller", "opus", "--objective", "Repair a", "--results", "the test passes", "--claims", "a is broken",
-                "--scratch", self.scratch, "--files", "a.py", *more)
+    def asked(self, task: str, *busy: str) -> tuple:
+        return (self.BRIEF, task, "--class", "spec-fix", "--caller", "opus", "--objective", "Repair a", "--results", "the test passes", "--claims", "a is broken",
+                "--scratch", self.scratch, "--files", "a.py", "--busy", *busy)
 
     def test_the_brief_of_a_lane_names_its_worktree_commit_model_files_and_answer(self):
         tree = self.lane("one")
-        lines = self.printed(*self.asked("one", "--busy", "b.py"))
-        self.assertLessEqual({"task-class: judgement", "model: opus", "effort: high", "- a.py", "- [ ] the test passes", "Hand-back:"}, set(lines))
+        lines = self.printed(*self.asked("one", "b.py"))
+        self.assertLessEqual({"task-class: spec-fix", "model: haiku", "effort: medium", "- a.py", "- [ ] the test passes", "Hand-back:"}, set(lines))
+        self.assertIn("model: opus", self.printed(*self.asked("one"), "--red"))
         self.assertTrue(any(str(tree) in line and self.head in line and "lane/one" in line for line in lines))
 
     def test_no_brief_leaves_without_a_clean_worktree_of_its_own_or_with_a_shared_file(self):
         self.lane("one")
         (self.lane("two") / "a.py").write_text("2\n", encoding="utf-8")
-        for case in (self.asked("missing"), self.asked("two"), self.asked("one", "--busy", "a.py")):
+        for case in (self.asked("missing"), self.asked("two"), self.asked("one", "a.py")):
             with self.subTest(case=case[1:2] + case[-2:]):
                 done = self.run_script(*case)
                 self.assertEqual((done.returncode, done.stdout), (1, ""), done.stderr)
                 self.assertTrue(done.stderr.startswith("brief: refused: "))
+
+    def test_a_file_of_a_running_lane_is_named_as_the_lane_names_its_own(self):
+        self.lane("one")
+        for path in (self.repo / "a.py", "docs/../a.py", "~/a.py"):
+            with self.subTest(path=path):
+                self.assertEqual(self.run_script(*self.asked("one", path)).returncode, 2)
 
     def test_a_fourth_lane_waits_until_one_is_gone(self):
         for name in ("one", "two", "three", "four"):

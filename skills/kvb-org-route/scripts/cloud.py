@@ -88,13 +88,13 @@ def resolved(route: ModuleType, matrix: dict, args: argparse.Namespace, caller: 
     if args.task_class not in matrix["classes"]:
         raise LookupError(f"unknown class {args.task_class!r}; known: {', '.join(matrix['classes'])}")
     cell = matrix["classes"][args.task_class]
-    if args.planner and not cell["planned"]:
+    if args.planner and not cell.get("planned"):
         raise LookupError(f"class {args.task_class!r} is not planned; resolve it without --planner")
-    tier = route.EFFECTIVE.start_tier(matrix["tiers"], cell["tier"], cell["checked"], args.red)
+    tier = route.EFFECTIVE.start_tier(matrix["tiers"], cell["tier"], bool(cell.get("checked")), args.red)
     tier, effort = route.PLANNER if args.planner else (tier, cell["effort"])
     model, model_why = model_of(tier, caller, route.INHERIT)
     mode, mode_why = mode_of(args.files, args.busy)
-    pin_why = f"; the pin {cell['pin']} counts on the laptop only" if cell["pin"] else ""
+    pin_why = f"; the pin {cell['pin']} counts on the laptop only" if cell.get("pin") else ""
     lines = [
         *route.flags(matrix["adapters"][HARNESS], model, effort),
         f"mode: {mode}" + (f", lanes {LANES}" if mode == "parallel" else ""),

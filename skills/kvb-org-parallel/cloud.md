@@ -15,7 +15,8 @@ of `SKILL.md`.
    whole session, `<scratch>` below, and write its path out in every call: a
    shell variable does not reach the next one.
 2. **Worktree**, from your own branch. The isolation of a spawn tool starts at
-   the default branch instead, so do not use it:
+   the default branch instead, so do not use it. It is plain git, since
+   `pkgmgr` is not on this machine:
 
    ```bash
    git worktree add -b lane/<task> <scratch>/trees/<task> HEAD
@@ -33,15 +34,15 @@ of `SKILL.md`.
    `route.py classes` of `kvb-org-route` lists the classes: a named failing
    test, with the tests that belong to its repair, is `spec-fix`. `--busy`
    holds the files of every lane briefed before this one that is not joined
-   yet; the first lane leaves it out. `brief.py` asks `route.py` itself: a
-   call of your own is due only to log the spawn, with `--log "Lane <task>"`
-   and `kvb-org-perform` installed.
+   yet; the first lane passes it without a path. `brief.py` asks `route.py`
+   itself: a call of your own is due only to log the spawn, with `--log "Lane
+   <task>"` and `kvb-org-perform` installed.
 4. **Spawn** all lanes of the round in one go, in the background, with the
    whole output as the prompt and its `model:` and `effort:` lines set on the
-   call, each entered with `rasci.py set` as `kvb-org-route` says. Then work
-   on something no lane touches, or end the turn: the hand-back wakes you.
-   Without a tool for subagents, as inside a subagent, play the lanes yourself
-   one after the other, each in its worktree.
+   call, each entered with `rasci.py set` as `kvb-org-route` says. Push what
+   you have, then work on something no lane touches or wait for the
+   hand-backs. Without a tool for subagents, as inside a subagent, play the
+   lanes yourself one after the other, each in its worktree.
 5. **Check** each hand-back, its files and the change itself. An answer
    without a block goes back to the same subagent once; then judge the commits
    yourself. When only the commit lacks it, save the answer and read it with
@@ -49,14 +50,15 @@ of `SKILL.md`.
 
    ```bash
    ${CLAUDE_SKILL_DIR}/scripts/handback.py lane/<task>
-   git diff --stat HEAD...lane/<task>
+   git diff --name-only HEAD...lane/<task>
    ```
 
-   A file the lane was not given goes back too. Then the review of stage 5;
-   without `kvb-think-dialectic` one fresh subagent of class `review-lens`
-   gets the diffs and the claims of the round in your own words, no
-   `brief.py`, and tries to refute it. Without `kvb-check-score` the score is
-   `not measured`, and the negative control and that review decide.
+   A file the lane was not given goes back too. A lane whose check stays red
+   is not sent back: brief it again for a fresh subagent, with `--red`. Then
+   the review of stage 5; without `kvb-think-dialectic` one fresh subagent of
+   class `review-lens` gets the diffs and the claims of the round in your own
+   words, no `brief.py`, and tries to refute it. Without `kvb-check-score` the
+   score is `not measured`, and the negative control and that review decide.
 6. **Join** one lane after the other on your own branch, never on another one.
    Write down the commit you start from, `<before>`:
 
@@ -67,8 +69,8 @@ of `SKILL.md`.
 
    The message has the form your task text asks for. Run the tests of the
    joined state once, then push. When they are red, `git reset --keep
-   <before>` undoes the joins of this round: join the others again and give
-   the red lane back.
+   <before>` undoes the joins of this round: join the others again and brief
+   the red lane again with `--red`.
 7. **Tear down**, instead of `teardown.md`: save the whole answer as
    `<scratch>/<task>.txt` and run
 
@@ -78,18 +80,18 @@ of `SKILL.md`.
    ```
 
    Git keeps a worktree that holds untracked files: look at them, then
-   `--force`. After the last round put the table of the lanes into the text of
+   `--force`. It keeps the branch of a lane left out: `-D`, once its patch is
+   saved. After the last round put the table of the lanes into the text of
    your pull request (`gh api repos/<owner>/<repo>/pulls/<number> --method
    PATCH -F body=@<file>`) and remove `<scratch>` once that text holds what
    the logs prove.
 
 ## What else differs
 
-- **Below the bar** there is nobody to ask: leave the change out, keep its
-  patch (`git format-patch --stdout HEAD..lane/<task>`) in the notes of your
-  handover, name it as a proposal in the text of your pull request, and put
-  the question down with `cloud-agent ask --way "left out" --operator risk
-  "<question>"`.
+- **Below the bar** there is nobody to ask: leave the change out, write its
+  patch (`git format-patch --stdout HEAD..lane/<task>`) and its score into the
+  text of your pull request as a proposal, and put the question down with
+  `cloud-agent ask --way "left out" --operator risk "<question>"`.
 - **The line** is your draft pull request: merging it, a push to another
   branch, a release and a deploy belong to the operator.
 - **Register and radio** answer through their stand-ins; `hold` of
