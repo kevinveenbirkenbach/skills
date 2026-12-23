@@ -23,6 +23,17 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from typing import NamedTuple
+
+
+class Operator(NamedTuple):
+    """Args:
+        email: the commit email, --email.
+        login: the forge login, --login.
+    """
+
+    email: str
+    login: str
 
 
 def fail(message: str) -> None:
@@ -51,7 +62,35 @@ def load_prs(path: str | None) -> list[dict]:
     return prs
 
 
-def rows(repo: Path, remote: str, base: str, email: str, login: str, prs: list[dict]) -> list[dict]:
+def branch_row(repo: Path, target: str, ref: str, pr: dict | None, operator: Operator) -> dict | None:
+    """Args:
+        repo: the local clone.
+        target: the base branch as `<remote>/<base>`.
+        ref: the branch as `<remote>/<branch>`.
+        pr: its open pull request, None without one.
+        operator: whose branches count as mine.
+
+    Returns:
+        The row of the branch, without its name; None when it has no commit
+        of its own.
+    """
+    ahead = int(git(repo, "rev-list", "--count", f"{target}..{ref}"))
+    if ahead == 0:
+        return None
+    behind = int(git(repo, "rev-list", "--count", f"{ref}..{target}"))
+    authors = sorted(set(git(repo, "log", "--format=%ae", f"{target}..{ref}").split()))
+    mine = (pr["author"]["login"] == operator.login) if pr else authors == [operator.email]
+    return {"pr": pr["number"] if pr else None, "ahead": ahead, "behind": behind, "authors": authors, "mine": mine}
+
+
+def fork_row(pr: dict, operator: Operator) -> dict:
+    return {
+        "branch": pr["headRefName"], "pr": pr["number"], "ahead": None, "behind": None,
+        "authors": [pr["author"]["login"]], "mine": pr["author"]["login"] == operator.login, "fork": True,
+    }
+
+
+def rows(repo: Path, remote: str, base: str, operator: Operator, prs: list[dict]) -> list[dict]:
     target = f"{remote}/{base}"
     git(repo, "rev-parse", "--verify", target)
     by_branch = {pr["headRefName"]: pr for pr in prs if not pr.get("isCrossRepository")}
@@ -61,37 +100,10 @@ def rows(repo: Path, remote: str, base: str, email: str, login: str, prs: list[d
         branch = ref.removeprefix(f"{remote}/")
         if branch in (base, "HEAD") or ref == remote:
             continue
-        ahead = int(git(repo, "rev-list", "--count", f"{target}..{ref}"))
-        if ahead == 0:
-            continue
-        behind = int(git(repo, "rev-list", "--count", f"{ref}..{target}"))
-        authors = sorted(set(git(repo, "log", "--format=%ae", f"{target}..{ref}").split()))
-        pr = by_branch.get(branch)
-        mine = (pr["author"]["login"] == login) if pr else authors == [email]
-        found.append(
-            {
-                "branch": branch,
-                "pr": pr["number"] if pr else None,
-                "ahead": ahead,
-                "behind": behind,
-                "authors": authors,
-                "mine": mine,
-            }
-        )
-    for pr in prs:
-        if pr.get("isCrossRepository"):
-            found.append(
-                {
-                    "branch": pr["headRefName"],
-                    "pr": pr["number"],
-                    "ahead": None,
-                    "behind": None,
-                    "authors": [pr["author"]["login"]],
-                    "mine": pr["author"]["login"] == login,
-                    "fork": True,
-                }
-            )
-    return found
+        row = branch_row(repo, target, ref, by_branch.get(branch), operator)
+        if row is not None:
+            found.append({"branch": branch, **row})
+    return [*found, *(fork_row(pr, operator) for pr in prs if pr.get("isCrossRepository"))]
 
 
 def main() -> int:
@@ -105,7 +117,7 @@ def main() -> int:
     repo = Path(args.repo)
     if not repo.is_dir():
         fail(f"{repo} is not a directory")
-    found = rows(repo, args.remote, args.base, args.email, args.login, load_prs(args.prs))
+    found = rows(repo, args.remote, args.base, Operator(args.email, args.login), load_prs(args.prs))
     if args.json:
         print(json.dumps(found, indent=1))
         return 0
