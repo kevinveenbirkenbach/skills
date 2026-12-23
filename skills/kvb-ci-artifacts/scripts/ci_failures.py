@@ -10,19 +10,29 @@ log folder, `kvb-org-organize/scripts/councilroot.py logs`), and
 groups the jobs by the normalised error line that ended them (the last one). Jobs still running are
 listed but not fetched: their API log can stop hours early. The clustering is
 a heuristic; confirm a cluster's boundary against the logs.
+
+In a cloud session (CLAUDE_CODE_REMOTE=true) kvb-ci-observe's rest.py asks
+GitHub: a second line says whose branch the run is of, and a log that is
+refused, not gone, is named on stderr and ends the call with exit code 1.
 """
 
 from __future__ import annotations
 
 import argparse
+import functools
 import importlib.util
 import json
+import os
 import re
 import subprocess
 import sys
 from pathlib import Path
+from types import ModuleType
 
-COUNCILROOT = Path(__file__).resolve().parents[2] / "kvb-org-organize" / "scripts" / "councilroot.py"
+SKILLS = Path(__file__).resolve().parents[2]
+COUNCILROOT = SKILLS / "kvb-org-organize" / "scripts" / "councilroot.py"
+REST = SKILLS / "kvb-ci-observe" / "scripts" / "rest.py"
+GONE = ("HTTP 404", "HTTP 410")
 FAILED = {"failure", "cancelled", "timed_out"}
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 STAMP = re.compile(r"^\d{4}-\d\d-\d\dT[\d:.]+Z\s?")
@@ -41,7 +51,21 @@ IGNORING = "...ignoring"
 REFUSAL = "terminal escape sequences"
 
 
+@functools.cache
+def load(path: Path) -> ModuleType:
+    spec = importlib.util.spec_from_file_location(f"kvb_ci_{path.stem}", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def cloud() -> bool:
+    return os.environ.get("CLAUDE_CODE_REMOTE") == "true"
+
+
 def run(*cmd: str) -> subprocess.CompletedProcess:
+    if cmd[0] == "gh" and cloud():
+        return subprocess.CompletedProcess(cmd, *load(REST).gh(list(cmd[1:])))
     return subprocess.run(list(cmd), capture_output=True, text=True, check=False)
 
 
@@ -141,10 +165,26 @@ def agent_logs() -> Path:
         This agent's log folder, <council root>/logs/<agent>, created by
         kvb-org-organize's councilroot.logs_dir().
     """
-    spec = importlib.util.spec_from_file_location("kvb_ci_councilroot", COUNCILROOT)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = load(COUNCILROOT)
     return module.logs_dir(module.root(), module.session_agent())
+
+
+def whose(meta: dict) -> str:
+    return f"\n{load(REST).whose((meta.get('head_repository') or {}).get('full_name'), meta['head_branch'])}" if cloud() else ""
+
+
+def refused(missing: list[str]) -> int:
+    """Args:
+        missing: `<conclusion>\\t<job>\\t<reason>` per job without a log.
+
+    Returns:
+        The exit code: 1 in a cloud session once a log was refused instead of
+        gone, each named on stderr.
+    """
+    found = [entry for entry in missing if cloud() and not any(code in entry for code in GONE)]
+    for entry in found:
+        print(f"log not readable, its cause is open: {entry}", file=sys.stderr)
+    return 1 if found else 0
 
 
 def main() -> int:
@@ -169,7 +209,7 @@ def main() -> int:
     out = Path(args.out) if args.out else agent_logs() / f"ci-logs-{args.run_id}"
     out.mkdir(parents=True, exist_ok=True)
     print(f"run={args.run_id} repo={repo} head={data['head_sha'][:10]} status={data['status']} "
-          f"jobs={len(jobs)} {behind(data['head_sha'])}")
+          f"jobs={len(jobs)} {behind(data['head_sha'])}{whose(data)}")
     running = [j["name"] for j in jobs if j["status"] != "completed"]
     if running:
         print(f"running ({len(running)}, not fetched): {', '.join(running)}")
@@ -204,7 +244,7 @@ def main() -> int:
                       "--jq", '.artifacts[] | "\\(.name)\\t\\(.size_in_bytes)"')
         print("artifacts:")
         print(listing.stdout.rstrip() or "  none")
-    return 0
+    return refused(missing)
 
 
 if __name__ == "__main__":
