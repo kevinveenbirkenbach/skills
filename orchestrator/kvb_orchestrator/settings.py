@@ -3,13 +3,12 @@ from __future__ import annotations
 import copy
 import re
 from pathlib import Path
-from urllib.parse import urlsplit
 
 from .batches import UNDO
 from .diffmodes import DEFAULTS as DIFF_DEFAULTS
 from .diffmodes import diffs_setting
 from .errors import ToolError
-from .fields import FIELDS, LINE, NAME_LIMIT, expect
+from .fields import FIELDS, LINE, NAME_LIMIT
 from .github import (
     BLOCKING,
     SKIPS,
@@ -21,6 +20,17 @@ from .github import (
 from .handedits import SettingsFile
 from .modelmap import DEFAULTS as MODEL_DEFAULTS
 from .modelmap import model_setting
+from .notices import (
+    AGENTS_LIMIT,
+    CHANNELS,
+    FEEDBACK_DEFAULTS,
+    POPUP_SOURCES,
+    POPUP_UNTIL,
+    agents_setting,
+    channels_setting,
+    feedback_setting,
+    popups_setting,
+)
 from .oidc import DEFAULTS as SSO_DEFAULTS
 from .oidc import sso_setting
 from .openproject import DEFAULTS as OPENPROJECT_DEFAULTS
@@ -33,9 +43,25 @@ from .reviewmodels import DEFAULTS as REVIEW_DEFAULTS
 from .reviewmodels import review_setting
 from .routing import DEFAULTS as ROUTING_DEFAULTS
 from .routing import purposes_dropped, routing_setting
+from .sections import color, flag, number_in, section
 from .speechgate import ALWAYS
+from .stations import (
+    CLOCK,
+    VIA_LIMIT,
+    media_origins,
+    station_origins,
+    stream_entry,
+    stream_origin,
+    via_origin,
+)
 from .wiplimit import DEFAULTS as WIP_DEFAULTS
 from .wiplimit import wip_setting
+
+__all__ = [
+    "AGENTS_LIMIT", "BOARD_COLUMNS", "BOARD_LANES", "BOOKMARKS_LIMIT", "CLOCK", "FEEDBACK", "LATE", "NOTIFY", "POPUP_SOURCES", "POPUP_UNTIL", "QUERY_LIMIT",
+    "SETTINGS", "SPACE_AXES", "SPACE_LIMITS", "VIA_LIMIT", "Settings", "board_setting", "completed", "flag", "media_origins", "number_in", "section",
+    "station_origins", "stream_origin", "valid_settings", "via_origin",
+]
 
 THEMES = ("sky", "light", "dark", "custom")
 ESTIMATIONS = ("none", "points")
@@ -55,38 +81,23 @@ ACCOUNT_SPANS = ("month", "quarter", "year")
 ACCOUNT_LATE = ("view", "span")
 USAGE_CHARTS = ("table", "bars", "pie", "timeline")
 USAGE_UNITS = ("tokens", "dollars")
-AGENT_SWITCHES = ("sound", "aloud", "bubbles")
-AGENTS_LIMIT = 200
 UNDO_RANGE = (0, 60)
 MATCH_REFRESH = (1, 60)
 FORGET = 600
 FORGET_RANGE = (60, 3600)
 HOOK_WAIT = (1, 60)
-POPUP_SOURCES = ("resources", "mayday", "dream")
-POPUP_UNTIL = 4102444800
 NOTIFY = "notify.json"
 FEEDBACK = "feedback.json"
-FEEDBACK_CHANNELS = ("call", "post", "off")
-FEEDBACK_CONTENTS = ("code", "note", "full")
-FEEDBACK_DEFAULTS = {"success": {"channel": "post", "content": "code"}, "failure": {"channel": "call", "content": "code"}, "cancel": {"channel": "call", "content": "code"}}
 RADIO_MOVED = ("sounds", "squelch")
 SPEECH_MOVED = ("on", "classes", "muted")
-COLOR = re.compile(r"#[0-9a-f]{6}")
-CLOCK = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]")
-MIDNIGHT = "24:00"
 STREAMS_LIMIT = 20
-STREAM_URL = re.compile(r"https?://[A-Za-z0-9._~:/?#\[\]@!$&()*+,;=%-]{1,2040}")
-HOSTNAME = re.compile(r"(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*")
-VIA = re.compile(r"https://(?P<wild>\*\.)?(?P<host>[a-z0-9.-]{1,253})(?::(?P<port>[1-9][0-9]{0,4}))?")
-VIA_LIMIT = 8
-DEFAULT_PORTS = {"http": 80, "https": 443}
 SETTINGS = {
     "latitude": 0.0,
     "longitude": 0.0,
     "theme": "sky",
     "colors": {"top": "#0b1020", "bottom": "#2b3a67", "accent": "#8fadff"},
     "music": {"on": False, "volume": 0.4},
-    "channels": {"browser": True, "sounds": True, "aloud": True, "title": True},
+    "channels": CHANNELS,
     "streams": [],
     "speech": {"threshold": 50},
     "morse": {"wpm": 20},
@@ -130,96 +141,11 @@ SPACE_LIMITS = {
 }
 
 
-def section(value: object, name: str, keys: tuple[str, ...]) -> dict:
-    if not isinstance(value, dict):
-        raise ToolError(f"{name} must be an object")
-    try:
-        expect(value, keys)
-    except ToolError as error:
-        raise ToolError(f"{name}: {error}") from None
-    return value
-
-
-def number_in(value: object, name: str, low: float, high: float) -> float:
-    if isinstance(value, bool) or not isinstance(value, int | float) or not low <= value <= high:
-        raise ToolError(f"{name} must be a number from {low} to {high}")
-    return float(value)
-
-
-def flag(value: object, name: str) -> bool:
-    if not isinstance(value, bool):
-        raise ToolError(f"{name} must be true or false")
-    return value
-
-
-def color(value: object, name: str) -> str:
-    if not isinstance(value, str) or not COLOR.fullmatch(value):
-        raise ToolError(f"{name} must be a colour like #1a2b3c")
-    return value
-
-
-def stream_origin(url: object) -> str:
-    if not isinstance(url, str) or not STREAM_URL.fullmatch(url):
-        raise ToolError("a stream url must be an http or https URL without spaces or quotes")
-    parts = urlsplit(url)
-    try:
-        port = parts.port
-    except ValueError:
-        raise ToolError("a stream url needs a valid port") from None
-    host = parts.hostname or ""
-    if parts.username is not None or parts.password is not None or not HOSTNAME.fullmatch(host):
-        raise ToolError("a stream url needs a plain host name and no user info")
-    return f"{parts.scheme}://{host}" if port in (None, DEFAULT_PORTS[parts.scheme]) else f"{parts.scheme}://{host}:{port}"
-
-
-def via_origin(value: object, name: str) -> str:
-    found = VIA.fullmatch(value) if isinstance(value, str) else None
-    host = found is not None and HOSTNAME.fullmatch(found["host"]) is not None and (found["wild"] is None or "." in found["host"])
-    port = found is not None and (found["port"] is None or (found["port"] != "443" and int(found["port"]) <= 65535))
-    if not (host and port):
-        raise ToolError(f"{name} must hold https origins like https://cdn.example or https://*.cdn.example, without the default port")
-    return value
-
-
-def via_list(value: object, name: str) -> list[str]:
-    if not isinstance(value, list) or len(value) > VIA_LIMIT or len(set(map(str, value))) != len(value):
-        raise ToolError(f"{name} must list at most {VIA_LIMIT} distinct origins")
-    return [via_origin(origin, name) for origin in value]
-
-
-def clock_minutes(value: object, name: str, end: bool) -> int:
-    if end and value == MIDNIGHT:
-        return 24 * 60
-    if not isinstance(value, str) or not CLOCK.fullmatch(value):
-        raise ToolError(f"{name} must be a time like 07:30")
-    hours, minutes = value.split(":")
-    return int(hours) * 60 + int(minutes)
-
-
-def stream_fields(raw: object, name: str) -> dict:
+def distinct_of(value: object, allowed: tuple[str, ...]) -> bool:
     """Returns:
-        The stream's fields with their names checked and its via valid; a
-        missing via and None both mean not resolved yet.
+        Whether value is a list of names of allowed, each at most once.
     """
-    entry = section({"via": None, **raw} if isinstance(raw, dict) else raw, name, ("name", "url", "from", "to", "days", "on", "via"))
-    return {**entry, "via": None if entry["via"] is None else via_list(entry["via"], f"{name}.via")}
-
-
-def stream_entry(raw: object, index: int) -> dict:
-    name = f"streams[{index}]"
-    entry = stream_fields(raw, name)
-    label, days = entry["name"], entry["days"]
-    if not isinstance(label, str) or not FIELDS["label"][0].fullmatch(label):
-        raise ToolError(f"{name}.name must be one line of 1 to {NAME_LIMIT} characters")
-    stream_origin(entry["url"])
-    if clock_minutes(entry["from"], f"{name}.from", False) == clock_minutes(entry["to"], f"{name}.to", True):
-        raise ToolError(f"{name} must end at another time than it starts")
-    if not isinstance(days, list) or not days or len(set(map(str, days))) != len(days) or any(isinstance(day, bool) or not isinstance(day, int) or not 0 <= day <= 6 for day in days):
-        raise ToolError(f"{name}.days must list distinct weekdays from 0 (Monday) to 6 (Sunday)")
-    return {
-        "name": label, "url": entry["url"], "from": entry["from"], "to": entry["to"], "days": sorted(days), "on": flag(entry["on"], f"{name}.on"),
-        "via": entry["via"],
-    }
+    return isinstance(value, list) and all(isinstance(name, str) and name in allowed for name in value) and len(set(value)) == len(value)
 
 
 def speech_setting(raw: object) -> dict:
@@ -328,7 +254,7 @@ def board_setting(raw: object) -> dict:
     """
     entry = section(raw, "board", tuple(SETTINGS["board"]))
     columns = entry["columns"]
-    if not isinstance(columns, list) or not columns or len(set(map(str, columns))) != len(columns) or not all(isinstance(column, str) and column in BOARD_COLUMNS for column in columns):
+    if not columns or not distinct_of(columns, BOARD_COLUMNS):
         raise ToolError(f"board.columns must list 1 to {len(BOARD_COLUMNS)} distinct of {', '.join(BOARD_COLUMNS)}")
     if not isinstance(entry["lanes"], str) or entry["lanes"] not in BOARD_LANES:
         raise ToolError(f"board.lanes must be one of {', '.join(BOARD_LANES)}")
@@ -368,57 +294,13 @@ def usage_setting(raw: object) -> dict:
     return {"chart": entry["chart"], "unit": entry["unit"]}
 
 
-def feedback_setting(raw: object) -> dict:
-    """Returns:
-        Per outcome of FEEDBACK_DEFAULTS its channel and content (205).
-    """
-    data = section(raw, "feedback", tuple(FEEDBACK_DEFAULTS))
-    chosen = {}
-    for outcome in FEEDBACK_DEFAULTS:
-        entry = section(data[outcome], f"feedback.{outcome}", ("channel", "content"))
-        if entry["channel"] not in FEEDBACK_CHANNELS or entry["content"] not in FEEDBACK_CONTENTS:
-            raise ToolError(f"feedback.{outcome} takes a channel of {', '.join(FEEDBACK_CHANNELS)} and a content of {', '.join(FEEDBACK_CONTENTS)}")
-        chosen[outcome] = {"channel": entry["channel"], "content": entry["content"]}
-    return chosen
-
-
-def popups_setting(raw: object) -> dict:
-    data = section(raw, "popups", POPUP_SOURCES)
-    popups = {}
-    for source in POPUP_SOURCES:
-        entry = section(data[source], f"popups.{source}", ("on", "until"))
-        until = entry["until"]
-        if isinstance(until, bool) or not isinstance(until, int) or not 0 <= until <= POPUP_UNTIL:
-            raise ToolError(f"popups.{source}.until must be whole epoch seconds from 0 to {POPUP_UNTIL}")
-        popups[source] = {"on": flag(entry["on"], f"popups.{source}.on"), "until": until}
-    return popups
-
-
-def agents_setting(raw: object) -> dict:
-    """Returns:
-        Each agent key with its sound, aloud and bubbles switches; an entry
-        with all three on is dropped, since on is what an absent agent gets.
-    """
-    if not isinstance(raw, dict) or len(raw) > AGENTS_LIMIT:
-        raise ToolError(f"agents must be an object of at most {AGENTS_LIMIT} agents")
-    agents = {}
-    for key, entry in raw.items():
-        if not 0 < len(key) <= NAME_LIMIT:
-            raise ToolError(f"agents keys must be 1 to {NAME_LIMIT} characters")
-        switches = section(entry, f"agents.{key}", AGENT_SWITCHES)
-        kept = {name: flag(switches[name], f"agents.{key}.{name}") for name in AGENT_SWITCHES}
-        if not all(kept.values()):
-            agents[key] = kept
-    return agents
-
-
 def rates_setting(raw: object) -> dict:
     entry = section(raw, "rates", tuple(SETTINGS["rates"]))
     low, high = RATE_CHIP
     metrics = entry["metrics"]
     if not isinstance(entry["period"], str) or entry["period"] not in PERIOD_NAMES:
         raise ToolError(f"rates.period must be one of {', '.join(PERIOD_NAMES)}")
-    if not isinstance(metrics, list) or not low <= len(metrics) <= high or not all(isinstance(metric, str) and metric in METRICS for metric in metrics) or len(set(metrics)) != len(metrics):
+    if not distinct_of(metrics, METRICS) or not low <= len(metrics) <= high:
         raise ToolError(f"rates.metrics must list {low} to {high} distinct of {', '.join(METRICS)}")
     return {"period": entry["period"], "metrics": list(metrics)}
 
@@ -501,11 +383,6 @@ def radio_moved(stored: object) -> object:
     return {**others, "speech": rest} if rest else others
 
 
-def channels_setting(raw: object) -> dict:
-    entry = section(raw, "channels", tuple(SETTINGS["channels"]))
-    return {name: flag(entry[name], f"channels.{name}") for name in SETTINGS["channels"]}
-
-
 def notify_moved(stored: object) -> object:
     """Returns:
         The stored settings with the old notify flag as the browser channel
@@ -514,7 +391,7 @@ def notify_moved(stored: object) -> object:
     if not isinstance(stored, dict) or "notify" not in stored:
         return stored
     kept = {key: value for key, value in stored.items() if key != "notify"}
-    return {"channels": {**SETTINGS["channels"], "browser": stored["notify"]}, **kept}
+    return {"channels": {**CHANNELS, "browser": stored["notify"]}, **kept}
 
 
 def migrated(stored: object) -> object:
@@ -529,14 +406,6 @@ def migrated(stored: object) -> object:
     if not isinstance(streams, list):
         return stored
     return {**stored, "streams": [{**stream, "via": []} if isinstance(stream, dict) and "via" not in stream else stream for stream in streams]}
-
-
-def station_origins(settings: dict) -> list[str]:
-    return sorted({stream_origin(stream["url"]) for stream in settings["streams"]})
-
-
-def media_origins(settings: dict) -> list[str]:
-    return sorted({*station_origins(settings), *(origin for stream in settings["streams"] for origin in stream["via"] or ())})
 
 
 class Settings(SettingsFile):
