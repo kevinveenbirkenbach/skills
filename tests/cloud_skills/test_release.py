@@ -175,16 +175,26 @@ class TestDrafts(CloudCase):
                 done = self.check(name, NAMED[1])
                 self.assertEqual(done.returncode, code, done.stdout + done.stderr)
 
-    def test_the_entry_on_the_branch_holds_no_open_fact(self):
-        self.write(GOOD)
-        for case, text, finding in (("in the entry", CHANGELOG.replace("full backup", "full backup of Example Works"), "CHANGELOG.md:7: holds the open fact of listen.yml:10\n"),
-                                    ("no file", None, "listen.yml: asks for the changelog, HEAD holds no CHANGELOG.md\n")):
-            with self.subTest(case=case):
-                (self.repo / "CHANGELOG.md").unlink() if text is None else (self.repo / "CHANGELOG.md").write_text(text, encoding="utf-8")
-                self.git("commit", "--quiet", "--all", "--message", "docs(changelog): entry for v1.4.0")
+    def commit_entry(self, text: str | None) -> None:
+        entry = self.repo / "CHANGELOG.md"
+        entry.unlink() if text is None else entry.write_text(text, encoding="utf-8")
+        self.git("commit", "--quiet", "--all", "--message", "docs(changelog): entry for v1.4.0")
+
+    def test_the_entry_on_the_branch_holds_no_open_fact_whatever_the_channels(self):
+        self.commit_entry(CHANGELOG.replace("full backup", f"full backup of {CUSTOMER}"))
+        for channels in ("[changelog, blog, mastodon]", "[blog, mastodon]"):
+            with self.subTest(channels=channels):
+                self.write({**GOOD, "listen.yml": LISTEN.replace("[changelog, blog, mastodon]", channels)})
                 done = self.check(*NAMED)
-                self.assertEqual(done.returncode, 1, done.stderr)
-                self.assertIn(finding, done.stdout)
+                self.assertEqual((done.returncode, done.stdout), (1, "CHANGELOG.md:7: holds the open fact of listen.yml:10\n"))
+
+    def test_a_release_of_the_entry_alone_needs_no_draft_but_the_entry(self):
+        self.write({"brief.yml": BRIEF, "listen.yml": LISTEN.replace("[changelog, blog, mastodon]", "[changelog]")})
+        self.assertEqual(self.check().returncode, 0)
+        self.commit_entry(None)
+        done = self.check()
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertIn("listen.yml: asks for the changelog, HEAD holds no CHANGELOG.md\n", done.stdout)
 
     def test_an_open_fact_is_found_across_a_line_break_and_never_shown(self):
         for name, text, row in (("blog/en.md", "It costs 49 EUR now, and\nall of example\nworks well with it.\n", 2), ("brief.yml", f"{BRIEF}quote: {CUSTOMER} pays 49 EUR\n", 10)):
