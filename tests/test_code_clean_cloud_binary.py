@@ -131,9 +131,10 @@ class TestBinary(CloudCase):
         (self.repo / "logo.png").write_bytes(b"\0logo\n")
         self._git("add", ".")
         for mode in MODES:
-            with self.subTest(mode=mode):
-                done = self._run(COMMENTS, *mode)
-                self.assertEqual((done.returncode, done.stdout, done.stderr), (0, "", ""))
+            for script in (COMMENTS, PRINCIPLES):
+                with self.subTest(mode=mode, script=script.name):
+                    done = self._run(script, *mode)
+                    self.assertEqual((done.returncode, done.stdout, done.stderr), (0, "", ""))
 
     def test_a_file_that_became_a_folder_brings_no_other_file_in(self):
         text = "// now\n" * 9
