@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 
 from .council import HUMAN, MODES, agent
@@ -12,6 +13,27 @@ SNAPSHOT = "agent-sessions.json"
 SNAPSHOT_STALE = 5 * 60
 BUSY = "busy"
 IDLE = "idle"
+
+
+@dataclass(frozen=True, slots=True)
+class Reading:
+    """Args:
+        sessions: the session records of read_snapshot; running says
+            whether a record's process still runs.
+        parts: night_parts, a session's own part over the mode.
+        mode: night_mode, drain, suspend or day.
+        claims: the council claims; a session without a record shows alive
+            or dead by its freshest beat.
+        news: the radio rows, for calls without a receipt.
+        now: the moment to judge at.
+    """
+
+    sessions: dict[str, dict]
+    parts: dict[str, str]
+    mode: str
+    claims: list[dict]
+    news: list[dict]
+    now: float
 
 
 def fresh_snapshot(path: Path, now: float) -> dict[str, dict] | None:
@@ -69,62 +91,86 @@ def beats(sessions: dict[str, dict], claims: list[dict]) -> dict[str, float]:
     return found
 
 
+def receipts_in(news: list[dict]) -> set[tuple[str, float]]:
+    """Returns:
+        (agent, call time) of every receipt.
+    """
+    return {(agent(row.get("from")), round(epoch(row.get("call")) or 0, 3)) for row in news if row.get("class") == "receipt"}
+
+
+def waiting(row: dict, call: float, receipts: set[tuple[str, float]], answered: set[float]) -> list[str]:
+    """Args:
+        row: a call of the radio.
+        call: its time as receipts name it.
+        receipts: receipts_in() the news.
+        answered: the calls any receipt names.
+
+    Returns:
+        The callees that sent no receipt: each session id in `to_sessions`,
+        which any receipt of the call answers; else each name in `to`.
+    """
+    sessions = [sid for sid in row["to_sessions"] if isinstance(sid, str)] if isinstance(row.get("to_sessions"), list) else []
+    if sessions:
+        return [] if call in answered else sessions
+    return [name for name in map(agent, row["to"]) if name and (name, call) not in receipts]
+
+
 def unanswered(news: list[dict], now: float) -> list[tuple[str, float]]:
     """Returns:
         (callee, call time) of every call older than UNANSWERED without a
-        receipt: one per session id in `to_sessions`, answered by any
-        receipt of that call; else one per name in `to`.
+        receipt, one per callee waiting() names.
     """
-    receipts = {(agent(row.get("from")), round(epoch(row.get("call")) or 0, 3)) for row in news if row.get("class") == "receipt"}
+    receipts = receipts_in(news)
     answered = {call for _, call in receipts}
     late = []
     for row in news:
         ts = epoch(row.get("ts"))
         if row.get("class") != "call" or ts is None or now - ts < UNANSWERED or not isinstance(row.get("to"), list):
             continue
-        sessions = [sid for sid in row["to_sessions"] if isinstance(sid, str)] if isinstance(row.get("to_sessions"), list) else []
-        if sessions:
-            late += [(sid, ts) for sid in sessions if round(ts, 3) not in answered]
-            continue
-        late += [(name, ts) for name in map(agent, row["to"]) if name and (name, round(ts, 3)) not in receipts]
+        late += [(callee, ts) for callee in waiting(row, round(ts, 3), receipts, answered)]
     return late
 
 
-def presence(sessions: dict[str, dict], parts: dict[str, str], mode: str, claims: list[dict], news: list[dict], now: float) -> dict[str, str]:
+def silent(record: dict, called: set[str], late: list[tuple[str, float]], now: float) -> bool:
+    """Returns:
+        Whether a running session is busy without a new status for longer
+        than STALE, or its status is older than a call of late to one of
+        called.
+    """
+    updated = status_time(record) or 0
+    return (record.get("status") == BUSY and now - updated > STALE) or any(name in called and ts > updated for name, ts in late)
+
+
+def session_state(sid: str, read: Reading, offices: list[dict], late: list[tuple[str, float]]) -> str:
     """Args:
-        sessions: the session records of read_snapshot; running says
-            whether a record's process still runs.
-        parts: night_parts, a session's own part over the mode.
-        mode: night_mode, drain, suspend or day.
-        claims: the council claims; a session without a record shows alive
-            or dead by its freshest beat.
-        news: the radio rows, for calls without a receipt.
-        now: the moment to judge at.
+        sid: a session of read.sessions.
+        read: what the hub read.
+        offices: the claims sid holds.
+        late: unanswered() of the radio rows.
+    """
+    record = read.sessions[sid]
+    if record.get("running") is not True:
+        return "dead"
+    if silent(record, {claim["agent"] for claim in offices} | {agent(record.get("name")), sid}, late, read.now):
+        return "unreachable"
+    busy = record.get("status") == BUSY
+    if read.parts.get(sid, read.mode) in MODES:
+        return "suspending" if busy else "sleeping"
+    return "working" if busy else "alive"
+
+
+def presence(*fields: *tuple[dict[str, dict], dict[str, str], str, list[dict], list[dict], float]) -> dict[str, str]:
+    """Args:
+        fields: the fields of Reading in their order.
 
     Returns:
         One of STATES per session id (decision 61).
     """
-    late = unanswered(news, now)
-    beats: dict[str, list[float]] = {}
-    names: dict[str, set[str]] = {}
-    for claim in claims:
+    read = Reading(*fields)
+    late = unanswered(read.news, read.now)
+    held: dict[str, list[dict]] = {}
+    for claim in read.claims:
         if claim["session"] != "-" and claim["agent"] != HUMAN:
-            beats.setdefault(claim["session"], []).append(claim["beat"] or 0)
-            names.setdefault(claim["session"], set()).add(claim["agent"])
-    states = {sid: "alive" if now - max(beat) < STALE else "dead" for sid, beat in beats.items() if sid not in sessions}
-    for sid, record in sessions.items():
-        if record.get("running") is not True:
-            states[sid] = "dead"
-            continue
-        busy = record.get("status") == BUSY
-        updated = status_time(record) or 0
-        called = names.get(sid, set()) | {agent(record.get("name")), sid}
-        if (busy and now - updated > STALE) or any(name in called and ts > updated for name, ts in late):
-            states[sid] = "unreachable"
-            continue
-        part = parts.get(sid, mode)
-        if part in MODES:
-            states[sid] = "suspending" if busy else "sleeping"
-        else:
-            states[sid] = "working" if busy else "alive"
-    return states
+            held.setdefault(claim["session"], []).append(claim)
+    states = {sid: "alive" if read.now - max(claim["beat"] or 0 for claim in own) < STALE else "dead" for sid, own in held.items() if sid not in read.sessions}
+    return {**states, **{sid: session_state(sid, read, held.get(sid, []), late) for sid in read.sessions}}
