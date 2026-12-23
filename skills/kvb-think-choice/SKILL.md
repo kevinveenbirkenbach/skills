@@ -20,13 +20,14 @@ Gather what waits on the operator, never what an agent can decide itself:
 
 - This session's own open questions and staged bundles waiting for a commit
   word.
-- `list --json` of the `kvb-org-operator` skill: every row with the check
+- `list --json` of the script in
+  `${CLAUDE_SKILL_DIR}/../kvb-org-operator/scripts/`: every row with the check
   `decision`.
 - The `kvb-org-rasci` register (`rasci.py show --wide`): tasks `blocked` on
   the Operator as A or C.
 
 Merge duplicates and drop items a command can settle (those go to
-that skill's `run`). Rank by what unblocks most work first.
+`run` of `kvb-org-operator`). Rank by what unblocks most work first.
 
 ## Step 2: shape each item
 

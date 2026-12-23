@@ -13,8 +13,8 @@ nobody ticks a scope. This file replaces steps 1 and 4.
 - **Delete**: a dead line goes. A whole skill stays; ask with `cloud-agent
   ask --operator delete --way "kept" "Delete <skill>? <evidence>"`.
 - **Compact** one skill at a time, in place, from a clean tree. Only what
-  step 3 lists may go; a rule that goes by it is named in the commit, every
-  other rule stays.
+  step 3 lists may go, never a rule on security, tests or approvals; a rule
+  that goes by it is named in the commit, every other rule stays.
 - **Write, measure, test, prove, commit, push**: one commit per skill on
   your branch, measured with `skills/kvb-check-efficiency/scripts/tokens.py`,
   tests run directly, proven by a fresh subagent that gets the shorter text

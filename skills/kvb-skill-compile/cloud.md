@@ -22,6 +22,6 @@ step 4, and in step 5 the queue, other repositories and "uncommitted".
   subagent that calls the script from the new text, as **Change** in
   `kvb-skill-tune/cloud.md` says (beside this folder, else below `skills/` of
   the repository).
-- **Ask** what the owner may want otherwise: `cloud-agent ask --way "<what
-  you took>; undo: git revert <sha>" "<question>"`. It returns at once; go
-  on. A new dependency or language is not taken, only asked.
+- **Ask** what the owner may want otherwise with `cloud-agent ask`, as
+  **Leave behind** in that file says. A new dependency or language is not
+  taken, only asked.
