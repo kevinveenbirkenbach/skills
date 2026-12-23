@@ -13,7 +13,9 @@ result is a proposal: the operator reviews your branch on their own host.
 ## Git
 
 - Push only the `cloud/<topic>` branch the brief names. Never push another
-  branch, merge, tag, delete a branch or open a pull request.
+  branch, merge, tag or delete a branch.
+- For that branch you may open one pull request, as a draft. Never approve it
+  or mark it ready.
 - The body of your last commit ends with the hand-back block of the brief, as
   one paragraph of at most 15 lines that `handback.py` reads: the line
   `Hand-back:` and one `<label>: <value>` line per field, a line without a
