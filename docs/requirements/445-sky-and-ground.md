@@ -114,7 +114,7 @@ The map of the horizon repository is no slice here: it waits for the next cosmos
 
 What stays true whatever the hub does, and what the text beside the switches says:
 
-- The elevation tiles come from servers in the USA. The copy in the EU, `elevation-tiles-prod-eu`, refuses everybody (tried on 23 December 2026); slice 5 tries it again and takes it if it answers.
+- The elevation tiles come from servers in the USA. The copy in the EU, `elevation-tiles-prod-eu`, refused every request without an account (tried on 23 December 2026). Whoever builds slice 5 tries it again and writes it into the code instead if it answers.
 - Both services see the address of the host, which often tells the town by itself. On a journey the hub still names the saved cell, so the other network and the home cell can be linked.
 - Two middle tiles after a corrected place tell that the place lies near their common edge. Near 31.4°, 64.7° and 77.7° latitude `horizon.js` changes its zoom inside a tile, and the square can shrink to a strip of 4 km.
 
@@ -267,7 +267,7 @@ flowchart TD
 
 ### Slice 5: the real skyline
 
-- [ ] With the switch off the hub sends no request to `s3.amazonaws.com`; turning it on needs the passkey, and so does a new place while it is on; turning it off, clearing the place and a new middle tile delete `/state/sky/`, during a running load too.
+- [ ] With the switch off the hub sends no request for elevation tiles; turning it on needs the passkey, and so does a new place while it is on; turning it off, clearing the place and a new middle tile delete `/state/sky/`, during a running load too.
 - [ ] The hub asks for the whole block in a fixed order, never for a tile a browser names, and at most 3 blocks a day. 1,000 random places in one middle tile give the same block, also in row 346 of zoom 10, where the size could tell the latitude, and the block holds every tile `tilesAround` of `horizon.js` names.
 - [ ] The fake server sees https and exactly the headers named under Security; a wrong certificate is refused.
 - [ ] Without the guard header both routes refuse, whatever tile is named and whether the switch is on or off, with the same body. With sign-in on they refuse a cookie without the token of the tab, a token without the cookie, and both after sign-out and after the session has ended.
