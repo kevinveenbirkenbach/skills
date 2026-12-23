@@ -51,7 +51,10 @@ class TestBase(CloudCase):
         with (self.repo / "moved.py").open("a", encoding="utf-8") as file:
             file.write("\n\n" + COMMENT)
         line = len(OLD.splitlines()) + 4
-        self.assertEqual(self._places(COMMENTS, "--base", "origin/main"), [f"moved.py:{line}"])
+        for settings in ("", "*.py -diff\n"):
+            self._write({".gitattributes": settings})
+            with self.subTest(settings=settings):
+                self.assertEqual(self._places(COMMENTS, "--base", "origin/main"), [f"moved.py:{line}"])
 
     def test_links_and_nested_repositories_hold_no_added_line(self):
         self._commit({"new.py": "x = 1\n"})
@@ -370,8 +373,9 @@ class TestCleanCloud(CloudCase):
         self._git("commit", "-q", "-m", "the owner's waiver")
         self._git("push", "-q", "origin", "topic:other")
         self._git("fetch", "-q", "origin")
-        for base, expected in (("origin/other", "0"), ("origin/main", "1")):
-            with self.subTest(base=base):
+        for settings, base, expected in (("", "origin/other", "0"), ("", "origin/main", "1"), ("* -diff\n", "origin/main", "1")):
+            self._write({".gitattributes": settings})
+            with self.subTest(base=base, settings=settings):
                 table = self._run(CLEAN, "--base", base).stdout
                 self.assertIn(f"| quality | {expected} |", table)
 
