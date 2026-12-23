@@ -102,7 +102,7 @@ PAGE = "per_page=30"
 ISSUES = "1000"
 GONE = ("HTTP 404", "HTTP 410")
 JOBS = ".jobs[] | {id, name, status, conclusion}"
-RUNS = ".workflow_runs[] | {id, status}"
+RUNS = ".workflow_runs[] | {id, status, conclusion}"
 CODEQL = ".[] | {number, rule: .rule.id, path: .most_recent_instance.location.path, line: .most_recent_instance.location.start_line}"
 SECRETS = ".[] | {number, type: .secret_type}"
 LOCATION = ".[0].details | {path, line: .start_line}"

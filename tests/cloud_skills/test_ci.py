@@ -91,7 +91,11 @@ def pull(state: str) -> dict:
 
 
 def run_meta(branch: str) -> dict:
-    return {"text": json.dumps({"status": "completed", "head_sha": HEAD, "head_branch": branch, "head_repository": {"full_name": REPO}})}
+    return {"text": json.dumps({"status": "completed", "conclusion": "failure", "head_sha": HEAD, "head_branch": branch, "head_repository": {"full_name": REPO}})}
+
+
+def run(ident: int, conclusion: str | None) -> dict:
+    return {"id": ident, "status": "completed" if conclusion else "in_progress", "conclusion": conclusion}
 
 
 def job(ident: int, conclusion: str) -> dict:
@@ -121,7 +125,7 @@ class CloudCase(unittest.TestCase):
         self.env = {"PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}", "HOME": str(self.home), "CLAUDE_CODE_REMOTE": "true"}
         for argv in (["init", "-q", "-b", BRANCH], ["remote", "add", "origin", f"https://github.com/{REPO}.git"]):
             subprocess.run(["git", *argv], cwd=self.repo, env=self.env, check=True)
-        self.answers = {}
+        self.answers = {BASE: {"text": "trunk\n"}}
         self.world()
 
     def world(self, laptop: list | None = None, **more: dict) -> None:
@@ -170,13 +174,13 @@ class TestArtifacts(CloudCase):
         done = self.failures()
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn(f"repo={REPO}", done.stdout)
-        self.assertIn("\nyours: ", done.stdout)
+        self.assertIn("rest: yours: ", done.stderr)
         self.assertIn("cluster 1 (2 jobs): Timeout on host <n>.<n>.<n>.<n> after <n>s", done.stdout)
         self.assertEqual(len(list((self.home / "council" / "logs" / "session" / "ci-logs-7").glob("*.log"))), 2)
 
     def test_the_run_of_another_branch_is_not_yours(self):
         self.answer("actions/runs/7", run_meta("main"))
-        self.assertIn("\nnot yours: main in owner/core", self.failures().stdout)
+        self.assertIn("rest: not yours: main in owner/core", self.failures().stderr)
 
     def test_a_refused_log_is_an_open_cause_and_its_signed_url_stays_hidden(self):
         self.answer("actions/jobs/3/logs", {"error": 'Get "https://store.example/a/b.zip?sig=SECRET": Forbidden'})
@@ -199,7 +203,7 @@ class TestArtifacts(CloudCase):
 class TestTrack(CloudCase):
     def red(self) -> str:
         self.answer("pulls/42", pull("open"))
-        self.answer(f"actions/runs?head_sha={HEAD}", {"items": [{"id": 7, "status": "completed"}]})
+        self.answer(f"actions/runs?head_sha={HEAD}", {"items": [run(7, "failure")]})
         self.answer("actions/runs/7/jobs", {"items": [job(1, "failure"), job(2, "success")]})
         self.answer("actions/jobs/1/logs", {"text": LOG})
         return self.add("pr", REPO, "42")[0]
@@ -220,19 +224,29 @@ class TestTrack(CloudCase):
     def test_an_acked_line_that_is_red_again_on_the_next_commit_is_still_said_to_be_red(self):
         target = self.red()
         self.track("ack", self.track("poll", target).stdout.split("\t")[0], "--verdict", "fixed")
-        self.answer(f"actions/runs?head_sha={HEAD}", {"items": [{"id": 8, "status": "completed"}]})
+        self.answer(f"actions/runs?head_sha={HEAD}", {"items": [run(8, "failure")]})
         self.answer("actions/runs/8/jobs", {"items": [job(3, "failure"), job(4, "success")]})
         self.answer("actions/jobs/3/logs", {"text": LOG})
         self.track("add", "pr", REPO, "42")
         done = self.track("poll", target)
         self.assertEqual((done.returncode, done.stdout), (20, ""))
-        self.assertIn("rest: run 8 is red: 1 of 2 jobs failed: deploy (3)", done.stderr)
-        self.answer("actions/runs/8/jobs", {"items": [job(3, "success"), job(4, "skipped")]})
-        self.track("add", "pr", REPO, "42")
-        self.assertIn("rest: run 8 is green: 1 of 2 jobs passed", self.track("poll", target).stderr)
-        self.answer("actions/runs/8/jobs", {"items": [job(3, "action_required"), job(4, "success")]})
-        self.track("add", "pr", REPO, "42")
-        self.assertIn("rest: run 8 is red: 1 of 2 jobs failed", self.track("poll", target).stderr)
+        self.assertIn("rest: run 8 is red: 1 of 2 jobs passed, 1 failed: deploy (3)", done.stderr)
+
+    def test_only_a_run_that_ended_well_with_a_passed_job_is_said_to_be_green(self):
+        target = self.red()
+        for end, ends, said_so in (
+            ("success", ("success", "skipped"), "is green: 1 of 2 jobs passed, none failed"),
+            ("success", ("success", "failure"), "is green: 1 of 2 jobs passed, 1 failed: deploy (2)"),
+            ("failure", ("success", "action_required"), "is red: 1 of 2 jobs passed, 1 failed: deploy (2)"),
+            ("cancelled", ("success", "skipped"), "is red: it ended as cancelled"),
+            ("skipped", ("skipped", "skipped"), "ran no job: nothing was checked, not green"),
+            (None, ("success", "success"), "is not done: 2 of 2 jobs passed"),
+        ):
+            with self.subTest(end=end, ends=ends):
+                self.answer(f"actions/runs?head_sha={HEAD}", {"items": [run(8, end)]})
+                self.answer("actions/runs/8/jobs", {"items": [job(number, one) for number, one in enumerate(ends, 1)]})
+                self.track("add", "pr", REPO, "42")
+                self.assertIn(f"rest: run 8 {said_so}", self.track("poll", target).stderr)
 
     def test_add_tells_the_own_pull_request_from_another_ones(self):
         self.answer("pulls/42", pull("open"))
@@ -240,19 +254,12 @@ class TestTrack(CloudCase):
         subprocess.run(["git", "checkout", "-q", "-b", "other"], cwd=self.repo, env=self.env, check=True)
         self.assertIn("rest: not yours", self.track("add", "pr", REPO, "42").stderr)
 
-    def test_a_run_still_going_is_not_green_though_all_jobs_so_far_passed(self):
-        self.red()
-        self.answer("actions/runs/7", {"text": json.dumps({**json.loads(run_meta(BRANCH)["text"]), "id": 7, "status": "in_progress"})})
-        self.answer("actions/runs/7/jobs", {"items": [job(2, "success")]})
-        done = self.track("poll", self.add("run", REPO, "7")[0])
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertIn("rest: run 7 is not done", done.stderr)
-
     def test_the_default_branch_is_nobodys_own_even_when_checked_out(self):
         subprocess.run(["git", "checkout", "-q", "-b", "trunk"], cwd=self.repo, env=self.env, check=True)
-        self.assertIn("rest: yours", self.track("add", "branch", REPO, "trunk").stderr)
-        subprocess.run(["git", "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk"], cwd=self.repo, env=self.env, check=True)
         self.assertIn("rest: not yours", self.track("add", "branch", REPO, "trunk").stderr)
+        self.answers[BASE] = {"text": "main\n"}
+        self.world()
+        self.assertIn("rest: yours", self.track("add", "branch", REPO, "trunk").stderr)
 
     def test_a_job_name_forges_no_note_of_its_own(self):
         target = self.red()
@@ -261,12 +268,9 @@ class TestTrack(CloudCase):
         self.assertEqual([line.split(":")[1] for line in notes], [" run 7 is red"], notes)
         self.assertNotIn("\x1b", "".join(notes))
 
-    def test_a_skipped_run_and_a_commit_without_a_run_are_said_to_be_unchecked(self):
+    def test_a_commit_without_a_run_is_said_to_be_unchecked(self):
         target = self.red()
-        self.answer("actions/runs/7/jobs", {"items": [job(1, "skipped")]})
-        self.assertIn("run 7 ran no job: nothing was checked, not green", self.track("poll", target).stderr)
         self.answer(f"actions/runs?head_sha={HEAD}", {"items": []})
-        self.track("add", "pr", REPO, "42")
         done = self.track("poll", target)
         self.assertEqual(done.returncode, 0)
         self.assertIn("no Actions run for commit aaaaaaaaaa: nothing was checked", done.stderr)
@@ -287,7 +291,7 @@ class TestTrack(CloudCase):
         self.answer("pulls/42/ccr/review_threads", {"text": json.dumps(threads)})
         target = self.add("comments", REPO, "42")[0]
         found = {tuple(line.split("\t")[2::2]) for line in self.track("poll", target).stdout.splitlines()}
-        self.assertEqual(found, {("comment bot", "Score 80"), ("comment owner", "Please also check the log"), ("thread bot", "b.py:5 typo")})
+        self.assertEqual(found, {("comment bot", "Score 80"), ("comment owner", "Please also check the log"), ("thread bot", "a.py:4 unchecked index"), ("thread bot", "b.py:5 typo")})
 
     def test_a_reply_that_quotes_the_agents_footer_is_the_owners(self):
         self.answer("pulls/42", pull("open"))
@@ -301,10 +305,16 @@ class TestTrack(CloudCase):
     def test_a_post_of_the_agent_hides_no_word_said_before_it(self):
         self.answer("pulls/42", pull("open"))
         self.answer("issues/42/comments", {"items": [said(1, "owner", "Stop"), {**said(2, "owner", "a radio post"), "performed_via_github_app": {"slug": "claude"}}]})
-        self.answer("pulls/42/comments", {"items": []})
-        self.answer("pulls/42/ccr/review_threads", {"text": "[]"})
-        done = self.track("poll", self.add("comments", REPO, "42")[0])
-        self.assertEqual([line.split("\t")[4] for line in done.stdout.splitlines()], ["Stop"], done.stderr)
+        self.answer("pulls/42/comments", {"items": [said(11, "bot", "typo"), said(12, "owner", "Do not rename it"), said(13, "owner", f"Renamed.{FOOTER}")]})
+        self.answer("pulls/42/ccr/review_threads", {"text": json.dumps([{"resolved": False, "path": "a.py", "line": 4, "comment_ids": [11, 12, 13]}])})
+        target = self.add("comments", REPO, "42")[0]
+        done = self.track("poll", target)
+        self.assertEqual({line.split("\t")[4] for line in done.stdout.splitlines()}, {"Stop", "a.py:4 Do not rename it"}, done.stderr)
+        for line in done.stdout.splitlines():
+            self.track("ack", line.split("\t")[0], "--verdict", "answered")
+        self.answer("pulls/42/comments", {"items": [said(11, "bot", "typo"), said(12, "owner", "Do not rename it"), said(13, "owner", f"Renamed.{FOOTER}"), said(14, "owner", f"Undone.{FOOTER}")]})
+        self.answer("pulls/42/ccr/review_threads", {"text": json.dumps([{"resolved": False, "path": "a.py", "line": 4, "comment_ids": [11, 12, 13, 14]}])})
+        self.assertEqual(self.track("poll", target).stdout, "")
 
     def test_a_refused_kind_of_alert_stays_an_error_and_never_hides_the_other(self):
         self.answer("code-scanning/alerts?state=open", {"error": "gh: Resource not accessible by integration (HTTP 403)"})
@@ -402,6 +412,17 @@ class TestWait(CloudCase):
         self.assertEqual(self.wait(probe).returncode, 0)
         shutil.rmtree(copy)
         self.assertEqual([self.wait(probe).returncode for _ in range(2)], [10, 3])
+
+    def test_a_change_beside_a_probe_that_was_gone_is_still_reported(self):
+        log = self.base / "a.log"
+        words = (f"log:{log}:ERROR", f"ref:{self.base}/copy:HEAD")
+        with mock.patch.dict(os.environ, self.env):
+            wait = self.module("wait")
+            wait.keep(words, {words[0]: "0", words[1]: wait.GONE})
+            log.write_text("ERROR\n", encoding="utf-8")
+            with mock.patch.dict(wait.READERS, {"ref": lambda _: "abc"}), contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(wait.main(["--interval", "1", "--timeout", "1", *words]), 10)
+        self.assertEqual(out.getvalue(), f"{words[0]}: 0 -> 1\n{words[1]}: unreadable -> abc\n")
 
     def test_a_queue_the_session_does_not_have_is_unreadable_not_absent(self):
         done = self.wait("queue:gate-1")

@@ -59,7 +59,7 @@ ALERTS = re.compile(r"/(?:code|secret)-scanning/alerts")
 HEAD_RUNS = re.compile(r"/actions/runs\?head_sha=(\w+)")
 RUN_JOBS = re.compile(r"/actions/runs/(\d+)/jobs")
 RUN = re.compile(r"/actions/runs/(\d+)$")
-STATES: dict[str, str] = {}
+ENDS: dict[str, str | None] = {}
 NOTED: set[str] = set()
 
 
@@ -80,27 +80,29 @@ def left() -> float:
 def capped(tool: str, interval: float, timeout: float) -> tuple[float, float]:
     """Returns:
         (interval, timeout) unchanged outside a cloud session; there the
-        timeout is cut to what is left of this call's CALL_SECONDS, less
-        LAST_LOOK_SECONDS in which a look begun last can still end, and one
-        above CALL_SECONDS also cuts the interval to LOOK_SECONDS and says so
-        in one stderr line of tool.
+        interval is cut to LOOK_SECONDS and the timeout to what is left of
+        this call's CALL_SECONDS, less LAST_LOOK_SECONDS in which a look begun
+        last can still end; one above CALL_SECONDS is named in one stderr line
+        of tool.
     """
     if not cloud():
         return interval, timeout
-    longest = left() - LAST_LOOK_SECONDS
-    if timeout <= CALL_SECONDS:
-        return interval, min(timeout, longest)
     every = min(interval, LOOK_SECONDS)
-    print(f"{tool}: a cloud session looks every {every:g} s for {CALL_SECONDS} s at most, not for {timeout:g}; exit 0 means nothing new so far, call again", file=sys.stderr)
-    return every, longest
+    if timeout > CALL_SECONDS:
+        print(f"{tool}: a cloud session looks every {every:g} s for {CALL_SECONDS} s at most, not for {timeout:g}; exit 0 means nothing new so far, call again", file=sys.stderr)
+    return every, min(timeout, left() - LAST_LOOK_SECONDS)
+
+
+def plain(text: str) -> str:
+    """Returns:
+        text with a space for every control character: a job or branch name
+        somebody else chose could else forge a note or move the terminal.
+    """
+    return "".join(char if char.isprintable() else " " for char in text)
 
 
 def note(text: str) -> None:
-    """Args:
-        text: may hold a name somebody else chose, such as a job's; every
-            control character becomes a space, so it cannot forge a note.
-    """
-    text = "".join(char if char.isprintable() else " " for char in text)
+    text = plain(text)
     if text not in NOTED:
         NOTED.add(text)
         print(f"rest: {text}", file=sys.stderr)
@@ -231,18 +233,24 @@ def origin() -> str:
     return found[1]
 
 
+@functools.cache
+def default_branch(repo: str) -> str:
+    return get(f"/repos/{repo}", ".default_branch").strip()
+
+
 def mine(repo: str | None, branch: str | None) -> bool:
     """Args:
         repo: owner/repo of a commit, None when its fork is gone.
         branch: the branch it is the head of.
 
     Returns:
-        Whether that is the branch checked out here and not one everybody
-        shares: main, master or what origin/HEAD names.
+        Whether that is the branch checked out here and not the default one,
+        which everybody shares.
     """
     here, home = git("branch", "--show-current"), ORIGIN.search(git("remote", "get-url", "origin"))
-    shared = {"main", "master", git("symbolic-ref", "--short", "refs/remotes/origin/HEAD").removeprefix("origin/")}
-    return bool(here and home and repo) and here not in shared and (repo.lower(), branch) == (home[1].lower(), here)
+    if not (here and home and repo) or (repo.lower(), branch) != (home[1].lower(), here):
+        return False
+    return here != default_branch(repo)
 
 
 def whose(repo: str | None, branch: str | None) -> str:
@@ -251,7 +259,7 @@ def whose(repo: str | None, branch: str | None) -> str:
     """
     if mine(repo, branch):
         return f"yours: {branch} is the branch of this session"
-    return f"not yours: {branch or 'gone'} in {repo or 'a deleted fork'}, this session is on {git('branch', '--show-current') or 'no branch'}; name what is red, never touch it"
+    return plain(f"not yours: {branch or 'gone'} in {repo or 'a deleted fork'}, this session is on {git('branch', '--show-current') or 'no branch'}; name what is red, never touch it")
 
 
 def pull(repo: str, number: str) -> dict:
@@ -301,79 +309,119 @@ def issues(argv: list[str]) -> str:
     return json.dumps([{"number": item["number"], "title": item["title"]} for item in listing(path) if "pull_request" not in item])
 
 
+def node(item: dict, author: str | None) -> dict:
+    """Args:
+        item: a comment as REST gives it.
+        author: the login the session writes under, None on a pull request
+            that is not its own.
+
+    Returns:
+        The comment as GraphQL gives it, by SESSION when a session wrote it:
+        the APP posted it or it ends with the MARK of its footer, as one in
+        the middle was quoted.
+    """
+    login = (item["user"] or {}).get("login")
+    marked = (item.get("performed_via_github_app") or {}).get("slug") == APP or MARK.search(item["body"])
+    return {"id": f"comment-{item['id']}", "author": {"login": SESSION if login == author and marked else login}, "body": item["body"]}
+
+
+def thread(item: dict, notes: dict[int, dict]) -> dict:
+    """Args:
+        item: {resolved, path, line, comment_ids} of one review thread.
+        notes: every review comment as node(), by its id.
+
+    Returns:
+        The thread as GraphQL gives it, with and named by its last comment
+        not by SESSION, so a new one makes it news again; with none it holds
+        no comment, which is no news.
+    """
+    others = [notes[ident] for ident in item["comment_ids"] if ident in notes and notes[ident]["author"]["login"] != SESSION]
+    last = others[-1:]
+    return {"id": "".join(f"thread-{said['id']}" for said in last), "isResolved": item["resolved"], "path": item["path"], "line": item["line"], "comments": {"nodes": last}}
+
+
 def comments(argv: list[str]) -> str:
     """Returns:
         The answer to track.py's COMMENTS query. The agent and the owner
-        write under one login, so on the session's own pull request the
-        author is SESSION and only what the APP posted or what ends with the
-        MARK of its footer is by it; one in the middle was quoted. A thread is
-        named by its last comment: a new one makes it news again. The own
-        comments of the conversation come first: they go there as radio
-        posts too, so none of them answers what was said before.
+        write under one login, so the author of the session's own pull request
+        is SESSION. None of its comments answers what was said before, as
+        radio posts are among them, so those of the conversation come first.
     """
     fields = dict(value.split("=", 1) for flag, value in itertools.pairwise(argv) if flag in ("-f", "-F"))
     repo, number = f"{fields['owner']}/{fields['name']}", fields["number"]
     found = pull(repo, number)
-    own = mine(found["repo"], found["branch"])
+    author = found["author"] if mine(found["repo"], found["branch"]) else None
     note(whose(found["repo"], found["branch"]))
 
-    def node(item: dict) -> dict:
-        login = (item["user"] or {}).get("login")
-        marked = (item.get("performed_via_github_app") or {}).get("slug") == APP or MARK.search(item["body"])
-        by_agent = own and login == found["author"] and marked
-        return {"id": f"comment-{item['id']}", "author": {"login": SESSION if by_agent else login}, "body": item["body"]}
-
     threads = json.loads(get(f"/repos/{repo}/pulls/{number}/ccr/review_threads"))
-    notes = {item["id"]: node(item) for item in listing(f"/repos/{repo}/pulls/{number}/comments")}
-    talk = sorted((node(item) for item in listing(f"/repos/{repo}/issues/{number}/comments")), key=lambda item: item["author"]["login"] != SESSION)
-    nodes = [
-        {"id": f"thread-{item['comment_ids'][-1]}", "isResolved": item["resolved"], "path": item["path"], "line": item["line"],
-         "comments": {"nodes": [notes[ident] for ident in item["comment_ids"] if ident in notes]}}
-        for item in threads
-    ]
-    answer = {"state": found["state"], "author": {"login": SESSION if own else found["author"]}, "reviewThreads": {"nodes": nodes}, "comments": {"nodes": talk}}
+    notes = {item["id"]: node(item, author) for item in listing(f"/repos/{repo}/pulls/{number}/comments")}
+    talk = sorted((node(item, author) for item in listing(f"/repos/{repo}/issues/{number}/comments")), key=lambda item: item["author"]["login"] != SESSION)
+    nodes = [thread(item, notes) for item in threads]
+    answer = {"state": found["state"], "author": {"login": SESSION if author else found["author"]}, "reviewThreads": {"nodes": nodes}, "comments": {"nodes": talk}}
     return json.dumps({"data": {"repository": {"pullRequest": answer}}})
 
 
-def verdict(jobs: list[dict], ended: bool) -> str:
+def tally(jobs: list[dict]) -> str:
+    red = [job["name"] for job in jobs if job["conclusion"] not in FINE]
+    more = " ..." if len(red) > NAMED else ""
+    failed = f"{len(red)} failed: {', '.join(red[:NAMED])}{more}" if red else "none failed"
+    return f"{sum(job['conclusion'] == 'success' for job in jobs)} of {len(jobs)} jobs passed, {failed}"
+
+
+def verdict(jobs: list[dict], end: str | None) -> str:
     """Args:
         jobs: {name, status, conclusion} of every job of one run so far; one
             that needs another joins the list only after that one.
-        ended: whether the run itself is completed.
+        end: the conclusion of the run, None while it goes; `success` also
+            when a job failed that its workflow allows to fail.
     """
-    red = [job["name"] for job in jobs if job["conclusion"] not in FINE]
-    passed = sum(job["conclusion"] == "success" for job in jobs)
-    if red:
-        return f"is red: {len(red)} of {len(jobs)} jobs failed: {', '.join(red[:NAMED])}{' ...' if len(red) > NAMED else ''}"
-    if not ended:
-        return f"is not done: {passed} of {len(jobs)} jobs passed so far, none failed"
-    if not passed:
+    found = {job["conclusion"] for job in jobs}
+    if end == "success" and end in found:
+        return f"is green: {tally(jobs)}"
+    if found - set(FINE):
+        return f"is red: {tally(jobs)}"
+    if end is None:
+        return f"is not done: {tally(jobs)} so far"
+    if end in FINE:
         return "ran no job: nothing was checked, not green (skipped for a draft, or a broken workflow file)"
-    return f"is green: {passed} of {len(jobs)} jobs passed, none failed"
+    return f"is red: it ended as {end}"
 
 
 def judge(path: str, text: str) -> None:
     """Args:
         path: a GET just answered; the runs of a commit get a note when there
-            is none, the jobs of a run get its verdict() with the status the
-            run had when it was asked for before them.
+            is none, the jobs of a run get its verdict() with the end the run
+            had when it was asked for before them.
         text: its answer, one JSON object per line, for a single run one.
     """
     commit, run, jobs = HEAD_RUNS.search(path), RUN.search(path), RUN_JOBS.search(path)
     if commit and not text.strip():
         note(f"no Actions run for commit {commit[1][:10]}: nothing was checked, not green ([skip ci], or not started yet)")
     if commit:
-        STATES.update((str(found["id"]), found["status"]) for found in map(json.loads, text.splitlines()))
+        ENDS.update((str(found["id"]), found["conclusion"]) for found in map(json.loads, text.splitlines()))
     if run:
-        STATES[run[1]] = json.loads(text)["status"]
+        ENDS[run[1]] = json.loads(text)["conclusion"]
     if jobs:
-        note(f"run {jobs[1]} {verdict([json.loads(line) for line in text.splitlines()], STATES.get(jobs[1]) == 'completed')}")
+        note(f"run {jobs[1]} {verdict([json.loads(line) for line in text.splitlines()], ENDS.get(jobs[1]))}")
+
+
+def named(text: str) -> str:
+    """Args:
+        text: the jobs of a run, one JSON object per line.
+
+    Returns:
+        text with each name plain(), as the callers print it.
+    """
+    jobs = [json.loads(line) for line in text.splitlines()]
+    return "".join(json.dumps({**job, "name": plain(job["name"])}) + "\n" for job in jobs)
 
 
 def rest(argv: list[str]) -> str:
     path = next(item for item in argv if item.startswith("/repos/"))
     jq = argv[argv.index("--jq") + 1] if "--jq" in argv else None
     text = "".join(pages(path, jq)) if "--paginate" in argv else get(path, jq)
+    if RUN_JOBS.search(path):
+        text = named(text)
     judge(path, text)
     return text
 
