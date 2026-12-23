@@ -344,9 +344,12 @@ class TestNineMinutes(CloudCase):
     def test_a_wait_of_nine_minutes_is_taken_as_asked_without_a_warning(self):
         said_out = io.StringIO()
         with mock.patch.dict(os.environ, self.env), contextlib.redirect_stderr(said_out):
-            interval, timeout = self.module("rest").capped("track", 60, 540)
+            rest = self.module("rest")
+            interval, timeout = rest.capped("track", 60, 540)
+            pause, _ = rest.capped("track", 500, 540)
         self.assertEqual((interval, said_out.getvalue()), (60, ""))
         self.assertTrue(470 < timeout <= 480)
+        self.assertLess(pause, timeout)
 
     def test_a_long_wait_looks_several_times_and_ends_within_nine_minutes(self):
         self.answer("issues?state=open", {"items": []})
