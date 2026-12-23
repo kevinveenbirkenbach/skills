@@ -30,16 +30,17 @@ git fetch --tags origin
 ## 2. Sort into sections
 
 - A price, a date, a promise, a quote or the name of a customer that only
-  the task text gives stays out of the entry, which everybody can read. One statement
-  of the task is one question; then go on. The question is public too and
-  never holds the fact:
+  the task text gives stays out of the entry, which everybody can read. One
+  statement of the task is one question, a price with `--operator money`; then
+  go on. When `kvb-release` runs you, do step 3 of its `cloud.md` instead: one
+  question for all texts. The question is public too and never holds the fact:
 
   ```bash
   cloud-agent ask --operator public-name --way "left out of the entry" \
     "<tag>: may the changelog name the customer the task gives for the restore fix?"
   ```
 
-- A contributor without a URL in earlier entries: a commit address
+- A contributor without a URL in earlier entries: a commit address (`%aE`)
   `<number>+<login>@users.noreply.github.com` gives
   `https://github.com/<login>`. Without that the line stays out; name the
   person below the message and ask for the URL, never with the e-mail
@@ -56,10 +57,13 @@ other than on the laptop, the entry goes into `CHANGELOG.md` on your branch:
    starts with `# Changelog`. A version heading would tell pkgmgr that the
    version is out.
 2. Lint the changed `CHANGELOG.md` itself, as `lint.md` step 4 does with a
-   copy.
-3. Commit that file alone as `docs(changelog): entry for <tag>` and push your
-   own branch. The commit body says: `pkgmgr release` writes the entry
-   itself, so whoever releases passes the message and first deletes the
-   *Unreleased* heading with its block.
+   copy, or by hand as `special.md` says.
+3. Commit that file alone as `docs(changelog): entry for <tag>`. The commit
+   body says: `pkgmgr release` writes the entry itself, so whoever releases
+   passes the message and first deletes the *Unreleased* heading with its
+   block.
+4. Search the commit for each fact you left out (`git show | grep -inF
+   "<fact>"`), then push your own branch; within `kvb-release` its step 5
+   comes before the push.
 
 Never touch a version file, set a tag or run `pkgmgr release` here.

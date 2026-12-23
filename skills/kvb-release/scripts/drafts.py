@@ -4,14 +4,15 @@
 Args:
     --repo DIR: the repository the release is cut from.
     --drafts DIR: the folder with brief.yml, listen.yml and every draft.
-    FILE=MIN-MAXUNIT: one per draft: its path below --drafts and the bounds
-        of its channel. UNIT is w (words), c (characters) or c23 (characters,
-        each link counted as 23, as Mastodon does).
+    [CHANNEL/LANGUAGE:]FILE=MIN-MAXUNIT: one per draft: its path below
+        --drafts and the bounds of its channel. UNIT is w (words), c
+        (characters) or c23 (characters, each link counted as 23, as Mastodon
+        does). A FILE that is not CHANNEL/LANGUAGE.EXT says both in front.
 
 Checks:
     listen.yml: holds tag, languages, audience, highlights, leave_out,
-        channels and assumptions, and at least one draft is named for each
-        channel but the changelog in each language.
+        channels and assumptions; a draft is named for each channel but the
+        changelog in each language, and none for another one.
     brief.yml: each line with a number or a link ends with its place,
         ` # PATH:LINE`, ` # PATH:FIRST-LAST` or ` # COMMIT-OR-TAG`, several
         split by spaces. The place, read from HEAD and never from the working
@@ -22,7 +23,9 @@ Checks:
         dash, no placeholder (TODO, XXX, FIXME, TBD, <...>), no number and no
         link that brief.yml lacks. Of an .html draft only the text a reader
         sees counts, and the links in its tags.
-    brief.yml and each draft: hold no `fact:` that listen.yml lists as open.
+    brief.yml, each draft and, for the channel changelog, what CHANGELOG.md
+        holds in HEAD above its newest version: hold no `fact:` that
+        listen.yml lists as open.
     --drafts: lies outside --repo.
     A number written as a word and what a number means stay unchecked.
 
@@ -43,19 +46,21 @@ import re
 import subprocess
 import sys
 from collections.abc import Iterator
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 
 BRIEF = "brief.yml"
 LISTEN = "listen.yml"
 CHANGELOG = "changelog"
+ENTRIES = "CHANGELOG.md"
 KEYS = ("tag", "languages", "audience", "highlights", "leave_out", "channels", "assumptions")
 MARKUP = (".html", ".htm")
 UNSEEN = re.compile(r"<(style|script)\b.*?</\1\s*>|<!--.*?-->|<[^<>]*>", re.DOTALL | re.IGNORECASE)
 LINK_LENGTH = 23
 THOUSANDS = 3
 EM_DASH = "\u2014"
-BOUNDS = re.compile(r"(.+)=(\d+)-(\d+)(w|c23|c)")
+BOUNDS = re.compile(r"(?:([^:]+/[^:/]+):)?(.+)=(\d+)-(\d+)(w|c23|c)")
+VERSION = re.compile(r"^## \[?v?\d", re.MULTILINE)
 NUMBER = re.compile(r"\d+(?:[.,'\u2019\u00a0\u202f]\d+)*")
 LIST_MARKER = re.compile(r"^[\s>]*\d[.)]\s")
 LINK = re.compile(r"https?://[^\s<>\"'`\])]+")
@@ -70,6 +75,11 @@ Fact = tuple[int, re.Pattern[str]]
 
 
 class Draft(NamedTuple):
+    """Args:
+        slot: the channel and language it is for, as CHANNEL/LANGUAGE.
+    """
+
+    slot: str
     name: str
     low: int
     high: int
@@ -90,9 +100,9 @@ class Known(NamedTuple):
 
 def draft(text: str) -> Draft:
     found = BOUNDS.fullmatch(text)
-    if not found or int(found[2]) > int(found[3]):
+    if not found or int(found[3]) > int(found[4]):
         raise argparse.ArgumentTypeError(f"{text!r} is not FILE=MIN-MAX with w, c or c23")
-    return Draft(found[1], int(found[2]), int(found[3]), found[4])
+    return Draft(found[1] or PurePosixPath(found[2]).with_suffix("").as_posix(), found[2], int(found[3]), int(found[4]), found[5])
 
 
 def numbers(text: str) -> dict[tuple[int, ...], str]:
@@ -242,12 +252,30 @@ def listed(text: str, key: str) -> list[str]:
     return [entry.strip(" \t\"'") for entry in entries if entry.strip()]
 
 
+def slots(listen: str) -> set[str]:
+    """Returns:
+        CHANNEL/LANGUAGE of each draft listen.yml asks for.
+    """
+    languages = listed(listen, "languages")
+    return {f"{channel}/{language}" for channel in listed(listen, "channels") if channel != CHANGELOG for language in languages}
+
+
 def unasked(listen: str, drafts: list[Draft]) -> Iterator[str]:
-    asked = {key: listed(listen, key) for key in ("languages", "channels")}
-    yield from (f"{LISTEN}: {key} names nothing" for key, entries in asked.items() if not entries)
-    wanted = len([channel for channel in asked["channels"] if channel != CHANGELOG]) * len(asked["languages"])
-    if len(drafts) < wanted:
-        yield f"{LISTEN}: asks for {wanted} drafts, {len(drafts)} are named"
+    yield from (f"{LISTEN}: {key} names nothing" for key in ("languages", "channels") if not listed(listen, key))
+    wanted = slots(listen)
+    yield from (f"{LISTEN}: asks for {slot}, no draft is named for it" for slot in sorted(wanted - {one.slot for one in drafts}))
+    yield from (f"{one.name}: {LISTEN} asks for no {one.slot}" for one in drafts if one.slot not in wanted)
+
+
+def published(repo: Path, listen: str, facts: list[Fact]) -> Iterator[str]:
+    if CHANGELOG not in listed(listen, "channels"):
+        return
+    try:
+        text = git(repo, "show", f"HEAD:{ENTRIES}")
+    except LookupError:
+        yield f"{LISTEN}: asks for the {CHANGELOG}, HEAD holds no {ENTRIES}"
+        return
+    yield from told(VERSION.split(text, maxsplit=1)[0], facts, ENTRIES)
 
 
 def length(text: str, unit: str) -> int:
@@ -299,6 +327,7 @@ def findings(repo: Path, folder: Path, drafts: list[Draft]) -> list[str]:
         *([f"{folder}: lies inside the repository, where a commit would publish it"] if inside else []),
         *(f"{LISTEN}: no {key}" for key in KEYS if not re.search(rf"^{key}:", listen, re.MULTILINE)),
         *unasked(listen, drafts),
+        *published(repo, listen, facts),
         *told(brief, facts, BRIEF),
         *unproven(repo, masked(brief, facts), tag[1] if tag else ""),
         *checked(folder, drafts, known),
@@ -317,7 +346,7 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description="Check the drafts of a release before they are handed over.")
     parser.add_argument("--repo", required=True, type=Path)
     parser.add_argument("--drafts", required=True, type=Path)
-    parser.add_argument("files", nargs="+", type=draft, metavar="FILE=MIN-MAXUNIT")
+    parser.add_argument("files", nargs="+", type=draft, metavar="[CHANNEL/LANGUAGE:]FILE=MIN-MAXUNIT")
     args = parser.parse_args(argv)
     try:
         found = findings(args.repo, args.drafts, args.files)

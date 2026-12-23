@@ -25,6 +25,10 @@ Fixed:
 - Backup: reads 1,200 files a minute
 
 More: <https://example.org>.
+
+## [1.3.0] - 2026-03-09
+
+- Restore: works for Example Works, too
 """
 LISTEN = f"""tag: v1.4.0
 languages: [en]
@@ -40,6 +44,7 @@ open:
   - fact: 49 EUR
     about: the price the task names
 """
+MAILED = LISTEN.replace("mastodon]", "mastodon, newsletter]")
 BRIEF = """version: 1.4.0
 languages: [en]
 headline: Restores finish in half the time
@@ -61,9 +66,10 @@ BROKEN = (
     ("a placeholder", "blog/en.md", "Dear <first name>\n", "blog/en.md:1: placeholder <first name>"),
     ("a word left to do", "blog/en.md", "Restores.\nTODO\n", "blog/en.md:2: placeholder TODO"),
     ("a number that looks like a list", "blog/en.md", "Now it runs for\n75. That is a lot.\n", "blog/en.md:2: 75 is not in brief.yml"),
-    ("a language without its draft", "listen.yml", LISTEN.replace("[en]", "[en, fr]"), "listen.yml: asks for 4 drafts, 2 are named"),
+    ("a language without its draft", "listen.yml", LISTEN.replace("[en]", "[en, fr]"), "listen.yml: asks for mastodon/fr, no draft is named for it"),
     ("a key that names nothing", "listen.yml", LISTEN.replace("[en]", "[]"), "listen.yml: languages names nothing"),
-    ("a channel without its draft", "listen.yml", LISTEN.replace("[changelog, blog, mastodon]", "\n  - changelog\n  - blog\n  - mastodon\n  - whatsapp"), "listen.yml: asks for 3 drafts, 2 are named"),
+    ("a channel without its draft", "listen.yml", LISTEN.replace("[changelog, blog, mastodon]", "\n  - changelog\n  - blog\n  - mastodon\n  - whatsapp"), "listen.yml: asks for whatsapp/en, no draft is named for it"),
+    ("a channel the task leaves out", "listen.yml", LISTEN.replace("mastodon]", "whatsapp]"), "mastodon/en.txt: listen.yml asks for no mastodon/en"),
     ("too few words", "blog/en.md", "Restores are fast.\n", "blog/en.md: 3w, allowed 5-20w"),
     ("a draft nobody named", "blog/fr.md", "Text\n", "blog/fr.md: not named, so nothing checks it"),
     ("a number without a place", "brief.yml", BRIEF.replace("  # CHANGELOG.md:7\n", "\n"), "brief.yml:5: 40 has no place beside it"),
@@ -160,8 +166,26 @@ class TestDrafts(CloudCase):
 
     def test_a_missing_draft_is_named(self):
         self.write(GOOD)
-        done = self.check(*NAMED, "blog/fr.md=5-20w")
-        self.assertEqual((done.returncode, done.stdout), (1, "blog/fr.md: missing\n"))
+        done = self.check(*NAMED, "blog/en:blog/long.md=5-20w")
+        self.assertEqual((done.returncode, done.stdout), (1, "blog/long.md: missing\n"))
+
+    def test_a_file_name_of_the_project_says_its_channel_and_language_in_front(self):
+        self.write({name.replace("blog/en", "post-en"): text for name, text in GOOD.items()})
+        for name, code in (("blog/en:post-en.md=5-20w", 0), ("post-en.md=5-20w", 1)):
+            with self.subTest(name=name):
+                done = self.check(name, NAMED[1])
+                self.assertEqual(done.returncode, code, done.stdout + done.stderr)
+
+    def test_the_entry_on_the_branch_holds_no_open_fact(self):
+        self.write(GOOD)
+        for case, text, finding in (("in the entry", CHANGELOG.replace("full backup", "full backup of Example Works"), "CHANGELOG.md:7: holds the open fact of listen.yml:10\n"),
+                                    ("no file", None, "listen.yml: asks for the changelog, HEAD holds no CHANGELOG.md\n")):
+            with self.subTest(case=case):
+                (self.repo / "CHANGELOG.md").unlink() if text is None else (self.repo / "CHANGELOG.md").write_text(text, encoding="utf-8")
+                self.git("commit", "--quiet", "--all", "--message", "docs(changelog): entry for v1.4.0")
+                done = self.check(*NAMED)
+                self.assertEqual(done.returncode, 1, done.stderr)
+                self.assertIn(finding, done.stdout)
 
     def test_an_open_fact_is_found_across_a_line_break_and_never_shown(self):
         for name, text, row in (("blog/en.md", "It costs 49 EUR now, and\nall of example\nworks well with it.\n", 2), ("brief.yml", f"{BRIEF}quote: {CUSTOMER} pays 49 EUR\n", 10)):
@@ -183,13 +207,13 @@ class TestDrafts(CloudCase):
 
     def test_a_page_counts_what_a_reader_sees_and_the_links_in_its_tags(self):
         page = '<style>\np { width: 600px }\n</style>\n<p class="w7">Back in <b>40 s</b><!-- 8 --></p>\n<a href="https://example.org/releases/14">Read</a>\n'
-        self.write({**GOOD, "newsletter/en.html": page})
+        self.write({**GOOD, "listen.yml": MAILED, "newsletter/en.html": page})
         done = self.check(*NAMED, "newsletter/en.html=5-5w")
         self.assertEqual((done.returncode, done.stderr), (0, ""), done.stdout)
-        self.write({**GOOD, "newsletter/en.html": page.replace("40 s", "41 s").replace("releases/14", "other")})
+        self.write({**GOOD, "listen.yml": MAILED, "newsletter/en.html": page.replace("40 s", "41 s").replace("releases/14", "other")})
         done = self.check(*NAMED, "newsletter/en.html=5-5w")
         self.assertEqual(done.stdout.splitlines(), ["newsletter/en.html:4: 41 is not in brief.yml", "newsletter/en.html:5: https://example.org/other is not in brief.yml"])
-        self.write({**GOOD, "newsletter/en.html": page.replace("Back in", "Back &mdash;")})
+        self.write({**GOOD, "listen.yml": MAILED, "newsletter/en.html": page.replace("Back in", "Back &mdash;")})
         done = self.check(*NAMED, "newsletter/en.html=5-5w")
         self.assertEqual(done.stdout, "newsletter/en.html:4: em dash\n")
 
