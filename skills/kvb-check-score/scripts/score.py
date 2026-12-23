@@ -56,9 +56,11 @@ import re
 import sys
 import time
 from pathlib import Path
+from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+# Exception: a running hub reloads this file but keeps the journal it imported first, so a name new to journal.py fails there.
 from journal import (
     LABELS,
     append,
@@ -176,26 +178,39 @@ def labels(keys: set[str]) -> tuple[dict, dict]:
     return metrics, extras
 
 
-def gate(args: argparse.Namespace, metrics: dict) -> tuple[str, str, int]:
-    def word(key: str) -> str:
-        return metrics[key]["label"].lower()
+def word(metrics: dict, key: str) -> str:
+    return metrics[key]["label"].lower()
 
+
+def asked(args: argparse.Namespace, metrics: dict) -> list[str]:
+    """Args:
+        args: the parsed flags.
+        metrics: labels() metrics.
+
+    Returns:
+        What the operator must allow before the commit: tokens or velocity
+        over COST_MAX or new, security below SAFE.
+    """
+    value, mark = args.security
+    unsafe = f"{word(metrics, 'security')} {mark}{number(value)} % < {SAFE}" if value < SAFE else None
+    return [text for text in (over(word(metrics, "tokens"), args.efficiency), over(word(metrics, "velocity"), args.speed), unsafe) if text]
+
+
+def gate(args: argparse.Namespace, metrics: dict) -> tuple[str, str, int]:
     if args.critical > 0:
-        return "⛔", f"critical {word('security')} finding: do not commit", 4
+        return "⛔", f"critical {word(metrics, 'security')} finding: do not commit", 4
     failed = []
     if args.fix < FIX_MIN:
-        failed.append(f"{word('fix')} {number(args.fix)} % < {FIX_MIN}")
+        failed.append(f"{word(metrics, 'fix')} {number(args.fix)} % < {FIX_MIN}")
     if args.risk > BREAK_MAX:
-        failed.append(f"{word('break')} {number(args.risk)} % > {BREAK_MAX}")
-    value, mark = args.security
-    unsafe = f"{word('security')} {mark}{number(value)} % < {SAFE}" if value < SAFE else None
-    asks = [text for text in (over(word("tokens"), args.efficiency), over(word("velocity"), args.speed), unsafe) if text]
+        failed.append(f"{word(metrics, 'break')} {number(args.risk)} % > {BREAK_MAX}")
+    asks = asked(args, metrics)
     ask = f"{', '.join(asks)}: ask the operator before the commit" if asks else ""
     if failed:
         return "⛔", "; ".join(part for part in (", ".join(failed), ask) if part), 1
     if asks:
         return "⚠️", ask, 3
-    return "✅", f"{FIX_MIN}/{BREAK_MAX}, {word('tokens')} and {word('velocity')} <= {COST_MAX}, {word('security')} {SAFE} %", 0
+    return "✅", f"{FIX_MIN}/{BREAK_MAX}, {word(metrics, 'tokens')} and {word(metrics, 'velocity')} <= {COST_MAX}, {word(metrics, 'security')} {SAFE} %", 0
 
 
 def diffstat(shortstat: str) -> str:
@@ -226,7 +241,63 @@ def table(header: list[str], row: list[str]) -> str:
     )
 
 
-def main() -> int:
+class Rendered(NamedTuple):
+    """Args:
+        header: the column names of the markdown table.
+        row: its one row.
+        block: the commit message block.
+    """
+
+    header: list[str]
+    row: list[str]
+    block: str
+
+
+def rendered(measured: dict[str, str], quotient: str | None, named: tuple[dict, dict], judged: str) -> Rendered:
+    """Args:
+        measured: per metric key its shown value.
+        quotient: the --value one, None without it.
+        named: labels() of the metric keys.
+        judged: emoji and verdict of the gate.
+
+    Returns:
+        The table and the block, the quotient after the tokens in one and
+        before the score in the other.
+    """
+    metrics, extras = named
+    header = [*(f"{metric['emoji']} {metric['label']}" for metric in metrics.values()), extras["gate"]["label"]]
+    row = [*(measured[key] for key in metrics), judged]
+    lines = [f"{metric['emoji']} {metric['label']}: {measured[key]}" for key, metric in metrics.items()]
+    if quotient:
+        keys, column = list(metrics), f"{extras['value']['emoji']} {extras['value']['label']}"
+        header.insert(keys.index("tokens") + 1, column)
+        row.insert(keys.index("tokens") + 1, quotient)
+        lines.insert(keys.index("score"), f"{column}: {quotient}")
+    return Rendered(header, row, "\n".join((*lines, f"{extras['gate']['emoji']} {extras['gate']['label']}: {judged}")))
+
+
+def printed_commit_table(repo: str, commit: str | None, found: Rendered) -> bool:
+    """Args:
+        repo: the --commit-table repository.
+        commit: the --commit revision, None for the staged diff.
+        found: the table without the commit's own columns.
+
+    Returns:
+        False when git cannot read the repository, with one stderr line and
+        nothing on stdout.
+    """
+    try:
+        lead, cells = commit_cells(repo, commit)
+        top = git(repo, "rev-parse", "--show-toplevel")
+    except LookupError as error:
+        print(f"score: {error}", file=sys.stderr)
+        return False
+    print(table([*lead, *found.header], [*cells, *found.row]))
+    print(f"\n{WORKTREE}\n\n```text\n{top}\n```", flush=True)
+    return True
+
+
+def parsed() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--fix", type=percent, required=True)
     parser.add_argument("--break", dest="risk", type=percent, required=True)
@@ -245,7 +316,11 @@ def main() -> int:
         parser.error("--commit needs --commit-table")
     if args.value and not (args.table or args.commit_table or args.message_block):
         parser.error("--value needs --table, --commit-table or --message-block")
+    return args
 
+
+def main() -> int:
+    args = parsed()
     total = score(args)
     value, mark = args.security
     measured = {
@@ -258,33 +333,17 @@ def main() -> int:
         print(f"score: labels {LABELS}: {error!r}", file=sys.stderr)
         return 4 if args.critical > 0 else 2
     emoji, verdict, code = gate(args, metrics)
-    verdict_cell = f"{emoji} {verdict}"
-    value_header = f"{extras['value']['emoji']} {extras['value']['label']}"
-    header = [*(f"{metric['emoji']} {metric['label']}" for metric in metrics.values()), extras["gate"]["label"]]
-    row = [*(measured[key] for key in metrics), verdict_cell]
-    if args.value:
-        header.insert(list(metrics).index("tokens") + 1, value_header)
-        row.insert(list(metrics).index("tokens") + 1, args.value)
-    lines = [f"{metric['emoji']} {metric['label']}: {measured[key]}" for key, metric in metrics.items()]
-    if args.value:
-        lines.insert(list(metrics).index("score"), f"{value_header}: {args.value}")
-    block = "\n".join((*lines, f"{extras['gate']['emoji']} {extras['gate']['label']}: {verdict_cell}"))
+    found = rendered(measured, args.value, (metrics, extras), f"{emoji} {verdict}")
     if args.commit_table:
-        try:
-            lead, cells = commit_cells(args.commit_table, args.commit)
-            top = git(args.commit_table, "rev-parse", "--show-toplevel")
-        except LookupError as error:
-            print(f"score: {error}", file=sys.stderr)
+        if not printed_commit_table(args.commit_table, args.commit, found):
             return 4 if code == 4 else 2
-        print(table([*lead, *header], [*cells, *row]))
-        print(f"\n{WORKTREE}\n\n```text\n{top}\n```", flush=True)
         if args.commit:
-            committed(args.commit_table, args.commit, values_of(args, total), block)
+            committed(args.commit_table, args.commit, values_of(args, total), found.block)
     elif args.table:
-        print(table(header, row))
+        print(table(found.header, found.row))
     elif args.message_block:
-        print(block, flush=True)
-        journal(args, total, block)
+        print(found.block, flush=True)
+        journal(args, total, found.block)
     else:
         print(" · ".join(f"{metric['emoji']} {metric['label'].lower()} {measured[key]}" for key, metric in metrics.items()))
         print(f"{emoji} gate: {verdict}")
@@ -312,7 +371,7 @@ def journal(args: argparse.Namespace, total: int, block: str) -> None:
         return
     try:
         here = Path.cwd()
-        append(path, [authored(entry(int(time.time()), origin(here), git_read(here, "branch", "--show-current") or None, None, values_of(args, total), block))])
+        append(path, [authored(entry(int(time.time()), (origin(here), git_read(here, "branch", "--show-current") or None, None), values_of(args, total), block))])
     except (OSError, ValueError) as error:
         print(f"score: journal {path}: {getattr(error, 'strerror', None) or error}", file=sys.stderr)
 
@@ -335,7 +394,7 @@ def committed(repo: str, commit: str, values: dict, block: str) -> None:
         place = origin(Path(repo))
         if (place[0], sha) not in known(path):
             when = int(git(repo, "show", "-s", "--format=%ct", sha))
-            append(path, [authored(entry(when, place, git_read(Path(repo), "branch", "--show-current") or None, sha, values, block))])
+            append(path, [authored(entry(when, (place, git_read(Path(repo), "branch", "--show-current") or None, sha), values, block))])
     except (OSError, ValueError, LookupError) as error:
         print(f"score: journal {path}: {getattr(error, 'strerror', None) or error}", file=sys.stderr)
 

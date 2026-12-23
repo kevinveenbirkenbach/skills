@@ -25,14 +25,14 @@ class TestRouting(unittest.TestCase):
                 tend_security.dismiss_command("o/r", kind, 1, reason)
 
     def test_the_dismiss_card_recommends_keeping_the_alert_open_first(self):
-        argv = tend_security.card_argv("o/r", "code-scanning", 4, "false positive", "sanitized at app.py:12", "/work")
+        argv = tend_security.card_argv(tend_security.Alert("o/r", "code-scanning", 4), "false positive", "sanitized at app.py:12", "/work")
         options = [argv[index + 1] for index, word in enumerate(argv) if word == "--option"]
         self.assertEqual(options, [tend_security.KEEP, "Dismiss as false positive"])
         self.assertEqual(argv[argv.index("--recommended") + 1], tend_security.KEEP)
         self.assertEqual(argv[argv.index("--check") + 1], "decision")
         self.assertIn("sanitized at app.py:12", argv[argv.index("--reason") + 1])
         with self.assertRaises(ValueError):
-            tend_security.card_argv("o/r", "code-scanning", 4, "false positive", "  ", "/work")
+            tend_security.card_argv(tend_security.Alert("o/r", "code-scanning", 4), "false positive", "  ", "/work")
 
 
 class TestSecret(unittest.TestCase):

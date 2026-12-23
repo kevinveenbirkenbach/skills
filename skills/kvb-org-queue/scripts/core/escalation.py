@@ -27,15 +27,30 @@ from kvbq_common import (
 )
 from kvbq_reasons import floor_reason
 
+STALL_KEYS = frozenset({"grant", "since", "seen", "fired"})
 
-def escalate(stall: dict, grant: float | None, since: float, hotfix: bool,
-             now: float, idle: float = IDLE_SECONDS) -> tuple[dict, str | None]:
+
+def idled(stall: dict, grant: float | None, since: float, idle: float) -> bool:
     """Args:
-        stall: the stored STALL, {} for none; one stored for another grant,
-            or last advanced more than idle (policy.idle_minutes) before
-            since, counts as none, so a grant or an idle queue resets it,
-            and nothing else: a restart, rejoin, cancel or new hold keeps
-            its clock.
+        stall: the stored STALL, {} for none.
+        grant: epoch seconds of the last grant on the host, None for none.
+        since: epoch seconds the oldest polling waiting entry was enqueued.
+        idle: policy.idle_minutes in seconds.
+
+    Returns:
+        Whether stall, stored for this very grant, last advanced more than
+        idle before since: the queue stood idle meanwhile, so it counts as
+        none.
+    """
+    return stall.get("grant") == grant and STALL_KEYS <= stall.keys() and since - stall["seen"] > idle
+
+
+def escalate(stall: dict, grant: float | None, since: float, hotfix: bool, now: float) -> tuple[dict, str | None]:
+    """Args:
+        stall: the stored STALL, {} for none or an idled() one; one stored
+            for another grant counts as none, so a grant or an idle queue
+            resets it, and nothing else: a restart, rejoin, cancel or new
+            hold keeps its clock.
         grant: epoch seconds of the last grant on the host, None for none.
         since: epoch seconds the oldest polling waiting entry was enqueued;
             a new stall's clock starts at the later of grant and since.
@@ -48,9 +63,8 @@ def escalate(stall: dict, grant: float | None, since: float, hotfix: bool,
         step fires once per stall; steps the clock passed unseen are marked
         fired with the last of them, which alone fires.
     """
-    fresh = {"grant": grant, "since": since if grant is None else max(grant, since), "seen": now, "fired": []}
-    if stall.get("grant") != grant or not fresh.keys() <= stall.keys() or since - stall["seen"] > idle:
-        stall = fresh
+    if stall.get("grant") != grant or not STALL_KEYS <= stall.keys():
+        stall = {"grant": grant, "since": since if grant is None else max(grant, since), "seen": now, "fired": []}
     start = now if hotfix else stall["since"]
     due = [step for minutes, step, _ in ESCALATION if now - start >= minutes * 60 and step not in stall["fired"]]
     return {**stall, "since": start, "seen": now, "fired": [*stall["fired"], *due]}, due[-1] if due else None
@@ -137,6 +151,17 @@ class DiskState:
     now: float
 
 
+@dataclass(frozen=True)
+class StalledHead:
+    """Args:
+        entry: the entry stall_head() names.
+        reason: its verdict, None never.
+    """
+
+    entry: dict
+    reason: str
+
+
 def stall_head(order: list[dict], verdicts: dict[str, str | None]) -> dict | None:
     """Returns:
         The first entry of order a Disk holds back while another fits, else
@@ -150,49 +175,61 @@ def stall_head(order: list[dict], verdicts: dict[str, str | None]) -> dict | Non
 def stalled(data: dict, order: list[dict], verdicts: dict[str, str | None],
             disk: DiskState, idle: float = IDLE_SECONDS) -> tuple[list[tuple[str, list[str]]], bool, str | None]:
     """Args:
-        idle: policy.idle_minutes in seconds (escalate()).
+        idle: policy.idle_minutes in seconds (idled()).
 
     Returns:
         ([(label, radio.py argv)] to send: the ESCALATION step due, then
         the notice that the head cannot fit after the cleanup; whether to
         start the cleanup; the line to log about the cleanup, else None).
     """
-    head = stall_head(order, verdicts)
-    if head is None:
+    entry = stall_head(order, verdicts)
+    if entry is None:
         return [], False, None
-    sends = [] if None in verdicts.values() else escalation_sends(data, order, head, verdicts[head["id"]], disk.now, idle)
-    state, clean = cleanup_due(data.get(CLEANUP) or {}, head["id"], isinstance(verdicts[head["id"]], Disk), disk.now)
+    head = StalledHead(entry, verdicts[entry["id"]])
+    short = isinstance(head.reason, Disk)
+    sends = [] if None in verdicts.values() else escalation_sends(data, order, head, disk.now, idle)
+    state, clean = cleanup_due(data.get(CLEANUP) or {}, entry["id"], short, disk.now)
     log = None
     if not clean:
-        state, log, notice = settle(state, disk.outcome, isinstance(verdicts[head["id"]], Disk))
-        sends += notice_sends(head, verdicts[head["id"]], disk) if notice else []
+        state, log, notice = settle(state, disk.outcome, short)
+        sends += notice_sends(head, disk) if notice else []
     data[CLEANUP] = state
     return sends, clean, log
 
 
-def escalation_sends(data: dict, order: list[dict], head: dict, reason: str, now: float,
-                     idle: float = IDLE_SECONDS) -> list[tuple[str, list[str]]]:
+def last_grant(data: dict, active: list[dict]) -> float | None:
+    """Returns:
+        Epoch seconds of the last grant on the host, the stored one or that
+        of an active entry; None for none.
+    """
+    grants = [*([data[GRANTED]] if GRANTED in data else []), *(e["granted"] for e in active)]
+    return max(grants) if grants else None
+
+
+def escalation_sends(data: dict, order: list[dict], head: StalledHead, now: float, idle: float) -> list[tuple[str, list[str]]]:
     """Returns:
         The radio send of the ESCALATION step escalate() fires now for the
         stalled head after idle seconds without a grant, else none; the
         stall lands in data.
     """
     active = [e for e in data["entries"] if e["status"] == "active"]
-    grants = [*([data[GRANTED]] if GRANTED in data else []), *(e["granted"] for e in active)]
+    grant, since = last_grant(data, active), min(e["enqueued"] for e in order)
+    stall = data.get(STALL) or {}
     data[STALL], step = escalate(
-        data.get(STALL) or {}, max(grants) if grants else None, min(e["enqueued"] for e in order),
-        any(e["hotfix"] for e in active), now, idle,
+        {} if idled(stall, grant, since, idle) else stall, grant, since, any(e["hotfix"] for e in active), now,
     )
+    entry = head.entry
     return [] if step is None else [(f"escalated {step}", radio_words(step, (
-        f"{PREFIX}no grant for {STEPS[step][0]} min; head {head['id']} ({head['kind']}, {head['task']}) waits: {reason}"
+        f"{PREFIX}no grant for {STEPS[step][0]} min; head {entry['id']} ({entry['kind']}, {entry['task']}) waits: {head.reason}"
     )))]
 
 
-def notice_sends(head: dict, reason: str, disk: DiskState) -> list[tuple[str, list[str]]]:
-    reach = max(disk.free_gb - disk.floor, 0) if reason == floor_reason(head["need_gb"], disk.floor) else 0
+def notice_sends(head: StalledHead, disk: DiskState) -> list[tuple[str, list[str]]]:
+    entry = head.entry
+    reach = max(disk.free_gb - disk.floor, 0) if head.reason == floor_reason(entry["need_gb"], disk.floor) else 0
     return [("noticed that the head cannot fit", radio_words("post", (
-        f"{PREFIX}head {head['id']} needs {head['need_gb']:g} GB, max reachable {reach:.0f} GB "
-        f"after cleanup ({reason}); operator cleanup needed"
+        f"{PREFIX}head {entry['id']} needs {entry['need_gb']:g} GB, max reachable {reach:.0f} GB "
+        f"after cleanup ({head.reason}); operator cleanup needed"
     )))]
 
 

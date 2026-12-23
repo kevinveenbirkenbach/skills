@@ -4,6 +4,7 @@ import importlib.util
 import json
 import re
 from pathlib import Path
+from typing import NamedTuple
 
 SETTINGS = "feedback.json"
 COUNCILROOT = Path(__file__).resolve().parents[2] / "kvb-org-organize" / "scripts" / "councilroot.py"
@@ -15,6 +16,19 @@ CANCEL_CODE = 130
 NO_START_CODE = 127
 TIMEOUT_CODE = 75
 EXIT = re.compile(r"\bexit (-?\d+)\b")
+
+
+class Message(NamedTuple):
+    """Args:
+        note: what code and note appends: the cancel reason, the failure's
+            reason and output place, an open check.
+        full: the long message from before 205.
+        content: code, note or full.
+    """
+
+    note: str
+    full: str
+    content: str
 
 
 def council_settings() -> Path:
@@ -54,20 +68,18 @@ def code_of(why: str) -> int | None:
     return int(found[1]) if found else None
 
 
-def line(outcome: str, slug: str, code: int | None, note: str, full: str, content: str) -> str:
+def line(outcome: str, slug: str, code: int | None, *message: str) -> str:
     """Args:
         outcome: success, failure or cancel.
         code: the exit code, None when the command left none.
-        note: what code and note appends: the cancel reason, the failure's
-            reason and output place, an open check.
-        full: the long message from before 205.
-        content: code, note or full.
+        message: the fields of Message in order: note, full, content.
 
     Returns:
         The message: full for content full; else `✅ <slug> exit 0`, `❌
         <slug> exit <n>` (`exit ?` without a code) or `🚫 <slug> cancelled
         exit 130`, with `: <note>` for content note.
     """
+    note, full, content = Message(*message)
     if content == "full":
         return full
     shown = "?" if code is None else str(code)

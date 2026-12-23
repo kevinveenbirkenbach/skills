@@ -68,6 +68,56 @@ def strictness(named: dict[str, dict]) -> dict[str, tuple[int, int]]:
     return {**{name: (ADMITS.index(p["admit"]), OTHERS.index(p["others"])) for name, p in named.items()}, NORMAL: (-1, -1)}
 
 
+def named_badly(profile: object, seen: set[str]) -> str | None:
+    """Args:
+        profile: one entry of the config's PROFILES list.
+        seen: the names of the profiles before it.
+
+    Returns:
+        Why profile has other keys than KNOBS or a name profile_problem()
+        refuses, None when it has neither fault.
+    """
+    if not isinstance(profile, dict) or set(profile) != set(KNOBS):
+        return f"{PROFILES} holds {profile!r}, no {{{', '.join(KNOBS)}}} profile"
+    name = profile["name"]
+    if not isinstance(name, str) or not PROFILE_NAME.fullmatch(name) or name == NORMAL:
+        return f"{PROFILES} holds the name {name!r}: 1 to 32 letters, digits, space, _ or -, never {NORMAL}"
+    return f"{PROFILES} names {name} twice" if name in seen else None
+
+
+def ring_drawn(ring: dict) -> bool:
+    """Args:
+        ring: a dict with exactly the keys of RING.
+
+    Returns:
+        Whether its colour is `#rrggbb`, its style one of STYLES and its
+        width a whole px from WIDTHS[0] to WIDTHS[1].
+    """
+    colour, width = ring["colour"], ring["width"]
+    if not isinstance(colour, str) or not COLOUR.fullmatch(colour) or ring["style"] not in STYLES:
+        return False
+    return isinstance(width, int) and not isinstance(width, bool) and WIDTHS[0] <= width <= WIDTHS[1]
+
+
+def knobs_problem(profile: dict) -> str | None:
+    """Args:
+        profile: a profile named_badly() passed.
+
+    Returns:
+        Why one of its knobs or its ring is none profile_problem() takes,
+        None when all are.
+    """
+    name, ring = profile["name"], profile["ring"]
+    for knob, words in (("order", ORDERS), ("admit", ADMITS), ("others", OTHERS)):
+        if profile[knob] not in words:
+            return f"{PROFILES} {name}: {knob} is one of {', '.join(words)}"
+    if not isinstance(ring, dict) or set(ring) != set(RING):
+        return f"{PROFILES} {name}: ring is {{{', '.join(RING)}}}"
+    if not ring_drawn(ring):
+        return f"{PROFILES} {name}: ring colour #rrggbb, style one of {', '.join(STYLES)}, width {WIDTHS[0]} to {WIDTHS[1]} px"
+    return None
+
+
 def profile_problem(raw: object) -> str | None:
     """Returns:
         Why raw is no list of {name, order, admit, others, ring: {colour,
@@ -80,26 +130,12 @@ def profile_problem(raw: object) -> str | None:
         return None
     if not isinstance(raw, list):
         return f"{PROFILES} is no list of profiles"
-    seen = set()
+    seen: set[str] = set()
     for profile in raw:
-        if not isinstance(profile, dict) or set(profile) != set(KNOBS):
-            return f"{PROFILES} holds {profile!r}, no {{{', '.join(KNOBS)}}} profile"
-        name = profile["name"]
-        if not isinstance(name, str) or not PROFILE_NAME.fullmatch(name) or name == NORMAL:
-            return f"{PROFILES} holds the name {name!r}: 1 to 32 letters, digits, space, _ or -, never {NORMAL}"
-        if name in seen:
-            return f"{PROFILES} names {name} twice"
-        seen.add(name)
-        for knob, words in (("order", ORDERS), ("admit", ADMITS), ("others", OTHERS)):
-            if profile[knob] not in words:
-                return f"{PROFILES} {name}: {knob} is one of {', '.join(words)}"
-        ring = profile["ring"]
-        if not isinstance(ring, dict) or set(ring) != set(RING):
-            return f"{PROFILES} {name}: ring is {{{', '.join(RING)}}}"
-        width = ring["width"]
-        if not (isinstance(ring["colour"], str) and COLOUR.fullmatch(ring["colour"]) and ring["style"] in STYLES
-                and isinstance(width, int) and not isinstance(width, bool) and WIDTHS[0] <= width <= WIDTHS[1]):
-            return f"{PROFILES} {name}: ring colour #rrggbb, style one of {', '.join(STYLES)}, width {WIDTHS[0]} to {WIDTHS[1]} px"
+        found = named_badly(profile, seen) or knobs_problem(profile)
+        if found is not None:
+            return found
+        seen.add(profile["name"])
     return None
 
 
@@ -161,6 +197,28 @@ def matchers(rule: dict) -> dict[str, str]:
     return {field: rule[field] for field in MATCHERS if rule.get(field) is not None}
 
 
+def worded(named: dict[str, str]) -> bool:
+    return bool(named) and all(isinstance(value, str) and value for value in named.values())
+
+
+def rule_problem(rule: object, known: tuple[str, ...]) -> str | None:
+    """Args:
+        rule: one entry of the config's priority_rules.
+        known: the modes it may name.
+
+    Returns:
+        Why problem() refuses the rule by itself, None when it does not.
+    """
+    if not isinstance(rule, dict) or set(rule) - {*MATCHERS, "mode"} or rule.get("mode") not in known:
+        return f"{KEY} holds {rule!r}, no {{agent?, kind?, subkind?, mode}} rule with mode {', '.join(known)}"
+    named = matchers(rule)
+    if len(named) != len(set(rule) - {"mode"}) or not worded(named):
+        return f"{KEY} holds {rule!r}: name agent, kind or subkind, each a non-empty string"
+    if "subkind" in named and "kind" not in named:
+        return f"{KEY} holds {rule!r}: a subkind needs its kind"
+    return None
+
+
 def problem(rules: object, known: tuple[str, ...] = MODES) -> str | None:
     """Args:
         rules: the config's priority_rules.
@@ -177,14 +235,10 @@ def problem(rules: object, known: tuple[str, ...] = MODES) -> str | None:
         return f"{KEY} is no list of rules"
     seen = set()
     for rule in rules:
-        if not isinstance(rule, dict) or set(rule) - {*MATCHERS, "mode"} or rule.get("mode") not in known:
-            return f"{KEY} holds {rule!r}, no {{agent?, kind?, subkind?, mode}} rule with mode {', '.join(known)}"
-        named = matchers(rule)
-        if not named or len(named) != len(set(rule) - {"mode"}) or not all(isinstance(v, str) and v for v in named.values()):
-            return f"{KEY} holds {rule!r}: name agent, kind or subkind, each a non-empty string"
-        if "subkind" in named and "kind" not in named:
-            return f"{KEY} holds {rule!r}: a subkind needs its kind"
-        key = tuple(sorted(named.items()))
+        found = rule_problem(rule, known)
+        if found is not None:
+            return found
+        key = tuple(sorted(matchers(rule).items()))
         if key in seen:
             return f"{KEY} names {label(rule)} twice"
         seen.add(key)
@@ -247,6 +301,22 @@ def resolve(entry: dict, rules: list[dict], own: str | None,
     return best["mode"], label(best)
 
 
+def ported(legacy: list, rules: list) -> list[dict]:
+    """Args:
+        legacy: the agent names of LEGACY.
+        rules: the rules of KEY.
+
+    Returns:
+        A rule per name of legacy no rule of rules matches alone, as
+        migrated() adds it.
+    """
+    have = {tuple(sorted(matchers(rule).items())) for rule in rules if isinstance(rule, dict)}
+    return [
+        {"agent": name, "mode": FLEXIBLE if name in FLEXIBLE_AGENTS else ABSOLUTE}
+        for name in dict.fromkeys(legacy) if isinstance(name, str) and name and (("agent", name),) not in have
+    ]
+
+
 def migrated(cfg: dict) -> dict:
     """Returns:
         cfg without LEGACY, each agent name it listed added to KEY as
@@ -257,12 +327,7 @@ def migrated(cfg: dict) -> dict:
         return cfg
     legacy = cfg[LEGACY] if isinstance(cfg[LEGACY], list) else []
     rules = list(cfg.get(KEY) or [])
-    have = {tuple(sorted(matchers(rule).items())) for rule in rules if isinstance(rule, dict)}
-    added = [
-        {"agent": name, "mode": FLEXIBLE if name in FLEXIBLE_AGENTS else ABSOLUTE}
-        for name in dict.fromkeys(legacy) if isinstance(name, str) and name and (("agent", name),) not in have
-    ]
-    return {**{k: v for k, v in cfg.items() if k != LEGACY}, KEY: [*rules, *added]}
+    return {**{k: v for k, v in cfg.items() if k != LEGACY}, KEY: [*rules, *ported(legacy, rules)]}
 
 
 def upserted(rules: list[dict], rule: dict) -> list[dict]:
