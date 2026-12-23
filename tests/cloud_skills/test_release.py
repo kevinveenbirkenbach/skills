@@ -249,12 +249,13 @@ class TestDrafts(CloudCase):
     def test_an_open_fact_is_found_however_the_draft_writes_it(self):
         for fact, name, line in (*(("3,000", "blog/en.md", f"In {number} offices") for number in ("3000", "3.000", "3 000", "3\u202f000")), ("3 000", "blog/en.md", "In 3,000 offices"), (CUSTOMER, "blog/en.md", "**Example** _Works_ uses it."), *((CUSTOMER, "blog/en.md", f"At {name}") for name in ("Example&nbsp;Works", "`Example` Works", "~~Example~~ Works", "Exam\u00adple Works", "Example\u2011Works", "#ExampleWorks", "Example Workss")),
                                  ("M\u00fcller", "blog/en.md", "At Mu\u0308llers"), (CUSTOMER, "blog/en.md", "> all of Example\n> Works use it"),
-                                 ("L'Atelier", "blog/en.md", "Chez L\u2019Atelier"), ("M\u00fcller & Co", "newsletter/en.html", "<p>M&uuml;ller &amp;&nbsp;Co</p>"), (CUSTOMER, "newsletter/en.html", "<p>Fast</p><!-- Example Works -->")):
+                                 ("L'Atelier", "blog/en.md", "Chez L\u2019Atelier"), ("M\u00fcller & Co", "newsletter/en.html", "<p>M&uuml;ller &amp;&nbsp;Co</p>"), *((CUSTOMER, "newsletter/en.html", f"<p>Fast{tail}") for tail in ("</p><!-- Example Works -->", " at <b>Example</b> Works</p>", '</p><a href="https://example.net/example-works">More</a>'))):
             with self.subTest(line=line):
                 listen = MAILED if name.endswith("html") else LISTEN
                 self.write({**GOOD, "newsletter/en.html": "<p>Fast</p>\n", name: f"{line}\n", "listen.yml": listen.replace(CUSTOMER, fact)})
                 done = self.check(*NAMED, *(["newsletter/en.html=1-20w"] if listen == MAILED else []))
                 self.assertIn(f"{name}:1: holds the open fact of listen.yml:10\n", done.stdout)
+                self.assertNotRegex(done.stdout, "(?i)works|atelier|m.*ller")
 
     def test_a_fact_the_check_cannot_read_is_refused(self):
         for case, lines, row in (("a comment behind it", f'- fact: "{CUSTOMER}"  # the name', None), ("a block", f"- fact: >-\n      {CUSTOMER}", 10), ("a flow", f'- {{fact: "{CUSTOMER}", about: x}}', 10),
@@ -314,7 +315,7 @@ class TestDrafts(CloudCase):
         self.assertEqual(self.check(*NAMED).stdout, "brief.yml:10: 77 does not stand at the place beside it\n")
 
     def test_a_list_keeps_its_numbers(self):
-        for case, steps in (("long", "".join(f"{row}. step\n" for row in range(1, 11))), ("nested", "1. Stop it\n   1. the timer\n   2. the service\n   3. the mount\n2. Update\n")):
+        for case, steps in (("long", "".join(f"{row}. step\n" for row in range(1, 11))), ("nested", "1. Stop it\n   1. the timer\n   2. the service\n   3. the mount\n   4. the share\n   5. the log\n2. Update\n")):
             with self.subTest(case=case):
                 self.write({**GOOD, "blog/en.md": steps})
                 self.assertEqual(self.check(*NAMED).stdout.count(" is not in "), 0)
@@ -337,6 +338,8 @@ class TestDrafts(CloudCase):
         self.write({**GOOD, "listen.yml": MAILED, "newsletter/en.html": page.replace("40 s", "41 s").replace("releases/14", "other")})
         done = self.check(*NAMED, "newsletter/en.html=5-5w")
         self.assertEqual(done.stdout.splitlines(), ["newsletter/en.html:5: 41 is not in brief.yml", "newsletter/en.html:6: https://example.org/other is not in brief.yml"])
+        self.write({**GOOD, "listen.yml": MAILED, "newsletter/en.htm": page})
+        self.assertEqual(self.check(*NAMED, "newsletter/en.htm=5-5w").returncode, 0)
         self.write({**GOOD, "listen.yml": MAILED, "newsletter/en.html": page.replace("Back in", "Back &mdash;")})
         done = self.check(*NAMED, "newsletter/en.html=5-5w")
         self.assertEqual(done.stdout, "newsletter/en.html:5: em dash\n")
