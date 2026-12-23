@@ -407,8 +407,8 @@ def run_expire_logs(args: argparse.Namespace) -> int:
 
 
 PATHS: dict[str, Callable[[argparse.Namespace], Path]] = {
-    "root": lambda args: root(),
-    "durable": lambda args: durable(),
+    "root": lambda _: root(),
+    "durable": lambda _: durable(),
     "dir": made,
     "logs": lambda args: logs_dir(root(), args.agent or session_agent()),
     "release": lambda args: directory(state_home() / RELEASES, args.version),
