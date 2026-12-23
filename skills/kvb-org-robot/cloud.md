@@ -1,14 +1,18 @@
 # Robot in a cloud session
 
 The goal is the task text this session was started with. The run ends with
-`cloud-agent finish`, never before.
+`cloud-agent finish`, never before. Where `SKILL.md` says something else, this
+file counts.
 
 ## Start
 
 1. Write the goal and every check that proves it as a list of open boxes into
-   your draft pull request, and enter the goal with `rasci.py set <topic>
-   --objective "<goal>"`. What the task text leaves open you decide yourself:
-   nobody is there to answer `kvb-think-listen`.
+   the text of your draft pull request (`gh api
+   repos/<owner>/<repo>/pulls/<number> --method PATCH -F body=@<file>`); the
+   boxes are the key results. Enter the goal in the register of
+   `kvb-org-rasci`, `<topic>` being the name behind `cloud/` of your branch:
+   `rasci.py set <topic> --objective "<goal>"`. What the task text leaves open
+   you decide yourself: nobody is there to answer `kvb-think-listen`.
 2. `cloud-agent step <done> <all> "<what you do now>"` whenever a check is
    met. A new message comes up with any call: act on it and answer it with
    `cloud-agent answer <id> "<text>"`.
@@ -41,11 +45,14 @@ The goal is the task text this session was started with. The run ends with
 1. Prove every box: run it, read the output, tick it with the command and its
    result. A box that cannot be met from here stays open with the reason.
 2. Commit everything and push.
-3. Run the skills your task or `cloud-agent finish` names and enter each one
-   for the last commit: `cloud-agent skill <name> clean|open|not-needed
-   "<note>"`.
-4. `cloud-agent finish`. Its refusal names what is missing: do that and call
-   it again. Exit code 0 is the end of the run; then `rasci.py done <topic>`.
+3. Call `cloud-agent finish`. The first call is refused as a rule: it names
+   what is missing, mostly the skills that must run for the last commit.
+4. Run each named skill and enter its real result: `cloud-agent skill <name>
+   clean|open|not-needed "<note>"`. One that is not installed you do by hand,
+   and you enter it as `open` with that note, never as `clean`. A new commit
+   asks for all of them again, so commit what they repair first.
+5. Call `cloud-agent finish` until it ends with exit code 0. That is the end
+   of the run; then `rasci.py done <topic>`.
 
 Without `cloud-agent` on this machine the same words go into comments on your
 own pull request through `gh api`, and the run ends once every box is ticked

@@ -11,18 +11,8 @@ The mode choice comes from `kvb-org-route` (`route.py resolve` prints
 `mode: serial|parallel`); overlapping or undeclared files force serial. No
 sidetree, merge or teardown: every package lands in the one tree.
 
-In a cloud session (`CLAUDE_CODE_REMOTE=true`):
-
-- The one tree is your checkout on your own branch. One subagent at a time
-  works in it and commits nothing; you review its diff, commit the package and
-  push your own branch, then brief the next one.
-- `route.py` names the shared file in its reason line; packages without a
-  shared file run in lanes through `cloud.md` of `kvb-org-parallel`.
-- You write the brief yourself with the fields of stage 1; the register and
-  the queue answer through their stand-ins, `queue.py hold` runs at once.
-- Where a stage asks the operator, leave the package out, write its patch and
-  score into your pull request as a proposal, put the question down with
-  `cloud-agent ask --way "left out" --operator risk "<question>"` and go on.
+In a cloud session (`CLAUDE_CODE_REMOTE=true`) read `cloud.md` beside this
+file first.
 
 ## The bar
 

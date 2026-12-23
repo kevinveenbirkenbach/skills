@@ -5,7 +5,8 @@ description: >
   "skill übersicht", or what skills exist or do.
 ---
 
-Produce a one-shot overview of every skill the session can invoke:
+Produce a one-shot overview of every skill the session can invoke. In a cloud
+session (`CLAUDE_CODE_REMOTE=true`) the last section replaces steps 1 and 4.
 
 1. Sources, in this order: the session's available-skills listing, the
    project's own skills (`skills/` and `.claude/skills/` in the repo), the
@@ -22,16 +23,20 @@ Produce a one-shot overview of every skill the session can invoke:
    the skills repository refresh the live copies; a restart loads renamed
    or new skills.
 
-In a cloud session (`CLAUDE_CODE_REMOTE=true`) name only what is really
-installed there:
+## In a cloud session
 
-- A skill counts when the session's listing holds it, or when `find -L
-  ~/.claude/skills .claude/skills -maxdepth 4 -name SKILL.md` finds it and its
-  head does not say `cloud: false`. One that only the search finds came after
-  the start: it works by reading its `SKILL.md`, and the table says so.
+Name only what is really installed:
+
+- A skill counts when the session's listing holds it, plugins included, or
+  when `find -L ~/.claude/skills .claude/skills -maxdepth 4 -name SKILL.md`,
+  run at the top of the repository, finds it and its head does not say
+  `cloud: false`. One that only the search finds has no slash command: it
+  works by reading its `SKILL.md`, and the table says so.
 - The `skills/` folder of a repository is source text, not an installed
-  skill, unless a link in those two folders leads to it.
-- When a question names a skill that is not installed, say so and name the
-  closest one that is.
-- The hint of step 4 is another one: the setup of the environment installs
-  the skills, so a newer version comes with the next session.
+  skill, unless a link in those two folders leads to it. A folder without a
+  `SKILL.md` holds stand-ins for tools of the laptop, no skill.
+- When a question names a skill that is not installed, say so first, tell what
+  its source text says if there is one, and name an installed skill that does
+  a similar job, if any does.
+- End with this hint: the setup of the environment installs the skills, so a
+  newer version comes with the next session.

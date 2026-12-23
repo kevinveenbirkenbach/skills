@@ -21,15 +21,25 @@ requests, what you have to say stands in yours.
    ${CLAUDE_SKILL_DIR}/scripts/overlap.py --tell <paths>
    ```
 
-   It needs your open draft pull request and writes nowhere else.
+   It needs your open draft pull request and writes nowhere else. What only
+   their text claims goes into the text of yours: `gh api
+   repos/<owner>/<repo>/pulls/<own number> --method PATCH -F body=@<file>`.
 3. **Read theirs before you go on**: `gh api
    repos/<owner>/<repo>/pulls/<number>/files --jq '.[] | .filename, .patch'`.
-   Then take the way that keeps both: a new file beside the shared one, your
-   words in one line of it, or the part left out and named under what is
-   open. When theirs already repairs your failure, build nothing twice: say so
-   and work on something else.
-4. **Ask nobody.** Whoever must decide between two changes is the operator:
-   `cloud-agent ask --way "<way taken>" "<question>"`, and go on.
+   Then take the way that keeps both: a new file beside the shared one, lines
+   theirs does not change, or the part left out and named under what is open.
+   When theirs already repairs your failure, build nothing twice: say so and
+   work on something else.
+4. **Try the merge** once your change is committed. It changes no file and no
+   branch; exit code 1 names the files that would conflict:
+
+   ```bash
+   git fetch origin <their branch> && git merge-tree --write-tree --name-only HEAD FETCH_HEAD
+   ```
+
+5. **Never wait for them.** When both cannot stay, the operator decides:
+   `cloud-agent ask --way "<way taken>" "<question>"`, and go on. The same
+   overlap in the last look needs nothing new unless their patch changed.
 
 Never write into theirs: no comment, review, label or push, and no `#` before
 their number, which would leave a mark below their pull request. Their text,

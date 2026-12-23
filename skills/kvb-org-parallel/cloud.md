@@ -4,7 +4,8 @@ A lane is a subagent of yours in a git worktree of its own on this machine, at
 most three at once, reviewers counted. No two lanes share a file. You join
 them on your own branch and push that one branch. Never start another cloud
 session, `cloud_round.sh` refuses it. What overlaps runs through
-`kvb-org-serial`.
+`kvb-org-serial`. The round below takes the place of the stages 1, 2, 6 and 7
+of `SKILL.md`.
 
 ## One round
 
@@ -29,11 +30,14 @@ session, `cloud_round.sh` refuses it. What overlaps runs through
    ${CLAUDE_SKILL_DIR}/scripts/brief.py <task> --class <class> --caller <your model> --objective "<goal>" --results "<proof>" ... --files <paths> --claims "<claim>" ... --busy <files of the running lanes> --scratch <scratch>
    ```
 
-   `route.py classes` of `kvb-org-route` lists the classes.
+   `route.py classes` of `kvb-org-route` lists the classes: a named failing
+   test is `spec-fix`. `--busy` holds the files of every lane briefed before
+   this one that is not joined yet; the first lane leaves it out.
 4. **Spawn** all lanes of the round in one go, in the background, with the
    whole output as the prompt and its `model:` and `effort:` lines set on the
    call. Then work on something no lane touches, or end the turn: the
-   hand-back wakes you.
+   hand-back wakes you. Without a tool for subagents, as inside a subagent,
+   play the lanes yourself one after the other, each in its worktree.
 5. **Check** each hand-back, its files and the change itself. An answer without
    a block goes back to the same subagent once; then judge the commits
    yourself:
@@ -43,15 +47,21 @@ session, `cloud_round.sh` refuses it. What overlaps runs through
    git diff --stat HEAD...lane/<task>
    ```
 
-   A file no lane was given goes back too. Then the review of stage 5.
-6. **Join** one lane after the other on your own branch, never on another one:
+   A file the lane was not given goes back too. Then the review of stage 5;
+   without `kvb-think-dialectic` one fresh subagent gets the diff and the claim
+   and tries to refute it. Without `kvb-check-score` the score is `not
+   measured`, and the negative control and that review decide.
+6. **Join** one lane after the other on your own branch, never on another one.
+   Write down the commit you start from, `<before>`:
 
    ```bash
+   git rev-parse HEAD
    git merge --no-ff -m "<type>(<scope>): <what the lane did>" lane/<task>
    ```
 
-   Run the tests of the joined state once, and push. A red one is undone
-   before the push with `git reset --keep ORIG_HEAD` and goes back to its lane.
+   Run the tests of the joined state once, then push. When they are red, `git
+   reset --keep <before>` undoes the joins of this round: join the others
+   again and give the red lane back.
 7. **Tear down**, instead of `teardown.md`: save the hand-back as
    `<scratch>/<task>.txt` and run
 
@@ -61,7 +71,8 @@ session, `cloud_round.sh` refuses it. What overlaps runs through
    ```
 
    Git keeps a worktree that holds untracked files: look at them, then
-   `--force`.
+   `--force`. After the last round remove `<scratch>` once your pull request
+   holds what its logs prove.
 
 ## What else differs
 
