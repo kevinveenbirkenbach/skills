@@ -10,10 +10,11 @@ Args:
         tools of principles.py are on PATH.
 
 Output:
-    One line per hit: step, file:line, what is wrong. A step that did not run
-    is open: it prints why and, after `run:`, the command that helps. Then
-    one table (step, hits, tool, seconds) and last the line to run next,
-    `cloud-agent skill kvb-code-clean clean|open "<counts>"`.
+    Tab-separated lines: the step, then `hit` with file:line and what is
+    wrong, `note` with what no count holds, or, for a step that did not run,
+    `open` with why and `run` with the command that helps. Then one table
+    (step, hits, tool, seconds) and last the line to run next, `cloud-agent
+    skill kvb-code-clean clean|open "<counts>"`.
 
 Exit codes:
     0 clean: no hit is left and every step ran, 1 hits are left, 2 a step did
@@ -25,8 +26,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -42,9 +46,10 @@ from changed_lines import (
     Scope,
     added_lines,
     git,
-    index_copy,
+    is_shallow,
     merge_base,
     toplevel,
+    work_index,
 )
 
 SCRIPTS = Path(__file__).resolve().parent
@@ -55,11 +60,12 @@ INSTALL = {
     "lizard": "uv tool install lizard==1.24.1",
     "jscpd": "npm install --global --ignore-scripts jscpd@5.4.2",
 }
-INSTALL_QUALITY = "nix profile install 'git+https://github.com/infinito-nexus/quality?ref=refs/tags/v1.7.0&shallow=1'"
+INSTALL_QUALITY = "nix profile install 'git+https://github.com/infinito-nexus/quality?ref=refs/tags/v1.7.0&rev=89811de3381392567f27a23608263db14bf11558&shallow=1'"
 LOAD_DATABASE = f"bash {shlex.quote(str(SCRIPTS / 'load_quality_db.sh'))}"
 QUALITY_HELP = (
     ("missing tool", INSTALL_QUALITY),
     ("shallow clone", "git fetch --unshallow"),
+    ("git object missing", "git fetch --refetch --no-filter"),
     ("vulnerability database", LOAD_DATABASE),
 )
 AUTHOR = ("-c", "user.name=clean_cloud", "-c", "user.email=clean_cloud@localhost")
@@ -99,7 +105,11 @@ class Result:
 
 
 def read_comments(rows: list) -> tuple[list[str], list[str]]:
-    return [f"{row['file']}:{row['line']}\t{row['language']} {row['kind']}: {row['text']}" for row in rows if not row["directive"]], []
+    lines: dict[bool, list[str]] = {False: [], True: []}
+    for row in rows:
+        kind = "directive" if row["directive"] else row["kind"]
+        lines[row["directive"]].append(f"{row['file']}:{row['line']}\t{row['language']} {kind}: {row['text']}")
+    return lines[False], lines[True]
 
 
 def read_defaults(rows: list) -> tuple[list[str], list[str]]:
@@ -121,6 +131,7 @@ def read_quality(report: dict) -> tuple[list[str], list[str]]:
         details = "".join(f", {key} {row[key]}" for key in ("value", "commit") if row[key] is not None)
         others = "".join(f", same as {side['path']}:{side['start']}-{side['end']}" for side in row.get("related", []))
         hits.append(f"{place}\t{row['rule']} [{row['severity']}]: {row['summary']}{details}{others}")
+    hits += [f"{row['path']}:{row['line']}\t{row['rule']}: hidden by a nocheck" for row in report["nocheck"]]
     return hits, [*report["notes"], *(f"unchecked: {path}" for path in report["unchecked"])]
 
 
@@ -147,16 +158,18 @@ def committed(root: Path) -> Iterator[Path]:
         those changes in one commit more and the same origin: quality judges
         commits only, and some of its rules by the forge the origin names.
     """
-    if not git(root, "status", "--porcelain"):
+    if is_shallow(root):
+        raise ScanError("quality judges no shallow clone")
+    if not git(root, "status", "--porcelain", "--untracked-files=normal"):
         yield root
         return
     with tempfile.TemporaryDirectory() as tmp:
         clone = Path(tmp) / "clone"
-        git(root, "clone", "--quiet", "--shared", "--no-checkout", str(root), str(clone))
+        git(root, "clone", "--quiet", "--shared", "--no-checkout", "--origin", "origin", str(root), str(clone))
         if "origin" in git(root, "remote").split():
-            git(clone, "remote", "set-url", "origin", git(root, "remote", "get-url", "origin").strip())
-        env = index_copy(root, clone / ".git")
-        git(root, "add", "--all", env=env)
+            address = git(root, "remote", "get-url", "origin").strip()
+            git(clone, "remote", "set-url", "origin", re.sub(r"://[^/]*@", "://", address))
+        env = work_index(root, Path(tmp) / "index", clone / ".git" / "objects")
         tree = git(root, "write-tree", env=env).strip()
         commit = git(clone, *AUTHOR, "commit-tree", tree, "-p", "HEAD", "-m", "uncommitted work").strip()
         git(clone, "reset", "--quiet", "--hard", commit)
@@ -197,14 +210,18 @@ def run_step(step: Step, root: Path, base: str) -> Result:
     return Result(step, hits, notes, problem, time.monotonic() - started)
 
 
+def printable(text: str) -> str:
+    return "".join(char if char.isprintable() or char == "\t" else char.encode("unicode_escape").decode() for char in text)
+
+
 def details(result: Result, root: Path, base: str) -> list[str]:
     step = result.step
-    lines = [f"{step.name}\t{hit}" for hit in result.hits] + [f"{step.name}\tnote: {note}" for note in result.notes]
+    lines = [("hit", hit) for hit in result.hits] + [("note", note) for note in result.notes]
     if result.problem:
         own = [sys.executable, str(step.script), "--repo", str(root), "--base", base, *step.options]
-        lines += [f"{step.name}\topen: {line}" for line in result.problem.splitlines()]
-        lines.append(f"{step.name}\trun: {step.advice(result.problem) or shlex.join(own)}")
-    return lines
+        lines += [("open", line) for line in result.problem.splitlines()]
+        lines.append(("run", step.advice(result.problem) or shlex.join(own)))
+    return [f"{step.name}\t{kind}\t{printable(text)}" for kind, text in lines]
 
 
 def table(results: list[Result]) -> list[str]:
@@ -223,12 +240,22 @@ def exit_code(results: list[Result]) -> int:
     return 1 if any(result.hits for result in results) else 0
 
 
+def leave_hook() -> None:
+    # Exception: git hands a hook its repository in GIT_DIR and GIT_INDEX_FILE, which every git call on the throwaway clone would then change.
+    own = git(Path.cwd(), "rev-parse", "--local-env-vars").split()
+    for name in os.environ.keys() & own:
+        if not name.startswith("GIT_CONFIG"):
+            del os.environ[name]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--repo", required=True, type=Path)
     parser.add_argument("--base", required=True, metavar="REF")
     args = parser.parse_args()
+    signal.signal(signal.SIGTERM, lambda number, _frame: sys.exit(128 + number))
     try:
+        leave_hook()
         root = toplevel(args.repo)
         base = merge_base(root, args.base)
         added = added_lines(root, Scope(False, base))

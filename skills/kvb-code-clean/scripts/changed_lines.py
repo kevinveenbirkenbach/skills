@@ -21,9 +21,13 @@ FILE = re.compile(r"^diff ", re.MULTILINE)
 TARGET = re.compile(r"^\+\+\+ (.*)$", re.MULTILINE)
 HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", re.MULTILINE)
 DIFF = (
-    "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--find-renames", "--unified=0", "--src-prefix=a/",
-    "--dst-prefix=b/",
+    "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--find-renames", "--unified=0", "--inter-hunk-context=0",
+    "--src-prefix=a/", "--dst-prefix=b/",
 )
+BRANCH_DIFF = (*DIFF, "--text", "--ignore-submodules=all")
+SCRATCH_CONFIG = {
+    "core.splitIndex": "false", "core.hooksPath": os.devnull, "core.fsmonitor": "false", "core.quotePath": "true",
+}
 
 
 class ScanError(Exception):
@@ -83,10 +87,18 @@ def git(root: Path, *args: str, env: dict[str, str] | None = None) -> str:
 
 
 def read(path: Path) -> str:
+    """Returns:
+        The text with the line numbers of git, which ends no line at a lone
+        carriage return.
+    """
     try:
-        return path.read_text(encoding="utf-8", errors="replace")
+        return path.read_bytes().decode("utf-8", "replace").replace("\r\n", "\n")
     except OSError as error:
         raise ScanError(f"{path}: {error.strerror}") from error
+
+
+def is_shallow(root: Path) -> bool:
+    return git(root, "rev-parse", "--is-shallow-repository").strip() == "true"
 
 
 def fetch_advice(root: Path, ref: str, known: bool) -> str:
@@ -98,9 +110,10 @@ def fetch_advice(root: Path, ref: str, known: bool) -> str:
         The git command that fetches what is missing, or what to name instead
         when no fetch can help.
     """
-    shallow = git(root, "rev-parse", "--is-shallow-repository").strip() == "true"
+    shallow = is_shallow(root)
     remote, _, branch = ref.partition("/")
-    tracked = branch and remote in git(root, "remote").split()
+    named = run_git(root, ("check-ref-format", "--branch", branch), None).returncode == 0
+    tracked = named and remote in git(root, "remote").split()
     if not shallow and (known or not tracked):
         return "name the branch HEAD started from, such as origin/main"
     # Exception: a cloud clone tracks one branch only; fetching another by its name alone never creates its ref.
@@ -130,22 +143,34 @@ def git_file(root: Path, name: str) -> Path:
     return (root / git(root, "rev-parse", "--git-path", name).strip()).resolve()
 
 
-def index_copy(root: Path, folder: Path) -> dict[str, str]:
+def work_index(root: Path, index: Path, objects: Path, *flags: str) -> dict[str, str]:
     """Args:
-        folder: takes the copy as index and every new object below objects.
+        index: takes a copy of the index into which git add --all then stages
+            the whole work tree.
+        objects: takes every new git object.
+        flags: more flags for git add.
 
     Returns:
-        The environment in which git stages into the copy, so the repository
-        stays as it is.
+        The environment in which git uses both, so the repository stays as it
+        is and nothing it brings along runs.
     """
-    shutil.copyfile(git_file(root, "index"), folder / "index")
-    (folder / "objects").mkdir(exist_ok=True)
-    return {
+    own = git_file(root, "index")
+    if own.exists():
+        # Exception: git compares the content of a file changed within the second of the last git add only while the index keeps its own time.
+        shutil.copy2(own, index)
+    (objects / "info").mkdir(parents=True, exist_ok=True)
+    (objects / "info" / "alternates").write_text(f"{git_file(root, 'objects')}\n", encoding="utf-8")
+    number = int(os.environ["GIT_CONFIG_COUNT"]) if "GIT_CONFIG_COUNT" in os.environ else 0
+    env = {
         **os.environ,
-        "GIT_INDEX_FILE": str(folder / "index"),
-        "GIT_OBJECT_DIRECTORY": str(folder / "objects"),
-        "GIT_ALTERNATE_OBJECT_DIRECTORIES": str(git_file(root, "objects")),
+        "GIT_INDEX_FILE": str(index),
+        "GIT_OBJECT_DIRECTORY": str(objects),
+        "GIT_CONFIG_COUNT": str(number + len(SCRATCH_CONFIG)),
+        **{f"GIT_CONFIG_KEY_{at}": key for at, key in enumerate(SCRATCH_CONFIG, number)},
+        **{f"GIT_CONFIG_VALUE_{at}": value for at, value in enumerate(SCRATCH_CONFIG.values(), number)},
     }
+    git(root, "add", "--all", *flags, env=env)
+    return env
 
 
 def branch_diff(root: Path, base: str) -> str:
@@ -153,9 +178,7 @@ def branch_diff(root: Path, base: str) -> str:
         The diff from base to the work tree, untracked files as new files.
     """
     with tempfile.TemporaryDirectory() as tmp:
-        env = index_copy(root, Path(tmp))
-        git(root, "add", "--intent-to-add", "--all", env=env)
-        return git(root, *DIFF, base, env=env)
+        return git(root, *BRANCH_DIFF, base, env=work_index(root, Path(tmp) / "index", Path(tmp) / "objects", "--intent-to-add"))
 
 
 def unquote(name: str) -> str:
@@ -184,6 +207,12 @@ def added_lines(root: Path, scope: Scope) -> dict[str, set[int]]:
     if scope.base is None:
         return parse_diff(git(root, *DIFF, "--cached" if scope.staged else "HEAD"))
     added = parse_diff(branch_diff(root, merge_base(root, scope.base)))
+    for path in added:
+        if not os.path.lexists(root / path):
+            raise ScanError(
+                f"the work tree lacks {path!r}; rename it if its name is not UTF-8, in a sparse checkout run: "
+                "git sparse-checkout disable"
+            )
     return {path: lines for path, lines in added.items() if (root / path).is_file() and not (root / path).is_symlink()}
 
 

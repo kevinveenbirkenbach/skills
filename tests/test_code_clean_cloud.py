@@ -1,162 +1,35 @@
-"""Exercise kvb-code-clean in a cloud session; lizard(), jscpd() and quality() stand in for the tools."""
+"""Exercise kvb-code-clean in a cloud session."""
 
 from __future__ import annotations
 
-import ast
-import json
 import os
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
-import tempfile
+import time
 import unittest
-from itertools import combinations
 from pathlib import Path
 
-TESTS = Path(__file__).resolve().parent
-SKILLS = TESTS.parent / "skills"
-SCRIPTS = SKILLS / "kvb-code-clean" / "scripts"
-CLEAN = SCRIPTS / "clean_cloud.py"
-COMMENTS, DEFAULTS = SCRIPTS / "comments.py", SCRIPTS / "defaults.py"
-PRINCIPLES = SKILLS / "kvb-check-principles" / "scripts" / "principles.py"
-LIMITS = ("--ccn", "10", "--nloc", "50", "--params", "5", "--min-tokens", "50")
-WINDOW = 6
-STAND_IN = "#!{python}\nimport sys\n\nsys.path.insert(0, {tests!r})\nimport {module}\n\nsys.exit({module}.{name}(sys.argv[1:]))\n"
-REAL = {tool: shutil.which(tool) for tool in ("ruff", "lizard", "jscpd")}
-
-COMMENT = "def count(items):\n    # now we add up all the items\n    return sum(items)\n"
-DEFAULT = "def connect(host, timeout=30):\n    return host, timeout\n"
-LONG = "def report(rows):\n    lines = []\n" + "".join(f"    lines.append(rows[{n}])\n" for n in range(55)) + "    return lines\n"
-BLOCK = "".join(f"    total_{n} = rows[{n}]['price'] * rows[{n}]['count'] + rows[{n}]['shipping']\n" for n in range(9))
-INVOICE = f"def invoice(rows):\n{BLOCK}    return total_0 + total_8\n"
-COPY = INVOICE.replace("invoice", "quote")
-UNSAFE = "def load(text):\n    return eval(text)\n"
-OLD = COMMENT + "\n\n" + DEFAULT
-EVERY = OLD + "\n\n" + LONG
-REPAIRED = {
-    "cart.py": "def count(items):\n    return sum(items)\n",
-    "client.py": "def connect(host, timeout):\n    return host, timeout\n",
-    "quote.py": "from invoice import invoice\n\n\ndef quote(rows):\n    return invoice(rows)\n",
-    "report.py": "def report(rows):\n    return list(rows)\n",
-}
-
-
-def lizard(args: list[str]) -> int:
-    limit = int(args[args.index("--Threshold") + 1].removeprefix("nloc="))
-    for path in args[args.index("--Threshold") + 2 :]:
-        for node in ast.walk(ast.parse(Path(path).read_text(encoding="utf-8"))):
-            if isinstance(node, ast.FunctionDef) and (size := node.end_lineno - node.lineno + 1) > limit:
-                print(f"{path}:{node.lineno}: warning: {node.name} has {size} NLOC, 1 CCN, 9 token, 1 PARAM, {size} length, 0 ND")
-    return 1
-
-
-def windows(path: Path) -> dict[tuple[str, ...], int]:
-    lines = path.read_text(encoding="utf-8").splitlines()
-    return {tuple(lines[at : at + WINDOW]): at + 1 for at in range(len(lines) - WINDOW, -1, -1)}
-
-
-def jscpd(args: list[str]) -> int:
-    found = []
-    for first, second in combinations(sorted(filter(Path.is_file, Path(args[-1]).glob("*.py"))), 2):
-        ours, theirs = windows(first), windows(second)
-        shared = [(ours[text], theirs[text]) for text in ours if text in theirs]
-        if shared:
-            sides = zip((first, second), min(shared), strict=True)
-            keys = ("firstFile", "secondFile")
-            found.append({"tokens": 99, **{key: {"name": str(path), "start": at, "end": at + WINDOW - 1} for key, (path, at) in zip(keys, sides, strict=True)}})
-    Path(args[args.index("--output") + 1], "jscpd-report.json").write_text(json.dumps({"duplicates": found}), encoding="utf-8")
-    return 0
-
-
-def quality(args: list[str]) -> int:
-    """Args:
-        args: check --base SHA --json.
-        QUALITY_FAILS: environment; what to print on stderr before exit 2,
-            beside a report without a finding.
-        QUALITY_PRINTS: environment; what to print in place of the report.
-    """
-    if "QUALITY_FAILS" in os.environ:
-        print(json.dumps({"findings": [], "notes": [], "unchecked": []}))
-        print(os.environ["QUALITY_FAILS"], file=sys.stderr)
-        return 2
-    if "QUALITY_PRINTS" in os.environ:
-        print(os.environ["QUALITY_PRINTS"])
-        return 0
-
-    def git(*words: str) -> list[str]:
-        return subprocess.run(["git", *words], capture_output=True, text=True, check=True).stdout.splitlines()
-
-    base = args[args.index("--base") + 1]
-    fixed = {"rule": "security.eval", "severity": "high", "summary": "eval", "value": None, "commit": None}
-    hits = [
-        {**fixed, "path": path, "line": line}
-        for path in git("diff", "--name-only", "--diff-filter=d", base, "HEAD")
-        for line, text in enumerate(git("show", f"HEAD:{path}"), 1)
-        if "eval(" in text
-    ]
-    print(json.dumps({"findings": hits, "notes": git("remote", "get-url", "origin"), "unchecked": []}))
-    return 1 if hits else 0
-
-
-class CloudCase(unittest.TestCase):
-    """An upstream with a branch main and a clone of it on the branch topic."""
-
-    def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.tmp = Path(tmp.name).resolve()
-        self.bin, self.up, self.repo = (self.tmp / name for name in ("bin", "up", "repo"))
-        self.bin.mkdir()
-        self.up.mkdir()
-        (self.bin / "git").symlink_to(shutil.which("git"))
-        person = {f"GIT_{role}_{key}": value for role in ("AUTHOR", "COMMITTER") for key, value in (("NAME", "t"), ("EMAIL", "t@example.org"))}
-        self.env = {**dict.fromkeys(("HOME", "TMPDIR", "GIT_CEILING_DIRECTORIES"), str(self.tmp)), **person, "PATH": str(self.bin), "GIT_CONFIG_NOSYSTEM": "1"}
-        self._git("init", "-q", "-b", "main", cwd=self.up)
-        self._commit({"invoice.py": INVOICE, "old.py": OLD}, cwd=self.up)
-        self._git("clone", "-q", str(self.up), str(self.repo), cwd=self.tmp)
-        self._git("checkout", "-q", "-b", "topic")
-        for name in ("lizard", "jscpd"):
-            self._stand_in(name, self.bin / name)
-        (self.bin / "ruff").write_text(f"#!{sys.executable}\nprint('[]')\n", encoding="utf-8")
-        (self.bin / "ruff").chmod(0o755)
-        self.quality = self.tmp / ".nix-profile" / "bin" / "quality"
-        self._stand_in("quality", self.quality)
-
-    def _stand_in(self, name: str, target: Path) -> None:
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(STAND_IN.format(python=sys.executable, tests=str(TESTS), module=Path(__file__).stem, name=name), encoding="utf-8")
-        target.chmod(0o755)
-
-    def _git(self, *args: str, cwd: Path | None = None) -> str:
-        done = subprocess.run(["git", *args], cwd=cwd or self.repo, env=self.env, capture_output=True, text=True, check=False)
-        self.assertEqual(done.returncode, 0, done.stderr)
-        return done.stdout
-
-    def _write(self, files: dict[str, str], cwd: Path | None = None) -> None:
-        for name, text in files.items():
-            ((cwd or self.repo) / name).write_text(text, encoding="utf-8")
-
-    def _commit(self, files: dict[str, str], cwd: Path | None = None) -> None:
-        self._write(files, cwd)
-        self._git("add", ".", cwd=cwd)
-        self._git("commit", "-q", "-m", "change", cwd=cwd)
-
-    def _run(self, script: Path, *args: str, repo: Path | None = None) -> subprocess.CompletedProcess:
-        limits = LIMITS if script == PRINCIPLES else ()
-        command = [sys.executable, str(script), "--repo", str(repo or self.repo), *limits, *args]
-        return subprocess.run(command, env=self.env, capture_output=True, text=True, check=False)
-
-    def _places(self, script: Path, *args: str) -> list[str]:
-        done = self._run(script, *args)
-        self.assertIn(done.returncode, (0, 1), done.stderr)
-        places = [line.split("\t")[0] for line in done.stdout.splitlines()]
-        self.assertEqual(done.returncode, 1 if places else 0)
-        return places
-
-    def _state(self) -> list[str]:
-        return [self._git(*args) for args in (("status", "--porcelain"), ("diff", "--cached"), ("rev-parse", "HEAD"), ("worktree", "list"), ("stash", "list"), ("count-objects",))]
+from code_clean_cloud_support import (
+    CLEAN,
+    COMMENT,
+    COMMENTS,
+    COPY,
+    DEFAULT,
+    DEFAULTS,
+    EVERY,
+    LONG,
+    OLD,
+    PRINCIPLES,
+    REAL,
+    REPAIRED,
+    SCRIPTS,
+    UNSAFE,
+    CloudCase,
+)
 
 
 class TestBase(CloudCase):
@@ -201,6 +74,75 @@ class TestBase(CloudCase):
                 self.assertEqual(self._run(script, "--base", "origin/main").returncode, 1)
                 self.assertEqual(self._state(), before)
 
+    def test_an_edit_within_the_second_of_the_last_add_counts(self):
+        self._git("config", "core.trustctime", "false")
+        edited, index = self.repo / "a.py", self.repo / ".git" / "index"
+        for text in ("x = 10000000\n", "x = 1  # bad\n"):
+            edited.write_text(text, encoding="utf-8")
+            os.utime(edited, (1, 1))
+            if text.endswith("0\n"):
+                self._git("add", "a.py")
+                self._git("commit", "-q", "-m", "change")
+            os.utime(index, (1, 1))
+        self.assertEqual(self._places(COMMENTS, "--base", "HEAD"), ["a.py:1"])
+
+    def test_lines_are_counted_as_git_counts_them(self):
+        old = 'printf "a\rb\rc"\n' + "".join(f"echo {n} # old\n" for n in range(2, 8))
+        (self.repo / "p.sh").write_bytes(old.encode())
+        self._git("add", ".")
+        self._git("commit", "-q", "-m", "change")
+        self._git("config", "diff.interHunkContext", "4")
+        (self.repo / "p.sh").write_bytes(old.replace("echo 3 # old", "echo three").replace("5 # old", "5 # new").replace("7 # old", "7 # new").encode())
+        for mode in ((), ("--base", "HEAD")):
+            with self.subTest(mode=mode):
+                self.assertEqual(self._places(COMMENTS, *mode), ["p.sh:5", "p.sh:7"])
+
+    def test_a_branch_whose_lines_are_not_in_the_work_tree_is_no_pass(self):
+        (self.repo / "out").mkdir()
+        self._commit({"out/cart.py": COMMENT, "kept.py": "x = 1\n"})
+        self._git("sparse-checkout", "set", "in")
+        for script in (COMMENTS, DEFAULTS, PRINCIPLES, CLEAN):
+            with self.subTest(script=script.name):
+                done = self._run(script, "--base", "origin/main")
+                self.assertEqual((done.returncode, done.stdout), (2, ""))
+                self.assertIn("out/cart.py", done.stderr)
+        self._git(*shlex.split(done.stderr.split("run: ")[1])[1:])
+        self.assertEqual(self._places(COMMENTS, "--base", "origin/main"), ["out/cart.py:2"])
+
+    def test_nothing_the_work_tree_brings_along_runs(self):
+        ran = self.tmp / "ran"
+        nested, hooks = self.repo / "vendor", self.repo / ".githooks"
+        hooks.mkdir()
+        for script in (hooks / "post-index-change", hooks / "monitor"):
+            script.write_text(f"#!/bin/sh\n: >{ran}\n", encoding="utf-8")
+            script.chmod(0o755)
+        self._commit({"cart.py": COMMENT})
+        nested.mkdir()
+        self._git("init", "-q", cwd=nested)
+        self._commit({"own.py": EVERY}, cwd=nested)
+        self._git("config", "core.fsmonitor", str(hooks / "monitor"), cwd=nested)
+        self._git("config", "core.hooksPath", ".githooks")
+        self._write({"client.py": DEFAULT})
+        for script in (COMMENTS, DEFAULTS, PRINCIPLES):
+            with self.subTest(script=script.name):
+                self.assertIn(self._run(script, "--base", "origin/main").returncode, (0, 1))
+                self.assertFalse(ran.exists())
+
+    def test_the_branch_hides_no_line_by_its_own_settings(self):
+        hiding = {".gitattributes": "*.py -diff\n", ".jscpd.json": '{"ignore": ["**/*.py"]}\n', "whitelizard.txt": "report\n"}
+        self._commit({**hiding, "cart.py": COMMENT, "quote.py": COPY, "report.py": LONG})
+        self.assertEqual(self._places(COMMENTS, "--base", "origin/main"), ["cart.py:2"])
+        self.assertEqual(self._places(PRINCIPLES, "--base", "origin/main"), ["quote.py:2", "report.py:1"])
+
+    def test_a_repository_without_an_index_or_with_a_colon_in_its_path(self):
+        self._commit({"cart.py": COMMENT})
+        for name, flags, expected in (("no-index", ("--no-checkout",), []), ("a:b", (), ["cart.py:2"])):
+            with self.subTest(name=name):
+                self._git("clone", "-q", *flags, str(self.repo), str(self.tmp / name), cwd=self.tmp)
+                self.repo = self.tmp / name
+                self.assertEqual(self._places(COMMENTS, "--base", "HEAD~1"), expected)
+                self.repo = self.tmp / "repo"
+
     def test_a_shallow_clone_names_the_command_that_fetches_the_merge_base(self):
         self._commit({"cart.py": COMMENT})
         self._commit({"client.py": DEFAULT})
@@ -211,6 +153,9 @@ class TestBase(CloudCase):
                 with self.subTest(script=script.name, flags=flags):
                     missing = self._run(script, "--base", "origin/main", repo=shallow)
                     self.assertEqual((missing.returncode, missing.stdout), (2, ""), missing.stderr)
+            for base in ("origin/main~0", "origin/main^{}"):
+                other = self._run(COMMENTS, "--base", base, repo=shallow)
+                self.assertEqual(shlex.split(other.stderr.split("run: ")[1]), ["git", "fetch", "--unshallow"])
             command = shlex.split(missing.stderr.split("run: ")[1])
             self._git(*command[1:], cwd=shallow)
             found = self._run(COMMENTS, "--base", "origin/main", repo=shallow)
@@ -245,8 +190,8 @@ class TestCleanCloud(CloudCase):
         for row in rows[2:]:
             self.assertGreaterEqual(float(row[3]), 0)
         details: dict[str, list[str]] = {}
-        for step, _, rest in (line.partition("\t") for line in lines if "\t" in line):
-            details.setdefault(step, []).append(rest)
+        for step, kind, text in (line.split("\t", 2) for line in lines if "\t" in line):
+            details.setdefault(step, []).append(text if kind == "hit" else f"{kind}: {text}")
         return done.returncode, {row[0]: row[1] for row in rows[2:]}, details, lines[-1]
 
     def _three_commits(self) -> None:
@@ -289,6 +234,71 @@ class TestCleanCloud(CloudCase):
         self._write({"edited.py": UNSAFE})
         self.assertEqual(self._clean()[1]["quality"], "1")
 
+    def test_settings_of_the_user_hide_no_uncommitted_work_from_quality(self):
+        self._write({"untracked.py": UNSAFE})
+        self._git("update-index", "--split-index")
+        for key, value in (("status.showUntrackedFiles", "no"), ("clone.defaultRemoteName", "upstream"), ("core.splitIndex", "true")):
+            with self.subTest(key=key):
+                self._git("config", "--global", key, value)
+                before = self._state()
+                self.assertEqual(self._clean()[1]["quality"], "1")
+                self.assertEqual(self._state(), before)
+
+    def test_a_commit_hook_of_a_linked_worktree_leaves_the_commit_alone(self):
+        tree = self.tmp / "tree"
+        self._git("worktree", "add", "-q", "-b", "hooked", str(tree))
+        hook = self.repo / ".git" / "hooks" / "pre-commit"
+        hook.write_text(f"#!/bin/sh\n{shlex.join([sys.executable, str(CLEAN)])} --repo . --base origin/main >{self.tmp}/said\nexit 0\n", encoding="utf-8")
+        hook.chmod(0o755)
+        self._write({"load.py": UNSAFE}, cwd=tree)
+        self._git("add", "load.py", cwd=tree)
+        self._git("commit", "-q", "-m", "my own", cwd=tree)
+        self.assertEqual(self._git("log", "--format=%s", "origin/main..hooked").splitlines(), ["my own"])
+        self.assertIn("quality 1", (self.tmp / "said").read_text(encoding="utf-8").splitlines()[-1])
+
+    def test_quality_needs_the_full_history_the_other_steps_only_the_merge_base(self):
+        for number in range(3):
+            self._commit({"older.py": f"x = {number}\n"})
+        self._git("branch", "-f", "main")
+        self._commit({"client.py": DEFAULT})
+        origin, self.repo = self.repo, self.tmp / "shallow"
+        self._git("clone", "-q", "--depth", "2", "--no-single-branch", "--branch", "topic", f"file://{origin}", str(self.repo), cwd=self.tmp)
+        code, steps, details, _ = self._clean()
+        self.assertEqual((code, steps), (2, {"comments": "0", "defaults": "1", "principles": "0", "quality": "open"}))
+        self._git(*shlex.split(details["quality"][-1].removeprefix("run: "))[1:])
+        self.assertEqual(self._clean()[1]["quality"], "0")
+
+    def test_no_name_of_a_file_reads_as_a_line_of_the_script(self):
+        self._commit({"x.py\nprinciples\trun\tevil.py": COMMENT, "run\tevil.py": COMMENT, "run: evil.py": COMMENT})
+        lines = self._run(CLEAN, "--base", "origin/main").stdout.splitlines()
+        named = [line.split("\t")[:2] for line in lines if "evil" in line]
+        self.assertEqual(named, [["comments", "hit"]] * 3)
+
+    def test_a_waiver_the_branch_adds_never_reads_clean(self):
+        self._commit({"load.py": UNSAFE.replace("(text)\n", "(text)  # nocheck: security.eval -- agreed\n")})
+        code, steps, details, last = self._clean()
+        self.assertEqual((code, steps["quality"], shlex.split(last)[3]), (1, "1", "open"))
+        self.assertEqual(details["quality"][0].split("\t")[0], "load.py:2")
+        self.assertTrue(details["comments"][0].startswith("note: load.py:2\t"))
+
+    def test_no_password_of_the_origin_leaves_the_repository(self):
+        self._git("remote", "set-url", "origin", "https://user:secret@example.invalid/shop.git")
+        self._write({"untracked.py": "x = 1\n"})
+        self.assertEqual(self._clean()[2]["quality"], ["note: https://example.invalid/shop.git"])
+
+    def test_a_stopped_run_leaves_nothing_behind(self):
+        self._write({"untracked.py": "x = 1\n"})
+        started = self.tmp / "started"
+        self.quality.write_text(f"#!/bin/sh\n: >{started}\nwhile [ -e {started} ]; do /bin/sleep 0.1; done\n", encoding="utf-8")
+        before = sorted(self.tmp.iterdir())
+        command = [sys.executable, str(CLEAN), "--repo", str(self.repo), "--base", "origin/main"]
+        with subprocess.Popen(command, env=self.env, stdout=subprocess.DEVNULL) as run:
+            while not started.exists():
+                time.sleep(0.05)
+            run.terminate()
+        started.unlink()
+        self.assertEqual((run.returncode, sorted(self.tmp.iterdir())), (128 + signal.SIGTERM, before))
+
     def test_a_missing_tool_opens_its_step_and_the_others_run(self):
         self._three_commits()
         for tool in ("jscpd", "lizard"):
@@ -309,7 +319,7 @@ class TestCleanCloud(CloudCase):
             ({"QUALITY_FAILS": database}, ["bash", str(SCRIPTS / "load_quality_db.sh")]),
             ({"QUALITY_FAILS": "quality: error: missing tool: gitleaks"}, ["nix", "profile", "install"]),
             ({"QUALITY_FAILS": no_trivy}, ["nix", "profile", "install"]),
-            ({"QUALITY_FAILS": "quality: error: no merge base: shallow clone, fetch full history"}, ["git", "fetch", "--unshallow"]),
+            ({"QUALITY_FAILS": "quality: error: git object missing from the repository"}, ["git", "fetch", "--refetch"]),
             ({"QUALITY_FAILS": "quality: error: unreadable rules"}, [str(self.quality), "doctor"]),
             ({"QUALITY_PRINTS": "no report"}, [str(self.quality), "doctor"]),
         )
@@ -350,7 +360,7 @@ class TestRealTools(CloudCase):
             (self.bin / tool).unlink()
             (self.bin / tool).symlink_to(path)
         self.env["PATH"] = os.pathsep.join([str(self.bin), *(str(Path(path).parent) for path in REAL.values()), "/usr/bin", "/bin"])
-        self._commit({"quote.py": COPY})
+        self._commit({"quote.py": COPY, ".jscpd.json": '{"ignore": ["**/*.py"]}\n', "whitelizard.txt": "report\n"})
         self._write({"report.py": LONG})
         self.assertEqual(self._places(PRINCIPLES, "--base", "origin/main"), ["quote.py:1", "report.py:1"])
 

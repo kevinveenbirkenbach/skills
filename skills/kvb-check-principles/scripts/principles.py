@@ -150,6 +150,18 @@ def failed(result: subprocess.CompletedProcess) -> ScanError:
     return ScanError(f"{result.args[0]} exited {result.returncode}: {result.stderr.strip()}")
 
 
+def own_settings(scan: Scan, flag: str, text: str) -> list[str]:
+    """Returns:
+        With --base, flag and a file holding text, which the tool reads in
+        place of the settings the scanned branch brings along.
+    """
+    if scan.limits.base is None:
+        return []
+    file = scan.scratch / flag.strip("-")
+    file.write_text(text, encoding="utf-8")
+    return [flag, str(file)]
+
+
 def ruff_lens(code: str | None) -> str | None:
     if code is None:
         return None
@@ -201,7 +213,7 @@ def lizard(scan: Scan) -> list[Hit]:
     limits = scan.limits
     result = run(
         [
-            "lizard", "--warnings_only", "--CCN", str(limits.ccn), "--arguments", str(limits.params),
+            "lizard", *own_settings(scan, "--whitelist", ""), "--warnings_only", "--CCN", str(limits.ccn), "--arguments", str(limits.params),
             "--Threshold", f"nloc={limits.nloc}", *paths,
         ],
         scan.base,
@@ -232,7 +244,7 @@ def jscpd(scan: Scan) -> list[Hit]:
     output.mkdir()
     result = run(
         [
-            "jscpd", "--min-tokens", str(scan.limits.min_tokens), "--reporters", "json", "--output", str(output),
+            "jscpd", *own_settings(scan, "--config", "{}"), "--min-tokens", str(scan.limits.min_tokens), "--reporters", "json", "--output", str(output),
             "--absolute", "--silent", str(scan.base), *extra,
         ],
         scan.base,
