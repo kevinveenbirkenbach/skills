@@ -34,14 +34,12 @@ if args[0] == "secrets":
         {{"rule_id": "FAKE-KEY-1", "severity": "CRITICAL", "file_path": str(name), "line": number, "secret": text}}
         for name in names for number, text in enumerate(name.read_text(errors="replace").split("\\n"), 1) if re.search("QX7-[A-Z0-9]+", text)
     ]
-    if not rows:
-        print("No credentials detected.")
-        sys.exit(0)
-    folder = pathlib.Path(os.environ["HOME"], ".medusa", "secrets-scan")
-    folder.mkdir(parents=True)
-    (folder / "secrets-1.json").write_text(json.dumps({{"findings": rows}}))
-    here.joinpath("found").touch()
-    print(rows)
+    if rows:
+        folder = pathlib.Path(os.environ["HOME"], ".medusa", "secrets-scan")
+        folder.mkdir(parents=True)
+        (folder / "secrets-1.json").write_text(json.dumps({{"findings": rows}}))
+        here.joinpath("found").touch()
+    print(rows or "No credentials detected.")
     time.sleep(does.get("hold", 0))
     sys.exit(0)
 if "edit" in does:
@@ -62,7 +60,7 @@ for path in sorted(p for p in target.rglob("*") if p.is_file() and p.suffix in (
 report = {{"findings": findings, "scan_summary": {{"files_scanned": taken, "lines_scanned": counted}}}}
 (out / "medusa-scan-20261223-120000.json").write_text(does.get("report", json.dumps(report)))
 """
-SCANNERS = "class registry:\n    name = 'fake'\n    def get_scanners_for_file(path, content_head):\n        return [registry] * ('MARK-UNREAD' not in content_head)\n"
+SCANNERS = "import shutil\nclass registry:\n    name = 'fake'\n    def get_scanners_for_file(path, content_head):\n        return [registry] * ('MARK-UNREAD' not in content_head or bool(shutil.which('sh')))\n"
 GH = """#!/bin/sh
 here=$(dirname "$0"); home=${2#repos/}
 printf '%s\\n' "$2" >> "$here/gh.txt"
@@ -203,6 +201,7 @@ class TestCloudScan(CloudCase):
             with self.subTest(name=name, text=text):
                 next(self.bin.parent.rglob(f"scanners/{name}")).write_text(text, encoding="utf-8")
                 self.assertEqual(self.ended(self.scan(), 4, "open"), "no number: medusa gives no readable report")
+                self.assertEqual("does not name its scanners" in self.scan("--base", "main").stderr, (name, text) == ("__init__.py", ""))
 
     def test_a_file_nobody_covers_keeps_the_result_open(self):
         self.write("app/[id]/é.j2", "{{ x }}\n")
@@ -227,9 +226,11 @@ class TestCloudScan(CloudCase):
                 (self.repo / "odd.py").write_bytes(data)
                 self.assertIn("1 file not covered", self.ended(self.scan(), 4, "open"))
 
-    def test_only_files_medusa_never_takes_up_give_no_number(self):
+    def test_only_files_no_scanner_reads_give_no_number(self):
         self.commit("page.j2", f"{{# {KEY} #}}\n")
-        self.assertEqual(self.ended(self.scan(), 1, "open"), "no number: medusa left files out, critical 1, 1 file not covered")
+        self.write("app.py", "print(2)\n")
+        next(self.bin.parent.rglob("scanners/__init__.py")).write_text(SCANNERS.replace("fake", "SemgrepScanner"), encoding="utf-8")
+        self.assertEqual(self.ended(self.scan(), 1, "open"), "no number: medusa left files out, critical 1, 2 files not covered")
 
     def test_a_rule_id_built_from_the_scanned_line_stays_private(self):
         self.write("app.py", f"a = 1  # MARK-OWN {KEY.replace('QX7', 'own')}\n")
@@ -438,8 +439,7 @@ class TestCloudVerdict(CloudCase):
     def test_every_reader_of_several_is_heard(self):
         self.write("many.py", "".join(f"n = {number}\n\n\nx = {number}  # MARK-LOW\n\n\n" for number in range(6)))
         self.scan()
-        with ThreadPoolExecutor() as pool:
-            list(pool.map(lambda number: self.judge("sample", "FAKE-LOW-3", "many.py", 6 * number + 4), range(6)))
+        list(ThreadPoolExecutor().map(lambda number: self.judge("sample", "FAKE-LOW-3", "many.py", 6 * number + 4), range(6)))
         self.assertIn("6 judged a false alarm", self.ended(self.scan(), 3, "open"))
 
     def test_a_reason_that_quotes_a_scanned_line_is_refused(self):

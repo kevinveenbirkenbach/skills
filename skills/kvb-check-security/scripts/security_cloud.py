@@ -278,7 +278,7 @@ def examined(result: Result, scope: Scope, deadline: int) -> None:
         work = Path(scratch)
         folder = security.package(medusa, work, security.surroundings(work))
         rules = security.rules(folder)
-        if rules is None or security.readers(medusa, work / "tree", [], security.surroundings(work)) is None:
+        if rules is None or security.readers(medusa, work / "tree", [], security.surroundings(work), deadline) is None:
             raise Stuck(UNREADABLE, INSTALL, "medusa's own types, exclusions, limits and scanners")
         found, result.missed = versions(scope, work)
         searches(result, Tool(medusa, rules, again(scope.root, deadline), until, work), found, deadline)

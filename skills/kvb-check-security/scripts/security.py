@@ -56,9 +56,9 @@ Scan:
     NEUTRAL/<that sha1><its suffix> when its name alone holds a pattern, and
     is reported and accepted at its repository path.
     Not covered: a copied file of a type medusa never scans, one a file
-    pattern drops, or one no NEUTRAL path makes medusa take up, is named as
-    such and left out of the score and its proof; a diff of such files only
-    gets no score.
+    pattern drops, one no NEUTRAL path makes medusa take up, or one medusa
+    has no scanner for here but IDLE ones, is named as such and left out of
+    the score and its proof; a diff of such files only gets no score.
     Coverage, checked before medusa runs: no scanned file over medusa's
     MAX_SCAN_FILE_SIZE bytes (skipped) or MAX_RULE_SCAN_LINES lines, with CR,
     CRLF and LF as breaks as its scanners read text (regex scan cut). Such a
@@ -229,6 +229,7 @@ READERS = (
     "    found[name] = [scanner.name for scanner in registry.get_scanners_for_file(path, content_head=head)]\n"
     "print(json.dumps(found))\n"
 )
+IDLE = {"SemgrepScanner"}
 WATCH = Path(__file__).resolve().parents[2] / "kvb-org-organize" / "scripts" / "watch.py"
 CLOUD = Path(__file__).resolve().with_name("security_cloud.py")
 HAND = (
@@ -649,7 +650,7 @@ def package(medusa: str, work: Path, env: dict[str, str]) -> Path | None:
     return Path(folders[0]) if folders and folders[0] else None
 
 
-def readers(medusa: str, tree: Path, names: list[str], env: dict[str, str]) -> dict[str, list[str]] | None:
+def readers(medusa: str, tree: Path, names: list[str], env: dict[str, str], deadline: int) -> dict[str, list[str]] | None:
     """Args:
         tree: lies in a folder without a Python file, for medusa's interpreter
             imports from that folder.
@@ -662,7 +663,7 @@ def readers(medusa: str, tree: Path, names: list[str], env: dict[str, str]) -> d
     try:
         result = subprocess.run(
             [*interpreter(medusa), "-c", READERS, str(tree)], cwd=tree.parent, input=json.dumps(names), capture_output=True,
-            text=True, check=True, env=env, timeout=60,
+            text=True, check=True, env=env, timeout=deadline,
         )
         return json.loads(result.stdout.splitlines()[-1])
     except (OSError, ValueError, IndexError, subprocess.SubprocessError) as error:
@@ -676,11 +677,12 @@ def unread(names: dict[str, str], taken_up: Collection[str], read: dict[str, lis
         read: what readers() returns for names.
 
     Returns:
-        the repository paths medusa does not take up or has no scanner for.
+        the repository paths medusa does not take up or has no scanner for but
+        IDLE ones, which find nothing without the programs of PATH.
     """
     if read is None:
         print("security: this medusa does not name its scanners, so a file without one counts as covered", file=sys.stderr)
-    return sorted(name for scratch, name in names.items() if name not in taken_up or read is not None and not read[scratch])
+    return sorted(name for scratch, name in names.items() if name not in taken_up or read is not None and IDLE.issuperset(read[scratch]))
 
 
 def literal(node: ast.expr | None) -> object:
@@ -1036,7 +1038,7 @@ def scan(
 
     Returns:
         the count of scanned files, their findings and the repository paths
-        of the copied files medusa never takes up.
+        of the copied files no scanner reads.
     """
     with tempfile.TemporaryDirectory(prefix="kvb-security-") as scratch:
         work = Path(scratch)
@@ -1053,7 +1055,7 @@ def scan(
             raise Uncovered("medusa's own types, exclusions and limits are unreadable from its source")
         names = relocated(names, tree, known)
         sizes = {names[scratch]: size for scratch, size in sized(tree).items() if taken(scratch, known)}
-        read = readers(medusa, tree, list(names), env)
+        read = readers(medusa, tree, list(names), env, deadline)
         missed = unread(names, sizes.keys(), read)
         scanned = len(names) - len(missed)
         if not scanned:
