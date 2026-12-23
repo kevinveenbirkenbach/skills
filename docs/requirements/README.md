@@ -380,3 +380,4 @@ skill defines the format.
 - [413 - Lane Scratch Dies at Hand-back, Merged Sidetrees Get Swept](413-lane-scratch-and-sidetree-sweep.md)
 - [414 - Multi-select decision cards](414-multi-select-decision-cards.md)
 - [416 - Bulk accept of commit cards in Select mode](416-bulk-accept-select-mode.md)
+- [445 - Sky and Ground](445-sky-and-ground.md)
