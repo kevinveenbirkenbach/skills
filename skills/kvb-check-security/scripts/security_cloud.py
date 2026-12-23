@@ -26,7 +26,7 @@ Output:
     stdout is public, security_cloud_report.py writes it: value, counts per
     severity, rule ids, false alarms, files not covered, the command
     that helps and, last, the one to run next. The full result goes only into a
-    file of mode 600 below ~/.local/state/cloud-agent.
+    file of mode 600 below FOLDER of security_cloud_report.py.
 
 Exit codes:
     0 clean, 1 a critical finding, 2 usage error, 3 under 100 without one,
@@ -81,7 +81,7 @@ INSTALL = (
 )
 DEADLINE = 3600
 BATCH = 500
-KEPT = ("HOME", "LANG", "LC_ALL", "TMPDIR")
+KEPT = ("CLAUDE_CODE_REMOTE", "HOME", "LANG", "LC_ALL", "TMPDIR")
 TEXT = 2000
 UNNAMED = "a rule without a fixed id"
 UNREADABLE = "medusa gives no readable report"

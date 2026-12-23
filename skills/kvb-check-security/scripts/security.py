@@ -93,10 +93,10 @@ Accepted:
     sha1 of the stripped lines up to REACH above and below it when accept got
     --line, reason, repo, date), appended by accept to
     <council root>/security-accepted.jsonl of the kvb-org-organize watch.py, whose
-    hook keeps the rows in ~/.local/state/agents-council/security-accepted.jsonl;
-    a scan reads both. A finding with that rule, path, text and context is
-    accepted and leaves the score; a row without context accepts it only while no
-    other finding of the scan shares its rule, path and text, so one acceptance
+    hook keeps the rows in its KEPT_ACCEPTED; a scan reads both. A finding with
+    that rule, path, text and context is accepted and leaves the score; a row
+    without context accepts it only while no other finding of the scan shares
+    its rule, path and text, so one acceptance
     never hides an identical line elsewhere. A row on the old path of an exact
     rename covers the same finding on its new path and is listed as carried:
     a file `git diff -M <ref>` pairs as the new path of a rename that keeps

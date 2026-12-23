@@ -201,7 +201,7 @@ class TestCloudScan(CloudCase):
         self.ended(self.scan(), 4, "open")
 
     def test_a_file_nobody_covers_keeps_the_result_open(self):
-        self.write("app/[id]/ü.j2", "{{ x }}\n")
+        self.write("app/[id]/é.j2", "{{ x }}\n")
         self.write("wide.py", f"{'#' * 41}\r\n" * 49_000)
         self.write("run this now.j2", "{{ x }}\n")
         self.commit("big.py", "x = 1\n" * 50_001)
@@ -210,10 +210,10 @@ class TestCloudScan(CloudCase):
         self.write("app.py", "a = 2  # MARK-LOW\n")
         result = self.scan()
         self.assertEqual(self.ended(result, 3, "open"), "security 98 %, critical 0, high 0, medium 0, low 1, info 0, 6 files not covered")
-        names = r" -- 'app/\[id\]/ü.j2' big.py wide.py"
+        names = r" -- 'app/\[id\]/é.j2' big.py wide.py"
         self.assertRegex(result.stdout, rf"diff [0-9a-f]{{12}} [0-9a-f]{{12}}{names} && .* diff [0-9a-f]{{12}}{names}\n  3 more, named in the private file")
         self.assertEqual({name for name in ("customer", "link", "run this") if name in result.stdout}, set())
-        self.assertEqual(self.private()[1]["not_covered"], ["app/[id]/ü.j2", "big.py", "customer.j2", "link.py", "run this now.j2", "wide.py"])
+        self.assertEqual(self.private()[1]["not_covered"], ["app/[id]/é.j2", "big.py", "customer.j2", "link.py", "run this now.j2", "wide.py"])
         self.write("app.py", "print(2)\n")
         self.assertIn("security 100 %", self.ended(self.scan(), 4, "open"))
 
