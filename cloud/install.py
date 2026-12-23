@@ -6,16 +6,23 @@ Args:
     --third DIR: the third-party skills skills-lock.json restored; the ones
         cloud.json names join.
     --config FILE: cloud.json, {"third_party": [skill names], "exclude":
-        [skill/relative/path, ...]}.
+        [skill/relative/path, ...], "stand_ins": {tool: skill/relative/path}}.
+        A tool of the host named in stand_ins answers in the cloud at that
+        path below HOME/.claude/skills, so a first-party skill may name it;
+        without the entry every such tool is refused.
     --contract FILE: the cloud lane contract, written byte for byte to
         HOME/.claude/CLAUDE.md.
     --home DIR: the home whose .claude/skills receives the set.
 
+Returns:
+    What was installed, and one line per stand-in an installed skill names
+    that HOME does not hold yet: this script never installs one.
+
 Exit codes:
     1 refused: one line per finding names the skill, the rule and the file;
         nothing is installed.
-    2 a skill cloud.json names is missing, or an exclusion matches no file
-        of the set.
+    2 a skill cloud.json names is missing, an exclusion matches no file of
+        the set, or stand_ins names something else than a tool of the host.
 """
 
 from __future__ import annotations
@@ -32,11 +39,13 @@ TOP_KEY = re.compile(r"([A-Za-z][\w-]*):")
 CLOUD_BLOCK = re.compile(r"\s+cloud:\s*(?i:true)\s*")
 CLOUD_FLOW = re.compile(r"\{(?:.*,)?\s*cloud:\s*(?i:true)\s*(?:,.*)?\}")
 SCRIPTS = {".py", ".sh", ".bash", ".js", ".mjs", ".cjs", ".ts"}
-EVERY_FILE = {
+HOST_TOOLS = {
     "queue.py": re.compile(r"\bqueue\.py\b"),
     "radio.py": re.compile(r"\bradio\.py\b"),
     "operator.py": re.compile(r"\boperator\.py\b"),
     "approval.py": re.compile(r"\bapproval\.py\b"),
+}
+EVERY_FILE = {
     "hub MCP server": re.compile(r"kvb-orchestrator"),
     "MCP server": re.compile(r"mcpServers"),
     "host path": re.compile(r"/home/|\.local/state|agents-shared"),
@@ -86,18 +95,20 @@ def files(skill: Path) -> list[Path]:
                   if path.is_file() and "__pycache__" not in path.parts and path.suffix not in {".pyc", ".pyo"})
 
 
-def findings(skill: Path, relative: Path, ours: bool) -> list[str]:
+def findings(skill: Path, relative: Path, ours: bool, stand_ins: dict[str, str]) -> list[str]:
     """Args:
         skill: the skill folder.
         relative: one of its files.
         ours: a first-party skill, whose SKILL.md keys must stay inside the
             upload-safe set; a third-party one enters by cloud.json instead.
+        stand_ins: the tools of the host a first-party skill may name.
 
     Returns:
         The refusal rules the file breaks.
     """
     text = (skill / relative).read_text(encoding="utf-8", errors="replace")
-    rules = named_rules(relative) + [rule for rule, pattern in checks_of(relative).items() if pattern.search(text)]
+    passes = stand_ins if ours else {}
+    rules = named_rules(relative) + [rule for rule, pattern in checks_of(relative).items() if rule not in passes and pattern.search(text)]
     if ours and relative == Path("SKILL.md"):
         rules += [f"frontmatter key {key.group(1)}" for line in frontmatter(text) if (key := TOP_KEY.match(line)) and key.group(1) not in KEYS]
     return rules
@@ -115,7 +126,7 @@ def checks_of(relative: Path) -> dict[str, re.Pattern[str]]:
     """Returns:
         The content patterns that apply to the file's kind.
     """
-    checks = dict(EVERY_FILE)
+    checks = HOST_TOOLS | EVERY_FILE
     checks.update(MARKDOWN if relative.suffix == ".md" else {})
     checks.update(SCRIPT if relative.suffix in SCRIPTS else {})
     return checks
@@ -150,6 +161,34 @@ def planned(skills: list[Path], exclude: list[str]) -> dict[Path, list[Path]]:
     return plan
 
 
+def answered(config: dict) -> dict[str, str]:
+    """Returns:
+        The stand-ins of cloud.json by the tool they answer for, {} without
+        an entry.
+
+    Raises:
+        LookupError: one stands for a rule that is no tool of the host.
+    """
+    stand_ins = config.get("stand_ins", {})
+    unknown = sorted(set(stand_ins) - set(HOST_TOOLS))
+    if unknown:
+        raise LookupError(f"cloud.json names a stand-in for {', '.join(unknown)}; only {', '.join(HOST_TOOLS)} can have one")
+    return stand_ins
+
+
+def absent(plan: dict[Path, list[Path]], stand_ins: dict[str, str], target: Path) -> list[str]:
+    """Returns:
+        One line per stand-in target does not hold, with the skills that name
+        its tool; nothing about a tool no skill names.
+    """
+    lines = []
+    for tool, path in stand_ins.items():
+        users = [skill.name for skill, paths in plan.items() if any(HOST_TOOLS[tool].search((skill / relative).read_text(encoding="utf-8", errors="replace")) for relative in paths)]
+        if users and not (target / path).is_file():
+            lines.append(f"no stand-in {path} yet, named by {', '.join(users)}")
+    return lines
+
+
 def installed(plan: dict[Path, list[Path]], target: Path) -> None:
     for skill, paths in plan.items():
         destination = target / skill.name
@@ -169,12 +208,13 @@ def main(argv: list[str]) -> int:
     args = parser.parse_args(argv)
     config = json.loads(args.config.read_text(encoding="utf-8"))
     try:
+        stand_ins = answered(config)
         plan = planned(chosen(args.skills, args.third, config["third_party"]), config["exclude"])
     except LookupError as error:
         print(f"cloud: {error}", file=sys.stderr)
         return 2
     refused = [f"cloud: refused {skill.name}: {rule} in {relative}" for skill, paths in plan.items() for relative in paths
-               for rule in findings(skill, relative, skill.parent == args.skills)]
+               for rule in findings(skill, relative, skill.parent == args.skills, stand_ins)]
     if refused:
         print("\n".join(refused), file=sys.stderr)
         return 1
@@ -185,6 +225,8 @@ def main(argv: list[str]) -> int:
     shutil.copyfile(args.contract, contract)
     print(f"cloud: installed {len(plan)} skills into {claude / 'skills'}: {', '.join(skill.name for skill in plan)}")
     print(f"cloud: wrote the contract to {contract}")
+    for line in absent(plan, stand_ins, claude / "skills"):
+        print(f"cloud: {line}")
     return 0
 
 

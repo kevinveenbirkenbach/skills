@@ -57,8 +57,8 @@ class InstallCase(unittest.TestCase):
         self.skills, self.third, self.home = self.base / "skills", self.base / "third", self.base / "home"
         self.config = self.base / "cloud.json"
 
-    def install(self, names: list[str], exclude: list[str]) -> subprocess.CompletedProcess:
-        self.config.write_text(json.dumps({"third_party": names, "exclude": exclude}), encoding="utf-8")
+    def install(self, names: list[str], exclude: list[str], **more: dict[str, str]) -> subprocess.CompletedProcess:
+        self.config.write_text(json.dumps({"third_party": names, "exclude": exclude, **more}), encoding="utf-8")
         argv = [sys.executable, "-I", str(INSTALL), "--skills", str(self.skills), "--third", str(self.third), "--config", str(self.config),
                 "--contract", str(CONTRACT), "--home", str(self.home)]
         return subprocess.run(argv, capture_output=True, text=True, check=False, timeout=60)
@@ -112,6 +112,40 @@ class TestRefusals(InstallCase):
         self.assertEqual(done.returncode, 1)
         self.assertIn("refused a: frontmatter key hooks in SKILL.md", done.stderr)
         self.assertIn("refused caveman: queue.py in scripts/q.py", done.stderr)
+
+
+class TestStandIns(InstallCase):
+    QUEUE = "kvb-org-queue/scripts/queue.py"
+
+    def test_a_first_party_skill_may_name_a_tool_with_a_stand_in_and_no_other_one(self):
+        skill(self.skills, "a", BLOCK, {"scripts/q.py": "QUEUE = 'queue.py'\n"})
+        self.assertEqual(self.install([], [], stand_ins={"queue.py": self.QUEUE}).returncode, 0)
+        self.assertEqual(self.installed(), {"a"})
+        skill(self.skills, "b", BLOCK, {"notes.md": "queue.py, then radio.py\n"})
+        skill(self.third, "caveman", PLAIN, {"scripts/q.py": "QUEUE = 'queue.py'\n"})
+        done = self.install(["caveman"], [], stand_ins={"queue.py": self.QUEUE})
+        self.assertEqual(done.returncode, 1)
+        self.assertEqual(done.stderr.splitlines(), ["cloud: refused b: radio.py in notes.md", "cloud: refused caveman: queue.py in scripts/q.py"])
+        self.assertEqual(self.installed(), {"a"})
+
+    def test_a_stand_in_that_is_not_there_yet_is_named_with_the_skills_that_need_it(self):
+        skill(self.skills, "a", BLOCK, {"scripts/q.py": "QUEUE = 'queue.py'\n"})
+        stand_ins = {"queue.py": self.QUEUE, "radio.py": "kvb-org-radio/scripts/radio.py"}
+        self.assertEqual([line for line in self.install([], [], stand_ins=stand_ins).stdout.splitlines() if "stand-in" in line], [f"cloud: no stand-in {self.QUEUE} yet, named by a"])
+        there = self.home / ".claude" / "skills" / self.QUEUE
+        there.parent.mkdir(parents=True)
+        there.write_text("", encoding="utf-8")
+        self.assertNotIn("stand-in", self.install([], [], stand_ins=stand_ins).stdout)
+        self.assertTrue(there.is_file())
+
+    def test_no_other_rule_can_be_lifted_that_way(self):
+        skill(self.skills, "a", BLOCK, {"scripts/a.py": "import urllib.request\n"})
+        for rule in ("network", "hub MCP server", "host path"):
+            with self.subTest(rule=rule):
+                done = self.install([], [], stand_ins={rule: self.QUEUE})
+                self.assertEqual(done.returncode, 2)
+                self.assertIn(rule, done.stderr)
+                self.assertFalse((self.home / ".claude").exists())
 
 
 class TestSetupLine(unittest.TestCase):
