@@ -26,6 +26,7 @@ VIEW = {
     "filter": {"query": ""},
     "keys": {"bindings": {}, "templates": {}},
     "harbour": {"sound": False},
+    "rows": {"views": {}},
 }
 APPROVAL_MODES = ("direct", "select")
 FUNNEL_SECTIONS = ("show", "legend", "columns")
@@ -43,6 +44,9 @@ IDS_LIMIT = 500
 TOKEN_MODES = ("interval", "accumulated")
 OVERLAYS = ("fix", "break", "tokens", "velocity", "security", "score")
 KANBAN_LAYERS = ("line", "jobs")
+ROW_VIEWS = ("lines", "split", "cards", "grouped", "columns", "timeline")
+ROW_BOX = re.compile(r"[a-z][a-z0-9-]{0,31}")
+ROW_BOXES = 64
 PINS_LIMIT = 64
 SPAN = (1, 12)
 ZOOM = (50, 200, 10)
@@ -236,6 +240,19 @@ def board_choice(value: object) -> str:
     return value
 
 
+def row_views(value: object) -> dict[str, str]:
+    """Returns:
+        rows.views: the view each box of rows shows, keyed by the box, such
+        as the Stream sub-view all or audit. A view outside ROW_VIEWS, as a
+        newer or older hub may have stored one, reads as the first of them,
+        Lines; more than ROW_BOXES boxes, a malformed box name or a view
+        that is no text raises ToolError.
+    """
+    if not isinstance(value, dict) or len(value) > ROW_BOXES or not all(isinstance(key, str) and ROW_BOX.fullmatch(key) and isinstance(view, str) for key, view in value.items()):
+        raise ToolError(f"rows.views must map at most {ROW_BOXES} boxes, named by 1 to 32 characters from a-z, 0-9 and -, to one of {', '.join(ROW_VIEWS)}")
+    return {key: view if view in ROW_VIEWS else ROW_VIEWS[0] for key, view in value.items()}
+
+
 def valid_view(raw: object) -> dict:
     """Args:
         raw: the whole view document as the page sent it.
@@ -257,6 +274,7 @@ def valid_view(raw: object) -> dict:
     shared = section(data["filter"], "filter", tuple(VIEW["filter"]))
     bound = section(data["keys"], "keys", tuple(VIEW["keys"]))
     harbour = section(data["harbour"], "harbour", tuple(VIEW["harbour"]))
+    rows = section(data["rows"], "rows", tuple(VIEW["rows"]))
     if not isinstance(resources["tokens"], str) or resources["tokens"] not in TOKEN_MODES:
         raise ToolError(f"resources.tokens must be one of {', '.join(TOKEN_MODES)}")
     if not isinstance(resources["current"], str) or resources["current"] not in PANELS:
@@ -288,6 +306,7 @@ def valid_view(raw: object) -> dict:
         "filter": {"query": filter_query(shared["query"])},
         "keys": {"bindings": key_bindings(bound["bindings"]), "templates": key_templates(bound["templates"])},
         "harbour": {"sound": flag(harbour["sound"], "harbour.sound")},
+        "rows": {"views": row_views(rows["views"])},
     }
 
 

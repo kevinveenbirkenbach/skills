@@ -7,7 +7,22 @@ from types import ModuleType
 from signing import Refused
 
 PREFIX = "cloud/"
-HANDBACK = Path(__file__).resolve().parents[2] / "skills" / "kvb-org-parallel" / "scripts" / "handback.py"
+SCRIPT = Path("skills") / "kvb-org-parallel" / "scripts" / "handback.py"
+
+
+def place(module: Path, home: Path) -> Path:
+    """Args:
+        module: this file, in the repository or where make install put it.
+        home: the home whose .agents/skills holds the installed skills.
+
+    Returns:
+        handback.py beside a client in the repository, else the installed one.
+    """
+    beside = module.parents[2] / SCRIPT
+    return beside if beside.is_file() else home / ".agents" / SCRIPT
+
+
+HANDBACK = place(Path(__file__).resolve(), Path.home())
 
 
 def parser(path: Path) -> ModuleType:

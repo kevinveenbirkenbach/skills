@@ -15,6 +15,7 @@ from .callers import (
     SIGNED,
 )
 from .choosing import CHOICE_REQUEST
+from .cloudordering import MESSAGE_TOOL
 from .diffs import DOCUMENT_CAP
 from .errors import RpcError, ToolError
 from .fields import MCP_WAIT_CAP, OPTION_LIMIT, REASON_LIMIT
@@ -58,6 +59,21 @@ def visible_tool() -> dict:
         "the operator's browser last read Match (null when none did since the hub started). Radio the operator only when listed is true and "
         "operator_polled_s_ago is null or above 60; when listed is false, the card was never added or is answered already.",
         {"id": text_property("The id the request returned (decision_request, review_request), or a card id such as decision:<id>.")},
+    )
+
+
+def cloud_tool() -> dict:
+    return tool(
+        MESSAGE_TOOL,
+        "Say something to a cloud agent, or answer its question, as one public comment on its pull request. It goes out under the name this session is bound to, never as the operator, "
+        "at most 30 an hour. Passwords, keys, tokens and mail addresses are refused with the place, never the value. Returns status sent, refused or failed with the reason, "
+        "or waiting while GitHub is slow: then it is sent by itself, so do not send it again.",
+        {
+            "repo": text_property("owner/name of the repository of its pull request."), "number": {"type": "integer", "description": "The number of its pull request."},
+            "text": text_property("The message, at most 19000 characters."), "kind": {"type": "string", "enum": ["say", "answer"], "description": "answer for a question of its status comment, else say."},
+            "answers": text_property("For an answer the id of the question, such as q1."),
+        },
+        optional=("answers",),
     )
 
 
@@ -239,6 +255,7 @@ class Mcp:
                 optional=("job", "decision"),
             ),
             visible_tool(),
+            cloud_tool(),
             tool("credential_leak_list", "List the rows of the Leaked credentials tab: id, name, class, owner, where, when, script, status (open, rotated, not-needed) and the job or card that closed it; never a value.", {}),
             tool(
                 "operator_message",
@@ -309,6 +326,7 @@ class Mcp:
             "credential_rotated": self.credential_rotated,
             "credential_leak_list": self.credential_leak_list,
             "match_visible": self.match_visible,
+            MESSAGE_TOOL: lambda arguments: self.cloud_message(arguments, caller),
         }
         name = params.get("name")
         arguments = params.get("arguments")

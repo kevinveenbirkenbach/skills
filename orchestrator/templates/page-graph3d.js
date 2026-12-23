@@ -105,10 +105,10 @@
   function agentModel() {
     const depthOf = {operator: 0, chair: 1, session: 2, subagent: 3, person: 2};
     const born = (node) => ((spawn.subs.get(node.id) || {}).data || {}).since;
-    const nodes = state.graph.nodes.map((node) => ({
+    const nodes = [...state.graph.nodes, ...cloudNodes()].map((node) => ({
       id: node.id, kind: node.kind, label: node.label, depth: depthOf[node.kind], ts: born(node) || (node.timeline[0] || {}).since || state.since,
       parent: node.kind === "operator" ? null : node.kind === "chair" ? HUMAN : node.kind === "session" ? chairKey() : node.parent || chairKey(),
-      face: look.faces && Object.hasOwn(TOP, node.kind), badge: node.kind === "chair" || node.kind === "session",
+      face: look.faces && Object.hasOwn(TOP, node.kind), badge: node.kind === "chair" || node.kind === "session", ...(node.cloud ? cloudBall(node) : {}),
     }));
     for (const node of state.graph.nodes.filter((entry) => entry.kind === "session" || entry.kind === "chair")) {
       const walk = (twig, parent, depth) => {
@@ -164,7 +164,7 @@
   function colors3d() {
     const css = window.getComputedStyle(document.documentElement);
     const value = (name) => css.getPropertyValue(`--${name}`).trim() || "#888";
-    const roles = new Set([...Object.values(KIND_COLORS), ...Object.values(LINK_COLORS), ...Object.values(TONE_ROLES), "text", "alarm"]);
+    const roles = new Set([...Object.values(KIND_COLORS), ...Object.values(LINK_COLORS), ...Object.values(TONE_ROLES), "text", "panel", "alarm"]);
     g3.colors = Object.fromEntries([...roles].map((role) => [role, value(role)]));
     return g3.colors;
   }
@@ -248,7 +248,7 @@
   }
 
   function signature3d(tab, data) {
-    return JSON.stringify([tab, layoutOf(tab), data.nodes.map((node) => [node.id, node.kind, node.depth, node.ts, node.tone, node.face, Boolean(node.glow)]), data.links.map((link) => [link.source, link.target, link.kind])]);
+    return JSON.stringify([tab, layoutOf(tab), data.nodes.map((node) => [node.id, node.kind, node.depth, node.ts, node.tone, node.face, Boolean(node.glow), node.cloud]), data.links.map((link) => [link.source, link.target, link.kind])]);
   }
 
   function canvasTexture(size, paint) {
@@ -301,20 +301,27 @@
     }
   }
 
+  /**
+   * @param {string} name an icon of the sprite.
+   * @param {string} ink its colour.
+   * @param {string} paper the colour of the disc below it.
+   * @returns {Object} the icon on its disc, as a texture.
+   */
+  const glyphTexture = (name, ink, paper) => cached(`${name}:${ink}:${paper}`, () => canvasTexture(64, (context) => {
+    context.fillStyle = paper;
+    context.arc(32, 32, 31, 0, 2 * Math.PI);
+    context.fill();
+    context.fillStyle = ink;
+    context.translate(12, 12);
+    context.scale(2.5, 2.5);
+    for (const path of document.querySelectorAll(`#${name} path`)) {
+      context.fill(new Path2D(path.getAttribute("d")), path.getAttribute("fill-rule") || "nonzero");
+    }
+  }));
+
   function badgeTexture(value) {
     const [, name, tone] = PRESENCE[value];
-    const color = g3.colors[tone] || g3.colors.text;
-    return cached(`${value}:${color}`, () => canvasTexture(64, (context) => {
-      context.fillStyle = "rgba(255, 255, 255, 0.92)";
-      context.arc(32, 32, 31, 0, 2 * Math.PI);
-      context.fill();
-      context.fillStyle = color;
-      context.translate(12, 12);
-      context.scale(2.5, 2.5);
-      for (const path of document.querySelectorAll(`#${name} path`)) {
-        context.fill(new Path2D(path.getAttribute("d")), path.getAttribute("fill-rule") || "nonzero");
-      }
-    }));
+    return glyphTexture(name, g3.colors[tone] || g3.colors.text, "rgba(255, 255, 255, 0.92)");
   }
 
   function count3d() {
@@ -370,11 +377,16 @@
 
   function object3d(node) {
     const THREE = g3.THREE;
-    if (!THREE || !(node.face || node.badge || node.glow)) {
+    if (!THREE || !(node.face || node.badge || node.glow || node.cloud)) {
       return null;
     }
     const radius = Math.cbrt(TOP[node.kind] || 1) * 5;
     const group = new THREE.Group();
+    if (node.cloud) {
+      const sign = new THREE.Sprite(new THREE.SpriteMaterial({map: glyphTexture("bi-cloud", g3.colors.panel, g3.colors[node.tone || KIND_COLORS[node.kind]])}));
+      sign.scale.set(radius * 2, radius * 2, 1);
+      group.add(sign);
+    }
     if (node.glow) {
       const tint = g3.colors[node.tone] || g3.colors.info;
       const glow = new THREE.Sprite(new THREE.SpriteMaterial({map: cached(`glow:${tint}`, () => canvasTexture(128, (context) => paintGlow(context, tint))), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending}));
@@ -458,7 +470,7 @@
         .nodeColor((node) => (node.id === g3.picked ? g3.colors.alarm : g3.colors[node.tone || KIND_COLORS[node.kind]] || colors.text)).linkColor((link) => g3.colors[LINK_COLORS[link.kind]] || colors.text)
         .linkWidth((link) => (link.kind === "contains" || link.kind === "spawn" ? 0.6 : Math.min(0.8 + Math.log2(1 + (link.count || 1)), 4)))
         .linkDirectionalArrowLength((link) => (DEPENDENCIES.has(link.kind) ? 5 : 0)).linkDirectionalArrowRelPos(1)
-        .nodeThreeObject(object3d).nodeThreeObjectExtend((node) => !node.face)
+        .nodeThreeObject(object3d).nodeThreeObjectExtend((node) => !(node.face || node.cloud))
         .onNodeClick((node) => pick3d(g3.tab, node)).onEngineTick(freshFit).onEngineStop(builtFit);
       g3.fit = true;
       g3.graph.warmupTicks(calm.matches ? 160 : 80);
@@ -477,6 +489,7 @@
     const words = `${data.nodes.length} nodes · ${data.links.length} edges · ${LAYOUTS.find(([id]) => id === layout)[1]}${calm.matches ? " · without motion (prefers-reduced-motion)" : ""}`;
     host.replaceChildren(box, h("div", {class: "space-note"}, words));
     g3.graph.width(box.clientWidth).height(box.clientHeight).graphData(data);
+    box.dataset.clouds = String(data.nodes.filter((node) => node.cloud).length);
     drawPlanes(layout, data.nodes);
     g3.fresh = g3.fit ? data : null;
   }

@@ -90,13 +90,14 @@
   /**
    * @param {Object} entity the entity whose spot took the focus.
    * Brings a spot the Tab walk reached into view: when its box lies outside the stage or its sprite is too fine for the
-   * level, the camera flies to it.
+   * level of the camera the view comes to rest at, the end of a running flight included, the camera flies to it.
    */
   function harbourReach(entity) {
     const view = harbourView;
-    const box = HarbourOverlay.spotBox(entity, view.cam, view.size);
+    const cam = view.flight ? view.flight.to : view.cam;
+    const box = HarbourOverlay.spotBox(entity, cam, view.size);
     const outside = box.x < 0 || box.y < 0 || box.x + box.w > view.size.w || box.y + box.h > view.size.h;
-    if (outside || entity.level > HarbourCamera.levelOf(HARBOUR_SPRITES.levels, view.cam.scale)) {
+    if (outside || entity.level > HarbourCamera.levelOf(HARBOUR_SPRITES.levels, cam.scale)) {
       harbourFly(entity);
     } else {
       view.dom.screen.dataset.focus = entity.id;

@@ -98,6 +98,10 @@ flowchart TD
 - [ ] A command setting `PATH`, `LD_PRELOAD`, `LD_LIBRARY_PATH`,
       `PYTHONPATH`, `BASH_ENV`, `ENV` or `GIT_SSH_COMMAND` is covered by
       no rule, even one that lists it.
+- [x] A gh call without a `GH_CONFIG_DIR` of its own is covered only while
+      the session's environment names the agents' folder and holds no
+      `GH_TOKEN` or `GITHUB_TOKEN`; else it reaches the hub raw, so no rule
+      runs a call with the operator's login (`tests/test_gh_calls.py`).
 - [ ] The Ask card shows each variable and its value above the command.
 
 ### Allow like this

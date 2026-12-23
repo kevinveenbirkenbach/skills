@@ -35,7 +35,7 @@
   }
   const fail = (result) => [`${result.status} ${result.text}`.trim()];
   /**
-   * @param {"openproject"|"matrix"|"hooks"|"mode-guarded"|"mode-free"} kind connect.py subcommand the row runs.
+   * @param {"accounts"|"openproject"|"matrix"|"hooks"|"mode-guarded"|"mode-free"} kind connect.py subcommand the row runs.
    * @param {string} url https base for openproject and matrix, "" for the others.
    */
   async function connectRow(kind, url = "") {

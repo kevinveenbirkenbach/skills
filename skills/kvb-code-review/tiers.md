@@ -38,7 +38,7 @@ and lens (`reviewer`, `standards`, `legal`, `skeptic`, `blocker`), and the
 line limit of MEDIUM (`lines`). The hub's Settings, section "Code review",
 edit it; a hand edit works too, and it holds no secret. A lens without a model there runs on
 the harness default. Claude Code defaults: `reviewer` and `legal` Haiku,
-`standards` and `skeptic` Sonnet, `blocker` Opus.
+`standards`, `skeptic` and `blocker` Opus.
 
 ## Stamp
 

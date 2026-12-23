@@ -47,6 +47,13 @@
   cursor: pointer;
 }
 
+.account-connections {
+  --focus-reach: 5px;
+
+  margin: calc(-1 * var(--focus-reach));
+  padding: var(--focus-reach);
+}
+
 .account-services {
   display: grid;
   gap: 0;
@@ -86,9 +93,41 @@
   color: var(--ok);
 }
 
+.account-service-next {
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+
 .account-service-open {
   flex: none;
   white-space: nowrap;
+}
+
+.account-host {
+  display: grid;
+  gap: 0.6rem;
+  justify-items: start;
+  margin-bottom: 0.8rem;
+}
+
+.account-host h3,
+.account-host p,
+.acct-unlinked {
+  margin: 0;
+}
+
+.account-pair {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: end;
+}
+
+.account-pin-warning,
+.acct-unlinked {
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--warn);
+  border-radius: var(--radius);
 }
 
 .account-error {

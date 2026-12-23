@@ -129,7 +129,7 @@ a.match-where { text-decoration: none; cursor: pointer; }
 .match-pr-link span { overflow: hidden; font-family: var(--mono); text-overflow: ellipsis; white-space: nowrap; }
 .match-pr-link:hover { color: var(--text); text-decoration: underline; }
 .match-where[data-place="branch"] { border-color: color-mix(in srgb, var(--accent) 35%, transparent); background: var(--accent-soft); color: var(--accent); font-weight: 650; }
-.match-title { margin: 0; font-size: var(--fs-md); overflow-wrap: anywhere; }
+.match-title { margin: 0; font-size: var(--fs-md); overflow-wrap: anywhere; white-space: pre-line; }
 .commit-upstream { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--warn); font-weight: 600; }
 .match-stale { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--bad); font-size: var(--fs-sm); }
 .match-body { min-height: 0; overflow: auto; padding: var(--sp-2) var(--sp-3) var(--sp-3); overscroll-behavior: contain; overflow-anchor: none; }

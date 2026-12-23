@@ -12,6 +12,8 @@ from pathlib import Path
 from types import ModuleType
 
 from kvbq_common import (
+    HELD_RAM,
+    HELD_STEP,
     NOT_RUN,
     OVERRIDE,
     POLL_SECONDS,
@@ -32,7 +34,7 @@ from kvbq_common import (
     watch,
 )
 from kvbq_decision import keep_target
-from kvbq_load import tree_memory, tree_ticks
+from kvbq_load import host_ram, tree_memory, tree_ticks
 from kvbq_settings import band
 from kvbq_signatures import DEPLOY_TARGET
 from kvbq_store import log_path, store, update
@@ -69,6 +71,28 @@ def settles(peaks: list[int], away: bool) -> bool:
     return not away and len(peaks) > SETTLE_POLLS and 0 < max(peaks) == max(peaks[:-SETTLE_POLLS])
 
 
+def holding_marks(peaks: list[int], away: bool, told: dict) -> dict:
+    """Args:
+        peaks: as settles() takes them.
+        away: as settles() takes it.
+        told: the marks the entry carries, {} before its tree settled.
+
+    Returns:
+        The marks the entry shall carry: none before settles(), then SETTLED
+        for good and as HELD_RAM the peak in percent of the host's RAM, since
+        only the job's own hold sees its tree, another sandbox does not
+        (freed()). It follows a peak that grows by HELD_STEP points or more,
+        and is None once the tree handed work to a daemon, whose RAM no
+        tree shows.
+    """
+    if not told and not settles(peaks, away):
+        return told
+    taken = None if away else round(100 * max(peaks) / host_ram(), 2)
+    kept = told.get(HELD_RAM)
+    same = taken is kept if None in (taken, kept) else taken - kept < HELD_STEP
+    return told if told and same else {SETTLED: True, HELD_RAM: taken}
+
+
 def supervise(cfg: dict, child: subprocess.Popen, samples: list[dict[str, float]],
               job: tuple[str, list[int], Path, list[int] | None], cap: memcap.Cap | None = None) -> tuple[int, dict | None]:
     """
@@ -98,7 +122,7 @@ def supervise(cfg: dict, child: subprocess.Popen, samples: list[dict[str, float]
     code = None
     ticks, at = tree_ticks(child.pid), time.monotonic()
     peaks: list[int] = []
-    away = settled = False
+    away, told = False, {}
     while code is None:
         with contextlib.suppress(subprocess.TimeoutExpired):
             code = child.wait(timeout=POLL_SECONDS)
@@ -113,9 +137,9 @@ def supervise(cfg: dict, child: subprocess.Popen, samples: list[dict[str, float]
             samples[-1] = {**samples[-1], TREE_RSS: held, TREE_TICKS: now_ticks, TREE_AWAY: away}
             if cap is not None and breached(cap, held):
                 return capped(entry_id, child, cap), None
-            if not settled and settles(peaks, away):
-                settled = True
-                update(entry_id, **{SETTLED: True})
+            if (marks := holding_marks(peaks, away, told)) != told:
+                update(entry_id, **marks)
+                told = marks
             pinned = widen(cfg, entry_id, child.pid, host, pinned)
         spent = cores.tree_seconds(max(0, now_ticks - ticks)) / max(now - at, 1e-3) / max(1, len(pinned)) * 100
         cores.append(root, cores.line(entry_id, pinned, samples[-1]["cpu"], samples[-1]["mem"], *((spent, window) if code is None else (None, None))))

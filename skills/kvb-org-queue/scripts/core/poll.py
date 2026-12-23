@@ -7,7 +7,9 @@ import sys
 import time
 from dataclasses import dataclass, field, replace
 
-from kvbq_backfill import resting
+from kvbq_backfill import (
+    resting,
+)
 from kvbq_common import (
     ALIASES,
     BARRIER,
@@ -15,6 +17,7 @@ from kvbq_common import (
     CLEANUP,
     CODE,
     DRAIN,
+    DRAINED,
     FITS_SINCE,
     FROZEN,
     GRANTED,
@@ -22,6 +25,7 @@ from kvbq_common import (
     GRANTED_MEM,
     HOST_SKILLS,
     JUMP,
+    LESSON_LAG,
     MOVED,
     OVERRIDE,
     PREFIX,
@@ -46,7 +50,7 @@ from kvbq_decision import Poll, aimed, decide, keep_target, labelled, latched
 from kvbq_escalation import DiskState, act, cleaned, cleanup_outcome, stall_logs
 from kvbq_heat import heat_step, pass_heat
 from kvbq_hold import pause
-from kvbq_learning import learned
+from kvbq_learning import forget, learned
 from kvbq_load import (
     Live,
     admitted_ram,
@@ -178,13 +182,14 @@ def polled(cfg: dict, entry_id: str, seen: set[str]) -> tuple | Outcome:
         one pass under the store lock (passed() on a copy of the store,
         failed() when it raises).
     """
+    taught = failsafe.attempted(lambda: learned(cfg, time.time(), LESSON_LAG))
     before = watch.core_times()
     cpu, mem = watch.load(cfg)
     busy = watch.core_busy(before, watch.core_times())
-    sample = {"cpu": cpu, "mem": mem, "busy": busy, "pressure": watch.memory(), "free": watch.disk(cfg)[0]}
-    now = sample["now"] = time.time()
-    sample["swapped"] = swapgate.read(watch.ROOT, cfg, now)
+    sample = {"cpu": cpu, "mem": mem, "busy": busy, "pressure": watch.memory(), "free": watch.disk(cfg)[0], "learned": taught}
+    sample["swapped"] = swapgate.read(watch.ROOT, cfg, time.time())
     with store() as data:
+        now = sample["now"] = time.time()
         sibling("quarantine").sound(data, now, ALIASES)
         mine = [e for e in data["entries"] if e["id"] == entry_id]
         if not mine:
@@ -211,8 +216,10 @@ def passed(cfg: dict, view: dict, entry_id: str, sample: dict, outcome: Outcome,
         cfg: the config of this poll.
         view: a copy of the store data, changed in place.
         entry_id: this hold's entry.
-        sample: {cpu, mem, busy, pressure, free, now, swapped} measured this
-            poll.
+        sample: {cpu, mem, busy, pressure, free, swapped} measured this
+            poll, learned, what failsafe.attempted() of learned() read
+            before the store lock, and now, taken under it: a poll that
+            waited for the lock still counts from the moment it decides.
         outcome: filled with what the pass found.
         granting: gets True once the pass grants the entry.
 
@@ -226,21 +233,21 @@ def passed(cfg: dict, view: dict, entry_id: str, sample: dict, outcome: Outcome,
     """
     now = sample["now"]
     cpu, mem, free = sample["cpu"], sample["mem"], sample["free"]
-    signatures, kinds = learned(cfg, now)
+    signatures, kinds = sample["learned"]()
     outcome.gone = [e for e in view["entries"] if not living(e)]
     view["entries"] = [e for e in view["entries"] if e not in outcome.gone]
     [own] = [e for e in view["entries"] if e["id"] == entry_id]
-    rejoin(view, own, now)
+    rejoin(own, now)
     own.pop(failsafe.UNGRANTED, None)
     view[SAMPLE] = {"cpu": cpu, "mem": mem, "at": now}
     kinds = steered(kinds, kept_overrides(view, now), cfg["load_limits"])
     taken = cores.committed(view["entries"], sample["busy"], core_shares(view["entries"], signatures, len(sample["busy"])))
-    live = Live(cpu=cpu, mem=mem, admitted=admitted_ram(view, now), now=now)
     policy = strategies.policy(cfg)
+    live = Live(cpu=cpu, mem=mem, admitted=admitted_ram(view, now), now=now, ramp=policy["ramp_seconds"])
     ease_margins(cfg, view["entries"], (signatures, kinds), live, policy["drain_after_minutes"] * 60)
     loaded = damped(swap_held(held_back(cfg, view["entries"], signatures, kinds, replace(live, cpu=max(cpu, taken))), view["entries"],
                               sample["swapped"], signatures, kinds), view["entries"], now)
-    load = live_load(view["entries"], signatures, kinds, live, policy["ramp_seconds"])
+    load = live_load(view["entries"], signatures, kinds, live)
     load["cpu"] = max(load["cpu"], taken)
     state = aimed(cfg, {"cpu": cpu, "ram": mem}, sample["pressure"], now)
     if pausing.expired(view, now):
@@ -275,20 +282,34 @@ def passed(cfg: dict, view: dict, entry_id: str, sample: dict, outcome: Outcome,
     return state
 
 
+def heads_of(view: dict, verdicts: dict[str, str | None]) -> list[dict]:
+    """Returns:
+        The drain head and every entry a verdict names as the one the queue
+        drains for.
+    """
+    named = {view[DRAIN], *(reason.removeprefix(DRAINED) for reason in verdicts.values() if reason and reason.startswith(DRAINED))}
+    return [e for e in view["entries"] if e["id"] in named]
+
+
 def fitting(view: dict, verdicts: dict[str, str | None], light: set[str], now: float) -> None:
-    """Marks the drain head with FITS_SINCE, when the queue first drained
-    for it (backfills()), and clears the mark while it rests in line.
+    """Marks the drain head, and the entry that reserves in place of a
+    resting one, with FITS_SINCE, when the queue first drained for it
+    (backfills()), and clears the mark while it rests (resting()) or the
+    queue drains for another one.
     """
     active = [e for e in view["entries"] if e["status"] == "active"]
-    for e in (e for e in view["entries"] if e["id"] == view[DRAIN]):
-        if resting(e, verdicts.get(e["id"]), active, light):
+    for e in heads_of(view, verdicts):
+        reason = verdicts.get(e["id"])
+        if resting(e, reason, active, light) or (reason or "").startswith(DRAINED):
             e.pop(FITS_SINCE, None)
         else:
             e.setdefault(FITS_SINCE, now)
 
 
 def failed(data: dict, entry: dict, error: BaseException, outcome: Outcome, when: tuple[set[str], float, bool]) -> None:
-    """Args:
+    """What was learned goes with the failed pass (forget()).
+
+    Args:
         data: the store data, left as it was but for entry.
         entry: this hold's entry; it keeps waiting with failsafe.reason(),
             marked failsafe.UNGRANTED when the pass raised while granting.
@@ -299,11 +320,12 @@ def failed(data: dict, entry: dict, error: BaseException, outcome: Outcome, when
     """
     seen, now, granting = when
     reason = failsafe.reason(error)
+    forget()
     outcome.failure, outcome.gone, outcome.granted, outcome.clean, outcome.head, outcome.shrunk = error, [], None, False, None, []
     outcome.sends, outcome.logs = failsafe.posted(data, error, PREFIX, SKILLS, now), failsafe.logged(error, seen, SKILLS)
     outcome.reason, outcome.position = reason, None
     with contextlib.suppress(Exception):
-        rejoin(data, entry, now)
+        rejoin(entry, now)
     entry.update(reason=reason, trace=[reason], polled=now, **({failsafe.UNGRANTED: reason} if granting else {}))
 
 

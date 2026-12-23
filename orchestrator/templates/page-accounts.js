@@ -328,7 +328,7 @@
     const table = rows.length ? h("div", {class: "acc-scroll"}, h("table", {class: "acc-table"},
       h("thead", {}, h("tr", {}, ["Line", "Status", "Account", "Changes or error", "Conflict"].map((label) => h("th", {scope: "col"}, label)))),
       h("tbody", {}, rows.map((row) => importRow(state, row, run))))) : null;
-    return [importMapping(state, run), notice, importAll(state, run), table, h("div", {class: "actions"}, h("span", {class: "spacer"}), btn("Cancel", "btn ghost", closeSheet), apply)];
+    return [importMapping(state, run), notice, importAll(state, run), table, h("div", {class: "actions"}, h("span", {class: "spacer"}), btn("Cancel", "btn ghost", closeSheet), apply)].filter(Boolean);
   }
 
   async function applyImport(state, run) {

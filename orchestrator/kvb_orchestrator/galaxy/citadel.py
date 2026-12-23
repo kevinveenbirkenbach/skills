@@ -3,7 +3,7 @@ from __future__ import annotations
 import time
 from datetime import datetime
 
-from .. import machine
+from .. import machine, timing
 from ..containers import CONTAINER_LIMIT, REPORTED
 from ..github import GITHUB
 from ..resources import RESOURCES, SAMPLES, rows_between
@@ -221,11 +221,15 @@ def citadel(hub: object, now: float) -> dict:
         audit rows of the day and the GitHub inbox; it starts no sampler and
         only reads what the hub keeps.
     """
-    sample = machine.latest(rows_between(hub.kept / RESOURCES / SAMPLES, now - machine.WINDOW, now, 0))
-    return {
-        "citadel": CITADEL, "engine": engine_room(hub.machine_view(), sample, hub.containers_view()), "archive": archive(hub.audit, now),
-        "inbox": inbox(facts.forge_view(hub.kept / GITHUB)), "read_at": int(now),
-    }
+    with timing.phase("sample"):
+        sample = machine.latest(rows_between(hub.kept / RESOURCES / SAMPLES, now - machine.WINDOW, now, 0))
+    with timing.phase("engine"):
+        engine = engine_room(hub.machine_view(), sample, hub.containers_view())
+    with timing.phase("archive"):
+        rows = archive(hub.audit, now)
+    with timing.phase("inbox"):
+        mail = inbox(facts.forge_view(hub.kept / GITHUB))
+    return {"citadel": CITADEL, "engine": engine, "archive": rows, "inbox": mail, "read_at": int(now)}
 
 
 def read(handler: object) -> dict:

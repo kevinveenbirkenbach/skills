@@ -14,6 +14,7 @@ from .choosing import (
     row_answer_signed,
 )
 from .cleanup import cleanup_request
+from .cloudordering import cloud_request
 from .denying import (
     DENIABLE,
     DENY_KEYS,
@@ -455,6 +456,8 @@ class Approving:
             signed = self.queue_changes(raw)
         elif github_request(raw):
             signed = self.github_changes(raw)
+        elif cloud_request(raw):
+            signed = self.cloud_changes(raw)
         elif source_request(raw):
             signed = self.source_changes(raw)
         elif schedule_request(raw):

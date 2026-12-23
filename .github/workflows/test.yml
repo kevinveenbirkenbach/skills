@@ -4,6 +4,7 @@ on:
   push:
     branches: [master]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 
 concurrency:
   group: test-${{ github.event.pull_request.number || github.ref }}
@@ -15,6 +16,7 @@ permissions:
 jobs:
   test:
     name: 🧪 Lock + lint
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-latest
     steps:
       - name: ⬇️ Checkout
@@ -43,6 +45,7 @@ jobs:
 
   e2e:
     name: 🎭 E2E
+    if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:
@@ -79,4 +82,7 @@ jobs:
 
   quality:
     name: 🛡️ Quality
+    if: github.event.pull_request.draft != true
     uses: infinito-nexus/quality/.github/workflows/quality.yml@51ac36ccacec8a8dc13fcf3c348d53ba7dfabf55 # v1.5.0
+    with:
+      base-ref: ${{ github.head_ref == 'release/v0.4.0-hub-line' && '737918729c54472f6c753d70cf2db090683db550' || '' }}

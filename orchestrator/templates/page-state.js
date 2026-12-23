@@ -40,7 +40,7 @@
     ["flows", "Flow", "bi-bezier2", "Flow: the branch flows of each repository, left to right; drag a branch onto another to add an edge"]];
   const tree = {data: null, model: null, flows: null, busy: false, q: "", open: new Set(), dom: null, kind: ART_LISTS.some(([id]) => id === stored("artifacts-kind", "")) ? stored("artifacts-kind", "") : "repos"};
   const palette = {items: [], index: 0, input: null, list: null, plan: null, box: null};
-  const known = {inbox: null, alarms: null, radio: null, batches: new Set(), withdrawn: null, now: null};
+  const known = {inbox: null, alarms: null, radio: null, batches: new Set(), withdrawn: null, stopped: null, now: null};
   const motion = {current: new Map(), from: new Map(), target: new Map(), start: 0, duration: 0, frame: 0, asOf: undefined};
   const drawn = {screen: "", sig: ""};
   const pageMedia = new Set(state.media);

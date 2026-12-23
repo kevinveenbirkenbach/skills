@@ -168,13 +168,13 @@
           return;
         }
       }
-      if (usable.length && (await submit(usable.map((item) => (deny ? denialOf(item, mentionWire(reason)) : entryOf(item, "approve", labels.get(keyOf(item))))), `${label}: ${usable.length} entries`, undefined, view))) {
-        for (const item of usable) {
-          if (deny && lineNotes(keyOf(item))) {
-            setLineMarks(keyOf(item), []);
-          } else if (!deny) {
-            await withGrantNotes(item, true);
-          }
+      const entries = usable.map((item) => (deny ? denialOf(item, mentionWire(reason)) : entryOf(item, "approve", labels.get(keyOf(item)))));
+      const signed = (entries.length && (await submit(entries, `${label}: ${entries.length} entries`, undefined, view))) || [];
+      for (const item of usable.filter((_item, index) => signed.includes(entries[index]))) {
+        if (deny && lineNotes(keyOf(item))) {
+          setLineMarks(keyOf(item), []);
+        } else if (!deny) {
+          await withGrantNotes(item, signed);
         }
       }
     });

@@ -17,9 +17,9 @@
   /**
    * @param {Object} card a card as /api/match serves it.
    * @returns {Object[]} one blocker per pull request it names whose diff is loading or failed: path its slug, waiting
-   * its state.
+   * why its diff is not here, in plain words.
    */
-  const prWaiting = (card) => (Array.isArray(card.pr_diffs) ? card.pr_diffs : []).filter((diff) => diff.state !== "ready").map((diff) => ({path: diff.slug, waiting: diff.state}));
+  const prWaiting = (card) => (Array.isArray(card.pr_diffs) ? card.pr_diffs : []).filter((diff) => diff.state !== "ready").map((diff) => ({path: diff.slug, waiting: diff.state === "error" ? `GitHub gave no diff of pull request ${diff.slug} (${diff.error}), the host asks again after 10 minutes` : `the diff of pull request ${diff.slug} is not here yet, it comes with the next GitHub sync`}));
 
   const prUnshown = (file) => Boolean(file.pr) && !file.patch;
 

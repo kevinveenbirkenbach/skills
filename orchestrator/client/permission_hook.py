@@ -49,9 +49,11 @@ Returns:
         allows a commit ask (verifier.check_approved()). The allow of a
         read-only git call of the allow-list carries updatedInput that runs
         git_lines.hardened_line() of it (hardened()). A Bash line that
-        git_lines.git_grant() refuses (unapprovable()) goes to the hub as a
-        raw ask only when raw_card() holds, never for a git line, its
-        signed item bound by signing.raw_digest(); an allow of it only under
+        git_lines.git_grant() refuses, a call outside the sandbox and a gh
+        call with another login than the agents' own (unapprovable()) go to
+        the hub as a raw ask only when raw_card() holds, never for a git
+        line, their signed item bound by signing.raw_digest(), so no rule
+        and no read-only form answers them; an allow of it only under
         an approval that lists it alone (verifier.check_alone()) is the
         plain ALLOW, so it runs exactly as typed. Any other such line never
         reaches the hub: stderr gets WORKTREE and Claude Code shows its own
@@ -66,6 +68,7 @@ from __future__ import annotations
 import argparse
 import base64
 import json
+import os
 import secrets
 import shlex
 import subprocess
@@ -77,11 +80,15 @@ from collections.abc import Callable
 from pathlib import Path
 
 import committing
+import gh_calls
 import git_lines
 import hub_api
 import hub_limits
 import passkey
+import rule_match
+import shell_segments
 import signing
+import signing_env
 import staged_diff
 import verifier
 from sessions import closer_path, closer_token, read_closer, session_mode
@@ -121,7 +128,8 @@ def summary(tool: str, tool_input: object) -> str:
     """Returns:
         What the hub shows and the passkey signs: a Bash call's command when
         it sets nothing beyond SHELL_KEYS and runs in the foreground, else
-        the whole input as sorted JSON.
+        the whole input as sorted JSON, whose lines no rule reads. A call
+        with dangerouslyDisableSandbox is one of the latter.
     """
     if tool == SHELL and isinstance(tool_input, dict) and isinstance(tool_input.get("command"), str) and set(tool_input) <= SHELL_KEYS and not tool_input.get("run_in_background"):
         return tool_input["command"]
@@ -186,20 +194,36 @@ def commit_target(ask: dict) -> Path | None:
     return None if parts is None else parts[0]
 
 
+def other_login(command: str) -> bool:
+    """Returns:
+        Whether a gh call of the line (rule_match.gh_words()) would run with
+        another login than the agents' own, the folder signing_env
+        FIXED_VALUES names: this process's environment, which Claude Code
+        gives the call too, holds a token of gh_calls.LOGIN_TOKENS, or names
+        another gh_calls.LOGIN_FOLDER or none. A folder the call's own env
+        prefix names is left to rule_match.env_refusal().
+    """
+    folder = os.environ.get(gh_calls.LOGIN_FOLDER) in signing_env.FIXED_VALUES[gh_calls.LOGIN_FOLDER]
+    token = any(os.environ.get(name) for name in gh_calls.LOGIN_TOKENS)
+    calls = [shell_segments.environment(part) for part in shell_segments.parsed(command)[0] if rule_match.gh_words(part) is not None]
+    return any(token or not (folder or gh_calls.LOGIN_FOLDER in given) for given in calls)
+
+
 def unapprovable(ask: dict) -> bool:
     """Returns:
         Whether the hook cannot verify a Bash ask: git_lines.git_grant()
         refuses its line in its directory, or grants the commit verb to a
-        command that is no commit_target(). Such an ask reaches the hub only
-        raw, and only when raw_card() holds. A segment behind a plain env
-        prefix (shell_segments.program()) is verified as the program it
-        runs, so a rule may cover it, its variables matched apart
-        (rule_match.env_allowed()).
+        command that is no commit_target(), or a gh call of it would run
+        with another login than the agents' own (other_login()). Such an
+        ask reaches the hub only raw, and only when raw_card() holds. A
+        segment behind a plain env prefix (shell_segments.program()) is
+        verified as the program it runs, so a rule may cover it, its
+        variables matched apart (rule_match.env_allowed()).
     """
     if ask["tool"] != SHELL:
         return False
     grant = git_lines.git_grant(ask["command"], ask["cwd"])
-    return grant is None or (grant == git_lines.GRANTS["commit"] and commit_target(ask) is None)
+    return grant is None or (grant == git_lines.GRANTS["commit"] and commit_target(ask) is None) or other_login(ask["command"])
 
 
 def raw_card(hook: dict) -> bool:

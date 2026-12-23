@@ -16,3 +16,70 @@
 - rule: clean.file-lines
   paths: ["orchestrator/templates/page-match.js"]
   reason: the Match page was already far above the size limit before requirement 420 added its expired-decline control; splitting it into modules is its own task (operator decision 46669b3d, 2026-12-22)
+- rule: clean.file-lines
+  paths:
+    - orchestrator/client/github.py
+    - orchestrator/client/permission_hook.py
+    - orchestrator/client/runner.py
+    - orchestrator/client/shell_segments.py
+    - orchestrator/client/signing.py
+    - orchestrator/kvb_orchestrator/handler.py
+    - orchestrator/kvb_orchestrator/jobs.py
+    - orchestrator/kvb_orchestrator/matching.py
+    - orchestrator/templates/app.js.j2
+    - orchestrator/templates/page-composer.js
+    - orchestrator/templates/page-dom.js
+    - orchestrator/templates/page-github.js
+    - orchestrator/templates/page-graph3d.js
+    - orchestrator/templates/page-inbox.js
+    - skills/kvb-ci-observe/scripts/track.py
+    - skills/kvb-org-operator/scripts/operator.py
+    - skills/kvb-release-cut/scripts/cut.py
+    - tests/e2e/hub_e2e_kit.py
+    - tests/test_hub_bubbles.py
+    - tests/test_hub_comment_cloud.py
+    - tests/test_hub_funnel.py
+    - tests/test_hub_page_signatures.py
+    - tests/test_hub_view.py
+  reason: these files were over the size limit before the hub line v0.4.0 and grew with it; splitting them is a step of its own right after the release (operator decision 8e496e92, 2026-12-23)
+- rule: clean.complexity
+  paths:
+    - orchestrator/client/rule_scopes.py
+    - orchestrator/client/runner.py
+    - orchestrator/client/signing.py
+    - orchestrator/kvb_orchestrator/approving.py
+    - orchestrator/kvb_orchestrator/asking.py
+    - orchestrator/kvb_orchestrator/handler.py
+    - orchestrator/kvb_orchestrator/jobs.py
+    - orchestrator/kvb_orchestrator/matching.py
+    - skills/kvb-code-review/scripts/review_scope.py
+    - skills/kvb-org-radio/scripts/radio.py
+    - skills/kvb-release-cut/scripts/cut.py
+  reason: functions of these files were too complex before the hub line v0.4.0; taking them apart is a step of its own right after the release (operator decision 8e496e92, 2026-12-23)
+- rule: clean.function-length
+  paths:
+    - orchestrator/kvb_orchestrator/handler.py
+    - orchestrator/kvb_orchestrator/mcp.py
+    - orchestrator/kvb_orchestrator/view.py
+    - orchestrator/server.py
+    - tests/e2e/test_rows_keyboard_e2e.py
+    - tests/test_hub_speech.py
+    - tests/test_hub_view.py
+  reason: functions of these files were too long before the hub line v0.4.0; taking them apart is a step of its own right after the release (operator decision 8e496e92, 2026-12-23)
+- rule: clean.prefix-groups
+  paths:
+    - orchestrator/client
+    - orchestrator/templates
+    - skills/kvb-ci-tend/systemd
+    - skills/kvb-code-review/scripts
+    - skills/kvb-git-pr-merge/scripts
+    - skills/kvb-org-parallel/scripts
+    - tests
+    - tests/e2e
+    - tests/fixtures/stubs/hub
+  reason: the files of these folders are grouped into subfolders together with the planned regrouping of the hub folders (operator decision 8e496e92, 2026-12-23)
+- rule: clean.folder-items
+  paths:
+    - skills/kvb-code-review/scripts
+    - skills/kvb-git-pr-merge/scripts
+  reason: the scripts of these skills are cited by path in skills and rows; they move into subfolders in a step of their own (operator decision 8e496e92, 2026-12-23)

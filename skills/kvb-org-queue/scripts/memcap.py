@@ -9,8 +9,8 @@ peak, so learning books at least that RAM for the next run of the command.
 breach: which bound of the stop memory limits a watch.memory() sample
 reaches, for the reason a held job shows (requirement 337).
 
-untreed: whether a history row is a tree-only run without its tree's own
-RAM share, which learning leaves out.
+untreed, starved: whether a history row lacks its tree's own RAM share or
+was stopped by the floor before its peak; learning leaves both out.
 """
 
 from __future__ import annotations
@@ -121,3 +121,16 @@ def untreed(row: dict) -> bool:
     own = row.get(TREE_RAM)
     measured = isinstance(own, int | float) and not isinstance(own, bool) and math.isfinite(own)
     return row.get("kind") in TREE_ONLY and not measured
+
+
+def starved(row: dict) -> bool:
+    """Args:
+        row: a history row.
+
+    Returns:
+        Whether the floor ended the run (Cap.starved()): the host was short
+        of RAM and the job stopped before its peak, so what it took until
+        then would book the next run too small (requirement 428).
+    """
+    hit = row.get(CAPPED)
+    return isinstance(hit, dict) and "floor" in hit

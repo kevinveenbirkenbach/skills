@@ -31,9 +31,10 @@ concrete command, and give each part
 that has no shell command its own `decision` row. Pick its check from
 `checks.md` next to this file: the strongest kind that proves the step done,
 never a shell command. A step that prompts for a password or a login (a
-script calling sudo) gets `--cli`: the hub greys it as a CLI card and
+Python script calling sudo) gets `--cli`: the hub greys it as a CLI card and
 never runs it; sudo, gpg, ssh-keygen, passwd, `gh auth login|refresh` and
-`git credential` get it by themselves. `operator-scripts/` steps:
+`git credential`, run by the command or a pinned shell script, get it by
+themselves. `operator-scripts/` steps:
 `--script` (`scripts.md`). A hub job that still stops at a
 prompt shows ✋ Needs you; a password, or 15 minutes without an answer,
 hands its row back to the CLI. Before adding a gated, heavy or script row,

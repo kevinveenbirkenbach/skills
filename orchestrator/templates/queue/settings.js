@@ -241,5 +241,5 @@
         queueTab.pinned = {};
         drawQueue();
       }, "Discard: drop every staged setting and override"),
-      h("button", {type: "button", class: "btn primary", "data-queue-apply": "", ...keyAttrs("queue-apply", named(`Apply (${count})`, "Apply: one passkey signs every staged setting and override; the runner sets each through queue.py")), on: {click: apply}}, icon("bi-send-check"), `Apply (${count})`)];
+      h("button", {type: "button", class: "btn primary", "data-queue-apply": "", ...keyAttrs("queue-apply", named(`Apply (${count})`, "Apply: one passkey signs every staged setting and override; the runner sets each through queue.py")), on: {click: apply}}, icon("bi-send-check"), `Apply (${count})`)].filter(Boolean);
   }

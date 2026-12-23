@@ -156,13 +156,19 @@
   function githubTextSheet(card) {
     const word = GitHubActions.WORDS.comment;
     const words = h("textarea", {class: "field match-feedback gh-body", rows: 6, maxlength: GitHubActions.BODY_LIMIT, "aria-label": `${word} text`, "data-skills": card.repo || "", "data-history": "comment"});
-    const sendText = () => {
+    const forget = sheetDraft(card.id, words);
+    const sendText = async () => {
       closeSheet();
       answerKeep("comment", mentionWire(words).trim());
-      githubVerdict(card, "accept", mentionWire(words).trim());
+      if (await githubVerdict(card, "accept", mentionWire(words).trim())) {
+        forget();
+      }
     };
     const send = h("button", {type: "button", class: "btn primary gh-body-send", ...named(word, `${word}: the passkey signs exactly this text`), on: {click: sendText}}, icon("bi-check-lg"), word);
-    openSheet(`${word}: ${card.title}`, [h("p", {class: "muted"}, githubNote(card, "comment")), words, h("div", {class: "actions"}, h("span", {class: "spacer"}), btn("Cancel", "btn ghost", closeSheet), send)], false);
+    openSheet(`${word}: ${card.title}`, [h("p", {class: "muted"}, githubNote(card, "comment")), words, h("div", {class: "actions"}, h("span", {class: "spacer"}), btn("Cancel", "btn ghost", () => {
+      forget();
+      closeSheet();
+    }), send)], false);
     words.focus();
   }
 
@@ -377,6 +383,7 @@
       h("p", {class: "match-place gh-where"}, h("code", {}, revealed(card.task)), h("span", {class: "muted"}, revealed(where))),
       h("h2", {class: "match-title", "data-full": revealed(card.title)}, revealed(card.title)));
     const body = h("div", {class: "match-body data-scroll"}, githubStatus(card), h("div", {class: "match-payload gh-links"}, githubLinks(card)), list);
+    strayNotes(card, body);
     const article = h("article", {class: "card match-card front gh-card", "data-card": card.id, "data-kind": card.kind, "data-github": card.task, "data-merges": String(GitHubActions.acceptItems(card, githubWalked(card), [], githubFlags(card)).items.length > 1), "data-stale": "false", "aria-label": `GitHub ${card.kind} card ${card.task}`}, head, body);
     paint(article, card.id);
     return article;

@@ -40,7 +40,9 @@ RUNNING = 75
 LOCKS = Path(".local") / "state" / "kvb-pins"
 DIGEST = re.compile(r"[0-9a-f]{64}")
 OPERATORS = frozenset("();<>|&")
-SCRIPT_SUFFIXES = (".sh", ".bash", ".py", ".js", ".mjs")
+SHELL_SUFFIXES = (".sh", ".bash", ".dash", ".ksh", ".zsh")
+SHELL_SHEBANG = re.compile(r"#!.*\b[a-z]*sh\b")
+SCRIPT_SUFFIXES = (*SHELL_SUFFIXES, ".py", ".js", ".mjs")
 
 
 class Refused(Exception):
@@ -113,15 +115,25 @@ def read_pinned(path: str, digest: str) -> bytes:
     return data
 
 
-def pinned_texts(pins: list[tuple[str, str]]) -> list[str]:
+def shell_script(path: str, text: str) -> bool:
+    """Returns:
+        Whether a shell runs the file: its suffix or its #! line names one,
+        or it is text with neither, which only a shell takes (bash /x/run).
+    """
+    bare = not Path(path).suffix and not text.startswith("#!") and "\0" not in text
+    return bare or path.endswith(SHELL_SUFFIXES) or SHELL_SHEBANG.match(text) is not None
+
+
+def shell_texts(pins: list[tuple[str, str]]) -> list[str]:
     """Args:
         pins: (path, sha256) pairs, as operator.py add checked them.
 
     Returns:
-        The text of each pinned file, read_pinned() once more, undecodable
-        bytes replaced, for scans such as needs_terminal().
+        The text of each pinned shell_script(), read_pinned() once more,
+        undecodable bytes replaced, for needs_terminal().
     """
-    return [read_pinned(path, digest).decode(errors="replace") for path, digest in pins]
+    texts = [(path, read_pinned(path, digest).decode(errors="replace")) for path, digest in pins]
+    return [text for path, text in texts if shell_script(path, text)]
 
 
 def simple(command: str) -> bool:

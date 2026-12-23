@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import time
 
+from . import readonly
 from .asking import IN_CLAUDE, IN_CLAUDE_WORDS
 from .council import NEWS, read_claims
 from .denying import LAPSED, requester_of
@@ -236,10 +237,14 @@ class Matching:
     def match_diff(self, card_id: str) -> dict:
         """Returns:
             {"id", "hash", "files", "pr_diffs"} of the listed card card_id,
-            with the text listed_card() leaves out, from MatchWatch.recent()
-            else a new build; Missing for a card the deck does not list.
+            with the text listed_card() leaves out, from MatchWatch.recent(),
+            which match_served() fills anew once it does not hold the card;
+            Missing for a card the deck does not list.
         """
-        card = self.match_watch.recent(card_id) or next((card for card in self.match_cards()["cards"] if card["id"] == card_id), None)
+        card = self.match_watch.recent(card_id)
+        if card is None:
+            self.match_served(False)
+            card = self.match_watch.recent(card_id)
         if card is None:
             raise Missing(card_id)
         return {"id": card["id"], "hash": card["hash"], "files": card.get("files"), "pr_diffs": card.get("pr_diffs", [])}
@@ -258,16 +263,17 @@ class Matching:
         wanted = arguments["id"]
         if not isinstance(wanted, str) or not wanted:
             raise ToolError("id must be a card id or the id its request returned")
-        listed = any(wanted in (card["id"], card["ref"]) for card in self.match_cards()["cards"])
+        listed = any(wanted in (card["id"], card["ref"]) for card in self.match_served(False)["cards"])
         polled = self.match_watch.polled
         return {"id": wanted, "listed": listed, "operator_polled_s_ago": None if polled is None else round(time.time() - polled, 1)}
 
     def pr_wanted(self) -> dict:
         """Returns:
             {refs}: the pull requests the open Match cards name, for the
-            host GitHub client to fetch their diffs (requirement 135).
+            host GitHub client to fetch their diffs (requirement 135), read
+            from the build match_served() shares with the browsers.
         """
-        return wanted(self.match_cards()["cards"])
+        return wanted(self.match_served(False)["cards"])
 
     def match_closed(self) -> dict:
         """Returns:
@@ -404,7 +410,9 @@ class Matching:
             whether the ask is a raw one, env the {name, value} of each
             variable a Bash ask's plain env prefixes set
             (shell_segments.settings()), which the card lists above the
-            command.
+            command, reads whether the ask fits a form of the read-only
+            catalogue (readonly.matching()), so its Accept waits for no
+            pull request diff.
         """
         files = []
         if item["kind"] == "ask" and item["diff"]:
@@ -424,7 +432,7 @@ class Matching:
             "files": files, "folds": diff_folds(files), "verdicts": self.seen_hunks.of(f"{item['kind']}:{item['id']}", files or []), "hunks": hunks_of(files or []), "command": item["command"], "directory": item["directory"], "reason": item["detail"], "sha256": item["sha256"], "options": item["options"],
             "recommended": item["recommended"], "multi": item["multi"], "warnings": item["warnings"], "rule": item["rule"], "dry_run": item["dry_run"], "merge": preview_line(preview),
             "documents": item["documents"], "documents_sha256": item.get("documents_sha256", ""), "tool": item.get("tool", ""), "message": item.get("message", ""), "raw": bool(item.get("raw")),
-            "env": env_chips(item),
+            "env": env_chips(item), "reads": item["kind"] == "ask" and bool(readonly.matching(self.settings.get()["readonly"], item.get("tool", ""), item["command"])),
         }
 
     @isolated(lambda row: (f"operator:{row.get('task', '')}", "command", str(row.get("task", ""))))

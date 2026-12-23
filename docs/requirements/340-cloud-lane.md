@@ -105,9 +105,9 @@ flowchart TD
 - [x] `matrix.json` of kvb-org-route carries `where` per task class;
       `route.py resolve` prints a `where:` line.
       Evidence: matrix.json agent places, route.py where: line; tests/test_route_cloud.py:121.
-- [x] One script starts `claude --cloud` under `script`, writes the log to
-      a named file and prints the session id and URL from it.
-      Evidence: cloud_round.sh start under script and URL grep; tests/test_cloud_round.py:54.
+- [x] One script starts `claude --cloud` on a terminal of its own, writes
+      the log to a named file and prints the session id and URL from it.
+      Evidence: cloud_round.py watched(); tests/test_cloud_round.py, TestStart.
 - [ ] The cloud brief names the `cloud/<topic>` branch and forbids pushes
       to other branches, merges and tags.
 - [ ] The hub settings show the cloud session cap, default 3; a change

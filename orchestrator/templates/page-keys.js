@@ -71,11 +71,11 @@
       profile.server ? h("span", {class: "muted", "data-tip": "Saved on the server: every browser lists it"}, icon("bi-cloud")) : null,
       shipped(profile) || profile.server ? null : h("button", {type: "button", class: "btn small ghost keyprofile-save", "aria-label": `Save ${profile.label} as a server template`, "data-tip": "Save as a server template, listed in every browser", on: {click: () => keyProfileSave(profile)}}, icon("bi-cloud-upload")),
       h("button", {type: "button", class: "btn small ghost keyprofile-export", "aria-label": `Export ${profile.label}`, "data-tip": "Export as a JSON file", on: {click: () => keyProfileExport(profile)}}, icon("bi-download"))));
-    keysView.steer.replaceChildren(
+    keysView.steer.replaceChildren(...[
       h("span", {class: "keymap-note", role: "status", "aria-live": "polite"}, keysView.notice),
       h("ul", {class: "keyprofile-list"}, rows),
       h("label", {class: "btn small soft keyprofile-import"}, icon("bi-upload"), h("span", {}, "Import a profile"), h("input", {type: "file", accept: "application/json", hidden: true, on: {change: keyProfileImport}})),
-      clashes.length ? h("p", {class: "keymap-note keyprofile-clashes", role: "alert", "data-refused": "true"}, `Clash: ${clashes.join("; ")}`) : null);
+      clashes.length ? h("p", {class: "keymap-note keyprofile-clashes", role: "alert", "data-refused": "true"}, `Clash: ${clashes.join("; ")}`) : null].filter(Boolean));
   }
 
   /**

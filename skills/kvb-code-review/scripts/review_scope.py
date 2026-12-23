@@ -268,17 +268,15 @@ def catalogs(paths: list[str]) -> list[str]:
 
 def excludes(paths: list[str]) -> list[str]:
     """Returns:
-        The --exclude arguments that keep the catalogs of paths out of a
-        lens scanning the whole range: each catalog path glob-escaped, so
-        its fnmatch glob matches that path only.
+        The --exclude arguments that keep these paths, glob-escaped, and no
+        other out of a lens scanning the whole range.
     """
-    return [item for path in catalogs(paths) for item in ("--exclude", glob.escape(path))]
+    return [item for path in paths for item in ("--exclude", glob.escape(path))]
 
 
 def counted(paths: list[str]) -> int:
     """Returns:
-        The files a review run counts against its limit: every path but the
-        catalogs, which count as one unit together.
+        The size of a review run: its files, all catalogs together as one.
     """
     found = len(catalogs(paths))
     return len(paths) - found + (1 if found else 0)
@@ -333,20 +331,22 @@ def common_dir(repo: Path) -> Path:
 
 def push_base(repo: Path) -> str | None:
     """Returns:
-        The commit a push starts from: the merge base with the upstream, so
-        commits others pushed there meanwhile stay out; without one the merge
-        base with origin/<branch>, a branch pushed by refspec, then with
-        origin/<default>, then with the local default branch, which may be
-        stale; root_base() without any remote-tracking ref, as a first push
-        sends the whole history; None when none exists.
+        The commit a push starts from: the merge base with the upstream, else
+        with origin/<branch>, origin/<default> or the local default, so what
+        others pushed there meanwhile stays out; the later one with
+        origin/<default> for a branch built again on a newer default;
+        root_base() without any remote-tracking ref, as a first push sends
+        the whole history; None when none exists.
     """
-    pushed = upstream(repo)
-    if pushed is not None:
-        return git(repo, "merge-base", pushed, "HEAD").strip()
-    if not remote_refs(repo):
+    pushed, default = upstream(repo), default_branch(repo)
+    if pushed is None and not remote_refs(repo):
         return root_base(repo)
-    named = branch(repo)
-    default = default_branch(repo)
-    refs = [f"refs/remotes/origin/{name}" for name in (named, default) if name] + ([f"refs/heads/{default}"] if default else [])
-    base = next((ref for ref in refs if succeeds(repo, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")), None)
-    return None if base is None else git(repo, "merge-base", base, "HEAD").strip()
+    remotes = [f"refs/remotes/origin/{name}" for name in (branch(repo), default) if name]
+    refs = [ref for ref in (pushed, *remotes, f"refs/heads/{default}") if ref and succeeds(repo, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")]
+    if not refs:
+        return None
+    base = git(repo, "merge-base", refs[0], "HEAD").strip()
+    if f"refs/remotes/origin/{default}" not in refs or succeeds(repo, "merge-base", "--is-ancestor", refs[0], "HEAD"):
+        return base
+    later = git(repo, "merge-base", f"refs/remotes/origin/{default}", "HEAD").strip()
+    return later if succeeds(repo, "merge-base", "--is-ancestor", base, later) else base

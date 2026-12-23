@@ -90,19 +90,42 @@ def read_history(path: Path) -> list[dict] | None:
         byte or a bad line costs that line only. None when the read fails
         otherwise (EACCES, EIO, EMFILE).
     """
+    data = history_bytes(path)
+    return None if data is None else history_rows(data)
+
+
+def history_bytes(path: Path) -> bytes | None:
+    """Args:
+        path: a queue-history.jsonl.
+
+    Returns:
+        Its bytes; b"" for a missing file, a link or another non-regular
+        file; None when the read fails otherwise (EACCES, EIO, EMFILE).
+    """
     try:
         fd = os.open(path, READ_FLAGS)
     except OSError as error:
-        return [] if error.errno in NO_HISTORY else None
+        return b"" if error.errno in NO_HISTORY else None
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
-            return []
+            return b""
         with open(fd, "rb", closefd=False) as handle:
-            data = handle.read()
+            return handle.read()
     except OSError:
         return None
     finally:
         os.close(fd)
+
+
+def history_rows(data: bytes) -> list[dict]:
+    """Args:
+        data: queue-history.jsonl bytes; split after a newline, the rows of
+            both parts are those of the whole.
+
+    Returns:
+        The JSON object rows in data, in order; an undecodable byte or a bad
+        line costs that line only.
+    """
     rows = []
     for line in data.decode("utf-8", errors="replace").splitlines():
         try:

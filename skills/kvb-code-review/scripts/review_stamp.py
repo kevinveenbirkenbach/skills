@@ -11,7 +11,8 @@ from pathlib import Path
 import review_scope
 import review_store
 import review_tiers
-from review_lenses import BLOCKING, SEVERITIES
+from parsers import SEVERITIES
+from review_lenses import BLOCKING
 
 CLEAN = "clean"
 BLOCKED = "blocked"

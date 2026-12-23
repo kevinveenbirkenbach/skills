@@ -5,6 +5,7 @@ from dataclasses import dataclass
 
 from kvbq_common import (
     ADMITS,
+    CAP_RAM,
     DAMP_SECONDS,
     FROZEN,
     FULL_RAM,
@@ -23,6 +24,7 @@ from kvbq_common import (
     cores,
     history,
     hubrows,
+    memcap,
     standstill,
     swapgate,
     unmark,
@@ -39,12 +41,14 @@ class Live:
         mem: RAM used now, in percent.
         admitted: admitted_ram() of the pass.
         now: epoch seconds.
+        ramp: policy.ramp_seconds, how long a granted job may still add load.
     """
 
     cpu: float
     mem: float
     admitted: float
     now: float
+    ramp: float
 
 
 def seed_binds(entry: dict, layer: dict | None, signatures: dict[tuple[str, str], dict]) -> bool:
@@ -68,7 +72,9 @@ def footprint(entry: dict, signatures: dict[tuple[str, str], dict], kinds: dict[
         (history.layered()), else hubrows.seeded(), its RAM share replaced by
         the SEED of hold's --seed-gb while neither its signature has
         history.own() runs under its learned kind nor layer_of() finds a
-        layer of its own subkind, its CPU share replaced by the declared
+        layer of its own subkind, the SEED too never above the kind's
+        ram_cap (history.capped()) nor what the hold lets the job take
+        (bounded()), its CPU share replaced by the declared
         `cpus` of the online cores when hold got --cpus. Each with the
         operator's RAM and CPU overrides on top (ridden()). A waiting
         entry with MARGIN_LEFT books its RAM at the eased margins (eased()),
@@ -86,11 +92,24 @@ def footprint(entry: dict, signatures: dict[tuple[str, str], dict], kinds: dict[
     if share is not None and MARGIN_LEFT in entry:
         share = {**share, "ram": history.footprint(entry["kind"], aliases_of(entry), eased(signatures, entry), stats)["ram"]}
     share = share or hubrows.seeded(entry, aliases_of(entry), signatures, kinds, history, watch.LIGHT_KIND)
-    if share is not None and seed_binds(entry, layer, signatures):
-        share = {**share, "ram": entry[SEED]}
+    if share is not None:
+        if seed_binds(entry, layer, signatures):
+            share = history.capped(kinds.get(entry["kind"], {}), {**share, "ram": entry[SEED]})
+        share = bounded(share, entry)
     if not entry.get(cores.CPUS):
         return ridden(share, entry, kinds)
     return ridden({**(share or {"ram": history.seed_ram(kinds)}), "cpu": 100 * entry[cores.CPUS] / len(cores.online())}, entry, kinds)
+
+
+def bounded(share: dict[str, float], entry: dict) -> dict[str, float]:
+    """Returns:
+        share with its RAM lowered to the entry's CAP_RAM, the --max-gb at
+        which hold ends the job, so no margin books RAM the job can never
+        hold (requirement 428); share itself without one and for a kind
+        outside memcap.TREE_ONLY: the cap reads the job's own tree, and a
+        daemon may hold RAM for it far past the cap.
+    """
+    return {**share, "ram": min(share["ram"], entry[CAP_RAM])} if CAP_RAM in entry and entry["kind"] in memcap.TREE_ONLY else share
 
 
 def narrowed(signatures: dict[tuple[str, str], dict], entry: dict) -> dict[tuple[str, str], dict]:
@@ -113,8 +132,9 @@ def need_of(cfg: dict, entry: dict, signatures: dict[tuple[str, str], dict], kin
     """Returns:
         footprint() of entry, else budget_percent of the config, the share
         booked for a kind not learned yet, its RAM the SEED of hold's
-        --seed-gb for an unlearned review kind (requirement 337), under the
-        overrides (ridden()).
+        --seed-gb for an unlearned review kind (requirement 337), never above
+        the kind's history.RAM_CAP of the config nor CAP_RAM (bounded()),
+        under the overrides (ridden()).
     """
     share = footprint(entry, signatures, kinds)
     if share is not None:
@@ -122,7 +142,8 @@ def need_of(cfg: dict, entry: dict, signatures: dict[tuple[str, str], dict], kin
     unlearned = dict(cfg["budget_percent"])
     if entry["kind"] == REVIEW_KIND and SEED in entry:
         unlearned["ram"] = entry[SEED]
-    return ridden(unlearned, entry, kinds)
+    limit = {"ram_cap": cfg.get(history.RAM_CAP, {}).get(entry["kind"])}
+    return ridden(bounded(history.capped(limit, unlearned), entry), entry, kinds)
 
 
 def held_back(cfg: dict, entries: list[dict], signatures: dict[str, dict], kinds: dict[str, dict], live: Live) -> dict[str, str]:
@@ -131,9 +152,9 @@ def held_back(cfg: dict, entries: list[dict], signatures: dict[str, dict], kinds
         load keeps out, an Outside reason (`<reason>; NEVER_FITS`) when the
         load would keep the entry out alone with every queue job gone: CPU
         less the active jobs' CPU shares, RAM less the ramped ones' RAM
-        shares.
+        shares (queue_shares()).
     """
-    busy, ramped = queue_shares([e for e in entries if e["status"] == "active"], signatures, kinds, live.now)
+    busy, ramped = queue_shares([e for e in entries if e["status"] == "active"], signatures, kinds, live)
     loaded = {}
     for entry in entries:
         if entry["status"] == "waiting":
@@ -176,8 +197,12 @@ def queue_ram(active: list[dict], signatures: dict[tuple[str, str], dict], kinds
         (tree_memory()), so a job still ramping or past its booking counts
         as queue load, never as load from outside.
     """
-    total = watch.meminfo_kb(watch.MEMINFO.read_text(encoding="utf-8"))["MemTotal"] * 1024
+    total = host_ram()
     return sum(max(ram_share(e, signatures, kinds), 100 * tree_memory(e.get("child") or e.get("pid"))[0] / total) for e in active)
+
+
+def host_ram() -> int:
+    return watch.meminfo_kb(watch.MEMINFO.read_text(encoding="utf-8"))["MemTotal"] * 1024
 
 
 def eased(signatures: dict[tuple[str, str], dict], entry: dict) -> dict[tuple[str, str], dict]:
@@ -196,12 +221,12 @@ def eased(signatures: dict[tuple[str, str], dict], entry: dict) -> dict[tuple[st
     return {**signatures, **{key: {**signatures[key], "margin": low + (history.booked_margin("ram", signatures[key]) - low) * left} for key in keys}}
 
 
-def queue_shares(active: list[dict], signatures: dict[str, dict], kinds: dict[str, dict], now: float) -> tuple[float, float]:
+def queue_shares(active: list[dict], signatures: dict[str, dict], kinds: dict[str, dict], live: Live) -> tuple[float, float]:
     """Returns:
         (the CPU shares of the active jobs, the RAM shares of the ones that
-        no longer ramp (ramps())).
+        no longer ramp within live.ramp seconds (ramps())).
     """
-    ramped = sum(ram_share(e, signatures, kinds) for e in active if not ramps(e, now))
+    ramped = sum(ram_share(e, signatures, kinds) for e in active if not ramps(e, live.now, live.ramp))
     busy = sum((footprint(e, signatures, kinds) or {"cpu": 0})["cpu"] for e in active)
     return busy, ramped
 
@@ -215,7 +240,7 @@ def swap_held(loaded: dict[str, str], entries: list[dict], reading: swapgate.Rea
         MemTotal at its full margin (FULL_RAM while eased), a granted job's
         resident size its child's tree_memory().
     """
-    total = watch.meminfo_kb(watch.MEMINFO.read_text(encoding="utf-8"))["MemTotal"] * 1024
+    total = host_ram()
     found = swapgate.held(entries, reading, lambda e: unease(e, signatures, kinds) / 100 * total / swapgate.GB,
                           lambda e: tree_memory(e.get("child") or e["pid"])[0])
     return {**{entry_id: Outside(text) if alone else text for entry_id, (text, alone) in found.items()}, **loaded}
@@ -372,26 +397,25 @@ def ramping(young: list[dict], measured: float, mark: str, share: Callable[[dict
     return ramp + sum(share(e) for e in young if mark not in e)
 
 
-def live_load(entries: list[dict], signatures: dict[str, dict], kinds: dict[str, dict], live: Live,
-              ramp: float = RAMP_SECONDS) -> dict[str, float]:
+def live_load(entries: list[dict], signatures: dict[str, dict], kinds: dict[str, dict], live: Live) -> dict[str, float]:
     """Returns:
         {ram, cpu}, the load the band starts from: RAM used live.mem plus
         live.admitted (admitted_ram()) and ramping_ram(), CPU busy live.cpu
-        plus ramping_cpu(), both over ramp seconds (policy.ramp_seconds).
+        plus ramping_cpu(), both over live.ramp seconds.
     """
     return {
-        "ram": live.mem + live.admitted + ramping_ram(entries, live.now, signatures, kinds, live.mem, ramp),
-        "cpu": live.cpu + ramping_cpu(entries, live.now, signatures, kinds, live.cpu, ramp),
+        "ram": live.mem + live.admitted + ramping_ram(entries, live.now, signatures, kinds, live.mem, live.ramp),
+        "cpu": live.cpu + ramping_cpu(entries, live.now, signatures, kinds, live.cpu, live.ramp),
     }
 
 
 def pending_ram(entries: list[dict], entry_id: str, signatures: dict[str, dict], kinds: dict[str, dict], live: Live) -> float:
     """Returns:
         The RAM share of entry_id plus live.admitted (admitted_ram()) plus
-        ramping_ram() at RAM used live.mem.
+        ramping_ram() at RAM used live.mem over live.ramp seconds.
     """
     mine = [e for e in entries if e["id"] == entry_id]
-    return ram_share(mine[0], signatures, kinds) + live.admitted + ramping_ram(entries, live.now, signatures, kinds, live.mem)
+    return ram_share(mine[0], signatures, kinds) + live.admitted + ramping_ram(entries, live.now, signatures, kinds, live.mem, live.ramp)
 
 
 def admitted_ram(data: dict, now: float) -> float:

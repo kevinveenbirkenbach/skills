@@ -5,6 +5,7 @@ const SpaceScene = (() => {
   const RANKS = {alarm: 0, spawn: 1, security: 2, grant: 3, direct: 4, broadcast: 5};
   const MOON = 38;
   const MOON_SPREAD = 0.5;
+  const CLOUD = {reach: 58, spread: 0.38, ring: 9, gap: 22, name: 16};
   const TWIG = 30;
   const TWIG_SPREAD = 0.45;
   const ARC_CAP = 1500;
@@ -24,6 +25,24 @@ const SpaceScene = (() => {
   function moon(base, index, count) {
     return satellite(base, index, count, MOON, MOON_SPREAD);
   }
+
+  /**
+   * @param {Object} base {x, y, angle} of an agent.
+   * @param {number} index a cloud agent among the count that agent ordered.
+   * @param {number} count how many it ordered.
+   * @returns {Object} {x, y, angle} of that cloud agent, outside the moons in the half ring that points away from the
+   * middle of the chart; a full one goes on in the next.
+   */
+  function cloud(base, index, count) {
+    const ring = Math.floor(index / CLOUD.ring);
+    return satellite(base, index % CLOUD.ring, Math.min(count - ring * CLOUD.ring, CLOUD.ring), CLOUD.reach + ring * CLOUD.gap, CLOUD.spread);
+  }
+
+  /**
+   * @param {number} count how many cloud agents an agent ordered, at least one.
+   * @returns {number} how far from the middle of that agent its name stands clear of them.
+   */
+  const cloudEdge = (count) => CLOUD.reach + Math.floor((count - 1) / CLOUD.ring) * CLOUD.gap + CLOUD.name;
 
   function nameAt(timeline, ts) {
     const valid = timeline.filter((entry) => entry.since <= ts);
@@ -220,7 +239,7 @@ const SpaceScene = (() => {
     return {axis, range, span: [floor, top], lines, labels, arcs: kept, guides, plane, total: arcs.length, dropped};
   }
 
-  return {TONES, ARC_CAP, bend, moon, nameAt, tree, capArcs, scene};
+  return {TONES, ARC_CAP, bend, cloud, cloudEdge, moon, nameAt, tree, capArcs, scene};
 })();
 if (typeof module === "object" && module.exports) {
   module.exports = SpaceScene;

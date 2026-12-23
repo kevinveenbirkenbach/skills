@@ -104,6 +104,7 @@ const SignItems = (() => {
     schedule: (argv) => ({kind: "schedule", argv}),
     prune: (argv, notBefore) => (notBefore === null || notBefore === undefined ? {kind: "prune", argv} : {kind: "prune", argv, not_before: notBefore}),
     github: (entry) => ({kind: "github", action: entry.action, repo: entry.repo, number: entry.number, target: entry.target, head: entry.head, body: entry.body, comments: entry.comments, labels: entry.labels}),
+    cloud: (action, targets, text, id) => ({kind: "cloud", action, targets: targets.map(({repo, number, topic}) => ({repo, number, topic})), text, id}),
     source: (entry) => ({...entry}),
     settings: (file, base, changes) => ({kind: "settings", file, base, changes}),
     limits: (limits) => ({kind: "limits", limits}),

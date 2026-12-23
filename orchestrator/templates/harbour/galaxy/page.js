@@ -9,7 +9,7 @@
   const galaxyView = {dom: null, scene: null, three: null, world: HarbourGalaxyWorld.build(null), feed: null, towns: new Map(), cam: null, above: null,
     flight: null, surface: null, level: "z0", sun: null, focus: null, pending: null, handoff: null, schedule: HarbourGalaxyReads.create(HARBOUR_READ_MS), timer: 0, frame: 0,
     last: 0, drawnAt: 0, drew: false, shownAt: 0, still: 0, changed: true, pointer: null, drag: null, times: [], watcher: HarbourGalaxyTiers.watcher(),
-    detected: null, tier: null, probe: null, leftAt: null, frames: 0, anyway: false, missing: false, spots: new Map(), order: null};
+    detected: null, tier: null, probe: null, leftAt: null, frames: 0, anyway: false, missing: false, spots: new Map(), order: null, steps: null, built: false};
 
   const galaxyOn = () => Boolean(galaxyView.dom && galaxyView.dom.stage.isConnected);
   const galaxyCss = (name) => window.getComputedStyle(document.documentElement).getPropertyValue(name);
@@ -73,6 +73,14 @@
    * data-sun, data-planet, data-building, data-quality and data-ready.
    */
   function galaxyScreen() {
+    const kept = galaxyView.dom;
+    if (kept && kept.stage.isConnected) {
+      PageBar.hidden("harbour", kept.quality.bar);
+      PageBar.tools("harbour", kept.tools);
+      galaxyView.changed = true;
+      galaxyPaint();
+      return kept.screen;
+    }
     galaxyClose();
     const canvas = h("canvas", {class: "galaxy-canvas", "aria-hidden": "true"});
     const layer = h("div", {class: "galaxy-layer", role: "group", "aria-label": "Suns, planets, moons, stations and ships"});
@@ -83,10 +91,12 @@
     const home = iconBtn("bi-house-door", "Citadel", "btn small", () => galaxyHome(), "Fly to the citadel at the galaxy core (Home or H)");
     const map = h("a", {class: "btn small", href: Nav.hashOf("harbour", "bay"), ...named("Map", "The pseudo-3D harbour map, the object in focus kept (V)"), on: {click: galaxyHandOver}},
       icon("bi-map"), " Map");
-    screen.append(...[PageBar.hidden("harbour", quality.bar), PageBar.tools("harbour", boxHead("Harbour galaxy", "filters harbour-tools", home, map)), stage].filter(Boolean));
-    galaxyView.dom = {screen, stage, canvas, layer, quality, observer: new ResizeObserver(galaxyResize)};
+    const tools = boxHead("Harbour galaxy", "filters harbour-tools", home, map);
+    screen.append(...[PageBar.hidden("harbour", quality.bar), PageBar.tools("harbour", tools), stage].filter(Boolean));
+    galaxyView.dom = {screen, stage, canvas, layer, quality, tools, observer: new ResizeObserver(galaxyResize)};
     galaxyView.dom.observer.observe(stage);
     galaxyAttach(stage, layer);
+    galaxyView.steps = HarbourGalaxySteps.attach(stage, Date.now, () => calm.matches, vanish);
     document.addEventListener("visibilitychange", galaxyVisible);
     galaxyView.timer = window.setInterval(galaxyTick, GALAXY_TICK_MS);
     galaxyStart();
@@ -120,6 +130,8 @@
 
   async function galaxyStart() {
     const view = galaxyView;
+    const steps = view.steps;
+    steps.start("three");
     view.three = view.three || import(ISLAND_THREE).catch(() => null);
     const THREE = await view.three;
     if (!galaxyOn() || view.scene) {
@@ -127,15 +139,20 @@
     }
     const refused = galaxyRefusal(THREE);
     if (refused) {
+      steps.fail("three", refused);
       galaxyFallback(refused);
       return;
     }
+    steps.finish("three");
+    steps.start("renderer");
     try {
       view.scene = HarbourGalaxyScene.create(THREE, view.dom.canvas, galaxyCss, galaxyModels(THREE));
     } catch (error) {
+      steps.fail("renderer", error);
       galaxyFallback(`WebGL did not start (${error && error.message ? error.message : error})`);
       return;
     }
+    steps.finish("renderer");
     view.detected = HarbourGalaxyTiers.detect(view.scene.name);
     const auto = galaxyChoice() === HarbourGalaxyTiers.AUTO;
     if (view.detected === HarbourGalaxyTiers.MAP && auto && !view.anyway) {
@@ -146,6 +163,15 @@
     view.tier = HarbourGalaxyTiers.resolve(galaxyChoice(), view.detected);
     view.probe = auto && view.detected !== HarbourGalaxyTiers.MAP ? {start: null, frames: []} : null;
     view.cam = view.cam || HarbourGalaxyCamera.home(null);
+    if (view.feed) {
+      steps.start("data");
+      steps.note("data", "feed kept from the last visit", 0);
+      steps.finish("data");
+      view.built = await steps.build(view.scene, view.world, galaxyTierSpec());
+      if (!galaxyOn() || view.steps !== steps) {
+        return;
+      }
+    }
     galaxyApply();
     view.dom.screen.dataset.ready = "true";
     galaxyQualityShow();
@@ -254,14 +280,22 @@
       return;
     }
     const now = Date.now();
+    if (view.scene && view.leftAt !== null && HarbourGalaxyTiers.releaseDue(view.leftAt, now)) {
+      view.scene.release();
+      view.leftAt = null;
+    }
     if (!view.scene || !HarbourGalaxyReads.due(view.schedule, now, document.hidden)) {
       return;
     }
     HarbourGalaxyReads.begin(view.schedule, now);
     const requests = HarbourGalaxyReads.plan(view.level, view.surface ? view.surface.id : null);
-    const answers = await Promise.all(requests.map((request) => getJson(request.url)));
+    const steps = view.steps;
+    steps.start("data");
+    const answers = await Promise.all(requests.map((request) => steps.read(getJson, request)));
     HarbourGalaxyReads.end(view.schedule);
-    requests.forEach((request, index) => galaxyTake(request, answers[index]));
+    for (const [index, request] of requests.entries()) {
+      await galaxyTake(request, answers[index]);
+    }
   }
 
   /**
@@ -270,12 +304,13 @@
    * Takes a read in: the feed rebuilds the world, a surface the town stood on; a failed read leaves the last one
    * drawn and says once why.
    */
-  function galaxyTake(request, answer) {
+  async function galaxyTake(request, answer) {
     const view = galaxyView;
     if (!galaxyOn() || !view.scene) {
       return;
     }
     if (!answer.ok || !answer.data) {
+      view.steps?.fail("data", answer.status ? `${request.url} answered ${answer.status}` : `${request.url} got no answer`);
       view.dom.screen.dataset[request.kind === "galaxy" ? "feed" : "surfaceRead"] = String(answer.status);
       if (!view.missing) {
         view.missing = true;
@@ -288,6 +323,13 @@
       view.feed = answer.data;
       view.world = HarbourGalaxyWorld.build(answer.data);
       view.dom.screen.dataset.feed = "200";
+      view.steps?.finish("data");
+      if (!view.built && view.steps) {
+        view.built = await view.steps.build(view.scene, view.world, galaxyTierSpec());
+      }
+      if (!galaxyOn() || !view.scene) {
+        return;
+      }
       if (galaxyEffective().tier === before) {
         view.scene.sync(view.world, galaxyTierSpec());
       } else {
@@ -301,15 +343,6 @@
     }
     view.changed = true;
     galaxyPaint();
-  }
-
-  function galaxyTown() {
-    const view = galaxyView;
-    const body = view.world.bodies.get(view.surface.id) || view.surface.body;
-    view.surface.town = body.kind === "citadel" ? HarbourGalaxyCitadel.drawn(galaxyCitadelInput(), view.surface.inside)
-      : HarbourGalaxySurface.town(view.towns.get(view.surface.id) || null, body);
-    view.scene.land(view.surface.town);
-    galaxyResize();
   }
 
   function galaxyLevel() {
@@ -389,7 +422,7 @@
   }
 
   function galaxyVisible() {
-    Object.assign(galaxyView, {drew: false, last: 0});
+    Object.assign(galaxyView, {drew: false, last: 0, changed: true});
     if (!document.hidden) {
       galaxyPaint();
       galaxyTick();
@@ -399,7 +432,7 @@
   /**
    * @param {number} now the frame time of requestAnimationFrame.
    * Moves the camera along a flight or an edge pan, draws a frame when the tier asks for one (408 decisions 9 and
-   * 10), places the spots and the open order over their objects and releases a surface left a minute ago.
+   * 10) and places the spots and the open order over their objects; an idle, unchanged scene asks for no next frame.
    */
   function galaxyFrame(now) {
     const view = galaxyView;
@@ -409,13 +442,15 @@
     }
     const step = view.last ? Math.min(100, now - view.last) : 0;
     view.last = now;
-    const moving = galaxyAdvance(now, step);
+    const moving = galaxyAdvance(now, step) || Boolean(view.probe);
     const effective = galaxyEffective();
-    if (HarbourGalaxyTiers.draws(effective.tier, now, view.still, view.changed, moving) && now - view.drawnAt >= effective.interval) {
+    const wanted = HarbourGalaxyTiers.draws(now, view.still, view.changed, moving);
+    if (wanted && now - view.drawnAt >= effective.interval) {
       const spent = view.drew ? now - view.drawnAt : null;
       view.scene.frame({cam: view.cam, now, calm: calm.matches});
       Object.assign(view, {drawnAt: now, drew: true, changed: false, frames: view.frames + 1});
       view.dom.screen.dataset.frames = String(view.frames);
+      view.steps.finish("frame");
       galaxyLevel();
       galaxySpots();
       galaxyOrderPlace();
@@ -425,11 +460,9 @@
     } else {
       view.drew = false;
     }
-    if (view.leftAt !== null && HarbourGalaxyTiers.releaseDue(view.leftAt, Date.now())) {
-      view.scene.release();
-      view.leftAt = null;
+    if (wanted) {
+      galaxyPaint();
     }
-    galaxyPaint();
   }
 
   function galaxyDraw() {
@@ -450,9 +483,10 @@
     window.clearInterval(view.timer);
     document.removeEventListener("visibilitychange", galaxyVisible);
     galaxyOrderClose();
+    view.steps.dispose();
     if (view.scene) {
       view.scene.dispose();
     }
-    Object.assign(view, {dom: null, scene: null, frame: 0, timer: 0, flight: null, cam: view.surface ? view.above : view.cam, surface: null, leftAt: null, spots: new Map(),
-      drew: false, last: 0, pointer: null, drag: null, probe: null, level: "z0", sun: null, changed: true});
+    Object.assign(view, {dom: null, scene: null, steps: null, built: false, frame: 0, timer: 0, flight: null, cam: view.surface ? view.above : view.cam, surface: null, leftAt: null, spots: new Map(),
+      towns: new Map(), drew: false, last: 0, pointer: null, drag: null, probe: null, level: "z0", sun: null, changed: true});
   }

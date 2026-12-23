@@ -650,7 +650,7 @@ reverted. Their negative controls are those reverts in a temporary copy.
 `answerBound()` derives the expected items from the hub's answer. One flow
 keeps it, and the inventory test allows it nowhere else:
 
-- Pairing (`page-connections.js`): the page signs the host key the hub
+- Pairing (`hostlink.js`): the page signs the host key the hub
   offers. The operator compares its fingerprint with the one the host
   prints, and the page pins the pairing slot it showed.
 - Rule ids: `signedRule` accepts the 16-hex id the hub offers. The rule's

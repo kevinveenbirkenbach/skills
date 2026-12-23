@@ -18,8 +18,8 @@ Returns:
     the hub's answer there: a refused field is named, never its text.
 
 Exit codes:
-    0 prepared or a clean scan, 1 a scan that found a secret, 2 usage error
-    or a register without rows.
+    0 prepared or a clean scan, 1 a scan that found a secret, 2 usage error,
+    a scan of a path that does not exist or a register without rows.
 """
 
 from __future__ import annotations
@@ -48,7 +48,7 @@ SHAPES = {
     "aws-key-id": re.compile(r"(?<![A-Za-z0-9])(?:AKIA|ASIA)[0-9A-Z]{16}(?![A-Za-z0-9])"),
     "private-key": re.compile(r"-----BEGIN[ A-Z0-9]*PRIVATE KEY"),
     "jwt": re.compile(r"eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}"),
-    "url-login": re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[^/\s:@'\"]+:[^/\s@'\"]+@"),
+    "url-login": re.compile(r"[A-Za-z][A-Za-z0-9+.-]{0,30}://[^/\s:@'\"]+:[^/\s@'\"]+@"),
 }
 ASSIGNED = re.compile(r"(?i)(?:pass(?:word|wd)?|secret|token|api[_-]?key|credential)[A-Za-z0-9_.-]*['\"]?\s*[:=]\s*['\"]([A-Za-z0-9+=_/-]{20,})['\"]")
 ASSIGNED_NAME = "assigned-secret"
@@ -225,6 +225,10 @@ def run(args: argparse.Namespace) -> str:
 def main(argv: list[str]) -> int:
     args = parsed(argv)
     if args.command == "scan":
+        missing = [str(path) for path in args.paths if not path.exists()]
+        if missing:
+            print(f"leaks: nothing scanned, no such path: {', '.join(missing)}", file=sys.stderr)
+            return 2
         found = findings(args.paths)
         for item in found:
             print(json.dumps(item))

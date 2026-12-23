@@ -8,13 +8,16 @@
    * @param {string} channel the radio class.
    * @param {string} reason the operator's reason, possibly empty.
    * @param {string} to the agent a direct channel tells; a class to all keeps the item's requester.
+   * @returns {Promise<boolean>} whether the denial was signed; false also for an item that needed no answer any more,
+   * so what the operator typed on it stays.
    */
   async function denyNow(item, channel, reason, to) {
     const denied = await submit([{...entryOf(item, "reject", ""), channel, reason, to: DIRECT_DENY.has(channel) ? to : item.to}], `Denial (${CLASSES[channel]}): ${short(item.title)}`, undefined, viewOf([item]));
-    if (denied && lineNotes(keyOf(item))) {
+    const signed = Boolean(denied && denied.length);
+    if (signed && lineNotes(keyOf(item))) {
       setLineMarks(keyOf(item), []);
     }
-    return denied;
+    return signed;
   }
 
   /**
@@ -87,10 +90,13 @@
     recipient.addEventListener("change", paintDeny);
     const reason = h("textarea", {class: "field", maxlength: DENY_REASON, rows: 3, placeholder: "e.g. make the gate green first", "data-skills": item.repo || "", "data-history": "deny"});
     reason.value = lineNotes(keyOf(item)).slice(0, DENY_REASON);
-    confirm.addEventListener("click", () => {
+    const forget = sheetDraft(keyOf(item), reason);
+    confirm.addEventListener("click", async () => {
       const channel = picked().value;
       closeSheet();
-      denyNow(item, channel, mentionWire(reason), recipient.value);
+      if (await denyNow(item, channel, mentionWire(reason), recipient.value)) {
+        forget();
+      }
     });
     paintDeny();
     openSheet("Deny", [
@@ -102,7 +108,10 @@
       h("label", {class: "deny-reason"}, "Reason (optional, the agent reads it too)", reason),
       h("p", {class: "muted"}, `The passkey signs the denial with channel, recipient and reason; then ${undoWords()}.`,
         " Mayday stays reserved for the operator."),
-      h("div", {class: "actions"}, h("span", {class: "spacer"}), btn("Cancel", "btn ghost", closeSheet), gate.root)], false);
+      h("div", {class: "actions"}, h("span", {class: "spacer"}), btn("Cancel", "btn ghost", () => {
+        forget();
+        closeSheet();
+      }), gate.root)], false);
     reason.focus();
   }
 
@@ -126,13 +135,17 @@
    */
   function declineSheet(item, no, answer) {
     const words = h("textarea", {class: "field", rows: 4, maxlength: OTHER_LIMIT, "aria-label": "Comment", "data-skills": "", "data-history": "deny"});
+    const forget = sheetDraft(keyOf(item), words);
     const confirm = h("button", {type: "button", class: "btn danger"}, icon("bi-x-lg"), revealed(no));
     confirm.addEventListener("click", () => {
       closeSheet();
-      answer(Answers.declined(no, mentionWire(words), OTHER_LIMIT));
+      Promise.resolve(answer(Answers.declined(no, mentionWire(words), OTHER_LIMIT))).then((sent) => sent !== false && forget());
     });
     openSheet(`${revealed(no)}: ${short(item.title)}`, [h("p", {class: "muted"}, `Optional: what to do instead; it goes with the answer ${revealed(no)} on one line.`), reasonChips(words), words,
-      h("div", {class: "actions"}, h("span", {class: "spacer"}), btn("Cancel", "btn ghost", closeSheet), confirm)], false);
+      h("div", {class: "actions"}, h("span", {class: "spacer"}), btn("Cancel", "btn ghost", () => {
+        forget();
+        closeSheet();
+      }), confirm)], false);
     words.focus();
   }
 

@@ -356,7 +356,7 @@
       return true;
     },
     ancestry: homeOpenAncestry,
-    metric: (raw, id) => homeOpenMetric(id),
+    metric: (raw, id) => homeOpenMetric(id), account: (place) => openAccountAt(place),
   };
 
   /**

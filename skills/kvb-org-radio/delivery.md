@@ -2,9 +2,13 @@
 
 On Claude Code five hooks deliver, each row once per session: `hook`
 (UserPromptSubmit) and `tool` (PostToolBatch) the radio, `mailbox` (Stop)
-the post, `listen` (Stop, `asyncRewake`) wakes an idle session for the
-radio, `block` (PreToolUse) holds the mayday. Subagents get nothing; their
-parent session reads the radio.
+the post, `listen` (Stop, and SessionStart on a resume; `asyncRewake`)
+wakes an idle session for the radio, `block` (PreToolUse) holds the mayday.
+Subagents get nothing; their parent session reads the radio.
+
+A hook can speak into a turn that is over already. So `radio.py show`
+prints, beside everything unread, the newest `radio.SHOWN` calls a hook took
+since it last ran, each once.
 
 Other runtimes use the same store and scripts with `--session <id>` and read
 with `radio.py show` at session start, before every heavy job and at the end

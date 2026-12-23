@@ -99,6 +99,7 @@
       delete view.dom.stage.dataset.order;
       view.dom.stage.focus({preventScroll: true});
       view.changed = true;
+      galaxyPaint();
     }
   }
 

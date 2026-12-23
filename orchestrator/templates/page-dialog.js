@@ -98,7 +98,7 @@
     const pane = item.options.some((option) => option.preview) ? h("pre", {class: "choice-preview", "aria-label": "Preview", "data-empty": "true"}) : null;
     const show = (option) => {
       if (pane) {
-        pane.textContent = revealedLines(option.preview || "");
+        showText(pane, revealedLines(option.preview || ""));
         pane.dataset.empty = String(!option.preview);
       }
     };
@@ -139,7 +139,7 @@
           }
         }, focus: () => show(option), mouseenter: () => show(option)},
       }, h("strong", {}, revealed(option.label)), marked && !option.label.includes("(Recommended)") ? h("em", {class: "option-tag"}, "Recommended") : null,
-      option.description ? h("span", {}, revealed(option.description)) : null,
+      option.description ? h("span", {class: "option-words"}, revealedLines(option.description)) : null,
       option.handover ? h("span", {class: "option-bound", "data-tip": "Picking it runs this command, signed with your pick under one passkey signature"}, icon("bi-terminal"), h("code", {"data-field": ""}, revealed(option.handover.task)), ": ", commandChip(option.handover.command, CHIP_APPROVE), " in ", h("code", {"data-field": ""}, revealed(option.handover.directory))) : null, mark(index));
       return button;
     });

@@ -682,7 +682,7 @@
    */
   function saveDraftMark(marks, draft, comment) {
     matchView.markSeq += 1;
-    marks.splice(0, marks.length, ...LineKinds.saved(marks, draft, comment, matchView.markSeq, {path: draft.path, line: draft.line}));
+    marks.splice(0, marks.length, ...LineKinds.saved(marks, draft, comment, matchView.markSeq, {path: draft.path, line: draft.line, ...(draft.moved ? {moved: true} : {})}));
   }
 
   /**
@@ -1310,6 +1310,7 @@
     const command = commanded ? commandBox(card) : null;
     const code = command || files.length || diffs.length ? codeBox(card.id, "open", [command, list, ...diffs], commanded ? card.command : "", [], null) : list;
     const body = h("div", {class: "match-body data-scroll"}, fullSize() ? matchLead(card) : matchLead(card).slice(1), card.blocked ? h("p", {class: "match-blocked"}, icon("bi-hourglass-split"), revealed(card.blocked)) : null, waitClock(card), matchPayload(card), code);
+    strayNotes(card, body);
     body.addEventListener("scroll", () => openOnScroll(body, ".match-file"), {passive: true});
     const stamp = greyStamp(card);
     const needs = stamp === "needs_you" ? needsOf(card.ref) : null;
@@ -1532,7 +1533,7 @@
     const unseen = unseenOf(card);
     if (unseen.length) {
       if (unseen[0].waiting || !openFocus(card, card.files.indexOf(unseen[0]))) {
-        toast("Accept: open its files first", [unseenWords(unseen)], false);
+        toast(unseen[0].waiting ? "Accept: not possible yet" : "Accept: open its files first", [unseenWords(unseen)], false);
       }
       return;
     }
@@ -2583,8 +2584,7 @@
    * signs only requests the cards showed (SignItems.judged()).
    */
   const judgedCards = (pairs) => ({opened: new Set(diffView.opened), revealed: revealedKeys(), cards: new Map(pairs.map(([card, decision]) => {
-    const entry = matchEntry(card, decision);
-    return [entry.kind === "dismiss" ? `${entry.target}:${entry.id}` : `${entry.kind}:${entry.id}`, decision.card || card];
+    return [requestKey(matchEntry(card, decision)), decision.card || card];
   }))});
 
   const risky = (card, decision) => card.kind === "commit" && decision.verdict === "accept" && card.gate !== "pass";
@@ -2802,6 +2802,22 @@
       h("pre", {class: "notice-lines"}, [...why.values()].map(([title, reason]) => `${title}: ${reason}`).join("\n")))];
   }
 
+  /**
+   * @param {Array<Array>} pairs the [card, decision] pairs one passkey signature covers.
+   * @param {string} label what the toasts and the passkey prompt call it.
+   * @param {Map<string, string>} names card.ref to the card's title.
+   * @param {Object} view what the operator judged (judgedCards()).
+   * @returns {Promise<Array<Array>|null>} the pairs that were signed, null when the hub refused or the operator cancelled.
+   * A card that needs no answer any more leaves the deck either way (432).
+   */
+  async function signPairs(pairs, label, names, view) {
+    const sent = await submit(pairs.map((pair) => matchEntry(...pair)), label, names, view);
+    const settled = pairs.filter(([card]) => settledIds.has(card.ref));
+    leaveDeck(settled);
+    settled.forEach(([card]) => matchView.released.delete(card.id));
+    return sent ? pairs.filter((pair) => !settled.includes(pair)) : null;
+  }
+
   async function releaseMatch(cards) {
     if (matchView.releasing) {
       return;
@@ -2902,17 +2918,19 @@
     drawMatch(true);
     try {
       for (const pair of lone) {
-        if (!(await submit([matchEntry(...pair)], `Release: ${pair[0].title}`, names, judgedCards([pair])))) {
+        const signed = await signPairs([pair], `Release: ${pair[0].title}`, names, judgedCards([pair]));
+        if (!signed) {
           return;
         }
-        phase([pair], "signed");
-        done.push(pair);
+        phase(signed, "signed");
+        done.push(...signed);
       }
-      if (together.length && !(await submit(together.map((pair) => matchEntry(...pair)), `Release: ${decisionWords(together.length)}`, names, judgedCards(together)))) {
+      const signed = together.length ? await signPairs(together, `Release: ${decisionWords(together.length)}`, names, judgedCards(together)) : [];
+      if (!signed) {
         return;
       }
-      phase([...together, ...plan.gone], "signed");
-      done.push(...together, ...plan.gone);
+      phase([...signed, ...plan.gone], "signed");
+      done.push(...signed, ...plan.gone);
     } finally {
       [...matchView.released].filter(([, row]) => row.phase === "key").forEach(([id]) => matchView.released.delete(id));
       matchView.releasing = false;
@@ -2953,10 +2971,9 @@
       if (notes && card.to) {
         await radioSend({to: card.to, text: `Granted: ${card.title}. Notes:\n${notes}`, upload: "", cls: "post", voice: ""});
       }
-      matchView.marks.delete(cardKey(card));
       matchView.judged.delete(cardKey(card));
-      [...matchView.drafts.keys()].filter((key) => key.startsWith(`${cardKey(card)}|`)).forEach((key) => matchView.drafts.delete(key));
     }
+    done.forEach(([card]) => cardSent(card));
   }
 
   function riskButton(decision, what) {
@@ -3142,7 +3159,7 @@
     button.disabled = held || unseen.length > 0;
     button.toggleAttribute("data-ready", !button.disabled && onSummary(card) && Boolean(matchView.focus.released));
     if (unseen.length) {
-      const words = `Accept: ${unseenWords(unseen)}; open each in the detail view (E) first`;
+      const words = `Accept: ${unseenWords(unseen)}${unseen.every((file) => file.waiting) ? "" : "; open each in the detail view (E) first"}`;
       button.dataset.tip = Shortcuts.hint(key, revealed(held ? `${words}. ${hint}` : words));
       button.setAttribute("aria-label", `${gate.label}: ${unseen.length} unseen`);
       button.dataset.seen = "partial";
@@ -3191,12 +3208,13 @@
    * @param {Object} card a Match card.
    * @returns {Object[]} what keeps Accept closed: each pull request whose diff is not in the card (prWaiting()), then
    * its files, own and pull request ones, the operator has not seen whole in the detail view as drawn now
-   * (MatchSeen.blocking() of matchSeenView()); [] for a card without either and for a command card, whose files
-   * (a --body-file, a script) are context the release does not hinge on.
+   * (MatchSeen.blocking() of matchSeenView()); [] for a card without either, for a command card, whose files
+   * (a --body-file, a script) are context the release does not hinge on, and for an ask that only reads, which changes
+   * nothing on the pull request it names.
    */
-  const unseenOf = (card) => (card.kind === "command" ? [] : [...prWaiting(card), ...MatchSeen.blocking(matchSeenView(card), matchView.seenHunks)]);
-  const unseenWords = (unseen) => `${unseen.length} file${unseen.length === 1 ? "" : "s"} unseen or partly new: ${unseen.map((file) => (file.waiting ? `${file.path} (its diff is ${file.waiting})` : file.path)).join(", ")}`;
-  const unseenWhy = (card) => (unseenOf(card).length ? `${UNOPENED_WHY}: ${unseenWords(unseenOf(card))}` : "");
+  const unseenOf = (card) => (card.kind === "command" || card.reads ? [] : [...prWaiting(card), ...MatchSeen.blocking(matchSeenView(card), matchView.seenHunks)]);
+  const unseenWords = (unseen) => [...unseen.flatMap((file) => file.waiting || []), ...[unseen.filter((file) => !file.waiting)].filter((files) => files.length).map((files) => `${files.length} file${files.length === 1 ? "" : "s"} unseen or partly new: ${files.map((file) => file.path).join(", ")}`)].join("; ");
+  const unseenWhy = (card) => (unseenOf(card).length ? `${UNOPENED_WHY}${unseenOf(card).some((file) => file.waiting) ? ", once they are here" : ""}: ${unseenWords(unseenOf(card))}` : "");
 
   function syncFrontAccept() {
     const button = matchView.dom ? matchView.dom.stack.querySelector(".match-actions .match-accept") : null;
@@ -3306,6 +3324,7 @@
       return;
     }
     const cards = matchOrder([...matchView.cards, ...githubCards()]);
+    settleDrafts(cards);
     const byId = new Map(cards.map((card) => [card.id, card]));
     [...matchView.decisions].forEach(([id, decision]) => {
       const card = byId.get(id);

@@ -20,7 +20,7 @@
         return;
       }
       const follow = QueueTab.following(box.scrollTop, box.clientHeight, box.scrollHeight);
-      box.textContent = result.data.lines.join("\n");
+      showText(box, result.data.lines.join("\n"));
       if (follow) {
         box.scrollTop = box.scrollHeight;
       }
@@ -97,7 +97,7 @@
       h("div", {class: "queue-tune", "data-tune": "cores"}, h("span", {class: "muted", "data-cores": ""}, QueueTab.coresText(job)),
         ...QueueTab.CORE_FIELDS.flatMap(([field]) => queueSliders(job, field))),
       h("dl", {class: "queue-card-facts queue-sheet-times"}, times.map(([key, term, value]) => [h("dt", {}, term), h("dd", {"data-time": key}, value)])),
-      h("div", {class: "queue-tune"}, queueTimeBar(job, now), active ? queueRing(job, now) : null), queueCardFoot(job)];
+      h("div", {class: "queue-tune"}, queueTimeBar(job, now), active ? queueRing(job, now) : null), queueCardFoot(job)].filter(Boolean);
   }
 
   /**

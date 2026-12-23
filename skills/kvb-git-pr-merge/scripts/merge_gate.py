@@ -5,14 +5,15 @@ Args:
         query; exit 0 when every check on the head commit is green (a
         skipped one passes only outside the required set), every context the
         base branch requires (refUpdateRule) has reported on the head commit,
-        mergeStateStatus is CLEAN or HAS_HOOKS,
-        every review thread is resolved, and every top-level comment and
-        review body by someone outside the PR's side has a later comment or
-        review from that side that links it (its URL or #anchor) or quotes
-        one of its lines (a "> " line). The side is the PR's author plus each
-        --side login. A post whose first line starts with AGENT_NOTE (the
-        "🤖 Agent" note of an agent at work) answers nothing. Otherwise exit 1 and one
-        line per open item: kind, author or check, link, first line.
+        mergeStateStatus is CLEAN or HAS_HOOKS, every review thread is
+        resolved, and every top-level comment and review body by someone
+        outside the PR's side has a later comment or review from that side that
+        links it (its URL or #anchor) or quotes one of its lines (a "> " line).
+        The side is the PR's author plus each --side login. A post whose first
+        line starts with AGENT_NOTE answers nothing. A cloud agent's pull
+        request names the five skills of cloud_duty.py for its last commit;
+        their notes are printed even when green, with --json on stderr. Else
+        exit 1, one line per open item: kind, author or check, link, first line.
     hook: the pre-bash entry of hooks.py; refuses an `operator.py add` whose
         --command runs `gh pr merge` while that pull request's gate fails.
 
@@ -30,10 +31,15 @@ import subprocess
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import cloud_duty
+
+login = cloud_duty.author
 GREEN = ("SUCCESS", "NEUTRAL")
 QUIET = ("SKIPPED",)
 MERGEABLE = ("CLEAN", "HAS_HOOKS")
 AGENT_NOTE = "🤖 Agent"
+FULL = 100
 FIRST_LINE = 120
 SEPARATORS = ("&&", "||", ";", "|")
 PR_URL = re.compile(r"https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/pull/(\d+)")
@@ -41,16 +47,16 @@ REPO = re.compile(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}")
 QUERY = """query($owner: String!, $name: String!, $number: Int!) {
   repository(owner: $owner, name: $name) {
     pullRequest(number: $number) {
-      author { login }
-      mergeStateStatus
-      baseRef { refUpdateRule { requiredStatusCheckContexts } }
-      commits(last: 1) { nodes { commit { statusCheckRollup { contexts(first: 100) { nodes {
+      author { login } headRefName mergeStateStatus
+      state isDraft headRefOid additions deletions changedFiles baseRefName baseRepository { defaultBranchRef { name } } baseRef { refUpdateRule { requiredStatusCheckContexts } }
+      threadTotal: reviewThreads { totalCount } commentTotal: comments { totalCount } reviewTotal: reviews { totalCount }
+      commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 100) { nodes {
         __typename
         ... on CheckRun { name status conclusion detailsUrl isRequired(pullRequestNumber: $number) }
         ... on StatusContext { context state targetUrl isRequired(pullRequestNumber: $number) }
       } } } } } }
       reviewThreads(first: 100) { nodes { id isResolved comments(first: 1) { nodes { author { login } url body } } } }
-      comments(first: 100) { nodes { author { login } url body createdAt } }
+      comments(first: 100) { nodes { author { login } url body createdAt updatedAt } }
       reviews(first: 100) { nodes { author { login } url body submittedAt } }
     }
   }
@@ -61,25 +67,47 @@ class Unanswered(Exception):
     pass
 
 
-def login(node: dict) -> str:
-    return (node.get("author") or {}).get("login") or "ghost"
-
-
 def first_line(text: str) -> str:
     return next((line.strip() for line in (text or "").splitlines() if line.strip()), "")[:FIRST_LINE]
 
 
-def fetch(repo: str, number: int) -> dict:
+def complaint(stderr: str, silent: str) -> str:
+    """Returns:
+        first_line() of stderr, silent when it says nothing.
+    """
+    said = first_line(stderr)
+    return said if said else silent
+
+
+def ask(query: str, repo: str, number: int) -> dict:
+    """Args:
+        query: QUERY, or one that asks the same pull request for more.
+
+    Returns:
+        The pullRequest object of the answer.
+    """
     owner, name = repo.split("/", 1)
-    argv = ["gh", "api", "graphql", "-f", f"query={QUERY}", "-f", f"owner={owner}", "-f", f"name={name}", "-F", f"number={number}"]
+    argv = ["gh", "api", "graphql", "-f", f"query={query}", "-f", f"owner={owner}", "-f", f"name={name}", "-F", f"number={number}"]
     done = subprocess.run(argv, capture_output=True, text=True, check=False)
     try:
         pull = json.loads(done.stdout)["data"]["repository"]["pullRequest"]
     except (ValueError, KeyError, TypeError) as error:
-        raise Unanswered(first_line(done.stderr) or f"no pull request {repo}#{number}") from error
+        raise Unanswered(complaint(done.stderr, f"no pull request {repo}#{number}")) from error
     if pull is None:
         raise Unanswered(f"no pull request {repo}#{number}")
     return pull
+
+
+def fetch(repo: str, number: int) -> dict:
+    return ask(QUERY, repo, number)
+
+
+def overflows(pull: dict) -> bool:
+    """Returns:
+        Whether the pull request holds more talk than one answer of GitHub
+        carries, so some of it was never read.
+    """
+    return any(pull[name]["totalCount"] > FULL for name in ("threadTotal", "commentTotal", "reviewTotal"))
 
 
 def contexts(pull: dict) -> list[tuple[str, str, str, bool]]:
@@ -146,16 +174,39 @@ def answers(reply: str, item: dict) -> bool:
     return any(line.strip().startswith(">") and line.strip()[1:].strip() in lines for line in reply.splitlines())
 
 
+def posts_of(pull: dict) -> list[tuple[str, str, dict]]:
+    """Returns:
+        (time, kind, node) of every comment and review body, oldest first.
+    """
+    comments = [(node.get("createdAt") or "", "comment", node) for node in pull["comments"]["nodes"]]
+    reviews = [(node.get("submittedAt") or "", "review", node) for node in pull["reviews"]["nodes"]]
+    return sorted([*comments, *reviews], key=lambda post: post[0])
+
+
+def asks(node: dict, side: set[str]) -> bool:
+    """Returns:
+        Whether somebody outside side wrote text there that is no message of
+        the operator to a cloud agent.
+    """
+    return login(node) not in side and bool(first_line(node.get("body", ""))) and not cloud_duty.message(node)
+
+
+def open_posts(pull: dict, side: set[str]) -> list[tuple[str, dict]]:
+    """Returns:
+        (kind, node) of every comment and review body from outside side that
+        no later post of that side answers, oldest first.
+    """
+    posts = posts_of(pull)
+    replies = [(at, node.get("body") or "") for at, _, node in posts if login(node) in side and not first_line(node.get("body", "")).startswith(AGENT_NOTE)]
+    return [(kind, node) for at, kind, node in posts if asks(node, side) and not any(when > at and answers(body, node) for when, body in replies)]
+
+
 def unanswered(pull: dict, side: set[str]) -> list[str]:
-    posts = [(node.get("createdAt") or "", node, "comment") for node in pull["comments"]["nodes"]]
-    posts += [(node.get("submittedAt") or "", node, "review") for node in pull["reviews"]["nodes"]]
-    replies = [(at, node.get("body") or "") for at, node, _ in posts if login(node) in side and not first_line(node.get("body", "")).startswith(AGENT_NOTE)]
-    return [f"{kind} {login(node)} {node.get('url', '-')} {first_line(node['body'])}" for at, node, kind in sorted(posts, key=lambda post: post[0])
-            if login(node) not in side and first_line(node.get("body", "")) and not any(when > at and answers(body, node) for when, body in replies)]
+    return [f"{kind} {login(node)} {node.get('url', '-')} {first_line(node['body'])}" for kind, node in open_posts(pull, side)]
 
 
 def open_items(pull: dict, sides: list[str]) -> list[str]:
-    return [*checks(pull), *threads(pull), *unanswered(pull, {login(pull), *sides})]
+    return [*checks(pull), *threads(pull), *unanswered(pull, {login(pull), *sides}), *cloud_duty.refusals(pull)]
 
 
 def target(command: str) -> tuple[str, int] | None:
@@ -196,11 +247,13 @@ def cmd_gate(args: argparse.Namespace) -> int:
         print(f"merge gate: {args.repo!r} is no owner/repo", file=sys.stderr)
         return 2
     try:
-        items = open_items(fetch(args.repo, args.number), args.side)
+        pull = fetch(args.repo, args.number)
+        items, notes = open_items(pull, args.side), cloud_duty.notes(pull)
     except Unanswered as error:
         print(f"merge gate: {error}", file=sys.stderr)
         return 2
     print(json.dumps(items, indent=1) if args.json else "\n".join(items or [f"green: {args.repo}#{args.number}"]))
+    print("".join(f"{note}\n" for note in notes), end="", file=sys.stderr if args.json else sys.stdout)
     return 1 if items else 0
 
 

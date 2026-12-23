@@ -35,9 +35,9 @@ DEFAULTS = {
         "claude-code": {
             "models": ["haiku", "sonnet", "opus"],
             "lenses": {
-                SMALL: {"reviewer": "haiku", "skeptic": "sonnet", "blocker": "opus"},
-                MEDIUM: {"standards": "sonnet", "legal": "haiku", "skeptic": "sonnet", "blocker": "opus"},
-                FULL: {"standards": "sonnet", "legal": "haiku", "skeptic": "sonnet", "blocker": "opus"},
+                SMALL: {"reviewer": "haiku", "skeptic": "opus", "blocker": "opus"},
+                MEDIUM: {"standards": "opus", "legal": "haiku", "skeptic": "opus", "blocker": "opus"},
+                FULL: {"standards": "opus", "legal": "haiku", "skeptic": "opus", "blocker": "opus"},
             },
         },
         "codex": {"models": [], "lenses": {}},

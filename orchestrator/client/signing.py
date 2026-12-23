@@ -9,6 +9,7 @@ import json
 import re
 import re._constants
 import re._parser
+import unicodedata
 from pathlib import Path
 
 import hub_limits
@@ -155,6 +156,17 @@ GITHUB_COMMENTS_LIMIT = 50
 GITHUB_LABELS_LIMIT = 10
 GITHUB_NUMBER_LIMIT = 10**9
 GITHUB_LINE_LIMIT = 10**6
+CLOUD_KIND = "cloud"
+CLOUD_KEYS = ("kind", "action", "targets", "text", "id")
+CLOUD_TARGET_KEYS = ("repo", "number", "topic")
+CLOUD_SWITCHES = ("stop", "go")
+CLOUD_ACTIONS = ("say", "handover", *CLOUD_SWITCHES)
+CLOUD_TARGETS_LIMIT = 60
+CLOUD_MESSAGE_KEYS = ("sender", *CLOUD_TARGET_KEYS, "kind", "text", "answers")
+CLOUD_TEXT_LIMIT = 19000
+LOOKALIKES = str.maketrans("01", "ol")
+CLOUD_QUESTION = re.compile(r"[A-Za-z0-9-]{1,32}")
+CLOUD_TOPIC = re.compile(r"(?=.{1,120}\Z)[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*")
 BREAKS = "\t\n"
 DEPTH_LIMIT = 64
 WARNINGS = (*((label, re.compile(pattern)) for label, pattern in hub_limits.GIT_GRANTS["warnings"].items()),
@@ -878,6 +890,107 @@ def github_problem(item: object) -> str | None:
     if not isinstance(item, dict) or set(item) != set(GITHUB_KEYS) or item.get("kind") != GITHUB_KIND:
         return f"a GitHub action holds exactly {', '.join(GITHUB_KEYS)} with kind {GITHUB_KIND}"
     return github_shape_problem(item) or github_text_problem(item) or encoding_problem(item, "github") or hidden_problem(item, "github")
+
+
+def cloud_item(action: str, targets: list[dict], text: str, order_id: str) -> dict:
+    """Args:
+        action: one of CLOUD_ACTIONS.
+        targets: the cloud agents it goes to, each {repo, number, topic} of
+            its pull request; a stop or go may name none.
+        text: what a say or a handover tells them, "" for a stop or go.
+        order_id: 16 hex digits of the page's own, one per order.
+
+    Returns:
+        The item the operator's passkey signs for one order to cloud agents.
+    """
+    return {"kind": CLOUD_KIND, "action": action, "targets": targets, "text": text, "id": order_id}
+
+
+def cloud_long(text: str) -> bool:
+    """Returns:
+        Whether text, as cloudsend writes it with every comment start escaped,
+        leaves no room for the head of a comment of GITHUB_BODY_LIMIT.
+    """
+    return len(text.replace("<!--", "&lt;!--")) > CLOUD_TEXT_LIMIT
+
+
+def cloud_target_problem(target: object) -> str | None:
+    if not isinstance(target, dict) or set(target) != set(CLOUD_TARGET_KEYS):
+        return f"a target holds exactly {', '.join(CLOUD_TARGET_KEYS)}"
+    repo, number, topic = target["repo"], target["number"], target["topic"]
+    if not isinstance(repo, str) or not GITHUB_REPO.fullmatch(repo):
+        return "repo must be owner/name of a GitHub repository"
+    if isinstance(number, bool) or not isinstance(number, int) or not 1 <= number <= GITHUB_NUMBER_LIMIT:
+        return "number must be the whole number of the pull request"
+    return None if isinstance(topic, str) and CLOUD_TOPIC.fullmatch(topic) else "topic must be the plain name of a cloud agent"
+
+
+def cloud_problem(item: object) -> str | None:
+    """Args:
+        item: a cloud_item() as the page or the hub relayed it.
+
+    Returns:
+        Why the item is malformed, or None; the hub and the host runner
+        check it the same way before either acts on it.
+    """
+    if not isinstance(item, dict) or set(item) != set(CLOUD_KEYS) or item["kind"] != CLOUD_KIND:
+        return f"an order to cloud agents holds exactly {', '.join(CLOUD_KEYS)} with kind {CLOUD_KIND}"
+    action, targets, text = item["action"], item["targets"], item["text"]
+    if action not in CLOUD_ACTIONS or not isinstance(item["id"], str) or not ID.fullmatch(item["id"]):
+        return f"action must be one of {', '.join(CLOUD_ACTIONS)} and id 16 hex digits"
+    if not isinstance(targets, list) or len(targets) > CLOUD_TARGETS_LIMIT or (not targets and action not in CLOUD_SWITCHES):
+        return f"targets must list 1 to {CLOUD_TARGETS_LIMIT} cloud agents; only a stop or go may name none"
+    problem = next(filter(None, map(cloud_target_problem, targets)), None)
+    if problem:
+        return problem
+    if len({(target["repo"].lower(), target["number"]) for target in targets}) != len(targets):
+        return "targets must be distinct"
+    if not isinstance(text, str) or cloud_long(text) or (action == "say" and not text.strip()) or (text and action in CLOUD_SWITCHES):
+        return f"text holds at most {CLOUD_TEXT_LIMIT} characters; a say needs one and a stop or go takes none"
+    return encoding_problem(text, "text") or hidden_problem(text, "text")
+
+
+def cloud_sender_problem(sender: object) -> str | None:
+    """Args:
+        sender: the bound name of the agent on this laptop that speaks.
+
+    Returns:
+        Why no comment may carry the name: it reads as Operator or Hub, whose
+        words only a signature or the hub itself sends, also behind accents,
+        digits and signs, holds letters of another alphabet or ends with a
+        dot; None for any other name.
+    """
+    if not isinstance(sender, str) or not HOLDER.fullmatch(sender) or not sender.strip():
+        return "sender must be one line of 1 to 200 characters"
+    plain = unicodedata.normalize("NFKD", sender.casefold())
+    read = ["".join(filter(str.isalpha, text)) for text in (plain, plain.translate(LOOKALIKES))]
+    if not all(map(str.isascii, read)) or any("operator" in text or text == "hub" for text in read) or plain.rstrip().endswith("."):
+        return "sender must be an agent's own name in Latin letters without a dot at its end, never Operator or Hub"
+    return hidden_problem(sender, "sender")
+
+
+def cloud_message_problem(message: object) -> str | None:
+    """Args:
+        message: {sender, repo, number, topic, kind, text, answers}, what a
+            bound agent on this laptop tells a cloud agent without a
+            signature: kind say, or answer with the id of the question.
+
+    Returns:
+        Why the message is malformed, or None; the hub and the host runner
+        check it the same way.
+    """
+    if not isinstance(message, dict) or set(message) != set(CLOUD_MESSAGE_KEYS):
+        return f"a message to a cloud agent holds exactly {', '.join(CLOUD_MESSAGE_KEYS)}"
+    kind, text, answers = message["kind"], message["text"], message["answers"]
+    problem = cloud_sender_problem(message["sender"]) or cloud_target_problem({key: message[key] for key in CLOUD_TARGET_KEYS})
+    if problem:
+        return problem
+    named = isinstance(answers, str) and CLOUD_QUESTION.fullmatch(answers) is not None
+    if not (kind == "say" and answers is None) and not (kind == "answer" and named):
+        return "kind must be say without answers, or answer with the id of the question"
+    if not isinstance(text, str) or not text.strip() or cloud_long(text):
+        return f"text must hold 1 to {CLOUD_TEXT_LIMIT} characters"
+    return encoding_problem(text, "text") or hidden_problem(text, "text")
 
 
 def encoding_problem(value: object, name: str) -> str | None:

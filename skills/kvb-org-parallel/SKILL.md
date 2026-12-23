@@ -10,9 +10,6 @@ description: >
 The mode choice comes from `kvb-org-route` (`route.py resolve` prints
 `mode: serial|parallel`); overlapping or undeclared files force serial.
 
-The main line receives only changes that earned it; the rest stays in a
-sidetree or leaves as a proposal.
-
 ## The bar
 
 - **Fix confidence ≥ 90 %, break risk ≤ 5 %, tokens and velocity ≤ 100 %**,
@@ -43,6 +40,8 @@ sidetree or leaves as a proposal.
    - scratch only in `<session scratchpad>/lanes/<task>/`; logs and test
      output in the log directory, outside sidetree and lane (`--scratch`,
      `--logs`).
+
+   Lanes in the cloud: read `cloud.md` next to this file.
 2. **Sidetree.** Its own worktree and branch from the exact base commit, so
    its edits never land under a running gate or deploy. Use the host's
    worktree isolation if any. A sidetree or line

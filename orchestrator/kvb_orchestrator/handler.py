@@ -23,6 +23,8 @@ from . import (
 from .accounts_io import Transfer
 from .admitting import ADMISSION_ROUTE, ADMISSIONS_ROUTE
 from .agentstarting import START_ACTIONS
+from .cloudagents import CLOUD_ROUTE
+from .cloudordering import ORDER_ACTIONS, ORDERS_ROUTE
 from .connections import (
     CALLBACK_ROUTE,
     CONNECT_ACTIONS,
@@ -177,13 +179,13 @@ MACHINE_SIGN_ROUTE = "/api/machine/sign"
 OPENED_ROUTE = "/api/match/opened"
 MARKS_ROUTE = "/api/match/marks"
 JOB_LOG_POSTS = {"/api/queue/logs": "job_logs", "/api/queue/log/sign": "sign_job_log", "/api/queue/log/open": "open_job_log", "/api/queue/log/read": "read_job_log", "/api/queue/log/close": "close_job_log", "/api/queue/log/tail": "tail_job_log"}
-QUIET_POSTS = ("/api/queue/logs", "/api/queue/log/read", "/api/queue/log/tail", OPENED_ROUTE, MARKS_ROUTE)
+QUIET_POSTS = ("/api/queue/logs", "/api/queue/log/read", "/api/queue/log/tail", OPENED_ROUTE, MARKS_ROUTE, ASK_RAN)
 SESSION_FREE = (sso.LOGIN_ROUTE, sso.CALLBACK_ROUTE, CALLBACK_ROUTE, "/mcp")
 CLIENT_GETS = (*MATCH_READS, HOST_ROUTE, JOBS_ROUTE, PRINCIPAL_JOBS, *CLIENT_READS, "/api/runner/jobs", PREVIEWS_ROUTE, PR_WANTED_ROUTE, SOURCE_WANTED_ROUTE, ADMISSIONS_ROUTE, galaxy.WANTED_ROUTE)
 CLIENT_POSTS = (*HOOK_POSTS, *LOCAL_POSTS, STATUS_ROUTE, PRINCIPAL_REPORT, HOST_OFFER, PREVIEWS_ROUTE, RESTART_ROUTE, SOURCE_DETAILS_ROUTE, HARNESSES_ROUTE, CONTAINERS_POST, galaxy.FACTS_ROUTE)
 RECORDS = {RESTART_ROUTE: "restart_runner", CONTAINERS_POST: "record_containers", HARNESSES_ROUTE: "record_harnesses", SOURCE_DETAILS_ROUTE: "record_details"}
 COOKIE_VALUE = re.compile(r"[A-Za-z0-9_-]{16,128}")
-ACTION_POSTS = (*JOB_LOG_POSTS, ACCOUNTS_ROUTE, *ACCOUNTS_IMPORT, ACCOUNT_PIN_ROUTE, ACCOUNT_PIN_SIGN_ROUTE, SCHEDULES_ROUTE, LIMITS_SIGN_ROUTE, MACHINE_ROUTE, MACHINE_SIGN_ROUTE, OPENED_ROUTE, MARKS_ROUTE, "/api/rules", "/api/nl", SETTINGS_ROUTE, TTS_ROUTE, STT_ROUTE, SIGN_ROUTE, RULE_SIGN_ROUTE, RULE_MATCH_ROUTE, RULE_SUGGEST_ROUTE, RULE_ASSIST_ROUTE, CLEANUP_ROUTE, MASTER_ROUTE, MASTER_PLAN_ROUTE, OFFICES_ROUTE, TASKS_ROUTE, VOICE_ROUTE, MESSAGE_SIGN_ROUTE, MESSAGE_PARTS_ROUTE, SETTINGS_SIGN_ROUTE, CHOICES_ROUTE, CHOICES_SIGN_ROUTE, GATES_ROUTE, QUEUE_ROUTE, GITHUB_ACTIONS_ROUTE, SOURCE_ACTIONS_ROUTE, SOURCE_WANT_ROUTE, PRUNE_ROUTE, DISMISS_ROUTE, TOKEN_ROUTE, CONNECT_ROUTE, *FIREWALL_POSTS, *NEEDS_ACTIONS, *CANCEL_ACTIONS, *RETRY_ACTIONS, *LEAK_ACTIONS, *START_ACTIONS, *galaxy.ANSWERS)
+ACTION_POSTS = (*JOB_LOG_POSTS, ACCOUNTS_ROUTE, *ACCOUNTS_IMPORT, ACCOUNT_PIN_ROUTE, ACCOUNT_PIN_SIGN_ROUTE, SCHEDULES_ROUTE, LIMITS_SIGN_ROUTE, MACHINE_ROUTE, MACHINE_SIGN_ROUTE, OPENED_ROUTE, MARKS_ROUTE, "/api/rules", "/api/nl", SETTINGS_ROUTE, TTS_ROUTE, STT_ROUTE, SIGN_ROUTE, RULE_SIGN_ROUTE, RULE_MATCH_ROUTE, RULE_SUGGEST_ROUTE, RULE_ASSIST_ROUTE, CLEANUP_ROUTE, MASTER_ROUTE, MASTER_PLAN_ROUTE, OFFICES_ROUTE, TASKS_ROUTE, VOICE_ROUTE, MESSAGE_SIGN_ROUTE, MESSAGE_PARTS_ROUTE, SETTINGS_SIGN_ROUTE, CHOICES_ROUTE, CHOICES_SIGN_ROUTE, GATES_ROUTE, QUEUE_ROUTE, GITHUB_ACTIONS_ROUTE, SOURCE_ACTIONS_ROUTE, SOURCE_WANT_ROUTE, PRUNE_ROUTE, DISMISS_ROUTE, TOKEN_ROUTE, CONNECT_ROUTE, *FIREWALL_POSTS, *NEEDS_ACTIONS, *CANCEL_ACTIONS, *RETRY_ACTIONS, *LEAK_ACTIONS, *START_ACTIONS, *ORDER_ACTIONS, *galaxy.ANSWERS)
 
 
 class Handler(Exchange):
@@ -483,6 +485,10 @@ class Handler(Exchange):
                 self.send_text(HTTPStatus.FORBIDDEN, "forbidden: the host clients call with the X-Kvb-Orchestrator header and no origin only")
         elif path == GITHUB_ROUTE:
             self.answer(lambda: {**github_served(hub.kept / GITHUB, hub.settings.get()["github"]["mig"]), "actions": hub.github_actions()}, HTTPStatus.OK)
+        elif path == CLOUD_ROUTE:
+            self.answer(hub.cloud_agents, HTTPStatus.OK)
+        elif path == ORDERS_ROUTE:
+            self.answer(hub.cloud_orders, HTTPStatus.OK)
         elif path == OPENPROJECT_ROUTE:
             self.answer(lambda: openproject_served(hub.kept / OPENPROJECT), HTTPStatus.OK)
         elif path == SOURCES_ROUTE:
@@ -550,7 +556,7 @@ class Handler(Exchange):
             return self.sso_logout
         if path in galaxy.ANSWERS:
             return lambda body: galaxy.ANSWERS[path](self, path, body)
-        guarded = {**HUMAN_ACTIONS, **CONNECT_ACTIONS, **FLOW_ACTIONS, **FOLLOW_ACTIONS, **PRINCIPAL_ACTIONS, **SWITCH_ACTIONS, **PAIR_ACTIONS, **NEEDS_ACTIONS, **CANCEL_ACTIONS, **RETRY_ACTIONS, **LEAK_ACTIONS, **EXTERNAL_ACTIONS, **callers.CALLER_ACTIONS, **START_ACTIONS}
+        guarded = {**HUMAN_ACTIONS, **CONNECT_ACTIONS, **FLOW_ACTIONS, **FOLLOW_ACTIONS, **PRINCIPAL_ACTIONS, **SWITCH_ACTIONS, **PAIR_ACTIONS, **NEEDS_ACTIONS, **CANCEL_ACTIONS, **RETRY_ACTIONS, **LEAK_ACTIONS, **EXTERNAL_ACTIONS, **callers.CALLER_ACTIONS, **START_ACTIONS, **ORDER_ACTIONS}
         if path in guarded:
             method = getattr(hub, guarded[path])
             return lambda body: self.answer(lambda: method(body), HTTPStatus.OK)

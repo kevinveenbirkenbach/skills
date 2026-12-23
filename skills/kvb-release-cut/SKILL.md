@@ -64,10 +64,10 @@ attest writes its `security.py accept` command with the verdict's reason to
    `fix/release-cwd` change at the `pin.json` minimum and prints `row`: one
    `operator.py add` line with `--dir <root>` whose command checks the
    installed `cut.py` (`~/.agents/skills`, never a worktree) against the
-   sha256 it shows, runs its `verify` of the attested tree, which fetches
-   the upstream, so a commit, a change or an upstream commit after the
-   audit stops it, then `pkgmgr release <bump> --no-publish -m $'...'`
-   with the message inline, each program by absolute path. Install the
+   sha256 it shows, runs its `verify` of the attested tree, which stops it
+   on any commit or change after the audit, upstream too, then `pkgmgr
+   release <bump> --no-publish -m $'...'`, and ends with 0 only once `git
+   ls-remote` shows this release: version, message, that tree. Install the
    skills first, then run that line.
 
 ## 4. Hand over

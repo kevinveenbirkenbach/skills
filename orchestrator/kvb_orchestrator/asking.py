@@ -1,11 +1,17 @@
 from __future__ import annotations
 
-import hashlib
-import hmac
 import time
 
 from .agentmode import reported
 from .choosing import EVERYONE, PICKED, answer_text, decision_status
+from .closers import (
+    AGENT_ID_LIMIT,
+    agent_id_of,
+    closer_of,
+    closes,
+    ran_answers,
+    ran_closes,
+)
 from .council import agent, read_claims
 from .diffs import (
     ask_digests,
@@ -22,7 +28,6 @@ from .fields import (
     MCP_WAIT_CAP,
     OPTION_LIMIT,
     PATH_LIMIT,
-    TEXT_LIMIT,
     WAIT_CAP,
     bounded,
     decode,
@@ -40,7 +45,7 @@ from .signed import ask_signed, scopes, signing
 
 ASK_LIFETIME = 3600
 PREVIEW_LIMIT = 4000
-ASK_TEXTS = {"command": COMMAND_LIMIT, "cwd": PATH_LIMIT, "session": 200, "agent": 200}
+ASK_TEXTS = {"command": COMMAND_LIMIT, "cwd": PATH_LIMIT, "session": 200, "agent": AGENT_ID_LIMIT}
 ANSWERS = {"allow": "allowed", "deny": "denied"}
 RECOMMENDED = "(Recommended)"
 TERMINAL = "terminal"
@@ -52,8 +57,6 @@ TURN_ENDS = ("Stop", "UserPromptSubmit")
 SESSION_END = "SessionEnd"
 SUBAGENT_STOP = "SubagentStop"
 CLOSING = (RAN, *TURN_ENDS, SESSION_END, SUBAGENT_STOP)
-ANSWERS_LIMIT = 8
-ANSWER_LIMIT = 4000
 
 
 def dialog_state(record: dict, now: float) -> str:
@@ -72,70 +75,6 @@ def dialog_state(record: dict, now: float) -> str:
     if record["status"] != "pending" or record.get("expires", now + 1) > now:
         return record["status"]
     return IN_CLAUDE if record.get("bound") else "expired"
-
-
-def ran_answers(raw: object) -> dict[str, str]:
-    """Args:
-        raw: {question: answer} of an AskUserQuestion call that ran, at most
-            ANSWERS_LIMIT texts of at most ANSWER_LIMIT characters each.
-
-    Returns:
-        The answers by stripped question, each answer stripped.
-    """
-    if not isinstance(raw, dict) or len(raw) > ANSWERS_LIMIT or not all(isinstance(question, str) and isinstance(answer, str) and len(question) <= TEXT_LIMIT and len(answer) <= ANSWER_LIMIT for question, answer in raw.items()):
-        raise ToolError(f"answers must map at most {ANSWERS_LIMIT} questions to answers of at most {ANSWER_LIMIT} characters")
-    visible([{"question": question, "answer": answer} for question, answer in raw.items()])
-    return {question.strip(): answer.strip() for question, answer in raw.items()}
-
-
-def agent_id_of(payload: dict) -> str:
-    """Returns:
-        The optional agent_id of the subagent whose call a registration
-        mirrors, by which its SUBAGENT_STOP closes it, popped from payload;
-        empty when absent, as for a main agent's call or an older hook.
-    """
-    found = bounded(payload, "agent_id", ASK_TEXTS["agent"]) if "agent_id" in payload else ""
-    payload.pop("agent_id", None)
-    visible({"agent_id": found})
-    return found
-
-
-def closer_of(payload: dict) -> str:
-    """Args:
-        payload: a registration or a close report, holding the optional
-            closer, the hook's per-session token (sessions.closer_token()).
-
-    Returns:
-        The sha256 hex digest of the closer, popped from payload, the only
-        form the hub keeps; empty when absent, as an older hook sends it.
-    """
-    if "closer" not in payload:
-        return ""
-    token = field(payload, "closer")
-    payload.pop("closer")
-    return hashlib.sha256(token.encode()).hexdigest()
-
-
-def closes(record: dict, presented: str) -> bool:
-    """Args:
-        record: an ask or a decision.
-        presented: closer_of() a close report, empty without a closer.
-
-    Returns:
-        True only when the record stores a closer digest (closer_of() of its
-        registration) and presented equals it, compared in constant time.
-    """
-    stored = record.get("closer_digest", "")
-    return bool(stored) and bool(presented) and hmac.compare_digest(stored, presented)
-
-
-def ran_closes(record: dict, presented: str) -> bool:
-    """Returns:
-        Whether a RAN report with presented may close the record: by
-        closes(), or for a record of an older hook, which stores no closer
-        digest, by its call_key alone.
-    """
-    return closes(record, presented) or not record.get("closer_digest")
 
 
 def ask_state(ask: dict, now: float) -> dict:
@@ -260,6 +199,19 @@ class Asking:
         return {"id": record["id"], "status": record["status"]}
 
     def ask_ran(self, body: bytes) -> dict:
+        """Returns:
+            closed_dialogs(); only a report that closed one, or failed on
+            the way, voids live_state.
+        """
+        closed = {"failed": [body]}
+        try:
+            closed = self.closed_dialogs(body)
+        finally:
+            if any(closed.values()):
+                self.live_state.invalidate()
+        return closed
+
+    def closed_dialogs(self, body: bytes) -> dict:
         """Args:
             body: what a hook of the CLOSING events reports, each with the
                 session_id of its stdin: {"event": RAN, "call_key", "session"}
@@ -314,8 +266,7 @@ class Asking:
             key = field(payload, "call_key")
             answers = ran_answers(payload["answers"]) if "answers" in payload else {}
             return {"asks": self.close_ran(session, key, presented, now), "decisions": self.close_answered(session, key, answers, presented, now)}
-        status = ENDED if event == SESSION_END else TERMINAL
-        main = event in TURN_ENDS
+        status, main = ENDED if event == SESSION_END else TERMINAL, event in TURN_ENDS
 
         def closing(record: dict, subagent: str) -> bool:
             born = record["created_ts"]
@@ -428,7 +379,7 @@ class Asking:
             raise ToolError("session must not be empty")
         visible({"session": session})
         created = time.time()
-        asker = self.directory(read_claims(self.council), [], created).now(session) or session
+        asker = self.bound_sessions(created).get(session) or self.directory(read_claims(self.council), [], created).now(session) or session
         if EVERYONE in asker:
             raise ToolError(f"the asking session's name holds {EVERYONE}")
         marked = [option["label"] for option in parsed if option["label"].endswith(RECOMMENDED)]

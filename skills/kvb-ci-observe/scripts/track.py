@@ -16,8 +16,9 @@ Args:
         threads whose last comment is not its author's and the conversation
         comments after the author's last one: CodeRabbit, Quality, other
         bots and people; terminal once it is closed or merged.
-    add alerts <owner/repo> [--codeql] [--secrets]: the open code scanning
-        and secret scanning alerts; at least one flag.
+    add alerts <owner/repo> [--codeql] [--secrets] [--dependabot]: the open
+        code scanning, secret scanning and Dependabot alerts; at least one
+        flag.
     add issues <owner/repo> [--label <name> ...]: the open issues carrying
         every label given.
         add prints the target id; adding a tracked target again keeps its
@@ -47,7 +48,8 @@ Output:
     decorations, the count its failed jobs and the text the masked,
     normalised failing line, followed by the first kvb-git-hotfix signature
     that matches the masked line; for an alert the rule id or secret type
-    and path:line, never a secret value; for an issue `#<n>` and its masked
+    and path:line, never a secret value, for a Dependabot one the advisory
+    id with the manifest and package; for an issue `#<n>` and its masked
     title; for a comment `thread <login>` with path:line and the masked first
     line of the last comment, or `comment <login>` and its masked first line. Logs are fetched with --allow-escape-sequences and never printed
     whole; every cell keeps only printable characters, whitespace controls
@@ -91,7 +93,7 @@ ENDS = (NEW, TERMINAL, STUCK)
 ERRORS = 3
 ACKS = "acks.json"
 NUMBERED = ("run", "pr", "comments")
-ALERTS = ("codeql", "secrets")
+ALERTS = ("codeql", "secrets", "dependabot")
 PICKS = ("first", "last")
 SIDES = ("before", "after")
 TEXT = 200
@@ -103,6 +105,7 @@ JOBS = ".jobs[] | {id, name, status, conclusion}"
 RUNS = ".workflow_runs[] | {id, status}"
 CODEQL = ".[] | {number, rule: .rule.id, path: .most_recent_instance.location.path, line: .most_recent_instance.location.start_line}"
 SECRETS = ".[] | {number, type: .secret_type}"
+DEPENDABOT = ".[] | {number, rule: .security_advisory.ghsa_id, path: .dependency.manifest_path, package: .dependency.package.name}"
 LOCATION = ".[0].details | {path, line: .start_line}"
 REPO = re.compile(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+")
 NUMBER = re.compile(r"[1-9][0-9]*")
@@ -429,6 +432,12 @@ def scan_alerts(clients: Clients, state: dict) -> tuple[list[dict], bool]:
         ]
     if "secrets" in state["flags"]:
         found += secret_alerts(clients, state)
+    if "dependabot" in state["flags"]:
+        listing = out(clients, ["api", "--paginate", f"/repos/{repo}/dependabot/alerts?state=open&{PAGE}", "--jq", DEPENDABOT])
+        found += [
+            {"fp": fingerprint("dependabot", repo, str(int(item["number"]))), "label": f"dependabot {item['rule']}", "text": f"{place(item)} {item['package']}", "line": None}
+            for item in rows(listing)
+        ]
     return found, False
 
 
@@ -552,7 +561,7 @@ def identity(args: argparse.Namespace) -> tuple[str, list[str]]:
     if args.kind == "alerts":
         flags = [name for name in ALERTS if getattr(args, name)]
         if not flags:
-            raise ValueError("add alerts needs --codeql, --secrets or both")
+            raise ValueError("add alerts needs at least one of --codeql, --secrets and --dependabot")
         return "+".join(flags), flags
     if args.label is None:
         return "open", []

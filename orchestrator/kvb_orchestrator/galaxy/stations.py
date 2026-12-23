@@ -3,7 +3,7 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-from .. import galaxy_hosts
+from .. import galaxy_hosts, timing
 from ..crons import OUTCOME, queue_entries
 from ..harbour_release import homes
 from ..joblogs import JOBS_SHOWN, entry_job, named, row_job
@@ -151,5 +151,8 @@ def complete(feed: dict, sources: world.Sources, setting: dict | None, now: floa
 def read(handler: object) -> dict:
     hub = handler.server.hub
     now = time.time()
-    sources = world.sources_of(hub)
-    return complete(world.view(sources, now), sources, galaxy_hosts.configured(hub), now)
+    with timing.phase("sources"):
+        sources = world.sources_of(hub)
+    feed = world.view(sources, now)
+    with timing.phase("stations"):
+        return complete(feed, sources, galaxy_hosts.configured(hub), now)

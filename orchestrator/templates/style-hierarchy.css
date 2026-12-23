@@ -9,7 +9,7 @@
 .org-sample.dashed line { stroke: var(--violet); stroke-dasharray: 5 4; }
 .org-swatch { flex: none; width: 18px; height: 12px; border: 1px solid color-mix(in srgb, var(--info) 55%, var(--line-strong)); border-radius: 4px; background: color-mix(in srgb, var(--info) 12%, var(--panel)); }
 .org-scroll { max-width: 100%; overflow: auto; overscroll-behavior-x: contain; border-radius: var(--radius-sm); }
-.org-scroll.data-scroll { max-height: calc(100dvh - var(--head) - var(--dock) - 17rem); overscroll-behavior: contain; }
+.org-scroll.data-scroll { max-height: calc(100dvh - var(--head) - var(--dock) - var(--cloud, 0px) - 17rem); overscroll-behavior: contain; }
 .organigram { --org-box: 236px; position: relative; display: flex; flex-direction: column; align-items: center; width: max-content; min-width: 100%; padding: 8px 56px 18px 12px; }
 .org-links { position: absolute; top: 0; left: 0; z-index: 0; overflow: visible; pointer-events: none; }
 .org-links .org-solid { fill: none; stroke: var(--line-strong); stroke-width: 1.5; }

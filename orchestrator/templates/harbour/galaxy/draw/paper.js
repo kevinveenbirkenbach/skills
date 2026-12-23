@@ -123,11 +123,13 @@ const HarbourGalaxyPaper = (() => {
    * @param {number} color the glow's palette colour.
    * @param {number} size its diameter in scene units.
    * @param {number} alpha its opacity.
-   * @returns {Object} an additive glow sprite, the atmosphere of a planet or the halo of a sun.
+   * @returns {Object} an additive glow sprite, the atmosphere of a planet or the halo of a sun, its material freed by
+   * dispose().
    */
   function glow(paper, color, size, alpha) {
     const {THREE} = paper;
     const sprite = new THREE.Sprite(new THREE.SpriteMaterial({map: glowTexture(paper, color), blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: alpha}));
+    paper.own.push(sprite.material);
     sprite.scale.set(size, size, 1);
     sprite.name = "glow";
     return sprite;

@@ -9,7 +9,7 @@ As the operator, I want the queue to book a review run the RAM its own kind of r
 1. **Evidence**: review-24031 (`review/s`) booked 55.6 % RAM and review-24024 41.3 % while the host used 37 %. The `review/s` runs of one signature took 0.7 % to 37.9 %: the lens set decides. Today the footprint is the p95 over every run of the signature, whatever its subkind, times a margin that grows by the overshoot ratio and shrinks by only 0.05 per run, and a heavy kind never books less than the signature's pooled share (`booked_before()`).
 2. **Learning key = the review entry's subkind**: a review entry records `subkind` `review/<size bucket>` (`s` up to 20 files, `m` up to 150, `l` above; `review_lenses.size_bucket()`), its signature (`review.py held-<mode>`) and its repository, but not its lens set. The queue learns per `(subkind, signature)` over the review rows naming a subkind (`learning.subkinded()`), so a lens set reaches the learning as soon as the review names it in the subkind; the queue needs no change for that.
 3. **Own subkind replaces kind and pool**: once its subkind holds `history.MIN_RUNS` runs of its signature, a waiting review books that subkind's p95 times that subkind's margin, in place of the kind's and the pooled share of every alias (`load.narrowed()`). The pooled floor of decision 1 then no longer applies, since the subkind's own runs are the evidence; below `MIN_RUNS` everything stays as today. Other kinds keep today's learning: their subkind follows from the command, which the signature already separates.
-4. **Symmetric margin**: after every run with `predicted`, the margin is multiplied by the largest ratio of what the run took to what its grant booked, overshoot and undershoot alike, still within 1.0 and 2.0 (`history.margin()`); `MARGIN_SHRINK` goes.
+4. **Symmetric margin**: after every run with `predicted`, the margin is multiplied by the ratio of what the run took to what its grant booked, overshoot and undershoot alike, still within 1.0 and 2.0 (`history.margin()`); `MARGIN_SHRINK` goes. The ratio was the largest over RAM and CPU until requirement 428 gave each resource its own margin.
 5. **Follow-up outside the queue**: `review_lenses.hold()` of `kvb-code-review` names the lens set beside the size bucket in the subkind (lower case, at most 32 characters, `history.SUBKIND_NAME`), so two lens sets of one size bucket learn apart.
 
 ## Approach
@@ -52,7 +52,7 @@ flowchart TD
 
 ### Lens set
 
-- [ ] `review_lenses.hold()` names the lens set in the subkind, and two lens sets of one size bucket learn apart (unit, `kvb-code-review`).
+- [x] `review_lenses.hold()` names the lens that decides the RAM in the subkind (`review/s-quality`), and a review with it learns apart from one without (unit, `test_code_review.py`, `test_code_review_hold.py`; requirement 428, decision 6).
 
 ### Tests
 

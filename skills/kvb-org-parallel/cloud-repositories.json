@@ -1,0 +1,20 @@
+{
+  "v": 1,
+  "operator": {"login": "kevinveenbirkenbach", "id": 15359189},
+  "cloud_login": "infinito-cloud-agents",
+  "repositories": [
+    {"name": "kevinveenbirkenbach/skills", "lock": true, "invite": true, "bots": []},
+    {"name": "kevinveenbirkenbach/walle", "lock": true, "invite": true, "bots": []},
+    {"name": "kevinveenbirkenbach/package-manager", "lock": true, "invite": true, "bots": []},
+    {"name": "kevinveenbirkenbach/linux-image-manager", "lock": true, "invite": true, "bots": []},
+    {"name": "kevinveenbirkenbach/cosmos", "lock": true, "invite": true, "bots": ["kevinveenbirkenbach-merger[bot]"], "guard": {"kind": "check", "context": "merge-approved", "app": 6133624}},
+    {"name": "kevinveenbirkenbach/horizon", "lock": true, "invite": true, "bots": ["kevinveenbirkenbach-merger[bot]"], "guard": {"kind": "check", "context": "merge-approved", "app": 6133624}},
+    {"name": "kevinveenbirkenbach/infinito-nexus-core", "lock": true, "invite": true, "bots": []},
+    {"name": "infinito-nexus/quality", "lock": true, "invite": true, "bots": []},
+    {"name": "infinito-nexus/i8-role-svc-luks-unlock", "lock": true, "invite": true, "bots": []},
+    {"name": "infinito-nexus/gui", "lock": true, "invite": true, "bots": ["infinito-nexus-gui-updater[bot]"], "guard": {"kind": "code-owner"}},
+    {"name": "infinito-nexus/i8-role-slides", "lock": true, "invite": true, "bots": []},
+    {"name": "infinito-nexus/security", "lock": true, "invite": false, "bots": []},
+    {"name": "infinito-nexus/core", "lock": false, "invite": false, "bots": ["infinito-nexus-merger[bot]"]}
+  ]
+}

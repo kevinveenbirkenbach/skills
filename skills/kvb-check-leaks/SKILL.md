@@ -49,8 +49,8 @@ MCP tools `credential_leak_report`, `credential_rotated` and
 AWS key id, a private key, a JWT, a URL carrying a login, or a random
 literal assigned to a secret-named key. It names the kind, never the value;
 code that only reads a secret (`os.environ["TOKEN"]`) is no finding. Exit 1
-when it found one. `kvb-org-route` runs it on a task's files before a cloud
-start.
+when it found one, 2 when a path does not exist. `kvb-org-route` runs it on a
+task's files before a cloud start.
 
 ## Seed
 

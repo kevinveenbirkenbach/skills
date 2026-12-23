@@ -32,6 +32,14 @@ def examples_of(value: object, name: str) -> list:
     return value
 
 
+def fits(pattern: str, command: str) -> bool:
+    """Returns:
+        Whether a rule of the regex and every directory allows the command:
+        matcher.command_problem(), so also gh_calls.problem() of a gh call.
+    """
+    return matcher.command_problem([{"pattern": pattern, signing.SYNTAX: signing.REGEX, "scope": EVERY_DIRECTORY}], command) is None
+
+
 def entry_setting(raw: object, index: int) -> dict:
     """Args:
         raw: one catalogue entry, KEYS: id, tool (a glob of the tool), title
@@ -41,7 +49,8 @@ def entry_setting(raw: object, index: int) -> dict:
 
     Returns:
         The entry; refused when the pattern lies outside the safe subset,
-        misses one of its allows or matches one of its refusals.
+        or as fits() decides misses one of its allows or allows one of its
+        refusals.
     """
     name = f"readonly[{index}]"
     if not isinstance(raw, dict) or set(raw) != set(KEYS):
@@ -52,9 +61,8 @@ def entry_setting(raw: object, index: int) -> dict:
     problem = signing.regex_problem(raw["pattern"])
     if problem:
         raise ToolError(f"{name}.pattern: {problem}")
-    rule = {"pattern": raw["pattern"], signing.SYNTAX: signing.REGEX}
     allows = [text_of(command, f"{name}.allows", COMMAND_LIMIT) for command in examples_of(raw["allows"], f"{name}.allows")]
-    missed = [command for command in allows if not signing.command_allowed(rule, command)]
+    missed = [command for command in allows if not fits(raw["pattern"], command)]
     if missed:
         raise ToolError(f"{name}.pattern does not allow {missed[0][:80]}")
     refusals = []
@@ -62,7 +70,7 @@ def entry_setting(raw: object, index: int) -> dict:
         if not isinstance(refusal, dict) or set(refusal) != set(REFUSAL_KEYS):
             raise ToolError(f"{name}.refusals must hold exactly why and example")
         refusals.append({"why": text_of(refusal["why"], f"{name}.refusals.why", TEXT_LIMIT), "example": text_of(refusal["example"], f"{name}.refusals.example", COMMAND_LIMIT)})
-    passed = [refusal["example"] for refusal in refusals if signing.command_allowed(rule, refusal["example"])]
+    passed = [refusal["example"] for refusal in refusals if fits(raw["pattern"], refusal["example"])]
     if passed:
         raise ToolError(f"{name}.pattern allows its refusal {passed[0][:80]}")
     return {"id": raw["id"], **entry, "pattern": raw["pattern"], "allows": allows, "refusals": refusals}
@@ -91,11 +99,12 @@ def matching(entries: list[dict], tool: str, command: str) -> list[dict]:
         command: the ask's command.
 
     Returns:
-        The entries whose tool glob names the tool and whose pattern allows
-        the command as a rule of the entry's pattern and every directory
-        would, by matcher.command_problem(), in catalogue order.
+        The entries whose tool glob names the tool and whose pattern fits()
+        the command, in catalogue order. A call outside the sandbox fits
+        none: the hook sends its whole input as the command
+        (permission_hook.summary()), which no pattern reads.
     """
-    return [entry for entry in entries if fnmatch.fnmatchcase(tool, entry["tool"]) and matcher.command_problem([{"pattern": entry["pattern"], signing.SYNTAX: signing.REGEX, "scope": EVERY_DIRECTORY}], command) is None]
+    return [entry for entry in entries if fnmatch.fnmatchcase(tool, entry["tool"]) and fits(entry["pattern"], command)]
 
 
 def chosen(picks: object, offered: list[dict]) -> dict | None:

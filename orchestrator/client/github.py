@@ -10,6 +10,10 @@
         diffs of the pull requests the hub's open Match cards name
         (github_diffs.sync(), requirement 135) into diffs.json beside
         github.json.
+    --council, --cloudstat: the council root and cloudstat.py of the
+        installed kvb-org-parallel; with both each run also writes the list
+        of the cloud agents (cloud_agents.sync(), requirement 423) into
+        cloud-agents.json beside github.json, then runs cloudparts.sync().
 
 Returns:
     Runs on the host every 5 minutes through kvb-orchestrator-github.timer
@@ -63,6 +67,8 @@ from collections.abc import Callable
 from pathlib import Path
 
 import checkruns
+import cloud_agents
+import cloudparts
 import github_belts
 import github_ci
 import github_diffs
@@ -1043,6 +1049,8 @@ def main() -> int:
     parser.add_argument("--out", type=Path, required=True, help=f"the directory, not a file, that receives {OUTPUT} and {STATE}; created when missing")
     parser.add_argument("--sources", type=Path, required=True, help=f"the host file {github_sources.HOST_PATH}, which picks owners and sources and which the hub cannot write")
     parser.add_argument("--port", type=int, help=f"the hub's port on 127.0.0.1, whose open Match cards name the pull requests whose diffs go to {github_diffs.OUTPUT}; none without it")
+    parser.add_argument("--council", type=Path, help="the council root, whose rows/cloud-*/ are the rounds of cloud agents")
+    parser.add_argument("--cloudstat", type=Path, help=f"cloudstat.py of the installed kvb-org-parallel, whose list goes to {cloud_agents.OUTPUT}; none without it and --council")
     args = parser.parse_args()
     if args.out.exists() and not args.out.is_dir():
         parser.error(f"--out must be a directory that receives {OUTPUT}, not the file {args.out}")
@@ -1050,6 +1058,10 @@ def main() -> int:
     github_belts.sync(args.out, sample(args.out, args.sources, gh_graphql, time.time())["repos"], gh_graphql, time.time(), read_json, replace)
     if args.port is not None:
         pr_diffs(args.out, args.port)
+    if args.council is not None and args.cloudstat is not None:
+        paths = (args.out, args.council, args.cloudstat)
+        cloud_agents.sync(paths, time.time(), read_json, cloudparts.packed(read_json, replace))
+        cloudparts.sync(paths, time.time(), read_json, replace)
     return 0
 
 

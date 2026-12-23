@@ -20,6 +20,7 @@ from pathlib import Path
 
 import yaml
 
+from . import timing
 from .errors import ToolError
 from .fields import decode, expect
 from .inventory_walk import (
@@ -386,4 +387,5 @@ def answer(handler: object, path: str, body: bytes) -> None:
         path: one of ROUTES.
         body: the request's body.
     """
-    handler.answer(lambda: ROUTES[path](handler.server.hub, body), HTTPStatus.OK)
+    with timing.phase("hosts"):
+        handler.answer(lambda: ROUTES[path](handler.server.hub, body), HTTPStatus.OK)

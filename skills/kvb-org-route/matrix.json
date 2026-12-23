@@ -40,7 +40,7 @@
   "adapters": {
     "claude-code": {
       "verified": true,
-      "tiers": {"fast": "haiku", "balanced": "sonnet", "deep": "inherit"},
+      "tiers": {"fast": "haiku", "balanced": "opus", "deep": "opus"},
       "efforts": {"low": "low", "medium": "medium", "high": "high"},
       "model_flag": "model: {model}",
       "effort_flag": "effort: {effort}",
@@ -53,7 +53,7 @@
     },
     "codex": {
       "verified": true,
-      "tiers": {"fast": "", "balanced": "", "deep": ""},
+      "tiers": {"fast": "gpt-6.3-astra", "balanced": "gpt-6.3-astra", "deep": "gpt-6.3-astra"},
       "efforts": {"low": "low", "medium": "medium", "high": "high"},
       "model_flag": "-c model={model}",
       "effort_flag": "-c model_reasoning_effort={effort}",

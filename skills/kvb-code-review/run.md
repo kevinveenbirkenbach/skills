@@ -13,11 +13,11 @@ of this repository, 20 GB until it learned it, and ends the whole tree past
 lens commands. A lens whose own process tree passes 30 GB resident is
 killed first and reported `capped`, which leaves the verdict pending; the
 next lens still runs. Binary files and files over 1 MiB stay out of the file lists the
-lenses get (`left out:` in the verdict). A target of more than 50 files is
-refused: review the part this side wrote as its own range, or ask for the
-waiver (step 7). Generated gettext catalogs
-(`locale/<lang>/LC_MESSAGES/<name>.po` or `.pot`) count as one file
-together and go to no other lens: the `catalogs` lens runs `msgfmt
+lenses get (`left out:` in the verdict). `security` scans a change of more
+than 50 files in parts, one after another in the same hold, and answers for
+the whole change; the verdict names a part without an answer. Generated
+gettext catalogs (`locale/<lang>/LC_MESSAGES/<name>.po` or `.pot`) count as
+one file together and go to no other lens: the `catalogs` lens runs `msgfmt
 --check-format --check-header` on each changed one and checks that every
 catalog of its domain carries the same msgid set; a failure is a high
 finding, and without `msgfmt` the lens stays unreviewed, so the verdict

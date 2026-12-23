@@ -1,6 +1,6 @@
 const Islands = (() => {
   "use strict";
-  const ROUTES = {state: "/api/state", view: "/api/view"};
+  const ROUTES = {state: "/api/state", view: "/api/view", "cloud-agents": "/api/cloud-agents"};
   const SSO_LOGIN = "/api/sso/login";
   const EMPTY = "null";
 
@@ -21,9 +21,9 @@ const Islands = (() => {
   }
 
   /**
-   * @returns a promise that settles once the state and view islands hold their documents. The hub leaves them null
-   * once SSO binds browsers, as the session cookie alone loads the page; they are fetched here with the tab's session
-   * token (228), and a tab without a live session is sent to the sign-in.
+   * @returns a promise that settles once the islands of ROUTES hold their documents. The hub leaves them null once SSO
+   * binds browsers, as the session cookie alone loads the page; they are fetched here with the tab's session token
+   * (228), and a tab without a live session is sent to the sign-in.
    */
   const ready = () => Promise.all(Object.entries(ROUTES).map(([id, route]) => fill(id, route)));
 

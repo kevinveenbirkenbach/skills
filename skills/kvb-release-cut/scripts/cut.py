@@ -23,23 +23,31 @@ Args:
         run, and once it is green and that pkgmgr carries the release-cwd
         fix prints the operator.py add line of the release row: the sha256
         check of the installed cut.py, its `verify` of the attested tree,
-        then `pkgmgr release` with the message inline, each program by
-        absolute path.
+        then `pkgmgr release` with the message inline and no terminal on
+        its stdin, each program by absolute path, and `released` as the
+        row's exit code.
     verify --repo DIR --tree ID:
         asks the branch's upstream for its tip and is green only while
         HEAD's tree is ID, the checkout is clean and that tip is HEAD or an
         ancestor of it, so pkgmgr's pull adds nothing; the release row runs
         it right before pkgmgr. Every command refuses a repository whose
         local config or attributes make git run a program.
+    released --repo DIR --tree ID --bump KIND --message TEXT:
+        is green only once the release of exactly this row is out: HEAD
+        follows tree ID and changes release files only, and the remote
+        pkgmgr pushes to, asked again for PROOF_SECONDS while it does not
+        answer, lists on it the newest vX.Y.Z tag before it plus KIND, with
+        TEXT. It is due while HEAD's tree is still ID; the release row asks
+        it before its verify and after pkgmgr.
 
 Output:
-    One JSON document: `state` (green, plan, partial, blocked or refused),
-    `reason`, the derived `request`, and from an attestation its verdict,
-    accepted MEDUSA rows, tokens and minutes; row adds `row`.
+    One JSON document: `state` (green, plan, due, partial, blocked or
+    refused), `reason`, the derived `request`, and from an attestation its
+    verdict, accepted MEDUSA rows, tokens and minutes; row adds `row`.
 
 Exit codes:
     0 green; 1 partial, blocked or refused; 2 usage error; 3 plan written,
-    the audit is still to run.
+    the audit is still to run, or due, the release is still to cut.
 """
 
 import argparse
@@ -53,6 +61,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve()
@@ -62,6 +71,14 @@ OPERATOR = SKILL.parent / "kvb-org-operator" / "scripts" / "operator.py"
 INSTALLED = Path(".agents") / "skills" / SKILL.name / "scripts" / SCRIPT.name
 ROW_SCRIPT = "release-row.sh"
 TAGS = "v[0-9]*.[0-9]*.[0-9]*"
+RELEASE_TAG = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+")
+RELEASE_FILE = re.compile(
+    r"pyproject\.toml|CHANGELOG\.md|flake\.nix|Cargo\.(?:toml|lock)|(?:packaging/arch/)?PKGBUILD"
+    r"|(?:packaging/)?debian/changelog|(?:packaging/fedora/)?[^/]+\.spec|.+/__init__\.py"
+)
+CHANGELOGS = ("CHANGELOG.md", "debian/changelog")
+VERSIONED = re.compile(r"""(version(?:__)?\s*=\s*|^pkg(?:ver|rel)\s*=\s*|^(?:Version|Release):\s*)(["']?[^"'\n]+["']?)""", re.MULTILINE)
+SIGNATURE = "-----BEGIN "
 PROFILES = ("quick", "standard", "deep")
 BUMPS = ("major", "minor", "patch")
 BOUND = ("tree", "range", "profile", "budget", "upstream")
@@ -80,10 +97,13 @@ GREEN = "green"
 PLAN = "plan"
 PARTIAL = "partial"
 REFUSED = "refused"
-EXITS = {GREEN: 0, PARTIAL: 1, BLOCKED: 1, REFUSED: 1, PLAN: 3}
+DUE = "due"
+EXITS = {GREEN: 0, PARTIAL: 1, BLOCKED: 1, REFUSED: 1, PLAN: 3, DUE: 3}
 REPORTED = ("verdict", "accepted", "tokens", "minutes")
 REASON_CHARS = 200
 PKGMGR_SECONDS = 60
+PROOF_SECONDS = 300
+ASK_SECONDS = 15
 SHARED_WRITE = 0o022
 PRIVATE = 0o700
 SLUG = re.compile(r"[^a-z0-9._-]+")
@@ -358,6 +378,143 @@ def verified(repo: str, tree: str) -> dict:
     if head != tree:
         raise Refused(f"HEAD's tree is {head}, the attested tree {tree}: audit the new commits first")
     return {"state": GREEN, "reason": f"HEAD's tree is the attested {tree}; {synced(root)}"}
+
+
+def push_remote(root: Path) -> str:
+    """
+    Returns:
+        The remote pkgmgr pushes a release to, by the keys it reads in its
+        order.
+    """
+    branch = git_unset(root, "symbolic-ref", "--quiet", "--short", "HEAD")
+    named = (git_unset(root, "config", "--get", key) for key in (f"branch.{branch}.pushRemote", "remote.pushDefault", f"branch.{branch}.remote"))
+    return next(filter(None, named), "origin")
+
+
+def remote_tags(root: Path, remote: str, seconds: int) -> dict[str, str]:
+    """
+    Args:
+        root: The checkout.
+        remote: push_remote().
+        seconds: How long a remote that does not answer is asked again.
+
+    Returns:
+        The object each version tag of the remote names, and under the
+        tag's name with ^{} the commit an annotated one stands on.
+    """
+    deadline = time.monotonic() + seconds
+    while (listed := git_run(root, "ls-remote", "--end-of-options", remote, f"refs/tags/{TAGS}")).returncode != 0:
+        if time.monotonic() >= deadline:
+            raise Refused(f"{remote} does not answer, so no release is proven: {listed.stderr.strip()[:REASON_CHARS]}")
+        time.sleep(ASK_SECONDS)
+    return {name.removeprefix("refs/tags/"): sha for sha, _, name in (line.partition("\t") for line in listed.stdout.splitlines())}
+
+
+def numbers(tag: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in tag.removeprefix("v").split("."))
+
+
+def follows(tag: str, last: str | None, bump: str) -> bool:
+    """
+    Args:
+        tag: A vX.Y.Z tag.
+        last: The newest one in the history of the attested commit, None for
+            a first release.
+        bump: major, minor or patch.
+
+    Returns:
+        Whether tag is exactly last plus the bump; for a first release,
+        whose version pkgmgr takes from the version files, whether that bump
+        ends in such a version.
+    """
+    at, new = BUMPS.index(bump), numbers(tag)
+    kept, raised = (new[:at], new[at]) if last is None else (numbers(last)[:at], numbers(last)[at] + 1)
+    return raised > 0 and new == (*kept, raised, *(0,) * (len(BUMPS) - 1 - at))
+
+
+def said(text: str) -> list[str]:
+    """
+    Returns:
+        The words of a release message that reach its tag: pkgmgr marks code
+        and headings anew, and git drops every line that starts with #.
+    """
+    return re.findall(r"\w+", "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#")))
+
+
+def stamped(root: Path, commits: tuple[str, str], name: str, version: str) -> bool:
+    """
+    Args:
+        root: The checkout.
+        commits: The attested commit and the one after it.
+        name: A RELEASE_FILE the second one changes.
+        version: The released version without its v.
+
+    Returns:
+        Whether a release of version changes the file like this: a changelog
+        freely, any other one only in values of VERSIONED, each now the
+        version or, of a package release, 1, and in a spec after %changelog.
+    """
+    if name.endswith(CHANGELOGS):
+        return True
+    old, new = (VERSIONED.split(git_run(root, "cat-file", "blob", f"{commit}:{name}").stdout.partition("\n%changelog")[0].rstrip()) for commit in commits)
+    pairs = enumerate(zip(old, new, strict=False))
+    return len(old) == len(new) and all(was == now or (at % 3 == 2 and now.strip("\"'") == (version if "ver" in new[at - 1].lower() else re.sub(r"^\d*", "1", was))) for at, (was, now) in pairs)
+
+
+def released(repo: str, tree: str, bump: str, message: str) -> dict:
+    """
+    Args:
+        repo: The --repo value.
+        tree: The attested tree.
+        bump: The row's bump.
+        message: The row's release message.
+
+    Returns:
+        Green once this very release is out: HEAD has the attested commit as
+        its only parent and changes only files a release writes, each but a
+        changelog stamped(), and push_remote() lists on it the tag that
+        follows() the newest one before, with the row's message. Due while
+        HEAD's tree is still the attested one and the remote lists no
+        release its history lacks, from which pkgmgr would count on.
+        Everything else is refused, another version by its name. pkgmgr's
+        exit code proves nothing: 0 also follows a declined question, 1 a
+        branch that takes only pull requests while its tag went out.
+    """
+    root = toplevel(repo)
+    head = commit_of(root, "HEAD")
+    parents = git(root, "rev-parse", "HEAD^@").split()
+    due = git(root, "rev-parse", "HEAD^{tree}").strip() == tree
+    if not due and [git(root, "rev-parse", f"{parent}^{{tree}}").strip() for parent in parents] != [tree]:
+        raise Refused(f"HEAD {head} is neither the attested tree {tree} nor the one commit after it: no release of it is here")
+    attested = head if due else parents[0]
+    merged = git(root, "tag", "--merged", attested, "--list", TAGS, "--sort=-v:refname").split()
+    last = next(filter(RELEASE_TAG.fullmatch, merged), None)
+    named = "no other" if last is None else last
+    remote = push_remote(root)
+    listed = remote_tags(root, remote, 0 if due else PROOF_SECONDS)
+    tags = [tag for tag in listed if RELEASE_TAG.fullmatch(tag)]
+    if due:
+        ahead = [tag for tag in tags if last is None or numbers(tag) > numbers(last)]
+        if ahead:
+            raise Refused(f"{remote} lists {max(ahead, key=numbers)}, which the history of the attested tree {tree} lacks: pkgmgr would count on from it, so nothing is cut")
+        return {"state": DUE, "reason": f"the {bump} release after {named} is still to cut from the attested tree {tree}"}
+    changed = git(root, "diff-tree", "-r", "-z", "--no-renames", "--name-only", attested, head).split("\0")[:-1]
+    foreign = [name for name in changed if not RELEASE_FILE.fullmatch(name)]
+    if foreign:
+        raise Refused(f"HEAD {head} changes {foreign[0]}, which no release writes: it is no release of the attested tree {tree}")
+    here = [tag for tag in tags if listed.get(f"{tag}^{{}}") == head]
+    if not here:
+        raise Refused(f"{remote} lists no annotated vX.Y.Z tag on {head}: the release is not out")
+    wanted = [tag for tag in here if follows(tag, last, bump)]
+    if not wanted:
+        raise Refused(f"{remote} lists {here[0]} on {head}, not the {bump} release after {named}: another version is out, this row's is not")
+    mixed = [name for name in changed if not stamped(root, (attested, head), name, wanted[0].removeprefix("v"))]
+    if mixed:
+        raise Refused(f"HEAD {head} changes more than the version in {mixed[0]}: it is no release of the attested tree {tree}")
+    text = git(root, "cat-file", "tag", listed[wanted[0]]).partition("\n\n")[2].partition(SIGNATURE)[0]
+    if said(text) != said(message):
+        raise Refused(f"{remote} lists {wanted[0]} on {head} with another message than this row's: this row's release is not out")
+    return {"state": GREEN, "reason": f"{remote} lists {wanted[0]} on {head}, the {bump} release of the attested tree {tree} with this row's message"}
 
 
 def owners() -> set[int]:
@@ -682,8 +839,9 @@ def release_row(request: dict, result: dict, bump: str, message: str, pkgmgr: Pa
         the sha256 shown in the row, runs that file's verify of the attested
         tree, so a commit, a change or an upstream commit after the audit
         stops it, then `pkgmgr release` with the message inline, which the
-        operator's card shows; the reason names release-row.sh's sha256, and
-        --pin of both files makes the row run only their checked bytes.
+        operator's card shows, and ends with that file's released(); the
+        reason names release-row.sh's sha256, and --pin of both files makes
+        the row run only their checked bytes.
     """
     script, digest = installed_script()
     row, row_digest = installed_script(ROW_SCRIPT)
@@ -744,9 +902,12 @@ def options(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="cut.py")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("pinned").add_argument("--quality", required=True)
-    verify = commands.add_parser("verify")
-    for flag in ("--repo", "--tree"):
-        verify.add_argument(flag, required=True)
+    for name in ("verify", "released"):
+        command = commands.add_parser(name)
+        for flag in ("--repo", "--tree"):
+            command.add_argument(flag, required=True)
+    command.add_argument("--bump", choices=BUMPS, required=True)
+    command.add_argument("--message", required=True)
     for name in ("request", "prepare", "attest", "row"):
         command = commands.add_parser(name)
         command.add_argument("--repo", required=True)
@@ -771,6 +932,8 @@ def options(argv: list[str]) -> argparse.Namespace:
 def dispatched(args: argparse.Namespace) -> dict:
     if args.command == "verify":
         return verified(args.repo, args.tree)
+    if args.command == "released":
+        return released(args.repo, args.tree, args.bump, args.message)
     pin = json.loads(PIN.read_text(encoding="utf-8"))
     return pinned(Path(args.quality), pin) if args.command == "pinned" else run(args, pin)
 

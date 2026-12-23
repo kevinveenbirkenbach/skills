@@ -54,7 +54,8 @@
     --whisper: the whisper.cpp command line executable; missing turns speech
         input off.
     --whisper-model: the ggml model whisper.cpp loads.
-    --scratch: writable directory the engines use as HOME and TMPDIR.
+    --scratch: writable directory the engines use as HOME and TMPDIR, and
+        health.py reads the hub's process and port from.
     --speech-url: base URL with /v1 of an OpenAI-compatible audio API such as
         the core role svc-ai-speech; /api/tts and /api/stt then render there
         instead of in Piper and whisper.cpp, behind the same CPU gate and
@@ -71,11 +72,12 @@
 from __future__ import annotations
 
 import argparse
+import signal
 import ssl
 import threading
 from pathlib import Path
 
-from kvb_orchestrator import NAME, principaldoor
+from kvb_orchestrator import NAME, lastrun, principaldoor
 from kvb_orchestrator.engines import Engines
 from kvb_orchestrator.errors import ToolError
 from kvb_orchestrator.exchange import HubServer
@@ -100,6 +102,8 @@ def main() -> int:
     for name in ("--llm-url", "--llm-model", "--operator-voice", "--speech-url"):
         parser.add_argument(name, required=True)
     args = parser.parse_args()
+    lastrun.watched(args.scratch, args.listen_port, f"127.0.0.1:{args.public_port}")
+    left = lastrun.left_behind(args.state)
     try:
         hub = open_hub(
             council=args.council,
@@ -127,6 +131,9 @@ def main() -> int:
         )
     except ToolError as error:
         parser.error(str(error))
+    lastrun.begun(hub, args.state, left)
+    for number in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(number, lastrun.clean_stop(args.state))
     server = HubServer((args.bind, args.listen_port), Handler)
     server.hub = hub
     sighting(hub, threading.Event())

@@ -158,6 +158,8 @@ class Choosing:
         if status != "pending":
             return f"already {status}"
         self.still_signed(proof, item["signed"])
+        if record.get("lane"):
+            return self.answer_lane(item, proof)
         if record.get("hooked"):
             decided, changed = self.decisions.decide(item["id"], {"status": "decided", "choice": item["label"], "proof": proof})
             return "decided · answered through the permission hook" if changed else f"already {decided['status']}"

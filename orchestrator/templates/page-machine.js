@@ -82,7 +82,7 @@
       }
       dom.root.setAttribute("aria-valuetext", found.text);
       dom.root.setAttribute("data-tip", found.tip);
-      dom.root.setAttribute("title", found.tip);
+      dom.root.setAttribute("data-tip", found.tip);
       dom.fill.style.width = `${Math.round(found.share * MachinePanel.PERCENT)}%`;
     }
   }
@@ -149,7 +149,7 @@
     const panel = h("section", {class: "card mach-panel", "data-panel": "resources/machine", "aria-label": "Machine"}, h("div", {class: "mach-gauges"}, [...gauges, ...limits].map((gauge) => gauge.root)));
     machineView.dom = {gauges, limits, panel};
     machinePoll();
-    return h("div", {class: "graph resources machine"}, PageBar.tools("resources", boxHead("Machine", "", h("div", {class: "toolbar"}, steer, energy))), panel);
+    return h("div", {class: "graph resources machine"}, PageBar.tools("resources", boxHead("Machine", "", h("div", {class: "toolbar"}, steer, energy))), panel, SlowRequests.section());
   }
 
   /**

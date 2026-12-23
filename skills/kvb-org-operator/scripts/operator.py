@@ -24,9 +24,12 @@ Args:
         the row of that slug, as queued with Operator R and the adder A, its
         session id under `sessions`. --sid names that session id where
         --session names the adder by its agent name, as the Orchestrator
-        adds a Match card's row. --cli, or a command PROMPTED matches
+        adds a Match card's row. --cli, or a command PROMPTED names
         (sudo, gpg, ssh-keygen, passwd, gh auth login|refresh, git
-        credential, --ask-become-pass, -K; requirement 277), stores
+        credential, --ask-become-pass, -K; requirement 277) that --command
+        or a pinned shell script runs, also in code for eval, trap, su -c or
+        script -c or from a variable (needs_terminal(); the word as an
+        argument, or in a pinned file of another kind, is data), stores
         `terminal: true`: the row runs
         only through `run` in a terminal, the Orchestrator greys its card as
         CLI only and never runs it. --option, required with --check
@@ -246,7 +249,7 @@ import termios
 import textwrap
 import time
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import ModuleType
 
@@ -273,13 +276,20 @@ HOLD_SESSION = "Operator"
 NOT_RUN = 75
 GRANT_SECONDS = 600
 INTERRUPTED = 130
+BECOME = re.compile(r"(?<![\w-])(?:--ask-become-pass|-[A-Za-z]*K[A-Za-z]*)(?![\w-])")
 PROMPTED = re.compile(
     r"(?<![\w.-])(?:sudo|gpg2?|ssh-keygen|cryptroot-unlock)(?![\w./-])"
-    r"|(?<![\w.-])(?<!/etc/)passwd(?![\w./-])|(?<![\w.-])ssh(?:\s+-[A-Za-z]+(?:\s+[^\s-]\S*)?)*\s+-[A-Za-z]*t[A-Za-z]*(?![\w-])"
+    r"|(?<![\w.-])(?<!/etc/)passwd(?![\w./-])|(?<![\w.-])ssh(?:\s+-[A-Za-z]+(?:\s+[^\s-]\S*)?)*\s+-[A-Za-z]*t[A-Za-z]*(?![\w=-])"
     r"|(?<![\w.-])gh\s+auth\s+(?:login|refresh)(?![\w-])"
     r"|(?<![\w.-])git\s+credential(?![\w.-])"
-    r"|(?<![\w-])(?:--ask-become-pass|-[A-Za-z]*K[A-Za-z]*)(?![\w-])"
+    rf"|{BECOME.pattern}"
 )
+LOOKUP = re.compile(r"\bcommand -[vV]\b")
+LOOKED_UP = re.compile(r"(?:\$\(|`)\s*(?:command\s+-v|which|type\s+-P)\s+([\w./-]+)[^)`]*[)`]")
+ASSIGNED = re.compile(r"\b([A-Za-z_]\w*)=(\"(?:\\.|[^\"\\])*\"|'[^']*'|[^\s;&|()]+)")
+VARIABLE = re.compile(r"\$\{?([A-Za-z_]\w*)(?::?[-=+]([^}]*))?\}?")
+CODE_TAKERS = frozenset({"su", "runuser", "script", "flock"})
+CODE_OPTION = re.compile(r"(?:-[A-Za-z]*?c|--command(?:=|$))(.*)", re.DOTALL)
 PREFIX = "operator/"
 KINDS = ("pushed", "installed", "binary", "absent", "manual", "decision")
 GATE_KINDS = ("pushed", "installed", "binary", "absent")
@@ -538,28 +548,28 @@ def judged(entry: dict, kind: str, words: str, now: float) -> bool:
 def release(rasci: ModuleType) -> list[str]:
     """Returns:
         The tasks this pass released, each announced by one radio post in untrusted.parts() to Operator and the row's adders,
-        a refused part ending it on stderr. The checks run outside the register lock; a row whose gate changed meanwhile waits.
+        a refused part ending it on stderr. Checks run outside the register lock, which no gated row means no pass takes; a row whose gate changed meanwhile waits.
     """
-    now = time.time()
-    rows = {task: row for task, row in rasci.merged(include_done=True).items() if task.startswith(PREFIX)}
+    now, rows = time.time(), {task: row for task, row in rasci.merged(include_done=True).items() if task.startswith(PREFIX)}
     gated = {task: gate_state(row, rows, now) for task, row in rows.items() if row.get("status") in OPEN and row.get("gate")}
-    freed = []
+    if not gated:
+        return []
     with rasci.database() as tasks:
-        for task, (kind, words) in gated.items():
-            entry = tasks.get(task)
-            if entry and entry.get("gate") == rows[task].get("gate") and entry.get("status") in OPEN and judged(entry, kind, words, now):
-                freed.append((task, dict(entry)))
+        freed = [(task, dict(entry)) for task, state in gated.items() if (entry := tasks.get(task)) and entry.get("status") in OPEN
+                 and entry.get("gate") == rows[task].get("gate") and judged(entry, *state, now)]
     for task, entry in freed:
-        holders = accountable(rasci, entry)
-        text = f"{task} released: its gates opened, `{entry.get('title')}` may run now"
-        sender = next((sid for _, sid in holders if sid), HOLD_SESSION)
-        targets = [f"--to={name}" for name in [rasci.OPERATOR, *(party for party, _ in holders)]]
-        for part in module("kvb_operator_untrusted", RADIO.with_name("untrusted.py")).parts(text):
-            posted = subprocess.run([sys.executable, str(RADIO), "post", *targets, f"--session={sender}", part], capture_output=True, text=True, env=as_operator(), check=False)
-            if posted.returncode != 0:
-                print(f"operator: the release post of {visible(task, '')} failed: {visible(posted.stderr.strip(), '')}", file=sys.stderr)
-                break
+        announce(rasci, task, entry)
     return [task for task, _ in freed]
+
+
+def announce(rasci: ModuleType, task: str, entry: dict) -> None:
+    holders = accountable(rasci, entry)
+    sender, targets = next((sid for _, sid in holders if sid), HOLD_SESSION), [f"--to={name}" for name in [rasci.OPERATOR, *(party for party, _ in holders)]]
+    for part in module("kvb_operator_untrusted", RADIO.with_name("untrusted.py")).parts(f"{task} released: its gates opened, `{entry.get('title')}` may run now"):
+        posted = subprocess.run([sys.executable, str(RADIO), "post", *targets, f"--session={sender}", part], capture_output=True, text=True, env=as_operator(), check=False)
+        if posted.returncode != 0:
+            print(f"operator: the release post of {visible(task, '')} failed: {visible(posted.stderr.strip(), '')}", file=sys.stderr)
+            break
 
 
 def cmd_release(rasci: ModuleType, args: argparse.Namespace) -> int:
@@ -851,7 +861,7 @@ def cmd_add(rasci: ModuleType, args: argparse.Namespace) -> int:
     if pinned:
         command = module("kvb_operator_pins", PINS).wrapped(command, pinned, str(Path(shutil.which("python3") or sys.executable).resolve()))
     options = choices(args.option, args.recommended, args.check)
-    terminal = scripted is None and args.check != "decision" and (args.cli or needs_terminal(command, *module("kvb_operator_pins", PINS).pinned_texts(pinned)))
+    terminal = scripted is None and args.check != "decision" and (args.cli or needs_terminal(command, *module("kvb_operator_pins", PINS).shell_texts(pinned)))
     kind = None if scripted else queue_kind_of(command, args.dir, args.kind, args.check == "decision" or terminal)
     now = time.time()
     gate = gate_of(args, now)
@@ -1173,8 +1183,111 @@ def timed(prompt: str) -> str | None:
     return line.decode(errors="replace")
 
 
+def simple_commands(watch: ModuleType, text: str) -> Iterator[list[str]]:
+    """Args:
+        watch: the kvb-org-organize watch module, whose shell reader this uses.
+        text: a command line or a shell script.
+
+    Yields:
+        The words of every simple command text runs, as watch.heavy() finds
+        them: also behind pins.py run and a wrapper inner_start() knows, in
+        `sh -c` code and the code handed() finds, in command substitutions
+        and in here-documents a shell reads.
+
+    Raises:
+        ValueError: on an unbalanced quote.
+    """
+    marked, heredocs = watch.marked_heredocs(text)
+    plain, codes = watch.substituted(watch.uncommented(marked))
+    left = [words for words in watch.segments(plain) if words]
+    codes += watch.expanded_codes(heredocs) + watch.fed_bodies(left)
+    while left:
+        words = left.pop()
+        yield words
+        run = watch.program(words)
+        at = watch.inner_start(run)
+        left += [started for started in (watch.pinned_argv(run), at and run[at:]) if started]
+        codes += [watch.inline_code(run) or "", *handed(run)]
+    for code in codes:
+        yield from simple_commands(watch, code)
+
+
+def handed(run: list[str]) -> list[str]:
+    """Args:
+        run: a simple command from its program on.
+
+    Returns:
+        The code it has a shell run: the words of eval, the action of trap,
+        the -c or --command value of a program in CODE_TAKERS.
+    """
+    name, args = os.path.basename(run[0]) if run else "", run[1:]
+    if name == "eval":
+        return [" ".join(args)]
+    if name == "trap":
+        return [word for word in args if not word.startswith("-")][:1]
+    if name not in CODE_TAKERS:
+        return []
+    return [found[1] or following for word, following in zip(args, [*args[1:], ""], strict=True) if (found := CODE_OPTION.fullmatch(word))]
+
+
+def holds_asking(text: str, asking: set[str]) -> bool:
+    return any(name in asking or PROMPTED.search(default) is not None for name, default in VARIABLE.findall(text))
+
+
+def asking_variables(texts: list[str]) -> set[str]:
+    """Returns:
+        The variables texts set to a command PROMPTED names, straight, as
+        the default of another variable or through one that holds such a
+        command.
+    """
+    values = [found for text in texts for found in ASSIGNED.findall(text)]
+    asking: set[str] = set()
+    while more := {name for name, value in values if name not in asking and (PROMPTED.search(value) or holds_asking(value, asking))}:
+        asking |= more
+    return asking
+
+
+def prompts(watch: ModuleType, words: list[str], asking: set[str]) -> bool:
+    """Args:
+        watch: as in simple_commands().
+        words: a simple command.
+        asking: asking_variables() of the texts it stands in.
+
+    Returns:
+        Whether it asks on the terminal: sudo starts it, its program is one
+        PROMPTED names or a variable that holds one, or an argument is
+        ansible's -K or --ask-become-pass; its other arguments are data.
+    """
+    run = watch.program(words)
+    before = words[: len(words) - len(run)]
+    if "sudo" in map(os.path.basename, before) and not LOOKUP.search(" ".join(before)):
+        return True
+    if not run:
+        return False
+    named = PROMPTED.match(" ".join([os.path.basename(run[0]), *run[1:]])) is not None
+    return named or (VARIABLE.fullmatch(run[0]) is not None and holds_asking(run[0], asking)) or any(BECOME.fullmatch(word) for word in run[1:])
+
+
 def needs_terminal(*texts: str) -> bool:
-    return any(PROMPTED.search(text) is not None for text in texts)
+    """Args:
+        texts: shell text each: a row's command, its pinned shell scripts.
+
+    Returns:
+        Whether a command one of them runs asks on the terminal (prompts()),
+        `$(command -v sudo)` read as a variable with the default sudo; a
+        text with an unbalanced quote counts by the bare words in it.
+    """
+    watch = module("kvb_operator_watch", WATCH)
+    plain = [LOOKED_UP.sub(r"${_:-\1}", text) for text in texts]
+    asking = asking_variables(plain)
+
+    def asks(text: str) -> bool:
+        try:
+            return any(prompts(watch, words, asking) for words in simple_commands(watch, text))
+        except ValueError:
+            return PROMPTED.search(text) is not None
+
+    return any(asks(text) for text in plain)
 
 
 def heavy_row(watch: ModuleType, cfg: dict | None, row: dict) -> bool:

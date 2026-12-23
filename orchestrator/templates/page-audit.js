@@ -19,6 +19,9 @@
     }
     audit.rows = more ? [...audit.rows, ...found.data.rows] : found.data.rows;
     Object.assign(audit, {broken: found.data.broken, kinds: found.data.kinds, actors: found.data.actors, next: found.data.next});
+    if (!more) {
+      rowRewind(audit.dom.box);
+    }
     drawAudit();
   }
 
@@ -26,36 +29,55 @@
     select.replaceChildren(h("option", {value: ""}, every), ...values.map((value) => h("option", {value, selected: value === picked}, value)));
   }
 
+  /**
+   * @param {Object} row a row of the audit log.
+   * @returns {Object} the row as a row of rowBox(): the actor stands where the Stream shows the agent, the item is
+   * its one line and the whole entry holds its payload. An actor that is an agent opens that agent, in the whole
+   * entry by the keyboard too.
+   */
   function auditRow(row) {
     const broken = audit.broken === row.seq;
-    let payload = row.payload;
-    try {
-      payload = JSON.stringify(JSON.parse(row.payload), null, 2);
-    } catch {
-      payload = row.payload;
-    }
-    return h("li", {class: `audit-row${broken ? " broken" : ""}`, "data-seq": String(row.seq), "data-kind": row.kind},
-      h("details", {}, h("summary", {"data-tip": `Row ${row.seq}: open its payload`}, icon("bi-journal-text"), h("span", {class: "audit-when"}, new Date(row.ts * 1000).toLocaleString()), pill(row.kind, broken ? "bad" : "neutral"),
-        h("span", {class: "audit-actor"}, revealed(row.actor)), h("code", {class: "audit-item"}, revealed(row.item)),
-        broken ? h("span", {class: "audit-broken-mark", role: "img", ...named("Chain broken here", `Row ${row.seq} does not match the chain: it or the row before it was altered`)}, icon("bi-exclamation-octagon")) : null),
-      h("pre", {class: "audit-payload", "aria-label": `Payload of row ${row.seq}`}, revealedLines(payload))));
-  }
-
-  function drawAudit() {
-    if (!audit.dom) {
-      return;
-    }
-    auditChoices(audit.dom.kind, audit.kinds, audit.kind, "Every kind");
-    auditChoices(audit.dom.actor, audit.actors, audit.actor, "Every actor");
-    audit.dom.warn.hidden = audit.broken === null;
-    audit.dom.warn.textContent = audit.broken === null ? "" : `The hash chain breaks at row ${audit.broken}: that row or the one before it was altered.`;
-    audit.dom.list.replaceChildren(...(audit.rows.length ? audit.rows.map(auditRow) : [h("li", {class: "muted"}, "No audit rows match.")]));
-    audit.dom.more.hidden = audit.next === null;
+    const tone = broken ? "bad" : "neutral";
+    const actor = (look) => (people()[agentKey(row.actor)] ? agentLink(row.actor, false, null, look) : h("span", {class: "agent-link audit-actor"}, revealed(row.actor)));
+    const flaw = () => (broken ? h("span", {class: "audit-broken-mark", role: "img", ...named("Chain broken here", `Row ${row.seq} does not match the chain: it or the row before it was altered`)}, icon("bi-exclamation-octagon")) : null);
+    const whole = () => {
+      let payload = row.payload;
+      try {
+        payload = JSON.stringify(JSON.parse(row.payload), null, 2);
+      } catch {
+        payload = row.payload;
+      }
+      return [h("div", {class: "audit-meta row-meta"}, icon("bi-journal-text"), h("span", {class: "audit-when"}, stampOf(row.ts).toLocaleString()), pill(row.kind, tone),
+        actor(), h("code", {class: "audit-item"}, revealed(row.item)), flaw()),
+      h("pre", {class: "audit-payload", "aria-label": `Payload of row ${row.seq}`}, revealedLines(payload))];
+    };
+    return {key: String(row.seq), ts: row.ts, who: row.actor, name: row.actor, to: "", stamp: broken ? "broken" : "", text: revealed(row.item), waiting: false, alarm: broken,
+      sig: () => JSON.stringify([row, broken]), owner: () => actor({px: ROW_FACE}), sender: () => actor({px: ROW_FACE}),
+      tag: () => [pill(row.kind, tone), flaw()], whole, attrs: {class: `audit-row row-stacked${broken ? " broken" : ""}`, "data-seq": String(row.seq), "data-kind": row.kind}, dress: (node) => node};
   }
 
   /**
-   * @returns {HTMLElement} Stream → Audit: the Stream sub-tabs, the hub's append-only audit rows newest first, filters by kind and actor, a search, a
-   * warning on a broken hash chain and More for older rows; a row opens its payload.
+   * @param {boolean} [paged] true from the box itself: a page turn, a pick or another size.
+   */
+  function drawAudit(paged) {
+    if (!audit.dom) {
+      return;
+    }
+    if (!paged) {
+      auditChoices(audit.dom.kind, audit.kinds, audit.kind, "Every kind");
+      auditChoices(audit.dom.actor, audit.actors, audit.actor, "Every actor");
+      audit.dom.warn.hidden = audit.broken === null;
+      audit.dom.warn.textContent = audit.broken === null ? "" : `The hash chain breaks at row ${audit.broken}: that row or the one before it was altered.`;
+      audit.dom.more.hidden = audit.next === null;
+    }
+    const to = audit.rows.length ? audit.rows[0].ts : 0;
+    drawRowBox(audit.dom.box, audit.rows.map(auditRow), {polled: false, fresh: !paged, range: [audit.rows.length ? Math.min(audit.rows[audit.rows.length - 1].ts, to - 1) : to, to], note: audit.dom.more, mark: String(audit.next)});
+  }
+
+  /**
+   * @returns {HTMLElement} Stream → Audit: the Stream sub-tabs, the hub's append-only audit rows newest first in the
+   * six views of rowBox(), filters by kind and actor, a search, a warning on a broken hash chain and a button for
+   * older rows in the foot; a row opens its payload.
    */
   function auditScreen() {
     const refetch = () => {
@@ -77,10 +99,12 @@
         refetch();
       }, 250);
     }}});
-    audit.dom = {kind, actor, warn: h("p", {class: "audit-warn", role: "alert", hidden: true}), list: h("ol", {class: "audit-list", "aria-label": "Audit rows"}),
+    const box = rowBox("audit", {label: "Audit rows", list: "audit-list", pager: "audit", who: "Actor", empty: () => h("p", {class: "muted rows-none"}, "No audit rows match.")}, () => drawAudit(true));
+    const views = rowSwitch(box, (attrs) => keyAttrs("audit-view", attrs), (attrs) => keyAttrs("audit-view-back", attrs));
+    audit.dom = {kind, actor, box, warn: h("p", {class: "audit-warn", role: "alert", hidden: true}),
       more: h("button", {type: "button", class: "btn small icon-only audit-more", hidden: true, "aria-label": "Older rows", "data-tip": "Older rows: load the next page", on: {click: () => fetchAudit(true)}}, icon("bi-clock-history"))};
     window.setTimeout(refetch, 0);
-    return h("section", {class: "card stack audit-tab", "data-panel": "stream/audit", "aria-label": "Audit"},
-      PageBar.tools("audit", boxHead("Audit", "filters stream-head", h("div", {class: "toolbar audit-filters", role: "toolbar", "aria-label": "Audit filters"}, kind, actor, search))),
-      audit.dom.warn, audit.dom.list, audit.dom.more);
+    return h("section", {class: "rows-screen audit-tab", "data-panel": "stream/audit", "aria-label": "Audit"},
+      PageBar.tools("audit", boxHead("Audit", "filters stream-head", h("div", {class: "toolbar audit-filters", role: "toolbar", "aria-label": "Audit filters"}, kind, actor, search), views.node)),
+      audit.dom.warn, h("div", {class: "rows-screen-list"}, box.root));
   }

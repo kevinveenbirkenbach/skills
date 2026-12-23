@@ -126,7 +126,9 @@ Returns:
     without --radio, --rasci and --council or into such a council, GitHub
     actions without --github, --gh and --sources, and every other job. Runs
     a signed agent start (requirement 324) through agentrun.launch() once
-    agentrun.refusal() lets it pass, one at a time. Posts the last 200 output lines
+    agentrun.refusal() lets it pass, one at a time, and a signed answer to a
+    cloud agent (requirement 423) through cloudanswer.launch() once
+    cloudanswer.refusal() lets it pass. Posts the last 200 output lines
     back while it runs and the exit code at its end. A command row reads
     the operator's answers on a pipe and its output is watched for a
     prompt (requirement 277, prompts.classify()): the job is reported
@@ -180,6 +182,9 @@ from typing import NamedTuple
 
 import agentrun
 import assistant
+import cloudanswer
+import cloudlane
+import cloudorders
 import desktop
 import docker_jobs
 import drain
@@ -208,6 +213,7 @@ HARNESSES = "/api/runner/harnesses"
 RESTART = "/api/runner/restart"
 MARKER, MARKERS, MARKED = drain.LEGACY, drain.MARKERS, drain.MARKED
 ROWS = 8
+ORDERS = 16
 ROW_WRAPPER = "runner-row"
 ROW_DIR = Path(__file__).resolve().parent
 ROW_COMMAND = "KVB_ROW_COMMAND"
@@ -234,6 +240,7 @@ SCHEDULE_JOB = "schedule"
 PRUNE_JOB = signing.PRUNE_KIND
 GITHUB_JOB = signing.GITHUB_KIND
 SOURCE_JOB = source_items.KIND
+HEADLESS = {agentrun.KIND: agentrun, cloudanswer.KIND: cloudanswer}
 DISPATCHED = frozenset({assistant.KIND, GITHUB_JOB, SOURCE_JOB, TASK_JOB, GATE_JOB, QUEUE_JOB, SCHEDULE_JOB, PRUNE_JOB})
 DETAILS_WANTED = "/api/sources/wanted"
 DETAILS_POST = "/api/sources/details"
@@ -1617,8 +1624,8 @@ def refused(claimed: dict, trust: verifier.Trust, scripts: Scripts, forged: Forg
     kind, register = claimed.get("kind"), scripts.register
     if kind == assistant.KIND:
         return assistant.refusal(claimed)
-    if kind == agentrun.KIND:
-        return agentrun.refusal(claimed, trust, time.time())
+    if kind in HEADLESS:
+        return HEADLESS[kind].refusal(claimed, trust, time.time())
     if kind == GITHUB_JOB:
         return UNFORGED if forged.sample is None or forged.gh is None or forged.sources is None else github_refusal(claimed, trust, time.time(), forged)
     if kind == SOURCE_JOB:
@@ -1640,8 +1647,8 @@ def run(claimed: dict, scripts: Scripts, host: Host, forged: Forge, send: Callab
     kind = claimed.get("kind")
     if kind == assistant.KIND:
         assistant.run(claimed, send)
-    elif kind == agentrun.KIND:
-        agentrun.launch(claimed, scripts.register, host.hub, send, spawn)
+    elif kind in HEADLESS:
+        HEADLESS[kind].launch(claimed, scripts.register, host.hub, send, spawn)
     elif kind == GITHUB_JOB:
         forge(claimed, github_actions.gh_runner(forged.gh), forged, send)
     elif kind == SOURCE_JOB:
@@ -1700,7 +1707,7 @@ def cycle(base: str, trust: verifier.Trust, scripts: Scripts, host: Host, forged
     """
     own = rows or Rows(ROWS)
     for job in call(base, "/api/runner/jobs", None)["jobs"]:
-        if not_due(job, time.time()) or not docker_jobs.ours(job, host.docker) or (threaded(job) and not own.free()):
+        if job.get("kind") in cloudorders.KINDS or not_due(job, time.time()) or not docker_jobs.ours(job, host.docker) or (threaded(job) and not own.free()):
             continue
         try:
             claimed = call(base, f"/api/runner/{job['id']}/claim", {})
@@ -1721,6 +1728,12 @@ def cycle(base: str, trust: verifier.Trust, scripts: Scripts, host: Host, forged
             finish(claimed, scripts, host, forged, send)
     if rows is None:
         own.join()
+
+
+def cloud_lane(base: str, trust: verifier.Trust, host: Host, forged: Forge, scripts: Scripts) -> cloudlane.Lane:
+    hub = cloudlane.Hub(jobs=lambda: call(base, "/api/runner/jobs", None)["jobs"], claim=lambda job_id: call(base, f"/api/runner/{job_id}/claim", {}), sender=lambda job_id: sender(base, job_id), trust=trust)
+    desk = cloudlane.desk_of(github_actions.gh_runner(forged.gh) if forged.gh else lambda _argv, _stdin: (127, "", UNFORGED), trust.replay, scripts.register and scripts.register.rasci, forged.sample)
+    return cloudlane.Lane(hub, (host.markers, host.drain), desk, cloudlane.Rows(orders=Rows(ORDERS), messages=Rows(1)))
 
 
 def restart(base: str, markers: Path, scope: dict | None = None) -> None:
@@ -1803,6 +1816,11 @@ def serve(args: argparse.Namespace, rules: Path | None) -> int:
     restart(base, host.markers)
     drain.resume(host.drain)
     hub_reset(host)
+    lane = cloud_lane(base, trust, host, forged, scripts)
+    if args.once:
+        lane.once()
+    else:
+        lane.start(args.interval)
     while True:
         if previewed is None or time.monotonic() - previewed >= PREVIEW_SECONDS:
             previewed = time.monotonic()
@@ -1821,8 +1839,10 @@ def serve(args: argparse.Namespace, rules: Path | None) -> int:
             post_details(base, forged)
         if args.once:
             rows.join()
+            lane.close()
             return 0
-        if paused == drain.SWAPPING and rows.idle() and holds.idle():
+        if paused == drain.SWAPPING and rows.idle() and holds.idle() and lane.idle():
+            lane.close()
             print("runner: no row and no hold left; it restarts on the newly installed code", file=sys.stderr)
             return 0
         time.sleep(args.interval)

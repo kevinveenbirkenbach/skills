@@ -5,6 +5,8 @@
     drawInbox();
   };
   const GONE_NOTICE = "already done or removed elsewhere";
+  const CLOSED_WORDS = {terminal: "answered in the terminal", claude: "answered in Claude", ended: "its session ended", denied: "denied already", rejected: "rejected already", withdrawn: "withdrawn by its agent", superseded: "replaced by a newer version"};
+  const GRANTED_WORDS = {allowed: "allowed already", approved: "approved already", decided: "answered already", answered: "answered already", queued: "runs already"};
   const UNSHIPPED_WORDS = "This card ships no diff, so there is nothing to sign: wait for the runner's diff, or have its agent send it again (approval.py request with the current client).";
   const doneItem = (item) => Boolean(item.held || (item.job && !jobOpen(item.job)));
   const REQUEST_CHIPS = [["open", "Open", "bi-play-circle"], ["expired", "Expired", "bi-hourglass-bottom"], ["stale", "Stale", "bi-exclamation-triangle"], ["failed", "Failed", "bi-x-octagon"], ["all", "All", "bi-list-check"]];
@@ -123,14 +125,22 @@
     return true;
   }
 
-  async function reloadGone(missing, keys, label) {
+  /**
+   * @param {Object|null} missing the hub's 404 for a batch, which names no entry; null for any other refusal.
+   * @param {Object[]} entries the entries of the batch.
+   * @param {string} label the batch's label.
+   * @param {Map<string, string>} titles item id to the title a toast shows.
+   * @returns {Promise<void>} the state is read again; after a 404 the entries it no longer lists are settled (settleGone()),
+   * and a 404 with every entry still listed stays an error.
+   */
+  async function reloadGone(missing, entries, label, titles) {
     await load();
     if (missing === null) {
       return;
     }
-    const left = new Set(state.inbox.map(keyOf));
-    if (keys.some((key) => !left.has(key))) {
-      toast(`${label}: ${GONE_NOTICE}`, [], true);
+    const gone = ui.offline ? [] : unlisted(entries);
+    if (gone.length) {
+      settleGone(gone, label, (entry) => titles.get(entry.id) || entry.id);
     } else {
       toast(`${label}: not possible`, fail(missing), false);
     }
@@ -158,6 +168,59 @@
     return true;
   }
 
+  const settledIds = new Set();
+  const requestKey = (entry) => (entry.kind === "dismiss" ? `${entry.target}:${entry.id}` : keyOf(entry));
+
+  /**
+   * @returns {Map<string, Object>} every request the page lists, by key: the inbox, the expired reviews of its rows and
+   * the lapsed requests.
+   */
+  function listedRequests() {
+    const lapsedReviews = state.inbox.flatMap((item) => (item.reviews || []).filter((review) => review.status === "expired").map((review) => ({...review, kind: "review"})));
+    return new Map([...lapsedReviews, ...state.inbox, ...(state.lapsed || [])].map((item) => [keyOf(item), item]));
+  }
+
+  /**
+   * @param {Object[]} entries the entries of one batch.
+   * @returns {Object[]} those whose request the page does not list.
+   */
+  function unlisted(entries) {
+    const listed = listedRequests();
+    return entries.filter((entry) => !listed.has(requestKey(entry)));
+  }
+
+  /**
+   * @param {Object[]} entries entries of one batch that need no answer any more (432).
+   * @param {string} label the batch's label.
+   * @param {function(Object): string} line what the toast says of one of them.
+   * @returns {void} they leave the list with that friendly line; settledIds holds their ids until the next submit(), which
+   * signs the others.
+   */
+  function settleGone(entries, label, line) {
+    entries.forEach((entry) => settledIds.add(entry.id));
+    state.inbox = state.inbox.filter((item) => !settledIds.has(item.id));
+    toast(`${label}: ${GONE_NOTICE}`, entries.map(line), true);
+  }
+
+  /**
+   * @param {object} result a hub answer; a 409 carries {id, status} of the item it refused.
+   * @param {Object[]} entries the entries that were to be signed.
+   * @param {string} label the batch's label.
+   * @param {Map<string, string>} titles item id to the title the toast shows.
+   * @returns {boolean} whether that item needs no answer any more and was settled (settleGone()). Rejecting what was granted
+   * elsewhere stays a refusal.
+   */
+  function settledElsewhere(result, entries, label, titles) {
+    const {id = "", status = ""} = (result.status === 409 && result.data) || {};
+    const entry = entries.find((one) => one.id === id);
+    const known = entry && entry.verb === "approve" ? {...CLOSED_WORDS, ...GRANTED_WORDS} : CLOSED_WORDS;
+    if (!entry || !Object.hasOwn(known, status)) {
+      return false;
+    }
+    settleGone([entry], label, () => `${titles.get(id) || id}: ${known[status]}`);
+    return true;
+  }
+
   const reviewLike = (entry) => entry.kind === "review" || (entry.kind === "operator" && state.inbox.some((item) => item.kind === "operator" && item.id === entry.id && item.reviews.length > 0));
 
   /**
@@ -174,17 +237,34 @@
     return [long, entries.filter((entry) => !reviewLike(entry))];
   }
 
+  /**
+   * @param {Object[]} entries what one click grants or denies.
+   * @param {string} label what the toasts and the passkey prompt call it.
+   * @param {Map<string, string>|undefined} names item id to its title, for a card whose title the inbox does not show.
+   * @param {Object} view what the operator judged (inboxSigned()).
+   * @returns {Promise<Object[]|boolean>} the entries that were signed; false when the hub refused or the operator
+   * cancelled. An entry that needs no answer any more stops nothing: it is in settledIds, not in the result (432).
+   */
   async function submit(entries, label, names, view) {
     const keys = entries.map(keyOf);
+    const titles = new Map([...state.inbox.map((item) => [item.id, short(item.title)]), ...(names || [])]);
+    const signed = [];
+    settledIds.clear();
     keys.forEach((key) => sending.add(key));
     drawInbox();
     try {
       for (const batch of batchesOf(entries)) {
-        if (!(await sendBatch(batch, label, batch.map(keyOf), names, view))) {
-          return false;
+        let open = batch;
+        while (open.length && !(await sendBatch(open, label, titles, view))) {
+          const left = open.filter((entry) => !settledIds.has(entry.id));
+          if (left.length === open.length) {
+            return false;
+          }
+          open = left;
         }
+        signed.push(...open);
       }
-      return true;
+      return signed;
     } finally {
       keys.forEach((key) => sending.delete(key));
       drawInbox();
@@ -497,25 +577,25 @@
    * @returns {Promise<Object>} {entries, items, diffs}: the entries, each review, ask, decision and rule request with the
    * sha256 of the subject this page shows (approving.shown_subject()); the items approving.signed_of(released()) builds
    * for them, computed from the requests the view drew; and [worktree, files] of every approved review diff they bind.
-   * {gone: true} when an entry names a request the page does not list; {refused, words}, the reason and what the toast
+   * {gone}, the entries whose request the page does not list; {refused, words}, the reason and what the toast
    * says, when an approved review ships no diff at all (unshipped: no diff_sha256 and none drawn), the diff mode draws
    * its patches as Files only (undrawn, patchesUndrawn()), a file with a patch was never opened (unopened,
    * unopenedOf()) or masked code was never revealed (unrevealed, unrevealedOf()); {other: true, why}, why naming the check and for a card the first differing field (never a value), when an entry has no card and no drawn request, a card or sheet showed something else
    * than would be signed, or an approved review or decision's digest is not the one of the content the view drew.
    */
   async function inboxSigned(entries, view) {
-    const lapsedReviews = state.inbox.flatMap((item) => (item.reviews || []).filter((review) => review.status === "expired").map((review) => ({...review, kind: "review"})));
-    const listed = new Map([...lapsedReviews, ...state.inbox, ...(state.lapsed || [])].map((item) => [keyOf(item), item]));
+    const gone = unlisted(entries);
+    if (gone.length) {
+      return {gone};
+    }
+    const listed = listedRequests();
     const cards = (view && view.cards) || new Map();
     const rendered = (view && view.rendered) || new Map();
     const sent = [];
     const items = [];
     const diffs = [];
     for (const entry of entries) {
-      const key = entry.kind === "dismiss" ? `${entry.target}:${entry.id}` : keyOf(entry);
-      if (!listed.has(key)) {
-        return {gone: true};
-      }
+      const key = requestKey(entry);
       const card = cards.get(key);
       const shown = rendered.get(key) || (card ? listed.get(key) : undefined);
       const filesSha256 = card && Array.isArray(card.files) ? await textDigest(canonical(SignItems.boundReview(card.files, card.sealed_sha256 || "", card.files_sha256 || "", card.rules_sha256 || "", card.message || "", card.parent || "", card.view || "", card.upstream || ""))) : "";
@@ -567,10 +647,37 @@
     return {entries: sent, items, diffs};
   }
 
-  async function sendBatch(shownEntries, label, keys, names, view) {
-    const computed = await inboxSigned(shownEntries, view);
-    if (computed.gone || computed.other || computed.refused) {
-      toast(`${label}: not signed`, [computed.gone ? `A request is no longer listed here: ${GONE_NOTICE}` : computed.refused ? computed.words : `${SIGNED_ELSE} (${computed.why})`], false);
+  /**
+   * @param {Object[]} entries the entries of one batch.
+   * @param {Object} view what the operator judged.
+   * @returns {Promise<Object>} inboxSigned() of them; one the page does not list may be newer than its last poll, so the
+   * state is read once more before it counts as gone, and without an answer from the hub nothing is signed.
+   */
+  async function batchSigned(entries, view) {
+    const computed = await inboxSigned(entries, view);
+    if (!computed.gone) {
+      return computed;
+    }
+    await load();
+    return ui.offline ? {refused: "offline", words: RELEASE_OFFLINE} : inboxSigned(entries, view);
+  }
+
+  /**
+   * @param {Object[]} shownEntries the entries of one batch.
+   * @param {string} label the batch's label.
+   * @param {Map<string, string>} titles item id to the title a toast shows.
+   * @param {Object} view what the operator judged.
+   * @returns {Promise<boolean>} whether the hub took the signed batch. After a false one, settledIds names the entries
+   * that need no answer any more; with none of them there, the hub refused or the operator cancelled.
+   */
+  async function sendBatch(shownEntries, label, titles, view) {
+    const computed = await batchSigned(shownEntries, view);
+    if (computed.gone) {
+      settleGone(computed.gone, label, (entry) => titles.get(entry.id) || entry.id);
+      return false;
+    }
+    if (computed.other || computed.refused) {
+      toast(`${label}: not signed`, [computed.refused ? computed.words : `${SIGNED_ELSE} (${computed.why})`], false);
       await load();
       return false;
     }
@@ -578,19 +685,23 @@
     ui.busy = true;
     let missing = null;
     const gone = (result) => {
-      if (namedRefusal(result, label, names)) {
+      if (settledElsewhere(result, entries, label, titles) || namedRefusal(result, label, titles)) {
         return true;
       }
-      if (keys.length > 1 && result.status === 404) {
+      if (entries.length > 1 && result.status === 404) {
         missing = result;
         return true;
       }
-      return closeGone(result, keys, label);
+      const closed = closeGone(result, entries.map(keyOf), label);
+      if (closed) {
+        settledIds.add(entries[0].id);
+      }
+      return closed;
     };
     const signed = await proofFor(entries, label, gone, computed.items);
     if (signed === null) {
       ui.busy = false;
-      await reloadGone(missing, keys, label);
+      await reloadGone(missing, entries, label, titles);
       return false;
     }
     const result = await sendJson("/api/inbox/approve", {items: entries, proof: signed.proof});
@@ -599,7 +710,7 @@
       if (!gone(result)) {
         toast(`${label}: not possible`, fail(result), false);
       }
-      await reloadGone(missing, keys, label);
+      await reloadGone(missing, entries, label, titles);
       return false;
     }
     known.batches.add(result.data.id);
@@ -733,15 +844,16 @@
 
   /**
    * @param {Object} item the granted inbox item.
-   * @param {Promise<boolean>|boolean} granted whether its grant went through.
-   * @returns {Promise<boolean>} granted; once it holds, the item's follow-ups go to its requester as register tasks
-   * with one call (sendFollowUps()), its feedback as one post, and the line comments are forgotten once both went out.
+   * @param {Promise<Object[]|boolean>|Object[]} granted what submit() answers for it.
+   * @returns {Promise<Object[]|boolean>} granted; once the item was signed, its follow-ups go to its requester as register
+   * tasks with one call (sendFollowUps()), its feedback as one post, and the line comments are forgotten once both went
+   * out. An item that needed no answer any more sends nothing (432).
    */
   async function withGrantNotes(item, granted) {
     const done = await granted;
     const notes = lineNotes(keyOf(item), "feedback");
     const follow = LineKinds.ofKind(lineMarksOf(keyOf(item)), "followup").map(lineNoteOf);
-    if (!done || !(notes || follow.length)) {
+    if (!done || !done.length || !(notes || follow.length)) {
       return done;
     }
     if (!item.to) {
@@ -792,15 +904,18 @@
   const answerPick = (item, label) => (picking(item) ? collectPick(item, label) : answerRow(item, label));
   const grantSolo = (item) => (item.kind === "rule" ? acceptRule(item) : withGrantNotes(item, submit([entryOf(item, "approve", "")], `Grant: ${short(item.title)}`, undefined, viewOf([item]))));
   const asked = (item) => item.kind === "operator" && item.check === "decision";
+  const titleOfItem = (item) => (item.kind === "decision" || asked(item) ? revealedLines : revealed)(item.title);
 
   async function answerRow(item, answer) {
     if (!item.agent) {
       toast("Answer: no agent to send it to", ["The row names no adding agent; answer in its session."], false);
       return;
     }
-    if (await submit([entryOf(item, "approve", answer)], `Answer: ${shownPick(answer)}`, undefined, viewOf([item]))) {
+    const signed = await submit([entryOf(item, "approve", answer)], `Answer: ${shownPick(answer)}`, undefined, viewOf([item]));
+    if (signed && signed.length) {
       forgetDraft(item.id);
     }
+    return signed;
   }
 
   const signsFor = (item) => `${item.agent} gets this answer as a call once your passkey signs it`;
@@ -1006,7 +1121,7 @@
   }
 
   function inboxHeadline(item) {
-    return h("button", {type: "button", class: "linkish headline", title: "Open", on: {click: () => openItem(item)}}, revealed(item.kind === "operator" ? item.id : item.kind === "ask" ? item.title.split(": ")[0] : item.title));
+    return h("button", {type: "button", class: "linkish headline", title: "Open", on: {click: () => openItem(item)}}, item.kind === "operator" ? revealed(item.id) : item.kind === "ask" ? revealed(item.title.split(": ")[0]) : titleOfItem(item));
   }
 
   /**
@@ -1071,7 +1186,7 @@
           inboxHeadline(item),
           item.agent ? agentLink(item.agent) : null),
         item.kind === "review" ? h("div", {class: "muted"}, revealed(item.detail), item.score ? revealed(` · ${item.score}`) : "") : null,
-        asked(item) ? h("p", {class: "text question"}, revealed(item.title)) : null,
+        asked(item) ? h("p", {class: "text question"}, titleOfItem(item)) : null,
         item.kind === "operator" && item.detail && item.detail !== "-" ? h("p", {class: "text reason"}, revealed(item.detail)) : null,
         item.blocked ? h("p", {class: "item-blocked"}, icon("bi-slash-circle"), item.blocked) : null,
         code,
@@ -1188,7 +1303,7 @@
     }
     const body = [
       h("div", {class: "who"}, pill(ITEM_LABELS[item.kind], KIND_TONES[item.kind]), item.agent ? agentLink(item.agent) : null, when(item.ts)),
-      h("p", {class: "text"}, revealed(item.title)),
+      h("p", {class: "text"}, titleOfItem(item)),
       item.command && !asked(item) ? h("div", {class: "command"}, commandChip(item.command, "approve"), copyButton(item.command)) : null,
       asked(item) && item.detail && item.detail !== "-" ? h("p", {class: "text reason"}, revealed(item.detail)) : null,
       item.kind === "rule" ? ruleRequestBody(item) : null,

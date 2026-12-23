@@ -9,7 +9,9 @@ Args:
         objective, key results, branch and base at the exact commit SHA, the
         files of repository NAME it may change, relative to the repository
         root, the claims to prove or refute, the limits, the memory rules of
-        the folders DIR that apply, and handback.py's template. The same
+        the folders DIR that apply, and handback.py's template. A cloud lane,
+        one without --scratch, also gets its owner, the register's A, and the
+        lines cloudstat.py reads from its commits for the hub. The same
         register state and arguments give the same brief; nothing is written
         but the repository visibility cache of the hub.
     --report --memory DIR ...: prints each memory file of DIR without an
@@ -61,6 +63,13 @@ LIMITS = (
     "Time cap {minutes} minutes for an interim state; answer cap {lines} lines: the hand-back below.",
 )
 SCRATCH = ("Copies, mutants and negative controls only in ", "/, which the parent removes after your hand-back; logs your report cites go to ", ", never into it.")
+REPORT = (
+    "The operator follows you through your commits: end every commit message with these lines as a paragraph of their own, one Subagent line per subagent and at most ten, and push an empty commit with them after 45 minutes without a push:",
+    "Progress: <done>/<all> <what you do now, at most 12 words>",
+    "Subagent: <running|done|failed> <what it does, at most 8 words>",
+    "Needs-owner: <no, or one question and the way you took meanwhile>",
+    "Never stop for a question: take the way that can be undone, leave the rest open and go on.",
+)
 
 
 def load(path: Path) -> ModuleType:
@@ -234,15 +243,18 @@ def framed(args: argparse.Namespace, row: dict) -> tuple[list[tuple[str, list[st
         The parts before the memory part and the hand-back part after it.
     """
     branch, marks = row["branch"], {True: "x", False: " "}
-    limits = [line.format(branch=branch, minutes=TIME_CAP_MINUTES, lines=HANDBACK.LINES) for line in LIMITS]
+    limits, report = [line.format(branch=branch, minutes=TIME_CAP_MINUTES, lines=HANDBACK.LINES) for line in LIMITS], []
     if args.scratch:
         limits.append("".join((SCRATCH[0], str(LANES.lane_dir(args.scratch, args.task)), SCRATCH[1], str(args.logs), SCRATCH[2])))
+    else:
+        report.append(("the report lines", [*(f"owner: {party}" for party, letters in row["roles"].items() if "A" in letters), *REPORT]))
     head = [
         ("the task", [f"task-class: {args.task_class}", *routed(args, row), f"Task {args.task} in {args.repo}: {row['objective']}", f"Branch {branch} from {row['base']} at exactly {args.commit}."]),
         ("the key results", ["Key results:", *(f"- [{marks[bool(kr.get('met'))]}] {kr['text']}" for kr in row["key_results"])]),
         ("the files", ["Files, the only ones you may change:", *(f"- {path}" for path in args.files)]),
         ("the claims", ["Claims to prove or refute:", *(f"- {claim}" for claim in args.claims)]),
         ("the limits", ["Limits:", *(f"- {line}" for line in limits)]),
+        *report,
     ]
     tail = [("the hand-back", [f"End your final message with this block of at most {HANDBACK.LINES} lines, and put it as one paragraph into the body of your last commit:", *HANDBACK.template()])]
     return head, tail

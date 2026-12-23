@@ -1,0 +1,139 @@
+from __future__ import annotations
+
+import argparse
+import math
+import shlex
+from collections import Counter
+
+import parsers
+import review_lenses
+import review_scope
+import review_store
+
+PART_FILES = 50
+
+
+def due(item: dict, files: dict[str, str]) -> bool:
+    return bool(item["lens"].script and files and (item["missing"] or item["skipped"] is not None))
+
+
+def parts(files: list[str]) -> list[list[str]]:
+    """Returns:
+        files dealt out in turn to as few parts of at most PART_FILES as hold
+        them, so every part mixes the kinds of files the change mixes; one
+        empty part without a file.
+    """
+    count = max(1, math.ceil(len(files) / PART_FILES))
+    return [files[start::count] for start in range(count)]
+
+
+def inputs(found: dict, lens: review_lenses.Lens) -> list[list[str]]:
+    """Returns:
+        Per process of the lens the paths review_lenses.command() takes: for
+        security one process per part of the change, each excluding every
+        other path; the catalogs for CATALOGS and for waivers, which
+        excludes them; else once every file but the catalogs and the ones
+        left out.
+    """
+    catalogs = set(review_scope.catalogs(list(found["files"])))
+    code = sorted(found["files"].keys() - catalogs)
+    if lens.name == "security":
+        return [sorted(found["files"].keys() - set(part)) for part in parts(code)]
+    if lens == review_lenses.CATALOGS or lens.name in review_lenses.RANGED:
+        return [sorted(catalogs)]
+    return [[path for path in code if path not in found["left_out"]]]
+
+
+def lens_jobs(found: dict, args: argparse.Namespace) -> tuple[list[review_lenses.Job], dict[str, str]]:
+    """Returns:
+        The argv of every script lens the memory lacks or skipped before, one
+        per inputs() entry, each run inline inside the run's one hold, and
+        per lens that cannot run the reason it is skipped.
+
+    Raises:
+        ValueError: a lens is due and --task is empty, before any lens
+            starts.
+    """
+    measure = shlex.split(args.measure) if args.measure else []
+    jobs, skipped = [], {}
+    for lens in (item["lens"] for item in found["lenses"] if due(item, found["files"])):
+        for files in inputs(found, lens):
+            argv = review_lenses.command(lens, args.repo, found["scope"], files, measure)
+            if isinstance(argv, str):
+                skipped[lens.name] = argv
+            else:
+                jobs.append((lens, argv))
+    if jobs and not args.task:
+        raise ValueError(f"{', '.join(dict.fromkeys(lens.name for lens, _ in jobs))} only run through queue.py hold: pass --task <register task>")
+    return jobs, skipped
+
+
+def shown(jobs: list[review_lenses.Job]) -> dict[str, list]:
+    """Returns:
+        Per lens its argv for --dry-run, the list of them for a lens in
+        parts.
+    """
+    named = {}
+    for lens, argv in jobs:
+        named.setdefault(lens.name, []).append(argv)
+    return {name: argvs[0] if len(argvs) == 1 else argvs for name, argvs in named.items()}
+
+
+def ran(name: str, results: list[dict]) -> tuple[dict, dict]:
+    """Args:
+        results: what each part of the lens ended with, one for a lens
+            without parts.
+
+    Returns:
+        The record and the report of the lens: every finding of the parts
+        that answered, once each, and as its skip reason the problem of
+        every part that did not.
+    """
+    answers = [parsers.parsed(name, result) for result in results]
+    findings = [dict(entry) for entry in dict.fromkeys(tuple(entry.items()) for entries, _ in answers for entry in entries)]
+    problems = [f"part {number} of {len(answers)}: {problem}" if len(answers) > 1 else problem for number, (_, problem) in enumerate(answers, 1) if problem]
+    report = {"status": "ran", "started": results[0]["started"], "findings": len(findings)}
+    if not problems:
+        return {"findings": findings}, report
+    reason = "; ".join(problems)
+    return {"findings": findings, "skipped": f"failed: {reason}"}, {**report, "status": "failed", "reason": reason}
+
+
+def recorded(found: dict, skipped: dict[str, str], results: dict[str, list[dict]]) -> tuple[list[tuple[str, dict, None]], dict]:
+    """Returns:
+        The diffs records of the script lenses that ran or were skipped, and
+        per lens its outcome for the report; a lens with a part stopped at
+        its memory cap gets no record, so it stays unreviewed and the verdict
+        pending.
+    """
+    rows, report = [], {}
+    for item in found["lenses"]:
+        name = item["lens"].name
+        capped = next((result for result in results.get(name, []) if "capped" in result), None)
+        if name in skipped:
+            rows.append((item["key"], {"skipped": skipped[name]}, None))
+            report[name] = {"status": "skipped", "reason": skipped[name]}
+        elif capped is not None:
+            report[name] = {"status": "capped", "started": capped["started"], "reason": f"{capped['capped']}; unreviewed, the verdict stays pending"}
+        elif name in results:
+            value, report[name] = ran(name, results[name])
+            rows.append((item["key"], value, None))
+        elif item["lens"].script:
+            report[name] = {"status": "cached"}
+    return rows, report
+
+
+def executed(found: dict, jobs: list[review_lenses.Job], skipped: dict[str, str]) -> dict:
+    """Returns:
+        Per script lens its outcome once every job ran inline, one at a time,
+        each lens's record written as soon as its last part ended.
+    """
+    with review_store.opened() as connection:
+        review_store.written(connection, "diffs", recorded(found, skipped, {})[0])
+    expected, results = Counter(lens.name for lens, _ in jobs), {}
+    for name, result in review_lenses.run_all(found["repo"], jobs):
+        results.setdefault(name, []).append(result)
+        if len(results[name]) == expected[name]:
+            with review_store.opened() as connection:
+                review_store.written(connection, "diffs", recorded(found, {}, {name: results[name]})[0])
+    return recorded(found, skipped, results)[1]

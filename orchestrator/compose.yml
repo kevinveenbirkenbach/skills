@@ -23,12 +23,13 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-    mem_limit: 2g
-    cpus: 4
+    mem_limit: 4g
+    memswap_limit: 4g
+    cpus: 8
     pids_limit: 256
     healthcheck:
       interval: 30s
-      timeout: 5s
+      timeout: 20s
       retries: 3
     ports:
       - "127.0.0.1:${KVB_ORCHESTRATOR_PORT:?set in .env}:8080"

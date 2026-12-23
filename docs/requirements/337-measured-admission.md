@@ -114,7 +114,7 @@ flowchart TD
 
 - [x] `queue.py hold --kind review` grants at most two at a time; a third waits with reason `review slots 2/2` (unit).
 - [x] A lens hold started inside a granted review passes through at once and never waits behind its parent (unit; negative control: without the pass-through the test deadlocks within its timeout).
-- [x] A review run whose booking would leave `MemAvailable` under 20 % of host RAM waits with reason `review RAM floor 20 %` (unit with a fake sample).
+- [x] A review run whose booking would leave `MemAvailable` under 20 % of host RAM waits with reason `review RAM floor 20 %: books <n> % of <m> % available` (unit with a fake sample).
 - [x] A running review lens is stopped when `MemAvailable` falls under 20 %, and its history row carries `capped` and its peak (unit).
 - [x] A review row without a tree measurement leaves the review kind's learned RAM unchanged (unit; negative control: today's `used()` takes the host-wide rise).
 - [x] A review run in a new sidetree of a repository books that repository's pooled layer, not `MIN_SHARE_PERCENT` (unit).

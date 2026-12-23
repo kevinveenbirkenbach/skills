@@ -1,6 +1,6 @@
   const BULK_OVER = "kvb-orchestrator.match-bulk-over";
   const BULK_HINT = "Accept selected commit cards: a sheet lists what each selected commit card carries, then one passkey signature accepts them all without their seen walk";
-  const bulkView = {picked: new Set(), watched: false, slot: null};
+  const bulkView = {picked: new Set(), watched: false, slot: null, approval: ""};
 
   const bulkOver = () => BulkSheet.threshold(stored(BULK_OVER, undefined));
   const bulkOn = () => grantMode() === GRANT_SELECT;
@@ -10,7 +10,13 @@
   function bulkWatch() {
     if (!bulkView.watched) {
       bulkView.watched = true;
-      ViewStore.on("approval", () => {
+      bulkView.approval = JSON.stringify(ViewStore.get("approval"));
+      ViewStore.on("approval", (approval) => {
+        const next = JSON.stringify(approval);
+        if (next === bulkView.approval) {
+          return;
+        }
+        bulkView.approval = next;
         bulkPaint();
         drawMatch(true);
       });
@@ -94,14 +100,18 @@
   /**
    * @param {Object[]} cards the selected cards: one submit() signs an approval of every card's review, so each gets
    * the proof a single Accept gives; their files count as opened and revealed (BulkSheet.walked()), and once signed the
-   * cards leave the deck as after a release (settleRelease()).
+   * cards leave the deck as after a release (settleRelease()); one that needed no answer any more leaves it without a
+   * word to its agent (signPairs()).
    */
   async function bulkAccept(cards) {
     const pairs = cards.map((card) => [card, {verdict: "accept", feedback: "", label: "", hash: card.hash, card, risk: true, noted: false}]);
     const walked = BulkSheet.walked(cards, matchOpenKey);
     const view = {...judgedCards(pairs), opened: new Set([...diffView.opened, ...walked]), revealed: new Set([...revealedKeys(), ...walked])};
-    if (await submit(pairs.map((pair) => matchEntry(...pair)), `Accept selected: ${decisionWords(cards.length)}`, new Map(cards.map((card) => [card.ref, card.title])), view)) {
-      cards.forEach((card) => bulkView.picked.delete(card.id));
-      await settleRelease(pairs);
+    const signed = await signPairs(pairs, `Accept selected: ${decisionWords(cards.length)}`, new Map(cards.map((card) => [card.ref, card.title])), view);
+    if (!signed) {
+      drawMatch(true);
+      return;
     }
+    cards.forEach((card) => bulkView.picked.delete(card.id));
+    await settleRelease(signed);
   }

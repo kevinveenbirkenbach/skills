@@ -19,7 +19,7 @@ and CPU serve only the work that must stay local.
    repositories by default (private code in VMs); opt-in only (least
    offloading).
 2. **Staged start** (pick 66ec4261): stage 1, the chair bundles every cloud
-   lane of a swarm round into one operator CLI row (`cloud_round.sh`, briefs
+   lane of a swarm round into one operator CLI row (`cloud_round.py`, briefs
    pinned by sha256, guards in the script), so the operator clicks once per
    round. Stage 2, the hub starts lanes itself through the Routines API (a
    routine's token starts only that routine; the answer carries the session
@@ -78,7 +78,7 @@ flowchart TD
     end
     A3 -- "🟢 yes" --> B1
     subgraph B["🚀 B · Stage 1 start"]
-        B1["📦 cloud_round.sh: one row per round, pinned briefs"] --> B2["🔗 Session id and URL into the register, cloud plate"]
+        B1["📦 cloud_round.py: one row per round, pinned briefs"] --> B2["🔗 Session id and URL into the register, cloud plate"]
         B2 --> B3{"🧪 Integration green?"}
         B3 -- "🔴 no: fix" --> B1
         B3 -- "🟢 yes" --> BF{"💬 Operator feedback after one real round?"}
@@ -108,11 +108,12 @@ flowchart TD
 
 ### Stage 1 start
 
-- [ ] `cloud_round.sh` starts one `claude --cloud` per pinned brief under
-      `script` and records each lane's session id and URL in the register.
-- [x] `cloud_round.sh` exits non-zero before any start when a brief's sha256
+- [ ] `cloud_round.py` starts one `claude --cloud` per pinned brief and
+      records each lane's session id and URL in the register.
+- [x] `cloud_round.py` exits non-zero before any start when a brief's sha256
       differs from its pin.
-      Evidence: cloud_round.sh pin check; tests/test_cloud_round.py:80.
+      Evidence: tests/test_cloud_round.py,
+      test_each_guard_refuses_before_any_lane_starts.
 
 ### Guards
 
@@ -158,7 +159,7 @@ flowchart TD
   - [ ] Scope resolution per class and visibility, each guard, each limit
         including the fuse at 0 and above 0, the switch.
 - Integration:
-  - [x] `cloud_round.sh` with a stubbed `claude` records two lanes and
+  - [x] `cloud_round.py` with a stubbed `claude` starts two lanes and
         refuses a changed brief.
 - E2E:
   - [ ] One real round of two docs-only lanes returns two `cloud/<topic>`

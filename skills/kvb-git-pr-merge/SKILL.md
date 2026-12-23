@@ -41,3 +41,20 @@ Green: a Merge card (`kvb-ci-tend-prs`) or an operator row of
 `gh pr merge <number> --repo <owner/repo>`. No agent merges; never
 `gh pr merge --auto`. The pre-bash hook refuses `operator.py add` of a
 `gh pr merge` row while the gate fails.
+
+Several pull requests of one round get one card with a tick each: send what
+`merge_round.py card ENTRIES` prints (its head names the fields) as one
+`decision_request`. A tick runs the installed `merge_round.py merge`, which
+asks the gate again and merges only the commit and into the branch the card
+showed. Never mark a
+draft ready before: the tick does it.
+
+## Proven early
+
+`merge_routine.py look [owner/repo ...]` finds the pull requests whose change
+already ran in a passed job of the head commit, also while other checks run or
+are red for another cause; without a repository it takes those `kvb-ci-tend`
+registered. It writes nothing. When a call says a round has a card, do exactly
+what its text says: send the named file unchanged, record the decision id. The
+rules, the `Proof:` line of a pull request and the tick are in
+[routine.md](routine.md).
