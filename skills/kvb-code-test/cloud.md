@@ -47,12 +47,12 @@ background.
 ## Step 4: what this machine cannot run
 
 Read what stands below each target: the end of a red log, or every line that
-tells of skipped work. A target can end with 0 and still have skipped its work ("not
-installed - skipped", "nothing to be done"): that is not a pass. Install a
-missing program the way the project does and run the target once more. A Docker
-daemon, a display, a refused host or a secret is not yours to add: the result
-is then `not run`, neither `pass` nor `fail`. So is a target that deploys or
-publishes; do not start it.
+tells of skipped work. A target can end with 0 and still have skipped its work
+("not installed - skipped", "nothing to be done"): that is not a pass. Install
+a missing program the way the project does and run the target once more. A
+Docker daemon, a display, a refused host or a secret is not yours to add: the
+result is then `not run`, neither `pass` nor `fail`. So is a target that
+deploys or publishes; do not start it.
 
 The table goes into the description of the pull request, below what stands
 there. Everybody can read it: say what is missing in your own words, without a

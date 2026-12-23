@@ -21,7 +21,8 @@ that is not installed: do its step by hand.
   (legal, security).
 
 - **Step 3, no code graph.** Without its tools read with grep and `git log`.
-- **Step 6, the pull request is the register.** It outlives this machine.
+- **Step 6, the pull request is the register** and the todo list. It outlives
+  this machine.
 - **Step 7, no stop.** Write the plan as below, then go on with step 8. Only a
   task that asks for the plan alone ends here.
 - **Step 9, your own loop.** Run, observe, fix, until every proof holds. Tick
