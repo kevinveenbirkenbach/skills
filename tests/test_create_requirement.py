@@ -199,5 +199,20 @@ class TestSilentGitHub(NumberCase):
         self.assertIn("HTTP 404", err)
 
 
+class TestCloudInstall(unittest.TestCase):
+    def test_the_installer_of_the_cloud_takes_the_skill_with_its_script_and_its_cloud_rules(self):
+        with tempfile.TemporaryDirectory() as folder:
+            base = Path(folder)
+            (base / "skills").mkdir()
+            (base / "skills" / SKILL.name).symlink_to(SKILL)
+            (base / "cloud.json").write_text(json.dumps({"third_party": [], "exclude": []}), encoding="utf-8")
+            argv = [sys.executable, "-I", str(REPO_ROOT / "cloud" / "install.py"), "--skills", str(base / "skills"), "--third", str(base), "--config", str(base / "cloud.json"),
+                    "--contract", str(REPO_ROOT / "cloud" / "CLAUDE.md"), "--home", str(base / "home")]
+            done = RUN(argv, capture_output=True, text=True, check=False, timeout=60)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            installed = base / "home" / ".claude" / "skills" / SKILL.name
+            self.assertEqual({path.relative_to(installed).as_posix() for path in installed.rglob("*") if path.is_file()}, {"SKILL.md", "cloud.md", "scripts/next_number.py"})
+
+
 if __name__ == "__main__":
     unittest.main()

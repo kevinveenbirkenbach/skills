@@ -1,13 +1,18 @@
 ---
 name: kvb-create-requirement
+metadata:
+  cloud: true
 description: >
   Write a requirement: user story, decisions, Mermaid approach, acceptance
   criteria, tests. Trigger on "requirement schreiben" or a kvb-think-gaps
   pick.
 ---
 
-Writes requirements, never implementations. Nothing touches disk before the
-operator picks `Write it`.
+Writes requirements, never implementations. In a cloud session
+(`CLAUDE_CODE_REMOTE=true`, nobody answers) follow
+`${CLAUDE_SKILL_DIR}/cloud.md`: of the steps below only the document of step 4
+holds there. Elsewhere nothing touches disk before the operator picks
+`Write it`.
 
 ## Step 1: context
 
@@ -35,7 +40,9 @@ document: a title that needs "and" is two requirements. Sections in this
 order:
 
 1. `# <number> - <title>`
-2. `## User Story`: "As a <role>, I want <capability>, so that <benefit>."
+2. `## User Story`: three sentences first, a small story anybody
+   understands: what hurts today, and what is different after the change.
+   Then "As a <role>, I want <capability>, so that <benefit>."
 3. `## Decisions (operator-confirmed <YYYY-MM-DD>; do not re-litigate)`:
    numbered, a bold keyword first, rejected alternatives with their reason.
 4. `## Approach`: one Mermaid `flowchart TD` over the whole procedure, one
@@ -70,7 +77,7 @@ order:
 
 Lint each draft with the project's markdown linter, a light run
 (`kvb-org-organize` Capacity); a lint through `make` or Docker runs through
-`queue.py hold` (the `kvb-org-queue` skill).
+`hold` of the `kvb-org-queue` skill.
 
 - **Orchestrator**: write the drafts and their index line into the
   worktree and ask through the `kvb-git-diff` skill with a review of only
