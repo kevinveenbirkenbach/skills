@@ -50,7 +50,7 @@ def outside(paths: list[str]) -> list[str]:
     """Returns:
         The paths that no file of a pull request or lane can match.
     """
-    return [path for path in paths if path.startswith("~") or PurePosixPath(path).is_absolute() or ".." in PurePosixPath(path).parts or "*" in path]
+    return [path for path in paths if path.startswith(("/", "~/")) or ".." in PurePosixPath(path).parts or "*" in path or "?" in path]
 
 
 def shared(files: list[str], busy: list[str]) -> str | None:

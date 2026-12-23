@@ -78,8 +78,9 @@ def standing(tree: Path) -> int:
         How many lane worktrees stand: on a lane branch, or beside tree on
         any commit; one whose folder is gone does not count.
     """
-    trees = git(tree, "worktree", "list", "--porcelain").split("\n\n")
-    return sum("\nprunable" not in entry and (f"\nbranch refs/heads/{PREFIX}" in entry or entry.startswith(f"worktree {tree.parent}/")) for entry in trees)
+    entries = [entry.split("\n") for entry in git(tree, "worktree", "list", "--porcelain").split("\n\n")]
+    folders = [(Path(lines[0].removeprefix("worktree ")), any(line.startswith(f"branch refs/heads/{PREFIX}") for line in lines)) for lines in entries]
+    return sum(folder.is_dir() and (lane or folder.parent == tree.parent) for folder, lane in folders)
 
 
 def lane_commit(tree: Path, branch: str) -> str:
@@ -165,7 +166,7 @@ def parsed(argv: list[str]) -> argparse.Namespace:
     if not args.scratch.is_absolute():
         parser.error("--scratch takes an absolute folder")
     args.scratch = args.scratch.resolve()
-    outside = [path for path in args.files + args.busy if path.startswith("~") or PurePosixPath(path).is_absolute() or ".." in PurePosixPath(path).parts or "*" in path]
+    outside = [path for path in args.files + args.busy if path.startswith(("/", "~/")) or ".." in PurePosixPath(path).parts or "*" in path or "?" in path]
     if outside:
         parser.error(f"--files and --busy take files or folders relative to the repository root, not {', '.join(outside)}")
     return args
