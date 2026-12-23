@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 
 from .accounts import EMAIL
 from .clientfacts import LOGIN, OP_USER, RECORD_ID
@@ -64,7 +64,7 @@ def person_item(action: str, record_id: str, fields: PersonFields) -> dict:
         The item the operator's passkey signs; the hub stores or drops a
         person record only after a pinned key signed it.
     """
-    return {"kind": PERSON_KIND, "action": action, "id": record_id, **asdict(fields)}
+    return {"kind": PERSON_KIND, "action": action, "id": record_id, **{key: getattr(fields, key) for key in PERSON_FIELDS}}
 
 
 def person_ids_problem(item: dict) -> str | None:
