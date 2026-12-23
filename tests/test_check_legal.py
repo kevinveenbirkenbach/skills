@@ -230,7 +230,7 @@ class TestPackages(LegalCase):
 
     def test_a_range_without_a_lockfile_is_read_at_the_versions_it_lets_in(self):
         self.server.held = {
-            "/db": {"versions": {"4.0.0": {}, "5.0.0": {}, "5.4.0": {}, "6.0.0-rc.1": {}, "7.1.0": {}}},
+            "/db": {"versions": {"4.0.0": {}, "5.0.0": {}, "5.4.0": {}, "5.5.0-rc.1": {}, "7.1.0": {}}},
             "/db/5.4.0": {"version": "5.4.0", "license": "SSPL-1.0"}, "/db/5.0.0": {"version": "5.0.0", "license": "Apache-2.0"},
             "/even": {"versions": {"1.2.0": {}, "1.2.9": {}}}, "/even/1.2.9": {"version": "1.2.9", "license": "mit"}, "/even/1.2.0": {"version": "1.2.0", "license": "MIT"},
             "/half": {"versions": {"1.0.0": {}, "1.1.0": {}}}, "/half/1.1.0": {"version": "1.1.0", "license": "MIT"}, "/half/1.0.0": 500,
@@ -303,12 +303,12 @@ class TestPackages(LegalCase):
     def test_a_manifest_nobody_can_read_says_so(self):
         texts = {
             "go.mod": "module x\nrequire a.example/b v1.0.0\n", "package-lock.json": "{ broken", "a/package-lock.json": '{"packages": {"node_modules/a": {"version": "1.0.0", "name": 5}}}',
-            "yarn.lock": "a@^1.0.0:\n  resolved nowhere\n", "pnpm-lock.yaml": "packages:\n\n  strange:\n    resolution: {}\n",
+            "yarn.lock": "a@^1.0.0:\n  resolved nowhere\n", "pnpm-lock.yaml": "packages:\n\n  strange:\n    resolution: {}\n", "uv.lock": '[[package]]\nname = "a"\n',
         }
         self.commit(texts)
         self.assertEqual({row["path"]: bool(row["unread"]) for row in self.report()["rows"]}, dict.fromkeys(texts, True))
         lines = self.run_scope()[1].splitlines()
-        self.assertIn("5 not read", lines[0])
+        self.assertIn("6 not read", lines[0])
         self.assertEqual({line.split(" | ")[2].strip("`") for line in lines if "`not read: " in line}, set(texts))
 
     def test_a_lockfile_that_stays_but_cannot_be_read_says_so_and_so_does_an_old_version(self):
@@ -330,6 +330,8 @@ class TestLockfiles(unittest.TestCase):
         cases = {
             "yarn.lock": ('# yarn lockfile v1\n\n\n"@s/a@^1.0.0", "@s/a@^1.1.0":\n  version "1.2.3"\n  resolved "https://registry.yarnpkg.com/@s/a/-/a-1.2.3.tgz#ab"\n\nb@npm:real@^2.0.0:\n  version "2.0.1"\n', [("npm", "@s/a", "1.2.3"), ("npm", "real", "2.0.1")]),
             "web/yarn.lock": ('__metadata:\n  version: 8\n\n"a@npm:^1.0.0":\n  version: 1.0.2\n  resolution: "a@npm:1.0.2"\n\n"own@workspace:.":\n  version: 0.0.0-use.local\n  resolution: "own@workspace:."\n', [("npm", "a", "1.0.2")]),
+            "crlf/yarn.lock": ('a@^1.0.0:\r\n  version "1.2.3"\r\n  resolved "https://registry.yarnpkg.com/a/-/a-1.2.3.tgz#ab"\r\n', [("npm", "a", "1.2.3")]),
+            "two/pnpm-lock.yaml": ("---\npackages:\n\n  pnpm@12.0.0:\n    resolution: {}\n\n---\npackages:\n\n  a@1.0.0:\n    resolution: {}\n", [("npm", "pnpm", "12.0.0"), ("npm", "a", "1.0.0")]),
             "pnpm-lock.yaml": ("lockfileVersion: '9.0'\nimporters:\n  .:\n    dependencies:\n      a:\n        version: 1.0.0\npackages:\n\n  '@s/a@1.0.0':\n    resolution: {integrity: x}\n\n  b@2.0.0(a@1.0.0):\n    resolution: {integrity: y}\nsnapshots:\n  c@3.0.0: {}\n", [("npm", "@s/a", "1.0.0"), ("npm", "b", "2.0.0")]),
             "poetry.lock": ('[[package]]\nname = "A_b"\nversion = "1.0"\n[[package]]\nname = "c"\nversion = "2.0"\n[package.source]\ntype = "git"\nurl = "https://code.example/c.git"\n', [("pypi", "a-b", "1.0"), ("https://code.example/c.git", "c", "2.0")]),
             "Pipfile.lock": ('{"_meta": {"sources": [{"name": "pypi", "url": "https://pypi.org/simple"}]}, "default": {"a": {"version": "==1.0", "index": "pypi"}}, "develop": {"b": {"version": "==2.0"}}}', [("pypi", "a", "1.0"), ("pypi", "b", "2.0")]),
@@ -342,6 +344,7 @@ class TestLockfiles(unittest.TestCase):
 
     def test_a_manifest_tells_a_pin_from_a_range(self):
         cases = {
+            "package.json": ('{"dependencies": {"a": "^1.0.0"}, "overrides": {"b@^1": {".": "1.0.0", "c": "$a"}, "d": "npm:real@2.0.0"}, "resolutions": {"**/@s/e": "3.0.0"}}', {"a": "", "real": "2.0.0", "b": "1.0.0", "@s/e": "3.0.0"}),
             "Cargo.toml": ('[dependencies]\na = "1.2.3"\nb = { version = "=1.0.0", package = "real" }\nc = { path = "../c" }\nd.workspace = true\n[target."cfg(unix)".dev-dependencies]\ne = "2"\n', {"a": "", "real": "1.0.0", "c": "", "e": ""}),
             "pyproject.toml": ('[build-system]\nrequires = ["a>=1"]\n[tool.poetry.dependencies]\npython = "^3.12"\nb = "1.2.3"\nc = [{version = "^2.0", python = "<3.12"}]\n[dependency-groups]\ntest = ["d===3.0", {include-group = "x"}]\n', {"a": "", "b": "1.2.3", "c": "", "d": "3.0"}),
             "requirements/dev.txt": ("-r base.txt\na==1.0\nb==1.*\nc>=1,<2\n./wheels/d.whl\n", {"a": "1.0", "b": "", "c": "", "./wheels/d.whl": ""}),
@@ -361,8 +364,8 @@ class TestFiles(LegalCase):
         self.assertLessEqual({("licence file", "changed", "LICENSE", 0), ("copyright", "added", "prompt.sh", 1)}, self.rows())
 
     def test_a_holder_the_project_only_quotes_stays_foreign(self):
-        self.on_main({"LICENSE": f"{LICENCE}{'More words. ' * 60}\nCopyright (c) 2010 Quoted One\n", "THIRD-PARTY-NOTICES.txt": "Copyright (c) 2006 Foreign Writer\n"})
-        self.commit({"a.c": "/* Copyright (c) 2020 Quoted One */\n", "prompt.sh": GPL_HEAD, "own.c": "/* Copyright (c) 2020 Own Holder */\n"})
+        self.on_main({"LICENSE": f"{LICENCE}{'More words. ' * 60}\nCopyright (c) 2010 Quoted One\n", "THIRD-PARTY-NOTICES.txt": "Copyright (c) 2006 Foreign Writer\n", "NOTICE": "Copyright 2020 Own Company\n"})
+        self.commit({"a.c": "/* Copyright (c) 2020 Quoted One */\n", "prompt.sh": GPL_HEAD, "own.c": "/* Copyright (c) 2020 Own Holder */\n// Copyright 2021 Own Company\n"})
         self.assertEqual({row[2] for row in self.rows()}, {"a.c", "prompt.sh"})
 
     def test_a_copyright_line_counts_in_the_forms_people_write(self):

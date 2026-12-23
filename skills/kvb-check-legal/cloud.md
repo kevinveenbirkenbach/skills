@@ -43,6 +43,7 @@ exactly that version, and name the address. Else the row stays unread.
 Read `checks.md` from "Project licence" on; steps 3 to 5 replace its "Hardening
 a blocker". Apply the seven checks and grade each row blocker, finding or note.
 
+- Rows of the same foreign part are one line of your table.
 - Look at the line itself before you judge an address: `the code holds` can be
   a call that sends data, a constant or a test.
 - Drop a row only where nothing is loaded and nothing was taken over, such as a
@@ -63,7 +64,8 @@ If you made none of them, go on with step 4. Else give all of them together to
 one fresh subagent, a reader that has not seen your reasons, with the rows, the
 files, the original and the project's licence. It tries to refute each one with
 evidence. What it refutes is a blocker or finding again. Without a way to start
-such a reader these rows stay open.
+such a reader these rows stay open, so then leave a part out without writing a
+replacement.
 
 ## 4. A blocker does not wait
 
@@ -85,8 +87,8 @@ such a reader these rows stay open.
    licence goes in only when it has nothing but letters, digits and `._/@+-`;
    any other is described, since the shell would run what is in it.
 
-If the task cannot do without the foreign part, leave it in and ask in the same
-way. Fix a finding by points 1 and 2 where the fix is yours to make: a notice
+If the task cannot do without the foreign part, or the session refuses to
+remove it, leave it in and ask in the same way: the result is `open`. Fix a finding by points 1 and 2 where the fix is yours to make: a notice
 you dropped, a font the project can serve itself.
 
 After any such commit run the script again: the verdict is about the new
