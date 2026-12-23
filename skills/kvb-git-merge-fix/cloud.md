@@ -42,10 +42,12 @@ reach a command only through a file you write with your file tool, as
   your own branch, then the trailers of the task, if it names some, by
   `git commit --amend --no-edit --trailer "<trailer>"`. The commit is yours to
   amend only until it is pushed. In a conflict with a change you do not want,
-  keep your side of it and take only the lines of the fix. A message that
-  closes an issue ("Fixes" and a number) closes it on your merge too. Unless
-  the fix solves it here, write the message into a file without that line and
-  take `git commit --amend -F <file> --trailer "<trailer>"`.
+  keep your side of it and take only the lines of the fix, then
+  `GIT_EDITOR=true git cherry-pick --continue`, which else waits for an editor.
+  A message that closes an issue ("Fixes" and a number) closes it on your
+  merge too. Unless the fix solves it here, write the message into a file
+  without that line and take
+  `git commit --amend -F <file> --trailer "<trailer>"`.
 - **Step 7**: run the tests of the files that came over, since nobody else
   will: once with the fix, and once with the same tests on the code before
   it, where the described failure must show. A test that cannot run here is

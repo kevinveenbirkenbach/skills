@@ -27,7 +27,8 @@ the shell would run their backticks.
 4. **Body**: read what stands there first with `gh api
    repos/{owner}/{repo}/pulls/<n> --jq .body`. Every `Closes #<n>` line in it
    that still holds goes along as `--closes <n>`, everything else worth keeping
-   as `--open` or `--proven`. Then render as step 4 of `SKILL.md` says. Without
+   as `--open` or `--proven`. Then render as step 4 of `SKILL.md` says, with
+   lines that are neither, such as attribution, as `--footer`. Without
    Quality in the session the table shows the `--score` values as you give
    them, such as `--score "--fix 95% --break 2% --tokens 'not measured'"`, and
    says so. An issue number goes into `--closes` only when this change

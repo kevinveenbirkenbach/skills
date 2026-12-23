@@ -43,8 +43,8 @@ answers; it fills in `{owner}`, `{repo}` and `{branch}` itself.
    404 means it does not. Do not set it then: GitHub would create it for the
    whole repository. Write that down with `cloud-agent ask --way "left the
    label out" "May the label <name> be created?"` and go on.
-4. **Set or remove**, and read the answer, which lists the labels that stand
-   there now:
+4. **Set or remove**, nobody confirms here, and read the answer, which lists
+   the labels that stand there now:
 
    ```bash
    gh api -X POST 'repos/{owner}/{repo}/issues/<n>/labels' -f 'labels[]=🚑 hotfix' --jq '.[].name'
