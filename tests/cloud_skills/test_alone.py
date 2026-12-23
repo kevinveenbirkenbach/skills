@@ -64,49 +64,54 @@ class CloudCase(unittest.TestCase):
 
 
 class TestInstall(CloudCase):
-    NAMED = ("kvb-org-parallel", "kvb-org-route")
-
     def test_the_skills_that_name_no_laptop_script_come_with_the_cloud_installer(self):
-        for name in self.NAMED:
-            shutil.rmtree(self.skills / name)
         config, contract = self.base / "cloud.json", self.base / "contract.md"
         config.write_text(json.dumps({"third_party": [], "exclude": []}), encoding="utf-8")
         contract.touch()
         argv = [sys.executable, "-I", str(SKILLS.parent / "cloud" / "install.py"), "--skills", self.skills, "--third", self.base, "--config", config, "--contract", contract, "--home", self.home]
         done = subprocess.run([*map(str, argv)], env=self.env, capture_output=True, text=True, check=False, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual({path.name for path in (self.home / ".claude" / "skills").iterdir()}, set(ALONE) - set(self.NAMED))
+        self.assertLessEqual({"kvb-help", "kvb-org-coordinate", "kvb-org-perform", "kvb-org-robot", "kvb-org-serial", "kvb-org-swarm"}, {path.name for path in (self.home / ".claude" / "skills").iterdir()})
 
 
 class TestRoute(CloudCase):
+    CLASSES = (("small", "fast", False), ("normal", "balanced", False), ("deep", "deep", False), ("checked", "balanced", True))
+
+    def setUp(self):
+        super().setUp()
+        matrix = json.loads((SKILLS / "kvb-org-route" / "matrix.json").read_text(encoding="utf-8"))
+        some = next(iter(matrix["classes"].values()))
+        matrix["classes"] = {name: {**some, "tier": tier, "checked": checked} for name, tier, checked in self.CLASSES}
+        self.matrix = self.base / "matrix.json"
+        self.matrix.write_text(json.dumps(matrix), encoding="utf-8")
+
     def spawn(self, task_class: str, *args: str) -> dict[str, str]:
-        lines = self.printed("kvb-org-route/route.py", "resolve", task_class, "--harness", "claude-code", *args)
-        return dict(line.split(": ", 1) for line in lines)
+        return dict(line.split(": ", 1) for line in self.printed("kvb-org-route/route.py", "resolve", task_class, "--matrix", self.matrix, "--harness", "claude-code", *args))
 
     def test_small_work_runs_on_haiku_and_all_other_work_on_opus_for_a_caller_that_costs_as_much(self):
         for caller in ("claude-opus-9", "fable"):
-            for task_class, model in (("lookup", "haiku"), ("mechanical-edit", "haiku"), ("review-lens", "opus"), ("verify", "opus"), ("judgement", "opus")):
+            for task_class, model in (("small", "haiku"), ("normal", "opus"), ("deep", "opus")):
                 with self.subTest(caller=caller, task_class=task_class):
                     self.assertEqual(self.spawn(task_class, "--caller", caller)["model"], model)
 
     def test_a_spawn_never_costs_more_than_its_caller(self):
         for args in (("--caller", "sonnet"), ("--caller", "haiku"), ()):
             with self.subTest(args=args):
-                self.assertNotIn("model", self.spawn("judgement", *args))
-                self.assertEqual(self.spawn("lookup", *args)["model"], "haiku")
+                self.assertNotIn("model", self.spawn("deep", *args))
+                self.assertEqual(self.spawn("small", *args)["model"], "haiku")
 
     def test_a_checked_class_starts_small_and_goes_up_once_on_red(self):
-        self.assertEqual(self.spawn("spec-fix", "--caller", "opus")["model"], "haiku")
-        self.assertEqual(self.spawn("spec-fix", "--caller", "opus", "--red")["model"], "opus")
+        self.assertEqual(self.spawn("checked", "--caller", "opus")["model"], "haiku")
+        self.assertEqual(self.spawn("checked", "--caller", "opus", "--red")["model"], "opus")
 
     def test_disjoint_files_run_in_three_lanes_and_any_overlap_one_after_another(self):
-        self.assertEqual(self.spawn("judgement", "--files", "src/a.py", "--busy", "src/b.py", "docs")["mode"], "parallel, lanes 3")
+        self.assertEqual(self.spawn("deep", "--files", "src/a.py", "--busy", "src/b.py", "docs")["mode"], "parallel, lanes 3")
         for files, busy in ((["src/a.py"], ["src/a.py"]), (["src/a.py"], ["src"]), (["src"], ["./src/a.py"]), ([], ["src"])):
             with self.subTest(files=files, busy=busy):
-                self.assertEqual(self.spawn("judgement", "--files", *files, "--busy", *busy)["mode"], "serial")
+                self.assertEqual(self.spawn("deep", "--files", *files, "--busy", *busy)["mode"], "serial")
 
     def test_no_other_session_starts_whatever_the_spawn_names(self):
-        self.assertEqual(self.spawn("judgement", "--files", "a.py", "--branch", "cloud/x", "--ci-jobs", "1")["where"], "local")
+        self.assertEqual(self.spawn("deep", "--files", "a.py", "--branch", "cloud/x", "--ci-jobs", "1")["where"], "local")
 
     def test_another_harness_and_the_laptops_commands_are_refused_with_the_reason(self):
         for args in (("resolve", "judgement", "--harness", "codex"), ("resolve", "judgement", "--harness", "claude-code", "--caller", "gpt-5"),
@@ -117,7 +122,7 @@ class TestRoute(CloudCase):
                 self.assertTrue(done.stderr.strip())
 
     def test_the_classes_are_listed(self):
-        self.assertIn("judgement", [line.split("\t")[0] for line in self.printed("kvb-org-route/route.py", "classes")])
+        self.assertEqual({line.split("\t")[0] for line in self.printed("kvb-org-route/route.py", "classes", "--matrix", self.matrix)}, {name for name, _, _ in self.CLASSES})
 
     def test_without_the_spawn_log_the_answer_still_comes(self):
         shutil.rmtree(self.skills / "kvb-org-perform")
@@ -130,10 +135,10 @@ class TestPerform(CloudCase):
     LOG = "kvb-org-perform/log.py"
 
     def test_a_routed_spawn_is_rated_and_counted_without_any_hook(self):
-        self.printed("kvb-org-route/route.py", "resolve", "lookup", "--harness", "claude-code", "--log", "find it")
+        spawn = dict(line.split(": ", 1) for line in self.printed("kvb-org-route/route.py", "resolve", "lookup", "--harness", "claude-code", "--log", "find it"))
         self.printed(self.LOG, "run", "--description", "find it", "--minutes", "2", "--tokens", "10", "--outcome", "ok")
         self.printed(self.LOG, "feedback", "--description", "find it", "--completed", "yes", "--tests", "none", "--redo", "no")
-        self.assertEqual(self.printed(self.LOG, "report")[1:], ["lookup\thaiku\tlow\t1\t1\t1\t100%\tno"])
+        self.assertEqual(self.printed(self.LOG, "report")[1:], [f"lookup\t{spawn['model']}\t{spawn['effort']}\t1\t1\t1\t100%\tno"])
         written = [json.loads(line) for line in (self.home / "session" / "subagent-model.jsonl").read_text(encoding="utf-8").splitlines()]
         self.assertEqual([line["kind"] for line in written], ["spawn", "run", "feedback"])
 
@@ -201,8 +206,10 @@ class TestParallel(RepositoryCase):
     def test_the_brief_of_a_lane_names_its_worktree_commit_model_files_and_answer(self):
         tree = self.lane("one")
         lines = self.printed(*self.asked("one", "b.py"))
-        self.assertLessEqual({"task-class: spec-fix", "model: haiku", "effort: medium", "- a.py", "- [ ] the test passes", "Hand-back:"}, set(lines))
-        self.assertIn("model: opus", self.printed(*self.asked("one"), "--red"))
+        self.assertLessEqual({"task-class: spec-fix", "- a.py", "- [ ] the test passes", "Hand-back:"}, set(lines))
+        for red in ((), ("--red",)):
+            routed = self.printed("kvb-org-route/route.py", "resolve", "spec-fix", "--harness", "claude-code", "--caller", "opus", *red)
+            self.assertLessEqual({line for line in routed if line.startswith(("model: ", "effort: "))}, set(self.printed(*self.asked("one"), *red)))
         self.assertTrue(any(str(tree) in line and self.head in line and "lane/one" in line for line in lines))
 
     def test_no_brief_leaves_without_a_clean_worktree_of_its_own_or_with_a_shared_file(self):

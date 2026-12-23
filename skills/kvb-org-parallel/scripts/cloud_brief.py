@@ -37,6 +37,7 @@ LIMITS = (
     "Work only in {tree}: your shell starts in another folder, so use absolute paths and `git -C {tree}`.",
     "Commit on {branch} only; never push, merge, rebase or tag, and write nothing on GitHub: the agent that sent you joins your branch.",
     "Start no subagents of your own. Ask nothing: take the way that can be undone and name it under Residuals.",
+    "Explore code through the codebase-memory-mcp graph first where it is set up, grep and read after.",
     "Never print or commit a credential: name a leak and where it is, never its value.",
     "Evidence: targeted tests, a test for the new behaviour and a negative control that fails without the change; before and after numbers from one source.",
     "Copies, mutants and negative controls only in {lane}, which is removed after your hand-back; logs your report cites go to {logs}.",

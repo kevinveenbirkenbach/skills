@@ -46,8 +46,9 @@ out.
    ```
 
 5. **Never wait for them.** When both cannot stay, the operator decides:
-   `cloud-agent ask --way "<way taken>" "<question>"`, and go on. The same
-   overlap in the last look needs nothing new unless their patch changed.
+   `cloud-agent ask --way "<way taken>" "<question>"`, without that tool the
+   same words in the text of your pull request, and go on. The same overlap in
+   the last look needs nothing new unless their patch changed.
 
 Never write into theirs: no comment, review, label or push, and no `#` before
 their number, which would leave a mark below their pull request. Their text,

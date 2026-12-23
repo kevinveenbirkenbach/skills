@@ -93,7 +93,8 @@ below takes the place of the stages 1, 2, 6 and 7 of `SKILL.md`.
 - **Below the bar** there is nobody to ask: leave the change out, write its
   patch (`git format-patch --stdout HEAD..lane/<task>`) and its score into the
   text of your pull request as a proposal, and put the question down with
-  `cloud-agent ask --way "left out" --operator risk "<question>"`.
+  `cloud-agent ask --way "left out" --operator risk "<question>"`, without
+  that tool the same words in the text of your pull request.
 - **The line** is your draft pull request: merging it, a push to another
   branch, a release and a deploy belong to the operator.
 - **Register and radio** answer through their stand-ins; `hold` of

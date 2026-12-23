@@ -72,7 +72,7 @@ def mode_of(files: list[str], busy: list[str]) -> tuple[str, str]:
     common = shared(files, busy)
     if common:
         return "serial", f"{common} is touched by a running package"
-    return "parallel", "no running package touches its files"
+    return "parallel", "its files share nothing with --busy" if busy else "--busy names no running package"
 
 
 def resolved(route: ModuleType, matrix: dict, args: argparse.Namespace, caller: str | None) -> tuple[list[str], dict]:
