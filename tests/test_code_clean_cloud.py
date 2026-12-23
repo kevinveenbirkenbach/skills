@@ -104,7 +104,7 @@ class TestBase(CloudCase):
 
     def test_a_file_whose_line_numbers_are_not_sure_is_no_pass(self):
         (self.repo / "a.py").write_bytes(b"x = 'a'  # a\rb\n\n\n" + DEFAULT.encode())
-        self._refused((COMMENTS, DEFAULTS), "a.py")
+        self._refused((COMMENTS, DEFAULTS, PRINCIPLES), "a.py")
 
     def test_a_huge_file_is_named_and_the_rest_is_read(self):
         with (self.repo / "disk.img").open("wb") as file:
@@ -306,6 +306,12 @@ class TestCleanCloud(CloudCase):
         self.assertEqual((code, steps["quality"], shlex.split(last)[3]), (1, "1", "open"))
         self.assertEqual(details["quality"][0].split("\t")[0], "load.py:2")
         self.assertTrue(details["comments"][0].startswith("note: load.py:2\t"))
+
+    def test_a_mark_that_switches_a_tool_off_is_a_hit(self):
+        for words in (("lizard", " forgives"), ("GENERATED", " CODE"), ("jscpd", ":ignore-start")):
+            with self.subTest(mark=words[0]):
+                self._write({"cart.py": f"x = 1\n# {''.join(words)}\n"})
+                self.assertEqual(self._places(PRINCIPLES, "--base", "origin/main"), ["cart.py:2"])
 
     def test_a_waiver_file_counts_only_when_the_branch_adds_to_it(self):
         self._write({".nocheck": "# nocheck: coding -- agreed\n"})

@@ -19,6 +19,7 @@ Output:
     touches a changed line, a lizard function when its span does, a jscpd
     clone when either side does. ruff reads Python files, lizard the
     languages it has a reader for, jscpd the whole tree for clone partners.
+    With --base an added line that switches lizard or jscpd off is a hit too.
 
 Exit codes:
     0 no hits, 1 hits, 2 usage error, git failure, no merge base (the message
@@ -66,6 +67,7 @@ LIZARD_WARNING = re.compile(
     r"^(?P<path>.+?):(?P<line>\d+): warning: "
     r"(?P<message>.+? has \d+ NLOC, \d+ CCN, \d+ token, \d+ PARAM, (?P<length>\d+) length\b.*)$"
 )
+MARK = re.compile(r"lizard\s+forgive|GENERATED\s+CODE|jscpd\s*:\s*ignore")
 REPORT = "jscpd-report.json"
 CORE_SHARE = 0.85
 TOOL_NICE = 10
@@ -160,6 +162,18 @@ def own_settings(scan: Scan, flag: str, text: str) -> list[str]:
     file = scan.scratch / flag.strip("-")
     file.write_text(text, encoding="utf-8")
     return [flag, str(file)]
+
+
+def marks(scan: Scan) -> list[Hit]:
+    if scan.limits.base is None:
+        return []
+    hits = []
+    for name, target in scan.targets.items():
+        text = changed_lines.branch_text if target.path.suffix.lower() in LIZARD | PYTHON else changed_lines.read
+        for number, line in enumerate(text(target.path).split("\n"), 1):
+            if target.overlaps(number, number) and (mark := MARK.search(line)):
+                hits.append(Hit(name, number, "waiver", "principles.py", f"{mark[0]!r} switches a tool off"))
+    return hits
 
 
 def ruff_lens(code: str | None) -> str | None:
@@ -320,7 +334,7 @@ def collect(args: argparse.Namespace) -> list[Hit]:
         targets.update(named_target(args, root, base, name) for name in args.file)
         shown = {str(target.path.resolve()): name for name, target in targets.items()}
         scan = Scan(base, scratch, targets, shown, args)
-        return sorted(hit for probe in (ruff, lizard, jscpd) for hit in probe(scan))
+        return sorted(hit for probe in (marks, ruff, lizard, jscpd) for hit in probe(scan))
 
 
 def main() -> int:
