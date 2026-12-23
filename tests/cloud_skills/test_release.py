@@ -407,6 +407,13 @@ class TestDrafts(CloudCase):
                 self.write({**GOOD, "brief.yml": f"{BRIEF}limit: 75 files  # limits.txt:{line}\n"})
                 self.assertEqual(self.check(*NAMED).returncode, code)
 
+    def test_a_link_stays_the_same_with_a_mark_that_touches_it(self):
+        for text in ("*{}*", "**{}**", "_{}_.", "~{}~", "|{}|more|"):
+            with self.subTest(text=text):
+                self.write({**GOOD, "blog/en.md": f"All of it stands here: {text.format('https://example.org/releases/14')}\n"})
+                done = self.check(*NAMED)
+                self.assertEqual(done.returncode, 0, done.stdout)
+
     def test_a_link_stays_the_same_with_what_tracks_a_reader(self):
         tracked = " ".join(f"https://example.org/releases/14{end}" for end in ("?utm_source=a&utm_medium=b", "?mtm_campaign=a", "?pk_campaign=a", "?source=a", "?ref=a", "#top"))
         self.write({**GOOD, "blog/en.md": f"{tracked}\n"})

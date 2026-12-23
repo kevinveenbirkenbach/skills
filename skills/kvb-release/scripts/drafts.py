@@ -69,7 +69,7 @@ UNPUSHED = ("--not", "--remotes")
 UNSEEN = re.compile(r"<(style|script)\b.*?</\1\s*>|<!--.*?-->|<[^<>]*>", re.DOTALL | re.IGNORECASE)
 INLINE = re.compile(r"<(?:!--|/?(?:a|abbr|b|code|em|font|i|mark|s|small|span|strong|u|wbr)\b)", re.IGNORECASE)
 LINK_LENGTH = 23
-ENDS = ".,;:!?"
+ENDS = ".,;:!?*_~"
 EM_DASH = "\u2014"
 BOUNDS = re.compile(r"(.+)=(\d+)-(\d+)(w|c23|c)")
 VERSION = re.compile(r"^## \[?v?\d", re.MULTILINE)
@@ -77,7 +77,7 @@ NUMBER = re.compile(r"\d+(?:[.,'\u2019\u00a0\u2009\u202f]\d+)*")
 GROUPED = re.compile(r"([1-9]\d{0,2}(?:[.,'\u2019\u00a0\u2009\u202f]\d{3})+)(?:[.,](\d+))?")
 DAY = re.compile(r"\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b")
 LIST_MARKER = re.compile(r"([\s>]*)(\d{1,2})[.)]\s")
-LINK = re.compile(r"(?:https?://|\bwww\.|(?<=[\"'])//)[^\s<>\"'`\])]+", re.IGNORECASE)
+LINK = re.compile(r"(?:https?://|\bwww\.|(?<=[\"'])//)[^\s<>\"'`\])|]+", re.IGNORECASE)
 SCHEME = re.compile(r"(?:https?://|//)?(?:www\.)?", re.IGNORECASE)
 TRACKING = re.compile(r"(?:(?:utm|mtm|pk)_\w+|ref|source)=")
 NAMESPACE = re.compile(r"<!doctype[^>]*>|\bxmlns(?::\w+)?\s*=\s*(?:\"[^\"]*\"|'[^']*')", re.IGNORECASE)
