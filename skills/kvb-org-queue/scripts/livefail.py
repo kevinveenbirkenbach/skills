@@ -14,9 +14,10 @@ Environment:
         `???` for a test whose pytest-xdist worker died, "error"}. Made with
         mode 0600 at the start of the run. A file that cannot be written
         gives one warning in pytest's output, never another exit code.
-        Without the variable nothing is written. Only what looks like a key
-        or a password is replaced: other personal data in an error stays,
-        and whoever sets the variable deletes the file.
+        Without the variable nothing is written. Only a key or a password
+        that kvb-check-leaks has a pattern for is replaced: a password of
+        plain words that stands without its name stays, so does other
+        personal data, and whoever sets the variable deletes the file.
 
 Args:
     show FILE: one line per failure: percent of the run, test, first line of
