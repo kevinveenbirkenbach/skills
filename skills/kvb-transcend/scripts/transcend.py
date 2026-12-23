@@ -4,7 +4,7 @@
 Args:
     scan: --session-dir is always scanned; --peers-root adds the peers'
         scratchpads, --home with --skills-repo the agent homes. A source left
-        out is not scanned.
+        out is not scanned; one line on stderr names it.
 
 Exit codes:
     0 done, 2 usage error.
@@ -141,28 +141,42 @@ def peer_candidates(root: Path, session: Path, names: dict[str, str]) -> list[di
     return found
 
 
-def cmd_scan(args: argparse.Namespace) -> int:
+def check_sources(args: argparse.Namespace) -> None:
     if args.home and not args.skills_repo:
         fail("--home needs --skills-repo, which tells what is already shipped")
+    left_out = [name for name, given in (("peers", args.peers_root), ("home", args.home)) if not given]
+    if len(left_out) == 2 and not Path(args.session_dir).is_dir():
+        fail(f"{args.session_dir} is not a directory and no other source is given")
+    if left_out:
+        print(f"transcend: not scanned: {', '.join(left_out)}", file=sys.stderr)
+
+
+def candidates(args: argparse.Namespace) -> list[dict]:
     session = Path(args.session_dir).resolve()
-    if not (session.is_dir() or args.peers_root or args.home):
-        fail(f"{session} is not a directory and no other source is given")
-    candidates = scratch_candidates(session, "own", "self")
+    found = scratch_candidates(session, "own", "self")
     if args.peers_root:
         names = session_names(Path(args.home)) if args.home else {}
-        candidates += peer_candidates(Path(args.peers_root), session, names)
+        found += peer_candidates(Path(args.peers_root), session, names)
     if args.home:
-        candidates += home_candidates(Path(args.home), Path(args.skills_repo))
+        found += home_candidates(Path(args.home), Path(args.skills_repo))
+    return found
 
-    state = load_state(Path(args.state))
+
+def unsettled(found: list[dict], state: dict[str, dict]) -> list[dict]:
     offered = []
-    for item in candidates:
+    for item in found:
         seen = state.get(item["path"])
         item["digest"] = digest(Path(item["path"]))
         if seen and seen["verdict"] in SETTLED and seen["digest"] == item["digest"]:
             continue
         item["previous"] = seen["verdict"] if seen else None
         offered.append(item)
+    return offered
+
+
+def cmd_scan(args: argparse.Namespace) -> int:
+    check_sources(args)
+    offered = unsettled(candidates(args), load_state(Path(args.state)))
     if args.json:
         print(json.dumps(offered, indent=1))
     else:

@@ -1,5 +1,3 @@
-"""Run every script of the nine thinking skills as a cloud session does: installed by cloud/install.py, an empty HOME, stand-ins for the laptop's scripts."""
-
 from __future__ import annotations
 
 import json
@@ -112,7 +110,7 @@ class TestAgents(CloudCase):
 class TestTranscend(CloudCase):
     def scan(self) -> list[dict]:
         done = self.run_script(TRANSCEND, "scan", "--state", str(self.scratch / "transcend.json"), "--session-dir", str(self.scratch), "--json")
-        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual((done.returncode, done.stderr), (0, "transcend: not scanned: peers, home\n"))
         return json.loads(done.stdout)
 
     def test_the_own_scratchpad_alone_is_scanned_and_a_marked_script_is_not_offered_again(self):
