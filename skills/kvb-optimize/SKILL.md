@@ -1,5 +1,7 @@
 ---
 name: kvb-optimize
+metadata:
+  cloud: true
 description: >
   Run every optimization skill in one pass with one round of questions.
   kvb-dream runs it.
@@ -9,6 +11,9 @@ Collector for the optimization skills, so one pass needs one evidence
 collection and one round of questions. Evidence handed over by the
 `kvb-dream` skill is used as is; standalone, collect it once from the
 current session and repository and hand the same set to every skill.
+
+In a cloud session (`CLAUDE_CODE_REMOTE=true`) read
+`${CLAUDE_SKILL_DIR}/cloud.md` first.
 
 ## Order
 
@@ -45,5 +50,5 @@ grouped by skill. Each skill writes only what was picked for it.
 
 | Skill | Candidates | Picked | Written | Skipped with reason |
 
-Tests and lints of the written changes run once at the end, through
-`queue.py hold` (the `kvb-org-queue` skill); nothing is committed.
+Tests and lints of the written changes run once at the end, through `hold` of
+the `kvb-org-queue` skill; nothing is committed.
