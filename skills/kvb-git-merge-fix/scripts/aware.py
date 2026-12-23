@@ -183,7 +183,10 @@ def pr_matches(db, repo: Path, change: dict) -> Iterator[dict]:
         the change touches. What was found before a repository stopped
         answering stays in.
     """
-    for slug in slugs(repo):
+    named = slugs(repo)
+    if not named and cloudside.cloud():
+        print("aware: no remote is a github.com address, open pull requests are not compared", file=sys.stderr)
+    for slug in named:
         try:
             yield from slug_matches(db, slug, change)
         except cloudside.Unanswered as reason:
