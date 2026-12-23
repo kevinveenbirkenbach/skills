@@ -7,7 +7,6 @@ import os
 import shlex
 import shutil
 import signal
-import stat
 import subprocess
 import sys
 import tempfile
@@ -25,9 +24,8 @@ FAKE = """#!{shebang}
 import json, os, pathlib, re, sys, time
 args, here = sys.argv[1:], pathlib.Path(__file__).parent
 does = json.loads(here.joinpath("does.json").read_text())
-for name, line in (("given.txt", json.dumps(dict(os.environ))), ("calls.txt", args[0])):
-    with here.joinpath(name).open("a") as told:
-        told.write(line + "\\n")
+here.joinpath("given.txt").open("a").write(json.dumps(dict(os.environ)) + "\\n")
+here.joinpath("calls.txt").open("a").write(args[0] + "\\n")
 if args[0] == "secrets":
     if does.get("secrets") in (0, 1):
         sys.exit(does["secrets"])
@@ -64,6 +62,7 @@ for path in sorted(p for p in target.rglob("*") if p.is_file() and p.suffix in (
 report = {{"findings": findings, "scan_summary": {{"files_scanned": taken, "lines_scanned": counted}}}}
 (out / "medusa-scan-20261223-120000.json").write_text(does.get("report", json.dumps(report)))
 """
+SCANNERS = "class registry:\n    name = 'fake'\n    def get_scanners_for_file(path, content_head):\n        return [registry] * ('MARK-UNREAD' not in content_head)\n"
 GH = """#!/bin/sh
 here=$(dirname "$0"); home=${2#repos/}
 printf '%s\\n' "$2" >> "$here/gh.txt"
@@ -96,12 +95,12 @@ class CloudCase(unittest.TestCase):
 
     def medusa(self) -> None:
         self.bin.mkdir(parents=True)
-        real = Path(sys.executable).resolve()
-        (self.bin / "python").symlink_to(real)
-        (self.bin.parent / "pyvenv.cfg").write_text(f"home = {real.parent}\ninclude-system-site-packages = false\n", encoding="utf-8")
+        self.python = Path(sys.executable).resolve()
+        (self.bin / "python").symlink_to(self.python)
+        (self.bin.parent / "pyvenv.cfg").write_text(f"home = {self.python.parent}\ninclude-system-site-packages = false\n", encoding="utf-8")
         package = self.bin.parent / "lib" / f"python{sys.version_info.major}.{sys.version_info.minor}" / "site-packages" / "medusa"
         for name, text in (
-            ("__init__.py", ""), ("config.py", laptop.CONFIG), ("scanners/base.py", laptop.BASE.format(lines="50_000")),
+            ("__init__.py", ""), ("config.py", laptop.CONFIG), ("scanners/__init__.py", SCANNERS), ("scanners/base.py", laptop.BASE.format(lines="50_000")),
             ("core/parallel.py", laptop.PARALLEL.format(size="2 * 1024 * 1024", timeout="60")), ("rules/fake.yaml", "- id: FAKE-KEY-1\n- id: FAKE-WORDS-2\n- id: FAKE-LOW-3\n- id: FAKE-INFO-4\n"),
         ):
             (package / name).parent.mkdir(parents=True, exist_ok=True)
@@ -135,21 +134,18 @@ class CloudCase(unittest.TestCase):
         return self.run_skill("false-alarm", "--repo", str(self.repo), "--rule", rule, "--path", path, "--line", str(line), "--reason", reason)
 
     def private(self) -> tuple[Path, dict]:
-        files = list((self.home / ".local" / "state" / "cloud-agent").iterdir())
-        self.assertEqual(len(files), 1, files)
-        return files[0], json.loads(files[0].read_text(encoding="utf-8"))
+        (file,) = (self.home / ".local" / "state" / "cloud-agent").iterdir()
+        return file, json.loads(file.read_text(encoding="utf-8"))
 
     def pull_requests(self, *bases: str) -> None:
         origin = str(self.home / "owner" / "name.git")
         self.git("clone", "-q", "--bare", ".", origin)
-        self.git("remote", "add", "origin", origin)
-        self.git("fetch", "-q", "origin")
+        self.git("remote", "add", "-f", "origin", origin)
         self.program("gh", GH)
         (self.bin / "homes").write_text("owner/name\n", encoding="utf-8")
         (self.bin / "pulls-owner-name").write_text("".join(f"https://example.org/owner/name.git\n{base}\n" for base in bases), encoding="utf-8")
 
     def ended(self, result: subprocess.CompletedProcess, code: int, said: str) -> str:
-        """Check how the scan ended and that it left nothing behind; return the note of its last line."""
         self.assertEqual((result.returncode, result.stderr, list(self.scratch.iterdir())), (code, "", []), result.stdout)
         words = shlex.split(result.stdout.splitlines()[-1])
         self.assertEqual((words[:4], len(words)), (["cloud-agent", "skill", "kvb-check-security", said], 5))
@@ -165,7 +161,7 @@ class TestCloudScan(CloudCase):
         self.assertIn("FAKE-KEY-1 1, FAKE-WORDS-2 1", result.stdout)
         self.assertEqual({text[at:at + 5] for text in (KEY, WORDS) for at in range(len(text) - 4) if text[at:at + 5] in result.stdout}, set())
         path, report = self.private()
-        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
         self.assertEqual(sorted((f["path"], f["line"], f["text"]) for f in report["findings"]), [("deploy.py", 2, f"key = '{KEY}'"), ("notes.py", 2, f"# {WORDS}")])
         (self.repo / "notes.py").unlink()
         self.commit("deploy.py", "x = 1\n")
@@ -187,8 +183,7 @@ class TestCloudScan(CloudCase):
     def test_a_scan_past_its_deadline_is_open_and_keeps_the_keys_found_before(self):
         self.write("app.py", f"key = '{KEY}'\n")
         result = self.scan("--deadline", "5", does={"sleep": 60})
-        self.assertEqual(self.ended(result, 1, "open"), "no number: the scan ran out of time, critical 1")
-        self.assertIn("--deadline 10", result.stdout)
+        self.assertEqual((self.ended(result, 1, "open"), "--deadline 10" in result.stdout), ("no number: the scan ran out of time, critical 1", True))
 
     def test_a_medusa_that_breaks_is_open_and_names_what_helps(self):
         self.write("app.py", "print(2)\n")
@@ -197,8 +192,10 @@ class TestCloudScan(CloudCase):
                 result = self.scan(does=does)
                 self.assertEqual(self.ended(result, 4, "open"), "no number: medusa gives no readable report")
                 self.assertIn("what helps: python3 -m venv", result.stdout)
-        next(self.bin.parent.rglob("config.py")).unlink()
-        self.ended(self.scan(), 4, "open")
+        for name, text in (("__init__.py", "registry = 1\n"), ("__init__.py", ""), ("base.py", "")):
+            with self.subTest(name=name, text=text):
+                next(self.bin.parent.rglob(f"scanners/{name}")).write_text(text, encoding="utf-8")
+                self.assertEqual(self.ended(self.scan(), 4, "open"), "no number: medusa gives no readable report")
 
     def test_a_file_nobody_covers_keeps_the_result_open(self):
         self.write("app/[id]/é.j2", "{{ x }}\n")
@@ -208,12 +205,12 @@ class TestCloudScan(CloudCase):
         self.write("customer.j2", "{{ y }}\n")
         (self.repo / "link.py").symlink_to("app.py")
         self.write("app.py", "a = 2  # MARK-LOW\n")
+        self.write("unread.json", "MARK-UNREAD\n")
         result = self.scan()
-        self.assertEqual(self.ended(result, 3, "open"), "security 98 %, critical 0, high 0, medium 0, low 1, info 0, 6 files not covered")
-        names = r" -- 'app/\[id\]/é.j2' big.py wide.py"
-        self.assertRegex(result.stdout, rf"diff [0-9a-f]{{12}} [0-9a-f]{{12}}{names} && .* diff [0-9a-f]{{12}}{names}\n  3 more, named in the private file")
-        self.assertEqual({name for name in ("customer", "link", "run this") if name in result.stdout}, set())
-        self.assertEqual(self.private()[1]["not_covered"], ["app/[id]/é.j2", "big.py", "customer.j2", "link.py", "run this now.j2", "wide.py"])
+        self.assertEqual(self.ended(result, 3, "open"), "security 98 %, critical 0, high 0, medium 0, low 1, info 0, 7 files not covered")
+        self.assertRegex(result.stdout, r"diff [0-9a-f]{12} [0-9a-f]{12}( -- 'app/\[id\]/é.j2' big.py wide.py) && .* diff [0-9a-f]{12}\1\n  4 more, named in the private file")
+        self.assertEqual({name for name in ("customer", "link", "run this", "unread") if name in result.stdout}, set())
+        self.assertEqual(self.private()[1]["not_covered"], ["app/[id]/é.j2", "big.py", "customer.j2", "link.py", "run this now.j2", "unread.json", "wide.py"])
         self.write("app.py", "print(2)\n")
         self.assertIn("security 100 %", self.ended(self.scan(), 4, "open"))
 
@@ -238,9 +235,11 @@ class TestCloudScan(CloudCase):
         shutil.copytree(SKILL.parent / "kvb-code-review" / "scripts", self.home / "skills" / "kvb-code-review" / "scripts")
         stand_in = self.home / "skills" / "kvb-org-organize" / "scripts" / "councilroot.py"
         stand_in.parent.mkdir(parents=True)
-        for text, scans in ((f"from pathlib import Path\ndef root():\n    return Path({str(self.home / 'council')!r})\n", 1), ("", 3)):
+        self.write("app.py", "print(2)\n")
+        store = f"from pathlib import Path\ndef root():\n    return Path({str(self.home / 'council')!r})\n"
+        for text, scanner, scans in ((store, "fake", 1), (store, "installed later", 2), ("", "fake", 4)):
             stand_in.write_text(text, encoding="utf-8")
-            self.write("app.py", f"scans = {scans}\n")
+            next(self.bin.parent.rglob("scanners/__init__.py")).write_text(SCANNERS.replace("fake", scanner), encoding="utf-8")
             for _ in range(2):
                 self.ended(self.scan(), 0, "clean")
             self.assertEqual((self.bin / "calls.txt").read_text(encoding="utf-8").split().count("scan"), scans)
@@ -256,8 +255,7 @@ class TestCloudScan(CloudCase):
         for number in (signal.SIGTERM, signal.SIGHUP, signal.SIGINT):
             with self.subTest(number=int(number)):
                 (self.bin / "found").unlink(missing_ok=True)
-                command = [sys.executable, str(self.skill / "scripts" / "security.py"), "--repo", str(self.repo)]
-                scan = subprocess.Popen(command, env=self.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+                scan = subprocess.Popen([sys.executable, str(self.skill / "scripts" / "security.py"), "--repo", str(self.repo)], env=self.env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
                 while not (self.bin / "found").exists():
                     self.assertIsNone(scan.poll())
                     time.sleep(0.05)
@@ -298,8 +296,7 @@ class TestCloudRange(CloudCase):
         with self.subTest("a second pull request goes to another base"):
             (self.bin / "pulls-owner-name").write_text("x\nline\nx\nmain\n", encoding="utf-8")
             result = self.scan()
-            self.assertIn("critical 1", self.ended(result, 1, "open"))
-            self.assertIn("base line and main", result.stdout)
+            self.assertEqual(("critical 1" in self.ended(result, 1, "open"), "base line and main" in result.stdout), (True, True))
         with self.subTest("the branch brings back what one of two bases removed"):
             self.commit("line.py", "x = 1\n")
             self.git("push", "-q", "origin", "topic:main")
@@ -377,17 +374,15 @@ class TestCloudRange(CloudCase):
             with self.subTest(text=text):
                 self.write("app.py", gap + text)
                 result = self.scan()
-                self.assertIn(f"low {count},", self.ended(result, 3, "open"))
-                self.assertEqual("commit the fix" in result.stdout, told)
+                self.assertEqual((f"low {count}," in self.ended(result, 3, "open"), "commit the fix" in result.stdout), (True, told))
         self.assertIn("different findings there", self.judge("sample", "FAKE-LOW-3", "app.py", 10).stderr)
 
     def test_what_is_no_file_of_this_change_is_not_covered(self):
-        sub = self.home / "sub"
-        self.git("clone", "-q", ".", str(sub))
+        self.git("clone", "-q", ".", str(self.home / "sub"))
         self.git("switch", "-q", "main")
         self.commit(".gitmodules", '[submodule "sub"]\n\tpath = sub\n\turl = ../sub\n\tignore = all\n')
         self.git("switch", "-qC", "work")
-        self.git("clone", "-q", str(sub), "sub")
+        self.git("clone", "-q", str(self.home / "sub"), "sub")
         self.git("add", "-f", "sub")
         self.git("commit", "-qm", "sub")
         self.assertIn("1 file not covered", self.ended(self.scan(), 4, "open"))
@@ -400,8 +395,7 @@ class TestCloudRange(CloudCase):
             return subprocess.check_output(["git", "hash-object", "-t", kind, "-w", "--stdin", "--literally"], cwd=self.repo, env=self.env, input=data).decode().strip()
 
         target, blob = self.home / "mine.py", bytes.fromhex(stored("blob", b"planted\n"))
-        names = ("../" * 9 + str(target)[1:], str(target), "n" * 300 + ".py")
-        tree = stored("tree", b"".join(b"100644 " + name.encode() + b"\0" + blob for name in names))
+        tree = stored("tree", b"".join(b"100644 " + name.encode() + b"\0" + blob for name in ("../" * 9 + str(target)[1:], str(target), "n" * 300 + ".py")))
         self.git("update-ref", "refs/heads/work", self.git("commit-tree", "-p", "HEAD", "-m", "x", tree))
         self.assertIn("files not covered", self.ended(self.scan(), 4, "open"))
         self.assertFalse(target.exists())
@@ -425,9 +419,8 @@ class TestCloudVerdict(CloudCase):
 
     def test_a_false_alarm_is_listed_and_still_counts(self):
         self.scan()
-        result = self.words("sample text nothing executes")
-        note = self.ended(result, 3, "open")
-        self.assertEqual(note, "security 75 %, critical 0, high 1, medium 0, low 0, info 0, 1 judged a false alarm")
+        note = "security 75 %, critical 0, high 1, medium 0, low 0, info 0, 1 judged a false alarm"
+        self.assertEqual(self.ended(self.words("sample text nothing executes"), 3, "open"), note)
         self.ended(self.scan(CLAUDE_CODE_BASE_REF=""), 4, "open")
         result = self.scan()
         self.assertEqual(self.ended(result, 3, "open"), note)
@@ -458,8 +451,7 @@ class TestCloudVerdict(CloudCase):
         self.scan()
         for refused, reason in (
             (self.judge("sample", "FAKE-WORDS-2", "notes.py", 1), "no finding"), (self.words("two\nlines"), "one non-empty line"),
-            (self.run_skill("false-alarm", "--repo", str(self.repo), "--reason", "it", "--base", KEY), "required: --rule, --path, --line"),
-            (self.judge(KEY, "a", "b", "c"), "arguments are wrong"),
+            (self.run_skill("false-alarm", "--repo", str(self.repo), "--reason", "it", "--base", KEY), "required: --rule, --path, --line"), (self.judge(KEY, "a", "b", "c"), "arguments are wrong"),
         ):
             with self.subTest(reason=reason):
                 self.assertEqual((refused.returncode, refused.stdout, reason in refused.stderr, KEY in refused.stderr), (2, "", True, False), refused.stderr)
@@ -491,8 +483,9 @@ class TestCloudVerdict(CloudCase):
         self.assertEqual(("1 finding open" in question[0][5], "notes.py" in question[0][5]), (True, False))
 
     def test_a_named_base_scans_as_on_the_laptop_without_its_programs(self):
+        self.write("unread.json", "MARK-UNREAD\n")
         result = self.scan("--base", "main")
-        self.assertEqual((result.returncode, result.stdout), (3, "🛡️ security 75 % critical 0 (medusa: 1 finding in 1 file: high notes.py:2)\n"), result.stderr)
+        self.assertEqual((result.returncode, result.stdout), (3, "🛡️ security 75 % critical 0 (medusa: 1 finding in 1 file: high notes.py:2; not covered: unread.json)\n"), result.stderr)
 
     def test_outside_the_cloud_the_base_stays_required(self):
         for value in ("", "false"):

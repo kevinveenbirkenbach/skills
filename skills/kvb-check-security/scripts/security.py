@@ -79,7 +79,7 @@ Scan:
 Cache:
     The findings of a complete scan, keyed by the sha256 of this script, the
     resolved medusa binary with its mtime and size, PATH, the files not covered,
-    every MEDUSA_* variable handed to medusa and the tree path, repository path, mode and
+    the scanners medusa has for each other file, every MEDUSA_* variable handed to medusa and the tree path, repository path, mode and
     content sha256 of every copied file, in the section scans of the review
     store (kvb-code-review/scripts/review_store.py, <council root>/
     review.sqlite3) for CACHE_SECONDS. A later scan with the same key reads
@@ -212,6 +212,21 @@ LOCATE = (
     "import importlib.util\n"
     "spec = importlib.util.find_spec('medusa')\n"
     "print(*(spec.submodule_search_locations or []) if spec else [], sep='\\n')\n"
+)
+READERS = (
+    "import json, sys\n"
+    "from pathlib import Path\n"
+    "try:\n"
+    "    from medusa.scanners import registry\n"
+    "except ImportError:\n"
+    "    sys.exit(print('null'))\n"
+    "found = {}\n"
+    "for name in json.load(sys.stdin):\n"
+    "    path = Path(sys.argv[1], name)\n"
+    "    with path.open(encoding='utf-8', errors='replace') as text:\n"
+    "        head = text.read(8192)\n"
+    "    found[name] = [scanner.name for scanner in registry.get_scanners_for_file(path, content_head=head)]\n"
+    "print(json.dumps(found))\n"
 )
 WATCH = Path(__file__).resolve().parents[2] / "kvb-org-organize" / "scripts" / "watch.py"
 CLOUD = Path(__file__).resolve().with_name("security_cloud.py")
@@ -605,9 +620,9 @@ def interpreter(medusa: str) -> list[str] | None:
 
 def surroundings(home: Path) -> dict[str, str]:
     """Returns:
-        the environment medusa runs with: KEPT and the MEDUSA_* variables of
-        this one, home as HOME and no program on PATH. It still uses the
-        linters installed in its own Python environment.
+        the environment medusa runs with: KEPT and what holds MEDUSA_ in its
+        name of this one, home as HOME, and no program on PATH. It still
+        finds linters in its own Python environment.
     """
     kept = {name: value for name, value in os.environ.items() if name in KEPT or "MEDUSA_" in name}
     return {**kept, "HOME": str(home), "PATH": os.devnull}
@@ -630,6 +645,26 @@ def package(medusa: str, work: Path, env: dict[str, str]) -> Path | None:
         return None
     folders = result.stdout.decode(errors="replace").splitlines() if result.returncode == 0 else []
     return Path(folders[0]) if folders and folders[0] else None
+
+
+def readers(medusa: str, tree: Path, names: list[str], env: dict[str, str]) -> dict[str, list[str]] | None:
+    """Args:
+        tree: lies in a folder without a Python file, for medusa's interpreter
+            imports from that folder.
+        names: tree paths; medusa counts each as scanned, with a scanner or not.
+
+    Returns:
+        the scanners medusa has here by tree path, None for a medusa without a
+        list of its scanners; raises Unreadable when it does not answer.
+    """
+    try:
+        result = subprocess.run(
+            [*interpreter(medusa), "-c", READERS, str(tree)], cwd=tree.parent, input=json.dumps(names), capture_output=True,
+            text=True, check=True, env=env, timeout=60,
+        )
+        return json.loads(result.stdout.splitlines()[-1])
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError) as error:
+        raise Unreadable(f"medusa does not name the scanners of a file: {type(error).__name__}") from None
 
 
 def literal(node: ast.expr | None) -> object:
@@ -923,12 +958,12 @@ def cut(code: int, said: list[str], summary: dict, sizes: dict[str, tuple[int, i
     return None
 
 
-def keyed(medusa: str, tree: Path, names: dict[str, str], missed: list[str], env: dict[str, str]) -> str:
+def keyed(medusa: str, tree: Path, names: dict[str, str], coverage: list, env: dict[str, str]) -> str:
     binary = Path(medusa).resolve()
     info = binary.stat()
     key = hashlib.sha256(Path(__file__).read_bytes())
     key.update(f"\0{binary}\0{info.st_mtime_ns}\0{info.st_size}\0{os.environ.get('PATH', '')}\0".encode())
-    key.update("".join(f"{name}\0" for name in missed).encode() + b"\0")
+    key.update(json.dumps(coverage, sort_keys=True).encode() + b"\0")
     key.update("".join(f"{k}={v}\0" for k, v in sorted(env.items()) if k.startswith("MEDUSA_")).encode())
     for scratch, name in sorted(names.items()):
         path = tree / scratch
@@ -1002,14 +1037,17 @@ def scan(
             raise Uncovered("medusa's own types, exclusions and limits are unreadable from its source")
         names = relocated(names, tree, known)
         sizes = {names[scratch]: size for scratch, size in sized(tree).items() if taken(scratch, known)}
-        missed = sorted(set(names.values()) - sizes.keys())
-        scanned = len(sizes)
+        read = readers(medusa, tree, [scratch for scratch, name in names.items() if name in sizes], env)
+        if read is None:
+            print("security: this medusa does not name its scanners, so a file without one counts as covered", file=sys.stderr)
+        missed = sorted(name for scratch, name in names.items() if name not in sizes or read is not None and not read[scratch])
+        scanned = len(names) - len(missed)
         if not scanned:
             raise Uncovered(f"medusa scans none of its files, not covered: {shown(missed)}")
         over = oversized(sizes, known)
         if over:
             raise Uncovered(over)
-        key = keyed(medusa, tree, names, missed, env)
+        key = keyed(medusa, tree, names, [missed, read], env)
         hit = recalled(cache, key) if cache else None
         if hit is not None:
             return scanned, hit, missed

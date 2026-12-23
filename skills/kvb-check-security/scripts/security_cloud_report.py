@@ -60,7 +60,7 @@ def written(told: dict) -> None:
 
 def earlier(root: str) -> dict:
     """Returns:
-        What the last scan wrote, empty without one.
+        What the last scan wrote, empty without a readable one: then nothing is judged.
     """
     try:
         told = json.loads(private(root).read_text(encoding="utf-8"))
