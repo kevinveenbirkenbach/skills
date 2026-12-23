@@ -59,7 +59,7 @@ from .wiplimit import wip_setting
 
 __all__ = [
     "AGENTS_LIMIT", "BOARD_COLUMNS", "BOARD_LANES", "BOOKMARKS_LIMIT", "CLOCK", "FEEDBACK", "LATE", "NOTIFY", "POPUP_SOURCES", "POPUP_UNTIL", "QUERY_LIMIT",
-    "SETTINGS", "SPACE_AXES", "SPACE_LIMITS", "VIA_LIMIT", "Settings", "board_setting", "completed", "flag", "media_origins", "number_in", "section",
+    "SETTINGS", "SPACE_AXES", "SPACE_LIMITS", "VIA_LIMIT", "Settings", "agents_setting", "board_setting", "completed", "flag", "media_origins", "number_in", "section",
     "station_origins", "stream_origin", "valid_settings", "via_origin",
 ]
 
