@@ -65,7 +65,7 @@ class CloudCase(unittest.TestCase):
         self.stand_in("bin/gh", GH)
         self.env = {
             "PATH": f"{self.root / 'bin'}:/usr/bin:/bin", "HOME": str(self.home), "CLAUDE_CODE_REMOTE": "true", "GIT_CONFIG_NOSYSTEM": "1",
-            "PYTHONPATH": str(Path(jinja2.__file__).parents[1]),
+            "LC_ALL": "C.UTF-8", "PYTHONIOENCODING": "utf-8:surrogateescape", "PYTHONPATH": str(Path(jinja2.__file__).parents[1]),
             "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.org", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.org",
         }
         self.forge({})
@@ -330,16 +330,16 @@ class TestMergeFix(CloudCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(done.stdout.splitlines()[0], "hits=1 in_head=0 candidates=1")
         self.assertIn("origin/side", done.stdout)
-        self.git(self.seed, "switch", "-q", "-c", "later")
+        self.git(self.seed, "switch", "-q", "-c", "later\u2028two")
         self.commit(self.seed, {"b.txt": "b\n"}, "feat: retry again")
-        self.git(self.seed, "push", "-q", "origin", "later")
+        self.git(self.seed, "push", "-q", "origin", "later\u2028two")
         again = self.search()
-        self.assertIn("1 branches of origin are not fetched, such as later", again.stderr)
+        self.assertIn("1 branches of origin are not fetched, such as later two:", again.stderr)
         self.follow(again)
         self.assertEqual(self.search().stdout.splitlines()[0], "hits=2 in_head=0 candidates=2")
         self.commit(self.seed, {"c.txt": "c\n"}, "feat: retry once more")
-        self.git(self.seed, "push", "-q", "origin", "later")
-        self.git(self.repo, "fetch", "-q", "--no-write-fetch-head", "--refmap=", "origin", "later")
+        self.git(self.seed, "push", "-q", "origin", "later\u2028two")
+        self.git(self.repo, "fetch", "-q", "--no-write-fetch-head", "--refmap=", "origin", "later\u2028two")
         self.follow(self.search())
         self.assertEqual(self.search().stdout.splitlines()[0], "hits=3 in_head=0 candidates=3")
 
@@ -382,13 +382,13 @@ class TestAware(CloudCase):
 
     def test_a_refusal_is_named_keeps_what_was_found_and_is_not_remembered(self):
         listed = {"repos/me/demo/pulls": [pull(7), pull(8)], **{f"repos/me/demo/pulls/{number}/files": [{"filename": "deploy.sh"}] for number in (7, 8)}}
-        diffs = {f"repos/me/demo/pulls/{number} diff": "" for number in (7, 8)}
-        for answers, kinds, refused in (({}, [], "requests of me/demo are"), (listed, ["pr-path"] * 2, "lines of me/demo#7 are"), ({**listed, **diffs}, ["pr-path"] * 2, "")):
+        diffs = {f"repos/me/demo/pulls/{number} diff": "+caf\udce9\n" for number in (7, 8)}
+        for answers, kinds, refused in (({}, [], "requests of me/demo are not compared: gh: Not Found"), ({"repos/me/demo/pulls": "<html>"}, [], "requests of me/demo are not compared: repos/me/demo/pulls?state=open answered no JSON"), (listed, ["pr-path"] * 2, "lines of me/demo#7 are not compared: gh: Not Found"), ({**listed, **diffs}, ["pr-path"] * 2, "")):
             with self.subTest(answers=list(answers)):
                 self.forge(answers)
                 found, said = self.score({"deploy.sh": DEPLOY})
                 self.assertEqual([match["kind"] for match in found["matches"]], kinds)
-                self.assertIn(f"{refused} not compared: gh: Not Found" if refused else "", said)
+                self.assertIn(refused, said)
                 self.assertEqual(bool(said), bool(refused), said)
 
     def test_a_name_with_a_line_break_forges_no_score(self):
@@ -401,7 +401,8 @@ class TestAware(CloudCase):
 
     def test_a_twin_on_a_branch_that_is_not_fetched_is_no_score_of_100(self):
         self.commit(self.seed, {"src/other.py": DEPLOY}, "feat: other")
-        self.git(self.seed, "push", "-q", "origin", "main:twin")
+        self.git(self.seed, "push", "-q", "origin", "main:twin", "main:refs/tags/v9")
+        self.git(self.repo, "fetch", "-q", "origin", "tag", "v9")
         (self.repo / "src" / "other.py").write_text(DEPLOY, encoding="utf-8")
         self.git(self.repo, "add", "-A")
         self.forge({"repos/me/demo/pulls": []})

@@ -147,7 +147,7 @@ def gh(command: list[str]) -> str | None:
     """Returns:
         What the command prints, None when a cloud session refuses it.
     """
-    done = subprocess.run(command, capture_output=True, text=True, check=False)
+    done = subprocess.run(command, capture_output=True, text=True, errors="replace", check=False)
     return None if done.returncode != 0 and cloudside.cloud() else done.stdout
 
 

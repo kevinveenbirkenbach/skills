@@ -83,7 +83,7 @@ def describe(sha: str) -> str:
     branches = git("branch", "-a", "--contains", sha, "--format=%(refname:short)").stdout.split()
     files = [f for f in git("show", "--name-only", "--format=", sha).stdout.split("\n") if f]
     shown = ",".join(branches[:3]) + (f",+{len(branches) - 3}" if len(branches) > 3 else "")
-    return f"{subject}\t{shown or '-'}\t{len(files)} files: {','.join(files[:5])}"
+    return f"{subject}\t{cloudside.plain(shown) or '-'}\t{len(files)} files: {','.join(files[:5])}"
 
 
 def lacking() -> str:

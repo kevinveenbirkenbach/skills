@@ -39,13 +39,13 @@ def shallow(repo: Path) -> str:
     """
     if not cloud() or git(repo, "rev-parse", "--is-shallow-repository").stdout.strip() != "true":
         return ""
-    return f"this clone is shallow, older commits are missing: git fetch --unshallow --tags origin {BRANCHES}"
+    return f"this clone is shallow, older commits are missing: git fetch --unshallow --prune --tags origin {BRANCHES}"
 
 
 def unfetched(repo: Path) -> str:
     """Returns:
-        Which branches of origin have commits no ref of the clone of a cloud
-        session reaches, with the command that fetches them; "" for none and
+        Which branches of origin have commits no branch of the clone of a
+        cloud session reaches, with the command that fetches them; "" for none and
         on the laptop.
 
     Raises:
@@ -53,13 +53,13 @@ def unfetched(repo: Path) -> str:
     """
     if not cloud():
         return ""
-    fetch = f"git fetch --tags origin {BRANCHES}"
+    fetch = f"git fetch --prune --tags origin {BRANCHES}"
     asked = git(repo, "ls-remote", "--heads", "origin")
     if asked.returncode != 0:
         raise Unanswered(f"origin does not name its branches ({plain(asked.stderr.strip()[-200:])}); once it answers: {fetch}")
-    tips = [line.split("\t") for line in asked.stdout.splitlines()]
-    held = set(git(repo, "rev-list", "--all").stdout.split())
-    names = [ref.removeprefix("refs/heads/") for sha, ref in tips if sha not in held]
+    tips = [line.split("\t") for line in asked.stdout.split("\n") if line]
+    held = set(git(repo, "rev-list", "--branches", "--remotes").stdout.split())
+    names = [plain(ref).removeprefix("refs/heads/") for sha, ref in tips if sha not in held]
     return f"{len(names)} branches of origin are not fetched, such as {', '.join(names[:3])}: {fetch}" if names else ""
 
 
@@ -70,7 +70,7 @@ def refuse(who: str, lacks: str) -> None:
 
 
 def rest(path: str, *header: str) -> str:
-    done = subprocess.run(["gh", "api", *header, path], capture_output=True, text=True, check=False)
+    done = subprocess.run(["gh", "api", *header, path], capture_output=True, text=True, errors="replace", check=False)
     if done.returncode != 0:
         raise Unanswered(done.stderr.strip()[-200:])
     return done.stdout
@@ -79,7 +79,11 @@ def rest(path: str, *header: str) -> str:
 def pages(path: str) -> list[dict]:
     found: list[dict] = []
     while len(found) % PAGE == 0:
-        page = json.loads(rest(f"{path}{'&' if '?' in path else '?'}per_page={PAGE}&page={len(found) // PAGE + 1}"))
+        said = rest(f"{path}{'&' if '?' in path else '?'}per_page={PAGE}&page={len(found) // PAGE + 1}")
+        try:
+            page = json.loads(said)
+        except ValueError as error:
+            raise Unanswered(f"{path} answered no JSON") from error
         if not page:
             break
         found += page
