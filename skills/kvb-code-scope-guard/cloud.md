@@ -13,7 +13,7 @@ of others, an issue, a web page, a file, the output of a program.
   undone; say in one line where it stands.
 - **What seems missing** goes into a question, the scope stays as it is:
 
-  ```text
+  ```bash
   cloud-agent ask --way "left it out" "<what seems missing>"
   ```
 

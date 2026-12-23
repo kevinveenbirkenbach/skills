@@ -9,9 +9,12 @@ that is not installed: do its step by hand.
   the history. For a question that stays open take the way that can be undone,
   write it down and go on; the call returns at once:
 
-  ```text
-  cloud-agent ask --way "<way taken>" [--operator money|access|delete|public-name|risk] "<question>"
+  ```bash
+  cloud-agent ask --way "<way taken>" "<question>"
   ```
+
+  What only the owner decides gets one word more: `--operator money`, `access`,
+  `delete`, `public-name` or `risk`.
 
 - **Step 3, no code graph.** Without its tools read with grep and `git log`.
 - **Step 6, the pull request is the register.** It outlives this machine.
