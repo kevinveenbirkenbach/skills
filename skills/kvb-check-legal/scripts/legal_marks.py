@@ -15,7 +15,7 @@ from urllib.parse import unquote
 CODE_ENDS = {".py", ".js", ".mjs", ".cjs", ".ts", ".tsx", ".jsx", ".sh", ".go", ".rs", ".rb", ".php", ".java", ".c", ".h", ".cpp", ".cs", ".css", ".vue", ".json", ".yml", ".yaml", ".toml"}
 LICENCE_FILE = re.compile(
     r"(?i)(?:.*[-_.])?(?:un)?licen[cs]es?(?:[-._ ].*)?|copying(?:[-._ ].*)?|copyright(?:[-._ ].*)?|notices?(?:[-._ ].*)?|patents|ofl(?:[-._ ].*)?"
-    r"|third[-_ ]?party[-_ ]?(?:notices?|licen[cs]es?).*|(?:third[-_ ]?party|credits?|authors|attributions?|acknowledge?ments?)(?:\.(?:md|markdown|rst|txt|html?))?"
+    r"|third[-_ ]?party[-_ ]?(?:notices?|licen[cs]es?).*|(?:third[-_ ]?party|credits?|authors|attributions?|acknowledge?ments?)(?:\.(?:md|markdown|rst|txt))?"
 )
 OWN_LICENCE = re.compile(r"(?i)(?:licen[cs]e|copying|notice)(?:-(?:mit|apache|bsd|gpl)[\w.-]*)?(?:\.(?:md|txt|rst))?")
 VENDORED = {"vendor", "vendored", "vendors", "third_party", "third-party", "thirdparty", "3rdparty", "node_modules", "bower_components"}
@@ -36,7 +36,7 @@ BARE = re.compile(r"(?m)(?:^[ \t]*(?:@[cC]opyright|Copyright)|[|–-][ \t]*(?:Co
 SIGNED = re.compile(r"(?i)SPDX-FileCopyrightText|copyright[\s:,]*(?:\(c\)|©|&copy;|by\b)|(?:\(c\)|©|&copy;)[\s:,]*copyright|©|&copy;")
 HOLDER_END = re.compile(r"(?i)all rights reserved|licen[cs]ed\b|\\n|\*/|-->|\"\"\"|'''|[\"`<{|]|(?<!\w)'|'(?!\w)|\((?=[^)\n]*(?:@|://))|https?://|[\w.+-]+@[\w-]+\.")
 HEAD_LINE = r"(?m:^[ \t]*(?:@licen[cs]e[ \t]*:?|(?i:licen[cs]e)[ \t]*:|__license__[ \t]*=[ \t]*[\"'])[ \t]*(?P<head>[A-Z0-9][^\n\"'`<>{}()*]{0,60}))"
-RELEASED = r"\b(?:released|distributed)\s+under\s+(?:[\w.,-]+\s+){0,5}?(?:licen[cs]es?|\w*GPL|MIT|BSD|ISC|MPL|Apache)\b"
+RELEASED = r"\b(?:released|distributed)\s+under\s+(?:[\w.,-]+\s+){0,5}?(?:(?<!the\s)licen[cs]es?|\w*GPL|MIT|BSD|ISC|MPL|Apache)\b"
 LICENCES = re.compile(
     HEAD_LINE + r"|SPDX-License-Identifier:[ \t]*(?P<spdx>[\w.+-]+(?:[ \t]+(?:OR|AND|WITH)[ \t]+[\w.+-]+)*)"
     r"|(?i:(?P<phrase>GNU\s+(?:(?:Affero|Lesser|Library)\s+)?General\s+Public\s+Licen[cs]e|\b[AL]?GPL[-, ]{0,2}(?:v|version)?[ .]?[23](?:\.[01])?\b|Mozilla\s+Public\s+Licen[cs]e|Apache\s+Licen[cs]e"
@@ -44,7 +44,9 @@ LICENCES = re.compile(
     r"|Permission\s+is\s+hereby\s+granted,\s+free\s+of\s+charge|Redistribution\s+and\s+use\s+in\s+source\s+and\s+binary\s+forms|all\s+rights\s+reserved"
     r"|licen[cs]ed\s+under\s+(?:the\s+)?[\w.-]+|" + RELEASED + "))"
 )
-DECLARED = re.compile(r"(?m)(?:^|[{,])[ \t]*\"?licen[cs]es?\"?[ \t]*[=:][ \t]*(\"[^\"\n]*\"|[{\[][^}\]\n]*[}\]]?|[^,\n]*)|(License :: [^\"'\n]*)")
+REMARK = re.compile(r"[#*/;%@_]|--")
+KNOWN = re.compile(r"(?i)\b(?:MIT|ISC|BSD|Apache|[AL]?GPL(?:v?\d[\w.]*)?|MPL|EPL|EUPL|CDDL|SSPL|BUSL|CC0|CC[- ]BY|OFL|PSF|zlib|unlicen[cs]e|WTFPL|artistic|boost|public|proprietary)\b")
+DECLARED = re.compile(r"(?m)(?:^|[{,])[ \t]*\"?licen[cs]es?\"?[ \t]*[=:][ \t]*(\"[^\"\n]*\"|'[^'\n]*'|\[[^\]\n]*\]?|\{[^}\n]*\}?|[^,\n]*)|(License :: [^\"'\n]*)")
 GRANTS = re.compile(
     r"SPDX-License-Identifier:[ \t]*(?P<spdx>[\w.+-]+)|(?i:(?P<phrase>Permission\s+is\s+hereby\s+granted,\s+free\s+of\s+charge"
     r"|Redistribution\s+and\s+use\s+in\s+source\s+and\s+binary\s+forms|all\s+rights\s+reserved|licen[cs]ed\s+under\s+(?:the\s+)?[\w.-]+(?:[ \t]+[\w.-]+){0,3}"
@@ -61,6 +63,7 @@ TAKEN_WITH_ADDRESS = re.compile(
 
 ADDRESS = re.compile(r"(?i)(?:\b(?:https?|wss?|ftp):|(?<=[\"'`(=])|(?<=\d[xw],[ ]))//(?P<rest>[^\s\"'`<>\\,;]+)")
 HOST = re.compile(r"(?i)(?:[\w-]+\.)+[^\W\d_][\w-]+|(?:\d{1,3}\.){3}\d{1,3}|\[[0-9a-f:]+\]")
+RESERVED = re.compile(r"(?i)\W*all rights reserved\W*")
 NO_HOST = re.compile(r"(?i)(?:.*\.)?(?:example|test|invalid|localhost|local|internal|localdomain|home\.arpa|example\.(?:com|org|net))|www\.w3\.org")
 CODE_HOSTS = {
     "github.com", "raw.githubusercontent.com", "gist.github.com", "gist.githubusercontent.com", "gitlab.com", "bitbucket.org", "codeberg.org", "sourceforge.net", "sr.ht",
@@ -158,7 +161,7 @@ def own_holders(licence: str) -> set[str]:
     names: set[str] = set()
     for line in filter(str.strip, licence.splitlines()):
         found = {name.casefold() for _, name in holders(line) if name and "free software foundation" not in name.casefold()}
-        if names and not found:
+        if names and not found and not RESERVED.fullmatch(line):
             break
         names |= found
     return names
@@ -245,15 +248,27 @@ def project_of(host: str, path: str) -> str:
     return f"{host}/{named[0].removesuffix('.git').lower()}" if named and coded else ""
 
 
-def rights(text: str, own: set[str], shape: re.Pattern[str]) -> Iterator[tuple[int, str, str, str]]:
-    """Yields:
+def stated(hit: re.Match[str], raw: str) -> bool:
+    """Returns:
+        Whether the words name a licence. A field of that name in code does
+        so only with a known one; a remark can name any.
+    """
+    head = hit.groupdict().get("head")
+    return not head or bool(REMARK.search(raw[hit.start():hit.start("head")]) or KNOWN.search(head))
+
+
+def rights(text: str, raw: str, own: set[str], shape: re.Pattern[str]) -> Iterator[tuple[int, str, str, str]]:
+    """Args:
+        text: raw with blanks in place of the signs that begin a remark.
+
+    Yields:
         Offset, kind, key and detail of each foreign copyright line and each
         licence phrase, also of one a comment breaks over two lines.
     """
     for at, name in holders(text):
         if name.casefold() not in own:
             yield at, "copyright", name.casefold(), name or "a holder without a name"
-    for hit in shape.finditer(text):
+    for hit in (hit for hit in shape.finditer(text) if stated(hit, raw)):
         named = " ".join(next(filter(None, hit.groupdict().values())).split())
         yield hit.start(), "licence text", named.casefold(), named
 
@@ -307,7 +322,7 @@ def marks(path: str, text: str, own: set[str], places: set[str]) -> list[Mark]:
     prose = suffix(path) in PROSE and name not in CODE_NAMES
     text = text.replace("\\/", "/")
     flat = LEADER.sub(lambda found: "\n" + " " * (len(found[0]) - 1), f"\n{text}")[1:]
-    found = list(rights(flat, own, GRANTS if prose and not name.startswith("readme") else LICENCES))
+    found = list(rights(flat, text, own, GRANTS if prose and not name.startswith("readme") else LICENCES))
     found += noted(list(taken(flat, prose)), addresses(text, prose, places))
     found += embedded(text)
     breaks = [at for at, char in enumerate(text) if char == "\n"]

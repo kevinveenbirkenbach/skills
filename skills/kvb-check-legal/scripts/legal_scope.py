@@ -119,19 +119,17 @@ class Branch:
 
         Returns:
             The indexes that count for each requirements file: pip applies
-            an option to all files it reads in one run.
+            an option to all files that one install reads.
         """
         waiting = [path for path, form in self.forms.items() if form in manifests.INCLUDING]
-        runs, named = {path: {path} for path in waiting}, {}
+        named, links = {}, {}
         for path in waiting:
-            named[path], places = self.reading(path)
-            for place in places:
-                if place not in runs:
-                    runs[place], self.forms[place] = {place}, manifests.REQUIREMENTS
+            named[path], links[path] = self.reading(path)
+            for place in links[path]:
+                if place not in waiting:
+                    self.forms[place] = manifests.REQUIREMENTS
                     waiting.append(place)
-                run = runs[path] | runs[place]
-                runs |= dict.fromkeys(run, run)
-        return {path: [index for one in sorted(runs[path]) for index in named[one]] for path in waiting}
+        return shared(named, links)
 
     def reading(self, path: str) -> tuple[list[str], list[str]]:
         """Returns:
@@ -187,18 +185,56 @@ class Branch:
             What the nearest lockfile beside or above path pins for the
             package within the range, the package itself when it pins none.
         """
-        above = [(need.registry, folder) for folder in PurePosixPath(path).parents if (need.registry, folder) in self.locks]
-        nearest = self.locks[above[0]] if above else []
-        pins = [pin for lock, blob in nearest for pin in self.needs(lock, blob, "the versions it pins cannot be read")]
-        return [pin._replace(part=need.part) for pin in fitting(need, pins)] or [need]
+        folder = next((folder for folder in PurePosixPath(path).parents if (need.registry, folder) in self.locks), None)
+        if folder is None:
+            return [need]
+        pins = [pin for lock, blob in self.locks[need.registry, folder] for pin in self.needs(lock, blob, "the versions it pins cannot be read")]
+        return [pin._replace(part=need.part) for pin in fitting([need, *self.forced(path, folder)], pins)] or [need]
+
+    def forced(self, path: str, folder: PurePosixPath) -> list[manifests.Need]:
+        """Returns:
+            What path and the manifests beside the lockfile in folder force on
+            any package that asks for something else.
+        """
+        asking = dict.fromkeys([(path, self.after[path]), *self.locks.get(("", folder), [])])
+        return [need for one, blob in asking for need in self.needs(one, blob, "the versions it forces cannot be read") if need.part in manifests.FORCED]
 
 
-def fitting(need: manifests.Need, pins: list[manifests.Need]) -> list[manifests.Need]:
+def shared(named: dict[str, list[str]], links: dict[str, list[str]]) -> dict[str, list[str]]:
+    """Args:
+        named: the indexes that each requirements file names itself.
+        links: the files that each one includes.
+
+    Returns:
+        The indexes of every install that reads the file.
+    """
+    beside: dict[str, list[str]] = {path: [] for path in named}
+    for run in (reached(path, links) for path in named):
+        for path in run:
+            beside[path] += [index for one in run for index in named[one]]
+    return beside
+
+
+def reached(path: str, links: dict[str, list[str]]) -> list[str]:
     """Returns:
-        The pins of the package that its range lets in, and those from
+        path and every file that an install of it reads.
+    """
+    run = [path]
+    for one in run:
+        run += [place for place in dict.fromkeys(links[one]) if place not in run]
+    return run
+
+
+def fitting(asks: list[manifests.Need], pins: list[manifests.Need]) -> list[manifests.Need]:
+    """Args:
+        asks: the package, and what the manifests force on any package.
+
+    Returns:
+        The pins of the package that one of them lets in, and those from
         another source, whose versions tell nothing here.
     """
-    return [pin for pin in pins if pin.name == need.name and (pin.registry != need.registry or ranges.lets_in(need.asked, pin.version, need.registry))]
+    need, ranged = asks[0], [ask.asked for ask in asks if ask.name == asks[0].name]
+    return [pin for pin in pins if pin.name == need.name and (pin.registry != need.registry or any(ranges.lets_in(asked, pin.version, need.registry) for asked in ranged))]
 
 
 def marked(branch: Branch, file: change.File) -> list[Row]:
@@ -279,15 +315,16 @@ def left_behind(branch: Branch, final: list[Row]) -> list[Row]:
 
     Returns:
         What a commit in between brought and HEAD no longer holds, each with
-        the first such commit. Addresses count only at HEAD: nobody loads the
-        page of a commit in between.
+        the first such commit; what only moved is held. Addresses count only
+        at HEAD: nobody loads the page of a commit in between.
     """
     held = {*branch.before.values(), *branch.after.values()}
-    told, rows = {(row.kind, row.path, row.detail) for row in final}, []
+    told, rows, moved = {(row.kind, row.path, row.detail) for row in final}, [], change.moved(branch.repo, branch.start, branch.head)
     for commit, file in change.passing(branch.repo, branch.start, branch.head):
         for row in [] if file.after in held or branch.form(file.path) else rows_of(branch, file, 0):
             sign = (row.kind, row.path, row.detail or ("" if row.kind == "vendored" else file.after))
-            if (row.kind, row.change) in COPIED and sign not in told:
+            later = (row.kind, moved.get(row.path, row.path), sign[2])
+            if (row.kind, row.change) in COPIED and not {sign, later} & told:
                 told.add(sign)
                 rows.append(row._replace(change=f"only in {commit[:10]}"))
     return rows

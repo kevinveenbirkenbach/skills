@@ -36,6 +36,10 @@ def full(numbers: Release) -> Release:
     return (*numbers, *(0,) * PARTS)[:PARTS]
 
 
+def numbers(named: str) -> Release:
+    return tuple(int(part) for part in named.split(".") if part.isdigit())
+
+
 def term(sign: str, named: str, registry: str) -> Term:
     """Args:
         named: the version of the condition, perhaps with a wildcard.
@@ -43,12 +47,12 @@ def term(sign: str, named: str, registry: str) -> Term:
             stands for all that are compatible with it; for pypi `<=1` ends
             at 1.0, for the others before 2.0.
     """
-    numbers = tuple(int(part) for part in named.split(".") if part.isdigit())
-    start = full(numbers)
-    if not numbers:
+    given = numbers(named)
+    start = full(given)
+    if not given:
         return Term(sign, start, NEVER)
-    whole = named[-1] in "xX*" or (len(numbers) < 3 and sign in (("", "=") if registry == "pypi" else ("", "=", "<=", ">")))
-    at = fixed("^" if sign == "" and registry == "crates" else sign, numbers, whole)
+    whole = named[-1] in "xX*" or (len(given) < 3 and sign in (("", "=") if registry == "pypi" else ("", "=", "<=", ">")))
+    at = fixed("^" if sign == "" and registry == "crates" else sign, given, whole)
     return Term(sign, start, full((*start[:at], start[at] + 1)))
 
 
@@ -86,13 +90,15 @@ def terms(asked: str, registry: str) -> list[list[Term]]:
 def lets_in(asked: str, version: str, registry: str) -> bool:
     """Returns:
         Whether the version fits; a tag, or a range in no form known here,
-        lets in any.
+        lets in any. So does a bound such as `>1.0-beta.3` any 1.0, since
+        fits compares only numbers.
     """
     try:
         ways = terms(asked, registry)
+        early = {full(numbers(named)) for _, named, rest in TERM.findall(asked) if rest}
+        return any(release in early or fits(release, ways) for _, release, _ in read(version, registry))
     except ValueError:
         return True
-    return any(fits(release, ways) for _, release, _ in read(version))
 
 
 def ends(versions: list[str], asked: str, registry: str) -> tuple[str, str]:
@@ -108,7 +114,7 @@ def ends(versions: list[str], asked: str, registry: str) -> tuple[str, str]:
         ValueError: no version fits, or the range cannot be read.
     """
     ways = terms(asked, registry)
-    fitting = [(*told, version) for version in versions for told in read(version) if fits(told[1], ways)]
+    fitting = [(*told, version) for version in versions for told in read(version, registry) if fits(told[1], ways)]
     if not fitting:
         raise ValueError(f"no released version fits {asked}")
     pool = [entry for entry in fitting if entry[0]] or fitting
@@ -119,16 +125,18 @@ def fits(release: Release, ways: list[list[Term]]) -> bool:
     return any(all(one.holds(release) for one in way) for way in ways)
 
 
-def read(version: str) -> list[tuple[bool, Release, tuple]]:
+def read(version: str, registry: str) -> list[tuple[bool, Release, tuple]]:
     """Returns:
         Whether the version is a final one, its numbers, and what orders two
-        with the same numbers; nothing for a version without numbers.
+        with the same numbers: for pypi a dev release comes before all
+        others. Nothing for a version without numbers.
     """
     found = RELEASED.fullmatch(version)
     if not found:
         return []
-    rest = tuple((0, int(part), "") if part.isdigit() else (1, 0, part) for part in REST.findall(found[2].lower()))
-    return [(bool(FINAL.fullmatch(found[2])), full(tuple(map(int, found[1].split(".")))), rest)]
+    parts = REST.findall(found[2].lower())
+    rest = [(0, int(part), "") if part.isdigit() else (-1 if registry == "pypi" and part == "dev" else 1, 0, part) for part in parts]
+    return [(bool(FINAL.fullmatch(found[2])), full(numbers(found[1])), (*rest, (0, -1, "")))]
 
 
 def from_below(way: list[Term]) -> bool:

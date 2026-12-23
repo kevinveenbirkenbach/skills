@@ -32,6 +32,7 @@ LISTED = re.compile(r"""["']([^"']+)["']""")
 INCLUDE = re.compile(r"(?m)^[ \t]*(?:-[rc]|--(?:r|c)[\w-]*)[ \t=]*([^\s#]+)")
 EDITABLE = re.compile(r"(?:-e|--editable)[\s=]+(.+)")
 ELSEWHERE_KEYS = ("git", "path", "url", "file", "registry", "registry-index", "source", "index")
+FORCED = {"overrides", "resolutions", "pnpm", "uv override-dependencies"}
 LOCAL_KEYS = {"virtual", "editable"}
 PLACE_KEYS = ("url", "git", "path", "vcs", "archive", "directory", "registry")
 LARGE = 32 << 20
@@ -209,16 +210,22 @@ def plain(name: str) -> str:
 
 
 def requirements(text: str) -> Iterator[Need]:
+    yield from behind(options(text), filter(None, map(requirement, told(text))))
+
+
+def told(text: str) -> list[str]:
+    """Returns:
+        The lines of a requirements file as pip reads them, without remarks.
+    """
     whole = re.sub(r"\\\n", " ", re.sub(r"(?m)^[ \t]*#.*$", "", text))
-    lines = [re.sub(r"(?:^|\s)#.*", "", line).strip() for line in whole.splitlines()]
-    yield from behind(options(text), filter(None, map(requirement, lines)))
+    return [re.sub(r"(?:^|\s)#.*", "", line).strip() for line in whole.splitlines()]
 
 
 def options(text: str) -> list[str]:
     """Returns:
         Where the options of a requirements file say to look for packages.
     """
-    return [index for line in re.sub(r"\\\n", " ", text).splitlines() if line.lstrip().startswith("-") for index in INDEX.findall(line)]
+    return [index for line in told(text) if line.startswith("-") for index in INDEX.findall(line)]
 
 
 def included(form: Format, text: str) -> list[str]:
@@ -231,9 +238,9 @@ def included(form: Format, text: str) -> list[str]:
     try:
         dynamic = at(tomllib.loads(text), "tool", "setuptools", "dynamic")
         named = [table.get("file") or [] for table in (at(dynamic, "dependencies"), *at(dynamic, "optional-dependencies").values())]
-    except (ValueError, AttributeError):
+        return [name for names in named for name in ([names] if isinstance(names, str) else names) if isinstance(name, str)]
+    except (ValueError, AttributeError, TypeError, RecursionError):
         return []
-    return [name for names in named for name in ([names] if isinstance(names, str) else names)]
 
 
 def behind(indexes: list[str], needs: Iterable[Need]) -> Iterator[Need]:
