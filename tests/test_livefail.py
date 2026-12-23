@@ -1,0 +1,344 @@
+from __future__ import annotations
+
+import collections
+import contextlib
+import importlib.util
+import io
+import json
+import os
+import queue
+import re
+import subprocess
+import sys
+import tempfile
+import textwrap
+import time
+import unittest
+from pathlib import Path
+
+LIVEFAIL = Path(__file__).resolve().parents[1] / "skills" / "kvb-org-queue" / "scripts" / "livefail.py"
+SECONDS = re.compile(r"\d+\.\d+s")
+DEADLINE = 60
+MADE = """
+    import pathlib, time, unittest
+    import pytest
+
+    HERE = pathlib.Path(__file__).parent
+
+    def test_passes():
+        pass
+
+    def test_fails():
+        assert 1 == 2
+
+    @pytest.fixture
+    def database():
+        raise RuntimeError("no database")
+
+    def test_setup_fails(database):
+        pass
+
+    class TestParts(unittest.TestCase):
+        def test_parts(self):
+            for part in ("bolt", "nut"):
+                with self.subTest(part=part):
+                    self.assertEqual(part, "bolt")
+"""
+WAITS = """
+    def test_slow():
+        while not (HERE / "go").exists():
+            time.sleep(0.01)
+"""
+FAILURES = {
+    ("test_made.py::test_fails", "call", "assert 1 == 2"),
+    ("test_made.py::test_setup_fails", "setup", "RuntimeError: no database"),
+    ("test_made.py::TestParts::test_parts (part='nut')", "call", "AssertionError: 'nut' != 'bolt'"),
+}
+XDIST = unittest.skipUnless(importlib.util.find_spec("xdist"), "needs pytest-xdist")
+
+
+def random_text(length: int) -> str:
+    return "".join("aB3dE5gH7jK9mN1pQ2rS4tU6"[index * 7 % 24] for index in range(length))
+
+
+def load():
+    spec = importlib.util.spec_from_file_location("livefail_under_test", LIVEFAIL)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def named(rows: list[dict]) -> set[tuple[str, str, str]]:
+    return {(row["test"], row["phase"], row["error"].splitlines()[0]) for row in rows}
+
+
+@unittest.skipUnless(importlib.util.find_spec("pytest"), "needs pytest")
+class LivefailCase(unittest.TestCase):
+    def setUp(self) -> None:
+        kept = tempfile.TemporaryDirectory()
+        self.addCleanup(kept.cleanup)
+        self.folder = Path(kept.name).resolve() / "made"
+        self.folder.mkdir()
+        self.live = self.folder.parent / "live.jsonl"
+        self.plain = {key: value for key, value in os.environ.items() if not key.startswith(("PYTEST_", "KVB_LIVEFAIL"))}
+
+    def made(self, *parts: str) -> None:
+        (self.folder / "test_made.py").write_text("".join(map(textwrap.dedent, parts)), encoding="utf-8")
+
+    def command(self, *args: str) -> list[str]:
+        return [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", *args]
+
+    def loaded(self, live: Path | None) -> dict[str, str]:
+        given = {} if live is None else {"KVB_LIVEFAIL": str(live)}
+        return {**self.plain, "PYTHONPATH": str(LIVEFAIL.parent), **given}
+
+    def run_made(self, *args: str, env: dict[str, str]) -> subprocess.CompletedProcess:
+        return subprocess.run(self.command(*args), cwd=self.folder, env=env, capture_output=True, text=True, errors="backslashreplace", check=False, timeout=DEADLINE)
+
+    def rows(self) -> list[dict]:
+        return [json.loads(line) for line in self.live.read_text(encoding="utf-8").splitlines()] if self.live.exists() else []
+
+
+class TestLiveFile(LivefailCase):
+    def read_while_running(self, *args: str) -> list[dict]:
+        """Returns:
+            What the live file held after the run, checked to be the three
+            failures it held while test_slow was still waiting.
+        """
+        self.made(MADE, WAITS)
+        with subprocess.Popen(self.command("-p", "livefail", *args), cwd=self.folder, env=self.loaded(self.live),
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as run:
+            try:
+                deadline = time.monotonic() + DEADLINE
+                while len(self.rows()) < len(FAILURES) and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                early = self.rows()
+                self.assertIsNone(run.poll())
+            finally:
+                (self.folder / "go").touch()
+            self.assertEqual(run.wait(DEADLINE), 1)
+        self.assertEqual(named(early), FAILURES)
+        self.assertEqual(self.rows(), early)
+        return early
+
+    def test_every_failure_stands_in_the_file_while_a_later_test_still_runs(self):
+        rows = self.read_while_running()
+        self.assertEqual([(row["done"], row["all"]) for row in rows], [(2, 5), (3, 5), (4, 5)])
+        self.assertEqual(self.live.stat().st_mode & 0o777, 0o600)
+
+    @XDIST
+    def test_two_workers_write_each_failure_once_and_count_the_tests_of_both(self):
+        rows = self.read_while_running("-n", "2")
+        done = [row["done"] for row in rows]
+        self.assertEqual(done, sorted(done))
+        self.assertLessEqual(done[-1], 5)
+        self.assertGreaterEqual(done[-1], len(FAILURES))
+        self.assertEqual({row["all"] for row in rows}, {5})
+
+    @XDIST
+    def test_a_worker_that_dies_is_one_failure_of_the_test_it_ran(self):
+        self.made("import os\ndef test_dies():\n    os._exit(3)\ndef test_passes():\n    pass\n")
+        self.run_made("-p", "livefail", "-n", "2", env=self.loaded(self.live))
+        self.assertEqual([row["test"] for row in self.rows()], ["test_made.py::test_dies"])
+
+    def test_a_test_that_fails_in_call_and_teardown_and_a_strict_xpass_are_written(self):
+        self.made("""
+            import pytest
+
+            @pytest.fixture
+            def closing():
+                yield
+                raise ValueError("still open")
+
+            def test_twice(closing):
+                assert not "left"
+
+            @pytest.mark.xfail(strict=True, reason="known")
+            def test_mended():
+                pass
+
+            @pytest.mark.xfail
+            def test_known():
+                assert False
+
+            def test_parts_and_more(subtests):
+                with subtests.test("first", size=1):
+                    assert False
+                raise KeyError("more")
+        """)
+        self.run_made("-p", "livefail", env=self.loaded(self.live))
+        self.assertEqual([(row["test"].partition("::")[2], row["phase"]) for row in self.rows()], [
+            ("test_twice", "call"), ("test_twice", "teardown"), ("test_mended", "call"),
+            ("test_parts_and_more [first] (size=1)", "call"), ("test_parts_and_more", "call"),
+        ])
+
+
+class TestTheRunStaysAsItIs(LivefailCase):
+    def seen(self, *args: str, env: dict[str, str]) -> tuple[int, str, str]:
+        run = self.run_made(*args, env=env)
+        return run.returncode, SECONDS.sub("s", run.stdout), SECONDS.sub("s", run.stderr)
+
+    def test_the_output_is_the_same_without_the_variable_and_with_it(self):
+        self.made(MADE)
+        without = self.seen(env=self.plain)
+        self.assertEqual(without[0], 1)
+        self.assertEqual(self.seen("-p", "livefail", env=self.loaded(None)), without)
+        self.assertEqual(list(self.folder.parent.iterdir()), [self.folder])
+        self.assertEqual(self.seen("-p", "livefail", env=self.loaded(self.live)), without)
+        self.assertEqual(named(self.rows()), FAILURES)
+
+    def test_a_file_that_cannot_be_written_gives_one_warning_and_the_same_end(self):
+        self.made(MADE)
+        end = self.seen("-W", "error", env=self.plain)
+        for path in ("/dev/full", self.folder.parent / "missing" / "live.jsonl", self.folder):
+            with self.subTest(path=path):
+                code, out, err = self.seen("-W", "error", "-p", "livefail", env=self.loaded(path))
+                warnings = [line for line in out.splitlines() if line.startswith("livefail: ")]
+                self.assertEqual(len(warnings), 1, out)
+                self.assertIn(str(path), warnings[0])
+                self.assertEqual((code, out.splitlines()[-1], err), (end[0], end[1].splitlines()[-1], end[2]))
+
+    def test_a_pytest_a_test_starts_writes_nothing_and_finds_the_standard_library(self):
+        inner = "def test_inner():\n    import queue\n    assert queue.__file__ == {!r}\n    assert False, 'inner'\n"
+        self.made(f"""
+            import subprocess, sys
+
+            def test_outer(tmp_path):
+                (tmp_path / "test_inner.py").write_text({inner.format(queue.__file__)!r})
+                run = subprocess.run([sys.executable, "-m", "pytest", "-q", str(tmp_path)], capture_output=True, text=True)
+                assert "AssertionError: inner" in run.stdout, run.stdout + run.stderr
+
+            def test_fails():
+                assert False
+        """)
+        self.run_made(env={**self.loaded(self.live), "PYTEST_ADDOPTS": "-q -p livefail"})
+        self.assertEqual([row["test"] for row in self.rows()], ["test_made.py::test_fails"])
+
+
+class TestError(LivefailCase):
+    def errors(self, *parts: str) -> list[dict]:
+        self.made(*parts)
+        self.run_made("-p", "livefail", env=self.loaded(self.live))
+        return self.rows()
+
+    def test_a_long_error_keeps_its_message_and_its_last_lines(self):
+        for width in (10, 90, 5000):
+            with self.subTest(width=width):
+                self.live.unlink(missing_ok=True)
+                [row] = self.errors(f"def test_long():\n    raise ValueError('broken\\n' + '\\n'.join(str(n) + ' ' + 'x' * {width} for n in range(40)))\n")
+                lines = row["error"].splitlines()
+                self.assertEqual((lines[0], lines[-1]), ("ValueError: broken", "test_made.py:2: ValueError"))
+                self.assertLessEqual(len(lines), 20)
+                self.assertLessEqual(len(row["error"]), 2000)
+
+    def test_an_error_without_a_frame_starts_with_its_reason(self):
+        [missing, plain] = self.errors("""
+            import pytest
+
+            def test_missing(nowhere):
+                pass
+
+            def test_plain():
+                pytest.fail("said plainly", pytrace=False)
+        """)
+        self.assertEqual(missing["error"].splitlines()[0], "fixture 'nowhere' not found")
+        self.assertEqual(plain["error"].splitlines()[0], "Failed: said plainly")
+
+    def test_text_no_encoding_takes_is_written(self):
+        [row] = self.errors("def test_bytes():\n    raise ValueError('caf\\xe9 \\udcff')\n")
+        self.assertEqual(row["error"].splitlines()[0], "ValueError: caf\xe9 \udcff")
+
+    def test_no_piece_of_a_secret_reaches_the_file(self):
+        secrets = {
+            "token": "ghp_" + random_text(36),
+            "random": random_text(48),
+            "login": "https://bot:" + "plain-words-here" + "@example.org/x",
+            "pem": "-----BEGIN RSA " + "PRIVATE KEY-----\n" + "\n".join(["ab/" + random_text(30)] * 40) + "\n-----END RSA " + "PRIVATE KEY-----\n",
+        }
+        self.made(f"""
+            import unittest
+
+            SECRETS = {secrets!r}
+
+            class TestSecrets(unittest.TestCase):
+                def test_compared(self):
+                    for value in SECRETS.values():
+                        assert value == "x"
+
+                def test_each(self):
+                    for name, value in SECRETS.items():
+                        with self.subTest(value=value):
+                            assert value == "x"
+                        with self.subTest(name, how="unittest"):
+                            self.assertEqual(["a", value], ["a", "x"])
+                        with self.subTest(name, how="message"):
+                            raise ValueError("refused " + value)
+                        with self.subTest(name, how="long"):
+                            raise ValueError("word " * 790 + value + " word" * 790)
+        """)
+        self.run_made("-p", "livefail", env=self.loaded(self.live))
+        rows = self.rows()
+        self.assertEqual(len(rows), 1 + 4 * len(secrets))
+        for row in rows:
+            for name, value in secrets.items():
+                hidden = value.partition("bot:")[2].partition("@")[0] if name == "login" else value.partition("KEY-----\n")[2].partition("\n---")[0] or value
+                pieces = {hidden[at:at + 8] for at in range(len(hidden) - 7)}
+                text = row["test"] + row["error"]
+                with self.subTest(test=row["test"], secret=name):
+                    self.assertEqual([piece for piece in pieces if piece in text], [])
+
+
+class TestJobEnvironment(LivefailCase):
+    def test_every_pytest_of_a_job_writes_and_no_program_of_it_meets_the_queue_script(self):
+        self.made(MADE)
+        job = f"{sys.executable} -c 'import queue; print(queue.__file__)' && {sys.executable} -m pytest -q; {sys.executable} -m pytest -q -k test_fails"
+        for given in ({}, {"PYTHONPATH": str(self.folder), "PYTEST_ADDOPTS": "-p no:cacheprovider"}):
+            with self.subTest(given=given):
+                self.live.unlink(missing_ok=True)
+                env = load().environment({**self.plain, **given}, self.live)
+                run = subprocess.run(["sh", "-c", job], cwd=self.folder, env=env, capture_output=True, text=True, check=False, timeout=DEADLINE)
+                self.assertEqual(run.stdout.splitlines()[0], queue.__file__, run.stderr)
+                again = ("test_made.py::test_fails", 1)
+                tests = collections.Counter(row["test"] for row in self.rows())
+                self.assertEqual(tests, collections.Counter([test for test, _, _ in FAILURES]) + collections.Counter(dict([again])))
+
+    def test_a_link_whose_file_is_gone_is_made_anew(self):
+        link = self.live.parent / "livefail" / "livefail.py"
+        link.parent.mkdir()
+        link.symlink_to(self.folder / "gone.py")
+        load().environment(self.plain, self.live)
+        self.assertEqual(link.resolve(), LIVEFAIL)
+        self.assertEqual(list(link.parent.iterdir()), [link])
+
+    def test_a_folder_that_refuses_the_link_leaves_the_job_as_it_was(self):
+        told = io.StringIO()
+        with contextlib.redirect_stderr(told):
+            env = load().environment(self.plain, self.folder / "missing" / "live.jsonl")
+        self.assertEqual(env, self.plain)
+        self.assertEqual(len(told.getvalue().splitlines()), 1)
+
+
+class TestShow(LivefailCase):
+    def show(self, path: Path) -> tuple[int, str, str]:
+        run = subprocess.run([sys.executable, str(LIVEFAIL), "show", str(path)], capture_output=True, text=True, check=False, timeout=DEADLINE)
+        return run.returncode, run.stdout, run.stderr
+
+    def test_it_prints_percent_test_and_first_line_and_names_a_cut_line(self):
+        rows = [
+            {"at": "", "done": 3, "all": 20, "test": "test_a.py::test_b", "phase": "call", "error": "assert 1 == 2\nmore"},
+            {"at": "", "done": 20, "all": 20, "test": "test_a.py::test_c", "phase": "setup", "error": "\x1b[31mred\udcff"},
+        ]
+        self.live.write_text("\n".join([*map(json.dumps, rows), '{"at": "20']), encoding="utf-8")
+        code, out, err = self.show(self.live)
+        self.assertEqual(code, 0)
+        self.assertEqual(out.splitlines(), [" 15 %  test_a.py::test_b  assert 1 == 2", "100 %  test_a.py::test_c  ?[31mred?"])
+        self.assertIn("line 3 ", err)
+
+    def test_a_file_it_cannot_read_exits_2(self):
+        code, out, err = self.show(self.live)
+        self.assertEqual((code, out), (2, ""))
+        self.assertIn(str(self.live), err)
+
+
+if __name__ == "__main__":
+    unittest.main()
