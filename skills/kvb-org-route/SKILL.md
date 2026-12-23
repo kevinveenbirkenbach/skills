@@ -1,5 +1,7 @@
 ---
 name: kvb-org-route
+metadata:
+  cloud: true
 description: >
   Pick model and effort of every subagent from the routing matrix. Run
   AUTOMATICALLY before every spawn.

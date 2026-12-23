@@ -64,14 +64,14 @@ class CloudCase(unittest.TestCase):
 
 
 class TestInstall(CloudCase):
-    def test_the_skills_that_name_no_laptop_script_come_with_the_cloud_installer(self):
+    def test_all_eight_come_with_the_cloud_installer(self):
         config, contract = self.base / "cloud.json", self.base / "contract.md"
-        config.write_text(json.dumps({"third_party": [], "exclude": []}), encoding="utf-8")
+        config.write_text(json.dumps({**json.loads((SKILLS.parent / "cloud" / "cloud.json").read_text(encoding="utf-8")), "third_party": [], "exclude": []}), encoding="utf-8")
         contract.touch()
         argv = [sys.executable, "-I", str(SKILLS.parent / "cloud" / "install.py"), "--skills", self.skills, "--third", self.base, "--config", config, "--contract", contract, "--home", self.home]
         done = subprocess.run([*map(str, argv)], env=self.env, capture_output=True, text=True, check=False, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertLessEqual({"kvb-help", "kvb-org-coordinate", "kvb-org-perform", "kvb-org-robot", "kvb-org-serial", "kvb-org-swarm"}, {path.name for path in (self.home / ".claude" / "skills").iterdir()})
+        self.assertEqual({path.name for path in (self.home / ".claude" / "skills").iterdir()}, set(ALONE))
 
 
 class TestRoute(CloudCase):

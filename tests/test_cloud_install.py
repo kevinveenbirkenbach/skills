@@ -185,8 +185,8 @@ class TestMakeCloud(unittest.TestCase):
         self.assertTrue((self.lane / "agent-setup.ran").is_file())
         skills = self.home / ".claude" / "skills"
         names = {path.name for path in skills.iterdir()}
-        self.assertLessEqual({"caveman", "ponytail", "kvb-check-score"}, names)
-        self.assertFalse({"megacave", "kvb-org-queue", "kvb-org-radio", "kvb-org-parallel"} & names)
+        self.assertLessEqual({"caveman", "ponytail", "kvb-check-score", "kvb-org-parallel", "kvb-org-route"}, names)
+        self.assertFalse({"megacave", "kvb-org-queue", "kvb-org-radio"} & names)
         self.assertFalse((skills / "kvb-check-score" / "scripts" / "journal.py").exists())
         self.assertEqual((self.home / ".claude" / "CLAUDE.md").read_bytes(), CONTRACT.read_bytes())
         leaked = [str(path) for path in skills.rglob("*") if path.is_file() and HOST.search(path.read_text(encoding="utf-8", errors="replace"))]
