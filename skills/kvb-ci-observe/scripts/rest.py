@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """The gh of a cloud session for track.py, wait.py and ci_failures.py.
 
 GitHub refuses GraphQL there, and with it `gh pr`, `gh issue` and `gh repo
@@ -143,7 +142,7 @@ def reason(path: str, stderr: str) -> str:
     return f'not readable, which is not "none": {line}' if ALERTS.search(path) else line
 
 
-def fetch(path: str, jq: str | None = None) -> str:
+def get(path: str, jq: str | None = None) -> str:
     """Returns:
         The body of a GET, through the jq filter when one is given: the kept
         one while GitHub answers 304, and always for a job log; Refused with
@@ -181,7 +180,7 @@ def pages(path: str, jq: str | None) -> list[str]:
         path = f"{path}{'&' if '?' in path else '?'}per_page={FULL_PAGE}"
     size, found = int(asked[1]) if asked else FULL_PAGE, []
     for page in itertools.count(1):
-        found.append(fetch(f"{path}&page={page}", jq))
+        found.append(get(f"{path}&page={page}", jq))
         items = json.loads(found[-1]) if jq is None else found[-1].splitlines()
         if len(items) < size:
             return found
@@ -224,7 +223,7 @@ def pull(repo: str, number: str) -> dict:
     """Returns:
         {state, author, repo, branch} of the pull request.
     """
-    found = json.loads(fetch(f"/repos/{repo}/pulls/{number}"))
+    found = json.loads(get(f"/repos/{repo}/pulls/{number}"))
     head = found["head"]
     return {"state": found["state"].upper(), "author": found["user"]["login"], "repo": (head["repo"] or {}).get("full_name"), "branch": head["ref"]}
 
@@ -238,7 +237,7 @@ def announce(args: argparse.Namespace) -> None:
         return
     try:
         if args.kind == "run":
-            meta = json.loads(fetch(f"/repos/{args.repo}/actions/runs/{args.ref}"))
+            meta = json.loads(get(f"/repos/{args.repo}/actions/runs/{args.ref}"))
             repo, branch = (meta.get("head_repository") or {}).get("full_name"), meta["head_branch"]
         elif args.kind == "branch":
             repo, branch = args.repo, args.branch
@@ -285,7 +284,7 @@ def comments(argv: list[str]) -> str:
         by_agent = own and login == found["author"] and MARK in item["body"]
         return {"id": f"comment-{item['id']}", "author": {"login": SESSION if by_agent else login}, "body": item["body"]}
 
-    threads = json.loads(fetch(f"/repos/{repo}/pulls/{number}/ccr/review_threads"))
+    threads = json.loads(get(f"/repos/{repo}/pulls/{number}/ccr/review_threads"))
     notes = {item["id"]: node(item) for item in listing(f"/repos/{repo}/pulls/{number}/comments")}
     talk = [node(item) for item in listing(f"/repos/{repo}/issues/{number}/comments")]
     nodes = [
@@ -313,7 +312,7 @@ def unchecked(path: str, text: str) -> None:
 def rest(argv: list[str]) -> str:
     path = next(item for item in argv if item.startswith("/repos/"))
     jq = argv[argv.index("--jq") + 1] if "--jq" in argv else None
-    text = "".join(pages(path, jq)) if "--paginate" in argv else fetch(path, jq)
+    text = "".join(pages(path, jq)) if "--paginate" in argv else get(path, jq)
     unchecked(path, text)
     return text
 

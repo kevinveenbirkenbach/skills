@@ -1,5 +1,7 @@
 ---
 name: kvb-ci-observe
+metadata:
+  cloud: true
 description: >
   Watch CI runs, PRs, issues, alerts or logs; triage new failures. Trigger
   to keep monitoring.
@@ -7,7 +9,8 @@ description: >
 
 Keep a target under watch and act only when it degrades: the loop watches,
 triage responds. Never re-investigate a failure already resolved this
-session, and never poll work the harness will notify you about.
+session, and never poll work the harness will notify you about. In a cloud
+session (`CLAUDE_CODE_REMOTE=true`) read `cloud.md` next to this file first.
 
 ## Before you start: fix the target
 
@@ -49,8 +52,8 @@ operator row, a git ref) runs on `${CLAUDE_SKILL_DIR}/scripts/wait.py`; read
    triaged this session. Nothing new: one short line, then wait again.
 3. **Triage each new failure** with the `kvb-ci-triage` skill to a ~99% root
    cause and a real fix; never mask (retry-until-pass, a disabled check, a
-   soft skip). Post failure and verdict by radio, never with a wake:
-   `${CLAUDE_SKILL_DIR}/../kvb-org-radio/scripts/radio.py post "<target>: <job> <line> -> <verdict>"`.
+   soft skip). Post failure and verdict by radio, never with a wake: the
+   `kvb-org-radio` skill's `post "<target>: <job> <line> -> <verdict>"`.
    Then `track.py ack <fingerprint> --verdict '<verdict>'`: it silences the
    fingerprint in every target and is refused without a verdict.
 4. **Wait again**: about 300 s for a running matrix, 1800 s for comments,

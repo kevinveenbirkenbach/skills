@@ -1,5 +1,7 @@
 ---
 name: kvb-ci-observe-prs
+metadata:
+  cloud: true
 description: >
   Watch a PR's CI checks for new failures.
 ---
@@ -18,3 +20,8 @@ Each new line is one cluster of failed jobs with its failing line; triage it
 with the `kvb-ci-triage` skill, then ack it with the verdict. The watch ends
 when every run of the head completed, or the pull request closed, and every
 cluster is acked.
+
+In a cloud session (`CLAUDE_CODE_REMOTE=true`) read
+`${CLAUDE_SKILL_DIR}/../kvb-ci-observe/cloud.md` first: it
+tells your own pull request from others and a green one from one that nothing
+checked. Wait there with `--interval 60 --timeout 540`, again on exit 0.
