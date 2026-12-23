@@ -24,6 +24,7 @@ DIFF = (
     "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--find-renames", "--unified=0", "--inter-hunk-context=0",
     "--src-prefix=a/", "--dst-prefix=b/",
 )
+LARGEST = 16 * 1024 * 1024
 BRANCH_DIFF = (*DIFF, "--text", "--ignore-submodules=all")
 SCRATCH_CONFIG = {
     "core.splitIndex": "false", "core.hooksPath": os.devnull, "core.fsmonitor": "false", "core.quotePath": "true",
@@ -87,14 +88,24 @@ def git(root: Path, *args: str, env: dict[str, str] | None = None) -> str:
 
 
 def read(path: Path) -> str:
-    """Returns:
-        The text with the line numbers of git, which ends no line at a lone
-        carriage return.
-    """
     try:
-        return path.read_bytes().decode("utf-8", "replace").replace("\r\n", "\n")
+        return path.read_text(encoding="utf-8", errors="replace")
     except OSError as error:
         raise ScanError(f"{path}: {error.strerror}") from error
+
+
+def branch_text(path: Path) -> str:
+    """Raises:
+        ScanError: the file cannot be read, or holds a lone carriage return,
+            at which Python ends a line and git does not.
+    """
+    try:
+        text = path.read_bytes().decode("utf-8", "replace").replace("\r\n", "\n")
+    except OSError as error:
+        raise ScanError(f"{path}: {error.strerror}") from error
+    if "\r" in text:
+        raise ScanError(f"{path}: a carriage return inside a line, so no line number is sure; write it as an escape")
+    return text
 
 
 def is_shallow(root: Path) -> bool:
@@ -160,7 +171,8 @@ def work_index(root: Path, index: Path, objects: Path, *flags: str) -> dict[str,
         shutil.copy2(own, index)
     (objects / "info").mkdir(parents=True, exist_ok=True)
     (objects / "info" / "alternates").write_text(f"{git_file(root, 'objects')}\n", encoding="utf-8")
-    number = int(os.environ["GIT_CONFIG_COUNT"]) if "GIT_CONFIG_COUNT" in os.environ else 0
+    count = os.environ.get("GIT_CONFIG_COUNT")
+    number = int(count) if count else 0
     env = {
         **os.environ,
         "GIT_INDEX_FILE": str(index),
@@ -175,10 +187,16 @@ def work_index(root: Path, index: Path, objects: Path, *flags: str) -> dict[str,
 
 def branch_diff(root: Path, base: str) -> str:
     """Returns:
-        The diff from base to the work tree, untracked files as new files.
+        The diff from base to the work tree, untracked files as new files,
+        without the files above LARGEST bytes, which it names on stderr.
     """
     with tempfile.TemporaryDirectory() as tmp:
-        return git(root, *BRANCH_DIFF, base, env=work_index(root, Path(tmp) / "index", Path(tmp) / "objects", "--intent-to-add"))
+        env = work_index(root, Path(tmp) / "index", Path(tmp) / "objects", "--intent-to-add")
+        names = git(root, "diff", "--name-only", "-z", "--ignore-submodules=all", base, env=env).split("\0")[:-1]
+        large = [name for name in names if (root / name).is_file() and (root / name).stat().st_size > LARGEST]
+        for name in large:
+            print(f"{name!r} has more than {LARGEST} bytes and is not read", file=sys.stderr)
+        return git(root, *BRANCH_DIFF, base, "--", ".", *(f":(exclude,literal){name}" for name in large), env=env)
 
 
 def unquote(name: str) -> str:
@@ -242,10 +260,16 @@ def sources(args: argparse.Namespace, known: Callable[[str], bool], unknown: str
         Per path to scan its text and its added lines, None for all of them.
     """
     root = toplevel(args.repo)
+
+    def text(path: str) -> str:
+        if args.staged:
+            return git(root, "cat-file", "blob", f":{path}")
+        return read(root / path) if args.base is None else branch_text(root / path)
+
     found: dict[str, tuple[str, set[int] | None]] = {}
     for path, lines in added_lines(root, Scope(args.staged, args.base)).items():
         if known(path):
-            found[path] = (git(root, "cat-file", "blob", f":{path}") if args.staged else read(root / path), lines)
+            found[path] = (text(path), lines)
     for name in args.file:
         shown, file = named_file(args.repo, root, name)
         if known(shown):

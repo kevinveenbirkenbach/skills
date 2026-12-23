@@ -157,6 +157,14 @@ class CloudCase(unittest.TestCase):
         self.assertEqual(done.returncode, 1 if places else 0)
         return places
 
+    def _refused(self, scripts: tuple[Path, ...], name: str) -> str:
+        for script in scripts:
+            with self.subTest(script=script.name):
+                done = self._run(script, "--base", "origin/main")
+                self.assertEqual((done.returncode, done.stdout), (2, ""))
+                self.assertIn(name, done.stderr)
+        return done.stderr
+
     def _state(self) -> list[str]:
         seen = (("status", "--porcelain"), ("diff", "--cached"), ("rev-parse", "HEAD"), ("worktree", "list"), ("stash", "list"), ("count-objects",))
         return [*(self._git(*args) for args in seen), *sorted(path.name for path in (self.repo / ".git").iterdir())]

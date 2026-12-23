@@ -87,7 +87,7 @@ class TestBase(CloudCase):
         self.assertEqual(self._places(COMMENTS, "--base", "HEAD"), ["a.py:1"])
 
     def test_lines_are_counted_as_git_counts_them(self):
-        old = 'printf "a\rb\rc"\n' + "".join(f"echo {n} # old\n" for n in range(2, 8))
+        old = "".join(f"echo {n} # old\r\n" for n in range(1, 8))
         (self.repo / "p.sh").write_bytes(old.encode())
         self._git("add", ".")
         self._git("commit", "-q", "-m", "change")
@@ -97,16 +97,24 @@ class TestBase(CloudCase):
             with self.subTest(mode=mode):
                 self.assertEqual(self._places(COMMENTS, *mode), ["p.sh:5", "p.sh:7"])
 
+    def test_a_file_whose_line_numbers_are_not_sure_is_no_pass(self):
+        (self.repo / "a.py").write_bytes(b"x = 'a'  # a\rb\n\n\n" + DEFAULT.encode())
+        self._refused((COMMENTS, DEFAULTS), "a.py")
+
+    def test_a_huge_file_is_named_and_the_rest_is_read(self):
+        with (self.repo / "disk.img").open("wb") as file:
+            file.truncate(2 * 1024**3)
+        self._write({"cart.py": COMMENT})
+        done = self._run(COMMENTS, "--base", "origin/main")
+        self.assertEqual(done.stdout.split("\t")[0], "cart.py:2")
+        self.assertIn("disk.img", done.stderr)
+
     def test_a_branch_whose_lines_are_not_in_the_work_tree_is_no_pass(self):
         (self.repo / "out").mkdir()
         self._commit({"out/cart.py": COMMENT, "kept.py": "x = 1\n"})
         self._git("sparse-checkout", "set", "in")
-        for script in (COMMENTS, DEFAULTS, PRINCIPLES, CLEAN):
-            with self.subTest(script=script.name):
-                done = self._run(script, "--base", "origin/main")
-                self.assertEqual((done.returncode, done.stdout), (2, ""))
-                self.assertIn("out/cart.py", done.stderr)
-        self._git(*shlex.split(done.stderr.split("run: ")[1])[1:])
+        said = self._refused((COMMENTS, DEFAULTS, PRINCIPLES, CLEAN), "out/cart.py")
+        self._git(*shlex.split(said.split("run: ")[1])[1:])
         self.assertEqual(self._places(COMMENTS, "--base", "origin/main"), ["out/cart.py:2"])
 
     def test_nothing_the_work_tree_brings_along_runs(self):
@@ -116,16 +124,16 @@ class TestBase(CloudCase):
         for script in (hooks / "post-index-change", hooks / "monitor"):
             script.write_text(f"#!/bin/sh\n: >{ran}\n", encoding="utf-8")
             script.chmod(0o755)
-        self._commit({"cart.py": COMMENT})
+        self._commit({"cart.py": COMMENT, "client.py": DEFAULT, "report.py": LONG})
         nested.mkdir()
         self._git("init", "-q", cwd=nested)
         self._commit({"own.py": EVERY}, cwd=nested)
         self._git("config", "core.fsmonitor", str(hooks / "monitor"), cwd=nested)
         self._git("config", "core.hooksPath", ".githooks")
-        self._write({"client.py": DEFAULT})
-        for script in (COMMENTS, DEFAULTS, PRINCIPLES):
+        for script in (COMMENTS, DEFAULTS, PRINCIPLES, CLEAN):
             with self.subTest(script=script.name):
-                self.assertIn(self._run(script, "--base", "origin/main").returncode, (0, 1))
+                os.utime(self.repo / "cart.py", (1, 1))
+                self.assertNotEqual(self._run(script, "--base", "origin/main").stdout, "")
                 self.assertFalse(ran.exists())
 
     def test_the_branch_hides_no_line_by_its_own_settings(self):

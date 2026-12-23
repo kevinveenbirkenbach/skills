@@ -160,7 +160,8 @@ def committed(root: Path) -> Iterator[Path]:
     """
     if is_shallow(root):
         raise ScanError("quality judges no shallow clone")
-    if not git(root, "status", "--porcelain", "--untracked-files=normal"):
+    unlocked = {**os.environ, "GIT_OPTIONAL_LOCKS": "0"}
+    if not git(root, "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=dirty", env=unlocked):
         yield root
         return
     with tempfile.TemporaryDirectory() as tmp:
@@ -262,7 +263,9 @@ def main() -> int:
     except ScanError as error:
         print(f"clean_cloud: {error}", file=sys.stderr)
         return 2
-    results = [run_step(step, root, base) for step in STEPS]
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        os.environ["TMPDIR"] = tempfile.tempdir = tmp
+        results = [run_step(step, root, base) for step in STEPS]
     code = exit_code(results)
     scope = f"{sum(map(len, added.values()))} added lines in {len(added)} files since {base[:12]}, the merge base with {args.base}"
     lines = [line for result in results for line in details(result, root, base)]
