@@ -127,7 +127,7 @@ def seeded(entry: dict, aliases: tuple[str, ...], *learned: dict | ModuleType | 
         every other entry and while light is not learned either, so it
         books budget_percent (need_of()).
     """
+    known = Learned(*learned)
     if not entry.get(ROW) or entry["kind"] != OPERATOR_KIND:
         return None
-    known = Learned(*learned)
     return known.history.footprint(known.light, aliases, known.signatures, known.kinds)
