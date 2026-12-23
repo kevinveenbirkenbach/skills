@@ -18,8 +18,8 @@ Returns:
     `repository:`, `branches read:`, `pull requests read:`, `folder:`.
     `#N adds:` the numbers a pull request brings.
     `#N left out:` numbers of a pull request from another repository that lie
-    more than JUMP beyond the checkout and the branches. They do not count,
-    since anybody can open such a pull request with any number.
+    more than JUMP beyond the branches. They do not count, since anybody can
+    open such a pull request with any number.
     On stderr `warning:` when GitHub did not answer to the end: the number
     then counts only what was read before, at least the checkout.
 
@@ -87,19 +87,28 @@ class Form:
 class Found:
     """Attributes:
         checkout: the file names of the requirement documents in the checkout.
+        mine: the branch that is checked out, "" for none.
         repository: OWNER/NAME on GitHub, "" until GitHub named it.
         branches, pulls: the same names per branch and open pull request.
         foreign: the pull requests that come from another repository.
     """
 
     checkout: set[str]
+    mine: str
     repository: str = ""
     branches: dict[str, set[str]] = field(default_factory=dict)
     pulls: dict[str, set[str]] = field(default_factory=dict)
     foreign: set[str] = field(default_factory=set)
 
-    def standing(self) -> set[str]:
-        return self.checkout.union(*self.branches.values())
+    def base(self) -> set[str]:
+        return set().union(*self.branches.values())
+
+    def own(self) -> set[str]:
+        """Returns:
+            What no other branch holds. The own branch is no other one, also
+            when somebody opens a pull request that goes to it.
+        """
+        return self.checkout.difference(*(names for branch, names in self.branches.items() if branch != self.mine))
 
 
 @dataclass
@@ -117,7 +126,8 @@ class GitHub:
             path: the REST path below repos/.
 
         Raises:
-            Missing: GitHub answered 404.
+            Missing: GitHub answered that this one path does not exist: 404,
+                or 422 where a file stands in the place of the folder.
             Silent: `gh` is missing, fails or answers no JSON, or the time is
                 up.
         """
@@ -125,7 +135,7 @@ class GitHub:
         try:
             done = subprocess.run(["gh", "api", f"repos/{path}"], cwd=self.top, capture_output=True, text=True, timeout=max(left, 0), check=False)
             if done.returncode:
-                kind = Missing if "HTTP 404" in done.stderr else Silent
+                kind = Missing if re.search(r"HTTP 4(04|22)\b", done.stderr) else Silent
                 raise kind(f"{path}: {done.stderr.strip()}")
             return json.loads(done.stdout)
         except (OSError, subprocess.SubprocessError, ValueError) as error:
@@ -151,8 +161,9 @@ class GitHub:
         Returns:
             The documents below folder at ref, none where ref lacks it.
         """
+        below = "" if folder == "." else folder
         try:
-            tree = self.ask(f"{repository}/git/trees/{quote(f'{ref}:{folder}', safe='')}?recursive=1")
+            tree = self.ask(f"{repository}/git/trees/{quote(f'{ref}:{below}', safe='')}?recursive=1")
         except Missing:
             return set()
         return documents([entry["path"] for entry in tree["tree"]])
@@ -174,8 +185,15 @@ def documents(paths: list[str]) -> set[str]:
     return {name for name in names if name.endswith(".md") and name.lower() not in INDEX}
 
 
+def strange(pull: dict, repository: str) -> bool:
+    return (pull["head"]["repo"] or {}).get("full_name") != repository
+
+
 def look(github: GitHub, folder: str, found: Found) -> None:
-    """Args:
+    """Reads the pull requests of strangers last, so they cannot use up the
+    time for those of the project.
+
+    Args:
         found: takes every branch and pull request as soon as it was read, so
             what is known stands when GitHub falls silent.
 
@@ -185,13 +203,13 @@ def look(github: GitHub, folder: str, found: Found) -> None:
     """
     project = github.ask("{owner}/{repo}")
     found.repository = name = project["full_name"]
-    pulls = github.pulls(name)
+    pulls = sorted(github.pulls(name), key=lambda pull: strange(pull, name))
     for branch in sorted({project["default_branch"], *(pull["base"]["ref"] for pull in pulls)}):
         found.branches[branch] = github.documents(name, branch, folder)
     for pull in pulls:
         place = f"#{pull['number']}"
         found.pulls[place] = github.documents(name, pull["head"]["sha"], folder)
-        if (pull["head"]["repo"] or {}).get("full_name") != name:
+        if strange(pull, name):
             found.foreign.add(place)
     if not any((*found.branches.values(), *found.pulls.values())):
         raise Silent(f"it shows {folder} on no branch and in no open pull request")
@@ -237,15 +255,29 @@ def form(names: set[str]) -> Form:
     return Form(prefix, width)
 
 
+def reach(found: Found, shape: Form) -> dict[str, int]:
+    """Returns:
+        Per branch and pull request the highest number that counts. The own
+        document does not raise it, or every new number of it would let in the
+        next hundred of a stranger.
+    """
+    known = shape.numbers(found.base()) or shape.numbers(found.checkout)
+    return {place: max(known) + JUMP if place in found.foreign else sys.maxsize for place in found.branches | found.pulls}
+
+
 def taken(found: Found, shape: Form) -> list[str]:
     """Returns:
-        A line per number of a document that only the checkout holds, when
-        another document carries it on a branch or in a pull request.
+        A line per number of an own document that another document carries on
+        a branch or in a pull request that brings it.
     """
-    fresh = shape.numbers(found.checkout.difference(*found.branches.values()))
-    others = {place: shape.numbers(names - found.checkout) for place, names in (found.branches | found.pulls).items()}
-    clashes = {number: [place for place, held in others.items() if number in held] for number in fresh}
-    return [f"taken: {shape.text([number])} by {', '.join(places)}" for number, places in clashes.items() if places]
+    own, base, bounds = found.own(), found.base(), reach(found, shape)
+    others = {branch: names - own for branch, names in found.branches.items()} | {place: names - own - base for place, names in found.pulls.items()}
+    lines = []
+    for number in shape.numbers(own):
+        places = [place for place, names in others.items() if number <= bounds[place] and number in shape.numbers(names)]
+        if places:
+            lines.append(f"taken: {shape.text([number])} by {', '.join(places)}")
+    return lines
 
 
 def brought(found: Found, shape: Form) -> tuple[dict[str, list[int]], dict[str, list[int]]]:
@@ -253,20 +285,16 @@ def brought(found: Found, shape: Form) -> tuple[dict[str, list[int]], dict[str, 
         Per pull request the numbers it adds to the checkout and the branches,
         first those that count, then those left out.
     """
-    standing = found.standing()
-    limit = max(shape.numbers(standing)) + JUMP
-    near, far = {}, {}
-    for place, names in found.pulls.items():
-        added = shape.numbers(names - standing)
-        bound = limit if place in found.foreign else sys.maxsize
-        near[place] = [number for number in added if number <= bound]
-        far[place] = [number for number in added if number > bound]
+    bounds = reach(found, shape)
+    added = {place: shape.numbers(names - found.checkout - found.base()) for place, names in found.pulls.items()}
+    near = {place: [number for number in numbers if number <= bounds[place]] for place, numbers in added.items()}
+    far = {place: [number for number in numbers if number > bounds[place]] for place, numbers in added.items()}
     return near, far
 
 
 def report(found: Found, shape: Form) -> list[str]:
     near, far = brought(found, shape)
-    counted = [*shape.numbers(found.standing()), *itertools.chain(*near.values())]
+    counted = [*shape.numbers(found.checkout | found.base()), *itertools.chain(*near.values())]
     return [
         f"number: {shape.text([max(counted) + 1])}",
         *taken(found, shape),
@@ -282,7 +310,8 @@ def answer(repo: Path, given: str | None) -> list[str]:
     top = Path(git(repo, "rev-parse", "--show-toplevel").removesuffix("\n"))
     paths = git(top, "ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0")
     folder = home(paths, given)
-    found = Found(documents([path for path in paths if PurePosixPath(folder) in PurePosixPath(path).parents]))
+    held = documents([path for path in paths if PurePosixPath(folder) in PurePosixPath(path).parents])
+    found = Found(held, git(top, "branch", "--show-current").removesuffix("\n"))
     shape = form(found.checkout)
     try:
         look(GitHub(top, time.monotonic() + SECONDS), folder, found)

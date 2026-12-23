@@ -67,7 +67,10 @@ class Project:
             return json.dumps(self.pulls[size * (number - 1): size * number])
         ref, _, folder = unquote(TREE.fullmatch(path)[1]).partition(":")
         held = {**self.branches, **{one["head"]["sha"]: one["held"] for one in self.pulls}}[ref]
-        below = [{"path": name.removeprefix(f"{folder}/")} for name in held if name.startswith(f"{folder}/")]
+        if folder in held:
+            return 422
+        start = f"{folder}/" if folder else ""
+        below = [{"path": name.removeprefix(start)} for name in held if name.startswith(start)]
         return json.dumps({"tree": below}) if below else 404
 
 
@@ -112,7 +115,7 @@ class NumberCase(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.top = Path(tmp.name).resolve()
-        RUN(["git", "init", "--quiet", str(self.top)], check=True)
+        RUN(["git", "init", "--quiet", "--initial-branch=mine", str(self.top)], check=True)
 
     def holds(self, *paths: str) -> list[str]:
         for path in paths:
@@ -166,6 +169,12 @@ class TestOpenPullRequests(NumberCase):
         gh = self.project({"main": base, "pages": ["index.html"]}, pull(5, "pages", "style.css"))
         self.assertEqual(self.lines(gh)["number"], "002")
 
+    def test_a_file_in_the_place_of_the_folder_adds_nothing_and_stops_nothing(self):
+        base = self.holds(*documents("001-a.md"))
+        gh = self.project({"main": base}, pull(9, "main", FOLDER), pull(8, "main", *base, *documents("002-b.md")))
+        lines = self.lines(gh)
+        self.assertEqual((lines["number"], lines["pull requests read"]), ("003", "#9, #8"))
+
     def test_a_number_a_stranger_sets_far_beyond_the_project_is_named_and_does_not_count(self):
         base = self.holds(*documents("001-z.md", "417-a.md"))
         gh = self.project(
@@ -194,23 +203,44 @@ class TestATakenNumber(NumberCase):
         mine = self.holds(*base, *documents("002-mine.md"))
         self.assertNotIn("taken", self.lines(self.project({"main": base}, pull(3, "main", *mine))))
 
+    def test_a_clash_stays_named_once_the_other_document_came_in_with_the_base(self):
+        merged = self.holds(*documents("001-a.md", "002-merged.md"))
+        mine = self.holds(*documents("002-mine.md"))
+        gh = self.project({"main": merged}, pull(5, "main", *merged), pull(3, "main", *merged, *mine))
+        self.assertEqual(self.lines(gh)["taken"], "002 by main")
+
+    def test_a_clash_stays_named_when_a_pull_request_goes_to_the_own_branch(self):
+        base = documents("001-a.md")
+        mine = self.holds(*base, *documents("002-mine.md"))
+        gh = self.project({"main": base, "mine": mine}, pull(6, "mine", *mine), pull(4, "main", *base, *documents("002-other.md")), pull(3, "main", *mine))
+        self.assertEqual(self.lines(gh)["taken"], "002 by #4")
+
+    def test_a_long_series_of_a_stranger_is_passed_with_one_new_number(self):
+        base = documents("001-a.md")
+        series = strange({"full_name": "you/fork"}, pull(2, "main", *documents(*(f"{number:03d}-x.md" for number in range(2, 400)))))
+        self.holds(*base, *documents("002-mine.md"))
+        clash = self.lines(self.project({"main": base}, series))
+        self.assertEqual((clash["taken"], clash["number"]), ("002 by #2", "102"))
+        (self.top / FOLDER / "002-mine.md").rename(self.top / FOLDER / "102-mine.md")
+        self.assertNotIn("taken", self.lines(self.project({"main": base}, series)))
+
 
 class TestTheProjectsNaming(NumberCase):
-    def test_a_gap_stays_a_gap_and_ten_is_more_than_nine(self):
-        for names, expected in ((("001-a.md", "002-b.md", "005-e.md"), "006"), (("9-a.md", "10-b.md"), "11")):
+    def follows(self, *cases: tuple[list[str], str]) -> None:
+        for names, expected in cases:
             with self.subTest(names=names):
                 self.fresh()
                 self.assertEqual(self.lines(self.project({"main": self.holds(*documents(*names))}))["number"], expected)
 
+    def test_a_gap_stays_a_gap_and_ten_is_more_than_nine(self):
+        self.follows((["001-a.md", "002-b.md", "005-e.md"], "006"), (["9-a.md", "10-b.md"], "11"))
+
     def test_prefix_and_width_follow_the_documents(self):
-        for names, expected in (
+        self.follows(
             (["REQ-0099-a.md"], "REQ-0100"), (["099-a.md"], "100"), (["9-a.md"], "10"), (["req_7.md"], "req_8"), (["areas/ui/012-a.md"], "013"),
             (["REQ-1-a.md", "REQ-2-b.md", "ADR-7-c.md"], "REQ-3"),
             (["README.md", "area/index.md", "1-a.md", "glossary.md"], "2"), (["1-a.md", "002-b.md"], "003"),
-        ):
-            with self.subTest(names=names):
-                self.fresh()
-                self.assertEqual(self.lines(self.project({"main": self.holds(*documents(*names))}))["number"], expected)
+        )
 
     def test_the_name_of_the_folder_may_start_with_a_capital(self):
         self.assertEqual(self.lines(self.project({"main": self.holds("Docs/Requirements/001-a.md")}))["number"], "002")
@@ -230,13 +260,19 @@ class TestTheProjectsNaming(NumberCase):
                 self.assertEqual((lines["number"], gh.asked), ("none", []))
                 self.assertIn(reason, lines["reason"])
 
-    def test_a_subfolder_of_the_checkout_and_odd_names_beside_the_documents_change_nothing(self):
+    def test_a_subfolder_of_the_checkout_and_other_files_beside_the_documents_change_nothing(self):
         base = self.holds(*documents("001-a.md"), "docs/requirements-old/050-z.md", "src/x.py", ".gitignore")
         (self.top / ".gitignore").write_text("090-*.md\n", encoding="utf-8")
         self.holds(*documents("090-ignored.md"))
-        with open(os.fsencode(self.top) + b"/caf\xe9.png", "wb") as odd:
-            odd.write(b"x")
         self.assertEqual(self.lines(self.project({"main": base}), "--repo", str(self.top / "src"))["number"], "002")
+
+    def test_a_name_that_is_no_utf8_changes_nothing(self):
+        base = self.holds(*documents("001-a.md"))
+        try:
+            Path(os.fsdecode(os.fsencode(self.top) + b"/caf\xe9.png")).touch()
+        except OSError as error:
+            self.skipTest(f"this file system refuses the name: {error}")
+        self.assertEqual(self.lines(self.project({"main": base}))["number"], "002")
 
 
 class TestRefusals(NumberCase):
@@ -250,6 +286,13 @@ class TestRefusals(NumberCase):
         base = self.holds("app/requirements/3-a.md", "lib/requirements/8-b.md")
         self.assertIn("['app/requirements', 'lib/requirements']", self.refused())
         self.assertEqual(self.lines(self.project({"main": base}), "--folder", "app/requirements/")["number"], "4")
+
+    def test_the_top_of_the_checkout_and_a_hidden_folder_can_be_the_folder(self):
+        for given, held in ((".", "3-a.md"), (".github/needs", ".github/needs/3-a.md")):
+            with self.subTest(given=given):
+                self.fresh()
+                gh = self.project({"main": self.holds(held)}, pull(2, "main", held.replace("3-a", "7-b")))
+                self.assertEqual(self.lines(gh, "--folder", given)["number"], "8")
 
     def test_a_folder_without_documents_is_refused_and_not_called_unnumbered(self):
         self.holds(*documents("001-a.md"))
@@ -290,6 +333,12 @@ class TestSilentGitHub(NumberCase):
         number, read, _ = self.silent(gh)
         self.assertEqual((number, read), ("031", "#30, #29"))
 
+    def test_strangers_cannot_use_up_the_time_for_the_pull_requests_of_the_project(self):
+        base = self.holds(*documents("001-a.md"))
+        gh = self.project({"main": base}, *(strange(None, pull(number, "main")) for number in range(30, 10, -1)), pull(7, "main", *documents("002-b.md")))
+        gh.pace = next_number.SECONDS // 5
+        self.assertEqual(self.silent(gh)[:2], ("003", "#7, #30"))
+
     def test_a_folder_github_shows_nowhere_is_a_warning_since_a_token_may_lack_the_right_to_read(self):
         base = self.holds(*documents("001-a.md"))
         gh = self.project({"main": base}, pull(4, "main", *documents("009-x.md")))
@@ -319,7 +368,8 @@ class TestCloudInstall(unittest.TestCase):
             done = RUN(argv, capture_output=True, text=True, check=False, timeout=60)
             self.assertEqual(done.returncode, 0, done.stderr)
             installed = base / "home" / ".claude" / "skills" / SKILL.name
-            self.assertEqual({path.relative_to(installed).as_posix() for path in installed.rglob("*") if path.is_file()}, {"SKILL.md", "cloud.md", "scripts/next_number.py"})
+            held, wanted = ({path.relative_to(root) for path in root.rglob("*") if path.is_file() and path.suffix != ".pyc"} for root in (installed, SKILL))
+            self.assertEqual(held, wanted)
 
 
 if __name__ == "__main__":
