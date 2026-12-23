@@ -1,0 +1,53 @@
+# Carrying tests over in a cloud session
+
+This machine and its scratch files are gone after the session, and nobody
+confirms a pick. So you pick, write and commit yourself, in a form that one
+`git revert` takes back. Every step of `SKILL.md` stays, except where a point
+below replaces it.
+
+## Step 1: what this session wrote
+
+There are no peers, and nobody remembers an earlier decision, so neither
+`transcend.py scan` nor its `mark` is needed. List the files yourself;
+`$scratch` holds the folders outside the repository you wrote to:
+
+```bash
+find ${scratch:?} -type f -size -1000k \( -name '*.py' -o -name '*.sh' -o -name '*.js' -o -name '*.mjs' -o -name '*.ts' -o -perm -u+x \) \
+  -not -path '*/.git/*' -not -path '*/node_modules/*' -not -path '*/__pycache__/*'
+git ls-files --others --exclude-standard
+```
+
+Add the checks you ran inline: they stand in no file.
+
+## Step 3: pick by rule, ask nobody
+
+- **Carry** what guards a line this branch changed, or a cause the task names,
+  and fits the test tree and framework that are there.
+- **Drop** what a test of the repository already guards, what only printed
+  something, and what needs a key, a host or a file of this machine.
+- **Leave out and ask** what needs a new framework, dependency or language:
+  `cloud-agent ask --way "left it out" "<candidate and what it guards>"`.
+
+## Step 4: write and commit
+
+- Before the commit read each file for keys, hosts, paths of this machine and
+  personal data: a probe often holds one.
+- Show the negative control: take the guarded code back, see the test fail,
+  restore it.
+- One commit per candidate on your own branch, with its path named. Nothing
+  stays uncommitted.
+
+## At most three rounds
+
+A round is steps 1 to 4. Its numbers come from this machine: how many
+candidates are still open, how many tests of the repository pass and how many
+seconds they take, each before and after. For a carried benchmark also its
+number before and after. Stop after the third round, and earlier when no
+candidate is open or a round carried less than five percent of the open ones.
+
+## Output
+
+The table goes into the description of the pull request, one row per candidate,
+dropped ones too, and below it one line per round:
+
+`Round <n>: open <before> -> <after>, tests <before> -> <after>, <seconds> s`

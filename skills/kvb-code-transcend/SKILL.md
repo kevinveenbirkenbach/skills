@@ -1,5 +1,7 @@
 ---
 name: kvb-code-transcend
+metadata:
+  cloud: true
 description: >
   Carry the session's ad-hoc tests and scripts into the current repo.
 ---
@@ -9,6 +11,10 @@ benchmark behind an optimization: they protected this session's work and
 nothing after it. This skill moves them into the repository the agent works
 in (`git rev-parse --show-toplevel`), in that repository's own form. It
 changes nothing before the operator confirms.
+
+In a cloud session (`CLAUDE_CODE_REMOTE=true`) read
+`${CLAUDE_SKILL_DIR}/cloud.md` first: nobody confirms there, it carries and
+commits by itself.
 
 ## Step 1: inventory
 
@@ -50,9 +56,9 @@ single-select `Write it` / `Revise it` / `Discard` with the drafted diff.
 - Every carried test fails without the code it guards: show the negative
   control once.
 - Run the carried tests as a light run (`kvb-org-organize` Capacity);
-  `make test`, gates and anything with Docker only through
-  `queue.py hold` (the `kvb-org-queue` skill). Leave the result
-  uncommitted for the `kvb-git-commit-next` skill.
+  `make test`, gates and anything with Docker only through the
+  `kvb-org-queue` skill's `hold`. Leave the result uncommitted for the
+  `kvb-git-commit-next` skill.
 - `transcend.py mark` every offered candidate with its verdict.
 
 ## Output
