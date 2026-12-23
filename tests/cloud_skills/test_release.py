@@ -174,6 +174,27 @@ class TestDrafts(CloudCase):
         done = self.check(*NAMED)
         self.assertEqual((done.returncode, done.stderr), (0, ""), done.stdout)
 
+    def test_a_page_counts_what_a_reader_sees_and_the_links_in_its_tags(self):
+        page = '<style>\np { width: 600px }\n</style>\n<p class="w7">Back in <b>40 s</b><!-- 8 --></p>\n<a href="https://example.org/releases/14">Read</a>\n'
+        self.write({**GOOD, "newsletter/en.html": page})
+        done = self.check(*NAMED, "newsletter/en.html=5-5w")
+        self.assertEqual((done.returncode, done.stderr), (0, ""), done.stdout)
+        self.write({**GOOD, "newsletter/en.html": page.replace("40 s", "41 s").replace("releases/14", "other")})
+        done = self.check(*NAMED, "newsletter/en.html=5-5w")
+        self.assertEqual(done.stdout.splitlines(), ["newsletter/en.html:4: 41 is not in brief.yml", "newsletter/en.html:5: https://example.org/other is not in brief.yml"])
+        self.write({**GOOD, "newsletter/en.html": page.replace("Back in", "Back &mdash;")})
+        done = self.check(*NAMED, "newsletter/en.html=5-5w")
+        self.assertEqual(done.stdout, "newsletter/en.html:4: em dash\n")
+
+    def test_a_place_counts_lines_as_an_editor_does(self):
+        (self.repo / "limits.txt").write_text("a page\fbreak\n75 files\n", encoding="utf-8")
+        self.git("add", "limits.txt")
+        self.git("commit", "--quiet", "--message", "docs: limits")
+        for line, code in ((2, 0), (3, 1)):
+            with self.subTest(line=line):
+                self.write({**GOOD, "brief.yml": f"{BRIEF}  - 75 files  # limits.txt:{line}\n"})
+                self.assertEqual(self.check(*NAMED).returncode, code)
+
     def test_drafts_inside_the_repository_are_refused(self):
         self.write(GOOD)
         shutil.copytree(self.drafts, self.repo / "drafts")

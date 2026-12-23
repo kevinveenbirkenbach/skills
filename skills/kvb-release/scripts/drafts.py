@@ -19,7 +19,8 @@ Checks:
         listen.yml.
     each draft: is named and exists, stays inside its bounds, holds no em
         dash, no placeholder (TODO, XXX, <...>), no number and no link that
-        brief.yml lacks.
+        brief.yml lacks. Of an .html draft only the text a reader sees
+        counts, and the links in its tags.
     brief.yml and each draft: hold no `fact:` that listen.yml lists as open.
     --drafts: lies outside --repo.
 
@@ -35,6 +36,7 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import html
 import re
 import subprocess
 import sys
@@ -46,6 +48,7 @@ BRIEF = "brief.yml"
 LISTEN = "listen.yml"
 KEYS = ("tag", "languages", "audience", "highlights", "leave_out", "channels", "assumptions")
 MARKUP = (".html", ".htm")
+UNSEEN = re.compile(r"<(style|script)\b.*?</\1\s*>|<!--.*?-->|<[^<>]*>", re.DOTALL | re.IGNORECASE)
 LINK_LENGTH = 23
 THOUSANDS = 3
 EM_DASH = "\u2014"
@@ -130,7 +133,7 @@ def standing(repo: Path, place: str) -> str:
     line = PLACE.fullmatch(place)
     if line:
         first, last = int(line[2]), int(line[3] or line[2])
-        rows = git(repo, "show", f"HEAD:{line[1]}").splitlines()
+        rows = git(repo, "show", f"HEAD:{line[1]}").removesuffix("\n").split("\n")
         if not 1 <= first <= last <= len(rows):
             raise LookupError(f"no such line in {line[1]}")
         return "\n".join(rows[first - 1:last])
@@ -153,7 +156,7 @@ def unproven(repo: Path, text: str, tag: str) -> Iterator[str]:
         tag: the tag line of listen.yml, which no file can prove before the
             release.
     """
-    for row, line in enumerate(text.splitlines(), 1):
+    for row, line in enumerate(text.split("\n"), 1):
         claim, places = claimed(line)
         wanted, held = numbers(claim), {}
         for place in places:
@@ -177,14 +180,30 @@ def told(text: str, facts: list[Fact], name: str) -> Iterator[str]:
             yield f"{name}:{line_of(text, found.start())}: holds the open fact of {LISTEN}:{source}"
 
 
+def blanked(pattern: re.Pattern[str], text: str) -> str:
+    """Returns:
+        The text without what the pattern finds; every line keeps its number.
+    """
+    return pattern.sub(lambda found: "\n" * found[0].count("\n") or " ", text)
+
+
 def masked(text: str, facts: list[Fact]) -> str:
     """Returns:
         The text without the open facts, so that no other finding shows a
-        part of one; every line keeps its number.
+        part of one.
     """
     for _, fact in facts:
-        text = fact.sub(lambda found: "\n" * found[0].count("\n") or " ", text)
+        text = blanked(fact, text)
     return text
+
+
+def seen(one: Draft, text: str) -> str:
+    """Returns:
+        What a reader sees of the draft, line by line.
+    """
+    if not one.name.endswith(MARKUP):
+        return text
+    return "\n".join(html.unescape(line).replace("\n", " ") for line in blanked(UNSEEN, text).split("\n"))
 
 
 def open_facts(text: str) -> list[Fact]:
@@ -192,7 +211,7 @@ def open_facts(text: str) -> list[Fact]:
         Each `fact:` of listen.yml with its line; it matches in any letter
         case and across a line break.
     """
-    rows = [(row, FACT.fullmatch(line)) for row, line in enumerate(text.splitlines(), 1)]
+    rows = [(row, FACT.fullmatch(line)) for row, line in enumerate(text.split("\n"), 1)]
     facts = [(row, found[1].strip("\"'").split()) for row, found in rows if found]
     return [(row, re.compile(rf"(?<!\w){r'\s+'.join(map(re.escape, words))}(?!\w)", re.IGNORECASE)) for row, words in facts if words]
 
@@ -207,15 +226,15 @@ def wording(one: Draft, text: str, known: Known) -> Iterator[str]:
     """Returns:
         What a line of the draft may not hold, open facts left out.
     """
-    slots = [WORD_LEFT] if one.name.endswith(MARKUP) else [WORD_LEFT, SLOT]
-    for row, line in enumerate(text.splitlines(), 1):
+    rows = zip(text.split("\n"), seen(one, text).split("\n"), strict=True)
+    for row, (written, line) in enumerate(rows, 1):
         at = f"{one.name}:{row}:"
         if EM_DASH in line:
             yield f"{at} em dash"
-        yield from (f"{at} placeholder {found[0]}" for slot in slots for found in slot.finditer(line))
+        yield from (f"{at} placeholder {found[0]}" for slot in (WORD_LEFT, SLOT) for found in slot.finditer(line))
         held = numbers(LIST_MARKER.sub("", line))
         yield from (f"{at} {held[number]} is not in {BRIEF}" for number in sorted(held.keys() - known.numbers))
-        linked = links(line)
+        linked = links(written)
         yield from (f"{at} {linked[link]} is not in {BRIEF}" for link in sorted(linked.keys() - known.links))
 
 
@@ -227,7 +246,7 @@ def checked(folder: Path, drafts: list[Draft], known: Known) -> Iterator[str]:
             yield f"{one.name}: missing"
             continue
         text = (folder / one.name).read_text(encoding="utf-8")
-        size = length(text, one.unit)
+        size = length(seen(one, text), one.unit)
         if not one.low <= size <= one.high:
             yield f"{one.name}: {size}{one.unit}, allowed {one.low}-{one.high}{one.unit}"
         yield from told(text, known.facts, one.name)
@@ -239,7 +258,7 @@ def findings(repo: Path, folder: Path, drafts: list[Draft]) -> list[str]:
     git(repo, "rev-parse", "--verify", "HEAD")
     facts = open_facts(listen)
     tag = TAG.search(listen)
-    claims = "\n".join(claimed(line)[0] for line in brief.splitlines())
+    claims = "\n".join(claimed(line)[0] for line in brief.split("\n"))
     known = Known(set(numbers(claims)), set(links(claims)), facts)
     inside = folder.resolve().is_relative_to(repo.resolve())
     return [
@@ -254,7 +273,7 @@ def findings(repo: Path, folder: Path, drafts: list[Draft]) -> list[str]:
 def table(folder: Path, drafts: list[Draft]) -> str:
     rows = ["| Draft | Words | Characters | Allowed |", "| --- | --- | --- | --- |"]
     for one in drafts:
-        text = (folder / one.name).read_text(encoding="utf-8")
+        text = seen(one, (folder / one.name).read_text(encoding="utf-8"))
         rows.append(f"| {one.name} | {length(text, 'w')} | {length(text, 'c23' if one.unit == 'c23' else 'c')} | {one.low}-{one.high}{one.unit} |")
     return "\n".join(rows)
 
