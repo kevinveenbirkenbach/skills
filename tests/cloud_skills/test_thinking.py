@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -75,9 +76,12 @@ class TestInstall(CloudCase):
         self.assertEqual(self.setup.returncode, 0, self.setup.stderr)
         self.assertEqual(sorted(path.name for path in self.installed.iterdir()), sorted(SKILLS))
 
-    def test_these_tests_run_every_script_of_the_nine_skills(self):
-        found = {path.relative_to(REPO_ROOT / "skills").as_posix() for name in SKILLS for path in (REPO_ROOT / "skills" / name / "scripts").glob("*.*")}
-        self.assertEqual(found, {GRAPH, AGENTS, TRANSCEND})
+    def test_every_file_a_skill_sends_the_agent_to_is_installed(self):
+        for skill in self.installed.iterdir():
+            named = re.findall(r"\$\{CLAUDE_SKILL_DIR\}/(\w[\w./-]*\w)[`\s]", (skill / "SKILL.md").read_text(encoding="utf-8"))
+            with self.subTest(skill=skill.name):
+                self.assertTrue(named)
+                self.assertEqual([path for path in named if not (skill / path).exists()], [])
 
 
 class TestGraph(CloudCase):
@@ -98,38 +102,35 @@ class TestGraph(CloudCase):
 
 
 class TestAgents(CloudCase):
-    def test_the_report_judges_the_instructions_and_asks_for_no_index(self):
+    def test_the_report_judges_the_instructions_without_an_index(self):
         (self.repo / "AGENTS.md").write_text("Run the tests. [a](docs/a.md)\n", encoding="utf-8")
         (self.repo / "CLAUDE.md").write_text("@AGENTS.md\n", encoding="utf-8")
         done = self.run_script(AGENTS, "--repo", str(self.repo))
         self.assertEqual(done.returncode, 0, done.stderr)
-        states = [tuple(line.split("\t")[:2]) for line in done.stdout.splitlines()]
-        self.assertEqual(states, [("AGENTS.md", "ok"), ("CLAUDE.md", "drift"), ("links", "drift"), ("index", "cloud")])
+        states = dict(line.split("\t")[:2] for line in done.stdout.splitlines())
+        self.assertEqual([states.pop(row) for row in ("AGENTS.md", "CLAUDE.md", "links")], ["ok", "drift", "drift"])
+        self.assertEqual(set(states.values()), {"missing"})
+        self.assert_left_nothing()
 
 
 class TestTranscend(CloudCase):
-    def scan(self) -> list[dict]:
-        done = self.run_script(TRANSCEND, "scan", "--state", str(self.scratch / "transcend.json"), "--session-dir", str(self.scratch), "--json")
-        self.assertEqual((done.returncode, done.stderr), (0, "transcend: not scanned: peers, home\n"))
-        return json.loads(done.stdout)
+    def scan(self) -> list[tuple[str, str, str]]:
+        none = self.base / "none"
+        (none / "skills").mkdir(parents=True, exist_ok=True)
+        (none / "skills-lock.json").write_text("{}", encoding="utf-8")
+        done = self.run_script(TRANSCEND, "scan", "--state", str(self.scratch / "transcend.json"), "--session-dir", str(self.scratch),
+                               "--peers-root", str(none), "--home", str(none), "--skills-repo", str(none), "--json")
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        return [(row["source"], row["kind"], row["path"]) for row in json.loads(done.stdout)]
 
-    def test_the_own_scratchpad_alone_is_scanned_and_a_marked_script_is_not_offered_again(self):
+    def test_the_own_scratchpad_is_scanned_and_a_marked_script_is_not_offered_again(self):
         probe = self.scratch / "probe.py"
         probe.write_text("print(1)\n", encoding="utf-8")
-        self.assertEqual([(row["source"], row["kind"], row["path"]) for row in self.scan()], [("own", "script", str(probe))])
+        self.assertEqual(self.scan(), [("own", "script", str(probe))])
         marked = self.run_script(TRANSCEND, "mark", "--state", str(self.scratch / "transcend.json"), str(probe), "carried")
         self.assertEqual(marked.returncode, 0, marked.stderr)
         self.assertEqual(self.scan(), [])
-        self.assertEqual(list(self.home.iterdir()), [])
-
-    def test_a_scan_that_would_find_nothing_by_mistake_is_refused(self):
-        state = ("--state", str(self.scratch / "transcend.json"))
-        for args, message in (((*state, "--session-dir", str(self.base / "gone")), "is not a directory"),
-                              ((*state, "--session-dir", str(self.scratch), "--home", str(self.home)), "--home needs --skills-repo")):
-            with self.subTest(message=message):
-                done = self.run_script(TRANSCEND, "scan", *args)
-                self.assertEqual(done.returncode, 2)
-                self.assertIn(message, done.stderr)
+        self.assert_left_nothing()
 
 
 if __name__ == "__main__":

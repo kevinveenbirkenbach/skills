@@ -1,11 +1,6 @@
 #!/usr/bin/env python3
 """Find scripts, tests and skills worth carrying over, and remember every decision.
 
-Args:
-    scan: --session-dir is always scanned; --peers-root adds the peers'
-        scratchpads, --home with --skills-repo the agent homes. A source left
-        out is not scanned; one line on stderr names it.
-
 Exit codes:
     0 done, 2 usage error.
 """
@@ -131,52 +126,27 @@ def load_state(path: Path) -> dict[str, dict]:
         fail(f"{path} is not valid JSON")
 
 
-def peer_candidates(root: Path, session: Path, names: dict[str, str]) -> list[dict]:
-    found = []
-    for scratch in sorted(root.glob("*/*/scratchpad")):
+def cmd_scan(args: argparse.Namespace) -> int:
+    session = Path(args.session_dir).resolve()
+    home = Path(args.home)
+    names = session_names(home)
+    candidates = scratch_candidates(session, "own", "self")
+    for scratch in sorted(Path(args.peers_root).glob("*/*/scratchpad")):
         if scratch.resolve() == session:
             continue
         sid = scratch.parent.name
-        found += scratch_candidates(scratch, "peer", names.get(sid, sid))
-    return found
+        candidates += scratch_candidates(scratch, "peer", names.get(sid, sid))
+    candidates += home_candidates(home, Path(args.skills_repo))
 
-
-def check_sources(args: argparse.Namespace) -> None:
-    if args.home and not args.skills_repo:
-        fail("--home needs --skills-repo, which tells what is already shipped")
-    left_out = [name for name, given in (("peers", args.peers_root), ("home", args.home)) if not given]
-    if len(left_out) == 2 and not Path(args.session_dir).is_dir():
-        fail(f"{args.session_dir} is not a directory and no other source is given")
-    if left_out:
-        print(f"transcend: not scanned: {', '.join(left_out)}", file=sys.stderr)
-
-
-def candidates(args: argparse.Namespace) -> list[dict]:
-    session = Path(args.session_dir).resolve()
-    found = scratch_candidates(session, "own", "self")
-    if args.peers_root:
-        names = session_names(Path(args.home)) if args.home else {}
-        found += peer_candidates(Path(args.peers_root), session, names)
-    if args.home:
-        found += home_candidates(Path(args.home), Path(args.skills_repo))
-    return found
-
-
-def unsettled(found: list[dict], state: dict[str, dict]) -> list[dict]:
+    state = load_state(Path(args.state))
     offered = []
-    for item in found:
+    for item in candidates:
         seen = state.get(item["path"])
         item["digest"] = digest(Path(item["path"]))
         if seen and seen["verdict"] in SETTLED and seen["digest"] == item["digest"]:
             continue
         item["previous"] = seen["verdict"] if seen else None
         offered.append(item)
-    return offered
-
-
-def cmd_scan(args: argparse.Namespace) -> int:
-    check_sources(args)
-    offered = unsettled(candidates(args), load_state(Path(args.state)))
     if args.json:
         print(json.dumps(offered, indent=1))
     else:
@@ -210,10 +180,10 @@ def main() -> int:
     sub = parser.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("scan")
     p.add_argument("--state", required=True)
+    p.add_argument("--skills-repo", required=True)
     p.add_argument("--session-dir", required=True)
-    p.add_argument("--peers-root")
-    p.add_argument("--home")
-    p.add_argument("--skills-repo")
+    p.add_argument("--peers-root", required=True)
+    p.add_argument("--home", required=True)
     p.add_argument("--json", action="store_true")
     p.set_defaults(func=cmd_scan)
     p = sub.add_parser("mark")

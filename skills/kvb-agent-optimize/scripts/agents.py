@@ -8,12 +8,10 @@ Environment:
     CBM_CACHE_DIR: graph cache of codebase-memory-mcp holding _config.db;
         default ~/.cache/codebase-memory-mcp. Opened read-only, so the check
         works inside an agent sandbox that cannot write there.
-    CLAUDE_CODE_REMOTE: true in a cloud session, which has no index: one row
-        `index` with the state cloud replaces the four index rows.
 
 Output:
     one tab-separated line per check: check, state, detail. States are ok,
-    missing, drift, cloud, or for the snapshot tracked, ignored or untracked.
+    missing, drift, or for the snapshot tracked, ignored or untracked.
 
 Exit codes:
     0 report printed, 2 usage error.
@@ -78,17 +76,6 @@ def auto_index() -> tuple[str, str]:
     return "drift", f"auto_index = {row[0]}: the daemon indexes session roots and bypasses the queue and memory gates"
 
 
-def index_rows(repo: Path, text: str) -> list[tuple[str, str, str]]:
-    if os.environ.get("CLAUDE_CODE_REMOTE") == "true":
-        return [("index", "cloud", "no index in a cloud session: search and read instead")]
-    return [
-        ("index-pointer", "ok" if INDEX in text else "missing", f"AGENTS.md names {INDEX}"),
-        ("index-binary", "ok" if shutil.which(INDEX) else "missing", f"{INDEX} on PATH"),
-        ("auto-index", *auto_index()),
-        ("snapshot", snapshot_state(repo), SNAPSHOT),
-    ]
-
-
 def checks(repo: Path) -> list[tuple[str, str, str]]:
     agents = repo / "AGENTS.md"
     text = agents.read_text(encoding="utf-8") if agents.is_file() else ""
@@ -106,7 +93,11 @@ def checks(repo: Path) -> list[tuple[str, str, str]]:
         }
     )
     rows.append(("links", "drift" if dead else "ok", ", ".join(dead) or "every relative link resolves"))
-    return rows + index_rows(repo, text)
+    rows.append(("index-pointer", "ok" if INDEX in text else "missing", f"AGENTS.md names {INDEX}"))
+    rows.append(("index-binary", "ok" if shutil.which(INDEX) else "missing", f"{INDEX} on PATH"))
+    rows.append(("auto-index", *auto_index()))
+    rows.append(("snapshot", snapshot_state(repo), SNAPSHOT))
+    return rows
 
 
 def main() -> int:
