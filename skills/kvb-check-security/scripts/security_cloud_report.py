@@ -23,19 +23,19 @@ import security
 FOLDER = Path.home() / ".local" / "state" / "cloud-agent"
 QUOTE = 8
 WORD = 4
-PLAIN = re.compile(r"[A-Za-z0-9_.][A-Za-z0-9_./-]{0,99}")
+APART = re.compile(r"[\s\"'`=:,;/|()\[\]{}<>]+")
+NAME = re.compile(r"[^\W\d]+(?:[.-]+[^\W\d]+)*")
+PLAIN = re.compile(r"[\w.@\[(][\w./@\[\]()+-]{0,99}")
 WAY = "nothing is accepted, the pull request stays a draft"
 
 
 def private(root: str) -> Path:
-    return FOLDER / f"security-{security.digest(root)[:12]}.json"
+    return FOLDER / f"security-{security.digest(root)[:10]}.json"
 
 
 @contextlib.contextmanager
 def locked() -> Iterator[None]:
-    """Args:
-        none; one writer at a time, for several readers may list their false alarms at once.
-    """
+    # Trip-wire: several readers may list their false alarms at once.
     FOLDER.mkdir(mode=0o700, parents=True, exist_ok=True)
     handle = os.open(FOLDER, os.O_RDONLY)
     try:
@@ -51,7 +51,7 @@ def written(told: dict) -> None:
     """
     target = private(told["root"])
     fresh = target.with_suffix(".new")
-    with open(os.open(fresh, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as out:
+    with open(os.open(fresh, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8", errors="backslashreplace") as out:
         json.dump(told, out, ensure_ascii=False, indent=1)
     fresh.replace(target)
 
@@ -88,7 +88,7 @@ def marked(finding: dict, line: str, around: str) -> str:
 
 def reported(facts: dict, findings: list[dict]) -> dict:
     """Args:
-        facts: root, head, base, base_name, state, files, stuck, not_covered
+        facts: root, head, bases, base_name, state, files, stuck, not_covered
             and shown, as in Scope.
 
     Returns:
@@ -106,7 +106,7 @@ def reported(facts: dict, findings: list[dict]) -> dict:
 
 def nameable(told: dict, name: str) -> bool:
     """Returns:
-        whether a public text may name the file: the branch at origin shows it
+        whether a public text may name the file: the last commit shows it
         anyway, and the name is no sentence somebody planted.
     """
     return name in told["shown"] and bool(PLAIN.fullmatch(name))
@@ -117,7 +117,9 @@ def uncovered(told: dict) -> list[str]:
     shown = [name for name in missed if nameable(told, name)][:security.SHOWN]
     lines = [f"open: {security.plural(len(missed), 'file')} medusa does not cover; what helps: read by hand what changed there"]
     if shown:
-        lines.append(f"  git -C {shlex.quote(told['root'])} diff {told['base'][:12]} {told['head'][:12]} -- {' '.join(shown)}")
+        head = told["head"][:12]
+        ranges = [*(f"{base[:12]} {head}" for base in told["bases"]), head]
+        lines.append("  " + " && ".join(f"git -C {shlex.quote(told['root'])} diff {span} -- {shlex.join(shown)}" for span in ranges))
     if len(missed) > len(shown):
         lines.append(f"  {len(missed) - len(shown)} more, named in the private file")
     return lines if missed else []
@@ -158,21 +160,30 @@ def alarmed(told: dict) -> list[str]:
 
 def public(told: dict) -> list[str]:
     stuck, found = told["stuck"], told["findings"]
-    since = f" since {told['base'][:12]}, base {told['base_name']}" if told["base"] else ""
+    since = f" since {' and '.join(base[:12] for base in told['bases'])}, base {told['base_name']}" if told["bases"] else ""
     value = "–" if stuck else f"{told['security']} % critical {told['counts']['critical']}"
     lines = [f"🛡️ security {value} (medusa: {', '.join([*severities(told), security.plural(told['files'], 'file')])}{since})"]
     if found:
         lines.append("rules: " + ", ".join(f"{rule} {n}" for rule, n in sorted(Counter(finding["public_rule"] for finding in found).items())))
-    lines += alarmed(told)
-    if any(finding["commit"] is not None for finding in weighty(told)):
-        lines.append("open: your last commit or your index still holds a finding your files do not: commit the fix")
     if stuck:
         lines.append(f"open: {stuck['reason']}" + (f"; what helps: {stuck['command']}" if stuck["command"] else ""))
-    return [*lines, *uncovered(told), *following(told)]
+    return [*lines, *alarmed(told), *behind(told), *uncovered(told), *following(told)]
 
 
 def weighty(told: dict) -> list[dict]:
     return [finding for finding in told["findings"] if security.WEIGHTS[finding["severity"]]]
+
+
+def behind(told: dict) -> list[str]:
+    """Returns:
+        What to do about a finding the files on disk do not hold any more.
+    """
+    held, lines = {finding["commit"] for finding in weighty(told)}, []
+    if "" in held:
+        lines.append("open: the index holds a finding your files do not: git add the fix, or a commit takes the finding in")
+    if held - {None, ""}:
+        lines.append("open: your last commit holds a finding your files do not: commit the fix; where git sees nothing to commit, `git ls-files -v` marks what it overlooks")
+    return lines
 
 
 def following(told: dict) -> list[str]:
@@ -198,15 +209,38 @@ def bare(text: str) -> str:
     return "".join(filter(str.isalnum, text.lower()))
 
 
-def quoted(reason: str, line: str, around: str) -> bool:
+def telling(text: str) -> set[str]:
     """Returns:
-        whether the reason repeats QUOTE letters and digits of the line in a
-        row, or from around it a word of WORD characters that holds more than
-        letters, as a password does.
+        Its words of WORD characters that look like a password or a part of a
+        key: a digit or a sign among them, and neither a number nor a name.
     """
-    low, there, words = bare(reason), bare(line), [word.strip(string.punctuation) for word in reason.lower().split()]
-    telling = [word for word in words if len(word) >= WORD and not word.isalpha() and word in around.lower()]
-    return bool(telling) or any(low[at:at + QUOTE] in there for at in range(len(low) - QUOTE + 1))
+    words = (word.strip(string.punctuation) for word in APART.split(text.lower()))
+    return {word for word in words if len(word) >= WORD and not word.isdigit() and not NAME.fullmatch(word)}
+
+
+def quoted(reason: str, text: str, around: str) -> bool:
+    """Args:
+        text: the whole file of a finding.
+        around: the finding with the lines beside it.
+
+    Returns:
+        whether the reason repeats QUOTE letters and digits in a row from
+        around, or shares a telling() word or a part of one with the file.
+    """
+    low, there = bare(reason), bare(around)
+    shared = any(word in text.lower() for word in telling(reason)) or any(word in reason.lower() for word in telling(text))
+    return shared or any(low[at:at + QUOTE] in there for at in range(len(low) - QUOTE + 1))
+
+
+def beside(text: str, finding: dict, marks: set[str]) -> str:
+    """Args:
+        marks: of the finding the reason is about.
+
+    Returns:
+        The lines around the finding; of another one without a line nothing,
+        for a whole file shares ordinary words with every reason.
+    """
+    return placed(text, finding["line"])[2] if finding["line"] or finding["mark"] in marks else ""
 
 
 def judged(told: dict, args: argparse.Namespace, texts: dict[int, str]) -> dict:
@@ -215,8 +249,7 @@ def judged(told: dict, args: argparse.Namespace, texts: dict[int, str]) -> dict:
         texts: the text of the file of every finding, by its place in the list.
 
     Returns:
-        The result with the finding listed as a false alarm, and with it every
-        other one of this rule on the same line with the same neighbours.
+        The result with the finding listed as a false alarm.
     """
     reason = args.reason.strip()
     if not reason or not reason.isprintable():
@@ -225,6 +258,8 @@ def judged(told: dict, args: argparse.Namespace, texts: dict[int, str]) -> dict:
     marks = {finding["mark"] for finding in told["findings"] if (finding["rule"] or "", finding["path"], finding["line"]) == place}
     if not marks:
         security.fail("the last scan holds no finding with this rule, path and line")
-    if any(quoted(reason, *placed(texts[number], finding["line"])[1:]) for number, finding in enumerate(told["findings"])):
-        security.fail(f"--reason is public and repeats a word or {QUOTE} characters of a scanned line: say it in other words")
+    if len(marks) > 1:
+        security.fail("your files and what is committed or staged hold different findings there: commit, then scan again")
+    if any(quoted(reason, texts[number], beside(texts[number], finding, marks)) for number, finding in enumerate(told["findings"])):
+        security.fail(f"--reason is public and repeats a word or {QUOTE} characters of a scanned file: say it in other words")
     return {**told, "judged": {**told["judged"], **dict.fromkeys(marks, reason)}}

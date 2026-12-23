@@ -19,12 +19,12 @@ Range:
 
 Scan:
     `medusa secrets scan` over every file, because `medusa scan` looks for keys
-    in few file types, then security.scan() as on the security. What is no plain
+    in few file types, then security.scan() as on the laptop. What is no plain
     readable file, over medusa's limits or of a type it skips is not covered.
 
 Output:
     stdout is public, security_cloud_report.py writes it: value, counts per
-    severity, rule ids, false alarms, committed files not covered, the command
+    severity, rule ids, false alarms, files not covered, the command
     that helps and, last, the one to run next. The full result goes only into a
     file of mode 600 below ~/.local/state/cloud-agent.
 
@@ -65,6 +65,7 @@ from security_cloud_range import (
     Scope,
     Stuck,
     Version,
+    git,
     pictured,
     said,
     scannable,
@@ -107,8 +108,8 @@ class Tool(NamedTuple):
 
 
 class Result:
-    def __init__(self, stuck: Stuck | None = None) -> None:
-        self.files, self.findings, self.missed, self.stuck = 0, [], set(), stuck
+    def __init__(self) -> None:
+        self.files, self.findings, self.missed, self.stuck = 0, [], set(), None
 
 
 def within(source: Path, rules: tuple) -> bool:
@@ -116,7 +117,7 @@ def within(source: Path, rules: tuple) -> bool:
         whether the file is within the limits of medusa, which skips a larger one.
     """
     data = source.read_bytes().replace(b"\r\n", b"\n").replace(b"\r", b"\n")
-    return len(data) <= rules.file_limit and data.count(b"\n") < rules.line_limit
+    return source.stat().st_size <= rules.file_limit and data.count(b"\n") < rules.line_limit
 
 
 def legible(source: Path) -> bool:
@@ -164,20 +165,18 @@ def keys(tool: Tool, version: Version) -> tuple[int, list[dict], set[str]]:
     """Returns:
         The findings of `medusa secrets scan`, each without its value.
     """
-    paths, found = [name for name in version.paths if scannable(version.root, name)], []
-    for start in range(0, len(paths), BATCH):
-        try:
-            found += [key(version.root, row) for row in secrets(tool, version, paths[start:start + BATCH])]
-        except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.TimeoutExpired) as error:
-            raise Stuck(UNREADABLE, INSTALL, f"medusa secrets scan: {type(error).__name__}") from None
-    return 0, found, set()
+    names = [name for name in version.paths if scannable(version.root, name)]
+    try:
+        return 0, [key(version.root, row) for row in secrets(tool, version.root, names)] if names else [], set()
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.TimeoutExpired) as error:
+        raise Stuck(UNREADABLE, INSTALL, f"medusa secrets scan: {type(error).__name__}") from None
 
 
-def secrets(tool: Tool, version: Version, names: list[str]) -> list[dict]:
+def secrets(tool: Tool, root: Path, names: list[str]) -> list[dict]:
     # Trip-wire: medusa writes every key it finds in plain text below HOME.
     with tempfile.TemporaryDirectory(dir=tool.work) as home:
         done = subprocess.run(
-            [tool.medusa, "secrets", "scan", *(word for name in names for word in ("--path", str(version.root / name)))], cwd=home, env={**os.environ, "HOME": home},
+            [tool.medusa, "secrets", "scan", *(word for name in names for word in ("--path", str(root / name)))], cwd=home, env={**os.environ, "HOME": home},
             stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=tool.left(), check=False,
         )
         reports = sorted(Path(home).glob(".medusa/secrets-scan/secrets-*.json"))
@@ -198,19 +197,19 @@ def read(root: Path, name: str, commit: str | None) -> str:
     """Args:
         commit: as in Version, None for the file below root.
     """
-    if commit is None:
-        data = (root / name).read_bytes() if (root / name).is_file() else b""
-    else:
-        data = subprocess.run(["git", "show", f"{commit}:{name}"], cwd=root, capture_output=True, check=False).stdout
-    return data.decode(errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+    # Trip-wire: git show reads ":1:x" as stage 1 of x, with ":0:" before it no name is one.
+    where = f"{commit}:{name}" if commit else f":0:{name}"
+    there = (root / name).read_bytes().decode(errors="replace") if commit is None and (root / name).is_file() else ""
+    text = there if commit is None else git(root, "show", where)
+    return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
 def searched(result: Result, search: Callable, version: Version, known: Counter) -> None:
     """Args:
         result: gets the count, the findings and the files not covered of this version.
         search: scanned or keys, with its tool.
-        known: how often search found the same rule on the same line in an
-            earlier version; such a finding counts once.
+        known: how often search found the same in an earlier version, by
+            report.marked() or, without a line, by rule and file; it counts once.
     """
     files, found, missed = search(version)
     result.files += files
@@ -218,13 +217,14 @@ def searched(result: Result, search: Callable, version: Version, known: Counter)
     left = known.copy()
     for finding in found:
         line, text, around = report.placed(read(version.root, finding["path"], None), finding["line"])
-        same = (finding["rule"], finding["path"], text if line else None)
+        mark = report.marked(finding, text, around)
+        same = mark if line else (finding["rule"], finding["path"])
         if left[same]:
             left[same] -= 1
             continue
         known[same] += 1
-        mark = report.marked(finding, text, around)
-        result.findings.append({**{name: finding[name] for name in ("severity", "rule", "path")}, "line": line, "text": text[:TEXT], "mark": mark, "commit": version.commit})
+        kept = {name: finding[name] for name in ("severity", "rule", "path")}
+        result.findings.append({**kept, "line": line, "text": text[:TEXT], "mark": mark, "commit": version.commit, "public_rule": UNNAMED})
 
 
 def published(rules: set[str], folder: Path) -> set[str]:
@@ -244,10 +244,17 @@ def again(root: Path, deadline: int) -> str:
     return f"python3 {shlex.quote(str(SCAN))} --repo {shlex.quote(str(root))}" + f" --deadline {deadline}" * (deadline != DEADLINE)
 
 
+def sliced(found: list[Version]) -> list[Version]:
+    """Returns:
+        The same versions in parts whose files fit on one command line.
+    """
+    return [version._replace(paths=version.paths[start:start + BATCH]) for version in found for start in range(0, len(version.paths), BATCH)]
+
+
 def searches(result: Result, tool: Tool, found: list[Version], deadline: int) -> None:
-    for search in (keys, scanned):
+    for search, parts in ((keys, sliced(found)), (scanned, found)):
         known = Counter()
-        for version in found:
+        for version in parts:
             try:
                 searched(result, functools.partial(search, tool), version, known)
             except Stuck as stuck:
@@ -257,29 +264,35 @@ def searches(result: Result, tool: Tool, found: list[Version], deadline: int) ->
         result.stuck = Stuck("medusa left files out", "")
 
 
-def examined(scope: Scope, deadline: int) -> Result:
-    result, medusa, until = Result(), shutil.which("medusa"), time.monotonic() + deadline
+def examined(result: Result, scope: Scope, deadline: int) -> None:
+    """Args:
+        result: gets what the scan finds, also what it found before it raises Stuck.
+    """
+    medusa, until = shutil.which("medusa"), time.monotonic() + deadline
     if medusa is None:
-        return Result(Stuck("medusa is missing", INSTALL))
+        raise Stuck("medusa is missing", INSTALL)
     with tempfile.TemporaryDirectory(prefix="kvb-security-cloud-") as scratch:
+        # Trip-wire: a second stop signal may break off the clean-up of security.scan(), never that of this folder.
+        tempfile.tempdir = scratch
         work = Path(scratch)
         folder = security.package(medusa, work, {**os.environ, "HOME": scratch})
         rules = security.rules(folder)
         if rules is None:
-            return Result(Stuck(UNREADABLE, INSTALL, "medusa's own types, exclusions and limits"))
+            raise Stuck(UNREADABLE, INSTALL, "medusa's own types, exclusions and limits")
         found, result.missed = versions(scope, work)
         searches(result, Tool(medusa, rules, again(scope.root, deadline), until, work), found, deadline)
         known = published({finding["rule"] or "" for finding in result.findings}, folder)
     for finding in result.findings:
         finding["public_rule"] = finding["rule"] if finding["rule"] in known else UNNAMED
-    if pictured(scope.root, scope.base) != scope.state:
-        result.stuck = Stuck("your files changed while the scan ran", again(scope.root, deadline))
-    return result
+    if pictured(scope.root, scope.bases) != scope.state:
+        raise Stuck("your files changed while the scan ran", again(scope.root, deadline))
 
 
 class Parser(argparse.ArgumentParser):
     def error(self, message: str) -> None:
-        security.fail(f"the arguments are wrong, see {self.prog} --help")
+        # Trip-wire: every other message of argparse repeats arguments, and a reason may hold a key.
+        missing = message if message.startswith("the following arguments are required") else "the arguments are wrong"
+        security.fail(f"{missing}, see {self.prog} --help")
 
 
 def parsed(argv: list[str]) -> argparse.Namespace:
@@ -298,16 +311,16 @@ def measured(root: Path, deadline: int) -> tuple[dict, list[dict]]:
     """Returns:
         The facts and the findings report.reported() takes.
     """
-    scope, result = Scope(root, "", "", "", "", []), Result()
+    scope, result = Scope(root, "", [], "", "", []), Result()
     try:
         scope = scoped(root)
-        result = examined(scope, deadline)
+        examined(result, scope, deadline)
     except Stuck as stuck:
         result.stuck = stuck
     except Exception:  # noqa: BLE001 its text may quote a scanned file
         result.stuck = Stuck("the scan itself broke", again(root, deadline), traceback.format_exc())
     return {
-        "root": str(root), "head": scope.head, "base": scope.base, "base_name": scope.named, "state": scope.state, "shown": scope.shown,
+        "root": str(root), "head": scope.head, "bases": scope.bases, "base_name": scope.named, "state": scope.state, "shown": scope.shown,
         "files": result.files, "stuck": result.stuck.told if result.stuck else None, "not_covered": sorted(result.missed),
     }, result.findings
 
@@ -315,7 +328,7 @@ def measured(root: Path, deadline: int) -> tuple[dict, list[dict]]:
 def rejudged(root: Path, args: argparse.Namespace) -> dict:
     told = report.earlier(str(root))
     with contextlib.suppress(Stuck):
-        if told.get("state") and told["state"] == pictured(root, told["base"]):
+        if {"state", "bases"} <= told.keys() and told["state"] == pictured(root, told["bases"]):
             return report.judged(told, args, {number: read(root, finding["path"], finding["commit"]) for number, finding in enumerate(told["findings"])})
     security.fail("no scan of your files as they are now: scan again first")
 

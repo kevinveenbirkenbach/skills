@@ -1039,7 +1039,7 @@ def seconds(text: str) -> int:
 
 
 def main() -> int:
-    if in_cloud() and not any(word.startswith("--base") for word in sys.argv[1:]):
+    if in_cloud() and (sys.argv[1:2] == ["false-alarm"] or not any(word.startswith("--base") for word in sys.argv[1:])):
         return imported("kvb_security_cloud", CLOUD).main(sys.argv[1:])
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--repo", required=True)
