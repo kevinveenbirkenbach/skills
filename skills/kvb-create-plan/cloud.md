@@ -13,8 +13,9 @@ that is not installed: do its step by hand.
   cloud-agent ask --way "<way taken>" "<question>"
   ```
 
-  What only the owner decides gets one word more: `--operator money`, `access`,
-  `delete`, `public-name` or `risk`.
+  Only what the owner alone decides gets `--operator` with one word: `money`,
+  `access` (rights, passwords), `delete` (what others made), `public-name`
+  (public under the owner's name) or `risk` (legal, security).
 
 - **Step 3, no code graph.** Without its tools read with grep and `git log`.
 - **Step 6, the pull request is the register.** It outlives this machine.
@@ -35,8 +36,8 @@ number=$(gh api "repos/{owner}/{repo}/pulls?state=open&head={owner}:$(git branch
 gh api "repos/{owner}/{repo}/pulls/${number:?this branch has no open pull request yet}" --jq '.body // ""' > "${plan:?}"
 ```
 
-Put the plan into the section `## Plan` of that file and leave every other
-line as it is, others write there too:
+Put the plan into the section `## Plan` of that file, at its end when there is
+none yet, and leave every other line as it is, others write there too:
 
 ```markdown
 ## Plan
@@ -59,7 +60,7 @@ gh api --method PATCH "repos/{owner}/{repo}/pulls/${number:?}" -F body=@"${plan:
 
 ## What stays undone here
 
-Commit and push on your own branch after every item: this machine and all it
-holds are gone after the session. A push to main, a merge, a release, a
-publication and a deploy are not yours. When the plan needs one, name it in
-one line under "Out of scope" and do everything before it.
+Every item is one commit, pushed to your own branch at once: this machine and
+all it holds are gone after the session. A push to main, a merge, a release, a
+publication and a deploy are not yours, also when the task asks for one:
+prepare it up to that step and name the step in one line under "Out of scope".
