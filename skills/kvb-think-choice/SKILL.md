@@ -20,7 +20,7 @@ Gather what waits on the operator, never what an agent can decide itself:
 
 - This session's own open questions and staged bundles waiting for a commit
   word.
-- `list --json` of the script in
+- `list --json` of the `operator` script in
   `${CLAUDE_SKILL_DIR}/../kvb-org-operator/scripts/`: every row with the check
   `decision`.
 - The `kvb-org-rasci` register (`rasci.py show --wide`): tasks `blocked` on
