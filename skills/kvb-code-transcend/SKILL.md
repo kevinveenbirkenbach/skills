@@ -1,5 +1,7 @@
 ---
 name: kvb-code-transcend
+metadata:
+  cloud: true
 description: >
   Carry the session's ad-hoc tests and scripts into the current repo.
 ---
@@ -9,6 +11,10 @@ benchmark behind an optimization: they protected this session's work and
 nothing after it. This skill moves them into the repository the agent works
 in (`git rev-parse --show-toplevel`), in that repository's own form. It
 changes nothing before the operator confirms.
+
+In a cloud session (`CLAUDE_CODE_REMOTE=true`) read
+`${CLAUDE_SKILL_DIR}/cloud.md` first: nobody confirms there, it carries and
+commits by itself.
 
 ## Step 1: inventory
 

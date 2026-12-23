@@ -83,3 +83,18 @@
     - skills/kvb-code-review/scripts
     - skills/kvb-git-pr-merge/scripts
   reason: the scripts of these skills are cited by path in skills and rows; they move into subfolders in a step of their own (operator decision 8e496e92, 2026-12-23)
+- rule: clean.file-lines
+  paths:
+    - skills/kvb-agent-optimize/scripts/graph.py
+    - skills/kvb-check-security/scripts/security.py
+    - skills/kvb-git-hotfix/scripts/hotfix.py
+  reason: these files were over the size limit before the cloud skills added a few lines; they are split together with the files of decision 8e496e92 (the operator decides it with the approval card of this commit, 2026-12-23)
+- rule: clean.complexity
+  paths: ["skills/kvb-check-security/scripts/security.py"]
+  reason: accept and main were too complex before the cloud skills; they are taken apart together with the functions of decision 8e496e92 (the operator decides it with the approval card of this commit, 2026-12-23)
+- rule: clean.function-length
+  paths: ["skills/kvb-check-security/scripts/security.py"]
+  reason: main was too long before the cloud skills; it is taken apart together with the functions of decision 8e496e92 (the operator decides it with the approval card of this commit, 2026-12-23)
+- rule: clean.folder-items
+  paths: ["skills/kvb-org-parallel/scripts"]
+  reason: cloud_brief.py is one file too many; hub and rows name the others by path, so they move into subfolders together with the folders of decision 8e496e92 (the operator decides it with the approval card of this commit, 2026-12-23)

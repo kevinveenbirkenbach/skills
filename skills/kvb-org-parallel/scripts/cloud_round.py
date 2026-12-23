@@ -100,8 +100,11 @@ def program_of(named: str) -> str:
         The whole path of the claude program, as each start runs in a clone.
 
     Raises:
-        Refused: named is no executable file, neither as a path nor on PATH.
+        Refused: a cloud session asks, or named is no executable file, neither
+            as a path nor on PATH.
     """
+    if os.environ.get("CLAUDE_CODE_REMOTE") == "true":
+        raise Refused("a cloud session starts no other one; its lanes are subagents, see cloud.md")
     found = shutil.which(named)
     if found is None:
         raise Refused(f"{named} is no program on this host")

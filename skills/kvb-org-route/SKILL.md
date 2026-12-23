@@ -1,5 +1,7 @@
 ---
 name: kvb-org-route
+metadata:
+  cloud: true
 description: >
   Pick model and effort of every subagent from the routing matrix. Run
   AUTOMATICALLY before every spawn.
@@ -10,6 +12,7 @@ others. `matrix.json` beside this file is the one table: per task class a
 tier (`fast`, `balanced`, `deep`), an effort (`low`, `medium`, `high`), an
 optional pin `harness:model`, the flags `planned` and `checked`, and the
 agent place `local` or `cloud`.
+In a cloud session (`CLAUDE_CODE_REMOTE=true`) read `cloud.md` beside this file first.
 
 ## Spawn
 

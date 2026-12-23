@@ -1,5 +1,7 @@
 ---
 name: kvb-git-pr-label
+metadata:
+  cloud: true
 description: >
   Label pull requests `🚑 hotfix` and `🎯 90/5` from evidence;
   kvb-git-pr-create runs it.
@@ -17,6 +19,8 @@ holds; the emoji is part of the GitHub label name:
   `kvb-check-score` block in its body or freshly assessed, and only when
   `gate.py status` of the `kvb-check-gate` skill prints `gate: green` with
   the PR's exact head checked out.
+
+In a cloud session (`CLAUDE_CODE_REMOTE=true`) read `cloud.md` next to this file first: it replaces this page, except where it points back to it.
 
 ## Procedure
 

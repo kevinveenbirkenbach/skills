@@ -30,6 +30,7 @@ LOOK_PAUSE = 30
 HOOK_PAUSE = 60
 HOOK_SECONDS = 10
 TEXT = 500
+PUBLIC = 60_000
 WHILE_STOPPED = ("read", "status", "wait")
 MUST_ARRIVE = ("handover", "finish")
 NOT_OPEN = "nothing is open here: start with cloud-agent open"
@@ -202,6 +203,62 @@ def handover(agent: lane.Lane, args: argparse.Namespace) -> str:
     return lane.AT_ONCE
 
 
+def publish(agent: lane.Lane, args: argparse.Namespace) -> str:
+    """Returns:
+        When to write the status. The text of the file went where the flag
+        says, without one into the description of the own pull request.
+
+    Raises:
+        door.Refused: the file cannot be read, is empty or too long, or holds
+            a head only this tool writes, a key or personal data.
+    """
+    try:
+        text = args.file.read_bytes().decode("utf-8")
+    except (OSError, ValueError) as error:
+        raise door.Refused(f"{args.file} cannot be read: {error}") from error
+    if args.title is not None and not args.title.strip():
+        raise door.Refused("the new title is empty")
+    if not text.strip() or len(text) > PUBLIC:
+        raise door.Refused(f"a public text holds 1 to {PUBLIC} characters, {args.file} holds {len(text)}")
+    if talk.MARK in text:
+        raise door.Refused(f"{args.file} holds {talk.MARK}, which only this tool writes")
+    leak.checked(text)
+    made = standing_already(agent, args, text) or door.api(*addressed(agent, args, text), "")[0]
+    if args.comment:
+        agent.notes["known"].append(made["id"])
+    print(f"published: {made['html_url']}")
+    return lane.SOON
+
+
+def standing_already(agent: lane.Lane, args: argparse.Namespace, text: str) -> dict | None:
+    """Returns:
+        The comment that says the same at the same place: GitHub can take a
+        text and lose its answer, and the agent then calls again. In a thread
+        only the last reply counts, for the same words can answer a new one.
+    """
+    repo, number = agent.notes["repo"], agent.notes["number"]
+    if args.comment:
+        found, _ = door.comments(repo, number, agent.notes["since"], "")
+    elif args.thread is not None:
+        found, _ = door.api("GET", f"repos/{repo}/pulls/{number}/comments?per_page={door.PAGE}&sort=created&direction=desc", None, "")
+        found = [row for row in found if row.get("in_reply_to_id") == args.thread][:1]
+    else:
+        return None
+    return next((row for row in found if (row.get("user") or {}).get("id") == agent.notes["author"] and (row["body"] or "").split() == text.split()), None)
+
+
+def addressed(agent: lane.Lane, args: argparse.Namespace, text: str) -> tuple[str, str, dict]:
+    """Returns:
+        Method, path and data of the call that publishes the text.
+    """
+    repo, number = agent.notes["repo"], agent.notes["number"]
+    if args.thread is not None:
+        return "POST", f"repos/{repo}/pulls/{number}/comments/{args.thread}/replies", {"body": text}
+    if args.comment:
+        return "POST", f"repos/{repo}/issues/{number}/comments", {"body": text}
+    return "PATCH", f"repos/{repo}/pulls/{number}", {"body": text, **({"title": line(args.title, 200)} if args.title is not None else {})}
+
+
 def finish(agent: lane.Lane, _: argparse.Namespace) -> str:
     """Returns:
         When to write the status. The messages of this very call count as
@@ -232,7 +289,7 @@ def look_only(_: lane.Lane, __: argparse.Namespace) -> str:
     return lane.BEAT
 
 
-WORDS = {"step": step, "read": look_only, "answer": answer, "ask": ask, "skill": skill, "handover": handover, "finish": finish, "status": status}
+WORDS = {"step": step, "read": look_only, "answer": answer, "ask": ask, "skill": skill, "handover": handover, "publish": publish, "finish": finish, "status": status}
 
 
 def spoken(args: argparse.Namespace) -> int:
@@ -375,6 +432,12 @@ def parser() -> argparse.ArgumentParser:
     made.add_argument("note", nargs="?", default="")
     made = words.add_parser("handover", help="pack and send HANDOVER.md, PRIVATE.md, changes.patch and notes/")
     made.add_argument("folder", type=lambda text: Path(text).resolve())
+    made = words.add_parser("publish", help="put the text of FILE, checked for keys and personal data, into the description of your pull request")
+    made.add_argument("file", type=lambda text: Path(text).resolve())
+    where = made.add_mutually_exclusive_group()
+    where.add_argument("--title", help="the new title beside it")
+    where.add_argument("--comment", action="store_true", help="as a comment on your pull request instead")
+    where.add_argument("--thread", type=int, help="as the reply to this review comment on it instead")
     for word, text in (("read", "print new messages"), ("finish", "say that the work is done"), ("status", "print your own status"), ("hook", "for the hooks of Claude Code")):
         words.add_parser(word, help=text)
     return top

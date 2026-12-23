@@ -1,5 +1,7 @@
 ---
 name: kvb-git-issue-solve
+metadata:
+  cloud: true
 description: >
   Solve open issues, each in its own worktree, and open one pull request per
   issue.
@@ -7,6 +9,8 @@ description: >
 
 Every issue gets its own sidetree, its own evidence and its own pull
 request, so a red one blocks nothing else.
+
+In a cloud session (`CLAUDE_CODE_REMOTE=true`) read `cloud.md` next to this file first: it replaces this page, except where it points back to it.
 
 ## Procedure
 

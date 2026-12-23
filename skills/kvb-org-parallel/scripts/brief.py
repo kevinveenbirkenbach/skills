@@ -80,6 +80,7 @@ def load(path: Path) -> ModuleType:
     return module
 
 
+load(SCRIPTS / "cloud_brief.py").take_over(__name__)
 HANDBACK = load(SCRIPTS / "handback.py")
 LANES = load(SCRIPTS / "lanes.py")
 LEAKS = load(SKILLS / "kvb-check-leaks" / "scripts" / "leaks.py")

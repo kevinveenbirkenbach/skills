@@ -1,5 +1,7 @@
 ---
 name: kvb-check-leaks
+metadata:
+  cloud: true
 description: >
   Leaked credentials.
 ---
@@ -7,6 +9,9 @@ description: >
 Every leaked or flagged credential lives in the hub's 🔑 Leaked credentials
 tab, never in one agent's memory. Report a leak the moment you see it; the
 key pulses red while any row is open.
+
+With `CLAUDE_CODE_REMOTE=true` (cloud) there is no hub: run only `scan`, and
+name a key you found in `PRIVATE.md` of the handover, never in public.
 
 ```bash
 python3 ${CLAUDE_SKILL_DIR}/scripts/leaks.py report --name <what> --class general|project --owner <agent> --where <transcript, log or file> --when <ISO time> [--script <rotation script>]

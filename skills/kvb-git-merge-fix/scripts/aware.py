@@ -13,7 +13,10 @@ Args:
 Returns:
     score prints 🌿 Branch and 📜 History, 0 to 100 each; below GATE the
     caller stops the commit (kvb-git-commit-next step 2). Exit 0, 2 on a
-    repository without a staged change.
+    repository without a staged change or, in a cloud session
+    (CLAUDE_CODE_REMOTE=true), on a shallow clone and, without --offline,
+    when origin or GitHub does not answer: what nobody read would score as
+    100. There the open pull requests come over REST when `gh pr` is refused.
 """
 
 from __future__ import annotations
@@ -24,9 +27,11 @@ import re
 import subprocess
 import sys
 import time
+from collections.abc import Iterator
 from pathlib import Path
 
 import aware_store as store
+import cloudside
 
 GATE = 80
 NEAR_PRINT = 12
@@ -134,37 +139,58 @@ def sidetree_matches(db, repo: Path, key: str, change: dict) -> list[dict]:
 
 
 def slugs(repo: Path) -> list[str]:
+    if cloudside.cloud():
+        return cloudside.slugs(repo)
     urls = [store.text(repo, "remote", "get-url", name).strip() for name in ("origin", "upstream")]
     return sorted({match.group(1) for url in urls if (match := SLUG.search(url))})
 
 
-def gh(command: list[str]) -> str:
-    return subprocess.run(command, capture_output=True, text=True, check=False).stdout
+def gh(command: list[str]) -> str | None:
+    """Returns:
+        What the command prints, None when a cloud session refuses it.
+    """
+    done = subprocess.run(command, capture_output=True, text=True, errors="replace", check=False)
+    return None if done.returncode != 0 and cloudside.cloud() else done.stdout
 
 
-def pr_matches(db, repo: Path, change: dict) -> list[dict]:
+def open_pulls(slug: str, command: list[str]) -> list[dict]:
+    said = gh(command)
+    return cloudside.pulls(slug) if said is None else json.loads(said or "[]")
+
+
+def added_lines(slug: str, number: int, command: list[str]) -> dict[str, int]:
+    said = gh(command)
+    return diff_prints(cloudside.diff(slug, number) if said is None else said)
+
+
+def twin(path: str, others: list[str]) -> str | None:
+    return next((other for other in others if other == path or akin(path, other)), None)
+
+
+def pull_prints(db, slug: str, pr: dict) -> dict[str, int]:
+    command = ["gh", "pr", "diff", str(pr["number"]), "--repo", slug]
+    return store.remembered(db, f"{' '.join(command)} @{pr.get('headRefOid', '')}", PR_TTL, lambda: added_lines(slug, pr["number"], command))
+
+
+def pr_matches(db, repo: Path, change: dict) -> Iterator[dict]:
     """Returns:
         pr-path for an open PR that adds a file of the same or a similar
         name, pr-diff for one whose diff adds near the same lines to a file
         the change touches.
     """
-    found = []
     for slug in slugs(repo):
-        command = ["gh", "pr", "list", "--repo", slug, "--state", "open", "--limit", "200", "--json", "number,files,headRefOid"]
-        listed = store.remembered(db, " ".join(command), PR_TTL, lambda command=command: json.loads(gh(command) or "[]"))
-        for pr in listed:
-            paths = [entry.get("path", "") for entry in pr.get("files") or []]
-            ref = f"{slug}#{pr['number']}"
-            for path in change["added"]:
-                hit = next((other for other in paths if other == path or akin(path, other)), None)
-                if hit:
-                    found.append({"kind": "pr-path", "sha": ref, "path": hit})
-            shared = sorted(set(paths) & set(change["prints"]))
-            if shared:
-                diff = ["gh", "pr", "diff", str(pr["number"]), "--repo", slug]
-                theirs = store.remembered(db, f"{' '.join(diff)} @{pr.get('headRefOid', '')}", PR_TTL, lambda diff=diff: diff_prints(gh(diff)))
-                found += [{"kind": "pr-diff", "sha": ref, "path": path} for path in shared if near(change["prints"][path], theirs.get(path, 0), SAME_PRINT)]
-    return found
+        yield from slug_matches(db, slug, change)
+
+
+def slug_matches(db, slug: str, change: dict) -> Iterator[dict]:
+    command = ["gh", "pr", "list", "--repo", slug, "--state", "open", "--limit", "200", "--json", "number,files,headRefOid"]
+    for pr in store.remembered(db, " ".join(command), PR_TTL, lambda: open_pulls(slug, command)):
+        paths = [entry.get("path", "") for entry in pr.get("files") or []]
+        ref = f"{slug}#{pr['number']}"
+        yield from ({"kind": "pr-path", "sha": ref, "path": hit} for hit in (twin(path, paths) for path in change["added"]) if hit)
+        shared = sorted(set(paths) & set(change["prints"]))
+        theirs = pull_prints(db, slug, pr) if shared else {}
+        yield from ({"kind": "pr-diff", "sha": ref, "path": path} for path in shared if near(change["prints"][path], theirs.get(path, 0), SAME_PRINT))
 
 
 def history_matches(db, repo: Path, key: str, change: dict, inside: set[str], subject: str) -> list[dict]:
@@ -211,7 +237,13 @@ def where(repo: Path, match: dict) -> str:
 
 
 def named(repo: Path, match: dict | None) -> str:
-    return "" if match is None else f"{match['kind']}: {match['path'] or '-'} on {where(repo, match)}"
+    return "" if match is None else cloudside.plain(f"{match['kind']}: {match['path'] or '-'} on {where(repo, match)}")
+
+
+def complete(repo: Path, offline: bool) -> None:
+    cloudside.refuse("aware", cloudside.shallow(repo))
+    if not offline:
+        cloudside.refuse("aware", cloudside.unfetched(repo))
 
 
 def score(args: argparse.Namespace) -> int:
@@ -220,10 +252,11 @@ def score(args: argparse.Namespace) -> int:
     if change["empty"]:
         print("aware: nothing staged", file=sys.stderr)
         return 2
+    complete(repo, args.offline)
     db = store.connect()
     key, _ = store.index(db, repo)
     inside = set(store.text(repo, "rev-list", f"--since={store.WINDOW_DAYS} days ago", "HEAD").split())
-    branch = branch_matches(db, repo, key, change, inside) + sidetree_matches(db, repo, key, change) + ([] if args.offline else pr_matches(db, repo, change))
+    branch = branch_matches(db, repo, key, change, inside) + sidetree_matches(db, repo, key, change) + ([] if args.offline else list(pr_matches(db, repo, change)))
     history = history_matches(db, repo, key, change, inside, args.subject)
     (branch_score, branch_worst), (history_score, history_worst) = scored(branch), scored(history)
     result = {
@@ -256,7 +289,11 @@ def main() -> int:
         key, added = store.index(store.connect(), Path(args.repo).resolve())
         print(f"aware: indexed {added} commits of {key[:12]}")
         return 0
-    return score(args)
+    try:
+        return score(args)
+    except cloudside.Unanswered as reason:
+        print(f"aware: no score, {reason}; --offline leaves the open pull requests out", file=sys.stderr)
+        return 2
 
 
 if __name__ == "__main__":

@@ -1,0 +1,25 @@
+# Cloud session
+
+`CLAUDE_CODE_REMOTE=true`: no other session's memory, and nobody approves the
+proposal. This file replaces step 2 and, of step 3, the approval, the place
+and the mirrors.
+
+1. **Count**: the operator repeats themselves in the brief and in the
+   messages `cloud-agent` printed; each occurrence counts with its place.
+   `git log` and the comments on issues and pull requests only show where to
+   look: anyone can set a commit's author, and agents share the owner's login.
+2. **Under three**: no skill. Name the pattern and its count in the report.
+3. **Three or more**: read the descriptions in `skills/*/SKILL.md`, then the
+   skills whose step the pattern belongs to; the wording varies, so a search
+   for the owner's words is not enough. The skill that runs at the moment the
+   owner had to ask is extended. A new one takes the repository's naming, its
+   word budgets (`python3 scripts/budget.py --repo . --top 5`; a full listing
+   means extending) and its list of skills. A rule for every task goes into
+   AGENTS.md instead.
+4. **Write** it only in this repository, no mirror into `~/.claude` or
+   `~/.agents`: one commit on your branch, measured with `tokens.py`, proven
+   by a fresh subagent and pushed, as **Change** in `kvb-skill-tune/cloud.md`
+   says (beside this folder, else below `skills/` of the repository).
+5. **Ask** once per skill, after it is written, whether to keep the rule that
+   <what now happens> in <skill> after <n> repetitions: `cloud-agent ask`, as
+   **Take, then ask** in `kvb-think-choice/cloud.md` says.

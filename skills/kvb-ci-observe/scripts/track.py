@@ -37,6 +37,8 @@ Args:
         interval seconds inside this process until a poll exits 10, 20 or
         30, ERRORS polls in a row exit 3, or the next poll would start after
         the timeout; run it as a background task, its end wakes the agent.
+        In a cloud session (rest.py) one call ends after nine minutes at the
+        latest, and add prints one target id per kind of alert.
     ack <fingerprint> --verdict <text>: silence a triaged cluster in every
         target, as an Alertmanager silence does.
 
@@ -102,7 +104,7 @@ PAGE = "per_page=30"
 ISSUES = "1000"
 GONE = ("HTTP 404", "HTTP 410")
 JOBS = ".jobs[] | {id, name, status, conclusion}"
-RUNS = ".workflow_runs[] | {id, status}"
+RUNS = ".workflow_runs[] | {id, status, conclusion}"
 CODEQL = ".[] | {number, rule: .rule.id, path: .most_recent_instance.location.path, line: .most_recent_instance.location.start_line}"
 SECRETS = ".[] | {number, type: .secret_type}"
 DEPENDABOT = ".[] | {number, rule: .security_advisory.ghsa_id, path: .dependency.manifest_path, package: .dependency.package.name}"
@@ -136,6 +138,7 @@ def load(name: str, path: Path) -> ModuleType:
 
 CI = load("ci_failures", SKILLS / "kvb-ci-artifacts" / "scripts" / "ci_failures.py")
 COUNCIL = load("councilroot", SKILLS / "kvb-org-organize" / "scripts" / "councilroot.py")
+REST = load("rest", SKILLS / "kvb-ci-observe" / "scripts" / "rest.py")
 
 
 @functools.cache
@@ -640,11 +643,13 @@ def parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = parser().parse_args(argv)
-    clients = Clients(gh, hotfix_hint)
+    clients = Clients(REST.gh if REST.cloud() else gh, hotfix_hint)
     try:
         folder = COUNCIL.directory(COUNCIL.root(), "track")
         if args.command == "add":
-            print(add(folder, args))
+            for one in REST.singles(args):
+                print(add(folder, one))
+            REST.announce(args)
             return 0
         if args.command == "ack":
             ack(folder, args.fingerprint, args.verdict)
@@ -655,7 +660,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             return poll(folder, args.targets, clients)
         if args.interval < 1 or args.timeout < args.interval:
             raise ValueError("wait needs --interval of at least 1 and a --timeout no shorter than it")
-        return wait(folder, args.targets, clients, args.interval, args.timeout)
+        return wait(folder, args.targets, clients, *REST.capped("track", args.interval, args.timeout))
     except (OSError, ValueError) as error:
         print(f"track: {error}", file=sys.stderr)
         return USAGE

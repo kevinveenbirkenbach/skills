@@ -97,7 +97,11 @@ flowchart TD
 
 - [ ] A test names every skill whose head does not say where it runs.
 - [ ] The setup text installs exactly the skills marked for the cloud, the
-      stand-ins and the rules, and no file names a path of the laptop.
+      stand-ins and the rules. Where a program of the laptop runs in the
+      cloud as it is, like the register, `carry` in `cloud/cloud.json` brings
+      it along instead of a stand-in. A file names a tool or a path of the
+      laptop only where `cloud/cloud.json` allows that file that name, and an
+      allowance no file needs stops the installer.
 - [ ] One changed byte in one loaded file stops the setup before anything is
       installed.
 - [ ] The setup ends within five minutes on a machine of the cloud's size, so
@@ -123,6 +127,10 @@ flowchart TD
 
 - [ ] Seven task texts stand ready, each with its own folders, at most
       6,144 bytes and a check that proves it done.
+- [ ] A text for GitHub leaves a cloud session only by `cloud-agent publish`,
+      which refuses a key, a token and a mail address; without that tool
+      nothing is published.
+- [ ] `cloud-agent` takes every call exactly as a page of a skill writes it.
 
 ### Tests
 

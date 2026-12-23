@@ -22,4 +22,6 @@ ${CLAUDE_SKILL_DIR}/scripts/log.py run --description "<description>" --minutes <
 
 All sessions share `~/.local/state/agents-council/subagent-model.jsonl`; a
 sandbox that cannot write it gets the line printed as `pending:`, and the
-PostToolUse hook stores it.
+PostToolUse hook stores it. In a cloud session the log belongs to that session
+alone and ends with it, no hook stores a `pending:` line, and `--minutes` is
+the duration your spawn tool reports, turned into minutes: 3600 ms are 0.06.

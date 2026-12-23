@@ -46,6 +46,8 @@ user = {"login": forge["login"], "id": forge["uid"]}
 if method == "GET" and "/pulls?" in path:
     head = re.search(r"head=[^:]+:([^&]+)", path)[1]
     code, answer = 200, [pull for pull in forge["pulls"] if pull["head"]["ref"] == head and pull["state"] == "open"]
+elif method == "GET" and "/pulls/" in path:
+    code, answer = 200, [row for row in reversed(forge["comments"]) if "in_reply_to_id" in row]
 elif method == "GET":
     since = re.search(r"since=([^&]+)", path)[1]
     page = int([1, *re.findall(r"&page=(\d+)", path)][-1])
@@ -57,9 +59,14 @@ elif method == "POST" and path.endswith("/pulls"):
     code = 201
     forge["pulls"].append(answer)
 elif method == "POST":
-    answer = {"id": 1000 + len(forge["comments"]), "user": user, "body": data["body"], "created_at": now(), "updated_at": now()}
+    answer = {"id": 1000 + len(forge["comments"]), "user": user, "body": data["body"], "created_at": now(), "updated_at": now(), "html_url": f"https://github.com/o/r/{path}"}
+    if thread := re.search(r"/comments/(\d+)/replies$", path):
+        answer["in_reply_to_id"] = int(thread[1])
     code = 201
     forge["comments"].append(answer)
+    if forge.get("mute"):
+        FILE.write_text(json.dumps(forge), encoding="utf-8")
+        sys.exit("error connecting to api.github.com")
 elif "/issues/comments/" in path:
     answer = next((row for row in forge["comments"] if row["id"] == int(path.rsplit("/", 1)[1])), None)
     code = 200 if answer else 404

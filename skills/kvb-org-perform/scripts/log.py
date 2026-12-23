@@ -38,6 +38,9 @@ Environment:
         kvb-org-organize) unless set. Writes go through its nofollow.py, so
         a link at the log or its directory fails them.
     CLAUDE_CODE_SESSION_ID: the session that rates its spawns.
+    CLAUDE_CODE_REMOTE: true in a cloud session, which has no nofollow.py:
+        there a link at the log alone fails the write, and `route.py resolve
+        --log` logs each spawn in place of the hooks.
     SUBAGENT_MODEL_PROC: the proc root whose meminfo and pressure/memory the
         spawn guard reads; /proc unless set.
 """
@@ -72,7 +75,8 @@ def organize(name: str) -> ModuleType:
     return loaded(ORGANIZE, name)
 
 
-nofollow = organize("nofollow")
+CLOUD = os.environ.get("CLAUDE_CODE_REMOTE") == "true" and not (ORGANIZE / "nofollow.py").is_file()
+nofollow = None if CLOUD else organize("nofollow")
 LOG = Path(os.environ.get("SUBAGENT_MODEL_LOG") or organize("councilroot").durable() / "subagent-model.jsonl")
 PROC = Path(os.environ.get("SUBAGENT_MODEL_PROC") or "/proc")
 BLOCK = 2
@@ -94,7 +98,12 @@ def now() -> str:
 
 def append(line: dict) -> None:
     LOG.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    nofollow.append(LOG.parent, LOG, json.dumps(line, sort_keys=True) + "\n", 0o600)
+    text = json.dumps(line, sort_keys=True) + "\n"
+    if nofollow is not None:
+        nofollow.append(LOG.parent, LOG, text, 0o600)
+        return
+    with open(os.open(LOG, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600), "a", encoding="utf-8") as handle:
+        handle.write(text)
 
 
 def record(line: dict) -> int:
