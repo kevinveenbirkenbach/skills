@@ -45,8 +45,8 @@ of `SKILL.md`.
    lanes yourself one after the other, each in its worktree.
 5. **Check** each hand-back, its files and the change itself. An answer
    without a block goes back to the same subagent once; then judge the commits
-   yourself. When only the commit lacks it, save the answer and read it with
-   `handback.py --message <file>`:
+   yourself. When only one of the two lacks it, the other counts: save an
+   answer and read it with `handback.py --message <file>`:
 
    ```bash
    ${CLAUDE_SKILL_DIR}/scripts/handback.py lane/<task>
@@ -57,8 +57,9 @@ of `SKILL.md`.
    is not sent back: brief it again for a fresh subagent, with `--red`. Then
    the review of stage 5; without `kvb-think-dialectic` one fresh subagent of
    class `review-lens` gets the diffs and the claims of the round in your own
-   words, no `brief.py`, and tries to refute it. Without `kvb-check-score` the
-   score is `not measured`, and the negative control and that review decide.
+   words, no `brief.py`, and `<scratch>/lanes/review` for its copies, and
+   tries to refute them. Without `kvb-check-score` the score is `not
+   measured`, and the negative control and that review decide.
 6. **Join** one lane after the other on your own branch, never on another one.
    Write down the commit you start from, `<before>`:
 
