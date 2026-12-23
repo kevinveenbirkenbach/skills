@@ -109,7 +109,7 @@ class Repositories(unittest.TestCase):
         scratch = tempfile.TemporaryDirectory()
         self.addCleanup(scratch.cleanup)
         root = Path(scratch.name).resolve()
-        repo, bin_dir, nix = root / "repo", root / "bin", root / "home" / ".nix-profile" / "bin"
+        repo, bin_dir, nix = root / "dist", root / "bin", root / "home" / ".nix-profile" / "bin"
         for folder in (repo, bin_dir, nix, root / "tmp"):
             folder.mkdir(parents=True)
         (bin_dir / "git").symlink_to(GIT)

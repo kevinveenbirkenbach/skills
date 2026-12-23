@@ -16,6 +16,7 @@ MARKER = re.compile(r"(?:(?:<{7}|\|{7}|>{7})(?: .*)?|={7})\r?$")
 SHORT_TITLE = re.compile(r"[A-Z][\w -]{0,6}")
 MARKDOWN = frozenset({".md", ".markdown"})
 PLAIN_TEXT = frozenset({".rst", ".txt"})
+RST = ".rst"
 RULE = "=" * 7
 STRING = r'"(?:\\.|[^"\\\n])*"'
 JSON_COMMENT = re.compile(rf"({STRING})|//[^\n]*|/\*.*?\*/", re.DOTALL)
@@ -44,19 +45,24 @@ def is_template(path: str, text: str) -> bool:
     return ("templates" in PurePosixPath(path).parts or "{{" in path) and bool(TEMPLATED.search(text))
 
 
+def is_title(text: str, suffix: str) -> bool:
+    return 0 < len(text) <= len(RULE) if suffix == RST else SHORT_TITLE.fullmatch(text.strip("\"'")) is not None
+
+
 def is_underline(lines: list[str], line: int, suffix: str) -> bool:
     """Args:
         lines: the lines of the file, the first one at 1.
         line: the number of one that holds seven equal signs.
-        suffix: the suffix of the file. In plain text a heading is no longer
-            than its line, stands alone and may have a line above it as well.
+        suffix: the suffix of the file. In .rst a heading is no longer than
+            its line and stands alone; there and in .txt it may have a line
+            above it as well.
     """
     before, title, _, below, after = (lines[number].strip() if 0 <= number < len(lines) else "" for number in range(line - 2, line + 3))
     if suffix in MARKDOWN:
         return bool(title)
-    if suffix in PLAIN_TEXT:
-        return (0 < len(title) <= len(RULE) and before in ("", RULE)) or (0 < len(below) <= len(RULE) and after == RULE)
-    return bool(SHORT_TITLE.fullmatch(title.strip("\"'")))
+    if suffix in PLAIN_TEXT and is_title(below, suffix) and after == RULE:
+        return True
+    return is_title(title, suffix) and (suffix != RST or before in ("", RULE))
 
 
 def markers(path: str, text: str, added: set[int]) -> list[int]:

@@ -35,9 +35,9 @@ EDGES = (
     Edge("markers in a file kept out of the diff", {}, {".gitattributes": "*.lock -diff\n", "a.lock": "a\n>>>>>>> b\n"}, [("conflict", "a.lock", 2)]),
     Edge("a budget.py with a lower limit", {"scripts/budget.py": SMALL_BUDGET}, {"skills/demo/SKILL.md": SKILL + "more\n"}, [("budget", "skills/demo/SKILL.md", 1)]),
     Edge("a budget.py that names a skill this change leaves alone", {"scripts/budget.py": SMALL_BUDGET}, {"skills/other/SKILL.md": SKILL}, []),
-    Edge("a script with a dot in its name", {}, {"bin/run-1.2": SCRIPT, "bin/run.sh.j2": SCRIPT}, [("shellcheck", "bin/run-1.2", 2)]),
+    Edge("a script with a dot in its name", {}, {"bin/run-1.2": SCRIPT, "bin/run.sh.j2": SCRIPT, "bin/window.tcl": SCRIPT}, [("shellcheck", "bin/run-1.2", 2)]),
     Edge("short headings in plain text", {}, {"a.rst": "News\n====\n\nv1.10.0\n=======\n\n- a\n", "b.txt": "=======\nInstall\n=======\n\nx\n"}, []),
-    Edge("a separator between lines of plain text", {}, {"a.txt": "one\ntwo\n=======\nthree\n"}, [("conflict", "a.txt", 3)]),
+    Edge("a separator in a short list", {}, {"a.txt": "mypy\n=======\nruff\n", "b.rst": "one\ntwo\n=======\n"}, [("conflict", "a.txt", 2), ("conflict", "b.rst", 3)]),
     Edge("settings that govern another folder", {"pyproject.toml": None, "lib/ruff.toml": "\n"}, {"app/a.py": "A = 1  # fault-ruff\n", "lib/a.sh": "true\n"}, []),
     Edge("a file git lfs holds", {}, {"a.json": POINTER, "a.py": f"{POINTER}# fault-ruff\n"}, []),
     Edge("a template of a data file", {}, {"templates/a.json": '{"a": {{ b }}}\n', "templates/b.toml": "a = {{ b }}\n"}, []),
@@ -97,18 +97,36 @@ class TestEdges(Repositories):
         other = self.repo.parent / "other"
         self.git(self.repo, self.env, "worktree", "add", "-q", str(other), "-b", "other")
         answer = self.repo.parent / "answer"
-        self.write(self.repo, {".git/hooks/pre-commit": f"#!/bin/sh\n'{sys.executable}' '{QUICKCHECK}' --json --repo \"$ASKED\" > '{answer}'\nexit 1\n"})
+        self.write(self.repo, {".git/hooks/pre-commit": f"#!/bin/sh\ncd \"$FROM\" && '{sys.executable}' '{QUICKCHECK}' --json --repo \"$ASKED\" > '{answer}'\nexit 1\n"})
         (self.repo / ".git/hooks/pre-commit").chmod(0o755)
         for repo in (self.repo, other):
             self.write(repo, {f"{repo.name}.json": "{\n", "app/base.py": "BASE = 2\n"})
             self.git(repo, self.env, "add", f"{repo.name}.json")
-        for committed, asked, flags in itertools.product((self.repo, other), (self.repo, other), ((), ("--all",))):
-            with self.subTest(committed=committed.name, asked=asked.name, flags=flags):
+        for committed, asked, flags, enters in itertools.product((self.repo, other), (self.repo, other), ((), ("--all",)), (False, True)):
+            with self.subTest(committed=committed.name, asked=asked.name, flags=flags, enters=enters):
+                folder = str(asked / "app")
+                answer.unlink(missing_ok=True)
                 with self.assertRaises(subprocess.CalledProcessError):
-                    self.git(committed, {**self.env, "ASKED": str(asked / "app")}, "commit", "-m", "x", *flags)
+                    self.git(committed, {**self.env, "FROM": folder if enters else ".", "ASKED": "." if enters else folder}, "commit", "-m", "x", *flags)
                 report = json.loads(answer.read_text(encoding="utf-8"))
                 self.assertEqual([row["file"] for row in report["findings"]], [f"{asked.name}.json"])
                 self.assertEqual(report["files"], 2 if flags and committed == asked else 1)
+
+    def test_the_repository_the_environment_names_is_judged_only_for_its_own_folder(self):
+        private, outside = self.repo.parent / "private.git", self.repo.parent
+        self.git(self.repo, self.env, "init", "-q", "--bare", str(private))
+        named = {**self.env, "GIT_DIR": str(private), "GIT_WORK_TREE": str(self.repo)}
+        self.write(self.repo, {"data/private.json": "{\n"})
+        self.git(self.repo, named, "add", "data/private.json")
+        for asked in (self.repo, self.repo / "data"):
+            self.assertEqual([row["file"] for row in self.report(asked, named)[1]["findings"]], ["data/private.json"])
+        nested = self.repo / "nested"
+        self.git(self.repo, self.env, "init", "-q", str(nested))
+        self.assertEqual(self.report(nested, named)[1]["files"], 0)
+        self.assertEqual(self.run_on(outside, named).returncode, 2)
+        self.assertEqual(self.report(self.repo, {**self.env, "GIT_DIR": str(private)})[1]["files"], 0)
+        relative = subprocess.run([sys.executable, str(QUICKCHECK), "--repo", "."], cwd=self.repo, env={**named, "GIT_WORK_TREE": "."}, capture_output=True, text=True, check=False)
+        self.assertEqual((relative.returncode, relative.stdout), (2, ""))
 
     def test_odd_names_stay_on_one_printable_line_in_any_encoding(self):
         self.stage({"data/é\x1b[2J\nclean.json": "{\n"})

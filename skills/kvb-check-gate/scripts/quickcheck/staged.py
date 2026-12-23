@@ -48,7 +48,7 @@ class Staged:
         root: top level of the work tree.
         scratch: a folder that is deleted after the run.
         tree: the folder in it that holds every file of the index as it is
-            staged, named like root, because settings can exclude a name.
+            staged, under a name no setting of the repository can exclude.
         status: staged path to A (new), M, T or D, a rename being D and A.
         added: staged path to the line numbers the change adds; every line of
             a text file that .gitattributes keeps out of a diff.
@@ -101,17 +101,45 @@ class Staged:
         return [path for path in self.files() if b"\0" not in self.raw(path)[:BINARY_PROBE]]
 
 
-def exported_index(repo: Path, git_dir: Path) -> Path | None:
-    """Returns:
-        The index GIT_INDEX_FILE names, which git gives its hooks relative to
-        the top folder; None when it is missing or another repository's.
+def rev_parse(folder: Path, asked: str) -> Path:
+    return Path(defaults.git(folder, "rev-parse", asked).removesuffix("\n")).resolve()
+
+
+def exported_repository(repo: Path, exported: dict[str, str]) -> dict[str, str]:
+    """Args:
+        exported: GIT_DIR and GIT_WORK_TREE as the environment had them; they
+            are out of it by now.
+
+    Returns:
+        Both as absolute paths when repo lies in that work tree and in no
+        repository of its own inside it, else nothing: a .git decides. GIT_DIR
+        alone counts for nothing, since git exports it to the hooks of a
+        linked worktree, which has a .git as well.
     """
-    top = Path(defaults.git(repo, "rev-parse", "--show-toplevel").removesuffix("\n"))
-    places = [(folder / os.environ["GIT_INDEX_FILE"]).resolve() for folder in (Path.cwd(), top)]
+    if len(exported) < 2:
+        return {}
+    git_dir, theirs, asked = Path(exported["GIT_DIR"]).resolve(), Path(exported["GIT_WORK_TREE"]).resolve(), repo.resolve()
+    holders = [folder for folder in (asked, *asked.parents) if folder.is_relative_to(theirs) and (folder / ".git").exists()]
+    if not asked.is_relative_to(theirs) or holders[:1] not in ([], [theirs]):
+        return {}
+    if holders and not Path(exported["GIT_WORK_TREE"]).is_absolute() and rev_parse(theirs, "--absolute-git-dir") != git_dir:
+        raise GitError(f"{theirs} has a .git of its own and GIT_DIR names {git_dir}: unset GIT_DIR to check the first, give GIT_WORK_TREE as an absolute path to check the second")
+    return {"GIT_DIR": str(git_dir), "GIT_WORK_TREE": str(theirs)}
+
+
+def exported_index(root: Path, git_dir: Path) -> dict[str, str]:
+    """Returns:
+        The GIT_INDEX_FILE of the environment as an absolute path, which git
+        gives its hooks relative to the top folder; nothing when it is
+        missing or another repository's.
+    """
+    if "GIT_INDEX_FILE" not in os.environ:
+        return {}
+    places = [(folder / os.environ["GIT_INDEX_FILE"]).resolve() for folder in (Path.cwd(), root)]
     place = next(filter(Path.is_file, places), None)
     if place is None or (place.parent != git_dir and (place.parent / "HEAD").is_file()):
-        return None
-    return place
+        return {}
+    return {"GIT_INDEX_FILE": str(place)}
 
 
 def own_environment(repo: Path) -> Path:
@@ -122,23 +150,18 @@ def own_environment(repo: Path) -> Path:
     Returns:
         The top folder of its work tree.
     """
-    exported = {name: os.environ.pop(name) for name in ("GIT_DIR", "GIT_WORK_TREE") if name in os.environ}
-    try:
-        git_dir = defaults.git(repo, "rev-parse", "--absolute-git-dir")
-    except GitError:
-        os.environ.update(exported)
-        git_dir = defaults.git(repo, "rev-parse", "--absolute-git-dir")
-    if "GIT_INDEX_FILE" in os.environ:
-        index = exported_index(repo, Path(git_dir.removesuffix("\n")).resolve())
-        del os.environ["GIT_INDEX_FILE"]
-        if index is not None:
-            os.environ["GIT_INDEX_FILE"] = str(index)
     os.environ.pop("GIT_DIFF_OPTS", None)
+    exported = {name: os.environ.pop(name) for name in ("GIT_DIR", "GIT_WORK_TREE") if name in os.environ}
+    os.environ.update(exported_repository(repo, exported))
+    root = rev_parse(repo, "--show-toplevel")
+    index = exported_index(root, rev_parse(repo, "--absolute-git-dir"))
+    os.environ.pop("GIT_INDEX_FILE", None)
+    os.environ.update(index)
     first = int(os.environ["GIT_CONFIG_COUNT"]) if "GIT_CONFIG_COUNT" in os.environ else 0
     for number, (key, value) in enumerate(READABLE.items(), first):
         os.environ.update({f"GIT_CONFIG_KEY_{number}": key, f"GIT_CONFIG_VALUE_{number}": value})
     os.environ["GIT_CONFIG_COUNT"] = str(first + len(READABLE))
-    return Path(defaults.git(repo, "rev-parse", "--show-toplevel").removesuffix("\n"))
+    return root
 
 
 def names(output: str) -> list[str]:
@@ -205,7 +228,7 @@ def read(place: tuple[Path, Path]) -> Staged:
             receives the staged files.
     """
     root, scratch = place
-    tree = scratch / "staged" / root.name
+    tree = scratch / "staged" / scratch.name
     status, announced = changes(root)
     index = entries(root)
     check_out(root, tree, index, announced)

@@ -38,7 +38,10 @@ CODE = PYTHON | SHELL | {
     ".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".vue", ".svelte", ".java", ".kt", ".scala", ".go", ".rs", ".swift",
     ".c", ".h", ".cc", ".cpp", ".hpp", ".cs", ".rb", ".php", ".lua", ".pl", ".dart", ".sql", ".css", ".scss",
 }
-TEMPLATES = frozenset({".j2", ".jinja", ".jinja2", ".tmpl", ".tpl", ".template", ".erb", ".in"})
+NO_SHELL = CODE | {
+    ".j2", ".jinja", ".jinja2", ".tmpl", ".tpl", ".template", ".gotmpl", ".erb", ".epp", ".ejs", ".hbs", ".mustache", ".mako", ".in",
+    ".tcl", ".tk", ".exp", ".el",
+}
 JSCPD_KEY = re.compile(r'"jscpd"\s*:\s*\{')
 CLONE_LIMITS = ("--min-tokens", "50", "--max-size", "100mb", "--no-gitignore")
 BUDGET = "scripts/budget.py"
@@ -195,8 +198,12 @@ def ruff(staged: Staged) -> list[Finding]:
 
 
 def is_shell(staged: Staged, path: str) -> bool:
+    """Returns:
+        Whether the suffix or the #! line says shell; a template and a script
+        whose shell line only starts another interpreter are no shell.
+    """
     suffix = PurePosixPath(path).suffix.lower()
-    return suffix in SHELL or (suffix not in CODE | TEMPLATES and SHELL_LINE.match(staged.raw(path)) is not None)
+    return suffix in SHELL or (suffix not in NO_SHELL and SHELL_LINE.match(staged.raw(path)) is not None)
 
 
 def shellcheck(staged: Staged) -> list[Finding]:
