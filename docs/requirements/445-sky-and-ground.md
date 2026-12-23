@@ -16,6 +16,7 @@ As the operator, I want one living picture behind the whole hub, the real sky ab
 8. **The harbour is the drawn quay** of [317](317-shipyard-busy-picture.md), not the 3D island: that is the harbour diorama of decision 2, and so the harbour the button of decision 4 shows large.
 9. **The hub is for private use only.** So Open-Meteo without a key, which is free for non-commercial use, stays the source of decision 7.
 10. **Rain moves behind the pages only with a graphics card.** Without one it stands still there.
+11. **The holder of the claim `work/cosmos` builds slice 1**, and Skills only reviews it. This confirms decision 10 of [002](002-cosmos.md).
 
 ## Proposals (not confirmed)
 
@@ -69,7 +70,7 @@ Nothing here has the owner's yes. Each point can be changed without touching a d
 
 ## What becomes of the older requirements
 
-- [002](002-cosmos.md): its section Orchestrator is done with slice 1. Its decision 10 (confirmed on 17 November 2026) says that the holder of the claim `work/cosmos` makes this switch and Skills only reviews it; that decision stands until the owner says otherwise (the open question below). The old commit 2b31446 that brought cosmos 0.4.0 is not on GitHub, and nothing of it is needed: slice 1 starts from the tag v0.10.0. The other boxes are still open: they belong to the cosmos repository, whose v0.10.0 ships what most of them ask for, and to core.
+- [002](002-cosmos.md): its section Orchestrator is done with slice 1. Its decision 10 (confirmed on 17 November 2026) says that the holder of the claim `work/cosmos` makes this switch and Skills only reviews it; decision 11 confirms it. The old commit 2b31446 that brought cosmos 0.4.0 is not on GitHub, and nothing of it is needed: slice 1 starts from the tag v0.10.0. The other boxes are still open: they belong to the cosmos repository, whose v0.10.0 ships what most of them ask for, and to core.
 - [317](317-shipyard-busy-picture.md): its picture, its steering and its tours stay; decision 21 (own tab) is replaced by slice 4, and in decision 17 the light of the picture follows the stage of the sky instead of the theme (P11).
 - [346](346-harbour-island-diorama.md): decision 3 keeps its controls, but the picture no longer ends at the bars, it goes on behind them, and up to 640 px the controls stand in the dock (P15); its e2e test changes with that. Decision 7 (cosmos v0.6.4, the Harbour only) is replaced by slice 1, decision 8 (weather for the hub's place) by slice 6, decision 9 (the frameworks know nothing of the hub) stays and holds here; the figures, sounds and ships are still open.
 - [167](167-settings-dissolved.md): "look at the sky" in the right-click menu stays and opens the exploring view of cosmos (P6).
@@ -81,7 +82,7 @@ Each slice is one pull request and useful alone.
 
 | # | What the operator gets | Files | Waits for |
 | --- | --- | --- | --- |
-| 1 | Cosmos behind every page, the old sky code gone | `vendor/cosmos/**`; `kvb_orchestrator/handler.py` (`VENDOR`, `VENDOR_ROUTE` with folders); `kvb_orchestrator/view.py` (the header, the page without the place); `vendor/fetch.py` (checks a map of files too); `templates/index.html.j2`, `style-base.css`, `style-frame.css`, `page-sky.js`, `ambience.js`, `page-state.js`, `page-boot.js`, `page-timers.js`, `page-settings.js`, `page-palette.js`, `page-load.js`, `page-space-steer.js`, `page-keyboard.js`, `space.js`, `space-view.js`, `shortcuts.js`, `page-constants.js`; the tests of page, ambience, space, settings, poll cost, shortcuts, context menu and vendor files, and four e2e files | pull request 45 (the same styles) and, if it comes first, 47 (`shortcuts.js`), both on the hub line of pull request 39; the answer to the open question below |
+| 1 | Cosmos behind every page, the old sky code gone | `vendor/cosmos/**`; `kvb_orchestrator/handler.py` (`VENDOR`, `VENDOR_ROUTE` with folders); `kvb_orchestrator/view.py` (the header, the page without the place); `vendor/fetch.py` (checks a map of files too); `templates/index.html.j2`, `style-base.css`, `style-frame.css`, `page-sky.js`, `ambience.js`, `page-state.js`, `page-boot.js`, `page-timers.js`, `page-settings.js`, `page-palette.js`, `page-load.js`, `page-space-steer.js`, `page-keyboard.js`, `space.js`, `space-view.js`, `shortcuts.js`, `page-constants.js`; the tests of page, ambience, space, settings, poll cost, shortcuts, context menu and vendor files, and four e2e files | pull request 45 (the same styles) and, if it comes first, 47 (`shortcuts.js`), both on the hub line of pull request 39; the holder of `work/cosmos` builds it (decision 11) |
 | 2 | The choice of the ground: own horizon or none, readable text on both | `kvb_orchestrator/settings.py` (`sky.ground`); `templates/page-settings.js`, `page-palette.js`, `page-sky.js`, `ambience.js` (`GLASS`, `faint`), `style-base.css`, `style-frame.css` | slice 1 |
 | 3 | The harbour as ground | new `templates/harbour/ground.js`; `templates/page-harbour.js` (scene without the page), `harbour/art/page.js` and `harbour/view/tint.js` (light by stage), `page-sky.js`, `app.js.j2`, `index.html.j2`, `style-base.css` | slice 2 |
 | 4 | The button and the large view, the tab gone | `templates/nav.js` (a list of shown tabs beside the list of known addresses, today one list is both), `page-harbour.js`, `harbour/island/page.js` and `stage.js`, `page-screens.js`, `page-palette.js`, `page-context.js`, `page-keyboard.js`, `shortcuts.js`, `keymap.js`, `index.html.j2`, `style-frame.css`, the harbour styles; the e2e test of the island | slice 1; 3 and 4 may come in either order |
@@ -306,10 +307,6 @@ flowchart TD
   - [ ] The button from three different views and back, by mouse, key and touch.
   - [ ] A browser that refuses every address but the hub's: everything still draws.
   - [ ] The table under Numbers again, on the machine of the gate, in the log of the hardening run of each slice; a value over its limit stops the slice. No test in CI measures processor time.
-
-## Open question for the owner
-
-1. **Who builds slice 1?** Decision 10 of [002](002-cosmos.md) gives the switch of the hub to cosmos to the holder of the claim `work/cosmos`, and Skills only reviews. Taken until then: that stands, and slice 1 waits for that holder or for another word from the owner.
 
 ## Links
 
