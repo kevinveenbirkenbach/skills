@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shlex
 import shutil
@@ -103,6 +104,18 @@ def quality(staged: Staged) -> list[Finding]:
     return answered("quality", found, True)
 
 
+def unignored(staged: Staged) -> Path:
+    """Returns:
+        The staged files without any .ignore, which jscpd obeys whatever its
+        flags: a hard-linked twin, since the other checks read the tree too.
+    """
+    if all(basename(path) != ".ignore" for path in staged.tracked):
+        return staged.tree.resolve()
+    twin = staged.tree.parent / "unignored"
+    shutil.copytree(staged.tree, twin, symlinks=True, copy_function=os.link, ignore=shutil.ignore_patterns(".ignore"))
+    return twin.resolve()
+
+
 def clones(staged: Staged) -> list[Finding]:
     """Returns:
         One finding per pair of equal blocks of which a line this change adds
@@ -112,17 +125,13 @@ def clones(staged: Staged) -> list[Finding]:
     paths = staged.added.keys() & set(staged.suffixed(CODE))
     if not paths:
         return []
-    for path in staged.tracked:
-        if basename(path) == ".ignore":
-            (staged.tree / path).unlink(missing_ok=True)
-    output = staged.tree.parent / "jscpd"
+    tree, output = unignored(staged), staged.tree.parent / "jscpd"
     limits = () if ".jscpd.json" in staged.tracked else CLONE_LIMITS
-    run("jscpd", ["jscpd", *limits, "--reporters", "json", "--output", str(output), "--absolute", "--silent", str(staged.tree)], staged.tree, {0: False, 1: True})
+    run("jscpd", ["jscpd", *limits, "--reporters", "json", "--output", str(output), "--absolute", "--silent", str(tree)], tree, {0: False, 1: True})
     try:
         text = (output / "jscpd-report.json").read_text(encoding="utf-8")
     except OSError as error:
         raise failed("jscpd", f"wrote no report: {error.strerror}") from error
-    tree = staged.tree.resolve()
     found = []
     for clone in report("jscpd", text)["duplicates"]:
         sides = [(Path(side["name"]).resolve().relative_to(tree).as_posix(), side["start"], side["end"]) for side in (clone["firstFile"], clone["secondFile"])]
@@ -172,23 +181,30 @@ def shellcheck(staged: Staged) -> list[Finding]:
     return answered("shellcheck", found, has_findings)
 
 
+def markdownlint_paths(staged: Staged) -> list[str]:
+    settings = [path for path in staged.tracked if MARKDOWNLINT_FILES.fullmatch(basename(path))]
+    return [path for path in staged.suffixed(MARKDOWN) if staged.governed(path, settings)]
+
+
+def markdownlint_errors(staged: Staged, output: str) -> list[re.Match[str]]:
+    rows = [row for line in output.splitlines() if (row := MARKDOWNLINT_ROW.fullmatch(line.strip())) and row["severity"] != "warning"]
+    if not rows or any(row["path"] not in staged.tracked for row in rows):
+        raise failed("markdownlint-cli2", "reports findings that could not be read")
+    return rows
+
+
 def markdownlint(staged: Staged) -> list[Finding]:
     """Args:
         staged: each path goes in as a pattern with `*` for the signs a
             pattern could read otherwise, because markdownlint-cli2 lints a
             literal `:path` even where the ignores of the repository name it.
     """
-    settings = [path for path in staged.tracked if MARKDOWNLINT_FILES.fullmatch(basename(path))]
-    paths = [path for path in staged.suffixed(MARKDOWN) if staged.governed(path, settings)]
+    paths = markdownlint_paths(staged)
     if not paths:
         return []
     tool = "markdownlint-cli2"
     _, err, has_findings = run(tool, [tool, "--no-globs", *(GLOB_SIGNS.sub("*", path) for path in paths)], staged.tree, {0: False, 1: True})
-    if not has_findings:
-        return []
-    rows = [row for line in err.splitlines() if (row := MARKDOWNLINT_ROW.fullmatch(line.strip())) and row["severity"] != "warning"]
-    if not rows or any(row["path"] not in staged.tracked for row in rows):
-        raise failed(tool, "reports findings that could not be read")
+    rows = markdownlint_errors(staged, err) if has_findings else []
     return [
         Finding(row["path"], int(row["line"]), "markdownlint", row["message"], f"markdownlint-cli2 --fix {shlex.quote(row['path'])}, or by hand")
         for row in rows if row["path"] in paths

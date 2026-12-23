@@ -3,82 +3,27 @@
 from __future__ import annotations
 
 import fcntl
-import json
 import os
+import shlex
 import shutil
+import signal
 import subprocess
 import sys
-import tempfile
 import time
 import unittest
 from dataclasses import dataclass
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
-SCRIPTS = REPO_ROOT / "skills" / "kvb-check-gate" / "scripts"
-QUICKCHECK = SCRIPTS / "quickcheck.py"
-BUDGET = (REPO_ROOT / "scripts" / "budget.py").read_text(encoding="utf-8")
-GIT = shutil.which("git")
-FAKE_HEAD = """#!{python}
-import json
-import subprocess
-import sys
-from pathlib import Path
-
-
-def hits(paths, tool):
-    return [
-        (path, number) for path in paths if Path(path).is_file()
-        for number, line in enumerate(Path(path).read_text(encoding="utf-8").splitlines(), 1) if "fault-" + tool in line
-    ]
-
-
-args = sys.argv[1:]
-"""
-FAKES = {
-    "ruff": """
-found = hits(args[args.index("--") + 1:], "ruff")
-print(json.dumps([{"filename": str(Path(path).resolve()), "code": "F401", "message": "unused", "fix": None, "location": {"row": row}} for path, row in found]))
-""",
-    "shellcheck": """
-found = hits(args[args.index("--") + 1:], "shellcheck")
-print(json.dumps({"comments": [{"file": path, "line": row, "code": 2086, "message": "quote it"} for path, row in found]}))
-""",
-    "markdownlint-cli2": """
-found = hits([arg for arg in args if arg.endswith(".md")], "markdownlint")
-for path, row in found:
-    print(f"{path}:{row}:1 error MD018/no-missing-space-atx No space after hash", file=sys.stderr)
-""",
-    "jscpd": """
-root = Path(args[-1])
-found = hits([str(path) for path in root.rglob("*.py")], "jscpd")
-rows = [{"tokens": 60, "firstFile": {"name": str(root / "app/base.py"), "start": 1, "end": 1}, "secondFile": {"name": path, "start": row, "end": row}} for path, row in found]
-output = Path(args[args.index("--output") + 1])
-output.mkdir()
-(output / "jscpd-report.json").write_text(json.dumps({"duplicates": rows}), encoding="utf-8")
-found = []
-""",
-    "quality": """
-listed = subprocess.run(["git", "grep", "--cached", "-n", "fault-quality"], capture_output=True, text=True).stdout.splitlines()
-found = [row.split(":")[:2] for row in listed]
-print(json.dumps({"findings": [{"rule": "clean.complexity", "severity": "medium", "summary": "too complex", "path": path, "line": int(row)} for path, row in found]}))
-""",
-}
-FAKE_TAIL = "sys.exit(1 if found else 0)\n"
-TOOLS = ("ruff", "shellcheck", "markdownlint-cli2", "jscpd")
-README = "# Requirements\n\n- [001 - First](001-first.md)\n"
-SKILL = "---\nname: demo\ndescription: short\n---\n"
-BASE = {
-    "pyproject.toml": "[tool.ruff]\n",
-    ".markdownlint.json": "{}\n",
-    ".qualityignore.yml": '- rule: coding.implicit-namespace\n  paths: ["tests/*.py", "tools"]\n  reason: collected by path\n',
-    "app/__init__.py": "",
-    "app/base.py": "BASE = 1\n",
-    "docs/requirements/README.md": README,
-    "docs/requirements/001-first.md": "# 001 - First\n",
-    "scripts/budget.py": BUDGET,
-    "skills/demo/SKILL.md": SKILL,
-}
+from quickcheck_support import (
+    BASE,
+    QUICKCHECK,
+    README,
+    REAL,
+    SCRIPTS,
+    SKILL,
+    TOOLS,
+    Repositories,
+)
 
 
 @dataclass(frozen=True)
@@ -112,66 +57,6 @@ FAULTS = (
     one("budget", "skills/wide/SKILL.md", 1, SKILL, f"---\nname: wide\ndescription: {'word ' * 30}\n---\n"),
     one("conflict", "data/notes.txt", 2, "a\n", "a\n<<<<<<< HEAD\nb\n=======\nc\n>>>>>>> other\n"),
 )
-
-
-class Repositories(unittest.TestCase):
-    def setUp(self):
-        self.repo, self.env = self.fresh()
-
-    def fresh(self) -> tuple[Path, dict[str, str]]:
-        scratch = tempfile.TemporaryDirectory()
-        self.addCleanup(scratch.cleanup)
-        root = Path(scratch.name).resolve()
-        repo, bin_dir, nix = root / "repo", root / "bin", root / "home" / ".nix-profile" / "bin"
-        for folder in (repo, bin_dir, nix, root / "tmp"):
-            folder.mkdir(parents=True)
-        (bin_dir / "git").symlink_to(GIT)
-        for tool, body in FAKES.items():
-            script = (nix if tool == "quality" else bin_dir) / tool
-            script.write_text(FAKE_HEAD.replace("{python}", sys.executable) + body + FAKE_TAIL, encoding="utf-8")
-            script.chmod(0o755)
-        env = {
-            "PATH": str(bin_dir), "HOME": str(root / "home"), "TMPDIR": str(root / "tmp"), "GIT_CONFIG_NOSYSTEM": "1",
-            "GIT_CEILING_DIRECTORIES": str(root),
-        }
-        self.git(repo, env, "init", "-q", "-b", "main")
-        self.write(repo, BASE)
-        self.commit(repo, env)
-        return repo, env
-
-    def git(self, repo: Path, env: dict[str, str], *args: str) -> None:
-        subprocess.run([GIT, "-c", "user.name=t", "-c", "user.email=t@example.org", *args], cwd=repo, env=env, check=True, capture_output=True)
-
-    def commit(self, repo: Path, env: dict[str, str]) -> None:
-        self.git(repo, env, "add", "--all")
-        self.git(repo, env, "commit", "-q", "-m", "x")
-
-    def write(self, repo: Path, files: dict[str, str | None]) -> None:
-        for name, text in files.items():
-            path = repo / name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            if text is None:
-                path.unlink(missing_ok=True)
-            else:
-                path.write_text(text, encoding="utf-8")
-
-    def stage(self, files: dict[str, str | None]) -> None:
-        self.write(self.repo, files)
-        self.git(self.repo, self.env, "add", "--all")
-
-    def run_on(self, repo: Path, env: dict[str, str], *flags: str) -> subprocess.CompletedProcess[str]:
-        return subprocess.run([sys.executable, str(QUICKCHECK), "--repo", str(repo), *flags], env=env, capture_output=True, text=True, check=False)
-
-    def report(self, repo: Path, env: dict[str, str]) -> tuple[int, dict]:
-        done = self.run_on(repo, env, "--json")
-        self.assertEqual(done.stderr, "")
-        return done.returncode, json.loads(done.stdout)
-
-    def named(self) -> list[tuple[str, str, int]]:
-        _, report = self.report(self.repo, self.env)
-        self.assertEqual(report["not_checked"], [])
-        self.assertTrue(all(row["message"] and row["repair"] for row in report["findings"]))
-        return sorted((row["check"], row["file"], row["line"]) for row in report["findings"])
 
 
 class TestPlantedFaults(Repositories):
@@ -296,6 +181,32 @@ class TestLimits(Repositories):
         self.assertEqual(len(spans), 8)
         self.assertLessEqual(max(sum(begin <= at < end for begin, end in spans) for at, _ in spans), 4)
 
+    def test_a_slow_filter_ends_with_the_time_and_is_not_clean(self):
+        self.stage({".gitattributes": "*.txt filter=slow\n", "a.txt": "a\n"})
+        self.git(self.repo, self.env, "config", "filter.slow.smudge", f"'{sys.executable}' -c 'import time; time.sleep(60)'")
+        code = (
+            "import sys, time; from pathlib import Path; sys.path.append(sys.argv[1]); from quickcheck import staged\n"
+            "try: staged.read(Path(sys.argv[2]), Path(sys.argv[3]), time.monotonic() + 1)\n"
+            "except staged.NotChecked as error: print(error.tool)\n"
+        )
+        done = subprocess.run([sys.executable, "-c", code, str(SCRIPTS), str(self.repo), self.env["TMPDIR"]], env=self.env, capture_output=True, text=True, check=True, timeout=30)
+        self.assertEqual(done.stdout, "git\n")
+
+    def test_a_closed_terminal_leaves_no_process_and_no_folder(self):
+        self.stage({"app/new.py": "A = 1\n"})
+        folder = self.repo.parent
+        hold = f"import fcntl, time; lock = open({str(folder / 'lock')!r}, 'w'); fcntl.flock(lock, fcntl.LOCK_EX); open({str(folder / 'held')!r}, 'w').close(); time.sleep(60)"
+        Path(self.env["PATH"], "ruff").write_text(f"#!{sys.executable}\n{hold}\n", encoding="utf-8")
+        process = subprocess.Popen([sys.executable, str(QUICKCHECK), "--repo", str(self.repo)], env=self.env, stdout=subprocess.DEVNULL)
+        end = time.monotonic() + 30
+        while not (folder / "held").exists() and time.monotonic() < end:
+            time.sleep(0.05)
+        process.send_signal(signal.SIGHUP)
+        self.assertEqual(process.wait(timeout=10), 128 + signal.SIGHUP)
+        self.assertEqual(list(Path(self.env["TMPDIR"]).iterdir()), [])
+        with (folder / "lock").open("w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
 
 class TestRules(Repositories):
     def test_a_folder_needs_a_package_file_only_for_new_modules_outside_the_exceptions(self):
@@ -368,13 +279,98 @@ class TestRules(Repositories):
         self.assertEqual(self.run_on(self.repo, self.env, "--unknown").returncode, 2)
 
 
-BLOCK = "def shared(a, b):\n" + "".join(f"    v{n} = a * {n} + b - {n * 3}\n" for n in range(20)) + "    return v1\n"
-REAL = {
-    "ruff": ({"app/real.py": "A = 1\nimport os\n", "ruff.toml": "extend-exclude = ['gen']\n", "gen/b.py": "#!/bin/true\nimport os\n"}, ("ruff", "app/real.py", 2)),
-    "shellcheck": ({"run.sh": "#!/bin/sh\necho $1\n"}, ("shellcheck", "run.sh", 2)),
-    "markdownlint-cli2": ({"docs/a [(#1é)].md": "# Real\n\n#Bad\n", ".markdownlint-cli2.yaml": "ignores: [app]\n", "app/b.md": "#Bad\n"}, ("markdownlint", "docs/a [(#1é)].md", 3)),
-    "jscpd": ({"app/one.py": BLOCK, "app/two.py": f"A = 1\n\n\n{BLOCK}"}, ("jscpd", "app/one.py", 1)),
-}
+@dataclass(frozen=True)
+class Edge:
+    name: str
+    before: dict[str, str | None]
+    staged: dict[str, str | None]
+    named: list[tuple[str, str, int]]
+
+
+SMALL_BUDGET = "import sys\nprint('SKILL.md over 3: demo')\nsys.exit(1)\n"
+EDGES = (
+    Edge("a fence closed on its own line", {}, {"a.md": "```a```\n\n[x](gone.md)\n"}, [("link", "a.md", 3)]),
+    Edge("a reference link in a CRLF file", {}, {"a.md": "# A\r\n\r\n[a]: gone.md\r\n"}, [("link", "a.md", 3)]),
+    Edge("escaped signs in a link", {}, {"a.md": "[a](b\\_c.md) [b](d&amp;e.md)\n", "b_c.md": "# B\n", "d&e.md": "# D\n"}, []),
+    Edge("a left-over base marker", {}, {"a.txt": "a\n||||||| base\nb\n"}, [("conflict", "a.txt", 2)]),
+    Edge("a separator below a short line of code", {}, {"a.py": "a = 1\n=======\n"}, [("conflict", "a.py", 2)]),
+    Edge("markers in a file kept out of the diff", {}, {".gitattributes": "*.lock -diff\n", "a.lock": "a\n>>>>>>> b\n"}, [("conflict", "a.lock", 2)]),
+    Edge("a budget.py with a lower limit", {"scripts/budget.py": SMALL_BUDGET}, {"skills/demo/SKILL.md": SKILL + "more\n"}, [("budget", "skills/demo/SKILL.md", 1)]),
+    Edge("settings that govern another folder", {"pyproject.toml": None, "lib/ruff.toml": "\n"}, {"app/a.py": "A = 1  # fault-ruff\n", "lib/a.sh": "true\n"}, []),
+    Edge("a file git lfs holds", {}, {"a.json": "version https://git-lfs.github.com/spec/v1\noid sha256:0\nsize 1\n"}, []),
+    Edge("a template of a data file", {}, {"templates/a.json": '{"a": {{ b }}}\n', "templates/b.toml": "a = {{ b }}\n"}, []),
+    Edge("a commented settings file", {}, {".markdownlint.json": '{\n  // all rules\n  "default": true,\n}\n'}, []),
+    Edge("a number longer than Python converts", {}, {"a.json": f'{{"a": 1{"0" * 5000}}}\n'}, []),
+)
+
+
+class TestEdges(Repositories):
+    def test_each_edge_is_judged_as_the_later_checks_do(self):
+        for edge in EDGES:
+            with self.subTest(edge=edge.name):
+                self.repo, self.env = self.fresh()
+                self.write(self.repo, edge.before)
+                self.git(self.repo, self.env, "add", "--all")
+                self.git(self.repo, self.env, "commit", "-q", "--allow-empty", "-m", "x")
+                self.stage(edge.staged)
+                self.assertEqual(self.named(), edge.named)
+
+    def test_a_package_file_only_announced_is_missing_and_a_linked_settings_file_counts(self):
+        self.stage({"pyproject.toml": None, "config/ruff.toml": "\n", "new dir/a.py": "A = 1  # fault-ruff\n"})
+        (self.repo / "ruff.toml").symlink_to("config/ruff.toml")
+        self.write(self.repo, {"new dir/__init__.py": ""})
+        self.git(self.repo, self.env, "add", "ruff.toml")
+        self.git(self.repo, self.env, "add", "--intent-to-add", "new dir/__init__.py")
+        self.assertEqual(self.named(), [("package", "new dir/a.py", 1), ("ruff", "new dir/a.py", 1)])
+        _, report = self.report(self.repo, self.env)
+        repairs = {row["check"]: shlex.split(row["repair"]) for row in report["findings"]}
+        self.assertIn("new dir/__init__.py", repairs["package"])
+
+    def test_a_staged_file_outside_a_sparse_checkout_is_read(self):
+        self.stage({"data/a.json": "{\n"})
+        self.git(self.repo, self.env, "update-index", "--skip-worktree", "data/a.json")
+        (self.repo / "data/a.json").unlink()
+        self.assertEqual(self.named(), [("json", "data/a.json", 1)])
+
+    def test_a_link_into_a_submodule_is_taken_as_alive(self):
+        head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=self.repo, env=self.env, capture_output=True, text=True, check=True).stdout.strip()
+        self.stage({"a.md": "[a](vendor/lib/README.md) [b](vendor/lib)\n"})
+        self.git(self.repo, self.env, "update-index", "--add", "--cacheinfo", f"160000,{head},vendor/lib")
+        self.assertEqual(self.named(), [])
+
+    def test_unstaged_attributes_and_the_diff_settings_of_the_user_change_nothing(self):
+        lines = [f"line {number}" for number in range(1, 10)]
+        lines[4] = "[old](never.md)"
+        self.stage({"a.md": "\n".join(lines)})
+        self.commit(self.repo, self.env)
+        lines[2], lines[7] = "changed", "[new](gone.md)"
+        self.stage({"a.md": "\n".join(lines), "a.toml": "a = 1\n", "a.txt": "<<<<<<< a\n"})
+        self.git(self.repo, self.env, "config", "diff.interHunkContext", "9")
+        self.write(self.repo, {".gitattributes": "*.txt -diff\n*.toml working-tree-encoding=UTF-16\n"})
+        self.assertEqual(self.named(), [("conflict", "a.txt", 1), ("link", "a.md", 8)])
+
+    def test_a_hook_judges_its_own_index_and_never_leaks_into_another_repository(self):
+        other, _ = self.fresh()
+        self.write(other, {"other.json": "{\n"})
+        self.git(other, self.env, "add", "other.json")
+        self.stage({"own.json": "{\n"})
+        own, foreign = ({**self.env, "GIT_DIR": str(repo / ".git"), "GIT_INDEX_FILE": str(repo / ".git" / "index")} for repo in (self.repo, other))
+        for env in (own, foreign):
+            code, report = self.report(self.repo, env)
+            self.assertEqual((code, [row["file"] for row in report["findings"]]), (1, ["own.json"]))
+
+    def test_odd_names_stay_on_one_printable_line_in_any_encoding(self):
+        self.stage({"data/é\x1b[2J\nclean.json": "{\n"})
+        done = self.run_on(self.repo, {**self.env, "PYTHONIOENCODING": "ascii"})
+        self.assertEqual((done.returncode, done.stderr, len(done.stdout.splitlines())), (1, "", 3))
+        self.assertTrue(done.stdout.replace("\t", "").replace("\n", "").isprintable())
+
+    def test_markdownlint_rows_about_an_unknown_file_are_not_clean(self):
+        self.stage({"docs/a.md": "# A\n"})
+        body = "import sys; print('docs/b.md:1:1 error MD001/x y', file=sys.stderr); sys.exit(1)"
+        Path(self.env["PATH"], "markdownlint-cli2").write_text(f"#!{sys.executable}\n{body}\n", encoding="utf-8")
+        code, report = self.report(self.repo, self.env)
+        self.assertEqual((code, report["verdict"]), (3, "incomplete: markdownlint-cli2"))
 
 
 class TestRealTools(Repositories):
