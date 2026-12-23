@@ -227,7 +227,18 @@ class TestATakenNumber(NumberCase):
         other = [*base, *documents("002-other.md")]
         mine = self.holds(*base, *documents("002-mine.md"))
         gh = self.project({"main": base, "lane-8": other}, pull(9, "lane-8", *other), pull(8, "main", *other), pull(3, "main", *mine))
-        self.assertEqual(self.lines(gh)["taken"], "002 by #9, #8")
+        self.assertEqual(self.lines(gh)["taken"], "002 by #8")
+        gh.fails = {"sha9": 503}
+        self.assertEqual(self.said(gh)[1]["taken"], "002 by lane-8")
+
+    def test_what_goes_into_my_branch_gives_way_to_it_unless_a_stranger_or_an_agent_without_a_pull_request_is_involved(self):
+        base = documents("001-a.md")
+        mine = self.holds(*base, *documents("002-mine.md"))
+        under, own = pull(5, "lane-3", *base, *documents("002-other.md")), pull(3, "main", *mine)
+        self.assertNotIn("taken", self.lines(self.project({"main": base, "lane-3": mine}, under, own)))
+        for pushed, *pulls in ((mine, strange(None, under), own), (base, under)):
+            with self.subTest(pulls=len(pulls)):
+                self.assertEqual(self.lines(self.project({"main": base, "lane-3": pushed}, *pulls))["taken"], "002 by #5")
 
     def test_a_long_series_of_a_stranger_is_passed_with_one_new_number_wherever_it_goes_to(self):
         series = documents(*(f"{number:03d}-x.md" for number in range(1, 400)))
@@ -360,19 +371,20 @@ class TestSilentGitHub(NumberCase):
 
     def test_a_list_github_cuts_is_a_warning_unless_a_stranger_made_it_too_long(self):
         base = self.holds(*documents("001-a.md"))
-        gh = self.project({"main": base}, pull(5, "main"), pull(4, "main", *documents("007-x.md")), strange(None, pull(6, "main")))
+        twin = strange(None, {**pull(5, "main"), "number": 9})
+        gh = self.project({"main": base}, pull(5, "main"), pull(4, "main", *documents("007-x.md")), strange(None, pull(6, "main")), twin)
         cut = json.dumps({"tree": [{"path": "003-y.md"}], "truncated": True})
         gh.fails = {"sha6": cut}
         self.assertEqual(self.lines(gh)["number"], "008")
         gh.fails = {"sha5": cut}
         number, read, err = self.silent(gh)
-        self.assertEqual((number, read), ("008", "#5, #4, #6"))
+        self.assertEqual((number, read), ("008", "#5, #4, #6, #9"))
         self.assertIn("sha5", err)
 
     def test_an_answer_in_utf8_is_read_whatever_the_locale_of_the_machine(self):
         self.holds(*documents("001-a.md"))
-        opened = {**pull(5, "main"), "title": "\N{CROSS MARK} broken"}
-        answers = {"{owner}/{repo}": {"full_name": NAME, "default_branch": "main"}, "/pulls?": [opened], "sha5": {"tree": [{"path": "009-x.md"}], "truncated": False}, "main": {"tree": [], "truncated": False}}
+        opened = {**pull(5, "gr\N{LATIN SMALL LETTER O WITH DIAERESIS}n"), "title": "\N{CROSS MARK} broken"}
+        answers = {"{owner}/{repo}": {"full_name": NAME, "default_branch": "main"}, "/pulls?": [opened], "sha5": {"tree": [{"path": "009-x.md"}], "truncated": False}, "/git/trees/": {"tree": [], "truncated": False}}
         with tempfile.TemporaryDirectory() as folder:
             (Path(folder) / "answers.json").write_text(json.dumps(answers), encoding="utf-8")
             gh = Path(folder) / "gh"

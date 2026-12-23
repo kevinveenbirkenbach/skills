@@ -89,10 +89,12 @@ class Found:
         checkout: the file names of the requirement documents in the checkout.
         repository: OWNER/NAME on GitHub, "" until GitHub named it.
         branches, pulls: the same names per branch and open pull request.
+        mine: the branch that is checked out, "" for none.
         goal: the branch the pull request of the checked-out branch goes to,
             None without one.
-        lanes: the branches that are themselves up for merging, without the
-            goal and the default branch.
+        bases: per pull request the branch it goes to.
+        lanes: the branches whose own pull request was read, without the goal
+            and the default branch.
         foreign: the pull requests that come from another repository.
     """
 
@@ -100,7 +102,9 @@ class Found:
     repository: str = ""
     branches: dict[str, set[str]] = field(default_factory=dict)
     pulls: dict[str, set[str]] = field(default_factory=dict)
+    mine: str = ""
     goal: str | None = None
+    bases: dict[str, str] = field(default_factory=dict)
     lanes: set[str] = field(default_factory=set)
     foreign: set[str] = field(default_factory=set)
 
@@ -113,6 +117,14 @@ class Found:
             nobody knows then where the checkout goes to.
         """
         return self.checkout - (self.base() if self.goal is None else self.branches[self.goal])
+
+    def yielding(self) -> set[str]:
+        """Returns:
+            The project's pull requests into the checked-out branch: they see
+            that branch and give way to it. None without a pull request of its
+            own, since its documents may not be pushed yet.
+        """
+        return {place for place, goal in self.bases.items() if self.goal is not None and goal == self.mine} - self.foreign
 
 
 @dataclass
@@ -197,12 +209,12 @@ def strange(pull: dict, repository: str) -> bool:
     return (pull["head"]["repo"] or {}).get("full_name") != repository
 
 
-def partly(github: GitHub, pulls: list[dict], repository: str) -> list[str]:
+def partly(github: GitHub, pulls: list[dict], found: Found) -> list[str]:
     """Returns:
-        What GitHub listed only a part of. A stranger can make a folder of any
-        length, so the pull requests of strangers are left out.
+        The branches and commits of the project GitHub listed only a part of.
+        A stranger can make a folder of any length, so theirs are left out.
     """
-    return sorted(github.cut - {pull["head"]["sha"] for pull in pulls if strange(pull, repository)})
+    return sorted(github.cut & {*found.branches, *(pull["head"]["sha"] for pull in pulls if not strange(pull, found.repository))})
 
 
 def look(github: GitHub, folder: str, mine: str, found: Found) -> None:
@@ -226,16 +238,18 @@ def look(github: GitHub, folder: str, mine: str, found: Found) -> None:
     goals = [(pull["head"]["ref"], pull["base"]["ref"]) for pull in pulls if not strange(pull, name)]
     for branch in sorted({project["default_branch"], *(goal for _, goal in goals)}):
         found.branches[branch] = github.documents(name, branch, folder)
-    found.goal = dict(goals).get(mine)
-    found.lanes = {lane for lane, _ in goals} - {project["default_branch"], found.goal}
+    found.mine, found.goal = mine, dict(goals).get(mine)
     for pull in pulls:
         place = f"#{pull['number']}"
         found.pulls[place] = github.documents(name, pull["head"]["sha"], folder)
+        found.bases[place] = pull["base"]["ref"]
         if strange(pull, name):
             found.foreign.add(place)
+        else:
+            found.lanes |= {pull["head"]["ref"]} - {project["default_branch"], found.goal}
     if not any((*found.branches.values(), *found.pulls.values())):
         raise Silent(f"it shows {folder} on no branch and in no open pull request")
-    if cut := partly(github, pulls, name):
+    if cut := partly(github, pulls, found):
         raise Silent(f"it lists only a part of {folder} at {cut}")
 
 
@@ -292,12 +306,16 @@ def reach(found: Found, shape: Form) -> dict[str, int]:
 def taken(found: Found, shape: Form) -> list[str]:
     """Returns:
         A line per number of an own document that another document carries on
-        a branch or in a pull request that brings it. A lane is named by its
-        pull request, since the numbers of those decide who gives way.
+        a branch or in a pull request that brings it: one that its goal, where
+        that was read, lacks. A lane is named by its pull request, since the
+        numbers of those decide who gives way.
     """
     own, bounds = found.own(), reach(found, shape)
     settled = {branch: names - own for branch, names in found.branches.items() if branch not in found.lanes}
-    others = settled | {place: names.difference(own, *settled.values()) for place, names in found.pulls.items()}
+    others = settled | {
+        place: names.difference(own, found.branches.get(found.bases[place], ()), *settled.values())
+        for place, names in found.pulls.items() if place not in found.yielding()
+    }
     lines = []
     for number in shape.numbers(own):
         places = [place for place, names in others.items() if number <= bounds[place] and number in shape.numbers(names)]
@@ -363,4 +381,5 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
     sys.exit(main(sys.argv[1:]))
