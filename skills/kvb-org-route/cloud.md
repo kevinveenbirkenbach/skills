@@ -32,5 +32,6 @@ ${CLAUDE_SKILL_DIR}/scripts/route.py resolve <class> --harness claude-code --cal
 - **`where: local`** always: a cloud session starts no other one. `session`,
   `downgrades` and `downgrade` are refused, they belong to the laptop.
 - **Evidence** ends with the session. `--log` writes the spawn line here,
-  since no hook does; `log.py run` of `kvb-org-perform` completes it. Without
-  that skill leave `--log` out.
+  since no hook does; `log.py feedback` and `log.py run` of `kvb-org-perform`
+  complete it, as its `feedback.md` says. Without that skill leave `--log`
+  out.
