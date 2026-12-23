@@ -231,7 +231,9 @@ class TestHotfix(CloudCase):
         for args, code, said in (
             (("--line", "KeyError: 'max.size(kb)'", "--base", "main"), 0, "change max.size(kb)"),
             (("--line", "make: *** Error 2", "--term", "limit = int", "--base", "main"), 0, "change limit = int"),
-            (("--line", "KeyError: 'maxxsize(kb)'", "--base", "main"), 1, "0 of 1 newer commits"),
+            (("--line", "make: *** Error 2", "--term", "a.py", "--base", "main"), 0, "file src/a.py"),
+            (("--line", "KeyError: 'maxxsize(kb)'", "--base", "main"), 3, "0 of 1 newer commits"),
+            (("--line", "AssertionError: nothing of this repository", "--base", "main"), 2, "--term"),
             (("--line", "make: *** Error 2", "--base", "main"), 2, "--term"),
             (("--line", self.LINE, "--base", "nowhere"), 2, "nowhere"),
         ):
@@ -239,6 +241,45 @@ class TestHotfix(CloudCase):
                 done = self.repairs(*args)
                 self.assertEqual(done.returncode, code, done.stderr)
                 self.assertIn(said, done.stdout + done.stderr)
+
+    def named(self, line: str) -> list[list[str]]:
+        done = self.repairs("--line", line, "--base", "main")
+        self.assertIn(done.returncode, (0, 3), done.stderr)
+        return [row.split("\t")[2:] for row in done.stdout.splitlines()[1:-1]]
+
+    def test_a_file_is_known_by_its_stem_and_from_the_branch_and_a_message_that_quotes_the_name_counts(self):
+        self.git(self.repo, "fetch", "-q", "--unshallow", "origin")
+        self.git(self.seed, "rm", "-q", "src/port_probe.py")
+        self.commit(self.seed, {f"{name}/conf.toml": "a = 1\n" for name in "abcd"}, "feat: conf")
+        self.commit(self.seed, {".env.example": "A=max.size(kb)\n", "Makefile": "all:\n", "tests/größe.py": "\n"}, "chore: files")
+        self.commit(self.seed, {"ci.yml": "retries: 2\n"}, "ci: retry\n\ntest_open_port fails on a slow runner.")
+        (self.seed / os.fsdecode(b"caf\xe9.txt")).write_text("", encoding="utf-8")
+        self.commit(self.seed, {"tests/test_port_probe.py": "def test_open_port():\n    assert None\n"}, "docs: words\tfile forged\x1b[2K")
+        self.git(self.seed, "push", "-q", "origin", "main")
+        for line, rows in (
+            ("ImportError: src/port_probe.py", [["feat: conf", "file src/port_probe.py"]]),
+            ("ERROR: setUpClass (tests.test_port_probe.Probe)", [["docs: words file forged [2K", "file tests/test_port_probe.py"]]),
+            ("AssertionError: test_open_port", [["ci: retry", "message test_open_port"]]),
+            ("bad ci.yml, bad conf.toml", [["ci: retry", "file ci.yml"]]),
+            (".env.example: line 3", [["chore: files", "file .env.example"]]),
+            ("Makefile:1: recipe for target failed", [["chore: files", "file Makefile"]]),
+            ("FAILED ./tests/größe.py::x", [["chore: files", "file tests/größe.py"]]),
+            ("can't find 'max.size(kb)' in the table", [["chore: files", "change max.size(kb)"]]),
+        ):
+            with self.subTest(line=line):
+                self.assertEqual(self.named(line), rows)
+
+    def test_the_commit_with_most_hits_leads_and_every_limit_is_said(self):
+        self.git(self.repo, "fetch", "-q", "--unshallow", "origin")
+        self.commit(self.seed, {"tests/test_port_probe.py": "def test_open_port():\n    pass\n"}, "fix: test_open_port")
+        for number in range(16):
+            self.commit(self.seed, {"tests/test_port_probe.py": f"def test_open_port():\n    return {number}\n"}, f"test: {number}")
+        self.git(self.seed, "push", "-q", "origin", "main")
+        rows = self.named(self.LINE)
+        self.assertEqual((rows[0][0], len(rows), rows[-1]), ("fix: test_open_port", 16, []))
+        done = self.repairs("--line", " ".join(f"'text {number}'" for number in range(13)), "--base", "main")
+        self.assertIn("only the first 12 of 13", done.stderr)
+        self.assertEqual(done.stdout.splitlines()[0].count("text "), 12)
 
     def test_every_verb_of_the_table_is_refused_by_naming_repairs(self):
         full = ["--repo", str(self.repo), "--branch", "b", "--sha", self.start, "--signature", "x", "--status", "staged"]
