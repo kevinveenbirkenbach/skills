@@ -66,6 +66,7 @@ class Home(unittest.TestCase):
         self.durable = self.home / ".local" / "state" / "agents-council"
         self.shared = self.home / ".local" / "state" / "agents-shared"
         self.councilroot = load(COUNCIL_ROOT, f"test_councilroot_{id(self)}")
+        self.mover = self.councilroot.sibling("councilmove")
 
     def cli(self, *args: str, **env: str) -> subprocess.CompletedProcess:
         return subprocess.run(
@@ -147,7 +148,7 @@ class TestMigrate(Home):
         return path
 
     def migrate(self) -> list[str]:
-        return self.councilroot.migrate(self.legacy, self.target)
+        return self.mover.migrate(self.legacy, self.target)
 
     def test_every_file_moves_and_a_second_run_moves_nothing(self):
         self.write(self.legacy / "rasci.json", "{}\n", 1000)
@@ -168,7 +169,7 @@ class TestMigrate(Home):
         self.write(self.legacy / "rasci.json", "legacy\n", 1000)
         self.write(self.legacy / "queue.json", '{"seq": 1, "entries": []}\n')
         line = f"conflict {newer} differs from {self.legacy / 'rasci.json'}"
-        with self.assertRaises(self.councilroot.Blocked) as blocked:
+        with self.assertRaises(self.mover.Blocked) as blocked:
             self.migrate()
         self.assertEqual(blocked.exception.lines, [line])
         done = self.cli("migrate", "--legacy", str(self.legacy), AGENTS_COUNCIL_ROOT=str(self.target))
@@ -204,7 +205,7 @@ class TestMigrate(Home):
     def test_a_move_failing_after_the_check_leaves_a_partial_state_with_exit_5(self):
         self.write(self.legacy / "rasci.json", "{}\n")
         late = self.write(self.legacy / "late.json", "{}\n")
-        real = self.councilroot.copied
+        real = self.mover.copied
 
         def racing(helper, legacy, source, *rest):
             if source.name.startswith(late.name):
@@ -212,7 +213,7 @@ class TestMigrate(Home):
             return real(helper, legacy, source, *rest)
 
         out = io.StringIO()
-        with mock.patch.object(self.councilroot, "copied", racing), mock.patch.dict(os.environ, {"AGENTS_COUNCIL_ROOT": str(self.target)}), contextlib.redirect_stdout(out):
+        with mock.patch.object(self.mover, "copied", racing), mock.patch.dict(os.environ, {"AGENTS_COUNCIL_ROOT": str(self.target)}), contextlib.redirect_stdout(out):
             code = self.councilroot.main(["migrate", "--legacy", str(self.legacy)])
         self.assertEqual(code, 5)
         self.assertTrue(any(line.startswith(f"unmoved {late}") and line.endswith(": raced") for line in out.getvalue().splitlines()), out.getvalue())
@@ -222,7 +223,7 @@ class TestMigrate(Home):
     def test_a_row_appended_while_its_journal_moves_reaches_the_root_through_the_catch_up(self):
         journal = self.write(self.legacy / "scores.jsonl", '{"time": 1, "digest": "a"}\n')
         late = '{"time": 2, "digest": "written between the copy and the unlink"}\n'
-        real = self.councilroot.copied
+        real = self.mover.copied
 
         def racing(helper, legacy, source, *rest):
             done = real(helper, legacy, source, *rest)
@@ -230,16 +231,16 @@ class TestMigrate(Home):
                 writer.write(late)
             return done
 
-        with mock.patch.object(self.councilroot, "copied", racing):
+        with mock.patch.object(self.mover, "copied", racing):
             self.migrate()
-        self.councilroot.migrate(self.legacy, self.target, True)
+        self.mover.migrate(self.legacy, self.target, True)
         self.assertEqual((self.target / "scores.jsonl").read_text(encoding="utf-8"), '{"time": 1, "digest": "a"}\n' + late)
         self.assertFalse(self.legacy.exists())
 
     def test_a_crash_mid_move_leaves_the_started_marker_until_a_run_completes_the_move(self):
         self.write(self.legacy / "a.json", "{}\n")
         self.write(self.legacy / "b.json", '{"b": 1}\n')
-        real = self.councilroot.copied
+        real = self.mover.copied
 
         def crashing(helper, legacy, source, *rest):
             if source.name.startswith("b.json"):
@@ -247,7 +248,7 @@ class TestMigrate(Home):
             return real(helper, legacy, source, *rest)
 
         marker = self.durable / "migrate.started"
-        with mock.patch.object(self.councilroot, "copied", crashing), self.assertRaises(RuntimeError):
+        with mock.patch.object(self.mover, "copied", crashing), self.assertRaises(RuntimeError):
             self.migrate()
         self.assertTrue(marker.is_file() and (self.target / "a.json").is_file())
         self.assertEqual(self.migrate(), [f"moved 1 files from {self.legacy} to {self.target}"])
@@ -290,7 +291,7 @@ class TestMigrate(Home):
     def test_a_merge_appends_after_a_row_another_writer_adds_meanwhile(self):
         self.write(self.legacy / "news.jsonl", '{"id": "L1"}\n')
         kept = self.write(self.target / "news.jsonl", '{"id": "T1"}\n')
-        real, calls = self.councilroot.row_ids, []
+        real, calls = self.mover.row_ids, []
 
         def racing(text: str):
             calls.append(text)
@@ -299,7 +300,7 @@ class TestMigrate(Home):
                     other.write('{"id": "CONCURRENT"}\n')
             return real(text)
 
-        with mock.patch.object(self.councilroot, "row_ids", racing):
+        with mock.patch.object(self.mover, "row_ids", racing):
             self.assertEqual(self.migrate(), [f"merged 1 rows of {self.legacy / 'news.jsonl'} into {kept}"])
         self.assertEqual(rows(kept), ["T1", "CONCURRENT", "L1"])
 
@@ -328,10 +329,10 @@ class TestMigrate(Home):
         self.write(self.legacy / "work" / "a" / "claim.json", "{}\n")
         self.target.mkdir(parents=True, mode=0o700)
         (self.target / "work").symlink_to(elsewhere)
-        with self.assertRaises(self.councilroot.Blocked) as blocked:
+        with self.assertRaises(self.mover.Blocked) as blocked:
             self.migrate()
         self.assertTrue(all(line.startswith(f"unmoved {self.legacy / 'work' / 'a' / 'claim.json'}: ") for line in blocked.exception.lines), blocked.exception.lines)
-        report = self.councilroot.migrate(self.legacy, self.target, True)
+        report = self.mover.migrate(self.legacy, self.target, True)
         self.assertIn(f"skipped {self.legacy / 'evil'}: not a regular file", report)
         self.assertIn(f"skipped {self.legacy / 'linked'}: a link", report)
         self.assertTrue(any(re.match(rf"unmoved {re.escape(str(self.legacy / 'work' / 'a' / 'claim.json'))}\.[0-9a-f]{{16}}\.migrating: ", line) for line in report), report)
@@ -343,7 +344,7 @@ class TestMigrate(Home):
         linked = self.base / "linked-legacy"
         linked.symlink_to(self.legacy)
         with self.assertRaises(ValueError):
-            self.councilroot.migrate(linked, self.target)
+            self.mover.migrate(linked, self.target)
         self.legacy.chmod(0o777)
         self.addCleanup(self.legacy.chmod, 0o700)
         done = self.cli("migrate", "--legacy", str(self.legacy), AGENTS_COUNCIL_ROOT=str(self.target))
@@ -499,6 +500,7 @@ class TestInstall(Settings):
         self.repo = self.base / "repo"
         for part in (
             "scripts/install.sh", "scripts/orchestrator.sh", "skills/kvb-org-organize/scripts/councilroot.py",
+            "skills/kvb-org-organize/scripts/councilmove.py", "skills/kvb-org-organize/scripts/councilcheck.py",
             "skills/kvb-org-organize/scripts/nofollow.py", "skills/kvb-code-review/scripts/review_store.py",
         ):
             (self.repo / part).parent.mkdir(parents=True, exist_ok=True)
@@ -541,7 +543,7 @@ class TestInstall(Settings):
 
     def test_a_migrate_that_fails_in_any_other_way_aborts_before_the_copy(self):
         script = self.repo / "skills" / "kvb-org-organize" / "scripts" / "councilroot.py"
-        script.write_text(script.read_text(encoding="utf-8").replace("report = migrate(args.legacy, root(), args.catch_up)", 'raise RuntimeError("boom")'), encoding="utf-8")
+        script.write_text(script.read_text(encoding="utf-8").replace("report = mover.migrate(args.legacy, root(), args.catch_up)", 'raise RuntimeError("boom")'), encoding="utf-8")
         (self.legacy / "rasci.json").write_text("{}\n", encoding="utf-8")
         done = self.install()
         self.assertEqual(done.returncode, 1, done.stderr)
@@ -563,7 +565,7 @@ class TestInstall(Settings):
         self.assertEqual([marker.read_text(encoding="utf-8") for marker in self.installed], ["old\n", "old\n"])
 
     def test_a_partial_move_still_installs_the_new_skills_names_every_file_left_and_fails_at_the_end(self):
-        script = self.repo / "skills" / "kvb-org-organize" / "scripts" / "councilroot.py"
+        script = self.repo / "skills" / "kvb-org-organize" / "scripts" / "councilmove.py"
         script.write_text(script.read_text(encoding="utf-8").replace(
             "outcome, line = settle(helper, legacy, source, target, catch_up)",
             'outcome, line = ("unmoved", f"unmoved {source}: raced") if source.name == "late.json" else settle(helper, legacy, source, target, catch_up)',
@@ -577,7 +579,7 @@ class TestInstall(Settings):
         self.assertEqual([(marker.parent.parent / "kvb-new" / "SKILL.md").read_text(encoding="utf-8") for marker in self.installed], ["new\n"] * 2)
 
     def test_a_crash_after_a_partial_move_still_installs_the_new_skills_and_names_the_marker(self):
-        script = self.repo / "skills" / "kvb-org-organize" / "scripts" / "councilroot.py"
+        script = self.repo / "skills" / "kvb-org-organize" / "scripts" / "councilmove.py"
         settle = "outcome, line = settle(helper, legacy, source, target, catch_up)"
         script.write_text(script.read_text(encoding="utf-8").replace(settle, f'if source.name == "zz.json":\n                raise RuntimeError("boom")\n            {settle}'), encoding="utf-8")
         (self.legacy / "rasci.json").write_text("{}\n", encoding="utf-8")
