@@ -61,11 +61,11 @@ The owner accepted all 21 on 23 December 2026. They keep their numbers P1 to P21
 
 ### Skyline and weather
 
-- **P16 The hub loads one fixed block of tiles**, once, whole, in the order of the rows. The place is rounded to 0.01°, as `horizon.js` does; that names the middle tile, and from there on only the middle tile counts: `n = ceil(25 km / width of the middle tile at its edge nearer to the pole)`, and the block is `(2n + 1)²` tiles around it, so 9 or 25. It is loaded again only when the middle tile changes. Tiles never change, so they are kept under `/state/sky/` until then or until the switch goes off. Tried with 400,000 random places between 82° south and north: every place in one tile gives the same block, and the block always holds what `horizon.js` asks for. Reason: Amazon then learns the middle tile, a square of 17 to 33 km, and nothing finer from the pattern. Rejected: passing on what the browser asks for, or its own list of 4 to 16 tiles (the pattern narrows the place); the proxy of the horizon role (it refuses a page on localhost).
+- **P16 The hub loads one fixed block of tiles**, once, whole, in the order of the rows. The place is rounded to 0.01°, as `horizon.js` does; that names the middle tile, and from there on only the middle tile counts: `n = ceil(25 km / width of the middle tile at its edge nearer to the pole)`, and the block is `(2n + 1)²` tiles around it, so 9 or 25. The width is taken on the radius `EARTH` of `horizon.js`, on which it measures its 25 km, not on its `CIRCUMFERENCE`: with that one the block misses a tile near 50.28° latitude. It is loaded again only when the middle tile changes. Tiles never change, so they are kept under `/state/sky/` until then or until the switch goes off. Tried between 82° south and north: 400,000 random places, and every place in one tile gives the same block; every latitude of the 0.01° grid at the longitudes nearest to a tile edge, the worst ones, and the block always holds what `horizon.js` asks for. Reason: Amazon then learns the middle tile, a square of 17 to 33 km, and nothing finer from the pattern. Rejected: passing on what the browser asks for, or its own list of 4 to 16 tiles (the pattern narrows the place); the proxy of the horizon role (it refuses a page on localhost).
 - **P17 The session guards both routes, not a secret.** `horizon.js` and `weather.mjs` ask without cookies, but they call the `fetch` that `session.js` already wraps. For addresses below `/sky/` it adds the guard header `X-Kvb-Orchestrator` beside the token of the tab and sends the cookie, so both routes pass `admitted()` like every other route. Tried with both libraries: a signed-in page gets every tile and the weather, a page of another port gets nothing, and after the end of the session both routes refuse. Rejected: a random word in the path (it outlives the sign-out, stands in the page and in the log, and goes stale at every restart); open routes (any page in the browser could probe the place).
 - **P18 The hub names the cell.** It rounds the place to 0.1° once and hands this cell to `<weather-layer>`. Reason: Python and JavaScript round 47.65 differently, and a second rounding would ask for a neighbour that is refused.
 - **P19 One rule for all weather**: what decision 10 says of rain behind the pages holds for clouds too and for the large view: `full` with a graphics card, `still` without one, and `still` with reduced motion on any machine. The hub asks WebGL for the name of the renderer: no WebGL, a hidden name or a software renderer (SwiftShader, llvmpipe, Microsoft Basic Render) counts as "no graphics card". Reason: moving rain takes a fifth to a third of a core without a graphics card (see Numbers); that was measured behind a page, and in the large view the same layer draws. Rejected: full motion in the large view everywhere (that is the view with the island, which already needs half a core there).
-- **P20 Glass and grey**: bars get 86 % glass instead of 80 %, `faint` becomes `#616b7c` (light) and `#8892a0` (dark), and text on a bar uses `muted`, not `faint`. Reason: with these values the worst case over all heights of the sun and over a white and a black ground is 4.5 : 1 (see Numbers). Rejected: `faint` on bars (it would have to be as strong as `muted`).
+- **P20 Glass and grey**: bars get 86 % glass instead of 80 %, `faint` becomes `#606a7b` (light) and `#8892a0` (dark), and text on a bar uses `muted`, not `faint`. Reason: with these values the worst case over all heights of the sun and over a white and a black ground is 4.5 : 1 (see Numbers). Rejected: `faint` on bars (it would have to be as strong as `muted`).
 - **P21 The switch names the limit of its source**: the text beside the weather switch says that Open-Meteo is free for non-commercial use only. Reason: this repository is public, and decision 9 speaks for the owner's hub, not for that of another operator. Rejected: a field for a paid key or a second source to choose (nobody needs one today).
 
 ## What becomes of the older requirements
@@ -85,9 +85,9 @@ Each slice is one pull request and useful alone.
 | 1 | Cosmos behind every page, the old sky code gone | `vendor/cosmos/**`; `kvb_orchestrator/handler.py` (`VENDOR`, `VENDOR_ROUTE` with folders); `kvb_orchestrator/view.py` (the header, the page without the place); `vendor/fetch.py` (checks a map of files too); `templates/index.html.j2`, `style-base.css`, `style-frame.css`, `page-sky.js`, `ambience.js`, `page-state.js`, `page-boot.js`, `page-timers.js`, `page-settings.js`, `page-palette.js`, `page-load.js`, `page-space-steer.js`, `page-keyboard.js`, `space.js`, `space-view.js`, `shortcuts.js`, `page-constants.js`; the tests of page, ambience, space, settings, poll cost, shortcuts, context menu and vendor files, and four e2e files | pull request 45 (the same styles) and, if it comes first, 47 (`shortcuts.js`), both on the hub line of pull request 39; the holder of `work/cosmos` builds it (decision 11) |
 | 2 | The choice of the ground: own horizon or none, readable text on both | `kvb_orchestrator/settings.py` (`sky.ground`); `templates/page-settings.js`, `page-palette.js`, `page-sky.js`, `ambience.js` (`GLASS`, `faint`), `style-base.css`, `style-frame.css` | slice 1 |
 | 3 | The harbour as ground | new `templates/harbour/ground.js`; `templates/page-harbour.js` (scene without the page), `harbour/art/page.js` and `harbour/view/tint.js` (light by stage), `page-sky.js`, `app.js.j2`, `index.html.j2`, `style-base.css` | slice 2 |
-| 4 | The button and the large view, the tab gone | `templates/nav.js` (a list of shown tabs beside the list of known addresses, today one list is both), `page-harbour.js`, `harbour/island/page.js` and `stage.js`, `page-screens.js`, `page-palette.js`, `page-context.js`, `page-keyboard.js`, `shortcuts.js`, `keymap.js`, `index.html.j2`, `style-frame.css`, the harbour styles; the e2e test of the island | slice 1; 3 and 4 may come in either order |
+| 4 | The button and the large view, the tab gone | `templates/nav.js` (a list of shown tabs beside the list of known addresses, today one list is both), `page-harbour.js`, `harbour/island/page.js` and `stage.js`, `page-screens.js`, `page-palette.js`, `page-context.js`, `page-keyboard.js`, `shortcuts.js`, `keymap.js`, `index.html.j2`, `style-frame.css`, the harbour styles; new `graphics.js` (is there a graphics card), unless slice 6 came first; the e2e tests of the island and of the size of the quay | slice 1; 3 and 4 may come in either order |
 | 5 | The real skyline | new `kvb_orchestrator/sky.py`; `handler.py`, `exchange.py` (the log), `settings.py` (`sky.skyline`), `view.py` (`signed_changes`); `templates/session.js`, `page-settings.js`, `page-sky.js` | slice 2 |
-| 6 | The weather | `vendor/weather/**`; `kvb_orchestrator/sky.py`, `handler.py`, `settings.py` (`sky.weather`), `view.py` (`signed_changes`); `templates/index.html.j2`, `page-settings.js`, `page-sky.js`, `harbour/view/weather.js`, new `graphics.js` (is there a graphics card) | slice 5 for the guarded route |
+| 6 | The weather | `vendor/weather/**`; `kvb_orchestrator/sky.py`, `handler.py`, `settings.py` (`sky.weather`), `view.py` (`signed_changes`); `templates/index.html.j2`, `page-settings.js`, `page-sky.js`, `harbour/view/weather.js`, `graphics.js` of slice 4, new here if this slice comes first | slice 5 for the guarded route |
 
 Slice 1 is the largest: about twenty files of code and a dozen of tests. It stays one pull request, because a hub with half of each sky is of no use. The flow chart puts slice 5 after the harbour only to keep one thing in work at a time.
 
@@ -100,7 +100,7 @@ The map of the horizon repository is no slice here: it waits for the next cosmos
 - `modules.json` of cosmos says which name each file is served under: `cosmos.mjs` becomes `cosmos.js`.
 - The page is a set of classic scripts, cosmos is a module: `<script type="module" nonce="…" src="/vendor/cosmos/0.10.0/cosmos.js">` runs after them, so `window.cosmos` is not there while the page starts, `--cosmos-sun-altitude` is empty, and `Ambience.stage(NaN)` throws. A classic script gets the exports of cosmos with `import()` of the same address; that works under the unchanged policy (tried).
 - `space.sky` stays in the settings for one release, unused: `valid_settings` refuses unknown keys, `Settings` answers a refused file with the default settings as a whole, and a tab that was open during the update stops drawing when `space.sky` is missing from the state (all three tried). A later release drops it in `migrated()`.
-- The new section `sky` of slice 2 belongs into `SETTINGS` and into `LATE`. An older release refuses a file with it, so the way back needs the settings file from before.
+- The new section `sky` of slice 2 belongs into `SETTINGS` and into `LATE`. `LATE` fills only a section that is missing as a whole, and `section()` wants the exact keys: the keys that slices 5 and 6 add to `sky` would make the stored file invalid, and every setting would fall back to its default. So both slices fill their missing key, as `accounts_setting` does with `ACCOUNT_LATE`. An older release refuses a file with it, so the way back needs the settings file from before.
 - `delete navigator.geolocation` returns true and removes nothing; `delete Navigator.prototype.geolocation` works.
 - The alarm banners share one container with the top bar. Cosmos hides that container, so for P6 they have to move into a child of `body` of their own.
 - The choice "Custom colors" goes to cosmos as `sky-top` and `sky-bottom`; "Always light" and "Always dark" change the page only, the sky stays real.
@@ -123,7 +123,7 @@ What stays true whatever the hub does, and what the text beside the switches say
 - Both services see the address of the host, which often tells the town by itself. On a journey the hub still names the saved cell, so the other network and the home cell can be linked.
 - Two middle tiles after a corrected place tell that the place lies near their common edge. Near 31.4°, 64.7° and 77.7° latitude `horizon.js` changes its zoom inside a tile, and the square can shrink to a strip of 4 km.
 
-**How the hub asks.** Both requests go through `transport.get` of the hub: https with a checked certificate, no redirect, a limit for time (10 s) and size. The two hosts are constants in the code, not a setting. The requests carry no `User-Agent`, no cookie and no referrer; `Host`, `Accept-Encoding` and `Connection` are all they say. The browser asks nobody but the hub.
+**How the hub asks.** Both requests go through `transport.get` of the hub: https with a checked certificate, no redirect, a limit for time (10 s) and size. The two hosts are constants in the code, not a setting. The requests carry no `User-Agent`, no cookie and no referrer; `Host` and `Accept-Encoding` are all they say (tried). The browser asks nobody but the hub.
 
 **Content policy: no change.** `INDEX_CSP` in `kvb_orchestrator/view.py` stays as it is. Tried in Chromium with the unchanged policy: cosmos v0.10.0 with panel, exploring view, credits and skyline, and the weather layer with rain, reported no violation, and every request went to the hub's own address. One part of cosmos does not work under it, and that is wanted: the switch for Wikipedia in its panel. The hub turns `wiki` off again at once and says "Wikipedia is not used in the hub".
 
@@ -174,7 +174,7 @@ What follows from it:
 - Rain in full motion takes a fifth of a core all day long, on a large window nearly a third; still rain at most 1 percentage point.
 - One animation the hub has today, the heartbeat glow of a running task, takes about 19 % of a core without a graphics card. It is not part of this requirement, and it hides every saving made here.
 
-Limits for the slices, on such a machine, compared with the same page without a ground, the middle value of five runs each because the memory swings: at most 1 percentage point more processor time and 80 MB more memory at rest for every ground; one new still in at most 1.5 s of processor time; the large view at rest at most 5 % of a core for the quay; at most 30 frames per second for the island and at most half a core without a graphics card, by fewer frames.
+Limits for the slices, on such a machine, the middle value of five runs each because the memory swings: at most 1 percentage point more processor time and 80 MB more memory at rest, for cosmos in slice 1 and for the ground `none` compared with the old sky, for every other ground compared with `none`; one new still in at most 1.5 s of processor time; the large view at rest at most 5 % of a core for the quay; at most 30 frames per second for the island and at most half a core without a graphics card, by fewer frames.
 
 **Readable text.** Worst case over all heights of the sun and over a white and a black ground:
 
@@ -237,6 +237,7 @@ flowchart TD
 - [ ] The page sends `Permissions-Policy: geolocation=()`, and `navigator.geolocation` is gone before cosmos loads.
 - [ ] The source of `/` holds no latitude and no longitude, with sign-in on and off; the place comes from `/api/state`.
 - [ ] Wikipedia turned on in the panel of cosmos is off again at once, and the browser asks no other host.
+- [ ] A page at rest stays within the limits for processor and memory under Numbers, compared with the old sky measured on the same machine before the change.
 
 ### Slice 2: the choice of the ground
 
@@ -265,29 +266,32 @@ flowchart TD
 - [ ] The harbour reaches all four edges of the window behind the bars, at 390, 1366 and 1920 px.
 - [ ] At 390 px the top bar keeps its height with the new button, and the controls of the island stand in the dock; above 640 px they stay in the top bar.
 - [ ] While the large view is open, neither the own horizon nor the real skyline is drawn; on closing the chosen ground is back.
-- [ ] Everything of 317 that could be clicked, dragged and steered on the page still can: its e2e tests stay green.
+- [ ] Everything of 317 that could be clicked, dragged and steered on the page still can: its e2e tests stay green, and only the line of `test_harbour_map_e2e.py` that wants the stage to end within 32 px of `#main` asks for the lower edge of the window instead.
 - [ ] Without a graphics card the quay at rest takes at most 5 % of a core, the island at most half a core and 30 frames per second. With reduced motion the island draws on a change only and takes at most 5 % at rest.
 
 ### Slice 5: the real skyline
 
 - [ ] With the switch off the hub sends no request for elevation tiles; turning it on needs the passkey, and so does a new place while it is on; turning it off, clearing the place and a new middle tile delete `/state/sky/`, during a running load too.
-- [ ] The hub asks for the whole block in a fixed order, never for a tile a browser names, and at most 3 blocks a day. 1,000 random places in one middle tile give the same block, also in row 346 of zoom 10, where the size could tell the latitude, and the block holds every tile `tilesAround` of `horizon.js` names.
+- [ ] A settings file written by the release before, whose `sky` lacks the new key, loads with every setting kept and the new switch off.
+- [ ] The hub asks for the whole block in a fixed order, never for a tile a browser names, and at most 3 blocks a day. 1,000 random places in one middle tile give the same block, also in row 346 of zoom 10, where the size could tell the latitude, and the block holds every tile `tilesAround` of `horizon.js` names, for every latitude of the 0.01° grid at the longitudes nearest to a tile edge.
 - [ ] The fake server sees https and exactly the headers named under Security; a wrong certificate is refused.
 - [ ] Without the guard header both routes refuse, whatever tile is named and whether the switch is on or off, with the same body. With sign-in on they refuse a cookie without the token of the tab, a token without the cookie, and both after sign-out and after the session has ended.
 - [ ] An image, a `fetch` and a `fetch` with `no-cors` from a page of another port get nothing that differs between a tile inside and outside the block; a foreign `Host` is refused.
 - [ ] No log line holds a tile number, a cell, a latitude or a longitude: checked on the real log, not on a replaced one, with good requests, refused ones, `//sky/`, `HEAD`, a malformed line, failed loads and a full disk.
 - [ ] A redirect, a wrong picture, a picture that is too large and an answer that is too slow are refused; the own horizon stays, and the settings show one line about it that names no tile.
 - [ ] The skyline stays within the limits for processor and memory.
+- [ ] The text beside the switch says before the signature what leaves and to whom: the address of the host and a square of 17 to 33 km, to Amazon in the USA; that the home can be linked with another network on a journey; and that the hills on a screenshot can show where the operator lives.
 - [ ] The eleven notices for the elevation data are one click away in the sky sheet.
 
 ### Slice 6: the weather
 
 - [ ] With the switch off neither browser nor hub asks for weather and no `<weather-layer>` is in the page; turning it on needs the passkey, and the text beside the switch says that the source also learns when the hub is in use and that it is free for non-commercial use only.
+- [ ] A settings file written by the release before, whose `sky` lacks the new key, loads with every setting kept and the new switch off.
 - [ ] `orchestrator/vendor/weather/PIN.json` names the commit (the repository has no tag yet), the licence and a sha256 for each file; `LICENSE` and `NOTICE.md` of weather lie beside them, and the check of the provider's terms that its notice leaves open is done before the merge.
 - [ ] A new place asks for the passkey while only the weather is on. An answer that is no JSON or larger than 64 kB is refused, and a field the layer does not read never reaches the browser.
 - [ ] In one hour with three open tabs, two restarts and a changed place the hub asks Open-Meteo at most five times, and at most once in any 15 minutes; a failed ask counts.
 - [ ] Every ask names one decimal for latitude and longitude.
-- [ ] While the switch is on, the sky sheet names the source that answered at every width, with its link and licence ("Weather data by Open-Meteo.com", CC BY 4.0, or "Source: Deutscher Wetterdienst"); the status line does too where it has room.
+- [ ] While the switch is on, the sky sheet names Open-Meteo at every width, with its link and licence ("Weather data by Open-Meteo.com", CC BY 4.0); the status line does too where it has room.
 - [ ] With a graphics card the rain moves, behind the pages too; without one, and with reduced motion on any machine, it stands still. A renderer name that is missing, hidden or of a software renderer counts as no graphics card. Still rain stays within the limits for processor and memory.
 - [ ] The harbour takes its weather from the same answer and asks for none itself.
 
@@ -295,7 +299,7 @@ flowchart TD
 
 - **Unit**
   - [ ] The sums of the vendored files, and the names the vendor route takes.
-  - [ ] The rounding of the cell at 47.65, −0.04, 90 and 180, and the block of tiles at 0°, 47.7°, 52° and 70° latitude and across 180° longitude.
+  - [ ] The rounding of the cell at 47.65, −0.04, 90 and 180, and the block of tiles at 0°, 47.7°, 52° and 70° latitude, at 50.28° north 11.25° east and across 180° longitude.
   - [ ] The contrast of every text colour over the whole range of the sun and the darkest and lightest pixel of each ground.
   - [ ] The scheduler of the still: once per change, at most once a minute, never while hidden.
   - [ ] Settings files with and without `space.sky`.
@@ -310,6 +314,6 @@ flowchart TD
 
 ## Links
 
-- [001](001-agent-orchestrator.md): the sky as it was; [306](306-hub-design-standard.md): the design standard for the button; [408](408-galaxy-performance-tiers.md): tiers for the galaxy by graphics card, not built yet; it can use the check of slice 6.
+- [001](001-agent-orchestrator.md): the sky as it was; [306](306-hub-design-standard.md): the design standard for the button; [408](408-galaxy-performance-tiers.md): tiers for the galaxy by graphics card, not built yet; it can use the check of `graphics.js`.
 - cosmos requirements 005, 006 and 007, horizon and weather in their own repositories. Nothing about the hub goes into them.
 - The click-through preview and its 108 pictures belong to the package of pull request 58 (`preview/`), not to this repository.
