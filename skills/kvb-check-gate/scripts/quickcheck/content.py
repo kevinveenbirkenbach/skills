@@ -24,7 +24,7 @@ LFS_POINTER = b"version https://git-lfs.github.com/spec/"
 TOML_LINE = re.compile(r"\(at line (\d+), column \d+\)")
 PACKAGE_RULE = "coding.implicit-namespace"
 IGNORE_FILE = ".qualityignore.yml"
-YAML_INSTALL = f"{sys.executable} -m pip install PyYAML"
+YAML_INSTALL = f"{sys.executable} -m venv ~/.venvs/quickcheck && ~/.venvs/quickcheck/bin/pip install PyYAML, then run quickcheck.py with ~/.venvs/quickcheck/bin/python"
 
 
 class Unreadable(Exception):
