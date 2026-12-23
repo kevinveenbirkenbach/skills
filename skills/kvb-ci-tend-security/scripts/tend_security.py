@@ -123,12 +123,10 @@ def close_hooks(task: str, results: list[dict], path: str) -> None:
     """Args:
         task: the alert's register task.
         results: the task's key results before this run, in the register's
-            order.
+            order. The open hook_result() of path is met; one left for
+            another path goes, the last one first, so each place stays that
+            of the register.
         path: the worktree its init hook ran at now.
-
-    Marks the open hook_result() of path met and removes one left for
-    another path, the last one first, so each place stays that of the
-    register.
     """
     hooks = [(place, result["text"]) for place, result in enumerate(results, 1) if not result.get("met") and str(result.get("text")).startswith(hook_result(""))]
     for place, text in reversed(hooks):
