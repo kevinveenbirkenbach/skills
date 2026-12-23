@@ -8,8 +8,8 @@ fills in `{owner}`, `{repo}` and `{branch}` itself.
 
 ## 1. Candidates
 
-`git branch --show-current` must be the branch this session was given, by its
-task or by `cloud-agent open`; on any other one write to no pull request.
+`git branch --show-current` must print the branch this session was given, by
+its task or by `cloud-agent open`; on another one, switch first.
 
 ```bash
 gh api -X GET 'repos/{owner}/{repo}/pulls' -f state=open -F 'head={owner}:{branch}' --jq '.[] | "\(.number) base=\(.base.ref)"'
