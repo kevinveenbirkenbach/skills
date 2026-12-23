@@ -26,6 +26,7 @@ from types import ModuleType
 
 SCRIPTS = Path(__file__).resolve().parent
 ROUTE = SCRIPTS.parents[1] / "kvb-org-route" / "scripts" / "route.py"
+SCORE = SCRIPTS.parents[1] / "kvb-check-score" / "scripts" / "score.py"
 LANES = 3
 PREFIX = "lane/"
 REFUSED, USAGE = 1, 2
@@ -37,6 +38,7 @@ LIMITS = (
     "Evidence: targeted tests, a test for the new behaviour and a negative control that fails without the change; before and after numbers from one source.",
     "Copies, mutants and negative controls only in {lane}, which is removed after your hand-back; logs your report cites go to {logs}.",
 )
+ANSWER = "End your final message with this block of at most {lines} lines, and put the same lines into the body of your last commit; each label starts a line of its own, and no line in between is blank:"
 
 
 class Refused(Exception):
@@ -107,6 +109,15 @@ def routed(args: argparse.Namespace) -> list[str]:
     return [line for line in lines if line.startswith(("model: ", "effort: "))]
 
 
+def answer() -> list[str]:
+    """Returns:
+        The hand-back a lane fills in; without kvb-check-score its Score says
+        so already, else the lane looks for the script elsewhere.
+    """
+    unscored = "Score: not measured, kvb-check-score is not installed"
+    return [unscored if line.startswith("Score: ") and not SCORE.is_file() else line for line in HANDBACK.template()]
+
+
 def brief(args: argparse.Namespace) -> list[str]:
     """Raises:
         Refused: from lane_commit() and routed().
@@ -121,8 +132,8 @@ def brief(args: argparse.Namespace) -> list[str]:
         "Files, the only ones you may change:", *(f"- {path}" for path in args.files),
         "Claims to prove or refute:", *(f"- {text}" for text in args.claims),
         "Limits:", *(f"- {line.format(**names)}" for line in LIMITS),
-        f"End your final message with this block of at most {HANDBACK.LINES} lines, and put it as one paragraph into the body of your last commit:",
-        *HANDBACK.template(),
+        ANSWER.format(lines=HANDBACK.LINES),
+        *answer(),
     ]
 
 

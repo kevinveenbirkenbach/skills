@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -203,11 +204,30 @@ class TestParallel(RepositoryCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("kvb-org-route is not installed", done.stderr)
 
+    def handed(self, *source: object) -> subprocess.CompletedProcess:
+        script = self.skills / "kvb-org-parallel" / "scripts" / "handback.py"
+        return subprocess.run([sys.executable, "-I", str(script), *map(str, source)], cwd=self.repo, env=self.env, capture_output=True, text=True, check=False)
+
+    def test_the_answer_a_brief_asks_for_is_accepted_and_scores_only_with_the_score_skill(self):
+        tree = self.lane("one")
+        for scored in (False, True):
+            with self.subTest(scored=scored):
+                if scored:
+                    script = self.skills / "kvb-check-score" / "scripts" / "score.py"
+                    script.parent.mkdir(parents=True)
+                    script.touch()
+                asked = self.printed(*self.asked("one"))
+                block = [line if line.startswith("Score: ") else re.sub(r"<.+>", "x", line) for line in asked[asked.index("Hand-back:"):]]
+                self.git("commit", "--quiet", "--allow-empty", "--message", "\n".join(["fix: repair a", "", *block]), folder=tree)
+                done = self.handed("lane/one")
+                self.assertEqual(done.returncode, int(scored), done.stderr)
+                self.assertEqual("lacks Score" in done.stderr, scored)
+
     def test_a_joined_lane_hands_back_and_leaves_only_its_cited_log(self):
         tree = self.lane("one")
         (tree / "a.py").write_text("2\n", encoding="utf-8")
         self.committed(f"fix: repair a\n\n{HAND_BACK}", folder=tree)
-        handed = subprocess.run([sys.executable, "-I", str(self.skills / "kvb-org-parallel/scripts/handback.py"), "lane/one"], cwd=self.repo, env=self.env, capture_output=True, text=True, check=False)
+        handed = self.handed("lane/one")
         self.assertEqual((handed.returncode, handed.stdout), (0, HAND_BACK), handed.stderr)
         folder = self.scratch / "lanes" / "one"
         folder.mkdir(parents=True)

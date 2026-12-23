@@ -23,5 +23,6 @@ ${CLAUDE_SKILL_DIR}/scripts/log.py run --description "<description>" --minutes <
 All sessions share `subagent-model.jsonl` in the folder `councilroot.py
 durable` of `kvb-org-organize` prints; a sandbox that cannot write it gets the
 line printed as `pending:`, and the PostToolUse hook stores it. In a cloud
-session the log belongs to that session alone and ends with it, and no hook
-stores a `pending:` line.
+session the log belongs to that session alone and ends with it, no hook
+stores a `pending:` line, and `--minutes` is the duration your spawn tool
+reports.

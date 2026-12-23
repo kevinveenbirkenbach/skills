@@ -31,16 +31,20 @@ of `SKILL.md`.
    ```
 
    `route.py classes` of `kvb-org-route` lists the classes: a named failing
-   test is `spec-fix`. `--busy` holds the files of every lane briefed before
-   this one that is not joined yet; the first lane leaves it out.
+   test, with the tests that belong to its repair, is `spec-fix`. `--busy`
+   holds the files of every lane briefed before this one that is not joined
+   yet; the first lane leaves it out. `brief.py` asks `route.py` itself: a
+   call of your own is due only to log the spawn, with `--log "Lane <task>"`
+   and `kvb-org-perform` installed.
 4. **Spawn** all lanes of the round in one go, in the background, with the
    whole output as the prompt and its `model:` and `effort:` lines set on the
    call. Then work on something no lane touches, or end the turn: the
    hand-back wakes you. Without a tool for subagents, as inside a subagent,
    play the lanes yourself one after the other, each in its worktree.
-5. **Check** each hand-back, its files and the change itself. An answer without
-   a block goes back to the same subagent once; then judge the commits
-   yourself:
+5. **Check** each hand-back, its files and the change itself. An answer
+   without a block goes back to the same subagent once; then judge the commits
+   yourself. When only the commit lacks it, save the answer and read it with
+   `handback.py --message <file>`:
 
    ```bash
    ${CLAUDE_SKILL_DIR}/scripts/handback.py lane/<task>
@@ -48,9 +52,10 @@ of `SKILL.md`.
    ```
 
    A file the lane was not given goes back too. Then the review of stage 5;
-   without `kvb-think-dialectic` one fresh subagent gets the diff and the claim
-   and tries to refute it. Without `kvb-check-score` the score is `not
-   measured`, and the negative control and that review decide.
+   without `kvb-think-dialectic` one fresh subagent of class `review-lens`
+   gets the diff and the claim in your own words, no `brief.py`, and tries to
+   refute it. Without `kvb-check-score` the score is `not measured`, and the
+   negative control and that review decide.
 6. **Join** one lane after the other on your own branch, never on another one.
    Write down the commit you start from, `<before>`:
 
@@ -78,9 +83,12 @@ of `SKILL.md`.
 
 - **Below the bar** there is nobody to ask: leave the change out, keep its
   patch (`git format-patch --stdout HEAD..lane/<task>`) in the notes of your
-  handover, name it as a proposal in your pull request, and put the question
-  down with `cloud-agent ask --way "left out" --operator risk "<question>"`.
+  handover, name it as a proposal in the text of your pull request (`gh api
+  repos/<owner>/<repo>/pulls/<number> --method PATCH -F body=@<file>`), and
+  put the question down with `cloud-agent ask --way "left out" --operator risk
+  "<question>"`.
 - **The line** is your draft pull request: merging it, a push to another
   branch, a release and a deploy belong to the operator.
-- **Register and radio** answer through their stand-ins; `queue.py hold` runs
-  the command at once, so keep heavy tests of the lanes apart yourself.
+- **Register and radio** answer through their stand-ins; `hold` of
+  `kvb-org-queue` runs the command at once, so keep heavy tests of the lanes
+  apart yourself.
