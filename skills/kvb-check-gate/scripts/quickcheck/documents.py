@@ -1,0 +1,136 @@
+from __future__ import annotations
+
+import re
+from collections import defaultdict
+from posixpath import dirname, join, normpath
+from urllib.parse import unquote
+
+from quickcheck.staged import Finding, Staged
+
+SKILL_WORDS = 600
+MARKDOWN = frozenset({".md", ".markdown"})
+FENCE = re.compile(r"^ {0,3}(?:[-*+>] *|\d+[.)] *)*(`{3,}|~{3,})")
+MASKED = re.compile(r"<!--.*?-->|(?<!`)(`+)(?!`)(?:(?!\n\s*\n).)+?(?<!`)\1(?!`)", re.DOTALL)
+TARGET = r"<[^<>\n]*>|[^\s()<>]+(?:\([^\s()]*\)[^\s()<>]*)*"
+LINK = re.compile(
+    rf"""\]\(\s*(?P<inline>{TARGET})(?:\s+(?:"[^"]*"|'[^']*'|\([^()]*\)))?\s*\)"""
+    rf"""|^ {{0,3}}\[(?!\^)[^\]\n]+\]:[ \t]*(?P<reference>{TARGET})"""
+    r"""|<(?:a|img|source)\b[^>]*?\s(?:href|src)=["'](?P<html>[^"'\n]+)["']""",
+    re.MULTILINE,
+)
+ELSEWHERE = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:|[/#?]")
+PLACEHOLDER = re.compile(r"[{}$*…]|\.\.\.")
+REQUIREMENTS = "docs/requirements"
+REQUIREMENT = re.compile(rf"{REQUIREMENTS}/((\d+)-[^/]+\.md)")
+HEADING = re.compile(r"^# +(.+?) *$", re.MULTILINE)
+
+
+def blank(match: re.Match[str]) -> str:
+    return re.sub(r"[^\n]", " ", match[0])
+
+
+def visible(text: str) -> str:
+    """Returns:
+        text with fenced code, code spans and HTML comments blanked, every
+        line where it was.
+    """
+    lines, fence = [], None
+    for line in text.split("\n"):
+        mark = FENCE.match(line)
+        closes = mark is not None and fence is not None and mark[1].startswith(fence) and not line[mark.end():].strip("`~ \t\r")
+        lines.append("" if mark or fence else line)
+        if closes:
+            fence = None
+        elif mark and fence is None:
+            fence = mark[1]
+    return MASKED.sub(blank, "\n".join(lines))
+
+
+def relative_links(path: str, text: str) -> list[tuple[int, str, str]]:
+    """Returns:
+        The line, the link as written and the path of the repository it names,
+        for each relative link; a link that leaves the repository and one with
+        a placeholder name no file of it.
+    """
+    shown = visible(text)
+    found = []
+    for match in LINK.finditer(shown):
+        written = match[match.lastgroup].strip("<>")
+        if ELSEWHERE.match(written) or PLACEHOLDER.search(written):
+            continue
+        target = normpath(join(dirname(path), unquote(re.split(r"[#?]", written)[0])))
+        if target != ".." and not target.startswith("../"):
+            found.append((shown.count("\n", 0, match.start(match.lastgroup)) + 1, written, target))
+    return found
+
+
+def folders(paths: frozenset[str]) -> set[str]:
+    known = {"."}
+    for path in paths:
+        while (path := dirname(path)) and path not in known:
+            known.add(path)
+    return known
+
+
+def links(staged: Staged) -> list[Finding]:
+    """Returns:
+        The dead relative links of the staged Markdown files, and in every
+        other Markdown file those that a staged deletion breaks.
+    """
+    own = staged.suffixed(MARKDOWN)
+    gone = staged.gone()
+    others = [path for path in staged.regular.difference(own) if path.lower().endswith(tuple(MARKDOWN))] if gone else []
+    if not own and not others:
+        return []
+    known = staged.tracked | folders(staged.tracked)
+    lost = {*gone, *folders(frozenset(gone))} - known
+    found = [
+        Finding(path, line, "link", f"{written} leads nowhere", f"{target} is not in the repository: correct the path or stage the file")
+        for path in own for line, written, target in relative_links(path, staged.text(path)) if target not in known
+    ]
+    found += [
+        Finding(path, line, "link", f"{written} leads nowhere once this change deletes {target}", "point the link to the new place or remove it")
+        for path in others for line, written, target in relative_links(path, staged.text(path)) if target in lost
+    ]
+    return found
+
+
+def requirements(staged: Staged) -> list[Finding]:
+    """Returns:
+        Each new requirement document missing in the README.md beside it, and
+        each whose number another one already has.
+    """
+    numbers = defaultdict(list)
+    for path in sorted(staged.tracked):
+        if match := REQUIREMENT.fullmatch(path):
+            numbers[int(match[2])].append(path)
+    index = f"{REQUIREMENTS}/README.md"
+    listed = {target for _, _, target in relative_links(index, staged.text(index))} if index in staged.regular else None
+    new = staged.new()
+    found = []
+    for path in new:
+        match = REQUIREMENT.fullmatch(path)
+        if match is None:
+            continue
+        if listed is not None and path not in listed:
+            title = HEADING.search(staged.text(path))
+            line = f"- [{title[1] if title else match[1]}]({match[1]})"
+            found.append(Finding(path, 1, "requirement", f"{index} has no line for it", f"add `{line}` to {index}"))
+        others = [other for other in numbers[int(match[2])] if other != path]
+        taken = [other for other in others if other not in new] or [other for other in others if other < path]
+        if taken:
+            found.append(Finding(path, 1, "requirement", f"number {match[2]} is taken by {taken[0]}", f"rename it to the next free number, {max(numbers) + 1}"))
+    return found
+
+
+def skill_words(staged: Staged) -> list[Finding]:
+    found = []
+    for path in staged.files():
+        if path.rsplit("/", 1)[-1] != "SKILL.md":
+            continue
+        text = staged.text(path)
+        words = list(re.finditer(r"\S+", text))
+        if len(words) > SKILL_WORDS:
+            line = text.count("\n", 0, words[SKILL_WORDS].start()) + 1
+            found.append(Finding(path, line, "skill-words", f"{len(words)} words, {len(words) - SKILL_WORDS} over the limit of {SKILL_WORDS}, which this line passes", "move detail into a file beside it that the skill names"))
+    return found

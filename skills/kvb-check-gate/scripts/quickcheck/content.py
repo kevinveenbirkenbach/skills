@@ -1,0 +1,175 @@
+from __future__ import annotations
+
+import importlib.util
+import json
+import re
+import sys
+import tomllib
+from collections import defaultdict
+from collections.abc import Callable
+from pathlib import PurePosixPath
+
+from quickcheck.staged import Finding, NotChecked, Staged
+
+MARKER = re.compile(r"(?:<{7}|={7}|>{7})(?: .*)?\r?$")
+MARKER_WIDTH = 7
+PROSE = frozenset({".md", ".markdown", ".rst", ".txt", ".adoc"})
+STRING = r'"(?:\\.|[^"\\\n])*"'
+JSON_COMMENT = re.compile(rf"({STRING})|//[^\n]*|/\*.*?\*/", re.DOTALL)
+JSON_COMMA = re.compile(rf"({STRING})|,(?=\s*[}}\]])")
+COMMENTED_JSON = re.compile(r"(?:^|/)(?:[^/]+\.jsonc|[jt]sconfig[^/]*\.json|devcontainer\.json|\.eslintrc\.json|\.vscode/[^/]+\.json)$")
+TEMPLATED = re.compile(r"\{\{|\{%")
+TOML_LINE = re.compile(r"\(at line (\d+), column \d+\)")
+PACKAGE_RULE = "coding.implicit-namespace"
+IGNORE_FILE = ".qualityignore.yml"
+YAML_INSTALL = f"{sys.executable} -m pip install PyYAML"
+
+
+class Unreadable(Exception):
+    def __init__(self, line: int, reason: str) -> None:
+        super().__init__(line, reason)
+        self.line, self.reason = line, reason
+
+
+def yaml_reader(reason: str):
+    if importlib.util.find_spec("yaml") is None:
+        raise NotChecked("PyYAML", reason, YAML_INSTALL)
+    import yaml
+
+    return yaml
+
+
+def is_underline(above: str, path: str) -> bool:
+    title = above.strip()
+    return bool(title) and (PurePosixPath(path).suffix.lower() in PROSE or len(title) <= MARKER_WIDTH)
+
+
+def conflicts(staged: Staged) -> list[Finding]:
+    found = [
+        Finding(path, 1, "conflict", "the merge of this file is not resolved", f"resolve it, then git add {path}")
+        for path in staged.unmerged
+    ]
+    for path in staged.readable():
+        if path not in staged.added:
+            continue
+        lines = ["", *staged.text(path).split("\n")]
+        marks = [line for line in sorted(staged.added[path]) if line < len(lines) and MARKER.match(lines[line])]
+        if all(lines[line].startswith("=") for line in marks):
+            marks = [line for line in marks if not is_underline(lines[line - 1], path)]
+        if marks:
+            shown = ", ".join(map(str, marks))
+            found.append(Finding(path, marks[0], "conflict", f"merge conflict markers left on line {shown}", "keep the right side and delete the marker lines"))
+    return found
+
+
+def broken(staged: Staged, check: str, paths: list[str], parse: Callable[[str, bytes], None]) -> list[Finding]:
+    found = []
+    for path in paths:
+        raw = staged.raw(path)
+        try:
+            parse(path, raw)
+        except UnicodeDecodeError as error:
+            found.append(Finding(path, raw.count(b"\n", 0, error.start) + 1, check, f"no {error.encoding} text: {error.reason}", "save the file as UTF-8"))
+        except Unreadable as error:
+            found.append(Finding(path, error.line, check, f"cannot be read as {check}: {error.reason}", "repair the syntax on this line or the one above it"))
+    return found
+
+
+def keep_strings(match: re.Match[str]) -> str:
+    return match[1] or re.sub(r"[^\n]", " ", match[0])
+
+
+def parse_json(path: str, raw: bytes) -> None:
+    text = raw.decode(json.detect_encoding(raw))
+    if COMMENTED_JSON.search(path):
+        text = JSON_COMMA.sub(keep_strings, JSON_COMMENT.sub(keep_strings, text))
+    try:
+        json.loads(text)
+    except json.JSONDecodeError as error:
+        raise Unreadable(error.lineno, error.msg) from error
+
+
+def parse_toml(path: str, raw: bytes) -> None:
+    text = raw.decode("utf-8")
+    try:
+        tomllib.loads(text)
+    except tomllib.TOMLDecodeError as error:
+        place = TOML_LINE.search(str(error))
+        raise Unreadable(int(place[1]) if place else text.count("\n") + 1, str(error)) from error
+
+
+def json_syntax(staged: Staged) -> list[Finding]:
+    return broken(staged, "json", staged.suffixed({".json", ".jsonc"}), parse_json)
+
+
+def toml_syntax(staged: Staged) -> list[Finding]:
+    return broken(staged, "toml", staged.suffixed({".toml"}), parse_toml)
+
+
+def yaml_syntax(staged: Staged) -> list[Finding]:
+    paths = [
+        path for path in staged.suffixed({".yml", ".yaml"})
+        if "templates" not in PurePosixPath(path).parts or not TEMPLATED.search(staged.text(path))
+    ]
+    if not paths:
+        return []
+    yaml = yaml_reader("not installed, so no staged YAML file was read")
+    loader = yaml.CSafeLoader if yaml.__with_libyaml__ else yaml.SafeLoader
+
+    def parse(path: str, raw: bytes) -> None:
+        try:
+            for _ in yaml.compose_all(raw, Loader=loader):
+                pass
+        except yaml.MarkedYAMLError as error:
+            mark = error.problem_mark or error.context_mark
+            raise Unreadable(mark.line + 1 if mark else 1, str(error.problem)) from error
+        except yaml.YAMLError as error:
+            raise Unreadable(1, " ".join(str(error).split())) from error
+
+    return broken(staged, "yaml", paths, parse)
+
+
+def glob_regex(pattern: str) -> str:
+    parts = {"**/": "(?:.*/)?", "**": ".*", "*": "[^/]*", "?": "[^/]"}
+    return "".join(parts[token] if token in parts else re.escape(token) for token in re.findall(r"\*\*/|\*\*|\*|\?|[^*?]+", pattern))
+
+
+def package_exceptions(staged: Staged) -> list[re.Pattern[str]]:
+    """Returns:
+        One pattern per path the .qualityignore.yml of the repository
+        excepts from PACKAGE_RULE; a pattern naming a folder covers its files.
+    """
+    if IGNORE_FILE not in staged.regular:
+        return []
+    yaml = yaml_reader(f"not installed, so the exceptions of {IGNORE_FILE} were not read")
+    try:
+        entries = yaml.safe_load(staged.raw(IGNORE_FILE))
+        patterns = [path for entry in entries or [] if entry["rule"] == PACKAGE_RULE for path in entry["paths"]]
+    except (yaml.YAMLError, KeyError, TypeError) as error:
+        raise NotChecked("package", f"{IGNORE_FILE} is unreadable: {error!r}", f"repair {IGNORE_FILE}") from error
+    return [re.compile(rf"{glob_regex(pattern.removesuffix('/'))}(?:/[^/]*)?$") for pattern in patterns]
+
+
+def packages(staged: Staged) -> list[Finding]:
+    """Returns:
+        One finding per folder where the change adds a Python file, or takes
+        the __init__.py away, and leaves a package without one. A file with a
+        #! line is a script and a file in the top folder no package, as in
+        Quality's PACKAGE_RULE.
+    """
+    opened = {str(PurePosixPath(path).parent) for path in staged.gone() if PurePosixPath(path).name == "__init__.py"}
+    new = set(staged.new())
+    folders = defaultdict(list)
+    for path in sorted(staged.regular):
+        folder = str(PurePosixPath(path).parent)
+        if path.endswith(".py") and folder != "." and (path in new or folder in opened) and f"{folder}/__init__.py" not in staged.tracked:
+            folders[folder].append(path)
+    if not folders:
+        return []
+    exceptions = package_exceptions(staged)
+    found = []
+    for folder, paths in folders.items():
+        left = [path for path in paths if not staged.raw(path).startswith(b"#!") and not any(pattern.match(path) for pattern in exceptions)]
+        if left:
+            found.append(Finding(left[0], 1, "package", f"{folder} holds Python files and no __init__.py", f"add an empty {folder}/__init__.py and stage it"))
+    return found
