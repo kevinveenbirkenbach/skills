@@ -64,5 +64,7 @@ for the answer.
   none.
 - quality's vulnerability database: 5 GB of disk, half a minute to load, and
   refused after 7 days. `scripts/load_quality_db.sh` loads it.
+- One run at a time: with several on one machine a scanner inside quality can
+  hang.
 - The full history: quality refuses every shallow clone, the other steps one
   without the merge base. Both name the `git fetch` that helps.
