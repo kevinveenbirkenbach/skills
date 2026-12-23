@@ -22,11 +22,11 @@ TARGET = re.compile(r"^\+\+\+ (.*)$", re.MULTILINE)
 HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", re.MULTILINE)
 DIFF = (
     "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--find-renames", "--unified=0", "--inter-hunk-context=0",
-    "--src-prefix=a/", "--dst-prefix=b/", "--text",
+    "--src-prefix=a/", "--dst-prefix=b/",
 )
 BINARY = b"-\t-\t"
 LARGEST = 16 * 1024 * 1024
-BRANCH_DIFF = (*DIFF, "--ignore-submodules=all")
+STEERING = ("GIT_DIFF_OPTS", "GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS")
 QUIET_CONFIG = {
     "core.splitIndex": "false", "core.hooksPath": os.devnull, "core.fsmonitor": "false", "core.quotePath": "true",
 }
@@ -38,15 +38,18 @@ class ScanError(Exception):
 
 
 @dataclass(frozen=True)
-class Scope:
+class Sides:
     """Args:
-        staged: the index against HEAD.
-        base: a ref: the work tree against the merge base of HEAD and this
-            ref. With neither: the work tree against HEAD.
+        flags: tell git diff which two sides to compare.
+        old: the commit of the old side.
+        staged: whether the new side is the index instead of the work tree.
+        env: the whole environment of git.
     """
 
+    flags: tuple[str, ...]
+    old: str
     staged: bool
-    base: str | None
+    env: dict[str, str]
 
 
 def scan_parser(description: str) -> argparse.ArgumentParser:
@@ -79,14 +82,18 @@ def run_git(root: Path, args: tuple[str, ...], env: dict[str, str] | None) -> su
     return subprocess.run(["git", *args], cwd=root, env=env, capture_output=True, check=False)
 
 
-def git(root: Path, *args: str, env: dict[str, str] | None = None) -> str:
+def git_bytes(root: Path, *args: str, env: dict[str, str] | None = None) -> bytes:
     """Args:
         env: the whole environment of git; None passes this process's own.
     """
     result = run_git(root, args, env)
     if result.returncode != 0:
         raise ScanError(f"git {args[0]}: {result.stderr.decode('utf-8', 'replace').strip()}")
-    return result.stdout.decode("utf-8", "replace")
+    return result.stdout
+
+
+def git(root: Path, *args: str, env: dict[str, str] | None = None) -> str:
+    return git_bytes(root, *args, env=env).decode("utf-8", "replace")
 
 
 def read(path: Path) -> str:
@@ -96,22 +103,15 @@ def read(path: Path) -> str:
         raise ScanError(f"{path}: {error.strerror}") from error
 
 
-def git_text(path: Path) -> str:
-    """Returns:
-        The text of the file, whose lines end where git ends them.
-    """
-    try:
-        return path.read_bytes().decode("utf-8", "replace").replace("\r\n", "\n")
-    except OSError as error:
-        raise ScanError(f"{path}: {error.strerror}") from error
-
-
 def branch_text(path: Path) -> str:
     """Raises:
         ScanError: the file cannot be read, or holds a lone carriage return,
             at which Python ends a line and git does not.
     """
-    text = git_text(path)
+    try:
+        text = path.read_bytes().decode("utf-8", "replace").replace("\r\n", "\n")
+    except OSError as error:
+        raise ScanError(f"{path}: {error.strerror}") from error
     if "\r" in text:
         raise ScanError(f"{path}: a carriage return inside a line, so no line number is sure; write it as an escape")
     return text
@@ -163,15 +163,23 @@ def git_file(root: Path, name: str) -> Path:
     return (root / git(root, "rev-parse", "--git-path", name).strip()).resolve()
 
 
+def own_env() -> dict[str, str]:
+    """Returns:
+        This process's environment without the variables that change what the
+        arguments of git diff mean.
+    """
+    return {name: value for name, value in os.environ.items() if name not in STEERING}
+
+
 def quiet_env() -> dict[str, str]:
     """Returns:
-        This process's environment, in which git runs nothing a work tree
+        The own_env(), in which git runs nothing a work tree
         brings along and rewrites no index of its own accord.
     """
     count = os.environ.get("GIT_CONFIG_COUNT")
     number = int(count) if count else 0
     return {
-        **os.environ,
+        **own_env(),
         "GIT_OPTIONAL_LOCKS": "0",
         "GIT_CONFIG_COUNT": str(number + len(QUIET_CONFIG)),
         **{f"GIT_CONFIG_KEY_{at}": key for at, key in enumerate(QUIET_CONFIG, number)},
@@ -207,35 +215,64 @@ def work_index(root: Path, index: Path, objects: Path, *flags: str) -> dict[str,
     return env
 
 
-def leave_out(large: list[str]) -> list[str]:
-    for name in large:
-        print(f"{name!r} has more than {LARGEST} bytes and is not read", file=sys.stderr)
-    return without(large)
-
-
-def local_diff(root: Path, staged: bool) -> str:
+def blob_size(root: Path, name: str, env: dict[str, str]) -> int:
     """Returns:
-        The diff from HEAD to the index or to the work tree, without the
-        files above LARGEST bytes that git calls binary, which it names on
-        stderr.
+        The bytes of this git object, 0 when that side holds no such file.
     """
-    side = "--cached" if staged else "HEAD"
-    found = run_git(root, ("diff", "--numstat", "-z", "--no-renames", "--diff-filter=d", side), None)
-    binary = [os.fsdecode(row.removeprefix(BINARY)) for row in found.stdout.split(b"\0") if row.startswith(BINARY)]
-    sizes = {name: int(git(root, "cat-file", "-s", f":{name}")) if staged else (root / name).stat().st_size for name in binary}
-    return git(root, *DIFF, side, *leave_out([name for name, size in sizes.items() if size > LARGEST]))
+    found = run_git(root, ("cat-file", "-s", name), env)
+    return int(found.stdout) if found.returncode == 0 else 0
 
 
-def branch_diff(root: Path, base: str) -> str:
+def largest_side(root: Path, sides: Sides, old: str, new: str) -> int:
+    file = root / new
+    on_disk = not sides.staged and os.path.lexists(file)
+    size = file.lstat().st_size if on_disk else blob_size(root, f":0:{new}", sides.env)
+    return max(size, blob_size(root, f"{sides.old}:{old}", sides.env))
+
+
+def binaries(root: Path, sides: Sides) -> list[tuple[str, str]]:
     """Returns:
-        The diff from base to the work tree, untracked files as new files,
-        without the files above LARGEST bytes, which it names on stderr.
+        The old and the new path of each changed file git calls binary, be it
+        for a NUL byte or for an attribute.
+    """
+    found = []
+    rows = iter(git_bytes(root, "diff", "--numstat", "-z", "--find-renames", "--diff-filter=d", *sides.flags, env=sides.env).split(b"\0")[:-1])
+    for row in rows:
+        name = row.split(b"\t", 2)[2]
+        # Exception: with -z git leaves the name of a moved file empty and lets the old and the new one follow.
+        old, new = (name, name) if name else (next(rows), next(rows))
+        if row.startswith(BINARY):
+            found.append((os.fsdecode(old), os.fsdecode(new)))
+    return found
+
+
+def text_diff(root: Path, sides: Sides, known: Callable[[str], bool]) -> str:
+    """Returns:
+        The diff between both sides. A file git calls binary is in it when
+        known reads it and neither side has more than LARGEST bytes; a larger
+        one is named on stderr.
+    """
+    hidden = []
+    for old, new in binaries(root, sides):
+        if known(new) and largest_side(root, sides, old, new) > LARGEST:
+            print(f"{new!r} is binary, has or had more than {LARGEST} bytes and is not read", file=sys.stderr)
+        elif known(new):
+            hidden += [f":(literal){old}", f":(literal){new}"]
+    shown = git(root, *DIFF, *sides.flags, env=sides.env)
+    return shown + git(root, *DIFF, "--text", *sides.flags, "--", *hidden, env=sides.env) if hidden else shown
+
+
+def local_diff(root: Path, staged: bool, known: Callable[[str], bool]) -> str:
+    return text_diff(root, Sides(("--cached",) if staged else ("HEAD",), "HEAD", staged, own_env()), known)
+
+
+def branch_diff(root: Path, base: str, known: Callable[[str], bool]) -> str:
+    """Returns:
+        The diff from base to the work tree, untracked files as new files.
     """
     with tempfile.TemporaryDirectory() as tmp:
         env = work_index(root, Path(tmp) / "index", Path(tmp) / "objects", "--intent-to-add")
-        names = git(root, "diff", "--name-only", "-z", "--ignore-submodules=all", base, env=env).split("\0")[:-1]
-        large = [name for name in names if (root / name).is_file() and (root / name).stat().st_size > LARGEST]
-        return git(root, *BRANCH_DIFF, base, *leave_out(large), env=env)
+        return text_diff(root, Sides(("--ignore-submodules=all", base), base, False, env), known)
 
 
 def unquote(name: str) -> str:
@@ -260,10 +297,16 @@ def parse_diff(diff: str) -> dict[str, set[int]]:
     return added
 
 
-def added_lines(root: Path, scope: Scope) -> dict[str, set[int]]:
-    if scope.base is None:
-        return parse_diff(local_diff(root, scope.staged))
-    added = parse_diff(branch_diff(root, merge_base(root, scope.base)))
+def branch_lines(root: Path, base: str, known: Callable[[str], bool]) -> dict[str, set[int]]:
+    """Args:
+        base: a commit; every line of the work tree added since counts.
+        known: whether the caller reads a file of this path. Of the files git
+            calls binary only those count.
+
+    Returns:
+        The added lines per path.
+    """
+    added = parse_diff(branch_diff(root, base, known))
     for path in added:
         if not os.path.lexists(root / path):
             raise ScanError(
@@ -271,6 +314,16 @@ def added_lines(root: Path, scope: Scope) -> dict[str, set[int]]:
                 "git sparse-checkout disable"
             )
     return {path: lines for path, lines in added.items() if (root / path).is_file() and not (root / path).is_symlink()}
+
+
+def added_lines(root: Path, args: argparse.Namespace, known: Callable[[str], bool]) -> dict[str, set[int]]:
+    """Args:
+        args: what scan_parser() parsed.
+        known: as in branch_lines().
+    """
+    if args.base is None:
+        return parse_diff(local_diff(root, args.staged, known))
+    return branch_lines(root, merge_base(root, args.base), known)
 
 
 def toplevel(repo: Path) -> Path:
@@ -302,11 +355,11 @@ def sources(args: argparse.Namespace, known: Callable[[str], bool], unknown: str
 
     def text(path: str) -> str:
         if args.staged:
-            return git(root, "cat-file", "blob", f":{path}")
+            return git(root, "cat-file", "blob", f":0:{path}")
         return read(root / path) if args.base is None else branch_text(root / path)
 
     found: dict[str, tuple[str, set[int] | None]] = {}
-    for path, lines in added_lines(root, Scope(args.staged, args.base)).items():
+    for path, lines in added_lines(root, args, known).items():
         if known(path):
             found[path] = (text(path), lines)
     for name in args.file:

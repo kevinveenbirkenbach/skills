@@ -40,6 +40,7 @@ import subprocess
 import sys
 import tempfile
 from dataclasses import asdict, dataclass
+from itertools import islice
 from pathlib import Path
 from types import ModuleType
 
@@ -63,6 +64,7 @@ LIZARD = frozenset(
         ".f90", ".f95", ".f03", ".f08", ".for", ".ftn", ".fpp",
     }
 )
+CODE = PYTHON | LIZARD | {".sh", ".bash", ".css", ".scss", ".less", ".html"}
 LIZARD_WARNING = re.compile(
     r"^(?P<path>.+?):(?P<line>\d+): warning: "
     r"(?P<message>.+? has \d+ NLOC, \d+ CCN, \d+ token, \d+ PARAM, (?P<length>\d+) length\b.*)$"
@@ -105,6 +107,9 @@ class Target:
 
     def overlaps(self, start: int, end: int) -> bool:
         return self.lines is None or not self.lines.isdisjoint(range(start, end + 1))
+
+    def last(self) -> int | None:
+        return None if self.lines is None else max(self.lines)
 
 
 @dataclass(frozen=True)
@@ -158,15 +163,27 @@ def failed(result: subprocess.CompletedProcess) -> ScanError:
     return ScanError(f"{result.args[0]} exited {result.returncode}: {result.stderr.strip()}")
 
 
+def marked(target: Target) -> list[tuple[int, str]]:
+    """Returns:
+        The added lines that hold a MARK, each with that mark.
+    """
+    if target.path.is_symlink():
+        return []
+    try:
+        with target.path.open("rb") as file:
+            # Exception: lizard drops bytes that are no UTF-8, so a mark counts with such a byte inside it too.
+            lines = ((number, raw.decode("utf-8", "ignore")) for number, raw in enumerate(islice(file, target.last()), 1))
+            return [(number, mark[0]) for number, line in lines if target.overlaps(number, number) and (mark := MARK.search(line))]
+    except OSError as error:
+        raise ScanError(f"{target.path}: {error.strerror}") from error
+
+
 def marks(scan: Scan) -> list[Hit]:
-    hits = []
-    for name, target in scan.targets.items():
-        judged = scan.limits.base is not None and target.path.suffix.lower() in LIZARD | PYTHON
-        text = changed_lines.branch_text if judged else changed_lines.git_text
-        for number, line in enumerate(text(target.path).split("\n"), 1):
-            if target.overlaps(number, number) and (mark := MARK.search(line)):
-                hits.append(Hit(name, number, "waiver", "principles.py", f"{mark[0]!r} switches a tool off"))
-    return hits
+    return [
+        Hit(name, number, "waiver", "principles.py", f"{mark!r} switches a tool off")
+        for name, target in scan.targets.items()
+        for number, mark in marked(target)
+    ]
 
 
 def ruff_lens(code: str | None) -> str | None:
@@ -311,9 +328,13 @@ def named_target(args: argparse.Namespace, root: Path, base: Path, name: str) ->
     return shown, Target(base / shown, None)
 
 
+def known(path: str) -> bool:
+    return Path(path).suffix.lower() in CODE
+
+
 def collect(args: argparse.Namespace) -> list[Hit]:
     root = changed_lines.toplevel(args.repo)
-    changed = changed_lines.added_lines(root, changed_lines.Scope(args.staged, args.base))
+    changed = changed_lines.added_lines(root, args, known)
     with tempfile.TemporaryDirectory() as tmp:
         scratch = Path(tmp).resolve()
         base = root
@@ -327,6 +348,9 @@ def collect(args: argparse.Namespace) -> list[Hit]:
         targets.update(named_target(args, root, base, name) for name in args.file)
         shown = {str(target.path.resolve()): name for name, target in targets.items()}
         scan = Scan(base, scratch, targets, shown, args)
+        if args.base is not None:
+            for path in scan.files(LIZARD | PYTHON):
+                changed_lines.branch_text(Path(path))
         return sorted(hit for probe in (marks, ruff, lizard, jscpd) for hit in probe(scan))
 
 

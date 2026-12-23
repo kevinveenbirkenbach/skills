@@ -107,25 +107,57 @@ class TestBase(CloudCase):
         (self.repo / "a.py").write_bytes(b"x = 'a'  # a\rb\n\n\n" + DEFAULT.encode())
         self._refused((COMMENTS, DEFAULTS, PRINCIPLES), "a.py")
 
-    def test_a_huge_file_is_named_and_the_rest_is_read(self):
-        with (self.repo / "disk.img").open("wb") as file:
-            file.truncate(2 * 1024**3)
+    def test_a_huge_binary_is_named_and_the_rest_is_read(self):
+        dump, huge, small = self.repo / "dump.js", bytes(17 * 1024**2), b"\0"
         self._write({"cart.py": COMMENT})
-        done = self._run(COMMENTS, "--base", "origin/main")
-        self.assertEqual(done.stdout.split("\t")[0], "cart.py:2")
-        self.assertIn("disk.img", done.stderr)
+        for staged, on_disk in ((huge, huge), (huge, small), (small, huge)):
+            dump.write_bytes(staged)
+            self._git("add", ".")
+            dump.write_bytes(on_disk)
+            for mode, read in zip(MODES, (on_disk, staged, on_disk), strict=True):
+                with self.subTest(mode=mode, staged=len(staged), on_disk=len(on_disk)):
+                    done = self._run(COMMENTS, *mode)
+                    self.assertEqual(done.stdout.split("\t")[0], "cart.py:2")
+                    self.assertEqual("dump.js" in done.stderr, read is huge)
 
-    def test_a_huge_file_git_calls_binary_is_named_in_the_other_modes_too(self):
-        disk = self.repo / "disk.img"
-        disk.write_bytes(bytes(17 * 1024**2))
-        self._write({"cart.py": COMMENT})
+    def test_a_huge_binary_that_shrinks_or_moves_is_not_read_either(self):
+        (self.up / "dump.js").write_bytes(bytes(17 * 1024**2))
+        self._commit({"cart.py": "x = 1\n"}, cwd=self.up)
+        self._git("fetch", "-q")
+        dump = self.repo / "dump.js"
+        changes = {
+            "moved.js": lambda: self._git("mv", "dump.js", "moved.js"),
+            "dump.js": lambda: dump.write_text("// now\n", encoding="utf-8"),
+            "": lambda: self._git("rm", "-q", "dump.js"),
+        }
+        for named, change in changes.items():
+            self._git("reset", "-q", "--hard", "origin/main")
+            change()
+            self._git("add", ".")
+            for mode in MODES:
+                with self.subTest(mode=mode, named=named):
+                    done = self._run(COMMENTS, *mode)
+                    self.assertEqual((done.returncode, done.stdout, len(done.stderr.splitlines())), (0, "", 1 if named else 0))
+                    self.assertIn(named, done.stderr)
+
+    def test_a_binary_no_script_reads_needs_no_tool(self):
+        (self.bin / "jscpd").unlink()
+        (self.repo / "logo.png").write_bytes(b"\0logo")
         self._git("add", ".")
-        for mode in ((), ("--staged",)):
+        for mode in MODES:
             with self.subTest(mode=mode):
-                done = self._run(COMMENTS, *mode)
-                self.assertEqual(done.stdout.split("\t")[0], "cart.py:2")
-                self.assertIn("disk.img", done.stderr)
-            disk.write_bytes(b"")
+                self.assertEqual(self._places(PRINCIPLES, *mode), [])
+
+    def test_a_binary_that_became_a_link_to_nothing_ends_no_scan_unexplained(self):
+        for name in ("logo.png", "logo.js"):
+            (self.repo / name).write_bytes(b"\0logo")
+            self._git("add", ".")
+            self._git("commit", "-q", "-m", "logo")
+            (self.repo / name).unlink()
+            (self.repo / name).symlink_to("missing")
+            done = self._run(COMMENTS)
+            with self.subTest(name=name):
+                self.assertEqual((done.returncode, len(done.stderr.splitlines())), (2, 1) if name == "logo.js" else (0, 0))
 
     def test_a_branch_whose_lines_are_not_in_the_work_tree_is_no_pass(self):
         (self.repo / "out").mkdir()
@@ -162,11 +194,12 @@ class TestBase(CloudCase):
 
     def test_the_branch_hides_no_line_by_its_own_settings(self):
         hiding = {".gitattributes": "*.py -diff\n", ".jscpd.json": '{"ignore": ["**/*.py"]}\n', "whitelizard.txt": "report\n"}
-        self._write({**hiding, "cart.py": COMMENT, "quote.py": COPY, "report.py": LONG, "run.sh": "# now we run\n# \0\n"})
+        self._write({**hiding, "cart.py": COMMENT, "quote.py": COPY, "report.py": LONG, "1:run.sh": "# now we run\n# \0\n"})
         self._git("add", ".")
+        self.env.update(GIT_LITERAL_PATHSPECS="1", GIT_DIFF_OPTS="-u3")
         for mode in MODES:
             with self.subTest(mode=mode):
-                self.assertEqual(self._places(COMMENTS, *mode), ["cart.py:2", "run.sh:1", "run.sh:2"])
+                self.assertEqual(self._places(COMMENTS, *mode), ["1:run.sh:1", "1:run.sh:2", "cart.py:2"])
                 self.assertEqual(self._places(PRINCIPLES, *mode), ["quote.py:2", "report.py:1"])
 
     def test_a_repository_without_an_index_or_with_a_colon_in_its_path(self):
@@ -325,7 +358,7 @@ class TestCleanCloud(CloudCase):
 
     def test_a_mark_that_switches_a_tool_off_is_a_hit(self):
         for words in (("lizard", " forgives"), ("GENERATED", " CODE"), ("jscpd", ":ignore-start")):
-            self._write({"cart.py": f"x = 1\n# {''.join(words)}\n"})
+            (self.repo / "cart.py").write_bytes(b"x = 1\n# \xff" + b"\xff".join(word.encode() for word in words) + b"\n")
             self._git("add", ".")
             for mode in MODES:
                 with self.subTest(mark=words[0], mode=mode):
