@@ -147,6 +147,7 @@ class TestStandIns(InstallCase):
             with self.subTest(stand_ins=stand_ins):
                 done = self.install([], [], stand_ins=stand_ins)
                 self.assertEqual((done.returncode, done.stdout, len(done.stderr.splitlines())), (2, "", 1), done.stderr)
+                self.assertIn(json.dumps(stand_ins), done.stderr)
                 self.assertFalse((self.home / ".claude").exists())
 
     def test_a_stand_in_inside_an_installed_skill_is_refused_instead_of_deleted(self):
@@ -156,7 +157,7 @@ class TestStandIns(InstallCase):
         skill(self.skills, "a", BLOCK, {})
         done = self.install([], [], stand_ins={"queue.py": "a/scripts/queue.py"})
         self.assertEqual(done.returncode, 2)
-        self.assertIn("a is installed itself", done.stderr)
+        self.assertIn("a/scripts/queue.py", done.stderr)
         self.assertEqual(there.read_text(encoding="utf-8"), "kept")
 
     def test_the_shipped_file_lets_a_skill_name_all_four_tools(self):

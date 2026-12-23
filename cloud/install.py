@@ -171,30 +171,29 @@ def placed(tool: str, path: object) -> bool:
     return len(parts) > 1 and parts[0] != "/" and ".." not in parts and parts[-1] == tool
 
 
-def answered(config: dict, names: set[str]) -> dict[str, str]:
-    """Args:
-        config: cloud.json.
-        names: the skills to install.
-
-    Returns:
+def answered(config: dict) -> dict[str, str]:
+    """Returns:
         The stand-ins of cloud.json by the tool they answer for, {} without
         an entry.
 
     Raises:
-        TypeError: stand_ins is no table.
-        LookupError: an entry that exit code 2 describes.
+        LookupError: stand_ins is no table, or one stands for a rule that is
+            no tool of the host or lies at no path of that tool.
     """
     stand_ins = config.get("stand_ins", {})
-    if not isinstance(stand_ins, dict):
-        raise TypeError('cloud.json: stand_ins gives each tool its path, as in {"queue.py": "skill/scripts/queue.py"}')
-    for tool, path in stand_ins.items():
-        if tool not in HOST_TOOLS:
-            raise LookupError(f"cloud.json names a stand-in for {tool}; only {', '.join(HOST_TOOLS)} can have one")
-        if not placed(tool, path):
-            raise LookupError(f"cloud.json puts the stand-in for {tool} at {path!r}, which is no skill/.../{tool}")
-        if PurePosixPath(path).parts[0] in names:
-            raise LookupError(f"cloud.json puts a stand-in at {path}, but {PurePosixPath(path).parts[0]} is installed itself and its folder is replaced")
+    if not isinstance(stand_ins, dict) or not all(tool in HOST_TOOLS and placed(tool, path) for tool, path in stand_ins.items()):
+        raise LookupError(f"cloud.json: stand_ins must give a tool its path as in {{\"queue.py\": \"skill/scripts/queue.py\"}}, for {', '.join(HOST_TOOLS)} only; it is {json.dumps(stand_ins)}")
     return stand_ins
+
+
+def undisturbed(plan: dict[Path, list[Path]], stand_ins: dict[str, str]) -> None:
+    """Raises:
+        LookupError: a stand-in lies in a skill of the plan, whose folder
+            installed() replaces.
+    """
+    lost = [path for path in stand_ins.values() if PurePosixPath(path).parts[0] in {skill.name for skill in plan}]
+    if lost:
+        raise LookupError(f"cloud.json puts a stand-in at {', '.join(lost)}, inside a skill that is installed itself and so replaced")
 
 
 def absent(plan: dict[Path, list[Path]], stand_ins: dict[str, str], target: Path) -> list[str]:
@@ -229,9 +228,10 @@ def main(argv: list[str]) -> int:
     args = parser.parse_args(argv)
     config = json.loads(args.config.read_text(encoding="utf-8"))
     try:
+        stand_ins = answered(config)
         plan = planned(chosen(args.skills, args.third, config["third_party"]), config["exclude"])
-        stand_ins = answered(config, {skill.name for skill in plan})
-    except (LookupError, TypeError) as error:
+        undisturbed(plan, stand_ins)
+    except LookupError as error:
         print(f"cloud: {error}", file=sys.stderr)
         return 2
     refused = [f"cloud: refused {skill.name}: {rule} in {relative}" for skill, paths in plan.items() for relative in paths
