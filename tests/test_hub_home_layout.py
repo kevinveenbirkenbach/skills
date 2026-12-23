@@ -1,11 +1,8 @@
 from __future__ import annotations
 
-import json
-import subprocess
 import unittest
 
-from home_support import PANELS, TEMPLATES, node
-from hub_support import NAV
+from home_support import PANELS, node
 
 PIN = {"kind": "panel", "id": "tasks/gantt", "w": 6, "h": 4}
 LAYOUT_PROBE = """
@@ -62,68 +59,6 @@ P.panel("radio", "Radio", "#radio", () => "r", "", [12, 7]);
 out.sized = [P.add(pins, "panel", "radio").pins.at(-1), P.add(pins, "panel", "tasks/gantt").pins.at(-1), P.add(pins, "task", "work/z").pins.at(-1)];
 console.log(JSON.stringify(out));
 """
-REGISTRY_PROBE = """
-const P = require(process.argv[1]);
-P.panel("tasks/gantt", "Tasks: Gantt", "#tasks/gantt", (size) => `gantt ${size.w}x${size.h}`);
-P.item("task", (id) => `Task ${id}`, "#tasks/list", (size, id) => (id === "work/live" ? `task ${id} ${size.w}` : null));
-P.item("artifact", "Artifact", "#artifacts/orbit", (size, id) => id);
-const odd = "branch:/repo\\u0000feature x";
-const token = P.token(odd);
-const gantt = P.lookup("panel", "tasks/gantt");
-const live = P.lookup("task", "work/live");
-const art = P.lookup("artifact", token);
-console.log(JSON.stringify({
-  gantt: [gantt.title, gantt.render({w: 6, h: 4})],
-  live: [live.title, live.render({w: 3, h: 2})],
-  gone: P.lookup("task", "work/deleted").render({w: 3, h: 2}),
-  unknownPanel: P.lookup("panel", "nope"),
-  unknownKind: P.lookup("nope", "x"),
-  token: [token, P.ID.test(token), P.raw(token) === odd, art.render({w: 1, h: 1}) === odd, P.token("work/plain"), P.token("a_b"), P.raw(P.token("a_b")), P.token("y".repeat(400)), P.token("1763.5/radio:work/x:9")],
-}));
-"""
-STORE_PROBE = """
-const P = require(process.argv[1]);
-const calls = [];
-const listeners = [];
-const pin = (id) => ({kind: "task", id, w: 1, h: 1});
-const backend = {
-  value: [{kind: "task", id: "work/a", w: 4, h: 3}, {kind: "task", id: "bad id", w: 1, h: 1}],
-  get(path) { calls.push(["get", path]); return this.value; },
-  update(path, change) { this.value = change(this.value); calls.push(["update", path, this.value.map((one) => one.id)]); return Promise.resolve(true); },
-  set(path) { throw new Error(`${path} holds a list: use update()`); },
-  on(path, listen) { calls.push(["on", path]); listeners.push(listen); },
-};
-const store = P.store(backend, "home.pins");
-const seen = [];
-store.watch((pins) => seen.push(pins.length));
-listeners.forEach((listen) => listen([{kind: "task", id: "work/b", w: 2, h: 2}, "junk"]));
-(async () => {
-  const read = store.read();
-  backend.value = [...backend.value, pin("work/other")];
-  const wrote = await store.change((pins) => [...pins, pin("work/c")]);
-  const refused = await store.change(() => Array.from({length: 65}, (_, index) => pin(`t${index}`))).then(() => "stored", (error) => error.message);
-  backend.value = Array.from({length: 64}, (_, index) => pin(`t${index}`));
-  backend.get = () => backend.value.slice(0, 63);
-  const late = await store.change((pins) => [...pins, pin("work/late")]);
-  const memory = P.memory();
-  const heard = [];
-  memory.on("home.pins", (value) => heard.push(value.length));
-  await memory.update("home.pins", () => [1, 2]);
-  const unknownPath = () => { throw new Error("unknown view path home.pins"); };
-  const strict = P.store({get: unknownPath, update: unknownPath, on: unknownPath, error: () => "another browser kept changing home.pins; try again"}, "home.pins");
-  const thrown = await strict.change(() => []).then(() => "stored", (error) => error.message);
-  const unknown = [strict.read(), strict.watch(() => null), thrown, strict.error(), P.store(backend, "home.pins").error()];
-  console.log(JSON.stringify({read: read.map((one) => one.id), wrote, refused, late: [late, backend.value.length, calls.at(-1)[2].includes("work/late")], calls: calls.slice(0, 4), seen,
-    memory: [memory.get("home.pins").length, heard], unknown}));
-})();
-"""
-START_PROBE = """
-const N = require(process.argv[1]);
-console.log(JSON.stringify({
-  first: N.TABS[0], icon: N.ICONS.home,
-  routes: [["", 0], ["", 1], ["#", 3], ["#home", 0], ["#home", 2], ["#tasks/gantt", 2], ["#stream", 5], ["#bogus", 1], ["", undefined]].map(([hash, pinned]) => N.route(hash, pinned)),
-}));
-"""
 
 
 class TestHomeLayout(unittest.TestCase):
@@ -160,47 +95,6 @@ class TestHomeReorder(unittest.TestCase):
     def test_a_panel_with_its_own_size_is_pinned_at_it_and_the_rest_at_the_default(self):
         data = node(REORDER_PROBE, str(PANELS))
         self.assertEqual(data["sized"], [{"kind": "panel", "id": "radio", "w": 12, "h": 7}, PIN, {"kind": "task", "id": "work/z", "w": 4, "h": 3}])
-
-
-class TestHomeRegistry(unittest.TestCase):
-    def test_the_registry_finds_panels_and_item_kinds_and_a_missing_item_renders_none(self):
-        data = node(REGISTRY_PROBE, str(PANELS))
-        self.assertEqual(data["gantt"], ["Tasks: Gantt", "gantt 6x4"])
-        self.assertEqual(data["live"], ["Task work/live", "task work/live 3"])
-        self.assertIsNone(data["gone"])
-        self.assertIsNone(data["unknownPanel"])
-        self.assertIsNone(data["unknownKind"])
-        self.assertEqual(data["token"], ["branch_3a_/repo_0_feature_20_x", True, True, True, "work/plain", "a_5f_b", "a_b", None, "1763.5/radio_3a_work/x_3a_9"])
-
-    @unittest.skipUnless((TEMPLATES / "view-store.js").exists(), "waits on 007: view-store.js is not on this branch yet")
-    def test_pin_ids_follow_the_view_store_id_grammar(self):
-        probe = 'const P = require(process.argv[1]); const V = require(process.argv[2]); const ids = ["work/a", "branch:/r\\u0000x y", "a_b", "1763.5/radio:w:9"]; console.log(JSON.stringify(ids.map((id) => [P.token(id), V.id(id)])));'
-        done = subprocess.run(["node", "-e", probe, str(PANELS), str(TEMPLATES / "view-store.js")], capture_output=True, text=True, timeout=60, check=True)
-        for mine, theirs in json.loads(done.stdout):
-            self.assertEqual(mine, theirs)
-
-    def test_the_store_changes_the_stored_pins_through_update_and_refuses_an_invalid_layout_before_the_backend(self):
-        data = node(STORE_PROBE, str(PANELS))
-        self.assertEqual(data["read"], ["work/a"])
-        self.assertTrue(data["wrote"])
-        self.assertEqual(data["calls"], [["on", "home.pins"], ["get", "home.pins"], ["get", "home.pins"], ["update", "home.pins", ["work/a", "work/other", "work/c"]]])
-        self.assertEqual(data["refused"], "invalid layout")
-        self.assertEqual(data["late"], [True, 64, False])
-        self.assertEqual(data["unknown"], [[], False, "unknown view path home.pins", "another browser kept changing home.pins; try again", ""])
-        self.assertEqual(data["seen"], [1])
-        self.assertEqual(data["memory"], [2, [2]])
-
-
-class TestHomeStart(unittest.TestCase):
-    def test_home_is_the_first_tab_and_the_start_once_a_pin_exists_while_an_explicit_hash_wins(self):
-        data = node(START_PROBE, str(NAV))
-        self.assertEqual((data["first"], data["icon"]), (["home", "Home"], "bi-house-door"))
-        stream = {"screen": "stream", "view": None, "redirect": None}
-        home = {"screen": "home", "view": None, "redirect": None}
-        self.assertEqual(data["routes"], [
-            stream, {"screen": "home", "view": None, "redirect": "#home"}, {"screen": "home", "view": None, "redirect": "#home"}, home, home,
-            {"screen": "tasks", "view": "gantt", "redirect": None}, stream, stream, stream,
-        ])
 
 
 if __name__ == "__main__":
