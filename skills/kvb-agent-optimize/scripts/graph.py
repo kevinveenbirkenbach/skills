@@ -6,7 +6,8 @@
     KVB_CODE_GRAPH_STATE: state directory (per-session files, rows.json,
         inflight.json, index.lock, logs/<project>.log with one line per hook
         decision, logs/<project>.index.log with the output of the queue job
-        and the helper); default kvb-code-graph in the XDG state directory.
+        and the helper); default $XDG_STATE_HOME/kvb-code-graph, else
+        ~/.local/state/kvb-code-graph.
     KVB_CODE_GRAPH_CONFIG: JSON config; default
         $XDG_CONFIG_HOME/kvb-code-graph/config.json, else
         ~/.config/kvb-code-graph/config.json. Both keys are required and have
@@ -21,9 +22,6 @@
         kvb-org-organize and kvb-org-operator; default ~/.agents/skills.
     KVB_CODE_GRAPH_BIN: the codebase-memory-mcp binary; default the one on
         PATH.
-    CLAUDE_CODE_REMOTE: true in a cloud session, which has no index, daemon
-        or queue: the hook does nothing, every other command exits 1 with one
-        line.
 
 Args:
     hook: PreToolUse adapter. Reads the hook JSON (session_id, cwd,
@@ -45,11 +43,10 @@ Args:
         decision) once per host. A step starts only while HOOK_BUDGET leaves
         room for its worst case; a root that does not fit is deferred, the
         notices move to the next call. Never blocks the tool call.
-    enqueue --root <dir> --task <task> --session <id>: run the kvb-org-queue
-        command `hold --kind test --task <task> --session <id> -- graph.py
-        index`; when the hold exits non-zero and the helper recorded no
-        failure of its own, it records failed_at, so a refused hold (task not
-        open) backs off too.
+    enqueue --root <dir> --task <task> --session <id>: run `queue.py hold
+        --kind test --task <task> --session <id> -- graph.py index`; when the
+        hold exits non-zero and the helper recorded no failure of its own, it
+        records failed_at, so a refused hold (task not open) backs off too.
     index --root <dir> [--mode M] [--call-timeout S] [--deadline S]: wait for
         the host-wide index slot, hold one MCP stdio session rooted at dir,
         call index_repository with async true and the mode, poll its status
@@ -69,7 +66,7 @@ Args:
 
 Exit codes:
     hook and supervise 0; index 0 when the job succeeded, 1 otherwise;
-    enqueue the exit code of the hold; in a cloud session as above.
+    enqueue the exit code of the hold.
 """
 
 from __future__ import annotations
@@ -164,14 +161,9 @@ def unit_installed() -> bool:
     return (config_home() / "systemd" / "user" / SERVICE).is_file()
 
 
-def org_script(office: str, name: str | None = None) -> Path:
-    """Args:
-        office: the last part of a kvb-org-* skill's name.
-        name: its script without the suffix; default the one named like the
-            office.
-    """
+def skill_script(skill: str, name: str) -> Path:
     root = os.environ.get("KVB_CODE_GRAPH_SKILLS") or Path.home() / ".agents" / "skills"
-    return Path(root) / f"kvb-org-{office}" / "scripts" / f"{name or office}.py"
+    return Path(root) / skill / "scripts" / name
 
 
 def binary() -> str | None:
@@ -401,7 +393,7 @@ def memory_stage() -> str:
         The memory stage `watch.py status` reports from its stored samples
         (no CPU sampling), "unknown" when it cannot be read.
     """
-    script = org_script("organize", "watch")
+    script = skill_script("kvb-org-organize", "watch.py")
     status = run([sys.executable, "-I", str(script), "status"]) if script.is_file() else None
     stage = MEMORY.search(status.stdout) if status and status.returncode == 0 else None
     return stage.group(1) if stage else "unknown"
@@ -462,7 +454,7 @@ def decide(root: str, session: str, settings: dict) -> tuple[str, dict | None]:
 
 def cmd_enqueue(root: str, task: str, session: str) -> int:
     started = time.time()
-    queue = str(org_script("queue"))
+    queue = str(skill_script("kvb-org-queue", "queue.py"))
     hold = [sys.executable, "-I", queue, "hold", "--kind", "test", "--task", task, "--session", session, "--", *index_command(root)]
     try:
         code = subprocess.run(hold, check=False).returncode
@@ -530,7 +522,7 @@ def add_row_once(slug: str, session: str, command: str, reason: str, options: li
     with locked_json(rows) as added:
         if slug in added:
             return
-    script = org_script("operator")
+    script = skill_script("kvb-org-operator", "operator.py")
     if not script.is_file():
         return
     result = run([
@@ -799,16 +791,7 @@ def hook() -> int:
         return 0
 
 
-def cloud(command: str | None) -> int:
-    if command == "hook":
-        return 0
-    print("graph: no index in a cloud session: search and read instead", file=sys.stderr)
-    return 1
-
-
 def main() -> int:
-    if os.environ.get("CLAUDE_CODE_REMOTE") == "true":
-        return cloud(sys.argv[1] if len(sys.argv) > 1 else None)
     if sys.argv[1:] == ["hook"]:
         return hook()
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
