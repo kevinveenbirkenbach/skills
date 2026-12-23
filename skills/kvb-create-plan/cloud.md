@@ -7,7 +7,8 @@ that is not installed: do its step by hand.
 
 - **Step 1, no interview.** Take the answers from the task text, the code and
   the history. For a question that stays open take the way that can be undone,
-  write it down and go on; the call returns at once:
+  write it down and go on; the call returns at once, and an answer comes later
+  through `cloud-agent read`:
 
   ```bash
   cloud-agent ask --way "<way taken>" "<question>"
@@ -56,9 +57,10 @@ Open questions: <question, way taken>
 ```
 
 Then write it back, and do both again at every tick. Everybody can read it: an
-unfixed security hole goes only into `PRIVATE.md` of the hand-over. When it
-says `differ`, somebody wrote in between and nothing was sent: read again and
-put your change into the new text.
+unfixed security hole goes only into `PRIVATE.md`, the file of the hand-over
+package that never reaches GitHub. When the call says `differ`, somebody wrote
+in between and nothing was sent: read again and put your change into the new
+text.
 
 ```bash
 gh api "repos/{owner}/{repo}/pulls/${number:?}" --jq '.body // ""' | cmp - "${plan:?}.old" && gh api --method PATCH "repos/{owner}/{repo}/pulls/$number" -F body=@"$plan" --jq .html_url

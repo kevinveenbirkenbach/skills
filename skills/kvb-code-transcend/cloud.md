@@ -35,10 +35,10 @@ you noted.
 
 - Before the commit read each file for keys, hosts, paths of this machine and
   personal data: a probe often holds one. Everybody can read the commit: a
-  probe that proves an unfixed security hole goes only into `PRIVATE.md` of the
-  hand-over.
-- Show the negative control: take the guarded code back, see the test fail,
-  restore it.
+  probe that proves an unfixed security hole goes only into `PRIVATE.md`, the
+  file of the hand-over package that never reaches GitHub.
+- Show the negative control: break the guarded line, see the test fail, restore
+  it.
 - One commit per candidate, with its path named, pushed to your own branch at
   once. Give each test its own place or file: neighbours cannot be reverted
   alone.
