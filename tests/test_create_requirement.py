@@ -37,7 +37,7 @@ def pull(number: int, base: str, *held: str) -> dict:
         base: the branch it goes to.
         held: every path its head commit holds; the base may have moved on.
     """
-    return {"number": number, "base": {"ref": base}, "head": {"sha": f"sha{number}", "repo": {"full_name": NAME}}, "held": list(held)}
+    return {"number": number, "base": {"ref": base}, "head": {"ref": f"lane-{number}", "sha": f"sha{number}", "repo": {"full_name": NAME}}, "held": list(held)}
 
 
 def strange(repository: dict | None, opened: dict) -> dict:
@@ -115,7 +115,7 @@ class NumberCase(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.top = Path(tmp.name).resolve()
-        RUN(["git", "init", "--quiet", "--initial-branch=mine", str(self.top)], check=True)
+        RUN(["git", "init", "--quiet", "--initial-branch=lane-3", str(self.top)], check=True)
 
     def holds(self, *paths: str) -> list[str]:
         for path in paths:
@@ -161,7 +161,9 @@ class TestOpenPullRequests(NumberCase):
         base = self.holds(*documents("001-a.md"))
         merged = self.project({"main": [*base, *documents("002-merged.md")]})
         self.assertEqual(self.lines(merged)["number"], "003")
-        released = self.project({"main": base, "release/v2": [*base, *documents("006-released.md")]}, pull(3, "release/v2", *base))
+        twin = pull(4, "main", *base)
+        twin["head"]["ref"] = "lane-3"
+        released = self.project({"main": base, "release/v2": [*base, *documents("006-released.md")]}, pull(3, "release/v2", *base), twin)
         self.assertEqual(self.lines(released)["number"], "007")
 
     def test_a_pull_request_without_the_folder_adds_nothing(self):
@@ -209,20 +211,27 @@ class TestATakenNumber(NumberCase):
         gh = self.project({"main": merged}, pull(5, "main", *merged), pull(3, "main", *merged, *mine))
         self.assertEqual(self.lines(gh)["taken"], "002 by main")
 
-    def test_a_clash_stays_named_when_a_pull_request_goes_to_the_own_branch(self):
+    def test_a_clash_stays_named_when_other_branches_hold_the_own_document_too(self):
         base = documents("001-a.md")
         mine = self.holds(*base, *documents("002-mine.md"))
-        gh = self.project({"main": base, "mine": mine}, pull(6, "mine", *mine), pull(4, "main", *base, *documents("002-other.md")), pull(3, "main", *mine))
+        gh = self.project(
+            {"main": base, "lane-3": mine, "lane-5": mine}, pull(6, "lane-5", *mine), pull(5, "lane-3", *mine),
+            pull(4, "main", *base, *documents("002-other.md")), pull(3, "main", *mine),
+        )
         self.assertEqual(self.lines(gh)["taken"], "002 by #4")
 
-    def test_a_long_series_of_a_stranger_is_passed_with_one_new_number(self):
-        base = documents("001-a.md")
-        series = strange({"full_name": "you/fork"}, pull(2, "main", *documents(*(f"{number:03d}-x.md" for number in range(2, 400)))))
-        self.holds(*base, *documents("002-mine.md"))
-        clash = self.lines(self.project({"main": base}, series))
-        self.assertEqual((clash["taken"], clash["number"]), ("002 by #2", "102"))
-        (self.top / FOLDER / "002-mine.md").rename(self.top / FOLDER / "102-mine.md")
-        self.assertNotIn("taken", self.lines(self.project({"main": base}, series)))
+    def test_a_long_series_of_a_stranger_is_passed_with_one_new_number_wherever_it_goes_to(self):
+        series = documents(*(f"{number:03d}-x.md" for number in range(1, 400)))
+        for base, goal in ((documents("001-a.md"), "main"), (documents("001-a.md"), "lane-3"), ([], "main")):
+            with self.subTest(base=base, goal=goal):
+                self.fresh()
+                self.holds(*base, *documents("002-mine.md"))
+                fork = strange({"full_name": "you/fork"}, pull(2, goal, *series))
+                clash = self.lines(self.project({"main": base, "lane-3": documents("002-mine.md")}, fork))
+                self.assertEqual(clash["taken"], "002 by #2")
+                (self.top / FOLDER / "002-mine.md").rename(self.top / FOLDER / f"{clash['number']}-mine.md")
+                moved = documents(f"{clash['number']}-mine.md")
+                self.assertNotIn("taken", self.lines(self.project({"main": base, "lane-3": moved}, fork)))
 
 
 class TestTheProjectsNaming(NumberCase):
@@ -335,7 +344,8 @@ class TestSilentGitHub(NumberCase):
 
     def test_strangers_cannot_use_up_the_time_for_the_pull_requests_of_the_project(self):
         base = self.holds(*documents("001-a.md"))
-        gh = self.project({"main": base}, *(strange(None, pull(number, "main")) for number in range(30, 10, -1)), pull(7, "main", *documents("002-b.md")))
+        others = {f"old-{number}": base for number in range(30, 10, -1)}
+        gh = self.project({"main": base, **others}, *(strange(None, pull(number, f"old-{number}")) for number in range(30, 10, -1)), pull(7, "main", *documents("002-b.md")))
         gh.pace = next_number.SECONDS // 5
         self.assertEqual(self.silent(gh)[:2], ("003", "#7, #30"))
 

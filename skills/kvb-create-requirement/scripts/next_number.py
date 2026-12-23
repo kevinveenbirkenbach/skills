@@ -9,10 +9,10 @@ Args:
 
 Returns:
     On stdout, one fact per line:
-    `number:` the highest number of the checkout, of every branch a pull
-    request goes to and of every open pull request, plus one, in the form of
-    the documents (417, REQ-0417); `none` and a `reason:` for a project
-    without numbers.
+    `number:` the highest number of the checkout, of the default branch, of
+    every branch a pull request of the project itself goes to and of every
+    open pull request, plus one, in the form of the documents (417,
+    REQ-0417); `none` and a `reason:` for a project without numbers.
     `taken:` a number that a document only this checkout holds shares with
     another document, and the branch or pull request that holds that one.
     `repository:`, `branches read:`, `pull requests read:`, `folder:`.
@@ -87,17 +87,18 @@ class Form:
 class Found:
     """Attributes:
         checkout: the file names of the requirement documents in the checkout.
-        mine: the branch that is checked out, "" for none.
         repository: OWNER/NAME on GitHub, "" until GitHub named it.
         branches, pulls: the same names per branch and open pull request.
+        goal: the branch the pull request of the checked-out branch goes to,
+            None without one.
         foreign: the pull requests that come from another repository.
     """
 
     checkout: set[str]
-    mine: str
     repository: str = ""
     branches: dict[str, set[str]] = field(default_factory=dict)
     pulls: dict[str, set[str]] = field(default_factory=dict)
+    goal: str | None = None
     foreign: set[str] = field(default_factory=set)
 
     def base(self) -> set[str]:
@@ -105,10 +106,10 @@ class Found:
 
     def own(self) -> set[str]:
         """Returns:
-            What no other branch holds. The own branch is no other one, also
-            when somebody opens a pull request that goes to it.
+            What the goal lacks. Without a goal what every branch lacks, since
+            nobody knows then where the checkout goes to.
         """
-        return self.checkout.difference(*(names for branch, names in self.branches.items() if branch != self.mine))
+        return self.checkout - (self.base() if self.goal is None else self.branches[self.goal])
 
 
 @dataclass
@@ -189,11 +190,13 @@ def strange(pull: dict, repository: str) -> bool:
     return (pull["head"]["repo"] or {}).get("full_name") != repository
 
 
-def look(github: GitHub, folder: str, found: Found) -> None:
+def look(github: GitHub, folder: str, mine: str, found: Found) -> None:
     """Reads the pull requests of strangers last, so they cannot use up the
-    time for those of the project.
+    time for those of the project, and no branch only because a stranger chose
+    it.
 
     Args:
+        mine: the branch that is checked out, "" for none.
         found: takes every branch and pull request as soon as it was read, so
             what is known stands when GitHub falls silent.
 
@@ -204,8 +207,10 @@ def look(github: GitHub, folder: str, found: Found) -> None:
     project = github.ask("{owner}/{repo}")
     found.repository = name = project["full_name"]
     pulls = sorted(github.pulls(name), key=lambda pull: strange(pull, name))
-    for branch in sorted({project["default_branch"], *(pull["base"]["ref"] for pull in pulls)}):
+    goals = [(pull["head"]["ref"], pull["base"]["ref"]) for pull in pulls if not strange(pull, name)]
+    for branch in sorted({project["default_branch"], *(goal for _, goal in goals)}):
         found.branches[branch] = github.documents(name, branch, folder)
+    found.goal = dict(goals).get(mine)
     for pull in pulls:
         place = f"#{pull['number']}"
         found.pulls[place] = github.documents(name, pull["head"]["sha"], folder)
@@ -257,12 +262,12 @@ def form(names: set[str]) -> Form:
 
 def reach(found: Found, shape: Form) -> dict[str, int]:
     """Returns:
-        Per branch and pull request the highest number that counts. The own
-        document does not raise it, or every new number of it would let in the
-        next hundred of a stranger.
+        Per branch and pull request the highest number that counts. The
+        checkout does not raise it, or every new number of the own document
+        would let in the next hundred of a stranger.
     """
-    known = shape.numbers(found.base()) or shape.numbers(found.checkout)
-    return {place: max(known) + JUMP if place in found.foreign else sys.maxsize for place in found.branches | found.pulls}
+    limit = max(shape.numbers(found.base()), default=0) + JUMP
+    return {place: limit if place in found.foreign else sys.maxsize for place in found.branches | found.pulls}
 
 
 def taken(found: Found, shape: Form) -> list[str]:
@@ -311,10 +316,11 @@ def answer(repo: Path, given: str | None) -> list[str]:
     paths = git(top, "ls-files", "-z", "--cached", "--others", "--exclude-standard").split("\0")
     folder = home(paths, given)
     held = documents([path for path in paths if PurePosixPath(folder) in PurePosixPath(path).parents])
-    found = Found(held, git(top, "branch", "--show-current").removesuffix("\n"))
+    mine = git(top, "branch", "--show-current").removesuffix("\n")
+    found = Found(held)
     shape = form(found.checkout)
     try:
-        look(GitHub(top, time.monotonic() + SECONDS), folder, found)
+        look(GitHub(top, time.monotonic() + SECONDS), folder, mine, found)
     except Silent as error:
         print(f"warning: GitHub did not answer to the end, another document may hold this number: {error}", file=sys.stderr)
     return [*report(found, shape), f"folder: {folder}"]
