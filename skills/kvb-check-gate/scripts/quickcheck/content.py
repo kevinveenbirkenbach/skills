@@ -40,7 +40,7 @@ def yaml_reader(reason: str):
 
 
 def is_underline(above: str, path: str) -> bool:
-    title = above.strip()
+    title = above.strip().strip("\"'")
     return bool(title) and (PurePosixPath(path).suffix.lower() in PROSE or len(title) <= MARKER_WIDTH)
 
 
@@ -71,7 +71,8 @@ def broken(staged: Staged, check: str, paths: list[str], parse: Callable[[str, b
         except UnicodeDecodeError as error:
             found.append(Finding(path, raw.count(b"\n", 0, error.start) + 1, check, f"no {error.encoding} text: {error.reason}", "save the file as UTF-8"))
         except Unreadable as error:
-            found.append(Finding(path, error.line, check, f"cannot be read as {check}: {error.reason}", "repair the syntax on this line or the one above it"))
+            line = min(error.line, max(1, len(raw.splitlines())))
+            found.append(Finding(path, line, check, f"cannot be read as {check}: {error.reason}", "repair the syntax on this line or the one above it"))
     return found
 
 
@@ -121,7 +122,8 @@ def yaml_syntax(staged: Staged) -> list[Finding]:
             for _ in yaml.compose_all(raw, Loader=loader):
                 pass
         except yaml.MarkedYAMLError as error:
-            mark = error.problem_mark or error.context_mark
+            ended = error.problem_mark is None or error.problem_mark.line >= len(raw.splitlines())
+            mark = error.context_mark if ended and error.context_mark else error.problem_mark
             raise Unreadable(mark.line + 1 if mark else 1, str(error.problem)) from error
         except yaml.YAMLError as error:
             raise Unreadable(1, " ".join(str(error).split())) from error
