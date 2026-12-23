@@ -1,6 +1,6 @@
 {
   "third_party": ["caveman", "ponytail"],
-  "exclude": ["kvb-check-score/scripts/journal.py"],
+  "exclude": ["kvb-check-score/scripts/journal.py", "kvb-git-hotfix/scripts/hotfix.py"],
   "stand_ins": {
     "queue.py": "kvb-org-queue/scripts/queue.py",
     "radio.py": "kvb-org-radio/scripts/radio.py",

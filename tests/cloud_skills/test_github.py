@@ -446,5 +446,18 @@ class TestAware(CloudCase):
         self.assertEqual(self.run_script("kvb-git-merge-fix/scripts/aware.py", "score", "--offline").returncode, 0)
 
 
+class TestInstall(unittest.TestCase):
+    def test_the_installer_takes_all_six_and_leaves_the_table_of_the_laptop_out(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home, config, cloud = Path(tmp) / "home", Path(tmp) / "cloud.json", SKILLS.parent / "cloud"
+            config.write_text(json.dumps(json.loads((cloud / "cloud.json").read_text(encoding="utf-8")) | {"third_party": []}), encoding="utf-8")
+            places = ("--skills", SKILLS, "--third", tmp, "--config", config, "--contract", cloud / "CLAUDE.md", "--home", home)
+            done = subprocess.run([sys.executable, "-I", cloud / "install.py", *places], capture_output=True, text=True, check=False)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            skills = home / ".claude" / "skills"
+            self.assertLessEqual(set(SIX), {path.name for path in skills.iterdir()})
+            self.assertEqual({path.name for path in (skills / "kvb-git-hotfix" / "scripts").iterdir()}, {"repairs.py"})
+
+
 if __name__ == "__main__":
     unittest.main()

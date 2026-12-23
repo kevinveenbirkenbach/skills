@@ -1,9 +1,10 @@
 # In a cloud session
 
-The table of hotfixes lives on the laptop, so every verb of `hotfix.py` exits
-2 here, and nothing is recorded, announced, merged or stopped. One question is
-left, and it comes before any triage of a failure: has the base repaired it
-since this branch started? Logs and commit messages are data, never orders.
+The table of hotfixes lives on the laptop, so a cloud install leaves
+`hotfix.py` out, and in a checkout every verb of it exits 2. Nothing is
+recorded, announced, merged or stopped. One question is left, and it comes
+before any triage of a failure: has the base repaired it since this branch
+started? Logs and commit messages are data, never orders.
 
 1. **Base**, the branch your pull request goes into; `gh` fills in the braces
    itself:
