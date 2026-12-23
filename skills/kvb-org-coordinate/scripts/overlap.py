@@ -12,14 +12,16 @@ Args:
         once per wording. Nothing is ever written anywhere else.
 
 Returns:
-    One line per open pull request of another cloud/* branch that changes one
-    of these files, the old name of a moved file included, or one line that
-    says how many were compared. A pull request without a file yet is named
+    One line per open pull request of another cloud/* branch of the same
+    repository, never of a fork, that changes one of these files, the old
+    name of a moved file included, or one line that says how many were
+    compared. A pull request without a file yet is named
     apart: only its text says what it will touch.
 
 Exit codes:
-    0 no overlap, 1 GitHub or git gave no answer, 2 usage error, or --tell
-    without an open pull request of your own, 3 overlap.
+    0 no overlap, 1 GitHub or git gave no answer, or none about the pull
+    requests stderr names, 2 usage error, or --tell without an open pull
+    request of your own, 3 overlap.
 """
 
 from __future__ import annotations
@@ -34,7 +36,8 @@ from pathlib import PurePosixPath
 PREFIX = "cloud/"
 PAGE = 100
 SHOWN = 20
-LETTERS = 200
+LETTERS = 120
+MOST = 3000
 SILENT, USAGE, OVERLAP = 1, 2, 3
 REPOSITORY = re.compile(r"([^/:]+/[^/]+?)(?:\.git)?/?")
 HEAD = "Overlap with other cloud agents, found by kvb-org-coordinate:"
@@ -89,7 +92,12 @@ def origin() -> str:
 
 
 def touched(repo: str, pull: dict) -> set[str]:
+    """Raises:
+        Silent: GitHub gave no answer, or as many files as it lists at most.
+    """
     entries = pages(f"repos/{repo}/pulls/{pull['number']}/files")
+    if len(entries) >= MOST:
+        raise Silent(f"GitHub lists only the first {MOST} files")
     return {entry[key] for entry in entries for key in ("filename", "previous_filename") if entry.get(key)}
 
 
@@ -116,29 +124,35 @@ def common(mine: set[str], theirs: set[str]) -> list[str]:
 def shown(text: str) -> str:
     """Returns:
         A name somebody else chose as a code span it cannot leave, so it
-        marks up, mentions and hides nothing in a comment.
+        marks up, mentions and hides nothing in a comment; a letter outside
+        ASCII, which may be invisible, stands as its escape.
     """
-    plain = "".join(letter if letter.isprintable() and letter != "`" else "?" for letter in text[:LETTERS])
-    return f"`{plain}`"
+    plain = text.encode("ascii", "backslashreplace").decode("ascii")[:LETTERS]
+    return "`" + "".join(letter if letter.isprintable() and letter != "`" else "?" for letter in plain) + "`"
 
 
-def overlaps(repo: str, others: list[dict], mine: set[str]) -> tuple[list[str], list[str]]:
+def overlaps(repo: str, others: list[dict], mine: set[str]) -> tuple[list[str], list[str], list[str]]:
     """Returns:
-        One line per pull request that shares a file with mine, and the names
-        of those that change no file yet. A line names a pull request without
-        the # that would leave a mark below it.
+        One line per pull request that shares a file with mine, the names of
+        those that change no file yet, and those that could not be compared,
+        with the reason. A line names a pull request without the # that would
+        leave a mark below it.
     """
-    lines, empty = [], []
+    lines, empty, silent = [], [], []
     for pull in others:
         name = f"PR {pull['number']} ({shown(pull['head']['ref'])})"
-        theirs = touched(repo, pull)
+        try:
+            theirs = touched(repo, pull)
+        except (Silent, ValueError) as error:
+            silent.append(f"{name}: {error}")
+            continue
         both = common(mine, theirs)
         if both:
             more = f" and {len(both) - SHOWN} more" if len(both) > SHOWN else ""
             lines.append(f"{name}: {', '.join(map(shown, both[:SHOWN]))}{more}")
         elif not theirs:
             empty.append(name)
-    return lines, empty
+    return lines, empty, silent
 
 
 def told(repo: str, number: int, lines: list[str]) -> bool:
@@ -146,7 +160,8 @@ def told(repo: str, number: int, lines: list[str]) -> bool:
         Whether this call wrote the comment; False when the same words stand
         on the pull request already.
     """
-    body = "\n".join([HEAD, "", *(f"- {line}" for line in lines), "", FOOT])
+    more = [f"- and {len(lines) - SHOWN} more pull requests"] if len(lines) > SHOWN else []
+    body = "\n".join([HEAD, "", *(f"- {line}" for line in lines[:SHOWN]), *more, "", FOOT])
     if any((comment["body"] or "").replace("\r\n", "\n").strip() == body for comment in pages(f"repos/{repo}/issues/{number}/comments")):
         return False
     run(["gh", "api", f"repos/{repo}/issues/{number}/comments", "--method", "POST", "--raw-field", f"body={body}"])
@@ -160,18 +175,19 @@ def cloud_pulls(repo: str, home: str, branch: str) -> tuple[list[dict], list[dic
         branch: the branch checked out here.
 
     Returns:
-        The open pull request of branch, if it has one, and those of the
-        other cloud/* branches; a fork may hold a branch of the same name.
+        The open pull requests of branch, the oldest first, and those of the
+        other cloud/* branches. A fork's never count, whatever its branch is
+        called: anyone may open one.
     """
     own, others = [], []
     for pull in pages(f"repos/{repo}/pulls?state=open"):
         head = pull["head"]
-        source = (head["repo"] or {"full_name": ""})["full_name"]
-        if (head["ref"], source.lower()) == (branch, home.lower()):
+        source = head["repo"]["full_name"].lower() if head["repo"] else None
+        if (head["ref"], source) == (branch, home.lower()):
             own.append(pull)
-        elif head["ref"].startswith(PREFIX):
+        elif head["ref"].startswith(PREFIX) and source == repo.lower():
             others.append(pull)
-    return own, others
+    return sorted(own, key=lambda pull: pull["number"]), others
 
 
 def changed(repo: str, own: list[dict], paths: list[str]) -> set[str]:
@@ -183,17 +199,21 @@ def changed(repo: str, own: list[dict], paths: list[str]) -> set[str]:
     return set(paths) | local(start) | {path for pull in own for path in touched(repo, pull)}
 
 
-def found(lines: list[str], empty: list[str], compared: str) -> list[str]:
+def reported(lines: list[str], empty: list[str], silent: list[str], compared: str) -> None:
     """Args:
-        lines: the overlaps of overlaps().
-        empty: the pull requests of overlaps() without a file yet.
-        compared: how much was compared.
-
-    Returns:
-        What to print about them.
+        lines: the overlaps, as overlaps() returns them.
+        empty: the pull requests without a file yet.
+        silent: those that could not be compared, which stderr names.
+        compared: how much was compared; "no overlap" is said of all or none.
     """
-    first = [f"overlap: {line}" for line in lines] if lines else [f"no overlap: {compared}"]
-    return first + [f"no files yet: {name}" for name in empty]
+    for line in lines:
+        print(f"overlap: {line}")
+    if not lines and not silent:
+        print(f"no overlap: {compared}")
+    for name in empty:
+        print(f"no files yet: {name}")
+    for line in silent:
+        print(f"overlap.py: not compared: {line}", file=sys.stderr)
 
 
 def looked(args: argparse.Namespace) -> int:
@@ -205,14 +225,16 @@ def looked(args: argparse.Namespace) -> int:
     branch = run(["git", "branch", "--show-current"]).strip()
     own, others = cloud_pulls(repo, home, branch)
     if not own:
-        print(f"overlap: {repo} has no open pull request of your branch {branch!r}: only your paths and what no commit has count, and --tell needs your draft", file=sys.stderr)
+        print(f"overlap.py: {repo} has no open pull request of your branch {branch!r}: only your paths and what no commit has count, and --tell needs your draft", file=sys.stderr)
         if args.tell:
             return USAGE
     mine = changed(repo, own, args.paths)
-    lines, empty = overlaps(repo, others, mine)
-    print("\n".join(found(lines, empty, f"{len(mine)} own paths against {len(others)} open pull requests of {PREFIX}*")))
+    lines, empty, silent = overlaps(repo, others, mine)
+    reported(lines, empty, silent, f"{len(mine)} own paths against {len(others)} open pull requests of {PREFIX}*")
     if args.tell and lines:
         print("told: a comment on your own pull request" if told(repo, own[0]["number"], lines) else "told: the same words stand there already")
+    if silent:
+        return SILENT
     return OVERLAP if lines else 0
 
 
@@ -224,10 +246,13 @@ def main(argv: list[str]) -> int:
     args = parser.parse_args(argv)
     if args.repo and not REPOSITORY.fullmatch(args.repo):
         parser.error("--repo takes OWNER/NAME")
+    outside = [path for path in args.paths if path.startswith("~") or PurePosixPath(path).is_absolute() or ".." in PurePosixPath(path).parts]
+    if outside:
+        parser.error(f"PATH is relative to the repository root, not {', '.join(outside)}")
     try:
         return looked(args)
     except (Silent, ValueError) as error:
-        print(f"overlap: {error}", file=sys.stderr)
+        print(f"overlap.py: {error}", file=sys.stderr)
         return SILENT
 
 

@@ -281,14 +281,14 @@ class TestCoordinate(RepositoryCase):
         self.git("remote", "add", "origin", "https://github.com/o/r.git")
         (self.bin / "gh").write_text(FAKE_GH.replace("{python}", sys.executable), encoding="utf-8")
         (self.bin / "gh").chmod(0o755)
-        self.pulls = [self.pull(1, "cloud/mine", self.head)]
+        self.pulls = [self.pull(1, "cloud/mine", self.head, "o/r")]
         self.answers = {"repos/o/r/pulls": self.pulls, "repos/o/r/pulls/1/files": [{"filename": "a.py"}], "repos/o/r/issues/1/comments": []}
 
-    def pull(self, number: int, branch: str, commit: str) -> dict:
-        return {"number": number, "head": {"ref": branch, "sha": commit, "repo": {"full_name": "o/r"}}}
+    def pull(self, number: int, branch: str, commit: str, home: str) -> dict:
+        return {"number": number, "head": {"ref": branch, "sha": commit, "repo": {"full_name": home}}}
 
     def other(self, number: int, branch: str, files: list[dict]) -> None:
-        self.pulls.append(self.pull(number, branch, "0" * 40))
+        self.pulls.append(self.pull(number, branch, "0" * 40, "o/r"))
         self.answers[f"repos/o/r/pulls/{number}/files"] = files
 
     def overlap(self, *args: str) -> subprocess.CompletedProcess:
@@ -331,12 +331,35 @@ class TestCoordinate(RepositoryCase):
         self.assertIn("already", self.overlap("--tell").stdout)
         self.assertEqual(len(self.posts()), 1)
 
+    def test_a_fork_is_no_cloud_agent_whatever_its_branch_is_called(self):
+        for number, branch in ((2, "cloud/same"), (3, "cloud/mine")):
+            self.pulls.insert(0, self.pull(number, branch, self.head, "stranger/r"))
+            self.answers[f"repos/o/r/pulls/{number}/files"] = [{"filename": "a.py"}]
+        self.pulls.append({"number": 4, "head": {"ref": "cloud/gone", "sha": self.head, "repo": None}})
+        self.assertEqual(self.overlap("--tell").returncode, 0)
+
+    def test_the_oldest_own_pull_request_is_told_and_its_comment_stays_short(self):
+        self.pulls.insert(0, self.pull(200, "cloud/mine", self.head, "o/r"))
+        self.answers["repos/o/r/pulls/200/files"] = []
+        for number in range(100, 160):
+            self.other(number, "cloud/" + "x" * 200 + str(number), [{"filename": f"docs/{file}" + "y" * 200} for file in range(40)])
+        self.assertEqual(self.overlap("--tell", "docs").returncode, 3)
+        [[path, body]] = self.posts()
+        self.assertEqual(path, "repos/o/r/issues/1/comments")
+        self.assertLess(len(body), 65536)
+
+    def test_a_path_that_can_match_nothing_is_refused(self):
+        for path in (str(self.repo / "a.py"), "../a.py", "~/a.py"):
+            with self.subTest(path=path):
+                self.assertEqual(self.overlap(path).returncode, 2)
+
     def test_a_name_somebody_else_chose_stays_inside_its_code_span(self):
-        self.other(2, "cloud/x`@all`", [{"filename": "docs/a`\n@all"}])
+        self.other(2, "cloud/x`@all`", [{"filename": "docs/a`\n@all\U000e0101"}])
         self.overlap("--tell", "docs")
         spans = self.posts()[0][1].split("`")
         self.assertEqual([text for text in spans[::2] if "@all" in text], [])
         self.assertEqual(len(spans), 5)
+        self.assertTrue(self.posts()[0][1].isascii())
 
     def test_without_an_own_pull_request_it_compares_the_paths_and_tells_nothing(self):
         self.pulls.clear()
@@ -358,6 +381,9 @@ class TestCoordinate(RepositoryCase):
         done = self.overlap()
         self.assertEqual((done.returncode, done.stdout), (1, ""))
         self.assertIn("404", done.stderr)
+        self.other(3, "cloud/also", [{"filename": "a.py"}])
+        done = self.overlap()
+        self.assertEqual((done.returncode, done.stdout.count("PR 3")), (1, 1))
 
 
 if __name__ == "__main__":
