@@ -305,6 +305,11 @@ def unquote(name: str) -> str:
     return name
 
 
+def hunk_lines(section: str) -> set[int]:
+    hunks = [(int(start), int(count) if count else 1) for start, count in HUNK.findall(section)]
+    return {line for start, count in hunks for line in range(start, start + count)}
+
+
 def parse_diff(diff: str, reader: Reader) -> dict[str, set[int]]:
     """Args:
         diff: the output of git with DIFF, whose hunks hold no context, so a
@@ -317,9 +322,7 @@ def parse_diff(diff: str, reader: Reader) -> dict[str, set[int]]:
     for section in FILE.split(diff)[1:]:
         target = TARGET.search(section)
         path = unquote(target[1].removesuffix("\t")) if target else ""
-        hunks = [(int(start), int(count) if count else 1) for start, count in HUNK.findall(section)]
-        lines = {line for start, count in hunks for line in range(start, start + count)}
-        name = path.removeprefix("b/")
+        lines, name = hunk_lines(section), path.removeprefix("b/")
         if reader.text_only(name) and NUL.search(section):
             leave_out(name, BYTES)
         elif path.startswith("b/") and lines:

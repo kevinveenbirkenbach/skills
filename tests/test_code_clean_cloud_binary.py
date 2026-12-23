@@ -25,6 +25,14 @@ FEW_ARGUMENTS = ("/bin/sh", "-c", 'ulimit -S -s 512 && exec "$@"', "sh")
 
 
 class TestBinary(CloudCase):
+    def _named_without_a_hit(self, name: str, times: int, modes: tuple[tuple[str, ...], ...]) -> None:
+        self._git("add", ".")
+        for mode in modes:
+            for script in (COMMENTS, PRINCIPLES):
+                with self.subTest(mode=mode, script=script.name):
+                    done = self._run(script, *mode)
+                    self.assertEqual((done.returncode, done.stdout, done.stderr.count(name)), (0, "", times), done.stderr[-300:])
+
     def test_a_huge_binary_is_named_and_the_rest_is_read(self):
         dump, huge, small = self.repo / "dump.js", bytes(17 * 1024**2), b"x = 1\n"
         self._write({"cart.py": COMMENT})
@@ -110,31 +118,17 @@ class TestBinary(CloudCase):
         self._git("push", "-q", "origin", "topic:other")
         self._git("fetch", "-q", "origin")
         clip.write_bytes(older + b"// jscpd" + b":ignore-start\n")
-        self._git("add", ".")
-        for mode in (("--base", "origin/other"), ("--staged",), (), ("--file", "clip.js")):
-            for script in (COMMENTS, PRINCIPLES):
-                with self.subTest(mode=mode, script=script.name):
-                    done = self._run(script, *mode)
-                    self.assertEqual((done.returncode, done.stdout, done.stderr.count("clip.js")), (0, "", 1))
+        self._named_without_a_hit("clip.js", 1, (("--base", "origin/other"), ("--staged",), (), ("--file", "clip.js")))
 
     def test_a_file_git_stores_encrypted_is_not_judged_by_the_wrong_lines(self):
         self._git("config", "filter.crypt.clean", "printf '\\000%s\\n' cipher")
         self._write({".gitattributes": "vault.yml filter=crypt\n", "vault.yml": "# now the key\n" * 9})
-        self._git("add", ".")
-        for mode in MODES:
-            with self.subTest(mode=mode):
-                done = self._run(COMMENTS, *mode)
-                self.assertEqual((done.returncode, done.stdout, "vault.yml" in done.stderr), (0, "", True))
+        self._named_without_a_hit("vault.yml", 1, MODES)
 
     def test_a_file_no_script_knows_is_not_named(self):
         self._write({".gitattributes": "logo.png diff\n"})
         (self.repo / "logo.png").write_bytes(b"\0logo\n")
-        self._git("add", ".")
-        for mode in MODES:
-            for script in (COMMENTS, PRINCIPLES):
-                with self.subTest(mode=mode, script=script.name):
-                    done = self._run(script, *mode)
-                    self.assertEqual((done.returncode, done.stdout, done.stderr), (0, "", ""))
+        self._named_without_a_hit("logo.png", 0, MODES)
 
     def test_a_file_that_became_a_folder_brings_no_other_file_in(self):
         text = "// now\n" * 9

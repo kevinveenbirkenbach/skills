@@ -345,6 +345,15 @@ def known(path: str) -> bool:
     return Path(path).suffix.lower() not in MEDIA
 
 
+def readable(targets: dict[str, Target]) -> dict[str, Target]:
+    """Returns:
+        The targets without each known file that holds a NUL byte, which is
+        named on stderr.
+    """
+    data = changed_lines.nul_files({name: target.path for name, target in targets.items() if known(name)})
+    return {name: target for name, target in targets.items() if name not in data}
+
+
 def collect(args: argparse.Namespace) -> list[Hit]:
     root = changed_lines.toplevel(args.repo)
     changed = changed_lines.added_lines(root, args, known)
@@ -355,12 +364,8 @@ def collect(args: argparse.Namespace) -> list[Hit]:
             base = scratch / "index"
             base.mkdir()
             snapshot(root, base)
-        targets = {
-            path: Target(base / path, frozenset(lines)) for path, lines in changed.items() if (base / path).is_file()
-        }
-        targets.update(named_target(args, root, base, name) for name in args.file)
-        data = changed_lines.nul_files({name: target.path for name, target in targets.items() if known(name)})
-        targets = {name: target for name, target in targets.items() if name not in data}
+        added = {path: Target(base / path, frozenset(lines)) for path, lines in changed.items() if (base / path).is_file()}
+        targets = readable({**added, **dict(named_target(args, root, base, name) for name in args.file)})
         shown = {str(target.path.resolve()): name for name, target in targets.items()}
         scan = Scan(base, scratch, targets, shown, args)
         if args.base is not None:
