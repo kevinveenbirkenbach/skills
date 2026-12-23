@@ -25,4 +25,4 @@ durable` of `kvb-org-organize` prints; a sandbox that cannot write it gets the
 line printed as `pending:`, and the PostToolUse hook stores it. In a cloud
 session the log belongs to that session alone and ends with it, no hook
 stores a `pending:` line, and `--minutes` is the duration your spawn tool
-reports.
+reports, turned into minutes: 3600 ms are 0.06.

@@ -38,9 +38,10 @@ of `SKILL.md`.
    and `kvb-org-perform` installed.
 4. **Spawn** all lanes of the round in one go, in the background, with the
    whole output as the prompt and its `model:` and `effort:` lines set on the
-   call. Then work on something no lane touches, or end the turn: the
-   hand-back wakes you. Without a tool for subagents, as inside a subagent,
-   play the lanes yourself one after the other, each in its worktree.
+   call, each entered with `rasci.py set` as `kvb-org-route` says. Then work
+   on something no lane touches, or end the turn: the hand-back wakes you.
+   Without a tool for subagents, as inside a subagent, play the lanes yourself
+   one after the other, each in its worktree.
 5. **Check** each hand-back, its files and the change itself. An answer
    without a block goes back to the same subagent once; then judge the commits
    yourself. When only the commit lacks it, save the answer and read it with
@@ -79,8 +80,8 @@ of `SKILL.md`.
    Git keeps a worktree that holds untracked files: look at them, then
    `--force`. After the last round put the table of the lanes into the text of
    your pull request (`gh api repos/<owner>/<repo>/pulls/<number> --method
-   PATCH -F body=@<file>`) and remove `<scratch>` once it holds what the logs
-   prove.
+   PATCH -F body=@<file>`) and remove `<scratch>` once that text holds what
+   the logs prove.
 
 ## What else differs
 

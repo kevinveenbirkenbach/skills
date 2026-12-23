@@ -1,8 +1,8 @@
 # Packages one after another in a cloud session
 
-The one tree is your checkout on your own branch. One subagent at a time works
-in it. Packages that share no file go faster in lanes, see `cloud.md` of
-`kvb-org-parallel`.
+Where `SKILL.md` says something else, this file counts. The one tree is your
+checkout on your own branch. One subagent at a time works in it. Packages that
+share no file go faster in lanes, see `cloud.md` of `kvb-org-parallel`.
 
 1. **Order** the packages; the one the others build on goes first. Commit your
    own changes before the first one starts. `route.py resolve` of
@@ -22,8 +22,9 @@ in it. Packages that share no file go faster in lanes, see `cloud.md` of
    diff and the claim and tries to refute it. Without `kvb-check-score` the
    score is `not measured`, and the negative control and that review decide.
 5. **Commit** the package on your own branch, in the form your task text asks
-   for, and push it. Then `rasci.py done <package>` of `kvb-org-rasci`, and
-   the next package starts from that commit.
+   for, and push it. Then `rasci.py done <package>` of `kvb-org-rasci`, which
+   `rasci.py set` entered before the spawn, and the next package starts from
+   that commit.
 
 Nobody answers a question. What misses the bar does not stay in the tree:
 write its patch and its score into your pull request as a proposal, take it
