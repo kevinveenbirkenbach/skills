@@ -9,13 +9,12 @@ steps of `SKILL.md`; where the two differ, this one counts.
    made under `assumptions` there.
 2. **Brainstorm**: without the `kvb-think-brainstorm` skill write down three
    angles and keep the strongest.
-3. **Unproven facts**: a number, a price, a date, a promise or the name of a
-   customer or another person that `brief.yml` lacks stays out of the text,
-   also when the task text gives it, and so does a quote nobody gave the
-   words of. A fact that `listen.yml` does not hold yet goes to the end of
-   `open` there, one `- fact: "<name, price or date alone>"` for each piece
-   that would give it away. One statement of the task is one question; then
-   go on:
+3. **Unproven facts**: a number, a price, a date, a promise, a quote or the
+   name of a customer or another person that `brief.yml` lacks stays out of
+   the text, also when the task text gives it. A fact that `listen.yml` does
+   not hold yet goes to the end of `open` there, one
+   `- fact: "<name, price or date alone>"` for each piece that would give it
+   away. One statement of the task is one question; then go on:
 
    ```bash
    cloud-agent ask --operator public-name --way "left out of the article" \

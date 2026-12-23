@@ -29,8 +29,8 @@ git fetch --tags origin
 
 ## 2. Sort into sections
 
-- A price, a date, a promise or the name of a customer that only the task
-  text gives stays out of the entry, which everybody can read. One statement
+- A price, a date, a promise, a quote or the name of a customer that only
+  the task text gives stays out of the entry, which everybody can read. One statement
   of the task is one question; then go on. The question is public too and
   never holds the fact:
 

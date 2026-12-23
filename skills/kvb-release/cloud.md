@@ -68,12 +68,12 @@ open:
   ```
 
 - A measured number keeps its conditions: on what, with how much.
-- A price, a date, a promise or the name of a customer or another person
-  that no file of the repository proves stays out of the brief, every draft
-  and the changelog, and so does a quote whose words the task does not give.
-  Add it at the end of `open` in `listen.yml`: one `fact` for each piece that
-  would give it away, the short form of a name too. One statement of the
-  task is one question; then go on:
+- A price, a date, a promise, a quote or the name of a customer or another
+  person that no file of the repository proves stays out of the brief, every
+  draft and the changelog, also when the task text gives it. Add it at the
+  end of `open` in `listen.yml`: one `fact` for each piece that would give it
+  away, the short form of a name too. One statement of the task is one
+  question; then go on:
 
   ```bash
   cloud-agent ask --operator public-name --way "left out of every text" \
