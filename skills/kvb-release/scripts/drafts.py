@@ -85,7 +85,6 @@ READ_ALOUD = re.compile(r"\s(?:alt|title)\s*=\s*(?:\"([^\"]*)\"|'([^']*)')", re.
 PLACE = re.compile(r"(?:([^:]+):)?([^:]+):(\d+)(?:-(\d+))?")
 COMMIT = re.compile(r"[0-9a-f]{7,64}")
 BLAMED = re.compile(r"^([0-9a-f]{40,64}) \d", re.MULTILINE)
-COMMITTED = re.compile(r"\0([0-9a-f]{7,64})\n([^\0]*)\0")
 OPEN = re.compile(r"^open:.*(?:\n(?![^\s#-]).*)*", re.MULTILINE)
 CLOSED = re.compile(r"open:\s*(?:\[\s*\]\s*)?(?:#.*)?")
 DASH = re.compile(r"\s*-(?:\s|$)")
@@ -395,10 +394,11 @@ def published(repo: Path, listen: str, facts: list[Fact]) -> Iterator[str]:
         yield from told(plain(VERSION.split(git(repo, "show", f"HEAD:{ENTRIES}"), maxsplit=1)[0]), facts, ENTRIES)
     elif any(channel.partition("/")[0] == CHANGELOG for channel in listed(listen, "channels")):
         yield f"{LISTEN}: asks for the {CHANGELOG}, HEAD holds no {ENTRIES}"
-    log = git(repo, "-c", "core.quotePath=false", "log", "--no-color", "--patch", "--text", "--remerge-diff", "--unified=0", "--format=%x00%h%n%B%x00", "HEAD", *UNPUSHED)
-    commits = COMMITTED.split(log)[1:]
-    for name, words, patch in zip(commits[::3], commits[1::3], commits[2::3], strict=True):
-        brought = plain("\n".join([words, *(line if line.startswith(("+", "diff ")) else "@" for line in patch.split("\n"))]))
+    for name in git(repo, "rev-list", "--abbrev-commit", "HEAD", *UNPUSHED).split():
+        shown = git(repo, "-c", "core.quotePath=false", "log", "-1", "--no-color", "--patch", "--text", "--remerge-diff", "--unified=0", "--format=%B%x00", name)
+        words, _, patch = shown.partition("\0")
+        added = "\n".join([words, *(line if line.startswith(("+", "diff ")) else "@" for line in patch.split("\n"))])
+        brought = "\n@\n".join(plain(added.replace("\0", gap)) for gap in ("", " "))
         yield from (f"{name}: a push would publish the open fact of {LISTEN}:{source}" for source, fact in facts if fact.search(brought))
 
 

@@ -320,7 +320,8 @@ class TestDrafts(CloudCase):
     def test_a_fact_is_found_in_what_a_commit_adds_whatever_the_file_holds(self):
         self.write({**GOOD, "listen.yml": LISTEN.replace(f'"{CUSTOMER}"', '"12 500 EUR"').replace("49 EUR", CUSTOMER)})
         for case, name, text, row in (("over two lines", "offer.md", "- saves 12\n  500 EUR a year\n", 10), ("an old line end", "list.csv", "name\rExample Works\rmore\r", 12), ("a file with a NUL", "a.dat", "a\0b\nExample Works\n", 12),
-                                      ("a file git takes for binary", "a.bin", "a\0b\nExample Works\n", 12), ("a file in two bytes a letter", "a.txt", "\0".join("Example Works\n"), 12)):
+                                      ("a file git takes for binary", "a.bin", "a\0b\nExample Works\n", 12), ("a file in two bytes a letter", "a.txt", "\0".join("Example Works\n"), 12),
+                                      ("a file that looks like a list of commits", "a.log", "x\0abcdef1\nmore\0 Example Works\n", 12), ("a list with a NUL between its entries", "a.lst", "a\0Example Works\0b\n", 12)):
             with self.subTest(case=case):
                 self.commit({".gitattributes": "*.dat diff\n", name: text}, "docs: offer")
                 found = f"{self.git('rev-parse', '--short', 'HEAD')}: a push would publish the open fact of listen.yml:{row}\n"
