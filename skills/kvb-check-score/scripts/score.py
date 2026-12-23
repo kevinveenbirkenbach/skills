@@ -60,7 +60,7 @@ from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-# A running hub reloads this file but keeps the journal it imported first, so a name new to journal.py fails there.
+# Exception: a running hub reloads this file but keeps the journal it imported first, so a name new to journal.py fails there.
 from journal import (
     LABELS,
     append,
