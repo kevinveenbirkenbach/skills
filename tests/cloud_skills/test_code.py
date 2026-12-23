@@ -58,17 +58,20 @@ ask = words.add_parser("ask")
 ask.add_argument("--way", required=True)
 ask.add_argument("--operator", choices=["money", "access", "delete", "public-name", "risk"])
 ask.add_argument("question")
+answer = words.add_parser("answer")
+answer.add_argument("message")
+answer.add_argument("text")
 with pathlib.Path(__file__).with_name("asked.jsonl").open("a") as asked:
     asked.write(json.dumps(vars(parser.parse_args())) + "\\n")
 """
 
 LIST = """
 test-red:
-	@echo start red >> journal; sleep 0.2; echo end red >> journal; exit 1
+	@echo start red >> journal; sleep 0.2; echo the daemon is away; echo end red >> journal; exit 1
 test-skipped:
 	@echo start skipped >> journal; echo 'linter not installed - left out'; echo end skipped >> journal
 test-green:
-	@echo start green >> journal; echo end green >> journal
+	@echo start green >> journal; echo all is well; echo end green >> journal
 """
 
 
@@ -144,13 +147,13 @@ class TestInstalled(Session):
 
 
 class TestQuestions(Session):
-    def test_every_question_a_skill_writes_down_is_a_call_cloud_agent_takes_at_once(self):
+    def test_every_skill_has_a_question_that_waits_for_nobody_and_cloud_agent_takes_each_call(self):
         for name in NAMES:
             pages = [page.read_text(encoding="utf-8") for page in (SKILLS / name).glob("*.md")]
             calls = [block for block in blocks(name) if block.startswith("cloud-agent ")]
             calls += [" ".join(call.split()) for page in pages for call in CALL.findall(FENCE.sub("", page))]
             with self.subTest(skill=name):
-                self.assertTrue(calls, "nothing tells the agent where its question goes")
+                self.assertTrue([call for call in calls if call.startswith("cloud-agent ask ")], "nothing tells the agent where its question goes")
                 for call in calls:
                     done = self.bash(shlex.join(shlex.split(call)))
                     self.assertEqual(done.returncode, 0, f"{call}\n{done.stderr}")
@@ -211,13 +214,15 @@ class TestTargets(Session):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(sorted(done.stdout.split()), ["committed.py", "kept.py", "new.py", "renamed.py"])
 
-    def test_the_whole_list_runs_one_after_the_other_past_a_red_target_and_shows_what_was_left_out(self):
+    def test_the_whole_list_runs_one_after_the_other_past_a_red_target_and_shows_why_something_did_not_run(self):
         written(self.clone / "Makefile", LIST)
         done = self.bash(blocks("kvb-code-test")[1], targets="test-red test-skipped test-green", logs=self.scratch)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual([(target, code != "0") for target, code in RESULT.findall(done.stdout)], [("test-red", True), ("test-skipped", False), ("test-green", False)])
         journal = (self.clone / "journal").read_text(encoding="utf-8").splitlines()
         self.assertEqual(journal, [f"{when} {name}" for name in ("red", "skipped", "green") for when in ("start", "end")])
+        self.assertIn("the daemon is away", done.stdout)
+        self.assertNotIn("all is well", done.stdout)
         named = {name for name in ("test-red", "test-skipped", "test-green") if f"{self.scratch / name}.log:" in done.stdout}
         self.assertEqual(named, {"test-skipped"})
 
