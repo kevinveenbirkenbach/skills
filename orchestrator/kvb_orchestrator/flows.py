@@ -218,6 +218,7 @@ class Flows(Database):
     def find(self, repo: str, source: str, target: str) -> dict | None:
         return next((edge for edge in self.listed() if (edge["repo"], edge["from"], edge["to"]) == (repo, source, target)), None)
 
+    # Exception: quoted, as Python 3.10 cannot parse the star and flow.py of kvb-git-flow loads this file on the host.
     def add(self, *fields: "*tuple[str, str, str, str, dict | None, float]") -> dict:
         """Args:
             fields: the fields of NewEdge in their order.
