@@ -36,12 +36,6 @@ if isinstance(answer, list):
     answer = answer[size * (page - 1) : size * page]
 print(answer if isinstance(answer, str) else json.dumps(answer))
 """
-COUNCILROOT = """from pathlib import Path
-
-
-def root():
-    return Path({root!r}) / "council"
-"""
 DEPLOY = "set -e\nrsync site/ host:/srv/site\nsystemctl reload web\necho deployed\n"
 SCORE = "--fix 95 --break 2 --efficiency - --speed - --security 100"
 
@@ -59,11 +53,10 @@ class CloudCase(unittest.TestCase):
         self.home.mkdir()
         for name in SIX:
             shutil.copytree(SKILLS / name, self.skills / name, ignore=shutil.ignore_patterns("__pycache__"))
-        self.stand_in("skills/kvb-org-organize/scripts/councilroot.py", COUNCILROOT)
         self.stand_in("bin/gh", GH)
         self.env = {
             "PATH": f"{self.root / 'bin'}:/usr/bin:/bin", "HOME": str(self.home), "CLAUDE_CODE_REMOTE": "true", "GIT_CONFIG_NOSYSTEM": "1",
-            "LC_ALL": "C.UTF-8", "PYTHONIOENCODING": "utf-8:surrogateescape", "PYTHONPATH": str(Path(jinja2.__file__).parents[1]),
+            "AWARE_DB": str(self.root / "aware.sqlite3"), "LC_ALL": "C.UTF-8", "PYTHONIOENCODING": "utf-8:surrogateescape", "PYTHONPATH": str(Path(jinja2.__file__).parents[1]),
             "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.org", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.org",
         }
         self.forge({})
@@ -443,6 +436,18 @@ class TestAware(CloudCase):
         (shallow / "new.txt").write_text("a\n", encoding="utf-8")
         self.git(shallow, "add", "-A")
         self.follow(self.run_script("kvb-git-merge-fix/scripts/aware.py", "score", "--offline"))
+    def test_without_the_laptops_folder_a_place_for_the_index_is_asked_for_and_offline_says_what_it_leaves_out(self):
+        (self.repo / "deploy.sh").write_text(DEPLOY, encoding="utf-8")
+        self.git(self.repo, "add", "-A")
+        done = self.run_script("kvb-git-merge-fix/scripts/aware.py", "score", "--offline")
+        self.assertEqual((done.returncode, len(done.stdout.splitlines())), (0, 2), done.stderr)
+        self.assertIn("branches that are not fetched and open pull requests are not compared", done.stderr)
+        del self.env["AWARE_DB"]
+        for args in (("score", "--offline"), ("index",)):
+            done = self.run_script("kvb-git-merge-fix/scripts/aware.py", *args)
+            self.assertEqual((done.returncode, done.stdout, len(done.stderr.splitlines())), (2, "", 1), done.stderr)
+            self.assertIn("AWARE_DB=<file", done.stderr)
+
         self.assertEqual(self.run_script("kvb-git-merge-fix/scripts/aware.py", "score", "--offline").returncode, 0)
 
 

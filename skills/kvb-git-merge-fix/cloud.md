@@ -54,6 +54,7 @@ reach a command only through a file you write with your file tool, as
   it, where the described failure must show. A test that cannot run here is
   named as not run. Then `git push origin HEAD`. Without the
   kvb-check-confidence skill the report says what is proven, without a score.
-- `aware.py` scores a staged change, so a cherry-pick needs none. It reads the
-  open pull requests with `gh api` here, and names a repository that does not
-  answer.
+- `aware.py` scores a staged change, so a cherry-pick needs none. Name a place
+  for its index, as the laptop's is not here: `AWARE_DB=/tmp/aware.sqlite3
+  ${CLAUDE_SKILL_DIR}/scripts/aware.py score`. It reads the open pull requests
+  with `gh api` here, and names a repository that does not answer.
