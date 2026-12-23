@@ -42,18 +42,15 @@ Returns:
 from __future__ import annotations
 
 import argparse
-import contextlib
 import fcntl
 import importlib
 import importlib.util
 import json
 import os
-import shutil
 import subprocess
 import sys
-import tempfile
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
 from typing import NamedTuple
@@ -71,8 +68,6 @@ HOOK_MARK = "KVB_GIT_FLOW=nudge"
 SOURCES = "kvb-git-flow-sources"
 SENDER = "kvb-git-flow"
 LOCK = "flows.lock"
-GIT = ("git", "-c", "maintenance.auto=false")
-UNFINISHED = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply")
 FILES_SHOWN = 20
 SCRIPT_SECONDS = 60
 REFUSED = 2
@@ -80,8 +75,15 @@ BUSY = 75
 HOOK_TEXT = Path(__file__).with_name(f"{HOOK}.sh").read_text(encoding="utf-8")
 
 
-class Failed(Exception):
-    pass
+def module(name: str, path: Path) -> ModuleType:
+    spec = importlib.util.spec_from_file_location(name, path)
+    loaded = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(loaded)
+    return loaded
+
+
+merging = module("kvb_git_flow_merging", Path(__file__).with_name("merging.py"))
+Failed, first_line, git, git_out = merging.Failed, merging.first_line, merging.git, merging.git_out
 
 
 class Refusal(Exception):
@@ -101,25 +103,6 @@ class Host(NamedTuple):
     workers: Callable[[Path], list[str]]
     run: Callable[[list[str]], tuple[int, str]]
     pkgmgr: str
-
-
-def git(cwd: Path, *args: str) -> subprocess.CompletedProcess:
-    try:
-        return subprocess.run([*GIT, *args], cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                              env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}, check=False)
-    except OSError as error:
-        return subprocess.CompletedProcess([*GIT, *args], 128, "", str(error))
-
-
-def git_out(cwd: Path, *args: str) -> str:
-    done = git(cwd, *args)
-    if done.returncode:
-        raise Failed(f"git {' '.join(args)} in {cwd}: {(done.stderr or done.stdout).strip()}")
-    return done.stdout.strip()
-
-
-def first_line(text: str) -> str:
-    return (text.strip().splitlines() or [""])[0]
 
 
 def shown(files: list[str]) -> str:
@@ -147,23 +130,9 @@ def queue_jobs() -> list[dict]:
     return [row for row in rows if isinstance(row, dict) and row.get("status") == "active"]
 
 
-def module(name: str, path: Path) -> ModuleType:
-    spec = importlib.util.spec_from_file_location(name, path)
-    loaded = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(loaded)
-    return loaded
-
-
-def inside(path: object, worktree: Path) -> bool:
-    if not isinstance(path, str) or not path:
-        return False
-    resolved = Path(path).resolve()
-    return resolved == worktree or worktree in resolved.parents
-
-
 def register_workers(worktree: Path) -> list[str]:
     rows = module("kvb_git_flow_rasci", RASCI).merged(False)
-    return sorted({row["worker"] for row in rows.values() if row.get("worker") and inside(row.get("workdir"), worktree)})
+    return sorted({row["worker"] for row in rows.values() if row.get("worker") and merging.inside(row.get("workdir"), worktree)})
 
 
 def flows_module(hub: Path) -> ModuleType:
@@ -187,106 +156,6 @@ def main_worktree(path: Path) -> Path:
     if listing.returncode:
         raise Refusal(f"{path} is no git repository: {first_line(listing.stderr)}")
     return Path(listing.stdout.splitlines()[0].removeprefix("worktree "))
-
-
-def worktrees(repo: Path) -> dict[str, Path]:
-    """Returns:
-        Each checked-out local branch of repo with its worktree, the
-        prunable ones left out.
-    """
-    found, path, branch, prunable = {}, None, None, False
-    for line in [*git_out(repo, "worktree", "list", "--porcelain").splitlines(), ""]:
-        if line.startswith("worktree "):
-            path = Path(line.removeprefix("worktree "))
-        elif line.startswith("branch refs/heads/"):
-            branch = line.removeprefix("branch refs/heads/")
-        elif line.startswith("prunable"):
-            prunable = True
-        elif not line:
-            if path is not None and branch is not None and not prunable and path.is_dir():
-                found[branch] = path
-            path, branch, prunable = None, None, False
-    return found
-
-
-def tip(repo: Path, branch: str) -> str | None:
-    done = git(repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{branch}^{{commit}}")
-    return done.stdout.strip() if done.returncode == 0 else None
-
-
-def job_in(worktree: Path, jobs: list[dict]) -> dict | None:
-    return next((job for job in jobs if inside(job.get("workdir"), worktree)), None)
-
-
-def busy(worktree: Path, jobs: list[dict] | str) -> str | None:
-    """Args:
-        jobs: the running queue jobs, or why the queue could not be read.
-
-    Returns:
-        Why a merge into worktree must wait: tracked changes, an unfinished
-        merge or similar, a queue job running there, or an unread queue;
-        None when it is free.
-    """
-    if git_out(worktree, "status", "--porcelain", "--untracked-files=no"):
-        return f"uncommitted changes in {worktree}"
-    git_dir = Path(git_out(worktree, "rev-parse", "--absolute-git-dir"))
-    unfinished = [name for name in UNFINISHED if (git_dir / name).exists()]
-    if unfinished:
-        return f"unfinished {unfinished[0]} in {worktree}"
-    if isinstance(jobs, str):
-        return f"queue unknown, so {worktree} waits: {jobs}"
-    job = job_in(worktree, jobs)
-    return None if job is None else f"queue job {job.get('id')} runs in {worktree}"
-
-
-def outcome(result: str, reason: str, behind: int | None, files: list[str] | None = None, heads: str | None = None) -> dict:
-    return {"result": result, "reason": reason, "files": files or [], "behind": behind, "heads": heads}
-
-
-def merge_in(worktree: Path, source: str, behind: int, heads: str) -> dict:
-    done = git(worktree, "merge", "--no-edit", "--no-verify", source)
-    if done.returncode == 0:
-        return outcome("merged", "", behind)
-    if git(worktree, "rev-parse", "--quiet", "--verify", "MERGE_HEAD").returncode == 0:
-        files = git_out(worktree, "diff", "--name-only", "--diff-filter=U").splitlines()
-        git_out(worktree, "merge", "--abort")
-        return outcome("conflict", f"merging {source} conflicts in {len(files)} files", behind, files, heads)
-    return outcome("waiting", f"git merge refused: {first_line(done.stderr or done.stdout)}", behind)
-
-
-@contextlib.contextmanager
-def scratch_worktree(repo: Path, branch: str) -> Iterator[Path]:
-    root = Path(tempfile.mkdtemp(prefix="kvb-git-flow-"))
-    place = root / "worktree"
-    try:
-        git_out(repo, "worktree", "add", "--quiet", str(place), branch)
-        yield place
-    finally:
-        git(repo, "worktree", "remove", "--force", str(place))
-        shutil.rmtree(root, ignore_errors=True)
-        git(repo, "worktree", "prune")
-
-
-def apply_edge(edge: dict, checked_out: dict[str, Path], jobs: list[dict] | str) -> dict:
-    repo = Path(edge["repo"])
-    source, target = tip(repo, edge["from"]), tip(repo, edge["to"])
-    missing = [name for name, sha in ((edge["from"], source), (edge["to"], target)) if sha is None]
-    if missing:
-        return outcome("waiting", f"branch {missing[0]} does not exist in {repo}", None)
-    behind = int(git_out(repo, "rev-list", "--count", f"{target}..{source}"))
-    if behind == 0:
-        return outcome("up-to-date", "", 0)
-    heads = f"{source} {target}"
-    if edge["result"] == "conflict" and edge["heads"] == heads:
-        return {**outcome("conflict", edge["reason"], behind, edge["files"], heads), "again": True}
-    worktree = checked_out.get(edge["to"])
-    if worktree is None:
-        with scratch_worktree(repo, edge["to"]) as place:
-            return merge_in(place, edge["from"], behind, heads)
-    reason = busy(worktree, jobs)
-    if reason:
-        return outcome("waiting", reason, behind)
-    return merge_in(worktree, edge["from"], behind, heads)
 
 
 def conflict_notices(edge: dict, done: dict, worktree: Path | None, host: Host) -> list[str]:
@@ -314,6 +183,40 @@ def conflict_notices(edge: dict, done: dict, worktree: Path | None, host: Host) 
     return failures
 
 
+def survey(repo: str, edges_store: object) -> tuple[dict[str, Path] | str, str]:
+    """Returns:
+        (worktrees() of repo, or why git could not list them; hook_state(),
+        or why the hook is not installed).
+    """
+    try:
+        places: dict[str, Path] | str = merging.worktrees(Path(repo))
+    except Failed as error:
+        places = str(error)
+    try:
+        hook = hook_state(Path(repo), edges_store.listed())
+    except (Failed, OSError) as error:
+        hook = f"not installed: {error}"
+    return places, hook
+
+
+def announced(edge: dict, done: dict, worktree: Path | None, host: Host) -> list[str]:
+    """Args:
+        edge: the edge as stored before this run.
+        done: what attempt() made of it.
+        worktree: the target's worktree, None without one.
+
+    Returns:
+        What failed while raising the card and the calls of a new conflict
+        or closing the card of one that is gone.
+    """
+    if done["result"] == "conflict" and not done.get("again"):
+        return conflict_notices(edge, done, worktree, host)
+    if edge["result"] == "conflict" and done["result"] in ("merged", "up-to-date"):
+        code, output = host.run([sys.executable, str(OPERATOR), "done", f"flow-{edge['id']}", "--session", SENDER])
+        return [f"closing flow-{edge['id']}: {first_line(output)}"] if code else []
+    return []
+
+
 def apply(flows: ModuleType, edges_store: object, host: Host, now: float) -> dict:
     """Returns:
         {edges, hooks, notices}: each edge in the order applied with its
@@ -326,32 +229,14 @@ def apply(flows: ModuleType, edges_store: object, host: Host, now: float) -> dic
         jobs = str(error)
     report, notices, hooks, checked = [], [], {}, {}
     for edge in flows.ordered(edges_store.listed()):
-        repo = Path(edge["repo"])
         if edge["repo"] not in checked:
-            try:
-                checked[edge["repo"]] = worktrees(repo)
-            except Failed as error:
-                checked[edge["repo"]] = str(error)
-            try:
-                hooks[edge["repo"]] = hook_state(repo, edges_store.listed())
-            except (Failed, OSError) as error:
-                hooks[edge["repo"]] = f"not installed: {error}"
+            checked[edge["repo"]], hooks[edge["repo"]] = survey(edge["repo"], edges_store)
         places = checked[edge["repo"]]
-        if isinstance(places, str):
-            places, done = {}, outcome("waiting", places, None)
-        else:
-            try:
-                done = apply_edge(edge, places, jobs)
-            except Failed as error:
-                done = outcome("waiting", str(error), None)
-        if done["result"] == "conflict" and not done.get("again"):
-            notices += conflict_notices(edge, done, places.get(edge["to"]), host)
-        if edge["result"] == "conflict" and done["result"] in ("merged", "up-to-date"):
-            code, output = host.run([sys.executable, str(OPERATOR), "done", f"flow-{edge['id']}", "--session", SENDER])
-            if code:
-                notices.append(f"closing flow-{edge['id']}: {first_line(output)}")
-        if not edge["mirrored"] and edge["to"] in places:
-            problem = mirror(host.pkgmgr, places[edge["to"]], edge["from"], True)
+        done = merging.attempt(edge, places, jobs)
+        worktree = None if isinstance(places, str) else places.get(edge["to"])
+        notices += announced(edge, done, worktree, host)
+        if not edge["mirrored"] and worktree is not None:
+            problem = mirror(host.pkgmgr, worktree, edge["from"], True)
             if problem is None:
                 edges_store.mirror_done(edge["id"])
             else:
@@ -359,6 +244,25 @@ def apply(flows: ModuleType, edges_store: object, host: Host, now: float) -> dic
         edges_store.record(edge["id"], done["result"], done["reason"], done["files"], done["behind"], done["heads"], now)
         report.append({key: edge[key] for key in ("id", "repo", "from", "to")} | {key: done[key] for key in ("result", "reason", "files", "behind")})
     return {"edges": report, "hooks": hooks, "notices": notices}
+
+
+def pkgmgr_flow(pkgmgr: str, worktree: Path) -> tuple[dict | None, str]:
+    """Returns:
+        (the flow file of worktree with its pull and push lists, None when
+        pkgmgr fails or names no such file; pkgmgr's output).
+    """
+    code, output = run_script([pkgmgr, "worktree", "flow", str(worktree), "--json"])
+    try:
+        flow = json.loads(output) if code == 0 else None
+    except ValueError:
+        flow = None
+    if not isinstance(flow, dict) or flow.get("source") == "invalid" or not isinstance(flow.get("pull"), list) or not isinstance(flow.get("push"), list):
+        return None, output
+    return flow, output
+
+
+def side_flags(side: str, names: list[str]) -> list[str]:
+    return [part for name in names for part in (f"--{side}", name)] or [f"--no-{side}"]
 
 
 def mirror(pkgmgr: str, worktree: Path, source: str, joined: bool) -> str | None:
@@ -370,21 +274,24 @@ def mirror(pkgmgr: str, worktree: Path, source: str, joined: bool) -> str | None
         Why the flow file could not be read or written, None once it holds
         the wanted pull list.
     """
-    code, output = run_script([pkgmgr, "worktree", "flow", str(worktree), "--json"])
-    try:
-        flow = json.loads(output) if code == 0 else None
-    except ValueError:
-        flow = None
-    if not isinstance(flow, dict) or flow.get("source") == "invalid" or not isinstance(flow.get("pull"), list) or not isinstance(flow.get("push"), list):
+    flow, output = pkgmgr_flow(pkgmgr, worktree)
+    if flow is None:
         return f"pkgmgr worktree flow {worktree} failed: {first_line(output)}"
     if (source in flow["pull"]) == joined:
         return None
     pull = [*flow["pull"], source] if joined else [name for name in flow["pull"] if name != source]
-    argv = [pkgmgr, "worktree", "flow", "set", str(worktree)]
-    argv += [part for name in pull for part in ("--pull", name)] or ["--no-pull"]
-    argv += [part for name in flow["push"] for part in ("--push", name)] or ["--no-push"]
-    code, output = run_script(argv)
+    code, output = run_script([pkgmgr, "worktree", "flow", "set", str(worktree), *side_flags("pull", pull), *side_flags("push", flow["push"])])
     return None if code == 0 else f"pkgmgr worktree flow set {worktree} failed: {first_line(output)}"
+
+
+def write_sources(repo: Path, edges: list[dict]) -> None:
+    """Writes the source branches of repo's edges to the list its
+    reference-transaction hook reads, only when that changes.
+    """
+    current = Path(git_out(repo, "rev-parse", "--path-format=absolute", "--git-common-dir")) / SOURCES
+    listed = "".join(f"{name}\n" for name in sorted({edge["from"] for edge in edges if edge["repo"] == str(repo)}))
+    if not current.is_file() or current.read_text(encoding="utf-8") != listed:
+        current.write_text(listed, encoding="utf-8")
 
 
 def hook_state(repo: Path, edges: list[dict]) -> str:
@@ -394,12 +301,7 @@ def hook_state(repo: Path, edges: list[dict]) -> str:
         or current when it is ours, kept when the repository has one of
         its own or a core.hooksPath, so the timer alone serves it.
     """
-    common = Path(git_out(repo, "rev-parse", "--path-format=absolute", "--git-common-dir"))
-    sources = sorted({edge["from"] for edge in edges if edge["repo"] == str(repo)})
-    listed = "".join(f"{name}\n" for name in sources)
-    current = common / SOURCES
-    if not current.is_file() or current.read_text(encoding="utf-8") != listed:
-        current.write_text(listed, encoding="utf-8")
+    write_sources(repo, edges)
     custom = git(repo, "config", "--get", "core.hooksPath").stdout.strip()
     if custom:
         return f"kept: core.hooksPath is {custom}; the timer alone serves {repo}"
@@ -440,8 +342,8 @@ def cmd_add(args: argparse.Namespace) -> int:
         edge = edges.add(str(repo), args.source, args.target, caller(args), None, time.time())
     except flows.Refused as error:
         raise Refusal(str(error)) from None
-    notes = [f"branch {name} does not exist yet; apply waits until it does" for name in (args.source, args.target) if tip(repo, name) is None]
-    target = worktrees(repo).get(args.target)
+    notes = [f"branch {name} does not exist yet; apply waits until it does" for name in (args.source, args.target) if merging.tip(repo, name) is None]
+    target = merging.worktrees(repo).get(args.target)
     if target is not None:
         problem = mirror(args.pkgmgr, target, args.source, True)
         if problem is None:
@@ -460,7 +362,7 @@ def cmd_remove(args: argparse.Namespace) -> int:
     except flows.Refused as error:
         raise Refusal(str(error)) from None
     notes = []
-    target = worktrees(repo).get(args.target)
+    target = merging.worktrees(repo).get(args.target)
     if target is not None:
         notes.append(mirror(args.pkgmgr, target, args.source, False) or f"{args.source} left the pull list of {target}")
     notes.append(hook_state(repo, edges.listed()))
@@ -475,29 +377,20 @@ def cmd_list(args: argparse.Namespace) -> int:
     return 0
 
 
+def status_line(row: dict) -> str:
+    waits = f", busy: {row['live']['busy']}" if row["live"]["busy"] else ""
+    return f"{edge_line(row)} behind now: {row['live']['behind']}{waits}"
+
+
 def cmd_status(args: argparse.Namespace) -> int:
     _, edges = store(args)
     try:
         jobs: list[dict] | str = queue_jobs()
     except Failed as error:
         jobs = str(error)
-    rows, checked = [], {}
-    for edge in edges.listed():
-        repo = Path(edge["repo"])
-        live = {"behind": None, "worktree": None, "busy": None}
-        try:
-            if edge["repo"] not in checked:
-                checked[edge["repo"]] = worktrees(repo)
-            source, target = tip(repo, edge["from"]), tip(repo, edge["to"])
-            if source and target:
-                live["behind"] = int(git_out(repo, "rev-list", "--count", f"{target}..{source}"))
-            place = checked[edge["repo"]].get(edge["to"])
-            live["worktree"] = None if place is None else str(place)
-            live["busy"] = None if place is None else busy(place, jobs)
-        except Failed as error:
-            live["busy"] = str(error)
-        rows.append({**edge, "live": live})
-    emit(args, {"edges": rows}, [f"{edge_line(row)} behind now: {row['live']['behind']}" + (f", busy: {row['live']['busy']}" if row["live"]["busy"] else "") for row in rows] or ["no flows"])
+    checked: dict[str, dict[str, Path]] = {}
+    rows = [{**edge, "live": merging.live_state(edge, checked, jobs)} for edge in edges.listed()]
+    emit(args, {"edges": rows}, [status_line(row) for row in rows] or ["no flows"])
     return 0
 
 

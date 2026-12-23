@@ -201,19 +201,19 @@ class FixtureCase(unittest.TestCase):
 
 class TestBusy(FixtureCase):
     def test_a_free_worktree_passes_and_each_busy_kind_names_its_reason(self):
-        self.assertIsNone(self.flow.busy(self.store_tree, []))
-        self.assertIn("queue job q-1", self.flow.busy(self.store_tree, [{"id": "q-1", "workdir": str(self.store_tree / "sub")}]))
-        self.assertIsNone(self.flow.busy(self.store_tree, [{"id": "q-2", "workdir": str(self.further_tree)}]))
-        self.assertIn("queue unknown", self.flow.busy(self.store_tree, "queue.py list failed"))
+        self.assertIsNone(self.flow.merging.busy(self.store_tree, []))
+        self.assertIn("queue job q-1", self.flow.merging.busy(self.store_tree, [{"id": "q-1", "workdir": str(self.store_tree / "sub")}]))
+        self.assertIsNone(self.flow.merging.busy(self.store_tree, [{"id": "q-2", "workdir": str(self.further_tree)}]))
+        self.assertIn("queue unknown", self.flow.merging.busy(self.store_tree, "queue.py list failed"))
         git_dir = Path(git(self.store_tree, "rev-parse", "--absolute-git-dir"))
         (git_dir / "MERGE_HEAD").write_text(git(self.repo, "rev-parse", "iam") + "\n", encoding="utf-8")
-        self.assertIn("unfinished MERGE_HEAD", self.flow.busy(self.store_tree, []))
+        self.assertIn("unfinished MERGE_HEAD", self.flow.merging.busy(self.store_tree, []))
         (git_dir / "MERGE_HEAD").unlink()
         (self.store_tree / "shared.txt").write_text("edited\n", encoding="utf-8")
-        self.assertIn("uncommitted changes", self.flow.busy(self.store_tree, []))
+        self.assertIn("uncommitted changes", self.flow.merging.busy(self.store_tree, []))
         (self.store_tree / "untracked.txt").write_text("x\n", encoding="utf-8")
         (self.store_tree / "shared.txt").write_text("base\n", encoding="utf-8")
-        self.assertIsNone(self.flow.busy(self.store_tree, []))
+        self.assertIsNone(self.flow.merging.busy(self.store_tree, []))
 
 
 class TestApply(FixtureCase):
@@ -286,7 +286,7 @@ class TestApply(FixtureCase):
         scratch = self.base / "scratch"
         scratch.mkdir()
         listed = git(self.repo, "worktree", "list", "--porcelain")
-        with mock.patch.object(tempfile, "tempdir", str(scratch)), mock.patch.object(self.flow, "merge_in", side_effect=RuntimeError("boom")), self.assertRaises(RuntimeError):
+        with mock.patch.object(tempfile, "tempdir", str(scratch)), mock.patch.object(self.flow.merging, "merge_in", side_effect=RuntimeError("boom")), self.assertRaises(RuntimeError):
             self.apply()
         self.assertEqual(list(scratch.iterdir()), [])
         self.assertEqual(git(self.repo, "worktree", "list", "--porcelain"), listed)
