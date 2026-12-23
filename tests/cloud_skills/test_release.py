@@ -23,6 +23,8 @@ Fixed:
 
 - Restore: 40 s instead of 90 s for a full backup
 - Backup: reads 1,200 files a minute
+
+More: <https://example.org>.
 """
 LISTEN = f"""tag: v1.4.0
 languages: [en]
@@ -46,7 +48,7 @@ benefits:
   - "Backup: 1,200 files a minute"  # CHANGELOG.md:7-8
 since: 1.3.0 of 2026-03-09  # v1.3.0
 links:
-  - https://example.org/releases/14
+  - https://example.org/releases/14  # CHANGELOG.md:10
 """
 BLOG = "# Restores finish in 40 s\n\n1. Update to 1.4.0\n2. Read https://example.org/releases/14?ref=blog.\n"
 POST = "Restore in 40 s, not 90. https://example.org/releases/14\n"
@@ -58,6 +60,9 @@ BROKEN = (
     ("an em dash", "blog/en.md", f"Fast {DASH} at last\n", "blog/en.md:1: em dash"),
     ("a placeholder", "blog/en.md", "Dear <first name>\n", "blog/en.md:1: placeholder <first name>"),
     ("a word left to do", "blog/en.md", "Restores.\nTODO\n", "blog/en.md:2: placeholder TODO"),
+    ("a number that looks like a list", "blog/en.md", "Now it runs for\n75. That is a lot.\n", "blog/en.md:2: 75 is not in brief.yml"),
+    ("a language without its draft", "listen.yml", LISTEN.replace("[en]", "[en, fr]"), "listen.yml: asks for 4 drafts, 2 are named"),
+    ("a channel without its draft", "listen.yml", LISTEN.replace("[changelog, blog, mastodon]", "\n  - changelog\n  - blog\n  - mastodon\n  - whatsapp"), "listen.yml: asks for 3 drafts, 2 are named"),
     ("too few words", "blog/en.md", "Restores are fast.\n", "blog/en.md: 3w, allowed 5-20w"),
     ("a draft nobody named", "blog/fr.md", "Text\n", "blog/fr.md: not named, so nothing checks it"),
     ("a number without a place", "brief.yml", BRIEF.replace("  # CHANGELOG.md:7\n", "\n"), "brief.yml:5: 40 has no place beside it"),
@@ -65,6 +70,8 @@ BROKEN = (
     ("a line past the end", "brief.yml", BRIEF.replace("CHANGELOG.md:7\n", "CHANGELOG.md:70\n"), "brief.yml:5: nothing stands at CHANGELOG.md:70 in HEAD"),
     ("a file nobody committed", "brief.yml", BRIEF.replace("CHANGELOG.md:7\n", "notes.md:1\n"), "brief.yml:5: nothing stands at notes.md:1 in HEAD"),
     ("a version that is not the tag", "brief.yml", BRIEF.replace("1.4.0", "2.0.0"), "brief.yml:1: 2.0.0 has no place beside it"),
+    ("a link without a place", "brief.yml", BRIEF.replace("  # CHANGELOG.md:10", ""), "brief.yml:9: https://example.org/releases/14 has no place beside it"),
+    ("a link to a neighbour of the proven one", "brief.yml", BRIEF.replace("example.org/", "example.org.test/"), "brief.yml:9: https://example.org.test/releases/14 does not stand at the place beside it"),
     ("no word on the assumptions", "listen.yml", LISTEN.replace("assumptions:", "notes:"), "listen.yml: no assumptions"),
 )
 
@@ -167,7 +174,7 @@ class TestDrafts(CloudCase):
                 self.assertNotRegex(done.stdout + done.stderr, "(?i)works|49")
 
     def test_numbers_match_across_the_way_languages_write_them(self):
-        brief = f'{BRIEF}  - "1.5 GB"  # v1.3.1\n'
+        brief = f'{BRIEF}size: "1.5 GB"  # v1.3.1\n'
         self.git("commit", "--quiet", "--allow-empty", "--message", "perf: down to 1.5 GB")
         self.git("tag", "--annotate", "v1.3.1", "--message", "Needs 1.5 GB")
         self.write({**GOOD, "brief.yml": brief, "blog/en.md": "Now 1,5 GB and 1.200 files on 9 March 2026\n"})
@@ -192,7 +199,7 @@ class TestDrafts(CloudCase):
         self.git("commit", "--quiet", "--message", "docs: limits")
         for line, code in ((2, 0), (3, 1)):
             with self.subTest(line=line):
-                self.write({**GOOD, "brief.yml": f"{BRIEF}  - 75 files  # limits.txt:{line}\n"})
+                self.write({**GOOD, "brief.yml": f"{BRIEF}limit: 75 files  # limits.txt:{line}\n"})
                 self.assertEqual(self.check(*NAMED).returncode, code)
 
     def test_drafts_inside_the_repository_are_refused(self):

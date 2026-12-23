@@ -10,19 +10,21 @@ Args:
 
 Checks:
     listen.yml: holds tag, languages, audience, highlights, leave_out,
-        channels and assumptions.
-    brief.yml: each line with a number ends with its place, ` # PATH:LINE`,
-        ` # PATH:FIRST-LAST` or ` # COMMIT-OR-TAG`, several split by spaces.
-        The place, read from HEAD and never from the working tree, holds that
-        number; for a commit or tag its date and message count, for a tag its
-        name too. The version line may take its number from the tag of
-        listen.yml.
+        channels and assumptions, and at least one draft is named for each
+        channel but the changelog in each language.
+    brief.yml: each line with a number or a link ends with its place,
+        ` # PATH:LINE`, ` # PATH:FIRST-LAST` or ` # COMMIT-OR-TAG`, several
+        split by spaces. The place, read from HEAD and never from the working
+        tree, holds that number, and that link or one it goes on from; for a
+        commit or tag its date and message count, for a tag its name too. The
+        version line may take its number from the tag of listen.yml.
     each draft: is named and exists, stays inside its bounds, holds no em
-        dash, no placeholder (TODO, XXX, <...>), no number and no link that
-        brief.yml lacks. Of an .html draft only the text a reader sees
-        counts, and the links in its tags.
+        dash, no placeholder (TODO, XXX, FIXME, TBD, <...>), no number and no
+        link that brief.yml lacks. Of an .html draft only the text a reader
+        sees counts, and the links in its tags.
     brief.yml and each draft: hold no `fact:` that listen.yml lists as open.
     --drafts: lies outside --repo.
+    A number written as a word and what a number means stay unchecked.
 
 Output:
     A table with the words and characters of each draft, else one line per
@@ -46,6 +48,7 @@ from typing import NamedTuple
 
 BRIEF = "brief.yml"
 LISTEN = "listen.yml"
+CHANGELOG = "changelog"
 KEYS = ("tag", "languages", "audience", "highlights", "leave_out", "channels", "assumptions")
 MARKUP = (".html", ".htm")
 UNSEEN = re.compile(r"<(style|script)\b.*?</\1\s*>|<!--.*?-->|<[^<>]*>", re.DOTALL | re.IGNORECASE)
@@ -54,12 +57,12 @@ THOUSANDS = 3
 EM_DASH = "\u2014"
 BOUNDS = re.compile(r"(.+)=(\d+)-(\d+)(w|c23|c)")
 NUMBER = re.compile(r"\d+(?:[.,'\u2019\u00a0\u202f]\d+)*")
-LIST_MARKER = re.compile(r"^[\s>]*\d+[.)]\s")
+LIST_MARKER = re.compile(r"^[\s>]*\d[.)]\s")
 LINK = re.compile(r"https?://[^\s<>\"'`\])]+")
 PLACE = re.compile(r"(.+):(\d+)(?:-(\d+))?")
 FACT = re.compile(r"\s*(?:-\s+)?fact:\s*(.+?)\s*")
 TAG = re.compile(r"^tag:(.*)$", re.MULTILINE)
-WORD_LEFT = re.compile(r"\b(?:TODO|XXX)\b")
+WORD_LEFT = re.compile(r"\b(?:TODO|XXX|FIXME|TBD)\b")
 SLOT = re.compile(r"<(?!https?://)[^\s<>/!][^<>]*>")
 
 
@@ -150,6 +153,18 @@ def claimed(line: str) -> tuple[str, list[str]]:
     return (claim, places.split()) if mark else (line, [])
 
 
+def lacking(claim: str, proof: str) -> list[str]:
+    """Returns:
+        The numbers and links of the claim the proof does not hold; a link
+        also counts as held when it goes on from one there.
+    """
+    wanted, linked, known = numbers(claim), links(claim), links(proof)
+    return [
+        *(wanted[number] for number in sorted(wanted.keys() - numbers(proof).keys())),
+        *(written for link, written in linked.items() if not any(f"{link}/".startswith(f"{one}/") for one in known)),
+    ]
+
+
 def unproven(repo: Path, text: str, tag: str) -> Iterator[str]:
     """Args:
         text: brief.yml.
@@ -158,16 +173,14 @@ def unproven(repo: Path, text: str, tag: str) -> Iterator[str]:
     """
     for row, line in enumerate(text.split("\n"), 1):
         claim, places = claimed(line)
-        wanted, held = numbers(claim), {}
+        proof = [tag] if claim.startswith("version:") else []
         for place in places:
             try:
-                held.update(numbers(standing(repo, place)))
+                proof.append(standing(repo, place))
             except LookupError:
                 yield f"{BRIEF}:{row}: nothing stands at {place} in HEAD"
-        if claim.startswith("version:"):
-            held.update(numbers(tag))
-        for number in sorted(wanted.keys() - held.keys()):
-            yield f"{BRIEF}:{row}: {wanted[number]} " + ("does not stand at the place beside it" if places else "has no place beside it")
+        reason = "does not stand at the place beside it" if places else "has no place beside it"
+        yield from (f"{BRIEF}:{row}: {what} {reason}" for what in lacking(claim, "\n".join(proof)))
 
 
 def line_of(text: str, at: int) -> int:
@@ -214,6 +227,24 @@ def open_facts(text: str) -> list[Fact]:
     rows = [(row, FACT.fullmatch(line)) for row, line in enumerate(text.split("\n"), 1)]
     facts = [(row, found[1].strip("\"'").split()) for row, found in rows if found]
     return [(row, re.compile(rf"(?<!\w){r'\s+'.join(map(re.escape, words))}(?!\w)", re.IGNORECASE)) for row, words in facts if words]
+
+
+def listed(text: str, key: str) -> list[str]:
+    """Returns:
+        The entries of a key of listen.yml, written as `[a, b]`, as one `- a`
+        a line or as one plain word.
+    """
+    found = re.search(rf"^{key}:[ \t]*(?:\[([^\]]*)\]|((?:\n[ \t]*- .*)+)|(.*))", text, re.MULTILINE)
+    if not found:
+        return []
+    entries = re.findall(r"- (.*)", found[2]) if found[2] else (found[1] or found[3] or "").split(",")
+    return [entry.strip(" \t\"'") for entry in entries if entry.strip()]
+
+
+def unasked(listen: str, drafts: list[Draft]) -> list[str]:
+    channels = [channel for channel in listed(listen, "channels") if channel != CHANGELOG]
+    wanted = len(channels) * len(listed(listen, "languages"))
+    return [f"{LISTEN}: asks for {wanted} drafts, {len(drafts)} are named"] if len(drafts) < wanted else []
 
 
 def length(text: str, unit: str) -> int:
@@ -264,6 +295,7 @@ def findings(repo: Path, folder: Path, drafts: list[Draft]) -> list[str]:
     return [
         *([f"{folder}: lies inside the repository, where a commit would publish it"] if inside else []),
         *(f"{LISTEN}: no {key}" for key in KEYS if not re.search(rf"^{key}:", listen, re.MULTILINE)),
+        *unasked(listen, drafts),
         *told(brief, facts, BRIEF),
         *unproven(repo, masked(brief, facts), tag[1] if tag else ""),
         *checked(folder, drafts, known),
