@@ -159,7 +159,7 @@ def session_state(sid: str, read: Reading, offices: list[dict], late: list[tuple
     return "working" if busy else "alive"
 
 
-def presence(*fields: *tuple[dict[str, dict], dict[str, str], str, list[dict], list[dict], float]) -> dict[str, str]:
+def presence(*fields: "*tuple[dict[str, dict], dict[str, str], str, list[dict], list[dict], float]") -> dict[str, str]:
     """Args:
         fields: the fields of Reading in their order.
 

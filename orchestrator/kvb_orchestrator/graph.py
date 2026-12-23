@@ -153,7 +153,7 @@ def node(place: Place, scene: Scene, tasks: list[dict]) -> dict:
     }
 
 
-def graph(*read: *tuple[list[dict], list[dict], dict[str, dict], list[dict], tuple[float, float], Directory]) -> dict:
+def graph(*read: "*tuple[list[dict], list[dict], dict[str, dict], list[dict], tuple[float, float], Directory]") -> dict:
     """Args:
         read: the fields of Scene in their order.
 

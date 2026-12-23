@@ -315,7 +315,7 @@ class People(Database):
         found = [row for row in self.credentials(principal) if row["service"] == service]
         return found[0] if found else None
 
-    def keep_credential(self, *told: *tuple[str, str, str, str, str, float]) -> None:
+    def keep_credential(self, *told: "*tuple[str, str, str, str, str, float]") -> None:
         """Args:
             told: the fields of CredentialState in their order.
         """

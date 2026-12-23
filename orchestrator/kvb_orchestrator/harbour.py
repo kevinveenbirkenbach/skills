@@ -232,7 +232,7 @@ def art_level(entry: dict, level: str) -> str | None:
     return next((key for key in entry.get("art", {}) if key.lower() == level), None)
 
 
-def picture(templates: jinja2.Environment, *fields: *tuple[str, str, str | None, str, str]) -> tuple[str, bytes]:
+def picture(templates: jinja2.Environment, *fields: "*tuple[str, str, str | None, str, str]") -> tuple[str, bytes]:
     """Args:
         templates: the hub's template environment.
         fields: the fields of Tile in their order, as TILE_ROUTE groups them.

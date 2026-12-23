@@ -218,7 +218,7 @@ class Flows(Database):
     def find(self, repo: str, source: str, target: str) -> dict | None:
         return next((edge for edge in self.listed() if (edge["repo"], edge["from"], edge["to"]) == (repo, source, target)), None)
 
-    def add(self, *fields: *tuple[str, str, str, str, dict | None, float]) -> dict:
+    def add(self, *fields: "*tuple[str, str, str, str, dict | None, float]") -> dict:
         """Args:
             fields: the fields of NewEdge in their order.
 
@@ -256,7 +256,7 @@ class Flows(Database):
         with self.transaction() as db:
             db.execute("UPDATE edges SET mirrored = 1 WHERE id = ?", (edge_id,))
 
-    def record(self, *fields: *tuple[int, str, str, list[str], int | None, str | None, float]) -> None:
+    def record(self, *fields: "*tuple[int, str, str, list[str], int | None, str | None, float]") -> None:
         """Args:
             fields: the fields of Run in their order.
         """
