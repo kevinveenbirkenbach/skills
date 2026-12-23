@@ -7,8 +7,14 @@ description: >
 ---
 
 Find what makes the change unlawful to distribute, reading licence
-texts under German and EU law; not legal advice. Read
-`${CLAUDE_SKILL_DIR}/checks.md` before step 2.
+texts under German and EU law; not legal advice.
+
+**In a cloud session** (`CLAUDE_CODE_REMOTE=true`) follow
+`${CLAUDE_SKILL_DIR}/cloud.md` in place of everything below: its script,
+`${CLAUDE_SKILL_DIR}/scripts/legal_scope.py`, names what to judge, and
+nothing there waits for an answer.
+
+Everywhere else read `${CLAUDE_SKILL_DIR}/checks.md` before step 2.
 
 1. **Target**: the staging index before a commit; a given `<ref>` or
    `<a>..<b>`; else the index if non-empty, else `HEAD`.
