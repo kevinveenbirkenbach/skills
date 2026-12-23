@@ -166,7 +166,7 @@ class TestQueueCleanup(unittest.TestCase):
         return entry
 
     def verdict(self, job: dict) -> str:
-        [found] = [verdict for verdict, jobs in self.cleanup.judge([job]).items() if jobs]
+        [found] = [verdict for verdict, jobs in self.cleanup.locks.judge(self.cleanup.queue, [job]).items() if jobs]
         return found
 
     def queue(self, *entries: object) -> None:
@@ -290,7 +290,7 @@ class TestQueueCleanup(unittest.TestCase):
         self.kill(self.holder(self.lock_file(inherited), "child"))
         dead = self.dead("waiting")
         self.queue(inherited, dead)
-        self.assertEqual(self.cleanup.lock_file(inherited["lock"]), self.cleanup.HELD)
+        self.assertEqual(self.cleanup.locks.lock_file(self.cleanup.queue, inherited["lock"]), self.cleanup.HELD)
         code, out = self.round()
         self.assertEqual((code, self.entries()), (0, [inherited]))
         self.assertTrue(self.rows()[1]["text"].endswith(": test-2; held by a living process, not deleted: test-1."), self.rows()[1]["text"])
@@ -362,13 +362,13 @@ class TestQueueCleanup(unittest.TestCase):
                     (proc / "locks").mkdir()
                 elif text is not None:
                     (proc / "locks").write_text(text, encoding="utf-8")
-                with mock.patch.object(self.cleanup, "PROC", proc):
+                with mock.patch.object(self.cleanup.locks, "PROC", proc):
                     self.assertEqual(self.round(), self.nothing(0, 1, 0))
         self.assertEqual((self.entries(), self.rows()), ([job], []))
         control = self.home / "control"
         control.mkdir()
         (control / "locks").write_text(own, encoding="utf-8")
-        with mock.patch.object(self.cleanup, "PROC", control):
+        with mock.patch.object(self.cleanup.locks, "PROC", control):
             self.assertEqual(self.verdict(job), "dead")
 
     def test_lock_lines_name_every_line_of_any_type_pid_or_waiting_state_and_refuse_any_other(self):
@@ -386,7 +386,7 @@ class TestQueueCleanup(unittest.TestCase):
             encoding="utf-8",
         )
         self.assertEqual(
-            self.cleanup.lock_lines(proc),
+            self.cleanup.locks.lock_lines(proc),
             {(0, 0x2D, 555), (0, 0x2D, 556), (0, 0x2D, 557), (0, 0x2D, 558), (0xFD, 1, 777), (0x103, 2, 888), (0, 0x2D, 12345678901)},
         )
         odd = {"garbage": "garbage\n", "no inode": "7: FLOCK  ADVISORY  WRITE 106 <none>:0 0 EOF\n", "blank": "\n",
@@ -394,11 +394,11 @@ class TestQueueCleanup(unittest.TestCase):
         for name, line in odd.items():
             with self.subTest(name):
                 (proc / "locks").write_text(first + line, encoding="utf-8")
-                self.assertIsNone(self.cleanup.lock_lines(proc))
+                self.assertIsNone(self.cleanup.locks.lock_lines(proc))
         (proc / "locks").write_text("", encoding="utf-8")
-        self.assertEqual(self.cleanup.lock_lines(proc), set())
+        self.assertEqual(self.cleanup.locks.lock_lines(proc), set())
         (proc / "locks").unlink()
-        self.assertIsNone(self.cleanup.lock_lines(proc))
+        self.assertIsNone(self.cleanup.locks.lock_lines(proc))
 
     def test_a_job_that_dies_after_the_snapshot_waits_for_the_next_round_and_one_living_again_stays(self):
         revived, later = self.dead("waiting"), self.entry("active")
@@ -467,7 +467,7 @@ class TestQueueCleanup(unittest.TestCase):
         state = {"round": "12:00", "chair": "Main", "jobs": [{"id": i, "lock": f"{n}-{n}", "status": "waiting", "kind": "test"}
                  for n, i in enumerate(ids)], "held": ids, "unclear": ids, "malformed": 3, "deadline": time.time() + WINDOW,
                  "window": WINDOW, "delete": ids}
-        for text in (self.cleanup.ask(state), self.cleanup.warn(state)):
+        for text in (self.cleanup.announcing.ask(self.cleanup.radio, state), self.cleanup.announcing.warn(self.cleanup.radio, state)):
             with self.subTest(text=text[:40]):
                 self.assertLess(len(text), self.cleanup.radio.untrusted.LIMIT)
                 self.assertIn(", +44 more", text)
