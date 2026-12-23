@@ -229,7 +229,7 @@ CASES = [
     ("never", [["*.glb", "assets/é/*"]], signing.never_item(["*.glb", "assets/é/*"])),
     ("reveal", ["review", "r1", ["b.py", "é.py", "\U0001F600.py", "a.py", "Ａ.py"]], revealing.reveal_item("review", "r1", sorted(["b.py", "é.py", "\U0001F600.py", "a.py", "Ａ.py"]))),
     ("matrix", ["p" * 16, "@a:example.org", "  hi there \n"], humans.shapes.matrix_item("p" * 16, "@a:example.org", "hi there")),
-    ("person", ["remove", "p" * 16, {"name": "Al", "github": "al", "openproject": "", "matrix": ""}], humans.person_item("remove", "p" * 16, "Al", "al", "", "")),
+    ("person", ["remove", "p" * 16, {"name": "Al", "github": "al", "openproject": "", "matrix": ""}], humans.person_item("remove", "p" * 16, humans.PersonFields("Al", "al", "", ""))),
     ("identity", ["assign", "github", "al", "p" * 16], humans.identity_item("assign", "github", "al", "p" * 16)),
     ("principal", ["p" * 16, "internal", ["operator", "agent"]], humans.principal_item("p" * 16, "internal", ["operator", "agent"])),
     ("rule", [RULE, "0123456789abcdef"], python_rule(RULE, "0123456789abcdef")),

@@ -62,7 +62,7 @@ class TestSuggestions(unittest.TestCase):
 class TestRecord(unittest.TestCase):
     def item(self, **changes: str) -> dict:
         fields = {**ALICE, **changes}
-        return humans.person_item(fields["action"], fields["id"], fields["name"], fields["github"], fields["openproject"], fields["matrix"])
+        return humans.person_item(fields["action"], fields["id"], humans.PersonFields(fields["name"], fields["github"], fields["openproject"], fields["matrix"]))
 
     def test_each_id_is_optional_but_one_is_needed(self):
         for changes in ({}, {"openproject": "", "matrix": ""}, {"github": "", "matrix": ""}, {"github": "", "openproject": ""}):
