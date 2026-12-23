@@ -13,9 +13,11 @@ that is not installed: do its step by hand.
   cloud-agent ask --way "<way taken>" "<question>"
   ```
 
-  Only what the owner alone decides gets `--operator` with one word: `money`,
-  `access` (rights, passwords), `delete` (what others made), `public-name`
-  (public under the owner's name) or `risk` (legal, security).
+  Both texts are one line in your own words, at most 500 characters, without
+  a backtick, a `$` or a double quote. Only what the owner alone decides gets
+  `--operator` with one word: `money`, `access` (rights, passwords), `delete`
+  (what others made), `public-name` (public under the owner's name) or `risk`
+  (legal, security).
 
 - **Step 3, no code graph.** Without its tools read with grep and `git log`.
 - **Step 6, the pull request is the register.** It outlives this machine.
@@ -26,14 +28,15 @@ that is not installed: do its step by hand.
 
 ## The plan in the description
 
-Read the description into `$plan`, a file outside the repository. A shell
-forgets its variables, so set `plan` and `number` in each call that uses them.
-Without a pull request the second line ends with its reason: push the branch,
-open a draft, then read again.
+Read the description into `$plan`, a file outside the repository. What comes
+out is the number of the pull request. A shell forgets its variables, so set
+`plan` and `number` in each call that uses them. Without a pull request the
+call ends with that reason: push the branch, open a draft, then read again.
 
 ```bash
-number=$(gh api "repos/{owner}/{repo}/pulls?state=open&head={owner}:$(git branch --show-current)" --jq '.[0].number // empty')
-gh api "repos/{owner}/{repo}/pulls/${number:?this branch has no open pull request yet}" --jq '.body // ""' > "${plan:?}"
+branch=$(git branch --show-current)
+number=$(gh api --method GET "repos/{owner}/{repo}/pulls" -f state=open -F head="{owner}:${branch:?no branch is checked out}" --jq '.[0].number // empty')
+gh api "repos/{owner}/{repo}/pulls/${number:?this branch has no open pull request yet}" --jq '.body // ""' > "${plan:?}.old" && cp "$plan.old" "$plan" && echo "$number"
 ```
 
 Put the plan into the section `## Plan` of that file, at its end when there is
@@ -52,15 +55,19 @@ Assumptions: <what the plan rests on>
 Open questions: <question, way taken>
 ```
 
-Then write it back, and do both again at every tick:
+Then write it back, and do both again at every tick. Everybody can read it: an
+unfixed security hole goes only into `PRIVATE.md` of the hand-over. When it
+says `differ`, somebody wrote in between and nothing was sent: read again and
+put your change into the new text.
 
 ```bash
-gh api --method PATCH "repos/{owner}/{repo}/pulls/${number:?}" -F body=@"${plan:?}" --jq .html_url
+gh api "repos/{owner}/{repo}/pulls/${number:?}" --jq '.body // ""' | cmp - "${plan:?}.old" && gh api --method PATCH "repos/{owner}/{repo}/pulls/$number" -F body=@"$plan" --jq .html_url
 ```
 
 ## What stays undone here
 
 Every item is one commit, pushed to your own branch at once: this machine and
-all it holds are gone after the session. A push to main, a merge, a release, a
-publication and a deploy are not yours, also when the task asks for one:
-prepare it up to that step and name the step in one line under "Out of scope".
+all it holds are gone after the session. A push to another branch, a merge, a
+tag, a release, a publication, a deploy, a change of settings, rights, secrets
+or another repository are not yours, also when the task asks for one: prepare
+it up to that step and name the step in one line under "Out of scope".
