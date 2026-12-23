@@ -240,6 +240,14 @@ class TestTrack(CloudCase):
         subprocess.run(["git", "checkout", "-q", "-b", "other"], cwd=self.repo, env=self.env, check=True)
         self.assertIn("rest: not yours", self.track("add", "pr", REPO, "42").stderr)
 
+    def test_a_run_still_going_is_not_green_though_all_jobs_so_far_passed(self):
+        self.red()
+        self.answer("actions/runs/7", {"text": json.dumps({**json.loads(run_meta(BRANCH)["text"]), "id": 7, "status": "in_progress"})})
+        self.answer("actions/runs/7/jobs", {"items": [job(2, "success")]})
+        done = self.track("poll", self.add("run", REPO, "7")[0])
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("rest: run 7 is not done", done.stderr)
+
     def test_the_default_branch_is_nobodys_own_even_when_checked_out(self):
         subprocess.run(["git", "checkout", "-q", "-b", "trunk"], cwd=self.repo, env=self.env, check=True)
         self.assertIn("rest: yours", self.track("add", "branch", REPO, "trunk").stderr)
@@ -328,7 +336,7 @@ class TestNineMinutes(CloudCase):
         with mock.patch.dict(os.environ, self.env), contextlib.redirect_stderr(said_out):
             interval, timeout = self.module("rest").capped("track", 60, 540)
         self.assertEqual((interval, said_out.getvalue()), (60, ""))
-        self.assertTrue(530 < timeout <= 540)
+        self.assertTrue(470 < timeout <= 480)
 
     def test_a_long_wait_looks_several_times_and_ends_within_nine_minutes(self):
         self.answer("issues?state=open", {"items": []})
@@ -348,7 +356,19 @@ class TestNineMinutes(CloudCase):
                 mock.patch.object(track.REST, "gh", gh), contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(track.main(["wait", target, "--interval", "1800", "--timeout", "21600"]), 0)
         self.assertGreater(len(looks), 1)
-        self.assertTrue(0 < now[0] - track.REST.START <= 540)
+        self.assertTrue(0 < now[0] - track.REST.START <= 480)
+
+    def test_a_long_wait_for_a_file_ends_within_nine_minutes_too(self):
+        with mock.patch.dict(os.environ, self.env):
+            wait = self.module("wait")
+        now = [wait.REST.START]
+
+        def sleep(seconds: float) -> None:
+            now[0] += seconds
+
+        with mock.patch.dict(os.environ, self.env), mock.patch.object(time, "monotonic", lambda: now[0]), mock.patch.object(time, "sleep", sleep), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(wait.main(["--interval", "1800", "--timeout", "21600", f"mtime:{self.base / 'none'}"]), 0)
+        self.assertTrue(0 < now[0] - wait.REST.START <= 480)
 
     def test_a_hanging_gh_ends_with_the_call(self):
         (self.bin / "gh").write_text("#!/bin/sh\nexec sleep 30\n", encoding="utf-8")
@@ -373,6 +393,16 @@ class TestWait(CloudCase):
         self.assertEqual((done.returncode, done.stdout), (10, f"{probe}: 0 -> 1\n"))
         self.assertEqual(self.wait(probe).returncode, 0)
 
+    def test_a_probe_that_is_gone_is_reported_once_and_then_an_error(self):
+        copy = self.base / "copy"
+        shutil.copytree(self.repo, copy)
+        commit = ["git", "-c", "user.name=A", "-c", "user.email=a@example.org", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "--no-verify", "-m", "a"]
+        subprocess.run(commit, cwd=copy, env=self.env, check=True)
+        probe = f"ref:{copy}:HEAD"
+        self.assertEqual(self.wait(probe).returncode, 0)
+        shutil.rmtree(copy)
+        self.assertEqual([self.wait(probe).returncode for _ in range(2)], [10, 3])
+
     def test_a_queue_the_session_does_not_have_is_unreadable_not_absent(self):
         done = self.wait("queue:gate-1")
         self.assertEqual((done.returncode, done.stdout), (3, ""))
@@ -386,7 +416,12 @@ class TestInstalled(CloudCase):
                 "--contract", str(REPO_ROOT / "cloud" / "CLAUDE.md"), "--home", str(self.home)]
         done = subprocess.run(argv, capture_output=True, text=True, check=False, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual({path.name for path in (self.home / ".claude" / "skills").iterdir()}, {f"kvb-ci-{name}" for name in NAMES})
+        installed = self.home / ".claude" / "skills"
+        self.assertEqual({path.name for path in installed.iterdir()}, {f"kvb-ci-{name}" for name in NAMES})
+        shutil.copytree(self.skills / "kvb-org-organize", installed / "kvb-org-organize")
+        for script in ("kvb-ci-track/scripts/track.py", "kvb-ci-observe/scripts/wait.py", "kvb-ci-artifacts/scripts/ci_failures.py"):
+            told = subprocess.run([sys.executable, str(installed / script), "--help"], env=self.env, capture_output=True, text=True, check=False, timeout=60)
+            self.assertEqual((told.returncode, told.stderr), (0, ""), script)
 
 
 if __name__ == "__main__":

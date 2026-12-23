@@ -198,10 +198,11 @@ def kept(probes: Sequence[str]) -> Path:
 def first(probes: Sequence[str]) -> tuple[dict[str, str], bool]:
     """Returns:
         The baseline and whether it is the one the last call with these
-        probes left, as only a cloud session keeps it.
+        probes left, as only a cloud session keeps it; one with a probe that
+        was GONE is taken anew.
     """
     last = read_json(kept(probes)) if REST.cloud() else {}
-    return (last, True) if last else (snapshot(probes, True), False)
+    return (last, True) if last and GONE not in last.values() else (snapshot(probes, True), False)
 
 
 def keep(probes: Sequence[str], values: dict[str, str]) -> None:

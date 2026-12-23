@@ -38,7 +38,8 @@ from types import ModuleType
 
 COUNCILROOT = Path(__file__).resolve().parents[2] / "kvb-org-organize" / "scripts" / "councilroot.py"
 CALL_SECONDS = 540
-LOOK_SECONDS = 240
+LAST_LOOK_SECONDS = 60
+LOOK_SECONDS = 200
 START = time.monotonic()
 FULL_PAGE = 100
 ESCAPES = "--allow-escape-sequences"
@@ -57,6 +58,8 @@ LOG = re.compile(r"/actions/jobs/\d+/logs$")
 ALERTS = re.compile(r"/(?:code|secret)-scanning/alerts")
 HEAD_RUNS = re.compile(r"/actions/runs\?head_sha=(\w+)")
 RUN_JOBS = re.compile(r"/actions/runs/(\d+)/jobs")
+RUN = re.compile(r"/actions/runs/(\d+)$")
+STATES: dict[str, str] = {}
 NOTED: set[str] = set()
 
 
@@ -77,17 +80,19 @@ def left() -> float:
 def capped(tool: str, interval: float, timeout: float) -> tuple[float, float]:
     """Returns:
         (interval, timeout) unchanged outside a cloud session; there the
-        timeout is cut to what is left of this call's CALL_SECONDS, and one
+        timeout is cut to what is left of this call's CALL_SECONDS, less
+        LAST_LOOK_SECONDS in which a look begun last can still end, and one
         above CALL_SECONDS also cuts the interval to LOOK_SECONDS and says so
         in one stderr line of tool.
     """
     if not cloud():
         return interval, timeout
+    longest = left() - LAST_LOOK_SECONDS
     if timeout <= CALL_SECONDS:
-        return interval, min(timeout, left())
+        return interval, min(timeout, longest)
     every = min(interval, LOOK_SECONDS)
     print(f"{tool}: a cloud session looks every {every:g} s for {CALL_SECONDS} s at most, not for {timeout:g}; exit 0 means nothing new so far, call again", file=sys.stderr)
-    return every, left()
+    return every, longest
 
 
 def note(text: str) -> None:
@@ -310,6 +315,7 @@ def comments(argv: list[str]) -> str:
     repo, number = f"{fields['owner']}/{fields['name']}", fields["number"]
     found = pull(repo, number)
     own = mine(found["repo"], found["branch"])
+    note(whose(found["repo"], found["branch"]))
 
     def node(item: dict) -> dict:
         login = (item["user"] or {}).get("login")
@@ -329,32 +335,39 @@ def comments(argv: list[str]) -> str:
     return json.dumps({"data": {"repository": {"pullRequest": answer}}})
 
 
-def verdict(jobs: list[dict]) -> str:
+def verdict(jobs: list[dict], ended: bool) -> str:
     """Args:
-        jobs: {name, status, conclusion} of every job of one run.
+        jobs: {name, status, conclusion} of every job of one run so far; one
+            that needs another joins the list only after that one.
+        ended: whether the run itself is completed.
     """
     red = [job["name"] for job in jobs if job["conclusion"] not in FINE]
-    going = sum(job["status"] != "completed" for job in jobs)
+    passed = sum(job["conclusion"] == "success" for job in jobs)
     if red:
         return f"is red: {len(red)} of {len(jobs)} jobs failed: {', '.join(red[:NAMED])}{' ...' if len(red) > NAMED else ''}"
-    if going:
-        return f"is not done: {going} of {len(jobs)} jobs still go"
-    if all(job["conclusion"] == "skipped" for job in jobs):
-        return "ran no job: nothing was checked, not green (skipped for a draft, not started yet, or a broken workflow file)"
-    return f"is green: {sum(job['conclusion'] == 'success' for job in jobs)} of {len(jobs)} jobs passed, none failed"
+    if not ended:
+        return f"is not done: {passed} of {len(jobs)} jobs passed so far, none failed"
+    if not passed:
+        return "ran no job: nothing was checked, not green (skipped for a draft, or a broken workflow file)"
+    return f"is green: {passed} of {len(jobs)} jobs passed, none failed"
 
 
 def judge(path: str, text: str) -> None:
     """Args:
         path: a GET just answered; the runs of a commit get a note when there
-            is none, the jobs of a run get its verdict().
-        text: its answer, one JSON object per line.
+            is none, the jobs of a run get its verdict() with the status the
+            run had when it was asked for before them.
+        text: its answer, one JSON object per line, for a single run one.
     """
-    commit, run = HEAD_RUNS.search(path), RUN_JOBS.search(path)
+    commit, run, jobs = HEAD_RUNS.search(path), RUN.search(path), RUN_JOBS.search(path)
     if commit and not text.strip():
         note(f"no Actions run for commit {commit[1][:10]}: nothing was checked, not green ([skip ci], or not started yet)")
+    if commit:
+        STATES.update((str(found["id"]), found["status"]) for found in map(json.loads, text.splitlines()))
     if run:
-        note(f"run {run[1]} {verdict([json.loads(line) for line in text.splitlines()])}")
+        STATES[run[1]] = json.loads(text)["status"]
+    if jobs:
+        note(f"run {jobs[1]} {verdict([json.loads(line) for line in text.splitlines()], STATES.get(jobs[1]) == 'completed')}")
 
 
 def rest(argv: list[str]) -> str:
