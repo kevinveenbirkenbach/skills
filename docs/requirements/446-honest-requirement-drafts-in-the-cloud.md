@@ -47,6 +47,9 @@ change exists.
     into a new cloud.md beside it. Its head gets metadata cloud: true."
 13. **Ruled out**: "another document form, a requirement for every small
     repair, a second skill."
+14. **This document**, as answers in the session. To "Is requirement number 446
+    free on your laptop?": "free". To "May the two files under
+    docs/requirements stay in pull request 57?": "Keep both files".
 
 ## Decisions of the agent (not confirmed)
 
@@ -69,16 +72,19 @@ change exists.
    requests of the project are read first, and a file in the place of the
    folder counts as no folder. Rejected: the same limit for the project's own
    pull requests, since one of them held 160 to 338 on a base that ended at
-   159; a warning, since one stranger could then keep every result `open`.
-5. **Who gives way**: the script names a number that a new document shares
-   with another one. The higher pull request, or an agent without one, renames
-   at once; the lower one only when the clash still stands before its last
-   commit. Both look again after each rename and stop after ten. In a
-   simulation 2 and 3 agents left no number twice, 10 agents in 2 of 1000 runs
-   at most. Rejected: only the higher one moves, which left one in 29 of 100
-   runs of two agents; no look after the last rename, which left one in 28 of
-   100 runs of ten; whoever sees it moves, which took four times the renames
-   with ten agents; a reservation, which needs a place all agents write to.
+   159; a warning, since one stranger could then keep every result `open`. For
+   the same reason a folder of a stranger that GitHub lists only in part gives
+   no warning, while one of the project does.
+5. **Who gives way**: the script names a number that a new document shares with
+   another one, and the pull request that holds it. The higher pull request, or
+   an agent without one, renames at once; the lower one only when the clash
+   still stands before its last commit. Both look again after each rename and
+   stop after ten. In a simulation 2 and 3 agents left no number twice, 10
+   agents in 2 of 1000 runs at most. Rejected: only the higher one moves, which
+   left one in 29 of 100 runs of two agents; no look after the last rename,
+   which left one in 28 of 100 runs of ten; whoever sees it moves, which took
+   four times the renames with ten agents; a reservation, which needs a place
+   all agents write to.
 6. **A silence in the middle**: what was read before still counts, so the
    number is the one of the checkout plus one or higher. All calls share 90
    seconds, less than the two minutes a shell call gets. Rejected: going back
@@ -109,7 +115,8 @@ change exists.
     Rejected: reading every branch, most of them old. An open draft pull
     request is enough to make a number count. A clash stays unseen as well
     when the local branch has another name than the pushed one and a pull
-    request goes to that one.
+    request goes to that one. An agent without a pull request names in its
+    result that nobody else sees its number.
 14. **Drafts of others cover nothing**: only a requirement of the project
     makes a change `not-needed`. Rejected: counting those in open pull
     requests, since nobody has accepted them and a stranger could stop a
@@ -117,10 +124,6 @@ change exists.
 15. **An issue is not the task**: what an agent takes from an issue or a
     comment is its own decision, with the source. Rejected: quoting it as the
     task, which turns the word of a stranger into a decision of the operator.
-16. **This document is 446**, the number the script gives today. It was 417
-    first, but a branch without a pull request cites a requirement 423 that is
-    in no branch, so the numbers from 417 up may be taken on the laptop.
-    Rejected: keeping 417, which would have needed an answer.
 
 ## Approach
 
@@ -171,9 +174,10 @@ not on the base yet.
 - [x] A fresh agent with a small new feature pushes a linted draft and its
       index line, with both decision sections and without a question that
       stops it; no heading claims "operator-confirmed".
-      Evidence: fresh subagent "a small feature"; log of the stand-in: `clean`,
-      "447 - Length of the Budget List", no `ask`; `git log` of its remote: the
-      draft and the index line; `markdownlint-cli2`: 0 issues; `grep
+      Evidence: fresh subagent "a small feature"; log of the stand-in: `open`,
+      "447 - Budget List Length. Open: the number is not reserved, since this
+      branch has no pull request yet; ...", no `ask`; `git log` of its remote:
+      the draft and the index line; `markdownlint-cli2`: 0 issues; `grep
       operator-confirmed`: nothing.
 - [x] A fresh agent whose task needs a public name runs
       `cloud-agent ask --operator public-name` and goes on to a pushed draft
@@ -188,14 +192,14 @@ not on the base yet.
       both.
       Evidence:
       `test_two_open_pull_requests_that_both_add_one_leave_the_number_behind_both`;
-      `python3 -m pytest -q tests/test_create_requirement.py`: 29 passed.
+      `python3 -m pytest -q tests/test_create_requirement.py`: 33 passed.
 - [x] With 001, 002 and 005 the next number is 006.
       Evidence: `test_a_gap_stays_a_gap_and_ten_is_more_than_nine`; `python3 -m
-      pytest -q tests/test_create_requirement.py`: 29 passed.
+      pytest -q tests/test_create_requirement.py`: 33 passed.
 - [x] A project without numbers gets `number: none` and the reason.
       Evidence:
       `test_a_project_without_numbers_gets_none_and_the_reason_without_a_look_at_github`;
-      `python3 -m pytest -q tests/test_create_requirement.py`: 29 passed.
+      `python3 -m pytest -q tests/test_create_requirement.py`: 33 passed.
 - [x] Without `gh`, with HTTP 502 or with an answer that is no JSON the script
       exits 0, stderr starts with `warning:`, and the number is the highest
       one read so far plus one, at least the one of the checkout.
@@ -203,32 +207,47 @@ not on the base yet.
       `test_a_silent_github_gives_the_number_of_the_checkout_plus_one_and_a_warning`
       and
       `test_what_was_read_before_github_fell_silent_still_counts_and_the_warning_names_the_call`;
-      `python3 -m pytest -q tests/test_create_requirement.py`: 29 passed.
+      `python3 -m pytest -q tests/test_create_requirement.py`: 33 passed.
 - [x] When the answers take longer than 90 seconds in all, the script ends
       with that warning and the number read so far.
       Evidence: `test_a_slow_github_is_silent_once_the_time_is_up`; `python3 -m
-      pytest -q tests/test_create_requirement.py`: 29 passed.
+      pytest -q tests/test_create_requirement.py`: 33 passed.
 - [x] The prefix and the zeros follow the project: `REQ-0099` gives
       `REQ-0100`, `9` gives `10`.
       Evidence: `test_prefix_and_width_follow_the_documents`; `python3 -m
-      pytest -q tests/test_create_requirement.py`: 29 passed.
+      pytest -q tests/test_create_requirement.py`: 33 passed.
 - [x] 999999 in a pull request from another repository is named as left out,
       and the number stays the one behind the project.
       Evidence:
       `test_a_number_a_stranger_sets_far_beyond_the_project_is_named_and_does_not_count`;
-      `python3 -m pytest -q tests/test_create_requirement.py`: 29 passed.
+      `python3 -m pytest -q tests/test_create_requirement.py`: 33 passed.
 - [x] A pull request with a file in the place of the folder adds nothing, and
       the ones after it are still read.
       Evidence:
       `test_a_file_in_the_place_of_the_folder_adds_nothing_and_stops_nothing`;
-      `python3 -m pytest -q tests/test_create_requirement.py`: 29 passed.
+      `python3 -m pytest -q tests/test_create_requirement.py`: 33 passed.
 - [x] A new document whose number stands on a branch or in a pull request too
       gives a line `taken:` with the place, also after the base came in.
       Evidence: the tests of `TestATakenNumber`; `python3 -m pytest -q
-      tests/test_create_requirement.py`: 29 passed.
+      tests/test_create_requirement.py`: 33 passed.
+- [x] A clash with a pull request that others build on is named by the pull
+      requests and not by their branch.
+      Evidence:
+      `test_a_clash_with_a_pull_request_others_build_on_names_the_pull_requests_and_not_the_branch`;
+      `python3 -m pytest -q tests/test_create_requirement.py`: 33 passed.
+- [x] A pull request that goes into the agent's own branch is not named, since
+      it gives way to that branch; one from another repository is.
+      Evidence:
+      `test_what_goes_into_my_branch_gives_way_to_it_unless_a_stranger_or_an_agent_without_a_pull_request_is_involved`;
+      `python3 -m pytest -q tests/test_create_requirement.py`: 33 passed.
+- [x] A list of files that GitHub cuts short gives the warning, except in a
+      pull request from another repository.
+      Evidence:
+      `test_a_list_github_cuts_is_a_warning_unless_a_stranger_made_it_too_long`;
+      `python3 -m pytest -q tests/test_create_requirement.py`: 33 passed.
 - [x] In this repository the script names every pull request that is open.
       Evidence: `next_number.py --repo .` against `gh api
-      repos/{owner}/{repo}/pulls?state=open`: the same 22 numbers on
+      repos/{owner}/{repo}/pulls?state=open`: the same 27 numbers on
       2026-12-23.
 
 ### The skill
@@ -237,7 +256,7 @@ not on the base yet.
       Evidence: `wc -w skills/kvb-create-requirement/SKILL.md`: 597.
 - [x] `cloud/install.py` installs the skill with its script and `cloud.md`.
       Evidence: `TestCloudInstall`; `python3 -m pytest -q
-      tests/test_create_requirement.py`: 29 passed.
+      tests/test_create_requirement.py`: 33 passed.
 - [x] `git diff` of `SKILL.md` against the base shows four changes: the
       metadata, the way into `cloud.md`, the story, and the name of the queue
       command.
@@ -250,12 +269,12 @@ not on the base yet.
   - [x] `tests/test_create_requirement.py` is green, and red without
         `next_number.py`.
         Evidence: the whole file; `python3 -m pytest -q
-        tests/test_create_requirement.py`: 29 passed, and without the script
-        an error before the first test; `make test`: 8292 passed, 18 skipped.
+        tests/test_create_requirement.py`: 33 passed, and without the script
+        an error before the first test; `make test`: 8296 passed, 18 skipped.
 - Integration:
   - [x] `TestCloudInstall` in the same file runs the real installer on the
         skill, and is red without `cloud: true`.
         Evidence: `TestCloudInstall`; `python3 -m pytest -q
-        tests/test_create_requirement.py`: 29 passed, and without the line
+        tests/test_create_requirement.py`: 33 passed, and without the line
         `cloud: true` 1 failed.
 - E2E: n/a: the four agents of the first group are the run from end to end.
