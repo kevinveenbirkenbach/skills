@@ -9,9 +9,10 @@ description: >
 
 MEDUSA is a defensive AI-first security scanner (40,000+ patterns: CVEs, prompt injection, MCP tool poisoning, leaked secrets).
 
-**In a cloud session** (`CLAUDE_CODE_REMOTE=true`) follow
-`${CLAUDE_SKILL_DIR}/cloud.md` in place of everything below: other range, no
-`accept`, and what is found stays out of every public text.
+**In a cloud session** `${CLAUDE_SKILL_DIR}/cloud.md` replaces "Security value
+of a change": other range, no `accept`, and what is found stays out of every
+public text. `CLAUDE_CODE_REMOTE=true` marks one; where the runtime does not
+set it, set it yourself.
 
 ## Setup
 
