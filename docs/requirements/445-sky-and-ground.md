@@ -20,10 +20,10 @@ Nothing here has the owner's yes. Each point can be changed without touching a d
 
 ### The sky
 
-- **P1 Vendored, not loaded**: the 29 files of `<cosmos-sky>` v0.10.0 (commit `a14ce66eae3886a6498a54e63ae606c014f9381f`, 312 kB) lie in `orchestrator/vendor/cosmos/` with `LICENSE`, `NOTICE.md` and a `PIN.json` that holds a sha256 per file, as `vendor/rank/PIN.json` does. Reason: the hub works offline and the browser asks nobody. Rejected: loading cosmos from its own domain (a second host learns every visit, and the content policy would have to open); one bundled file (the sum per file of the release is lost).
-- **P2 The hub's settings are the one truth.** Cosmos remembers its own choices in a cookie that wins over the attributes. On load the hub writes its setting through `cosmos.settings`, and it follows `cosmos:change` when the operator uses the panel of cosmos. Reason: two memories drift apart. Rejected: leaving the choice to the cookie (another browser shows another ground); hiding the panel of cosmos (it carries the credits).
+- **P1 Vendored, not loaded**: the 29 files of `<cosmos-sky>` v0.10.0 (commit `a14ce66eae3886a6498a54e63ae606c014f9381f`, 312 kB) lie in `orchestrator/vendor/cosmos/` with `LICENSE`, `NOTICE.md` and a `PIN.json` that holds a sha256 per file, as `vendor/rank/PIN.json` does. Reason: the hub works offline and the browser asks nobody. Rejected: loading cosmos from its own domain (a second host learns every visit, and the content policy would have to open); one bundled file (the sum per file of the release is lost). The address carries the version (`/vendor/cosmos/0.10.0/cosmos.js`), because the browser keeps vendored files for a day and would mix old and new ones after an update.
+- **P2 The hub's settings are the one truth.** Cosmos remembers its own choices in a cookie that wins over the attributes. On load the hub writes its setting through `cosmos.settings`. A `cosmos:change` is saved only while the panel of cosmos is open (`cosmos.settings.open`); at any other time the hub writes its own setting back. Reason: two memories drift apart, and every program on another port of localhost can write that cookie. Rejected: leaving the choice to the cookie (another browser shows another ground); hiding the panel of cosmos (it carries the credits).
 - **P3 Light and dark follow the same sun.** The hub changes its colours at 4° sun height, cosmos fires `cosmos:change` only between its stages, and 4° lies inside one of them. The hub reads `--cosmos-sun-altitude` in the 30 s tick it already has and hands it to `Ambience.modeAt`. Reason: tried without it, a light page stood on a dark sky and the page counter could not be read. Rejected: a second sun calculation in the hub.
-- **P4 A saved place or the time zone**: latitude and longitude 0/0 mean "not set". Then the hub sets no place on `<cosmos-sky>`, which takes the town of the browser's time zone. The skyline and the weather stay off until a place is saved.
+- **P4 A saved place or the time zone**: latitude and longitude 0/0 mean "not set". Then the hub sets no place on `<cosmos-sky>`, which takes the town of the browser's time zone. The skyline and the weather stay off until a place is saved. The place never stands in the source of the page: the script of the page sets it from `/api/state`.
 - **P5 Key `h`** opens the exploring view of cosmos instead of the old "look at the sky". The hub's own view angle setting `space.sky` goes with the code that used it.
 
 ### The ground
@@ -42,8 +42,8 @@ Nothing here has the owner's yes. Each point can be changed without touching a d
 
 ### Skyline and weather
 
-- **P14 The hub loads one fixed block of tiles**, the tile of the place and its neighbours in every direction, whole, in the order of the rows, once: 3 × 3 tiles where a tile is at least 25 km wide, else 5 × 5. That always holds the 4 to 16 tiles `horizon.js` asks for. Tiles never change, so they are kept under `/state/sky/` until the place changes or the switch goes off. Reason: Amazon then learns the middle tile, a square of 17 to 33 km depending on the latitude, and nothing finer from the pattern. Rejected: passing on what the browser asks for (the pattern narrows the place); the proxy of the horizon role (it refuses a page on localhost).
-- **P15 A secret in the path guards both routes.** `horizon.js` and `weather.mjs` ask without cookies, so the session cannot guard them. The hub makes a random word at every start and puts it into `tiles="/sky/<word>"` and `source="/sky/<word>"`; only a page behind the session gets it. Rejected: open routes (any page in the browser could probe the place); a query (both libraries build the address themselves).
+- **P14 The hub loads one fixed block of tiles**, once, whole, in the order of the rows. The place is rounded to 0.01°, as `horizon.js` does; that names the middle tile, and from there on only the middle tile counts: `n = ceil(25 km / width of the middle tile at its edge nearer to the pole)`, and the block is `(2n + 1)²` tiles around it, so 9 or 25. It is loaded again only when the middle tile changes. Tiles never change, so they are kept under `/state/sky/` until then or until the switch goes off. Tried with 400,000 random places between 82° south and north: every place in one tile gives the same block, and the block always holds what `horizon.js` asks for. Reason: Amazon then learns the middle tile, a square of 17 to 33 km, and nothing finer from the pattern. Rejected: passing on what the browser asks for, or its own list of 4 to 16 tiles (the pattern narrows the place); the proxy of the horizon role (it refuses a page on localhost).
+- **P15 The session guards both routes, not a secret.** `horizon.js` and `weather.mjs` ask without cookies, but they call the `fetch` that `session.js` already wraps. For addresses below `/sky/` it adds the guard header `X-Kvb-Orchestrator` beside the token of the tab and sends the cookie, so both routes pass `admitted()` like every other route. Tried with both libraries: a signed-in page gets every tile and the weather, a page of another port gets nothing, and after the end of the session both routes refuse. Rejected: a random word in the path (it outlives the sign-out, stands in the page and in the log, and goes stale at every restart); open routes (any page in the browser could probe the place).
 - **P16 The hub names the cell.** It rounds the place to 0.1° once and hands this cell to `<weather-layer>`. Reason: Python and JavaScript round 47.65 differently, and a second rounding would ask for a neighbour that is refused.
 - **P17 Weather moves only where it is cheap**: `full` with a graphics card, `still` without one and with reduced motion. Reason: see Numbers. Rejected: full rain everywhere.
 
@@ -60,12 +60,12 @@ Each slice is one pull request and useful alone.
 
 | # | What the operator gets | Files | Waits for |
 | --- | --- | --- | --- |
-| 1 | Cosmos behind every page, the old sky code gone | `vendor/cosmos/**`; `kvb_orchestrator/handler.py` (`VENDOR`, `VENDOR_ROUTE` with folders); `kvb_orchestrator/settings.py` (`space.sky` goes); `templates/index.html.j2`, `style-base.css`, `page-sky.js`, `ambience.js`, `page-state.js`, `page-boot.js`, `page-timers.js`, `page-settings.js`, `page-palette.js`, `page-load.js`, `page-space-steer.js`, `page-keyboard.js`, `space-view.js`, `shortcuts.js`, `page-constants.js` | pull request 45, which changes the same styles |
+| 1 | Cosmos behind every page, the old sky code gone | `vendor/cosmos/**`; `kvb_orchestrator/handler.py` (`VENDOR`, `VENDOR_ROUTE` with folders); `kvb_orchestrator/settings.py` (`space.sky` goes); `vendor/fetch.py` (checks a map of files too); `templates/index.html.j2`, `style-base.css`, `page-sky.js`, `ambience.js`, `page-state.js`, `page-boot.js`, `page-timers.js`, `page-settings.js`, `page-palette.js`, `page-load.js`, `page-space-steer.js`, `page-keyboard.js`, `space-view.js`, `shortcuts.js`, `page-constants.js` | pull request 45, which changes the same styles |
 | 2 | The choice of the ground: own horizon or none, readable text on both | `kvb_orchestrator/settings.py` (`sky.ground`); `templates/page-settings.js`, `page-palette.js`, `page-sky.js`, `ambience.js` (`faint`), `style-base.css` | slice 1 |
 | 3 | The harbour as ground | new `templates/harbour/ground.js`; `templates/page-harbour.js` (scene without the page), `harbour/art/page.js` and `harbour/view/tint.js` (light by stage), `page-sky.js`, `app.js.j2`, `index.html.j2`, `style-base.css` | slice 2 |
 | 4 | The button and the large view, the tab gone | `templates/nav.js` (a list of shown tabs beside the list of known addresses, today one list is both), `page-harbour.js`, `harbour/island/page.js` and `stage.js`, `page-screens.js`, `page-palette.js`, `page-context.js`, `page-keyboard.js`, `shortcuts.js`, `keymap.js`, `index.html.j2`, `style-frame.css`, the harbour styles | slice 1; 3 and 4 may come in either order |
-| 5 | The real skyline | new `kvb_orchestrator/sky.py`; `handler.py`, `exchange.py` (the log), `settings.py` (`sky.skyline`), `view.py` (the word for the page); `page-settings.js`, `page-sky.js` | slice 2 |
-| 6 | The weather | `vendor/weather/**`; `kvb_orchestrator/sky.py`, `handler.py`, `settings.py` (`sky.weather`); `templates/index.html.j2`, `page-settings.js`, `page-sky.js`, `harbour/view/weather.js` | slice 5 for the guarded route; the answer to open question 2 |
+| 5 | The real skyline | new `kvb_orchestrator/sky.py`; `handler.py`, `exchange.py` (the log), `settings.py` (`sky.skyline`), `view.py` (`signed_changes`); `templates/session.js`, `page-settings.js`, `page-sky.js` | slice 2 |
+| 6 | The weather | `vendor/weather/**`; `kvb_orchestrator/sky.py`, `handler.py`, `settings.py` (`sky.weather`), `view.py` (`signed_changes`); `templates/index.html.j2`, `page-settings.js`, `page-sky.js`, `harbour/view/weather.js` | slice 5 for the guarded route; the answer to open question 2 |
 
 The map of the horizon repository is no slice here: it waits for the next cosmos release, which shows the line OpenStreetMap asks for.
 
@@ -82,32 +82,42 @@ The map of the horizon repository is no slice here: it waits for the next cosmos
 
 ## Security
 
-**What leaves the host.** Slices 1 to 4: nothing. Slice 5 and 6 only after the operator has turned the switch on with the passkey:
+**What leaves the host.** Slices 1 to 4: nothing. Slices 5 and 6 only after the operator has turned the switch on with the passkey:
 
 | To whom | When | What | What it tells |
 | --- | --- | --- | --- |
-| Amazon S3, `s3.amazonaws.com`, bucket `elevation-tiles-prod` | once, when the skyline is turned on or the place changes; a failed tile again after 15 minutes at the earliest | the address of the host and 9 or 25 tile numbers in a fixed block | that somebody at this address looks at a square of 17 to 33 km |
-| Open-Meteo, `api.open-meteo.com` | at most every 15 minutes while a page is open | the address of the host and one cell of 0.1° | an area of about 11 km, 7 km from west to east at 50° latitude |
+| Amazon S3, `s3.amazonaws.com`, bucket `elevation-tiles-prod`, and whoever reads the access log of that bucket | when the skyline is turned on or the middle tile changes, at most 3 blocks a day; a failed tile again after 15 minutes at the earliest | the address of the host and 9 or 25 tile numbers in a fixed block | that somebody at this address looks at a square of 17 to 33 km |
+| Open-Meteo, `api.open-meteo.com` | at most every 15 minutes while a page is open | the address of the host and one cell of 0.1° | an area of about 11 km, 7 km from west to east at 50° latitude; the times tell when the hub is in use |
+| The name server and every network on the way | the same times | both host names | that the host uses these two services, not which place |
 
-Both see the address of the host, which often tells the town by itself. The requests carry a plain name (`User-Agent: hub`), no cookie, no version, no referrer. The browser asks nobody but the hub.
+What stays true whatever the hub does, and what the text beside the switches says:
 
-**Content policy: no change.** `INDEX_CSP` in `kvb_orchestrator/view.py` stays as it is. Tried in Chromium with the unchanged policy: cosmos v0.10.0 with panel, exploring view, credits and skyline, and the weather layer with rain, reported no violation, and every request went to the hub's own address.
+- Both services see the address of the host, which often tells the town by itself. On a journey the hub still names the saved cell, so the other network and the home cell can be linked.
+- Two middle tiles after a corrected place tell that the place lies near their common edge. Near 31.4°, 64.7° and 77.7° latitude `horizon.js` changes its zoom inside a tile, and the square can shrink to a strip of 4 km.
 
-**One header more**: `Permissions-Policy: geolocation=()` on the page. The panel of cosmos has a button for the precise location. That place would win over the saved one and stay in the browser.
+**How the hub asks.** Both requests go through `transport.get` of the hub: https with a checked certificate, no redirect, a limit for time (10 s) and size. The two hosts are constants in the code, not a setting. The requests carry no `User-Agent`, no cookie and no referrer; `Host`, `Accept-Encoding` and `Connection` are all they say. The browser asks nobody but the hub.
+
+**Content policy: no change.** `INDEX_CSP` in `kvb_orchestrator/view.py` stays as it is. Tried in Chromium with the unchanged policy: cosmos v0.10.0 with panel, exploring view, credits and skyline, and the weather layer with rain, reported no violation, and every request went to the hub's own address. One part of cosmos does not work under it, and that is wanted: the switch for Wikipedia in its panel. The hub turns `wiki` off again at once and says "Wikipedia is not used in the hub".
+
+**No precise location.** The panel of cosmos has a button for it; the browser would then ask its own location service, and cosmos would keep the answer. The page sends `Permissions-Policy: geolocation=()`, and because not every browser follows that header, the first script of the page also takes `navigator.geolocation` away.
 
 **What an attacker in another tab could learn.**
 
 - Reading is closed: another origin cannot read an answer of the hub, and the hub sends no `Access-Control-Allow-Origin`.
-- Guessing is what the secret in the path stops. Without it a foreign page could load `<img src="http://127.0.0.1:<port>/sky/…/<tile>.png">` for many tiles and see from "loaded" or "failed" which block the hub knows. So every request without the right word gets the same `404`, before any place is compared, in constant time, whatever tile it names.
-- The two routes also check the `Host` header like every other route (a foreign name that points to 127.0.0.1 is refused), refuse `Sec-Fetch-Site` other than `same-origin`, and answer with `Cross-Origin-Resource-Policy: same-origin`.
-- With the right word the hub still serves only its own block and its own cell. It never fetches what a request names, so nobody can use it to reach other hosts.
-- Cookies are shared between all ports of localhost. The cookies of cosmos and weather hold choices, never a place.
+- Guessing is closed by the guard header. Without it a foreign page could load `<img src="http://127.0.0.1:<port>/sky/…/<tile>.png">` for many tiles and see from "loaded" or "failed" which block the hub knows. An image cannot carry the header, and a `fetch` with it is stopped by the browser before it is sent. The hub refuses before it looks at tile, cell or switch, so the refusal says nothing about them.
+- The two routes also check the `Host` header like every other route and answer with `Cross-Origin-Resource-Policy: same-origin` and `Cache-Control: no-store`.
+- Behind the guard the hub still serves only its own block and its own cell. It never fetches what a request names, so nobody can use it to reach other hosts.
+- **Cookies are shared between all ports of localhost.** Another local program that the operator opens as `http://localhost:<port>` receives the session cookie, and the cookie alone opens the page `/`. That is why the hub leaves the state out of the source of the page when sign-in is on, and why neither place nor cell may ever stand there. The cookies of cosmos and weather hold choices, never a place.
 
-**No log line names the place.** `log_request` and the error line of `attempt()` in `kvb_orchestrator/exchange.py` write the path, and the path of both routes holds tile or cell. They write `/sky/…` instead, without the word and without the rest. An error of a fetch is logged with its type and the host only.
+**No log line names the place.** The path of both routes holds tile or cell. The filter sits in `log_message` of `kvb_orchestrator/exchange.py`, through which every line goes, the refused and the malformed request too, and writes `/sky/…` for everything that contains `/sky/`. An error of a fetch is logged with its type and the host only; a thread is never named after an address. The console of the browser does name tiles that failed; it belongs to the operator alone.
 
-**What stays open, on purpose.** Whoever has a session of the hub reads the exact place in `/api/state`, as today. A real skyline on a shared screen or in a screenshot shows where the operator lives to somebody who knows the hills; the switch says so beside its label. A browser extension with access to the page sees everything in it.
+**The place itself.** Saving a place needs no passkey today. While the skyline or the weather is on it does, because each change makes the hub ask outside.
 
-**What comes in.** A tile is kept only if it is a PNG of 256 × 256 pixels below 1 MB; a weather answer only if it is JSON below 64 kB, and the hub passes on only the fields the layer reads. No redirect is followed.
+**What lies on the disk.** `/state/sky/` has mode 0700 and holds the tiles under running numbers, not under their names. It is deleted when the switch goes off, when the place is cleared or its middle tile changes, and once more when a load that was still running ends. The time of the last weather request lies outside of it, without the cell, so the limit of 15 minutes survives a restart and a deleted folder.
+
+**What stays open, on purpose.** Whoever may read `/api/state` reads the exact place, as today: with sign-in every session of the hub, without sign-in every program on this machine, and so an agent that reads the state, whose provider then sees it. The panel of cosmos shows the place to 0.1°, on a shared screen too. A real skyline on a screenshot shows where the operator lives to somebody who knows the hills; the switch says so beside its label. A browser extension with access to the page sees everything in it.
+
+**What comes in.** A tile is kept only if it is below 1 MB and starts as a PNG of 256 × 256 pixels; the hub reads this from the first bytes and never unpacks the picture, because a small file can unpack to many hundred megabytes. A weather answer is kept only if it is JSON below 64 kB, and the hub passes on only the fields the layer reads.
 
 ## Numbers
 
@@ -119,12 +129,13 @@ Measured on 23 December 2026 on 4 shared cores of an Intel Xeon at 2.30 GHz with
 | Cosmos, own horizon | 2.1 % and 2.3 % | 191 and 255 MB |
 | Cosmos, no ground | 2.2 % and 2.2 % | 189 and 258 MB |
 | Cosmos, real skyline | 2.0 % and 2.2 % | 262 and 171 MB |
-| The quay as a still ground | 2.1 % | 183 MB |
+| The quay as a still ground, one run | 2.1 % | 183 MB |
 | The island as a still ground | 1.9 % and 2.1 %; one still takes 0.9 s | 315 and 223 MB |
-| Own horizon and still rain | 2.4 % | 287 MB |
-| Own horizon and moving rain | 20.2 % | 249 MB |
-| Large view: the quay with nothing happening | 1.9 % | 205 MB |
-| Large view: the island | 121.8 %, with reduced motion 118.8 % | 397 and 391 MB |
+| Own horizon and still rain | 2.4 % and 2.4 % | 287 and 215 MB |
+| Own horizon and moving rain | 20.2 % and 19.1 % | 249 and 236 MB |
+| Large view: the quay with nothing happening, one run | 1.9 % | 205 MB |
+| Large view: the island | 121.8 % and 120.4 % | 397 and 327 MB |
+| Large view: the island with reduced motion | 118.8 % and 114.6 % | 391 and 304 MB |
 
 What follows from it:
 
@@ -183,8 +194,8 @@ flowchart TD
 
 ### Slice 1: cosmos behind every page
 
-- [ ] `orchestrator/vendor/cosmos/PIN.json` names the tag `v0.10.0`, its commit, the licence and a sha256 for each vendored file; the test fails on a changed, a missing and an extra file.
-- [ ] `/vendor/cosmos/cosmos.js` and `/vendor/cosmos/astro/astro.js` answer 200 as JavaScript; `/vendor/cosmos/PIN.json`, `/vendor/cosmos/../rank/PIN.json` and a name that is not listed answer 404.
+- [ ] `orchestrator/vendor/cosmos/PIN.json` names the tag `v0.10.0`, its commit, a sha256 for each vendored file and its licence (`constellations.js` is CC BY-SA 2.0, the rest MIT), and the notice names the files by the path they have in the hub. The unit test and `vendor/fetch.py --check`, which the image build runs, fail on a changed, a missing and an extra file. The pull request names the command that compares the files with the tag.
+- [ ] `/vendor/cosmos/0.10.0/cosmos.js` and `/vendor/cosmos/0.10.0/astro/astro.js` answer 200 as JavaScript; `PIN.json`, a path with `..`, another version and a name that is not listed answer 404.
 - [ ] `INDEX_CSP` is unchanged, and no view of the hub reports a violation of it.
 - [ ] Every view of the hub shows one `<cosmos-sky>` that draws (`data-cosmos-mode="full"` on the page, `paints` above 0).
 - [ ] `drawSky`, `drawMoon`, `skyReading` and the sun, moon and star calculations of `ambience.js` are gone; the radio schedule and its tests are unchanged.
@@ -192,12 +203,14 @@ flowchart TD
 - [ ] With latitude and longitude 0/0 the element carries no place; with a saved place it carries that place.
 - [ ] A settings file with the old `space.sky` loads with every other setting kept.
 - [ ] `h` opens the exploring view, `Esc` closes it and the page answers keys again.
-- [ ] The page sends `Permissions-Policy: geolocation=()`.
+- [ ] The page sends `Permissions-Policy: geolocation=()`, and `navigator.geolocation` is gone before cosmos loads.
+- [ ] The source of `/` holds no latitude and no longitude, with sign-in on and off; the place comes from `/api/state`.
+- [ ] Wikipedia turned on in the panel of cosmos is off again at once, and the browser asks no other host.
 
 ### Slice 2: the choice of the ground
 
 - [ ] Settings › Sky and the command palette offer own horizon and none; slices 3 and 5 add harbour and real skyline. A saved choice shows in every browser after a reload.
-- [ ] A choice made in the panel of cosmos and the one in the settings never differ after a reload.
+- [ ] A choice made in the panel of cosmos and the one in the settings never differ after a reload; a cosmos cookie written by a page of another port changes neither the setting nor the picture.
 - [ ] `none` shows sky down to the lower edge.
 - [ ] `text`, `muted` and `faint` reach 4.5 : 1 on cards and bars over every ground, for every sun height from −90° to 90° in steps of 1°, and in a dark, a light and a custom theme.
 - [ ] No text stands bare on the sky: every text of every view has a card, a bar or a plate behind it.
@@ -223,17 +236,19 @@ flowchart TD
 
 ### Slice 5: the real skyline
 
-- [ ] With the switch off the hub sends no request to `s3.amazonaws.com`; turning it on needs the passkey; turning it off deletes `/state/sky/`.
-- [ ] The hub asks for the whole block in a fixed order, once, and never for a tile a browser names.
-- [ ] A request without the right word, with a wrong word, for a tile outside the block and with the switch off gets the same 404 with the same body and headers.
-- [ ] A foreign `Host`, `Sec-Fetch-Site: cross-site` and `same-site` are refused.
-- [ ] After an hour with skyline and weather on, no log line holds a tile number, a cell, a latitude, a longitude or the word.
-- [ ] A redirect, a wrong picture, a picture that is too large and an answer that is too slow are refused; the own horizon stays, and the settings show one line about it.
+- [ ] With the switch off the hub sends no request to `s3.amazonaws.com`; turning it on needs the passkey, and so does a new place while it is on; turning it off deletes `/state/sky/`, during a running load too.
+- [ ] The hub asks for the whole block in a fixed order, never for a tile a browser names, and at most 3 blocks a day. 1,000 random places in one middle tile give the same block, also in row 346 of zoom 10, where the size could tell the latitude, and the block holds every tile `tilesAround` of `horizon.js` names.
+- [ ] The fake server sees https and exactly the headers named under Security; a wrong certificate is refused.
+- [ ] Without the guard header both routes refuse, whatever tile is named and whether the switch is on or off, with the same body. With sign-in on they refuse a cookie without the token of the tab, a token without the cookie, and both after sign-out and after the session has ended.
+- [ ] An image, a `fetch` and a `fetch` with `no-cors` from a page of another port get nothing that differs between a tile inside and outside the block; a foreign `Host` is refused.
+- [ ] No log line holds a tile number, a cell, a latitude or a longitude: checked on the real log, not on a replaced one, with good requests, refused ones, `//sky/`, `HEAD`, a malformed line, failed loads and a full disk.
+- [ ] A redirect, a wrong picture, a picture that is too large and an answer that is too slow are refused; the own horizon stays, and the settings show one line about it that names no tile.
 - [ ] The eleven notices for the elevation data are one click away in Settings › Sky.
 
 ### Slice 6: the weather
 
-- [ ] With the switch off neither browser nor hub asks for weather and no `<weather-layer>` is in the page.
+- [ ] With the switch off neither browser nor hub asks for weather and no `<weather-layer>` is in the page; turning it on needs the passkey, and the text beside the switch says that the source also learns when the hub is in use.
+- [ ] `orchestrator/vendor/weather/PIN.json` names the commit (the repository has no tag yet), the licence and a sha256 for each file.
 - [ ] In one hour with three open tabs, two restarts and a changed place the hub asks Open-Meteo at most five times, and at most once in any 15 minutes; a failed ask counts.
 - [ ] Every ask names one decimal for latitude and longitude.
 - [ ] Settings › Sky and the status line show "Weather data by Open-Meteo.com" with its link while the switch is on.
@@ -249,8 +264,8 @@ flowchart TD
   - [ ] The scheduler of the still: once per change, at most once a minute, never while hidden.
   - [ ] The move of an old settings file.
 - **Integration**
-  - [ ] The two sky routes against a fake S3 and a fake Open-Meteo: the guard, the limits, the restart, the deleted cache, the log.
-  - [ ] The policy header is unchanged and the new header is sent.
+  - [ ] The two sky routes against a fake S3 and a fake Open-Meteo: the guard with and without sign-in, the headers sent, the limits, the restart, the deleted cache, the log.
+  - [ ] The policy header is unchanged, the new header is sent, and `/` with the cookie alone holds no place.
 - **E2E**
   - [ ] Every view with every ground, day and night, at 390, 1366 and 1920 px, with a screenshot per state for the owner.
   - [ ] The button from three different views and back, by mouse, key and touch.
