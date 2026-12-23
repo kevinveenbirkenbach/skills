@@ -131,12 +131,21 @@ def git_file(root: Path, name: str) -> Path:
 
 
 def index_copy(root: Path, folder: Path) -> dict[str, str]:
-    """Returns:
-        The environment in which git stages into a copy of the index in
-        folder, so the repository's own index stays as it is.
+    """Args:
+        folder: takes the copy as index and every new object below objects.
+
+    Returns:
+        The environment in which git stages into the copy, so the repository
+        stays as it is.
     """
     shutil.copyfile(git_file(root, "index"), folder / "index")
-    return {**os.environ, "GIT_INDEX_FILE": str(folder / "index")}
+    (folder / "objects").mkdir(exist_ok=True)
+    return {
+        **os.environ,
+        "GIT_INDEX_FILE": str(folder / "index"),
+        "GIT_OBJECT_DIRECTORY": str(folder / "objects"),
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES": str(git_file(root, "objects")),
+    }
 
 
 def branch_diff(root: Path, base: str) -> str:

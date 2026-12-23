@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -72,13 +73,17 @@ def jscpd(args: list[str]) -> int:
 def quality(args: list[str]) -> int:
     """Args:
         args: check --base SHA --json.
-        QUALITY_FAILS: environment; what to print on stderr before exit 2.
+        QUALITY_FAILS: environment; what to print on stderr before exit 2,
+            beside a report without a finding.
         QUALITY_PRINTS: environment; what to print in place of the report.
     """
-    for name, stream, code in (("QUALITY_FAILS", sys.stderr, 2), ("QUALITY_PRINTS", sys.stdout, 0)):
-        if name in os.environ:
-            print(os.environ[name], file=stream)
-            return code
+    if "QUALITY_FAILS" in os.environ:
+        print(json.dumps({"findings": [], "notes": [], "unchecked": []}))
+        print(os.environ["QUALITY_FAILS"], file=sys.stderr)
+        return 2
+    if "QUALITY_PRINTS" in os.environ:
+        print(os.environ["QUALITY_PRINTS"])
+        return 0
 
     def git(*words: str) -> list[str]:
         return subprocess.run(["git", *words], capture_output=True, text=True, check=True).stdout.splitlines()
@@ -151,7 +156,7 @@ class CloudCase(unittest.TestCase):
         return places
 
     def _state(self) -> list[str]:
-        return [self._git(*args) for args in (("status", "--porcelain"), ("diff", "--cached"), ("rev-parse", "HEAD"), ("worktree", "list"), ("stash", "list"))]
+        return [self._git(*args) for args in (("status", "--porcelain"), ("diff", "--cached"), ("rev-parse", "HEAD"), ("worktree", "list"), ("stash", "list"), ("count-objects",))]
 
 
 class TestBase(CloudCase):
@@ -292,7 +297,7 @@ class TestCleanCloud(CloudCase):
                 code, steps, details, last = self._clean()
                 self.assertEqual((code, steps), (2, {"comments": "1", "defaults": "1", "principles": "open", "quality": "0"}))
                 command = shlex.split(details["principles"][-1].removeprefix("run: "))
-                self.assertEqual((command[-1], "&&" in command), (tool, False))
+                self.assertEqual((re.split("==|@", command[-1])[0], "&&" in command), (tool, False))
                 self.assertEqual(shlex.split(last)[3:], ["open", "comments 1, defaults 1, principles open, quality 0"])
                 self._stand_in(tool, self.bin / tool)
 

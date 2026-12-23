@@ -42,7 +42,6 @@ from changed_lines import (
     Scope,
     added_lines,
     git,
-    git_file,
     index_copy,
     merge_base,
     toplevel,
@@ -52,9 +51,9 @@ SCRIPTS = Path(__file__).resolve().parent
 PRINCIPLES = SCRIPTS.parents[1] / "kvb-check-principles" / "scripts" / "principles.py"
 LIMITS = ("--ccn", "10", "--nloc", "50", "--params", "5", "--min-tokens", "50")
 INSTALL = {
-    "ruff": "uv tool install ruff",
-    "lizard": "uv tool install lizard",
-    "jscpd": "npm install --global jscpd",
+    "ruff": "uv tool install ruff==0.17.6",
+    "lizard": "uv tool install lizard==1.24.1",
+    "jscpd": "npm install --global --ignore-scripts jscpd@5.4.2",
 }
 INSTALL_QUALITY = "nix profile install 'git+https://github.com/infinito-nexus/quality?ref=refs/tags/v1.7.0&shallow=1'"
 LOAD_DATABASE = f"bash {shlex.quote(str(SCRIPTS / 'load_quality_db.sh'))}"
@@ -151,11 +150,7 @@ def committed(root: Path) -> Iterator[Path]:
         git(root, "clone", "--quiet", "--shared", "--no-checkout", str(root), str(clone))
         if "origin" in git(root, "remote").split():
             git(clone, "remote", "set-url", "origin", git(root, "remote", "get-url", "origin").strip())
-        objects = {
-            "GIT_OBJECT_DIRECTORY": str(git_file(clone, "objects")),
-            "GIT_ALTERNATE_OBJECT_DIRECTORIES": str(git_file(root, "objects")),
-        }
-        env = {**index_copy(root, Path(tmp)), **objects}
+        env = index_copy(root, clone / ".git")
         git(root, "add", "--all", env=env)
         tree = git(root, "write-tree", env=env).strip()
         commit = git(clone, *AUTHOR, "commit-tree", tree, "-p", "HEAD", "-m", "uncommitted work").strip()
