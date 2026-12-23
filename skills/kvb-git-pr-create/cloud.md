@@ -15,7 +15,8 @@ in `{owner}`, `{repo}` and `{branch}` itself.
 
    Its one line is your pull request. No line means the wrong branch is
    checked out, or `cloud-agent open` has not run yet: do that first.
-2. **Push**: commit everything, `git push origin HEAD`, and compare
+2. **Push**: commit what belongs to the work, name what does not, `git push
+   origin HEAD`, and compare
    `git ls-remote origin "$(git branch --show-current)"` with
    `git rev-parse HEAD`.
 3. **Assess** with the `kvb-check-confidence` skill; where it is missing, give
@@ -25,7 +26,8 @@ in `{owner}`, `{repo}` and `{branch}` itself.
    that still holds goes along as `--closes <n>`, everything else worth keeping
    as `--open` or `--proven`. Then render as step 4 of `SKILL.md` says. Without
    Quality in the session the table shows the `--score` values as you give
-   them and says so. An issue number goes into `--closes` only when this change
+   them, such as `--score "--fix 95% --break 2% --tokens 'not measured'"`, and
+   says so. An issue number goes into `--closes` only when this change
    solves it whole, shown by a test that failed before.
 5. **Write** title (Conventional Commits) and body:
 
@@ -34,7 +36,8 @@ in `{owner}`, `{repo}` and `{branch}` itself.
      --jq '"\(.html_url) draft=\(.draft) \(.title)"'
    ```
 
-6. **Label** with the `kvb-git-pr-label` skill, by its `cloud.md`.
+6. **Label** with the `kvb-git-pr-label` skill, by its `cloud.md`; where it is
+   missing, set no label.
 
 Nobody confirms here. It stays a draft whatever the bar says; residuals stand
 under "Open points". A doubt, such as a tokens or velocity value over 100 %,

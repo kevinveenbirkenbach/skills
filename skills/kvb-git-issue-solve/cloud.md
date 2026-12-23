@@ -39,13 +39,18 @@ stays undone and goes into the report.
 
 End with the reason instead of building when it is closed, when an open pull
 request of somebody else solves it (the second command above), or when a
-commit of the default branch did: `git fetch origin <default>`, then `git log
-origin/<default> -E --grep '#<n>([^0-9]|$)'`.
+commit of the default branch did:
+
+```bash
+git fetch origin "$(gh api 'repos/{owner}/{repo}' --jq .default_branch)"
+git log FETCH_HEAD -E --grep '#<n>([^0-9]|$)'
+```
 
 ## 3. Solve it
 
 1. Reproduce it with a test that fails for the reason the issue names. Does
-   it not fail, say so and change nothing on a guess.
+   it not fail, say so and change nothing on a guess. Fails only a part of
+   it, repair that part and name the rest.
 2. Repair the cause with the smallest change, on the branch that is checked
    out. No second worktree, no claim and no register entry: nobody else works
    in this container.
@@ -72,4 +77,5 @@ gh api 'repos/{owner}/{repo}/pulls?state=open&head={owner}:{branch}' --jq '.[] |
 gh api -X PATCH "repos/{owner}/{repo}/pulls/<pr>" -f title='<title>' -F body=@<file> --jq .html_url
 ```
 
-It stays a draft. Then the table of `SKILL.md`; there is nothing to tear down.
+It stays a draft. Then the table of `SKILL.md`, with `-` for a score nobody
+computed; there is nothing to tear down.

@@ -12,12 +12,13 @@ fills in `{owner}`, `{repo}` and `{branch}` itself.
 gh api 'repos/{owner}/{repo}/pulls?state=open&head={owner}:{branch}' --jq '.[] | "\(.number) base=\(.base.ref)"'
 gh api 'repos/{owner}/{repo}' --jq '"\(.full_name) \(.default_branch)"'
 ${CLAUDE_SKILL_DIR}/scripts/issues.py --repo <owner/name> --pull <your pull request>
-git fetch origin <default>
+git fetch origin '+refs/heads/<default>:refs/remotes/origin/<default>'
 ${CLAUDE_SKILL_DIR}/scripts/done.py --repo <owner/name> --git-dir . --ref origin/<default> --open
 ```
 
 `issues.py` lists what your pull request names, `done.py` every open issue a
-commit of the default branch names. A shallow clone makes `done.py` exit 2
+commit of the default branch names; the fetch is written out because a clone of
+one branch has no `origin/<default>`. A shallow clone makes `done.py` exit 2
 with the command that completes it; run that, then again. An issue no commit
 names can be finished too: read the open ones and search the code for what
 they describe.
@@ -54,13 +55,14 @@ gh api -X PATCH "repos/{owner}/{repo}/pulls/<pr>" -F body=@<file> --jq .body
   `` `#<n>` `` in code marks, so GitHub neither links nor closes it, and
   never put fixes, closes or resolves in front of it.
 
-Without a pull request of your own the table is the answer and nothing is
-written.
+An open issue nobody has begun stays out of the body. Without a pull request of
+your own the table is the answer and nothing is written.
 
 ## Output
 
 | Issue | Verdict | Commit | Proof | Next |
 
 Next is "closes with this pull request", "owner can close it" or what is
-missing. Is one waiting for the owner, `cloud-agent ask --way "left open,
+missing. Name a pull request of somebody else that would close an issue it does
+not solve, and leave it as it is. Is one waiting for the owner, `cloud-agent ask --way "left open,
 listed in the pull request" "May these issues be closed: <n>, <n>?"`.

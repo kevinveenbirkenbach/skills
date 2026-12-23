@@ -17,15 +17,17 @@ fills in `{owner}`, `{repo}` and `{branch}` itself.
    No line for the pull request: label nothing and say so.
 2. **Judge** each label. A proof you cannot get here is a missing proof, and
    without its proof a label is not set and one that stands there goes:
-   - `🚑 hotfix`: the base is the default branch, and a red run of it (`gh api
+   - `🚑 hotfix`: the base is the default branch, and this change repairs a
+     failure that is still on it: a red run (`gh api
      'repos/{owner}/{repo}/actions/runs?branch=<default>&status=failure&per_page=10'
-     --jq '.workflow_runs[] | "\(.id) \(.head_sha[:10]) \(.name)"'`) or an issue
-     you reproduced on it. Name the run or the issue.
+     --jq '.workflow_runs[] | "\(.id) \(.head_sha[:10]) \(.name)"'`) or an issue,
+     reproduced at the tip of `git fetch origin <default>` and gone with this
+     change. Name the run or the issue.
    - `🎯 90/5`: the numbers of the bar, and `gate.py status` of the
      `kvb-check-gate` skill printing `gate: green` for the exact head commit.
-     No gate here, a gate of another commit, or tokens or velocity over 100 %:
-     no label.
-3. **Look whether the label exists** in the repository:
+     No gate here, a gate of another commit, or tokens or velocity over 100 %
+     or not measured: no label.
+3. **Look whether a label that is due exists** in the repository:
 
    ```bash
    gh api 'repos/{owner}/{repo}/labels/🚑%20hotfix' --jq .name

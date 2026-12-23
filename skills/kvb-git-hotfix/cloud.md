@@ -18,18 +18,26 @@ since this branch started?
    It fetches the base and lists its commits this branch lacks that touch what
    the line names, most hits first. Exit 1: none does. Exit 2 says what to
    repair, such as the command that completes a shallow clone. Is the broken
-   function not in the line, add `--term <name>`.
+   function not in the line, add `--term <name>`. Several failures: one call
+   and one verdict for each.
 3. **Judge** each one by `git show <sha>`, a hit is only a lead: it repairs
    the same failure when its diff changes what makes the line appear. Proof is
-   the failing test on the base: `git worktree add --detach <new folder>
-   origin/<base>`, run it there, then `git worktree remove <new folder>`. Green
-   there and red here means the base has it; red in both means nobody has
-   repaired it yet.
+   the failing test at two more commits, each in `git worktree add --detach
+   <new folder> <commit>`, removed after with `git worktree remove <new
+   folder>`:
+
+   | `git merge-base HEAD origin/<base>` | `origin/<base>` | Meaning |
+   | --- | --- | --- |
+   | red | green | the base has repaired it since |
+   | red | red | nobody has repaired it yet |
+   | green | green | this branch broke it itself |
+   | green | red | broken here and, since, on the base too |
+
 4. **Name them** and end:
 
    | Commit | Subject | Same failure | Proof |
 
    Build no second repair for a failure a listed commit repairs. Bringing the
    commit over is a step of its own, by the `kvb-git-merge-fix` skill and only
-   on your own branch. Without a match the failure is yours or still open: go
-   on with its triage.
+   on your own branch. A failure without a match is yours or still open: name
+   it beside the table and go on with its triage.
