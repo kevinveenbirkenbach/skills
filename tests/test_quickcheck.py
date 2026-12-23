@@ -45,7 +45,7 @@ found = hits(args[args.index("--") + 1:], "shellcheck")
 print(json.dumps({"comments": [{"file": path, "line": row, "code": 2086, "message": "quote it"} for path, row in found]}))
 """,
     "markdownlint-cli2": """
-found = hits([arg[1:] for arg in args if arg.startswith(":")], "markdownlint")
+found = hits([arg for arg in args if arg.endswith(".md")], "markdownlint")
 for path, row in found:
     print(f"{path}:{row}:1 error MD018/no-missing-space-atx No space after hash", file=sys.stderr)
 """,
@@ -273,8 +273,9 @@ def marks(staged):
 
 if __name__ == "__main__":
     checks = tuple(runner.Check(name, run, "install " + name) for name, run in (("hangs", hangs), ("crashes", crashes), *((f"m{{n}}", marks) for n in range(8))))
-    found, unchecked = runner.run_all(checks, None, 4, 1.5)
-    print(found, [(row.tool, row.install) for row in unchecked])
+    for rows, at_once, seconds in ((checks, 4, 6), ((checks[0], checks[2]), 1, 1)):
+        found, unchecked = runner.run_all(rows, None, at_once, time.monotonic() + seconds)
+        print(found, [(row.tool, row.install) for row in unchecked])
 """
 
 
@@ -284,7 +285,7 @@ class TestLimits(Repositories):
         script = folder / "limits.py"
         script.write_text(LIMITS.format(scripts=str(SCRIPTS), folder=str(folder)), encoding="utf-8")
         done = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, check=True, timeout=30)
-        self.assertEqual(done.stdout.strip(), "[] [('crashes', 'install crashes'), ('hangs', 'install hangs')]")
+        self.assertEqual(done.stdout.splitlines(), ["[] [('crashes', 'install crashes'), ('hangs', 'install hangs')]", "[] [('hangs', 'install hangs'), ('m0', 'install m0')]"])
         self.assertIn("RuntimeError: planted", done.stderr)
         self.assertTrue((folder / "held").exists())
         asked = time.monotonic()
@@ -310,10 +311,19 @@ class TestRules(Repositories):
         alive = (
             "[a](app/base.py#L1) [b](<app/base.py> 'title') ![c](./docs/) [d](#here) [e](https://x.example/y) [f](/root.md)\n"
             "[g](../../issues) [h]({{ url }}) `[i](gone.md)` [`j`](app/base.py) [k](docs/a%20b_(1).md)\n"
-            "```\n[l](gone.md)\n```\n<!-- [m](gone.md) -->\n[^1]: gone.md\n[n]: app/base.py\n"
+            "```\n[l](gone.md)\n```\n<!-- [m](gone.md) -->\n[^1]: gone.md\n[n]: app/base.py\n[Note]: words about it\n"
+            "1. a\n\n     ```md\n     [o](gone.md)\n     ```\n"
         )
         self.stage({"docs/a b_(1).md": "# A\n", "alive.md": alive, "dead.md": '# Dead\n[a](gone.md "x")\n\n[b]: gone/\n<img src="gone.png">\n~~~\n~~~\n[c](app/gone.md#x)\n'})
         self.assertEqual(self.named(), [("link", "dead.md", line) for line in (2, 4, 5, 8)])
+
+    def test_a_link_that_was_dead_before_is_named_only_once_its_file_moves(self):
+        self.stage({"old.md": "# Old\n\n[a](never.md)\n"})
+        self.commit(self.repo, self.env)
+        self.stage({"old.md": "# Old\n\n[a](never.md)\n[b](app/base.py)\n"})
+        self.assertEqual(self.named(), [])
+        self.stage({"old.md": None, "docs/old.md": "# Old\n\n[a](never.md)\n[b](app/base.py)\n"})
+        self.assertEqual(self.named(), [("link", "docs/old.md", 3), ("link", "docs/old.md", 4)])
 
     def test_a_staged_deletion_names_the_link_it_breaks_elsewhere(self):
         self.stage({"guide/one.md": "# One\n", "index.md": "# Index\n\n[one](guide/one.md)\n[guide](guide)\n[old](never.md)\n"})
@@ -360,9 +370,9 @@ class TestRules(Repositories):
 
 BLOCK = "def shared(a, b):\n" + "".join(f"    v{n} = a * {n} + b - {n * 3}\n" for n in range(20)) + "    return v1\n"
 REAL = {
-    "ruff": ({"app/real.py": "A = 1\nimport os\n"}, ("ruff", "app/real.py", 2)),
+    "ruff": ({"app/real.py": "A = 1\nimport os\n", "ruff.toml": "extend-exclude = ['gen']\n", "gen/b.py": "#!/bin/true\nimport os\n"}, ("ruff", "app/real.py", 2)),
     "shellcheck": ({"run.sh": "#!/bin/sh\necho $1\n"}, ("shellcheck", "run.sh", 2)),
-    "markdownlint-cli2": ({"real.md": "# Real\n\n#Bad\n"}, ("markdownlint", "real.md", 3)),
+    "markdownlint-cli2": ({"docs/a [(#1é)].md": "# Real\n\n#Bad\n", ".markdownlint-cli2.yaml": "ignores: [app]\n", "app/b.md": "#Bad\n"}, ("markdownlint", "docs/a [(#1é)].md", 3)),
     "jscpd": ({"app/one.py": BLOCK, "app/two.py": f"A = 1\n\n\n{BLOCK}"}, ("jscpd", "app/one.py", 1)),
 }
 
@@ -380,7 +390,7 @@ class TestRealTools(Repositories):
                 link.symlink_to(Path(real).resolve() if tool in ("ruff", "shellcheck") else real)
                 self.env = {**self.env, "PATH": os.pathsep.join([self.env["PATH"], os.environ["PATH"]])}
                 self.stage(files)
-                self.assertIn(expected, self.named())
+                self.assertEqual(self.named(), [expected])
 
 
 if __name__ == "__main__":

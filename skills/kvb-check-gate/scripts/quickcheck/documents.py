@@ -9,12 +9,12 @@ from quickcheck.staged import Finding, Staged
 
 SKILL_WORDS = 600
 MARKDOWN = frozenset({".md", ".markdown"})
-FENCE = re.compile(r"^ {0,3}(?:[-*+>] *|\d+[.)] *)*(`{3,}|~{3,})")
+FENCE = re.compile(r"^[ \t]*(?:[-*+>] *|\d+[.)] *)*(`{3,}|~{3,})")
 MASKED = re.compile(r"<!--.*?-->|(?<!`)(`+)(?!`)(?:(?!\n\s*\n).)+?(?<!`)\1(?!`)", re.DOTALL)
 TARGET = r"<[^<>\n]*>|[^\s()<>]+(?:\([^\s()]*\)[^\s()<>]*)*"
 LINK = re.compile(
     rf"""\]\(\s*(?P<inline>{TARGET})(?:\s+(?:"[^"]*"|'[^']*'|\([^()]*\)))?\s*\)"""
-    rf"""|^ {{0,3}}\[(?!\^)[^\]\n]+\]:[ \t]*(?P<reference>{TARGET})"""
+    rf"""|^ {{0,3}}\[(?!\^)[^\]\n]+\]:[ \t]*(?P<reference>{TARGET})(?=[ \t]*(?:["'(][^\n]*)?$)"""
     r"""|<(?:a|img|source)\b[^>]*?\s(?:href|src)=["'](?P<html>[^"'\n]+)["']""",
     re.MULTILINE,
 )
@@ -74,24 +74,26 @@ def folders(paths: frozenset[str]) -> set[str]:
 
 def links(staged: Staged) -> list[Finding]:
     """Returns:
-        The dead relative links of the staged Markdown files, and in every
-        other Markdown file those that a staged deletion breaks.
+        Every relative link that leads nowhere because of the change: it
+        stands on an added line or in a new or moved file, or a staged
+        deletion took its target away, in whatever Markdown file it stands.
+        A link that was dead before stays unnamed.
     """
-    own = staged.suffixed(MARKDOWN)
     gone = staged.gone()
-    others = [path for path in staged.regular.difference(own) if path.lower().endswith(tuple(MARKDOWN))] if gone else []
-    if not own and not others:
+    paths = [path for path in staged.regular if path.lower().endswith(tuple(MARKDOWN))] if gone else staged.suffixed(MARKDOWN)
+    if not paths:
         return []
     known = staged.tracked | folders(staged.tracked)
     lost = {*gone, *folders(frozenset(gone))} - known
-    found = [
-        Finding(path, line, "link", f"{written} leads nowhere", f"{target} is not in the repository: correct the path or stage the file")
-        for path in own for line, written, target in relative_links(path, staged.text(path)) if target not in known
-    ]
-    found += [
-        Finding(path, line, "link", f"{written} leads nowhere once this change deletes {target}", "point the link to the new place or remove it")
-        for path in others for line, written, target in relative_links(path, staged.text(path)) if target in lost
-    ]
+    new = set(staged.new())
+    found = []
+    for path in paths:
+        added = staged.added.get(path, set())
+        for line, written, target in relative_links(path, staged.text(path)):
+            if target in lost:
+                found.append(Finding(path, line, "link", f"{written} leads nowhere, this change deletes {target}", "point the link to the new place or remove it"))
+            elif target not in known and (path in new or line in added):
+                found.append(Finding(path, line, "link", f"{written} leads nowhere", f"{target} is not in the repository: correct the path or stage the file"))
     return found
 
 

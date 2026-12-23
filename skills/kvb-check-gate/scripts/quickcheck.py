@@ -17,15 +17,19 @@ Checks:
     package: a new Python file in a folder without __init__.py, except the
         paths .qualityignore.yml lists under coding.implicit-namespace.
     json, yaml, toml: a file its parser refuses.
-    link: a relative Markdown link that leads nowhere, also one that a staged
-        deletion breaks in a file that is not staged.
+    link: a relative Markdown link that leads nowhere, on an added line or in
+        a new or moved file, or whose target a staged deletion takes away, in
+        any Markdown file. One that was dead before is not named.
     requirement: a new docs/requirements/<number>-<name>.md without its line
         in the README.md beside it, or with a number already taken.
     skill-words: a SKILL.md over 600 words.
     budget: scripts/budget.py of the repository over the staged skills.
     conflict: merge conflict markers on added lines, and unmerged paths.
+    Every other check judges a staged file whole, as the later checks do.
 
-    AT_ONCE checks run side by side, each for at most LIMIT_SECONDS.
+    AT_ONCE checks run side by side, the built-in ones first. LIMIT_SECONDS
+    after the start whatever still runs is killed and named as not checked,
+    so the command ends within a minute.
 
 Output:
     One `<file>:<line>\t<check>\t<message>\t<repair>` per finding, one `not
@@ -35,7 +39,8 @@ Output:
     an unchecked tool the verdict is findings.
 
 Exit codes:
-    0 clean, 1 findings, 2 usage error or git failure, 3 incomplete.
+    0 clean, 1 findings, 2 usage error, a failing git or no room for the
+    staged files in the temporary folder, 3 incomplete.
 """
 
 from __future__ import annotations
@@ -53,7 +58,7 @@ from pathlib import Path
 from quickcheck import runner, staged, tools
 
 AT_ONCE = 4
-LIMIT_SECONDS = 60.0
+LIMIT_SECONDS = 58.0
 CLEAN, FINDINGS, USAGE, INCOMPLETE = 0, 1, 2, 3
 
 
@@ -65,14 +70,14 @@ def judged(findings: list[staged.Finding], unchecked: list[runner.Unchecked]) ->
     return "clean", CLEAN
 
 
-def look(repo: Path) -> tuple[int, list[staged.Finding], list[runner.Unchecked]]:
+def look(repo: Path, end: float) -> tuple[int, list[staged.Finding], list[runner.Unchecked]]:
     if shutil.which("git") is None:
         return 0, [], [runner.Unchecked("git", "not installed, so no staged file was read", tools.INSTALL["git"])]
     with tempfile.TemporaryDirectory(prefix="quickcheck-") as scratch:
         tree = Path(scratch).resolve() / "tree"
         tree.mkdir()
         index = staged.read(repo, tree)
-        return len(index.status), *runner.run_all(runner.CHECKS, index, AT_ONCE, LIMIT_SECONDS)
+        return len(index.status), *runner.run_all(runner.CHECKS, index, AT_ONCE, end)
 
 
 def shown(text: str) -> str:
@@ -91,8 +96,8 @@ def main() -> int:
         print(f"quickcheck: {repo} is not a directory", file=sys.stderr)
         return USAGE
     try:
-        files, findings, unchecked = look(repo)
-    except staged.GitError as error:
+        files, findings, unchecked = look(repo, started + LIMIT_SECONDS)
+    except (staged.GitError, OSError) as error:
         print(f"quickcheck: {error}", file=sys.stderr)
         return USAGE
     seconds = round(time.monotonic() - started, 1)

@@ -18,11 +18,13 @@ INSTALL = {
     "shellcheck": "pipx install shellcheck-py",
     "markdownlint-cli2": "npm install --global --ignore-scripts markdownlint-cli2",
 }
-PYTHON = frozenset({".py", ".pyi", ".ipynb"})
+PYTHON = frozenset({".py", ".pyi"})
+RUFF = PYTHON | {".ipynb"}
 RUFF_FILES = frozenset({"ruff.toml", ".ruff.toml"})
 MARKDOWN = frozenset({".md", ".markdown"})
 MARKDOWNLINT_FILES = re.compile(r"\.markdownlint(?:-cli2)?\.(?:jsonc?|ya?ml|cjs|mjs)")
 MARKDOWNLINT_ROW = re.compile(r"(?P<path>.+?):(?P<line>\d+)(?::\d+)? (?:error |warning )?(?P<message>\S+/\S+ .+)")
+GLOB_SIGNS = re.compile(r"^-|[^\w./ -]", re.ASCII)
 SHELL = frozenset({".sh", ".bash", ".ksh", ".dash"})
 SHELL_LINE = re.compile(rb"#!\s*\S*?/?(?:env\s+(?:-\S+\s+)*)?(?:\S*/)?(?:ba|da|k)?sh\b")
 CODE = PYTHON | SHELL | {
@@ -94,17 +96,13 @@ def quality(staged: Staged) -> list[Finding]:
     return answered("quality", found, True)
 
 
-def is_code(staged: Staged, path: str) -> bool:
-    return PurePosixPath(path).suffix.lower() in CODE
-
-
 def clones(staged: Staged) -> list[Finding]:
     """Returns:
         One finding per pair of equal blocks of which a line this change adds
         is part. The limits are the .jscpd.json of the repository, else those
         kvb-code-clean gives principles.py.
     """
-    paths = {path for path in staged.files() if path in staged.added and is_code(staged, path)}
+    paths = staged.added.keys() & set(staged.suffixed(CODE))
     if not paths:
         return []
     output = staged.tree.parent / "jscpd"
@@ -127,7 +125,7 @@ def clones(staged: Staged) -> list[Finding]:
 
 
 def ruff(staged: Staged) -> list[Finding]:
-    paths = staged.suffixed(PYTHON)
+    paths = staged.suffixed(RUFF)
     settings = any(
         name in RUFF_FILES or (name == "pyproject.toml" and "[tool.ruff" in staged.text(path))
         for path in staged.regular if (name := PurePosixPath(path).name) in RUFF_FILES or name == "pyproject.toml"
@@ -140,7 +138,7 @@ def ruff(staged: Staged) -> list[Finding]:
     for row in report("ruff", out):
         path = Path(row["filename"]).resolve().relative_to(tree).as_posix()
         code = row["code"] or "syntax"
-        repair = f"{row['fix']['message']}: ruff check --fix {path}" if row["fix"] else f"ruff rule {code} explains it"
+        repair = f"ruff check --fix {path}" if row["fix"] else f"ruff rule {code} explains it"
         found.append(Finding(path, row["location"]["row"], "ruff", f"{code} {row['message']}", repair))
     return answered("ruff", found, has_findings)
 
@@ -161,13 +159,20 @@ def shellcheck(staged: Staged) -> list[Finding]:
 
 
 def markdownlint(staged: Staged) -> list[Finding]:
+    """Args:
+        staged: each path goes in as a pattern with `?` for every sign a
+            pattern could read otherwise, because markdownlint-cli2 lints a
+            literal `:path` even where the ignores of the repository name it.
+    """
     paths = staged.suffixed(MARKDOWN)
     if not paths or not any(MARKDOWNLINT_FILES.fullmatch(PurePosixPath(path).name) for path in staged.regular):
         return []
     tool = "markdownlint-cli2"
-    _, err, has_findings = run(tool, [tool, "--no-globs", *(f":{path}" for path in paths)], staged.tree, {0: False, 1: True})
+    _, err, has_findings = run(tool, [tool, "--no-globs", *(GLOB_SIGNS.sub("?", path) for path in paths)], staged.tree, {0: False, 1: True})
     rows = [row for line in err.splitlines() if (row := MARKDOWNLINT_ROW.fullmatch(line.strip()))]
-    found = [Finding(row["path"], int(row["line"]), "markdownlint", row["message"], f"markdownlint-cli2 --fix {row['path']}, or by hand") for row in rows]
+    if rows and not any(row["path"] in paths for row in rows):
+        return []
+    found = [Finding(row["path"], int(row["line"]), "markdownlint", row["message"], f"markdownlint-cli2 --fix {row['path']}, or by hand") for row in rows if row["path"] in paths]
     return answered(tool, found, has_findings)
 
 
