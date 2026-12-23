@@ -3,7 +3,8 @@
 
 Args:
     --repo: a directory inside the git work tree whose index is checked. The
-        content is read as staged; the working tree is never looked at.
+        content is read as staged; the working tree is never looked at. In a
+        git hook the index of the commit counts, if it is the one of --repo.
     --json: print one JSON object instead of tab-separated lines.
     HOME: environment, where quality_check.py of the kvb-code-clean skill
         finds the quality binary. Every other tool comes from PATH.
@@ -40,8 +41,9 @@ Output:
     an unchecked tool the verdict is findings.
 
 Exit codes:
-    0 clean, 1 findings, 2 usage error, a failing git or no room for the
-    staged files in the temporary folder, 3 incomplete.
+    0 clean, 1 findings, 2 usage error, a failing git, a GIT_DIR that leaves
+    open which repository is meant or no room for the staged files in the
+    temporary folder, 3 incomplete.
 """
 
 from __future__ import annotations
