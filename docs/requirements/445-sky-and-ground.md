@@ -14,6 +14,7 @@ As the operator, I want one living picture behind the whole hub, the real sky ab
 6. **Real skyline**: with a switch, off until the operator turns it on. The hub loads the elevation tiles itself, the browser asks nobody.
 7. **Weather** behind every page, with a switch, off until the operator turns it on. The hub asks Open-Meteo at most every 15 minutes and names only the rough area, about 11 km.
 8. **The harbour is the drawn quay** of [317](317-shipyard-busy-picture.md), not the 3D island: that is the harbour diorama of decision 2, and so the harbour the button of decision 4 shows large.
+9. **The hub is for private use only.** So Open-Meteo without a key, which is free for non-commercial use, stays the source of decision 7.
 
 ## Proposals (not confirmed)
 
@@ -61,12 +62,13 @@ Nothing here has the owner's yes. Each point can be changed without touching a d
 - **P16 The hub loads one fixed block of tiles**, once, whole, in the order of the rows. The place is rounded to 0.01°, as `horizon.js` does; that names the middle tile, and from there on only the middle tile counts: `n = ceil(25 km / width of the middle tile at its edge nearer to the pole)`, and the block is `(2n + 1)²` tiles around it, so 9 or 25. It is loaded again only when the middle tile changes. Tiles never change, so they are kept under `/state/sky/` until then or until the switch goes off. Tried with 400,000 random places between 82° south and north: every place in one tile gives the same block, and the block always holds what `horizon.js` asks for. Reason: Amazon then learns the middle tile, a square of 17 to 33 km, and nothing finer from the pattern. Rejected: passing on what the browser asks for, or its own list of 4 to 16 tiles (the pattern narrows the place); the proxy of the horizon role (it refuses a page on localhost).
 - **P17 The session guards both routes, not a secret.** `horizon.js` and `weather.mjs` ask without cookies, but they call the `fetch` that `session.js` already wraps. For addresses below `/sky/` it adds the guard header `X-Kvb-Orchestrator` beside the token of the tab and sends the cookie, so both routes pass `admitted()` like every other route. Tried with both libraries: a signed-in page gets every tile and the weather, a page of another port gets nothing, and after the end of the session both routes refuse. Rejected: a random word in the path (it outlives the sign-out, stands in the page and in the log, and goes stale at every restart); open routes (any page in the browser could probe the place).
 - **P18 The hub names the cell.** It rounds the place to 0.1° once and hands this cell to `<weather-layer>`. Reason: Python and JavaScript round 47.65 differently, and a second rounding would ask for a neighbour that is refused.
-- **P19 Weather moves only where it is cheap**: `full` with a graphics card, `still` without one and with reduced motion, behind the pages and in the large view. The hub asks WebGL for the name of the renderer: no WebGL, a hidden name or a software renderer (SwiftShader, llvmpipe, Microsoft Basic Render) counts as "no graphics card". Decision 5 asks for calm from the harbour and says nothing about rain, so this is open question 2. Reason: see Numbers. Rejected: full rain everywhere.
+- **P19 Weather moves only where it is cheap**: `full` with a graphics card, `still` without one and with reduced motion, behind the pages and in the large view. The hub asks WebGL for the name of the renderer: no WebGL, a hidden name or a software renderer (SwiftShader, llvmpipe, Microsoft Basic Render) counts as "no graphics card". Decision 5 asks for calm from the harbour and says nothing about rain, so this is open question 1. Reason: see Numbers. Rejected: full rain everywhere.
 - **P20 Glass and grey**: bars get 86 % glass instead of 80 %, `faint` becomes `#616b7c` (light) and `#8892a0` (dark), and text on a bar uses `muted`, not `faint`. Reason: with these values the worst case over all heights of the sun and over a white and a black ground is 4.5 : 1 (see Numbers). Rejected: `faint` on bars (it would have to be as strong as `muted`).
+- **P21 The switch names the limit of its source**: the text beside the weather switch says that Open-Meteo is free for non-commercial use only. Reason: this repository is public, and decision 9 speaks for the owner's hub, not for that of another operator. Rejected: a field for a paid key or a second source to choose (nobody needs one today).
 
 ## What becomes of the older requirements
 
-- [002](002-cosmos.md): its section Orchestrator is done with slice 1. Its decision 10 (confirmed on 17 November 2026) says that the holder of the claim `work/cosmos` makes this switch and Skills only reviews it; that decision stands until the owner says otherwise (open question 3). The old commit 2b31446 that brought cosmos 0.4.0 is not on GitHub, and nothing of it is needed: slice 1 starts from the tag v0.10.0. The other boxes are still open: they belong to the cosmos repository, whose v0.10.0 ships what most of them ask for, and to core.
+- [002](002-cosmos.md): its section Orchestrator is done with slice 1. Its decision 10 (confirmed on 17 November 2026) says that the holder of the claim `work/cosmos` makes this switch and Skills only reviews it; that decision stands until the owner says otherwise (open question 2). The old commit 2b31446 that brought cosmos 0.4.0 is not on GitHub, and nothing of it is needed: slice 1 starts from the tag v0.10.0. The other boxes are still open: they belong to the cosmos repository, whose v0.10.0 ships what most of them ask for, and to core.
 - [317](317-shipyard-busy-picture.md): its picture, its steering and its tours stay; decision 21 (own tab) is replaced by slice 4, and in decision 17 the light of the picture follows the stage of the sky instead of the theme (P11).
 - [346](346-harbour-island-diorama.md): decision 3 keeps its controls, but the picture no longer ends at the bars, it goes on behind them, and up to 640 px the controls stand in the dock (P15); its e2e test changes with that. Decision 7 (cosmos v0.6.4, the Harbour only) is replaced by slice 1, decision 8 (weather for the hub's place) by slice 6, decision 9 (the frameworks know nothing of the hub) stays and holds here; the figures, sounds and ships are still open.
 - [167](167-settings-dissolved.md): "look at the sky" in the right-click menu stays and opens the exploring view of cosmos (P6).
@@ -78,12 +80,12 @@ Each slice is one pull request and useful alone.
 
 | # | What the operator gets | Files | Waits for |
 | --- | --- | --- | --- |
-| 1 | Cosmos behind every page, the old sky code gone | `vendor/cosmos/**`; `kvb_orchestrator/handler.py` (`VENDOR`, `VENDOR_ROUTE` with folders); `kvb_orchestrator/view.py` (the header, the page without the place); `vendor/fetch.py` (checks a map of files too); `templates/index.html.j2`, `style-base.css`, `style-frame.css`, `page-sky.js`, `ambience.js`, `page-state.js`, `page-boot.js`, `page-timers.js`, `page-settings.js`, `page-palette.js`, `page-load.js`, `page-space-steer.js`, `page-keyboard.js`, `space.js`, `space-view.js`, `shortcuts.js`, `page-constants.js`; the tests of page, ambience, space, settings, poll cost, shortcuts, context menu and vendor files, and four e2e files | pull request 45 (the same styles) and, if it comes first, 47 (`shortcuts.js`), both on the hub line of pull request 39; the answer to open question 3 |
+| 1 | Cosmos behind every page, the old sky code gone | `vendor/cosmos/**`; `kvb_orchestrator/handler.py` (`VENDOR`, `VENDOR_ROUTE` with folders); `kvb_orchestrator/view.py` (the header, the page without the place); `vendor/fetch.py` (checks a map of files too); `templates/index.html.j2`, `style-base.css`, `style-frame.css`, `page-sky.js`, `ambience.js`, `page-state.js`, `page-boot.js`, `page-timers.js`, `page-settings.js`, `page-palette.js`, `page-load.js`, `page-space-steer.js`, `page-keyboard.js`, `space.js`, `space-view.js`, `shortcuts.js`, `page-constants.js`; the tests of page, ambience, space, settings, poll cost, shortcuts, context menu and vendor files, and four e2e files | pull request 45 (the same styles) and, if it comes first, 47 (`shortcuts.js`), both on the hub line of pull request 39; the answer to open question 2 |
 | 2 | The choice of the ground: own horizon or none, readable text on both | `kvb_orchestrator/settings.py` (`sky.ground`); `templates/page-settings.js`, `page-palette.js`, `page-sky.js`, `ambience.js` (`GLASS`, `faint`), `style-base.css`, `style-frame.css` | slice 1 |
 | 3 | The harbour as ground | new `templates/harbour/ground.js`; `templates/page-harbour.js` (scene without the page), `harbour/art/page.js` and `harbour/view/tint.js` (light by stage), `page-sky.js`, `app.js.j2`, `index.html.j2`, `style-base.css` | slice 2 |
 | 4 | The button and the large view, the tab gone | `templates/nav.js` (a list of shown tabs beside the list of known addresses, today one list is both), `page-harbour.js`, `harbour/island/page.js` and `stage.js`, `page-screens.js`, `page-palette.js`, `page-context.js`, `page-keyboard.js`, `shortcuts.js`, `keymap.js`, `index.html.j2`, `style-frame.css`, the harbour styles; the e2e test of the island | slice 1; 3 and 4 may come in either order |
 | 5 | The real skyline | new `kvb_orchestrator/sky.py`; `handler.py`, `exchange.py` (the log), `settings.py` (`sky.skyline`), `view.py` (`signed_changes`); `templates/session.js`, `page-settings.js`, `page-sky.js` | slice 2 |
-| 6 | The weather | `vendor/weather/**`; `kvb_orchestrator/sky.py`, `handler.py`, `settings.py` (`sky.weather`), `view.py` (`signed_changes`); `templates/index.html.j2`, `page-settings.js`, `page-sky.js`, `harbour/view/weather.js`, new `graphics.js` (is there a graphics card) | slice 5 for the guarded route; the answers to open questions 1 and 2 |
+| 6 | The weather | `vendor/weather/**`; `kvb_orchestrator/sky.py`, `handler.py`, `settings.py` (`sky.weather`), `view.py` (`signed_changes`); `templates/index.html.j2`, `page-settings.js`, `page-sky.js`, `harbour/view/weather.js`, new `graphics.js` (is there a graphics card) | slice 5 for the guarded route; the answer to open question 1 |
 
 Slice 1 is the largest: about twenty files of code and a dozen of tests. It stays one pull request, because a hub with half of each sky is of no use. The flow chart puts slice 5 after the harbour only to keep one thing in work at a time.
 
@@ -209,11 +211,9 @@ flowchart TD
     subgraph C["🏔️ C · Slices 5 and 6: skyline and weather"]
         C1["🔐 Guarded route, fixed block of tiles, silent log"] --> C2{"🛡️ Security review finds nothing open?"}
         C2 -- "🔴 no: fix" --> C1
-        C2 -- "🟢 yes" --> C3{"❓ Open-Meteo allowed for this use?"}
-        C3 -- "🔁 no: other source" --> C4["🌦️ Weather with the chosen source"]
-        C3 -- "🟢 yes" --> C4
+        C2 -- "🟢 yes" --> C3["🌦️ Weather from Open-Meteo, at most every 15 minutes"]
     end
-    C4 --> D1["🏁 Gate, review, release by the owner"]
+    C3 --> D1["🏁 Gate, review, release by the owner"]
 ```
 
 ## Acceptance Criteria
@@ -280,13 +280,13 @@ flowchart TD
 
 ### Slice 6: the weather
 
-- [ ] With the switch off neither browser nor hub asks for weather and no `<weather-layer>` is in the page; turning it on needs the passkey, and the text beside the switch says that the source also learns when the hub is in use.
+- [ ] With the switch off neither browser nor hub asks for weather and no `<weather-layer>` is in the page; turning it on needs the passkey, and the text beside the switch says that the source also learns when the hub is in use and that it is free for non-commercial use only.
 - [ ] `orchestrator/vendor/weather/PIN.json` names the commit (the repository has no tag yet), the licence and a sha256 for each file; `LICENSE` and `NOTICE.md` of weather lie beside them, and the check of the provider's terms that its notice leaves open is done before the merge.
 - [ ] A new place asks for the passkey while only the weather is on. An answer that is no JSON or larger than 64 kB is refused, and a field the layer does not read never reaches the browser.
 - [ ] In one hour with three open tabs, two restarts and a changed place the hub asks Open-Meteo at most five times, and at most once in any 15 minutes; a failed ask counts.
 - [ ] Every ask names one decimal for latitude and longitude.
 - [ ] While the switch is on, the sky sheet names the source that answered at every width, with its link and licence ("Weather data by Open-Meteo.com", CC BY 4.0, or "Source: Deutscher Wetterdienst"); the status line does too where it has room.
-- [ ] Without a graphics card, and with reduced motion on any machine, the rain stands still; behind the pages it follows the answer to open question 2. A renderer name that is missing, hidden or of a software renderer counts as no graphics card. Still rain stays within the limits for processor and memory.
+- [ ] Without a graphics card, and with reduced motion on any machine, the rain stands still; behind the pages it follows the answer to open question 1. A renderer name that is missing, hidden or of a software renderer counts as no graphics card. Still rain stays within the limits for processor and memory.
 - [ ] The harbour takes its weather from the same answer and asks for none itself.
 
 ### Tests
@@ -308,9 +308,8 @@ flowchart TD
 
 ## Open questions for the owner
 
-1. **Is the hub used for business?** Open-Meteo is free without a key for non-commercial use only. If yes: a paid key, or Bright Sky with the data of the German weather service (free for every use, Germany and its borders), which the weather library already reads. Taken until then: Open-Meteo as decided, slice 6 waits for the answer.
-2. **May the rain move behind the pages?** In motion it takes a fifth to a third of a core all day without a graphics card. Taken until then: it moves where a graphics card draws it and stands still elsewhere. The calmer way: it stands still behind the pages everywhere and moves only in the large view.
-3. **Who builds slice 1?** Decision 10 of [002](002-cosmos.md) gives the switch of the hub to cosmos to the holder of the claim `work/cosmos`, and Skills only reviews. Taken until then: that stands, and slice 1 waits for that holder or for another word from the owner.
+1. **May the rain move behind the pages?** In motion it takes a fifth to a third of a core all day without a graphics card. Taken until then: it moves where a graphics card draws it and stands still elsewhere. The calmer way: it stands still behind the pages everywhere and moves only in the large view.
+2. **Who builds slice 1?** Decision 10 of [002](002-cosmos.md) gives the switch of the hub to cosmos to the holder of the claim `work/cosmos`, and Skills only reviews. Taken until then: that stands, and slice 1 waits for that holder or for another word from the owner.
 
 ## Links
 
