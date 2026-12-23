@@ -1,5 +1,7 @@
 ---
 name: kvb-code-test
+metadata:
+  cloud: true
 description: >
   Run operator-picked Makefile test targets and report; fix mode loops until
   green. Trigger to run or fix tests.
@@ -9,6 +11,9 @@ The Makefile is the source of truth for how this project runs tests. Never
 invent a command (`pytest`, `npm test`, `go test`) while a Makefile target
 exists: the target carries the project's env vars, build dependencies and
 container setup.
+
+In a cloud session (`CLAUDE_CODE_REMOTE=true`) read
+`${CLAUDE_SKILL_DIR}/cloud.md` first: it picks the targets, nobody is asked.
 
 ## Step 1: find the targets
 
@@ -39,10 +44,9 @@ any listed name. Never silently truncate.
 
 Before each run, admit it under the `kvb-org-organize` Capacity rules: a
 light run self-admits; `make test`, quality gates and anything with Docker
-run in the background through
-`${CLAUDE_SKILL_DIR}/../kvb-org-queue/scripts/queue.py hold --kind <kind>
---task <register task> -- make <target>`, which waits for the rule-based
-grant and releases on exit.
+run in the background through the `kvb-org-queue` skill's
+`hold --kind <kind> --task <register task> -- make <target>`, which waits for
+the rule-based grant and releases on exit.
 
 Run the selected targets in the operator's order, one `make <target>` per
 command so a failure is attributable. No `-k`, no reordering, no faster
