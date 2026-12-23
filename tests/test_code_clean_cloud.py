@@ -70,9 +70,13 @@ class TestBase(CloudCase):
         self._write({"b.py": EVERY, "c.py": EVERY})
         before = self._state()
         self.env["GIT_CONFIG_COUNT"] = ""
-        for script in (COMMENTS, DEFAULTS, PRINCIPLES, CLEAN):
+        index = self.repo / ".git" / "index"
+        for second, script in enumerate((COMMENTS, DEFAULTS, PRINCIPLES, CLEAN)):
             with self.subTest(script=script.name):
+                os.utime(self.repo / "old.py", (second, second))
+                entries = index.read_bytes()
                 self.assertEqual(self._run(script, "--base", "origin/main").returncode, 1)
+                self.assertEqual(index.read_bytes(), entries)
                 self.assertEqual(self._state(), before)
 
     def test_an_edit_within_the_second_of_the_last_add_counts(self):
