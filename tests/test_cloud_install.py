@@ -57,7 +57,7 @@ class InstallCase(unittest.TestCase):
         self.skills, self.third, self.home = self.base / "skills", self.base / "third", self.base / "home"
         self.config = self.base / "cloud.json"
 
-    def install(self, names: list[str], exclude: list[str], **more: dict[str, str]) -> subprocess.CompletedProcess:
+    def install(self, names: list[str], exclude: list[str], **more: object) -> subprocess.CompletedProcess:
         self.config.write_text(json.dumps({"third_party": names, "exclude": exclude, **more}), encoding="utf-8")
         argv = [sys.executable, "-I", str(INSTALL), "--skills", str(self.skills), "--third", str(self.third), "--config", str(self.config),
                 "--contract", str(CONTRACT), "--home", str(self.home)]
@@ -134,18 +134,35 @@ class TestStandIns(InstallCase):
         self.assertEqual([line for line in self.install([], [], stand_ins=stand_ins).stdout.splitlines() if "stand-in" in line], [f"cloud: no stand-in {self.QUEUE} yet, named by a"])
         there = self.home / ".claude" / "skills" / self.QUEUE
         there.parent.mkdir(parents=True)
+        self.assertIn(f"no stand-in {self.QUEUE} yet", self.install([], [], stand_ins=stand_ins).stdout)
         there.write_text("", encoding="utf-8")
         self.assertNotIn("stand-in", self.install([], [], stand_ins=stand_ins).stdout)
         self.assertTrue(there.is_file())
 
-    def test_no_other_rule_can_be_lifted_that_way(self):
-        skill(self.skills, "a", BLOCK, {"scripts/a.py": "import urllib.request\n"})
-        for rule in ("network", "hub MCP server", "host path"):
-            with self.subTest(rule=rule):
-                done = self.install([], [], stand_ins={rule: self.QUEUE})
-                self.assertEqual(done.returncode, 2)
-                self.assertIn(rule, done.stderr)
+    def test_an_entry_that_lifts_another_rule_or_names_no_place_of_the_tool_stops_before_anything_is_installed(self):
+        skill(self.skills, "a", BLOCK, {"scripts/q.py": "QUEUE = 'queue.py'\n"})
+        entries = [{rule: f"b/{rule}"} for rule in ("network", "hub MCP server", "host path")]
+        entries += [{"queue.py": path} for path in (None, 5, ["x"], "", "queue.py", "/x/queue.py", "../x/queue.py", "kvb-org-queue/queu.py")]
+        for stand_ins in (*entries, ["queue.py"], "queue.py", None, 5):
+            with self.subTest(stand_ins=stand_ins):
+                done = self.install([], [], stand_ins=stand_ins)
+                self.assertEqual((done.returncode, done.stdout, len(done.stderr.splitlines())), (2, "", 1), done.stderr)
                 self.assertFalse((self.home / ".claude").exists())
+
+    def test_a_stand_in_inside_an_installed_skill_is_refused_instead_of_deleted(self):
+        there = self.home / ".claude" / "skills" / "a" / "scripts" / "queue.py"
+        there.parent.mkdir(parents=True)
+        there.write_text("kept", encoding="utf-8")
+        skill(self.skills, "a", BLOCK, {})
+        done = self.install([], [], stand_ins={"queue.py": "a/scripts/queue.py"})
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("a is installed itself", done.stderr)
+        self.assertEqual(there.read_text(encoding="utf-8"), "kept")
+
+    def test_the_shipped_file_lets_a_skill_name_all_four_tools(self):
+        skill(self.skills, "a", BLOCK, {"notes.md": "queue.py, radio.py, operator.py, approval.py\n"})
+        done = self.install([], [], stand_ins=json.loads((REPO_ROOT / "cloud" / "cloud.json").read_text(encoding="utf-8"))["stand_ins"])
+        self.assertEqual((done.returncode, done.stdout.count("no stand-in")), (0, 4), done.stderr)
 
 
 class TestSetupLine(unittest.TestCase):

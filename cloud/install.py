@@ -22,7 +22,9 @@ Exit codes:
     1 refused: one line per finding names the skill, the rule and the file;
         nothing is installed.
     2 a skill cloud.json names is missing, an exclusion matches no file of
-        the set, or stand_ins names something else than a tool of the host.
+        the set, or a stand-in answers for no tool of the host, has no path of
+        that name, or lies in a skill this script installs and so replaces;
+        nothing is installed.
 """
 
 from __future__ import annotations
@@ -32,7 +34,7 @@ import json
 import re
 import shutil
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 KEYS = {"name", "description", "license", "compatibility", "metadata", "allowed-tools"}
 TOP_KEY = re.compile(r"([A-Za-z][\w-]*):")
@@ -161,18 +163,37 @@ def planned(skills: list[Path], exclude: list[str]) -> dict[Path, list[Path]]:
     return plan
 
 
-def answered(config: dict) -> dict[str, str]:
+def placed(tool: str, path: object) -> bool:
     """Returns:
+        Whether path is one below HOME/.claude/skills that ends in tool.
+    """
+    parts = PurePosixPath(path).parts if isinstance(path, str) else ()
+    return len(parts) > 1 and parts[0] != "/" and ".." not in parts and parts[-1] == tool
+
+
+def answered(config: dict, names: set[str]) -> dict[str, str]:
+    """Args:
+        config: cloud.json.
+        names: the skills to install.
+
+    Returns:
         The stand-ins of cloud.json by the tool they answer for, {} without
         an entry.
 
     Raises:
-        LookupError: one stands for a rule that is no tool of the host.
+        TypeError: stand_ins is no table.
+        LookupError: an entry that exit code 2 describes.
     """
     stand_ins = config.get("stand_ins", {})
-    unknown = sorted(set(stand_ins) - set(HOST_TOOLS))
-    if unknown:
-        raise LookupError(f"cloud.json names a stand-in for {', '.join(unknown)}; only {', '.join(HOST_TOOLS)} can have one")
+    if not isinstance(stand_ins, dict):
+        raise TypeError('cloud.json: stand_ins gives each tool its path, as in {"queue.py": "skill/scripts/queue.py"}')
+    for tool, path in stand_ins.items():
+        if tool not in HOST_TOOLS:
+            raise LookupError(f"cloud.json names a stand-in for {tool}; only {', '.join(HOST_TOOLS)} can have one")
+        if not placed(tool, path):
+            raise LookupError(f"cloud.json puts the stand-in for {tool} at {path!r}, which is no skill/.../{tool}")
+        if PurePosixPath(path).parts[0] in names:
+            raise LookupError(f"cloud.json puts a stand-in at {path}, but {PurePosixPath(path).parts[0]} is installed itself and its folder is replaced")
     return stand_ins
 
 
@@ -208,9 +229,9 @@ def main(argv: list[str]) -> int:
     args = parser.parse_args(argv)
     config = json.loads(args.config.read_text(encoding="utf-8"))
     try:
-        stand_ins = answered(config)
         plan = planned(chosen(args.skills, args.third, config["third_party"]), config["exclude"])
-    except LookupError as error:
+        stand_ins = answered(config, {skill.name for skill in plan})
+    except (LookupError, TypeError) as error:
         print(f"cloud: {error}", file=sys.stderr)
         return 2
     refused = [f"cloud: refused {skill.name}: {rule} in {relative}" for skill, paths in plan.items() for relative in paths
