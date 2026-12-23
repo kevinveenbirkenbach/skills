@@ -42,6 +42,7 @@ from pathlib import Path
 
 import quality_check
 from changed_lines import (
+    Reader,
     ScanError,
     branch_lines,
     git,
@@ -277,7 +278,7 @@ def main() -> int:
         own_environment()
         root = toplevel(args.repo)
         base = merge_base(root, args.base)
-        branch = Branch(root, base, branch_lines(root, base, waiver))
+        branch = Branch(root, base, branch_lines(root, base, Reader(waiver, nul=True)))
     except ScanError as error:
         print(printable(f"clean_cloud: {error}"), file=sys.stderr)
         return 2

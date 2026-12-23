@@ -161,10 +161,13 @@ def calmed() -> None:
 
 
 def run(command: list[str], cwd: Path) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        command, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
-        preexec_fn=calmed,
-    )
+    try:
+        return subprocess.run(
+            command, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
+            preexec_fn=calmed,
+        )
+    except OSError as error:
+        raise ScanError(f"{command[0]}: {error.strerror}") from error
 
 
 def failed(result: subprocess.CompletedProcess) -> ScanError:

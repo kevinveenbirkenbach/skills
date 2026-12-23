@@ -143,8 +143,8 @@ class TestBase(CloudCase):
             ran.unlink(missing_ok=True)
 
     def test_the_branch_hides_no_line_by_its_own_settings(self):
-        hiding = {".gitattributes": "*.py -diff\n", ".jscpd.json": '{"ignore": ["**/*.py"]}\n', "whitelizard.txt": "report\n"}
-        self._write({**hiding, "cart.py": COMMENT, "quote.py": COPY, "report.py": LONG, "1:run.sh": "# now we run\n# \0\n"})
+        hiding = {".gitattributes": "*.py -diff\n*.sh -diff\n", ".jscpd.json": '{"ignore": ["**/*.py"]}\n', "whitelizard.txt": "report\n"}
+        self._write({**hiding, "cart.py": COMMENT, "quote.py": COPY, "report.py": LONG, "1:run.sh": "# now we run\n# fast\n"})
         self._git("add", ".")
         self.env.update(GIT_LITERAL_PATHSPECS="1", GIT_DIFF_OPTS="-u3")
         for mode in MODES:

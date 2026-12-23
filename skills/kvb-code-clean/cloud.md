@@ -20,7 +20,7 @@ line added since its base, committed or not, new files included.
    operator's machine, and this container is thrown away.
 4. Judge what no script sees: each directive and unread file a `note` names,
    the other lenses of `kvb-check-principles` and the repository's own comment
-   lint.
+   lint. A file with a NUL byte is never read: is it code, take the byte out.
 5. Run the last line the script printed, `cloud-agent skill kvb-code-clean
    clean|open "<counts>"`. `clean` means that no hit is left and every step
    ran. `open` is a valid end when every hit left is written down.

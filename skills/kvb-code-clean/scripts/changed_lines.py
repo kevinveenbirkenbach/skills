@@ -26,6 +26,8 @@ DIFF = (
     "--src-prefix=a/", "--dst-prefix=b/",
 )
 BINARY = b"-\t-\t"
+NUL = re.compile(r"^\+.*\0", re.MULTILINE)
+BYTES = "is binary and is not read"
 LARGEST = 16 * 1024 * 1024
 PATHS = 200
 STEERING = ("GIT_DIFF_OPTS", "GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS")
@@ -55,6 +57,22 @@ class Sides:
 
     def on_disk(self, root: Path, new: str) -> bool:
         return not self.staged and os.path.lexists(root / new)
+
+
+@dataclass(frozen=True)
+class Reader:
+    """Args:
+        known: whether the caller reads a file of this path. Of the files git
+            calls binary only those count.
+        nul: whether it reads such a file with a NUL byte too. Without it that
+            file is named on stderr and left out.
+    """
+
+    known: Callable[[str], bool]
+    nul: bool
+
+    def text_only(self, path: str) -> bool:
+        return self.known(path) and not self.nul
 
 
 def scan_parser(description: str) -> argparse.ArgumentParser:
@@ -240,23 +258,18 @@ def new_bytes(root: Path, sides: Sides, new: str) -> bytes:
     return file.read_bytes() if file.is_file() and not file.is_symlink() else b""
 
 
-def is_utf8(data: bytes) -> bool:
-    try:
-        data.decode("utf-8")
-    except UnicodeDecodeError:
-        return False
-    return True
+def leave_out(path: str, reason: str) -> None:
+    print(f"{path!r} {reason}", file=sys.stderr)
 
 
-def unread(root: Path, sides: Sides, old: str, new: str) -> str:
+def unread(root: Path, sides: Sides, reader: Reader, old: str, new: str) -> str:
     """Returns:
         Why no line of a file git calls binary is read, empty for a text that
-        only an attribute or a NUL byte hides.
+        only an attribute hides.
     """
     if largest_side(root, sides, old, new) > LARGEST:
         return f"is binary, has or had more than {LARGEST} bytes and is not read"
-    data = new_bytes(root, sides, new)
-    return "is binary and is not read" if b"\0" in data and not is_utf8(data) else ""
+    return BYTES if reader.text_only(new) and b"\0" in new_bytes(root, sides, new) else ""
 
 
 def binaries(root: Path, sides: Sides) -> list[tuple[str, str]]:
@@ -275,49 +288,19 @@ def binaries(root: Path, sides: Sides) -> list[tuple[str, str]]:
     return found
 
 
-def text_diff(root: Path, sides: Sides, known: Callable[[str], bool]) -> str:
-    """Returns:
-        The diff between both sides. A file git calls binary is in it when
-        known reads it and unread() does not object; else that is named on
-        stderr.
-    """
-    hidden = []
-    for old, new in binaries(root, sides):
-        if not known(new):
-            continue
-        if objection := unread(root, sides, old, new):
-            print(f"{new!r} {objection}", file=sys.stderr)
-        else:
-            hidden.append((f":(literal){old}", f":(literal){new}"))
-    parts = [git(root, *DIFF, *sides.flags, env=sides.env)]
-    for at in range(0, len(hidden), PATHS):
-        parts.append(git(root, *DIFF, "--text", *sides.flags, "--", *chain(*hidden[at : at + PATHS]), env=sides.env))
-    return "".join(parts)
-
-
-def local_diff(root: Path, staged: bool, known: Callable[[str], bool]) -> str:
-    return text_diff(root, Sides(("--cached",) if staged else ("HEAD",), "HEAD", staged, own_env()), known)
-
-
-def branch_diff(root: Path, base: str, known: Callable[[str], bool]) -> str:
-    """Returns:
-        The diff from base to the work tree, untracked files as new files.
-    """
-    with tempfile.TemporaryDirectory() as tmp:
-        env = work_index(root, Path(tmp) / "index", Path(tmp) / "objects", "--intent-to-add")
-        return text_diff(root, Sides(("--ignore-submodules=all", base), base, False, env), known)
-
-
 def unquote(name: str) -> str:
     if name.startswith('"'):
         return ast.literal_eval(f"b{name}").decode("utf-8", "replace")
     return name
 
 
-def parse_diff(diff: str) -> dict[str, set[int]]:
+def parse_diff(diff: str, reader: Reader) -> dict[str, set[int]]:
     """Args:
         diff: the output of git with DIFF, whose hunks hold no context, so a
             hunk's header alone names its added lines.
+
+    Returns:
+        The added lines per path.
     """
     added: dict[str, set[int]] = {}
     for section in FILE.split(diff)[1:]:
@@ -325,38 +308,77 @@ def parse_diff(diff: str) -> dict[str, set[int]]:
         path = unquote(target[1].removesuffix("\t")) if target else ""
         hunks = [(int(start), int(count) if count else 1) for start, count in HUNK.findall(section)]
         lines = {line for start, count in hunks for line in range(start, start + count)}
-        if path.startswith("b/") and lines:
-            added[path.removeprefix("b/")] = lines
+        name = path.removeprefix("b/")
+        if reader.text_only(name) and NUL.search(section):
+            leave_out(name, BYTES)
+        elif path.startswith("b/") and lines:
+            added[name] = lines
     return added
 
 
-def branch_lines(root: Path, base: str, known: Callable[[str], bool]) -> dict[str, set[int]]:
+def compared(root: Path, sides: Sides, reader: Reader) -> dict[str, set[int]]:
+    """Returns:
+        The added lines per path. A file git calls binary is in it when the
+        reader knows it and unread() does not object; else that is named on
+        stderr.
+    """
+    hidden = []
+    for old, new in binaries(root, sides):
+        if not reader.known(new):
+            continue
+        if objection := unread(root, sides, reader, old, new):
+            leave_out(new, objection)
+        else:
+            hidden.append((old, new))
+    added = parse_diff(git(root, *DIFF, *sides.flags, env=sides.env), reader)
+    for at in range(0, len(hidden), PATHS):
+        batch = hidden[at : at + PATHS]
+        diff = git(root, *DIFF, "--text", *sides.flags, "--", *(f":(literal){path}" for path in chain(*batch)), env=sides.env)
+        shown = {os.fsencode(new).decode("utf-8", "replace") for _, new in batch}
+        found = parse_diff(diff, Reader(shown.__contains__, reader.nul))
+        added.update({path: lines for path, lines in found.items() if path in shown})
+    return added
+
+
+def branch_added(root: Path, base: str, reader: Reader) -> dict[str, set[int]]:
+    """Returns:
+        The lines added from base to the work tree, untracked files as new files.
+    """
+    with tempfile.TemporaryDirectory() as tmp:
+        env = work_index(root, Path(tmp) / "index", Path(tmp) / "objects", "--intent-to-add")
+        return compared(root, Sides(("--ignore-submodules=all", base), base, False, env), reader)
+
+
+def branch_lines(root: Path, base: str, reader: Reader) -> dict[str, set[int]]:
     """Args:
         base: a commit; every line of the work tree added since counts.
-        known: whether the caller reads a file of this path. Of the files git
-            calls binary only those count.
 
     Returns:
         The added lines per path.
     """
-    added = parse_diff(branch_diff(root, base, known))
+    added = branch_added(root, base, reader)
     for path in added:
         if not os.path.lexists(root / path):
             raise ScanError(
                 f"the work tree lacks {path!r}; rename it if its name is not UTF-8, in a sparse checkout run: "
                 "git sparse-checkout disable"
             )
-    return {path: lines for path, lines in added.items() if (root / path).is_file() and not (root / path).is_symlink()}
+    files = {path: lines for path, lines in added.items() if (root / path).is_file() and not (root / path).is_symlink()}
+    data = {path for path in files if reader.text_only(path) and b"\0" in (root / path).read_bytes()}
+    for path in sorted(data):
+        leave_out(path, BYTES)
+    return {path: lines for path, lines in files.items() if path not in data}
 
 
 def added_lines(root: Path, args: argparse.Namespace, known: Callable[[str], bool]) -> dict[str, set[int]]:
     """Args:
         args: what scan_parser() parsed.
-        known: as in branch_lines().
+        known: as in Reader.
     """
+    reader = Reader(known, nul=False)
     if args.base is None:
-        return parse_diff(local_diff(root, args.staged, known))
-    return branch_lines(root, merge_base(root, args.base), known)
+        return compared(root, Sides(("--cached",) if args.staged else ("HEAD",), "HEAD", args.staged, own_env()), reader)
+    return branch_lines(root, merge_base(root, args.base), reader)
 
 
 def toplevel(repo: Path) -> Path:
@@ -401,6 +423,9 @@ def sources(args: argparse.Namespace, known: Callable[[str], bool], unknown: str
             found[shown] = (read(file), None)
         else:
             print(unknown.format(shown), file=sys.stderr)
+    for path in [path for path, (content, _) in found.items() if "\0" in content]:
+        leave_out(path, BYTES)
+        del found[path]
     return found
 
 
