@@ -132,9 +132,10 @@ class TestStores(unittest.TestCase):
     def test_an_order_naming_an_old_name_another_session_took_lands_on_that_session(self):
         self.order({"agents": ["WALL-E", "Beta"], "sessions": {"WALL-E": "s1"}})
         tasks = {"work/b": {"worker": "Beta", "status": "running"}, "work/w": {"worker": "WALL-E", "status": "running"}}
-        pins = order_pins(["Walle Integrator", "WALL-E", "Beta"], tasks, [], self.council, Directory(TAKEN), 40.0)
+        taken = Directory(TAKEN)
+        pins = order_pins(["Walle Integrator", "WALL-E", "Beta"], tasks, [], self.council, lambda name: taken.find(name, 40.0))
         self.assertEqual(pins, ["--pins", json.dumps({"WALL-E": "s2", "Walle Integrator": "s1"}, sort_keys=True)])
-        self.assertEqual(order_pins(["Beta"], tasks, [], self.council, Directory(TAKEN), 40.0), [])
+        self.assertEqual(order_pins(["Beta"], tasks, [], self.council, lambda name: taken.find(name, 40.0)), [])
 
 
 class TestRasciPin(unittest.TestCase):

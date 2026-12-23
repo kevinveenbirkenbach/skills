@@ -422,7 +422,7 @@ class Messaging:
             unknown = [name for name in names if name not in known]
             if unknown:
                 raise ToolError(f"unknown agents: {', '.join(unknown)[:300]}; the register and the council know {', '.join(known)[:600] or 'none'}")
-            runs = [self.scripts.run(RASCI, ["agents", "order", ",".join(names), *order_pins(names, register, claims, self.council, directory, now)])]
+            runs = [self.scripts.run(RASCI, ["agents", "order", ",".join(names), *order_pins(names, register, claims, self.council, lambda name: directory.find(name, now))])]
         elif action == "estimates":
             estimation = self.settings.get()["estimation"]
             if estimation != "points":
