@@ -404,12 +404,14 @@ def unmovable(helper: ModuleType, legacy: Path, source: Path, target: Path, twin
     return None
 
 
-def clash(helper: ModuleType, legacy: Path, source: Path, target: Path) -> str | None:
-    """Returns:
+def clash(helper: ModuleType, legacy: Path, source: Path, target: Path, twin: Path) -> str | None:
+    """Args:
+        twin: destination() of source below target.
+
+    Returns:
         The unmovable() line of source, or the conflict line when it is no
-        .jsonl journal and its namesake below target differs; else None.
+        .jsonl journal and its twin differs; else None.
     """
-    twin = destination(legacy, source, target)
     stuck = unmovable(helper, legacy, source, target, twin)
     if stuck is not None or not (twin.exists() or twin.is_symlink()):
         return stuck
@@ -428,7 +430,8 @@ def conflicts(helper: ModuleType, legacy: Path, target: Path) -> list[str]:
     for folder, _, files in os.walk(legacy):
         for name in files:
             source = Path(folder) / name
-            line = clash(helper, legacy, source, target) if stat.S_ISREG(source.lstat().st_mode) else None
+            twin = destination(legacy, source, target)
+            line = clash(helper, legacy, source, target, twin) if stat.S_ISREG(source.lstat().st_mode) else None
             if line is not None:
                 lines.append(line)
     return lines
