@@ -14,7 +14,6 @@ import os
 import re
 import shlex
 import string
-import tempfile
 from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
@@ -47,10 +46,14 @@ def locked() -> Iterator[None]:
 
 
 def written(told: dict) -> None:
-    handle, fresh = tempfile.mkstemp(dir=FOLDER, prefix="security-")
-    with os.fdopen(handle, "w", encoding="utf-8") as out:
+    """Args:
+        told: replaces the last result; the caller holds locked().
+    """
+    target = private(told["root"])
+    fresh = target.with_suffix(".new")
+    with open(os.open(fresh, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as out:
         json.dump(told, out, ensure_ascii=False, indent=1)
-    os.replace(fresh, private(told["root"]))
+    fresh.replace(target)
 
 
 def earlier(root: str) -> dict:

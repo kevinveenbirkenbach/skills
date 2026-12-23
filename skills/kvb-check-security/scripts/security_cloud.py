@@ -167,23 +167,23 @@ def keys(tool: Tool, version: Version) -> tuple[int, list[dict], set[str]]:
     paths, found = [name for name in version.paths if scannable(version.root, name)], []
     for start in range(0, len(paths), BATCH):
         try:
-            found += [key(version.root, row) for row in secrets(tool, [str(version.root / name) for name in paths[start:start + BATCH]])]
+            found += [key(version.root, row) for row in secrets(tool, version, paths[start:start + BATCH])]
         except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.TimeoutExpired) as error:
             raise Stuck(UNREADABLE, INSTALL, f"medusa secrets scan: {type(error).__name__}") from None
     return 0, found, set()
 
 
-def secrets(tool: Tool, files: list[str]) -> list[dict]:
+def secrets(tool: Tool, version: Version, names: list[str]) -> list[dict]:
     # Trip-wire: medusa writes every key it finds in plain text below HOME.
-    home = Path(tempfile.mkdtemp(dir=tool.work))
-    done = subprocess.run(
-        [tool.medusa, "secrets", "scan", *(word for file in files for word in ("--path", file))], cwd=home, env={**os.environ, "HOME": str(home)},
-        stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=tool.left(), check=False,
-    )
-    reports = sorted(home.glob(".medusa/secrets-scan/secrets-*.json"))
-    if done.returncode or not reports and "No credentials detected" not in done.stdout:
-        raise ValueError(done.returncode)
-    return json.loads(reports[-1].read_text(encoding="utf-8"))["findings"] if reports else []
+    with tempfile.TemporaryDirectory(dir=tool.work) as home:
+        done = subprocess.run(
+            [tool.medusa, "secrets", "scan", *(word for name in names for word in ("--path", str(version.root / name)))], cwd=home, env={**os.environ, "HOME": home},
+            stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=tool.left(), check=False,
+        )
+        reports = sorted(Path(home).glob(".medusa/secrets-scan/secrets-*.json"))
+        if done.returncode or not reports and "No credentials detected" not in done.stdout:
+            raise ValueError(done.returncode)
+        return json.loads(reports[-1].read_text(encoding="utf-8"))["findings"] if reports else []
 
 
 def key(root: Path, row: dict) -> dict:

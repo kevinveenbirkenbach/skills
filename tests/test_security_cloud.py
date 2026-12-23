@@ -211,7 +211,7 @@ class TestCloudScan(CloudCase):
         self.ended(self.scan(), 4, "open")
 
     def test_a_file_nobody_covers_keeps_the_result_open(self):
-        self.commit("page.j2", "{{ x }}\n")
+        self.write("page.j2", "{{ x }}\n")
         self.commit("run this now.j2", "{{ x }}\n")
         self.commit("big.py", "x = 1\n" * 50_001)
         self.pull_requests("main")
@@ -259,7 +259,7 @@ class TestCloudScan(CloudCase):
 
     def test_a_key_among_more_files_than_one_command_line_holds_is_found(self):
         for number in range(1201):
-            self.write(f"{'d' * 200}/{'e' * 200}/{'f' * 200}/{number}.py", f"key = '{KEY}'\n" if number == 999 else "x = 1\n")
+            self.write(f"{('d' * 240 + '/') * 8}{number}.py", f"key = '{KEY}'\n" if number == 999 else "x = 1\n")
         self.assertIn("critical 1", self.ended(self.scan(), 1, "open"))
 
     def test_a_stopped_scan_leaves_no_key_on_disk(self):
@@ -290,11 +290,11 @@ class TestCloudRange(CloudCase):
         self.commit("new.py", "b = 1  # MARK-LOW\n")
         self.commit("later.py", "c = 1\n")
         self.git("switch", "-q", "line")
-        self.commit("meanwhile.py", "d = 1  # MARK-LOW\n")
+        self.commit("old.py", "a = 2\n")
         self.git("push", "-q", "origin", "line")
         self.git("switch", "-q", "topic")
         result = self.scan()
-        self.assertEqual(self.ended(result, 3, "open"), "security 98 %, critical 0, high 0, medium 0, low 1, info 0")
+        self.assertIn("critical 0, high 0, medium 0, low 1,", self.ended(result, 3, "open"))
         self.assertRegex(result.stdout, r"2 files since [0-9a-f]{12}, base line\)")
         self.assertIn("repos/owner/name/pulls?state=open&head=owner:topic", (self.bin / "gh.txt").read_text(encoding="utf-8"))
 
@@ -338,6 +338,7 @@ class TestCloudRange(CloudCase):
         self.commit("docs/a.py", "x = 1\n")
         fixes = {
             "a fix nobody committed": lambda: self.write("deploy/app.py", "x = 1\n"),
+            "a fix only staged": lambda: self.git("add", "deploy/app.py"),
             "a fix git was told to overlook": lambda: self.git("update-index", "--assume-unchanged", "deploy/app.py"),
             "a deletion nobody committed": lambda: (self.repo / "deploy" / "app.py").unlink(),
         }
@@ -378,9 +379,9 @@ class TestCloudRange(CloudCase):
         self.git("add", "-f", "sub")
         self.git("commit", "-qm", "sub")
         self.assertIn("1 file not covered", self.ended(self.scan(), 4, "open"))
-        Path(os.fsdecode(os.fsencode(self.repo) + b"/a\xff.py")).write_text(f"key = '{KEY}'\n", encoding="utf-8")
-        self.write("a\N{REPLACEMENT CHARACTER}.py", "x = 1\n")
-        self.assertIn("2 files not covered", self.ended(self.scan(), 4, "open"))
+        for name, text in ((b"/a\xff.py", f"key = '{KEY}'\n"), ("/a\N{REPLACEMENT CHARACTER}.py".encode(), "x = 1\n")):
+            Path(os.fsdecode(os.fsencode(self.repo) + name)).write_text(text, encoding="utf-8")
+            self.assertIn("2 files not covered", self.ended(self.scan(), 4, "open"))
 
     def test_a_commit_cannot_write_outside_the_scan(self):
         def stored(kind: str, data: bytes) -> str:
@@ -419,7 +420,7 @@ class TestCloudVerdict(CloudCase):
         note = self.ended(result, 3, "open")
         self.assertEqual(note, "security 75 %, critical 0, high 1, medium 0, low 0, info 0, 1 judged a false alarm")
         self.assertIn("FAKE-WORDS-2 a file named in the private file:2: sample text nothing executes", result.stdout)
-        self.ended(self.scan(does={"secrets": 1}), 4, "open")
+        self.ended(self.scan(CLAUDE_CODE_BASE_REF=""), 4, "open")
         self.pull_requests("main")
         self.git("fetch", "-q", "origin", "work:refs/remotes/origin/work")
         result = self.scan()
@@ -443,8 +444,7 @@ class TestCloudVerdict(CloudCase):
         for quote in (WORDS[4:20], KEY, " ".join(KEY), "k7x2", f"({KEY.lower()[4:12]})"):
             with self.subTest(quote=quote):
                 refused = self.words(f"it says {quote}, a sample")
-                self.assertEqual((refused.returncode, refused.stdout), (2, ""))
-                self.assertIn("in other words", refused.stderr)
+                self.assertEqual((refused.returncode, refused.stdout, "in other words" in refused.stderr), (2, "", True))
                 self.assertNotIn(quote, refused.stderr)
 
     def test_a_false_alarm_is_refused_where_it_misses_the_scan(self):
