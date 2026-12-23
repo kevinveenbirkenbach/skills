@@ -62,13 +62,20 @@ BROKEN = (
     ("a link the brief lacks", "blog/en.md", "Read https://example.net/other\n", "blog/en.md:1: https://example.net/other is not in brief.yml"),
     ("an em dash", "blog/en.md", f"Fast {DASH} at last\n", "blog/en.md:1: em dash"),
     ("a placeholder", "blog/en.md", "Dear <first name>\n", "blog/en.md:1: placeholder <first name>"),
-    ("a word left to do", "blog/en.md", "Restores.\nTODO\n", "blog/en.md:2: placeholder TODO"),
+    *((f"{word} left to do", "blog/en.md", f"Restores.\n{word}\n", f"blog/en.md:2: placeholder {word}") for word in ("TODO", "XXX", "FIXME", "TBD")),
     ("a number that looks like a list", "blog/en.md", "Now it runs for\n75. That is a lot.\n", "blog/en.md:2: 75 is not in brief.yml"),
     ("a language without its draft", "listen.yml", LISTEN.replace("[en]", "[en, fr]"), "listen.yml: asks for mastodon/fr, no draft is named for it"),
-    ("a key that names nothing", "listen.yml", LISTEN.replace("[en]", "[]"), "listen.yml: languages names nothing"),
+    ("a key that names nothing", "listen.yml", LISTEN.replace("[en]", "[]"), "listen.yml: languages names nothing as [a, b] or as one - a a line"),
+    ("a list over two lines", "listen.yml", LISTEN.replace("blog, ", "blog,\n  "), "listen.yml: channels names nothing as [a, b] or as one - a a line"),
     ("a channel without its draft", "listen.yml", LISTEN.replace("[changelog, blog, mastodon]", "\n  - changelog\n  - blog\n  - mastodon\n  - whatsapp"), "listen.yml: asks for whatsapp/en, no draft is named for it"),
     ("a channel the task leaves out", "listen.yml", LISTEN.replace("mastodon]", "whatsapp]"), "mastodon/en.txt: listen.yml asks for no mastodon/en"),
     ("too few words", "blog/en.md", "Restores are fast.\n", "blog/en.md: 3w, allowed 5-20w"),
+    ("too many characters for the channel", "mastodon/en.txt", f"{'so ' * 160}https://example.org/releases/14\n", "mastodon/en.txt: 503c23, allowed 1-500c23"),
+    ("a full stop behind the link of a full post", "mastodon/en.txt", f"{'so ' * 159}https://example.org/releases/14.\n", "mastodon/en.txt: 501c23, allowed 1-500c23"),
+    ("a smaller number written alike", "blog/en.md", "Restores take only 0.040 s now.\n", "blog/en.md:1: 0.040 is not in brief.yml"),
+    ("a day at the start of a line", "blog/en.md", "Der Preis gilt bis\n7. April 2026 und dann nicht mehr.\n", "blog/en.md:2: 7 is not in brief.yml"),
+    ("a link without its scheme", "blog/en.md", "Read more at www.example.net/other today.\n", "blog/en.md:1: www.example.net/other is not in brief.yml"),
+    ("another page behind the same path", "blog/en.md", "Read https://example.org/releases/14?page=2\n", "blog/en.md:1: https://example.org/releases/14?page=2 is not in brief.yml"),
     ("a draft nobody named", "blog/fr.md", "Text\n", "blog/fr.md: not named, so nothing checks it"),
     ("a number without a place", "brief.yml", BRIEF.replace("  # CHANGELOG.md:7\n", "\n"), "brief.yml:5: 40 has no place beside it"),
     ("a place without the number", "brief.yml", BRIEF.replace("CHANGELOG.md:7\n", "CHANGELOG.md:8\n"), "brief.yml:5: 40 does not stand at the place beside it"),
@@ -77,8 +84,11 @@ BROKEN = (
     ("a version that is not the tag", "brief.yml", BRIEF.replace("1.4.0", "2.0.0"), "brief.yml:1: 2.0.0 has no place beside it"),
     ("a link without a place", "brief.yml", BRIEF.replace("  # CHANGELOG.md:10", ""), "brief.yml:9: https://example.org/releases/14 has no place beside it"),
     ("a link to a neighbour of the proven one", "brief.yml", BRIEF.replace("example.org/", "example.org.test/"), "brief.yml:9: https://example.org.test/releases/14 does not stand at the place beside it"),
-    ("no word on the assumptions", "listen.yml", LISTEN.replace("assumptions:", "notes:"), "listen.yml: no assumptions"),
-    ("no word on open facts", "listen.yml", LISTEN.partition("open:")[0], "listen.yml: no open"),
+    ("a folder as a place", "brief.yml", BRIEF.replace("CHANGELOG.md:7\n", "docs:1\n"), "brief.yml:5: nothing stands at docs:1 in HEAD"),
+    ("a branch as a place", "brief.yml", BRIEF.replace("CHANGELOG.md:7\n", "main\n"), "brief.yml:5: nothing stands at main in HEAD"),
+    ("a commit nobody merged", "brief.yml", BRIEF.replace("CHANGELOG.md:7\n", "v9.0.0\n"), "brief.yml:5: nothing stands at v9.0.0 in HEAD"),
+    *((f"no word on {key}", "listen.yml", LISTEN.replace(f"\n{key}:", "\nnotes:").replace("tag:", "notes:" if key == "tag" else "tag:"), f"listen.yml: no {key}")
+      for key in ("tag", "languages", "audience", "highlights", "leave_out", "channels", "assumptions", "open")),
 )
 
 
@@ -107,18 +117,31 @@ class CloudCase(unittest.TestCase):
         self.env = {"PATH": os.environ["PATH"], "HOME": str(self.home), "CLAUDE_CODE_REMOTE": "true"}
         self.install = installed(self.home, self.base)
 
-    def git(self, *words: str) -> None:
+    def git(self, *words: str) -> str:
         who = {f"GIT_{role}_{part}": value for role in ("AUTHOR", "COMMITTER") for part, value in (("NAME", "A"), ("EMAIL", "a@example.org"), ("DATE", "2026-03-09T12:00:00Z"))}
-        subprocess.run(["git", "-C", str(self.repo), *words], env={**self.env, **who}, capture_output=True, check=True, timeout=60)
+        return subprocess.run(["git", "-C", str(self.repo), *words], env={**self.env, **who}, capture_output=True, text=True, check=True, timeout=60).stdout.strip()
 
     def released(self) -> None:
         self.git("init", "--quiet", "--initial-branch=main")
         self.git("commit", "--quiet", "--allow-empty", "--message", "feat: first")
         self.git("tag", "v1.3.0")
-        (self.repo / "CHANGELOG.md").write_text(CHANGELOG, encoding="utf-8")
-        self.git("add", "CHANGELOG.md")
-        self.git("commit", "--quiet", "--message", "docs(changelog): entry for v1.4.0")
+        self.git("switch", "--quiet", "--create", "other")
+        self.git("commit", "--quiet", "--allow-empty", "--message", "perf: 40 s instead of 90 s")
+        self.git("tag", "v9.0.0")
+        self.git("switch", "--quiet", "main")
+        self.commit({"CHANGELOG.md": CHANGELOG, "docs/40-90.md": "Speed\n"}, "docs(changelog): entry for v1.4.0")
+        self.push()
         (self.repo / "notes.md").write_text("40 s instead of 90 s\n", encoding="utf-8")
+
+    def commit(self, files: dict[str, str], message: str) -> None:
+        for name, text in files.items():
+            (self.repo / name).parent.mkdir(exist_ok=True)
+            (self.repo / name).write_text(text, encoding="utf-8")
+            self.git("add", name)
+        self.git("commit", "--quiet", "--allow-empty", "--message", message)
+
+    def push(self) -> None:
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
 
     def write(self, files: dict[str, str]) -> None:
         shutil.rmtree(self.drafts)
@@ -175,26 +198,74 @@ class TestDrafts(CloudCase):
                 done = self.check(name, NAMED[1])
                 self.assertEqual(done.returncode, code, done.stdout + done.stderr)
 
-    def commit_entry(self, text: str | None) -> None:
-        entry = self.repo / "CHANGELOG.md"
-        entry.unlink() if text is None else entry.write_text(text, encoding="utf-8")
-        self.git("commit", "--quiet", "--all", "--message", "docs(changelog): entry for v1.4.0")
-
-    def test_the_entry_on_the_branch_holds_no_open_fact_whatever_the_channels(self):
-        self.commit_entry(CHANGELOG.replace("full backup", f"full backup of {CUSTOMER}"))
+    def test_the_entry_holds_no_open_fact_whatever_the_channels(self):
+        self.commit({"CHANGELOG.md": CHANGELOG.replace("full backup", f"full backup of {CUSTOMER} for 49 EUR")}, "docs(changelog): entry for v1.4.0")
+        self.push()
+        (self.repo / "CHANGELOG.md").write_text(CHANGELOG, encoding="utf-8")
         for channels in ("[changelog, blog, mastodon]", "[blog, mastodon]"):
             with self.subTest(channels=channels):
                 self.write({**GOOD, "listen.yml": LISTEN.replace("[changelog, blog, mastodon]", channels)})
                 done = self.check(*NAMED)
-                self.assertEqual((done.returncode, done.stdout), (1, "CHANGELOG.md:7: holds the open fact of listen.yml:10\n"))
+                self.assertEqual((done.returncode, done.stdout), (1, "".join(f"CHANGELOG.md:7: holds the open fact of listen.yml:{row}\n" for row in (10, 12))))
 
     def test_a_release_of_the_entry_alone_needs_no_draft_but_the_entry(self):
         self.write({"brief.yml": BRIEF, "listen.yml": LISTEN.replace("[changelog, blog, mastodon]", "[changelog]")})
         self.assertEqual(self.check().returncode, 0)
-        self.commit_entry(None)
-        done = self.check()
-        self.assertEqual(done.returncode, 1, done.stderr)
-        self.assertIn("listen.yml: asks for the changelog, HEAD holds no CHANGELOG.md\n", done.stdout)
+        self.git("rm", "--quiet", "CHANGELOG.md")
+        self.commit({}, "docs: no changelog")
+        self.assertIn("listen.yml: asks for the changelog, HEAD holds no CHANGELOG.md\n", self.check().stdout)
+
+    def test_a_fact_in_a_commit_that_is_not_pushed_yet_is_found_although_a_later_one_removes_it(self):
+        self.write(GOOD)
+        for case, files, message in (("in its message", {}, f"docs: for {CUSTOMER}"), ("in a file", {"offer.md": f"For\n{CUSTOMER}\n"}, "docs: offer")):
+            with self.subTest(case=case):
+                self.commit(files, message)
+                name = self.git("rev-parse", "--short", "HEAD")
+                self.commit(dict.fromkeys(files, "For all\n"), "docs: without the name")
+                done = self.check(*NAMED)
+                self.assertEqual((done.returncode, done.stdout), (1, f"{name}: a push would publish the open fact of listen.yml:10\n"))
+                self.push()
+                self.assertEqual(self.check(*NAMED).returncode, 0)
+
+    def test_what_the_agent_wrote_itself_proves_nothing_until_it_names_the_source(self):
+        self.commit({"docs/offices.md": "In use in 3,000 offices\n"}, "docs: 3,000 offices")
+        own = self.git("rev-parse", "--short", "HEAD")
+        for place in ("docs/offices.md:1", own):
+            with self.subTest(place=place):
+                self.write({**GOOD, "brief.yml": f"{BRIEF}reach: 3,000 offices  # {place}\n"})
+                self.assertIn(f"brief.yml:10: {place} is from a commit no remote has, name what that commit took it from\n", self.check(*NAMED).stdout)
+        self.push()
+        self.assertEqual(self.check(*NAMED).returncode, 0)
+
+    def test_a_channel_or_file_named_after_an_open_fact_is_refused_without_the_name(self):
+        channel = {"listen.yml": LISTEN.replace("mastodon]", "newsletter-example-works]"), "newsletter-example-works/en.txt": POST}
+        for case, files, named in (("channel", channel, "newsletter-example-works/en.txt=1-500c"), ("file", {"mastodon/example_works.txt": POST}, NAMED[1])):
+            with self.subTest(case=case):
+                self.write({**GOOD, **files})
+                done = self.check(NAMED[0], named)
+                self.assertEqual((done.returncode, done.stdout), (1, "a channel or draft is named after the open fact of listen.yml:10\n"))
+
+    def test_an_open_fact_is_found_however_the_draft_writes_it(self):
+        for fact, name, line in ((CUSTOMER, "blog/en.md", "**Example** _Works_ uses it."), (CUSTOMER, "blog/en.md", "It helps #ExampleWorks a lot."), (CUSTOMER, "blog/en.md", "> all of Example\n> Works use it"),
+                                 ("L'Atelier", "blog/en.md", "Chez L\u2019Atelier"), ("M\u00fcller & Co", "newsletter/en.html", "<p>M&uuml;ller &amp;&nbsp;Co</p>"), (CUSTOMER, "newsletter/en.html", "<p>Fast</p><!-- Example Works -->")):
+            with self.subTest(line=line):
+                listen = MAILED if name.endswith("html") else LISTEN
+                self.write({**GOOD, "newsletter/en.html": "<p>Fast</p>\n", name: f"{line}\n", "listen.yml": listen.replace(CUSTOMER, fact)})
+                done = self.check(*NAMED, *(["newsletter/en.html=1-20w"] if listen == MAILED else []))
+                self.assertIn(f"{name}:1: holds the open fact of listen.yml:10\n", done.stdout)
+
+    def test_a_fact_the_check_cannot_read_is_refused(self):
+        for case, lines, row in (("a comment behind it", f'- fact: "{CUSTOMER}"  # the name', None), ("a block", f"- fact: >-\n      {CUSTOMER}", 10), ("a flow", f'- {{fact: "{CUSTOMER}", about: x}}', 10),
+                                 ("a quoted key", f'- "fact": "{CUSTOMER}"', 10), ("two lines", "- fact: Example\n      Works", 10), ("a doubled quote", "- fact: 'O''Brien'", 10)):
+            with self.subTest(case=case):
+                self.write({**GOOD, "listen.yml": LISTEN.replace(f'- fact: "{CUSTOMER}"', lines), "blog/en.md": f"It helps {CUSTOMER} every day.\n"})
+                wanted = f'listen.yml:{row}: a fact is written as fact: "words" on one line\n' if row else "blog/en.md:1: holds the open fact of listen.yml:10\n"
+                self.assertIn(wanted, self.check(*NAMED).stdout)
+
+    def test_a_list_with_comments_and_empty_lines_is_read_to_its_end(self):
+        channels = "channels:\n  - changelog  # the entry\n\n  # short\n  - blog\n# public\n  - mastodon\n  - whatsapp"
+        self.write({**GOOD, "listen.yml": LISTEN.replace("channels: [changelog, blog, mastodon]", channels)})
+        self.assertEqual(self.check(*NAMED).stdout, "listen.yml: asks for whatsapp/en, no draft is named for it\n")
 
     def test_an_open_fact_is_found_across_a_line_break_and_never_shown(self):
         for name, text, row in (("blog/en.md", "It costs 49 EUR now, and\nall of example\nworks well with it.\n", 2), ("brief.yml", f"{BRIEF}quote: {CUSTOMER} pays 49 EUR\n", 10)):
@@ -207,15 +278,31 @@ class TestDrafts(CloudCase):
                 self.assertNotRegex(done.stdout + done.stderr, "(?i)works|49")
 
     def test_numbers_match_across_the_way_languages_write_them(self):
-        brief = f'{BRIEF}size: "1.5 GB"  # v1.3.1\n'
-        self.git("commit", "--quiet", "--allow-empty", "--message", "perf: down to 1.5 GB")
-        self.git("tag", "--annotate", "v1.3.1", "--message", "Needs 1.5 GB")
-        self.write({**GOOD, "brief.yml": brief, "blog/en.md": "Now 1,5 GB and 1.200 files on 9 March 2026\n"})
-        done = self.check(*NAMED)
-        self.assertEqual((done.returncode, done.stderr), (0, ""), done.stdout)
+        self.commit({}, "perf: down to 1.5 GB for 1,200.50 EUR")
+        self.git("tag", "--annotate", "v1.3.1", "--message", "Needs 1.5 GB for 1,200.50 EUR")
+        self.push()
+        for place in ("v1.3.1", self.git("rev-parse", "--short", "HEAD")):
+            with self.subTest(place=place):
+                blog = "Now 1,5 GB and 1.200 files\nfor 1.200,50 EUR on 9 March 2026\nor 09.03.2026\n"
+                self.write({**GOOD, "brief.yml": f'{BRIEF}size: "1.5 GB, 1200.50 EUR"  # {place}\n', "blog/en.md": blog})
+                done = self.check(*NAMED)
+                self.assertEqual((done.returncode, done.stderr), (0, ""), done.stdout)
+
+    def test_the_signature_of_a_tag_proves_no_number(self):
+        signed = "Release\n-----BEGIN PGP SIGNATURE-----\n\niQ 77\n-----END PGP SIGNATURE-----\n"
+        tag = self.git("rev-parse", "HEAD")
+        body = f"object {tag}\ntype commit\ntag v1.3.2\ntagger A <a@example.org> 1773057600 +0000\n\n{signed}"
+        made = subprocess.run(["git", "-C", str(self.repo), "hash-object", "-t", "tag", "-w", "--stdin"], env=self.env, input=body, capture_output=True, text=True, check=True, timeout=60).stdout.strip()
+        self.git("update-ref", "refs/tags/v1.3.2", made)
+        self.write({**GOOD, "brief.yml": f"{BRIEF}speed: 77 % faster  # v1.3.2\n"})
+        self.assertEqual(self.check(*NAMED).stdout, "brief.yml:10: 77 does not stand at the place beside it\n")
+
+    def test_a_long_list_keeps_its_numbers(self):
+        self.write({**GOOD, "blog/en.md": "".join(f"{row}. step\n" for row in range(1, 11))})
+        self.assertEqual(self.check(*NAMED).returncode, 0)
 
     def test_a_page_counts_what_a_reader_sees_and_the_links_in_its_tags(self):
-        page = '<style>\np { width: 600px }\n</style>\n<p class="w7">Back in <b>40 s</b><!-- 8 --></p>\n<a href="https://example.org/releases/14">Read</a>\n'
+        page = '<!DOCTYPE html PUBLIC "x" "http://www.w3.org/TR/xhtml1/DTD/xhtml1.dtd"><html xmlns="http://www.w3.org/1999/xhtml"><style>\np { width: 600px }\n</style>\n<p class="w7">Back in <b>40 s</b><!-- 8 --></p>\n<a href="https://example.org/releases/14">Read</a>\n'
         self.write({**GOOD, "listen.yml": MAILED, "newsletter/en.html": page})
         done = self.check(*NAMED, "newsletter/en.html=5-5w")
         self.assertEqual((done.returncode, done.stderr), (0, ""), done.stdout)
@@ -225,11 +312,13 @@ class TestDrafts(CloudCase):
         self.write({**GOOD, "listen.yml": MAILED, "newsletter/en.html": page.replace("Back in", "Back &mdash;")})
         done = self.check(*NAMED, "newsletter/en.html=5-5w")
         self.assertEqual(done.stdout, "newsletter/en.html:4: em dash\n")
+        self.write({**GOOD, "listen.yml": MAILED, "newsletter/en.html": page.replace("Read</a>", '<img src="a.png" alt="75 %"></a>')})
+        done = self.check(*NAMED, "newsletter/en.html=1-9w")
+        self.assertEqual(done.stdout, "newsletter/en.html:5: 75 is not in brief.yml\n")
 
     def test_a_place_counts_lines_as_an_editor_does(self):
-        (self.repo / "limits.txt").write_text("a page\fbreak\n75 files\n", encoding="utf-8")
-        self.git("add", "limits.txt")
-        self.git("commit", "--quiet", "--message", "docs: limits")
+        self.commit({"limits.txt": "a page\fbreak\n75 files\n"}, "docs: limits")
+        self.push()
         for line, code in ((2, 0), (3, 1)):
             with self.subTest(line=line):
                 self.write({**GOOD, "brief.yml": f"{BRIEF}limit: 75 files  # limits.txt:{line}\n"})

@@ -10,20 +10,27 @@
 Checks:
     listen.yml: holds tag, languages, audience, highlights, leave_out,
         channels, assumptions and open; a draft is named for each channel but
-        the changelog in each language, and none for another one.
+        the changelog in each language, and none for another one. A list is
+        `[a, b]` on one line or one `- a` a line, a fact `fact: "words"` on
+        one line; another way to write them is a finding.
     brief.yml: each line with a number or a link ends with its place,
         ` # PATH:LINE`, ` # PATH:FIRST-LAST` or ` # COMMIT-OR-TAG`, several
         split by spaces. The place, read from HEAD and never from the working
         tree, holds that number, and that link or one it goes on from; for a
-        commit or tag its date and message count, for a tag its name too. The
-        version line may take its number from the tag of listen.yml.
+        commit or tag its date and message count, for a tag its name too. What
+        a commit brought that no remote has yet proves nothing: the agent
+        wrote it. The version line may take its number from the tag of
+        listen.yml.
     each draft: is named and exists, stays inside its bounds, holds no em
         dash, no placeholder (TODO, XXX, FIXME, TBD, <...>), no number and no
-        link that brief.yml lacks. Of an .html draft only the text a reader
-        sees counts, and the links in its tags.
-    brief.yml, each draft and what CHANGELOG.md holds in HEAD above its
-        newest version: hold no `fact:` that listen.yml lists as open. The
-        channel changelog needs that file.
+        link that brief.yml lacks. A link starts with http, www. or //; what
+        only tracks a reader (utm_, mtm_, pk_, ref, source) is no part of it.
+        Of an .html draft the text a reader sees counts, alt and title
+        included, and the links in its tags; `<...>` is a tag there.
+    brief.yml, each draft and its name, what CHANGELOG.md holds in HEAD above
+        its newest version, and each commit no remote has yet: hold no `fact:` that
+        listen.yml lists as open, in any letter case, over line breaks and
+        Markdown marks. The channel changelog needs that file.
     --drafts: lies outside --repo.
     A number written as a word and what a number means stay unchecked.
 
@@ -53,23 +60,36 @@ CHANGELOG = "changelog"
 ENTRIES = "CHANGELOG.md"
 KEYS = ("tag", "languages", "audience", "highlights", "leave_out", "channels", "assumptions", "open")
 MARKUP = (".html", ".htm")
+UNPUSHED = ("--not", "--remotes")
 UNSEEN = re.compile(r"<(style|script)\b.*?</\1\s*>|<!--.*?-->|<[^<>]*>", re.DOTALL | re.IGNORECASE)
 LINK_LENGTH = 23
-THOUSANDS = 3
+ENDS = ".,;:!?"
 EM_DASH = "\u2014"
-BOUNDS = re.compile(r"(?:([^:]+/[^:/]+):)?(.+)=(\d+)-(\d+)(w|c23|c)")
+BOUNDS = re.compile(r"(.+)=(\d+)-(\d+)(w|c23|c)")
 VERSION = re.compile(r"^## \[?v?\d", re.MULTILINE)
-NUMBER = re.compile(r"\d+(?:[.,'\u2019\u00a0\u202f]\d+)*")
-LIST_MARKER = re.compile(r"^[\s>]*\d[.)]\s")
-LINK = re.compile(r"https?://[^\s<>\"'`\])]+")
+NUMBER = re.compile(r"\d+(?:[.,'\u2019\u00a0\u2009\u202f]\d+)*")
+GROUPED = re.compile(r"([1-9]\d{0,2}(?:[.,'\u2019\u00a0\u2009\u202f]\d{3})+)(?:[.,](\d+))?")
+DAY = re.compile(r"\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b")
+LIST_MARKER = re.compile(r"[\s>]*(\d{1,2})[.)]\s")
+LINK = re.compile(r"(?:https?://|\bwww\.|(?<=[\"'])//)[^\s<>\"'`\])]+", re.IGNORECASE)
+SCHEME = re.compile(r"(?:https?:)?(?://)?(?:www\.)?", re.IGNORECASE)
+TRACKING = re.compile(r"(?:(?:utm|mtm|pk)_\w+|ref|source)=")
+NAMESPACE = re.compile(r"<!doctype[^>]*>|\bxmlns(?::\w+)?\s*=\s*(?:\"[^\"]*\"|'[^']*')", re.IGNORECASE)
+READ_ALOUD = re.compile(r"\s(?:alt|title)\s*=\s*(?:\"([^\"]*)\"|'([^']*)')", re.IGNORECASE)
 PLACE = re.compile(r"(.+):(\d+)(?:-(\d+))?")
-FACT = re.compile(r"\s*(?:-\s+)?fact:\s*(.+?)\s*")
+COMMIT = re.compile(r"[0-9a-f]{7,64}")
+BLAMED = re.compile(r"^([0-9a-f]{40,64}) \d", re.MULTILINE)
+FACT_KEY = re.compile(r"\bfact[\"']?\s*:")
+FACT = re.compile(r"""\s*(?:-\s+)?fact:\s+(?:"([^"\\]+)"|'([^']+)'|([^\s"'>|&*!{\[](?:(?!\s#).)*))(?:\s+#.*|\s*)""")
+NEXT_KEY = re.compile(r"\s*(?:$|#|-\s|[\w-]+:(?:\s|$))")
+COMMENT = re.compile(r"(?:^|\s)#.*")
 TAG = re.compile(r"^tag:(.*)$", re.MULTILINE)
 WORD_LEFT = re.compile(r"\b(?:TODO|XXX|FIXME|TBD)\b")
 SLOT = re.compile(r"<(?!https?://)[^\s<>/!][^<>]*>")
 
 
 Fact = tuple[int, re.Pattern[str]]
+Number = tuple[int | str, ...]
 
 
 class Draft(NamedTuple):
@@ -87,41 +107,57 @@ class Draft(NamedTuple):
 class Known(NamedTuple):
     """Args:
         numbers: the numbers brief.yml holds, as numbers() keys them.
-        links: its links without query and fragment.
+        links: the address() of each of its links.
         facts: each open fact with its line in listen.yml.
     """
 
-    numbers: set[tuple[int, ...]]
+    numbers: set[Number]
     links: set[str]
     facts: list[Fact]
 
 
 def draft(text: str) -> Draft:
     found = BOUNDS.fullmatch(text)
-    if not found or int(found[3]) > int(found[4]):
+    if not found or int(found[2]) > int(found[3]):
         raise argparse.ArgumentTypeError(f"{text!r} is not FILE=MIN-MAX with w, c or c23")
-    return Draft(found[1] or PurePosixPath(found[2]).with_suffix("").as_posix(), found[2], int(found[3]), int(found[4]), found[5])
+    slot, _, name = found[1].rpartition(":")
+    return Draft(slot or PurePosixPath(name).with_suffix("").as_posix(), name, int(found[2]), int(found[3]), found[4])
 
 
-def numbers(text: str) -> dict[tuple[int, ...], str]:
+def valued(written: str) -> Number:
     """Returns:
-        Each number of the text outside links, keyed by its digit groups so
-        that 1.5 equals 1,5 and 1,000 equals 1000, with the way it is written.
+        The number without the way it is written: 1.5 equals 1,5 but not 1.05,
+        and 1,200.50 equals 1.200,50.
     """
-    found = {}
-    for match in NUMBER.finditer(LINK.sub(" ", text)):
-        groups = re.split(r"\D", match[0])
-        grouped = len(groups) > 1 and all(len(group) == THOUSANDS for group in groups[1:])
-        found[(int("".join(groups)),) if grouped else tuple(map(int, groups))] = match[0]
-    return found
+    grouped = GROUPED.fullmatch(written)
+    if grouped:
+        return (int(re.sub(r"\D", "", grouped[1])), *([grouped[2]] if grouped[2] else []))
+    first, *rest = re.split(r"\D", written)
+    return (int(first), *rest)
+
+
+def numbers(text: str) -> dict[Number, str]:
+    """Returns:
+        Each number of the text outside links with the way it is written. The
+        date 9.3.2026 counts as three, as 2026-03-09 does.
+    """
+    return {valued(match[0]): match[0] for match in NUMBER.finditer(DAY.sub(r"\1 \2 \3", LINK.sub(" ", text)))}
+
+
+def address(link: str) -> str:
+    """Returns:
+        The link without scheme, www., fragment and what tracks a reader.
+    """
+    way, _, query = html.unescape(link).partition("#")[0].partition("?")
+    kept = "&".join(part for part in query.split("&") if part and not TRACKING.match(part))
+    return SCHEME.sub("", way, count=1).rstrip("/") + (f"?{kept}" if kept else "")
 
 
 def links(text: str) -> dict[str, str]:
     """Returns:
-        Each link without query and fragment, with the way it is written.
+        The address of each link with the way it is written.
     """
-    written = [link.rstrip(".,;:!?") for link in LINK.findall(text)]
-    return {re.split(r"[?#]", link)[0].rstrip("/"): link for link in written}
+    return {address(link): link for link in (found.rstrip(ENDS) for found in LINK.findall(text))}
 
 
 def git(repo: Path, *words: str) -> str:
@@ -134,9 +170,9 @@ def git(repo: Path, *words: str) -> str:
     return done.stdout
 
 
-def standing(repo: Path, place: str) -> str:
+def standing(repo: Path, place: str) -> tuple[str, set[str]]:
     """Returns:
-        The committed text at a place of the brief.
+        The committed text at a place of the brief, and the commits it is from.
 
     Raises:
         LookupError: nothing stands there.
@@ -144,13 +180,17 @@ def standing(repo: Path, place: str) -> str:
     line = PLACE.fullmatch(place)
     if line:
         first, last = int(line[2]), int(line[3] or line[2])
-        rows = git(repo, "show", f"HEAD:{line[1]}").removesuffix("\n").split("\n")
+        rows = git(repo, "cat-file", "blob", f"HEAD:{line[1]}").removesuffix("\n").split("\n")
         if not 1 <= first <= last <= len(rows):
             raise LookupError(f"no such line in {line[1]}")
-        return "\n".join(rows[first - 1:last])
-    git(repo, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{place}^{{commit}}")
-    tagged = git(repo, "for-each-ref", "--format=%(refname:short) %(creatordate:short) %(contents)", f"refs/tags/{place}")
-    return tagged or git(repo, "show", "-s", "--format=%cs%n%B", "--end-of-options", place)
+        blame = git(repo, "blame", "--porcelain", f"-L{first},{last}", "HEAD", "--", line[1])
+        return "\n".join(rows[first - 1:last]), set(BLAMED.findall(blame))
+    tagged = git(repo, "for-each-ref", "--format=%(refname:short) %(creatordate:short) %(contents:subject)%0a%(contents:body)", f"refs/tags/{place}")
+    if not tagged and not COMMIT.fullmatch(place):
+        raise LookupError(f"{place} is no line, commit or tag")
+    commit = git(repo, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{f'refs/tags/{place}' if tagged else place}^{{commit}}").strip()
+    git(repo, "merge-base", "--is-ancestor", commit, "HEAD")
+    return tagged or git(repo, "show", "-s", "--format=%cs%n%B", commit), {commit}
 
 
 def claimed(line: str) -> tuple[str, list[str]]:
@@ -179,14 +219,20 @@ def unproven(repo: Path, text: str, tag: str) -> Iterator[str]:
         tag: the tag line of listen.yml, which no file can prove before the
             release.
     """
+    fresh = set(git(repo, "rev-list", "HEAD", *UNPUSHED).split())
     for row, line in enumerate(text.split("\n"), 1):
         claim, places = claimed(line)
         proof = [tag] if claim.startswith("version:") else []
         for place in places:
             try:
-                proof.append(standing(repo, place))
+                held, commits = standing(repo, place)
             except LookupError:
                 yield f"{BRIEF}:{row}: nothing stands at {place} in HEAD"
+                continue
+            if commits & fresh:
+                yield f"{BRIEF}:{row}: {place} is from a commit no remote has, name what that commit took it from"
+            else:
+                proof.append(held)
         reason = "does not stand at the place beside it" if places else "has no place beside it"
         yield from (f"{BRIEF}:{row}: {what} {reason}" for what in lacking(claim, "\n".join(proof)))
 
@@ -218,36 +264,62 @@ def masked(text: str, facts: list[Fact]) -> str:
     return text
 
 
+def visible(tag: re.Match[str]) -> str:
+    """Returns:
+        What a reader gets of a tag, a script or a comment: its alt and title.
+    """
+    told_of = [] if tag[0].startswith("<!") else READ_ALOUD.findall(tag[0])
+    return "\n" * tag[0].count("\n") + " " + " ".join(" ".join(pair).strip().replace("\n", " ") for pair in told_of) + " " * bool(told_of)
+
+
 def seen(one: Draft, text: str) -> str:
     """Returns:
         What a reader sees of the draft, line by line.
     """
     if not one.name.endswith(MARKUP):
         return text
-    return "\n".join(html.unescape(line).replace("\n", " ") for line in blanked(UNSEEN, text).split("\n"))
+    return "\n".join(html.unescape(line).replace("\n", " ") for line in UNSEEN.sub(visible, text).split("\n"))
+
+
+def unlisted(text: str) -> Iterator[str]:
+    """Returns:
+        Each line without the number that only counts it in a list from 1 on.
+    """
+    last = 0
+    for line in text.split("\n"):
+        marker = LIST_MARKER.match(line)
+        if marker and int(marker[1]) in (1, last + 1):
+            last = int(marker[1])
+            yield line[marker.end():]
+        else:
+            yield line
+
+
+def pattern(words: str) -> re.Pattern[str]:
+    parts = [re.sub("['\u2019]", "['\u2019]", re.escape(word)) for word in words.split()]
+    return re.compile(rf"(?<![^\W_]){r'[\s>*_+-]*'.join(parts)}(?![^\W_])", re.IGNORECASE)
 
 
 def open_facts(text: str) -> list[Fact]:
-    """Returns:
-        Each `fact:` of listen.yml with its line; it matches in any letter
-        case and across a line break.
-    """
     rows = [(row, FACT.fullmatch(line)) for row, line in enumerate(text.split("\n"), 1)]
-    facts = [(row, found[1].strip("\"'").split()) for row, found in rows if found]
-    return [(row, re.compile(rf"(?<!\w){r'\s+'.join(map(re.escape, words))}(?!\w)", re.IGNORECASE)) for row, words in facts if words]
+    return [(row, pattern(next(filter(None, found.groups())))) for row, found in rows if found]
+
+
+def unread(text: str) -> Iterator[str]:
+    rows = text.split("\n")
+    for row, (line, after) in enumerate(zip(rows, [*rows[1:], ""], strict=True), 1):
+        if FACT_KEY.search(COMMENT.sub("", line)) and not (FACT.fullmatch(line) and NEXT_KEY.match(after)):
+            yield f'{LISTEN}:{row}: a fact is written as fact: "words" on one line'
 
 
 def listed(text: str, key: str) -> list[str]:
-    """Returns:
-        The entries of a key of listen.yml, written as `[a, b]`, as one `- a`
-        a line or as one plain word.
-    """
-    found = re.search(rf"^{key}:[ \t]*(?:\[([^\]]*)\]|((?:\n[ \t]*- .*)+)|(.*))", text, re.MULTILINE)
+    found = re.search(rf"^{key}:(.*)((?:\n[ \t]*(?:-[ \t].*|#.*)?(?=\n|$))*)", text, re.MULTILINE)
     if not found:
         return []
-    body = next(part for part in found.groups() if part is not None)
-    entries = re.findall(r"- (.*)", body) if body.startswith("\n") else body.split(",")
-    return [entry.strip(" \t\"'") for entry in entries if entry.strip()]
+    value = COMMENT.sub("", found[1]).strip()
+    flow = re.fullmatch(r"\[(.*)\]", value)
+    entries = flow[1].split(",") if flow else [value] if value else re.findall(r"^[ \t]*-[ \t]+(.*)", found[2], re.MULTILINE)
+    return [entry for entry in (COMMENT.sub("", entry).strip(" \t\"'") for entry in entries) if entry and "[" not in entry]
 
 
 def slots(listen: str) -> set[str]:
@@ -259,7 +331,7 @@ def slots(listen: str) -> set[str]:
 
 
 def unasked(listen: str, drafts: list[Draft]) -> Iterator[str]:
-    yield from (f"{LISTEN}: {key} names nothing" for key in ("languages", "channels") if not listed(listen, key))
+    yield from (f"{LISTEN}: {key} names nothing as [a, b] or as one - a a line" for key in ("languages", "channels") if not listed(listen, key))
     wanted = slots(listen)
     yield from (f"{LISTEN}: asks for {slot}, no draft is named for it" for slot in sorted(wanted - {one.slot for one in drafts}))
     yield from (f"{one.name}: {LISTEN} asks for no {one.slot}" for one in drafts if one.slot not in wanted)
@@ -270,27 +342,36 @@ def published(repo: Path, listen: str, facts: list[Fact]) -> Iterator[str]:
         yield from told(VERSION.split(git(repo, "show", f"HEAD:{ENTRIES}"), maxsplit=1)[0], facts, ENTRIES)
     elif CHANGELOG in listed(listen, "channels"):
         yield f"{LISTEN}: asks for the {CHANGELOG}, HEAD holds no {ENTRIES}"
+    for commit in git(repo, "log", "--patch", "--unified=0", "--format=%x00%h%n%B", "HEAD", *UNPUSHED).split("\0")[1:]:
+        name, _, body = commit.partition("\n")
+        added = "\n".join(line for line in body.split("\n") if not line.startswith("-"))
+        yield from (f"{name}: a push would publish the open fact of {LISTEN}:{source}" for source, fact in facts if fact.search(added))
+
+
+def shortened(found: re.Match[str]) -> str:
+    link = found[0].rstrip(ENDS)
+    return ("x" * LINK_LENGTH if "://" in link else link) + found[0][len(link):]
 
 
 def length(text: str, unit: str) -> int:
     if unit == "w":
         return len(text.split())
-    return len((LINK.sub("x" * LINK_LENGTH, text) if unit == "c23" else text).strip())
+    return len((LINK.sub(shortened, text) if unit == "c23" else text).strip())
 
 
 def wording(one: Draft, text: str, known: Known) -> Iterator[str]:
     """Returns:
         What a line of the draft may not hold, open facts left out.
     """
-    rows = zip(text.split("\n"), seen(one, text).split("\n"), strict=True)
-    for row, (written, line) in enumerate(rows, 1):
+    shown = masked(seen(one, text), known.facts)
+    written = NAMESPACE.sub(" ", masked(text, known.facts)) if one.name.endswith(MARKUP) else shown
+    for row, (line, counted, source) in enumerate(zip(shown.split("\n"), unlisted(shown), written.split("\n"), strict=True), 1):
         at = f"{one.name}:{row}:"
         if EM_DASH in line:
             yield f"{at} em dash"
         yield from (f"{at} placeholder {found[0]}" for slot in (WORD_LEFT, SLOT) for found in slot.finditer(line))
-        held = numbers(LIST_MARKER.sub("", line))
+        held, linked = numbers(counted), links(source)
         yield from (f"{at} {held[number]} is not in {BRIEF}" for number in sorted(held.keys() - known.numbers))
-        linked = links(written)
         yield from (f"{at} {linked[link]} is not in {BRIEF}" for link in sorted(linked.keys() - known.links))
 
 
@@ -305,8 +386,19 @@ def checked(folder: Path, drafts: list[Draft], known: Known) -> Iterator[str]:
         size = length(seen(one, text), one.unit)
         if not one.low <= size <= one.high:
             yield f"{one.name}: {size}{one.unit}, allowed {one.low}-{one.high}{one.unit}"
-        yield from told(text, known.facts, one.name)
-        yield from wording(one, masked(text, known.facts), known)
+        yield from dict.fromkeys([*told(text, known.facts, one.name), *told(seen(one, text), known.facts, one.name)])
+        yield from wording(one, text, known)
+
+
+def named(folder: Path, listen: str, drafts: list[Draft], facts: list[Fact]) -> list[str]:
+    names = [*slots(listen), *(one.name for one in drafts), *(path.relative_to(folder).as_posix() for path in folder.rglob("*"))]
+    return [f"a channel or draft is named after the open fact of {LISTEN}:{source}" for source, fact in facts if any(map(fact.search, names))]
+
+
+def basics(repo: Path, folder: Path, listen: str) -> Iterator[str]:
+    if folder.resolve().is_relative_to(repo.resolve()):
+        yield f"{folder}: lies inside the repository, where a commit would publish it"
+    yield from (f"{LISTEN}: no {key}" for key in KEYS if not re.search(rf"^{key}:", listen, re.MULTILINE))
 
 
 def findings(repo: Path, folder: Path, drafts: list[Draft]) -> list[str]:
@@ -316,14 +408,13 @@ def findings(repo: Path, folder: Path, drafts: list[Draft]) -> list[str]:
     tag = TAG.search(listen)
     claims = "\n".join(claimed(line)[0] for line in brief.split("\n"))
     known = Known(set(numbers(claims)), set(links(claims)), facts)
-    inside = folder.resolve().is_relative_to(repo.resolve())
-    return [
-        *([f"{folder}: lies inside the repository, where a commit would publish it"] if inside else []),
-        *(f"{LISTEN}: no {key}" for key in KEYS if not re.search(rf"^{key}:", listen, re.MULTILINE)),
+    return named(folder, listen, drafts, facts) or [
+        *basics(repo, folder, listen),
+        *unread(listen),
         *unasked(listen, drafts),
         *published(repo, listen, facts),
         *told(brief, facts, BRIEF),
-        *unproven(repo, masked(brief, facts), tag[1] if tag else ""),
+        *unproven(repo, masked(brief, facts), COMMENT.sub("", tag[1]) if tag else ""),
         *checked(folder, drafts, known),
     ]
 
