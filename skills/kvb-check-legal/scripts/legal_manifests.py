@@ -25,6 +25,8 @@ ELSEWHERE = re.compile(r"^(?:[a-z+]+:|\.{0,2}/|[\w.-]+/)")
 PEP_508 = re.compile(r"\s*([A-Za-z0-9][\w.-]*)\s*(?:\[[^\]]*\])?\s*(@\s*\S+|[^;]*)")
 EXACT_PYPI = re.compile(r"={2,3}\s*([\w.!+-]+)")
 INDEX = re.compile(r"^(?:-i|--index-url|--extra-index-url|-f|--find-links)[\s=]+(\S+)")
+EDITABLE = re.compile(r"(?:-e|--editable)[\s=]+(.+)")
+ELSEWHERE_KEYS = ("git", "path", "url", "file", "registry", "source", "index")
 PNPM_KEY = re.compile(r"  '?/?((?:@[^/@']+/)?[^/@'(]+)[@/]([^'(:]+(?::[^'(\s]+)?)(?:\([^']*)?'?:\s*$")
 
 
@@ -53,6 +55,15 @@ def source(address: str) -> str:
     return PUBLIC.get(host) or PUBLIC.get(f"{host}{parts.path.rstrip('/')}") or f"{parts.scheme}://{host}{parts.path}"
 
 
+def at(data: dict, *keys: str) -> dict:
+    """Returns:
+        The table at that path, an empty one where the file has none.
+    """
+    for key in keys:
+        data = data.get(key) or {}
+    return data
+
+
 def npm_need(name: str, asked: str, part: str) -> Need | None:
     if asked.startswith("npm:"):
         name, _, asked = asked[4:].rpartition("@") if "@" in asked[5:] else (asked[4:], "", "")
@@ -67,7 +78,7 @@ def npm_need(name: str, asked: str, part: str) -> Need | None:
 def package_json(text: str) -> Iterator[Need]:
     data = json.loads(text)
     for part in ("dependencies", "devDependencies", "optionalDependencies", "peerDependencies"):
-        for name, asked in (data.get(part) or {}).items():
+        for name, asked in at(data, part).items():
             need = npm_need(name, asked, part)
             if need:
                 yield need
@@ -76,7 +87,7 @@ def package_json(text: str) -> Iterator[Need]:
 def package_lock(text: str) -> Iterator[Need]:
     data = json.loads(text)
     if "packages" not in data:
-        yield from first_lock(data.get("dependencies") or {})
+        yield from first_lock(at(data, "dependencies"))
         return
     for key, entry in data["packages"].items():
         if "node_modules/" in key and not entry.get("link"):
@@ -86,7 +97,7 @@ def package_lock(text: str) -> Iterator[Need]:
 def first_lock(entries: dict) -> Iterator[Need]:
     for name, entry in entries.items():
         yield locked_npm(name, entry)
-        yield from first_lock(entry.get("dependencies") or {})
+        yield from first_lock(at(entry, "dependencies"))
 
 
 def locked_npm(name: str, entry: dict) -> Need:
@@ -143,36 +154,43 @@ def plain(name: str) -> str:
 
 def requirements(text: str) -> Iterator[Need]:
     lines = [re.sub(r"(?:^|\s)#.*", "", line).strip() for line in re.sub(r"\\\r?\n", " ", text).splitlines()]
-    others = [index for line in lines for index in INDEX.findall(line) if source(index) != PYPI]
-    for line in lines:
-        local = re.match(r"(?:-e|--editable)[\s=]+(.+)", line)
-        bare = re.split(r"\s--?[a-z]", line)[0]
-        if not line or (line.startswith("-") and not local):
-            continue
-        if local or "://" in bare.split("@")[0]:
-            address = local[1] if local else line
-            egg = re.search(r"#egg=([\w.-]+)", address)
-            yield Need(source(address), egg[1] if egg else address.split("/")[-1], "", address, "requirements")
-        else:
-            need = pypi_need(bare, "requirements")
-            yield need._replace(registry=source(others[0])) if others and need.registry == PYPI else need
+    foreign = [index for line in lines for index in INDEX.findall(line) if source(index) != PYPI]
+    for need in filter(None, map(requirement, lines)):
+        yield need._replace(registry=source(foreign[0])) if foreign and need.registry == PYPI else need
+
+
+def requirement(line: str) -> Need | None:
+    """Returns:
+        The package of one line, None for an option or an empty line.
+    """
+    local = EDITABLE.match(line)
+    if not line or (line.startswith("-") and not local):
+        return None
+    bare = re.split(r"\s--?[a-z]", line)[0]
+    if local or "://" in bare.split("@")[0]:
+        address = local[1] if local else line
+        egg = re.search(r"#egg=([\w.-]+)", address)
+        return Need(source(address), egg[1] if egg else address.split("/")[-1], "", address, "requirements")
+    return pypi_need(bare, "requirements")
 
 
 def pyproject(text: str) -> Iterator[Need]:
     data = tomllib.loads(text)
-    project, tool = data.get("project") or {}, data.get("tool") or {}
-    listed = {"dependencies": project.get("dependencies"), "build-system": (data.get("build-system") or {}).get("requires")}
-    listed |= {f"optional {name}": wants for name, wants in (project.get("optional-dependencies") or {}).items()}
-    listed |= {f"group {name}": wants for name, wants in (data.get("dependency-groups") or {}).items()}
-    elsewhere = {plain(name): where for name, where in ((tool.get("uv") or {}).get("sources") or {}).items()}
+    listed = {"dependencies": at(data, "project").get("dependencies"), "build-system": at(data, "build-system").get("requires")}
+    listed |= {f"optional {name}": wants for name, wants in at(data, "project", "optional-dependencies").items()}
+    listed |= {f"group {name}": wants for name, wants in at(data, "dependency-groups").items()}
+    elsewhere = {plain(name): where for name, where in at(data, "tool", "uv", "sources").items()}
     for part, wants in listed.items():
         for need in (pypi_need(want, part) for want in wants or [] if isinstance(want, str)):
             yield need._replace(registry=json.dumps(elsewhere[need.name])) if need.name in elsewhere else need
-    poetry = tool.get("poetry") or {}
-    tables = {"poetry": poetry.get("dependencies"), "poetry dev": poetry.get("dev-dependencies")}
-    tables |= {f"poetry {name}": group.get("dependencies") for name, group in (poetry.get("group") or {}).items()}
+    yield from poetry(at(data, "tool", "poetry"))
+
+
+def poetry(data: dict) -> Iterator[Need]:
+    tables = {"poetry": at(data, "dependencies"), "poetry dev": at(data, "dev-dependencies")}
+    tables |= {f"poetry {name}": at(group, "dependencies") for name, group in at(data, "group").items()}
     for part, table in tables.items():
-        yield from table_needs({name: want for name, want in (table or {}).items() if name != "python"}, part, PYPI)
+        yield from table_needs({name: want for name, want in table.items() if name != "python"}, part, PYPI)
 
 
 def table_needs(table: dict, part: str, registry: str) -> Iterator[Need]:
@@ -182,25 +200,32 @@ def table_needs(table: dict, part: str, registry: str) -> Iterator[Need]:
     """
     for alias, want in table.items():
         about = want if isinstance(want, dict) else {"version": want}
-        if about.get("workspace"):
-            continue
-        name, asked = about.get("package") or alias, str(about.get("version") or "")
-        origin = next((f"{key}: {about[key]}" for key in ("git", "path", "url", "file", "registry", "source", "index") if about.get(key)), registry)
-        exact = re.fullmatch(r"={1,3}\s*([\w.+-]+)" if registry == CRATES or asked.startswith("=") else r"(\d[\w.+-]*)", asked)
-        yield Need(origin, plain(name) if registry == PYPI else name, exact[1] if exact and "*" not in asked else "", asked, part)
+        if not about.get("workspace"):
+            name, asked = about.get("package") or alias, str(about.get("version") or "")
+            origin = next((f"{key}: {about[key]}" for key in ELSEWHERE_KEYS if about.get(key)), registry)
+            yield Need(origin, plain(name) if registry == PYPI else name, pinned(asked, registry), asked, part)
+
+
+def pinned(asked: str, registry: str) -> str:
+    """Returns:
+        The one version asked for, "" for a range. A bare version is a pin
+        for Poetry and a range for Cargo.
+    """
+    exact = re.fullmatch(r"={1,3}\s*([\w.+-]+)", asked) or (registry == PYPI and re.fullmatch(r"(\d[\w.+-]*)", asked))
+    return exact[1] if exact else ""
 
 
 def pipfile(text: str) -> Iterator[Need]:
     data = tomllib.loads(text)
     for part in ("packages", "dev-packages"):
-        yield from table_needs(data.get(part) or {}, part, PYPI)
+        yield from table_needs(at(data, part), part, PYPI)
 
 
 def pipfile_lock(text: str) -> Iterator[Need]:
     data = json.loads(text)
     indexes = {entry["name"]: source(entry["url"]) for entry in data["_meta"]["sources"]}
     for part, note in (("default", "lock"), ("develop", "lock, dev")):
-        for name, entry in (data.get(part) or {}).items():
+        for name, entry in at(data, part).items():
             version = str(entry.get("version") or "").lstrip("=")
             origin = indexes.get(entry.get("index")) or (PYPI if version else json.dumps(entry))
             yield Need(origin, plain(name), version, version, note)
@@ -209,22 +234,19 @@ def pipfile_lock(text: str) -> Iterator[Need]:
 def python_lock(text: str) -> Iterator[Need]:
     data = tomllib.loads(text)
     for entry in data.get("package") or data.get("packages") or []:
-        about = entry.get("source") or {}
-        if about.keys() & {"virtual", "editable"}:
-            continue
-        address = str(about.get("url") or about.get("registry") or about.get("git") or about.get("path") or entry.get("index") or "")
-        version = str(entry.get("version") or "")
-        origin = source(address) if address else PYPI
-        yield Need(origin, plain(entry["name"]), version, version, "lock")
+        about = at(entry, "source")
+        if not about.keys() & {"virtual", "editable"}:
+            address = next((str(about[key]) for key in ("url", "registry", "git", "path", "directory") if about.get(key)), entry.get("index"))
+            version = str(entry.get("version") or "")
+            yield Need(source(address) if address else PYPI, plain(entry["name"]), version, version, "lock")
 
 
 def cargo_toml(text: str) -> Iterator[Need]:
     data = tomllib.loads(text)
-    homes = [("", data), ("workspace ", data.get("workspace") or {})]
-    homes += [(f"{name} ", table) for name, table in (data.get("target") or {}).items()]
-    for prefix, home in homes:
+    homes = {"": data, "workspace ": at(data, "workspace")} | {f"{name} ": table for name, table in at(data, "target").items()}
+    for prefix, home in homes.items():
         for part in ("dependencies", "dev-dependencies", "build-dependencies"):
-            yield from table_needs(home.get(part) or {}, f"{prefix}{part}", CRATES)
+            yield from table_needs(at(home, part), f"{prefix}{part}", CRATES)
 
 
 def cargo_lock(text: str) -> Iterator[Need]:

@@ -80,18 +80,19 @@ def fetched(url: str, home: str) -> dict:
         with urllib.request.urlopen(asked, timeout=TIMEOUT_S) as answer:
             body, place = answer.read(LIMIT + 1), answer.geturl()
     except urllib.error.HTTPError as error:
-        known = error.code == 404
-        raise Unanswered("the registry does not know this version" if known else f"the registry answered {error.code}", not known) from error
+        if error.code == 404:
+            raise Unanswered("the registry has no such version", silent=False) from error
+        raise Unanswered(f"the registry answered {error.code}", silent=True) from error
     except (OSError, http.client.HTTPException) as error:
-        raise Unanswered(f"the registry did not answer: {shown(getattr(error, 'reason', error))}", True) from error
+        raise Unanswered(f"the registry gave no answer: {shown(getattr(error, 'reason', error))}", silent=True) from error
     if not place.startswith(f"{home}/") or len(body) > LIMIT:
-        raise Unanswered("the registry sent an answer too large to read or from another host", False)
+        raise Unanswered("the registry sent an answer too large to read or from another host", silent=False)
     try:
         data = json.loads(body)
     except (ValueError, RecursionError) as error:
-        raise Unanswered("the registry sent no JSON", False) from error
+        raise Unanswered("the registry sent no JSON", silent=False) from error
     if not isinstance(data, dict):
-        raise Unanswered("the registry sent no description of a version", False)
+        raise Unanswered("the registry sent no description of a version", silent=False)
     return data
 
 
@@ -104,11 +105,15 @@ def npm_told(data: dict) -> tuple[str, str, str]:
 
 def pypi_told(data: dict) -> tuple[str, str, str]:
     info = data["info"]
-    classified = [entry.split(" :: ")[-1] for entry in info.get("classifiers") or [] if entry.startswith("License :: ")]
+    classified = ", ".join(entry.split(" :: ")[-1] for entry in info.get("classifiers") or [] if entry.startswith("License :: "))
     stated = str(info.get("license_expression") or info.get("license") or "").strip().split("\n")[0]
+    both = f"{stated} (classifier: {classified})" if stated and classified else stated + classified
+    return info["version"], both, project_of(info)
+
+
+def project_of(info: dict) -> str:
     urls = info.get("project_urls") or {}
-    project = next((url for name, url in urls.items() if re.match(r"(?i)(?:source|repo|code|github)", name)), info.get("home_page"))
-    return info["version"], f"{stated} (classifier: {', '.join(classified)})" if stated and classified else stated or ", ".join(classified), str(project or "")
+    return str(next((url for name, url in urls.items() if re.match(r"(?i)(?:source|repo|code|github)", name)), info.get("home_page")) or "")
 
 
 def crates_told(data: dict) -> tuple[str, str, str]:

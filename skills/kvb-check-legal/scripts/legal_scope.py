@@ -60,14 +60,16 @@ class Row(NamedTuple):
 
 
 class Package(NamedTuple):
-    """One package to judge; new is "" as long as only a range is known."""
+    """One package to judge; new is "" as long as only a range is known, and
+    where holds each file with the table of it that names the package.
+    """
 
     registry: str
     name: str
     old: str
     new: str
     asked: str
-    where: list[str]
+    where: list[tuple[str, str]]
 
 
 class Branch:
@@ -81,6 +83,7 @@ class Branch:
         self.slug = change.own_slug(repo)
         at_start = change.tree(repo, self.start)
         licences = [blob for path, blob in at_start.items() if "/" not in path and marks.licence_file(path)]
+        self.locks: dict[str, list[manifests.Need]] = {}
         self.own = {name for blob in licences for name in marks.own_holders(self.text(blob))}
 
     def text(self, blob: str) -> str:
@@ -95,14 +98,16 @@ class Branch:
             for name, kind in manifests.LOCKS.items():
                 blob = self.tree.get((folder / name).as_posix())
                 if blob and kind == need.registry:
-                    return self.pinned(folder / name, blob, need.name)
+                    return list(dict.fromkeys(entry.version for entry in self.lock(name, blob) if entry.name == need.name and entry.version))
         return []
 
-    def pinned(self, lock: PurePosixPath, blob: str, name: str) -> list[str]:
-        try:
-            return list(dict.fromkeys(entry.version for entry in manifests.needs(lock.as_posix(), self.text(blob)) if entry.name == name and entry.version))
-        except ValueError:
-            return []
+    def lock(self, name: str, blob: str) -> list[manifests.Need]:
+        if blob not in self.locks:
+            try:
+                self.locks[blob] = manifests.needs(name, self.text(blob))
+            except ValueError:
+                self.locks[blob] = []
+        return self.locks[blob]
 
 
 def marked(branch: Branch, file: change.File, data: bytes) -> list[Row]:
@@ -126,8 +131,11 @@ def surplus(these: list[marks.Mark], others: list[marks.Mark]) -> list[marks.Mar
     return more
 
 
-def rows_of(branch: Branch, file: change.File) -> list[Row]:
-    """Returns:
+def rows_of(branch: Branch, file: change.File, brought: int) -> list[Row]:
+    """Args:
+        brought: how many new or raised packages the file names.
+
+    Returns:
         What one changed file brings into scope, its packages left out.
     """
     if file.submodule:
@@ -137,15 +145,21 @@ def rows_of(branch: Branch, file: change.File) -> list[Row]:
     if manifests.unread(file.path):
         return [Row("manifest", file.path, 0, file.change, "", "this script does not read the packages it names")]
     if manifests.reader(file.path):
-        return [Row("manifest", file.path, 0, file.change, declared(branch, file), "")]
-    if file.change == "deleted":
-        return []
+        detail = f"{brought or 'no'} new or raised packages{declared(branch, file)}"
+        return [Row("manifest", file.path, 0, file.change, detail, "")]
+    return [] if file.change == "deleted" else inside(branch, file)
+
+
+def inside(branch: Branch, file: change.File) -> list[Row]:
+    """Returns:
+        What the place, the kind and the text of a file bring into scope.
+    """
     data = change.content(branch.repo, file.after)
     kind, folder = marks.media(file.path, data), marks.vendored(file.path)
     rows = [Row("vendored", folder, 0, file.change, "", "")] if folder else []
     if kind:
         rows.append(Row(kind, file.path, 0, file.change, "", ""))
-    if kind == "binary" or b"\0" in data[:marks.SNIFFED]:
+    if marks.binary(data):
         return rows
     if len(data) > LARGE:
         return [*rows, Row("text", file.path, 0, file.change, "", f"it holds more than {LARGE >> 20} MiB")]
@@ -160,7 +174,7 @@ def declared(branch: Branch, file: change.File) -> str:
     if PurePosixPath(file.path).name in manifests.LOCKS:
         return ""
     old, new = (" ".join(marks.DECLARED.findall(branch.text(blob))) for blob in (file.before, file.after))
-    return "" if old == new else f"its licence field goes from {old or 'none'} to {new or 'none'}"
+    return "" if old == new else f"; its licence field goes from {old or 'none'} to {new or 'none'}"
 
 
 def packages(branch: Branch) -> tuple[list[Package], list[Row]]:
@@ -179,10 +193,8 @@ def packages(branch: Branch) -> tuple[list[Package], list[Row]]:
             broken.append(Row("manifest", file.path, 0, file.change, "", f"its packages cannot be read: {error}"))
             continue
         for need, old in manifests.raised(earlier(branch, file), new):
-            for version in branch.locked(need, file.path) if not need.version else [need.version]:
+            for version in [need.version] if need.version else branch.locked(need, file.path) or [""]:
                 gathered(found, need._replace(version=version), old, file.path)
-            if not need.version and not branch.locked(need, file.path):
-                gathered(found, need, old, file.path)
     return list(found.values()), broken
 
 
@@ -197,7 +209,7 @@ def gathered(found: dict, need: manifests.Need, old: str, path: str) -> None:
     key = (need.registry, need.name, need.version or need.asked)
     if key not in found:
         found[key] = Package(need.registry, need.name, old, need.version, need.asked, [])
-    found[key].where.append(f"{path} ({need.part})")
+    found[key].where.append((path, need.part))
 
 
 def lowest(kind: str, asked: str) -> str:
@@ -243,15 +255,24 @@ def same(licence: str) -> str:
 
 def scope(repo: Path, base: str) -> dict:
     branch = Branch(repo, base)
-    wanted, broken = packages(branch)
-    lost = {row.path for row in broken}
-    rows = [row for file in branch.files if file.path not in lost for row in rows_of(branch, file)]
-    each = Counter(row for row in rows)
-    rows = [row._replace(detail=f"{count} files") if row.kind == "vendored" and count > 1 else row for row, count in each.items()]
+    wanted, rows = packages(branch)
+    lost = {row.path for row in rows}
+    brought = Counter(path for package in wanted for path in {path for path, _ in package.where})
+    for file in branch.files:
+        rows += rows_of(branch, file, brought[file.path]) if file.path not in lost else []
     return {
-        "base": branch.start, "head": branch.head, "changed_files": len(branch.files), "in_scope": bool(rows or broken or wanted),
-        "rows": [row._asdict() for row in [*broken, *rows]], "packages": licensed(wanted), "uncommitted": change.uncommitted(repo),
+        "base": branch.start, "head": branch.head, "changed_files": len(branch.files), "in_scope": bool(rows),
+        "rows": [row._asdict() for row in folded(rows)], "packages": licensed(wanted), "uncommitted": change.uncommitted(repo),
     }
+
+
+def folded(rows: list[Row]) -> list[Row]:
+    """Returns:
+        The rows with one per vendored folder, which tells how many files it
+        stands for.
+    """
+    each = Counter(rows)
+    return [row._replace(detail=f"{count} files") if row.kind == "vendored" and count > 1 else row for row, count in each.items()]
 
 
 def cell(text: str) -> str:
@@ -272,20 +293,27 @@ def file_table(rows: list[dict]) -> list[str]:
 
 
 def package_table(rows: list[dict]) -> list[str]:
+    lines = ["| Package | Old | New | Named in | Licence | Read from |", "| --- | --- | --- | --- | --- | --- |"]
+    for row in rows:
+        facts = (f"{row['registry']} {row['name']}", row["old"] or "-", version_of(row), ", ".join(f"{path} ({part})" for path, part in row["where"]), licence_of(row), row["read_from"] or "-")
+        lines.append(f"| {' | '.join(map(cell, facts))} |")
+    return lines
+
+
+def version_of(row: dict) -> str:
+    if row["exact"] or not row["new"]:
+        return row["new"] or row["asked"]
+    return f"{row['new']}, the newest today (asks {row['asked'] or 'for any'})"
+
+
+def licence_table(rows: list[dict]) -> list[str]:
     """Returns:
-        One line per package, or one per licence when they are many, so every
-        licence stays in sight.
+        One line per licence, the rarest first, so that every licence of many
+        packages stays in sight.
     """
-    if len(rows) <= ROWS:
-        lines = ["| Package | Old | New | Named in | Licence | Read from |", "| --- | --- | --- | --- | --- | --- |"]
-        for row in rows:
-            new = row["new"] if row["exact"] or not row["new"] else f"{row['new']}, the newest today (asks {row['asked'] or 'for any'})"
-            facts = (f"{row['registry']} {row['name']}", row["old"] or "-", new or row["asked"], ", ".join(row["where"]), licence_of(row), row["read_from"] or "-")
-            lines.append(f"| {' | '.join(map(cell, facts))} |")
-        return lines
     lines = ["| Licence | Packages | Names |", "| --- | --- | --- |"]
     for licence, count in sorted(Counter(map(licence_of, rows)).items(), key=lambda entry: entry[1]):
-        names = [f"{row['registry']} {row['name']} {row['new'] or row['asked']}" for row in rows if licence_of(row) == licence]
+        names = [f"{row['registry']} {row['name']} {version_of(row)}" for row in rows if licence_of(row) == licence]
         more = f" and {count - NAMED} more, shown with --json" if count > NAMED else ""
         lines.append(f"| {cell(licence)} | {count} | {', '.join(map(cell, names[:NAMED]))}{more} |")
     return lines
@@ -303,7 +331,9 @@ def shown(report: dict) -> str:
     unread = sum(bool(row["unread"]) for row in report["rows"]) + sum(bool(row["not_read"]) for row in report["packages"])
     parts = [f"to judge in {span}: {len(report['rows'])} rows, {len(report['packages'])} new or raised packages, {unread} not read{left}"]
     parts += ["\n".join(file_table(report["rows"]))] if report["rows"] else []
-    parts += ["\n".join(package_table(report["packages"]))] if report["packages"] else []
+    if report["packages"]:
+        table = licence_table if len(report["packages"]) > ROWS else package_table
+        parts.append("\n".join(table(report["packages"])))
     return "\n\n".join(parts)
 
 

@@ -90,7 +90,11 @@ def media(path: str, data: bytes) -> str:
         font, picture or binary, "" for a text.
     """
     named = next((kind for kind, ends in MEDIA.items() if suffix(path) in ends), "")
-    return named or ("binary" if b"\0" in data[:SNIFFED] else "")
+    return named or ("binary" if binary(data) else "")
+
+
+def binary(data: bytes) -> bool:
+    return b"\0" in data[:SNIFFED]
 
 
 def holder(text: str) -> str:
@@ -163,10 +167,14 @@ def addresses(text: str, prose: bool, slug: str) -> Iterator[tuple[int, str, str
             continue
         rest = found["rest"].rstrip(".,:)]}'\"")
         path = re.split(r"[?#]", rest)[0].partition("/")[2]
-        coded = host.removeprefix("www.") in CODE_HOSTS or host.endswith(".stackexchange.com")
-        if coded and slug and "/".join(path.split("/")[:2]).removesuffix(".git").lower() == slug:
-            continue
-        yield found.start(), "source" if coded else "address", rest, f"{used} {host}/{path}" if coded else f"{used} {host}"
+        if not coded(host):
+            yield found.start(), "address", rest, f"{used} {host}"
+        elif not slug or "/".join(path.split("/")[:2]).removesuffix(".git").lower() != slug:
+            yield found.start(), "source", rest, f"{used} {host}/{path}"
+
+
+def coded(host: str) -> bool:
+    return host.removeprefix("www.") in CODE_HOSTS or host.endswith(".stackexchange.com")
 
 
 def rights(text: str, own: set[str]) -> Iterator[tuple[int, str, str, str]]:

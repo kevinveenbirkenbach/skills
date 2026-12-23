@@ -170,7 +170,7 @@ class TestPackages(LegalCase):
         row = self.packages()["lodash"]
         self.assertEqual((row["registry"], row["new"], row["licence"], row["not_read"]), ("npm", "4.17.21", "MIT", ""))
         self.assertTrue(row["read_from"].endswith("/lodash/4.17.21"))
-        self.assertEqual(row["where"], ["package-lock.json (lock)", "package.json (dependencies)"])
+        self.assertEqual(row["where"], [["package-lock.json", "lock"], ["package.json", "dependencies"]])
         self.assertEqual(self.server.asked, ["/lodash/4.17.21"])
         self.assertIn("| npm lodash | 4.17.20 | 4.17.21 |", self.run_scope()[1])
 
@@ -277,7 +277,7 @@ class TestFiles(LegalCase):
     def test_a_changed_licence_field_is_named(self):
         self.on_main({"package.json": '{\n  "name": "x",\n  "license": "MIT"\n}\n'})
         self.commit({"package.json": '{\n  "name": "x",\n  "license": "GPL-3.0"\n}\n'})
-        self.assertEqual([row["detail"] for row in self.report()["rows"]], ['its licence field goes from "MIT" to "GPL-3.0"'])
+        self.assertEqual([row["detail"] for row in self.report()["rows"]], ['no new or raised packages; its licence field goes from "MIT" to "GPL-3.0"'])
 
     def test_a_new_web_font_is_listed_as_a_file_as_an_address_and_embedded(self):
         self.commit({
