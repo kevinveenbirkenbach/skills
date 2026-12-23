@@ -212,6 +212,20 @@ class TestTrack(CloudCase):
         self.assertEqual(self.track("ack", fingerprint, "--verdict", "fixed").returncode, 0)
         self.assertEqual(self.track("poll", target).returncode, 20)
 
+    def test_an_acked_line_that_is_red_again_on_the_next_commit_is_still_said_to_be_red(self):
+        target = self.red()
+        self.track("ack", self.track("poll", target).stdout.split("\t")[0], "--verdict", "fixed")
+        self.answer(f"actions/runs?head_sha={HEAD}", {"items": [{"id": 8, "status": "completed"}]})
+        self.answer("actions/runs/8/jobs", {"items": [job(3, "failure"), job(4, "success")]})
+        self.answer("actions/jobs/3/logs", {"text": LOG})
+        self.track("add", "pr", REPO, "42")
+        done = self.track("poll", target)
+        self.assertEqual((done.returncode, done.stdout), (20, ""))
+        self.assertIn("rest: run 8 is red: 1 of 2 jobs failed: deploy (3)", done.stderr)
+        self.answer("actions/runs/8/jobs", {"items": [job(3, "success"), job(4, "skipped")]})
+        self.track("add", "pr", REPO, "42")
+        self.assertIn("rest: run 8 is green: 1 of 2 jobs passed", self.track("poll", target).stderr)
+
     def test_add_tells_the_own_pull_request_from_another_ones(self):
         self.answer("pulls/42", pull("open"))
         self.assertIn("rest: yours", self.track("add", "pr", REPO, "42").stderr)
@@ -271,6 +285,13 @@ class TestTrack(CloudCase):
 
 
 class TestNineMinutes(CloudCase):
+    def test_a_wait_of_nine_minutes_is_taken_as_asked_without_a_warning(self):
+        said_out = io.StringIO()
+        with mock.patch.dict(os.environ, self.env), contextlib.redirect_stderr(said_out):
+            interval, timeout = self.module("rest").capped("track", 60, 540)
+        self.assertEqual((interval, said_out.getvalue()), (60, ""))
+        self.assertTrue(530 < timeout <= 540)
+
     def test_a_long_wait_looks_several_times_and_ends_within_nine_minutes(self):
         self.answer("issues?state=open", {"items": []})
         target = self.add("issues", REPO)[0]

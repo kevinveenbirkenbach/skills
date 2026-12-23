@@ -13,8 +13,10 @@ Environment:
         the rate limit, and each job log, which never changes again.
 
 Output:
-    Notes go to stderr as `rest: <note>`, each once per process: a commit
-    without a run and a run whose jobs were all skipped checked nothing.
+    Notes go to stderr as `rest: <note>`, each once per process: whether a run
+    is red, green or still going, since an acked line stays quiet on the next
+    commit too; a commit without a run and a run whose jobs were all skipped
+    checked nothing.
 """
 
 from __future__ import annotations
@@ -42,6 +44,8 @@ FULL_PAGE = 100
 ESCAPES = "--allow-escape-sequences"
 MARK = "](https://claude.ai/code)"
 SESSION = "this session"
+RED = ("failure", "cancelled", "timed_out")
+NAMED = 5
 STATUS = re.compile(r"HTTP/[\d.]+ (\d{3})")
 ETAG = re.compile(r"^etag:[ \t]*(\S+(?: \S+)*)", re.IGNORECASE | re.MULTILINE)
 BLANK = re.compile(r"\r?\n\r?\n")
@@ -71,12 +75,15 @@ def left() -> float:
 
 def capped(tool: str, interval: float, timeout: float) -> tuple[float, float]:
     """Returns:
-        (interval, timeout) unchanged outside a cloud session or when the
-        timeout fits what is left of this call's CALL_SECONDS; else cut to
-        LOOK_SECONDS and to what is left, with one stderr line of tool.
+        (interval, timeout) unchanged outside a cloud session; there the
+        timeout is cut to what is left of this call's CALL_SECONDS, and one
+        above CALL_SECONDS also cuts the interval to LOOK_SECONDS and says so
+        in one stderr line of tool.
     """
-    if not cloud() or timeout <= left():
+    if not cloud():
         return interval, timeout
+    if timeout <= CALL_SECONDS:
+        return interval, min(timeout, left())
     every = min(interval, LOOK_SECONDS)
     print(f"{tool}: a cloud session looks every {every:g} s for {CALL_SECONDS} s at most, not for {timeout:g}; exit 0 means nothing new so far, call again", file=sys.stderr)
     return every, left()
@@ -296,24 +303,39 @@ def comments(argv: list[str]) -> str:
     return json.dumps({"data": {"repository": {"pullRequest": answer}}})
 
 
-def unchecked(path: str, text: str) -> None:
+def verdict(jobs: list[dict]) -> str:
     """Args:
-        path: a GET just answered; the runs of a commit and the jobs of a run
-            get a note when they hold no check at all.
+        jobs: {name, status, conclusion} of every job of one run.
+    """
+    red = [job["name"] for job in jobs if job["conclusion"] in RED]
+    going = sum(job["status"] != "completed" for job in jobs)
+    if red:
+        return f"is red: {len(red)} of {len(jobs)} jobs failed: {', '.join(red[:NAMED])}{' ...' if len(red) > NAMED else ''}"
+    if going:
+        return f"is not done: {going} of {len(jobs)} jobs still go"
+    if all(job["conclusion"] == "skipped" for job in jobs):
+        return "ran no job: nothing was checked, not green (skipped for a draft, not started yet, or a broken workflow file)"
+    return f"is green: {sum(job['conclusion'] == 'success' for job in jobs)} of {len(jobs)} jobs passed, none failed"
+
+
+def judge(path: str, text: str) -> None:
+    """Args:
+        path: a GET just answered; the runs of a commit get a note when there
+            is none, the jobs of a run get its verdict().
         text: its answer, one JSON object per line.
     """
     commit, run = HEAD_RUNS.search(path), RUN_JOBS.search(path)
     if commit and not text.strip():
         note(f"no Actions run for commit {commit[1][:10]}: nothing was checked, not green ([skip ci], or not started yet)")
-    if run and all(json.loads(line)["conclusion"] == "skipped" for line in text.splitlines()):
-        note(f"run {run[1]} ran no job: nothing was checked, not green (skipped for a draft, not started yet, or a broken workflow file)")
+    if run:
+        note(f"run {run[1]} {verdict([json.loads(line) for line in text.splitlines()])}")
 
 
 def rest(argv: list[str]) -> str:
     path = next(item for item in argv if item.startswith("/repos/"))
     jq = argv[argv.index("--jq") + 1] if "--jq" in argv else None
     text = "".join(pages(path, jq)) if "--paginate" in argv else get(path, jq)
-    unchecked(path, text)
+    judge(path, text)
     return text
 
 
