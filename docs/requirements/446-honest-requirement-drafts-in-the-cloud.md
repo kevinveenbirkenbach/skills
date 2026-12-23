@@ -32,11 +32,11 @@ change exists.
    small story anybody understands". "This holds on the laptop too."
 8. **Boxes**: "each can be proven or refuted by one check. In the cloud the
    agent ticks a box only with its proof beside it".
-9. **Number**: "scripts/next_number.py --repo DIR: the highest number in the base and in the files of all open
-   pull requests, plus one, through `gh api` (REST), with the pull requests it
-   looked at. GitHub silent: the number of the checkout plus one and a
-   warning. The project's own naming decides the form; a project without
-   numbers gets none."
+9. **Number**: "scripts/next_number.py --repo DIR: the highest number in the
+   base and in the files of all open pull requests, plus one, through `gh api`
+   (REST), with the pull requests it looked at. GitHub silent: the number of
+   the checkout plus one and a warning. The project's own naming decides the
+   form; a project without numbers gets none."
 10. **Writing**: "The file is written at once on the agent's own branch,
     linted with markdownlint-cli2 and added to the index if the project has
     one."
@@ -51,9 +51,10 @@ change exists.
 ## Decisions of the agent (not confirmed)
 
 1. **Every base counts**: the script reads the default branch and each branch
-   an open pull request goes to. Rejected: only the default branch, since the
-   release line here is another one; a flag for the base, since a caller who
-   forgets it gets a number that is taken.
+   an open pull request of the project itself goes to. Rejected: only the
+   default branch, since the release line here is another one; a flag for the
+   base, since a caller who forgets it gets a number that is taken; the bases
+   of strangers too, since they could then choose any branch.
 2. **One look per pull request**: it reads the folder of the requirements at
    the head commit. Rejected: the list of changed files, which needs 27 calls
    for one open pull request of this repository and ends at 3000 files.
@@ -63,18 +64,21 @@ change exists.
 4. **A stranger cannot stop the count**: numbers of a pull request from
    another repository that lie more than 100 beyond the branches are named and
    left out. Otherwise one file `999999-x.md` gives every agent the same
-   number. This departs from "all open pull requests". The pull requests of
-   the project are read first, and a file in the place of the folder counts as
-   no folder. Rejected: the same limit for the project's own pull requests,
-   since one of them held 160 to 338 on a base that ended at 159; a warning,
-   since one stranger could then keep every result `open`.
+   number. This departs from "all open pull requests", and its price is that
+   an honest number of a stranger beyond the limit is only named. The pull
+   requests of the project are read first, and a file in the place of the
+   folder counts as no folder. Rejected: the same limit for the project's own
+   pull requests, since one of them held 160 to 338 on a base that ended at
+   159; a warning, since one stranger could then keep every result `open`.
 5. **Who gives way**: the script names a number that a new document shares
    with another one. The higher pull request, or an agent without one, renames
-   at once, three times at most; the lower one only when the clash still stands
-   before its last commit. In a simulation of 2, 3 and 10 agents this left no number twice.
-   Rejected: only the higher one moves, which left one in 29 of 100 runs of
-   two agents; whoever sees it moves, which took four times the renames with
-   ten agents; a reservation, which needs a place all agents write to.
+   at once; the lower one only when the clash still stands before its last
+   commit. Both look again after each rename and stop after ten. In a
+   simulation 2 and 3 agents left no number twice, 10 agents in 2 of 1000 runs
+   at most. Rejected: only the higher one moves, which left one in 29 of 100
+   runs of two agents; no look after the last rename, which left one in 28 of
+   100 runs of ten; whoever sees it moves, which took four times the renames
+   with ten agents; a reservation, which needs a place all agents write to.
 6. **A silence in the middle**: what was read before still counts, so the
    number is the one of the checkout plus one or higher. All calls share 90
    seconds, less than the two minutes a shell call gets. Rejected: going back
@@ -103,7 +107,9 @@ change exists.
     `kvb-org-queue` skill. Rejected: a softer installer.
 13. **Branches without a pull request stay unseen**, as the task defines it.
     Rejected: reading every branch, most of them old. An open draft pull
-    request is enough to make a number count.
+    request is enough to make a number count. A clash stays unseen as well
+    when the local branch has another name than the pushed one and a pull
+    request goes to that one.
 14. **Drafts of others cover nothing**: only a requirement of the project
     makes a change `not-needed`. Rejected: counting those in open pull
     requests, since nobody has accepted them and a stranger could stop a
