@@ -1,5 +1,3 @@
-"""The systemd user timer units for schedules.py: what they say, their schedule.conf drop-in and the switches of systemctl."""
-
 from __future__ import annotations
 
 import os

@@ -1,5 +1,3 @@
-"""The .claude/scheduled_tasks.json files of Claude tasks for schedules.py."""
-
 from __future__ import annotations
 
 import importlib.util
