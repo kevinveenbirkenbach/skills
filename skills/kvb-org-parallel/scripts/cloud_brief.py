@@ -8,8 +8,8 @@ Args:
         worktree <DIR>/trees/<slug> on branch lane/<slug>. DIR is absolute;
         the files are relative to the repository root; --busy names the files
         of the lanes that run already, nothing for the first one, --caller
-        the model that spawns; --red moves a lane that came back red one tier
-        up.
+        the model that spawns; --red moves a lane of a checked class that
+        came back red one tier up.
 
 Exit codes:
     0 printed, 1 refused: a lane whose files a running one touches, more than
@@ -72,6 +72,15 @@ def git(tree: Path, *args: str) -> str:
     return done.stdout.strip()
 
 
+def standing(tree: Path) -> int:
+    """Returns:
+        How many lane worktrees stand: on a lane branch, or beside tree on
+        any commit; one whose folder is gone does not count.
+    """
+    trees = git(tree, "worktree", "list", "--porcelain").split("\n\n")
+    return sum("\nprunable" not in entry and (f"\nbranch refs/heads/{PREFIX}" in entry or entry.startswith(f"worktree {tree.parent}/")) for entry in trees)
+
+
 def lane_commit(tree: Path, branch: str) -> str:
     """Returns:
         The commit the lane starts from.
@@ -87,9 +96,9 @@ def lane_commit(tree: Path, branch: str) -> str:
         raise Refused(f"{tree} is no worktree on {branch}, it stands on {found or 'no branch'}")
     if git(tree, "status", "--porcelain"):
         raise Refused(f"{tree} holds changes no commit has")
-    standing = [line for line in git(tree, "worktree", "list", "--porcelain").splitlines() if line.startswith(f"branch refs/heads/{PREFIX}")]
-    if len(standing) > LANES:
-        raise Refused(f"{len(standing)} lanes stand, at most {LANES} at once: join and remove one first")
+    lanes = standing(tree)
+    if lanes > LANES:
+        raise Refused(f"{lanes} lanes stand, at most {LANES} at once: join and remove one first")
     return git(tree, "rev-parse", "HEAD")
 
 
@@ -155,9 +164,9 @@ def parsed(argv: list[str]) -> argparse.Namespace:
     if not args.scratch.is_absolute():
         parser.error("--scratch takes an absolute folder")
     args.scratch = args.scratch.resolve()
-    outside = [path for path in args.files + args.busy if path.startswith("~") or PurePosixPath(path).is_absolute() or ".." in PurePosixPath(path).parts]
+    outside = [path for path in args.files + args.busy if path.startswith("~") or PurePosixPath(path).is_absolute() or ".." in PurePosixPath(path).parts or "*" in path]
     if outside:
-        parser.error(f"--files and --busy take paths relative to the repository root, not {', '.join(outside)}")
+        parser.error(f"--files and --busy take files or folders relative to the repository root, not {', '.join(outside)}")
     return args
 
 

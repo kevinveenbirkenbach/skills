@@ -206,7 +206,9 @@ class TestParallel(RepositoryCase):
     def test_no_brief_leaves_without_a_clean_worktree_of_its_own_or_with_a_shared_file(self):
         self.lane("one")
         (self.lane("two") / "a.py").write_text("2\n", encoding="utf-8")
-        for case in (self.asked("missing"), self.asked("two"), self.asked("one", "a.py")):
+        self.git("switch", "--quiet", "--create", "lane/three", folder=self.lane("four"))
+        (self.scratch / "trees" / "folder").mkdir()
+        for case in (self.asked("missing"), self.asked("two"), self.asked("four"), self.asked("folder"), self.asked("one", "a.py")):
             with self.subTest(case=case[1:2] + case[-2:]):
                 done = self.run_script(*case)
                 self.assertEqual((done.returncode, done.stdout), (1, ""), done.stderr)
@@ -214,15 +216,17 @@ class TestParallel(RepositoryCase):
 
     def test_a_file_of_a_running_lane_is_named_as_the_lane_names_its_own(self):
         self.lane("one")
-        for path in (self.repo / "a.py", "docs/../a.py", "~/a.py"):
+        for path in (self.repo / "a.py", "docs/../a.py", "~/a.py", "*.py"):
             with self.subTest(path=path):
                 self.assertEqual(self.run_script(*self.asked("one", path)).returncode, 2)
+                self.assertEqual(self.run_script("kvb-org-route/route.py", "resolve", "judgement", "--harness", "claude-code", "--files", "a.py", "--busy", path).returncode, 2)
 
     def test_a_fourth_lane_waits_until_one_is_gone(self):
         for name in ("one", "two", "three", "four"):
             self.lane(name)
+        self.git("switch", "--quiet", "--detach", folder=self.scratch / "trees" / "two")
         self.assertEqual(self.run_script(*self.asked("four")).returncode, 1)
-        self.git("worktree", "remove", str(self.scratch / "trees" / "one"))
+        shutil.rmtree(self.scratch / "trees" / "one")
         self.printed(*self.asked("four"))
 
     def test_without_the_router_the_brief_still_comes_and_says_what_is_missing(self):

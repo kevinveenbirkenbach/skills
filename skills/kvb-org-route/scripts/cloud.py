@@ -46,6 +46,13 @@ def model_of(tier: str, caller: str | None, inherit: str) -> tuple[str, str]:
     return wanted, f"{wanted} for deep and normal work"
 
 
+def outside(paths: list[str]) -> list[str]:
+    """Returns:
+        The paths that no file of a pull request or lane can match.
+    """
+    return [path for path in paths if path.startswith("~") or PurePosixPath(path).is_absolute() or ".." in PurePosixPath(path).parts or "*" in path]
+
+
 def shared(files: list[str], busy: list[str]) -> str | None:
     """Returns:
         The first of files that a path of busy names, holds or lies below;
@@ -131,6 +138,8 @@ def main(route: ModuleType, argv: list[str]) -> int:
     own.add_argument("--caller", type=family)
     named, rest = own.parse_known_args(argv)
     args = route.CLI.parsed(rest, route.MATRIX)
+    if args.command == "resolve" and (lost := outside(args.files + args.busy)):
+        own.error(f"--files and --busy take files or folders relative to the repository root, not {', '.join(lost)}")
     if args.command in LAPTOP:
         print(f"route: {args.command} belongs to the laptop: a cloud session starts no other one and never changes the matrix", file=sys.stderr)
         return REFUSED

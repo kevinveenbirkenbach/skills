@@ -3,7 +3,7 @@
 `route.py` notices `CLAUDE_CODE_REMOTE=true` itself and then reads no hub, no
 plan of the laptop and no evidence: nothing that is missing stops a spawn.
 This call takes the place of the one in step 3, step 6 falls away, and the
-other steps stay:
+other steps stay. `${CLAUDE_SKILL_DIR}` is the folder of this file:
 
 ```bash
 ${CLAUDE_SKILL_DIR}/scripts/route.py resolve <class> --harness claude-code --caller <haiku|sonnet|opus|fable> --files <paths> --busy <paths of running packages> --log "<description>"

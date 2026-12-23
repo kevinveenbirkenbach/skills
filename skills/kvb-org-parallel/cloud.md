@@ -3,9 +3,9 @@
 A lane is a subagent of yours in a git worktree of its own on this machine, at
 most three at once, reviewers counted. No two lanes share a file. You join
 them on your own branch and push that one branch. Never start another cloud
-session, `cloud_round.sh` refuses it. What overlaps runs through
-`kvb-org-serial`. The round below takes the place of the stages 1, 2, 6 and 7
-of `SKILL.md`.
+session, `cloud_round.sh` refuses it. `${CLAUDE_SKILL_DIR}` below is the
+folder of this file. What overlaps runs through `kvb-org-serial`. The round
+below takes the place of the stages 1, 2, 6 and 7 of `SKILL.md`.
 
 ## One round
 
@@ -50,12 +50,13 @@ of `SKILL.md`.
 
    ```bash
    ${CLAUDE_SKILL_DIR}/scripts/handback.py lane/<task>
-   git diff --name-only HEAD...lane/<task>
+   git diff --name-only --no-renames HEAD...lane/<task>
    ```
 
-   A file the lane was not given goes back too. A lane whose check stays red
-   is not sent back: brief it again for a fresh subagent, with `--red`. Then
-   the review of stage 5; without `kvb-think-dialectic` one fresh subagent of
+   A file the lane was not given goes back too. A `spec-fix` lane whose check
+   stays red is briefed again once, with `--red`, for a fresh subagent; a
+   second red, or a red lane of another class, you finish yourself. Then the
+   review of stage 5; without `kvb-think-dialectic` one fresh subagent of
    class `review-lens` gets the diffs and the claims of the round in your own
    words, no `brief.py`, and `<scratch>/lanes/review` for its copies, and
    tries to refute them. Without `kvb-check-score` the score is `not
@@ -70,8 +71,8 @@ of `SKILL.md`.
 
    The message has the form your task text asks for. Run the tests of the
    joined state once, then push. When they are red, `git reset --keep
-   <before>` undoes the joins of this round: join the others again and brief
-   the red lane again with `--red`.
+   <before>` undoes the joins of this round: join the others again and treat
+   the red lane as in step 5.
 7. **Tear down**, instead of `teardown.md`: save the whole answer as
    `<scratch>/<task>.txt` and run
 
