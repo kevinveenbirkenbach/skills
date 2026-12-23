@@ -174,7 +174,7 @@ class TestHostClient(unittest.TestCase):
         self.oauth_pending(stub, "code-1234567890")
         self.assertEqual(connections.settled_pending([], Path("/usr/bin/secret-tool"), 1000.0 + 599), [])
         self.assertIn(PENDING, self.secrets.items)
-        self.assertEqual(connections.settled_pending([], Path("/usr/bin/secret-tool"), 1000.0 + 600), [connections.EXPIRED])
+        self.assertEqual(connections.settled_pending([], Path("/usr/bin/secret-tool"), 1000.0 + 600), [importlib.import_module("signins").EXPIRED])
         self.assertNotIn(PENDING, self.secrets.items)
         self.assertNotIn(OAUTH_KEY, self.secrets.items)
 
