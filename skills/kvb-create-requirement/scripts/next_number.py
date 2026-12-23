@@ -41,19 +41,19 @@ INDEX = {"readme.md", "index.md"}
 
 
 class Refused(Exception):
-    """The call cannot be answered; the message names what is missing."""
+    pass
 
 
 class Unnumbered(Exception):
-    """The project counts no requirements; the message says how that shows."""
+    pass
 
 
 class Silent(Exception):
-    """GitHub gave no usable answer; the message names the call and why."""
+    pass
 
 
 class Missing(Silent):
-    """GitHub answered that the asked object does not exist."""
+    pass
 
 
 @dataclass
@@ -140,17 +140,22 @@ def look(top: Path, folder: str, read: Read) -> None:
             what is known stands when GitHub falls silent.
 
     Raises:
-        Silent: GitHub did not answer to the end.
+        Silent: GitHub did not answer to the end, or showed the folder
+            nowhere: it answers 404 as well for what a token may not read.
     """
-    pulls = open_pulls(top)
+    pulls, shown = open_pulls(top), set()
     for branch in sorted({api(top, "")["default_branch"], *(pull["base"]["ref"] for pull in pulls)}):
-        read.names |= on_github(top, branch, folder)
+        shown |= on_github(top, branch, folder)
+        read.names |= shown
         read.branches.append(branch)
     standing = frozenset(read.names)
     for pull in pulls:
         names = on_github(top, pull["head"]["sha"], folder)
+        shown |= names
         read.names |= names
         read.pulls[pull["number"]] = names - standing
+    if not shown:
+        raise Silent(f"it shows {folder} on no branch and in no open pull request")
 
 
 def home(paths: list[str], given: str | None) -> str:
