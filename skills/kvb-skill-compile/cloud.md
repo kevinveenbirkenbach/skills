@@ -10,8 +10,9 @@ step 4, and in step 5 the queue, other repositories and "uncommitted".
   (`grep -rn`), how often `git log -S` shows it corrected, and what running
   it by hand costs you now.
 - **Pick** the one candidate with the strongest evidence and write it; the
-  others stay in the table as `later`. Extend a script the skill already has
-  before adding one.
+  others stay in the table as `later`. Extend a script the skill already has,
+  then one of the skill whose job it is, before adding one. A step that is one
+  command with a readable result stays prose: the call would be no shorter.
 - **Same result**: before the prose goes, run the old commands and the new
   script on the same input and compare the output. The test runs directly
   (`python3 -m pytest -q <file>` or `python3 -m unittest`), first red with

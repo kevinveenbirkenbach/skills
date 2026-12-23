@@ -15,11 +15,14 @@ means it does not exist.
 
 1. **Classify** every row: a script or skill for the skills repository goes
    by `kvb-skill-transcend`, a test and everything in any other repository by
-   `kvb-code-transcend`. Drop a one-off, anything with a secret and what
-   fits a single host.
+   steps 2 and 4 of `kvb-code-transcend`, without its questions, queue and
+   "uncommitted". Drop a one-off, anything with a secret and what fits a
+   single host. The scan leaves out files named like a secret; name them in
+   the report.
 2. **Carry** without asking, only into this repository, one commit each on
-   your branch: the whole script read, its paths and values made parameters,
-   a test that is red without it. Never merge or push another branch.
+   your branch, pushed: the whole script read, its paths and values made
+   parameters, a test that is red without it. Never merge or push another
+   branch.
 3. **Mark** every row with its verdict.
 4. **Rounds**: scan again after the last row, at most three rounds. The next
    round starts only when this one gained five percent or more: `python3

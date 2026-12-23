@@ -34,9 +34,9 @@ section, one change after the other:
    repository without it: `wc -m` of the changed files, both sides. Over
    100 % stays only when the added words end a friction you can name.
 4. **Test**: the repository's own checks that read skills, here `python3 -m
-   unittest discover -s tests -p "test_lock.py"`, the same for
-   `"test_naming.py"` and for each test that names the changed skill (`grep
-   -l <skill> tests/*.py`). Red before your change too: say so and go on.
+   unittest tests/test_lock.py tests/test_naming.py` and each test that names
+   the changed skill (`grep -rl <skill> tests --include="*.py"`). Red before
+   your change too: say so and go on.
 5. **Prove**: a fresh subagent gets the changed skill folder and one small
    real task that needs the changed lines, and is not told what changed.
    Wrong result: put back what it missed and prove again; wrong twice:
