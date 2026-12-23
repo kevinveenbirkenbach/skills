@@ -1,5 +1,7 @@
 ---
 name: kvb-check-legal
+metadata:
+  cloud: true
 description: >
   Check a commit's licences, attribution, copied snippets, GDPR,
   trademarks. Run AUTOMATICALLY before every requested commit;
