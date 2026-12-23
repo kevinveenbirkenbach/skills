@@ -332,7 +332,7 @@ class TestCleanCloud(CloudCase):
     def test_a_stopped_run_leaves_nothing_behind(self):
         self._write({"untracked.py": "x = 1\n"})
         started = self.tmp / "started"
-        self.quality.write_text(f"#!/bin/sh\n: >{started}\nwhile [ -e {started} ]; do /bin/sleep 0.1; done\n", encoding="utf-8")
+        self.quality.write_text(f"#!/bin/sh\n: >$TMPDIR/own\n: >{started}\nwhile [ -e {started} ]; do /bin/sleep 0.1; done\n", encoding="utf-8")
         before = sorted(self.tmp.iterdir())
         command = [sys.executable, str(CLEAN), "--repo", str(self.repo), "--base", "origin/main"]
         with subprocess.Popen(command, env=self.env, stdout=subprocess.DEVNULL) as run:
