@@ -247,8 +247,11 @@ not on the base yet.
 ### Tests
 
 - Unit:
-  - [ ] `tests/test_create_requirement.py` is green, and red without
+  - [x] `tests/test_create_requirement.py` is green, and red without
         `next_number.py`.
+        Evidence: the whole file; `python3 -m pytest -q
+        tests/test_create_requirement.py`: 29 passed, and without the script
+        an error before the first test; `make test`: 8292 passed, 18 skipped.
 - Integration:
   - [x] `TestCloudInstall` in the same file runs the real installer on the
         skill, and is red without `cloud: true`.
