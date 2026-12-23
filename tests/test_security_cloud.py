@@ -315,7 +315,7 @@ class TestCloudRange(CloudCase):
             (self.bin / "pulls-owner-name").write_text("", encoding="utf-8")
             planted = f"main\u3000--upload-pack=touch${{IFS}}{self.home}/planted;false"
             self.git(*remote, "branch", planted, "main")
-            for where, base, code in ((remote[1], "main", 1), (remote[1], planted, 4), (planted[5:], "main", 4)):
+            for where, base, code in ((remote[1], "main", 1), (remote[1], planted, 4), (remote[1], "main\u3000", 4), (planted[5:], "main", 4)):
                 (self.bin / "pulls-up-name").write_text(f"{where}\n{base}\n", encoding="utf-8")
                 self.ended(self.scan(), code, "open")
             self.assertFalse((self.home / "planted").exists())

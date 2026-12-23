@@ -81,7 +81,7 @@ def heard(root: Path, reason: str, *argv: str, helps: str = "") -> str:
         raise Stuck(reason, helps or shlex.join(argv), str(error)) from None
     if done.returncode:
         raise Stuck(reason, helps or shlex.join(argv), done.stderr.strip())
-    return done.stdout.strip()
+    return done.stdout.strip("\n")
 
 
 def said(root: Path, *argv: str) -> str | None:
