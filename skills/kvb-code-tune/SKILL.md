@@ -10,8 +10,9 @@ description: >
 One rule outranks every optimization: **nothing that reduces logic, coverage or
 correctness counts as a speed-up.**
 
-In a cloud session (`CLAUDE_CODE_REMOTE=true`) read `cloud.md` first. Every
-`.md` file named here lies next to this one.
+In a cloud session (`CLAUDE_CODE_REMOTE=true`) read `cloud.md` first.
+
+Every `.md` file named here lies next to this one.
 
 ## Session limits
 
@@ -57,8 +58,8 @@ the lineage. The first to claim `cluster/<slug>`, `--work` naming its log line
 and number, works it (between machines, the earliest announcement); a claim
 without a measurement does not count. Its `kvb-org-rasci` key result is
 `<step> from <before> to under <after>`, met only by the re-measurement.
-Someone earlier: post them your measurements and findings (the
-`kvb-org-radio` skill's `post --to <holder> "<text>"`), take the next cluster,
+Someone earlier: post them your measurements and findings
+(`kvb-org-radio` script: `post --to <holder> "<text>"`), take the next cluster,
 never build a second optimization. A claim ends with its release or the
 operator's reassignment.
 
