@@ -141,8 +141,11 @@ def sidetree_matches(db, repo: Path, key: str, change: dict) -> list[dict]:
 
 
 def slugs(repo: Path) -> list[str]:
-    urls = [store.text(repo, "remote", "get-url", name).strip() for name in ("origin", "upstream")]
-    return sorted({match.group(1) for url in urls if (match := SLUG.search(url))})
+    urls = {name: store.text(repo, "remote", "get-url", name).strip() for name in ("origin", "upstream")}
+    found = {name: SLUG.search(url) for name, url in urls.items() if url}
+    for name in (name for name, match in found.items() if not match and cloudside.cloud()):
+        print(f"aware: {name} has no github.com address, its open pull requests are not compared", file=sys.stderr)
+    return sorted({match.group(1) for match in found.values() if match})
 
 
 def gh(command: list[str]) -> str | None:
@@ -183,10 +186,7 @@ def pr_matches(db, repo: Path, change: dict) -> Iterator[dict]:
         the change touches. What was found before a repository stopped
         answering stays in.
     """
-    named = slugs(repo)
-    if not named and cloudside.cloud():
-        print("aware: no remote is a github.com address, open pull requests are not compared", file=sys.stderr)
-    for slug in named:
+    for slug in slugs(repo):
         try:
             yield from slug_matches(db, slug, change)
         except cloudside.Unanswered as reason:

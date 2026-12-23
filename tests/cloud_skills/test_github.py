@@ -459,7 +459,7 @@ class TestAware(CloudCase):
         self.assertEqual((done.returncode, len(done.stdout.splitlines())), (0, 2), done.stderr)
         self.assertIn("branches that are not fetched and open pull requests are not compared", done.stderr)
         self.git(self.repo, "remote", "set-url", "origin", str(self.origin.rename(self.root / "plain.git")))
-        self.assertIn("no remote is a github.com address", self.run_script("kvb-git-merge-fix/scripts/aware.py", "score").stderr)
+        self.assertIn("origin has no github.com address", self.run_script("kvb-git-merge-fix/scripts/aware.py", "score").stderr)
         del self.env["AWARE_DB"]
         for args in (("score", "--offline"), ("index",)):
             done = self.run_script("kvb-git-merge-fix/scripts/aware.py", *args)
