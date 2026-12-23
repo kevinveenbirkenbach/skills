@@ -31,6 +31,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from journal import (
     LABELS,
+    Source,
     append,
     entry,
     git_read,
@@ -80,6 +81,26 @@ def amount(text: str) -> float | int | None:
     return int(value) if value.is_integer() else value
 
 
+def values_in(lines: list[re.Match], named: dict[str, str], extras: set[str], unknown: set[str]) -> dict:
+    """Args:
+        lines: the LINE matches of one block.
+        named: aliases() metrics.
+        extras: aliases() extra labels, read and left out.
+        unknown: collects the labels neither names.
+
+    Returns:
+        Per metric key the amount() of its line, None without one.
+    """
+    values = dict.fromkeys(named.values())
+    for match in lines:
+        label = match.group(2)
+        if label in named:
+            values[named[label]] = amount(match.group(3))
+        elif label not in extras:
+            unknown.add(label)
+    return values
+
+
 def parse(message: str, named: dict[str, str], extras: set[str], unknown: set[str]) -> tuple[dict, str] | None:
     """Args:
         message: a commit message.
@@ -95,13 +116,7 @@ def parse(message: str, named: dict[str, str], extras: set[str], unknown: set[st
         lines = [match for match in (LINE.fullmatch(text.strip()) for text in paragraph.splitlines()) if match]
         if not any(named.get(match.group(2)) == "score" for match in lines):
             continue
-        values = dict.fromkeys(named.values())
-        for match in lines:
-            label = match.group(2)
-            if label in named:
-                values[named[label]] = amount(match.group(3))
-            elif label not in extras:
-                unknown.add(label)
+        values = values_in(lines, named, extras, unknown)
         if values["score"] is not None:
             found = (values, "\n".join(match.group(0) for match in lines))
     return found
@@ -120,19 +135,27 @@ def history(repo: Path, tips: list[str], since: str | None) -> dict[str, Commit]
     return commits
 
 
+def default_branch(repo: Path) -> str | None:
+    """Returns:
+        The branch origin/HEAD names, else the checked out one; None where
+        git tells neither.
+    """
+    pointed = git_read(repo, "symbolic-ref", "-q", "refs/remotes/origin/HEAD") or git_read(repo, "symbolic-ref", "-q", "HEAD") or ""
+    return next((pointed.removeprefix(prefix) for prefix in REFS if pointed.startswith(prefix)), None)
+
+
 def heads(repo: Path) -> list[tuple[str, str]]:
     """Args:
         repo: a git repository.
 
     Returns:
-        (branch, tip sha) of every local and origin branch, the default branch
-        (origin/HEAD, else the checked out one) first, then by name, local first.
+        (branch, tip sha) of every local and origin branch, the
+        default_branch() first, then by name, local first.
     """
     listing = git_read(repo, "for-each-ref", "--format=%(refname)%00%(objectname)", *REFS)
     if listing is None:
         raise LookupError(f"git for-each-ref in {repo} failed")
-    pointed = git_read(repo, "symbolic-ref", "-q", "refs/remotes/origin/HEAD") or git_read(repo, "symbolic-ref", "-q", "HEAD") or ""
-    default = next((pointed.removeprefix(prefix) for prefix in REFS if pointed.startswith(prefix)), None)
+    default = default_branch(repo)
     found = []
     for row in listing.splitlines():
         ref, sha = row.split(FIELD)
@@ -182,8 +205,30 @@ def scan(repo: Path, since: str | None, named: dict[str, str], extras: set[str],
         found = parse(commit.message, named, extras, unknown)
         if found:
             values, block = found
-            rows.append(entry(commit.time, place, owner.get(sha), sha, values, block))
+            rows.append(entry(commit.time, Source(place, owner.get(sha), sha), values, block))
     return place[1], rows
+
+
+def unjournaled(scanned: list[tuple[str, list[dict]]], keys: set[tuple[str | None, str]]) -> tuple[list[dict], list[str]]:
+    """Args:
+        scanned: scan() of every repository.
+        keys: known() of the journal; gains the key of each row returned.
+
+    Returns:
+        (the rows the journal lacks, per repository by time and sha; the
+        summary line of each repository).
+    """
+    added, summary = [], []
+    for top, rows in scanned:
+        fresh = []
+        for row in sorted(rows, key=lambda row: (row["time"], row["sha"])):
+            key = (row["remote"], row["sha"])
+            if key not in keys:
+                keys.add(key)
+                fresh.append(row)
+        added += fresh
+        summary.append(f"{top}: {len(rows)} blocks, {len(fresh)} rows added")
+    return added, summary
 
 
 def main() -> int:
@@ -211,16 +256,7 @@ def main() -> int:
         keys = known(path)
     except (OSError, ValueError) as error:
         return refused(path, error)
-    added, summary = [], []
-    for top, rows in scanned:
-        fresh = []
-        for row in sorted(rows, key=lambda row: (row["time"], row["sha"])):
-            key = (row["remote"], row["sha"])
-            if key not in keys:
-                keys.add(key)
-                fresh.append(row)
-        added += fresh
-        summary.append(f"{top}: {len(rows)} blocks, {len(fresh)} rows added")
+    added, summary = unjournaled(scanned, keys)
     if added:
         try:
             append(path, added)

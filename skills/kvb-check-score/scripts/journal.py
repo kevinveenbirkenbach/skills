@@ -20,6 +20,7 @@ import subprocess
 from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
+from typing import NamedTuple
 from urllib.parse import urlsplit
 
 LABELS = Path(__file__).resolve().parents[1] / "labels.json"
@@ -30,6 +31,18 @@ COUNCIL = ORGANIZE / "council.py"
 JOURNAL = "scores.jsonl"
 SCP = re.compile(r"(?:[^@/:]+@)?([^/:]+):(?!//)(.+)")
 FILE_MODE = 0o600
+
+
+class Source(NamedTuple):
+    """Args:
+        place: origin() of the repository.
+        branch: the branch the block belongs to.
+        sha: the commit holding the block, None for a render.
+    """
+
+    place: tuple[str | None, str | None]
+    branch: str | None
+    sha: str | None
 
 
 def load_labels(path: Path) -> dict:
@@ -118,19 +131,17 @@ def origin(repo: Path) -> tuple[str | None, str | None]:
     return identity(git_read(repo, "remote", "get-url", "origin")), git_read(repo, "rev-parse", "--show-toplevel")
 
 
-def entry(time: int, place: tuple[str | None, str | None], branch: str | None, sha: str | None, values: dict, block: str) -> dict:
+def entry(time: int, source: Source, values: dict, block: str) -> dict:
     """Args:
         time: epoch seconds: the render for score.py, the commit for backfill.py.
-        place: origin() of the repository.
-        branch: the branch the block belongs to.
-        sha: the commit holding the block, None for a render.
+        source: where the block stands.
         values: per metric key its number, None where the block shows none.
         block: the message block text the digest covers.
 
     Returns:
         One journal row.
     """
-    remote, path = place
+    (remote, path), branch, sha = source
     digest = hashlib.sha256(block.encode("utf-8")).hexdigest()
     return {"time": time, "remote": remote, "path": path, "branch": branch, "sha": sha, "values": values, "digest": digest}
 
