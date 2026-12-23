@@ -49,7 +49,7 @@ Nothing here has the owner's yes. Each point can be changed without touching a d
 
 ## What becomes of the older requirements
 
-- [002](002-cosmos.md): its section Orchestrator is done with slice 1. The other boxes are still open: they belong to the cosmos repository, whose v0.10.0 ships what most of them ask for, and to core.
+- [002](002-cosmos.md): its section Orchestrator is done with slice 1. The old commit 2b31446 that brought cosmos 0.4.0 is not on GitHub, and nothing of it is needed: slice 1 starts from the tag v0.10.0. The other boxes are still open: they belong to the cosmos repository, whose v0.10.0 ships what most of them ask for, and to core.
 - [317](317-shipyard-busy-picture.md): its picture, its steering and its tours stay; decision 21 (own tab) is replaced by slice 4.
 - [346](346-harbour-island-diorama.md): decision 7 (cosmos v0.6.4, the Harbour only) is replaced by slice 1, decision 8 (weather for the hub's place) by slice 6, decision 9 (the frameworks know nothing of the hub) stays and holds here; the figures, sounds and ships are still open.
 - [394](394-harbour-galaxy-world-model.md), [395](395-galaxy-strategy-view.md), [396](396-citadel.md), [397](397-planet-surfaces.md): still open and not touched. Their scenes open in the large view under `#harbour/galaxy`; whether the galaxy may also be a ground is a question for later.
@@ -121,30 +121,32 @@ What stays true whatever the hub does, and what the text beside the switches say
 
 ## Numbers
 
-Measured on 23 December 2026 on 4 shared cores of an Intel Xeon at 2.30 GHz without a graphics card, Chromium headless with software rendering, window 1366 × 768, `#tasks/list` with example data, 60 s at rest, animations of the hub off. "Core" is the share of one core, all browser processes together; memory is what the browser holds in all, and it swings by up to 90 MB between runs of the same page.
+Measured on 23 December 2026 on 4 shared cores of an Intel Xeon at 2.30 GHz without a graphics card, Chromium headless with software rendering, `#tasks/list` with example data, at rest, animations of the hub off: two runs of 60 s at 1366 × 768 and one of 45 s at 1920 × 1080. The processor is the share of one core, all browser processes together; memory is what the browser holds in all, and it swings by around 90 MB between runs of the same page.
 
-| Page | Processor, two runs | Memory, two runs |
-| --- | --- | --- |
-| The old sky, today | 2.0 % and 2.0 % of a core | 252 and 251 MB |
-| Cosmos, own horizon | 2.1 % and 2.3 % | 191 and 255 MB |
-| Cosmos, no ground | 2.2 % and 2.2 % | 189 and 258 MB |
-| Cosmos, real skyline | 2.0 % and 2.2 % | 262 and 171 MB |
-| The quay as a still ground, one run | 2.1 % | 183 MB |
-| The island as a still ground | 1.9 % and 2.1 %; one still takes 0.9 s | 315 and 223 MB |
-| Own horizon and still rain | 2.4 % and 2.4 % | 287 and 215 MB |
-| Own horizon and moving rain | 20.2 % and 19.1 % | 249 and 236 MB |
-| Large view: the quay with nothing happening, one run | 1.9 % | 205 MB |
-| Large view: the island | 121.8 % and 120.4 % | 397 and 327 MB |
-| Large view: the island with reduced motion | 118.8 % and 114.6 % | 391 and 304 MB |
+| Page | Processor at 1366 | Processor at 1920 | Memory at 1366 | Memory at 1920 |
+| --- | --- | --- | --- | --- |
+| The old sky, today | 2.0 % and 2.0 % | 2.0 % | 252 and 251 MB | 288 MB |
+| Cosmos, own horizon | 2.1 % and 2.3 % | 2.2 % | 191 and 255 MB | 224 MB |
+| Cosmos, no ground | 2.2 % and 2.2 % | not measured | 189 and 258 MB | not measured |
+| Cosmos, real skyline | 2.0 % and 2.2 % | 2.5 % | 262 and 171 MB | 298 MB |
+| The quay as a still ground | 2.1 %, one run | 2.2 % | 183 MB | 245 MB |
+| The island as a still ground, one still takes 0.9 s | 1.9 % and 2.1 % | 2.1 % | 315 and 223 MB | 289 MB |
+| Own horizon and still rain | 2.4 % and 2.4 % | 3.0 % | 287 and 215 MB | 272 MB |
+| Own horizon and moving rain | 20.2 % and 19.1 % | 29.4 % | 249 and 236 MB | 292 MB |
+| Large view: the quay with nothing happening | 1.9 %, one run | 2.0 % | 205 MB | 272 MB |
+| Large view: the island | 121.8 % and 120.4 % | 119.3 % | 397 and 327 MB | 403 MB |
+| Large view: the island with reduced motion | 118.8 % and 114.6 % | not measured | 391 and 304 MB | not measured |
+
+The page at 390 px was looked at but not measured: a phone has a graphics chip, and this machine says nothing about it.
 
 What follows from it:
 
 - Cosmos costs no more than the old sky, and no ground costs measurable processor time at rest.
 - The island in motion takes more than a whole core without a graphics card, and it takes the same with reduced motion, because it keeps drawing. Slice 4 stops that: with reduced motion the island draws on a change only.
-- Rain in full motion takes a fifth of a core all day long, still rain nothing.
+- Rain in full motion takes a fifth of a core all day long, on a large window nearly a third; still rain at most 1 percentage point.
 - One animation the hub has today, the heartbeat glow of a running task, takes about 19 % of a core without a graphics card. It is not part of this requirement, and it hides every saving made here.
 
-Limits for the slices, on such a machine, compared with the same page without a ground in the same run: at most 1 percentage point more processor time and 80 MB more memory at rest for every ground; one new still in at most 1.5 s of processor time; the large view at rest at most 5 % of a core for the quay; at most 30 frames per second for the island and at most half a core without a graphics card, by fewer frames.
+Limits for the slices, on such a machine, compared with the same page without a ground, the middle value of five runs each because the memory swings: at most 1 percentage point more processor time and 80 MB more memory at rest for every ground; one new still in at most 1.5 s of processor time; the large view at rest at most 5 % of a core for the quay; at most 30 frames per second for the island and at most half a core without a graphics card, by fewer frames.
 
 **Readable text.** Worst case over all heights of the sun and over a white and a black ground:
 
@@ -276,7 +278,7 @@ flowchart TD
 
 1. **Which harbour is "the harbour diorama"?** The drawn quay with its lamps or the 3D island? The preview shows both. Taken until then: the quay.
 2. **Is the hub used for business?** Open-Meteo is free without a key for non-commercial use only. If yes: a paid key, or Bright Sky with the data of the German weather service (free for every use, Germany and its borders), which the weather library already reads. Taken until then: Open-Meteo as decided, slice 6 waits for the answer.
-3. **May the rain stand still on a laptop without a graphics card?** In motion it takes a fifth of a core all day. Taken until then: yes.
+3. **May the rain stand still on a laptop without a graphics card?** In motion it takes a fifth to a third of a core all day. Taken until then: yes.
 
 ## Links
 
