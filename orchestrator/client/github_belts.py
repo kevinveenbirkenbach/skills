@@ -281,7 +281,8 @@ def read_due(entries: dict[str, dict], sampler: Sampler) -> None:
             break
 
 
-def sync(*sampled: *tuple[Path, dict[str, str], Run, float, Callable[[Path], object], Callable[[Path, str], None]]) -> dict:
+# The annotation is quoted because a host with Python 3.10 cannot parse the star, and github.py and belts.py start there.
+def sync(*sampled: "*tuple[Path, dict[str, str], Run, float, Callable[[Path], object], Callable[[Path, str], None]]") -> dict:
     """Args:
         sampled: the fields of Sampler in their order.
 

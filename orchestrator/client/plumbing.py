@@ -124,7 +124,7 @@ def blobs(cwd: Path, oids: set[str]) -> dict[str, bytes]:
 def streamed(cwd: Path, oid: str) -> tuple[bytes, int, str]:
     """Returns:
         The first BINARY_PROBE bytes of blob oid, its size and its sha256,
-        read in chunks so a blob over BLOB_LIMIT is never held whole.
+        read in chunks so a large blob is never held whole.
     """
     digest, probe, size = hashlib.sha256(), b"", 0
     try:

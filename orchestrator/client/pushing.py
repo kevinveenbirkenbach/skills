@@ -252,7 +252,7 @@ def reviewed_line(bare: Path, order: Push, repo: str) -> list[str]:
     return [commit for commit, *_ in line]
 
 
-def push(*asked: *tuple[Path, str, str, str, str, str, bool, tuple[str, ...], Callable[[str], str], Path]) -> str:
+def push(*asked: "*tuple[Path, str, str, str, str, str, bool, tuple[str, ...], Callable[[str], str], Path]") -> str:
     """Args:
         asked: the fields of Push in their order.
     """

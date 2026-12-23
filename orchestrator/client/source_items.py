@@ -65,7 +65,7 @@ class SourceWrite(NamedTuple):
     not_before: int | None
 
 
-def source_item(*write: *tuple[str, str, dict, str, dict, int | None]) -> dict:
+def source_item(*write: "*tuple[str, str, dict, str, dict, int | None]") -> dict:
     """Args:
         write: the fields of SourceWrite in their order.
     """
