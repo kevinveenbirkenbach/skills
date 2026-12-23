@@ -316,3 +316,4 @@ flowchart TD
 
 - [001](001-agent-orchestrator.md): the sky as it was; [306](306-hub-design-standard.md): the design standard for the button; [408](408-galaxy-performance-tiers.md): tiers for the galaxy by graphics card, not built yet; it can use the check of slice 6.
 - cosmos requirements 005, 006 and 007, horizon and weather in their own repositories. Nothing about the hub goes into them.
+- The click-through preview and its 84 pictures belong to the package of pull request 58 (`preview/`), not to this repository.
