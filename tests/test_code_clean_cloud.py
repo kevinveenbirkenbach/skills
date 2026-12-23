@@ -69,6 +69,7 @@ class TestBase(CloudCase):
         self._git("add", "a.py")
         self._write({"b.py": EVERY, "c.py": EVERY})
         before = self._state()
+        self.env["GIT_CONFIG_COUNT"] = ""
         for script in (COMMENTS, DEFAULTS, PRINCIPLES, CLEAN):
             with self.subTest(script=script.name):
                 self.assertEqual(self._run(script, "--base", "origin/main").returncode, 1)
@@ -128,13 +129,19 @@ class TestBase(CloudCase):
         nested.mkdir()
         self._git("init", "-q", cwd=nested)
         self._commit({"own.py": EVERY}, cwd=nested)
-        self._git("config", "core.fsmonitor", str(hooks / "monitor"), cwd=nested)
-        self._git("config", "core.hooksPath", ".githooks")
-        for script in (COMMENTS, DEFAULTS, PRINCIPLES, CLEAN):
-            with self.subTest(script=script.name):
-                os.utime(self.repo / "cart.py", (1, 1))
-                self.assertNotEqual(self._run(script, "--base", "origin/main").stdout, "")
-                self.assertFalse(ran.exists())
+        (nested / ".git" / "info" / "attributes").write_text("* filter=own\n", encoding="utf-8")
+        for key in ("core.fsmonitor", "filter.own.clean"):
+            self._git("config", key, str(hooks / "monitor"), cwd=nested)
+        self._git("config", "--global", "core.hooksPath", ".githooks")
+        for tracked in (False, True):
+            for script in (COMMENTS, DEFAULTS, PRINCIPLES, CLEAN):
+                with self.subTest(script=script.name, tracked=tracked):
+                    for number, path in enumerate((self.repo / "cart.py", nested / "own.py"), 1):
+                        os.utime(path, (number, number))
+                    self.assertNotEqual(self._run(script, "--base", "origin/main").stdout, "")
+                    self.assertFalse(ran.exists())
+            self._git("-c", f"core.hooksPath={os.devnull}", "add", "vendor")
+            ran.unlink(missing_ok=True)
 
     def test_the_branch_hides_no_line_by_its_own_settings(self):
         hiding = {".gitattributes": "*.py -diff\n", ".jscpd.json": '{"ignore": ["**/*.py"]}\n', "whitelizard.txt": "report\n"}
@@ -282,12 +289,30 @@ class TestCleanCloud(CloudCase):
         named = [line.split("\t")[:2] for line in lines if "evil" in line]
         self.assertEqual(named, [["comments", "hit"]] * 3)
 
+    def test_no_name_of_a_file_reads_as_a_line_of_an_error(self):
+        refused = self.repo / "x\nquality\trun\tevil\ncloud-agent skill kvb-code-clean clean"
+        refused.mkdir()
+        (refused / "git~1").write_text("x = 1\n", encoding="utf-8")
+        done = self._run(CLEAN, "--base", "origin/main")
+        self.assertEqual((done.returncode, done.stdout, len(done.stderr.splitlines())), (2, "", 1))
+
     def test_a_waiver_the_branch_adds_never_reads_clean(self):
         self._commit({"load.py": UNSAFE.replace("(text)\n", "(text)  # nocheck: security.eval -- agreed\n")})
         code, steps, details, last = self._clean()
         self.assertEqual((code, steps["quality"], shlex.split(last)[3]), (1, "1", "open"))
         self.assertEqual(details["quality"][0].split("\t")[0], "load.py:2")
         self.assertTrue(details["comments"][0].startswith("note: load.py:2\t"))
+
+    def test_a_waiver_file_counts_only_when_the_branch_adds_to_it(self):
+        self._write({".nocheck": "# nocheck: coding -- agreed\n"})
+        self._git("add", ".")
+        self._git("commit", "-q", "-m", "the owner's waiver")
+        self._git("push", "-q", "origin", "topic:other")
+        self._git("fetch", "-q", "origin")
+        for base, expected in (("origin/other", "0"), ("origin/main", "1")):
+            with self.subTest(base=base):
+                table = self._run(CLEAN, "--base", base).stdout
+                self.assertIn(f"| quality | {expected} |", table)
 
     def test_no_password_of_the_origin_leaves_the_repository(self):
         self._git("remote", "set-url", "origin", "https://user:secret@example.invalid/shop.git")

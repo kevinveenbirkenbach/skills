@@ -26,9 +26,10 @@ DIFF = (
 )
 LARGEST = 16 * 1024 * 1024
 BRANCH_DIFF = (*DIFF, "--text", "--ignore-submodules=all")
-SCRATCH_CONFIG = {
+QUIET_CONFIG = {
     "core.splitIndex": "false", "core.hooksPath": os.devnull, "core.fsmonitor": "false", "core.quotePath": "true",
 }
+SUBMODULE = "160000 "
 
 
 class ScanError(Exception):
@@ -154,16 +155,36 @@ def git_file(root: Path, name: str) -> Path:
     return (root / git(root, "rev-parse", "--git-path", name).strip()).resolve()
 
 
+def quiet_env() -> dict[str, str]:
+    """Returns:
+        This process's environment, in which git runs nothing a work tree
+        brings along and rewrites no index of its own accord.
+    """
+    count = os.environ.get("GIT_CONFIG_COUNT")
+    number = int(count) if count else 0
+    return {
+        **os.environ,
+        "GIT_OPTIONAL_LOCKS": "0",
+        "GIT_CONFIG_COUNT": str(number + len(QUIET_CONFIG)),
+        **{f"GIT_CONFIG_KEY_{at}": key for at, key in enumerate(QUIET_CONFIG, number)},
+        **{f"GIT_CONFIG_VALUE_{at}": value for at, value in enumerate(QUIET_CONFIG.values(), number)},
+    }
+
+
+def without(names: list[str]) -> list[str]:
+    return ["--", ".", *(f":(exclude,literal){name}" for name in names)]
+
+
 def work_index(root: Path, index: Path, objects: Path, *flags: str) -> dict[str, str]:
     """Args:
         index: takes a copy of the index into which git add --all then stages
-            the whole work tree.
+            the whole work tree but its submodules.
         objects: takes every new git object.
         flags: more flags for git add.
 
     Returns:
-        The environment in which git uses both, so the repository stays as it
-        is and nothing it brings along runs.
+        The quiet_env() in which git uses both, so the repository stays as it
+        is.
     """
     own = git_file(root, "index")
     if own.exists():
@@ -171,17 +192,10 @@ def work_index(root: Path, index: Path, objects: Path, *flags: str) -> dict[str,
         shutil.copy2(own, index)
     (objects / "info").mkdir(parents=True, exist_ok=True)
     (objects / "info" / "alternates").write_text(f"{git_file(root, 'objects')}\n", encoding="utf-8")
-    count = os.environ.get("GIT_CONFIG_COUNT")
-    number = int(count) if count else 0
-    env = {
-        **os.environ,
-        "GIT_INDEX_FILE": str(index),
-        "GIT_OBJECT_DIRECTORY": str(objects),
-        "GIT_CONFIG_COUNT": str(number + len(SCRATCH_CONFIG)),
-        **{f"GIT_CONFIG_KEY_{at}": key for at, key in enumerate(SCRATCH_CONFIG, number)},
-        **{f"GIT_CONFIG_VALUE_{at}": value for at, value in enumerate(SCRATCH_CONFIG.values(), number)},
-    }
-    git(root, "add", "--all", *flags, env=env)
+    env = {**quiet_env(), "GIT_INDEX_FILE": str(index), "GIT_OBJECT_DIRECTORY": str(objects)}
+    entries = git(root, "ls-files", "--stage", "-z", env=env).split("\0")
+    submodules = [entry.partition("\t")[2] for entry in entries if entry.startswith(SUBMODULE)]
+    git(root, "add", "--all", *flags, *without(submodules), env=env)
     return env
 
 
@@ -196,7 +210,7 @@ def branch_diff(root: Path, base: str) -> str:
         large = [name for name in names if (root / name).is_file() and (root / name).stat().st_size > LARGEST]
         for name in large:
             print(f"{name!r} has more than {LARGEST} bytes and is not read", file=sys.stderr)
-        return git(root, *BRANCH_DIFF, base, "--", ".", *(f":(exclude,literal){name}" for name in large), env=env)
+        return git(root, *BRANCH_DIFF, base, *without(large), env=env)
 
 
 def unquote(name: str) -> str:
