@@ -13,7 +13,7 @@ channel facts (voice, length bounds, links, template) when a project skill
 passes them. No project facts live here.
 
 In a cloud session (`CLAUDE_CODE_REMOTE=true`) read `cloud.md` next to this
-file first: it replaces the steps that need the owner or the laptop.
+file too: where the two differ, it counts.
 
 ## 1. Listen
 

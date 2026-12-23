@@ -13,7 +13,7 @@ project facts; voice, channels, length bounds, links and templates come from
 the project's own `<prefix>-release-<channel>` skills.
 
 In a cloud session (`CLAUDE_CODE_REMOTE=true`) read `cloud.md` next to this
-file first: it replaces the steps that need the owner or the laptop.
+file too: where the two differ, it counts.
 
 ## 1. Listen once
 

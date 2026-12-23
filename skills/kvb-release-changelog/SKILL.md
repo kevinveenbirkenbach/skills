@@ -8,13 +8,13 @@ description: >
   markdown-lint rejection.
 ---
 
+In a cloud session (`CLAUDE_CODE_REMOTE=true`) read `cloud.md` next to this
+file too: where the two differ, it counts.
+
 Read `reasons.md` next to this file when a rule does not fit or a lint
 finding is unclear, and `special.md` for: no tag, a failed previous-tag
 workflow, a test- or CI-only release, no `markdownlint-cli2`, a pasted pkgmgr
 rejection.
-
-In a cloud session (`CLAUDE_CODE_REMOTE=true`) read `cloud.md` next to this
-file first: it replaces the steps that need the owner or the laptop.
 
 ## 0. Listen, then brainstorm
 
