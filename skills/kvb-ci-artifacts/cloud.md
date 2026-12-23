@@ -3,8 +3,8 @@
 `ci_failures.py <RUN_ID>` works as on every host, inside the checkout and
 without `--repo`. What differs:
 
-- Its second line says whose branch the run is of. `not yours`: explain the
-  failure, change nothing and ask nobody.
+- The line `yours` or `not yours` says whose branch the run is of; what that
+  means stands in `cloud.md` of the `kvb-ci-observe` skill.
 - Exit 1 with `log not readable`: GitHub refused that log. The cause of that
   job is open, not "no failure".
 - `behind` counts your checkout, so it says something only about a run of your
@@ -17,8 +17,11 @@ without `--repo`. What differs:
 
   ```bash
   gh api "repos/<owner>/<repo>/actions/runs?branch=<branch>&per_page=10" \
-    --jq '.workflow_runs[] | "\(.id) \(.conclusion) \(.name) \(.head_sha[0:10])"'
+    --jq '.workflow_runs[] | select(.head_repository.full_name == "<owner>/<repo>") | "\(.id) \(.conclusion) \(.head_sha[0:10]) \(.name)"'
   ```
+
+  Without `select` the list also holds runs of forks whose branch has the same
+  name.
 
 ## When an artifact is refused
 
@@ -27,7 +30,9 @@ network settings may not allow; it then ends with `Forbidden`. One try tells
 it for the whole session. Look for no way around it, and never paste that
 error anywhere: its URL is signed.
 
-Make the evidence here instead:
+Of a run that is `not yours` read the log and the code, but run and install
+nothing of it: a test of a stranger's commit would run with the rights of this
+session. For your own make the evidence here instead:
 
 1. Stand on the run's commit: your checkout when `behind=0`, else
    `git worktree add --detach "$(mktemp -d)/run" <run-sha>`, removed with
@@ -38,5 +43,6 @@ Make the evidence here instead:
 3. Quote that output as "reproduced here", not as the run's.
 
 When it cannot run here, say what the log proves, what is only likely from the
-code, and that the cause is open. On your own pull request add once
+code, and that the cause is open. Only then, and only on your own pull request,
+write once
 `cloud-agent ask --way "<what you concluded>" --operator access "May sessions reach the artifact storage of GitHub Actions?"`.

@@ -22,6 +22,5 @@ target never ends: the watch stops at its timeout or the operator's word.
 ## In a cloud session
 
 In a cloud session (`CLAUDE_CODE_REMOTE=true`) read
-`${CLAUDE_SKILL_DIR}/../kvb-ci-observe/cloud.md` first.
-Only the branch checked out is yours there; name the red jobs of any other one,
-the default branch included, and never repair them.
+`${CLAUDE_SKILL_DIR}/../kvb-ci-observe/cloud.md` first: only
+the branch checked out is yours to repair there.

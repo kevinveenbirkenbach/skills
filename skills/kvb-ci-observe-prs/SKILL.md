@@ -25,6 +25,5 @@ cluster is acked.
 
 In a cloud session (`CLAUDE_CODE_REMOTE=true`) read
 `${CLAUDE_SKILL_DIR}/../kvb-ci-observe/cloud.md` first: it
-tells your own pull request from others and a green one from one that nothing
-checked. Wait there with `--interval 60 --timeout 540`, again on exit 0, and
-`add` the pull request again after each push.
+tells your own pull request from others, a green one from one that nothing
+checked, and how long to wait.
