@@ -16,17 +16,25 @@ As the operator, I want one living picture behind the whole hub, the real sky ab
 
 ## Proposals (not confirmed)
 
-Nothing here has the owner's yes. Each point can be changed without touching a decision above.
+Nothing here has the owner's yes. Each point can be changed without touching a decision above. Below, the owner is who decides and the operator is who uses the hub; today both are one person.
 
 ### The sky
 
 - **P1 Vendored, not loaded**: the 29 files of `<cosmos-sky>` v0.10.0 (commit `a14ce66eae3886a6498a54e63ae606c014f9381f`, 312 kB) lie in `orchestrator/vendor/cosmos/` with `LICENSE`, `NOTICE.md` and a `PIN.json` that holds a sha256 per file, as `vendor/rank/PIN.json` does. Reason: the hub works offline and the browser asks nobody. Rejected: loading cosmos from its own domain (a second host learns every visit, and the content policy would have to open); one bundled file (the sum per file of the release is lost). The address carries the version (`/vendor/cosmos/0.10.0/cosmos.js`), because the browser keeps vendored files for a day and would mix old and new ones after an update.
 - **P2 The hub's settings are the one truth.** Cosmos remembers its own choices in a cookie that wins over the attributes, so on load the hub writes its values through `cosmos.settings`:
   - always the same: `mode` full, `wiki` off, `map` off; `skyline` off until slice 5; `horizon` on until slice 2;
-  - from the hub's settings: `horizon` from slice 2, `skyline` from slice 5;
+  - from the hub's settings: `horizon` from slice 2, `skyline` from slice 5, see the table;
   - left to the browser: `labels`, `orientation`, `planets`, `paths`, `span`, `daystars`, `constellations`.
 
-  A `cosmos:change` is saved only while the panel of cosmos is open (`cosmos.settings.open`). At any other time the hub writes a value back, and only if it differs: each write fires `cosmos:change` again, and without this check the page never rests (tried). Reason: two memories drift apart, and every program on another port of localhost can write that cookie. Rejected: leaving the choice to the cookie (another browser shows another ground); hiding the panel of cosmos (it carries the credits). The panel gets an entry "Sky: panel and credits" in the command palette, because its own key is out of reach on a phone.
+  Values of the first line are written back at once, whatever is open. Of the second line a `cosmos:change` is saved only while the panel of cosmos is open (`cosmos.settings.open`), and at any other time the hub writes its value back. It writes only what differs: each write fires `cosmos:change` again, and without this check the page never rests (tried). Reason: two memories drift apart, and every program on another port of localhost can write that cookie. Rejected: leaving the choice to the cookie (another browser shows another ground); hiding the panel of cosmos (it carries the credits). The panel gets an entry "Sky: panel and credits" in the command palette, because its own key is out of reach on a phone.
+
+  | `sky.ground` | `horizon` of cosmos | `skyline` of cosmos | A click in the panel saves |
+  | --- | --- | --- | --- |
+  | `horizon` | on | off | horizon off: `none`; skyline on: `skyline` |
+  | `skyline` | on | on | horizon off: `none`; skyline off: `horizon` |
+  | `harbour` or `none` | off | off | horizon on: `horizon`; skyline on: `skyline` |
+
+  Skyline turned on in the panel asks for the passkey as in the settings, if the permission of P8 is missing; without the signature the hub writes the old values back.
 - **P3 Light and dark follow the same sun.** The hub changes its colours at 4° sun height, a height at which cosmos changes no stage and reports nothing. The hub reads `--cosmos-sun-altitude` in the 30 s tick it already has and hands it to `Ambience.modeAt`. Cosmos writes that value once a minute, so the page follows at most 90 s later. While there is no value yet, the page keeps its last mode, at first the one the browser prefers, and it draws once more as soon as cosmos is ready. Reason: tried without it, a light page stood on a dark sky, and a missing value read as "dark" at noon. Rejected: a sun calculation of the hub's own.
 - **P4 A saved place or the time zone**: latitude and longitude 0/0 mean "not set". Then the hub sets no place on `<cosmos-sky>`, which takes the town of the browser's time zone. The skyline and the weather stay off until a place is saved. The place never stands in the source of the page: the script of the page sets it from `/api/state`.
 - **P5 The past has its own sky, as today.** While the page shows a chosen time or a replay, the hub sets `time` on `<cosmos-sky>` to that moment and takes it away when the page is live again.
@@ -36,7 +44,7 @@ Nothing here has the owner's yes. Each point can be changed without touching a d
 ### The ground
 
 - **P8 Two things, two controls**: `sky.ground` is the look (`horizon`, `skyline`, `harbour`, `none`), `sky.skyline` is the permission to load tiles. Choosing the skyline while the permission is off asks for both in one signature. Reason: the operator can change the look and come back without a new request to anybody. Rejected: the choice as the only control (the decision asks for a switch).
-- **P9 An element of the hub, later a slot**: the harbour ground is one element of the hub's page, fixed to the window, behind the cards and in front of the weather; cosmos hides its own horizon meanwhile. When cosmos ships its slots the element moves into `slot="ground"` unchanged. Reason: the slots are planned, not built, and nothing here has to wait. Rejected: waiting for the next cosmos release; a change in cosmos for the hub.
+- **P9 An element of the hub, later a slot**: the harbour ground is one element of the hub's page, fixed to the window, behind the cards and in front of the weather; cosmos hides its own horizon meanwhile. When cosmos ships the slots the owner has announced, the element moves into `slot="ground"` unchanged. Reason: v0.10.0 has no slots, and nothing here has to wait. Rejected: waiting for the next cosmos release; a change in cosmos for the hub.
 - **P10 The quay first**: the hub has two harbours, the drawn quay of [317](317-shipyard-busy-picture.md) at `#harbour/bay` and the 3D island of [346](346-harbour-island-diorama.md) at `#harbour/island`. The quay becomes the ground, the large view shows both. Reason: the quay is the picture that stands in a box today, it fills the width by itself, its lamps burn at night, and it needs no 3D; the island in motion takes more than one whole core on a laptop without a graphics card (see Numbers). Rejected: the island first (its title is "diorama", so the owner may mean it: open question 1).
 - **P11 One still, then nothing**: the quay is painted once, from the lighthouse to the right, in a size that follows the height of the window. It is painted again when the picture would differ (another agent, another place, another ship), when the stage of the sky changes and when the window changes its size, at most once a minute, never in a hidden tab. Its light follows the stage of the sky, not the clock. Rejected: a slow animation (it never rests); a prepared picture file (it would not know today's agents).
 - **P12 Not a word in the background**: no names, tags, bubbles or numbers in the ground. It is hidden from assistive technology. Reason: text behind text is noise, and a screen share shows less.
@@ -45,21 +53,22 @@ Nothing here has the owner's yes. Each point can be changed without touching a d
 
 - **P13 A button beside the other actions** (`bi-water`, "Show the harbour") in the top bar, key `Shift+H`. It opens the harbour whatever ground is chosen. The same button, `Esc` or the key brings the page back exactly as it was. Rejected: a button only while the harbour is the ground (the harbour would be out of reach on the other three).
 - **P14 The old addresses stay**: `#harbour`, `#harbour/bay`, `#harbour/island` and `#harbour/queue` open the large view. Only the entry in the tab bar goes. Reason: bookmarks, Tasks › Queue and [395](395-galaxy-strategy-view.md) (`#harbour/galaxy`, key V) use them. Rejected: a new address, or a view without one (no way back with the browser's button).
-- **P15 The large view stands in the page**, not in cosmos: a slot takes no clicks. Its canvas fills the window behind the top bar and the dock, transparent above the line, so the same sky stands above it.
+- **P15 The large view stands in the page**, not in cosmos: a slot takes no clicks. Its canvas fills the window behind the top bar and the dock, transparent above the line, so the same sky stands above it. While it is open, `horizon` and `skyline` of cosmos are off, so no mountain stands behind the harbour; the chosen ground returns on closing. The controls stay in the top bar as decision 3 of [346](346-harbour-island-diorama.md) asks; only up to 640 px they move into the dock, because they burst the bar there today (tried).
 
 ### Skyline and weather
 
 - **P16 The hub loads one fixed block of tiles**, once, whole, in the order of the rows. The place is rounded to 0.01°, as `horizon.js` does; that names the middle tile, and from there on only the middle tile counts: `n = ceil(25 km / width of the middle tile at its edge nearer to the pole)`, and the block is `(2n + 1)²` tiles around it, so 9 or 25. It is loaded again only when the middle tile changes. Tiles never change, so they are kept under `/state/sky/` until then or until the switch goes off. Tried with 400,000 random places between 82° south and north: every place in one tile gives the same block, and the block always holds what `horizon.js` asks for. Reason: Amazon then learns the middle tile, a square of 17 to 33 km, and nothing finer from the pattern. Rejected: passing on what the browser asks for, or its own list of 4 to 16 tiles (the pattern narrows the place); the proxy of the horizon role (it refuses a page on localhost).
 - **P17 The session guards both routes, not a secret.** `horizon.js` and `weather.mjs` ask without cookies, but they call the `fetch` that `session.js` already wraps. For addresses below `/sky/` it adds the guard header `X-Kvb-Orchestrator` beside the token of the tab and sends the cookie, so both routes pass `admitted()` like every other route. Tried with both libraries: a signed-in page gets every tile and the weather, a page of another port gets nothing, and after the end of the session both routes refuse. Rejected: a random word in the path (it outlives the sign-out, stands in the page and in the log, and goes stale at every restart); open routes (any page in the browser could probe the place).
 - **P18 The hub names the cell.** It rounds the place to 0.1° once and hands this cell to `<weather-layer>`. Reason: Python and JavaScript round 47.65 differently, and a second rounding would ask for a neighbour that is refused.
-- **P19 Weather moves only where it is cheap**: `full` with a graphics card, `still` without one and with reduced motion, behind the pages and in the large view. Decision 5 asks for calm from the harbour and says nothing about rain, so this is open question 3. Reason: see Numbers. Rejected: full rain everywhere.
+- **P19 Weather moves only where it is cheap**: `full` with a graphics card, `still` without one and with reduced motion, behind the pages and in the large view. The hub asks WebGL for the name of the renderer: no WebGL, a hidden name or a software renderer (SwiftShader, llvmpipe, Microsoft Basic Render) counts as "no graphics card". Decision 5 asks for calm from the harbour and says nothing about rain, so this is open question 3. Reason: see Numbers. Rejected: full rain everywhere.
 - **P20 Glass and grey**: bars get 86 % glass instead of 80 %, `faint` becomes `#616b7c` (light) and `#8892a0` (dark), and text on a bar uses `muted`, not `faint`. Reason: with these values the worst case over all heights of the sun and over a white and a black ground is 4.5 : 1 (see Numbers). Rejected: `faint` on bars (it would have to be as strong as `muted`).
 
 ## What becomes of the older requirements
 
 - [002](002-cosmos.md): its section Orchestrator is done with slice 1. Its decision 10 (confirmed on 17 November 2026) says that the holder of the claim `work/cosmos` makes this switch and Skills only reviews it; that decision stands until the owner says otherwise (open question 4). The old commit 2b31446 that brought cosmos 0.4.0 is not on GitHub, and nothing of it is needed: slice 1 starts from the tag v0.10.0. The other boxes are still open: they belong to the cosmos repository, whose v0.10.0 ships what most of them ask for, and to core.
-- [317](317-shipyard-busy-picture.md): its picture, its steering and its tours stay; decision 21 (own tab) is replaced by slice 4.
-- [346](346-harbour-island-diorama.md): decision 7 (cosmos v0.6.4, the Harbour only) is replaced by slice 1, decision 8 (weather for the hub's place) by slice 6, decision 9 (the frameworks know nothing of the hub) stays and holds here; the figures, sounds and ships are still open.
+- [317](317-shipyard-busy-picture.md): its picture, its steering and its tours stay; decision 21 (own tab) is replaced by slice 4, and in decision 17 the light of the picture follows the stage of the sky instead of the theme (P11).
+- [346](346-harbour-island-diorama.md): decision 3 keeps its controls, but the picture no longer ends at the bars, it goes on behind them, and up to 640 px the controls stand in the dock (P15); its e2e test changes with that. Decision 7 (cosmos v0.6.4, the Harbour only) is replaced by slice 1, decision 8 (weather for the hub's place) by slice 6, decision 9 (the frameworks know nothing of the hub) stays and holds here; the figures, sounds and ships are still open.
+- [167](167-settings-dissolved.md): "look at the sky" in the right-click menu stays and opens the exploring view of cosmos (P6).
 - [394](394-harbour-galaxy-world-model.md), [395](395-galaxy-strategy-view.md), [396](396-citadel.md), [397](397-planet-surfaces.md): still open and not touched. Their scenes open in the large view under `#harbour/galaxy`; whether the galaxy may also be a ground is a question for later.
 
 ## Slices
@@ -69,11 +78,11 @@ Each slice is one pull request and useful alone.
 | # | What the operator gets | Files | Waits for |
 | --- | --- | --- | --- |
 | 1 | Cosmos behind every page, the old sky code gone | `vendor/cosmos/**`; `kvb_orchestrator/handler.py` (`VENDOR`, `VENDOR_ROUTE` with folders); `kvb_orchestrator/view.py` (the header, the page without the place); `vendor/fetch.py` (checks a map of files too); `templates/index.html.j2`, `style-base.css`, `style-frame.css`, `page-sky.js`, `ambience.js`, `page-state.js`, `page-boot.js`, `page-timers.js`, `page-settings.js`, `page-palette.js`, `page-load.js`, `page-space-steer.js`, `page-keyboard.js`, `space.js`, `space-view.js`, `shortcuts.js`, `page-constants.js`; the tests of page, ambience, space, settings, poll cost, shortcuts, context menu and vendor files, and four e2e files | pull request 45 (the same styles) and, if it comes first, 47 (`shortcuts.js`), both on the hub line of pull request 39; the answer to open question 4 |
-| 2 | The choice of the ground: own horizon or none, readable text on both | `kvb_orchestrator/settings.py` (`sky.ground`); `templates/page-settings.js`, `page-palette.js`, `page-sky.js`, `ambience.js` (`faint`), `style-base.css` | slice 1 |
+| 2 | The choice of the ground: own horizon or none, readable text on both | `kvb_orchestrator/settings.py` (`sky.ground`); `templates/page-settings.js`, `page-palette.js`, `page-sky.js`, `ambience.js` (`GLASS`, `faint`), `style-base.css`, `style-frame.css` | slice 1 |
 | 3 | The harbour as ground | new `templates/harbour/ground.js`; `templates/page-harbour.js` (scene without the page), `harbour/art/page.js` and `harbour/view/tint.js` (light by stage), `page-sky.js`, `app.js.j2`, `index.html.j2`, `style-base.css` | slice 2; the answer to open question 1 |
-| 4 | The button and the large view, the tab gone | `templates/nav.js` (a list of shown tabs beside the list of known addresses, today one list is both), `page-harbour.js`, `harbour/island/page.js` and `stage.js`, `page-screens.js`, `page-palette.js`, `page-context.js`, `page-keyboard.js`, `shortcuts.js`, `keymap.js`, `index.html.j2`, `style-frame.css`, the harbour styles | slice 1; 3 and 4 may come in either order |
+| 4 | The button and the large view, the tab gone | `templates/nav.js` (a list of shown tabs beside the list of known addresses, today one list is both), `page-harbour.js`, `harbour/island/page.js` and `stage.js`, `page-screens.js`, `page-palette.js`, `page-context.js`, `page-keyboard.js`, `shortcuts.js`, `keymap.js`, `index.html.j2`, `style-frame.css`, the harbour styles; the e2e test of the island | slice 1; 3 and 4 may come in either order |
 | 5 | The real skyline | new `kvb_orchestrator/sky.py`; `handler.py`, `exchange.py` (the log), `settings.py` (`sky.skyline`), `view.py` (`signed_changes`); `templates/session.js`, `page-settings.js`, `page-sky.js` | slice 2 |
-| 6 | The weather | `vendor/weather/**`; `kvb_orchestrator/sky.py`, `handler.py`, `settings.py` (`sky.weather`), `view.py` (`signed_changes`); `templates/index.html.j2`, `page-settings.js`, `page-sky.js`, `harbour/view/weather.js` | slice 5 for the guarded route; the answer to open question 2 |
+| 6 | The weather | `vendor/weather/**`; `kvb_orchestrator/sky.py`, `handler.py`, `settings.py` (`sky.weather`), `view.py` (`signed_changes`); `templates/index.html.j2`, `page-settings.js`, `page-sky.js`, `harbour/view/weather.js`, new `graphics.js` (is there a graphics card) | slice 5 for the guarded route; the answers to open questions 2 and 3 |
 
 Slice 1 is the largest: about twenty files of code and a dozen of tests. It stays one pull request, because a hub with half of each sky is of no use. The flow chart puts slice 5 after the harbour only to keep one thing in work at a time.
 
@@ -99,12 +108,13 @@ The map of the horizon repository is no slice here: it waits for the next cosmos
 
 | To whom | When | What | What it tells |
 | --- | --- | --- | --- |
-| Amazon S3, `s3.amazonaws.com`, bucket `elevation-tiles-prod`, and whoever reads the access log of that bucket | when the skyline is turned on or the middle tile changes, at most 3 blocks a day; a failed tile again after 15 minutes at the earliest | the address of the host and 9 or 25 tile numbers in a fixed block | that somebody at this address looks at a square of 17 to 33 km |
+| Amazon S3 in the USA, `s3.amazonaws.com`, bucket `elevation-tiles-prod`, and whoever reads the access log of that bucket | when the skyline is turned on or the middle tile changes, at most 3 blocks a day; a failed tile again after 15 minutes at the earliest | the address of the host and 9 or 25 tile numbers in a fixed block | that somebody at this address looks at a square of 17 to 33 km |
 | Open-Meteo, `api.open-meteo.com` | at most every 15 minutes while a page is open | the address of the host and one cell of 0.1° | an area of about 11 km, 7 km from west to east at 50° latitude; the times tell when the hub is in use |
 | The name server and every network on the way | the same times | both host names | that the host uses these two services, not which place |
 
 What stays true whatever the hub does, and what the text beside the switches says:
 
+- The elevation tiles come from servers in the USA. The copy in the EU, `elevation-tiles-prod-eu`, refuses everybody (tried on 23 December 2026); slice 5 tries it again and takes it if it answers.
 - Both services see the address of the host, which often tells the town by itself. On a journey the hub still names the saved cell, so the other network and the home cell can be linked.
 - Two middle tiles after a corrected place tell that the place lies near their common edge. Near 31.4°, 64.7° and 77.7° latitude `horizon.js` changes its zoom inside a tile, and the square can shrink to a strip of 4 km.
 
@@ -140,7 +150,7 @@ Measured on 23 December 2026 on 4 shared cores of an Intel Xeon at 2.30 GHz with
 | --- | --- | --- | --- | --- |
 | The old sky, today | 2.0 % and 2.0 % | 2.0 % | 252 and 251 MB | 288 MB |
 | Cosmos, own horizon | 2.1 % and 2.3 % | 2.2 % | 191 and 255 MB | 224 MB |
-| Cosmos, no ground | 2.2 % and 2.2 % | not measured | 189 and 258 MB | not measured |
+| Cosmos, no ground | 2.2 % and 2.2 % | 2.1 % | 189 and 258 MB | 292 MB |
 | Cosmos, real skyline | 2.0 % and 2.2 % | 2.5 % | 262 and 171 MB | 298 MB |
 | The quay as a still ground | 2.1 %, one run | 2.2 % | 183 MB | 245 MB |
 | The island as a still ground, one still takes 0.9 s | 1.9 % and 2.1 % | 2.1 % | 315 and 223 MB | 289 MB |
@@ -154,7 +164,7 @@ The page at 390 px was looked at but not measured: a phone has a graphics chip, 
 
 What follows from it:
 
-- Cosmos costs no more than the old sky, and no ground costs measurable processor time at rest.
+- Cosmos and every still ground cost at most 0.5 percentage points more than the old sky.
 - The island in motion takes more than a whole core without a graphics card, and it takes the same with reduced motion, because it keeps drawing. Slice 4 stops that: with reduced motion the island draws on a change only.
 - Rain in full motion takes a fifth of a core all day long, on a large window nearly a third; still rain at most 1 percentage point.
 - One animation the hub has today, the heartbeat glow of a running task, takes about 19 % of a core without a graphics card. It is not part of this requirement, and it hides every saving made here.
@@ -209,7 +219,7 @@ flowchart TD
 
 ### Slice 1: cosmos behind every page
 
-- [ ] `orchestrator/vendor/cosmos/PIN.json` names the tag `v0.10.0`, its commit, a sha256 for each vendored file and its licence (`constellations.js` is CC BY-SA 2.0, the rest MIT), and the notice names the files by the path they have in the hub. The unit test and `vendor/fetch.py --check`, which the image build runs, fail on a changed, a missing and an extra file. The pull request names the command that compares the files with the tag.
+- [ ] `orchestrator/vendor/cosmos/PIN.json` names the tag `v0.10.0`, its commit, a sha256 for each vendored file its licence and its path in the hub (the code is MIT, `constellations.js` CC BY-SA 2.0, the star names in `names.js` CC BY 4.0). `LICENSE` and `NOTICE.md` of cosmos lie beside it unchanged. The unit test and `vendor/fetch.py --check`, which the image build runs, fail on a changed, a missing and an extra file. The pull request names the command that compares the files with the tag.
 - [ ] `/vendor/cosmos/0.10.0/cosmos.js` and `/vendor/cosmos/0.10.0/astro/astro.js` answer 200 as JavaScript; `PIN.json`, a path with `..`, another version and a name that is not listed answer 404, or 401 with sign-in on, never 200.
 - [ ] `INDEX_CSP` is unchanged, and no view of the hub reports a violation of it.
 - [ ] Every view of the hub shows one `<cosmos-sky>` that draws (`data-cosmos-mode="full"` on the page, `paints` above 0).
@@ -232,14 +242,16 @@ flowchart TD
 - [ ] `none` shows sky down to the lower edge.
 - [ ] `text` and `muted` reach 4.5 : 1 on cards and bars and `faint` on cards, over a white and a black ground and over every ground this slice has, for every sun height from −90° to 90° in steps of 1°, in the dark, the light and a custom theme; no text on a bar uses `faint`. Slices 3 and 5 repeat the check with their ground.
 - [ ] No text stands bare on the sky: every text of every view has a card, a bar or a plate behind it.
+- [ ] Own horizon and none stay within the limits for processor and memory under Numbers.
 
 ### Slice 3: the harbour as ground
 
 - [ ] The harbour fills the full width at 390, 1366 and 1920 px, without a border, a round corner or a gap, and its sky is transparent: the pixel row above its hills is the row cosmos drew.
 - [ ] It holds no text, takes no click and no focus, and has `aria-hidden="true"`.
-- [ ] With an unchanged hub it is painted once in 10 minutes; a new agent on the quay brings one new paint within 60 s; ten changes in a minute bring one.
+- [ ] With an unchanged hub, sky stage and window it is painted once and not again in the next 10 minutes; a new agent on the quay brings one new paint within 60 s; ten changes in a minute bring one.
 - [ ] It is painted again when the stage of the sky changes, at night with its lamps on.
 - [ ] A hidden tab paints nothing and reads nothing.
+- [ ] One new still takes at most 1.5 s of processor time, and the ground at rest stays within the limits for processor and memory.
 
 ### Slice 4: the button and the large view
 
@@ -248,29 +260,32 @@ flowchart TD
 - [ ] `Esc` closes an open card, menu or tour of the harbour first.
 - [ ] Top bar, dock, alarm banners and notices stay visible and usable in the large view; the hidden cards take no focus.
 - [ ] The harbour reaches all four edges of the window behind the bars, at 390, 1366 and 1920 px.
-- [ ] At 390 px the top bar keeps its height with the new button; the controls of the island move into the dock, because they burst the bar today (tried).
+- [ ] At 390 px the top bar keeps its height with the new button, and the controls of the island stand in the dock; above 640 px they stay in the top bar.
+- [ ] While the large view is open, neither the own horizon nor the real skyline is drawn; on closing the chosen ground is back.
 - [ ] Everything of 317 that could be clicked, dragged and steered on the page still can: its e2e tests stay green.
-- [ ] With reduced motion the island draws on a change only: at most 5 % of a core at rest without a graphics card.
+- [ ] Without a graphics card the quay at rest takes at most 5 % of a core, the island at most half a core and 30 frames per second. With reduced motion the island draws on a change only and takes at most 5 % at rest.
 
 ### Slice 5: the real skyline
 
-- [ ] With the switch off the hub sends no request to `s3.amazonaws.com`; turning it on needs the passkey, and so does a new place while it is on; turning it off deletes `/state/sky/`, during a running load too.
+- [ ] With the switch off the hub sends no request to `s3.amazonaws.com`; turning it on needs the passkey, and so does a new place while it is on; turning it off, clearing the place and a new middle tile delete `/state/sky/`, during a running load too.
 - [ ] The hub asks for the whole block in a fixed order, never for a tile a browser names, and at most 3 blocks a day. 1,000 random places in one middle tile give the same block, also in row 346 of zoom 10, where the size could tell the latitude, and the block holds every tile `tilesAround` of `horizon.js` names.
 - [ ] The fake server sees https and exactly the headers named under Security; a wrong certificate is refused.
 - [ ] Without the guard header both routes refuse, whatever tile is named and whether the switch is on or off, with the same body. With sign-in on they refuse a cookie without the token of the tab, a token without the cookie, and both after sign-out and after the session has ended.
 - [ ] An image, a `fetch` and a `fetch` with `no-cors` from a page of another port get nothing that differs between a tile inside and outside the block; a foreign `Host` is refused.
 - [ ] No log line holds a tile number, a cell, a latitude or a longitude: checked on the real log, not on a replaced one, with good requests, refused ones, `//sky/`, `HEAD`, a malformed line, failed loads and a full disk.
 - [ ] A redirect, a wrong picture, a picture that is too large and an answer that is too slow are refused; the own horizon stays, and the settings show one line about it that names no tile.
+- [ ] The skyline stays within the limits for processor and memory.
 - [ ] The eleven notices for the elevation data are one click away in the sky sheet.
 
 ### Slice 6: the weather
 
 - [ ] With the switch off neither browser nor hub asks for weather and no `<weather-layer>` is in the page; turning it on needs the passkey, and the text beside the switch says that the source also learns when the hub is in use.
-- [ ] `orchestrator/vendor/weather/PIN.json` names the commit (the repository has no tag yet), the licence and a sha256 for each file.
+- [ ] `orchestrator/vendor/weather/PIN.json` names the commit (the repository has no tag yet), the licence and a sha256 for each file; `LICENSE` and `NOTICE.md` of weather lie beside them, and the check of the provider's terms that its notice leaves open is done before the merge.
+- [ ] A new place asks for the passkey while only the weather is on. An answer that is no JSON or larger than 64 kB is refused, and a field the layer does not read never reaches the browser.
 - [ ] In one hour with three open tabs, two restarts and a changed place the hub asks Open-Meteo at most five times, and at most once in any 15 minutes; a failed ask counts.
 - [ ] Every ask names one decimal for latitude and longitude.
-- [ ] The sky sheet and the status line show "Weather data by Open-Meteo.com" with its link while the switch is on.
-- [ ] Without a graphics card and with reduced motion the rain stands still; behind the pages it follows the answer to open question 3.
+- [ ] While the switch is on, the sky sheet names the source that answered at every width, with its link and licence ("Weather data by Open-Meteo.com", CC BY 4.0, or "Source: Deutscher Wetterdienst"); the status line does too where it has room.
+- [ ] Without a graphics card, and with reduced motion on any machine, the rain stands still; behind the pages it follows the answer to open question 3. A renderer name that is missing, hidden or of a software renderer counts as no graphics card. Still rain stays within the limits for processor and memory.
 - [ ] The harbour takes its weather from the same answer and asks for none itself.
 
 ### Tests
@@ -288,16 +303,16 @@ flowchart TD
   - [ ] Every view with every ground, day and night, at 390, 1366 and 1920 px, with a screenshot per state for the owner.
   - [ ] The button from three different views and back, by mouse, key and touch.
   - [ ] A browser that refuses every address but the hub's: everything still draws.
-  - [ ] The table under Numbers again, on the machine of the gate, in the log of the hardening run; no test in CI measures processor time.
+  - [ ] The table under Numbers again, on the machine of the gate, in the log of the hardening run of each slice; a value over its limit stops the slice. No test in CI measures processor time.
 
 ## Open questions for the owner
 
-1. **Which harbour is "the harbour diorama"?** The drawn quay with its lamps or the 3D island? The preview shows both. Taken until then: the quay.
+1. **Which harbour is "the harbour diorama"?** The drawn quay with its lamps or the 3D island? The preview shows both. Taken until then: the quay in this text; slice 3 waits for the answer.
 2. **Is the hub used for business?** Open-Meteo is free without a key for non-commercial use only. If yes: a paid key, or Bright Sky with the data of the German weather service (free for every use, Germany and its borders), which the weather library already reads. Taken until then: Open-Meteo as decided, slice 6 waits for the answer.
 3. **May the rain move behind the pages?** In motion it takes a fifth to a third of a core all day without a graphics card. Taken until then: it moves where a graphics card draws it and stands still elsewhere. The calmer way: it stands still behind the pages everywhere and moves only in the large view.
 4. **Who builds slice 1?** Decision 10 of [002](002-cosmos.md) gives the switch of the hub to cosmos to the holder of the claim `work/cosmos`, and Skills only reviews. Taken until then: that stands, and slice 1 waits for that holder or for another word from the owner.
 
 ## Links
 
-- [001](001-agent-orchestrator.md): the sky as it was; [306](306-hub-design-standard.md): the design standard for the button; [408](408-galaxy-performance-tiers.md): how the galaxy finds out about the graphics card, slice 6 uses the same answer.
+- [001](001-agent-orchestrator.md): the sky as it was; [306](306-hub-design-standard.md): the design standard for the button; [408](408-galaxy-performance-tiers.md): tiers for the galaxy by graphics card, not built yet; it can use the check of slice 6.
 - cosmos requirements 005, 006 and 007, horizon and weather in their own repositories. Nothing about the hub goes into them.
