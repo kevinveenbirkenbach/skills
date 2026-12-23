@@ -441,9 +441,9 @@ class TestCloudVerdict(CloudCase):
     def test_a_reason_that_quotes_a_scanned_line_is_refused(self):
         self.write("0:app.py", f"pw = 'k7x2'\n{'#' * 3000} MARK-LOW {KEY}\n")
         self.git("add", "0:app.py")
-        self.write("0:app.py", f"pw = 'k7x3'; old = 'd/e,f'\n{'z = 1' * 9}\n\n\n\n\nkey = '{KEY}'\npin = 4839\nword='a/b,c'\n")
+        self.write("0:app.py", f"pw = 'k7x3'; old = 'd/e,f', 'u:k9x2'\n{'z = 1' * 9}\n\n\n\n\nkey = '{KEY}'\npin = 4839\nword='a/b,c'\n")
         self.scan()
-        for quote in (WORDS[4:20], KEY, " ".join(KEY), "k7x2", "sample-k7x3", "4839", "a/b,c", "d/e,f", f"({KEY.lower()[4:12]})"):
+        for quote in (WORDS[4:20], KEY, " ".join(KEY), "k7x2", "sample-k7x3", "4839", "a/b,c", "d/e,f", "x:k9x2", f"({KEY.lower()[4:12]})"):
             with self.subTest(quote=quote):
                 refused = self.words(f"it says {quote}, a sample")
                 self.assertEqual((refused.returncode, refused.stdout, "in other words" in refused.stderr, quote in refused.stderr), (2, "", True, False))
