@@ -1,5 +1,7 @@
 ---
 name: kvb-think-choice
+metadata:
+  cloud: true
 description: >
   Offer the open decisions as multiple choice and checkboxes. Trigger on
   "auswahl", "offene punkte".
@@ -9,19 +11,22 @@ The operator decides faster by picking than by reading prose. This skill
 collects every decision still open and offers each as a choice with the
 recommended option first.
 
+In a cloud session (`CLAUDE_CODE_REMOTE=true`) read
+`${CLAUDE_SKILL_DIR}/cloud.md` first.
+
 ## Step 1: collect
 
 Gather what waits on the operator, never what an agent can decide itself:
 
 - This session's own open questions and staged bundles waiting for a commit
   word.
-- `${CLAUDE_SKILL_DIR}/../kvb-org-operator/scripts/operator.py list --json`:
-  every row with the check `decision`.
+- `list --json` of the `kvb-org-operator` skill: every row with the check
+  `decision`.
 - The `kvb-org-rasci` register (`rasci.py show --wide`): tasks `blocked` on
   the Operator as A or C.
 
 Merge duplicates and drop items a command can settle (those go to
-`operator.py run`). Rank by what unblocks most work first.
+that skill's `run`). Rank by what unblocks most work first.
 
 ## Step 2: shape each item
 
@@ -58,6 +63,7 @@ Merge duplicates and drop items a command can settle (those go to
 ## Step 4: act
 
 Carry out each answer within its own skill's rules (a commit word through
-`kvb-git-commit-next`, a decision row through `operator.py done`). A pick
-that needs an action outside the sandbox becomes an `operator.py add` row.
+`kvb-git-commit-next`, a decision row through `done` of
+`kvb-org-operator`). A pick that needs an action outside the sandbox becomes a
+row through its `add`.
 An answer is the operator's word for that item only and never carries over.
