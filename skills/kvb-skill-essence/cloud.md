@@ -10,8 +10,8 @@ nobody ticks a scope. This file replaces steps 1 and 4.
 - **Doctor**: step 2 unchanged. Check every path, script and skill a text
   names with `git ls-files` before you keep or cut the line; a skill the tree
   lacks may belong to the runtime.
-- **Delete**: a dead line goes. A whole skill stays; ask with `cloud-agent
-  ask --operator delete --way "kept" "Delete <skill>? <evidence>"`.
+- **Delete**: a dead line goes. A whole skill stays; ask with `--operator
+  delete`, as **Take, then ask** in `kvb-think-choice/cloud.md` says.
 - **Compact** one skill at a time, in place, from a clean tree. Only what
   step 3 lists may go, never a rule on security, tests or approvals; a rule
   that goes by it is named in the commit, every other rule stays.

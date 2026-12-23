@@ -43,9 +43,9 @@ section, one change after the other:
    the changed skill (`grep -rl <skill> tests --include="*.py"`). Red before
    your change too: say so and go on.
 5. **Prove** in a throwaway clone without a remote (`git remote remove
-   origin`), nothing sent or asked outside it: a fresh subagent gets the
-   changed skill folder and one small real task that needs the changed lines,
-   and is not told what changed. Wrong result: put back what it missed and
+   origin`), the changed and new files copied into it, nothing sent or asked
+   outside it: a fresh subagent gets the changed skill folder and one small
+   real task that needs the changed lines, and is not told what changed. Wrong result: put back what it missed and
    prove again; wrong twice: `git checkout <base> -- <changed files>`, and
    the files you added go. Without a subagent tool do the task yourself from
    the changed text alone, and say so in the commit.
