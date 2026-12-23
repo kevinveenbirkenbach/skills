@@ -101,12 +101,13 @@ class Scope(NamedTuple):
 class Tool(NamedTuple):
     """Args:
         known: the security.Rules of this medusa.
-        deadline, until: the seconds this scan has and the time.monotonic() they end at.
+        again: the command that scans once more.
+        until: the time.monotonic() the scan has to end at.
     """
 
     medusa: str
     known: tuple
-    deadline: int
+    again: str
     until: float
 
     def left(self) -> int:
@@ -210,13 +211,10 @@ def scanned(tool: Tool, root: Path, paths: list[str]) -> tuple[int, list[dict], 
         What security.scan() returns; raises Stuck when it has no number.
     """
     laptop = security()
-    again = f"python3 {shlex.quote(str(SECURITY))} --repo {shlex.quote(str(root))}"
     try:
         return laptop.scan(tool.medusa, root, paths, shelf(), laptop.TIMEOUT, tool.left())
     except laptop.Incomplete as error:
-        if time.monotonic() >= tool.until:
-            raise Stuck("the scan ran out of time", f"{again} --deadline {min(2 * tool.deadline, laptop.CEILING)}", str(error)) from None
-        raise Stuck("a scanner of medusa failed or passed its limit for one file", again, str(error)) from None
+        raise Stuck("a scanner of medusa failed or passed its limit for one file", tool.again, str(error)) from None
     except laptop.Uncovered as error:
         raise Stuck(LEFT_OUT, "", str(error)) from None
     except (laptop.Unreadable, OSError) as error:
@@ -314,7 +312,7 @@ def examined(scope: Scope, deadline: int) -> Result:
         known = laptop.rules(folder)
         if known is None:
             return Result(Stuck(UNREADABLE, INSTALL, "medusa's own types, exclusions and limits"))
-        tool = Tool(medusa, known, deadline, until)
+        tool = Tool(medusa, known, f"python3 {shlex.quote(str(SECURITY))} --repo {shlex.quote(str(scope.root))}", until)
         states = [(scope.root, laptop.changed(scope.root, scope.base, []), False)]
         behind, result.missed = exported(scope, work / "last")
         states += [(work / "last", behind, True)] if behind else []
@@ -322,7 +320,8 @@ def examined(scope: Scope, deadline: int) -> Result:
             for number, state in enumerate(states):
                 looked(result, tool, state, work / f"home{number}")
         except Stuck as stuck:
-            result.stuck = stuck
+            late = Stuck("the scan ran out of time", f"{tool.again} --deadline {min(2 * deadline, laptop.CEILING)}", stuck.told["detail"])
+            result.stuck = late if time.monotonic() >= until else stuck
             result.missed |= {name for root, paths, _ in states for name in paths if stuck.told["reason"] == LEFT_OUT and os.path.lexists(root / name)}
         public_rules(result.findings, folder)
     return result

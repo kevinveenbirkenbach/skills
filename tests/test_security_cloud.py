@@ -186,8 +186,8 @@ class TestCloudScan(CloudCase):
         self.assertRegex(result.stdout, r"git diff [0-9a-f]{12} -- big.py page.j2\n  2 more, named in the private file")
         self.assertNotIn("customer", result.stdout)
         self.assertEqual(self.private()[1]["not_covered"], ["big.py", "customer.j2", "link.py", "page.j2"])
-        self.write("app.py", "print(1)\n")
-        self.ended(self.scan(), 4, "open")
+        self.write("app.py", "print(2)\n")
+        self.assertIn("security 100 %", self.ended(self.scan(), 4, "open"))
 
     def test_only_files_medusa_never_takes_up_give_no_number(self):
         self.commit("page.j2", f"{{# {KEY} #}}\n")
@@ -287,7 +287,7 @@ class TestCloudVerdict(CloudCase):
         self.assertNotIn("false alarm", self.scan().stdout)
 
     def test_a_false_alarm_is_refused_where_it_quotes_the_line_or_misses_the_scan(self):
-        self.assertIn("scan again", self.judge("sample").stderr)
+        self.assertIn("no scan of this commit", self.judge("sample").stderr)
         self.scan()
         for refused, reason in ((self.judge(f"it says {WORDS[4:14]}"), "repeats"), (self.judge("sample", line=1), "no finding"), (self.judge("two\nlines"), "one non-empty line")):
             with self.subTest(reason=reason):
@@ -296,7 +296,7 @@ class TestCloudVerdict(CloudCase):
         self.write("notes.py", f"# notes\n# {WORDS}!\n")
         self.assertIn("changed since", self.judge("sample").stderr)
         self.commit("other.py", "x = 1\n")
-        self.assertIn("scan again", self.judge("sample").stderr)
+        self.assertIn("no scan of this commit", self.judge("sample").stderr)
 
     def test_what_is_left_goes_to_the_owner_in_one_question_without_its_content(self):
         result = self.scan()
