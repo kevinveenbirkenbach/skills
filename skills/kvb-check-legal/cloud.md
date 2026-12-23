@@ -22,7 +22,7 @@ container image or CI action is a row of its own.
 
 - **One line, `nothing licence-relevant`, on the first run**, and nothing of the
   above: the check is done, and no other file has to be read. Your report is
-  that line, and your next command is
+  that line, and your next command, with the number of files it names, is
 
   ```bash
   cloud-agent skill kvb-check-legal not-needed 'nothing in scope in <n> changed files'
@@ -88,8 +88,9 @@ replacement.
    any other is described, since the shell would run what is in it.
 
 If the task cannot do without the foreign part, or the session refuses to
-remove it, leave it in and ask in the same way: the result is `open`. Fix a finding by points 1 and 2 where the fix is yours to make: a notice
-you dropped, a font the project can serve itself.
+remove it, leave it in and ask in the same way: the result is `open`. Fix a
+finding by points 1 and 2 where the fix is yours to make: a notice you dropped,
+a font the project can serve itself.
 
 After any such commit run the script again: the verdict is about the new
 `HEAD`, and what you brought in is judged too.
