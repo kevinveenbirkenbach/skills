@@ -1,5 +1,3 @@
-"""What a round of cleanup.py says over the radio of kvb-org-radio, whose radio.py module every function takes as radio."""
-
 from __future__ import annotations
 
 from pathlib import Path

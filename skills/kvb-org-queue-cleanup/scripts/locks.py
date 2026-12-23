@@ -1,9 +1,3 @@
-"""The jobs of the queue by what their hold locks show, for cleanup.py.
-
-Every function that takes queue, the queue.py module of kvb-org-queue, reads
-the council root, the lock folder and the shape of a lock tag from it.
-"""
-
 from __future__ import annotations
 
 import fcntl

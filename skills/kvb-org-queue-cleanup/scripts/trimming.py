@@ -1,5 +1,3 @@
-"""What a round of cleanup.py drops for its age: rows of both queue histories and logs of jobs that left the queue."""
-
 from __future__ import annotations
 
 import json
