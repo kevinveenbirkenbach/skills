@@ -333,16 +333,19 @@ class TestUxReview(base.OrchestratorE2ECase):
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
         return dict(zip(views, data["results"], strict=True))
 
-    def sound(self, found: dict[str, object]) -> None:
+    def sound(self, found: dict[str, object], view: str = "") -> None:
         """
         Args:
             found: what a probe saw on one view: whether the screen came up, how much it measured and what failed.
+            view: the view, for a probe that also counts what it measured inside the view's own area.
 
-        A check that measured nothing proves nothing, so the screen has to be up and at least one thing measured.
+        A check that measured nothing proves nothing, so the screen has to be up and at least one thing measured. A Home
+        without pins holds no control of its own; there the head and the dock are what is measured.
         """
         self.assertTrue(found["shown"], found)
         self.assertGreaterEqual(found["measured"], 1, found)
-        self.assertGreaterEqual(found.get("inside", 1), 1, found)
+        if "inside" in found and view != "#home":
+            self.assertGreaterEqual(found["inside"], 1, found)
         self.assertEqual(found["weak"], [], found)
 
     def test_text_keeps_its_contrast_on_every_sky(self):
@@ -368,7 +371,7 @@ class TestUxReview(base.OrchestratorE2ECase):
         for size in (DESK, PHONE):
             for view, found in self.walk(f"targets-{size[0]}", TARGET_VIEWS, size, TARGETS).items():
                 with self.subTest(width=size[0], view=view):
-                    self.sound(found)
+                    self.sound(found, view)
 
     def test_page_dots_show_on_what_they_lie_on(self):
         for theme in THEMES:
@@ -384,7 +387,7 @@ class TestUxReview(base.OrchestratorE2ECase):
             for size in (DESK, PHONE):
                 for view, found in self.walk(f"focus-{theme}-{size[0]}", FOCUS_VIEWS, size, FOCUS, ["Tab"]).items():
                     with self.subTest(theme=theme, width=size[0], view=view):
-                        self.sound(found)
+                        self.sound(found, view)
 
     def test_focused_link_leaves_the_words_around_it(self):
         found = self.walk("prose", ("#home",), DESK, PROSE, ["Tab"])["#home"]
