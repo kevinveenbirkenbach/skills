@@ -159,9 +159,9 @@ class TestEveryScript(CloudCase):
 
 
 class TestBody(CloudCase):
-    def render(self, score: str, **where: bool) -> subprocess.CompletedProcess:
+    def render(self, score: str, *more: str, **where: bool) -> subprocess.CompletedProcess:
         self.out = self.root / "body.md"
-        return self.run_script("kvb-git-pr-create/scripts/body.py", "render", "--repo", str(self.repo), "--what", "Adds X.", "--why", "Y broke.", "--score", score, "--closes", "12", "--out", str(self.out), **where)
+        return self.run_script("kvb-git-pr-create/scripts/body.py", "render", "--repo", str(self.repo), "--what", "Adds X.", "--why", "Y broke.", "--score", score, "--closes", "12", *more, "--out", str(self.out), **where)
 
     def test_without_quality_the_cloud_renders_the_given_values_and_says_so(self):
         done = self.render(SCORE)
@@ -175,10 +175,29 @@ class TestBody(CloudCase):
         self.assertEqual(self.run_script("kvb-git-pr-create/scripts/body.py", "hook", stdin=event).returncode, 0)
 
     def test_the_laptop_still_refuses_without_quality_and_a_value_without_its_name_is_refused_everywhere(self):
-        for score, laptop in ((SCORE, True), ("--fix 95 --break", False), ("95 2", False)):
+        for score, laptop in ((SCORE, True), ("--fix 95 --break", False), ("95 2", False), ("", False), ("--fix=95 --break=2", False), ("--fix --break", False), ("--fix 95 --tokens don't", False)):
             with self.subTest(score=score, laptop=laptop):
                 self.assertEqual(self.render(score, laptop=laptop).returncode, 2)
                 self.assertFalse(self.out.exists())
+
+
+    def test_a_text_that_would_close_an_issue_the_change_does_not_solve_is_refused(self):
+        for text, stray in (
+            ("Reported as: crash after closes #1", "#1"), ("does not yet fix: #13", "#13"), ("see fixes other/repo#12", "other/repo#12"),
+            ("Resolved https://github.com/me/demo/issues/5", "https://github.com/me/demo/issues/5"), ("this fixes #12", ""), ("fixes `#1`, not #2", ""), ("the words `fixes #1` stand there", ""),
+        ):
+            with self.subTest(text=text):
+                done = self.render(SCORE, "--open", text)
+                self.assertEqual((done.returncode, self.out.exists()), (2, False) if stray else (0, True), done.stderr)
+                self.assertIn(f"also close {stray};" if stray else "", done.stderr)
+                self.out.unlink(missing_ok=True)
+
+    def test_a_missing_jinja2_is_named_with_the_command_that_installs_it(self):
+        self.stand_in("bare/jinja2.py", "raise ImportError\n")
+        self.env["PYTHONPATH"] = str(self.root / "bare")
+        done = self.render(SCORE)
+        self.assertEqual((done.returncode, self.out.exists()), (2, False))
+        self.assertIn("-m pip install --user jinja2", done.stderr)
 
 
 class TestIssues(CloudCase):

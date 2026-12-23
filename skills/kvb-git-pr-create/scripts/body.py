@@ -14,13 +14,15 @@ Args:
         --out: the body file for `gh pr create --body-file`.
         In a cloud session (CLAUDE_CODE_REMOTE=true) without Quality the
         table holds the --score values as given and says so; --commits is
-        not read then.
+        not read then. A text that would close an issue --closes does not
+        name is refused there.
     hook: the pre-bash handler of kvb-org-organize hooks.py; the hook event
         arrives on stdin.
 
 Returns:
     render: 0 with the file written; 2 when Quality's score.py or its
-        interpreter is missing on the laptop or prints no table.
+        interpreter is missing on the laptop or prints no table, for a
+        refused text, and without jinja2, naming its install command.
     hook: 2 with the reason on stderr for `gh pr create` without
         --body-file, any inline --body, or `gh pr edit` with a body flag,
         whose body file does not end in the marker of an unchanged render;
@@ -52,6 +54,8 @@ SEPARATORS = {"&&", "||", ";", "|", "&"}
 BODY_FILE = ("--body-file", "-F")
 INLINE = ("--body", "-b")
 REFUSED = 2
+CODE = re.compile(r"`[^`\n]*`")
+CLOSING = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b:?\s+((?:https://github\.com/)?[\w./-]{0,200}(?:#|/issues/)(\d+))", re.IGNORECASE)
 PR_CALL = re.compile(r"\bgh\s+pr\s+(create|edit)\b")
 
 
@@ -97,16 +101,32 @@ def as_given(score: str) -> str:
     """Returns:
         The --score values as a table, for a cloud session without Quality.
     """
-    words = shlex.split(score)
-    names, values = words[::2], words[1::2]
-    if len(names) != len(values) or not all(name.startswith("--") for name in names):
+    try:
+        words = shlex.split(score)
+        pairs = list(zip(words[::2], words[1::2], strict=True))
+    except ValueError as error:
+        raise LookupError(f"--score takes `--name value` pairs: {error}") from error
+    if not pairs or not all(re.fullmatch(r"--\w+", name) and not value.startswith("--") for name, value in pairs):
         raise LookupError("--score takes `--name value` pairs")
-    rows = "\n".join(f"| {name[2:]} | {value} |" for name, value in zip(names, values, strict=True))
+    rows = "\n".join(f"| {name[2:]} | {value} |" for name, value in pairs)
     return f"As the agent gave them; Quality, which computes score and gate, is not in this cloud session.\n\n| Value | Given |\n| --- | --- |\n{rows}"
 
 
+def cloud() -> bool:
+    return os.environ.get("CLAUDE_CODE_REMOTE") == "true"
+
+
+def strays(text: str, closes: list[int]) -> list[str]:
+    """Returns:
+        What GitHub would close on the merge of text beyond closes; code
+        marks keep a number from closing.
+    """
+    found = (match.groups() for match in CLOSING.finditer(CODE.sub("", text)))
+    return sorted({whole for whole, number in found if whole != f"#{number}" or int(number) not in closes})
+
+
 def table_of(args: argparse.Namespace) -> str:
-    if os.environ.get("CLAUDE_CODE_REMOTE") == "true" and not (quality_score().is_file() and shutil.which(QUALITY_PYTHON)):
+    if cloud() and not (quality_score().is_file() and shutil.which(QUALITY_PYTHON)):
         print("body: Quality is not in this cloud session; the table holds the values as given", file=sys.stderr)
         return as_given(args.score)
     return confidence(args.repo, args.score, args.commits)
@@ -127,13 +147,21 @@ def render(args: argparse.Namespace) -> int:
     except LookupError as error:
         print(f"body: {error}", file=sys.stderr)
         return REFUSED
-    import jinja2
+    try:
+        import jinja2
+    except ImportError:
+        print(f"body: jinja2 is missing: {sys.executable} -m pip install --user jinja2", file=sys.stderr)
+        return REFUSED
 
     environment = jinja2.Environment(autoescape=jinja2.select_autoescape(default_for_string=False), keep_trailing_newline=True, undefined=jinja2.StrictUndefined)
     text = environment.from_string(TEMPLATE.read_text(encoding="utf-8")).render(
         what=args.what, why=args.why, confidence=table, proven=args.proven, derived=args.derived, open_points=args.open,
         kept=kept_sections(args.repo), closes=args.closes, footer=args.footer,
     )
+    beyond = strays(text, args.closes) if cloud() else []
+    if beyond:
+        print(f"body: the merge would also close {', '.join(beyond)}; put the number in code marks, or name it with --closes when this change solves it", file=sys.stderr)
+        return REFUSED
     args.out.write_text(seal(text.rstrip("\n") + "\n"), encoding="utf-8")
     print(f"body: wrote {args.out}")
     return 0
