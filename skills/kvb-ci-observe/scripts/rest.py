@@ -149,6 +149,21 @@ def reason(path: str, stderr: str) -> str:
     return f'not readable, which is not "none": {line}' if ALERTS.search(path) else line
 
 
+def asked(path: str, jq: str | None, etag: str | None) -> tuple[int, str, str, str]:
+    """Returns:
+        (exit code, headers, body, stderr) of a GET; a gh too old for the
+        flag that keeps a log's escapes is asked again without it.
+    """
+    options = [path] if jq is None else [path, "--jq", jq]
+    if etag:
+        options += ["-H", f"If-None-Match: {etag}"]
+    code, stdout, stderr = spawn([*options, ESCAPES] if LOG.search(path) else options)
+    if code and f"unknown flag: {ESCAPES}" in stderr:
+        code, stdout, stderr = spawn(options)
+    head, *body = BLANK.split(stdout, maxsplit=1)
+    return code, head, "".join(body), stderr
+
+
 def get(path: str, jq: str | None = None) -> str:
     """Returns:
         The body of a GET, through the jq filter when one is given: the kept
@@ -156,22 +171,16 @@ def get(path: str, jq: str | None = None) -> str:
         the reason() of any other failure.
     """
     file = kept_file(path, jq)
-    old, log = kept(file), bool(LOG.search(path))
-    if old and log:
+    old = kept(file)
+    if old and LOG.search(path):
         return old["body"]
-    options = [path] if jq is None else [path, "--jq", jq]
-    if old and old["etag"]:
-        options += ["-H", f"If-None-Match: {old['etag']}"]
-    code, stdout, stderr = spawn([*options, ESCAPES] if log else options)
-    if log and code and f"unknown flag: {ESCAPES}" in stderr:
-        code, stdout, stderr = spawn(options)
-    head, *rest = BLANK.split(stdout, maxsplit=1)
+    code, head, body, stderr = asked(path, jq, old["etag"] if old else None)
     status = STATUS.match(head)
     if old and status and status[1] == "304":
         return old["body"]
     if code:
         raise Refused(reason(path, stderr))
-    body, etag = rest[0] if rest else "", ETAG.search(head)
+    etag = ETAG.search(head)
     keep(file, etag[1] if etag else None, body)
     return body
 
