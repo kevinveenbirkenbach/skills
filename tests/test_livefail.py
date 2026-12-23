@@ -171,7 +171,8 @@ class TestLiveFile(LivefailCase):
     def test_a_worker_that_dies_is_one_failure_of_the_test_it_ran(self):
         self.made("import os\ndef test_dies():\n    os._exit(3)\ndef test_passes():\n    pass\n")
         self.run_made("-p", "livefail", "-n", "2", env=self.loaded(self.live))
-        self.assertEqual([row["test"] for row in self.rows()], ["test_made.py::test_dies"])
+        [row] = self.rows()
+        self.assertEqual((row["test"], row["error"].count("crashed")), ("test_made.py::test_dies", 1))
 
     def test_a_test_that_fails_in_call_and_teardown_and_a_strict_xpass_are_written(self):
         self.made("""
@@ -353,8 +354,12 @@ class TestError(LivefailCase):
         self.assertEqual(plain["error"].splitlines()[0], "Failed: said plainly")
 
     def test_text_no_encoding_takes_and_printed_escapes_are_written(self):
-        [row] = self.errors("def test_bytes():\n    raise ValueError('caf\\xe9 \\udcff ' + repr('a\\nb\\tc'))\n")
-        self.assertEqual(row["error"].splitlines()[0], "ValueError: caf\xe9 \udcff 'a\\nb\\tc'")
+        [row] = self.errors("def test_bytes():\n    raise ValueError('caf\\xe9 \\udcff ' + repr('a\\nb\\tc') + ' \\x00 \\x1b[31mred\\x1b[0m')\n")
+        self.assertEqual(row["error"].splitlines()[0], "ValueError: caf\xe9 \udcff 'a\\nb\\tc' \\x00 red")
+
+    def test_a_short_password_masks_nothing_else(self):
+        [row] = self.errors("def test_login():\n    raise ValueError('http://me:' + 'go@db refused, go on')\n")
+        self.assertEqual(row["error"].splitlines()[0], "ValueError: [masked]db refused, go on")
 
     def test_no_piece_of_a_secret_reaches_the_file(self):
         secrets = {
@@ -444,6 +449,8 @@ class TestError(LivefailCase):
                 text = WORDS[:50] + form + WORDS[:70]
                 assert text % PASSWORD == text % OTHER
 
+            def test_skipped_behind(): assert FORMS[1] % PASSWORD + WORDS[:70] == FORMS[1] % ("x" + PASSWORD[1:]) + WORDS[:70]
+
             def test_skipped_header():
                 assert HEAD + PASSWORD == HEAD + OTHER
 
@@ -463,9 +470,10 @@ class TestError(LivefailCase):
                 equal([(WORDS[:before] + " " + form % PASSWORD).encode()], [])
 
             @form
-            @pytest.mark.parametrize("before", range(1, 76, 7))
-            def test_wrapped_beside_another(form, before):
-                equal([(WORDS[:before] + " " + form % word).encode() for word in (PASSWORD, "a")], [(WORDS[:before] + " " + form % word).encode() for word in (OTHER, "b")])
+            @pytest.mark.parametrize("before", range(4, 76, 7))
+            @pytest.mark.parametrize("turn", [1, -1])
+            def test_wrapped_beside_another(form, before, turn):
+                equal(*[[(WORDS[:before] + " " + form % word).encode() for word in words] for words in ((PASSWORD, "a"), (OTHER, "b"))][::turn])
 
             @pytest.mark.parametrize("before", range(1, 76, 7))
             def test_wrapped_behind_its_name(before):
@@ -487,7 +495,7 @@ class TestError(LivefailCase):
             self.live.unlink(missing_ok=True)
             self.run_made("-p", "livefail", *options, env=self.loaded(self.live))
             rows = self.rows()
-            self.assertEqual(len(rows), 2 + 1 + 2 * 12 + 2 * 14 + 2 * 11 + 2 * 11 + 11 + 5 + 1)
+            self.assertEqual(len(rows), 2 + 1 + 1 + 2 * 12 + 2 * 14 + 2 * 11 + 2 * 2 * 11 + 11 + 5 + 1)
             for row in rows:
                 with self.subTest(test=row["test"], options=options):
                     self.assertEqual([piece for value in secrets for piece in pieces_of(value, row["test"] + row["error"])], [], row["error"])
@@ -500,6 +508,7 @@ class TestError(LivefailCase):
             PASSWORD, SLASHED = "correct-horse-" + "battery-staple", "Zt5NyMwQ/oLp3iUe/" + "YrT1qAsDfGh/jKlZxCv"
             KEY_ID, DASHED = "AK" + "IA" + "Q7RZ" * 4, "eRq-hqWJYAX" + "eRpzds3mOjAq"
             LOGIN = "postgresql://service_account:" + "%s@db.example.org/app"
+            SIGNS, KEY = "aB3(dE5[gH7*jK9+mN1", "-----BEGIN RSA " + "PRIVATE KEY-----\n"
             WORDS = "the job of the night cannot reach the store and " * 3
             equal = unittest.TestCase().assertEqual
 
@@ -518,19 +527,28 @@ class TestError(LivefailCase):
             def test_one_field(): assert Settings("me", PASSWORD) == Settings("me", "x")
             def test_fixture(password): assert refused(password)
             def test_not_in_the_log(password): assert password not in "connecting to " + LOGIN % PASSWORD
-            def test_no_sign_in_the_log(): assert "@" not in WORDS[:60] + LOGIN % PASSWORD
+            def test_no_login_in_the_log(): assert PASSWORD not in "connecting to " + LOGIN % PASSWORD
+            def test_no_sign_in_the_log(): assert "@" not in WORDS[:60] + LOGIN % PASSWORD + " and gave up"
+            def test_login_with_signs(): raise OSError("no " + LOGIN % SIGNS + ", " + SIGNS)
+            def test_long_message(): raise ValueError(PASSWORD + ' refused\npassword = "%s"\n' % PASSWORD + "a b\n" * 20_000)
+            def test_two_lines(): equal(WORDS + '\npassword =\r\n"%s"\n' % PASSWORD + WORDS, "")
+            def test_long_key(): raise ValueError(KEY + (SLASHED + "\n") * 200)
             def test_domain(): raise OSError("proxy http://CORP\\nancy:" + "%s@proxy.example.org refused" % PASSWORD)
             def test_next_line(): raise ValueError(repr('{"password":\n\t"%s"}' % PASSWORD))
             def test_expression(): raise ValueError(repr(re.escape('password = "%s"' % PASSWORD)))
             def test_colour(): raise ValueError(json.dumps("\x1b[31m" + KEY_ID) + repr("\x1b[0K" + KEY_ID) + ascii("\U0001f511" + KEY_ID))
+            def test_dashes(): raise ValueError("no " + "-".join(["aB3", "dE5", "gH7", "jK9", "mN1", "pQ2", "rS4"]))
+            def test_colour_inside(): raise ValueError('password = "%s"' % PASSWORD.replace("horse", "\x1b[01;31m\x1b[Khorse\x1b[m\x1b[K"))
             def test_colour_between(): raise ValueError("\x1b[1mkey\x1b[0m" + KEY_ID)
 
             @pytest.mark.parametrize("host, key", [("production-database-main", DASHED)])
             def test_between_parameters(host, key): assert False
 
-            @pytest.mark.parametrize("before", range(100, 140, 3))
-            def test_key_without_its_header(before):
-                equal(WORDS[:before] + "\n-----BEGIN RSA " + "PRIVATE KEY-----\n" + (SLASHED + "\n") * 2, "ok")
+            @pytest.mark.parametrize("more", range(40))
+            def test_key_without_its_header(more): equal(WORDS[:100 + more] + "\n" + KEY + (SLASHED + "\n") * 3 + "=" * more, "ok")
+
+            @pytest.mark.parametrize("before", range(40, 80, 5))
+            def test_key_with_a_wrapped_header(before): raise ValueError(pprint.pformat([WORDS[:before] + KEY + (SLASHED + "\n") * 2]))
 
             @pytest.mark.parametrize("before", range(0, 80, 5))
             def test_first_line(before): assert False, pprint.pformat([(WORDS[:before] + LOGIN % PASSWORD + " " + WORDS[:50]).encode()])
@@ -545,16 +563,17 @@ class TestError(LivefailCase):
             class TestNames(unittest.TestCase):
                 def test_parts(self):
                     with self.subTest(token=PASSWORD):
-                        self.fail("no")
+                        self.fail("no " + PASSWORD)
 
             setattr(TestNames, "test_login_0_" + KEY_ID, lambda self: self.fail("no"))
         """)
-        secrets = ("correct-horse-" + "battery-staple", "Zt5NyMwQ/oLp3iUe/" + "YrT1qAsDfGh/jKlZxCv", "Q7RZ" * 4, "eRq-hqWJYAX" + "eRpzds3mOjAq")
+        secrets = ("correct-horse-" + "battery-staple", "Zt5NyMwQ/oLp3iUe/" + "YrT1qAsDfGh/jKlZxCv", "Q7RZ" * 4, "eRq-hqWJYAX" + "eRpzds3mOjAq",
+                   "aB3(dE5[gH7*" + "jK9+mN1", "aB3-dE5-gH7-" + "jK9-mN1-pQ2-rS4")
         for options in ([], ["-n", "1"]) if importlib.util.find_spec("xdist") else ([],):
             self.live.unlink(missing_ok=True)
             self.run_made("-p", "livefail", *options, env=self.loaded(self.live))
             rows = self.rows()
-            self.assertEqual(len(rows), 9 + 1 + 14 + 16 + 16 + 2)
+            self.assertEqual(len(rows), 16 + 1 + 40 + 8 + 16 + 16 + 2)
             for row in rows:
                 with self.subTest(test=row["test"], options=options):
                     self.assertEqual([piece for value in secrets for piece in pieces_of(value, row["test"] + row["error"])], [], row["error"])
@@ -567,14 +586,24 @@ class TestError(LivefailCase):
             "AssertionError: 'the [31 chars]dmin:correct-horse[4 chars]ry-staple@db' != 'ok'",
             "E   AssertionError: 'a\\npassword = \"correct-horse-battery-staple\"\\nb' != 'ok'",
             "E   AssertionError: assert 'the job ...rse\\ncorrect-horse-battery-staple\\n-----END RSA KEY-----\\n' == 'ok'",
+            "test_made.py::test_parts (token=\"'correct-horse-battery-staple'\")",
             "E   - [b\"the job can't reach postgres://admin:correct-horse\"\nE   -  b'-battery-staple@db.example.org/app']\nE   + []",
         ):
             with self.subTest(printed=printed):
                 self.assertEqual(pieces_of("correct-horse-" + "battery-staple", secret.masked(printed, 0, len(printed))), [])
 
+    def test_a_value_far_from_its_name_is_found(self):
+        module = load()
+        password = "plain-words-one-after-another"
+        for at in (0, 3 * module.CHARS, *range(5 * module.CHARS - 50, 5 * module.CHARS)):
+            with self.subTest(at=at):
+                text = "a " * (at // 2) + f"password = '{password}'" + " a" * ((9 * module.CHARS - at) // 2)
+                self.assertEqual(module.Secrets(module.leaks(), [text]).values, [password])
+
     def test_an_error_without_a_secret_stays_as_pytest_prints_it(self):
         self.made(r"""
             import json, unittest
+            import pytest
 
             NAME = "bolt"
             LINES = "parts:\n" + "".join(f'- "item{number}"\n' for number in range(200))
@@ -588,6 +617,9 @@ class TestError(LivefailCase):
             def test_tab(): raise ValueError(repr("a\nb\tc"))
             def test_backslash(): assert json.dumps('a"b') == '"a"b"'
             def test_folder(): assert "C:\\bolt\\" == "C:\\bolt"
+            def test_skipped(): assert "a b " * 20 + "bolt" + " a b" * 20 == "a b " * 20 + "nuts" + " a b" * 20
+            @pytest.mark.parametrize("version", ["a1B2c3D4e5F6g7"])
+            def test_version(version): assert version == "a1B2c3"
             def test_table(): assert '"id","name"\n"1","bolt"\n' == '"id","name"\n"1","nut"\n'
             def test_bytes(): assert b"abc" == b"abd"
             def test_sets(): assert {b"bolt", b"nut"} == set()
@@ -607,10 +639,11 @@ class TestError(LivefailCase):
             shown = self.run_made("-p", "livefail", *options, env=self.loaded(self.live)).stdout
             self.assertLess(time.monotonic() - started, DEADLINE / 4)
             rows = self.rows()
-            self.assertEqual(len(rows), 15)
+            self.assertEqual(len(rows), 17)
             for row in rows:
                 with self.subTest(test=row["test"], options=options):
                     first, _, rest = row["error"].partition("\n")
+                    self.assertIn(row["test"], shown)
                     self.assertIn(first, shown)
                     self.assertIn(rest, shown)
                     self.assertGreater(len(rest.splitlines()), 1)

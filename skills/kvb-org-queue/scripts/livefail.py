@@ -59,8 +59,8 @@ LETTER = r"(?:(?!\\n)[^\s'\"])"
 VALUE = r"(?:['\"]? *[:=]? *['\"][^\s'\"]+)?"
 CUT_OFF = (
     re.compile(rf"(?<![^\s'\"])((?:{LETTER}*['\"]?(?:{CUT}))+{LETTER}*{VALUE})"),
-    re.compile(rf"(?:{CUT})(?:(?!\\n)[^\n])*((?:(?:\n|\\+n)(?:\\+t|[-+ ])*{LETTER}{{{CUT_WORD},}}(?=\\+n|['\"\n]))+)"),
-    re.compile(rf"(?:{CUT})[-+ ]+({LETTER}{{{CUT_WORD},}})(?=\\+n|\n)"),
+    re.compile(rf"(?:{CUT})(?:(?!\\n)[^\n])*((?:(?:\n|\\+n)[-+ ]*{LETTER}{{{CUT_WORD},}}(?=\\+n|['\"\n]))+)"),
+    re.compile(rf"(?:{CUT})n?[-+ ]+({LETTER}{{{CUT_WORD},}})(?=\\+n|\n)"),
 )
 DIFF = r"((?:\n(?:E |[-+?|\0 ])[^\n]*)*)"
 SKIPPED = {
@@ -74,7 +74,7 @@ DOUBLED = re.compile(r"(?<=['\"])['\"]+")
 LINE_END = re.compile(r"(?<!\\)\\+n")
 ESCAPE = re.compile(r"(?<!\\)\\+(?:(?:x1b|u001b)\[[0-?]*[ -/]*[@-~]|[abfrtv0]|x[0-9a-f]{2}|u[0-9a-f]{4}|U[0-9a-f]{8})")
 MARGIN = re.compile(r"(?m)^ *(?:E(?: *\|)?|\|)(?= |$)")
-WRAPPED = re.compile(r"['\"]\n[ |]+b?['\"]")
+WRAPPED = re.compile(r"['\"]\n +['\"]")
 WRAPPED_IN_DIFF = re.compile(r"['\"]\n(?: *\n)* *[-+]? *b?['\"]")
 SIDES = (re.compile(r"(?m)^ *[+?] .*\n?"), re.compile(r"(?m)^ *[-?] .*\n?"))
 SIGN = re.compile(r"(?m)^ *[-+] ")
@@ -136,16 +136,16 @@ class Secrets:
     Args:
         patterns: the loaded leaks.py of kvb-check-leaks.
         texts: every text of the report, as uncoloured() returns it. An
-            ASSIGNED value or the password of a url-login match in the last
-            SEARCHED characters of one of them is hidden in all of them,
-            because another line may show it without the name that tells it.
+            ASSIGNED value or the password of a url-login match in one of
+            them is hidden in all of them, because another line may show it
+            without the name that tells it.
     """
 
     def __init__(self, patterns: ModuleType, texts: list[str]) -> None:
         self.patterns = patterns
         found = set()
         for text in texts:
-            for start in range(max(0, len(text) - SEARCHED), len(text), CHARS):
+            for start in range(0, len(text), CHARS):
                 for view in views(text[start:start + 2 * CHARS]):
                     found.update(patterns.ASSIGNED.findall(view))
                     found.update(login[0].split(":", 2)[2][:-1] for login in patterns.SHAPES["url-login"].finditer(view))
@@ -168,9 +168,10 @@ class Secrets:
             yield from (found.span() for found in re.finditer(re.escape(value), text))
         for pattern in (self.patterns.ASSIGNED, *CUT_OFF):
             yield from (found.span(1) for found in pattern.finditer(text) if len(re.sub(CUT, "", found[1])) >= CUT_WORD)
-        yield from (found.span() for found in self.patterns.WORD.finditer(text) if self.patterns.random_word(found[0]))
-        for pattern in PARAMETER:
-            yield from (found.span(1) for found in pattern.finditer(text) if self.patterns.WORD.fullmatch(found[1]) and self.patterns.random_word(found[1]))
+        whole = self.patterns.WORD
+        for pattern in (whole, *PARAMETER):
+            words = ((found.span(pattern.groups), found[pattern.groups]) for found in pattern.finditer(text))
+            yield from (span for span, word in words if whole.fullmatch(word) and self.patterns.random_word(word))
 
     def masked(self, text: str, start: int, end: int) -> str:
         """Returns:
@@ -296,7 +297,8 @@ class Recorder:
     def row(self, report: object) -> dict:
         name, bracket, parameters = report.nodeid.partition("[")
         parameters = uncoloured(bracket + parameters + report.head_line.removeprefix(report.location[2]))
-        secret = Secrets(self.patterns, [parameters, reason(report)[0], uncoloured(report.longreprtext)])
+        message, start, _ = reason(report)
+        secret = Secrets(self.patterns, [parameters, message[start:start + SEARCHED], uncoloured(report.longreprtext)[-SEARCHED:]])
         for shape in self.patterns.SHAPES.values():
             name = shape.sub(MASK, name)
         return {
