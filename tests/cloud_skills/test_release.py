@@ -73,7 +73,7 @@ BROKEN = (
     ("too many characters for the channel", "mastodon/en.txt", f"{'so ' * 160}https://example.org/releases/14\n", "mastodon/en.txt: 503c23, allowed 1-500c23"),
     ("a full stop behind the link of a full post", "mastodon/en.txt", f"{'so ' * 159}https://example.org/releases/14.\n", "mastodon/en.txt: 501c23, allowed 1-500c23"),
     ("a smaller number written alike", "blog/en.md", "Restores take only 0.040 s now.\n", "blog/en.md:1: 0.040 is not in brief.yml"),
-    ("a day at the start of a line", "blog/en.md", "Der Preis gilt bis\n7. April 2026 und dann nicht mehr.\n", "blog/en.md:2: 7 is not in brief.yml"),
+    ("a day at the start of a line", "blog/en.md", "The price holds until\n7. April 2026 and not longer.\n", "blog/en.md:2: 7 is not in brief.yml"),
     ("a link without its scheme", "blog/en.md", "Read more at www.example.net/other today.\n", "blog/en.md:1: www.example.net/other is not in brief.yml"),
     ("another page behind the same path", "blog/en.md", "Read https://example.org/releases/14?page=2\n", "blog/en.md:1: https://example.org/releases/14?page=2 is not in brief.yml"),
     ("a draft nobody named", "blog/fr.md", "Text\n", "blog/fr.md: not named, so nothing checks it"),
