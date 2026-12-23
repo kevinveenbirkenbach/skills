@@ -4,12 +4,16 @@
 without `--repo`. What differs:
 
 - Its second line says whose branch the run is of. `not yours`: explain the
-  failure, change nothing.
+  failure, change nothing and ask nobody.
 - Exit 1 with `log not readable`: GitHub refused that log. The cause of that
   job is open, not "no failure".
-- `behind=unknown`: the clone is shallow. Run `git fetch --unshallow origin`,
-  then the script again.
-- The id of a run you do not know:
+- `behind` counts your checkout, so it says something only about a run of your
+  own branch. `behind=unknown`: the clone is shallow, run
+  `git fetch --unshallow origin`, then the script again.
+- A cluster line is only the last error of its jobs, shortened. Read the saved
+  log for the others: a test suite or a linter fails with many.
+- The runs of a branch, newest first. The last green one next to the red one
+  shows what changed, and whether a newer run is already fixed:
 
   ```bash
   gh api "repos/<owner>/<repo>/actions/runs?branch=<branch>&per_page=10" \
@@ -19,12 +23,20 @@ without `--repo`. What differs:
 ## When an artifact is refused
 
 `gh run download` fetches from a storage host outside GitHub that the
-network settings may not allow; it then ends with `Forbidden`. Do not look for
-a way around it, and never paste that error anywhere: its URL is signed.
+network settings may not allow; it then ends with `Forbidden`. One try tells
+it for the whole session. Look for no way around it, and never paste that
+error anywhere: its URL is signed.
 
-Make the evidence here instead: `git worktree add --detach <dir> <run-sha>`,
-run the failing step's own command from the log there, and read what it
-writes. Quote that output as "reproduced here", not as the run's. When the
-step cannot run here, the answer is "the log says <line>, the artifact is not
-readable, so the cause is open", with
+Make the evidence here instead:
+
+1. Stand on the run's commit: your checkout when `behind=0`, else
+   `git worktree add --detach "$(mktemp -d)/run" <run-sha>`, removed with
+   `git worktree remove` when you are done.
+2. Run the one failing test or check, not the whole step: a step may install
+   packages or take an hour. Missing packages go into a throwaway
+   `python3 -m venv` or its like, never into the system.
+3. Quote that output as "reproduced here", not as the run's.
+
+When it cannot run here, say what the log proves, what is only likely from the
+code, and that the cause is open. On your own pull request add once
 `cloud-agent ask --way "<what you concluded>" --operator access "May sessions reach the artifact storage of GitHub Actions?"`.
