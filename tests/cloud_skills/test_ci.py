@@ -271,12 +271,19 @@ class TestTrack(CloudCase):
         self.answer("actions/runs/8/jobs", {"items": [{**job(3, "failure"), "name": "lint"}]})
         self.answer("actions/jobs/3/logs", {"error": "gh: API rate limit exceeded (HTTP 403)"})
         self.assertEqual(self.track("poll", target).returncode, 3)
-        self.answer("actions/jobs/3/logs", {"error": "gh: Resource not accessible by integration (HTTP 403)"})
+        barred = {"error": "gh: Resource not accessible by integration (HTTP 403)"}
+        self.answer("actions/jobs/3/logs", barred)
         done = self.track("poll", target)
         found = {line.split("\t")[2]: line.split("\t")[4] for line in done.stdout.splitlines()}
         self.assertEqual((done.returncode, set(found)), (10, {"lint", "deploy"}), done.stderr)
         self.assertIn("log not readable, its cause is open", found["lint"])
         self.assertIn("rest: run 7 is red", done.stderr)
+        self.answer(f"actions/runs?head_sha={HEAD}", {"items": [run(9, "failure")]})
+        self.answer("actions/runs/9/jobs", {"items": [{**job(4, "failure"), "name": "lint"}]})
+        for answer, text in ((barred, "log not readable"), ({"text": "##[error]unused import\n"}, "unused import")):
+            self.answer("actions/jobs/4/logs", answer)
+            self.track("add", "pr", REPO, "42")
+            self.assertIn(text, self.track("poll", target).stdout)
 
     def test_a_run_that_is_red_again_within_one_wait_is_said_to_be_red_again(self):
         self.red()
@@ -383,6 +390,13 @@ class TestTrack(CloudCase):
 
 
 class TestNineMinutes(CloudCase):
+    @contextlib.contextmanager
+    def clock(self, rest):
+        now = [rest.START]
+        with mock.patch.dict(os.environ, self.env), mock.patch.object(time, "monotonic", lambda: now[0]), \
+                mock.patch.object(time, "sleep", lambda seconds: now.append(now.pop() + seconds)), contextlib.redirect_stderr(io.StringIO()) as notes:
+            yield now, notes
+
     def test_a_wait_of_nine_minutes_is_taken_as_asked_without_a_warning(self):
         said_out = io.StringIO()
         with mock.patch.dict(os.environ, self.env), contextlib.redirect_stderr(said_out):
@@ -398,30 +412,15 @@ class TestNineMinutes(CloudCase):
         target = self.add("issues", REPO)[0]
         with mock.patch.dict(os.environ, self.env):
             track = self.module("track")
-        now, looks = [track.REST.START], []
-
-        def sleep(seconds: float) -> None:
-            now[0] += seconds
-
-        def gh(argv: list[str]) -> tuple[int, str, str]:
-            looks.append(argv)
-            return 0, "[]", ""
-
-        with mock.patch.dict(os.environ, self.env), mock.patch.object(time, "monotonic", lambda: now[0]), mock.patch.object(time, "sleep", sleep), \
-                mock.patch.object(track.REST, "gh", gh), contextlib.redirect_stderr(io.StringIO()):
+        with self.clock(track.REST) as (now, _), mock.patch.object(track.REST, "gh", return_value=(0, "[]", "")) as gh:
             self.assertEqual(track.main(["wait", target, "--interval", "1800", "--timeout", "21600"]), 0)
-        self.assertGreater(len(looks), 1)
+        self.assertGreater(gh.call_count, 1)
         self.assertTrue(0 < now[0] - track.REST.START <= 480)
 
     def test_a_long_wait_for_a_file_ends_within_nine_minutes_too(self):
         with mock.patch.dict(os.environ, self.env):
             wait = self.module("wait")
-        now = [wait.REST.START]
-
-        def sleep(seconds: float) -> None:
-            now[0] += seconds
-
-        with mock.patch.dict(os.environ, self.env), mock.patch.object(time, "monotonic", lambda: now[0]), mock.patch.object(time, "sleep", sleep), contextlib.redirect_stderr(io.StringIO()):
+        with self.clock(wait.REST) as (now, _):
             self.assertEqual(wait.main(["--interval", "1800", "--timeout", "21600", f"mtime:{self.base / 'none'}"]), 0)
         self.assertTrue(0 < now[0] - wait.REST.START <= 480)
 

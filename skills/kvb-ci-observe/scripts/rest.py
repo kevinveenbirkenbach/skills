@@ -48,6 +48,7 @@ APP = "claude"
 SESSION = "this session"
 FINE = (None, "success", "neutral", "skipped")
 NAMED = 5
+UNREAD = "log not readable, its cause is open"
 STATUS = re.compile(r"HTTP/[\d.]+ (\d{3})")
 ETAG = re.compile(r"^etag:[ \t]*(\S+(?: \S+)*)", re.IGNORECASE | re.MULTILINE)
 BLANK = re.compile(r"\r?\n\r?\n")
@@ -102,14 +103,15 @@ def plain(text: str) -> str:
     return "".join(char if char.isprintable() else " " for char in text)
 
 
-def note(topic: str, text: str = "") -> None:
+def note(text: str, topic: str | None = None) -> None:
     """Args:
-        topic: what the line is about, and its first words.
-        text: what is said of it now; the same twice in a row is said once.
+        text: the line; the same twice in a row about one topic is said once.
+        topic: what it is about, None for a line that never changes.
     """
-    if NOTED.get(topic) != text:
-        NOTED[topic] = text
-        print(f"rest: {plain(topic + text)}", file=sys.stderr)
+    about = topic or text
+    if NOTED.get(about) != text:
+        NOTED[about] = text
+        print(f"rest: {plain(text)}", file=sys.stderr)
 
 
 @functools.cache
@@ -356,7 +358,7 @@ def comments(argv: list[str]) -> str:
     repo, number = f"{fields['owner']}/{fields['name']}", fields["number"]
     found = pull(repo, number)
     me = get("/user", ".login").strip()
-    note(whose(found["repo"], found["branch"]))
+    note(whose(found["repo"], found["branch"]), f"pull {repo} {number}")
 
     threads = json.loads(get(f"/repos/{repo}/pulls/{number}/ccr/review_threads"))
     notes = {item["id"]: node("comment", item, me) for item in listing(f"/repos/{repo}/pulls/{number}/comments")}
@@ -409,7 +411,7 @@ def judge(path: str, text: str) -> None:
     if run:
         ENDS[run[1]] = json.loads(text)["conclusion"]
     if jobs:
-        note(f"run {jobs[1]} ", verdict([json.loads(line) for line in text.splitlines()], ENDS.get(jobs[1])))
+        note(f"run {jobs[1]} {verdict([json.loads(line) for line in text.splitlines()], ENDS.get(jobs[1]))}", f"run {jobs[1]}")
 
 
 def named(text: str) -> str:
@@ -458,5 +460,14 @@ def tracked(argv: list[str]) -> tuple[int, str, str]:
     """
     code, stdout, stderr = gh(argv)
     if code and any(map(LOG.search, argv)) and BARRED.search(stderr):
-        return 0, f"log not readable, its cause is open: {stderr}", ""
+        return 0, f"{UNREAD}: {stderr}", ""
     return code, stdout, stderr
+
+
+def unread(line: str, run_id: str) -> list[str]:
+    """Returns:
+        [run_id] for the line tracked() gives a BARRED log, else []: that line
+        is the same for every cause, so only its run tells two of them apart,
+        and the log is worth another look.
+    """
+    return [run_id] if cloud() and UNREAD in line else []
