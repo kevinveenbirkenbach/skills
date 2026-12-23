@@ -30,8 +30,8 @@ Checks:
         included, and the links in its tags; `<...>` is a tag there.
     brief.yml, each draft and its name, what CHANGELOG.md holds in HEAD above
         its newest version, and each commit no remote has yet: hold no `fact:` that
-        listen.yml lists as open, in any letter case, over line breaks and
-        Markdown marks, with an s behind it, a number with any thousands
+        listen.yml lists as open, in any letter case, over line breaks,
+        hyphens and Markdown marks, with an s behind it, a number with any thousands
         separator. The channel changelog needs that file.
     --drafts: lies outside --repo.
     A number written as a word, what a number means and the number of a list
@@ -96,6 +96,7 @@ TAG = re.compile(r"^tag:(.*)$", re.MULTILINE)
 WORD_LEFT = re.compile(r"\b(?:TODO|XXX|FIXME|TBD)\b")
 BETWEEN = "[\\s>*_+`~\u2010\u2011-]*"
 GROUPS = "[\\s>*_+`~.,'\u2019\u2010\u2011-]*"
+HYPHENS = re.compile("[\\s\u2010\u2011-]+")
 SLOT = re.compile(r"<(?!https?://)[^\s<>/!][^<>]*>")
 
 
@@ -332,7 +333,7 @@ def unlisted(text: str) -> Iterator[str]:
 
 def pattern(words: str) -> re.Pattern[str]:
     whole = re.sub(r"(?<=\d)[\s.,'\u2019](?=\d{3}(?!\d))", "", plain(words))
-    parts = [re.sub("['\u2019]", "['\u2019]", re.escape(word)) for word in whole.split()]
+    parts = [re.sub("['\u2019]", "['\u2019]", re.escape(word)) for word in HYPHENS.split(whole) if word]
     parts = [re.sub(r"\d(?=(?:\d{3})+(?!\d))", lambda digit: digit[0] + GROUPS, part) for part in parts]
     return re.compile(rf"(?<![^\W_]){BETWEEN.join(parts)}s?(?![^\W_])", re.IGNORECASE)
 
