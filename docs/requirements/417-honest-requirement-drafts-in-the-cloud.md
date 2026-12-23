@@ -21,10 +21,10 @@ change exists.
    the change: then nothing is written, and the result is not-needed with its
    number." And: "A pure repair without new behaviour is not-needed too, with
    that reason."
-4. **Two kinds of decisions**: one the task gives stands under "Decisions
-   (from the task, <date>)" with its words, one the agent takes under
-   "Decisions of the agent (not confirmed)" with the reason and the rejected
-   way.
+4. **Two kinds of decisions**: "A decision the task text gives stands under
+   'Decisions (from the task, <date>)' with its words. One the agent takes
+   itself stands under 'Decisions of the agent (not confirmed)' with the reason
+   and the rejected way".
 5. **Questions**: "only one that is hard to undo becomes a question through
    `cloud-agent ask`".
 6. **No invented yes**: "'operator-confirmed' is never written in the cloud."
@@ -35,7 +35,8 @@ change exists.
 9. **Number**: "the highest number in the base and in the files of all open
    pull requests, plus one, through `gh api` (REST), with the pull requests it
    looked at. GitHub silent: the number of the checkout plus one and a
-   warning." And: "a project without numbers gets none."
+   warning. The project's own naming decides the form; a project without
+   numbers gets none."
 10. **Writing**: "The file is written at once on the agent's own branch,
     linted with markdownlint-cli2 and added to the index if the project has
     one."
@@ -59,23 +60,54 @@ change exists.
 3. **Numbers, no names**: of a pull request the script prints only the
    numbers it adds. Anybody can open one, so its file names are foreign text
    in front of an agent. Rejected: printing the names.
-4. **Two agents at the same moment**: after the push the agent looks again,
-   and of two pull requests with one number the higher one takes the next.
-   Rejected: reserving numbers, which needs a place all agents write to.
-5. **What GitHub hides**: when it shows the folder nowhere, the script warns
+4. **A jump of a stranger does not count**: numbers of a pull request from
+   another repository that lie more than 100 beyond the project are named and
+   left out. Otherwise one file `999999-x.md` gives every agent the same
+   number. This departs from "all open pull requests". Rejected: the same
+   limit for the project's own pull requests, since one of them held 160 to
+   338 on a base that ended at 159; a warning, since one stranger could then
+   keep every result `open`.
+5. **Who gives way**: the script names a number that a new document shares
+   with another one. The higher pull request, or an agent without one, renames
+   at once; the lower one only when the clash still stands before its last
+   commit. In a simulation of 2, 3 and 10 agents this left no number twice.
+   Rejected: only the higher one moves, which left one in 29 of 100 runs of
+   two agents; whoever sees it moves, which took four times the renames with
+   ten agents; a reservation, which needs a place all agents write to.
+6. **A silence in the middle**: what was read before still counts, so the
+   number is the one of the checkout plus one or higher. All calls share 90
+   seconds, less than the two minutes a shell call gets. Rejected: going back
+   to the checkout alone, which forgets numbers known to be taken.
+7. **What GitHub hides**: when it shows the folder nowhere, the script warns
    as if GitHub were silent, because it answers 404 as well for what a token
    may not read. Rejected: taking the 404 for an empty folder.
-6. **Several folders** called `requirements` are refused until `--folder`
-   names one. Rejected: the first one.
-7. **The number script serves the cloud only**, named in `cloud.md` and not
-   in `SKILL.md`, because of decision 1 of the task. Rejected: the same count
-   on the laptop, a change of its way.
-8. **No script names of the laptop** in the skill: `cloud/install.py` refuses
-   a cloud skill that names one (347), so step 5 says `hold` of the
-   `kvb-org-queue` skill. Rejected: a softer installer.
-9. **Branches without a pull request stay unseen**, as the task defines it.
-   Rejected: reading every branch, most of them old. An open draft pull
-   request is enough to make a number count.
+8. **What counts as numbered**: at least half of the documents start with a
+   number, with one word before it at most (`REQ-0417`). Rejected: a wider
+   pattern, which reads `move-to-python-3.md` as number 3. The agent counts
+   by hand where the script sees no number and names that.
+9. **No guess**: several folders called `requirements`, a `--folder` without
+   documents and two equally common forms end with exit 2. Rejected: the first
+   one that fits.
+10. **One repository, by name**: the script reads the one `gh` finds and
+    prints it; `GH_REPO` picks another one. Rejected: reading the parent of a
+    fork as well, which gives a fork that lives on its own the numbers of a
+    foreign project.
+11. **The number script serves the cloud only**, named in `cloud.md` and not
+    in `SKILL.md`, because of decision 1 of the task. Rejected: the same count
+    on the laptop, a change of its way.
+12. **No script names of the laptop** in the skill: `cloud/install.py` refuses
+    a cloud skill that names one (347), so step 5 says `hold` of the
+    `kvb-org-queue` skill. Rejected: a softer installer.
+13. **Branches without a pull request stay unseen**, as the task defines it.
+    Rejected: reading every branch, most of them old. An open draft pull
+    request is enough to make a number count.
+14. **Drafts of others cover nothing**: only a requirement of the project
+    makes a change `not-needed`. Rejected: counting those in open pull
+    requests, since nobody has accepted them and a stranger could stop a
+    requirement with one.
+15. **An issue is not the task**: what an agent takes from an issue or a
+    comment is its own decision, with the source. Rejected: quoting it as the
+    task, which turns the word of a stranger into a decision of the operator.
 
 ## Approach
 
@@ -100,7 +132,7 @@ flowchart TD
     B6 -- "🟢 yes" --> C1
     subgraph C["📤 C · Out"]
         C1["⬆️ Commit and push"] --> C2{"🔢 Number taken twice?"}
-        C2 -- "yes, higher pull request" --> B4
+        C2 -- "yes, and I give way" --> B4
     end
     C2 -- "no" --> D1["🏁 clean or open, with number and title"]
     D1 --> D3["👀 Review of the pull request"]
@@ -115,8 +147,8 @@ flowchart TD
 - [ ] A fresh agent with a change that 340 covers ends with `not-needed` and
       names 340, and writes no file.
 - [ ] A fresh agent with a small new feature pushes a linted draft and its
-      index line, with both decision sections, without a question and without
-      the words "operator-confirmed".
+      index line, with both decision sections and without a question that
+      stops it; no heading claims "operator-confirmed".
 - [ ] A fresh agent whose task needs a public name runs
       `cloud-agent ask --operator public-name` and goes on to a pushed draft
       with the result `open`.
@@ -127,28 +159,34 @@ flowchart TD
       both.
 - [ ] With 001, 002 and 005 the next number is 006.
 - [ ] A project without numbers gets `number: none` and the reason.
-- [ ] Without `gh`, with an HTTP error, a hanging call or an answer that is no
-      JSON the number is the one of the checkout plus one, exit 0, and stderr
-      starts with `warning:`.
+- [ ] Without `gh`, with an HTTP error or with an answer that is no JSON the
+      script exits 0, stderr starts with `warning:`, and the number is the
+      highest one read so far plus one, at least the one of the checkout.
+- [ ] When the answers take longer than 90 seconds in all, the script ends
+      with that warning and the number read so far.
 - [ ] The prefix and the zeros follow the project: `REQ-0099` gives
       `REQ-0100`, `9` gives `10`.
-- [ ] In this repository the script reads every pull request that is open.
+- [ ] 999999 in a pull request from another repository is named as left out,
+      and the number stays the one behind the project.
+- [ ] A new document whose number stands on a branch or in a pull request too
+      gives a line `taken:` with the place.
+- [ ] In this repository the script names every pull request that is open.
 
 ### The skill
 
 - [ ] `wc -w` counts at most 600 words in `SKILL.md`.
 - [ ] `cloud/install.py` installs the skill with its script and `cloud.md`.
-- [ ] Of the steps for the laptop only the story in the user story and the
-      name of the queue command differ from the base.
+- [ ] `git diff` of `SKILL.md` against the base shows four changes: the
+      metadata, the way into `cloud.md`, the story, and the name of the queue
+      command.
 
 ### Tests
 
 - Unit:
-  - [ ] `tests/test_create_requirement.py`: pull requests, bases, naming,
-        refusals and silence; each rule of the script turns a test red when it
-        is taken out.
+  - [ ] `tests/test_create_requirement.py` is green, and red without
+        `next_number.py`.
 - Integration:
-  - [ ] `tests/test_cloud_install.py`: `make cloud` installs the real set with
-        this skill in it.
+  - [ ] `TestCloudInstall` in the same file runs the real installer on the
+        skill, and is red without `cloud: true`.
 - E2E:
-  - [ ] The four agents of the first group run in this repository.
+  - [ ] The four agents of the first group ran in this repository.
