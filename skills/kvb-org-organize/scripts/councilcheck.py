@@ -1,5 +1,3 @@
-"""The preflight of councilroot.py: which allowWrite entries are missing or wrong, and why a move would be refused."""
-
 from __future__ import annotations
 
 import contextlib

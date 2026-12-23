@@ -499,9 +499,8 @@ class TestInstall(Settings):
         super().setUp()
         self.repo = self.base / "repo"
         for part in (
-            "scripts/install.sh", "scripts/orchestrator.sh", "skills/kvb-org-organize/scripts/councilroot.py",
-            "skills/kvb-org-organize/scripts/councilmove.py", "skills/kvb-org-organize/scripts/councilcheck.py",
-            "skills/kvb-org-organize/scripts/nofollow.py", "skills/kvb-code-review/scripts/review_store.py",
+            "scripts/install.sh", "scripts/orchestrator.sh", "skills/kvb-code-review/scripts/review_store.py",
+            *(f"skills/kvb-org-organize/scripts/{name}.py" for name in ("councilroot", "councilmove", "councilcheck", "nofollow")),
         ):
             (self.repo / part).parent.mkdir(parents=True, exist_ok=True)
             (self.repo / part).write_bytes((REPO_ROOT / part).read_bytes())
@@ -523,6 +522,10 @@ class TestInstall(Settings):
             "STUB_RECORD": str(self.record), "STUB_CHECK": str(self.shared / "rasci.json"), "REAL_CP": shutil.which("cp"), "STUB_LATE": "{}",
         }
 
+    def patch_script(self, name: str, old: str, new: str) -> None:
+        script = self.repo / "skills" / "kvb-org-organize" / "scripts" / name
+        script.write_text(script.read_text(encoding="utf-8").replace(old, new), encoding="utf-8")
+
     def install(self) -> subprocess.CompletedProcess:
         return subprocess.run(["bash", str(self.repo / "scripts" / "install.sh")], env=self.env, capture_output=True, text=True, timeout=120, check=False)
 
@@ -542,8 +545,7 @@ class TestInstall(Settings):
         self.assertTrue((self.legacy / "queue.json").is_file())
 
     def test_a_migrate_that_fails_in_any_other_way_aborts_before_the_copy(self):
-        script = self.repo / "skills" / "kvb-org-organize" / "scripts" / "councilroot.py"
-        script.write_text(script.read_text(encoding="utf-8").replace("report = mover.migrate(args.legacy, root(), args.catch_up)", 'raise RuntimeError("boom")'), encoding="utf-8")
+        self.patch_script("councilroot.py", "report = mover.migrate(args.legacy, root(), args.catch_up)", 'raise RuntimeError("boom")')
         (self.legacy / "rasci.json").write_text("{}\n", encoding="utf-8")
         done = self.install()
         self.assertEqual(done.returncode, 1, done.stderr)
@@ -565,11 +567,8 @@ class TestInstall(Settings):
         self.assertEqual([marker.read_text(encoding="utf-8") for marker in self.installed], ["old\n", "old\n"])
 
     def test_a_partial_move_still_installs_the_new_skills_names_every_file_left_and_fails_at_the_end(self):
-        script = self.repo / "skills" / "kvb-org-organize" / "scripts" / "councilmove.py"
-        script.write_text(script.read_text(encoding="utf-8").replace(
-            "outcome, line = settle(helper, legacy, source, target, catch_up)",
-            'outcome, line = ("unmoved", f"unmoved {source}: raced") if source.name == "late.json" else settle(helper, legacy, source, target, catch_up)',
-        ), encoding="utf-8")
+        settle = "settle(helper, legacy, source, target, catch_up)"
+        self.patch_script("councilmove.py", settle, f'("unmoved", f"unmoved {{source}}: raced") if source.name == "late.json" else {settle}')
         (self.legacy / "rasci.json").write_text("{}\n", encoding="utf-8")
         (self.legacy / "late.json").write_text("{}\n", encoding="utf-8")
         done = self.install()
@@ -579,9 +578,8 @@ class TestInstall(Settings):
         self.assertEqual([(marker.parent.parent / "kvb-new" / "SKILL.md").read_text(encoding="utf-8") for marker in self.installed], ["new\n"] * 2)
 
     def test_a_crash_after_a_partial_move_still_installs_the_new_skills_and_names_the_marker(self):
-        script = self.repo / "skills" / "kvb-org-organize" / "scripts" / "councilmove.py"
         settle = "outcome, line = settle(helper, legacy, source, target, catch_up)"
-        script.write_text(script.read_text(encoding="utf-8").replace(settle, f'if source.name == "zz.json":\n                raise RuntimeError("boom")\n            {settle}'), encoding="utf-8")
+        self.patch_script("councilmove.py", settle, f'if source.name == "zz.json":\n                raise RuntimeError("boom")\n            {settle}')
         (self.legacy / "rasci.json").write_text("{}\n", encoding="utf-8")
         (self.legacy / "zz.json").write_text("{}\n", encoding="utf-8")
         done = self.install()

@@ -1,5 +1,3 @@
-"""The move of an earlier council root: migrate of councilroot.py, and what its preflight asks first."""
-
 from __future__ import annotations
 
 import contextlib
@@ -343,8 +341,9 @@ def migrate(legacy: Path, target: Path, catch_up: bool = False) -> list[str]:
 
 
 def begin(helper: ModuleType, legacy: Path, target: Path) -> None:
-    """Creates target and the MARKER of a started move; ValueError when
-    target is refused or one root lies inside the other.
+    """Args:
+        target: created with the MARKER of a started move; ValueError when
+            it is refused or one root lies inside the other.
     """
     target.mkdir(mode=councilroot.DIRECTORY_MODE, parents=True, exist_ok=True)
     problem = councilroot.refusal(target)
