@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections.abc import Callable
+from dataclasses import astuple, dataclass
 from pathlib import Path
 
 from .ledger import unused
@@ -37,6 +38,25 @@ SCHEMA = (
      "state TEXT NOT NULL CHECK (state IN ('queued', 'stored', 'failed', 'revoking', 'revoked')), reason TEXT NOT NULL, ts REAL NOT NULL, PRIMARY KEY (principal, service))"),
 )
 CREDENTIAL_STATES = ("queued", "stored", "failed", "revoking", "revoked")
+
+
+@dataclass(frozen=True, slots=True)
+class CredentialState:
+    """Args:
+        principal: the person the credential belongs to.
+        service: the service it opens.
+        url: that service's address.
+        state: one of CREDENTIAL_STATES.
+        reason: why it is in that state, "" for none.
+        ts: the moment it came into that state.
+    """
+
+    principal: str
+    service: str
+    url: str
+    state: str
+    reason: str
+    ts: float
 
 
 def folded(value: str) -> str:
@@ -295,11 +315,15 @@ class People(Database):
         found = [row for row in self.credentials(principal) if row["service"] == service]
         return found[0] if found else None
 
-    def keep_credential(self, principal: str, service: str, url: str, state: str, reason: str, ts: float) -> None:
+    def keep_credential(self, *told: *tuple[str, str, str, str, str, float]) -> None:
+        """Args:
+            told: the fields of CredentialState in their order.
+        """
+        kept = CredentialState(*told)
         with self.transaction() as db:
             db.execute("INSERT INTO credentials (principal, service, url, state, reason, ts) VALUES (?, ?, ?, ?, ?, ?) "
                        "ON CONFLICT(principal, service) DO UPDATE SET url = excluded.url, state = excluded.state, reason = excluded.reason, ts = excluded.ts",
-                       (principal, service, url, state, reason, ts))
+                       astuple(kept))
 
     def keep_profile(self, key: str, value: str, proof: dict, ts: float) -> None:
         with self.transaction() as db:
