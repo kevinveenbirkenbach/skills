@@ -161,7 +161,7 @@ def session_state(sid: str, read: Reading, offices: list[dict], late: list[tuple
 
 def presence(*fields: "*tuple[dict[str, dict], dict[str, str], str, list[dict], list[dict], float]") -> dict[str, str]:
     """Args:
-        fields: the fields of Reading in their order.
+        fields: the fields of Reading in their order, by position only.
 
     Returns:
         One of STATES per session id (decision 61).

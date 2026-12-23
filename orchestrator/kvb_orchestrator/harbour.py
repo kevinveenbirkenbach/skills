@@ -235,7 +235,7 @@ def art_level(entry: dict, level: str) -> str | None:
 def picture(templates: jinja2.Environment, *fields: "*tuple[str, str, str | None, str, str]") -> tuple[str, bytes]:
     """Args:
         templates: the hub's template environment.
-        fields: the fields of Tile in their order, as TILE_ROUTE groups them.
+        fields: the fields of Tile in their order, by position only, as TILE_ROUTE groups them.
 
     Returns:
         (content type, bytes) of the atlas picture (317 F4). Name, level and

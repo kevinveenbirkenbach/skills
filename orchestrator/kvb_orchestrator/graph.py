@@ -155,7 +155,7 @@ def node(place: Place, scene: Scene, tasks: list[dict]) -> dict:
 
 def graph(*read: "*tuple[list[dict], list[dict], dict[str, dict], list[dict], tuple[float, float], Directory]") -> dict:
     """Args:
-        read: the fields of Scene in their order.
+        read: the fields of Scene in their order, by position only.
 
     Returns:
         nodes: the operator, the chair, every other agent by its label and

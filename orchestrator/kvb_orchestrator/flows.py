@@ -221,7 +221,7 @@ class Flows(Database):
     # Exception: quoted, as Python 3.10 cannot parse the star and flow.py of kvb-git-flow loads this file on the host.
     def add(self, *fields: "*tuple[str, str, str, str, dict | None, float]") -> dict:
         """Args:
-            fields: the fields of NewEdge in their order.
+            fields: the fields of NewEdge in their order, by position only.
 
         Returns:
             The stored edge; Refused with refusal()'s reason, decided under
@@ -259,7 +259,7 @@ class Flows(Database):
 
     def record(self, *fields: "*tuple[int, str, str, list[str], int | None, str | None, float]") -> None:
         """Args:
-            fields: the fields of Run in their order.
+            fields: the fields of Run in their order, by position only.
         """
         run = Run(*fields)
         if run.result not in RESULTS:

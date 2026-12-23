@@ -317,7 +317,7 @@ class People(Database):
 
     def keep_credential(self, *told: "*tuple[str, str, str, str, str, float]") -> None:
         """Args:
-            told: the fields of CredentialState in their order.
+            told: the fields of CredentialState in their order, by position only.
         """
         kept = CredentialState(*told)
         with self.transaction() as db:

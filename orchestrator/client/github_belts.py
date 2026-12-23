@@ -284,7 +284,7 @@ def read_due(entries: dict[str, dict], sampler: Sampler) -> None:
 # Exception: quoted, as Python 3.10 cannot parse the star and the timer jobs github.py and belts.py start there too.
 def sync(*sampled: "*tuple[Path, dict[str, str], Run, float, Callable[[Path], object], Callable[[Path, str], None]]") -> dict:
     """Args:
-        sampled: the fields of Sampler in their order.
+        sampled: the fields of Sampler in their order, by position only.
 
     Returns:
         What OUTPUT now holds: {"version", "checked", "repos"}, an entry_of()
