@@ -29,12 +29,14 @@ from typing import NoReturn
 
 SHOWN = 15
 TERMS = 12
+DEPTH = 40
 SAME = 3
 NONE = 3
 WORD = re.compile(r"[\w.@+/-]+")
 NAME = re.compile(r"[A-Za-z_]\w{4,}")
 MIXED = re.compile(r"[A-Za-z0-9]_[A-Za-z0-9]|[a-z][A-Z]")
-QUOTED = re.compile(r"(?<!\w)'([^'\s][^']{2,79})'|\"([^\"\s][^\"]{2,79})\"|`([^`\s][^`]{2,79})`")
+QUOTED = re.compile(r"(?:(?<!\w)|(?<=\b[bBuUrRfF]))'([^'\s][^']{2,79})'|\"([^\"\s][^\"]{2,79})\"|`([^`\s][^`]{2,79})`")
+COLOUR = re.compile(r"\x1b?\[\d[\d;]*m|\x1b\[m")
 SPECIAL = re.compile(r"([][\\.*+?^$|(){}])")
 
 
@@ -55,7 +57,7 @@ def plain(text: str) -> str:
 
 
 def endings(path: str) -> list[str]:
-    parts = path.split("/")
+    parts = path.split("/")[-DEPTH:]
     return ["/".join(parts[start:]) for start in range(len(parts))]
 
 
@@ -98,7 +100,7 @@ def literals(line: str) -> list[str]:
 def queries(kind: str, term: str) -> list[tuple[str, list[str]]]:
     message = ("message", ["--fixed-strings", "--regexp-ignore-case", f"--grep={term}"])
     if kind == "file":
-        return [("file", ["--", f":(top,literal){term}"]), message]
+        return [("file", ["--full-history", "--", f":(top,literal){term}"]), message]
     return [("change", ["-G" + SPECIAL.sub(r"\\\1", term)]), message]
 
 
@@ -129,6 +131,7 @@ def main() -> int:
     parser.add_argument("--base", required=True)
     parser.add_argument("--term", action="append", default=[])
     args = parser.parse_args()
+    args.line = COLOUR.sub("", args.line.encode(errors="replace").decode())
     if git("rev-parse", "--is-shallow-repository").strip() == "true":
         fail("this clone is shallow, so older commits would pass for newer ones: git fetch --unshallow origin")
     ref = f"refs/remotes/origin/{args.base}"

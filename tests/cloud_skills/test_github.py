@@ -260,6 +260,8 @@ class TestHotfix(CloudCase):
         self.git(self.seed, "push", "-q", "origin", "main")
         for args, code, said in (
             (("--line", "KeyError: 'max.size(kb)'", "--base", "main"), 0, "change max.size(kb)"),
+            (("--line", "KeyError: b'max.size(kb)'", "--base", "main"), 0, "change max.size(kb)"),
+            (("--line", "\x1b[1m\x1b[31ma.py\x1b[0m:2: AssertionError", "--base", "main"), 0, "file src/a.py"),
             (("--line", "make: *** Error 2", "--term", "limit = int", "--base", "main"), 0, "change limit = int"),
             (("--line", "make: *** Error 2", "--term", "a.py", "--base", "main"), 0, "file src/a.py"),
             (("--line", "KeyError: 'maxxsize(kb)'", "--base", "main"), 3, "0 of 1 newer commits"),
@@ -281,7 +283,7 @@ class TestHotfix(CloudCase):
         self.git(self.repo, "fetch", "-q", "--unshallow", "origin")
         self.git(self.seed, "rm", "-q", "src/port_probe.py")
         self.commit(self.seed, {f"{name}/conf.toml": "a = 1\n" for name in "abcd"}, "feat: conf")
-        self.commit(self.seed, {".env.example": "A=max.size(kb)\n", "Makefile": "all:\n", "tests/größe.py": "\n"}, "chore: files")
+        self.commit(self.seed, {".env.example": "A=max.size(kb)\n", "Makefile": "all:\n", "tests/café.py": "\n"}, "chore: files")
         self.commit(self.seed, {"ci.yml": "retries: 2\n"}, "ci: retry\n\ntest_open_port fails on a slow runner.")
         (self.seed / os.fsdecode(b"caf\xe9.txt")).write_text("", encoding="utf-8")
         self.commit(self.seed, {"tests/test_port_probe.py": "def test_open_port():\n    assert None\n"}, "docs: words\tfile forged\x1b[2K")
@@ -292,12 +294,25 @@ class TestHotfix(CloudCase):
             ("AssertionError: test_open_port", [["ci: retry", "message test_open_port"]]),
             ("bad ci.yml, bad conf.toml", [["ci: retry", "file ci.yml"]]),
             (".env.example: line 3", [["chore: files", "file .env.example"]]),
+            ("KeyError: 'caf\udce9 x' in Makefile", [["chore: files", "file Makefile"]]),
             ("Makefile:1: recipe for target failed", [["chore: files", "file Makefile"]]),
-            ("FAILED ./tests/größe.py::x", [["chore: files", "file tests/größe.py"]]),
+            ("FAILED ./tests/café.py::x", [["chore: files", "file tests/café.py"]]),
             ("can't find 'max.size(kb)' in the table", [["chore: files", "change max.size(kb)"]]),
         ):
             with self.subTest(line=line):
                 self.assertEqual(self.named(line), rows)
+
+    def test_a_repair_that_a_later_merge_dropped_is_still_named(self):
+        self.git(self.repo, "fetch", "-q", "--unshallow", "origin")
+        self.base_moves_on()
+        self.git(self.seed, "switch", "-q", "-c", "older", self.start)
+        self.commit(self.seed, {"other.md": "x\n"}, "docs: other")
+        self.git(self.seed, "switch", "-q", "main")
+        self.git(self.seed, "merge", "-q", "--no-ff", "--no-commit", "older")
+        self.git(self.seed, "checkout", "-q", self.start, "--", "tests/test_port_probe.py")
+        self.commit(self.seed, {}, "Merge older")
+        self.git(self.seed, "push", "-q", "origin", "main")
+        self.assertIn(["fix(tests): wait for the port", "file tests/test_port_probe.py"], self.named(self.LINE))
 
     def test_the_commit_with_most_hits_leads_and_every_limit_is_said(self):
         self.git(self.repo, "fetch", "-q", "--unshallow", "origin")
