@@ -183,6 +183,7 @@ class TestBody(CloudCase):
             ("Resolved https://github.com/me/demo/issues/5", "https://github.com/me/demo/issues/5"), ("fixes <https://github.com/o/r/issues/5>", "https://github.com/o/r/issues/5"),
             ("the key `` ` `` fixes #13 in `` ` `` mode", "#13"), ("a \\` fixes #13 \\` b", "#13"), ("_Fixes #13_", "#13"), ("**Fixes** \\#13", "#13"), ("fixes [#13](x)", "#13"), ("Closes GH-13", "GH-13"),
             ("runs `make\ntest` fixes #13 `now`", "#13"), ("- a ` b\n- fixes #13 ` c", "#13"), ("a ` b\n\nfixes #13 ` c", "#13"), ("- target `foo'\n- runs `make\ntest` fixes #13 `now`", "#13"), ("```\na\n```\nfixes #13", "#13"),
+            ("`git push\n<branch>` fixes #13 and `make`", "#13"), ("a `foo' b\n> fixes #13, see `bar'", "#13"), ("# a `foo\nfixes #13, see `bar", "#13"), ("`a\r\n\r\nfixes #13 `", "#13"), ("`v\n2024. b` fixes #13 `c`", "#13"),
             ("- target `foo'\n- the words `fixes #1` stand", ""), ("fixes `the` #1", ""), ("runs `make\ntest` and `fixes #13`", ""),
             ("this fixes #12", ""), ("fixes `#1`, not #2", ""), ("the words `fixes #1` stand there", ""), ("the words ``fix ` closes #1`` stand there", ""),
         ):

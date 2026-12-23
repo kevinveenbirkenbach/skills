@@ -54,7 +54,10 @@ SEPARATORS = {"&&", "||", ";", "|", "&"}
 BODY_FILE = ("--body-file", "-F")
 INLINE = ("--body", "-b")
 REFUSED = 2
-BLOCK = re.compile(r"\n(?=[ \t]*(?:\n|[-*+][ \t]|\d+[.)][ \t]|#{1,6}[ \t]|[|<]|`{3}|~{3}|[-=*_]+[ \t]*(?:\n|$)))")
+SURE = r"\n|[-*+][ \t]|#{1,6}[ \t]|`{3}|~{3}|(?:-+|=+|[*_]{3,})[ \t]*(?:\n|$)"
+UNSURE = r"\d+[.)][ \t]|[|<>]"
+BLOCKS = tuple(re.compile(rf"\n(?=[ \t]*(?:{starts}))") for starts in (SURE, f"{SURE}|{UNSURE}"))
+HEADING = re.compile(r"^([ \t]*#{1,6}[ \t].*)$", re.MULTILINE)
 CODE = re.compile(r"(?<![\\`])(`+)(?!`).*?(?<!`)\1(?!`)", re.DOTALL)
 MARKS = str.maketrans("", "", "*_~[<\\")
 CLOSING = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b:?\s+((?:https://github\.com/)?[\w./-]{0,200}?(?:#|/issues/|\bGH-)(\d+))", re.IGNORECASE)
@@ -118,17 +121,26 @@ def cloud() -> bool:
     return os.environ.get("CLAUDE_CODE_REMOTE") == "true"
 
 
+def blocks(text: str) -> list[str]:
+    """Returns:
+        The blocks of the markdown, in which code marks pair, read twice: a
+        line that starts like a quote, a table, a tag or a numbered item
+        begins a block or goes on with one, as the lines before it decide.
+    """
+    whole = HEADING.sub(r"\1\n", text.replace("\r\n", "\n"))
+    return [block for split in BLOCKS for block in split.split(whole)]
+
+
 def strays(texts: list[str], closes: list[int]) -> list[str]:
     """Args:
         texts: each stands in the body as a block of its own.
 
     Returns:
         What GitHub would close on the merge beyond closes. Code marks keep a
-        number from closing, other markdown does not, and marks pair inside
-        one paragraph, list item or table row only.
+        number from closing, other markdown does not; in doubt it closes.
     """
-    blocks = (CODE.sub("\0", block).translate(MARKS) for text in texts for block in BLOCK.split(text))
-    found = (match.groups() for block in blocks for match in CLOSING.finditer(block))
+    read = (CODE.sub("\0", block).translate(MARKS) for text in texts for block in blocks(text))
+    found = (match.groups() for block in read for match in CLOSING.finditer(block))
     return sorted({whole for whole, number in found if whole != f"#{number}" or int(number) not in closes})
 
 
@@ -168,7 +180,7 @@ def render(args: argparse.Namespace) -> int:
     own = [args.what, args.why, table, *args.proven, *args.derived, *args.open, *args.footer]
     beyond = strays(own, args.closes) if cloud() else []
     if beyond:
-        print(f"body: the merge would also close {', '.join(beyond)}; put the number in code marks, or name it with --closes when this change solves it", file=sys.stderr)
+        print(f"body: the merge would also close {', '.join(beyond)}; put the number in code marks, write it without that word before it, or name it with --closes when this change solves it", file=sys.stderr)
         return REFUSED
     args.out.write_text(seal(text.rstrip("\n") + "\n"), encoding="utf-8")
     print(f"body: wrote {args.out}")
