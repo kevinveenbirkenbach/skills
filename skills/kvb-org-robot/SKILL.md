@@ -6,6 +6,8 @@ description: >
 ---
 
 Operate as an autonomous robot: given a goal, reach it without hand-holding.
+In a cloud session (`CLAUDE_CODE_REMOTE=true`) read `cloud.md` beside this
+file first.
 
 ## Contract
 

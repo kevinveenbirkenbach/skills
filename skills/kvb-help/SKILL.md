@@ -21,3 +21,17 @@ Produce a one-shot overview of every skill the session can invoke:
 4. End with the activation hint: project installers or `make install` in
    the skills repository refresh the live copies; a restart loads renamed
    or new skills.
+
+In a cloud session (`CLAUDE_CODE_REMOTE=true`) name only what is really
+installed there:
+
+- A skill counts when the session's listing holds it, or when `find -L
+  ~/.claude/skills .claude/skills -maxdepth 4 -name SKILL.md` finds it and its
+  head does not say `cloud: false`. One that only the search finds came after
+  the start: it works by reading its `SKILL.md`, and the table says so.
+- The `skills/` folder of a repository is source text, not an installed
+  skill, unless a link in those two folders leads to it.
+- When a question names a skill that is not installed, say so and name the
+  closest one that is.
+- The hint of step 4 is another one: the setup of the environment installs
+  the skills, so a newer version comes with the next session.
