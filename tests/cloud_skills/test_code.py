@@ -232,15 +232,16 @@ class TestNumbers(Session):
         super().setUp()
         self.measure, self.numbers = blocks("kvb-code-tune")[0], self.scratch / "round-1"
 
-    def test_a_measurement_is_the_median_of_five_runs_and_a_second_one_starts_from_zero(self):
-        pauses = written(self.base / "pauses", "0.3\n0.7\n0.1\n0.7\n0.1\n")
+    def test_a_measurement_shows_fastest_median_and_slowest_of_five_runs_and_a_second_one_starts_from_zero(self):
+        pauses = written(self.base / "pauses", "0.4\n0.8\n0.1\n0.8\n0.1\n")
         slow = f"sleep $(head -n 1 {pauses}); sed -i 1d {pauses}"
         quick = self.bash(self.measure, command="true", numbers=self.numbers)
-        self.assertLess(float(quick.stdout), 0.3)
+        self.assertLess(max(map(float, quick.stdout.split())), 0.4)
         done = self.bash(self.measure, command=slow, numbers=self.numbers)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(pauses.read_text(encoding="utf-8"), "")
-        self.assertTrue(0.3 <= float(done.stdout) < 0.7, done.stdout)
+        fastest, median, slowest = map(float, done.stdout.split())
+        self.assertTrue(0.1 <= fastest < 0.4 <= median < 0.8 <= slowest, done.stdout)
 
     def test_a_command_that_fails_gives_no_number_but_its_log(self):
         done = self.bash(self.measure, command="echo broken input; exit 3", numbers=self.numbers)
