@@ -35,8 +35,8 @@ of this repository closes; one from a fork (another owner before the colon)
 can claim anything, so write it beside the issue instead. Read the rest and
 rank: a failing default branch first, then what can be reproduced and proven
 in this container with this repository alone, then what is small and says
-clearly when it is done. Write a table of the best three, each with its first
-step and its risk, then
+clearly when it is done. The report is a table of the best three, each with
+its first step and its risk, in place of the one in `SKILL.md`. Then
 `cloud-agent ask --way "none begun" "Which issue shall I solve: #<a>, #<b> or #<c>?"`
 and end. Change no code.
 
@@ -79,10 +79,10 @@ git log FETCH_HEAD -E --grep '(#|/issues/)<n>([^0-9]|$)'
 5. Commit and `git push origin HEAD`; never to another branch.
 
 A choice only the owner can make takes the way that can be undone, and
-`cloud-agent ask --way "<way taken>" "<question>"` writes it down. If your
-runtime refuses a step, such as the push, do not try it in another form: leave
-the work in the checkout, write it down the same way with what is left to do,
-and end with the report.
+`cloud-agent ask --way "<way taken>" "<question>"` writes it down. If
+your runtime refuses a step, such as the push, do not try it in another form:
+leave the work in the checkout, write it down the same way with what is left to
+do, and end with the report.
 
 ## 4. Pull request and report
 

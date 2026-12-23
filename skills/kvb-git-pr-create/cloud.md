@@ -32,7 +32,8 @@ the shell would run their backticks.
    Quality in the session the table shows the `--score` values as you give
    them, such as `--score "--fix 95% --break 2% --tokens 'not measured'"`, and
    says so. An issue number goes into `--closes` only when this change
-   solves it whole, shown by a test that failed before.
+   solves it whole, shown by a test that fails on the base; a one-branch clone
+   gets that by `git fetch origin <base>` as `FETCH_HEAD`.
 5. **Write** title (Conventional Commits) and body. No "fix", "close" or
    "resolve" stands before an issue number in the title; the renderer refuses
    it in the body unless `--closes` names the number:
