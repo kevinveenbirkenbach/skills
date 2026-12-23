@@ -1,5 +1,7 @@
 ---
 name: kvb-skill-compile
+metadata:
+  cloud: true
 description: >
   Turn deterministic skill steps (fixed command sequences) into tested
   scripts in the skill's own repo.
@@ -10,6 +12,9 @@ sequences, output parsing and filtering, counting, thresholds and arithmetic,
 format checks, sorting and lookups, state bookkeeping. Such steps become
 scripts and their prose shrinks to the call; choosing, explaining and asking
 stay prose. Nothing changes before the operator confirms.
+
+In a cloud session (`CLAUDE_CODE_REMOTE=true`) read
+`${CLAUDE_SKILL_DIR}/cloud.md` first.
 
 ## Step 1: scope and owner
 
@@ -60,7 +65,7 @@ and the prose diff.
   output.
 - Every script gets a unit test with a negative control shown once, run as a
   light run (`kvb-org-organize` Capacity); `make test` runs through
-  `queue.py hold` (`kvb-org-queue`).
+  `hold` of `kvb-org-queue`.
 - In another repository follow its agent rules (claims, worktree, branch); a
   file another line owns goes to that line through the `kvb-org-coordinate`
   skill.

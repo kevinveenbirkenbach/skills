@@ -1,9 +1,14 @@
 ---
 name: kvb-skill-tune
+metadata:
+  cloud: true
 description: >
   Generate or sharpen skills from observed friction, each confirmed. Trigger
   only on "autotune", "tune the skills" or kvb-optimize.
 ---
+
+In a cloud session (`CLAUDE_CODE_REMOTE=true`) read
+`${CLAUDE_SKILL_DIR}/cloud.md` first.
 
 ## Objective
 
@@ -27,10 +32,9 @@ entry, or pay again.
 
 ## Trigger discipline
 
-Run only on the operator's request (its command, "autotune", "tune the skills"
-or an equivalent) or inside a `kvb-optimize` run the operator started,
-directly or through `kvb-dream`, whose hint is its only reminder. Never write
-or edit a skill as a side effect of other work.
+Run only on the operator's request or inside a `kvb-optimize` run the operator
+started, directly or through `kvb-dream`, whose hint is its only reminder.
+Never write or edit a skill as a side effect of other work.
 
 ## Step 1: collect evidence
 
