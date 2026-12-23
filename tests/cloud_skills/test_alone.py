@@ -318,6 +318,12 @@ class TestCoordinate(RepositoryCase):
         self.assertIn("no open pull request of your branch", done.stderr)
         self.assertEqual((self.overlap("--tell", "a.py").returncode, self.posts()), (2, []))
 
+    def test_a_mirror_git_fetches_from_does_not_hide_the_repository(self):
+        self.git("config", "url./srv/mirror/of/.insteadOf", "https://github.com/o/")
+        self.other(2, "cloud/same", [{"filename": "a.py"}])
+        done = self.overlap()
+        self.assertEqual((done.returncode, done.stderr), (3, ""))
+
     def test_a_silent_github_is_never_no_overlap(self):
         self.other(2, "cloud/same", [])
         del self.answers["repos/o/r/pulls/2/files"]

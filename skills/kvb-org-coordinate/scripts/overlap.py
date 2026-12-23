@@ -73,10 +73,15 @@ def pages(path: str) -> list[dict]:
 
 
 def origin() -> str:
-    """Raises:
+    """Returns:
+        The owner and repository of the remote origin as it is configured:
+        `git remote get-url` would name the mirror an insteadOf rule puts in
+        its place.
+
+    Raises:
         Silent: the remote origin names no owner and repository.
     """
-    address = run(["git", "remote", "get-url", "origin"]).strip()
+    address = run(["git", "config", "--get", "remote.origin.url"]).strip()
     found = REPOSITORY.fullmatch("/".join(re.split(r"[/:]", address.rstrip("/"))[-2:]))
     if found is None:
         raise Silent("the remote origin names no owner and repository")
