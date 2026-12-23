@@ -86,7 +86,13 @@ def lock_file(queue: ModuleType, tag: object) -> tuple[int, int, int] | str | No
 
 
 def judge(queue: ModuleType, jobs: list[dict]) -> dict[str, list[dict]]:
-    """Returns:
+    """Args:
+        queue: queue.py of kvb-org-queue, here and in every function of this
+            file: it names the council root, the lock folder and the shape
+            of a lock tag.
+        jobs: sound() entries of its store.
+
+    Returns:
         The jobs by verdict: DEAD, HELD or UNCLEAR.
     """
     files = {job["lock"]: lock_file(queue, job["lock"]) for job in jobs}

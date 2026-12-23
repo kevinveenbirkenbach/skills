@@ -9,6 +9,11 @@ STATUS = f"python3 {Path(__file__).resolve().with_name('cleanup.py')} status"
 
 
 def capped(radio: ModuleType, ids: list[str]) -> str:
+    """Args:
+        radio: radio.py of kvb-org-radio, here and in every function of this
+            file.
+        ids: job ids; those after NAMES_SHOWN are only counted.
+    """
     hidden = len(ids) - NAMES_SHOWN
     shown = ", ".join(radio.council().short(radio.clip(i), NAME_WIDTH) for i in ids[:NAMES_SHOWN])
     return (shown or "none") + (f", +{hidden} more" if hidden > 0 else "")
