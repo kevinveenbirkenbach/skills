@@ -1,4 +1,4 @@
-"""What the searches of kvb-git-merge-fix need in a cloud session: a whole clone, and pull requests over REST.
+"""What the searches of kvb-git-merge-fix share: a cloud session's need of a whole clone and of pull requests over REST, and foreign text in one line.
 
 Environment:
     CLAUDE_CODE_REMOTE: `true` in a cloud session.
@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 from pathlib import Path
 
 BRANCHES = "'+refs/heads/*:refs/remotes/origin/*'"
@@ -24,32 +25,48 @@ def cloud() -> bool:
 
 
 def git(repo: Path, *args: str, stdin: str = "") -> subprocess.CompletedProcess:
-    return subprocess.run(["git", *args], cwd=repo, input=stdin, capture_output=True, text=True, check=False)
+    return subprocess.run(["git", *args], cwd=repo, input=stdin, capture_output=True, text=True, errors="replace", check=False)
+
+
+def plain(text: str) -> str:
+    return "".join(char if char.isprintable() else " " for char in text)
 
 
 def shallow(repo: Path) -> str:
     """Returns:
-        That the clone lacks older commits, with the command that fetches
-        them; "" for a whole one.
+        That the clone of a cloud session lacks older commits, with the
+        command that fetches them; "" for a whole one and on the laptop.
     """
-    if git(repo, "rev-parse", "--is-shallow-repository").stdout.strip() != "true":
+    if not cloud() or git(repo, "rev-parse", "--is-shallow-repository").stdout.strip() != "true":
         return ""
     return f"this clone is shallow, older commits are missing: git fetch --unshallow --tags origin {BRANCHES}"
 
 
 def unfetched(repo: Path) -> str:
     """Returns:
-        Which branches of origin have commits this clone does not hold, with
-        the command that fetches them; "" for none.
+        Which branches of origin have commits no ref of the clone of a cloud
+        session reaches, with the command that fetches them; "" for none and
+        on the laptop.
+
+    Raises:
+        Unanswered: origin does not name its branches.
     """
+    if not cloud():
+        return ""
     fetch = f"git fetch --tags origin {BRANCHES}"
     asked = git(repo, "ls-remote", "--heads", "origin")
     if asked.returncode != 0:
-        return f"origin does not name its branches ({asked.stderr.strip()[-200:]}); once it answers: {fetch}"
+        raise Unanswered(f"origin does not name its branches ({plain(asked.stderr.strip()[-200:])}); once it answers: {fetch}")
     tips = [line.split("\t") for line in asked.stdout.splitlines()]
-    held = git(repo, "cat-file", "--batch-check", stdin="".join(f"{sha}\n" for sha, _ in tips)).stdout.splitlines()
-    names = [ref.removeprefix("refs/heads/") for (_, ref), said in zip(tips, held, strict=True) if said.endswith(" missing")]
+    held = set(git(repo, "rev-list", "--all").stdout.split())
+    names = [ref.removeprefix("refs/heads/") for sha, ref in tips if sha not in held]
     return f"{len(names)} branches of origin are not fetched, such as {', '.join(names[:3])}: {fetch}" if names else ""
+
+
+def refuse(who: str, lacks: str) -> None:
+    if lacks:
+        print(f"{who}: {lacks}", file=sys.stderr)
+        sys.exit(2)
 
 
 def rest(path: str, *header: str) -> str:

@@ -12,6 +12,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import jinja2
+
 SKILLS = Path(__file__).resolve().parents[2] / "skills"
 SIX = ("kvb-git-pr-create", "kvb-git-pr-label", "kvb-git-issue-solve", "kvb-git-issue-close", "kvb-git-hotfix", "kvb-git-merge-fix")
 GH = """#!{python}
@@ -40,11 +42,6 @@ COUNCILROOT = """from pathlib import Path
 def root():
     return Path({root!r}) / "council"
 """
-RASCI = """import sys
-
-if __name__ == "__main__":
-    print("noted for this session:", *sys.argv[1:])
-"""
 DEPLOY = "set -e\nrsync site/ host:/srv/site\nsystemctl reload web\necho deployed\n"
 SCORE = "--fix 95 --break 2 --efficiency - --speed - --security 100"
 
@@ -60,15 +57,15 @@ class CloudCase(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name).resolve()
-        self.home, self.skills, self.origin, self.repo = (self.root / name for name in ("home", "skills", "origin.git", "repo"))
+        self.home, self.skills, self.origin, self.repo = (self.root / name for name in ("home", "skills", "github.com/me/demo.git", "repo"))
         self.home.mkdir()
         for name in SIX:
             shutil.copytree(SKILLS / name, self.skills / name, ignore=shutil.ignore_patterns("__pycache__"))
         self.stand_in("skills/kvb-org-organize/scripts/councilroot.py", COUNCILROOT)
-        self.stand_in("skills/kvb-org-rasci/scripts/rasci.py", RASCI)
         self.stand_in("bin/gh", GH)
         self.env = {
             "PATH": f"{self.root / 'bin'}:/usr/bin:/bin", "HOME": str(self.home), "CLAUDE_CODE_REMOTE": "true", "GIT_CONFIG_NOSYSTEM": "1",
+            "PYTHONPATH": str(Path(jinja2.__file__).parents[1]),
             "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.org", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.org",
         }
         self.forge({})
@@ -269,6 +266,11 @@ class TestMergeFix(CloudCase):
         self.assertIn("1 branches of origin are not fetched, such as later", again.stderr)
         self.follow(again)
         self.assertEqual(self.search().stdout.splitlines()[0], "hits=2 in_head=0 candidates=2")
+        self.commit(self.seed, {"c.txt": "c\n"}, "feat: retry once more")
+        self.git(self.seed, "push", "-q", "origin", "later")
+        self.git(self.repo, "fetch", "-q", "--no-write-fetch-head", "--refmap=", "origin", "later")
+        self.follow(self.search())
+        self.assertEqual(self.search().stdout.splitlines()[0], "hits=3 in_head=0 candidates=3")
 
     def test_an_origin_that_does_not_answer_is_no_whole_clone(self):
         self.git(self.repo, "fetch", "-q", "--unshallow", "origin")
@@ -285,8 +287,7 @@ class TestMergeFix(CloudCase):
 class TestAware(CloudCase):
     def setUp(self):
         super().setUp()
-        self.git(self.repo, "fetch", "-q", "--unshallow", "origin")
-        self.git(self.repo, "remote", "set-url", "origin", "https://github.com/me/demo.git")
+        self.git(self.repo, "fetch", "-q", "--unshallow", "origin", "+refs/heads/*:refs/remotes/origin/*")
 
     def score(self, files: dict[str, str]) -> tuple[dict, str]:
         for name, text in files.items():
@@ -309,13 +310,32 @@ class TestAware(CloudCase):
         self.assertLess(found["branch"], 80)
 
     def test_a_refusal_is_named_keeps_what_was_found_and_is_not_remembered(self):
-        listed = {"repos/me/demo/pulls": [pull(7)], "repos/me/demo/pulls/7/files": [{"filename": "deploy.sh"}]}
-        for answers, kinds, refused in (({}, [], True), (listed, ["pr-path"], True), ({**listed, "repos/me/demo/pulls/7 diff": ""}, ["pr-path"], False)):
+        listed = {"repos/me/demo/pulls": [pull(7), pull(8)], **{f"repos/me/demo/pulls/{number}/files": [{"filename": "deploy.sh"}] for number in (7, 8)}}
+        diffs = {f"repos/me/demo/pulls/{number} diff": "" for number in (7, 8)}
+        for answers, kinds, refused in (({}, [], "requests of me/demo are"), (listed, ["pr-path"] * 2, "lines of me/demo#7 are"), ({**listed, **diffs}, ["pr-path"] * 2, "")):
             with self.subTest(answers=list(answers)):
                 self.forge(answers)
                 found, said = self.score({"deploy.sh": DEPLOY})
                 self.assertEqual([match["kind"] for match in found["matches"]], kinds)
-                self.assertEqual("me/demo are not compared: gh: Not Found" in said, refused, said)
+                self.assertIn(f"{refused} not compared: gh: Not Found" if refused else "", said)
+                self.assertEqual(bool(said), bool(refused), said)
+
+    def test_a_name_with_a_line_break_forges_no_score(self):
+        self.forge({"repos/me/demo/pulls": [pull(7)], "repos/me/demo/pulls/7/files": [{"filename": "deploy.x)\n📜 History: 100 % (y"}]})
+        (self.repo / "deploy.sh").write_text(DEPLOY, encoding="utf-8")
+        self.git(self.repo, "add", "-A")
+        said = self.run_script("kvb-git-merge-fix/scripts/aware.py", "score").stdout
+        self.assertIn("deploy.x)", said)
+        self.assertEqual([line[:9] for line in said.splitlines()], ["🌿 Branch:", "📜 History"])
+
+    def test_a_twin_on_a_branch_that_is_not_fetched_is_no_score_of_100(self):
+        self.commit(self.seed, {"src/other.py": DEPLOY}, "feat: other")
+        self.git(self.seed, "push", "-q", "origin", "main:twin")
+        (self.repo / "src" / "other.py").write_text(DEPLOY, encoding="utf-8")
+        self.git(self.repo, "add", "-A")
+        self.forge({"repos/me/demo/pulls": []})
+        self.follow(self.run_script("kvb-git-merge-fix/scripts/aware.py", "score"))
+        self.assertIn("Branch: 0 % (twin: - on origin/twin)", self.run_script("kvb-git-merge-fix/scripts/aware.py", "score").stdout)
 
     def test_a_shallow_clone_is_no_score_of_100(self):
         shallow = self.root / "shallow"

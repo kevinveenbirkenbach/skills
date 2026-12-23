@@ -161,6 +161,19 @@ def added_lines(slug: str, number: int, command: list[str]) -> dict[str, int]:
     return diff_prints(cloudside.diff(slug, number) if said is None else said)
 
 
+def twin(path: str, others: list[str]) -> str | None:
+    return next((other for other in others if other == path or akin(path, other)), None)
+
+
+def pull_prints(db, slug: str, pr: dict) -> dict[str, int]:
+    command = ["gh", "pr", "diff", str(pr["number"]), "--repo", slug]
+    try:
+        return store.remembered(db, f"{' '.join(command)} @{pr.get('headRefOid', '')}", PR_TTL, lambda: added_lines(slug, pr["number"], command))
+    except cloudside.Unanswered as reason:
+        print(f"aware: the lines of {slug}#{pr['number']} are not compared: {reason}", file=sys.stderr)
+        return {}
+
+
 def pr_matches(db, repo: Path, change: dict) -> Iterator[dict]:
     """Returns:
         pr-path for an open PR that adds a file of the same or a similar
@@ -180,15 +193,10 @@ def slug_matches(db, slug: str, change: dict) -> Iterator[dict]:
     for pr in store.remembered(db, " ".join(command), PR_TTL, lambda: open_pulls(slug, command)):
         paths = [entry.get("path", "") for entry in pr.get("files") or []]
         ref = f"{slug}#{pr['number']}"
-        for path in change["added"]:
-            hit = next((other for other in paths if other == path or akin(path, other)), None)
-            if hit:
-                yield {"kind": "pr-path", "sha": ref, "path": hit}
+        yield from ({"kind": "pr-path", "sha": ref, "path": hit} for hit in (twin(path, paths) for path in change["added"]) if hit)
         shared = sorted(set(paths) & set(change["prints"]))
-        if shared:
-            diff = ["gh", "pr", "diff", str(pr["number"]), "--repo", slug]
-            theirs = store.remembered(db, f"{' '.join(diff)} @{pr.get('headRefOid', '')}", PR_TTL, lambda number=pr["number"], diff=diff: added_lines(slug, number, diff))
-            yield from ({"kind": "pr-diff", "sha": ref, "path": path} for path in shared if near(change["prints"][path], theirs.get(path, 0), SAME_PRINT))
+        theirs = pull_prints(db, slug, pr) if shared else {}
+        yield from ({"kind": "pr-diff", "sha": ref, "path": path} for path in shared if near(change["prints"][path], theirs.get(path, 0), SAME_PRINT))
 
 
 def history_matches(db, repo: Path, key: str, change: dict, inside: set[str], subject: str) -> list[dict]:
@@ -235,7 +243,17 @@ def where(repo: Path, match: dict) -> str:
 
 
 def named(repo: Path, match: dict | None) -> str:
-    return "" if match is None else f"{match['kind']}: {match['path'] or '-'} on {where(repo, match)}"
+    return "" if match is None else cloudside.plain(f"{match['kind']}: {match['path'] or '-'} on {where(repo, match)}")
+
+
+def complete(repo: Path, offline: bool) -> None:
+    cloudside.refuse("aware", cloudside.shallow(repo))
+    if offline:
+        return
+    try:
+        cloudside.refuse("aware", cloudside.unfetched(repo))
+    except cloudside.Unanswered as reason:
+        print(f"aware: {reason}", file=sys.stderr)
 
 
 def score(args: argparse.Namespace) -> int:
@@ -244,10 +262,7 @@ def score(args: argparse.Namespace) -> int:
     if change["empty"]:
         print("aware: nothing staged", file=sys.stderr)
         return 2
-    lacks = cloudside.cloud() and cloudside.shallow(repo)
-    if lacks:
-        print(f"aware: {lacks}", file=sys.stderr)
-        return 2
+    complete(repo, args.offline)
     db = store.connect()
     key, _ = store.index(db, repo)
     inside = set(store.text(repo, "rev-list", f"--since={store.WINDOW_DAYS} days ago", "HEAD").split())
