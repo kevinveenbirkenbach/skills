@@ -56,12 +56,10 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
-import os
 import re
 import subprocess
 import sys
 import time
-from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
 
@@ -83,16 +81,7 @@ TIMES_LIMIT = 6
 CLOCK = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]")
 CALENDAR = re.compile(r"(?![ -])[A-Za-z0-9*:,./~_+ -]{1,128}(?<! )")
 CRON = re.compile(r"[0-9*,/-]{1,64}(?: [0-9*,/-]{1,64}){4}")
-TIMER_KEYS = ("OnCalendar", "OnActiveSec", "OnBootSec", "OnStartupSec", "OnUnitActiveSec", "OnUnitInactiveSec")
-SEARCHED = (Path("/etc/systemd/user"), Path("/usr/lib/systemd/user"))
-DROP_IN = "schedule.conf"
-SWITCHED = ("enabled", "disabled")
 OFF_STATES = ("disabled", "masked", "masked-runtime")
-SYSTEMCTL = ("systemctl", "--user")
-ANALYZE = ("systemd-analyze", "calendar", "--")
-TASK_FILE = Path(".claude") / "scheduled_tasks.json"
-REPO_DEPTHS = ("*", "*/*", "*/*/*")
-LAYOUTS = ({"indent": 2}, {"separators": (",", ":")}, {}, {"indent": 4}, {"indent": "\t"})
 PROMPT_SHOWN = 200
 RUN_TIMEOUT = 60
 MICRO = 1_000_000
@@ -100,14 +89,28 @@ MILLI = 1000
 FILE_MODE = 0o600
 OFF = 3
 
-Runner = Callable[[list[str]], tuple[int, str]]
-
 
 def sibling(name: str) -> ModuleType:
     spec = importlib.util.spec_from_file_location(f"kvb_schedules_{name}", Path(__file__).resolve().parent / f"{name}.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+unitfiles, taskfiles = sibling("unitfiles"), sibling("taskfiles")
+Runner = unitfiles.Runner
+
+
+def daily_times(name: str, times: object) -> list[str]:
+    """Returns:
+        times sorted; ValueError unless they are 1 to TIMES_LIMIT distinct
+        HH:MM.
+    """
+    if not isinstance(times, list) or not 1 <= len(times) <= TIMES_LIMIT or not all(isinstance(item, str) and CLOCK.fullmatch(item) for item in times):
+        raise ValueError(f"{name}.at must hold 1 to {TIMES_LIMIT} times like 17:00")
+    if len(set(times)) != len(times):
+        raise ValueError(f"{name}.at names a time twice")
+    return sorted(times)
 
 
 def timing(name: str, value: dict) -> dict:
@@ -125,12 +128,17 @@ def timing(name: str, value: dict) -> dict:
         if not isinstance(value["calendar"], str) or not CALENDAR.fullmatch(value["calendar"]):
             raise ValueError(f"{name}.calendar must be an OnCalendar expression of letters, digits, spaces and * : , . / ~ _ + -")
         return {"calendar": value["calendar"]}
-    times = value["at"]
-    if not isinstance(times, list) or not 1 <= len(times) <= TIMES_LIMIT or not all(isinstance(item, str) and CLOCK.fullmatch(item) for item in times):
-        raise ValueError(f"{name}.at must hold 1 to {TIMES_LIMIT} times like 17:00")
-    if len(set(times)) != len(times):
-        raise ValueError(f"{name}.at names a time twice")
-    return {"at": sorted(times)}
+    return {"at": daily_times(name, value["at"])}
+
+
+def whole_hours(name: str, every: object) -> int:
+    """Returns:
+        every; ValueError unless it is a whole number from HOURS[0] to
+        HOURS[1].
+    """
+    if isinstance(every, bool) or not isinstance(every, int) or not HOURS[0] <= every <= HOURS[1]:
+        raise ValueError(f"{name}.every must be a whole number of hours from {HOURS[0]} to {HOURS[1]}")
+    return every
 
 
 def valid_row(name: str, value: object) -> dict:
@@ -150,10 +158,7 @@ def valid_row(name: str, value: object) -> dict:
         raise ValueError(f"{name} must hold exactly {', '.join(sorted(keys))}")
     found = {"on": value["on"]}
     if "every" in default:
-        every = value["every"]
-        if isinstance(every, bool) or not isinstance(every, int) or not HOURS[0] <= every <= HOURS[1]:
-            raise ValueError(f"{name}.every must be a whole number of hours from {HOURS[0]} to {HOURS[1]}")
-        found["every"] = every
+        found["every"] = whole_hours(name, value["every"])
     if "at" in default:
         found.update(timing(name, value))
     return found
@@ -223,34 +228,6 @@ def changed(row: dict, default: dict, on: bool | None, every: int | None, at: li
     return found
 
 
-def unit_file(units: Path, unit: str) -> Path | None:
-    return next((folder / unit for folder in (units, *SEARCHED) if (folder / unit).is_file()), None)
-
-
-def schedule_of(path: Path | None, units: Path) -> str:
-    """Returns:
-        The timer settings of the unit file, its drop-ins beside it and its
-        drop-ins in the user unit directory, in order; an empty assignment
-        resets the ones before it, as systemd reads them.
-    """
-    if path is None:
-        return ""
-    found: list[str] = []
-    folders = {path.with_name(f"{path.name}.d"), units / f"{path.name}.d"}
-    drop_ins = sorted((file for folder in folders for file in folder.glob("*.conf")), key=lambda file: file.name)
-    for file in (path, *drop_ins):
-        try:
-            lines = file.read_text(encoding="utf-8", errors="replace").splitlines()
-        except OSError:
-            continue
-        for line in lines:
-            key, sign, value = line.strip().partition("=")
-            if sign and key.strip() in TIMER_KEYS:
-                value = value.strip()
-                found = [item for item in found if not item.startswith(f"{key.strip()}=")] if not value else [*found, f"{key.strip()}={value}"]
-    return "; ".join(found)
-
-
 def epoch(value: object, scale: int) -> float | None:
     if isinstance(value, bool) or not isinstance(value, int | float) or value <= 0:
         return None
@@ -263,55 +240,25 @@ def source_of(unit: str) -> str:
     return "hub" if unit.startswith(HUB_PREFIX) else "system"
 
 
-def enabled_states(names: list[str], run: Runner) -> dict[str, str]:
-    """Returns:
-        Per unit its `systemctl --user is-enabled` answer, one call for all;
-        "" for a unit the answer leaves out.
-    """
-    if not names:
-        return {}
-    lines = run([*SYSTEMCTL, "is-enabled", *names])[1].splitlines()
-    return {name: lines[index].strip() if index < len(lines) else "" for index, name in enumerate(names)}
-
-
 def timer_rows(timers: object, units: Path, run: Runner, errors: dict[str, str]) -> list[dict]:
     entries = [entry for entry in timers if isinstance(entry, dict) and isinstance(entry.get("unit"), str) and entry["unit"]] if isinstance(timers, list) else []
-    states = enabled_states([entry["unit"] for entry in entries], run)
+    states = unitfiles.enabled_states([entry["unit"] for entry in entries], run)
     rows = []
     for entry in entries:
         unit = entry["unit"]
-        path = unit_file(units, unit)
+        path = unitfiles.unit_file(units, unit)
         rows.append({
-            "name": unit, "source": source_of(unit), "kind": "timer", "unit": unit, "file": str(path or ""), "task": "", "schedule": schedule_of(path, units),
+            "name": unit, "source": source_of(unit), "kind": "timer", "unit": unit, "file": str(path or ""), "task": "", "schedule": unitfiles.schedule_of(path, units),
             "next": epoch(entry.get("next"), MICRO), "last": epoch(entry.get("last"), MICRO), "on": states[unit] not in OFF_STATES,
-            "dropin": (units / f"{unit}.d" / DROP_IN).is_file(), "error": errors.get(unit, ""), "command": "",
+            "dropin": (units / f"{unit}.d" / unitfiles.DROP_IN).is_file(), "error": errors.get(unit, ""), "command": "",
         })
     return rows
 
 
-def task_files(repos: Path) -> list[Path]:
-    return sorted({path for depth in REPO_DEPTHS for path in repos.glob(f"{depth}/{TASK_FILE}") if path.is_file() and not path.is_symlink()})
-
-
-def read_tasks(repos: Path, path: Path) -> tuple[str, object, list] | None:
-    """Returns:
-        (text, data, tasks) of a task file read below repos without
-        following a link: tasks the list under "tasks", or data itself when
-        it is a list; None when unreadable or of another shape.
-    """
-    try:
-        text = sibling("nofollow").read_text(repos, path)
-        data = json.loads(text)
-    except (OSError, ValueError):
-        return None
-    tasks = data.get("tasks") if isinstance(data, dict) else data
-    return (text, data, tasks) if isinstance(tasks, list) else None
-
-
 def task_rows(repos: Path, errors: dict[str, str]) -> list[dict]:
-    rows = []
-    for path in task_files(repos):
-        found = read_tasks(repos, path)
+    rows, nofollow = [], sibling("nofollow")
+    for path in taskfiles.task_files(repos):
+        found = taskfiles.read_tasks(nofollow, repos, path)
         for task in found[2] if found else []:
             if not isinstance(task, dict) or not isinstance(task.get("id"), str) or not isinstance(task.get("cron"), str):
                 continue
@@ -334,7 +281,7 @@ def run_command(argv: list[str]) -> tuple[int, str]:
 
 
 def listed_timers(run: Runner) -> object:
-    code, out = run([*SYSTEMCTL, "list-timers", "--all", "--output=json"])
+    code, out = run([*unitfiles.SYSTEMCTL, "list-timers", "--all", "--output=json"])
     try:
         return json.loads(out) if code == 0 else []
     except ValueError:
@@ -347,86 +294,6 @@ def view(timers: object, units: Path, repos: Path, run: Runner, errors: dict[str
             error of its last change, shown on its row.
     """
     return timer_rows(timers, units, run, errors) + task_rows(repos, errors)
-
-
-def drop_in_text(schedule: dict) -> str:
-    lines = [f"OnCalendar={schedule['calendar']}"] if "calendar" in schedule else [f"OnCalendar=*-*-* {item}:00" for item in schedule["at"]]
-    return "[Timer]\nOnCalendar=\n" + "".join(f"{line}\n" for line in lines)
-
-
-def drop_in(units: Path, unit: str, schedule: dict) -> bool:
-    """Returns:
-        True when DIR/<unit>.d/schedule.conf changed: OnCalendar reset, then
-        one daily OnCalendar per time or the calendar.
-    """
-    path = units / f"{unit}.d" / DROP_IN
-    text = drop_in_text(schedule)
-    try:
-        if path.read_text(encoding="utf-8") == text:
-            return False
-    except OSError:
-        pass
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temp = path.with_name(f".{DROP_IN}.{os.getpid()}")
-    temp.write_text(text, encoding="utf-8")
-    temp.replace(path)
-    return True
-
-
-def remove_drop_in(units: Path, unit: str) -> bool:
-    path = units / f"{unit}.d" / DROP_IN
-    if not path.is_file():
-        return False
-    path.unlink()
-    return True
-
-
-def calendar_error(schedule: dict, run: Runner) -> str:
-    """Returns:
-        Why systemd-analyze refuses the calendar of schedule, "" for a
-        valid one or daily times.
-    """
-    if "calendar" not in schedule:
-        return ""
-    code, _ = run([*ANALYZE, schedule["calendar"]])
-    return "" if code == 0 else f"systemd-analyze refuses OnCalendar={schedule['calendar']}; the old schedule stays"
-
-
-def retimed(units: Path, unit: str, schedule: dict, run: Runner, errors: dict[str, str]) -> bool:
-    """Args:
-        schedule: {at} or {calendar} to write, or {} to remove the drop-in.
-
-    Returns:
-        Whether the drop-in changed; a refused calendar leaves it and goes
-        into errors.
-    """
-    if not schedule:
-        return remove_drop_in(units, unit)
-    error = calendar_error(schedule, run)
-    if error:
-        errors[unit] = error
-        return False
-    return drop_in(units, unit, schedule)
-
-
-def reload(retimed_units: list[str], run: Runner) -> list[list[str]]:
-    calls = [[*SYSTEMCTL, "daemon-reload"], *([*SYSTEMCTL, "try-restart", unit] for unit in retimed_units)] if retimed_units else []
-    for call in calls:
-        run(call)
-    return calls
-
-
-def switched(wanted: dict[str, bool], run: Runner) -> list[list[str]]:
-    """Returns:
-        The enable --now or disable --now calls made for each unit whose
-        enabled or disabled state differs from wanted; a masked, static or
-        missing unit is never switched.
-    """
-    states = enabled_states(list(wanted), run)
-    calls = [[*SYSTEMCTL, "enable" if on else "disable", "--now", unit] for unit, on in wanted.items() if states[unit] in SWITCHED and on != (states[unit] == "enabled")]
-    for call in calls:
-        run(call)
-    return calls
 
 
 def schedule_part(row: dict) -> dict:
@@ -444,10 +311,10 @@ def apply(rows: dict, overrides: dict, run: Runner, units: Path) -> tuple[list[s
     """
     wanted = {unit: (rows[name], bool(schedule_part(rows[name]))) for name, unit in UNITS.items()}
     wanted |= {unit: (row, True) for unit, row in overrides.items()}
-    present = {unit: value for unit, value in wanted.items() if unit_file(units, unit)}
+    present = {unit: value for unit, value in wanted.items() if unitfiles.unit_file(units, unit)}
     errors: dict[str, str] = {}
-    changed_units = [unit for unit, (row, timed) in present.items() if timed and retimed(units, unit, schedule_part(row), run, errors)]
-    calls = reload(changed_units, run) + switched({unit: row["on"] for unit, (row, _) in present.items()}, run)
+    changed_units = [unit for unit, (row, timed) in present.items() if timed and unitfiles.retimed(units, unit, schedule_part(row), run, errors)]
+    calls = unitfiles.reload(changed_units, run) + unitfiles.switched({unit: row["on"] for unit, (row, _) in present.items()}, run)
     return [" ".join(call[2:]) for call in calls], errors
 
 
@@ -455,61 +322,35 @@ def refresh(root: Path, units: Path, repos: Path, run: Runner, errors: dict[str,
     write(root, SCHEDULES_VIEW, {"at": time.time(), "rows": view(listed_timers(run), units, repos, run, errors)})
 
 
+def unit_refusal(unit: str, units: Path) -> str:
+    """Returns:
+        Why timer_change() leaves unit untouched, "" for a System timer
+        with a unit file.
+    """
+    if unit.startswith(HUB_PREFIX) or unit in UNITS.values() or not unit.endswith(".timer"):
+        return f"{unit} is first-party or no timer; the Schedules tab switches it through schedules.json"
+    if unitfiles.unit_file(units, unit) is None:
+        return f"{unit} has no unit file under {units} or {', '.join(map(str, unitfiles.SEARCHED))}"
+    return ""
+
+
 def timer_change(unit: str, args: argparse.Namespace, run: Runner, units: Path) -> tuple[list[str], str]:
     """Returns:
         The calls made for one System timer change and its error, "" when
         none; a first-party or unknown unit is refused untouched.
     """
-    if unit.startswith(HUB_PREFIX) or unit in UNITS.values() or not unit.endswith(".timer"):
-        return [], f"{unit} is first-party or no timer; the Schedules tab switches it through schedules.json"
-    if unit_file(units, unit) is None:
-        return [], f"{unit} has no unit file under {units} or {', '.join(map(str, SEARCHED))}"
+    refused = unit_refusal(unit, units)
+    if refused:
+        return [], refused
     if args.on is not None:
-        return [" ".join(call[2:]) for call in switched({unit: args.on}, run)], ""
+        return [" ".join(call[2:]) for call in unitfiles.switched({unit: args.on}, run)], ""
     errors: dict[str, str] = {}
     try:
         schedule = {} if args.reset else timing(unit, {"calendar": args.calendar} if args.calendar else {"at": args.at})
     except ValueError as error:
         return [], str(error)
-    calls = reload([unit], run) if retimed(units, unit, schedule, run, errors) else []
+    calls = unitfiles.reload([unit], run) if unitfiles.retimed(units, unit, schedule, run, errors) else []
     return [" ".join(call[2:]) for call in calls], errors.get(unit, "")
-
-
-def layout_of(text: str, data: object) -> tuple[dict, str] | None:
-    """Returns:
-        The json.dumps options and trailing text that give back text from
-        data exactly, None when no LAYOUTS entry does.
-    """
-    for layout in LAYOUTS:
-        dumped = json.dumps(data, ensure_ascii=False, **layout)
-        for tail in ("", "\n"):
-            if dumped + tail == text:
-                return layout, tail
-    return None
-
-
-def cron_change(path: Path, task_id: str, cron: str | None, repos: Path) -> str:
-    """Args:
-        cron: the new cron, or None to remove the task.
-
-    Returns:
-        Why the change was refused, "" once the file holds it with every
-        other byte kept.
-    """
-    if path not in task_files(repos):
-        return f"{path} is no task file below {repos}"
-    found = read_tasks(repos, path)
-    layout = layout_of(found[0], found[1]) if found else None
-    index = next((place for place, task in enumerate(found[2]) if isinstance(task, dict) and task.get("id") == task_id), None) if found else None
-    if layout is None or index is None:
-        return f"{path} holds no task {task_id} in a layout this script keeps byte for byte"
-    tasks = found[2]
-    if cron is None:
-        del tasks[index]
-    else:
-        tasks[index]["cron"] = cron
-    sibling("nofollow").rewrite(repos, path, json.dumps(found[1], ensure_ascii=False, **layout[0]) + layout[1], path.stat().st_mode & 0o777)
-    return ""
 
 
 def parsed(argv: list[str]) -> argparse.Namespace:
@@ -572,7 +413,7 @@ def host_change(root: Path, args: argparse.Namespace) -> int:
         calls, error = timer_change(args.unit, args, run_command, args.units)
         key = args.unit
     else:
-        calls, error = [], cron_change(args.file, args.id, args.cron, args.repos)
+        calls, error = [], taskfiles.cron_change(sibling("nofollow"), args.repos, args.file, args.id, args.cron)
         key = f"{args.file}#{args.id}"
     refresh(root, args.units, args.repos, run_command, {key: error} if error else {})
     for call in calls:
@@ -583,6 +424,33 @@ def host_change(root: Path, args: argparse.Namespace) -> int:
     return 0
 
 
+def check_row(root: Path, args: argparse.Namespace) -> int:
+    row = stored(root)[args.row]
+    if not row["on"]:
+        return OFF
+    if "every" in row:
+        print(row["every"])
+    return 0
+
+
+def print_view(_: Path, args: argparse.Namespace) -> int:
+    timers = json.loads(args.timers.read_text(encoding="utf-8")) if args.timers else listed_timers(run_command)
+    print(json.dumps(view(timers, args.units, args.repos, run_command, {}), indent=2))
+    return 0
+
+
+def apply_rows(root: Path, args: argparse.Namespace) -> int:
+    calls, errors = apply(stored(root), stored_units(root), run_command, args.units)
+    if args.command == "run":
+        refresh(root, args.units, args.repos, run_command, errors)
+    for call in calls:
+        print(call)
+    return 0
+
+
+COMMANDS = {"check": check_row, "set": set_row, "view": print_view, "apply": apply_rows, "run": apply_rows, "timer": host_change, "cron": host_change}
+
+
 def main(argv: list[str]) -> int:
     try:
         args = parsed(argv)
@@ -590,27 +458,7 @@ def main(argv: list[str]) -> int:
         print(__doc__, file=sys.stderr)
         return 2
     root = sibling("councilroot").root()
-    if args.command == "check":
-        row = stored(root)[args.row]
-        if not row["on"]:
-            return OFF
-        if "every" in row:
-            print(row["every"])
-        return 0
-    if args.command == "set":
-        return set_row(root, args)
-    if args.command in ("timer", "cron"):
-        return host_change(root, args)
-    if args.command == "view":
-        timers = json.loads(args.timers.read_text(encoding="utf-8")) if args.timers else listed_timers(run_command)
-        print(json.dumps(view(timers, args.units, args.repos, run_command, {}), indent=2))
-        return 0
-    calls, errors = apply(stored(root), stored_units(root), run_command, args.units)
-    if args.command == "run":
-        refresh(root, args.units, args.repos, run_command, errors)
-    for call in calls:
-        print(call)
-    return 0
+    return COMMANDS[args.command](root, args)
 
 
 if __name__ == "__main__":

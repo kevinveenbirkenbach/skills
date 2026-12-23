@@ -44,6 +44,7 @@ def load(name: str, path: Path):
 
 
 helper = load("kvb_schedules_helper", HELPER)
+nofollow = helper.sibling("nofollow")
 
 
 class Runner:
@@ -54,7 +55,7 @@ class Runner:
 
     def __call__(self, argv: list[str]) -> tuple[int, str]:
         self.calls.append(argv)
-        if argv[:2] == list(helper.ANALYZE[:2]):
+        if argv[:2] == list(helper.unitfiles.ANALYZE[:2]):
             return (1 if argv[-1] in self.refused else 0), ""
         if argv[2] == "is-enabled":
             states = [self.states.get(unit, "not-found") for unit in argv[3:]]
@@ -340,19 +341,19 @@ class TestHostChange(HelperCase):
                 repos = self.repos / f"i{indent}"
                 path = task_file(repos, TASKS, json.dumps(TASKS, indent=indent, ensure_ascii=False) + "\n")
                 before = path.read_text(encoding="utf-8")
-                self.assertEqual(helper.cron_change(path, "f08cfd39", "15 * * * *", repos), "")
+                self.assertEqual(helper.taskfiles.cron_change(nofollow, repos, path, "f08cfd39", "15 * * * *"), "")
                 after = path.read_text(encoding="utf-8")
                 self.assertEqual(after, before.replace('"7 * * * *"', '"15 * * * *"'))
-                self.assertEqual(helper.cron_change(path, "a1b2c3d4", None, repos), "")
+                self.assertEqual(helper.taskfiles.cron_change(nofollow, repos, path, "a1b2c3d4", None), "")
                 self.assertEqual([task["id"] for task in json.loads(path.read_text(encoding="utf-8"))["tasks"]], ["f08cfd39"])
 
     def test_a_cron_change_refuses_an_unlisted_file_an_unknown_task_and_an_unknown_layout(self):
         path = task_file(self.repos, TASKS, '{"tasks":  [ ]}')
-        self.assertIn("no task", helper.cron_change(path, "f08cfd39", "15 * * * *", self.repos))
+        self.assertIn("no task", helper.taskfiles.cron_change(nofollow, self.repos, path, "f08cfd39", "15 * * * *"))
         outside = self.base / "elsewhere" / ".claude" / "scheduled_tasks.json"
         outside.parent.mkdir(parents=True)
         outside.write_text(json.dumps(TASKS), encoding="utf-8")
-        self.assertIn("no task file", helper.cron_change(outside, "f08cfd39", "15 * * * *", self.repos))
+        self.assertIn("no task file", helper.taskfiles.cron_change(nofollow, self.repos, outside, "f08cfd39", "15 * * * *"))
         self.assertEqual(json.loads(outside.read_text(encoding="utf-8")), TASKS)
 
     def test_the_cron_command_refreshes_the_view_with_the_new_cron(self):
