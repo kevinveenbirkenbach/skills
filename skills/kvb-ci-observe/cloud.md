@@ -10,10 +10,11 @@ sub-skills inside the checkout. What differs:
   costs nothing.
 - **The first `poll` is the baseline.** What it prints was red before you came,
   what a later one prints is new.
-- **Yours or not.** `add` says it on stderr; yours is only the branch checked
-  out here. `not yours`: name in your answer what is red, its likely cause and
-  whether a newer run of that branch is green, then ack it. No commit, no
-  comment, no radio, no question to the owner, no re-run.
+- **Yours or not.** For a run, branch or pull request `add` says it on stderr;
+  yours is only the branch checked out here. `not yours`: name in your answer
+  what is red, its likely cause and whether a newer run of that branch is
+  green, then ack it. No commit, no comment, no radio, no question to the
+  owner, no re-run.
 - **Only `rest: run <id> is green` means green.** Exit 20 says that every run
   ended and every line is acked, and an acked line stays quiet on the next
   commit too. So ack your own line once the run of your fix is green; until
@@ -22,9 +23,9 @@ sub-skills inside the checkout. What differs:
 - **Nothing checked is not green.** Many workflows skip a draft pull request,
   and marking it ready is the owner's step: run the workflow's own commands
   here and report "not checked on GitHub".
-- **Not readable is not none.** Exit 3 names what GitHub refused. Report it as
-  open. Another repository than the session's is always refused; a retry
-  changes nothing.
+- **Not readable is not none.** Exit 3 names what was refused. Report it as
+  open and do not wait on it: a retry changes nothing. Another repository than
+  the session's is always refused.
 - **The radio is public.** `post "<text>"` of the script in the
   `kvb-org-radio` skill writes a comment below your pull request, at once.
   Take the line `track.py` printed; where its `<n>` says too little, the same
