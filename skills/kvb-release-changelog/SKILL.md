@@ -1,5 +1,7 @@
 ---
 name: kvb-release-changelog
+metadata:
+  cloud: true
 description: >
   Write the `pkgmgr release` message. Trigger on "release
   message", "changelog entry", before release cuts, or pkgmgr's
@@ -10,6 +12,9 @@ Read `reasons.md` next to this file when a rule does not fit or a lint
 finding is unclear, and `special.md` for: no tag, a failed previous-tag
 workflow, a test- or CI-only release, no `markdownlint-cli2`, a pasted pkgmgr
 rejection.
+
+In a cloud session (`CLAUDE_CODE_REMOTE=true`) read `cloud.md` next to this
+file first: it replaces the steps that need the owner or the laptop.
 
 ## 0. Listen, then brainstorm
 
@@ -39,7 +44,7 @@ git log --no-merges --format='%h %s%n%b' <tag>..HEAD
 ## 2. Sort into sections
 
 `feat`: Added, or Changed when it alters existing behaviour. `fix`, `perf`:
-Fixed. `!` or `BREAKING CHANGE:`: Breaking, plus one Upgrade notes line per
+Fixed. `BREAKING CHANGE:` or `!`: Breaking, plus one Upgrade notes line per
 required action. `docs`, `style`, `refactor`, `test`, `ci`, `build`,
 `chore`: omitted unless a user sees the effect. Dependency bumps: one
 line, or omitted. Order: Breaking, Added, Changed, Fixed, Version

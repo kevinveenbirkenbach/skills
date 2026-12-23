@@ -1,5 +1,7 @@
 ---
 name: kvb-release
+metadata:
+  cloud: true
 description: >
   Announce a release: write one brief since the last tag, hand each channel
   its slice.
@@ -9,6 +11,9 @@ One brief per release, read once: every channel writes from the brief, never
 from the changelog, so each fact lives in one place. This method holds no
 project facts; voice, channels, length bounds, links and templates come from
 the project's own `<prefix>-release-<channel>` skills.
+
+In a cloud session (`CLAUDE_CODE_REMOTE=true`) read `cloud.md` next to this
+file first: it replaces the steps that need the owner or the laptop.
 
 ## 1. Listen once
 

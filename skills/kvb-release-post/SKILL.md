@@ -1,5 +1,7 @@
 ---
 name: kvb-release-post
+metadata:
+  cloud: true
 description: >
   Write a release's short posts from its brief: LinkedIn, Mastodon, WhatsApp,
   Instagram.
@@ -9,6 +11,9 @@ A post earns one click: one hook, one link. Input: `brief.yml`
 and `listen.yml` from the `kvb-release` skill, the channel, and the project's
 channel facts (voice, hashtags, links, length bounds) when a project skill
 passes them. No project facts live here.
+
+In a cloud session (`CLAUDE_CODE_REMOTE=true`) read `cloud.md` next to this
+file first: it replaces the steps that need the owner or the laptop.
 
 ## 1. Listen
 
