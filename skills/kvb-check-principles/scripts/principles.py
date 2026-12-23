@@ -19,7 +19,7 @@ Output:
     touches a changed line, a lizard function when its span does, a jscpd
     clone when either side does. ruff reads Python files, lizard the
     languages it has a reader for, jscpd the whole tree for clone partners.
-    With --base an added line that switches lizard or jscpd off is a hit too.
+    An added line that switches lizard or jscpd off is a hit too.
 
 Exit codes:
     0 no hits, 1 hits, 2 usage error, git failure, no merge base (the message
@@ -109,6 +109,12 @@ class Target:
 
 @dataclass(frozen=True)
 class Scan:
+    """Args:
+        scratch: a folder outside the scanned repository. lizard and jscpd run
+            there, because they obey the settings files of the folder they
+            start in.
+    """
+
     base: Path
     scratch: Path
     targets: dict[str, Target]
@@ -152,24 +158,11 @@ def failed(result: subprocess.CompletedProcess) -> ScanError:
     return ScanError(f"{result.args[0]} exited {result.returncode}: {result.stderr.strip()}")
 
 
-def own_settings(scan: Scan, flag: str, text: str) -> list[str]:
-    """Returns:
-        With --base, flag and a file holding text, which the tool reads in
-        place of the settings the scanned branch brings along.
-    """
-    if scan.limits.base is None:
-        return []
-    file = scan.scratch / flag.strip("-")
-    file.write_text(text, encoding="utf-8")
-    return [flag, str(file)]
-
-
 def marks(scan: Scan) -> list[Hit]:
-    if scan.limits.base is None:
-        return []
     hits = []
     for name, target in scan.targets.items():
-        text = changed_lines.branch_text if target.path.suffix.lower() in LIZARD | PYTHON else changed_lines.read
+        judged = scan.limits.base is not None and target.path.suffix.lower() in LIZARD | PYTHON
+        text = changed_lines.branch_text if judged else changed_lines.git_text
         for number, line in enumerate(text(target.path).split("\n"), 1):
             if target.overlaps(number, number) and (mark := MARK.search(line)):
                 hits.append(Hit(name, number, "waiver", "principles.py", f"{mark[0]!r} switches a tool off"))
@@ -227,10 +220,10 @@ def lizard(scan: Scan) -> list[Hit]:
     limits = scan.limits
     result = run(
         [
-            "lizard", *own_settings(scan, "--whitelist", ""), "--warnings_only", "--CCN", str(limits.ccn), "--arguments", str(limits.params),
+            "lizard", "--warnings_only", "--CCN", str(limits.ccn), "--arguments", str(limits.params),
             "--Threshold", f"nloc={limits.nloc}", *paths,
         ],
-        scan.base,
+        scan.scratch,
     )
     if result.returncode not in (0, 1):
         raise failed(result)
@@ -258,10 +251,10 @@ def jscpd(scan: Scan) -> list[Hit]:
     output.mkdir()
     result = run(
         [
-            "jscpd", *own_settings(scan, "--config", "{}"), "--min-tokens", str(scan.limits.min_tokens), "--reporters", "json", "--output", str(output),
+            "jscpd", "--min-tokens", str(scan.limits.min_tokens), "--reporters", "json", "--output", str(output),
             "--absolute", "--silent", str(scan.base), *extra,
         ],
-        scan.base,
+        scan.scratch,
     )
     report = output / REPORT
     if not report.is_file():

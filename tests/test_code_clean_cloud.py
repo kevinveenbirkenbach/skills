@@ -22,6 +22,7 @@ from code_clean_cloud_support import (
     DEFAULTS,
     EVERY,
     LONG,
+    MODES,
     OLD,
     PRINCIPLES,
     REAL,
@@ -114,6 +115,18 @@ class TestBase(CloudCase):
         self.assertEqual(done.stdout.split("\t")[0], "cart.py:2")
         self.assertIn("disk.img", done.stderr)
 
+    def test_a_huge_file_git_calls_binary_is_named_in_the_other_modes_too(self):
+        disk = self.repo / "disk.img"
+        disk.write_bytes(bytes(17 * 1024**2))
+        self._write({"cart.py": COMMENT})
+        self._git("add", ".")
+        for mode in ((), ("--staged",)):
+            with self.subTest(mode=mode):
+                done = self._run(COMMENTS, *mode)
+                self.assertEqual(done.stdout.split("\t")[0], "cart.py:2")
+                self.assertIn("disk.img", done.stderr)
+            disk.write_bytes(b"")
+
     def test_a_branch_whose_lines_are_not_in_the_work_tree_is_no_pass(self):
         (self.repo / "out").mkdir()
         self._commit({"out/cart.py": COMMENT, "kept.py": "x = 1\n"})
@@ -149,9 +162,12 @@ class TestBase(CloudCase):
 
     def test_the_branch_hides_no_line_by_its_own_settings(self):
         hiding = {".gitattributes": "*.py -diff\n", ".jscpd.json": '{"ignore": ["**/*.py"]}\n', "whitelizard.txt": "report\n"}
-        self._commit({**hiding, "cart.py": COMMENT, "quote.py": COPY, "report.py": LONG})
-        self.assertEqual(self._places(COMMENTS, "--base", "origin/main"), ["cart.py:2"])
-        self.assertEqual(self._places(PRINCIPLES, "--base", "origin/main"), ["quote.py:2", "report.py:1"])
+        self._write({**hiding, "cart.py": COMMENT, "quote.py": COPY, "report.py": LONG, "run.sh": "# now we run\n# \0\n"})
+        self._git("add", ".")
+        for mode in MODES:
+            with self.subTest(mode=mode):
+                self.assertEqual(self._places(COMMENTS, *mode), ["cart.py:2", "run.sh:1", "run.sh:2"])
+                self.assertEqual(self._places(PRINCIPLES, *mode), ["quote.py:2", "report.py:1"])
 
     def test_a_repository_without_an_index_or_with_a_colon_in_its_path(self):
         self._commit({"cart.py": COMMENT})
@@ -309,9 +325,11 @@ class TestCleanCloud(CloudCase):
 
     def test_a_mark_that_switches_a_tool_off_is_a_hit(self):
         for words in (("lizard", " forgives"), ("GENERATED", " CODE"), ("jscpd", ":ignore-start")):
-            with self.subTest(mark=words[0]):
-                self._write({"cart.py": f"x = 1\n# {''.join(words)}\n"})
-                self.assertEqual(self._places(PRINCIPLES, "--base", "origin/main"), ["cart.py:2"])
+            self._write({"cart.py": f"x = 1\n# {''.join(words)}\n"})
+            self._git("add", ".")
+            for mode in MODES:
+                with self.subTest(mark=words[0], mode=mode):
+                    self.assertEqual(self._places(PRINCIPLES, *mode), ["cart.py:2"])
 
     def test_a_waiver_file_counts_only_when_the_branch_adds_to_it(self):
         self._write({".nocheck": "# nocheck: coding -- agreed\n"})
