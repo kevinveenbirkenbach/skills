@@ -8,6 +8,8 @@ Args:
         ones do not.
     --git-dir: path of a local clone, fetched.
     --ref: the default branch to scan, e.g. origin/main.
+    --open: read the open issues from REST instead of stdin, where `gh issue`
+        is refused.
     --json: print the result as JSON instead of tab-separated lines.
 
 Output:
@@ -15,17 +17,19 @@ Output:
     mention, the short shas.
 
 Exit codes:
-    0 done, 2 usage error.
+    0 done, 2 usage error, GitHub did not answer, or a shallow clone in a
+    cloud session (CLAUDE_CODE_REMOTE=true).
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 
-from issues import PATTERN, fail
+from issues import PATTERN, fail, pages
 
 
 def references(log: str, own: str, open_issues: set[int]) -> dict[int, dict]:
@@ -44,15 +48,23 @@ def references(log: str, own: str, open_issues: set[int]) -> dict[int, dict]:
     return found
 
 
+def shallow(git_dir: str) -> bool:
+    asked = subprocess.run(["git", "rev-parse", "--is-shallow-repository"], cwd=git_dir, capture_output=True, text=True, check=False)
+    return asked.stdout.strip() == "true"
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--repo", required=True)
     parser.add_argument("--git-dir", required=True)
     parser.add_argument("--ref", required=True)
+    parser.add_argument("--open", action="store_true")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
+    if os.environ.get("CLAUDE_CODE_REMOTE") == "true" and shallow(args.git_dir):
+        fail("this clone is shallow, older fixes are missing: git fetch --unshallow origin")
     try:
-        issues = json.load(sys.stdin)
+        issues = [row for row in pages(f"repos/{args.repo}/issues?state=open") if "pull_request" not in row] if args.open else json.load(sys.stdin)
         open_issues = {int(issue["number"]) for issue in issues}
     except (ValueError, TypeError, KeyError):
         fail("stdin is not the JSON of gh issue list --json number")
