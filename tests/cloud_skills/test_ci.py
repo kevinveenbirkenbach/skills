@@ -55,7 +55,7 @@ world = json.loads((here / "world.json").read_text())
 
 def end(status, body, error=""):
     etag = '"' + hashlib.sha256(body.encode()).hexdigest() + '"'
-    if f"If-None-Match: {etag}" in argv:
+    if f"If-None-Match: {etag}" in argv and not error:
         status, body, error = 304, "", "gh: HTTP 304"
     with (here / "calls").open("a") as calls:
         calls.write(f"{status} {' '.join(argv)}\\n")
@@ -72,7 +72,7 @@ if argv[0] != "api" or argv[1] == "graphql":
     end(403, "", "HTTP 403: GitHub GraphQL is not available from Claude Code sessions")
 if "--allow-escape-sequences" in argv:
     end(0, "", "unknown flag: --allow-escape-sequences\\n\\nUsage:  gh api <endpoint> [flags]")
-path = next(item for item in argv if item.startswith("/repos/"))
+path = next(item for item in argv if item.startswith("/"))
 page = int((re.search(r"[?&]page=([0-9]+)", path) or [0, 1])[1])
 size = int((re.search(r"per_page=([0-9]+)", path) or [0, 30])[1])
 known = path.split("?")[0] if path.split("?")[0] in world["answers"] else re.sub(r"[?&](per_page|page)=[0-9]+", "", path)
@@ -86,8 +86,8 @@ end(200, "".join(json.dumps(item) + "\\n" for item in items) if "--jq" in argv e
 '''
 
 
-def pull(state: str) -> dict:
-    return {"text": json.dumps({"state": state, "user": {"login": "owner"}, "head": {"sha": HEAD, "ref": BRANCH, "repo": {"full_name": REPO}}})}
+def pull(opener: str = "owner", branch: str = BRANCH) -> dict:
+    return {"text": json.dumps({"state": "open", "user": {"login": opener}, "head": {"sha": HEAD, "ref": branch, "repo": {"full_name": REPO}}})}
 
 
 def run_meta(branch: str) -> dict:
@@ -125,7 +125,7 @@ class CloudCase(unittest.TestCase):
         self.env = {"PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}", "HOME": str(self.home), "CLAUDE_CODE_REMOTE": "true"}
         for argv in (["init", "-q", "-b", BRANCH], ["remote", "add", "origin", f"https://github.com/{REPO}.git"]):
             subprocess.run(["git", *argv], cwd=self.repo, env=self.env, check=True)
-        self.answers = {BASE: {"text": "trunk\n"}}
+        self.answers = {BASE: {"text": "trunk\n"}, "/user": {"text": "owner\n"}}
         self.world()
 
     def world(self, laptop: list | None = None, **more: dict) -> None:
@@ -134,6 +134,14 @@ class CloudCase(unittest.TestCase):
 
     def answer(self, path: str, answer: dict) -> None:
         self.world(**{path: answer})
+
+    def talk(self, talk: list, threads: list, reviews: list = (), of: dict | None = None) -> None:
+        self.answer("pulls/42", of or pull())
+        self.answer("issues/42/comments", {"items": talk})
+        self.answer("pulls/42/reviews", {"items": list(reviews)})
+        self.answer("pulls/42/comments", {"items": [item for thread in threads for item in thread]})
+        rows = [{"resolved": False, "path": "a.py", "line": line, "comment_ids": [item["id"] for item in thread]} for line, thread in enumerate(threads, 4)]
+        self.answer("pulls/42/ccr/review_threads", {"text": json.dumps(rows)})
 
     def calls(self) -> list[str]:
         log = self.bin / "calls"
@@ -187,6 +195,7 @@ class TestArtifacts(CloudCase):
         done = self.failures()
         self.assertEqual(done.returncode, 1)
         self.assertIn("log not readable, its cause is open: failure deploy (3)", done.stderr)
+        self.assertIn("no log for 1 jobs (1 failure; 1 not readable, ", done.stdout)
         everything = done.stdout + done.stderr + "".join(path.read_text(encoding="utf-8") for path in self.home.rglob("*") if path.is_file())
         self.assertNotIn("SECRET", everything)
 
@@ -197,12 +206,20 @@ class TestArtifacts(CloudCase):
 
     def test_an_expired_log_is_no_refusal(self):
         self.answer("actions/jobs/3/logs", {"error": "gh: Gone (HTTP 410)"})
-        self.assertEqual(self.failures().returncode, 0)
+        done = self.failures()
+        self.assertEqual(done.returncode, 0)
+        self.assertIn("(1 failure; never started or expired)", done.stdout)
+
+    def test_a_refused_list_of_artifacts_is_not_none(self):
+        for answer, code, last in (({"items": []}, 0, "  none"), ({"error": "gh: Forbidden (HTTP 403)"}, 1, "  not readable: gh: Forbidden (HTTP 403)")):
+            self.answer("actions/runs/7/artifacts", answer)
+            done = self.failures("--artifacts")
+            self.assertEqual((done.returncode, done.stdout.splitlines()[-1]), (code, last))
 
 
 class TestTrack(CloudCase):
     def red(self) -> str:
-        self.answer("pulls/42", pull("open"))
+        self.answer("pulls/42", pull())
         self.answer(f"actions/runs?head_sha={HEAD}", {"items": [run(7, "failure")]})
         self.answer("actions/runs/7/jobs", {"items": [job(1, "failure"), job(2, "success")]})
         self.answer("actions/jobs/1/logs", {"text": LOG})
@@ -248,8 +265,31 @@ class TestTrack(CloudCase):
                 self.track("add", "pr", REPO, "42")
                 self.assertIn(f"rest: run 8 {said_so}", self.track("poll", target).stderr)
 
+    def test_a_refused_log_hides_no_other_red_job_and_a_rate_limit_is_asked_again(self):
+        target = self.red()
+        self.answer(f"actions/runs?head_sha={HEAD}", {"items": [run(8, "failure"), run(7, "failure")]})
+        self.answer("actions/runs/8/jobs", {"items": [{**job(3, "failure"), "name": "lint"}]})
+        self.answer("actions/jobs/3/logs", {"error": "gh: API rate limit exceeded (HTTP 403)"})
+        self.assertEqual(self.track("poll", target).returncode, 3)
+        self.answer("actions/jobs/3/logs", {"error": "gh: Resource not accessible by integration (HTTP 403)"})
+        done = self.track("poll", target)
+        found = {line.split("\t")[2]: line.split("\t")[4] for line in done.stdout.splitlines()}
+        self.assertEqual((done.returncode, set(found)), (10, {"lint", "deploy"}), done.stderr)
+        self.assertIn("log not readable, its cause is open", found["lint"])
+        self.assertIn("rest: run 7 is red", done.stderr)
+
+    def test_a_run_that_is_red_again_within_one_wait_is_said_to_be_red_again(self):
+        self.red()
+        notes = io.StringIO()
+        with mock.patch.dict(os.environ, self.env), contextlib.redirect_stderr(notes):
+            rest = self.module("rest")
+            for end in ("failure", "failure", None, "failure"):
+                self.answer("actions/runs/7/jobs", {"items": [job(1, end)]})
+                self.assertEqual(rest.gh(["api", f"{BASE}/actions/runs/7/jobs", "--jq", "."])[0], 0)
+        self.assertEqual([line.split(":")[1] for line in notes.getvalue().splitlines()], [" run 7 is red", " run 7 is not done", " run 7 is red"])
+
     def test_add_tells_the_own_pull_request_from_another_ones(self):
-        self.answer("pulls/42", pull("open"))
+        self.answer("pulls/42", pull())
         self.assertIn("rest: yours", self.track("add", "pr", REPO, "42").stderr)
         subprocess.run(["git", "checkout", "-q", "-b", "other"], cwd=self.repo, env=self.env, check=True)
         self.assertIn("rest: not yours", self.track("add", "pr", REPO, "42").stderr)
@@ -284,36 +324,38 @@ class TestTrack(CloudCase):
         self.assertEqual({line.split("\t")[2] for line in done.stdout.splitlines()}, {f"#{number}" for number in range(1, 104) if number != 5})
 
     def test_a_word_of_the_owner_is_news_and_the_agents_own_is_not_though_both_share_a_login(self):
-        self.answer("pulls/42", pull("open"))
-        self.answer("issues/42/comments", {"items": [said(1, "bot", "Score 80"), said(2, "owner", f"Fixed.{FOOTER}"), said(3, "owner", "Please also check the log")]})
-        self.answer("pulls/42/comments", {"items": [said(11, "bot", "unchecked index"), said(12, "owner", f"Fixed in abc.{FOOTER}"), said(13, "bot", "typo")]})
-        threads = [{"resolved": False, "path": "a.py", "line": 4, "comment_ids": [11, 12]}, {"resolved": False, "path": "b.py", "line": 5, "comment_ids": [13]}]
-        self.answer("pulls/42/ccr/review_threads", {"text": json.dumps(threads)})
+        self.talk([said(1, "bot", "Score 80"), said(2, "owner", f"Fixed.{FOOTER}"), said(3, "owner", "Please also check the log")],
+                  [[said(11, "bot", "unchecked index"), said(12, "owner", f"Fixed in abc.{FOOTER}")], [said(13, "bot", "typo")]])
         target = self.add("comments", REPO, "42")[0]
         found = {tuple(line.split("\t")[2::2]) for line in self.track("poll", target).stdout.splitlines()}
-        self.assertEqual(found, {("comment bot", "Score 80"), ("comment owner", "Please also check the log"), ("thread bot", "a.py:4 unchecked index"), ("thread bot", "b.py:5 typo")})
+        self.assertEqual(found, {("comment bot", "Score 80"), ("comment owner", "Please also check the log"), ("thread bot", "a.py:4 unchecked index"), ("thread bot", "a.py:5 typo")})
+
+    def test_every_word_but_a_sessions_is_news_whoever_opened_the_pull_request(self):
+        reviews = [said(21, "owner", "Revert this") | {"state": "COMMENTED"}, said(22, "bot", "") | {"state": "APPROVED"}, said(23, "owner", "half a thought") | {"state": "PENDING"}]
+        for of in (pull(branch="cloud/other"), pull(opener="bot")):
+            with self.subTest(of=of):
+                shutil.rmtree(self.home / "council", ignore_errors=True)
+                self.talk([said(1, "bot", "Leak"), said(2, "owner", "Stop"), said(3, "owner", f"a radio post{FOOTER}")],
+                          [[said(11, "bot", "typo"), said(12, "owner", "Please keep it"), said(13, "owner", f"Kept.{FOOTER}")]], reviews, of)
+                done = self.track("poll", self.add("comments", REPO, "42")[0])
+                self.assertEqual({line.split("\t")[4] for line in done.stdout.splitlines()}, {"Leak", "Stop", "Revert this", "a.py:4 Please keep it"}, done.stderr)
 
     def test_a_reply_that_quotes_the_agents_footer_is_the_owners(self):
-        self.answer("pulls/42", pull("open"))
         quote = "".join(f"> {line}\n" for line in f"Fixed.{FOOTER}".splitlines())
-        self.answer("issues/42/comments", {"items": [said(1, "owner", f"{quote}\nNo, please revert that")]})
-        self.answer("pulls/42/comments", {"items": []})
-        self.answer("pulls/42/ccr/review_threads", {"text": "[]"})
+        self.talk([said(1, "owner", f"{quote}\nNo, please revert that")], [])
         done = self.track("poll", self.add("comments", REPO, "42")[0])
         self.assertEqual((done.returncode, done.stdout.split("\t")[2]), (10, "comment owner"), done.stderr)
 
     def test_a_post_of_the_agent_hides_no_word_said_before_it(self):
-        self.answer("pulls/42", pull("open"))
-        self.answer("issues/42/comments", {"items": [said(1, "owner", "Stop"), {**said(2, "owner", "a radio post"), "performed_via_github_app": {"slug": "claude"}}]})
-        self.answer("pulls/42/comments", {"items": [said(11, "bot", "typo"), said(12, "owner", "Do not rename it"), said(13, "owner", f"Renamed.{FOOTER}")]})
-        self.answer("pulls/42/ccr/review_threads", {"text": json.dumps([{"resolved": False, "path": "a.py", "line": 4, "comment_ids": [11, 12, 13]}])})
+        talk = [said(1, "owner", "Stop"), {**said(2, "owner", "a radio post"), "performed_via_github_app": {"slug": "claude"}}]
+        thread = [said(11, "bot", "typo"), said(12, "owner", "Do not rename it"), said(13, "owner", f"Renamed.{FOOTER}")]
+        self.talk(talk, [thread])
         target = self.add("comments", REPO, "42")[0]
         done = self.track("poll", target)
         self.assertEqual({line.split("\t")[4] for line in done.stdout.splitlines()}, {"Stop", "a.py:4 Do not rename it"}, done.stderr)
         for line in done.stdout.splitlines():
             self.track("ack", line.split("\t")[0], "--verdict", "answered")
-        self.answer("pulls/42/comments", {"items": [said(11, "bot", "typo"), said(12, "owner", "Do not rename it"), said(13, "owner", f"Renamed.{FOOTER}"), said(14, "owner", f"Undone.{FOOTER}")]})
-        self.answer("pulls/42/ccr/review_threads", {"text": json.dumps([{"resolved": False, "path": "a.py", "line": 4, "comment_ids": [11, 12, 13, 14]}])})
+        self.talk(talk, [[*thread, said(14, "owner", f"Undone.{FOOTER}")]])
         self.assertEqual(self.track("poll", target).stdout, "")
 
     def test_a_refused_kind_of_alert_stays_an_error_and_never_hides_the_other(self):
@@ -394,8 +436,8 @@ class TestNineMinutes(CloudCase):
 
 
 class TestWait(CloudCase):
-    def wait(self, probe: str) -> subprocess.CompletedProcess:
-        return self.script("kvb-ci-observe/scripts/wait.py", "--interval", "1", "--timeout", "1", probe)
+    def wait(self, *probes: str) -> subprocess.CompletedProcess:
+        return self.script("kvb-ci-observe/scripts/wait.py", "--interval", "1", "--timeout", "1", *probes)
 
     def test_a_change_between_two_calls_is_reported_once(self):
         log = self.base / "a.log"
@@ -411,10 +453,15 @@ class TestWait(CloudCase):
         shutil.copytree(self.repo, copy)
         commit = ["git", "-c", "user.name=A", "-c", "user.email=a@example.org", "-c", "commit.gpgsign=false", "commit", "-q", "--allow-empty", "--no-verify", "-m", "a"]
         subprocess.run(commit, cwd=copy, env=self.env, check=True)
-        probe = f"ref:{copy}:HEAD"
-        self.assertEqual(self.wait(probe).returncode, 0)
+        log = self.base / "a.log"
+        words = (f"log:{log}:ERROR", f"ref:{copy}:HEAD")
+        self.assertEqual(self.wait(*words).returncode, 0)
         shutil.rmtree(copy)
-        self.assertEqual([self.wait(probe).returncode for _ in range(2)], [10, 3])
+        self.assertEqual([self.wait(*words).returncode for _ in range(2)], [10, 3])
+        log.write_text("ERROR\n", encoding="utf-8")
+        done = self.wait(*words)
+        self.assertEqual((done.returncode, done.stdout), (10, f"{words[0]}: 0 -> 1\n"))
+        self.assertEqual(self.wait(*words).returncode, 3)
 
     def test_a_change_beside_a_probe_that_was_gone_is_still_reported(self):
         log = self.base / "a.log"

@@ -634,7 +634,7 @@ def parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = parser().parse_args(argv)
-    clients = Clients(REST.gh if REST.cloud() else gh, hotfix_hint)
+    clients = Clients(REST.tracked if REST.cloud() else gh, hotfix_hint)
     try:
         folder = COUNCIL.directory(COUNCIL.root(), "track")
         if args.command == "add":

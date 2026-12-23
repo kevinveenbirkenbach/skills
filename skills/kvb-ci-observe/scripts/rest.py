@@ -13,9 +13,9 @@ Environment:
         the rate limit, and each job log, which never changes again.
 
 Output:
-    Notes go to stderr as `rest: <note>`, each once per process: whether a run
-    is red, green or still going, since an acked line stays quiet on the next
-    commit too; a commit without a run and a run whose jobs were all skipped
+    Notes go to stderr as `rest: <note>`, each once until it changes: whether
+    a run is red, green or still going, since an acked line stays quiet on the
+    next commit too; a commit without a run and a run whose jobs were all skipped
     checked nothing.
 """
 
@@ -55,12 +55,13 @@ PER_PAGE = re.compile(r"[?&]per_page=(\d+)")
 SIGNED = re.compile(r"(https://[^/\s\"]+)/[^\s\"]*")
 ORIGIN = re.compile(r"[/:]([\w.-]+/[\w.-]+?)(?:\.git)?/?$")
 LOG = re.compile(r"/actions/jobs/\d+/logs$")
+BARRED = re.compile(r"^(?!.*rate limit).*(?:Forbidden|HTTP 403)", re.IGNORECASE)
 ALERTS = re.compile(r"/(?:code|secret)-scanning/alerts")
 HEAD_RUNS = re.compile(r"/actions/runs\?head_sha=(\w+)")
 RUN_JOBS = re.compile(r"/actions/runs/(\d+)/jobs")
 RUN = re.compile(r"/actions/runs/(\d+)$")
 ENDS: dict[str, str | None] = {}
-NOTED: set[str] = set()
+NOTED: dict[str, str] = {}
 
 
 class Refused(Exception):
@@ -101,11 +102,14 @@ def plain(text: str) -> str:
     return "".join(char if char.isprintable() else " " for char in text)
 
 
-def note(text: str) -> None:
-    text = plain(text)
-    if text not in NOTED:
-        NOTED.add(text)
-        print(f"rest: {text}", file=sys.stderr)
+def note(topic: str, text: str = "") -> None:
+    """Args:
+        topic: what the line is about, and its first words.
+        text: what is said of it now; the same twice in a row is said once.
+    """
+    if NOTED.get(topic) != text:
+        NOTED[topic] = text
+        print(f"rest: {plain(topic + text)}", file=sys.stderr)
 
 
 @functools.cache
@@ -264,11 +268,11 @@ def whose(repo: str | None, branch: str | None) -> str:
 
 def pull(repo: str, number: str) -> dict:
     """Returns:
-        {state, author, repo, branch} of the pull request.
+        {state, repo, branch} of the pull request.
     """
     found = json.loads(get(f"/repos/{repo}/pulls/{number}"))
     head = found["head"]
-    return {"state": found["state"].upper(), "author": found["user"]["login"], "repo": (head["repo"] or {}).get("full_name"), "branch": head["ref"]}
+    return {"state": found["state"].upper(), "repo": (head["repo"] or {}).get("full_name"), "branch": head["ref"]}
 
 
 def announce(args: argparse.Namespace) -> None:
@@ -309,11 +313,11 @@ def issues(argv: list[str]) -> str:
     return json.dumps([{"number": item["number"], "title": item["title"]} for item in listing(path) if "pull_request" not in item])
 
 
-def node(item: dict, author: str | None) -> dict:
+def node(kind: str, item: dict, me: str) -> dict:
     """Args:
-        item: a comment as REST gives it.
-        author: the login the session writes under, None on a pull request
-            that is not its own.
+        kind: comment or review, as each counts its ids on its own.
+        item: one of them as REST gives it.
+        me: the login the session writes under, as the owner does.
 
     Returns:
         The comment as GraphQL gives it, by SESSION when a session wrote it:
@@ -322,7 +326,7 @@ def node(item: dict, author: str | None) -> dict:
     """
     login = (item["user"] or {}).get("login")
     marked = (item.get("performed_via_github_app") or {}).get("slug") == APP or MARK.search(item["body"])
-    return {"id": f"comment-{item['id']}", "author": {"login": SESSION if login == author and marked else login}, "body": item["body"]}
+    return {"id": f"{kind}-{item['id']}", "author": {"login": SESSION if login == me and marked else login}, "body": item["body"]}
 
 
 def thread(item: dict, notes: dict[int, dict]) -> dict:
@@ -342,22 +346,25 @@ def thread(item: dict, notes: dict[int, dict]) -> dict:
 
 def comments(argv: list[str]) -> str:
     """Returns:
-        The answer to track.py's COMMENTS query. The agent and the owner
-        write under one login, so the author of the session's own pull request
-        is SESSION. None of its comments answers what was said before, as
-        radio posts are among them, so those of the conversation come first.
+        The answer to track.py's COMMENTS query, the summary of each review
+        among the conversation. The agent and the owner write under one login,
+        so the author is SESSION, whoever opened the pull request. None of its
+        comments answers what was said before, as radio posts are among them,
+        so those of the conversation come first.
     """
     fields = dict(value.split("=", 1) for flag, value in itertools.pairwise(argv) if flag in ("-f", "-F"))
     repo, number = f"{fields['owner']}/{fields['name']}", fields["number"]
     found = pull(repo, number)
-    author = found["author"] if mine(found["repo"], found["branch"]) else None
+    me = get("/user", ".login").strip()
     note(whose(found["repo"], found["branch"]))
 
     threads = json.loads(get(f"/repos/{repo}/pulls/{number}/ccr/review_threads"))
-    notes = {item["id"]: node(item, author) for item in listing(f"/repos/{repo}/pulls/{number}/comments")}
-    talk = sorted((node(item, author) for item in listing(f"/repos/{repo}/issues/{number}/comments")), key=lambda item: item["author"]["login"] != SESSION)
+    notes = {item["id"]: node("comment", item, me) for item in listing(f"/repos/{repo}/pulls/{number}/comments")}
+    talk = [node("comment", item, me) for item in listing(f"/repos/{repo}/issues/{number}/comments")]
+    talk += [node("review", item, me) for item in listing(f"/repos/{repo}/pulls/{number}/reviews") if item["body"] and item["state"] != "PENDING"]
+    talk.sort(key=lambda item: item["author"]["login"] != SESSION)
     nodes = [thread(item, notes) for item in threads]
-    answer = {"state": found["state"], "author": {"login": SESSION if author else found["author"]}, "reviewThreads": {"nodes": nodes}, "comments": {"nodes": talk}}
+    answer = {"state": found["state"], "author": {"login": SESSION}, "reviewThreads": {"nodes": nodes}, "comments": {"nodes": talk}}
     return json.dumps({"data": {"repository": {"pullRequest": answer}}})
 
 
@@ -402,7 +409,7 @@ def judge(path: str, text: str) -> None:
     if run:
         ENDS[run[1]] = json.loads(text)["conclusion"]
     if jobs:
-        note(f"run {jobs[1]} {verdict([json.loads(line) for line in text.splitlines()], ENDS.get(jobs[1]))}")
+        note(f"run {jobs[1]} ", verdict([json.loads(line) for line in text.splitlines()], ENDS.get(jobs[1])))
 
 
 def named(text: str) -> str:
@@ -442,3 +449,14 @@ def gh(argv: list[str]) -> tuple[int, str, str]:
         return 0, answer(argv), ""
     except Refused as error:
         return 1, "", str(error)
+
+
+def tracked(argv: list[str]) -> tuple[int, str, str]:
+    """Returns:
+        gh() for track.py, a log that is BARRED as one line saying so: its
+        error would hide every other red job of the commit, on each look.
+    """
+    code, stdout, stderr = gh(argv)
+    if code and any(map(LOG.search, argv)) and BARRED.search(stderr):
+        return 0, f"log not readable, its cause is open: {stderr}", ""
+    return code, stdout, stderr
