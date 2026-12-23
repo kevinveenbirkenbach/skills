@@ -32,8 +32,6 @@ HAND_BACK = "Hand-back:\nVerdict: ready, done\nScore: 90\nEvidence: proven\nResi
 
 
 class CloudCase(unittest.TestCase):
-    """The eight skills beside one stand-in, in an empty home of a cloud session."""
-
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -256,11 +254,11 @@ class TestCoordinate(RepositoryCase):
         self.pulls = [self.pull(1, "cloud/mine", self.head)]
         self.answers = {"repos/o/r/pulls": self.pulls, "repos/o/r/pulls/1/files": [{"filename": "a.py"}], "repos/o/r/issues/1/comments": []}
 
-    def pull(self, number: int, branch: str, commit: str = "0" * 40) -> dict:
+    def pull(self, number: int, branch: str, commit: str) -> dict:
         return {"number": number, "head": {"ref": branch, "sha": commit, "repo": {"full_name": "o/r"}}}
 
     def other(self, number: int, branch: str, files: list[dict]) -> None:
-        self.pulls.append(self.pull(number, branch))
+        self.pulls.append(self.pull(number, branch, "0" * 40))
         self.answers[f"repos/o/r/pulls/{number}/files"] = files
 
     def overlap(self, *args: str) -> subprocess.CompletedProcess:

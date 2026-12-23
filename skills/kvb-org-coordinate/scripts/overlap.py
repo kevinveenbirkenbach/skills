@@ -153,6 +153,49 @@ def told(repo: str, number: int, lines: list[str]) -> bool:
     return True
 
 
+def cloud_pulls(repo: str, home: str, branch: str) -> tuple[list[dict], list[dict]]:
+    """Args:
+        repo: the repository of the pull requests.
+        home: the repository the branch is pushed to.
+        branch: the branch checked out here.
+
+    Returns:
+        The open pull request of branch, if it has one, and those of the
+        other cloud/* branches; a fork may hold a branch of the same name.
+    """
+    own, others = [], []
+    for pull in pages(f"repos/{repo}/pulls?state=open"):
+        head = pull["head"]
+        source = (head["repo"] or {"full_name": ""})["full_name"]
+        if (head["ref"], source.lower()) == (branch, home.lower()):
+            own.append(pull)
+        elif head["ref"].startswith(PREFIX):
+            others.append(pull)
+    return own, others
+
+
+def changed(repo: str, own: list[dict], paths: list[str]) -> set[str]:
+    """Returns:
+        The paths, the files of the own pull request, and what commits after
+        it and edits change.
+    """
+    start = own[0]["head"]["sha"] if own else "HEAD"
+    return set(paths) | local(start) | {path for pull in own for path in touched(repo, pull)}
+
+
+def found(lines: list[str], empty: list[str], compared: str) -> list[str]:
+    """Args:
+        lines: the overlaps of overlaps().
+        empty: the pull requests of overlaps() without a file yet.
+        compared: how much was compared.
+
+    Returns:
+        What to print about them.
+    """
+    first = [f"overlap: {line}" for line in lines] if lines else [f"no overlap: {compared}"]
+    return first + [f"no files yet: {name}" for name in empty]
+
+
 def looked(args: argparse.Namespace) -> int:
     """Raises:
         Silent: GitHub or git gave no answer.
@@ -160,20 +203,16 @@ def looked(args: argparse.Namespace) -> int:
     home = origin()
     repo = args.repo or home
     branch = run(["git", "branch", "--show-current"]).strip()
-    pulls = [pull for pull in pages(f"repos/{repo}/pulls?state=open") if pull["head"]["ref"].startswith(PREFIX)]
-    own = [pull for pull in pulls if pull["head"]["ref"] == branch and ((pull["head"]["repo"] or {}).get("full_name") or "").lower() == home.lower()]
-    others = [pull for pull in pulls if pull not in own]
-    if args.tell and not own:
-        print(f"overlap: {repo} has no open pull request of your branch {branch or '(none)'} to tell it on: open your draft first", file=sys.stderr)
-        return USAGE
+    own, others = cloud_pulls(repo, home, branch)
     if not own:
-        print(f"overlap: no open pull request of your branch {branch or '(none)'}: only your paths and what no commit has count", file=sys.stderr)
-    mine = set(args.paths) | local(own[0]["head"]["sha"] if own else "HEAD") | (touched(repo, own[0]) if own else set())
+        print(f"overlap: {repo} has no open pull request of your branch {branch!r}: only your paths and what no commit has count, and --tell needs your draft", file=sys.stderr)
+        if args.tell:
+            return USAGE
+    mine = changed(repo, own, args.paths)
     lines, empty = overlaps(repo, others, mine)
-    found = [f"overlap: {line}" for line in lines] or [f"no overlap: {len(mine)} own paths against {len(others)} open pull requests of {PREFIX}*"]
-    print("\n".join([*found, *(f"no files yet: {name}" for name in empty)]))
+    print("\n".join(found(lines, empty, f"{len(mine)} own paths against {len(others)} open pull requests of {PREFIX}*")))
     if args.tell and lines:
-        print("told: " + ("a comment on your own pull request" if told(repo, own[0]["number"], lines) else "the same words stand there already"))
+        print("told: a comment on your own pull request" if told(repo, own[0]["number"], lines) else "told: the same words stand there already")
     return OVERLAP if lines else 0
 
 
