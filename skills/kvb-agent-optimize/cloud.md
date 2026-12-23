@@ -17,17 +17,18 @@ step 3, and step 4.
    - stale: what the tree shows today; cut it when nothing is left;
    - duplicate: the more exact sentence stays;
    - contradiction: what the code and the CI do today stays, and you ask;
-   - runtime file: rules AGENTS.md lacks move into it, then the file goes.
+   - runtime file: rules AGENTS.md lacks move into it, then the file goes;
+     this deletion is taken, its rules live on.
 
    A rule on security, tests or approvals is never weakened, only asked
    about. What AGENTS.md says about the graph stays, the laptop has one; add
    nothing about an index.
 4. **Measure** before and after: `wc -m` over the instruction files, four
    characters are about one token.
-5. **Prove** in a throwaway clone without a remote: a fresh subagent gets the
-   new instructions and one small real task that needs a changed rule. Wrong
-   result: repair the rule and prove again. Without a subagent tool, follow
-   the new text yourself, and say so.
+5. **Prove** in a throwaway clone without a remote, nothing sent or asked
+   outside it: a fresh subagent gets the new instructions and one small real
+   task that needs a changed rule. Wrong result: repair the rule and prove
+   again. Without a subagent tool, follow the new text yourself, and say so.
 6. **Ask** per choice the owner may want otherwise: one `cloud-agent ask`, as
    **Take, then ask** in `kvb-think-choice/cloud.md` says (beside this
    folder, else below `skills/` of the repository).

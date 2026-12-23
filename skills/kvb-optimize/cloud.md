@@ -11,10 +11,11 @@ round of questions. This file replaces **Questions** and the last paragraph.
 2. **Who runs**, in the order above: each skill whose `SKILL.md` head says
    `cloud: true`, looked up beside this folder (`${CLAUDE_SKILL_DIR}/..`),
    then in `skills/` of this repository. Read its `cloud.md` too when it has
-   one; where a skill without one asks, take its recommended option if a
-   revert undoes it, else leave it. Every other skill gets one line, "no
-   cloud way", and is not replaced by work of your own. `overhead.py` is left
-   out: a cloud session has no hooks of ours.
+   one; where a skill without one asks, **Take, then ask** in
+   `kvb-think-choice/cloud.md` says whether you take its recommended option.
+   Every other skill gets one line, "no cloud way", and is not replaced by
+   work of your own. `overhead.py` is left out: a cloud session has no hooks
+   of ours.
 3. **One change each**: a skill carries out its best candidate, measured and
    proven as its own text says, one commit on your branch; its other
    candidates become rows with the reason `later`, and what it would ask waits
