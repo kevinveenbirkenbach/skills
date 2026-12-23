@@ -156,7 +156,7 @@ import sys
 import tempfile
 import time
 from collections import Counter
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from fnmatch import fnmatchcase
 from pathlib import Path, PurePosixPath
 from types import ModuleType
@@ -669,6 +669,20 @@ def readers(medusa: str, tree: Path, names: list[str], env: dict[str, str]) -> d
         raise Unreadable(f"medusa does not name the scanners of a file: {type(error).__name__}") from None
 
 
+def unread(names: dict[str, str], taken_up: Collection[str], read: dict[str, list[str]] | None) -> list[str]:
+    """Args:
+        names: tree path to repository path.
+        taken_up: the repository paths medusa takes up.
+        read: what readers() returns for names.
+
+    Returns:
+        the repository paths medusa does not take up or has no scanner for.
+    """
+    if read is None:
+        print("security: this medusa does not name its scanners, so a file without one counts as covered", file=sys.stderr)
+    return sorted(name for scratch, name in names.items() if name not in taken_up or read is not None and not read[scratch])
+
+
 def literal(node: ast.expr | None) -> object:
     """Returns:
         the value of a literal, of an integer product, sum or difference, or of
@@ -1039,10 +1053,8 @@ def scan(
             raise Uncovered("medusa's own types, exclusions and limits are unreadable from its source")
         names = relocated(names, tree, known)
         sizes = {names[scratch]: size for scratch, size in sized(tree).items() if taken(scratch, known)}
-        read = readers(medusa, tree, [scratch for scratch, name in names.items() if name in sizes], env)
-        if read is None:
-            print("security: this medusa does not name its scanners, so a file without one counts as covered", file=sys.stderr)
-        missed = sorted(name for scratch, name in names.items() if name not in sizes or read is not None and not read[scratch])
+        read = readers(medusa, tree, list(names), env)
+        missed = unread(names, sizes.keys(), read)
         scanned = len(names) - len(missed)
         if not scanned:
             raise Uncovered(f"medusa scans none of its files, not covered: {shown(missed)}")
