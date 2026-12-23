@@ -8,6 +8,11 @@ Prints one line per candidate: sha, up to three branches, subject, files
 touched. The filters are alternatives: a commit is a hit when it matches any
 one of them. -S also matches commits that removed the literal; read the diff.
 Run it inside the repository; it never checks anything out.
+
+Exit codes:
+    0 done, 2 usage error, or, in a cloud session (CLAUDE_CODE_REMOTE=true), a
+    clone that lacks commits of origin; stderr names the command that fetches
+    them.
 """
 
 from __future__ import annotations
@@ -18,6 +23,9 @@ import subprocess
 import sys
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import cloudside
 
 LIMIT = 30
 WORKERS = os.cpu_count() or 1
@@ -89,6 +97,10 @@ def main() -> int:
         parser.error("give at least one --grep, -S or --path")
     if args.fetch:
         git("fetch", "--all", "--prune", "--tags")
+    lacks = cloudside.cloud() and (cloudside.shallow(Path.cwd()) or cloudside.unfetched(Path.cwd()))
+    if lacks:
+        print(f"find_fix: {lacks}", file=sys.stderr)
+        return 2
     pool = ThreadPoolExecutor(max_workers=WORKERS)
     try:
         head = pool.submit(git, "rev-list", "HEAD")

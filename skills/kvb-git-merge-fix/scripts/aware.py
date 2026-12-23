@@ -13,7 +13,10 @@ Args:
 Returns:
     score prints 🌿 Branch and 📜 History, 0 to 100 each; below GATE the
     caller stops the commit (kvb-git-commit-next step 2). Exit 0, 2 on a
-    repository without a staged change.
+    repository without a staged change or, in a cloud session
+    (CLAUDE_CODE_REMOTE=true), on a shallow clone, whose missing commits
+    would score as 100. There the open pull requests come over REST when
+    `gh pr` is refused.
 """
 
 from __future__ import annotations
@@ -27,6 +30,7 @@ import time
 from pathlib import Path
 
 import aware_store as store
+import cloudside
 
 GATE = 80
 NEAR_PRINT = 12
@@ -138,8 +142,22 @@ def slugs(repo: Path) -> list[str]:
     return sorted({match.group(1) for url in urls if (match := SLUG.search(url))})
 
 
-def gh(command: list[str]) -> str:
-    return subprocess.run(command, capture_output=True, text=True, check=False).stdout
+def gh(command: list[str]) -> str | None:
+    """Returns:
+        What the command prints, None when a cloud session refuses it.
+    """
+    done = subprocess.run(command, capture_output=True, text=True, check=False)
+    return None if done.returncode != 0 and cloudside.cloud() else done.stdout
+
+
+def open_pulls(slug: str, command: list[str]) -> list[dict]:
+    said = gh(command)
+    return cloudside.pulls(slug) if said is None else json.loads(said or "[]")
+
+
+def added_lines(slug: str, number: int, command: list[str]) -> dict[str, int]:
+    said = gh(command)
+    return diff_prints(cloudside.diff(slug, number) if said is None else said)
 
 
 def pr_matches(db, repo: Path, change: dict) -> list[dict]:
@@ -150,20 +168,28 @@ def pr_matches(db, repo: Path, change: dict) -> list[dict]:
     """
     found = []
     for slug in slugs(repo):
-        command = ["gh", "pr", "list", "--repo", slug, "--state", "open", "--limit", "200", "--json", "number,files,headRefOid"]
-        listed = store.remembered(db, " ".join(command), PR_TTL, lambda command=command: json.loads(gh(command) or "[]"))
-        for pr in listed:
-            paths = [entry.get("path", "") for entry in pr.get("files") or []]
-            ref = f"{slug}#{pr['number']}"
-            for path in change["added"]:
-                hit = next((other for other in paths if other == path or akin(path, other)), None)
-                if hit:
-                    found.append({"kind": "pr-path", "sha": ref, "path": hit})
-            shared = sorted(set(paths) & set(change["prints"]))
-            if shared:
-                diff = ["gh", "pr", "diff", str(pr["number"]), "--repo", slug]
-                theirs = store.remembered(db, f"{' '.join(diff)} @{pr.get('headRefOid', '')}", PR_TTL, lambda diff=diff: diff_prints(gh(diff)))
-                found += [{"kind": "pr-diff", "sha": ref, "path": path} for path in shared if near(change["prints"][path], theirs.get(path, 0), SAME_PRINT)]
+        try:
+            found += slug_matches(db, slug, change)
+        except cloudside.Unanswered as reason:
+            print(f"aware: the open pull requests of {slug} are not compared: {reason}", file=sys.stderr)
+    return found
+
+
+def slug_matches(db, slug: str, change: dict) -> list[dict]:
+    found = []
+    command = ["gh", "pr", "list", "--repo", slug, "--state", "open", "--limit", "200", "--json", "number,files,headRefOid"]
+    for pr in store.remembered(db, " ".join(command), PR_TTL, lambda: open_pulls(slug, command)):
+        paths = [entry.get("path", "") for entry in pr.get("files") or []]
+        ref = f"{slug}#{pr['number']}"
+        for path in change["added"]:
+            hit = next((other for other in paths if other == path or akin(path, other)), None)
+            if hit:
+                found.append({"kind": "pr-path", "sha": ref, "path": hit})
+        shared = sorted(set(paths) & set(change["prints"]))
+        if shared:
+            diff = ["gh", "pr", "diff", str(pr["number"]), "--repo", slug]
+            theirs = store.remembered(db, f"{' '.join(diff)} @{pr.get('headRefOid', '')}", PR_TTL, lambda number=pr["number"], diff=diff: added_lines(slug, number, diff))
+            found += [{"kind": "pr-diff", "sha": ref, "path": path} for path in shared if near(change["prints"][path], theirs.get(path, 0), SAME_PRINT)]
     return found
 
 
@@ -219,6 +245,10 @@ def score(args: argparse.Namespace) -> int:
     change = staged(repo)
     if change["empty"]:
         print("aware: nothing staged", file=sys.stderr)
+        return 2
+    lacks = cloudside.cloud() and cloudside.shallow(repo)
+    if lacks:
+        print(f"aware: {lacks}", file=sys.stderr)
         return 2
     db = store.connect()
     key, _ = store.index(db, repo)
