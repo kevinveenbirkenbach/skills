@@ -33,6 +33,12 @@ NL_ACTIONS = [
     {"name": "filter", "description": "Search the stream for a text.", "parameters": {"q": {"type": "string"}}},
 ]
 
+NOT_APPROVED = (
+    (lambda item: item["kind"] == "rule", "a rule request is accepted in its row with the passkey"),
+    (lambda item: item["kind"] == "decision" and not item["recommended"], "a decision without a recommended option needs choose"),
+    (lambda item: item["kind"] == "operator" and not item["runnable"], "that operator row holds no command to run"),
+)
+
 
 def nl_messages(text: str, items: list[dict], agents: list[str]) -> list[dict]:
     schemas = [{"name": action["name"], "description": action["description"], "arguments": action["parameters"]} for action in NL_ACTIONS]
@@ -60,7 +66,111 @@ def nl_item(item: dict, verb: str, label: str, reason: str) -> dict:
     return {**entry, "channel": "post", "reason": reason, "to": item["to"]} if verb == "reject" and item["kind"] in (*DENIABLE, *NOTED) else entry
 
 
+def nl_picks(picked: list[dict], verb: str, reason: str) -> tuple[list[str], dict]:
+    """Args:
+        picked: the inbox items one action answers alike.
+        verb: approve, which takes a decision's recommended option, or reject.
+        reason: the operator's words, "" for none.
+
+    Returns:
+        The line of the summary that names each item, and the action's args.
+    """
+    lines = [f"{item['kind']} {item['id']}: {item['command'] if item['kind'] == 'operator' else item['title']}" for item in picked]
+    return lines, {"items": [nl_item(item, verb, item["recommended"] if item["kind"] == "decision" else "", reason) for item in picked]}
+
+
+def nl_approve(arguments: dict, items: dict[str, dict]) -> tuple[str, dict]:
+    picked = nl_ids(arguments, items)
+    for refuses, why in NOT_APPROVED:
+        if any(map(refuses, picked)):
+            raise ToolError(why)
+    lines, args = nl_picks(picked, "approve", "")
+    return "\n".join(["Grant:", *lines]), args
+
+
+def nl_reject(arguments: dict, items: dict[str, dict]) -> tuple[str, dict]:
+    picked = nl_ids(arguments, items)
+    if not all(item["kind"] == "review" or (item["kind"] in DENIABLE and item["deniable"]) for item in picked):
+        raise ToolError("reject takes reviews, asks, operator rows and rule requests that wait")
+    reason = arguments["reason"]
+    if not isinstance(reason, str) or len(reason) > REASON_LIMIT:
+        raise ToolError(f"reason must be text of at most {REASON_LIMIT} characters")
+    lines, args = nl_picks(picked, "reject", reason)
+    because = [f"Reason: {' '.join(reason.split())}"] if reason.strip() else []
+    return "\n".join(["Deny:", *lines, *because]), args
+
+
+def nl_choose(arguments: dict, items: dict[str, dict]) -> tuple[str, dict]:
+    item = items.get(arguments["id"]) if isinstance(arguments["id"], str) else None
+    if item is None or item["kind"] != "decision" or arguments["label"] not in [option["label"] for option in item["options"]]:
+        raise ToolError("choose takes a decision id and one of its option labels")
+    return f"Decide: {item['title']} → {arguments['label']}", {"items": [nl_item(item, "approve", arguments["label"], "")]}
+
+
+def nl_kept(picked: list[dict], hours: float | None) -> tuple[str, dict]:
+    """Args:
+        picked: the inbox items to snooze or to pin.
+        hours: how long a snooze lasts, None for a pin.
+
+    Returns:
+        The titles of the items for the summary, and the action's args.
+    """
+    return ", ".join(item["title"][:80] for item in picked), {"keys": [{"kind": item["kind"], "id": item["id"]} for item in picked], "hours": hours}
+
+
+def nl_snooze(arguments: dict, items: dict[str, dict]) -> tuple[str, dict]:
+    picked, hours = nl_ids(arguments, items), arguments["hours"]
+    if isinstance(hours, bool) or not isinstance(hours, int | float) or not 1 <= hours <= 192:
+        raise ToolError("hours must be between 1 and 192")
+    titles, args = nl_kept(picked, hours)
+    return f"Snooze ({hours} h): {titles}", args
+
+
+def nl_pin(arguments: dict, items: dict[str, dict]) -> tuple[str, dict]:
+    titles, args = nl_kept(nl_ids(arguments, items), None)
+    return f"Pin: {titles}", args
+
+
+def nl_view(arguments: dict) -> tuple[str, dict]:
+    if arguments["name"] not in VIEWS:
+        raise ToolError("unknown view")
+    return f"View: {VIEWS[arguments['name']]['label']}", {"name": arguments["name"]}
+
+
+def nl_open(arguments: dict) -> tuple[str, dict]:
+    if arguments["view"] not in SCREENS:
+        raise ToolError("unknown screen")
+    return f"Open: {arguments['view']}", {"view": arguments["view"]}
+
+
+def nl_message(arguments: dict, agents: list[str]) -> tuple[str, dict]:
+    text = message_text(arguments, "text")
+    if arguments["to"] not in agents:
+        raise ToolError("to must name a known agent")
+    return f"Radio to {arguments['to']}: {text}", {"to": arguments["to"], "text": text}
+
+
+def nl_filter(arguments: dict) -> tuple[str, dict]:
+    query = bounded(arguments, "q", 200)
+    return f"Search: {query}", {"q": query}
+
+
+ON_ITEMS = {"approve": nl_approve, "reject": nl_reject, "choose": nl_choose, "snooze": nl_snooze, "pin": nl_pin}
+ON_PAGE = {"view": nl_view, "open": nl_open, "filter": nl_filter}
+
+
 def nl_action(raw: object, items: dict[str, dict], agents: list[str]) -> dict:
+    """Args:
+        raw: one action as the model answered it.
+        items: the inbox items by id.
+        agents: the names a message may go to.
+
+    Returns:
+        {name, summary, args}: the action the page shows and carries out.
+
+    Raises:
+        ToolError for an action outside NL_ACTIONS or its parameters.
+    """
     if not isinstance(raw, dict) or set(raw) != {"name", "arguments"} or not isinstance(raw["arguments"], dict):
         raise ToolError("an action must be an object with name and arguments")
     schema = next((action for action in NL_ACTIONS if action["name"] == raw["name"]), None)
@@ -68,52 +178,13 @@ def nl_action(raw: object, items: dict[str, dict], agents: list[str]) -> dict:
         raise ToolError(f"unknown action {str(raw['name'])[:40]!r}")
     name, arguments = schema["name"], raw["arguments"]
     expect(arguments, tuple(schema["parameters"]))
-    if name in ("approve", "reject"):
-        picked = nl_ids(arguments, items)
-        if name == "reject" and any(item["kind"] not in ("review", *DENIABLE) or (item["kind"] != "review" and not item["deniable"]) for item in picked):
-            raise ToolError("reject takes reviews, asks, operator rows and rule requests that wait")
-        if name == "approve" and any(item["kind"] == "rule" for item in picked):
-            raise ToolError("a rule request is accepted in its row with the passkey")
-        if name == "approve" and any(item["kind"] == "decision" and not item["recommended"] for item in picked):
-            raise ToolError("a decision without a recommended option needs choose")
-        if name == "approve" and any(item["kind"] == "operator" and not item["runnable"] for item in picked):
-            raise ToolError("that operator row holds no command to run")
-        reason = arguments["reason"] if name == "reject" else ""
-        if not isinstance(reason, str) or len(reason) > REASON_LIMIT:
-            raise ToolError(f"reason must be text of at most {REASON_LIMIT} characters")
-        chosen = [nl_item(item, "approve" if name == "approve" else "reject", item["recommended"] if item["kind"] == "decision" else "", reason) for item in picked]
-        lines = [f"{item['kind']} {item['id']}: {item['command'] if item['kind'] == 'operator' else item['title']}" for item in picked]
-        verb = "Grant" if name == "approve" else "Deny"
-        because = [f"Reason: {' '.join(reason.split())}"] if reason.strip() else []
-        return {"name": name, "summary": f"{verb}:\n" + "\n".join([*lines, *because]), "args": {"items": chosen}}
-    if name == "choose":
-        item = items.get(arguments["id"]) if isinstance(arguments["id"], str) else None
-        if item is None or item["kind"] != "decision" or arguments["label"] not in [option["label"] for option in item["options"]]:
-            raise ToolError("choose takes a decision id and one of its option labels")
-        return {"name": name, "summary": f"Decide: {item['title']} → {arguments['label']}", "args": {"items": [nl_item(item, "approve", arguments["label"], "")]}}
-    if name in ("snooze", "pin"):
-        picked = nl_ids(arguments, items)
-        hours = arguments.get("hours")
-        if name == "snooze" and (isinstance(hours, bool) or not isinstance(hours, int | float) or not 1 <= hours <= 192):
-            raise ToolError("hours must be between 1 and 192")
-        keys = [{"kind": item["kind"], "id": item["id"]} for item in picked]
-        words = f"Snooze ({hours} h)" if name == "snooze" else "Pin"
-        return {"name": name, "summary": f"{words}: " + ", ".join(item["title"][:80] for item in picked), "args": {"keys": keys, "hours": hours}}
-    if name == "view":
-        if arguments["name"] not in VIEWS:
-            raise ToolError("unknown view")
-        return {"name": name, "summary": f"View: {VIEWS[arguments['name']]['label']}", "args": {"name": arguments["name"]}}
-    if name == "open":
-        if arguments["view"] not in SCREENS:
-            raise ToolError("unknown screen")
-        return {"name": name, "summary": f"Open: {arguments['view']}", "args": {"view": arguments["view"]}}
-    if name == "message":
-        text = message_text(arguments, "text")
-        if arguments["to"] not in agents:
-            raise ToolError("to must name a known agent")
-        return {"name": name, "summary": f"Radio to {arguments['to']}: {text}", "args": {"to": arguments["to"], "text": text}}
-    query = bounded(arguments, "q", 200)
-    return {"name": name, "summary": f"Search: {query}", "args": {"q": query}}
+    if name in ON_ITEMS:
+        summary, args = ON_ITEMS[name](arguments, items)
+    elif name in ON_PAGE:
+        summary, args = ON_PAGE[name](arguments)
+    else:
+        summary, args = nl_message(arguments, agents)
+    return {"name": name, "summary": summary, "args": args}
 
 
 def nl_actions(reply: str, items: list[dict], agents: list[str]) -> dict:
