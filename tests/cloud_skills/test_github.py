@@ -264,8 +264,11 @@ class TestHotfix(CloudCase):
         self.assertEqual((self.git(self.repo, "rev-parse", "HEAD"), self.git(self.repo, "status", "--porcelain")), (self.start, ""))
 
     def test_a_changed_line_counts_as_a_literal_and_no_hit_a_mute_line_and_an_unknown_base_each_have_their_exit(self):
+        self.commit(self.seed, {f"{name}/test_utils.py": "A = 1\n" for name in "abcd"}, "test: utils")
+        self.git(self.seed, "push", "-q", "origin", "main")
         self.git(self.repo, "fetch", "-q", "--unshallow", "origin")
-        self.commit(self.seed, {"src/a.py": "limit = int(raw['max.size(kb)'])\n", **{f"{name}/conftest.py": "A = 1\n" for name in "abcd"}}, "fix: a")
+        self.git(self.repo, "reset", "-q", "--hard", "origin/main")
+        self.commit(self.seed, {"src/a.py": "limit = int(raw['max.size(kb)'])\n", "d/test_utils.py": "A = 2\n"}, "fix: a\n\nThe upload limit is nine.")
         self.git(self.seed, "push", "-q", "origin", "main")
         for args, code, said in (
             (("--line", "KeyError: 'max.size(kb)'", "--base", "main"), 0, "change max.size(kb)"),
@@ -274,9 +277,13 @@ class TestHotfix(CloudCase):
             (("--line", "make: *** Error 2", "--term", "limit = int", "--base", "main"), 0, "change limit = int"),
             (("--line", "make: *** Error 2", "--term", "a.py", "--base", "main"), 0, "file src/a.py"),
             (("--line", "KeyError: 'maxxsize(kb)'", "--base", "main"), 3, "0 of 1 newer commits"),
-            (("--line", "ERROR conftest.py:3: 'maxxsize(kb)'", "--base", "main"), 2, "more than 3 files are called conftest.py"),
-            (("--line", "ERROR conftest.py:3: boom", "--term", "conftest.py", "--base", "main"), 0, "file d/conftest.py"),
-            (("--line", "E  'foo\n' != 'maxxsize(kb)'", "--term", "maxysize\n\n", "--base", "main"), 3, "terms: maxysize, maxxsize(kb)\n"),
+            (("--line", "ERROR test_utils.py:3: 'maxxsize(kb)'", "--base", "main"), 2, "more than 3 files are called test_utils.py"),
+            (("--line", "ERROR test_utils.py:3: boom", "--term", "test_utils", "--base", "main"), 0, "file d/test_utils.py"),
+            (("--line", "ERROR test_utils.py:3: boom", "--term", "a/test_utils.py", "--base", "main"), 3, "0 of 1 newer commits"),
+            (("--line", "FAILED a/test_utils.py::test_x - assert 1", "--base", "main"), 3, "0 of 1 newer commits"),
+            (("--line", "E  'foo\nb' != 'maxxsize(kb)'", "--term", "zq\n\n", "--base", "main"), 3, "terms: zq, foo, maxxsize(kb)\n"),
+            (("--line", "ValueError: \"the upload limit\nof the host\"", "--base", "main"), 0, "message the upload limit"),
+            (("--line", f"KeyError: '{'long ' * 20}end'", "--base", "main"), 3, f"terms: {'long ' * 20}end"),
             (("--line", "AssertionError: nothing of this repository", "--base", "main"), 2, "--term"),
             (("--line", "make: *** Error 2", "--base", "main"), 2, "--term"),
             (("--line", self.LINE, "--base", "nowhere"), 2, "nowhere"),
@@ -294,8 +301,8 @@ class TestHotfix(CloudCase):
     def test_a_file_is_known_by_its_stem_and_from_the_branch_and_a_message_that_quotes_the_name_counts(self):
         self.git(self.repo, "fetch", "-q", "--unshallow", "origin")
         self.git(self.seed, "rm", "-q", "src/port_probe.py")
-        self.commit(self.seed, {f"{name}/conf.toml": "a = 1\n" for name in "abcd"}, "feat: conf")
-        self.commit(self.seed, {".env.example": "A=max.size(kb)\n", "Makefile": "all:\n", "tests/café.py": "\n"}, "chore: files")
+        self.commit(self.seed, {f"{name}/{file}": "a = 1\n" for name in "abcd" for file in ("conf.toml", "run_tests.py")}, "feat: conf")
+        self.commit(self.seed, {"bin/run_tests": "\n", ".env.example": "A=max.size(kb)\n", "Makefile": "all:\n", "tests/café.py": "\n"}, "chore: files")
         self.commit(self.seed, {"ci.yml": "retries: 2\n"}, "ci: retry\n\ntest_open_port fails on a slow runner.")
         (self.seed / os.fsdecode(b"caf\xe9.txt")).write_text("", encoding="utf-8")
         self.commit(self.seed, {"tests/test_port_probe.py": "def test_open_port():\n    assert None\n"}, "docs: words\tfile forged\x1b[2K")
@@ -306,6 +313,7 @@ class TestHotfix(CloudCase):
             ("AssertionError: test_open_port", [["ci: retry", "message test_open_port"]]),
             ("bad ci.yml, bad conf.toml", [["ci: retry", "file ci.yml"]]),
             (".env.example: line 3", [["chore: files", "file .env.example"]]),
+            ("run_tests: line 1: boom", [["chore: files", "file bin/run_tests"]]),
             ("KeyError: 'caf\udce9 x' in Makefile", [["chore: files", "file Makefile"]]),
             ("Makefile:1: recipe for target failed", [["chore: files", "file Makefile"]]),
             ("FAILED ./tests/café.py::x", [["chore: files", "file tests/café.py"]]),
@@ -328,7 +336,7 @@ class TestHotfix(CloudCase):
 
     def test_the_commit_with_most_hits_leads_and_every_limit_is_said(self):
         self.git(self.repo, "fetch", "-q", "--unshallow", "origin")
-        self.commit(self.seed, {"tests/test_port_probe.py": "def test_open_port():\n    pass\n"}, "fix: test_open_port")
+        self.commit(self.seed, {"tests/test_port_probe.py": "def test_open_port():\n    pass\n", **{f"r{number}/main.yml": "" for number in range(13)}}, "fix: test_open_port")
         for number in range(16):
             self.commit(self.seed, {"tests/test_port_probe.py": f"def test_open_port():\n    return {number}\n"}, f"test: {number}")
         self.git(self.seed, "push", "-q", "origin", "main")
@@ -337,6 +345,9 @@ class TestHotfix(CloudCase):
         done = self.repairs("--line", " ".join(f"'text {number}'" for number in range(13)), "--base", "main")
         self.assertIn("only the first 12 of 13", done.stderr)
         self.assertEqual(done.stdout.splitlines()[0].count("text "), 12)
+        done = self.repairs("--line", "main.yml: 'text 7'", "--term", "main.yml", "--base", "main")
+        self.assertIn("only the first 12 of 15", done.stderr)
+        self.assertIn("terms: main.yml, text 7, r0/main.yml", done.stdout)
 
     def test_every_verb_of_the_table_is_refused_by_naming_repairs(self):
         full = ["--repo", str(self.repo), "--branch", "b", "--sha", self.start, "--signature", "x", "--status", "staged"]

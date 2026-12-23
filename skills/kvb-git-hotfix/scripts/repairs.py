@@ -32,11 +32,12 @@ SHOWN = 15
 TERMS = 12
 DEPTH = 40
 SAME = 3
+SHORT = 3
 NONE = 3
 WORD = re.compile(r"[\w.@+/-]+")
 NAME = re.compile(r"[A-Za-z_]\w{4,}")
 MIXED = re.compile(r"[A-Za-z0-9]_[A-Za-z0-9]|[a-z][A-Z]")
-QUOTED = re.compile(r"(?:(?<!\w)|(?<=\b[bBuUrRfF]))'([^'\s][^'\n]{2,79})'|\"([^\"\s][^\"\n]{2,79})\"|`([^`\s][^`\n]{2,79})`")
+QUOTED = re.compile(r"(?:(?<!\w)|(?<=\b[bBuUrRfF]))'([^'\s][^']{2,299})'|\"([^\"\s][^\"]{2,299})\"|`([^`\s][^`]{2,299})`")
 COLOUR = re.compile(r"\x1b?\[\d[\d;]*m|\x1b\[m")
 SPECIAL = re.compile(r"([][\\.*+?^$|(){}])")
 
@@ -80,26 +81,39 @@ def longest(token: str, ends: dict[str, list[str]]) -> list[str]:
 
 
 def mentions(line: str, ends: dict[str, list[str]], stems: dict[str, list[str]]) -> list[tuple[str, list[str]]]:
-    paths = [(token, longest(token.rstrip("."), ends)) for token in WORD.findall(line)]
-    return paths + [(name, stems.get(name, [])) for name in NAME.findall(line) if MIXED.search(name)]
-
-
-def files(line: str, terms: list[str], tracked: set[str]) -> tuple[list[str], list[str]]:
     """Returns:
-        The tracked files whose path ends like a term or like a path in the
-        line, however long its foreign beginning is, and those a name in the
-        line is the stem of; then the names of the line more than SAME files
-        share, whose files are left out.
+        Every path in the line with its files, and for a token that is no
+        path every name in it with the files it is the stem of.
+    """
+    found = {token: longest(token.rstrip("."), ends) for token in WORD.findall(line)}
+    names = [name for token, same in found.items() if not same for name in NAME.findall(token) if MIXED.search(name)]
+    return [*((token, same) for token, same in found.items() if same), *((name, stems[name]) for name in names if name in stems)]
+
+
+def files(line: str, terms: list[str], tracked: set[str]) -> tuple[list[str], list[str], list[str]]:
+    """Returns:
+        The tracked files the line names, by the end of a path, however long
+        its foreign beginning is, or by the stem; those the terms name; and
+        the names of the line more than SAME files share, whose files are
+        left out unless a term names one of them.
     """
     ends, stems = known(tracked)
-    asked = [path for term in terms for path in longest(term.rstrip("."), ends)]
-    rest = {name: same for name, same in mentions(line, ends, stems) if not set(same) <= set(asked)}
-    clear = [path for same in rest.values() if len(same) <= SAME for path in same]
-    return asked + clear, [name for name, same in rest.items() if len(same) > SAME]
+    asked = [path for term in terms for path in longest(term.rstrip("."), ends) or stems.get(term, [])]
+    found = mentions(line, ends, stems)
+    clear = [path for _, same in found if len(same) <= SAME for path in same]
+    return clear, asked, [name for name, same in found if len(same) > SAME and not set(same) & set(asked)]
+
+
+def lines_of(texts: list[str]) -> list[str]:
+    """Returns:
+        The texts line by line, as git takes every line of a pattern for a
+        pattern of its own and an empty one for a match of everything.
+    """
+    return [part.strip() for text in texts for part in text.splitlines() if part.strip()]
 
 
 def literals(line: str) -> list[str]:
-    quoted = ["".join(groups) for groups in QUOTED.findall(line)]
+    quoted = [part for part in lines_of(["".join(groups) for groups in QUOTED.findall(line)]) if len(part) >= SHORT]
     names = [name for name in NAME.findall(line) if MIXED.search(name) and not hasattr(builtins, name)]
     return [*quoted, *names]
 
@@ -126,26 +140,19 @@ def files_of(*trees: str) -> set[str]:
 
 def named(args: argparse.Namespace, ref: str) -> tuple[list[tuple[str, str]], bool]:
     """Returns:
-        What to look for, and whether that is all the line and the terms name.
+        What to look for, and whether that is all the line and the terms
+        name. The files of the terms come last, as they can be many.
     """
-    paths, crowded = files(args.line, args.term, files_of("HEAD", ref))
+    paths, asked, crowded = files(args.line, args.term, files_of("HEAD", ref))
     if crowded:
-        print(plain(f"repairs: more than {SAME} files are called {', '.join(crowded)}; to look for them give a path or the name with --term"), file=sys.stderr)
-    terms = [*(("literal", term) for term in args.term), *(("file", path) for path in paths), *(("literal", text) for text in literals(args.line))]
+        print(plain(f"repairs: more than {SAME} files are called {', '.join(crowded)}; to look for them name the path or the file with --term"), file=sys.stderr)
+    terms = [*(("literal", term) for term in args.term), *(("file", path) for path in paths), *(("literal", text) for text in literals(args.line)), *(("file", path) for path in asked)]
     unique = list(dict.fromkeys(terms))
     if not unique:
         fail("the line names no file, function or quoted text; quote the line that does, or name one with --term")
     if len(unique) > TERMS:
         print(f"repairs: only the first {TERMS} of {len(unique)} terms are looked for", file=sys.stderr)
     return unique[:TERMS], not crowded and len(unique) <= TERMS
-
-
-def lines_of(terms: list[str]) -> list[str]:
-    """Returns:
-        The terms line by line, as git takes every line of a pattern for a
-        pattern of its own and an empty one for a match of everything.
-    """
-    return [part.strip() for term in terms for part in term.splitlines() if part.strip()]
 
 
 def main() -> int:
