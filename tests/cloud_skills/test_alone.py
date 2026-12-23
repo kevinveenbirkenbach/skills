@@ -22,10 +22,12 @@ if "POST" in args:
         posts.write(json.dumps([args[1], args[-1].removeprefix("body=")]) + chr(10))
     sys.exit(0)
 path, _, query = args[1].partition("?")
-page = int(dict(part.split("=") for part in query.split("&"))["page"])
+page = int(dict(part.split("=") for part in query.split("&") if part).get("page", 1))
 answers = json.loads((folder / "answers.json").read_text())
 if path not in answers:
     sys.exit("HTTP 404: " + path)
+if isinstance(answers[path], dict):
+    sys.exit(print(json.dumps(answers[path])))
 print(json.dumps(answers[path][(page - 1) * 100 : page * 100]))
 """
 HAND_BACK = "Hand-back:\nVerdict: ready, done\nScore: 90\nEvidence: proven\nResiduals: none\nCI runs: none\nCommands: true\n"
@@ -283,16 +285,17 @@ class TestCoordinate(RepositoryCase):
     def setUp(self):
         super().setUp()
         self.git("remote", "add", "origin", "https://github.com/o/r.git")
+        self.git("update-ref", "refs/remotes/origin/cloud/mine", "HEAD")
         (self.bin / "gh").write_text(FAKE_GH.replace("{python}", sys.executable), encoding="utf-8")
         (self.bin / "gh").chmod(0o755)
-        self.pulls = [self.pull(1, "cloud/mine", self.head, "o/r")]
-        self.answers = {"repos/o/r/pulls": self.pulls, "repos/o/r/pulls/1/files": [{"filename": "a.py"}], "repos/o/r/issues/1/comments": []}
+        self.pulls = [self.pull(1, "cloud/mine", "o/r")]
+        self.answers = {"repos/o/r/pulls": self.pulls, "repos/o/r/pulls/1/files": [{"filename": "a.py"}], "repos/o/r/issues/1/comments": [], "repos/o/r": {"full_name": "o/r"}}
 
-    def pull(self, number: int, branch: str, commit: str, home: str) -> dict:
-        return {"number": number, "head": {"ref": branch, "sha": commit, "repo": {"full_name": home}}}
+    def pull(self, number: int, branch: str, home: str) -> dict:
+        return {"number": number, "head": {"ref": branch, "repo": {"full_name": home}}}
 
     def other(self, number: int, branch: str, files: list[dict]) -> None:
-        self.pulls.append(self.pull(number, branch, "0" * 40, "o/r"))
+        self.pulls.append(self.pull(number, branch, "o/r"))
         self.answers[f"repos/o/r/pulls/{number}/files"] = files
 
     def overlap(self, *args: str) -> subprocess.CompletedProcess:
@@ -335,15 +338,67 @@ class TestCoordinate(RepositoryCase):
         self.assertIn("already", self.overlap("--tell").stdout)
         self.assertEqual(len(self.posts()), 1)
 
-    def test_a_fork_is_no_cloud_agent_whatever_its_branch_is_called(self):
+    def test_a_strangers_fork_is_no_cloud_agent_whatever_its_branch_is_called(self):
+        self.pulls[0]["number"] = 9
+        self.answers.update({"repos/o/r/pulls/9/files": [{"filename": "a.py"}], "repos/o/r/issues/9/comments": []})
         for number, branch in ((2, "cloud/same"), (3, "cloud/mine")):
-            self.pulls.insert(0, self.pull(number, branch, self.head, "stranger/r"))
+            self.pulls.append(self.pull(number, branch, "stranger/r"))
             self.answers[f"repos/o/r/pulls/{number}/files"] = [{"filename": "a.py"}]
-        self.pulls.append({"number": 4, "head": {"ref": "cloud/gone", "sha": self.head, "repo": None}})
-        self.assertEqual(self.overlap("--tell").returncode, 0)
+        self.pulls.append({"number": 4, "head": {"ref": "cloud/gone", "repo": None}})
+        self.other(5, "cloud/real", [{"filename": "a.py"}])
+        done = self.overlap("--tell")
+        self.assertEqual([line.split("PR ")[1][0] for line in done.stdout.splitlines() if line.startswith("overlap")], ["5"], done.stderr)
+        self.assertEqual([post[0] for post in self.posts()], ["repos/o/r/issues/9/comments"])
+
+    def test_the_own_fork_and_a_renamed_repository_are_still_compared(self):
+        self.other(2, "cloud/same", [{"filename": "a.py"}])
+        self.answers.update({path.replace("o/r", "up/r"): answer for path, answer in self.answers.items()})
+        self.answers["repos/up/r"] = {"full_name": "up/r"}
+        self.assertEqual(self.overlap("--repo", "up/r", "--tell").returncode, 3)
+        self.assertEqual(self.posts()[0][0], "repos/up/r/issues/1/comments")
+        for pull in self.pulls:
+            pull["head"]["repo"]["full_name"] = "o/new"
+        self.answers.update({path.replace("o/r", "o/new"): answer for path, answer in self.answers.items() if path.startswith("repos/o/r/")})
+        self.answers["repos/o/r"] = {"full_name": "o/new"}
+        self.assertEqual(self.overlap().returncode, 3)
+
+    def test_what_a_merge_brings_is_not_ones_own_but_every_commit_rename_and_new_file_is(self):
+        self.answers["repos/o/r/pulls/1/files"] = []
+        self.git("switch", "--quiet", "--create", "main")
+        (self.repo / "theirs.py").write_text("1\n", encoding="utf-8")
+        self.git("update-ref", "refs/remotes/origin/main", self.committed("main goes on"))
+        self.git("switch", "--quiet", "cloud/mine")
+        (self.repo / "c.py").write_text("1\n", encoding="utf-8")
+        self.committed("new")
+        self.git("merge", "--quiet", "--no-edit", "main")
+        self.other(2, "cloud/main-too", [{"filename": "theirs.py"}])
+        self.assertEqual(self.overlap().returncode, 0)
+        self.git("mv", "a.py", "moved.py")
+        self.committed("move")
+        (self.repo / "untracked.py").write_text("1\n", encoding="utf-8")
+        for number, name in ((3, "c.py"), (4, "a.py"), (5, "untracked.py")):
+            self.other(number, f"cloud/{number}", [{"filename": name}])
+        self.assertEqual([line.split("PR ")[1][0] for line in self.overlap().stdout.splitlines()], ["3", "4", "5"])
+
+    def test_without_a_branch_nothing_is_taken_for_ones_own(self):
+        self.git("switch", "--quiet", "--detach")
+        self.assertEqual((self.overlap("--tell", "a.py").returncode, self.posts()), (1, []))
+
+    def test_without_any_branch_of_origin_the_history_is_not_ones_own(self):
+        self.other(2, "cloud/same", [{"filename": "b.py"}])
+        self.git("update-ref", "-d", "refs/remotes/origin/cloud/mine")
+        done = self.overlap("--tell")
+        self.assertEqual((done.returncode, done.stdout, self.posts()), (1, "", []))
+        self.assertIn("git fetch origin", done.stderr)
+
+    def test_a_list_github_cuts_off_is_no_answer(self):
+        self.other(2, "cloud/huge", [{"filename": f"z/{number}"} for number in range(3000)])
+        done = self.overlap()
+        self.assertEqual((done.returncode, done.stdout), (1, ""))
+        self.assertIn("PR 2", done.stderr)
 
     def test_the_oldest_own_pull_request_is_told_and_its_comment_stays_short(self):
-        self.pulls.insert(0, self.pull(200, "cloud/mine", self.head, "o/r"))
+        self.pulls.insert(0, self.pull(200, "cloud/mine", "o/r"))
         self.answers["repos/o/r/pulls/200/files"] = []
         for number in range(100, 160):
             self.other(number, "cloud/" + "x" * 200 + str(number), [{"filename": f"docs/{file}" + "y" * 200} for file in range(40)])
@@ -353,7 +408,7 @@ class TestCoordinate(RepositoryCase):
         self.assertLess(len(body), 65536)
 
     def test_a_path_that_can_match_nothing_is_refused(self):
-        for path in (str(self.repo / "a.py"), "../a.py", "~/a.py"):
+        for path in (str(self.repo / "a.py"), "../a.py", "~/a.py", "*.py"):
             with self.subTest(path=path):
                 self.assertEqual(self.overlap(path).returncode, 2)
 
