@@ -1,16 +1,21 @@
 ---
 name: kvb-agent-optimize
+metadata:
+  cloud: true
 description: >
   Make a repository agent-friendly: a code graph index (codebase-memory-mcp),
   lean agent instructions; kvb-optimize runs it.
 ---
 
-An agent that queries a graph reads a fraction of what an agent exploring
-file by file reads, and short, current, consistent instructions get followed.
+A graph query reads a fraction of what exploring file by file reads, and
+short, current, consistent instructions get followed.
 This skill sets up the general code index,
 [codebase-memory-mcp](https://github.com/DeusData/codebase-memory-mcp) (MIT,
-fully local), and tightens the agent instructions of every repository in
-scope: the current one, or those `kvb-optimize` hands over.
+fully local), and tightens the agent instructions of the current
+repository, or those `kvb-optimize` hands over.
+
+In a cloud session (`CLAUDE_CODE_REMOTE=true`) read
+`${CLAUDE_SKILL_DIR}/cloud.md` first.
 
 ## Step 1: inventory
 
