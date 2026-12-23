@@ -285,8 +285,9 @@ def mirror(pkgmgr: str, worktree: Path, source: str, joined: bool) -> str | None
 
 
 def write_sources(repo: Path, edges: list[dict]) -> None:
-    """Writes the source branches of repo's edges to the list its
-    reference-transaction hook reads, only when that changes.
+    """Args:
+        edges: every edge; the source branches of those of repo go to the
+            list its reference-transaction hook reads, when that changes.
     """
     current = Path(git_out(repo, "rev-parse", "--path-format=absolute", "--git-common-dir")) / SOURCES
     listed = "".join(f"{name}\n" for name in sorted({edge["from"] for edge in edges if edge["repo"] == str(repo)}))

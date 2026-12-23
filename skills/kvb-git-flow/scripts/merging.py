@@ -1,5 +1,3 @@
-"""The git side of one edge of flow.py: how far its target lags, what makes the merge wait and the merge itself."""
-
 from __future__ import annotations
 
 import contextlib
