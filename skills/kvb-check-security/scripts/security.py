@@ -149,6 +149,7 @@ import os
 import re
 import shutil
 import signal
+import site
 import sqlite3
 import subprocess
 import sys
@@ -621,11 +622,12 @@ def interpreter(medusa: str) -> list[str] | None:
 def surroundings(home: Path) -> dict[str, str]:
     """Returns:
         the environment medusa runs with: KEPT and what holds MEDUSA_ in its
-        name of this one, home as HOME, and no program on PATH. It still
-        finds linters in its own Python environment.
+        name of this one, home as HOME, no program on PATH and the Python
+        packages of the user, among which medusa may lie. It still finds
+        linters in its own Python environment.
     """
     kept = {name: value for name, value in os.environ.items() if name in KEPT or "MEDUSA_" in name}
-    return {**kept, "HOME": str(home), "PATH": os.devnull}
+    return {**kept, "HOME": str(home), "PATH": os.devnull, "PYTHONUSERBASE": site.getuserbase()}
 
 
 def package(medusa: str, work: Path, env: dict[str, str]) -> Path | None:

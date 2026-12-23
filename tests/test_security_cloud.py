@@ -180,6 +180,13 @@ class TestCloudScan(CloudCase):
                 given = [json.loads(line) for line in (self.bin / "given.txt").read_text(encoding="utf-8").splitlines()]
                 self.assertEqual([(KEY in env.values(), shutil.which("sh", path=env["PATH"]), env["MEDUSA_SOME"]) for env in given], [(False, None, "yes")] * calls)
 
+    def test_a_medusa_among_the_packages_of_the_user_scans(self):
+        packages = subprocess.run([self.python, "-m", "site", "--user-site"], env={"HOME": str(self.home)}, capture_output=True, text=True, check=False).stdout.strip()
+        shutil.move(next(self.bin.parent.glob("lib/*/site-packages")), packages)
+        self.program("medusa", FAKE.format(shebang=self.python))
+        self.write("app.py", "print(2)\n")
+        self.ended(self.scan(), 0, "clean")
+
     def test_a_scan_past_its_deadline_is_open_and_keeps_the_keys_found_before(self):
         self.write("app.py", f"key = '{KEY}'\n")
         result = self.scan("--deadline", "5", does={"sleep": 60})
