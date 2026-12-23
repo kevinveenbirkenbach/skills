@@ -54,6 +54,7 @@ import re
 import subprocess
 import sys
 import unicodedata
+from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple
@@ -76,7 +77,7 @@ GROUPED = re.compile(r"([1-9]\d{0,2}(?:[.,'\u2019\u00a0\u2009\u202f]\d{3})+)(?:[
 DAY = re.compile(r"\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b")
 LIST_MARKER = re.compile(r"([\s>]*)(\d{1,2})[.)]\s")
 LINK = re.compile(r"(?:https?://|\bwww\.|(?<=[\"'])//)[^\s<>\"'`\])]+", re.IGNORECASE)
-SCHEME = re.compile(r"(?:https?:)?(?://)?(?:www\.)?", re.IGNORECASE)
+SCHEME = re.compile(r"(?:https?://|//)?(?:www\.)?", re.IGNORECASE)
 TRACKING = re.compile(r"(?:(?:utm|mtm|pk)_\w+|ref|source)=")
 NAMESPACE = re.compile(r"<!doctype[^>]*>|\bxmlns(?::\w+)?\s*=\s*(?:\"[^\"]*\"|'[^']*')", re.IGNORECASE)
 READ_ALOUD = re.compile(r"\s(?:alt|title)\s*=\s*(?:\"([^\"]*)\"|'([^']*)')", re.IGNORECASE)
@@ -91,7 +92,6 @@ NEXT_KEY = re.compile(r"\s*(?:$|#|-\s|[\w-]+:(?:\s|$))")
 COMMENT = re.compile(r"(?:^|\s)#.*")
 TAG = re.compile(r"^tag:(.*)$", re.MULTILINE)
 WORD_LEFT = re.compile(r"\b(?:TODO|XXX|FIXME|TBD)\b")
-INVISIBLE = dict.fromkeys(map(ord, "\u00ad\u200b\u200c\u200d\u2060\ufeff"))
 BETWEEN = "[\\s>*_+`~\u2010\u2011-]*"
 SLOT = re.compile(r"<(?!https?://)[^\s<>/!][^<>]*>")
 
@@ -268,7 +268,7 @@ def plain(text: str) -> str:
         its number.
     """
     rows = (html.unescape(line).replace("\n", " ") for line in text.split("\n"))
-    return unicodedata.normalize("NFC", "\n".join(rows).translate(INVISIBLE))
+    return unicodedata.normalize("NFC", "".join(char for char in "\n".join(rows) if char.isprintable() or char.isspace()))
 
 
 def told(text: str, facts: list[Fact], name: str) -> Iterator[str]:
@@ -316,10 +316,10 @@ def unlisted(text: str) -> Iterator[str]:
         Each line without the number that only counts it in a list from 1 on,
         a list for each indentation.
     """
-    last = {}
+    last = Counter()
     for line in text.split("\n"):
         marker = LIST_MARKER.match(line)
-        if marker and int(marker[2]) in (1, last.get(marker[1], 0) + 1):
+        if marker and int(marker[2]) in (1, last[marker[1]] + 1):
             last[marker[1]] = int(marker[2])
             yield line[marker.end():]
         else:
@@ -385,7 +385,7 @@ def published(repo: Path, listen: str, facts: list[Fact]) -> Iterator[str]:
     log = git(repo, "-c", "core.quotePath=false", "log", "--patch", "--unified=0", "--format=%x00%h%n%B%x00", "HEAD", *UNPUSHED).split("\0")[1:]
     for message, patch in zip(log[::2], log[1::2], strict=True):
         name, _, words = message.partition("\n")
-        brought = plain("\n".join([words, *(line for line in patch.split("\n") if not line.startswith(("-", "@@")))]))
+        brought = plain("\n".join([words, *(line for line in patch.split("\n") if line.startswith(("+", "diff ")))]))
         yield from (f"{name}: a push would publish the open fact of {LISTEN}:{source}" for source, fact in facts if fact.search(brought))
 
 
