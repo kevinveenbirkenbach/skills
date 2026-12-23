@@ -62,6 +62,7 @@ BROKEN = (
     ("a word left to do", "blog/en.md", "Restores.\nTODO\n", "blog/en.md:2: placeholder TODO"),
     ("a number that looks like a list", "blog/en.md", "Now it runs for\n75. That is a lot.\n", "blog/en.md:2: 75 is not in brief.yml"),
     ("a language without its draft", "listen.yml", LISTEN.replace("[en]", "[en, fr]"), "listen.yml: asks for 4 drafts, 2 are named"),
+    ("a key that names nothing", "listen.yml", LISTEN.replace("[en]", "[]"), "listen.yml: languages names nothing"),
     ("a channel without its draft", "listen.yml", LISTEN.replace("[changelog, blog, mastodon]", "\n  - changelog\n  - blog\n  - mastodon\n  - whatsapp"), "listen.yml: asks for 3 drafts, 2 are named"),
     ("too few words", "blog/en.md", "Restores are fast.\n", "blog/en.md: 3w, allowed 5-20w"),
     ("a draft nobody named", "blog/fr.md", "Text\n", "blog/fr.md: not named, so nothing checks it"),
@@ -106,7 +107,6 @@ class CloudCase(unittest.TestCase):
         subprocess.run(["git", "-C", str(self.repo), *words], env={**self.env, **who}, capture_output=True, check=True, timeout=60)
 
     def released(self) -> None:
-        """One tag, then a commit with the changelog entry of the next one."""
         self.git("init", "--quiet", "--initial-branch=main")
         self.git("commit", "--quiet", "--allow-empty", "--message", "feat: first")
         self.git("tag", "v1.3.0")

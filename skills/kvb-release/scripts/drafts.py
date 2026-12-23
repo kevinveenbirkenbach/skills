@@ -197,7 +197,7 @@ def blanked(pattern: re.Pattern[str], text: str) -> str:
     """Returns:
         The text without what the pattern finds; every line keeps its number.
     """
-    return pattern.sub(lambda found: "\n" * found[0].count("\n") or " ", text)
+    return pattern.sub(lambda found: "\n" * found[0].count("\n") + " ", text)
 
 
 def masked(text: str, facts: list[Fact]) -> str:
@@ -237,14 +237,17 @@ def listed(text: str, key: str) -> list[str]:
     found = re.search(rf"^{key}:[ \t]*(?:\[([^\]]*)\]|((?:\n[ \t]*- .*)+)|(.*))", text, re.MULTILINE)
     if not found:
         return []
-    entries = re.findall(r"- (.*)", found[2]) if found[2] else (found[1] or found[3] or "").split(",")
+    body = next(part for part in found.groups() if part is not None)
+    entries = re.findall(r"- (.*)", body) if body.startswith("\n") else body.split(",")
     return [entry.strip(" \t\"'") for entry in entries if entry.strip()]
 
 
-def unasked(listen: str, drafts: list[Draft]) -> list[str]:
-    channels = [channel for channel in listed(listen, "channels") if channel != CHANGELOG]
-    wanted = len(channels) * len(listed(listen, "languages"))
-    return [f"{LISTEN}: asks for {wanted} drafts, {len(drafts)} are named"] if len(drafts) < wanted else []
+def unasked(listen: str, drafts: list[Draft]) -> Iterator[str]:
+    asked = {key: listed(listen, key) for key in ("languages", "channels")}
+    yield from (f"{LISTEN}: {key} names nothing" for key, entries in asked.items() if not entries)
+    wanted = len([channel for channel in asked["channels"] if channel != CHANGELOG]) * len(asked["languages"])
+    if len(drafts) < wanted:
+        yield f"{LISTEN}: asks for {wanted} drafts, {len(drafts)} are named"
 
 
 def length(text: str, unit: str) -> int:
