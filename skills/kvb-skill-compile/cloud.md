@@ -18,8 +18,8 @@ step 4 and the runs of step 5.
   the new code taken out, then green.
 - **Write, measure, prove, commit**: on your branch, measured with
   `tokens.py`, proven by a fresh subagent that calls the script from the new
-  text, as the **Change** section of
-  `${CLAUDE_SKILL_DIR}/../kvb-skill-tune/cloud.md` says.
+  text, as **Change** in `kvb-skill-tune/cloud.md` says (beside this folder,
+  else below `skills/` of the repository).
 - **Ask** what the owner may want otherwise: `cloud-agent ask --way "<what
   you took>; undo: git revert <sha>" "<question>"`. It returns at once; go
   on. A new dependency or language is not taken, only asked.

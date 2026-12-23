@@ -24,10 +24,10 @@ At most three. A round:
    --transcripts "$(mktemp -d)"`. 95 % or less: next round. More, or
    the third round done: stop.
 
-How to measure, prove and commit one change: the **Change** section of
-`${CLAUDE_SKILL_DIR}/../kvb-skill-tune/cloud.md`. A script that adds a call
-without replacing prose costs a few tokens; it stays when it ends a move you
-really repeated.
+How to measure, prove, commit and push one change: **Change** in
+`kvb-skill-tune/cloud.md` (beside this folder, else below `skills/` of the
+repository). A script that adds a call without replacing prose costs a few
+tokens; it stays when it ends a move you really repeated.
 
 ## Leave behind
 
@@ -35,4 +35,4 @@ really repeated.
   "<question>"` for each choice the owner may want otherwise; it returns at
   once.
 - What step 2 would make a memory entry: one line under "Shared facts" in
-  the text of the pull request, without one in your last answer.
+  the text of the pull request; no pull request: in your last answer.
