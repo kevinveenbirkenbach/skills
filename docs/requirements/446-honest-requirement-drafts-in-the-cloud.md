@@ -1,4 +1,4 @@
-# 417 - Honest Requirement Drafts in the Cloud
+# 446 - Honest Requirement Drafts in the Cloud
 
 ## User Story
 
@@ -32,7 +32,7 @@ change exists.
    small story anybody understands". "This holds on the laptop too."
 8. **Boxes**: "each can be proven or refuted by one check. In the cloud the
    agent ticks a box only with its proof beside it".
-9. **Number**: "the highest number in the base and in the files of all open
+9. **Number**: "scripts/next_number.py --repo DIR: the highest number in the base and in the files of all open
    pull requests, plus one, through `gh api` (REST), with the pull requests it
    looked at. GitHub silent: the number of the checkout plus one and a
    warning. The project's own naming decides the form; a project without
@@ -60,17 +60,18 @@ change exists.
 3. **Numbers, no names**: of a pull request the script prints only the
    numbers it adds. Anybody can open one, so its file names are foreign text
    in front of an agent. Rejected: printing the names.
-4. **A jump of a stranger does not count**: numbers of a pull request from
-   another repository that lie more than 100 beyond the project are named and
+4. **A stranger cannot stop the count**: numbers of a pull request from
+   another repository that lie more than 100 beyond the branches are named and
    left out. Otherwise one file `999999-x.md` gives every agent the same
-   number. This departs from "all open pull requests". Rejected: the same
-   limit for the project's own pull requests, since one of them held 160 to
-   338 on a base that ended at 159; a warning, since one stranger could then
-   keep every result `open`.
+   number. This departs from "all open pull requests". The pull requests of
+   the project are read first, and a file in the place of the folder counts as
+   no folder. Rejected: the same limit for the project's own pull requests,
+   since one of them held 160 to 338 on a base that ended at 159; a warning,
+   since one stranger could then keep every result `open`.
 5. **Who gives way**: the script names a number that a new document shares
    with another one. The higher pull request, or an agent without one, renames
-   at once; the lower one only when the clash still stands before its last
-   commit. In a simulation of 2, 3 and 10 agents this left no number twice.
+   at once, three times at most; the lower one only when the clash still stands
+   before its last commit. In a simulation of 2, 3 and 10 agents this left no number twice.
    Rejected: only the higher one moves, which left one in 29 of 100 runs of
    two agents; whoever sees it moves, which took four times the renames with
    ten agents; a reservation, which needs a place all agents write to.
@@ -94,7 +95,9 @@ change exists.
     foreign project.
 11. **The number script serves the cloud only**, named in `cloud.md` and not
     in `SKILL.md`, because of decision 1 of the task. Rejected: the same count
-    on the laptop, a change of its way.
+    on the laptop, a change of its way. It lies in the skill because the task
+    says so; `AGENTS.md` wants such logic as a `pkgmgr` command. A move there
+    later changes one command in `cloud.md`.
 12. **No script names of the laptop** in the skill: `cloud/install.py` refuses
     a cloud skill that names one (347), so step 5 says `hold` of the
     `kvb-org-queue` skill. Rejected: a softer installer.
@@ -108,6 +111,10 @@ change exists.
 15. **An issue is not the task**: what an agent takes from an issue or a
     comment is its own decision, with the source. Rejected: quoting it as the
     task, which turns the word of a stranger into a decision of the operator.
+16. **This document is 446**, the number the script gives today. It was 417
+    first, but a branch without a pull request cites a requirement 423 that is
+    in no branch, so the numbers from 417 up may be taken on the laptop.
+    Rejected: keeping 417, which would have needed an answer.
 
 ## Approach
 
@@ -142,6 +149,9 @@ flowchart TD
 
 ### The way in the cloud
 
+A stand-in for `cloud-agent` records the calls in these runs; the real one is
+not on the base yet.
+
 - [ ] A fresh agent with a typo to correct ends with `not-needed` and the
       reason, and writes no file.
 - [ ] A fresh agent with a change that 340 covers ends with `not-needed` and
@@ -159,17 +169,19 @@ flowchart TD
       both.
 - [ ] With 001, 002 and 005 the next number is 006.
 - [ ] A project without numbers gets `number: none` and the reason.
-- [ ] Without `gh`, with an HTTP error or with an answer that is no JSON the
-      script exits 0, stderr starts with `warning:`, and the number is the
-      highest one read so far plus one, at least the one of the checkout.
+- [ ] Without `gh`, with HTTP 502 or with an answer that is no JSON the script
+      exits 0, stderr starts with `warning:`, and the number is the highest
+      one read so far plus one, at least the one of the checkout.
 - [ ] When the answers take longer than 90 seconds in all, the script ends
       with that warning and the number read so far.
 - [ ] The prefix and the zeros follow the project: `REQ-0099` gives
       `REQ-0100`, `9` gives `10`.
 - [ ] 999999 in a pull request from another repository is named as left out,
       and the number stays the one behind the project.
+- [ ] A pull request with a file in the place of the folder adds nothing, and
+      the ones after it are still read.
 - [ ] A new document whose number stands on a branch or in a pull request too
-      gives a line `taken:` with the place.
+      gives a line `taken:` with the place, also after the base came in.
 - [ ] In this repository the script names every pull request that is open.
 
 ### The skill
@@ -188,5 +200,4 @@ flowchart TD
 - Integration:
   - [ ] `TestCloudInstall` in the same file runs the real installer on the
         skill, and is red without `cloud: true`.
-- E2E:
-  - [ ] The four agents of the first group ran in this repository.
+- E2E: n/a: the four agents of the first group are the run from end to end.
