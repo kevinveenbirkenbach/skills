@@ -34,18 +34,11 @@ workflow calls, do not ask, and name it in the report.
 ## Step 3: one after the other
 
 The queue has nobody to wait for: its `hold` runs the command at once, plain
-`make` does the same. Never run two targets at the same time. At the end go on
-past a red one; `$targets` is the list, `$logs` a folder outside the repository:
+`make` does the same. Never run two targets at the same time. The list at the
+end goes on past a red target and names its seconds:
 
 ```bash
-mkdir -p "${logs:?}"
-for target in ${targets:?}; do
-  start=$SECONDS
-  make "$target" > "$logs/$target.log" 2>&1 && code=0 || code=$?
-  echo "$target: exit $code, $((SECONDS - start)) s"
-  [ "$code" = 0 ] || tail -n 20 "$logs/$target.log"
-done
-grep -a -m 20 -nHiE 'skip|not installed|not found|up to date|nothing to be done' "$logs"/*.log || true
+python3 ${CLAUDE_SKILL_DIR}/scripts/targets.py --logs "<folder outside the repository>" <targets>
 ```
 
 A shell call ends after a few minutes: run what may take longer in the
@@ -53,8 +46,8 @@ background.
 
 ## Step 4: what this machine cannot run
 
-Read what the loop prints: the end of each red log, then every line that tells
-of skipped work. A target can end with 0 and still have skipped its work ("not
+Read what stands below each target: the end of a red log, or every line that
+tells of skipped work. A target can end with 0 and still have skipped its work ("not
 installed - skipped", "nothing to be done"): that is not a pass. Install a
 missing program the way the project does and run the target once more. A Docker
 daemon, a display, a refused host or a secret is not yours to add: the result

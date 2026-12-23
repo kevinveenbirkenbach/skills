@@ -21,26 +21,21 @@ Its row stays in the table. These five percent replace the 10 s floor.
 
 A log of the CI or of another machine says where to look; it is never a
 "before". Take both numbers here, with the same command, state and input, while
-nothing else runs, no subagent either. `$command` is the run, with whatever
-clears its cache or stamp in front, else the median measures a run that did
-nothing; `$numbers` is a file outside the repository, one per measurement. What
-comes out is the fastest, the median and the slowest run, or the reason why
-there is no number:
+nothing else runs, no subagent either:
 
 ```bash
-TIMEFORMAT=%R
-: "${command:?}" > "${numbers:?}"
-for run in 1 2 3 4 5; do
-  { time bash -c "$command" > "$numbers.log" 2>&1; } 2>> "$numbers" || { echo "run $run failed: read $numbers.log" >&2; rm "$numbers"; break; }
-done
-[ -f "$numbers" ] && sort -n "$numbers" | awk '{v[NR]=$1} END {print v[1], v[int((NR+1)/2)], v[NR]}'
+python3 ${CLAUDE_SKILL_DIR}/scripts/measure.py --runs 5 --log "<file outside the repository>" -- <command>
 ```
+
+A command with a cache or a stamp clears it first, `bash -c 'rm -f <stamp>;
+<command>'`, else the median measures a run that did nothing. A run of many
+minutes is measured three times and in the background, a shell call ends after a
+few minutes.
 
 `before` and `after` are the medians. The gain counts when the new median lies
 below the fastest run before; else measure both once more, in turns, and when
-it still does not, the round gained nothing. A run of many minutes is measured
-three times (`for run in 1 2 3`) and in the background, a shell call ends after
-a few minutes. The "after" of a round is the "before" of the next one.
+it still does not, the round gained nothing. The "after" of a round is the
+"before" of the next one.
 
 ## What replaces the rest
 

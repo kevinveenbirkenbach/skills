@@ -12,42 +12,38 @@ import unittest
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-SKILLS = REPO_ROOT / "skills"
 NAMES = ("kvb-create-plan", "kvb-code-scope-guard", "kvb-code-test", "kvb-code-tune", "kvb-code-transcend")
 FENCE = re.compile(r"^( *)```bash\n(.*?)^\1```$", re.MULTILINE | re.DOTALL)
 CALL = re.compile(r"`(cloud-agent [^`]+)`")
-SIDE_FILE = re.compile(r"`(?:\$\{CLAUDE_SKILL_DIR\}/)?([a-z-]+\.md)`")
-RESULT = re.compile(r"^(\S+): exit (\d+), \d+ s$", re.MULTILINE)
+BESIDE = re.compile(r"`(?:\$\{CLAUDE_SKILL_DIR\}/)?([a-z-]+\.md)`|\$\{CLAUDE_SKILL_DIR\}/(scripts/\w+\.py)")
+RESULT = re.compile(r"^(\S+): exit (\d+), \d+ s\n((?:  .*\n)*)", re.MULTILINE)
+SPREAD = re.compile(r"fastest (\S+) median (\S+) slowest (\S+)\n")
 IDENTITY = {f"GIT_{role}_{key}": value for role in ("AUTHOR", "COMMITTER") for key, value in (("NAME", "t"), ("EMAIL", "t@example.com"))}
 
 # Two habits of the real gh and GitHub that a stand-in must share: only -F fills in {owner}, and a head without a branch name lists every pull request.
 GH = """
-import argparse, json, pathlib, subprocess, sys
+import argparse, json, pathlib, sys
 parser = argparse.ArgumentParser()
 parser.add_argument("word", choices=["api"])
 parser.add_argument("path")
-parser.add_argument("--method", default="GET")
-parser.add_argument("--jq", required=True)
+parser.add_argument("--method", required=True)
 parser.add_argument("-f", dest="raw", action="append", default=[])
 parser.add_argument("-F", dest="typed", action="append", default=[])
 args = parser.parse_args()
 store = pathlib.Path(__file__).with_name("pulls.json")
 pulls = json.loads(store.read_text())
 fields = dict(field.split("=", 1) for field in args.raw + [field.replace("{owner}", "me") for field in args.typed])
-path = args.path.format(owner="me", repo="thing")
-folder, _, number = path.partition("/pulls")
-if folder != "repos/me/thing" or path == store.with_name("refused").read_text():
+folder, _, number = args.path.format(owner="me", repo="thing").partition("/pulls")
+if folder != "repos/me/thing" or store.with_name("refused").exists():
     print('{"message": "Not Found"}')
     sys.exit("HTTP 404")
-if number:
-    answer = next(pull for pull in pulls if number == f"/{pull['number']}")
-else:
-    branch = fields["head"].partition(":")[2]
-    answer = [pull for pull in pulls if not branch or fields["head"] == f"me:{pull['branch']}"]
 if args.method == "PATCH":
-    answer["body"] = pathlib.Path(fields["body"].removeprefix("@")).read_text()
+    answer = next(pull for pull in pulls if number == f"/{pull['number']}")
+    answer["body"] = pathlib.Path(fields["body"].removeprefix("@")).read_bytes().decode()
     store.write_text(json.dumps(pulls))
-sys.exit(subprocess.run(["jq", "-r", args.jq], input=json.dumps(answer), text=True).returncode)
+else:
+    answer = [pull for pull in pulls if fields["head"] in ("me:", f"me:{pull['branch']}")]
+print(json.dumps(answer))
 """
 
 CLOUD_AGENT = """
@@ -72,26 +68,30 @@ with pathlib.Path(__file__).with_name("asked.jsonl").open("a") as asked:
 
 LIST = """
 test-red:
-	@echo start red >> journal; sleep 0.2; echo the daemon is away; echo end red >> journal; exit 1
+	@echo start red >> journal; sleep 0.2; seq 100; echo the daemon is away; echo end red >> journal; exit 1
 test-skipped:
-	@echo start skipped >> journal; printf 'linter not installed\\000 - left out\\n'; echo end skipped >> journal
+	@echo start skipped >> journal; printf 'linter not installed\\000 - left out\\n'; seq 100; echo end skipped >> journal
 test-green:
 	@echo start green >> journal; echo all is well; echo end green >> journal
 test-stale: journal
 """
 
 
-def blocks(name: str) -> list[str]:
-    """Returns:
-        The command blocks of the skill's cloud.md in their order.
-    """
-    return [textwrap.dedent(found[2]) for found in FENCE.finditer((SKILLS / name / "cloud.md").read_text(encoding="utf-8"))]
-
-
 def written(path: Path, text: str) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
     return path
+
+
+def blocks(page: Path) -> list[str]:
+    return [textwrap.dedent(found[2]) for found in FENCE.finditer(page.read_text(encoding="utf-8"))]
+
+
+def questions_and_answers(folder: Path) -> list[str]:
+    calls = [block for block in blocks(folder / "cloud.md") if block.startswith("cloud-agent ")]
+    for page in folder.glob("*.md"):
+        calls += CALL.findall(FENCE.sub("", page.read_text(encoding="utf-8")))
+    return calls
 
 
 class Session(unittest.TestCase):
@@ -105,6 +105,7 @@ class Session(unittest.TestCase):
             folder.mkdir()
         for name, code in (("gh", GH), ("cloud-agent", CLOUD_AGENT)):
             written(self.bin / name, f"#!{sys.executable}\n{code}").chmod(0o755)
+        self.install()
         self.git(self.base, "init", "--quiet", "--bare", "--initial-branch", "main", str(self.origin))
         self.git(self.base, "clone", "--quiet", str(self.origin), str(self.clone))
         self.git(self.clone, "switch", "--quiet", "--create", "main")
@@ -112,8 +113,21 @@ class Session(unittest.TestCase):
         self.git(self.clone, "push", "--quiet", "origin", "main")
         self.git(self.clone, "switch", "--quiet", "--create", "cloud/work")
 
+    def install(self) -> None:
+        source = self.base / "source"
+        for name in NAMES:
+            shutil.copytree(REPO_ROOT / "skills" / name, source / name)
+        config = written(self.base / "cloud.json", json.dumps({"third_party": [], "exclude": []}))
+        contract = written(self.base / "contract.md", "contract\n")
+        argv = [sys.executable, "-I", str(REPO_ROOT / "cloud" / "install.py"), "--skills", str(source), "--third", str(self.base), "--config", str(config),
+                "--contract", str(contract), "--home", str(self.home)]
+        done = subprocess.run(argv, env=self.env({}), capture_output=True, text=True, check=False, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.skills = self.home / ".claude" / "skills"
+
     def env(self, names: dict[str, str]) -> dict[str, str]:
-        return {"PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}", "HOME": str(self.home), "CLAUDE_CODE_REMOTE": "true", "GIT_CONFIG_NOSYSTEM": "1", **IDENTITY, **names}
+        return {"PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}", "HOME": str(self.home), "CLAUDE_CODE_REMOTE": "true", "GIT_CONFIG_NOSYSTEM": "1",
+                "PYTHONDONTWRITEBYTECODE": "1", **IDENTITY, **names}
 
     def git(self, where: Path, *args: str) -> str:
         return subprocess.run(["git", *args], cwd=where, env=self.env({}), capture_output=True, text=True, check=True, timeout=60).stdout
@@ -124,111 +138,117 @@ class Session(unittest.TestCase):
         self.git(where, "add", "--", *files)
         self.git(where, "commit", "--quiet", "--message", "c")
 
-    def bash(self, script: str, **names: object) -> subprocess.CompletedProcess:
+    def bash(self, script: str, names: dict[str, str]) -> subprocess.CompletedProcess:
+        return subprocess.run(["bash", "-c", script], cwd=self.clone, env=self.env(names), capture_output=True, text=True, check=False, timeout=120)
+
+    def follow(self, skill: str, part: str, filled: dict[str, object], **names: object) -> subprocess.CompletedProcess:
         """Args:
-            script: run as an agent runs it: a fresh shell in the clone.
-            names: the variables the skill tells the agent to set.
+            skill: whose installed cloud.md is followed.
+            part: what the one command block that is run holds.
+            filled: what the agent writes in place of each <placeholder>.
+            names: the variables the page tells the agent to set.
         """
-        return subprocess.run(["bash", "-c", script], cwd=self.clone, env=self.env({key: str(value) for key, value in names.items()}),
-                              capture_output=True, text=True, check=False, timeout=120)
+        script, = (block for block in blocks(self.skills / skill / "cloud.md") if part in block)
+        for placeholder, value in filled.items():
+            self.assertIn(placeholder, script)
+            script = script.replace(placeholder, str(value))
+        return self.bash(script, {"CLAUDE_SKILL_DIR": str(self.skills / skill), **{key: str(value) for key, value in names.items()}})
 
 
-class TestInstalled(Session):
-    def test_an_empty_home_receives_the_five_skills_with_every_side_file_they_name(self):
-        source, target = self.base / "skills", self.home / ".claude" / "skills"
-        for name in NAMES:
-            shutil.copytree(SKILLS / name, source / name)
-        config = written(self.base / "cloud.json", json.dumps({"third_party": [], "exclude": []}))
-        contract = written(self.base / "contract.md", "contract\n")
-        argv = [sys.executable, "-I", str(REPO_ROOT / "cloud" / "install.py"), "--skills", str(source), "--third", str(self.base), "--config", str(config),
-                "--contract", str(contract), "--home", str(self.home)]
-        done = subprocess.run(argv, env=self.env({}), capture_output=True, text=True, check=False, timeout=60)
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual({path.name for path in target.iterdir()}, set(NAMES))
-        missing = [f"{page.parent.name}: {name}" for page in target.glob("*/*.md") for name in SIDE_FILE.findall(page.read_text(encoding="utf-8"))
-                   if not (page.parent / name).is_file()]
-        self.assertEqual(missing, [])
+class TestPages(Session):
+    def test_every_page_and_script_a_skill_names_is_installed_beside_it(self):
+        for page in self.skills.glob("*/*.md"):
+            for names in BESIDE.findall(page.read_text(encoding="utf-8")):
+                with self.subTest(page=str(page.relative_to(self.skills)), names="".join(names)):
+                    self.assertTrue((page.parent / "".join(names)).is_file())
 
-
-class TestQuestions(Session):
-    def test_cloud_agent_takes_every_call_of_every_skill_as_written_and_holds_a_question_with_its_way_afterwards(self):
+    def test_cloud_agent_takes_every_call_as_written_and_holds_a_question_with_its_way_afterwards(self):
         asked = self.bin / "asked.jsonl"
         for name in NAMES:
-            pages = [page.read_text(encoding="utf-8") for page in (SKILLS / name).glob("*.md")]
-            calls = [block for block in blocks(name) if block.startswith("cloud-agent ")]
-            calls += [call for page in pages for call in CALL.findall(FENCE.sub("", page))]
             with self.subTest(skill=name):
                 asked.unlink(missing_ok=True)
-                for call in calls:
-                    done = self.bash(call)
+                for call in questions_and_answers(self.skills / name):
+                    done = self.bash(call, {})
                     self.assertEqual(done.returncode, 0, f"{call}\n{done.stderr}")
-                held = [json.loads(line) for line in asked.read_text(encoding="utf-8").splitlines()]
-                self.assertTrue([entry for entry in held if entry["word"] == "ask" and entry["way"] and entry["question"]])
+                ways = [entry["way"] for entry in map(json.loads, asked.read_text(encoding="utf-8").splitlines()) if entry["word"] == "ask"]
+                self.assertTrue(all(ways) and ways)
 
 
-@unittest.skipUnless(shutil.which("jq"), "jq missing")
 class TestPlan(Session):
     def setUp(self):
         super().setUp()
-        _, self.read, self.write = blocks("kvb-create-plan")
         self.plan = self.scratch / "plan.md"
         self.pulls = written(self.bin / "pulls.json", json.dumps([
             {"number": 4, "branch": "cloud/other", "body": "of another agent", "html_url": "u4"},
-            {"number": 7, "branch": "cloud/work", "body": "What the owner asked for.", "html_url": "u7"},
+            {"number": 7, "branch": "cloud/work", "body": "What the owner\r\nasked for: ä", "html_url": "u7"},
+            {"number": 9, "branch": "cloud/silent", "body": None, "html_url": "u9"},
         ]))
-        self.refused = written(self.bin / "refused", "")
+
+    def read(self) -> subprocess.CompletedProcess:
+        return self.follow("kvb-create-plan", "description.py read", {"<file>": self.plan})
+
+    def write(self) -> subprocess.CompletedProcess:
+        return self.follow("kvb-create-plan", "description.py write", {"<file>": self.plan})
 
     def bodies(self) -> dict[int, str]:
         return {pull["number"]: pull["body"] for pull in json.loads(self.pulls.read_text(encoding="utf-8"))}
 
     def test_the_plan_lands_in_the_description_of_the_own_pull_request_beside_what_stood_there(self):
-        done = self.bash(self.read, plan=self.plan)
-        self.assertEqual((done.returncode, done.stdout), (0, "7\n"), done.stderr)
-        self.assertEqual(self.plan.read_text(encoding="utf-8"), "What the owner asked for.\n")
-        with self.plan.open("a", encoding="utf-8") as plan:
-            plan.write("\n## Plan\n\n- [ ] 1. Outcome.\n")
-        done = self.bash(self.write, plan=self.plan, number=7)
-        self.assertEqual((done.returncode, done.stdout), (0, "u7\n"), done.stderr)
-        self.assertEqual(self.bodies(), {4: "of another agent", 7: "What the owner asked for.\n\n## Plan\n\n- [ ] 1. Outcome.\n"})
+        self.assertEqual(self.read().stdout, "u7\n")
+        body = self.plan.read_bytes() + b"\n\n## Plan\n\n- [ ] 1. Outcome.\n"
+        for tick in (b"", b"- [x] 1. Outcome.\n"):
+            self.plan.write_bytes(body + tick)
+            done = self.write()
+            self.assertEqual((done.returncode, done.stdout), (0, "u7\n"), done.stderr)
+            self.assertEqual(self.bodies(), {4: "of another agent", 7: (body + tick).decode(), 9: None})
+        self.assertTrue(self.bodies()[7].startswith("What the owner\r\nasked for: ä"))
+
+    def test_an_empty_description_can_be_filled(self):
+        self.git(self.clone, "switch", "--quiet", "--create", "cloud/silent")
+        self.assertEqual(self.read().returncode, 0)
+        self.assertEqual(self.plan.read_bytes(), b"")
+        written(self.plan, "## Plan\n")
+        self.assertEqual(self.write().returncode, 0)
+        self.assertEqual(self.bodies()[9], "## Plan\n")
 
     def test_what_somebody_wrote_in_between_is_not_overwritten(self):
-        self.bash(self.read, plan=self.plan)
-        written(self.pulls, self.pulls.read_text(encoding="utf-8").replace("What the owner asked for.", "What the owner asked for. And this."))
+        self.read()
+        written(self.pulls, self.pulls.read_text(encoding="utf-8").replace("What the owner", "Now what the owner"))
         before = self.bodies()
         written(self.plan, "the plan\n")
-        done = self.bash(self.write, plan=self.plan, number=7)
-        self.assertNotEqual(done.returncode, 0)
-        self.assertIn("differ", done.stdout + done.stderr)
-        self.assertEqual(self.bodies(), before)
+        done = self.write()
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("somebody changed the description", done.stderr)
+        self.assertEqual((self.bodies(), self.plan.read_text(encoding="utf-8")), (before, "the plan\n"))
 
-    def test_without_a_pull_request_of_its_own_the_read_says_why_and_leaves_the_plan_file_alone(self):
+    def test_a_refusal_names_its_reason_and_changes_neither_the_file_nor_a_description(self):
         written(self.plan, "the plan so far\n")
-        for state, args, reason in (("new branch", ("--create", "cloud/new"), "no open pull request"), ("no branch", ("--detach",), "no branch is checked out")):
-            with self.subTest(state=state):
-                self.git(self.clone, "switch", "--quiet", *args)
-                done = self.bash(self.read, plan=self.plan)
-                self.assertNotEqual(done.returncode, 0)
+        before = self.bodies()
+        states = (("read before you write", ()), ("cloud/new has no open pull request", ("switch", "--quiet", "--create", "cloud/new")), ("no branch is checked out", ("switch", "--quiet", "--detach")))
+        for reason, change in states:
+            with self.subTest(reason=reason):
+                if change:
+                    self.git(self.clone, *change)
+                    written(Path(f"{self.plan}.old"), "of another agent")
+                    self.assertIn(reason, self.read().stderr)
+                done = self.write()
+                self.assertEqual(done.returncode, 1)
                 self.assertIn(reason, done.stderr)
-                self.assertEqual(self.plan.read_text(encoding="utf-8"), "the plan so far\n")
+                self.assertEqual((self.bodies(), self.plan.read_text(encoding="utf-8")), (before, "the plan so far\n"))
 
     def test_an_answer_that_is_an_error_never_becomes_the_plan(self):
         written(self.plan, "the plan so far\n")
-        for path in ("repos/me/thing/pulls", "repos/me/thing/pulls/7"):
-            with self.subTest(refused=path):
-                written(self.refused, path)
-                self.assertNotEqual(self.bash(self.read, plan=self.plan).returncode, 0)
-                self.assertEqual(self.plan.read_text(encoding="utf-8"), "the plan so far\n")
-
-    def test_a_forgotten_variable_stops_the_write_before_github_hears_of_it(self):
-        self.bash(self.read, plan=self.plan)
-        before = self.bodies()
-        for names in ({"plan": written(self.plan, "x\n")}, {"number": 7}):
-            with self.subTest(given=sorted(names)):
-                self.assertNotEqual(self.bash(self.write, **names).returncode, 0)
-                self.assertEqual(self.bodies(), before)
+        written(self.bin / "refused", "")
+        done = self.read()
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("HTTP 404", done.stderr)
+        self.assertEqual(self.plan.read_text(encoding="utf-8"), "the plan so far\n")
 
 
 class TestTargets(Session):
+    def run_all(self, *names: str) -> subprocess.CompletedProcess:
+        return self.follow("kvb-code-test", "targets.py", {"<folder outside the repository>": self.scratch / "logs", "<targets>": " ".join(names)})
+
     def test_the_change_is_what_this_branch_did_and_not_what_came_to_the_base_since(self):
         self.git(self.clone, "mv", "kept.py", "renamed.py")
         self.commit(self.clone, {"committed.py": "2\n"})
@@ -239,57 +259,51 @@ class TestTargets(Session):
         self.git(self.base, "clone", "--quiet", str(self.origin), str(other))
         self.commit(other, {"theirs.py": "4\n"})
         self.git(other, "push", "--quiet", "origin", "main")
-        done = self.bash(blocks("kvb-code-test")[0], base="main")
+        done = self.follow("kvb-code-test", "git diff", {}, base="main")
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(sorted(done.stdout.split()), ["committed.py", "kept.py", "new.py", "renamed.py"])
 
     def test_the_whole_list_runs_one_after_the_other_past_a_red_target_and_shows_why_something_did_not_run(self):
         written(self.clone / "Makefile", LIST)
-        names, logs = ("test-red", "test-skipped", "test-green", "test-stale"), self.scratch / "logs"
-        done = self.bash(blocks("kvb-code-test")[1], targets=" ".join(names), logs=logs)
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual([(target, code != "0") for target, code in RESULT.findall(done.stdout)], [(name, name == "test-red") for name in names])
+        names = ("test-red", "test-skipped", "test-green", "test-stale")
+        done = self.run_all(*names)
+        self.assertEqual(done.returncode, 1, done.stderr)
+        found = {target: (int(code) != 0, shown) for target, code, shown in RESULT.findall(done.stdout)}
+        self.assertEqual({target: red for target, (red, _) in found.items()}, {name: name == "test-red" for name in names})
         journal = (self.clone / "journal").read_text(encoding="utf-8").splitlines()
         self.assertEqual(journal, [f"{when} {name}" for name in ("red", "skipped", "green") for when in ("start", "end")])
-        self.assertIn("the daemon is away", done.stdout)
-        self.assertNotIn("all is well", done.stdout)
-        self.assertEqual({name for name in names if f"{logs / name}.log:" in done.stdout}, {"test-skipped", "test-stale"})
+        self.assertIn("the daemon is away", found["test-red"][1])
+        self.assertIn("linter not installed", found["test-skipped"][1])
+        self.assertIn("test-stale", found["test-stale"][1])
+        self.assertEqual(found["test-green"][1], "")
+        self.assertTrue(all(len(shown.splitlines()) < 100 for _, shown in found.values()))
+        self.assertIn("all is well", (self.scratch / "logs" / "test-green.log").read_text(encoding="utf-8"))
+
+    def test_a_list_without_a_red_target_succeeds(self):
+        written(self.clone / "Makefile", LIST)
+        self.assertEqual(self.run_all("test-green").returncode, 0)
 
 
 class TestNumbers(Session):
-    def setUp(self):
-        super().setUp()
-        self.measure, self.numbers = blocks("kvb-code-tune")[0], self.scratch / "round-1"
+    def measure(self, command: str, runs: int) -> subprocess.CompletedProcess:
+        self.log = self.scratch / "round 1.log"
+        return self.follow("kvb-code-tune", "measure.py", {"--runs 5": f"--runs {runs}", "<file outside the repository>": self.log, "<command>": command})
 
-    def test_a_measurement_shows_fastest_median_and_slowest_of_five_runs_and_a_second_one_starts_from_zero(self):
-        pauses = written(self.base / "pauses", "0.4\n0.8\n0.1\n0.8\n0.1\n")
-        slow = f"sleep $(head -n 1 {pauses}); sed -i 1d {pauses}"
-        quick = self.bash(self.measure, command="true", numbers=self.numbers)
-        self.assertLess(max(map(float, quick.stdout.split())), 0.4)
-        done = self.bash(self.measure, command=slow, numbers=self.numbers)
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual(pauses.read_text(encoding="utf-8"), "")
-        fastest, median, slowest = map(float, done.stdout.split())
-        self.assertTrue(0.1 <= fastest < 0.4 <= median < 0.8 <= slowest, done.stdout)
-
-    def test_three_runs_of_a_long_command_show_their_median_too(self):
-        pauses = written(self.base / "pauses", "0.4\n0.8\n0.1\n")
-        done = self.bash(self.measure.replace("1 2 3 4 5", "1 2 3"), command=f"sleep $(head -n 1 {pauses}); sed -i 1d {pauses}", numbers=self.numbers)
-        fastest, median, slowest = map(float, done.stdout.split())
-        self.assertTrue(0.1 <= fastest < 0.4 <= median < 0.8 <= slowest, done.stdout)
-
-    def test_a_forgotten_command_is_named_and_measures_nothing(self):
-        done = self.bash(self.measure, numbers=self.numbers)
-        self.assertNotEqual(done.returncode, 0)
-        self.assertEqual(done.stdout, "")
-        self.assertRegex(done.stderr, "command: .*(null|not set)")
+    def test_a_measurement_shows_the_fastest_the_median_and_the_slowest_of_its_runs(self):
+        for pauses in ("0.4 0.8 0.1 0.8 0.1", "0.4 0.8 0.1"):
+            with self.subTest(pauses=pauses):
+                left = written(self.base / "pauses", pauses.replace(" ", "\n") + "\n")
+                done = self.measure(f"bash -c 'head -n 1 {left}; sleep $(head -n 1 {left}); tail -n +2 {left} > {left}.new; mv {left}.new {left}'", len(pauses.split()))
+                self.assertEqual(done.returncode, 0, done.stderr)
+                fastest, median, slowest = map(float, SPREAD.fullmatch(done.stdout).groups())
+                self.assertTrue(0.1 <= fastest < 0.4 <= median < 0.8 <= slowest, done.stdout)
+                self.assertEqual(self.log.read_text(encoding="utf-8").split(), pauses.split())
 
     def test_a_command_that_fails_gives_no_number_but_its_log(self):
-        done = self.bash(self.measure, command="echo broken input; exit 3", numbers=self.numbers)
-        self.assertNotEqual(done.returncode, 0)
-        self.assertEqual(done.stdout, "")
-        self.assertIn(f"{self.numbers}.log", done.stderr)
-        self.assertEqual(Path(f"{self.numbers}.log").read_text(encoding="utf-8"), "broken input\n")
+        done = self.measure("bash -c 'echo broken input; exit 3'", 5)
+        self.assertEqual((done.returncode, done.stdout), (1, ""))
+        self.assertIn(str(self.log), done.stderr)
+        self.assertEqual(self.log.read_text(encoding="utf-8"), "broken input\n")
 
 
 class TestScratch(Session):
@@ -301,7 +315,7 @@ class TestScratch(Session):
             written(first / name, "1\n")
         written(second / "dump.py", "x" * 1_100_000)
         written(self.clone / "helper.py", "1\n")
-        done = self.bash(blocks("kvb-code-transcend")[0], scratch=f"{first} {second}")
+        done = self.follow("kvb-code-transcend", "find ", {}, scratch=f"{first} {second}")
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(sorted(done.stdout.split()), sorted([*map(str, kept), "helper.py"]))
 

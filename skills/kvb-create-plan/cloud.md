@@ -29,16 +29,14 @@ that is not installed: do its step by hand.
 
 ## The plan in the description
 
-Read the description into `$plan`, a file outside the repository. What comes
-out is the number of the pull request. A shell forgets its variables, so set
-`plan` and `number` in each call that uses them. Without a pull request the
-call ends with that reason: push the branch, open a draft, then read again.
+Read the description into a file outside the repository:
 
 ```bash
-branch=$(git branch --show-current)
-number=$(gh api --method GET "repos/{owner}/{repo}/pulls" -f state=open -F head="{owner}:${branch:?no branch is checked out}" --jq '.[0].number // empty')
-gh api "repos/{owner}/{repo}/pulls/${number:?this branch has no open pull request yet}" --jq '.body // ""' > "${plan:?}.old" && cp "$plan.old" "$plan" && echo "$number"
+python3 ${CLAUDE_SKILL_DIR}/scripts/description.py read "<file>"
 ```
+
+It refuses and says why when your branch has no open pull request: push the
+branch, open a draft, then read again.
 
 Put the plan into the section `## Plan` of that file, at its end when there is
 none yet, and leave every other line as it is, others write there too:
@@ -56,15 +54,16 @@ Assumptions: <what the plan rests on>
 Open questions: <question, way taken>
 ```
 
-Then write it back, and do both again at every tick. Everybody can read it: an
-unfixed security hole goes only into `PRIVATE.md`, the file of the hand-over
-package that never reaches GitHub. When the call says `differ`, somebody wrote
-in between and nothing was sent: read again and put your change into the new
-text.
+Then write it back, and read and write again at every tick. Everybody can read
+it: an unfixed security hole goes only into `PRIVATE.md`, the file of the
+hand-over package that never reaches GitHub.
 
 ```bash
-gh api "repos/{owner}/{repo}/pulls/${number:?}" --jq '.body // ""' | cmp - "${plan:?}.old" && gh api --method PATCH "repos/{owner}/{repo}/pulls/$number" -F body=@"$plan" --jq .html_url
+python3 ${CLAUDE_SKILL_DIR}/scripts/description.py write "<file>"
 ```
+
+It refuses when somebody changed the description since you read it: read again
+and put your change into the new text.
 
 ## What stays undone here
 
