@@ -35,9 +35,9 @@ Per package, in order; the next starts only when the last one is done.
    - code explored through the codebase-memory-mcp graph first, grep and read
      after;
    - `make test`, gates, deploys and anything with Docker only through
-     `queue.py hold` (`kvb-org-queue`).
+     `hold` of `kvb-org-queue`.
 2. **Change.** The agent edits only the briefed files in the one tree.
-3. **Evidence.** Targeted tests through `queue.py hold`, a test for the new
+3. **Evidence.** Targeted tests through that `hold`, a test for the new
    behaviour, and a negative control: the test fails without the change.
 4. **Independent review.** Same as stage 5 of `kvb-org-parallel`: run the
    `kvb-think-dialectic` skill with skeptics who did not write the change,

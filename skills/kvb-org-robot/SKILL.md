@@ -32,17 +32,17 @@ file first.
   turns while background work runs, and the waiter's exit wakes the run on
   the answer. A re-prompt that finds the waiter still running is answered
   with that line alone, no tool call: polls (`gh run view`, `decision_wait`,
-  `radio.py show`) per turn defeat the harness's no-progress stop and burn
-  a turn each.
+  `show` of `kvb-org-radio`) per turn defeat the harness's no-progress stop
+  and burn a turn each.
 - **Stay inside your clearance.** Use ONLY commands you are pre-authorized to
   run. Never invoke anything the agent or tool settings mark as denied or as
   requiring per-invocation approval (ask): no commit, push, deploy, or other
   approval-gated action unless the operator has already cleared it for this run.
   When a needed action is out of clearance, do all the cleared work and report
   the single blocked step for the operator to run. Shared capacity follows the
-  `kvb-org-organize` rules (light runs self-admit, the rest waits in
-  `queue.py hold` of `kvb-org-queue`); keep working on everything else while
-  a grant is pending.
+  `kvb-org-organize` rules (light runs self-admit, the rest waits in `hold`
+  of `kvb-org-queue`); keep working on everything else while a grant is
+  pending.
 - **Verify, do not assume.** Reaching the goal means proving it: run it, read the
   output, confirm the end state. Never report success on a step you did not
   actually verify.

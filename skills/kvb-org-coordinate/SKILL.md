@@ -11,7 +11,7 @@ file instead: the others are the open pull requests of `cloud/*`.
 Run the `kvb-org-organize` skill's **Peer protocol**, its `lineage.md`
 included, for the failure or fix at hand. They hold the whole procedure,
 including the entries in the `kvb-org-rasci` register: look first, `hotfix.py
-match` of the `kvb-git-hotfix` skill included; ask by `radio.py send call
---to <name>`; report by `radio.py post` (both `kvb-org-radio`). A
-hotfix is recorded with `hotfix.py add` and `update`, never reported by
-message or radio post. This skill only keeps its command working.
+match` of the `kvb-git-hotfix` skill included; ask by `send call --to <name>`
+and report by `post`, both of the `kvb-org-radio` skill. A hotfix is recorded
+with `hotfix.py add` and `update`, never reported by message or radio post.
+This skill only keeps its command working.
