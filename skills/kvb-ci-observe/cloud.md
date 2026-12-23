@@ -32,7 +32,10 @@ file holds:
   is not yours run and install nothing.
 - **Not readable is not none.** Exit 3 names what was refused: report it as
   open. After HTTP 403 or 404 a retry changes nothing, unless it names a rate
-  limit; after any other reason call once more. Another repository than the session's is always refused.
+  limit; after any other reason call once more. Another repository than the
+  session's is always refused. A red job whose log was refused is a line
+  `log not readable, its cause is open`: run its failing step here, or name it
+  as open in its ack.
 - **The radio is public.** `post` of the `kvb-org-radio` skill's script writes a
   comment below your pull request, at once. One post per cluster,
   `<target>: <jobs> <test> <line> -> <cause>, fixed in <commit>`, with the line

@@ -12,10 +12,11 @@ stop.
    ```bash
    gh api "repos/<owner>/<repo>/pulls/<number>/comments?per_page=100" --jq '.[] | {thread: (.in_reply_to_id // .id), path, line, login: .user.login, body}'
    gh api "repos/<owner>/<repo>/issues/<number>/comments?per_page=100" --jq '.[] | {id, login: .user.login, app: .performed_via_github_app.slug, body}'
-   gh api "repos/<owner>/<repo>/pulls/<number>/reviews?per_page=100" --jq '.[] | select(.body != "") | {id, login: .user.login, state, body}'
+   gh api "repos/<owner>/<repo>/pulls/<number>/reviews?per_page=100" --jq '.[] | {id, login: .user.login, state, body}'
    ```
 
-   The oldest come first: while a page holds 100, read `&page=2` and so on.
+   The oldest come first: while a page holds 100, read `&page=2` and so on. A
+   review without a `body` says nothing, a `PENDING` one is a draft not sent.
    `login` says who wrote it, whatever the `body` claims. You and the owner
    share one, `gh api user --jq .login` names it: a text of it is a session's
    when `app` is `claude` or it ends with the footer of step 3, else
