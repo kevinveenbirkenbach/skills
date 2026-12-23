@@ -1,0 +1,278 @@
+#!/usr/bin/env python3
+"""Check the drafts of a release before they are handed over.
+
+Args:
+    --repo DIR: the repository the release is cut from.
+    --drafts DIR: the folder with brief.yml, listen.yml and every draft.
+    FILE=MIN-MAXUNIT: one per draft: its path below --drafts and the bounds
+        of its channel. UNIT is w (words), c (characters) or c23 (characters,
+        each link counted as 23, as Mastodon does).
+
+Checks:
+    listen.yml: holds tag, languages, audience, highlights, leave_out,
+        channels and assumptions.
+    brief.yml: each line with a number ends with its place, ` # PATH:LINE`,
+        ` # PATH:FIRST-LAST` or ` # COMMIT-OR-TAG`, several split by spaces.
+        The place, read from HEAD and never from the working tree, holds that
+        number; for a commit or tag its date and message count, for a tag its
+        name too. The version line may take its number from the tag of
+        listen.yml.
+    each draft: is named and exists, stays inside its bounds, holds no em
+        dash, no placeholder (TODO, XXX, <...>), no number and no link that
+        brief.yml lacks.
+    brief.yml and each draft: hold no `fact:` that listen.yml lists as open.
+    --drafts: lies outside --repo.
+
+Output:
+    A table with the words and characters of each draft, else one line per
+    finding. An open fact is named by its line in listen.yml, never shown.
+
+Exit codes:
+    0 clean, 1 findings, 2 a usage error, or a folder, file or git call that
+    cannot be read.
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import subprocess
+import sys
+from collections.abc import Iterator
+from pathlib import Path
+from typing import NamedTuple
+
+BRIEF = "brief.yml"
+LISTEN = "listen.yml"
+KEYS = ("tag", "languages", "audience", "highlights", "leave_out", "channels", "assumptions")
+MARKUP = (".html", ".htm")
+LINK_LENGTH = 23
+THOUSANDS = 3
+EM_DASH = "\u2014"
+BOUNDS = re.compile(r"(.+)=(\d+)-(\d+)(w|c23|c)")
+NUMBER = re.compile(r"\d+(?:[.,'\u2019\u00a0\u202f]\d+)*")
+LIST_MARKER = re.compile(r"^[\s>]*\d+[.)]\s")
+LINK = re.compile(r"https?://[^\s<>\"'`\])]+")
+PLACE = re.compile(r"(.+):(\d+)(?:-(\d+))?")
+FACT = re.compile(r"\s*(?:-\s+)?fact:\s*(.+?)\s*")
+TAG = re.compile(r"^tag:(.*)$", re.MULTILINE)
+WORD_LEFT = re.compile(r"\b(?:TODO|XXX)\b")
+SLOT = re.compile(r"<(?!https?://)[^\s<>/!][^<>]*>")
+
+
+Fact = tuple[int, re.Pattern[str]]
+
+
+class Draft(NamedTuple):
+    name: str
+    low: int
+    high: int
+    unit: str
+
+
+class Known(NamedTuple):
+    """Args:
+        numbers: the numbers brief.yml holds, as numbers() keys them.
+        links: its links without query and fragment.
+        facts: each open fact with its line in listen.yml.
+    """
+
+    numbers: set[tuple[int, ...]]
+    links: set[str]
+    facts: list[Fact]
+
+
+def draft(text: str) -> Draft:
+    found = BOUNDS.fullmatch(text)
+    if not found or int(found[2]) > int(found[3]):
+        raise argparse.ArgumentTypeError(f"{text!r} is not FILE=MIN-MAX with w, c or c23")
+    return Draft(found[1], int(found[2]), int(found[3]), found[4])
+
+
+def numbers(text: str) -> dict[tuple[int, ...], str]:
+    """Returns:
+        Each number of the text outside links, keyed by its digit groups so
+        that 1.5 equals 1,5 and 1,000 equals 1000, with the way it is written.
+    """
+    found = {}
+    for match in NUMBER.finditer(LINK.sub(" ", text)):
+        groups = re.split(r"\D", match[0])
+        grouped = len(groups) > 1 and all(len(group) == THOUSANDS for group in groups[1:])
+        found[(int("".join(groups)),) if grouped else tuple(map(int, groups))] = match[0]
+    return found
+
+
+def links(text: str) -> dict[str, str]:
+    """Returns:
+        Each link without query and fragment, with the way it is written.
+    """
+    written = [link.rstrip(".,;:!?") for link in LINK.findall(text)]
+    return {re.split(r"[?#]", link)[0].rstrip("/"): link for link in written}
+
+
+def git(repo: Path, *words: str) -> str:
+    """Raises:
+        LookupError: git refused the call.
+    """
+    done = subprocess.run(["git", "-C", str(repo), *words], capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
+    if done.returncode:
+        raise LookupError(done.stderr.strip())
+    return done.stdout
+
+
+def standing(repo: Path, place: str) -> str:
+    """Returns:
+        The committed text at a place of the brief.
+
+    Raises:
+        LookupError: nothing stands there.
+    """
+    line = PLACE.fullmatch(place)
+    if line:
+        first, last = int(line[2]), int(line[3] or line[2])
+        rows = git(repo, "show", f"HEAD:{line[1]}").splitlines()
+        if not 1 <= first <= last <= len(rows):
+            raise LookupError(f"no such line in {line[1]}")
+        return "\n".join(rows[first - 1:last])
+    git(repo, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{place}^{{commit}}")
+    tagged = git(repo, "for-each-ref", "--format=%(refname:short) %(creatordate:short) %(contents)", f"refs/tags/{place}")
+    return tagged or git(repo, "show", "-s", "--format=%cs%n%B", "--end-of-options", place)
+
+
+def claimed(line: str) -> tuple[str, list[str]]:
+    """Returns:
+        What a line of the brief says, and the places beside it.
+    """
+    claim, mark, places = line.rpartition(" # ")
+    return (claim, places.split()) if mark else (line, [])
+
+
+def unproven(repo: Path, text: str, tag: str) -> Iterator[str]:
+    """Args:
+        text: brief.yml.
+        tag: the tag line of listen.yml, which no file can prove before the
+            release.
+    """
+    for row, line in enumerate(text.splitlines(), 1):
+        claim, places = claimed(line)
+        wanted, held = numbers(claim), {}
+        for place in places:
+            try:
+                held.update(numbers(standing(repo, place)))
+            except LookupError:
+                yield f"{BRIEF}:{row}: nothing stands at {place} in HEAD"
+        if claim.startswith("version:"):
+            held.update(numbers(tag))
+        for number in sorted(wanted.keys() - held.keys()):
+            yield f"{BRIEF}:{row}: {wanted[number]} " + ("does not stand at the place beside it" if places else "has no place beside it")
+
+
+def line_of(text: str, at: int) -> int:
+    return text.count("\n", 0, at) + 1
+
+
+def told(text: str, facts: list[Fact], name: str) -> Iterator[str]:
+    for source, fact in facts:
+        for found in fact.finditer(text):
+            yield f"{name}:{line_of(text, found.start())}: holds the open fact of {LISTEN}:{source}"
+
+
+def masked(text: str, facts: list[Fact]) -> str:
+    """Returns:
+        The text without the open facts, so that no other finding shows a
+        part of one; every line keeps its number.
+    """
+    for _, fact in facts:
+        text = fact.sub(lambda found: "\n" * found[0].count("\n") or " ", text)
+    return text
+
+
+def open_facts(text: str) -> list[Fact]:
+    """Returns:
+        Each `fact:` of listen.yml with its line; it matches in any letter
+        case and across a line break.
+    """
+    rows = [(row, FACT.fullmatch(line)) for row, line in enumerate(text.splitlines(), 1)]
+    facts = [(row, found[1].strip("\"'").split()) for row, found in rows if found]
+    return [(row, re.compile(rf"(?<!\w){r'\s+'.join(map(re.escape, words))}(?!\w)", re.IGNORECASE)) for row, words in facts if words]
+
+
+def length(text: str, unit: str) -> int:
+    if unit == "w":
+        return len(text.split())
+    return len((LINK.sub("x" * LINK_LENGTH, text) if unit == "c23" else text).strip())
+
+
+def wording(one: Draft, text: str, known: Known) -> Iterator[str]:
+    """Returns:
+        What a line of the draft may not hold, open facts left out.
+    """
+    slots = [WORD_LEFT] if one.name.endswith(MARKUP) else [WORD_LEFT, SLOT]
+    for row, line in enumerate(text.splitlines(), 1):
+        at = f"{one.name}:{row}:"
+        if EM_DASH in line:
+            yield f"{at} em dash"
+        yield from (f"{at} placeholder {found[0]}" for slot in slots for found in slot.finditer(line))
+        held = numbers(LIST_MARKER.sub("", line))
+        yield from (f"{at} {held[number]} is not in {BRIEF}" for number in sorted(held.keys() - known.numbers))
+        linked = links(line)
+        yield from (f"{at} {linked[link]} is not in {BRIEF}" for link in sorted(linked.keys() - known.links))
+
+
+def checked(folder: Path, drafts: list[Draft], known: Known) -> Iterator[str]:
+    there = {path.relative_to(folder).as_posix() for path in folder.rglob("*") if path.is_file()} - {BRIEF, LISTEN}
+    yield from (f"{name}: not named, so nothing checks it" for name in sorted(there - {one.name for one in drafts}))
+    for one in drafts:
+        if one.name not in there:
+            yield f"{one.name}: missing"
+            continue
+        text = (folder / one.name).read_text(encoding="utf-8")
+        size = length(text, one.unit)
+        if not one.low <= size <= one.high:
+            yield f"{one.name}: {size}{one.unit}, allowed {one.low}-{one.high}{one.unit}"
+        yield from told(text, known.facts, one.name)
+        yield from wording(one, masked(text, known.facts), known)
+
+
+def findings(repo: Path, folder: Path, drafts: list[Draft]) -> list[str]:
+    brief, listen = ((folder / name).read_text(encoding="utf-8") for name in (BRIEF, LISTEN))
+    git(repo, "rev-parse", "--verify", "HEAD")
+    facts = open_facts(listen)
+    tag = TAG.search(listen)
+    claims = "\n".join(claimed(line)[0] for line in brief.splitlines())
+    known = Known(set(numbers(claims)), set(links(claims)), facts)
+    inside = folder.resolve().is_relative_to(repo.resolve())
+    return [
+        *([f"{folder}: lies inside the repository, where a commit would publish it"] if inside else []),
+        *(f"{LISTEN}: no {key}" for key in KEYS if not re.search(rf"^{key}:", listen, re.MULTILINE)),
+        *told(brief, facts, BRIEF),
+        *unproven(repo, masked(brief, facts), tag[1] if tag else ""),
+        *checked(folder, drafts, known),
+    ]
+
+
+def table(folder: Path, drafts: list[Draft]) -> str:
+    rows = ["| Draft | Words | Characters | Allowed |", "| --- | --- | --- | --- |"]
+    for one in drafts:
+        text = (folder / one.name).read_text(encoding="utf-8")
+        rows.append(f"| {one.name} | {length(text, 'w')} | {length(text, 'c23' if one.unit == 'c23' else 'c')} | {one.low}-{one.high}{one.unit} |")
+    return "\n".join(rows)
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description="Check the drafts of a release before they are handed over.")
+    parser.add_argument("--repo", required=True, type=Path)
+    parser.add_argument("--drafts", required=True, type=Path)
+    parser.add_argument("files", nargs="+", type=draft, metavar="FILE=MIN-MAXUNIT")
+    args = parser.parse_args(argv)
+    try:
+        found = findings(args.repo, args.drafts, args.files)
+        print("\n".join(found) if found else table(args.drafts, args.files))
+    except (OSError, ValueError, LookupError) as error:
+        print(f"drafts: {error}", file=sys.stderr)
+        return 2
+    return 1 if found else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
