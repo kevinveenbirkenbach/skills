@@ -71,7 +71,7 @@ class Project:
             return 422
         start = f"{folder}/" if folder else ""
         below = [{"path": name.removeprefix(start)} for name in held if name.startswith(start)]
-        return json.dumps({"tree": below}) if below else 404
+        return json.dumps({"tree": below, "truncated": False}) if below else 404
 
 
 class Gh:
@@ -210,6 +210,8 @@ class TestATakenNumber(NumberCase):
         mine = self.holds(*documents("002-mine.md"))
         gh = self.project({"main": merged}, pull(5, "main", *merged), pull(3, "main", *merged, *mine))
         self.assertEqual(self.lines(gh)["taken"], "002 by main")
+        release = self.project({"main": [], "lane-4": merged}, pull(4, "main", *merged), pull(3, "lane-4", *merged, *mine))
+        self.assertEqual(self.lines(release)["taken"], "002 by lane-4")
 
     def test_a_clash_stays_named_when_other_branches_hold_the_own_document_too(self):
         base = documents("001-a.md")
@@ -219,6 +221,13 @@ class TestATakenNumber(NumberCase):
             pull(4, "main", *base, *documents("002-other.md")), pull(3, "main", *mine),
         )
         self.assertEqual(self.lines(gh)["taken"], "002 by #4")
+
+    def test_a_clash_with_a_pull_request_others_build_on_names_the_pull_requests_and_not_the_branch(self):
+        base = documents("001-a.md")
+        other = [*base, *documents("002-other.md")]
+        mine = self.holds(*base, *documents("002-mine.md"))
+        gh = self.project({"main": base, "lane-8": other}, pull(9, "lane-8", *other), pull(8, "main", *other), pull(3, "main", *mine))
+        self.assertEqual(self.lines(gh)["taken"], "002 by #9, #8")
 
     def test_a_long_series_of_a_stranger_is_passed_with_one_new_number_wherever_it_goes_to(self):
         series = documents(*(f"{number:03d}-x.md" for number in range(1, 400)))
@@ -348,6 +357,35 @@ class TestSilentGitHub(NumberCase):
         gh = self.project({"main": base, **others}, *(strange(None, pull(number, f"old-{number}")) for number in range(30, 10, -1)), pull(7, "main", *documents("002-b.md")))
         gh.pace = next_number.SECONDS // 5
         self.assertEqual(self.silent(gh)[:2], ("003", "#7, #30"))
+
+    def test_a_list_github_cuts_is_a_warning_unless_a_stranger_made_it_too_long(self):
+        base = self.holds(*documents("001-a.md"))
+        gh = self.project({"main": base}, pull(5, "main"), pull(4, "main", *documents("007-x.md")), strange(None, pull(6, "main")))
+        cut = json.dumps({"tree": [{"path": "003-y.md"}], "truncated": True})
+        gh.fails = {"sha6": cut}
+        self.assertEqual(self.lines(gh)["number"], "008")
+        gh.fails = {"sha5": cut}
+        number, read, err = self.silent(gh)
+        self.assertEqual((number, read), ("008", "#5, #4, #6"))
+        self.assertIn("sha5", err)
+
+    def test_an_answer_in_utf8_is_read_whatever_the_locale_of_the_machine(self):
+        self.holds(*documents("001-a.md"))
+        opened = {**pull(5, "main"), "title": "\N{CROSS MARK} broken"}
+        answers = {"{owner}/{repo}": {"full_name": NAME, "default_branch": "main"}, "/pulls?": [opened], "sha5": {"tree": [{"path": "009-x.md"}], "truncated": False}, "main": {"tree": [], "truncated": False}}
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "answers.json").write_text(json.dumps(answers), encoding="utf-8")
+            gh = Path(folder) / "gh"
+            gh.write_text(f"""#!{sys.executable}
+import json, pathlib, sys
+answers = json.loads(pathlib.Path(__file__).with_name("answers.json").read_text(encoding="utf-8"))
+found = next(answer for part, answer in answers.items() if part in sys.argv[2])
+sys.stdout.buffer.write(json.dumps(found, ensure_ascii=False).encode())
+""", encoding="utf-8")
+            gh.chmod(0o755)
+            locale = {"LC_ALL": "C", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0", "PATH": os.pathsep.join((folder, os.environ["PATH"]))}
+            done = RUN([sys.executable, str(SKILL / "scripts" / "next_number.py"), "--repo", str(self.top)], env={**os.environ, **locale}, capture_output=True, encoding="utf-8", check=False, timeout=60)
+        self.assertEqual((done.returncode, done.stderr, done.stdout.splitlines()[0]), (0, "", "number: 010"))
 
     def test_a_folder_github_shows_nowhere_is_a_warning_since_a_token_may_lack_the_right_to_read(self):
         base = self.holds(*documents("001-a.md"))

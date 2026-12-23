@@ -91,6 +91,8 @@ class Found:
         branches, pulls: the same names per branch and open pull request.
         goal: the branch the pull request of the checked-out branch goes to,
             None without one.
+        lanes: the branches that are themselves up for merging, without the
+            goal and the default branch.
         foreign: the pull requests that come from another repository.
     """
 
@@ -99,6 +101,7 @@ class Found:
     branches: dict[str, set[str]] = field(default_factory=dict)
     pulls: dict[str, set[str]] = field(default_factory=dict)
     goal: str | None = None
+    lanes: set[str] = field(default_factory=set)
     foreign: set[str] = field(default_factory=set)
 
     def base(self) -> set[str]:
@@ -117,10 +120,12 @@ class GitHub:
     """Attributes:
         top: the checkout whose remotes name the repository.
         until: the time.monotonic() after which nothing is asked any more.
+        cut: the branches and commits GitHub listed only a part of.
     """
 
     top: Path
     until: float
+    cut: set[str] = field(default_factory=set)
 
     def ask(self, path: str) -> list | dict:
         """Args:
@@ -134,7 +139,7 @@ class GitHub:
         """
         left = self.until - time.monotonic()
         try:
-            done = subprocess.run(["gh", "api", f"repos/{path}"], cwd=self.top, capture_output=True, text=True, timeout=max(left, 0), check=False)
+            done = subprocess.run(["gh", "api", f"repos/{path}"], cwd=self.top, capture_output=True, encoding="utf-8", timeout=max(left, 0), check=False)
             if done.returncode:
                 kind = Missing if re.search(r"HTTP 4(04|22)\b", done.stderr) else Silent
                 raise kind(f"{path}: {done.stderr.strip()}")
@@ -167,6 +172,8 @@ class GitHub:
             tree = self.ask(f"{repository}/git/trees/{quote(f'{ref}:{below}', safe='')}?recursive=1")
         except Missing:
             return set()
+        if tree["truncated"]:
+            self.cut.add(ref)
         return documents([entry["path"] for entry in tree["tree"]])
 
 
@@ -190,6 +197,14 @@ def strange(pull: dict, repository: str) -> bool:
     return (pull["head"]["repo"] or {}).get("full_name") != repository
 
 
+def partly(github: GitHub, pulls: list[dict], repository: str) -> list[str]:
+    """Returns:
+        What GitHub listed only a part of. A stranger can make a folder of any
+        length, so the pull requests of strangers are left out.
+    """
+    return sorted(github.cut - {pull["head"]["sha"] for pull in pulls if strange(pull, repository)})
+
+
 def look(github: GitHub, folder: str, mine: str, found: Found) -> None:
     """Reads the pull requests of strangers last, so they cannot use up the
     time for those of the project, and no branch only because a stranger chose
@@ -201,8 +216,9 @@ def look(github: GitHub, folder: str, mine: str, found: Found) -> None:
             what is known stands when GitHub falls silent.
 
     Raises:
-        Silent: GitHub did not answer to the end, or showed the folder
-            nowhere: it answers 404 as well for what a token may not read.
+        Silent: GitHub did not answer to the end, listed only a part of the
+            folder, or showed it nowhere: it answers 404 as well for what a
+            token may not read.
     """
     project = github.ask("{owner}/{repo}")
     found.repository = name = project["full_name"]
@@ -211,6 +227,7 @@ def look(github: GitHub, folder: str, mine: str, found: Found) -> None:
     for branch in sorted({project["default_branch"], *(goal for _, goal in goals)}):
         found.branches[branch] = github.documents(name, branch, folder)
     found.goal = dict(goals).get(mine)
+    found.lanes = {lane for lane, _ in goals} - {project["default_branch"], found.goal}
     for pull in pulls:
         place = f"#{pull['number']}"
         found.pulls[place] = github.documents(name, pull["head"]["sha"], folder)
@@ -218,6 +235,8 @@ def look(github: GitHub, folder: str, mine: str, found: Found) -> None:
             found.foreign.add(place)
     if not any((*found.branches.values(), *found.pulls.values())):
         raise Silent(f"it shows {folder} on no branch and in no open pull request")
+    if cut := partly(github, pulls, name):
+        raise Silent(f"it lists only a part of {folder} at {cut}")
 
 
 def home(paths: list[str], given: str | None) -> str:
@@ -273,10 +292,12 @@ def reach(found: Found, shape: Form) -> dict[str, int]:
 def taken(found: Found, shape: Form) -> list[str]:
     """Returns:
         A line per number of an own document that another document carries on
-        a branch or in a pull request that brings it.
+        a branch or in a pull request that brings it. A lane is named by its
+        pull request, since the numbers of those decide who gives way.
     """
-    own, base, bounds = found.own(), found.base(), reach(found, shape)
-    others = {branch: names - own for branch, names in found.branches.items()} | {place: names - own - base for place, names in found.pulls.items()}
+    own, bounds = found.own(), reach(found, shape)
+    settled = {branch: names - own for branch, names in found.branches.items() if branch not in found.lanes}
+    others = settled | {place: names.difference(own, *settled.values()) for place, names in found.pulls.items()}
     lines = []
     for number in shape.numbers(own):
         places = [place for place, names in others.items() if number <= bounds[place] and number in shape.numbers(names)]
