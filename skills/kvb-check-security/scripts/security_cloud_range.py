@@ -115,6 +115,8 @@ def pull_bases(root: Path, origin: str, branch: str) -> tuple[list[tuple[str, st
             if not bases:
                 raise
             answer, note = "", ", pull requests to the repository it was forked from unknown"
+        if not answer.replace("\n", "").isprintable():
+            raise Stuck("a base branch has a hidden character in its name", f"gh api {shlex.quote(query)}")
         words = answer.split("\n") if answer else []
         bases += [(url if number else "origin", name) for url, name in zip(words[::2], words[1::2], strict=True)]
     return bases, note
@@ -135,7 +137,9 @@ def tip(root: Path, where: str, name: str) -> str:
     # Trip-wire: FETCH_HEAD is the last fetch of anybody in this working tree.
     rows = heard(root, gone, "git", "ls-remote", "--", where, ref).split("\n")
     heard(root, gone, *fetch)
-    found = next((row.partition("\t")[0] for row in rows if row.endswith(f"\t{ref}")), "gone")
+    found = next((row.partition("\t")[0] for row in rows if row.endswith(f"\t{ref}")), None)
+    if found is None:
+        raise Stuck(gone, shlex.join(fetch))
     return heard(root, gone, "git", "rev-parse", "--verify", f"{found}^{{commit}}", helps=shlex.join(fetch))
 
 

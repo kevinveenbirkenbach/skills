@@ -308,11 +308,11 @@ class TestCloudRange(CloudCase):
             (self.bin / "homes").write_text("owner/name\nup/name\n", encoding="utf-8")
             self.assertIn("base line and main, pull requests to the repository it was forked from unknown)", self.scan().stdout)
             (self.bin / "pulls-owner-name").write_text("", encoding="utf-8")
-            parent, planted = self.home / "owner" / "name.git", f"main\u3000--upload-pack=touch${{IFS}}{self.home}/planted;false\u3000x"
+            parent, planted = self.home / "owner" / "name.git", f"main\u3000--upload-pack=touch${{IFS}}{self.home}/planted;false"
             self.git("--git-dir", str(parent), "branch", planted, "main")
-            for base in ("main", planted):
-                (self.bin / "pulls-up-name").write_text(f"{parent}\n{base}\n", encoding="utf-8")
-                self.assertIn("critical 1", self.ended(self.scan(), 1, "open"))
+            for where, base, code in ((parent, "main", 1), (parent, planted, 4), (planted[5:], "main", 4)):
+                (self.bin / "pulls-up-name").write_text(f"{where}\n{base}\n", encoding="utf-8")
+                self.ended(self.scan(), code, "open")
             self.assertFalse((self.home / "planted").exists())
 
     def test_without_a_known_base_the_result_is_open(self):
