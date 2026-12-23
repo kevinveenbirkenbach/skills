@@ -3,9 +3,9 @@
 The others are the agents behind the open pull requests of `cloud/*`. No hub,
 register or radio connects you: what they change stands in their pull
 requests, what you have to say stands in yours. `${CLAUDE_SKILL_DIR}` below is
-the folder of this file. Stay on your own branch: the script takes the pull
-request of the branch that is checked out for yours, so never check theirs
-out.
+the folder of this file. The script takes the pull request of the `cloud/*`
+branch that is checked out for yours, so run it on your own branch and open
+your draft first; to look before that, add `--base <branch it goes to>`.
 
 1. **Look first**, before the first edit, with the files or folders you plan
    to change, relative to the top of the repository, and once more before you

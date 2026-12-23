@@ -3,8 +3,10 @@
 Args:
     PATH ...: files or folders you are about to change, relative to the
         repository root; they count beside what your branch changes already:
-        the files of your open pull request, commits of your own that origin
-        does not have, edits and untracked files.
+        the files of your open pull request, your commits, edits and
+        untracked files.
+    --base BRANCH: the branch your pull request goes to; without it the one
+        your open pull request names.
     --repo OWNER/NAME: the repository of the pull requests, when it is not
         the one of the remote origin.
     --tell: also names each overlap in a comment on your own pull request,
@@ -12,15 +14,15 @@ Args:
 
 Returns:
     One line per open pull request of another cloud/* branch of the same
-    repository, never of a stranger's fork, that changes one of these files, the old
-    name of a moved file included, or one line that says how many were
-    compared. A pull request without a file yet is named
-    apart: only its text says what it will touch.
+    repository, never of a stranger's fork, that changes one of these files,
+    the old name of a moved file included, or one line that says how many were
+    compared. A pull request without a file yet is named apart: only its text
+    says what it will touch.
 
 Exit codes:
     0 no overlap, 1 GitHub or git gave no answer, or none about the pull
-    requests stderr names, 2 usage error, or --tell without an open pull
-    request of your own, 3 overlap.
+    requests stderr names, 2 usage error, or no open pull request of your own
+    for --tell or in place of --base, 3 overlap.
 """
 
 from __future__ import annotations
@@ -30,7 +32,7 @@ import json
 import re
 import subprocess
 import sys
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 
 PREFIX = "cloud/"
 PAGE = 100
@@ -108,30 +110,38 @@ def touched(repo: str, pull: dict) -> set[str]:
     return {entry[key] for entry in entries for key in ("filename", "previous_filename") if entry.get(key)}
 
 
-def local() -> set[str]:
-    """Returns:
-        The files of the commits no branch of origin holds, merges left out
-        since they bring what others changed, of the edits, and the untracked
-        ones.
+def local(base: str) -> set[str]:
+    """Args:
+        base: the branch the own work goes to.
+
+    Returns:
+        The files that differ from the newest commit shared with base on any
+        remote, so what a merge of base brought in does not count, and the
+        untracked ones.
 
     Raises:
-        Silent: no branch of origin is known here, so every commit of the
-            history would look like one's own.
+        Silent: that commit is not known here, or an unfinished merge mixes
+            the files of others into the edits.
     """
     top = run(["git", "rev-parse", "--show-toplevel"]).strip()
-    if not run(["git", "for-each-ref", "--count=1", "refs/remotes/origin"]):
-        raise Silent("no branch of origin is known here: git fetch origin")
-    commits = run(["git", "-C", top, "log", "--no-merges", "--no-renames", "--format=", "--name-only", "-z", "HEAD", "--not", "--remotes=origin"])
-    edits = run(["git", "-C", top, "diff", "--no-renames", "--name-only", "-z", "HEAD"])
-    untracked = run(["git", "-C", top, "ls-files", "-z", "--others", "--exclude-standard"])
-    return {path for path in (commits + edits + untracked).split("\0") if path}
+    if Path(run(["git", "rev-parse", "--path-format=absolute", "--git-path", "MERGE_HEAD"]).strip()).is_file():
+        raise Silent("a merge is not finished: commit it first")
+    tips = run(["git", "for-each-ref", "--format=%(refname)", f"refs/remotes/*/{base}"]).split()
+    if not tips:
+        raise Silent(f"{base} is not known here: git fetch origin {base}:refs/remotes/origin/{base}")
+    try:
+        start = run(["git", "merge-base", "HEAD", *tips]).strip()
+    except Silent as error:
+        raise Silent(f"your branch shares no commit with {base} here: git fetch --unshallow origin") from error
+    edits = run(["git", "-C", top, "diff", "--no-renames", "--name-only", "-z", start])
+    return {path for path in (edits + run(["git", "-C", top, "ls-files", "-z", "--others", "--exclude-standard"])).split("\0") if path}
 
 
 def outside(paths: list[str]) -> list[str]:
     """Returns:
         The paths that no file of a pull request can match.
     """
-    return [path for path in paths if path.startswith("~") or PurePosixPath(path).is_absolute() or ".." in PurePosixPath(path).parts or "*" in path]
+    return [path for path in paths if path.startswith(("/", "~/")) or ".." in PurePosixPath(path).parts or "*" in path or "?" in path]
 
 
 def common(mine: set[str], theirs: set[str]) -> list[str]:
@@ -212,11 +222,32 @@ def cloud_pulls(repo: str, home: str, branch: str) -> tuple[list[dict], list[dic
     return sorted(own, key=lambda pull: pull["number"]), others
 
 
-def changed(repo: str, own: list[dict], paths: list[str]) -> set[str]:
-    """Returns:
-        The paths, the files of the own pull request and those of local().
+def own_branch() -> str:
+    """Raises:
+        Silent: no cloud/* branch is checked out, so the own pull request
+            cannot be told from the others.
     """
-    return set(paths) | local() | {path for pull in own for path in touched(repo, pull)}
+    branch = run(["git", "branch", "--show-current"]).strip()
+    if not branch.startswith(PREFIX):
+        raise Silent(f"{branch or 'no branch'} is checked out: switch to your own {PREFIX}* branch")
+    return branch
+
+
+def changed(repo: str, branch: str, own: list[dict], args: argparse.Namespace) -> set[str]:
+    """Returns:
+        The planned paths, the files of the own pull requests and those of
+        local().
+
+    Raises:
+        Silent: one of own stands on a commit branch never held here, so it
+            is another agent's or newer than this clone.
+    """
+    held = run(["git", "reflog", "show", "--format=%H", f"refs/heads/{branch}"]).split()
+    for pull in own:
+        if pull["head"]["sha"] not in held:
+            raise Silent(f"PR {pull['number']} stands on a commit your branch {branch!r} never held: git pull, or take another name if it is not yours")
+    base = args.base or own[0]["base"]["ref"]
+    return set(args.paths) | local(base) | {path for pull in own for path in touched(repo, pull)}
 
 
 def reported(lines: list[str], empty: list[str], silent: list[str], compared: str) -> None:
@@ -240,17 +271,14 @@ def looked(args: argparse.Namespace) -> int:
     """Raises:
         Silent: GitHub or git gave no answer.
     """
-    branch = run(["git", "branch", "--show-current"]).strip()
-    if not branch:
-        raise Silent("no branch is checked out, so your own pull request cannot be told from the others")
+    branch = own_branch()
     home = canonical(origin())
     repo = canonical(args.repo) if args.repo else home
     own, others = cloud_pulls(repo, home, branch)
-    if not own:
-        print(f"overlap.py: {repo} has no open pull request of your branch {branch!r}: only your paths and what origin does not have count, and --tell needs your draft", file=sys.stderr)
-        if args.tell:
-            return USAGE
-    mine = changed(repo, own, args.paths)
+    if not own and (args.tell or not args.base):
+        print(f"overlap.py: {repo} has no open pull request of your branch {branch!r}: open your draft first; to look before that, name the branch it goes to with --base", file=sys.stderr)
+        return USAGE
+    mine = changed(repo, branch, own, args)
     lines, empty, silent = overlaps(repo, others, mine)
     reported(lines, empty, silent, f"{len(mine)} own paths against {len(others)} open pull requests of {PREFIX}*")
     if args.tell and lines:
@@ -263,6 +291,7 @@ def looked(args: argparse.Namespace) -> int:
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="overlap.py", description="Which open pull requests of other cloud agents change your files.")
     parser.add_argument("paths", nargs="*")
+    parser.add_argument("--base")
     parser.add_argument("--repo")
     parser.add_argument("--tell", action="store_true")
     args = parser.parse_args(argv)
