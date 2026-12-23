@@ -37,7 +37,7 @@ Args:
         30, ERRORS polls in a row exit 3, or the next poll would start after
         the timeout; run it as a background task, its end wakes the agent.
         In a cloud session (rest.py) one call ends after nine minutes at the
-        latest.
+        latest, and add prints one target id per kind of alert.
     ack <fingerprint> --verdict <text>: silence a triaged cluster in every
         target, as an Alertmanager silence does.
 

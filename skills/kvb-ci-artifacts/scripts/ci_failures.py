@@ -22,7 +22,6 @@ import argparse
 import functools
 import importlib.util
 import json
-import os
 import re
 import subprocess
 import sys
@@ -59,12 +58,8 @@ def load(path: Path) -> ModuleType:
     return module
 
 
-def cloud() -> bool:
-    return os.environ.get("CLAUDE_CODE_REMOTE") == "true"
-
-
 def run(*cmd: str) -> subprocess.CompletedProcess:
-    if cmd[0] == "gh" and cloud():
+    if cmd[0] == "gh" and load(REST).cloud():
         return subprocess.CompletedProcess(cmd, *load(REST).gh(list(cmd[1:])))
     return subprocess.run(list(cmd), capture_output=True, text=True, check=False)
 
@@ -170,7 +165,7 @@ def agent_logs() -> Path:
 
 
 def whose(meta: dict) -> str:
-    return f"\n{load(REST).whose((meta.get('head_repository') or {}).get('full_name'), meta['head_branch'])}" if cloud() else ""
+    return f"\n{load(REST).whose((meta.get('head_repository') or {}).get('full_name'), meta['head_branch'])}" if load(REST).cloud() else ""
 
 
 def refused(missing: list[str]) -> int:
@@ -181,9 +176,9 @@ def refused(missing: list[str]) -> int:
         The exit code: 1 in a cloud session once a log was refused instead of
         gone, each named on stderr.
     """
-    found = [entry for entry in missing if cloud() and not any(code in entry for code in GONE)]
+    found = [entry for entry in missing if load(REST).cloud() and not any(code in entry.rsplit("\t", 1)[1] for code in GONE)]
     for entry in found:
-        print(f"log not readable, its cause is open: {entry}", file=sys.stderr)
+        load(REST).note(f"log not readable, its cause is open: {entry}")
     return 1 if found else 0
 
 
