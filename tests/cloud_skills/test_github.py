@@ -282,8 +282,9 @@ class TestHotfix(CloudCase):
             (("--line", "ERROR test_utils.py:3: boom", "--term", "test_utils", "--base", "main"), 0, "file d/test_utils.py"),
             (("--line", "ERROR test_utils.py:3: boom", "--term", "a/test_utils.py", "--base", "main"), 3, "0 of 1 newer commits"),
             (("--line", "FAILED a/test_utils.py::test_x - assert 1", "--base", "main"), 3, "0 of 1 newer commits"),
-            (("--line", "E  'foo\nb' != 'maxxsize(kb)'", "--term", "zq\n\n", "--base", "main"), 3, "terms: zq, foo, maxxsize(kb)\n"),
+            (("--line", "E  'foo\nb' != 'maxxsize(kb)'", "--term", "zq\n\n", "--base", "main"), 3, "terms: zq, maxxsize(kb), foo\n"),
             (("--line", "ValueError: \"the upload limit\nof the host\"", "--base", "main"), 0, "message the upload limit"),
+            (("--line", "tion failed\", retry 3 of 3, the server said \"the upload limit\"", "--base", "main"), 0, "message the upload limit"),
             (("--line", f"KeyError: '{'long ' * 20}end'", "--base", "main"), 3, f"terms: {'long ' * 20}end"),
             (("--line", "AssertionError: nothing of this repository", "--base", "main"), 2, "--term"),
             (("--line", "make: *** Error 2", "--base", "main"), 2, "--term"),
@@ -315,6 +316,7 @@ class TestHotfix(CloudCase):
             ("bad ci.yml, bad conf.toml", [["ci: retry", "file ci.yml"]]),
             (".env.example: line 3", [["chore: files", "file .env.example"]]),
             ("run_tests: line 1: boom", [["chore: files", "file bin/run_tests"]]),
+            ("at /site-packages/test_port_probe/ci.yml:3", [["docs: words file forged [2K", "file tests/test_port_probe.py"], ["ci: retry", "file ci.yml"]]),
             ("KeyError: 'caf\udce9 x' in Makefile", [["chore: files", "file Makefile"]]),
             ("Makefile:1: recipe for target failed", [["chore: files", "file Makefile"]]),
             ("FAILED ./tests/café.py::x", [["chore: files", "file tests/café.py"]]),
@@ -346,6 +348,7 @@ class TestHotfix(CloudCase):
         done = self.repairs("--line", " ".join(f"'text {number}'" for number in range(13)), "--base", "main")
         self.assertIn("only the first 12 of 13", done.stderr)
         self.assertEqual(done.stdout.splitlines()[0].count("text "), 12)
+        self.assertIn("file tests/test_port_probe.py", self.repairs("--line", " ".join(f"case_{number}x" for number in range(13)), "--term", "test_port_probe.py", "--base", "main").stdout)
         done = self.repairs("--line", "main.yml: 'text 7'", "--term", "main.yml", "--base", "main")
         self.assertIn("only the first 12 of 15", done.stderr)
         self.assertIn("terms: main.yml, text 7, r0/main.yml", done.stdout)

@@ -26,6 +26,7 @@ import builtins
 import re
 import subprocess
 import sys
+from collections.abc import Iterable
 from typing import NoReturn
 
 SHOWN = 15
@@ -33,11 +34,12 @@ TERMS = 12
 DEPTH = 40
 SAME = 3
 SHORT = 3
+LONG = 300
 NONE = 3
 WORD = re.compile(r"[\w.@+/-]+")
 NAME = re.compile(r"[A-Za-z_]\w{4,}")
 MIXED = re.compile(r"[A-Za-z0-9]_[A-Za-z0-9]|[a-z][A-Z]")
-QUOTED = re.compile(r"(?:(?<!\w)|(?<=\b[bBuUrRfF]))'([^'\s][^']{2,299})'|\"([^\"\s][^\"]{2,299})\"|`([^`\s][^`]{2,299})`")
+QUOTED = re.compile(r"(?=(?:(?<!\w)|(?<=\b[bBuUrRfF]))'([^'\s][^']{2,})'|\"([^\"\s][^\"]{2,})\"|`([^`\s][^`]{2,})`)")
 COLOUR = re.compile(r"\x1b?\[\d[\d;]*m|\x1b\[m")
 SPECIAL = re.compile(r"([][\\.*+?^$|(){}])")
 
@@ -80,28 +82,39 @@ def longest(token: str, ends: dict[str, list[str]]) -> list[str]:
     return next((ends[end] for end in endings(token) if end in ends), [])
 
 
-def mentions(line: str, ends: dict[str, list[str]], stems: dict[str, list[str]]) -> list[tuple[str, list[str]]]:
+def mentions(line: str, ends: dict[str, list[str]], stems: dict[str, list[str]]) -> dict[str, list[str]]:
     """Returns:
-        Every path in the line with its files, and for a token that is no
-        path every name in it with the files it is the stem of.
+        Every path in the line with its files, and every name in it with the
+        files it is the stem of, unless that is a file found by its path.
     """
-    found = {token: longest(token.rstrip("."), ends) for token in WORD.findall(line)}
-    names = [name for token, same in found.items() if not same for name in NAME.findall(token) if MIXED.search(name)]
-    return [*((token, same) for token, same in found.items() if same), *((name, stems[name]) for name in names if name in stems)]
+    paths = {token: longest(token.rstrip("."), ends) for token in WORD.findall(line)}
+    known_by_path = {path for same in paths.values() for path in same}
+    names = {name: stems.get(name, []) for name in NAME.findall(line) if MIXED.search(name)}
+    return paths | {name: same for name, same in names.items() if not known_by_path & set(same)}
+
+
+def split(found: Iterable[list[str]]) -> tuple[list[str], list[str]]:
+    """Returns:
+        The files of the names at most SAME files share, then the others.
+    """
+    few, many = [], []
+    for same in found:
+        (few if len(same) <= SAME else many).extend(same)
+    return few, many
 
 
 def files(line: str, terms: list[str], tracked: set[str]) -> tuple[list[str], list[str], list[str]]:
     """Returns:
-        The tracked files the line names, by the end of a path, however long
-        its foreign beginning is, or by the stem; those the terms name; and
-        the names of the line more than SAME files share, whose files are
-        left out unless a term names one of them.
+        The tracked files the line and the terms name, by the end of a path,
+        however long its foreign beginning is, or by the stem; those of a term
+        more than SAME files share; and the names of the line that many files
+        share, which are left out unless a term names one of the files.
     """
     ends, stems = known(tracked)
-    asked = [path for term in terms for path in longest(term.rstrip("."), ends) or stems.get(term, [])]
+    asked, many = split(longest(term.rstrip("."), ends) or stems.get(term, []) for term in terms)
     found = mentions(line, ends, stems)
-    clear = [path for _, same in found if len(same) <= SAME for path in same]
-    return clear, asked, [name for name, same in found if len(same) > SAME and not set(same) & set(asked)]
+    crowded = [name for name, same in found.items() if len(same) > SAME and not set(same) & {*asked, *many}]
+    return asked + split(found.values())[0], many, crowded
 
 
 def lines_of(texts: list[str]) -> list[str]:
@@ -112,10 +125,20 @@ def lines_of(texts: list[str]) -> list[str]:
     return [part.strip() for text in texts for part in text.splitlines() if part.strip()]
 
 
+def quoted(line: str) -> tuple[list[str], list[str]]:
+    """Returns:
+        What stands between two neighbouring quotes of one line, then the
+        lines of what goes over a line break. An odd quote, as a cut line has
+        it, therefore hides no other text.
+    """
+    texts = ["".join(groups) for groups in QUOTED.findall(line)]
+    broken = lines_of([text for text in texts if "\n" in text])
+    return [text[:LONG].strip() for text in texts if "\n" not in text], [part[:LONG] for part in broken if len(part) >= SHORT]
+
+
 def literals(line: str) -> list[str]:
-    quoted = [part for part in lines_of(["".join(groups) for groups in QUOTED.findall(line)]) if len(part) >= SHORT]
-    names = [name for name in NAME.findall(line) if MIXED.search(name) and not hasattr(builtins, name)]
-    return [*quoted, *names]
+    whole, broken = quoted(line)
+    return [*whole, *(name for name in NAME.findall(line) if MIXED.search(name) and not hasattr(builtins, name)), *broken]
 
 
 def queries(kind: str, term: str) -> list[tuple[str, list[str]]]:
@@ -141,12 +164,12 @@ def files_of(*trees: str) -> set[str]:
 def named(args: argparse.Namespace, ref: str) -> tuple[list[tuple[str, str]], bool]:
     """Returns:
         What to look for, and whether that is all the line and the terms
-        name. The files of the terms come last, as they can be many.
+        name. The many files of one term come last.
     """
-    paths, asked, crowded = files(args.line, args.term, files_of("HEAD", ref))
+    paths, many, crowded = files(args.line, args.term, files_of("HEAD", ref))
     if crowded:
         print(plain(f"repairs: more than {SAME} files are called {', '.join(crowded)}; to look for them name the path or the file with --term"), file=sys.stderr)
-    terms = [*(("literal", term) for term in args.term), *(("file", path) for path in paths), *(("literal", text) for text in literals(args.line)), *(("file", path) for path in asked)]
+    terms = [*(("literal", term) for term in args.term), *(("file", path) for path in paths), *(("literal", text) for text in literals(args.line)), *(("file", path) for path in many)]
     unique = list(dict.fromkeys(terms))
     if not unique:
         fail("the line names no file, function or quoted text; quote the line that does, or name one with --term")
