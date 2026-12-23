@@ -59,12 +59,12 @@ LETTER = r"(?:(?!\\n)[^\s'\"])"
 VALUE = r"(?:['\"]? *[:=]? *['\"][^\s'\"]+)?"
 CUT_OFF = (
     re.compile(rf"(?<![^\s'\"])((?:{LETTER}*['\"]?(?:{CUT}))+{LETTER}*{VALUE})"),
-    re.compile(rf"(?:{CUT})(?:(?!\\n)[^\n])*((?:(?:\n|\\+n) *{LETTER}{{{CUT_WORD},}}(?=\\+n|['\"\n]))+)"),
+    re.compile(rf"(?:{CUT})(?:(?!\\n)[^\n])*((?:(?:\n|\\+n)[-+ ]*{LETTER}{{{CUT_WORD},}}(?=\\+n|['\"\n]))+)"),
     re.compile(rf"(?:{CUT})n?[-+ ]+({LETTER}{{{CUT_WORD},}})(?=\\+n|\n)"),
 )
 DIFF = r"((?:\n(?:E |[-+?|\0 ])[^\n]*)*)"
 SKIPPED = {
-    re.compile(rf"(?:Skipping \d+ identical leading|is contained here:)[^\n]*{DIFF}"): re.compile(rf"(?m)^(?!.*Skipping \d)[E|\0 ]*[-+]?[\0 ]*([^\s'\"]*{VALUE})"),
+    re.compile(rf"(?:is contained here:|Skipping \d+ identical leading)[^\n]*{DIFF}"): re.compile(rf"(?m)^(?!.*Skipping \d)[E|\0 ]*[-+]?[\0 ]*([^\s'\"]*{VALUE})"),
     re.compile(rf"Skipping \d+ identical trailing[^\n]*{DIFF}"): re.compile(r"(?m)([^\s'\"]+)['\"]?$"),
 }
 COLOUR = re.compile(r"(?:\x1b\[[0-?]*[ -/]*[@-~])+")
@@ -151,12 +151,21 @@ class Secrets:
                     found.update(login[0].split(":", 2)[2][:-1] for login in patterns.SHAPES["url-login"].finditer(view))
         self.values = [value for value in found if len(value) >= CUT_WORD]
 
+    def random_spans(self, text: str) -> Iterator[tuple[int, int]]:
+        """Returns:
+            Start and end of every random_word() in text, also between the
+            `-` pytest joins the parameters of a test with.
+        """
+        whole = self.patterns.WORD
+        for pattern in (whole, *PARAMETER):
+            words = ((found.span(pattern.groups), found[pattern.groups]) for found in pattern.finditer(text))
+            yield from (span for span, word in words if whole.fullmatch(word) and self.patterns.random_word(word))
+
     def spans(self, text: str) -> Iterator[tuple[int, int]]:
         """Returns:
-            Start and end of every SHAPES match, ASSIGNED value,
-            random_word(), also between the `-` pytest joins parameters
-            with, and one of self.values in text, and of every word
-            of CUT_WORD or more characters that pytest or unittest cut
+            Start and end of every SHAPES match, ASSIGNED value and one of
+            self.values in text, its random_spans(), and every word of
+            CUT_WORD or more characters that pytest or unittest cut
             (CUT_OFF), because the cut may hide what tells a secret: with
             the value behind it, and with the lines below it that are one
             word, as in a private key. From a private key's header on it is
@@ -168,18 +177,27 @@ class Secrets:
             yield from (found.span() for found in re.finditer(re.escape(value), text))
         for pattern in (self.patterns.ASSIGNED, *CUT_OFF):
             yield from (found.span(1) for found in pattern.finditer(text) if len(re.sub(CUT, "", found[1])) >= CUT_WORD)
-        whole = self.patterns.WORD
-        for pattern in (whole, *PARAMETER):
-            words = ((found.span(pattern.groups), found[pattern.groups]) for found in pattern.finditer(text))
-            yield from (span for span, word in words if whole.fullmatch(word) and self.patterns.random_word(word))
+        yield from self.random_spans(text)
+
+    def far_spans(self, text: str, low: int, high: int) -> Iterator[tuple[int, int]]:
+        """Returns:
+            Start and end of what must be hidden between low and high because
+            of a line anywhere in text: the first or last word of the lines
+            of a diff pytest skipped the start or the end of (SKIPPED), which
+            counts as cut, and all below a private key's header.
+        """
+        for skipped, word in SKIPPED.items():
+            for diff in skipped.finditer(text):
+                yield from (found.span(1) for found in word.finditer(text, max(low, diff.start(1)), min(high, diff.end(1))) if len(found[1]) >= CUT_WORD)
+        header = self.patterns.SHAPES["private-key"].search(text)
+        if header and header.start() < high:
+            yield max(low, header.start()), high
 
     def masked(self, text: str, start: int, end: int) -> str:
         """Returns:
             text[start:end] with MASK in place of every secret. CHARS more
             characters on both sides are looked at, because half a key
-            matches no pattern. In a diff whose lines pytest skipped the
-            start or the end of (SKIPPED), their first or last word counts
-            as cut.
+            matches no pattern.
         """
         low, high = max(0, start - CHARS), min(len(text), end + CHARS)
         hidden = bytearray(high - low)
@@ -187,10 +205,7 @@ class Secrets:
             for first, last in self.spans(view):
                 for place in places[first:last]:
                     hidden[place] = True
-        cut = [found.span(1) for skipped, word in SKIPPED.items() for diff in skipped.finditer(text)
-               for found in word.finditer(text, max(low, diff.start(1)), min(high, diff.end(1))) if len(found[1]) >= CUT_WORD]
-        header = self.patterns.SHAPES["private-key"].search(text)
-        for first, last in [*cut, *([(max(low, header.start()), high)] if header else [])]:
+        for first, last in self.far_spans(text, low, high):
             hidden[first - low:last - low] = b"\1" * (last - first)
         runs = re.finditer(rb"\x00+|\x01+", hidden[start - low:end - low])
         return "".join(MASK if run[0][0] else text[start + run.start():start + run.end()] for run in runs).replace("\0", "")

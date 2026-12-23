@@ -300,7 +300,7 @@ class TestTheRunStaysAsItIs(LivefailCase):
         self.assertEqual((self.folder / "test_made.py").read_bytes(), before)
 
     def test_a_line_the_file_does_not_take_whole_or_another_user_could_read_is_refused(self):
-        for name, wrong in (("write", lambda file, line: len(line) - 1), ("geteuid", lambda: os.geteuid() + 1)):
+        for name, wrong in (("write", lambda _, line: len(line) - 1), ("geteuid", lambda: os.geteuid() + 1)):
             module = load()
             self.live.unlink(missing_ok=True)
             with self.subTest(name=name), unittest.mock.patch.object(module, name, wrong):
@@ -329,6 +329,15 @@ class TestError(LivefailCase):
         self.made(*parts)
         self.run_made("-p", "livefail", env=self.loaded(self.live))
         return self.rows()
+
+    def assert_hidden(self, secrets: tuple[str, ...], failures: int, *options: str) -> None:
+        self.live.unlink(missing_ok=True)
+        self.run_made("-p", "livefail", *options, env=self.loaded(self.live))
+        rows = self.rows()
+        self.assertEqual(len(rows), failures)
+        for row in rows:
+            with self.subTest(test=row["test"], options=options):
+                self.assertEqual([piece for value in secrets for piece in pieces_of(value, row["test"] + row["error"])], [], row["error"])
 
     def test_a_long_error_keeps_its_message_and_its_last_lines(self):
         for width in (10, 150, 5000):
@@ -492,13 +501,7 @@ class TestError(LivefailCase):
         """)
         secrets = ("correct-horse-" + "battery-staple", "eRqhqWJYAXeRpz" + "ds3mOjAqnJ", "Q7RZ" * 4)
         for options in ([], ["-vvv", "-l", "--color=yes"], ["--tb=line"]):
-            self.live.unlink(missing_ok=True)
-            self.run_made("-p", "livefail", *options, env=self.loaded(self.live))
-            rows = self.rows()
-            self.assertEqual(len(rows), 2 + 1 + 1 + 2 * 12 + 2 * 14 + 2 * 11 + 2 * 2 * 11 + 11 + 5 + 1)
-            for row in rows:
-                with self.subTest(test=row["test"], options=options):
-                    self.assertEqual([piece for value in secrets for piece in pieces_of(value, row["test"] + row["error"])], [], row["error"])
+            self.assert_hidden(secrets, 2 + 1 + 1 + 2 * 12 + 2 * 14 + 2 * 11 + 2 * 2 * 11 + 11 + 5 + 1, *options)
 
     def test_a_secret_is_hidden_wherever_its_report_shows_it(self):
         self.made(r"""
@@ -570,13 +573,7 @@ class TestError(LivefailCase):
         secrets = ("correct-horse-" + "battery-staple", "Zt5NyMwQ/oLp3iUe/" + "YrT1qAsDfGh/jKlZxCv", "Q7RZ" * 4, "eRq-hqWJYAX" + "eRpzds3mOjAq",
                    "aB3(dE5[gH7*" + "jK9+mN1", "aB3-dE5-gH7-" + "jK9-mN1-pQ2-rS4")
         for options in ([], ["-n", "1"]) if importlib.util.find_spec("xdist") else ([],):
-            self.live.unlink(missing_ok=True)
-            self.run_made("-p", "livefail", *options, env=self.loaded(self.live))
-            rows = self.rows()
-            self.assertEqual(len(rows), 16 + 1 + 40 + 8 + 16 + 16 + 2)
-            for row in rows:
-                with self.subTest(test=row["test"], options=options):
-                    self.assertEqual([piece for value in secrets for piece in pieces_of(value, row["test"] + row["error"])], [], row["error"])
+            self.assert_hidden(secrets, 16 + 1 + 40 + 8 + 16 + 16 + 2, *options)
 
     def test_no_piece_of_a_secret_stays_in_a_line_pytest_or_unittest_prints_rarely(self):
         module = load()
@@ -586,6 +583,7 @@ class TestError(LivefailCase):
             "AssertionError: 'the [31 chars]dmin:correct-horse[4 chars]ry-staple@db' != 'ok'",
             "E   AssertionError: 'a\\npassword = \"correct-horse-battery-staple\"\\nb' != 'ok'",
             "E   AssertionError: assert 'the job ...rse\\ncorrect-horse-battery-staple\\n-----END RSA KEY-----\\n' == 'ok'",
+            "msg = \"'the job[99 chars]\\\\n=' != 'ok'\\n+ ok- the job ...KEY-----\\n- correct-horse-battery-staple\\n- =\"",
             "test_made.py::test_parts (token=\"'correct-horse-battery-staple'\")",
             "E   - [b\"the job can't reach postgres://admin:correct-horse\"\nE   -  b'-battery-staple@db.example.org/app']\nE   + []",
         ):
