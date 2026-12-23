@@ -1,5 +1,7 @@
 ---
 name: kvb-git-merge-fix
+metadata:
+  cloud: true
 description: >
   Bring over a described fix: find its commits on any branch and merge them
   here.

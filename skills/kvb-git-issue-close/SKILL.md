@@ -1,5 +1,7 @@
 ---
 name: kvb-git-issue-close
+metadata:
+  cloud: true
 description: >
   Close finished issues, of one pull request or the whole repository, each
   verified and confirmed.

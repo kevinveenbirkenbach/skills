@@ -1,5 +1,7 @@
 ---
 name: kvb-git-pr-label
+metadata:
+  cloud: true
 description: >
   Label pull requests `🚑 hotfix` and `🎯 90/5` from evidence;
   kvb-git-pr-create runs it.

@@ -1,5 +1,7 @@
 ---
 name: kvb-git-issue-solve
+metadata:
+  cloud: true
 description: >
   Solve open issues, each in its own worktree, and open one pull request per
   issue.

@@ -1,5 +1,7 @@
 ---
 name: kvb-git-hotfix
+metadata:
+  cloud: true
 description: >
   Share hotfixes through a register table; merge main and
   upstream before every deploy, merge or gate; match failures first.

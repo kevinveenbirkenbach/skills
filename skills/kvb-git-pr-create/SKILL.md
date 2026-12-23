@@ -1,5 +1,7 @@
 ---
 name: kvb-git-pr-create
+metadata:
+  cloud: true
 description: >
   Open a pull request for the current branch: push handed over, Closes lines,
   labels.
