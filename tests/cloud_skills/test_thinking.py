@@ -73,7 +73,7 @@ class TestInstall(CloudCase):
         for skill in self.installed.iterdir():
             named = re.findall(r"\$\{CLAUDE_SKILL_DIR\}/(\w[\w./-]*\w)[`\s]", (skill / "SKILL.md").read_text(encoding="utf-8"))
             with self.subTest(skill=skill.name):
-                self.assertTrue(named)
+                self.assertIn("cloud.md", named)
                 self.assertEqual([path for path in named if not (skill / path).exists()], [])
 
 
