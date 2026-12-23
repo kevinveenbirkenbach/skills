@@ -59,7 +59,7 @@ LETTER = r"(?:(?!\\n)[^\s'\"])"
 VALUE = r"(?:['\"]? *[:=]? *['\"][^\s'\"]+)?"
 CUT_OFF = (
     re.compile(rf"(?<![^\s'\"])((?:{LETTER}*['\"]?(?:{CUT}))+{LETTER}*{VALUE})"),
-    re.compile(rf"(?:{CUT})(?:(?!\\n)[^\n])*((?:(?:\n|\\+n)[-+ ]*{LETTER}{{{CUT_WORD},}}(?=\\+n|['\"\n]))+)"),
+    re.compile(rf"(?:{CUT})(?:(?!\\n)[^\n])*((?:(?:\n|\\+n) *{LETTER}{{{CUT_WORD},}}(?=\\+n|['\"\n]))+)"),
     re.compile(rf"(?:{CUT})n?[-+ ]+({LETTER}{{{CUT_WORD},}})(?=\\+n|\n)"),
 )
 DIFF = r"((?:\n(?:E |[-+?|\0 ])[^\n]*)*)"
@@ -126,7 +126,7 @@ def views(text: str) -> dict[str, list[int]]:
     given = text, list(range(len(text)))
     quoted = without(without(given, NO_COLOUR, ""), BACKSLASHES, "")
     plain, joined = opened(quoted), opened(without(quoted, WRAPPED, ""))
-    sides = [without(without(without(view, side, ""), WRAPPED_IN_DIFF, ""), SIGN, "") for view in (plain, joined) for side in SIDES]
+    sides = [without(without(without(joined, side, ""), WRAPPED_IN_DIFF, ""), SIGN, "") for side in SIDES]
     return dict([without(given, NO_COLOUR, " "), plain, without(plain, DOUBLED, ""), *sides])
 
 

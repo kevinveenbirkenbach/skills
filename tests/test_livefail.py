@@ -530,7 +530,7 @@ class TestError(LivefailCase):
             def test_no_login_in_the_log(): assert PASSWORD not in "connecting to " + LOGIN % PASSWORD
             def test_no_sign_in_the_log(): assert "@" not in WORDS[:60] + LOGIN % PASSWORD + " and gave up"
             def test_login_with_signs(): raise OSError("no " + LOGIN % SIGNS + ", " + SIGNS)
-            def test_long_message(): raise ValueError(PASSWORD + ' refused\npassword = "%s"\n' % PASSWORD + "a b\n" * 20_000)
+            def test_long_message(): raise ValueError(PASSWORD + " refused\n" + "a b\n" * 2000 + 'password = "%s"\n' % PASSWORD + "a b\n" * 20_000)
             def test_two_lines(): equal(WORDS + '\npassword =\r\n"%s"\n' % PASSWORD + WORDS, "")
             def test_long_key(): raise ValueError(KEY + (SLASHED + "\n") * 200)
             def test_domain(): raise OSError("proxy http://CORP\\nancy:" + "%s@proxy.example.org refused" % PASSWORD)
