@@ -1,5 +1,7 @@
 ---
 name: kvb-org-serial
+metadata:
+  cloud: true
 description: >
   Run work packages one after another in one tree, each reviewed first.
   Trigger on overlapping files or `mode: serial`.

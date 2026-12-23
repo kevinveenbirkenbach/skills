@@ -61,6 +61,21 @@ class CloudCase(unittest.TestCase):
         return done.stdout.splitlines()
 
 
+class TestInstall(CloudCase):
+    NAMED = ("kvb-org-parallel", "kvb-org-route")
+
+    def test_the_skills_that_name_no_laptop_script_come_with_the_cloud_installer(self):
+        for name in self.NAMED:
+            shutil.rmtree(self.skills / name)
+        config, contract = self.base / "cloud.json", self.base / "contract.md"
+        config.write_text(json.dumps({"third_party": [], "exclude": []}), encoding="utf-8")
+        contract.touch()
+        argv = [sys.executable, "-I", str(SKILLS.parent / "cloud" / "install.py"), "--skills", self.skills, "--third", self.base, "--config", config, "--contract", contract, "--home", self.home]
+        done = subprocess.run([*map(str, argv)], env=self.env, capture_output=True, text=True, check=False, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual({path.name for path in (self.home / ".claude" / "skills").iterdir()}, set(ALONE) - set(self.NAMED))
+
+
 class TestRoute(CloudCase):
     def spawn(self, task_class: str, *args: str) -> dict[str, str]:
         lines = self.printed("kvb-org-route/route.py", "resolve", task_class, "--harness", "claude-code", *args)

@@ -1,5 +1,7 @@
 ---
 name: kvb-org-perform
+metadata:
+  cloud: true
 description: Alias of kvb-org-route.
 ---
 

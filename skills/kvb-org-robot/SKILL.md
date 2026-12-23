@@ -1,5 +1,7 @@
 ---
 name: kvb-org-robot
+metadata:
+  cloud: true
 description: >
   Work fully autonomously to a goal: no check-ins, no stop before it, only
   cleared commands. Trigger on a hands-off request.

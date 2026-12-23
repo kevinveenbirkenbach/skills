@@ -155,7 +155,7 @@ def told(repo: str, number: int, lines: list[str]) -> bool:
 
 def cloud_pulls(repo: str, home: str, branch: str) -> tuple[list[dict], list[dict]]:
     """Args:
-        repo: the repository of the pull requests.
+        repo: the repository that holds the pull requests to read
         home: the repository the branch is pushed to.
         branch: the branch checked out here.
 

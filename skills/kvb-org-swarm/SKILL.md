@@ -1,5 +1,7 @@
 ---
 name: kvb-org-swarm
+metadata:
+  cloud: true
 description: Alias of kvb-org-parallel.
 ---
 

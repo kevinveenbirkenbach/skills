@@ -1,5 +1,7 @@
 ---
 name: kvb-org-coordinate
+metadata:
+  cloud: true
 description: >
   Coordinate a failure or fix with related-branch agents through merges:
   claim, ask, report. Trigger when a fix touches shared code.

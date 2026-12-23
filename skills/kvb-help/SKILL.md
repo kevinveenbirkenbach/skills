@@ -1,5 +1,7 @@
 ---
 name: kvb-help
+metadata:
+  cloud: true
 description: >
   List and explain every session skill. Trigger on "welche skills gibt es",
   "skill übersicht", or what skills exist or do.
