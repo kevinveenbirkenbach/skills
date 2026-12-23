@@ -18,18 +18,18 @@ from types import ModuleType
 import review_accepted
 import review_scope
 import review_tiers
+import review_words
 
 SKILLS = Path(__file__).resolve().parents[2]
-SKILL = Path(__file__).resolve().parents[1] / "SKILL.md"
+HERE = Path(__file__).resolve().parents[1]
 SECURITY = SKILLS / "kvb-check-security" / "scripts" / "security.py"
 PRINCIPLES = SKILLS / "kvb-check-principles" / "scripts" / "principles.py"
 MEASURE = SKILLS / "kvb-check-efficiency" / "scripts" / "measure.py"
 QUEUE = SKILLS / "kvb-org-queue" / "scripts" / "queue.py"
 CORES = QUEUE.with_name("cores.py")
 LEGAL = SKILLS / "kvb-check-legal" / "checks.md"
-TESTS = SKILL.parent / "tests.md"
-WAIVERS = SKILL.parent / "scripts" / "waivers.py"
-CATALOG_CHECK = SKILL.parent / "scripts" / "catalogs.py"
+TESTS = HERE / "tests.md"
+WAIVERS, CATALOG_CHECK = HERE / "scripts" / "waivers.py", HERE / "scripts" / "catalogs.py"
 QUALITY_DB = Path.home() / ".cache" / "quality" / "db"
 PRINCIPLE_LIMITS = ("--ccn", "10", "--nloc", "50", "--params", "5", "--min-tokens", "50")
 BLOCKING = ("critical", "high")
@@ -78,13 +78,18 @@ class Lens:
 
 
 Job = tuple[Lens, list[str]]
+SECRETS = Lens("secrets", "diff", True, False, True)
 SCRIPTS = (
     Lens("quality", "diff", True, False),
+    SECRETS,
     Lens("security", "diff", True, False),
     Lens("principles", "diff", True, False),
     Lens("performance", "diff", True, False),
     Lens("waivers", "diff", True, False),
 )
+QUALITY = SCRIPTS[0]
+SECRET_RULES = ("security.secret", "security.binary-code", "security.oversized-code")
+EVERY_COMMIT = "every commit"
 CATALOGS = Lens("catalogs", "diff", True, False, True)
 RANGED = ("security", "waivers")
 JUDGES = (
@@ -93,22 +98,25 @@ JUDGES = (
 )
 REVIEWER = Lens("reviewer", "file", False, True)
 LENSES = (*SCRIPTS, *JUDGES)
-SOURCES = {"security": SECURITY, "principles": PRINCIPLES, "performance": MEASURE, "waivers": WAIVERS, "catalogs": CATALOG_CHECK, "standards": SKILL, "legal": LEGAL, "reviewer": SKILL}
+SOURCES = {"security": SECURITY, "principles": PRINCIPLES, "performance": MEASURE, "waivers": WAIVERS, "catalogs": CATALOG_CHECK, "legal": LEGAL}
 CHECKS = {"security": "kvb-check-security", "principles": "kvb-check-principles", "performance": "kvb-check-efficiency", "legal": "kvb-check-legal"}
 SCORE_BLOCK = ("kvb-check-break-risk", "kvb-check-confidence", "kvb-check-score")
 
 
-def every(harness: list[str], tier: str = review_tiers.FULL, paths: list[str] | None = None) -> list[Lens]:
-    """Returns:
-        The lenses of the tier: the script lenses always, CATALOGS when paths
-        hold a generated catalog, one reviewer for standards and legal in
-        SMALL, both judges above it, and the harness lenses
-        review_tiers.harness_lenses() keeps.
+def every(harness: list[str], tier: str = review_tiers.FULL, paths: list[str] | None = None, github: bool = False) -> list[Lens]:
+    """Args:
+        github: whether review_github.quality_left() names a workflow.
+
+    Returns:
+        The script lenses, for github without QUALITY but always with SECRETS;
+        CATALOGS when paths hold a generated catalog; one reviewer in SMALL,
+        both judges above it; what review_tiers.harness_lenses() keeps.
     """
     judges = (REVIEWER,) if tier == review_tiers.SMALL else JUDGES
     kept = review_tiers.harness_lenses(tier, harness, paths or [])
     catalogs = (CATALOGS,) if review_scope.catalogs(paths or []) else ()
-    return [*SCRIPTS, *catalogs, *judges, *(Lens(f"{HARNESS}{name}", "diff", False, False) for name in kept)]
+    scripts = [lens for lens in SCRIPTS if not (github and lens == QUALITY)]
+    return [*scripts, *catalogs, *judges, *(Lens(f"{HARNESS}{name}", "diff", False, False) for name in kept)]
 
 
 def file_digest(path: Path) -> str:
@@ -116,22 +124,23 @@ def file_digest(path: Path) -> str:
 
 
 def version(lens: Lens, paths: Container[str]) -> str:
-    """Args:
-        paths: the changed paths, whose accepted findings count for security.
-    """
+    """Returns the version of a script lens; for security also the findings accepted on paths."""
     if lens.name == "security":
         return file_digest(SECURITY) + review_accepted.digest(paths)
-    if lens.name == "quality":
+    if lens in (QUALITY, SECRETS):
         binary = shutil.which("quality")
         if binary is None:
             return "absent"
         done = subprocess.run([binary, "--version"], capture_output=True, text=True, check=False)
         return " ".join(done.stdout.split()) or f"exit {done.returncode}"
-    if lens.name.startswith(HARNESS):
-        return file_digest(SKILL)
-    if lens.standards:
-        return file_digest(SKILL) + file_digest(TESTS)
     return file_digest(SOURCES[lens.name])
+
+
+def versions(lens: Lens, paths: Container[str]) -> tuple[str, ...]:
+    """Returns the key new findings get, then the earlier ones whose findings still count."""
+    if lens.standards or lens.name.startswith(HARNESS):
+        return review_words.keys(file_digest(TESTS) if lens.standards else "")
+    return (version(lens, paths),)
 
 
 def quality_mode(repo: Path, scope: review_scope.Scope) -> list[str]:
@@ -146,13 +155,40 @@ def quality_mode(repo: Path, scope: review_scope.Scope) -> list[str]:
     return ["--base", scope.base]
 
 
-def quality_command(repo: Path, scope: review_scope.Scope) -> list[str] | str:
+def secret_mode(repo: Path, scope: review_scope.Scope) -> list[str] | str:
+    """Returns:
+        quality's mode flags that look through every commit the change
+        sends, or why none does: a merge from its first parent, and a first
+        push only as one commit, since --all reads the last one alone.
+    """
+    if scope.head is None:
+        return ["--staged"]
     if scope.kind == review_scope.MERGE:
+        return ["--base", f"{scope.head}^1"]
+    if scope.base != review_scope.root_base(repo):
+        return ["--base", scope.base]
+    if len(review_scope.git(repo, "rev-list", "--max-count=2", scope.head).split()) == 1:
+        return ["--all"]
+    return "a first push shows every old commit and this looks only at the last one: make it one commit first"
+
+
+def quality_command(lens: Lens, repo: Path, scope: review_scope.Scope) -> list[str] | str:
+    """Returns:
+        The argv of the whole quality check, for SECRETS of SECRET_RULES
+        without a database update, or why it cannot run. quality reads the
+        commit checked out, never another one.
+    """
+    if scope.head is not None and scope.head != review_scope.commit(repo, "HEAD"):
+        return "quality reads the commit checked out, and the change ends at another one"
+    if scope.kind == review_scope.MERGE and lens == QUALITY:
         return "quality checks from the merge base with HEAD, never a remerge diff, so a merge target leaves it out"
     binary = shutil.which("quality")
     if binary is None:
         return "quality is not installed; quality 003 brings it with kvb-quality-review"
-    return [binary, "check", *quality_mode(repo, scope), "--db", str(QUALITY_DB), "--json", *threads()]
+    if lens == QUALITY:
+        return [binary, "check", *quality_mode(repo, scope), "--db", str(QUALITY_DB), "--json", *threads()]
+    mode = secret_mode(repo, scope)
+    return mode if isinstance(mode, str) else [binary, "check", *mode, "--db", str(QUALITY_DB), "--json", "--no-db-update", *(word for rule in SECRET_RULES for word in ("--rule", rule)), *threads()]
 
 
 def threads() -> list[str]:
@@ -198,8 +234,8 @@ def command(lens: Lens, repo: Path, scope: review_scope.Scope, files: list[str],
     """
     if lens.name == CATALOGS.name:
         return catalogs_command(repo, scope, files)
-    if lens.name == "quality":
-        return quality_command(repo, scope)
+    if lens in (QUALITY, SECRETS):
+        return quality_command(lens, repo, scope)
     if lens.name == "security":
         return [sys.executable, "-I", str(SECURITY), "--repo", str(repo), "--base", scope.base, "--json", *review_scope.excludes(files)]
     if lens.name == "principles":
@@ -454,12 +490,11 @@ def brief(lens: Lens, repo: Path, scope: review_scope.Scope, paths: list[str], n
     return "\n".join([
         "task-class: judgement",
         f"model: {run[0]}; effort: {run[1]}",
-        f"Lens {lens.name} of kvb-code-review on {scope.spec}; read-only: never edit, stage, commit or push.",
+        review_words.ORDER.format(lens=lens.name, spec=scope.spec),
         f"Files: {', '.join(paths) or 'none'}",
-        f"Sections you may cite (read only those a hunk touches, by file:line under {source}):",
+        review_words.CITE.format(source=source),
         sections or "none",
         "Hunks:",
         review_scope.hunks(repo, scope, paths) or "none",
-        ('Answer one JSON array and nothing else: per finding {"rule": "<file:line of the cited rule>", "severity": "critical|high|medium|low", '
-         '"path": "<file>", "line": <number>, "message": "<one line>", "evidence": "<quote or command>"}; [] when nothing holds.'),
+        review_words.ANSWER,
     ])

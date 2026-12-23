@@ -71,10 +71,10 @@ flowchart TD
 
 ### The door
 
-- [ ] While the step is one, `cloud_round.py` refuses a second agent and names
+- [x] While the step is one, `cloud_round.py` refuses a second agent and names
       the step; with five it refuses the sixth; with all it refuses none.
 - [ ] Only a signed act of the operator changes the step.
-- [ ] The page of 438 shows the current step.
+- [x] The page of 438 shows the current step.
 
 ### The proofs
 
@@ -85,7 +85,7 @@ flowchart TD
 ### Tests
 
 - Unit:
-  - [ ] The door at each step, a missing or broken step file counts as one.
+  - [x] The door at each step, a missing or broken step file counts as one.
 - Integration:
   - n/a: the door is one check in the start script.
 - E2E:

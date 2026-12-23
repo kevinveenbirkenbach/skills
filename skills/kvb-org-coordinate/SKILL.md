@@ -8,7 +8,7 @@ description: >
 ---
 
 In a cloud session (`CLAUDE_CODE_REMOTE=true`) follow `cloud.md` beside this
-file instead: the others are the open pull requests of `cloud/*`.
+file instead: the others are the other open pull requests.
 
 Run the `kvb-org-organize` skill's **Peer protocol**, its `lineage.md`
 included, for the failure or fix at hand. They hold the whole procedure,

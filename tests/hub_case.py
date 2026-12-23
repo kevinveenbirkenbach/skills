@@ -46,8 +46,7 @@ from kvb_orchestrator.handler import SETTINGS_ROUTE, SETTINGS_SIGN_ROUTE
 from kvb_orchestrator.settings import Settings
 from stubs import stub
 
-approval = importlib.import_module("approval")
-mcp_proxy = importlib.import_module("mcp_proxy")
+approval, mcp_proxy, preparedcalls = map(importlib.import_module, ("approval", "mcp_proxy", "preparedcalls"))
 CALLER = "Skills"
 STATIC_TAG = re.compile(r'<(?:link rel="stylesheet"|script) nonce="[^"]+" (?:href|src)="/static/([^"]+)"')
 

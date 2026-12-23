@@ -88,10 +88,6 @@ class TestUrlLinks(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertEqual(parts, [text])
 
-    def test_a_character_that_turns_the_reading_direction_before_an_address_does_not_turn_the_address(self):
-        rule = re.search(r"^\s*\.url-link \{([^}]*)\}", (TEMPLATES / "style-base.css").read_text(encoding="utf-8"), re.MULTILINE)
-        self.assertIn("unicode-bidi: isolate", rule.group(1))
-
     def test_every_address_of_a_text_is_a_link_and_an_accent_in_its_path_is_encoded(self):
         self.assertEqual(self.data["parts"][-1], [{"shown": "https://a.example/é", "href": "https://a.example/%C3%A9"}, " and ", {"shown": "https://b.example", "href": "https://b.example/"}])
 

@@ -2,11 +2,11 @@
 
 ## User Story
 
-Today a cloud agent writes to GitHub under the name of the operator, and this
-name may write everywhere, also on the main branch. One mistake of one agent
-could change the software of every customer while nobody looks. After this
-change the agents have a name of their own, GitHub itself turns them away at
-the main branch, and the operator still works as before.
+A cloud agent that writes to GitHub under the name of a person can do whatever
+this person can. One mistake of one agent could change the software of every
+customer while nobody looks. With this change the agents have a name of their
+own, GitHub itself turns them away at the main branch, and the operator still
+works as before.
 
 As the operator, I want GitHub to refuse every direct change of a cloud agent
 to a main branch, so that nothing reaches it without a pull request and a
@@ -30,7 +30,7 @@ merge I allowed.
    a second rule would only put the bot that merges there at risk.
 3. **One rule per repository**: the default branch and the release branches
    change only through a pull request and cannot be overwritten or deleted.
-   Where nobody but the operator merged in the last 30 days, nobody else can
+   Where nobody but the operator merged in the last 90 days, nobody else can
    merge: a user who may write could otherwise merge its own pull request.
    In cosmos, horizon and gui bots merge; there rules of their own already
    demand an approval that the cloud user cannot give.
@@ -53,8 +53,7 @@ merge I allowed.
 7. **The agent checks its own name**: the first draft pull request shows under
    which user it works. Is it the operator, the agent closes the draft, says
    which account is connected wrongly, and stops.
-8. **Tags and actions of infinito-nexus/security** follow in a rule of
-   Security 2.0; its main branch is part of this one.
+8. **Tags** have a rule of their own, outside of this document.
 
 ## Approach
 
@@ -87,15 +86,15 @@ flowchart TD
 ### The rule
 
 - [ ] `plan` changes nothing and names per repository: existing rules, who
-      pushed directly in the last 30 days, who merged, and the rule to
+      pushed directly in the last 90 days, who merged, and the rule to
       be set.
 - [ ] After `apply` GitHub returns for every repository of the list a rule
       whose only exception is the user number of the operator.
-- [ ] A second `apply` sends no change, and no rule of another name is ever
+- [x] A second `apply` sends no change, and no rule of another name is ever
       changed or removed.
-- [ ] A repository in which somebody else pushed directly in the last 30 days
+- [x] A repository in which somebody else pushed directly in the last 90 days
       is left out and named, never locked by surprise.
-- [ ] `check` names every repository of the list whose rule is missing, off or
+- [x] `check` names every repository of the list whose rule is missing, off or
       wider than planned, and the page of 438 shows it.
 
 ### The user
@@ -106,13 +105,13 @@ flowchart TD
       by the text of the refusal in the report of the test agent.
 - [ ] A release with `pkgmgr release` still pushes branch and tag as the
       operator.
-- [ ] An agent that finds itself under the operator's name closes its draft
+- [x] An agent that finds itself under the operator's name closes its draft
       and stops.
 
 ### Tests
 
 - Unit:
-  - [ ] Plan, apply and check against a stand-in for GitHub: no rule, own
+  - [x] Plan, apply and check against a stand-in for GitHub: no rule, own
         rule, foreign rule, weak rule, merging bot, foreign pusher.
 - Integration:
   - n/a: the script speaks with GitHub alone, which the unit tests stand for.

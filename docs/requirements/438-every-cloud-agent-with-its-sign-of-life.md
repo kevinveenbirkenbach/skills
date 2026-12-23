@@ -88,7 +88,7 @@ flowchart TD
       week with reset time and age, or "not measured".
 - [x] One agent alone never puts the others of its account at the limit: its
       share shows with its name until a second one measures within 5 points.
-- [ ] No mail address stands in a status comment, in the list or on the page.
+- [x] No mail address stands in a status comment, in the list or on the page.
 
 ### The page
 

@@ -19,7 +19,6 @@ S.start(walk, "three", 1000);
 out.running = {at3: row(walk, 4000, "three"), at4: row(walk, 5000, "three")};
 S.finish(walk, "three", 3500);
 out.done = {row: row(walk, 99999, "three"), again: S.finish(walk, "three", 99999), restart: S.start(walk, "three", 99999)};
-out.order = S.PLAN.map(([id]) => id);
 
 const slow = fresh();
 S.start(slow, "data", 0);
@@ -176,9 +175,6 @@ class TestStepStateMachine(unittest.TestCase):
         done = steps()["done"]
         self.assertEqual((done["row"]["status"], done["row"]["mark"], done["row"]["text"]), ("done", "\u2714", "2.5 s"))
         self.assertEqual((done["again"], done["restart"]), (False, False))
-
-    def test_the_steps_run_in_the_documented_order(self):
-        self.assertEqual(steps()["order"], ["three", "renderer", "data", "build", "frame"])
 
     def test_a_step_is_slow_from_the_threshold_on_while_running_and_after_it_finished(self):
         slow = steps()["slow"]

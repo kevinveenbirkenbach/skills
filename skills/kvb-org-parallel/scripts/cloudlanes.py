@@ -19,7 +19,11 @@ SESSION = re.compile(r"(https://claude\.ai/code/(?:session|cse)_[A-Za-z0-9]{8,64
 STARTED = re.compile(r"^Script started on (\d{4}-\d\d-\d\d \d\d:\d\d:\d\d[+-]\d\d:\d\d)")
 ACCOUNT = re.compile(r'^Script started on .*\[ACCOUNT="(account-[1-9][0-9]*)"')
 FAILED = re.compile(r"^failed: (.+)$", re.MULTILINE)
-TOPIC = re.compile(r"[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*")
+PART = r"[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*"
+TOPIC = re.compile(PART)
+PREFIXES = ("feature", "fix", "update", "chore", "documentation", "agent")
+OWN_BRANCH = rf"(?:{'|'.join(PREFIXES)})(?:/{PART})+"
+NAMED = re.compile(rf"^branch:?[ \t]+`?({OWN_BRANCH})", re.IGNORECASE | re.MULTILINE)
 WORD = re.compile(r"[A-Za-z0-9]+(?:[._][A-Za-z0-9]+)*")
 REPOSITORY = re.compile(r"^(?:repository:|task \S+ in)\s*([\w.-]+/[\w.-]+)", re.IGNORECASE | re.MULTILINE)
 OWNER = re.compile(r"^owner:[ \t]*(.+)$", re.IGNORECASE | re.MULTILINE)
@@ -57,16 +61,25 @@ def owner_of(topic: str, text: str) -> str:
     return plain(matched(OWNER, text), WORD_CHARS) or (OWNERS[topic] if topic in OWNERS else re.split(r"[._-]", topic)[0])
 
 
+def branch_of(topic: str, text: str) -> str:
+    """Returns:
+        The branch the brief names, cloud/<topic> for one from before the
+        names of 2026-12-23.
+    """
+    named = matched(NAMED, text)
+    return named if named else f"cloud/{topic}"
+
+
 def lane_of(brief: Path) -> dict:
     """Returns:
         What the brief of one lane says and what its start log holds: topic,
-        owner, repository, model, goal, account, url, start and reason.
+        branch, owner, repository, model, goal, account, url, start and reason.
     """
     text, log = content(brief), content(brief.parent / "logs" / f"{brief.stem}.log")
     url, failed = matched(SESSION, log), FAILED.findall(log)
     reason = failed[-1] if failed else f"no session address in logs/{brief.stem}.log"
     return {
-        "topic": brief.stem, "owner": owner_of(brief.stem, text), "repository": matched(REPOSITORY, text),
+        "topic": brief.stem, "branch": branch_of(brief.stem, text), "owner": owner_of(brief.stem, text), "repository": matched(REPOSITORY, text),
         "model": plain(matched(MODEL, text), WORD_CHARS), "goal": plain(matched(GOAL, text), NOTE_CHARS), "account": matched(ACCOUNT, log),
         "url": url, "start": epoch(matched(STARTED, log)), "reason": "" if url or not log else plain(reason, WORD_CHARS), "round": True, "answerable": bool(url),
     }
@@ -77,7 +90,7 @@ def lane_for(pull: dict, lanes: list[dict]) -> dict | None:
         The lane of a round whose branch an open pull request comes from.
     """
     repository, _ = key_of(pull)
-    fits = (lane for lane in lanes if lane["repository"].lower() == repository and re.fullmatch(rf"cloud/{re.escape(lane['topic'])}|claude/{re.escape(lane['topic'])}-[A-Za-z0-9]+", pull["headRefName"]))
+    fits = (lane for lane in lanes if lane["repository"].lower() == repository and (pull["headRefName"] == lane["branch"] or re.fullmatch(rf"claude/{re.escape(lane['topic'])}-[A-Za-z0-9]+", pull["headRefName"])))
     return next(fits, None)
 
 
@@ -86,7 +99,7 @@ def lane_alone(pull: dict, topic: str) -> dict:
         The keys of lane_of() for an agent no round knows.
     """
     return {
-        "topic": topic, "owner": owner_of(topic, ""), "repository": pull["repository"]["nameWithOwner"], "model": "", "goal": plain(pull["title"], NOTE_CHARS), "account": "",
+        "topic": topic, "branch": plain(pull["headRefName"], WORD_CHARS), "owner": owner_of(topic, ""), "repository": pull["repository"]["nameWithOwner"], "model": "", "goal": plain(pull["title"], NOTE_CHARS), "account": "",
         "url": "", "start": epoch(pull["createdAt"]), "reason": "", "round": False, "answerable": False,
     }
 

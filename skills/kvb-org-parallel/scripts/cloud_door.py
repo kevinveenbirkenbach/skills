@@ -27,6 +27,7 @@ STOPPED = ("on", "partly")
 OVER = frozenset({"merged", "closed", "done", "handed-over", "handed over", "failed", "start failed", "not started", "wrong-user", "wrong user"})
 AGENT_MARKERS = ("CLAUDECODE", "SANDBOX_RUNTIME")
 DAY = 86400
+STARTING = 180
 
 
 class Closed(Exception):
@@ -111,11 +112,11 @@ def open_agents(listed: dict, starts: dict, topic: str) -> int:
 
     Returns:
         How many agents are open: those of the list, and every start the list
-        is too old to know or does not name.
+        is too old to know, does not name or saw before it had a session.
     """
     agents = [agent["topic"] for agent in listed["lanes"] if running(agent)]
     named = {agent["topic"] for agent in listed["lanes"]} | set(listed["over"])
-    unseen = {name for name, at in starts.items() if name != topic and (at > listed["checked"] or name not in named)}
+    unseen = {name for name, at in starts.items() if name != topic and (at > listed["checked"] - STARTING or name not in named)}
     return len(agents) + len(unseen - set(agents))
 
 

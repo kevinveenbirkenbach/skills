@@ -274,19 +274,18 @@ class TestStop(OrderCase):
         self.assertIsNone(standing.take(signed("go", now + 201), "go"))
 
     def test_no_error_of_one_look_ends_the_looking_for_a_stop(self):
-        found, calls = self.lane.hub.jobs, iter([http.client.IncompleteRead(b"{"), RuntimeError("anything")])
+        found, errors = self.lane.hub.jobs, [http.client.IncompleteRead(b"{"), RuntimeError("anything")]
 
         def jobs() -> list[dict]:
-            error = next(calls, None)
-            if error is not None:
-                raise error
+            if errors:
+                raise errors.pop(0)
             return found()
 
         self.lane.hub = self.lane.hub._replace(jobs=jobs)
         job = self.ordered("stop", "", "walle-tv")
         with unittest.mock.patch("threading.excepthook"):
             self.lane.start(0.02)
-            self.settle(lambda: next(calls, None) is None)
+            self.settle(lambda: not errors)
             self.assertEqual(self.ended(job)["status"], "done")
 
     def test_an_order_whose_claim_got_no_answer_still_goes_out_once(self):

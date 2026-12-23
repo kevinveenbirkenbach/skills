@@ -22,10 +22,11 @@ TARGET = re.compile(r"^\+\+\+ (.*)$", re.MULTILINE)
 HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", re.MULTILINE)
 DIFF = (
     "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--find-renames", "--unified=0", "--inter-hunk-context=0",
-    "--src-prefix=a/", "--dst-prefix=b/",
+    "--src-prefix=a/", "--dst-prefix=b/", "--text",
 )
+BINARY = b"-\t-\t"
 LARGEST = 16 * 1024 * 1024
-BRANCH_DIFF = (*DIFF, "--text", "--ignore-submodules=all")
+BRANCH_DIFF = (*DIFF, "--ignore-submodules=all")
 QUIET_CONFIG = {
     "core.splitIndex": "false", "core.hooksPath": os.devnull, "core.fsmonitor": "false", "core.quotePath": "true",
 }
@@ -99,15 +100,22 @@ def read(path: Path) -> str:
         raise ScanError(f"{path}: {error.strerror}") from error
 
 
+def git_text(path: Path) -> str:
+    """Returns:
+        The text of the file, whose lines end where git ends them.
+    """
+    try:
+        return path.read_bytes().decode("utf-8", "replace").replace("\r\n", "\n")
+    except OSError as error:
+        raise ScanError(f"{path}: {error.strerror}") from error
+
+
 def branch_text(path: Path) -> str:
     """Raises:
         ScanError: the file cannot be read, or holds a lone carriage return,
             at which Python ends a line and git does not.
     """
-    try:
-        text = path.read_bytes().decode("utf-8", "replace").replace("\r\n", "\n")
-    except OSError as error:
-        raise ScanError(f"{path}: {error.strerror}") from error
+    text = git_text(path)
     if "\r" in text:
         raise ScanError(f"{path}: a carriage return inside a line, so no line number is sure; write it as an escape")
     return text
@@ -203,6 +211,25 @@ def work_index(root: Path, index: Path, objects: Path, *flags: str) -> dict[str,
     return env
 
 
+def leave_out(large: list[str]) -> list[str]:
+    for name in large:
+        print(f"{name!r} has more than {LARGEST} bytes and is not read", file=sys.stderr)
+    return without(large)
+
+
+def local_diff(root: Path, staged: bool) -> str:
+    """Returns:
+        The diff from HEAD to the index or to the work tree, without the
+        files above LARGEST bytes that git calls binary, which it names on
+        stderr.
+    """
+    side = "--cached" if staged else "HEAD"
+    found = run_git(root, ("diff", "--numstat", "-z", "--no-renames", "--diff-filter=d", side), None)
+    binary = [os.fsdecode(row.removeprefix(BINARY)) for row in found.stdout.split(b"\0") if row.startswith(BINARY)]
+    sizes = {name: int(git(root, "cat-file", "-s", f":{name}")) if staged else (root / name).stat().st_size for name in binary}
+    return git(root, *DIFF, side, *leave_out([name for name, size in sizes.items() if size > LARGEST]))
+
+
 def branch_diff(root: Path, base: str) -> str:
     """Returns:
         The diff from base to the work tree, untracked files as new files,
@@ -212,9 +239,7 @@ def branch_diff(root: Path, base: str) -> str:
         env = work_index(root, Path(tmp) / "index", Path(tmp) / "objects", "--intent-to-add")
         names = git_in(env, root, "diff", "--name-only", "-z", "--ignore-submodules=all", base).split("\0")[:-1]
         large = [name for name in names if (root / name).is_file() and (root / name).stat().st_size > LARGEST]
-        for name in large:
-            print(f"{name!r} has more than {LARGEST} bytes and is not read", file=sys.stderr)
-        return git_in(env, root, *BRANCH_DIFF, base, *without(large))
+        return git_in(env, root, *BRANCH_DIFF, base, *leave_out(large))
 
 
 def unquote(name: str) -> str:
@@ -241,7 +266,7 @@ def parse_diff(diff: str) -> dict[str, set[int]]:
 
 def added_lines(root: Path, scope: Scope) -> dict[str, set[int]]:
     if scope.base is None:
-        return parse_diff(git(root, *DIFF, "--cached" if scope.staged else "HEAD"))
+        return parse_diff(local_diff(root, scope.staged))
     added = parse_diff(branch_diff(root, merge_base(root, scope.base)))
     for path in added:
         if not os.path.lexists(root / path):

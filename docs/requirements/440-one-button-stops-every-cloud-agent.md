@@ -18,8 +18,8 @@ mistake costs minutes and not a night.
 ## Decisions of this document (operator-confirmed 2026-12-23, answer `c00f9b982be2fa6a`; do not re-litigate)
 
 1. **Two layers**: a rule on GitHub that stands ready in every repository of
-   the list (436) and is switched on in one step closes the branches of the
-   agents, `cloud/**` and `claude/**`, for everybody but the operator. Beside
+   the list (436) and is switched on in one step closes every branch, whose
+   name no longer tells an agent, for everybody but the operator. Beside
    it each agent gets the order to stop as a message (435). The first works at
    once and against an agent that does not listen, the second ends the work.
 2. **It loses nothing**: branches, pull requests and sessions stay. Rejected:
@@ -67,25 +67,25 @@ flowchart TD
 - [ ] One signature switches the rule on in every repository of the list and
       sends one stop order per open agent; a repository that does not answer
       is named and tried again.
-- [ ] A push to `cloud/<topic>` is refused by GitHub while the stop is on, and
+- [ ] A push to a branch of an agent is refused by GitHub while the stop is on, and
       a push of the operator is not.
-- [ ] `cloud-agent` ends the work of its agent at the next call and writes
+- [x] `cloud-agent` ends the work of its agent at the next call and writes
       `stopped` into its status.
-- [ ] `cloud_round.py` starts nothing while the stop is on.
+- [x] `cloud_round.py` starts nothing while the stop is on.
 - [ ] The page names stopped agents, those that have not read the order yet,
       and the link to pause a project.
 
 ### Go on
 
-- [ ] One signature opens every branch again, and the agents read the order to
+- [x] One signature opens every branch again, and the agents read the order to
       go on.
-- [ ] A stop pressed twice, or in the middle of going on, ends in the state of
+- [x] A stop pressed twice, or in the middle of going on, ends in the state of
       the last signature.
 
 ### Tests
 
 - Unit:
-  - [ ] Switching over all repositories with one that does not answer, twice,
+  - [x] Switching over all repositories with one that does not answer, twice,
         and in both directions; the tool under a stop order.
 - Integration:
   - [ ] Hub and host on a stand-in for GitHub: stop, state, go on.

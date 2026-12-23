@@ -198,6 +198,7 @@ class Hub(Mcp, Callers, Reviewing, Revealing, Asking, Messaging, Choosing, Appro
     model: Model
     timers: Path
     kept: Path
+    own_state: Path
     settings: Settings
     redirects: Redirects
     speech: Speech
@@ -440,6 +441,7 @@ def open_hub(council: Path, pages: Path, public_port: int, state: Path, host_sta
         model=model,
         timers=places.timers,
         kept=places.kept,
+        own_state=state,
         council=council,
         history=History(council / queue_live.HISTORY),
         queue_order=QueueOrder(script=scripts.skills / QUEUE_SCRIPT, council=council, home=state),

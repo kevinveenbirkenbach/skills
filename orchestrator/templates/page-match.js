@@ -1532,9 +1532,7 @@
     }
     const unseen = unseenOf(card);
     if (unseen.length) {
-      if (unseen[0].waiting || !openFocus(card, card.files.indexOf(unseen[0]))) {
-        toast(unseen[0].waiting ? "Accept: not possible yet" : "Accept: open its files first", [unseenWords(unseen)], false);
-      }
+      leadToUnseen(card, unseen);
       return;
     }
     if (card.kind === "commit" && Array.isArray(card.files) && card.files.length && !(await dutiesDone(card))) {
@@ -3159,7 +3157,7 @@
     button.disabled = held || unseen.length > 0;
     button.toggleAttribute("data-ready", !button.disabled && onSummary(card) && Boolean(matchView.focus.released));
     if (unseen.length) {
-      const words = `Accept: ${unseenWords(unseen)}${unseen.every((file) => file.waiting) ? "" : "; open each in the detail view (E) first"}`;
+      const words = `Accept: ${unseenWords(unseen)}${unseen.every((file) => file.waiting) ? "" : `; open each in the detail view (E) first${unseen.some(prUnshown) ? ", and there on GitHub what is too large for the card" : ""}`}`;
       button.dataset.tip = Shortcuts.hint(key, revealed(held ? `${words}. ${hint}` : words));
       button.setAttribute("aria-label", `${gate.label}: ${unseen.length} unseen`);
       button.dataset.seen = "partial";
@@ -3208,11 +3206,11 @@
    * @param {Object} card a Match card.
    * @returns {Object[]} what keeps Accept closed: each pull request whose diff is not in the card (prWaiting()), then
    * its files, own and pull request ones, the operator has not seen whole in the detail view as drawn now
-   * (MatchSeen.blocking() of matchSeenView()); [] for a card without either, for a command card, whose files
+   * (MatchSeen.blocking() of matchSeenView()) but prMute() ones; [] for a card without either, for a command card, whose files
    * (a --body-file, a script) are context the release does not hinge on, and for an ask that only reads, which changes
    * nothing on the pull request it names.
    */
-  const unseenOf = (card) => (card.kind === "command" || card.reads ? [] : [...prWaiting(card), ...MatchSeen.blocking(matchSeenView(card), matchView.seenHunks)]);
+  const unseenOf = (card) => (card.kind === "command" || card.reads ? [] : [...prWaiting(card), ...MatchSeen.blocking(matchSeenView(card), matchView.seenHunks).filter((file) => !prMute(file))]);
   const unseenWords = (unseen) => [...unseen.flatMap((file) => file.waiting || []), ...[unseen.filter((file) => !file.waiting)].filter((files) => files.length).map((files) => `${files.length} file${files.length === 1 ? "" : "s"} unseen or partly new: ${files.map((file) => file.path).join(", ")}`)].join("; ");
   const unseenWhy = (card) => (unseenOf(card).length ? `${UNOPENED_WHY}${unseenOf(card).some((file) => file.waiting) ? ", once they are here" : ""}: ${unseenWords(unseenOf(card))}` : "");
 

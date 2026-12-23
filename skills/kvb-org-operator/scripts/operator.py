@@ -636,7 +636,7 @@ def sessions_of(entry: dict) -> dict:
 
 def join(rasci: ModuleType, entry: dict, party: str, sid: str) -> None:
     roles = entry.get("roles", {})
-    entry["roles"] = {**roles, party: rasci.letters_of(roles.get(party, ""), "A")}
+    entry["roles"] = {**roles, party: rasci.staffing.letters_of(roles.get(party, ""), "A")}
     entry["sessions"] = {**sessions_of(entry), party: sid}
 
 
@@ -907,8 +907,8 @@ def cmd_add(rasci: ModuleType, args: argparse.Namespace) -> int:
         if options:
             entry.update(options=options, recommended=args.recommended or "")
         roles = {p: v.replace("A", "") for p, v in entry.get("roles", {}).items()}
-        roles[rasci.OPERATOR] = rasci.letters_of(roles.get(rasci.OPERATOR, ""), "R")
-        roles[party] = rasci.letters_of(roles.get(party, ""), "A")
+        roles[rasci.OPERATOR] = rasci.staffing.letters_of(roles.get(rasci.OPERATOR, ""), "R")
+        roles[party] = rasci.staffing.letters_of(roles.get(party, ""), "A")
         entry["roles"] = {p: v for p, v in roles.items() if v}
         entry["sessions"] = {party: sid}
         rasci.apply_status(entry, "queued")
@@ -1855,7 +1855,7 @@ def cmd_show(rasci: ModuleType, args: argparse.Namespace) -> int:
     failed = row.get("failed") if isinstance(row.get("failed"), dict) else {}
     code = closed_code(row)
     lines = {
-        "task": task, "status": row.get("status", ""), "command": row.get("title", ""), "directory": row.get("workdir", ""),
+        "task": task, "status": rasci.registerfile.shown(row), "command": row.get("title", ""), "directory": row.get("workdir", ""),
         "exit": "-" if code is None else str(code), "output": failed.get("where") or "-", "note": row.get("cancelled") or failed.get("why") or "-",
     }
     print("\n".join(f"{key}: {visible(str(value), '')}" for key, value in lines.items()))

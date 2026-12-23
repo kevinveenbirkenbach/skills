@@ -134,12 +134,5 @@ class TestMessage(MessageCase):
         self.assertIn("no valid operator signature", self.lane_refuses({"kind": "cloud-order", "item": item, "message": message, "proof": None}))
 
 
-class TestTool(OrderCase):
-    def test_the_tool_offers_no_field_for_a_sender(self):
-        found = next(tool for tool in self.rpc("tools/list", {})["result"]["tools"] if tool["name"] == "cloud_message")
-        self.assertEqual(set(found["inputSchema"]["properties"]), {"repo", "number", "text", "kind", "answers"})
-        self.assertNotIn("Operator", json.dumps(found["inputSchema"]))
-
-
 if __name__ == "__main__":
     unittest.main()

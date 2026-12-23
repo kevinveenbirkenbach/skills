@@ -40,9 +40,9 @@ def entry_of(method: str, path: str, status: int, phases: Phases, now: float) ->
     return {"ts": int(now), "method": method, "route": path, "status": status, "ms": round(phases.elapsed() * 1000, 1), "phases": phases.rows()}
 
 
-def record(kept: Path, method: str, path: str, status: int, phases: Phases) -> bool:
+def record(folder: Path, method: str, path: str, status: int, phases: Phases) -> bool:
     """Args:
-        kept: the hub's kept directory.
+        folder: the hub's state directory, the one it may write.
         method: the HTTP method.
         path: the route without its query.
         status: the status the hub answered.
@@ -57,23 +57,23 @@ def record(kept: Path, method: str, path: str, status: int, phases: Phases) -> b
         return False
     entry = entry_of(method, path, status, phases, time.time())
     with LOCK:
-        rows = [*read_jsonl(kept / SLOW_FILE), entry][-SLOW_KEPT:]
+        rows = [*read_jsonl(folder / SLOW_FILE), entry][-SLOW_KEPT:]
         try:
-            write_atomic(kept / SLOW_FILE, "".join(f"{json.dumps(row, separators=(',', ':'))}\n" for row in rows).encode())
+            write_atomic(folder / SLOW_FILE, "".join(f"{json.dumps(row, separators=(',', ':'))}\n" for row in rows).encode())
         except OSError:
             return False
     return True
 
 
 def read(handler: object) -> dict:
-    return view(handler.server.hub.kept)
+    return view(handler.server.hub.own_state)
 
 
-def view(kept: Path) -> dict:
+def view(folder: Path) -> dict:
     """Returns:
         {threshold, kept, requests}: SLOW_SECONDS, SLOW_KEPT and the
         recorded requests, newest first.
     """
     with LOCK:
-        rows = read_jsonl(kept / SLOW_FILE)
+        rows = read_jsonl(folder / SLOW_FILE)
     return {"threshold": SLOW_SECONDS, "kept": SLOW_KEPT, "requests": rows[::-1]}

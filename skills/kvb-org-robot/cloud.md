@@ -9,7 +9,7 @@ file counts.
 1. Write the goal and every check that proves it as a list of open boxes into
    the text of your draft pull request (`cloud-agent publish <file>`, the file
    holding the whole text, old and new); the boxes are the key results.
-   Enter the goal in the register, `<topic>` being the name behind `cloud/` of
+   Enter the goal in the register, `<topic>` being the last part of the name of
    your branch: `${CLAUDE_SKILL_DIR}/../kvb-org-rasci/scripts/rasci.py set <topic>
    --objective '<goal>'`. What the task text leaves open you decide yourself: nobody is
    there to answer `kvb-think-listen`.

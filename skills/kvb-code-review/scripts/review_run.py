@@ -14,7 +14,12 @@ PART_FILES = 50
 
 
 def due(item: dict, files: dict[str, str]) -> bool:
-    return bool(item["lens"].script and files and (item["missing"] or item["skipped"] is not None))
+    """Returns:
+        Whether the lens still has to run; SECRETS also for a change that
+        leaves no file, whose commits may have held one.
+    """
+    wanted = files or item["lens"] == review_lenses.SECRETS
+    return bool(item["lens"].script and wanted and (item["missing"] or item["skipped"] is not None))
 
 
 def parts(files: list[str]) -> list[list[str]]:

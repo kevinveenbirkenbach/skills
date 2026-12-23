@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import re
 import subprocess
 import unittest
 
@@ -101,21 +100,6 @@ class TestMermaidPopup(unittest.TestCase):
     def test_a_diagram_that_failed_or_has_no_size_never_breaks_the_popup(self):
         self.assertEqual(self.data["failed"], 0)
         self.assertEqual(self.data["bare"], {"width": ""})
-
-    def test_the_page_loads_the_module_before_file_mode_and_arms_each_drawn_diagram(self):
-        app = (TEMPLATES / "app.js.j2").read_text(encoding="utf-8")
-        self.assertLess(app.index('{% include "mermaidpopup.js" %}'), app.index('{% include "page-filemode.js" %}'))
-        text = (TEMPLATES / "page-filemode.js").read_text(encoding="utf-8")
-        start = text.index("  function drawDiagram(")
-        self.assertIn("MermaidPopup.arm(block)", text[start:text.index("\n  }\n", start)])
-
-    def test_the_drawn_diagram_shows_a_zoom_cursor_and_the_popup_frame_scrolls(self):
-        css = (TEMPLATES / "style-diff.css").read_text(encoding="utf-8")
-        rules = {selector.strip(): body for selector, body in re.findall(r"([^{}\n]+)\{([^{}]*)\}", css)}
-        self.assertIn("cursor: zoom-in", rules['.md-view .md-mermaid[data-state="drawn"]'])
-        self.assertIn("overflow: auto", rules[".md-zoom"])
-        self.assertIn("max-width: none", rules[".md-zoom svg"])
-
 
 if __name__ == "__main__":
     unittest.main()

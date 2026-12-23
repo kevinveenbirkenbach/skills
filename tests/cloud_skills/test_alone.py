@@ -322,13 +322,13 @@ class TestCoordinate(RepositoryCase):
         for name in names:
             (self.repo / name).write_text("2\n", encoding="utf-8")
 
-    def test_only_cloud_branches_that_change_the_same_files_are_named(self):
+    def test_whoever_changes_the_same_files_is_named(self):
         self.other(2, "cloud/same", [{"filename": "a.py"}, {"filename": "z.py"}])
         self.other(3, "cloud/apart", [{"filename": "z.py"}])
         self.other(4, "feature/same", [{"filename": "a.py"}])
         self.other(5, "cloud/begun", [])
         done = self.overlap()
-        self.assertEqual(([line.split("PR ")[1][0] for line in done.stdout.splitlines()], done.returncode), (["2", "5"], 3), done.stderr)
+        self.assertEqual(([line.split("PR ")[1][0] for line in done.stdout.splitlines()], done.returncode), (["2", "4", "5"], 3), done.stderr)
         self.assertNotIn("z.py", done.stdout)
 
     def test_planned_folders_edits_moved_files_and_late_pages_count(self):
@@ -419,10 +419,10 @@ class TestCoordinate(RepositoryCase):
         self.committed("new")
         cases = {"--unshallow": ("update-ref", "refs/remotes/origin/main", self.git("commit-tree", "-m", "no parent", "HEAD^{tree}")),
                  "git fetch origin main": ("update-ref", "-d", "refs/remotes/origin/main"), "not finished": ("merge", "--no-commit", "main"),
-                 "lane/x": ("switch", "--quiet", "--create", "lane/x"), "no branch": ("switch", "--quiet", "--detach")}
+                 "no branch": ("switch", "--quiet", "--detach")}
         for word, command in cases.items():
             with self.subTest(command=command):
-                if word == "lane/x":
+                if word == "no branch":
                     self.git("merge", "--abort")
                 self.git(*command)
                 done = self.overlap("--tell", "b.py")

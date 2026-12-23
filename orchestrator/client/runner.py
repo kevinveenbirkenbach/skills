@@ -1048,8 +1048,8 @@ def hub_mark(host: Host, job: dict) -> str | None:
         job: the claimed command row about to run.
 
     Returns:
-        Why the row must not run: a live CLI mark holds it, so it never runs
-        twice (`climark.py hub-mark` exit HELD with its reason); None once
+        Why the row must not run: it was stopped meanwhile, or a live CLI
+        mark holds it (`climark.py hub-mark` exit HELD with its reason); None once
         the row carries the runner's HUB mark with this process id, for a
         job marks_rows() leaves out, or when climark.py fails, which is
         printed to stderr and lets the row run.
@@ -1060,7 +1060,7 @@ def hub_mark(host: Host, job: dict) -> str | None:
     if done is None:
         return None
     if done.returncode == HELD:
-        return f"refused: {done.stdout.strip()}; the hub runs a row only while no terminal runs it"
+        return f"refused: {done.stdout.strip()}"
     if done.returncode != 0:
         print(f"runner: no hub mark on {job['task']}: exit {done.returncode}: {done.stderr.strip()[-ERROR_LIMIT:]}", file=sys.stderr)
     return None

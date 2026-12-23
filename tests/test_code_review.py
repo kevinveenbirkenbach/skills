@@ -178,6 +178,7 @@ class TestLenses(ReviewCase):
         self.assertIn("standards: AGENTS.md, CONTRIBUTING.md, docs/contributing/style.md, roles/web-app-x/AGENTS.md", out)
 
     def test_every_script_lens_runs_or_is_listed_skipped_with_its_reason(self):
+        (self.root / "bin" / "quality").unlink()
         report = json.loads(self.ok("run", "--repo", str(self.repo), "--target", self.target))
         self.assertEqual(report["quality"]["status"], "skipped")
         self.assertIn("quality is not installed", report["quality"]["reason"])
@@ -190,7 +191,7 @@ class TestLenses(ReviewCase):
     def test_each_of_the_seven_check_skills_runs_is_skipped_or_feeds_the_score_block(self):
         self.reviewed([])
         out = self.call("verdict", "--repo", str(self.repo), "--target", self.target).stdout
-        for shown in ("security (kvb-check-security) ran", "principles (kvb-check-principles) ran", "performance (kvb-check-efficiency) skipped", "legal (kvb-check-legal) ran", "quality skipped", "standards ran"):
+        for shown in ("security (kvb-check-security) ran", "principles (kvb-check-principles) ran", "performance (kvb-check-efficiency) skipped", "legal (kvb-check-legal) ran", "quality ran", "secrets ran", "standards ran"):
             self.assertIn(shown, out)
         self.assertIn("score block (step 5): kvb-check-break-risk, kvb-check-confidence, kvb-check-score", out)
 
@@ -214,21 +215,17 @@ class TestLenses(ReviewCase):
 
 
 class TestQualityLens(ReviewCase):
-    with_quality = True
-
     def db(self) -> str:
         return str(self.root / "home" / ".cache" / "quality" / "db")
 
     def test_quality_check_runs_with_the_base_of_a_range_and_staged_for_staged_changes(self):
         db = self.db()
         self.ok("run", "--repo", str(self.repo), "--target", self.target)
-        quality = [entry for entry in starts(self.root) if entry[0] == "quality"]
-        self.assertEqual(quality[-1][2], ["check", "--base", self.base, "--db", db, "--json"])
+        self.assertIn(["check", "--base", self.base, "--db", db, "--json"], [argv for name, _, argv in starts(self.root) if name == "quality"])
         (self.repo / "src" / "app.py").write_text("VALUE = 4\n", encoding="utf-8")
         git(self.repo, "add", "src/app.py")
         self.ok("run", "--repo", str(self.repo), "--target", "staged")
-        quality = [entry for entry in starts(self.root) if entry[0] == "quality"]
-        self.assertEqual(quality[-1][2], ["check", "--staged", "--db", db, "--json"])
+        self.assertIn(["check", "--staged", "--db", db, "--json"], [argv for name, _, argv in starts(self.root) if name == "quality"])
 
     def test_a_scratch_xdg_cache_home_keeps_the_vulnerability_database_in_home(self):
         self.env = {**self.env, "XDG_CACHE_HOME": str(self.root / "scratch-cache")}
@@ -246,12 +243,10 @@ def held_command(hold: list[str]) -> list[str]:
 
 
 class TestDryRun(ReviewCase):
-    with_quality = True
-
     def test_a_dry_run_prints_the_one_hold_and_every_lens_inline_and_starts_none(self):
         out = json.loads(self.ok("run", "--repo", str(self.repo), "--target", self.target, "--measure", "python3 -V", "--dry-run"))
         self.assertEqual(out["skipped"], {})
-        self.assertEqual(set(out["jobs"]), {"quality", "security", "principles", "performance", "waivers"})
+        self.assertEqual(set(out["jobs"]), {"quality", "secrets", "security", "principles", "performance", "waivers"})
         lenses = script("review_lenses")
         queue = str((self.root / "skills" / "kvb-org-queue" / "scripts" / "queue.py").resolve())
         self.assertEqual(out["hold"][2:13], [queue, "hold", "--kind", "review/s-quality", "--task", "work/review", "--max-gb", str(lenses.HOLD_MEMORY_GB),
@@ -261,7 +256,7 @@ class TestDryRun(ReviewCase):
         for name, argv in out["jobs"].items():
             with self.subTest(lens=name):
                 self.assertNotIn(queue, argv)
-        self.assertEqual([entry for entry in starts(self.root) if entry[2] != ["--version"]], [])
+        self.assertEqual(starts(self.root), [])
 
 
 class TestRunInsideHold(ReviewCase):
@@ -294,19 +289,17 @@ class TestRunInsideHold(ReviewCase):
 
 
 class TestOneHold(ReviewCase):
-    with_quality = True
-
     def test_a_run_takes_exactly_one_hold_and_runs_every_lens_inline_inside_it_quality_included(self):
         self.ok("run", "--repo", str(self.repo), "--target", self.target)
         entries = starts(self.root)
         [hold] = holds(entries)
         self.assertEqual(hold[hold.index("--kind") + 1], "review/s-quality")
         self.assertEqual(Path(held_command(hold)[2]).name, "review.py")
-        ran = [name for name, _, argv in entries if name != "queue" and argv != ["--version"]]
+        ran = [name for name, _, argv in entries if name != "queue"]
         self.assertEqual(set(ran), {"quality", "security", "principles"})
-        self.assertLess(min(at for name, at, _ in entries if name == "queue"), min(at for name, at, argv in entries if name in ran and argv != ["--version"]))
+        self.assertLess(min(at for name, at, _ in entries if name == "queue"), min(at for name, at, argv in entries if name in ran))
         self.assertEqual({item["lens"]: item["status"] for item in self.plan()["lenses"] if item["script"] and item["lens"] != "performance"},
-                         dict.fromkeys(("quality", "security", "principles", "waivers"), "cached"))
+                         dict.fromkeys(("quality", "secrets", "security", "principles", "waivers"), "cached"))
 
     def test_a_staged_and_a_ranged_run_hold_under_different_signatures(self):
         (self.repo / "src" / "app.py").write_text("VALUE = 4\n", encoding="utf-8")
@@ -345,7 +338,7 @@ class TestMemory(ReviewCase):
     def test_a_due_lens_without_a_task_is_refused_before_any_lens_starts(self):
         done = review(self.root, self.env, "run", "--repo", str(self.repo), "--target", self.target, "--tier", self.tier)
         self.assertNotEqual(done.returncode, 0)
-        self.assertIn("security, principles, waivers only run through queue.py hold: pass --task", done.stderr)
+        self.assertIn("quality, secrets, security, principles, waivers only run through queue.py hold: pass --task", done.stderr)
         self.assertEqual(starts(self.root), [])
 
     def test_an_unchanged_tree_starts_no_lens_and_answers_from_memory_within_five_seconds(self):

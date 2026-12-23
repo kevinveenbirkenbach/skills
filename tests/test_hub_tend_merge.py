@@ -14,12 +14,13 @@ spec = importlib.util.spec_from_file_location("tend_prs_merge", REPO_ROOT / "ski
 tend_prs = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(tend_prs)
 SLUG = "operator/merge-o-r-5"
+HEAD = "0123456789abcdef0123456789abcdef01234567"
 
 
 def pull(resolved: bool) -> dict:
     check = {"__typename": "CheckRun", "name": "lint", "status": "COMPLETED", "conclusion": "SUCCESS", "detailsUrl": "https://ci/lint", "isRequired": True}
     thread = {"id": "T1", "isResolved": resolved, "comments": {"nodes": [{"author": {"login": "coderabbitai"}, "url": "https://gh/t1", "body": "rename"}]}}
-    return {"author": {"login": "kevin"}, "mergeStateStatus": "CLEAN", "baseRef": None, "commits": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": {"nodes": [check]}}}}]},
+    return {"author": {"login": "kevin"}, "mergeStateStatus": "CLEAN", "headRefOid": HEAD, "baseRef": None, "commits": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": {"nodes": [check]}}}}]},
             "reviewThreads": {"nodes": [thread]}, "comments": {"nodes": []}, "reviews": {"nodes": []}}
 
 
@@ -35,7 +36,7 @@ class TestMergeCardRow(unittest.TestCase):
 
     def card(self, resolved: bool) -> int:
         args = argparse.Namespace(repo="o/r", number=5, dir=str(self.base), evidence=["lint=ruff: All checks passed!"], side=[], session=None)
-        with mock.patch.object(tend_prs.GATE, "fetch", return_value=pull(resolved)), mock.patch.object(tend_prs, "stamp_refusal", return_value=None):
+        with mock.patch.object(tend_prs.GATE, "fetch", return_value=pull(resolved)), mock.patch.object(tend_prs.GATE, "unended", return_value=[]), mock.patch.object(tend_prs, "stamp_refusal", return_value=None):
             return tend_prs.cmd_card(args)
 
     def rows(self) -> dict:
@@ -47,7 +48,7 @@ class TestMergeCardRow(unittest.TestCase):
         self.assertNotIn(SLUG, self.rows())
         self.assertEqual(self.card(True), 0)
         row = self.rows()[SLUG]
-        self.assertEqual(row["title"], "gh pr merge 5 --repo o/r --merge")
+        self.assertEqual(row["title"], f"gh pr merge 5 --repo o/r --merge --match-head-commit {HEAD}")
         self.assertIn("lint: ruff: All checks passed!", row["description"])
         self.assertNotIn(row["status"], ("done", "running"))
 

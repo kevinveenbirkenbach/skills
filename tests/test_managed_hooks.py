@@ -127,6 +127,17 @@ class TestManagedHooks(unittest.TestCase):
         self.assertEqual(self.user_hooks() & MUST, set())
         self.assertLessEqual(OPTIONAL, shape(self.local))
 
+    def test_a_project_without_the_skills_gets_the_hooks_of_the_home_and_one_with_them_its_own(self):
+        for name, own in (("bare", False), ("full", True)):
+            with self.subTest(project=name):
+                claude = self.root / name / ".claude"
+                (claude / "skills" if own else claude).mkdir(parents=True)
+                self.run_command(["node", str(PATCHER), str(claude / "settings.local.json")])
+                hooks = json.loads((claude / "settings.local.json").read_text(encoding="utf-8"))["hooks"]
+                commands = [hook["command"] for entries in hooks.values() for entry in entries for hook in entry["hooks"]]
+                expected = claude if own else self.home / ".claude"
+                self.assertEqual([command for command in commands if f"{expected}/skills/" not in command], [])
+
     def test_a_managed_file_older_than_a_must_have_hook_leaves_that_hook_in_the_user_file(self):
         self.render()
         older = json.loads((self.out / "managed-settings.json").read_text(encoding="utf-8"))

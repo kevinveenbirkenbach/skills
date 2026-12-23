@@ -90,7 +90,7 @@ class TestGate(RoundCase, DutyCase):
     def gate(self, held: dict, *extra: str) -> tuple[int, str, str]:
         out, err = io.StringIO(), io.StringIO()
         argv = ["merge_gate.py", "gate", "o/r", "7", *extra]
-        with unittest.mock.patch.object(merge_gate, "fetch", return_value=held), unittest.mock.patch.object(sys, "argv", argv), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        with unittest.mock.patch.multiple(merge_gate, fetch=lambda *_: held, every_item=lambda _repo, asked, sides: merge_gate.open_items(asked, sides)), unittest.mock.patch.object(sys, "argv", argv), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = merge_gate.main()
         return code, out.getvalue(), err.getvalue()
 

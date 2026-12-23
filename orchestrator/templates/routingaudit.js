@@ -3,7 +3,7 @@
   const RoutingAudit = (() => {
     const RANGES = {"1h": 3600, "24h": 86400, "7d": 604800, all: Infinity};
     const FIXED = {"no-files": "no file was named, so the secret line could not be checked", "no-scan": "leaks.py was not found, so no scan ran", default: "no secret rule matched and the leak scan found nothing",
-      branch: "no cloud/<topic> branch was named for the result", unpushed: "no GitHub remote-tracking ref holds HEAD", "usage:no-data": "no usage data was captured from the status line",
+      branch: "no branch was named for the result", unpushed: "no GitHub remote-tracking ref holds HEAD", "usage:no-data": "no usage data was captured from the status line",
       "usage:five_hour": "the 5-hour usage window is at its limit", "usage:seven_day": "the weekly usage pace runs out before its reset", "ci:no-jobs": "the lane named no CI job count",
       "ci:no-data": "the CI ledger holds no runner count", "ci:lane-cap": "the lane asks for more CI jobs than one lane may", "ci:total-cap": "the CI runners left do not hold the lane's jobs"};
     const FILED = {untracked: "is not tracked by git", dirty: "has uncommitted changes"};

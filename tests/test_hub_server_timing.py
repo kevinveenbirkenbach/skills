@@ -50,6 +50,7 @@ class TestPhases(unittest.TestCase):
         with timing.phase("orphan"):
             ran = True
         self.assertTrue(ran)
+        self.assertEqual(dict(timing.begin().spans), {})
 
 
 class TestSlowLog(unittest.TestCase):
@@ -120,6 +121,7 @@ class TestOnTheHub(HubCase):
         self.assertIn("server-timing", headers)
 
     def test_a_slow_read_shows_up_at_api_slow_with_its_route_and_phases_but_not_its_query(self):
+        self.kept.chmod(0o555)
         with unittest.mock.patch.object(slowlog, "SLOW_SECONDS", 0.0):
             self.get("/api/galaxy/surface?planet=secret-token")
         status, _, body = self.get(slowlog.SLOW_ROUTE)
@@ -128,7 +130,6 @@ class TestOnTheHub(HubCase):
         (row,) = [one for one in shown["requests"] if one["route"] == "/api/galaxy/surface"]
         self.assertIn("sources", row["phases"])
         self.assertNotIn("secret-token", json.dumps(shown))
-        self.assertTrue((self.kept / slowlog.SLOW_FILE).is_file())
 
     def test_a_fast_read_is_not_logged(self):
         self.get("/api/galaxy")

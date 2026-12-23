@@ -72,9 +72,9 @@ flowchart TD
 
 ### In the cloud
 
-- [ ] `cloud-agent ask` needs the question and the way taken, and refuses one
+- [x] `cloud-agent ask` needs the question and the way taken, and refuses one
       without the other.
-- [ ] `cloud-agent ask --operator` needs one word of the fixed list and
+- [x] `cloud-agent ask --operator` needs one word of the fixed list and
       refuses every other.
 - [ ] A cloud session and a thread of a project both name the loaded rules
       when asked, proven by the test agent.
@@ -83,16 +83,16 @@ flowchart TD
 
 ### On the laptop
 
-- [ ] A question for the laptop reaches the ordering agent as one message,
+- [x] A question for the laptop reaches the ordering agent as one message,
       once, with topic, question, way taken and link.
 - [ ] A question for the operator becomes one card, and no other question does.
-- [ ] An answer closes the question in the list, and the agent names it as
+- [x] An answer closes the question in the list, and the agent names it as
       read.
 
 ### Tests
 
 - Unit:
-  - [ ] Asking with and without a way, the fixed list, one message per
+  - [x] Asking with and without a way, the fixed list, one message per
         question, one card per question of the operator.
 - Integration:
   - [ ] A question of the stand-in agent reaches the ordering agent, and its

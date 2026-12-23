@@ -9,13 +9,6 @@ from pathlib import Path
 
 from cloud_skills import realset
 
-STAND_INS = ("kvb-org-queue/scripts/queue.py", "kvb-org-operator/scripts/operator.py", "kvb-org-organize/scripts/watch.py")
-STAND_IN = """import os, sys
-with open(os.environ["STAND_IN_LOG"], "a", encoding="utf-8") as log:
-    log.write(" ".join(sys.argv) + "\\n")
-print("memory=ok")
-"""
-GRAPH = "kvb-agent-optimize/scripts/graph.py"
 AGENTS = "kvb-agent-optimize/scripts/agents.py"
 TRANSCEND = "kvb-transcend/scripts/transcend.py"
 
@@ -35,38 +28,14 @@ class CloudCase(unittest.TestCase):
         for folder in (self.home, self.repo, self.scratch):
             folder.mkdir()
         subprocess.run(["git", "init", "-q", str(self.repo)], check=True, timeout=60)
-        self.called = self.base / "called.log"
-        for relative in STAND_INS:
-            script = self.base / "laptop" / relative
-            script.parent.mkdir(parents=True)
-            script.write_text(STAND_IN, encoding="utf-8")
 
-    def run_script(self, relative: str, *args: str, stdin: str = "") -> subprocess.CompletedProcess:
-        env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": str(self.home), "CLAUDE_CODE_REMOTE": "true",
-               "KVB_CODE_GRAPH_SKILLS": str(self.base / "laptop"), "STAND_IN_LOG": str(self.called)}
-        return subprocess.run([sys.executable, str(self.installed / relative), *args], cwd=self.repo, env=env, input=stdin,
+    def run_script(self, relative: str, *args: str) -> subprocess.CompletedProcess:
+        env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": str(self.home), "CLAUDE_CODE_REMOTE": "true"}
+        return subprocess.run([sys.executable, str(self.installed / relative), *args], cwd=self.repo, env=env,
                               capture_output=True, text=True, check=False, timeout=60)
 
     def assert_left_nothing(self):
         self.assertEqual(list(self.home.iterdir()), [])
-        self.assertFalse(self.called.exists(), "a stand-in of the laptop was called")
-
-
-class TestGraph(CloudCase):
-    def test_the_hook_stays_silent_and_asks_nobody(self):
-        event = {"session_id": "s1", "cwd": str(self.repo), "tool_input": {"file_path": str(self.repo / "a.py")}}
-        done = self.run_script(GRAPH, "hook", stdin=json.dumps(event))
-        self.assertEqual((done.returncode, done.stdout, done.stderr), (0, "", ""))
-        self.assert_left_nothing()
-
-    def test_every_other_command_says_there_is_no_index_and_ends_at_once(self):
-        for args in (("index", "--root", str(self.repo)), ("enqueue", "--root", str(self.repo), "--task", "t", "--session", "s1"),
-                     ("supervise", "--rounds", "1", "--pause", "0")):
-            with self.subTest(command=args[0]):
-                done = self.run_script(GRAPH, *args)
-                self.assertEqual((done.returncode, done.stdout), (1, ""))
-                self.assertEqual(done.stderr, "graph: no index in a cloud session: search and read instead\n")
-                self.assert_left_nothing()
 
 
 class TestAgents(CloudCase):

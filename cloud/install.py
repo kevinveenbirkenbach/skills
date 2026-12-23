@@ -4,7 +4,7 @@ Args:
     --skills DIR: the first-party skills; one joins when its SKILL.md
         frontmatter carries metadata cloud: true.
     --third DIR: the third-party skills skills-lock.json restored; the ones
-        cloud.json names join.
+        cloud.json names join. Without it none does.
     --config FILE: cloud.json, {"third_party": [skill names], "exclude":
         [skill/relative/path, ...], "carry": [files of laptop-only skills a
         cloud skill loads], "allow": {skill/relative/path: [rules that file
@@ -206,12 +206,13 @@ def installed(plan: dict[Path, list[Path]], target: Path) -> None:
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description="Install the cloud skill set and the cloud lane contract.")
-    for flag in ("--skills", "--third", "--config", "--contract", "--home"):
+    for flag in ("--skills", "--config", "--contract", "--home"):
         parser.add_argument(flag, required=True, type=Path)
+    parser.add_argument("--third", type=Path)
     args = parser.parse_args(argv)
     config = json.loads(args.config.read_text(encoding="utf-8"))
     try:
-        plan = planned(chosen(args.skills, args.third, config["third_party"]), config["exclude"])
+        plan = planned(chosen(args.skills, args.third, config["third_party"] if args.third else []), config["exclude"])
         extra = carried(args.skills, config["carry"], plan)
         refused = refusals({**plan, **extra}, args.skills, config["allow"])
     except LookupError as error:

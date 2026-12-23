@@ -67,7 +67,7 @@ flowchart TD
     end
     G2 --> R1
     subgraph R["☁️ B · Routing and start"]
-        R1["🧮 kvb-org-route: where = local | cloud per class and harness"] --> R2["📜 cloud.sh: script -q -e -c claude --cloud, log, session id"]
+        R1["🧮 kvb-org-route: where = local | cloud per class and harness"] --> R2["📜 cloud_round.py: claude --cloud on a terminal of its own, log, session id"]
         R2 --> R3["📝 Operator row per cloud task, register entry with session URL, hub cap"]
         R3 --> R4{"🧪 Unit and integration green?"}
         R4 -- "🔴 no: fix" --> R1
@@ -130,7 +130,7 @@ flowchart TD
         ruleset, fork and bundle refusals, session id parsing from a
         recorded `claude --cloud` log.
 - Integration:
-  - [x] A stubbed `claude` records the `script` wrapper and the brief.
+  - [x] A stubbed `claude` records that it runs on a terminal, and the brief.
 - E2E:
   - [ ] One real docs-only cloud task returns as `cloud/<topic>` and lands
         through the local review stamp.

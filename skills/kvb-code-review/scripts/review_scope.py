@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 DEFAULTS = ("main", "master")
+ORIGIN = "origin"
 STAGED = "staged"
 PULL = "pr"
 BRANCH = "branch"
@@ -103,11 +104,40 @@ def upstream(repo: Path) -> str | None:
     return done.stdout.strip() if done.returncode == 0 else None
 
 
+def remote(repo: Path) -> str:
+    """Returns:
+        The remote HEAD's branch is pushed to: the one its settings name,
+        else origin, else the only one; "" when none of them exists.
+    """
+    name = branch(repo)
+    told = git(repo, "for-each-ref", "--format=%(push:remotename)", f"refs/heads/{name}").strip() if name else ""
+    names = git(repo, "remote").split()
+    return told if told in names else ORIGIN if ORIGIN in names else names[0] if len(names) == 1 else ""
+
+
+def address(url: str) -> str:
+    """Returns:
+        host/path of the URL of a remote, the same for ssh and https.
+    """
+    return re.sub(r"^[^@/]*@", "", re.sub(r"^\w+://", "", url.strip())).replace(":", "/", 1).rstrip("/").removesuffix(".git").lower()
+
+
 def default_branch(repo: Path) -> str | None:
     done = subprocess.run(["git", "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"], cwd=repo, capture_output=True, text=True, check=False)
     if done.returncode == 0 and done.stdout.strip():
         return done.stdout.strip().split("/", 1)[-1]
     return next((name for name in DEFAULTS if succeeds(repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{name}")), None)
+
+
+def default_ref(repo: Path) -> str | None:
+    """Returns:
+        The remote-tracking ref of the default branch of remote(), None
+        without one.
+    """
+    where = f"refs/remotes/{remote(repo)}"
+    done = subprocess.run(["git", "symbolic-ref", "--quiet", f"{where}/HEAD"], cwd=repo, capture_output=True, text=True, check=False)
+    refs = [done.stdout.strip()] if done.returncode == 0 else [f"{where}/{name}" for name in DEFAULTS]
+    return next((ref for ref in refs if succeeds(repo, "rev-parse", "--verify", "--quiet", ref)), None)
 
 
 def pull_request(repo: Path, number: str) -> dict | None:
@@ -304,6 +334,40 @@ def patch_id(repo: Path, scope: Scope) -> str:
     if not patch.strip():
         return ""
     return git_bytes(repo, ["patch-id", "--stable"], patch).decode().split()[0]
+
+
+def trees(repo: Path, base: str, head: str, published: list[str]) -> list[str]:
+    """Args:
+        published: refs whose commits do not count.
+
+    Returns:
+        The tree of every commit a push from base to head sends, once each;
+        a new signature keeps them, one more commit adds its own.
+    """
+    return sorted(set(git(repo, "log", "--no-show-signature", "--format=%T", f"{base}..{head}", "--not", *published).split()))
+
+
+def sent(repo: Path, scope: Scope) -> str:
+    """Returns:
+        What the change makes public, for the search for secrets: the tree
+        it starts from and the trees() of every commit it sends that the
+        default branch does not hold yet; of a merge only with files of its
+        own or with commits nobody pushed, as a stamp of its parent knows
+        the tree and not what came before; of a staged change and of a
+        single commit the files it puts there, so the answer for the one
+        holds for the other.
+    """
+    # Exception: imported here, as remerge imports this module.
+    import remerge
+
+    own = git(repo, "diff", "--raw", "--no-abbrev", "--no-renames", "--diff-filter=AMT", *diff_args(scope))
+    base = f"{scope.head}^1" if scope.kind == MERGE else scope.base
+    if scope.kind == MERGE and not own and git(repo, "rev-list", f"{base}..{scope.head}", "--not", *remerge.covering(repo)).split() in ([], [scope.head]):
+        return ""
+    found = [] if scope.head is None else trees(repo, base, scope.head, [] if scope.kind == MERGE else remerge.everybodys(repo))
+    if scope.head is None or (scope.kind != MERGE and len(found) == 1):
+        return own
+    return " ".join([git(repo, "rev-parse", f"{base}^{{tree}}").strip(), *found]) if found else ""
 
 
 def hunks(repo: Path, scope: Scope, paths: list[str]) -> str:

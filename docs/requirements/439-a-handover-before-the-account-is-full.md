@@ -73,7 +73,7 @@ flowchart TD
 
 ### Pack
 
-- [ ] `cloud-agent handover` refuses a package without one of the four parts
+- [x] `cloud-agent handover` refuses a package without one of the four parts
       and names it.
 - [ ] The upload works while the session itself holds no password: neither
       environment, files nor output show one.
@@ -84,14 +84,15 @@ flowchart TD
 
 - [ ] The tick turns green only when checksum, parts and commit fit; each
       other case shows its reason.
-- [ ] A package with a link, a path outside, a foreign file or more than
+- [x] A package with a link, a path outside, a foreign file or more than
       100 MB leaves nothing outside its folder.
-- [ ] The folder of the packages is readable for the owner alone.
+- [x] The folder of the packages is readable for the owner alone.
 
 ### By itself
 
-- [ ] An account measured at 80 percent is asked once in its week, and an
-      agent that starts later is asked on its own.
+- [x] An account measured at 80 percent is asked once in its week, and an
+      agent that starts later is asked on its own (unit,
+      `tests/test_cloud_full.py`).
 - [ ] An account without a measurement is not asked, and the page says why.
 
 ### Tests

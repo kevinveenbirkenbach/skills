@@ -23,16 +23,27 @@ from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from rulesets import (
+    HIDDEN,
+    KEEP,
+    MAIN,
+    OURS,
+    RELEASE,
+    STOP,
+    TAGS,
+    free,
+    gap,
+    halt,
+    kept,
+    lock,
+    tagged,
+)
+
 LISTED = Path(__file__).resolve().parents[1] / "cloud-repositories.json"
-MAIN = "cloud-agents: main only through a pull request"
-STOP = "cloud-agents: stopped"
 AIMS = {"stop": "active", "go": "disabled"}
-RELEASE = "refs/heads/release/"
-AGENTS = ["refs/heads/cloud/**/*", "refs/heads/claude/**/*"]
-PULL = {"required_approving_review_count": 0, "dismiss_stale_reviews_on_push": False, "require_code_owner_review": False, "require_last_push_approval": False, "required_review_thread_resolution": False}
-UPDATE = {"type": "update", "parameters": {"update_allows_fetch_and_merge": False}}
-AGREED = ("name", "invite", "private", "branch", "out", "sets")
-HIDDEN = "this login may not see the exception"
+REWRITES = ("force_push", "branch_deletion")
+AGREED = ("name", "invite", "login", "private", "branch", "out", "sets")
 UNGUARDED = "bots merge here, and the guard of its own that the list names does not stand"
 ONE_WORD = Path.home() / ".cache" / "kvb-cloud-rules.lock"
 CHANGES = ("push", "force_push", "branch_creation", "branch_deletion")
@@ -100,71 +111,6 @@ def one_word() -> Iterator[None]:
         yield
 
 
-def shaped(name: str, enforcement: str, branches: list[str], rules: list[dict], operator: int) -> dict:
-    """Args:
-        name: the name of the rule set.
-        enforcement: active or disabled.
-        branches: the patterns it holds for.
-        rules: its rules.
-        operator: the number of the only account it does not hold for.
-    """
-    only = [{"actor_id": operator, "actor_type": "User", "bypass_mode": "exempt"}]
-    return {"name": name, "target": "branch", "enforcement": enforcement, "bypass_actors": only, "conditions": {"ref_name": {"include": branches, "exclude": []}}, "rules": rules}
-
-
-def lock(entry: dict, operator: int) -> dict:
-    """Args:
-        entry: one repository of the list; where bots merge, its own guard
-            keeps others from merging.
-        operator: the number of the operator's account.
-    """
-    alone = [] if entry["bots"] else [UPDATE]
-    return shaped(MAIN, "active", ["~DEFAULT_BRANCH", f"{RELEASE}**/*"], [{"type": "deletion"}, {"type": "non_fast_forward"}, {"type": "creation"}, {"type": "pull_request", "parameters": PULL}, *alone], operator)
-
-
-def halt(enforcement: str, operator: int) -> dict:
-    """Args:
-        enforcement: active while the agents have to stand still.
-        operator: the number of the operator's account.
-    """
-    return shaped(STOP, enforcement, AGENTS, [{"type": "creation"}, UPDATE, {"type": "deletion"}], operator)
-
-
-def weaker(found: dict, wanted: dict) -> list[str]:
-    """Names the kinds of rule of wanted that found lacks or that let more through there."""
-    have = {rule["type"]: rule.get("parameters") or {} for rule in found["rules"]}
-    return [rule["type"] for rule in wanted["rules"] if rule["type"] not in have or any((have[rule["type"]].get(key) or False) != value for key, value in rule.get("parameters", {}).items())]
-
-
-def covers(found: dict, wanted: dict) -> bool:
-    """Tells whether found holds for the same branches as wanted and leaves none of them out."""
-    if "target" in found and found["target"] != wanted["target"]:
-        return False
-    names = (found.get("conditions") or {}).get("ref_name")
-    return bool(names) and set(names["include"]) == set(wanted["conditions"]["ref_name"]["include"]) and not names["exclude"]
-
-
-def gap(found: dict, wanted: dict) -> str:
-    """Args:
-        found: a rule set as GitHub returns it.
-        wanted: the rule set it should be.
-
-    Returns:
-        What is weaker or different, empty when nothing is.
-    """
-    missing = weaker(found, wanted)
-    if found["enforcement"] != wanted["enforcement"]:
-        return f"it is {found['enforcement']}"
-    if not covers(found, wanted):
-        return "it covers other branches"
-    if missing:
-        return f"missing or weaker: {', '.join(missing)}"
-    if found.get("bypass_actors") is None:
-        return HIDDEN
-    except_for = [{key: actor[key] for key in ("actor_id", "actor_type", "bypass_mode")} for actor in found["bypass_actors"]]
-    return "" if except_for == wanted["bypass_actors"] else "the operator is not the only exception"
-
-
 def ours(name: str) -> dict[str, dict]:
     """Args:
         name: OWNER/NAME.
@@ -173,20 +119,30 @@ def ours(name: str) -> dict[str, dict]:
         The rule sets of this script in that repository, by name.
     """
     rows = pages(f"repos/{name}/rulesets?includes_parents=false", GH_SECONDS)
-    return {row["name"]: read(f"repos/{name}/rulesets/{row['id']}") for row in rows if row["name"] in (MAIN, STOP)}
+    return {row["name"]: read(f"repos/{name}/rulesets/{row['id']}") for row in rows if row["name"] in OURS}
 
 
-def hands(name: str, main: str, kinds: tuple[str, ...]) -> set[str]:
+def acts(name: str) -> list[tuple[str, str, str]]:
     """Args:
         name: OWNER/NAME.
+
+    Returns:
+        Kind, ref and account of every change of the last three months, also to a branch that is gone.
+    """
+    rows = [(kind, row) for kind in (*CHANGES, *MERGES) for row in pages(f"repos/{name}/activity?activity_type={kind}&time_period=quarter", LONG_SECONDS)]
+    return [(kind, row["ref"], row["actor"]["login"] if row["actor"] else "somebody unknown") for kind, row in rows]
+
+
+def hands(found: list[tuple[str, str, str]], main: str, kinds: tuple[str, ...]) -> set[str]:
+    """Args:
+        found: acts() of a repository.
         main: the ref of the default branch.
         kinds: the kinds of change that count.
 
     Returns:
-        Who did that to the default or a release branch in the last month, also to one that is gone.
+        Who did that to the default or a release branch.
     """
-    rows = [row for kind in kinds for row in pages(f"repos/{name}/activity?activity_type={kind}&time_period=month", LONG_SECONDS)]
-    return {row["actor"]["login"] if row["actor"] else "somebody unknown" for row in rows if row["ref"] == main or row["ref"].startswith(RELEASE)}
+    return {who for kind, ref, who in found if kind in kinds and (ref == main or ref.startswith(RELEASE))}
 
 
 def checked(branch: str, guard: dict) -> bool:
@@ -224,22 +180,24 @@ def planned(entry: dict, listed: dict) -> dict:
     """
     name, number = entry["name"], listed["operator"]["id"]
     known = {listed["operator"]["login"], listed["cloud_login"]}
-    row = {"name": name, "invite": entry["invite"], "private": None, "branch": None, "out": None, "sets": [], "pushed": [], "merged": [], "others": []}
+    row = {"name": name, "invite": entry["invite"], "login": listed["cloud_login"], "private": None, "branch": None, "out": None, "sets": [], "pushed": [], "merged": [], "rewrote": [], "others": []}
     try:
         about = read(f"repos/{name}")
         main = f"refs/heads/{about['default_branch']}"
-        pushed, merged = hands(name, main, CHANGES), hands(name, main, MERGES)
-        others = [rule["name"] for rule in pages(f"repos/{name}/rulesets?includes_parents=true", GH_SECONDS) if rule["name"] not in (MAIN, STOP)]
+        found = acts(name)
+        pushed, merged = hands(found, main, CHANGES), hands(found, main, MERGES)
+        others = [rule["name"] for rule in pages(f"repos/{name}/rulesets?includes_parents=true", GH_SECONDS) if rule["name"] not in OURS]
         safe = guarded(entry, about["default_branch"])
     except Refused as why:
         return {**row, "out": f"GitHub: {why}"}
     row |= {"private": about["private"], "branch": about["default_branch"], "pushed": sorted(pushed), "merged": sorted(merged), "others": others}
+    row["rewrote"] = sorted({who for kind, ref, who in found if kind in REWRITES and ref not in entry["tags"] and not ref.startswith(free(entry))} - known)
     strangers = sorted((pushed - known) | (merged - known - set(entry["bots"])))
     if strangers:
-        return {**row, "out": f"{', '.join(strangers)} changed {about['default_branch']} or a release branch in the last 30 days and could not any more"}
+        return {**row, "out": f"{', '.join(strangers)} changed {about['default_branch']} or a release branch in the last three months and could not any more"}
     if not safe:
         return {**row, "out": UNGUARDED}
-    return {**row, "sets": [lock(entry, number), halt("disabled", number)]}
+    return {**row, "sets": [lock(entry, number), kept(entry, number), tagged(entry, number), halt("disabled", number)]}
 
 
 def agreed(row: dict) -> dict:
@@ -356,6 +314,29 @@ def apply(plan: dict, listed: dict, only: str | None, scope: str | None) -> int:
     return failed
 
 
+def lacking(sets: dict[str, dict], entry: dict, operator: int) -> str:
+    """Args:
+        sets: ours() of the repository.
+
+    Returns:
+        The first thing its lasting rule sets lack, empty when nothing.
+    """
+    for title, wanted in ((MAIN, lock(entry, operator)), (KEEP, kept(entry, operator)), (TAGS, tagged(entry, operator))):
+        why = gap(sets[title], wanted) if title in sets else f"'{title}' is missing"
+        if why:
+            return why
+    return ""
+
+
+def halted(stop: dict | None, operator: int) -> str:
+    """Args:
+        stop: the found rule set STOP, None without one.
+    """
+    if stop is None:
+        return "missing"
+    return "on" if gap(stop, halt("active", operator)) in ("", HIDDEN) else "off"
+
+
 def state(entry: dict, operator: int) -> dict:
     """Args:
         entry: one repository of the list.
@@ -370,12 +351,13 @@ def state(entry: dict, operator: int) -> dict:
         safe = guarded(entry, read(f"repos/{entry['name']}")["default_branch"])
     except Refused as why:
         return {**row, "note": str(why)}
-    main, stop = sets.get(MAIN), sets.get(STOP)
-    row["stop"] = "missing" if stop is None else "on" if gap(stop, halt("active", operator)) in ("", HIDDEN) else "off"
-    if main is None:
+    row["stop"] = halted(sets.get(STOP), operator)
+    if MAIN not in sets:
         return {**row, "main": "open", "note": "the rule is missing"}
-    left = gap(main, lock(entry, operator)) or ("" if safe else UNGUARDED)
-    return {**row, "main": "locked" if not left else "unknown" if left == HIDDEN else "weaker", "note": left}
+    left = lacking(sets, entry, operator)
+    if not left and safe:
+        return {**row, "main": "locked"}
+    return {**row, "main": "unknown" if left == HIDDEN else "weaker", "note": left if left else UNGUARDED}
 
 
 def switched(entry: dict, word: str, operator: int) -> str:
@@ -421,7 +403,7 @@ def plan_word(listed: dict, as_json: bool) -> int:
         return 0
     for row in rows:
         held = [rule["type"] for rule in row["sets"][0]["rules"]] if row["sets"] else []
-        print(f"{row['name']} | {'left out: ' + row['out'] if row['out'] else 'lock: ' + ', '.join(held)} | pushed {row['pushed']} | merged {row['merged']} | other rules {row['others']}")
+        print(f"{row['name']} | {'left out: ' + row['out'] if row['out'] else 'lock: ' + ', '.join(held)} | {'may invite ' + row['login'] if row['invite'] else 'invites nobody'} | pushed {row['pushed']} | merged {row['merged']} | overwrote or deleted elsewhere {row['rewrote']} | other rules {row['others']}")
     return 0
 
 

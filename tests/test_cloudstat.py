@@ -120,6 +120,15 @@ class TestStates(CloudstatCase):
         self.assertEqual((sorted(lanes), lanes["one"]["account"]), (["linked", "one"], "account-2"))
         self.assertEqual((lanes["linked"]["state"], lanes["linked"]["url"]), ("not started", ""))
 
+    def test_a_lane_is_found_by_the_branch_its_brief_names_and_an_older_one_by_its_topic(self):
+        self.round.lane("tv", 90, SESSION, head="Repository: o/r\nBranch fix/web-app-x/tv from main at exactly abc.")
+        self.round.lane("old", 90, SESSION)
+        lanes = self.lanes({"tv": answer([commit(5, "feat: x")], {}, [pull(7, "OPEN", AUDIT, "SUCCESS", None)]), "old": answer([commit(5, "feat: x")], {}, [])})
+        self.assertEqual({topic: lanes[topic]["branch"] for topic in lanes}, {"tv": "fix/web-app-x/tv", "old": "cloud/old"})
+        asked = self.round.questions()[-1]
+        self.assertEqual((asked.count("fix/web-app-x/tv"), asked.count("cloud/old"), asked.count("cloud/tv")), (2, 2, 0))
+        self.assertEqual(lanes["tv"]["pull"]["number"], 7)
+
     def test_an_open_pull_request_is_done_only_once_no_step_is_left_and_an_ended_one_not_while_the_lane_went_on(self):
         for topic in ("half", "through", "resumed"):
             self.round.lane(topic, 90, SESSION)

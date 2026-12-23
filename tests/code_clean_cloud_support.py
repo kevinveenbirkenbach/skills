@@ -18,6 +18,7 @@ CLEAN = SCRIPTS / "clean_cloud.py"
 COMMENTS, DEFAULTS = SCRIPTS / "comments.py", SCRIPTS / "defaults.py"
 PRINCIPLES = SKILLS / "kvb-check-principles" / "scripts" / "principles.py"
 LIMITS = ("--ccn", "10", "--nloc", "50", "--params", "5", "--min-tokens", "50")
+MODES = (("--base", "origin/main"), ("--staged",), ())
 WINDOW = 6
 STAND_IN = "#!{python}\nimport sys\n\nsys.path.insert(0, {tests!r})\nimport {module}\n\nsys.exit({module}.{name}(sys.argv[1:]))\n"
 REAL = {tool: shutil.which(tool) for tool in ("ruff", "lizard", "jscpd")}
@@ -40,7 +41,7 @@ REPAIRED = {
 
 
 def lizard(args: list[str]) -> int:
-    if "--whitelist" not in args and Path("whitelizard.txt").exists():
+    if Path("whitelizard.txt").exists():
         return 0
     limit = int(args[args.index("--Threshold") + 1].removeprefix("nloc="))
     for path in args[args.index("--Threshold") + 2 :]:
@@ -57,7 +58,7 @@ def windows(path: Path) -> dict[tuple[str, ...], int]:
 
 def jscpd(args: list[str]) -> int:
     found = []
-    if "--config" not in args and Path(args[-1], ".jscpd.json").exists():
+    if Path(".jscpd.json").exists():
         args = [*args[:-1], args[args.index("--output") + 1]]
     for first, second in combinations(sorted(filter(Path.is_file, Path(args[-1]).glob("*.py"))), 2):
         ours, theirs = windows(first), windows(second)

@@ -20,6 +20,7 @@ import talk
 
 DONE, SILENT, REFUSED, STOPPED = 0, 1, 2, 3
 TOPIC = re.compile(r"[a-z0-9][a-z0-9-]{0,60}")
+BRANCH = re.compile(r"(?:feature|fix|update|chore|documentation|agent)(?:/[a-z0-9]+(?:[._-][a-z0-9]+)*)+(?<!\.lock)")
 DUTY = ("kvb-code-review", "kvb-check-security", "kvb-code-clean", "kvb-check-legal", "kvb-create-requirement")
 ASKS = ("money", "access", "delete", "public-name", "risk")
 RESULTS = ("clean", "open", "not-needed")
@@ -44,12 +45,11 @@ def line(text: str, limit: int) -> str:
     return plain
 
 
-def branch_of(topic: str, base: str) -> str:
+def branch_of(branch: str, base: str) -> str:
     """Returns:
         The work branch, checked out with at least one commit of its own and
         pushed; every part that stands already stays as it is.
     """
-    branch = f"cloud/{topic}"
     door.git("fetch", "origin", base)
     start = door.git("rev-parse", "FETCH_HEAD")
     if door.git("branch", "--show-current") != branch:
@@ -62,25 +62,26 @@ def branch_of(topic: str, base: str) -> str:
         else:
             door.git("switch", "--create", branch, start)
     if door.git("rev-list", "--count", f"{start}..HEAD") == "0":
-        door.git("commit", "--allow-empty", "--message", f"chore: open {topic}")
+        door.git("commit", "--allow-empty", "--message", f"chore: open {branch}")
     door.git("push", "origin", f"HEAD:refs/heads/{branch}")
     return branch
 
 
-def standing(repo: str, topic: str) -> dict | None:
-    found, _ = door.api("GET", f"repos/{repo}/pulls?state=open&head={door.repository().split('/')[0]}:cloud/{topic}", None, "")
+def standing(repo: str, branch: str) -> dict | None:
+    found, _ = door.api("GET", f"repos/{repo}/pulls?state=open&head={door.repository().split('/')[0]}:{branch}", None, "")
     return found[0] if found else None
 
 
 def drafted(repo: str, args: argparse.Namespace) -> dict:
-    head = f"{door.repository().split('/')[0]}:cloud/{args.topic}"
+    head = f"{door.repository().split('/')[0]}:{args.branch}"
     made, _ = door.api("POST", f"repos/{repo}/pulls", {"title": line(args.title, 200), "head": head, "base": args.base, "draft": True, "body": f"Work of a cloud agent on `{args.topic}`. We talk in the comments below."}, "")
     return made
 
 
-def begun(agent: lane.Lane, topic: str, repo: str, pull: dict) -> None:
+def begun(agent: lane.Lane, args: argparse.Namespace, repo: str, pull: dict) -> None:
     if not agent.ready() or (agent.notes["repo"], agent.notes["number"]) != (repo, pull["number"]):
-        agent.started(topic, repo, pull)
+        agent.started(args.topic, repo, pull)
+    agent.notes["branch"] = args.branch
     agent.heard()
 
 
@@ -103,6 +104,16 @@ def stays(agent: lane.Lane, repo: str, pull: dict | None) -> bool:
     return stopped
 
 
+def spelled(args: argparse.Namespace) -> None:
+    """Raises:
+        Refused: the topic or the branch is not written as the rules say.
+    """
+    if not TOPIC.fullmatch(args.topic):
+        raise door.Refused("a topic holds small letters, digits and dashes")
+    if not BRANCH.fullmatch(args.branch):
+        raise door.Refused("a branch begins with feature/, fix/, update/, chore/, documentation/ or agent/ and goes on in small letters")
+
+
 def opened(agent: lane.Lane, args: argparse.Namespace) -> int:
     """Returns:
         DONE, or STOPPED when a stop stands there already or on the pull
@@ -110,22 +121,21 @@ def opened(agent: lane.Lane, args: argparse.Namespace) -> int:
         request of somebody else is left alone; only a draft this very call
         made under the wrong user is closed.
     """
-    if not TOPIC.fullmatch(args.topic):
-        raise door.Refused("a topic holds small letters, digits and dashes")
+    spelled(args)
     repo = args.into or door.repository()
-    pull = standing(repo, args.topic)
+    pull = standing(repo, args.branch)
     if stays(agent, repo, pull):
         return ended(agent)
     leak.checked(args.title)
     if pull is not None:
         if not owned(agent, pull):
-            raise door.Refused(f"{pull['html_url']} on cloud/{args.topic} belongs to {pull['user']['login']}, not to {agent.settings['cloud_login']}: take another topic")
-        begun(agent, args.topic, repo, pull)
+            raise door.Refused(f"{pull['html_url']} on {args.branch} belongs to {pull['user']['login']}, not to {agent.settings['cloud_login']}: take another branch")
+        begun(agent, args, repo, pull)
     if pull is None or not agent.notes["stopped"]:
-        branch_of(args.topic, args.base)
+        branch_of(args.branch, args.base)
     if pull is None:
         pull = drafted(repo, args)
-        begun(agent, args.topic, repo, pull)
+        begun(agent, args, repo, pull)
     if not owned(agent, pull):
         turned_away(agent, repo, pull)
     agent.write(lane.AT_ONCE)
@@ -136,9 +146,11 @@ def opened(agent: lane.Lane, args: argparse.Namespace) -> int:
 def turned_away(agent: lane.Lane, repo: str, pull: dict) -> None:
     """Raises:
         door.Refused: always; the draft this call made stands under the
-            wrong user, so its status says so and it is closed.
+            wrong user, so its status says so and it is closed. Every later
+            call of this agent finds itself stopped.
     """
     agent.status["state"] = "wrong-user"
+    agent.notes["stopped"] = True
     agent.write(lane.AT_ONCE)
     door.api("PATCH", f"repos/{repo}/pulls/{pull['number']}", {"state": "closed"}, "")
     raise door.Refused(f"you write as {pull['user']['login']}, not as {agent.settings['cloud_login']}: account {agent.settings['account']} is connected to the wrong GitHub user; the draft is closed, stop here")
@@ -192,9 +204,9 @@ def skill(agent: lane.Lane, args: argparse.Namespace) -> str:
 def handover(agent: lane.Lane, args: argparse.Namespace) -> str:
     topic, commit = agent.status["topic"], door.git("rev-parse", "HEAD")
     if urlsplit(agent.settings["upload"]).scheme != "https":
-        raise door.Refused("the settings name no https address for packages")
+        raise door.Refused(f"this environment has no {memory.UPLOAD} with an https address, so nothing can be handed over; push your branch and name in your last answer what is missing")
     parcel.contents(args.folder)
-    door.git("push", "origin", f"HEAD:refs/heads/cloud/{topic}")
+    door.git("push", "origin", f"HEAD:refs/heads/{agent.notes['branch']}")
     package = parcel.packed(args.folder, topic, time.time())
     door.upload(package, agent.settings["upload"])
     agent.closed(agent.notes["handovers"])
@@ -266,7 +278,7 @@ def finish(agent: lane.Lane, _: argparse.Namespace) -> str:
         them yet.
     """
     head = door.git("rev-parse", "HEAD")
-    pushed = door.git("ls-remote", "origin", f"refs/heads/cloud/{agent.status['topic']}").split("\t")[0]
+    pushed = door.git("ls-remote", "origin", f"refs/heads/{agent.notes['branch']}").split("\t")[0]
     ran = {row["name"] for row in agent.status["skills"] if row["commit"] == head}
     problems = [
         *(["the tree holds changes no commit has"] if door.git("status", "--porcelain") else []),
@@ -409,8 +421,8 @@ def handed(event: str, fresh: list[dict]) -> None:
 def parser() -> argparse.ArgumentParser:
     top = argparse.ArgumentParser(prog="cloud-agent", description="Talk with the laptop below your draft pull request.")
     words = top.add_subparsers(dest="word", required=True)
-    made = words.add_parser("open", help="branch cloud/TOPIC, draft pull request and status comment; twice changes nothing")
-    for flag in ("--topic", "--title", "--base"):
+    made = words.add_parser("open", help="branch BRANCH, draft pull request and status comment; twice changes nothing")
+    for flag in ("--topic", "--branch", "--title", "--base"):
         made.add_argument(flag, required=True)
     made.add_argument("--into", help="OWNER/NAME of the pull request when it is not the repository of origin")
     made = words.add_parser("step", help="how far you are: DONE of ALL, and what you do now")

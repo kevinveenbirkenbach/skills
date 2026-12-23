@@ -18,7 +18,7 @@ ISSUE = "https://github.com/o/r/issues/12"
 def pull(conclusion: str = "SUCCESS", resolved: bool = True) -> dict:
     check = {"__typename": "CheckRun", "name": "lint", "status": "COMPLETED", "conclusion": conclusion, "detailsUrl": "https://ci/lint", "isRequired": True}
     thread = {"id": "T1", "isResolved": resolved, "comments": {"nodes": [{"author": {"login": "coderabbitai"}, "url": "https://gh/t1", "body": "rename"}]}}
-    return {"author": {"login": "kevin"}, "mergeStateStatus": "CLEAN", "baseRef": None, "commits": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": {"nodes": [check]}}}}]},
+    return {"author": {"login": "kevin"}, "mergeStateStatus": "CLEAN", "headRefOid": "0123abc", "baseRef": None, "commits": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": {"nodes": [check]}}}}]},
             "reviewThreads": {"nodes": [thread]}, "comments": {"nodes": []}, "reviews": {"nodes": []}}
 
 
@@ -53,9 +53,12 @@ class TestVerdicts(unittest.TestCase):
 
 
 class TestMergeCard(unittest.TestCase):
+    def reasons(self, found: dict, evidence: dict[str, str], stamp: str | None) -> list[str]:
+        return tend_prs.card_reasons(tend_prs.GATE.open_items(found, []), found, evidence, stamp)
+
     def test_the_card_waits_for_each_missing_condition(self):
         evidence = {"lint": "ruff: All checks passed!"}
-        self.assertEqual(tend_prs.card_reasons(pull(), [], evidence, None), [])
+        self.assertEqual(self.reasons(pull(), evidence, None), [])
         cases = {
             "thread": (pull(resolved=False), evidence, None, "thread coderabbitai https://gh/t1 rename"),
             "check": (pull("FAILURE"), evidence, None, "check lint failure https://ci/lint"),
@@ -64,7 +67,11 @@ class TestMergeCard(unittest.TestCase):
         }
         for name, (found, given, stamp, reason) in cases.items():
             with self.subTest(missing=name):
-                self.assertEqual(tend_prs.card_reasons(found, [], given, stamp), [reason])
+                self.assertEqual(self.reasons(found, given, stamp), [reason])
+
+    def test_the_row_is_bound_to_the_gated_commit_and_passes_the_lock_only_where_it_blocks(self):
+        self.assertEqual(tend_prs.merge_command("o/r", 5, pull()), "gh pr merge 5 --repo o/r --merge --match-head-commit 0123abc")
+        self.assertEqual(tend_prs.merge_command("o/r", 5, {**pull(), "mergeStateStatus": "BLOCKED"}), "gh pr merge 5 --repo o/r --merge --admin --match-head-commit 0123abc")
 
     def test_evidence_pairs_need_a_check_and_a_line(self):
         self.assertEqual(tend_prs.evidence_of(["lint=ok line", " e2e = ✓ spec "]), {"lint": "ok line", "e2e": "✓ spec"})

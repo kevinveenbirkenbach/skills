@@ -25,7 +25,7 @@ services:
       - no-new-privileges:true
     mem_limit: 4g
     memswap_limit: 4g
-    cpus: 8
+    cpus: "${KVB_ORCHESTRATOR_CPUS:?written into .env by scripts/orchestrator.sh}"
     pids_limit: 256
     healthcheck:
       interval: 30s

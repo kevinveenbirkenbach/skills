@@ -16,7 +16,11 @@ Args:
         the memory lacks inline, one at a time, the quality lens included,
         through `held-<mode>` (review_lenses.held_mode()), records their
         findings and prints per lens its start time and outcome as JSON;
-        exits with the hold's exit code; without an installed queue, which
+        exits with the hold's exit code; on the occasion push the quality
+        lens is left to GitHub where a workflow runs it on every pull
+        request (review_github.quality_left()); the secrets lens always runs
+        here, over every commit the change sends, and without an answer of it
+        the verdict stays pending; without an installed queue, which
         holds nothing, the lenses run inline without a hold; --dry-run
         prints the hold and each lens's command and runs none. The security
         lens scans a change of more than review_run.PART_FILES files in parts
@@ -93,13 +97,16 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import parsers
+import review_github
 import review_lenses
 import review_memory
+import review_own
 import review_run
 import review_scope
 import review_stamp
 import review_store
 import review_tiers
+import review_words
 
 ROLES = ("lens", "blocker")
 OK = 0
@@ -112,10 +119,10 @@ def kept(record: dict | None, required: dict | None, order: list[str]) -> bool:
 
 
 def file_records(connection: sqlite3.Connection, lens: review_lenses.Lens, files: dict[str, str], context: str) -> tuple[dict[str, str], dict[str, dict | None]]:
-    version, extra = review_lenses.version(lens, files), context if lens.standards else ""
-    keys = {path: review_memory.file_key(lens.name, version, path, blob, extra) for path, blob in files.items()}
-    found = review_store.fetched(connection, "files", keys.values())
-    return keys, {path: found.get(key) for path, key in keys.items()}
+    extra = context if lens.standards else ""
+    keys = [{path: review_memory.file_key(lens.name, version, path, blob, extra) for path, blob in files.items()} for version in review_lenses.versions(lens, files)]
+    found = review_store.fetched(connection, "files", [key for each in keys for key in each.values()])
+    return keys[0], {path: review_words.first(found, [each[path] for each in keys]) for path in files}
 
 
 def judged(connection: sqlite3.Connection, files: dict[str, str], context: str, need: tuple[dict, list[str]]) -> dict[str, list]:
@@ -134,17 +141,18 @@ def file_state(connection: sqlite3.Connection, lens: review_lenses.Lens, files: 
     if lens.name == review_lenses.REVIEWER.name:
         stored = {**judged(connection, {path: blob for path, blob in files.items() if path not in stored}, context, need), **stored}
     found = [item for entries in stored.values() for item in entries]
-    return {"lens": lens, "version": review_lenses.version(lens, files), "keys": keys, "required": need[0], "missing": [path for path in keys if path not in stored], "findings": found, "skipped": None}
+    return {"lens": lens, "version": review_lenses.versions(lens, files)[0], "keys": keys, "required": need[0], "missing": [path for path in keys if path not in stored], "findings": found, "skipped": None}
 
 
 def diff_state(connection: sqlite3.Connection, lens: review_lenses.Lens, files: dict[str, str], patch: str, context: str, need: tuple[dict | None, list[str]]) -> dict:
-    version = review_lenses.version(lens, files)
-    key =review_memory.diff_key(lens.name, version, patch, context if lens.standards else "")
-    record = review_store.fetched(connection, "diffs", [key]).get(key)
+    versions = review_lenses.versions(lens, files)
+    keys = [review_memory.diff_key(lens.name, version, patch, context if lens.standards else "") for version in versions]
+    record = review_words.first(review_store.fetched(connection, "diffs", keys), keys)
     held = record["value"] if kept(record, *need) else None
-    missing = sorted(files) if held is None or (lens.strict and held.get("skipped")) else []
+    whole = sorted(files) if lens != review_lenses.SECRETS else [review_lenses.EVERY_COMMIT] if patch else []
+    missing = whole if held is None or (lens.strict and held.get("skipped")) else []
     held = held or {}
-    return {"lens": lens, "version": version, "key": key, "required": need[0], "missing": missing, "findings": held.get("findings", []), "skipped": held.get("skipped")}
+    return {"lens": lens, "version": versions[0], "key": keys[0], "required": need[0], "missing": missing, "findings": held.get("findings", []), "skipped": held.get("skipped")}
 
 
 def required(found: dict, lens: review_lenses.Lens) -> dict | None:
@@ -173,13 +181,27 @@ def remembered_verdicts(connection: sqlite3.Connection, found: dict, findings: l
     return {key: record["value"] for key, record in records.items() if kept(record, role_level(found, roles[key]), found["order"])}
 
 
-def keyed(repo: Path, files: dict[str, str], left_out: dict[str, str], findings: list[dict]) -> list[dict]:
+def keyed(repo: Path, files: dict[str, str], left_out: dict[str, str], findings: list[dict], sent: str) -> list[dict]:
+    """Args:
+        sent: review_scope.sent(), the key of a file nobody could search, so
+            a verdict on it holds for these commits alone.
+    """
     out = []
     for entry in findings:
         blob = files.get(entry["path"], "")
         flagged = review_scope.line_text(repo, blob, entry["line"]) if blob and entry["path"] not in left_out else ""
-        out.append({**entry, "key": review_memory.finding_key(entry, blob, flagged)})
+        out.append({**entry, "key": review_memory.finding_key(entry, sent if entry["rule"] == parsers.UNREAD else blob, flagged)})
     return out
+
+
+def given_to(lens: review_lenses.Lens, files: tuple[dict[str, str], dict[str, str], dict[str, str]]) -> dict[str, str]:
+    """Args:
+        files: what a lens with a file list reads, the code and the catalogs.
+    """
+    listed, code, catalogs = files
+    if lens.scope == "file":
+        return listed
+    return catalogs if lens == review_lenses.CATALOGS else code
 
 
 def state(repo: Path, spec: str, harness: list[str], tiering: argparse.Namespace | None = None) -> dict:
@@ -189,7 +211,8 @@ def state(repo: Path, spec: str, harness: list[str], tiering: argparse.Namespace
 
     Returns:
         The change's scope, files, the ones file-list lenses leave out
-        (review_scope.left_out()), patch id and standards, its tier,
+        (review_scope.left_out()), the workflow the quality lens is left to
+        (review_github.quality_left()), patch id and standards, its tier,
         occasion, effort, runtime and model table, per lens what the memory
         holds, every remembered finding with its key, and the remembered
         skeptic verdicts.
@@ -201,19 +224,20 @@ def state(repo: Path, spec: str, harness: list[str], tiering: argparse.Namespace
     code = {path: blob for path, blob in files.items() if path not in catalogs}
     inputs = {path: blob for path, blob in code.items() if path not in left_out}
     patch = review_scope.patch_id(repo, scope)
+    sent = review_scope.sent(repo, scope)
     names = review_lenses.standards(repo, list(files))
     context = review_lenses.standards_digest(repo, names)
     models = review_tiers.table()
-    occasion = getattr(tiering, "occasion", None) or review_tiers.PUSH
-    tier = review_tiers.tier_of(review_scope.changed_lines(repo, scope), list(files), occasion, review_tiers.limit_of(models), getattr(tiering, "tier", None) or None)
-    runtime = getattr(tiering, "runtime", None) or review_tiers.RUNTIME
-    found = {"repo": repo, "scope": scope, "files": files, "left_out": left_out, "standards": names, "tier": tier, "occasion": occasion, "effort": review_tiers.EFFORT[occasion],
+    occasion, runtime = review_tiers.asked(tiering, "occasion", review_tiers.PUSH), review_tiers.asked(tiering, "runtime", review_tiers.RUNTIME)
+    tier = review_tiers.tier_of(review_scope.changed_lines(repo, scope), list(files), occasion, review_tiers.limit_of(models), review_tiers.asked(tiering, "tier", None))
+    github = review_github.quality_left(repo, scope, occasion)
+    found = {"repo": repo, "scope": scope, "files": files, "left_out": left_out, "github": github, "standards": names, "tier": tier, "occasion": occasion, "effort": review_tiers.EFFORT[occasion],
              "runtime": runtime, "models": models, "order": review_tiers.ranks(models, runtime)}
     with review_store.opened() as connection:
         review_store.adopt(connection, review_scope.common_dir(repo))
-        lenses = [lens_state(connection, found, lens, inputs if lens.scope == "file" else catalogs if lens == review_lenses.CATALOGS else code, patch, context)
-                  for lens in review_lenses.every(harness, tier, list(files))]
-        findings = keyed(repo, files, left_out, [entry for item in lenses for entry in item["findings"]])
+        lenses = [lens_state(connection, found, lens, given_to(lens, (inputs, code, catalogs)), sent if lens == review_lenses.SECRETS else patch, context)
+                  for lens in review_lenses.every(harness, tier, list(files), github is not None)]
+        findings = keyed(repo, files, left_out, review_own.own(repo, scope, [entry for item in lenses for entry in item["findings"]]), sent)
         verdicts = remembered_verdicts(connection, found, findings)
     return {**found, "lenses": lenses, "findings": findings, "verdicts": verdicts}
 
@@ -254,7 +278,7 @@ def cmd_plan(args: argparse.Namespace) -> int:
     skeptics = [{**{key: entry[key] for key in ("key", "lens", "severity", "path", "line", "message")}, "roles": roles, "models": skeptic_models(found, roles)}
                 for entry in found["findings"] if (roles := needed(entry, found["verdicts"], found["tier"]))]
     print(json.dumps({"target": args.target, "tier": found["tier"], "occasion": found["occasion"], "effort": found["effort"], "runtime": found["runtime"],
-                      "files": len(found["files"]), "left_out": found["left_out"], "standards": found["standards"], "lenses": lenses, "skeptics": skeptics}, indent=1))
+                      "files": len(found["files"]), "left_out": found["left_out"], "left_to_github": found["github"], "standards": found["standards"], "lenses": lenses, "skeptics": skeptics}, indent=1))
     return OK
 
 
@@ -360,8 +384,7 @@ def summary(found: dict, harness: list[str]) -> tuple[str, str]:
         f"lenses: {', '.join(shown(item) for item in found['lenses'])}",
         f"score block (step 5): {', '.join(review_lenses.SCORE_BLOCK)}",
         f"standards: {', '.join(found['standards']) or 'none'}",
-        *(f"skipped: {item['lens'].name}: {item['skipped']}" for item in found["lenses"] if item["skipped"]),
-        *(f"left out: {path}: {reason}" for path, reason in sorted(found["left_out"].items())),
+        *review_github.left_aside(found),
         *(f"unreviewed: {name}" for name in unreviewed),
         f"harness: {', '.join(harness) or 'none'}",
         f"verdict: {verdict}",
@@ -378,7 +401,7 @@ def cmd_verdict(args: argparse.Namespace) -> int:
 def cmd_stamp(args: argparse.Namespace) -> int:
     found = state(args.repo, args.target, args.harness, args)
     verdict, _ = summary(found, args.harness)
-    tree = review_stamp.stamp(args.repo, found["scope"], verdict, {item["lens"].name: item["version"] for item in found["lenses"]}, (found["tier"], found["occasion"]))
+    tree = review_stamp.stamp(args.repo, found["scope"], verdict, {item["lens"].name: None if item["skipped"] else item["version"] for item in found["lenses"]}, (found["tier"], found["occasion"]))
     print(f"stamped {verdict} ({found['tier']}, {found['occasion']}) for tree {tree}")
     return OK
 

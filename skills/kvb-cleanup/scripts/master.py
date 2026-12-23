@@ -36,6 +36,10 @@ from collections.abc import Callable
 from pathlib import Path
 
 SKILLS = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ramswap
+
+RAMSWAP = Path(ramswap.__file__)
 QUEUE_CLEANUP = SKILLS / "kvb-org-queue-cleanup" / "scripts" / "cleanup.py"
 LEGACY = SKILLS / "kvb-skill-cleanup" / "scripts" / "legacy.py"
 OPERATOR = SKILLS / "kvb-org-operator" / "scripts" / "operator.py"
@@ -253,14 +257,32 @@ def meminfo(path: Path) -> dict[str, int]:
     return {key: int(value.split()[0]) << 10 for key, _, value in (line.partition(":") for line in lines) if value.split() and value.split()[0].isdigit()}
 
 
-def swap_items(info: dict[str, int]) -> tuple[list[dict], list[str]]:
+def scratch_items(here: ramswap.Host) -> tuple[list[dict], list[str]]:
+    """Returns:
+        One item for the old scratch on the RAM disk; a warning when nobody
+        can say what a task or a process still uses.
+    """
+    try:
+        old = [entry for entry in ramswap.old(here, time.time()) if not entry.kept]
+    except (OSError, ValueError) as error:
+        return [], [f"old scratch on the RAM disk not planned: {type(error).__name__}: {error}"]
+    if not old:
+        return [], []
+    largest = ", ".join(entry.path.name for entry in old[:ramswap.SHOWN])
+    return [item("memory", "RAM disk", MEDIUM, "kvb-cleanup", f"{len(old)} scratch entries nobody read or wrote for {ramswap.DAYS} days, the largest {largest}; frees RAM and swap at once",
+                 [sys.executable, str(RAMSWAP), "expire"], size_bytes=sum(entry.size for entry in old), state=sorted(str(entry.path) for entry in old))], []
+
+
+def swap_items(info: dict[str, int], holders: list[str]) -> tuple[list[dict], list[str]]:
     """Args:
         info: meminfo() fields.
+        holders: ramswap.holders(), who holds the swap.
 
     Returns:
         The swap relief item when RAM can take back all used swap plus
-        SWAP_HEADROOM_MB, else a warning naming both sizes; nothing without
-        used swap; a warning when info lacks one of SWAP_KEYS.
+        SWAP_HEADROOM_MB, else a warning that says how much is missing, who
+        holds the swap and what helps first; nothing without used swap; a
+        warning when info lacks one of SWAP_KEYS.
     """
     missing = [key for key in SWAP_KEYS if key not in info]
     if missing:
@@ -270,7 +292,8 @@ def swap_items(info: dict[str, int]) -> tuple[list[dict], list[str]]:
         return [], []
     available, headroom = info["MemAvailable"], SWAP_HEADROOM_MB << 20
     if available < used + headroom:
-        return [], [f"swap holds {used >> 20} MB but RAM has {available >> 20} MB available, less than swap plus {SWAP_HEADROOM_MB} MB headroom: no swap relief offered; close memory users first"]
+        return [], [(f"swap holds {used >> 20} MB but RAM has {available >> 20} MB available, {(used + headroom - available) >> 20} MB too little to pull it back with {SWAP_HEADROOM_MB} MB to spare: "
+                    f"no swap relief offered. First delete the old scratch on the RAM disk, then close idle windows, then plan again. Most swap: {', '.join(holders) if holders else 'unknown'}")]
     return [item("memory", "swap", MEDIUM, "kvb-cleanup", f"{used >> 20} MB of swap pulled back into RAM and swappiness 10; the machine stalls briefly while swapoff runs",
                  [SWAP_SCRIPT, f"headroom_mb={SWAP_HEADROOM_MB}"], size_bytes=used, operator=True, script=True)], []
 
@@ -302,13 +325,14 @@ def plan(pkgmgr: str | None, skills_repo: str | None, repo: str | None = None, p
         is left of UNIT_TIMEOUT - HEADROOM when it starts.
     """
     now, started = time.time(), time.monotonic()
-    swap, warnings = swap_items(meminfo(MEMINFO))
+    here = ramswap.host()
+    swap, warnings = swap_items(meminfo(MEMINFO), ramswap.holders(here.groups))
     items = [*queue_items(now), *cache_items(), *call_items(), *sudo_items(), *swap]
 
     def left() -> float:
         return max(1.0, started + UNIT_TIMEOUT - HEADROOM - time.monotonic())
 
-    slow = (("pkgmgr", lambda: pkgmgr_items(pkgmgr, repo, left()) if pkgmgr else ([], ["no pkgmgr: repository items skipped"])), ("skills", lambda: legacy_items(skills_repo)))
+    slow = (("RAM disk", lambda: scratch_items(here)), ("pkgmgr", lambda: pkgmgr_items(pkgmgr, repo, left()) if pkgmgr else ([], ["no pkgmgr: repository items skipped"])), ("skills", lambda: legacy_items(skills_repo)))
 
     def shaped(pending: list[str]) -> dict:
         return {"generated_at": now, "items": list(items), "warnings": list(warnings), "partial": bool(pending), "pending": pending}

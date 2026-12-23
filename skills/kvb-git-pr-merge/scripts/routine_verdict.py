@@ -198,7 +198,7 @@ def green(case: Case) -> Verdict | None:
         ready once the merge gate holds nothing and a job really passed; the
         gate also lets a commit through whose checks were all skipped.
     """
-    return Verdict("ready", "", "") if not merging.blockers(case.pull, case.sides) and case.passed else None
+    return Verdict("ready", "", "") if not merging.blockers(case.pull, lambda pull: gate.open_items(pull, case.sides)) and case.passed else None
 
 
 def talked(case: Case) -> Verdict | None:

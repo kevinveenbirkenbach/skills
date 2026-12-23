@@ -60,7 +60,7 @@ class Exchange(BaseHTTPRequestHandler):
         path = urlsplit(target.split(" ")[0]).path
         self.log_message('"%s %s" %s %s', method, path, int(code) if isinstance(code, HTTPStatus) else code, size)
         if self.phases is not None:
-            slowlog.record(self.server.hub.kept, method, path, int(code), self.phases)
+            slowlog.record(self.server.hub.own_state, method, path, int(code), self.phases)
 
     def parse_request(self) -> bool:
         self.phases = timing.begin()

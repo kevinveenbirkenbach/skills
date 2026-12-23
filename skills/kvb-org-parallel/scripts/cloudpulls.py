@@ -24,7 +24,7 @@ AUDIT = re.compile(r"^[#*\s]*audit[*:\s]*(.*)$", re.IGNORECASE)
 UNSEEN = {"first": None, "pushed": None, "branch": "", "told": None, "message": "", "pull": None, "over": "", "ended": None, "audit": "", "cloud": False}
 RATE = "rateLimit { cost remaining }"
 LANE = """{alias}: repository(owner: "{owner}", name: "{name}") {{
-  defaultBranchRef {{ compare(headRef: "cloud/{topic}") {{
+  defaultBranchRef {{ compare(headRef: "{branch}") {{
     first: commits(first: 1) {{ nodes {{ committedDate }} }}
     last: commits(last: 20) {{ nodes {{ committedDate message }} }}
   }} }}
@@ -32,7 +32,7 @@ LANE = """{alias}: repository(owner: "{owner}", name: "{name}") {{
     name target {{ ... on Commit {{ history(first: 20) {{ nodes {{ committedDate message }} }} }} }}
     associatedPullRequests(first: 1, orderBy: {{field: CREATED_AT, direction: DESC}}) {{ nodes {{ ...Pull }} }}
   }} }}
-  pullRequests(headRefName: "cloud/{topic}", first: 1, orderBy: {{field: CREATED_AT, direction: DESC}}) {{ nodes {{ ...Pull }} }}
+  pullRequests(headRefName: "{branch}", first: 1, orderBy: {{field: CREATED_AT, direction: DESC}}) {{ nodes {{ ...Pull }} }}
 }}"""
 SEARCH = """{alias}: search(type: ISSUE, first: {first}, query: "is:pr is:open {terms}") {{ issueCount nodes {{
   ...Pull ... on PullRequest {{ comments(first: 1, orderBy: {{field: UPDATED_AT, direction: DESC}}) {{ totalCount nodes {{ databaseId updatedAt }} }} }}
@@ -150,7 +150,7 @@ def parts_of(lanes: list[dict], searches: list[str]) -> list[str]:
     parts = [SEARCH.format(alias=f"s{index}", first=FOUND, terms=words) for index, words in enumerate(searches)]
     for index, lane in enumerate(lanes):
         owner, name = lane["repository"].split("/")
-        parts.append(LANE.format(alias=f"l{index}", owner=owner, name=name, topic=lane["topic"]))
+        parts.append(LANE.format(alias=f"l{index}", owner=owner, name=name, topic=lane["topic"], branch=lane["branch"]))
     return parts
 
 
@@ -165,7 +165,8 @@ def pulls_in(hits: list[dict], listed: Listed | None) -> dict[Key, dict]:
 
 def found(lanes: list[dict], listed: Listed | None) -> Found:
     """Args:
-        lanes: the lanes of the rounds, each with its topic and repository.
+        lanes: the lanes of the rounds, each with its topic, branch and
+            repository.
         listed: None asks for the lanes alone.
     """
     searches = terms(listed) if listed else []
@@ -225,8 +226,8 @@ def pull_of(pull: dict, listed: Listed | None) -> dict:
 
 def ahead_of(repository: dict) -> list[dict]:
     """Returns:
-        The last commits of cloud/<topic> the default branch lacks, newest
-        first, none without such a branch.
+        The last commits of the branch of a lane the default branch lacks,
+        newest first, none without such a branch.
     """
     base = repository["defaultBranchRef"]
     return base["compare"]["last"]["nodes"][::-1] if base and base["compare"] else []
@@ -238,12 +239,12 @@ def branches_of(lane: dict, repository: dict, named: list[dict]) -> dict[str, li
 
     Returns:
         The commits a lane's agent made after its start, newest first, by
-        branch, without the branches that hold none: of cloud/<topic>
+        branch, without the branches that hold none: of its own branch
         ahead_of(), of its session's own names the last ones, only the newest
         while no log tells the start.
     """
     start = lane["start"]
-    held = {f"cloud/{lane['topic']}": ahead_of(repository)} | {f"claude/{branch['name']}": branch["target"]["history"]["nodes"][:None if start else 1] for branch in named}
+    held = {lane["branch"]: ahead_of(repository)} | {f"claude/{branch['name']}": branch["target"]["history"]["nodes"][:None if start else 1] for branch in named}
     own = {name: [commit for commit in commits if start is None or epoch(commit["committedDate"]) > start] for name, commits in held.items()}
     return {name: commits for name, commits in own.items() if commits}
 
@@ -254,13 +255,13 @@ def pushed_of(repository: dict, branches: dict[str, list[dict]]) -> dict:
 
     Returns:
         {pushed, branch} of the branch with the newest own commit, first when
-        it is cloud/<topic>, and told and message once a commit of it tells
+        it is the branch of the lane, and told and message once a commit of it tells
         something.
     """
     name = max(branches, key=lambda branch: epoch(branches[branch][0]["committedDate"]))
     report = next((commit for commit in branches[name] if TELLS.search(commit["message"])), None)
     seen = {"pushed": epoch(branches[name][0]["committedDate"]), "branch": plain(name, WORD_CHARS)}
-    if name.startswith("cloud/"):
+    if not name.startswith("claude/"):
         seen["first"] = epoch(repository["defaultBranchRef"]["compare"]["first"]["nodes"][0]["committedDate"])
     if report:
         seen.update(told=epoch(report["committedDate"]), message=report["message"])
@@ -272,10 +273,12 @@ def linked(repository: dict, named: list[dict], listed: Listed | None) -> list[d
         named: as branches_of() takes them.
 
     Returns:
-        The pull requests of_agent() GitHub holds for the branches of a lane.
+        The pull requests GitHub holds for the branches of a lane: those
+        of_agent(), and one from the branch of the lane in the repository
+        itself, whose name alone no longer tells an agent.
     """
-    own = [*repository["pullRequests"]["nodes"], *(pull for branch in named for pull in branch["associatedPullRequests"]["nodes"])]
-    return [pull for pull in own if of_agent(pull, listed)]
+    own = [pull for pull in repository["pullRequests"]["nodes"] if of_agent(pull, listed) or (listed is not None and not pull["isCrossRepository"] and key_of(pull)[0] in listed.repositories)]
+    return [*own, *(pull for branch in named for pull in branch["associatedPullRequests"]["nodes"] if of_agent(pull, listed))]
 
 
 def seen_of(lane: dict, repository: dict, pulls: list[dict], listed: Listed | None) -> dict:

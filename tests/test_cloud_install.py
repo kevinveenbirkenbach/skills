@@ -15,7 +15,6 @@ from stubs import STUBS, stub
 REPO_ROOT = Path(__file__).resolve().parents[1]
 INSTALL = REPO_ROOT / "cloud" / "install.py"
 CONTRACT = REPO_ROOT / "cloud" / "CLAUDE.md"
-SETUP = REPO_ROOT / "cloud" / "setup.sh"
 BLOCK = "---\nname: {name}\ndescription: >\n  fixture\nmetadata:\n  cloud: true\n---\n"
 FLOW = "---\nname: {name}\ndescription: fixture\nmetadata: {{cloud: true}}\n---\n"
 PLAIN = "---\nname: {name}\ndescription: fixture\n---\n"
@@ -157,17 +156,6 @@ class TestRefusals(InstallCase):
                 done = self.install([], [], {"a/notes.md": ["queue.py"], name: ["queue.py", rule]})
                 self.assertEqual((done.returncode, self.installed()), (2, set()))
                 self.assertIn(f"{rule} in {name}", done.stderr)
-
-
-class TestSetupLine(unittest.TestCase):
-    def test_the_setup_line_pins_a_release_tag_and_refuses_every_other_ref(self):
-        done = subprocess.run(["bash", str(SETUP), "v1.2.3"], capture_output=True, text=True, check=False, timeout=60)
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertIn(" --branch v1.2.3 ", done.stdout)
-        for ref in ("main", "v1.2", "v1.2.3-rc1", "refs/tags/v1.2.3", ""):
-            with self.subTest(ref=ref):
-                refused = subprocess.run(["bash", str(SETUP), ref], capture_output=True, text=True, check=False, timeout=60)
-                self.assertEqual((refused.returncode, refused.stdout), (2, ""))
 
 
 class TestMakeCloud(unittest.TestCase):

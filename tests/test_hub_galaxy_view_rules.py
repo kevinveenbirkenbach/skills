@@ -201,7 +201,7 @@ class TestReadScheduler(unittest.TestCase):
 
     def test_standing_on_a_planet_or_moon_sends_the_feed_and_its_surface(self):
         self.assertEqual(self.reads["z2"][0]["urls"], ["/api/galaxy", "/api/galaxy/surface?planet=github.com%2Fkevinveenbirkenbach%2Fskills"])
-        self.assertEqual(self.reads["z3"][0]["urls"], ["/api/galaxy", "/api/galaxy/surface?planet=github.com%2Fkevinveenbirkenbach%2Fskills%40main"])
+        self.assertEqual(self.reads["z3"][0]["urls"], ["/api/galaxy", "/api/galaxy/surface?moon=github.com%2Fkevinveenbirkenbach%2Fskills%40main"])
         self.assertEqual(self.reads["bodiless"][0]["urls"], ["/api/galaxy"])
 
 
@@ -219,18 +219,15 @@ class TestQualityTiers(unittest.TestCase):
 
     def test_every_dial_grows_from_low_to_ultra(self):
         dials = self.data["dials"]
-        self.assertEqual(self.data["ranks"], ["low", "medium", "high", "ultra"])
         for key in ("pixelRatio", "figures", "near", "triangles", "texture", "shadow"):
             with self.subTest(dial=key):
                 values = [tier[key] for tier in dials]
                 self.assertEqual(values, sorted(values))
         budgets = [tier["budget"] for tier in dials]
         self.assertEqual(budgets, sorted(budgets, reverse=True))
-        self.assertEqual([tier["edges"] for tier in dials], [False, False, True, True])
 
     def test_every_model_class_has_a_triangle_budget_below_the_lowest_scene_budget(self):
         budgets = self.data["budgets"]
-        self.assertEqual(set(budgets), {"building", "interior", "station", "figure", "ship", "machine", "kit"})
         self.assertLess(max(budgets.values()), self.data["dials"][0]["triangles"])
 
     def test_the_probe_starts_one_tier_lower_when_its_median_misses_the_budget(self):

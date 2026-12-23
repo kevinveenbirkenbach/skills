@@ -29,7 +29,7 @@ Returns:
         beat, spoke, start, pushed, ended: the epochs of its last sign of
             life, its last status or answer, its start, its last own commit
             and the merge or close, or null
-        branch: where it pushes: cloud/<topic>, or claude/<topic>-<suffix>
+        branch: where it pushes: the branch its brief names, or claude/<topic>-<suffix>
             when its session chose its own name; "" before the first push
         step {done, total, text} or null, subagents [{state, text}], questions
             [{id, to, kind, text, way, asked}], those still open: what its

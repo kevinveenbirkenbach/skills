@@ -100,7 +100,6 @@ class TestCard(CloudCase):
         self.write(self.asking(pushed=time.time()))
         self.assertEqual([item["id"] for item in self.cards()], [card["id"]])
         self.assertEqual(self.asked(), {"id": card["id"], "status": "pending"})
-        self.assertIsNone(self.served().get("quiet-one"))
 
     def test_a_push_without_the_question_closes_the_card_and_another_question_opens_a_new_one(self):
         self.write(self.asking())

@@ -246,6 +246,20 @@ class TestMerge(RoundCase):
         self.assertEqual((code, self.did()), (1, []))
         self.assertIn("check lint failure", err)
 
+    def test_runs_that_start_with_ready_hold_no_draft_and_are_waited_for_afterwards(self):
+        missing = merge_round.gate.NONE_RAN.format(HEAD[:12])
+        for draft, wanted in ((True, []), (False, [missing])):
+            with self.subTest(draft=draft):
+                self.assertEqual(merge_round.blockers(pull(isDraft=draft), lambda _pull: ["merge blocked: it is a draft -", missing] if draft else [missing]), wanted)
+        self.assertEqual(merge_round.kinds([missing]), ["running"])
+        self.assertEqual(merge_round.kinds(["run 🧪 Test startup_failure https://ci/1"]), ["red"])
+
+    def test_what_only_the_lock_blocks_is_merged_past_it_at_the_signed_head(self):
+        with unittest.mock.patch.object(merge_round.gate, "every_item", return_value=[]):
+            code, err = self.merge([opened(mergeStateStatus="BLOCKED")])
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(self.did(), [["merge", "7", "--repo", REPO, "--merge", "--admin", "--match-head-commit", HEAD]])
+
     def test_checks_that_start_with_ready_are_waited_for(self):
         running = opened(mergeStateStatus="BLOCKED", commits=commits_of("PENDING", ended("lint", None)))
         self.assertEqual(self.merge([pull(), running, running, opened()]), (0, ""))

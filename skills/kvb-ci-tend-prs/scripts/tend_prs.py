@@ -95,13 +95,24 @@ def evidence_of(pairs: list[str]) -> dict[str, str]:
     return found
 
 
-def card_reasons(pull: dict, sides: list[str], evidence: dict[str, str], stamp: str | None) -> list[str]:
-    """Returns:
+def card_reasons(items: list[str], pull: dict, evidence: dict[str, str], stamp: str | None) -> list[str]:
+    """Args:
+        items: what the merge gate finds open.
+
+    Returns:
         Every reason the Merge card may not be added yet; empty when it may.
     """
-    reasons = GATE.open_items(pull, sides)
-    reasons += [f"no evidence line for the required check {name}" for name, _, _ in GATE.required(pull) if name not in evidence]
+    reasons = [*items, *(f"no evidence line for the required check {name}" for name, _, _ in GATE.required(pull) if name not in evidence)]
     return [*reasons, *([f"review stamp: {stamp}"] if stamp else [])]
+
+
+def merge_command(repo: str, number: int, pull: dict) -> str:
+    """Args:
+        pull: a pull request the gate calls ready; a BLOCKED one is blocked
+            by the lock alone, which only --admin of the operator passes.
+    """
+    admin = [GATE.ADMIN] if pull["mergeStateStatus"] == "BLOCKED" else []
+    return " ".join([*GATE.MERGE, str(number), "--repo", repo, "--merge", *admin, GATE.PINNED, pull["headRefOid"]])
 
 
 def cmd_threads(args: argparse.Namespace) -> int:
@@ -127,13 +138,13 @@ def cmd_answer(args: argparse.Namespace) -> int:
 def cmd_card(args: argparse.Namespace) -> int:
     evidence = evidence_of(args.evidence)
     pull = GATE.fetch(args.repo, args.number)
-    reasons = card_reasons(pull, args.side, evidence, stamp_refusal(args.dir))
+    reasons = card_reasons(GATE.every_item(args.repo, pull, args.side), pull, evidence, stamp_refusal(args.dir))
     if reasons:
         print("\n".join(reasons))
         return 1
     checks = "; ".join(f"{name}: {evidence[name]}" for name, _, _ in GATE.required(pull))
     argv = [sys.executable, str(OPERATOR), "add", f"merge-{args.repo.replace('/', '-')}-{args.number}", "--dir", args.dir,
-            "--command", f"gh pr merge {args.number} --repo {args.repo} --merge", "--check", "manual", "--kind", "operator",
+            "--command", merge_command(args.repo, args.number, pull), "--check", "manual", "--kind", "operator",
             "--reason", f"Merge {args.repo}#{args.number}: gate green, threads resolved, review stamp on the head. Checks: {checks or 'none required'}",
             *(["--session", args.session] if args.session else [])]
     done = subprocess.run(argv, capture_output=True, text=True, check=False)

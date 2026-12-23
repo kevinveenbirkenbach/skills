@@ -61,7 +61,7 @@ const sandbox = {
   submit: (entries) => { sandbox.submitted.push(entries.map((entry) => entry.id)); return true; },
   withGrantNotes: (item, granted) => granted,
   deniable: () => true, batchable: () => true, solo: () => false, grantLabel: () => "",
-  pill: () => null, ITEM_LABELS: {}, KIND_TONES: {}, pickChips: () => null, revealed: (words) => words, reviewFacts: () => null, diffBlocks: () => null, commandChip: () => null, SIGNED_FIELD: {}, signedField: () => null, askFacts: () => null,
+  pill: () => null, ITEM_LABELS: {}, KIND_TONES: {}, pickChips: () => null, revealed: (words) => words, titleOfItem: (item) => item.title, prUnshown: () => false, reviewFacts: () => null, diffBlocks: () => null, commandChip: () => null, SIGNED_FIELD: {}, signedField: () => null, askFacts: () => null,
   renderedDiff: () => null, DENY_REASON: 2000, diffView: {opened: new Set()}, revealedKeys: () => new Set(), closeSheet: () => null, grantSolo: () => true, denialOf: () => ({}), mentionWire: () => "", setLineMarks: () => null, lineNotes: () => "",
   openSheet: (label, body) => sandbox.sheets.push(body.flatMap(flat)), denyNote: () => "", grantNote: () => "", reasonChips: () => null, btn: () => null, openGate: () => null,
   cards: new Map([["review:held", [blocker, later]], ["review:free", [later]]]),

@@ -8,15 +8,6 @@ import unittest
 from hub_support import NAV
 from kvb_orchestrator import events
 
-DECIDED = {
-    "stream": ["all", "fuer-dich", "funk", "arbeit", "transkripte", "audit"],
-    "rules": ["overview", "tools", "rules", "schedules", "models", "diffs", "keys", "machine", "strip"],
-    "agents": ["orbit", "chord", "swimlane", "tree", "3d", "hierarchy"],
-    "tasks": ["list", "board", "rasci", "gantt", "burn", "graph", "repos", "3d", "queue"],
-    "artifacts": ["orbit", "chord", "swimlane", "tree", "3d"],
-    "harbour": ["bay", "galaxy", "island", "queue"],
-    "resources": ["overview", "machine"],
-}
 RULE_SECTIONS = ["signed", "skips", "dialogs", "settings", "patterns", "groups", "limits", "sets", "routing"]
 REGISTRY_PROBE = r"""
 const Nav = require(process.argv[1]);
@@ -232,6 +223,14 @@ console.log(JSON.stringify(out));
 """
 
 
+def views(tab: str = "") -> object:
+    """Returns:
+        The ids of the sub-views of a tab, without one those of every tab that has some.
+    """
+    listed = {name: [entry["id"] for entry in entries] for name, entries in node(REGISTRY_PROBE, str(NAV))["views"].items() if entries}
+    return listed[tab] if tab else listed
+
+
 def node(probe: str, *args: str) -> dict:
     done = subprocess.run(["node", "-e", probe, *args], capture_output=True, text=True, timeout=60, check=False)
     if done.returncode != 0:
@@ -244,16 +243,6 @@ class TestSubViewRegistry(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.data = node(REGISTRY_PROBE, str(NAV))
-
-    def test_the_registry_lists_the_decided_sub_views_per_tab_in_order(self):
-        for tab, ids in DECIDED.items():
-            with self.subTest(tab=tab):
-                listed = [entry["id"] for entry in self.data["views"][tab]]
-                self.assertEqual([one for one in listed if one in ids], ids)
-
-    def test_tabs_without_sub_views_list_none(self):
-        self.assertEqual({tab: views for tab, views in self.data["views"].items() if views and tab not in DECIDED}, {})
-        self.assertEqual(self.data["views"]["radio"], [])
 
     def test_every_entry_carries_id_label_icon_and_a_route_that_opens_its_first_leaf(self):
         for tab, entries in self.data["views"].items():
@@ -287,7 +276,7 @@ class TestSubViewRegistry(unittest.TestCase):
                 self.assertEqual(entry["path"], f"rules/{entry['id']}")
                 self.assertEqual(entry["route"], f"#rules/rules/{entry['id']}")
                 self.assertTrue(entry["icon"].startswith("bi-"))
-        self.assertEqual(self.data["leaves"], [leaf for one in DECIDED["rules"] for leaf in ([f"rules/{section}" for section in RULE_SECTIONS] if one == "rules" else [one])])
+        self.assertEqual(self.data["leaves"], [leaf for one in views("rules") for leaf in ([f"rules/{section}" for section in RULE_SECTIONS] if one == "rules" else [one])])
 
     def test_every_controls_leaf_hash_routes_to_itself_without_a_redirect(self):
         for path, routed in zip(self.data["leaves"], self.data["leafRoutes"]):
@@ -336,10 +325,10 @@ class TestTopTabsAndFlyout(unittest.TestCase):
         self.assertEqual(self.data["subtabs"], 0)
 
     def test_only_tabs_with_sub_views_carry_a_flyout_of_icon_only_buttons_named_by_aria_label_and_data_tip(self):
-        self.assertEqual(set(self.data["flyouts"]), set(DECIDED))
+        self.assertEqual(set(self.data["flyouts"]), set(views()))
         for tab, buttons in self.data["flyouts"].items():
             with self.subTest(tab=tab):
-                self.assertEqual([button["id"] for button in buttons if button["id"].split("-", 2)[2] in DECIDED[tab]], [f"sub-{tab}-{one}" for one in DECIDED[tab]])
+                self.assertEqual([button["id"] for button in buttons], [f"sub-{tab}-{one}" for one in views(tab)])
                 for button in buttons:
                     self.assertTrue(button["label"])
                     self.assertEqual(button["tip"], button["label"])
@@ -350,7 +339,7 @@ class TestTopTabsAndFlyout(unittest.TestCase):
 
     def test_every_flyout_starts_closed_with_its_first_row_only(self):
         self.assertTrue(all(self.data["closedAtStart"]))
-        self.assertEqual(self.data["rowsAtStart"], [["2", "views", len(DECIDED["rules"])]])
+        self.assertEqual(self.data["rowsAtStart"], [["2", "views", len(views("rules"))]])
 
     def test_hover_opens_the_flyout_after_its_delay_marks_the_shown_view_and_keeps_it_inside_the_window(self):
         self.assertTrue(self.data["beforeDelay"])
@@ -372,12 +361,12 @@ class TestTopTabsAndFlyout(unittest.TestCase):
     def test_picking_an_entry_with_children_attaches_their_row_below_and_opens_nothing(self):
         expanded = self.data["expanded"]
         self.assertEqual(expanded["calls"], [])
-        self.assertEqual(expanded["rows"], [["2", "views", len(DECIDED["rules"])], ["3", "Rules", len(RULE_SECTIONS)]])
+        self.assertEqual(expanded["rows"], [["2", "views", len(views("rules"))], ["3", "Rules", len(RULE_SECTIONS)]])
         self.assertEqual((expanded["marked"], expanded["open"]), ([["sub-rules-rules", "true"]], "true"))
         self.assertEqual(self.data["nestedPick"], [["pick", "rules/skips"], ["go", "rules", "rules/skips"]])
 
     def test_opening_shows_the_rows_down_to_the_shown_leaf_as_a_breadcrumb(self):
-        self.assertEqual(self.data["crumbs"], {"rows": [["2", "views", len(DECIDED["rules"])], ["3", "Rules", len(RULE_SECTIONS)]], "marked": [["sub-rules-rules", "true"], ["sub-rules-rules-sets", "page"]], "hidden": False})
+        self.assertEqual(self.data["crumbs"], {"rows": [["2", "views", len(views("rules"))], ["3", "Rules", len(RULE_SECTIONS)]], "marked": [["sub-rules-rules", "true"], ["sub-rules-rules-sets", "page"]], "hidden": False})
 
     def test_arrows_move_through_the_rows_and_escape_closes(self):
         self.assertEqual(self.data["keys"][:8], [
@@ -393,7 +382,7 @@ class TestTopTabsAndFlyout(unittest.TestCase):
         self.assertTrue(self.data["escaped"])
 
     def test_arrow_down_on_an_entry_with_children_attaches_its_row_and_enter_on_a_leaf_opens_it(self):
-        self.assertEqual(self.data["keyExpand"], {"rows": [["2", "views", len(DECIDED["rules"])], ["3", "Rules", len(RULE_SECTIONS)]], "focus": "sub-rules-rules-signed"})
+        self.assertEqual(self.data["keyExpand"], {"rows": [["2", "views", len(views("rules"))], ["3", "Rules", len(RULE_SECTIONS)]], "focus": "sub-rules-rules-signed"})
         self.assertEqual(self.data["keyPick"], {"calls": [["pick", "rules/signed"]], "hidden": True})
 
 

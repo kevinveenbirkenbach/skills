@@ -249,13 +249,12 @@ flowchart TD
   - [x] negative control: with every rule `normal`, the order is the plain
         rank order;
   - [x] profile resolution, sentence generation and presets reset
-        (decision 11; written in tests/test_queue_profiles.py, not run).
+        (decision 11; tests/test_queue_profiles.py).
 - Integration:
   - [x] fake queue with an absolute Skills job, a flexible Main job and two
         normal jobs: grants land in the expected order and in parallel;
   - [x] `queue.py priority profile` round trip; `alone` and `queue`
-        scheduling (decision 11; written in tests/test_queue_profiles.py,
-        not run).
+        scheduling (decision 11; tests/test_queue_profiles.py).
 - E2E:
   - [x] Chromium: switch an agent to absolute in the agent order; the
         queue card badge turns 🔒. Start now's arrow starts a job absolute.

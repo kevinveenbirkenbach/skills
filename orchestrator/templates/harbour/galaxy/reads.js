@@ -4,6 +4,7 @@ const HarbourGalaxyReads = (() => {
   const SURFACE = "/api/galaxy/surface";
   const CITADEL = {id: "citadel", url: "/api/galaxy/citadel"};
   const STANDING = ["z2", "z3"];
+  const BRANCH = "@";
 
   /**
    * @param {number} intervalMs the Harbour's read cycle in milliseconds, HARBOUR_READ_MS of the page.
@@ -25,7 +26,7 @@ const HarbourGalaxyReads = (() => {
    * @returns {Object} the surface request {kind, url} of that body (397 decision 6), for the citadel its engine room,
    * archive and inbox read (396 decision 4).
    */
-  const surface = (id) => ({kind: "surface", url: id === CITADEL.id ? CITADEL.url : `${SURFACE}?planet=${encodeURIComponent(id)}`});
+  const surface = (id) => ({kind: "surface", url: id === CITADEL.id ? CITADEL.url : `${SURFACE}?${id.includes(BRANCH) ? "moon" : "planet"}=${encodeURIComponent(id)}`});
 
   /**
    * @param {string} level the zoom level: z0, z1, z2 or z3.

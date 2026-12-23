@@ -134,7 +134,7 @@
     steps.start("three");
     view.three = view.three || import(ISLAND_THREE).catch(() => null);
     const THREE = await view.three;
-    if (!galaxyOn() || view.scene) {
+    if (!galaxyOn() || view.scene || view.steps !== steps) {
       return;
     }
     const refused = galaxyRefusal(THREE);

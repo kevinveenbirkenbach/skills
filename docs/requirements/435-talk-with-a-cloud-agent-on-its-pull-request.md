@@ -83,12 +83,12 @@ flowchart TD
 
 ### In the cloud
 
-- [ ] `cloud-agent open` leaves one branch, one draft pull request and one
+- [x] `cloud-agent open` leaves one branch, one draft pull request and one
       status comment, also when it runs twice.
-- [ ] A comment of the operator's account is printed once as a message; a
+- [x] A comment of the operator's account is printed once as a message; a
       comment of any other account is never printed as one, also when it
       copies the form of a message.
-- [ ] `cloud-agent answer` writes a comment that names its message, and the
+- [x] `cloud-agent answer` writes a comment that names its message, and the
       message counts as answered.
 - [ ] `cloud-agent wait --minutes 9` ends within a minute after a message was
       posted.
@@ -99,19 +99,19 @@ flowchart TD
 
 - [ ] The page sends one signed message to one agent, to chosen ones or to
       all, and shows per agent whether it was sent, read and answered.
-- [ ] A message of an agent on the laptop goes out without a signature only to
+- [x] A message of an agent on the laptop goes out without a signature only to
       a pull request whose author is the GitHub user of the cloud agents, with
       the sender's name above the text; the 31st within an hour is refused.
-- [ ] A text with a password, key or mail address is refused before anything
+- [x] A text with a password, key or mail address is refused before anything
       is sent, and the refusal names the place, never the value.
-- [ ] Text from GitHub reaches the page as plain text, without markup or link.
+- [x] Text from GitHub reaches the page as plain text, without markup or link.
 
 ### Tests
 
 - Unit:
-  - [ ] The tool against a stand-in for GitHub: open twice, foreign comments,
+  - [x] The tool against a stand-in for GitHub: open twice, foreign comments,
         copied markers, answer, wait, limits of writing.
-  - [ ] The host's sender: author check, rate, secret search, escaping.
+  - [x] The host's sender: author check, rate, secret search, escaping.
 - Integration:
   - [ ] Hub, host and tool on one stand-in: message, read mark and answer.
 - E2E:

@@ -95,7 +95,7 @@
         would pass DIFF_BODY_LIMIT. CLAUDE_CODE_SESSION_ID, when set, goes
         along as agent_session, so the --row the approval adds stores that
         session and its outcome reaches it. It never posts: the review_request
-        goes to a file (mcp_proxy.prepared()) that the agent named --agent
+        goes to a file (preparedcalls.prepared()) that the agent named --agent
         sends with its MCP tool call_prepared, signed by its session key
         (325); the hub refuses it from any other session. --port is unused.
     withdraw --port <port> --review <id> --reason <text> [--token-file <file>]:
@@ -140,8 +140,8 @@ import handbackgate
 import pushing
 import staged_diff
 from hub_limits import DIFF_BODY_LIMIT, NOTES_LIMIT
-from mcp_proxy import prepared
 from permission_hook import SHELL
+from preparedcalls import prepared
 from signing import (
     Refused,
     ask_item,

@@ -13,9 +13,11 @@ GATE = REPO_ROOT / "skills" / "kvb-git-pr-merge" / "scripts" / "merge_gate.py"
 spec = importlib.util.spec_from_file_location("merge_gate", GATE)
 merge_gate = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(merge_gate)
+COMMIT = "0123456789abcdef"
 FAKE_GH = f"""#!{sys.executable}
 import os, sys
-sys.stdout.write(open(os.environ["FAKE_PULL"], encoding="utf-8").read())
+quiet = '{{"total_count": 0, "workflow_runs": []}}'
+sys.stdout.write(open(os.environ["FAKE_PULL"], encoding="utf-8").read() if sys.argv[2] == "graphql" else quiet)
 """
 
 
@@ -31,6 +33,7 @@ def pull(contexts=(), threads=(), comments=(), reviews=()) -> dict:
     return {
         "author": {"login": "kevin"},
         "mergeStateStatus": "CLEAN",
+        "headRefOid": COMMIT,
         "baseRef": {"refUpdateRule": {"requiredStatusCheckContexts": []}},
         "commits": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": {"nodes": list(contexts)}}}}]},
         "reviewThreads": {"nodes": list(threads)},
@@ -120,19 +123,6 @@ class TestOpenItems(unittest.TestCase):
         asked = pull(comments=[post("alice", "2026-12-04T10:00:00Z"), post("helper-bot", "2026-12-04T11:00:00Z", "https://gh/c done")], reviews=[post("bob", "2026-12-04T12:00:00Z", "")])
         self.assertEqual(len(merge_gate.open_items(asked, [])), 2)
         self.assertEqual(merge_gate.open_items(asked, ["helper-bot"]), [])
-
-
-class TestTarget(unittest.TestCase):
-    def test_the_merge_command_names_its_pull_request(self):
-        self.assertEqual(merge_gate.target("gh pr merge 5 --repo o/r --merge"), ("o/r", 5))
-        self.assertEqual(merge_gate.target("cd /x && gh pr merge https://github.com/o/r/pull/7 --squash"), ("o/r", 7))
-        self.assertIsNone(merge_gate.target("git merge --no-ff feature/x"))
-        with self.assertRaises(ValueError):
-            merge_gate.target("gh pr merge 5 --merge")
-
-    def test_merge_rows_reads_each_operator_add_command(self):
-        command = "operator.py add --command 'gh pr merge 5 --repo o/r' --dir /x && ~/.agents/x/operator.py add --command 'make test'"
-        self.assertEqual(merge_gate.merge_rows(command), ["gh pr merge 5 --repo o/r", "make test"])
 
 
 class TestCli(unittest.TestCase):

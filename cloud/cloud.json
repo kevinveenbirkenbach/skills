@@ -1,6 +1,25 @@
 {
   "third_party": ["caveman", "ponytail"],
   "exclude": [
+    "kvb-agent-optimize/scripts/graph.py",
+    "kvb-code-review/configure.json",
+    "kvb-code-review/run.md",
+    "kvb-code-review/scripts/__init__.py",
+    "kvb-code-review/scripts/catalogs.py",
+    "kvb-code-review/scripts/parsers.py",
+    "kvb-code-review/scripts/remerge.py",
+    "kvb-code-review/scripts/review.py",
+    "kvb-code-review/scripts/review_accepted.py",
+    "kvb-code-review/scripts/review_hook.py",
+    "kvb-code-review/scripts/review_lenses.py",
+    "kvb-code-review/scripts/review_memory.py",
+    "kvb-code-review/scripts/review_run.py",
+    "kvb-code-review/scripts/review_scope.py",
+    "kvb-code-review/scripts/review_stamp.py",
+    "kvb-code-review/scripts/review_store.py",
+    "kvb-code-review/scripts/review_tiers.py",
+    "kvb-code-review/scripts/waivers.py",
+    "kvb-code-review/tiers.md",
     "kvb-org-parallel/cloud-repositories.json",
     "kvb-org-parallel/rounds.md",
     "kvb-org-parallel/scripts/cloud_door.py",
@@ -10,7 +29,8 @@
     "kvb-org-parallel/scripts/cloudpulls.py",
     "kvb-org-parallel/scripts/cloudshare.py",
     "kvb-org-parallel/scripts/cloudstat.py",
-    "kvb-org-parallel/scripts/cloudtalk.py"
+    "kvb-org-parallel/scripts/cloudtalk.py",
+    "kvb-org-parallel/scripts/rulesets.py"
   ],
   "carry": [
     "kvb-org-organize/scripts/councilroot.py",
@@ -18,10 +38,10 @@
     "kvb-org-rasci/scripts/core/__init__.py",
     "kvb-org-rasci/scripts/core/registerfile.py",
     "kvb-org-rasci/scripts/core/setoptions.py",
+    "kvb-org-rasci/scripts/core/staffing.py",
     "kvb-org-rasci/scripts/rasci.py"
   ],
   "allow": {
-    "kvb-agent-optimize/scripts/graph.py": ["host path", "operator.py", "queue.py"],
     "kvb-check-legal/scripts/legal/registry.py": ["network"],
     "kvb-ci-observe/SKILL.md": ["radio.py"],
     "kvb-ci-triage/SKILL.md": ["radio.py"],

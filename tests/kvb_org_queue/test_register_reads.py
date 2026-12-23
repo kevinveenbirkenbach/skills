@@ -25,6 +25,7 @@ class TestRegisterReads(Commands, unittest.TestCase):
         super().setUp()
         self.enterContext(unittest.mock.patch.dict(os.environ, {"KVB_QUEUE_SYS": str(self.base / "cool-sys")}))
         self.queue = _load(QUEUE)
+        self.enterContext(everywhere(self.queue, "HISTORIES", (self.base / "history.jsonl", self.base / "kept.jsonl")))
         me = os.getpid()
         self.write_store([stored(1, "waiting", (me, self.queue.identity(me)), (None, None))])
 

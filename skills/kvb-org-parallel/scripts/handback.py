@@ -2,7 +2,7 @@
 """
 Args:
     BRANCH: reads the hand-back from the body of BRANCH's last commit in the
-        repository at the working directory: a cloud lane's cloud/<topic>
+        repository at the working directory: a cloud lane's own
         branch, or a local lane's once it committed.
     --message FILE: reads it from a local lane's final message, saved in
         FILE, instead.

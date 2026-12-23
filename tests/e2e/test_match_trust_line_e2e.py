@@ -10,6 +10,7 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 
 import hub_e2e_kit as base
 from hub_case import HubCase
+from hub_e2e_browser import needs_chromium
 
 URL = "https://github.com/infinito-nexus/core"
 BRANCH = "feature/iam"
@@ -34,6 +35,7 @@ PROBE = """(async () => {@HELPERS@
 })()"""
 
 
+@needs_chromium
 class TestMatchTrustLine(HubCase):
     drive = base.OrchestratorE2ECase.drive
 

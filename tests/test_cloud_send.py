@@ -30,7 +30,7 @@ SECRETS = {
 }
 MORE_SECRETS = {
     "a private network address": ("192.168.178.20:8080", "http://10.0.0.5:8080/x", "ip:10.0.0.5", "see fe80::1ff:fe23:4567:890a", "at 172.16.3.9."),
-    "an address on the internet": ("the server 88.99.12.34 is slow", "http://88.99.12.34:9000"),
+    "an address on the internet": ("the server 9.9.9.9 is slow", "http://9.9.9.9:9000"),
     "a name of the home network": ("it is nas.local.", "printer.home", "nas.home.arpa", "box.localdomain:22"),
     "a password": ("DB_PASSWORD=hunter2x", "MYSQL_ROOT_PASSWORD: Winter2026!", "password: sommerregen", "pw: katze", '"password": "sommerregen"', "API_KEY=abc123def"),
     "a PIN": ("PIN: 4711",),

@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "skills" / "kvb-org-parallel" / "scripts"))
 
 import cloud_rules
+import rulesets
 
 OWNER, NUMBER, CLOUD = "boss", 7, "robots"
 ONLY = [{"actor_id": NUMBER, "actor_type": "User", "bypass_mode": "exempt"}]
@@ -25,7 +26,7 @@ ONLY = [{"actor_id": NUMBER, "actor_type": "User", "bypass_mode": "exempt"}]
 def place(private: bool, *acts: tuple[str, str, str]) -> dict:
     """Args:
         private: whether only members see it.
-        acts: branch, account and kind of each change of the last month.
+        acts: branch, account and kind of each change of the last three months.
     """
     return {"private": private, "acts": list(acts), "sets": {}, "member": "read", "checks": [], "own": [], "invited": [], "why": "", "twist": {}, "hidden": False, "expired": False}
 
@@ -106,8 +107,8 @@ class RulesTest(unittest.TestCase):
         self.listed({"first": True, "second": True}, {})
 
     def listed(self, names: dict[str, bool], guards: dict[str, dict]) -> None:
-        rows = [{"name": f"o/{name}", "lock": True, "invite": invite, "bots": ["merger[bot]"] if name in guards else [], "guard": guards.get(name)} for name, invite in names.items()]
-        rows.append({"name": "o/elsewhere", "lock": False, "invite": False, "bots": []})
+        rows = [{"name": f"o/{name}", "lock": True, "invite": invite, "bots": ["merger[bot]"] if name in guards else [], "robots": [], "tags": [], "guard": guards.get(name)} for name, invite in names.items()]
+        rows.append({"name": "o/elsewhere", "lock": False, "invite": False, "bots": [], "robots": [], "tags": []})
         (self.root / "list.json").write_text(json.dumps({"v": 1, "operator": {"login": OWNER, "id": NUMBER}, "cloud_login": CLOUD, "repositories": rows}), encoding="utf-8")
 
     def run_word(self, *words: str) -> tuple[int, str]:
@@ -139,10 +140,44 @@ class RulesTest(unittest.TestCase):
     def test_only_the_operator_is_excepted_and_nobody_else_can_merge(self) -> None:
         self.plan()
         self.assertEqual(self.apply()[0], 0)
-        for title in (cloud_rules.MAIN, cloud_rules.STOP):
+        for title in cloud_rules.OURS:
             self.assertEqual(self.github.held("first", title)["bypass_actors"], ONLY)
         self.assertLessEqual({"creation", "update", "pull_request", "deletion", "non_fast_forward"}, self.kinds("first"))
         self.assertEqual(self.github.held("first", cloud_rules.STOP)["enforcement"], "disabled")
+
+    def test_nobody_overwrites_a_branch_or_moves_a_version_and_the_robots_keep_theirs(self) -> None:
+        self.github.places["o/first"]["acts"] += [("refs/heads/feature/x", "anna", "force_push"), ("refs/heads/dependabot/x", "dependabot[bot]", "force_push")]
+        self.assertEqual(self.plan()["repositories"][0]["rewrote"], ["anna"])
+        self.apply()
+        keep, tags = self.github.held("first", cloud_rules.KEEP), self.github.held("first", cloud_rules.TAGS)
+        self.assertEqual(({rule["type"] for rule in keep["rules"]}, keep["target"], keep["conditions"]["ref_name"]["include"]), ({"deletion", "non_fast_forward"}, "branch", ["~ALL"]))
+        self.assertTrue(all(any(left_out.startswith(robot) for left_out in keep["conditions"]["ref_name"]["exclude"]) for robot in rulesets.ROBOTS))
+        self.assertEqual(({rule["type"] for rule in tags["rules"]}, tags["target"], tags["conditions"]["ref_name"]), ({"creation", "update", "deletion"}, "tag", {"include": ["~ALL"], "exclude": []}))
+
+    def test_what_the_robots_of_one_repository_move_stays_free_there_alone(self) -> None:
+        plain = {"bots": [], "robots": [], "tags": []}
+        own = {"bots": ["merger[bot]"], "robots": ["refs/heads/bot/"], "tags": ["refs/tags/stable"]}
+        keep, tags = ([rule(entry, NUMBER) for entry in (plain, own)] for rule in (cloud_rules.kept, cloud_rules.tagged))
+        self.assertEqual(keep[1]["conditions"]["ref_name"]["exclude"], [*keep[0]["conditions"]["ref_name"]["exclude"], "refs/heads/bot/**/*"])
+        self.assertEqual([one["conditions"]["ref_name"]["exclude"] for one in tags], [[], ["refs/tags/stable"]])
+        self.assertEqual([{rule["type"] for rule in one["rules"]} for one in keep], [{"deletion", "non_fast_forward"}, {"non_fast_forward"}])
+
+    def test_a_freed_tag_is_no_news_and_any_other_moved_one_is(self) -> None:
+        self.github.places["o/first"]["acts"] += [("refs/tags/stable", "github-actions[bot]", "branch_deletion"), ("refs/tags/stable-2", "anna", "force_push")]
+        held = json.loads((self.root / "list.json").read_text(encoding="utf-8"))
+        held["repositories"][0]["tags"] = ["refs/tags/stable"]
+        (self.root / "list.json").write_text(json.dumps(held), encoding="utf-8")
+        self.assertEqual(self.plan()["repositories"][0]["rewrote"], ["anna"])
+
+    def test_check_names_each_rule_that_is_gone(self) -> None:
+        for title in (cloud_rules.KEEP, cloud_rules.TAGS):
+            with self.subTest(title):
+                self.setUp()
+                self.plan()
+                self.apply()
+                sets = self.github.places["o/first"]["sets"]
+                sets.pop(next(key for key, value in sets.items() if value["name"] == title))
+                self.assertEqual((self.rows()["first"]["main"], title in self.rows()["first"]["note"]), ("weaker", True))
 
     def test_a_named_bot_merges_on_where_its_guard_stands(self) -> None:
         check, owner = {"kind": "check", "context": "merge-approved", "app": 9}, {"kind": "code-owner"}
@@ -295,7 +330,7 @@ class RulesTest(unittest.TestCase):
         self.assertEqual(self.run_word("check")[0], 1)
         held = self.github.held("first", cloud_rules.MAIN)
         whole = dict(held)
-        weaker = {"others may merge": {"rules": held["rules"][:-1]}, "release branches lost": {"conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}}}, "for tags": {"target": "tag"}, "no conditions": {"conditions": None}}
+        weaker = {"others may merge": {"rules": held["rules"][:-1]}, "release branches lost": {"conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}}}, "for tags": {"target": "tag"}, "no conditions": {"conditions": None}, "one branch left out": {"conditions": {"ref_name": {**held["conditions"]["ref_name"], "exclude": ["refs/heads/main"]}}}}
         for why, change in weaker.items():
             with self.subTest(why):
                 held.update({**whole, **change})

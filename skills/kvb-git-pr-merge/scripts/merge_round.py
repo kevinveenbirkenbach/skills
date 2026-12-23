@@ -25,6 +25,7 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import re
 import shlex
@@ -51,7 +52,7 @@ STEP = 5
 SETTLE = 60
 WAIT = 1200
 LOOKS = 4
-DRAFT_ONLY = ("merge blocked -", "merge draft -")
+DRAFT_ONLY = (gate.BLOCKED, "merge draft -", "merge blocked: it is a draft -")
 FINAL = ("red", "conflict", "talk", "duty", "gone", "full")
 OF_MERGE = (("dirty", "conflict"), ("gone", "gone"), ("done", "gone"), ("full", "full"))
 DONE = "merge done:"
@@ -70,18 +71,23 @@ def rollup_item(pull: dict) -> list[str]:
     return [f"check rollup {rollup['state'].lower()} -"] if rollup and rollup["state"] != "SUCCESS" else []
 
 
-def blockers(pull: dict, sides: list[str]) -> list[str]:
-    """Returns:
-        open_items() of the merge gate, without the state GitHub gives every
-        draft on a protected branch; one item for a pull request that is no
-        longer open or holds more talk than the gate can read.
+def blockers(pull: dict, read: Callable[[dict], list[str]]) -> list[str]:
+    """Args:
+        read: the merge gate, open_items() or every_item() of it.
+
+    Returns:
+        What read finds, for a draft without the state GitHub gives every
+        draft on a protected branch and without the runs that start once it
+        is ready; one item for a pull request that is no longer open or
+        holds more talk than the gate can read.
     """
     if pull["state"] != "OPEN":
         return [f"merge gone: {pull['state'].lower()} -"]
     if gate.overflows(pull):
         return [f"merge full: more than {gate.FULL} threads, comments or reviews, the rest was never read -"]
-    items = gate.open_items(pull, sides)
-    left = [item for item in items if item not in DRAFT_ONLY] if pull["isDraft"] else items
+    items = read(pull)
+    early = (*DRAFT_ONLY, gate.NONE_RAN.format(pull["headRefOid"][:12]))
+    left = [item for item in items if item not in early] if pull["isDraft"] else items
     return left or rollup_item(pull)
 
 
@@ -92,7 +98,7 @@ def kinds(items: list[str]) -> list[str]:
     found = []
     for item in items:
         kind, rest = item.split(" ", 1)
-        if kind == "check":
+        if kind in ("check", "run"):
             found.append("running" if item.rsplit(" ", 2)[1] in RUNNING else "red")
         elif kind == "merge":
             found.append(next((word for start, word in OF_MERGE if rest.startswith(start)), "blocked"))
@@ -195,9 +201,9 @@ def moved(pull: dict, head: str, base: str) -> str:
     return "" if pull["baseRefName"] == base else f"it goes into {plain(pull['baseRefName'])}, the card named {plain(base)}"
 
 
-def held(pull: dict, args: argparse.Namespace) -> list[str]:
+def held(repo: str, pull: dict, args: argparse.Namespace) -> list[str]:
     other = moved(pull, args.head, args.base)
-    return [f"merge gone: {other} -"] if other else blockers(pull, args.side)
+    return [f"merge gone: {other} -"] if other else blockers(pull, functools.partial(gate.every_item, repo, sides=args.side))
 
 
 def cmd_card(args: argparse.Namespace) -> int:
@@ -207,7 +213,7 @@ def cmd_card(args: argparse.Namespace) -> int:
     options, recommended, waiting = [], [], []
     for entry in entries:
         pull = steady(entry["repo"], entry["number"], gate.fetch)
-        items = blockers(pull, args.side)
+        items = blockers(pull, functools.partial(gate.every_item, entry["repo"], sides=args.side))
         if items:
             waiting.append(f"{short(entry)}: {', '.join(words[kind] for kind in kinds(items))}")
             print(f"{entry['repo']}#{entry['number']}: {'; '.join(items)}", file=sys.stderr)
@@ -245,7 +251,8 @@ def attempt(repo: str, number: int, args: argparse.Namespace) -> list[str]:
     if pull["state"] == "MERGED":
         other = moved(pull, args.head, args.base)
         return [f"{DONE} someone else merged it, {other} -"] if other else []
-    return held(pull, args) or gh("merge", str(number), "--repo", repo, "--merge", "--match-head-commit", args.head)
+    admin = [gate.ADMIN] if pull["mergeStateStatus"] == "BLOCKED" else []
+    return held(repo, pull, args) or gh("merge", str(number), "--repo", repo, "--merge", *admin, gate.PINNED, args.head)
 
 
 def settled(repo: str, number: int, args: argparse.Namespace) -> list[str]:
@@ -279,7 +286,7 @@ def cmd_merge(args: argparse.Namespace) -> int:
     repo, number = pull_of(args.url, args.head)
     pull = steady(repo, number, gate.fetch)
     draft = pull["state"] == "OPEN" and pull["isDraft"]
-    items = held(pull, args) or gh("ready", str(number), "--repo", repo) if draft else []
+    items = held(repo, pull, args) or gh("ready", str(number), "--repo", repo) if draft else []
     ready = draft and not items
     if ready:
         time.sleep(STEP)

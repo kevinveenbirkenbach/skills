@@ -5,12 +5,25 @@
 `review.py run --target <spec> --task <register task> [--measure "<command>"]`
 runs in the background (`--measure` only for runnable code). It takes one
 `queue.py hold --kind review/<s|m|l>` (changed files up to 20, 150, more) itself and runs every due lens inside
-it, one at a time, `quality` included; never wrap it in `queue.py hold`
+it, one at a time; never wrap it in `queue.py hold`
 (refused: nested holds deadlocked for 6 h on 2026-12-05). The hold books the
 RAM the queue learned for `review.py held-staged`, `held-all` or `held-base`
-of this repository, 20 GB until it learned it, and ends the whole tree past
+of this repository, 12 GB until it learned it, and ends the whole tree past
 32 GB (`--max-gb`). One run per session; `--dry-run` prints the hold and the
-lens commands. A lens whose own process tree passes 30 GB resident is
+lens commands. `secrets` looks through every commit of the range, of a merge
+only its own; what the default branch of the push remote holds already never
+counts, so a branch that takes main in answers for its own lines alone, and the
+answer for a staged merge holds for its commit. Without its answer the verdict stays pending, a file it
+cannot read (over 5 MiB, a submodule) is a high finding for a skeptic, a first
+push needs one single commit. The hook compares the last tree, not the commits
+before it: a push to another remote than the branch's own needs a review from
+where that one ends, which `stamp` takes as a wider range. A commit message is
+never searched. `quality` is left to GitHub before a push where
+`review_github.json` pins the workflow that runs it, by the blob somebody read;
+one that changed there or in the change runs it here again until it is read and
+pinned anew. Merge such a branch only with a green Quality check on GitHub; to
+push the merge or a release from here, first review `range
+origin/<default>..HEAD --occasion merge` on the branch. A lens whose own process tree passes 30 GB resident is
 killed first and reported `capped`, which leaves the verdict pending; the
 next lens still runs. Binary files and files over 1 MiB stay out of the file lists the
 lenses get (`left out:` in the verdict). `security` scans a change of more

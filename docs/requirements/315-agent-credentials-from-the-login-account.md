@@ -105,7 +105,7 @@ flowchart TD
 
 ### Enrolment (with 1a confirmed)
 
-- [x] A device-code request to client `agents` returns a user code; the
+- [ ] A device-code request to client `agents` returns a user code; the
       account popup lists it with the agent's name, and one passkey-signed
       approve completes the flow (hub side against the in-process fake
       issuer: `tests/test_hub_agent_login.py`
@@ -125,14 +125,14 @@ flowchart TD
 
 ### Refresh and revoke (with 1b and 1c confirmed)
 
-- [x] An access token expires after at most 5 minutes; a refresh returns a
+- [ ] An access token expires after at most 5 minutes; a refresh returns a
       new refresh token and the old one is refused afterwards (the issuer
       client refuses a token living longer than 300 s and a refresh without
       a new refresh token, the agent never sends a rotated one again and
       ends on a refused one: `tests/test_agent_login_issuer.py` TestRefresh,
       test_a_token_living_longer_than_five_minutes_is_refused; open on
       platform item P3).
-- [x] A revoke in the hub ends the agent's Keycloak session: the next
+- [ ] A revoke in the hub ends the agent's Keycloak session: the next
       refresh fails within one access lifetime (`tests/test_hub_agent_login.py`
       TestRevoke against the fake issuer; open on platform item P5).
 - [ ] The broker, the MCP adapters and LiteLLM each accept only a token

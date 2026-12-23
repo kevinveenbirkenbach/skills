@@ -12,7 +12,7 @@ CLOUD, LOCAL, AUTO = "cloud", "local", "auto"
 RETIRED_START, ROW_START, HUB_START = "agent", "operator-row", "hub"
 STARTS = {ROW_START: "operator-cli", HUB_START: "hub"}
 PASSED = "passed"
-BRANCH = re.compile(r"cloud/[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*")
+BRANCH = re.compile(r"(?:feature|fix|update|chore|documentation|agent|cloud)(?:/[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*)+")
 
 
 def load(folder: Path, name: str) -> ModuleType:
@@ -86,7 +86,7 @@ def place(matrix: dict, task: tuple[str, str], harness: str, ask: object, cloud:
         (class:NAME), no file is named (no-files), a file matches a secret
         rule (that rule and file), leaks.py scan finds a secret (its name
         and file, never the value) or is missing (no-scan), no --branch
-        cloud/<topic> takes the result (branch), refs.py refused() fails
+        takes the result (branch), refs.py refused() fails
         (untracked or dirty with the file, unpushed, opt-in:OWNER/NAME,
         confirm:KEY:OWNER/NAME), limits.py refusal() fails (usage:*, ci:*,
         with retry for a usage window). The

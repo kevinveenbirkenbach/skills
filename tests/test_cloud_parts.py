@@ -78,6 +78,7 @@ class PartsCase(unittest.TestCase):
         shutil.copytree(ROOTS, self.root / "skills" / "kvb-org-organize" / "scripts")
         self.answer(rules("off", "one"))
         (self.scripts / "cloud_rules.py").write_text(RULES, encoding="utf-8")
+
     def answer(self, text: str) -> None:
         (self.scripts / "answer").write_text(text, encoding="utf-8")
 
@@ -141,8 +142,10 @@ class TestRealRules(PartsCase):
 
     def setUp(self):
         super().setUp()
-        shutil.copy(cloud_rules.__file__, self.scripts / "cloud_rules.py")
-        self.entries = [{"name": f"o/{name}", "lock": True, "invite": True, "bots": [], "guard": None} for name in ("first", "second")]
+        source = Path(cloud_rules.__file__)
+        shutil.copy(source, self.scripts)
+        shutil.copy(source.with_name("rulesets.py"), self.scripts)
+        self.entries = [{"name": f"o/{name}", "lock": True, "invite": True, "bots": [], "robots": [], "tags": [], "guard": None} for name in ("first", "second")]
         listed = {"v": 1, "operator": {"login": OWNER, "id": NUMBER}, "cloud_login": CLOUD, "repositories": self.entries}
         (self.scripts.parent / "cloud-repositories.json").write_text(json.dumps(listed), encoding="utf-8")
         self.gh = self.root / "bin" / "gh"
@@ -162,7 +165,7 @@ class TestRealRules(PartsCase):
         """
         for entry in self.entries:
             name = entry["name"].removeprefix("o/")
-            self.github.places[entry["name"]]["sets"] = {1: cloud_rules.lock(entry, NUMBER), 2: cloud_rules.halt(stops[name], NUMBER)} if name in stops else {}
+            self.github.places[entry["name"]]["sets"] = {1: cloud_rules.lock(entry, NUMBER), 2: cloud_rules.halt(stops[name], NUMBER), 3: cloud_rules.kept(entry, NUMBER), 4: cloud_rules.tagged(entry, NUMBER)} if name in stops else {}
 
     def look(self, day: int) -> dict:
         with open(f"{self.gh}.held", "wb") as kept:

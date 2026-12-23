@@ -39,7 +39,7 @@ class FakePkgmgr:
 
 
 def isolated():
-    return mock.patch.multiple(master, queue_items=mock.Mock(return_value=[]), cache_items=mock.Mock(return_value=[]), sudo_items=mock.Mock(return_value=[]), call_items=mock.Mock(return_value=[]), swap_items=mock.Mock(return_value=([], [])))
+    return mock.patch.multiple(master, queue_items=mock.Mock(return_value=[]), cache_items=mock.Mock(return_value=[]), sudo_items=mock.Mock(return_value=[]), call_items=mock.Mock(return_value=[]), scratch_items=mock.Mock(return_value=([], [])), swap_items=mock.Mock(return_value=([], [])))
 
 
 class TestPlan(unittest.TestCase):
@@ -71,7 +71,7 @@ class TestPlan(unittest.TestCase):
         seen = []
         with isolated(), mock.patch.object(master, "legacy_items", mock.Mock(return_value=([], ["legacy said"]))):
             found = master.plan(str(self.pkgmgr.path), "/skills", str(self.pkgmgr.folder), seen.append)
-        self.assertEqual([(partial["partial"], partial["pending"], len(partial["items"])) for partial in seen], [(True, ["pkgmgr", "skills"], 0), (True, ["skills"], 4)])
+        self.assertEqual([(partial["partial"], partial["pending"], len(partial["items"])) for partial in seen], [(True, ["RAM disk", "pkgmgr", "skills"], 0), (True, ["pkgmgr", "skills"], 0), (True, ["skills"], 4)])
         self.assertEqual((found["partial"], found["pending"], len(found["items"]), found["warnings"]), (False, [], 4, ["forge unavailable", "legacy said"]))
 
     def test_negative_control_without_progress_the_plan_reports_nothing_early(self):
@@ -90,7 +90,7 @@ class TestPlan(unittest.TestCase):
 
         with isolated(), mock.patch.object(master, "write_out", keep):
             self.assertEqual(master.main(["plan", "--out", str(out), "--pkgmgr", str(self.pkgmgr.path), "--repo", str(self.pkgmgr.folder)]), 0)
-        self.assertEqual([entry["partial"] for entry in written], [True, True, False])
+        self.assertEqual([entry["partial"] for entry in written], [True, True, True, False])
         self.assertFalse(json.loads(out.read_text(encoding="utf-8"))["partial"])
 
     def test_the_plan_carries_items_and_progress_but_no_storage_reading_which_the_hub_takes_from_its_samples(self):

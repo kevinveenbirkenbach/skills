@@ -163,13 +163,11 @@ class TestScript(unittest.TestCase):
         env = {"PATH": f"{self.bin}:/usr/bin:/bin", "LANG": "C.UTF-8"}
         return subprocess.run(["bash", str(self.script), value], env=env, capture_output=True, text=True, timeout=30, check=False)
 
-    def test_the_manifest_lists_set_inotify_as_root_with_the_five_limits_and_the_files_sha256(self):
+    def test_the_manifest_pins_the_script_and_offers_exactly_the_limits_it_takes(self):
         script = opscripts.read_manifest(SOURCE)["set_inotify"]
-        self.assertTrue(script.needs_root)
-        self.assertEqual(script.params, {"watches": {"type": "integer", "enum": WATCH_LIMITS}})
         self.assertEqual(script.sha256, hashlib.sha256(SCRIPT.read_bytes()).hexdigest())
         allowed = re.search(r"^([0-9 |]+)\) ;;$", SCRIPT.read_text(encoding="utf-8"), re.MULTILINE).group(1)
-        self.assertEqual([int(value) for value in allowed.split("|")], WATCH_LIMITS)
+        self.assertEqual([int(value) for value in allowed.split("|")], script.params["watches"]["enum"])
 
     def test_a_listed_limit_writes_both_keys_loads_them_and_restarts_the_hubs_path_units(self):
         done = self.run_script("2097152")

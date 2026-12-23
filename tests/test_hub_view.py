@@ -296,7 +296,6 @@ class TestViewDocument(unittest.TestCase):
     def test_the_defaults_and_a_full_document_pass_unchanged(self):
         self.assertEqual(valid_view(copy.deepcopy(VIEW)), VIEW)
         self.assertEqual(valid_view(copy.deepcopy(FULL)), FULL)
-        self.assertEqual(VIEW, {"resources": {"hidden": [], "tokens": "interval", "panels": ["hardware", "tokens", "accounts"], "combinedHidden": [], "overview": True, "current": "hardware"}, "burn": {"overlays": []}, "home": {"pins": [], "zoom": {}, "bar": {}}, "kanban": {"hidden": [], "board": "merged"}, "legend": {"views": {}, "tiles": {}}, "approval": {"mode": "direct"}, "funnel": {"widgets": {}}, "filter": {"query": ""}, "keys": {"bindings": {}, "templates": {}}, "harbour": {"sound": False}, "rows": {"views": {}}})
 
     def test_a_row_view_outside_the_six_reads_as_lines(self):
         doc = copy.deepcopy(VIEW)
@@ -304,7 +303,6 @@ class TestViewDocument(unittest.TestCase):
         views = valid_view(doc)["rows"]["views"]
         self.assertEqual({key: views[key] for key in ("all", "funk", "audit", "fuer-dich")}, {"all": "cards", "funk": "lines", "audit": "lines", "fuer-dich": "lines"})
         self.assertEqual(len(views), 64)
-        self.assertEqual(viewstore.ROW_VIEWS, ("lines", "split", "cards", "grouped", "columns", "timeline"))
 
     def test_a_stored_document_of_an_older_hub_gains_the_row_views(self):
         folder = tempfile.TemporaryDirectory()

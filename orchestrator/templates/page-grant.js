@@ -98,7 +98,7 @@
 
   function pickedItem(item) {
     return h("li", {}, h("button", {type: "button", class: "menu-item", ...named(`Remove ${item.title}`, "Remove: take it out of the selection"), on: {click: () => collect(item)}},
-      icon("bi-x-lg"), h("span", {class: "grant-picked-title"}, revealed(item.title))));
+      icon("bi-x-lg"), h("span", {class: "grant-picked-title"}, titleOfItem(item))));
   }
 
   /**
@@ -148,7 +148,7 @@
     const labels = new Map([...usable, ...alone].map((item) => [keyOf(item), deny ? "" : picked && picked.has(keyOf(item)) ? picked.get(keyOf(item)) : grantLabel(item)]));
     const rows = [...usable, ...alone].map((item) => h("li", {},
       h("div", {class: "row"}, pill(ITEM_LABELS[item.kind], KIND_TONES[item.kind]), labels.get(keyOf(item)) ? h("span", {class: "muted"}, "→ ", pickChips(labels.get(keyOf(item)))) : null),
-      h("strong", {}, revealed(item.title)),
+      h("strong", {}, titleOfItem(item)),
       item.kind === "review" ? reviewFacts(item) : null,
       item.kind === "review" && !deny ? diffBlocks(item) : null,
       item.kind === "operator" ? h("div", {class: "command"}, commandChip(item.command, "approve", SIGNED_FIELD)) : null,

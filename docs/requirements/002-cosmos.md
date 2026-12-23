@@ -90,6 +90,9 @@ flowchart TD
 
 ## Acceptance Criteria
 
+The ticked boxes on the licence, the components and the globe menu are proven
+by the test suite of the cosmos repository itself, as of its release 0.10.0.
+
 ### Repository
 
 - [x] `github.com/kevinveenbirkenbach/cosmos` holds an MIT `LICENSE`.

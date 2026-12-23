@@ -64,7 +64,7 @@ LIMITS = (
 )
 SCRATCH = ("Copies, mutants and negative controls only in ", "/, which the parent removes after your hand-back; logs your report cites go to ", ", never into it.")
 REPORT = (
-    "The operator follows you through your commits: end every commit message with these lines as a paragraph of their own, one Subagent line per subagent and at most ten, and push an empty commit with them after 45 minutes without a push:",
+    "The operator follows you through your commits: end every commit message with these lines as a paragraph of their own, one Subagent line per subagent and at most ten, and push an empty commit with them after 25 minutes without a push:",
     "Progress: <done>/<all> <what you do now, at most 12 words>",
     "Subagent: <running|done|failed> <what it does, at most 8 words>",
     "Needs-owner: <no, or one question and the way you took meanwhile>",

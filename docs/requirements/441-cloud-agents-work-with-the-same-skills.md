@@ -25,9 +25,11 @@ repository, so that their work is as good as the work on the laptop.
 
 1. **A text with checksums instead of a clone**: a cloud session reaches only
    the repositories it was started with, so the clone of 347 fails. The setup
-   script names one commit and the checksum of every file, loads the files
-   from the public address GitHub offers for that, and stops at the first
-   difference. This replaces decision 1 of 347.
+   script names one commit and one checksum over the names and the content of
+   all its files, loads them from the public address GitHub offers for that,
+   and stops at a difference. This replaces decision 1 of 347. `cloud/setup.sh
+   COMMIT ACCOUNT LOGIN OPERATOR` prints the text; a branch or a tag is
+   refused, for it can move.
 2. **The skills of the repository come from its own checkout**: the first call
    of `cloud-agent` links its folder `skills/`, so their version is always the
    one of the code.
@@ -40,13 +42,26 @@ repository, so that their work is as good as the work on the laptop.
 4. **Every skill says where it runs**: `cloud: true` or `cloud: false` in its
    head. A skill without that line fails the tests, so nobody forgets one.
 5. **Fixed tools**: MEDUSA, the clone finder, the markdown check and Quality
-   come in one version each, installed once and kept by the environment.
+   come in one version each, installed once and kept by the environment. A
+   tool that cannot be loaded never keeps a session from starting: the setup
+   names it, and the skill that needs it prints the same command. Quality is
+   such a case until its scanners come without `nix`: its Python package
+   alone brings none of them.
 6. **The laptop checks the duty**: the merge gate refuses a pull request of
    the cloud user whose status does not name the five skills for its last
    commit, each with its result or the reason why it does not apply.
 7. **Changing the version is an act of the operator**: a new text is made from
    a pushed commit and pasted once per account. The page shows which version
    each agent runs.
+8. **Four addresses**: the environment lets the setup reach
+   `codeload.github.com`, `pypi.org`, `files.pythonhosted.org` and
+   `registry.npmjs.org`. Programs a package wants to run while it is
+   installed by `npm` stay switched off. The address for packages is a
+   variable of the environment, `CLOUD_AGENT_UPLOAD`, and never part of the
+   text: who knows it can write there.
+9. **Without the skills of others**: `caveman` and `ponytail` shape how an
+   agent talks to the operator on the laptop. Their installer loads whatever
+   is newest, so the cloud goes without them.
 
 ## The skills
 
@@ -102,7 +117,7 @@ flowchart TD
       it along instead of a stand-in. A file names a tool or a path of the
       laptop only where `cloud/cloud.json` allows that file that name, and an
       allowance no file needs stops the installer.
-- [ ] One changed byte in one loaded file stops the setup before anything is
+- [x] One changed byte in one loaded file stops the setup before anything is
       installed.
 - [ ] The setup ends within five minutes on a machine of the cloud's size, so
       that the environment keeps it.
@@ -121,16 +136,16 @@ flowchart TD
 
 - [ ] `cloud-agent finish` refuses while one of the five is missing for the
       last commit, and names it.
-- [ ] The merge gate on the laptop refuses the same pull request.
+- [x] The merge gate on the laptop refuses the same pull request.
 
 ### The other skills
 
-- [ ] Seven task texts stand ready, each with its own folders, at most
+- [x] Seven task texts stand ready, each with its own folders, at most
       6,144 bytes and a check that proves it done.
 - [ ] A text for GitHub leaves a cloud session only by `cloud-agent publish`,
       which refuses a key, a token and a mail address; without that tool
       nothing is published.
-- [ ] `cloud-agent` takes every call exactly as a page of a skill writes it.
+- [x] `cloud-agent` takes every call exactly as a page of a skill writes it.
 
 ### Tests
 

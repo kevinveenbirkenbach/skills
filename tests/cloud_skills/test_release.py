@@ -231,24 +231,24 @@ class TestDrafts(CloudCase):
         self.assertEqual((done.returncode, done.stdout), (1, f"{self.git('rev-parse', '--short', 'HEAD')}: a push would publish the open fact of listen.yml:10\n"))
 
     def test_a_fact_that_starts_with_a_plus_is_found_in_a_commit_and_in_a_merge(self):
-        self.write({**GOOD, "listen.yml": LISTEN.replace(CUSTOMER, "+49 170 5550123")})
+        self.write({**GOOD, "listen.yml": LISTEN.replace(CUSTOMER, "+49 30 23125123")})
         self.git("branch", "side")
-        self.commit({"offer.md": "+49 170 5550123\n"}, "docs: offer")
+        self.commit({"offer.md": "+49 30 23125123\n"}, "docs: offer")
         first = self.git("rev-parse", "--short", "HEAD")
         self.assertIn(f"{first}: a push would publish the open fact of listen.yml:10\n", self.check(*NAMED).stdout)
         self.git("switch", "--quiet", "side")
         self.commit({"more.md": "For all\n"}, "docs: more")
         self.git("merge", "--quiet", "--no-commit", "--no-ff", "cloud/release")
-        self.commit({"more.md": "+49 170 5550123\n"}, "docs: both")
+        self.commit({"more.md": "+49 30 23125123\n"}, "docs: both")
         self.assertIn(f"{self.git('rev-parse', '--short', 'HEAD')}: a push would publish the open fact of listen.yml:10\n", self.check(*NAMED).stdout)
 
     def test_a_base_on_which_the_agent_proves_itself_is_refused(self):
         self.commit({"docs/offices.md": "In use in 3,000 offices\n"}, "docs: 3,000 offices")
         self.push_own()
-        for name in ("cloud/other", "line"):
+        for name in ("cloud/other", "feature/other", "line"):
             self.git("update-ref", f"refs/remotes/origin/{name}", "HEAD")
         self.write({**GOOD, "brief.yml": f"{BRIEF}reach: 3,000 offices  # docs/offices.md:1\n"})
-        for base in ("origin/cloud/release", "origin/cloud/other", "origin/line", "cloud/release", "HEAD", "origin/line~0", "origin/gone"):
+        for base in ("origin/cloud/release", "origin/cloud/other", "origin/feature/other", "origin/line", "cloud/release", "HEAD", "origin/line~0", "origin/gone"):
             with self.subTest(base=base):
                 self.trunk = base
                 done = self.check(*NAMED)

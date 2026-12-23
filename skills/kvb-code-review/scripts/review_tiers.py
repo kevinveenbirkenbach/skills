@@ -181,6 +181,22 @@ def destination(words: list[str], default: str | None) -> str:
     return PUSH
 
 
+def asked(tiering: object, name: str, usual: str | None) -> str | None:
+    """Returns:
+        What the call says for name, usual when it says nothing.
+    """
+    given = getattr(tiering, name, None)
+    return given if given else usual
+
+
+def after_push(words: list[str]) -> list[str]:
+    """Returns:
+        The words after push, --flag=value as two of them; [] without push.
+    """
+    rest = words[words.index("push") + 1:] if "push" in words else []
+    return [part for word in rest for part in (word.split("=", 1) if word.startswith("--") else [word])]
+
+
 def occasion_of(command: str, branch: str | None, default: str | None) -> str:
     """Args:
         command: the push row's --command, empty for a `--check pushed:` row.
@@ -196,10 +212,10 @@ def occasion_of(command: str, branch: str | None, default: str | None) -> str:
         words = shlex.split(command)
     except ValueError:
         words = command.split()
-    rest = words[words.index("push") + 1:] if "push" in words else []
+    rest = after_push(words)
     if any(word in TAGS for word in rest) or len([word for word in rest if not word.startswith("-")]) > 1:
         return destination(rest, default)
-    return MERGE if branch and default and branch == default else PUSH
+    return MERGE if branch and branch == default else PUSH
 
 
 def covers(entry: dict, occasion: str) -> bool:

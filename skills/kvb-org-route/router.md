@@ -44,7 +44,7 @@ per work class by the hub's Rules › Routing; `auto` checks as `cloud` does),
 it names `--files`, no file matches a secret rule (`matrix.json`
 `cloud.secrets`, overridden by the hub's Rules › Routing), and
 `kvb-check-leaks/scripts/leaks.py`'s scan finds no secret in one; then
-`--branch cloud/<topic>` names the result branch (`branch`), and
+`--branch feature/<topic>` names the result branch (`branch`), and
 `scripts/refs.py` finds, offline, every file tracked and clean
 (`untracked`, `dirty`) and HEAD in a remote-tracking ref of a GitHub
 repository (`unpushed`) on the hub's opted-in list `cloud.repos`

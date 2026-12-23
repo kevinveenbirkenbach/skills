@@ -32,7 +32,8 @@ and CPU serve only the work that must stay local.
 3. **Guards in both stages**: public repository or opted in; a ruleset on the
    default branch without bypass (340 decision 2 for every repository); the
    Claude GitHub App installed; brief and touched files pass leaks.py and the
-   secret rules; branch `cloud/<topic>`, one branch per lane, since the CI
+   secret rules; branch `feature/<topic>` or another of the six names of
+   2026-12-23, `cloud/<topic>` before, one branch per lane, since the CI
    concurrency per ref cancels a run on a shared branch; the limits of
    decision 4 free.
 4. **Limits gate** (picks 95c46b9c and f25dd0bb): before every start the hub
@@ -58,7 +59,7 @@ and CPU serve only the work that must stay local.
    Infinito.Nexus core before the card of core requirement 146 decision 1 is
    answered.
 7. **Results unchanged** (340 decisions 4, 9, 10): a lane's result is a
-   proposal on `cloud/<topic>`; the review stamp, MEDUSA and the leak check
+   proposal on its own branch; the review stamp, MEDUSA and the leak check
    come before any card; the operator deletes the session once the result
    landed or was dropped.
 
@@ -119,7 +120,7 @@ flowchart TD
 
 - [x] Each guard refuses with its own message: private repository without
       opt-in, missing ruleset, missing App, leak finding, secret-rule file,
-      branch outside `cloud/<topic>`, a branch two lanes share, a core lane
+      branch without one of these names, a branch two lanes share, a core lane
       before the 146 card.
       Evidence: place.py:70 place, refs.py confirm_refusal (ruleset and app for every repository,
       card146 for infinito-nexus/core only; operator pick d167bc7f); tests/test_route_cloud_gates.py (core and non-core card146 tests),
@@ -162,5 +163,5 @@ flowchart TD
   - [x] `cloud_round.py` with a stubbed `claude` starts two lanes and
         refuses a changed brief.
 - E2E:
-  - [ ] One real round of two docs-only lanes returns two `cloud/<topic>`
+  - [ ] One real round of two docs-only lanes returns two
         branches through the local review stamp.

@@ -61,9 +61,9 @@ class CloudRoundCase(unittest.TestCase):
             The lane, its brief written and pinned.
         """
         brief = self.folder / f"{topic}.txt"
-        brief.write_text(f"Push only cloud/{topic}.\n{text}\n", encoding="utf-8")
+        brief.write_text(f"Branch feature/{topic} from main.\n{text}\n", encoding="utf-8")
         pin = hashlib.sha256(brief.read_bytes()).hexdigest()
-        return {"topic": topic, "repository": "o/r", "base": "main", "model": "opus", "effort": "xhigh", "sha256": pin, **fields}
+        return {"topic": topic, "branch": f"feature/{topic}", "repository": "o/r", "base": "main", "model": "opus", "effort": "xhigh", "sha256": pin, **fields}
 
     def command(self, lanes: list[dict], account: str, seconds: float) -> dict:
         """Returns:
@@ -99,11 +99,11 @@ class CloudRoundCase(unittest.TestCase):
 class TestStart(CloudRoundCase):
     def test_each_lane_starts_from_a_trusted_clone_of_its_base_and_nothing_stays_behind(self):
         first = self.lane("fix-a", TRICKY)
-        second = self.lane("fix-b", "x" * (LIMIT - len("Push only cloud/fix-b.\n\n")), base="release/v1", model="fable")
+        second = self.lane("fix-b", "x" * (LIMIT - len("Branch feature/fix-b from main.\n\n")), base="release/v1", model="fable")
         self.assertEqual((self.folder / "fix-b.txt").stat().st_size, LIMIT)
         done = self.start(first, second)
         self.assertEqual((done.returncode, done.stderr), (0, ""))
-        self.assertEqual(done.stdout.splitlines(), ["lane cloud/fix-a: https://claude.ai/code/session_start0000", "lane cloud/fix-b: https://claude.ai/code/session_start0001"])
+        self.assertEqual(done.stdout.splitlines(), ["lane feature/fix-a: https://claude.ai/code/session_start0000", "lane feature/fix-b: https://claude.ai/code/session_start0001"])
         calls = self.recorded("claude")
         self.assertEqual([call["options"]["--cloud"] for call in calls], [(self.folder / f"{topic}.txt").read_text(encoding="utf-8").rstrip("\n") for topic in ("fix-a", "fix-b")])
         self.assertEqual([call["origin"] for call in calls], ["git@github.com:o/r.git main", "git@github.com:o/r.git release/v1"])
@@ -183,10 +183,10 @@ class TestReasons(CloudRoundCase):
     def test_the_upload_question_ends_the_start_and_holds_back_only_its_repository(self):
         done = self.start(self.lane("fix-a", "ASK Upload this repository to Anthropic?"), self.lane("fix-b", "two"), self.lane("fix-c", "three", repository="o/other"))
         self.assertEqual(done.returncode, 1)
-        self.assertEqual(done.stdout.splitlines(), ["lane cloud/fix-c: https://claude.ai/code/session_start0001"])
+        self.assertEqual(done.stdout.splitlines(), ["lane feature/fix-c: https://claude.ai/code/session_start0001"])
         first, second = done.stderr.splitlines()
-        self.assertIn("lane cloud/fix-a: not started: GitHub is not connected to this Claude account, or the Claude GitHub App is not installed on o/r", first)
-        self.assertEqual(second, "lane cloud/fix-b: not started, o/r fails since lane cloud/fix-a")
+        self.assertIn("lane feature/fix-a: not started: GitHub is not connected to this Claude account, or the Claude GitHub App is not installed on o/r", first)
+        self.assertEqual(second, "lane feature/fix-b: not started, o/r fails since lane feature/fix-a")
         self.assertFalse((self.folder / "logs" / "fix-b.log").exists())
         self.assertIn("\nfailed: GitHub is not connected", self.log("fix-a"))
         self.assertIn("checkGithubAppInstalled: <hidden> of <hidden> said no", self.log("fix-a"))
@@ -239,7 +239,7 @@ class TestGuards(CloudRoundCase):
     def test_a_brief_silent_on_its_branch_or_that_reads_as_an_option_is_refused(self):
         lane = self.lane("fix-a", "one")
         brief = self.folder / "fix-a.txt"
-        for message, text in {"does not name its branch cloud/fix-a": "Push somewhere.\n", "starts with -": "--resume\nPush only cloud/fix-a.\n"}.items():
+        for message, text in {"has no line that begins: Branch feature/fix-a": "Push somewhere, not feature/fix-a.\n", "starts with -": "--resume\nBranch feature/fix-a\n"}.items():
             with self.subTest(message=message):
                 brief.write_text(text, encoding="utf-8")
                 done = self.start({**lane, "sha256": hashlib.sha256(brief.read_bytes()).hexdigest()})
@@ -271,9 +271,9 @@ class TestDoor(CloudRoundCase):
         first, second = self.lane("fix-a", "one"), self.lane("fix-b", "two")
         done = self.start(first, second)
         self.assertEqual((done.returncode, len(done.stdout.splitlines()), len(self.recorded("claude"))), (1, 1, 1))
-        self.assertIn("lane cloud/fix-b: not started: the opening is at step one, which allows 1, and 1 open already", done.stderr)
+        self.assertIn("lane feature/fix-b: not started: the opening is at step one, which allows 1, and 1 open already", done.stderr)
         self.assertFalse((self.folder / "logs" / "fix-b.log").exists())
-        self.listed_since(-60, {"fix-a": "done"})
+        self.listed_since(-600, {"fix-a": "done"})
         self.assertEqual(self.start(first, second).returncode, 0)
 
     def test_step_five_refuses_the_sixth_and_all_none(self):
@@ -309,8 +309,17 @@ class TestDoor(CloudRoundCase):
         self.assertEqual(self.start(self.lane("fix-b", "two")).returncode, 0)
         self.listed_since(-60, {})
         self.assertIn("1 open already", self.start(self.lane("fix-c", "three")).stderr)
-        self.listed_since(-60, {"fix-b": "merged"})
+        self.listed_since(-600, {"fix-b": "merged"})
         self.assertEqual(self.start(self.lane("fix-c", "three")).returncode, 0)
+
+    def test_a_lane_the_list_saw_while_it_started_keeps_its_place(self):
+        self.listed({})
+        self.step("one")
+        self.assertEqual(self.start(self.lane("fix-a", "one")).returncode, 0)
+        self.listed_since(-60, {"fix-a": "start failed"})
+        self.assertIn("1 open already", self.start(self.lane("fix-b", "two")).stderr)
+        self.listed_since(-600, {"fix-a": "start failed"})
+        self.assertEqual(self.start(self.lane("fix-b", "two")).returncode, 0)
 
     def test_nothing_starts_while_the_stop_is_on_or_cannot_be_read(self):
         lane = self.lane("fix-a", "one")

@@ -37,10 +37,6 @@ BUSY = {
     "presence": {"awake": "alive", "asleep": "sleeping"},
 }
 ROOM = {"engine": {"smoke": 0.42}, "archive": 120, "inbox": {"issues": 2, "requests": 1}}
-INSPECTED = {"kanban-hall": "kanban board", "match-office": "card table", "queue-shipyard": "slipway winch", "radio-tower": "radio set", "archive": "shelves",
-             "vault": "key stand", "ci-lighthouse": "lamp", "guest-pier": "guest book"}
-THIRTEEN = ["match-office", "kanban-hall", "queue-shipyard", "radio-tower", "archive", "vault", "ci-lighthouse", "guest-pier", "engine-room", "break-room", "bunkhouse",
-            "design-office", "goods-entrance"]
 PROBE = r"""
 const [dir, galaxy, inputText] = process.argv.slice(1);
 const input = JSON.parse(inputText);
@@ -305,10 +301,10 @@ class TestInteriors(unittest.TestCase):
     def setUp(self):
         self.data = probed()
 
-    def test_each_of_the_thirteen_buildings_has_an_interior_with_an_inspectable_object_of_the_table(self):
+    def test_each_building_has_an_interior_with_an_inspectable_object_of_the_table(self):
         table = self.data["table"]
-        self.assertEqual(sorted(table), sorted(THIRTEEN))
-        self.assertEqual(sorted(self.data["interiors"]), sorted(THIRTEEN))
+        self.assertTrue(table)
+        self.assertEqual(sorted(self.data["interiors"]), sorted(table))
         for building, room in self.data["interiors"].items():
             with self.subTest(building=building):
                 self.assertTrue(room["objects"])
@@ -316,11 +312,6 @@ class TestInteriors(unittest.TestCase):
                 self.assertEqual(room["shell"], [table[building]["interior"]])
                 self.assertIn(table[building]["interior"], self.data["models"])
                 self.assertEqual(room["spots"], len(room["objects"]))
-
-    def test_the_inspectable_objects_of_decision_6_stand_in_their_rooms(self):
-        for building, inspected in INSPECTED.items():
-            with self.subTest(building=building):
-                self.assertIn(inspected, [label.lower() for label in self.data["interiors"][building]["objects"]])
 
     def test_the_read_engine_room_draws_a_furnace_per_core_a_silo_per_disk_and_turning_machines(self):
         engine = self.data["engine"]

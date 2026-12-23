@@ -201,20 +201,21 @@ class TestReviewCli(unittest.TestCase):
         row = f"operator.py add --dir {self.repo} --command 'git push origin HEAD:refs/heads/master' --check manual"
         for tier, occasion, refused in ((tiers.SMALL, tiers.PUSH, True), (tiers.FULL, tiers.MERGE, False)):
             with self.subTest(tier=tier, occasion=occasion), mock.patch.dict(os.environ, {"AGENTS_COUNCIL_ROOT": self.env["AGENTS_COUNCIL_ROOT"]}):
-                stored_stamp(self.root, tree, {"verdict": review_stamp.CLEAN, "tier": tier, "occasion": occasion})
+                stored_stamp(self.root, tree, {"verdict": review_stamp.CLEAN, "tier": tier, "occasion": occasion, "commits": [tree], "lenses": {"quality": "1"}})
                 [(directory, pushed)] = review_stamp.pushed_rows(row)
                 reason = review_stamp.refusal(directory, pushed)
                 self.assertEqual(reason is not None, refused, reason)
 
     def test_the_push_hook_checks_the_stamp_of_the_tree_an_approval_push_row_names(self):
-        head, named = git(self.repo, "rev-parse", "HEAD^{tree}").strip(), "e" * 40
-        pushed = f"python3 ~/.local/share/kvb-orchestrator/client/approval.py push --worktree {self.repo} --sha {'a' * 40} --tree {named} --url git@example.invalid:o/r.git --branch feature/x --expected {'b' * 40}"
+        head, named, sha = git(self.repo, "rev-parse", "HEAD^{tree}", "origin/master^{tree}", "origin/master").split()
+        pushed = f"python3 ~/.local/share/kvb-orchestrator/client/approval.py push --worktree {self.repo} --sha {sha} --tree {named} --url git@example.invalid:o/r.git --branch feature/x --expected {'b' * 40}"
         row = f"operator.py add --dir {self.repo} --check manual --command '{pushed}'"
         with mock.patch.dict(os.environ, {"AGENTS_COUNCIL_ROOT": self.env["AGENTS_COUNCIL_ROOT"]}):
-            stored_stamp(self.root, head, {"verdict": review_stamp.CLEAN, "tier": tiers.FULL, "occasion": tiers.PUSH})
+            clean = {"verdict": review_stamp.CLEAN, "tier": tiers.FULL, "occasion": tiers.PUSH, "lenses": {"quality": "1"}}
+            stored_stamp(self.root, head, {**clean, "commits": [head]})
             self.assertEqual(review_stamp.pushed_rows(row), [(str(self.repo), pushed)])
             before = review_stamp.refusal(str(self.repo), pushed)
-            stored_stamp(self.root, named, {"verdict": review_stamp.CLEAN, "tier": tiers.FULL, "occasion": tiers.PUSH})
+            stored_stamp(self.root, named, {**clean, "commits": [named]})
             after = review_stamp.refusal(str(self.repo), pushed)
         self.assertEqual((before, after), (f"no clean review for tree {named}", None))
 

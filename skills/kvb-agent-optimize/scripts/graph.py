@@ -22,9 +22,6 @@
         kvb-org-organize and kvb-org-operator; default ~/.agents/skills.
     KVB_CODE_GRAPH_BIN: the codebase-memory-mcp binary; default the one on
         PATH.
-    CLAUDE_CODE_REMOTE: true in a cloud session, which has no index, daemon
-        or queue: the hook does nothing, every other command exits 1 with one
-        line.
 
 Args:
     hook: PreToolUse adapter. Reads the hook JSON (session_id, cwd,
@@ -69,7 +66,7 @@ Args:
 
 Exit codes:
     hook and supervise 0; index 0 when the job succeeded, 1 otherwise;
-    enqueue the exit code of the hold; in a cloud session as above.
+    enqueue the exit code of the hold.
 """
 
 from __future__ import annotations
@@ -794,16 +791,7 @@ def hook() -> int:
         return 0
 
 
-def cloud(command: str | None) -> int:
-    if command == "hook":
-        return 0
-    print("graph: no index in a cloud session: search and read instead", file=sys.stderr)
-    return 1
-
-
 def main() -> int:
-    if os.environ.get("CLAUDE_CODE_REMOTE") == "true":
-        return cloud(sys.argv[1] if len(sys.argv) > 1 else None)
     if sys.argv[1:] == ["hook"]:
         return hook()
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])

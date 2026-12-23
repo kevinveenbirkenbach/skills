@@ -133,7 +133,7 @@ class TestReviewHook(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
-        self.env = install(self.root, with_quality=False)
+        self.env = install(self.root, with_quality=True)
         shutil.rmtree(self.root / "skills" / "kvb-org-queue")
         target = self.root / "skills" / "kvb-org-organize" / "scripts" / "hooks.py"
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -242,13 +242,13 @@ class TestMergeGateHook(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.base = Path(tmp.name)
         gh = self.base / "gh"
-        gh.write_text("#!/usr/bin/python3\nimport os, sys\nsys.stdout.write(open(os.environ['FAKE_PULL'], encoding='utf-8').read())\n", encoding="utf-8")
+        gh.write_text("#!/usr/bin/python3\nimport os, sys\nsys.stdout.write(open(os.environ['FAKE_PULL'], encoding='utf-8').read() if sys.argv[2] == 'graphql' else '{\"total_count\": 0, \"workflow_runs\": []}')\n", encoding="utf-8")
         gh.chmod(0o755)
         self.answer = self.base / "pull.json"
 
     def answering(self, resolved: bool) -> None:
         thread = {"isResolved": resolved, "comments": {"nodes": [{"author": {"login": "coderabbitai"}, "url": "https://gh/t1", "body": "rename it"}]}}
-        pull = {"author": {"login": "kevin"}, "mergeStateStatus": "CLEAN", "baseRef": None, "commits": {"nodes": []}, "reviewThreads": {"nodes": [thread]}, "comments": {"nodes": []}, "reviews": {"nodes": []}}
+        pull = {"author": {"login": "kevin"}, "mergeStateStatus": "CLEAN", "headRefOid": "0123abc", "baseRef": None, "commits": {"nodes": []}, "reviewThreads": {"nodes": [thread]}, "comments": {"nodes": []}, "reviews": {"nodes": []}}
         self.answer.write_text(json.dumps({"data": {"repository": {"pullRequest": pull}}}), encoding="utf-8")
 
     def dispatch(self, command: str) -> subprocess.CompletedProcess:
@@ -257,7 +257,7 @@ class TestMergeGateHook(unittest.TestCase):
         return subprocess.run(["/usr/bin/python3", "-I", str(MERGE_GATE), "hook"], input=event, env=env, capture_output=True, text=True, timeout=60, check=False)
 
     def test_a_merge_row_is_refused_while_a_thread_is_open_and_accepted_once_it_is_resolved(self):
-        row = "operator.py add --command " + shlex.quote("gh pr merge 5 --repo o/r --merge") + " --dir /x --check manual"
+        row = "operator.py add --command " + shlex.quote("gh pr merge 5 --repo o/r --merge --match-head-commit 0123abc") + " --dir /x --check manual"
         self.answering(False)
         done = self.dispatch(row)
         self.assertEqual(done.returncode, 2, done.stderr)

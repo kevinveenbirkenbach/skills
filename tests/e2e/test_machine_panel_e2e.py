@@ -254,7 +254,7 @@ class TestMachinePanel(HubCase):
         self.assertEqual(found["gauges"], 0)
         self.assertFalse(found["wide"])
 
-    def test_controls_machine_holds_the_energy_preference_alone_and_no_band_step_or_nachrangig(self):
+    def test_controls_machine_holds_energy_and_watch_limit_and_no_band_step_or_nachrangig(self):
         found = self.drive([self.step(900, 800, "energy", ENERGY, ENERGY_LEAF)], None, init=w4.GUARD)["results"][0]
         self.assertNotIn("error", found, found)
         self.assertEqual((found["controls"], found["steering"]), (["epp", "inotify"], 0))

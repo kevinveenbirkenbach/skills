@@ -3,7 +3,8 @@
 
 Environment:
     FAKE_GH_PULLS: a JSON file {number: [pull request, ...]}; each read of a
-        number takes its next entry and then stays on the last one.
+        number takes its next entry and then stays on the last one. A
+        repository has no workflow runs and no rule sets.
     FAKE_GH_CALLS: a file that receives one JSON list per call: the arguments
         of gh pr, or ["read", number].
     FAKE_GH_REFUSES: a JSON object {verb: [first error line, ...]}; each call
@@ -32,6 +33,10 @@ if sys.argv[1] == "pr":
     record(sys.argv[2:])
     if seen < len(lines):
         sys.exit(lines[seen])
+    sys.exit(0)
+
+if sys.argv[2].startswith("repos/"):
+    print(json.dumps({"total_count": 0, "workflow_runs": []} if "/actions/runs" in sys.argv[2] else []))
     sys.exit(0)
 
 number = sys.argv[-1].partition("=")[2]

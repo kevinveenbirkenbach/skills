@@ -909,7 +909,7 @@
   async function answerRow(item, answer) {
     if (!item.agent) {
       toast("Answer: no agent to send it to", ["The row names no adding agent; answer in its session."], false);
-      return;
+      return false;
     }
     const signed = await submit([entryOf(item, "approve", answer)], `Answer: ${shownPick(answer)}`, undefined, viewOf([item]));
     if (signed && signed.length) {

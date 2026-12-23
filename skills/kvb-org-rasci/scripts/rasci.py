@@ -45,8 +45,7 @@ ORGANIZE = Path(__file__).resolve().parents[2] / "kvb-org-organize" / "scripts"
 COUNCIL = ORGANIZE / "council.py"
 TASK = re.compile(r"^[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*$")
 LETTERS = re.compile(r"^(?!.*(.).*\1)[RASCI]+$")
-ORDER = "RASCI"
-WIDE = ("Prio", "WSJF", "Task", "OKR", "Status", "Worker", "Artifacts", "Start", "End", *ORDER)
+WIDE = ("Prio", "WSJF", "Task", "OKR", "Status", "Worker", "Artifacts", "Start", "End", "R", "A", "S", "C", "I")
 COMPACT = ("Prio", "WSJF", "Task", "Status", "Worker", "A")
 SHOWN = 30
 STATUSES = ("queued", "running", "blocked", "done", "stopped")
@@ -91,10 +90,6 @@ def stamp(value: str = "now") -> str:
     return parsed.astimezone(datetime.UTC).isoformat(timespec="seconds")
 
 
-def letters_of(*parts: str) -> str:
-    return "".join(letter for letter in ORDER if any(letter in part for part in parts))
-
-
 def script(name: str, path: Path) -> ModuleType:
     spec = importlib.util.spec_from_file_location(name, path)
     loaded = importlib.util.module_from_spec(spec)
@@ -103,8 +98,8 @@ def script(name: str, path: Path) -> ModuleType:
 
 
 nofollow = script("kvb_rasci_nofollow", ORGANIZE / "nofollow.py")
-setoptions = script("kvb_rasci_setoptions", Path(__file__).resolve().parent / "core" / "setoptions.py")
-registerfile = script("kvb_rasci_registerfile", Path(__file__).resolve().parent / "core" / "registerfile.py")
+CORE = Path(__file__).resolve().parent / "core"
+setoptions, registerfile, staffing = (script(f"kvb_rasci_{part}", CORE / f"{part}.py") for part in ("setoptions", "registerfile", "staffing"))
 ROOT = script("kvb_rasci_councilroot", ORGANIZE / "councilroot.py").root()
 DB = ROOT / "rasci.json"
 ARCHIVE = ROOT / "rasci-archive.json"
@@ -240,7 +235,7 @@ def track(task: str, holder: str, status: str, *, description: str | None = None
         if status not in ENDED:
             unpin(entry, holder)
             accountable = any("A" in v for p, v in roles.items() if p != holder)
-            roles[holder] = letters_of(roles.get(holder, ""), "R" if accountable else "RA")
+            roles[holder] = staffing.letters_of(roles.get(holder, ""), "R" if accountable else "RA")
 
 
 def council_module() -> ModuleType | None:
@@ -624,13 +619,24 @@ def gaps(task: str, row: dict) -> list[str]:
     return found
 
 
+def staff(entry: dict) -> None:
+    """Args:
+        entry: a row being set; R and A go to the agent its worker stands
+            for where nobody holds the letter, so the register fills itself.
+    """
+    roles = entry.setdefault("roles", {})
+    if entry.get("worker") and staffing.vacant(roles):
+        agent = canonical_agent(entry["worker"], {*agent_order(), *office_holders()})
+        if agent != UNASSIGNED:
+            entry["roles"] = staffing.filled(roles, agent)
+
+
 def cmd_set(args: argparse.Namespace) -> int:
     check_task(args.task)
     if args.prio is not None and args.prio < 1:
         fail("--prio must be 1 or higher")
     if args.unpin and args.prio is not None:
         fail("--unpin removes the pin; it cannot go with --prio")
-    times = {f: stamp(getattr(args, f)) for f in ("start", "end") if getattr(args, f)}
     for ref in (*args.artifact, *args.drop_artifact):
         if not ARTIFACT.match(ref):
             fail(f"invalid artifact {ref!r}; use <kind>:<ref>, e.g. image:<name>:<tag>")
@@ -639,6 +645,8 @@ def cmd_set(args: argparse.Namespace) -> int:
         entry = tasks.setdefault(args.task, fresh_row())
         if args.status == "done" and open_results(entry):
             fail(f"{args.task}: {open_results(entry)} key result(s) open; mark them met or set stopped")
+        if args.status == "stopped" and registerfile.running(entry):
+            fail(f"{args.task} {registerfile.running(entry)}; a status does not end it, stop it where it runs")
         for field in (*TEXT_FIELDS, "prio", "kind", "repo"):
             value = getattr(args, field)
             if value is not None:
@@ -649,7 +657,7 @@ def cmd_set(args: argparse.Namespace) -> int:
             entry.pop("prio", None)
         if args.status:
             apply_status(entry, args.status)
-        entry.update(times)
+        entry.update({f: stamp(getattr(args, f)) for f in ("start", "end") if getattr(args, f)})
         for field, flag in LIST_FIELDS.items():
             drop = getattr(args, f"drop_{flag}")
             items = [i for i in entry.get(field, []) if i not in drop]
@@ -660,18 +668,14 @@ def cmd_set(args: argparse.Namespace) -> int:
                 entry.pop(field, None)
         if args.after and follows(tasks, args.task, args.task):
             fail(f"{args.task}: --after {', '.join(args.after)} closes a cycle; drop one with --drop-after")
-        recorded = [a["ref"] for a in entry.get("artifacts", [])]
+        recorded = registerfile.refs(entry)
         absent = [ref for ref in dict.fromkeys(args.drop_artifact) if ref not in recorded]
         if absent:
             print(f"{args.task}: {', '.join(absent)} not recorded, nothing to drop; recorded: {', '.join(recorded) or 'none'}", file=sys.stderr)
-        kept = [a for a in entry.get("artifacts", []) if a["ref"] not in args.drop_artifact]
-        known = {a["ref"] for a in kept}
-        kept += [{"ref": r, "added": stamp()} for r in dict.fromkeys(args.artifact) if r not in known]
-        if kept:
-            entry["artifacts"] = kept
-        else:
-            entry.pop("artifacts", None)
+        registerfile.record(entry, args.artifact, args.drop_artifact, stamp())
+        staff(entry)
     print(f"set {args.task}")
+    sys.stderr.writelines(f"gap: {gap}\n" for gap in gaps(args.task, {"status": "queued", **entry}))
     return 0
 
 
@@ -682,12 +686,8 @@ def cmd_role(args: argparse.Namespace) -> int:
         fail("letters must be distinct ones of R, A, S, C, I, or - to clear")
     with database(args.task) as tasks:
         entry = tasks.setdefault(args.task, fresh_row())
-        roles = entry.setdefault("roles", {})
         unpin(entry, args.party)
-        if letters == "-":
-            roles.pop(args.party, None)
-        else:
-            roles[args.party] = letters_of(letters)
+        entry["roles"] = staffing.moved(entry.setdefault("roles", {}), args.party, letters.strip("-"))
     print(f"{args.task}: {args.party} {letters}")
     return 0
 
@@ -941,18 +941,18 @@ def wide(task: str, row: dict) -> list[object]:
     return [
         cell(title, 50),
         okr(row),
-        row["status"],
+        registerfile.shown(row),
         cell(row.get("worker") or "-", 30),
         len(row.get("artifacts", [])) or "-",
         when(row.get("start")),
         when(row.get("end")),
-        *(holders(row, letter, 30) for letter in ORDER),
+        *(holders(row, letter, 30) for letter in staffing.ORDER),
     ]
 
 
 def compact(task: str, row: dict) -> list[object]:
     title = cell(f"{task}: {row['title']}", max(40, len(task) + 1)) if row.get("title") else task
-    return [title, row["status"], cell(row.get("worker") or "-", 24), holders(row, "A", 24)]
+    return [title, registerfile.shown(row), cell(row.get("worker") or "-", 24), holders(row, "A", 24)]
 
 
 def cmd_show(args: argparse.Namespace) -> int:

@@ -1,0 +1,70 @@
+"""Every way to write a merge into an operator row is read, or the row is refused."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+
+SCRIPTS = Path(__file__).resolve().parents[1] / "skills/kvb-git-pr-merge/scripts"
+sys.path.insert(0, str(SCRIPTS))
+import merge_row
+
+COMMIT = "0123456789abcdef0123456789abcdef01234567"
+PIN = f"--match-head-commit {COMMIT}"
+FIVE = [("o/r", 5, COMMIT)]
+
+
+class TestTargets(unittest.TestCase):
+    def test_a_merge_is_read_however_it_is_written(self):
+        for row in (f"gh pr merge 5 --repo o/r --merge {PIN}", f"gh pr merge 5 -R o/r --admin --match-head-commit={COMMIT}", f"cd /x && gh pr merge https://github.com/o/r/pull/5 --squash {PIN}",
+                    f"/usr/bin/gh pr merge 5 --repo o/r {PIN}", f"gh pr -R o/r merge 5 {PIN}", f"(gh pr merge 5 --repo o/r {PIN})", f"env A=b gh pr merge --repo=o/r 5 -d {PIN}",
+                    f'bash -o pipefail -c "gh pr merge 5 --repo o/r {PIN} 2>&1 | tee /tmp/x"', f"bash -lc 'eval \"gh pr merge 5 --repo o/r {PIN}\"'", f'echo "$(gh pr merge 5 --repo o/r {PIN})"',
+                    f"gh pr merge 5 --repo o/r {PIN}&& echo done", f"bash -ce 'gh pr merge 5 --repo o/r {PIN}'", f"$SHELL -ic 'gh pr merge 5 --repo o/r {PIN}'", f"flock /tmp/x -c 'gh pr merge 5 --repo o/r {PIN}'", f"bash -c -o pipefail -- 'gh pr merge 5 --repo o/r {PIN}'", f"echo `gh pr merge 5 --repo o/r {PIN}`"):
+            with self.subTest(row=row):
+                self.assertEqual(merge_row.targets(row), FIVE)
+
+    def test_the_pull_request_and_the_commit_come_from_the_merge_itself(self):
+        for row in ("gh pr merge 5 --repo o/r --admin && gh pr comment https://github.com/o/r/pull/6", f"gh pr merge 5 --repo o/r; echo {PIN}", "gh pr merge 5 --repo o/r --body https://github.com/o/r/pull/6"):
+            with self.subTest(row=row):
+                self.assertEqual(merge_row.targets(row), [("o/r", 5, "")])
+        self.assertEqual(merge_row.targets(f"gh pr merge 5 --repo o/r {PIN} && gh pr merge 6 --repo o/r"), [*FIVE, ("o/r", 6, "")])
+
+    def test_a_merge_nobody_can_read_is_no_merge_to_wave_through(self):
+        for row in ("gh pr merge 5 --merge", "gh pr merge --repo o/r", "gh pr merge fix/a --repo o/r", 'gh pr merge "$N" --repo o/r', f"gh pr merge 5 --repo o/r # {PIN}", "gh pr merge 5 --repo o/r --admin=true",
+                    "gh pr merge 5 --repo o/r --a-flag-of-tomorrow", "gh api -X PUT repos/o/r/pulls/5/merge", "gh api graphql -f query='mutation { mergePullRequest }'", "gh pr merge 5 --repo o/r --body 'open",
+                    "echo 'gh pr merge 5 --repo o/r' | bash", "bash -s <<< 'gh pr merge 5 --repo o/r'", "curl -X PUT https://api.github.com/repos/o/r/pulls/5/merge"):
+            with self.subTest(row=row), self.assertRaises(ValueError):
+                merge_row.targets(row)
+
+    def test_what_merges_no_pull_request_is_left_alone(self):
+        for row in ("git merge --no-ff feature/x", "gh pr list --search 'is:open merge'", "gh pr create --title 'merge gate' --body-file merge.md", "gh api repos/o/r/pulls/5", "make merge", "echo 'it is open", "grep -c 'gh pr merge 5' rows.txt"):
+            with self.subTest(row=row):
+                self.assertEqual(merge_row.targets(row), [])
+
+
+class TestRows(unittest.TestCase):
+    def test_each_command_an_operator_add_brings_is_read(self):
+        for command, rows in (("operator.py add x --command 'gh pr merge 5' --dir /x && ~/.agents/x/operator.py add y --command 'make test'", ["gh pr merge 5", "make test"]),
+                              ("python3 /a/operator.py add x --command='gh pr merge 5' --reason '#6 after it'", ["gh pr merge 5"]), ("operator.py add x --reason '# 6' --comm 'gh pr merge 5'", ["gh pr merge 5"]),
+                              ("bash -c \"operator.py add x --command 'gh pr merge 5'\"", ["gh pr merge 5"]), ("operator.py add x --co 'gh pr merge 5'", ["gh pr merge 5"]), ("OP=/a/operator.py; python3 $OP add x --command 'gh pr merge 5'", ["gh pr merge 5"]), ("operator.py list --json", []), ("grep -- --command operator.py", [])):
+            with self.subTest(command=command):
+                self.assertEqual(merge_row.merge_rows(command), rows)
+
+    def test_a_command_that_stands_somewhere_else_is_refused(self):
+        for value in ('"$CMD"', '"${CMD}"', '"$(cat row.txt)"', "$(cat row.txt)", '"`cat row.txt`"', ""):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                merge_row.merge_rows(f"operator.py add x --command {value}")
+
+    def test_the_hook_refuses_a_row_it_cannot_read(self):
+        for command, code in (("operator.py add x --command 'gh pr merge 5", 2), ("operator.py add x --command 'gh pr merge 5 --merge'", 2), ("operator.py add x --command 'git merge x'", 0)):
+            with self.subTest(command=command):
+                event = json.dumps({"tool_input": {"command": command}})
+                done = subprocess.run([sys.executable, str(SCRIPTS / "merge_gate.py"), "hook"], input=event, capture_output=True, text=True, check=False)
+                self.assertEqual((done.returncode, bool(done.stderr)), (code, code == 2))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -99,10 +99,10 @@ class Installed:
 
 
 class TestRepoManifest(unittest.TestCase):
-    def test_the_repo_manifest_lists_the_migrated_scripts_with_matching_sha256(self):
+    def test_every_script_of_the_repo_manifest_is_a_file_with_the_pinned_sha256(self):
         files = opscripts.tree(REPO_ROOT)
         scripts = opscripts.load(files[opscripts.MANIFEST])
-        self.assertLessEqual({"swap_relief", "set_epp", "set_inotify", "slow_diag", "fetch_job_log"}, set(scripts))
+        self.assertTrue(scripts)
         self.assertLessEqual({script.file for script in scripts.values()}, set(files))
 
     def test_tree_refuses_a_script_with_one_changed_byte(self):

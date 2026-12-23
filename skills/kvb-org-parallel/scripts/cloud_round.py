@@ -3,16 +3,16 @@
 Args:
     ROUND: a JSON file the operator's row pins: {"folder": the round folder
         with one brief <topic>.txt per lane, "account": a label such as
-        account-1, never an address, "lanes": [{"topic", "repository":
-        owner/name, "base": a branch on GitHub, "model", "effort", "sha256":
-        of the brief}, ...]}. The branch of a lane is cloud/<topic>.
+        account-1, never an address, "lanes": [{"topic", "branch":
+        its own, such as feature/<topic>, "repository": owner/name, "base": a
+        branch on GitHub, "model", "effort", "sha256": of the brief}, ...]}.
     --claude FILE: the claude program, its path or its name on PATH.
     --seconds N: how long one start may take, 180 without it.
     --step one|five|all: instead of a round, open the cloud to that step; a
         row of the operator, refused for an agent.
 
 Returns:
-    "lane cloud/<topic>: <session address>" on stdout per lane, once its
+    "lane <branch>: <session address>" on stdout per lane, once its
     claude --cloud session runs. Each starts from a small clone of its base
     branch below ~/.cache. Claude asks about trust in every new folder, so the
     clones are entered as trusted in its configuration while the round starts;
@@ -56,12 +56,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cloud_door as door
+from cloudlanes import NAMED, OWN_BRANCH, matched
 
 LEAKS = Path(__file__).resolve().parents[2] / "kvb-check-leaks" / "scripts" / "leaks.py"
 CONFIG = Path.home() / ".claude.json"
 CACHE = Path.home() / ".cache"
 BRIEF_BYTES = 6144
-START_SECONDS = 180
+START_SECONDS = door.STARTING
 END_SECONDS = 10
 LOCK_SECONDS = 10
 NOTE_LINES = 30
@@ -69,6 +70,7 @@ NOTE_CHARS = 300
 SCREEN = struct.pack("HHHH", 50, 200, 0, 0)
 FIELDS = {
     "topic": re.compile(r"[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*(?<!\.lock)"),
+    "branch": re.compile(rf"(?!.*\.lock(?:/|$)){OWN_BRANCH}"),
     "repository": re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"),
     "base": re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9_/-]|\.(?!\.))*"),
     "model": re.compile(r"[a-z][a-z0-9.-]*"),
@@ -131,8 +133,8 @@ def lane_of(raw: object, folder: Path) -> dict[str, str]:
     if len(held) > BRIEF_BYTES:
         raise Refused(f"{brief} holds {len(held)} bytes, over {BRIEF_BYTES}")
     text = held.decode("utf-8")
-    if f"cloud/{raw['topic']}" not in text:
-        raise Refused(f"{brief} does not name its branch cloud/{raw['topic']}")
+    if matched(NAMED, text) != raw["branch"]:
+        raise Refused(f"{brief} has no line that begins: Branch {raw['branch']}")
     if text.startswith("-"):
         raise Refused(f"{brief} starts with -, so claude would read it as an option")
     return {**raw, "text": text.rstrip("\n")}
@@ -151,6 +153,16 @@ def scanned(lanes: list[dict[str, str]]) -> None:
         raise Refused(f"leaks.py exit {scan.returncode} on the briefs: {scan.stdout.strip() or scan.stderr.strip()}")
 
 
+def told_apart(lanes: list[dict[str, str]]) -> None:
+    """Raises:
+        Refused: two lanes share a topic, or a branch of one repository.
+    """
+    if len({lane["topic"] for lane in lanes}) != len(lanes):
+        raise Refused("two lanes share a topic")
+    if len({(lane["repository"].lower(), lane["branch"]) for lane in lanes}) != len(lanes):
+        raise Refused("two lanes of one repository share a branch")
+
+
 def round_of(file: Path) -> tuple[Path, str, list[dict[str, str]]]:
     """Returns:
         (folder, account, lanes) of ROUND, every lane checked and every brief
@@ -163,8 +175,7 @@ def round_of(file: Path) -> tuple[Path, str, list[dict[str, str]]]:
         raise Refused("account is a label such as account-1, never an address")
     folder = Path(raw["folder"])
     lanes = [lane_of(lane, folder) for lane in raw["lanes"]]
-    if len({lane["topic"] for lane in lanes}) != len(lanes):
-        raise Refused("two lanes share a topic")
+    told_apart(lanes)
     scanned(lanes)
     return folder, raw["account"], lanes
 
@@ -389,7 +400,7 @@ def run(folder: Path, account: str, lanes: list[dict[str, str]], args: argparse.
     missing, held, home = 0, {}, door.home()
     with alone(folder), clones() as root:
         for lane in lanes:
-            log, name, repository = logs / f"{lane['topic']}.log", f"cloud/{lane['topic']}", lane["repository"]
+            log, name, repository = logs / f"{lane['topic']}.log", lane["branch"], lane["repository"]
             earlier = SESSION.search(log.read_text(encoding="utf-8", errors="replace")) if log.is_file() else None
             if earlier:
                 print(f"lane {name}: {earlier.group(0)}, started before", flush=True)

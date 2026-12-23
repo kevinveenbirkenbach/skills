@@ -6,6 +6,7 @@ import contextlib
 import fcntl
 import json
 import os
+import re
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -15,6 +16,8 @@ SETTINGS = Path.home() / ".config" / "cloud-agent" / "config.json"
 FOLDER = Path.home() / ".local" / "state" / "cloud-agent"
 USE = Path.home() / ".claude.json"
 KEYS = {"operator_id": int, "cloud_login": str, "account": str, "upload": str}
+LABEL = re.compile(r"account-[1-9][0-9]*")
+UPLOAD = "CLOUD_AGENT_UPLOAD"
 
 
 def read(path: Path) -> dict:
@@ -26,11 +29,21 @@ def read(path: Path) -> dict:
 
 
 def settings() -> dict:
+    """Raises:
+        door.Refused: a value is missing, or the account is no plain label;
+            it stands in public comments, so a mail address must not pass.
+
+    Returns:
+        The settings; the address for packages comes from the variable UPLOAD
+        of the environment, because it lets everybody write who knows it.
+    """
     found = read(SETTINGS)
     wrong = sorted(key for key, kind in KEYS.items() if not isinstance(found.get(key), kind))
     if wrong:
         raise door.Refused(f"{SETTINGS} lacks {', '.join(wrong)}: the setup text of this environment writes it")
-    return found
+    if not LABEL.fullmatch(found["account"]):
+        raise door.Refused(f"{SETTINGS}: the account is a label such as account-2, never a name or an address")
+    return {**found, "upload": os.environ[UPLOAD]} if os.environ.get(UPLOAD) else found
 
 
 @contextlib.contextmanager

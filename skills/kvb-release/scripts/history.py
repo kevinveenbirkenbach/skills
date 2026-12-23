@@ -11,7 +11,7 @@ PLACE = re.compile(r"(?:([^:]+):)?([^:]+):(\d+)(?:-(\d+))?")
 COMMIT = re.compile(r"[0-9a-f]{7,64}")
 BLAMED = re.compile(r"^([0-9a-f]{40,64}) \d", re.MULTILINE)
 COMMITTED = re.compile(r"\0([0-9a-f]{7,64})\n([^\0]*)\0")
-LANES = "cloud/"
+LANES = ("agent/", "chore/", "claude/", "cloud/", "documentation/", "feature/", "fix/", "update/")
 
 
 def git(repo: Path, *words: str) -> str:

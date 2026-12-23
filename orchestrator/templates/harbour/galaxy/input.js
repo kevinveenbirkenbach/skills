@@ -75,11 +75,11 @@
 
   /**
    * @param {KeyboardEvent} event a key on the stage: the galaxy entries of HarbourGalaxyKeys with the operator's own
-   * bindings; none while an order or a card is open over the world (399) or a lead key of a sequence waits.
+   * bindings; none while an order or a card is open over the world (399), inside a deck or while a lead key waits.
    */
   function galaxyKey(event) {
     const view = galaxyView;
-    if (!view.cam || view.order || (keyLead.chord && Date.now() - keyLead.at < KEY_LEAD_MS)) {
+    if (!view.cam || view.order || event.target.closest(".galaxy-order") || (keyLead.chord && Date.now() - keyLead.at < KEY_LEAD_MS)) {
       return;
     }
     const move = HarbourGalaxyKeys.moveOf(event, galaxyKeys(), "strategy", Shortcuts.chordOf);
@@ -102,11 +102,11 @@
   }
 
   /**
-   * @param {WheelEvent} event a wheel turn on the stage: one STEP about the ground under the pointer.
+   * @param {WheelEvent} event a wheel turn on the stage: one STEP about the ground under the pointer; over a deck it scrolls the deck.
    */
   function galaxyWheel(event) {
     const view = galaxyView;
-    if (!view.cam || view.order) {
+    if (!view.cam || view.order || event.target.closest(".galaxy-order")) {
       return;
     }
     event.preventDefault();

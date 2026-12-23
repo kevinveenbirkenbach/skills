@@ -103,7 +103,9 @@ def contents(repo: dict, rest: str) -> None:
 
 def actions(repo: dict, rest: str) -> None:
     kind, *parts = re.split(r"[/?]", rest)
-    if kind == "runs":
+    if "head_sha=" in rest and "--jq" not in argv:
+        print(json.dumps({"total_count": 1, "workflow_runs": [{"name": "ci", "workflow_id": 1, "event": "push", "status": "completed", "conclusion": "success", "html_url": "https://ci/1"}]}))
+    elif kind == "runs":
         rows(repo["runs"])
     elif parts[-1] == "logs":
         sys.stdout.write(one(repo["logs"], parts[0]))

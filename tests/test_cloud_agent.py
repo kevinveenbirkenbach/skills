@@ -66,7 +66,7 @@ class CloudAgentCase(unittest.TestCase):
         return done.stdout + done.stderr
 
     def opens(self) -> str:
-        return self.said(0, "open", "--topic", "walle-tv", "--title", "feat: tv", "--base", "main")
+        return self.said(0, "open", "--topic", "walle-tv", "--branch", "feature/walle-tv", "--title", "feat: tv", "--base", "main")
 
     def forge(self) -> dict:
         return json.loads(self.forge_file.read_text(encoding="utf-8"))
@@ -112,15 +112,17 @@ class OpenTest(CloudAgentCase):
         self.opens()
         self.assertIn("pull/1", self.opens())
         forge = self.forge()
-        self.assertEqual([(pull["draft"], pull["head"]["ref"], pull["base"]["ref"]) for pull in forge["pulls"]], [(True, "cloud/walle-tv", "main")])
-        self.assertEqual(self.git(self.work, "rev-list", "--count", "origin/main..origin/cloud/walle-tv"), "1")
+        self.assertEqual([(pull["draft"], pull["head"]["ref"], pull["base"]["ref"]) for pull in forge["pulls"]], [(True, "feature/walle-tv", "main")])
+        self.assertEqual(self.git(self.work, "rev-list", "--count", "origin/main..origin/feature/walle-tv"), "1")
         status = self.status()
         self.assertEqual((status["state"], status["session"], status["account"]), ("working", "https://claude.ai/code/session_x1", "account-2"))
 
-    def test_an_open_broken_off_after_any_step_goes_on(self) -> None:
-        self.change(down=True)
-        self.said(1, "open", "--topic", "walle-tv", "--title", "feat: tv", "--base", "main")
-        self.change(down=False)
+    def test_an_open_broken_off_at_the_look_after_the_push_or_without_its_notes_goes_on(self) -> None:
+        for broken in ("down", "readonly"):
+            self.change(**{broken: True})
+            self.said(1, "open", "--topic", "walle-tv", "--branch", "feature/walle-tv", "--title", "feat: tv", "--base", "main")
+            self.change(**{broken: False})
+        self.assertEqual((self.forge()["pulls"], self.git(self.work, "rev-list", "--count", "origin/main..origin/feature/walle-tv")), ([], "1"))
         self.opens()
         self.notes_file.unlink()
         self.opens()
@@ -138,8 +140,15 @@ class OpenTest(CloudAgentCase):
 
     def test_the_wrong_github_user_closes_the_draft_and_stops(self) -> None:
         self.settings(cloud_login="somebody-else")
-        self.assertIn("wrong GitHub user", self.said(2, "open", "--topic", "walle-tv", "--title", "t", "--base", "main"))
-        self.assertEqual((self.forge()["pulls"][0]["state"], self.status()["state"]), ("closed", "wrong-user"))
+        self.assertIn("wrong GitHub user", self.said(2, "open", "--topic", "walle-tv", "--branch", "feature/walle-tv", "--title", "t", "--base", "main"))
+        self.said(3, "step", "1", "2", "goes on")
+        self.said(3, "open", "--topic", "walle-tv", "--branch", "feature/walle-tv", "--title", "t", "--base", "main")
+        self.assertEqual(([pull["state"] for pull in self.forge()["pulls"]], self.status()["state"]), (["closed"], "wrong-user"))
+
+    def test_an_account_with_a_mail_address_never_reaches_a_comment(self) -> None:
+        self.settings(account="anna@example.org")
+        self.assertIn("a label such as account-2", self.said(2, "open", "--topic", "walle-tv", "--branch", "feature/walle-tv", "--title", "t", "--base", "main"))
+        self.assertEqual(self.forge()["pulls"], [])
 
     def test_a_pull_request_of_somebody_else_on_the_branch_is_left_alone(self) -> None:
         self.change(login="boss", uid=OPERATOR)
@@ -147,7 +156,7 @@ class OpenTest(CloudAgentCase):
         self.opens()
         self.settings(cloud_login="cloud-user")
         self.notes_file.unlink()
-        self.assertIn("belongs to boss", self.said(2, "open", "--topic", "walle-tv", "--title", "t", "--base", "main"))
+        self.assertIn("belongs to boss", self.said(2, "open", "--topic", "walle-tv", "--branch", "feature/walle-tv", "--title", "t", "--base", "main"))
         self.assertEqual(self.forge()["pulls"][0]["state"], "open")
 
     def test_a_next_agent_sees_what_the_last_one_read_and_never_answered(self) -> None:
@@ -164,8 +173,8 @@ class OpenTest(CloudAgentCase):
         self.opens()
         self.message("stop", "Stop now", FIRST)
         self.git(self.work, "commit", "--quiet", "--allow-empty", "--message", "late")
-        self.assertIn("stopped", self.said(3, "open", "--topic", "walle-tv", "--title", "feat: tv", "--base", "main"))
-        self.assertNotEqual(self.git(self.work, "ls-remote", "origin", "refs/heads/cloud/walle-tv").split()[0], self.git(self.work, "rev-parse", "HEAD"))
+        self.assertIn("stopped", self.said(3, "open", "--topic", "walle-tv", "--branch", "feature/walle-tv", "--title", "feat: tv", "--base", "main"))
+        self.assertNotEqual(self.git(self.work, "ls-remote", "origin", "refs/heads/feature/walle-tv").split()[0], self.git(self.work, "rev-parse", "HEAD"))
 
 
 class TalkTest(CloudAgentCase):
@@ -251,7 +260,7 @@ class TalkTest(CloudAgentCase):
                 self.assertNotIn(key, said)
         self.assertNotIn(key, self.forge_file.read_text(encoding="utf-8"))
         self.assertIn("a mail address", self.said(2, "ask", "--way", "w", "may I write to anna@example.org?"))
-        self.assertIn("a password", self.said(2, "open", "--topic", "walle-tv", "--title", "password=Sommer2026!x", "--base", "main"))
+        self.assertIn("a password", self.said(2, "open", "--topic", "walle-tv", "--branch", "feature/walle-tv", "--title", "password=Sommer2026!x", "--base", "main"))
         self.message("stop", "Stop now", SECOND)
         self.assertIn("Stop now", self.said(3, "answer", FIRST, key))
 
@@ -282,22 +291,22 @@ class TalkTest(CloudAgentCase):
         self.change(readonly=True)
         self.said(0, "ask", "--way", "w", "one?")
         self.change(readonly=False)
-        self.said(0, "open", "--topic", "walle-radio", "--title", "feat: radio", "--base", "main")
+        self.said(0, "open", "--topic", "walle-radio", "--branch", "feature/walle-radio", "--title", "feat: radio", "--base", "main")
         self.assertIn('"q1"', self.forge()["comments"][0]["body"])
 
     def test_a_stop_outlives_its_pull_request(self) -> None:
         self.message("stop", "Stop now", FIRST)
         self.said(3, "read")
         self.change(pulls=[{**pull, "state": "closed"} for pull in self.forge()["pulls"]])
-        self.assertIn("stopped", self.said(3, "open", "--topic", "walle-tv", "--title", "feat: tv", "--base", "main"))
+        self.assertIn("stopped", self.said(3, "open", "--topic", "walle-tv", "--branch", "feature/walle-tv", "--title", "feat: tv", "--base", "main"))
         self.assertEqual(len(self.forge()["pulls"]), 1)
         self.said(3, "step", "1", "2", "on")
 
     def test_a_stopped_agent_cannot_leave_for_another_topic(self) -> None:
         self.message("stop", "Stop now", FIRST)
-        other = ("open", "--topic", "walle-radio", "--title", "feat: radio", "--base", "main")
+        other = ("open", "--topic", "walle-radio", "--branch", "feature/walle-radio", "--title", "feat: radio", "--base", "main")
         self.assertIn("Stop now", self.said(3, *other))
-        self.assertEqual((len(self.forge()["pulls"]), self.git(self.work, "ls-remote", "origin", "refs/heads/cloud/walle-radio")), (1, ""))
+        self.assertEqual((len(self.forge()["pulls"]), self.git(self.work, "ls-remote", "origin", "refs/heads/feature/walle-radio")), (1, ""))
         self.assertEqual(self.status()["read"], [FIRST])
         self.message("go", "Go on", SECOND)
         self.said(0, *other)
@@ -315,6 +324,7 @@ class TalkTest(CloudAgentCase):
 
     def test_a_question_needs_a_way_and_an_answer_closes_it(self) -> None:
         self.said(2, "ask", "Which colour?")
+        self.said(2, "ask", "--way", "I take red")
         self.said(2, "ask", "--way", "I wait", "--operator", "fun", "May I?")
         self.said(0, "ask", "--way", "I leave it", "--operator", "money", "May I buy it?")
         self.reply("q1", "no", FIRST)
@@ -362,10 +372,10 @@ class TalkTest(CloudAgentCase):
         self.notes(wrote=self.notes()["wrote"] - 61)
         self.said(0, "read")
         self.assertEqual((writes(), self.status()["step"]["text"]), (1, "a"))
-        self.notes(wrote=self.notes()["wrote"] - 599)
+        self.notes(wrote=self.notes()["wrote"] - 540)
         self.said(0, "read")
         self.assertEqual(writes(), 1)
-        self.notes(wrote=self.notes()["wrote"] - 2)
+        self.notes(wrote=self.notes()["wrote"] - 61)
         self.said(0, "read")
         self.assertEqual(writes(), 2)
 
@@ -471,7 +481,7 @@ class EndTest(CloudAgentCase):
         done = self.tool("ask", "--way", "w", "from elsewhere?", folder=self.base)
         self.assertEqual((done.returncode, self.status()["commit"]), (0, self.git(self.work, "rev-parse", "HEAD")))
         self.git(self.base, "clone", "--quiet", str(self.base / "o" / "r.git"), str(self.base / "second"))
-        wrong = self.tool("open", "--topic", "other", "--title", "feat: other", "--base", "main", folder=self.base / "second")
+        wrong = self.tool("open", "--topic", "other", "--branch", "feature/other", "--title", "feat: other", "--base", "main", folder=self.base / "second")
         self.assertEqual((wrong.returncode, len(self.forge()["pulls"])), (2, 1))
         self.assertIn("call open there", wrong.stderr)
         self.notes_file.unlink()

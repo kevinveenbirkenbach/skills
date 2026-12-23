@@ -4,6 +4,8 @@ import json
 
 SEVERITIES = ("critical", "high", "medium", "low", "info")
 LIMIT = 100
+UNREAD = "security.unread"
+ANSWERED = (0, 1)
 
 
 def finding(lens: str, entry: dict, severity: str, rule: str, message: str) -> dict:
@@ -46,7 +48,30 @@ def catalog_findings(data: object) -> tuple[list[dict], str | None]:
     return [finding("catalogs", entry, "high", entry["rule"], entry["message"]) for entry in data], None
 
 
-PARSERS = {"quality": quality_findings, "security": security_findings, "principles": principle_findings, "performance": performance_findings, "waivers": waiver_findings,
+def told(entry: dict, *names: str) -> str:
+    """Returns:
+        The first of names the entry fills, as text; empty for none.
+    """
+    return next((str(entry[name]) for name in names if entry.get(name)), "")
+
+
+def secret_findings(data: object) -> tuple[list[dict], str | None]:
+    """Returns:
+        The secrets quality found, each under a rule of its own that names
+        the commit and the line, so one verdict never clears two of them, and
+        every file it could not read, for a skeptic to look into.
+    """
+    if not isinstance(data, dict) or not isinstance(data.get("findings"), list):
+        return [], "unreadable report"
+    found = []
+    for entry in data["findings"]:
+        commit = told(entry, "commit")[:12]
+        place = f"@{commit}:{entry.get('line')}" if commit else ""
+        found.append(finding("secrets", entry, told(entry, "severity").lower(), f"{told(entry, 'rule', 'rule_id')}{place}", told(entry, "message", "summary")))
+    return [*found, *(finding("secrets", {"path": path}, "high", UNREAD, "too large, a submodule or an unprintable name: nobody looked for a secret in it") for path in data.get("unchecked") or [])], None
+
+
+PARSERS = {"quality": quality_findings, "secrets": secret_findings, "security": security_findings, "principles": principle_findings, "performance": performance_findings, "waivers": waiver_findings,
            "catalogs": catalog_findings}
 
 
@@ -57,6 +82,8 @@ def parsed(lens: str, result: dict) -> tuple[list[dict], str | None]:
     """
     if "problem" in result:
         return [], result["problem"]
+    if lens == "secrets" and result["code"] not in ANSWERED:
+        return [], f"exit {result['code']}: {result['stderr'].strip()[-300:]}"
     try:
         data = json.loads(result["stdout"])
     except ValueError:

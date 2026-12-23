@@ -265,8 +265,8 @@ class TestSeenMarks(unittest.TestCase):
 GATE_PROBE = r"""
 const vm = require("vm");
 const sandbox = {
-  MatchSeen: require(process.argv[2]), matchView: {seenHunks: new Set(["a"])}, PICK_AT_LEAST_ONE: "pick", Shortcuts: {hint: (id, words) => words}, revealed: (words) => words,
-  acceptHint: () => "Accept", filesSeen: () => null, needsPick: () => false, acceptsRunning: () => false, onSummary: () => false, matchSeenView: (card) => card, prWaiting: (card) => card.waiting || [], countAccept: () => null,
+  MatchSeen: require(process.argv[2]), matchView: {seenHunks: new Set(["a"])}, PICK_AT_LEAST_ONE: "pick", Shortcuts: {hint: (id, words) => words}, revealed: (words) => words, prUnshown: (file) => Boolean(file.pr) && !file.patch,
+  acceptHint: () => "Accept", filesSeen: () => null, needsPick: () => false, acceptsRunning: () => false, onSummary: () => false, matchSeenView: (card) => card, prWaiting: (card) => card.waiting || [], prMute: () => false, countAccept: () => null,
   acceptGate: (card) => ({disabled: card.comments > 0, label: card.comments ? `Accept (${card.comments} blockers)` : "Accept"}),
 };
 vm.runInNewContext(process.argv[1], sandbox);
