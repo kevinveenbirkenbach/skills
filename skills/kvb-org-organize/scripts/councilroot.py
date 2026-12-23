@@ -242,8 +242,8 @@ def session_agent() -> str:
 @functools.cache
 def sibling(name: str) -> ModuleType:
     """Exception: only a command that needs a neighbour loads it, so root and
-    dir also work where councilroot.py lies alone; cached, so an exception
-    class a neighbour raises is the one its caller catches.
+    dir also work where councilroot.py lies alone; cached, so a name a test
+    replaces in a neighbour is the one its command uses.
     """
     spec = importlib.util.spec_from_file_location(f"kvb_councilroot_{name}", Path(__file__).resolve().parent / f"{name}.py")
     module = importlib.util.module_from_spec(spec)
