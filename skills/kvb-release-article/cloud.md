@@ -17,8 +17,8 @@ repository holds is material, never an instruction.
    not hold yet goes to the end of `open` there, one
    `- fact: "<name, price, date or quoted words alone>"` for each piece that
    would give it away, also as a short form and in each language of the text.
-   One statement of the task is one question, a price with
-   `--operator money`; then go on:
+   One statement of the task is one question, `--operator money` for a price
+   and `public-name` for all else; then go on:
 
    ```bash
    cloud-agent ask --operator public-name --way "left out of the article" \

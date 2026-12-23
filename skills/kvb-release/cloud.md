@@ -40,8 +40,10 @@ A breaking change raises the first number of the tag, a new feature the
 second, all else the third. A tag the task gives stands, also against that:
 name the difference in the hand-over. Channels are written in small letters
 with dashes, as their folders are, a newsletter always with its audience, but
-never with the name of a customer or person: the pull request shows it. A task
-that only names channels to leave out means all the others.
+never with the name of a customer or person: the pull request shows it. A
+channel in one language alone is `<channel>/<language>`. A task that only
+names channels to leave out means all the others. What `leave_out` names wins
+over every rule here; when it counts for one channel, write that beside it.
 
 ```yaml
 tag: v1.4.0
@@ -91,7 +93,8 @@ open:
   the end of `open` in `listen.yml`: one `fact` for each piece that would give
   it away, also as a short form and in each language of the release, for the
   check finds only what stands there. One statement of the task is one
-  question, a price with `--operator money`; then go on:
+  question, `--operator money` for a price and `public-name` for all else;
+  then go on:
 
   ```bash
   cloud-agent ask --operator public-name --way "left out of every text" \

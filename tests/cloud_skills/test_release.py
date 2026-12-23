@@ -246,7 +246,7 @@ class TestDrafts(CloudCase):
                 self.assertEqual((done.returncode, done.stdout), (1, "a channel or draft is named after the open fact of listen.yml:10\n"))
 
     def test_an_open_fact_is_found_however_the_draft_writes_it(self):
-        for fact, name, line in ((CUSTOMER, "blog/en.md", "**Example** _Works_ uses it."), (CUSTOMER, "blog/en.md", "It helps #ExampleWorks a lot."), (CUSTOMER, "blog/en.md", "> all of Example\n> Works use it"),
+        for fact, name, line in (*(("3,000", "blog/en.md", f"In {number} offices") for number in ("3000", "3.000", "3 000", "3\u202f000")), ("3 000", "blog/en.md", "In 3,000 offices"), (CUSTOMER, "blog/en.md", "**Example** _Works_ uses it."), (CUSTOMER, "blog/en.md", "It helps #ExampleWorks a lot."), (CUSTOMER, "blog/en.md", "> all of Example\n> Works use it"),
                                  ("L'Atelier", "blog/en.md", "Chez L\u2019Atelier"), ("M\u00fcller & Co", "newsletter/en.html", "<p>M&uuml;ller &amp;&nbsp;Co</p>"), (CUSTOMER, "newsletter/en.html", "<p>Fast</p><!-- Example Works -->")):
             with self.subTest(line=line):
                 listen = MAILED if name.endswith("html") else LISTEN
@@ -261,6 +261,13 @@ class TestDrafts(CloudCase):
                 self.write({**GOOD, "listen.yml": LISTEN.replace(f'- fact: "{CUSTOMER}"', lines), "blog/en.md": f"It helps {CUSTOMER} every day.\n"})
                 wanted = f'listen.yml:{row}: a fact is written as fact: "words" on one line\n' if row else "blog/en.md:1: holds the open fact of listen.yml:10\n"
                 self.assertIn(wanted, self.check(*NAMED).stdout)
+
+    def test_a_channel_in_one_language_needs_no_draft_in_the_others(self):
+        listen = LISTEN.replace("[en]", "[en, fr]").replace("mastodon]", "mastodon/en]")
+        self.write({**GOOD, "listen.yml": listen, "blog/fr.md": "Restaurer prend 40 s au lieu de 90 s\n"})
+        self.assertEqual(self.check(*NAMED, "blog/fr.md=5-20w").returncode, 0)
+        self.write({**GOOD, "listen.yml": listen, "blog/fr.md": "Restaurer prend 40 s au lieu de 90 s\n", "mastodon/fr.txt": POST})
+        self.assertEqual(self.check(*NAMED, "blog/fr.md=5-20w", "mastodon/fr.txt=1-500c").stdout, "mastodon/fr.txt: listen.yml asks for no mastodon/fr\n")
 
     def test_a_list_with_comments_and_empty_lines_is_read_to_its_end(self):
         channels = "channels:\n  - changelog  # the entry\n\n  # short\n  - blog\n# public\n  - mastodon\n  - whatsapp"

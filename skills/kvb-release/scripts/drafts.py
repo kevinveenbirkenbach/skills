@@ -10,9 +10,10 @@
 Checks:
     listen.yml: holds tag, languages, audience, highlights, leave_out,
         channels, assumptions and open; a draft is named for each channel but
-        the changelog in each language, and none for another one. A list is
-        `[a, b]` on one line or one `- a` a line, a fact `fact: "words"` on
-        one line; another way to write them is a finding.
+        the changelog in each language, for a channel written
+        CHANNEL/LANGUAGE in that one alone, and none for another one. A list
+        is `[a, b]` on one line or one `- a` a line, a fact `fact: "words"`
+        on one line; another way to write them is a finding.
     brief.yml: each line with a number or a link ends with its place,
         ` # PATH:LINE`, ` # PATH:FIRST-LAST` or ` # COMMIT-OR-TAG`, several
         split by spaces. The place, read from HEAD and never from the working
@@ -30,7 +31,8 @@ Checks:
     brief.yml, each draft and its name, what CHANGELOG.md holds in HEAD above
         its newest version, and each commit no remote has yet: hold no `fact:` that
         listen.yml lists as open, in any letter case, over line breaks and
-        Markdown marks. The channel changelog needs that file.
+        Markdown marks, a number with any thousands separator. The channel
+        changelog needs that file.
     --drafts: lies outside --repo.
     A number written as a word and what a number means stay unchecked.
 
@@ -296,7 +298,9 @@ def unlisted(text: str) -> Iterator[str]:
 
 
 def pattern(words: str) -> re.Pattern[str]:
-    parts = [re.sub("['\u2019]", "['\u2019]", re.escape(word)) for word in words.split()]
+    whole = re.sub(r"(?<=\d)[\s.,'\u2019](?=\d{3}(?!\d))", "", words)
+    parts = [re.sub("['\u2019]", "['\u2019]", re.escape(word)) for word in whole.split()]
+    parts = [re.sub(r"\d(?=(?:\d{3})+(?!\d))", "\\g<0>[\\\\s.,'\u2019]?", part) for part in parts]
     return re.compile(rf"(?<![^\W_]){r'[\s>*_+-]*'.join(parts)}(?![^\W_])", re.IGNORECASE)
 
 
@@ -327,7 +331,8 @@ def slots(listen: str) -> set[str]:
         CHANNEL/LANGUAGE of each draft listen.yml asks for.
     """
     languages = listed(listen, "languages")
-    return {f"{channel}/{language}" for channel in listed(listen, "channels") if channel != CHANGELOG for language in languages}
+    channels = [channel for channel in listed(listen, "channels") if channel != CHANGELOG]
+    return {channel if "/" in channel else f"{channel}/{language}" for channel in channels for language in languages}
 
 
 def unasked(listen: str, drafts: list[Draft]) -> Iterator[str]:

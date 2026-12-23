@@ -34,10 +34,10 @@ git fetch --tags origin
 
 - A number, a price, a date, a promise, a quote or the name of a customer or
   another person that only the task text gives stays out of the entry, which
-  everybody can read. One statement of the task is one question, a price with
-  `--operator money`; then go on. When `kvb-release` runs you, do step 3 of its
-  `cloud.md` instead: one question for all texts. The question is public too
-  and never holds the fact:
+  everybody can read. One statement of the task is one question,
+  `--operator money` for a price and `public-name` for all else; then go on.
+  When `kvb-release` runs you, do step 3 of its `cloud.md` instead: one question
+  for all texts. The question is public too and never holds the fact:
 
   ```bash
   cloud-agent ask --operator public-name --way "left out of the entry" \
@@ -72,6 +72,6 @@ other than on the laptop, the entry goes into `CHANGELOG.md` on your branch:
    push your own branch only when this finds nothing:
    `git log -U0 HEAD --not --remotes | grep -inFf <file>`. Correct a commit
    with `git commit --amend`: a push publishes a later correction together with
-   what it corrects. No commit message quotes a fact, a hand-back neither.
+   what it corrects. No commit message quotes a fact.
 
 Never touch a version file, set a tag or run `pkgmgr release` here.
