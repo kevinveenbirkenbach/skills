@@ -16,5 +16,5 @@ the `track.py` whose path `SKILL.md` shows:
   `git diff origin/<base of your pull request>...HEAD -- <path>` shows it. Any
   other hole and every leaked secret stays untouched: a public fix would show
   it. An ack stays in this session, so ack what you put into your answer.
-- For a refused kind, and only for that, write once:
+- When a kind was refused, and only then, write once for both:
   `cloud-agent ask --way "changed nothing" --operator access "This session may not read the alerts of this repository. Please look at the Security tab."`

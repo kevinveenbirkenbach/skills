@@ -49,8 +49,8 @@ file holds:
 - `--rules` needs the `kvb-git-hotfix` skill beside this one.
 
 **Done for now** is: the last look before your acks named every run of your
-newest commit green, every line is acked, a last `poll` has no news, and every
-refused target is named as open. A
+newest commit green, if you had one, every line is acked, a last `poll` has no
+news, and every refused target (exit 3) is named as open. A
 branch, an issue list, alerts, comments or a log never end by themselves; say
 until when you looked.
 

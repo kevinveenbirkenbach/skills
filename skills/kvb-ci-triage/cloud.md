@@ -6,7 +6,7 @@ verdict names the commit instead of sidetree and funnel, a failure reproduced
 here stands for a refused artifact, and grep does where there is no graph tool.
 
 - **0. Which run, and whose?** Read `cloud.md` of the `kvb-ci-observe` skill
-  and ask its `track.py` first: `add pr <owner/repo> <number>` prints a target
+  and ask its `scripts/track.py` first: `add pr <owner/repo> <number>` prints a target
   id and whose branch it is, `poll <target>` names each red run and prints the
   fingerprints you ack in step 7. `not yours`: do what that file says and
   stop. Then `ci_failures.py <run>` saves the logs. When `behind` is not 0,
