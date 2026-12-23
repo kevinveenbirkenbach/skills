@@ -301,7 +301,7 @@ class TestCleanCloud(CloudCase):
         self.assertEqual((done.returncode, done.stdout, len(done.stderr.splitlines())), (2, "", 1))
 
     def test_a_waiver_the_branch_adds_never_reads_clean(self):
-        self._commit({"load.py": UNSAFE.replace("(text)\n", "(text)  # nocheck: security.eval -- agreed\n")})
+        self._commit({"load.py": UNSAFE.replace("(text)\n", "(text)  # nocheck: security.unsafe -- agreed\n")})
         code, steps, details, last = self._clean()
         self.assertEqual((code, steps["quality"], shlex.split(last)[3]), (1, "1", "open"))
         self.assertEqual(details["quality"][0].split("\t")[0], "load.py:2")

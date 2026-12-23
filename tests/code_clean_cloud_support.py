@@ -28,7 +28,7 @@ LONG = "def report(rows):\n    lines = []\n" + "".join(f"    lines.append(rows[{
 BLOCK = "".join(f"    total_{n} = rows[{n}]['price'] * rows[{n}]['count'] + rows[{n}]['shipping']\n" for n in range(9))
 INVOICE = f"def invoice(rows):\n{BLOCK}    return total_0 + total_8\n"
 COPY = INVOICE.replace("invoice", "quote")
-UNSAFE = "def load(text):\n    return eval(text)\n"
+UNSAFE = "def load(text):\n    return unsafe(text)\n"
 OLD = COMMENT + "\n\n" + DEFAULT
 EVERY = OLD + "\n\n" + LONG
 REPAIRED = {
@@ -85,19 +85,20 @@ def quality(args: list[str]) -> int:
             beside a report without a finding.
         QUALITY_PRINTS: environment; what to print in place of the report.
     """
-    if "QUALITY_FAILS" in os.environ:
+    problem, text = os.environ.get("QUALITY_FAILS"), os.environ.get("QUALITY_PRINTS")
+    if problem is not None:
         report([], [], [])
-        print(os.environ["QUALITY_FAILS"], file=sys.stderr)
+        print(problem, file=sys.stderr)
         return 2
-    if "QUALITY_PRINTS" in os.environ:
-        print(os.environ["QUALITY_PRINTS"])
+    if text is not None:
+        print(text)
         return 0
     rows: dict[bool, list[dict]] = {False: [], True: []}
     for path in git_here("diff", "-z", "--name-only", "--diff-filter=d", args[args.index("--base") + 1], "HEAD").split("\0")[:-1]:
         for line, text in enumerate(git_here("show", f"HEAD:{path}").splitlines(), 1):
-            if "eval(" in text:
-                rows["nocheck" in text].append({"path": path, "line": line, "rule": "security.eval"})
-    fixed = {"severity": "high", "summary": "eval", "value": None, "commit": None}
+            if "unsafe(" in text:
+                rows["nocheck" in text].append({"path": path, "line": line, "rule": "security.unsafe"})
+    fixed = {"severity": "high", "summary": "unsafe", "value": None, "commit": None}
     report([{**fixed, **row} for row in rows[False]], rows[True], [git_here("remote", "get-url", "origin").strip()])
     return 1 if rows[False] else 0
 
