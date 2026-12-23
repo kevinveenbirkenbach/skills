@@ -99,7 +99,19 @@ class Branch:
         self.locks: dict[tuple[str, PurePosixPath], list[tuple[str, str]]] = {}
         for path in sorted(self.forms.keys() & self.after.keys()):
             self.locks.setdefault((self.forms[path].lock, PurePosixPath(path).parent), []).append((path, self.after[path]))
+        self.settings = self.served()
         self.own = {name for path, blob in self.before.items() if marks.own_licence(path) for name in marks.own_holders(self.text(blob))}
+
+    def served(self) -> dict[tuple[str, PurePosixPath], dict[str, str]]:
+        """Returns:
+            What manifests.redirected reads from the settings files of a
+            folder, by the public registry they replace and that folder.
+        """
+        named: dict[tuple[str, PurePosixPath], dict[str, str]] = {}
+        for path, name in ((path, name) for path in sorted(self.after) for name in manifests.SETTINGS if f"/{path}".endswith(f"/{name}")):
+            folder = PurePosixPath("./" + path.removesuffix(name))
+            named.setdefault((manifests.SETTINGS[name], folder), {}).update(manifests.redirected(self.text(self.after[path])))
+        return named
 
     def include(self) -> None:
         """Take in the files that a requirements file names, whatever they
@@ -139,6 +151,18 @@ class Branch:
                 self.named[path, blob] = []
                 self.broken[path] = f"{lost}: {error}"
         return self.named[path, blob]
+
+    def homed(self, need: manifests.Need, path: str) -> manifests.Need:
+        """Returns:
+            The package with the registry it is installed from, as the nearest
+            settings file beside or above path names it.
+        """
+        scope = need.name.split("/")[0] if need.name.startswith("@") else ""
+        for folder in PurePosixPath(path).parents:
+            named = self.settings.get((need.registry, folder), {})
+            if scope in named or "" in named:
+                return need._replace(registry=manifests.source(named.get(scope) or named[""]))
+        return need
 
     def locked(self, need: manifests.Need, path: str) -> list[manifests.Need]:
         """Returns:
@@ -253,7 +277,7 @@ def packages(branch: Branch) -> list[Package]:
             old = branch.needs(file.path, file.before, "what it named before cannot be read, so each package counts as new")
             for need, was in manifests.raised(old, branch.needs(file.path, file.after, "its packages cannot be read")):
                 for exact in [need] if need.version else branch.locked(need, file.path):
-                    gathered(found, exact, was, file.path)
+                    gathered(found, branch.homed(exact, file.path), was, file.path)
     return list(found.values())
 
 

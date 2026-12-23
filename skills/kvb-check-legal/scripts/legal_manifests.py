@@ -26,6 +26,8 @@ PEP_508 = re.compile(r"\s*([A-Za-z0-9][\w.-]*)\s*(?:\[[^\]]*\])?\s*(@\s*\S+|[^;]
 EXACT_PYPI = re.compile(r"={2,3}\s*([\w.!+-]+)")
 # pip takes any start of an option that is unique, and the short ones without a blank
 INDEX = re.compile(r"(?:-[if]|--(?:i|ex|f)[\w-]*)[\s=]*(\S+)")
+SETTINGS = {".npmrc": NPM, ".yarnrc": NPM, ".yarnrc.yml": NPM, "uv.toml": PYPI, ".cargo/config.toml": CRATES, ".cargo/config": CRATES}
+SETTING = re.compile(r"""(?m)^\s*(?:(@[^:\s]+):)?(?:registry|npmRegistryServer|(?:default-|extra-)?index(?:-url)?|url)[ \t:=]+\[?\s*["']?([^\s"',\]]+)""")
 INCLUDE = re.compile(r"(?m)^[ \t]*(?:-[rc]|--(?:r|c)[\w-]*)[ \t=]*([^\s#]+)")
 EDITABLE = re.compile(r"(?:-e|--editable)[\s=]+(.+)")
 ELSEWHERE_KEYS = ("git", "path", "url", "file", "registry", "registry-index", "source", "index")
@@ -59,6 +61,15 @@ def source(address: str) -> str:
     host = parts.hostname or ""
     public = PUBLIC.get(host) or PUBLIC.get(f"{host}{parts.path.rstrip('/')}")
     return public if public and "\\" not in address and parts.port in (None, 443) else bare
+
+
+def redirected(settings: str) -> dict[str, str]:
+    """Returns:
+        The registry a settings file names, by the scope of the packages it
+        serves, "" for all others; one beside the public registry counts.
+    """
+    named = SETTING.findall(settings)
+    return dict(named) | {scope: address for scope, address in named if source(address) not in PUBLIC.values()}
 
 
 def at(data: dict, *keys: str) -> dict:
@@ -382,7 +393,7 @@ UNREAD = (
     "go.mod", "go.sum", "go.work", "gemfile", "gemfile.lock", "gems.rb", "gems.locked", "*.gemspec", "composer.json", "composer.lock", "pom.xml", "build.gradle*", "gradle.lockfile",
     "libs.versions.toml", "*.csproj", "*.fsproj", "*.vbproj", "*.nuspec", "directory.packages.props", "packages.config", "packages.lock.json", "paket.dependencies", "paket.lock",
     "setup.py", "setup.cfg", "environment.y*ml", "conda-lock.yml", "pixi.toml", "pixi.lock", "bun.lock", "bun.lockb", "deno.json", "deno.jsonc", "deno.lock", "jsr.json",
-    "pnpm-workspace.yaml", ".yarnrc.yml", ".npmrc", "requirements.y*ml", "galaxy.yml", "bower.json", "mix.exs", "mix.lock", "pubspec.yaml", "pubspec.lock", "package.swift",
+    "pnpm-workspace.yaml", ".yarnrc", ".yarnrc.yml", ".npmrc", "uv.toml", "requirements.y*ml", "galaxy.yml", "bower.json", "mix.exs", "mix.lock", "pubspec.yaml", "pubspec.lock", "package.swift",
     "package.resolved", "podfile", "podfile.lock", "*.podspec", "cartfile", "conanfile.*", "vcpkg.json", "flake.nix", "flake.lock", "renv.lock", "description", "cpanfile",
     "rebar.config", "*.cabal", "stack.yaml", "build.sbt", "module.bazel", "shard.yml",
 )

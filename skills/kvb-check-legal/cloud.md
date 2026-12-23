@@ -22,7 +22,7 @@ container image or CI action is a row of its own.
 
 - **One line, `nothing licence-relevant`, on the first run**, and nothing of the
   above: the check is done, and no other file has to be read. Your report is
-  that line, and your next command, with the number of files it names, is
+  that line and this command, which you run with the number of files it names:
 
   ```bash
   cloud-agent skill kvb-check-legal not-needed 'nothing in scope in <n> changed files'
@@ -64,15 +64,16 @@ If you made none of them, go on with step 4. Else give all of them together to
 one fresh subagent, a reader that has not seen your reasons, with the rows, the
 files, the original and the project's licence. It tries to refute each one with
 evidence. What it refutes is a blocker or finding again. Without a way to start
-such a reader these rows stay open, so then leave a part out without writing a
-replacement.
+such a reader these rows stay open; code you left out then gets no replacement
+of your own.
 
 ## 4. A blocker does not wait
 
 1. Take the way that can be undone: leave the foreign part out, or take
-   another package, and commit that; step 3 tries what you write in its place.
-   Never change the project's licence, and never accept or permit anything in
-   the owner's name.
+   another package, and commit that. Code you write yourself after reading the
+   original goes through step 3, the calls to another package do not. Never
+   change the project's licence, and never accept or permit anything in the
+   owner's name.
 2. A commit you have not pushed yet is rewritten without the part. A pushed one,
    which `git branch -r --contains <sha>` finds in a branch, stays as it is:
    name it, so that it is squashed away before the merge.
@@ -113,6 +114,6 @@ cloud-agent skill kvb-check-legal clean|open|not-needed '<counts or reason>'
 ```
 
 Run it as your next command; it writes the verdict below the pull request.
-Counts name the table lines of the last run and what went before: `3 rows: 3
-notes; 1 blocker left out`. Where `cloud-agent` is missing or refuses, the line
-and your questions stand in your answer instead.
+Counts name the rows that stand now, your own among them, and then what is
+gone: `3 rows: 3 notes; 1 blocker left out`. Where `cloud-agent` is missing or
+refuses, the line and your questions stand in your answer instead.

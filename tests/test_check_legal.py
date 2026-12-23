@@ -23,7 +23,7 @@ import legal_registry
 import legal_scope
 
 LICENCE = "MIT License\n\nCopyright (c) 2026 Own Holder\n"
-GPL_HEAD = "# Copyright (C) 2006 Foreign Writer <writer@example.org>\n# Distributed under the GNU General\n# Public License, version 2.0.\nfoo() { :; }\n"
+GPL_HEAD = "# Copyright (C) 2006 Foreign Writer <writer@example.org>\n# You may use this file as the GNU General\n# Public License, version 2.0, allows.\nfoo() { :; }\n"
 WOFF = b"wOF2\0\1\0\0"
 NPM = {"/lodash/4.17.21": {"version": "4.17.21", "license": "MIT", "repository": {"url": "git+https://github.com/lodash/lodash.git"}}}
 
@@ -40,7 +40,9 @@ class Asked(http.server.BaseHTTPRequestHandler):
             self.server.over.wait(30)
             return
         body = self.server.held.get(self.path, 404)
-        self.send_response(body if isinstance(body, int) else 200)
+        self.send_response(body if isinstance(body, int) else 302 if isinstance(body, str) else 200)
+        if isinstance(body, str):
+            self.send_header("Location", body)
         self.end_headers()
         self.wfile.write(json.dumps(body).encode())
 
@@ -63,7 +65,7 @@ class LegalCase(unittest.TestCase):
         for patch in (
             mock.patch.dict(legal_registry.HOMES, dict.fromkeys(legal_registry.HOMES, home)),
             mock.patch.dict(legal_registry.PAUSE_S, dict.fromkeys(legal_registry.PAUSE_S, 0)),
-            mock.patch.dict(os.environ, {"no_proxy": "127.0.0.1", "NO_PROXY": "127.0.0.1"}),
+            mock.patch.dict(os.environ, {"no_proxy": "127.0.0.1,localhost", "NO_PROXY": "127.0.0.1,localhost"}),
         ):
             patch.start()
             self.addCleanup(patch.stop)
@@ -124,7 +126,7 @@ class TestNothingInScope(LegalCase):
         self.on_main({"old/a.woff2": WOFF, "old/prompt.sh": GPL_HEAD, "go.mod": "module x\n"})
         (self.repo / "new").mkdir()
         self.git("mv", "old/a.woff2", "new/a.woff2")
-        self.commit({"old/prompt.sh": GPL_HEAD.replace("version 2.0.", "version 2.0") + "bar() { :; }\n"})
+        self.commit({"old/prompt.sh": GPL_HEAD.replace("allows.", "allows") + "bar() { :; }\n"})
         self.assertEqual(self.rows(), set())
 
     def test_an_address_nobody_outside_answers_on_is_none(self):
@@ -285,6 +287,26 @@ class TestPackages(LegalCase):
                 self.assertEqual({row["name"]: (row["registry"], bool(row["not_read"])) for row in self.report()["packages"]}, {name: (home, True) for name, home in wanted.items()})
         self.assertEqual(self.server.asked, [])
 
+    def test_a_registry_named_in_a_settings_file_is_not_the_public_one(self):
+        other = "https://packages.example/index"
+        self.on_main({
+            ".npmrc": f"@ours:registry={other}\n", "all/.npmrc": f"registry = {other}\n@open:registry=https://registry.npmjs.org/\n", "yarn/.yarnrc.yml": f'npmRegistryServer: "{other}"\n',
+            "py/uv.toml": f'[[index]]\nurl = "{other}"\n', ".cargo/config.toml": f'[source.mirror]\nregistry = "{other}"\n',
+        })
+        self.server.held = {"/@open%2Fd/1.0.0": {"version": "1.0.0", "license": "MIT"}, "/e/1.0.0": {"version": "1.0.0", "license": "MIT"}}
+        self.commit({
+            "package.json": '{"dependencies": {"@ours/a": "1.0.0", "e": "1.0.0"}}', "all/package.json": '{"dependencies": {"b": "^1.0.0", "@open/d": "1.0.0"}}', "yarn/package.json": '{"dependencies": {"c": "1.0.0"}}',
+            "py/requirements.txt": "f==1.0\n", "rust/Cargo.toml": '[dependencies]\ng = "=1.0.0"\n',
+        })
+        self.assertEqual({name: (row["registry"], row["licence"], bool(row["not_read"])) for name, row in self.packages().items()}, dict.fromkeys(("@ours/a", "b", "c", "f", "g"), (other, "", True)) | dict.fromkeys(("@open/d", "e"), ("npm", "MIT", False)))
+
+    def test_a_registry_that_sends_the_question_to_another_host_is_not_followed(self):
+        self.server.held = {"/a/1.0.0": f"http://localhost:{self.server.server_port}/a", "/a": {"version": "1.0.0", "license": "MIT"}, "/b/1.0.0": "/b", "/b": {"version": "1.0.0", "license": "MIT"}}
+        self.commit({"package.json": '{"dependencies": {"a": "1.0.0", "b": "1.0.0"}}'})
+        told = self.packages()
+        self.assertEqual((told["a"]["licence"], "another host" in told["a"]["not_read"], told["b"]["licence"]), ("", True, "MIT"))
+        self.assertNotIn("/a", self.server.asked)
+
     def test_no_login_and_no_key_of_an_address_is_shown(self):
         self.commit({
             "package.json": '{"dependencies": {"a": "git+https://bot:s3cret@code.example/a.git?token=s3cret"}}', "Cargo.toml": '[dependencies]\nb = { git = "https://s3cret@code.example/b" }\n',
@@ -370,7 +392,7 @@ class TestFiles(LegalCase):
 
     def test_a_copyright_line_counts_in_the_forms_people_write(self):
         forms = {
-            "a.js": b"/*! Lib v3.7.1 | (c) Other Foundation and contributors | lib.example/license */", "b.go": b"// Copyright The Other Authors", "c.c": b"/* Copyright Jo Other, 2010 */",
+            "a.js": b"/* a library | (c) Other Foundation and contributors */", "b.go": b"// Copyright The Other Authors", "c.c": b"/* Copyright Jo Other, 2010 */",
             "d.py": "# Copyright © 2006 Jo Other".encode("latin-1"), "e.js": b"// Copyright (c) 2020 O'Other Media", "f.sh": b"# SPDX-FileCopyrightText: Jo Other",
         }
         self.commit(forms | {"g.md": "# Copyright headers\n\n(c) the third case\n"})

@@ -17,7 +17,7 @@ import urllib.request
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from typing import NamedTuple
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 HOMES = {"npm": "https://registry.npmjs.org", "pypi": "https://pypi.org", "crates": "https://crates.io"}
 NAME = re.compile(r"(?:@[\w~-][\w.~-]*/)?[\w~-][\w.~-]*")
@@ -58,6 +58,22 @@ class Unanswered(Exception):
         self.silent = silent
 
 
+class Stay(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, asked: urllib.request.Request, *answer: object) -> urllib.request.Request | None:
+        """Args:
+            answer: ends with the address the registry names in its place.
+
+        Raises:
+            Unanswered: that address is on another host, which is not asked.
+        """
+        if urlsplit(answer[-1])[:2] != urlsplit(asked.full_url)[:2]:
+            raise Unanswered("the registry sent the question on to another host", silent=False)
+        return super().redirect_request(asked, *answer)
+
+
+ASK = urllib.request.build_opener(Stay).open
+
+
 def shown(text: object, most: int) -> str:
     """Returns:
         The text on one line without control characters, without the login
@@ -84,7 +100,7 @@ def address(registry: str, name: str, version: str) -> str:
     return f"{base}/{version}" if version else base
 
 
-def fetched(url: str, home: str, wanted: str) -> dict:
+def fetched(url: str, wanted: str) -> dict:
     """Args:
         wanted: the media type to ask for.
 
@@ -93,16 +109,14 @@ def fetched(url: str, home: str, wanted: str) -> dict:
     """
     asked = urllib.request.Request(url, headers={"User-Agent": "licence-scope (reads the licence of a version)", "Accept": wanted})
     try:
-        with urllib.request.urlopen(asked, timeout=TIMEOUT_S) as answer:
-            place, body = answer.geturl(), received(answer)
+        with ASK(asked, timeout=TIMEOUT_S) as answer:
+            body = received(answer)
     except urllib.error.HTTPError as error:
         problem = ABSENT if error.code == 404 else f"the registry answered {error.code}"
         raise Unanswered(problem, silent=error.code == 429 or error.code >= 500) from error
     except (OSError, http.client.HTTPException, ValueError) as error:
         reason = error.reason if isinstance(error, urllib.error.URLError) else error
         raise Unanswered(f"the registry gave no answer: {shown(reason, SHOWN)}", silent=True) from error
-    if not place.startswith(f"{home}/"):
-        raise Unanswered("the registry sent the question on to another host", silent=False)
     try:
         data = json.loads(body)
     except (ValueError, RecursionError) as error:
@@ -208,7 +222,7 @@ class Registry:
                 raise Unanswered("not asked, the time for questions was over", silent=False)
             time.sleep(PAUSE_S[self.name])
             try:
-                data = fetched(address(self.name, name, version), HOMES[self.name], wanted)
+                data = fetched(address(self.name, name, version), wanted)
             except Unanswered as error:
                 problem, self.silences = error, self.silences + 1 if error.silent else 0
                 if not error.silent:
