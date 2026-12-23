@@ -54,7 +54,8 @@ SEPARATORS = {"&&", "||", ";", "|", "&"}
 BODY_FILE = ("--body-file", "-F")
 INLINE = ("--body", "-b")
 REFUSED = 2
-CODE = tuple(re.compile(rf"(?<![\\`])(`+)(?!`){inside}*?(?<!`)\1(?!`)") for inside in (r"[^\n]", r"(?:[^\n]|\n(?!\s*\n))"))
+BLOCK = re.compile(r"\n(?=[ \t]*(?:\n|[-*+][ \t]|\d+[.)][ \t]|#{1,6}[ \t]|[|<]|`{3}|~{3}|[-=*_]+[ \t]*(?:\n|$)))")
+CODE = re.compile(r"(?<![\\`])(`+)(?!`).*?(?<!`)\1(?!`)", re.DOTALL)
 MARKS = str.maketrans("", "", "*_~[<\\")
 CLOSING = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b:?\s+((?:https://github\.com/)?[\w./-]{0,200}?(?:#|/issues/|\bGH-)(\d+))", re.IGNORECASE)
 PR_CALL = re.compile(r"\bgh\s+pr\s+(create|edit)\b")
@@ -117,14 +118,17 @@ def cloud() -> bool:
     return os.environ.get("CLAUDE_CODE_REMOTE") == "true"
 
 
-def strays(text: str, closes: list[int]) -> list[str]:
-    """Returns:
-        What GitHub would close on the merge of text beyond closes. Code
-        marks keep a number from closing, other markdown does not; which
-        marks pair across a line break depends on the block, so a number
-        counts as code only when both readings say so.
+def strays(texts: list[str], closes: list[int]) -> list[str]:
+    """Args:
+        texts: each stands in the body as a block of its own.
+
+    Returns:
+        What GitHub would close on the merge beyond closes. Code marks keep a
+        number from closing, other markdown does not, and marks pair inside
+        one paragraph, list item or table row only.
     """
-    found = (match.groups() for code in CODE for match in CLOSING.finditer(code.sub("", text).translate(MARKS)))
+    blocks = (CODE.sub("\0", block).translate(MARKS) for text in texts for block in BLOCK.split(text))
+    found = (match.groups() for block in blocks for match in CLOSING.finditer(block))
     return sorted({whole for whole, number in found if whole != f"#{number}" or int(number) not in closes})
 
 
@@ -161,10 +165,10 @@ def render(args: argparse.Namespace) -> int:
         what=args.what, why=args.why, confidence=table, proven=args.proven, derived=args.derived, open_points=args.open,
         kept=kept_sections(args.repo), closes=args.closes, footer=args.footer,
     )
-    own = "\n".join((args.what, args.why, table, *args.proven, *args.derived, *args.open, *args.footer))
+    own = [args.what, args.why, table, *args.proven, *args.derived, *args.open, *args.footer]
     beyond = strays(own, args.closes) if cloud() else []
     if beyond:
-        print(f"body: the merge would also close {', '.join(beyond)}; put the number in code marks on one line, or name it with --closes when this change solves it", file=sys.stderr)
+        print(f"body: the merge would also close {', '.join(beyond)}; put the number in code marks, or name it with --closes when this change solves it", file=sys.stderr)
         return REFUSED
     args.out.write_text(seal(text.rstrip("\n") + "\n"), encoding="utf-8")
     print(f"body: wrote {args.out}")

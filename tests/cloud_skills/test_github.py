@@ -182,11 +182,12 @@ class TestBody(CloudCase):
             ("Reported as: crash after closes #1", "#1"), ("does not yet fix: #13", "#13"), ("see fixes other/repo#12", "other/repo#12"),
             ("Resolved https://github.com/me/demo/issues/5", "https://github.com/me/demo/issues/5"), ("fixes <https://github.com/o/r/issues/5>", "https://github.com/o/r/issues/5"),
             ("the key `` ` `` fixes #13 in `` ` `` mode", "#13"), ("a \\` fixes #13 \\` b", "#13"), ("_Fixes #13_", "#13"), ("**Fixes** \\#13", "#13"), ("fixes [#13](x)", "#13"), ("Closes GH-13", "GH-13"),
-            ("runs `make\ntest` fixes #13 `now`", "#13"), ("- a ` b\n- fixes #13 ` c", "#13"), ("a ` b\n\nfixes #13 ` c", "#13"), ("runs `make\ntest` and `fixes #13`", ""),
+            ("runs `make\ntest` fixes #13 `now`", "#13"), ("- a ` b\n- fixes #13 ` c", "#13"), ("a ` b\n\nfixes #13 ` c", "#13"), ("- target `foo'\n- runs `make\ntest` fixes #13 `now`", "#13"), ("```\na\n```\nfixes #13", "#13"),
+            ("- target `foo'\n- the words `fixes #1` stand", ""), ("fixes `the` #1", ""), ("runs `make\ntest` and `fixes #13`", ""),
             ("this fixes #12", ""), ("fixes `#1`, not #2", ""), ("the words `fixes #1` stand there", ""), ("the words ``fix ` closes #1`` stand there", ""),
         ):
             with self.subTest(text=text):
-                done = self.render(SCORE, "--open", text)
+                done = self.render(SCORE, "--what", "No rule for target `foo'", "--open", text)
                 self.assertEqual((done.returncode, self.out.exists()), (2, False) if stray else (0, True), done.stderr)
                 self.assertIn(f"also close {stray};" if stray else "", done.stderr)
                 self.out.unlink(missing_ok=True)
