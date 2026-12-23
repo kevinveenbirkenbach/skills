@@ -1,8 +1,6 @@
 ---
 name: kvb-org-parallel
-metadata:
-  cloud: true
-description: Run disjoint sidetrees until 90/5, else propose. Trigger when delegating or parallelizing.
+description: Run disjoint work in sidetrees until 90/5, else propose. Trigger when delegating or parallelizing.
 ---
 
 # Parallel
