@@ -12,12 +12,15 @@ Args:
         --proven, --derived, --open, --closes, --footer: repeatable lines;
             --closes takes an issue number.
         --out: the body file for `gh pr create --body-file`.
+        In a cloud session (CLAUDE_CODE_REMOTE=true) without Quality the
+        table holds the --score values as given and says so; --commits is
+        not read then.
     hook: the pre-bash handler of kvb-org-organize hooks.py; the hook event
         arrives on stdin.
 
 Returns:
     render: 0 with the file written; 2 when Quality's score.py or its
-        interpreter is missing or prints no table.
+        interpreter is missing on the laptop or prints no table.
     hook: 2 with the reason on stderr for `gh pr create` without
         --body-file, any inline --body, or `gh pr edit` with a body flag,
         whose body file does not end in the marker of an unchanged render;
@@ -90,6 +93,25 @@ def confidence(repo: Path, score: str, commits: str | None) -> str:
     return done.stdout.strip()
 
 
+def as_given(score: str) -> str:
+    """Returns:
+        The --score values as a table, for a cloud session without Quality.
+    """
+    words = shlex.split(score)
+    names, values = words[::2], words[1::2]
+    if len(names) != len(values) or not all(name.startswith("--") for name in names):
+        raise LookupError("--score takes `--name value` pairs")
+    rows = "\n".join(f"| {name[2:]} | {value} |" for name, value in zip(names, values, strict=True))
+    return f"As the agent gave them; Quality, which computes score and gate, is not in this cloud session.\n\n| Value | Given |\n| --- | --- |\n{rows}"
+
+
+def table_of(args: argparse.Namespace) -> str:
+    if os.environ.get("CLAUDE_CODE_REMOTE") == "true" and not (quality_score().is_file() and shutil.which(QUALITY_PYTHON)):
+        print("body: Quality is not in this cloud session; the table holds the values as given", file=sys.stderr)
+        return as_given(args.score)
+    return confidence(args.repo, args.score, args.commits)
+
+
 def seal(text: str) -> str:
     return f"{text}{MARKER.format(digest=hashlib.sha256(text.encode()).hexdigest())}\n"
 
@@ -101,7 +123,7 @@ def sealed(text: str) -> bool:
 
 def render(args: argparse.Namespace) -> int:
     try:
-        table = confidence(args.repo, args.score, args.commits)
+        table = table_of(args)
     except LookupError as error:
         print(f"body: {error}", file=sys.stderr)
         return REFUSED
