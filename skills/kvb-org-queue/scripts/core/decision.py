@@ -127,8 +127,9 @@ def evaluate(entries: list[dict], view: Pass, *,
       entry whose holder has not polled for CLAIM_SECONDS reserves nothing
       and comes last. An entry passes a waiting entry of its line whose need, cap or
       floor no job's end changes (startable()) and takes its place in that line. An entry
-      resting() in line, a hotfix too, reserves, drains and holds back
-      nothing until its line frees; while the drain rests, the first
+      resting() in line or for a slot of its own kind, a hotfix too,
+      reserves, drains and holds back nothing until that frees; while the
+      drain rests, the first
       blocked entry of the order that could start and does not rest
       reserves in its place (requirement 288); one a light run passed keeps its slot as above.
       Before all of it every absolute entry the live guard, the host, the

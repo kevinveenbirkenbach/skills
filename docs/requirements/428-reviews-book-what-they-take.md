@@ -45,6 +45,21 @@ that I neither lower a limit by hand nor find forty jobs behind one.
 9. **Free memory is given once**: what a job that just started has booked and
    not taken yet counts as gone, so two reviews never start on the same free
    memory. Smaller bookings would otherwise make that likelier.
+10. **A new command starts at 12 GB, and the operator's limit binds it too**
+    (card `409ecb3038411762`): a review of a worktree with fewer than five
+    runs booked a fixed 20 GB, 32 % of this host, and the limit of 20 % never
+    reached that value, so it waited for 52 % free memory. Since decision 5 a
+    review took 2 to 6 GB.
+11. **A job that waits for a slot of its own kind holds back only its kind**:
+    it keeps its rank and reserves nothing until a slot is free, as one that
+    waits in line does (requirement 288); the next job that could start
+    reserves in its place. Evidence: at 23:17 UTC every job stood still behind
+    one review that waited for one of two review slots, with 34 GB free.
+    Rejected: a reserve for the time until the slot is free, which leaves
+    memory idle that nobody can use yet. The price: a long job may start just
+    before the slot is free, and the job then waits for memory until running
+    ones end; from there on decision 4 protects it. A job the operator starts
+    at once skips the slots and keeps its reserve.
 
 ## Approach
 
@@ -82,6 +97,8 @@ flowchart TD
       deploy with it books what it learned.
 - [x] A run the floor stopped changes no booking, one its own limit ended
       does.
+- [x] A limit of 20 % for the kind also binds the start value of a review
+      nobody ran yet.
 - [x] The wait reason names both numbers: `review RAM floor 20 %: books 33 %
       of 50 % available`.
 
@@ -98,6 +115,9 @@ flowchart TD
       grew it tells its new share, and with work handed to Docker its
       booking counts.
 - [x] Of two reviews that book 12 % each, one starts with 40 % available.
+- [x] Behind a review that waits for a review slot a test of two hours starts,
+      also behind an urgent one and one the load guard holds; once a slot is
+      free the review starts before the jobs behind it.
 - [x] A job that waits for disk running jobs booked starts no cleanup and
       sends no notice; one the floor holds still does.
 

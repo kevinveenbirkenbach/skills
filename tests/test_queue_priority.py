@@ -128,17 +128,18 @@ class TestPriorityPass(fixtures.Passes, unittest.TestCase):
         self.assertEqual(verdicts, {"j1": None, "j2": "override held by the band: would reach 100 % RAM > 90 %"})
 
     def test_a_flexible_job_leads_reserves_its_room_and_later_jobs_backfill_what_it_leaves(self):
-        running = entry(9, kind="deploy", status="active", workdir="/r")
-        flexible = entry(1, kind="deploy", name="Main", task="work/c")
-        fits, late = entry(2, task="work/a"), entry(3, task="work/b")
+        running = entry(9, status="active", workdir="/r", need_gb=50)
+        flexible = entry(1, name="Main", task="work/c", need_gb=60)
+        fits, late = entry(2, task="work/a", need_gb=0), entry(3, task="work/b", need_gb=0)
+        waits = "60 GB fit once running jobs give back 50 GB of 100 GB free"
         shares = {"j9": {"ram": 20, "cpu": 10}, "j1": {"ram": 40, "cpu": 10}, "j2": {"ram": 20, "cpu": 10}, "j3": {"ram": 20, "cpu": 10}}
         rules = {"band": BAND, "footprints": shares}
         verdicts, _, order = self.pass_of([running, flexible, fits, late], [MAIN_FLEXIBLE], **rules)
         self.assertEqual([e["id"] for e in order], ["j1", "j2", "j3"])
-        self.assertEqual(verdicts, {"j1": "all 1 deploy slots taken", "j2": None, "j3": "reserved for j1"})
+        self.assertEqual(verdicts, {"j1": waits, "j2": None, "j3": "reserved for j1"})
         verdicts, _, order = self.pass_of([running, flexible, fits, late], [], **rules)
         self.assertEqual([e["id"] for e in order], ["j2", "j3", "j1"])
-        self.assertEqual(verdicts, {"j2": None, "j3": None, "j1": "all 1 deploy slots taken"})
+        self.assertEqual((verdicts["j2"], verdicts["j3"]), (None, None))
 
     def test_a_hotfix_still_goes_ahead_of_a_flexible_job(self):
         flexible, hotfix = entry(1, name="Main"), entry(2, task="work/b", hotfix="fix-1")

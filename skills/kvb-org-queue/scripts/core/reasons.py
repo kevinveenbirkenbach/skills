@@ -7,10 +7,12 @@ from dataclasses import dataclass
 from kvbq_common import (
     CLAIM_SECONDS,
     DRAIN_AFTER_SECONDS,
+    DRAINED,
     OVERRIDE,
     REVIEW_KIND,
     Disk,
     Outside,
+    Slot,
     failsafe,
     history,
     hubrows,
@@ -84,7 +86,7 @@ class Pass:
         335) the order follows, None for today's order.
       backfill: False for strict rank (strategy.backfill 0, requirement
         334): no non-light entry starts past a blocked entry that could
-        start (`strict rank: waits behind <id>`).
+        start and does not rest (`strict rank: waits behind <id>`).
       drain_after: policy.drain_after_minutes in seconds (backfills()).
       paused: (entry) -> the pause reason it waits with, None when it
         passes (requirement 322); a held entry reserves, drains and blocks
@@ -261,7 +263,7 @@ def drain_ahead(entry: dict, blocked: list[dict], drain: str | None, view: Pass)
         return None
     for e in blocked:
         if e["id"] == drain and (drain in loaded or e["kind"] in view.exclusive):
-            return f"drained for {drain}", f"drained for {drain}: " + ("load holds it" if drain in loaded else f"{e['kind']} is exclusive")
+            return f"{DRAINED}{drain}", f"{DRAINED}{drain}: " + ("load holds it" if drain in loaded else f"{e['kind']} is exclusive")
     return None
 
 
@@ -464,11 +466,11 @@ def host_reason(memory: str, silenced: bool, why: str | None) -> str | None:
     return None
 
 
-def slot_reason(kind: str, slot_limits: dict[str, int], counts: Counter) -> str | None:
+def slot_reason(kind: str, slot_limits: dict[str, int], counts: Counter) -> Slot | None:
     if kind in slot_limits and counts[kind] >= slot_limits[kind]:
         if kind == REVIEW_KIND:
-            return f"review slots {counts[kind]}/{slot_limits[kind]}"
-        return f"all {slot_limits[kind]} {kind} slots taken"
+            return Slot(f"review slots {counts[kind]}/{slot_limits[kind]}")
+        return Slot(f"all {slot_limits[kind]} {kind} slots taken")
     return None
 
 

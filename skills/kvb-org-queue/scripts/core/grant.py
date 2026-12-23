@@ -88,7 +88,7 @@ class Ledger:
         subs: the active and granted entries per subkind.
         lonely: lonely_reason() of the running or granted job whose
             profile wants others alone, else None.
-        in_line: the blocked entries resting() in line.
+        in_line: the blocked entries resting().
         bar: the waiting BARRIER entry the pass reached, else None.
         by_id: {entry id: entry} of the order.
     """
@@ -133,7 +133,9 @@ class Turn:
         owners: the entries holding a line it keeps.
         lead: behind() of it.
         alone: alone_reason() of it.
-        slot: slot_reason() of its kind, else of its subkind.
+        slot: slot_reason() of its kind, else of its subkind; None for one
+            whose profile admits past the band, which skips the slots
+            (forced()).
         reserving: whether its profile reserves (admit not priorities.QUEUE).
     """
 
@@ -245,7 +247,8 @@ def turned(ledger: Ledger, entry: dict) -> Turn:
         entry=entry, mine=mine, share=view.footprints[entry["id"]], taken=sum(ledger.counts.values()),
         lifted=lifted, passed=passed, owners={lines[c] for c in kept if c in lines}, lead=behind(ledger, entry, kept),
         alone=alone_reason(entry["kind"], ledger.counts, view.exclusive, view.light),
-        slot=slot_reason(entry["kind"], view.slot_limits, ledger.counts) or slot_reason(entry.get(history.SUBKIND), view.slot_limits, ledger.subs),
+        slot=None if knob and knob["admit"] == priorities.PAST_BAND else (
+            slot_reason(entry["kind"], view.slot_limits, ledger.counts) or slot_reason(entry.get(history.SUBKIND), view.slot_limits, ledger.subs)),
         reserving=bool(knob) and knob["admit"] != priorities.QUEUE,
     )
 
@@ -269,7 +272,7 @@ def behind(ledger: Ledger, entry: dict, kept: list[str]) -> tuple[str, str] | No
         hotfix_ahead(); an entry enqueued before it shares one of the claims
         kept (lines maps a claim to the first entry holding it); or
         drain_ahead() for the head's reserve, else the pass's drain unless
-        it rests in line (resting()).
+        it rests (resting()).
     """
     lines = ledger.lines
     ahead = [(c, lines[c]) for c in kept if c in lines]
@@ -434,7 +437,7 @@ def withhold(ledger: Ledger, turn: Turn, traced: tuple[list[str], str | None], r
     entry = turn.entry
     ledger.steps[entry["id"]] = [*traced[0], str(traced[1])]
     ledger.blocked.append(entry)
-    rest = resting(entry, turn.lead and turn.lead[0], ledger.active, ledger.view.light)
+    rest = resting(entry, reason, ledger.active, ledger.view.light)
     ledger.in_line |= {entry["id"]} if rest else set()
     ledger.able += [] if ledger.never[entry["id"]] or rest or failsafe.UNGRANTED in entry else [entry]
     if ledger.reserve is None and not rest and heads(ledger, turn, reason):

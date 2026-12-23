@@ -7,7 +7,9 @@ import sys
 import time
 from dataclasses import dataclass, field, replace
 
-from kvbq_backfill import resting
+from kvbq_backfill import (
+    resting,
+)
 from kvbq_common import (
     ALIASES,
     BARRIER,
@@ -15,6 +17,7 @@ from kvbq_common import (
     CLEANUP,
     CODE,
     DRAIN,
+    DRAINED,
     FITS_SINCE,
     FROZEN,
     GRANTED,
@@ -279,13 +282,25 @@ def passed(cfg: dict, view: dict, entry_id: str, sample: dict, outcome: Outcome,
     return state
 
 
+def heads_of(view: dict, verdicts: dict[str, str | None]) -> list[dict]:
+    """Returns:
+        The drain head and every entry a verdict names as the one the queue
+        drains for.
+    """
+    named = {view[DRAIN], *(reason.removeprefix(DRAINED) for reason in verdicts.values() if reason and reason.startswith(DRAINED))}
+    return [e for e in view["entries"] if e["id"] in named]
+
+
 def fitting(view: dict, verdicts: dict[str, str | None], light: set[str], now: float) -> None:
-    """Marks the drain head with FITS_SINCE, when the queue first drained
-    for it (backfills()), and clears the mark while it rests in line.
+    """Marks the drain head, and the entry that reserves in place of a
+    resting one, with FITS_SINCE, when the queue first drained for it
+    (backfills()), and clears the mark while it rests (resting()) or the
+    queue drains for another one.
     """
     active = [e for e in view["entries"] if e["status"] == "active"]
-    for e in (e for e in view["entries"] if e["id"] == view[DRAIN]):
-        if resting(e, verdicts.get(e["id"]), active, light):
+    for e in heads_of(view, verdicts):
+        reason = verdicts.get(e["id"])
+        if resting(e, reason, active, light) or (reason or "").startswith(DRAINED):
             e.pop(FITS_SINCE, None)
         else:
             e.setdefault(FITS_SINCE, now)

@@ -14,6 +14,7 @@ from kvbq_common import (
     REVIEW_FLOOR,
     REVIEW_KIND,
     Outside,
+    Slot,
     failsafe,
     hubrows,
 )
@@ -46,13 +47,15 @@ def banded(used: dict[str, float], head: bool, counts: Counter, light: set[str])
 
 def resting(entry: dict, reason: str | None, active: list[dict], light: set[str]) -> bool:
     """Returns:
-        Whether entry, held back with reason, waits in line (`waits in line
-        behind <id>`) behind anything but a running light run enqueued after
-        it, which passed it while it waited for the machine (requirement 288).
+        Whether entry, held back with reason, waits for a running job that no
+        free capacity replaces: a Slot, which one of its own kind holds
+        (requirement 428), or in line (`waits in line behind <id>`) behind
+        anything but a running light run enqueued after it, which passed it
+        while it waited for the machine (requirement 288).
     """
     ahead = next((e for e in active if reason == f"{IN_LINE}{e['id']}"), None)
     passed = ahead is not None and ahead["kind"] in light and (ahead["enqueued"], ahead["seq"]) > (entry["enqueued"], entry["seq"])
-    return isinstance(reason, str) and reason.startswith(IN_LINE) and not passed
+    return isinstance(reason, Slot) or isinstance(reason, str) and reason.startswith(IN_LINE) and not passed
 
 
 def lonely_reason(entry_id: str, mode: tuple[str, str | None]) -> str:

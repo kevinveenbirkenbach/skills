@@ -107,7 +107,7 @@ class TestBackfill(Passes, unittest.TestCase):
         fits, wide = job(3, task="work/c", need_gb=5, workdir="/t"), job(5, task="work/c", need_gb=45, workdir="/u")
         slots = {**rules, "slot_limits": {"test": 5, "deploy": 1}}
         self.assertEqual(self.decide([deploying, head, fits, wide], drain="j1", **slots), {
-            "j1": "all 1 deploy slots taken", "j3": None, "j5": "reserved for j1",
+            "j1": "all 1 deploy slots taken", "j3": None, "j5": None,
         })
 
     def test_claims_name_the_worktree_and_the_compose_stack_its_directory_derives(self):

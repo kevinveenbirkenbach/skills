@@ -72,8 +72,9 @@ def footprint(entry: dict, signatures: dict[tuple[str, str], dict], kinds: dict[
         (history.layered()), else hubrows.seeded(), its RAM share replaced by
         the SEED of hold's --seed-gb while neither its signature has
         history.own() runs under its learned kind nor layer_of() finds a
-        layer of its own subkind, never above what the hold lets the job
-        take (bounded()), its CPU share replaced by the declared
+        layer of its own subkind, the SEED too never above the kind's
+        ram_cap (history.capped()) nor what the hold lets the job take
+        (bounded()), its CPU share replaced by the declared
         `cpus` of the online cores when hold got --cpus. Each with the
         operator's RAM and CPU overrides on top (ridden()). A waiting
         entry with MARGIN_LEFT books its RAM at the eased margins (eased()),
@@ -92,7 +93,9 @@ def footprint(entry: dict, signatures: dict[tuple[str, str], dict], kinds: dict[
         share = {**share, "ram": history.footprint(entry["kind"], aliases_of(entry), eased(signatures, entry), stats)["ram"]}
     share = share or hubrows.seeded(entry, aliases_of(entry), signatures, kinds, history, watch.LIGHT_KIND)
     if share is not None:
-        share = bounded({**share, "ram": entry[SEED]} if seed_binds(entry, layer, signatures) else share, entry)
+        if seed_binds(entry, layer, signatures):
+            share = history.capped(kinds.get(entry["kind"], {}), {**share, "ram": entry[SEED]})
+        share = bounded(share, entry)
     if not entry.get(cores.CPUS):
         return ridden(share, entry, kinds)
     return ridden({**(share or {"ram": history.seed_ram(kinds)}), "cpu": 100 * entry[cores.CPUS] / len(cores.online())}, entry, kinds)
@@ -130,7 +133,8 @@ def need_of(cfg: dict, entry: dict, signatures: dict[tuple[str, str], dict], kin
         footprint() of entry, else budget_percent of the config, the share
         booked for a kind not learned yet, its RAM the SEED of hold's
         --seed-gb for an unlearned review kind (requirement 337), never above
-        CAP_RAM (bounded()), under the overrides (ridden()).
+        the kind's history.RAM_CAP of the config nor CAP_RAM (bounded()),
+        under the overrides (ridden()).
     """
     share = footprint(entry, signatures, kinds)
     if share is not None:
@@ -138,7 +142,8 @@ def need_of(cfg: dict, entry: dict, signatures: dict[tuple[str, str], dict], kin
     unlearned = dict(cfg["budget_percent"])
     if entry["kind"] == REVIEW_KIND and SEED in entry:
         unlearned["ram"] = entry[SEED]
-    return ridden(bounded(unlearned, entry), entry, kinds)
+    limit = {"ram_cap": cfg.get(history.RAM_CAP, {}).get(entry["kind"])}
+    return ridden(bounded(history.capped(limit, unlearned), entry), entry, kinds)
 
 
 def held_back(cfg: dict, entries: list[dict], signatures: dict[str, dict], kinds: dict[str, dict], live: Live) -> dict[str, str]:

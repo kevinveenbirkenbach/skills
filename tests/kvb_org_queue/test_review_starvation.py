@@ -111,6 +111,14 @@ class TestCap(Reviews, TestCase):
         rows = [history_row(n, kind="deploy", signature="w: make deploy") for n in range(5)]
         self.assertEqual(self.booked(self.entry(1, kind="deploy", aliases=["w: make deploy"], cap_ram=5.0), rows), 10.0)
 
+    def test_a_limit_of_the_kind_also_binds_what_a_command_nobody_ran_yet_starts_with(self):
+        seed = {"seed_ram": 32.0}
+        for start, rows, unbound in ((seed, measured(), 32.0), (seed, [], 32.0), ({}, [], CAP)):
+            for limits, expected in (({}, unbound), ({"review": 20.0}, 20.0)):
+                with self.subTest(start=start, runs=len(rows), limits=limits):
+                    self.cfg["ram_cap_percent"] = limits
+                    self.assertEqual(self.booked(self.review(1, aliases=["new: review.py held-base"], cap_ram=CAP, **start), rows), expected)
+
     def test_a_real_hold_stores_the_ram_its_cap_and_its_seed_name(self):
         seen = self.base / "seen.json"
         bounds = ("--max-gb", "8", "--seed-gb", "4")
@@ -182,11 +190,26 @@ class TestLine(Reviews, TestCase):
                 verdicts, drained = self.pass_of(entries, self.rows, available, "test-2")
                 self.assertEqual((verdicts["test-3"], drained), expected)
 
+    def long(self) -> tuple[dict, list[dict]]:
+        """Returns:
+            (a waiting test of two hours, the history that says so).
+        """
+        runs = (history_row(200 + n, kind="test", signature="long: pytest", minutes=120, end=NOW - 50 + n, tree_ram=8.0, tree_cpu=1.0) for n in range(5))
+        return self.entry(4, kind="test", aliases=["long: pytest"], workdir="/l"), [*self.rows, *runs]
+
     def test_a_long_job_never_takes_the_memory_a_review_at_the_floor_waits_for(self):
-        rows = [*self.rows, *(history_row(200 + n, kind="test", signature="long: pytest", minutes=120, end=NOW - 50 + n, tree_ram=8.0, tree_cpu=1.0) for n in range(5))]
-        long = self.entry(4, kind="test", aliases=["long: pytest"], workdir="/l")
+        long, rows = self.long()
         verdicts, _ = self.pass_of([self.running(), self.waiting()[0], long], rows, 50.0, "test-2")
         self.assertEqual(verdicts["test-4"], "drained for test-2")
+
+    def test_a_review_that_waits_for_a_review_slot_lets_a_long_job_start_and_goes_first_once_one_is_free(self):
+        long, rows = self.long()
+        for urgent in ({}, {"hotfix": "hotfix/x"}):
+            with self.subTest(urgent=urgent):
+                head, second = self.review(2, **urgent), {**self.running(), "id": "test-9", "workdir": "/i"}
+                verdicts, drained = self.pass_of([self.running(), second, head, long], rows, 50.0, "test-2")
+                self.assertEqual((verdicts, drained), ({"test-2": "review slots 2/2", "test-4": None}, "test-2"))
+                self.assertEqual(list(self.pass_of([second, head, long], rows, 55.0, "test-2")[0].items())[0], ("test-2", None))
 
     def test_two_reviews_never_start_on_the_same_free_memory(self):
         pair = [self.review(n, aliases=["run: review.py held-base"]) for n in (2, 3)]

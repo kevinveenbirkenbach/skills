@@ -82,7 +82,8 @@ place of a learned kind's share until the command's signature has
 yet still books `budget_percent`.
 The optional `slot_limits {kind: N}` is the operator's hard cap per kind.
 The optional `ram_cap_percent {kind: percent}` caps the RAM share a job of
-that kind books, its footprint and its ceiling, while the learned shares and
-the history rows stay raw; keep it truthful by limiting the job's own memory
-to that share, such as a container memory limit. A waiting hold keeps the
-code it loaded: hold it again after an install so it books with the cap.
+that kind books, its footprint, its ceiling and its `--seed-gb`, while the
+learned shares and the history rows stay raw; keep it truthful by limiting
+the job's own memory to that share, such as a container memory limit. A
+waiting hold keeps the code it loaded: hold it again after an install so it
+books with the cap.

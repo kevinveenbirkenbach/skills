@@ -281,6 +281,10 @@ class Outside(str):
     pass
 
 
+class Slot(str):
+    pass
+
+
 def fail(message: str) -> NoReturn:
     print(f"queue: {message}", file=sys.stderr)
     sys.exit(2)

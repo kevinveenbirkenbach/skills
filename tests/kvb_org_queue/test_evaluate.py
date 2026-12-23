@@ -103,10 +103,7 @@ class TestEvaluate(Passes, unittest.TestCase):
         crowded = self.decide([running, head, small], footprints=shares, band=band, load={"ram": 55.0, "cpu": 20.0}, drain="j1")
         self.assertEqual(crowded, {"j1": "would reach 95 % RAM > 90 %", "j2": "drained for j1"})
         capped = {"band": band, "load": {"ram": 45.0, "cpu": 20.0}, "drain": "j1", "slot_limits": {"test": 1}}
-        self.assertEqual(self.decide([running, head, small], footprints=shares, **capped),
-                         {"j1": "all 1 test slots taken", "j2": "reserved for j1"})
-        fits = {**shares, "j2": {"ram": 5, "cpu": 5}}
-        self.assertEqual(self.decide([running, head, small], footprints=fits, **capped), {"j1": "all 1 test slots taken", "j2": None})
+        self.assertEqual(self.decide([running, head, small], footprints=shares, **capped), {"j1": "all 1 test slots taken", "j2": None})
 
     def test_the_band_comes_from_load_limits_with_defaults_70_and_90_and_low_below_high(self):
         limits = {"cpu_percent": 90, "mem_percent": 85, "sample_seconds": 5}

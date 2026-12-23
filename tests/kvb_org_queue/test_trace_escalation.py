@@ -48,7 +48,7 @@ class TestTrace(Passes, unittest.TestCase):
         cases = {
             "line": ([job(9, kind="deploy", status="active", workdir="/r"), job(1, kind="deploy", workdir="/core"), job(2, task="work/b", workdir="/core")],
                      {}, "j2", "line /core behind j1"),
-            "hotfix ahead that could start": ([job(9, kind="deploy", status="active", workdir="/r"), job(1, kind="deploy", hotfix="main-red"),
+            "hotfix ahead that could start": ([job(9, status="active", workdir="/r", need_gb=50), job(1, hotfix="main-red", need_gb=60),
                                                job(2, task="work/b")], {}, "j2", "hotfix j1 blocked ahead"),
             "hotfix pressed": ([running, job(1, hotfix="main-red"), job(2, kind="test-nostack", task="work/b")],
                                {"loaded": {"j1": load}, **gates}, "j2", "hotfix j1 blocked ahead: load holds it"),
@@ -116,7 +116,7 @@ class TestTrace(Passes, unittest.TestCase):
         main = {**older, "id": "X", "kind": "quality-high"}
         other = job(3, id="I", kind="iteration", task="work/b", workdir="/b", enqueued=NOW)
         verdicts, trace = self.traced([gate, main, hotfix, other], **gates)
-        self.assertEqual(verdicts, {"H": "all 1 quality-high slots taken", "X": "waits behind hotfix H", "I": "waits behind hotfix H"})
+        self.assertEqual(verdicts, {"H": "all 1 quality-high slots taken", "X": "waits in line behind H", "I": "quality-high runs only beside test-nostack"})
         self.assertEqual(trace["H"][0], "hotfix first")
         self.assertEqual(self.decide([main, hotfix, other], **gates), {
             "H": None, "X": "waits in line behind H", "I": "quality-high runs only beside test-nostack",
@@ -135,8 +135,7 @@ class TestTrace(Passes, unittest.TestCase):
         elsewhere = job(4, id="L3", kind="test-nostack", workdir="/z", enqueued=NOW - 50)
         verdicts, trace = self.traced([*busy, {**rival, "status": "active"}, head, later, elsewhere], drain="H", **gates)
         self.assertEqual(verdicts, {"H": "all 3 iteration slots taken", "L2": None, "L3": None})
-        self.assertEqual(trace["L2"][-4:-2], ["passes H: it waits for the machine", "takes nothing H lacks"])
-        self.assertIn("takes nothing H lacks", trace["L3"])
+        self.assertIn("passes H: it waits for the machine", trace["L2"])
         next_one = job(5, id="L4", kind="test-nostack", workdir="/h", enqueued=NOW - 20)
         third = job(6, id="I3", kind="iteration", workdir="/w", enqueued=NOW - 10)
         freed = [busy[0], {**rival, "status": "active"}, {**later, "status": "active"}, head, next_one, third]
@@ -211,10 +210,10 @@ class TestTrace(Passes, unittest.TestCase):
         others = [job(2, id="I", kind="iteration", task="work/b", workdir="/b"), job(3, id="G", kind="gui-dind", task="work/c", workdir="/c"),
                   job(4, id="L", kind="test-nostack", task="work/c", workdir="/d")]
         self.assertEqual(self.decide([doomed, *others], **gates), {"H": "all 0 swarm slots taken", "I": None, "G": None, "L": None})
-        gate, able = job(9, id="Q", kind="quality-high", status="active", workdir="/q"), job(5, id="H2", kind="quality-high", workdir="/h2",
-                                                                                              hotfix="main-red", enqueued=NOW - 20)
-        self.assertEqual(self.decide([gate, doomed, able, others[0]], **gates),
-                         {"H": "all 0 swarm slots taken", "H2": "all 1 quality-high slots taken", "I": "waits behind hotfix H2"})
+        running = job(9, id="R", kind="iteration", status="active", workdir="/q", need_gb=50)
+        able = job(5, id="H2", kind="iteration", workdir="/h2", hotfix="main-red", enqueued=NOW - 20, need_gb=60)
+        self.assertEqual(self.decide([running, doomed, able, others[0]], **gates),
+                         {"H": "all 0 swarm slots taken", "H2": "60 GB fit once running jobs give back 50 GB of 100 GB free", "I": "waits behind hotfix H2"})
 
     def test_r11_a_holder_that_could_not_start_regains_its_place_once_it_can(self):
         gates = {"exclusive": {"quality-high"}, "light": {"test-nostack"}, "slot_limits": {"quality-high": 1, "iteration": 2, "swarm": 0}}
