@@ -212,13 +212,15 @@ class TestDrafts(CloudCase):
     def test_a_release_of_the_entry_alone_needs_no_draft_but_the_entry(self):
         self.write({"brief.yml": BRIEF, "listen.yml": LISTEN.replace("[changelog, blog, mastodon]", "[changelog]")})
         self.assertEqual(self.check().returncode, 0)
+        self.write({"brief.yml": BRIEF, "listen.yml": LISTEN.replace("[changelog, blog, mastodon]", "[changelog/en]")})
+        self.assertEqual(self.check().returncode, 0)
         self.git("rm", "--quiet", "CHANGELOG.md")
         self.commit({}, "docs: no changelog")
         self.assertIn("listen.yml: asks for the changelog, HEAD holds no CHANGELOG.md\n", self.check().stdout)
 
     def test_a_fact_in_a_commit_that_is_not_pushed_yet_is_found_although_a_later_one_removes_it(self):
         self.write({**GOOD, "listen.yml": LISTEN.replace("open:\n", 'open:\n  - fact: "M\u00fcller"\n  - fact: "12"\n')})
-        for case, files, message in (("in its message", {}, f"docs: offer\n\n- for {CUSTOMER}"), ("in a file", {"offer.md": f"For\n{CUSTOMER}\n" + "more\n" * 10}, "docs: offer"), ("in a path", {"docs/M\u00fcller.md": "Offer\n"}, "docs: offer")):
+        for case, files, message in (("in its message", {}, f"docs: offer\n\n- for {CUSTOMER}"), ("in a file", {"offer.md": f"For\n{CUSTOMER}\n" + "more\n" * 10}, "docs: offer"), ("in a path", {"docs/M\u00fcller.md": ""}, "docs: offer")):
             with self.subTest(case=case):
                 self.commit(files, message)
                 name = self.git("rev-parse", "--short", "HEAD")
@@ -247,7 +249,7 @@ class TestDrafts(CloudCase):
                 self.assertEqual((done.returncode, done.stdout), (1, "a channel or draft is named after the open fact of listen.yml:10\n"))
 
     def test_an_open_fact_is_found_however_the_draft_writes_it(self):
-        for fact, name, line in (*(("3,000", "blog/en.md", f"In {number} offices") for number in ("3000", "3.000", "3 000", "3\u202f000")), ("3 000", "blog/en.md", "In 3,000 offices"), (CUSTOMER, "blog/en.md", "**Example** _Works_ uses it."), *((CUSTOMER, "blog/en.md", f"At {name}") for name in ("Example&nbsp;Works", "`Example` Works", "~~Example~~ Works", "Exam\u00adple Works", "Example\u2011Works", "#ExampleWorks", "Example Workss")),
+        for fact, name, line in (*(("3,000", "blog/en.md", f"In {number} offices") for number in ("3000", "3.000", "3 000", "3\u202f000")), *(("0800 123 456", "blog/en.md", f"Call {number}") for number in ("0800-123-456", "**0800** 123 456", "0800 123\n  456")), ("3 000", "blog/en.md", "In 3,000 offices"), (CUSTOMER, "blog/en.md", "**Example** _Works_ uses it."), *((CUSTOMER, "blog/en.md", f"At {name}") for name in ("Example&nbsp;Works", "`Example` Works", "~~Example~~ Works", "Exam\u00adple Works", "Example\u2011Works", "#ExampleWorks", "Example Workss")),
                                  ("M\u00fcller", "blog/en.md", "At Mu\u0308llers"), (CUSTOMER, "blog/en.md", "> all of Example\n> Works use it"),
                                  ("L'Atelier", "blog/en.md", "Chez L\u2019Atelier"), ("M\u00fcller & Co", "newsletter/en.html", "<p>M&uuml;ller &amp;&nbsp;Co</p>"), *((CUSTOMER, "newsletter/en.html", f"<p>Fast{tail}") for tail in ("</p><!-- Example Works -->", " at <b>Example</b> Works</p>", '</p><a href="https://example.net/example-works">More</a>'))):
             with self.subTest(line=line):
@@ -255,11 +257,12 @@ class TestDrafts(CloudCase):
                 self.write({**GOOD, "newsletter/en.html": "<p>Fast</p>\n", name: f"{line}\n", "listen.yml": listen.replace(CUSTOMER, fact)})
                 done = self.check(*NAMED, *(["newsletter/en.html=1-20w"] if listen == MAILED else []))
                 self.assertIn(f"{name}:1: holds the open fact of listen.yml:10\n", done.stdout)
-                self.assertNotRegex(done.stdout, "(?i)works|atelier|m.*ller")
+                self.assertNotRegex(done.stdout, "(?i)works|atelier|m.*ller|456")
 
     def test_a_fact_the_check_cannot_read_is_refused(self):
         for case, lines, row in (("a comment behind it", f'- fact: "{CUSTOMER}"  # the name', None), ("a block", f"- fact: >-\n      {CUSTOMER}", 10), ("a flow", f'- {{fact: "{CUSTOMER}", about: x}}', 10),
-                                 ("a quoted key", f'- "fact": "{CUSTOMER}"', 10), ("two lines", "- fact: Example\n      Works", 10), ("a doubled quote", "- fact: 'O''Brien'", 10), ("no key", f'- "{CUSTOMER}"', 10), ("another key", f"- name: {CUSTOMER}", 10)):
+                                 ("a quoted key", f'- "fact": "{CUSTOMER}"', 10), ("two lines", "- fact: Example\n      Works", 10), ("a doubled quote", "- fact: 'O''Brien'", 10), ("no key", f'- "{CUSTOMER}"', 10), ("another key", f"- name: {CUSTOMER}", 10), ("a mapping", f'customer: "{CUSTOMER}"', 10),
+                                 ("a flow below the key", f'["{CUSTOMER}"]', 10), ("a dash alone", f"-\n    name: {CUSTOMER}", 10), ("a second one without its key", f'- fact: "x"\n  - "{CUSTOMER}"', 11), ("a second dash alone", f'- fact: "x"\n  -\n    name: {CUSTOMER}', 11), ("behind another key", f'- fact: "x"\nnotes:\n  - {{fact: "{CUSTOMER}"}}', 12)):
             with self.subTest(case=case):
                 self.write({**GOOD, "listen.yml": LISTEN.replace(f'- fact: "{CUSTOMER}"', lines), "blog/en.md": f"It helps {CUSTOMER} every day.\n"})
                 wanted = f'listen.yml:{row}: an entry of open starts with - fact: "words" on one line\n' if row else "blog/en.md:1: holds the open fact of listen.yml:10\n"
@@ -314,8 +317,36 @@ class TestDrafts(CloudCase):
         self.write({**GOOD, "brief.yml": f"{BRIEF}speed: 77 % faster  # v1.3.2\n"})
         self.assertEqual(self.check(*NAMED).stdout, "brief.yml:10: 77 does not stand at the place beside it\n")
 
+    def test_a_fact_is_found_in_what_a_commit_adds_whatever_the_file_holds(self):
+        self.write({**GOOD, "listen.yml": LISTEN.replace(f'"{CUSTOMER}"', '"12 500 EUR"').replace("49 EUR", CUSTOMER)})
+        for case, name, text, row in (("over two lines", "offer.md", "- saves 12\n  500 EUR a year\n", 10), ("an old line end", "list.csv", "name\rExample Works\rmore\r", 12), ("a file with a NUL", "a.dat", "a\0b\nExample Works\n", 12)):
+            with self.subTest(case=case):
+                self.commit({".gitattributes": "*.dat diff\n", name: text}, "docs: offer")
+                found = f"{self.git('rev-parse', '--short', 'HEAD')}: a push would publish the open fact of listen.yml:{row}\n"
+                for color in ("never", "always"):
+                    self.git("config", "color.ui", color)
+                    done = self.check(*NAMED)
+                    self.assertEqual((done.returncode, done.stdout), (1, found), done.stderr)
+                self.push()
+
+    def test_two_changes_apart_are_no_fact(self):
+        self.commit({"theme.txt": "color: red\na\nb\nc\n"}, "docs: theme")
+        self.push()
+        self.commit({"theme.txt": "color: example\na\nb\nworks: yes\n"}, "docs: theme")
+        self.write(GOOD)
+        self.assertEqual(self.check(*NAMED).stdout.count("a push would publish"), 0)
+
+    def test_a_place_and_the_brief_may_both_write_a_number_or_link_as_a_page_does(self):
+        self.commit({"docs/speed.md": "Reads 1&nbsp;200 files, see https://example.org/a?x=1&lte=5\n"}, "docs: speed")
+        self.push()
+        for written in ("1&nbsp;200 files", "1,200 files", "https://example.org/a?x=1&lte=5"):
+            with self.subTest(written=written):
+                self.write({**GOOD, "brief.yml": f'{BRIEF}files: "{written}"  # docs/speed.md:1\n'})
+                done = self.check(*NAMED)
+                self.assertEqual(done.returncode, 0, done.stdout)
+
     def test_a_list_keeps_its_numbers(self):
-        for case, steps in (("long", "".join(f"{row}. step\n" for row in range(1, 11))), ("nested", "1. Stop it\n   1. the timer\n   2. the service\n   3. the mount\n   4. the share\n   5. the log\n2. Update\n")):
+        for case, steps in (("long", "".join(f"{row}. step\n" for row in range(1, 11))), ("nested", "1. Stop it\n   1. the timer\n   2. the service\n   3. the mount\n   4. the share\n   5. the log\n2. Update\n"), ("aligned to the right", "".join(f"{row:2}. step\n" for row in range(1, 12)))):
             with self.subTest(case=case):
                 self.write({**GOOD, "blog/en.md": steps})
                 self.assertEqual(self.check(*NAMED).stdout.count(" is not in "), 0)
@@ -340,6 +371,8 @@ class TestDrafts(CloudCase):
         self.assertEqual(done.stdout.splitlines(), ["newsletter/en.html:5: 41 is not in brief.yml", "newsletter/en.html:6: https://example.org/other is not in brief.yml"])
         self.write({**GOOD, "listen.yml": MAILED, "newsletter/en.htm": page})
         self.assertEqual(self.check(*NAMED, "newsletter/en.htm=5-5w").returncode, 0)
+        self.write({**GOOD, "listen.yml": MAILED, "newsletter/en.html": "<p>1. Stop it<br>\n2. Update<br>\n3. Start it</p>\n"})
+        self.assertEqual(self.check(*NAMED, "newsletter/en.html=5-9w").returncode, 0)
         self.write({**GOOD, "listen.yml": MAILED, "newsletter/en.html": page.replace("Back in", "Back &mdash;")})
         done = self.check(*NAMED, "newsletter/en.html=5-5w")
         self.assertEqual(done.stdout, "newsletter/en.html:5: em dash\n")

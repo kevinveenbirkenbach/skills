@@ -84,15 +84,18 @@ READ_ALOUD = re.compile(r"\s(?:alt|title)\s*=\s*(?:\"([^\"]*)\"|'([^']*)')", re.
 PLACE = re.compile(r"(?:([^:]+):)?([^:]+):(\d+)(?:-(\d+))?")
 COMMIT = re.compile(r"[0-9a-f]{7,64}")
 BLAMED = re.compile(r"^([0-9a-f]{40,64}) \d", re.MULTILINE)
+COMMITTED = re.compile(r"\0([0-9a-f]{7,64})\n([^\0]*)\0")
 OPEN = re.compile(r"^open:.*(?:\n(?![^\s#-]).*)*", re.MULTILINE)
 CLOSED = re.compile(r"open:\s*(?:\[\s*\]\s*)?(?:#.*)?")
-ENTRY = re.compile(r"\s*-\s|.*\bfact[\"']?\s*:")
+DASH = re.compile(r"\s*-(?:\s|$)")
+FACT_KEY = re.compile(r"\bfact[\"']?\s*:")
 FACT = re.compile(r"""\s*(?:-\s+)?fact:\s+(?:"([^"\\]+)"|'([^']+)'|([^\s"'>|&*!{\[](?:(?!\s#).)*))(?:\s+#.*|\s*)""")
 NEXT_KEY = re.compile(r"\s*(?:$|#|-\s|[\w-]+:(?:\s|$))")
 COMMENT = re.compile(r"(?:^|\s)#.*")
 TAG = re.compile(r"^tag:(.*)$", re.MULTILINE)
 WORD_LEFT = re.compile(r"\b(?:TODO|XXX|FIXME|TBD)\b")
 BETWEEN = "[\\s>*_+`~\u2010\u2011-]*"
+GROUPS = "[\\s>*_+`~.,'\u2019\u2010\u2011-]*"
 SLOT = re.compile(r"<(?!https?://)[^\s<>/!][^<>]*>")
 
 
@@ -172,10 +175,11 @@ def git(repo: Path, *words: str) -> str:
     """Raises:
         LookupError: git refused the call.
     """
-    done = subprocess.run(["git", "-C", str(repo), *words], capture_output=True, text=True, encoding="utf-8", errors="replace", check=False)
+    done = subprocess.run(["git", "-C", str(repo), *words], capture_output=True, check=False)
+    said = (done.stderr if done.returncode else done.stdout).decode("utf-8", "replace")
     if done.returncode:
-        raise LookupError(done.stderr.strip())
-    return done.stdout
+        raise LookupError(said.strip())
+    return said
 
 
 def located(repo: Path, name: str) -> tuple[str, str]:
@@ -253,7 +257,7 @@ def unproven(repo: Path, text: str, tag: str) -> Iterator[str]:
             if commits & fresh:
                 yield f"{BRIEF}:{row}: {place} is a line you wrote, name the file or commit you took it from"
             else:
-                proof.append(held)
+                proof.append(plain(held))
         reason = "does not stand at the place beside it" if places else "has no place beside it"
         yield from (f"{BRIEF}:{row}: {what} {reason}" for what in lacking(claim, "\n".join(proof)))
 
@@ -314,13 +318,13 @@ def seen(one: Draft, text: str) -> str:
 def unlisted(text: str) -> Iterator[str]:
     """Returns:
         Each line without the number that only counts it in a list from 1 on,
-        a list for each indentation.
+        a list for each indentation or one over all of them.
     """
-    last = Counter()
+    last, before = Counter(), 0
     for line in text.split("\n"):
         marker = LIST_MARKER.match(line)
-        if marker and int(marker[2]) in (1, last[marker[1]] + 1):
-            last[marker[1]] = int(marker[2])
+        if marker and int(marker[2]) in (1, last[marker[1]] + 1, before + 1):
+            last[marker[1]] = before = int(marker[2])
             yield line[marker.end():]
         else:
             yield line
@@ -329,7 +333,7 @@ def unlisted(text: str) -> Iterator[str]:
 def pattern(words: str) -> re.Pattern[str]:
     whole = re.sub(r"(?<=\d)[\s.,'\u2019](?=\d{3}(?!\d))", "", plain(words))
     parts = [re.sub("['\u2019]", "['\u2019]", re.escape(word)) for word in whole.split()]
-    parts = [re.sub(r"\d(?=(?:\d{3})+(?!\d))", "\\g<0>[\\\\s.,'\u2019]?", part) for part in parts]
+    parts = [re.sub(r"\d(?=(?:\d{3})+(?!\d))", lambda digit: digit[0] + GROUPS, part) for part in parts]
     return re.compile(rf"(?<![^\W_]){BETWEEN.join(parts)}s?(?![^\W_])", re.IGNORECASE)
 
 
@@ -338,16 +342,22 @@ def open_facts(text: str) -> list[Fact]:
     return [(row, pattern(next(filter(None, found.groups())))) for row, found in rows if found]
 
 
+def due(text: str) -> set[int]:
+    """Returns:
+        The rows of listen.yml that must be readable facts: the first below
+        open, each with a dash there, each with the key fact anywhere.
+    """
+    found, rows = OPEN.search(text), [COMMENT.sub("", line) for line in text.split("\n")]
+    below = range(line_of(text, found.start()) + 1, line_of(text, found.end()) + 1) if found else ()
+    filled = [row for row in below if rows[row - 1].strip()]
+    return {*filled[:1], *(row for row in filled if DASH.match(rows[row - 1])), *(row for row, line in enumerate(rows, 1) if FACT_KEY.search(line))}
+
+
 def unread(text: str) -> Iterator[str]:
-    found = OPEN.search(text)
-    if not found:
-        return
-    first, *rows = found[0].split("\n")
-    start = line_of(text, found.start())
-    if not CLOSED.fullmatch(first):
-        yield f'{LISTEN}:{start}: open is written as [] or as one - fact: "words" a line'
-    for row, (line, after) in enumerate(zip(rows, [*rows[1:], ""], strict=True), start + 1):
-        if ENTRY.match(COMMENT.sub("", line)) and not (FACT.fullmatch(line) and NEXT_KEY.match(after)):
+    rows = [*text.split("\n"), ""]
+    yield from (f'{LISTEN}:{row}: open is written as [] or as one - fact: "words" a line' for row, line in enumerate(rows, 1) if line.startswith("open:") and not CLOSED.fullmatch(line))
+    for row in sorted(due(text)):
+        if not (FACT.fullmatch(rows[row - 1]) and NEXT_KEY.match(rows[row])):
             yield f'{LISTEN}:{row}: an entry of open starts with - fact: "words" on one line'
 
 
@@ -366,7 +376,7 @@ def slots(listen: str) -> set[str]:
         CHANNEL/LANGUAGE of each draft listen.yml asks for.
     """
     languages = listed(listen, "languages")
-    channels = [channel for channel in listed(listen, "channels") if channel != CHANGELOG]
+    channels = [channel for channel in listed(listen, "channels") if channel.partition("/")[0] != CHANGELOG]
     return {channel if "/" in channel else f"{channel}/{language}" for channel in channels for language in languages}
 
 
@@ -380,12 +390,12 @@ def unasked(listen: str, drafts: list[Draft]) -> Iterator[str]:
 def published(repo: Path, listen: str, facts: list[Fact]) -> Iterator[str]:
     if git(repo, "ls-tree", "--name-only", "HEAD", ENTRIES):
         yield from told(plain(VERSION.split(git(repo, "show", f"HEAD:{ENTRIES}"), maxsplit=1)[0]), facts, ENTRIES)
-    elif CHANGELOG in listed(listen, "channels"):
+    elif any(channel.partition("/")[0] == CHANGELOG for channel in listed(listen, "channels")):
         yield f"{LISTEN}: asks for the {CHANGELOG}, HEAD holds no {ENTRIES}"
-    log = git(repo, "-c", "core.quotePath=false", "log", "--patch", "--unified=0", "--format=%x00%h%n%B%x00", "HEAD", *UNPUSHED).split("\0")[1:]
-    for message, patch in zip(log[::2], log[1::2], strict=True):
-        name, _, words = message.partition("\n")
-        brought = plain("\n".join([words, *(line for line in patch.split("\n") if line.startswith(("+", "diff ")))]))
+    log = git(repo, "-c", "core.quotePath=false", "log", "--no-color", "--patch", "--unified=0", "--format=%x00%h%n%B%x00", "HEAD", *UNPUSHED)
+    commits = COMMITTED.split(log)[1:]
+    for name, words, patch in zip(commits[::3], commits[1::3], commits[2::3], strict=True):
+        brought = plain("\n".join([words, *(line if line.startswith(("+", "diff ")) else "@" for line in patch.split("\n"))]))
         yield from (f"{name}: a push would publish the open fact of {LISTEN}:{source}" for source, fact in facts if fact.search(brought))
 
 
