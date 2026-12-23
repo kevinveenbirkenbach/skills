@@ -256,9 +256,9 @@ def timer_rows(timers: object, units: Path, run: Runner, errors: dict[str, str])
 
 
 def task_rows(repos: Path, errors: dict[str, str]) -> list[dict]:
-    rows, nofollow = [], sibling("nofollow")
+    rows = []
     for path in taskfiles.task_files(repos):
-        found = taskfiles.read_tasks(nofollow, repos, path)
+        found = taskfiles.read_tasks(repos, path)
         for task in found[2] if found else []:
             if not isinstance(task, dict) or not isinstance(task.get("id"), str) or not isinstance(task.get("cron"), str):
                 continue
@@ -413,7 +413,7 @@ def host_change(root: Path, args: argparse.Namespace) -> int:
         calls, error = timer_change(args.unit, args, run_command, args.units)
         key = args.unit
     else:
-        calls, error = [], taskfiles.cron_change(sibling("nofollow"), args.repos, args.file, args.id, args.cron)
+        calls, error = [], taskfiles.cron_change(args.file, args.id, args.cron, args.repos)
         key = f"{args.file}#{args.id}"
     refresh(root, args.units, args.repos, run_command, {key: error} if error else {})
     for call in calls:
