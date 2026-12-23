@@ -18,9 +18,9 @@ As the operator, I want one living picture behind the whole hub, the real sky ab
 10. **Rain moves behind the pages only with a graphics card.** Without one it stands still there.
 11. **The holder of the claim `work/cosmos` builds slice 1**, and Skills only reviews it. This confirms decision 10 of [002](002-cosmos.md).
 
-## Proposals (not confirmed)
+## Proposals (operator-confirmed 2026-12-23; do not re-litigate)
 
-Nothing here has the owner's yes. Each point can be changed without touching a decision above. Below, the owner is who decides and the operator is who uses the hub; today both are one person.
+The owner accepted all 21 on 23 December 2026. They keep their numbers P1 to P21, because the slices and boxes below point to them. Below, the owner is who decides and the operator is who uses the hub; today both are one person.
 
 ### The sky
 
