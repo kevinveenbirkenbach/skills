@@ -47,9 +47,9 @@ Apply each independently; a finding belongs to exactly one:
 
 ## Method
 
-- **Tools and graph first**: on a diff, `scripts/principles.py` and
-  `quality_check.py` (`kvb-code-clean` steps 3 and 4, quality by absolute
-  path) give `file:line` leads; exit 2, a missing or failing tool, fails the
+- **Tools and graph first**: on a diff, `scripts/principles.py`
+  (`--base <ref>`: a branch) and `quality_check.py` (`kvb-code-clean` steps 3
+  and 4) give `file:line` leads; exit 2, a missing or failing tool, fails the
   audit, never reads as clean. Then the codebase-memory-mcp graph
   (`trace_path`, `detect_changes`), grep and read.
 - **Evidence before verdict**: every finding carries a `file:line` you read.

@@ -7,10 +7,12 @@ description: >
   AUTOMATICALLY while coding and before every commit or stage request.
 ---
 
-Run first, unasked; step 2 also binds while coding. Target: added lines of
-`git diff` and `git diff --cached`. Never stage to run a check; re-stage
-exactly what was staged. Steps 1 to 3 take `--staged` (index only) or
-`--file <path>` (untracked).
+Run first, unasked; step 2 also binds while coding. With
+`CLAUDE_CODE_REMOTE=true` (cloud) follow `${CLAUDE_SKILL_DIR}/cloud.md`
+instead. Target: added lines of `git diff` and `git diff --cached`. Never
+stage to run a check; re-stage exactly what was staged. Steps 1 to 3 take
+`--staged` (index only), `--base <ref>` (a branch) or `--file <path>`
+(untracked).
 
 1. Delete each added comment but an exception, parameter doc or nocheck
    directive (`${CLAUDE_SKILL_DIR}/comments.md`). Rerun
@@ -25,15 +27,15 @@ exactly what was staged. Steps 1 to 3 take `--staged` (index only) or
    other `kvb-check-principles` lenses; fix in place or table per
    `reference.md`.
 4. Run `${CLAUDE_SKILL_DIR}/scripts/quality_check.py --repo <dir> --staged`
-   (`--base <ref>` for a range); it calls `$HOME/.nix-profile/bin/quality`
-   by absolute path, never via `PATH`. Exit 1: findings.
+   (or `--base <ref>`); it calls `$HOME/.nix-profile/bin/quality`, never
+   via `PATH`. Exit 1: findings.
 
-Exit 2 in step 3 (tool missing from `PATH`) or 4 (quality missing or
-failing): a failure to fix, never a pass. Tests prove logic: feed
-inputs, run the code, assert the result. A test only finding text in a
-file or restating a configured value is deleted or rewritten, never waived
-(enforced by Quality's `test.text-presence` and `test.value-pinning`;
-shapes: `../kvb-code-review/tests.md`).
+Exit 2 in step 3 (tool missing) or 4 (quality missing or failing): a
+failure to fix, never a pass. Tests prove logic: feed inputs, run the
+code, assert the result. A test only finding text in a file or restating a
+configured value is deleted or rewritten, never waived (Quality's
+`test.text-presence`, `test.value-pinning`; shapes:
+`../kvb-code-review/tests.md`).
 
 Report every step as `reference.md` says; penalty:
 `${CLAUDE_SKILL_DIR}/../kvb-check-confidence/chain.md`.
