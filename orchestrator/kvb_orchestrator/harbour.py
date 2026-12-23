@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from dataclasses import dataclass
 from pathlib import Path
 
 import jinja2
@@ -30,6 +31,23 @@ TYPES = {"webp": "image/webp", "png": "image/png"}
 CACHE = bundles.CACHE
 WATCH = "watch.json"
 STAGES = ("ok", "warn", "stop", "critical")
+
+
+@dataclass(frozen=True, slots=True)
+class Tile:
+    """Args:
+        level: the zoom level of the URL, z0 to z3.
+        name: the sprite's name.
+        lamps: ".lamps" for the sprite's lamp layer, None for its art.
+        digest: the content hash the URL carries.
+        extension: the file type the URL names.
+    """
+
+    level: str
+    name: str
+    lamps: str | None
+    digest: str
+    extension: str
 
 
 def digest(data: bytes) -> str:
@@ -202,14 +220,22 @@ def view(tree: dict, council: Path) -> dict:
     return {"repos": repos, "memory": stage if stage in STAGES else None}
 
 
-def picture(templates: jinja2.Environment, level: str, name: str, lamps: str | None, digest: str, extension: str) -> tuple[str, bytes]:
+def art_level(entry: dict, level: str) -> str | None:
+    """Args:
+        entry: a sprite of the table.
+        level: the zoom level of the URL, z0 to z3.
+
+    Returns:
+        The level id the table keeps the sprite's art of that level under,
+        None without art for it.
+    """
+    return next((key for key in entry.get("art", {}) if key.lower() == level), None)
+
+
+def picture(templates: jinja2.Environment, *fields: *tuple[str, str, str | None, str, str]) -> tuple[str, bytes]:
     """Args:
         templates: the hub's template environment.
-        level: the zoom level of the URL, z0 to z3.
-        name: the sprite's name.
-        lamps: ".lamps" for the sprite's lamp layer, None for its art.
-        digest: the content hash the URL carries.
-        extension: the file type the URL names.
+        fields: the fields of Tile in their order, as TILE_ROUTE groups them.
 
     Returns:
         (content type, bytes) of the atlas picture (317 F4). Name, level and
@@ -217,16 +243,16 @@ def picture(templates: jinja2.Environment, level: str, name: str, lamps: str | N
         or level the table lacks, a layer the sprite has none of, another
         hash, another file type or a picture missing on disk is Missing.
     """
+    tile = Tile(*fields)
     data = table(templates)
     form = data["art"]["format"]
-    entry = next((one for one in data["sprites"] if one["name"] == name), None)
-    art = entry.get("art", {}) if entry else {}
-    listed = next((key for key in art if key.lower() == level), None)
-    key = LAMPS if lamps else "hash"
-    if listed is None or extension != form or art[listed].get(key) != digest:
-        raise Missing(f"{level}/{name}")
-    path = folder(templates) / relative(listed, entry["name"], bool(lamps), form)
+    entry = next((one for one in data["sprites"] if one["name"] == tile.name), None)
+    listed = art_level(entry, tile.level) if entry else None
+    key = LAMPS if tile.lamps else "hash"
+    if listed is None or tile.extension != form or entry["art"][listed].get(key) != tile.digest:
+        raise Missing(f"{tile.level}/{tile.name}")
+    path = folder(templates) / relative(listed, entry["name"], bool(tile.lamps), form)
     try:
         return TYPES[form], path.read_bytes()
     except FileNotFoundError as gone:
-        raise Missing(f"{level}/{name}") from gone
+        raise Missing(f"{tile.level}/{tile.name}") from gone
