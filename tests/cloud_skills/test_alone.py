@@ -12,6 +12,22 @@ from pathlib import Path
 SKILLS = Path(__file__).resolve().parents[2] / "skills"
 ALONE = ("kvb-org-robot", "kvb-org-route", "kvb-org-perform", "kvb-org-parallel", "kvb-org-serial", "kvb-org-swarm", "kvb-org-coordinate", "kvb-help")
 FOLDER_OF_THE_SESSION = "import os\nfrom pathlib import Path\n\n\ndef root():\n    return Path(os.environ['HOME']) / 'session'\n\n\ndurable = root\n"
+FAKE_GH = """#!{python}
+import json, sys
+from pathlib import Path
+folder, args = Path(__file__).parent, sys.argv[1:]
+if "POST" in args:
+    with (folder / "posts.jsonl").open("a") as posts:
+        posts.write(json.dumps([args[1], args[-1].removeprefix("body=")]) + chr(10))
+    sys.exit(0)
+path, _, query = args[1].partition("?")
+page = int(dict(part.split("=") for part in query.split("&"))["page"])
+answers = json.loads((folder / "answers.json").read_text())
+if path not in answers:
+    sys.exit("HTTP 404: " + path)
+print(json.dumps(answers[path][(page - 1) * 100 : page * 100]))
+"""
+HAND_BACK = "Hand-back:\nVerdict: ready, done\nScore: 90\nEvidence: proven\nResiduals: none\nCI runs: none\nCommands: true\n"
 
 
 class CloudCase(unittest.TestCase):
@@ -120,6 +136,93 @@ class TestPerform(CloudCase):
         table = self.base / "models.json"
         table.write_text(json.dumps({"resolved": {"judgement": {"claude-code": {"model": "opus", "effort": "high", "tier": "deep"}}}}), encoding="utf-8")
         self.assertEqual(self.printed("kvb-org-perform/models.py", "resolve", "judgement", "--harness", "claude-code", "--file", table), ["opus\thigh\tdeep"])
+
+
+class RepositoryCase(CloudCase):
+    def setUp(self):
+        super().setUp()
+        self.env.update({f"GIT_{who}_{what}": value for who in ("AUTHOR", "COMMITTER") for what, value in (("NAME", "a"), ("EMAIL", "a@example.com"))})
+        self.env["GIT_CONFIG_GLOBAL"] = os.devnull
+        self.repo = self.base / "repo"
+        self.git("init", "--quiet", "--initial-branch", "cloud/mine", str(self.repo), folder=self.base)
+        for name in ("a.py", "b.py"):
+            (self.repo / name).write_text("1\n", encoding="utf-8")
+        self.head = self.committed("start")
+
+    def git(self, *args: str, folder: Path | None = None) -> str:
+        return subprocess.run(["git", *args], cwd=folder or self.repo, env=self.env, capture_output=True, text=True, check=True).stdout.strip()
+
+    def committed(self, message: str, folder: Path | None = None) -> str:
+        self.git("add", "--all", folder=folder)
+        self.git("commit", "--quiet", "--message", message, folder=folder)
+        return self.git("rev-parse", "HEAD", folder=folder)
+
+
+class TestParallel(RepositoryCase):
+    BRIEF = "kvb-org-parallel/brief.py"
+
+    def setUp(self):
+        super().setUp()
+        self.scratch = self.base / "scratch"
+
+    def lane(self, name: str) -> Path:
+        tree = self.scratch / "trees" / name
+        self.git("worktree", "add", "--quiet", "-b", f"lane/{name}", str(tree), "HEAD")
+        return tree
+
+    def asked(self, task: str, *more: str) -> tuple:
+        return (self.BRIEF, task, "--class", "judgement", "--caller", "opus", "--objective", "Repair a", "--results", "the test passes", "--claims", "a is broken",
+                "--scratch", self.scratch, "--files", "a.py", *more)
+
+    def test_the_brief_of_a_lane_names_its_worktree_commit_model_files_and_answer(self):
+        tree = self.lane("one")
+        lines = self.printed(*self.asked("one", "--busy", "b.py"))
+        self.assertLessEqual({"task-class: judgement", "model: opus", "effort: high", "- a.py", "- [ ] the test passes", "Hand-back:"}, set(lines))
+        self.assertTrue(any(str(tree) in line and self.head in line and "lane/one" in line for line in lines))
+
+    def test_no_brief_leaves_without_a_clean_worktree_of_its_own_or_with_a_shared_file(self):
+        self.lane("one")
+        (self.lane("two") / "a.py").write_text("2\n", encoding="utf-8")
+        for case in (self.asked("missing"), self.asked("two"), self.asked("one", "--busy", "a.py")):
+            with self.subTest(case=case[1:2] + case[-2:]):
+                done = self.run_script(*case)
+                self.assertEqual((done.returncode, done.stdout), (1, ""), done.stderr)
+                self.assertTrue(done.stderr.startswith("brief: refused: "))
+
+    def test_a_fourth_lane_waits_until_one_is_gone(self):
+        for name in ("one", "two", "three", "four"):
+            self.lane(name)
+        self.assertEqual(self.run_script(*self.asked("four")).returncode, 1)
+        self.git("worktree", "remove", str(self.scratch / "trees" / "one"))
+        self.printed(*self.asked("four"))
+
+    def test_without_the_router_the_brief_still_comes_and_says_what_is_missing(self):
+        shutil.rmtree(self.skills / "kvb-org-route")
+        self.lane("one")
+        done = self.run_script(*self.asked("one"))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("kvb-org-route is not installed", done.stderr)
+
+    def test_a_joined_lane_hands_back_and_leaves_only_its_cited_log(self):
+        tree = self.lane("one")
+        (tree / "a.py").write_text("2\n", encoding="utf-8")
+        self.committed(f"fix: repair a\n\n{HAND_BACK}", folder=tree)
+        handed = subprocess.run([sys.executable, "-I", str(self.skills / "kvb-org-parallel/scripts/handback.py"), "lane/one"], cwd=self.repo, env=self.env, capture_output=True, text=True, check=False)
+        self.assertEqual((handed.returncode, handed.stdout), (0, HAND_BACK), handed.stderr)
+        folder = self.scratch / "lanes" / "one"
+        folder.mkdir(parents=True)
+        for name in ("cited.log", "copy.py"):
+            (folder / name).write_text("x", encoding="utf-8")
+        message = self.scratch / "one.txt"
+        message.write_text(f"see {folder}/cited.log\n{HAND_BACK}", encoding="utf-8")
+        self.printed("kvb-org-parallel/lanes.py", "teardown", "one", "--scratch", self.scratch, "--logs", self.scratch / "logs", "--message", message)
+        self.assertFalse(folder.exists())
+        self.assertEqual([path.name for path in (self.scratch / "logs" / "lanes" / "one").iterdir()], ["cited.log"])
+
+    def test_no_round_of_further_cloud_sessions_starts(self):
+        done = self.run_script("kvb-org-parallel/cloud_round.sh", self.base, "cloud/x", "0" * 64, self.repo / "a.py")
+        self.assertEqual((done.returncode, done.stdout), (2, ""))
+        self.assertIn("lanes are subagents", done.stderr)
 
 
 if __name__ == "__main__":

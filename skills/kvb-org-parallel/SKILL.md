@@ -1,11 +1,11 @@
 ---
 name: kvb-org-parallel
-description: >
-  Run work with disjoint files in parallel sidetrees until 90/5, else a
-  proposal. Trigger when delegating or parallelizing.
+description: Run disjoint work in sidetrees until 90/5, else propose. Trigger when delegating or parallelizing.
 ---
 
 # Parallel
+
+Cloud session: read `cloud.md` first.
 
 The mode choice comes from `kvb-org-route` (`route.py resolve` prints
 `mode: serial|parallel`); overlapping or undeclared files force serial.

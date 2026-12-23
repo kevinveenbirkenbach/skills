@@ -16,6 +16,7 @@ refuse() {
 	exit 2
 }
 
+[[ "${CLAUDE_CODE_REMOTE:-}" != true ]] || refuse "a cloud session starts no other one; its lanes are subagents, see cloud.md"
 (($# >= 4 && ($# - 1) % 3 == 0)) || usage
 [[ -n "${KVB_CLAUDE:-}" ]] || refuse "KVB_CLAUDE is unset; the row names the claude command, e.g. KVB_CLAUDE=claude"
 export KVB_CLAUDE
