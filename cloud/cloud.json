@@ -1,4 +1,5 @@
 {
+  "network": ["kvb-check-legal/scripts/legal_registry.py"],
   "third_party": ["caveman", "ponytail"],
   "exclude": ["kvb-check-score/scripts/journal.py"]
 }

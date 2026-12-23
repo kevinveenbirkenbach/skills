@@ -57,8 +57,8 @@ class InstallCase(unittest.TestCase):
         self.skills, self.third, self.home = self.base / "skills", self.base / "third", self.base / "home"
         self.config = self.base / "cloud.json"
 
-    def install(self, names: list[str], exclude: list[str]) -> subprocess.CompletedProcess:
-        self.config.write_text(json.dumps({"third_party": names, "exclude": exclude}), encoding="utf-8")
+    def install(self, names: list[str], exclude: list[str], **more: object) -> subprocess.CompletedProcess:
+        self.config.write_text(json.dumps({"third_party": names, "exclude": exclude, "network": [], **more}), encoding="utf-8")
         argv = [sys.executable, "-I", str(INSTALL), "--skills", str(self.skills), "--third", str(self.third), "--config", str(self.config),
                 "--contract", str(CONTRACT), "--home", str(self.home)]
         return subprocess.run(argv, capture_output=True, text=True, check=False, timeout=60)
@@ -91,6 +91,55 @@ class TestSelection(InstallCase):
                 done = self.install(names, exclude)
                 self.assertEqual(done.returncode, 2)
                 self.assertIn(message, done.stderr)
+                self.assertFalse((self.home / ".claude").exists())
+
+
+class TestNetwork(InstallCase):
+    ASKS = "import urllib.request\n"
+
+    def test_a_named_script_may_use_the_network_and_no_other_file_beside_it(self):
+        skill(self.skills, "a", BLOCK, {"scripts/named.py": self.ASKS})
+        done = self.install([], [], network=["a/scripts/named.py"])
+        self.assertEqual((done.returncode, self.installed()), (0, {"a"}), done.stderr)
+        skill(self.skills, "b", BLOCK, {"scripts/named.py": self.ASKS})
+        (self.skills / "a" / "scripts" / "other.py").write_text(self.ASKS, encoding="utf-8")
+        done = self.install([], [], network=["a/scripts/named.py"])
+        self.assertEqual(done.returncode, 1)
+        self.assertEqual(done.stderr.splitlines(), ["cloud: refused a: network in scripts/other.py", "cloud: refused b: network in scripts/named.py"])
+
+    def test_a_named_script_still_breaks_every_other_rule(self):
+        skill(self.skills, "a", BLOCK, {"scripts/named.py": f"{self.ASKS}QUEUE = 'queue.py'\n"})
+        done = self.install([], [], network=["a/scripts/named.py"])
+        self.assertEqual((done.returncode, done.stderr), (1, "cloud: refused a: queue.py in scripts/named.py\n"))
+
+    def test_a_third_party_skill_of_the_same_name_gains_nothing(self):
+        skill(self.skills, "a", BLOCK, {"scripts/named.py": "print(1)\n"})
+        skill(self.third, "a", PLAIN, {"scripts/named.py": self.ASKS})
+        done = self.install(["a"], [], network=["a/scripts/named.py"])
+        self.assertEqual((done.returncode, done.stderr), (1, "cloud: refused a: network in scripts/named.py\n"))
+
+    def test_a_link_to_other_code_exits_2_and_installs_nothing(self):
+        skill(self.third, "caveman", PLAIN, {"scripts/named.py": self.ASKS})
+        skill(self.skills, "a", BLOCK, {"scripts/kept.py": "print(1)\n"})
+        (self.skills / "a" / "scripts" / "named.py").symlink_to(self.third / "caveman" / "scripts" / "named.py")
+        self.assertEqual((self.install([], [], network=["a/scripts/named.py"]).returncode, self.installed()), (2, set()))
+
+    def test_a_value_that_is_no_list_of_names_exits_2_and_allows_nothing(self):
+        skill(self.skills, "a", BLOCK, {"scripts/named.py": self.ASKS})
+        for value in ({"a/scripts/named.py": False}, "a/scripts/named.py", [["a/scripts/named.py"]], None, True):
+            with self.subTest(value=value):
+                done = self.install([], [], network=value)
+                self.assertEqual((done.returncode, done.stderr), (2, "cloud: cloud.json needs network, a list of skill/relative/path names\n"))
+
+    def test_a_name_of_no_installed_first_party_file_exits_2_and_installs_nothing(self):
+        skill(self.skills, "a", BLOCK, {"scripts/left_out.py": self.ASKS})
+        skill(self.skills, "c", PLAIN, {"scripts/named.py": self.ASKS})
+        skill(self.third, "caveman", PLAIN, {"scripts/named.py": self.ASKS})
+        for name in ("a/scripts/gone.py", "a/scripts/left_out.py", "c/scripts/named.py", "caveman/scripts/named.py"):
+            with self.subTest(name=name):
+                done = self.install(["caveman"], ["a/scripts/left_out.py"], network=[name])
+                self.assertEqual(done.returncode, 2)
+                self.assertIn(f"lets {name} use the network", done.stderr)
                 self.assertFalse((self.home / ".claude").exists())
 
 
@@ -157,6 +206,7 @@ class TestMakeCloud(unittest.TestCase):
         self.assertEqual((self.home / ".claude" / "CLAUDE.md").read_bytes(), CONTRACT.read_bytes())
         leaked = [str(path) for path in skills.rglob("*") if path.is_file() and HOST.search(path.read_text(encoding="utf-8", errors="replace"))]
         self.assertEqual(leaked, [])
+        self.assertTrue((skills / "kvb-check-legal" / "scripts" / "legal_registry.py").is_file())
 
     def test_a_failing_agent_setup_fails_make_cloud(self):
         shutil.copy(STUBS / "cloud" / "agent-setup.mk", self.lane / "Makefile")

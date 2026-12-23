@@ -100,14 +100,14 @@ def address(registry: str, name: str, version: str) -> str:
     return f"{base}/{version}" if version else base
 
 
-def fetched(url: str, wanted: str) -> dict:
+def fetched(registry: str, name: str, version: str, wanted: str) -> dict:
     """Args:
         wanted: the media type to ask for.
 
     Raises:
         Unanswered: the registry is silent, refuses, or sends something else.
     """
-    asked = urllib.request.Request(url, headers={"User-Agent": "licence-scope (reads the licence of a version)", "Accept": wanted})
+    asked = urllib.request.Request(address(registry, name, version), headers={"User-Agent": "licence-scope (reads the licence of a version)", "Accept": wanted})
     try:
         with ASK(asked, timeout=TIMEOUT_S) as answer:
             body = received(answer)
@@ -222,7 +222,7 @@ class Registry:
                 raise Unanswered("not asked, the time for questions was over", silent=False)
             time.sleep(PAUSE_S[self.name])
             try:
-                data = fetched(address(self.name, name, version), wanted)
+                data = fetched(self.name, name, version, wanted)
             except Unanswered as error:
                 problem, self.silences = error, self.silences + 1 if error.silent else 0
                 if not error.silent:

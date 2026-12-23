@@ -6,7 +6,8 @@ Args:
     --third DIR: the third-party skills skills-lock.json restored; the ones
         cloud.json names join.
     --config FILE: cloud.json, {"third_party": [skill names], "exclude":
-        [skill/relative/path, ...]}.
+        [skill/relative/path, ...], "network": [skill/relative/path, ...]}.
+        Only the files of first-party skills that network names may use it.
     --contract FILE: the cloud lane contract, written byte for byte to
         HOME/.claude/CLAUDE.md.
     --home DIR: the home whose .claude/skills receives the set.
@@ -14,8 +15,8 @@ Args:
 Exit codes:
     1 refused: one line per finding names the skill, the rule and the file;
         nothing is installed.
-    2 a skill cloud.json names is missing, or an exclusion matches no file
-        of the set.
+    2 a skill cloud.json names is missing, an exclusion matches no file of
+        the set, or network names no file a first-party skill installs.
 """
 
 from __future__ import annotations
@@ -162,6 +163,27 @@ def installed(plan: dict[Path, list[Path]], target: Path) -> None:
             shutil.copy2(skill / relative, destination / relative)
 
 
+def online(plan: dict[Path, list[Path]], skills: Path, names: object) -> set[Path]:
+    """Args:
+        names: network of cloud.json, None without the key.
+
+    Returns:
+        The files that may use the network.
+
+    Raises:
+        LookupError: names is no list of names, or one is no file a
+            first-party skill holds itself; behind a link lies other code.
+    """
+    if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
+        raise LookupError("cloud.json needs network, a list of skill/relative/path names")
+    ours = {f"{skill.name}/{path.as_posix()}": skill / path for skill, paths in plan.items() if skill.parent == skills for path in paths
+            if (skill / path).resolve() == skills.resolve() / skill.name / path}
+    strange = sorted(set(names) - ours.keys())
+    if strange:
+        raise LookupError(f"cloud.json lets {', '.join(strange)} use the network, which no first-party cloud skill installs")
+    return {ours[name] for name in names}
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description="Install the cloud skill set and the cloud lane contract.")
     for flag in ("--skills", "--third", "--config", "--contract", "--home"):
@@ -170,11 +192,12 @@ def main(argv: list[str]) -> int:
     config = json.loads(args.config.read_text(encoding="utf-8"))
     try:
         plan = planned(chosen(args.skills, args.third, config["third_party"]), config["exclude"])
+        allowed = online(plan, args.skills, config.get("network"))
     except LookupError as error:
         print(f"cloud: {error}", file=sys.stderr)
         return 2
     refused = [f"cloud: refused {skill.name}: {rule} in {relative}" for skill, paths in plan.items() for relative in paths
-               for rule in findings(skill, relative, skill.parent == args.skills)]
+               for rule in findings(skill, relative, skill.parent == args.skills) if rule != "network" or skill / relative not in allowed]
     if refused:
         print("\n".join(refused), file=sys.stderr)
         return 1
