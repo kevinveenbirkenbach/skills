@@ -17,7 +17,7 @@ workflow calls, do not ask, and name it in the report.
 
   ```bash
   git fetch -q origin "${base:?}"
-  git diff --name-only "$(git merge-base HEAD FETCH_HEAD)"
+  git diff --no-renames --name-only "$(git merge-base HEAD FETCH_HEAD)"
   git ls-files --others --exclude-standard
   ```
 
