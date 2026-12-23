@@ -10,7 +10,8 @@ The `kvb-ci-observe` skill's loop for the open code scanning and secret
 scanning alerts of one repository.
 
 In a cloud session (`CLAUDE_CODE_REMOTE=true`) everything you write is public:
-follow `${CLAUDE_SKILL_DIR}/cloud.md` instead of the rest of this file.
+follow `${CLAUDE_SKILL_DIR}/cloud.md` instead of the text below, which only
+shows the path of `track.py`.
 
 ```bash
 ${CLAUDE_SKILL_DIR}/../kvb-ci-observe/scripts/track.py add alerts <owner/repo> --codeql --secrets
