@@ -29,11 +29,12 @@ git fetch --tags origin
 
 ## 2. Sort into sections
 
-- A price, a date, a promise, a quote or the name of a customer that only
-  the task text gives stays out of the entry, which everybody can read. One
-  statement of the task is one question, a price with `--operator money`; then
-  go on. When `kvb-release` runs you, do step 3 of its `cloud.md` instead: one
-  question for all texts. The question is public too and never holds the fact:
+- A price, a date, a promise, a quote or the name of a customer or another
+  person that only the task text gives stays out of the entry, which everybody
+  can read. One statement of the task is one question, a price with
+  `--operator money`; then go on. When `kvb-release` runs you, do step 3 of its
+  `cloud.md` instead: one question for all texts. The question is public too
+  and never holds the fact:
 
   ```bash
   cloud-agent ask --operator public-name --way "left out of the entry" \
@@ -59,9 +60,9 @@ other than on the laptop, the entry goes into `CHANGELOG.md` on your branch:
 2. Lint the changed `CHANGELOG.md` itself, as `lint.md` step 4 does with a
    copy, or by hand as `special.md` says.
 3. Commit that file alone as `docs(changelog): entry for <tag>`. The commit
-   body says: `pkgmgr release` writes the entry itself, so whoever releases
-   passes the message and first deletes the *Unreleased* heading with its
-   block.
+   body, and a line below the message, say: `pkgmgr release` writes the entry
+   itself, so whoever releases passes the message and first deletes the
+   *Unreleased* heading with its block.
 4. Search the commit for each fact you left out (`git show | grep -inF
    "<fact>"`), then push your own branch; within `kvb-release` its step 5
    comes before the push.

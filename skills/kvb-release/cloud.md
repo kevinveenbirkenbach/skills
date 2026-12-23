@@ -24,11 +24,12 @@ value below and a line under `assumptions`; no key is left away.
 
 | Key | When the task text is silent |
 | --- | --- |
-| `tag` | the newest tag raised by the bump of the changelog entry (step 2) |
+| `tag` | the newest tag, raised by the strongest change since then |
 | `languages` | English, written `en` as in the file names |
 | `audience` | the readers the README speaks to |
 | `highlights` | every benefit, none left out |
 | `leave_out` | nothing |
+| `open` | nothing, written `[]` |
 | `channels` | every channel a release skill of the project covers; without such skills every channel of the table in step 4, one `newsletter-<audience>` per audience |
 
 A breaking change raises the first number of the tag, a new feature the
@@ -57,14 +58,15 @@ open:
   misses goes into the hand-over; the entry others wrote stays.
 - An entry you write goes onto your branch, as `cloud.md` of the
   `kvb-release-changelog` skill says, before step 3. It is the whole
-  `changelog` channel: no draft, one language, the one of `CHANGELOG.md`.
+  `changelog` channel: no draft, and only the language of `CHANGELOG.md`;
+  name another one the task asks for in the hand-over.
   Commit it, but push only after step 5: a pushed commit is public.
 
 ## 3. Brief
 
 - Each line of `brief.yml` with a number, a date or a link ends with the
   place that proves it, read from the last commit. `version` is the tag of
-  `listen.yml` and needs none; `date` waits until the tag exists. Write
+  `listen.yml` and needs none; `date: open` until the tag exists. Write
   numbers as digits, else the check does not see them:
 
   ```yaml
@@ -120,7 +122,8 @@ place says, and that no sentence promises more.
   comment holds one. Copy the whole `<drafts>` folder, `listen.yml` included,
   to `notes/release-<version>/` of the package.
 - Only the changelog entry goes onto your branch; without a new entry nothing
-  does.
-- The hand-over, and your pull request when there is one, get the table the
-  check prints and how many questions are open, nothing from `listen.yml`.
+  does. The hand-over says that whoever releases first deletes the
+  *Unreleased* heading with its block and passes the entry as the message.
+- The hand-over gets the table the check prints and every open question. A
+  pull request gets the table and only the number of open questions.
 - A cloud session sets no tag and does not release, publish, post or mail.

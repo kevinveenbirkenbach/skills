@@ -1,7 +1,5 @@
 #!/usr/bin/env python3
-"""Check the drafts of a release before they are handed over.
-
-Args:
+"""Args:
     --repo DIR: the repository the release is cut from.
     --drafts DIR: the folder with brief.yml, listen.yml and every draft.
     [CHANNEL/LANGUAGE:]FILE=MIN-MAXUNIT: one per draft: its path below
@@ -11,8 +9,8 @@ Args:
 
 Checks:
     listen.yml: holds tag, languages, audience, highlights, leave_out,
-        channels and assumptions; a draft is named for each channel but the
-        changelog in each language, and none for another one.
+        channels, assumptions and open; a draft is named for each channel but
+        the changelog in each language, and none for another one.
     brief.yml: each line with a number or a link ends with its place,
         ` # PATH:LINE`, ` # PATH:FIRST-LAST` or ` # COMMIT-OR-TAG`, several
         split by spaces. The place, read from HEAD and never from the working
@@ -23,9 +21,9 @@ Checks:
         dash, no placeholder (TODO, XXX, FIXME, TBD, <...>), no number and no
         link that brief.yml lacks. Of an .html draft only the text a reader
         sees counts, and the links in its tags.
-    brief.yml, each draft and, for the channel changelog, what CHANGELOG.md
-        holds in HEAD above its newest version: hold no `fact:` that
-        listen.yml lists as open.
+    brief.yml, each draft and what CHANGELOG.md holds in HEAD above its
+        newest version: hold no `fact:` that listen.yml lists as open. The
+        channel changelog needs that file.
     --drafts: lies outside --repo.
     A number written as a word and what a number means stay unchecked.
 
@@ -53,7 +51,7 @@ BRIEF = "brief.yml"
 LISTEN = "listen.yml"
 CHANGELOG = "changelog"
 ENTRIES = "CHANGELOG.md"
-KEYS = ("tag", "languages", "audience", "highlights", "leave_out", "channels", "assumptions")
+KEYS = ("tag", "languages", "audience", "highlights", "leave_out", "channels", "assumptions", "open")
 MARKUP = (".html", ".htm")
 UNSEEN = re.compile(r"<(style|script)\b.*?</\1\s*>|<!--.*?-->|<[^<>]*>", re.DOTALL | re.IGNORECASE)
 LINK_LENGTH = 23
@@ -268,14 +266,10 @@ def unasked(listen: str, drafts: list[Draft]) -> Iterator[str]:
 
 
 def published(repo: Path, listen: str, facts: list[Fact]) -> Iterator[str]:
-    if CHANGELOG not in listed(listen, "channels"):
-        return
-    try:
-        text = git(repo, "show", f"HEAD:{ENTRIES}")
-    except LookupError:
+    if git(repo, "ls-tree", "--name-only", "HEAD", ENTRIES):
+        yield from told(VERSION.split(git(repo, "show", f"HEAD:{ENTRIES}"), maxsplit=1)[0], facts, ENTRIES)
+    elif CHANGELOG in listed(listen, "channels"):
         yield f"{LISTEN}: asks for the {CHANGELOG}, HEAD holds no {ENTRIES}"
-        return
-    yield from told(VERSION.split(text, maxsplit=1)[0], facts, ENTRIES)
 
 
 def length(text: str, unit: str) -> int:
@@ -346,7 +340,7 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description="Check the drafts of a release before they are handed over.")
     parser.add_argument("--repo", required=True, type=Path)
     parser.add_argument("--drafts", required=True, type=Path)
-    parser.add_argument("files", nargs="+", type=draft, metavar="[CHANNEL/LANGUAGE:]FILE=MIN-MAXUNIT")
+    parser.add_argument("files", nargs="*", type=draft, metavar="[CHANNEL/LANGUAGE:]FILE=MIN-MAXUNIT")
     args = parser.parse_args(argv)
     try:
         found = findings(args.repo, args.drafts, args.files)

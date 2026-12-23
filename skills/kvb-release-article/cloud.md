@@ -31,8 +31,9 @@ stands in `HANDOVER.md` of the package and in your last answer.
    number and every other name comes from `brief.yml` alone. A text that ends
    below its bound stays short; report that.
 5. **Length**: `LC_ALL=C.UTF-8 wc -w <file>`; another locale counts other
-   words in French. The `kvb-release` skill runs its `scripts/drafts.py` over
-   the file later; it is no step of this skill.
+   words in French. Of an HTML file only the text a reader sees counts. The
+   `kvb-release` skill runs its `scripts/drafts.py` over the file later; it is
+   no step of this skill.
 6. **Hand over**: the text is in the owner's name, so no commit, pull request
    or comment holds it; report its path, language and word count. The branch
    stays as it is. The whole `<drafts>` folder, `listen.yml` included,

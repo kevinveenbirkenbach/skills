@@ -1,5 +1,3 @@
-"""Install the four release skills as a cloud session gets them and check a release's drafts with what arrived."""
-
 from __future__ import annotations
 
 import json
@@ -80,6 +78,7 @@ BROKEN = (
     ("a link without a place", "brief.yml", BRIEF.replace("  # CHANGELOG.md:10", ""), "brief.yml:9: https://example.org/releases/14 has no place beside it"),
     ("a link to a neighbour of the proven one", "brief.yml", BRIEF.replace("example.org/", "example.org.test/"), "brief.yml:9: https://example.org.test/releases/14 does not stand at the place beside it"),
     ("no word on the assumptions", "listen.yml", LISTEN.replace("assumptions:", "notes:"), "listen.yml: no assumptions"),
+    ("no word on open facts", "listen.yml", LISTEN.partition("open:")[0], "listen.yml: no open"),
 )
 
 
@@ -235,7 +234,7 @@ class TestDrafts(CloudCase):
 
     def test_what_cannot_be_read_ends_with_2_and_no_table(self):
         self.write({name: text for name, text in GOOD.items() if name != "listen.yml"})
-        for case, named in (("no listen.yml", NAMED), ("no unit", ("blog/en.md=5-20",)), ("bounds upside down", ("blog/en.md=20-5w",)), ("no draft", ())):
+        for case, named in (("no listen.yml", NAMED), ("no unit", ("blog/en.md=5-20",)), ("bounds upside down", ("blog/en.md=20-5w",))):
             with self.subTest(case=case):
                 done = self.check(*named)
                 self.assertEqual((done.returncode, done.stdout), (2, ""))
