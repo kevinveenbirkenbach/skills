@@ -6,8 +6,11 @@ Args:
     --staged: scan only the staged changes (git diff --cached) against the
         index version of each file. Without it: every change against HEAD,
         staged and unstaged, against the working tree file.
+    --base: scan every line added since the merge base of HEAD and this ref,
+        committed or not, untracked files included.
     --file: scan this whole file, every line counted as added; repeatable,
-        relative to --repo or absolute. Untracked files are in no diff.
+        relative to --repo or absolute. Untracked files are in no diff but
+        that of --base.
     --json: print the hits as a JSON list instead of tab-separated lines.
 
 Output:
@@ -15,7 +18,8 @@ Output:
     text, and `directive` for a tool directive (noqa, nocheck, shellcheck, ...).
 
 Exit codes:
-    0 no hits but directives, 1 hits, 2 usage error, git failure, or a file
+    0 no hits but directives, 1 hits, 2 usage error, git failure, no
+    merge base (the message names the command that fetches it), or a file
     that cannot be read or, for Python, parsed.
 """
 
@@ -33,6 +37,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path, PurePosixPath
 
 import defaults
+from changed_lines import ScanError, Scope, add_scope, added_lines, git, read
 
 EXTRA = {
     ".py": ("python", defaults.DQ + "|" + defaults.SQ, defaults.HASH),
@@ -109,7 +114,7 @@ def scan_python(path: str, text: str, wanted: set[int] | None) -> list[Hit]:
         tree = ast.parse(text, filename=path)
         tokens = list(tokenize.generate_tokens(io.StringIO(text).readline))
     except (SyntaxError, ValueError, tokenize.TokenError) as error:
-        raise defaults.ScanError(f"{path}: unparseable Python: {error}") from error
+        raise ScanError(f"{path}: unparseable Python: {error}") from error
     return python_comments(path, tokens, wanted) + python_docstrings(path, tree, wanted)
 
 
@@ -142,11 +147,11 @@ def scan(path: str, text: str, wanted: set[int] | None) -> list[Hit]:
     return scan_masked(path, text, langs, wanted) if langs else []
 
 
-def changed_targets(root: Path, staged: bool) -> dict[str, tuple[str, set[int] | None]]:
+def changed_targets(root: Path, scope: Scope) -> dict[str, tuple[str, set[int] | None]]:
     targets: dict[str, tuple[str, set[int] | None]] = {}
-    for path, lines in defaults.added_lines(root, staged).items():
+    for path, lines in added_lines(root, scope).items():
         if known(path):
-            text = defaults.git(root, "cat-file", "blob", f":{path}") if staged else defaults.read(root / path)
+            text = git(root, "cat-file", "blob", f":{path}") if scope.staged else read(root / path)
             targets[path] = (text, lines)
     return targets
 
@@ -156,20 +161,20 @@ def file_targets(repo: Path, root: Path, files: list[str]) -> dict[str, tuple[st
     for name in files:
         target = (repo / name).resolve()
         if not target.is_file():
-            raise defaults.ScanError(f"{name}: no such file")
+            raise ScanError(f"{name}: no such file")
         shown = target.relative_to(root).as_posix() if target.is_relative_to(root) else str(target)
         if known(shown):
-            targets[shown] = (defaults.read(target), None)
+            targets[shown] = (read(target), None)
         else:
             print(f"comments: {shown}: no comment syntax known for this file type", file=sys.stderr)
     return targets
 
 
-def collect(repo: Path, staged: bool, files: list[str]) -> list[Hit]:
+def collect(repo: Path, scope: Scope, files: list[str]) -> list[Hit]:
     if not repo.is_dir():
-        raise defaults.ScanError(f"{repo} is not a directory")
-    root = Path(defaults.git(repo, "rev-parse", "--show-toplevel").strip()).resolve()
-    targets = changed_targets(root, staged) | file_targets(repo, root, files)
+        raise ScanError(f"{repo} is not a directory")
+    root = Path(git(repo, "rev-parse", "--show-toplevel").strip()).resolve()
+    targets = changed_targets(root, scope) | file_targets(repo, root, files)
     hits = [hit for path, (text, wanted) in targets.items() for hit in scan(path, text, wanted)]
     return sorted(hits, key=lambda hit: (hit.file, hit.line, hit.kind))
 
@@ -177,13 +182,13 @@ def collect(repo: Path, staged: bool, files: list[str]) -> list[Hit]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--repo", required=True)
-    parser.add_argument("--staged", action="store_true")
+    add_scope(parser)
     parser.add_argument("--file", action="append", default=[])
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
     try:
-        hits = collect(Path(args.repo), args.staged, args.file)
-    except defaults.ScanError as error:
+        hits = collect(Path(args.repo), Scope(args.staged, args.base), args.file)
+    except ScanError as error:
         print(f"comments: {error}", file=sys.stderr)
         return 2
     if args.json:

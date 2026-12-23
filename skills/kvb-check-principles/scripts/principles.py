@@ -6,8 +6,11 @@ Args:
     --staged: scan only the staged changes (git diff --cached); the tools
         read a snapshot of the index. Without it: every change against HEAD,
         staged and unstaged, in the working tree.
+    --base: scan every line added since the merge base of HEAD and this ref,
+        committed or not, untracked files included, in the working tree.
     --file: count every line of this file as changed; repeatable, relative
-        to --repo or absolute. Untracked files are in no diff.
+        to --repo or absolute. Untracked files are in no diff but that of
+        --base.
     --ccn: a function above this cyclomatic complexity is a hit (ruff C901,
         lizard).
     --nloc: a function above this many lines of code, blank and comment
@@ -26,9 +29,10 @@ Output:
     languages it has a reader for, jscpd the whole tree for clone partners.
 
 Exit codes:
-    0 no hits, 1 hits, 2 usage error, git failure, a tool the change needs
-    missing from PATH, a failed tool or unreadable tool output, or a missing
-    kvb-code-clean/scripts/defaults.py, which parses the diff.
+    0 no hits, 1 hits, 2 usage error, git failure, no merge base (the message
+    names the command that fetches it), a tool the change needs missing from
+    PATH, a failed tool or unreadable tool output, or a missing
+    kvb-code-clean/scripts/changed_lines.py, which parses the diff.
 """
 
 from __future__ import annotations
@@ -46,7 +50,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from types import ModuleType
 
-DEFAULTS = Path(__file__).resolve().parents[2] / "kvb-code-clean" / "scripts" / "defaults.py"
+CHANGED_LINES = Path(__file__).resolve().parents[2] / "kvb-code-clean" / "scripts" / "changed_lines.py"
 RUFF_LENSES = {
     "C901": "SRP",
     "PLR0913": "SRP",
@@ -80,15 +84,16 @@ def load(path: Path) -> ModuleType:
     if not path.is_file():
         print(f"principles: {path} is missing; it parses the diff", file=sys.stderr)
         sys.exit(2)
-    spec = importlib.util.spec_from_file_location("kvb_code_clean_defaults", path)
+    spec = importlib.util.spec_from_file_location("kvb_code_clean_changed_lines", path)
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
 
 
-defaults = load(DEFAULTS)
-ScanError = defaults.ScanError
+changed_lines = load(CHANGED_LINES)
+ScanError = changed_lines.ScanError
+Scope = changed_lines.Scope
 
 
 @dataclass(frozen=True, order=True)
@@ -280,15 +285,15 @@ def snapshot(root: Path, target: Path) -> None:
         offset = newline + 2 + size
 
 
-def collect(repo: Path, staged: bool, names: list[str], limits: argparse.Namespace) -> list[Hit]:
+def collect(repo: Path, scope: Scope, names: list[str], limits: argparse.Namespace) -> list[Hit]:
     if not repo.is_dir():
         raise ScanError(f"{repo} is not a directory")
-    root = Path(defaults.git(repo, "rev-parse", "--show-toplevel").strip()).resolve()
-    changed = defaults.added_lines(root, staged)
+    root = Path(changed_lines.git(repo, "rev-parse", "--show-toplevel").strip()).resolve()
+    changed = changed_lines.added_lines(root, scope)
     with tempfile.TemporaryDirectory() as tmp:
         scratch = Path(tmp).resolve()
         base = root
-        if staged:
+        if scope.staged:
             base = scratch / "index"
             base.mkdir()
             snapshot(root, base)
@@ -303,7 +308,7 @@ def collect(repo: Path, staged: bool, names: list[str], limits: argparse.Namespa
                 targets[str(source)] = Target(source, None)
                 continue
             shown = source.relative_to(root).as_posix()
-            if staged:
+            if scope.staged:
                 (base / shown).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(source, base / shown)
             targets[shown] = Target(base / shown, None)
@@ -315,7 +320,7 @@ def collect(repo: Path, staged: bool, names: list[str], limits: argparse.Namespa
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--repo", required=True)
-    parser.add_argument("--staged", action="store_true")
+    changed_lines.add_scope(parser)
     parser.add_argument("--file", action="append", default=[])
     parser.add_argument("--ccn", type=int, required=True)
     parser.add_argument("--nloc", type=int, required=True)
@@ -324,7 +329,7 @@ def main() -> int:
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
     try:
-        hits = collect(Path(args.repo), args.staged, args.file, args)
+        hits = collect(Path(args.repo), Scope(args.staged, args.base), args.file, args)
     except ScanError as error:
         print(f"principles: {error}", file=sys.stderr)
         return 2
