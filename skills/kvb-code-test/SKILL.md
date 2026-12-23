@@ -44,7 +44,7 @@ any listed name. Never silently truncate.
 
 Before each run, admit it under the `kvb-org-organize` Capacity rules: a
 light run self-admits; `make test`, quality gates and anything with Docker
-run in the background through the `kvb-org-queue` skill's
+run in the background through the `kvb-org-queue` script's
 `hold --kind <kind> --task <register task> -- make <target>`, which waits for
 the rule-based grant and releases on exit.
 
