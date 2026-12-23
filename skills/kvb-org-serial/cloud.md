@@ -28,9 +28,10 @@ share no file go faster in lanes, see `cloud.md` of `kvb-org-parallel`.
    that commit.
 
 Nobody answers a question. What misses the bar does not stay in the tree:
-write its patch, `git diff --cached`, and its score into your pull request as
-a proposal, take it back with `git restore --staged --worktree :/`, which also
-deletes the files it added, put the question down with `cloud-agent ask --way
-"left out" --operator risk "<question>"`, without that tool in the same text,
-and go on with the packages that do not build on it. Pushing another branch, a
-merge into the base branch, a release and a deploy belong to the operator.
+write its patch, `git add --all && git diff --cached --binary`, and its score
+into your pull request as a proposal, take it back with `git restore --staged
+--worktree :/`, which also deletes the files it added, put the question down
+with `cloud-agent ask --way "left out" --operator risk "<question>"`, without
+that tool in the same text, and go on with the packages that do not build on
+it. Pushing another branch, a merge into the base branch, a release and a
+deploy belong to the operator.
