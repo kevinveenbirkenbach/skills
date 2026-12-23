@@ -104,18 +104,21 @@ command runs directly, without the queue. When it is missing, install the
 version the project pins; without a pinned one do not fetch any and say "not
 linted" in the result. Commit and push as your task says.
 
-Then run `next_number.py` again and look only for `taken: <your number> by …`,
-another document with your number:
+Then run `next_number.py` again and look only for a line `taken:` with your
+number, which another document carries too:
 
 - It stands on a branch or in a pull request with a lower number than yours,
   or you have no pull request: rename your file, title and index line to the
-  number it prints now, push and look again. After the third time keep the
-  number and name the doubt in the result.
+  next number, found as in part 3, push and look again.
 - Only pull requests with a higher number hold it: go on, they move. Look once
-  more before the last commit of your task and rename if the line still stands.
+  more before the last commit of your task. When the line still stands, you
+  move: rename, push and look again until it is gone.
+
+After the tenth new number keep it and name the doubt in the result.
 
 Without that line your number stands, although `number:` counts on. With a
-`warning:` the missing line proves nothing: part 3 says what to do then.
+`warning:` the missing line proves nothing: run it once more, and when it warns
+again, keep your number and name the doubt in the result.
 
 ## 5. The end
 
