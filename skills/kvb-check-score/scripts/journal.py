@@ -134,7 +134,7 @@ def origin(repo: Path) -> tuple[str | None, str | None]:
 def entry(time: int, source: Source, values: dict, block: str) -> dict:
     """Args:
         time: epoch seconds: the render for score.py, the commit for backfill.py.
-        source: where the block stands.
+        source: where the block stands, a Source or its three fields in order.
         values: per metric key its number, None where the block shows none.
         block: the message block text the digest covers.
 

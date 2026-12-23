@@ -60,9 +60,9 @@ from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+# A running hub reloads this file but keeps the journal it imported first, so a name new to journal.py fails there.
 from journal import (
     LABELS,
-    Source,
     append,
     authored,
     entry,
@@ -371,7 +371,7 @@ def journal(args: argparse.Namespace, total: int, block: str) -> None:
         return
     try:
         here = Path.cwd()
-        append(path, [authored(entry(int(time.time()), Source(origin(here), git_read(here, "branch", "--show-current") or None, None), values_of(args, total), block))])
+        append(path, [authored(entry(int(time.time()), (origin(here), git_read(here, "branch", "--show-current") or None, None), values_of(args, total), block))])
     except (OSError, ValueError) as error:
         print(f"score: journal {path}: {getattr(error, 'strerror', None) or error}", file=sys.stderr)
 
@@ -394,7 +394,7 @@ def committed(repo: str, commit: str, values: dict, block: str) -> None:
         place = origin(Path(repo))
         if (place[0], sha) not in known(path):
             when = int(git(repo, "show", "-s", "--format=%ct", sha))
-            append(path, [authored(entry(when, Source(place, git_read(Path(repo), "branch", "--show-current") or None, sha), values, block))])
+            append(path, [authored(entry(when, (place, git_read(Path(repo), "branch", "--show-current") or None, sha), values, block))])
     except (OSError, ValueError, LookupError) as error:
         print(f"score: journal {path}: {getattr(error, 'strerror', None) or error}", file=sys.stderr)
 
