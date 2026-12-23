@@ -1,10 +1,7 @@
 from __future__ import annotations
 
 import os
-import signal
-import subprocess
 import sys
-import time
 from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
@@ -20,7 +17,8 @@ import defaults
 GitError = defaults.ScanError
 REGULAR = frozenset({"100644", "100755"})
 BINARY_PROBE = 8000
-REPOSITORY_NAMES = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE")
+LFS_POINTER = b"version https://git-lfs.github.com/spec/"
+READABLE = {"diff.interHunkContext": "0", "core.quotePath": "true", "core.fsmonitor": "false"}
 
 
 @dataclass(frozen=True, order=True)
@@ -48,7 +46,9 @@ class NotChecked(Exception):
 class Staged:
     """Args:
         root: top level of the work tree.
-        tree: a folder holding every file of the index as it is staged.
+        scratch: a folder that is deleted after the run.
+        tree: the folder in it that holds every file of the index as it is
+            staged, named like root, because settings can exclude a name.
         status: staged path to A (new), M, T or D, a rename being D and A.
         added: staged path to the line numbers the change adds; every line of
             a text file that .gitattributes keeps out of a diff.
@@ -59,6 +59,7 @@ class Staged:
     """
 
     root: Path
+    scratch: Path
     tree: Path
     status: dict[str, str]
     added: dict[str, set[int]]
@@ -76,7 +77,12 @@ class Staged:
         return sorted(self.regular & self.status.keys())
 
     def suffixed(self, suffixes: Collection[str]) -> list[str]:
-        return [path for path in self.files() if PurePosixPath(path).suffix.lower() in suffixes]
+        """Returns:
+            The staged files with one of the suffixes, without those whose
+            content git lfs holds.
+        """
+        paths = [path for path in self.files() if PurePosixPath(path).suffix.lower() in suffixes]
+        return [path for path in paths if not self.raw(path).startswith(LFS_POINTER)]
 
     def new(self) -> list[str]:
         return [path for path in self.files() if self.status[path] == "A"]
@@ -95,40 +101,44 @@ class Staged:
         return [path for path in self.files() if b"\0" not in self.raw(path)[:BINARY_PROBE]]
 
 
-def own_environment(repo: Path) -> None:
+def exported_index(repo: Path, git_dir: Path) -> Path | None:
+    """Returns:
+        The index GIT_INDEX_FILE names, which git gives its hooks relative to
+        the top folder; None when it is missing or another repository's.
+    """
+    top = Path(defaults.git(repo, "rev-parse", "--show-toplevel").removesuffix("\n"))
+    places = [(folder / os.environ["GIT_INDEX_FILE"]).resolve() for folder in (Path.cwd(), top)]
+    place = next(filter(Path.is_file, places), None)
+    if place is None or (place.parent != git_dir and (place.parent / "HEAD").is_file()):
+        return None
+    return place
+
+
+def own_environment(repo: Path) -> Path:
     """Args:
         repo: the repository asked for. What the hook of another one exported
             to name itself is dropped from the environment.
-    """
-    asked = defaults.git(repo, "rev-parse", "--absolute-git-dir")
-    exported = {name: os.environ.pop(name) for name in REPOSITORY_NAMES if name in os.environ}
-    if defaults.git(repo, "rev-parse", "--absolute-git-dir") == asked:
-        os.environ.update(exported)
-    # Exception: added_lines() of defaults.py numbers the lines wrong once the user sets diff.interHunkContext.
-    count = int(os.environ["GIT_CONFIG_COUNT"]) if "GIT_CONFIG_COUNT" in os.environ else 0
-    os.environ.update({f"GIT_CONFIG_KEY_{count}": "diff.interHunkContext", f"GIT_CONFIG_VALUE_{count}": "0", "GIT_CONFIG_COUNT": str(count + 1)})
 
-
-def check_out(root: Path, tree: Path, flags: list[str], end: float) -> None:
-    """Args:
-        flags: further flags of git checkout-index.
-        end: the time.monotonic() at which a slow filter or fetch is killed.
+    Returns:
+        The top folder of its work tree.
     """
-    process = subprocess.Popen(
-        ["git", "-c", "core.autocrlf=false", f"--work-tree={tree}", "checkout-index", "--all", *flags],
-        cwd=root, env={**os.environ, "GIT_LFS_SKIP_SMUDGE": "1"}, start_new_session=True,
-        stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-    )
+    exported = {name: os.environ.pop(name) for name in ("GIT_DIR", "GIT_WORK_TREE") if name in os.environ}
     try:
-        said = process.communicate(timeout=max(0.0, end - time.monotonic()))[1]
-    except subprocess.TimeoutExpired as error:
-        raise NotChecked("git", "a filter or a fetch took too long to write out the staged files", "find it with GIT_TRACE=1 git checkout-index --all --prefix=<empty folder>/") from error
-    finally:
-        if process.returncode is None:
-            os.killpg(process.pid, signal.SIGKILL)
-            process.communicate()
-    if process.returncode != 0:
-        raise GitError(f"git checkout-index: {said.decode('utf-8', 'replace').strip()}")
+        git_dir = defaults.git(repo, "rev-parse", "--absolute-git-dir")
+    except GitError:
+        os.environ.update(exported)
+        git_dir = defaults.git(repo, "rev-parse", "--absolute-git-dir")
+    if "GIT_INDEX_FILE" in os.environ:
+        index = exported_index(repo, Path(git_dir.removesuffix("\n")).resolve())
+        del os.environ["GIT_INDEX_FILE"]
+        if index is not None:
+            os.environ["GIT_INDEX_FILE"] = str(index)
+    os.environ.pop("GIT_DIFF_OPTS", None)
+    first = int(os.environ["GIT_CONFIG_COUNT"]) if "GIT_CONFIG_COUNT" in os.environ else 0
+    for number, (key, value) in enumerate(READABLE.items(), first):
+        os.environ.update({f"GIT_CONFIG_KEY_{number}": key, f"GIT_CONFIG_VALUE_{number}": value})
+    os.environ["GIT_CONFIG_COUNT"] = str(first + len(READABLE))
+    return Path(defaults.git(repo, "rev-parse", "--show-toplevel").removesuffix("\n"))
 
 
 def names(output: str) -> list[str]:
@@ -151,34 +161,64 @@ def hidden_lines(root: Path, tree: Path) -> dict[str, set[int]]:
     return found
 
 
-def read(repo: Path, tree: Path, end: float) -> Staged:
-    """Args:
-        repo: a directory inside the git work tree.
-        tree: an empty folder that receives the staged files.
-        end: the time.monotonic() at which writing them out is given up.
+def entries(root: Path) -> list[tuple[str, str, str, str]]:
+    """Returns:
+        The tag, mode, stage and path of every entry of the index.
     """
-    own_environment(repo)
-    root = Path(defaults.git(repo, "rev-parse", "--show-toplevel").removesuffix("\n"))
-    changes = names(defaults.git(root, "diff", "--cached", "--name-status", "--no-renames", "-z"))
-    status = dict(zip(changes[1::2], changes[::2], strict=True))
-    announced = set(names(defaults.git(root, "diff", "--cached", "--name-only", "--no-renames", "--ita-visible-in-index", "--diff-filter=A", "-z"))) - status.keys()
-    modes: dict[str, str] = {}
-    tags, unmerged = set(), set()
+    found = []
     for record in names(defaults.git(root, "ls-files", "--stage", "-t", "-z")):
         meta, _, path = record.partition("\t")
         tag, mode, _, stage = meta.split()
-        tags.add(tag)
-        if stage != "0":
-            unmerged.add(path)
-        if path not in announced:
-            modes[path] = mode
-    check_out(root, tree, ["--ignore-skip-worktree-bits"] if "S" in tags else [], end)
+        found.append((tag, mode, stage, path))
+    return found
+
+
+def check_out(root: Path, tree: Path, index: list[tuple[str, str, str, str]], announced: Collection[str]) -> None:
+    """Args:
+        index: its entries(), S being the tag of a file a sparse checkout
+            leaves out.
+        announced: the paths git would write as empty files, because
+            git add --intent-to-add staged no content for them.
+    """
+    tree.mkdir(parents=True)
+    os.environ["GIT_LFS_SKIP_SMUDGE"] = "1"
+    flags = ["--ignore-skip-worktree-bits"] if any(tag == "S" for tag, *_ in index) else []
+    defaults.git(root, "-c", "core.autocrlf=false", f"--work-tree={tree}", "checkout-index", "--all", *flags)
+    for path in announced:
+        (tree / path).unlink(missing_ok=True)
+
+
+def changes(root: Path) -> tuple[dict[str, str], set[str]]:
+    """Returns:
+        The status of every staged path, and the paths only announced with
+        git add --intent-to-add.
+    """
+    rows = names(defaults.git(root, "diff", "--cached", "--name-status", "--no-renames", "-z"))
+    status = dict(zip(rows[1::2], rows[::2], strict=True))
+    new = names(defaults.git(root, "diff", "--cached", "--name-only", "--no-renames", "--ita-visible-in-index", "--diff-filter=A", "-z"))
+    return status, set(new) - status.keys()
+
+
+def read(place: tuple[Path, Path]) -> Staged:
+    """Args:
+        place: the top folder of the work tree and an empty folder that
+            receives the staged files.
+    """
+    root, scratch = place
+    tree = scratch / "staged" / root.name
+    status, announced = changes(root)
+    index = entries(root)
+    check_out(root, tree, index, announced)
+    regular = frozenset(path for _, mode, stage, path in index if mode in REGULAR and stage == "0") - announced
+    if regular and not any((tree / path).is_file() for path in regular):
+        raise GitError(f"git checkout-index wrote none of the {len(regular)} staged files")
     return Staged(
         root=root,
+        scratch=scratch,
         tree=tree,
         status=status,
         added={**defaults.added_lines(root, True), **hidden_lines(root, tree)},
-        tracked=frozenset(modes),
-        regular=frozenset(path for path, mode in modes.items() if mode in REGULAR and path not in unmerged),
-        unmerged=frozenset(unmerged),
+        tracked=frozenset(path for *_, path in index) - announced,
+        regular=regular,
+        unmerged=frozenset(path for _, _, stage, path in index if stage != "0"),
     )

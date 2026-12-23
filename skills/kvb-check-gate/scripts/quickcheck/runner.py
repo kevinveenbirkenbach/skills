@@ -7,9 +7,10 @@ import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from multiprocessing.connection import Connection, wait
+from pathlib import Path
 
 from quickcheck import content, documents, tools
-from quickcheck.staged import Finding, NotChecked, Staged
+from quickcheck.staged import Finding, GitError, NotChecked, Staged, read
 
 
 @dataclass(frozen=True)
@@ -21,7 +22,7 @@ class Check:
     """
 
     name: str
-    run: Callable[[Staged], list[Finding]]
+    run: Callable
     install: str
 
 
@@ -58,17 +59,19 @@ CHECKS = (
 )
 
 
-def work(check: Check, staged: Staged, answer: Connection) -> None:
+def work(check: Check, subject: Staged | tuple[Path, Path], answer: Connection) -> None:
     os.setsid()
     try:
-        answer.send(check.run(staged))
+        answer.send(check.run(subject))
+    except GitError as error:
+        answer.send(error)
     except NotChecked as error:
         answer.send(Unchecked(error.tool, error.reason, error.install))
 
 
-def start(check: Check, staged: Staged) -> tuple[Connection, Job]:
+def start(check: Check, subject: Staged | tuple[Path, Path]) -> tuple[Connection, Job]:
     answer, sender = multiprocessing.Pipe(duplex=False)
-    process = multiprocessing.Process(target=work, args=(check, staged, sender))
+    process = multiprocessing.Process(target=work, args=(check, subject, sender))
     process.start()
     sender.close()
     return answer, Job(check, process, time.monotonic())
@@ -82,11 +85,31 @@ def stop(job: Job) -> None:
     job.process.join()
 
 
-def received(answer: Connection, check: Check) -> list[Finding] | Unchecked:
+def received(answer: Connection, check: Check) -> list[Finding] | Staged | Unchecked | GitError:
     try:
         return answer.recv()
     except EOFError:
         return Unchecked(check.name, "ended without an answer, its error is above", check.install)
+
+
+def read_index(root: Path, scratch: Path, end: float) -> Staged | Unchecked:
+    """Args:
+        root: the top folder of the work tree.
+        scratch: an empty folder.
+        end: the time.monotonic() at which git is killed with every filter
+            and fetch it waits for.
+    """
+    reading = Check("git", read, "run git diff --cached and git checkout-index --all --prefix=<empty folder>/ to see what takes so long")
+    answer, job = start(reading, (root, scratch))
+    try:
+        if not answer.poll(max(0.0, end - time.monotonic())):
+            return out_of_time([job], [])[0]
+        result = received(answer, reading)
+    finally:
+        stop(job)
+    if isinstance(result, GitError):
+        raise result
+    return result
 
 
 def out_of_time(jobs: Iterable[Job], waiting: list[Check]) -> list[Unchecked]:

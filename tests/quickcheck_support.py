@@ -77,17 +77,27 @@ BASE = {
 }
 
 BLOCK = "def shared(a, b):\n" + "".join(f"    v{n} = a * {n} + b - {n * 3}\n" for n in range(20)) + "    return v1\n"
+NOTEBOOK = json.dumps({
+    "cells": [{"cell_type": "code", "execution_count": None, "metadata": {}, "outputs": [], "source": source} for source in ("a = 1\n", "b = 1\nimport os\n")],
+    "metadata": {}, "nbformat": 4, "nbformat_minor": 5,
+})
 REAL = {
-    "ruff": ({"app/real.py": "A = 1\nimport os\n", "ruff.toml": "extend-exclude = ['gen']\n", "gen/b.py": "#!/bin/true\nimport os\n"}, ("ruff", "app/real.py", 2)),
-    "shellcheck": ({"run.sh": "#!/bin/sh\n. ./lib.sh\necho $1\n", "lib.sh": "#!/bin/sh\ntrue\n"}, ("shellcheck", "run.sh", 3)),
+    "ruff": (
+        {"app/real.py": "A = 1\nimport os\n", "app/n.ipynb": NOTEBOOK, "ruff.toml": "fix = true\nextend-exclude = ['gen']\n", "gen/b.py": "#!/bin/true\nimport os\n"},
+        [("ruff", "app/n.ipynb", 1), ("ruff", "app/real.py", 2)],
+    ),
+    "shellcheck": ({"run.sh": "#!/bin/sh\n. ./lib.sh\necho $1\n", "lib.sh": "#!/bin/sh\ntrue\n"}, [("shellcheck", "run.sh", 3)]),
     "markdownlint-cli2": (
         {
-            "docs/[slug] é🚀/a (#1).md": "# Real\n\n#Bad\n\n\nEnd\n", "app/b.md": "#Bad\n",
-            ".markdownlint-cli2.yaml": "ignores: [app]\n", ".markdownlint.json": '{"MD012": "warning"}\n',
+            "docs/[slug] é🚀/a (#1).md": "# Real\n\n##Bad\n\n\nEnd\n", "app/b.md": "#Bad\n",
+            ".markdownlint-cli2.yaml": "ignores: [app]\nfix: true\n", ".markdownlint.json": '{"MD012": "warning"}\n',
         },
-        ("markdownlint", "docs/[slug] é🚀/a (#1).md", 3),
+        [("markdownlint", "docs/[slug] é🚀/a (#1).md", 3)],
     ),
-    "jscpd": ({"app/one.py": BLOCK, "app/two.py": f"A = 1\n\n\n{BLOCK}", ".ignore": "app\n"}, ("jscpd", "app/one.py", 1)),
+    "jscpd": (
+        {"app/one.py": BLOCK, "app/two.py": f"A = 1\n\n\n{BLOCK}", ".ignore": "app\n", ".jscpd.json": '{"minTokens": 50, "ignore": ["**/tmp/**"]}\n'},
+        [("jscpd", "app/one.py", 1)],
+    ),
 }
 
 

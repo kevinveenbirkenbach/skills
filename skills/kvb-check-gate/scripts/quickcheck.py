@@ -75,12 +75,9 @@ def look(repo: Path, end: float) -> tuple[int, list[staged.Finding], list[runner
     if shutil.which("git") is None:
         return 0, [], [runner.Unchecked("git", "not installed, so no staged file was read", tools.INSTALL["git"])]
     with tempfile.TemporaryDirectory(prefix="quickcheck-") as scratch:
-        tree = Path(scratch).resolve() / "tree"
-        tree.mkdir()
-        try:
-            index = staged.read(repo, tree, end)
-        except staged.NotChecked as error:
-            return 0, [], [runner.Unchecked(error.tool, error.reason, error.install)]
+        index = runner.read_index(staged.own_environment(repo), Path(scratch).resolve(), end)
+        if isinstance(index, runner.Unchecked):
+            return 0, [], [index]
         return len(index.status), *runner.run_all(runner.CHECKS, index, AT_ONCE, end)
 
 

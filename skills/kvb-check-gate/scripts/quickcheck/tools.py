@@ -7,6 +7,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable, Collection
 from pathlib import Path, PurePosixPath
 from posixpath import basename
 
@@ -23,10 +24,12 @@ INSTALL = {
     "markdownlint-cli2": "npm install --global --ignore-scripts markdownlint-cli2",
 }
 PYTHON = frozenset({".py", ".pyi"})
-RUFF = PYTHON | {".ipynb"}
+NOTEBOOK = ".ipynb"
+RUFF = PYTHON | {NOTEBOOK}
 RUFF_FILES = frozenset({"ruff.toml", ".ruff.toml"})
 MARKDOWN = frozenset({".md", ".markdown"})
 MARKDOWNLINT_FILES = re.compile(r"\.markdownlint(?:-cli2)?\.(?:jsonc?|ya?ml|cjs|mjs)")
+MARKDOWNLINT_FIX = re.compile(rb"(\bfix[\"']?\s*:\s*)true\b", re.IGNORECASE)
 MARKDOWNLINT_ROW = re.compile(r"(?P<path>.+?):(?P<line>\d+)(?::\d+)? (?:(?P<severity>error|warning) )?(?P<message>\S+/\S+ .+)")
 GLOB_SIGNS = re.compile(r"^-|[^\w./ -]+", re.ASCII)
 SHELL = frozenset({".sh", ".bash", ".ksh", ".dash"})
@@ -35,6 +38,8 @@ CODE = PYTHON | SHELL | {
     ".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".vue", ".svelte", ".java", ".kt", ".scala", ".go", ".rs", ".swift",
     ".c", ".h", ".cc", ".cpp", ".hpp", ".cs", ".rb", ".php", ".lua", ".pl", ".dart", ".sql", ".css", ".scss",
 }
+TEMPLATES = frozenset({".j2", ".jinja", ".jinja2", ".tmpl", ".tpl", ".template", ".erb", ".in"})
+JSCPD_KEY = re.compile(r'"jscpd"\s*:\s*\{')
 CLONE_LIMITS = ("--min-tokens", "50", "--max-size", "100mb", "--no-gitignore")
 BUDGET = "scripts/budget.py"
 BUDGET_OVER = re.compile(r"(?P<what>.*\bover \d+): (?P<name>\S+)")
@@ -104,43 +109,59 @@ def quality(staged: Staged) -> list[Finding]:
     return answered("quality", found, True)
 
 
-def unignored(staged: Staged) -> Path:
-    """Returns:
-        The staged files without any .ignore, which jscpd obeys whatever its
-        flags: a hard-linked twin, since the other checks read the tree too.
+def twin(staged: Staged, purpose: str, copy: Callable, left_out: str) -> Path:
+    """Args:
+        purpose: names the tool that needs the staged files another way than
+            the checks beside it, which read the same tree.
+        copy: puts one file from the first path to the second.
+        left_out: the file name the twin does not get.
     """
-    if all(basename(path) != ".ignore" for path in staged.tracked):
-        return staged.tree.resolve()
-    twin = staged.tree.parent / "unignored"
-    shutil.copytree(staged.tree, twin, symlinks=True, copy_function=os.link, ignore=shutil.ignore_patterns(".ignore"))
-    return twin.resolve()
+    place = staged.scratch / purpose / staged.tree.name
+    shutil.copytree(staged.tree, place, symlinks=True, copy_function=copy, ignore=shutil.ignore_patterns(left_out))
+    return place
+
+
+def has_clone_limits(staged: Staged) -> bool:
+    return ".jscpd.json" in staged.tracked or ("package.json" in staged.regular and JSCPD_KEY.search(staged.text("package.json")) is not None)
+
+
+def clone_finding(staged: Staged, tree: Path, paths: Collection[str], clone: dict) -> Finding | None:
+    """Args:
+        tree: the folder jscpd ran in.
+        paths: the staged files a finding may stand in.
+        clone: an entry of the jscpd report.
+
+    Returns:
+        None when no line the change adds is part of the clone.
+    """
+    sides = [((tree / side["name"]).resolve().relative_to(tree).as_posix(), side["start"], side["end"]) for side in (clone["firstFile"], clone["secondFile"])]
+    for (path, start, end), (other, other_start, other_end) in (sides, sides[::-1]):
+        if path in paths and not staged.added[path].isdisjoint(range(start, end + 1)):
+            message = f"lines {start}-{end} also stand in {other}:{other_start}-{other_end} ({clone['tokens']} tokens)"
+            return Finding(path, start, "jscpd", message, "keep the block once and call it from both places")
+    return None
 
 
 def clones(staged: Staged) -> list[Finding]:
     """Returns:
         One finding per pair of equal blocks of which a line this change adds
-        is part. The limits are the .jscpd.json of the repository, else those
-        kvb-code-clean gives principles.py.
+        is part. The limits are those the .jscpd.json or package.json of the
+        repository sets, else those kvb-code-clean gives principles.py.
     """
     paths = staged.added.keys() & set(staged.suffixed(CODE))
     if not paths:
         return []
-    tree, output = unignored(staged), staged.tree.parent / "jscpd"
-    limits = () if ".jscpd.json" in staged.tracked else CLONE_LIMITS
-    run("jscpd", ["jscpd", *limits, "--reporters", "json", "--output", str(output), "--absolute", "--silent", str(tree)], tree, {0: False, 1: True})
+    ignoring = any(basename(path) == ".ignore" for path in staged.tracked)
+    tree = twin(staged, "unignored", os.link, ".ignore") if ignoring else staged.tree
+    output = staged.scratch / "clones"
+    limits = () if has_clone_limits(staged) else CLONE_LIMITS
+    run("jscpd", ["jscpd", *limits, "--reporters", "json", "--output", str(output), "--silent", "."], tree, {0: False, 1: True})
     try:
         text = (output / "jscpd-report.json").read_text(encoding="utf-8")
     except OSError as error:
         raise failed("jscpd", f"wrote no report: {error.strerror}") from error
-    found = []
-    for clone in report("jscpd", text)["duplicates"]:
-        sides = [(Path(side["name"]).resolve().relative_to(tree).as_posix(), side["start"], side["end"]) for side in (clone["firstFile"], clone["secondFile"])]
-        for (path, start, end), (other, other_start, other_end) in (sides, sides[::-1]):
-            if path in paths and not staged.added[path].isdisjoint(range(start, end + 1)):
-                message = f"lines {start}-{end} also stand in {other}:{other_start}-{other_end} ({clone['tokens']} tokens)"
-                found.append(Finding(path, start, "jscpd", message, "keep the block once and call it from both places"))
-                break
-    return found
+    found = [clone_finding(staged, tree, paths, clone) for clone in report("jscpd", text)["duplicates"]]
+    return [finding for finding in found if finding is not None]
 
 
 def is_ruff_settings(staged: Staged, path: str) -> bool:
@@ -150,9 +171,16 @@ def is_ruff_settings(staged: Staged, path: str) -> bool:
 
 
 def ruff_finding(path: str, row: dict) -> Finding:
+    """Args:
+        row: an entry of the ruff report; in a notebook it counts the lines of
+            each cell from 1, so the finding stands at line 1 and names both.
+    """
     code = "syntax" if row["code"] is None else row["code"]
     repair = f"ruff check --fix {shlex.quote(path)}" if row["fix"] else f"ruff rule {code} explains it"
-    return Finding(path, row["location"]["row"], "ruff", f"{code} {row['message']}", repair)
+    line = row["location"]["row"]
+    if PurePosixPath(path).suffix.lower() == NOTEBOOK:
+        return Finding(path, 1, "ruff", f"cell {row['cell']} line {line}: {code} {row['message']}", repair)
+    return Finding(path, line, "ruff", f"{code} {row['message']}", repair)
 
 
 def ruff(staged: Staged) -> list[Finding]:
@@ -160,17 +188,19 @@ def ruff(staged: Staged) -> list[Finding]:
     paths = [path for path in staged.suffixed(RUFF) if staged.governed(path, settings)]
     if not paths:
         return []
-    out, _, has_findings = run("ruff", ["ruff", "check", "--no-cache", "--force-exclude", "--output-format", "json", "--", *paths], staged.tree, {0: False, 1: True})
+    out, _, has_findings = run("ruff", ["ruff", "check", "--no-cache", "--no-fix", "--no-fix-only", "--force-exclude", "--output-format", "json", "--", *paths], staged.tree, {0: False, 1: True})
     tree = staged.tree.resolve()
     found = [ruff_finding(Path(row["filename"]).resolve().relative_to(tree).as_posix(), row) for row in report("ruff", out)]
     return answered("ruff", found, has_findings)
 
 
+def is_shell(staged: Staged, path: str) -> bool:
+    suffix = PurePosixPath(path).suffix.lower()
+    return suffix in SHELL or (suffix not in CODE | TEMPLATES and SHELL_LINE.match(staged.raw(path)) is not None)
+
+
 def shellcheck(staged: Staged) -> list[Finding]:
-    paths = [
-        path for path in staged.files()
-        if PurePosixPath(path).suffix.lower() in SHELL or (not PurePosixPath(path).suffix and SHELL_LINE.match(staged.raw(path)))
-    ]
+    paths = [path for path in staged.files() if is_shell(staged, path)]
     if not paths:
         return []
     out, _, has_findings = run("shellcheck", ["shellcheck", "--format=json1", "--external-sources", "--", *paths], staged.tree, {0: False, 1: True})
@@ -184,6 +214,22 @@ def shellcheck(staged: Staged) -> list[Finding]:
 def markdownlint_paths(staged: Staged) -> list[str]:
     settings = [path for path in staged.tracked if MARKDOWNLINT_FILES.fullmatch(basename(path))]
     return [path for path in staged.suffixed(MARKDOWN) if staged.governed(path, settings)]
+
+
+def unfixed(staged: Staged) -> Path:
+    """Returns:
+        The staged files with `fix: true` turned off in the settings of
+        markdownlint-cli2, which has no flag against it: it would repair the
+        files the other checks read and name nothing.
+    """
+    settings = [path for path in staged.tracked if MARKDOWNLINT_FILES.fullmatch(basename(path))]
+    fixing = [path for path in settings if (staged.tree / path).is_file() and MARKDOWNLINT_FIX.search(staged.raw(path))]
+    if not fixing:
+        return staged.tree
+    tree = twin(staged, "unfixed", shutil.copy2, "")
+    for path in fixing:
+        (tree / path).write_bytes(MARKDOWNLINT_FIX.sub(rb"\1false", staged.raw(path)))
+    return tree
 
 
 def markdownlint_errors(staged: Staged, output: str) -> list[re.Match[str]]:
@@ -202,8 +248,11 @@ def markdownlint(staged: Staged) -> list[Finding]:
     paths = markdownlint_paths(staged)
     if not paths:
         return []
-    tool = "markdownlint-cli2"
-    _, err, has_findings = run(tool, [tool, "--no-globs", *(GLOB_SIGNS.sub("*", path) for path in paths)], staged.tree, {0: False, 1: True})
+    tool, tree = "markdownlint-cli2", unfixed(staged)
+    before = [staged.raw(path) for path in paths]
+    _, err, has_findings = run(tool, [tool, "--no-globs", *(GLOB_SIGNS.sub("*", path) for path in paths)], tree, {0: False, 1: True})
+    if before != [(tree / path).read_bytes() for path in paths]:
+        raise failed(tool, "its settings make it rewrite the files it should judge")
     rows = markdownlint_errors(staged, err) if has_findings else []
     return [
         Finding(row["path"], int(row["line"]), "markdownlint", row["message"], f"markdownlint-cli2 --fix {shlex.quote(row['path'])}, or by hand")
@@ -244,12 +293,14 @@ def budget_report(tree: Path) -> str:
 def budget(staged: Staged) -> list[Finding]:
     """Returns:
         What scripts/budget.py of the repository says about the staged skills;
-        skill_words() names a staged SKILL.md over its own limit.
+        skill_words() names a staged SKILL.md over its own limit, and one this
+        change leaves alone is an old fault.
     """
     skills = [path for path in staged.files() if basename(path) == "SKILL.md"]
     if not skills or BUDGET not in staged.regular:
         return []
     return [
         Finding(path if path in staged.regular else skills[0], 1, "budget", row, f"shorten it until python3 {BUDGET} --repo . --top 5 ends with 0")
-        for path, row in over_budget(budget_report(staged.tree)) if not (row.startswith(f"SKILL.md over {SKILL_WORDS}:") and path in staged.status)
+        for path, row in over_budget(budget_report(staged.tree))
+        if path not in staged.regular or (path in staged.status and not row.startswith(f"SKILL.md over {SKILL_WORDS}:"))
     ]

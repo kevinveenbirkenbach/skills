@@ -15,12 +15,13 @@ from quickcheck.staged import Finding, NotChecked, Staged
 MARKER = re.compile(r"(?:(?:<{7}|\|{7}|>{7})(?: .*)?|={7})\r?$")
 SHORT_TITLE = re.compile(r"[A-Z][\w -]{0,6}")
 MARKDOWN = frozenset({".md", ".markdown"})
+PLAIN_TEXT = frozenset({".rst", ".txt"})
+RULE = "=" * 7
 STRING = r'"(?:\\.|[^"\\\n])*"'
 JSON_COMMENT = re.compile(rf"({STRING})|//[^\n]*|/\*.*?\*/", re.DOTALL)
 JSON_COMMA = re.compile(rf"({STRING})|,(?=\s*[}}\]])")
-COMMENTED_JSON = re.compile(r"(?:^|/)(?:[^/]+\.jsonc|\.markdownlint[^/]*\.json|[jt]sconfig[^/]*\.json|devcontainer\.json|\.eslintrc\.json|\.vscode/[^/]+\.json)$")
+COMMENTED_JSON = re.compile(r"(?:^|/)(?:[^/]+\.jsonc|\.markdownlint[^/]*\.json|[jt]sconfig[^/]*\.json|\.?devcontainer\.json|\.eslintrc\.json|\.vscode/[^/]+\.json)$")
 TEMPLATED = re.compile(r"\{\{|\{%")
-LFS_POINTER = b"version https://git-lfs.github.com/spec/"
 TOML_LINE = re.compile(r"\(at line (\d+), column \d+\)")
 PACKAGE_RULE = "coding.implicit-namespace"
 IGNORE_FILE = ".qualityignore.yml"
@@ -43,18 +44,26 @@ def is_template(path: str, text: str) -> bool:
     return ("templates" in PurePosixPath(path).parts or "{{" in path) and bool(TEMPLATED.search(text))
 
 
-def is_underline(above: str, path: str) -> bool:
-    title = above.strip().strip("\"'")
-    if PurePosixPath(path).suffix.lower() in MARKDOWN:
+def is_underline(lines: list[str], line: int, suffix: str) -> bool:
+    """Args:
+        lines: the lines of the file, the first one at 1.
+        line: the number of one that holds seven equal signs.
+        suffix: the suffix of the file. In plain text a heading is no longer
+            than its line, stands alone and may have a line above it as well.
+    """
+    before, title, _, below, after = (lines[number].strip() if 0 <= number < len(lines) else "" for number in range(line - 2, line + 3))
+    if suffix in MARKDOWN:
         return bool(title)
-    return bool(SHORT_TITLE.fullmatch(title))
+    if suffix in PLAIN_TEXT:
+        return (0 < len(title) <= len(RULE) and before in ("", RULE)) or (0 < len(below) <= len(RULE) and after == RULE)
+    return bool(SHORT_TITLE.fullmatch(title.strip("\"'")))
 
 
 def markers(path: str, text: str, added: set[int]) -> list[int]:
     lines = ["", *text.split("\n")]
     marks = [line for line in sorted(added) if line < len(lines) and MARKER.match(lines[line])]
     if all(lines[line].startswith("=") for line in marks):
-        return [line for line in marks if not is_underline(lines[line - 1], path)]
+        return [line for line in marks if not is_underline(lines, line, PurePosixPath(path).suffix.lower())]
     return marks
 
 
@@ -75,7 +84,7 @@ def broken(staged: Staged, check: str, paths: list[str], parse: Callable[[bytes]
     found = []
     for path in paths:
         raw = staged.raw(path)
-        if raw.startswith(LFS_POINTER) or is_template(path, raw.decode("utf-8", "replace")):
+        if is_template(path, raw.decode("utf-8", "replace")):
             continue
         try:
             parse(raw)
