@@ -143,6 +143,14 @@ class TestPerform(CloudCase):
         self.assertTrue(self.printed(self.LOG, "followup", "--description", "d", "--text", "t")[0].startswith("pending: "))
         self.assertEqual(elsewhere.read_text(encoding="utf-8"), "")
 
+    def test_the_guard_of_the_laptop_stays_whatever_the_variable_says(self):
+        shutil.copy2(SKILLS / "kvb-org-organize" / "scripts" / "nofollow.py", self.skills / "kvb-org-organize" / "scripts")
+        elsewhere = self.home / "elsewhere"
+        elsewhere.mkdir()
+        (self.home / "session").symlink_to(elsewhere)
+        self.assertTrue(self.printed(self.LOG, "followup", "--description", "d", "--text", "t")[0].startswith("pending: "))
+        self.assertEqual(list(elsewhere.iterdir()), [])
+
     def test_the_model_lookup_names_the_router_instead_of_a_missing_hub(self):
         done = self.run_script("kvb-org-perform/models.py", "resolve", "judgement", "--harness", "claude-code")
         self.assertEqual(done.returncode, 2)

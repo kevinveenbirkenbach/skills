@@ -75,7 +75,7 @@ def organize(name: str) -> ModuleType:
     return loaded(ORGANIZE, name)
 
 
-CLOUD = os.environ.get("CLAUDE_CODE_REMOTE") == "true"
+CLOUD = os.environ.get("CLAUDE_CODE_REMOTE") == "true" and not (ORGANIZE / "nofollow.py").is_file()
 nofollow = None if CLOUD else organize("nofollow")
 LOG = Path(os.environ.get("SUBAGENT_MODEL_LOG") or organize("councilroot").durable() / "subagent-model.jsonl")
 PROC = Path(os.environ.get("SUBAGENT_MODEL_PROC") or "/proc")
