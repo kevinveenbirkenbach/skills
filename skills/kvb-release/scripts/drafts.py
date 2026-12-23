@@ -12,16 +12,16 @@ Checks:
         channels, assumptions and open; a draft is named for each channel but
         the changelog in each language, for a channel written
         CHANNEL/LANGUAGE in that one alone, and none for another one. A list
-        is `[a, b]` on one line or one `- a` a line, a fact `fact: "words"`
-        on one line; another way to write them is a finding.
+        is `[a, b]` on one line or one `- a` a line, an entry of open starts
+        with `- fact: "words"` on one line; another way is a finding.
     brief.yml: each line with a number or a link ends with its place,
         ` # PATH:LINE`, ` # PATH:FIRST-LAST` or ` # COMMIT-OR-TAG`, several
-        split by spaces. The place, read from HEAD and never from the working
-        tree, holds that number, and that link or one it goes on from; for a
-        commit or tag its date and message count, for a tag its name too. What
-        a commit brought that no remote has yet proves nothing: the agent
-        wrote it. The version line may take its number from the tag of
-        listen.yml.
+        split by spaces; ` # COMMIT-OR-TAG:PATH:LINE` is how it was then. The
+        place, read from HEAD and never from the working tree, holds that
+        number, and that link or one it goes on from; for a commit or tag its
+        date and message count, for a tag its name too. What a commit brought
+        that no remote has yet proves nothing: the agent wrote it. The version
+        line may take its number from the tag of listen.yml.
     each draft: is named and exists, stays inside its bounds, holds no em
         dash, no placeholder (TODO, XXX, FIXME, TBD, <...>), no number and no
         link that brief.yml lacks. A link starts with http, www. or //; what
@@ -31,10 +31,11 @@ Checks:
     brief.yml, each draft and its name, what CHANGELOG.md holds in HEAD above
         its newest version, and each commit no remote has yet: hold no `fact:` that
         listen.yml lists as open, in any letter case, over line breaks and
-        Markdown marks, a number with any thousands separator. The channel
-        changelog needs that file.
+        Markdown marks, with an s behind it, a number with any thousands
+        separator. The channel changelog needs that file.
     --drafts: lies outside --repo.
-    A number written as a word and what a number means stay unchecked.
+    A number written as a word, what a number means and the number of a list
+    item, 1 or one more than the last, stay unchecked.
 
 Output:
     A table with the words and characters of each draft, else one line per
@@ -52,6 +53,7 @@ import html
 import re
 import subprocess
 import sys
+import unicodedata
 from collections.abc import Iterator
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple
@@ -72,21 +74,25 @@ VERSION = re.compile(r"^## \[?v?\d", re.MULTILINE)
 NUMBER = re.compile(r"\d+(?:[.,'\u2019\u00a0\u2009\u202f]\d+)*")
 GROUPED = re.compile(r"([1-9]\d{0,2}(?:[.,'\u2019\u00a0\u2009\u202f]\d{3})+)(?:[.,](\d+))?")
 DAY = re.compile(r"\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b")
-LIST_MARKER = re.compile(r"[\s>]*(\d{1,2})[.)]\s")
+LIST_MARKER = re.compile(r"([\s>]*)(\d{1,2})[.)]\s")
 LINK = re.compile(r"(?:https?://|\bwww\.|(?<=[\"'])//)[^\s<>\"'`\])]+", re.IGNORECASE)
 SCHEME = re.compile(r"(?:https?:)?(?://)?(?:www\.)?", re.IGNORECASE)
 TRACKING = re.compile(r"(?:(?:utm|mtm|pk)_\w+|ref|source)=")
 NAMESPACE = re.compile(r"<!doctype[^>]*>|\bxmlns(?::\w+)?\s*=\s*(?:\"[^\"]*\"|'[^']*')", re.IGNORECASE)
 READ_ALOUD = re.compile(r"\s(?:alt|title)\s*=\s*(?:\"([^\"]*)\"|'([^']*)')", re.IGNORECASE)
-PLACE = re.compile(r"(.+):(\d+)(?:-(\d+))?")
+PLACE = re.compile(r"(?:([^:]+):)?([^:]+):(\d+)(?:-(\d+))?")
 COMMIT = re.compile(r"[0-9a-f]{7,64}")
 BLAMED = re.compile(r"^([0-9a-f]{40,64}) \d", re.MULTILINE)
-FACT_KEY = re.compile(r"\bfact[\"']?\s*:")
+OPEN = re.compile(r"^open:.*(?:\n(?![^\s#-]).*)*", re.MULTILINE)
+CLOSED = re.compile(r"open:\s*(?:\[\s*\]\s*)?(?:#.*)?")
+ENTRY = re.compile(r"\s*-\s|.*\bfact[\"']?\s*:")
 FACT = re.compile(r"""\s*(?:-\s+)?fact:\s+(?:"([^"\\]+)"|'([^']+)'|([^\s"'>|&*!{\[](?:(?!\s#).)*))(?:\s+#.*|\s*)""")
 NEXT_KEY = re.compile(r"\s*(?:$|#|-\s|[\w-]+:(?:\s|$))")
 COMMENT = re.compile(r"(?:^|\s)#.*")
 TAG = re.compile(r"^tag:(.*)$", re.MULTILINE)
 WORD_LEFT = re.compile(r"\b(?:TODO|XXX|FIXME|TBD)\b")
+INVISIBLE = dict.fromkeys(map(ord, "\u00ad\u200b\u200c\u200d\u2060\ufeff"))
+BETWEEN = "[\\s>*_+`~\u2010\u2011-]*"
 SLOT = re.compile(r"<(?!https?://)[^\s<>/!][^<>]*>")
 
 
@@ -172,6 +178,22 @@ def git(repo: Path, *words: str) -> str:
     return done.stdout
 
 
+def located(repo: Path, name: str) -> tuple[str, str]:
+    """Returns:
+        The commit a place names, and what its tag says.
+
+    Raises:
+        LookupError: it is no commit or tag HEAD goes back to.
+    """
+    ref = f"refs/tags/{name}"
+    tagged = git(repo, "for-each-ref", "--format=%(refname:short) %(creatordate:short) %(contents:subject)%0a%(contents:body)", ref)
+    if not tagged and not COMMIT.fullmatch(name):
+        raise LookupError(f"{name} is no commit or tag")
+    commit = git(repo, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{ref if tagged else name}^{{commit}}").strip()
+    git(repo, "merge-base", "--is-ancestor", commit, "HEAD")
+    return commit, tagged
+
+
 def standing(repo: Path, place: str) -> tuple[str, set[str]]:
     """Returns:
         The committed text at a place of the brief, and the commits it is from.
@@ -180,19 +202,16 @@ def standing(repo: Path, place: str) -> tuple[str, set[str]]:
         LookupError: nothing stands there.
     """
     line = PLACE.fullmatch(place)
-    if line:
-        first, last = int(line[2]), int(line[3] or line[2])
-        rows = git(repo, "cat-file", "blob", f"HEAD:{line[1]}").removesuffix("\n").split("\n")
-        if not 1 <= first <= last <= len(rows):
-            raise LookupError(f"no such line in {line[1]}")
-        blame = git(repo, "blame", "--porcelain", f"-L{first},{last}", "HEAD", "--", line[1])
-        return "\n".join(rows[first - 1:last]), set(BLAMED.findall(blame))
-    tagged = git(repo, "for-each-ref", "--format=%(refname:short) %(creatordate:short) %(contents:subject)%0a%(contents:body)", f"refs/tags/{place}")
-    if not tagged and not COMMIT.fullmatch(place):
-        raise LookupError(f"{place} is no line, commit or tag")
-    commit = git(repo, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{f'refs/tags/{place}' if tagged else place}^{{commit}}").strip()
-    git(repo, "merge-base", "--is-ancestor", commit, "HEAD")
-    return tagged or git(repo, "show", "-s", "--format=%cs%n%B", commit), {commit}
+    if not line:
+        commit, tagged = located(repo, place)
+        return tagged or git(repo, "show", "-s", "--format=%cs%n%B", commit), {commit}
+    when = located(repo, line[1])[0] if line[1] else "HEAD"
+    first, last = int(line[3]), int(line[4] or line[3])
+    rows = git(repo, "cat-file", "blob", f"{when}:{line[2]}").removesuffix("\n").split("\n")
+    if not 1 <= first <= last <= len(rows):
+        raise LookupError(f"no such line in {line[2]}")
+    blame = git(repo, "blame", "--porcelain", f"-L{first},{last}", when, "--", line[2])
+    return "\n".join(rows[first - 1:last]), set(BLAMED.findall(blame))
 
 
 def claimed(line: str) -> tuple[str, list[str]]:
@@ -232,7 +251,7 @@ def unproven(repo: Path, text: str, tag: str) -> Iterator[str]:
                 yield f"{BRIEF}:{row}: nothing stands at {place} in HEAD"
                 continue
             if commits & fresh:
-                yield f"{BRIEF}:{row}: {place} is from a commit no remote has, name what that commit took it from"
+                yield f"{BRIEF}:{row}: {place} is a line you wrote, name the file or commit you took it from"
             else:
                 proof.append(held)
         reason = "does not stand at the place beside it" if places else "has no place beside it"
@@ -241,6 +260,15 @@ def unproven(repo: Path, text: str, tag: str) -> Iterator[str]:
 
 def line_of(text: str, at: int) -> int:
     return text.count("\n", 0, at) + 1
+
+
+def plain(text: str) -> str:
+    """Returns:
+        The text without entities and characters nobody sees; every line keeps
+        its number.
+    """
+    rows = (html.unescape(line).replace("\n", " ") for line in text.split("\n"))
+    return unicodedata.normalize("NFC", "\n".join(rows).translate(INVISIBLE))
 
 
 def told(text: str, facts: list[Fact], name: str) -> Iterator[str]:
@@ -280,28 +308,29 @@ def seen(one: Draft, text: str) -> str:
     """
     if not one.name.endswith(MARKUP):
         return text
-    return "\n".join(html.unescape(line).replace("\n", " ") for line in UNSEEN.sub(visible, text).split("\n"))
+    return plain(UNSEEN.sub(visible, text))
 
 
 def unlisted(text: str) -> Iterator[str]:
     """Returns:
-        Each line without the number that only counts it in a list from 1 on.
+        Each line without the number that only counts it in a list from 1 on,
+        a list for each indentation.
     """
-    last = 0
+    last = {}
     for line in text.split("\n"):
         marker = LIST_MARKER.match(line)
-        if marker and int(marker[1]) in (1, last + 1):
-            last = int(marker[1])
+        if marker and int(marker[2]) in (1, last.get(marker[1], 0) + 1):
+            last[marker[1]] = int(marker[2])
             yield line[marker.end():]
         else:
             yield line
 
 
 def pattern(words: str) -> re.Pattern[str]:
-    whole = re.sub(r"(?<=\d)[\s.,'\u2019](?=\d{3}(?!\d))", "", words)
+    whole = re.sub(r"(?<=\d)[\s.,'\u2019](?=\d{3}(?!\d))", "", plain(words))
     parts = [re.sub("['\u2019]", "['\u2019]", re.escape(word)) for word in whole.split()]
     parts = [re.sub(r"\d(?=(?:\d{3})+(?!\d))", "\\g<0>[\\\\s.,'\u2019]?", part) for part in parts]
-    return re.compile(rf"(?<![^\W_]){r'[\s>*_+-]*'.join(parts)}(?![^\W_])", re.IGNORECASE)
+    return re.compile(rf"(?<![^\W_]){BETWEEN.join(parts)}s?(?![^\W_])", re.IGNORECASE)
 
 
 def open_facts(text: str) -> list[Fact]:
@@ -310,10 +339,16 @@ def open_facts(text: str) -> list[Fact]:
 
 
 def unread(text: str) -> Iterator[str]:
-    rows = text.split("\n")
-    for row, (line, after) in enumerate(zip(rows, [*rows[1:], ""], strict=True), 1):
-        if FACT_KEY.search(COMMENT.sub("", line)) and not (FACT.fullmatch(line) and NEXT_KEY.match(after)):
-            yield f'{LISTEN}:{row}: a fact is written as fact: "words" on one line'
+    found = OPEN.search(text)
+    if not found:
+        return
+    first, *rows = found[0].split("\n")
+    start = line_of(text, found.start())
+    if not CLOSED.fullmatch(first):
+        yield f'{LISTEN}:{start}: open is written as [] or as one - fact: "words" a line'
+    for row, (line, after) in enumerate(zip(rows, [*rows[1:], ""], strict=True), start + 1):
+        if ENTRY.match(COMMENT.sub("", line)) and not (FACT.fullmatch(line) and NEXT_KEY.match(after)):
+            yield f'{LISTEN}:{row}: an entry of open starts with - fact: "words" on one line'
 
 
 def listed(text: str, key: str) -> list[str]:
@@ -344,13 +379,14 @@ def unasked(listen: str, drafts: list[Draft]) -> Iterator[str]:
 
 def published(repo: Path, listen: str, facts: list[Fact]) -> Iterator[str]:
     if git(repo, "ls-tree", "--name-only", "HEAD", ENTRIES):
-        yield from told(VERSION.split(git(repo, "show", f"HEAD:{ENTRIES}"), maxsplit=1)[0], facts, ENTRIES)
+        yield from told(plain(VERSION.split(git(repo, "show", f"HEAD:{ENTRIES}"), maxsplit=1)[0]), facts, ENTRIES)
     elif CHANGELOG in listed(listen, "channels"):
         yield f"{LISTEN}: asks for the {CHANGELOG}, HEAD holds no {ENTRIES}"
-    for commit in git(repo, "log", "--patch", "--unified=0", "--format=%x00%h%n%B", "HEAD", *UNPUSHED).split("\0")[1:]:
-        name, _, body = commit.partition("\n")
-        added = "\n".join(line for line in body.split("\n") if not line.startswith("-"))
-        yield from (f"{name}: a push would publish the open fact of {LISTEN}:{source}" for source, fact in facts if fact.search(added))
+    log = git(repo, "-c", "core.quotePath=false", "log", "--patch", "--unified=0", "--format=%x00%h%n%B%x00", "HEAD", *UNPUSHED).split("\0")[1:]
+    for message, patch in zip(log[::2], log[1::2], strict=True):
+        name, _, words = message.partition("\n")
+        brought = plain("\n".join([words, *(line for line in patch.split("\n") if not line.startswith(("-", "@@")))]))
+        yield from (f"{name}: a push would publish the open fact of {LISTEN}:{source}" for source, fact in facts if fact.search(brought))
 
 
 def shortened(found: re.Match[str]) -> str:
@@ -368,8 +404,8 @@ def wording(one: Draft, text: str, known: Known) -> Iterator[str]:
     """Returns:
         What a line of the draft may not hold, open facts left out.
     """
-    shown = masked(seen(one, text), known.facts)
-    written = NAMESPACE.sub(" ", masked(text, known.facts)) if one.name.endswith(MARKUP) else shown
+    shown = masked(plain(seen(one, text)), known.facts)
+    written = blanked(NAMESPACE, masked(plain(text), known.facts)) if one.name.endswith(MARKUP) else shown
     for row, (line, counted, source) in enumerate(zip(shown.split("\n"), unlisted(shown), written.split("\n"), strict=True), 1):
         at = f"{one.name}:{row}:"
         if EM_DASH in line:
@@ -391,7 +427,7 @@ def checked(folder: Path, drafts: list[Draft], known: Known) -> Iterator[str]:
         size = length(seen(one, text), one.unit)
         if not one.low <= size <= one.high:
             yield f"{one.name}: {size}{one.unit}, allowed {one.low}-{one.high}{one.unit}"
-        yield from dict.fromkeys([*told(text, known.facts, one.name), *told(seen(one, text), known.facts, one.name)])
+        yield from dict.fromkeys([*told(plain(text), known.facts, one.name), *told(plain(seen(one, text)), known.facts, one.name)])
         yield from wording(one, text, known)
 
 
@@ -407,7 +443,7 @@ def basics(repo: Path, folder: Path, listen: str) -> Iterator[str]:
 
 
 def findings(repo: Path, folder: Path, drafts: list[Draft]) -> list[str]:
-    brief, listen = ((folder / name).read_text(encoding="utf-8") for name in (BRIEF, LISTEN))
+    brief, listen = (plain((folder / name).read_text(encoding="utf-8")) for name in (BRIEF, LISTEN))
     git(repo, "rev-parse", "--verify", "HEAD")
     facts = open_facts(listen)
     tag = TAG.search(listen)

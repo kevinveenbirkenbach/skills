@@ -83,10 +83,10 @@ open:
   - "Folders that start with a dot are kept"  # 3f2a9c1
   ```
 
-- A line you wrote yourself proves nothing, the entry of step 2 included:
-  name the file or commit it came from.
+- A line you wrote yourself proves nothing, the entry of step 2 included and
+  also after the push: name the file or commit it came from.
 - A measured number keeps its conditions: on what, with how much. How it was
-  before stands in the commit that changed it.
+  before stands at an older place, `v1.3.0:docs/speed.md:4`.
 - A number, a price, a date, a promise, a quote or the name of a customer or
   another person that no file of the repository proves stays out of the brief,
   every draft and the changelog, also when the task text gives it. Add it at
@@ -123,7 +123,8 @@ python3 <this folder>/scripts/drafts.py --repo <root> --drafts <drafts> \
   blog/en.md=600-1200w mastodon/en.txt=1-500c23
 ```
 
-A number or link it misses gets its place in the brief or leaves the draft.
+A number or link it misses gets its place in the brief or leaves the draft; a
+thousand is written 1,200, 1.200 or with a no-break space, never a plain one.
 A long text that has no more to say gets the lower minimum it reaches, and
 the hand-over says so. The check sees digits, not sense: read once more that
 each number says what its place says, and that no sentence promises more.
