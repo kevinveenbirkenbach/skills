@@ -23,8 +23,10 @@ import security
 FOLDER = Path.home() / ".local" / "state" / "cloud-agent"
 QUOTE = 8
 WORD = 4
-APART = re.compile(r"[\s\"'`=:,;/|()\[\]{}<>]+")
-NAME = re.compile(r"[^\W\d]+(?:[.-]+[^\W\d]+)*")
+GAPS = re.compile(r"[\s\"'`=]+")
+SIGNS = re.compile(r"[\s\"'`=:,;/|()\[\]{}<>]+")
+LETTERS = re.compile(r"[^\W\d_]+")
+COMMON = re.compile(r"\d+|[^\W\d]+(?:[.-]+[^\W\d]+)*")
 PLAIN = re.compile(r"[\w.@\[(][\w./@\[\]()+-]{0,99}")
 WAY = "nothing is accepted, the pull request stays a draft"
 
@@ -209,27 +211,40 @@ def bare(text: str) -> str:
     return "".join(filter(str.isalnum, text.lower()))
 
 
-def telling(text: str) -> set[str]:
-    """Returns:
-        Its words of WORD characters that look like a password or a part of a
-        key: a digit or a sign among them, and neither a number nor a name.
-    """
-    words = (word.strip(string.punctuation) for word in APART.split(text.lower()))
-    return {word for word in words if len(word) >= WORD and not word.isdigit() and not NAME.fullmatch(word)}
-
-
-def quoted(reason: str, text: str, around: str) -> bool:
+def telling(text: str, apart: re.Pattern, common: re.Pattern) -> set[str]:
     """Args:
-        text: the whole file of a finding.
-        around: the finding with the lines beside it.
+        apart: what stands between two words.
+        common: the words that tell nothing.
 
     Returns:
-        whether the reason repeats QUOTE letters and digits in a row from
-        around, or shares a telling() word or a part of one with the file.
+        Its other words of WORD characters or more, in small letters.
+    """
+    words = {word.strip(string.punctuation) for word in apart.split(text.lower())}
+    return {word for word in words if len(word) >= WORD and not common.fullmatch(word)}
+
+
+def shares(reason: str, text: str, apart: re.Pattern, common: re.Pattern) -> bool:
+    """Returns:
+        whether one of the two holds a telling() word of the other.
+    """
+    return any(word in text.lower() for word in telling(reason, apart, common)) or any(word in reason.lower() for word in telling(text, apart, common))
+
+
+def quoted(reason: str, around: str) -> bool:
+    """Returns:
+        whether the reason repeats of the lines around a finding a word that
+        is more than letters, or QUOTE letters and digits in a row.
     """
     low, there = bare(reason), bare(around)
-    shared = any(word in text.lower() for word in telling(reason)) or any(word in reason.lower() for word in telling(text))
-    return shared or any(low[at:at + QUOTE] in there for at in range(len(low) - QUOTE + 1))
+    return shares(reason, around, GAPS, LETTERS) or any(low[at:at + QUOTE] in there for at in range(len(low) - QUOTE + 1))
+
+
+def repeated(reason: str, near: list[str], texts: set[str]) -> bool:
+    """Args:
+        near: what beside() returns for every finding.
+        texts: their whole files.
+    """
+    return any(quoted(reason, around) for around in near) or any(shares(reason, text, apart, COMMON) for text in texts for apart in (SIGNS, GAPS))
 
 
 def beside(text: str, finding: dict, marks: set[str]) -> str:
@@ -260,6 +275,7 @@ def judged(told: dict, args: argparse.Namespace, texts: dict[int, str]) -> dict:
         security.fail("the last scan holds no finding with this rule, path and line")
     if len(marks) > 1:
         security.fail("your files and what is committed or staged hold different findings there: commit, then scan again")
-    if any(quoted(reason, texts[number], beside(texts[number], finding, marks)) for number, finding in enumerate(told["findings"])):
+    near = [beside(texts[number], finding, marks) for number, finding in enumerate(told["findings"])]
+    if repeated(reason, near, set(texts.values())):
         security.fail(f"--reason is public and repeats a word or {QUOTE} characters of a scanned file: say it in other words")
     return {**told, "judged": {**told["judged"], **dict.fromkeys(marks, reason)}}

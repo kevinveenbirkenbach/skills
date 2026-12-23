@@ -94,16 +94,16 @@ def said(root: Path, *argv: str) -> str | None:
         return None
 
 
-def pull_bases(root: Path, origin: str, branch: str) -> list[tuple[str, str]]:
+def pull_bases(root: Path, origin: str, branch: str) -> tuple[list[tuple[str, str]], str]:
     """Returns:
         Where to fetch the base of every open pull request of the branch from
-        and its name, in origin's repository and in the one it was forked from.
-        A session often cannot read the second, which only matters while the
-        first has none.
+        and its name, in origin's repository and in the one it was forked from,
+        and a public note. A session often cannot read the second one: with a
+        pull request in the first the note says so, without one it is Stuck.
     """
-    place = REMOTE.search(origin)
+    place, note = REMOTE.search(origin), ""
     if not place or not branch:
-        return []
+        return [], note
     silent, bases = "GitHub did not say which pull request this branch has", []
     homes = heard(root, silent, "gh", "api", f"repos/{place[1]}/{place[2]}", "--jq", ".full_name, .parent.full_name // empty")
     for number, home in enumerate(homes.split()):
@@ -111,11 +111,11 @@ def pull_bases(root: Path, origin: str, branch: str) -> list[tuple[str, str]]:
         try:
             words = heard(root, silent, "gh", "api", query, "--jq", ".[].base | .repo.clone_url, .ref").split()
         except Stuck:
-            if bases:
-                break
-            raise
+            if not bases:
+                raise
+            words, note = [], ", pull requests to the repository it was forked from unknown"
         bases += [(url if number else "origin", name) for url, name in zip(words[::2], words[1::2], strict=True)]
-    return bases
+    return bases, note
 
 
 def tip(root: Path, where: str, name: str) -> str:
@@ -136,12 +136,13 @@ def tip(root: Path, where: str, name: str) -> str:
     return heard(root, gone, "git", "rev-parse", "--verify", f"{rows.get(ref)}^{{commit}}", helps=shlex.join(fetch))
 
 
-def ancestor(root: Path, commit: str, name: str) -> str:
-    base = said(root, "git", "merge-base", "HEAD", commit)
-    if not base:
-        shallow = "--unshallow " if said(root, "git", "rev-parse", "--is-shallow-repository") == "true" else ""
-        raise Stuck("the history back to the base branch is missing here", f"git fetch {shallow}origin {shlex.quote(name)}")
-    return base
+def ancestor(root: Path, where: str, name: str) -> str:
+    """Args:
+        where: as in tip().
+    """
+    shallow = ["--unshallow"] * (said(root, "git", "rev-parse", "--is-shallow-repository") == "true")
+    helps = shlex.join(["git", "fetch", *shallow, where, name]) if where else f"git branch --force {shlex.quote(name)} <the commit your work started from>"
+    return heard(root, "the history back to the base branch is missing here", "git", "merge-base", "HEAD", tip(root, where, name), helps=helps)
 
 
 def scoped(root: Path) -> Scope:
@@ -152,10 +153,10 @@ def scoped(root: Path) -> Scope:
             raise Stuck("without an origin no pull request names a base", "scan with CLAUDE_CODE_BASE_REF=<the branch your work started from>")
         pulls = [("", name)]
     else:
-        pulls, note = pull_bases(root, origin, branch), ""
+        pulls, note = pull_bases(root, origin, branch)
         if not pulls:
             raise Stuck("no open pull request names a base", "open the draft pull request of this branch, under the name the branch has here, then scan again")
-    bases = [ancestor(root, tip(root, where, name), name) for where, name in pulls]
+    bases = [ancestor(root, where, name) for where, name in pulls]
     head, named = git(root, "rev-parse", "HEAD").strip(), " and ".join(name for _, name in pulls) + note
     return Scope(root, head, bases, named, pictured(root, bases), sorted(listed(root, bases, head)))
 

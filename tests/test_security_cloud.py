@@ -73,10 +73,6 @@ esac
 """
 
 
-def windows(value: str) -> set[str]:
-    return {value[at:at + 5] for at in range(len(value) - 4)}
-
-
 class CloudCase(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -166,7 +162,7 @@ class TestCloudScan(CloudCase):
         result = self.scan()
         self.assertEqual(self.ended(result, 1, "open"), "security 25 %, critical 1, high 1, medium 0, low 0, info 0")
         self.assertIn("FAKE-KEY-1 1, FAKE-WORDS-2 1", result.stdout)
-        self.assertEqual({part for part in windows(KEY) | windows(WORDS) if part in result.stdout}, set())
+        self.assertEqual({text[at:at + 5] for text in (KEY, WORDS) for at in range(len(text) - 4) if text[at:at + 5] in result.stdout}, set())
         path, report = self.private()
         self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
         self.assertEqual(sorted((f["path"], f["line"], f["text"]) for f in report["findings"]), [("deploy.py", 2, f"key = '{KEY}'"), ("notes.py", 2, f"# {WORDS}")])
@@ -305,7 +301,7 @@ class TestCloudRange(CloudCase):
             self.assertIn("critical 1", self.ended(self.scan(), 1, "open"))
         with self.subTest("the pull request goes to the repository this one was forked from"):
             (self.bin / "homes").write_text("owner/name\nup/name\n", encoding="utf-8")
-            self.assertIn("critical 1", self.ended(self.scan(), 1, "open"))
+            self.assertIn("base line and main, pull requests to the repository it was forked from unknown)", self.scan().stdout)
             (self.bin / "pulls-owner-name").write_text("", encoding="utf-8")
             (self.bin / "pulls-up-name").write_text(f"{self.home / 'owner' / 'name.git'}\nmain\n", encoding="utf-8")
             self.assertIn("critical 1", self.ended(self.scan(), 1, "open"))
@@ -327,7 +323,11 @@ class TestCloudRange(CloudCase):
     def test_the_command_for_a_missing_history_brings_it(self):
         self.commit("app.py", f"key = '{KEY}'\n")
         self.pull_requests("main")
-        self.git("fetch", "-q", "--depth", "1", "origin", "work")
+        parent = str(self.home / "owner" / "name.git")
+        self.git("remote", "set-url", "origin", str(self.home / "fork" / "owner" / "name.git"))
+        for name, text in (("homes", "owner/name\nup/name\n"), ("pulls-owner-name", ""), ("pulls-up-name", f"{parent}\nmain\n")):
+            (self.bin / name).write_text(text, encoding="utf-8")
+        self.git("fetch", "-q", "--depth", "1", parent, "work")
         result = self.scan()
         self.assertEqual(self.ended(result, 4, "open"), "no number: the history back to the base branch is missing here")
         self.git(*shlex.split(result.stdout.partition("what helps: git ")[2].splitlines()[0]))
@@ -341,7 +341,7 @@ class TestCloudRange(CloudCase):
             "a file git was told to forget": lambda: self.git("rm", "-q", "--cached", "deploy/app.py"),
             "a fix nobody committed": lambda: self.git("reset", "-q") + str(self.write("deploy/app.py", "x = 1\n")),
             "a fix only staged": lambda: self.git("add", "deploy/app.py"),
-            "a fix git was told to overlook": lambda: self.git("update-index", "--assume-unchanged", "deploy/app.py"),
+            "a fix git was told to overlook": lambda: self.git("reset", "-q") + self.git("update-index", "--assume-unchanged", "deploy/app.py"),
             "a deletion nobody committed": lambda: (self.repo / "deploy" / "app.py").unlink(),
         }
         for name, fix in fixes.items():
@@ -441,9 +441,9 @@ class TestCloudVerdict(CloudCase):
     def test_a_reason_that_quotes_a_scanned_line_is_refused(self):
         self.write("0:app.py", f"pw = 'k7x2'\n{'#' * 3000} MARK-LOW {KEY}\n")
         self.git("add", "0:app.py")
-        self.write("0:app.py", f"pw = 'k7x3'\n{'z = 1' * 9}\n\n\n\n\nkey = '{KEY}'\n")
+        self.write("0:app.py", f"pw = 'k7x3'; old = 'd/e,f'\n{'z = 1' * 9}\n\n\n\n\nkey = '{KEY}'\npin = 4839\nword='a/b,c'\n")
         self.scan()
-        for quote in (WORDS[4:20], KEY, " ".join(KEY), "k7x2", "sample-k7x3", f"({KEY.lower()[4:12]})"):
+        for quote in (WORDS[4:20], KEY, " ".join(KEY), "k7x2", "sample-k7x3", "4839", "a/b,c", "d/e,f", f"({KEY.lower()[4:12]})"):
             with self.subTest(quote=quote):
                 refused = self.words(f"it says {quote}, a sample")
                 self.assertEqual((refused.returncode, refused.stdout, "in other words" in refused.stderr, quote in refused.stderr), (2, "", True, False))

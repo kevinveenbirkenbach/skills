@@ -45,14 +45,16 @@ python3 ${CLAUDE_SKILL_DIR}/scripts/security.py false-alarm --repo <root> \
 ```
 
 `--line 0` is a finding without a line. The reason is public: one that repeats
-8 letters or digits in a row from the lines around a finding, or a word with
-digits or signs from its file, is refused. The check cannot know a password of
-fewer than 8 plain letters: never quote one. Refused twice: do not list it.
+8 letters or digits in a row from the lines around a finding, a word there that
+is more than letters, or a word that mixes letters with digits or signs from
+anywhere in its file, is refused. The check cannot know a password of fewer
+than 8 plain letters: never quote one. Refused twice: do not list it.
 
 The output then lists rule, file, line and reason. Put that list into a comment
 of the pull request, as it is printed:
 `gh api repos/{owner}/{repo}/issues/<number>/comments -F body=@<file>`. A file
-your last commit does not hold has no name there: commit, then scan again.
+your last commit does not hold has no name there: commit, then scan again. A
+name with a space or over 100 characters is never printed.
 
 A false alarm still counts and the result stays `open`: accepting it is the
 owner's decision, so `accept` does not run here. Without a way to start such a
