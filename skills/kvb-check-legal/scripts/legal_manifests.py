@@ -32,6 +32,7 @@ LISTED = re.compile(r"""["']([^"']+)["']""")
 INCLUDE = re.compile(r"(?m)^[ \t]*(?:-[rc]|--(?:r|c)[\w-]*)[ \t=]*([^\s#]+)")
 EDITABLE = re.compile(r"(?:-e|--editable)[\s=]+(.+)")
 ELSEWHERE_KEYS = ("git", "path", "url", "file", "registry", "registry-index", "source", "index")
+FORCING = {NPM: "package.json", PYPI: "pyproject.toml"}
 FORCED = {"overrides", "resolutions", "pnpm", "uv override-dependencies"}
 LOCAL_KEYS = {"virtual", "editable"}
 PLACE_KEYS = ("url", "git", "path", "vcs", "archive", "directory", "registry")

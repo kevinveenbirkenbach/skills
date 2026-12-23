@@ -35,8 +35,8 @@ COPYRIGHT = re.compile(
 BARE = re.compile(r"(?m)(?:^[ \t]*(?:@[cC]opyright|Copyright)|[|–-][ \t]*(?:Copyright|\([cC]\)))[ \t]+(?=(?P<holder>[A-Z][^\n]{0,200}))")
 SIGNED = re.compile(r"(?i)SPDX-FileCopyrightText|copyright[\s:,]*(?:\(c\)|©|&copy;|by\b)|(?:\(c\)|©|&copy;)[\s:,]*copyright|©|&copy;")
 HOLDER_END = re.compile(r"(?i)all rights reserved|licen[cs]ed\b|\\n|\*/|-->|\"\"\"|'''|[\"`<{|]|(?<!\w)'|'(?!\w)|\((?=[^)\n]*(?:@|://))|https?://|[\w.+-]+@[\w-]+\.")
-HEAD_LINE = r"(?m:^[ \t]*(?:@licen[cs]e[ \t]*:?|(?i:licen[cs]e)[ \t]*:|__license__[ \t]*=[ \t]*[\"'])[ \t]*(?P<head>[A-Z0-9][^\n\"'`<>{}()*]{0,60}))"
-RELEASED = r"\b(?:released|distributed)\s+under\s+(?:[\w.,-]+\s+){0,5}?(?:(?<!the\s)licen[cs]es?|\w*GPL|MIT|BSD|ISC|MPL|Apache)\b"
+HEAD_LINE = r"(?m:^[ \t]*(?:@licen[cs]e[ \t]*:?|(?i:licen[cs]e)[ \t]*:|__license__[ \t]*=[ \t]*[\"'])[ \t]*(?P<head>(?!\w+(?:\[|[ \t]*=))[A-Z0-9][^\n\"'`<>{}()*]{0,60}))"
+RELEASED = r"\b(?:released|distributed)\s+under\s+(?:[\w.,-]+\s+){0,5}?(?:licen[cs]es?(?!\s+is\s+distributed)|\w*GPL|MIT|BSD|ISC|MPL|Apache)\b"
 LICENCES = re.compile(
     HEAD_LINE + r"|SPDX-License-Identifier:[ \t]*(?P<spdx>[\w.+-]+(?:[ \t]+(?:OR|AND|WITH)[ \t]+[\w.+-]+)*)"
     r"|(?i:(?P<phrase>GNU\s+(?:(?:Affero|Lesser|Library)\s+)?General\s+Public\s+Licen[cs]e|\b[AL]?GPL[-, ]{0,2}(?:v|version)?[ .]?[23](?:\.[01])?\b|Mozilla\s+Public\s+Licen[cs]e|Apache\s+Licen[cs]e"
@@ -44,8 +44,6 @@ LICENCES = re.compile(
     r"|Permission\s+is\s+hereby\s+granted,\s+free\s+of\s+charge|Redistribution\s+and\s+use\s+in\s+source\s+and\s+binary\s+forms|all\s+rights\s+reserved"
     r"|licen[cs]ed\s+under\s+(?:the\s+)?[\w.-]+|" + RELEASED + "))"
 )
-REMARK = re.compile(r"[#*/;%@_]|--")
-KNOWN = re.compile(r"(?i)\b(?:MIT|ISC|BSD|Apache|[AL]?GPL(?:v?\d[\w.]*)?|MPL|EPL|EUPL|CDDL|SSPL|BUSL|CC0|CC[- ]BY|OFL|PSF|zlib|unlicen[cs]e|WTFPL|artistic|boost|public|proprietary)\b")
 DECLARED = re.compile(r"(?m)(?:^|[{,])[ \t]*\"?licen[cs]es?\"?[ \t]*[=:][ \t]*(\"[^\"\n]*\"|'[^'\n]*'|\[[^\]\n]*\]?|\{[^}\n]*\}?|[^,\n]*)|(License :: [^\"'\n]*)")
 GRANTS = re.compile(
     r"SPDX-License-Identifier:[ \t]*(?P<spdx>[\w.+-]+)|(?i:(?P<phrase>Permission\s+is\s+hereby\s+granted,\s+free\s+of\s+charge"
@@ -248,27 +246,15 @@ def project_of(host: str, path: str) -> str:
     return f"{host}/{named[0].removesuffix('.git').lower()}" if named and coded else ""
 
 
-def stated(hit: re.Match[str], raw: str) -> bool:
-    """Returns:
-        Whether the words name a licence. A field of that name in code does
-        so only with a known one; a remark can name any.
-    """
-    head = hit.groupdict().get("head")
-    return not head or bool(REMARK.search(raw[hit.start():hit.start("head")]) or KNOWN.search(head))
-
-
-def rights(text: str, raw: str, own: set[str], shape: re.Pattern[str]) -> Iterator[tuple[int, str, str, str]]:
-    """Args:
-        text: raw with blanks in place of the signs that begin a remark.
-
-    Yields:
+def rights(text: str, own: set[str], shape: re.Pattern[str]) -> Iterator[tuple[int, str, str, str]]:
+    """Yields:
         Offset, kind, key and detail of each foreign copyright line and each
         licence phrase, also of one a comment breaks over two lines.
     """
     for at, name in holders(text):
         if name.casefold() not in own:
             yield at, "copyright", name.casefold(), name or "a holder without a name"
-    for hit in (hit for hit in shape.finditer(text) if stated(hit, raw)):
+    for hit in shape.finditer(text):
         named = " ".join(next(filter(None, hit.groupdict().values())).split())
         yield hit.start(), "licence text", named.casefold(), named
 
@@ -322,7 +308,7 @@ def marks(path: str, text: str, own: set[str], places: set[str]) -> list[Mark]:
     prose = suffix(path) in PROSE and name not in CODE_NAMES
     text = text.replace("\\/", "/")
     flat = LEADER.sub(lambda found: "\n" + " " * (len(found[0]) - 1), f"\n{text}")[1:]
-    found = list(rights(flat, text, own, GRANTS if prose and not name.startswith("readme") else LICENCES))
+    found = list(rights(flat, own, GRANTS if prose and not name.startswith("readme") else LICENCES))
     found += noted(list(taken(flat, prose)), addresses(text, prose, places))
     found += embedded(text)
     breaks = [at for at, char in enumerate(text) if char == "\n"]

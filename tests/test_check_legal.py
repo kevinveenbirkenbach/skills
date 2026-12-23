@@ -153,10 +153,10 @@ class TestTarget(LegalCase):
 
     def test_a_part_of_an_earlier_commit_is_listed_also_when_another_of_its_kind_stays(self):
         page = "@font-face { src: url(data:font/woff2;base64,%s) }\n"
-        self.commit({"a.css": page % "AAAA", "a.woff2": WOFF, "a.sh": GPL_HEAD, "b.sh": GPL_HEAD + "b\n", "old/c.sh": GPL_HEAD + "c\n" * 9})
+        self.commit({"a.css": page % "AAAA", "a.woff2": WOFF, "a.sh": GPL_HEAD, "b.sh": GPL_HEAD + "b\n", "old/c.sh": GPL_HEAD + "c\n" * 9, "p.c": GPL_HEAD + "".join(f"parse{n}\n" for n in range(9))})
         first = f"only in {self.git('rev-parse', 'HEAD')[:10]}"
-        self.commit({"a.css": page % "BBBB", "a.woff2": WOFF + b"2", "a.sh": None, "old/c.sh": None, "new/c.sh": GPL_HEAD + "c\n" * 10})
-        self.assertEqual({row[:3] for row in self.rows() if row[1] == first}, {("font", first, "a.css"), ("font", first, "a.woff2"), ("copyright", first, "a.sh"), ("licence text", first, "a.sh")})
+        self.commit({"a.css": page % "BBBB", "a.woff2": WOFF + b"2", "a.sh": None, "old/c.sh": None, "new/c.sh": GPL_HEAD + "c\n" * 10, "p.c": None, "q.c": GPL_HEAD + "".join(f"crypt{n}\n" for n in range(9))})
+        self.assertEqual({row[:3] for row in self.rows() if row[1] == first}, {("font", first, "a.css"), ("font", first, "a.woff2"), ("copyright", first, "a.sh"), ("licence text", first, "a.sh"), ("copyright", first, "p.c"), ("licence text", first, "p.c")})
 
     def test_a_remote_branch_counts_before_a_tag_of_the_same_name(self):
         self.commit({"a.woff2": WOFF})
@@ -218,11 +218,19 @@ class TestPackages(LegalCase):
         self.assertEqual([(row[1], row[2], row[4], row[5].strip("|` ").endswith("/lodash/4.17.21")) for row in cells], [("`4.17.20`", "`4.17.21`", "`MIT`", True)])
 
     def test_a_lockfile_whose_version_does_not_fit_the_range_is_not_believed(self):
-        self.on_main({"package.json": '{"dependencies": {"lodash": "^4.17.20"}}', "package-lock.json": self.lock("4.17.20")})
+        self.on_main({"package.json": '{"dependencies": {"lodash": "^4.17.20"}}', "package-lock.json": self.lock("4.17.20"), "pyproject.toml": "name = {{ name }}\n"})
         self.server.held = {"/lodash": {"versions": {"4.17.20": {}, "5.0.0": {}}}, "/lodash/5.0.0": {"version": "5.0.0", "license": "AGPL-3.0"}}
         self.commit({"package.json": '{"dependencies": {"lodash": "^5.0.0"}}'})
         self.assertEqual((self.packages()["lodash"]["new"], self.packages()["lodash"]["licence"]), ("5.0.0", "AGPL-3.0"))
+        self.assertEqual(self.rows(), {("manifest", "changed", "package.json", 0)})
         self.commit({"package.json": '{"dependencies": {"lodash": "^5.0.0"}, "overrides": {"lodash": "4.17.20"}}'})
+        self.assertEqual([row["new"] for row in self.report()["packages"]], ["4.17.20"])
+
+    def test_what_an_override_forces_below_one_parent_is_not_taken_for_the_package_itself(self):
+        locked = json.loads(self.lock("4.17.20"))
+        locked["packages"]["node_modules/bar/node_modules/lodash"] = {"version": "1.0.0"}
+        self.on_main({"package.json": '{"overrides": {"bar": {"lodash": "1.0.0"}}}', "package-lock.json": json.dumps(locked)})
+        self.commit({"package.json": '{"dependencies": {"lodash": "^4.0.0"}, "overrides": {"bar": {"lodash": "1.0.0"}}}'})
         self.assertEqual([row["new"] for row in self.report()["packages"]], ["4.17.20"])
 
     def test_a_pin_a_range_and_a_tag_of_one_package_are_three_questions(self):
@@ -423,9 +431,9 @@ class TestFiles(LegalCase):
     def test_a_licence_named_in_the_head_of_a_file_is_listed(self):
         heads = {"a.py": "# Author: Jo Other\n# License: BSD 3 clause\n", "b.js": "/** @license MIT */\n", "c.py": '__license__ = "MPL-2.0"\n', "d.c": "/* Released under the GNU GPL */\n", "e.c": "// Distributed under the ISC license.\n", "f.md": "Text of an encyclopedia, CC BY-SA 4.0.\n"}
         self.commit(heads | {"g.go": "// License: House Rules\n", "h.py": '"""A tool.\n\nLicense: MIT\n"""\n',
-                             "none.py": "licence: str\nlicense = LICENSES[0]\nlicense: Optional[str] = None\nlicence: Licence\n# the lock is released under load\n# distributed under the License is distributed on an AS IS BASIS\n"})
+                             "none.py": "licence: str\nlicense = LICENSES[0]\nlicense: Optional[str] = None\n# the lock is released under load\n# distributed under the License is distributed\n# x\n# distributed under the\n# License is distributed on an AS IS BASIS\n", "i.py": '"""A tool.\n\nLicense: Elastic\n"""\n', "README.md": "License: Business Source License 1.1\n"})
         self.assertEqual({row["path"]: row["detail"] for row in self.report()["rows"] if row["kind"] == "licence text"}, {
-            "a.py": "BSD 3 clause", "b.js": "MIT", "c.py": "MPL-2.0", "d.c": "Released under the GNU GPL", "e.c": "Distributed under the ISC", "f.md": "CC BY-SA", "g.go": "House Rules", "h.py": "MIT"})
+            "a.py": "BSD 3 clause", "b.js": "MIT", "c.py": "MPL-2.0", "d.c": "Released under the GNU GPL", "e.c": "Distributed under the ISC", "f.md": "CC BY-SA", "g.go": "House Rules", "h.py": "MIT", "i.py": "Elastic", "README.md": "Business Source License 1.1"})
 
     def test_a_notice_that_a_change_takes_out_or_renames_is_listed(self):
         self.on_main({"prompt.sh": GPL_HEAD, "NOTICE": "Foreign Writer\n", "lib/OFL.txt": "SIL\n", "lib/MIT-LICENSE": "MIT, of the library\n"})

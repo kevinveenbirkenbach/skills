@@ -189,15 +189,18 @@ class Branch:
         if folder is None:
             return [need]
         pins = [pin for lock, blob in self.locks[need.registry, folder] for pin in self.needs(lock, blob, "the versions it pins cannot be read")]
-        return [pin._replace(part=need.part) for pin in fitting([need, *self.forced(path, folder)], pins)] or [need]
+        fit = fitting(need, [need.asked], pins) or fitting(need, self.forced(need, path, folder), pins)
+        return [pin._replace(part=need.part) for pin in fit] or [need]
 
-    def forced(self, path: str, folder: PurePosixPath) -> list[manifests.Need]:
+    def forced(self, need: manifests.Need, path: str, folder: PurePosixPath) -> list[str]:
         """Returns:
-            What path and the manifests beside the lockfile in folder force on
-            any package that asks for something else.
+            The ranges that path and the manifest beside the lockfile in
+            folder force on the package, whatever asks for another.
         """
-        asking = dict.fromkeys([(path, self.after[path]), *self.locks.get(("", folder), [])])
-        return [need for one, blob in asking for need in self.needs(one, blob, "the versions it forces cannot be read") if need.part in manifests.FORCED]
+        beside = [(one, blob) for one, blob in self.locks.get(("", folder), []) if posixpath.basename(one) == manifests.FORCING.get(need.registry)]
+        asking = dict.fromkeys([(path, self.after[path]), *beside])
+        each = [other for one, blob in asking for other in self.needs(one, blob, "the versions it forces cannot be read")]
+        return [other.asked for other in each if other.part in manifests.FORCED and other.name == need.name]
 
 
 def shared(named: dict[str, list[str]], links: dict[str, list[str]]) -> dict[str, list[str]]:
@@ -208,33 +211,32 @@ def shared(named: dict[str, list[str]], links: dict[str, list[str]]) -> dict[str
     Returns:
         The indexes of every install that reads the file.
     """
-    beside: dict[str, list[str]] = {path: [] for path in named}
+    beside: dict[str, dict[str, None]] = {path: {} for path in named}
     for run in (reached(path, links) for path in named):
+        indexes = dict.fromkeys(index for one in run for index in named[one])
         for path in run:
-            beside[path] += [index for one in run for index in named[one]]
-    return beside
+            beside[path] |= indexes
+    return {path: list(indexes) for path, indexes in beside.items()}
 
 
-def reached(path: str, links: dict[str, list[str]]) -> list[str]:
+def reached(path: str, links: dict[str, list[str]]) -> dict[str, None]:
     """Returns:
         path and every file that an install of it reads.
     """
-    run = [path]
-    for one in run:
-        run += [place for place in dict.fromkeys(links[one]) if place not in run]
+    run, waiting = {path: None}, [path]
+    for one in waiting:
+        more = [place for place in dict.fromkeys(links[one]) if place not in run]
+        run |= dict.fromkeys(more)
+        waiting += more
     return run
 
 
-def fitting(asks: list[manifests.Need], pins: list[manifests.Need]) -> list[manifests.Need]:
-    """Args:
-        asks: the package, and what the manifests force on any package.
-
-    Returns:
-        The pins of the package that one of them lets in, and those from
-        another source, whose versions tell nothing here.
+def fitting(need: manifests.Need, asked: list[str], pins: list[manifests.Need]) -> list[manifests.Need]:
+    """Returns:
+        The pins of the package that one of the ranges lets in, and those
+        from another source, whose versions tell nothing here.
     """
-    need, ranged = asks[0], [ask.asked for ask in asks if ask.name == asks[0].name]
-    return [pin for pin in pins if pin.name == need.name and (pin.registry != need.registry or any(ranges.lets_in(asked, pin.version, need.registry) for asked in ranged))]
+    return [pin for pin in pins if pin.name == need.name and (pin.registry != need.registry or any(ranges.lets_in(each, pin.version, need.registry) for each in asked))]
 
 
 def marked(branch: Branch, file: change.File) -> list[Row]:
