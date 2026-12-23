@@ -14,7 +14,9 @@ Environment:
         `???` for a test whose pytest-xdist worker died, "error"}. Made with
         mode 0600 at the start of the run. A file that cannot be written
         gives one warning in pytest's output, never another exit code.
-        Without the variable nothing is written.
+        Without the variable nothing is written. Only what looks like a key
+        or a password is replaced: other personal data in an error stays,
+        and whoever sets the variable deletes the file.
 
 Args:
     show FILE: one line per failure: percent of the run, test, first line of
@@ -34,11 +36,11 @@ import re
 import secrets
 import stat
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 
 # Trip-wire: a failing test's report comes before its monkeypatch is undone, so what writes it is bound here.
 from json import dumps
-from os import close, write
+from os import close, fchmod, fstat, geteuid, write
 from os import open as open_fd
 from pathlib import Path
 from time import gmtime, strftime
@@ -50,22 +52,34 @@ LEAKS = Path(__file__).resolve().parents[2] / "kvb-check-leaks" / "scripts" / "l
 MASK = "[masked]"
 LINES = 20
 CHARS = 2000
-WINDOW = 2 * CHARS
-CUT = r"\.\.\.|\[\d+ chars\]"
+SEARCHED = 10 * CHARS
 CUT_WORD = 8
-COLOUR = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
-QUOTED = re.compile(r"\\++(?=['\"])")
-PRINTED = re.compile(r"(?:(?<=\s)|(?<=\\[nt]))['\"]\n +['\"]|['\"]\n +b['\"]")
-NEWLINE = "\0\n"
-MARKED = r"\0?\nE? *+"
-DIFFED = r"(?:\0?\n(?:E |  |[-+?] )[^\n]*|\0?\n(?=\0?\n[-+?] ))"
-HEADLESS = re.compile(rf"(Skipping \d+ identical [^\n]*){DIFFED}*")
-SPLIT = r"(?:(?:(?<=\s)|(?<=\\t))['\"]{0} *['\"]|['\"]{0} *b['\"])"
-WRAPPED = re.compile(r"(?m)^(E? *+([-+]?).*)" + SPLIT.format(MARKED + r"\2"))
-OTHERS = rf"(?:{MARKED}(?:[-+?] .*|(?=\0?\n))){{0,{LINES}}}?{MARKED}[-+]?"
-TORN = re.compile(rf"(?m)^.*(?={SPLIT.format(OTHERS)}).*{DIFFED}+")
-ESCAPE = re.compile(r"\\x1b\[[0-9;]*m|\\[abfrtv0]|\\x[0-9a-f]{2}|\\u[0-9a-f]{4}")
-SHORTENED = re.compile(rf"(?<![^\s'\"])(?:[^\s'\"]*['\"]?(?:{CUT}))+[^\s'\"]*(?:['\"]?\s*[:=]?\s*['\"][^\s'\"]+)?")
+CUT = r"\.\.\.|\[\d+ chars\]"
+LETTER = r"(?:(?!\\n)[^\s'\"])"
+VALUE = r"(?:['\"]? *[:=]? *['\"][^\s'\"]+)?"
+CUT_OFF = (
+    re.compile(rf"(?<![^\s'\"])((?:{LETTER}*['\"]?(?:{CUT}))+{LETTER}*{VALUE})"),
+    re.compile(rf"(?:{CUT})(?:(?!\\n)[^\n])*((?:(?:\n|\\+n)(?:\\+t|[-+ ])*{LETTER}{{{CUT_WORD},}}(?=\\+n|['\"\n]))+)"),
+    re.compile(rf"(?:{CUT})[-+ ]+({LETTER}{{{CUT_WORD},}})(?=\\+n|\n)"),
+)
+DIFF = r"((?:\n(?:E |[-+?|\0 ])[^\n]*)*)"
+SKIPPED = {
+    re.compile(rf"(?:Skipping \d+ identical leading|is contained here:)[^\n]*{DIFF}"): re.compile(rf"(?m)^(?!.*Skipping \d)[E|\0 ]*[-+]?[\0 ]*([^\s'\"]*{VALUE})"),
+    re.compile(rf"Skipping \d+ identical trailing[^\n]*{DIFF}"): re.compile(r"(?m)([^\s'\"]+)['\"]?$"),
+}
+COLOUR = re.compile(r"(?:\x1b\[[0-?]*[ -/]*[@-~])+")
+NO_COLOUR = re.compile("\0")
+BACKSLASHES = re.compile(r"(?<!\\)\\+(?=[^\w\\\n])")
+DOUBLED = re.compile(r"(?<=['\"])['\"]+")
+LINE_END = re.compile(r"(?<!\\)\\+n")
+ESCAPE = re.compile(r"(?<!\\)\\+(?:(?:x1b|u001b)\[[0-?]*[ -/]*[@-~]|[abfrtv0]|x[0-9a-f]{2}|u[0-9a-f]{4}|U[0-9a-f]{8})")
+MARGIN = re.compile(r"(?m)^ *(?:E(?: *\|)?|\|)(?= |$)")
+WRAPPED = re.compile(r"['\"]\n[ |]+b?['\"]")
+WRAPPED_IN_DIFF = re.compile(r"['\"]\n(?: *\n)* *[-+]? *b?['\"]")
+SIDES = (re.compile(r"(?m)^ *[+?] .*\n?"), re.compile(r"(?m)^ *[-?] .*\n?"))
+SIGN = re.compile(r"(?m)^ *[-+] ")
+PART = "[A-Za-z0-9+=_]"
+PARAMETER = tuple(re.compile(rf"(?=(?<!{PART})({PART}+(?:-{PART}+){{{dashes}}})(?!{PART}))") for dashes in range(4))
 OF_SUBTESTS = re.compile(r"contains \d+ failed subtests?")
 LOADED = re.compile(rf"(?:^|\s)-p\s*{NAME}(?=\s|$)")
 
@@ -77,87 +91,144 @@ def leaks() -> ModuleType:
     return loaded
 
 
-def unprinted(text: str) -> str:
-    """Returns:
-        text without what pytest, unittest and pprint add when they print
-        it and a pattern does not see through: colours, repr's backslash
-        before a quote, `\\n` for a line end (it becomes NEWLINE), a literal
-        wrapped over several lines (PRINTED, in a diff WRAPPED). What cannot
-        be put together again is left out, because the part that tells a
-        secret may be missing: a diff below `Skipping N identical`
-        (HEADLESS), and one from a literal on that other lines interrupt
-        (TORN).
-    """
-    text = PRINTED.sub("", QUOTED.sub("", COLOUR.sub("", text))).replace("\\n", NEWLINE)
-    while (joined := WRAPPED.sub(r"\1", text)) != text:
-        text = joined
-    return TORN.sub(MASK, HEADLESS.sub(r"\1", text))
-
-
-def clipped(text: str, end: bool) -> str:
+def without(view: tuple[str, list[int]], pattern: re.Pattern, new: str) -> tuple[str, list[int]]:
     """Args:
-        end: whether the end of text is kept, else its start.
+        view: a text, and for each of its characters the place it has in
+            the text all views are made of.
 
     Returns:
-        At most WINDOW characters of text, without the line at its start or
-        the word at its end the cut went through: half a key, or a password
-        without its name, matches no pattern any more.
+        view with new in place of every match of pattern.
     """
-    if len(text) <= WINDOW:
-        return text
-    whole = re.search(r"(?s)\n.*", text[-WINDOW:]) if end else re.search(r"(?s).*\s", text[:WINDOW])
-    return whole[0].strip() if whole else ""
+    text, places = view
+    parts, kept, at = [], [], 0
+    for found in pattern.finditer(text):
+        parts += [text[at:found.start()], new]
+        kept += places[at:found.start()] + [places[found.start()]] * len(new)
+        at = found.end()
+    return "".join([*parts, text[at:]]), kept + places[at:]
 
 
-def masked(text: str, patterns: ModuleType, end: bool) -> str:
+def views(text: str) -> dict[str, list[int]]:
     """Args:
+        text: a piece of what uncoloured() returns.
+
+    Returns:
+        text as it is, and as it was before pytest, unittest and pprint
+        printed it, because they hide a secret from the patterns: they put
+        `\\t`, `\\n` or a colour before a key, a backslash before a quote and
+        a quote behind another, wrap a literal over several lines and put
+        the lines of the other side of a diff between them. Each comes with
+        the places of its characters in text.
+    """
+    def opened(view: tuple[str, list[int]]) -> tuple[str, list[int]]:
+        return without(without(without(view, LINE_END, "\n"), ESCAPE, " "), MARGIN, "")
+
+    given = text, list(range(len(text)))
+    quoted = without(without(given, NO_COLOUR, ""), BACKSLASHES, "")
+    plain, joined = opened(quoted), opened(without(quoted, WRAPPED, ""))
+    sides = [without(without(without(view, side, ""), WRAPPED_IN_DIFF, ""), SIGN, "") for view in (plain, joined) for side in SIDES]
+    return dict([without(given, NO_COLOUR, " "), plain, without(plain, DOUBLED, ""), *sides])
+
+
+class Secrets:
+    """What must not be shown of one report.
+
+    Args:
         patterns: the loaded leaks.py of kvb-check-leaks.
-        end: whether clipped() keeps the end of text.
-
-    Returns:
-        clipped() and unprinted() text with every SHAPES match, ASSIGNED
-        value and random_word() run replaced by MASK; so is a word of
-        CUT_WORD or more characters that pytest or unittest cut (SHORTENED),
-        with the value behind it, because the cut may hide what tells a
-        password. From a private key's header on nothing stays: the pattern
-        names the header alone.
+        texts: every text of the report, as uncoloured() returns it. An
+            ASSIGNED value or the password of a url-login match in the last
+            SEARCHED characters of one of them is hidden in all of them,
+            because another line may show it without the name that tells it.
     """
-    text = unprinted(text)
-    header = patterns.SHAPES["private-key"].search(text)
-    # Trip-wire: the url-login pattern takes quadratic time on a long run of letters, so text is clipped first.
-    text = clipped(text[:header.start()] + MASK if header else text, end)
-    # Trip-wire: in `\tAKIA` the t of the escape hides the key's start from the patterns, so a NUL parts them.
-    text = ESCAPE.sub("\\g<0>\0", text)
-    text = patterns.ASSIGNED.sub(lambda found: found[0].replace(found[1], MASK), text)
-    text = SHORTENED.sub(lambda word: MASK if len(re.sub(CUT, "", word[0])) >= CUT_WORD else word[0], text)
-    for shape in patterns.SHAPES.values():
-        text = shape.sub(MASK, text)
-    return patterns.WORD.sub(lambda word: MASK if patterns.random_word(word[0]) else word[0], text).replace(NEWLINE, "\\n").replace("\0", "")
+
+    def __init__(self, patterns: ModuleType, texts: list[str]) -> None:
+        self.patterns = patterns
+        found = set()
+        for text in texts:
+            for start in range(max(0, len(text) - SEARCHED), len(text), CHARS):
+                for view in views(text[start:start + 2 * CHARS]):
+                    found.update(patterns.ASSIGNED.findall(view))
+                    found.update(login[0].split(":", 2)[2][:-1] for login in patterns.SHAPES["url-login"].finditer(view))
+        self.values = [value for value in found if len(value) >= CUT_WORD]
+
+    def spans(self, text: str) -> Iterator[tuple[int, int]]:
+        """Returns:
+            Start and end of every SHAPES match, ASSIGNED value,
+            random_word(), also between the `-` pytest joins parameters
+            with, and one of self.values in text, and of every word
+            of CUT_WORD or more characters that pytest or unittest cut
+            (CUT_OFF), because the cut may hide what tells a secret: with
+            the value behind it, and with the lines below it that are one
+            word, as in a private key. From a private key's header on it is
+            all of text: the pattern names the header alone.
+        """
+        for name, shape in self.patterns.SHAPES.items():
+            yield from ((found.start(), len(text) if name == "private-key" else found.end()) for found in shape.finditer(text))
+        for value in self.values:
+            yield from (found.span() for found in re.finditer(re.escape(value), text))
+        for pattern in (self.patterns.ASSIGNED, *CUT_OFF):
+            yield from (found.span(1) for found in pattern.finditer(text) if len(re.sub(CUT, "", found[1])) >= CUT_WORD)
+        yield from (found.span() for found in self.patterns.WORD.finditer(text) if self.patterns.random_word(found[0]))
+        for pattern in PARAMETER:
+            yield from (found.span(1) for found in pattern.finditer(text) if self.patterns.WORD.fullmatch(found[1]) and self.patterns.random_word(found[1]))
+
+    def masked(self, text: str, start: int, end: int) -> str:
+        """Returns:
+            text[start:end] with MASK in place of every secret. CHARS more
+            characters on both sides are looked at, because half a key
+            matches no pattern. In a diff whose lines pytest skipped the
+            start or the end of (SKIPPED), their first or last word counts
+            as cut.
+        """
+        low, high = max(0, start - CHARS), min(len(text), end + CHARS)
+        hidden = bytearray(high - low)
+        for view, places in views(text[low:high]).items():
+            for first, last in self.spans(view):
+                for place in places[first:last]:
+                    hidden[place] = True
+        cut = [found.span(1) for skipped, word in SKIPPED.items() for diff in skipped.finditer(text)
+               for found in word.finditer(text, max(low, diff.start(1)), min(high, diff.end(1))) if len(found[1]) >= CUT_WORD]
+        header = self.patterns.SHAPES["private-key"].search(text)
+        for first, last in [*cut, *([(max(low, header.start()), high)] if header else [])]:
+            hidden[first - low:last - low] = b"\1" * (last - first)
+        runs = re.finditer(rb"\x00+|\x01+", hidden[start - low:end - low])
+        return "".join(MASK if run[0][0] else text[start + run.start():start + run.end()] for run in runs).replace("\0", "")
 
 
-def reason(report: object) -> str:
+def uncoloured(text: str) -> str:
+    """Returns:
+        text with a NUL for each colour, so that the words on both sides stay
+        apart, and with `\\x00` for a NUL of its own.
+    """
+    return COLOUR.sub("\0", text.replace("\0", r"\x00"))
+
+
+def reason(report: object) -> tuple[str, int, int]:
     """Args:
         report: a failed pytest report.
 
     Returns:
-        The first line of the message pytest's own summary names
-        (reprcrash), else of the first line pytest marks with E, else of the
-        whole text.
+        The message pytest's own summary names (reprcrash), else the whole
+        text of the report, uncoloured(), with the start and the end of its
+        first line, without a message of the first one pytest marks with E.
     """
     crash = getattr(report.longrepr, "reprcrash", None)
-    text = crash.message if crash else str(report.longrepr)
-    lines = [line for line in text.splitlines() if line.strip()] or [""]
-    marked = [] if crash else [line[1:].strip() for line in lines if line.startswith("E ")]
-    return (marked or lines)[0]
+    text = uncoloured(crash.message if crash else str(report.longrepr))
+    found = not crash and re.search(r"(?m)^E +(\S[^\r\n]*)", text) or re.search(r"(\S[^\r\n]*)", text)
+    return text, *(found.span(1) if found else (0, 0))
 
 
-def short(report: object, patterns: ModuleType) -> str:
+def short(report: object, secret: Secrets) -> str:
     """Returns:
-        reason() and the last lines pytest prints for the failure, masked(),
-        together at most LINES lines and CHARS characters.
+        The first line reason() names and the last lines pytest prints for
+        the failure, masked() and without colours, together at most LINES
+        lines and CHARS characters.
     """
-    first = masked(reason(report), patterns, end=False)[:CHARS // 2]
-    last = masked(report.longreprtext, patterns, end=True).splitlines()[1 - LINES:]
+    text, start, end = reason(report)
+    first = secret.masked(text, start, min(end, start + CHARS // 2))[:CHARS // 2]
+    text = uncoloured(report.longreprtext)
+    lines = "".join(text[-CHARS:].splitlines(keepends=True)[1 - LINES:])
+    last = secret.masked(text, len(text) - len(lines), len(text)).splitlines()
     rest = "\n".join(line for line in last if line != first)
     return f"{first}\n{rest[len(first) + 1 - CHARS:]}".rstrip()
 
@@ -178,11 +249,22 @@ class Recorder:
         self.done: set[str] = set()
 
     def append(self, line: bytes) -> None:
+        """Raises:
+            OSError: the file cannot be opened or takes only a part of line.
+            PermissionError: it is a regular file of another user, who could
+                read the errors.
+        """
         # Trip-wire: opened for each line, because a test may close every descriptor and open files of its own;
         # O_NONBLOCK, because a named pipe nobody reads would hold up the run.
         file = open_fd(self.path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NONBLOCK | os.O_NOFOLLOW, 0o600)
         try:
-            write(file, line)
+            found = fstat(file)
+            if stat.S_ISREG(found.st_mode):
+                if found.st_uid != geteuid():
+                    raise PermissionError("it belongs to another user")
+                fchmod(file, 0o600)
+            if write(file, line) < len(line):
+                raise OSError("only a part of the line was written")
         finally:
             close(file)
 
@@ -197,8 +279,6 @@ class Recorder:
         self.session = session
         try:
             self.append(b"")
-            if os.path.isfile(self.path):
-                os.chmod(self.path, 0o600)
             self.patterns = leaks()
         except Exception as error:  # noqa: BLE001 # nocheck: clean.tool-pragma -- ruff's default set holds BLE001; a raising hook would end the whole test run
             self.warn(error)
@@ -215,16 +295,17 @@ class Recorder:
 
     def row(self, report: object) -> dict:
         name, bracket, parameters = report.nodeid.partition("[")
-        subtest = report.head_line.removeprefix(report.location[2])
-        # Trip-wire: pytest joins parameters with `-`, and a random one beside plain words looks less random.
-        parts = masked(bracket + parameters + subtest, self.patterns, end=False).split("-")
+        parameters = uncoloured(bracket + parameters + report.head_line.removeprefix(report.location[2]))
+        secret = Secrets(self.patterns, [parameters, reason(report)[0], uncoloured(report.longreprtext)])
+        for shape in self.patterns.SHAPES.values():
+            name = shape.sub(MASK, name)
         return {
             "at": strftime("%Y-%m-%dT%H:%M:%S+00:00", gmtime()),
             "done": len(self.done),
             "all": self.session.testscollected,
-            "test": name + "-".join(masked(part, self.patterns, end=False) for part in parts),
+            "test": name + secret.masked(parameters, 0, CHARS),
             "phase": report.when,
-            "error": short(report, self.patterns),
+            "error": short(report, secret),
         }
 
     def pytest_unconfigure(self) -> None:
@@ -279,13 +360,16 @@ def environment(env: dict[str, str], path: Path) -> dict[str, str]:
     # Trip-wire: this file's own folder would give every Python of the job queue.py for the standard library's queue,
     # and `-p livefail` in PYTEST_ADDOPTS would end every pytest of a job that sets a PYTHONPATH of its own.
     source, path = Path(__file__).resolve(), path.absolute()
-    folder = path.parent / NAME
+    parent = path.parent.resolve()
+    folder = parent / NAME
     link, info = folder / f"{NAME}.py", folder / f"{NAME}-1.dist-info"
     try:
-        for made in (folder, info):
+        if os.pathsep in str(folder):
+            raise OSError(f"{folder} cannot stand in PYTHONPATH")
+        for made, others in ((parent, 0o002), (folder, 0o022), (info, 0o022)):
             made.mkdir(mode=0o700, exist_ok=True)
             found = made.lstat()
-            if not stat.S_ISDIR(found.st_mode) or found.st_uid != os.geteuid() or found.st_mode & 0o022:
+            if not stat.S_ISDIR(found.st_mode) or found.st_uid != geteuid() or found.st_mode & others:
                 raise PermissionError(f"others can write to {made}")
         if link.resolve() != source or not (info / "entry_points.txt").exists():
             placed(link, lambda new: new.symlink_to(source))
