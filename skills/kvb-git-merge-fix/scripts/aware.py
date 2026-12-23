@@ -27,6 +27,7 @@ import re
 import subprocess
 import sys
 import time
+from collections.abc import Iterator
 from pathlib import Path
 
 import aware_store as store
@@ -160,23 +161,21 @@ def added_lines(slug: str, number: int, command: list[str]) -> dict[str, int]:
     return diff_prints(cloudside.diff(slug, number) if said is None else said)
 
 
-def pr_matches(db, repo: Path, change: dict) -> list[dict]:
+def pr_matches(db, repo: Path, change: dict) -> Iterator[dict]:
     """Returns:
         pr-path for an open PR that adds a file of the same or a similar
         name, pr-diff for one whose diff adds near the same lines to a file
-        the change touches.
+        the change touches. What was found before a repository stopped
+        answering stays in.
     """
-    found = []
     for slug in slugs(repo):
         try:
-            found += slug_matches(db, slug, change)
+            yield from slug_matches(db, slug, change)
         except cloudside.Unanswered as reason:
             print(f"aware: the open pull requests of {slug} are not compared: {reason}", file=sys.stderr)
-    return found
 
 
-def slug_matches(db, slug: str, change: dict) -> list[dict]:
-    found = []
+def slug_matches(db, slug: str, change: dict) -> Iterator[dict]:
     command = ["gh", "pr", "list", "--repo", slug, "--state", "open", "--limit", "200", "--json", "number,files,headRefOid"]
     for pr in store.remembered(db, " ".join(command), PR_TTL, lambda: open_pulls(slug, command)):
         paths = [entry.get("path", "") for entry in pr.get("files") or []]
@@ -184,13 +183,12 @@ def slug_matches(db, slug: str, change: dict) -> list[dict]:
         for path in change["added"]:
             hit = next((other for other in paths if other == path or akin(path, other)), None)
             if hit:
-                found.append({"kind": "pr-path", "sha": ref, "path": hit})
+                yield {"kind": "pr-path", "sha": ref, "path": hit}
         shared = sorted(set(paths) & set(change["prints"]))
         if shared:
             diff = ["gh", "pr", "diff", str(pr["number"]), "--repo", slug]
             theirs = store.remembered(db, f"{' '.join(diff)} @{pr.get('headRefOid', '')}", PR_TTL, lambda number=pr["number"], diff=diff: added_lines(slug, number, diff))
-            found += [{"kind": "pr-diff", "sha": ref, "path": path} for path in shared if near(change["prints"][path], theirs.get(path, 0), SAME_PRINT)]
-    return found
+            yield from ({"kind": "pr-diff", "sha": ref, "path": path} for path in shared if near(change["prints"][path], theirs.get(path, 0), SAME_PRINT))
 
 
 def history_matches(db, repo: Path, key: str, change: dict, inside: set[str], subject: str) -> list[dict]:
@@ -253,7 +251,7 @@ def score(args: argparse.Namespace) -> int:
     db = store.connect()
     key, _ = store.index(db, repo)
     inside = set(store.text(repo, "rev-list", f"--since={store.WINDOW_DAYS} days ago", "HEAD").split())
-    branch = branch_matches(db, repo, key, change, inside) + sidetree_matches(db, repo, key, change) + ([] if args.offline else pr_matches(db, repo, change))
+    branch = branch_matches(db, repo, key, change, inside) + sidetree_matches(db, repo, key, change) + ([] if args.offline else list(pr_matches(db, repo, change)))
     history = history_matches(db, repo, key, change, inside, args.subject)
     (branch_score, branch_worst), (history_score, history_worst) = scored(branch), scored(history)
     result = {
