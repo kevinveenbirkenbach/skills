@@ -109,11 +109,13 @@ def pull_bases(root: Path, origin: str, branch: str) -> tuple[list[tuple[str, st
     for number, home in enumerate(homes.split()):
         query = f"repos/{home}/pulls?state=open&head={place[1]}:{quote(branch, safe='')}"
         try:
-            words = heard(root, silent, "gh", "api", query, "--jq", ".[].base | .repo.clone_url, .ref").split()
+            # Trip-wire: a branch name may hold wide spaces and dashes, so only a line end parts two answers.
+            answer = heard(root, silent, "gh", "api", query, "--jq", ".[].base | .repo.clone_url, .ref")
         except Stuck:
             if not bases:
                 raise
-            words, note = [], ", pull requests to the repository it was forked from unknown"
+            answer, note = "", ", pull requests to the repository it was forked from unknown"
+        words = answer.split("\n") if answer else []
         bases += [(url if number else "origin", name) for url, name in zip(words[::2], words[1::2], strict=True)]
     return bases, note
 
@@ -127,13 +129,14 @@ def tip(root: Path, where: str, name: str) -> str:
     """
     ref, gone = f"refs/heads/{name}", "the base branch cannot be fetched"
     if not where:
-        helps = f"git branch {shlex.quote(name)} <the commit your work started from>"
+        helps = f"git branch -- {shlex.quote(name)} <the commit your work started from>"
         return heard(root, "the base branch is missing here", "git", "rev-parse", "--verify", f"{ref}^{{commit}}", helps=helps)
-    fetch = ("git", "fetch", "--quiet", "--no-tags", where, ref)
+    fetch = ("git", "fetch", "--quiet", "--no-tags", "--", where, ref)
     # Trip-wire: FETCH_HEAD is the last fetch of anybody in this working tree.
-    rows = dict(row.split("\t")[::-1] for row in heard(root, gone, "git", "ls-remote", where, ref).splitlines())
+    rows = heard(root, gone, "git", "ls-remote", "--", where, ref).split("\n")
     heard(root, gone, *fetch)
-    return heard(root, gone, "git", "rev-parse", "--verify", f"{rows.get(ref)}^{{commit}}", helps=shlex.join(fetch))
+    found = next((row.partition("\t")[0] for row in rows if row.endswith(f"\t{ref}")), "gone")
+    return heard(root, gone, "git", "rev-parse", "--verify", f"{found}^{{commit}}", helps=shlex.join(fetch))
 
 
 def ancestor(root: Path, where: str, name: str) -> str:
@@ -141,7 +144,7 @@ def ancestor(root: Path, where: str, name: str) -> str:
         where: as in tip().
     """
     shallow = ["--unshallow"] * (said(root, "git", "rev-parse", "--is-shallow-repository") == "true")
-    helps = shlex.join(["git", "fetch", *shallow, where, name]) if where else f"git branch --force {shlex.quote(name)} <the commit your work started from>"
+    helps = shlex.join(["git", "fetch", *shallow, "--", where, name]) if where else f"git branch --force -- {shlex.quote(name)} <the commit your work started from>"
     return heard(root, "the history back to the base branch is missing here", "git", "merge-base", "HEAD", tip(root, where, name), helps=helps)
 
 

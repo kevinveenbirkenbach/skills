@@ -105,6 +105,8 @@ Measured once with medusa 2026.7.0 on 4 cores and 16 GB: 2135 files, the whole
 - **Not covered**: files over 2 MB or 50000 lines, symlinks, submodules, text
   that is no UTF-8 or holds a line break only Python counts, such as a form
   feed, and the types medusa skips, see `coverage.md`.
+- **Programs**: medusa runs in a Python environment of its own, sees no
+  variable of your session and uses only linters installed in that environment.
 - **Base**: a repository without an origin has no pull request; there
   `CLAUDE_CODE_BASE_REF=<branch>` names the base.
 - **History**: a key added and taken out again inside your branch is not
