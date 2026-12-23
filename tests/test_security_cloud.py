@@ -176,7 +176,6 @@ class TestCloudScan(CloudCase):
 
     def test_without_medusa_the_result_is_open_and_names_the_install(self):
         (self.bin / "medusa").unlink()
-        self.write("app.py", "print(2)\n")
         result = self.scan()
         self.assertRegex(self.ended(result, 4, "open") + result.stdout, r"^no number: medusa is missing(?s:.)*; what helps: .*medusa-security==\d")
 
@@ -230,8 +229,7 @@ class TestCloudScan(CloudCase):
         self.scan()
         result = self.judge("sample", f"odd-{KEY.replace('QX7', 'own')}", "app.py", 1)
         self.ended(result, 3, "open")
-        self.assertNotIn(KEY[4:], result.stdout)
-        self.assertEqual(result.stdout.count("a rule without a fixed id"), 2)
+        self.assertEqual((KEY[4:] in result.stdout, result.stdout.count("a rule without a fixed id")), (False, 2))
 
     def test_the_same_content_is_not_scanned_twice(self):
         shutil.copytree(SKILL.parent / "kvb-code-review" / "scripts", self.home / "skills" / "kvb-code-review" / "scripts")
@@ -262,8 +260,7 @@ class TestCloudScan(CloudCase):
                     self.assertIsNone(scan.poll())
                     time.sleep(0.05)
                 scan.send_signal(number)
-                self.assertEqual(scan.communicate(timeout=30)[0], b"")
-                self.assertEqual((scan.returncode, list(self.scratch.iterdir())), (-number, []))
+                self.assertEqual((scan.communicate(timeout=30)[0], scan.returncode, list(self.scratch.iterdir())), (b"", -number, []))
 
 
 class TestCloudRange(CloudCase):
@@ -351,8 +348,7 @@ class TestCloudRange(CloudCase):
             with self.subTest(name):
                 fix()
                 result = self.scan()
-                self.assertIn("critical 1,", self.ended(result, 1, "open"))
-                self.assertIn("commit the fix", result.stdout)
+                self.assertEqual(("critical 1," in self.ended(result, 1, "open"), "commit the fix" in result.stdout), (True, True))
         self.git("update-index", "--no-assume-unchanged", "deploy/app.py")
         self.git("checkout", "-q", "deploy/app.py")
         self.git("sparse-checkout", "set", "docs")
@@ -366,19 +362,18 @@ class TestCloudRange(CloudCase):
         self.git("add", "app.py")
         self.write("app.py", "print(1)\n")
         result = self.scan()
-        self.assertIn("critical 1,", self.ended(result, 1, "open"))
-        self.assertIn("git add the fix", result.stdout)
+        self.assertEqual(("critical 1," in self.ended(result, 1, "open"), "git add the fix" in result.stdout), (True, True))
 
     def test_a_finding_in_both_versions_counts_once(self):
         gap, low = "\n" * 9, "a = 1  # MARK-LOW\n"
-        self.commit("app.py", f"{low}{gap}{low}{gap}b = 1\n{gap}c = 1  # MARK-FILE\n")
+        self.commit("app.py", f"{gap}{low}{gap}{low}{gap}b = 1\n{gap}c = 1  # MARK-FILE\n")
         for text, count, told in ((f"{low}{gap}{low}{gap}b = 2\n{gap}c = 1  # MARK-FILE\n", 3, False), (f"{low}{gap}c = 1  # MARK-FILE\n", 3, True), (f"{low}b = 1\n", 4, True)):
             with self.subTest(text=text):
-                self.write("app.py", text)
+                self.write("app.py", gap + text)
                 result = self.scan()
                 self.assertIn(f"low {count},", self.ended(result, 3, "open"))
                 self.assertEqual("commit the fix" in result.stdout, told)
-        self.assertIn("different findings there", self.judge("sample", "FAKE-LOW-3", "app.py", 1).stderr)
+        self.assertIn("different findings there", self.judge("sample", "FAKE-LOW-3", "app.py", 10).stderr)
 
     def test_what_is_no_file_of_this_change_is_not_covered(self):
         sub = self.home / "sub"
@@ -448,7 +443,7 @@ class TestCloudVerdict(CloudCase):
         self.git("add", "0:app.py")
         self.write("0:app.py", f"pw = 'k7x3'\n{'z = 1' * 9}\n\n\n\n\nkey = '{KEY}'\n")
         self.scan()
-        for quote in (WORDS[4:20], KEY, " ".join(KEY), "k7x2", "sample:k7x3", f"({KEY.lower()[4:12]})"):
+        for quote in (WORDS[4:20], KEY, " ".join(KEY), "k7x2", "sample-k7x3", f"({KEY.lower()[4:12]})"):
             with self.subTest(quote=quote):
                 refused = self.words(f"it says {quote}, a sample")
                 self.assertEqual((refused.returncode, refused.stdout, "in other words" in refused.stderr, quote in refused.stderr), (2, "", True, False))
@@ -466,10 +461,15 @@ class TestCloudVerdict(CloudCase):
                 self.assertEqual((refused.returncode, refused.stdout, reason in refused.stderr, KEY in refused.stderr), (2, "", True, False), refused.stderr)
         self.write("app.py", f"a = 1  # MARK-INFO\nkey = '{KEY}'\n")
         self.assertIn("scan again first", self.judge("sample", "FAKE-INFO-4", "app.py", 1).stderr)
+        self.git("add", "app.py")
+        self.write("app.py", "a = 1  # MARK-INFO\n")
+        self.assertIn("scan again first", self.judge("sample", "FAKE-INFO-4", "app.py", 1).stderr)
 
     def test_a_finding_without_weight_keeps_nothing_open(self):
         self.commit("notes.py", "a = 1  # MARK-INFO\n")
-        self.assertIn("info 1", self.ended(self.scan(), 0, "clean"))
+        self.write("notes.py", "a = 1\n")
+        result = self.scan()
+        self.assertEqual(("info 1" in self.ended(result, 0, "clean"), "open:" in result.stdout), (True, False))
 
     def test_a_finding_without_a_line_is_judged_as_line_0(self):
         self.write("app.py", "a = 1  # MARK-FILE ordinary words\n")
