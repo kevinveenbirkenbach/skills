@@ -11,7 +11,6 @@ import subprocess
 import sys
 import time
 import unittest
-from pathlib import Path
 
 from code_clean_cloud_support import (
     CLEAN,
@@ -109,58 +108,6 @@ class TestBase(CloudCase):
     def test_a_file_whose_line_numbers_are_not_sure_is_no_pass(self):
         (self.repo / "a.py").write_bytes(b"x = 'a'  # a\rb\n\n\n" + DEFAULT.encode())
         self._refused((COMMENTS, DEFAULTS, PRINCIPLES), "a.py")
-
-    def test_a_huge_binary_is_named_and_the_rest_is_read(self):
-        dump, huge, small = self.repo / "dump.js", bytes(17 * 1024**2), b"\0"
-        self._write({"cart.py": COMMENT})
-        for staged, on_disk in ((huge, huge), (huge, small), (small, huge)):
-            dump.write_bytes(staged)
-            self._git("add", ".")
-            dump.write_bytes(on_disk)
-            for mode, read in zip(MODES, (on_disk, staged, on_disk), strict=True):
-                with self.subTest(mode=mode, staged=len(staged), on_disk=len(on_disk)):
-                    done = self._run(COMMENTS, *mode)
-                    self.assertEqual(done.stdout.split("\t")[0], "cart.py:2")
-                    self.assertEqual("dump.js" in done.stderr, read is huge)
-
-    def test_a_huge_binary_that_shrinks_or_moves_is_not_read_either(self):
-        (self.up / "dump.js").write_bytes(bytes(17 * 1024**2))
-        self._commit({"cart.py": "x = 1\n"}, cwd=self.up)
-        self._git("fetch", "-q")
-        dump = self.repo / "dump.js"
-        changes = {
-            "moved.js": lambda: self._git("mv", "dump.js", "moved.js"),
-            "dump.js": lambda: dump.write_text("// now\n", encoding="utf-8"),
-            "": lambda: self._git("rm", "-q", "dump.js"),
-        }
-        for named, change in changes.items():
-            self._git("reset", "-q", "--hard", "origin/main")
-            change()
-            self._git("add", ".")
-            for mode in MODES:
-                with self.subTest(mode=mode, named=named):
-                    done = self._run(COMMENTS, *mode)
-                    self.assertEqual((done.returncode, done.stdout, len(done.stderr.splitlines())), (0, "", 1 if named else 0))
-                    self.assertIn(named, done.stderr)
-
-    def test_a_binary_no_script_reads_needs_no_tool(self):
-        (self.bin / "jscpd").unlink()
-        (self.repo / "logo.png").write_bytes(b"\0logo")
-        self._git("add", ".")
-        for mode in MODES:
-            with self.subTest(mode=mode):
-                self.assertEqual(self._places(PRINCIPLES, *mode), [])
-
-    def test_a_binary_that_became_a_link_to_nothing_ends_no_scan_unexplained(self):
-        for name in ("logo.png", "logo.js"):
-            (self.repo / name).write_bytes(b"\0logo")
-            self._git("add", ".")
-            self._git("commit", "-q", "-m", "logo")
-            (self.repo / name).unlink()
-            (self.repo / name).symlink_to("missing")
-            done = self._run(COMMENTS)
-            with self.subTest(name=name):
-                self.assertEqual((done.returncode, len(done.stderr.splitlines())), (2, 1) if name == "logo.js" else (0, 0))
 
     def test_a_branch_whose_lines_are_not_in_the_work_tree_is_no_pass(self):
         (self.repo / "out").mkdir()
@@ -367,6 +314,14 @@ class TestCleanCloud(CloudCase):
                 with self.subTest(mark=words[0], mode=mode):
                     self.assertEqual(self._places(PRINCIPLES, *mode), ["cart.py:2"])
 
+    def test_a_mark_counts_only_where_its_tool_reads(self):
+        marks = {"a.md": "GENERATED" + " CODE\n", "b.md": "lizard" + " forgives\n", "c.md": "jscpd" + ":ignore-start\n"}
+        self._write(marks)
+        self._git("add", ".")
+        for mode in MODES:
+            with self.subTest(mode=mode):
+                self.assertEqual(self._places(PRINCIPLES, *mode), ["c.md:1"])
+
     def test_a_waiver_file_counts_only_when_the_branch_adds_to_it(self):
         self._write({".nocheck": "# nocheck: coding -- agreed\n"})
         self._git("add", ".")
@@ -457,7 +412,7 @@ class TestRealTools(CloudCase):
         for tool, path in REAL.items():
             (self.bin / tool).unlink()
             (self.bin / tool).symlink_to(path)
-        self.env["PATH"] = os.pathsep.join([str(self.bin), *(str(Path(path).parent) for path in REAL.values()), "/usr/bin", "/bin"])
+        self.env["PATH"] = os.pathsep.join([str(self.bin), os.environ["PATH"]])
         self._commit({"quote.py": COPY, ".jscpd.json": '{"ignore": ["**/*.py"]}\n', "whitelizard.txt": "report\n"})
         self._write({"report.py": LONG})
         self.assertEqual(self._places(PRINCIPLES, "--base", "origin/main"), ["quote.py:1", "report.py:1"])

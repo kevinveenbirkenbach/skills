@@ -149,6 +149,7 @@ def read_quality(report: dict, added: dict[str, set[int]]) -> tuple[list[str], l
     waivers = [f"{path}:{min(lines)}\ta waiver the branch adds" for path, lines in added.items() if waiver(path)]
     waived = [f"waived in {' or '.join(WAIVERS)}: {row['rule']}, {row['reason']}" for row in report["ignored"]]
     unchecked = [f"unchecked: {path}" for path in report["unchecked"]]
+    unchecked += [f"not parsed in full: {path}" for path in report["parse_incomplete"]]
     return [*map(finding, report["findings"]), *hidden, *waivers], [*report["notes"], *waived, *unchecked]
 
 

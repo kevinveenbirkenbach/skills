@@ -15,6 +15,7 @@ import tempfile
 import tokenize
 from collections.abc import Callable
 from dataclasses import dataclass
+from itertools import chain
 from pathlib import Path
 
 FILE = re.compile(r"^diff ", re.MULTILINE)
@@ -26,6 +27,7 @@ DIFF = (
 )
 BINARY = b"-\t-\t"
 LARGEST = 16 * 1024 * 1024
+PATHS = 200
 STEERING = ("GIT_DIFF_OPTS", "GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS", "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS")
 QUIET_CONFIG = {
     "core.splitIndex": "false", "core.hooksPath": os.devnull, "core.fsmonitor": "false", "core.quotePath": "true",
@@ -50,6 +52,9 @@ class Sides:
     old: str
     staged: bool
     env: dict[str, str]
+
+    def on_disk(self, root: Path, new: str) -> bool:
+        return not self.staged and os.path.lexists(root / new)
 
 
 def scan_parser(description: str) -> argparse.ArgumentParser:
@@ -224,10 +229,34 @@ def blob_size(root: Path, name: str, env: dict[str, str]) -> int:
 
 
 def largest_side(root: Path, sides: Sides, old: str, new: str) -> int:
-    file = root / new
-    on_disk = not sides.staged and os.path.lexists(file)
-    size = file.lstat().st_size if on_disk else blob_size(root, f":0:{new}", sides.env)
+    size = (root / new).lstat().st_size if sides.on_disk(root, new) else blob_size(root, f":0:{new}", sides.env)
     return max(size, blob_size(root, f"{sides.old}:{old}", sides.env))
+
+
+def new_bytes(root: Path, sides: Sides, new: str) -> bytes:
+    file = root / new
+    if not sides.on_disk(root, new):
+        return run_git(root, ("cat-file", "blob", f":0:{new}"), sides.env).stdout
+    return file.read_bytes() if file.is_file() and not file.is_symlink() else b""
+
+
+def is_utf8(data: bytes) -> bool:
+    try:
+        data.decode("utf-8")
+    except UnicodeDecodeError:
+        return False
+    return True
+
+
+def unread(root: Path, sides: Sides, old: str, new: str) -> str:
+    """Returns:
+        Why no line of a file git calls binary is read, empty for a text that
+        only an attribute or a NUL byte hides.
+    """
+    if largest_side(root, sides, old, new) > LARGEST:
+        return f"is binary, has or had more than {LARGEST} bytes and is not read"
+    data = new_bytes(root, sides, new)
+    return "is binary and is not read" if b"\0" in data and not is_utf8(data) else ""
 
 
 def binaries(root: Path, sides: Sides) -> list[tuple[str, str]]:
@@ -249,17 +278,21 @@ def binaries(root: Path, sides: Sides) -> list[tuple[str, str]]:
 def text_diff(root: Path, sides: Sides, known: Callable[[str], bool]) -> str:
     """Returns:
         The diff between both sides. A file git calls binary is in it when
-        known reads it and neither side has more than LARGEST bytes; a larger
-        one is named on stderr.
+        known reads it and unread() does not object; else that is named on
+        stderr.
     """
     hidden = []
     for old, new in binaries(root, sides):
-        if known(new) and largest_side(root, sides, old, new) > LARGEST:
-            print(f"{new!r} is binary, has or had more than {LARGEST} bytes and is not read", file=sys.stderr)
-        elif known(new):
-            hidden += [f":(literal){old}", f":(literal){new}"]
-    shown = git(root, *DIFF, *sides.flags, env=sides.env)
-    return shown + git(root, *DIFF, "--text", *sides.flags, "--", *hidden, env=sides.env) if hidden else shown
+        if not known(new):
+            continue
+        if objection := unread(root, sides, old, new):
+            print(f"{new!r} {objection}", file=sys.stderr)
+        else:
+            hidden.append((f":(literal){old}", f":(literal){new}"))
+    parts = [git(root, *DIFF, *sides.flags, env=sides.env)]
+    for at in range(0, len(hidden), PATHS):
+        parts.append(git(root, *DIFF, "--text", *sides.flags, "--", *chain(*hidden[at : at + PATHS]), env=sides.env))
+    return "".join(parts)
 
 
 def local_diff(root: Path, staged: bool, known: Callable[[str], bool]) -> str:

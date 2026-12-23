@@ -76,7 +76,8 @@ def git_here(*words: str) -> str:
 
 
 def report(findings: list[dict], waived: list[dict], notes: list[str]) -> None:
-    print(json.dumps({"findings": findings, "nocheck": waived, "ignored": [], "notes": notes, "unchecked": []}))
+    empty = {key: [] for key in ("ignored", "unchecked", "parse_incomplete")}
+    print(json.dumps({"findings": findings, "nocheck": waived, "notes": notes, **empty}))
 
 
 def quality(args: list[str]) -> int:
