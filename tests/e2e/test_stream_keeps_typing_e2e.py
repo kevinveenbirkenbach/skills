@@ -39,6 +39,7 @@ PROBE = """(async () => {@HELPERS@
       return now && now.dataset.probe !== "old" ? now : null;
     }, 15000);
   };
+  await wholeEntry(await untilPaged(() => all("#main .feed > li.k-decision").find((li) => li.textContent.includes(@QUESTION@)), 10000));
   const choice = await untilPaged(choiceOf, 10000);
   if (!choice) {
     return {error: text(document.getElementById("main"))};
@@ -58,6 +59,7 @@ PROBE = """(async () => {@HELPERS@
   }
   const again = typed.querySelector(".option.other textarea");
   const kept = {focused: document.activeElement === again, value: again.value, caret: [again.selectionStart, again.selectionEnd]};
+  await wholeEntry(await untilPaged(() => all("#main .feed > li.k-ask").find((li) => li.textContent.includes(@COMMAND@)), 10000));
   const ask = await untilPaged(askOf, 10000);
   if (!ask) {
     return {error: text(document.getElementById("main"))};

@@ -12,6 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 from hub_case import HubCase
+from hub_support import ASK
 from kvb_orchestrator import prdiffs
 from kvb_orchestrator.seen import hunk_hashes
 
@@ -20,6 +21,7 @@ MOVED = "9f8e7d6c5b4a39281706f5e4d3c2b1a098765432"
 PIN = "abcdef1234567"
 MERGE = f"gh pr merge 44 --repo a/b --match-head-commit {PIN}"
 VIEWS = "gh pr view 7 -R c/d && gh pr view 9 -R e/f"
+VIEW = r'''gh pr view 7 --repo c/d --json author,comments --jq "{author: .author.login, comments: [.comments[] | {\"text\": .body}]}"'''
 GUARD = {"X-Kvb-Orchestrator": "1"}
 PATCH = "@@ -1,1 +1,1 @@\n-a\n+b"
 
@@ -77,6 +79,27 @@ class TestWanted(PrDiffCase):
         for headers in ({}, {**GUARD, "Origin": f"http://{self.host}"}):
             with self.subTest(headers=headers):
                 self.assertEqual(self.wanted(headers)[0], 403)
+
+
+class TestWantedOfABusyHub(PrDiffCase):
+    def live_ttl(self) -> float:
+        return 60.0
+
+    def test_the_client_gets_the_list_from_the_deck_the_browser_just_read_without_a_second_build(self):
+        self.assertEqual(self.get("/api/match")[0], 200)
+        with mock.patch.object(type(self.httpd.hub), "match_cards", side_effect=AssertionError("the deck was built again")):
+            status, body = self.wanted(GUARD)
+        self.assertEqual(status, 200, body)
+        self.assertIn({"repo": "a/b", "number": 44, "sha": PIN}, json.loads(body)["refs"])
+
+
+class TestReadOnlyAsk(PrDiffCase):
+    def test_an_ask_that_only_reads_the_pull_request_it_names_says_so_and_one_that_changes_it_does_not(self):
+        commands = (VIEW, "gh pr view 7 -R c/d", MERGE, f"{VIEW} && {MERGE}", f"{VIEW} | tee out.txt", f"{VIEW} > out.txt")
+        asked = [self.create_ask({**ASK, "command": command}) for command in commands]
+        cards = self.cards()
+        self.assertEqual([cards[f"ask:{ask_id}"]["reads"] for ask_id in asked], [True, True, False, False, False, False])
+        self.assertEqual({cards[f"ask:{ask_id}"]["pr_diffs"][0]["state"] for ask_id in asked}, {"loading"})
 
 
 class TestCardPayload(PrDiffCase):

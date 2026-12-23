@@ -31,6 +31,7 @@ PROBE = """(async () => {@HELPERS@
   await fetch("/api/voice/@RESET@", {cache: "no-store"});
   const radioChip = await until(() => document.getElementById("sub-stream-funk"), 8000);
   radioChip.click();
+  await wholeEntry(await untilPaged(() => all("#main .entry.k-radio").find((entry) => entry.textContent.includes("gate red on main")), 12000));
   const call = await until(() => all("#main .entry.k-radio").find((entry) => entry.textContent.includes("gate red on main") && entry.querySelector(".reader")), 12000);
   if (!call) {
     return {error: text(document.getElementById("main"))};
@@ -58,6 +59,7 @@ PROBE = """(async () => {@HELPERS@
   document.querySelector("#popup").close();
   await sleep(200);
   const later = () => all("#main .entry.k-radio").find((entry) => entry.textContent.includes("which gate"));
+  await wholeEntry(await untilPaged(later, 8000));
   window.dispatchEvent(new Event("focus"));
   found.before = await until(() => (later() && !readers(later()).length ? [] : null), 20000);
   const loads = performance.getEntriesByType("navigation").length;

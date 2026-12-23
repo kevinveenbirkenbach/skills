@@ -36,7 +36,19 @@ WRITES = (
     "git commit -m x",
     "cat a > b",
     "ls; rm -rf x",
+    'gh api -X POST repos/x/y/issues -f "title=t"',
+    'gh api repos/x/y --method PATCH --jq ".name"',
+    'gh api repos/x/y/issues -f "title=t" --jq ".number"',
+    'gh pr merge 12 --subject "x"',
+    'gh pr comment 12 --body "x"',
+    'gh pr view 12 --json title --jq "$(id)"',
+    'gh pr view 12 --json title --jq "`id`"',
+    'gh pr view 12 --json title --jq ".title" > title.txt',
+    'gh pr view 12 --json title --jq ".title" | tee title.txt',
+    'gh pr view 12 --json title --jq ".title" | sh',
+    'gh pr view 12 --json title --jq ".title" && gh pr merge 12',
 )
+VIEW = r'''gh pr view 39 --repo x/y --json author,comments,reviews --jq "{author: .author.login, comments: [.comments[] | {login: .author.login, \"text\": .body}], reviews: [.reviews[] | {state, body}]}"'''
 FORM = f"{readonly.PREFIX}gh-api-get"
 
 
@@ -70,6 +82,9 @@ class TestCatalogue(unittest.TestCase):
         self.assertEqual(ids("git diff -p orchestrator/x.py"), ["git-read-short"])
         self.assertEqual(ids("git status"), ["git-read", "git-read-short"])
         self.assertEqual((ids("ls -la docs"), ids("cat README.md")), (["ls"], ["cat"]))
+
+    def test_a_pull_request_view_reads_whichever_quotes_hold_its_filter_of_braces_and_lists(self):
+        self.assertEqual((ids(VIEW), ids(VIEW.replace('\\"', "@").replace('"', "'").replace("@", '"'))), (["gh-view-list"], ["gh-view-list"]))
 
     def test_negative_control_a_write_form_never_matches_read_only(self):
         for command in WRITES:

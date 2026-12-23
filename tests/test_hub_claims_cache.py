@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-import hub_support  # nocheck: coding.unused-import -- puts the hub on sys.path
+from hub_support import iso
 from kvb_orchestrator import council
 
 
@@ -22,7 +22,7 @@ class TestClaimsCache(unittest.TestCase):
     def claim(self, office: str) -> None:
         folder = self.council / office
         folder.mkdir(parents=True)
-        (folder / "claim.json").write_text(json.dumps({"session": "s1", "agent": "Skills", "since": "2026-12-21T10:00:00+00:00", "work": office}), encoding="utf-8")
+        (folder / "claim.json").write_text(json.dumps({"session": "s1", "agent": "Skills", "since": iso(1_797_847_200), "work": office}), encoding="utf-8")
 
     def offices(self) -> list[str]:
         return [row["office"] for row in council.read_claims(self.council)]

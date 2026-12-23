@@ -59,6 +59,11 @@ class TestWakeList(unittest.TestCase):
     def _named(self, lines: list[str]) -> list[str]:
         return [line.removeprefix(PREFIX).partition(": ")[0] for line in lines if line.startswith(PREFIX)]
 
+    def test_show_prints_a_call_a_hook_took_exactly_once(self):
+        self._operator_call("Two", "s2")
+        self.assertIn(RESULT, "".join(self._context("s2")))
+        self.assertEqual([self._run(RADIO, self.home, "s2", "", "show").stdout.count(RESULT) for _ in range(2)], [1, 0])
+
     def _entries(self) -> list[dict]:
         path = self.root / "radio-wake.json"
         return json.loads(path.read_text(encoding="utf-8"))["entries"] if path.exists() else []

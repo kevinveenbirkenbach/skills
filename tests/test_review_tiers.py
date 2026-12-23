@@ -116,12 +116,10 @@ class TestDestination(unittest.TestCase):
 
 
 class TestModelTable(unittest.TestCase):
-    def test_defaults_name_haiku_sonnet_and_opus_for_claude_code(self):
+    def test_without_settings_claude_code_runs_its_own_table_and_another_harness_its_default(self):
         found = tiers.table(Path("/nonexistent/settings.json"))
-        self.assertEqual(tiers.model(found, tiers.RUNTIME, tiers.SMALL, "reviewer"), "haiku")
-        self.assertEqual(tiers.model(found, tiers.RUNTIME, tiers.MEDIUM, "standards"), "sonnet")
-        self.assertEqual(tiers.model(found, tiers.RUNTIME, tiers.FULL, "legal"), "haiku")
-        self.assertEqual(tiers.model(found, tiers.RUNTIME, tiers.FULL, "blocker"), "opus")
+        for tier, picked in tiers.DEFAULTS["harnesses"][tiers.RUNTIME]["lenses"].items():
+            self.assertEqual({lens: tiers.model(found, tiers.RUNTIME, tier, lens) for lens in picked}, picked)
         self.assertEqual(tiers.model(found, "codex", tiers.FULL, "standards"), tiers.DEFAULT_MODEL)
         self.assertEqual(tiers.limit_of(found), LIMIT)
 
@@ -131,7 +129,7 @@ class TestModelTable(unittest.TestCase):
             path.write_text(json.dumps({"review": {"lines": 250, "harnesses": {"codex": {"models": ["codex-model"], "lenses": {"full": {"standards": "codex-model"}}}}}}), encoding="utf-8")
             found = tiers.table(path)
         self.assertEqual(tiers.model(found, "codex", tiers.FULL, "standards"), "codex-model")
-        self.assertEqual(tiers.model(found, tiers.RUNTIME, tiers.FULL, "standards"), "sonnet")
+        self.assertEqual(tiers.model(found, tiers.RUNTIME, tiers.FULL, "standards"), tiers.DEFAULTS["harnesses"][tiers.RUNTIME]["lenses"][tiers.FULL]["standards"])
         self.assertEqual(tiers.limit_of(found), 250)
 
 

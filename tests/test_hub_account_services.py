@@ -252,7 +252,7 @@ class TestPopupModel(unittest.TestCase):
 
 class TestPopupSource(unittest.TestCase):
     def setUp(self):
-        self.page = (TEMPLATES / "page-connections.js").read_text(encoding="utf-8")
+        self.page = "\n".join((TEMPLATES / name).read_text(encoding="utf-8") for name in ("page-connections.js", "hostlink.js"))
 
     def test_every_link_opens_its_page_in_a_new_tab_without_an_opener(self):
         links = attribute_objects(self.page, "a")
@@ -276,7 +276,7 @@ class TestPopupSource(unittest.TestCase):
         self.assertNotIn("Loading connections", self.page)
         for attrs in attribute_objects(self.page, "button"):
             with self.subTest(attrs=attrs):
-                self.assertRegex(attrs, r'title: |type: "submit"')
+                self.assertRegex(attrs, r'title: |"data-tip": |type: "submit"')
 
     def test_openproject_signs_in_first_and_offers_the_token_one_link_below(self):
         signin = self.page.split("function openprojectSignin()", 1)[1].split("\n  }\n", 1)[0]

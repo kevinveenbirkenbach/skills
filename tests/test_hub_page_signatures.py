@@ -33,7 +33,7 @@ from kvb_orchestrator.signed import pruning, review_signed
 TEMPLATES = HUB / "templates"
 EXPECTED_AT = {"signedProof": 4, "prove": 4, "proofFor": 3, "signedRule": 3}
 PASSKEY_ONLY = ("assertion", "navigator.credentials.get")
-ANSWER_BOUND = {"page-connections.js": 1}
+ANSWER_BOUND = {"hostlink.js": 1}
 SIGN_CALL = re.compile(r"(?<![\w.$])(signedProof|prove|proofFor|signedRule|assertion|answerBound)\(|navigator\.credentials\.get\(")
 REGEX_BEFORE = "(,=:[!&|?{};"
 EMPTY = ("", "undefined", "null")
@@ -206,6 +206,7 @@ CASES = [
     ("prune", [["announce", "x"], None], pruning.prune_item(["announce", "x"], None)),
     ("prune", [["prune", "x"], 1900000000], pruning.prune_item(["prune", "x"], 1900000000)),
     ("github", [{"kind": "github", "action": "comment", "repo": "o/r", "number": 7, "target": "pr", "head": "", "body": "ok", "comments": [], "labels": []}], signing.github_item("comment", "o/r", 7, "pr", "", "ok", [], [])),
+    ("cloud", ["say", [{"key": "o/r#7", "repo": "o/r", "number": 7, "topic": "walle-tv", "silent": False}], "Take 443 \u00e9\n", "ab" * 8], signing.cloud_item("say", [{"repo": "o/r", "number": 7, "topic": "walle-tv"}], "Take 443 \u00e9\n", "ab" * 8)),
     ("settings", ["/h/.claude/settings.json", "ab" * 32, [{"list": "permissions.allow", "op": "add", "entry": "Bash(x)"}]], signing.settings_item("/h/.claude/settings.json", "ab" * 32, [{"list": "permissions.allow", "op": "add", "entry": "Bash(x)"}])),
     ("limits", [{"cpu": {"upper": 90}}], signing.limits_item({"cpu": {"upper": 90}})),
     ("joblog", ["gate-1.log"], joblogs.job_log_item("gate-1.log")),

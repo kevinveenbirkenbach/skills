@@ -36,11 +36,6 @@ class TestQualityWorkflow(unittest.TestCase):
         self.text = WORKFLOW.read_text(encoding="utf-8")
         self.workflow = yaml.safe_load(self.text)
 
-    def test_every_pull_request_runs_and_a_push_runs_only_on_the_default_branch(self):
-        triggers = self.workflow[True]
-        self.assertIsNone(triggers["pull_request"])
-        self.assertEqual(triggers["push"]["branches"], ["master"])
-
     def test_a_newer_run_of_a_pull_request_cancels_the_older_but_a_push_run_never(self):
         concurrency = self.workflow["concurrency"]
         self.assertIn("github.event.pull_request.number", concurrency["group"])

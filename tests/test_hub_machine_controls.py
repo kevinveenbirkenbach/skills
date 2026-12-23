@@ -49,7 +49,7 @@ const context = vm.createContext({
   console, JSON, Math, Object, Array, String, Number, Boolean, Promise, Map, Set, Date,
   Nav: require(`${dir}/nav.js`), MachinePanel: require(`${dir}/machine.js`), Limits: require(`${dir}/limits.js`), SignItems: require(`${dir}/signitems.js`),
   h, s: h, icon, named, document: doc, window: {setInterval: () => 1, setTimeout: () => 0, addEventListener: () => {}},
-  ui: {offline: false}, PageBar: {tools: (screen, node) => node}, boxHead: (label, cls, ...kids) => h("div", {class: "box-head", "aria-label": label}, ...kids),
+  ui: {offline: false}, PageBar: {tools: (screen, node) => node}, SlowRequests: {section: () => null}, boxHead: (label, cls, ...kids) => h("div", {class: "box-head", "aria-label": label}, ...kids),
   RESOURCE: {left: 40, right: 8, top: 8, bottom: 20, wide: 40}, homeFetch: () => null, revealed: (text) => text, stored: (name, fallback) => fallback, keep: () => {},
   drawResources: () => {}, fail: (result) => [String(result.status)], toast: (title) => calls.toasts.push(title), fetch: async () => ({ok: false}), openSheet: (title) => calls.sheets.push(title),
   signedProof: async (path, payload, label, extra, items) => { calls.signed.push({path, payload, label, items}); return given.cancel ? null : {proof: "page-proof"}; },

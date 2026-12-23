@@ -102,6 +102,22 @@ class TestHubArtifacts(HubCase):
         self.assertEqual([event["kind"] for event in branches["feature"]["events"]], ["review", "gate"])
         self.assertEqual(data["cleanups"], [])
 
+    def test_the_tree_reads_the_queue_history_once_and_a_lane_keeps_only_runs_inside_its_worktrees(self):
+        reads = []
+
+        class Counted(list):
+            def __iter__(self):
+                reads.append(1)
+                return super().__iter__()
+
+        names = ("main", "feature", "feature2")
+        scan = {"repos": [{"name": "github.com/me/demo", "default": "main", "branches": [{"name": name, "worktrees": [{"path": f"/w/{name}"}], "merged_into": None, "merged_by": None} for name in names]}]}
+        history = Counted([{"kind": "gate", "workdir": "/w/feature/sub", "end": 20.0, "exit": 0}, {"kind": "test", "workdir": "/w/feature2", "end": 10.0, "exit": 1}, {"kind": "deploy", "workdir": "/w/feature", "end": 30.0, "exit": 0}])
+        touched = type("Touched", (), {"of": lambda self, review_id: frozenset()})()
+        branches = artifacts.enrich(scan, {}, [], touched, history, [])["repos"][0]["branches"]
+        self.assertEqual(len(reads), 1)
+        self.assertEqual({branch["name"]: [(event["ts"], event["ok"]) for event in branch["events"]] for branch in branches}, {"main": [], "feature": [(20.0, True)], "feature2": [(10.0, False)]})
+
     def test_a_lane_counts_push_commands_and_failed_gates(self):
         path = "/w/demo/feature"
         history = [{"kind": "gate", "workdir": f"{path}/sub", "start": 10.0, "end": 20.0, "exit": 2}, {"kind": "test", "workdir": "/w/other", "end": 30.0, "exit": 0}]
@@ -111,7 +127,7 @@ class TestHubArtifacts(HubCase):
             {"command": "git push origin feature", "directory": path, "status": "queued", "created_ts": 60.0},
             {"command": "pushd x", "directory": path, "status": "done", "finished": 70.0},
         ]
-        events = artifacts.lane([path], [], history, jobs)
+        events = artifacts.Lanes([], history, jobs).lane([path])
         self.assertEqual([(event["ts"], event["kind"], event["ok"]) for event in events], [(20.0, "gate", False), (40.0, "push", True), (60.0, "push", None)])
 
 

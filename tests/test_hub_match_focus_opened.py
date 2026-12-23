@@ -60,7 +60,7 @@ const log = {toasts: [], decided: [], synced: [], marked: [], draws: 0};
 const sandbox = {
   MatchSeen: require(process.argv[2]), MatchRisk: {riskOf: () => ""}, log,
   h: (tag, attrs, ...children) => ({tag, attrs, children}), icon: () => null, revealed: (text) => text,
-  refusedHere: () => false, acceptGate: () => ({disabled: false, hint: ""}), lapsedCard: () => false, expiredWords: () => "", needsPick: () => false, pickOnly: () => false, matchSeenView: (card) => card,
+  refusedHere: () => false, acceptGate: () => ({disabled: false, hint: ""}), lapsedCard: () => false, expiredWords: () => "", needsPick: () => false, pickOnly: () => false, acceptLabel: () => "", matchSeenView: (card) => card,
   toast: (title) => log.toasts.push(title), decide: (card, verdict) => log.decided.push(verdict),
   seenSync: (card, record) => log.synced.push(record), markOpened: (key, path) => log.marked.push(path), drawMatch: () => { log.draws += 1; },
   AbortController, focusSpy: () => null, handScrolled: () => null,
@@ -83,6 +83,13 @@ sandbox.log.direct.then(async () => {
   out.waiting = {blocked: Boolean(vm.runInNewContext("acceptBlock(waiting)", sandbox)), unseen: vm.runInNewContext("unseenOf(waiting).map((file) => file.path)", sandbox)};
   await vm.runInNewContext("acceptCard(waiting)", sandbox).catch(() => null);
   Object.assign(out.waiting, {toasts: sandbox.log.toasts.length, focus: sandbox.matchView.focus && sandbox.matchView.focus.key});
+  sandbox.failed = {...sandbox.waiting, pr_diffs: [{slug: "a/b#1", state: "error", error: "gh: Not Found (HTTP 404)", files: []}]};
+  out.why = ["waiting", "failed"].map((name) => vm.runInNewContext(`acceptBlock(${name})`, sandbox));
+  sandbox.reading = {...sandbox.waiting, id: "ask:9", kind: "ask", reads: true};
+  sandbox.log.decided = [];
+  await vm.runInNewContext("acceptCard(reading)", sandbox);
+  await vm.runInNewContext("acceptCard({...reading, reads: false})", sandbox).catch(() => null);
+  out.reading = {blocked: Boolean(vm.runInNewContext("acceptBlock(reading)", sandbox)), decided: sandbox.log.decided};
   console.log(JSON.stringify(out));
 });
 """
@@ -140,7 +147,8 @@ def accepted(match: str) -> dict:
     Returns:
         What three clicks on the release card's Accept entry and three Accepts of the card itself did while the release
         card holds the front and two of the card's three files are unseen; under waiting, what Accept showed and did for
-        a front card whose own file is seen and whose pull request diff is loading.
+        a front card whose own file is seen and whose pull request diff is loading; under why, the reasons for that card
+        and for one whose diff failed; under reading, what Accept did for the same ask once it only reads and once not.
     """
     names = ("acceptCard", "acceptBlock", "focusStart", "focusEnd", "openFocus", "focusGo", "menuEntry", "unseenOf", "unseenWords", "unseenWhy", "cardKey", "UNOPENED_WHY")
     return node(ACCEPT_PROBE, "\n".join(picked(match, names) + picked(PRDIFFS.read_text(encoding="utf-8"), ("prWaiting",))), str(MATCHSEEN))
@@ -213,6 +221,19 @@ class TestAcceptOffTheFront(unittest.TestCase):
 
     def test_a_pull_request_whose_diff_is_loading_keeps_accept_closed_with_its_reason_and_opens_nothing(self):
         self.assertEqual(self.found["waiting"], {"blocked": True, "unseen": ["a/b#1"], "toasts": 1, "focus": None})
+
+    def test_the_reason_names_the_pull_request_and_what_github_answered(self):
+        loading, failed = self.found["why"]
+        self.assertIn("a/b#1", loading)
+        self.assertIn("a/b#1", failed)
+        self.assertIn("gh: Not Found (HTTP 404)", failed)
+
+    def test_an_ask_that_only_reads_is_accepted_while_the_diff_of_its_pull_request_is_missing_and_any_other_is_not(self):
+        self.assertEqual(self.found["reading"], {"blocked": False, "decided": ["accept"]})
+
+    def test_negative_control_a_gate_blind_to_reading_asks_keeps_them_closed(self):
+        found = accepted(MATCH.read_text(encoding="utf-8").replace('card.kind === "command" || card.reads ? []', 'card.kind === "command" ? []', 1))
+        self.assertEqual(found["reading"], {"blocked": True, "decided": []})
 
     def test_negative_control_without_the_waiting_pull_requests_accept_opens_on_seen_own_files(self):
         found = accepted(MATCH.read_text(encoding="utf-8").replace("[...prWaiting(card), ...MatchSeen.blocking(", "[...MatchSeen.blocking(", 1))

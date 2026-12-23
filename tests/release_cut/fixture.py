@@ -22,6 +22,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 SKILL = REPO_ROOT / "skills" / "kvb-release-cut"
 CUT = SKILL / "scripts" / "cut.py"
 PINS = REPO_ROOT / "skills" / "kvb-org-operator" / "scripts" / "pins.py"
+OPERATOR = PINS.with_name("operator.py")
 UPSTREAM = "c" * 40
 FOREIGN = "f" * 40
 TAG = "v1.0.0"
@@ -49,7 +50,7 @@ print(json.dumps(response["document"]))
 sys.exit(response["exit"])
 """
 FAKE_PKGMGR = """#!{python}
-import json, os, pathlib, sys
+import json, os, pathlib, subprocess, sys
 if sys.argv[1:] == ["release", "--list"]:
     cwd = pathlib.Path(os.getcwd())
     roots = [pathlib.Path(line) for line in pathlib.Path(__file__).with_name("configured.txt").read_text().splitlines()]
@@ -61,7 +62,15 @@ if sys.argv[1:] == ["release", "--list"]:
 if sys.argv[1:2] == ["release"]:
     with pathlib.Path(__file__).with_name("releases.jsonl").open("a") as releases:
         releases.write(json.dumps(sys.argv[2:]) + "\\n")
-    sys.exit(0)
+    if sys.stdin.isatty() and input("Proceed with the actual release? [y/N]: ").strip().lower() != "y":
+        sys.exit(0)
+    for name in pathlib.Path(__file__).with_name("commits.txt").read_text().splitlines():
+        pathlib.Path(name).write_text(name)
+        subprocess.run(["git", "add", name], check=True)
+        subprocess.run(["git", "commit", "-q", "-m", name], check=True)
+    tag = {{"major": "v2.0.0", "minor": "v1.1.0", "patch": "v1.0.1"}}[sys.argv[2]]
+    subprocess.run(["git", "tag", "-a", tag, "-m", sys.argv[5].replace(chr(96), "*")], check=True)
+    sys.exit(subprocess.run(["git", "push", "-q", "origin", "HEAD:main", tag], check=False).returncode)
 version = pathlib.Path(__file__).with_name("version.txt").read_text().strip()
 print("pkgmgr version info")
 print("Installed (Python env):  " + version + " (dist: kpmx)")
@@ -171,6 +180,12 @@ class Fixture(unittest.TestCase):
         self.pkgmgr.chmod(0o755)
         self.pkgmgr_reports(self.minimum)
         self.pkgmgr_manages(self.repo)
+        self.pkgmgr_commits("CHANGELOG.md")
+
+    def add_github(self) -> None:
+        self.github = self.tmp / "github.git"
+        subprocess.run(["git", "init", "-q", "--bare", str(self.github)], env=self.env, check=True)
+        self.git("remote", "add", "origin", str(self.github))
 
     def install(self, root: Path, files: dict) -> None:
         for name, text in files.items():
@@ -201,6 +216,12 @@ class Fixture(unittest.TestCase):
 
     def pkgmgr_manages(self, *roots: Path) -> None:
         self.pkgmgr.with_name("configured.txt").write_text("".join(f"{root}\n" for root in roots), encoding="utf-8")
+
+    def pkgmgr_commits(self, *names: str) -> None:
+        """Args:
+            names: the files a release commits, one commit each, the last one tagged.
+        """
+        self.pkgmgr.with_name("commits.txt").write_text("".join(f"{name}\n" for name in names), encoding="utf-8")
 
     def attestation(self, **changes) -> dict:
         document = {
@@ -267,18 +288,28 @@ class Fixture(unittest.TestCase):
         path = self.pkgmgr.with_name("releases.jsonl")
         return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
 
-    def run_row(self, command: str, pins: list[str] = ()) -> int:
+    def run_row(self, command: str) -> int:
+        """Returns the exit code of the row's command, run without pins and without an input."""
+        return self.run_pinned(command, [], subprocess.DEVNULL)
+
+    def run_pinned(self, command: str, pins: list[str], stdin: int) -> int:
         """Args:
             command: the row's command; its last word, the ANSI-C quoted
                 message, is passed decoded as the message file holds it.
             pins: the row's --pin values; given, the command runs through
                 pins.py run as operator.py add stores it.
+            stdin: the descriptor the runner of the row hands on.
+
+        Returns:
+            Its exit code; self.printed holds what it printed.
         """
         argv = [*shlex.split(command)[:-1], self.message.read_text(encoding="utf-8").rstrip("\n")]
         pinned = [word for pin in pins for word in ("--pin", *pin.rsplit("=", 1))]
         if pins:
             argv = [sys.executable, "-I", str(PINS), "run", *pinned, "--", *argv]
-        return subprocess.run(argv, env=self.env, capture_output=True, check=False).returncode
+        result = subprocess.run(argv, cwd=self.repo, env=self.env, stdin=stdin, capture_output=True, text=True, check=False)
+        self.printed = result.stdout
+        return result.returncode
 
     def row_pins(self) -> tuple[str, list[str]]:
         self.respond(self.attestation(), 0)

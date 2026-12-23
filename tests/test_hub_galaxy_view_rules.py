@@ -73,8 +73,8 @@ const stepping = (tier, frameMs, seconds) => {
 out.watch = {slow: stepping("high", () => 30, 30), recover: stepping("high", (now) => (now < 6000 ? 30 : 4), 60), near: stepping("high", () => 18, 30)};
 out.heat = {held: T.heated({held: true}), close: T.heated({held: false, temp: 92, cap: 95}), cool: T.heated({held: false, temp: 80, cap: 95}), none: T.heated(null),
   hot: T.effective("high", {held: true}), calm: T.effective("high", null), floor: T.effective("low", {held: true})};
-out.draws = {idle: T.draws("low", 20000, 5000, false, false), changed: T.draws("low", 20000, 5000, true, false), moving: T.draws("medium", 20000, 5000, false, true),
-  recent: T.draws("medium", 20000, 15000, false, false), high: T.draws("high", 20000, 5000, false, false), ultra: T.draws("ultra", 20000, 5000, false, false)};
+out.draws = {idle: T.draws(20000, 5000, false, false), changed: T.draws(20000, 5000, true, false), moving: T.draws(20000, 5000, false, true),
+  recent: T.draws(20000, 15000, false, false)};
 out.resolve = [["auto", "high"], ["low", "high"], ["auto", "map"], ["ultra", "medium"], ["bogus", "medium"]].map(([stored, detected]) => T.resolve(stored, detected));
 out.prime = {offer: T.primeOffer(names.iris, ["Intel Iris Xe", "NVIDIA GeForce RTX 4070"]), intelOnly: T.primeOffer(names.iris, ["Intel Iris Xe"]),
   nvidiaDraws: T.primeOffer(names.nvidia, ["Intel Iris Xe", "NVIDIA GeForce RTX 4070"]), unread: T.primeOffer(names.iris, null)};
@@ -257,10 +257,10 @@ class TestQualityTiers(unittest.TestCase):
         self.assertEqual(heat["calm"], {"tier": "high", "interval": 0, "heat": False})
         self.assertEqual(heat["floor"]["tier"], "low")
 
-    def test_low_and_medium_stop_drawing_after_ten_idle_seconds_high_and_ultra_never(self):
+    def test_every_tier_stops_drawing_after_ten_idle_seconds_unless_something_changed_or_moves(self):
         draws = self.data["draws"]
         self.assertFalse(draws["idle"])
-        self.assertTrue(all(draws[key] for key in ("changed", "moving", "recent", "high", "ultra")))
+        self.assertTrue(all(draws[key] for key in ("changed", "moving", "recent")))
 
     def test_a_manual_choice_wins_and_auto_takes_the_detected_tier(self):
         self.assertEqual(self.data["resolve"], ["high", "low", "low", "ultra", "medium"])

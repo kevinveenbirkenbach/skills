@@ -67,6 +67,7 @@ COMPOSE = """(async () => {@HELPERS@@SPOT_OPEN@@TYPE@
 })()"""
 HOVER = """(async () => {@HELPERS@
   await streamShowsAll();
+  await wholeEntry(await untilPaged(() => all("#main .entry.k-radio").find((row) => text(row).includes("#work/feature")), 20000));
   const entry = await until(() => all("#main .entry.k-radio").find((row) => row.querySelector('.mention[data-mention="agent"]')), 20000);
   if (!entry) {
     return {error: "no radio entry with a mention"};

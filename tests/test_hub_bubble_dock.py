@@ -55,6 +55,7 @@ function page() {
       clearTimeout: (id) => out.cleared.push(id),
     },
     performance: {now: () => 1000}, calm: {matches: false},
+    showText: (node, text) => { node.textContent = text; },
     h: (tag, attrs, ...children) => {
       const node = new Node(attrs);
       node.append(...children);

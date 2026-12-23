@@ -147,7 +147,7 @@ class TestEvaluationCrash(Polls, unittest.TestCase):
 
     def test_an_override_of_an_entry_whose_grant_failed_is_held_by_that_fault_and_else_by_the_live_guard(self):
         entry, loaded = {"id": "deploy-1", "need_gb": 0}, {"deploy-1": "CPU 95 % busy reaches the limit 90 %"}
-        view = self.queue.Pass(**{**fixtures.BASE, "floor": 0.0, "footprints": {}, "load": {"ram": 0, "cpu": 0}, "loaded": loaded})
+        view = self.queue.Pass(**{**fixtures.BASE, "order": self.queue.order_rule({}), "floor": 0.0, "footprints": {}, "load": {"ram": 0, "cpu": 0}, "loaded": loaded})
         held = [self.queue.override_reason(e, 100.0, view) for e in ({**entry, self.queue.failsafe.UNGRANTED: GRANT}, entry)]
         self.assertEqual(held, [f"override held by {GRANT}", "override held by the live guard load_limits: CPU 95 % busy reaches the limit 90 %"])
 

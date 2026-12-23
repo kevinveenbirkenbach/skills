@@ -45,6 +45,12 @@ class TestHandbackGate(unittest.TestCase):
         with gone, self.assertRaisesRegex(handbackgate.Refused, "does not load"):
             handbackgate.required("cloud/t1", f"feat\n\n{BLOCK}")
 
+    def test_an_installed_client_finds_the_installed_skill(self):
+        home = Path("/home/somebody")
+        installed = home / ".local" / "share" / "kvb-orchestrator" / "client" / "handbackgate.py"
+        self.assertEqual(handbackgate.place(installed, home), home / ".agents" / "skills" / "kvb-org-parallel" / "scripts" / "handback.py")
+        self.assertTrue(handbackgate.HANDBACK.is_file())
+
 
 class TestRequestRefusesBeforeTheCardExists(HubCase):
     def asked(self, branch: str, message: str) -> subprocess.CompletedProcess:

@@ -34,7 +34,7 @@ ISLANDS_PROBE = """
 const fs = require("fs");
 const vm = require("vm");
 const [source, scenario] = process.argv.slice(1);
-const islands = {state: {textContent: scenario === "embedded" ? '{"badges": {}}' : "null"}, view: {textContent: scenario === "embedded" ? "{}" : "null"}};
+const islands = {state: {textContent: scenario === "embedded" ? '{"badges": {}}' : "null"}, view: {textContent: scenario === "embedded" ? "{}" : "null"}, "cloud-agents": {textContent: scenario === "embedded" ? "{}" : "null"}};
 const fetched = [];
 const assigned = [];
 const context = {
@@ -51,7 +51,7 @@ vm.runInContext(`${fs.readFileSync(source, "utf8")}\\nglobalThis.Islands = Islan
 const settled = context.Islands.ready().then(() => "ready", (error) => `failed: ${error.message}`);
 const waited = new Promise((resolve) => setTimeout(() => resolve("pending"), 200));
 Promise.race([settled, waited]).then((outcome) => {
-  console.log(JSON.stringify({outcome, fetched, assigned, state: islands.state.textContent, view: islands.view.textContent}));
+  console.log(JSON.stringify({outcome, fetched, assigned, state: islands.state.textContent, view: islands.view.textContent, cloud: islands["cloud-agents"].textContent}));
 });
 """
 host_client = importlib.import_module("connections")
@@ -279,14 +279,14 @@ class TestIslands(unittest.TestCase):
     def test_null_islands_are_filled_through_the_api_without_a_cache(self):
         seen = islands("signed-in")
         self.assertEqual(seen["outcome"], "ready")
-        self.assertEqual(sorted(seen["fetched"]), [["/api/state", "no-store"], ["/api/view", "no-store"]])
-        self.assertEqual((json.loads(seen["state"]), json.loads(seen["view"])), ({"route": "/api/state"}, {"route": "/api/view"}))
+        self.assertEqual(sorted(seen["fetched"]), [["/api/cloud-agents", "no-store"], ["/api/state", "no-store"], ["/api/view", "no-store"]])
+        self.assertEqual([json.loads(seen[island]) for island in ("state", "view", "cloud")], [{"route": "/api/state"}, {"route": "/api/view"}, {"route": "/api/cloud-agents"}])
 
     def test_negative_control_a_tab_without_a_session_goes_to_the_sign_in_and_the_page_never_starts(self):
         seen = islands("signed-out")
         self.assertEqual(seen["outcome"], "pending")
         self.assertEqual(set(seen["assigned"]), {"/api/sso/login"})
-        self.assertEqual((seen["state"], seen["view"]), ("null", "null"))
+        self.assertEqual((seen["state"], seen["view"], seen["cloud"]), ("null", "null", "null"))
 
 
 def page_parts(case: unittest.TestCase, html: str, csp: str) -> dict:
@@ -319,7 +319,7 @@ class TestServedPage(HubCase):
 
     def test_the_page_loads_both_bundles_under_its_nonce_and_keeps_its_data_islands_inline(self):
         seen = self.page()
-        self.assertEqual(sorted(seen["islands"]), ["emoji-bases", "git-grants", "state", "view"])
+        self.assertEqual(sorted(seen["islands"]), ["cloud-agents", "emoji-bases", "git-grants", "state", "view"])
         self.assertIn("badges", json.loads(seen["islands"]["state"]))
         self.assertIsInstance(json.loads(seen["islands"]["view"]), dict)
         built = bundles.built(environment(TEMPLATES))
@@ -356,18 +356,18 @@ class TestSsoPage(SsoCase):
         self.configure()
         self.principal("Kevin", "internal", ["operator"], SUBJECT)
 
-    def test_the_cookie_alone_loads_a_page_without_state_or_view_and_the_tab_token_loads_both(self):
+    def test_the_cookie_alone_loads_a_page_without_state_view_or_cloud_agents_and_the_tab_token_loads_them(self):
         tab = self.login()
         cookie_only = Tab(tab.cookie, "")
         status, headers, body = self.browse("GET", "/", cookie_only, {})
         self.assertEqual(status, 200, body)
         seen = page_parts(self, body.decode("utf-8"), headers["content-security-policy"])
-        self.assertEqual((seen["islands"]["state"], seen["islands"]["view"]), ("null", "null"))
+        self.assertEqual([seen["islands"][island] for island in ("state", "view", "cloud-agents")], ["null"] * 3)
         self.assertIsInstance(json.loads(seen["islands"]["emoji-bases"]), list)
         for name in seen["names"].values():
             with self.subTest(name=name):
                 self.assertEqual(self.browse("GET", f"/static/{name}", cookie_only, {})[0], 200)
-        for route in ("/api/state", "/api/view"):
+        for route in ("/api/state", "/api/view", "/api/cloud-agents"):
             with self.subTest(route=route):
                 self.assertEqual(self.read(route, cookie_only), 401)
                 status, _, body = self.browse("GET", route, tab, {})

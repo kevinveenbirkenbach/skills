@@ -18,7 +18,7 @@ const vm = require("vm");
 const sandbox = {
   out: {},
   MatchRisk: {riskOf: () => ""},
-  revealed: (text) => text,
+  revealed: (text) => text, revealedLines: (text) => text,
   icon: (name) => ({tag: "svg", attrs: {name}, children: []}),
   named: (label, hint) => ({title: hint || label, "aria-label": label}),
   pill: (text, tone) => ({tag: "span", attrs: {class: "pill", "data-tone": tone}, children: [text]}),

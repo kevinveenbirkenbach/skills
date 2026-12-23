@@ -158,7 +158,7 @@ class TestControls(Commands, unittest.TestCase):
                 e[queue.SETTLED] = True
             mem, cpu = 61.0 + 2.0 * len(running), 17.0 + 4.0 * len(running)
             self.assertLess(mem, self.cfg["load_limits"]["mem_percent"])
-            live = queue.Live(cpu=cpu, mem=mem, admitted=0.0, now=t)
+            live = queue.Live(cpu=cpu, mem=mem, admitted=0.0, now=t, ramp=queue.RAMP_SECONDS)
             load = queue.live_load(entries, signatures, kinds, live)
             loaded = queue.held_back(self.cfg, entries, signatures, kinds, live)
             verdicts, drain, _ = queue.decide(self.cfg, entries, queue.Poll(118.0, t, signatures, kinds, loaded, load, drain,

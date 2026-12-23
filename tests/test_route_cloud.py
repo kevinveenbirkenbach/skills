@@ -354,10 +354,14 @@ class TestLeaksScan(CloudCase):
         self.assertNotIn(token, done.stdout)
         self.assertNotIn(assigned, done.stdout)
 
-    def test_reading_a_secret_a_digest_or_a_missing_file_finds_nothing(self):
+    def test_reading_a_secret_or_a_digest_finds_nothing_and_a_missing_path_never_reads_like_a_clean_one(self):
         clean = self.file("r.py", READS_ENV + 'DIGEST = "' + "ab12" * 16 + '"\nTOKEN_NAME = "github-token-for-the-release-job"\n')
-        done = self.scan(clean, str(self.work / "missing.py"))
-        self.assertEqual((done.returncode, done.stdout), (0, ""))
+        missing = str(self.work / "missing.py")
+        for paths, code, said in (((clean,), 0, ""), ((missing,), 2, missing), ((clean, missing), 2, missing)):
+            with self.subTest(paths=paths):
+                done = self.scan(*paths)
+                self.assertEqual((done.returncode, done.stdout), (code, ""))
+                self.assertIn(said, done.stderr)
 
     def test_a_folder_is_scanned_file_by_file(self):
         self.file("deep/er/x.env.py", f'SECRET = "{real_token()}"\n')

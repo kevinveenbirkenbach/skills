@@ -266,7 +266,7 @@ GATE_PROBE = r"""
 const vm = require("vm");
 const sandbox = {
   MatchSeen: require(process.argv[2]), matchView: {seenHunks: new Set(["a"])}, PICK_AT_LEAST_ONE: "pick", Shortcuts: {hint: (id, words) => words}, revealed: (words) => words,
-  acceptHint: () => "Accept", filesSeen: () => null, needsPick: () => false, acceptsRunning: () => false, onSummary: () => false, matchSeenView: (card) => card, prWaiting: () => [],
+  acceptHint: () => "Accept", filesSeen: () => null, needsPick: () => false, acceptsRunning: () => false, onSummary: () => false, matchSeenView: (card) => card, prWaiting: (card) => card.waiting || [], countAccept: () => null,
   acceptGate: (card) => ({disabled: card.comments > 0, label: card.comments ? `Accept (${card.comments} blockers)` : "Accept"}),
 };
 vm.runInNewContext(process.argv[1], sandbox);
@@ -277,7 +277,14 @@ const gate = (one) => {
   sandbox.syncAccept(found, one);
   return {disabled: found.disabled, seen: found.dataset.seen || ""};
 };
+const waiting = [{path: "a/b#1", waiting: "its diff is not here yet"}];
+const advised = (one) => {
+  const found = button();
+  sandbox.syncAccept(found, one);
+  return [found.disabled, found.dataset.tip.includes(waiting[0].waiting), found.dataset.tip.includes("(E)")];
+};
 console.log(JSON.stringify({
+  advised: [{"a.py": ["a"], "b.py": ["a"]}, {"a.py": ["b"], "b.py": ["a"]}].map((hunks) => advised({...card(hunks, 0), waiting})),
   unseen: gate(card({"a.py": ["a"], "b.py": ["b"]}, 0)), partial: gate(card({"a.py": ["a"], "b.py": ["a", "b"]}, 0)),
   seen: gate(card({"a.py": ["a"], "b.py": ["a"]}, 0)), comment: gate(card({"a.py": ["a"], "b.py": ["a"]}, 1)), plain: gate({...card(undefined, 0), hunks: undefined}),
 }));
@@ -289,7 +296,9 @@ def gated(source: str) -> dict:
         source: the text of page-match.js, real or mutated.
 
     Returns:
-        Accept's disabled state and seen mark for unseen, partly new, seen and commented cards.
+        Accept's disabled state and seen mark for unseen, partly new, seen and commented cards; under advised, for a card
+        that waits for a pull request diff, its own files first all seen, then not, whether Accept is disabled, says why
+        and advises to open a file.
     """
     parts = [re.search(r"^  function syncAccept\(.*?^  }$", source, re.MULTILINE | re.DOTALL).group(0), *(re.search(rf"^  const {name} = .*;$", source, re.MULTILINE).group(0).replace("const ", "var ", 1) for name in ("unseenOf", "unseenWords"))]
     done = subprocess.run(["node", "-e", GATE_PROBE, "\n".join(parts), str(MATCHSEEN)], capture_output=True, text=True, timeout=60, check=False)
@@ -306,6 +315,10 @@ class TestAcceptGate(unittest.TestCase):
         self.assertEqual(out["seen"], {"disabled": False, "seen": ""})
         self.assertEqual(out["comment"], {"disabled": True, "seen": ""})
         self.assertEqual(out["plain"], {"disabled": False, "seen": ""})
+
+    def test_a_card_that_only_waits_for_a_diff_says_so_and_sends_nobody_to_a_file_that_is_not_there(self):
+        out = gated((HUB / "templates" / "page-match.js").read_text(encoding="utf-8"))
+        self.assertEqual(out["advised"], [[True, True, False], [True, True, True]])
 
     def test_negative_control_a_gate_blind_to_unseen_files_opens_accept(self):
         source = (HUB / "templates" / "page-match.js").read_text(encoding="utf-8").replace("button.disabled = held || unseen.length > 0;", "button.disabled = held;", 1)

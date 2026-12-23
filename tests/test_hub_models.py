@@ -171,7 +171,7 @@ class TestHubModels(HubCase):
         self.assertEqual(sum(purpose == "speech" for _, purpose in sources), 2)
         self.assertFalse(any(sources.values()), sources)
         self.assertEqual(view["note"], "")
-        for harness in ("codex", "hermes", "openclaw"):
+        for harness in ("hermes", "openclaw"):
             with self.subTest(unset=harness):
                 done = subprocess.run([sys.executable, "-I", str(MODELS_PY), "resolve", "judgement", "--harness", harness, "--file", str(self.council / modelmap.MODELS)], capture_output=True, text=True, check=False)
                 self.assertEqual((done.returncode, done.stdout), (2, ""), done.stderr)
@@ -188,7 +188,7 @@ class TestHubModels(HubCase):
         litellm = subprocess.run([*run, "render", "litellm", "--file", str(file)], capture_output=True, text=True, check=False)
         self.assertEqual(json.loads(litellm.stdout)["model_list"], [{"model_name": "kvb-deep", "litellm_params": {"model": "ollama/qwen3"}}])
         [lens] = [row for row in self.models()["discovered"] if row["source"] == "review lenses full.standards"]
-        self.assertEqual((lens["value"], lens["resolved"], lens["deviates"]), ("sonnet", "sonnet-next", True))
+        self.assertEqual((lens["value"], lens["resolved"], lens["deviates"]), (modelmap.DEFAULTS["tiers"]["claude-code"]["standard"], "sonnet-next", True))
 
     def test_a_models_setting_still_naming_purposes_or_a_bad_tier_table_is_refused_and_leaves_the_file_alone(self):
         file = self.council / modelmap.MODELS

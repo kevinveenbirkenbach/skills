@@ -213,7 +213,7 @@ out.redraw = [after.map((node) => node.style.containIntrinsicSize || ""), Math.m
 
 Object.assign(sandbox, {
   RELEASE: "release", DAY: 86400, HIDDEN_CARDS: "hidden", state: {now: 0}, githubView: {data: null}, MatchClock: {due: () => false}, matchRefresh: () => 0, fetchMatch: () => null,
-  matchOrder: (cards) => cards, githubCards: () => [], matchHidden: () => new Set(), veilsShown: () => false, veiledKeys: () => new Set(), hiddenKeys: () => new Set(),
+  matchOrder: (cards) => cards, githubCards: () => [], settleDrafts: () => null, matchHidden: () => new Set(), veilsShown: () => false, veiledKeys: () => new Set(), hiddenKeys: () => new Set(),
   DIFFS_AHEAD: 5, matchFeed: {unreachable: 0, failed: new Map()}, matchDiff: () => null, showSplit: (cards) => ({open: cards, hidden: 0, filtered: 0}),
   dealt: (split) => split.open, showCounts: () => ({}), waitsHidden: () => 0, releasedRows: () => [], NeedsYou: {front: (order) => order}, deckOrder: (order) => order, ReleaseStates: {cardShows: () => false},
   needsAction: () => true, liveJob: () => null, deckSlot: () => null, paintLiveLog: () => null, matchAnswers: () => null, peeksShown: () => false, sizeMode: () => "normal", IdleDeck: {runs: () => false, acceptGlyphs: () => ""},

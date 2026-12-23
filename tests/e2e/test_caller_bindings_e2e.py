@@ -40,6 +40,7 @@ BIND = """(async () => {@HELPERS@
     const bound = await until(() => all("#popup .caller-bound [data-caller]").length === 2 && all("#popup .caller-bound [data-caller]"), 15000);
     found.bound = bound ? bound.map((node) => text(node)) : [];
     found.left = text(document.querySelector("#popup .caller-pending"));
+    found.shown = text(sheet);
     found.toasts = all("#toasts .toast").map(text);
   }
   return found;
@@ -107,6 +108,7 @@ class TestCallerBindings(base.OrchestratorE2ECase):
                     self.assertTrue(any(name in row and shown in row for row in found["pending"]), found)
                     self.assertTrue(any(name in row and shown in row for row in found["bound"]), found)
                 self.assertIn("No session waits", found["left"])
+                self.assertNotIn("null", found["shown"])
                 calls = [row for row in self.httpd.hub.audit.rows() if row["kind"] == callers.CALL_AUDIT]
                 self.assertTrue(calls)
 

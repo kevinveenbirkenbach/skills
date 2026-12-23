@@ -111,7 +111,7 @@ class TestMermaidPopup(unittest.TestCase):
 
     def test_the_drawn_diagram_shows_a_zoom_cursor_and_the_popup_frame_scrolls(self):
         css = (TEMPLATES / "style-diff.css").read_text(encoding="utf-8")
-        rules = dict((selector.strip(), body) for selector, body in re.findall(r"([^{}\n]+)\{([^{}]*)\}", css))
+        rules = {selector.strip(): body for selector, body in re.findall(r"([^{}\n]+)\{([^{}]*)\}", css)}
         self.assertIn("cursor: zoom-in", rules['.md-view .md-mermaid[data-state="drawn"]'])
         self.assertIn("overflow: auto", rules[".md-zoom"])
         self.assertIn("max-width: none", rules[".md-zoom svg"])

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import importlib
+import os
+import subprocess
 import tempfile
 import time
 import unittest
@@ -18,6 +20,7 @@ NODE = r"""gh api graphql -f query='query{node(id:"X"){... on T{path}}}' --jq '.
 OTHER_NODE = NODE.replace('"X"', '"Y"')
 NODE_PICKS = ["literal", "literal", "literal", "literal", "word", "literal", "word"]
 ANY = "^.*$"
+FILTERED = "^gh pr view [0-9]+ --jq '[^']*'$"
 EVERYWHERE = "global:"
 RUNS = rule_match.RUNS_INPUT
 BLOCKED = (
@@ -255,6 +258,32 @@ class TestSegmentMatcher(unittest.TestCase):
         self.assertIn("no pattern matches", problem([rule], 'grep "a\\" " -r --include=* \\"'))
         self.assertEqual(("word" in suggester.offered('"a b"'), "word" in suggester.offered('"a\\" b"')), (True, False))
 
+    def test_a_word_in_double_quotes_fits_the_pattern_that_reads_it_in_single_quotes(self):
+        rule = anywhere(FILTERED)
+        for command in ("gh pr view 39 --jq '.a'", 'gh pr view 39 --jq ".a"', r'''gh pr view 39 --jq "{a: [.b[] | {c, \"d\": \"\\\\x\"}]} | [.a[], 1]"'''):
+            with self.subTest(command=command):
+                self.assertIsNone(problem([rule], command))
+
+    def test_negative_control_an_expansion_a_redirection_a_sink_or_a_mixed_word_still_waits_for_the_operator(self):
+        rule = anywhere(FILTERED)
+        for word in ('"$(id)"', '"`id`"', '"$HOME"', '"\\$HOME"', '''"a'b"''', '".a"b', 'b".a"', '".a""b"', '".a" > f', '".a" >> f', '".a" | sh', '".a" | tee f', '".a" && rm x', '".a" "b"', '".a" -X POST', '".a'):
+            with self.subTest(word=word):
+                self.assertIsNotNone(problem([rule], f"gh pr view 39 --jq {word}"))
+
+    def test_negative_control_without_the_second_spelling_only_the_single_quoted_word_fits(self):
+        with mock.patch.object(shell_segments, "single_quoted", lambda part: part.text):
+            self.assertIsNotNone(problem([anywhere(FILTERED)], 'gh pr view 39 --jq ".a"'))
+            self.assertIsNone(problem([anywhere(FILTERED)], "gh pr view 39 --jq '.a'"))
+
+    def test_bash_reads_the_second_spelling_as_the_same_words(self):
+        for words in (r'"a b" c', r'"a\"b" "\\" "\\\\"', r'"\n" "a\b" "\*"', r'"*" "~" "{a,b}" "#x" "!x"', '''"it's" "x"''', r'pre"mid"post "a""b" ""', r"""'a"b' "c" \"d""", '"a;b" "c|d" "e&&f" "g>h" "(i)"', '"é ñ"   "x"'):
+            with self.subTest(words=words):
+                part = shell_segments.parsed(f"printf '%s\\n' {words}")[0][0]
+                spelled = shell_segments.single_quoted(part)
+                said = [subprocess.run(["bash", "-c", text], capture_output=True, text=True, timeout=30, check=True).stdout for text in (part.text, spelled)]
+                self.assertEqual(said[0], said[1])
+                self.assertEqual(said[0].splitlines(), list(part.values[2:]))
+
     def test_a_path_below_the_root_alone_is_never_offered_or_drafted(self):
         self.assertEqual(("path" in suggester.offered("/etc/x"), "path" in suggester.offered("/x")), (True, False))
         for pick in ("path:/", "path:"):
@@ -305,6 +334,12 @@ class TestScopes(unittest.TestCase):
         self.assertTrue(self.allowed(scope, f"{self.repo}/.state/../.worktrees/two"))
         self.assertFalse(self.allowed(scope, str(self.repo / "link")))
         self.assertTrue(self.allowed(scope, str(self.root / "inbound")))
+
+    def test_the_file_system_is_asked_only_where_the_answer_depends_on_it(self):
+        inbound = str(self.root / "inbound")
+        for scope, allowed, asked in (("*", True, 0), ("global:", True, 0), (f"{self.root}/other*", False, 0), (f"{self.root}/in*", False, 1), (f"repo:{self.repo}", True, 1), ("repo:relative", False, 0)):
+            with self.subTest(scope=scope), mock.patch.object(rule_scopes.os.path, "realpath", side_effect=os.path.realpath) as real:
+                self.assertEqual((rule_scopes.allows(scope, inbound), real.call_count), (allowed, asked))
 
     def test_a_directory_scope_is_that_directory_alone_and_a_worktree_scope_it_and_below(self):
         one = self.repo / ".state" / "one"

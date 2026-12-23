@@ -62,6 +62,7 @@ const h = (tag, attrs, ...kids) => new El(tag, attrs, kids.flat(Infinity).filter
 const sandbox = {
   h, PICKED: "\n", OTHER_LIMIT: 1000, revealed: String, revealedLines: String, named: (label, hint) => ({title: hint || label, "aria-label": label}),
   icon: (name, cls) => h("svg", {class: `bi ${cls || ""}`, "data-icon": name}), mentionWire: (field) => field.value,
+  showText: (node, text) => { node.textContent = text; },
 };
 vm.runInNewContext(process.argv[1], sandbox);
 const dialogOf = (multi) => sandbox.choiceDialog({id: "q", multi, options: [{label: "A", description: ""}, {label: "B", description: ""}], recommended: ""}, {pick: () => {}, toggled: new Set(), toggle: null, chosen: "", locked: false, hint: "signs", group: "", other: "Other"});

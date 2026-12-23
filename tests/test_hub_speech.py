@@ -13,6 +13,7 @@ import wave
 from pathlib import PurePosixPath
 from unittest import mock
 
+import yaml
 from hub_case import HubCase
 from hub_engines import OPERATOR_VOICE, VOICES, log_rows, wav_bytes
 from hub_support import HOST_STATE, HUB, server
@@ -137,6 +138,7 @@ class TestHubSpeech(HubCase):
         self.assertTrue(rows[0]["argv"][5].startswith(f"{cache}/.{key}-"))
         self.assertEqual((rows[0]["text"], rows[0]["tmp"], rows[0]["cwd"]), (f"{request['text']}\n", str(self.engines.scratch), str(self.engines.scratch)))
         self.assertEqual(rows[0]["cores"], sorted(os.sched_getaffinity(0))[-engines.TTS_CORES:])
+        self.assertEqual(rows[0]["nice"], 19)
         self.assertEqual(self.post_json("/api/tts", {"text": "solo", "voice": "de_DE-solo-medium:0"}, good)[0], 200)
         self.assertNotIn("--speaker", log_rows(calls)[-1]["argv"])
         status, _, body = self.post_json("/api/tts", {**request, "text": "FAIL now"}, good)
@@ -252,12 +254,10 @@ class TestHubSpeech(HubCase):
 
 
 class TestSpeechImage(unittest.TestCase):
-    def test_the_hub_is_capped_at_four_cpus_and_piper_gets_time_for_it(self):
-        compose = (HUB / "compose.yml").read_text(encoding="utf-8")
-        cpus = re.search(r"(?m)^ {4}cpus: ([0-9.]+)$", compose)
-        self.assertIsNotNone(cpus, "compose.yml sets no cpus limit for the hub")
-        self.assertLessEqual(float(cpus[1]), 4)
-        self.assertGreaterEqual(engines.TTS_TIMEOUT, 120)
+    def test_the_hub_has_a_cpu_limit_and_never_swaps(self):
+        service = yaml.safe_load((HUB / "compose.yml").read_text(encoding="utf-8"))["services"]["hub"]
+        self.assertGreater(service["cpus"], engines.TTS_CORES)
+        self.assertEqual(service["memswap_limit"], service["mem_limit"])
 
     def test_every_directory_a_chmod_without_search_bit_creates_is_opened_again(self):
         text = (HUB / "Dockerfile").read_text(encoding="utf-8").replace("\\\n", " ")

@@ -28,7 +28,7 @@ BAND = """(async () => {@HELPERS@
   await sleep(400);
   const dock = () => document.getElementById("dock").getBoundingClientRect();
   const before = band.getBoundingClientRect().top;
-  main.firstElementChild.append(Object.assign(document.createElement("div"), {style: "height: 3000px"}));
+  main.firstElementChild.append(Object.assign(document.createElement("div"), {style: "height: 3000px; flex: none"}));
   main.scrollTop = 600;
   await sleep(200);
   const after = band.getBoundingClientRect().top;

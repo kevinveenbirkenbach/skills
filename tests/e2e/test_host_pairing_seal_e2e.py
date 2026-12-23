@@ -161,6 +161,8 @@ class TestHostPairingSeal(base.OrchestratorE2ECase):
         for found in (unpinned, paired, sealed, changed, callback):
             self.assertNotIn("error", found, found)
 
+        for found in (unpinned, changed):
+            self.assertNotIn("null", found["refusal"])
         self.assertIn(UNPINNED, unpinned["warning"])
         self.assertIn(UNPINNED, unpinned["refusal"])
         self.assertFalse(unpinned["sent"], unpinned)

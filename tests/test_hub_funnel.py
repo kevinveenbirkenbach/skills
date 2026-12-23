@@ -516,6 +516,11 @@ const caret = () => h("span", {class: "caret"});
 const named = (label, hint) => ({"aria-label": label, title: hint || label});
 const customRange = () => h("span", {class: "custom"});
 const PageBar = {tools: (id, node) => node};
+const rowBox = (name) => ({name, root: h("div", {"data-rows": name})});
+const rowSwitch = () => ({node: h("div", {class: "row-switch"}), fill: () => null});
+const STREAM_CUSTOM = "custom";
+const streamEmpty = () => h("p", {});
+const keyAttrs = (id, attrs) => attrs;
 const boxHead = (title, cls, ...kids) => h("div", {class: cls}, h("h2", {}, title), ...kids);
 const countBy = (rows, of) => rows.reduce((found, row) => found.set(of(row), (found.get(of(row)) || 0) + 1), new Map());
 const ui = {screen: "tasks", views: {tasks: "queue", rules: null}};
@@ -638,7 +643,7 @@ class TestFilterSections(unittest.TestCase):
         self.assertTrue(found["kinds"])
 
     def test_negative_control_a_stream_menu_of_its_own_makes_a_second_funnel(self):
-        found = sections_probed({"page-stream.js": ('boxHead("Stream", "filters stream-head", search, count)', 'boxHead("Stream", "filters stream-head", search, h("details", {class: "menu"}, h("summary", {}, icon("bi-funnel"))), count)')})["stream"]
+        found = sections_probed({"page-stream.js": ('boxHead("Stream", "filters stream-head", search, count, views.node)', 'boxHead("Stream", "filters stream-head", search, h("details", {class: "menu"}, h("summary", {}, icon("bi-funnel"))), count, views.node)')})["stream"]
         self.assertEqual((found["inMain"], found["inPage"], found["menus"]), (1, 2, 2))
 
     def test_negative_control_without_the_page_entry_stream_options_leave_the_filter(self):
@@ -650,7 +655,7 @@ class TestFilterSections(unittest.TestCase):
         self.assertEqual(self.data["stream"]["focus"], [True, False])
 
     def test_negative_control_the_focus_chip_on_the_page_leaves_the_menu(self):
-        found = sections_probed({"page-stream.js": ('boxHead("Stream", "filters stream-head", search, count)), list)', 'boxHead("Stream", "filters stream-head", search, count)), focus, list)')})["stream"]
+        found = sections_probed({"page-stream.js": ('boxHead("Stream", "filters stream-head", search, count, views.node)), list)', 'boxHead("Stream", "filters stream-head", search, count, views.node)), focus, list)')})["stream"]
         self.assertTrue(found["focus"][1])
 
     def test_set_stream_filters_count_in_the_badge_and_clear_sets_them_back(self):
