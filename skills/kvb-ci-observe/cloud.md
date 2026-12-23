@@ -23,8 +23,9 @@ file holds:
 - **Only `rest: run <id> is green` means green.** Exit 20 says that every run
   ended and every line is acked, and an acked line stays quiet on the next
   commit too. So ack your own line once the run of your fix is green, not after
-  the triage; until then exit 30 is right. After each push `add` the target
-  again: one that has ended is not asked anew.
+  the triage; until then exit 30 is right. After each push of yours, and before
+  the last look at any other branch, `add` the target again: one that has ended
+  is not asked anew.
 - **Nothing checked is not green.** Many workflows skip a draft pull request,
   and marking it ready is the owner's step: for your own branch run the
   workflow's commands here and report "not checked on GitHub". Of a branch that
@@ -64,8 +65,9 @@ gh api "repos/<owner>/<repo>/pulls?state=open&head=<owner>:<branch>" --jq '.[].n
 ## `wait.py`
 
 It keeps what it saw last, so the next call with the same words also reports
-what changed between the two; name files and folders by their full path. `log:` prints a count; read the matching lines
-yourself. `queue:` and `row:` need a store this session may not have; it then
-says so and exits 3: a queued command ran at once, read its exit code. Nobody
-else fetches here: run `git fetch origin <branch>` before each look at a
+what changed between the two; name files and folders by their full path. `log:`
+prints a count: read the matching lines yourself and report them, there is
+nothing to ack. `queue:` and `row:` need a store this session may not have; it
+then says so and exits 3: a queued command ran at once, read its exit code.
+Nobody else fetches here: run `git fetch origin <branch>` before each look at a
 `ref:` of origin, or watch it with `track.py add branch`.
