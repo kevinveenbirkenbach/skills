@@ -20,6 +20,7 @@ model, effort and mode come from the spawn line):
 ${CLAUDE_SKILL_DIR}/scripts/log.py run --description "<description>" --minutes <M> --tokens <N|unknown> --outcome ok|rework|failed|escalated
 ```
 
-All sessions share `~/.local/state/agents-council/subagent-model.jsonl`; a
-sandbox that cannot write it gets the line printed as `pending:`, and the
-PostToolUse hook stores it.
+All sessions share `subagent-model.jsonl` in the folder `councilroot.py
+durable` of `kvb-org-organize` prints; a sandbox that cannot write it gets the
+line printed as `pending:`, and the PostToolUse hook stores it. In a cloud
+session the log belongs to that session alone and ends with it.

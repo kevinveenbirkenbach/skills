@@ -496,4 +496,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(load(SCRIPTS, "cloud").main(sys.modules[__name__], sys.argv[1:]) if os.environ.get("CLAUDE_CODE_REMOTE") == "true" else main())
