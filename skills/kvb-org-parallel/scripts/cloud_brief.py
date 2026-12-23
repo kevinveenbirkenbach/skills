@@ -40,7 +40,7 @@ LIMITS = (
     "Explore code through the codebase-memory-mcp graph first where it is set up, grep and read after.",
     "Never print or commit a credential: name a leak and where it is, never its value.",
     "Evidence: targeted tests, a test for the new behaviour and a negative control that fails without the change; before and after numbers from one source.",
-    "Copies, mutants and negative controls only in {lane}, which is removed after your hand-back; logs your report cites go to {logs}.",
+    "Write nothing outside {tree}, {lane} and {logs}. Copies, mutants and negative controls go to {lane}: leave them there, it is removed after your hand-back. Logs your report cites go to {logs}, each name starting with the last part of your branch.",
 )
 ANSWER = "End your final message with this block of at most {lines} lines, and put the same lines into the body of your last commit; each label starts a line of its own, no line in between is blank, and one blank line parts it from trailers:"
 

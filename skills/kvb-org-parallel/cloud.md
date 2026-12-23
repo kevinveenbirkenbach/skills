@@ -43,10 +43,10 @@ below takes the place of the stages 1, 2, 6 and 7 of `SKILL.md`.
    you have, then work on something no lane touches or wait for the
    hand-backs. Without a tool for subagents, as inside a subagent, play the
    lanes yourself one after the other, each in its worktree.
-5. **Check** each hand-back, its files and the change itself. An answer
-   without a block goes back to the same subagent once; then judge the commits
-   yourself. When only one of the two lacks it, the other counts: save an
-   answer and read it with `handback.py --message <file>`:
+5. **Check** each hand-back, its files and the change itself. Answer and last
+   commit should both hold the block; one of them is enough. Save an answer
+   and read it with `handback.py --message <file>`. When both lack it, the
+   lane goes back to the same subagent once; then judge the commits yourself:
 
    ```bash
    ${CLAUDE_SKILL_DIR}/scripts/handback.py lane/<task>

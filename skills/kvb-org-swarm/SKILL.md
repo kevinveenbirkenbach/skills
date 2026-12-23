@@ -8,4 +8,4 @@ description: Alias of kvb-org-parallel.
 # Swarm
 
 Alias: use the `kvb-org-parallel` skill, in a cloud session with the
-`cloud.md` beside it; its sidetrees enter the `kvb-org-rasci` register.
+`cloud.md` of that skill; its sidetrees enter the `kvb-org-rasci` register.
