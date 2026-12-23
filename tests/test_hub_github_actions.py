@@ -236,7 +236,7 @@ class TestPlan(unittest.TestCase):
         self.assertEqual(len(gh.calls), 1)
 
     def test_negative_control_without_the_dot_encoding_a_dots_label_names_another_endpoint(self):
-        with mock.patch.object(github_actions, "label_segment", lambda label: label):
+        with mock.patch("ghcalls.label_segment", lambda label: label):
             argv = github_actions.plan(item("label_remove", labels=["..."]), "")[0][0]
         self.assertEqual(argv[3], f"repos/{REPO}/issues/301/labels/...")
 
