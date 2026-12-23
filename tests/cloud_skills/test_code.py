@@ -68,9 +68,9 @@ with pathlib.Path(__file__).with_name("asked.jsonl").open("a") as asked:
 
 LIST = """
 test-red:
-	@echo start red >> journal; sleep 0.2; seq 100; echo the daemon is away; echo end red >> journal; exit 1
+	@echo start red >> journal; sleep 0.2; seq 100; echo the daemon is away >&2; echo end red >> journal; exit 1
 test-skipped:
-	@echo start skipped >> journal; printf 'linter not installed\\000 - left out\\n'; seq 100; echo end skipped >> journal
+	@echo start skipped >> journal; printf 'linter not installed\\377\\000 - left out\\n'; seq 100; echo end skipped >> journal
 test-green:
 	@echo start green >> journal; echo all is well; echo end green >> journal
 test-stale: journal
@@ -180,7 +180,7 @@ class TestPlan(Session):
         self.plan = self.scratch / "plan.md"
         self.pulls = written(self.bin / "pulls.json", json.dumps([
             {"number": 4, "branch": "cloud/other", "body": "of another agent", "html_url": "u4"},
-            {"number": 7, "branch": "cloud/work", "body": "What the owner\r\nasked for: ä", "html_url": "u7"},
+            {"number": 7, "branch": "cloud/work", "body": "What the owner\r\nasked for: ✓", "html_url": "u7"},
             {"number": 9, "branch": "cloud/silent", "body": None, "html_url": "u9"},
         ]))
 
@@ -201,7 +201,7 @@ class TestPlan(Session):
             done = self.write()
             self.assertEqual((done.returncode, done.stdout), (0, "u7\n"), done.stderr)
             self.assertEqual(self.bodies(), {4: "of another agent", 7: (body + tick).decode(), 9: None})
-        self.assertTrue(self.bodies()[7].startswith("What the owner\r\nasked for: ä"))
+        self.assertTrue(self.bodies()[7].startswith("What the owner\r\nasked for: ✓"))
 
     def test_an_empty_description_can_be_filled(self):
         self.git(self.clone, "switch", "--quiet", "--create", "cloud/silent")
@@ -247,7 +247,8 @@ class TestPlan(Session):
 
 class TestTargets(Session):
     def run_all(self, *names: str) -> subprocess.CompletedProcess:
-        return self.follow("kvb-code-test", "targets.py", {"<folder outside the repository>": self.scratch / "logs", "<targets>": " ".join(names)})
+        self.logs = self.scratch / "the end" / "logs"
+        return self.follow("kvb-code-test", "targets.py", {"<folder outside the repository>": self.logs, "<targets>": " ".join(names)})
 
     def test_the_change_is_what_this_branch_did_and_not_what_came_to_the_base_since(self):
         self.git(self.clone, "mv", "kept.py", "renamed.py")
@@ -277,11 +278,14 @@ class TestTargets(Session):
         self.assertIn("test-stale", found["test-stale"][1])
         self.assertEqual(found["test-green"][1], "")
         self.assertTrue(all(len(shown.splitlines()) < 100 for _, shown in found.values()))
-        self.assertIn("all is well", (self.scratch / "logs" / "test-green.log").read_text(encoding="utf-8"))
+        self.assertIn("all is well", (self.logs / "test-green.log").read_text(encoding="utf-8"))
 
-    def test_a_list_without_a_red_target_succeeds(self):
-        written(self.clone / "Makefile", LIST)
-        self.assertEqual(self.run_all("test-green").returncode, 0)
+    def test_a_target_that_is_green_now_can_run_again_beside_its_old_log(self):
+        for recipe, code in (("@echo program missing; exit 1", 1), ("@echo program found", 0)):
+            written(self.clone / "Makefile", f"test-tool:\n\t{recipe}\n")
+            done = self.run_all("test-tool")
+            self.assertEqual(done.returncode, code, done.stderr)
+        self.assertEqual((self.logs / "test-tool.log").read_text(encoding="utf-8"), "program found\n")
 
 
 class TestNumbers(Session):
@@ -290,13 +294,13 @@ class TestNumbers(Session):
         return self.follow("kvb-code-tune", "measure.py", {"--runs 5": f"--runs {runs}", "<file outside the repository>": self.log, "<command>": command})
 
     def test_a_measurement_shows_the_fastest_the_median_and_the_slowest_of_its_runs(self):
-        for pauses in ("0.4 0.8 0.1 0.8 0.1", "0.4 0.8 0.1"):
+        for pauses in ("0.2 1.1 0.1 1.1 0.1", "0.2 1.1 0.1"):
             with self.subTest(pauses=pauses):
                 left = written(self.base / "pauses", pauses.replace(" ", "\n") + "\n")
                 done = self.measure(f"bash -c 'head -n 1 {left}; sleep $(head -n 1 {left}); tail -n +2 {left} > {left}.new; mv {left}.new {left}'", len(pauses.split()))
                 self.assertEqual(done.returncode, 0, done.stderr)
                 fastest, median, slowest = map(float, SPREAD.fullmatch(done.stdout).groups())
-                self.assertTrue(0.1 <= fastest < 0.4 <= median < 0.8 <= slowest, done.stdout)
+                self.assertTrue(0.1 <= fastest < median and 0.2 <= median < 0.45 and slowest >= 1.1, done.stdout)
                 self.assertEqual(self.log.read_text(encoding="utf-8").split(), pauses.split())
 
     def test_a_command_that_fails_gives_no_number_but_its_log(self):
