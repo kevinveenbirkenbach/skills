@@ -52,10 +52,11 @@ STEP = 5
 SETTLE = 60
 WAIT = 1200
 LOOKS = 4
-DRAFT_ONLY = (gate.BLOCKED, "merge draft -", "merge blocked: it is a draft -")
 FINAL = ("red", "conflict", "talk", "duty", "gone", "full")
 OF_MERGE = (("dirty", "conflict"), ("gone", "gone"), ("done", "gone"), ("full", "full"))
 DONE = "merge done:"
+STILL_DRAFT = "merge draft -"
+DRAFT_ONLY = (gate.BLOCKED, STILL_DRAFT, "merge blocked: it is a draft -")
 RUNNING = ("pending", "queued", "in_progress", "waiting", "requested", "expected", "missing")
 CARD_WORDS = json.loads(Path(__file__).resolve().parents[1].joinpath("card-words.json").read_text(encoding="utf-8"))
 WORDS = CARD_WORDS["round"]
@@ -83,8 +84,8 @@ def blockers(pull: dict, read: Callable[[dict], list[str]]) -> list[str]:
     """
     if pull["state"] != "OPEN":
         return [f"merge gone: {pull['state'].lower()} -"]
-    if gate.overflows(pull):
-        return [f"merge full: more than {gate.FULL} threads, comments or reviews, the rest was never read -"]
+    if gate.unread(pull):
+        return gate.unread(pull)
     items = read(pull)
     early = (*DRAFT_ONLY, gate.NONE_RAN.format(pull["headRefOid"][:12]))
     left = [item for item in items if item not in early] if pull["isDraft"] else items
@@ -246,13 +247,15 @@ def attempt(repo: str, number: int, args: argparse.Namespace) -> list[str]:
     """
     try:
         pull = gate.fetch(repo, number)
+        items = held(repo, pull, args) if pull["state"] != "MERGED" else []
+        items = items or ([STILL_DRAFT] if pull["isDraft"] and pull["state"] != "MERGED" else [])
     except gate.Unanswered as error:
         return [f"merge unanswered: {error} -"]
     if pull["state"] == "MERGED":
         other = moved(pull, args.head, args.base)
         return [f"{DONE} someone else merged it, {other} -"] if other else []
     admin = [gate.ADMIN] if pull["mergeStateStatus"] == "BLOCKED" else []
-    return held(repo, pull, args) or gh("merge", str(number), "--repo", repo, "--merge", *admin, gate.PINNED, args.head)
+    return items or gh("merge", str(number), "--repo", repo, "--merge", *admin, gate.PINNED, args.head)
 
 
 def settled(repo: str, number: int, args: argparse.Namespace) -> list[str]:

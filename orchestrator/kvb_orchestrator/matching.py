@@ -410,9 +410,9 @@ class Matching:
             whether the ask is a raw one, env the {name, value} of each
             variable a Bash ask's plain env prefixes set
             (shell_segments.settings()), which the card lists above the
-            command, reads whether the ask fits a form of the read-only
-            catalogue (readonly.matching()), so its Accept waits for no
-            pull request diff.
+            command, wants_diff whether its Accept waits for the diff of a
+            pull request it names: for every ask but a readonly.harmless()
+            one.
         """
         files = []
         if item["kind"] == "ask" and item["diff"]:
@@ -432,7 +432,7 @@ class Matching:
             "files": files, "folds": diff_folds(files), "verdicts": self.seen_hunks.of(f"{item['kind']}:{item['id']}", files or []), "hunks": hunks_of(files or []), "command": item["command"], "directory": item["directory"], "reason": item["detail"], "sha256": item["sha256"], "options": item["options"],
             "recommended": item["recommended"], "multi": item["multi"], "warnings": item["warnings"], "rule": item["rule"], "dry_run": item["dry_run"], "merge": preview_line(preview),
             "documents": item["documents"], "documents_sha256": item.get("documents_sha256", ""), "tool": item.get("tool", ""), "message": item.get("message", ""), "raw": bool(item.get("raw")),
-            "env": env_chips(item), "reads": item["kind"] == "ask" and bool(readonly.matching(self.settings.get()["readonly"], item.get("tool", ""), item["command"])),
+            "env": env_chips(item), "wants_diff": item["kind"] != "ask" or not readonly.harmless(self.settings.get()["readonly"], item.get("tool", ""), item["command"]),
         }
 
     @isolated(lambda row: (f"operator:{row.get('task', '')}", "command", str(row.get("task", ""))))

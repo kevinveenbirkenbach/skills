@@ -16,6 +16,7 @@ COMMAND_LIMIT = 500
 ENTRY_LIMIT = 40
 EXAMPLE_LIMIT = 12
 PREFIX = "readonly:"
+COMMENT = re.compile(r"gh (?:pr|issue) comment(?: (?:'[^']*'|\"[^\"$`\\]*\"|[^\s'\"$`\\;&|<>(){}])+)+")
 EVERY_DIRECTORY = scopes.typed(scopes.EVERYWHERE, "")
 DEFAULTS = json.loads(Path(__file__).with_name("readonly.json").read_text(encoding="utf-8"))
 
@@ -105,6 +106,14 @@ def matching(entries: list[dict], tool: str, command: str) -> list[dict]:
         (permission_hook.summary()), which no pattern reads.
     """
     return [entry for entry in entries if fnmatch.fnmatchcase(tool, entry["tool"]) and fits(entry["pattern"], command)]
+
+
+def harmless(entries: list[dict], tool: str, command: str) -> bool:
+    """Returns:
+        Whether the command is matching() a form that only reads, or is one
+        COMMENT and nothing else, so it changes no code of a pull request.
+    """
+    return COMMENT.fullmatch(command) is not None or bool(matching(entries, tool, command))
 
 
 def chosen(picks: object, offered: list[dict]) -> dict | None:

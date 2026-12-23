@@ -204,6 +204,11 @@ class TestMerge(RoundCase):
         self.assertEqual(self.merge([pull(), opened()]), (0, ""))
         self.assertEqual(self.did(), [READY, MERGE])
 
+    def test_a_draft_github_still_shows_after_ready_is_asked_again_and_never_merged_past_the_lock(self):
+        with unittest.mock.patch.object(merge_round, "SETTLE", 60):
+            self.assertEqual(self.merge([pull(), pull(), opened()]), (0, ""))
+        self.assertEqual(self.did(), [READY, MERGE])
+
     def test_an_open_pull_request_merges_without_a_ready_call(self):
         self.assertEqual(self.merge([opened()]), (0, ""))
         self.assertEqual(self.did(), [MERGE])
@@ -248,9 +253,9 @@ class TestMerge(RoundCase):
 
     def test_runs_that_start_with_ready_hold_no_draft_and_are_waited_for_afterwards(self):
         missing = merge_round.gate.NONE_RAN.format(HEAD[:12])
-        for draft, wanted in ((True, []), (False, [missing])):
+        for draft, read, wanted in ((True, ["merge blocked: it is a draft -", missing], []), (False, [missing], [missing])):
             with self.subTest(draft=draft):
-                self.assertEqual(merge_round.blockers(pull(isDraft=draft), lambda _pull: ["merge blocked: it is a draft -", missing] if draft else [missing]), wanted)
+                self.assertEqual(merge_round.blockers(pull(isDraft=draft), unittest.mock.Mock(return_value=read)), wanted)
         self.assertEqual(merge_round.kinds([missing]), ["running"])
         self.assertEqual(merge_round.kinds(["run 🧪 Test startup_failure https://ci/1"]), ["red"])
 
@@ -273,6 +278,13 @@ class TestMerge(RoundCase):
                 self.calls.unlink(missing_ok=True)
                 self.assertEqual(self.merge_within(wait, turns, None)[0], 1)
                 self.assertEqual(self.did(), [READY, UNDO])
+
+    def test_it_goes_back_to_a_draft_when_github_does_not_answer_while_it_waits(self):
+        lost = merge_round.gate.Unanswered("HTTP 502")
+        with unittest.mock.patch.object(merge_round.gate, "every_item", side_effect=[[], lost]):
+            code, err = self.merge([pull(), opened()])
+        self.assertEqual((code, self.did()), (1, [READY, UNDO]))
+        self.assertIn("HTTP 502", err)
 
     def test_a_merge_github_did_itself_after_ready_counts_as_merged(self):
         self.assertEqual(self.merge([pull(), opened(mergeStateStatus="CLEAN") | {"state": "MERGED"}]), (0, ""))

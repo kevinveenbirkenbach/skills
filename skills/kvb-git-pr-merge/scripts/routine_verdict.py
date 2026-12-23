@@ -185,7 +185,7 @@ def stated(case: Case) -> Verdict | None:
 
 
 def guarded(case: Case) -> Verdict | None:
-    if case.pull["changedFiles"] > FILES or gate.overflows(case.pull):
+    if case.pull["changedFiles"] > FILES or gate.unread(case.pull):
         return Verdict("look", "size", "")
     if not case.paths:
         return Verdict("fix", "empty", "")

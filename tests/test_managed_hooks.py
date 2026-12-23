@@ -128,10 +128,13 @@ class TestManagedHooks(unittest.TestCase):
         self.assertLessEqual(OPTIONAL, shape(self.local))
 
     def test_a_project_without_the_skills_gets_the_hooks_of_the_home_and_one_with_them_its_own(self):
-        for name, own in (("bare", False), ("full", True)):
+        for name, own in (("bare", False), ("others", False), ("full", True)):
             with self.subTest(project=name):
                 claude = self.root / name / ".claude"
-                (claude / "skills" if own else claude).mkdir(parents=True)
+                gate = claude / "skills" / "kvb-org-organize" / "scripts" / "council.py"
+                {"bare": claude, "others": claude / "skills" / "deploy", "full": gate.parent}[name].mkdir(parents=True)
+                if own:
+                    gate.touch()
                 self.run_command(["node", str(PATCHER), str(claude / "settings.local.json")])
                 hooks = json.loads((claude / "settings.local.json").read_text(encoding="utf-8"))["hooks"]
                 commands = [hook["command"] for entries in hooks.values() for entry in entries for hook in entry["hooks"]]

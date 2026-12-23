@@ -48,7 +48,8 @@ gh pr merge <number> --repo <owner/repo> --merge [--admin] --match-head-commit <
 
 No agent merges; never `gh pr merge --auto`. The pre-bash hook refuses
 `operator.py add` of a merge while the gate fails, without that commit, or
-written so that nobody can read it. It does not look into script files: such a
+written so that it cannot read it. It catches slips, not a call somebody hides
+on purpose: the operator reads each row. It does not look into script files: such a
 script runs `merge_gate.py gate` itself.
 
 Several pull requests of one round get one card with a tick each: send what

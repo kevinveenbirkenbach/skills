@@ -75,8 +75,8 @@ from span import (
 SCAN = HERE.parent / "security.py"
 VENV = "~/.local/share/medusa"
 INSTALL = (
-    f"python3 -m venv {VENV} && {VENV}/bin/pip install medusa-security==2026.7.0 "
-    f"&& mkdir -p ~/.local/bin && ln -sf {VENV}/bin/medusa ~/.local/bin/medusa"
+    f"python3 -m venv {VENV} && {VENV}/bin/pip install --require-hashes --only-binary=:all: "
+    f"--requirement {shlex.quote(str(HERE / 'medusa.txt'))} && mkdir -p ~/.local/bin && ln -sf {VENV}/bin/medusa ~/.local/bin/medusa"
 )
 DEADLINE = 3600
 BATCH = 500

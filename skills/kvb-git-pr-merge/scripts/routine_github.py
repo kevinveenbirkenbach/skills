@@ -11,10 +11,10 @@ from typing import NamedTuple
 import merge_gate as gate
 from routine_text import squeezed
 
-QUERY = (
-    gate.QUERY.replace("author { login }", "author { __typename login }")
-    .replace("reviewThreads(first: 100) { nodes { id isResolved comments(first: 1)", "reviewThreads(first: 100) { nodes { id isResolved comments(first: 50)")
-    .replace("state isDraft", "title body authorAssociation isCrossRepository reviewDecision latestOpinionatedReviews(first: 50) { nodes { state } } state isDraft")
+MORE = (
+    ("author { login }", "author { __typename login }"),
+    ("id isResolved comments(first: 1)", "id isResolved comments(first: 50)"),
+    ("state isDraft", "title body authorAssociation isCrossRepository reviewDecision latestOpinionatedReviews(first: 50) { nodes { state } } state isDraft"),
 )
 JOB = re.compile(r"https://github\.com/[^/]+/[^/]+/actions/runs/([0-9]+)/job/([0-9]+)")
 CHECKS = ".check_runs[] | {name, status, conclusion, url: .details_url, id, node: .node_id, notes: .output.annotations_count}"
@@ -36,6 +36,23 @@ STATES = {"success": "passed", "pending": "running", "expected": "running"}
 
 class Gone(gate.Unanswered):
     pass
+
+
+def widened(query: str) -> str:
+    """Returns:
+        The query with what MORE asks on top.
+
+    Raises:
+        ValueError: the query no longer holds a part MORE replaces.
+    """
+    for part, wider in MORE:
+        if part not in query:
+            raise ValueError(f"the gate no longer asks for {part!r}, so the routine would miss what it adds there")
+        query = query.replace(part, wider)
+    return query
+
+
+QUERY = widened(gate.QUERY)
 
 
 class Check(NamedTuple):

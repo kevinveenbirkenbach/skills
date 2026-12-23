@@ -96,8 +96,9 @@ def message(comment: dict, operator: int, shared: bool, trusted: bool) -> dict |
 
 def spoken(found: dict) -> str:
     """Returns:
-        The message for the agent; its text is set in, so no line of it can
-        pass for a head this tool wrote.
+        The message for the agent; its head is one line and its text is set
+        in, so no line of it can pass for a head this tool wrote.
     """
     about = f" to {found['answers']}" if found["answers"] else ""
-    return f"--- message {found['id']}: {found['kind']}{about}, from {found['from']}\n{textwrap.indent(found['text'], '  ')}\n---"
+    line = " ".join(f"--- message {found['id']}: {found['kind']}{about}, from {found['from']}".split())
+    return f"{line}\n{textwrap.indent(found['text'], '  ')}\n---"

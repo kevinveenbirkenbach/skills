@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import datetime
+import itertools
 import json
 import os
 import shlex
@@ -346,6 +347,37 @@ def pushed_tree(command: str) -> str | None:
     return pushed_value(command, "--tree")
 
 
+def named_remotes(words: list[str]) -> list[str | None]:
+    """Returns:
+        The remote or address each git push in the words names, None for one
+        that names none.
+    """
+    named = []
+    for start in [at for at, word in enumerate(words) if word == "push" and "git" in {Path(before).name for before in words[:at]}]:
+        rest = list(itertools.takewhile(lambda word: word not in OPERATORS, words[start + 1 :]))
+        named.append(next((word for word in rest if not word.startswith("-")), options(rest, ("--repo",)).get("--repo")))
+    return named
+
+
+def pushed_to(repo: Path, command: str) -> list[str]:
+    """Returns:
+        The address of every push of the command: the --url of approval.py
+        push, else that of the remote each git push names, else of the
+        branch's own one; the name itself for one the repository does not
+        know, empty for a command nobody can read.
+    """
+    url = pushed_value(command, "--url")
+    if url is not None:
+        return [url]
+    try:
+        words = [word.strip(QUOTES) for part in shlex.split(command) for word in part.split()]
+    except ValueError:
+        return [""]
+    known, named = review_scope.git(repo, "remote").split(), named_remotes(words)
+    names = [name if name else review_scope.remote(repo) for name in (named if named else [None])]
+    return [review_scope.git(repo, "remote", "get-url", "--push", name).strip() if name in known else name for name in names]
+
+
 def unchecked(repo: Path, entry: dict, command: str) -> bool:
     """Returns:
         Whether the quality check was left() to GitHub and GitHub will not
@@ -353,9 +385,11 @@ def unchecked(repo: Path, entry: dict, command: str) -> bool:
         push goes to a place review_github.json does not list or straight
         into main or master.
     """
-    url, current, sha = pushed_value(command, "--url"), review_scope.branch(repo), pushed_value(command, "--sha")
-    nowhere = (url is not None and not review_github.pins(url)) or any(review_tiers.occasion_of(command, current, name) == review_tiers.MERGE for name in review_scope.DEFAULTS)
-    return entry.get("left") is True and (nowhere or review_github.silent(repo, sha if sha else "HEAD"))
+    if entry.get("left") is not True:
+        return False
+    current, sha = review_scope.branch(repo), pushed_value(command, "--sha")
+    nowhere = not all(map(review_github.pins, pushed_to(repo, command))) or any(review_tiers.occasion_of(command, current, name) == review_tiers.MERGE for name in review_scope.DEFAULTS)
+    return nowhere or review_github.silent(repo, sha if sha else "HEAD")
 
 
 def direct_step(command: str) -> str | None:

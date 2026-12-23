@@ -43,6 +43,7 @@ from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from hub_api import OPENER
 from preparedcalls import PREPARED_TOOL, listed, parsed, prepared_body, spent
 from proxy_rekey import NAME_HELD, Rekeying
 
@@ -126,14 +127,13 @@ def hub_url(text: str) -> str:
 def posted(url: str, body: bytes, headers: dict) -> tuple[int, dict, bytes]:
     """Returns:
         (status, headers by lower-case name, body) of one POST, sent
-        straight to the hub: no proxy of the environment ever sees it; the
-        answer may take BIND_WAIT seconds more, while the hub holds a call
+        straight to the hub: no proxy of the environment ever sees it and no
+        redirect is followed; the answer may take BIND_WAIT seconds more, while the hub holds a call
         of a key that waits for its binding.
     """
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     request = urllib.request.Request(url, data=body, headers=headers, method="POST")
     try:
-        with opener.open(request, timeout=TIMEOUT + BIND_WAIT) as response:
+        with OPENER.open(request, timeout=TIMEOUT + BIND_WAIT) as response:
             return response.status, {name.lower(): value for name, value in response.getheaders()}, response.read()
     except urllib.error.HTTPError as error:
         return error.code, {name.lower(): value for name, value in error.headers.items()}, error.read()

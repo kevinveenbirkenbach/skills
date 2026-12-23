@@ -1541,7 +1541,7 @@
     if (card.kind === "rule") {
       const item = state.inbox.find((entry) => keyOf(entry) === card.id);
       if (item) {
-        openItem(item);
+        await acceptRule(item).then(fetchMatch);
       } else {
         toast("Accept: the rule request is gone", [], false);
       }
@@ -3128,7 +3128,7 @@
       return acceptGate(card).hint;
     }
     if (card.kind === "rule") {
-      return "Accept: opens its row, where the passkey signs exactly this rule";
+      return "Accept: the passkey signs exactly this rule (swipe right)";
     }
     if (card.kind !== "decision") {
       return card.kind === "bind" ? bindAcceptHint(card) : "Accept (swipe right)";
@@ -3207,10 +3207,10 @@
    * @returns {Object[]} what keeps Accept closed: each pull request whose diff is not in the card (prWaiting()), then
    * its files, own and pull request ones, the operator has not seen whole in the detail view as drawn now
    * (MatchSeen.blocking() of matchSeenView()) but prMute() ones; [] for a card without either, for a command card, whose files
-   * (a --body-file, a script) are context the release does not hinge on, and for an ask that only reads, which changes
-   * nothing on the pull request it names.
+   * (a --body-file, a script) are context the release does not hinge on; an ask that only reads or comments waits for no
+   * pull request it names.
    */
-  const unseenOf = (card) => (card.kind === "command" || card.reads ? [] : [...prWaiting(card), ...MatchSeen.blocking(matchSeenView(card), matchView.seenHunks).filter((file) => !prMute(file))]);
+  const unseenOf = (card) => (card.kind === "command" ? [] : [...prWaiting(card), ...MatchSeen.blocking(matchSeenView(card), matchView.seenHunks).filter((file) => !prMute(file))].filter((file) => card.kind !== "ask" || card.wants_diff || !(file.pr || file.waiting)));
   const unseenWords = (unseen) => [...unseen.flatMap((file) => file.waiting || []), ...[unseen.filter((file) => !file.waiting)].filter((files) => files.length).map((files) => `${files.length} file${files.length === 1 ? "" : "s"} unseen or partly new: ${files.map((file) => file.path).join(", ")}`)].join("; ");
   const unseenWhy = (card) => (unseenOf(card).length ? `${UNOPENED_WHY}${unseenOf(card).some((file) => file.waiting) ? ", once they are here" : ""}: ${unseenWords(unseenOf(card))}` : "");
 

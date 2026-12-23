@@ -97,7 +97,7 @@ def judged(pull: dict) -> tuple[list[str], list[str]]:
     (cloud, operator), login = people(), author(pull)
     branch = bool(BRANCH.fullmatch(pull.get("headRefName") or ""))
     if not cloud:
-        return ([f"duty {LISTED.name} does not name the cloud user -"] if branch else []), []
+        return [f"duty {LISTED.name} does not name the cloud user -"], []
     if login != cloud and not (branch and login == operator):
         return [], []
     status = talk().status_of(pull["comments"]["nodes"], login)

@@ -186,6 +186,24 @@ class SecretsInEveryCommit(GitHubCase):
             with self.subTest(more=more):
                 self.assertIn("will not run it", self.refused(*more))
 
+    def test_a_plain_push_is_read_by_the_remote_it_names(self):
+        self.workflow(CALL)
+        self.stamped()
+        git(self.repo, "remote", "add", "elsewhere", "git@github.com:o/another.git")
+        git(self.repo, "switch", "-q", "-c", "feature/x", "--no-track")
+        stamp = script("review_stamp")
+        with mock.patch.object(stamp.review_github, "PINS", self.root / "skills/kvb-code-review/scripts/review_github.json"):
+            for command, silent in (("git push origin HEAD:feature/x", False), ("bash -c 'git push --force-with-lease=feature/x:1 origin feature/x'", False), ("git-sign-push", False), ("", False),
+                                    ("git push elsewhere HEAD:feature/x", True), ("git push --repo=elsewhere", True), ("git push origin HEAD:feature/x && git push elsewhere HEAD:feature/x", True), ("git push git@github.com:o/another.git HEAD:feature/x", True), ("git push 'open", True)):
+                with self.subTest(command=command):
+                    self.assertEqual(stamp.unchecked(self.repo, {"left": True}, command), silent)
+                    self.assertFalse(stamp.unchecked(self.repo, {}, command))
+
+    def test_the_default_branch_is_known_also_where_the_settings_of_a_branch_name_no_remote(self):
+        git(self.repo, "switch", "-q", "-c", "feature/y", "--no-track")
+        self.assertIn("refs/remotes/origin/master", script("remerge").everybodys(self.repo))
+        self.assertEqual(script("remerge").covering(self.repo), [])
+
     def test_a_message_that_silences_github_after_the_stamp_is_refused(self):
         self.workflow(CALL)
         self.stamped()
@@ -356,6 +374,13 @@ class Findings(TestCase):
         found, failed = script("parsers").secret_findings({"findings": [{**entry, "commit": "a" * 40}, {**entry, "commit": "b" * 40}]})
         self.assertIsNone(failed)
         self.assertEqual(len({item["key"] if "key" in item else item["rule"] for item in found}), 2)
+
+    def test_two_secrets_on_one_line_stay_two_findings_and_keep_their_rules(self):
+        entry = {"rule": "security.secret", "severity": "critical", "path": "a.json", "line": 1, "message": "a key"}
+        for more in ({}, {"commit": "a" * 40}):
+            with self.subTest(more=more):
+                first, second = ([item["rule"] for item in script("parsers").secret_findings({"findings": [{**entry, **more}] * 2})[0]] for _ in range(2))
+                self.assertEqual((len(set(first)), first), (2, second))
 
     def test_a_file_the_tool_could_not_read_waits_for_a_skeptic(self):
         [found], failed = script("parsers").secret_findings({"findings": [], "unchecked": ["dump.sql"]})

@@ -667,12 +667,10 @@ def acknowledge(sid: str, rows: list[dict]) -> None:
         return
     me = name_of(sid)
     receipts = [{"from": me, "to": [row["from"]], "text": row["text"], "class": "receipt", "v": VERSION, "call": row["ts"]} for row in calls]
-    try:
-        with organize("nofollow").locked(ROOT, LOCK, 0o600, SESSION_WAIT):
-            store(receipts)
+    with contextlib.suppress(OSError):
         unwake(sid, calls)
-    except OSError:
-        return
+    with contextlib.suppress(OSError), organize("nofollow").locked(ROOT, LOCK, 0o600, SESSION_WAIT):
+        store(receipts)
 
 
 def cmd_hook(_: argparse.Namespace) -> int:

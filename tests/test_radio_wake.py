@@ -140,6 +140,13 @@ class TestWakeList(unittest.TestCase):
         self.assertIn(f"Operator to Two: {RESULT}", prompted.stdout)
         self.assertEqual([e["to"] for e in self._entries()], ["Three"])
 
+    def test_a_call_that_was_read_wakes_nobody_also_where_its_receipt_found_no_place(self):
+        self._operator_call("Two", "s2")
+        with (self.root / "news.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.assertIn(RESULT, self._hook("hook", "s2").stdout)
+        self.assertEqual((self._entries(), self._wakes("s3")), ([], []))
+
     def test_a_planted_wake_list_never_breaks_a_hook(self):
         self.root.mkdir(mode=0o700)
         junk = [{"to": ["x"], "session": [1], "row": [2], "since": "x"}, "x", {"to": "Two", "session": None, "text": "ok", "since": time.time(), "row": 1.5}]

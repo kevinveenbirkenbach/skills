@@ -58,9 +58,15 @@ from changed_lines import (
 SCRIPTS = Path(__file__).resolve().parent
 PRINCIPLES = SCRIPTS.parents[1] / "kvb-check-principles" / "scripts" / "principles.py"
 LIMITS = ("--ccn", "10", "--nloc", "50", "--params", "5", "--min-tokens", "50")
+VENV = "~/.local/share/clean-cloud"
+HASHED = (
+    f"python3 -m venv {VENV} && {VENV}/bin/pip install --require-hashes --only-binary=:all: "
+    f"--requirement {shlex.quote(str(SCRIPTS / 'cloud_tools.txt'))} "
+    f"&& mkdir -p ~/.local/bin && ln -sf {VENV}/bin/ruff {VENV}/bin/lizard ~/.local/bin/"
+)
 INSTALL = {
-    "ruff": "uv tool install ruff==0.17.6",
-    "lizard": "uv tool install lizard==1.24.1",
+    "ruff": HASHED,
+    "lizard": HASHED,
     "jscpd": "npm install --global --ignore-scripts jscpd@5.4.2",
 }
 INSTALL_QUALITY = "nix profile install 'git+https://github.com/infinito-nexus/quality?ref=refs/tags/v1.7.0&rev=89811de3381392567f27a23608263db14bf11558&shallow=1'"
@@ -172,7 +178,7 @@ def no_advice(_problem: str) -> str:
 
 
 def principles_advice(_problem: str) -> str:
-    return " && ".join(command for tool, command in INSTALL.items() if shutil.which(tool) is None)
+    return " && ".join(dict.fromkeys(command for tool, command in INSTALL.items() if shutil.which(tool) is None))
 
 
 def quality_advice(problem: str) -> str:

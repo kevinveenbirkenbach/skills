@@ -20,7 +20,7 @@ def keys(rules: str) -> tuple[str, ...]:
         The key new findings get, then the earlier ones of readers who got
         the same words, so an edit of the skill text costs no reader.
     """
-    words = hashlib.sha256("\n".join((ORDER, CITE, ANSWER)).encode()).hexdigest()[:16]
+    words = hashlib.sha256(f"{ORDER}\n{CITE}\n{ANSWER}".encode()).hexdigest()[:16]
     return tuple(key + rules for key in (words, *EARLIER.get(words, ())))
 
 

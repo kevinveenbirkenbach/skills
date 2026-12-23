@@ -73,6 +73,17 @@ class TestQualityCheck(unittest.TestCase):
                 self.assertEqual(self._run("--repo", str(self.repo), "--staged").returncode, 0)
                 self.assertEqual(self._seen()["argv"], ["check", "--staged", *threads])
 
+    def test_a_workflow_that_pins_another_version_is_named_and_the_same_one_is_not(self):
+        self._stub(self.binary, 0, "quality 1.7.0", 0o755)
+        workflow = self.repo / ".github" / "workflows" / "ci.yml"
+        workflow.parent.mkdir(parents=True)
+        for version, named in (("1.6.0", True), ("1.7.0", False)):
+            with self.subTest(version=version):
+                workflow.write_text(f"    uses: infinito-nexus/quality/.github/workflows/quality.yml@{'a' * 40} # v{version}\n", encoding="utf-8")
+                result = self._run("--repo", str(self.repo), "--staged")
+                self.assertEqual((result.returncode, f"with quality {version}," in result.stderr), (0, named))
+                self.assertEqual(self._seen()["argv"], ["check", "--staged"])
+
     def test_missing_binary_fails(self):
         result = self._run("--repo", str(self.repo), "--staged")
         self.assertEqual(result.returncode, 2)

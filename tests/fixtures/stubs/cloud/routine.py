@@ -62,6 +62,9 @@ def graphql() -> None:
         pull = world["repos"][f"{fields['owner']}/{fields['name']}"]["pulls"].get(fields["number"])
         if pull is None:
             sys.exit("Could not resolve to a PullRequest")
+        most = int(re.search(r"isResolved comments\(first: (\d+)\)", fields["query"])[1])
+        for thread in pull["reviewThreads"]["nodes"]:
+            thread["comments"]["nodes"] = thread["comments"]["nodes"][:most]
         print(json.dumps({"data": {"repository": {"pullRequest": pull}}}))
         return
     if "ids[]" in fields:

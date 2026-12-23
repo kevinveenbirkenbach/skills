@@ -49,8 +49,7 @@ class TestPhases(unittest.TestCase):
         timing.CURRENT.set(None)
         with timing.phase("orphan"):
             ran = True
-        self.assertTrue(ran)
-        self.assertEqual(dict(timing.begin().spans), {})
+        self.assertEqual((ran, timing.CURRENT.get()), (True, None))
 
 
 class TestSlowLog(unittest.TestCase):

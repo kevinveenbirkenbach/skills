@@ -14,7 +14,9 @@ from pathlib import Path
 
 from cloud_skills.realset import CLOUD, REPO_ROOT, install
 
-sys.path.insert(0, str(CLOUD / "agent"))
+sys.path[:0] = [str(CLOUD / "agent"), str(REPO_ROOT / "skills" / "kvb-org-parallel" / "scripts"), str(REPO_ROOT / "skills" / "kvb-org-route" / "scripts")]
+import cloudlanes
+import place
 import words
 
 MARKED = re.compile(r"^---\n(?:.*\n)*?metadata:\n  cloud: true\n(?:.*\n)*?---\n")
@@ -50,6 +52,13 @@ class TestRealSet(unittest.TestCase):
         self.assertTrue(marked)
         wanted = {f"{skill.name}/{name}" for skill in marked for name in files(skill)} - set(config["exclude"])
         self.assertEqual(files(self.skills), wanted | set(config["carry"]))
+
+    def test_nobody_starts_an_agent_on_a_branch_it_could_not_open(self):
+        for branch, known in (("feature/vpn-proof", True), ("fix/a.b/c_d", True), ("feature/VPN-proof", False), ("cloud/vpn", False), ("feature/", False)):
+            with self.subTest(branch=branch):
+                told = [re.fullmatch(cloudlanes.OWN_BRANCH, branch), place.BRANCH.fullmatch(branch), words.BRANCH.fullmatch(branch)]
+                self.assertEqual([bool(each) for each in told], [known] * 3)
+        self.assertFalse(place.BRANCH.fullmatch("update/flake.lock") or words.BRANCH.fullmatch("update/flake.lock"))
 
     def test_a_skill_with_a_page_for_the_cloud_is_marked_for_it(self):
         pages = {page.parent.name for page in (REPO_ROOT / "skills").glob("*/cloud.md")}

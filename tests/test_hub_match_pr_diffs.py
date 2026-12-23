@@ -93,12 +93,13 @@ class TestWantedOfABusyHub(PrDiffCase):
         self.assertIn({"repo": "a/b", "number": 44, "sha": PIN}, json.loads(body)["refs"])
 
 
-class TestReadOnlyAsk(PrDiffCase):
-    def test_an_ask_that_only_reads_the_pull_request_it_names_says_so_and_one_that_changes_it_does_not(self):
-        commands = (VIEW, "gh pr view 7 -R c/d", MERGE, f"{VIEW} && {MERGE}", f"{VIEW} | tee out.txt", f"{VIEW} > out.txt")
+class TestAskOnAPullRequest(PrDiffCase):
+    def test_an_ask_waits_for_the_diff_of_the_pull_request_it_names_unless_it_reads_or_comments(self):
+        commands = {VIEW: False, "gh pr view 7 -R c/d --json mergeable": False, "gh pr comment 7 -R c/d --body 'read (all) of it; thanks'": False, "gh pr comment 7 -R c/d --body \"$(cat x)\"": True, "gh pr comment 7 -R c/d --body x && git push": True,
+                    "gh pr checkout 7 -R c/d && git push origin HEAD:main": True, "gh pr review 7 -R c/d --approve": True, "gh pr mer\"\"ge 7 -R c/d": True, MERGE: True, f"{VIEW} && {MERGE}": True, "gh api graphql -f query='mutation{enablePullRequestAutoMerge}' # c/d#7": True}
         asked = [self.create_ask({**ASK, "command": command}) for command in commands]
         cards = self.cards()
-        self.assertEqual([cards[f"ask:{ask_id}"]["reads"] for ask_id in asked], [True, True, False, False, False, False])
+        self.assertEqual([cards[f"ask:{ask_id}"]["wants_diff"] for ask_id in asked], list(commands.values()))
         self.assertEqual({cards[f"ask:{ask_id}"]["pr_diffs"][0]["state"] for ask_id in asked}, {"loading"})
 
 

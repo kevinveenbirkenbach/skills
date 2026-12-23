@@ -32,7 +32,7 @@ def rule(kind: str, held: int, **parameters: object) -> dict:
 
 
 def wants(approvals: int, **more: object) -> dict:
-    return {"required_approving_review_count": approvals, "require_code_owner_review": False, "required_reviewers": [], "allowed_merge_methods": ["merge"], "require_extra_approval_for_unattributed_changes": True, **more}
+    return {"required_approving_review_count": approvals, "require_code_owner_review": False, "required_reviewers": [], "dismissal_restriction": {"allowed_actors": [], "enabled": False}, "allowed_merge_methods": ["merge"], "require_extra_approval_for_unattributed_changes": True, **more}
 
 
 def needs(name: str, app: int | None, strict: bool) -> dict:
@@ -95,6 +95,19 @@ class TestFacts(unittest.TestCase):
     def test_runs_the_first_page_does_not_hold_are_named(self):
         many = {"actions/runs": {**ran_all(ran("success", 1)), "total_count": 101}}
         self.assertEqual(self.items(pull([], []), **many), ["run more than 100 on 0123456789ab unread -"])
+
+    def test_talk_the_gate_could_not_read_is_named(self):
+        for name in ("threadTotal", "commentTotal", "reviewTotal"):
+            with self.subTest(name=name):
+                asked = {**pull([], []), name: {"totalCount": 101}}
+                [item] = self.items(asked, **self.runs(ran("success", 1)))
+                self.assertTrue(item.startswith("merge full:"), item)
+
+    def test_a_github_that_never_answers_is_no_yes(self):
+        silent = unittest.mock.Mock(side_effect=subprocess.TimeoutExpired("gh", 30))
+        with unittest.mock.patch.object(merge_gate.subprocess, "run", silent), self.assertRaises(merge_gate.Unanswered):
+            merge_gate.fetch("o/r", 5)
+        self.assertTrue(silent.call_args.kwargs["timeout"])
 
     def test_an_answer_in_an_unknown_shape_is_no_yes(self):
         with self.assertRaises(merge_gate.Unanswered):

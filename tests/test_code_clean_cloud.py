@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import shlex
 import shutil
 import signal
@@ -32,6 +31,9 @@ from code_clean_cloud_support import (
     UNSAFE,
     CloudCase,
 )
+
+sys.path.insert(0, str(SCRIPTS))
+import clean_cloud
 
 
 class TestBase(CloudCase):
@@ -377,8 +379,7 @@ class TestCleanCloud(CloudCase):
                 (self.bin / tool).unlink()
                 code, steps, details, last = self._clean()
                 self.assertEqual((code, steps), (2, {"comments": "1", "defaults": "1", "principles": "open", "quality": "0"}))
-                command = shlex.split(details["principles"][-1].removeprefix("run: "))
-                self.assertEqual((re.split("==|@", command[-1])[0], "&&" in command), (tool, False))
+                self.assertEqual(details["principles"][-1], f"run: {clean_cloud.INSTALL[tool]}")
                 self.assertEqual(shlex.split(last)[3:], ["open", "comments 1, defaults 1, principles open, quality 0"])
                 self._stand_in(tool, self.bin / tool)
 

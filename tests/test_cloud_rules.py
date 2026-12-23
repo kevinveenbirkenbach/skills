@@ -141,7 +141,8 @@ class RulesTest(unittest.TestCase):
         self.plan()
         self.assertEqual(self.apply()[0], 0)
         for title in cloud_rules.OURS:
-            self.assertEqual(self.github.held("first", title)["bypass_actors"], ONLY)
+            past = "pull_request" if title == cloud_rules.MAIN else "exempt"
+            self.assertEqual(self.github.held("first", title)["bypass_actors"], [{**ONLY[0], "bypass_mode": past}])
         self.assertLessEqual({"creation", "update", "pull_request", "deletion", "non_fast_forward"}, self.kinds("first"))
         self.assertEqual(self.github.held("first", cloud_rules.STOP)["enforcement"], "disabled")
 
@@ -165,9 +166,17 @@ class RulesTest(unittest.TestCase):
     def test_a_freed_tag_is_no_news_and_any_other_moved_one_is(self) -> None:
         self.github.places["o/first"]["acts"] += [("refs/tags/stable", "github-actions[bot]", "branch_deletion"), ("refs/tags/stable-2", "anna", "force_push")]
         held = json.loads((self.root / "list.json").read_text(encoding="utf-8"))
-        held["repositories"][0]["tags"] = ["refs/tags/stable"]
-        (self.root / "list.json").write_text(json.dumps(held), encoding="utf-8")
-        self.assertEqual(self.plan()["repositories"][0]["rewrote"], ["anna"])
+        for tags, moved in ((["refs/tags/stable"], ["anna"]), (["refs/tags/stable*"], [])):
+            with self.subTest(tags=tags):
+                held["repositories"][0]["tags"] = tags
+                (self.root / "list.json").write_text(json.dumps(held), encoding="utf-8")
+                self.assertEqual(self.plan()["repositories"][0]["rewrote"], moved)
+
+    def test_a_name_is_free_as_github_reads_it(self) -> None:
+        entry = {"robots": ["refs/heads/bot/", "refs/heads/lock-robot"], "tags": ["refs/tags/v*"]}
+        for ref, free in (("refs/heads/bot/x/y", True), ("refs/heads/lock-robot", True), ("refs/heads/lock-robot-2", False), ("refs/tags/v1.2", True), ("refs/tags/v1/x", False), ("refs/tags/stable", False)):
+            with self.subTest(ref=ref):
+                self.assertEqual(cloud_rules.spared(entry, ref), free)
 
     def test_check_names_each_rule_that_is_gone(self) -> None:
         for title in (cloud_rules.KEEP, cloud_rules.TAGS):
@@ -341,6 +350,16 @@ class RulesTest(unittest.TestCase):
         self.apply()
         self.github.places["o/first"]["hidden"] = True
         self.assertEqual((self.rows()["first"]["main"], self.rows()["first"]["note"]), ("unknown", cloud_rules.HIDDEN))
+
+    def test_check_names_a_missing_rule_also_where_it_cannot_see_an_exception(self) -> None:
+        self.plan()
+        self.apply()
+        self.github.places["o/first"]["hidden"] = True
+        sets = self.github.places["o/first"]["sets"]
+        sets.pop(next(number for number, found in sets.items() if found["name"] == cloud_rules.TAGS))
+        row = self.rows()["first"]
+        self.assertEqual(row["main"], "weaker")
+        self.assertIn(cloud_rules.TAGS, row["note"])
 
     def test_check_says_nothing_about_the_stop_while_github_is_silent(self) -> None:
         self.plan()

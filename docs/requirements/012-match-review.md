@@ -152,8 +152,8 @@ flowchart TD
       leaves the stack until its question changes, and its agent receives the
       pick as a call.
 - [x] A decision card's option buttons record the pick; a choice's reject is
-      refused; a rule card's accept opens its row and its reject carries the
-      feedback.
+      refused; a rule card's accept signs exactly the shown rule at once and
+      its reject carries the feedback.
 - [x] Every card shows the score labels its text carries, 💰 value included.
 
 ### Tests

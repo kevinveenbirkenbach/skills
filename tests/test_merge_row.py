@@ -22,25 +22,33 @@ class TestTargets(unittest.TestCase):
         for row in (f"gh pr merge 5 --repo o/r --merge {PIN}", f"gh pr merge 5 -R o/r --admin --match-head-commit={COMMIT}", f"cd /x && gh pr merge https://github.com/o/r/pull/5 --squash {PIN}",
                     f"/usr/bin/gh pr merge 5 --repo o/r {PIN}", f"gh pr -R o/r merge 5 {PIN}", f"(gh pr merge 5 --repo o/r {PIN})", f"env A=b gh pr merge --repo=o/r 5 -d {PIN}",
                     f'bash -o pipefail -c "gh pr merge 5 --repo o/r {PIN} 2>&1 | tee /tmp/x"', f"bash -lc 'eval \"gh pr merge 5 --repo o/r {PIN}\"'", f'echo "$(gh pr merge 5 --repo o/r {PIN})"',
-                    f"gh pr merge 5 --repo o/r {PIN}&& echo done", f"bash -ce 'gh pr merge 5 --repo o/r {PIN}'", f"$SHELL -ic 'gh pr merge 5 --repo o/r {PIN}'", f"flock /tmp/x -c 'gh pr merge 5 --repo o/r {PIN}'", f"bash -c -o pipefail -- 'gh pr merge 5 --repo o/r {PIN}'", f"echo `gh pr merge 5 --repo o/r {PIN}`"):
+                    f"gh pr merge 5 --repo o/r {PIN}&& echo done", f"bash -ce 'gh pr merge 5 --repo o/r {PIN}'", f"$SHELL -ic 'gh pr merge 5 --repo o/r {PIN}'", f"flock /tmp/x -c 'gh pr merge 5 --repo o/r {PIN}'", f"watch -n 9 'gh pr merge 5 --repo o/r {PIN}'", f"ssh host 'gh pr merge 5 --repo o/r {PIN}'", f"bash -c -o pipefail -- 'gh pr merge 5 --repo o/r {PIN}'", f"echo `gh pr merge 5 --repo o/r {PIN}`", f"G=gh; $G pr merge 5 --repo o/r {PIN}",
+                    f"$(command -v gh) pr merge 5 --repo o/r {PIN}", f"env -S 'gh pr merge 5 --repo o/r {PIN}'"):
             with self.subTest(row=row):
                 self.assertEqual(merge_row.targets(row), FIVE)
 
     def test_the_pull_request_and_the_commit_come_from_the_merge_itself(self):
-        for row in ("gh pr merge 5 --repo o/r --admin && gh pr comment https://github.com/o/r/pull/6", f"gh pr merge 5 --repo o/r; echo {PIN}", "gh pr merge 5 --repo o/r --body https://github.com/o/r/pull/6"):
+        for row in ("gh pr merge 5 --repo o/r --admin && gh pr comment https://github.com/o/r/pull/6", f"gh pr merge 5 --repo o/r; echo {PIN}", "gh pr merge 5 --repo o/r --body https://github.com/o/r/pull/6", "gh pr merge 5 --repo o/r --subject 'merge the gh gate'"):
             with self.subTest(row=row):
                 self.assertEqual(merge_row.targets(row), [("o/r", 5, "")])
         self.assertEqual(merge_row.targets(f"gh pr merge 5 --repo o/r {PIN} && gh pr merge 6 --repo o/r"), [*FIVE, ("o/r", 6, "")])
 
     def test_a_merge_nobody_can_read_is_no_merge_to_wave_through(self):
         for row in ("gh pr merge 5 --merge", "gh pr merge --repo o/r", "gh pr merge fix/a --repo o/r", 'gh pr merge "$N" --repo o/r', f"gh pr merge 5 --repo o/r # {PIN}", "gh pr merge 5 --repo o/r --admin=true",
-                    "gh pr merge 5 --repo o/r --a-flag-of-tomorrow", "gh api -X PUT repos/o/r/pulls/5/merge", "gh api graphql -f query='mutation { mergePullRequest }'", "gh pr merge 5 --repo o/r --body 'open",
-                    "echo 'gh pr merge 5 --repo o/r' | bash", "bash -s <<< 'gh pr merge 5 --repo o/r'", "curl -X PUT https://api.github.com/repos/o/r/pulls/5/merge"):
+                    "gh pr merge 5 --repo o/r --a-flag-of-tomorrow", "gh api -X PUT repos/o/r/pulls/5/merge", "gh api -X PUT 'repos/o/r/pulls/5/merge?x=1'", "$G api -X PUT repos/o/r/pulls/5/merge", "gh api graphql -f query='mutation { mergePullRequest }'", "gh api graphql -f query='mutation { mergeBranch }'", "gh api graphql -f query='mutation { enqueuePullRequest }'", f"gh pr merge 5 --repo o/r --auto {PIN}", "gh pr merge 5 --repo o/r --body 'open",
+                    "echo 'gh pr merge 5 --repo o/r' | bash", "bash -s <<< 'gh pr merge 5 --repo o/r'", "parallel 'gh pr merge {} --repo o/r --admin' ::: 5 6", "G='gh pr merge'; $G 5 --repo o/r --admin", "C='gh pr merge 5 --repo o/r'; eval \"$C\"", "echo 'gh pr merge 5 --repo o/r' | sudo bash", "$(command -v gh) pr merge 5", "curl -X PUT https://api.github.com/repos/o/r/pulls/5/merge", "curl https://api.github.com/graphql -d '{\"query\":\"mutation { mergePullRequest }\"}'",
+                    "gh pr {merge,5} --repo o/r --admin", "gh {pr,merge,5} --repo o/r", "gh pr $'merge' 5 --repo o/r", "python3 -c 'import os; os.system(\"gh pr merge 5 -R o/r --admin\")'", "fish -c 'gh pr merge 5 -R o/r'",
+                    "echo merge 5 -R o/r --admin | xargs gh pr", "xargs -a calls.txt gh", "gh $'pr' merge 5 -R o/r --admin", "env {gh,pr,merge,5,--repo,o/r,--admin}", "python3 -c'import os; os.system(\"gh pr merge 5 -R o/r\")'",
+                    "python3 <<< 'import os; os.system(\"gh pr merge 5 -R o/r\")'", "awk 'BEGIN{system(\"gh pr merge 5 -R o/r\")}'", "cd /x && trap 'gh pr merge 5 -R o/r' EXIT", "echo 'gh pr merge 5 -R o/r' | xargs -I% sh -c %", "gh pr mer\"\"ge 5 -R o/r --admin # it's",
+                    "command -v gh; python3 -c 'os.system(\"gh pr merge 5 -R o/r\")'", "/usr/bin/g[h] pr merge 5", "gh pr mer$(echo ge) 5 -R o/r", "M=merge; gh pr $M 5 -R o/r", "grep -c 'gh pr merge 5' rows.txt",
+                    "gh pr --admin=true merge 5 -R o/r", "gh -R o/r pr merge 5", "gh --method=PUT api repos/o/r/pulls/5/merge", "echo merge 5 | xargs gh pr -R o/r", "printf 'cd /x\\ngh pr merge 5 -R o/r\\n' | bash"):
             with self.subTest(row=row), self.assertRaises(ValueError):
                 merge_row.targets(row)
 
     def test_what_merges_no_pull_request_is_left_alone(self):
-        for row in ("git merge --no-ff feature/x", "gh pr list --search 'is:open merge'", "gh pr create --title 'merge gate' --body-file merge.md", "gh api repos/o/r/pulls/5", "make merge", "echo 'it is open", "grep -c 'gh pr merge 5' rows.txt"):
+        for row in ("git merge --no-ff feature/x", "gh pr list --search 'is:open merge'", "gh pr create --title 'merge gate' --body-file merge.md", "gh api repos/o/r/pulls/5", "make merge", "GH_PAGER=cat gh pr view 5", "env A=b make merge", "echo 'it is open",
+                    "python3 -c 'print(1)'", "ls ~/.config/gh | xargs cat", "gh pr -R o/r view 5", "GH_CONFIG_DIR=/h/.config/gh bash rows/pr-merge-admin-v1.sh $HOME",
+                    "git commit -m 'merge gate counts every gh call'", "gh pr create -R o/r --title 'merge gate reads gh' --body-file b.md", "gh --version", "jq -n --arg v \"$HOME\" '{v:$v}'", "gh pr list -R o/r --json number --jq '.[].number' | xargs -n1 gh pr view -R o/r"):
             with self.subTest(row=row):
                 self.assertEqual(merge_row.targets(row), [])
 
@@ -57,9 +65,17 @@ class TestRows(unittest.TestCase):
         for value in ('"$CMD"', '"${CMD}"', '"$(cat row.txt)"', "$(cat row.txt)", '"`cat row.txt`"', ""):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 merge_row.merge_rows(f"operator.py add x --command {value}")
+        for kept in ("M='gh pr merge 5 -R o/r --admin'; ", "export M='gh pr merge 5'\n", "M=/usr/bin/gh && "):
+            for value in ('"cd /x && $M"', '"timeout 600 $M --admin"', '"bash -lc \'$M\'"', '"$M $N -R o/r"'):
+                with self.subTest(kept=kept, value=value), self.assertRaises(ValueError):
+                    merge_row.merge_rows(f"{kept}operator.py add x --command {value}")
+        for value in ('"bash rows/merge.sh > $LOG"', '"bash rows/merge.sh $(git rev-parse HEAD) $HOME"', '"$PYTHON rows/merge.py 5"', "\"$SHELL -c 'gh pr merge 5'\""):
+            with self.subTest(value=value):
+                self.assertEqual(len(merge_row.merge_rows(f"LOG=/x/merge.log; operator.py add x --command {value}")), 1)
 
     def test_the_hook_refuses_a_row_it_cannot_read(self):
-        for command, code in (("operator.py add x --command 'gh pr merge 5", 2), ("operator.py add x --command 'gh pr merge 5 --merge'", 2), ("operator.py add x --command 'git merge x'", 0)):
+        for command, code in (("operator.py add x --command 'gh pr merge 5", 2), ("operator.py add x --command 'gh pr merge 5 --merge'", 2), ("operator.py add x --command 'git merge x'", 0), ("operator.py add x --command 'gh pr mer\"\"ge 5'", 2), ("oper\"\"ator.py add x --command 'gh pr mer\"\"ge 5'", 2),
+                              ("operator.py add x --command \"$CMD\"", 0), ("operator.py add x --command 'M=mer; gh pr ${M}ge 5'", 2)):
             with self.subTest(command=command):
                 event = json.dumps({"tool_input": {"command": command}})
                 done = subprocess.run([sys.executable, str(SCRIPTS / "merge_gate.py"), "hook"], input=event, capture_output=True, text=True, check=False)

@@ -53,11 +53,12 @@ HOLDS = ("update", "pull_request")
 KEPT = ("creation", "deletion", "non_fast_forward")
 AT_PUSH = ("file_path_restriction", "file_extension_restriction", "max_file_path_length", "max_file_size")
 # Exception: GitHub turns the last wish on by itself, and it asks for nothing while the approval count is 0.
-READ_HERE = ("allowed_merge_methods", "dismiss_stale_reviews_on_push", "required_review_thread_resolution", "require_extra_approval_for_unattributed_changes")
+READ_HERE = ("allowed_merge_methods", "dismiss_stale_reviews_on_push", "dismissal_restriction", "required_review_thread_resolution", "require_extra_approval_for_unattributed_changes")
 CLASSIC = ("requiredApprovingReviewCount", "requiresCodeOwnerReviews", "requiresLinearHistory", "requiresSignatures")
 ENDED = ("success", "neutral")
 TRIED = ("pull_request", "push", "workflow_dispatch")
 LATELY = timedelta(days=30)
+GH_SECONDS = 30
 AGENT_NOTE = "🤖 Agent"
 FULL = 100
 FIRST_LINE = 120
@@ -73,7 +74,7 @@ QUERY = """query($owner: String!, $name: String!, $number: Int!) {
         ... on StatusContext { context state targetUrl isRequired(pullRequestNumber: $number) }
       } } } } } }
       reviewThreads(first: 100) { pageInfo { hasNextPage } nodes { id isResolved comments(first: 1) { nodes { author { login } url body } } } }
-      comments(first: 100) { nodes { author { login } url body createdAt updatedAt } }
+      comments(first: 100) { nodes { databaseId author { login } editor { login } url body createdAt updatedAt } }
       reviews(first: 100) { nodes { author { login } url body submittedAt } }
     }
   }
@@ -96,6 +97,16 @@ def complaint(stderr: str, silent: str) -> str:
     return said if said else silent
 
 
+def answer(argv: list[str]) -> subprocess.CompletedProcess:
+    """Raises:
+        Unanswered: gh said nothing within GH_SECONDS.
+    """
+    try:
+        return subprocess.run(argv, capture_output=True, text=True, check=False, timeout=GH_SECONDS)
+    except subprocess.TimeoutExpired as error:
+        raise Unanswered(f"GitHub gave no answer within {GH_SECONDS} s") from error
+
+
 def ask(query: str, repo: str, number: int) -> dict:
     """Args:
         query: QUERY, or one that asks the same pull request for more.
@@ -105,7 +116,7 @@ def ask(query: str, repo: str, number: int) -> dict:
     """
     owner, name = repo.split("/", 1)
     argv = ["gh", "api", "graphql", "-f", f"query={query}", "-f", f"owner={owner}", "-f", f"name={name}", "-F", f"number={number}"]
-    done = subprocess.run(argv, capture_output=True, text=True, check=False)
+    done = answer(argv)
     try:
         pull = json.loads(done.stdout)["data"]["repository"]["pullRequest"]
     except (ValueError, KeyError, TypeError) as error:
@@ -119,12 +130,14 @@ def fetch(repo: str, number: int) -> dict:
     return ask(QUERY, repo, number)
 
 
-def overflows(pull: dict) -> bool:
+def unread(pull: dict) -> list[str]:
     """Returns:
-        Whether the pull request holds more talk than one answer of GitHub
-        carries, so some of it was never read.
+        One item when the pull request holds more talk than one answer of
+        GitHub carries, so some of it was never read.
     """
-    return any(pull[name]["totalCount"] > FULL for name in ("threadTotal", "commentTotal", "reviewTotal"))
+    if any(pull[name]["totalCount"] > FULL for name in ("threadTotal", "commentTotal", "reviewTotal")):
+        return [f"merge full: more than {FULL} threads, comments or reviews, the rest was never read -"]
+    return []
 
 
 def contexts(pull: dict) -> list[tuple[str, str, str, bool]]:
@@ -176,7 +189,7 @@ def rest(path: str) -> dict | list:
     """Args:
         path: a path of GitHub's REST API that only reads.
     """
-    done = subprocess.run(["gh", "api", path], capture_output=True, text=True, check=False)
+    done = answer(["gh", "api", path])
     if done.returncode:
         raise Unanswered(f"{path}: {first_line(done.stderr)}")
     return json.loads(done.stdout)
@@ -348,12 +361,13 @@ def open_items(pull: dict, sides: list[str]) -> list[str]:
 
 def every_item(repo: str, pull: dict, sides: list[str]) -> list[str]:
     """Returns:
-        open_items() and what only more questions to GitHub tell: unended()
-        runs, and the reasons behind BLOCKED instead of the bare word.
+        open_items(), unread() talk and what only more questions to GitHub
+        tell: unended() runs, and the reasons behind BLOCKED instead of the
+        bare word.
     """
     items = open_items(pull, sides)
     try:
-        return [*(item for item in items if item != BLOCKED), *unended(repo, pull["headRefOid"]), *(held(repo, pull) if BLOCKED in items else [])]
+        return [*unread(pull), *(item for item in items if item != BLOCKED), *unended(repo, pull["headRefOid"]), *(held(repo, pull) if BLOCKED in items else [])]
     except (LookupError, TypeError, ValueError) as error:
         raise Unanswered(f"{repo}: GitHub answered in a shape this gate does not know ({error!r})") from error
 
@@ -394,16 +408,15 @@ def refusal(row: str) -> str | None:
 
 
 def cmd_hook(_args: argparse.Namespace) -> int:
-    raw = sys.stdin.read()
-    if "operator.py" not in raw or "merge" not in raw:
-        return 0
     try:
-        event = json.loads(raw)
+        event = json.load(sys.stdin)
     except ValueError:
         return 0
     command = ((event.get("tool_input") or {}) if isinstance(event, dict) else {}).get("command")
+    if not isinstance(command, str) or not merge_row.suspicious(command):
+        return 0
     try:
-        rows = merge_row.merge_rows(command if isinstance(command, str) else "")
+        rows = merge_row.merge_rows(command)
     except ValueError as error:
         print(f"kvb-git-pr-merge: {error}", file=sys.stderr)
         return 2

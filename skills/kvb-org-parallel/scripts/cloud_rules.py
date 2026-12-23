@@ -21,7 +21,7 @@ from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rulesets import (
@@ -170,6 +170,14 @@ def guarded(entry: dict, branch: str) -> bool:
     return any(rule["require_code_owner_review"] and rule["required_approving_review_count"] and rule["dismiss_stale_reviews_on_push"] for rule in held)
 
 
+def spared(entry: dict, ref: str) -> bool:
+    """Returns:
+        Whether the rule sets leave the branch or tag to its robots; as on
+        GitHub a * ends at a slash.
+    """
+    return any(PurePosixPath(ref).match(tag) for tag in entry["tags"]) or any(ref.startswith(robot) if robot.endswith("/") else ref == robot for robot in free(entry))
+
+
 def planned(entry: dict, listed: dict) -> dict:
     """Args:
         entry: one repository of the list.
@@ -191,7 +199,7 @@ def planned(entry: dict, listed: dict) -> dict:
     except Refused as why:
         return {**row, "out": f"GitHub: {why}"}
     row |= {"private": about["private"], "branch": about["default_branch"], "pushed": sorted(pushed), "merged": sorted(merged), "others": others}
-    row["rewrote"] = sorted({who for kind, ref, who in found if kind in REWRITES and ref not in entry["tags"] and not ref.startswith(free(entry))} - known)
+    row["rewrote"] = sorted({who for kind, ref, who in found if kind in REWRITES and not spared(entry, ref)} - known)
     strangers = sorted((pushed - known) | (merged - known - set(entry["bots"])))
     if strangers:
         return {**row, "out": f"{', '.join(strangers)} changed {about['default_branch']} or a release branch in the last three months and could not any more"}
@@ -319,13 +327,17 @@ def lacking(sets: dict[str, dict], entry: dict, operator: int) -> str:
         sets: ours() of the repository.
 
     Returns:
-        The first thing its lasting rule sets lack, empty when nothing.
+        The first thing its lasting rule sets lack, HIDDEN when the only
+        doubt is an exception this login may not see, empty when nothing.
     """
+    unseen = ""
     for title, wanted in ((MAIN, lock(entry, operator)), (KEEP, kept(entry, operator)), (TAGS, tagged(entry, operator))):
         why = gap(sets[title], wanted) if title in sets else f"'{title}' is missing"
-        if why:
+        if why == HIDDEN:
+            unseen = why
+        elif why:
             return why
-    return ""
+    return unseen
 
 
 def halted(stop: dict | None, operator: int) -> str:
@@ -357,7 +369,9 @@ def state(entry: dict, operator: int) -> dict:
     left = lacking(sets, entry, operator)
     if not left and safe:
         return {**row, "main": "locked"}
-    return {**row, "main": "unknown" if left == HIDDEN else "weaker", "note": left if left else UNGUARDED}
+    if not safe and left in ("", HIDDEN):
+        return {**row, "main": "weaker", "note": UNGUARDED}
+    return {**row, "main": "unknown" if left == HIDDEN else "weaker", "note": left}
 
 
 def switched(entry: dict, word: str, operator: int) -> str:

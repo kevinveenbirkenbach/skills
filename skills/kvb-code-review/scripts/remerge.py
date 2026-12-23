@@ -47,20 +47,25 @@ def remerged(repo: Path, merge: str, parents: list[str]) -> str:
     return review_scope.fixed_commit(repo, done.stdout.split("\n", 1)[0].strip(), parents[:1], f"remerge of {merge}")
 
 
+def defaults(repo: Path, remote: str) -> list[str]:
+    """Returns:
+        The default branch of the remote: refs/remotes/<remote>/HEAD, else
+        main and master there.
+    """
+    done = subprocess.run(["git", "symbolic-ref", "--quiet", f"refs/remotes/{remote}/HEAD"], cwd=repo, capture_output=True, text=True, check=False)
+    return [done.stdout.strip()] if done.returncode == 0 else [f"refs/remotes/{remote}/{name}" for name in review_scope.DEFAULTS]
+
+
 def tracked(repo: Path) -> tuple[list[str], list[str]]:
     """Returns:
-        The branch's upstream and push destination, and the default branch
-        of the remote it pushes to (refs/remotes/<remote>/HEAD, else main or
-        master there); nothing for a detached HEAD.
+        The branch's upstream and push destination, and the defaults() of the
+        remote it pushes to; nothing for a detached HEAD.
     """
     name = review_scope.branch(repo)
     if name is None:
         return [], []
     upstream, pushed, remote = review_scope.git(repo, "for-each-ref", "--format=%(upstream)%00%(push)%00%(push:remotename)", f"refs/heads/{name}").rstrip("\n").split("\0")
-    if not remote:
-        return [upstream, pushed], []
-    done = subprocess.run(["git", "symbolic-ref", "--quiet", f"refs/remotes/{remote}/HEAD"], cwd=repo, capture_output=True, text=True, check=False)
-    return [upstream, pushed], [done.stdout.strip()] if done.returncode == 0 else [f"refs/remotes/{remote}/{default}" for default in review_scope.DEFAULTS]
+    return [upstream, pushed], defaults(repo, remote) if remote else []
 
 
 def resolved(repo: Path, refs: list[str]) -> list[str]:
@@ -72,8 +77,8 @@ def covering(repo: Path) -> list[str]:
         The remote-tracking refs whose history counts as reviewed, as the
         push hook let it out: all of tracked() that resolve.
     """
-    own, defaults = tracked(repo)
-    return resolved(repo, [*own, *defaults])
+    own, everyone = tracked(repo)
+    return resolved(repo, [*own, *everyone])
 
 
 def everybodys(repo: Path) -> list[str]:
@@ -85,7 +90,7 @@ def everybodys(repo: Path) -> list[str]:
     """
     remote = review_scope.remote(repo)
     urls = [review_scope.git(repo, "remote", "get-url", *way, remote).strip() for way in ((), ("--push",))] if remote else [""]
-    return resolved(repo, tracked(repo)[1]) if all(map(NETWORK.match, urls)) else []
+    return resolved(repo, defaults(repo, remote)) if all(map(NETWORK.match, urls)) else []
 
 
 def unreviewed(repo: Path, parents: list[str]) -> list[str]:

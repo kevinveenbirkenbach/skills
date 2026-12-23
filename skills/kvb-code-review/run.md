@@ -21,7 +21,8 @@ where that one ends, which `stamp` takes as a wider range. A commit message is
 never searched. `quality` is left to GitHub before a push where
 `review_github.json` pins the workflow that runs it, by the blob somebody read;
 one that changed there or in the change runs it here again until it is read and
-pinned anew. Merge such a branch only with a green Quality check on GitHub; to
+pinned anew: `scripts/review_pins.py --write <owner/repo> ...`, with every
+repository of the list, reads the workflows on GitHub and writes it. Merge such a branch only with a green Quality check on GitHub; to
 push the merge or a release from here, first review `range
 origin/<default>..HEAD --occasion merge` on the branch. A lens whose own process tree passes 30 GB resident is
 killed first and reported `capped`, which leaves the verdict pending; the

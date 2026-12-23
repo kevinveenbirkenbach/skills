@@ -39,6 +39,7 @@ def pull(contexts=(), threads=(), comments=(), reviews=()) -> dict:
         "reviewThreads": {"nodes": list(threads)},
         "comments": {"nodes": list(comments)},
         "reviews": {"nodes": list(reviews)},
+        "threadTotal": {"totalCount": len(threads)}, "commentTotal": {"totalCount": len(comments)}, "reviewTotal": {"totalCount": len(reviews)},
     }
 
 

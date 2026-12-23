@@ -62,8 +62,8 @@ class ReadingsOutliveTheSkillText(unittest.TestCase):
                 self.assertEqual(self.missing(), ([], []))
 
     def test_other_words_for_the_reader_ask_for_a_new_reading(self) -> None:
-        self.read(0)
-        self.read(1)
+        for number in range(len(review_words.keys(""))):
+            self.read(number)
         with unittest.mock.patch.object(review_words, "ANSWER", "Answer in prose."):
             self.assertEqual(self.missing(), (["src/app.py"], ["src/app.py"]))
 

@@ -86,7 +86,7 @@ def tools() -> list[str]:
         The commands that failed, each as the skill that needs it prints it.
     """
     node = kept("tools")
-    commands = [scan.INSTALL, clean_cloud.INSTALL["ruff"], clean_cloud.INSTALL["lizard"], f"npm ci --ignore-scripts --prefix {shlex.quote(str(node))}"]
+    commands = [scan.INSTALL, clean_cloud.HASHED, f"npm ci --ignore-scripts --prefix {shlex.quote(str(node))}"]
     failed = [command for command in commands if not ran(command)]
     for name in ("jscpd", "markdownlint-cli2"):
         linked(node / "node_modules" / ".bin" / name, name)

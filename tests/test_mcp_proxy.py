@@ -9,7 +9,9 @@ import sys
 import tempfile
 import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from typing import ClassVar
 from unittest import mock
 
 from kvb_orchestrator import agentkeys, callers
@@ -83,6 +85,32 @@ class TestWire(unittest.TestCase):
                     "http://user:pass@127.0.0.1:1/mcp", "http://127.0.0.1:1/mcp#f"):
             with self.subTest(url=url), self.assertRaises(ValueError):
                 mcp_proxy.Proxy(url, send=FakeHub([]))
+
+
+class Redirecting(BaseHTTPRequestHandler):
+    seen: ClassVar[list[str]] = []
+
+    def do_POST(self):
+        self.seen.append(self.path)
+        self.send_response(302)
+        self.send_header("Location", "/elsewhere")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    do_GET = do_POST
+
+    def log_message(self, *_):
+        return
+
+
+class TestPosted(unittest.TestCase):
+    def test_a_redirect_is_answered_as_it_stands_and_never_followed(self):
+        server = HTTPServer(("127.0.0.1", 0), Redirecting)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        status, _, _ = mcp_proxy.posted(f"http://127.0.0.1:{server.server_port}/mcp", b"{}", {})
+        self.assertEqual((status, Redirecting.seen), (302, ["/mcp"]))
 
 
 class TestRelay(unittest.TestCase):

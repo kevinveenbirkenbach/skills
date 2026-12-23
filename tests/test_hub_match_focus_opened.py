@@ -85,12 +85,16 @@ sandbox.log.direct.then(async () => {
   Object.assign(out.waiting, {toasts: sandbox.log.toasts.length, focus: sandbox.matchView.focus && sandbox.matchView.focus.key});
   sandbox.failed = {...sandbox.waiting, pr_diffs: [{slug: "a/b#1", state: "error", error: "gh: Not Found (HTTP 404)", files: []}]};
   out.why = ["waiting", "failed"].map((name) => vm.runInNewContext(`acceptBlock(${name})`, sandbox));
-  sandbox.reading = {...sandbox.waiting, id: "ask:9", kind: "ask", reads: true};
+  sandbox.reading = {...sandbox.waiting, id: "ask:9", kind: "ask", wants_diff: false};
   sandbox.log.decided = [];
   await vm.runInNewContext("acceptCard(reading)", sandbox);
-  await vm.runInNewContext("acceptCard({...reading, reads: false})", sandbox).catch(() => null);
+  await vm.runInNewContext("acceptCard({...reading, wants_diff: true})", sandbox).catch(() => null);
   out.reading = {blocked: Boolean(vm.runInNewContext("acceptBlock(reading)", sandbox)), decided: sandbox.log.decided};
-  const joined = (file) => ({id: "ask:0123456789abcdef", ref: "0123456789abcdef", hash: "h1", kind: "ask", files: [{path: "a/b#1/x", name: "x", pr: "a/b#1", status: "M", patch: "", additions: 0, deletions: 0, ...file}], pr_hunks: {"a/b#1/x": ["new"]}});
+  Object.assign(sandbox, {state: {inbox: [{kind: "rule", id: "9"}]}, keyOf: (item) => `${item.kind}:${item.id}`, acceptRule: async (item) => log.signed.push(item.id), fetchMatch: async () => log.signed.push("read again")});
+  sandbox.log.signed = [];
+  await vm.runInNewContext('acceptCard({id: "rule:9", hash: "h", kind: "rule", files: []})', sandbox);
+  out.rule = sandbox.log.signed;
+  const joined = (file) => ({id: "ask:0123456789abcdef", ref: "0123456789abcdef", hash: "h1", kind: "ask", wants_diff: true, files: [{path: "a/b#1/x", name: "x", pr: "a/b#1", status: "M", patch: "", additions: 0, deletions: 0, ...file}], pr_hunks: {"a/b#1/x": ["new"]}});
   const tried = async (card, before) => {
     Object.assign(sandbox, {tried: card});
     Object.assign(sandbox.matchView, {front: card, focus: null});
@@ -102,7 +106,7 @@ sandbox.log.direct.then(async () => {
   out.picture = await tried(joined({capped: false}), "");
   out.large = await tried(joined({capped: true}), "");
   out.leftOut = await tried(joined({capped: false, additions: 5000}), "");
-  out.fileView = await tried(joined({pr: undefined, patch: "@@"}).pr_hunks && {...joined({pr: undefined, patch: "@@"}), pr_hunks: {}, hunks: {"a/b#1/x": ["new"]}}, 'FileMode.changed(fileModeView.views, fileModeKey(filesSource(tried), "a/b#1/x"), tried.files[0], {mode: "file"})');
+  out.fileView = await tried(joined({pr: undefined, patch: "@@"}).pr_hunks && {...joined({pr: undefined, patch: "@@"}), wants_diff: false, pr_hunks: {}, hunks: {"a/b#1/x": ["new"]}}, 'FileMode.changed(fileModeView.views, fileModeKey(filesSource(tried), "a/b#1/x"), tried.files[0], {mode: "file"})');
   console.log(JSON.stringify(out));
 });
 """
@@ -246,11 +250,14 @@ class TestAcceptOffTheFront(unittest.TestCase):
         self.assertIn("a/b#1", failed)
         self.assertIn("gh: Not Found (HTTP 404)", failed)
 
+    def test_accept_on_a_rule_card_signs_the_rule_without_opening_its_row_first(self):
+        self.assertEqual(self.found["rule"], ["9", "read again"])
+
     def test_an_ask_that_only_reads_is_accepted_while_the_diff_of_its_pull_request_is_missing_and_any_other_is_not(self):
         self.assertEqual(self.found["reading"], {"blocked": False, "decided": ["accept"]})
 
     def test_negative_control_a_gate_blind_to_reading_asks_keeps_them_closed(self):
-        found = accepted(MATCH.read_text(encoding="utf-8").replace('card.kind === "command" || card.reads ? []', 'card.kind === "command" ? []', 1))
+        found = accepted(MATCH.read_text(encoding="utf-8").replace('|| card.wants_diff ||', "||", 1).replace('card.kind !== "ask" ||', "true ||", 1))
         self.assertEqual(found["reading"], {"blocked": True, "decided": []})
 
     def test_negative_control_without_the_waiting_pull_requests_accept_opens_on_seen_own_files(self):

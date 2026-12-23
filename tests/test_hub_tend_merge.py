@@ -21,7 +21,8 @@ def pull(resolved: bool) -> dict:
     check = {"__typename": "CheckRun", "name": "lint", "status": "COMPLETED", "conclusion": "SUCCESS", "detailsUrl": "https://ci/lint", "isRequired": True}
     thread = {"id": "T1", "isResolved": resolved, "comments": {"nodes": [{"author": {"login": "coderabbitai"}, "url": "https://gh/t1", "body": "rename"}]}}
     return {"author": {"login": "kevin"}, "mergeStateStatus": "CLEAN", "headRefOid": HEAD, "baseRef": None, "commits": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": {"nodes": [check]}}}}]},
-            "reviewThreads": {"nodes": [thread]}, "comments": {"nodes": []}, "reviews": {"nodes": []}}
+            "reviewThreads": {"nodes": [thread]}, "comments": {"nodes": []}, "reviews": {"nodes": []},
+            "threadTotal": {"totalCount": 1}, "commentTotal": {"totalCount": 0}, "reviewTotal": {"totalCount": 0}}
 
 
 class TestMergeCardRow(unittest.TestCase):
@@ -42,6 +43,9 @@ class TestMergeCardRow(unittest.TestCase):
     def rows(self) -> dict:
         path = self.council / "rasci.json"
         return json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
+
+    def test_a_stamp_of_another_commit_than_the_pull_requests_is_none(self):
+        self.assertIn(f"the pull request at {HEAD[:12]}", tend_prs.stamp_refusal(str(REPO_ROOT / "tests"), HEAD))
 
     def test_the_card_appears_only_at_a_full_gate_and_waits_for_the_operator(self):
         self.assertEqual(self.card(False), 1)

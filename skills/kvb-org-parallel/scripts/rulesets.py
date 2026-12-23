@@ -21,9 +21,10 @@ def shaped(name: str, enforcement: str, refs: dict, rules: list[dict], operator:
         enforcement: active or disabled.
         refs: the patterns it holds for, include and exclude.
         rules: its rules.
-        operator: the number of the only account it does not hold for.
+        operator: the number of the only account it does not hold for; MAIN
+            lets it past only where it merges a pull request.
     """
-    only = [{"actor_id": operator, "actor_type": "User", "bypass_mode": "exempt"}]
+    only = [{"actor_id": operator, "actor_type": "User", "bypass_mode": "pull_request" if name == MAIN else "exempt"}]
     return {"name": name, "target": "branch", "enforcement": enforcement, "bypass_actors": only, "conditions": {"ref_name": refs}, "rules": rules}
 
 

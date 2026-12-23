@@ -19,7 +19,8 @@ def pull(conclusion: str = "SUCCESS", resolved: bool = True) -> dict:
     check = {"__typename": "CheckRun", "name": "lint", "status": "COMPLETED", "conclusion": conclusion, "detailsUrl": "https://ci/lint", "isRequired": True}
     thread = {"id": "T1", "isResolved": resolved, "comments": {"nodes": [{"author": {"login": "coderabbitai"}, "url": "https://gh/t1", "body": "rename"}]}}
     return {"author": {"login": "kevin"}, "mergeStateStatus": "CLEAN", "headRefOid": "0123abc", "baseRef": None, "commits": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": {"nodes": [check]}}}}]},
-            "reviewThreads": {"nodes": [thread]}, "comments": {"nodes": []}, "reviews": {"nodes": []}}
+            "reviewThreads": {"nodes": [thread]}, "comments": {"nodes": []}, "reviews": {"nodes": []},
+            "threadTotal": {"totalCount": 1}, "commentTotal": {"totalCount": 0}, "reviewTotal": {"totalCount": 0}}
 
 
 class TestVerdicts(unittest.TestCase):
@@ -72,6 +73,10 @@ class TestMergeCard(unittest.TestCase):
     def test_the_row_is_bound_to_the_gated_commit_and_passes_the_lock_only_where_it_blocks(self):
         self.assertEqual(tend_prs.merge_command("o/r", 5, pull()), "gh pr merge 5 --repo o/r --merge --match-head-commit 0123abc")
         self.assertEqual(tend_prs.merge_command("o/r", 5, {**pull(), "mergeStateStatus": "BLOCKED"}), "gh pr merge 5 --repo o/r --merge --admin --match-head-commit 0123abc")
+
+    def test_a_sidetree_that_is_not_there_is_a_bad_argument(self):
+        with self.assertRaisesRegex(ValueError, "is no folder"):
+            tend_prs.stamp_refusal("/nowhere/at/all", "a" * 40)
 
     def test_evidence_pairs_need_a_check_and_a_line(self):
         self.assertEqual(tend_prs.evidence_of(["lint=ok line", " e2e = ✓ spec "]), {"lint": "ok line", "e2e": "✓ spec"})

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from collections import Counter
 
 SEVERITIES = ("critical", "high", "medium", "low", "info")
 LIMIT = 100
@@ -58,16 +59,21 @@ def told(entry: dict, *names: str) -> str:
 def secret_findings(data: object) -> tuple[list[dict], str | None]:
     """Returns:
         The secrets quality found, each under a rule of its own that names
-        the commit and the line, so one verdict never clears two of them, and
-        every file it could not read, for a skeptic to look into.
+        the commit, the line and which one of that line it is, so one verdict
+        never clears two of them, and every file it could not read, for a
+        skeptic to look into.
     """
     if not isinstance(data, dict) or not isinstance(data.get("findings"), list):
         return [], "unreadable report"
-    found = []
+    found, seen = [], Counter()
     for entry in data["findings"]:
         commit = told(entry, "commit")[:12]
         place = f"@{commit}:{entry.get('line')}" if commit else ""
-        found.append(finding("secrets", entry, told(entry, "severity").lower(), f"{told(entry, 'rule', 'rule_id')}{place}", told(entry, "message", "summary")))
+        rule = f"{told(entry, 'rule', 'rule_id')}{place}"
+        spot = (rule, told(entry, "path"), entry.get("line"))
+        seen[spot] += 1
+        nth = f"#{seen[spot]}" if seen[spot] > 1 else ""
+        found.append(finding("secrets", entry, told(entry, "severity").lower(), f"{rule}{nth}", told(entry, "message", "summary")))
     return [*found, *(finding("secrets", {"path": path}, "high", UNREAD, "too large, a submodule or an unprintable name: nobody looked for a secret in it") for path in data.get("unchecked") or [])], None
 
 

@@ -1,6 +1,6 @@
 {
   "github.com/infinito-nexus/gui": {".github/workflows/ci.yml": "fab1058d4daaeeeef94540b6b2826b6220f65fe7"},
-  "github.com/kevinveenbirkenbach/cosmos": {".github/workflows/ci.yml": "8a30f7b69fc6ee752f333b77c26aeb46b1fa3332"},
+  "github.com/kevinveenbirkenbach/cosmos": {".github/workflows/ci.yml": "0fbe5d06446898dffd6039086a36ebf67a583c96"},
   "github.com/kevinveenbirkenbach/horizon": {".github/workflows/ci.yml": "f2d25f4d411103a06aae9672aaaa1fd43bd4e187"},
   "github.com/kevinveenbirkenbach/linux-image-manager": {".github/workflows/test.yml": "11e0137db0346fafb17b85c1a4756defcf3a7650"},
   "github.com/kevinveenbirkenbach/package-manager": {".github/workflows/ci.yml": "6ba0e47f48be101ca7090588d0379851da48c449"},

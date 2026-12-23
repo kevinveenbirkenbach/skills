@@ -39,8 +39,10 @@ merge I allowed.
    no app. Measured on 2026-12-23 over 37 repositories and 30 days: every
    direct push to a default branch came from the operator, and every bot
    merged through a pull request. The rule therefore breaks nobody's work.
-   GitHub calls the way of the exception `exempt`: pushes, merges and
-   releases of the operator run as before, without another question.
+   On tags and all other branches the exception is what GitHub calls
+   `exempt`. On the default branch and the release branches it is
+   `pull_request` (changed the same evening): the operator merges a pull
+   request there as before, and a direct push is refused for them too.
 5. **No demanded checks of its own** (changed while building): the exception
    holds for the whole rule set, so a check demanded here would bind nobody
    who merges. Where bots merge, the rules of the repository already demand

@@ -9,7 +9,7 @@ from test_brief import FILES, READS_ENV, REPO, ROUTE_PY, TASK, BriefCase
 
 class TestBriefRoute(BriefCase):
     def resolved(self, harness: str) -> subprocess.CompletedProcess:
-        argv = ["resolve", "judgement", "--harness", harness, "--package", TASK, "--files", *FILES, "--branch", "cloud/brief-lane"]
+        argv = ["resolve", "judgement", "--harness", harness, "--package", TASK, "--files", *FILES, "--branch", "feature/brief-lane"]
         return subprocess.run([sys.executable, "-I", str(ROUTE_PY), *argv], capture_output=True, text=True, env=self.env(self.host), cwd=self.host, check=False)
 
     def test_the_brief_carries_the_lines_the_spawns_own_route_py_resolve_prints(self):

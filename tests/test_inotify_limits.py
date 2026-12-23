@@ -23,7 +23,7 @@ from test_resources_thermal import Panel
 SOURCE = hub_support.HUB.parent / "operator-scripts"
 SCRIPT = SOURCE / "inotify_limit.sh"
 TEMPLATES = hub_support.HUB / "templates"
-WATCH_LIMITS = [524288, 1048576, 2097152, 4194304, 8388608]
+WATCH_LIMITS = opscripts.read_manifest(SOURCE)["set_inotify"].params["watches"]["enum"]
 LINE = "inotify wd:{} ino:2a sdev:fd00001 mask:fce ignored_mask:0 fhandle-bytes:8 fhandle-type:1 f_handle:2a00000000000000\n"
 
 

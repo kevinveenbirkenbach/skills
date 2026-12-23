@@ -139,12 +139,12 @@ class TestGate(RoundCase, DutyCase):
         self.assertEqual(self.gate(pull(status(), comment(OPERATOR, "message", order)))[0], 0)
         self.assertIn("comment mallory", self.gate(pull(status(), comment("mallory", "message", order)))[1])
 
-    def test_without_a_readable_list_only_the_branches_of_agents_are_held(self):
+    def test_without_a_readable_list_every_pull_request_is_held(self):
         for text in ("", "[]", '{"cloud_login": "x"}'):
             with self.subTest(text=text):
                 cloud_duty.LISTED.write_text(text, encoding="utf-8")
                 self.assertIn("does not name the cloud user", self.gate(pull(status()))[1])
-                self.assertEqual(self.gate(pull_by(OPERATOR, "feature/x"))[0], 0)
+                self.assertIn("does not name the cloud user", self.gate(pull_by(OPERATOR, "feature/x"))[1])
 
     def test_the_card_of_a_round_shows_the_note_and_names_the_missing_skills(self):
         entries = self.base / "entries.json"

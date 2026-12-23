@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 import unittest
@@ -8,7 +9,7 @@ import unittest
 from hub_support import NAV
 from kvb_orchestrator import events
 
-RULE_SECTIONS = ["signed", "skips", "dialogs", "settings", "patterns", "groups", "limits", "sets", "routing"]
+RULE_SECTIONS = re.findall(r'\["(\w+)", ', re.search(r"const RULE_SECTIONS = (.+);\n", NAV.read_text(encoding="utf-8"))[1])
 REGISTRY_PROBE = r"""
 const Nav = require(process.argv[1]);
 const tabs = Nav.TABS.map(([id]) => id);

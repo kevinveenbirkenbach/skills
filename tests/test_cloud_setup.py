@@ -121,7 +121,7 @@ class TestReady(CloudCase):
         self.assertLessEqual({"kvb-code-review", "kvb-check-security", "kvb-code-clean", "kvb-check-legal", "kvb-create-requirement"}, skills)
         self.assertFalse({"caveman", "ponytail"} & skills)
         self.assertEqual((self.home / ".claude" / "CLAUDE.md").read_bytes(), (CLOUD / "CLAUDE.md").read_bytes())
-        self.assertEqual(done.stderr.count("setup: not installed"), 4)
+        self.assertEqual(done.stderr.count("setup: not installed"), 3)
         settings = json.loads(self.settings.read_text(encoding="utf-8"))
         tool = str(self.home / ".local" / "share" / "cloud-agent" / "cloud" / "agent" / "cloud-agent")
         commands = {event: [hook["command"] for group in groups for hook in group["hooks"]] for event, groups in settings["hooks"].items()}

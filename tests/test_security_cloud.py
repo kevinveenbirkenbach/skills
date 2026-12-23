@@ -174,7 +174,7 @@ class TestCloudScan(CloudCase):
         for path, reason in (("../pyvenv.cfg", "medusa has no environment of its own"), ("medusa", "medusa is missing")):
             (self.bin / path).unlink()
             result = self.scan()
-            self.assertRegex(self.ended(result, 4, "open") + result.stdout, rf"^no number: {reason}(?s:.)*; what helps: .*medusa-security==\d")
+            self.assertRegex(self.ended(result, 4, "open") + result.stdout, rf"^no number: {reason}(?s:.)*; what helps: .*--require-hashes .*medusa\.txt")
 
     def test_medusa_gets_nothing_of_the_session_and_only_its_own_programs(self):
         self.write("app.py", "print(2)\n")

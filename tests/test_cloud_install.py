@@ -20,6 +20,7 @@ FLOW = "---\nname: {name}\ndescription: fixture\nmetadata: {{cloud: true}}\n---\
 PLAIN = "---\nname: {name}\ndescription: fixture\n---\n"
 FALSE = "---\nname: {name}\ndescription: >\n  cloud: true\nmetadata:\n  cloud: false\n---\n"
 HINTED = "---\nname: {name}\ndescription: fixture\nargument-hint: x\n---\n"
+IMPORTED = re.compile(r"^(?:import|from) (\w+)", re.MULTILINE)
 HOST = re.compile(r"/home/|\.local/state|agents-shared")
 REFUSALS = (
     ("scripts/a.py", "QUEUE = 'queue.py'\n", "queue.py"),
@@ -66,6 +67,16 @@ class InstallCase(unittest.TestCase):
     def installed(self) -> set[str]:
         target = self.home / ".claude" / "skills"
         return {path.name for path in target.iterdir()} if target.is_dir() else set()
+
+
+def left_behind(skills: Path, file: Path) -> list[str]:
+    """Returns:
+        The modules the installed file imports from its own folder that did
+        not come along.
+    """
+    home = (REPO_ROOT / "skills" / file.relative_to(skills)).parent
+    beside = [f"{name}.py" for name in IMPORTED.findall(file.read_text(encoding="utf-8"))]
+    return [f"{file.name} needs {name}" for name in beside if (home / name).is_file() and not file.with_name(name).is_file()]
 
 
 class TestSelection(InstallCase):
@@ -187,6 +198,7 @@ class TestMakeCloud(unittest.TestCase):
         self.assertLessEqual({"caveman", "ponytail", "kvb-check-score"}, names)
         self.assertFalse({"megacave", "kvb-org-queue", "kvb-org-radio"} & names)
         self.assertEqual((self.home / ".claude" / "CLAUDE.md").read_bytes(), CONTRACT.read_bytes())
+        self.assertEqual([found for file in skills.rglob("*.py") if (found := left_behind(skills, file))], [])
         allowed = {name for name, rules in json.loads((REPO_ROOT / "cloud" / "cloud.json").read_text(encoding="utf-8"))["allow"].items() if "host path" in rules}
         named = {path.relative_to(skills).as_posix() for path in skills.rglob("*") if path.is_file() and HOST.search(path.read_text(encoding="utf-8", errors="replace"))}
         self.assertEqual(named, allowed)

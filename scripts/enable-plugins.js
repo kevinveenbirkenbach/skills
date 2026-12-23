@@ -102,7 +102,7 @@ for (const entries of Object.values(data.hooks)) {
 }
 // Exception: a project may run the hooks of the home without a copy of the skills; a hook on a missing file blocks every edit there.
 const beside = path.join(path.dirname(settingsPath), "skills");
-const skills = settingsPath.endsWith("settings.local.json") && !fs.existsSync(beside) ? path.join(os.homedir(), ".claude", "skills") : beside;
+const skills = settingsPath.endsWith("settings.local.json") && !fs.existsSync(path.join(beside, COUNCIL_GATE[0])) ? path.join(os.homedir(), ".claude", "skills") : beside;
 data.hooks.UserPromptSubmit = data.hooks.UserPromptSubmit || [];
 const alreadyRegistered = JSON.stringify(data.hooks.UserPromptSubmit);
 for (const skill of REMINDERS) {
