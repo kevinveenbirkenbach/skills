@@ -35,7 +35,7 @@ class CloudCase(unittest.TestCase):
         for name in SKILLS:
             shutil.copytree(REPO_ROOT / "skills" / name, base / "skills" / name, ignore=shutil.ignore_patterns("__pycache__"))
         exclude = json.loads((REPO_ROOT / "cloud" / "cloud.json").read_text(encoding="utf-8"))["exclude"]
-        config = {"third_party": [], "exclude": [path for path in exclude if path.split("/")[0] in SKILLS]}
+        config = {"network": [], "third_party": [], "exclude": [path for path in exclude if path.split("/")[0] in SKILLS]}
         (base / "cloud.json").write_text(json.dumps(config), encoding="utf-8")
         argv = [sys.executable, "-I", str(REPO_ROOT / "cloud" / "install.py"), "--skills", str(base / "skills"), "--third", str(base),
                 "--config", str(base / "cloud.json"), "--contract", str(REPO_ROOT / "cloud" / "CLAUDE.md"), "--home", str(base / "installed")]
