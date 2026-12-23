@@ -2,15 +2,8 @@
 """Report the principle-lens hits of ruff, lizard and jscpd on the lines a change touches.
 
 Args:
-    --repo: a directory inside the git work tree to scan.
-    --staged: scan only the staged changes (git diff --cached); the tools
-        read a snapshot of the index. Without it: every change against HEAD,
-        staged and unstaged, in the working tree.
-    --base: scan every line added since the merge base of HEAD and this ref,
-        committed or not, untracked files included, in the working tree.
-    --file: count every line of this file as changed; repeatable, relative
-        to --repo or absolute. Untracked files are in no diff but that of
-        --base.
+    those of kvb-code-clean's changed_lines.scan_parser(), which --help prints;
+        with --staged the tools read a snapshot of the index.
     --ccn: a function above this cyclomatic complexity is a hit (ruff C901,
         lizard).
     --nloc: a function above this many lines of code, blank and comment
@@ -18,7 +11,6 @@ Args:
     --params: a function above this many parameters is a hit (ruff PLR0913,
         lizard).
     --min-tokens: a clone of at least this many tokens is a hit (jscpd).
-    --json: print the hits as a JSON list instead of tab-separated lines.
 
 Output:
     One line per hit: file:line, lens, tool, message. ruff C901 and PLR0913
@@ -93,7 +85,6 @@ def load(path: Path) -> ModuleType:
 
 changed_lines = load(CHANGED_LINES)
 ScanError = changed_lines.ScanError
-Scope = changed_lines.Scope
 
 
 @dataclass(frozen=True, order=True)
@@ -285,51 +276,50 @@ def snapshot(root: Path, target: Path) -> None:
         offset = newline + 2 + size
 
 
-def collect(repo: Path, scope: Scope, names: list[str], limits: argparse.Namespace) -> list[Hit]:
-    if not repo.is_dir():
-        raise ScanError(f"{repo} is not a directory")
-    root = Path(changed_lines.git(repo, "rev-parse", "--show-toplevel").strip()).resolve()
-    changed = changed_lines.added_lines(root, scope)
+def named_target(args: argparse.Namespace, root: Path, base: Path, name: str) -> tuple[str, Target]:
+    """Args:
+        base: root, or the snapshot of the index, which then gets a copy of the file.
+
+    Returns:
+        The path of a --file argument as a hit shows it, and its target.
+    """
+    shown, source = changed_lines.named_file(args.repo, root, name)
+    if not source.is_relative_to(root):
+        return shown, Target(source, None)
+    if base != root:
+        (base / shown).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, base / shown)
+    return shown, Target(base / shown, None)
+
+
+def collect(args: argparse.Namespace) -> list[Hit]:
+    root = changed_lines.toplevel(args.repo)
+    changed = changed_lines.added_lines(root, changed_lines.Scope(args.staged, args.base))
     with tempfile.TemporaryDirectory() as tmp:
         scratch = Path(tmp).resolve()
         base = root
-        if scope.staged:
+        if args.staged:
             base = scratch / "index"
             base.mkdir()
             snapshot(root, base)
         targets = {
             path: Target(base / path, frozenset(lines)) for path, lines in changed.items() if (base / path).is_file()
         }
-        for name in names:
-            source = (repo / name).resolve()
-            if not source.is_file():
-                raise ScanError(f"{name}: no such file")
-            if not source.is_relative_to(root):
-                targets[str(source)] = Target(source, None)
-                continue
-            shown = source.relative_to(root).as_posix()
-            if scope.staged:
-                (base / shown).parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(source, base / shown)
-            targets[shown] = Target(base / shown, None)
+        targets.update(named_target(args, root, base, name) for name in args.file)
         shown = {str(target.path.resolve()): name for name, target in targets.items()}
-        scan = Scan(base, scratch, targets, shown, limits)
+        scan = Scan(base, scratch, targets, shown, args)
         return sorted(hit for probe in (ruff, lizard, jscpd) for hit in probe(scan))
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--repo", required=True)
-    changed_lines.add_scope(parser)
-    parser.add_argument("--file", action="append", default=[])
+    parser = changed_lines.scan_parser(__doc__.splitlines()[0])
     parser.add_argument("--ccn", type=int, required=True)
     parser.add_argument("--nloc", type=int, required=True)
     parser.add_argument("--params", type=int, required=True)
     parser.add_argument("--min-tokens", type=int, required=True)
-    parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
     try:
-        hits = collect(Path(args.repo), Scope(args.staged, args.base), args.file, args)
+        hits = collect(args)
     except ScanError as error:
         print(f"principles: {error}", file=sys.stderr)
         return 2

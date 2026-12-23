@@ -1,19 +1,25 @@
-"""Read the lines a change adds: the one reader behind comments.py, defaults.py and principles.py."""
+"""Read the lines a change adds, for comments.py, defaults.py and principles.py."""
 
 from __future__ import annotations
 
 import argparse
 import ast
+import io
 import os
 import re
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
+import tokenize
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
+FILE = re.compile(r"^diff ", re.MULTILINE)
+TARGET = re.compile(r"^\+\+\+ (.*)$", re.MULTILINE)
+HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@", re.MULTILINE)
 DIFF = (
     "diff", "--no-color", "--no-ext-diff", "--no-textconv", "--find-renames", "--unified=0", "--src-prefix=a/",
     "--dst-prefix=b/",
@@ -28,19 +34,38 @@ class ScanError(Exception):
 class Scope:
     """Args:
         staged: the index against HEAD.
-        base: a ref: the work tree, untracked files included, against the
-            merge base of HEAD and this ref. With neither: the work tree
-            against HEAD, untracked files left out.
+        base: a ref: the work tree against the merge base of HEAD and this
+            ref. With neither: the work tree against HEAD.
     """
 
     staged: bool
     base: str | None
 
 
-def add_scope(parser: argparse.ArgumentParser) -> None:
+def scan_parser(description: str) -> argparse.ArgumentParser:
+    """Returns:
+        A parser holding the arguments all three scripts share.
+    """
+    parser = argparse.ArgumentParser(description=description)
+    parser.add_argument("--repo", required=True, type=Path, help="a directory inside the git work tree to scan")
     modes = parser.add_mutually_exclusive_group()
-    modes.add_argument("--staged", action="store_true")
-    modes.add_argument("--base", metavar="REF")
+    modes.add_argument(
+        "--staged", action="store_true",
+        help="scan only the staged changes, in the index version of each file; without a mode: every change against "
+        "HEAD, staged and unstaged, in the working tree",
+    )
+    modes.add_argument(
+        "--base", metavar="REF",
+        help="scan every line added since the merge base of HEAD and this ref, committed or not, untracked files "
+        "included, in the working tree",
+    )
+    parser.add_argument(
+        "--file", action="append", default=[],
+        help="scan this whole file, every line counted as added; repeatable, relative to --repo or absolute; the way "
+        "for an untracked file, which only --base takes in by itself",
+    )
+    parser.add_argument("--json", action="store_true", help="print the hits as a JSON list instead of tab-separated lines")
+    return parser
 
 
 def run_git(root: Path, args: tuple[str, ...], env: dict[str, str] | None) -> subprocess.CompletedProcess:
@@ -78,7 +103,7 @@ def fetch_advice(root: Path, ref: str, known: bool) -> str:
     tracked = branch and remote in git(root, "remote").split()
     if not shallow and (known or not tracked):
         return "name the branch HEAD started from, such as origin/main"
-    # A cloud clone tracks one branch only: fetching another by its name alone would never create its ref.
+    # Exception: a cloud clone tracks one branch only; fetching another by its name alone never creates its ref.
     refspec = [remote, f"+refs/heads/{branch}:refs/remotes/{remote}/{branch}"] if tracked else []
     return f"run: {shlex.join(['git', 'fetch', *(['--unshallow'] if shallow else []), *refspec])}"
 
@@ -101,15 +126,25 @@ def merge_base(root: Path, ref: str) -> str:
     raise ScanError(f"--base {ref} {problem}; {fetch_advice(root, ref, known)}")
 
 
+def git_file(root: Path, name: str) -> Path:
+    return (root / git(root, "rev-parse", "--git-path", name).strip()).resolve()
+
+
+def index_copy(root: Path, folder: Path) -> dict[str, str]:
+    """Returns:
+        The environment in which git stages into a copy of the index in
+        folder, so the repository's own index stays as it is.
+    """
+    shutil.copyfile(git_file(root, "index"), folder / "index")
+    return {**os.environ, "GIT_INDEX_FILE": str(folder / "index")}
+
+
 def branch_diff(root: Path, base: str) -> str:
     """Returns:
-        The diff from base to the work tree, untracked files as new files. A
-        copy of the index takes them in, so the repository's own stays as it is.
+        The diff from base to the work tree, untracked files as new files.
     """
     with tempfile.TemporaryDirectory() as tmp:
-        index = Path(tmp) / "index"
-        shutil.copyfile(root / git(root, "rev-parse", "--git-path", "index").strip(), index)
-        env = {**os.environ, "GIT_INDEX_FILE": str(index)}
+        env = index_copy(root, Path(tmp))
         git(root, "add", "--intent-to-add", "--all", env=env)
         return git(root, *DIFF, base, env=env)
 
@@ -121,24 +156,18 @@ def unquote(name: str) -> str:
 
 
 def parse_diff(diff: str) -> dict[str, set[int]]:
+    """Args:
+        diff: the output of git with DIFF, whose hunks hold no context, so a
+            hunk's header alone names its added lines.
+    """
     added: dict[str, set[int]] = {}
-    path, line, header = None, 0, False
-    for row in diff.split("\n"):
-        if row.startswith("diff "):
-            path, header = None, True
-        elif header and row.startswith("+++ "):
-            target = unquote(row[4:].removesuffix("\t"))
-            path = target[2:] if target.startswith("b/") else None
-        elif row.startswith("@@"):
-            header = False
-            hunk = HUNK.match(row)
-            if hunk:
-                line = int(hunk.group(1))
-            else:
-                path = None
-        elif path and not header and row.startswith("+"):
-            added.setdefault(path, set()).add(line)
-            line += 1
+    for section in FILE.split(diff)[1:]:
+        target = TARGET.search(section)
+        path = unquote(target[1].removesuffix("\t")) if target else ""
+        hunks = [(int(start), int(count) if count else 1) for start, count in HUNK.findall(section)]
+        lines = {line for start, count in hunks for line in range(start, start + count)}
+        if path.startswith("b/") and lines:
+            added[path.removeprefix("b/")] = lines
     return added
 
 
@@ -147,3 +176,49 @@ def added_lines(root: Path, scope: Scope) -> dict[str, set[int]]:
         return parse_diff(git(root, *DIFF, "--cached" if scope.staged else "HEAD"))
     added = parse_diff(branch_diff(root, merge_base(root, scope.base)))
     return {path: lines for path, lines in added.items() if (root / path).is_file() and not (root / path).is_symlink()}
+
+
+def toplevel(repo: Path) -> Path:
+    if not repo.is_dir():
+        raise ScanError(f"{repo} is not a directory")
+    return Path(git(repo, "rev-parse", "--show-toplevel").strip()).resolve()
+
+
+def named_file(repo: Path, root: Path, name: str) -> tuple[str, Path]:
+    """Returns:
+        The path of a --file argument as a hit shows it, and the file.
+    """
+    file = (repo / name).resolve()
+    if not file.is_file():
+        raise ScanError(f"{name}: no such file")
+    return file.relative_to(root).as_posix() if file.is_relative_to(root) else str(file), file
+
+
+def sources(args: argparse.Namespace, known: Callable[[str], bool], unknown: str) -> dict[str, tuple[str, set[int] | None]]:
+    """Args:
+        args: what scan_parser() parsed.
+        known: whether the script can read a file of this path.
+        unknown: printed on stderr for a --file it cannot read, {} its path.
+
+    Returns:
+        Per path to scan its text and its added lines, None for all of them.
+    """
+    root = toplevel(args.repo)
+    found: dict[str, tuple[str, set[int] | None]] = {}
+    for path, lines in added_lines(root, Scope(args.staged, args.base)).items():
+        if known(path):
+            found[path] = (git(root, "cat-file", "blob", f":{path}") if args.staged else read(root / path), lines)
+    for name in args.file:
+        shown, file = named_file(args.repo, root, name)
+        if known(shown):
+            found[shown] = (read(file), None)
+        else:
+            print(unknown.format(shown), file=sys.stderr)
+    return found
+
+
+def parse_python(path: str, text: str) -> tuple[ast.Module, list[tokenize.TokenInfo]]:
+    try:
+        return ast.parse(text, filename=path), list(tokenize.generate_tokens(io.StringIO(text).readline))
+    except (SyntaxError, ValueError, tokenize.TokenError) as error:
+        raise ScanError(f"{path}: unparseable Python: {error}") from error

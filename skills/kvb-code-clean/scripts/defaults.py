@@ -8,16 +8,7 @@ and a match counts when it starts on an added line. The file name picks the
 language; a .j2 or .jinja suffix adds the Jinja rules to the inner type.
 
 Args:
-    --repo: a directory inside the git work tree to scan.
-    --staged: scan only the staged changes (git diff --cached) against the
-        index version of each file. Without it: every change against HEAD,
-        staged and unstaged, against the working tree file.
-    --base: scan every line added since the merge base of HEAD and this ref,
-        committed or not, untracked files included.
-    --file: scan this whole file, every line counted as added; repeatable,
-        relative to --repo or absolute. Untracked files are in no diff but
-        that of --base.
-    --json: print the hits as a JSON list instead of tab-separated lines.
+    those of changed_lines.scan_parser(), which --help prints.
 
 Output:
     One line per hit: file:line, language, construct, instead, and a fifth
@@ -47,15 +38,14 @@ from __future__ import annotations
 import argparse
 import ast
 import bisect
-import io
 import json
 import re
 import sys
 import tokenize
 from dataclasses import asdict, dataclass
-from pathlib import Path, PurePosixPath
+from pathlib import PurePosixPath
 
-from changed_lines import ScanError, Scope, add_scope, added_lines, git, read
+from changed_lines import ScanError, parse_python, scan_parser, sources
 
 WIDTH = 80
 WINDOW = 200
@@ -576,11 +566,7 @@ def python_rules(node: ast.AST):
 
 
 def scan_python(path: str, text: str, wanted: set[int] | None) -> list[Hit]:
-    try:
-        tree = ast.parse(text, filename=path)
-        tokens = list(tokenize.generate_tokens(io.StringIO(text).readline))
-    except (SyntaxError, ValueError, tokenize.TokenError) as error:
-        raise ScanError(f"{path}: unparseable Python: {error}") from error
+    tree, tokens = parse_python(path, text)
     commented = {token.start[0] for token in tokens if token.type == tokenize.COMMENT}
     comment_only = {line for line, row in enumerate(text.split("\n"), 1) if row.lstrip().startswith("#")}
     hits = []
@@ -599,39 +585,16 @@ def scan(path: str, text: str, wanted: set[int] | None) -> list[Hit]:
     return scan_masked(path, text, langs, wanted)
 
 
-def collect(repo: Path, scope: Scope, files: list[str]) -> list[Hit]:
-    if not repo.is_dir():
-        raise ScanError(f"{repo} is not a directory")
-    root = Path(git(repo, "rev-parse", "--show-toplevel").strip()).resolve()
-    targets: dict[str, tuple[str, set[int] | None]] = {}
-    for path, lines in added_lines(root, scope).items():
-        if languages(path):
-            text = git(root, "cat-file", "blob", f":{path}") if scope.staged else read(root / path)
-            targets[path] = (text, lines)
-    for name in files:
-        target = (repo / name).resolve()
-        if not target.is_file():
-            raise ScanError(f"{name}: no such file")
-        shown = target.relative_to(root).as_posix() if target.is_relative_to(root) else str(target)
-        if not languages(shown):
-            print(f"defaults: {shown}: no rules for this file type", file=sys.stderr)
-            continue
-        targets[shown] = (read(target), None)
-    hits = []
-    for path, (text, wanted) in targets.items():
-        hits += scan(path, text, wanted)
+def collect(args: argparse.Namespace) -> list[Hit]:
+    found = sources(args, lambda path: bool(languages(path)), "defaults: {}: no rules for this file type")
+    hits = [hit for path, (text, wanted) in found.items() for hit in scan(path, text, wanted)]
     return sorted(hits, key=lambda hit: (hit.file, hit.line, hit.language, hit.construct))
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--repo", required=True)
-    add_scope(parser)
-    parser.add_argument("--file", action="append", default=[])
-    parser.add_argument("--json", action="store_true")
-    args = parser.parse_args()
+    args = scan_parser(__doc__.splitlines()[0]).parse_args()
     try:
-        hits = collect(Path(args.repo), Scope(args.staged, args.base), args.file)
+        hits = collect(args)
     except ScanError as error:
         print(f"defaults: {error}", file=sys.stderr)
         return 2

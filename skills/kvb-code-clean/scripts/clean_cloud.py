@@ -37,7 +37,16 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import quality_check
-from changed_lines import ScanError, Scope, added_lines, git, merge_base
+from changed_lines import (
+    ScanError,
+    Scope,
+    added_lines,
+    git,
+    git_file,
+    index_copy,
+    merge_base,
+    toplevel,
+)
 
 SCRIPTS = Path(__file__).resolve().parent
 PRINCIPLES = SCRIPTS.parents[1] / "kvb-check-principles" / "scripts" / "principles.py"
@@ -49,10 +58,7 @@ INSTALL = {
 }
 INSTALL_QUALITY = "nix profile install 'git+https://github.com/infinito-nexus/quality?ref=refs/tags/v1.7.0&shallow=1'"
 LOAD_DATABASE = f"bash {shlex.quote(str(SCRIPTS / 'load_quality_db.sh'))}"
-THROWAWAY = (
-    "-c", "user.name=clean_cloud", "-c", "user.email=clean_cloud@localhost", "-c", "commit.gpgSign=false",
-    "-c", "core.hooksPath=/dev/null",
-)
+AUTHOR = ("-c", "user.name=clean_cloud", "-c", "user.email=clean_cloud@localhost")
 RAN = frozenset({0, 1})
 
 
@@ -134,7 +140,8 @@ def quality_advice(problem: str) -> str:
 def committed(root: Path) -> Iterator[Path]:
     """Returns:
         root when it holds no uncommitted change, else a throwaway clone with
-        those changes in one commit more: quality judges commits only.
+        those changes in one commit more and the same origin: quality judges
+        commits only, and some of its rules by the forge the origin names.
     """
     if not git(root, "status", "--porcelain"):
         yield root
@@ -142,10 +149,17 @@ def committed(root: Path) -> Iterator[Path]:
     with tempfile.TemporaryDirectory() as tmp:
         clone = Path(tmp) / "clone"
         git(root, "clone", "--quiet", "--shared", "--no-checkout", str(root), str(clone))
-        git(clone, "read-tree", "HEAD")
-        git(root, "--git-dir", str(clone / ".git"), "--work-tree", str(root), "add", "--all")
-        git(clone, *THROWAWAY, "commit", "--quiet", "--allow-empty", "--message", "uncommitted work")
-        git(clone, "reset", "--quiet", "--hard")
+        if "origin" in git(root, "remote").split():
+            git(clone, "remote", "set-url", "origin", git(root, "remote", "get-url", "origin").strip())
+        objects = {
+            "GIT_OBJECT_DIRECTORY": str(git_file(clone, "objects")),
+            "GIT_ALTERNATE_OBJECT_DIRECTORIES": str(git_file(root, "objects")),
+        }
+        env = {**index_copy(root, Path(tmp)), **objects}
+        git(root, "add", "--all", env=env)
+        tree = git(root, "write-tree", env=env).strip()
+        commit = git(clone, *AUTHOR, "commit-tree", tree, "-p", "HEAD", "-m", "uncommitted work").strip()
+        git(clone, "reset", "--quiet", "--hard", commit)
         yield clone
 
 
@@ -169,7 +183,7 @@ def ran(step: Step, root: Path, base: str) -> tuple[list[str], list[str], str]:
         return [], [], str(error)
     said = [line for line in done.stderr.splitlines() if line.strip()]
     if done.returncode not in RAN:
-        return [], [], "\n".join(said) or f"{step.script.name} exited {done.returncode}"
+        return [], [], "\n".join([*said, f"{step.script.name} exited {done.returncode}"])
     try:
         hits, notes = step.read(json.loads(done.stdout))
     except (ValueError, LookupError, TypeError) as error:
@@ -215,9 +229,7 @@ def main() -> int:
     parser.add_argument("--base", required=True, metavar="REF")
     args = parser.parse_args()
     try:
-        if not args.repo.is_dir():
-            raise ScanError(f"{args.repo} is not a directory")
-        root = Path(git(args.repo, "rev-parse", "--show-toplevel").strip()).resolve()
+        root = toplevel(args.repo)
         base = merge_base(root, args.base)
         added = added_lines(root, Scope(False, base))
     except ScanError as error:

@@ -1,7 +1,4 @@
-"""Exercise kvb-code-clean in a cloud session: --base of the three scripts, clean_cloud.py and load_quality_db.sh.
-
-lizard(), jscpd() and quality() stand in for the tools of those names: _stand_in() puts an executable on PATH that calls them.
-"""
+"""Exercise kvb-code-clean in a cloud session; lizard(), jscpd() and quality() stand in for the tools."""
 
 from __future__ import annotations
 
@@ -94,7 +91,7 @@ def quality(args: list[str]) -> int:
         for line, text in enumerate(git("show", f"HEAD:{path}"), 1)
         if "eval(" in text
     ]
-    print(json.dumps({"findings": hits, "notes": [], "unchecked": []}))
+    print(json.dumps({"findings": hits, "notes": git("remote", "get-url", "origin"), "unchecked": []}))
     return 1 if hits else 0
 
 
@@ -109,11 +106,8 @@ class CloudCase(unittest.TestCase):
         self.bin.mkdir()
         self.up.mkdir()
         (self.bin / "git").symlink_to(shutil.which("git"))
-        self.env = {
-            "PATH": str(self.bin), "HOME": str(self.tmp), "TMPDIR": str(self.tmp), "GIT_CONFIG_NOSYSTEM": "1",
-            "GIT_CEILING_DIRECTORIES": str(self.tmp), "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.org",
-            "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.org",
-        }
+        person = {f"GIT_{role}_{key}": value for role in ("AUTHOR", "COMMITTER") for key, value in (("NAME", "t"), ("EMAIL", "t@example.org"))}
+        self.env = {**dict.fromkeys(("HOME", "TMPDIR", "GIT_CEILING_DIRECTORIES"), str(self.tmp)), **person, "PATH": str(self.bin), "GIT_CONFIG_NOSYSTEM": "1"}
         self._git("init", "-q", "-b", "main", cwd=self.up)
         self._commit({"invoice.py": INVOICE, "old.py": OLD}, cwd=self.up)
         self._git("clone", "-q", str(self.up), str(self.repo), cwd=self.tmp)
@@ -260,22 +254,26 @@ class TestCleanCloud(CloudCase):
         code, steps, details, last = self._clean()
         self.assertEqual((code, steps), (1, {"comments": "1", "defaults": "1", "principles": "2", "quality": "0"}))
         places = {step: [line.split("\t")[0] for line in lines] for step, lines in details.items()}
-        self.assertEqual(places, {"comments": ["cart.py:2"], "defaults": ["client.py:1"], "principles": ["quote.py:2", "report.py:1"]})
+        note = f"note: {self.up}"
+        self.assertEqual(places, {"comments": ["cart.py:2"], "defaults": ["client.py:1"], "principles": ["quote.py:2", "report.py:1"], "quality": [note]})
         self.assertEqual(shlex.split(last), ["cloud-agent", "skill", "kvb-code-clean", "open", "comments 1, defaults 1, principles 2, quality 0"])
         self._write(REPAIRED)
         code, steps, details, last = self._clean()
-        self.assertEqual((code, set(steps.values()), details), (0, {"0"}, {}))
+        self.assertEqual((code, set(steps.values()), details), (0, {"0"}, {"quality": [note]}))
         self.assertEqual(shlex.split(last), ["cloud-agent", "skill", "kvb-code-clean", "clean", "comments 0, defaults 0, principles 0, quality 0"])
 
     def test_quality_judges_uncommitted_and_untracked_work_too(self):
         self._write({".gitignore": "kept.py\n", "kept.py": "x = 1\n"})
         self._git("add", "--force", ".gitignore", "kept.py")
         self._git("commit", "-q", "-m", "a tracked file the ignore rules name")
-        self._commit({"edited.py": "x = 1\n"})
-        self._write({"edited.py": UNSAFE, "untracked.py": UNSAFE, "kept.py": UNSAFE})
+        self._commit({"edited.py": "x = 1\n", "deleted.py": UNSAFE})
+        (self.repo / "deleted.py").unlink()
+        (self.repo / ".git" / "info" / "exclude").write_text("excluded.py\n", encoding="utf-8")
+        self._write({"edited.py": UNSAFE, "untracked.py": UNSAFE, "kept.py": UNSAFE, "excluded.py": UNSAFE})
         code, steps, details, _ = self._clean()
         self.assertEqual((code, steps["quality"]), (1, "3"))
-        self.assertEqual([line.split("\t")[0] for line in details["quality"]], ["edited.py:2", "kept.py:2", "untracked.py:2"])
+        places = [line.split("\t")[0] for line in details["quality"]]
+        self.assertEqual(places, ["edited.py:2", "kept.py:2", "untracked.py:2", f"note: {self.up}"])
 
     def test_uncommitted_work_in_a_repository_that_signs_and_hooks_every_commit(self):
         hook = self.repo / ".git" / "hooks" / "pre-commit"
