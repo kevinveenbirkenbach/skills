@@ -5,6 +5,9 @@ description: >
   claim, ask, report. Trigger when a fix touches shared code.
 ---
 
+In a cloud session (`CLAUDE_CODE_REMOTE=true`) follow `cloud.md` beside this
+file instead: the others are the open pull requests of `cloud/*`.
+
 Run the `kvb-org-organize` skill's **Peer protocol**, its `lineage.md`
 included, for the failure or fix at hand. They hold the whole procedure,
 including the entries in the `kvb-org-rasci` register: look first, `hotfix.py

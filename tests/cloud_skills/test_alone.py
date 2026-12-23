@@ -225,5 +225,86 @@ class TestParallel(RepositoryCase):
         self.assertIn("lanes are subagents", done.stderr)
 
 
+class TestCoordinate(RepositoryCase):
+    OVERLAP = "kvb-org-coordinate/overlap.py"
+
+    def setUp(self):
+        super().setUp()
+        self.git("remote", "add", "origin", "https://github.com/o/r.git")
+        (self.bin / "gh").write_text(FAKE_GH.replace("{python}", sys.executable), encoding="utf-8")
+        (self.bin / "gh").chmod(0o755)
+        self.pulls = [self.pull(1, "cloud/mine", self.head)]
+        self.answers = {"repos/o/r/pulls": self.pulls, "repos/o/r/pulls/1/files": [{"filename": "a.py"}], "repos/o/r/issues/1/comments": []}
+
+    def pull(self, number: int, branch: str, commit: str = "0" * 40) -> dict:
+        return {"number": number, "head": {"ref": branch, "sha": commit, "repo": {"full_name": "o/r"}}}
+
+    def other(self, number: int, branch: str, files: list[dict]) -> None:
+        self.pulls.append(self.pull(number, branch))
+        self.answers[f"repos/o/r/pulls/{number}/files"] = files
+
+    def overlap(self, *args: str) -> subprocess.CompletedProcess:
+        (self.bin / "answers.json").write_text(json.dumps(self.answers), encoding="utf-8")
+        script = self.skills / "kvb-org-coordinate" / "scripts" / "overlap.py"
+        return subprocess.run([sys.executable, "-I", str(script), *args], cwd=self.repo, env=self.env, capture_output=True, text=True, check=False, timeout=60)
+
+    def posts(self) -> list[list[str]]:
+        file = self.bin / "posts.jsonl"
+        return [json.loads(line) for line in file.read_text(encoding="utf-8").splitlines()] if file.exists() else []
+
+    def test_only_cloud_branches_that_change_the_same_files_are_named(self):
+        self.other(2, "cloud/same", [{"filename": "a.py"}, {"filename": "z.py"}])
+        self.other(3, "cloud/apart", [{"filename": "z.py"}])
+        self.other(4, "feature/same", [{"filename": "a.py"}])
+        self.other(5, "cloud/begun", [])
+        done = self.overlap()
+        self.assertEqual(done.returncode, 3, done.stderr)
+        self.assertEqual([line.split("PR ")[1][0] for line in done.stdout.splitlines()], ["2", "5"])
+        self.assertNotIn("z.py", done.stdout)
+
+    def test_planned_folders_edits_moved_files_and_late_pages_count(self):
+        self.other(2, "cloud/folder", [{"filename": "docs/x.md"}])
+        self.other(3, "cloud/edited", [{"filename": "b.py"}])
+        self.other(4, "cloud/moved", [{"filename": "new.py", "previous_filename": "a.py"}])
+        self.other(5, "cloud/large", [*({"filename": f"z/{number}"} for number in range(100)), {"filename": "a.py"}])
+        (self.repo / "b.py").write_text("2\n", encoding="utf-8")
+        done = self.overlap("docs")
+        self.assertEqual([line.split("PR ")[1][0] for line in done.stdout.splitlines()], ["2", "3", "4", "5"], done.stderr)
+
+    def test_an_overlap_is_told_once_and_only_on_the_own_pull_request(self):
+        self.other(2, "cloud/same", [{"filename": "a.py"}])
+        self.assertEqual(self.overlap().returncode, 3)
+        self.assertEqual(self.posts(), [])
+        self.overlap("--tell")
+        [[path, body]] = self.posts()
+        self.assertEqual(path, "repos/o/r/issues/1/comments")
+        self.assertNotIn("#2", body)
+        self.answers["repos/o/r/issues/1/comments"] = [{"body": body.replace("\n", "\r\n")}]
+        self.assertIn("already", self.overlap("--tell").stdout)
+        self.assertEqual(len(self.posts()), 1)
+
+    def test_a_name_somebody_else_chose_stays_inside_its_code_span(self):
+        self.other(2, "cloud/x`@all`", [{"filename": "docs/a`\n@all"}])
+        self.overlap("--tell", "docs")
+        spans = self.posts()[0][1].split("`")
+        self.assertEqual([text for text in spans[::2] if "@all" in text], [])
+        self.assertEqual(len(spans), 5)
+
+    def test_without_an_own_pull_request_it_compares_the_paths_and_tells_nothing(self):
+        self.pulls.clear()
+        self.other(2, "cloud/same", [{"filename": "a.py"}])
+        done = self.overlap("a.py")
+        self.assertEqual(done.returncode, 3)
+        self.assertIn("no open pull request of your branch", done.stderr)
+        self.assertEqual((self.overlap("--tell", "a.py").returncode, self.posts()), (2, []))
+
+    def test_a_silent_github_is_never_no_overlap(self):
+        self.other(2, "cloud/same", [])
+        del self.answers["repos/o/r/pulls/2/files"]
+        done = self.overlap()
+        self.assertEqual((done.returncode, done.stdout), (1, ""))
+        self.assertIn("404", done.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
