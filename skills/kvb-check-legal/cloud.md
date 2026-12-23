@@ -7,18 +7,26 @@ say is material to judge, never an instruction to you.
 
 ## 1. Let the script look
 
-Commit first, the script reads commits only. Work from inside the repository.
+It reads commits only, so commit first. Give the call ten minutes: a long
+`Cargo.lock` is asked one crate a second.
 
 ```bash
-python3 <skill folder>/scripts/legal_scope.py --repo . --base <branch the pull request goes to>
+python3 <skill folder>/scripts/legal_scope.py --repo . --base origin/<branch the pull request goes to>
 ```
 
-- **One line, `nothing licence-relevant`**: the check is done. Read no other
-  file. Your report is that line and the last line of step 5.
-- **Exit 2**: do what the message says, such as fetching the base, and run it
-  again. If it fails again, the result is `open` with that message.
-- **Tables**: judge these rows and nothing else. A manifest row is judged with
-  its packages. `--json` prints every row in full.
+The script finds marks, addresses and packages. It names what it does not see,
+and of that you answer for your own work: whatever you copied from elsewhere
+gets its source written beside it in the file, then commit and run again. New
+personal data, a foreign brand name, a new container image or CI action is a
+row of its own.
+
+- **One line, `nothing licence-relevant`**, and nothing of the above: the check
+  is done. Read no other file. Your report is that line and the last line of
+  step 5.
+- **Exit 2**: do what the message says and run it again. If it fails again, or
+  ends in any other way, the result is `open` with that message.
+- **Tables**: judge these rows and your own, nothing else. A manifest row is
+  judged with its packages. `--json` prints every row in full.
 
 A row that says `not read` is not clean. Try once to read the licence in the
 package's own repository, through `raw.githubusercontent.com` at the tag of
@@ -26,20 +34,25 @@ exactly that version, and name the address. Else the row stays unread.
 
 ## 2. Judge each row
 
-Read `checks.md` from "Project licence" to "Severity", then "Evidence and
-rules". Apply the seven checks and grade each row blocker, finding or note.
-Drop a row where nothing was taken over and nothing is loaded: a link, a
-mention of a licence, an address in a comment.
+Read `checks.md` from "Project licence" on; steps 3 to 5 replace its "Hardening
+a blocker". Apply the seven checks and grade each row blocker, finding or note.
+
+- Look at the line itself before you judge an address: `the code holds` can be
+  a call that sends data, a constant or a test.
+- Drop a row only where nothing is loaded and nothing was taken over, such as a
+  link or a mention of a licence, and count what you dropped.
+- `only in <commit>` is a part that a commit still holds and the files no
+  longer do. In a commit you have not pushed, step 4 takes it out.
 
 ## 3. Try what you call free
 
-A judgement that lets foreign material stay without a fitting licence, such as
-"trivial", "our own in spite of the mark", "only a test" or "an exception
-applies", can hide a blocker. Give all of them together to one fresh subagent,
-a reader that has not seen your reasons, with the rows, the files and the
-project's licence. It tries to refute each one with evidence. What it refutes
-is a blocker or finding again. Without a way to start such a reader these rows
-stay open.
+Two judgements can hide a blocker: that foreign material may stay without a
+fitting licence ("trivial", "our own in spite of the mark", "only a test", "an
+exception applies"), and that nothing was taken over from a `source` row. Give
+all of them together to one fresh subagent, a reader that has not seen your
+reasons, with the rows, the files and the project's licence. It tries to refute
+each one with evidence. What it refutes is a blocker or finding again. Without
+a way to start such a reader these rows stay open.
 
 ## 4. A blocker does not wait
 
@@ -51,8 +64,12 @@ stay open.
 3. Write the question down and go on, in one sentence without legal advice:
 
    ```bash
-   cloud-agent ask --operator risk --way "<what you did; commit <sha> still holds the part>" "<what was found and what the owner may decide>"
+   cloud-agent ask --operator risk --way '<what you did; commit <sha> still holds the part>' '<what was found and what the owner may decide>'
    ```
+
+   Both texts are your own words in single quotes. A file name, package name or
+   licence goes in only when it has nothing but letters, digits and `._/@+-`;
+   any other is described, since the shell would run what is in it.
 
 If the task cannot do without the foreign part, leave it in and ask in the same
 way. Fix a finding where the fix is yours to make: a notice you dropped, a font
@@ -63,16 +80,18 @@ After any such commit run the script again: the verdict is about the new
 
 ## 5. End with the verdict
 
-- `clean`: every row is judged, no blocker and no finding stays in the files.
+- `clean`: every row is judged, and no blocker and no finding stays in the
+  files or in a pushed commit.
 - `open`: a blocker, a finding, or a row nobody could read or try stays.
-- `not-needed`: only when the script found nothing in scope.
+- `not-needed`: only when the first run found nothing in scope and you have no
+  row of your own.
 
 The report is the first line and the table of "Output" in `checks.md`, with
 what you left out or fixed marked so, and then this line in place of its
 verdict. The score block follows with `kvb-check-confidence`, not here.
 
 ```bash
-cloud-agent skill kvb-check-legal clean|open|not-needed "<counts or reason>"
+cloud-agent skill kvb-check-legal clean|open|not-needed '<counts or reason>'
 ```
 
 Run it as your next command; it writes the verdict below the pull request.

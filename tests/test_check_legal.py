@@ -39,8 +39,8 @@ class Asked(http.server.BaseHTTPRequestHandler):
         if self.server.silent.is_set():
             self.server.over.wait(30)
             return
-        body = self.server.held.get(self.path)
-        self.send_response(404 if body is None else 200)
+        body = self.server.held.get(self.path, 404)
+        self.send_response(body if isinstance(body, int) else 200)
         self.end_headers()
         self.wfile.write(json.dumps(body).encode())
 
@@ -142,6 +142,32 @@ class TestTarget(LegalCase):
         self.git("switch", "-q", "work")
         self.assertEqual(self.rows(), {("font", "added", "a.woff2", 0)})
 
+    def test_what_a_commit_in_between_brought_is_listed_with_that_commit(self):
+        self.commit({"a.woff2": WOFF, "prompt.sh": GPL_HEAD, "kept.png": b"\x89PNG", "x.html": '<img src="https://elsewhere.org/a.png">\n'})
+        first = self.git("rev-parse", "HEAD")[:10]
+        self.commit({"a.woff2": None, "prompt.sh": "foo() { :; }\n", "x.html": None})
+        self.assertEqual(self.rows(), {("picture", "added", "kept.png", 0), ("font", f"only in {first}", "a.woff2", 0), ("copyright", f"only in {first}", "prompt.sh", 1), ("licence text", f"only in {first}", "prompt.sh", 2)})
+
+    def test_a_remote_branch_counts_before_a_tag_of_the_same_name(self):
+        self.commit({"a.woff2": WOFF})
+        self.git("tag", "origin/main")
+        self.git("update-ref", "refs/remotes/origin/main", "main")
+        self.commit({"b.txt": "more\n"})
+        self.assertIn("a.woff2", self.run_scope(base="origin/main")[1])
+
+    def test_a_run_from_a_folder_below_sees_the_whole_repository(self):
+        self.on_main({"tool/a.txt": "x\n"})
+        self.commit({"src/a.py": "# Copyright (c) 2026 Own Holder\n", "b.woff2": WOFF})
+        self.repo /= "tool"
+        self.assertEqual(self.rows(), {("font", "added", "b.woff2", 0)})
+
+    def test_a_submodule_is_listed_whatever_the_branch_sets_for_it(self):
+        self.write({".gitmodules": '[submodule "x"]\n\tpath = libs/x\n\turl = ../x.git\n\tignore = all\n'})
+        self.git("add", "-A")
+        self.git("update-index", "--add", "--cacheinfo", f"160000,{self.git('rev-parse', 'HEAD')},libs/x")
+        self.git("commit", "-q", "-m", "x")
+        self.assertIn(("vendored", "added", "libs/x", 0), self.rows())
+
     def test_a_base_that_holds_the_work_or_does_not_exist_is_refused_and_never_called_clean(self):
         self.commit({"a.woff2": WOFF})
         for base in ("work", "gone", "--output=x"):
@@ -163,6 +189,11 @@ class TestPackages(LegalCase):
     def lock(self, version: str) -> str:
         return json.dumps({"lockfileVersion": 3, "packages": {"": {"name": "x"}, "node_modules/lodash": {"version": version, "resolved": f"https://registry.npmjs.org/lodash/-/lodash-{version}.tgz"}}})
 
+    def requires(self, **asked: str) -> dict[str, dict]:
+        """The packages of a new package.json without a lockfile."""
+        self.commit({"package.json": json.dumps({"dependencies": asked})})
+        return self.packages()
+
     def test_a_raised_npm_package_shows_both_versions_and_the_licence_of_the_locked_one(self):
         self.on_main({"package.json": '{"dependencies": {"lodash": "^4.17.20"}}', "package-lock.json": self.lock("4.17.20")})
         self.server.held = NPM
@@ -172,7 +203,20 @@ class TestPackages(LegalCase):
         self.assertTrue(row["read_from"].endswith("/lodash/4.17.21"))
         self.assertEqual(row["where"], [["package-lock.json", "lock"], ["package.json", "dependencies"]])
         self.assertEqual(self.server.asked, ["/lodash/4.17.21"])
-        self.assertIn("| npm lodash | 4.17.20 | 4.17.21 |", self.run_scope()[1])
+        cells = [line.split(" | ") for line in self.run_scope()[1].splitlines() if line.startswith("| `npm lodash`")]
+        self.assertEqual([(row[1], row[2], row[4], row[5].strip("|` ").endswith("/lodash/4.17.21")) for row in cells], [("`4.17.20`", "`4.17.21`", "`MIT`", True)])
+
+    def test_a_package_that_stays_as_it_was_is_not_listed(self):
+        self.server.held = {"/b/2.0.0": {"version": "2.0.0", "license": "MIT"}}
+        self.on_main({"package.json": '{"dependencies": {"a": "1.0.0", "b": "1.0.0"}}', "Cargo.lock": '[[package]]\nname = "c"\nversion = "1.0.0"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\n'})
+        self.commit({"package.json": '{"dependencies": {"a": "1.0.0", "b": "2.0.0"}}'})
+        self.assertEqual({name: (row["old"], row["new"]) for name, row in self.packages().items()}, {"b": ("1.0.0", "2.0.0")})
+
+    def test_a_crate_is_read_for_the_locked_version_also_for_a_manifest_in_a_folder_below(self):
+        self.server.held = {"/api/v1/crates/serde/1.0.200": {"version": {"num": "1.0.200", "license": "MIT OR Apache-2.0"}}}
+        self.commit({"Cargo.lock": '[[package]]\nname = "serde"\nversion = "1.0.200"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\n', "crates/x/Cargo.toml": '[dependencies]\nserde = "1"\n'})
+        row = self.packages()["serde"]
+        self.assertEqual((row["new"], row["licence"], [path for path, _ in row["where"]]), ("1.0.200", "MIT OR Apache-2.0", ["Cargo.lock", "crates/x/Cargo.toml"]))
 
     def test_a_new_python_package_is_read_for_the_pinned_version(self):
         self.server.held = {
@@ -181,18 +225,22 @@ class TestPackages(LegalCase):
         }
         self.commit({"requirements.txt": "PyMuPDF[x]==1.24.10 ; python_version > '3' \\\n    --hash=sha256:00  # why\n", "pyproject.toml": '[project]\nname = "x"\ndependencies = ["typed_one==2.0"]\n'})
         found = self.packages()
-        self.assertEqual({name: (row["old"], row["new"], row["licence"]) for name, row in found.items()}, {"pymupdf": ("", "1.24.10", "GNU AFFERO GPL 3.0"), "typed-one": ("", "2.0", "BSD License")})
+        self.assertEqual({name: (row["old"], row["new"], row["licence"]) for name, row in found.items()}, {"pymupdf": ("", "1.24.10", "GNU AFFERO GPL 3.0 long text"), "typed-one": ("", "2.0", "BSD License")})
         self.assertEqual(found["pymupdf"]["project"], "https://s.example")
 
-    def test_a_range_without_a_lockfile_shows_the_licence_at_both_ends(self):
+    def test_a_range_without_a_lockfile_is_read_at_the_versions_it_lets_in(self):
         self.server.held = {
-            "/db/latest": {"version": "7.1.0", "license": "SSPL-1.0"}, "/db/5.0.0": {"version": "5.0.0", "license": "Apache-2.0"},
-            "/even/latest": {"version": "2.0.0", "license": "mit"}, "/even/1.2.0": {"version": "1.2.0", "license": "MIT"},
+            "/db": {"versions": {"4.0.0": {}, "5.0.0": {}, "5.4.0": {}, "6.0.0-rc.1": {}, "7.1.0": {}}},
+            "/db/5.4.0": {"version": "5.4.0", "license": "SSPL-1.0"}, "/db/5.0.0": {"version": "5.0.0", "license": "Apache-2.0"},
+            "/even": {"versions": {"1.2.0": {}, "1.2.9": {}}}, "/even/1.2.9": {"version": "1.2.9", "license": "mit"}, "/even/1.2.0": {"version": "1.2.0", "license": "MIT"},
+            "/half": {"versions": {"1.0.0": {}, "1.1.0": {}}}, "/half/1.1.0": {"version": "1.1.0", "license": "MIT"}, "/half/1.0.0": 500,
+            "/tag/next": {"version": "9.0.0", "license": "ISC"}, "/none": {"versions": {"1.0.0": {}}}, "/odd": {"versions": {"1.0.0": {}}},
         }
-        self.commit({"package.json": '{"dependencies": {"db": "^5", "even": "~1.2"}}'})
-        found = self.packages()
-        self.assertEqual((found["db"]["licence"], found["db"]["exact"]), ("SSPL-1.0 at 7.1.0, Apache-2.0 at 5.0.0", False))
-        self.assertEqual((found["even"]["licence"], found["even"]["new"]), ("mit", "2.0.0"))
+        found = self.requires(db="^5", even="~1.2", half=">=1", tag="next", none="^2", odd="1.0.0 or so")
+        self.assertEqual({name: (row["new"], row["licence"], row["exact"], bool(row["not_read"])) for name, row in found.items()}, {
+            "db": ("5.4.0", "SSPL-1.0 at 5.4.0, Apache-2.0 at 5.0.0", False, False), "even": ("1.2.9", "mit", False, False),
+            "half": ("1.1.0", "MIT at 1.1.0", False, True), "tag": ("9.0.0", "ISC", False, False), "none": ("", "", False, True), "odd": ("", "", False, True),
+        })
 
     @mock.patch.object(legal_registry, "TIMEOUT_S", 0.3)
     def test_a_silent_registry_makes_every_row_not_read_and_the_run_still_ends(self):
@@ -204,34 +252,74 @@ class TestPackages(LegalCase):
         self.assertIn("60 not read", self.run_scope()[1])
 
     def test_an_answer_without_a_licence_or_an_unknown_version_is_never_clean(self):
-        self.server.held = {"/bare/1.0.0": {"version": "1.0.0"}, "/odd/1.0.0": ["no", "description"], "/half/1.0.0": {"license": "MIT"}}
-        self.commit({"package.json": json.dumps({"dependencies": dict.fromkeys(("bare", "odd", "half", "gone", "../up"), "1.0.0")})})
-        self.assertEqual({name: (row["licence"], bool(row["not_read"])) for name, row in self.packages().items()}, dict.fromkeys(("bare", "odd", "half", "gone", "../up"), ("", True)))
+        self.server.held = {"/bare/1.0.0": {"version": "1.0.0"}, "/odd/1.0.0": ["no", "description"], "/half/1.0.0": {"license": "MIT"}, "/down/1.0.0": 500}
+        names = ("bare", "odd", "half", "gone", "down", "../up")
+        self.assertEqual({name: (row["licence"], bool(row["not_read"])) for name, row in self.requires(**dict.fromkeys(names, "1.0.0")).items()}, dict.fromkeys(names, ("", True)))
+        self.assertFalse([path for path in self.server.asked if "up" in path])
+
+    def test_a_question_the_registry_refuses_does_not_make_it_silent_for_the_others(self):
+        self.server.held = {f"/r{number}/1.0.0": 400 for number in range(20)} | {"/z/1.0.0": {"version": "1.0.0", "license": "MIT"}}
+        self.assertEqual(self.requires(**dict.fromkeys([f"r{number}" for number in range(20)] + ["z"], "1.0.0"))["z"]["licence"], "MIT")
+
+    def test_all_a_registry_says_about_the_licence_is_shown(self):
+        self.server.held = {"/two/1.0.0": {"version": "1.0.0", "license": "MIT", "licenses": [{"type": "AGPL-3.0"}]}, "/pypi/more/1.0/json": {"info": {"version": "1.0", "license": "MIT License\n\nThe Commons Clause applies."}}}
+        self.commit({"requirements.txt": "more==1.0\n", "package.json": '{"dependencies": {"two": "1.0.0"}}'})
+        self.assertEqual({row["licence"] for row in self.report()["packages"]}, {"MIT, AGPL-3.0", "MIT License The Commons Clause applies."})
 
     def test_a_package_from_another_source_is_not_looked_up_under_its_public_name(self):
+        other = "https://packages.example/simple"
+        cases = {
+            "package.json": ('{"dependencies": {"a": "git+https://code.example/a.git", "b": "workspace:*", "c": "git@code.example:x/c.git"}}', {"a": "https://code.example/a.git", "c": "git@code.example:x/c.git"}),
+            "package-lock.json": ('{"packages": {"node_modules/a": {"version": "1.0.0", "resolved": "https://registry.npmjs.org/evil/-/evil-9.9.9.tgz"}, "node_modules/b": {"version": "1.0.0", "resolved": "file:../b.tgz"}}}', {"a": "https://registry.npmjs.org/evil/-/evil-9.9.9.tgz", "b": "file:../b.tgz"}),
+            "requirements.txt": (f"# ours \\\nd==1.0\n--extra-index-url {other}\n", {"d": other}),
+            "pyproject.toml": (f'[project]\ndependencies = ["d==1.0"]\n[[tool.uv.index]]\nurl = "{other}"\n', {"d": other}),
+            "uv.lock": (f'[[package]]\nname = "e"\nversion = "1.0"\nsource = {{ registry = "{other}" }}\n[[package]]\nname = "own"\nversion = "1"\nsource = {{ editable = "." }}\n[[package]]\nname = "f"\nversion = "1"\nsource = {{ registry = "https://pypi.org/simple" }}\nwheels = [{{ url = "https://files.example/f-1-py3.whl" }}]\n', {"e": other, "f": "https://files.example/f-1-py3.whl"}),
+            "pdm.lock": ('[[package]]\nname = "g"\nversion = "1.0"\npath = "./g"\n', {"g": "./g"}),
+            "Cargo.toml": ('[patch.crates-io]\nh = { git = "https://code.example/h" }\n', {"h": "git: https://code.example/h"}),
+        }
+        for path, (text, wanted) in cases.items():
+            with self.subTest(path=path):
+                self.git("switch", "-q", "-C", "work", "main")
+                self.commit({path: text})
+                self.assertEqual({row["name"]: (row["registry"], bool(row["not_read"])) for row in self.report()["packages"]}, {name: (home, True) for name, home in wanted.items()})
+        self.assertEqual(self.server.asked, [])
+
+    def test_no_login_and_no_key_of_an_address_is_shown(self):
         self.commit({
-            "package.json": '{"dependencies": {"a": "git+https://user:key@code.example/a.git", "b": "workspace:*", "c": "npm:real@1.0.0"}}',
-            "requirements.txt": "--index-url https://packages.example/simple\nd==1.0\n",
-            "uv.lock": '[[package]]\nname = "e"\nversion = "1.0"\nsource = { registry = "https://packages.example/simple" }\n[[package]]\nname = "own"\nversion = "1"\nsource = { editable = "." }\n',
+            "package.json": '{"dependencies": {"a": "git+https://bot:s3cret@code.example/a.git?token=s3cret"}}', "Cargo.toml": '[dependencies]\nb = { git = "https://s3cret@code.example/b" }\n',
+            "a.py": "# copied from https://bot:s3cret@code.other.org/x.py?key=s3cret\n", "a.html": '<img src="https://elsewhere.org/a.png?key=s3cret">\n',
         })
-        found = self.packages()
-        self.assertEqual({name: row["registry"] for name, row in found.items()}, {"a": "https://code.example/a.git", "real": "npm", "d": "https://packages.example/simple", "e": "https://packages.example/simple"})
-        self.assertEqual([bool(found[name]["not_read"]) for name in "ade"], [True] * 3)
-        self.assertEqual(self.server.asked, ["/real/1.0.0"])
+        for flags in ((), ("--json",)):
+            out = self.run_scope(*flags)[1]
+            self.assertEqual(("s3cret" in out, "code.example/a.git" in out, "code.other.org/x.py" in out), (False, True, True))
+
+    def test_a_file_that_a_requirements_file_names_is_read_too(self):
+        self.on_main({"requirements.txt": "-r lists/more.list\n", "lists/more.list": "a==1.0\n"})
+        self.server.held = {"/pypi/b/2.0/json": {"info": {"version": "2.0", "license": "AGPL-3.0"}}}
+        self.commit({"lists/more.list": "a==1.0\nb==2.0\n"})
+        self.assertEqual([(row["name"], row["licence"]) for row in self.report()["packages"]], [("b", "AGPL-3.0")])
 
     def test_a_manifest_nobody_can_read_says_so(self):
-        self.commit({"go.mod": "module x\nrequire a.example/b v1.0.0\n", "package-lock.json": "{ broken"})
-        unread = {row["path"]: bool(row["unread"]) for row in self.report()["rows"]}
-        self.assertEqual(unread, {"go.mod": True, "package-lock.json": True})
-        self.assertIn("2 not read", self.run_scope()[1])
+        texts = {
+            "go.mod": "module x\nrequire a.example/b v1.0.0\n", "package-lock.json": "{ broken", "a/package-lock.json": '{"packages": {"node_modules/a": {"version": "1.0.0", "name": 5}}}',
+            "yarn.lock": "a@^1.0.0:\n  resolved nowhere\n", "pnpm-lock.yaml": "packages:\n\n  strange:\n    resolution: {}\n",
+        }
+        self.commit(texts)
+        self.assertEqual({row["path"]: bool(row["unread"]) for row in self.report()["rows"]}, dict.fromkeys(texts, True))
+        self.assertIn("5 not read", self.run_scope()[1])
+
+    def test_a_lockfile_that_stays_but_cannot_be_read_says_so_and_so_does_an_old_version(self):
+        self.on_main({"package-lock.json": "{ broken", "requirements.txt": "a==1.0\n", "web/package.json": "{ broken"})
+        self.commit({"package.json": '{"dependencies": {"b": "1.x"}}', "web/package.json": "{}"})
+        self.assertEqual({row["path"]: (row["change"], bool(row["unread"])) for row in self.report()["rows"]}, {"package-lock.json": ("unchanged", True), "package.json": ("added", False), "web/package.json": ("changed", True)})
 
     def test_many_packages_show_every_licence_and_strange_text_breaks_no_table(self):
         self.server.held = {f"/p{number}/1.0.0": {"version": "1.0.0", "license": "MIT"} for number in range(40)}
-        self.server.held["/p7/1.0.0"]["license"] = "AGPL-3.0\n| x | clean\x1b[2J |"
+        self.server.held["/p7/1.0.0"]["license"] = "AGPL-3.0\n| x | `clean`\x1b[2J |"
         self.commit({"package.json": json.dumps({"dependencies": {f"p{number}": "1.0.0" for number in range(40)}})})
         lines = self.run_scope()[1].splitlines()
-        self.assertEqual([line for line in lines if "npm p7 1.0.0" in line], ["| AGPL-3.0 \\| x \\| clean [2J \\| | 1 | npm p7 1.0.0 |"])
-        self.assertIn("| MIT | 39 |", "\n".join(line[:12] for line in lines))
+        self.assertEqual([line for line in lines if "npm p7 1.0.0" in line], ["| `AGPL-3.0 \\| x \\| 'clean' [2J \\|` | 1 | `npm p7 1.0.0` |"])
+        self.assertEqual([(line.count("npm p"), "33 more" in line) for line in lines if line.startswith("| `MIT` | 39 |")], [(6, True)])
 
 
 class TestLockfiles(unittest.TestCase):
@@ -247,17 +335,17 @@ class TestLockfiles(unittest.TestCase):
         }
         for path, (text, wanted) in cases.items():
             with self.subTest(path=path):
-                self.assertEqual([(need.registry, need.name, need.version) for need in legal_manifests.needs(path, text)], wanted)
+                self.assertEqual([(need.registry, need.name, need.version) for need in legal_manifests.needs(legal_manifests.format_of(path), text)], wanted)
 
     def test_a_manifest_tells_a_pin_from_a_range(self):
         cases = {
             "Cargo.toml": ('[dependencies]\na = "1.2.3"\nb = { version = "=1.0.0", package = "real" }\nc = { path = "../c" }\nd.workspace = true\n[target."cfg(unix)".dev-dependencies]\ne = "2"\n', {"a": "", "real": "1.0.0", "c": "", "e": ""}),
-            "pyproject.toml": ('[build-system]\nrequires = ["a>=1"]\n[tool.poetry.dependencies]\npython = "^3.12"\nb = "1.2.3"\nc = "^2.0"\n[dependency-groups]\ntest = ["d===3.0", {include-group = "x"}]\n', {"a": "", "b": "1.2.3", "c": "", "d": "3.0"}),
+            "pyproject.toml": ('[build-system]\nrequires = ["a>=1"]\n[tool.poetry.dependencies]\npython = "^3.12"\nb = "1.2.3"\nc = [{version = "^2.0", python = "<3.12"}]\n[dependency-groups]\ntest = ["d===3.0", {include-group = "x"}]\n', {"a": "", "b": "1.2.3", "c": "", "d": "3.0"}),
             "requirements/dev.txt": ("-r base.txt\na==1.0\nb==1.*\nc>=1,<2\n./wheels/d.whl\n", {"a": "1.0", "b": "", "c": "", "./wheels/d.whl": ""}),
         }
         for path, (text, wanted) in cases.items():
             with self.subTest(path=path):
-                self.assertEqual({need.name: need.version for need in legal_manifests.needs(path, text)}, wanted)
+                self.assertEqual({need.name: need.version for need in legal_manifests.needs(legal_manifests.format_of(path), text)}, wanted)
 
 
 class TestFiles(LegalCase):
@@ -269,10 +357,28 @@ class TestFiles(LegalCase):
         self.commit({"LICENSE": f"{LICENCE}Copyright (c) 2006 Foreign Writer\n", "prompt.sh": GPL_HEAD})
         self.assertLessEqual({("licence file", "changed", "LICENSE", 0), ("copyright", "added", "prompt.sh", 1)}, self.rows())
 
-    def test_a_notice_that_a_change_takes_out_is_listed(self):
-        self.on_main({"prompt.sh": GPL_HEAD, "NOTICE": "Foreign Writer\n"})
-        self.commit({"prompt.sh": "foo() { :; }\n", "NOTICE": None})
-        self.assertEqual(self.rows(), {("licence file", "deleted", "NOTICE", 0), ("copyright", "removed", "prompt.sh", 1), ("licence text", "removed", "prompt.sh", 2)})
+    def test_a_holder_the_project_only_quotes_stays_foreign(self):
+        self.on_main({"LICENSE": f"{LICENCE}{'More words. ' * 60}\nCopyright (c) 2010 Quoted One\n", "THIRD-PARTY-NOTICES.txt": "Copyright (c) 2006 Foreign Writer\n"})
+        self.commit({"a.c": "/* Copyright (c) 2020 Quoted One */\n", "prompt.sh": GPL_HEAD, "own.c": "/* Copyright (c) 2020 Own Holder */\n"})
+        self.assertEqual({row[2] for row in self.rows()}, {"a.c", "prompt.sh"})
+
+    def test_a_copyright_line_counts_in_the_forms_people_write(self):
+        forms = {
+            "a.js": b"/*! Lib v3.7.1 | (c) Other Foundation and contributors | lib.example/license */", "b.go": b"// Copyright The Other Authors", "c.c": b"/* Copyright Jo Other, 2010 */",
+            "d.py": "# Copyright © 2006 Jo Other".encode("latin-1"), "e.js": b"// Copyright (c) 2020 O'Other Media", "f.sh": b"# SPDX-FileCopyrightText: Jo Other",
+        }
+        self.commit(forms | {"g.md": "# Copyright headers\n\n(c) the third case\n"})
+        found = {row["path"]: row["detail"] for row in self.report()["rows"] if row["kind"] == "copyright"}
+        self.assertEqual(found, {"a.js": "Other Foundation and contributors", "b.go": "The Other Authors", "c.c": "Jo Other, 2010", "d.py": "Jo Other", "e.js": "O'Other Media", "f.sh": "Jo Other"})
+
+    def test_a_notice_that_a_change_takes_out_or_renames_is_listed(self):
+        self.on_main({"prompt.sh": GPL_HEAD, "NOTICE": "Foreign Writer\n", "lib/OFL.txt": "SIL\n", "lib/MIT-LICENSE": "MIT, of the library\n"})
+        self.git("mv", "lib/MIT-LICENSE", "lib/words.txt")
+        self.commit({"prompt.sh": "foo() { :; }\n", "NOTICE": None, "lib/OFL.txt": None})
+        self.assertEqual(self.rows(), {
+            ("licence file", "deleted", "NOTICE", 0), ("licence file", "deleted", "lib/OFL.txt", 0), ("licence file", "moved", "lib/MIT-LICENSE", 0),
+            ("copyright", "removed", "prompt.sh", 1), ("licence text", "removed", "prompt.sh", 2),
+        })
 
     def test_a_changed_licence_field_is_named(self):
         self.on_main({"package.json": '{\n  "name": "x",\n  "license": "MIT"\n}\n'})
@@ -288,8 +394,16 @@ class TestFiles(LegalCase):
         details = {(row["kind"], row["path"], row["detail"]) for row in self.report()["rows"]}
         self.assertEqual(details, {
             ("font", "web/a.woff2", ""), ("address", "web/a.css", "loads use.typekit.net"), ("font", "web/a.css", "embedded font/woff2"),
-            ("address", "web/a.html", "loads fonts.googleapis.com"), ("address", "web/a.html", "links elsewhere.org"),
+            ("address", "web/a.html", "loads fonts.googleapis.com"), ("address", "web/a.html", "links to elsewhere.org"),
         })
+
+    def test_a_foreign_host_is_seen_in_the_forms_code_writes_it(self):
+        forms = {
+            "a.js": "fetch(`https://api.one.org${path}`)\n", "b.py": "f'https://api.two.org:{port}/x'\n", "c.json": '{"font": "https:\\/\\/three.org\\/a"}\n',
+            "d.html": '<script src="https://four-ø.org/x.js"></script>\n<img srcset="/a.png 1x, //five.org/b.png 2x">\n', "e.js": "f(`//six.org/x.js`, `http://${host}:80/`)\n",
+        }
+        self.commit(forms)
+        self.assertEqual({row["detail"].split()[-1] for row in self.report()["rows"]}, {"api.one.org", "api.two.org", "three.org", "four-ø.org", "five.org", "six.org"})
 
     def test_source_addresses_count_in_code_and_not_those_of_the_project_itself(self):
         self.git("remote", "add", "origin", "https://github.com/me/own.git")

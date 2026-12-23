@@ -15,12 +15,13 @@ Lists:
     foreign copyright lines, licence phrases and source addresses, also the
     ones a change took out; new addresses of other hosts, in documents only
     those a page loads; new or replaced fonts, pictures and binary files.
+    What a commit in between brought and HEAD no longer holds is listed with
+    that commit: it still goes out with the history of the branch.
     A range without a lockfile beside it is read for the newest version of
-    today and for the lowest one the range names.
+    today that fits, and for the lowest one.
     A licence that was not read says so in its row, never nothing.
 
-It does not see code copied without a mark, personal data, or a brand named
-in a text, and it judges nothing.
+It does not see what legal_table.UNSEEN names, and it judges nothing.
 
 Exit codes:
     0 the list is complete, also with rows that say "not read".
@@ -31,8 +32,10 @@ from __future__ import annotations
 
 import argparse
 import json
+import posixpath
 import re
 import sys
+import time
 from collections import Counter
 from pathlib import Path, PurePosixPath
 from typing import NamedTuple
@@ -40,12 +43,15 @@ from typing import NamedTuple
 import legal_change as change
 import legal_manifests as manifests
 import legal_marks as marks
+import legal_ranges as ranges
 import legal_registry as registry
+import legal_table as table
 
 LARGE = 8 << 20
-ROWS = 30
-NAMED = 6
+WIDE = 400
 KEPT = ("copyright", "licence text")
+COPIED = {(kind, "added") for kind in (*KEPT, "source", "vendored", "font", "picture", "binary", "text")}
+TAG = re.compile(r"[A-Za-z][\w-]*")
 
 
 class Row(NamedTuple):
@@ -73,50 +79,84 @@ class Package(NamedTuple):
 
 
 class Branch:
-    """The commits of one branch, read once per file."""
+    """The commits of one branch, each version of a file read for packages and
+    for marks once.
+
+    broken holds the reason for each file whose packages nobody could read.
+    """
 
     def __init__(self, repo: Path, base: str):
         self.repo = repo
         self.start, self.head = change.span(repo, base)
         self.files = change.changed(repo, self.start, self.head)
-        self.tree = change.tree(repo, self.head)
-        self.slug = change.own_slug(repo)
-        at_start = change.tree(repo, self.start)
-        licences = [blob for path, blob in at_start.items() if "/" not in path and marks.licence_file(path)]
-        self.locks: dict[str, list[manifests.Need]] = {}
-        self.own = {name for blob in licences for name in marks.own_holders(self.text(blob))}
+        self.before, self.after = change.tree(repo, self.start), change.tree(repo, self.head)
+        self.places = change.own_places(repo)
+        self.broken: dict[str, str] = {}
+        self.named: dict[tuple[str, str], list[manifests.Need]] = {}
+        self.seen: dict[tuple[str, str], list[marks.Mark]] = {}
+        self.forms = {path: form for path in (self.before | self.after) if (form := manifests.format_of(path))}
+        self.include()
+        self.locks: dict[tuple[str, PurePosixPath], list[tuple[str, str]]] = {}
+        for path in sorted(self.forms.keys() & self.after.keys()):
+            self.locks.setdefault((self.forms[path].lock, PurePosixPath(path).parent), []).append((path, self.after[path]))
+        self.own = {name for path, blob in self.before.items() if marks.own_licence(path) for name in marks.own_holders(self.text(blob))}
+
+    def include(self) -> None:
+        """Take in the files that a requirements file names, whatever they
+        are called.
+        """
+        waiting = [path for path, form in self.forms.items() if form is manifests.REQUIREMENTS]
+        for path in waiting:
+            for name in manifests.included(self.text(self.after.get(path) or self.before[path])):
+                place = posixpath.normpath(posixpath.join(posixpath.dirname(path), name))
+                if place not in self.forms and (place in self.after or place in self.before):
+                    self.forms[place] = manifests.REQUIREMENTS
+                    waiting.append(place)
+
+    def form(self, path: str) -> manifests.Format | None:
+        return self.forms.get(path) or manifests.format_of(path)
 
     def text(self, blob: str) -> str:
-        return change.content(self.repo, blob).decode("utf-8", errors="replace")
+        data = change.content(self.repo, blob)
+        try:
+            return data.decode()
+        except UnicodeDecodeError:
+            return data.decode("cp1252", errors="replace")
 
-    def locked(self, need: manifests.Need, path: str) -> list[str]:
-        """Returns:
-            The versions the nearest lockfile beside or above path pins for
-            the package.
+    def marks(self, path: str, blob: str) -> list[marks.Mark]:
+        if (path, blob) not in self.seen:
+            self.seen[path, blob] = marks.marks(path, self.text(blob), self.own, self.places)
+        return self.seen[path, blob]
+
+    def needs(self, path: str, blob: str, lost: str) -> list[manifests.Need]:
+        """Args:
+            lost: what is missing from the list when nobody can read the file.
         """
-        for folder in PurePosixPath(path).parents:
-            for name, kind in manifests.LOCKS.items():
-                blob = self.tree.get((folder / name).as_posix())
-                if blob and kind == need.registry:
-                    return list(dict.fromkeys(entry.version for entry in self.lock(name, blob) if entry.name == need.name and entry.version))
-        return []
-
-    def lock(self, name: str, blob: str) -> list[manifests.Need]:
-        if blob not in self.locks:
+        if (path, blob) not in self.named:
             try:
-                self.locks[blob] = manifests.needs(name, self.text(blob))
-            except ValueError:
-                self.locks[blob] = []
-        return self.locks[blob]
+                self.named[path, blob] = manifests.needs(self.form(path), self.text(blob)) if blob else []
+            except ValueError as error:
+                self.named[path, blob] = []
+                self.broken[path] = f"{lost}: {error}"
+        return self.named[path, blob]
+
+    def locked(self, need: manifests.Need, path: str) -> list[manifests.Need]:
+        """Returns:
+            What the nearest lockfile beside or above path pins for the
+            package, the package itself when no lockfile does.
+        """
+        above = [(need.registry, folder) for folder in PurePosixPath(path).parents if (need.registry, folder) in self.locks]
+        nearest = self.locks[above[0]] if above else []
+        pins = [pin for lock, blob in nearest for pin in self.needs(lock, blob, "the versions it pins cannot be read")]
+        return [pin._replace(part=need.part) for pin in pins if pin.name == need.name] or [need]
 
 
-def marked(branch: Branch, file: change.File, data: bytes) -> list[Row]:
+def marked(branch: Branch, file: change.File) -> list[Row]:
     """Returns:
         The marks the change brings into a text, and the foreign copyright
         lines and licence phrases it takes out of one that stays.
     """
-    new = marks.marks(file.path, data.decode("utf-8", errors="replace"), branch.own, branch.slug)
-    old = marks.marks(file.path, branch.text(file.before), branch.own, branch.slug)
+    new, old = branch.marks(file.path, file.after), branch.marks(file.path, file.before)
     rows = [Row(mark.kind, file.path, mark.line, "added", mark.detail, "") for mark in surplus(new, old)]
     return rows + [Row(mark.kind, file.path, mark.line, "removed", mark.detail, "") for mark in surplus(old, new) if mark.kind in KEPT]
 
@@ -138,16 +178,33 @@ def rows_of(branch: Branch, file: change.File, brought: int) -> list[Row]:
     Returns:
         What one changed file brings into scope, its packages left out.
     """
+    if file.was and marks.licence_file(file.was) and not marks.licence_file(file.path):
+        return [Row("licence file", file.was, 0, "moved", f"to {file.path}", "")]
+    if file.before == file.after:
+        return []
     if file.submodule:
         return [Row("vendored", file.path, 0, file.change, "a submodule", "")]
     if marks.licence_file(file.path):
         return [Row("licence file", file.path, 0, file.change, "", "")]
+    if branch.form(file.path):
+        return manifest(branch, file, brought)
     if manifests.unread(file.path):
         return [Row("manifest", file.path, 0, file.change, "", "this script does not read the packages it names")]
-    if manifests.reader(file.path):
-        detail = f"{brought or 'no'} new or raised packages{declared(branch, file)}"
-        return [Row("manifest", file.path, 0, file.change, detail, "")]
     return [] if file.change == "deleted" else inside(branch, file)
+
+
+def manifest(branch: Branch, file: change.File, brought: int) -> list[Row]:
+    """Returns:
+        The row of a file of packages, and for one that people write also
+        the new addresses in it, which can be those of another registry.
+    """
+    why, lock = branch.broken.get(file.path) or "", branch.form(file.path).lock
+    detail = f"{brought or 'no'} new or raised packages"
+    if lock:
+        return [Row("manifest", file.path, 0, file.change, detail, why)]
+    old, new = (marks.declared(branch.text(blob)) for blob in (file.before, file.after))
+    detail += "" if old == new else f"; its licence field goes from {old or 'none'} to {new or 'none'}"
+    return [Row("manifest", file.path, 0, file.change, detail, why), *(row for row in marked(branch, file) if row.kind in ("address", "source"))]
 
 
 def inside(branch: Branch, file: change.File) -> list[Row]:
@@ -163,46 +220,41 @@ def inside(branch: Branch, file: change.File) -> list[Row]:
         return rows
     if len(data) > LARGE:
         return [*rows, Row("text", file.path, 0, file.change, "", f"it holds more than {LARGE >> 20} MiB")]
-    return rows + marked(branch, file, data)
+    return rows + marked(branch, file)
 
 
-def declared(branch: Branch, file: change.File) -> str:
-    """Returns:
-        How the change sets the licence the project declares for itself, ""
-        when it leaves that alone. A lockfile only repeats those of others.
+def left_behind(branch: Branch, final: list[Row]) -> list[Row]:
+    """Args:
+        final: the rows of HEAD, which are not listed again.
+
+    Returns:
+        What a commit in between brought and HEAD no longer holds, each with
+        the first such commit. Addresses count only at HEAD: nobody loads the
+        page of a commit in between.
     """
-    if PurePosixPath(file.path).name in manifests.LOCKS:
-        return ""
-    old, new = (" ".join(marks.DECLARED.findall(branch.text(blob))) for blob in (file.before, file.after))
-    return "" if old == new else f"; its licence field goes from {old or 'none'} to {new or 'none'}"
+    held = {*branch.before.values(), *branch.after.values()}
+    told, rows = {(row.kind, row.detail) for row in final if row.detail}, []
+    for commit, file in change.passing(branch.repo, branch.start, branch.head):
+        for row in [] if file.after in held or branch.form(file.path) else rows_of(branch, file, 0):
+            sign = (row.kind, row.detail or row.path)
+            if (row.kind, row.change) in COPIED and sign not in told:
+                told.add(sign)
+                rows.append(row._replace(change=f"only in {commit[:10]}"))
+    return rows
 
 
-def packages(branch: Branch) -> tuple[list[Package], list[Row]]:
+def packages(branch: Branch) -> list[Package]:
     """Returns:
-        Every package the change brings or raises, once with all its places,
-        and a row for each file that could not be read.
+        Every package the change brings or raises, once with all its places.
     """
     found: dict[tuple[str, str, str], Package] = {}
-    broken = []
     for file in branch.files:
-        if manifests.reader(file.path) is None or not file.after:
-            continue
-        try:
-            new = manifests.needs(file.path, branch.text(file.after))
-        except ValueError as error:
-            broken.append(Row("manifest", file.path, 0, file.change, "", f"its packages cannot be read: {error}"))
-            continue
-        for need, old in manifests.raised(earlier(branch, file), new):
-            for version in [need.version] if need.version else branch.locked(need, file.path) or [""]:
-                gathered(found, need._replace(version=version), old, file.path)
-    return list(found.values()), broken
-
-
-def earlier(branch: Branch, file: change.File) -> list[manifests.Need]:
-    try:
-        return manifests.needs(file.path, branch.text(file.before))
-    except ValueError:
-        return []
+        if branch.form(file.path) and file.after:
+            old = branch.needs(file.path, file.before, "what it named before cannot be read, so each package counts as new")
+            for need, was in manifests.raised(old, branch.needs(file.path, file.after, "its packages cannot be read")):
+                for exact in [need] if need.version else branch.locked(need, file.path):
+                    gathered(found, exact, was, file.path)
+    return list(found.values())
 
 
 def gathered(found: dict, need: manifests.Need, old: str, path: str) -> None:
@@ -212,15 +264,14 @@ def gathered(found: dict, need: manifests.Need, old: str, path: str) -> None:
     found[key].where.append((path, need.part))
 
 
-def lowest(kind: str, asked: str) -> str:
-    """Returns:
-        The first version a range names, written out as its registry lists
-        it, "" for a range without one.
+class Span(NamedTuple):
+    """The versions to read for a range: the newest one that fits, and the
+    lowest one, "" without a lower end; problem says why nobody knows them.
     """
-    found = re.search(r"\d+(?:\.\d+)*(?:[-+]?[A-Za-z][\w.]*)?", asked)
-    if not found or kind == manifests.PYPI or not found[0].replace(".", "").isdigit():
-        return found[0] if found else ""
-    return ".".join((*found[0].split("."), "0", "0")[:3])
+
+    newest: str
+    lowest: str
+    problem: str
 
 
 def licensed(wanted: list[Package]) -> list[dict]:
@@ -228,42 +279,87 @@ def licensed(wanted: list[Package]) -> list[dict]:
         Each package with the licence its registry states, or with the reason
         why it was not read.
     """
-    told = {}
+    until, spans, told = time.monotonic() + registry.PATIENCE_S, {}, {}
     for kind in registry.HOMES:
-        mine = [package for package in wanted if package.registry == kind]
-        questions = [(package.name, package.new) for package in mine]
-        questions += [(package.name, low) for package in mine if not package.new and (low := lowest(kind, package.asked))]
-        told[kind] = registry.answers(kind, questions)
-    return [stated(package, told.get(package.registry)) for package in wanted]
+        asker, mine = registry.Registry(kind, until), [package for package in wanted if package.registry == kind]
+        spans |= spanned(asker, [package for package in mine if not package.new])
+        answers = asker.each(asker.answer, [question for package in mine for question in questions(package, spans)])
+        told |= {(kind, *question): answer for question, answer in answers.items()}
+    return [stated(package, spans, told) for package in wanted]
 
 
-def stated(package: Package, told: dict[tuple[str, str], registry.Answer] | None) -> dict:
+def questions(package: Package, spans: dict[tuple[str, str, str], Span]) -> list[tuple[str, str]]:
+    if package.new:
+        return [(package.name, package.new)]
+    span = spans[package.registry, package.name, package.asked]
+    return [(package.name, version) for version in (span.newest, span.lowest) if version]
+
+
+def spanned(asker: registry.Registry, ranged: list[Package]) -> dict[tuple[str, str, str], Span]:
+    """Args:
+        ranged: packages of which only a range is known; a tag such as
+            latest is no range, npm knows its version.
+    """
+    tagged = {package.asked for package in ranged if asker.name == manifests.NPM and TAG.fullmatch(package.asked)}
+    lists = asker.each(asker.versions, [package.name for package in ranged if package.asked not in tagged])
+    spans = {}
+    for package in ranged:
+        held = lists.get(package.name)
+        try:
+            span = Span(package.asked, "", "") if held is None else Span("", "", str(held)) if isinstance(held, registry.Unanswered) else Span(*ranges.ends(held, package.asked, asker.name == manifests.CRATES), "")
+        except ValueError as error:
+            span = Span("", "", str(error))
+        spans[package.registry, package.name, package.asked] = span
+    return spans
+
+
+def stated(package: Package, spans: dict[tuple[str, str, str], Span], told: dict[tuple[str, str, str], registry.Answer]) -> dict:
     row = package._asdict() | {"exact": bool(package.new), "licence": "", "read_from": "", "not_read": "", "project": ""}
-    if told is None:
-        return row | {"not_read": f"it comes from {registry.shown(package.registry)}, which this script does not ask"}
-    answer = told[package.name, package.new]
-    row |= {"new": answer.version, "licence": answer.licence, "read_from": answer.read_from, "not_read": answer.problem, "project": answer.project}
-    low = None if package.new else told.get((package.name, lowest(package.registry, package.asked)))
-    if low and low.licence and answer.licence and same(low.licence) != same(answer.licence):
-        row["licence"] = f"{answer.licence} at {answer.version}, {low.licence} at {low.version}"
-    return row
+    if package.registry not in registry.HOMES:
+        return row | {"not_read": "it comes from a place this script does not ask"}
+    span = Span(package.new, "", "") if package.new else spans[package.registry, package.name, package.asked]
+    if span.problem:
+        return row | {"not_read": span.problem}
+    newest = told[package.registry, package.name, span.newest]
+    row |= {"new": newest.version, "licence": newest.licence, "read_from": newest.read_from, "not_read": newest.problem, "project": newest.project}
+    return row | both_ends(newest, told[package.registry, package.name, span.lowest]) if span.lowest and newest.licence else row
+
+
+def both_ends(newest: registry.Answer, low: registry.Answer) -> dict:
+    """Returns:
+        What a range adds to the row of its newest version: the lowest one is
+        read too, since a project can change its licence in between.
+    """
+    if low.problem:
+        return {"licence": f"{newest.licence} at {newest.version}", "not_read": f"version {low.version}: {low.problem}"}
+    where = {"read_from": ", ".join(dict.fromkeys((newest.read_from, low.read_from)))}
+    return where if same(low.licence) == same(newest.licence) else where | {"licence": f"{newest.licence} at {newest.version}, {low.licence} at {low.version}"}
 
 
 def same(licence: str) -> str:
-    return re.sub(r"[^a-z0-9]", "", licence.lower())
+    return re.sub(r"[^a-z0-9]", "", licence.lower().replace("/", " or "))
 
 
 def scope(repo: Path, base: str) -> dict:
     branch = Branch(repo, base)
-    wanted, rows = packages(branch)
-    lost = {row.path for row in rows}
-    brought = Counter(path for package in wanted for path in {path for path, _ in package.where})
-    for file in branch.files:
-        rows += rows_of(branch, file, brought[file.path]) if file.path not in lost else []
+    wanted = packages(branch)
+    rows = found(branch, wanted)
     return {
-        "base": branch.start, "head": branch.head, "changed_files": len(branch.files), "in_scope": bool(rows),
-        "rows": [row._asdict() for row in folded(rows)], "packages": licensed(wanted), "uncommitted": change.uncommitted(repo),
+        "base": branch.start, "head": branch.head, "changed_files": len(branch.files), "in_scope": bool(rows), "uncommitted": change.uncommitted(repo),
+        "rows": [row._replace(detail=registry.shown(row.detail, WIDE), unread=registry.shown(row.unread, WIDE))._asdict() for row in folded(rows)],
+        "packages": [{key: registry.shown(value, WIDE) if isinstance(value, str) else value for key, value in row.items()} for row in licensed(wanted)],
     }
+
+
+def found(branch: Branch, wanted: list[Package]) -> list[Row]:
+    """Args:
+        wanted: the new or raised packages, which are counted per file.
+    """
+    brought = Counter(path for package in wanted for path in {path for path, _ in package.where})
+    rows = [row for file in branch.files for row in rows_of(branch, file, brought[file.path])]
+    changed = {file.path for file in branch.files}
+    rows += [Row("manifest", path, 0, "unchanged", "", why) for path, why in branch.broken.items() if path not in changed]
+    return rows + left_behind(branch, rows)
 
 
 def folded(rows: list[Row]) -> list[Row]:
@@ -273,68 +369,6 @@ def folded(rows: list[Row]) -> list[Row]:
     """
     each = Counter(rows)
     return [row._replace(detail=f"{count} files") if row.kind == "vendored" and count > 1 else row for row, count in each.items()]
-
-
-def cell(text: str) -> str:
-    return registry.shown(text).replace("|", "\\|")
-
-
-def file_table(rows: list[dict]) -> list[str]:
-    lines = ["| What | Change | Where | Detail |", "| --- | --- | --- | --- |"]
-    for kind in dict.fromkeys(row["kind"] for row in rows):
-        mine = sorted((row for row in rows if row["kind"] == kind), key=lambda row: not row["unread"])
-        for row in mine[:ROWS]:
-            place = f"{row['path']}:{row['line']}" if row["line"] else row["path"]
-            detail = f"not read: {row['unread']}" if row["unread"] else row["detail"]
-            lines.append(f"| {kind} | {row['change']} | {cell(place)} | {cell(detail)} |")
-        if len(mine) > ROWS:
-            lines.append(f"| {kind} | | {len(mine) - ROWS} more rows | shown with --json |")
-    return lines
-
-
-def package_table(rows: list[dict]) -> list[str]:
-    lines = ["| Package | Old | New | Named in | Licence | Read from |", "| --- | --- | --- | --- | --- | --- |"]
-    for row in rows:
-        facts = (f"{row['registry']} {row['name']}", row["old"] or "-", version_of(row), ", ".join(f"{path} ({part})" for path, part in row["where"]), licence_of(row), row["read_from"] or "-")
-        lines.append(f"| {' | '.join(map(cell, facts))} |")
-    return lines
-
-
-def version_of(row: dict) -> str:
-    if row["exact"] or not row["new"]:
-        return row["new"] or row["asked"]
-    return f"{row['new']}, the newest today (asks {row['asked'] or 'for any'})"
-
-
-def licence_table(rows: list[dict]) -> list[str]:
-    """Returns:
-        One line per licence, the rarest first, so that every licence of many
-        packages stays in sight.
-    """
-    lines = ["| Licence | Packages | Names |", "| --- | --- | --- |"]
-    for licence, count in sorted(Counter(map(licence_of, rows)).items(), key=lambda entry: entry[1]):
-        names = [f"{row['registry']} {row['name']} {version_of(row)}" for row in rows if licence_of(row) == licence]
-        more = f" and {count - NAMED} more, shown with --json" if count > NAMED else ""
-        lines.append(f"| {cell(licence)} | {count} | {', '.join(map(cell, names[:NAMED]))}{more} |")
-    return lines
-
-
-def licence_of(row: dict) -> str:
-    return f"not read: {row['not_read']}" if row["not_read"] else row["licence"]
-
-
-def shown(report: dict) -> str:
-    span = f"{report['changed_files']} changed files, {report['base'][:10]}..{report['head'][:10]}"
-    left = f"; {len(report['uncommitted'])} uncommitted files were not looked at" if report["uncommitted"] else ""
-    if not report["in_scope"]:
-        return f"advocate: nothing licence-relevant in {span}{left}"
-    unread = sum(bool(row["unread"]) for row in report["rows"]) + sum(bool(row["not_read"]) for row in report["packages"])
-    parts = [f"to judge in {span}: {len(report['rows'])} rows, {len(report['packages'])} new or raised packages, {unread} not read{left}"]
-    parts += ["\n".join(file_table(report["rows"]))] if report["rows"] else []
-    if report["packages"]:
-        table = licence_table if len(report["packages"]) > ROWS else package_table
-        parts.append("\n".join(table(report["packages"])))
-    return "\n\n".join(parts)
 
 
 def main(argv: list[str]) -> int:
@@ -349,7 +383,7 @@ def main(argv: list[str]) -> int:
     except change.Refused as error:
         print(f"cannot read the branch: {error}", file=sys.stderr)
         return 2
-    print(json.dumps(report, indent=1) if args.json else shown(report))
+    print(json.dumps(report, indent=1) if args.json else table.shown(report))
     return 0
 
 

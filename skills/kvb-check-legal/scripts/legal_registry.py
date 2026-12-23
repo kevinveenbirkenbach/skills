@@ -14,6 +14,7 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from typing import NamedTuple
 from urllib.parse import quote
@@ -25,10 +26,16 @@ VERSION = re.compile(r"(?:\w[\w.!+~-]*)?")
 ASKERS = {"npm": 8, "pypi": 8, "crates": 1}
 PAUSE_S = {"npm": 0, "pypi": 0, "crates": 1}
 TIMEOUT_S = 10
+# an agent's shell call ends after ten minutes at most, and then nothing of the list is printed
+PATIENCE_S = 420
 TRIES = 2
 SILENCES = 6
-LIMIT = 32 << 20
+LIMIT = 64 << 20
+CHUNK = 1 << 16
 SHOWN = 120
+LONGEST = 4000
+JSON, NPM_VERSIONS = "application/json", "application/vnd.npm.install-v1+json"
+ABSENT = "the registry has no such package or version"
 
 
 class Answer(NamedTuple):
@@ -51,42 +58,51 @@ class Unanswered(Exception):
         self.silent = silent
 
 
-def shown(text: object) -> str:
+def shown(text: object, most: int) -> str:
     """Returns:
-        The text on one line without control characters, cut at SHOWN.
+        The text on one line without control characters, without the login
+        and the query of an address, which may hold a key, and with its
+        middle left out when it is longer than most.
     """
-    plain = " ".join("".join(char if char.isprintable() else " " for char in str(text)).split())
-    return plain if len(plain) <= SHOWN else f"{plain[:SHOWN]}..."
+    told = str(text)
+    plain = " ".join("".join(char if char.isprintable() else " " for char in told[:LONGEST]).split())
+    plain = re.sub(r"(?<=//)[^/\s\"'<>]*@", "", plain)
+    plain = re.sub(r"(//[^\s\"'<>?]*)\?[^\s\"'<>#]*", r"\1", plain)
+    if len(told) > LONGEST:
+        return f"{plain[:most]}..."
+    return plain if len(plain) <= most else f"{plain[:most // 2]}...{plain[-most // 2:]}"
 
 
 def address(registry: str, name: str, version: str) -> str:
     """Args:
-        version: "" asks for the newest one.
+        version: "" asks for the list of all versions.
     """
     home, name, version = HOMES[registry], quote(name, safe="@"), quote(version, safe="")
-    if registry == "npm":
-        return f"{home}/{name}/{version or 'latest'}"
     if registry == "pypi":
         return f"{home}/pypi/{name}/{version}/json" if version else f"{home}/pypi/{name}/json"
-    return f"{home}/api/v1/crates/{name}/{version}" if version else f"{home}/api/v1/crates/{name}"
+    base = f"{home}/{name}" if registry == "npm" else f"{home}/api/v1/crates/{name}"
+    return f"{base}/{version}" if version else base
 
 
-def fetched(url: str, home: str) -> dict:
-    """Raises:
+def fetched(url: str, home: str, wanted: str) -> dict:
+    """Args:
+        wanted: the media type to ask for.
+
+    Raises:
         Unanswered: the registry is silent, refuses, or sends something else.
     """
-    asked = urllib.request.Request(url, headers={"User-Agent": "licence-scope (reads the licence of a version)", "Accept": "application/json"})
+    asked = urllib.request.Request(url, headers={"User-Agent": "licence-scope (reads the licence of a version)", "Accept": wanted})
     try:
         with urllib.request.urlopen(asked, timeout=TIMEOUT_S) as answer:
-            body, place = answer.read(LIMIT + 1), answer.geturl()
+            place, body = answer.geturl(), received(answer)
     except urllib.error.HTTPError as error:
-        if error.code == 404:
-            raise Unanswered("the registry has no such version", silent=False) from error
-        raise Unanswered(f"the registry answered {error.code}", silent=True) from error
-    except (OSError, http.client.HTTPException) as error:
-        raise Unanswered(f"the registry gave no answer: {shown(getattr(error, 'reason', error))}", silent=True) from error
-    if not place.startswith(f"{home}/") or len(body) > LIMIT:
-        raise Unanswered("the registry sent an answer too large to read or from another host", silent=False)
+        problem = ABSENT if error.code == 404 else f"the registry answered {error.code}"
+        raise Unanswered(problem, silent=error.code == 429 or error.code >= 500) from error
+    except (OSError, http.client.HTTPException, ValueError) as error:
+        reason = error.reason if isinstance(error, urllib.error.URLError) else error
+        raise Unanswered(f"the registry gave no answer: {shown(reason, SHOWN)}", silent=True) from error
+    if not place.startswith(f"{home}/"):
+        raise Unanswered("the registry sent the question on to another host", silent=False)
     try:
         data = json.loads(body)
     except (ValueError, RecursionError) as error:
@@ -96,18 +112,33 @@ def fetched(url: str, home: str) -> dict:
     return data
 
 
+def received(answer: http.client.HTTPResponse) -> bytes:
+    """Raises:
+        Unanswered: the answer is larger than LIMIT or takes too long as a
+            whole, however steadily it comes.
+    """
+    body, until = bytearray(), time.monotonic() + 3 * TIMEOUT_S
+    while part := answer.read1(CHUNK):
+        body += part
+        if len(body) > LIMIT:
+            raise Unanswered("the registry sent an answer too large to read", silent=False)
+        if time.monotonic() > until:
+            raise Unanswered("the registry answered too slowly", silent=True)
+    return bytes(body)
+
+
 def npm_told(data: dict) -> tuple[str, str, str]:
-    stated = data.get("license") or data.get("licenses") or []
-    each = [entry.get("type") if isinstance(entry, dict) else entry for entry in (stated if isinstance(stated, list) else [stated])]
+    stated = [entry for field in (data.get("license"), data.get("licenses")) for entry in (field if isinstance(field, list) else [field])]
+    each = [shown(entry.get("type") if isinstance(entry, dict) else entry, SHOWN) for entry in stated if entry]
     repository = data.get("repository")
-    return data["version"], ", ".join(str(entry) for entry in each if entry), str((repository.get("url") if isinstance(repository, dict) else repository) or "")
+    return data["version"], ", ".join(dict.fromkeys(each)), str((repository.get("url") if isinstance(repository, dict) else repository) or "")
 
 
 def pypi_told(data: dict) -> tuple[str, str, str]:
     info = data["info"]
     classified = ", ".join(entry.split(" :: ")[-1] for entry in info.get("classifiers") or [] if entry.startswith("License :: "))
-    stated = str(info.get("license_expression") or info.get("license") or "").strip().split("\n")[0]
-    both = f"{stated} (classifier: {classified})" if stated and classified else stated + classified
+    stated = shown(info.get("license_expression") or info.get("license") or "", SHOWN)
+    both = f"{stated} (classifier: {shown(classified, SHOWN)})" if stated and classified else stated + shown(classified, SHOWN)
     return info["version"], both, project_of(info)
 
 
@@ -117,60 +148,99 @@ def project_of(info: dict) -> str:
 
 
 def crates_told(data: dict) -> tuple[str, str, str]:
-    crate = data.get("crate") or {}
-    newest = crate.get("max_stable_version") or crate.get("max_version")
-    entry = data.get("version") or next(row for row in data["versions"] if row["num"] == newest)
-    return entry["num"], str(entry.get("license") or ""), str(entry.get("repository") or crate.get("repository") or "")
+    entry, crate = data["version"], data.get("crate") or {}
+    return entry["num"], shown(entry.get("license") or "", SHOWN), str(entry.get("repository") or crate.get("repository") or "")
 
 
 TOLD = {"npm": npm_told, "pypi": pypi_told, "crates": crates_told}
 
 
+def listed(registry: str, data: dict) -> list[str]:
+    """Returns:
+        Every version of the list that an install can still choose.
+    """
+    if registry == "npm":
+        return list(data["versions"])
+    if registry == "pypi":
+        return [version for version, files in data["releases"].items() if any(not file["yanked"] for file in files)]
+    return [entry["num"] for entry in data["versions"] if not entry["yanked"]]
+
+
 class Registry:
-    """One registry; after SILENCES unanswered questions in a row it counts as
-    silent and the rest is not asked, so a dead host costs seconds, not hours.
+    """One registry; after SILENCES unanswered questions in a row, or when
+    the time is over, the rest is not asked and says so.
     """
 
-    def __init__(self, name: str):
+    def __init__(self, name: str, until: float):
+        """Args:
+            until: the moment of the monotonic clock after which nothing more
+                is asked.
+        """
         self.name = name
         self.silences = 0
+        self.until = until
 
-    def ask(self, question: tuple[str, str]) -> Answer:
+    def each(self, ask: Callable, questions: list) -> dict:
         """Args:
-            question: name and exact version, "" for the newest one.
+            ask: answer or versions of this registry.
+
+        Returns:
+            What it says to each question.
         """
-        name, version = question
+        asked = list(dict.fromkeys(questions))
+        seconds = len(asked) * PAUSE_S[self.name]
+        if seconds > TIMEOUT_S:
+            print(f"asking {HOMES[self.name]} {len(asked)} questions, one a second: about {seconds} s", file=sys.stderr)
+        with ThreadPoolExecutor(ASKERS[self.name]) as askers:
+            return dict(zip(asked, askers.map(ask, asked), strict=True))
+
+    def said(self, name: str, version: str, wanted: str) -> dict:
+        """Raises:
+            Unanswered: with the reason, also when nobody asked.
+        """
         if not (NAME.fullmatch(name) and VERSION.fullmatch(version)):
-            return Answer(shown(version), "", "", "no name or version this registry could hold", "")
-        url = address(self.name, name, version)
-        problem = "the registry is silent, not asked again"
+            raise Unanswered("no name or version this registry could hold", silent=False)
+        problem = Unanswered("the registry is silent, not asked again", silent=True)
         for _ in range(TRIES):
             if self.silences >= SILENCES:
                 break
+            if time.monotonic() > self.until:
+                raise Unanswered("not asked, the time for questions was over", silent=False)
             time.sleep(PAUSE_S[self.name])
             try:
-                data = fetched(url, HOMES[self.name])
+                data = fetched(address(self.name, name, version), HOMES[self.name], wanted)
             except Unanswered as error:
-                problem, self.silences = str(error), self.silences + 1 if error.silent else 0
+                problem, self.silences = error, self.silences + 1 if error.silent else 0
                 if not error.silent:
                     break
             else:
                 self.silences = 0
-                return self.read(data, version, url)
-        return Answer(version, "", url, problem, "")
+                return data
+        raise problem
 
-    def read(self, data: dict, version: str, url: str) -> Answer:
+    def answer(self, question: tuple[str, str]) -> Answer:
+        """Args:
+            question: name and exact version, for npm also a tag such as
+                latest.
+        """
+        name, version = question
+        url = address(self.name, name, version)
         try:
-            described, licence, project = TOLD[self.name](data)
-        except (KeyError, TypeError, AttributeError, StopIteration) as error:
-            return Answer(version, "", url, f"the registry's answer has an unknown form: {error!r}", "")
-        return Answer(shown(described), shown(licence), url, "" if licence.strip() else "the registry names no licence for this version", shown(project))
+            described, licence, project = TOLD[self.name](self.said(name, version, JSON))
+        except Unanswered as error:
+            return Answer(shown(version, SHOWN), "", url, str(error), "")
+        except (KeyError, TypeError, AttributeError) as error:
+            return Answer(shown(version, SHOWN), "", url, f"the registry's answer has an unknown form: {shown(repr(error), SHOWN)}", "")
+        return Answer(shown(described, SHOWN), licence, url, "" if licence else "the registry names no licence for this version", shown(project, SHOWN))
 
-
-def answers(registry: str, questions: list[tuple[str, str]]) -> dict[tuple[str, str], Answer]:
-    asked = list(dict.fromkeys(questions))
-    seconds = len(asked) * PAUSE_S[registry]
-    if seconds > TIMEOUT_S:
-        print(f"asking {HOMES[registry]} for {len(asked)} licences, one a second: about {seconds} s", file=sys.stderr)
-    with ThreadPoolExecutor(ASKERS[registry]) as askers:
-        return dict(zip(asked, askers.map(Registry(registry).ask, asked), strict=True))
+    def versions(self, name: str) -> list[str] | Unanswered:
+        """Returns:
+            Every version an install can choose, or why nobody could read
+            them.
+        """
+        try:
+            return listed(self.name, self.said(name, "", NPM_VERSIONS if self.name == "npm" else JSON))
+        except Unanswered as error:
+            return error
+        except (KeyError, TypeError, AttributeError) as error:
+            return Unanswered(f"the registry's list has an unknown form: {shown(repr(error), SHOWN)}", silent=False)
