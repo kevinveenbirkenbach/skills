@@ -45,7 +45,8 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple
 
@@ -54,6 +55,7 @@ import hub_api
 import matrix_jobs
 import signing
 import verifier
+from hub_api import NoRedirect
 
 KEYRING = ("service", "kvb-orchestrator", "account", "matrix")
 API = "/_matrix/client/v3"
@@ -87,9 +89,29 @@ class Homeserver(NamedTuple):
     send: Callable[[urllib.request.Request, float], tuple[int, bytes]]
 
 
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
+class Account(NamedTuple):
+    """Args:
+        server: the homeserver, None when Matrix is not set up.
+        reason: why it is not set up, "" when it is.
+        me: the operator's Matrix id there, "" when it is not set up.
+    """
+
+    server: Homeserver | None
+    reason: str
+    me: str
+
+
+@dataclass(frozen=True, slots=True)
+class Hub:
+    """Args:
+        base: the hub's base URL.
+        key: the paired host client key kvb-orchestrator-connections keeps
+            in the Secret Service; it signs every POST, so the hub takes a
+            claim, report, status or reply from this host only.
+    """
+
+    base: str
+    key: hostkey.HostKey
 
 
 OPENER = urllib.request.build_opener(NoRedirect)
@@ -118,6 +140,16 @@ def token_of(secret_tool: Path) -> str | None:
     return token if done.returncode == 0 and token and len(token) <= TOKEN_LIMIT and plain else None
 
 
+def token_safe(parts: urllib.parse.SplitResult) -> bool:
+    """Returns:
+        Whether the access token may go to the URL: https, or http on a
+        loopback host only, with a host and without query, fragment and user
+        name.
+    """
+    sealed = parts.scheme == "https" or (parts.scheme == "http" and parts.hostname in LOOPBACK)
+    return sealed and bool(parts.hostname) and not (parts.query or parts.fragment or parts.username)
+
+
 def homeserver_of(config: Path) -> str | None:
     """Returns:
         The homeserver URL of the config file: https, or http on a loopback
@@ -135,8 +167,7 @@ def homeserver_of(config: Path) -> str | None:
         parts = urllib.parse.urlsplit(url)
     except ValueError:
         return None
-    sealed = parts.scheme == "https" or (parts.scheme == "http" and parts.hostname in LOOPBACK)
-    return url.rstrip("/") if sealed and parts.hostname and not parts.query and not parts.fragment and not parts.username else None
+    return url.rstrip("/") if token_safe(parts) else None
 
 
 def quoted(value: str) -> str:
@@ -242,6 +273,37 @@ def refusal(job: dict, trust: verifier.Trust, now: float) -> str | None:
     return None
 
 
+def timeline_of(data: object) -> list:
+    """Returns:
+        The timeline events of one joined room of a /sync answer.
+    """
+    events = (data.get("timeline") or {}).get("events") if isinstance(data, dict) else None
+    return events if isinstance(events, list) else []
+
+
+def messages(sync: dict) -> Iterator[tuple[str, dict]]:
+    """Returns:
+        (room id, event) of each m.room.message of the joined rooms.
+    """
+    joined = ((sync.get("rooms") or {}).get("join") or {}) if isinstance(sync, dict) else {}
+    for room, data in joined.items() if isinstance(joined, dict) else []:
+        for event in timeline_of(data):
+            if isinstance(event, dict) and event.get("type") == "m.room.message":
+                yield room, event
+
+
+def reply_of(room: str, event: dict, floor: int) -> dict | None:
+    """Returns:
+        {user, room, event, text, ts} of a message, None for one without a
+        text, an id or a time from floor on.
+    """
+    content, stamp = event.get("content"), event.get("origin_server_ts")
+    body = content.get("body") if isinstance(content, dict) else None
+    if not isinstance(body, str) or not body.strip() or not isinstance(stamp, int) or stamp < floor or not isinstance(event.get("event_id"), str):
+        return None
+    return {"user": event["sender"], "room": room, "event": event["event_id"], "text": body[: matrix_jobs.TEXT_LIMIT], "ts": stamp / 1000}
+
+
 def replies(sync: dict, me: str, people: set[str], direct: dict[str, list[str]], floor: int) -> list[dict]:
     """Args:
         sync: the /sync answer.
@@ -255,19 +317,14 @@ def replies(sync: dict, me: str, people: set[str], direct: dict[str, list[str]],
         {user, room, event, text, ts} per m.text message, ts in epoch
         seconds, at most REPLIES_LIMIT.
     """
-    joined = ((sync.get("rooms") or {}).get("join") or {}) if isinstance(sync, dict) else {}
     found = []
-    for room, data in joined.items() if isinstance(joined, dict) else []:
-        events = ((data or {}).get("timeline") or {}).get("events") if isinstance(data, dict) else None
-        for event in events if isinstance(events, list) else []:
-            if not isinstance(event, dict) or event.get("type") != "m.room.message":
-                continue
-            sender, content, stamp = event.get("sender"), event.get("content"), event.get("origin_server_ts")
-            body = content.get("body") if isinstance(content, dict) else None
-            mine = sender == me or sender not in people or room not in direct.get(sender, [])
-            if mine or not isinstance(body, str) or not body.strip() or not isinstance(stamp, int) or stamp < floor or not isinstance(event.get("event_id"), str):
-                continue
-            found.append({"user": sender, "room": room, "event": event["event_id"], "text": body[: matrix_jobs.TEXT_LIMIT], "ts": stamp / 1000})
+    for room, event in messages(sync):
+        sender = event.get("sender")
+        if sender == me or sender not in people or room not in direct.get(sender, []):
+            continue
+        reply = reply_of(room, event, floor)
+        if reply is not None:
+            found.append(reply)
     return found[:REPLIES_LIMIT]
 
 
@@ -287,91 +344,91 @@ def load_state(path: Path, now: float) -> dict:
     return {"since": since if isinstance(since, str) else "", "floor": floor if isinstance(floor, int) else int(now * 1000)}
 
 
-def hub_call(base: str, key: hostkey.HostKey, path: str, payload: dict | None) -> dict:
+def hub_call(hub: Hub, path: str, payload: dict | None) -> dict:
     """Args:
-        key: the paired host client key; it signs every POST, so the hub
-            takes a claim, report, status or reply from this host only.
+        hub: the hub and the key its POSTs are signed with.
+        path: the route, from its first slash.
         payload: the JSON body, None for a GET.
     """
     if payload is None:
-        return hub_api.call(urllib.request.Request(f"{base}{path}", headers=dict(hub_api.GUARD), method="GET"), hub_api.SLACK)
-    return hub_api.call(hostkey.signed_request(base, key, "POST", path, payload, time.time()), hub_api.SLACK)
+        return hub_api.call(urllib.request.Request(f"{hub.base}{path}", headers=dict(hub_api.GUARD), method="GET"), hub_api.SLACK)
+    return hub_api.call(hostkey.signed_request(hub.base, hub.key, "POST", path, payload, time.time()), hub_api.SLACK)
 
 
-def report(base: str, key: hostkey.HostKey, job_id: str, status: str, output: str) -> None:
+def report(hub: Hub, job_id: str, status: str, output: str) -> None:
     try:
-        hub_call(base, key, f"/api/matrix/{job_id}/report", {"status": status, "output": output[:OUTPUT_LIMIT]})
+        hub_call(hub, f"/api/matrix/{job_id}/report", {"status": status, "output": output[:OUTPUT_LIMIT]})
     except (OSError, ValueError, TypeError) as error:
         print(f"matrix: no report for {job_id}: {type(error).__name__}", file=sys.stderr)
 
 
-def claimed(base: str, key: hostkey.HostKey, job_id: str) -> dict | None:
+def claimed(hub: Hub, job_id: str) -> dict | None:
     try:
-        return hub_call(base, key, f"/api/matrix/{job_id}/claim", {})
+        return hub_call(hub, f"/api/matrix/{job_id}/claim", {})
     except urllib.error.HTTPError:
         return None
 
 
-def deliver(base: str, key: hostkey.HostKey, server: Homeserver | None, reason: str, trust: verifier.Trust, jobs: list[dict], me: str) -> dict[str, list[str]]:
+def deliver(hub: Hub, account: Account, trust: verifier.Trust, jobs: list[dict]) -> dict[str, list[str]]:
     """Returns:
-        m.direct of me after every queued job got claimed and reported; {}
-        without a homeserver, whose jobs are refused with reason.
+        m.direct of the account after every queued job got claimed and
+        reported; {} without a homeserver, whose jobs are refused with the
+        account's reason.
     """
+    server, reason, me = account
     direct = {} if server is None else direct_rooms(server, me)
     for job in jobs:
-        claim = claimed(base, key, job["id"])
+        claim = claimed(hub, job["id"])
         if claim is None:
             continue
         refused = reason or refusal(claim, trust, time.time())
         if refused:
-            report(base, key, claim["id"], "refused", refused)
+            report(hub, claim["id"], "refused", refused)
             continue
         try:
             event = send(server, room_for(server, me, claim["item"]["user"], direct), claim["id"], claim["item"]["text"])
         except MatrixError as error:
-            report(base, key, claim["id"], "failed", str(error))
+            report(hub, claim["id"], "failed", str(error))
             continue
-        report(base, key, claim["id"], "sent", f"sent as {event}")
+        report(hub, claim["id"], "sent", f"sent as {event}")
     return direct
 
 
-def signed_in(server: Homeserver | None, reason: str) -> tuple[Homeserver | None, str, str]:
+def signed_in(server: Homeserver | None, reason: str) -> Account:
     """Returns:
-        (server, reason, me): the server and the operator's Matrix id once
-        the homeserver accepts the token; (None, why, "") when it does not.
+        The server and the operator's Matrix id once the homeserver accepts
+        the token; no server and why when it does not.
     """
     if server is None:
-        return None, reason, ""
+        return Account(server=None, reason=reason, me="")
     try:
-        return server, "", whoami(server)
+        return Account(server=server, reason="", me=whoami(server))
     except MatrixError as error:
-        return None, f"Matrix is not set up: the homeserver refused the keyring token ({error})", ""
+        return Account(server=None, reason=f"Matrix is not set up: the homeserver refused the keyring token ({error})", me="")
 
 
-def cycle(base: str, key: hostkey.HostKey, server: Homeserver | None, reason: str, trust: verifier.Trust, state: Path) -> None:
+def cycle(hub: Hub, server: Homeserver | None, reason: str, trust: verifier.Trust, state: Path) -> None:
     """Args:
-        base: the hub's base URL.
-        key: the paired host client key kvb-orchestrator-connections keeps
-            in the Secret Service.
+        hub: the hub whose jobs are sent.
         server: the homeserver, None when Matrix is not set up.
         reason: why it is not set up, "" when it is.
         trust: the pinned keys, the client's replay store and the origin.
         state: the sync state file.
     """
-    server, reason, me = signed_in(server, reason)
-    hub_call(base, key, "/api/matrix/status", {"ready": server is not None, "reason": reason})
-    listed = hub_call(base, key, "/api/matrix/jobs", None)
-    direct = deliver(base, key, server, reason, trust, listed.get("jobs", []), me)
-    if server is None:
+    account = signed_in(server, reason)
+    hub_call(hub, "/api/matrix/status", {"ready": account.server is not None, "reason": account.reason})
+    listed = hub_call(hub, "/api/matrix/jobs", None)
+    direct = deliver(hub, account, trust, listed.get("jobs", []))
+    if account.server is None:
         return
     kept = load_state(state, time.time())
     query = urllib.parse.urlencode({"timeout": 0, "filter": json.dumps(FILTER), **({"since": kept["since"]} if kept["since"] else {})})
-    sync = call(server, "GET", f"/sync?{query}", None)
+    sync = call(account.server, "GET", f"/sync?{query}", None)
     direct = synced_direct(sync, direct)
     people = {row.get("user") for row in listed.get("people", []) if isinstance(row, dict)}
-    found = replies(sync, me, people, direct, kept["floor"])
+    found = replies(sync, account.me, people, direct, kept["floor"])
     if found:
-        hub_call(base, key, "/api/matrix/replies", {"replies": found})
+        hub_call(hub, "/api/matrix/replies", {"replies": found})
     token = sync.get("next_batch")
     verifier.write_private(state, {"since": token if isinstance(token, str) else kept["since"], "floor": kept["floor"]})
 
@@ -394,7 +451,7 @@ def main() -> int:
         if key is None:
             print(f"matrix: {NO_HOST_KEY}", file=sys.stderr)
             return 0
-        cycle(hub_api.base_url(args.port), key, server, reason, trust, args.state)
+        cycle(Hub(base=hub_api.base_url(args.port), key=key), server, reason, trust, args.state)
     except (OSError, ValueError, TypeError, MatrixError) as error:
         print(f"matrix: {type(error).__name__}: {error}"[:OUTPUT_LIMIT], file=sys.stderr)
     return 0

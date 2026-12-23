@@ -162,7 +162,7 @@ class TestMatrixHub(HubCase):
         return matrix.Homeserver(base="https://hs.test", token=TOKEN, send=self.stub.send)
 
     def cycle(self, ready: bool) -> None:
-        matrix.cycle(self.base, self.pair, self.homeserver() if ready else None, "" if ready else matrix.NO_TOKEN, self.trust, self.sync_state)
+        matrix.cycle(matrix.Hub(self.base, self.pair), self.homeserver() if ready else None, "" if ready else matrix.NO_TOKEN, self.trust, self.sync_state)
 
     def send(self, text: str) -> tuple[int, bytes]:
         status, _, body = self.post_json("/api/matrix/sign", {"person": self.person, "user": ALICE, "text": text}, self.guard(self.host))
