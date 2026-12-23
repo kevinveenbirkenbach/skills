@@ -51,6 +51,53 @@ def refused(path: str, reason: str, size: int, why: str) -> dict:
     return {"path": path, "state": "refused", "reason": reason, "why": why, "sha256": "", "size": size, "content": ""}
 
 
+def kept_closed(path: str, size: int, roots: list[str] | None) -> dict | None:
+    """Args:
+        path: an absolute, normalized path of a regular file.
+        size: its size.
+        roots: as for read_payload().
+
+    Returns:
+        The refused() file when it is not opened at all: it lies outside
+        PAYLOAD_ROOT, the sandbox hides it or may do so, or it is over
+        PAYLOAD_LIMIT; else None.
+    """
+    if not path.startswith(f"{PAYLOAD_ROOT}/") or os.path.realpath(path) != path:
+        return refused(path, f"outside {PAYLOAD_ROOT} or behind a symlinked folder", size, CHECKOUT)
+    if roots is None:
+        return refused(path, "no sandbox view yet, so no file is read", size, RULE)
+    if sandbox_paths.denied(path, roots):
+        return refused(path, "the sandbox denies reading it", size, RULE)
+    if size > PAYLOAD_LIMIT:
+        return refused(path, f"{size} bytes, over the {PAYLOAD_LIMIT} bytes a card shows", size, SIZE)
+    return None
+
+
+def opened(path: str, size: int) -> dict:
+    """Args:
+        path: a path kept_closed() lets through.
+        size: the size it had then.
+
+    Returns:
+        The file read with its content and sha256, or refused() when it does
+        not open, is no regular file any more, grew over PAYLOAD_LIMIT or is
+        binary.
+    """
+    try:
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError as error:
+        return refused(path, f"unreadable: {error.strerror}", size, CHECKOUT)
+    with os.fdopen(descriptor, "rb") as handle:
+        if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
+            return refused(path, "no regular file", size, CHECKOUT)
+        data = handle.read(PAYLOAD_LIMIT + 1)
+    if len(data) > PAYLOAD_LIMIT:
+        return refused(path, f"over the {PAYLOAD_LIMIT} bytes a card shows", len(data), SIZE)
+    if b"\0" in data[:BINARY_PROBE]:
+        return refused(path, "a binary file", len(data), BINARY)
+    return {"path": path, "state": "read", "reason": "", "sha256": hashlib.sha256(data).hexdigest(), "size": len(data), "content": data.decode("utf-8", "replace")}
+
+
 def read_payload(path: str, roots: list[str] | None) -> dict | None:
     """Args:
         path: an absolute, normalized path a command names.
@@ -69,27 +116,7 @@ def read_payload(path: str, roots: list[str] | None) -> dict | None:
         return refused(path, "a symlink, never followed", 0, CHECKOUT)
     if not stat.S_ISREG(info.st_mode):
         return None
-    if not path.startswith(f"{PAYLOAD_ROOT}/") or os.path.realpath(path) != path:
-        return refused(path, f"outside {PAYLOAD_ROOT} or behind a symlinked folder", info.st_size, CHECKOUT)
-    if roots is None:
-        return refused(path, "no sandbox view yet, so no file is read", info.st_size, RULE)
-    if sandbox_paths.denied(path, roots):
-        return refused(path, "the sandbox denies reading it", info.st_size, RULE)
-    if info.st_size > PAYLOAD_LIMIT:
-        return refused(path, f"{info.st_size} bytes, over the {PAYLOAD_LIMIT} bytes a card shows", info.st_size, SIZE)
-    try:
-        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    except OSError as error:
-        return refused(path, f"unreadable: {error.strerror}", info.st_size, CHECKOUT)
-    with os.fdopen(descriptor, "rb") as handle:
-        if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
-            return refused(path, "no regular file", info.st_size, CHECKOUT)
-        data = handle.read(PAYLOAD_LIMIT + 1)
-    if len(data) > PAYLOAD_LIMIT:
-        return refused(path, f"over the {PAYLOAD_LIMIT} bytes a card shows", len(data), SIZE)
-    if b"\0" in data[:BINARY_PROBE]:
-        return refused(path, "a binary file", len(data), BINARY)
-    return {"path": path, "state": "read", "reason": "", "sha256": hashlib.sha256(data).hexdigest(), "size": len(data), "content": data.decode("utf-8", "replace")}
+    return kept_closed(path, info.st_size, roots) or opened(path, info.st_size)
 
 
 def payload_files(command: str, directory: str, roots: list[str] | None) -> list[dict]:
