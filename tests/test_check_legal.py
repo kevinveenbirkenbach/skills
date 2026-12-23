@@ -291,7 +291,7 @@ class TestPackages(LegalCase):
         other = "https://packages.example/index"
         self.on_main({
             ".npmrc": f"@ours:registry={other}\n", "all/.npmrc": f"registry = {other}\n@open:registry=https://registry.npmjs.org/\n", "yarn/.yarnrc.yml": f'npmRegistryServer: "{other}"\n',
-            "py/uv.toml": f'[[index]]\nurl = "{other}"\n', ".cargo/config.toml": f'[source.mirror]\nregistry = "{other}"\n',
+            "py/uv.toml": f'extra-index-url = ["{other}"]\nindex-url = "https://pypi.org/simple"\n', ".cargo/config.toml": f'[source.mirror]\nregistry = "{other}"\n',
         })
         self.server.held = {"/@open%2Fd/1.0.0": {"version": "1.0.0", "license": "MIT"}, "/e/1.0.0": {"version": "1.0.0", "license": "MIT"}}
         self.commit({
