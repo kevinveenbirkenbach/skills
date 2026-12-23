@@ -21,12 +21,12 @@ answers; it fills in `{owner}`, `{repo}` and `{branch}` itself.
    - `🚑 hotfix`: the base is the default branch, and this change repairs a
      failure that is still on it, a red run or an issue. You reproduced it at
      the tip of `git fetch origin <default>` and saw it gone with this change.
-     Name the run or the issue. The red runs, without those of a fork whose
-     branch has the same name:
+     Name the run or the issue. The red runs, by `event` without those of a
+     fork whose branch has the same name (`schedule` for nightly ones):
 
      ```bash
-     gh api 'repos/{owner}/{repo}/actions/runs?branch=<default>&status=failure&per_page=30' \
-       --jq '.workflow_runs[] | select(.event != "pull_request") | "\(.id) \(.head_sha[:10]) \(.name)"'
+     gh api 'repos/{owner}/{repo}/actions/runs?branch=<default>&status=failure&event=push&per_page=30' \
+       --jq '.workflow_runs[] | "\(.id) \(.head_sha[:10]) \(.name)"'
      ```
 
    - `🎯 90/5`: the numbers of the bar, and `gate.py status` of the
