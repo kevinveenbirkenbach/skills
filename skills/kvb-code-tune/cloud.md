@@ -8,7 +8,7 @@ point below replaces it.
 
 A round is one candidate: measure, change, run the tests, measure again. Take
 the biggest first; a profiler makes many small calls look dearer than they are,
-so time the two biggest steps once without it. Stop after the third round, and
+so time the biggest steps once without it. Stop after the third round, and
 earlier after a round that gains less than five percent:
 
 `gain = (before - after) / before`, of the whole run the task names, never of
@@ -37,10 +37,10 @@ done
 ```
 
 `before` and `after` are the medians. The gain counts when the new median lies
-below the fastest run before; else measure both once more, and when it still
-does not, the round gained nothing. A run of many minutes is measured three
-times (`for run in 1 2 3`) and in the background, a shell call ends after a few
-minutes. The "after" of a round is the "before" of the next one.
+below the fastest run before; else measure both once more, in turns, and when
+it still does not, the round gained nothing. A run of many minutes is measured
+three times (`for run in 1 2 3`) and in the background, a shell call ends after
+a few minutes. The "after" of a round is the "before" of the next one.
 
 ## What replaces the rest
 
@@ -54,7 +54,7 @@ minutes. The "after" of a round is the "before" of the next one.
   round, pushed to your own branch at once, so one `git revert` takes it back,
   never a forced push. The skeptic of `candidate.md` may be a subagent, before
   the measurement; without one look yourself for an input on which old and new
-  differ.
+  differ. While you know one, the candidate is not finished.
 - **A proposal**: a new dependency or language, a change of the CI or less
   coverage stays undone:
   `cloud-agent ask --way "left it out" "<one plain sentence, with numbers>"`.
