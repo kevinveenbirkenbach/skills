@@ -203,7 +203,7 @@ class TestMakeCloud(unittest.TestCase):
         self.assertTrue((self.lane / "agent-setup.ran").is_file())
         skills = self.home / ".claude" / "skills"
         names = {path.name for path in skills.iterdir()}
-        self.assertLessEqual({"caveman", "ponytail", "kvb-check-score", "kvb-org-parallel", "kvb-org-route"}, names)
+        self.assertLessEqual({"caveman", "ponytail", "kvb-check-score", "kvb-help", *(f"kvb-org-{name}" for name in ("coordinate", "parallel", "perform", "robot", "route", "serial", "swarm"))}, names)
         self.assertFalse({"megacave", "kvb-org-queue", "kvb-org-radio"} & names)
         self.assertFalse((skills / "kvb-check-score" / "scripts" / "journal.py").exists())
         self.assertEqual((self.home / ".claude" / "CLAUDE.md").read_bytes(), CONTRACT.read_bytes())

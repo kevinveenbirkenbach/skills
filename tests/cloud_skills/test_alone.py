@@ -18,17 +18,13 @@ import json, sys
 from pathlib import Path
 folder, args = Path(__file__).parent, sys.argv[1:]
 if "POST" in args:
-    with (folder / "posts.jsonl").open("a") as posts:
-        posts.write(json.dumps([args[1], args[-1].removeprefix("body=")]) + chr(10))
-    sys.exit(0)
+    sys.exit((folder / "posts.jsonl").open("a").write(json.dumps([args[1], args[-1].removeprefix("body=")]) + chr(10)) and 0)
 path, _, query = args[1].partition("?")
 page = int(dict(part.split("=") for part in query.split("&") if part).get("page", 1))
-answers = json.loads((folder / "answers.json").read_text())
-if path not in answers:
+answer = json.loads((folder / "answers.json").read_text()).get(path)
+if answer is None:
     sys.exit("HTTP 404: " + path)
-if isinstance(answers[path], dict):
-    sys.exit(print(json.dumps(answers[path])))
-print(json.dumps(answers[path][(page - 1) * 100 : page * 100]))
+print(json.dumps(answer if isinstance(answer, dict) else answer[(page - 1) * 100 : page * 100]))
 """
 HAND_BACK = "Hand-back:\nVerdict: ready, done\nScore: 90\nEvidence: proven\nResiduals: none\nCI runs: none\nCommands: true\n"
 
@@ -39,6 +35,7 @@ class CloudCase(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.base = Path(tmp.name).resolve()
         self.home, self.skills, self.bin = self.base / "home", self.base / "skills", self.base / "bin"
+        self.folder = self.base
         for folder in (self.home, self.bin):
             folder.mkdir()
         for name in ALONE:
@@ -55,23 +52,12 @@ class CloudCase(unittest.TestCase):
         """
         skill, name = script.split("/")
         starter = ["bash"] if name.endswith(".sh") else [sys.executable, "-I", "-B"]
-        return subprocess.run([*starter, str(self.skills / skill / "scripts" / name), *map(str, args)], cwd=self.base, env=self.env, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False, timeout=60)
+        return subprocess.run([*starter, str(self.skills / skill / "scripts" / name), *map(str, args)], cwd=self.folder, env=self.env, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False, timeout=60)
 
     def printed(self, script: str, *args: object) -> list[str]:
         done = self.run_script(script, *args)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         return done.stdout.splitlines()
-
-
-class TestInstall(CloudCase):
-    def test_all_eight_come_with_the_cloud_installer(self):
-        config, contract = self.base / "cloud.json", self.base / "contract.md"
-        config.write_text(json.dumps({**json.loads((SKILLS.parent / "cloud" / "cloud.json").read_text(encoding="utf-8")), "third_party": []}), encoding="utf-8")
-        contract.touch()
-        argv = [sys.executable, "-I", str(SKILLS.parent / "cloud" / "install.py"), "--skills", SKILLS, "--third", self.base, "--config", config, "--contract", contract, "--home", self.home]
-        done = subprocess.run([*map(str, argv)], env=self.env, capture_output=True, text=True, check=False, timeout=60)
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertLessEqual(set(ALONE), {path.name for path in (self.home / ".claude" / "skills").iterdir()})
 
 
 class TestRoute(CloudCase):
@@ -125,10 +111,10 @@ class TestRoute(CloudCase):
         self.assertEqual({line.split("\t")[0] for line in self.printed("kvb-org-route/route.py", "classes", "--matrix", self.matrix)}, {name for name, _, _ in self.CLASSES})
 
     def test_without_the_spawn_log_the_answer_still_comes(self):
-        shutil.rmtree(self.skills / "kvb-org-perform")
-        done = self.run_script("kvb-org-route/route.py", "resolve", "lookup", "--harness", "claude-code", "--log", "find it")
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertIn("not logged", done.stderr)
+        for gone in ("kvb-org-organize", "kvb-org-perform"):
+            shutil.rmtree(self.skills / gone)
+            done = self.run_script("kvb-org-route/route.py", "resolve", "lookup", "--harness", "claude-code", "--log", "find it")
+            self.assertEqual((done.returncode, "not logged" in done.stderr, "model: " in done.stdout), (0, True, True), done.stderr)
 
 
 class TestPerform(CloudCase):
@@ -149,6 +135,14 @@ class TestPerform(CloudCase):
         (self.home / "session" / "subagent-model.jsonl").symlink_to(elsewhere)
         self.assertTrue(self.printed(self.LOG, "followup", "--description", "d", "--text", "t")[0].startswith("pending: "))
         self.assertEqual(elsewhere.read_text(encoding="utf-8"), "")
+
+    def test_without_the_folder_of_the_session_one_sentence_says_what_to_set(self):
+        (self.skills / "kvb-org-organize" / "scripts" / "councilroot.py").unlink()
+        done = self.run_script(self.LOG, "report")
+        self.assertEqual((done.returncode, done.stdout, len(done.stderr.splitlines())), (1, "", 1), done.stderr)
+        self.env["SUBAGENT_MODEL_LOG"] = str(self.home / "log.jsonl")
+        self.printed(self.LOG, "followup", "--description", "d", "--text", "t")
+        self.assertTrue((self.home / "log.jsonl").is_file())
 
     def test_the_guard_of_the_laptop_stays_whatever_the_variable_says(self):
         shutil.copy2(SKILLS / "kvb-org-organize" / "scripts" / "nofollow.py", self.skills / "kvb-org-organize" / "scripts")
@@ -174,6 +168,7 @@ class RepositoryCase(CloudCase):
         self.env["GIT_CONFIG_GLOBAL"] = os.devnull
         self.repo = self.base / "repo"
         self.git("init", "--quiet", "--initial-branch", "cloud/mine", str(self.repo), folder=self.base)
+        self.folder = self.repo
         for name in ("a.py", "b.py"):
             (self.repo / name).write_text("1\n", encoding="utf-8")
         self.head = self.committed("start")
@@ -222,6 +217,7 @@ class TestParallel(RepositoryCase):
                 done = self.run_script(*case)
                 self.assertEqual((done.returncode, done.stdout), (1, ""), done.stderr)
                 self.assertTrue(done.stderr.startswith("brief: refused: "))
+        self.assertEqual([self.run_script(*self.asked("one"), *wrong).returncode for wrong in (("--class", "nope"), ("--caller", "gpt"))], [2, 2])
 
     def test_a_file_of_a_running_lane_is_named_as_the_lane_names_its_own(self):
         self.lane("one")
@@ -250,10 +246,6 @@ class TestParallel(RepositoryCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("kvb-org-route is not installed", done.stderr)
 
-    def handed(self, *source: object) -> subprocess.CompletedProcess:
-        script = self.skills / "kvb-org-parallel" / "scripts" / "handback.py"
-        return subprocess.run([sys.executable, "-I", str(script), *map(str, source)], cwd=self.repo, env=self.env, capture_output=True, text=True, check=False)
-
     def test_the_answer_a_brief_asks_for_is_accepted_and_scores_only_with_the_score_skill(self):
         tree = self.lane("one")
         for scored in (False, True):
@@ -265,7 +257,7 @@ class TestParallel(RepositoryCase):
                 asked = self.printed(*self.asked("one"))
                 block = [line if line.startswith("Score: ") else re.sub(r"<.+>", "x", line) for line in asked[asked.index("Hand-back:"):]]
                 self.git("commit", "--quiet", "--allow-empty", "--message", "\n".join(["fix: repair a", "", *block]), folder=tree)
-                done = self.handed("lane/one")
+                done = self.run_script("kvb-org-parallel/handback.py", "lane/one")
                 self.assertEqual(done.returncode, int(scored), done.stderr)
                 self.assertEqual("lacks Score" in done.stderr, scored)
 
@@ -273,7 +265,7 @@ class TestParallel(RepositoryCase):
         tree = self.lane("one")
         (tree / "a.py").write_text("2\n", encoding="utf-8")
         self.committed(f"fix: repair a\n\n{HAND_BACK}", folder=tree)
-        handed = self.handed("lane/one")
+        handed = self.run_script("kvb-org-parallel/handback.py", "lane/one")
         self.assertEqual((handed.returncode, handed.stdout), (0, HAND_BACK), handed.stderr)
         folder = self.scratch / "lanes" / "one"
         folder.mkdir(parents=True)
@@ -292,13 +284,10 @@ class TestParallel(RepositoryCase):
 
 
 class TestCoordinate(RepositoryCase):
-    OVERLAP = "kvb-org-coordinate/overlap.py"
-
     def setUp(self):
         super().setUp()
         self.git("remote", "add", "origin", "https://github.com/o/r.git")
         self.git("update-ref", "refs/remotes/origin/main", "HEAD")
-        self.folder = self.repo
         (self.bin / "gh").write_text(FAKE_GH.replace("{python}", sys.executable), encoding="utf-8")
         (self.bin / "gh").chmod(0o755)
         self.pulls = [self.pull(1, "cloud/mine", "o/r", self.head)]
@@ -313,8 +302,7 @@ class TestCoordinate(RepositoryCase):
 
     def overlap(self, *args: str) -> subprocess.CompletedProcess:
         (self.bin / "answers.json").write_text(json.dumps(self.answers), encoding="utf-8")
-        script = self.skills / "kvb-org-coordinate" / "scripts" / "overlap.py"
-        return subprocess.run([sys.executable, "-I", str(script), *args], cwd=self.folder, env=self.env, capture_output=True, text=True, check=False, timeout=60)
+        return self.run_script("kvb-org-coordinate/overlap.py", *args)
 
     def posts(self) -> list[list[str]]:
         file = self.bin / "posts.jsonl"
@@ -437,6 +425,18 @@ class TestCoordinate(RepositoryCase):
         done = self.overlap("--tell")
         self.assertEqual((done.returncode, done.stdout, self.posts()), (1, "", []))
         self.assertIn("PR 2", done.stderr)
+
+    def test_a_head_counts_as_ones_own_once_it_is_pulled_and_after_it_is_amended(self):
+        self.other(2, "cloud/same", [{"filename": "c.py"}])
+        self.write("c.py")
+        self.committed("not pushed yet")
+        added = self.pulls[0]["head"]["sha"] = self.git("commit-tree", "-p", self.head, "-m", "update branch", f"{self.head}^{{tree}}")
+        self.assertEqual(self.overlap().returncode, 1)
+        self.git("merge", "--quiet", "--no-edit", added)
+        self.assertEqual(self.named(), ["2"])
+        self.pulls[0]["head"]["sha"] = self.git("rev-parse", "HEAD")
+        self.git("commit", "--quiet", "--amend", "--message", "amended, not pushed yet")
+        self.assertEqual(self.named(), ["2"])
 
     def test_a_list_github_cuts_off_is_no_answer(self):
         self.other(2, "cloud/huge", [{"filename": f"z/{number}"} for number in range(3000)])
