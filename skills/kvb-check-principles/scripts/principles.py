@@ -359,6 +359,8 @@ def collect(args: argparse.Namespace) -> list[Hit]:
             path: Target(base / path, frozenset(lines)) for path, lines in changed.items() if (base / path).is_file()
         }
         targets.update(named_target(args, root, base, name) for name in args.file)
+        data = changed_lines.nul_files({name: target.path for name, target in targets.items() if known(name)})
+        targets = {name: target for name, target in targets.items() if name not in data}
         shown = {str(target.path.resolve()): name for name, target in targets.items()}
         scan = Scan(base, scratch, targets, shown, args)
         if args.base is not None:

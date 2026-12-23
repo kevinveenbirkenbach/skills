@@ -119,11 +119,15 @@ def git(root: Path, *args: str, env: dict[str, str] | None = None) -> str:
     return git_bytes(root, *args, env=env).decode("utf-8", "replace")
 
 
-def read(path: Path) -> str:
+def content(path: Path) -> bytes:
     try:
-        return path.read_text(encoding="utf-8", errors="replace")
+        return path.read_bytes()
     except OSError as error:
         raise ScanError(f"{path}: {error.strerror}") from error
+
+
+def read(path: Path) -> str:
+    return io.TextIOWrapper(io.BytesIO(content(path)), encoding="utf-8", errors="replace").read()
 
 
 def branch_text(path: Path) -> str:
@@ -131,10 +135,7 @@ def branch_text(path: Path) -> str:
         ScanError: the file cannot be read, or holds a lone carriage return,
             at which Python ends a line and git does not.
     """
-    try:
-        text = path.read_bytes().decode("utf-8", "replace").replace("\r\n", "\n")
-    except OSError as error:
-        raise ScanError(f"{path}: {error.strerror}") from error
+    text = content(path).decode("utf-8", "replace").replace("\r\n", "\n")
     if "\r" in text:
         raise ScanError(f"{path}: a carriage return inside a line, so no line number is sure; write it as an escape")
     return text
@@ -255,11 +256,21 @@ def new_bytes(root: Path, sides: Sides, new: str) -> bytes:
     file = root / new
     if not sides.on_disk(root, new):
         return run_git(root, ("cat-file", "blob", f":0:{new}"), sides.env).stdout
-    return file.read_bytes() if file.is_file() and not file.is_symlink() else b""
+    return content(file) if file.is_file() and not file.is_symlink() else b""
 
 
 def leave_out(path: str, reason: str) -> None:
     print(f"{path!r} {reason}", file=sys.stderr)
+
+
+def nul_files(files: dict[str, Path]) -> set[str]:
+    """Returns:
+        The names of the files that hold a NUL byte, each also on stderr.
+    """
+    found = {name for name, file in files.items() if b"\0" in content(file)}
+    for name in sorted(found):
+        leave_out(name, BYTES)
+    return found
 
 
 def unread(root: Path, sides: Sides, reader: Reader, old: str, new: str) -> str:
@@ -364,9 +375,7 @@ def branch_lines(root: Path, base: str, reader: Reader) -> dict[str, set[int]]:
                 "git sparse-checkout disable"
             )
     files = {path: lines for path, lines in added.items() if (root / path).is_file() and not (root / path).is_symlink()}
-    data = {path for path in files if reader.text_only(path) and b"\0" in (root / path).read_bytes()}
-    for path in sorted(data):
-        leave_out(path, BYTES)
+    data = nul_files({path: root / path for path in files if reader.text_only(path)})
     return {path: lines for path, lines in files.items() if path not in data}
 
 

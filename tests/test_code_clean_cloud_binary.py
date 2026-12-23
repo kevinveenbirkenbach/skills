@@ -104,14 +104,14 @@ class TestBinary(CloudCase):
             (self.repo / name).unlink()
 
     def test_a_nul_byte_in_an_older_line_counts_too(self):
-        clip = self.repo / "clip.js"
-        clip.write_bytes(b"\0\n")
+        clip, older = self.repo / "clip.js", b"// one\n" * 2000 + b"\0\n"
+        clip.write_bytes(older)
         self._commit({"cart.py": "x = 1\n"})
         self._git("push", "-q", "origin", "topic:other")
         self._git("fetch", "-q", "origin")
-        clip.write_bytes(b"\0\n// jscpd" + b":ignore-start\n")
+        clip.write_bytes(older + b"// jscpd" + b":ignore-start\n")
         self._git("add", ".")
-        for mode in (("--base", "origin/other"), ("--staged",), ()):
+        for mode in (("--base", "origin/other"), ("--staged",), (), ("--file", "clip.js")):
             for script in (COMMENTS, PRINCIPLES):
                 with self.subTest(mode=mode, script=script.name):
                     done = self._run(script, *mode)
@@ -161,6 +161,15 @@ class TestBinary(CloudCase):
         for mode in MODES:
             with self.subTest(mode=mode):
                 self.assertEqual(self._run(COMMENTS, *mode).returncode, 2)
+
+    @unittest.skipIf(os.geteuid() == 0, "root reads every file")
+    def test_a_file_nobody_may_read_is_no_pass_and_no_crash(self):
+        self._write({"cart.js": COMMENT})
+        self._git("add", ".")
+        self._git("update-index", "--assume-unchanged", "cart.js")
+        (self.repo / "cart.js").chmod(0)
+        done = self._run(COMMENTS, "--base", "origin/main")
+        self.assertEqual((done.returncode, done.stdout, len(done.stderr.splitlines())), (2, "", 1), done.stderr[-300:])
 
     def test_a_waiver_with_a_nul_byte_still_counts(self):
         self._commit({".nocheck": "# nocheck: coding -- agreed\n# \0\n"})
