@@ -261,7 +261,7 @@ class TestHotfix(CloudCase):
 
     def test_a_changed_line_counts_as_a_literal_and_no_hit_a_mute_line_and_an_unknown_base_each_have_their_exit(self):
         self.git(self.repo, "fetch", "-q", "--unshallow", "origin")
-        self.commit(self.seed, {"src/a.py": "limit = int(raw['max.size(kb)'])\n"}, "fix: a")
+        self.commit(self.seed, {"src/a.py": "limit = int(raw['max.size(kb)'])\n", **{f"{name}/conftest.py": "A = 1\n" for name in "abcd"}}, "fix: a")
         self.git(self.seed, "push", "-q", "origin", "main")
         for args, code, said in (
             (("--line", "KeyError: 'max.size(kb)'", "--base", "main"), 0, "change max.size(kb)"),
@@ -274,6 +274,9 @@ class TestHotfix(CloudCase):
             (("--line", "make: *** Error 2", "--base", "main"), 2, "--term"),
             (("--line", self.LINE, "--base", "nowhere"), 2, "nowhere"),
         ):
+            (("--line", "ERROR conftest.py:3: 'maxxsize(kb)'", "--base", "main"), 2, "more than 3 files are called conftest.py"),
+            (("--line", "ERROR conftest.py:3: boom", "--term", "conftest.py", "--base", "main"), 0, "file d/conftest.py"),
+            (("--line", "E  'foo\n' != 'maxxsize(kb)'", "--term", "maxysize\n\n", "--base", "main"), 3, "terms: maxysize, maxxsize(kb)\n"),
             with self.subTest(args=args):
                 done = self.repairs(*args)
                 self.assertEqual(done.returncode, code, done.stderr)

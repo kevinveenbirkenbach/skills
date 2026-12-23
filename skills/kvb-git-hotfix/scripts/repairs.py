@@ -15,7 +15,8 @@ Output:
 
 Exit codes:
     0 at least one commit, 3 none, 2 a shallow clone, a line that names
-    nothing, a base git cannot fetch or a usage error.
+    nothing, nothing found while stderr names what was not looked for, a
+    base git cannot fetch or a usage error.
 """
 
 from __future__ import annotations
@@ -35,7 +36,7 @@ NONE = 3
 WORD = re.compile(r"[\w.@+/-]+")
 NAME = re.compile(r"[A-Za-z_]\w{4,}")
 MIXED = re.compile(r"[A-Za-z0-9]_[A-Za-z0-9]|[a-z][A-Z]")
-QUOTED = re.compile(r"(?:(?<!\w)|(?<=\b[bBuUrRfF]))'([^'\s][^']{2,79})'|\"([^\"\s][^\"]{2,79})\"|`([^`\s][^`]{2,79})`")
+QUOTED = re.compile(r"(?:(?<!\w)|(?<=\b[bBuUrRfF]))'([^'\s][^'\n]{2,79})'|\"([^\"\s][^\"\n]{2,79})\"|`([^`\s][^`\n]{2,79})`")
 COLOUR = re.compile(r"\x1b?\[\d[\d;]*m|\x1b\[m")
 SPECIAL = re.compile(r"([][\\.*+?^$|(){}])")
 
@@ -78,17 +79,23 @@ def longest(token: str, ends: dict[str, list[str]]) -> list[str]:
     return next((ends[end] for end in endings(token) if end in ends), [])
 
 
-def files(line: str, terms: list[str], tracked: set[str]) -> list[str]:
+def mentions(line: str, ends: dict[str, list[str]], stems: dict[str, list[str]]) -> list[tuple[str, list[str]]]:
+    paths = [(token, longest(token.rstrip("."), ends)) for token in WORD.findall(line)]
+    return paths + [(name, stems.get(name, [])) for name in NAME.findall(line) if MIXED.search(name)]
+
+
+def files(line: str, terms: list[str], tracked: set[str]) -> tuple[list[str], list[str]]:
     """Returns:
-        The tracked files whose path ends like a path in the line, however
-        long its foreign beginning is, or like a term, and those a name in
-        the line is the stem of; a name more than SAME files share says nothing and is left
-        out.
+        The tracked files whose path ends like a term or like a path in the
+        line, however long its foreign beginning is, and those a name in the
+        line is the stem of; then the names of the line more than SAME files
+        share, whose files are left out.
     """
     ends, stems = known(tracked)
-    found = [longest(token.rstrip("."), ends) for token in (*terms, *WORD.findall(line))]
-    found += [stems.get(name, []) for name in NAME.findall(line) if MIXED.search(name)]
-    return [path for same in found if len(same) <= SAME for path in same]
+    asked = [path for term in terms for path in longest(term.rstrip("."), ends)]
+    rest = {name: same for name, same in mentions(line, ends, stems) if not set(same) <= set(asked)}
+    clear = [path for same in rest.values() if len(same) <= SAME for path in same]
+    return asked + clear, [name for name, same in rest.items() if len(same) > SAME]
 
 
 def literals(line: str) -> list[str]:
@@ -113,16 +120,32 @@ def hits(newer: str, terms: list[tuple[str, str]]) -> dict[str, list[str]]:
     return found
 
 
-def named(args: argparse.Namespace, ref: str) -> list[tuple[str, str]]:
-    tracked = {path for tree in ("HEAD", ref) for path in git("ls-tree", "-r", "-z", "--full-tree", "--name-only", tree).split("\0") if path}
-    paths = files(args.line, args.term, tracked)
+def files_of(*trees: str) -> set[str]:
+    return {path for tree in trees for path in git("ls-tree", "-r", "-z", "--full-tree", "--name-only", tree).split("\0") if path}
+
+
+def named(args: argparse.Namespace, ref: str) -> tuple[list[tuple[str, str]], bool]:
+    """Returns:
+        What to look for, and whether that is all the line and the terms name.
+    """
+    paths, crowded = files(args.line, args.term, files_of("HEAD", ref))
+    if crowded:
+        print(plain(f"repairs: more than {SAME} files are called {', '.join(crowded)}; to look for them give a path or the name with --term"), file=sys.stderr)
     terms = [*(("literal", term) for term in args.term), *(("file", path) for path in paths), *(("literal", text) for text in literals(args.line))]
     unique = list(dict.fromkeys(terms))
     if not unique:
         fail("the line names no file, function or quoted text; quote the line that does, or name one with --term")
     if len(unique) > TERMS:
         print(f"repairs: only the first {TERMS} of {len(unique)} terms are looked for", file=sys.stderr)
-    return unique[:TERMS]
+    return unique[:TERMS], not crowded and len(unique) <= TERMS
+
+
+def lines_of(terms: list[str]) -> list[str]:
+    """Returns:
+        The terms line by line, as git takes every line of a pattern for a
+        pattern of its own and an empty one for a match of everything.
+    """
+    return [part.strip() for term in terms for part in term.splitlines() if part.strip()]
 
 
 def main() -> int:
@@ -132,12 +155,13 @@ def main() -> int:
     parser.add_argument("--term", action="append", default=[])
     args = parser.parse_args()
     args.line = COLOUR.sub("", args.line.encode(errors="replace").decode())
+    args.term = lines_of(args.term)
     if git("rev-parse", "--is-shallow-repository").strip() == "true":
         fail("this clone is shallow, so older commits would pass for newer ones: git fetch --unshallow origin")
     ref = f"refs/remotes/origin/{args.base}"
     git("fetch", "--quiet", "origin", f"+refs/heads/{args.base}:{ref}")
     newer = f"HEAD..{ref}"
-    terms = named(args, ref)
+    terms, whole = named(args, ref)
     print(plain(f"terms: {', '.join(term for _, term in terms)}"))
     order = {sha: place for place, sha in enumerate(git("rev-list", newer).split())}
     found = hits(newer, terms)
@@ -148,7 +172,7 @@ def main() -> int:
     if len(ranked) > SHOWN:
         print(f"... {len(ranked) - SHOWN} more, name the broken part with --term")
     print(f"repairs: {len(ranked)} of {len(order)} newer commits of origin/{args.base} touch it")
-    return 0 if ranked else NONE
+    return 0 if ranked else NONE if whole else 2
 
 
 if __name__ == "__main__":
