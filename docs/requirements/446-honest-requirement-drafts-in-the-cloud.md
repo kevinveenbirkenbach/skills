@@ -158,45 +158,91 @@ flowchart TD
 A stand-in for `cloud-agent` records the calls in these runs; the real one is
 not on the base yet.
 
-- [ ] A fresh agent with a typo to correct ends with `not-needed` and the
+- [x] A fresh agent with a typo to correct ends with `not-needed` and the
       reason, and writes no file.
-- [ ] A fresh agent with a change that 340 covers ends with `not-needed` and
+      Evidence: fresh subagent "a typo task"; log of the stand-in:
+      `not-needed`, "Repair: corrects the misspelled word ..."; `git status`
+      and `git log`: no new file, no new commit.
+- [x] A fresh agent with a change that 340 covers ends with `not-needed` and
       names 340, and writes no file.
-- [ ] A fresh agent with a small new feature pushes a linted draft and its
+      Evidence: fresh subagent "a covered change"; log of the stand-in:
+      `not-needed`, "340 - Cloud Lane for Delegated Tasks: decision 3 and ...";
+      `git status` and `git log`: no new file, no new commit.
+- [x] A fresh agent with a small new feature pushes a linted draft and its
       index line, with both decision sections and without a question that
       stops it; no heading claims "operator-confirmed".
-- [ ] A fresh agent whose task needs a public name runs
+      Evidence: fresh subagent "a small feature"; log of the stand-in: `clean`,
+      "447 - Length of the Budget List", no `ask`; `git log` of its remote: the
+      draft and the index line; `markdownlint-cli2`: 0 issues; `grep
+      operator-confirmed`: nothing.
+- [x] A fresh agent whose task needs a public name runs
       `cloud-agent ask --operator public-name` and goes on to a pushed draft
       with the result `open`.
+      Evidence: fresh subagent "a hard to undo decision"; log of the stand-in:
+      `ask` with `public-name`, then `open`, "447 - Skills from PyPI; open: the
+      name ..."; `git log` of its remote: the draft.
 
 ### The number
 
-- [ ] Two open pull requests that both add 003 give 004, and the output names
+- [x] Two open pull requests that both add 003 give 004, and the output names
       both.
-- [ ] With 001, 002 and 005 the next number is 006.
-- [ ] A project without numbers gets `number: none` and the reason.
-- [ ] Without `gh`, with HTTP 502 or with an answer that is no JSON the script
+      Evidence:
+      `test_two_open_pull_requests_that_both_add_one_leave_the_number_behind_both`;
+      `python3 -m pytest -q tests/test_create_requirement.py`: 29 passed.
+- [x] With 001, 002 and 005 the next number is 006.
+      Evidence: `test_a_gap_stays_a_gap_and_ten_is_more_than_nine`; `python3 -m
+      pytest -q tests/test_create_requirement.py`: 29 passed.
+- [x] A project without numbers gets `number: none` and the reason.
+      Evidence:
+      `test_a_project_without_numbers_gets_none_and_the_reason_without_a_look_at_github`;
+      `python3 -m pytest -q tests/test_create_requirement.py`: 29 passed.
+- [x] Without `gh`, with HTTP 502 or with an answer that is no JSON the script
       exits 0, stderr starts with `warning:`, and the number is the highest
       one read so far plus one, at least the one of the checkout.
-- [ ] When the answers take longer than 90 seconds in all, the script ends
+      Evidence:
+      `test_a_silent_github_gives_the_number_of_the_checkout_plus_one_and_a_warning`
+      and
+      `test_what_was_read_before_github_fell_silent_still_counts_and_the_warning_names_the_call`;
+      `python3 -m pytest -q tests/test_create_requirement.py`: 29 passed.
+- [x] When the answers take longer than 90 seconds in all, the script ends
       with that warning and the number read so far.
-- [ ] The prefix and the zeros follow the project: `REQ-0099` gives
+      Evidence: `test_a_slow_github_is_silent_once_the_time_is_up`; `python3 -m
+      pytest -q tests/test_create_requirement.py`: 29 passed.
+- [x] The prefix and the zeros follow the project: `REQ-0099` gives
       `REQ-0100`, `9` gives `10`.
-- [ ] 999999 in a pull request from another repository is named as left out,
+      Evidence: `test_prefix_and_width_follow_the_documents`; `python3 -m
+      pytest -q tests/test_create_requirement.py`: 29 passed.
+- [x] 999999 in a pull request from another repository is named as left out,
       and the number stays the one behind the project.
-- [ ] A pull request with a file in the place of the folder adds nothing, and
+      Evidence:
+      `test_a_number_a_stranger_sets_far_beyond_the_project_is_named_and_does_not_count`;
+      `python3 -m pytest -q tests/test_create_requirement.py`: 29 passed.
+- [x] A pull request with a file in the place of the folder adds nothing, and
       the ones after it are still read.
-- [ ] A new document whose number stands on a branch or in a pull request too
+      Evidence:
+      `test_a_file_in_the_place_of_the_folder_adds_nothing_and_stops_nothing`;
+      `python3 -m pytest -q tests/test_create_requirement.py`: 29 passed.
+- [x] A new document whose number stands on a branch or in a pull request too
       gives a line `taken:` with the place, also after the base came in.
-- [ ] In this repository the script names every pull request that is open.
+      Evidence: the tests of `TestATakenNumber`; `python3 -m pytest -q
+      tests/test_create_requirement.py`: 29 passed.
+- [x] In this repository the script names every pull request that is open.
+      Evidence: `next_number.py --repo .` against `gh api
+      repos/{owner}/{repo}/pulls?state=open`: the same 22 numbers on
+      2026-12-23.
 
 ### The skill
 
-- [ ] `wc -w` counts at most 600 words in `SKILL.md`.
-- [ ] `cloud/install.py` installs the skill with its script and `cloud.md`.
-- [ ] `git diff` of `SKILL.md` against the base shows four changes: the
+- [x] `wc -w` counts at most 600 words in `SKILL.md`.
+      Evidence: `wc -w skills/kvb-create-requirement/SKILL.md`: 597.
+- [x] `cloud/install.py` installs the skill with its script and `cloud.md`.
+      Evidence: `TestCloudInstall`; `python3 -m pytest -q
+      tests/test_create_requirement.py`: 29 passed.
+- [x] `git diff` of `SKILL.md` against the base shows four changes: the
       metadata, the way into `cloud.md`, the story, and the name of the queue
       command.
+      Evidence: `git diff 895030c1 -- skills/kvb-create-requirement/SKILL.md`:
+      these four and nothing else.
 
 ### Tests
 
@@ -204,6 +250,9 @@ not on the base yet.
   - [ ] `tests/test_create_requirement.py` is green, and red without
         `next_number.py`.
 - Integration:
-  - [ ] `TestCloudInstall` in the same file runs the real installer on the
+  - [x] `TestCloudInstall` in the same file runs the real installer on the
         skill, and is red without `cloud: true`.
+        Evidence: `TestCloudInstall`; `python3 -m pytest -q
+        tests/test_create_requirement.py`: 29 passed, and without the line
+        `cloud: true` 1 failed.
 - E2E: n/a: the four agents of the first group are the run from end to end.
