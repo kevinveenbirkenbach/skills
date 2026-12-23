@@ -2,6 +2,8 @@
 
 Usage:
     KVB_LIVEFAIL=FILE PYTHONPATH=<folder of this file> pytest -p livefail ...
+        (before any other -p: until it is loaded, queue.py of that folder
+        takes the place of the standard library's queue)
     livefail.py show FILE
 
 Environment:
@@ -29,9 +31,16 @@ import importlib.util
 import json
 import os
 import re
+import secrets
 import sys
-import time
+from collections.abc import Callable
+
+# Trip-wire: a failing test's report comes before its monkeypatch is undone, so what writes it is bound here.
+from json import dumps
+from os import close, write
+from os import open as open_fd
 from pathlib import Path
+from time import gmtime, strftime
 from types import ModuleType
 
 NAME = "livefail"
@@ -43,6 +52,7 @@ CHARS = 2000
 WINDOW = 2 * CHARS
 CUT = r"\.\.\.|\[\d+ chars\]"
 SHORTENED = re.compile(rf"[^\s'\"]+(?:{CUT})[^\s'\"]+")
+OF_SUBTESTS = re.compile(r"contains \d+ failed subtests?")
 LOADED = re.compile(rf"(?:^|\s)-p\s*{NAME}(?=\s|$)")
 
 
@@ -120,15 +130,25 @@ class Recorder:
     """The pytest hooks that write; registered in the process that reports, never in a pytest-xdist worker.
 
     Args:
-        path: the file named in VARIABLE.
+        taken: what withdraw() took out of the environment, VARIABLE among
+            it; it goes back at the end of the run.
     """
 
-    def __init__(self, path: str) -> None:
-        self.path = os.path.abspath(path)
-        self.file = None
+    def __init__(self, taken: dict[str, str]) -> None:
+        self.taken = taken
+        self.path = os.path.abspath(taken[VARIABLE])
+        self.patterns = None
         self.warned = False
         self.done: set[str] = set()
-        self.parents: set[str] = set()
+
+    def append(self, line: bytes) -> None:
+        # Trip-wire: opened for each line, because a test may close every descriptor and open files of its own;
+        # O_NONBLOCK, because a named pipe nobody reads would hold up the run.
+        file = open_fd(self.path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NONBLOCK, 0o600)
+        try:
+            write(file, line)
+        finally:
+            close(file)
 
     def warn(self, error: Exception) -> None:
         reporter = self.session.config.pluginmanager.get_plugin("terminalreporter")
@@ -140,72 +160,69 @@ class Recorder:
     def pytest_sessionstart(self, session: object) -> None:
         self.session = session
         try:
+            self.append(b"")
             self.patterns = leaks()
-            self.file = os.open(self.path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
         except Exception as error:  # noqa: BLE001 # nocheck: clean.tool-pragma -- ruff's default set holds BLE001; a raising hook would end the whole test run
             self.warn(error)
 
     def pytest_runtest_logreport(self, report: object) -> None:
         if report.when != "setup" or not report.passed:
             self.done.add(report.nodeid)
-        if not report.failed or self.file is None:
+        if not report.failed or self.patterns is None or isinstance(report.longrepr, str) and OF_SUBTESTS.fullmatch(report.longrepr):
             return
         try:
-            self.write(report)
+            self.append(dumps(self.row(report)).encode() + b"\n")
         except Exception as error:  # noqa: BLE001 # nocheck: clean.tool-pragma -- ruff's default set holds BLE001; a raising hook would end the whole test run
             self.warn(error)
 
-    def write(self, report: object) -> None:
-        """Args:
-            report: a failed report. The one pytest gives a test only because
-                subtests of it failed is left out: each of them has its line.
-        """
+    def row(self, report: object) -> dict:
+        name, bracket, parameters = report.nodeid.partition("[")
         subtest = report.head_line.removeprefix(report.location[2])
-        if subtest:
-            self.parents.add(report.nodeid)
-        elif report.nodeid in self.parents and report.when == "call" and isinstance(report.longrepr, str):
-            return
-        os.write(self.file, json.dumps({
-            "at": time.strftime("%Y-%m-%dT%H:%M:%S+00:00", time.gmtime()),
+        return {
+            "at": strftime("%Y-%m-%dT%H:%M:%S+00:00", gmtime()),
             "done": len(self.done),
             "all": self.session.testscollected,
-            "test": masked(report.nodeid + subtest, self.patterns, end=False),
+            "test": name + masked(bracket + parameters + subtest, self.patterns, end=False),
             "phase": report.when,
             "error": short(report, self.patterns),
-        }).encode() + b"\n")
+        }
 
     def pytest_unconfigure(self) -> None:
-        if self.file is not None:
-            os.close(self.file)
+        os.environ.update(self.taken)
 
 
 def own(entry: str) -> bool:
     return os.path.abspath(entry) == os.path.dirname(os.path.abspath(__file__))
 
 
-def withdraw() -> str | None:
+def withdraw() -> dict[str, str]:
     """Returns:
-        The value of VARIABLE, taken out of the environment with the rest
-        that loaded this plugin, so a program a test starts finds none of it.
+        The variables that loaded this plugin, with the values they had:
+        VARIABLE is gone from the environment now, the others are left
+        without this plugin, so a program a test starts finds none of it.
     """
     # Trip-wire: this folder holds a queue.py, which on PYTHONPATH takes the place of the standard library's queue.
     # The plugin must stay importable for a pytest-xdist worker, so on sys.path the folder goes last.
     sys.path.sort(key=own)
-    given = {
-        "PYTHONPATH": os.pathsep.join(entry for entry in os.environ.get("PYTHONPATH", "").split(os.pathsep) if not own(entry)),
-        "PYTEST_ADDOPTS": LOADED.sub("", os.environ.get("PYTEST_ADDOPTS", "")).strip(),
+    taken = {name: os.environ.pop(name) for name in (VARIABLE, "PYTHONPATH", "PYTEST_ADDOPTS") if name in os.environ}
+    left = {
+        "PYTHONPATH": os.pathsep.join(entry for entry in taken.get("PYTHONPATH", "").split(os.pathsep) if not own(entry)),
+        "PYTEST_ADDOPTS": LOADED.sub("", taken.get("PYTEST_ADDOPTS", "")),
     }
-    for name, value in given.items():
-        os.environ.pop(name, None)
-        if value:
-            os.environ[name] = value
-    return os.environ.pop(VARIABLE, None)
+    os.environ.update({name: value for name, value in left.items() if value})
+    return taken
 
 
 def pytest_addoption(pluginmanager: object) -> None:
-    path = withdraw()
-    if path:
-        pluginmanager.register(Recorder(path), f"{NAME}-recorder")
+    taken = withdraw()
+    if taken.get(VARIABLE):
+        pluginmanager.register(Recorder(taken), f"{NAME}-recorder")
+
+
+def placed(target: Path, make: Callable[[Path], object]) -> None:
+    new = target.with_name(f".{target.name}.{secrets.token_hex(8)}")
+    make(new)
+    new.replace(target)
 
 
 def environment(env: dict[str, str], path: Path) -> dict[str, str]:
@@ -214,27 +231,27 @@ def environment(env: dict[str, str], path: Path) -> dict[str, str]:
         path: the file its failures go to, in a folder that exists.
 
     Returns:
-        env with all that loads this plugin in every pytest of the job; env
-        itself, after a warning on stderr, when the folder refuses the link.
+        env with all that loads this plugin in every pytest of the job: a
+        folder beside path goes on PYTHONPATH that holds a link to this file
+        and names it as an installed pytest plugin. env itself, after a
+        warning on stderr, when that folder cannot be made.
     """
+    # Trip-wire: this file's own folder would give every Python of the job queue.py for the standard library's queue,
+    # and `-p livefail` in PYTEST_ADDOPTS would end every pytest of a job that sets a PYTHONPATH of its own.
+    source, path = Path(__file__).resolve(), path.absolute()
     folder = path.parent / NAME
-    link = folder / f"{NAME}.py"
+    link, info = folder / f"{NAME}.py", folder / f"{NAME}-1.dist-info"
     try:
-        folder.mkdir(mode=0o700, exist_ok=True)
-        if not link.exists():
-            # Trip-wire: on PYTHONPATH this file's own folder would give every Python of the job queue.py for the standard library's queue.
-            new = folder / f"{os.getpid()}.new"
-            new.symlink_to(Path(__file__).resolve())
-            new.replace(link)
+        for made in (folder, info):
+            made.mkdir(mode=0o700, exist_ok=True)
+        if link.resolve() != source or not (info / "entry_points.txt").exists():
+            placed(link, lambda new: new.symlink_to(source))
+            placed(info / "METADATA", lambda new: new.write_text(f"Name: {NAME}\nVersion: 1\n", encoding="utf-8"))
+            placed(info / "entry_points.txt", lambda new: new.write_text(f"[pytest11]\n{NAME} = {NAME}\n", encoding="utf-8"))
     except OSError as error:
         print(f"{NAME}: failures of this job show at its end only: {error}", file=sys.stderr)
         return env
-    return {
-        **env,
-        VARIABLE: str(path),
-        "PYTHONPATH": os.pathsep.join(filter(None, (env.get("PYTHONPATH"), str(folder)))),
-        "PYTEST_ADDOPTS": f"{env.get('PYTEST_ADDOPTS', '')} -p {NAME}".strip(),
-    }
+    return {**env, VARIABLE: str(path), "PYTHONPATH": os.pathsep.join(filter(None, (env.get("PYTHONPATH"), str(folder))))}
 
 
 def shown(row: dict) -> str:
@@ -257,11 +274,14 @@ def main(argv: list[str]) -> int:
     except (OSError, UnicodeError) as error:
         print(f"{NAME}: cannot read {file}: {error}", file=sys.stderr)
         return 2
+    sys.stdout.reconfigure(errors="replace")
     for number, line in enumerate(lines, start=1):
         try:
-            print(shown(json.loads(line)))
-        except (ValueError, KeyError, TypeError):
+            text = shown(json.loads(line))
+        except (ValueError, KeyError, TypeError, AttributeError):
             print(f"{NAME}: line {number} of {file} is no whole failure", file=sys.stderr)
+        else:
+            print(text)
     return 0
 
 

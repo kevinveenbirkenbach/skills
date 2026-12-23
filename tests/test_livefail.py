@@ -1,13 +1,16 @@
 from __future__ import annotations
 
 import collections
+import concurrent.futures
 import contextlib
+import datetime
 import importlib.util
 import io
 import json
 import os
 import queue
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -127,8 +130,11 @@ class TestLiveFile(LivefailCase):
         return early
 
     def test_every_failure_stands_in_the_file_while_a_later_test_still_runs(self):
+        begun = datetime.datetime.now(datetime.UTC).replace(microsecond=0)
         rows = self.read_while_running()
         self.assertEqual([(row["done"], row["all"]) for row in rows], [(2, 5), (3, 5), (4, 5)])
+        for row in rows:
+            self.assertTrue(begun <= datetime.datetime.fromisoformat(row["at"]) <= datetime.datetime.now(datetime.UTC), row["at"])
         self.assertEqual(self.live.stat().st_mode & 0o777, 0o600)
 
     @XDIST
@@ -191,6 +197,11 @@ class TestLiveFile(LivefailCase):
                     assert False
                 raise KeyError("more")
 
+            @pytest.mark.xfail(strict=True, raises=KeyError, reason="both")
+            def test_parts_and_mended(subtests):
+                with subtests.test("part", size=3):
+                    assert False
+
             def test_parts_only(subtests):
                 with subtests.test("only", size=2):
                     assert False
@@ -199,8 +210,37 @@ class TestLiveFile(LivefailCase):
         self.assertEqual([(row["test"].partition("::")[2], row["phase"]) for row in self.rows()], [
             ("test_twice", "call"), ("test_twice", "teardown"), ("test_mended", "call"),
             ("test_parts_and_more [first] (size=1)", "call"), ("test_parts_and_more", "call"),
+            ("test_parts_and_mended [part] (size=3)", "call"), ("test_parts_and_mended", "call"),
             ("test_parts_only [only] (size=2)", "call"),
         ])
+
+
+    def test_a_test_that_patches_what_writes_the_line_keeps_its_line(self):
+        self.made("""
+            import builtins, json, os, time
+            import pytest
+
+            def broken(*args, **kwargs):
+                raise OSError("patched")
+
+            @pytest.mark.parametrize("module, name", [(os, "write"), (os, "open"), (os, "close"), (json, "dumps"), (time, "gmtime"), (time, "strftime"), (builtins, "open")])
+            def test_patched(module, name, monkeypatch):
+                monkeypatch.setattr(module, name, broken)
+                assert False
+
+            def test_closed():
+                os.closerange(3, 256)
+                assert False
+        """)
+        self.run_made("-s", "-p", "livefail", env=self.loaded(self.live))
+        self.assertEqual(len(self.rows()), 8)
+
+    def test_each_run_of_one_process_writes(self):
+        self.made("def test_fails():\n    assert False\n")
+        twice = "import pytest, subprocess, sys; pytest.main(); pytest.main(); subprocess.run([sys.executable, '-m', 'pytest'])"
+        subprocess.run([sys.executable, "-c", twice], cwd=self.folder, env={**self.loaded(self.live), "PYTEST_ADDOPTS": "-p livefail"},
+                       stdout=subprocess.DEVNULL, check=True, timeout=DEADLINE)
+        self.assertEqual(len(self.rows()), 3)
 
 
 class TestTheRunStaysAsItIs(LivefailCase):
@@ -220,8 +260,9 @@ class TestTheRunStaysAsItIs(LivefailCase):
     def test_a_file_that_cannot_be_written_gives_one_warning_and_the_same_end(self):
         self.made(MADE)
         end = self.seen("-W", "error", env=self.plain)
-        for path in ("/dev/full", self.folder.parent / "missing" / "live.jsonl", self.folder):
-            with self.subTest(path=path):
+        os.mkfifo(self.folder.parent / "pipe")
+        for path in ("/dev/full", self.folder.parent / "pipe", self.folder.parent / "missing" / "live.jsonl", self.folder):
+            with self.subTest(path=str(path)):
                 code, out, err = self.seen("-W", "error", "-p", "livefail", env=self.loaded(path))
                 warnings = [line for line in out.splitlines() if line.startswith("livefail: ")]
                 self.assertEqual(len(warnings), 1, out)
@@ -316,6 +357,18 @@ class TestError(LivefailCase):
                 with self.subTest(test=row["test"], secret=name):
                     self.assertEqual(pieces_of(value, row["test"] + row["error"]), [])
 
+    def test_a_test_keeps_its_name_and_only_its_parameters_are_masked(self):
+        key = "ghp_" + random_text(36)
+        [row] = self.errors(f"""
+            import pytest
+
+            class TestHubAQrOfSha256X509V3:
+                @pytest.mark.parametrize("key", ["{key}"])
+                def test_p256_es256_v3_x509_a1(self, key):
+                    assert False
+        """)
+        self.assertEqual(row["test"], "test_made.py::TestHubAQrOfSha256X509V3::test_p256_es256_v3_x509_a1[[masked]]")
+
     def test_a_value_given_to_a_secret_name_is_replaced(self):
         [row] = self.errors("def test_config():\n    raise ValueError(\"password = 'plain-words-one-after-another'\")\n")
         self.assertEqual(row["error"].splitlines()[0], "ValueError: password = '[masked]'")
@@ -339,31 +392,58 @@ class TestJobEnvironment(LivefailCase):
         self.assertEqual(run.stdout.splitlines()[0], queue.__file__, run.stderr)
         self.assertEqual(named(self.rows()), FAILURES + collections.Counter(failure for failure in FAILURES if "test_fails" in failure[0]))
 
+    def test_a_job_with_a_path_of_its_own_runs_as_before(self):
+        self.made("def test_fails():\n    assert False\n")
+        env = load().environment(self.plain, self.live)
+        for command in (["env", "PYTHONPATH=.", sys.executable, "-m", "pytest"], [sys.executable, "-I", "-m", "pytest"]):
+            with self.subTest(command=" ".join(command)):
+                seen = [subprocess.run(command, cwd=self.folder, env=given, capture_output=True, text=True, check=False, timeout=DEADLINE) for given in (self.plain, env)]
+                self.assertEqual(*[(run.returncode, SECONDS.sub("s", run.stdout), run.stderr) for run in seen])
+
     def test_what_the_job_already_sets_stays(self):
         given = {"PYTHONPATH": "/a:/b", "PYTEST_ADDOPTS": "-q", "OTHER": "kept"}
         self.assertEqual(load().environment(given, self.live), {
-            "PYTHONPATH": f"/a:/b:{self.live.parent / 'livefail'}", "PYTEST_ADDOPTS": "-q -p livefail", "OTHER": "kept", "KVB_LIVEFAIL": str(self.live),
+            **given, "PYTHONPATH": f"/a:/b:{self.live.parent / 'livefail'}", "KVB_LIVEFAIL": str(self.live),
         })
 
-    def test_a_link_whose_file_is_gone_is_made_anew(self):
+    def test_a_link_to_another_or_no_file_is_made_anew(self):
         link = self.live.parent / "livefail" / "livefail.py"
         link.parent.mkdir()
-        link.symlink_to(self.folder / "gone.py")
-        load().environment(self.plain, self.live)
-        self.assertEqual(link.resolve(), LIVEFAIL)
-        self.assertEqual(list(link.parent.iterdir()), [link])
+        other = self.folder / "other.py"
+        other.touch()
+        for target in (other, self.folder / "gone.py"):
+            with self.subTest(target=target.name):
+                link.unlink(missing_ok=True)
+                link.symlink_to(target)
+                load().environment(self.plain, self.live)
+                self.assertEqual(link.resolve(), LIVEFAIL)
+
+    def test_jobs_that_start_at_once_all_get_the_plugin(self):
+        module = load()
+        with concurrent.futures.ThreadPoolExecutor(8) as pool:
+            for _ in range(20):
+                shutil.rmtree(self.live.parent / "livefail", ignore_errors=True)
+                given = list(pool.map(lambda _: module.environment(self.plain, self.live), range(8)))
+                self.assertEqual({env["KVB_LIVEFAIL"] for env in given}, {str(self.live)})
+        self.assertEqual(sorted(path.name for path in (self.live.parent / "livefail").iterdir()), ["livefail-1.dist-info", "livefail.py"])
+
+    def test_a_relative_file_is_the_same_for_a_job_in_another_folder(self):
+        with contextlib.chdir(self.live.parent):
+            env = load().environment(self.plain, Path(self.live.name))
+        self.assertEqual((env["KVB_LIVEFAIL"], env["PYTHONPATH"].split(os.pathsep)[-1]), (str(self.live), str(self.live.parent / "livefail")))
 
     def test_a_folder_that_refuses_the_link_leaves_the_job_as_it_was(self):
+        self.made("")
         told = io.StringIO()
         with contextlib.redirect_stderr(told):
-            env = load().environment(self.plain, self.folder / "missing" / "live.jsonl")
+            env = load().environment(self.plain, self.folder / "test_made.py" / "live.jsonl")
         self.assertEqual(env, self.plain)
         self.assertEqual(len(told.getvalue().splitlines()), 1)
 
 
 class TestShow(LivefailCase):
-    def show(self, path: Path) -> tuple[int, str, str]:
-        run = subprocess.run([sys.executable, str(LIVEFAIL), "show", str(path)], capture_output=True, text=True, check=False, timeout=DEADLINE)
+    def show(self, path: Path, **env: str) -> tuple[int, str, str]:
+        run = subprocess.run([sys.executable, str(LIVEFAIL), "show", str(path)], env={**self.plain, **env}, capture_output=True, text=True, check=False, timeout=DEADLINE)
         return run.returncode, run.stdout, run.stderr
 
     def test_it_prints_percent_test_and_first_line_and_names_a_cut_line(self):
@@ -376,6 +456,10 @@ class TestShow(LivefailCase):
         self.assertEqual(code, 0)
         self.assertEqual(out.splitlines(), [" 15 %  test_a.py::test_b  assert 1 == 2", "100 %  test_a.py::test_c  ?[31mred?"])
         self.assertIn("line 3 ", err)
+
+    def test_a_character_the_output_lacks_hides_no_failure(self):
+        self.live.write_text(json.dumps({"done": 1, "all": 2, "test": "test_a.py::test_caf\xe9", "error": "x"}), encoding="utf-8")
+        self.assertEqual(self.show(self.live, PYTHONIOENCODING="ascii"), (0, " 50 %  test_a.py::test_caf?  x\n", ""))
 
     def test_a_file_it_cannot_read_exits_2(self):
         code, out, err = self.show(self.live)
