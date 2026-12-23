@@ -122,17 +122,18 @@ LOOK = r"""
 """
 SKY = """(async () => {@HELPERS@@LOOK@
   const shown = await ready();
-  // Text stands bare when nothing but the outermost plate lies between it and the sky.
+  const main = document.getElementById("main");
+  // Text stands bare unless it lies on a small fill of its own, as on a pill, a key or a letter tile.
   const bare = (node) => {
-    let fills = 0;
-    for (let up = node; up && up.id !== "main"; up = up.parentElement) {
-      const style = getComputedStyle(up);
-      fills += rgba(style.backgroundColor)[3] > 0 || style.backgroundImage !== "none" ? 1 : 0;
+    for (let up = node; up && up !== main; up = up.parentElement) {
+      if (rgba(getComputedStyle(up).backgroundColor)[3] > 0 && up.getBoundingClientRect().width < main.clientWidth / 2) {
+        return false;
+      }
     }
-    return fills <= 1;
+    return true;
   };
   // A legend entry that is switched off is struck through and dimmed on purpose.
-  const texts = worded(document.getElementById("main")).filter((node) => !node.closest('[aria-pressed="false"]'));
+  const texts = worded(main).filter((node) => !node.closest('.legend-chip[aria-pressed="false"]'));
   // Text fails when the sky decides, reading on one sky and not on another, and bare text also when it reads on none.
   const weak = texts.map((node) => {
     const {ink, need} = inkOf(node);
@@ -196,7 +197,7 @@ TARGETS = """(async () => {@HELPERS@@LOOK@
   };
   const weak = boxes.filter(small).filter((one) => boxes.some((other) => other !== one && !one.node.contains(other.node) && !other.node.contains(one.node) && reach(one, other)))
     .map(({node, box}) => `${pathOf(node)} "${name(node).slice(0, 24)}" ${Math.round(box.width)}x${Math.round(box.height)}`);
-  return {shown, measured: boxes.length, weak};
+  return {shown, measured: boxes.length, inside: boxes.filter(({node}) => node.closest("#main")).length, weak};
 })()"""
 FOCUS = """(async () => {@HELPERS@@LOOK@
   const shown = await ready();
@@ -208,12 +209,14 @@ FOCUS = """(async () => {@HELPERS@@LOOK@
     });
   const found = [];
   let measured = 0;
+  let inside = 0;
   for (const node of controls) {
     node.focus({preventScroll: true});
     if (document.activeElement !== node || !node.matches(":focus-visible")) {
       continue;
     }
     measured += 1;
+    inside += node.closest("#main") ? 1 : 0;
     // The ring may be drawn by the control or, for a field in a frame or a face in a button, by a box around or inside it.
     const hosts = [node, ...all("*", node), ...[node.parentElement, node.parentElement && node.parentElement.parentElement].filter(Boolean)];
     const rings = hosts.map((host) => ({host, style: getComputedStyle(host)})).filter(({style}) => style.outlineStyle !== "none" && parseFloat(style.outlineWidth) >= 1.5 && rgba(style.outlineColor)[3] > 0.5);
@@ -249,7 +252,7 @@ FOCUS = """(async () => {@HELPERS@@LOOK@
     }
   }
   document.activeElement.blur();
-  return {shown, measured, weak: [...new Set(found)]};
+  return {shown, measured, inside, weak: [...new Set(found)]};
 })()"""
 PROSE = """(async () => {@HELPERS@@LOOK@
   await ready();
@@ -339,6 +342,7 @@ class TestUxReview(base.OrchestratorE2ECase):
         """
         self.assertTrue(found["shown"], found)
         self.assertGreaterEqual(found["measured"], 1, found)
+        self.assertGreaterEqual(found.get("inside", 1), 1, found)
         self.assertEqual(found["weak"], [], found)
 
     def test_text_keeps_its_contrast_on_every_sky(self):
