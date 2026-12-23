@@ -53,9 +53,9 @@ of `SKILL.md`.
 
    A file the lane was not given goes back too. Then the review of stage 5;
    without `kvb-think-dialectic` one fresh subagent of class `review-lens`
-   gets the diff and the claim in your own words, no `brief.py`, and tries to
-   refute it. Without `kvb-check-score` the score is `not measured`, and the
-   negative control and that review decide.
+   gets the diffs and the claims of the round in your own words, no
+   `brief.py`, and tries to refute it. Without `kvb-check-score` the score is
+   `not measured`, and the negative control and that review decide.
 6. **Join** one lane after the other on your own branch, never on another one.
    Write down the commit you start from, `<before>`:
 
@@ -64,10 +64,11 @@ of `SKILL.md`.
    git merge --no-ff -m "<type>(<scope>): <what the lane did>" lane/<task>
    ```
 
-   Run the tests of the joined state once, then push. When they are red, `git
-   reset --keep <before>` undoes the joins of this round: join the others
-   again and give the red lane back.
-7. **Tear down**, instead of `teardown.md`: save the hand-back as
+   The message has the form your task text asks for. Run the tests of the
+   joined state once, then push. When they are red, `git reset --keep
+   <before>` undoes the joins of this round: join the others again and give
+   the red lane back.
+7. **Tear down**, instead of `teardown.md`: save the whole answer as
    `<scratch>/<task>.txt` and run
 
    ```bash
@@ -76,16 +77,17 @@ of `SKILL.md`.
    ```
 
    Git keeps a worktree that holds untracked files: look at them, then
-   `--force`. After the last round remove `<scratch>` once your pull request
-   holds what its logs prove.
+   `--force`. After the last round put the table of the lanes into the text of
+   your pull request (`gh api repos/<owner>/<repo>/pulls/<number> --method
+   PATCH -F body=@<file>`) and remove `<scratch>` once it holds what the logs
+   prove.
 
 ## What else differs
 
 - **Below the bar** there is nobody to ask: leave the change out, keep its
   patch (`git format-patch --stdout HEAD..lane/<task>`) in the notes of your
-  handover, name it as a proposal in the text of your pull request (`gh api
-  repos/<owner>/<repo>/pulls/<number> --method PATCH -F body=@<file>`), and
-  put the question down with `cloud-agent ask --way "left out" --operator risk
+  handover, name it as a proposal in the text of your pull request, and put
+  the question down with `cloud-agent ask --way "left out" --operator risk
   "<question>"`.
 - **The line** is your draft pull request: merging it, a push to another
   branch, a release and a deploy belong to the operator.

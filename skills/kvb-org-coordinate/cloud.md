@@ -13,8 +13,8 @@ requests, what you have to say stands in yours.
 
    It compares them and everything your branch changes already with every
    other open pull request of `cloud/*`. `no files yet` names one that has
-   only just begun: read which folders its text claims with
-   `gh api repos/<owner>/<repo>/pulls/<number> --jq .body`.
+   only just begun: read which folders its text claims with `gh api
+   repos/<owner>/<repo>/pulls/<number> --jq .body`.
 2. **Name an overlap** on your own pull request, once per wording:
 
    ```bash
@@ -23,7 +23,8 @@ requests, what you have to say stands in yours.
 
    It needs your open draft pull request and writes nowhere else. What only
    their text claims goes into the text of yours: `gh api
-   repos/<owner>/<repo>/pulls/<own number> --method PATCH -F body=@<file>`.
+   repos/<owner>/<repo>/pulls/<own number> --method PATCH -F body=@<file>`
+   with a file that holds the whole text, old and new.
 3. **Read theirs before you go on**: `gh api
    repos/<owner>/<repo>/pulls/<number>/files --jq '.[] | .filename, .patch'`.
    Then take the way that keeps both: a new file beside the shared one, lines

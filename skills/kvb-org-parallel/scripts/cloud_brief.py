@@ -38,7 +38,7 @@ LIMITS = (
     "Evidence: targeted tests, a test for the new behaviour and a negative control that fails without the change; before and after numbers from one source.",
     "Copies, mutants and negative controls only in {lane}, which is removed after your hand-back; logs your report cites go to {logs}.",
 )
-ANSWER = "End your final message with this block of at most {lines} lines, and put the same lines into the body of your last commit; each label starts a line of its own, and no line in between is blank:"
+ANSWER = "End your final message with this block of at most {lines} lines, and put the same lines into the body of your last commit; each label starts a line of its own, no line in between is blank, and one blank line parts it from trailers:"
 
 
 class Refused(Exception):

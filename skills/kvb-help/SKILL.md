@@ -29,8 +29,8 @@ Name only what is really installed:
 
 - A skill counts when the session's listing holds it, plugins included, or
   when `find -L ~/.claude/skills .claude/skills -maxdepth 4 -name SKILL.md`,
-  run at the top of the repository, finds it and its head does not say
-  `cloud: false`. One that only the search finds has no slash command: it
+  run at the top of the repository, finds it and the `metadata` of its head does
+  not say `cloud: false`. One that only the search finds has no slash command: it
   works by reading its `SKILL.md`, and the table says so.
 - The `skills/` folder of a repository is source text, not an installed
   skill, unless a link in those two folders leads to it. A folder without a

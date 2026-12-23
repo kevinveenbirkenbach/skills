@@ -8,11 +8,12 @@ file counts.
 
 1. Write the goal and every check that proves it as a list of open boxes into
    the text of your draft pull request (`gh api
-   repos/<owner>/<repo>/pulls/<number> --method PATCH -F body=@<file>`); the
-   boxes are the key results. Enter the goal in the register of
-   `kvb-org-rasci`, `<topic>` being the name behind `cloud/` of your branch:
-   `rasci.py set <topic> --objective "<goal>"`. What the task text leaves open
-   you decide yourself: nobody is there to answer `kvb-think-listen`.
+   repos/<owner>/<repo>/pulls/<number> --method PATCH -F body=@<file>`, the
+   file holding the whole text, old and new); the boxes are the key results.
+   Enter the goal in the register of `kvb-org-rasci`, `<topic>` being the name
+   behind `cloud/` of your branch: `rasci.py set <topic> --objective
+   "<goal>"`. What the task text leaves open you decide yourself: nobody is
+   there to answer `kvb-think-listen`.
 2. `cloud-agent step <done> <all> "<what you do now>"` whenever a check is
    met. A new message comes up with any call: act on it and answer it with
    `cloud-agent answer <id> "<text>"`.
