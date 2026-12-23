@@ -102,7 +102,7 @@ PAGE = "per_page=30"
 ISSUES = "1000"
 GONE = ("HTTP 404", "HTTP 410")
 JOBS = ".jobs[] | {id, name, status, conclusion}"
-RUNS = ".workflow_runs[] | {id, status, conclusion}"
+RUNS = ".workflow_runs[] | {id, status}"
 CODEQL = ".[] | {number, rule: .rule.id, path: .most_recent_instance.location.path, line: .most_recent_instance.location.start_line}"
 SECRETS = ".[] | {number, type: .secret_type}"
 LOCATION = ".[0].details | {path, line: .start_line}"
@@ -327,13 +327,12 @@ def run_jobs(clients: Clients, state: dict, run_id: str, rules: dict) -> None:
     listing = out(clients, ["api", "--paginate", f"/repos/{state['repo']}/actions/runs/{run_id}/jobs?{PAGE}", "--jq", JOBS])
     for job in rows(listing):
         key = str(job["id"])
-        known = key in state["jobs"] and not REST.unread(state["jobs"][key]["line"], run_id)
-        if known or job["status"] != "completed" or job["conclusion"] not in CI.FAILED:
+        if key in state["jobs"] or job["status"] != "completed" or job["conclusion"] not in CI.FAILED:
             continue
         line = masked(job_line(clients, state["repo"], job, rules))[:LINE]
         label = job_label(job["name"], rules)
         text = CI.normalise(line)
-        state["jobs"][key] = {"fp": fingerprint(label, text, *REST.unread(line, run_id)), "label": label, "text": text, "line": line}
+        state["jobs"][key] = {"fp": fingerprint(label, text, *REST.unread(line, job)), "label": label, "text": text, "line": line}
 
 
 def scan_run(clients: Clients, state: dict) -> tuple[list[dict], bool]:

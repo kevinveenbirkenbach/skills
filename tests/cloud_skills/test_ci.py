@@ -99,7 +99,7 @@ def run(ident: int, conclusion: str | None) -> dict:
 
 
 def job(ident: int, conclusion: str) -> dict:
-    return {"id": ident, "name": f"deploy ({ident})", "status": "completed", "conclusion": conclusion}
+    return {"id": ident, "name": f"deploy ({ident})", "status": "completed", "conclusion": conclusion, "run_id": 8, "run_attempt": 1}
 
 
 def said(ident: int, login: str, body: str) -> dict:
@@ -278,12 +278,13 @@ class TestTrack(CloudCase):
         self.assertEqual((done.returncode, set(found)), (10, {"lint", "deploy"}), done.stderr)
         self.assertIn("log not readable, its cause is open", found["lint"])
         self.assertIn("rest: run 7 is red", done.stderr)
+        self.assertEqual(self.track("poll", target).stdout, "")
         self.answer(f"actions/runs?head_sha={HEAD}", {"items": [run(9, "failure")]})
-        self.answer("actions/runs/9/jobs", {"items": [{**job(4, "failure"), "name": "lint"}]})
-        for answer, text in ((barred, "log not readable"), ({"text": "##[error]unused import\n"}, "unused import")):
-            self.answer("actions/jobs/4/logs", answer)
+        for attempt in (1, 2):
+            self.answer("actions/runs/9/jobs", {"items": [{**job(3 + attempt, "failure"), "name": "lint", "run_id": 9, "run_attempt": attempt}]})
+            self.answer(f"actions/jobs/{3 + attempt}/logs", barred)
             self.track("add", "pr", REPO, "42")
-            self.assertIn(text, self.track("poll", target).stdout)
+            self.assertIn("log not readable", self.track("poll", target).stdout)
 
     def test_a_run_that_is_red_again_within_one_wait_is_said_to_be_red_again(self):
         self.red()

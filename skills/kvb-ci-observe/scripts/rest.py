@@ -61,6 +61,7 @@ ALERTS = re.compile(r"/(?:code|secret)-scanning/alerts")
 HEAD_RUNS = re.compile(r"/actions/runs\?head_sha=(\w+)")
 RUN_JOBS = re.compile(r"/actions/runs/(\d+)/jobs")
 RUN = re.compile(r"/actions/runs/(\d+)$")
+FIELDS = {HEAD_RUNS: ".workflow_runs[] | {id, status, conclusion}", RUN_JOBS: ".jobs[] | {id, name, status, conclusion, run_id, run_attempt}"}
 ENDS: dict[str, str | None] = {}
 NOTED: dict[str, str] = {}
 
@@ -426,8 +427,14 @@ def named(text: str) -> str:
 
 
 def rest(argv: list[str]) -> str:
+    """Returns:
+        The answer to a GET of argv; the runs of a commit and the jobs of a
+        run come with all of their FIELDS, as judge() and unread() need more
+        than the callers ask for.
+    """
     path = next(item for item in argv if item.startswith("/repos/"))
     jq = argv[argv.index("--jq") + 1] if "--jq" in argv else None
+    jq = next((fields for found, fields in FIELDS.items() if found.search(path)), jq)
     text = "".join(pages(path, jq)) if "--paginate" in argv else get(path, jq)
     if RUN_JOBS.search(path):
         text = named(text)
@@ -464,10 +471,10 @@ def tracked(argv: list[str]) -> tuple[int, str, str]:
     return code, stdout, stderr
 
 
-def unread(line: str, run_id: str) -> list[str]:
+def unread(line: str, job: dict) -> list[str]:
     """Returns:
-        [run_id] for the line tracked() gives a BARRED log, else []: that line
-        is the same for every cause, so only its run tells two of them apart,
-        and the log is worth another look.
+        What tells two jobs with the line tracked() gives a BARRED log apart,
+        as it is the same for every cause: the run and its attempt; [] for any
+        other line.
     """
-    return [run_id] if cloud() and UNREAD in line else []
+    return [str(job["run_id"]), str(job["run_attempt"])] if cloud() and UNREAD in line else []
