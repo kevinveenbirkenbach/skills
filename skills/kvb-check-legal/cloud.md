@@ -17,8 +17,9 @@ python3 <skill folder>/scripts/legal_scope.py --repo . --base origin/<branch the
 The script finds marks, addresses and packages. It names what it does not see,
 and of that you answer for your own work, by what you know and your own diff:
 whatever you copied from elsewhere gets its source written beside it in the
-file, then commit and run again. New personal data, a foreign brand name, a new
-container image or CI action is a row of its own.
+file, then commit and run again. New personal data, a foreign brand name, a
+package in a script header or an install command, a new container image or CI
+action is a row of its own.
 
 - **One line, `nothing licence-relevant`, on the first run**, and nothing of the
   above: the check is done, and no other file has to be read. Your report is

@@ -49,8 +49,8 @@ import legal_table as table
 
 LARGE = 8 << 20
 WIDE = 400
-KEPT = ("copyright", "licence text")
-COPIED = {(kind, "added") for kind in (*KEPT, "source", "vendored", "font", "picture", "binary", "text")}
+KEPT = ("copyright", "licence text", "source")
+COPIED = {(kind, "added") for kind in (*KEPT, "vendored", "font", "picture", "binary", "text")}
 TAG = re.compile(r"[A-Za-z][\w-]*")
 
 
@@ -95,7 +95,7 @@ class Branch:
         self.named: dict[tuple[str, str], list[manifests.Need]] = {}
         self.seen: dict[tuple[str, str], list[marks.Mark]] = {}
         self.forms = {path: form for path in (self.before | self.after) if (form := manifests.format_of(path))}
-        self.include()
+        self.beside = self.include()
         self.locks: dict[tuple[str, PurePosixPath], list[tuple[str, str]]] = {}
         for path in sorted(self.forms.keys() & self.after.keys()):
             self.locks.setdefault((self.forms[path].lock, PurePosixPath(path).parent), []).append((path, self.after[path]))
@@ -113,17 +113,34 @@ class Branch:
             named.setdefault((manifests.SETTINGS[name], folder), {}).update(manifests.redirected(self.text(self.after[path])))
         return named
 
-    def include(self) -> None:
-        """Take in the files that a requirements file names, whatever they
-        are called.
+    def include(self) -> dict[str, list[str]]:
+        """Take in the files that a requirements file or a pyproject.toml
+        names, whatever they are called.
+
+        Returns:
+            The indexes that count for each requirements file: pip applies
+            an option to all files it reads in one run.
         """
-        waiting = [path for path, form in self.forms.items() if form is manifests.REQUIREMENTS]
+        waiting = [path for path, form in self.forms.items() if form in manifests.INCLUDING]
+        runs, named = {path: {path} for path in waiting}, {}
         for path in waiting:
-            for name in manifests.included(self.text(self.after.get(path) or self.before[path])):
-                place = posixpath.normpath(posixpath.join(posixpath.dirname(path), name))
-                if place not in self.forms and (place in self.after or place in self.before):
-                    self.forms[place] = manifests.REQUIREMENTS
+            named[path], places = self.reading(path)
+            for place in places:
+                if place not in runs:
+                    runs[place], self.forms[place] = {place}, manifests.REQUIREMENTS
                     waiting.append(place)
+                run = runs[path] | runs[place]
+                runs |= dict.fromkeys(run, run)
+        return {path: [index for one in sorted(runs[path]) for index in named[one]] for path in waiting}
+
+    def reading(self, path: str) -> tuple[list[str], list[str]]:
+        """Returns:
+            The indexes a requirements file names, and the files that it or
+            a pyproject.toml takes in.
+        """
+        text = self.text(self.after.get(path) or self.before[path])
+        places = [posixpath.normpath(posixpath.join(posixpath.dirname(path), name)) for name in manifests.included(self.forms[path], text)]
+        return manifests.options(text) if self.forms[path] is manifests.REQUIREMENTS else [], [place for place in places if place in self.after or place in self.before]
 
     def form(self, path: str) -> manifests.Format | None:
         return self.forms.get(path) or manifests.format_of(path)
@@ -157,6 +174,7 @@ class Branch:
             The package with the registry it is installed from, as the nearest
             settings file beside or above path names it.
         """
+        need = next(manifests.behind(self.beside.get(path, []), [need]))
         scope = need.name.split("/")[0] if need.name.startswith("@") else ""
         for folder in PurePosixPath(path).parents:
             named = self.settings.get((need.registry, folder), {})
@@ -167,18 +185,26 @@ class Branch:
     def locked(self, need: manifests.Need, path: str) -> list[manifests.Need]:
         """Returns:
             What the nearest lockfile beside or above path pins for the
-            package, the package itself when no lockfile does.
+            package within the range, the package itself when it pins none.
         """
         above = [(need.registry, folder) for folder in PurePosixPath(path).parents if (need.registry, folder) in self.locks]
         nearest = self.locks[above[0]] if above else []
         pins = [pin for lock, blob in nearest for pin in self.needs(lock, blob, "the versions it pins cannot be read")]
-        return [pin._replace(part=need.part) for pin in pins if pin.name == need.name] or [need]
+        return [pin._replace(part=need.part) for pin in fitting(need, pins)] or [need]
+
+
+def fitting(need: manifests.Need, pins: list[manifests.Need]) -> list[manifests.Need]:
+    """Returns:
+        The pins of the package that its range lets in, and those from
+        another source, whose versions tell nothing here.
+    """
+    return [pin for pin in pins if pin.name == need.name and (pin.registry != need.registry or ranges.lets_in(need.asked, pin.version, need.registry))]
 
 
 def marked(branch: Branch, file: change.File) -> list[Row]:
     """Returns:
         The marks the change brings into a text, and the foreign copyright
-        lines and licence phrases it takes out of one that stays.
+        lines, licence phrases and sources it takes out of one that stays.
     """
     new, old = branch.marks(file.path, file.after), branch.marks(file.path, file.before)
     rows = [Row(mark.kind, file.path, mark.line, "added", mark.detail, "") for mark in surplus(new, old)]
@@ -257,10 +283,10 @@ def left_behind(branch: Branch, final: list[Row]) -> list[Row]:
         page of a commit in between.
     """
     held = {*branch.before.values(), *branch.after.values()}
-    told, rows = {(row.kind, row.detail) for row in final if row.detail}, []
+    told, rows = {(row.kind, row.path, row.detail) for row in final}, []
     for commit, file in change.passing(branch.repo, branch.start, branch.head):
         for row in [] if file.after in held or branch.form(file.path) else rows_of(branch, file, 0):
-            sign = (row.kind, row.detail or row.path)
+            sign = (row.kind, row.path, row.detail or ("" if row.kind == "vendored" else file.after))
             if (row.kind, row.change) in COPIED and sign not in told:
                 told.add(sign)
                 rows.append(row._replace(change=f"only in {commit[:10]}"))
@@ -271,7 +297,7 @@ def packages(branch: Branch) -> list[Package]:
     """Returns:
         Every package the change brings or raises, once with all its places.
     """
-    found: dict[tuple[str, str, str], Package] = {}
+    found: dict[tuple[str, str, str, str], Package] = {}
     for file in branch.files:
         if branch.form(file.path) and file.after:
             old = branch.needs(file.path, file.before, "what it named before cannot be read, so each package counts as new")
@@ -282,7 +308,7 @@ def packages(branch: Branch) -> list[Package]:
 
 
 def gathered(found: dict, need: manifests.Need, old: str, path: str) -> None:
-    key = (need.registry, need.name, need.version or need.asked)
+    key = (need.registry, need.name, need.version, "" if need.version else need.asked)
     if key not in found:
         found[key] = Package(need.registry, need.name, old, need.version, need.asked, [])
     found[key].where.append((path, need.part))
@@ -326,15 +352,19 @@ def spanned(asker: registry.Registry, ranged: list[Package]) -> dict[tuple[str, 
     """
     tagged = {package.asked for package in ranged if asker.name == manifests.NPM and TAG.fullmatch(package.asked)}
     lists = asker.each(asker.versions, [package.name for package in ranged if package.asked not in tagged])
-    spans = {}
-    for package in ranged:
-        held = lists.get(package.name)
-        try:
-            span = Span(package.asked, "", "") if held is None else Span("", "", str(held)) if isinstance(held, registry.Unanswered) else Span(*ranges.ends(held, package.asked, asker.name == manifests.CRATES), "")
-        except ValueError as error:
-            span = Span("", "", str(error))
-        spans[package.registry, package.name, package.asked] = span
-    return spans
+    return {(package.registry, package.name, package.asked): Span(package.asked, "", "") if package.asked in tagged else within(package, lists[package.name]) for package in ranged}
+
+
+def within(package: Package, held: list[str] | registry.Unanswered) -> Span:
+    """Args:
+        held: the versions of the package, or why nobody could read them.
+    """
+    if isinstance(held, registry.Unanswered):
+        return Span("", "", str(held))
+    try:
+        return Span(*ranges.ends(held, package.asked, package.registry), "")
+    except ValueError as error:
+        return Span("", "", str(error))
 
 
 def stated(package: Package, spans: dict[tuple[str, str, str], Span], told: dict[tuple[str, str, str], registry.Answer]) -> dict:

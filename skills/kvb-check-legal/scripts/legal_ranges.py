@@ -8,6 +8,7 @@ from typing import NamedTuple
 Release = tuple[int, ...]
 
 TERM = re.compile(r"(\^|~=|~|={1,3}|!=|<=|>=|<|>|)\s*v?(\d+(?:\.(?:\d+|[xX*]))*|[xX*])((?:[-+.]?[A-Za-z][\w.+-]*|[-+][\w.+-]+)?)")
+REST = re.compile(r"\d+|[a-z]+")
 HYPHEN = re.compile(r"(\d\S*)\s+-\s+(\d\S*)")
 RELEASED = re.compile(r"v?(?:\d+!)?(\d+(?:\.\d+)*)(.*)")
 FINAL = re.compile(r"(?:[.-]?post.*|\+.*)?")
@@ -35,22 +36,27 @@ def full(numbers: Release) -> Release:
     return (*numbers, *(0,) * PARTS)[:PARTS]
 
 
-def term(sign: str, named: str, bare_is_caret: bool) -> Term:
+def term(sign: str, named: str, registry: str) -> Term:
     """Args:
         named: the version of the condition, perhaps with a wildcard.
-        bare_is_caret: whether a version without a sign stands for all that
-            are compatible with it, as Cargo reads it.
+        registry: whose rules count. For crates a version without a sign
+            stands for all that are compatible with it; for pypi `<=1` ends
+            at 1.0, for the others before 2.0.
     """
     numbers = tuple(int(part) for part in named.split(".") if part.isdigit())
     start = full(numbers)
     if not numbers:
         return Term(sign, start, NEVER)
-    at = fixed("^" if sign == "" and bare_is_caret else sign, numbers, named[-1] in "xX*")
+    whole = named[-1] in "xX*" or (len(numbers) < 3 and sign in (("", "=") if registry == "pypi" else ("", "=", "<=", ">")))
+    at = fixed("^" if sign == "" and registry == "crates" else sign, numbers, whole)
     return Term(sign, start, full((*start[:at], start[at] + 1)))
 
 
-def fixed(sign: str, numbers: Release, wildcard: bool) -> int:
-    """Returns:
+def fixed(sign: str, numbers: Release, whole: bool) -> int:
+    """Args:
+        whole: whether the numbers name all releases that start with them.
+
+    Returns:
         The place of the last number that may not grow without leaving what
         the condition names.
     """
@@ -59,10 +65,10 @@ def fixed(sign: str, numbers: Release, wildcard: bool) -> int:
         return next((index for index, number in enumerate(numbers) if number), last)
     if sign in ("~", "~="):
         return min(1, last) if sign == "~" else max(0, last - 1)
-    return last if wildcard or (last < 2 and sign in ("", "=")) else PARTS - 1
+    return last if whole else PARTS - 1
 
 
-def terms(asked: str, bare_is_caret: bool) -> list[list[Term]]:
+def terms(asked: str, registry: str) -> list[list[Term]]:
     """Returns:
         The alternatives of the range, each as conditions that hold together.
 
@@ -73,11 +79,23 @@ def terms(asked: str, bare_is_caret: bool) -> list[list[Term]]:
     for way in re.split(r"\|\|?", HYPHEN.sub(r">=\1 <=\2", asked)):
         if TERM.sub("", way).strip(" ,"):
             raise ValueError(f"the range {asked} has a form this script does not know")
-        ways.append([term(sign, named, bare_is_caret) for sign, named, _ in TERM.findall(way)])
+        ways.append([term(sign, named, registry) for sign, named, _ in TERM.findall(way)])
     return ways
 
 
-def ends(versions: list[str], asked: str, bare_is_caret: bool) -> tuple[str, str]:
+def lets_in(asked: str, version: str, registry: str) -> bool:
+    """Returns:
+        Whether the version fits; a tag, or a range in no form known here,
+        lets in any.
+    """
+    try:
+        ways = terms(asked, registry)
+    except ValueError:
+        return True
+    return any(fits(release, ways) for _, release, _ in read(version))
+
+
+def ends(versions: list[str], asked: str, registry: str) -> tuple[str, str]:
     """Args:
         versions: every released version.
 
@@ -89,25 +107,28 @@ def ends(versions: list[str], asked: str, bare_is_caret: bool) -> tuple[str, str
     Raises:
         ValueError: no version fits, or the range cannot be read.
     """
-    ways = terms(asked, bare_is_caret)
-    fitting = [(final, release, version) for version in versions for final, release in read(version) if fits(release, ways)]
+    ways = terms(asked, registry)
+    fitting = [(*told, version) for version in versions for told in read(version) if fits(told[1], ways)]
     if not fitting:
         raise ValueError(f"no released version fits {asked}")
     pool = [entry for entry in fitting if entry[0]] or fitting
-    return max(pool)[2], min(pool)[2] if all(map(from_below, ways)) else ""
+    return max(pool)[-1], min(pool)[-1] if all(map(from_below, ways)) else ""
 
 
 def fits(release: Release, ways: list[list[Term]]) -> bool:
     return any(all(one.holds(release) for one in way) for way in ways)
 
 
-def read(version: str) -> list[tuple[bool, Release]]:
+def read(version: str) -> list[tuple[bool, Release, tuple]]:
     """Returns:
-        Whether the version is a final one, and its numbers; nothing for a
-        version without numbers.
+        Whether the version is a final one, its numbers, and what orders two
+        with the same numbers; nothing for a version without numbers.
     """
     found = RELEASED.fullmatch(version)
-    return [(bool(FINAL.fullmatch(found[2])), full(tuple(map(int, found[1].split(".")))))] if found else []
+    if not found:
+        return []
+    rest = tuple((0, int(part), "") if part.isdigit() else (1, 0, part) for part in REST.findall(found[2].lower()))
+    return [(bool(FINAL.fullmatch(found[2])), full(tuple(map(int, found[1].split(".")))), rest)]
 
 
 def from_below(way: list[Term]) -> bool:

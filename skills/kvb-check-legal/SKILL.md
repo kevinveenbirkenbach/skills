@@ -11,7 +11,7 @@ description: >
 Find what makes distributing the change unlawful, reading licences
 under German and EU law; not legal advice.
 
-**Cloud** (`CLAUDE_CODE_REMOTE=true`): follow only
+**Cloud** (e.g. `CLAUDE_CODE_REMOTE=true`): follow only
 `${CLAUDE_SKILL_DIR}/cloud.md`.
 
 Else read `${CLAUDE_SKILL_DIR}/checks.md` before step 2.

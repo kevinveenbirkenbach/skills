@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import subprocess
 from pathlib import Path
@@ -56,11 +57,10 @@ def commit(repo: Path, ref: str) -> str:
         ref: a remote branch counts before a tag of the same name, which git
             alone would take.
     """
-    try:
-        found = git(repo, "for-each-ref", "--format=%(objectname)", f"refs/remotes/{ref}").decode().split()
-        return git(repo, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{found[0] if found else ref}^{{commit}}").decode().strip()
-    except Refused as error:
-        raise Refused(f"{ref} names no commit in {repo}: name the base as origin/<branch>, after `git fetch origin <branch>:refs/remotes/origin/<branch>`") from error
+    for name in (f"refs/remotes/{ref}", ref):
+        with contextlib.suppress(Refused):
+            return git(repo, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{name}^{{commit}}").decode().strip()
+    raise Refused(f"{ref} names no commit in {repo}: name the base as origin/<branch>, after `git fetch origin <branch>:refs/remotes/origin/<branch>`")
 
 
 def span(repo: Path, base: str) -> tuple[str, str]:

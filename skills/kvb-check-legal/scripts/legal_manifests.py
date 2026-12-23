@@ -25,9 +25,10 @@ ELSEWHERE = re.compile(r"^(?:[a-z+]+:|\.{0,2}/|[\w.-]+/|[\w.-]+@[\w.-]+:)")
 PEP_508 = re.compile(r"\s*([A-Za-z0-9][\w.-]*)\s*(?:\[[^\]]*\])?\s*(@\s*\S+|[^;]*)")
 EXACT_PYPI = re.compile(r"={2,3}\s*([\w.!+-]+)")
 # pip takes any start of an option that is unique, and the short ones without a blank
-INDEX = re.compile(r"(?:-[if]|--(?:i|ex|f)[\w-]*)[\s=]*(\S+)")
+INDEX = re.compile(r"(?<!\S)(?:-[if]|--(?:i|ex|f)[\w-]*)[\s=]*(\S+)")
 SETTINGS = {".npmrc": NPM, ".yarnrc": NPM, ".yarnrc.yml": NPM, "uv.toml": PYPI, ".cargo/config.toml": CRATES, ".cargo/config": CRATES}
-SETTING = re.compile(r"""(?m)^\s*(?:(@[^:\s]+):)?(?:registry|npmRegistryServer|(?:default-|extra-)?index(?:-url)?|url)[ \t:=]+\[?\s*["']?([^\s"',\]]+)""")
+SETTING = re.compile(r"""(?m)^[ \t]*["']?(?:(@[^:\s]+):)?(?:registry|npmRegistryServer|(?:default-|extra-)?index(?:-url)?|url)["']?[ \t:=]+\[?\s*["']?([^\s"',\]]+)["']?((?:\s*,\s*["'][^"'\n]*["'])*)""")
+LISTED = re.compile(r"""["']([^"']+)["']""")
 INCLUDE = re.compile(r"(?m)^[ \t]*(?:-[rc]|--(?:r|c)[\w-]*)[ \t=]*([^\s#]+)")
 EDITABLE = re.compile(r"(?:-e|--editable)[\s=]+(.+)")
 ELSEWHERE_KEYS = ("git", "path", "url", "file", "registry", "registry-index", "source", "index")
@@ -57,10 +58,13 @@ def source(address: str) -> str:
         The public registry behind an address, else the address.
     """
     bare = re.sub(r"^(?:registry|sparse|git)\+", "", address)
-    parts = urlsplit(bare)
-    host = parts.hostname or ""
+    try:
+        parts = urlsplit(bare)
+        host, port = parts.hostname or "", parts.port
+    except ValueError:
+        return bare
     public = PUBLIC.get(host) or PUBLIC.get(f"{host}{parts.path.rstrip('/')}")
-    return public if public and "\\" not in address and parts.port in (None, 443) else bare
+    return public if public and "\\" not in address and port in (None, 443) else bare
 
 
 def redirected(settings: str) -> dict[str, str]:
@@ -68,7 +72,7 @@ def redirected(settings: str) -> dict[str, str]:
         The registry a settings file names, by the scope of the packages it
         serves, "" for all others; one beside the public registry counts.
     """
-    named = SETTING.findall(settings)
+    named = [(scope, address) for scope, first, others in SETTING.findall(settings) for address in (first, *LISTED.findall(others))]
     return dict(named) | {scope: address for scope, address in named if source(address) not in PUBLIC.values()}
 
 
@@ -207,14 +211,29 @@ def plain(name: str) -> str:
 def requirements(text: str) -> Iterator[Need]:
     whole = re.sub(r"\\\n", " ", re.sub(r"(?m)^[ \t]*#.*$", "", text))
     lines = [re.sub(r"(?:^|\s)#.*", "", line).strip() for line in whole.splitlines()]
-    yield from behind([index[1] for line in lines if (index := INDEX.match(line))], filter(None, map(requirement, lines)))
+    yield from behind(options(text), filter(None, map(requirement, lines)))
 
 
-def included(text: str) -> list[str]:
+def options(text: str) -> list[str]:
     """Returns:
-        The other files a requirements file names, as it writes them.
+        Where the options of a requirements file say to look for packages.
     """
-    return INCLUDE.findall(text)
+    return [index for line in re.sub(r"\\\n", " ", text).splitlines() if line.lstrip().startswith("-") for index in INDEX.findall(line)]
+
+
+def included(form: Format, text: str) -> list[str]:
+    """Returns:
+        The other requirements files that a file of either form names, as it
+        writes them.
+    """
+    if form is REQUIREMENTS:
+        return INCLUDE.findall(text)
+    try:
+        dynamic = at(tomllib.loads(text), "tool", "setuptools", "dynamic")
+        named = [table.get("file") or [] for table in (at(dynamic, "dependencies"), *at(dynamic, "optional-dependencies").values())]
+    except (ValueError, AttributeError):
+        return []
+    return [name for names in named for name in ([names] if isinstance(names, str) else names)]
 
 
 def behind(indexes: list[str], needs: Iterable[Need]) -> Iterator[Need]:
@@ -255,7 +274,19 @@ def pyproject(text: str) -> Iterator[Need]:
         listed |= {f"{part} {name}": wants for name, wants in tables.items()}
     for name, env in at(tool, "hatch", "envs").items():
         listed |= {f"hatch {name}": [*(env.get("dependencies") or []), *(env.get("extra-dependencies") or [])]}
-    yield from behind(indexes(tool), [*python_needs(listed, at(tool, "uv", "sources")), *poetry(at(tool, "poetry"))])
+    flit = at(tool, "flit", "metadata")
+    listed |= {"flit": flit.get("requires"), "flit dev": flit.get("dev-requires"), "rye": at(tool, "rye").get("dev-dependencies")}
+    listed |= {f"flit {name}": wants for name, wants in at(flit, "requires-extra").items()}
+    yield from behind(indexes(tool), [*python_needs(listed, at(tool, "uv", "sources")), *poetry(at(tool, "poetry")), *pixi(at(tool, "pixi"))])
+
+
+def pixi(data: dict) -> Iterator[Need]:
+    """Yields:
+        The packages of pixi, those of conda under a name nobody here asks.
+    """
+    for part, tables in {"pixi": data, **{f"pixi {name}": table for name, table in at(data, "feature").items()}}.items():
+        yield from table_needs(at(tables, "dependencies"), part, "conda")
+        yield from table_needs(at(tables, "pypi-dependencies"), part, PYPI)
 
 
 def python_needs(listed: dict[str, list], sources: dict) -> Iterator[Need]:
@@ -318,12 +349,12 @@ def pipfile(text: str) -> Iterator[Need]:
 
 def pipfile_lock(text: str) -> Iterator[Need]:
     data = json.loads(text)
-    indexes = {entry["name"]: source(entry["url"]) for entry in data["_meta"]["sources"]}
+    indexes = {entry["name"]: entry["url"] for entry in data["_meta"]["sources"]}
     for part, note in (("default", "lock"), ("develop", "lock, dev")):
         for name, entry in at(data, part).items():
-            version = str(entry.get("version") or "").lstrip("=")
-            origin = indexes.get(entry.get("index")) or (PYPI if version else json.dumps(entry))
-            yield Need(origin, plain(name), version, version, note)
+            version, index = str(entry.get("version") or "").lstrip("="), entry.get("index")
+            origin = source(indexes[index]) if index else PYPI if version else json.dumps(entry)
+            yield from behind([] if index else list(indexes.values()), [Need(origin, plain(name), version, version, note)])
 
 
 def python_lock(text: str) -> Iterator[Need]:
@@ -380,12 +411,13 @@ class Format(NamedTuple):
     lock: str
 
 
-REQUIREMENTS = Format(requirements, "")
+REQUIREMENTS, PYPROJECT = Format(requirements, ""), Format(pyproject, "")
+INCLUDING = (REQUIREMENTS, PYPROJECT)
 FORMATS = {
     "package.json": Format(package_json, ""), "package-lock.json": Format(package_lock, NPM), "npm-shrinkwrap.json": Format(package_lock, NPM),
     "yarn.lock": Format(yarn_lock, NPM), "pnpm-lock.yaml": Format(pnpm_lock, NPM),
     "*requirements*.txt": REQUIREMENTS, "*requirements*.in": REQUIREMENTS, "requirements*.lock": REQUIREMENTS, "*constraints*.txt": REQUIREMENTS,
-    "pyproject.toml": Format(pyproject, ""), "pipfile": Format(pipfile, ""), "pipfile.lock": Format(pipfile_lock, PYPI),
+    "pyproject.toml": PYPROJECT, "pipfile": Format(pipfile, ""), "pipfile.lock": Format(pipfile_lock, PYPI),
     "poetry.lock": Format(python_lock, PYPI), "uv.lock": Format(python_lock, PYPI), "pdm.lock": Format(python_lock, PYPI), "pylock*.toml": Format(python_lock, PYPI),
     "cargo.toml": Format(cargo_toml, ""), "cargo.lock": Format(cargo_lock, CRATES),
 }

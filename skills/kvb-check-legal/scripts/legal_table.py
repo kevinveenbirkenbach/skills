@@ -6,7 +6,7 @@ from collections import Counter
 
 ROWS = 30
 NAMED = 6
-UNSEEN = "copies without a mark, personal data, brand names in a text, hosts named without https://, container images and CI actions"
+UNSEEN = "copies without a mark, personal data, brand names in a text, hosts named without https://, packages in a script header or an install command, container images and CI actions"
 
 
 def cell(text: str) -> str:

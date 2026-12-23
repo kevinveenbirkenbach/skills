@@ -33,6 +33,7 @@ SILENCES = 6
 LIMIT = 64 << 20
 CHUNK = 1 << 16
 SHOWN = 120
+NO_LICENCE = {"unknown", "non-standard", "none"}
 LONGEST = 4000
 JSON, NPM_VERSIONS = "application/json", "application/vnd.npm.install-v1+json"
 ABSENT = "the registry has no such package or version"
@@ -141,9 +142,17 @@ def received(answer: http.client.HTTPResponse) -> bytes:
     return bytes(body)
 
 
+def named(licence: object) -> str:
+    """Returns:
+        The licence a field states, "" for a word that stands for none.
+    """
+    text = shown(licence or "", SHOWN)
+    return "" if text.casefold() in NO_LICENCE else text
+
+
 def npm_told(data: dict) -> tuple[str, str, str]:
     stated = [entry for field in (data.get("license"), data.get("licenses")) for entry in (field if isinstance(field, list) else [field])]
-    each = [shown(entry.get("type") if isinstance(entry, dict) else entry, SHOWN) for entry in stated if entry]
+    each = filter(None, [named(entry.get("type") or entry.get("name") or entry.get("url") if isinstance(entry, dict) else entry) for entry in stated])
     repository = data.get("repository")
     return data["version"], ", ".join(dict.fromkeys(each)), str((repository.get("url") if isinstance(repository, dict) else repository) or "")
 
@@ -151,7 +160,7 @@ def npm_told(data: dict) -> tuple[str, str, str]:
 def pypi_told(data: dict) -> tuple[str, str, str]:
     info = data["info"]
     classified = ", ".join(entry.split(" :: ")[-1] for entry in info.get("classifiers") or [] if entry.startswith("License :: "))
-    stated = shown(info.get("license_expression") or info.get("license") or "", SHOWN)
+    stated = named(info.get("license_expression") or info.get("license"))
     both = f"{stated} (classifier: {shown(classified, SHOWN)})" if stated and classified else stated + shown(classified, SHOWN)
     return info["version"], both, project_of(info)
 
@@ -163,7 +172,7 @@ def project_of(info: dict) -> str:
 
 def crates_told(data: dict) -> tuple[str, str, str]:
     entry, crate = data["version"], data.get("crate") or {}
-    return entry["num"], shown(entry.get("license") or "", SHOWN), str(entry.get("repository") or crate.get("repository") or "")
+    return entry["num"], named(entry.get("license")), str(entry.get("repository") or crate.get("repository") or "")
 
 
 TOLD = {"npm": npm_told, "pypi": pypi_told, "crates": crates_told}
