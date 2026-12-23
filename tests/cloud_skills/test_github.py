@@ -184,7 +184,9 @@ class TestBody(CloudCase):
     def test_a_text_that_would_close_an_issue_the_change_does_not_solve_is_refused(self):
         for text, stray in (
             ("Reported as: crash after closes #1", "#1"), ("does not yet fix: #13", "#13"), ("see fixes other/repo#12", "other/repo#12"),
-            ("Resolved https://github.com/me/demo/issues/5", "https://github.com/me/demo/issues/5"), ("this fixes #12", ""), ("fixes `#1`, not #2", ""), ("the words `fixes #1` stand there", ""),
+            ("Resolved https://github.com/me/demo/issues/5", "https://github.com/me/demo/issues/5"), ("fixes <https://github.com/o/r/issues/5>", "https://github.com/o/r/issues/5"),
+            ("the key `` ` `` fixes #13 in `` ` `` mode", "#13"), ("a \\` fixes #13 \\` b", "#13"), ("_Fixes #13_", "#13"), ("**Fixes** \\#13", "#13"), ("fixes [#13](x)", "#13"), ("Closes GH-13", "GH-13"),
+            ("this fixes #12", ""), ("fixes `#1`, not #2", ""), ("the words `fixes #1` stand there", ""), ("the words ``fix ` closes #1`` stand there", ""),
         ):
             with self.subTest(text=text):
                 done = self.render(SCORE, "--open", text)
@@ -192,12 +194,17 @@ class TestBody(CloudCase):
                 self.assertIn(f"also close {stray};" if stray else "", done.stderr)
                 self.out.unlink(missing_ok=True)
 
+    def test_the_repositorys_own_template_is_kept_whatever_its_example_says(self):
+        (self.repo / "pull_request_template.md").write_text("## Issues\n\n<!-- such as Closes #123 -->\n- [ ] linked\n", encoding="utf-8")
+        self.assertEqual(self.render(SCORE).returncode, 0)
+        self.assertIn("- [ ] linked", self.out.read_text(encoding="utf-8"))
+
     def test_a_missing_jinja2_is_named_with_the_command_that_installs_it(self):
         self.stand_in("bare/jinja2.py", "raise ImportError\n")
         self.env["PYTHONPATH"] = str(self.root / "bare")
         done = self.render(SCORE)
         self.assertEqual((done.returncode, self.out.exists()), (2, False))
-        self.assertIn("-m pip install --user jinja2", done.stderr)
+        self.assertIn("-m pip install jinja2", done.stderr)
 
 
 class TestIssues(CloudCase):

@@ -54,8 +54,9 @@ SEPARATORS = {"&&", "||", ";", "|", "&"}
 BODY_FILE = ("--body-file", "-F")
 INLINE = ("--body", "-b")
 REFUSED = 2
-CODE = re.compile(r"`[^`\n]*`")
-CLOSING = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b:?\s+((?:https://github\.com/)?[\w./-]{0,200}(?:#|/issues/)(\d+))", re.IGNORECASE)
+CODE = re.compile(r"(?<![\\`])(`+)(?!`)[^\n]*?(?<!`)\1(?!`)")
+MARKS = str.maketrans("", "", "*_~[<\\")
+CLOSING = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b:?\s+((?:https://github\.com/)?[\w./-]{0,200}?(?:#|/issues/|\bGH-)(\d+))", re.IGNORECASE)
 PR_CALL = re.compile(r"\bgh\s+pr\s+(create|edit)\b")
 
 
@@ -119,9 +120,9 @@ def cloud() -> bool:
 def strays(text: str, closes: list[int]) -> list[str]:
     """Returns:
         What GitHub would close on the merge of text beyond closes; code
-        marks keep a number from closing.
+        marks keep a number from closing, other markdown does not.
     """
-    found = (match.groups() for match in CLOSING.finditer(CODE.sub("", text)))
+    found = (match.groups() for match in CLOSING.finditer(CODE.sub("", text).translate(MARKS)))
     return sorted({whole for whole, number in found if whole != f"#{number}" or int(number) not in closes})
 
 
@@ -150,7 +151,7 @@ def render(args: argparse.Namespace) -> int:
     try:
         import jinja2
     except ImportError:
-        print(f"body: jinja2 is missing: {sys.executable} -m pip install --user jinja2", file=sys.stderr)
+        print(f"body: jinja2 is missing: {sys.executable} -m pip install jinja2", file=sys.stderr)
         return REFUSED
 
     environment = jinja2.Environment(autoescape=jinja2.select_autoescape(default_for_string=False), keep_trailing_newline=True, undefined=jinja2.StrictUndefined)
@@ -158,7 +159,8 @@ def render(args: argparse.Namespace) -> int:
         what=args.what, why=args.why, confidence=table, proven=args.proven, derived=args.derived, open_points=args.open,
         kept=kept_sections(args.repo), closes=args.closes, footer=args.footer,
     )
-    beyond = strays(text, args.closes) if cloud() else []
+    own = "\n".join((args.what, args.why, table, *args.proven, *args.derived, *args.open, *args.footer))
+    beyond = strays(own, args.closes) if cloud() else []
     if beyond:
         print(f"body: the merge would also close {', '.join(beyond)}; put the number in code marks, or name it with --closes when this change solves it", file=sys.stderr)
         return REFUSED
