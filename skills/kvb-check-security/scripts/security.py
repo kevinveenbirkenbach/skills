@@ -169,6 +169,7 @@ CORE_SHARE = 0.85
 SCAN_NICE = 10
 BAND_WAIT = 600
 CPUINFO = Path("/proc/cpuinfo")
+KEPT = ("LANG", "LC_ALL", "TMPDIR")
 KNOB = "MEDUSA_SCANNER_TIMEOUT"
 TIMEOUT = 900
 DEADLINE = 3600
@@ -602,6 +603,16 @@ def interpreter(medusa: str) -> list[str] | None:
     return words or None
 
 
+def surroundings(home: Path) -> dict[str, str]:
+    """Returns:
+        the environment medusa runs with: KEPT and the MEDUSA_* variables of
+        this one, home as HOME and no program on PATH. It still uses the
+        linters installed in its own Python environment.
+    """
+    kept = {name: value for name, value in os.environ.items() if name in KEPT or "MEDUSA_" in name}
+    return {**kept, "HOME": str(home), "PATH": os.devnull}
+
+
 def package(medusa: str, work: Path, env: dict[str, str]) -> Path | None:
     """Returns:
         the folder of the medusa package that medusa's own interpreter imports
@@ -984,7 +995,7 @@ def scan(
         names = copy(root, paths, tree)
         if not names:
             return 0, [], []
-        env = {**os.environ, "HOME": str(home), KNOB: str(timeout)}
+        env = {**surroundings(home), KNOB: str(timeout)}
         folder = package(medusa, work, env)
         known = rules(folder)
         if known is None:
@@ -1004,7 +1015,7 @@ def scan(
             return scanned, hit, missed
         await_band()
         code, out, lasted = medusa_run(
-            [medusa, "scan", str(tree), "--format", "json", "-o", str(reports), "--no-cache",
+            [*interpreter(medusa), medusa, "scan", str(tree), "--format", "json", "-o", str(reports), "--no-cache",
              "--workers", str(host_workers())],
             work, env, deadline,
         )

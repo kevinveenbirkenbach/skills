@@ -25,9 +25,9 @@ FAKE = """#!{shebang}
 import json, os, pathlib, re, sys, time
 args, here = sys.argv[1:], pathlib.Path(__file__).parent
 does = json.loads(here.joinpath("does.json").read_text())
-here.joinpath("given.json").write_text(json.dumps(dict(os.environ)))
-with here.joinpath("calls.txt").open("a") as calls:
-    calls.write(args[0] + "\\n")
+for name, line in (("given.txt", json.dumps(dict(os.environ))), ("calls.txt", args[0])):
+    with here.joinpath(name).open("a") as told:
+        told.write(line + "\\n")
 if args[0] == "secrets":
     if does.get("secrets") in (0, 1):
         sys.exit(does["secrets"])
@@ -172,17 +172,17 @@ class TestCloudScan(CloudCase):
         self.assertEqual(self.ended(self.scan(), 0, "clean"), "security 100 %, critical 0, high 0, medium 0, low 0, info 0")
 
     def test_without_medusa_the_result_is_open_and_names_the_install(self):
-        for path, reason in (("../pyvenv.cfg", "medusa has no environment of its own"), ("medusa", "medusa is missing")):
-            (self.bin / path).unlink()
-            result = self.scan()
-            self.assertRegex(self.ended(result, 4, "open") + result.stdout, rf"^no number: {reason}(?s:.)*; what helps: .*medusa-security==\d")
+        (self.bin / "medusa").unlink()
+        result = self.scan()
+        self.assertRegex(self.ended(result, 4, "open") + result.stdout, r"^no number: medusa is missing(?s:.)*; what helps: .*medusa-security==\d")
 
-    def test_medusa_gets_nothing_of_the_session_and_only_its_own_programs(self):
+    def test_medusa_gets_no_key_and_no_program_of_the_session(self):
         self.write("app.py", "print(2)\n")
-        self.program("../other", "#!/bin/sh\n")
-        self.ended(self.scan(SOME_TOKEN=KEY, PATH=f"{self.env['PATH']}:{self.bin.parent}"), 0, "clean")
-        given = json.loads((self.bin / "given.json").read_text(encoding="utf-8"))
-        self.assertEqual((KEY in given.values(), shutil.which("medusa", path=given["PATH"]) is None, shutil.which("other", path=given["PATH"])), (False, False, None))
+        for way, calls in (((), 2), (("--base", "main"), 3)):
+            with self.subTest(way=way):
+                self.assertEqual(self.scan(*way, SOME_TOKEN=KEY, MEDUSA_SOME="yes").returncode, 0)
+                given = [json.loads(line) for line in (self.bin / "given.txt").read_text(encoding="utf-8").splitlines()]
+                self.assertEqual([(KEY in env.values(), shutil.which("sh", path=env["PATH"]), env["MEDUSA_SOME"]) for env in given], [(False, None, "yes")] * calls)
 
     def test_a_scan_past_its_deadline_is_open_and_keeps_the_keys_found_before(self):
         self.write("app.py", f"key = '{KEY}'\n")

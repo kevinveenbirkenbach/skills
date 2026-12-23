@@ -52,7 +52,7 @@ import tempfile
 import time
 import traceback
 from collections import Counter
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import NamedTuple
@@ -81,7 +81,6 @@ INSTALL = (
 )
 DEADLINE = 3600
 BATCH = 500
-KEPT = ("CLAUDE_CODE_REMOTE", "HOME", "LANG", "LC_ALL", "TMPDIR")
 TEXT = 2000
 UNNAMED = "a rule without a fixed id"
 UNREADABLE = "medusa gives no readable report"
@@ -143,24 +142,6 @@ def shelf() -> ModuleType | None:
     return None
 
 
-@contextlib.contextmanager
-def alone(tool: Tool) -> Iterator[None]:
-    """While it lasts a program started here gets KEPT of this session's
-    environment, and as PATH the folder medusa itself lies in.
-
-    Args:
-        tool: its medusa.
-    """
-    before = dict(os.environ)
-    try:
-        os.environ.clear()
-        os.environ.update({name: before[name] for name in KEPT if name in before}, PATH=str(Path(tool.medusa).resolve().parent))
-        yield
-    finally:
-        os.environ.clear()
-        os.environ.update(before)
-
-
 def scanned(tool: Tool, version: Version) -> tuple[int, list[dict], set[str]]:
     """Returns:
         What security.scan() returns for the files within medusa's limits; to
@@ -170,9 +151,7 @@ def scanned(tool: Tool, version: Version) -> tuple[int, list[dict], set[str]]:
     paths = [name for name in there if within(version.root / name, tool.rules)]
     beyond = set(there) - set(paths) | {name for name in paths if not legible(version.root / name)}
     try:
-        store = shelf()
-        with alone(tool):
-            files, found, missed = security.scan(tool.medusa, version.root, paths, store, security.TIMEOUT, tool.left())
+        files, found, missed = security.scan(tool.medusa, version.root, paths, shelf(), security.TIMEOUT, tool.left())
     except security.Uncovered:
         return 0, [], set(there)
     except security.Incomplete as error:
@@ -195,9 +174,10 @@ def keys(tool: Tool, version: Version) -> tuple[int, list[dict], set[str]]:
 
 def secrets(tool: Tool, root: Path, names: list[str]) -> list[dict]:
     # Trip-wire: medusa writes every key it finds in plain text below HOME.
-    with tempfile.TemporaryDirectory(dir=tool.work) as home, alone(tool):
+    with tempfile.TemporaryDirectory(dir=tool.work) as home:
         done = subprocess.run(
-            [tool.medusa, "secrets", "scan", *(word for name in names for word in ("--path", str(root / name)))], cwd=home, env={**os.environ, "HOME": home},
+            [*security.interpreter(tool.medusa), tool.medusa, "secrets", "scan", *(word for name in names for word in ("--path", str(root / name)))],
+            cwd=home, env=security.surroundings(Path(home)),
             stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=tool.left(), check=False,
         )
         reports = sorted(Path(home).glob(".medusa/secrets-scan/secrets-*.json"))
@@ -292,13 +272,11 @@ def examined(result: Result, scope: Scope, deadline: int) -> None:
     medusa, until = shutil.which("medusa"), time.monotonic() + deadline
     if medusa is None:
         raise Stuck("medusa is missing", INSTALL)
-    if not Path(medusa).resolve().parents[1].joinpath("pyvenv.cfg").is_file():
-        raise Stuck("medusa has no environment of its own", INSTALL)
     with tempfile.TemporaryDirectory(prefix="kvb-security-cloud-") as scratch:
         # Trip-wire: a second stop signal may break off the clean-up of security.scan(), never that of this folder.
         tempfile.tempdir = scratch
         work = Path(scratch)
-        folder = security.package(medusa, work, {**os.environ, "HOME": scratch})
+        folder = security.package(medusa, work, security.surroundings(work))
         rules = security.rules(folder)
         if rules is None:
             raise Stuck(UNREADABLE, INSTALL, "medusa's own types, exclusions and limits")
