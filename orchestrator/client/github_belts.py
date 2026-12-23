@@ -281,7 +281,7 @@ def read_due(entries: dict[str, dict], sampler: Sampler) -> None:
             break
 
 
-# The annotation is quoted because a host with Python 3.10 cannot parse the star, and github.py and belts.py start there.
+# Exception: quoted, as Python 3.10 cannot parse the star and the timer jobs github.py and belts.py start there too.
 def sync(*sampled: "*tuple[Path, dict[str, str], Run, float, Callable[[Path], object], Callable[[Path, str], None]]") -> dict:
     """Args:
         sampled: the fields of Sampler in their order.
