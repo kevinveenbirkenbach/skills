@@ -67,6 +67,7 @@ KEYS = ("tag", "languages", "audience", "highlights", "leave_out", "channels", "
 MARKUP = (".html", ".htm")
 UNPUSHED = ("--not", "--remotes")
 UNSEEN = re.compile(r"<(style|script)\b.*?</\1\s*>|<!--.*?-->|<[^<>]*>", re.DOTALL | re.IGNORECASE)
+INLINE = re.compile(r"<(?:!--|/?(?:a|abbr|b|code|em|font|i|mark|s|small|span|strong|u|wbr)\b)", re.IGNORECASE)
 LINK_LENGTH = 23
 ENDS = ".,;:!?"
 EM_DASH = "\u2014"
@@ -301,10 +302,11 @@ def masked(text: str, facts: list[Fact]) -> str:
 
 def visible(tag: re.Match[str]) -> str:
     """Returns:
-        What a reader gets of a tag, a script or a comment: its alt and title.
+        What a reader gets of a tag: its alt and title, else a gap between words.
     """
     told_of = [] if tag[0].startswith("<!") else READ_ALOUD.findall(tag[0])
-    return "\n" * tag[0].count("\n") + " " + " ".join(" ".join(pair).strip().replace("\n", " ") for pair in told_of) + " " * bool(told_of)
+    words = " ".join(" ".join(pair).strip().replace("\n", " ") for pair in told_of)
+    return "\n" * tag[0].count("\n") + (f" {words} " if words else "" if INLINE.match(tag[0]) else " ")
 
 
 def seen(one: Draft, text: str) -> str:
@@ -393,7 +395,7 @@ def published(repo: Path, listen: str, facts: list[Fact]) -> Iterator[str]:
         yield from told(plain(VERSION.split(git(repo, "show", f"HEAD:{ENTRIES}"), maxsplit=1)[0]), facts, ENTRIES)
     elif any(channel.partition("/")[0] == CHANGELOG for channel in listed(listen, "channels")):
         yield f"{LISTEN}: asks for the {CHANGELOG}, HEAD holds no {ENTRIES}"
-    log = git(repo, "-c", "core.quotePath=false", "log", "--no-color", "--patch", "--unified=0", "--format=%x00%h%n%B%x00", "HEAD", *UNPUSHED)
+    log = git(repo, "-c", "core.quotePath=false", "log", "--no-color", "--patch", "--remerge-diff", "--unified=0", "--format=%x00%h%n%B%x00", "HEAD", *UNPUSHED)
     commits = COMMITTED.split(log)[1:]
     for name, words, patch in zip(commits[::3], commits[1::3], commits[2::3], strict=True):
         brought = plain("\n".join([words, *(line if line.startswith(("+", "diff ")) else "@" for line in patch.split("\n"))]))

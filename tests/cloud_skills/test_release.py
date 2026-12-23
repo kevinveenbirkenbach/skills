@@ -251,7 +251,7 @@ class TestDrafts(CloudCase):
     def test_an_open_fact_is_found_however_the_draft_writes_it(self):
         for fact, name, line in (*(("3,000", "blog/en.md", f"In {number} offices") for number in ("3000", "3.000", "3 000", "3\u202f000")), *(("0800 123 456", "blog/en.md", f"Call {number}") for number in ("0800-123-456", "**0800** 123 456", "0800 123\n  456")), ("3 000", "blog/en.md", "In 3,000 offices"), (CUSTOMER, "blog/en.md", "**Example** _Works_ uses it."), *((CUSTOMER, "blog/en.md", f"At {name}") for name in ("Example&nbsp;Works", "`Example` Works", "~~Example~~ Works", "Exam\u00adple Works", "Example\u2011Works", "#ExampleWorks", "Example Workss")),
                                  ("M\u00fcller", "blog/en.md", "At Mu\u0308llers"), (CUSTOMER, "blog/en.md", "> all of Example\n> Works use it"),
-                                 ("L'Atelier", "blog/en.md", "Chez L\u2019Atelier"), *(("Meyer-Works", "blog/en.md", f"At {name}") for name in ("Meyer Works", "Meyer-\n  Works", "Meyer\u2011Works")), ("M\u00fcller & Co", "newsletter/en.html", "<p>M&uuml;ller &amp;&nbsp;Co</p>"), *((CUSTOMER, "newsletter/en.html", f"<p>Fast{tail}") for tail in ("</p><!-- Example Works -->", " at <b>Example</b> Works</p>", '</p><a href="https://example.net/example-works">More</a>'))):
+                                 ("L'Atelier", "blog/en.md", "Chez L\u2019Atelier"), *(("Meyer-Works", "blog/en.md", f"At {name}") for name in ("Meyer Works", "Meyer-\n  Works", "Meyer\u2011Works")), ("M\u00fcller & Co", "newsletter/en.html", "<p>M&uuml;ller &amp;&nbsp;Co</p>"), *((CUSTOMER, "newsletter/en.html", f"<p>Fast{tail}") for tail in (" at Exam<b>ple</b> Wor<!-- x -->ks</p>", "</p><!-- Example Works -->", " at <b>Example</b> Works</p>", '</p><a href="https://example.net/example-works">More</a>'))):
             with self.subTest(line=line):
                 listen = MAILED if name.endswith("html") else LISTEN
                 self.write({**GOOD, "newsletter/en.html": "<p>Fast</p>\n", name: f"{line}\n", "listen.yml": listen.replace(CUSTOMER, fact)})
@@ -329,6 +329,21 @@ class TestDrafts(CloudCase):
                     self.assertEqual((done.returncode, done.stdout), (1, found), done.stderr)
                 self.push()
 
+    def test_a_merge_is_searched_for_what_it_adds_itself_not_for_what_it_brings_in(self):
+        self.git("switch", "--quiet", "--create", "next")
+        self.commit({"known.md": f"For {CUSTOMER}\n"}, "docs: known")
+        self.push()
+        self.git("switch", "--quiet", "main")
+        self.commit({"own.md": "For all\n"}, "docs: own")
+        self.write(GOOD)
+        for case, files, code in (("a clean merge", {}, 0), ("a word while merging", {"own.md": f"For {CUSTOMER}\n"}, 1)):
+            with self.subTest(case=case):
+                self.git("merge", "--quiet", "--no-commit", "--no-ff", "next")
+                self.commit(files, "docs: merge")
+                done = self.check(*NAMED)
+                self.assertEqual((done.returncode, done.stdout.count("a push would publish")), (code, code), done.stderr)
+                self.git("reset", "--quiet", "--hard", "HEAD~1")
+
     def test_two_changes_apart_are_no_fact(self):
         self.commit({"theme.txt": "color: red\na\nb\nc\n"}, "docs: theme")
         self.push()
@@ -371,6 +386,8 @@ class TestDrafts(CloudCase):
         self.assertEqual(done.stdout.splitlines(), ["newsletter/en.html:5: 41 is not in brief.yml", "newsletter/en.html:6: https://example.org/other is not in brief.yml"])
         self.write({**GOOD, "listen.yml": MAILED, "newsletter/en.htm": page})
         self.assertEqual(self.check(*NAMED, "newsletter/en.htm=5-5w").returncode, 0)
+        self.write({**GOOD, "listen.yml": MAILED, "newsletter/en.html": '<p><b>Rest</b>ore: <a href="https://example.org/releases/14">40</a>, not<br>90 s</p><p>at last</p>\n'})
+        self.assertEqual(self.check(*NAMED, "newsletter/en.html=7-7w").returncode, 0)
         self.write({**GOOD, "listen.yml": MAILED, "newsletter/en.html": "<p>1. Stop it<br>\n2. Update<br>\n3. Start it</p>\n"})
         self.assertEqual(self.check(*NAMED, "newsletter/en.html=5-9w").returncode, 0)
         self.write({**GOOD, "listen.yml": MAILED, "newsletter/en.html": page.replace("Back in", "Back &mdash;")})
