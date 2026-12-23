@@ -30,12 +30,12 @@ session (`CLAUDE_CODE_REMOTE=true`) the last section replaces steps 1 and 4.
 Name only what is really installed:
 
 - A skill counts when the session's listing holds it, plugins included, or
-  when `find -L ~/.claude/skills .claude/skills -maxdepth 4 -name SKILL.md`,
-  run at the top of the repository, finds it and the `metadata` of its head does
+  when `find -L ~/.agents/skills ~/.claude/skills .claude/skills -maxdepth 4
+  -name SKILL.md`, run at the top of the repository, finds it and the `metadata` of its head does
   not say `cloud: false`. One that only the search finds has no slash command: it
   works by reading its `SKILL.md`, and the table says so.
 - The `skills/` folder of a repository is source text, not an installed
-  skill, unless a link in those two folders leads to it. A folder without a
+  skill, unless a link in those folders leads to it. A folder without a
   `SKILL.md` holds stand-ins for tools of the laptop, no skill.
 - When a question names a skill that is not installed, say so first, tell what
   its source text says if there is one, and name an installed skill that does
