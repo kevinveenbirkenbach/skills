@@ -28,6 +28,12 @@ Output:
     after the baseline shows as `unreadable`.
     Errors go to stderr as `wait: <message>`.
 
+Cloud session (rest.py):
+    One call ends after nine minutes at the latest. What it saw last is kept
+    in the council's wait/ directory and is the baseline of the next call with
+    the same probes, which looks at once, so no change between two calls is
+    lost. A queue: or row: probe without its store cannot be read.
+
 Exit codes:
     10 a probe changed; 0 the timeout passed unchanged, nothing printed;
     3 a probe could not be read at the baseline; 2 usage error.
@@ -36,8 +42,10 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import importlib.util
 import json
+import os
 import re
 import subprocess
 import sys
@@ -64,6 +72,8 @@ def load(name: str, path: Path) -> ModuleType:
 
 
 COUNCIL = load("councilroot", SKILLS / "kvb-org-organize" / "scripts" / "councilroot.py")
+REST = load("rest", Path(__file__).resolve().with_name("rest.py"))
+STORES = {"queue": "queue.json", "row": "rasci.json"}
 
 
 class Pace(Protocol):
@@ -180,6 +190,37 @@ def snapshot(probes: Sequence[str], strict: bool) -> dict[str, str]:
     return values
 
 
+def kept(probes: Sequence[str]) -> Path:
+    name = hashlib.sha256("\n".join(probes).encode("utf-8")).hexdigest()
+    return Path(COUNCIL.directory(COUNCIL.root(), "wait")) / f"{name}.json"
+
+
+def first(probes: Sequence[str]) -> tuple[dict[str, str], bool]:
+    """Returns:
+        The baseline and whether it is the one the last call with these
+        probes left, as only a cloud session keeps it.
+    """
+    last = read_json(kept(probes)) if REST.cloud() else {}
+    return (last, True) if last else (snapshot(probes, True), False)
+
+
+def keep(probes: Sequence[str], values: dict[str, str]) -> None:
+    if REST.cloud():
+        path = kept(probes)
+        temp = path.with_name(f".{path.name}.{os.getpid()}")
+        temp.write_text(json.dumps(values), encoding="utf-8")
+        os.replace(temp, path)
+
+
+def unstored(probes: Sequence[str]) -> str | None:
+    """Returns:
+        The first queue: or row: probe whose store a cloud session does not
+        have, None on every other host: `absent` would read as done there.
+    """
+    missing = [probe for probe in probes if (name := STORES.get(probe.partition(":")[0])) and not (COUNCIL.root() / name).is_file()]
+    return missing[0] if missing and REST.cloud() else None
+
+
 def changes(before: dict[str, str], after: dict[str, str]) -> list[str]:
     return [f"{probe}: {before[probe]} -> {after[probe]}" for probe in before if after[probe] != before[probe]]
 
@@ -200,14 +241,18 @@ def watch(probes: Sequence[str], interval: float, timeout: float, pace: Pace, ou
     """
     end = pace.monotonic() + timeout
     try:
-        baseline = snapshot(probes, True)
+        baseline, look = first(probes)
+        keep(probes, baseline)
     except Unreadable as error:
         print(f"wait: {error}", file=sys.stderr)
         return UNREADABLE
-    while pace.monotonic() + interval <= end:
-        pace.sleep(interval)
-        lines = changes(baseline, snapshot(probes, False))
+    while look or pace.monotonic() + interval <= end:
+        if not look:
+            pace.sleep(interval)
+        look, now = False, snapshot(probes, False)
+        lines = changes(baseline, now)
         if lines:
+            keep(probes, now)
             print("\n".join(lines), file=out, flush=True)
             return CHANGED
     return UNCHANGED
@@ -231,7 +276,11 @@ def main(argv: Sequence[str]) -> int:
     if args.interval <= 0 or args.timeout < 0:
         print("wait: --interval must be positive and --timeout not negative", file=sys.stderr)
         return USAGE
-    return watch(args.probes, args.interval, args.timeout, time, sys.stdout)
+    gone = unstored(args.probes)
+    if gone:
+        print(f"wait: {gone}: this session has no such store, so there is nothing to wait for", file=sys.stderr)
+        return UNREADABLE
+    return watch(args.probes, *REST.capped("wait", args.interval, args.timeout), time, sys.stdout)
 
 
 if __name__ == "__main__":
