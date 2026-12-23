@@ -8,8 +8,8 @@ below replaces it.
 ## Step 1: what this session wrote
 
 There are no peers, and nobody remembers an earlier decision, so neither
-`transcend.py scan` nor its `mark` is needed. List the files yourself;
-`$scratch` holds the folders outside the repository you wrote to:
+`transcend.py scan` nor its `mark` is needed. List the files yourself; set
+`scratch` to the folders outside the repository you wrote to:
 
 ```bash
 find ${scratch:?} -type f -size -1000k \( -name '*.py' -o -name '*.sh' -o -name '*.js' -o -name '*.mjs' -o -name '*.ts' -o -perm -u+x \) \
@@ -17,7 +17,8 @@ find ${scratch:?} -type f -size -1000k \( -name '*.py' -o -name '*.sh' -o -name 
 git ls-files --others --exclude-standard
 ```
 
-Add the checks you ran inline: they stand in no file.
+Add by hand what stands in no script: the checks you ran inline and the numbers
+you noted.
 
 ## Step 3: pick by rule, ask nobody
 
@@ -34,20 +35,22 @@ Add the checks you ran inline: they stand in no file.
   personal data: a probe often holds one.
 - Show the negative control: take the guarded code back, see the test fail,
   restore it.
-- One commit per candidate on your own branch, with its path named. Nothing
-  stays uncommitted.
+- One commit per candidate, with its path named, pushed to your own branch at
+  once. Two tests that stand next to each other cannot be reverted alone: give
+  each its own place or file.
 
 ## At most three rounds
 
 A round is steps 1 to 4. Its numbers come from this machine: how many
-candidates are still open, how many tests of the repository pass and how many
-seconds they take, each before and after. For a carried benchmark also its
-number before and after. Stop after the third round, and earlier when no
-candidate is open or a round carried less than five percent of the open ones.
+candidates are open, that is neither carried, dropped nor asked about, how many
+tests of the repository pass and how many seconds they take, each before and
+after. For a carried benchmark also its number before and after. Stop after the
+third round, and earlier when no candidate is open or a round carried less than
+five percent of the open ones.
 
 ## Output
 
 The table goes into the description of the pull request, one row per candidate,
 dropped ones too, and below it one line per round:
 
-`Round <n>: open <before> -> <after>, tests <before> -> <after>, <seconds> s`
+`Round <n>: open <before> -> <after>, tests <before> -> <after>, seconds <before> -> <after>`
