@@ -70,7 +70,7 @@ class TestGithubBelts(unittest.TestCase):
         self.out = Path(scratch.name)
 
     def sync(self, github: GitHub, repos: list[str], now: float) -> tuple[list[str], list[str]]:
-        kept = facts.sync(self.out, {name: "ADMIN" for name in repos}, github, now, self.read, self.write)
+        kept = facts.sync(facts.Sampler(self.out, {name: "ADMIN" for name in repos}, github, now, self.read, self.write))
         found, unknown = facts.commit_facts(kept, now)
         stored, unknown_stored = facts.commit_facts(self.read(self.out / facts.OUTPUT), now)
         self.assertEqual((sorted(stored), unknown_stored), (sorted(found), unknown))
@@ -115,7 +115,7 @@ class TestGithubBelts(unittest.TestCase):
         github = GitHub({CORE: [(oid(2), NOW + 365 * DAY, f"b\n\n{DOCS}"), (oid(1), NOW - DAY, f"a\n\n{SKILLS}")]}, 100)
         self.sync(github, [CORE], NOW)
         github.branches[CORE].insert(0, (oid(3), NOW + 10, "c"))
-        kept = facts.sync(self.out, {CORE: "ADMIN"}, github, NOW + facts.FRESH, self.read, self.write)
+        kept = facts.sync(facts.Sampler(self.out, {CORE: "ADMIN"}, github, NOW + facts.FRESH, self.read, self.write))
         self.assertEqual(sorted(facts.commit_facts(kept, NOW + facts.FRESH)[0]), [(NOW - DAY, SKILLS), (NOW, DOCS)])
 
     def test_a_long_branch_is_read_page_by_page_over_runs_and_is_unknown_until_read_whole(self):
@@ -137,7 +137,7 @@ class TestGithubBelts(unittest.TestCase):
 
     def test_facts_read_whole_longer_than_stale_ago_are_unknown(self):
         github = GitHub({CORE: [(oid(1), NOW - DAY, f"a\n\n{SKILLS}")]}, 100)
-        kept = facts.sync(self.out, {CORE: "ADMIN"}, github, NOW, self.read, self.write)
+        kept = facts.sync(facts.Sampler(self.out, {CORE: "ADMIN"}, github, NOW, self.read, self.write))
         self.assertEqual(facts.commit_facts(kept, NOW + facts.STALE)[1], [])
         self.assertEqual(facts.commit_facts(kept, NOW + facts.STALE + 1)[1], [CORE])
 

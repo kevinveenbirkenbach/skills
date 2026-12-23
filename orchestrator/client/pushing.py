@@ -64,7 +64,7 @@ KEY_ID = re.compile(r"(?:0x)?([0-9A-Fa-f]{8,40})!?")
 @dataclass(frozen=True, slots=True)
 class Push:
     """Args:
-        The arguments of the module, in the order push() takes them.
+        The arguments of the module.
     """
 
     worktree: Path
@@ -252,11 +252,7 @@ def reviewed_line(bare: Path, order: Push, repo: str) -> list[str]:
     return [commit for commit, *_ in line]
 
 
-def push(*asked: "*tuple[Path, str, str, str, str, str, bool, tuple[str, ...], Callable[[str], str], Path]") -> str:
-    """Args:
-        asked: the fields of Push in their order, by position only.
-    """
-    order = Push(*asked)
+def push(order: Push) -> str:
     if not all(staged_diff.OBJECT_ID.fullmatch(oid) for oid in (order.sha, order.tree, order.expected)):
         raise Refused("the commit, the tree and the expected remote head must be full object ids")
     if not order.url or order.url.startswith("-") or "::" in order.url:

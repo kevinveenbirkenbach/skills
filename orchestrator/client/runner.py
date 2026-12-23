@@ -766,7 +766,7 @@ def details_target(key: object) -> dict | None:
         target = {"id": int(rest), "project": 1}
     else:
         return None
-    item = source_items.source_item("comment", source, target, "", {"body": "read"}, None)
+    item = source_items.source_item(source_items.SourceWrite(action="comment", source=source, target=target, base="", changes={"body": "read"}, not_before=None))
     return item if source_items.problem(item) is None else None
 
 

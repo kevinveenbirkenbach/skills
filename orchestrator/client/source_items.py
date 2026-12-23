@@ -65,11 +65,8 @@ class SourceWrite(NamedTuple):
     not_before: int | None
 
 
-def source_item(*write: "*tuple[str, str, dict, str, dict, int | None]") -> dict:
-    """Args:
-        write: the fields of SourceWrite in their order, by position only.
-    """
-    return {"kind": KIND, **SourceWrite(*write)._asdict()}
+def source_item(write: SourceWrite) -> dict:
+    return {"kind": KIND, **write._asdict()}
 
 
 def whole(value: object, low: int) -> bool:
