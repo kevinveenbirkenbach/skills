@@ -45,8 +45,8 @@ In one message:
   [--measure "<command>"]` in the background; read `run.md` first
   (its one queue hold, memory cap, left-out files, 50-file limit, catalogs).
   The `catalogs` lens checks generated gettext catalogs, never their
-  msgstr text. Where GitHub runs Quality on every pull request, a push
-  leaves `quality` to it; `secrets` runs here always.
+  msgstr text. A push leaves `quality`, and in the skills repository
+  `security`, to GitHub where it runs them; `secrets` runs here always.
 - **Judging lenses** (`reviewer` in SMALL, else `standards` and `legal`)
   with missing files: one subagent each, its brief exactly what
   `review.py brief --lens <name>` prints, on the model and effort it names;

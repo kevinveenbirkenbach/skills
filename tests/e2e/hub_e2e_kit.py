@@ -298,7 +298,7 @@ HELPERS = """
       const view = !route.view || Boolean(document.querySelector(route.screen === "rules" ? `#controls-${route.view.split("/").join("-")}:not([hidden])` : leaf === "resources/overview" ? "#main .res-panels" : panels.map((id) => `#main [data-panel="${id}"]`).join(", ")));
       return document.getElementById("main").getAttribute("aria-labelledby") === `tab-${route.screen}` && view;
     }, ms);
-    await sleep(0);
+    await sleep(0).then(() => until(() => !document.activeViewTransition, 4000));
     return Boolean(shown);
   };
   const controlsTab = async (id) => {

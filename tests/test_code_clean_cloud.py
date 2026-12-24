@@ -54,7 +54,10 @@ class TestBase(CloudCase):
         with (self.repo / "moved.py").open("a", encoding="utf-8") as file:
             file.write("\n\n" + COMMENT)
         line = len(OLD.splitlines()) + 4
-        self.assertEqual(self._places(COMMENTS, "--base", "origin/main"), [f"moved.py:{line}"])
+        for settings in ("", "*.py -diff\n"):
+            self._write({".gitattributes": settings})
+            with self.subTest(settings=settings):
+                self.assertEqual(self._places(COMMENTS, "--base", "origin/main"), [f"moved.py:{line}"])
 
     def test_links_and_nested_repositories_hold_no_added_line(self):
         self._commit({"new.py": "x = 1\n"})
@@ -110,31 +113,14 @@ class TestBase(CloudCase):
         (self.repo / "a.py").write_bytes(b"x = 'a'  # a\rb\n\n\n" + DEFAULT.encode())
         self._refused((COMMENTS, DEFAULTS, PRINCIPLES), "a.py")
 
-    def test_a_huge_file_is_named_and_the_rest_is_read(self):
-        with (self.repo / "disk.img").open("wb") as file:
-            file.truncate(2 * 1024**3)
+    def test_a_binary_file_of_a_known_type_opens_the_steps_and_keeps_the_hits(self):
         self._write({"cart.py": COMMENT})
-        done = self._run(COMMENTS, "--base", "origin/main")
-        self.assertEqual(done.stdout.split("\t")[0], "cart.py:2")
-        self.assertIn("disk.img", done.stderr)
-        (self.repo / "disk.img").unlink()
-        with (self.repo / "log.txt").open("wb") as file:
-            file.truncate(2**24 + 1)
-        done = self._run(CLEAN, "--base", "origin/main")
-        self.assertEqual((done.returncode, shlex.split(done.stdout.splitlines()[-1])[3:]), (2, ["open", "comments open, defaults open, principles open, quality 0"]))
-        self.assertIn("comments\thit\tcart.py:2", done.stdout)
-
-    def test_a_huge_file_git_calls_binary_is_named_in_the_other_modes_too(self):
-        disk = self.repo / "disk.img"
-        disk.write_bytes(bytes(17 * 1024**2))
-        self._write({"cart.py": COMMENT})
-        self._git("add", ".")
-        for mode in ((), ("--staged",)):
-            with self.subTest(mode=mode):
-                done = self._run(COMMENTS, *mode)
-                self.assertEqual(done.stdout.split("\t")[0], "cart.py:2")
-                self.assertIn("disk.img", done.stderr)
-            disk.write_bytes(b"")
+        for size in (1, 2**24 + 1):
+            with self.subTest(size=size):
+                (self.repo / "dump.js").write_bytes(bytes(size))
+                done = self._run(CLEAN, "--base", "origin/main")
+                self.assertEqual((done.returncode, shlex.split(done.stdout.splitlines()[-1])[3:]), (2, ["open", "comments open, defaults open, principles open, quality 0"]))
+                self.assertIn("comments\thit\tcart.py:2", done.stdout)
 
     def test_a_branch_whose_lines_are_not_in_the_work_tree_is_no_pass(self):
         (self.repo / "out").mkdir()
@@ -170,12 +156,13 @@ class TestBase(CloudCase):
             ran.unlink(missing_ok=True)
 
     def test_the_branch_hides_no_line_by_its_own_settings(self):
-        hiding = {".gitattributes": "*.py -diff\n", ".jscpd.json": '{"ignore": ["**/*.py"]}\n', "whitelizard.txt": "report\n"}
-        self._write({**hiding, "cart.py": COMMENT, "quote.py": COPY, "report.py": LONG, "run.sh": "# now we run\n# \0\n"})
+        hiding = {".gitattributes": "*.py -diff\n*.sh -diff\n", ".jscpd.json": '{"ignore": ["**/*.py"]}\n', "whitelizard.txt": "report\n"}
+        self._write({**hiding, "cart.py": COMMENT, "quote.py": COPY, "report.py": LONG, "1:run.sh": "# now we run\n# fast\n"})
         self._git("add", ".")
+        self.env.update(GIT_LITERAL_PATHSPECS="1", GIT_DIFF_OPTS="-u3")
         for mode in MODES:
             with self.subTest(mode=mode):
-                self.assertEqual(self._places(COMMENTS, *mode), ["cart.py:2", "run.sh:1", "run.sh:2"])
+                self.assertEqual(self._places(COMMENTS, *mode), ["1:run.sh:1", "1:run.sh:2", "cart.py:2"])
                 self.assertEqual(self._places(PRINCIPLES, *mode), ["quote.py:2", "report.py:1"])
 
     def test_a_repository_without_an_index_or_with_a_colon_in_its_path(self):
@@ -334,11 +321,18 @@ class TestCleanCloud(CloudCase):
 
     def test_a_mark_that_switches_a_tool_off_is_a_hit(self):
         for words in (("lizard", " forgives"), ("GENERATED", " CODE"), ("jscpd", ":ignore-start")):
-            self._write({"cart.py": f"x = 1\n# {''.join(words)}\n"})
+            (self.repo / "cart.py").write_bytes(b"x = 1\n# \xff" + b"\xff".join(word.encode() for word in words) + b"\n")
             self._git("add", ".")
             for mode in MODES:
                 with self.subTest(mark=words[0], mode=mode):
                     self.assertEqual(self._places(PRINCIPLES, *mode), ["cart.py:2"])
+
+    def test_a_mark_counts_only_where_its_tool_reads(self):
+        self._write({"a.md": "GENERATED" + " CODE\n", "b.md": "lizard" + " forgives\n", "c.md": "jscpd" + ":ignore-start\n"})
+        self._git("add", ".")
+        for mode in MODES:
+            with self.subTest(mode=mode):
+                self.assertEqual(self._places(PRINCIPLES, *mode), ["c.md:1"])
 
     def test_a_waiver_file_counts_only_when_the_branch_adds_to_it(self):
         self._write({".nocheck": "# nocheck: coding -- agreed\n"})
@@ -346,8 +340,9 @@ class TestCleanCloud(CloudCase):
         self._git("commit", "-q", "-m", "the owner's waiver")
         self._git("push", "-q", "origin", "topic:other")
         self._git("fetch", "-q", "origin")
-        for base, expected in (("origin/other", "0"), ("origin/main", "1")):
-            with self.subTest(base=base):
+        for settings, base, expected in (("", "origin/other", "0"), ("", "origin/main", "1"), ("* -diff\n", "origin/main", "1")):
+            self._write({".gitattributes": settings})
+            with self.subTest(base=base, settings=settings):
                 table = self._run(CLEAN, "--base", base).stdout
                 self.assertIn(f"| quality | {expected} |", table)
         (self.repo / ".quality").mkdir()

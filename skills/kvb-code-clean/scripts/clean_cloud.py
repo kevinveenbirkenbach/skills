@@ -43,9 +43,9 @@ from pathlib import Path
 
 import quality_check
 from changed_lines import (
+    Reader,
     ScanError,
-    Scope,
-    added_lines,
+    branch_lines,
     git,
     git_in,
     is_shallow,
@@ -81,7 +81,7 @@ AUTHOR = ("-c", "user.name=clean_cloud", "-c", "user.email=clean_cloud@localhost
 RAN = frozenset({0, 1})
 WAIVERS = (".nocheck", ".qualityignore.yml")
 SETTINGS = ".quality/"
-UNREAD = re.compile(r"(?:quality: )?(?:unchecked|parse incomplete|not_covered|not checked): |.* bytes and is not read$")
+UNREAD = re.compile(r"(?:quality: )?(?:unchecked|parse incomplete|not_covered|not checked): |.* and is not read$")
 BY_DESIGN = re.compile(
     r"not_covered: ([\w.-]+): (?:no github\.com remote, so the GitHub bots do not apply"
     r"|[\w-]+: the visibility is unknown without .*|passledger not on PATH)"
@@ -148,6 +148,10 @@ def read_principles(rows: list, _added: dict) -> tuple[list[str], list[str]]:
     return [f"{row['file']}:{row['line']}\t{row['lens']}, {row['tool']}: {row['message']}" for row in rows], []
 
 
+def waiver(path: str) -> bool:
+    return Path(path).name in WAIVERS or path.startswith(SETTINGS)
+
+
 def finding(row: dict) -> str:
     place = row["path"] if row["line"] is None else f"{row['path']}:{row['line']}"
     more = "".join(f", {key} {row[key]}" for key in ("value", "commit") if row[key] is not None)
@@ -168,7 +172,7 @@ def left_out(report: dict) -> list[str]:
 
 def read_quality(report: dict, added: dict[str, set[int]]) -> tuple[list[str], list[str]]:
     hidden = [f"{row['path']}:{row['line']}\t{row['rule']}: hidden by a nocheck" for row in report["nocheck"]]
-    waivers = [f"{path}:{min(lines)}\ta waiver or a setting of quality the branch adds" for path, lines in added.items() if Path(path).name in WAIVERS or path.startswith(SETTINGS)]
+    waivers = [f"{path}:{min(lines)}\ta waiver or a setting of quality the branch adds" for path, lines in added.items() if waiver(path)]
     waived = [f"waived in {' or '.join(WAIVERS)}: {row['rule']}, {row['reason']}" for row in report["ignored"]]
     return [*map(finding, report["findings"]), *hidden, *waivers], [*waived, *left_out(report)]
 
@@ -297,7 +301,7 @@ def main() -> int:
         own_environment()
         root = toplevel(args.repo)
         base = merge_base(root, args.base)
-        branch = Branch(root, base, added_lines(root, Scope(False, base)))
+        branch = Branch(root, base, branch_lines(root, base, Reader(waiver, nul=True)))
     except ScanError as error:
         print(printable(f"clean_cloud: {error}"), file=sys.stderr)
         return 2

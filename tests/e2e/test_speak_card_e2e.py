@@ -68,6 +68,7 @@ RAISE = """(async () => {@HELPERS@@CARD@
   const quiet = posted.slice();
   const asked = await answer("Send mayday");
   const toast = await until(() => all("#toasts .toast").filter((node) => !shown.has(node)).map(text).find((line) => line.includes(" to all")), 15000);
+  await until(() => field.value === "", 5000);
   return {layout, declined, quiet, asked, toast, left: field.value, violations: window.e2eViolations || null};
 })()"""
 CANCEL = """(async () => {@HELPERS@@CARD@

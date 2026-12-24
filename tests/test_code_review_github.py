@@ -8,7 +8,14 @@ import os
 from pathlib import Path
 from unittest import TestCase, main, mock
 
-from review_support import ReviewCase, change, git, script, starts, stored_stamp
+from review_support import (
+    ReviewCase,
+    change,
+    git,
+    script,
+    starts,
+    stored_stamp,
+)
 
 WORKFLOW = ".github/workflows/ci.yml"
 CALL = "on: pull_request\njobs:\n  quality:\n    uses: infinito-nexus/quality/.github/workflows/quality.yml@0123456789abcdef\n"
@@ -32,9 +39,12 @@ class GitHubCase(ReviewCase):
         return git(self.repo, "hash-object", str(path)).strip()
 
     def workflow(self, text: str) -> None:
-        """Puts the workflow on the default branch and below the change."""
+        self.landed({WORKFLOW: text})
+
+    def landed(self, files: dict[str, str]) -> None:
+        """Puts the files on the default branch and below the change."""
         git(self.repo, "switch", "-q", "-c", "with-workflow", self.base, "--no-track")
-        change(self.repo, {WORKFLOW: text}, "workflow")
+        change(self.repo, files, "workflow")
         git(self.repo, "update-ref", "refs/remotes/origin/master", "HEAD")
         git(self.repo, "switch", "-q", "master")
         git(self.repo, "rebase", "-q", "with-workflow")
@@ -303,9 +313,9 @@ class NotCheckedHere(GitHubCase):
             self.review_of(f"range {first}..HEAD", "--occasion", "merge")
 
     def left(self, target: str, quality: str | None) -> bool | None:
-        stamps, scopes = script("review_stamp"), script("review_scope")
-        with SecretsInEveryCommit.inside(self, stamps):
-            return stamps.left(self.repo, scopes.resolve(self.repo, target), {"quality": quality})
+        before, scopes = script("review_left"), script("review_scope")
+        with SecretsInEveryCommit.inside(self, before):
+            return before.left(self.repo, scopes.resolve(self.repo, target), {"quality": quality})
 
     def test_a_check_that_broke_off_does_not_count_as_run(self):
         self.assertEqual([self.left(self.target, version) for version in (None, "1")], [True, False])

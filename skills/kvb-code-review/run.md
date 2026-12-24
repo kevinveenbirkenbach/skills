@@ -41,6 +41,24 @@ stays pending. `security` and `waivers` scan the whole range and get each
 catalog as `--exclude`; `quality` has no such flag, so its gitleaks pass
 still reads them and its folder-items rule still counts `locale/`.
 
+## The scan on GitHub
+
+A push of the skills repository itself leaves `security` to GitHub too, where
+`.github/workflows/scan.yml` scans each pushed branch. It stays here for a
+merge, a release, with `--here`, and for a change of the scan itself, its
+certificate or the scanner, whose answer would not count. The public log says
+green or red alone, and green means only that the scan ran to its end. Before
+the merge, in a clone at the pushed commit:
+
+1. `scripts/review_answer.py --repo <root> --key <key>` takes the locked
+   answer into the memory. `no answer: <why>` means the next step scans here.
+2. `review.py run --here --target "range <base>..HEAD" --task <task>`, the
+   base being the branch the pull request goes into, so that every push of the
+   branch is covered.
+3. Skeptics, verdict and stamp as for any review.
+
+Until then the merge gate refuses the merge, also while a finding is confirmed.
+
 ## Before the commits exist
 
 A range can be checked while its commit cards are still open, as `run` keeps

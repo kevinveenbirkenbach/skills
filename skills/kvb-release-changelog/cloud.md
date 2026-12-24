@@ -72,8 +72,8 @@ other than on the laptop, the entry goes into `CHANGELOG.md` on your branch:
    outside the repository. `<base>` is the branch your pull request goes to:
 
    ```bash
-   git log --format=%B --no-color --cc -U0 origin/<base>..HEAD > <log>
-   grep -inFf <file> <log>
+   git log --format=%B --no-color --cc --text -U0 origin/<base>..HEAD > <log>
+   grep -ainFf <file> <log>
    python3 ${CLAUDE_SKILL_DIR}/../kvb-check-leaks/scripts/leaks.py scan <log>
    ```
 

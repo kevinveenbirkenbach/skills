@@ -15,6 +15,7 @@ SCRIPTS = Path(__file__).resolve().parents[1] / "skills" / "kvb-git-pr-merge" / 
 sys.path.insert(0, str(SCRIPTS))
 import cloud_duty
 import merge_gate
+import routine_verdict
 
 CLOUD, OPERATOR = "cloud-user", "kim"
 TALK = '''
@@ -169,6 +170,12 @@ class TestRoutine(RoutineCase, DutyCase):
         self.assertEqual(self.kind(), ("fix", "duty"))
         self.proven(**self.cloud(status()))
         self.assertEqual(self.kind(), ("proven", ""))
+
+    def test_a_scan_nobody_judged_holds_a_green_pull_request(self):
+        self.put(7, [check(12, UNIT)], **self.cloud(status()))
+        with unittest.mock.patch.object(routine_verdict.scan_duty, "owed", return_value=["scan open x -"]):
+            self.assertEqual(self.kind(), ("fix", "scan"))
+        self.assertEqual(self.kind(), ("ready", ""))
 
     def test_the_tick_shows_what_a_skill_left_open(self):
         self.put(7, [check(12, UNIT)], **self.cloud(status(named("kvb-check-security", "open", "one old finding"))))

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import time
 from pathlib import Path
@@ -25,6 +26,15 @@ class TestHoldUnderTheQueue(Commands, TestCase):
                 self.assertEqual(argv[argv.index("--kind") + 1], kind)
                 done = self.run_queue(argv[3], "--session", "s1", *argv[4:])
                 self.assertEqual(done.returncode, 0, done.stderr)
+
+    def test_the_review_of_a_hotfix_goes_first_and_any_other_waits_in_line(self):
+        for task, mark in (("hotfix/fix-1", "fix-1"), ("work/a", None)):
+            with self.subTest(task=task):
+                argv = self.mod.hold(["cat", str(self.root / "queue.json")], task, 1, ["security"])
+                done = self.run_queue(argv[3], "--session", "s1", *argv[4:])
+                self.assertEqual(done.returncode, 0, done.stderr)
+                running = [entry for entry in json.loads(done.stdout)["entries"] if entry["status"] == "active"]
+                self.assertEqual([(entry["task"], entry["hotfix"]) for entry in running], [(task, mark)])
 
 
 class TestThreads(TestCase):

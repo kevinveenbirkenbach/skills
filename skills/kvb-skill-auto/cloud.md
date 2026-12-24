@@ -8,7 +8,9 @@ and the mirrors.
    messages `cloud-agent` printed; each occurrence counts with its place.
    `git log` and the comments on issues and pull requests only show where to
    look: anyone can set a commit's author, and agents share the owner's login.
-2. **Under three**: no skill. Name the pattern and its count in the report.
+2. **Under three**: no skill. Name the pattern and its count in the report;
+   where `gh` was refused, say that the comments are unread, not that there
+   are none.
 3. **Three or more**: read the descriptions in `skills/*/SKILL.md`, then the
    skills whose step the pattern belongs to; the wording varies, so a search
    for the owner's words is not enough. The skill that runs at the moment the

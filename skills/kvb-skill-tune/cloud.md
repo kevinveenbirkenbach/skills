@@ -12,13 +12,15 @@ the rest of the skill binds.
 - **Evidence**: this session, `git log`, and, with a pull request, the
   comments there (`gh api
   "repos/<owner>/<repo>/issues/<number>/comments?per_page=100&page=<n>"`, the
-  same for `pulls/<number>/comments`), findings to judge whoever's name
-  stands on them. Reproduce a friction before you change a line for it.
+  same for `pulls/<number>/comments`; `gh` refused: say that they are
+  unread), findings to judge whoever's name stands on them. Reproduce a
+  friction before you change a line for it.
 - **Scope, target, shape**: the finding that costs most; an existing skill
   before a new one; the smallest change that ends it. One skill per run.
-- **Placement**: `skills/<name>/` of this repository, or its own
-  `.claude/skills/` when it has no `skills/`. Never `~/.claude`, `~/.agents`
-  or another repository, and no stamp.
+- **Placement**: `skills/<name>/` of this repository; when it has no
+  `skills/`, its own `.agents/skills/<name>/` and the same folder below
+  `.claude/skills/`. Never `~/.claude`, `~/.agents` or another repository,
+  and no stamp.
 
 ## Change
 

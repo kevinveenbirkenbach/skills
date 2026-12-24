@@ -103,6 +103,9 @@
     const views = rowSwitch(box, (attrs) => keyAttrs("audit-view", attrs), (attrs) => keyAttrs("audit-view-back", attrs));
     audit.dom = {kind, actor, box, warn: h("p", {class: "audit-warn", role: "alert", hidden: true}),
       more: h("button", {type: "button", class: "btn small icon-only audit-more", hidden: true, "aria-label": "Older rows", "data-tip": "Older rows: load the next page", on: {click: () => fetchAudit(true)}}, icon("bi-clock-history"))};
+    if (audit.rows.length) {
+      queueMicrotask(() => drawAudit());
+    }
     window.setTimeout(refetch, 0);
     return h("section", {class: "rows-screen audit-tab", "data-panel": "stream/audit", "aria-label": "Audit"},
       PageBar.tools("audit", boxHead("Audit", "filters stream-head", h("div", {class: "toolbar audit-filters", role: "toolbar", "aria-label": "Audit filters"}, kind, actor, search), views.node)),

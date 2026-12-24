@@ -72,8 +72,9 @@ ENTRIES = "CHANGELOG.md"
 KEYS = ("tag", "languages", "audience", "highlights", "leave_out", "channels", "assumptions", "open")
 MARKUP = (".html", ".htm")
 UNSEEN = re.compile(r"<(style|script)\b.*?</\1\s*>|<!--.*?-->|<[^<>]*>", re.DOTALL | re.IGNORECASE)
+INLINE = re.compile(r"<(?:!--|/?(?:a|abbr|b|code|em|font|i|mark|s|small|span|strong|u|wbr)\b)", re.IGNORECASE)
 LINK_LENGTH = 23
-ENDS = ".,;:!?"
+ENDS = ".,;:!?*_~"
 EM_DASH = "\u2014"
 BOUNDS = re.compile(r"(.+)=(\d+)-(\d+)(w|c23|c)")
 VERSION = re.compile(r"^## \[?v?\d", re.MULTILINE)
@@ -81,7 +82,7 @@ NUMBER = re.compile(r"\d+(?:[.,'\u2019\u00a0\u2009\u202f]\d+)*")
 GROUPED = re.compile(r"([1-9]\d{0,2}(?:[.,'\u2019\u00a0\u2009\u202f]\d{3})+)(?:[.,](\d+))?")
 DAY = re.compile(r"\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b")
 LIST_MARKER = re.compile(r"([\s>]*)(\d{1,2})[.)]\s")
-LINK = re.compile(r"(?:https?://|\bwww\.|(?<=[\"'])//)[^\s<>\"'`\])]+", re.IGNORECASE)
+LINK = re.compile(r"(?:https?://|\bwww\.|(?<=[\"'])//)[^\s<>\"'`\])|]+", re.IGNORECASE)
 SCHEME = re.compile(r"(?:https?://|//)?(?:www\.)?", re.IGNORECASE)
 TRACKING = re.compile(r"(?:(?:utm|mtm|pk)_\w+|ref|source)=")
 NAMESPACE = re.compile(r"<!doctype[^>]*>|\bxmlns(?::\w+)?\s*=\s*(?:\"[^\"]*\"|'[^']*')", re.IGNORECASE)
@@ -95,9 +96,10 @@ NEXT_KEY = re.compile(r"\s*(?:$|#|-\s|[\w-]+:(?:\s|$))")
 COMMENT = re.compile(r"(?:^|\s)#.*")
 TAG = re.compile(r"^tag:(.*)$", re.MULTILINE)
 WORD_LEFT = re.compile(r"\b(?:TODO|XXX|FIXME|TBD)\b")
-BETWEEN = "[\\s>*_+`~\u2010\u2011-]*"
+MARKS = "(?:[\\s>*_+`~\\\\\\[\u2010\u2011-]|<[^<>]*>)*"
+BETWEEN = rf"{MARKS}(?:\](?:\([^()\s]*\)|\[[^\]]*\])?{MARKS})?"
 GROUPS = "[\\s>*_+`~.,'\u2019\u2010\u2011-]*"
-HYPHENS = re.compile("[\\s\u2010\u2011-]+")
+GAPS = re.compile("[\\s_\u2010\u2011-]+")
 SLOT = re.compile(r"<(?!https?://)[^\s<>/!][^<>]*>")
 
 
@@ -255,10 +257,11 @@ def masked(text: str, facts: list[Fact]) -> str:
 
 def visible(tag: re.Match[str]) -> str:
     """Returns:
-        What a reader gets of a tag, a script or a comment: its alt and title.
+        What a reader gets of a tag: its alt and title, else a gap between words.
     """
     told_of = [] if tag[0].startswith("<!") else READ_ALOUD.findall(tag[0])
-    return "\n" * tag[0].count("\n") + " " + " ".join(" ".join(pair).strip().replace("\n", " ") for pair in told_of) + " " * bool(told_of)
+    words = " ".join(" ".join(pair).strip().replace("\n", " ") for pair in told_of)
+    return "\n" * tag[0].count("\n") + (f" {words} " if words else "" if INLINE.match(tag[0]) else " ")
 
 
 def seen(one: Draft, text: str) -> str:
@@ -287,7 +290,7 @@ def unlisted(text: str) -> Iterator[str]:
 
 def pattern(words: str) -> re.Pattern[str]:
     whole = re.sub(r"(?<=\d)[\s.,'\u2019](?=\d{3}(?!\d))", "", plain(words))
-    parts = [re.sub("['\u2019]", "['\u2019]", re.escape(word)) for word in HYPHENS.split(whole) if word]
+    parts = [re.sub("['\u2019]", "['\u2019]", re.escape(word)) for word in GAPS.split(whole) if word]
     parts = [re.sub(r"\d(?=(?:\d{3})+(?!\d))", lambda digit: digit[0] + GROUPS, part) for part in parts]
     return re.compile(rf"(?<![^\W_]){BETWEEN.join(parts)}s?(?![^\W_])", re.IGNORECASE)
 

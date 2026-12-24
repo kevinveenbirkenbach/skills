@@ -175,17 +175,36 @@ def announce(repo: str, run_id: str) -> None:
         load(REST).announce(argparse.Namespace(kind="run", repo=repo, ref=run_id))
 
 
-def refused(missing: list[str]) -> int:
+def refused(missing: list[str]) -> list[str]:
     """Args:
         missing: `<conclusion>\\t<job>\\t<reason>` per job without a log.
 
     Returns:
-        The exit code: 1 in a cloud session once a log was refused instead of
-        gone, each named on stderr.
+        Those whose log a cloud session was refused instead of gone, each
+        named on stderr.
     """
     found = [entry for entry in missing if cloud() and not any(code in entry.rsplit("\t", 1)[1] for code in GONE)]
     for entry in found:
         load(REST).note(f"log not readable, its cause is open: {entry}")
+    return found
+
+
+def unfetched(missing: list[str], out: Path) -> int:
+    """Args:
+        missing: what refused() takes.
+        out: the folder whose no-log.txt lists them.
+
+    Returns:
+        The exit code: 1 once a log was refused().
+    """
+    if not missing:
+        return 0
+    found = refused(missing)
+    (out / "no-log.txt").write_text("\n".join(missing) + "\n", encoding="utf-8")
+    counts = {c: sum(m.startswith(c) for m in missing) for c in FAILED}
+    summary = ", ".join(f"{n} {c}" for c, n in sorted(counts.items()) if n)
+    why = f"{len(found)} not readable, any other never started or expired" if found else "never started or expired"
+    print(f"no log for {len(missing)} jobs ({summary}; {why}): {out / 'no-log.txt'}")
     return 1 if found else 0
 
 
@@ -244,11 +263,7 @@ def main() -> int:
         path.write_text("\n".join(ANSI.sub("", line) for line in log.stdout.splitlines()), encoding="utf-8")
         text = "##[error]cancelled" if job["conclusion"] == "cancelled" else log.stdout
         fetched.append((f"{job['conclusion']}\t{job['name']}\t{path}", text))
-    if missing:
-        (out / "no-log.txt").write_text("\n".join(missing) + "\n", encoding="utf-8")
-        counts = {c: sum(m.startswith(c) for m in missing) for c in FAILED}
-        summary = ", ".join(f"{n} {c}" for c, n in sorted(counts.items()) if n)
-        print(f"no log for {len(missing)} jobs ({summary}; never started or expired): {out / 'no-log.txt'}")
+    unread = unfetched(missing, out)
     for number, (sig, jobs) in enumerate(cluster(fetched).items(), 1):
         print(f"cluster {number} ({len(jobs)} jobs): {sig}")
         for job in jobs[:3]:
@@ -258,7 +273,7 @@ def main() -> int:
             members.write_text("\n".join(jobs) + "\n", encoding="utf-8")
             print(f"  ... +{len(jobs) - 3} more: {members}")
     unlisted = artifacts(repo, args.run_id) if args.artifacts else 0
-    return max(refused(missing), unlisted)
+    return max(unread, unlisted)
 
 
 if __name__ == "__main__":

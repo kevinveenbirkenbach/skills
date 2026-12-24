@@ -7,8 +7,10 @@ import os
 import re
 import socket
 import sqlite3
+from collections.abc import Callable
 from pathlib import Path
 
+import review_answer
 import review_github
 import review_push
 import review_scope
@@ -16,9 +18,9 @@ import review_store
 import review_tiers
 import review_vars
 from parsers import SEVERITIES
+from review_left import CLEAN, left, owed, stamp_of, waived_owed
 from review_lenses import BLOCKING
 
-CLEAN = "clean"
 BLOCKED = "blocked"
 PENDING = "pending"
 UNJUDGED = "unjudged"
@@ -28,6 +30,7 @@ CONFIRMED = "confirmed"
 REFUTED = "refuted"
 WAIVE = "Waive"
 KEEP = "Keep blocked"
+OPEN_SCAN = "GitHub still owes a scan of it, and this waives that scan too."
 SPEND, REREAD, SPENT = "waive", "waived", "confirmed"
 HUB_SECONDS = 10
 PUSHED = "pushed:"
@@ -94,50 +97,6 @@ def now() -> str:
     return datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds")
 
 
-def parents(repo: Path, merge: str) -> list[str]:
-    return review_scope.git(repo, "rev-list", "--parents", "-n", "1", merge).split()[1:]
-
-
-def on_default(repo: Path, commit: str) -> bool:
-    """Returns:
-        Whether main or master of the remote holds the commit already.
-    """
-    where = f"refs/remotes/{review_scope.remote(repo)}"
-    return any(review_scope.succeeds(repo, "merge-base", "--is-ancestor", commit, f"{where}/{name}") for name in review_scope.DEFAULTS)
-
-
-def told_left(repo: Path, commit: str) -> bool | None:
-    """Returns:
-        What the stamp of the commit says of its quality check, None without
-        a clean one; one from before 2026-12-23 always ran it here.
-    """
-    entry = stamp_of(repo, review_scope.git(repo, "rev-parse", f"{commit}^{{tree}}").strip())
-    if entry is None or entry.get("verdict") != CLEAN:
-        return None
-    return "left" in entry and entry["left"]
-
-
-def left(repo: Path, scope: review_scope.Scope, versions: dict[str, str | None]) -> bool | None:
-    """Args:
-        versions: per lens of the review its version, None for one that did
-            not run.
-
-    Returns:
-        Whether the quality check of anything on_default() lacks was left to
-        GitHub without a run here since, by this review and what is
-        told_left() of the commit it starts at or of the merge's parents. None
-        when nobody knows: no run this time, no stamp, or a waiver; in a
-        pinned() repository that counts as left.
-    """
-    merge = scope.kind == review_scope.MERGE
-    told = [told_left(repo, commit) for commit in (parents(repo, scope.head) if merge else [scope.base]) if not on_default(repo, commit)]
-    if not merge and versions.get("quality") is None:
-        told.append(None)
-    if None in told and True not in told:
-        return bool(review_github.pinned(repo)) or None
-    return True in told
-
-
 def whole(repo: Path, scope: review_scope.Scope) -> str:
     """Returns:
         The commit the change starts at; Refused when the target is less than
@@ -155,25 +114,26 @@ def whole(repo: Path, scope: review_scope.Scope) -> str:
 
 def stamp(repo: Path, scope: review_scope.Scope, verdict: str, versions: dict[str, str | None], tiered: tuple[str, str] = (review_tiers.FULL, review_tiers.PUSH)) -> str:
     """Args:
-        versions: as left() takes them.
+        versions: as review_left.left() takes them.
         tiered: the review's tier and occasion, which the push hook checks
             against the push's destination.
 
     Returns:
         The stamped tree; Refused when the tracked tree is dirty, the review
         is pending, its target is not whole(), or a merge into the default
-        branch or a release would rest on a check left() to GitHub.
+        branch or a release would rest on a check review_left.left() to GitHub
+        or a scan still review_left.owed().
     """
     if review_scope.dirty(repo):
         raise Refused("the tracked tree is dirty; commit or drop the changes first")
     base = whole(repo, scope)
     if verdict == PENDING:
         raise Refused("the review is pending: a lens or a skeptic has not answered")
-    gone = left(repo, scope, versions)
-    if tiered[1] != review_tiers.PUSH and gone:
-        raise Refused(f"part of it left the quality check to GitHub: review range {review_scope.default_ref(repo)}..HEAD with --occasion {tiered[1]}, before a merge at each parent")
+    gone, scan = left(repo, scope, versions), owed(repo, scope, versions)
+    if tiered[1] != review_tiers.PUSH and (gone or scan):
+        raise Refused(f"part of it left the {'quality check' if gone else 'scan'} to GitHub: review range {review_scope.default_ref(repo)}..HEAD with --occasion {tiered[1]}, before a merge at each parent")
     tree = review_scope.tree(repo)
-    recorded(repo, tree, {"verdict": verdict, "target": scope.spec, "base": base, "head": scope.head, "left": gone, "stamped": now(), "lenses": versions, "tier": tiered[0], "occasion": tiered[1]})
+    recorded(repo, tree, {"verdict": verdict, "target": scope.spec, "base": base, "head": scope.head, "left": gone, "scan": scan, "stamped": now(), "lenses": versions, "tier": tiered[0], "occasion": tiered[1]})
     return tree
 
 
@@ -186,21 +146,15 @@ def entry_of(repo: Path) -> tuple[str, dict | None]:
     return tree, stamp_of(repo, tree)
 
 
-def stamp_of(repo: Path, tree: str) -> dict | None:
-    """Returns:
-        The stamp of tree in the review store of repo, None without one;
-        ValueError for a stamp that holds no JSON object.
-    """
-    with review_store.opened() as connection:
-        review_store.adopt(connection, review_scope.common_dir(repo))
-        record = review_store.fetched(connection, "stamps", [tree]).get(tree)
-    if record is not None and not isinstance(record["value"], dict):
-        raise ValueError(f"the stamp of tree {tree} holds no JSON object")
-    return None if record is None else record["value"]
-
-
 def question(repo: Path) -> str:
-    return f"Waive the review for the push of tree {review_scope.tree(repo)} in {repo}?"
+    """Returns:
+        What the operator signs to waive a review. Only a question that names
+        an open scan waives it, as one over the limits of the scanner has no
+        run that could end it.
+    """
+    tree = review_scope.tree(repo)
+    asked = f"Waive the review for the push of tree {tree} in {repo}?"
+    return f"{asked} {OPEN_SCAN}" if waived_owed(repo, tree) else asked
 
 
 def parent_of(pid: int) -> int:
@@ -278,25 +232,54 @@ def waive(repo: Path, message: str, answer: str, agent: str, signed: object) -> 
             operator_message with id message, text answer and purpose SPEND,
             which spends the waiver once for the agent's bound name; this
             record proves nothing yet, the push row's REREAD through the
-            session's door is the check.
+            session's door is the check. A scan the stamp before it or an
+            earlier commit left to GitHub stays open, unless the question
+            named it with OPEN_SCAN.
     """
     tree = review_scope.tree(repo)
-    recorded(repo, tree, {"verdict": WAIVED, "message": message, "answer": answer, "agent": agent, "waived": now(), "hub": checked(signed, answer, tree)})
+    recorded(repo, tree, {"verdict": WAIVED, "scan": waived_owed(repo, tree) and OPEN_SCAN not in " ".join(answer.split()), "message": message, "answer": answer, "agent": agent, "waived": now(), "hub": checked(signed, answer, tree)})
     return tree
+
+
+def unscanned(entry: dict, command: str, current: str | None) -> bool:
+    """Args:
+        current: the checked out branch, None without one.
+
+    Returns:
+        Whether the scan is still owed() and the push goes to a branch no
+        scan runs for.
+    """
+    named = review_push.pushed_value(command, "--branch")
+    goes = current if named is None else named
+    return entry.get("scan") is True and (goes is None or not goes.startswith(review_answer.SCANNED))
+
+
+def elsewhere(repo: Path, command: str, current: str | None, runs: list[Callable[[str], object]]) -> bool:
+    """Args:
+        runs: each says of a place whether its check runs there.
+
+    Returns:
+        Whether the push goes to a place without one of them, or straight
+        into main or master.
+    """
+    if not all(check(place) for place in review_push.pushed_to(repo, command) for check in runs):
+        return True
+    return any(review_push.occasion_of(command, current, name) == review_tiers.MERGE for name in review_scope.DEFAULTS)
 
 
 def unchecked(repo: Path, entry: dict, command: str) -> bool:
     """Returns:
-        Whether the quality check was left() to GitHub and GitHub will not
-        run it: the last commit of the push tells it to run nothing, or the
-        push goes to a place review_github.json does not list or straight
-        into main or master.
+        Whether the quality check was left() to GitHub, or the scan is
+        owed(), and GitHub will not run it: the last commit of the push tells
+        it to run nothing, or the push goes to a place review_github.json
+        does not list, for the scan to one that is not scanned() or a branch
+        no scan runs for, or straight into main or master.
     """
-    if entry.get("left") is not True:
+    runs = [check for check, name in ((review_github.pins, "left"), (review_answer.scanned, "scan")) if entry.get(name) is True]
+    if not runs:
         return False
     current, sha = review_scope.branch(repo), review_push.pushed_value(command, "--sha")
-    nowhere = not all(map(review_github.pins, review_push.pushed_to(repo, command))) or any(review_push.occasion_of(command, current, name) == review_tiers.MERGE for name in review_scope.DEFAULTS)
-    return nowhere or review_github.silent(repo, sha if sha else "HEAD")
+    return elsewhere(repo, command, current, runs) or unscanned(entry, command, current) or review_github.silent(repo, sha if sha else "HEAD")
 
 
 def direct_step(command: str) -> str | None:
@@ -454,7 +437,7 @@ def refusal(directory: str, command: str = "") -> str | None:
     if verdict == WAIVED:
         return unverified(entry, tree)
     if nowhere:
-        return f"the review of tree {tree} left the quality check to GitHub, which will not run it for this commit message or this target: review range {review_scope.default_ref(repo)}..HEAD with --occasion merge"
+        return f"the review of tree {tree} left a check to GitHub, which will not run it for this commit message or this target: review range {review_scope.default_ref(repo)}..HEAD with --occasion merge"
     if not review_tiers.covers(entry, occasion):
         return f"the review of tree {tree} is {entry.get('tier', review_tiers.FULL)} for a {entry.get('occasion', review_tiers.PUSH)}; a {occasion} needs a full review with --occasion {occasion}, and a target in a variable counts as a {review_tiers.MERGE}: write its name in the row"
     return None

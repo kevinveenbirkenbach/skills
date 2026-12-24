@@ -73,5 +73,7 @@ def left_aside(found: dict) -> list[str]:
         One line per lens and per file this review does not look at, and why.
     """
     github = [f"left to GitHub: quality: {found['github']} checks every pull request"] if found["github"] else []
+    names = {item["lens"].name for item in found["lenses"]}
+    scan = [f"left to GitHub: security: {found['scan']} scans the pushed branch; take its answer with review_answer.py before the merge"] if found["scan"] and "security" not in names else []
     skipped = [f"skipped: {item['lens'].name}: {item['skipped']}" for item in found["lenses"] if item["skipped"]]
-    return [*skipped, *github, *(f"left out: {path}: {reason}" for path, reason in sorted(found["left_out"].items()))]
+    return [*skipped, *github, *scan, *(f"left out: {path}: {reason}" for path, reason in sorted(found["left_out"].items()))]

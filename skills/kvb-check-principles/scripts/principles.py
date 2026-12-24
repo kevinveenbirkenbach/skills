@@ -19,7 +19,8 @@ Output:
     touches a changed line, a lizard function when its span does, a jscpd
     clone when either side does. ruff reads Python files, lizard the
     languages it has a reader for, jscpd the whole tree for clone partners.
-    An added line that switches lizard or jscpd off is a hit too.
+    An added line with a mark that can switch lizard or jscpd off is a hit
+    too, a mark of lizard only in a file lizard reads.
 
 Exit codes:
     0 no hits, 1 hits, 2 usage error, git failure, no merge base (the message
@@ -40,6 +41,7 @@ import subprocess
 import sys
 import tempfile
 from dataclasses import asdict, dataclass
+from itertools import islice
 from pathlib import Path
 from types import ModuleType
 
@@ -63,11 +65,19 @@ LIZARD = frozenset(
         ".f90", ".f95", ".f03", ".f08", ".for", ".ftn", ".fpp",
     }
 )
+MEDIA = frozenset(
+    {
+        ".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".ico", ".psd", ".pdf", ".mp3", ".mp4", ".mov", ".webm",
+        ".wav", ".ogg", ".woff", ".woff2", ".ttf", ".otf", ".eot", ".zip", ".gz", ".tgz", ".xz", ".bz2", ".zst", ".7z",
+        ".jar", ".class", ".pyc", ".o", ".a", ".so", ".dll", ".exe", ".bin", ".img", ".iso", ".db", ".sqlite",
+    }
+)
 LIZARD_WARNING = re.compile(
     r"^(?P<path>.+?):(?P<line>\d+): warning: "
     r"(?P<message>.+? has \d+ NLOC, \d+ CCN, \d+ token, \d+ PARAM, (?P<length>\d+) length\b.*)$"
 )
-MARK = re.compile(r"lizard\s+forgive|GENERATED\s+CODE|jscpd\s*:\s*ignore")
+JSCPD_MARK = re.compile(r"jscpd\s*:\s*ignore")
+LIZARD_MARK = re.compile(rf"lizard\s+forgive|GENERATED\s+CODE|{JSCPD_MARK.pattern}")
 REPORT = "jscpd-report.json"
 CORE_SHARE = 0.85
 TOOL_NICE = 10
@@ -105,6 +115,9 @@ class Target:
 
     def overlaps(self, start: int, end: int) -> bool:
         return self.lines is None or not self.lines.isdisjoint(range(start, end + 1))
+
+    def last(self) -> int | None:
+        return None if self.lines is None else max(self.lines)
 
 
 @dataclass(frozen=True)
@@ -148,25 +161,41 @@ def calmed() -> None:
 
 
 def run(command: list[str], cwd: Path) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        command, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
-        preexec_fn=calmed,
-    )
+    try:
+        return subprocess.run(
+            command, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
+            preexec_fn=calmed,
+        )
+    except OSError as error:
+        raise ScanError(f"{command[0]}: {error.strerror}") from error
 
 
 def failed(result: subprocess.CompletedProcess) -> ScanError:
     return ScanError(f"{result.args[0]} exited {result.returncode}: {result.stderr.strip()}")
 
 
+def marked(target: Target) -> list[tuple[int, str]]:
+    """Returns:
+        The added lines holding a mark of a tool that reads this file, each
+        with that mark.
+    """
+    mark = LIZARD_MARK if target.path.suffix.lower() in LIZARD else JSCPD_MARK
+    if target.path.is_symlink():
+        return []
+    try:
+        with target.path.open("rb") as file:
+            lines = ((number, raw.decode("utf-8", "ignore")) for number, raw in enumerate(islice(file, target.last()), 1))
+            return [(number, found[0]) for number, line in lines if target.overlaps(number, number) and (found := mark.search(line))]
+    except OSError as error:
+        raise ScanError(f"{target.path}: {error.strerror}") from error
+
+
 def marks(scan: Scan) -> list[Hit]:
-    hits = []
-    for name, target in scan.targets.items():
-        judged = scan.limits.base is not None and target.path.suffix.lower() in LIZARD | PYTHON
-        text = changed_lines.branch_text if judged else changed_lines.git_text
-        for number, line in enumerate(text(target.path).split("\n"), 1):
-            if target.overlaps(number, number) and (mark := MARK.search(line)):
-                hits.append(Hit(name, number, "waiver", "principles.py", f"{mark[0]!r} switches a tool off"))
-    return hits
+    return [
+        Hit(name, number, "waiver", "principles.py", f"{mark!r} can switch a tool off")
+        for name, target in scan.targets.items()
+        for number, mark in marked(target)
+    ]
 
 
 def ruff_lens(code: str | None) -> str | None:
@@ -311,9 +340,22 @@ def named_target(args: argparse.Namespace, root: Path, base: Path, name: str) ->
     return shown, Target(base / shown, None)
 
 
+def known(path: str) -> bool:
+    return Path(path).suffix.lower() not in MEDIA
+
+
+def readable(targets: dict[str, Target]) -> dict[str, Target]:
+    """Returns:
+        The targets without each known file that holds a NUL byte, which is
+        named on stderr.
+    """
+    data = changed_lines.nul_files({name: target.path for name, target in targets.items() if known(name)})
+    return {name: target for name, target in targets.items() if name not in data}
+
+
 def collect(args: argparse.Namespace) -> list[Hit]:
     root = changed_lines.toplevel(args.repo)
-    changed = changed_lines.added_lines(root, changed_lines.Scope(args.staged, args.base))
+    changed = changed_lines.added_lines(root, args, known)
     with tempfile.TemporaryDirectory() as tmp:
         scratch = Path(tmp).resolve()
         base = root
@@ -321,12 +363,13 @@ def collect(args: argparse.Namespace) -> list[Hit]:
             base = scratch / "index"
             base.mkdir()
             snapshot(root, base)
-        targets = {
-            path: Target(base / path, frozenset(lines)) for path, lines in changed.items() if (base / path).is_file()
-        }
-        targets.update(named_target(args, root, base, name) for name in args.file)
+        added = {path: Target(base / path, frozenset(lines)) for path, lines in changed.items() if (base / path).is_file()}
+        targets = readable({**added, **dict(named_target(args, root, base, name) for name in args.file)})
         shown = {str(target.path.resolve()): name for name, target in targets.items()}
         scan = Scan(base, scratch, targets, shown, args)
+        if args.base is not None:
+            for path in scan.files(LIZARD | PYTHON):
+                changed_lines.branch_text(Path(path))
         return sorted(hit for probe in (marks, ruff, lizard, jscpd) for hit in probe(scan))
 
 

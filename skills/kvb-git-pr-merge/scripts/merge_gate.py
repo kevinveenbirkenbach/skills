@@ -14,7 +14,9 @@ Args:
         The side is the PR's author plus each --side login. A post whose first
         line starts with AGENT_NOTE answers nothing. A cloud agent's pull
         request names the five skills of cloud_duty.py for its last commit;
-        their notes are printed even when green, with --json on stderr. Else
+        their notes are printed even when green, with --json on stderr. A
+        scan the review on this host left to GitHub is judged (scan_duty.py).
+        Else
         exit 1, one line per open item: kind, author or check, link, first line.
     hook: the pre-bash entry of hooks.py; refuses an `operator.py add` whose
         --command merges (merge_row.py) while the gate of a pull request it
@@ -38,6 +40,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cloud_duty
 import merge_row
+import scan_duty
 
 login = cloud_duty.author
 GREEN = ("SUCCESS", "NEUTRAL")
@@ -68,7 +71,7 @@ QUERY = """query($owner: String!, $name: String!, $number: Int!) {
       author { login } headRefName mergeStateStatus mergeable reviewDecision
       state isDraft headRefOid additions deletions changedFiles baseRefName baseRepository { defaultBranchRef { name } } baseRef { refUpdateRule { requiredStatusCheckContexts requiredApprovingReviewCount requiresCodeOwnerReviews requiresLinearHistory requiresSignatures } }
       threadTotal: reviewThreads { totalCount } commentTotal: comments { totalCount } reviewTotal: reviews { totalCount }
-      commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 100) { nodes {
+      commits(last: 1) { nodes { commit { tree { oid } author { email } signature { isValid wasSignedByGitHub } statusCheckRollup { state contexts(first: 100) { nodes {
         __typename
         ... on CheckRun { name status conclusion detailsUrl isRequired(pullRequestNumber: $number) checkSuite { app { databaseId } } }
         ... on StatusContext { context state targetUrl isRequired(pullRequestNumber: $number) }
@@ -367,7 +370,7 @@ def every_item(repo: str, pull: dict, sides: list[str]) -> list[str]:
     """
     items = open_items(pull, sides)
     try:
-        return [*unread(pull), *(item for item in items if item != BLOCKED), *unended(repo, pull["headRefOid"]), *(held(repo, pull) if BLOCKED in items else [])]
+        return [*unread(pull), *scan_duty.owed(repo, pull), *(item for item in items if item != BLOCKED), *unended(repo, pull["headRefOid"]), *(held(repo, pull) if BLOCKED in items else [])]
     except (LookupError, TypeError, ValueError) as error:
         raise Unanswered(f"{repo}: GitHub answered in a shape this gate does not know ({error!r})") from error
 

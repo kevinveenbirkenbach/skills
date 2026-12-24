@@ -77,6 +77,8 @@ What its lines ask of you:
   lie in another folder, pass it with `--folder`.
 - `repository:` is the one your pull request goes to. In a fork it may not be:
   then put `GH_REPO=<owner>/<name>` before the command.
+- `#N left out:` numbers of a stranger far beyond the project. They do not
+  count; when yours is among them, say so in the note of the result.
 - `refused:` says what to pass.
 - `warning:` GitHub did not answer. Run it once more; when it warns again,
   take the number and name the doubt in the result.
@@ -125,6 +127,9 @@ After the tenth new number keep it and name the doubt in the result.
 Without that line your number stands, although `number:` counts on. With a
 `warning:` the missing line proves nothing: run it once more, and when it warns
 again, keep your number and name the doubt in the result.
+
+Other agents see your number only in an open pull request. While you have none,
+name that doubt in the result.
 
 ## 5. The end
 

@@ -40,7 +40,7 @@ STANDARD_DIRS = ("docs/contributing/",)
 ROLE = re.compile(r"^roles/([^/]+)/")
 HEADING = re.compile(r"^#{1,6}\s+\S")
 HARNESS = "harness:"
-QUEUE_KIND = "review"
+QUEUE_KIND, HOTFIX = "review", "hotfix/"
 SIZE_BUCKETS = ((20, "s"), (150, "m"))
 LARGEST_BUCKET = "l"
 SCANNED = "-quality"
@@ -267,7 +267,7 @@ def size_bucket(files: int) -> str:
 def hold(argv: list[str], task: str, files: int, lenses: list[str]) -> list[str]:
     """Args:
         argv: the held argv.
-        task: the register task.
+        task: the register task; one of HOTFIX goes first in the queue.
         files: the run's changed files (review_scope.counted()).
         lenses: the names of the script lenses the run starts.
 
@@ -283,7 +283,7 @@ def hold(argv: list[str], task: str, files: int, lenses: list[str]) -> list[str]
         first and the run goes on with the next lens.
     """
     kind = f"{QUEUE_KIND}/{size_bucket(files)}{SCANNED if 'quality' in lenses else ''}"
-    return [sys.executable, "-I", str(QUEUE), "hold", "--kind", kind, "--task", task, "--max-gb", str(HOLD_MEMORY_GB), "--seed-gb", str(SEED_GB), "--", *argv]
+    return [sys.executable, "-I", str(QUEUE), "hold", "--kind", kind, "--task", task, *(["--hotfix", task.removeprefix(HOTFIX)] if task.startswith(HOTFIX) else []), "--max-gb", str(HOLD_MEMORY_GB), "--seed-gb", str(SEED_GB), "--", *argv]
 
 
 def taken(command: list[str], repo: Path) -> int:

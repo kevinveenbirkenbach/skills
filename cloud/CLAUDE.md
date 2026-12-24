@@ -9,6 +9,8 @@ result is a proposal: the operator reviews your branch on their own host.
   everything else you notice goes into the hand-back's residuals.
 - Read the repository's `AGENTS.md` first, its "Cloud sessions" section
   before the rest when it has one.
+- In a skill's `cloud.md` `${CLAUDE_SKILL_DIR}` is the folder of that page:
+  write the path out, the shell does not know the variable.
 
 ## Git
 
@@ -72,7 +74,7 @@ Commands: <the commands that produced the evidence>
   free RAM and disk against what it needs. When e2e fits, run the pre-tests,
   commit, then run e2e in the background while you go on.
 - What does not fit runs through the repository's CI wrapper on your branch.
-  This VM holds no GitHub token: a CI dispatch you need goes into the CI runs
+  Never dispatch one yourself: the CI dispatch you need goes into the CI runs
   line for the operator.
 
 ## Limits

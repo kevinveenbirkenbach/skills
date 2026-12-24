@@ -77,7 +77,12 @@ def organize(name: str) -> ModuleType:
 
 CLOUD = os.environ.get("CLAUDE_CODE_REMOTE") == "true" and not (ORGANIZE / "nofollow.py").is_file()
 nofollow = None if CLOUD else organize("nofollow")
-LOG = Path(os.environ.get("SUBAGENT_MODEL_LOG") or organize("councilroot").durable() / "subagent-model.jsonl")
+try:
+    LOG = Path(os.environ.get("SUBAGENT_MODEL_LOG") or organize("councilroot").durable() / "subagent-model.jsonl")
+except FileNotFoundError as missing:
+    if __name__ != "__main__":
+        raise
+    sys.exit(f"log: {missing.filename} is missing; set SUBAGENT_MODEL_LOG to the file that shall hold the log")
 PROC = Path(os.environ.get("SUBAGENT_MODEL_PROC") or "/proc")
 BLOCK = 2
 TASK_CLASS = re.compile(r"^task-class:\s*(\S+)", re.MULTILINE)

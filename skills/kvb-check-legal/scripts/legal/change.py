@@ -126,6 +126,22 @@ def passing(repo: Path, start: str, head: str) -> list[tuple[str, File]]:
     return files
 
 
+def moved(repo: Path, start: str, head: str) -> dict[str, str]:
+    """Returns:
+        The last path of each file that a commit of the branch moved, by
+        every path it had before. Two files that share no more than a long
+        licence header are not one that moved, so git's half is too little.
+    """
+    shape = [flag for flag in DIFF_TREE if flag != "--no-commit-id"]
+    parts = iter(fed(repo, git(repo, "rev-list", f"{start}..{head}"), *shape, "--stdin", "-M80%", "--diff-filter=R").split(b"\0"))
+    last: dict[str, str] = {}
+    for old, new in ((os.fsdecode(next(parts)), os.fsdecode(next(parts))) for part in parts if part.startswith(b":")):
+        last[old] = new
+        if new in last:
+            last[old] = last[new]
+    return last
+
+
 def content(repo: Path, blob: str) -> bytes:
     return git(repo, "cat-file", "blob", blob) if blob else b""
 

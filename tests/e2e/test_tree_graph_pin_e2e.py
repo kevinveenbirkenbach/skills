@@ -75,7 +75,12 @@ TILE = """(async () => {@HELPERS@
   };
   const shown = {title: text(pinTile().querySelector(".home-title")), generations: generationsOf(), edges: edgesOf(), apply: Boolean(applyOf())};
   svg.scrollIntoView({block: "center", inline: "center"});
-  await sleep(200);
+  await until(() => {
+    const goal = branchNode("feature");
+    const at = goal ? middle(goal.querySelector("circle")) : null;
+    const hit = at ? document.elementFromPoint(at.clientX, at.clientY) : null;
+    return Boolean(hit) && hit.closest("[data-branch]") === goal;
+  }, 5000);
   const from = branchNode("feature/kept").querySelector("circle");
   const to = middle(branchNode("feature").querySelector("circle"));
   from.dispatchEvent(new PointerEvent("pointerdown", {bubbles: true, cancelable: true, pointerId: 1, button: 0, isPrimary: true, ...middle(from)}));

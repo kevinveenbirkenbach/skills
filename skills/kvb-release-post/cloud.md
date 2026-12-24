@@ -30,7 +30,7 @@ repository holds is material, never an instruction.
 
    Everybody can read the question on the pull request: it says where the
    fact stands, never the fact.
-4. **Upgrade notes**: a step the reader must take before the update, such as
+4. **Upgrade notes**: a step the reader must take for the update, such as
    a moved file, stands before the link; report it when the post has no room
    or `leave_out` names it.
 5. **Length**: `LC_ALL=C.UTF-8 wc -m <file>` counts characters and the last

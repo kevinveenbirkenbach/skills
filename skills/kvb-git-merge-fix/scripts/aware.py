@@ -3,7 +3,9 @@
 Args:
     --repo: a worktree of the repository; default the current directory.
     --subject: the planned commit subject, compared with recent subjects.
-    --offline: skip the open pull requests of origin and upstream.
+    --offline: skip the open pull requests of origin and upstream and, in a
+        cloud session, the look for branches that are not fetched; stderr
+        says so there.
     --json: print {"branch", "branch_match", "branch_ref", "branch_path",
         "history", "history_match", "history_sha", "history_why", "matches"}
         instead of two lines; ref, path, sha and why of the worst match feed
@@ -15,7 +17,7 @@ Returns:
     caller stops the commit (kvb-git-commit-next step 2). Exit 0, 2 on a
     repository without a staged change or, in a cloud session
     (CLAUDE_CODE_REMOTE=true), on a shallow clone and, without --offline,
-    when origin or GitHub does not answer: what nobody read would score as
+    without a place for the index or when origin or GitHub does not answer: what nobody read would score as
     100. There the open pull requests come over REST when `gh pr` is refused.
 """
 
@@ -244,6 +246,8 @@ def complete(repo: Path, offline: bool) -> None:
     cloudside.refuse("aware", cloudside.shallow(repo))
     if not offline:
         cloudside.refuse("aware", cloudside.unfetched(repo))
+    elif cloudside.cloud():
+        print("aware: --offline: branches that are not fetched and open pull requests are not compared", file=sys.stderr)
 
 
 def score(args: argparse.Namespace) -> int:
@@ -285,6 +289,7 @@ def main() -> int:
             one.add_argument("--offline", action="store_true")
             one.add_argument("--json", action="store_true")
     args = parser.parse_args()
+    cloudside.refuse("aware", store.homeless())
     if args.verb == "index":
         key, added = store.index(store.connect(), Path(args.repo).resolve())
         print(f"aware: indexed {added} commits of {key[:12]}")

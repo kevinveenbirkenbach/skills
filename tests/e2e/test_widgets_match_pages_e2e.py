@@ -74,6 +74,8 @@ DOCK = """(async () => {@HELPERS@@HOME@@KIT@
   const skills = {jobs: jobs.filter((job) => job.agent === "Skills").map((job) => job.id), cards: window.e2eMatch.filter((card) => card.agent === "Skills" || ["ask", "decision"].includes(card.kind)).map((card) => card.id)};
   await until(() => matchOf().length && matchOf().every((id) => skills.cards.includes(id)), 4000);
   const after = {match: matchOf()};
+  const filled = (node) => typeof REGISTERED.get(node.dataset.pin) !== "string" || itemsIn(node.querySelector(".home-body"), REGISTERED.get(node.dataset.pin)).length > 0;
+  await until(() => all("#main .home-tile").every(filled), 8000);
   await sleep(600);
   const widgets = all("#main .home-tile").map((node) => {
     const open = node.querySelector(".home-open");
@@ -93,6 +95,7 @@ PAGES = """(async () => {@HELPERS@@HOME@@KIT@
     if (id === "stream/queue" && sub && sub.getAttribute("aria-selected") !== "true") {
       sub.click();
     }
+    await until(() => itemsIn(Panels.reveal(document, id), items).length, 8000);
     await sleep(1200);
     const root = Panels.reveal(document, id);
     pages.push({key, found: Boolean(root), ids: itemsIn(root, items), ...cellsIn(root, items), query: ViewStore.get("filter.query")});

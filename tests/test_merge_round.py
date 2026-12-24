@@ -259,6 +259,14 @@ class TestMerge(RoundCase):
         self.assertEqual(merge_round.kinds([missing]), ["running"])
         self.assertEqual(merge_round.kinds(["run 🧪 Test startup_failure https://ci/1"]), ["red"])
 
+    def test_a_scan_nobody_judged_is_named_and_never_waited_for(self):
+        item = "scan open nobody judged it -"
+        self.assertEqual(merge_round.kinds([item]), ["scan"])
+        tried = unittest.mock.Mock(return_value=[item])
+        with unittest.mock.patch.object(merge_round, "attempt", tried), unittest.mock.patch.object(merge_round, "SETTLE", 5):
+            self.assertEqual(merge_round.settled(REPO, 7, merge_round.argparse.Namespace(wait=5)), [item])
+        self.assertEqual(tried.call_count, 1)
+
     def test_what_only_the_lock_blocks_is_merged_past_it_at_the_signed_head(self):
         with unittest.mock.patch.object(merge_round.gate, "every_item", return_value=[]):
             code, err = self.merge([opened(mergeStateStatus="BLOCKED")])

@@ -30,8 +30,9 @@ Scan:
     `medusa scan <tree> --format json -o <dir> --no-cache --workers <w>`, w
     host_workers() also for fewer files, pinned with every process it forks
     to shared_cpus() (confined()), HOME pointing into the temporary
-    directory because medusa creates ~/.medusa on start and KNOB set to
-    --timeout (a medusa that ignores KNOB keeps its own cap), read from
+    directory because medusa creates ~/.medusa on start, KNOB set to
+    --timeout (a medusa that ignores KNOB keeps its own cap) and nothing else
+    of this environment but what surroundings() of launch.py keeps, read from
     `<dir>/medusa-scan-*.json`: a `findings` list whose entries carry
     `severity` (critical, high, medium, low or info), `rule_id`, `file` and `line`.
     medusa skips the SKIPPED suffixes (.mjs, .cjs, any case), so such a file is
@@ -56,9 +57,9 @@ Scan:
     NEUTRAL/<that sha1><its suffix> when its name alone holds a pattern, and
     is reported and accepted at its repository path.
     Not covered: a copied file of a type medusa never scans, one a file
-    pattern drops, or one no NEUTRAL path makes medusa take up, is named as
-    such and left out of the score and its proof; a diff of such files only
-    gets no score.
+    pattern drops, one no NEUTRAL path makes medusa take up, or one medusa
+    has no scanner for here, though it counts it as scanned, is named as such
+    and left out of the score; a diff of such files only gets no score.
     Coverage, checked before medusa runs: no scanned file over medusa's
     MAX_SCAN_FILE_SIZE bytes (skipped) or MAX_RULE_SCAN_LINES lines, with CR,
     CRLF and LF as breaks as its scanners read text (regex scan cut). Such a
@@ -82,11 +83,13 @@ Cache:
     review_store.py, <council root>/review.sqlite3) for its CACHE_SECONDS. A
     later scan leaves out every file whose findings are kept and runs medusa
     over the others only, or not at all. The key of a file holds the sha256 of
-    both scripts, the resolved medusa binary with its mtime and size, PATH,
-    every MEDUSA_* variable handed to medusa, the file's tree path, repository
-    path, mode and content, and the content of the files that change how it is
-    read: the settings files for a type medusa reads alone, else every file of
-    the change that is not read alone. A store that cannot be loaded or opened,
+    the scripts and of every file of the medusa package but the one that only
+    deals the work out, each MEDUSA_* variable handed to medusa, the names of
+    the linters medusa finds, the scanners it has for the file, the file's
+    tree path, repository path, mode and content, so every machine computes
+    the same one, and the content of the files that change how it is read: the
+    settings files for a type medusa reads alone, else every file of the change
+    that is not read alone. A store that cannot be loaded or opened,
     or an entry of another shape, counts as a miss; a run with a finding that
     names no scanned file is not kept.
 
@@ -180,7 +183,9 @@ SKIPPED = (".mjs", ".cjs")
 ALIAS = ".js"
 NAME_MAX = 255
 NEUTRAL = "kvb-scan"
+MUTES = re.compile(r"(^|/)\.?(bandit|eslint|gitleaks|golangci|hadolint|htmlhint|kube-linter|luacheck|markdownlint|perlcritic|phpstan|rubocop|semgrep|shellcheck|solhint|sqlfluff|stylelint|swiftlint|tflint|trivy|yamllint)[^/]*$")
 SHELF = Path(__file__).resolve().with_name("shelf.py")
+LAUNCH = SHELF.with_name("launch.py")
 WAIVED = {"MEDUSA-MM-SCAN-058": "PLA", "MEDUSA-WM-SCAN-354": "ELS"}
 SHA1 = re.compile(r"[0-9a-f]{40}")
 TIMED = re.compile(r"scanner error\(s\)/timeout\(s\) during scan")
@@ -203,11 +208,6 @@ RULES = {
     "config.py": {"exclude_paths": list, "exclude_files": list},
 }
 WILD = re.compile(r"[*?\[]")
-LOCATE = (
-    "import importlib.util\n"
-    "spec = importlib.util.find_spec('medusa')\n"
-    "print(*(spec.submodule_search_locations or []) if spec else [], sep='\\n')\n"
-)
 WATCH = Path(__file__).resolve().parents[2] / "kvb-org-organize" / "scripts" / "watch.py"
 CLOUD = Path(__file__).resolve().with_name("cloud") / "scan.py"
 HAND = (
@@ -241,6 +241,7 @@ class Change(NamedTuple):
         work: the scratch folder; its folder tree holds the copied files.
         names: the tree path of every copied file mapped to its repository path.
         sizes: what sized() counts of every file medusa takes up, by its tree path.
+        read: the scanners medusa has for every copied file, as readers() of launch.py returns them.
         folder: the medusa package, whose cap a run past it names.
     """
 
@@ -249,6 +250,7 @@ class Change(NamedTuple):
     env: dict[str, str]
     names: dict[str, str]
     sizes: dict[str, tuple[int, int, int]]
+    read: dict[str, list[str]] | None
     folder: Path | None
     deadline: int
 
@@ -572,8 +574,8 @@ def findings(reports: Path, tree: Path, names: dict[str, str]) -> tuple[list[dic
         the findings of medusa's report at their repository paths and its `scan_summary`.
     """
     files = sorted(reports.glob("medusa-scan-*.json")) if reports.is_dir() else []
-    if not files:
-        raise Unreadable(f"no medusa-scan-*.json in {reports}")
+    if len(files) != 1:
+        raise Unreadable(f"{len(files)} medusa-scan-*.json in {reports}, not one")
     try:
         report = json.loads(files[-1].read_text(encoding="utf-8"))
     except (OSError, ValueError) as error:
@@ -604,42 +606,6 @@ def findings(reports: Path, tree: Path, names: dict[str, str]) -> tuple[list[dic
             "context": context,
         })
     return ordered(found), summary
-
-
-def interpreter(medusa: str) -> list[str] | None:
-    """Returns:
-        the interpreter command of the medusa script's shebang, its `env`
-        program looked up on PATH, else None.
-    """
-    try:
-        head = Path(medusa).resolve().read_bytes().split(b"\n", 1)[0].decode()
-    except (OSError, UnicodeDecodeError):
-        return None
-    words = head[2:].split() if head.startswith("#!") else []
-    if words and Path(words[0]).name == "env":
-        named = [word for word in words[1:] if not word.startswith("-") and "=" not in word]
-        program = shutil.which(named[0]) if named else None
-        words = [program, *words[words.index(named[0]) + 1:]] if program else []
-    return words or None
-
-
-def package(medusa: str, work: Path, env: dict[str, str]) -> Path | None:
-    """Returns:
-        the folder of the medusa package that medusa's own interpreter imports
-        with medusa's environment, else None.
-    """
-    command = interpreter(medusa)
-    if command is None:
-        return None
-    try:
-        result = subprocess.run(
-            [*command, "-c", LOCATE], cwd=work, stdin=subprocess.DEVNULL, capture_output=True, check=False,
-            env=env, timeout=60,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    folders = result.stdout.decode(errors="replace").splitlines() if result.returncode == 0 else []
-    return Path(folders[0]) if folders and folders[0] else None
 
 
 def literal(node: ast.expr | None) -> object:
@@ -765,6 +731,8 @@ def confined() -> Callable[[], None]:
 
 
 def await_band() -> None:
+    if not WATCH.is_file() and not in_cloud():
+        return
     if len(os.sched_getaffinity(0)) < (os.cpu_count() or 1):
         return
     loaded = watch()
@@ -852,6 +820,26 @@ def taken(name: str, found: Rules) -> bool:
     return typed(path, found) and not path_dropped(name, found) and not file_dropped(path, found)
 
 
+def neutral(scratch: str, name: str, found: Rules) -> str:
+    """Args:
+        scratch: the tree path of the file, name its repository path.
+
+    Returns:
+        the tree path medusa scans the file at. A file a path exclusion drops
+        goes to NEUTRAL/<sha1 of name>/<its name>, or to NEUTRAL/<that
+        sha1><its suffix> where medusa takes up only that; a file neither path
+        makes taken, as one a file pattern drops, stays put. The settings of a
+        linter always go to the last, where no linter obeys them.
+    """
+    path, key = PurePosixPath(scratch), digest(name)
+    bare = f"{NEUTRAL}/{key}{path.suffix}"
+    if MUTES.search(scratch):
+        return bare
+    if not path_dropped(scratch, found) or file_dropped(path, found):
+        return scratch
+    return next((candidate for candidate in (f"{NEUTRAL}/{key}/{path.name}", bare) if taken(candidate, found)), scratch)
+
+
 def relocated(names: dict[str, str], tree: Path, found: Rules) -> dict[str, str]:
     """Args:
         names: copy() of the change, tree path to repository path.
@@ -859,18 +847,11 @@ def relocated(names: dict[str, str], tree: Path, found: Rules) -> dict[str, str]
         found: medusa's rules.
 
     Returns:
-        names after each file a path exclusion drops moved in tree to
-        NEUTRAL/<sha1 of its repository path>/<its name>, or to
-        NEUTRAL/<that sha1><its suffix> where medusa takes up only that; a file
-        neither path makes taken, as one a file pattern drops, stays put.
+        names after each file moved in tree to its neutral() path.
     """
     moved = {}
     for scratch, name in names.items():
-        target, path = scratch, PurePosixPath(scratch)
-        if path_dropped(scratch, found) and not file_dropped(path, found):
-            key = digest(name)
-            candidates = (f"{NEUTRAL}/{key}/{path.name}", f"{NEUTRAL}/{key}{path.suffix}")
-            target = next((candidate for candidate in candidates if taken(candidate, found)), scratch)
+        target = neutral(scratch, name, found)
         if target != scratch:
             (tree / target).parent.mkdir(parents=True, exist_ok=True)
             (tree / scratch).rename(tree / target)
@@ -940,15 +921,13 @@ def shelf() -> ModuleType | None:
     return imported("kvb_security_shelf", SHELF).store()
 
 
-def setting(medusa: str, env: dict[str, str]) -> bytes:
+def handed(work: Path, home: Path, timeout: int) -> dict[str, str]:
     """Returns:
-        what the key of every file holds beside the files of the change.
+        what medusa runs with: surroundings() of launch.py, KNOB, and as PATH
+        the programs() shelf.py leaves in it.
     """
-    binary = Path(medusa).resolve()
-    info = binary.stat()
-    scripts = hashlib.sha256(Path(__file__).read_bytes() + SHELF.read_bytes()).hexdigest()
-    knobs = "".join(f"{k}={v}\0" for k, v in sorted(env.items()) if k.startswith("MEDUSA_"))
-    return f"{scripts}\0{binary}\0{info.st_mtime_ns}\0{info.st_size}\0{os.environ.get('PATH')}\0{knobs}\0".encode()
+    kept = imported("kvb_security_launch", LAUNCH).surroundings(home)
+    return {**kept, KNOB: str(timeout), "PATH": imported("kvb_security_shelf", SHELF).programs(kept["PATH"], work)}
 
 
 def run_over(change: Change) -> list[dict]:
@@ -983,7 +962,8 @@ def gathered(change: Change, store: ModuleType | None) -> list[dict]:
         medusa run over the files without any.
     """
     memory, tree = imported("kvb_security_shelf", SHELF), change.work / "tree"
-    keys = memory.keys(tree, change.names, setting(change.medusa, change.env))
+    keys = memory.keys(tree, change.names, memory.setting(change.folder, change.env))
+    keys = imported("kvb_security_launch", LAUNCH).keyed(keys, change.read)
     kept = memory.recalled(store, [keys[scratch] for scratch in change.sizes]) if store else {}
     fresh = memory.unread(keys, kept, change.sizes)
     known = [row for scratch in change.sizes if scratch not in fresh for row in kept[keys[scratch]]]
@@ -1007,7 +987,7 @@ def scan(
 
     Returns:
         the count of scanned files, their findings and the repository paths
-        of the copied files medusa never takes up.
+        of the copied files no scanner reads.
     """
     with tempfile.TemporaryDirectory(prefix="kvb-security-") as scratch:
         work = Path(scratch)
@@ -1017,20 +997,25 @@ def scan(
         names = copy(root, paths, tree)
         if not names:
             return 0, [], []
-        env = {**os.environ, "HOME": str(home), KNOB: str(timeout)}
-        folder = package(medusa, work, env)
+        launch, env = imported("kvb_security_launch", LAUNCH), handed(work, home, timeout)
+        folder = launch.package(medusa, work, env)
         known = rules(folder)
         if known is None:
             raise Uncovered("medusa's own types, exclusions and limits are unreadable from its source")
         names = relocated(names, tree, known)
         sizes = {scratch: size for scratch, size in sized(tree).items() if taken(scratch, known)}
-        missed = sorted(set(names.values()) - {names[scratch] for scratch in sizes})
-        if not sizes:
+        try:
+            read = launch.readers(medusa, tree, list(names), env, deadline)
+        except ValueError as error:
+            raise Unreadable(str(error)) from None
+        missed = launch.unread(names, sizes, read)
+        scanned = len(names) - len(missed)
+        if not scanned:
             raise Unscanned(f"medusa scans none of its files, not covered: {shown(missed)}")
         over = oversized({names[scratch]: size for scratch, size in sizes.items()}, known)
         if over:
             raise Uncovered(over)
-        return len(sizes), gathered(Change(medusa, work, env, names, sizes, folder, deadline), store), missed
+        return scanned, gathered(Change(medusa, work, env, names, sizes, read, folder, deadline), store), missed
 
 
 def plural(n: int, noun: str) -> str:

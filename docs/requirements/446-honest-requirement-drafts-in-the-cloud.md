@@ -69,11 +69,13 @@ change exists.
    requests of the project are read first, and a file in the place of the
    folder counts as no folder. Rejected: the same limit for the project's own
    pull requests, since one of them held 160 to 338 on a base that ended at
-   159; a warning, since one stranger could then keep every result `open`.
+   159; a warning, since one stranger could then keep every result `open`. For
+   the same reason a folder of a stranger that GitHub lists only in part gives
+   no warning, while one of the project does.
 5. **Who gives way**: the script names a number that a new document shares
-   with another one. The higher pull request, or an agent without one, renames
-   at once; the lower one only when the clash still stands before its last
-   commit. Both look again after each rename and stop after ten. In a
+   with another one, and the pull request that holds it. The higher pull
+   request, or an agent without one, renames at once; the lower one only when
+   the clash still stands before its last commit. Both look again after each rename and stop after ten. In a
    simulation 2 and 3 agents left no number twice, 10 agents in 2 of 1000 runs
    at most. Rejected: only the higher one moves, which left one in 29 of 100
    runs of two agents; no look after the last rename, which left one in 28 of
@@ -108,7 +110,8 @@ change exists.
     the command, which change the laptop's way.
 13. **Branches without a pull request stay unseen**, as the task defines it.
     Rejected: reading every branch, most of them old. An open draft pull
-    request is enough to make a number count. A file of the same name with
+    request is enough to make a number count, and an agent without one names in
+    its result that nobody else sees its number. A file of the same name with
     other content is a clash too, for two agents can choose the same name; the
     same content is a copy. The own pull request is the one of the branch that
     is checked out, so after a change that is not pushed yet a branch pushed
@@ -229,6 +232,18 @@ not on the base yet.
       gives a line `taken:` with the place, also after the base came in.
       Evidence: the tests of `TestATakenNumber`; `python3 -m pytest -q
       tests/test_create_requirement.py`: 29 passed.
+- [x] A clash with a pull request that others build on is named by that pull
+      request and not by its branch.
+      Evidence, green on 2026-12-24:
+      `test_a_clash_with_a_pull_request_others_build_on_names_that_one_and_not_the_branch`.
+- [x] A pull request that goes into the agent's own branch is not named, since
+      it gives way to that branch; one from another repository is.
+      Evidence, green on 2026-12-24:
+      `test_what_goes_into_my_branch_gives_way_unless_a_stranger_or_nobody_with_a_pull_request_is_involved`.
+- [x] A list of files that GitHub cuts short gives the warning, except in a
+      pull request from another repository.
+      Evidence, green on 2026-12-24:
+      `test_a_folder_github_shows_only_in_part_is_a_warning_unless_a_stranger_made_it_too_long`.
 - [x] In this repository the script names every pull request that is open.
       Evidence: `next_number.py --repo .` against `gh api
       repos/{owner}/{repo}/pulls?state=open`: the same 22 numbers on

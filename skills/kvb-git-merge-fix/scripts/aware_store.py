@@ -28,6 +28,15 @@ WINDOW_DAYS = 365
 FINGERPRINT_BYTES = 512 * 1024
 
 
+def homeless() -> str:
+    """Returns:
+        That no place for the database is known, with the setting that names
+        one; "" when one is.
+    """
+    script = ORGANIZE / "councilroot.py"
+    return "" if os.environ.get("AWARE_DB") or script.is_file() else f"{script} is not installed; AWARE_DB=<file outside the checkout> names a place for the index"
+
+
 def council_root() -> Path:
     spec = importlib.util.spec_from_file_location("kvb_aware_councilroot", ORGANIZE / "councilroot.py")
     module = importlib.util.module_from_spec(spec)

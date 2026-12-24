@@ -247,6 +247,26 @@ class TestATakenNumber(NumberCase):
         mine = self.holds(*documents("002-mine.md"))
         gh = self.project({"main": merged}, pull(5, "main", *merged), pull(3, "main", *merged, *mine))
         self.assertEqual(self.lines(gh)["taken"], "002 by main")
+        release = self.project({"main": [], "lane-4": merged}, pull(4, "main", *merged), pull(3, "lane-4", *merged, *mine))
+        self.assertEqual(self.lines(release)["taken"], "002 by lane-4")
+
+    def test_a_clash_with_a_pull_request_others_build_on_names_that_one_and_not_the_branch(self):
+        base = documents("001-a.md")
+        other = [*base, *documents("002-other.md")]
+        mine = self.holds(*base, *documents("002-mine.md"))
+        gh = self.project({"main": base, "lane-8": other}, pull(9, "lane-8", *other), pull(8, "main", *other), pull(3, "main", *mine))
+        self.assertEqual(self.lines(gh)["taken"], "002 by #8")
+        gh.fails = {"sha9": 503}
+        self.assertEqual(self.said(gh)[1]["taken"], "002 by lane-8")
+
+    def test_what_goes_into_my_branch_gives_way_unless_a_stranger_or_nobody_with_a_pull_request_is_involved(self):
+        base = documents("001-a.md")
+        mine = self.holds(*base, *documents("002-mine.md"))
+        under, own = pull(5, "lane-3", *base, *documents("002-other.md")), pull(3, "main", *mine)
+        self.assertNotIn("taken", self.lines(self.project({"main": base, "lane-3": mine}, under, own)))
+        for pushed, *pulls in ((mine, strange(None, under), own), (base, under)):
+            with self.subTest(pulls=len(pulls)):
+                self.assertEqual(self.lines(self.project({"main": base, "lane-3": pushed}, *pulls))["taken"], "002 by #5")
 
     def test_a_clash_stays_named_when_other_branches_hold_the_own_document_too(self):
         base = documents("001-a.md")
@@ -372,11 +392,39 @@ class TestSilentGitHub(NumberCase):
                 gh.fails = {"": failure}
                 self.assertEqual(self.silent(gh)[:2], ("003", "none"))
 
-    def test_a_folder_github_shows_only_in_part_is_not_taken_as_whole(self):
+    def test_a_folder_github_shows_only_in_part_is_a_warning_unless_a_stranger_made_it_too_long(self):
         base = self.holds(*documents("001-a.md"))
-        gh = self.project({"main": base}, pull(6, "main", *documents("004-x.md")), pull(5, "main", *documents("009-y.md")))
-        gh.fails = {"sha5": json.dumps({"tree": [entry("002-b.md")], "truncated": True})}
-        self.assertEqual(self.silent(gh)[:2], ("005", "#6"))
+        twin = strange(None, {**pull(5, "main"), "number": 9})
+        gh = self.project({"main": base}, pull(5, "main"), pull(4, "main", *documents("007-x.md")), strange(None, pull(6, "main")), twin)
+        cut = json.dumps({"tree": [entry("003-y.md")], "truncated": True})
+        gh.fails = {"sha6": cut}
+        self.assertEqual(self.lines(gh)["number"], "008")
+        gh.fails = {"sha5": cut}
+        number, read, err = self.silent(gh)
+        self.assertEqual((number, read), ("008", "#5, #4, #6, #9"))
+        self.assertIn("sha5", err)
+
+    def test_an_answer_in_utf8_is_read_whatever_the_locale_of_the_machine(self):
+        self.holds(*documents("001-a.md"))
+        lane = {**pull(5, "gr\N{LATIN SMALL LETTER O WITH DIAERESIS}n"), "title": "\N{CROSS MARK} broken"}
+        answers = {"{owner}/{repo}": {"full_name": NAME, "default_branch": "main"}, "/pulls?": [lane], "sha5": {"tree": [entry("009-x.md")], "truncated": False}, "/git/trees/": {"tree": [], "truncated": False}}
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "answers.json").write_text(json.dumps(answers), encoding="utf-8")
+            gh = Path(folder) / "gh"
+            gh.write_text(f"""#!{sys.executable}
+import json, pathlib, sys
+answers = json.loads(pathlib.Path(__file__).with_name("answers.json").read_text(encoding="utf-8"))
+found = next(answer for part, answer in answers.items() if part in sys.argv[2])
+sys.stdout.buffer.write(json.dumps(found, ensure_ascii=False).encode())
+""", encoding="utf-8")
+            gh.chmod(0o755)
+            machine = {**os.environ, "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0", "PATH": os.pathsep.join((folder, os.environ["PATH"]))}
+            plain, wide = (
+                RUN([sys.executable, str(SKILL / "scripts" / "next_number.py"), "--repo", str(self.top)], env={**machine, "LC_ALL": locale}, capture_output=True, encoding="utf-8", check=True, timeout=60)
+                for locale in ("C", "C.UTF-8")
+            )
+        self.assertEqual(plain.stderr, "")
+        self.assertEqual(plain.stdout, wide.stdout)
 
     def test_a_slow_github_is_silent_once_the_time_is_up(self):
         base = self.holds(*documents("001-a.md"))

@@ -56,7 +56,7 @@ world = json.loads((here / "world.json").read_text())
 
 def end(status, body, error=""):
     etag = '"' + hashlib.sha256(body.encode()).hexdigest() + '"'
-    if f"If-None-Match: {etag}" in argv:
+    if f"If-None-Match: {etag}" in argv and not error:
         status, body, error = 304, "", "gh: HTTP 304"
     with (here / "calls").open("a") as calls:
         calls.write(f"{status} {' '.join(argv)}\\n")
@@ -73,7 +73,7 @@ if argv[0] != "api" or argv[1] == "graphql":
     end(403, "", "HTTP 403: GitHub GraphQL is not available from Claude Code sessions")
 if "--allow-escape-sequences" in argv:
     end(0, "", "unknown flag: --allow-escape-sequences\\n\\nUsage:  gh api <endpoint> [flags]")
-path = next(item for item in argv if item.startswith("/repos/"))
+path = next(item for item in argv if item.startswith("/"))
 page = int((re.search(r"[?&]page=([0-9]+)", path) or [0, 1])[1])
 size = int((re.search(r"per_page=([0-9]+)", path) or [0, 30])[1])
 known = path.split("?")[0] if path.split("?")[0] in world["answers"] else re.sub(r"[?&](per_page|page)=[0-9]+", "", path)
@@ -100,7 +100,7 @@ def run(ident: int, conclusion: str | None) -> dict:
 
 
 def job(ident: int, conclusion: str) -> dict:
-    return {"id": ident, "name": f"deploy ({ident})", "status": "completed", "conclusion": conclusion}
+    return {"id": ident, "name": f"deploy ({ident})", "status": "completed", "conclusion": conclusion, "run_id": 7, "run_attempt": 1}
 
 
 def said(ident: int, login: str, body: str) -> dict:
@@ -126,7 +126,7 @@ class CloudCase(TestCase):
         self.env = {"PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}", "HOME": str(self.home), "CLAUDE_CODE_REMOTE": "true"}
         for argv in (["init", "-q", "-b", BRANCH], ["remote", "add", "origin", f"https://github.com/{REPO}.git"]):
             subprocess.run(["git", *argv], cwd=self.repo, env=self.env, check=True)
-        self.answers = {BASE: {"text": "trunk\n"}}
+        self.answers = {BASE: {"text": "trunk\n"}, "/user": {"text": "owner\n"}, f"{BASE}/pulls/42/reviews": {"items": []}}
         self.world()
 
     def world(self, laptop: list | None = None, **more: dict) -> None:
@@ -188,6 +188,7 @@ class TestArtifacts(CloudCase):
         done = self.failures()
         self.assertEqual(done.returncode, 1)
         self.assertIn("log not readable, its cause is open: failure deploy (3)", done.stderr)
+        self.assertIn("(1 failure; 1 not readable, any other never started or expired)", done.stdout)
         everything = done.stdout + done.stderr + "".join(path.read_text(encoding="utf-8") for path in self.home.rglob("*") if path.is_file())
         self.assertNotIn("SECRET", everything)
 

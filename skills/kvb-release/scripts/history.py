@@ -10,7 +10,6 @@ from pathlib import Path
 PLACE = re.compile(r"(?:([^:]+):)?([^:]+):(\d+)(?:-(\d+))?")
 COMMIT = re.compile(r"[0-9a-f]{7,64}")
 BLAMED = re.compile(r"^([0-9a-f]{40,64}) \d", re.MULTILINE)
-COMMITTED = re.compile(r"\0([0-9a-f]{7,64})\n([^\0]*)\0")
 LANES = ("agent/", "chore/", "claude/", "cloud/", "documentation/", "feature/", "fix/", "update/")
 
 
@@ -100,10 +99,11 @@ def added(patch: str) -> Iterator[str]:
 def brought(repo: Path, since: str) -> Iterator[tuple[str, str]]:
     """Returns:
         The short id of each commit since that one, with its message, the
-        names of its files and the lines it adds.
+        names of its files and the lines it adds, a NUL byte once left out and
+        once read as a space.
     """
-    # Exception: a merge shows no patch without --cc, and color.ui=always puts a code before each +.
-    log = git(repo, "-c", "core.quotePath=false", "log", "--cc", "--text", "--no-color", "--unified=0", "--format=%x00%h%n%B%x00", "HEAD", f"^{since}")
-    commits = COMMITTED.split(log)[1:]
-    for name, words, patch in zip(commits[::3], commits[1::3], commits[2::3], strict=True):
-        yield name, "\n".join([words, *added(patch)])
+    for name in git(repo, "rev-list", "--abbrev-commit", "HEAD", f"^{since}").split():
+        log = git(repo, "-c", "core.quotePath=false", "log", "-1", "--cc", "--text", "--no-color", "--unified=0", "--format=%B%x00", name)
+        words, _, patch = log.partition("\0")
+        text = "\n".join([words, *added(patch)])
+        yield name, "\n@\n".join(dict.fromkeys(text.replace("\0", gap) for gap in ("", " ")))

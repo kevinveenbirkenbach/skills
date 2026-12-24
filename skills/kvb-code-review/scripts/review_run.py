@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import argparse
-import math
+import importlib.util
 import shlex
 from collections import Counter
 
@@ -10,7 +10,9 @@ import review_lenses
 import review_scope
 import review_store
 
-PART_FILES = 50
+SHELF = importlib.util.spec_from_file_location("kvb_review_shelf", review_lenses.SECURITY.with_name("shelf.py"))
+shelf = importlib.util.module_from_spec(SHELF)
+SHELF.loader.exec_module(shelf)
 FAILED = "failed: "
 BROKEN = ("failed", "capped")
 
@@ -36,16 +38,6 @@ def due(item: dict, files: dict[str, str]) -> bool:
     return bool(item["lens"].script and wanted and (item["missing"] or item["skipped"] is not None))
 
 
-def parts(files: list[str]) -> list[list[str]]:
-    """Returns:
-        files dealt out in turn to as few parts of at most PART_FILES as hold
-        them, so every part mixes the kinds of files the change mixes; one
-        empty part without a file.
-    """
-    count = max(1, math.ceil(len(files) / PART_FILES))
-    return [files[start::count] for start in range(count)]
-
-
 def given_to(lens: review_lenses.Lens, files: tuple[dict[str, str], dict[str, str], dict[str, str]]) -> dict[str, str]:
     """Args:
         files: what a lens with a file list reads, the code and the catalogs.
@@ -67,7 +59,7 @@ def inputs(found: dict, lens: review_lenses.Lens) -> list[list[str]]:
     catalogs = set(review_scope.catalogs(list(found["files"])))
     code = sorted(found["files"].keys() - catalogs)
     if lens.name == "security":
-        return [sorted(found["files"].keys() - set(part)) for part in parts(code)]
+        return [sorted(found["files"].keys() - set(part)) for part in shelf.parts(code)]
     if lens == review_lenses.CATALOGS or lens.name in review_lenses.RANGED:
         return [sorted(catalogs)]
     return [[path for path in code if path not in found["left_out"]]]
@@ -134,8 +126,18 @@ def ran(name: str, results: list[dict]) -> tuple[dict, dict]:
         return {"findings": findings}, report
     reason = "; ".join(problems)
     if all(problem is None or problem.startswith(parsers.NOTHING) for _, problem in answers):
+        reason = f"{parsers.NOTHING}{reason.replace(parsers.NOTHING, '')}"
         return {"findings": findings, "skipped": reason}, {**report, "status": "skipped", "reason": reason}
     return {"findings": findings, "skipped": f"{FAILED}{reason}"}, {**report, "status": "failed", "reason": reason}
+
+
+def version_of(item: dict) -> str | None:
+    """Returns:
+        The version of the lens that answered, also when it found nothing to
+        read in the change; None for one that did not run.
+    """
+    ran = not item["skipped"] or item["skipped"].startswith(parsers.NOTHING)
+    return item["version"] if ran and not item["missing"] else None
 
 
 def recorded(found: dict, skipped: dict[str, str], results: dict[str, list[dict]]) -> tuple[list[tuple[str, dict, None]], dict]:

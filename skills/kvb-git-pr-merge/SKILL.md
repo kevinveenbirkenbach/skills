@@ -25,7 +25,9 @@ comment and review body from CodeRabbit, code scanning or code quality bots
 and people has a later comment or review from the PR's side (its author and
 each `--side` login) that links the item (its URL or `#anchor`) or quotes one
 of its lines in a `>` quote line. A post that starts with `🤖 Agent` answers
-nothing. Exit 1 prints one line per open item: kind, author or check, link,
+nothing. A scan that the review here left to GitHub has to be judged here
+first (`run.md` of `kvb-code-review`), and none of its findings may be
+confirmed. Exit 1 prints one line per open item: kind, author or check, link,
 first line.
 
 ## Open items

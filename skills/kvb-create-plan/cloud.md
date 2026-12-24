@@ -33,7 +33,7 @@ that is not installed: do its step by hand.
 Read the description into a file outside the repository:
 
 ```bash
-python3 ${CLAUDE_SKILL_DIR}/scripts/description.py read '<file>'
+python3 "<folder of this page>/scripts/description.py" read '<file>'
 ```
 
 It refuses and says why when your branch has no open pull request: push the
@@ -61,7 +61,7 @@ security hole goes only into `PRIVATE.md`, the file of the hand-over package
 that never reaches GitHub.
 
 ```bash
-python3 ${CLAUDE_SKILL_DIR}/scripts/description.py write '<file>'
+python3 "<folder of this page>/scripts/description.py" write '<file>'
 ```
 
 It refuses when somebody changed the description since you read it: read into a

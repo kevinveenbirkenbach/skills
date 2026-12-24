@@ -273,6 +273,7 @@ PTT_HOLD = """(async () => {@HELPERS@@SPOT_OPEN@@PTT_KIT@
     ptt.click();
   });
   const sent = await until(() => toasts().find((toast) => !before.has(toast) && toast.startsWith("Call to")), 60000);
+  await until(() => field.value === "", 5000);
   await sleep(300);
   return {
     channels: all("option", channel).map((option) => option.value),

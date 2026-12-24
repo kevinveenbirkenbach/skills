@@ -103,7 +103,7 @@ LINE = 400
 PAGE = "per_page=30"
 ISSUES = "1000"
 GONE = ("HTTP 404", "HTTP 410")
-JOBS = ".jobs[] | {id, name, status, conclusion}"
+JOBS = ".jobs[] | {id, name, status, conclusion, run_id, run_attempt}"
 RUNS = ".workflow_runs[] | {id, status, conclusion}"
 CODEQL = ".[] | {number, rule: .rule.id, path: .most_recent_instance.location.path, line: .most_recent_instance.location.start_line}"
 SECRETS = ".[] | {number, type: .secret_type}"
@@ -335,7 +335,7 @@ def run_jobs(clients: Clients, state: dict, run_id: str, rules: dict) -> None:
         line = masked(job_line(clients, state["repo"], job, rules))[:LINE]
         label = job_label(job["name"], rules)
         text = CI.normalise(line)
-        state["jobs"][key] = {"fp": fingerprint(label, text), "label": label, "text": text, "line": line}
+        state["jobs"][key] = {"fp": fingerprint(label, text, *REST.unread(line, job)), "label": label, "text": text, "line": line}
 
 
 def scan_run(clients: Clients, state: dict) -> tuple[list[dict], bool]:
@@ -643,7 +643,7 @@ def parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = parser().parse_args(argv)
-    clients = Clients(REST.gh if REST.cloud() else gh, hotfix_hint)
+    clients = Clients(REST.tracked if REST.cloud() else gh, hotfix_hint)
     try:
         folder = COUNCIL.directory(COUNCIL.root(), "track")
         if args.command == "add":

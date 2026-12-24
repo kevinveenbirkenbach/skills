@@ -22,13 +22,18 @@ def finding(lens: str, entry: dict, severity: str, rule: str, message: str) -> d
 def security_findings(data: object) -> tuple[list[dict], str | None]:
     """Returns:
         The findings of the scan, or its problem, behind NOTHING when the
-        change holds no file the scanner reads.
+        change holds no file the scanner reads; the files it does not read
+        beside others are one low finding.
     """
     if not isinstance(data, dict):
         return [], "unreadable report"
     if data.get("security") is None:
         return [], f"{NOTHING if data.get('nothing') is True else ''}{data.get('problem')}"
-    return [finding("security", entry, entry["severity"], entry.get("rule") or "", f"MEDUSA {entry.get('rule') or 'finding'}") for entry in data.get("findings", [])], None
+    found = [finding("security", entry, entry["severity"], entry.get("rule") or "", f"MEDUSA {entry.get('rule') or 'finding'}") for entry in data.get("findings", [])]
+    if data.get("not_covered"):
+        aside = data["not_covered"]
+        found.append(finding("security", {"path": aside[0]}, "low", "not-covered", f"no scanner reads {', '.join(aside)}: read by hand"))
+    return found, None
 
 
 def principle_findings(data: list[dict]) -> tuple[list[dict], str | None]:

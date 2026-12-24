@@ -314,7 +314,7 @@ class TestDrafts(CloudCase):
     def test_an_open_fact_is_found_however_the_draft_writes_it(self):
         for fact, name, line in (*(("3,000", "blog/en.md", f"In {number} offices") for number in ("3000", "3.000", "3 000", "3\u202f000")), *(("0800 123 456", "blog/en.md", f"Call {number}") for number in ("0800-123-456", "**0800** 123 456", "0800 123\n  456")), ("3 000", "blog/en.md", "In 3,000 offices"), (CUSTOMER, "blog/en.md", "**Example** _Works_ uses it."), *((CUSTOMER, "blog/en.md", f"At {name}") for name in ("Example&nbsp;Works", "`Example` Works", "~~Example~~ Works", "Exam\u00adple Works", "Example\u2011Works", "#ExampleWorks", "Example Workss")),
                                  ("M\u00fcller", "blog/en.md", "At Mu\u0308llers"), (CUSTOMER, "blog/en.md", "> all of Example\n> Works use it"),
-                                 ("L'Atelier", "blog/en.md", "Chez L\u2019Atelier"), *(("Meyer-Works", "blog/en.md", f"At {name}") for name in ("Meyer Works", "Meyer-\n  Works", "Meyer\u2011Works")), ("M\u00fcller & Co", "newsletter/en.html", "<p>M&uuml;ller &amp;&nbsp;Co</p>"), *((CUSTOMER, "newsletter/en.html", f"<p>Fast{tail}") for tail in ("</p><!-- Example Works -->", " at <b>Example</b> Works</p>", '</p><a href="https://example.net/example-works">More</a>'))):
+                                 ("L'Atelier", "blog/en.md", "Chez L\u2019Atelier"), *((CUSTOMER, "blog/en.md", f"At {name} now") for name in ("Example [Works](https://example.org/releases/14)", "[Example](https://example.org/releases/14) Works", "[Example][1] Works", "Example <b>Works</b>", "Example<br>Works")), ("Acme_Works", "blog/en.md", "At Acme\\_Works"), *(("Meyer-Works", "blog/en.md", f"At {name}") for name in ("Meyer Works", "Meyer-\n  Works", "Meyer\u2011Works")), ("M\u00fcller & Co", "newsletter/en.html", "<p>M&uuml;ller &amp;&nbsp;Co</p>"), *((CUSTOMER, "newsletter/en.html", f"<p>Fast{tail}") for tail in (" at Exam<b>ple</b> Wor<!-- x -->ks</p>", "</p><!-- Example Works -->", " at <b>Example</b> Works</p>", '</p><a href="https://example.net/example-works">More</a>'))):
             with self.subTest(line=line):
                 listen = MAILED if name.endswith("html") else LISTEN
                 self.write({**GOOD, "newsletter/en.html": "<p>Fast</p>\n", name: f"{line}\n", "listen.yml": listen.replace(CUSTOMER, fact)})
@@ -382,7 +382,9 @@ class TestDrafts(CloudCase):
 
     def test_a_fact_is_found_in_what_a_commit_adds_whatever_the_file_holds(self):
         self.write({**GOOD, "listen.yml": LISTEN.replace(f'"{CUSTOMER}"', '"12 500 EUR"').replace("49 EUR", CUSTOMER)})
-        for case, name, text, row in (("over two lines", "offer.md", "- saves 12\n  500 EUR a year\n", 10), ("an old line end", "list.csv", "name\rExample Works\rmore\r", 12), ("a file with a NUL", "a.dat", "a\0b\nExample Works\n", 12)):
+        for case, name, text, row in (("over two lines", "offer.md", "- saves 12\n  500 EUR a year\n", 10), ("an old line end", "list.csv", "name\rExample Works\rmore\r", 12), ("a file with a NUL", "a.dat", "a\0b\nExample Works\n", 12),
+                                      ("a file in two bytes a letter", "a.txt", "\0".join("Example Works\n"), 12),
+                                      ("a file that looks like a list of commits", "a.log", "x\0abcdef1\nmore\0 Example Works\n", 12), ("a list with a NUL between its entries", "a.lst", "a\0Example Works\0b\n", 12)):
             with self.subTest(case=case):
                 self.commit({".gitattributes": "*.dat diff\n", name: text}, "docs: offer")
                 found = f"{self.git('rev-parse', '--short', 'HEAD')}: a push would publish the open fact of listen.yml:{row}\n"
@@ -435,6 +437,8 @@ class TestDrafts(CloudCase):
         for name in ("newsletter/en.htm", "newsletter/en.HTML"):
             self.write({**GOOD, "listen.yml": MAILED, name: page})
             self.assertEqual(self.check(*NAMED, f"{name}=5-5w").returncode, 0)
+        self.write({**GOOD, "listen.yml": MAILED, "newsletter/en.html": '<p><b>Rest</b>ore: <a href="https://example.org/releases/14">40</a>, not<br>90 s</p><p>at last</p>\n'})
+        self.assertEqual(self.check(*NAMED, "newsletter/en.html=7-7w").returncode, 0)
         self.write({**GOOD, "listen.yml": MAILED, "newsletter/en.html": "<p>1. Stop it<br>\n2. Update<br>\n3. Start it</p>\n"})
         self.assertEqual(self.check(*NAMED, "newsletter/en.html=5-9w").returncode, 0)
         self.write({**GOOD, "listen.yml": MAILED, "newsletter/en.html": page.replace("Back in", "Back &mdash;")})
@@ -451,6 +455,13 @@ class TestDrafts(CloudCase):
             with self.subTest(line=line):
                 self.write({**GOOD, "brief.yml": f"{BRIEF}limit: 75 files  # limits.txt:{line}\n"})
                 self.assertEqual(self.check(*NAMED).returncode, code)
+
+    def test_a_link_stays_the_same_with_a_mark_that_touches_it(self):
+        for text in ("*{}*", "**{}**", "_{}_.", "~{}~", "|{}|more|"):
+            with self.subTest(text=text):
+                self.write({**GOOD, "blog/en.md": f"All of it stands here: {text.format('https://example.org/releases/14')}\n"})
+                done = self.check(*NAMED)
+                self.assertEqual(done.returncode, 0, done.stdout)
 
     def test_a_link_stays_the_same_with_what_tracks_a_reader(self):
         tracked = " ".join(f"https://example.org/releases/14{end}" for end in ("?utm_source=a&utm_medium=b", "?mtm_campaign=a", "?pk_campaign=a", "?source=a", "?ref=a", "#top"))

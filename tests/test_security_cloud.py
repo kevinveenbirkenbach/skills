@@ -25,7 +25,7 @@ FAKE = """#!{shebang}
 import json, os, pathlib, re, sys, time
 args, here = sys.argv[1:], pathlib.Path(__file__).parent
 does = json.loads(here.joinpath("does.json").read_text())
-here.joinpath("given.json").write_text(json.dumps(dict(os.environ)))
+here.joinpath("given-" + args[0] + ".json").write_text(json.dumps(dict(os.environ)))
 with here.joinpath("calls.txt").open("a") as calls:
     calls.write(args[0] + "\\n")
 if args[0] == "secrets":
@@ -64,6 +64,7 @@ for path in sorted(p for p in target.rglob("*") if p.is_file() and p.suffix in (
 report = {{"findings": findings, "scan_summary": {{"files_scanned": taken, "lines_scanned": counted}}}}
 (out / "medusa-scan-20261223-120000.json").write_text(does.get("report", json.dumps(report)))
 """
+SCANNERS = "import shutil\nclass registry:\n    name = 'fake'\n    def get_scanners_for_file(path, content_head):\n        return [registry] * ('MARK-UNREAD' not in content_head or bool(shutil.which('linter')))\n"
 GH = """#!/bin/sh
 here=$(dirname "$0"); home=${2#repos/}
 printf '%s\\n' "$2" >> "$here/gh.txt"
@@ -100,7 +101,7 @@ class CloudCase(unittest.TestCase):
         (self.bin.parent / "pyvenv.cfg").write_text(f"home = {real.parent}\ninclude-system-site-packages = false\n", encoding="utf-8")
         package = self.bin.parent / "lib" / f"python{sys.version_info.major}.{sys.version_info.minor}" / "site-packages" / "medusa"
         for name, text in (
-            ("__init__.py", ""), ("config.py", laptop.CONFIG), ("scanners/base.py", laptop.BASE.format(lines="50_000")),
+            ("__init__.py", ""), ("config.py", laptop.CONFIG), ("scanners/__init__.py", SCANNERS), ("scanners/base.py", laptop.BASE.format(lines="50_000")),
             ("core/parallel.py", laptop.PARALLEL.format(size="2 * 1024 * 1024", timeout="60")), ("rules/fake.yaml", "- id: FAKE-KEY-1\n- id: FAKE-WORDS-2\n- id: FAKE-LOW-3\n- id: FAKE-INFO-4\n"),
         ):
             (package / name).parent.mkdir(parents=True, exist_ok=True)
@@ -180,7 +181,7 @@ class TestCloudScan(CloudCase):
         self.write("app.py", "print(2)\n")
         self.program("../other", "#!/bin/sh\n")
         self.ended(self.scan(SOME_TOKEN=KEY, PATH=f"{self.env['PATH']}:{self.bin.parent}"), 0, "clean")
-        given = json.loads((self.bin / "given.json").read_text(encoding="utf-8"))
+        given = json.loads((self.bin / "given-scan.json").read_text(encoding="utf-8"))
         self.assertEqual((KEY in given.values(), shutil.which("medusa", path=given["PATH"]) is None, shutil.which("other", path=given["PATH"])), (False, False, None))
 
     def test_a_scan_past_its_deadline_is_open_and_keeps_the_keys_found_before(self):
@@ -310,7 +311,7 @@ class TestCloudRange(CloudCase):
             (self.bin / "pulls-owner-name").write_text("", encoding="utf-8")
             planted = f"main\u3000--upload-pack=touch${{IFS}}{self.home}/planted;false"
             self.git(*remote, "branch", planted, "main")
-            for where, base, code in ((remote[1], "main", 1), (remote[1], planted, 4), (planted[5:], "main", 4)):
+            for where, base, code in ((remote[1], "main", 1), (remote[1], planted, 4), (remote[1], "main\u3000", 4), (planted[5:], "main", 4)):
                 (self.bin / "pulls-up-name").write_text(f"{where}\n{base}\n", encoding="utf-8")
                 self.ended(self.scan(), code, "open")
             self.assertFalse((self.home / "planted").exists())

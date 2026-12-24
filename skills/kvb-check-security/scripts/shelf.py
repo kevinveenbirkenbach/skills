@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import importlib.util
+import math
+import os
 import re
+import shutil
 import sqlite3
+import stat
 import time
 from collections.abc import Iterable
 from pathlib import Path, PurePosixPath
@@ -14,6 +18,11 @@ from types import ModuleType
 SCANS = "scans"
 STORE = Path(__file__).resolve().parents[2] / "kvb-code-review" / "scripts" / "review_store.py"
 CACHE_SECONDS = 24 * 3600
+PART_FILES = 50
+DEALER = "core/parallel.py"
+RUNS_WHAT_IT_READS = "ansible-lint"
+OWN = ("security.py", "shelf.py", "launch.py", "inside/locate.py", "inside/readers.py")
+LOOKED_FOR = re.compile(r"""which\(\s*["']([\w.+-]+)["']|def get_tool_name\([^)]*\)[^:]*:\s+(?:\"{3}.*?\"{3}\s+)?return\s+["']([\w.+-]+)["']""", re.DOTALL)
 SOLE = frozenset({".py", ".js", ".mjs", ".cjs", ".md", ".sh", ".bash"})
 SETTINGS = re.compile(r"(^|/)(\.[^/]*|[^/]*\.config\.[cm]?[jt]s|package\.json|[^/]+\.(toml|cfg|ini))$")
 NOTHING = type(None)
@@ -47,15 +56,69 @@ def alone(name: str) -> bool:
 
 def marked(tree: Path, scratch: str, name: str) -> bytes:
     path = tree / scratch
-    head = f"{scratch}\0{name}\0{path.stat().st_mode & 0o777:o}\0".encode()
+    head = f"{scratch}\0{name}\0{path.stat().st_mode & stat.S_IXUSR:o}\0".encode()
     return head + hashlib.sha256(path.read_bytes()).digest()
+
+
+def parts(files: list[str]) -> list[list[str]]:
+    """Returns:
+        files dealt out in turn to as few parts of at most PART_FILES as hold
+        them, so every part mixes the kinds of files the change mixes and
+        every machine makes the same ones; one empty part without a file.
+    """
+    count = max(1, math.ceil(len(files) / PART_FILES))
+    return [files[start::count] for start in range(count)]
+
+
+def programs(path: str, work: Path) -> str:
+    """Returns:
+        path with every folder that holds RUNS_WHAT_IT_READS replaced by one
+        in work that links to everything else in it.
+    """
+    folders = path.split(os.pathsep)
+    for number, folder in enumerate(folders):
+        if folder and os.path.lexists(Path(folder) / RUNS_WHAT_IT_READS):
+            beside = work / f"programs{number}"
+            beside.mkdir()
+            for program in Path(folder).iterdir():
+                if program.name != RUNS_WHAT_IT_READS:
+                    (beside / program.name).symlink_to(program)
+            folders[number] = str(beside)
+    return os.pathsep.join(folders)
+
+
+def linters(folder: Path, path: str) -> list[str]:
+    """Returns:
+        The outside programs the scanners of medusa look for and path holds,
+        by name: a scan without one of them finds less.
+    """
+    texts = [source.read_text(encoding="utf-8") for source in (folder / "scanners").glob("*.py")]
+    named = {word for text in texts for pair in LOOKED_FOR.findall(text) for word in pair if word}
+    return sorted(word for word in named if shutil.which(word, path=path))
+
+
+def setting(folder: Path, env: dict[str, str]) -> bytes:
+    """Args:
+        folder: the medusa package.
+        env: what medusa runs with.
+
+    Returns:
+        What the key of every file holds beside the files of the change: this
+        folder's OWN scripts, every file of medusa but DEALER and the old copies
+        a laptop keeps beside it under its name and one more ending, each MEDUSA_* variable and the names of its linters(), never a place or a
+        time, so every machine with the same ones computes the same key.
+    """
+    scripts = [(name, Path(__file__).parent / name) for name in OWN]
+    own = sorted((path.relative_to(folder).as_posix(), path) for path in folder.rglob("*") if path.is_file() and path.suffix != ".pyc")
+    held = [f"{name}\0{hashlib.sha256(path.read_bytes()).hexdigest()}" for name, path in [*scripts, *own] if not name.startswith(DEALER)]
+    knobs = [f"{name}={value}" for name, value in sorted(env.items()) if name.startswith("MEDUSA_")]
+    return hashlib.sha256("\0".join([*held, *knobs, *linters(folder, env["PATH"])]).encode()).digest()
 
 
 def keys(tree: Path, names: dict[str, str], setting: bytes) -> dict[str, str]:
     """Args:
         names: the tree path of every copied file mapped to its repository path.
-        setting: what holds for every file: the scripts, the medusa binary,
-            PATH and MEDUSA_*.
+        setting: what holds for every file, as setting() gives it.
 
     Returns:
         the key of every file by its tree path. The key of a file read

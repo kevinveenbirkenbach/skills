@@ -433,7 +433,7 @@ class TestFiles(LegalCase):
         })
         details = {(row["kind"], row["path"], row["detail"]) for row in self.report()["rows"]}
         self.assertEqual(details, {
-            ("font", "web/a.woff2", ""), ("address", "web/a.css", "loads use.typekit.net"), ("font", "web/a.css", "embedded font/woff2"),
+            ("font", "web/a.woff2", ""), ("address", "web/a.css", "loads use.typekit.net"), ("font", "web/a.css", "embedded font/woff2 45ef71f0"),
             ("address", "web/a.html", "loads fonts.googleapis.com"), ("address", "web/a.html", "links to elsewhere.org"),
         })
 

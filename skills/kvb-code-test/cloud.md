@@ -38,7 +38,7 @@ The queue has nobody to wait for: its `hold` runs the command at once, plain
 end goes on past a red target and names its seconds:
 
 ```bash
-python3 ${CLAUDE_SKILL_DIR}/scripts/targets.py --logs '<folder outside the repository>' <targets>
+python3 "<folder of this page>/scripts/targets.py" --logs '<folder outside the repository>' <targets>
 ```
 
 A shell call ends after a few minutes: run what may take longer in the

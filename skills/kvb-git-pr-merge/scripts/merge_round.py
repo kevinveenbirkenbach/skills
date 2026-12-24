@@ -52,7 +52,7 @@ STEP = 5
 SETTLE = 60
 WAIT = 1200
 LOOKS = 4
-FINAL = ("red", "conflict", "talk", "duty", "gone", "full")
+FINAL = ("red", "conflict", "talk", "duty", "scan", "gone", "full")
 OF_MERGE = (("dirty", "conflict"), ("gone", "gone"), ("done", "gone"), ("full", "full"))
 DONE = "merge done:"
 UNANSWERED = "merge unanswered:"
@@ -105,7 +105,7 @@ def kinds(items: list[str]) -> list[str]:
         elif kind == "merge":
             found.append(next((word for start, word in OF_MERGE if rest.startswith(start)), "blocked"))
         else:
-            found.append("duty" if kind == "duty" else "talk")
+            found.append(kind if kind in ("duty", "scan") else "talk")
     return list(dict.fromkeys(found))
 
 

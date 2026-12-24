@@ -45,14 +45,14 @@ def lizard(args: list[str]) -> int:
         return 0
     limit = int(args[args.index("--Threshold") + 1].removeprefix("nloc="))
     for path in args[args.index("--Threshold") + 2 :]:
-        for node in ast.walk(ast.parse(Path(path).read_text(encoding="utf-8"))):
+        for node in ast.walk(ast.parse(Path(path).read_text(encoding="utf-8", errors="ignore"))):
             if isinstance(node, ast.FunctionDef) and (size := node.end_lineno - node.lineno + 1) > limit:
                 print(f"{path}:{node.lineno}: warning: {node.name} has {size} NLOC, 1 CCN, 9 token, 1 PARAM, {size} length, 0 ND")
     return 1
 
 
 def windows(path: Path) -> dict[tuple[str, ...], int]:
-    lines = path.read_text(encoding="utf-8").splitlines()
+    lines = path.read_text(encoding="utf-8", errors="ignore").splitlines()
     return {tuple(lines[at : at + WINDOW]): at + 1 for at in range(len(lines) - WINDOW, -1, -1)}
 
 

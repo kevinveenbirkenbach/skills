@@ -20,10 +20,12 @@ Args:
         lens is left to GitHub where a workflow runs it on every pull
         request (review_github.quality_left()); the secrets lens always runs
         here, over every commit the change sends, and without an answer of it
-        the verdict stays pending; without an installed queue, which
+        the verdict stays pending; the security lens is left to GitHub too
+        where review_answer.left() says so and its findings are not in the
+        memory yet, --here runs it nevertheless; without an installed queue, which
         holds nothing, the lenses run inline without a hold; --dry-run
         prints the hold and each lens's command and runs none. The security
-        lens scans a change of more than review_run.PART_FILES files in parts
+        lens scans a change of more than PART_FILES of shelf.py files in parts
         and answers for the whole change. A lens whose process tree holds
         more than review_lenses.LENS_MEMORY_GB resident is killed and
         reported `capped`, unrecorded, so the verdict stays pending; binary
@@ -72,7 +74,8 @@ Args:
         (review_tiers.reaches()) and redoes the rest.
     plan, run, brief, record, judge, verdict and stamp also take --occasion
         push|merge|release (default push), --tier small|medium|full to set
-        this review's tier instead of the automatic one, and --runtime
+        this review's tier instead of the automatic one, --here to leave
+        no scan to GitHub, and --runtime
         <harness> (default claude-code), whose models the review section
         of ~/.local/state/kvb-orchestrator/settings.json names per tier and
         lens.
@@ -98,6 +101,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import parsers
+import review_answer
 import review_github
 import review_lenses
 import review_memory
@@ -206,7 +210,8 @@ def state(repo: Path, spec: str, harness: list[str], tiering: argparse.Namespace
         (review_github.quality_left()), patch id and standards, its tier,
         occasion, effort, runtime and model table, per lens what the memory
         holds, every remembered finding with its key, and the remembered
-        skeptic verdicts.
+        skeptic verdicts; the security lens is not among them while it is
+        left to the workflow "scan" names.
     """
     scope = review_scope.resolve(repo, spec)
     files = review_scope.changed(repo, scope)
@@ -222,12 +227,14 @@ def state(repo: Path, spec: str, harness: list[str], tiering: argparse.Namespace
     occasion, runtime = review_tiers.asked(tiering, "occasion", review_tiers.PUSH), review_tiers.asked(tiering, "runtime", review_tiers.RUNTIME)
     tier = review_tiers.tier_of(review_scope.changed_lines(repo, scope), list(files), occasion, review_tiers.limit_of(models), review_tiers.asked(tiering, "tier", None))
     github = review_github.quality_left(repo, scope, occasion)
-    found = {"repo": repo, "scope": scope, "files": files, "left_out": left_out, "github": github, "standards": names, "tier": tier, "occasion": occasion, "effort": review_tiers.EFFORT[occasion],
+    scan = review_answer.left(repo, scope, tiering)
+    found = {"repo": repo, "scope": scope, "files": files, "left_out": left_out, "github": github, "scan": scan, "standards": names, "tier": tier, "occasion": occasion, "effort": review_tiers.EFFORT[occasion],
              "runtime": runtime, "models": models, "order": review_tiers.ranks(models, runtime)}
     with review_store.opened() as connection:
         review_store.adopt(connection, review_scope.common_dir(repo))
         lenses = [lens_state(connection, found, lens, review_run.given_to(lens, (inputs, code, catalogs)), sent if lens == review_lenses.SECRETS else patch, context)
                   for lens in review_lenses.every(harness, tier, list(files), github is not None)]
+        lenses = review_answer.without(lenses, scan)
         findings = keyed(repo, files, left_out, review_own.own(repo, scope, [entry for item in lenses for entry in item["findings"]]), sent)
         verdicts = remembered_verdicts(connection, found, findings)
     return {**found, "lenses": lenses, "findings": findings, "verdicts": verdicts}
@@ -269,7 +276,7 @@ def cmd_plan(args: argparse.Namespace) -> int:
     skeptics = [{**{key: entry[key] for key in ("key", "lens", "severity", "path", "line", "message")}, "roles": roles, "models": skeptic_models(found, roles)}
                 for entry in found["findings"] if (roles := needed(entry, found["verdicts"], found["tier"]))]
     print(json.dumps({"target": args.target, "tier": found["tier"], "occasion": found["occasion"], "effort": found["effort"], "runtime": found["runtime"],
-                      "files": len(found["files"]), "left_out": found["left_out"], "left_to_github": found["github"], "standards": found["standards"], "lenses": lenses, "skeptics": skeptics}, indent=1))
+                      "files": len(found["files"]), "left_out": found["left_out"], "left_to_github": found["github"], "scan_left_to_github": found["scan"], "standards": found["standards"], "lenses": lenses, "skeptics": skeptics}, indent=1))
     return OK
 
 
@@ -278,7 +285,7 @@ def held_command(found: dict, args: argparse.Namespace) -> list[str]:
         The argv the run's one hold runs: this review.py under
         review_lenses.held_mode() with the run's own arguments.
     """
-    tiered = ["--tier", args.tier] if args.tier else []
+    tiered = [*(["--tier", args.tier] if args.tier else []), *(["--here"] if args.here else [])]
     return [sys.executable, "-I", str(Path(__file__).resolve()), review_lenses.held_mode(args.repo, found["scope"]), "--repo", str(args.repo), "--target", args.target,
             "--task", args.task, "--measure", args.measure, "--occasion", args.occasion, "--runtime", args.runtime, *tiered]
 
@@ -393,7 +400,7 @@ def cmd_verdict(args: argparse.Namespace) -> int:
 def cmd_stamp(args: argparse.Namespace) -> int:
     found = state(args.repo, args.target, args.harness, args)
     verdict, _ = summary(found, args.harness)
-    tree = review_stamp.stamp(args.repo, found["scope"], verdict, {item["lens"].name: None if item["skipped"] else item["version"] for item in found["lenses"]}, (found["tier"], found["occasion"]))
+    tree = review_stamp.stamp(args.repo, found["scope"], verdict, {item["lens"].name: review_run.version_of(item) for item in found["lenses"]}, (found["tier"], found["occasion"]))
     print(f"stamped {verdict} ({found['tier']}, {found['occasion']}) for tree {tree}")
     return OK
 
@@ -465,6 +472,7 @@ def parser() -> argparse.ArgumentParser:
                 command.add_argument("--occasion", choices=review_tiers.OCCASIONS, default=review_tiers.PUSH)
                 command.add_argument("--tier", choices=review_tiers.TIERS, default=None)
                 command.add_argument("--runtime", default=review_tiers.RUNTIME)
+                command.add_argument("--here", action="store_true")
             elif flag == "dry-run":
                 command.add_argument("--dry-run", action="store_true")
             elif flag in ("task", "measure"):

@@ -17,6 +17,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 SKILL = REPO_ROOT / "skills" / "kvb-code-review"
 COUNCILROOT = "kvb-org-organize/scripts/councilroot.py"
 CORES = "kvb-org-queue/scripts/cores.py"
+SHELF = "kvb-check-security/scripts/shelf.py"
 STORE = "council/review.sqlite3"
 LENS_SCRIPTS = {
     "security": "kvb-check-security/scripts/security.py",
@@ -102,6 +103,7 @@ def install(root: Path, with_quality: bool) -> dict[str, str]:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(FAKE.format(name=name, default=OUTPUTS.get(name, {})), encoding="utf-8")
     shutil.copy2(REPO_ROOT / "skills" / CORES, root / "skills" / CORES)
+    shutil.copy2(REPO_ROOT / "skills" / SHELF, root / "skills" / SHELF)
     (root / "skills" / "kvb-check-legal").mkdir(parents=True, exist_ok=True)
     (root / "skills" / "kvb-check-legal" / "checks.md").write_text("# Legal checks\n\n## Licences\n\nCheck them.\n", encoding="utf-8")
     bin_dir = root / "bin"

@@ -18,7 +18,8 @@ line added since its base, committed or not, new files included.
    that command, then the script again: the next thing it lacks may show only
    then. Without one judge by hand what was left out; the step stays `open`,
    and its hits still count. One `note` names the rules of quality that no
-   cloud machine runs: they keep nothing open, but nobody judged them.
+   cloud machine runs: they keep nothing open, but nobody judged them. A file
+   with a NUL byte is never read: if it is code, take the byte out.
 4. Judge what no script sees: each directive a `note` names, the other lenses
    of `kvb-check-principles` and the repository's own comment lint.
 5. Run the last line the script printed, `cloud-agent skill kvb-code-clean
@@ -72,5 +73,7 @@ on; never wait for the answer.
   none.
 - quality's vulnerability database: 5 GB of disk, half a minute to load, and
   refused after 7 days. `scripts/load_quality_db.sh` loads it.
+- One run at a time: with several on one machine a scanner inside quality can
+  hang.
 - The full history: quality refuses every shallow clone, the other steps one
   without the merge base. Both name the `git fetch` that helps.

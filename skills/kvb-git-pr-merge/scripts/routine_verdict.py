@@ -13,6 +13,7 @@ import routine_comments as comments
 import routine_failures as failures
 import routine_github as github
 import routine_proof as proving
+import scan_duty
 
 TRUSTED = ("OWNER", "MEMBER", "COLLABORATOR")
 FILES = 3000
@@ -193,6 +194,15 @@ def guarded(case: Case) -> Verdict | None:
     return Verdict("look", "guard", touched[0]) if touched else None
 
 
+def scanned(case: Case) -> Verdict | None:
+    """Returns:
+        fix while the scan GitHub ran for this commit was not judged here:
+        its green light only says that it ran.
+    """
+    left = scan_duty.owed(case.repo, case.pull)
+    return Verdict("fix", "scan", left[0].removeprefix("scan ").removesuffix(" -")) if left else None
+
+
 def green(case: Case) -> Verdict | None:
     """Returns:
         ready once the merge gate holds nothing and a job really passed; the
@@ -261,7 +271,7 @@ def spread(case: Case) -> Verdict | None:
     return Verdict("look", "size", "") if proving.wide(case.files) else None
 
 
-STEPS = (foreign, stated, guarded, green, owed, talked, spread, failed, proven)
+STEPS = (foreign, stated, guarded, scanned, green, owed, talked, spread, failed, proven)
 
 
 def judge(case: Case) -> Verdict:

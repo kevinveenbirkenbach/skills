@@ -198,17 +198,16 @@ def first(probes: Sequence[str]) -> tuple[dict[str, str], bool]:
     """Returns:
         The baseline and whether it is the one the last call with these
         probes left, as only a cloud session keeps it; Unreadable while a
-        probe that was GONE still is.
+        probe that was GONE still is and no other one changed.
     """
     try:
         last = read_json(kept(probes)) if REST.cloud() else {}
     except Unreadable as error:
         print(f"wait: {error}; a new baseline starts", file=sys.stderr)
         last = {}
-    if last and GONE not in last.values():
+    if last and (GONE not in last.values() or changes(last, snapshot(probes, False))):
         return last, True
-    now = snapshot(probes, True)
-    return (last, True) if last else (now, False)
+    return snapshot(probes, True), False
 
 
 def keep(probes: Sequence[str], values: dict[str, str]) -> None:

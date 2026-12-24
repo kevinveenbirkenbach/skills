@@ -7,6 +7,7 @@ import shutil
 import unittest
 
 import test_security
+from test_security_cloud import SCANNERS
 
 Fixture = test_security.TestSecurity
 
@@ -57,6 +58,15 @@ class TestShelf(unittest.TestCase):
         self.write("long.py", "x\n" * 50_001)
         self.assertEqual({*self.answered()}, {"security", "problem"})
 
+    def test_a_file_is_read_again_once_another_scanner_reads_it(self):
+        self.write("app.py", "a = 1\n")
+        for name in ("fake", "installed later"):
+            (self.package / "scanners" / "__init__.py").write_text(SCANNERS.replace("fake", name), encoding="utf-8")
+            self.answered()
+            self.assertEqual(self.seen(), ["app.py"])
+        self.answered()
+        self.assertEqual(self.seen(), [])
+
     def test_a_deleted_finding_does_not_come_back_from_memory(self):
         self.write("app.py", "a = 1  # MARK-HIGH\n")
         self.answered()
@@ -68,22 +78,33 @@ class TestShelf(unittest.TestCase):
         self.write("tool.js", "b\n")
         self.answered()
         self.seen()
-        for name in (".bandit", "sub/.eslintrc", "setup.cfg", "eslint.config.js", "eslint.config.ts", "package.json"):
+        for name in ("setup.cfg", "package.json"):
             with self.subTest(name=name):
                 self.write(name, "x\n")
                 partial = self.answered()
                 self.assertLessEqual({"app.py", "tool.js"}, set(self.seen()))
                 self.assertEqual(partial["high"], 1)
 
+    def test_a_settings_file_no_linter_obeys_makes_no_other_file_count_as_changed(self):
+        self.write("app.py", "a = 1  # MARK-HIGH\n")
+        self.answered()
+        self.seen()
+        for name in (".bandit", "sub/.eslintrc", "eslint.config.js", "eslint.config.ts"):
+            with self.subTest(name=name):
+                self.write(name, "x\n")
+                partial = self.answered()
+                self.assertNotIn("app.py", self.seen())
+                self.assertEqual(partial["high"], 1)
+
     def test_settings_stay_beside_the_file_that_is_read(self):
-        self.write(".bandit", "x\n")
+        self.write("package.json", "{}\n")
         self.write("app.py", "a = 1\n")
         self.write("other.py", "b = 1\n")
         self.answered()
         self.write("app.py", "a = 2\n")
         self.seen()
         self.answered()
-        self.assertEqual(self.seen(), [".bandit", "app.py"])
+        self.assertEqual(self.seen(), ["app.py", "package.json"])
 
     def test_files_that_are_read_together_are_scanned_together(self):
         self.write("one.json", "{}\n")

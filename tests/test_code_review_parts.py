@@ -27,7 +27,7 @@ class PartCase(ReviewCase):
 
     def setUp(self):
         super().setUp()
-        self.limit = script("review_run").PART_FILES
+        self.limit = script("review_run").shelf.PART_FILES
         (self.root / "skills" / "kvb-check-security" / "scripts" / "security.py").write_text(SCAN, encoding="utf-8")
         self.many = [f"src/many/m{index:03d}.py" for index in range(self.size)]
         if self.many:
@@ -94,7 +94,7 @@ class TestParts(PartCase):
         self.assertEqual(report["status"], "skipped")
         self.record("standards", [])
         self.record("legal", [])
-        self.assertRegex(self.verdict(), r"(?s)skipped: security: part 1 of 3: nothing to scan: .*verdict: clean")
+        self.assertRegex(self.verdict(), r"(?s)skipped: security: nothing to scan: part 1 of 3: .*verdict: clean")
         self.env["SCAN_FAILS"] = json.dumps([self.many[1]])
         self.assertEqual(self.call("run", "--repo", str(self.repo), "--target", self.target).returncode, 1)
         self.assertRegex(self.verdict(), r"(?s)skipped: security: failed: .*verdict: pending")
@@ -124,16 +124,35 @@ class TestDealing(unittest.TestCase):
         self.run = script("review_run")
 
     def test_files_are_dealt_out_in_turn_so_every_part_mixes_their_kinds(self):
-        limit = self.run.PART_FILES
+        limit = self.run.shelf.PART_FILES
         files = [f"docs/{index}.md" for index in range(limit)] + [f"src/{index}.rs" for index in range(limit)]
-        parts = self.run.parts(files)
+        parts = self.run.shelf.parts(files)
         self.assertEqual([len(part) for part in parts], [limit, limit])
         self.assertEqual([{path.split("/")[0] for path in part} for part in parts], [{"docs", "src"}, {"docs", "src"}])
 
     def test_the_limit_itself_is_one_part_and_no_file_is_one_empty_part(self):
-        full = [str(index) for index in range(self.run.PART_FILES)]
-        self.assertEqual(self.run.parts(full), [full])
-        self.assertEqual(self.run.parts([]), [[]])
+        full = [str(index) for index in range(self.run.shelf.PART_FILES)]
+        self.assertEqual(self.run.shelf.parts(full), [full])
+        self.assertEqual(self.run.shelf.parts([]), [[]])
+
+
+class TestVersion(unittest.TestCase):
+    def test_the_files_no_scanner_reads_are_named_in_one_low_finding(self):
+        read, report = script("parsers").security_findings, {"security": 100, "findings": [], "not_covered": ["a.j2", "b.html"]}
+        found, problem = read(report)
+        self.assertEqual(([(row["severity"], row["path"]) for row in found], problem), ([("low", "a.j2")], None))
+        self.assertIn("b.html", found[0]["message"])
+        self.assertEqual(read({**report, "not_covered": []}), ([], None))
+
+    def test_a_scan_with_nothing_to_read_answered_and_one_that_broke_off_did_not(self):
+        run = script("review_run")
+        nothing = {"started": "t", "stdout": json.dumps({"nothing": True, "problem": "only pictures"}), "stderr": "", "code": 2}
+        broken = {"started": "t", "stdout": "", "stderr": "killed", "code": 1}
+        for results, version in (([nothing], "v"), ([nothing, nothing], "v"), ([nothing, broken], None), ([broken], None)):
+            with self.subTest(results=len(results), version=version):
+                record, _ = run.ran("security", results)
+                self.assertEqual(run.version_of({"version": "v", "skipped": record["skipped"], "missing": []}), version)
+        self.assertIsNone(run.version_of({"version": "v", "skipped": None, "missing": ["a.py"]}), "it has not answered yet")
 
 
 class TestOutcome(unittest.TestCase):

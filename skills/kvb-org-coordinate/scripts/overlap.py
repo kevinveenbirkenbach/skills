@@ -237,6 +237,20 @@ def own_branch() -> str:
     return branch
 
 
+def held(branch: str, commit: str) -> bool:
+    """Returns:
+        Whether branch stood on commit here, or HEAD holds it: a pull that
+        merges or rebases leaves the commit of the server out of the reflog.
+    """
+    if commit in run(["git", "reflog", "show", "--format=%H", f"refs/heads/{branch}"]).split():
+        return True
+    try:
+        run(["git", "merge-base", "--is-ancestor", commit, "HEAD"])
+    except Silent:
+        return False
+    return True
+
+
 def changed(repo: str, branch: str, own: list[dict], args: argparse.Namespace) -> set[str]:
     """Returns:
         The planned paths, the files of the own pull requests and those of
@@ -246,9 +260,8 @@ def changed(repo: str, branch: str, own: list[dict], args: argparse.Namespace) -
         Silent: one of own stands on a commit branch never held here, so it
             is another agent's or newer than this clone.
     """
-    held = run(["git", "reflog", "show", "--format=%H", f"refs/heads/{branch}"]).split()
     for pull in own:
-        if pull["head"]["sha"] not in held:
+        if not held(branch, pull["head"]["sha"]):
             raise Silent(f"PR {pull['number']} stands on a commit your branch {branch!r} never held: git pull, or take another name if it is not yours")
     base = args.base or own[0]["base"]["ref"]
     return set(args.paths) | local(base) | {path for pull in own for path in touched(repo, pull)}

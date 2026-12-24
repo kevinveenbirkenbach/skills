@@ -110,7 +110,8 @@ def routed(args: argparse.Namespace) -> list[str]:
         without kvb-org-route, which stderr says.
 
     Raises:
-        Refused: route.py refuses, or finds the files not disjoint.
+        FOLDERS.Usage: route.py knows no such class or caller.
+        Refused: it fails otherwise, or finds the files not disjoint.
     """
     if not ROUTE.is_file():
         print("brief: kvb-org-route is not installed: spawn on your own model and compare the files of the lanes yourself", file=sys.stderr)
@@ -118,6 +119,8 @@ def routed(args: argparse.Namespace) -> list[str]:
     argv = [sys.executable, "-I", str(ROUTE), "resolve", args.task_class, "--harness", "claude-code", "--caller", args.caller, "--files", *args.files, "--busy", *args.busy, *(["--red"] if args.red else [])]
     done = subprocess.run(argv, capture_output=True, text=True, check=False)
     lines = done.stdout.splitlines()
+    if done.returncode == USAGE and done.stderr.strip():
+        raise FOLDERS.Usage(done.stderr.strip().splitlines()[-1])
     if done.returncode or "mode: serial" in lines:
         said = [f"route.py said nothing, exit {done.returncode}", *lines, *filter(str.strip, done.stderr.splitlines())]
         raise Refused(f"no lane beside the running ones: {said[-1]}")

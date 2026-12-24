@@ -29,6 +29,7 @@ import review_github
 import yaml
 
 NAME = re.compile(r"[\w.-]+/[\w.-]+")
+GH_SECONDS = 60
 QUALITY = re.compile(r"infinito-nexus/quality/\.github/workflows/quality\.yml@[0-9a-f]{40}")
 
 TYPES = frozenset({"opened", "synchronize", "reopened", "ready_for_review"})
@@ -49,9 +50,9 @@ class Missing(Unanswered):
 
 def asked(route: str) -> object:
     try:
-        done = subprocess.run(["gh", "api", route], capture_output=True, text=True, check=False)
-    except OSError as error:
-        raise Unanswered(f"gh does not start: {error}") from error
+        done = subprocess.run(["gh", "api", route], capture_output=True, text=True, check=False, timeout=GH_SECONDS)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise Unanswered(f"gh does not answer: {error}") from error
     if done.returncode:
         raise (Missing if "HTTP 404" in done.stderr else Unanswered)(f"{route}: {done.stderr.strip()[-200:]}")
     return json.loads(done.stdout)
