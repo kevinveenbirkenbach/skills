@@ -79,7 +79,8 @@ Args:
 
 Returns:
     Exit 0 on success, a clean verdict, or a clean or waived status; 1 for a
-    blocked or pending verdict, or a blocked or missing status; 2 for a
+    blocked or pending verdict, a blocked or missing status, or a run in
+    which a lens failed or was capped and so stays unreviewed; 2 for a
     usage error, a run inside a queue hold or a refused stamp, waiver or
     push row.
 """
@@ -150,7 +151,7 @@ def diff_state(connection: sqlite3.Connection, lens: review_lenses.Lens, files: 
     record = review_words.first(review_store.fetched(connection, "diffs", keys), keys)
     held = record["value"] if kept(record, *need) else None
     whole = sorted(files) if lens != review_lenses.SECRETS else [review_lenses.EVERY_COMMIT] if patch else []
-    missing = whole if held is None or (lens.strict and held.get("skipped")) else []
+    missing = whole if held is None or review_run.unanswered(lens, held) else []
     held = held or {}
     return {"lens": lens, "version": versions[0], "key": keys[0], "required": need[0], "missing": missing, "findings": held.get("findings", []), "skipped": held.get("skipped")}
 
@@ -194,16 +195,6 @@ def keyed(repo: Path, files: dict[str, str], left_out: dict[str, str], findings:
     return out
 
 
-def given_to(lens: review_lenses.Lens, files: tuple[dict[str, str], dict[str, str], dict[str, str]]) -> dict[str, str]:
-    """Args:
-        files: what a lens with a file list reads, the code and the catalogs.
-    """
-    listed, code, catalogs = files
-    if lens.scope == "file":
-        return listed
-    return catalogs if lens == review_lenses.CATALOGS else code
-
-
 def state(repo: Path, spec: str, harness: list[str], tiering: argparse.Namespace | None = None) -> dict:
     """Args:
         tiering: --occasion, --tier and --runtime of the call; None reviews
@@ -235,7 +226,7 @@ def state(repo: Path, spec: str, harness: list[str], tiering: argparse.Namespace
              "runtime": runtime, "models": models, "order": review_tiers.ranks(models, runtime)}
     with review_store.opened() as connection:
         review_store.adopt(connection, review_scope.common_dir(repo))
-        lenses = [lens_state(connection, found, lens, given_to(lens, (inputs, code, catalogs)), sent if lens == review_lenses.SECRETS else patch, context)
+        lenses = [lens_state(connection, found, lens, review_run.given_to(lens, (inputs, code, catalogs)), sent if lens == review_lenses.SECRETS else patch, context)
                   for lens in review_lenses.every(harness, tier, list(files), github is not None)]
         findings = keyed(repo, files, left_out, review_own.own(repo, scope, [entry for item in lenses for entry in item["findings"]]), sent)
         verdicts = remembered_verdicts(connection, found, findings)
@@ -271,7 +262,7 @@ def cmd_plan(args: argparse.Namespace) -> int:
     found = state(args.repo, args.target, args.harness, args)
     lenses = [{
         "lens": item["lens"].name, "script": item["lens"].script, "version": item["version"],
-        "status": "skipped" if item["skipped"] else "run" if item["missing"] else "cached",
+        "status": "run" if item["missing"] else "skipped" if item["skipped"] else "cached",
         "missing": item["missing"], **({"reason": item["skipped"]} if item["skipped"] else {}),
         **({} if item["lens"].script else {"model": model_of(found, item["lens"].name), "effort": found["effort"]}),
     } for item in found["lenses"]]
@@ -293,8 +284,9 @@ def held_command(found: dict, args: argparse.Namespace) -> list[str]:
 
 
 def executed(found: dict, jobs: list[review_lenses.Job], skipped: dict[str, str]) -> int:
-    print(json.dumps(review_run.executed(found, jobs, skipped), indent=1))
-    return OK
+    report = review_run.executed(found, jobs, skipped)
+    print(json.dumps(report, indent=1))
+    return NOT_CLEAN if any(entry["status"] in review_run.BROKEN for entry in report.values()) else OK
 
 
 def cmd_run(args: argparse.Namespace) -> int:
@@ -370,7 +362,7 @@ def cmd_record_verdicts(args: argparse.Namespace) -> int:
 
 def shown(item: dict) -> str:
     name = item["lens"].name
-    status = "skipped" if item["skipped"] else "unreviewed" if item["missing"] else "ran"
+    status = "unreviewed" if item["missing"] else "skipped" if item["skipped"] else "ran"
     return f"{name} ({review_lenses.CHECKS[name]}) {status}" if name in review_lenses.CHECKS else f"{name} {status}"
 
 

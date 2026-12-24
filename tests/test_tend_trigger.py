@@ -86,6 +86,13 @@ class TestPoll(unittest.TestCase):
         self.assertEqual(len(self.calls), 1)
         self.assertEqual(self.tend.read(self.root / "tend" / "etags.json"), {"o/r prs": "e1"})
 
+    def test_many_fingerprints_of_one_skill_travel_in_parts_the_radio_takes(self):
+        names = [f"{number:012x}" for number in range(2 * self.tend.BUNDLE + 1)]
+        self.findings = [f"{name}\tcomments-x\tthread bob\t1\ttext" for name in names]
+        self.tend.poll(self.root, 1000)
+        self.assertEqual([sum(name in text for name in names) for _, text in self.calls], [self.tend.BUNDLE, self.tend.BUNDLE, 1])
+        self.assertLess(max(len(text) for _, text in self.calls), 4000)
+
     def test_an_alert_source_that_is_off_or_unreachable_is_named_and_every_other_one_is_still_tracked(self):
         sources = {"code scanning": "--codeql", "secret scanning": "--secrets", "Dependabot": "--dependabot"}
         for missing, answer, words in (("code scanning", (404, "", "no analysis found"), "HTTP 404: no analysis found"), ("secret scanning", (404, "", "Secret scanning is disabled"), "HTTP 404: Secret scanning is disabled"), ("Dependabot", (0, "", "error connecting to api.github.com"), "error connecting to api.github.com")):

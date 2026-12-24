@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 import json
 import os
 import subprocess
@@ -165,6 +166,22 @@ class TestRowsSideBySide(unittest.TestCase):
         self.cycle(hub, rows)
         rows.join()
         self.assertIn(("POST", f"/api/runner/{LIGHT}/claim"), hub.seen)
+
+    def asleep(self, rows: runner.Rows, told: threading.Event, release: threading.Event) -> None:
+        rows.park(True)
+        told.set()
+        release.wait()
+
+    def test_rows_that_wait_free_their_places_but_not_without_an_end(self):
+        rows, release = runner.Rows(1), threading.Event()
+        self.addCleanup(rows.join)
+        self.addCleanup(release.set)
+        for number in range(1 + runner.ASLEEP):
+            self.assertTrue(rows.free(), number)
+            told = threading.Event()
+            rows.start(functools.partial(self.asleep, rows, told, release))
+            told.wait()
+        self.assertFalse(rows.free())
 
 
 class TestQueueStore(unittest.TestCase):

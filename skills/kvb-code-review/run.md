@@ -29,7 +29,9 @@ killed first and reported `capped`, which leaves the verdict pending; the
 next lens still runs. Binary files and files over 1 MiB stay out of the file lists the
 lenses get (`left out:` in the verdict). `security` scans a change of more
 than 50 files in parts, one after another in the same hold, and answers for
-the whole change; the verdict names a part without an answer. Generated
+the whole change. A lens that broke off, in one part or because its program is
+not on `PATH`, is named, ends the run with exit 1 and leaves the verdict
+pending; a change without a file the scanner reads is only named. Generated
 gettext catalogs (`locale/<lang>/LC_MESSAGES/<name>.po` or `.pot`) count as
 one file together and go to no other lens: the `catalogs` lens runs `msgfmt
 --check-format --check-header` on each changed one and checks that every

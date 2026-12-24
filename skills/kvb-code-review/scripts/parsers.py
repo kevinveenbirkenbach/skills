@@ -7,6 +7,7 @@ SEVERITIES = ("critical", "high", "medium", "low", "info")
 LIMIT = 100
 UNREAD = "security.unread"
 ANSWERED = (0, 1)
+NOTHING = "nothing to scan: "
 
 
 def finding(lens: str, entry: dict, severity: str, rule: str, message: str) -> dict:
@@ -19,10 +20,14 @@ def finding(lens: str, entry: dict, severity: str, rule: str, message: str) -> d
 
 
 def security_findings(data: object) -> tuple[list[dict], str | None]:
+    """Returns:
+        The findings of the scan, or its problem, behind NOTHING when the
+        change holds no file the scanner reads.
+    """
     if not isinstance(data, dict):
         return [], "unreadable report"
     if data.get("security") is None:
-        return [], str(data.get("problem"))
+        return [], f"{NOTHING if data.get('nothing') is True else ''}{data.get('problem')}"
     return [finding("security", entry, entry["severity"], entry.get("rule") or "", f"MEDUSA {entry.get('rule') or 'finding'}") for entry in data.get("findings", [])], None
 
 

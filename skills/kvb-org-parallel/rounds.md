@@ -14,7 +14,12 @@ the hub's page Agents shows each lane from then on (requirements 435 to 442).
   check or review that keeps others from merging.
 - An agent that hands in a package by the norm of `package.md` gets its text
   from `scripts/package_norm.py order`. The task lies outside the folder of
-  the round; the order and the start text go into it.
+  the round; the order and the start text go into it. Whoever orders the work
+  writes its four lines `Requirement:`, `Static:`, `E2E:` and `Minutes:`, which
+  begins with the whole number of minutes the end to end tests take or with
+  `unknown`; `none` needs its reason. The agent works by `procedure.md` of the
+  commit in `--skills`, so that commit has to hold the page.
+- A message to an agent says that an agent answers, and for which line.
 - A round starts by one operator row: `scripts/cloud_round.py ROUND --claude
   FILE` (its head names the fields). The door lets one agent, five or all be
   open at once; the operator changes it by a row, `cloud_round.py --step

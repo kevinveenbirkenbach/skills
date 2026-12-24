@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib
 import json
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -46,6 +47,11 @@ elif "/secret-scanning/alerts?" in path:
 else:
     sys.stderr.write("gh: this source just broke (HTTP 502)\\n")
     sys.exit(1)
+"""
+
+KILLING_GH = f"""#!{sys.executable}
+import os, signal
+os.kill(os.getppid(), signal.SIGKILL)
 """
 
 
@@ -117,10 +123,21 @@ class TestTendPass(unittest.TestCase):
         self.tend("add", "o/r", "--owner", "Skills")
         self.tend("poll")
         self.assertEqual(self.called(), ["kvb-ci-tend-prs"])
-        every = ["kvb-ci-tend-issues", *["kvb-ci-tend-prs"] * 2, *["kvb-ci-tend-security"] * 3]
         for _ in range(2):
             self.tend("poll")
-            self.assertEqual(self.called(), every)
+            self.assertEqual(self.called(), ["kvb-ci-tend-issues", *["kvb-ci-tend-prs"] * 2, "kvb-ci-tend-security"])
+        texts = [call["text"] for call in self.calls()]
+        findings = json.loads((self.council / "tend" / "sent.json").read_text(encoding="utf-8"))
+        self.assertEqual([sum(fp in text for text in texts) for fp in findings], [1] * 6)
+        self.assertEqual(sum("3 new findings" in text for text in texts), 1)
+
+    def test_a_pass_that_is_killed_has_already_sent_what_the_last_one_left(self):
+        self.tend("add", "o/r", "--owner", "Skills")
+        (self.council / "tend" / "sent.json").write_text(json.dumps({"f1": {"repo": "o/r", "skill": "kvb-ci-tend-prs", "at": None, "resent": False}}), encoding="utf-8")
+        self.gh.write_text(KILLING_GH, encoding="utf-8")
+        for _ in range(2):
+            done = subprocess.run([sys.executable, str(TEND), "poll"], capture_output=True, text=True, env=self.env, check=False)
+            self.assertEqual((done.returncode, self.called()), (-signal.SIGKILL, ["kvb-ci-tend-prs"]))
 
     def test_a_finding_whose_call_failed_is_called_on_every_pass_until_the_radio_takes_it(self):
         self.tend("add", "o/r", "--owner", "Skills")

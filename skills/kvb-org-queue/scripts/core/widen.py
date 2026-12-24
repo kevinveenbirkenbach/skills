@@ -120,14 +120,18 @@ def reclaim(entries: list[dict], need: int, span: Callable[[dict], tuple[int, in
         entries: every queue entry; the running ones that give cores back
             keep corespan.shrunk() of theirs, changed in place.
         need: the cores the floor of the job first in line for cores lacks.
-        span: core_span() of an entry.
+        span: core_span() of an entry; a job of hubrows.OPERATOR_KIND gives
+            its last core back too, as it pushes, merges or waits for GitHub
+            and holds what is heavy itself. Its threads then share the cores
+            they ran on until it widens again.
 
     Returns:
         (its command's pid, its cores until now, the cores it keeps) of
         every shrunk entry whose command runs, for retarget_tree() once the
         store holds them.
     """
-    running = [(e["id"], list(e.get(cores.CORES) or ()), span(e)[0]) for e in entries if e["status"] == "active" and e.get("child")]
+    running = [(e["id"], list(e.get(cores.CORES) or ()), 0 if e["kind"] == hubrows.OPERATOR_KIND else span(e)[0])
+               for e in entries if e["status"] == "active" and e.get("child")]
     kept = corespan.shrunk(running, need)
     shrunk = []
     for e in (e for e in entries if e["id"] in kept):

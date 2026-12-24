@@ -6,18 +6,26 @@ Environment:
         the sent calls live in its tend/ directory, the findings in track/.
 
 Args:
-    add <owner/repo> --owner <agent>: register a repository and its owner;
-        its tasks row tend/<owner/repo> carries the delivery state.
+    add <owner/repo> --owner <agent> [--watch]: register a repository and
+        its owner; its tasks row tend/<owner/repo> carries the delivery
+        state. --watch: watched.py looks at its pull requests, runs and
+        issues and tells the line that works on each, in one message; remove
+        alone ends that.
+    owner <owner/repo> <number> --to <agent>: the line that is told about
+        this pull request of a watched repository.
+    open <owner/repo>: everything open there, most urgent first.
     remove <owner/repo>: forget it; its tracked targets stay with track.py.
     list [--json]: one line per repository: repo, owner, listening or
         `agent not listening`.
-    poll: one pass; per repository and area (AREAS) one conditional request;
-        a 304 starts nothing, an area without an answer is named on stderr. A
-        changed area polls its track.py targets; its ETag is kept once all of
-        them answered. Every fingerprint no call named yet and no ack
-        silences becomes one radio call to the owner, without its text. One
-        the radio did not take goes out again; one not acked within RESEND
-        seconds is sent once more and marks `agent not listening`.
+    poll: one pass; first what the last one left to send, then the look at
+        each watched repository, then per repository and area (AREAS) one
+        conditional request; a 304 starts nothing, an area without an answer
+        is named on stderr. A changed area polls its track.py targets; its
+        ETag is kept once all of them answered. The fingerprints no call
+        named yet and no ack silences go to the owner in one radio call per
+        skill (BUNDLE at most in each), without their text. One the radio did
+        not take goes out again; one not acked within RESEND seconds is sent
+        once more and marks `agent not listening`.
     merge [--owner <agent>]: name the agent the merge cards go to, or without
         --owner run one round of merge_routine.py for it (tend_merge.py).
 
@@ -28,6 +36,7 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import importlib.util
 import itertools
 import json
@@ -44,7 +53,9 @@ SKILLS = Path(__file__).resolve().parents[2]
 TRACK = SKILLS / "kvb-ci-observe" / "scripts" / "track.py"
 RADIO = SKILLS / "kvb-org-radio" / "scripts" / "radio.py"
 MERGE = Path(__file__).resolve().with_name("tend_merge.py")
+WATCH = Path(__file__).resolve().with_name("watched.py")
 RASCI = SKILLS / "kvb-org-rasci" / "scripts" / "rasci.py"
+ORGANIZE = SKILLS / "kvb-org-organize" / "scripts"
 REPO = re.compile(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}")
 AGENT = re.compile(r"[^\x00-\x1f\x7f]{1,80}")
 AREAS = {
@@ -57,10 +68,17 @@ AREAS = {
 ALERTS = {"code scanning": "--codeql", "secret scanning": "--secrets", "Dependabot": "--dependabot"}
 POLLED = (0, 10, 20, 30)
 RESEND = 1800
+ANSWER_SECONDS = 60
+BUNDLE = 100
 STATION = "kvb-ci-tend"
+WATCHED = ("prs", "issues")
 NOT_LISTENING = "agent not listening"
 STATUS = re.compile(r"^HTTP/[0-9.]+ (\d{3})")
-ETAG = re.compile(r"^etag:\s*(.+)$", re.IGNORECASE)
+ETAG = re.compile(r"^etag:[ \t]*(.+)$", re.IGNORECASE | re.MULTILINE)
+
+
+class Usage(Exception):
+    pass
 
 
 def load(name: str, path: Path) -> ModuleType:
@@ -71,7 +89,7 @@ def load(name: str, path: Path) -> ModuleType:
 
 
 def folder() -> Path:
-    return Path(load("councilroot", SKILLS / "kvb-org-organize" / "scripts" / "councilroot.py").root())
+    return Path(load("councilroot", ORGANIZE / "councilroot.py").root())
 
 
 def read(path: Path) -> dict:
@@ -89,6 +107,24 @@ def write(path: Path, data: dict) -> None:
     os.replace(temporary, path)
 
 
+def file_of(root: Path) -> Path:
+    return root / "tend" / "registry.json"
+
+
+@contextlib.contextmanager
+def changing(root: Path) -> Iterator[dict]:
+    """Yields:
+        The registry, for one holder at a time, kept once it differs.
+    """
+    root.mkdir(parents=True, exist_ok=True)
+    with load("nofollow", ORGANIZE / "nofollow.py").locked(root, file_of(root).with_suffix(".lock"), 0o600, None):
+        registry = read(file_of(root))
+        before = json.dumps(registry, sort_keys=True)
+        yield registry
+        if json.dumps(registry, sort_keys=True) != before:
+            write(file_of(root), registry)
+
+
 def task_of(repo: str) -> str:
     return f"tend/{repo.lower()}"
 
@@ -101,6 +137,20 @@ def complaint(stderr: str, silent: str) -> str:
     return lines[0] if lines else silent
 
 
+def parted(answer: str) -> tuple[int, str, object]:
+    """Returns:
+        The HTTP status in what `gh api -i` printed, 0 without one, its ETag
+        and its JSON body, None for no JSON.
+    """
+    head, _, body = answer.replace("\r\n", "\n").partition("\n\n")
+    status, tag = STATUS.match(head), ETAG.search(head)
+    try:
+        parsed = json.loads(body)
+    except ValueError:
+        parsed = None
+    return int(status[1]) if status else 0, tag[1].strip() if tag else "", parsed
+
+
 def conditional(repo: str, path: str, etag: str) -> tuple[int, str, object]:
     """Args:
         etag: the ETag of the last 200 answer, "" for none.
@@ -111,16 +161,11 @@ def conditional(repo: str, path: str, etag: str) -> tuple[int, str, object]:
         and 304 the body is why: GitHub's message, else gh's error line.
     """
     argv = ["gh", "api", "-i", *(["-H", f"If-None-Match: {etag}"] if etag else []), f"repos/{repo}/{path}"]
-    done = subprocess.run(argv, capture_output=True, text=True, check=False)
-    head, _, body = done.stdout.replace("\r\n", "\n").partition("\n\n")
-    lines = head.splitlines()
-    found = STATUS.match(lines[0]) if lines else None
-    status = int(found[1]) if found else 0
-    tag = next((match[1].strip() for line in lines if (match := ETAG.match(line))), "")
     try:
-        parsed = json.loads(body)
-    except ValueError:
-        parsed = None
+        done = subprocess.run(argv, capture_output=True, text=True, check=False, timeout=ANSWER_SECONDS)
+    except subprocess.TimeoutExpired:
+        return 0, "", f"no answer within {ANSWER_SECONDS} s"
+    status, tag, parsed = parted(done.stdout)
     if status in (200, 304):
         return status, tag, parsed
     said = parsed.get("message") if isinstance(parsed, dict) else None
@@ -182,8 +227,16 @@ def ack(fp: str, verdict: str) -> str | None:
     return None if done.returncode == 0 else complaint(done.stderr, "track.py ack failed")
 
 
+def radio(owner: str, *words: str) -> bool:
+    return subprocess.run([sys.executable, str(RADIO), *words, "--to", owner, "--session", STATION], capture_output=True, text=True, check=False).returncode == 0
+
+
 def call(owner: str, text: str) -> bool:
-    return subprocess.run([sys.executable, str(RADIO), "send", "call", text, "--to", owner, "--session", STATION], capture_output=True, text=True, check=False).returncode == 0
+    return radio(owner, "send", "call", text)
+
+
+def tell(owner: str, urgent: bool, text: str) -> bool:
+    return call(owner, text) if urgent else radio(owner, "post", text)
 
 
 def marked(repo: str, listening: bool, owner: str) -> None:
@@ -191,52 +244,106 @@ def marked(repo: str, listening: bool, owner: str) -> None:
     subprocess.run([sys.executable, str(RASCI), "set", task_of(repo), *words], capture_output=True, text=True, check=False)
 
 
-def message(skill: str, repo: str, fp: str) -> str:
-    return f"tend: new finding {fp} in {repo}; run the {skill} skill on it, then ack it with track.py ack {fp} --verdict \"<what you did>\"."
+def message(skill: str, repo: str, fps: tuple[str, ...]) -> str:
+    if len(fps) == 1:
+        return f"tend: new finding {fps[0]} in {repo}; run the {skill} skill on it, then ack it with track.py ack {fps[0]} --verdict \"<what you did>\"."
+    return f"tend: {len(fps)} new findings in {repo}: {', '.join(fps)}; run the {skill} skill on them, then ack each with track.py ack <fingerprint> --verdict \"<what you did>\"."
 
 
-def reach(fp: str, entry: dict, owner: str, now: float) -> None:
+def due(entry: dict, now: float) -> bool:
+    return entry["at"] is None or (not entry["resent"] and now - entry["at"] >= RESEND)
+
+
+def reach(registry: dict, sent: dict, now: float) -> None:
     """Args:
-        entry: the row of the fingerprint in sent.json; "at" is when the
+        sent: the row of each fingerprint in sent.json; "at" is when the
             radio took its call, None until then.
     """
-    waits = entry["at"] is None
-    if not waits and (entry["resent"] or now - entry["at"] < RESEND):
-        return
-    if not call(owner, message(entry["skill"], entry["repo"], fp)):
-        print(f"tend: {entry['repo']} {fp}: the call to {owner} failed, the next pass sends it again", file=sys.stderr)
-    elif waits:
-        entry["at"] = now
-    else:
-        entry["resent"] = True
-
-
-def mark_deaf(registry: dict, sent: dict) -> None:
-    for repo, entry in registry.items():
-        deaf = any(item["repo"] == repo and item["resent"] for item in sent.values())
-        if deaf != entry.get("deaf", False):
-            entry["deaf"] = deaf
-            marked(repo, not deaf, entry["owner"])
-
-
-def poll(root: Path, now: float) -> None:
-    tend, acks = root / "tend", read(root / "track" / "acks.json")
-    registry, etags = read(tend / "registry.json"), read(tend / "etags.json")
-    sent = {fp: entry for fp, entry in read(tend / "sent.json").items() if fp not in acks}
+    bundles: dict[tuple[str, str, bool], list[str]] = {}
     for fp, entry in sent.items():
-        if entry["repo"] in registry:
-            reach(fp, entry, registry[entry["repo"]]["owner"], now)
-    write(tend / "sent.json", sent)
+        if entry["repo"] in registry and due(entry, now):
+            bundles.setdefault((entry["repo"], entry["skill"], entry["at"] is None), []).append(fp)
+    for (repo, skill, first), found in bundles.items():
+        owner = registry[repo]["owner"]
+        for fps in itertools.batched(found, BUNDLE):
+            if not call(owner, message(skill, repo, fps)):
+                print(f"tend: {repo} {', '.join(fps)}: the call to {owner} failed, the next pass sends it again", file=sys.stderr)
+                continue
+            for fp in fps:
+                sent[fp].update({"at": now} if first else {"resent": True})
+
+
+def seen_of(root: Path, repo: str) -> Path:
+    return root / "tend" / "watch" / f"{repo.replace('/', '__')}.json"
+
+
+def watch(root: Path, registry: dict, now: float) -> None:
+    """Looks at each watched repository whose last look is long ago; a silent GitHub changes nothing."""
+    watching = load("watch", WATCH)
+    live = set(load("council", ORGANIZE / "council.py").live_sessions().values())
+    for repo, entry in registry.items():
+        state = read(seen_of(root, repo))
+        if not entry.get("watch") or (state and now - state["at"] < watching.PAUSE):
+            continue
+        try:
+            state = watching.look(repo, entry, state, read(root / "rasci.json"), now)
+            watching.deliver(repo, entry["owner"], state, lambda line, urgent, text: (line in live or not live) and tell(line, urgent, text))
+        except (watching.Silent, LookupError, TypeError, ValueError) as error:
+            print(f"tend: {repo} watch: {error if isinstance(error, watching.Silent) else f'an answer of an unknown shape ({error!r})'}", file=sys.stderr)
+            continue
+        write(seen_of(root, repo), state)
+
+
+def mark_deaf(root: Path, sent: dict) -> None:
+    changed = []
+    with changing(root) as registry:
+        for repo, entry in registry.items():
+            deaf = any(item["repo"] == repo and item["resent"] for item in sent.values())
+            if deaf != entry.get("deaf", False):
+                entry["deaf"] = deaf
+                changed.append((repo, not deaf, entry["owner"]))
+    for repo, listening, owner in changed:
+        marked(repo, listening, owner)
+
+
+def silenced(entry: dict, registry: dict) -> bool:
+    """Args:
+        entry: a row of sent.json.
+
+    Returns:
+        Whether the watch of its repository took over what it names.
+    """
+    return entry["skill"] in {AREAS[area][0] for area in WATCHED} and entry["repo"] in registry and bool(registry[entry["repo"]].get("watch"))
+
+
+def ask(tend: Path, registry: dict, sent: dict, acks: dict) -> None:
+    """Args:
+        sent: gets a row for every fingerprint that is new, kept before the
+            next question.
+    """
+    etags = read(tend / "etags.json")
     for repo, area in itertools.product(registry, AREAS):
+        if area in WATCHED and registry[repo].get("watch"):
+            continue
         for fp in fresh(repo, area, etags):
             if fp not in sent and fp not in acks:
                 sent[fp] = {"repo": repo, "skill": AREAS[area][0], "at": None, "resent": False}
                 write(tend / "sent.json", sent)
-                reach(fp, sent[fp], registry[repo]["owner"], now)
-                write(tend / "sent.json", sent)
         write(tend / "etags.json", etags)
-    mark_deaf(registry, sent)
-    write(tend / "registry.json", registry)
+
+
+def poll(root: Path, now: float) -> None:
+    tend, acks = root / "tend", read(root / "track" / "acks.json")
+    registry = read(file_of(root))
+    sent = {fp: entry for fp, entry in read(tend / "sent.json").items() if fp not in acks and not silenced(entry, registry)}
+    left = {*sent}
+    reach(registry, sent, now)
+    write(tend / "sent.json", sent)
+    mark_deaf(root, sent)
+    watch(root, registry, now)
+    ask(tend, registry, sent, acks)
+    reach(registry, {fp: entry for fp, entry in sent.items() if fp not in left}, now)
+    write(tend / "sent.json", sent)
 
 
 def listing(registry: dict, as_json: bool) -> str:
@@ -244,41 +351,82 @@ def listing(registry: dict, as_json: bool) -> str:
     return json.dumps(rows, indent=1) if as_json else "\n".join(f"{row['repo']}\t{row['owner']}\t{'listening' if row['listening'] else NOT_LISTENING}" for row in rows)
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(description="Wake the owning agent only when a registered repository has something new (requirement 206).")
-    sub = parser.add_subparsers(dest="cmd", required=True)
-    p = sub.add_parser("add")
-    p.add_argument("repo")
-    p.add_argument("--owner", required=True)
-    sub.add_parser("remove").add_argument("repo")
-    sub.add_parser("list").add_argument("--json", action="store_true")
-    sub.add_parser("poll")
-    sub.add_parser("merge").add_argument("--owner")
-    args = parser.parse_args()
-    root = folder()
-    if args.cmd == "merge":
-        return load("merge", MERGE).turn(root / "tend" / "merge.json", args.owner, sys.modules[__name__])
-    registry_path = root / "tend" / "registry.json"
-    registry = read(registry_path)
-    if args.cmd == "add":
-        if not REPO.fullmatch(args.repo) or not AGENT.fullmatch(args.owner):
-            parser.error("add takes owner/repo and an agent name")
-        registry[args.repo] = {"owner": args.owner, "deaf": False}
-        write(registry_path, registry)
-        subprocess.run([sys.executable, str(RASCI), "set", task_of(args.repo), "--title", f"Tend {args.repo}", "--worker", args.owner], capture_output=True, text=True, check=False)
-        marked(args.repo, True, args.owner)
-        print(f"tending {args.repo} for {args.owner}")
-    elif args.cmd == "remove":
-        if registry.pop(args.repo, None) is None:
-            parser.error(f"{args.repo} is not registered")
-        write(registry_path, registry)
-        subprocess.run([sys.executable, str(RASCI), "set", task_of(args.repo), "--status", "stopped"], capture_output=True, text=True, check=False)
-        print(f"no longer tending {args.repo}")
-    elif args.cmd == "list":
-        print(listing(registry, args.json))
-    else:
-        poll(root, time.time())
+def cmd_add(args: argparse.Namespace, root: Path) -> int:
+    if not REPO.fullmatch(args.repo) or not AGENT.fullmatch(args.owner):
+        raise Usage("add takes owner/repo and an agent name")
+    with changing(root) as registry:
+        held = {"watch": False, "lines": {}, **registry.get(args.repo, {})}
+        watched = args.watch or held["watch"]
+        registry[args.repo] = {"owner": args.owner, "deaf": False, "watch": watched, "lines": held["lines"]}
+    subprocess.run([sys.executable, str(RASCI), "set", task_of(args.repo), "--title", f"Tend {args.repo}", "--worker", args.owner], capture_output=True, text=True, check=False)
+    marked(args.repo, True, args.owner)
+    print(f"{'watching' if watched else 'tending'} {args.repo} for {args.owner}")
     return 0
+
+
+def needs_watch(registry: dict, repo: str) -> None:
+    if repo not in registry or not registry[repo].get("watch"):
+        raise Usage(f"{repo} is not watched")
+
+
+def cmd_owner(args: argparse.Namespace, root: Path) -> int:
+    if not AGENT.fullmatch(args.to):
+        raise Usage("--to takes an agent name")
+    with changing(root) as registry:
+        needs_watch(registry, args.repo)
+        registry[args.repo]["lines"][str(args.number)] = {"to": args.to, "at": time.time()}
+    print(f"{args.repo}#{args.number} is told to {args.to} from the next look on")
+    return 0
+
+
+def cmd_open(args: argparse.Namespace, root: Path) -> int:
+    needs_watch(read(file_of(root)), args.repo)
+    state = read(seen_of(root, args.repo))
+    print(load("watch", WATCH).listing(state["items"], time.time()) if state else "no look yet")
+    return 0
+
+
+def cmd_remove(args: argparse.Namespace, root: Path) -> int:
+    with changing(root) as registry:
+        if registry.pop(args.repo, None) is None:
+            raise Usage(f"{args.repo} is not registered")
+    seen_of(root, args.repo).unlink(missing_ok=True)
+    subprocess.run([sys.executable, str(RASCI), "set", task_of(args.repo), "--status", "stopped"], capture_output=True, text=True, check=False)
+    print(f"no longer tending {args.repo}")
+    return 0
+
+
+def cmd_list(args: argparse.Namespace, root: Path) -> int:
+    print(listing(read(file_of(root)), args.json))
+    return 0
+
+
+def cmd_poll(_args: argparse.Namespace, root: Path) -> int:
+    poll(root, time.time())
+    return 0
+
+
+def cmd_merge(args: argparse.Namespace, root: Path) -> int:
+    return load("merge", MERGE).turn(root / "tend" / "merge.json", args.owner, sys.modules[__name__])
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Wake the owning agent only when a registered repository has something new (requirements 206 and 466).")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    words = {name: sub.add_parser(name) for name in ("add", "owner", "open", "remove", "list", "poll", "merge")}
+    for name in ("add", "owner", "open", "remove"):
+        words[name].add_argument("repo")
+    words["add"].add_argument("--owner", required=True)
+    words["add"].add_argument("--watch", action="store_true")
+    words["owner"].add_argument("number", type=int)
+    words["owner"].add_argument("--to", required=True)
+    words["list"].add_argument("--json", action="store_true")
+    words["merge"].add_argument("--owner")
+    args, root = parser.parse_args(), folder()
+    try:
+        return {"add": cmd_add, "owner": cmd_owner, "open": cmd_open, "remove": cmd_remove, "list": cmd_list, "poll": cmd_poll, "merge": cmd_merge}[args.cmd](args, root)
+    except Usage as error:
+        parser.error(str(error))
 
 
 if __name__ == "__main__":

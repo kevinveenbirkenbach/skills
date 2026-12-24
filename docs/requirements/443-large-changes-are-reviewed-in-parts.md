@@ -11,7 +11,8 @@ An agent joins eight finished pieces of work into one pull request, so that the 
 3. **One answer for the whole change**: a lens is recorded once its last part ended. A finding two parts report counts once. A part without an answer is named in the verdict, the findings of the others stay, and the next run repeats the lens; the scanner's own cache answers for the parts that were done.
 4. **The memory caps stay** (requirement 417): a part or a lens stopped at its cap gets no record, so the verdict stays pending. The size limit of 2026-12-01 protected the host before the queue hold and the caps did.
 5. **An accept counts only for the change it touches**: the key of the security lens holds the accepted findings on the changed paths, not both lists as a whole. A row that names no path counts for every change.
-6. **A branch built again on a newer default** starts its push at that default, not at the old common commit, so the review does not read what others already merged. A merge base others pushed past stays.
+6. **A lens that broke off is no answer** (Main 2.0's finding, 2026-12-24): until then a scan without its program on `PATH` was listed as skipped and the verdict still said clean. Now such a lens is named and unreviewed, the run ends with exit 1 and nothing is stamped clean. A change without any file the scanner reads is only named. A file over the scanner's own limits stays without an answer; it is split, or the operator waives it.
+7. **A branch built again on a newer default** starts its push at that default, not at the old common commit, so the review does not read what others already merged. A merge base others pushed past stays.
 
 ## Acceptance Criteria
 
@@ -24,6 +25,11 @@ An agent joins eight finished pieces of work into one pull request, so that the 
 - [x] A capped part leaves the lens unreviewed and the verdict pending (unit).
 - [x] A change of 122 files is reviewed and stamped clean without a waiver (unit).
 - [x] A change of up to `PART_FILES` files, and one of 186 generated catalogs, is scanned once (unit, negative controls).
+
+### A lens without an answer
+
+- [x] A lens that broke off is named, leaves the verdict pending and ends the run with exit 1 (unit, `test_code_review_parts.py`).
+- [x] A change, or a part of one, without a file the scanner reads is named and holds nothing up; beside a part that broke off the verdict stays pending (unit, `test_code_review_parts.py`, `test_security.py`).
 
 ### Keys and range
 

@@ -213,6 +213,7 @@ HARNESSES = "/api/runner/harnesses"
 RESTART = "/api/runner/restart"
 MARKER, MARKERS, MARKED = drain.LEGACY, drain.MARKERS, drain.MARKED
 ROWS = 8
+ASLEEP = 32
 ORDERS = 16
 ROW_WRAPPER = "runner-row"
 ROW_DIR = Path(__file__).resolve().parent
@@ -320,10 +321,11 @@ class Host(NamedTuple):
 
 class Park(NamedTuple):
     """Args:
-        hold: called from the row's thread with True once its job waits for
-            the operator, which frees its place among the Rows, and with
-            False once it runs on or ends.
-        seconds: how long a parked job waits for input before it is
+        hold: called from the row's thread with True while its job waits for
+            the operator or says that it waits for something outside
+            (prompts.WAITS, requirement 469), which frees its place among
+            the Rows, and with False once it runs on or ends.
+        seconds: how long a job waits for input before it is
             cancelled and handed to the CLI (requirement 277).
     """
 
@@ -335,7 +337,8 @@ class Rows:
     """Args:
         cap: how many command rows run side by side, each in a thread of
             its own; a row past it stays queued at the hub until a thread
-            ends or parks (park(), requirement 277).
+            ends or parks (park(), requirement 277). ASLEEP rows more than
+            that are the most this runner keeps at all.
     """
 
     def __init__(self, cap: int) -> None:
@@ -348,7 +351,7 @@ class Rows:
         with self.lock:
             self.threads = [thread for thread in self.threads if thread.is_alive()]
             self.parked &= set(self.threads)
-            return len([thread for thread in self.threads if thread not in self.parked]) < self.cap
+            return len(self.threads) - len(self.parked) < self.cap and len(self.threads) < self.cap + ASLEEP
 
     def park(self, on: bool) -> None:
         thread = threading.current_thread()
@@ -1452,16 +1455,15 @@ class Waiting:
             and why the job must be cancelled and handed to the CLI now: a
             password or passphrase (SECRET_CLI) or a missing terminal
             (TERMINAL_CLI) at once, any other prompt after park.seconds
-            without input (PARKED_CLI), else None. The first prompt parks the job, its end unparks it.
+            without input (PARKED_CLI), else None.
         """
         if found is None:
-            self.hold(False)
+            self.since = None
             return None, None
         if found["kind"] in (prompts.SECRET, prompts.TERMINAL):
             return found, SECRET_CLI if found["kind"] == prompts.SECRET else TERMINAL_CLI
         if self.since is None:
             self.since = time.monotonic()
-            self.park.hold(True)
         left = self.park.seconds - (time.monotonic() - self.since)
         if left <= 0:
             return found, PARKED_CLI.format(minutes=round(self.park.seconds / 60))
@@ -1475,11 +1477,6 @@ class Waiting:
             self.stdin.write(f"{answer}\n".encode())
             self.stdin.flush()
         self.since = time.monotonic()
-
-    def hold(self, on: bool) -> None:
-        if not on and self.since is not None:
-            self.since = None
-            self.park.hold(False)
 
 
 def stop(process: subprocess.Popen) -> int:
@@ -1560,7 +1557,7 @@ def spawn(argv: list[str], cwd: str, env: dict[str, str] | None, report: Callabl
                     break
     finally:
         if waiting:
-            waiting.hold(False)
+            waiting.park.hold(False)
             with contextlib.suppress(OSError):
                 process.stdin.close()
     reader.join(DRAIN)
@@ -1593,10 +1590,11 @@ def beat(tail: prompts.Tail, lock: threading.Lock, waiting: Waiting | None, repo
         the hub's reply otherwise.
     """
     with lock:
-        output, found = tail.text(), tail.prompt() if waiting else None
+        output, found, waits = tail.text(), tail.prompt() if waiting else None, tail.waits()
     if waiting is None:
         return {}, cancel_asked(report({"output": output, "code": None, "refused": False}))
     needs, cli = waiting.needs(found)
+    waiting.park.hold(waits or needs is not None)
     if cli:
         return {"cli": cli, "needs_you": needs}, None
     reply = report({"output": output, "code": None, "refused": False, "needs_you": needs})

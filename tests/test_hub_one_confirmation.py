@@ -62,6 +62,7 @@ class OneConfirmationCase(HubCase):
             status, _, body = self.approve(entries, proof)
             self.assertEqual(status, 202, body)
             self.settle(check)
+            self.drained()
 
     def job_of(self, task: str) -> dict:
         return max((job for job in self.httpd.hub.jobs.listed() if job["task"] == task), key=lambda job: job["created_ts"])

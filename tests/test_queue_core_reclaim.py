@@ -87,6 +87,18 @@ class TestClaimed(unittest.TestCase):
         given, reason, shrunk = self.claimed(entries, [record], CFG)
         self.assertEqual([given, reason, shrunk, entries[0]["cores"]], [[], "needs 12 free cores, 9 of the 17 budget cores are free", [], list(range(8))])
 
+    def test_eight_operator_rows_keep_neither_a_gate_nor_the_test_behind_it_waiting(self):
+        for kind, starts in (("operator", True), ("review", False)):
+            with self.subTest(kind=kind):
+                rows = [running(f"o{at}", kind, [2 * at, 2 * at + 1], 4000 + at) for at in range(8)]
+                gate, test = waiting("g", "quality-high"), waiting("s", "test")
+                given = self.claimed([*rows, gate], [], CFG)[0]
+                self.assertEqual(len(given) >= 12, starts)
+                if starts:
+                    gate.update(status="active", cores=given, child=5000)
+                behind = self.claimed([*rows, gate, test], [], CFG)[0]
+                self.assertEqual([bool(behind), set(behind) & set(given)], [starts, set()])
+
     def test_a_job_whose_command_has_not_started_gives_no_core_back(self):
         entries = [running("t", "test", list(range(8)), None), waiting("q", "quality-high")]
         self.assertEqual(self.claimed(entries, [], CFG)[2], [])

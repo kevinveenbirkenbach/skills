@@ -1,5 +1,36 @@
-  const PR_DIFF_LOADING = "Diff loads with the next GitHub sync";
+  const GITHUB_SYNC_S = 300;
+  const GITHUB_SYNC_AT = 30;
+  const GITHUB_SYNC_RUNS_S = 90;
   const PR_SHA_SHOWN = 7;
+
+  /**
+   * @returns {number} the seconds since the host last asked GitHub: its timer runs by the clock, GITHUB_SYNC_AT seconds
+   * past each full GITHUB_SYNC_S (systemd/kvb-orchestrator-github.timer).
+   */
+  const syncAge = () => (Math.floor(nowSeconds()) - GITHUB_SYNC_AT) % GITHUB_SYNC_S;
+
+  /**
+   * @returns {string} when a missing pull request diff is here, counted down to the next GitHub sync, which itself takes
+   * up to GITHUB_SYNC_RUNS_S.
+   */
+  const syncWords = () => (syncAge() < GITHUB_SYNC_RUNS_S ? "Diff loads now" : `Diff loads in ${Dial.countdown(GITHUB_SYNC_S - syncAge())} min`);
+
+  function syncTick() {
+    document.querySelectorAll("[data-sync]").forEach((line) => {
+      line.textContent = syncWords();
+    });
+  }
+
+  /**
+   * @returns {Node[]} the slowly turning hourglass, its sand run as far as the wait for the next GitHub sync, and the
+   * countdown beside it.
+   */
+  function syncWait() {
+    const glass = h("span", {class: "sync-glass", "aria-hidden": "true"}, glassFace());
+    glass.style.setProperty("--match-refresh", `${GITHUB_SYNC_S}s`);
+    glass.style.setProperty("--sync-age", `-${syncAge()}s`);
+    return [glass, h("span", {"data-sync": ""}, syncWords())];
+  }
 
   /**
    * @param {Object} card a card as /api/match serves it; pr_diffs, when present, holds one diff per pull request it
@@ -82,7 +113,7 @@
    * @param {Object} card a prJoined() card.
    * @returns {HTMLElement[]} one section per pull request diff in the card's order: its slug as the title linking the
    * pull request with base...sha, the red line "head moved to <sha>" once the PR's head is no longer the pinned one, and
-   * its files in the card's diff viewer; the gh error or PR_DIFF_LOADING in their place while it has none.
+   * its files in the card's diff viewer; the gh error or syncWait() in their place while it has none.
    */
   function prDiffSections(card) {
     const files = card.files || [];
@@ -92,8 +123,9 @@
       const range = diff.base && target ? h("code", {class: "match-pr-range"}, `${diff.base}...${target.slice(0, PR_SHA_SHOWN)}`) : null;
       const link = h("a", {class: "match-pr-diff-link", href: diff.url, target: "_blank", rel: "noopener noreferrer", ...named(`Pull request ${diff.slug}`, `Open pull request ${diff.slug} on GitHub (new tab)`)}, icon("bi-github"), h("span", {}, diff.slug));
       const moved = diff.moved ? h("p", {class: "match-pr-moved", title: `The pull request's head is ${diff.head}, not the pinned ${diff.pinned}: the diff shows the pinned head, gh refuses the merge`}, icon("bi-exclamation-triangle"), `head moved to ${diff.head.slice(0, PR_SHA_SHOWN)}`) : null;
-      const waiting = diff.state === "error" ? ["bi-exclamation-triangle", diff.error, "The operator's gh could not read this pull request; the host retries it after 10 minutes"] : ["bi-hourglass-split", PR_DIFF_LOADING, "The host GitHub client fetches it on its next run"];
-      const body = diff.state !== "ready" ? h("p", {class: "match-pr-state", "data-state": diff.state, title: waiting[2]}, icon(waiting[0]), waiting[1])
+      const failed = diff.state === "error";
+      const hint = failed ? "The operator's gh could not read this pull request; the host retries it after 10 minutes" : "The host asks GitHub every 5 minutes and fetches it on its next run";
+      const body = diff.state !== "ready" ? h("p", {class: "match-pr-state", "data-state": diff.state, title: hint}, failed ? [icon("bi-exclamation-triangle"), diff.error] : syncWait())
         : own.length ? h("ol", {class: "match-files", "aria-label": `Files of ${diff.slug}: ${own.length}`}, own.map((file) => fileBlock(card, file, files.indexOf(file)))) : h("p", {class: "muted"}, "The pull request changes no file.");
       return h("section", {class: "match-pr-diff", "data-pr": diff.slug, "data-state": diff.state, "data-moved": String(Boolean(diff.moved))}, h("h3", {class: "match-pr-title"}, link, range), moved, body);
     });

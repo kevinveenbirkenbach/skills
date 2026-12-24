@@ -253,6 +253,10 @@ table.diff tr.match-mark td, table.diff tr.match-comment td { padding: 4px 10px;
 .release-glass { --match-refresh: 2.4s; display: inline-grid; place-items: center; flex: none; width: 12px; height: 16px; }
 .release-glass .match-glass-face { animation: none; }
 .release-glass :is(.match-glass-top, .match-glass-bottom) { animation-iteration-count: infinite; }
+.sync-glass { display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; color: var(--accent); }
+.sync-glass .match-glass-face { animation: sync-turn 8s linear infinite; }
+.sync-glass :is(.match-glass-top, .match-glass-bottom) { animation-delay: var(--sync-age); animation-iteration-count: infinite; }
+@keyframes sync-turn { to { transform: rotate(360deg); } }
 .match-refresh-sheet { display: grid; justify-items: center; gap: var(--sp-2); }
 .match-refresh-sheet .sheet-foot { justify-self: stretch; }
 :where(.calm) {

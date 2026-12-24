@@ -3,20 +3,25 @@
         norm of requirement 464, and every change in it that acts by itself.
         N is the version of the last package of the topic, 0 for the first.
         --order FILE: the order it answers, JSON with topic, owner,
-            repository, branch and number, the secret of this one order;
+            repository, branch, base, skills and number, the secret of this one order;
             without it the package is judged by itself and counts as unproven.
         Whether base lies on the right branch only the line can tell, in the
         clone it joins the patch in.
     seal FOLDER --order FILE: write the fingerprints into package.json and
         package.mac beside it, as the last step before the package goes out.
-    order TASK --topic T --owner LINE --repository OWNER/NAME --branch B --orders DIR:
+    order TASK --topic T --owner LINE --repository OWNER/NAME --branch B --base COMMIT --skills COMMIT --orders DIR:
         make the number of one new order and write DIR/T.json, the order, and
         DIR/T.txt, the text of the file TASK with how to hand in below it;
-        TASK lies elsewhere, and neither of the two exists before. Both hold the number, so only their paths are printed.
+        TASK lies elsewhere, holds the lines Requirement, Static, E2E and
+        Minutes, and neither of the two exists before. Both hold the
+        number, so only their paths are printed. --base is the commit the
+        work starts from, --skills the one of kevinveenbirkenbach/skills
+        whose procedure.md the agent follows.
 
 Output:
     One line per finding: `broken: <what>`, `acts: <path>` for a change that
-    acts by itself, gives orders to agents or cannot be read, `unproven: <why>`.
+    acts by itself, gives orders to agents or cannot be read, `claims: <what>`
+    for a decision without its number or a rewritten criterion, `unproven: <why>`.
 
 Exit codes:
     0 the package fits the norm or the order is written, 1 the package is
@@ -41,6 +46,8 @@ import unicodedata
 from collections.abc import Callable, Iterator
 from pathlib import Path
 
+import package_claims
+import package_duty
 from cloudnames import BRIEF_BYTES, OWN_BRANCH, OWN_TOPIC
 from cloudtalk import UNSEEN
 
@@ -55,18 +62,20 @@ MUST = {
     "abandoned": ("HANDOVER.md", "EVIDENCE.md", "LESSONS.md"),
 }
 NAMES = {name for names in MUST.values() for name in names} | {QUESTIONS, PRIVATE}
-FROM_ORDER = ("topic", "owner", "repository", "branch")
+FROM_ORDER = ("topic", "owner", "repository", "branch", "base", "skills")
 FILES, BYTES = 500, 100 * 1024 * 1024
 START = """
 How you hand in (norm 464): commit in this session and push nothing. Your result is one folder `package` outside the repository. \
-`package.md` of the skill kvb-org-parallel, installed or in github.com/kevinveenbirkenbach/skills, says what stands in each file. \
-Save the line below as `order.json` beside that folder, run `scripts/package_norm.py seal package --order order.json` of that skill and hand in \
+Load the skills once, exactly this commit: https://codeload.github.com/kevinveenbirkenbach/skills/tar.gz/{skills} \
+There `skills/kvb-org-parallel/procedure.md` holds the five steps you keep, and `package.md` beside it says what stands in each file. \
+Save the last line of this text as `order.json` beside that folder, run `scripts/package_norm.py seal package --order order.json` of that skill and hand in \
 only what fits the norm: as soon as something is worth keeping, then after every finished part, each time the whole package and one version higher. \
 Where your task names no place for it, hand it in as a private artifact and give its link in your answer. \
 The number belongs to this one order: it never goes into a commit, a file of the package or an answer.
 """
-TESTS = ("passed", "failed", "failed_before")
+TESTS = ("passed", "failed", "failed_before", "skipped")
 SHA256 = re.compile(r"[0-9a-f]{64}")
+COMMIT = r"[0-9a-f]{40}"
 PLAIN = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_. -]{0,99}")
 HEADING = re.compile(r"^## \S", re.MULTILINE)
 TRAILER = re.compile(rb"^(?:Subject: )?Package[ \t]*:", re.MULTILINE | re.IGNORECASE)
@@ -102,15 +111,18 @@ def matching(pattern: str) -> Callable[[object], bool]:
 
 
 FIELDS: dict[str, Callable[[object], bool]] = {
-    "norm": lambda value: number(value) and value == 1,
+    "norm": lambda value: number(value) and value == 2,
     "topic": matching(OWN_TOPIC),
     "owner": matching(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,59}"),
     "repository": matching(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}"),
     "branch": matching(OWN_BRANCH),
-    "base": matching(r"[0-9a-f]{40}"),
+    "base": matching(COMMIT),
+    "skills": matching(COMMIT),
     "version": lambda value: number(value) and value > 0,
     "state": lambda value: value in STATES,
     "tests": lambda value: isinstance(value, dict) and set(value) == set(TESTS) and all(map(number, value.values())),
+    "checks": package_duty.checked,
+    "e2e": lambda value: value in package_duty.ENDS,
     "questions": number,
     "private": lambda value: isinstance(value, bool),
     "files": lambda value: isinstance(value, dict) and all(matching(SHA256.pattern)(found) for found in value.values()),
@@ -138,7 +150,7 @@ def held(folder: Path) -> dict[str, Path]:
 
 def placed(name: str) -> bool:
     folder, *below = name.split("/")
-    return folder == NOTES and all(map(PLAIN.fullmatch, below)) and not ACTS.search(name) if below else folder in (*NAMES, PROFILE, SEAL)
+    return folder == NOTES and all(map(PLAIN.fullmatch, below)) and PRIVATE.lower() not in map(str.lower, below) and not ACTS.search(name) if below else folder in (*NAMES, PROFILE, SEAL)
 
 
 def misplaced(files: dict[str, Path]) -> Iterator[str]:
@@ -188,6 +200,9 @@ def said(files: dict[str, Path], profile: dict) -> Iterator[str]:
         yield f"{QUESTIONS} holds {asked} headings of a question, {PROFILE} says {profile['questions']}"
     if PRIVATE in files and not profile["private"]:
         yield f"{PRIVATE} lies there, {PROFILE} says there is none"
+    texts = {name: path.read_text(encoding="utf-8", errors="replace") for name, path in files.items()}
+    yield from package_duty.unmet(profile, texts.get(package_duty.EVIDENCE, ""))
+    yield from package_duty.spread(texts)
     if PATCH in files:
         yield from unfit(files[PATCH])
 
@@ -366,6 +381,13 @@ def acting(patch: Path) -> Iterator[str]:
     yield from unseen("a title or an author", heads)
 
 
+def claiming(patch: Path) -> list[str]:
+    """Returns what package_claims.claimed() says of every section of the patch."""
+    with unpacked(patch) as mails:
+        texts = [section.decode("utf-8", "replace") for mail in mails for section in sections(mail / "change")]
+    return [line for text in texts for line in package_claims.claimed(text)]
+
+
 def unseen(name: str, data: bytes) -> Iterator[str]:
     """Returns:
         One line when the data holds characters nobody sees or that turn or
@@ -387,6 +409,18 @@ def ordered(path: Path) -> dict:
     return order
 
 
+def remarked(folder: Path) -> Iterator[str]:
+    """Returns what to know before anybody reads a package that fits the norm."""
+    patch, files = folder / PATCH, held(folder)
+    if PATCH in files:
+        yield from (f"acts: {what}" for what in acting(patch))
+    yield from (f"acts: {what}" for name, path in files.items() for what in unseen(repr(name), path.read_bytes()))
+    if PATCH in files:
+        yield from (f"claims: {what}" for what in claiming(patch))
+    if json.loads(files[PROFILE].read_bytes())["private"] and PRIVATE not in files:
+        yield f"unproven: {PRIVATE} is not here, so nobody looked for the places of its findings in the other files"
+
+
 def judged(folder: Path, order: dict | None, after: int) -> int:
     """Args:
         order: the order of the topic, None to judge the package alone.
@@ -395,10 +429,8 @@ def judged(folder: Path, order: dict | None, after: int) -> int:
     Returns:
         The exit code, once every finding is printed.
     """
-    found, patch = broken(folder, order, after), folder / PATCH
-    lines = [f"broken: {what}" for what in found]
-    if not found:
-        lines += [f"acts: {what}" for what in [*(acting(patch) if patch.exists() else []), *(line for name, path in held(folder).items() for line in unseen(repr(name), path.read_bytes()))]]
+    found = broken(folder, order, after)
+    lines = [f"broken: {what}" for what in found] if found else [*remarked(folder)]
     if order is None:
         lines.append("unproven: nobody named the order it answers")
     print("\n".join(lines if lines else ["the package fits the norm"]))
@@ -429,8 +461,8 @@ def cmd_order(args: argparse.Namespace) -> int:
     wrong = [name for name in FROM_ORDER if not FIELDS[name](order[name])]
     if wrong:
         raise ValueError(f"no valid {', '.join(wrong)}")
-    line = json.dumps({**order, "number": secrets.token_hex(16)})
-    text = f"{args.task.read_text(encoding='utf-8').rstrip()}\n{START}{line}\n"
+    task, line = args.task.read_text(encoding="utf-8").rstrip(), json.dumps({**order, "number": secrets.token_hex(16)})
+    text = f"{task}\n{START.format(skills=order['skills'])}{package_duty.ordered_tests(task)}{line}\n"
     if len(text.encode()) > BRIEF_BYTES:
         raise ValueError(f"the task with its start text holds {len(text.encode())} bytes, over {BRIEF_BYTES}")
     written = {args.orders / f"{args.topic}.json": f"{line}\n", args.orders / f"{args.topic}.txt": text}

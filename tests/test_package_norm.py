@@ -17,9 +17,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "skills" / "kvb-org-parallel" / "scripts"))
 
+import package_duty
 import package_norm
 
-ORDER = {"topic": "own-postgres", "owner": "Skills", "repository": "o/r", "branch": "feature/own-postgres", "number": "f00d"}
+ORDER = {"topic": "own-postgres", "owner": "Skills", "repository": "o/r", "branch": "feature/own-postgres", "base": "b" * 40, "skills": "c" * 40, "number": "f00d"}
+DUTY = "Requirement: none, a trial\nStatic: make test\nE2E: make e2e\nMinutes: 20\n"
 COMMIT = f"From {'a' * 40} Mon Sep 17 00:00:00 2001\nFrom: A <a@example.org>\nDate: Wed, 23 Dec 2026 10:00:00 +0000\nSubject: [PATCH] x\n"
 END = "-- \n2.43.0\n\n"
 LYING = "diff --git a/docs/a.md b/docs/a.md\nindex 5626abf..f719efd 100644\n--- {0}\n+++ {1}\n@@ -1 +1 @@\n-one\n+two\n"
@@ -80,8 +82,8 @@ class PackageNormTest(unittest.TestCase):
         self.order = Path(held.name) / "order.json"
         self.order.write_text(json.dumps(ORDER), encoding="utf-8")
         self.profile = {
-            "norm": 1, "topic": "own-postgres", "owner": "Skills", "repository": "o/r", "branch": "feature/own-postgres", "base": "b" * 40, "version": 2,
-            "state": "ready", "tests": {"passed": 3, "failed": 0, "failed_before": 0}, "questions": 1, "private": False, "files": {},
+            "norm": 2, "topic": "own-postgres", "owner": "Skills", "repository": "o/r", "branch": "feature/own-postgres", "base": "b" * 40, "skills": "c" * 40, "version": 2,
+            "state": "ready", "tests": {"passed": 3, "failed": 0, "failed_before": 0, "skipped": 0}, "checks": dict.fromkeys(package_duty.CHECKS, "passed"), "e2e": "passed", "questions": 1, "private": False, "files": {},
         }
         for name in ("HANDOVER.md", "EVIDENCE.md", "PULL_REQUEST.md", "LESSONS.md"):
             self.write(name, "text\n")
@@ -112,8 +114,8 @@ class PackageNormTest(unittest.TestCase):
 
     def test_each_wrong_field_is_named(self) -> None:
         wrong = {
-            "norm": 2, "topic": "-own", "owner": "", "repository": "r", "branch": "update/x", "base": "abc", "version": 0, "state": "done",
-            "tests": {"passed": 1}, "questions": True, "private": "no",
+            "norm": 1, "topic": "-own", "owner": "", "repository": "r", "branch": "update/x", "base": "abc", "skills": "main", "version": 0, "state": "done",
+            "tests": {"passed": 1, "failed": 0, "failed_before": 0}, "checks": {"static": "passed"}, "e2e": "yes", "questions": True, "private": "no",
         }
         for name, value in wrong.items():
             with self.subTest(name=name):
@@ -150,7 +152,7 @@ class PackageNormTest(unittest.TestCase):
         self.assertIn("'notes/old.txt' stands in files but does not lie there", self.check("0")[1])
 
     def test_a_file_without_a_place_is_refused(self) -> None:
-        for name in ("run.sh", "notes/.hidden", "notes/a\nb", "notes/CLAUDE.md", "notes/AGENTS.md"):
+        for name in ("run.sh", "notes/.hidden", "notes/a\nb", "notes/CLAUDE.md", "notes/AGENTS.md", "notes/PRIVATE.md", "notes/private.md"):
             with self.subTest(name=name):
                 self.write(name, "x\n")
                 self.assertEqual(self.seal(), (1, f"broken: {name!r} has no place in a package\n"))
@@ -176,7 +178,18 @@ class PackageNormTest(unittest.TestCase):
         self.profile["private"] = True
         self.assertEqual(self.seal()[0], 0)
         (self.folder / "PRIVATE.md").unlink()
-        self.assertEqual(self.seal()[0], 0, "a public store gets the word without the file")
+        self.assertEqual(self.seal(), (0, "unproven: PRIVATE.md is not here, so nobody looked for the places of its findings in the other files\n"))
+
+    def test_a_ready_package_says_what_it_checked(self) -> None:
+        self.profile["checks"]["medusa"] = "not run"
+        self.assertEqual(self.seal(), (1, "broken: EVIDENCE.md has no line 'medusa: not run, <why>'\n"))
+        self.write("EVIDENCE.md", "medusa: not run, no network\n")
+        self.assertEqual(self.seal()[0], 0)
+        self.profile["private"] = True
+        self.write("PRIVATE.md", "scripts/door.py:41 is open\n")
+        self.assertEqual(self.seal()[0], 0)
+        self.write("HANDOVER.md", "look at door.py:41\n")
+        self.assertEqual(self.seal(), (1, "broken: 'HANDOVER.md' names in line 1 the place of a finding that belongs into PRIVATE.md only\n"))
 
     def test_only_the_agent_of_the_order_can_seal(self) -> None:
         self.seal()
@@ -217,24 +230,42 @@ class PackageNormTest(unittest.TestCase):
     def test_an_order_carries_its_own_number(self) -> None:
         task, orders = self.folder.parent / "task.txt", self.folder.parent / "orders"
         orders.mkdir()
-        task.write_text("Branch: feature/own-postgres\nGoal: x\n", encoding="utf-8")
-        words = ["order", str(task), "--owner", "Skills", "--repository", "o/r", "--branch", "feature/own-postgres", "--orders", str(orders), "--topic"]
+        task.write_text(f"Branch: feature/own-postgres\nGoal: x\n{DUTY}", encoding="utf-8")
+        words = ["order", str(task), "--owner", "Skills", "--repository", "o/r", "--branch", "feature/own-postgres", "--base", "b" * 40, "--skills", "c" * 40, "--orders", str(orders), "--topic"]
         self.assertEqual(self.run_word(*words, "own-postgres"), (0, f"{orders}/own-postgres.json\n{orders}/own-postgres.txt\n"))
         order = json.loads((orders / "own-postgres.json").read_text(encoding="utf-8"))
         text = (orders / "own-postgres.txt").read_text(encoding="utf-8")
         self.assertTrue(text.startswith("Branch: feature/own-postgres\nGoal: x\n"))
+        self.assertIn(f"/tar.gz/{'c' * 40} ", text)
+        self.assertNotIn(package_duty.LINE_RUNS, text)
+        for name in package_duty.LINES:
+            self.assertIn(f"\n{name}: ", text)
         self.assertEqual(json.loads(text.splitlines()[-1]), order)
         self.assertEqual({path.stat().st_mode & 0o777 for path in orders.iterdir()}, {0o600})
         self.order = orders / "own-postgres.json"
         self.assertEqual(self.seal(), (0, "the package fits the norm\n"))
+        task.write_text(DUTY.replace("20", "unknown, nobody has run it"), encoding="utf-8")
         self.run_word(*words, "second")
+        self.assertIn(package_duty.LINE_RUNS, (orders / "second.txt").read_text(encoding="utf-8"))
         self.assertNotEqual(json.loads((orders / "second.json").read_text(encoding="utf-8"))["number"], order["number"])
         (orders / "fourth.txt").write_text("the task\n", encoding="utf-8")
-        for topic, more in (("own-postgres", ""), ("No", ""), ("third", "x" * package_norm.BRIEF_BYTES), ("fourth", "")):
+        for topic, more in (("own-postgres", DUTY), ("No", DUTY), ("third", DUTY + "x" * package_norm.BRIEF_BYTES), ("fourth", DUTY), ("fifth", "")):
             with self.subTest(topic=topic), self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
                 task.write_text(more, encoding="utf-8")
                 self.run_word(*words, topic)
         self.assertEqual(len(list(orders.iterdir())), 5)
+
+    def test_the_page_an_order_points_to_is_there(self) -> None:
+        named = [word.strip("`") for word in package_norm.START.split() if word.startswith("`skills/")]
+        self.assertEqual([(ROOT / name).is_file() for name in named], [True])
+
+    def test_a_claim_is_named_and_a_path_stays_harmless(self) -> None:
+        for path, shown in (("docs/requirements/1-x.md", "docs/requirements/1-x.md"), ("docs/requirements/\x1b[2J.md", "\\x1b[2J.md")):
+            with self.subTest(path=path):
+                told = self.acts(mail(new(path, path).replace("+one", "+The operator decided it.")))
+                self.assertIn("claims: ", told)
+                self.assertIn(shown, told)
+                self.assertNotIn("\x1b", told)
 
     def acts(self, text: str) -> str:
         self.write("commits.patch", text)

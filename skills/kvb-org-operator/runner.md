@@ -10,3 +10,8 @@ A command naming a script this sandbox can change (`.sh`, `.py`, `.js`,
 `.mjs` or executable, file or folder writable) needs `--pin <abs
 path>=<sha256>`, its absolute path as the word; `add` refuses it without
 one and prints the pin. The runner runs only those bytes.
+
+Eight rows run side by side. One that waits for something outside, such as
+a green run on GitHub, prints `KVB-WAITS <what for>` on every look: while
+that is its newest line its place is free for the next row. Its next other
+line, such as `uploading`, takes the place back.

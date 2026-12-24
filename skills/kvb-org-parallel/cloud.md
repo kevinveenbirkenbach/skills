@@ -1,5 +1,10 @@
 # Lanes in a cloud session
 
+An agent that hands in a package keeps the five steps of `procedure.md`
+beside this page and pushes nothing: where this page says push, it commits,
+and what belongs into the pull request goes into `EVIDENCE.md`. The lanes
+below are how it builds in parallel.
+
 A lane is a subagent of yours in a git worktree of its own on this machine, at
 most three at once, reviewers counted. No two lanes share a file. You join
 them on your own branch and push that one branch. Never start another cloud

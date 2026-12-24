@@ -49,15 +49,18 @@ A package is a folder with fixed names. The store may pack it as `TOPIC-VERSION.
 
 ```json
 {
-  "norm": 1,
+  "norm": 2,
   "topic": "own-postgres",
   "owner": "the line that owns the topic",
   "repository": "OWNER/NAME",
   "branch": "feature/own-postgres",
   "base": "40 hex digits of the commit the work starts from",
+  "skills": "40 hex digits of the commit of the skills it works by",
   "version": 3,
   "state": "working | ready | proposal | abandoned",
-  "tests": {"passed": 1137, "failed": 2, "failed_before": 2},
+  "tests": {"passed": 1137, "failed": 2, "failed_before": 2, "skipped": 0},
+  "checks": {"static": "passed", "quality": "passed", "medusa": "passed", "lenses": "not run"},
+  "e2e": "not run | running | passed | failed | line | none",
   "questions": 1,
   "private": true,
   "files": {"HANDOVER.md": "sha256", "commits.patch": "sha256"}
@@ -66,7 +69,7 @@ A package is a folder with fixed names. The store may pack it as `TOPIC-VERSION.
 
 - A package is finished when its `state` is `ready`, `proposal` or `abandoned`.
 - **Number of the order:** at each start the hub makes a random number for this one order and puts it into the order. It opens nothing, proves who handed in, lets the agent check an answer, and dies with the order. It is the one exception to the wall "no secret in orders".
-- The profile is what the agent claims. `topic`, `owner`, `repository` and `branch` count only when they match the order, and `tests` is a report, never a proof.
+- The profile is what the agent claims. `topic`, `owner`, `repository`, `branch`, `base` and `skills` count only when they match the order, and `tests`, `checks` and `e2e` are a report, never a proof. Requirement 468 says what they mean.
 - `topic` fits `[a-z0-9][a-z0-9-]{0,60}`, as at the start of a cloud agent.
 - `private` only says that the file exists.
 - `PRIVATE.md` lies in the store only where the store is private to the operator: `nextcloud` with a share that takes new files and shows none, or `claude`. With `github` or `gitea` the agent leaves the file out, sets `private` and gives the finding in its last answer.
@@ -130,13 +133,14 @@ One adapter per store and per channel, each with the same three functions: list,
 
 ### Norm
 
-- [ ] A command checks a package folder and names each missing file, wrong field and wrong fingerprint. The agent runs it before it hands in.
-- [ ] The text a cloud agent gets at its start names the norm and stays within 6144 bytes together with its task.
+- [x] A command checks a package folder and names each missing file, wrong field and wrong fingerprint. The agent runs it before it hands in.
+- [x] The text a cloud agent gets at its start names the norm and stays within 6144 bytes together with its task.
 - [ ] A package without `package.json`, as handed in until today, still shows in the list, marked as old shape.
 - [ ] A package counts only when `package.mac` proves that it comes from the agent of its topic. Any other package under that name is refused and named, and the earlier one stays as it was.
 - [ ] `topic`, `owner`, `repository` and `branch` are compared with the order, and `base` lies on the right branch, which the line checks in its clone. A difference makes the package broken.
-- [ ] A version stands alone: every file of the folder stands in `files`, every file in `files` is there, and the version is higher than the last one. Nothing of an older version stays beside it.
-- [ ] A patch that brings a trailer `Package:` itself is broken.
+- [x] A version stands alone: every file of the folder stands in `files`, every file in `files` is there, and the version is higher than the last one. Nothing of an older version stays beside it.
+- [x] A patch that brings a trailer `Package:` itself is broken.
+- [x] The check names each added line of a requirement that speaks of a decision of the operator without the number of a decision or a message, and each criterion whose words changed. It reads line by line: a sentence over two lines, a changed second line of a criterion and a decision by name are not seen, and any number such as `123.4` counts as a source.
 
 ### Store
 
@@ -181,7 +185,7 @@ One adapter per store and per channel, each with the same three functions: list,
 ### Security
 
 - [ ] A package is data. No file out of it runs without the check and the pin the line uses today.
-- [ ] The check names, before a line reads the package, every change that acts by itself or gives orders to agents: below `.github`, `.gitea`, `.forgejo`, `.claude`, `.agents`, `.codex`, `.vscode`, `.devcontainer`, `.githooks`, `.husky`; `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `SKILL.md`, `.mcp.json`; `Makefile`, `conftest.py`, `build.rs`, `.envrc`, `.gitattributes`, `.gitmodules`, package and lock files; links and submodules a patch creates or changes; files that are no text; characters that hide or turn text, in every file of the package. The paths come from what `git am` would apply, because the headers of a patch may lie.
+- [x] The check names, before a line reads the package, every change that acts by itself or gives orders to agents: below `.github`, `.gitea`, `.forgejo`, `.claude`, `.agents`, `.codex`, `.vscode`, `.devcontainer`, `.githooks`, `.husky`; `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `SKILL.md`, `.mcp.json`; `Makefile`, `conftest.py`, `build.rs`, `.envrc`, `.gitattributes`, `.gitmodules`, package and lock files; links and submodules a patch creates or changes; files that are no text; characters that hide or turn text, in every file of the package. The paths come from what `git am` would apply, because the headers of a patch may lie.
 - [ ] A patch is applied only in a clone of its own whose hooks do not come from the work tree, never in a folder in which a session starts.
 - [ ] With `private: true` nothing of the package goes to a place others can read, neither a public store nor a branch or a pull request, before the owning line has released it.
 - [ ] The size is limited before the download, and again when unpacking: unpacked size, number of files, versions per topic. Paths that leave the folder and links are refused and named.
@@ -190,12 +194,12 @@ One adapter per store and per channel, each with the same three functions: list,
 
 ## Tests
 
-- [ ] Unit tests of the norm check with one broken package per rule, each with a counter-check.
+- [x] Unit tests of the norm check with one broken package per rule, each with a counter-check.
 - [ ] Unit tests of the settings: three levels, each field, an unknown value.
 - [ ] Contract test all store adapters pass: write, list, read, the same bytes.
 - [ ] Unit tests of the hook: each event calls once, a second look at the same version calls nobody.
 - [ ] Unit test of the answers: the fourth asks for a click; without a frame, with a secret or from another line it is refused; a question for a key becomes a card.
-- [ ] Unit tests with a counter-check: a foreign package, a wrong owner, a file too many, an old file left over, each kind of path that acts by itself, a trailer in a patch.
+- [x] Unit tests with a counter-check: a foreign package, a wrong owner, a file too many, an old file left over, each kind of path that acts by itself, a trailer in a patch.
 - [ ] End-to-end in the hub: hand in a package, see it in the tab and on the board, answer a question, mark it merged.
 - [ ] One real cloud agent per store that hands in a small package.
 

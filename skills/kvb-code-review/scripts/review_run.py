@@ -11,6 +11,20 @@ import review_scope
 import review_store
 
 PART_FILES = 50
+FAILED = "failed: "
+BROKEN = ("failed", "capped")
+
+
+def unanswered(lens: review_lenses.Lens, held: dict) -> bool:
+    """Args:
+        held: what the memory holds of the lens.
+
+    Returns:
+        Whether it leaves the lens unreviewed: it broke off, or it is strict
+        and did not run.
+    """
+    reason = held.get("skipped")
+    return bool(reason) and (lens.strict or reason.startswith(FAILED))
 
 
 def due(item: dict, files: dict[str, str]) -> bool:
@@ -30,6 +44,16 @@ def parts(files: list[str]) -> list[list[str]]:
     """
     count = max(1, math.ceil(len(files) / PART_FILES))
     return [files[start::count] for start in range(count)]
+
+
+def given_to(lens: review_lenses.Lens, files: tuple[dict[str, str], dict[str, str], dict[str, str]]) -> dict[str, str]:
+    """Args:
+        files: what a lens with a file list reads, the code and the catalogs.
+    """
+    listed, code, catalogs = files
+    if lens.scope == "file":
+        return listed
+    return catalogs if lens == review_lenses.CATALOGS else code
 
 
 def inputs(found: dict, lens: review_lenses.Lens) -> list[list[str]]:
@@ -84,6 +108,14 @@ def shown(jobs: list[review_lenses.Job]) -> dict[str, list]:
     return {name: argvs[0] if len(argvs) == 1 else argvs for name, argvs in named.items()}
 
 
+def problems_of(answers: list[tuple[list[dict], str | None]]) -> list[str]:
+    """Returns:
+        The problem of every part without an answer, by its number when there
+        are several.
+    """
+    return [f"part {number} of {len(answers)}: {problem}" if len(answers) > 1 else problem for number, (_, problem) in enumerate(answers, 1) if problem]
+
+
 def ran(name: str, results: list[dict]) -> tuple[dict, dict]:
     """Args:
         results: what each part of the lens ended with, one for a lens
@@ -92,16 +124,18 @@ def ran(name: str, results: list[dict]) -> tuple[dict, dict]:
     Returns:
         The record and the report of the lens: every finding of the parts
         that answered, once each, and as its skip reason the problem of
-        every part that did not.
+        every part that did not, behind FAILED unless none broke off.
     """
     answers = [parsers.parsed(name, result) for result in results]
     findings = [dict(entry) for entry in dict.fromkeys(tuple(entry.items()) for entries, _ in answers for entry in entries)]
-    problems = [f"part {number} of {len(answers)}: {problem}" if len(answers) > 1 else problem for number, (_, problem) in enumerate(answers, 1) if problem]
+    problems = problems_of(answers)
     report = {"status": "ran", "started": results[0]["started"], "findings": len(findings)}
     if not problems:
         return {"findings": findings}, report
     reason = "; ".join(problems)
-    return {"findings": findings, "skipped": f"failed: {reason}"}, {**report, "status": "failed", "reason": reason}
+    if all(problem is None or problem.startswith(parsers.NOTHING) for _, problem in answers):
+        return {"findings": findings, "skipped": reason}, {**report, "status": "skipped", "reason": reason}
+    return {"findings": findings, "skipped": f"{FAILED}{reason}"}, {**report, "status": "failed", "reason": reason}
 
 
 def recorded(found: dict, skipped: dict[str, str], results: dict[str, list[dict]]) -> tuple[list[tuple[str, dict, None]], dict]:

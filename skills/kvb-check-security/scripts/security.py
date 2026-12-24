@@ -127,7 +127,8 @@ Output:
     n = 100 - 50 * critical - 25 * high - 10 * medium - 2 * low, at least 0. Matched
     values are never printed. --json adds the counts per severity, every location
     with its rule and sha1, the accepted ones, every file not covered and each
-    such rename as `<old> -> <new>` in carried_accepts.
+    such rename as `<old> -> <new>` in carried_accepts; without a score it
+    holds problem, and nothing when medusa scans none of the files.
 
 Exit codes:
     0 security 100, 1 a critical finding, 2 usage error, 3 under 100 without a
@@ -224,6 +225,10 @@ class Incomplete(Exception):
 
 
 class Uncovered(Exception):
+    pass
+
+
+class Unscanned(Uncovered):
     pass
 
 
@@ -1021,7 +1026,7 @@ def scan(
         sizes = {scratch: size for scratch, size in sized(tree).items() if taken(scratch, known)}
         missed = sorted(set(names.values()) - {names[scratch] for scratch in sizes})
         if not sizes:
-            raise Uncovered(f"medusa scans none of its files, not covered: {shown(missed)}")
+            raise Unscanned(f"medusa scans none of its files, not covered: {shown(missed)}")
         over = oversized({names[scratch]: size for scratch, size in sizes.items()}, known)
         if over:
             raise Uncovered(over)
@@ -1067,7 +1072,7 @@ def main() -> int:
     reviewed = accepted((council.ACCEPTED, council.KEPT_ACCEPTED))
     moved, paths = renamed(root, args.base, args.exclude), changed(root, args.base, args.exclude)
     medusa = shutil.which("medusa")
-    problem = None if medusa else "medusa missing"
+    problem, nothing = None if medusa else "medusa missing", {}
     if medusa:
         try:
             scanned, every, missed = scan(medusa, root, paths, shelf(), args.timeout, args.deadline)
@@ -1077,9 +1082,10 @@ def main() -> int:
             problem = f"medusa run incomplete, nothing cached, {error}"
         except Uncovered as error:
             problem = f"medusa never covers this diff, nothing cached: {error}"
+            nothing = {"nothing": True} if isinstance(error, Unscanned) else {}
     if problem:
         if args.json:
-            print(json.dumps({"security": None, "problem": problem}))
+            print(json.dumps({"security": None, "problem": problem, **nothing}))
         else:
             print(f"🛡️ security – ({problem}: {HAND})")
         return 4

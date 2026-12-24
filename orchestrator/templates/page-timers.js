@@ -9,6 +9,7 @@
     whileShown(watchClosed)();
     window.setInterval(whileShown(watchClosed), CLOSED_POLL);
     window.setInterval(whileShown(moving), RELAYOUT);
+    window.setInterval(whileShown(syncTick), 1000);
     window.setInterval(whileShown(liveSky), 30000);
     window.setInterval(syncRadio, 20000);
     window.setInterval(whileShown(() => tree.dom && fetchTree()), 60000);

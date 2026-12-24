@@ -51,6 +51,12 @@ class TestShelf(unittest.TestCase):
         self.assertEqual((partial["files"], partial["critical"], partial["high"]), (3, 1, 2))
         self.assertEqual(partial, self.whole())
 
+    def test_a_change_without_a_file_medusa_reads_says_so_and_one_it_cuts_short_does_not(self):
+        self.write("tpl.conf.j2", "token\n")
+        self.assertIs(self.answered()["nothing"], True)
+        self.write("long.py", "x\n" * 50_001)
+        self.assertEqual({*self.answered()}, {"security", "problem"})
+
     def test_a_deleted_finding_does_not_come_back_from_memory(self):
         self.write("app.py", "a = 1  # MARK-HIGH\n")
         self.answered()

@@ -12,6 +12,9 @@ left = {sys.argv[at + 1] for at, word in enumerate(sys.argv) if word == "--exclu
 if any(path not in left for path in json.loads(os.environ.get("SCAN_FAILS", "[]"))):
     print(json.dumps({"security": None, "problem": "medusa run incomplete"}))
     sys.exit(4)
+if "SCAN_READS" in os.environ and all(path in left for path in json.loads(os.environ["SCAN_READS"])):
+    print(json.dumps({"security": None, "problem": "none of its files", "nothing": True}))
+    sys.exit(4)
 hits = [path for path in json.loads(os.environ.get("SCAN_HITS", "[]")) if path not in left]
 print(json.dumps({"security": 90, "findings": [{"severity": "low", "rule": "MEDUSA-X", "path": path, "line": 1} for path in hits]}))
 """
@@ -73,13 +76,28 @@ class TestParts(PartCase):
     def test_a_part_without_an_answer_is_named_keeps_the_other_findings_and_runs_again(self):
         self.env["SCAN_HITS"] = json.dumps(self.many)
         self.env["SCAN_FAILS"] = json.dumps([self.many[0]])
-        report = self.scan()["security"]
+        done = self.call("run", "--repo", str(self.repo), "--target", self.target)
+        report = json.loads(done.stdout)["security"]
+        self.assertEqual(done.returncode, 1)
         lost = next(part for part in self.scanned() if self.many[0] in part)
         self.assertEqual((report["status"], report["findings"]), ("failed", len(set(self.many) - set(lost))))
-        self.assertRegex(self.verdict(), r"skipped: security: failed: part [123] of 3: medusa run incomplete")
+        self.record("standards", [])
+        self.record("legal", [])
+        self.assertRegex(self.verdict(), r"(?s)skipped: security: failed: part [123] of 3: medusa run incomplete.*unreviewed: security\n.*verdict: pending")
         self.env["SCAN_FAILS"] = "[]"
         self.assertEqual(self.scan()["security"]["findings"], len(self.many))
         self.assertNotIn("skipped: security", self.verdict())
+
+    def test_parts_without_a_file_the_scanner_reads_are_named_and_hold_nothing_up(self):
+        self.env["SCAN_READS"] = json.dumps([self.many[0]])
+        report = self.scan()["security"]
+        self.assertEqual(report["status"], "skipped")
+        self.record("standards", [])
+        self.record("legal", [])
+        self.assertRegex(self.verdict(), r"(?s)skipped: security: part 1 of 3: nothing to scan: .*verdict: clean")
+        self.env["SCAN_FAILS"] = json.dumps([self.many[1]])
+        self.assertEqual(self.call("run", "--repo", str(self.repo), "--target", self.target).returncode, 1)
+        self.assertRegex(self.verdict(), r"(?s)skipped: security: failed: .*verdict: pending")
 
     def test_a_large_change_is_reviewed_and_stamped_clean(self):
         self.scan()
