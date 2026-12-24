@@ -478,7 +478,11 @@ class OrchestratorE2ECase(HubCase):
         with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as handle:
             json.dump({"steps": steps, "authenticator": authenticator, "init": f"() => {{ ({FRESH})(); ({'() => null' if init is None else init})(); }}"}, handle)
         self.addCleanup(os.unlink, handle.name)
+        others = threading.enumerate()
         done = subprocess.run(["node", str(HERE / driver), binary, handle.name], capture_output=True, text=True, timeout=900, check=False)
+        # Exception: server_close() leaves the hub's daemon answers running; one the closed browser left writes into the folder the clean-up removes.
+        for answer in (thread for thread in threading.enumerate() if thread not in others and "process_request_thread" in thread.name):
+            answer.join(60)
         self.assertEqual(done.returncode, 0, done.stderr[-2000:])
         return json.loads(done.stdout)
 

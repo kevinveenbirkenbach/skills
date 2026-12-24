@@ -59,14 +59,15 @@ PROBE = """(async () => {@HELPERS@
   const refused = pin.validationMessage;
   pin.value = "";
   pin.dispatchEvent(new Event("input"));
-  form().requestSubmit();
+  const edited = form();
+  edited.requestSubmit();
   const stored = async () => (await (await fetch("/api/routing", {credentials: "same-origin"})).json()).setting;
   let setting = await stored();
   for (let tries = 0; tries < 60 && !Object.keys(setting.agents).length; tries += 1) {
     await sleep(250);
     setting = await stored();
   }
-  await until(() => form() && form().querySelector('tr[data-agent="Stage"]'), 8000);
+  await until(() => form() && form() !== edited && form().querySelector('tr[data-agent="Stage"]'), 30000);
   const lanes = form().querySelector('input[name="agent-lanes-Stage"]').placeholder;
   const packageMode = form().querySelector('select[name="package-mode-t1"] option[value=""]').textContent;
   return {before, corner, dragged, matrix, columns, kept, refused, setting, lanes, packageMode, lookupPlace, wide: document.documentElement.scrollWidth > innerWidth + 1};

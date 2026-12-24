@@ -240,7 +240,7 @@ table.diff tr.more td { padding: 8px 16px; color: var(--muted); font-style: ital
 .route .headline { font-weight: 600; overflow-wrap: anywhere; }
 .filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 10px; }
 .filters select, .filters input, .field { padding: 6px 10px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--panel); }
-.filters input[type="search"], .filters > .mic-line { flex: 1; min-width: 200px; }
+.filters input[type="search"]:not(:where(.mic-line > input)), .filters > .mic-line { flex: 1; min-width: 200px; }
 .graph { display: grid; gap: 14px; }
 .box-head { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: calc(-1 * var(--main-top)) calc(-1 * var(--main-pad)) 0; padding: 4px 6px 4px 8px; border-bottom: 1px solid var(--line); font-size: var(--fs-sm); }
 .box-head > .box-title { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: var(--fs-sm); font-weight: 650; }
