@@ -202,7 +202,7 @@ class PackageNormTest(unittest.TestCase):
             mail(f"diff --git a/lib b/lib2\nrename from lib\nrename to lib2\n{HUNK}"): NO_OUTPUT, mail(LYING.format("a/lib", "b/lib").replace("index", "hello\nindex")): NO_OUTPUT,
             mail(new("a.txt", "a.txt") + HUNK.replace("lib2", "lib")): NO_OUTPUT,
             **{mail(f"diff --git a/lib b/lib\n{between}{HUNK.replace('lib2', 'lib')}"): NO_OUTPUT for between in ("", "-- \n", "-- \n\n", "-- \n2.43.0\n")},
-            patch(head="Content-Transfer-Encoding: 8bit\n"): "", patch("A package: nothing\n"): "", patch() + patch("Grüße\n", FLOWED): "",
+            patch(head="Content-Transfer-Encoding: 8bit\n"): "", patch("A package: nothing\n"): "", patch() + patch("Café\n", FLOWED): "",
         }.items():
             with self.subTest(said=said, text=text[:400]):
                 self.write("commits.patch", text)
@@ -294,7 +294,7 @@ class PackageNormTest(unittest.TestCase):
         for step in steps:
             step()
             git("add", "--all")
-            git("commit", "--quiet", "--message", "Grüße")
+            git("commit", "--quiet", "--message", "Café")
         self.assertEqual(self.acts(git("format-patch", "--stdout", "HEAD~3")), "the package fits the norm\n")
         (tree / "link").symlink_to("c.txt")
         git("add", "--all")

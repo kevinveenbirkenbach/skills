@@ -7,9 +7,6 @@
 - rule: clean.folder-items
   paths: ["orchestrator/client"]
   reason: the folder grows with every hub requirement and is regrouped by the planned requirement (operator decision fef7e6ef, 2026-12-18)
-- rule: clean.folder-items
-  paths: ["."]
-  reason: the repository root holds the files tools and forges expect there by name (licence, changelog, lock files, lint and ignore configs, this file); nothing in it is a module that a subfolder could take (operator decision bb68458a, 2026-12-17)
 - rule: coding.implicit-namespace
   paths: ["tests/*.py", "tests/e2e/*.py"]
   reason: pytest collects the top-level test modules in rootdir mode with conftest.py on sys.path; an __init__.py would switch them to package imports; the move into packages comes with the planned tests regrouping (operator decision bb68458a, 2026-12-17)

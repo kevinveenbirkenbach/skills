@@ -148,7 +148,7 @@
     };
     const steer = h("a", {class: "btn small soft icon-only mach-steer", "data-steer": "queue", href: Nav.hashOf("tasks", "queue"), on: {click: toQueue}, ...named("Controls › Queue", "Controls › Queue: the band, the thermal steps and Jobs nachrangig are steered there")}, icon("bi-sliders2"));
     const energy = h("a", {class: "btn small soft icon-only mach-steer", "data-steer": "energy", href: Nav.hashOf("rules", "machine"), ...named("Controls › Machine", "Controls › Machine: the energy preference and the inotify watch limit are steered there")}, icon("bi-lightning-charge"));
-    const busiest = h("p", {class: "muted", "data-part": "busiest", title: "Processor time since the last sample in percent of all cores, of the programs that still run; containers of a queue job count as outside"});
+    const busiest = h("p", {class: "muted", "data-part": "busiest", "data-tip": "Processor time since the last sample in percent of all cores, of the programs that still run; containers of a queue job count as outside"});
     const panel = h("section", {class: "card mach-panel", "data-panel": "resources/machine", "aria-label": "Machine"}, h("div", {class: "mach-gauges"}, [...gauges, ...limits].map((gauge) => gauge.root)), busiest);
     machineView.dom = {gauges, limits, panel, busiest};
     machinePoll();
